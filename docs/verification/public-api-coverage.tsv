@@ -53,10 +53,14 @@ pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::new(threads: NonZeroUsize) -> Self	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::threads(&self) -> NonZeroUsize	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::with_config(config: ThreadPoolConfig) -> Self	std-thread-pool-factory
+pub const fn fraktor_actor_kernel::kernel::actor::Identify::from_message(message_id: Message) -> Self	remote-actor-message-serializers
 pub const fn fraktor_actor_kernel::kernel::actor::Props::actor_kind(&self) -> ActorKind	actor-adapter-supervision
 pub const fn fraktor_actor_kernel::kernel::actor::Props::with_actor_kind(mut self, actor_kind: ActorKind) -> Self	actor-adapter-supervision
 pub const fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_no_sender(&self) -> bool	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::uid(&self) -> i32	gap-actor-executor
+pub const fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelectionMessage::message(&self) -> &Message	received-selection
+pub const fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelectionMessage::new(message: Message, elements: Vec<SelectionPathElement>, wildcard_fan_out: bool) -> Self	received-selection
+pub const fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelectionMessage::wildcard_fan_out(&self) -> bool	received-selection
 pub const fn fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneError::not_found(&self) -> Option<&ActorNotFound>	classic-actor-selection-ask
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings::autoreceive(&self) -> bool	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings::defaults() -> Self	data-value
@@ -137,6 +141,9 @@ pub const fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FastFr
 pub const fn fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketch::size(&self) -> i32	sketch-general
 pub const fn fraktor_actor_kernel::kernel::collections::frequency_sketch::StringHasher::new(seed: i32) -> Self	gap-collections
 pub const fn fraktor_actor_kernel::kernel::collections::index::Index::map_size_hint(&self) -> usize	gap-collections
+pub const fn fraktor_actor_kernel::kernel::dispatch::Failure::cause_name(&self) -> &'static str	remote-actor-message-serializers
+pub const fn fraktor_actor_kernel::kernel::dispatch::Failure::child(&self) -> &ActorRef	remote-actor-message-serializers
+pub const fn fraktor_actor_kernel::kernel::dispatch::RestartCause::cause_name(&self) -> &'static str	remote-actor-message-serializers
 pub const fn fraktor_actor_kernel::kernel::dispatch::Throughput::messages(self) -> u32	gap-actor-mailbox
 pub const fn fraktor_actor_kernel::kernel::dispatch::Throughput::new(messages: u32) -> Self	gap-actor-mailbox
 pub const fn fraktor_actor_kernel::kernel::dispatch::message_queue::MessagePriority::new(rank: i32) -> Self	data-value
@@ -170,6 +177,8 @@ pub const fn fraktor_actor_kernel::kernel::io::dns::WireReader::new(message: &'a
 pub const fn fraktor_actor_kernel::kernel::io::dns::WireReader::position(&self) -> usize	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::WireReader::starting_at(message: &'a [u8], position: usize) -> Self	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::pattern::AskStart::decide(recipient_terminated: bool, timeout_is_zero: bool) -> Self	ask-start
+pub const fn fraktor_actor_kernel::kernel::pattern::StatusReply::error_type(&self) -> Option<&'static str>	remote-actor-message-serializers
+pub const fn fraktor_actor_kernel::kernel::pattern::StatusReply::success_message(message: Message) -> Self	remote-actor-message-serializers
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::as_failed(&self) -> Option<&E>	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::as_open(&self) -> Option<&CircuitBreakerOpenException>	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerError::as_panicked(&self) -> Option<&ActorError>	data-value
@@ -230,7 +239,9 @@ pub const fn fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingR
 pub const fn fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic::new(within: Duration, interval: Duration) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic::within(&self) -> Duration	stored-value
 pub const fn fraktor_actor_kernel::kernel::serialization::ByteArraySerializer::new(id: SerializerId) -> Self	serialization-identifiers
+pub const fn fraktor_actor_kernel::kernel::serialization::Serialization::max_nesting_depth(&self) -> u32	serialization-nesting-bound
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializationError::kind(&self) -> SerializationErrorKind	serialization-errors-and-null
+pub const fn fraktor_actor_kernel::kernel::serialization::SerializationSettings::with_max_nesting_depth(mut self, max_nesting_depth: u32) -> Self	serialization-nesting-bound
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializerId::new(value: i32) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializerId::value(self) -> i32	data-value
 pub const fn fraktor_actor_kernel::kernel::sync::CriticalU64::new(initial: u64) -> Self	critical-u64
@@ -1000,6 +1011,11 @@ pub const fn fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializ
 pub const fn fraktor_remote_kernel::kernel::serialization::CompressionLimits::max_actor_ref_entries(self) -> usize	stored-value
 pub const fn fraktor_remote_kernel::kernel::serialization::CompressionLimits::max_class_manifest_entries(self) -> usize	stored-value
 pub const fn fraktor_remote_kernel::kernel::serialization::CompressionLimits::new(max_actor_ref_entries: usize, max_class_manifest_entries: usize) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::serialization::MessageContainerSerializer::new(system: WeakActorSystem, identifier: SerializerId) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::serialization::MiscMessageSerializer::new(system: WeakActorSystem, identifier: SerializerId, default_address: Option<Address>) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::serialization::SerializedMessage::new(message: Vec<u8>, serializer_id: SerializerId, manifest: String) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::serialization::SerializedMessage::serializer_id(&self) -> SerializerId	stored-value
+pub const fn fraktor_remote_kernel::kernel::serialization::SystemMessageSerializer::new(system: WeakActorSystem, identifier: SerializerId, default_address: Option<Address>) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::serialization::artery::ActorRefCompressionAdvertisement::from(&self) -> &UniqueAddress	stored-value
 pub const fn fraktor_remote_kernel::kernel::serialization::artery::ActorRefCompressionAdvertisement::new(from: UniqueAddress, origin_uid: u64, table_version: i8, entries: Vec<(ActorRef, u32)>) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::serialization::artery::ActorRefCompressionAdvertisement::origin_uid(&self) -> u64	stored-value
@@ -1834,6 +1850,7 @@ pub const fraktor_actor_kernel::kernel::io::dns::RecordType::WKS: Self	gap-host-
 pub const fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerException::TIMEOUT_CLASS: &'static str	circuit-breaker-registry-allowlist
 pub const fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerOpenException::DEFAULT_MESSAGE: &'static str	data-value
 pub const fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::DEFAULT_MAX_RESET_TIMEOUT: Duration	data-value
+pub const fraktor_actor_kernel::kernel::serialization::SerializationSettings::DEFAULT_MAX_NESTING_DEPTH: u32	data-value
 pub const fraktor_actor_kernel::kernel::serialization::SerializerId::BYTES: Self	data-value
 pub const fraktor_actor_kernel::kernel::serialization::SerializerId::JAVA: Self	data-value
 pub const fraktor_actor_kernel::kernel::serialization::SerializerId::NULL: Self	data-value
@@ -1908,6 +1925,12 @@ pub const fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer:
 pub const fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer::SYSTEM_MESSAGE_DELIVERY_NACK_MANIFEST: &'static str	data-value
 pub const fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer::SYSTEM_MESSAGE_ENVELOPE_MANIFEST: &'static str	data-value
 pub const fraktor_remote_kernel::kernel::serialization::CompressionLimits::DEFAULT_MAX_ENTRIES: usize	data-value
+pub const fraktor_remote_kernel::kernel::serialization::MessageContainerSerializer::DEFAULT_ID: SerializerId	data-value
+pub const fraktor_remote_kernel::kernel::serialization::MessageContainerSerializer::NAME: &'static str	data-value
+pub const fraktor_remote_kernel::kernel::serialization::MiscMessageSerializer::DEFAULT_ID: SerializerId	data-value
+pub const fraktor_remote_kernel::kernel::serialization::MiscMessageSerializer::NAME: &'static str	data-value
+pub const fraktor_remote_kernel::kernel::serialization::SystemMessageSerializer::DEFAULT_ID: SerializerId	data-value
+pub const fraktor_remote_kernel::kernel::serialization::SystemMessageSerializer::NAME: &'static str	data-value
 pub const fraktor_remote_kernel_domain::association_state::AssociationIncarnation::INITIAL_INCARNATION: u32	remote-association-state
 pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision::CONTROL_QUEUE_INDEX: usize	remote-unified-association
 pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision::CONTROL_STREAM_ID: u8	remote-unified-association
@@ -1988,6 +2011,7 @@ pub enum fraktor_actor_adaptor_embassy::EmbassyTaskJoin<T>	embassy-task-spawner
 pub enum fraktor_actor_adaptor_wasm::HostTaskJoin<T>	wasm-browser-host-adapter
 pub enum fraktor_actor_kernel::kernel::actor::ProviderSelection	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneError	data-value
+pub enum fraktor_actor_kernel::kernel::actor::actor_selection::SelectionPathElement	data-value
 pub enum fraktor_actor_kernel::kernel::actor::actor_system::blocking::TerminationWaitError	data-value
 pub enum fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownError	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettingsError	gap-actor-executor
@@ -2025,6 +2049,7 @@ pub enum fraktor_actor_kernel::kernel::bytes::ByteBufferError	serialization-buff
 pub enum fraktor_actor_kernel::kernel::bytes::byte_iterator::ByteOrder	gap-collections
 pub enum fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndexError	wildcard-index
 pub enum fraktor_actor_kernel::kernel::dispatch::DispatcherKind	gap-actor-mailbox
+pub enum fraktor_actor_kernel::kernel::dispatch::SystemMessage	data-value
 pub enum fraktor_actor_kernel::kernel::io::dns::WireFormatError	gap-host-sync
 pub enum fraktor_actor_kernel::kernel::io::dns::settings::CachePolicy	data-value
 pub enum fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsError	data-value
@@ -2575,6 +2600,7 @@ pub fn fraktor_actor_kernel::kernel::actor::Receive::apply(&mut self, context: &
 pub fn fraktor_actor_kernel::kernel::actor::Receive::is_defined_at(&self, context: &ActorContext<'_>, message: &Message) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Receive::receive(&mut self, context: &mut ActorContext<'_>, message: Message)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Status::cause(&self) -> Option<&(dyn Error + Send + Sync + 'static)>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::Status::cause_type(&self) -> Option<&'static str>	remote-actor-message-serializers
 pub fn fraktor_actor_kernel::kernel::actor::Status::failure<E: Error + Send + Sync + 'static>(cause: E) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Status::failure_cause(&self) -> Option<Arc<dyn Error + Send + Sync>>	typed-context-ask-failure
 pub fn fraktor_actor_kernel::kernel::actor::Status::is_failure(&self) -> bool	gap-actor-executor
@@ -2643,8 +2669,15 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::pat
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::resolve_one(&self, timeout: Timeout) -> ResolveOneFuture	classic-actor-selection-ask
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::tell<M: Any + Send + Sync>(&self, message: M, sender: ActorRef)	classic-actor-selection-delivery
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::to_serialization_format(&self) -> String	classic-actor-selection-forward-and-elements
+pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelectionMessage::elements(&self) -> &[SelectionPathElement]	received-selection
+pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelectionMessage::identify_request(&self) -> Option<&Identify>	received-selection
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneFuture::is_completed(&self) -> bool	classic-actor-selection-ask
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneFuture::try_await_result(&self, max: Duration) -> Result<ActorRef, ResolveOneError>	classic-actor-selection-ask
+pub fn fraktor_actor_kernel::kernel::actor::actor_selection::SelectChildPattern::as_str(&self) -> &str	received-selection
+pub fn fraktor_actor_kernel::kernel::actor::actor_selection::SelectChildPattern::matches(&self, name: &str) -> bool	received-selection
+pub fn fraktor_actor_kernel::kernel::actor::actor_selection::SelectChildPattern::new(pattern: impl Into<String>) -> Self	received-selection
+pub fn fraktor_actor_kernel::kernel::actor::actor_selection::SelectionPathElement::as_str(&self) -> &str	received-selection
+pub fn fraktor_actor_kernel::kernel::actor::actor_selection::SelectionPathElement::parse(text: impl Into<String>) -> Self	received-selection
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorNameArg::into_option(self) -> Option<&'name str>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::actor_of(&mut self, props: Props) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::actor_of_named<'name>(&mut self, props: Props, name: impl ActorNameArg<'name>) -> Result<ActorRef, ActorCreationError>	gap-actor-executor
@@ -3533,6 +3566,9 @@ pub fn fraktor_actor_kernel::kernel::dispatch::Dispatchers::with_executor_settin
 pub fn fraktor_actor_kernel::kernel::dispatch::Dispatchers::with_interceptor(mut self, id: &str, interceptor: Arc<dyn MessageDispatcherInterceptor>) -> Self	dispatcher-interceptor
 pub fn fraktor_actor_kernel::kernel::dispatch::Dispatchers::with_pinned(self, id: &str, factory: Arc<dyn DispatcherExecutorFactory>) -> Self	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::Dispatchers::with_shutdown_timeout(mut self, id: &str, timeout: Duration) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::dispatch::Failure::message(&self) -> Option<&str>	remote-actor-message-serializers
+pub fn fraktor_actor_kernel::kernel::dispatch::Failure::new(child: ActorRef, cause: ActorError) -> Self	remote-actor-message-serializers
+pub fn fraktor_actor_kernel::kernel::dispatch::Failure::with_cause_ref<T: Any, R>(&self, f: impl FnOnce(&T) -> R) -> Result<Option<R>, CauseReadBusy>	remote-actor-message-serializers
 pub fn fraktor_actor_kernel::kernel::dispatch::MessageDispatcher::id(&self) -> &str	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::MessageDispatcher::throughput(&self) -> Throughput	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::MessageDispatcherInterceptor::dispatch(&self, _receiver: &ActorRef)	dispatcher-interceptor
@@ -3541,8 +3577,12 @@ pub fn fraktor_actor_kernel::kernel::dispatch::MessageDispatcherInterceptor::res
 pub fn fraktor_actor_kernel::kernel::dispatch::MessageDispatcherInterceptor::shutdown(&self)	dispatcher-interceptor
 pub fn fraktor_actor_kernel::kernel::dispatch::MessageDispatcherInterceptor::suspend(&self, _actor: &ActorRef)	dispatcher-interceptor
 pub fn fraktor_actor_kernel::kernel::dispatch::MessageDispatcherInterceptor::unregister(&self, _actor: &ActorRef)	dispatcher-interceptor
+pub fn fraktor_actor_kernel::kernel::dispatch::RestartCause::message(&self) -> Option<&str>	remote-actor-message-serializers
+pub fn fraktor_actor_kernel::kernel::dispatch::RestartCause::new(cause: ActorError) -> Self	remote-actor-message-serializers
+pub fn fraktor_actor_kernel::kernel::dispatch::RestartCause::with_ref<T: Any, R>(&self, f: impl FnOnce(&T) -> R) -> Result<Option<R>, CauseReadBusy>	remote-actor-message-serializers
 pub fn fraktor_actor_kernel::kernel::dispatch::RunLimits::new(throughput: Throughput) -> Self	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::RunLimits::with_deadline(mut self, deadline: ThroughputDeadline, clock: Arc<dyn Clock>) -> Self	gap-actor-mailbox
+pub fn fraktor_actor_kernel::kernel::dispatch::SystemMessage::failed(failure: Box<Failure>) -> Self	remote-actor-message-serializers
 pub fn fraktor_actor_kernel::kernel::dispatch::ThroughputDeadline::new(duration: Duration) -> Option<Self>	gap-actor-mailbox
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BlockingBoundedQueue::new(capacity: usize, push_time_out: Duration, locks: &dyn LockFactory) -> Self	blocking-bounded-queue
 pub fn fraktor_actor_kernel::kernel::dispatch::message_queue::BlockingBoundedQueue::with_push_timeout(capacity: usize, push_time_out: PushTimeout, locks: &dyn LockFactory) -> Self	blocking-bounded-queue
@@ -3872,6 +3912,7 @@ pub fn fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::with_
 pub fn fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::with_resizer(mut self, resizer: impl Resizer) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::with_router_dispatcher(mut self, dispatcher: &str) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::with_supervisor_strategy(mut self, strategy: SupervisorStrategy) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::routing::router_config::RouterConfig::with_written_size(pool: PoolKind, nr_of_instances: i32) -> Self	remote-actor-message-serializers
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncDelegatingSerializer::new(system: &ActorSystem, serializer: S) -> Self	serialization-async-sync-call
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializer::deserialize_binary_async(&self, bytes: Vec<u8>, manifest: String) -> Pin<Box<dyn Future<Output = Result<Message, SerializationError>> + Send>>	serialization-async-interface
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializer::to_binary_async(&self, message: &Message) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, SerializationError>> + Send>>	serialization-async-interface
@@ -3914,6 +3955,7 @@ pub fn fraktor_actor_kernel::kernel::serialization::Serializer::include_manifest
 pub fn fraktor_actor_kernel::kernel::serialization::Serializer::to_binary(&self, message: &Message) -> Result<Vec<u8>, SerializationError>	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::SerializerWithStringManifest::deserialize_binary_with_manifest(&self, bytes: &[u8], manifest: &str, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError>	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::SerializerWithStringManifest::manifest(&self, message: &Message) -> String	serialization-message-roundtrip
+pub fn fraktor_actor_kernel::kernel::serialization::SerializerWithStringManifest::try_manifest(&self, message: &Message) -> Result<String, SerializationError>	remote-actor-message-serializers
 pub fn fraktor_actor_kernel::kernel::serialization::Serializers::manifest_for(serializer: &dyn Serializer, message: &Message, types: &SerializableTypes) -> Result<String, SerializationError>	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializationSetup::new(create: impl Fn(&mut SerializerFactoryContext<'_>) -> Vec<SerializerDetails> + Send + Sync + 'static) -> Self	serialization-extension-creation
 pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializationSetup::prepend_to(self, setup: ActorSystemSetup) -> ActorSystemSetup	serialization-config
@@ -5323,6 +5365,7 @@ pub fn fraktor_remote_kernel::kernel::control::HandshakeReq::encode(&self) -> Re
 pub fn fraktor_remote_kernel::kernel::control::HandshakeRsp::decode(message: &[u8]) -> Result<Self, EnvelopeError>	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::control::HandshakeRsp::encode(&self) -> Result<Vec<u8>, EnvelopeError>	remote-control-wire-write
 pub fn fraktor_remote_kernel::kernel::control::ProtoWriter::bytes<const FIELD: u32>(&mut self, value: &[u8])	remote-control-wire-write
+pub fn fraktor_remote_kernel::kernel::control::ProtoWriter::double<const FIELD: u32>(&mut self, value: f64)	remote-actor-message-serializers
 pub fn fraktor_remote_kernel::kernel::control::ProtoWriter::finish(self) -> Vec<u8>	remote-control-wire-write
 pub fn fraktor_remote_kernel::kernel::control::ProtoWriter::varint<const FIELD: u32>(&mut self, value: u64)	remote-control-wire-write
 pub fn fraktor_remote_kernel::kernel::control::UniqueAddress::decode(message: &[u8]) -> Result<Self, EnvelopeError>	remote-connection-transfer
@@ -5517,6 +5560,15 @@ pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::s
 pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::with_config(limits: CompressionLimits, default_address: Address) -> SerializationSetup	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::with_default_address(default_address: Address) -> SerializationSetup	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::with_limits(limits: CompressionLimits) -> SerializationSetup	remote-connection-transfer
+pub fn fraktor_remote_kernel::kernel::serialization::MessageSerializer::deserialize(&self, message: &SerializedMessage) -> Result<Message, SerializationError>	remote-message-serializer
+pub fn fraktor_remote_kernel::kernel::serialization::MessageSerializer::new(system: WeakActorSystem, maximum_payload: usize) -> Self	remote-message-serializer
+pub fn fraktor_remote_kernel::kernel::serialization::MessageSerializer::serialize(&self, message: &Message) -> Result<SerializedMessage, SerializationError>	remote-message-serializer
+pub fn fraktor_remote_kernel::kernel::serialization::MessageSerializer::with_lock(system: WeakActorSystem, maximum_payload: usize, lock: Box<dyn RawLock>) -> Self	remote-message-serializer
+pub fn fraktor_remote_kernel::kernel::serialization::SerializedMessage::manifest(&self) -> &str	stored-value
+pub fn fraktor_remote_kernel::kernel::serialization::SerializedMessage::message(&self) -> &[u8]	stored-value
+pub fn fraktor_remote_kernel::kernel::serialization::ThrowableNotSerializableException::new(original_message: impl Into<String>, original_class_name: impl Into<String>) -> Self	remote-actor-message-serializers
+pub fn fraktor_remote_kernel::kernel::serialization::ThrowableNotSerializableException::original_class_name(&self) -> &str	remote-actor-message-serializers
+pub fn fraktor_remote_kernel::kernel::serialization::ThrowableNotSerializableException::original_message(&self) -> &str	remote-actor-message-serializers
 pub fn fraktor_remote_kernel::kernel::serialization::artery::ActorRefCompressionAdvertisement::entries(&self) -> &[(ActorRef, u32)]	stored-value
 pub fn fraktor_remote_kernel::kernel::serialization::artery::ActorSystemTerminating::decode(message: &[u8]) -> Result<Self, EnvelopeError>	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::serialization::artery::ActorSystemTerminating::encode(&self) -> Result<Vec<u8>, EnvelopeError>	remote-control-wire-write
@@ -5609,8 +5661,8 @@ pub fn fraktor_remote_port::RemoteFlightRecorderPort::quarantine(&self, remote_a
 pub fn fraktor_remote_port::RemoteFlightRecorderPort::transport_error(&self, remote_address: &str, reason: &str)	remote-adaptor-std-tcp
 pub fn fraktor_remote_port::RemoteFlightRecorderPort::transport_lifecycle(&self, event: &str, detail: &str)	remote-adaptor-std-tcp
 pub fn fraktor_remote_port::RemoteSerializerPort::deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Option<M>	remote-inbound-deserialization
-pub fn fraktor_remote_port::RemoteSerializerPort::identifier(&self, message: &M) -> u32	remote-connection-transfer
-pub fn fraktor_remote_port::RemoteSerializerPort::manifest<'a>(&'a self, message: &'a M) -> &'a str	remote-connection-transfer
+pub fn fraktor_remote_port::RemoteSerializerPort::identifier(&self, message: &M) -> Result<u32, Self::Error>	remote-message-serializer
+pub fn fraktor_remote_port::RemoteSerializerPort::manifest<'a>(&'a self, message: &'a M) -> Result<Cow<'a, str>, Self::Error>	remote-message-serializer
 pub fn fraktor_remote_port::RemoteSerializerPort::serialize(&self, message: &M, write: &mut dyn FnMut(&[u8])) -> Result<(), Self::Error>	remote-connection-serialize
 pub fn fraktor_remote_port::RemoteTimerPort::cancel(&mut self, key: TimerKey)	remote-handshake-runtime
 pub fn fraktor_remote_port::RemoteTimerPort::schedule_once(&mut self, key: TimerKey, delay: Duration)	remote-handshake-runtime
@@ -7310,6 +7362,9 @@ pub fraktor_actor_kernel::kernel::actor::ProviderSelection::Local	gap-actor-exec
 pub fraktor_actor_kernel::kernel::actor::ProviderSelection::Remote	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneError::NotFound(ActorNotFound)	data-value
 pub fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneError::Refused(ScheduleError)	data-value
+pub fraktor_actor_kernel::kernel::actor::actor_selection::SelectionPathElement::ChildName(String)	data-value
+pub fraktor_actor_kernel::kernel::actor::actor_selection::SelectionPathElement::ChildPattern(SelectChildPattern)	data-value
+pub fraktor_actor_kernel::kernel::actor::actor_selection::SelectionPathElement::Parent	data-value
 pub fraktor_actor_kernel::kernel::actor::actor_system::blocking::TerminationWaitError::WaitTimedOut	data-value
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownConfig::close_actor_system_timeout: Duration	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownConfig::default_phase_timeout: Duration	gap-actor-executor
@@ -7529,6 +7584,16 @@ pub fraktor_actor_kernel::kernel::dispatch::DispatcherKind::Default	gap-actor-ma
 pub fraktor_actor_kernel::kernel::dispatch::DispatcherKind::ForkJoin	gap-actor-mailbox
 pub fraktor_actor_kernel::kernel::dispatch::DispatcherKind::Manual	gap-actor-mailbox
 pub fraktor_actor_kernel::kernel::dispatch::DispatcherKind::Pinned	gap-actor-mailbox
+pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::Create	data-value
+pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::DeathWatchNotification { actor: ActorRef, existence_confirmed: bool, address_terminated: bool }	data-value
+pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::Failed { failure: Box<Failure>, uid: i32 }	data-value
+pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::Recreate { cause: RestartCause }	data-value
+pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::Resume { cause: Option<RestartCause> }	data-value
+pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::Supervise { child: ActorRef, is_async: bool }	data-value
+pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::Suspend	data-value
+pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::Terminate	data-value
+pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::Unwatch { watchee: ActorRef, watcher: ActorRef }	data-value
+pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::Watch { watchee: ActorRef, watcher: ActorRef }	data-value
 pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::NameTooLong	gap-host-sync
 pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::NegativeTtl(i32)	gap-host-sync
 pub fraktor_actor_kernel::kernel::io::dns::WireFormatError::ReservedLabelType(u8)	gap-host-sync
@@ -9707,7 +9772,9 @@ pub struct fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef	gap-actor-ex
 pub struct fraktor_actor_kernel::kernel::actor::actor_ref::WeakActorRef	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_selection::ActorNotFound	data-value
 pub struct fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection	classic-actor-selection-delivery
+pub struct fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelectionMessage	data-value
 pub struct fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneFuture	classic-actor-selection-ask
+pub struct fraktor_actor_kernel::kernel::actor::actor_selection::SelectChildPattern	data-value
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::DriveControl<S>	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::InvalidActorSystemNameException	gap-actor-executor
@@ -9855,7 +9922,9 @@ pub struct fraktor_actor_kernel::kernel::dispatch::DispatchFailureReporting	gap-
 pub struct fraktor_actor_kernel::kernel::dispatch::DispatcherConfig	gap-actor-mailbox
 pub struct fraktor_actor_kernel::kernel::dispatch::DispatcherPrerequisites	gap-actor-mailbox
 pub struct fraktor_actor_kernel::kernel::dispatch::Dispatchers	gap-actor-mailbox
+pub struct fraktor_actor_kernel::kernel::dispatch::Failure	data-value
 pub struct fraktor_actor_kernel::kernel::dispatch::MessageDispatcher	gap-actor-mailbox
+pub struct fraktor_actor_kernel::kernel::dispatch::RestartCause	data-value
 pub struct fraktor_actor_kernel::kernel::dispatch::RunLimits	gap-actor-mailbox
 pub struct fraktor_actor_kernel::kernel::dispatch::Throughput	gap-actor-mailbox
 pub struct fraktor_actor_kernel::kernel::dispatch::ThroughputDeadline	gap-actor-mailbox
@@ -10334,6 +10403,12 @@ pub struct fraktor_remote_kernel::kernel::remote_watcher::WatcherStats	data-valu
 pub struct fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::CompressionLimits	data-value
+pub struct fraktor_remote_kernel::kernel::serialization::MessageContainerSerializer	data-value
+pub struct fraktor_remote_kernel::kernel::serialization::MessageSerializer	remote-message-serializer
+pub struct fraktor_remote_kernel::kernel::serialization::MiscMessageSerializer	data-value
+pub struct fraktor_remote_kernel::kernel::serialization::SerializedMessage	data-value
+pub struct fraktor_remote_kernel::kernel::serialization::SystemMessageSerializer	data-value
+pub struct fraktor_remote_kernel::kernel::serialization::ThrowableNotSerializableException	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::artery::ActorRefCompressionAdvertisement	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::artery::ActorRefCompressionAdvertisementAck	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::artery::ActorSystemTerminating	data-value
