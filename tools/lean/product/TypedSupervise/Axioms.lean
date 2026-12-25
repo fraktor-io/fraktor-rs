@@ -26,3 +26,6 @@ import TypedSupervise
 #print axioms TypedSupervise.Proofs.select_backoff_log_level_critical
 #print axioms TypedSupervise.Proofs.select_backoff_log_level_normal
 #print axioms TypedSupervise.Proofs.unlimited_start_restart_cannot_prepare_restart
+#print axioms TypedSupervise.Proofs.child_failure_decide_eq_pekko
+#print axioms TypedSupervise.Proofs.child_failure_wrapped_start_failure_eq_pekko
+#print axioms TypedSupervise.Proofs.child_failure_error_restarts_classic_child

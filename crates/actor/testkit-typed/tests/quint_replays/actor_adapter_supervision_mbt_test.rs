@@ -50,6 +50,7 @@ use quint_connect::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::assertion_error::AssertionErrorSource;
 use crate::walks::{Recorder, Walks, SAMPLES, SEED};
 
 const SPEC: &str = "../typed/specs/interface/actor_adapter_supervision_contract.qnt";
@@ -68,6 +69,7 @@ enum ParentCmd {
   Watch,
   Unwatch,
   FailChild,
+  FailChildWithError,
   StopChild,
   Sync(ActorRef<()>),
 }
@@ -80,6 +82,8 @@ enum TypedChildCmd {
 #[derive(Clone, Copy)]
 enum ClassicChildCmd {
   Fail,
+  /// Fail with a cause that is not an `Exception`.
+  FailWithError,
   Stop,
 }
 
@@ -112,6 +116,10 @@ impl ClassicActor for ClassicWorker {
   fn receive(&mut self, context: &mut ClassicActorContext<'_>, message: Message) -> StdResult<(), ActorError> {
     match message.downcast_ref::<ClassicChildCmd>().copied() {
       | Some(ClassicChildCmd::Fail) => Err(ActorError::custom(TestException::new("classic child boom"))),
+      | Some(ClassicChildCmd::FailWithError) => {
+        context.actor_of(AssertionErrorSource::props(), "source")?;
+        Ok(())
+      },
       | Some(ClassicChildCmd::Stop) => {
         context.stop(&context.self_ref());
         Ok(())
@@ -199,6 +207,10 @@ impl Rig {
               | ChildHandle::Typed(r) => r.tell(TypedChildCmd::Fail),
               | ChildHandle::Classic(r) => r.tell(Message::new(ClassicChildCmd::Fail), r.no_sender()),
             },
+            | ParentCmd::FailChildWithError => match &child {
+              | ChildHandle::Typed(_) => panic!("only a classic child fails with an error"),
+              | ChildHandle::Classic(r) => r.tell(Message::new(ClassicChildCmd::FailWithError), r.no_sender()),
+            },
             | ParentCmd::StopChild => match &child {
               | ChildHandle::Typed(r) => r.tell(TypedChildCmd::Stop),
               | ChildHandle::Classic(r) => r.tell(Message::new(ClassicChildCmd::Stop), r.no_sender()),
@@ -272,13 +284,14 @@ impl ReplayDriver for SupervisionDriver {
         self.rig = None;
         self.rig = Some(Rig::new("typed"));
       },
-      | "initClassic" | "initStopsClassic" => {
+      | "initClassic" | "initStopsClassic" | "initEscalatesError" => {
         self.rig = None;
         self.rig = Some(Rig::new("classic"));
       },
       | "watch" => self.rig.as_mut().expect("initialized").send(ParentCmd::Watch),
       | "unwatch" => self.rig.as_mut().expect("initialized").send(ParentCmd::Unwatch),
       | "failChild" => self.rig.as_mut().expect("initialized").send(ParentCmd::FailChild),
+      | "failChildWithError" => self.rig.as_mut().expect("initialized").send(ParentCmd::FailChildWithError),
       | "stopChild" => self.rig.as_mut().expect("initialized").send(ParentCmd::StopChild),
       | "idle" => {},
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
@@ -344,7 +357,10 @@ fn actor_adapter_supervision_matches_quint_spec() {
   for init in ["initTyped", "initClassic"] {
     let walks = replay(init);
     assert!(walks.divergences.is_empty(), "`{init}`: parent diverged at {:?}", walks.divergences);
-    let expected = BTreeSet::from([init, "watch", "unwatch", "failChild", "stopChild", "idle"].map(str::to_owned));
+    let mut expected = BTreeSet::from([init, "watch", "unwatch", "failChild", "stopChild", "idle"].map(str::to_owned));
+    if init == "initClassic" {
+      expected.insert(String::from("failChildWithError"));
+    }
     assert_eq!(walks.actions, expected, "`{init}`: walks must cover every action");
   }
 }
@@ -377,5 +393,12 @@ fn actor_adapter_supervision_rejects_each_mutant() {
       (String::from("failChild"), vec![String::from("childAlive"), String::from("heard"), String::from("restarts")],),
     ]),
     "`initStopsClassic` must diverge on failChild.childAlive/restarts (and heard when watched)",
+  );
+
+  let escalates_error = replay("initEscalatesError");
+  assert_eq!(
+    escalates_error.divergences,
+    BTreeSet::from([(String::from("failChildWithError"), vec![String::from("childAlive"), String::from("restarts")])]),
+    "`initEscalatesError` must diverge on failChildWithError.childAlive/restarts",
   );
 }

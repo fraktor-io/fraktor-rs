@@ -6,15 +6,19 @@
 //
 // Apache Pekko v2.0.0, `actor-typed/src/main/scala/org/apache/pekko/actor/
 // typed/internal/adapter/ActorAdapter.scala`:
-// - `:79`: `failures` is per-incarnation state on `ActorAdapter` (no shared
+// - `:83`: `failures` is per-incarnation state on `ActorAdapter` (no shared
 //   cross-incarnation table).
-// - `:89-97`: on `classic.Terminated(ref)`, delivers `ChildFailed` when `ref`
+// - `:94-101`: on `classic.Terminated(ref)`, delivers `ChildFailed` when `ref`
 //   is in `failures` (removing it), otherwise `Terminated`.
 // - `:236-277`: `supervisorStrategy` queries `ActorCell.isWatching(ref)` to
 //   decide whether to record the failure in `failures`, stops typed children
-//   (`props.producer.actorClass == classOf[ActorAdapter[?]]`), and applies the
-//   classic `defaultDecider` (restart on message-handling exception) to classic
-//   children.
+//   (`props.producer.actorClass == classOf[ActorAdapter[?]]`), and applies
+//   `classicSupervisorDecider` to classic children.
+// - `:55-58`: `classicSupervisorDecider` answers as the classic `defaultDecider`
+//   (restart on message-handling exception), and `Restart` where that one
+//   matches nothing: for a cause that is not an `Exception`
+//   (`actor/src/main/scala/org/apache/pekko/actor/FaultHandling.scala:218-223`).
+//   A classic parent escalates such a cause instead (`FaultHandling.scala:371`).
 //
 // Nothing differs from Pekko on purpose.
 //
@@ -58,6 +62,10 @@ module actor_adapter_supervision {
   // Broken: stops classic child on message failure instead of restarting it.
   action initStopsClassic = initWith("stopsClassic", "classic")
 
+  // Broken: escalates a cause that is not an `Exception`, as a classic parent
+  // does, so the parent fails and ends with its child.
+  action initEscalatesError = initWith("escalatesError", "classic")
+
   action watch = all {
     childAlive,
     not(watching),
@@ -82,12 +90,21 @@ module actor_adapter_supervision {
     heard' = heard,
   }
 
-  action failChild = all {
+  action failChild = failWith("exception")
+
+  // The child fails with a cause that is not an `Exception`.
+  action failChildWithError = all {
+    childKind == "classic",
+    failWith("error"),
+  }
+
+  action failWith(cause: str): bool = all {
     childAlive,
     restarts < 2,
+    val parentEnds = cause == "error" and rule == "escalatesError"
     val shouldStop =
       if (childKind == "typed") rule != "restartsTyped"
-      else rule == "stopsClassic"
+      else (rule == "stopsClassic" and cause == "exception") or parentEnds
     val nextRecorded = recordedFailure or watching or rule == "ignoresWatch"
     if (shouldStop) all {
       childAlive' = false,
@@ -95,7 +112,7 @@ module actor_adapter_supervision {
       restarts' = restarts,
       recordedFailure' = false,
       heard' =
-        if (watching or rule == "ignoresWatch") heard.append("ChildFailed")
+        if (not(parentEnds) and (watching or rule == "ignoresWatch")) heard.append("ChildFailed")
         else heard,
       rule' = rule,
       childKind' = childKind,
@@ -138,6 +155,7 @@ module actor_adapter_supervision {
     watch,
     unwatch,
     failChild,
+    failChildWithError,
     stopChild,
     idle,
   }
@@ -169,6 +187,25 @@ module actor_adapter_supervision {
       assert(not(childAlive)),
       assert(restarts == 1),
       assert(heard == ["ChildFailed"]),
+      idle,
+    })
+
+  run classicFailsWithErrorTest =
+    initClassic.then(watch).then(failChildWithError).then(all {
+      assert(childAlive),
+      assert(restarts == 1),
+      assert(heard == []),
+      stopChild,
+    }).then(all {
+      assert(heard == ["ChildFailed"]),
+      idle,
+    })
+
+  run brokenEscalatesErrorTest =
+    initEscalatesError.then(watch).then(failChildWithError).then(all {
+      assert(not(childAlive)),
+      assert(restarts == 0),
+      assert(heard == []),
       idle,
     })
 }
