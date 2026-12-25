@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use fraktor_config_domain::text::{NestingBudget, PathExpr};
 use fraktor_config_kernel::{
-  value::{ConfigObject, ConfigPath, ConfigValue, FiniteF64, Origin},
+  value::{BigInt, ConfigObject, ConfigPath, ConfigValue, FiniteF64, Origin},
   Config, ConfigError,
 };
 
@@ -730,4 +730,50 @@ fn hocon_deep_entries_round_trip_past_path_expr_max_depth() {
   assert!(matches!(manual.get_value(&bad_trailing), Err(ConfigError::BadPath { .. })));
   let bad_quote = format!("{}\"unclosed", "a.".repeat(65));
   assert!(matches!(manual.has_path(&bad_quote), Err(ConfigError::BadPath { .. })));
+}
+
+#[test]
+fn big_int_queries_rendering_equality_and_concatenation() {
+  assert_eq!(BigInt::parse("-0").map(|b| b.as_str().to_string()), Some("0".to_string()));
+  for bad in ["", "01", "-01", "+1", "1.0", "1e5", "abc"] {
+    assert_eq!(BigInt::parse(bad), None, "expected None for {bad:?}");
+  }
+
+  let doc = format!(
+    "a = 18446744073709551615\nb = 9223372036854775809\nc = -9223372036854775809\nd = 1{}\ne = 18446744073709551615 B\n",
+    "0".repeat(400)
+  );
+  let cfg = Config::parse_str(&doc).expect("parse big ints");
+
+  assert_eq!(cfg.get_string("a"), Ok("18446744073709551615".to_string()));
+  assert_eq!(cfg.get_string("b"), Ok("9223372036854775809".to_string()));
+  assert_eq!(cfg.get_string("c"), Ok("-9223372036854775809".to_string()));
+  assert_eq!(cfg.get_string("e"), Ok("18446744073709551615 B".to_string()));
+
+  for k in ["a", "b", "c", "d"] {
+    assert!(matches!(cfg.get_int(k), Err(ConfigError::BadValue { .. })));
+    assert!(matches!(cfg.get_long(k), Err(ConfigError::BadValue { .. })));
+    assert_eq!(cfg.get_value(k).expect("val").type_name(), "number");
+  }
+  assert_eq!(cfg.get_double("a"), Ok(18_446_744_073_709_551_616.0));
+  assert_eq!(cfg.get_double("c"), Ok(-9_223_372_036_854_775_808.0));
+  assert!(matches!(cfg.get_double("d"), Err(ConfigError::BadValue { .. })));
+
+  let rendered = cfg.to_string();
+  let reparsed = Config::parse_str(&rendered).expect("reparse rendered big ints");
+  assert_eq!(reparsed, cfg);
+  assert_eq!(reparsed.get_string("a"), Ok("18446744073709551615".to_string()));
+
+  let o1 = Origin::new("t", 1);
+  let o2 = Origin::new("t", 2);
+  let bi = |s: &str| ConfigValue::BigInt(BigInt::parse(s).expect(s), o1.clone());
+  assert_eq!(bi("42"), ConfigValue::Int(42, o2.clone()));
+  assert_eq!(ConfigValue::Int(42, o2.clone()), bi("42"));
+  assert_eq!(bi("0"), ConfigValue::Double(finite(-0.0), o2.clone()));
+  assert_eq!(bi("18446744073709551616"), ConfigValue::Double(finite(18_446_744_073_709_551_616.0), o2.clone()));
+  assert_eq!(bi("-18446744073709551616"), ConfigValue::Double(finite(-18_446_744_073_709_551_616.0), o2.clone()));
+  assert_ne!(bi("18446744073709551615"), ConfigValue::Double(finite(18_446_744_073_709_551_616.0), o2.clone()));
+  assert_ne!(bi("18446744073709551617"), ConfigValue::Double(finite(18_446_744_073_709_551_616.0), o2.clone()));
+  assert_eq!(bi("100000000000000000000"), ConfigValue::Double(finite(1e20), o2.clone()));
+  assert_ne!(bi("100000000000000000000000"), ConfigValue::Double(finite(1e23), o2));
 }

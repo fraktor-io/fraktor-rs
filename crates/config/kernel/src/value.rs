@@ -2,12 +2,14 @@
 
 //! Owned configuration value tree, paths, objects, and source origins.
 
+mod big_int;
 mod config_object;
 mod config_path;
 mod config_value;
 mod finite_f64;
 mod origin;
 
+pub use big_int::BigInt;
 pub(crate) use config_object::indexed_values;
 pub use config_object::ConfigObject;
 pub use config_path::ConfigPath;

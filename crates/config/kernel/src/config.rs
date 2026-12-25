@@ -292,6 +292,7 @@ fn to_string(path: &str, value: &ConfigValue) -> Result<String, ConfigError> {
   match value {
     | ConfigValue::String(s, _) => Ok(s.clone()),
     | ConfigValue::Int(n, _) => Ok(n.to_string()),
+    | ConfigValue::BigInt(n, _) => Ok(n.as_str().to_string()),
     | ConfigValue::Double(d, _) => Ok(d.to_string()),
     | ConfigValue::Bool(b, _) => Ok(if *b { "true" } else { "false" }.to_string()),
     | other => Err(wrong_type(path, "string", other.type_name())),
@@ -311,6 +312,9 @@ fn to_bool(path: &str, value: &ConfigValue) -> Result<bool, ConfigError> {
 fn to_int(path: &str, value: &ConfigValue) -> Result<i32, ConfigError> {
   match value {
     | ConfigValue::Int(n, _) => i32::try_from(*n).map_err(|_| bad_value(path, "integer value out of 32-bit range")),
+    | ConfigValue::BigInt(n, _) => {
+      n.as_str().parse::<i32>().map_err(|_| bad_value(path, "integer value out of 32-bit range"))
+    },
     | ConfigValue::Double(d, _) => f64_to_i32(path, d.get()),
     | ConfigValue::String(s, _) => {
       parse_str_int_in_range(path, s, i64::from(i32::MIN), i64::from(i32::MAX), "integer value out of 32-bit range")
@@ -323,6 +327,9 @@ fn to_int(path: &str, value: &ConfigValue) -> Result<i32, ConfigError> {
 fn to_long(path: &str, value: &ConfigValue) -> Result<i64, ConfigError> {
   match value {
     | ConfigValue::Int(n, _) => Ok(*n),
+    | ConfigValue::BigInt(n, _) => {
+      n.as_str().parse::<i64>().map_err(|_| bad_value(path, "number out of 64-bit integer range"))
+    },
     | ConfigValue::Double(d, _) => f64_to_i64(path, d.get()),
     | ConfigValue::String(s, _) => {
       parse_str_int_in_range(path, s, i64::MIN, i64::MAX, "number out of 64-bit integer range")
@@ -335,6 +342,7 @@ fn to_double(path: &str, value: &ConfigValue) -> Result<f64, ConfigError> {
   match value {
     | ConfigValue::Double(d, _) => Ok(d.get()),
     | ConfigValue::Int(n, _) => Ok(*n as f64),
+    | ConfigValue::BigInt(n, _) => parse_finite_f64(path, n.as_str()),
     | ConfigValue::String(s, _) => parse_str_f64(path, s),
     | other => Err(wrong_type(path, "number", other.type_name())),
   }
@@ -435,16 +443,18 @@ fn parse_exact_decimal_in_range(text: &str, min: i64, max: i64) -> Option<i64> {
   Some(signed as i64)
 }
 
+fn parse_finite_f64(path: &str, text: &str) -> Result<f64, ConfigError> {
+  let v = text.parse::<f64>().map_err(|_| bad_value(path, "number out of finite f64 range"))?;
+  if v.is_finite() {
+    Ok(v)
+  } else {
+    Err(bad_value(path, "number out of finite f64 range"))
+  }
+}
+
 fn parse_str_f64(path: &str, text: &str) -> Result<f64, ConfigError> {
   match NumberShape::scan(text.as_bytes()) {
-    | NumberShape::Integer(n) | NumberShape::Decimal(n) if n == text.len() => {
-      let v = text.parse::<f64>().map_err(|_| wrong_type(path, "number", "string"))?;
-      if v.is_finite() {
-        Ok(v)
-      } else {
-        Err(bad_value(path, "number out of finite f64 range"))
-      }
-    },
+    | NumberShape::Integer(n) | NumberShape::Decimal(n) if n == text.len() => parse_finite_f64(path, text),
     | _ => Err(wrong_type(path, "number", "string")),
   }
 }

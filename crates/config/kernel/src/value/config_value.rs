@@ -18,7 +18,7 @@ use fraktor_config_domain::{
 use crate::{
   config_error::ConfigError,
   parse::parse_hocon_value,
-  value::{ConfigObject, FiniteF64, Origin},
+  value::{BigInt, ConfigObject, FiniteF64, Origin},
 };
 
 /// Configuration value carrying its source [`Origin`] (HOCON analogue: `ConfigValue`).
@@ -30,6 +30,8 @@ pub enum ConfigValue {
   Bool(bool, Origin),
   /// Signed 64-bit integer number.
   Int(i64, Origin),
+  /// Arbitrary-precision exact integer outside `i64` range.
+  BigInt(BigInt, Origin),
   /// Finite IEEE 754 double-precision floating-point number.
   Double(FiniteF64, Origin),
   /// UTF-8 string value.
@@ -57,6 +59,7 @@ impl ConfigValue {
       | Self::Null(o)
       | Self::Bool(_, o)
       | Self::Int(_, o)
+      | Self::BigInt(_, o)
       | Self::Double(_, o)
       | Self::String(_, o)
       | Self::List(_, o) => o,
@@ -69,7 +72,7 @@ impl ConfigValue {
     match self {
       | Self::Null(_) => "null",
       | Self::Bool(_, _) => "boolean",
-      | Self::Int(_, _) | Self::Double(_, _) => "number",
+      | Self::Int(_, _) | Self::BigInt(_, _) | Self::Double(_, _) => "number",
       | Self::String(_, _) => "string",
       | Self::List(_, _) => "list",
       | Self::Object(_) => "object",
@@ -101,9 +104,12 @@ impl ConfigValue {
 
   pub(crate) fn value_kind(&self) -> ValueKind {
     match self {
-      | Self::Null(_) | Self::Bool(_, _) | Self::Int(_, _) | Self::Double(_, _) | Self::String(_, _) => {
-        ValueKind::Scalar
-      },
+      | Self::Null(_)
+      | Self::Bool(_, _)
+      | Self::Int(_, _)
+      | Self::BigInt(_, _)
+      | Self::Double(_, _)
+      | Self::String(_, _) => ValueKind::Scalar,
       | Self::List(_, _) => ValueKind::List,
       | Self::Object(obj) => obj.value_kind(),
     }
@@ -121,6 +127,7 @@ impl ConfigValue {
       | Self::Null(_) => out.push_str("null"),
       | Self::Bool(b, _) => out.push_str(if *b { "true" } else { "false" }),
       | Self::Int(n, _) => out.push_str(&n.to_string()),
+      | Self::BigInt(n, _) => out.push_str(n.as_str()),
       | Self::Double(d, _) => out.push_str(&d.format_json()),
       | Self::String(s, _) => write_json_string(s, out),
       | Self::Object(obj) => obj.write_json(out),
@@ -144,7 +151,12 @@ impl PartialEq for ConfigValue {
       | (Self::Null(_), Self::Null(_)) => true,
       | (Self::Bool(a, _), Self::Bool(b, _)) => a == b,
       | (Self::Int(a, _), Self::Int(b, _)) => a == b,
+      | (Self::BigInt(a, _), Self::BigInt(b, _)) => a == b,
+      | (Self::BigInt(b, _), Self::Int(i, _)) | (Self::Int(i, _), Self::BigInt(b, _)) => {
+        b.as_str().parse::<i64>().ok() == Some(*i)
+      },
       | (Self::Double(a, _), Self::Double(b, _)) => a == b,
+      | (Self::BigInt(b, _), Self::Double(d, _)) | (Self::Double(d, _), Self::BigInt(b, _)) => b.eq_f64(d.get()),
       | (Self::Int(i, _), Self::Double(d, _)) | (Self::Double(d, _), Self::Int(i, _)) => {
         let raw = d.get();
         (-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&raw)

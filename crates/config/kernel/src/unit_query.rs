@@ -99,6 +99,7 @@ fn parse_and_scale<U>(
       let mag = qty.to_scaled_u128(unit_multiplier(default_unit)).map_err(|e| unit_err(path, e))?;
       Ok((qty.is_negative(), mag))
     },
+    | ConfigValue::BigInt(n, _) => scale_decimal_text(path, n.as_str(), unit_multiplier(default_unit), negative_reason),
     | ConfigValue::Double(d, _) => {
       scale_decimal_text(path, &d.get().to_string(), unit_multiplier(default_unit), negative_reason)
     },
