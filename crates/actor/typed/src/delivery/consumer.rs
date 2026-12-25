@@ -166,7 +166,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
   fn advertise(&self, via_timeout: bool) -> Result<(), ActorError> {
     if let Some(producer) = &self.producer {
       let window = DeliveryWindow { confirmed: self.confirmed, ..self.window };
-      if window.confirmed > window.through {
+      if !window.is_request_valid() {
         return Err(ActorError::from(IllegalArgumentException::new(format!(
           "requirement failed: confirmedSeqNr [{}] should be <= requestUpToSeqNr [{}]",
           window.confirmed, window.through

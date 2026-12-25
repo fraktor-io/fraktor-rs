@@ -14,7 +14,7 @@
   "axioms_file": "product/TypedDelivery/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/typed-domain",
-    "start_from": "crate::delivery_arrival::DeliveryArrival::decide,crate::delivery_demand::DeliveryDemand::send,crate::delivery_demand::DeliveryDemand::request,crate::delivery_demand::DeliveryDemand::acknowledge,crate::delivery_window::DeliveryWindow::open,crate::delivery_window::DeliveryWindow::open_at,crate::delivery_window::DeliveryWindow::confirm",
+    "start_from": "crate::delivery_arrival::DeliveryArrival::decide,crate::delivery_demand::DeliveryDemand::send,crate::delivery_demand::DeliveryDemand::request,crate::delivery_demand::DeliveryDemand::acknowledge,crate::delivery_window::DeliveryWindow::open,crate::delivery_window::DeliveryWindow::open_at,crate::delivery_window::DeliveryWindow::confirm,crate::delivery_window::DeliveryWindow::is_request_valid",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "TypedDelivery.llbc",

@@ -522,6 +522,7 @@ pub const fn fraktor_actor_typed_domain::DeliveryDemand::acknowledge(self, confi
 pub const fn fraktor_actor_typed_domain::DeliveryDemand::request(self, confirmed: u64, through: u64) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryDemand::send(self) -> Option<Self>	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::confirm(self, seq: u64, size: u32) -> Self	typed-delivery
+pub const fn fraktor_actor_typed_domain::DeliveryWindow::is_request_valid(self) -> bool	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::open(size: u32) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::open_at(first: u64, size: u32) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::behavior::CanonicalStep::of(tag: BehaviorTag) -> Self	typed-canonical-step

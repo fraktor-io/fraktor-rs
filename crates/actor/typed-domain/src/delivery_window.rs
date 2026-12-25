@@ -60,4 +60,11 @@ impl DeliveryWindow {
       self
     }
   }
+
+  /// Returns whether this window satisfies Pekko's `Request` precondition
+  /// `confirmedSeqNr <= requestUpToSeqNr` (`ProducerControllerImpl.scala:102-108`).
+  #[must_use]
+  pub const fn is_request_valid(self) -> bool {
+    self.confirmed <= self.through
+  }
 }

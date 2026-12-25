@@ -110,13 +110,17 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
     let no_sender = self.classic.dead_letters();
     let take_reply = request.take_reply();
     let anchor = request.target().classic_ref().unwrap_or_else(|| self.classic.self_ref());
+    let mut sent = false;
     let mut ask = anchor.ask_with_reply_to_via(
       Timeout::new(timeout),
       request.request_type_name(),
       |replier| request.create(ActorRef::new(Arc::new(ErasedClassicRef::new(replier, no_sender, tell_erased)))),
-      |send| drop(send()),
+      |send| {
+        sent = true;
+        drop(send());
+      },
     );
-    if ask.is_completed() {
+    if !sent && ask.is_completed() {
       if let Poll::Ready(Err(AskError::Failed(cause))) =
         Pin::new(&mut ask).poll(&mut Context::from_waker(Waker::noop()))
       {
