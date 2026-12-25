@@ -15,7 +15,7 @@ use fraktor_config_domain::{
   merge::{MergeDecision, ValueKind},
 };
 
-use crate::value::{config_value::write_json_string, ConfigValue, Origin};
+use crate::value::{config_value::write_json_string, delay_merge, ConfigValue, Origin};
 
 /// Deterministically ordered configuration object (HOCON analogue: `ConfigObject`).
 #[derive(Debug, Clone)]
@@ -83,6 +83,11 @@ impl ConfigObject {
   /// Returns `true` when this object has no entries.
   pub fn is_empty(&self) -> bool {
     self.entries.is_empty()
+  }
+
+  /// Returns `true` when every entry in this object and all nested values are resolved.
+  pub fn is_resolved(&self) -> bool {
+    self.entries.values().all(ConfigValue::is_resolved)
   }
 
   pub(crate) fn write_json(&self, out: &mut String) {
@@ -166,6 +171,14 @@ fn merge_objects_iter(winner: &ConfigObject, fallback: &ConfigObject) -> ConfigO
       frame.index += 1;
       let w_val = frame.winner.entries.get(key);
       let f_val = frame.fallback.entries.get(key);
+      if let (Some(w @ ConfigValue::Unresolved(_)), Some(f)) = (w_val, f_val) {
+        frame.out.insert(key.to_string(), delay_merge(w.clone(), f.clone()));
+        continue;
+      }
+      if let (Some(w @ ConfigValue::Object(_)), Some(f @ ConfigValue::Unresolved(_))) = (w_val, f_val) {
+        frame.out.insert(key.to_string(), delay_merge(w.clone(), f.clone()));
+        continue;
+      }
       let w_kind = w_val.map_or(ValueKind::Absent, ConfigValue::value_kind);
       let f_kind = f_val.map_or(ValueKind::Absent, ConfigValue::value_kind);
       match MergeDecision::decide(w_kind, f_kind) {

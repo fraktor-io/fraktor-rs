@@ -1892,6 +1892,8 @@ pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_SAME_AS_PARENT: u8
 pub const fraktor_actor_typed_domain::DeliveryDemand::INITIAL: Self	typed-delivery
 pub const fraktor_config_domain::resolve::VisitStack::MAX_CAPACITY: usize	config-resolve-domain
 pub const fraktor_config_domain::text::PathExpr::MAX_DEPTH: usize	config-path-domain
+pub const fraktor_config_kernel::resolve::ResolveOptions::DEFAULT_MAX_BYTES: u64	config-kernel-resolve
+pub const fraktor_config_kernel::resolve::ResolveOptions::DEFAULT_MAX_STEPS: u64	config-kernel-resolve
 pub const fraktor_persistence_adaptor_std::storage::LocalSnapshotStore::DEFAULT_MAX_LOAD_ATTEMPTS: NonZeroUsize	persistence-adaptor-std-storage
 pub const fraktor_persistence_domain::DurableStateRevision::ZERO: Self	data-value
 pub const fraktor_persistence_domain::effector::EffectorPhase::INITIAL: Self	persistence-effector-phase
@@ -2190,6 +2192,7 @@ pub enum fraktor_config_domain::units::DurationUnit	config-units-domain
 pub enum fraktor_config_domain::units::UnitError	config-units-domain
 pub enum fraktor_config_kernel::ConfigError	config-kernel-json
 pub enum fraktor_config_kernel::value::ConfigValue	config-kernel-json
+pub enum fraktor_config_kernel::value::Unresolved	config-kernel-resolve
 pub enum fraktor_edge_domain::offline::EdgeOfflinePolicy	edge-offline-policy
 pub enum fraktor_edge_domain::offline::EdgeOutboundDecision	edge-offline-policy
 pub enum fraktor_edge_domain::session::EdgeSessionError	edge-session-domain
@@ -4876,15 +4879,28 @@ pub fn fraktor_config_kernel::Config::get_string_list(&self, path: &str) -> Resu
 pub fn fraktor_config_kernel::Config::get_value(&self, path: &str) -> Result<ConfigValue, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::has_path(&self, path: &str) -> Result<bool, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::has_path_or_null(&self, path: &str) -> Result<bool, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::is_resolved(&self) -> bool	config-kernel-resolve
 pub fn fraktor_config_kernel::Config::parse_str(input: &str) -> Result<Self, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::parse_str_with_budget(input: &str, budget: NestingBudget) -> Result<Self, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::resolve(&self) -> Result<Self, ConfigError>	config-kernel-resolve
+pub fn fraktor_config_kernel::Config::resolve_with(&self, options: ResolveOptions) -> Result<Self, ConfigError>	config-kernel-resolve
 pub fn fraktor_config_kernel::Config::root(&self) -> &ConfigObject	stored-value
 pub fn fraktor_config_kernel::Config::with_fallback(&self, fallback: &Self) -> Self	config-kernel-json
+pub fn fraktor_config_kernel::resolve::ResolveOptions::allow_unresolved(self) -> bool	config-kernel-resolve
+pub fn fraktor_config_kernel::resolve::ResolveOptions::max_bytes(self) -> u64	config-kernel-resolve
+pub fn fraktor_config_kernel::resolve::ResolveOptions::max_depth(self) -> usize	config-kernel-resolve
+pub fn fraktor_config_kernel::resolve::ResolveOptions::max_steps(self) -> u64	config-kernel-resolve
+pub fn fraktor_config_kernel::resolve::ResolveOptions::new() -> Self	config-kernel-resolve
+pub fn fraktor_config_kernel::resolve::ResolveOptions::with_allow_unresolved(mut self, allow: bool) -> Self	config-kernel-resolve
+pub fn fraktor_config_kernel::resolve::ResolveOptions::with_max_bytes(mut self, max_bytes: u64) -> Self	config-kernel-resolve
+pub fn fraktor_config_kernel::resolve::ResolveOptions::with_max_depth(mut self, max_depth: usize) -> Self	config-kernel-resolve
+pub fn fraktor_config_kernel::resolve::ResolveOptions::with_max_steps(mut self, max_steps: u64) -> Self	config-kernel-resolve
 pub fn fraktor_config_kernel::value::BigInt::as_str(&self) -> &str	stored-value
 pub fn fraktor_config_kernel::value::BigInt::parse(input: &str) -> Option<Self>	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigObject::entries(&self) -> &BTreeMap<String, ConfigValue>	stored-value
 pub fn fraktor_config_kernel::value::ConfigObject::get(&self, key: &str) -> Option<&ConfigValue>	stored-value
 pub fn fraktor_config_kernel::value::ConfigObject::is_empty(&self) -> bool	stored-value
+pub fn fraktor_config_kernel::value::ConfigObject::is_resolved(&self) -> bool	config-kernel-resolve
 pub fn fraktor_config_kernel::value::ConfigObject::len(&self) -> usize	stored-value
 pub fn fraktor_config_kernel::value::ConfigObject::new(entries: BTreeMap<String, ConfigValue>, origin: Origin) -> Self	data-value
 pub fn fraktor_config_kernel::value::ConfigObject::origin(&self) -> &Origin	stored-value
@@ -4900,6 +4916,7 @@ pub fn fraktor_config_kernel::value::ConfigPath::quote_string(text: &str) -> Str
 pub fn fraktor_config_kernel::value::ConfigPath::render(&self) -> String	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigPath::segments(&self) -> &[String]	stored-value
 pub fn fraktor_config_kernel::value::ConfigPath::starts_with(&self, prefix: &Self) -> bool	config-kernel-json
+pub fn fraktor_config_kernel::value::ConfigValue::is_resolved(&self) -> bool	config-kernel-resolve
 pub fn fraktor_config_kernel::value::ConfigValue::origin(&self) -> &Origin	stored-value
 pub fn fraktor_config_kernel::value::ConfigValue::parse_str(input: &str) -> Result<Self, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigValue::parse_str_with_budget(input: &str, budget: NestingBudget) -> Result<Self, ConfigError>	config-kernel-json
@@ -4912,6 +4929,7 @@ pub fn fraktor_config_kernel::value::Origin::description(&self) -> &str	stored-v
 pub fn fraktor_config_kernel::value::Origin::line(&self) -> usize	stored-value
 pub fn fraktor_config_kernel::value::Origin::new(description: &str, line: usize) -> Self	data-value
 pub fn fraktor_config_kernel::value::Origin::with_line(&self, line: usize) -> Self	stored-value
+pub fn fraktor_config_kernel::value::Unresolved::origin(&self) -> &Origin	config-kernel-resolve
 pub fn fraktor_edge_adaptor_tokio::TokioEdgeGateway::into_props(self) -> Props	edge-tokio-gateway
 pub fn fraktor_edge_adaptor_tokio::TokioEdgeGateway::new(listener: TcpListener, executor: Handle, profile: EdgeProfile, offline_policy: EdgeOfflinePolicy, receiver: ActorRef) -> Self	edge-tokio-gateway
 pub fn fraktor_edge_kernel::EdgeClientBridge::connect(&mut self, clock: &dyn EdgeClockPort, timer: &mut dyn EdgeTimerPort) -> Result<(), EdgeSessionError>	edge-client-bridge
@@ -8251,9 +8269,13 @@ pub fraktor_config_domain::units::UnitError::Overflow	config-units-domain
 pub fraktor_config_domain::units::UnitError::UnknownUnit	config-units-domain
 pub fraktor_config_kernel::ConfigError::BadPath { text: String, reason: String }	config-kernel-json
 pub fraktor_config_kernel::ConfigError::BadValue { path: String, reason: String }	config-kernel-json
+pub fraktor_config_kernel::ConfigError::Cycle { chain: Vec<String> }	config-kernel-resolve
+pub fraktor_config_kernel::ConfigError::ExpansionExceeded { limit: u64 }	config-kernel-resolve
 pub fraktor_config_kernel::ConfigError::Missing { path: String }	config-kernel-json
+pub fraktor_config_kernel::ConfigError::NotResolved { path: String }	config-kernel-resolve
 pub fraktor_config_kernel::ConfigError::Null { path: String }	config-kernel-json
 pub fraktor_config_kernel::ConfigError::Parse { origin: Origin, reason: String }	config-kernel-json
+pub fraktor_config_kernel::ConfigError::UnresolvedSubstitution { origin: Origin, path: String }	config-kernel-resolve
 pub fraktor_config_kernel::ConfigError::WrongType { path: String, expected: &'static str, actual: &'static str }	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::BigInt(BigInt, Origin)	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::Bool(bool, Origin)	config-kernel-json
@@ -8263,6 +8285,10 @@ pub fraktor_config_kernel::value::ConfigValue::List(Vec<ConfigValue>, Origin)	co
 pub fraktor_config_kernel::value::ConfigValue::Null(Origin)	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::Object(ConfigObject)	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::String(String, Origin)	config-kernel-json
+pub fraktor_config_kernel::value::ConfigValue::Unresolved(Unresolved)	config-kernel-resolve
+pub fraktor_config_kernel::value::Unresolved::Concatenation(Vec<ConfigValue>, Origin)	config-kernel-resolve
+pub fraktor_config_kernel::value::Unresolved::DelayedMerge(Vec<ConfigValue>, Origin)	config-kernel-resolve
+pub fraktor_config_kernel::value::Unresolved::Substitution { path: ConfigPath, optional: bool, origin: Origin }	config-kernel-resolve
 pub fraktor_edge_domain::offline::EdgeOfflinePolicy::DropNewest	edge-offline-policy
 pub fraktor_edge_domain::offline::EdgeOfflinePolicy::DropOldest	edge-offline-policy
 pub fraktor_edge_domain::offline::EdgeOutboundDecision::Backpressure	edge-offline-policy
@@ -9600,6 +9626,7 @@ pub mod fraktor_config_domain::merge	namespace
 pub mod fraktor_config_domain::resolve	namespace
 pub mod fraktor_config_domain::text	namespace
 pub mod fraktor_config_domain::units	namespace
+pub mod fraktor_config_kernel::resolve	namespace
 pub mod fraktor_config_kernel::value	namespace
 pub mod fraktor_edge_domain::offline	edge-offline-policy
 pub mod fraktor_edge_domain::sequence	edge-sequence
@@ -10276,6 +10303,7 @@ pub struct fraktor_config_domain::units::DecimalQuantity	config-units-domain
 pub struct fraktor_config_domain::units::MemorySize	config-units-domain
 pub struct fraktor_config_domain::units::MemoryUnit	config-units-domain
 pub struct fraktor_config_kernel::Config	config-kernel-json
+pub struct fraktor_config_kernel::resolve::ResolveOptions	config-kernel-resolve
 pub struct fraktor_config_kernel::value::BigInt	config-kernel-json
 pub struct fraktor_config_kernel::value::ConfigObject	config-kernel-json
 pub struct fraktor_config_kernel::value::ConfigPath	config-kernel-json

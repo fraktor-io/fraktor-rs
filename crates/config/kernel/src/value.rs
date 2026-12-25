@@ -8,13 +8,15 @@ mod config_path;
 mod config_value;
 mod finite_f64;
 mod origin;
+mod unresolved;
 
 pub use big_int::BigInt;
 pub(crate) use config_object::indexed_values;
 pub use config_object::ConfigObject;
 pub use config_path::ConfigPath;
 pub(crate) use config_path::{parse_lookup_segments, render_path_segments};
-pub(crate) use config_value::decode_json_escape;
 pub use config_value::ConfigValue;
+pub(crate) use config_value::{decode_json_escape, delay_merge};
 pub use finite_f64::FiniteF64;
 pub use origin::Origin;
+pub use unresolved::Unresolved;

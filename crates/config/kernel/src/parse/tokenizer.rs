@@ -31,6 +31,7 @@ pub(crate) enum TokenKind {
   Double(FiniteF64),
   String(String),
   Unquoted(String),
+  Substitution { path: ConfigPath, optional: bool },
   Eof,
 }
 
@@ -167,6 +168,7 @@ impl<'a> Tokenizer<'a> {
       },
       | b'"' if self.input[self.pos..].starts_with("\"\"\"") => self.scan_triple_quoted_string(line)?,
       | b'"' => self.scan_string(line)?,
+      | b'$' if self.input.as_bytes().get(self.pos + 1) == Some(&b'{') => self.scan_substitution(line)?,
       | _ if NumberShape::is_number_start(b) => self.scan_number(line)?,
       | _ => self.scan_keyword_or_unquoted(line)?,
     };
@@ -288,6 +290,52 @@ impl<'a> Tokenizer<'a> {
       run += 1;
     }
     Ok(run)
+  }
+
+  fn scan_substitution(&mut self, line: usize) -> Result<TokenKind, ConfigError> {
+    let bytes = self.input.as_bytes();
+    if bytes.get(self.pos + 1) != Some(&b'{') {
+      return Err(self.err(line, "expected '{' after '$' in substitution"));
+    }
+    self.consume_budget(2, 0, line)?;
+    self.pos += 2;
+    let optional = if bytes.get(self.pos) == Some(&b'?') {
+      self.consume_budget(1, 0, line)?;
+      self.pos += 1;
+      true
+    } else {
+      false
+    };
+    let path_start = self.pos;
+    let mut mode: u8 = 0;
+    while self.pos < bytes.len() {
+      let b = bytes[self.pos];
+      if matches!(mode, 0 | 4 | 8) {
+        if b == b'}' {
+          let path_end = self.pos;
+          self.consume_budget(1, 0, line)?;
+          self.pos += 1;
+          let path = ConfigPath::parse(&self.input[path_start..path_end]).map_err(|e| match e {
+            | ConfigError::BadPath { reason, .. } => self.err(line, &reason),
+            | other => other,
+          })?;
+          return Ok(TokenKind::Substitution { path, optional });
+        }
+        if b == b'\n' {
+          return Err(self.err(line, "unclosed substitution before newline"));
+        }
+      } else if matches!(mode, 1..=3) && b < 0x20 {
+        return Err(self.err(self.line, "unescaped control character in quoted substitution path"));
+      }
+      let len = if b < 0x80 { 1 } else { self.input[self.pos..].chars().next().map_or(1, char::len_utf8) };
+      self.consume_budget(len as u64, 0, self.line)?;
+      if b == b'\n' {
+        self.line += 1;
+      }
+      mode = step_key_quote_mode(mode, b);
+      self.pos += len;
+    }
+    Err(self.err(line, "unclosed substitution: missing '}'"))
   }
 
   fn scan_number(&mut self, line: usize) -> Result<TokenKind, ConfigError> {

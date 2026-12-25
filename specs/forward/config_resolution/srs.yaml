@@ -32,3 +32,9 @@ requirements:
     description: If substitution expansion exceeds its byte or step budget, then the budget rejects the request without advancing past the bound and remains sticky-exhausted on every subsequent call.
     status: forward-draft
     sources: [HOCON.md#substitutions@v1.4.9]
+  - id: SRS-CRES-010
+    parent: SRS-CRES-000
+    title: Partial reads
+    description: While a configuration is unresolved, getters return values whose paths involve no substitution and return NotResolved when touching an unresolved node.
+    status: forward-draft
+    sources: [PublicApiTest.scala::canUseSomeValuesWithoutResolving@v1.4.9]

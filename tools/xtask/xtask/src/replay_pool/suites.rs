@@ -265,6 +265,12 @@ pub(super) const SUITES: &[Suite] = &[
     filter: None,
   },
   Suite {
+    shards: Shards::One(1),
+    step:   "Config kernel MBT",
+    args:   &["-p", "fraktor-config-kernel", "--test", "quint_replays"],
+    filter: None,
+  },
+  Suite {
     shards: Shards::One(4),
     step:   "Typed delivery MBT",
     args:   &["--locked", "-p", "fraktor-testkit-typed", "--test", "reliable_delivery_spec"],

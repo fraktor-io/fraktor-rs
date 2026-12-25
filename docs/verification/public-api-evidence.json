@@ -570,6 +570,28 @@
     ],
     "scope": "JSON and HOCON parsing (comments, omitted braces, separators, path keys, duplicate key merging, UTF-8 BOM, unquoted and triple-quoted strings, value concatenation), with_fallback recursive object merging, NestingBudget bounds, owned ConfigPath, leaf entry enumeration, and typed path, list, duration, and memory-size reads with exact unit arithmetic reusing ConfigPath, ConfigLiteral, ConfigConcat, ConfigMerge, and ConfigUnits (#1006, #1007, #1008, #1009, #1010, #1011)."
   },
+  "config-kernel-resolve": {
+    "lean": [
+      "tools/lean/product/ConfigResolve/Proofs.lean#push_rejects_iff_member",
+      "tools/lean/product/ConfigResolve/Proofs.lean#push_depth_le_capacity",
+      "tools/lean/product/ConfigResolve/Proofs.lean#pop_push_id",
+      "tools/lean/product/ConfigResolve/Proofs.lean#optional_missing_not_error",
+      "tools/lean/product/ConfigResolve/Proofs.lean#required_missing_not_value",
+      "tools/lean/product/ConfigResolve/Proofs.lean#expansion_bytes_le_max",
+      "tools/lean/product/ConfigResolve/Proofs.lean#expansion_steps_le_max",
+      "tools/lean/product/ConfigResolve/Proofs.lean#expansion_exhaust_sticky"
+    ],
+    "mbt": [
+      "config-resolution"
+    ],
+    "quint": [
+      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#noPartialSuccess",
+      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#cycleIffGraphCycle",
+      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#optionalMissingRemoves",
+      "crates/config/kernel/specs/interface/config_resolution_contract.qnt#budgetBound"
+    ],
+    "scope": "Lazy HOCON substitution resolution with cycle detection, optional omission, and expansion budgets (#1013)."
+  },
   "config-literal-domain": {
     "lean": [
       "tools/lean/product/ConfigLiteral/Proofs.lean#number_shape_accepts_json_int",

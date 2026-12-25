@@ -9,6 +9,7 @@ extern crate alloc;
 mod config;
 mod config_error;
 mod parse;
+pub mod resolve;
 mod unit_query;
 pub mod value;
 
