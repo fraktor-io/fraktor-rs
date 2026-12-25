@@ -21,7 +21,7 @@ use std::{
   collections::BTreeMap,
   future::{ready, Ready},
   sync::{
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     Arc, Mutex,
   },
   time::Duration,
@@ -33,6 +33,7 @@ use fraktor_actor_kernel::kernel::{
     actor_path::ActorPath,
     actor_system::ActorSystem,
     dead_letter::DeadLetter,
+    error::IllegalStateException,
     setup::{ActorSystemSetup, ClockSetup},
     supervision::ActorError,
     Actor, ActorContext, Props,
@@ -47,6 +48,7 @@ use fraktor_persistence_kernel::{
     AtLeastOnceDeliveryConfig, CommandContext, EventsourcedActor, InternalStashOverflowStrategy,
     PersistentActorBehavior, RecoveryContext, RecoveryEvent,
   },
+  delivery::{DeliverySnapshot, UnconfirmedDelivery},
   extension::{PersistenceSetup, PluginSettings},
   journal::{
     protocol::{DeleteMessagesFailure, DeleteMessagesSuccess},
@@ -398,4 +400,260 @@ fn classic_at_least_once_delivery_recovers_and_delivers_after_replay() {
   }));
   system.run_until_idle();
   assert_eq!(*delivered.lock().expect("delivered"), vec!["del:1:m1".to_string()]);
+}
+
+#[test]
+fn classic_restart_resumes_recovery_stops_children_and_runs_post_stop() {
+  struct RestartBehavior {
+    log: Arc<Mutex<Vec<String>>>,
+    child_stopped: Arc<AtomicBool>,
+    post_stop_count: Arc<AtomicUsize>,
+  }
+
+  struct ChildActor(Arc<AtomicBool>);
+  impl Actor for ChildActor {
+    fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+      Ok(())
+    }
+
+    fn post_stop(&mut self) -> Result<(), ActorError> {
+      self.0.store(true, Ordering::SeqCst);
+      Ok(())
+    }
+  }
+
+  impl PersistentActorBehavior for RestartBehavior {
+    fn persistence_id(&self) -> &str {
+      "restart-1"
+    }
+
+    fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
+      let flag = Arc::clone(&self.child_stopped);
+      ctx.actor_of(Props::new(move || ChildActor(Arc::clone(&flag))), "child").expect("child");
+      Ok(())
+    }
+
+    fn receive_recover(
+      &mut self,
+      _ctx: &mut RecoveryContext<'_, '_, Self>,
+      event: RecoveryEvent,
+    ) -> Result<(), ActorError> {
+      match event {
+        | RecoveryEvent::Event(repr) => {
+          if let Some(s) = repr.payload.downcast_ref::<String>() {
+            self.log.lock().expect("log").push(format!("rec:{s}"));
+          }
+        },
+        | RecoveryEvent::RecoveryCompleted => self.log.lock().expect("log").push("rec:done".into()),
+        | RecoveryEvent::SnapshotOffer(_) => {},
+      }
+      Ok(())
+    }
+
+    fn receive_command(&mut self, ctx: &mut CommandContext<'_, '_, Self>, message: Message) -> Result<(), ActorError> {
+      if let Some(s) = message.downcast_ref::<String>() {
+        if s == "boom" {
+          return Err(IllegalStateException::new("boom".into()).into());
+        }
+        ctx.persist(Message::new(s.clone()), |this, _c, m| {
+          let v = m.downcast_ref::<String>().expect("str");
+          this.log.lock().expect("log").push(format!("p:{v}"));
+          Ok(())
+        })?;
+      }
+      Ok(())
+    }
+
+    fn post_stop(&mut self, _ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
+      self.post_stop_count.fetch_add(1, Ordering::SeqCst);
+      Ok(())
+    }
+  }
+
+  let journal = MemJournal::default();
+  let mut system = build_system(journal);
+  let log = Arc::new(Mutex::new(Vec::new()));
+  let child_stopped = Arc::new(AtomicBool::new(false));
+  let post_stop_count = Arc::new(AtomicUsize::new(0));
+  let (log_c, cs_c, ps_c) = (Arc::clone(&log), Arc::clone(&child_stopped), Arc::clone(&post_stop_count));
+  let actor = system.actor_of(EventsourcedActor::props(move || RestartBehavior {
+    log: Arc::clone(&log_c),
+    child_stopped: Arc::clone(&cs_c),
+    post_stop_count: Arc::clone(&ps_c),
+  }));
+  system.run_until_idle();
+
+  actor.tell("e1".to_string(), actor.no_sender());
+  system.run_until_idle();
+  actor.tell("boom".to_string(), actor.no_sender());
+  system.run_until_idle();
+  actor.tell("e2".to_string(), actor.no_sender());
+  system.run_until_idle();
+
+  assert!(child_stopped.load(Ordering::SeqCst));
+  assert!(post_stop_count.load(Ordering::SeqCst) >= 1);
+  let entries = log.lock().expect("log").clone();
+  assert!(entries.contains(&"rec:e1".to_string()), "entries={entries:?}");
+  assert!(entries.contains(&"p:e2".to_string()), "entries={entries:?}");
+}
+
+#[test]
+fn classic_rejected_write_pops_pending_handler_and_unblocks_subsequent_writes() {
+  #[derive(Clone, Default)]
+  struct RejectFirstJournal {
+    inner: MemJournal,
+    rejected_once: Arc<Mutex<bool>>,
+  }
+
+  impl JournalPort for RejectFirstJournal {
+    type WriteFuture<'a> = Ready<WriteResult>;
+    type ReplayFuture<'a> = Ready<Result<(), JournalError>>;
+    type HighestSeqNrFuture<'a> = Ready<Result<u64, JournalError>>;
+    type DeleteFuture<'a> = Ready<Result<(), JournalError>>;
+
+    fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+      let mut flag = self.rejected_once.lock().expect("flag");
+      if !*flag {
+        *flag = true;
+        return ready(Ok(vec![Err(JournalError::Rejected("bad".into()))]));
+      }
+      self.inner.write_messages(batches)
+    }
+
+    fn replay_messages<'a>(
+      &'a self,
+      persistence_id: &'a str,
+      from_sequence_nr: u64,
+      to_sequence_nr: u64,
+      max: u64,
+      callback: RecoveryCallback,
+    ) -> Self::ReplayFuture<'a> {
+      self.inner.replay_messages(persistence_id, from_sequence_nr, to_sequence_nr, max, callback)
+    }
+
+    fn read_highest_sequence_nr(&self, persistence_id: &str, from_sequence_nr: u64) -> Self::HighestSeqNrFuture<'_> {
+      self.inner.read_highest_sequence_nr(persistence_id, from_sequence_nr)
+    }
+
+    fn delete_messages_to(&self, persistence_id: &str, to_sequence_nr: u64) -> Self::DeleteFuture<'_> {
+      self.inner.delete_messages_to(persistence_id, to_sequence_nr)
+    }
+  }
+
+  struct RejectBehavior(Arc<Mutex<Vec<String>>>);
+  impl PersistentActorBehavior for RejectBehavior {
+    fn persistence_id(&self) -> &str {
+      "rej-1"
+    }
+
+    fn receive_recover(
+      &mut self,
+      _ctx: &mut RecoveryContext<'_, '_, Self>,
+      _event: RecoveryEvent,
+    ) -> Result<(), ActorError> {
+      Ok(())
+    }
+
+    fn receive_command(&mut self, ctx: &mut CommandContext<'_, '_, Self>, message: Message) -> Result<(), ActorError> {
+      if let Some(s) = message.downcast_ref::<String>() {
+        let tag = s.clone();
+        ctx.persist(Message::new(s.clone()), move |this, _c, m| {
+          let payload = m.downcast_ref::<String>().expect("str");
+          this.0.lock().expect("log").push(format!("ok:{tag}:{payload}"));
+          Ok(())
+        })?;
+      }
+      Ok(())
+    }
+
+    fn on_persist_rejected(&mut self, _cause: &ActorError, event: &Message, seq_nr: u64) {
+      let s = event.downcast_ref::<String>().expect("str");
+      self.0.lock().expect("log").push(format!("rej:{seq_nr}:{s}"));
+    }
+  }
+
+  let journal = RejectFirstJournal::default();
+  let persistence_setup = PersistenceSetup::new()
+    .with_plugin(
+      JOURNAL,
+      PluginSettings::new(move |_, _| {
+        let j = journal.clone();
+        Ok(AsyncWriteJournal::props(move || j.clone()))
+      })
+      .with_journal(JournalSettings::new()),
+    )
+    .with_default_journal(JOURNAL);
+  let setup = ActorSystemSetup::empty()
+    .with_setup(persistence_setup)
+    .with_setup(ClockSetup::new(KernelArc::new(HandClock::default())));
+  let mut system = ActorSystem::with_setup("RejectSpec", Arc::new(ManualBoundary(ChannelBoundary::new())), setup);
+  let log = Arc::new(Mutex::new(Vec::new()));
+  let log_c = Arc::clone(&log);
+  let actor = system.actor_of(EventsourcedActor::props(move || RejectBehavior(Arc::clone(&log_c))));
+  system.run_until_idle();
+
+  actor.tell("first".to_string(), actor.no_sender());
+  actor.tell("second".to_string(), actor.no_sender());
+  system.run_until_idle();
+
+  let entries = log.lock().expect("log").clone();
+  assert_eq!(entries, vec!["rej:1:first".to_string(), "ok:second:second".to_string()]);
+}
+
+#[test]
+fn classic_set_delivery_snapshot_after_recovery_redelivers_unconfirmed() {
+  struct RestoreBehavior {
+    dest: ActorPath,
+  }
+
+  impl PersistentActorBehavior for RestoreBehavior {
+    fn persistence_id(&self) -> &str {
+      "restore-alod-1"
+    }
+
+    fn at_least_once_delivery_config(&self) -> Option<AtLeastOnceDeliveryConfig> {
+      Some(AtLeastOnceDeliveryConfig {
+        redeliver_interval: Duration::from_secs(60),
+        redelivery_burst_limit: 10,
+        warn_after_number_of_unconfirmed_attempts: 5,
+        max_unconfirmed_messages: 10,
+      })
+    }
+
+    fn receive_recover(
+      &mut self,
+      _ctx: &mut RecoveryContext<'_, '_, Self>,
+      _event: RecoveryEvent,
+    ) -> Result<(), ActorError> {
+      Ok(())
+    }
+
+    fn receive_command(&mut self, ctx: &mut CommandContext<'_, '_, Self>, message: Message) -> Result<(), ActorError> {
+      if message.downcast_ref::<String>().is_some_and(|s| s == "restore") {
+        let snap = DeliverySnapshot {
+          current_delivery_id: 7,
+          unconfirmed_deliveries: vec![UnconfirmedDelivery {
+            delivery_id: 7,
+            destination: self.dest.clone(),
+            message: Message::new("restored-7".to_string()),
+          }],
+        };
+        ctx.set_delivery_snapshot(snap);
+      }
+      Ok(())
+    }
+  }
+
+  let journal = MemJournal::default();
+  let mut system = build_system(journal);
+  let delivered = Arc::new(Mutex::new(Vec::new()));
+  let delivered_c = Arc::clone(&delivered);
+  let dest = system.actor_of(Props::new(move || Recorder(Arc::clone(&delivered_c))));
+  let dest_path = dest.path().clone();
+  let actor = system.actor_of(EventsourcedActor::props(move || RestoreBehavior { dest: dest_path.clone() }));
+  system.run_until_idle();
+
+  actor.tell("restore".to_string(), actor.no_sender());
+  system.run_until_idle();
+  assert_eq!(*delivered.lock().expect("delivered"), vec!["restored-7".to_string()]);
 }

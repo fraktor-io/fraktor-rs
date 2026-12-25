@@ -275,6 +275,6 @@ impl<'a, 'ctx, B: PersistentActorBehavior> CommandContext<'a, 'ctx, B> {
 
   /// Restores at-least-once delivery state from a snapshot.
   pub fn set_delivery_snapshot(&mut self, snapshot: DeliverySnapshot<ActorPath, Message>) {
-    self.runtime.set_delivery_snapshot(snapshot);
+    self.runtime.set_delivery_snapshot(self.actor_ctx, snapshot);
   }
 }

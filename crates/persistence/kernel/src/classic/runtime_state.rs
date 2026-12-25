@@ -42,6 +42,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   sync::Arc,
 };
+use fraktor_actor_port::execution_host;
 use fraktor_persistence_domain::{
   effector::{CommandDecision, EventsourcedMode},
   event_sourcing::SnapshotSelectionCriteria,
@@ -72,8 +73,8 @@ pub(super) struct RecoveryTick {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct RedeliveryTickMessage;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct DrainInternalStash;
+#[derive(Clone)]
+pub(super) struct InternalUnstashed(pub(super) Message);
 
 pub(super) struct IntegratedDelivery {
   pub(super) config: AtLeastOnceDeliveryConfig,
@@ -99,6 +100,7 @@ pub(super) struct RuntimeState<B: PersistentActorBehavior> {
   pub(super) pending_invocations: VecDeque<PendingHandlerInvocation<B>>,
   pub(super) pending_stashing_persist_invocations: u64,
   pub(super) internal_stash: VecDeque<(Message, ActorRef)>,
+  pub(super) internal_unstash_in_flight: bool,
   pub(super) internal_stash_capacity: Option<usize>,
   pub(super) internal_stash_overflow_strategy: InternalStashOverflowStrategy,
   pub(super) recovery_timer: Option<Arc<dyn Cancellable>>,
@@ -134,6 +136,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       pending_invocations: VecDeque::new(),
       pending_stashing_persist_invocations: 0,
       internal_stash: VecDeque::new(),
+      internal_unstash_in_flight: false,
       internal_stash_capacity: behavior.internal_stash_capacity(),
       internal_stash_overflow_strategy: behavior.internal_stash_overflow_strategy(),
       recovery_timer: None,
@@ -156,6 +159,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     self.journal_batch.clear();
     self.pending_invocations.clear();
     self.pending_stashing_persist_invocations = 0;
+    self.internal_unstash_in_flight = false;
     self.event_seen_in_interval = false;
     self.holding_recovery_permit = false;
     self.delivery = behavior.at_least_once_delivery_config().map(|config| IntegratedDelivery {
@@ -163,6 +167,10 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       config,
       timer: None,
     });
+  }
+
+  pub(super) fn now_wall_clock_millis() -> u64 {
+    u64::try_from(execution_host().wall_clock_millis().unwrap_or(0)).unwrap_or(0)
   }
 
   pub(super) fn next_sequence_nr(&mut self) -> Result<u64, ActorError> {
@@ -206,7 +214,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       persistence_id: self.persistence_id.clone(),
       sequence_nr: seq_nr,
       writer_uuid: self.writer_uuid.clone(),
-      timestamp_millis: 0,
+      timestamp_millis: Self::now_wall_clock_millis(),
       manifest: String::new(),
       tags: Vec::new(),
       deleted: false,
@@ -238,6 +246,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     if events.is_empty() {
       return Ok(());
     }
+    let timestamp_millis = Self::now_wall_clock_millis();
     let mut reprs = Vec::with_capacity(events.len());
     for (event, handler) in events.into_iter().zip(handlers) {
       let seq_nr = self.next_sequence_nr()?;
@@ -251,7 +260,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
         persistence_id: self.persistence_id.clone(),
         sequence_nr: seq_nr,
         writer_uuid: self.writer_uuid.clone(),
-        timestamp_millis: 0,
+        timestamp_millis,
         manifest: String::new(),
         tags: Vec::new(),
         deleted: false,
@@ -341,7 +350,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       let metadata = SnapshotMetadata {
         persistence_id: self.persistence_id.clone(),
         sequence_nr: self.last_sequence_nr,
-        timestamp_millis: 0,
+        timestamp_millis: Self::now_wall_clock_millis(),
       };
       store.tell(SaveSnapshot { metadata, snapshot }, context.self_ref());
     }
@@ -394,14 +403,18 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     }
   }
 
-  pub(super) fn schedule_drain_internal_stash(&self, context: &ActorContext<'_>) {
-    if !self.internal_stash.is_empty() {
-      let self_ref = context.self_ref();
-      self_ref.tell(DrainInternalStash, self_ref.no_sender());
+  pub(super) fn unstash_one_internal(&mut self, context: &ActorContext<'_>) {
+    if self.internal_unstash_in_flight {
+      return;
+    }
+    if let Some((msg, sender)) = self.internal_stash.pop_front() {
+      self.internal_unstash_in_flight = true;
+      context.self_ref().tell(InternalUnstashed(msg), sender);
     }
   }
 
   pub(super) fn unstash_all_internal_to_mailbox(&mut self, context: &ActorContext<'_>) {
+    self.internal_unstash_in_flight = false;
     let self_ref = context.self_ref();
     while let Some((msg, sender)) = self.internal_stash.pop_front() {
       self_ref.tell(msg, sender);
@@ -541,9 +554,20 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     self.delivery.as_ref().map(|d| d.state.get_delivery_snapshot())
   }
 
-  pub(super) fn set_delivery_snapshot(&mut self, snapshot: DeliverySnapshot<ActorPath, Message>) {
-    if let Some(delivery) = &mut self.delivery {
+  pub(super) fn set_delivery_snapshot(
+    &mut self,
+    context: &ActorContext<'_>,
+    snapshot: DeliverySnapshot<ActorPath, Message>,
+  ) {
+    let has_unconfirmed = if let Some(delivery) = &mut self.delivery {
       delivery.state.set_delivery_snapshot(snapshot);
+      delivery.state.number_of_unconfirmed() > 0
+    } else {
+      false
+    };
+    if has_unconfirmed && !self.mode.recovery_running() {
+      self.redeliver_overdue(context);
+      self.start_redeliver_task(context);
     }
   }
 }
