@@ -525,14 +525,12 @@ fn panicking_guardian_strategy_drop_does_not_skip_child_teardown_on_forced_shutd
   drop(strategy);
   armed.store(true, Ordering::SeqCst);
 
-  let (detached, fn_refs, deferred_strategies, deferred_waiting) = hub.clear_on_terminate();
+  let (detached, fn_refs, deferred) = hub.clear_on_terminate();
   assert_eq!(detached, [child_ref], "detached child must be returned before strategy drop runs");
   assert!(fn_refs.is_empty());
-  assert_eq!(deferred_strategies.len(), 1);
-  let drop_outcome = catch_unwind(AssertUnwindSafe(move || {
-    drop(deferred_strategies);
-    drop(deferred_waiting);
-  }));
+  assert!(deferred.0.is_some(), "the hub's own strategy must be handed to the caller");
+  assert!(deferred.1.is_empty(), "the child has no spawn strategy of its own");
+  let drop_outcome = catch_unwind(AssertUnwindSafe(move || drop(deferred)));
   assert!(drop_outcome.is_err(), "dropping the deferred strategy must still trigger its panic");
 
   // 2. Full forced shutdown (`stop_all` / `cleanup_tables_and_boundary`):

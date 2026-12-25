@@ -46,12 +46,15 @@ pub(in super::super) type RemovedChild = (ChildRecord, Option<WaitReason>, Vec<A
 pub(in super::super) type TerminatedChildRemoval =
   (ChildRecord, Option<WaitReason>, Option<SupervisorStrategy>, Vec<ActorRef>);
 
+/// Values of a terminated parent that callers drop only after child teardown or
+/// handoff completes (#2895): its own strategy, the spawn strategies of its
+/// leftover children, and its pending wait reason. The own strategy stays out of
+/// the vector, so the end of an actor without such children allocates nothing.
+pub(in super::super) type DeferredDrops = (Option<SupervisorStrategy>, Vec<SupervisorStrategy>, Option<WaitReason>);
+
 /// Result of [`ChildrenHub::clear_on_terminate`]: detached installed children,
-/// detached function references, and deferred-drop values (parent and child
-/// supervision strategies plus any pending wait reason) that callers drop only
-/// after child teardown or handoff completes (#2895).
-pub(in super::super) type ClearedOnTerminate =
-  (Vec<ActorRef>, Vec<ActorRef>, Vec<SupervisorStrategy>, Option<WaitReason>);
+/// detached function references, and the values to drop last.
+pub(in super::super) type ClearedOnTerminate = (Vec<ActorRef>, Vec<ActorRef>, DeferredDrops);
 
 /// Thread-safe per-parent container of children, supervision records, and
 /// function references.
@@ -450,21 +453,18 @@ impl ChildrenHub {
   pub(in super::super) fn clear_on_terminate(&self) -> ClearedOnTerminate {
     self.clear_hook_child_creation_refused();
     let (strategy, waiting, stats, function_refs) = self.state.with(ChildrenState::clear_on_terminate);
-    let mut deferred_strategies = Vec::new();
-    if let Some(strategy) = strategy {
-      deferred_strategies.push(strategy);
-    }
+    let mut spawn_strategies = Vec::new();
     let mut children = Vec::with_capacity(stats.len());
     for entry in stats {
       if let Some(record) = entry.into_record() {
         record.child.mark_left_parent();
         children.push(record.child);
         if let Some(spawn_strategy) = record.spawn_strategy {
-          deferred_strategies.push(spawn_strategy);
+          spawn_strategies.push(spawn_strategy);
         }
       }
     }
-    (children, function_refs, deferred_strategies, waiting)
+    (children, function_refs, (strategy, spawn_strategies, waiting))
   }
 
   /// Replaces this parent's strategy without checking `terminated` (for
