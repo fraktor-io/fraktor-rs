@@ -449,17 +449,21 @@ impl Driver for PerThreadDriver {
   }
 }
 
-/// Temporary copy of [`SPEC`] with `invariant contractKept =` rewritten to
+/// Temporary copy of a spec and its boundary, with `invariant contractKept =` rewritten to
 /// `val contractKept =` so negative-control mutants can generate traces that
 /// violate the contract and verify the real calling-thread mailbox rejects them
 /// at the expected diverging state under Quint 0.35+.
-struct NegativeControlSpec {
+pub(super) struct NegativeControlSpec {
   dir: PathBuf,
   spec_path: PathBuf,
 }
 
+fn file_name(path: &str) -> &str {
+  path.rsplit('/').next().expect("a path names a file")
+}
+
 impl NegativeControlSpec {
-  fn prepare(label: &str) -> Self {
+  pub(super) fn prepare(label: &str, spec: &str, boundary: &str) -> Self {
     let base = env::temp_dir();
     let pid = process::id();
     let mut attempt = 0_u32;
@@ -471,18 +475,15 @@ impl NegativeControlSpec {
         | Err(err) => panic!("create temp dir {}: {err}", candidate.display()),
       }
     };
-    let source = fs::read_to_string(SPEC).expect("read calling-thread per-thread queue spec");
-    fs::copy(BOUNDARY_SPEC, dir.join("calling_thread_per_thread_queue_boundary.qnt"))
-      .expect("copy calling-thread boundary spec");
-    let spec_path = dir.join("calling_thread_per_thread_queue_impl.qnt");
-    let relaxed = source
-      .replace("../boundary/calling_thread_per_thread_queue_boundary", "./calling_thread_per_thread_queue_boundary")
-      .replace("invariant contractKept =", "val contractKept =");
+    let source = fs::read_to_string(spec).expect("read the calling-thread spec");
+    fs::copy(boundary, dir.join(file_name(boundary))).expect("copy the calling-thread boundary spec");
+    let spec_path = dir.join(file_name(spec));
+    let relaxed = source.replace("../boundary/", "./").replace("invariant contractKept =", "val contractKept =");
     fs::write(&spec_path, relaxed).expect("write negative control spec copy");
     Self { dir, spec_path }
   }
 
-  fn path_str(&self) -> String {
+  pub(super) fn path_str(&self) -> String {
     self.spec_path.to_str().expect("UTF-8 temp spec path").to_owned()
   }
 }
@@ -520,7 +521,7 @@ fn replay(init: &str) -> Watch {
 }
 
 fn replay_mutant(init: &str) -> Watch {
-  let neg_spec = NegativeControlSpec::prepare(init);
+  let neg_spec = NegativeControlSpec::prepare(init, SPEC, BOUNDARY_SPEC);
   replay_with_spec(neg_spec.path_str(), init)
 }
 

@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/calling_thread_start_impl.qnt",
+  "source": "crates/actor/kernel/src/kernel/dispatch/calling_thread/start_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::dispatch::calling_thread::per_thread_queue::tests::start_mbt_test::calling_thread_start_rejects_create_only_mutant",
+  "job": "quint",
+  "step": "quint-connect MBT"
+}

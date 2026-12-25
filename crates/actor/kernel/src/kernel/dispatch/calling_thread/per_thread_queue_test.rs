@@ -18,6 +18,7 @@
 //! `:209-221`, `:232-246`, `:308-338`, `:349-376`, #2613).
 
 mod per_thread_queue_mbt_test;
+mod start_mbt_test;
 
 use alloc::{boxed::Box, string::String, sync::Arc as AllocArc, vec::Vec};
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -187,6 +188,51 @@ fn resume_on_suspended_calling_thread_actor_handles_all_senders_on_resuming_thre
   );
   assert!(seen.iter().any(|&(label, _)| label == "from-a"));
   assert!(seen.iter().any(|&(label, _)| label == "from-b"));
+}
+
+/// A thread that starts an actor takes over what other threads sent before.
+/// Another thread may handle `Create` while the starting thread waits for its
+/// turn. The starting thread still handles the messages it has taken over, as
+/// `runQueue` handles the system messages and this thread's queue once it has
+/// the lock (`CallingThreadDispatcher.scala:258-338`, #2613).
+#[test]
+fn a_message_sent_before_the_start_arrives_when_another_thread_handles_create() {
+  struct Recorder(mpsc::Sender<ThreadId>);
+  impl Actor for Recorder {
+    fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      self.0.send(thread::current().id()).expect("the test listens");
+      Ok(())
+    }
+  }
+
+  let mut system = calling_system("CallingPerThreadStart");
+  let (handled, received) = mpsc::channel();
+  let actor = system.actor_of(Props::new(move || Recorder(handled.clone())).with_dispatcher(CALLING_ID));
+  let mailbox = actor.mailbox_endpoint().expect("mailbox endpoint");
+  assert!(!mailbox.is_started(), "nobody has driven the system, so the actor waits for its start");
+
+  let (early, sender) = (actor.clone(), system.dead_letters());
+  thread::spawn(move || early.tell("early", sender)).join().expect("the message waits for the start");
+  let failed = mailbox.build_unstarted_queue(|_| panic!("the queue takes the message"), || {});
+  assert!(failed.is_none(), "the queue is built");
+  assert!(mailbox.point(), "this thread starts the actor");
+
+  let (reserved, may_attach) = mpsc::channel();
+  let rival = Arc::clone(mailbox);
+  let other = thread::spawn(move || {
+    let run = Mailbox::try_schedule(&rival).expect("`Create` waits for a run");
+    reserved.send(()).expect("the starting thread waits");
+    thread::sleep(dilated(Duration::from_millis(50)));
+    assert!(rival.has_system_messages(), "`Create` still waits while the starting thread attaches the actor");
+    rival.hand_over(ManualTask::Run(run));
+  });
+  may_attach.recv_timeout(dilated(Duration::from_secs(5))).expect("the other thread has reserved the run");
+  assert!(Mailbox::attach(mailbox));
+  other.join().expect("the other thread handles `Create`");
+
+  assert_eq!(received.try_recv(), Ok(thread::current().id()), "the starting thread handles the message");
+  system.run_until_idle();
+  assert!(received.try_recv().is_err(), "the message arrives once");
 }
 
 #[test]
