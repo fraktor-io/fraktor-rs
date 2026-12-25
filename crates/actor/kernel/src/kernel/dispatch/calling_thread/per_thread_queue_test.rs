@@ -23,10 +23,12 @@ mod start_mbt_test;
 
 use alloc::{boxed::Box, string::String, sync::Arc as AllocArc, vec::Vec};
 use core::{
+  iter,
   sync::atomic::{AtomicBool, AtomicUsize, Ordering},
   time::Duration,
 };
 use std::{
+  panic::{self, AssertUnwindSafe},
   sync::{mpsc, Barrier, Mutex as StdMutex},
   thread::{self, ThreadId},
   time::Instant,
@@ -713,6 +715,101 @@ fn gather_overflow_spill_classifies_each_gathered_envelope_only_once() {
   let second = queue.dequeue().expect("dequeue spilled B");
   assert_eq!(*second.message().downcast_ref::<&'static str>().unwrap(), "B");
   assert!(!queue.has_messages());
+}
+
+/// A queue whose destination context orders by `priority` while every sending
+/// context has a capacity-1 FIFO queue. Context 2 holds `fill` in its queue and
+/// `low`, `high` in its overflow, and context 1 is the calling one.
+fn queue_with_foreign_overflow(
+  system: &ActorSystem,
+  priority: impl Fn(&Message) -> MessagePriority + Send + Sync + 'static,
+) -> CallingThreadQueue {
+  let sender = system.dead_letters();
+  let current_key = AllocArc::new(AtomicUsize::new(1));
+  let key_fn_ref = AllocArc::clone(&current_key);
+  let initial: Arc<dyn MessageQueue> =
+    Arc::from(Box::new(PriorityQueue::new(priority, true, &SpinLockFactory)) as Box<dyn MessageQueue>);
+  let make_sender_queue = || -> Arc<dyn MessageQueue> {
+    Arc::from(Box::new(BoundedQueue::new(1, &SpinLockFactory)) as Box<dyn MessageQueue>)
+  };
+  let queue = CallingThreadQueue::with_initial(
+    initial,
+    Box::new(make_sender_queue),
+    Arc::from(Box::new(move || key_fn_ref.load(Ordering::Relaxed)) as Box<dyn Fn() -> usize + Send + Sync>),
+    &SpinLockFactory,
+  );
+  for (context, label) in [(2, "fill"), (3, "low"), (4, "high")] {
+    current_key.store(context, Ordering::Relaxed);
+    assert!(queue.enqueue(Envelope::new(sender.clone(), Message::new(label), sender.clone())).is_ok());
+  }
+  current_key.store(2, Ordering::Relaxed);
+  queue.gather_other_threads();
+  assert_eq!(queue.overflow.with(|map| map.get(&2).map(|own| own.len())), Some(2));
+  current_key.store(1, Ordering::Relaxed);
+  queue
+}
+
+fn label_priority(message: &Message) -> MessagePriority {
+  MessagePriority::new(match *message.downcast_ref::<&'static str>().expect("str label") {
+    | "high" => 0,
+    | "fill" => 1,
+    | _ => 2,
+  })
+}
+
+fn dequeue_labels(queue: &CallingThreadQueue) -> Vec<&'static str> {
+  iter::from_fn(|| queue.dequeue())
+    .map(|envelope| *envelope.message().downcast_ref::<&'static str>().expect("str label"))
+    .collect()
+}
+
+/// Overflow taken over from another context carries the priority that context's
+/// queue gave it, so the destination queue must classify it again.
+#[test]
+fn gather_reclassifies_overflow_of_another_context_for_the_destination_queue() {
+  let system = calling_system("CallingPerThreadForeignOverflowPriority");
+  let queue = queue_with_foreign_overflow(&system, label_priority);
+
+  queue.gather_other_threads();
+
+  assert_eq!(dequeue_labels(&queue), alloc::vec!["high", "fill", "low"]);
+  assert!(!queue.has_messages());
+}
+
+/// A `classify` that unwinds while overflow is gathered loses only the message
+/// it was given: the rest stays queued for the next gather.
+#[test]
+fn unwinding_classify_during_overflow_gather_keeps_the_remaining_overflow() {
+  let system = calling_system("CallingPerThreadForeignOverflowUnwind");
+  let queue = queue_with_foreign_overflow(&system, |message| {
+    assert_ne!(*message.downcast_ref::<&'static str>().expect("str label"), "low", "classify refuses low");
+    label_priority(message)
+  });
+
+  let unwound = panic::catch_unwind(AssertUnwindSafe(|| queue.gather_other_threads()));
+  assert!(unwound.is_err(), "classify of low must unwind out of the gather");
+  assert_eq!(queue.number_of_messages(), 2, "fill and high must stay queued");
+
+  queue.gather_other_threads();
+  assert_eq!(dequeue_labels(&queue), alloc::vec!["high", "fill"]);
+}
+
+/// The overflow of a context belongs behind its own queue: a gather must not put
+/// a third context's envelope between the two.
+#[test]
+fn gather_takes_the_queue_and_the_overflow_of_a_context_as_one_line() {
+  let system = calling_system("CallingPerThreadWholeLines");
+  let queue = queue_with_foreign_overflow(&system, |_| MessagePriority::new(0));
+  let sender = system.dead_letters();
+  assert!(queue
+    .queues
+    .with(|map| Arc::clone(map.get(&3).expect("queue of context 3")))
+    .enqueue(Envelope::new(sender.clone(), Message::new("other-context"), sender))
+    .is_ok());
+
+  queue.gather_other_threads();
+
+  assert_eq!(dequeue_labels(&queue), alloc::vec!["fill", "low", "high", "other-context"]);
 }
 
 /// If a custom queue factory reenters the same actor while creating a sending
