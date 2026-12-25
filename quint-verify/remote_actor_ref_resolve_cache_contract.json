@@ -1,0 +1,9 @@
+{
+  "spec": "crates/remote/kernel/specs/interface/remote_actor_ref_resolve_cache_contract.qnt",
+  "main": "remote_actor_ref_resolve_cache",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 120,
+  "full_max_steps": 6,
+  "full_timeout_sec": 300
+}

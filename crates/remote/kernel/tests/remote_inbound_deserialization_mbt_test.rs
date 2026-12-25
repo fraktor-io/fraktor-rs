@@ -50,6 +50,10 @@ mod message_serializer {
   mod replay;
 }
 
+mod resolve_cache {
+  mod replay;
+}
+
 mod support {
   mod quint_replay;
   mod serializing_system;
