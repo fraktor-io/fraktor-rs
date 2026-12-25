@@ -47,7 +47,7 @@ pub struct AssociationRegistry<M> {
   next_id: u32,
   associations: BTreeMap<u32, RemoteAssociation<M>>,
   address_to_id: BTreeMap<Address, u32>,
-  endpoint_to_id: BTreeMap<EndpointKey, u32>,
+  endpoint_ids: BTreeMap<EndpointKey, Vec<u32>>,
   uid_owners: BTreeMap<u64, u32>,
 }
 
@@ -65,7 +65,7 @@ impl<M> AssociationRegistry<M> {
       next_id: 1,
       associations: BTreeMap::new(),
       address_to_id: BTreeMap::new(),
-      endpoint_to_id: BTreeMap::new(),
+      endpoint_ids: BTreeMap::new(),
       uid_owners: BTreeMap::new(),
     }
   }
@@ -109,8 +109,23 @@ impl<M> AssociationRegistry<M> {
 
   fn active_endpoint_association(&self, address: &Address) -> Option<u32> {
     let key = Self::endpoint_key(address)?;
-    let &id = self.endpoint_to_id.get(&key)?;
-    self.associations.get(&id).filter(|a| Self::is_active_association(a)).map(|_| id)
+    let ids = self.endpoint_ids.get(&key)?;
+    let mut fallback = None;
+    for &id in ids {
+      let Some(assoc) = self.associations.get(&id) else {
+        continue;
+      };
+      if !Self::is_active_association(assoc) {
+        continue;
+      }
+      if assoc.phase() == HandshakePhase::Waiting {
+        return Some(id);
+      }
+      if fallback.is_none() {
+        fallback = Some(id);
+      }
+    }
+    fallback
   }
 
   fn resolve_inbound_association(&mut self, address: &Address, now_nanos: u64) -> (u32, bool) {
@@ -149,16 +164,9 @@ impl<M> AssociationRegistry<M> {
 
   fn index_endpoint(&mut self, address: &Address, id: u32) {
     if let Some(key) = Self::endpoint_key(address) {
-      let replace = match self.endpoint_to_id.get(&key) {
-        | None => true,
-        | Some(&existing_id) => {
-          let existing_active = self.associations.get(&existing_id).is_some_and(Self::is_active_association);
-          let new_waiting = self.associations.get(&id).is_some_and(|a| a.phase() == HandshakePhase::Waiting);
-          !existing_active || new_waiting
-        },
-      };
-      if replace {
-        self.endpoint_to_id.insert(key, id);
+      let ids = self.endpoint_ids.entry(key).or_default();
+      if !ids.contains(&id) {
+        ids.push(id);
       }
     }
   }
