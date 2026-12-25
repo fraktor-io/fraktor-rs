@@ -14,231 +14,273 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/interface/calling_thread_sender_panic_contract.qnt` against a real `ActorSystem`
-//! without a failure catcher (#2658).
+//! Replays `specs/interface/calling_thread_sender_panic_contract.qnt` against a
+//! real `ActorSystem` that catches no panic (#2658).
+//!
+//! Every compared value but the sender is read from the system. After each step
+//! another thread sends to the actor, and finds its lock free or not.
 
+mod support {
+  mod replay_trail;
+  pub(super) use replay_trail::{walks, Compared, Differences, Fields, Trail};
+}
+
+use std::cell::RefCell;
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc};
 use std::thread;
+use std::time::Duration;
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::FatalErrorSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers};
-use fraktor_actor_kernel::kernel::message::Message;
-use quint_connect::runner::{run_test, Config, RunConfig};
+use fraktor_actor_kernel::kernel::executor::ShardBoundary;
+use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use quint_connect::runner::run_test;
 use quint_connect::{Driver, Result as QuintResult, State, Step};
 use serde::Deserialize;
 
-const SPEC: &str = "specs/interface/calling_thread_sender_panic_contract.qnt";
+use support::{walks, Compared, Differences, Fields, Trail};
+
+const MODEL: (&str, &str, &str) =
+  ("specs/interface/calling_thread_sender_panic_contract.qnt", "calling_thread_sender_panic", "0x2658");
+/// The random walks of a replay, and the steps of each.
+const WALKS: (usize, usize) = (30, 8);
 const CALLING_THREAD: &str = "calling-thread-mbt";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(tag = "tag")]
-enum Context {
+enum SentBy {
+  Nobody,
   ExternalSender,
   SystemActor,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(tag = "tag", content = "value")]
-enum OptContext {
-  None,
-  Some(Context),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ModelState {
+struct Observed {
   system_open: bool,
   lock_held: bool,
   panic_reached_sender: bool,
-  last_context: OptContext,
+  handled: usize,
+  last_sender: SentBy,
 }
 
-struct PanicOnce {
-  should_panic: Arc<AtomicBool>,
-  received: Arc<AtomicUsize>,
-}
-
-impl Actor for PanicOnce {
-  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
-    assert!(!self.should_panic.swap(false, Ordering::AcqRel), "calling-thread panic");
-    self.received.fetch_add(1, Ordering::AcqRel);
-    Ok(())
+impl Fields for Observed {
+  fn fields(&self) -> Vec<(&'static str, String)> {
+    vec![
+      ("systemOpen", self.system_open.to_string()),
+      ("lockHeld", self.lock_held.to_string()),
+      ("panicReachedSender", self.panic_reached_sender.to_string()),
+      ("handled", self.handled.to_string()),
+      ("lastSender", format!("{:?}", self.last_sender)),
+    ]
   }
 }
 
-struct ForwardingSender(ActorRef);
-impl Actor for ForwardingSender {
-  fn receive(&mut self, _: &mut ActorContext<'_>, msg: Message) -> Result<(), ActorError> {
-    self.0.tell(msg, self.0.no_sender());
-    Ok(())
-  }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Order {
+  Panic,
+  Handle,
+  Probe,
 }
 
-struct CallingThreadSenderPanicDriver {
-  close_on_external_mutant: bool,
-  system: Option<ActorSystem>,
-  target: Option<ActorRef>,
-  sender_actor: Option<ActorRef>,
-  should_panic: Arc<AtomicBool>,
-  received: Arc<AtomicUsize>,
-  system_open: bool,
-  lock_held: bool,
-  panic_reached_sender: bool,
-  last_context: OptContext,
-}
+struct Target(Arc<AtomicUsize>);
 
-impl CallingThreadSenderPanicDriver {
-  fn new(close_on_external_mutant: bool) -> Self {
-    Self {
-      close_on_external_mutant,
-      system: None,
-      target: None,
-      sender_actor: None,
-      should_panic: Arc::new(AtomicBool::new(false)),
-      received: Arc::new(AtomicUsize::new(0)),
-      system_open: true,
-      lock_held: false,
-      panic_reached_sender: false,
-      last_context: OptContext::None,
+impl Actor for Target {
+  fn receive(&mut self, _: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    match message.downcast_ref::<Order>() {
+      | Some(Order::Panic) => panic!("the actor panics on purpose"),
+      | Some(Order::Handle) => {
+        self.0.fetch_add(1, Ordering::SeqCst);
+      },
+      | _ => {},
     }
+    Ok(())
+  }
+}
+
+struct Forwarder(ActorRef);
+
+impl Actor for Forwarder {
+  fn receive(&mut self, _: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    self.0.tell(message, self.0.no_sender());
+    Ok(())
+  }
+}
+
+/// A boundary without a failure catcher, so that a panic leaves the run as a
+/// fatal error leaves Pekko's.
+struct NoCatcherBoundary(ChannelBoundary);
+
+impl ShardBoundary for NoCatcherBoundary {
+  fn post(&self, envelope: Envelope) {
+    self.0.post(envelope);
   }
 
-  fn reset(&mut self) {
+  fn poll(&self) -> Option<Envelope> {
+    self.0.poll()
+  }
+
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.0.poll_within(max)
+  }
+
+  fn has_pending(&self) -> bool {
+    self.0.has_pending()
+  }
+
+  fn is_closed(&self) -> bool {
+    self.0.is_closed()
+  }
+
+  fn close(&self) {
+    self.0.close();
+  }
+}
+
+struct Bench {
+  system: ActorSystem,
+  target: ActorRef,
+  forwarder: ActorRef,
+  handled: Arc<AtomicUsize>,
+  panic_reached_sender: bool,
+  last_sender: SentBy,
+}
+
+impl Bench {
+  fn new() -> Self {
     let calling_thread = DispatcherConfig { id: CALLING_THREAD.to_string(), kind: DispatcherKind::CallingThread };
     let setup = ActorSystemSetup::empty()
+      .with_setup(FatalErrorSettings::new(false))
       .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
       .with_setup(Dispatchers::new(vec![calling_thread]));
-    let mut system = ActorSystem::with_setup("CallingThreadPanicMbt", Arc::new(ChannelBoundary::new()), setup);
-    self.should_panic = Arc::new(AtomicBool::new(false));
-    self.received = Arc::new(AtomicUsize::new(0));
-    let sp = Arc::clone(&self.should_panic);
-    let rec = Arc::clone(&self.received);
-    let target = system.actor_of(
-      Props::new(move || PanicOnce { should_panic: Arc::clone(&sp), received: Arc::clone(&rec) })
-        .with_dispatcher(CALLING_THREAD),
-    );
-    let target_for_sender = target.clone();
-    let sender_actor = system.actor_of(Props::new(move || ForwardingSender(target_for_sender.clone())));
+    let boundary = Arc::new(NoCatcherBoundary(ChannelBoundary::new()));
+    let mut system = ActorSystem::with_setup("CallingThreadPanicMbt", boundary, setup);
+    let handled = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&handled);
+    let target = system.actor_of(Props::new(move || Target(Arc::clone(&count))).with_dispatcher(CALLING_THREAD));
+    let receiver = target.clone();
+    let forwarder = system.actor_of(Props::new(move || Forwarder(receiver.clone())));
     system.run_until_idle();
-    self.target = Some(target);
-    self.sender_actor = Some(sender_actor);
-    self.system = Some(system);
-    self.system_open = true;
-    self.lock_held = false;
-    self.panic_reached_sender = false;
-    self.last_context = OptContext::None;
+    Self { system, target, forwarder, handled, panic_reached_sender: false, last_sender: SentBy::Nobody }
+  }
+
+  /// Returns whether a send from another thread does not come back.
+  fn is_lock_held(&self) -> bool {
+    let (target, (done, is_done)) = (self.target.clone(), mpsc::channel());
+    thread::spawn(move || {
+      target.tell(Order::Probe, target.no_sender());
+      let _ = done.send(());
+    });
+    is_done.recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(5))).is_err()
+  }
+
+  fn observe(&self) -> Observed {
+    Observed {
+      system_open: !self.system.when_terminated().is_completed(),
+      lock_held: self.is_lock_held(),
+      panic_reached_sender: self.panic_reached_sender,
+      handled: self.handled.load(Ordering::SeqCst),
+      last_sender: self.last_sender,
+    }
   }
 }
 
-impl State<CallingThreadSenderPanicDriver> for ModelState {
-  fn from_driver(driver: &CallingThreadSenderPanicDriver) -> QuintResult<Self> {
-    Ok(Self {
-      system_open: driver.system_open,
-      lock_held: driver.lock_held,
-      panic_reached_sender: driver.panic_reached_sender,
-      last_context: driver.last_context,
-    })
+struct SenderPanicDriver {
+  trail: Rc<RefCell<Trail>>,
+  bench: Option<Bench>,
+}
+
+impl SenderPanicDriver {
+  fn new(trail: Rc<RefCell<Trail>>) -> Self {
+    Self { trail, bench: None }
   }
 }
 
-impl Driver for CallingThreadSenderPanicDriver {
-  type State = ModelState;
+impl State<SenderPanicDriver> for Compared<Observed> {
+  fn from_driver(driver: &SenderPanicDriver) -> QuintResult<Self> {
+    let bench = driver.bench.as_ref().ok_or_else(|| io::Error::other("the trace starts with `init`"))?;
+    Ok(Self::observed(bench.observe(), &driver.trail))
+  }
+}
+
+impl Driver for SenderPanicDriver {
+  type State = Compared<Observed>;
 
   fn step(&mut self, step: &Step) -> QuintResult {
+    if !self.trail.borrow_mut().begin(&step.action_taken) {
+      return Ok(());
+    }
+    if step.action_taken == "init" {
+      self.bench = Some(Bench::new());
+      return Ok(());
+    }
+    let bench = self.bench.as_mut().ok_or_else(|| io::Error::other("the trace starts with `init`"))?;
     match step.action_taken.as_str() {
-      | "init" => self.reset(),
-      | "panicFromExternalSender" => {
-        self.should_panic.store(true, Ordering::Release);
-        let target = self.target.as_ref().expect("initialized");
-        let panicked = panic::catch_unwind(AssertUnwindSafe(|| {
-          target.tell("boom", target.no_sender());
-        }));
-        self.panic_reached_sender = panicked.is_err();
-        let system = self.system.as_ref().expect("initialized");
-        self.system_open = !system.when_terminated().is_completed() && !self.close_on_external_mutant;
-        self.lock_held = false;
-        self.last_context = OptContext::Some(Context::ExternalSender);
+      | "panicFromExternalSender" | "mutantExternalPanicClosesSystem" | "mutantPanicKeepsLock" => {
+        let target = &bench.target;
+        let sent = panic::catch_unwind(AssertUnwindSafe(|| target.tell(Order::Panic, target.no_sender())));
+        bench.panic_reached_sender = sent.is_err();
+        bench.last_sender = SentBy::ExternalSender;
       },
-      | "panicFromSystemActor" => {
-        self.should_panic.store(true, Ordering::Release);
-        let sender = self.sender_actor.as_ref().expect("initialized");
-        sender.tell("boom", sender.no_sender());
-        let system = self.system.as_mut().expect("initialized");
-        let panicked = panic::catch_unwind(AssertUnwindSafe(|| {
-          system.run_until_idle();
-        }));
-        self.panic_reached_sender = panicked.is_err();
-        self.system_open = !system.when_terminated().is_completed();
-        self.lock_held = false;
-        self.last_context = OptContext::Some(Context::SystemActor);
+      | "panicFromSystemActor" | "mutantSystemRunPanicLeavesSystemOpen" => {
+        bench.forwarder.tell(Order::Panic, bench.forwarder.no_sender());
+        let driven = panic::catch_unwind(AssertUnwindSafe(|| bench.system.run_until_idle()));
+        bench.panic_reached_sender = driven.is_err();
+        bench.last_sender = SentBy::SystemActor;
       },
       | "sendAfterRecovery" => {
-        let target = self.target.as_ref().expect("initialized").clone();
-        let before = self.received.load(Ordering::Acquire);
-        thread::spawn(move || {
-          target.tell("ok", target.no_sender());
-        })
-        .join()
-        .map_err(|_| io::Error::other("sender thread panicked after recovery"))?;
-        if self.received.load(Ordering::Acquire) != before + 1 {
-          return Err(io::Error::other("actor did not process message after recovery").into());
-        }
-        self.panic_reached_sender = false;
+        let target = bench.target.clone();
+        let sent = thread::spawn(move || target.tell(Order::Handle, target.no_sender())).join();
+        bench.panic_reached_sender = sent.is_err();
+        bench.last_sender = SentBy::Nobody;
       },
+      | "stayClosed" => {},
       | other => return Err(io::Error::other(format!("unexpected action {other}")).into()),
     }
     Ok(())
   }
 }
 
+/// Replays walks that take the steps of the action `step`.
+fn replay(step: &str) -> (usize, Differences) {
+  let trail = Rc::default();
+  run_test(SenderPanicDriver::new(Rc::clone(&trail)), walks(MODEL, step, WALKS))
+    .unwrap_or_else(|error| panic!("{error:#}"));
+  let outcome = trail.borrow().outcome();
+  outcome
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn calling_thread_sender_panic_matches_quint_spec() {
-  let config = Config {
-    test_name: "calling_thread_sender_panic".into(),
-    gen_config: RunConfig {
-      spec: SPEC.into(),
-      main: Some("calling_thread_sender_panic".into()),
-      init: None,
-      step: None,
-      max_samples: Some(30),
-      max_steps: Some(8),
-      seed: "0x2658".into(),
-    },
-  };
-  run_test(CallingThreadSenderPanicDriver::new(false), config)
-    .expect("calling-thread sender panic must match Quint spec");
+  let (steps, differences) = replay("step");
+  assert!(steps > WALKS.0, "the walks take steps");
+  assert_eq!(differences, Differences::new(), "the system follows the model");
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn calling_thread_sender_panic_rejects_system_closing_mutant() {
-  let config = Config {
-    test_name: "calling_thread_sender_panic_mutant".into(),
-    gen_config: RunConfig {
-      spec: SPEC.into(),
-      main: Some("calling_thread_sender_panic".into()),
-      init: None,
-      step: None,
-      max_samples: Some(30),
-      max_steps: Some(8),
-      seed: "0x2658".into(),
-    },
-  };
-  let err = run_test(CallingThreadSenderPanicDriver::new(true), config)
-    .expect_err("mutant closing system on external sender panic must diverge");
-  let msg = format!("{err:?}");
-  assert!(
-    msg.contains("system_open") || msg.contains("systemOpen"),
-    "expected system_open divergence on mutant, got: {msg}"
-  );
+  let mutants = [
+    ("stepMutantExternalPanicClosesSystem", "mutantExternalPanicClosesSystem", &["systemOpen"][..]),
+    ("stepMutantPanicKeepsLock", "mutantPanicKeepsLock", &["lockHeld"][..]),
+    ("stepMutantSystemRunPanicLeavesSystemOpen", "mutantSystemRunPanicLeavesSystemOpen", &["systemOpen"][..]),
+  ];
+  for (step, action, fields) in mutants {
+    let (_, differences) = replay(step);
+    let expected = Differences::from([(action.to_string(), fields.iter().copied().collect())]);
+    assert_eq!(differences, expected, "{step} differs after `{action}` in {fields:?}");
+  }
 }

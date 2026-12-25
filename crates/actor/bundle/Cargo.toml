@@ -314,10 +314,6 @@ name = "fatal_delivery_replay_test"
 path = "tests/fatal_delivery_replay_test.rs"
 
 [[test]]
-name = "fatal_run_end_mbt_test"
-path = "tests/fatal_run_end_mbt_test.rs"
-
-[[test]]
 name = "frequency_list_mbt_test"
 path = "tests/frequency_list_mbt_test.rs"
 

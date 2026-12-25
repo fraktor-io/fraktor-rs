@@ -254,8 +254,6 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "coordinated_shutdown_dispatcher_mbt_test",
       "--test",
-      "fatal_run_end_mbt_test",
-      "--test",
       "user_boundary_end_mbt_test",
     ],
     filter: None,
