@@ -287,7 +287,7 @@ impl State<Replay> for Seen {
 
 fn walk<D: Driver + ReplayDriver<State = <D as Driver>::State>>(step: &str, driver: D) -> Result {
   let walks = Traces::Walks { main: "fsm_timer_boundaries", step, seed: SEED, samples: SAMPLES, steps: STEPS };
-  replay_mbt(SPEC, walks, driver)
+  replay_mbt(SPEC, None, walks, driver)
 }
 
 #[test]

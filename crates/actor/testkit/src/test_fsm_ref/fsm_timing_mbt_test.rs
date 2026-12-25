@@ -74,9 +74,7 @@ use serde::Deserialize;
 
 use super::held_scheduler_test::{HeldScheduler, Reservation};
 use super::traced_system_test::{Threads, TracedSystem};
-use crate::tests::{
-  assert_rejected_at, assert_rejects_run_mutants, pick, replay_mbt, replay_mutant_mbt, RunMutant, Traces,
-};
+use crate::tests::{assert_rejected_at, assert_rejects_run_mutants, pick, replay_mbt, RunMutant, Traces};
 
 const SPEC: &str = "../bundle/specs/interface/fsm_timing_contract.qnt";
 const RUNS: &str = "fsm_timing_replay";
@@ -641,7 +639,7 @@ impl State<NamedRun> for Seen {
 
 fn play_runs(runs: &[&str]) {
   for run in runs {
-    if let Err(error) = replay_mbt(SPEC, Traces::Run { main: RUNS, run }, NamedRun::default()) {
+    if let Err(error) = replay_mbt(SPEC, None, Traces::Run { main: RUNS, run }, NamedRun::default()) {
       panic!("{run}: {error:#}");
     }
   }
@@ -680,7 +678,7 @@ fn fsm_timing_replays_random_walks_on_threads() {
 
 fn play_walks(replay: Replay) {
   let played = Rc::clone(&replay.played);
-  if let Err(error) = replay_mbt(SPEC, WALKS, replay) {
+  if let Err(error) = replay_mbt(SPEC, None, WALKS, replay) {
     panic!("{error:#}");
   }
   assert_eq!(*played.borrow(), PLAYED.map(String::from).into(), "the walks take every step of the spec");
@@ -756,7 +754,7 @@ fn fsm_timing_rejects_each_mutant() {
   ];
   for (name, [from, to], at, differs) in mutants {
     assert_rejected_at(name, Replay::default(), at, differs, |driver| {
-      replay_mutant_mbt(name, SPEC, &[(from, to)], WALKS, driver)
+      replay_mbt(SPEC, Some((name, &[(from, to)])), WALKS, driver)
     });
   }
 }

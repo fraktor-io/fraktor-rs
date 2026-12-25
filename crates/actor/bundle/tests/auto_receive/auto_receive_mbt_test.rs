@@ -341,7 +341,7 @@ fn replay(name: &str, spec: &Path, samples: usize, drive: fn() -> Drive) -> Log 
     test_name: name.into(),
     gen_config: RunConfig {
       spec: spec.to_str().expect("a path in UTF-8").into(),
-      main: None,
+      main: Some("auto_receive".into()),
       init: None,
       step: None,
       max_samples: Some(samples),
@@ -502,7 +502,7 @@ fn auto_receive_rejects_each_mutant() {
     // only when it lies outside the repository.
     let folder = env::temp_dir().join(format!("fraktor-auto-receive-{}-{name}", process::id()));
     fs::create_dir_all(&folder).expect("the folder of the mutant is made");
-    let spec = folder.join("auto_receive.qnt");
+    let spec = folder.join("auto_receive_contract.qnt");
     fs::write(&spec, model.replace(from, to)).expect("the mutant is written");
 
     let differences = replay(name, &spec, MUTANT_SAMPLES, || Drive::ByHand).differences;
