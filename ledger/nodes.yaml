@@ -8307,6 +8307,9 @@ nodes:
     - test: ask_pattern_returns_recipient_replied_schedule_error_without_panicking
       kind: auxiliary
       reason: "Regression test for #2902. Pins AskPattern::ask distinguishing a recipient-replied ScheduleError from a reservation-time scheduler failure. Not an upstream AskSpec case."
+    - test: context_ask_returns_recipient_replied_schedule_error_without_panicking
+      kind: auxiliary
+      reason: "Regression test for #2902. Pins ActorContext::ask distinguishing a recipient-replied ScheduleError from a reservation-time scheduler failure. Not an upstream AskSpec case."
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/java/org/apache/pekko/actor/typed/javadsl/BehaviorBuilderTest.java

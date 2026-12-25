@@ -162,4 +162,11 @@ def delivery_window.DeliveryWindow.confirm
       else ok self
     else ok self
 
+/-- [fraktor_actor_typed_domain::delivery_window::{fraktor_actor_typed_domain::delivery_window::DeliveryWindow}::is_request_valid]:
+    Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 67:2-69:3
+    Visibility: public -/
+def delivery_window.DeliveryWindow.is_request_valid
+  (self : delivery_window.DeliveryWindow) : Result Bool := do
+  ok (self.confirmed <= self.through)
+
 end fraktor_actor_typed_domain

@@ -237,17 +237,64 @@ theorem window_of_one_keeps_limit (w : DeliveryWindow) (seq : U64) :
   rw [ht]
   split <;> scalar_tac
 
+/-- Pekko v2.0.0 (`ProducerControllerImpl.scala:102-108`):
+`Request` is valid if and only if `confirmedSeqNr <= requestUpToSeqNr`. -/
+theorem request_valid_iff_confirmed_le_through (w : DeliveryWindow) :
+    ∃ b, w.is_request_valid = ok b ∧ (b = true ↔ w.confirmed.val ≤ w.through.val) := by
+  unfold DeliveryWindow.is_request_valid
+  refine ⟨w.confirmed <= w.through, rfl, ?_⟩
+  simp [UScalar.le_equiv]
+
+/-- Pekko v2.0.0 (`ConsumerControllerImpl.scala:565-584`, `ProducerControllerImpl.scala:102-108`):
+for every window, sequence number, and window size (including 0), confirmation sets `confirmed`
+to `seq` on the first message or at the half-window boundary and leaves it unchanged otherwise,
+and request validity holds iff the resulting `confirmed <= through`. -/
+theorem confirmation_sets_confirmed_and_validity (w : DeliveryWindow) (seq : U64) (size : U32) :
+    ∃ w' valid, w.confirm seq size = ok w' ∧
+      w'.confirmed =
+        (if seq = w.first ∨ (seq.val ≤ w.through.val ∧ w.through.val - seq.val = size.val / 2) then
+          seq
+        else w.confirmed) ∧
+      w'.is_request_valid = ok valid ∧
+      (valid = true ↔ w'.confirmed.val ≤ w'.through.val) := by
+  have hconfirm :
+      ∃ w', w.confirm seq size = ok w' ∧
+        w'.confirmed =
+          (if seq = w.first ∨ (seq.val ≤ w.through.val ∧ w.through.val - seq.val = size.val / 2) then
+            seq
+          else w.confirmed) := by
+    obtain ⟨i, hi, hh⟩ := half_window size
+    unfold DeliveryWindow.confirm
+    by_cases hf : seq = w.first
+    · subst hf
+      exact ⟨{ w with confirmed := w.first }, by simp [hi, lift], by simp⟩
+    · by_cases hs : seq.val ≤ w.through.val
+      · obtain ⟨d, hd, hv⟩ := sub_of_le seq w.through hs
+        by_cases hl : d = UScalar.cast .U64 i
+        · have hlv : w.through.val - seq.val = size.val / 2 := by rw [← hv, hl, hh]
+          exact ⟨{ w with confirmed := seq, through := core.num.U64.saturating_add w.through (UScalar.cast .U64 i) },
+            by simp [hi, lift, hf, hs, hd, hl], by simp [hf, hs, hlv]⟩
+        · have hlv : ¬ w.through.val - seq.val = size.val / 2 := by
+            intro he; exact hl (UScalar.eq_of_val_eq (by rw [hv, he, hh]))
+          exact ⟨w, by simp [hi, lift, hf, hs, hd, hl], by simp [hf, hs, hlv]⟩
+      · exact ⟨w, by simp [hi, lift, hf, hs], by simp [hf, hs]⟩
+  obtain ⟨w', hok, hconf⟩ := hconfirm
+  obtain ⟨valid, hv, hiff⟩ := request_valid_iff_confirmed_le_through w'
+  exact ⟨w', valid, hok, hconf, hv, hiff⟩
+
 /-- Pekko v2.0.0 (`ConsumerControllerImpl.scala:565-574`, `ProducerControllerImpl.scala:102-108`):
-with a flow-control window of 0, opening at any positive `first` sets `through = first - 1`,
-and confirming `first` produces `confirmed = first > through`, which violates
-`confirmedSeqNr <= requestUpToSeqNr`. -/
-theorem window_of_zero_exceeds_limit_on_first_confirm (first : U64) (hpos : 0 < first.val) :
-    ∃ w0 w1,
+over the full `U64` domain (including `first = 0`), opening with a flow-control window of 0 sets
+`through = first - 1` (saturating at 0) and confirming `first` sets `confirmed = first`;
+the resulting request is valid if and only if `first = 0`, so every positive sequence number
+fails the `confirmedSeqNr <= requestUpToSeqNr` check. -/
+theorem window_of_zero_first_confirm_validity (first : U64) :
+    ∃ w0 w1 valid,
       DeliveryWindow.open_at first 0#u32 = ok w0 ∧
       w0.confirm first 0#u32 = ok w1 ∧
       w1.confirmed = first ∧
-      w1.through.val + 1 = first.val ∧
-      w1.through.val < w1.confirmed.val := by
+      w1.through.val = first.val - 1 ∧
+      w1.is_request_valid = ok valid ∧
+      (valid = true ↔ first.val = 0) := by
   have hsub : (core.num.U64.saturating_sub first 1#u64).val = first.val - 1 := by
     have hb : first.bv.toNat < 2 ^ UScalarTy.U64.numBits := first.bv.isLt
     simp only [UScalar.val, core.num.U64.saturating_sub, UScalar.saturating_sub, BitVec.toNat_ofNat]
@@ -258,15 +305,20 @@ theorem window_of_zero_exceeds_limit_on_first_confirm (first : U64) (hpos : 0 < 
   have hadd0 : (core.num.U64.saturating_add (core.num.U64.saturating_sub first 1#u64) (UScalar.cast .U64 0#u32)).val = first.val - 1 := by
     rw [saturating_add_val, hsub, hcast0]
     scalar_tac
-  refine ⟨⟨0#u64, core.num.U64.saturating_add (core.num.U64.saturating_sub first 1#u64) (UScalar.cast .U64 0#u32), first⟩,
-    ⟨first, core.num.U64.saturating_add (core.num.U64.saturating_sub first 1#u64) (UScalar.cast .U64 0#u32), first⟩, ?_, ?_, rfl, ?_, ?_⟩
+  let w0 : DeliveryWindow :=
+    ⟨0#u64, core.num.U64.saturating_add (core.num.U64.saturating_sub first 1#u64) (UScalar.cast .U64 0#u32), first⟩
+  let w1 : DeliveryWindow := { w0 with confirmed := first }
+  obtain ⟨valid, hv, hiff⟩ := request_valid_iff_confirmed_le_through w1
+  refine ⟨w0, w1, valid, ?_, ?_, rfl, hadd0, hv, ?_⟩
   · unfold DeliveryWindow.open_at
-    simp [lift, bind_ok]
+    simp [w0, lift, bind_ok]
   · obtain ⟨i, hi, _⟩ := half_window 0#u32
     unfold DeliveryWindow.confirm
-    simp [hi, lift]
-  · simp [hadd0]; scalar_tac
-  · simp [hadd0]; scalar_tac
+    simp [w0, w1, hi, lift]
+  · rw [hiff]
+    change first.val ≤ (core.num.U64.saturating_add (core.num.U64.saturating_sub first 1#u64) (UScalar.cast .U64 0#u32)).val ↔ first.val = 0
+    rw [hadd0]
+    constructor <;> intro h <;> scalar_tac
 
 private theorem add_of_le (x y : U64) (h : x.val + y.val ≤ U64.max) :
     ∃ s, (x + y : Result U64) = ok s ∧ s.val = x.val + y.val := by

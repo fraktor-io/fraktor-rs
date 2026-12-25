@@ -474,3 +474,51 @@ fn ask_pattern_returns_recipient_replied_schedule_error_without_panicking() {
   }
   kit.shutdown_test_kit();
 }
+
+// #2902 (sibling path): when a recipient replies with `Status::failure(ScheduleError::...)`
+// before `ActorContext::ask` returns, the asking actor receives the failure via its
+// response mapper instead of panicking as if timeout reservation had failed.
+#[test]
+fn context_ask_returns_recipient_replied_schedule_error_without_panicking() {
+  let mut kit = ActorTestKit::new("AskSpec-context-recipient-schedule-error");
+  let result_probe: TestProbe<String> = kit.create_test_probe();
+  let target = kit.spawn(Behaviors::receive_message(|_msg: String| Behaviors::same()));
+  let probe_ref = result_probe.actor_ref().clone();
+
+  let _asker = kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<String>| {
+    ctx.ask(
+      &target,
+      dilated(DEFAULT_TIMEOUT),
+      |reply_to: ActorRef<String>| {
+        let classic_reply_to = reply_to.to_classic().expect("reply_to must be classic-backed");
+        classic_reply_to.tell(
+          Message::new(Status::failure(ScheduleError::SchedulerShutDown("recipient ctx error".into()))),
+          classic_reply_to.no_sender(),
+        );
+        String::from("ping")
+      },
+      |outcome: Result<String, Arc<dyn Error + Send + Sync>>| match outcome {
+        | Ok(value) => format!("unexpected ok: {value}"),
+        | Err(cause) => {
+          if cause.downcast_ref::<ScheduleError>().is_some() {
+            format!("schedule-err:{cause}")
+          } else {
+            format!("other-err:{cause}")
+          }
+        },
+      },
+    );
+    let probe_ref = probe_ref.clone();
+    Behaviors::receive_message(move |msg: String| {
+      probe_ref.tell(msg);
+      Behaviors::same()
+    })
+  }));
+
+  let observed = result_probe.receive_message();
+  assert!(
+    observed.starts_with("schedule-err:") && observed.contains("recipient ctx error"),
+    "expected recipient ScheduleError via ctx.ask, got: {observed}"
+  );
+  kit.shutdown_test_kit();
+}
