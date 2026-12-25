@@ -274,7 +274,7 @@ impl AskState {
         Piped::Settled(Message::new(Status::from_cause_arc(Arc::clone(cause))))
       },
       | (AskPipeDelivery::DeliverTimeout, Some(AskOutcome::TimedOut(cause))) => {
-        Piped::Settled(timed_out_failure(cause))
+        Piped::SettledTimeout(timed_out_failure(cause))
       },
       | _ => {
         self.pending.push(PipedRecipient { recipient, sender });
@@ -286,6 +286,7 @@ impl AskState {
 
 enum Piped {
   Settled(Message),
+  SettledTimeout(Message),
   Queued,
 }
 
@@ -293,14 +294,26 @@ fn timed_out_failure(cause: &AskTimeoutException) -> Message {
   Message::new(Status::failure(cause.clone()))
 }
 
-/// Dispatches `job` asynchronously on the target's actor system default
-/// dispatcher (`PipeToSupport.scala:31-36`), falling back to the asked actor's
-/// system default dispatcher when `target` has no system tables (#2609).
-fn dispatch_on_target(target: &ActorRef, fallback: Option<&Weak<SharedTables>>, job: impl FnOnce() + Send + 'static) {
+/// Dispatches `job` on the target's actor system default dispatcher
+/// (`PipeToSupport.scala:31-36`), falling back to the asked actor's system
+/// default dispatcher when `target` has no system tables (#2609).
+///
+/// Timeout deliveries (`always_async = true`) use `execution_context()` so
+/// post-timeout `pipe_to` and timeout watcher notifications never block the
+/// caller or scheduler thread even on a hand-driven boundary. Reply and
+/// failure deliveries use `default_task_executor()`, dispatching on the
+/// default dispatcher pool on threaded systems while running inline during
+/// `run_until_idle()` on hand-driven systems.
+fn dispatch_on_target(
+  target: &ActorRef,
+  fallback: Option<&Weak<SharedTables>>,
+  always_async: bool,
+  job: impl FnOnce() + Send + 'static,
+) {
   let tables = target.system_tables().or_else(|| fallback.and_then(Weak::upgrade));
   match tables {
     | Some(tables) => {
-      let executor = tables.execution_context();
+      let executor = if always_async { tables.execution_context() } else { tables.default_task_executor() };
       ignore_unwind(|| executor.execute(Box::new(job)));
     },
     | None => ignore_unwind(job),
@@ -351,7 +364,7 @@ impl AskSink {
     if timed_out {
       for (watchee, watcher) in async_watchers {
         let target = watcher.clone();
-        dispatch_on_target(&target, self.asked_system.as_ref(), move || {
+        dispatch_on_target(&target, self.asked_system.as_ref(), true, move || {
           watchee.notify_temporary_reply_termination(&watcher);
         });
       }
@@ -361,7 +374,7 @@ impl AskSink {
     for PipedRecipient { recipient, sender } in pending {
       let message = forwarded.clone();
       let target = recipient.clone();
-      dispatch_on_target(&target, self.asked_system.as_ref(), move || {
+      dispatch_on_target(&target, self.asked_system.as_ref(), timed_out, move || {
         recipient.tell(message, sender);
       });
     }
@@ -611,7 +624,13 @@ impl AskHandle {
     match piped {
       | Piped::Settled(message) => {
         let target = recipient.clone();
-        dispatch_on_target(&target, self.asked_system.as_ref(), move || {
+        dispatch_on_target(&target, self.asked_system.as_ref(), false, move || {
+          recipient.tell(message, sender);
+        });
+      },
+      | Piped::SettledTimeout(message) => {
+        let target = recipient.clone();
+        dispatch_on_target(&target, self.asked_system.as_ref(), true, move || {
           recipient.tell(message, sender);
         });
       },
