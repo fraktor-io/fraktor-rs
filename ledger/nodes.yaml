@@ -31585,7 +31585,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Both cases (FlowDispatcherSpec.scala:45,47) run on stream actors (#2789). As testDispatcher does, they look at the name of the thread that runs map."
+    reason: "Both cases (FlowDispatcherSpec.scala:45,47) run on stream actors (#2789). As testDispatcher does, they look at the name of the thread that runs map. The total stays null because the snapshot scanner of requirements-trace does not read the form `in testDispatcher(...)`, which has no brace."
   needs:
     testkit: ['extends-stream-spec', 'test-probe', 'receive-n']
     premise_flags: []
@@ -31593,7 +31593,7 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: 2
+    total: null
     ported: 2
     passing: 2
     excluded: []
