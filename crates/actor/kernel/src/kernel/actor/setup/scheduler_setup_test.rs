@@ -185,3 +185,103 @@ fn scheduler_factory_receives_settings_system_log_and_scheduler_thread_factory()
   system.terminate_and_run();
   observer.terminate_and_run();
 }
+
+/// Proves #2865: when `ActorSystemSetup` supplies both a custom
+/// `LightArrayRevolverScheduler` via `SchedulerSetup` and a distinct
+/// `ClockSetup`, both scheduler tasks and executor timers (such as
+/// `ReceiveTimeout`) read the supplied wheel's clock rather than observing
+/// mismatched clocks (`ActorSystem.scala:1177-1185`,
+/// `LightArrayRevolverScheduler.scala:99-103`).
+#[test]
+fn custom_revolver_scheduler_clock_takes_precedence_over_clock_setup_for_executor_timers() {
+  use fraktor_actor_port::Clock;
+  use std::sync::atomic::AtomicU64;
+
+  use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
+  use crate::kernel::actor::receive_timeout::{ReceiveTimeout, ReceiveTimeoutSetting};
+  use crate::kernel::actor::scheduler::FnSchedulerTask;
+  use crate::kernel::actor::setup::ClockSetup;
+
+  struct ManualClock {
+    nanos: AtomicU64,
+  }
+
+  impl ManualClock {
+    fn new() -> Self {
+      Self { nanos: AtomicU64::new(0) }
+    }
+
+    fn advance(&self, delta: Duration) {
+      self.nanos.fetch_add(delta.as_nanos() as u64, Ordering::SeqCst);
+    }
+  }
+
+  impl Clock for ManualClock {
+    fn monotonic(&self) -> Duration {
+      Duration::from_nanos(self.nanos.load(Ordering::SeqCst))
+    }
+  }
+
+  struct TimeoutProbe {
+    timeouts: Arc<AtomicUsize>,
+  }
+
+  impl Actor for TimeoutProbe {
+    fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+      context.set_receive_timeout(ReceiveTimeoutSetting::Finite(Duration::from_millis(50)));
+      Ok(())
+    }
+
+    fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+      if message.is::<ReceiveTimeout>() {
+        self.timeouts.fetch_add(1, Ordering::SeqCst);
+        context.set_receive_timeout(ReceiveTimeoutSetting::Undefined);
+      }
+      Ok(())
+    }
+  }
+
+  let wheel_clock = Arc::new(ManualClock::new());
+  let setup_clock = Arc::new(ManualClock::new());
+  let wheel_clock_for_setup = Arc::clone(&wheel_clock);
+  let setup = ActorSystemSetup::empty()
+    .with_setup(ClockSetup::new(Arc::clone(&setup_clock) as Arc<dyn Clock>))
+    .with_setup(SchedulerSetup::new(move |_, _, _| {
+      let settings = SchedulerSettings::new(Duration::from_millis(10));
+      Arc::new(LightArrayRevolverScheduler::new(settings, Arc::clone(&wheel_clock_for_setup) as Arc<dyn Clock>))
+        as Arc<dyn Scheduler>
+    }));
+
+  let mut system = ActorSystem::with_setup("ReconciledClockSpec", Arc::new(ChannelBoundary::new()), setup);
+  let timeouts = Arc::new(AtomicUsize::new(0));
+  let timeouts_for_actor = Arc::clone(&timeouts);
+  let _probe = system.actor_of(Props::new(move || TimeoutProbe { timeouts: Arc::clone(&timeouts_for_actor) }));
+
+  let scheduled_fired = Arc::new(AtomicUsize::new(0));
+  let scheduled_for_task = Arc::clone(&scheduled_fired);
+  let _cancellable = system
+    .scheduler()
+    .schedule_once(
+      Duration::from_millis(50),
+      Arc::new(FnSchedulerTask::new(move || {
+        scheduled_for_task.fetch_add(1, Ordering::SeqCst);
+      })),
+      system.default_task_executor(),
+    )
+    .expect("schedule_once succeeds");
+  system.run_until_idle();
+
+  // Advancing only the overridden `ClockSetup` clock must fire neither timer.
+  setup_clock.advance(Duration::from_millis(500));
+  system.run_until_idle();
+  assert_eq!(scheduled_fired.load(Ordering::SeqCst), 0, "scheduler task must read wheel clock");
+  assert_eq!(timeouts.load(Ordering::SeqCst), 0, "executor ReceiveTimeout must also read wheel clock");
+
+  // Advancing the custom wheel's clock fires both consistently.
+  wheel_clock.advance(Duration::from_millis(100));
+  system.run_until_idle();
+  assert_eq!(scheduled_fired.load(Ordering::SeqCst), 1, "scheduler task fired on wheel clock");
+  assert_eq!(timeouts.load(Ordering::SeqCst), 1, "executor ReceiveTimeout fired on wheel clock");
+
+  system.terminate_and_run();
+}

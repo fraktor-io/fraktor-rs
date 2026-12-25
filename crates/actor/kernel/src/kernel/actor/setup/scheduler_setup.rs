@@ -42,6 +42,11 @@ type SchedulerFactory = dyn Fn(&Settings, LogPublisher, Arc<dyn ThreadFactory>) 
 /// instantiates the configured class per system (`ActorSystem.scala:1177-1185`).
 /// `ActorSystem::scheduler`, actor contexts, timers, receive timeouts, and
 /// internal executor and dispatcher deadlines then run on that scheduler.
+/// When the factory returns a pre-constructed
+/// [`LightArrayRevolverScheduler`](crate::kernel::actor::scheduler::LightArrayRevolverScheduler),
+/// the wheel's fixed clock is shared with the executor and takes precedence
+/// over [`ClockSetup`](super::ClockSetup) so scheduler tasks and executor
+/// timers always read the same monotonic clock.
 #[derive(Clone)]
 pub struct SchedulerSetup {
   factory: Arc<SchedulerFactory>,

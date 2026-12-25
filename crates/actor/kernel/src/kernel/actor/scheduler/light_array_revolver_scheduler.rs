@@ -843,6 +843,12 @@ impl LightArrayRevolverScheduler {
     self.inner.clock.monotonic_clock()
   }
 
+  /// Returns whether this scheduler reads a caller-supplied clock rather than
+  /// the shard boundary's default monotonic clock.
+  pub(crate) fn has_custom_clock(&self) -> bool {
+    self.inner.clock.has_custom_clock()
+  }
+
   /// Returns the wheel origin in the clock's duration coordinates for Executor timers.
   pub(crate) fn wheel_origin_nanos(&self, at: Duration) -> i128 {
     let at_nanos = at.as_nanos() as i128;
