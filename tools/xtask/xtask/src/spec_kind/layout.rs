@@ -324,6 +324,13 @@ pub fn evaluate_layout(
     );
   }
 
+  if has_lock && base_epoch > 0 && here_epoch < base_epoch {
+    errors.push(format!(
+      "[LAYOUT_EPOCH_DOWNGRADE] {LOCK_PATH}: lock epoch downgraded from {base_epoch} to {here_epoch}\n  fix: keep \
+       `{LOCK_EPOCH_PREFIX} {base_epoch}` in {LOCK_PATH}"
+    ));
+  }
+
   let epoch_upgrade = base_epoch > 0 && base_epoch < CURRENT_LOCK_EPOCH && here_epoch == CURRENT_LOCK_EPOCH;
   if let Some(ref base_rows) = base_lock {
     for row in here_lock.difference(base_rows) {
