@@ -95,9 +95,14 @@ impl<C: MailboxCell> Mailbox<C> {
   /// them may take the late message of another to dead letters, so there the
   /// envelope names its recipient. A non-closing custom queue also keeps the
   /// recipient so unwind cleanup inside [`offer`](Self::offer) can route late
-  /// envelopes to dead letters without losing their recipient.
+  /// envelopes to dead letters without losing their recipient. Until the real
+  /// queue of an attached actor [is built](Self::is_pointed), nobody knows
+  /// which kind it will be, so what is sent before that names its recipient
+  /// too.
   pub(crate) fn addressed(&self, envelope: Envelope, recipient: &ActorRef) -> Envelope {
-    if self.has_team() || !self.queue.closes_on_drain() {
+    // `is_pointed` is read first: a queue built after that read finds the
+    // envelope addressed, and one built before it answers for itself.
+    if self.has_team() || !self.is_pointed() || !self.queue.closes_on_drain() {
       envelope.or_recipient(recipient)
     } else {
       envelope
@@ -107,6 +112,10 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Drains any envelopes left on a non-closing queue after its last drain and
   /// routes them through the late-drain handler or refused route, ignoring any
   /// secondary panic during unwind cleanup.
+  ///
+  /// The envelopes may be those of other senders, and the refused route drops
+  /// one without a recipient, so [`addressed`](Self::addressed) names it on
+  /// every envelope that can reach a non-closing queue.
   pub(super) fn route_late_unwound(&self) {
     execution_host::ignore_unwind(|| {
       let envelopes = self.take_late();
