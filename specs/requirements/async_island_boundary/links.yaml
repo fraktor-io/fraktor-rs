@@ -64,7 +64,7 @@ scenarios:
     - mbt-replays/stream-async-island-boundary.json
     rust_tests:
     - crates/stream/kernel/tests/async_island_boundary_mbt_test.rs::async_island_boundary_runs_replay
-    - crates/stream/testkit/tests/fusing_spec.rs::boundary_batch_delivery_respects_demand_and_stops_on_failure
+    - crates/stream/kernel/tests/quint_replays/stream_sub_fusing_boundary_mbt_test.rs::failed_source_island_drops_what_the_sink_did_not_pull
     - crates/stream/testkit/tests/actor_graph_interpreter_spec.rs::subfused_shell_keeps_actor_alive_after_initial_shell_completes
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:125-137
