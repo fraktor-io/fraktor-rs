@@ -59,6 +59,8 @@ use fraktor_persistence_port::journal::{
   JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult,
 };
 
+mod context_operations_test;
+
 const JOURNAL: &str = "spec-journal";
 
 #[derive(Clone, Default)]
@@ -166,7 +168,7 @@ impl JournalPort for MemJournal {
   }
 }
 
-fn build_system(journal: MemJournal) -> ActorSystem {
+fn build_system<J: JournalPort + Clone>(journal: J) -> ActorSystem {
   let persistence_setup = PersistenceSetup::new()
     .with_plugin(
       JOURNAL,
