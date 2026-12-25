@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Overflow strategy for a classic persistent actor's internal stash
-//! (`Eventsourced.scala:224-239`, `Persistence.scala:253-261`, `reference.conf:23`).
+//! (`Eventsourced.scala:222-235`, `Persistence.scala:253-261`, `reference.conf:23`).
 
 use fraktor_actor_kernel::kernel::message::Message;
 

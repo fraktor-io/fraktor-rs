@@ -16,33 +16,30 @@
 
 //! Recovery context passed to [`PersistentActorBehavior::receive_recover`](super::PersistentActorBehavior::receive_recover).
 
-use alloc::{boxed::Box, vec::Vec};
+use alloc::boxed::Box;
 
 use fraktor_actor_kernel::kernel::{
   actor::{actor_path::ActorPath, actor_ref::ActorRef, supervision::ActorError, ActorContext},
   message::Message,
 };
 
-use super::{
-  pending_handler_invocation::PersistCallback, runtime_state::RuntimeState, CommandContext, PersistentActorBehavior,
-};
+use super::{runtime_state::RuntimeState, CommandContext, PersistentActorBehavior};
 use crate::delivery::{DeliveryError, DeliverySnapshot};
 
 /// Mutable context for a classic persistent actor while handling recovery events.
 ///
 /// During replay (`recovery_running() == true`), `deliver` records unconfirmed deliveries without
-/// sending them (`AtLeastOnceDelivery.scala:271-288`), and `persist`/`defer` reject with an error
-/// (`Eventsourced.scala:448,465,488,501`). When `RecoveryEvent::RecoveryCompleted` arrives,
+/// sending them (`AtLeastOnceDelivery.scala:272-287`), and `persist`/`defer` reject with an error
+/// (`Eventsourced.scala:405,425,455,473,496,512`). When `RecoveryEvent::RecoveryCompleted` arrives,
 /// `recovery_running()` is `false` so `persist`/`defer` and `deliver` are permitted.
 pub struct RecoveryContext<'a, 'ctx, B: PersistentActorBehavior> {
   pub(super) actor_ctx: &'a mut ActorContext<'ctx>,
-  pub(super) runtime: &'a mut RuntimeState<B>,
-  pub(super) immediate_defers: Vec<(PersistCallback<B>, Message)>,
+  pub(super) state: &'a mut RuntimeState<B>,
 }
 
 impl<'a, 'ctx, B: PersistentActorBehavior> RecoveryContext<'a, 'ctx, B> {
-  pub(super) fn new(actor_ctx: &'a mut ActorContext<'ctx>, runtime: &'a mut RuntimeState<B>) -> Self {
-    Self { actor_ctx, runtime, immediate_defers: Vec::new() }
+  pub(super) fn new(actor_ctx: &'a mut ActorContext<'ctx>, state: &'a mut RuntimeState<B>) -> Self {
+    Self { actor_ctx, state }
   }
 
   /// Returns a shared reference to the underlying [`ActorContext`].
@@ -60,19 +57,19 @@ impl<'a, 'ctx, B: PersistentActorBehavior> RecoveryContext<'a, 'ctx, B> {
   /// Returns the highest sequence number seen so far.
   #[must_use]
   pub const fn last_sequence_nr(&self) -> u64 {
-    self.runtime.last_sequence_nr
+    self.state.last_sequence_nr
   }
 
   /// Returns `true` during snapshot/event replay, and `false` on `RecoveryCompleted`.
   #[must_use]
   pub const fn recovery_running(&self) -> bool {
-    self.runtime.mode.recovery_running()
+    self.state.mode.recovery_running()
   }
 
   /// Returns `true` once `RecoveryCompleted` is being processed.
   #[must_use]
   pub const fn recovery_finished(&self) -> bool {
-    !self.runtime.mode.recovery_running()
+    !self.state.mode.recovery_running()
   }
 
   /// Persists `event` (permitted only on `RecoveryCompleted`, rejected during replay).
@@ -85,7 +82,7 @@ impl<'a, 'ctx, B: PersistentActorBehavior> RecoveryContext<'a, 'ctx, B> {
     F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static,
   {
     let sender = Some(self.actor_ctx.sender());
-    self.runtime.enqueue_persist(sender, event, true, Box::new(handler))
+    self.state.enqueue_persist(sender, event, true, Box::new(handler))
   }
 
   /// Persists `event` asynchronously (permitted only on `RecoveryCompleted`, rejected during replay).
@@ -98,7 +95,7 @@ impl<'a, 'ctx, B: PersistentActorBehavior> RecoveryContext<'a, 'ctx, B> {
     F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static,
   {
     let sender = Some(self.actor_ctx.sender());
-    self.runtime.enqueue_persist(sender, event, false, Box::new(handler))
+    self.state.enqueue_persist(sender, event, false, Box::new(handler))
   }
 
   /// Defers `handler` (permitted only on `RecoveryCompleted`, rejected during replay).
@@ -106,15 +103,15 @@ impl<'a, 'ctx, B: PersistentActorBehavior> RecoveryContext<'a, 'ctx, B> {
   /// # Errors
   ///
   /// Returns an error if called while `recovery_running()` is `true`.
-  pub fn defer<F>(&mut self, event: Message, handler: F) -> Result<(), ActorError>
+  pub fn defer<F>(&mut self, behavior: &mut B, event: Message, handler: F) -> Result<(), ActorError>
   where
     F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static,
   {
     let sender = Some(self.actor_ctx.sender());
-    if let Some(immediate) = self.runtime.enqueue_defer(sender, event, true, Box::new(handler))? {
-      self.immediate_defers.push(immediate);
+    match self.state.enqueue_defer(sender, event, true, Box::new(handler))? {
+      | Some((handler, event)) => handler(behavior, &mut CommandContext::new(self.actor_ctx, self.state), event),
+      | None => Ok(()),
     }
-    Ok(())
   }
 
   /// Defers `handler` asynchronously (permitted only on `RecoveryCompleted`, rejected during replay).
@@ -122,19 +119,19 @@ impl<'a, 'ctx, B: PersistentActorBehavior> RecoveryContext<'a, 'ctx, B> {
   /// # Errors
   ///
   /// Returns an error if called while `recovery_running()` is `true`.
-  pub fn defer_async<F>(&mut self, event: Message, handler: F) -> Result<(), ActorError>
+  pub fn defer_async<F>(&mut self, behavior: &mut B, event: Message, handler: F) -> Result<(), ActorError>
   where
     F: FnOnce(&mut B, &mut CommandContext<'_, '_, B>, Message) -> Result<(), ActorError> + Send + 'static,
   {
     let sender = Some(self.actor_ctx.sender());
-    if let Some(immediate) = self.runtime.enqueue_defer(sender, event, false, Box::new(handler))? {
-      self.immediate_defers.push(immediate);
+    match self.state.enqueue_defer(sender, event, false, Box::new(handler))? {
+      | Some((handler, event)) => handler(behavior, &mut CommandContext::new(self.actor_ctx, self.state), event),
+      | None => Ok(()),
     }
-    Ok(())
   }
 
   /// Records a delivery during recovery without sending it, or sends immediately on
-  /// `RecoveryCompleted` (`AtLeastOnceDelivery.scala:271-288`).
+  /// `RecoveryCompleted` (`AtLeastOnceDelivery.scala:272-287`).
   ///
   /// # Errors
   ///
@@ -144,28 +141,28 @@ impl<'a, 'ctx, B: PersistentActorBehavior> RecoveryContext<'a, 'ctx, B> {
     destination: ActorPath,
     build_message: impl FnOnce(u64) -> Message,
   ) -> Result<(), DeliveryError> {
-    self.runtime.deliver(self.actor_ctx, destination, build_message)
+    self.state.deliver(self.actor_ctx, destination, build_message)
   }
 
   /// Confirms delivery `delivery_id` during recovery.
   pub fn confirm_delivery(&mut self, delivery_id: u64) -> bool {
-    self.runtime.confirm_delivery(delivery_id)
+    self.state.confirm_delivery(delivery_id)
   }
 
   /// Returns the number of unconfirmed deliveries.
   #[must_use]
   pub fn number_of_unconfirmed(&self) -> u64 {
-    self.runtime.number_of_unconfirmed()
+    self.state.number_of_unconfirmed()
   }
 
   /// Captures the current delivery snapshot.
   #[must_use]
   pub fn get_delivery_snapshot(&self) -> Option<DeliverySnapshot<ActorPath, Message>> {
-    self.runtime.get_delivery_snapshot()
+    self.state.get_delivery_snapshot()
   }
 
   /// Restores delivery state from a `SnapshotOffer` (`AtLeastOnceDelivery.scala:371-377`).
   pub fn set_delivery_snapshot(&mut self, snapshot: DeliverySnapshot<ActorPath, Message>) {
-    self.runtime.set_delivery_snapshot(self.actor_ctx, snapshot);
+    self.state.set_delivery_snapshot(snapshot);
   }
 }

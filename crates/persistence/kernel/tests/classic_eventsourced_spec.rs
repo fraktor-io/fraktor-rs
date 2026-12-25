@@ -279,14 +279,14 @@ impl PersistentActorBehavior for SpecActor {
           })?;
         },
         | SpecMsg::Defer(ev) => {
-          ctx.defer(Message::new(ev), |this, _c, m| {
+          ctx.defer(self, Message::new(ev), |this, _c, m| {
             let s = m.downcast_ref::<String>().expect("str");
             this.log.lock().expect("log").push(format!("d:{s}"));
             Ok(())
           })?;
         },
         | SpecMsg::DeferAsync(ev) => {
-          ctx.defer_async(Message::new(ev), |this, _c, m| {
+          ctx.defer_async(self, Message::new(ev), |this, _c, m| {
             let s = m.downcast_ref::<String>().expect("str");
             this.log.lock().expect("log").push(format!("da:{s}"));
             Ok(())
@@ -297,7 +297,7 @@ impl PersistentActorBehavior for SpecActor {
           let dest = self.dest.clone().expect("dest");
           ctx.persist(Message::new(ev), move |_this, c, m| {
             let s = m.downcast_ref::<String>().expect("str").clone();
-            c.deliver(dest.clone(), move |id| Message::new(format!("del:{id}:{s}"))).expect("deliver");
+            c.deliver(dest, move |id| Message::new(format!("del:{id}:{s}"))).expect("deliver");
             Ok(())
           })?;
         },
@@ -322,7 +322,7 @@ impl PersistentActorBehavior for SpecActor {
 #[test]
 fn classic_persist_persist_async_defer_and_delete_validation() {
   let journal = MemJournal::default();
-  let mut system = build_system(journal.clone());
+  let mut system = build_system(journal);
   let log = Arc::new(Mutex::new(Vec::new()));
   let log_c = Arc::clone(&log);
   let actor = system.actor_of(EventsourcedActor::props(move || SpecActor {
@@ -357,11 +357,11 @@ fn classic_persist_persist_async_defer_and_delete_validation() {
 #[test]
 fn classic_at_least_once_delivery_recovers_and_delivers_after_replay() {
   let journal = MemJournal::default();
-  let mut system = build_system(journal.clone());
+  let mut system = build_system(journal);
   let delivered = Arc::new(Mutex::new(Vec::new()));
   let delivered_c = Arc::clone(&delivered);
   let dest_actor = system.actor_of(Props::new(move || Recorder(Arc::clone(&delivered_c))));
-  let dest_path = dest_actor.path().clone();
+  let dest_path = dest_actor.path();
 
   let log = Arc::new(Mutex::new(Vec::new()));
   let log_c = Arc::clone(&log);
@@ -408,6 +408,7 @@ fn classic_restart_resumes_recovery_stops_children_and_runs_post_stop() {
     log: Arc<Mutex<Vec<String>>>,
     child_stopped: Arc<AtomicBool>,
     post_stop_count: Arc<AtomicUsize>,
+    children_started: Arc<AtomicUsize>,
   }
 
   struct ChildActor(Arc<AtomicBool>);
@@ -430,6 +431,7 @@ fn classic_restart_resumes_recovery_stops_children_and_runs_post_stop() {
     fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
       let flag = Arc::clone(&self.child_stopped);
       ctx.actor_of(Props::new(move || ChildActor(Arc::clone(&flag))), "child").expect("child");
+      self.children_started.fetch_add(1, Ordering::SeqCst);
       Ok(())
     }
 
@@ -475,11 +477,14 @@ fn classic_restart_resumes_recovery_stops_children_and_runs_post_stop() {
   let log = Arc::new(Mutex::new(Vec::new()));
   let child_stopped = Arc::new(AtomicBool::new(false));
   let post_stop_count = Arc::new(AtomicUsize::new(0));
+  let children_started = Arc::new(AtomicUsize::new(0));
+  let started_c = Arc::clone(&children_started);
   let (log_c, cs_c, ps_c) = (Arc::clone(&log), Arc::clone(&child_stopped), Arc::clone(&post_stop_count));
   let actor = system.actor_of(EventsourcedActor::props(move || RestartBehavior {
     log: Arc::clone(&log_c),
     child_stopped: Arc::clone(&cs_c),
     post_stop_count: Arc::clone(&ps_c),
+    children_started: Arc::clone(&started_c),
   }));
   system.run_until_idle();
 
@@ -491,6 +496,7 @@ fn classic_restart_resumes_recovery_stops_children_and_runs_post_stop() {
   system.run_until_idle();
 
   assert!(child_stopped.load(Ordering::SeqCst));
+  assert_eq!(children_started.load(Ordering::SeqCst), 2, "the restarted instance runs pre_start again");
   assert!(post_stop_count.load(Ordering::SeqCst) >= 1);
   let entries = log.lock().expect("log").clone();
   assert!(entries.contains(&"rec:e1".to_string()), "entries={entries:?}");
@@ -601,9 +607,11 @@ fn classic_rejected_write_pops_pending_handler_and_unblocks_subsequent_writes() 
 }
 
 #[test]
-fn classic_set_delivery_snapshot_after_recovery_redelivers_unconfirmed() {
+/// `AtLeastOnceDelivery.scala:371-377` replaces the state only: it neither sends nor starts the timer.
+fn classic_set_delivery_snapshot_after_recovery_only_replaces_the_state() {
   struct RestoreBehavior {
     dest: ActorPath,
+    unconfirmed: Arc<Mutex<u64>>,
   }
 
   impl PersistentActorBehavior for RestoreBehavior {
@@ -639,6 +647,7 @@ fn classic_set_delivery_snapshot_after_recovery_redelivers_unconfirmed() {
           }],
         };
         ctx.set_delivery_snapshot(snap);
+        *self.unconfirmed.lock().expect("unconfirmed") = ctx.number_of_unconfirmed();
       }
       Ok(())
     }
@@ -648,12 +657,94 @@ fn classic_set_delivery_snapshot_after_recovery_redelivers_unconfirmed() {
   let mut system = build_system(journal);
   let delivered = Arc::new(Mutex::new(Vec::new()));
   let delivered_c = Arc::clone(&delivered);
+  let unconfirmed = Arc::new(Mutex::new(0));
+  let unconfirmed_c = Arc::clone(&unconfirmed);
   let dest = system.actor_of(Props::new(move || Recorder(Arc::clone(&delivered_c))));
-  let dest_path = dest.path().clone();
-  let actor = system.actor_of(EventsourcedActor::props(move || RestoreBehavior { dest: dest_path.clone() }));
+  let dest_path = dest.path();
+  let actor = system.actor_of(EventsourcedActor::props(move || RestoreBehavior {
+    dest: dest_path.clone(),
+    unconfirmed: Arc::clone(&unconfirmed_c),
+  }));
   system.run_until_idle();
 
   actor.tell("restore".to_string(), actor.no_sender());
   system.run_until_idle();
-  assert_eq!(*delivered.lock().expect("delivered"), vec!["restored-7".to_string()]);
+  assert_eq!(*unconfirmed.lock().expect("unconfirmed"), 1);
+  assert_eq!(*delivered.lock().expect("delivered"), Vec::<String>::new());
+}
+
+/// `Eventsourced.scala:795-803`: the default supervision stops the actor instead of restarting it.
+#[test]
+fn classic_failure_on_recovery_completed_stops_the_actor() {
+  struct FailingRecovery {
+    recoveries: Arc<AtomicUsize>,
+    stops: Arc<AtomicUsize>,
+  }
+
+  impl PersistentActorBehavior for FailingRecovery {
+    fn persistence_id(&self) -> &str {
+      "failing-recovery-1"
+    }
+
+    fn receive_recover(
+      &mut self,
+      _ctx: &mut RecoveryContext<'_, '_, Self>,
+      _event: RecoveryEvent,
+    ) -> Result<(), ActorError> {
+      self.recoveries.fetch_add(1, Ordering::SeqCst);
+      if self.recoveries.load(Ordering::SeqCst) < 10 {
+        return Err(IllegalStateException::new("boom".into()).into());
+      }
+      Ok(())
+    }
+
+    fn receive_command(&mut self, _: &mut CommandContext<'_, '_, Self>, _: Message) -> Result<(), ActorError> {
+      Ok(())
+    }
+
+    fn post_stop(&mut self, _ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
+      self.stops.fetch_add(1, Ordering::SeqCst);
+      Ok(())
+    }
+  }
+
+  let mut system = build_system(MemJournal::default());
+  let (recoveries, stops) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+  let (recoveries_c, stops_c) = (Arc::clone(&recoveries), Arc::clone(&stops));
+  system.actor_of(EventsourcedActor::props(move || FailingRecovery {
+    recoveries: Arc::clone(&recoveries_c),
+    stops: Arc::clone(&stops_c),
+  }));
+  system.run_until_idle();
+
+  assert_eq!(recoveries.load(Ordering::SeqCst), 1);
+  assert_eq!(stops.load(Ordering::SeqCst), 1);
+}
+
+/// `Eventsourced.scala:92`: every incarnation writes with an UUID of its own.
+#[test]
+fn classic_writer_uuid_is_a_new_random_uuid_for_each_incarnation() {
+  let journal = MemJournal::default();
+  let mut system = build_system(journal.clone());
+  for pid in ["uuid-1", "uuid-2"] {
+    let actor = system.actor_of(EventsourcedActor::props(move || SpecActor {
+      pid: pid.into(),
+      log: Arc::default(),
+      dest: None,
+      overflow: InternalStashOverflowStrategy::ThrowOverflowException,
+      internal_cap: None,
+    }));
+    actor.tell(SpecMsg::Persist("e".into()), actor.no_sender());
+  }
+  system.run_until_idle();
+
+  let store = journal.0.lock().expect("journal");
+  let uuids: Vec<String> = store.values().flatten().map(|record| record.writer_uuid.clone()).collect();
+  assert_eq!(uuids.len(), 2);
+  assert_ne!(uuids[0], uuids[1]);
+  for uuid in uuids {
+    let groups: Vec<&str> = uuid.split('-').collect();
+    assert_eq!(groups.iter().map(|group| group.len()).collect::<Vec<_>>(), [8, 4, 4, 4, 12], "{uuid}");
+    assert!(groups[2].starts_with('4') && groups[3].starts_with(['8', '9', 'a', 'b']), "{uuid}");
+  }
 }

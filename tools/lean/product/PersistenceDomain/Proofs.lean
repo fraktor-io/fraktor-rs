@@ -799,7 +799,7 @@ theorem replay_filter_bounds_default_valid :
       ok (core.result.Result.Ok ReplayFilterBounds.DEFAULT) := by
   simp [ReplayFilterBounds.new, ReplayFilterBounds.DEFAULT]
 
-/- Classic `Eventsourced` cannot persist while recovery is running (`Eventsourced.scala:448,465,488,501,558-561`),
+/- Classic `Eventsourced` cannot persist while recovery is running (`Eventsourced.scala:405,425,455,473,496,512,572-575`),
 and `Stopped` neither recovers nor persists. -/
 theorem eventsourced_mode_recovery_and_persist_disjoint (m : EventsourcedMode) :
     EventsourcedMode.recovery_running m ⦃ rec =>
@@ -809,7 +809,7 @@ theorem eventsourced_mode_recovery_and_persist_disjoint (m : EventsourcedMode) :
   cases m <;> simp [EventsourcedMode.recovery_running, EventsourcedMode.can_persist]
 
 /- `EventsourcedMode::next_processing_mode` enters `PersistingEvents` iff at least one stashing
-handler invocation is pending, and `ProcessingCommands` otherwise (`Eventsourced.scala:830-835,947-950,981-984`). -/
+handler invocation is pending, and `ProcessingCommands` otherwise (`Eventsourced.scala:837-841,954-959,989-992`). -/
 theorem eventsourced_next_processing_mode_spec (pending : U64) :
     EventsourcedMode.next_processing_mode pending ⦃ mode =>
       (mode = EventsourcedMode.PersistingEvents ↔ 0 < pending.val) ∧
@@ -821,7 +821,7 @@ theorem eventsourced_next_processing_mode_spec (pending : U64) :
   · have hzero : pending.val = 0 := by scalar_tac
     simp [hzero]
 
-/- Completing one stashing invocation decrements the pending count saturating at 0 (`Eventsourced.scala:976-984`). -/
+/- Completing one stashing invocation decrements the pending count saturating at 0 (`Eventsourced.scala:979-987`). -/
 theorem eventsourced_stashing_complete_decrements (pending : U64) :
     EventsourcedMode.on_stashing_complete pending ⦃ rem =>
       rem.val = pending.val - 1 ∧ (0 < pending.val → rem.val < pending.val) ⦄ := by
@@ -852,7 +852,7 @@ theorem eventsourced_delete_messages_allowed_spec (toSeq lastSeq : U64) :
     constructor <;> intro h <;> scalar_tac
 
 /- Internal stash admits a command when unbounded or strictly below capacity, and overflows
-at or above capacity (`Eventsourced.scala:224-239`). -/
+at or above capacity (`Eventsourced.scala:222-235`). -/
 theorem eventsourced_internal_stash_decision_spec (stashed : U64) (cap : Option U64) :
     EventsourcedMode.internal_stash_decision stashed cap ⦃ d =>
       match cap with

@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Pure lifecycle state and decision rules for classic `Eventsourced` persistent actors
-//! (`Eventsourced.scala:37-47,224-239,536-544,827-835,930-989`).
+//! (`Eventsourced.scala:38-51,222-235,536-544,572-575,834-993`).
 
 use super::CommandDecision;
 
@@ -37,21 +37,21 @@ pub enum EventsourcedMode {
 }
 
 impl EventsourcedMode {
-  /// Returns `true` while recovery is still running (`Eventsourced.scala:558-561`).
+  /// Returns `true` while recovery is still running (`Eventsourced.scala:572-575`).
   #[must_use]
   pub const fn recovery_running(self) -> bool {
     matches!(self, Self::WaitingRecoveryPermit | Self::RecoveryStarted | Self::Recovering)
   }
 
   /// Returns `true` when `persist`, `persistAsync`, `defer`, or `deferAsync` may be called
-  /// (`Eventsourced.scala:448,465,488,501`).
+  /// (`Eventsourced.scala:405,425,455,473,496,512`).
   #[must_use]
   pub const fn can_persist(self) -> bool {
     matches!(self, Self::ProcessingCommands | Self::PersistingEvents)
   }
 
   /// Selects the processing mode from the number of pending stashing persist/defer invocations
-  /// (`Eventsourced.scala:830-835,947-950,981-984`).
+  /// (`Eventsourced.scala:837-841,954-959,989-992`).
   #[must_use]
   pub const fn next_processing_mode(pending_stashing: u64) -> Self {
     if pending_stashing > 0 {
@@ -62,7 +62,7 @@ impl EventsourcedMode {
   }
 
   /// Decrements the pending stashing invocation count when one stashing handler finishes
-  /// (`Eventsourced.scala:976-984`).
+  /// (`Eventsourced.scala:979-987`).
   #[must_use]
   pub const fn on_stashing_complete(pending_stashing: u64) -> u64 {
     pending_stashing.saturating_sub(1)
@@ -78,7 +78,7 @@ impl EventsourcedMode {
   }
 
   /// Decides whether an incoming command fits into the internal stash of optional `capacity`
-  /// (`Eventsourced.scala:224-239`).
+  /// (`Eventsourced.scala:222-235`).
   #[must_use]
   pub const fn internal_stash_decision(stashed: u64, capacity: Option<u64>) -> CommandDecision {
     match capacity {

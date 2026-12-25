@@ -17,25 +17,27 @@
 //! Replays `persistence_classic_eventsourced_contract.qnt` against a real
 //! [`EventsourcedActor`] hosted in an [`ActorSystem`] wired to `/system/recoveryPermitter`
 //! and [`AsyncWriteJournal`] (#2798).
+//!
+//! The journal port keeps each write open until the driver answers it, so commands reach the actor
+//! while its events are pending, as `SteppingInmemJournal` allows in Pekko's `PersistentActorSpec`.
 
 use std::{
-  collections::BTreeMap,
-  future::{ready, Ready},
-  sync::{
-    atomic::{AtomicU64, Ordering},
-    Arc, Mutex,
-  },
+  collections::{BTreeMap, BTreeSet, VecDeque},
+  future::{ready, Future, Ready},
+  pin::Pin,
+  sync::{Arc, Mutex},
+  task::{Context, Poll, Waker},
   time::Duration,
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_path::ActorPath,
     actor_ref::ActorRef,
     actor_system::ActorSystem,
+    error::IllegalStateException,
     setup::{ActorSystemSetup, ClockSetup},
-    supervision::ActorError,
+    supervision::{ActorError, FailureCause},
     Actor, ActorContext, Props,
   },
   executor::ShardBoundary,
@@ -45,14 +47,11 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_port::{supervision::FailureCatcher, Clock};
 use fraktor_persistence_kernel::{
   classic::{
-    AtLeastOnceDeliveryConfig, CommandContext, EventsourcedActor, PersistentActorBehavior, RecoveryContext,
+    CommandContext, EventsourcedActor, InternalStashOverflowStrategy, PersistentActorBehavior, RecoveryContext,
     RecoveryEvent,
   },
   extension::{PersistenceSetup, PluginSettings},
-  journal::{
-    protocol::{DeleteMessagesFailure, DeleteMessagesSuccess},
-    AsyncWriteJournal, JournalSettings,
-  },
+  journal::{AsyncWriteJournal, JournalSettings},
 };
 use fraktor_persistence_port::journal::{
   JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult,
@@ -64,32 +63,25 @@ use serde::{Deserialize, Serialize};
 use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
 
 const SPEC: &str = "specs/interface/persistence_classic_eventsourced_contract.qnt";
-const JOURNAL: &str = "mem-journal";
-const DELETE_ALL_MODEL: i64 = 999;
+const JOURNAL: &str = "gated-journal";
+const CAP: usize = 3;
+const AFTER_DEFER: i64 = 100;
+const NESTED: i64 = 200;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
 struct Obs {
-  last_seq_nr: i64,
-  persisted: Vec<i64>,
-  deferred: Vec<i64>,
-  delete_ok: i64,
-  delete_rejected: i64,
-  unconfirmed: i64,
-  user_unstashed: Vec<i64>,
+  log: Vec<i64>,
+  rejected: Vec<i64>,
+  overflowed: i64,
+  restarts: i64,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
-struct ObservedState {
-  obs: Obs,
-}
+/// No timeout passes while a write stays open.
+struct StillClock;
 
-#[derive(Clone, Default)]
-struct HandClock(Arc<AtomicU64>);
-
-impl Clock for HandClock {
+impl Clock for StillClock {
   fn monotonic(&self) -> Duration {
-    Duration::from_millis(self.0.load(Ordering::SeqCst))
+    Duration::ZERO
   }
 }
 
@@ -121,24 +113,66 @@ impl ShardBoundary for ManualBoundary {
   }
 }
 
-#[derive(Clone, Default)]
-struct InMemoryJournal(Arc<Mutex<BTreeMap<String, Vec<JournalRecord>>>>);
+/// The answer to one write, and the waker of the journal actor that waits for it.
+#[derive(Default)]
+struct Answer {
+  result: Option<WriteResult>,
+  waker: Option<Waker>,
+}
 
-impl JournalPort for InMemoryJournal {
-  type WriteFuture<'a> = Ready<WriteResult>;
+struct GatedWrite(Arc<Mutex<Answer>>);
+
+impl Future for GatedWrite {
+  type Output = WriteResult;
+
+  fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<WriteResult> {
+    let mut answer = self.0.lock().expect("answer");
+    if let Some(result) = answer.result.take() {
+      return Poll::Ready(result);
+    }
+    answer.waker = Some(context.waker().clone());
+    Poll::Pending
+  }
+}
+
+/// A write the journal has not answered: its size in batches, and where to answer it.
+type OpenWrite = (usize, Arc<Mutex<Answer>>);
+
+#[derive(Clone, Default)]
+struct GatedJournal {
+  records: Arc<Mutex<BTreeMap<String, Vec<JournalRecord>>>>,
+  open: Arc<Mutex<VecDeque<OpenWrite>>>,
+}
+
+impl GatedJournal {
+  fn answer(&self, accept: bool) {
+    let (batches, answer) = self.open.lock().expect("open writes").pop_front().expect("an open write");
+    let result = || if accept { Ok(()) } else { Err(JournalError::Rejected("refused".into())) };
+    let waker = {
+      let mut answer = answer.lock().expect("answer");
+      answer.result = Some(Ok((0..batches).map(|_| result()).collect()));
+      answer.waker.take()
+    };
+    if let Some(waker) = waker {
+      waker.wake();
+    }
+  }
+}
+
+impl JournalPort for GatedJournal {
+  type WriteFuture<'a> = GatedWrite;
   type ReplayFuture<'a> = Ready<Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = Ready<Result<u64, JournalError>>;
   type DeleteFuture<'a> = Ready<Result<(), JournalError>>;
 
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
-    let mut store = self.0.lock().expect("journal");
-    let mut results = Vec::with_capacity(batches.len());
+    let answer = Arc::new(Mutex::new(Answer::default()));
+    self.open.lock().expect("open writes").push_back((batches.len(), Arc::clone(&answer)));
+    let mut store = self.records.lock().expect("journal");
     for batch in batches {
-      let entry = store.entry(batch.persistence_id().to_owned()).or_default();
-      entry.extend(batch.records().iter().cloned());
-      results.push(Ok(()));
+      store.entry(batch.persistence_id().to_owned()).or_default().extend(batch.records().iter().cloned());
     }
-    ready(Ok(results))
+    GatedWrite(answer)
   }
 
   fn replay_messages<'a>(
@@ -149,7 +183,7 @@ impl JournalPort for InMemoryJournal {
     max: u64,
     mut callback: RecoveryCallback,
   ) -> Self::ReplayFuture<'a> {
-    let store = self.0.lock().expect("journal");
+    let store = self.records.lock().expect("journal");
     if let Some(records) = store.get(persistence_id) {
       let mut emitted = 0_u64;
       for record in records {
@@ -168,7 +202,7 @@ impl JournalPort for InMemoryJournal {
   }
 
   fn read_highest_sequence_nr(&self, persistence_id: &str, from_sequence_nr: u64) -> Self::HighestSeqNrFuture<'_> {
-    let store = self.0.lock().expect("journal");
+    let store = self.records.lock().expect("journal");
     let highest = store
       .get(persistence_id)
       .and_then(|rows| rows.iter().map(|r| r.sequence_nr).max())
@@ -178,7 +212,7 @@ impl JournalPort for InMemoryJournal {
   }
 
   fn delete_messages_to(&self, persistence_id: &str, to_sequence_nr: u64) -> Self::DeleteFuture<'_> {
-    let mut store = self.0.lock().expect("journal");
+    let mut store = self.records.lock().expect("journal");
     if let Some(rows) = store.get_mut(persistence_id) {
       for row in rows.iter_mut() {
         if row.sequence_nr <= to_sequence_nr {
@@ -190,225 +224,222 @@ impl JournalPort for InMemoryJournal {
   }
 }
 
-struct SinkActor;
-
-impl Actor for SinkActor {
-  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
-    Ok(())
-  }
-}
-
 #[derive(Clone)]
-enum TestCmd {
-  Persist(i64),
-  PersistAsync(i64),
-  Defer(i64),
-  DeferAsync(i64),
-  Delete(u64),
-  Deliver,
-  Confirm(u64),
-  UserStash(i64),
-  UserUnstashAll,
+struct TestCommand {
+  id: i64,
+  kind: String,
 }
 
-struct ClassicMbtBehavior {
+struct Overflowed;
+
+/// The sender of every command: it counts the replies of the overflow strategy.
+struct Sender(Arc<Mutex<Obs>>);
+
+impl Actor for Sender {
+  fn receive(&mut self, _: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.is::<Overflowed>() {
+      self.0.lock().expect("obs").overflowed += 1;
+    }
+    Ok(())
+  }
+}
+
+type Outcome = Result<(), ActorError>;
+
+struct ContractBehavior {
   obs: Arc<Mutex<Obs>>,
-  sink_path: ActorPath,
-  stashed_count: usize,
-  unstash_remaining: usize,
+  released: Arc<Mutex<BTreeSet<i64>>>,
+  overflowed: Message,
 }
 
-impl PersistentActorBehavior for ClassicMbtBehavior {
+impl ContractBehavior {
+  fn log(&self, value: i64) {
+    self.obs.lock().expect("obs").log.push(value);
+  }
+
+  #[expect(clippy::unnecessary_wraps, reason = "persist and defer take a handler that returns a Result")]
+  fn log_event(&mut self, _: &mut CommandContext<'_, '_, Self>, event: Message) -> Outcome {
+    self.log(*event.downcast_ref::<i64>().expect("event"));
+    Ok(())
+  }
+
+  fn fail(&mut self, ctx: &mut CommandContext<'_, '_, Self>, event: Message) -> Outcome {
+    self.log_event(ctx, event)?;
+    Err(IllegalStateException::new("boom".into()).into())
+  }
+
+  #[expect(clippy::unnecessary_wraps, reason = "persist and defer take a handler that returns a Result")]
+  fn stash_in_handler(&mut self, ctx: &mut CommandContext<'_, '_, Self>, event: Message) -> Outcome {
+    let id = *event.downcast_ref::<i64>().expect("event");
+    let refused = ctx.stash().is_err_and(|error| error.is::<IllegalStateException>());
+    self.log(if refused { -id } else { id });
+    Ok(())
+  }
+
+  fn persist_in_handler(&mut self, ctx: &mut CommandContext<'_, '_, Self>, event: Message) -> Outcome {
+    let id = *event.downcast_ref::<i64>().expect("event");
+    self.log(id);
+    ctx.persist(Message::new(NESTED + id), Self::log_event)
+  }
+}
+
+impl PersistentActorBehavior for ContractBehavior {
   fn persistence_id(&self) -> &str {
-    "classic-mbt-1"
+    "classic-contract"
   }
 
-  fn at_least_once_delivery_config(&self) -> Option<AtLeastOnceDeliveryConfig> {
-    Some(AtLeastOnceDeliveryConfig {
-      redeliver_interval: Duration::from_secs(60),
-      redelivery_burst_limit: 100,
-      warn_after_number_of_unconfirmed_attempts: 5,
-      max_unconfirmed_messages: 100,
-    })
+  fn internal_stash_capacity(&self) -> Option<usize> {
+    Some(CAP)
   }
 
-  fn receive_recover(
-    &mut self,
-    _ctx: &mut RecoveryContext<'_, '_, Self>,
-    _event: RecoveryEvent,
-  ) -> Result<(), ActorError> {
+  fn internal_stash_overflow_strategy(&self) -> InternalStashOverflowStrategy {
+    InternalStashOverflowStrategy::ReplyTo(self.overflowed.clone())
+  }
+
+  fn receive_recover(&mut self, _: &mut RecoveryContext<'_, '_, Self>, _: RecoveryEvent) -> Outcome {
     Ok(())
   }
 
-  fn receive_command(&mut self, ctx: &mut CommandContext<'_, '_, Self>, message: Message) -> Result<(), ActorError> {
-    if let Some(cmd) = message.downcast_ref::<TestCmd>() {
-      match cmd.clone() {
-        | TestCmd::Persist(evt) => {
-          ctx.persist(Message::new(evt.to_string()), |this, cctx, msg| {
-            let v: i64 = msg.downcast_ref::<String>().expect("str").parse().expect("i64");
-            let mut obs = this.obs.lock().expect("obs");
-            obs.last_seq_nr = cctx.last_sequence_nr() as i64;
-            obs.persisted.push(v);
-            Ok(())
-          })?;
-        },
-        | TestCmd::PersistAsync(evt) => {
-          ctx.persist_async(Message::new(evt.to_string()), |this, cctx, msg| {
-            let v: i64 = msg.downcast_ref::<String>().expect("str").parse().expect("i64");
-            let mut obs = this.obs.lock().expect("obs");
-            obs.last_seq_nr = cctx.last_sequence_nr() as i64;
-            obs.persisted.push(v);
-            Ok(())
-          })?;
-        },
-        | TestCmd::Defer(tag) => {
-          ctx.defer(Message::new(tag), |this, _cctx, msg| {
-            let v = *msg.downcast_ref::<i64>().expect("i64");
-            this.obs.lock().expect("obs").deferred.push(v);
-            Ok(())
-          })?;
-        },
-        | TestCmd::DeferAsync(tag) => {
-          ctx.defer_async(Message::new(tag), |this, _cctx, msg| {
-            let v = *msg.downcast_ref::<i64>().expect("i64");
-            this.obs.lock().expect("obs").deferred.push(v);
-            Ok(())
-          })?;
-        },
-        | TestCmd::Delete(to_seq) => {
-          ctx.delete_messages(to_seq);
-        },
-        | TestCmd::Deliver => {
-          let dest = self.sink_path.clone();
-          ctx.deliver(dest, |id| Message::new(id)).expect("deliver");
-          self.obs.lock().expect("obs").unconfirmed = ctx.number_of_unconfirmed() as i64;
-        },
-        | TestCmd::Confirm(id) => {
-          ctx.confirm_delivery(id);
-          self.obs.lock().expect("obs").unconfirmed = ctx.number_of_unconfirmed() as i64;
-        },
-        | TestCmd::UserStash(tag) => {
-          if self.unstash_remaining > 0 {
-            self.unstash_remaining -= 1;
-            self.obs.lock().expect("obs").user_unstashed.push(tag);
-          } else {
-            self.stashed_count += 1;
-            ctx.stash();
-          }
-        },
-        | TestCmd::UserUnstashAll => {
-          self.unstash_remaining += self.stashed_count;
-          self.stashed_count = 0;
-          ctx.unstash_all();
-        },
-      }
+  fn receive_command(&mut self, ctx: &mut CommandContext<'_, '_, Self>, message: Message) -> Outcome {
+    let Some(TestCommand { id, kind }) = message.downcast_ref::<TestCommand>().cloned() else {
       return Ok(());
+    };
+    let event = Message::new(id);
+    match kind.as_str() {
+      | "persist" => ctx.persist(event, Self::log_event),
+      | "persistFail" => ctx.persist(event, Self::fail),
+      | "persistStash" => ctx.persist(event, Self::stash_in_handler),
+      | "persistAsync" => ctx.persist_async(event, Self::log_event),
+      | "asyncPersist" => ctx.persist_async(event, Self::persist_in_handler),
+      | "defer" => {
+        ctx.defer(self, event, Self::log_event)?;
+        self.log(AFTER_DEFER + id);
+        Ok(())
+      },
+      | "deferAsync" => {
+        ctx.defer_async(self, event, Self::log_event)?;
+        self.log(AFTER_DEFER + id);
+        Ok(())
+      },
+      | "stash" => {
+        if self.released.lock().expect("released").insert(id) {
+          return ctx.stash();
+        }
+        self.log(id);
+        Ok(())
+      },
+      | "unstashAll" => {
+        self.log(id);
+        ctx.unstash_all();
+        Ok(())
+      },
+      | other => panic!("unknown command {other}"),
     }
-    if message.is::<DeleteMessagesSuccess>() {
-      self.obs.lock().expect("obs").delete_ok += 1;
-    } else if message.is::<DeleteMessagesFailure>() {
-      self.obs.lock().expect("obs").delete_rejected += 1;
-    }
-    Ok(())
+  }
+
+  fn on_persist_rejected(&mut self, _: &ActorError, event: &Message, _: u64) {
+    self.obs.lock().expect("obs").rejected.push(*event.downcast_ref::<i64>().expect("event"));
+  }
+
+  fn post_restart(&mut self, ctx: &mut ActorContext<'_>, _: &FailureCause) -> Outcome {
+    self.obs.lock().expect("obs").restarts += 1;
+    self.pre_start(ctx)
   }
 }
 
-struct ClassicWorld {
+struct ContractWorld {
   system: ActorSystem,
   actor: ActorRef,
+  sender: ActorRef,
+  journal: GatedJournal,
   obs: Arc<Mutex<Obs>>,
 }
 
-impl ClassicWorld {
+impl ContractWorld {
   fn new() -> Self {
-    let journal = InMemoryJournal::default();
-    let persistence_setup = PersistenceSetup::new()
+    let journal = GatedJournal::default();
+    let port = journal.clone();
+    let persistence = PersistenceSetup::new()
       .with_plugin(
         JOURNAL,
         PluginSettings::new(move |_, _| {
-          let j = journal.clone();
-          Ok(AsyncWriteJournal::props(move || j.clone()))
+          let port = port.clone();
+          Ok(AsyncWriteJournal::props(move || port.clone()))
         })
         .with_journal(JournalSettings::new()),
       )
       .with_default_journal(JOURNAL);
-    let clock = HandClock::default();
     let setup =
-      ActorSystemSetup::empty().with_setup(persistence_setup).with_setup(ClockSetup::new(KernelArc::new(clock)));
-    let mut system = ActorSystem::with_setup("ClassicMbt", Arc::new(ManualBoundary(ChannelBoundary::new())), setup);
-    let sink = system.actor_of(Props::new(|| SinkActor));
-    let sink_path = sink.path().clone();
+      ActorSystemSetup::empty().with_setup(persistence).with_setup(ClockSetup::new(KernelArc::new(StillClock)));
+    let boundary = Arc::new(ManualBoundary(ChannelBoundary::new()));
+    let mut system = ActorSystem::with_setup("ClassicContract", boundary, setup);
     let obs = Arc::new(Mutex::new(Obs::default()));
-    let obs_clone = Arc::clone(&obs);
-    let actor = system.actor_of(EventsourcedActor::props(move || ClassicMbtBehavior {
-      obs: Arc::clone(&obs_clone),
-      sink_path: sink_path.clone(),
-      stashed_count: 0,
-      unstash_remaining: 0,
+    let replies = Arc::clone(&obs);
+    let sender = system.actor_of(Props::new(move || Sender(Arc::clone(&replies))));
+    let seen = Arc::clone(&obs);
+    let released = Arc::new(Mutex::new(BTreeSet::new()));
+    let actor = system.actor_of(EventsourcedActor::props(move || ContractBehavior {
+      obs: Arc::clone(&seen),
+      released: Arc::clone(&released),
+      overflowed: Message::new(Overflowed),
     }));
     system.run_until_idle();
-    Self { system, actor, obs }
+    Self { system, actor, sender, journal, obs }
   }
 
-  fn send(&mut self, cmd: TestCmd) {
-    self.actor.tell(cmd, self.actor.no_sender());
+  fn send(&mut self, id: i64, kind: &str) {
+    self.actor.tell(TestCommand { id, kind: kind.to_owned() }, self.sender.clone());
     self.system.run_until_idle();
   }
 
-  fn observed(&self) -> ObservedState {
-    ObservedState { obs: self.obs.lock().expect("obs").clone() }
+  fn answer_write(&mut self, accept: bool) {
+    self.journal.answer(accept);
+    self.system.run_until_idle();
+  }
+
+  fn observed(&self) -> Obs {
+    self.obs.lock().expect("obs").clone()
   }
 }
 
 #[derive(Default)]
-struct ClassicDriver {
-  world: Option<ClassicWorld>,
+struct ContractDriver {
+  world: Option<ContractWorld>,
 }
 
-impl ClassicDriver {
-  fn world(&mut self) -> &mut ClassicWorld {
+impl ContractDriver {
+  fn world(&mut self) -> &mut ContractWorld {
     self.world.as_mut().expect("initialized")
   }
 }
 
-impl ReplayDriver for ClassicDriver {
-  type State = ObservedState;
+impl ReplayDriver for ContractDriver {
+  type State = Obs;
 
   fn config() -> ReplayConfig {
-    ReplayConfig { state: &[], nondet: &["lastAction"] }
+    ReplayConfig { state: &["obs"], nondet: &["lastAction"] }
   }
 
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
     match step.action_taken() {
-      | "Init" => self.world = Some(ClassicWorld::new()),
-      | "CmdPersist" => self.world().send(TestCmd::Persist(pick(step, "event"))),
-      | "CmdPersistAsync" => self.world().send(TestCmd::PersistAsync(pick(step, "event"))),
-      | "CmdDefer" => self.world().send(TestCmd::Defer(pick(step, "tag"))),
-      | "CmdDeferAsync" => self.world().send(TestCmd::DeferAsync(pick(step, "tag"))),
-      | "CmdDeleteMessages" => {
-        let raw: i64 = pick(step, "toSeq");
-        let to_seq = if raw == DELETE_ALL_MODEL { u64::MAX } else { raw as u64 };
-        self.world().send(TestCmd::Delete(to_seq));
+      | "Init" => self.world = Some(ContractWorld::new()),
+      | "Send" => {
+        let kind: String = pick(step, "kind");
+        self.world().send(pick(step, "id"), &kind);
       },
-      | "CmdDeliver" => self.world().send(TestCmd::Deliver),
-      | "CmdConfirm" => {
-        let id: i64 = pick(step, "id");
-        self.world().send(TestCmd::Confirm(id as u64));
-      },
-      | "CmdUserStash" => self.world().send(TestCmd::UserStash(pick(step, "tag"))),
-      | "CmdUserUnstashAll" => self.world().send(TestCmd::UserUnstashAll),
+      | "AnswerWrite" => self.world().answer_write(pick(step, "accept")),
       | other => panic!("unknown action {other}"),
     }
     Ok(())
   }
 
   fn observe_state(&self) -> QuintResult<Self::State> {
-    Ok(self.world.as_ref().map_or_else(ObservedState::default, ClassicWorld::observed))
+    Ok(self.world.as_ref().map_or_else(Obs::default, ContractWorld::observed))
   }
 }
 
-impl Driver for ClassicDriver {
-  type State = ObservedState;
+impl Driver for ContractDriver {
+  type State = Obs;
 
   fn config() -> Config {
     <Self as ReplayDriver>::config().into()
@@ -419,17 +450,100 @@ impl Driver for ClassicDriver {
   }
 }
 
-impl State<ClassicDriver> for ObservedState {
-  fn from_driver(driver: &ClassicDriver) -> QuintResult<Self> {
+impl State<ContractDriver> for Obs {
+  fn from_driver(driver: &ContractDriver) -> QuintResult<Self> {
     driver.observe_state()
   }
+}
+
+fn world_after(kinds: &[&str]) -> ContractWorld {
+  let mut world = ContractWorld::new();
+  for (id, kind) in (1..).zip(kinds) {
+    world.send(id, kind);
+  }
+  world
+}
+
+#[test]
+fn the_user_stash_returns_in_front_of_the_internal_stash() {
+  let mut world = world_after(&["stash", "stash", "persist", "unstashAll", "defer", "persistAsync"]);
+  world.answer_write(true);
+  assert_eq!(world.observed().log, [3, 4, 1, 2, 5, 105]);
+}
+
+#[test]
+fn the_internal_stash_keeps_the_order_of_arrival() {
+  let mut world = world_after(&["persist", "persist", "defer"]);
+  world.answer_write(true);
+  assert_eq!(world.observed().log, [1]);
+  world.answer_write(true);
+  assert_eq!(world.observed().log, [1, 2, 3, 103]);
+}
+
+#[test]
+fn a_defer_with_nothing_pending_runs_inline_and_otherwise_waits() {
+  let mut world = world_after(&["defer", "persistAsync", "deferAsync", "defer", "deferAsync"]);
+  assert_eq!(world.observed().log, [1, 101, 103, 104]);
+  world.answer_write(true);
+  assert_eq!(world.observed().log, [1, 101, 103, 104, 2, 3, 4, 5, 105]);
+}
+
+#[test]
+fn a_failing_handler_restarts_and_keeps_the_order_of_arrival() {
+  let mut world = world_after(&["stash", "persistFail", "defer", "defer"]);
+  world.answer_write(true);
+  assert_eq!(world.observed(), Obs { log: vec![2, 1, 3, 103, 4, 104], restarts: 1, ..Obs::default() });
+}
+
+#[test]
+fn a_persist_handler_must_not_stash() {
+  let mut world = world_after(&["persistStash"]);
+  world.answer_write(true);
+  world.send(2, "unstashAll");
+  assert_eq!(world.observed().log, [-1, 2]);
+}
+
+#[test]
+fn a_rejected_write_skips_its_handler_and_lets_the_next_command_run() {
+  let mut world = world_after(&["persist", "persist"]);
+  world.answer_write(false);
+  world.answer_write(true);
+  assert_eq!(world.observed(), Obs { log: vec![2], rejected: vec![1], ..Obs::default() });
+}
+
+#[test]
+fn a_full_internal_stash_answers_with_the_overflow_reply() {
+  let mut world = world_after(&["persist", "defer", "defer", "defer", "defer"]);
+  assert_eq!(world.observed().overflowed, 1);
+  world.answer_write(true);
+  assert_eq!(world.observed().log, [1, 2, 102, 3, 103, 4, 104]);
+}
+
+/// `Eventsourced.scala:961-964` pops the nested persist without counting it down.
+#[test]
+fn a_persist_nested_in_a_persist_async_handler_keeps_the_actor_stashing() {
+  let mut world = world_after(&["asyncPersist"]);
+  world.answer_write(true);
+  world.answer_write(true);
+  world.send(2, "defer");
+  world.send(3, "defer");
+  assert_eq!(world.observed().log, [1, 201, 2, 102]);
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn classic_eventsourced_follows_the_model() {
-  let runs = [("persistAndDeleteTest", 6), ("deliverAndConfirmTest", 5)];
-  replay_mbt(SPEC, &runs, ClassicDriver::default);
+  let runs = [
+    ("userStashBeforeInternalStashTest", 8),
+    ("internalStashKeepsOrderTest", 6),
+    ("asyncAndDeferTest", 7),
+    ("failingHandlerRestartsTest", 6),
+    ("stashInHandlerIsRefusedTest", 4),
+    ("rejectedWriteTest", 5),
+    ("overflowTest", 7),
+    ("nestedPersistKeepsStashingTest", 6),
+  ];
+  replay_mbt(SPEC, &runs, ContractDriver::default);
 }
 
 #[test]
@@ -437,26 +551,55 @@ fn classic_eventsourced_follows_the_model() {
 fn classic_eventsourced_rejects_each_broken_model() {
   let mutants = [
     Mutant {
-      name: "BugAllowsDeleteBeyondLastSeqNr",
-      run: "persistAndDeleteTest",
-      edits: &[("val allowed = (toSeq == DELETE_ALL) or (toSeq <= lastSeqNr)", "val allowed = true")],
-      violates: ("invariant", "cmdDeleteMessages"),
-      diverges: "persistAndDeleteTest step 2 CmdDeleteMessages.obs.deleteOk: expected 1, got 0",
+      name: "BugUserStashBehindInternalStash",
+      run: "userStashBeforeInternalStashTest",
+      edits: &[(
+        "internalStash: a.userStash.concat(a.internalStash),",
+        "internalStash: a.internalStash.concat(a.userStash),",
+      )],
+      violates: ("unstashedRunFirst", "answerWrite"),
+      diverges: "userStashBeforeInternalStashTest step 7 AnswerWrite.log: expected [3,4,5,105,1,2], got [3,4,1,2,5,105]",
     },
     Mutant {
-      name: "BugRejectsDeleteAllSentinel",
-      run: "persistAndDeleteTest",
-      edits: &[("val allowed = (toSeq == DELETE_ALL) or (toSeq <= lastSeqNr)", "val allowed = toSeq <= lastSeqNr")],
-      violates: ("invariant", "cmdDeleteMessages"),
-      diverges: "persistAndDeleteTest step 4 CmdDeleteMessages.obs.deleteOk: expected 1, got 2",
+      name: "BugInternalStashIsReversed",
+      run: "internalStashKeepsOrderTest",
+      edits: &[(
+        "unstash({ ...counted, mode: ProcessingCommands }, failed)",
+        "unstash({ ...counted, mode: ProcessingCommands, internalStash: counted.internalStash.foldl([], (acc, entry) => [entry].concat(acc)) }, failed)",
+      )],
+      violates: ("commandsRunInArrivalOrder", "answerWrite"),
+      diverges: "internalStashKeepsOrderTest step 4 AnswerWrite.log: expected [1,3,103], got [1]",
     },
     Mutant {
-      name: "BugConfirmDoesNotRemoveUnconfirmed",
-      run: "deliverAndConfirmTest",
-      edits: &[("val nextUnconfirmed = unconfirmedIds.exclude(Set(id))", "val nextUnconfirmed = unconfirmedIds")],
-      violates: ("invariant", "cmdConfirm"),
-      diverges: "deliverAndConfirmTest step 2 CmdConfirm.obs.unconfirmed: expected 1, got 0",
+      name: "BugHandlerStashesTheJournalResponse",
+      run: "stashInHandlerIsRefusedTest",
+      edits: &[(
+        "note(a, -entry.id)",
+        "{ ...a, userStash: a.userStash.append(entry) }",
+      )],
+      violates: ("onlyCommandsAreStashed", "answerWrite"),
+      diverges: "stashInHandlerIsRefusedTest step 2 AnswerWrite.log: expected [], got [-1]",
+    },
+    Mutant {
+      name: "BugRejectedWriteRunsItsHandler",
+      run: "rejectedWriteTest",
+      edits: &[(
+        "val done = complete(a, false)",
+        "val done = complete(flush(runHandler(a, entry)), false)",
+      )],
+      violates: ("rejectedHandlersNeverRun", "answerWrite"),
+      diverges: "rejectedWriteTest step 3 AnswerWrite.log: expected [1], got []",
+    },
+    Mutant {
+      name: "BugInternalStashIgnoresItsCapacity",
+      run: "overflowTest",
+      edits: &[(
+        "if (a.internalStash.length() < CAP)",
+        "if (a.internalStash.length() <= CAP)",
+      )],
+      violates: ("internalStashIsBounded", "send"),
+      diverges: "overflowTest step 5 Send.overflowed: expected 0, got 1",
     },
   ];
-  assert_rejects_mutants(SPEC, &mutants, ClassicDriver::default);
+  assert_rejects_mutants(SPEC, &mutants, ContractDriver::default);
 }

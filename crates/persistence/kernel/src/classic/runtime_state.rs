@@ -73,9 +73,6 @@ pub(super) struct RecoveryTick {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct RedeliveryTickMessage;
 
-#[derive(Clone)]
-pub(super) struct InternalUnstashed(pub(super) Message);
-
 pub(super) struct IntegratedDelivery {
   pub(super) config: AtLeastOnceDeliveryConfig,
   pub(super) state: AtLeastOnceDelivery<ActorPath, Message>,
@@ -100,7 +97,8 @@ pub(super) struct RuntimeState<B: PersistentActorBehavior> {
   pub(super) pending_invocations: VecDeque<PendingHandlerInvocation<B>>,
   pub(super) pending_stashing_persist_invocations: u64,
   pub(super) internal_stash: VecDeque<(Message, ActorRef)>,
-  pub(super) internal_unstash_in_flight: bool,
+  /// Whether the message being handled is a journal response (`Eventsourced.scala:582-588`).
+  pub(super) handling_journal_response: bool,
   pub(super) internal_stash_capacity: Option<usize>,
   pub(super) internal_stash_overflow_strategy: InternalStashOverflowStrategy,
   pub(super) recovery_timer: Option<Arc<dyn Cancellable>>,
@@ -112,7 +110,6 @@ pub(super) struct RuntimeState<B: PersistentActorBehavior> {
 impl<B: PersistentActorBehavior> RuntimeState<B> {
   pub(super) fn new(behavior: &B) -> Self {
     let instance_id = INSTANCE_ID_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let writer_uuid = format!("fraktor-writer-{instance_id}");
     let delivery = behavior.at_least_once_delivery_config().map(|config| IntegratedDelivery {
       state: AtLeastOnceDelivery::new(config.max_unconfirmed_messages, config.redelivery_policy()),
       config,
@@ -121,7 +118,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     Self {
       persistence_id: behavior.persistence_id().to_string(),
       instance_id,
-      writer_uuid,
+      writer_uuid: random_uuid(),
       journal: None,
       snapshot_store: None,
       recovery_permitter: None,
@@ -136,7 +133,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       pending_invocations: VecDeque::new(),
       pending_stashing_persist_invocations: 0,
       internal_stash: VecDeque::new(),
-      internal_unstash_in_flight: false,
+      handling_journal_response: false,
       internal_stash_capacity: behavior.internal_stash_capacity(),
       internal_stash_overflow_strategy: behavior.internal_stash_overflow_strategy(),
       recovery_timer: None,
@@ -144,29 +141,6 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       holding_recovery_permit: false,
       delivery,
     }
-  }
-
-  pub(super) fn reset_for_restart(&mut self, behavior: &B) {
-    self.cancel_all_timers();
-    let instance_id = INSTANCE_ID_COUNTER.fetch_add(1, Ordering::Relaxed);
-    self.instance_id = instance_id;
-    self.writer_uuid = format!("fraktor-writer-{instance_id}");
-    self.mode = EventsourcedMode::WaitingRecoveryPermit;
-    self.sequence_nr = 0;
-    self.last_sequence_nr = 0;
-    self.write_in_progress = false;
-    self.event_batch.clear();
-    self.journal_batch.clear();
-    self.pending_invocations.clear();
-    self.pending_stashing_persist_invocations = 0;
-    self.internal_unstash_in_flight = false;
-    self.event_seen_in_interval = false;
-    self.holding_recovery_permit = false;
-    self.delivery = behavior.at_least_once_delivery_config().map(|config| IntegratedDelivery {
-      state: AtLeastOnceDelivery::new(config.max_unconfirmed_messages, config.redelivery_policy()),
-      config,
-      timer: None,
-    });
   }
 
   pub(super) fn now_wall_clock_millis() -> u64 {
@@ -187,6 +161,13 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     }
   }
 
+  fn push_invocation(&mut self, stashing: bool, handler: PersistCallback<B>) {
+    if stashing {
+      self.pending_stashing_persist_invocations = self.pending_stashing_persist_invocations.saturating_add(1);
+    }
+    self.pending_invocations.push_back(PendingHandlerInvocation::new(stashing, handler));
+  }
+
   pub(super) fn enqueue_persist(
     &mut self,
     sender: Option<ActorRef>,
@@ -194,7 +175,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     stashing: bool,
     handler: PersistCallback<B>,
   ) -> Result<(), ActorError> {
-    if self.mode.recovery_running() {
+    if !self.mode.can_persist() {
       return Err(
         IllegalStateException::new(
           "Cannot persist during replay. Events can be persisted when receiving RecoveryCompleted or later."
@@ -204,12 +185,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       );
     }
     let seq_nr = self.next_sequence_nr()?;
-    if stashing {
-      self.pending_stashing_persist_invocations = self.pending_stashing_persist_invocations.saturating_add(1);
-      self.pending_invocations.push_back(PendingHandlerInvocation::Stashing { handler });
-    } else {
-      self.pending_invocations.push_back(PendingHandlerInvocation::Async { handler });
-    }
+    self.push_invocation(stashing, handler);
     let repr = Arc::new(PersistentRepr {
       persistence_id: self.persistence_id.clone(),
       sequence_nr: seq_nr,
@@ -234,7 +210,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     stashing: bool,
     handlers: Vec<PersistCallback<B>>,
   ) -> Result<(), ActorError> {
-    if self.mode.recovery_running() {
+    if !self.mode.can_persist() {
       return Err(
         IllegalStateException::new(
           "Cannot persist during replay. Events can be persisted when receiving RecoveryCompleted or later."
@@ -250,12 +226,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     let mut reprs = Vec::with_capacity(events.len());
     for (event, handler) in events.into_iter().zip(handlers) {
       let seq_nr = self.next_sequence_nr()?;
-      if stashing {
-        self.pending_stashing_persist_invocations = self.pending_stashing_persist_invocations.saturating_add(1);
-        self.pending_invocations.push_back(PendingHandlerInvocation::Stashing { handler });
-      } else {
-        self.pending_invocations.push_back(PendingHandlerInvocation::Async { handler });
-      }
+      self.push_invocation(stashing, handler);
       reprs.push(Arc::new(PersistentRepr {
         persistence_id: self.persistence_id.clone(),
         sequence_nr: seq_nr,
@@ -274,6 +245,8 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     Ok(())
   }
 
+  /// Queues `handler` behind the pending invocations, or gives it back with `event` when there is
+  /// none, for the caller to run it at once (`Eventsourced.scala:494-521`).
   pub(super) fn enqueue_defer(
     &mut self,
     sender: Option<ActorRef>,
@@ -281,7 +254,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     stashing: bool,
     handler: PersistCallback<B>,
   ) -> Result<Option<(PersistCallback<B>, Message)>, ActorError> {
-    if self.mode.recovery_running() {
+    if !self.mode.can_persist() {
       return Err(
         IllegalStateException::new(
           "Cannot defer during replay. Events can be deferred when receiving RecoveryCompleted or later.".to_string(),
@@ -292,12 +265,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     if self.pending_invocations.is_empty() {
       return Ok(Some((handler, event)));
     }
-    if stashing {
-      self.pending_stashing_persist_invocations = self.pending_stashing_persist_invocations.saturating_add(1);
-      self.pending_invocations.push_back(PendingHandlerInvocation::Stashing { handler });
-    } else {
-      self.pending_invocations.push_back(PendingHandlerInvocation::Async { handler });
-    }
+    self.push_invocation(stashing, handler);
     self.event_batch.push(PersistentEnvelope::NonPersistent(NonPersistentRepr { payload: event, sender }));
     Ok(None)
   }
@@ -403,21 +371,18 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     }
   }
 
-  pub(super) fn unstash_one_internal(&mut self, context: &ActorContext<'_>) {
-    if self.internal_unstash_in_flight {
-      return;
-    }
-    if let Some((msg, sender)) = self.internal_stash.pop_front() {
-      self.internal_unstash_in_flight = true;
-      context.self_ref().tell(InternalUnstashed(msg), sender);
-    }
+  /// Returns the oldest internally stashed message, or `all` of them, to the front of the mailbox
+  /// (`Eventsourced.scala:237-238`).
+  pub(super) fn unstash_internally(&mut self, context: &mut ActorContext<'_>, all: bool) {
+    let count = if all { self.internal_stash.len() } else { self.internal_stash.len().min(1) };
+    let messages = self.internal_stash.drain(..count).collect();
+    context.enqueue_first(messages);
   }
 
-  pub(super) fn unstash_all_internal_to_mailbox(&mut self, context: &ActorContext<'_>) {
-    self.internal_unstash_in_flight = false;
-    let self_ref = context.self_ref();
-    while let Some((msg, sender)) = self.internal_stash.pop_front() {
-      self_ref.tell(msg, sender);
+  /// Puts the user stash in front of the internal stash (`Eventsourced.scala:590-595`).
+  pub(super) fn unstash_user_stash(&mut self, context: &mut ActorContext<'_>) {
+    for envelope in context.clear_stash().into_iter().rev() {
+      self.internal_stash.push_front(envelope);
     }
   }
 
@@ -463,7 +428,8 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     if delivery.timer.is_some() {
       return;
     }
-    let interval = delivery.config.redeliver_interval;
+    // `AtLeastOnceDelivery.scala:251`: a tick comes twice in each redeliver interval.
+    let interval = delivery.config.redeliver_interval / 2;
     if interval.is_zero() {
       return;
     }
@@ -554,20 +520,25 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     self.delivery.as_ref().map(|d| d.state.get_delivery_snapshot())
   }
 
-  pub(super) fn set_delivery_snapshot(
-    &mut self,
-    context: &ActorContext<'_>,
-    snapshot: DeliverySnapshot<ActorPath, Message>,
-  ) {
-    let has_unconfirmed = if let Some(delivery) = &mut self.delivery {
+  /// Replaces the delivery state only: the next tick delivers (`AtLeastOnceDelivery.scala:371-377`).
+  pub(super) fn set_delivery_snapshot(&mut self, snapshot: DeliverySnapshot<ActorPath, Message>) {
+    if let Some(delivery) = &mut self.delivery {
       delivery.state.set_delivery_snapshot(snapshot);
-      delivery.state.number_of_unconfirmed() > 0
-    } else {
-      false
-    };
-    if has_unconfirmed && !self.mode.recovery_running() {
-      self.redeliver_overdue(context);
-      self.start_redeliver_task(context);
     }
   }
+}
+
+/// Draws a version 4 UUID, as `UUID.randomUUID` does (`Eventsourced.scala:92`).
+fn random_uuid() -> String {
+  let host = execution_host();
+  let high = (host.random_u64() & !0xF000) | 0x4000;
+  let low = (host.random_u64() & !(0b11 << 62)) | (0b10 << 62);
+  format!(
+    "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
+    high >> 32,
+    (high >> 16) & 0xFFFF,
+    high & 0xFFFF,
+    low >> 48,
+    low & 0xFFFF_FFFF_FFFF
+  )
 }

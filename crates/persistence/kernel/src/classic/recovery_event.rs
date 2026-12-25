@@ -20,7 +20,7 @@ use fraktor_actor_kernel::kernel::sync::Arc;
 
 use crate::{adapter::PersistentRepr, snapshot::protocol::SelectedSnapshot};
 
-/// One step of classic persistent actor recovery (`Eventsourced.scala:692-796`).
+/// One step of classic persistent actor recovery (`Eventsourced.scala:654-663`).
 #[derive(Clone)]
 pub enum RecoveryEvent {
   /// Snapshot loaded before journal replay begins.

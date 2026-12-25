@@ -29,7 +29,7 @@ use super::{AtLeastOnceDeliveryConfig, CommandContext, InternalStashOverflowStra
 
 /// Classic persistent actor behavior hosted by [`EventsourcedActor`](super::EventsourcedActor).
 ///
-/// Mirrors Apache Pekko's `PersistentActor` (`Eventsourced.scala:55-61,145-239,251-314`).
+/// Mirrors Apache Pekko's `PersistentActor` (`Eventsourced.scala:62-995`).
 pub trait PersistentActorBehavior: Send + 'static + Sized {
   /// Unique identifier of this persistent entity. Must be non-empty.
   fn persistence_id(&self) -> &str;
@@ -56,7 +56,7 @@ pub trait PersistentActorBehavior: Send + 'static + Sized {
   }
 
   /// Overflow strategy when the internal stash reaches [`Self::internal_stash_capacity`]
-  /// (`Eventsourced.scala:224-239`, `Persistence.scala:253-261`, `reference.conf:23`).
+  /// (`Eventsourced.scala:222-235`, `Persistence.scala:253-261`, `reference.conf:23`).
   fn internal_stash_overflow_strategy(&self) -> InternalStashOverflowStrategy {
     InternalStashOverflowStrategy::ThrowOverflowException
   }
@@ -72,7 +72,9 @@ pub trait PersistentActorBehavior: Send + 'static + Sized {
   /// # Errors
   ///
   /// Returning `Err` during snapshot/event replay triggers [`Self::on_recovery_failure`] and
-  /// stops the actor; returning `Err` on `RecoveryCompleted` fails initialization.
+  /// stops the actor; returning `Err` on `RecoveryCompleted` fails the actor with
+  /// [`ActorInitializationException`](fraktor_actor_kernel::kernel::actor::error::ActorInitializationException),
+  /// which the default supervision answers with a stop (`Eventsourced.scala:795-803`).
   fn receive_recover(
     &mut self,
     ctx: &mut RecoveryContext<'_, '_, Self>,
@@ -86,13 +88,13 @@ pub trait PersistentActorBehavior: Send + 'static + Sized {
   /// Returning `Err` escalates to the actor's supervisor after flushing any queued event batch.
   fn receive_command(&mut self, ctx: &mut CommandContext<'_, '_, Self>, message: Message) -> Result<(), ActorError>;
 
-  /// Invoked after event replay succeeds and before `RecoveryCompleted` (`Eventsourced.scala:145`).
+  /// Invoked after event replay succeeds and before `RecoveryCompleted` (`Eventsourced.scala:148`).
   fn on_replay_success(&mut self, _ctx: &mut CommandContext<'_, '_, Self>) {}
 
-  /// Invoked when recovery fails before the actor stops (`Eventsourced.scala:158-174`).
+  /// Invoked when recovery fails before the actor stops (`Eventsourced.scala:161-179`).
   fn on_recovery_failure(&mut self, _cause: &ActorError, _event: Option<&Message>) {}
 
-  /// Invoked when a journal write fails before the actor stops (`Eventsourced.scala:191-199`).
+  /// Invoked when a journal write fails before the actor stops (`Eventsourced.scala:194-201`).
   fn on_persist_failure(&mut self, _cause: &ActorError, _event: &Message, _sequence_nr: u64) {}
 
   /// Invoked when a journal rejects an event; the actor continues (`Eventsourced.scala:212-220`).
@@ -107,27 +109,34 @@ pub trait PersistentActorBehavior: Send + 'static + Sized {
     Ok(())
   }
 
-  /// Called during restart after unstashing internal/user stashes and flushing the journal batch.
+  /// Called on the old instance of a restart after unstashing internal/user stashes and flushing the
+  /// journal batch. The default stops every child and calls [`Self::post_stop`], as
+  /// `Actor.preRestart` does.
   ///
   /// # Errors
   ///
   /// Returning `Err` propagates to restart handling.
   fn pre_restart(
     &mut self,
-    _ctx: &mut ActorContext<'_>,
+    ctx: &mut ActorContext<'_>,
     _reason: &FailureCause,
     _message: Option<&Message>,
   ) -> Result<(), ActorError> {
-    Ok(())
+    for child in ctx.children() {
+      ctx.unwatch(&child);
+      ctx.stop(&child);
+    }
+    self.post_stop(ctx)
   }
 
-  /// Called after restart once a new recovery permit has been requested.
+  /// Called on the new instance of a restart once it has requested a recovery permit. The default
+  /// calls [`Self::pre_start`], as `Actor.postRestart` does.
   ///
   /// # Errors
   ///
   /// Returning `Err` propagates to restart handling.
-  fn post_restart(&mut self, _ctx: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
-    Ok(())
+  fn post_restart(&mut self, ctx: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
+    self.pre_start(ctx)
   }
 
   /// Called on stop after unstashing internal/user stashes and cancelling internal timers.
