@@ -55,8 +55,9 @@ use fraktor_persistence_domain::{
 use fraktor_persistence_kernel::{
   durable_state::DurableStateOutcome,
   lifecycle::{PersistenceCommand, PersistenceConfig, PersistenceOutcome, RestartError},
-  OperationTimeout, OperationTimeouts,
 };
+#[cfg(feature = "tokio")]
+use fraktor_persistence_kernel::{OperationTimeout, OperationTimeouts};
 use fraktor_persistence_port::{
   durable_state::DurableStateRecord,
   journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult, WriterUuid},
