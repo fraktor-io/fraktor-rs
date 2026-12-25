@@ -28,7 +28,10 @@ Source of specification (Pekko v2.0.0 `Supervision.scala` and
   - When `min_nanos <= max_nanos`, terminates without overflow and returns a
     delay in `[min_nanos, max_nanos]`.
 * `select_backoff_log_level`:
-  - Returns `critical` iff `error_count > critical_after`, else `normal`. -/
+  - Returns `critical` iff `error_count > critical_after`, else `normal`.
+* `ChildFailureDecision.decide` (`child_failure_decision.rs`), the decision of
+  `ActorAdapter.supervisorStrategy` (`ActorAdapter.scala:236-270`) and
+  `actor_adapter_supervision_contract.qnt` (`failWith`): see section 7. -/
 
 namespace TypedSupervise.Proofs
 
@@ -311,5 +314,69 @@ theorem select_backoff_log_level_normal
 theorem unlimited_start_restart_cannot_prepare_restart :
     SupervisorDecision.decide_restart_on_start false none 0#u32 true ≠ ok .PrepareRestart := by
   simp [SupervisorDecision.decide_restart_on_start]
+
+/-! ### 7. `ChildFailureDecision.decide` -/
+
+/-- What a failed child threw, as Pekko tells the causes apart. -/
+inductive Cause where
+  /-- `TypedActorFailedException` (`ActorAdapter.scala:49`). -/
+  | typedActorFailed
+  /-- `ActorInitializationException`, also as `PostRestartException`. -/
+  | initialization
+  | killed
+  | deathPact
+  /-- Any other `Exception`. -/
+  | exception
+  /-- A `Throwable` that is not an `Exception`, such as `AssertionError`. -/
+  | error
+  deriving DecidableEq
+
+inductive Directive where
+  | stop
+  | restart
+  deriving DecidableEq
+
+/-- `SupervisorStrategy.defaultDecider` (`FaultHandling.scala:218-223`), a
+partial function: `none` where no case matches. `TypedActorFailedException` is a
+`RuntimeException`. -/
+def defaultDecider : Cause → Option Directive
+  | .initialization | .killed | .deathPact => some .stop
+  | .typedActorFailed | .exception => some .restart
+  | .error => none
+
+/-- `ActorAdapter.supervisorStrategy` (`ActorAdapter.scala:239-266`) with
+`classicSupervisorDecider` (`:55-58`), whose `applyOrElse` answers `Restart`
+where `defaultDecider` has no case. -/
+def supervisorStrategy (cause : Cause) (typedChild : Bool) : Directive :=
+  if cause = .typedActorFailed then .stop
+  else if typedChild then .stop
+  else (defaultDecider cause).getD .restart
+
+def toDecision : Directive → internal.supervision.child_failure_decision.ChildFailureDecision
+  | .stop => .Stop
+  | .restart => .Restart
+
+/-- The adapter decides as Pekko does, for every cause and both kinds of child. -/
+theorem child_failure_decide_eq_pekko (cause : Cause) (typedChild : Bool) :
+    internal.supervision.child_failure_decision.ChildFailureDecision.decide
+        (decide (cause = .typedActorFailed)) typedChild
+        (decide (defaultDecider cause = some .stop)) =
+      ok (toDecision (supervisorStrategy cause typedChild)) := by
+  cases cause <;> cases typedChild <;> rfl
+
+/-- The adapter also counts a failure to start as supervised when it wraps a
+`TypedActorFailedException`. Pekko sees an `ActorInitializationException` there
+and stops both kinds of child (`ActorAdapter.scala:262-265`,
+`FaultHandling.scala:219`). -/
+theorem child_failure_wrapped_start_failure_eq_pekko (typedChild : Bool) :
+    internal.supervision.child_failure_decision.ChildFailureDecision.decide true typedChild
+        (decide (defaultDecider .initialization = some .stop)) =
+      ok (toDecision (supervisorStrategy .initialization typedChild)) := by
+  cases typedChild <;> rfl
+
+/-- A classic child that fails with no `Exception` restarts. -/
+theorem child_failure_error_restarts_classic_child :
+    supervisorStrategy .error false = .restart := by
+  rfl
 
 end TypedSupervise.Proofs

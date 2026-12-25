@@ -36,7 +36,7 @@ use crate::{
   actor_ref::ActorRef,
   context::{EffectorScope, ErasedMessageAdapter},
   internal::{
-    supervision::TypedActorFailedError,
+    supervision::{ChildFailureDecision, TypedActorFailedError},
     timer::{
       actor::{ActorTimers, ActorTimersHandle},
       ErasedTimerPayload,
@@ -50,7 +50,7 @@ use crate::{
 /// Mirrors the state Pekko's `ActorContextImpl` keeps for an actor:
 /// `messageAdapters`, `_messageAdapterRef` and the lazily made `timer`
 /// (`ActorContextImpl.scala:109-126`), and the per-incarnation `failures` map
-/// that `ActorAdapter` records for watched children (`ActorAdapter.scala:79,272-277`).
+/// that `ActorAdapter` records for watched children (`ActorAdapter.scala:83,272-277`).
 pub(crate) type MessageAdapterExtractor = (TypeId, fn(Message) -> Result<Box<dyn Any + Send>, Message>);
 
 pub(crate) struct ActorAdapterState<T: 'static> {
@@ -85,13 +85,14 @@ impl<T: 'static> ActorAdapterState<T> {
 
   /// Returns the strategy the actor supervises its children with.
   ///
-  /// Mirrors `ActorAdapter.supervisorStrategy` (`ActorAdapter.scala:236-277`):
+  /// Mirrors `ActorAdapter.supervisorStrategy` (`ActorAdapter.scala:236-270`):
   /// the failure of a watched child (queried directly from the kernel's
   /// `ActorCell.isWatching`) is kept for its `ChildFailed` signal, a typed
   /// child (queried from the child's [`ActorKind`]) is stopped since it has
   /// already applied its own supervision, and a classic child is decided by
-  /// the classic `defaultDecider`, which restarts it after an exception and
-  /// stops it after a failure to start. The kernel logs the failure at `Error`,
+  /// `classicSupervisorDecider` (`:55-58`), which stops it when the classic
+  /// `defaultDecider` does, as after a failure to start, and restarts it after
+  /// any other failure ([`ChildFailureDecision`]). The kernel logs the failure at `Error`,
   /// as the original logs it before it decides, except a `TypedActorFailedError`,
   /// which the child's typed supervision has already logged
   /// (`ActorAdapter.scala:240-243`).
@@ -112,10 +113,11 @@ impl<T: 'static> ActorAdapterState<T> {
         };
         drop(replaced);
       }
-      if is_typed_actor_failed(cause) || ctx.child_kind() == ActorKind::Typed {
-        Directive::Stop
-      } else {
-        SupervisorStrategy::default_decider(child, cause)
+      let default_decider_stops = SupervisorStrategy::default_decider(child, cause) == Directive::Stop;
+      let typed_child = ctx.child_kind() == ActorKind::Typed;
+      match ChildFailureDecision::decide(is_typed_actor_failed(cause), typed_child, default_decider_stops) {
+        | ChildFailureDecision::Stop => Directive::Stop,
+        | ChildFailureDecision::Restart => Directive::Restart,
       }
     })
   }

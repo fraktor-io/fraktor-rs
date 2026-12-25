@@ -20,6 +20,36 @@ set_option maxRecDepth 2048
 
 namespace fraktor_actor_typed
 
+/-- [fraktor_actor_typed::internal::supervision::child_failure_decision::ChildFailureDecision]
+    Source: 'crates/actor/typed/src/internal/supervision/child_failure_decision.rs', lines 22:0-27:1 -/
+@[discriminant isize]
+inductive internal.supervision.child_failure_decision.ChildFailureDecision
+  where
+| Stop : internal.supervision.child_failure_decision.ChildFailureDecision
+| Restart : internal.supervision.child_failure_decision.ChildFailureDecision
+
+/-- [fraktor_actor_typed::internal::supervision::child_failure_decision::{fraktor_actor_typed::internal::supervision::child_failure_decision::ChildFailureDecision}::decide]:
+    Source: 'crates/actor/typed/src/internal/supervision/child_failure_decision.rs', lines 38:2-44:3 -/
+def internal.supervision.child_failure_decision.ChildFailureDecision.decide
+  (supervised_failure : Bool) (typed_child : Bool)
+  (default_decider_stops : Bool) :
+  Result internal.supervision.child_failure_decision.ChildFailureDecision
+  := do
+  if supervised_failure
+  then ok internal.supervision.child_failure_decision.ChildFailureDecision.Stop
+  else
+    if typed_child
+    then
+      ok internal.supervision.child_failure_decision.ChildFailureDecision.Stop
+    else
+      if default_decider_stops
+      then
+        ok
+          internal.supervision.child_failure_decision.ChildFailureDecision.Stop
+      else
+        ok
+          internal.supervision.child_failure_decision.ChildFailureDecision.Restart
+
 /-- [fraktor_actor_typed::internal::supervision::supervisor_decision::SupervisorDecision]
     Source: 'crates/actor/typed/src/internal/supervision/supervisor_decision.rs', lines 22:0-32:1 -/
 @[discriminant isize]

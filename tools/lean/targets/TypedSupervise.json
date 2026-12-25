@@ -1,5 +1,6 @@
 {
   "rust_paths": [
+    "crates/actor/typed/src/internal/supervision/child_failure_decision.rs",
     "crates/actor/typed/src/internal/supervision/supervisor_decision.rs"
   ],
   "src_dir": "product",
@@ -10,7 +11,7 @@
   "axioms_file": "product/TypedSupervise/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/typed",
-    "start_from": "crate::internal::supervision::supervisor_decision::SupervisorDecision::decide_restart_on_start,crate::internal::supervision::supervisor_decision::SupervisorDecision::decide_restart_on_failure,crate::internal::supervision::supervisor_decision::SupervisorDecision::decide_restart_on_chained_start,crate::internal::supervision::supervisor_decision::SupervisorDecision::update_restart_count,crate::internal::supervision::supervisor_decision::SupervisorDecision::capped_exponential_backoff_nanos,crate::internal::supervision::supervisor_decision::SupervisorDecision::select_backoff_log_level",
+    "start_from": "crate::internal::supervision::child_failure_decision::ChildFailureDecision::decide,crate::internal::supervision::supervisor_decision::SupervisorDecision::decide_restart_on_start,crate::internal::supervision::supervisor_decision::SupervisorDecision::decide_restart_on_failure,crate::internal::supervision::supervisor_decision::SupervisorDecision::decide_restart_on_chained_start,crate::internal::supervision::supervisor_decision::SupervisorDecision::update_restart_count,crate::internal::supervision::supervisor_decision::SupervisorDecision::capped_exponential_backoff_nanos,crate::internal::supervision::supervisor_decision::SupervisorDecision::select_backoff_log_level",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

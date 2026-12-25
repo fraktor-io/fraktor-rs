@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2017-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Pure decision of a typed parent about a failed child
+//! (`ActorAdapter.scala:236-270`).
+
+/// What a typed parent does with a child that failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChildFailureDecision {
+  /// Stop the child.
+  Stop,
+  /// Restart the child.
+  Restart,
+}
+
+impl ChildFailureDecision {
+  /// Decides for a child that failed.
+  ///
+  /// The child stops when its typed supervision has already handled the
+  /// failure (`ActorAdapter.scala:240-243`), when it is a typed actor
+  /// (`:262-263`), or when the classic `defaultDecider` stops it. Every other
+  /// failure of a classic child restarts it, also one that `defaultDecider`
+  /// does not match because it is not an `Exception`: `classicSupervisorDecider`
+  /// answers `Restart` there instead of escalating (`:55-58`, `:264-265`).
+  pub(crate) const fn decide(supervised_failure: bool, typed_child: bool, default_decider_stops: bool) -> Self {
+    if supervised_failure || typed_child || default_decider_stops {
+      Self::Stop
+    } else {
+      Self::Restart
+    }
+  }
+}
