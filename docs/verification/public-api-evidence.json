@@ -6199,5 +6199,20 @@
       "crates/actor/bundle/specs/interface/ask_start_contract.qnt#invariant"
     ],
     "scope": "An ask without a sender, whose recipient has stopped or whose timeout is not positive, names the dead letters that the recipient's system has, and an ask of a function reference names nobody."
+  },
+  "remote-actor-ref-resolve-cache": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#resolved_reference_temporary_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#resolved_reference_cacheable_iff"
+    ],
+    "mbt": [
+      "remote-actor-ref-resolve-cache"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_actor_ref_resolve_cache_contract.qnt#keepsWhatWasJustUsed",
+      "crates/remote/kernel/specs/interface/remote_actor_ref_resolve_cache_contract.qnt#keepsOnlyActors",
+      "crates/remote/kernel/specs/interface/remote_actor_ref_resolve_cache_contract.qnt#neverKeepsTheTemporary"
+    ],
+    "scope": "Which references the resolve cache of a remote system keeps: those that lead to an actor and serve more than one request. The replay resolves paths through the serializers of a real actor system while actors stop, start and answer an ask."
   }
 }

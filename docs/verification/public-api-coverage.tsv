@@ -1113,6 +1113,8 @@ pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMess
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::waiting_replies(&self) -> &VecDeque<AdmittedReply>	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::window(&self) -> DeliveryWindow	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::timer::RemoteTimerSignal::key(&self) -> TimerKey	remote-timer
+pub const fn fraktor_remote_kernel_domain::ResolvedReference::is_cacheable(self) -> bool	remote-actor-ref-resolve-cache
+pub const fn fraktor_remote_kernel_domain::ResolvedReference::is_temporary(self) -> bool	remote-actor-ref-resolve-cache
 pub const fn fraktor_remote_kernel_domain::RestartWindow::count(&self) -> u32	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::RestartWindow::deadline_nanos(&self) -> u64	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::RestartWindow::max_restarts(&self) -> u32	remote-restart-counter
@@ -2297,6 +2299,7 @@ pub enum fraktor_remote_kernel::kernel::system_message::delivery::DeliveryDecisi
 pub enum fraktor_remote_kernel::kernel::system_message::delivery::QueuedControl<T>	remote-system-message-runtime
 pub enum fraktor_remote_kernel::kernel::system_message::delivery::SendRefusal	remote-system-message-runtime
 pub enum fraktor_remote_kernel::kernel::system_message::delivery::TakeOutcome<T>	remote-system-message-runtime
+pub enum fraktor_remote_kernel_domain::ResolvedReference	data-value
 pub enum fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision	remote-association-state
 pub enum fraktor_remote_kernel_domain::association_state::IncarnationTransition	remote-association-state
 pub enum fraktor_remote_kernel_domain::association_state::OutboundMessageKind	remote-unified-association
@@ -2682,8 +2685,11 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::downgrade(&self
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::for_remote_path(path: ActorPath) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::forward(&self, message: Message, context: &mut ActorContext<'_>)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::ignore() -> Self	typed-actor-ref-ignore
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_empty_local(&self) -> bool	remote-actor-ref-resolve-cache
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_local(&self) -> bool	remote-actor-ref-resolve-cache
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_mailbox_closed(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_mailbox_suspended(&self) -> bool	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_temporary_reply(&self) -> bool	remote-actor-ref-resolve-cache
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_terminated(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::no_sender(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::path(&self) -> ActorPath	gap-actor-executor
@@ -8938,6 +8944,9 @@ pub fraktor_remote_kernel::kernel::system_message::delivery::TakeOutcome::ClearH
 pub fraktor_remote_kernel::kernel::system_message::delivery::TakeOutcome::Expired	remote-system-message-runtime
 pub fraktor_remote_kernel::kernel::system_message::delivery::TakeOutcome::OverflowQuarantined	remote-system-message-runtime
 pub fraktor_remote_kernel::kernel::system_message::delivery::TakeOutcome::Sent(SystemMessageEnvelope<T>)	remote-system-message-runtime
+pub fraktor_remote_kernel_domain::ResolvedReference::EmptyLocal	data-value
+pub fraktor_remote_kernel_domain::ResolvedReference::Local { is_ask_reply: bool }	data-value
+pub fraktor_remote_kernel_domain::ResolvedReference::Remote { is_below_temp: bool }	data-value
 pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::Deliver	remote-association-state
 pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropHarmlessQuarantined	remote-association-state
 pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropQuarantined	remote-association-state
