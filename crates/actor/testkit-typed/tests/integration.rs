@@ -131,6 +131,7 @@ mod stash_buffer_spec;
 mod stash_doc_spec;
 mod stash_spec;
 mod stop_spec;
+mod subscription_test_event_test;
 mod supervision_regression_test;
 mod supervision_spec;
 mod supervisor_signal_order_test;

@@ -29,7 +29,9 @@ use std::{
 
 use fraktor_actor::adaptor::{attach_wait_driver, ChannelBoundary};
 use fraktor_actor_kernel::kernel::actor::{
-  dead_letter::DeadLetter as ClassicDeadLetter, setup::ActorSystemSetup, supervision::FailureDescriptions,
+  dead_letter::{DeadLetter as ClassicDeadLetter, DeadLetterSuppression},
+  setup::ActorSystemSetup,
+  supervision::FailureDescriptions,
   Dropped as ClassicDropped, UnhandledMessage as ClassicUnhandledMessage,
 };
 use fraktor_actor_typed::{
@@ -52,9 +54,14 @@ static TEST_KIT_GUARDIAN_COUNTER: AtomicUsize = AtomicUsize::new(0);
 static SUBSCRIPTION_SENTINEL_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 /// Unique marker published to the typed `EventStream` to verify a probe's
-/// subscription before returning it (`ActorTestKit.scala:305-319`).
+/// subscription before returning it (`ActorTestKit.scala:311-323`).
+///
+/// It has `DeadLetterSuppression`, as Pekko's `dummyMessage` does
+/// (`ActorTestKit.scala:180`).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct SubscriptionSentinel(u64);
+
+impl DeadLetterSuppression for SubscriptionSentinel {}
 
 impl SubscriptionSentinel {
   fn next() -> Self {
@@ -351,6 +358,7 @@ impl<T: Send + 'static> ActorTestKit<T> {
   where
     M: Clone + Send + Debug + 'static,
   {
+    self.system.classic().register_dead_letter_suppression::<SubscriptionSentinel>();
     let probe = self.create_test_probe::<M>();
     self.system.event_stream().tell(EventStream::subscribe(probe.actor_ref().clone()));
     probe.await_assert_default(|| {
