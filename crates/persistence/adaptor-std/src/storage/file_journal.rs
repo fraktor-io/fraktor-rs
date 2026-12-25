@@ -17,7 +17,7 @@
 //! Crash-safe append-only file journal implementing [`JournalPort`].
 
 use std::{
-  collections::{BTreeMap, BTreeSet},
+  collections::BTreeMap,
   fs::{self, File, OpenOptions},
   io::{self, ErrorKind, Read, Seek, SeekFrom, Write},
   path::{Path, PathBuf},
@@ -70,7 +70,8 @@ struct LogFileState {
 struct JournalMeta {
   highest: BTreeMap<String, u64>,
   pending_truncate: BTreeMap<String, u64>,
-  pending_dir_sync: BTreeSet<String>,
+  dir_sync_dirty: BTreeMap<String, u64>,
+  dir_sync_synced: BTreeMap<String, u64>,
   log_state: BTreeMap<String, LogFileState>,
 }
 
@@ -128,7 +129,8 @@ impl FileJournal {
         meta: Mutex::new(JournalMeta {
           highest,
           pending_truncate: BTreeMap::new(),
-          pending_dir_sync: BTreeSet::new(),
+          dir_sync_dirty: BTreeMap::new(),
+          dir_sync_synced: BTreeMap::new(),
           log_state,
         }),
       }),
@@ -165,16 +167,24 @@ impl FileJournalCore {
     self.meta.lock().unwrap_or_else(|e| e.into_inner()).pending_truncate.entry(pid.to_owned()).or_insert(len);
   }
 
-  fn has_pending_dir_sync(&self, pid: &str) -> bool {
-    self.meta.lock().unwrap_or_else(|e| e.into_inner()).pending_dir_sync.contains(pid)
+  fn pending_dir_sync_gen(&self, pid: &str) -> Option<u64> {
+    let meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
+    let dirty = meta.dir_sync_dirty.get(pid).copied().unwrap_or(0);
+    let synced = meta.dir_sync_synced.get(pid).copied().unwrap_or(0);
+    (synced < dirty).then_some(dirty)
   }
 
-  fn record_pending_dir_sync(&self, pid: &str) {
-    self.meta.lock().unwrap_or_else(|e| e.into_inner()).pending_dir_sync.insert(pid.to_owned());
+  fn mark_dir_sync_dirty(&self, pid: &str) -> u64 {
+    let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
+    let entry = meta.dir_sync_dirty.entry(pid.to_owned()).or_insert(0);
+    *entry = entry.saturating_add(1);
+    *entry
   }
 
-  fn clear_pending_dir_sync(&self, pid: &str) {
-    self.meta.lock().unwrap_or_else(|e| e.into_inner()).pending_dir_sync.remove(pid);
+  fn advance_dir_sync(&self, pid: &str, generation: u64) {
+    let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
+    let entry = meta.dir_sync_synced.entry(pid.to_owned()).or_insert(0);
+    *entry = (*entry).max(generation);
   }
 
   fn rollback_failed_append(&self, pid: &str, mut file: File, prev_len: Option<u64>, err: io::Error) -> io::Error {
@@ -218,9 +228,6 @@ impl FileJournalCore {
   ) -> io::Result<()> {
     let path = self.log_path(pid);
     let created = !path.exists();
-    if created {
-      self.record_pending_dir_sync(pid);
-    }
     let mut file = OpenOptions::new().create(true).write(true).truncate(false).open(&path)?;
     if let Some(target_len) = self.pending_truncate(pid) {
       truncate_and_sync(&mut file, target_len)?;
@@ -229,13 +236,17 @@ impl FileJournalCore {
     let prev_len = file.seek(SeekFrom::End(0))?;
     let rollback_len = if created && prev_len == 0 { None } else { Some(prev_len) };
     if let Err(err) = persist(&mut file, frame) {
+      if created {
+        self.mark_dir_sync_dirty(pid);
+      }
       return Err(self.rollback_failed_append(pid, file, rollback_len, err));
     }
-    if self.has_pending_dir_sync(pid) {
+    let sync_gen = if created { Some(self.mark_dir_sync_dirty(pid)) } else { self.pending_dir_sync_gen(pid) };
+    if let Some(generation) = sync_gen {
       if let Err(err) = sync_parent(self.root()) {
         return Err(self.rollback_failed_append(pid, file, rollback_len, err));
       }
-      self.clear_pending_dir_sync(pid);
+      self.advance_dir_sync(pid, generation);
     }
     let committed_len = prev_len.saturating_add(frame.len() as u64);
     drop(file);
@@ -277,9 +288,9 @@ impl FileJournalCore {
     if read.max == 0 || read.from > read.to {
       return Ok(());
     }
-    if self.has_pending_dir_sync(&read.pid) {
+    if let Some(generation) = self.pending_dir_sync_gen(&read.pid) {
       sync_parent(self.root()).map_err(io_err)?;
-      self.clear_pending_dir_sync(&read.pid);
+      self.advance_dir_sync(&read.pid, generation);
     }
     match self.read_committed_log(&read.pid)? {
       | Some(data) => replay_events(&data, read, recovery_callback),
@@ -310,12 +321,12 @@ impl FileJournalCore {
         continue;
       }
       if !before.deleting {
-        if let Some(bytes) = &data {
-          if bytes.len() as u64 != before.committed_len {
-            continue;
-          }
-        } else if before.committed_len > 0 {
-          continue;
+        let actual_len = data.as_ref().map_or(0, |bytes| bytes.len() as u64);
+        if actual_len != before.committed_len {
+          return Err(JournalError::IoFailure(
+            format!("journal log shorter than committed length ({actual_len} < {})", before.committed_len)
+              .into_boxed_str(),
+          ));
         }
       }
       return Ok(data);
@@ -340,9 +351,9 @@ impl FileJournalCore {
       self.clear_pending_truncate(pid);
     }
     let Some(data) = read_optional(&path)? else {
-      if self.has_pending_dir_sync(pid) {
+      if let Some(generation) = self.pending_dir_sync_gen(pid) {
         sync_parent(self.root()).map_err(io_err)?;
-        self.clear_pending_dir_sync(pid);
+        self.advance_dir_sync(pid, generation);
       }
       return Ok(());
     };
@@ -355,25 +366,31 @@ impl FileJournalCore {
     for frame in frames {
       rewrite_frame(frame, pid, to_seq, &mut rewritten)?;
     }
-    self.record_pending_dir_sync(pid);
     {
       let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
       let entry = meta.log_state.entry(key.clone()).or_default();
       entry.deleting = true;
       entry.epoch = entry.epoch.wrapping_add(1);
     }
-    let write_res = atomic_write_file(self.root(), &path, &rewritten, sync_parent).map_err(io_err);
+    let mut renamed = false;
+    let write_res = atomic_write_file(self.root(), &path, &rewritten, |dir| {
+      renamed = true;
+      let generation = self.mark_dir_sync_dirty(pid);
+      sync_parent(dir)?;
+      self.advance_dir_sync(pid, generation);
+      Ok(())
+    })
+    .map_err(io_err);
     {
       let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
       let entry = meta.log_state.entry(key).or_default();
-      if write_res.is_ok() {
+      if renamed {
         entry.committed_len = rewritten.len() as u64;
       }
       entry.deleting = false;
       entry.epoch = entry.epoch.wrapping_add(1);
     }
     write_res?;
-    self.clear_pending_dir_sync(pid);
     Ok(())
   }
 

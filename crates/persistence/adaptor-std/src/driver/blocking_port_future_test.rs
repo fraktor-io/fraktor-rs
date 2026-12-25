@@ -15,13 +15,15 @@
 // This file has been modified from the Apache Pekko original.
 
 use std::{
+  io,
   sync::{mpsc, Arc},
+  thread,
   time::Duration,
 };
 
 use fraktor_persistence_testkit::dilated;
 
-use super::{BlockingPortFuture, IoExecutor};
+use super::{BlockingPortFuture, IoExecutor, ParallelPool};
 use crate::driver::{DriverError, SyncDriver};
 
 #[test]
@@ -62,4 +64,30 @@ fn panicking_job_completes_with_error_and_keeps_worker_alive() {
   let follow_up = BlockingPortFuture::new(Arc::clone(&executor), || Ok::<usize, String>(7), Err);
   let second = driver.drive_with_timeout(follow_up, timeout).expect("follow-up future must complete");
   assert_eq!(second, Ok(7));
+}
+
+#[test]
+fn idle_parallel_pool_retains_core_worker_and_never_strands_job_on_spawn_failure() {
+  let pool = ParallelPool::try_new("test-parallel-core".into(), Duration::from_millis(10)).expect("open pool");
+  // Wait well past the idle timeout to verify the core worker does not exit.
+  thread::sleep(dilated(Duration::from_millis(40)));
+  assert_eq!(
+    pool.state.lock().expect("state").live_workers,
+    1,
+    "parallel pool must retain one core worker after idle timeout"
+  );
+
+  // Even when spawning an extra burst worker fails, a submitted job must still run on the core worker.
+  let (done_tx, done_rx) = mpsc::channel::<usize>();
+  pool.submit_with(
+    Box::new(move || {
+      done_tx.send(99).ok();
+    }),
+    |_| Err(io::Error::other("simulated thread spawn failure")),
+  );
+  assert_eq!(
+    done_rx.recv_timeout(dilated(Duration::from_secs(2))).expect("job must not be stranded when spawn fails"),
+    99
+  );
+  pool.close();
 }

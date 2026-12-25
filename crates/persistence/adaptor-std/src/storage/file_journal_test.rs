@@ -459,7 +459,7 @@ fn failed_first_append_preserves_dir_sync_until_sync_succeeds() {
     .expect_err("first persist failure must return error");
   assert_eq!((err.kind(), sync_calls.load(Ordering::Relaxed)), (ErrorKind::WriteZero, 0));
   assert!(!log_path.exists(), "newly created log must be removed on rollback");
-  assert!(journal.core.has_pending_dir_sync("orders"));
+  assert!(journal.core.pending_dir_sync_gen("orders").is_some());
 
   fs::write(&log_path, b"").expect("simulate surviving empty log file");
   let err = journal
@@ -471,7 +471,7 @@ fn failed_first_append_preserves_dir_sync_until_sync_succeeds() {
     .expect_err("retry must not acknowledge when sync_dir fails");
   assert_eq!((err.kind(), sync_calls.load(Ordering::Relaxed)), (ErrorKind::Other, 1));
   assert_eq!(fs::metadata(&log_path).expect("meta").len(), 0);
-  assert!(journal.core.has_pending_dir_sync("orders"));
+  assert!(journal.core.pending_dir_sync_gen("orders").is_some());
 
   journal
     .core
@@ -482,7 +482,7 @@ fn failed_first_append_preserves_dir_sync_until_sync_succeeds() {
     })
     .expect("retry succeeds once sync_dir succeeds");
   assert_eq!(sync_calls.load(Ordering::Relaxed), 2);
-  assert!(!journal.core.has_pending_dir_sync("orders"));
+  assert!(journal.core.pending_dir_sync_gen("orders").is_none());
 
   journal
     .core
@@ -517,7 +517,7 @@ fn failed_first_dir_sync_removes_new_file_and_requires_sync_on_retry() {
     .expect_err("initial sync_dir failure must return error");
   assert_eq!((err.kind(), sync_calls.load(Ordering::Relaxed)), (ErrorKind::Other, 1));
   assert!(!log_path.exists(), "newly created log must be removed when initial sync_dir fails");
-  assert!(journal.core.has_pending_dir_sync("payments"));
+  assert!(journal.core.pending_dir_sync_gen("payments").is_some());
 
   journal
     .core
@@ -527,7 +527,7 @@ fn failed_first_dir_sync_removes_new_file_and_requires_sync_on_retry() {
     })
     .expect("retry succeeds once sync_dir succeeds");
   assert_eq!(sync_calls.load(Ordering::Relaxed), 2);
-  assert!(!journal.core.has_pending_dir_sync("payments"));
+  assert!(journal.core.pending_dir_sync_gen("payments").is_none());
   drop(journal);
 
   let reopened = FileJournal::open(dir.path()).expect("reopen journal");
@@ -543,7 +543,7 @@ fn failed_rewrite_dir_sync_preserves_pending_sync_until_next_append_succeeds() {
   let (r1, r2, r3) = (record("orders", 1), record("orders", 2), record("orders", 3));
   let b1 = JournalWriteBatch::new("orders".into(), vec![r1]).expect("b1");
   drv.drive(journal.write_messages(vec![b1])).expect("driver").expect("write b1");
-  assert!(!journal.core.has_pending_dir_sync("orders"));
+  assert!(journal.core.pending_dir_sync_gen("orders").is_none());
 
   let sync_calls = AtomicUsize::new(0);
   let err = journal
@@ -555,7 +555,7 @@ fn failed_rewrite_dir_sync_preserves_pending_sync_until_next_append_succeeds() {
     .expect_err("rewrite must fail when sync_dir fails");
   assert!(matches!(err, JournalError::IoFailure(_)));
   assert_eq!(sync_calls.load(Ordering::Relaxed), 1);
-  assert!(journal.core.has_pending_dir_sync("orders"));
+  assert!(journal.core.pending_dir_sync_gen("orders").is_some());
 
   let read = OwnedRead { pid: "orders".into(), from: 1, to: 100, max: 100 };
   let replay_err = journal
@@ -567,7 +567,7 @@ fn failed_rewrite_dir_sync_preserves_pending_sync_until_next_append_succeeds() {
     .expect_err("replay must fail while rewrite dir sync is pending");
   assert!(matches!(replay_err, JournalError::IoFailure(_)));
   assert_eq!(sync_calls.load(Ordering::Relaxed), 2);
-  assert!(journal.core.has_pending_dir_sync("orders"));
+  assert!(journal.core.pending_dir_sync_gen("orders").is_some());
 
   let frame2 = encode_batch_frame(slice::from_ref(&r2)).expect("f2");
   let frame3 = encode_batch_frame(slice::from_ref(&r3)).expect("f3");
@@ -583,7 +583,7 @@ fn failed_rewrite_dir_sync_preserves_pending_sync_until_next_append_succeeds() {
     .expect_err("subsequent append must fail when pending rewrite dir sync fails");
   assert_eq!((append_err.kind(), sync_calls.load(Ordering::Relaxed)), (ErrorKind::Other, 3));
   assert_eq!(fs::metadata(&log_path).expect("meta after rollback").len(), before_len);
-  assert!(journal.core.has_pending_dir_sync("orders"));
+  assert!(journal.core.pending_dir_sync_gen("orders").is_some());
 
   journal
     .core
@@ -594,7 +594,7 @@ fn failed_rewrite_dir_sync_preserves_pending_sync_until_next_append_succeeds() {
     })
     .expect("append succeeds once pending dir sync succeeds");
   assert_eq!(sync_calls.load(Ordering::Relaxed), 4);
-  assert!(!journal.core.has_pending_dir_sync("orders"));
+  assert!(journal.core.pending_dir_sync_gen("orders").is_none());
 
   journal
     .core
@@ -763,6 +763,77 @@ fn replay_next_to_in_flight_and_rolled_back_append_never_returns_partial_record(
   // After rollback, replay still sees only committed record 1.
   let after_rollback = replay_all(&journal, "race").expect("replay after rollback");
   assert_eq!(after_rollback, vec![r1]);
+}
+
+#[test]
+fn concurrent_replay_cannot_cause_first_write_to_skip_dir_sync() {
+  let dir = TempDir::new("replay-cannot-skip-dir-sync");
+  let journal = FileJournal::open(dir.path()).expect("open");
+  let r1 = record("fresh", 1);
+  let frame1 = encode_batch_frame(slice::from_ref(&r1)).expect("frame 1");
+
+  let (entered_persist_tx, entered_persist_rx) = mpsc::channel::<()>();
+  let (resume_persist_tx, resume_persist_rx) = mpsc::channel::<()>();
+  let write_sync_calls = Arc::new(AtomicUsize::new(0));
+  let write_sync_calls_bg = Arc::clone(&write_sync_calls);
+  let core = Arc::clone(&journal.core);
+  let writer = thread::spawn(move || {
+    core.append_log_frame_with(
+      "fresh",
+      &frame1,
+      |file, bytes| {
+        entered_persist_tx.send(()).ok();
+        resume_persist_rx.recv().expect("resume");
+        file.write_all(bytes)?;
+        file.sync_all()
+      },
+      |root| {
+        write_sync_calls_bg.fetch_add(1, Ordering::Relaxed);
+        sync_dir(root)
+      },
+    )
+  });
+
+  entered_persist_rx.recv().expect("writer paused inside persist");
+  let read = OwnedRead { pid: "fresh".into(), from: 1, to: u64::MAX, max: u64::MAX };
+  journal
+    .core
+    .exec_replay_with(&read, Box::new(|event| panic!("unexpected {event:?}")), sync_dir)
+    .expect("concurrent replay");
+
+  resume_persist_tx.send(()).expect("resume writer");
+  writer.join().expect("writer join").expect("first write succeeds");
+  assert_eq!(
+    write_sync_calls.load(Ordering::Relaxed),
+    1,
+    "writer must still run its own directory sync after creating a new journal file"
+  );
+  assert!(journal.core.pending_dir_sync_gen("fresh").is_none());
+}
+
+#[test]
+fn replay_does_not_spin_after_delete_fails_post_rename_dir_sync() {
+  let dir = TempDir::new("replay-after-failed-delete-sync");
+  let journal = FileJournal::open(dir.path()).expect("open");
+  let drv = driver();
+  let batch =
+    JournalWriteBatch::new("orders".into(), vec![record("orders", 1), record("orders", 2), record("orders", 3)])
+      .expect("batch");
+  drv.drive(journal.write_messages(vec![batch])).expect("driver").expect("write");
+
+  // Delete succeeds its atomic rename (shrinking the log file) but fails sync_dir.
+  let err = journal
+    .core
+    .exec_delete_with("orders", 2, |_| Err(io::Error::other("simulated post-rename sync_dir failure")))
+    .expect_err("delete must fail when sync_dir fails");
+  assert!(matches!(err, JournalError::IoFailure(_)));
+  assert!(journal.core.pending_dir_sync_gen("orders").is_some());
+
+  // Subsequent replay must flush sync_dir and finish immediately with [event 3] (no spin).
+  let replayed = replay_all(&journal, "orders").expect("replay completes after failed delete sync");
+  let seqs: Vec<u64> = replayed.iter().map(|r| r.sequence_nr).collect();
+  assert_eq!(seqs, vec![3]);
+  assert!(journal.core.pending_dir_sync_gen("orders").is_none());
 }
 
 #[test]

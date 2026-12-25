@@ -533,3 +533,36 @@ fn load_next_to_concurrent_saves_and_deletes_never_sees_partial_snapshot() {
   stop.store(true, Ordering::Relaxed);
   writer.join().expect("writer join");
 }
+
+#[test]
+fn snapshot_delete_always_syncs_dir_even_after_concurrent_sync_advances_generation() {
+  let dir = TempDir::new("delete-always-syncs-dir");
+  let store = LocalSnapshotStore::open(dir.path()).expect("open");
+  let drv = driver();
+  drv.drive(store.save_snapshot(snapshot("orders", 1, 10))).expect("driver").expect("save");
+
+  // Even when a concurrent save/load has already synced up to the current generation,
+  // unlinking a snapshot must still invoke sync_parent after the unlink.
+  let sync_calls = AtomicUsize::new(0);
+  store
+    .core
+    .delete_matching_with(
+      "orders",
+      |s, _| s == 1,
+      |root| {
+        sync_calls.fetch_add(1, Ordering::Relaxed);
+        sync_dir(root)
+      },
+    )
+    .expect("delete succeeds");
+  assert_eq!(sync_calls.load(Ordering::Relaxed), 1, "delete must sync directory after unlinking");
+  assert!(!store.core.has_pending_dir_sync());
+
+  // A concurrent load running before atomic_write_file's rename cannot clear a failed post-rename sync_dir.
+  let err = store
+    .core
+    .exec_save_with(snapshot("orders", 2, 20), |_| Err(io::Error::other("post-rename sync failure")))
+    .expect_err("save fails on sync_dir");
+  assert!(matches!(err, SnapshotError::IoFailure(_)));
+  assert!(store.core.has_pending_dir_sync(), "failed post-rename sync_dir must remain pending");
+}

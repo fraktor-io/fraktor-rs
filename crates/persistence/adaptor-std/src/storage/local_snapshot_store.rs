@@ -226,9 +226,13 @@ impl LocalSnapshotCore {
   ) -> Result<(), SnapshotError> {
     let path = self.snapshot_path(&snap.persistence_id, snap.sequence_nr, snap.timestamp_millis);
     let bytes = encode_snapshot(&snap).map_err(io_err)?;
-    let generation = self.dirty_dir_sync.fetch_add(1, Ordering::AcqRel) + 1;
-    atomic_write_file(self.root(), &path, &bytes, sync_parent).map_err(io_err)?;
-    self.synced_dir_sync.fetch_max(generation, Ordering::Release);
+    atomic_write_file(self.root(), &path, &bytes, |dir| {
+      let generation = self.dirty_dir_sync.fetch_add(1, Ordering::AcqRel) + 1;
+      sync_parent(dir)?;
+      self.synced_dir_sync.fetch_max(generation, Ordering::Release);
+      Ok(())
+    })
+    .map_err(io_err)?;
     Ok(())
   }
 
@@ -242,17 +246,20 @@ impl LocalSnapshotCore {
     pred: impl Fn(u64, u64) -> bool,
     sync_parent: impl FnOnce(&Path) -> io::Result<()>,
   ) -> Result<(), SnapshotError> {
+    let mut removed_any = false;
     for (seq, ts, path) in self.matching_files(pid)? {
       if pred(seq, ts) && belongs_to_entity(&path, pid)? {
-        self.dirty_dir_sync.fetch_add(1, Ordering::AcqRel);
         match fs::remove_file(&path) {
-          | Ok(()) => {},
+          | Ok(()) => {
+            self.dirty_dir_sync.fetch_add(1, Ordering::AcqRel);
+            removed_any = true;
+          },
           | Err(err) if err.kind() == io::ErrorKind::NotFound => {},
           | Err(err) => return Err(io_err(err)),
         }
       }
     }
-    if self.has_pending_dir_sync() {
+    if removed_any || self.has_pending_dir_sync() {
       let dirty = self.dirty_dir_sync.load(Ordering::Acquire);
       sync_parent(self.root()).map_err(io_err)?;
       self.synced_dir_sync.fetch_max(dirty, Ordering::Release);
