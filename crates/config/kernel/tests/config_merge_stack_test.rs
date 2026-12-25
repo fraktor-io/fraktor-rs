@@ -342,3 +342,75 @@ fn object_concatenation_does_not_leak_memo_between_parts() {
   let c = resolve("one = 1\ntwo = 2\nb = { x = ${one} } { x = ${two} }");
   assert_eq!(c.get_int("b.x").unwrap(), 2);
 }
+
+/// Stacks `layers`, winner first, with both groupings of `with_fallback`. Grouping from the left
+/// merges known objects at once, and grouping from the right keeps them as layers of the delayed
+/// merge.
+fn layered(layers: &[&str]) -> [Config; 2] {
+  let parsed: Vec<Config> = layers.iter().map(|text| Config::parse_str(text).expect("parse")).collect();
+  let from_left = parsed.iter().fold(Config::empty(), |winner, fallback| winner.with_fallback(fallback));
+  let from_right = parsed.iter().rfold(Config::empty(), |fallback, winner| winner.with_fallback(&fallback));
+  [from_left, from_right]
+}
+
+fn assert_missing(config: &Config, path: &str) {
+  let read = config.get_value(path);
+  assert!(matches!(read, Err(ConfigError::Missing { path: ref p }) if p == path), "path={path} read={read:?}");
+  assert!(!config.has_path_or_null(path).unwrap(), "path={path}");
+}
+
+fn assert_missing_before_and_after_resolve(config: &Config, path: &str) {
+  assert!(!config.is_resolved());
+  assert_missing(config, path);
+  assert_missing(&config.resolve().unwrap(), path);
+}
+
+// HOCON.md "Config object merging and file merging": a null in the winning layer hides the
+// fallbacks at its key, so nothing below that key may be read from a later layer.
+#[test]
+fn delayed_merge_partial_read_honors_null_over_fallback_layers() {
+  let base = "b = { n = { x = 2 } }";
+  for config in layered(&["a = { n = null }", "a = { n = { x = 1 } }", "a = ${b}", base]) {
+    assert_missing_before_and_after_resolve(&config, "a.n.x");
+    assert!(config.get_is_null("a.n").unwrap());
+  }
+  for config in layered(&["a = { n = null }", "a = ${b}", base]) {
+    assert_missing_before_and_after_resolve(&config, "a.n.x");
+  }
+  for config in layered(&["a = { n = { y = 0 } }", "a = { n = null }", "a = ${b}", base]) {
+    assert_missing_before_and_after_resolve(&config, "a.n.x");
+    assert_eq!(config.get_value("a.n").unwrap().render_json(), r#"{"y":0}"#);
+  }
+
+  // An absent key, unlike null, lets the next layer supply the value.
+  for config in layered(&["a = { m = 0 }", "a = { n = { x = 1 } }", "a = ${b}", base]) {
+    assert_eq!(config.get_int("a.n.x").unwrap(), 1);
+  }
+}
+
+// HOCON.md "Config object merging and file merging": an object hides a non-object fallback, so a
+// key the object lacks is missing and not a type error of the hidden layer.
+#[test]
+fn delayed_merge_partial_read_hides_non_object_below_object() {
+  let base = "b = { n = { x = 2 } }";
+  for hidden in ["a = { n = 5 }", "a = { n = [1, 2] }"] {
+    for config in layered(&["a = { n = { y = 0 } }", hidden, "a = ${b}", base]) {
+      assert_missing_before_and_after_resolve(&config, "a.n.x");
+      assert_eq!(config.get_value("a.n").unwrap().render_json(), r#"{"y":0}"#);
+    }
+    // A pending layer above the hidden one can still supply the key.
+    for config in layered(&["a = { n = { y = 0 } }", "a = { n = ${c} }", hidden, "c = { x = 3 }"]) {
+      assert!(matches!(config.get_int("a.n.x"), Err(ConfigError::NotResolved { ref path }) if path == "a.n.x"));
+      assert_eq!(config.resolve().unwrap().get_int("a.n.x").unwrap(), 3);
+    }
+  }
+
+  // A non-object that wins over every other layer is still a type error at its own path.
+  for config in layered(&["a = { n = 5 }", "a = { n = { x = 1 } }", "a = ${b}", base]) {
+    let read = config.get_int("a.n.x");
+    assert!(
+      matches!(read, Err(ConfigError::WrongType { ref path, expected: "object", actual: "number" }) if path == "a.n"),
+      "read={read:?}"
+    );
+  }
+}
