@@ -12,9 +12,7 @@ module merge_group_gate {
     fastGates: str,
     docsCheck: str,
     fullCheck: bool,
-    quintRan: bool,
-    quintSpecs: bool,
-    prQuintMbtMode: str,
+    itfMbtRan: bool,
     changes: str,
     shouldRun: bool,
     fullNeeded: bool,
@@ -32,6 +30,7 @@ module merge_group_gate {
   var index: int
   var lastEvent: str
   var lastCiQuintRuns: bool
+  var lastCiItfMbtRuns: bool
   var lastQvRuns: bool
   var lastScheduleFull: bool
   var lastTestsRun: bool
@@ -77,13 +76,16 @@ module merge_group_gate {
 
   var lastDownstreamReadiness: bool
 
-  pure def ciQuintRuns(event: str, docsOnly: bool, draft: bool, dispatchQuint: bool, prQuintMbtMode: str): bool =
-    if (event == "pull_request") (not(docsOnly) and not(draft) and prQuintMbtMode != "off")
+  pure def ciQuintRuns(event: str, docsOnly: bool, draft: bool, dispatchQuint: bool): bool =
+    if (event == "pull_request") false
     else if (event == "merge_group") false
     else if (event == "push_main") false
     else if (event == "workflow_dispatch") dispatchQuint
     else if (event == "schedule") true
     else false
+
+  pure def ciItfMbtRuns(event: str, docsOnly: bool, draft: bool): bool =
+    event == "pull_request" and not(docsOnly) and not(draft)
 
   pure def qvPrRuns(event: str, due: bool, draft: bool): bool =
     if (event == "pull_request") (due and not(draft))
@@ -137,7 +139,7 @@ module merge_group_gate {
       (if (s.ci == "success" and s.fastGates == "success" and s.mgPreflight == "success" and s.mgTests == "success") "pass" else "fail")
     else if (s.draft) (if (s.ci == "success" and s.fastGates == "success") "pass" else "fail")
     else if (s.ci != "success" or s.check != "success" or s.fastGates != "success" or not(s.fullCheck)) "fail"
-    else if ((s.quintRan or s.prQuintMbtMode == "off") and s.quintSpecs) "pass"
+    else if (s.itfMbtRan) "pass"
     else "fail"
 
   pure def quintVerifyGate(s: Scenario): str =
@@ -163,7 +165,7 @@ module merge_group_gate {
   pure val scenario0: Scenario =
     { event: "merge_group", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "skipped", fastGates: "success", docsCheck: "skipped",
-      fullCheck: false, quintRan: false, quintSpecs: false, prQuintMbtMode: "on",
+      fullCheck: false, itfMbtRan: false,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: true, leanVerify: "success",
       mgPreflight: "success", mgTests: "success", shard1: "success", shard2: "success", allAccounted: true }
@@ -171,7 +173,7 @@ module merge_group_gate {
   pure val scenario1: Scenario =
     { event: "merge_group", docsOnly: true, draft: false, dispatchQuint: false, due: false,
       ci: "success", check: "skipped", fastGates: "skipped", docsCheck: "success",
-      fullCheck: false, quintRan: false, quintSpecs: false, prQuintMbtMode: "on",
+      fullCheck: false, itfMbtRan: false,
       changes: "success", shouldRun: false, fullNeeded: false, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: false, leanVerify: "skipped",
       mgPreflight: "skipped", mgTests: "skipped", shard1: "skipped", shard2: "skipped", allAccounted: false }
@@ -179,7 +181,7 @@ module merge_group_gate {
   pure val scenario2: Scenario =
     { event: "merge_group", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "skipped", fastGates: "success", docsCheck: "skipped",
-      fullCheck: false, quintRan: false, quintSpecs: false, prQuintMbtMode: "on",
+      fullCheck: false, itfMbtRan: false,
       changes: "success", shouldRun: true, fullNeeded: false, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: false, leanVerify: "skipped",
       mgPreflight: "failure", mgTests: "success", shard1: "success", shard2: "success", allAccounted: true }
@@ -187,23 +189,23 @@ module merge_group_gate {
   pure val scenario3: Scenario =
     { event: "merge_group", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "skipped", fastGates: "success", docsCheck: "skipped",
-      fullCheck: false, quintRan: false, quintSpecs: false, prQuintMbtMode: "on",
+      fullCheck: false, itfMbtRan: false,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "failure", verifyFull: "skipped",
       leanShouldRun: false, leanVerify: "skipped",
       mgPreflight: "success", mgTests: "success", shard1: "success", shard2: "success", allAccounted: true }
-  // 4: pull_request ready happy path (all shards, Quint & Lean pass)
+  // 4: pull_request ready happy path (all shards, cached ITF MBT, Quint Verify & Lean pass)
   pure val scenario4: Scenario =
     { event: "pull_request", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "success", fastGates: "success", docsCheck: "skipped",
-      fullCheck: true, quintRan: true, quintSpecs: true, prQuintMbtMode: "on",
+      fullCheck: true, itfMbtRan: true,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "success", verifyFull: "success",
       leanShouldRun: true, leanVerify: "success",
       mgPreflight: "skipped", mgTests: "skipped", shard1: "success", shard2: "success", allAccounted: true }
-  // 5: pull_request ready fails closed if Quint skipped or shard 2 skipped (negative control)
+  // 5: pull_request ready fails closed if itf-mbt skipped or shard 2 skipped (negative control)
   pure val scenario5: Scenario =
     { event: "pull_request", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "success", fastGates: "success", docsCheck: "skipped",
-      fullCheck: true, quintRan: false, quintSpecs: false, prQuintMbtMode: "on",
+      fullCheck: true, itfMbtRan: false,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: true, leanVerify: "skipped",
       mgPreflight: "skipped", mgTests: "skipped", shard1: "success", shard2: "skipped", allAccounted: false }
@@ -211,7 +213,7 @@ module merge_group_gate {
   pure val scenario6: Scenario =
     { event: "pull_request", docsOnly: false, draft: true, dispatchQuint: false, due: true,
       ci: "success", check: "skipped", fastGates: "success", docsCheck: "skipped",
-      fullCheck: false, quintRan: false, quintSpecs: false, prQuintMbtMode: "on",
+      fullCheck: false, itfMbtRan: false,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: true, leanVerify: "skipped",
       mgPreflight: "skipped", mgTests: "skipped", shard1: "skipped", shard2: "skipped", allAccounted: false }
@@ -219,7 +221,7 @@ module merge_group_gate {
   pure val scenario7: Scenario =
     { event: "push_main", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "success", fastGates: "success", docsCheck: "skipped",
-      fullCheck: true, quintRan: true, quintSpecs: true, prQuintMbtMode: "on",
+      fullCheck: true, itfMbtRan: false,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: true, leanVerify: "success",
       mgPreflight: "skipped", mgTests: "skipped", shard1: "success", shard2: "success", allAccounted: true }
@@ -227,7 +229,7 @@ module merge_group_gate {
   pure val scenario8: Scenario =
     { event: "schedule", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "skipped", check: "skipped", fastGates: "skipped", docsCheck: "skipped",
-      fullCheck: false, quintRan: false, quintSpecs: false, prQuintMbtMode: "on",
+      fullCheck: false, itfMbtRan: false,
       changes: "skipped", shouldRun: false, fullNeeded: false, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: false, leanVerify: "skipped",
       mgPreflight: "skipped", mgTests: "skipped", shard1: "success", shard2: "success", allAccounted: true }
@@ -235,7 +237,7 @@ module merge_group_gate {
   pure val scenario9: Scenario =
     { event: "workflow_dispatch", docsOnly: false, draft: false, dispatchQuint: true, due: false,
       ci: "success", check: "skipped", fastGates: "skipped", docsCheck: "skipped",
-      fullCheck: false, quintRan: true, quintSpecs: true, prQuintMbtMode: "on",
+      fullCheck: false, itfMbtRan: false,
       changes: "skipped", shouldRun: false, fullNeeded: false, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: false, leanVerify: "skipped",
       mgPreflight: "skipped", mgTests: "skipped", shard1: "skipped", shard2: "skipped", allAccounted: false }
@@ -261,6 +263,7 @@ module merge_group_gate {
     index' = 0,
     lastEvent' = "merge_group",
     lastCiQuintRuns' = false,
+    lastCiItfMbtRuns' = false,
     lastQvRuns' = false,
     lastScheduleFull' = false,
     lastTestsRun' = false,
@@ -283,6 +286,7 @@ module merge_group_gate {
   type Eval = {
     event: str,
     ciQuintRuns: bool,
+    ciItfMbtRuns: bool,
     qvRuns: bool,
     scheduleFull: bool,
     testsRun: bool,
@@ -297,7 +301,8 @@ module merge_group_gate {
 
   pure def evalScenario(s: Scenario): Eval = {
     event: s.event,
-    ciQuintRuns: ciQuintRuns(s.event, s.docsOnly, s.draft, s.dispatchQuint, s.prQuintMbtMode),
+    ciQuintRuns: ciQuintRuns(s.event, s.docsOnly, s.draft, s.dispatchQuint),
+    ciItfMbtRuns: ciItfMbtRuns(s.event, s.docsOnly, s.draft),
     qvRuns: qvPrRuns(s.event, s.due, s.draft),
     scheduleFull: qvScheduleFullRuns(s.event),
     testsRun: mergeGroupTestsRun(s.event, s.docsOnly),
@@ -342,6 +347,7 @@ module merge_group_gate {
     lastConclusion' = result,
     lastReport' = report(ev.event, main, eligible(source), result),
     lastCiQuintRuns' = ev.ciQuintRuns,
+    lastCiItfMbtRuns' = ev.ciItfMbtRuns,
     lastQvRuns' = ev.qvRuns,
     lastScheduleFull' = ev.scheduleFull,
     lastTestsRun' = ev.testsRun,
@@ -443,25 +449,29 @@ module merge_group_gate {
     init.then(apply(scenarios[5], true, "quint", "success"))
       .expect(not(lastShardsComplete))
 
-  // PR_CI_QUINT_MBT_MODE=off skips quint (mbt) and relaxes only QUINT_RAN on pull_request;
-  // default/unset/invalid modes and non-pull_request events fail closed.
-  run prQuintMbtToggleFailClosedTest =
-    init.then(apply(scenario4.with("quintRan", false).with("prQuintMbtMode", "off"), true, "quint", "success"))
+  // Ready non-docs pull_request runs itf-mbt (never legacy quint) and Fraktor CI Gate fails closed
+  // unless ITF_MBT_RAN=true; schedule and workflow_dispatch keep live quint (#2879 Phase 3).
+  run prItfMbtCutoverFailClosedTest =
+    init.then(apply(scenario4, true, "quint", "success"))
       .expect(and {
         not(lastCiQuintRuns),
+        lastCiItfMbtRuns,
         lastFraktorGate == "pass",
-        fraktorCiGate(scenario4.with("quintRan", false).with("quintSpecs", false).with("prQuintMbtMode", "off")) == "fail",
-        fraktorCiGate(scenario4.with("quintRan", false).with("check", "failure").with("prQuintMbtMode", "off")) == "fail",
-        fraktorCiGate(scenario4.with("quintRan", false).with("fastGates", "skipped").with("prQuintMbtMode", "off")) == "fail",
-        fraktorCiGate(scenario4.with("quintRan", false).with("fullCheck", false).with("prQuintMbtMode", "off")) == "fail",
-        Set("on", "", "OFF", "false", "0").forall(mode =>
-          ciQuintRuns("pull_request", false, false, false, mode)
-            and fraktorCiGate(scenario4.with("quintRan", false).with("prQuintMbtMode", mode)) == "fail"),
-        ciQuintRuns("schedule", false, false, false, "off"),
-        ciQuintRuns("workflow_dispatch", false, false, true, "off"),
-        not(ciQuintRuns("merge_group", false, false, false, "off")),
-        not(ciQuintRuns("push_main", false, false, false, "off")),
-        fraktorCiGate(scenario2.with("prQuintMbtMode", "off")) == "fail",
+        fraktorCiGate(scenario4.with("itfMbtRan", false)) == "fail",
+        fraktorCiGate(scenario4.with("check", "failure")) == "fail",
+        fraktorCiGate(scenario4.with("fastGates", "skipped")) == "fail",
+        fraktorCiGate(scenario4.with("fullCheck", false)) == "fail",
+        not(ciItfMbtRuns("pull_request", true, false)),
+        not(ciItfMbtRuns("pull_request", false, true)),
+        not(ciItfMbtRuns("schedule", false, false)),
+        not(ciItfMbtRuns("workflow_dispatch", false, false)),
+        not(ciItfMbtRuns("merge_group", false, false)),
+        not(ciItfMbtRuns("push_main", false, false)),
+        ciQuintRuns("schedule", false, false, false),
+        ciQuintRuns("workflow_dispatch", false, false, true),
+        not(ciQuintRuns("pull_request", false, false, false)),
+        not(ciQuintRuns("merge_group", false, false, false)),
+        not(ciQuintRuns("push_main", false, false, false)),
       })
 
   val safe = and {

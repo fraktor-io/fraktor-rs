@@ -7,8 +7,6 @@ const REPO_ROOT_EXPR: &str = "${{ github.workspace }}";
 const SPECS_CMD: &str = "bash scripts/quint-check-specs.sh";
 const MUTANTS_CLONES_CMD: &str = "python3 scripts/quint_condition_one_mutants.py";
 const MUTANTS_TERM_CMD: &str = "python3 scripts/quint_actor_termination_mutants.py";
-const PR_SPECS_CMD: &str =
-  "cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin quint-pr-specs -- --base HEAD^1";
 const RUN_FIXTURES_CMD: &str = "python3 scripts/quint_fixture_checks.py";
 const DECLARED_FIXTURES_CMD: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check \"--shard=$QUINT_SHARD/$QUINT_SHARDS\"";
 const INSTALL_SHIM_CMD: &str =
@@ -17,17 +15,23 @@ const QUINT_MBT_CMD: &str = "PATH=\"$PWD/node_modules/.bin:$PATH\" cargo run --l
 const SELECTION_CHECK_CMD: &str =
   "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --check-selection";
 const VERIFY_EVIDENCE_CMD: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence --evidence \"$RUNNER_TEMP/mbt-trace-evidence.jsonl\" --root . --job quint --shard \"$QUINT_SHARD/$QUINT_SHARDS\" --lists \"$RUNNER_TEMP/mbt-test-lists\"";
-const QUINT_PARTS_CMD: &str = "python3 scripts/ci_quint_parts.py --event \"$EVENT\" --base-ref \"$BASE_REF\" --merge-group-base \"$MERGE_GROUP_BASE\" --pr-mbt-mode \"$PR_CI_QUINT_MBT_MODE\"";
+const QUINT_PARTS_CMD: &str = "python3 scripts/ci_quint_parts.py --event \"$EVENT\" --base-ref \"$BASE_REF\" --merge-group-base \"$MERGE_GROUP_BASE\"";
+const ITF_CACHE_VERIFY_CMD: &str =
+  "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache verify --require-full-coverage";
+const ITF_MBT_REPLAY_CMD: &str =
+  "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --all";
+const ITF_MBT_SELECTION_CMD: &str =
+  "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- replay-pool --all --check-selection";
+const ITF_MBT_EVIDENCE_CMD: &str = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-trace-evidence --evidence \"$RUNNER_TEMP/mbt-trace-evidence.jsonl\" --root . --job quint --lists \"$RUNNER_TEMP/mbt-test-lists\"";
 const RAN_OUTPUT_CMD: &str = "echo \"ran=true\" | tee -a \"$GITHUB_OUTPUT\"";
 
-/// Enforces `quint-parts`'s outputs and fail-closed `PR_CI_QUINT_MBT_MODE` plumbing into
-/// `scripts/ci_quint_parts.py`.
+/// Enforces `quint-parts`'s outputs and plumbing into `scripts/ci_quint_parts.py`.
 pub(super) fn quint_parts_structural(job: &Value) -> bool {
   let Some(steps) = job["steps"].as_array() else { return false };
   let outputs = &job["outputs"];
   let outputs_ok = outputs["matrix"] == "${{ steps.choose.outputs.matrix }}"
     && outputs["specs"] == "${{ steps.choose.outputs.specs }}"
-    && outputs["skip-mbt"] == "${{ steps.choose.outputs.skip-mbt }}";
+    && outputs.get("skip-mbt").is_none();
   let choose_ok = steps.iter().any(|s| {
     s["id"] == "choose"
       && s.get("if").is_none()
@@ -35,10 +39,72 @@ pub(super) fn quint_parts_structural(job: &Value) -> bool {
       && s["env"]["EVENT"] == "${{ github.event_name }}"
       && s["env"]["BASE_REF"] == "${{ github.base_ref }}"
       && s["env"]["MERGE_GROUP_BASE"] == "${{ github.event.merge_group.base_sha }}"
-      && s["env"]["PR_CI_QUINT_MBT_MODE"] == "${{ vars.PR_CI_QUINT_MBT_MODE }}"
+      && s["env"].get("PR_CI_QUINT_MBT_MODE").is_none()
       && exact_single_command(s, QUINT_PARTS_CMD)
   });
   outputs_ok && choose_ok
+}
+
+/// Enforces the `itf-mbt` job's fast cached ITF replay on `pull_request` (#2879 Phase 3):
+/// zero Node.js / quint CLI setup, mandatory 1:1 `itf-cache verify --require-full-coverage`,
+/// `FRAKTOR_MBT_MODE=cache`, full unsharded `replay-pool --all` + `--check-selection`,
+/// mandatory `mbt-trace-evidence`, and `Report that itf-mbt ran` last.
+pub(super) fn itf_mbt_job_structural(job: &Value) -> bool {
+  let Some(steps) = job["steps"].as_array() else { return false };
+  if !super::cargo_jobs::job_uses_cargo_build_jobs("itf-mbt", job, None, None) {
+    return false;
+  }
+  let no_hidden_continue = steps.iter().all(|step| step.get("continue-on-error").is_none());
+  let no_node_or_quint = steps.iter().all(|s| {
+    let uses = s["uses"].as_str().unwrap_or("");
+    let run = s["run"].as_str().unwrap_or("");
+    !uses.starts_with("actions/setup-node@")
+      && uses != "./.github/actions/quint-evaluator"
+      && !run.contains("npm ci")
+      && !run.contains("quint-shim")
+  });
+  let checkout_idx = steps
+    .iter()
+    .position(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/checkout@")) && s["with"]["fetch-depth"] == 2);
+  let rust_idx = steps.iter().position(|s| s["uses"] == "./.github/actions/workspace-rust" && s.get("if").is_none());
+  let verify_cache_idx = steps.iter().position(|s| {
+    s["name"] == "Verify ITF trace cache (1:1 coverage)"
+      && s.get("if").is_none()
+      && exact_single_command(s, ITF_CACHE_VERIFY_CMD)
+  });
+  let replay_idx = steps.iter().position(|s| {
+    s["name"] == "Cached ITF MBT replay"
+      && s.get("if").is_none()
+      && s["env"]["FRAKTOR_MBT_MODE"] == "cache"
+      && has_trace_evidence_env(s)
+      && exact_single_command(s, ITF_MBT_REPLAY_CMD)
+  });
+  let selection_idx = steps.iter().position(|s| {
+    s["name"] == "MBT replays are selected"
+      && s["if"] == "${{ !cancelled() }}"
+      && exact_single_command(s, ITF_MBT_SELECTION_CMD)
+  });
+  let evidence_idx = steps.iter().position(|s| {
+    s["name"] == "Verify MBT trace evidence (#1982)"
+      && s.get("if").is_none()
+      && exact_single_command(s, ITF_MBT_EVIDENCE_CMD)
+  });
+  let ran_last = steps.last().is_some_and(|s| {
+    s["name"] == "Report that itf-mbt ran"
+      && s["id"] == "ran"
+      && s.get("if").is_none()
+      && exact_single_command(s, RAN_OUTPUT_CMD)
+  });
+  let order_ok = matches!(
+    (checkout_idx, rust_idx, verify_cache_idx, replay_idx, selection_idx, evidence_idx),
+    (Some(c), Some(r), Some(vc), Some(rp), Some(sel), Some(ev))
+      if c < r && r < vc && vc < rp && rp < sel && sel < ev && ev + 1 < steps.len()
+  );
+  job["outputs"]["ran"] == "${{ steps.ran.outputs.ran }}"
+    && no_hidden_continue
+    && no_node_or_quint
+    && order_ok
+    && ran_last
 }
 
 /// Enforces the `quint` job's reviewed steps, ordering, env bindings, and fail-closed
@@ -82,18 +148,13 @@ pub(super) fn quint_job_structural(job: &Value) -> bool {
       && s["if"] == "${{ matrix.part == 'mutants' }}"
       && exact_single_command(s, MUTANTS_TERM_CMD)
   });
-  let pr_specs_ok = steps.iter().any(|s| {
-    s["name"] == "quint typecheck, test, and a short run of the changed specs"
-      && s["if"] == "${{ github.event_name == 'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}"
-      && exact_single_command(s, PR_SPECS_CMD)
-  });
   let fixtures_ok = steps.iter().any(|s| {
     s["name"] == "quint run fixtures match the specs"
       && s["if"] == "${{ matrix.part == 'fixtures' }}"
       && exact_single_command(s, RUN_FIXTURES_CMD)
   }) && steps.iter().any(|s| {
     s["name"] == "quint declared fixtures match the specs"
-      && s["if"] == "${{ matrix.part == 'fixtures' || (github.event_name == 'pull_request' && matrix.part == 'mbt') }}"
+      && s["if"] == "${{ matrix.part == 'fixtures' }}"
       && s["env"]["QUINT_SHARD"] == "${{ matrix.shard }}"
       && s["env"]["QUINT_SHARDS"] == "${{ matrix.shards }}"
       && exact_single_command(s, DECLARED_FIXTURES_CMD)
@@ -109,7 +170,6 @@ pub(super) fn quint_job_structural(job: &Value) -> bool {
     && specs_ok
     && mutants_ok
     && mbt_steps_ok(steps)
-    && pr_specs_ok
     && fixtures_ok
     && ran_last
 }
@@ -145,6 +205,7 @@ fn mbt_steps_ok(steps: &[Value]) -> bool {
   let mbt_idx = steps.iter().position(|s| {
     s["name"] == "quint-connect MBT"
       && s["if"] == "${{ matrix.part == 'mbt' }}"
+      && s["env"]["FRAKTOR_MBT_MODE"] == "live"
       && s["env"]["QUINT_SHARD"] == "${{ matrix.shard }}"
       && s["env"]["QUINT_SHARDS"] == "${{ matrix.shards }}"
       && has_trace_evidence_env(s)

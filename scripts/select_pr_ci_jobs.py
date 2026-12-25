@@ -123,6 +123,7 @@ PATH_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
             "tools/doc-semantic-verify/*",
             "specs/requirements/*",
             "ledger/*",
+            "itf-cache/*",
             "quint-verify/*",
             "quint-verify.json",
             "README.md",

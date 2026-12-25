@@ -31,12 +31,6 @@ pub enum DownstreamWorkflow {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum PrQuintMbtMode {
-  On,
-  Off,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FraktorGateInput {
   pub event:                        TriggerEvent,
   pub docs_only:                    bool,
@@ -46,9 +40,7 @@ pub struct FraktorGateInput {
   pub fast_gates_result:            JobOutcome,
   pub docs_check_result:            JobOutcome,
   pub full_check:                   bool,
-  pub quint_ran:                    bool,
-  pub quint_specs_valid:            bool,
-  pub pr_quint_mbt_mode:            PrQuintMbtMode,
+  pub itf_mbt_ran:                  bool,
   pub merge_group_preflight_result: JobOutcome,
   pub merge_group_tests_result:     JobOutcome,
 }
@@ -73,21 +65,22 @@ pub struct LeanVerifyGateInput {
   pub verify_result: JobOutcome,
 }
 
-pub fn ci_quint_runs(
-  event: TriggerEvent,
-  docs_only: bool,
-  draft: bool,
-  dispatch_runs_quint: bool,
-  pr_quint_mbt_mode: PrQuintMbtMode,
-) -> bool {
+pub fn ci_quint_runs(event: TriggerEvent, docs_only: bool, draft: bool, dispatch_runs_quint: bool) -> bool {
+  let _ = (docs_only, draft);
   match event {
-    | TriggerEvent::PullRequest => !docs_only && !draft && matches!(pr_quint_mbt_mode, PrQuintMbtMode::On),
+    // PRs run cached ITF MBT in `itf-mbt` (zero Node.js / quint CLI); `quint` runs live on
+    // schedule and workflow_dispatch only (#2879).
+    | TriggerEvent::PullRequest => false,
     | TriggerEvent::MergeGroup => false,
     // ci.yml runs every Quint part on its hourly schedule, not on a push to main (#1217).
     | TriggerEvent::PushMain => false,
     | TriggerEvent::WorkflowDispatch => dispatch_runs_quint,
     | TriggerEvent::Schedule => true,
   }
+}
+
+pub fn ci_itf_mbt_runs(event: TriggerEvent, docs_only: bool, draft: bool) -> bool {
+  matches!(event, TriggerEvent::PullRequest) && !docs_only && !draft
 }
 
 pub fn quint_verify_pr_runs(event: TriggerEvent, due: bool, draft: bool) -> bool {
@@ -168,11 +161,7 @@ pub fn fraktor_ci_gate(input: FraktorGateInput) -> GateVerdict {
     && matches!(input.check_result, JobOutcome::Success)
     && matches!(input.fast_gates_result, JobOutcome::Success)
     && input.full_check;
-  if !core_ok {
-    return GateVerdict::Fail;
-  }
-  let quint_ran_ok = input.quint_ran || matches!(input.pr_quint_mbt_mode, PrQuintMbtMode::Off);
-  if quint_ran_ok && input.quint_specs_valid {
+  if core_ok && input.itf_mbt_ran {
     GateVerdict::Pass
   } else {
     GateVerdict::Fail

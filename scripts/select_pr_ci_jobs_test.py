@@ -759,6 +759,7 @@ DOCS_SKIPPED_JOBS = (
     "fast-gates",
     "merge-group-preflight",
     "merge-group-tests",
+    "itf-mbt",
     "quint-parts",
     "windows",
     "id-allocator",
@@ -893,11 +894,13 @@ class CiWorkflowWiringTests(unittest.TestCase):
         for event, outputs, docs_only in (
             ("push", None, None),
             ("workflow_dispatch", None, None),
-            ("pull_request", all_false, "false"),
         ):
             context = _context(event, outputs, "all", docs_only)
             self.assertTrue(self._runs("quint-parts", context), event)
             self.assertTrue(self._runs("quint", {**context, "needs.quint-parts.result": "success"}), event)
+        pr_ctx = _context("pull_request", all_false, "all", "false")
+        self.assertTrue(self._runs("itf-mbt", pr_ctx))
+        self.assertFalse(self._runs("quint-parts", pr_ctx))
         for event in ("pull_request", "merge_group"):
             docs_only_ctx = _context(event, all_false, docs_only="true")
             self.assertFalse(self._runs("quint-parts", docs_only_ctx), event)
@@ -908,63 +911,46 @@ class CiWorkflowWiringTests(unittest.TestCase):
             )
         )
 
-    def test_pr_quint_mbt_mode_toggle_gates_only_pull_request_quint_job(self) -> None:
+    def test_pr_itf_mbt_replaces_legacy_quint_on_pull_request(self) -> None:
         all_false = {job: "false" for job in mod.HEAVY_JOBS}
-        pr_ctx = {**_context("pull_request", all_false, "all", "false"), "needs.quint-parts.result": "success"}
+        pr_ctx = _context("pull_request", all_false, "all", "false")
+        pr_draft_ctx = {**pr_ctx, "github.event.pull_request.draft": "true"}
+        pr_docs_ctx = _context("pull_request", all_false, "all", "true")
 
-        # Exact 'off' on pull_request with skip-mbt='true' skips quint while quint-parts still runs.
-        self.assertTrue(self._runs("quint-parts", {**pr_ctx, "vars.PR_CI_QUINT_MBT_MODE": "off"}))
-        self.assertFalse(
-            self._runs(
-                "quint",
-                {
-                    **pr_ctx,
-                    "vars.PR_CI_QUINT_MBT_MODE": "off",
-                    "needs.quint-parts.outputs.skip-mbt": "true",
-                },
-            )
-        )
+        # Ready non-docs pull_request runs itf-mbt and skips legacy quint-parts / quint.
+        self.assertTrue(self._runs("itf-mbt", pr_ctx))
+        self.assertFalse(self._runs("quint-parts", pr_ctx))
+        self.assertFalse(self._runs("quint", {**pr_ctx, "needs.quint-parts.result": "skipped"}))
 
-        # Fail-closed: unset, empty, 'on', and invalid/typo values (where ci_quint_parts.py outputs skip-mbt='false')
-        # MUST run quint normally.
-        for mode in (None, "", "on", "OFF", "false", "0"):
-            with self.subTest(mode=mode):
-                ctx = {
-                    **pr_ctx,
-                    "vars.PR_CI_QUINT_MBT_MODE": mode,
-                    "needs.quint-parts.outputs.skip-mbt": "false",
-                }
-                self.assertTrue(self._runs("quint", ctx))
+        # Draft or docs-only pull_request skips itf-mbt.
+        self.assertFalse(self._runs("itf-mbt", pr_draft_ctx))
+        self.assertFalse(self._runs("itf-mbt", pr_docs_ctx))
 
-        # Defense in depth: even a rogue skip-mbt='true' cannot skip quint when vars.PR_CI_QUINT_MBT_MODE != 'off'.
-        for mode in (None, "", "on", "false", "0"):
-            with self.subTest(rogue_mode=mode):
-                ctx = {
-                    **pr_ctx,
-                    "vars.PR_CI_QUINT_MBT_MODE": mode,
-                    "needs.quint-parts.outputs.skip-mbt": "true",
-                }
-                self.assertTrue(self._runs("quint", ctx))
-
-        # Strict event scoping: schedule, workflow_dispatch, and push run quint even when mode='off' & skip-mbt='true'.
-        for event, jobs_in in (("schedule", None), ("workflow_dispatch", "all"), ("workflow_dispatch", "quint"), ("push", None)):
+        # schedule and workflow_dispatch run legacy live quint and skip itf-mbt.
+        for event, jobs_in in (("schedule", None), ("workflow_dispatch", "all"), ("workflow_dispatch", "quint")):
             with self.subTest(event=event, jobs_in=jobs_in):
                 ctx = {
                     **_context(event, None, jobs_in, None),
+                    "needs.schedule-gate.result": "success",
+                    "needs.schedule-gate.outputs.defer": "false",
                     "needs.quint-parts.result": "success",
-                    "vars.PR_CI_QUINT_MBT_MODE": "off",
-                    "needs.quint-parts.outputs.skip-mbt": "true",
                 }
+                self.assertFalse(self._runs("itf-mbt", ctx))
+                self.assertTrue(self._runs("quint-parts", ctx))
                 self.assertTrue(self._runs("quint", ctx))
 
-        # merge_group remains skipped regardless of PR_CI_QUINT_MBT_MODE.
-        mg_ctx = {
-            **_context("merge_group", all_false, "all", "false"),
-            "needs.quint-parts.result": "skipped",
-            "vars.PR_CI_QUINT_MBT_MODE": "off",
-        }
+        # merge_group skips both itf-mbt and quint.
+        mg_ctx = {**_context("merge_group", all_false, "all", "false"), "needs.quint-parts.result": "skipped"}
+        self.assertFalse(self._runs("itf-mbt", mg_ctx))
         self.assertFalse(self._runs("quint-parts", mg_ctx))
         self.assertFalse(self._runs("quint", mg_ctx))
+
+    def test_itf_cache_paths_are_not_docs_only_and_trigger_check_tools(self) -> None:
+        paths = ["itf-cache/manifest.json", "itf-cache/traces/demo/init.itf.json"]
+        self.assertFalse(mod.docs_only("pull_request", paths, base_ref="main"))
+        self.assertTrue(mod.run_check_tools("pull_request", paths, base_ref="main"))
+        selection = mod.select_pr_ci_jobs("pull_request", paths, base_ref="main")
+        self.assertEqual(selection, {job: False for job in mod.HEAVY_JOBS})
 
     def test_docs_check_runs_only_for_docs_only_pr_or_merge_group_or_its_dispatch(self) -> None:
         for event in ("pull_request", "merge_group"):
@@ -1027,6 +1013,7 @@ class FraktorCiGateTests(unittest.TestCase):
             "GITHUB_STEP_SUMMARY": "",
             "DOCS_ONLY": "",
             "DOCS_CHECK_RESULT": "",
+            "ITF_MBT_RAN": "true",
             "QUINT_RAN": "true",
             **extra,
         }
@@ -1043,10 +1030,10 @@ class FraktorCiGateTests(unittest.TestCase):
             for result in ("failure", "cancelled", "skipped", ""):
                 self.assertEqual(self._exit_code(result, event, specs), 1, (event, specs, result))
 
-    def test_a_run_whose_quint_job_did_not_finish_fails(self) -> None:
-        # #2477: a skipped quint job left the workflow's result success on pull_request.
+    def test_a_run_whose_itf_mbt_job_did_not_finish_fails(self) -> None:
+        # #2477, #2879: a skipped itf-mbt job must fail Fraktor CI Gate on pull_request.
         for ran in ("", "false"):
-            self.assertEqual(self._exit_code("success", "pull_request", "false", QUINT_RAN=ran), 1, ran)
+            self.assertEqual(self._exit_code("success", "pull_request", "false", ITF_MBT_RAN=ran), 1, ran)
 
     def test_docs_only_pull_request_and_merge_group_pass_on_the_docs_check_alone(self) -> None:
         skipped_check = {

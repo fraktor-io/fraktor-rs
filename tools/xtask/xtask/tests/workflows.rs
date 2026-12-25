@@ -884,8 +884,12 @@ fn root_workspace_members_under_tools_are_skipped_while_standalone_workspaces_st
   )]);
 }
 
-const QUINT_CADENCE: &str = "ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run \
-                             on main, and may not continue on error (QUINT_PARTS_IF, QUINT_IF, quint_job_structural)";
+const ITF_MBT_CADENCE: &str = "ci.yml: itf-mbt must run cached ITF MBT replay on every Ready pull request with zero \
+                               Node.js/quint setup, 1:1 itf-cache verify, full replay-pool --all, and trace evidence \
+                               verification (ITF_MBT_IF, itf_mbt_job_structural)";
+const QUINT_CADENCE: &str = "ci.yml: quint-parts and quint must run live quint-connect MBT on schedule and \
+                             workflow_dispatch only, and may not continue on error (QUINT_PARTS_IF, QUINT_IF, \
+                             quint_job_structural)";
 const PR_READINESS_CONTRACT: &str = "pr-readiness.yml: the reviewed merge group trigger and job contract changed";
 const READINESS_SPLIT: &str = "pr-readiness.yml: every run without a reviewed group of its own must share the fixed group pr-readiness with one waiting run, or runs pile up (#2510)";
 const READINESS_REPLACED: &str = "pr-readiness.yml: a run that no other run stands in for must keep its own group, or a run in pr-readiness replaces it while it waits (#2510)";
@@ -1040,7 +1044,7 @@ fn workflow_and_local_drift_are_rejected() {
       ci,
       "      - name: Verify MBT trace evidence (#1982)\n",
       "      - name: Verify MBT trace evidence (#1982)\n        continue-on-error: true\n",
-      QUINT_CADENCE,
+      ITF_MBT_CADENCE,
     ),
     (
       ci,
@@ -1088,38 +1092,27 @@ fn workflow_and_local_drift_are_rejected() {
       ci,
       "          FRAKTOR_MBT_TRACE_EVIDENCE: ${{ runner.temp }}/mbt-trace-evidence.jsonl\n",
       "",
-      QUINT_CADENCE,
+      ITF_MBT_CADENCE,
     ),
-    // The changed specs of a pull request (Refs #1352) left unchecked, made optional, or checked off
-    // a pull request too.
+    // itf-mbt must never pull in Node.js, drop 1:1 cache verify, or weaken cache mode.
     (
       ci,
-      "      - name: quint typecheck, test, and a short run of the changed specs\n        if: ${{ github.event_name == \
-       'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}\n        run: cargo run --locked --manifest-path \
-       tools/xtask/Cargo.toml --bin quint-pr-specs -- --base HEAD^1\n",
-      "",
-      QUINT_CADENCE,
+      "          FRAKTOR_MBT_MODE: cache\n",
+      "          FRAKTOR_MBT_MODE: live\n",
+      ITF_MBT_CADENCE,
     ),
     (
       ci,
-      "    if: ${{ github.event_name == 'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}\n",
-      "    if: ${{ github.event_name == 'schedule' && matrix.part == 'mbt' && matrix.shard == 2 }}\n",
-      QUINT_CADENCE,
+      "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache verify --require-full-coverage\n",
+      "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- itf-cache verify\n",
+      ITF_MBT_CADENCE,
     ),
     (
       ci,
-      "    if: ${{ github.event_name == 'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}\n",
-      "    if: ${{ matrix.part == 'mbt' && matrix.shard == 2 }}\n",
+      "          FRAKTOR_MBT_MODE: live\n",
+      "          FRAKTOR_MBT_MODE: cache\n",
       QUINT_CADENCE,
     ),
-    (
-      ci,
-      "    if: ${{ github.event_name == 'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}\n",
-      "    if: ${{ github.event_name == 'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}\n        \
-       continue-on-error: true\n",
-      QUINT_CADENCE,
-    ),
-    (ci, "--bin quint-pr-specs -- --base HEAD^1\n", "--bin quint-pr-specs -- --base HEAD\n", QUINT_CADENCE),
     // The hourly specs part given a spec list instead of checking every spec with no argument.
     (
       ci,
@@ -1131,7 +1124,7 @@ fn workflow_and_local_drift_are_rejected() {
       ci,
       "        with:\n          fetch-depth: 2\n      - uses: ./.github/actions/workspace-rust\n",
       "      - uses: ./.github/actions/workspace-rust\n",
-      QUINT_CADENCE,
+      ITF_MBT_CADENCE,
     ),
     // The specs part calls `cargo metadata` and must have workspace-rust prepared (#2184).
     (
@@ -1155,14 +1148,14 @@ fn workflow_and_local_drift_are_rejected() {
       "          base-ref: ''\n          working-directory: .\n        continue-on-error: true\n",
       QUINT_HOURLY,
     ),
-    // The mbt part off a pull_request or the spec parts accepted on one again.
+    // quint-parts and quint must stay off pull_request and merge_group; itf-mbt must stay on pull_request.
     (
       ci,
-      "inputs.jobs == 'quint') && needs.pr-ci-jobs.outputs.docs-only",
-      "inputs.jobs == 'quint') && github.event_name != 'pull_request' && needs.pr-ci-jobs.outputs.docs-only",
-      QUINT_CADENCE,
+      "github.event_name == 'pull_request' && needs.pr-ci-jobs.outputs.docs-only != 'true'",
+      "github.event_name == 'schedule' && needs.pr-ci-jobs.outputs.docs-only != 'true'",
+      ITF_MBT_CADENCE,
     ),
-    (ci, "github.event_name != 'merge_group' && needs.quint-parts.result", "needs.quint-parts.result", QUINT_CADENCE),
+    (ci, "github.event_name != 'pull_request' && github.event_name != 'merge_group' && needs.quint-parts.result", "needs.quint-parts.result", QUINT_CADENCE),
     (
       ci,
       "    name: quint (${{ matrix.label }})\n",
@@ -1177,20 +1170,8 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ".github/workflows/main-pr-ci.yml",
-      r#"if [[ "$QUINT_SPECS" != false ]]; then"#,
-      r#"if [[ "$QUINT_SPECS" != true && "$QUINT_SPECS" != false ]]; then"#,
-      "gate=false",
-    ),
-    (
-      ".github/workflows/main-pr-ci.yml",
-      r#"if [[ "$EVENT" == pull_request && "$PR_CI_QUINT_MBT_MODE" == off ]]; then"#,
-      r#"if [[ "$PR_CI_QUINT_MBT_MODE" == off ]]; then"#,
-      "gate=false",
-    ),
-    (
-      ".github/workflows/main-pr-ci.yml",
-      "printf '::warning::%s\\n' \"$reason\"",
-      "printf '%s\\n' \"$reason\"",
+      r#"if [[ "$ITF_MBT_RAN" != true ]]; then"#,
+      r#"if [[ "$ITF_MBT_RAN" == false ]]; then"#,
       "gate=false",
     ),
     (
@@ -1204,18 +1185,6 @@ fn workflow_and_local_drift_are_rejected() {
       "printf '::warning::%s\\n' \"$hosted_reason\"",
       "printf '%s\\n' \"$hosted_reason\"",
       "gate=false",
-    ),
-    (
-      ci,
-      "PR_CI_QUINT_MBT_MODE: ${{ vars.PR_CI_QUINT_MBT_MODE }}",
-      "PR_CI_QUINT_MBT_MODE: off",
-      QUINT_CADENCE,
-    ),
-    (
-      ci,
-      "vars.PR_CI_QUINT_MBT_MODE == 'off' && needs.quint-parts.outputs.skip-mbt == 'true'",
-      "vars.PR_CI_QUINT_MBT_MODE == 'off'",
-      QUINT_CADENCE,
     ),
     (
       ci,
