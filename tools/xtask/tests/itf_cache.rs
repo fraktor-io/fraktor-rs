@@ -317,6 +317,21 @@ fn verify_require_full_coverage_enforces_one_to_one_mapping() {
   );
   assert!(String::from_utf8_lossy(&covered.stdout).contains("1:1 coverage 1 target(s)"));
 
+  // Combining `--require-full-coverage` with `--entry` must fail closed so unverified entries can
+  // never satisfy full 1:1 coverage.
+  let filtered_full = xtask_cli()
+    .args(["itf-cache", "verify", "--root"])
+    .arg(root)
+    .args(["--require-full-coverage", "--entry", "demo/init"])
+    .output()
+    .expect("run verify");
+  assert!(!filtered_full.status.success(), "--require-full-coverage with --entry must fail closed");
+  assert!(
+    String::from_utf8_lossy(&filtered_full.stderr).contains("`--require-full-coverage` cannot be combined with `--entry`"),
+    "unexpected stderr: {}",
+    String::from_utf8_lossy(&filtered_full.stderr)
+  );
+
   // Adding an uncovered `job: quint` replay fails closed with `[UNCOVERED_TARGET]`.
   write_file(
     root,

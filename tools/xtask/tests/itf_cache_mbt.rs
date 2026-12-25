@@ -479,9 +479,6 @@ impl Replay {
 }
 
 fn compute_raw_sha256(bytes: &[u8]) -> String {
-  // Use `shasum -a 256` or inline minimal pure SHA-256? Wait: avoid spawning subprocesses by using
-  // pure SHA-256 from std/small helper! Wait: workflow-verify has no sha2 dep; let's compute via
-  // pure 60-line FIPS 180-4 SHA-256 so tests are fast and self-contained.
   sha256_hex(bytes)
 }
 
