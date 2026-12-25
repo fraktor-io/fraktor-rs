@@ -540,7 +540,10 @@
       "tools/lean/product/ConfigLiteral/Proofs.lean#bool_word_documented",
       "tools/lean/product/ConfigMerge/Proofs.lean#decide_total",
       "tools/lean/product/ConfigMerge/Proofs.lean#object_object_merges",
-      "tools/lean/product/ConfigMerge/Proofs.lean#fallback_assoc_on_kinds"
+      "tools/lean/product/ConfigMerge/Proofs.lean#fallback_assoc_on_kinds",
+      "tools/lean/product/ConfigUnits/Proofs.lean#memory_size_narrow_iff_le_u64_max",
+      "tools/lean/product/ConfigUnits/Proofs.lean#fraction_truncates_toward_zero",
+      "tools/lean/product/ConfigUnits/Proofs.lean#negative_duration_rejected"
     ],
     "pbt": [
       "crates/config/kernel/tests/config_kernel_test.rs#valid_json_and_render_round_trip_property",
@@ -561,9 +564,11 @@
       "crates/config/kernel/tests/config_list_test.rs#any_list_getter_agrees_with_its_single_value_getter",
       "crates/config/kernel/tests/config_list_test.rs#any_index_keys_read_back_in_numeric_order",
       "crates/config/kernel/tests/config_merge_test.rs#any_three_configs_merge_associatively",
+      "crates/config/kernel/tests/config_units_test.rs#parse_duration",
+      "crates/config/kernel/tests/config_units_test.rs#parse_memory_size_in_bytes",
       "crates/config/kernel/tests/fuzz_regressions_test.rs#replay_all_fuzz_regressions_on_stable_rust"
     ],
-    "scope": "JSON and HOCON parsing (comments, omitted braces, separators, path keys, duplicate key merging, UTF-8 BOM, unquoted and triple-quoted strings, value concatenation), with_fallback recursive object merging, NestingBudget bounds, owned ConfigPath, leaf entry enumeration, and typed path and list reads with automatic conversions reusing ConfigPath, ConfigLiteral, ConfigConcat, and ConfigMerge (#1006, #1007, #1008, #1009, #1011)."
+    "scope": "JSON and HOCON parsing (comments, omitted braces, separators, path keys, duplicate key merging, UTF-8 BOM, unquoted and triple-quoted strings, value concatenation), with_fallback recursive object merging, NestingBudget bounds, owned ConfigPath, leaf entry enumeration, and typed path, list, duration, and memory-size reads with exact unit arithmetic reusing ConfigPath, ConfigLiteral, ConfigConcat, ConfigMerge, and ConfigUnits (#1006, #1007, #1008, #1009, #1010, #1011)."
   },
   "config-literal-domain": {
     "lean": [
@@ -582,7 +587,10 @@
       "tools/lean/product/ConfigLiteral/Proofs.lean#bool_word_documented",
       "tools/lean/product/ConfigMerge/Proofs.lean#decide_total",
       "tools/lean/product/ConfigMerge/Proofs.lean#object_object_merges",
-      "tools/lean/product/ConfigMerge/Proofs.lean#fallback_assoc_on_kinds"
+      "tools/lean/product/ConfigMerge/Proofs.lean#fallback_assoc_on_kinds",
+      "tools/lean/product/ConfigUnits/Proofs.lean#memory_size_narrow_iff_le_u64_max",
+      "tools/lean/product/ConfigUnits/Proofs.lean#fraction_truncates_toward_zero",
+      "tools/lean/product/ConfigUnits/Proofs.lean#negative_duration_rejected"
     ],
     "scope": "HOCON 1.0 JSON number shapes, string escape decoding with surrogate pairs, keyword prefixes, unquoted string boundaries, field/key-value separators, and boolean words (#1005, #1007, #1008)."
   },
@@ -618,6 +626,25 @@
       "tools/lean/product/ConfigPath/Proofs.lean#nesting_exhaust_err"
     ],
     "scope": "HOCON 1.0 character classification, zero-allocation path expression scanning, and parser nesting budget bounds (#1004)."
+  },
+  "config-units-domain": {
+    "lean": [
+      "tools/lean/product/ConfigUnits/Proofs.lean#memory_size_narrow_iff_le_u64_max",
+      "tools/lean/product/ConfigUnits/Proofs.lean#duration_lookup_documented",
+      "tools/lean/product/ConfigUnits/Proofs.lean#duration_lookup_rejects_uppercase",
+      "tools/lean/product/ConfigUnits/Proofs.lean#memory_lookup_documented",
+      "tools/lean/product/ConfigUnits/Proofs.lean#kibi_is_1024",
+      "tools/lean/product/ConfigUnits/Proofs.lean#kilo_is_1000",
+      "tools/lean/product/ConfigUnits/Proofs.lean#binary_multiplier_pow_1024",
+      "tools/lean/product/ConfigUnits/Proofs.lean#decimal_multiplier_pow_1000",
+      "tools/lean/product/ConfigUnits/Proofs.lean#integer_converts_exactly",
+      "tools/lean/product/ConfigUnits/Proofs.lean#fraction_truncates_toward_zero",
+      "tools/lean/product/ConfigUnits/Proofs.lean#fraction_within_one_unit",
+      "tools/lean/product/ConfigUnits/Proofs.lean#overflow_iff_exceeds_range",
+      "tools/lean/product/ConfigUnits/Proofs.lean#zero_is_zero",
+      "tools/lean/product/ConfigUnits/Proofs.lean#negative_duration_rejected"
+    ],
+    "scope": "HOCON 1.0 duration and memory-size unit lookup, exact decimal arithmetic with truncation toward zero, and u64 narrowing (#1010)."
   },
   "consistent-hashing-routing": {
     "mbt": [

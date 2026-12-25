@@ -8,16 +8,21 @@ use alloc::{
   vec,
   vec::Vec,
 };
-use core::fmt::{Display, Formatter, Result as FmtResult};
+use core::{
+  fmt::{Display, Formatter, Result as FmtResult},
+  time::Duration,
+};
 
 use fraktor_config_domain::{
   literal::{BoolWord, NumberShape},
   text::NestingBudget,
+  units::{DurationUnit, MemorySize},
 };
 
 use crate::{
   config_error::ConfigError,
   parse::parse_hocon_object,
+  unit_query::{to_bytes, to_duration, to_duration_in, to_duration_nanos, to_memory_size},
   value::{indexed_values, parse_lookup_segments, render_path_segments, ConfigObject, ConfigValue, Origin},
 };
 
@@ -140,6 +145,31 @@ impl Config {
     to_double(path, self.lookup_non_null(path)?)
   }
 
+  /// Reads `path` as a non-negative [`Duration`] with exact decimal arithmetic (OD-10, OD-11).
+  pub fn get_duration(&self, path: &str) -> Result<Duration, ConfigError> {
+    to_duration(path, self.lookup_non_null(path)?)
+  }
+
+  /// Reads `path` as a non-negative count of `unit`, truncated toward zero.
+  pub fn get_duration_in(&self, path: &str, unit: DurationUnit) -> Result<u64, ConfigError> {
+    to_duration_in(path, self.lookup_non_null(path)?, unit)
+  }
+
+  /// Reads `path` as a signed nanosecond count (`i128`, OD-10).
+  pub fn get_duration_nanos(&self, path: &str) -> Result<i128, ConfigError> {
+    to_duration_nanos(path, self.lookup_non_null(path)?)
+  }
+
+  /// Reads `path` as an exact `u64` byte count, failing above `u64::MAX`.
+  pub fn get_bytes(&self, path: &str) -> Result<u64, ConfigError> {
+    to_bytes(path, self.lookup_non_null(path)?)
+  }
+
+  /// Reads `path` as an exact `u128` [`MemorySize`] (HOCON analogue: `getMemorySize`).
+  pub fn get_memory_size(&self, path: &str) -> Result<MemorySize, ConfigError> {
+    to_memory_size(path, self.lookup_non_null(path)?)
+  }
+
   /// Reads `path` as a nested sub-[`Config`].
   pub fn get_config(&self, path: &str) -> Result<Self, ConfigError> {
     self.get_object(path).map(Self::from_object)
@@ -181,6 +211,21 @@ impl Config {
   /// Reads `path` as a list of `f64`, converting each element as [`Self::get_double`] does.
   pub fn get_double_list(&self, path: &str) -> Result<Vec<f64>, ConfigError> {
     self.read_list(path, to_double)
+  }
+
+  /// Reads `path` as a list of [`Duration`]s, converting each element as [`Self::get_duration`] does.
+  pub fn get_duration_list(&self, path: &str) -> Result<Vec<Duration>, ConfigError> {
+    self.read_list(path, to_duration)
+  }
+
+  /// Reads `path` as a list of `u64` byte counts, converting each element as [`Self::get_bytes`] does.
+  pub fn get_bytes_list(&self, path: &str) -> Result<Vec<u64>, ConfigError> {
+    self.read_list(path, to_bytes)
+  }
+
+  /// Reads `path` as a list of [`MemorySize`]s, converting each element as [`Self::get_memory_size`] does.
+  pub fn get_memory_size_list(&self, path: &str) -> Result<Vec<MemorySize>, ConfigError> {
+    self.read_list(path, to_memory_size)
   }
 
   /// Reads `path` as a list of objects.
