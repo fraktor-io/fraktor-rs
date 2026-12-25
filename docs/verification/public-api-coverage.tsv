@@ -4897,6 +4897,8 @@ pub fn fraktor_config_kernel::resolve::ResolveOptions::with_max_depth(mut self, 
 pub fn fraktor_config_kernel::resolve::ResolveOptions::with_max_steps(mut self, max_steps: u64) -> Self	config-kernel-resolve
 pub fn fraktor_config_kernel::value::BigInt::as_str(&self) -> &str	stored-value
 pub fn fraktor_config_kernel::value::BigInt::parse(input: &str) -> Option<Self>	config-kernel-json
+pub fn fraktor_config_kernel::value::ConcatPart::gap(&self) -> &str	stored-value
+pub fn fraktor_config_kernel::value::ConcatPart::value(&self) -> &ConfigValue	stored-value
 pub fn fraktor_config_kernel::value::ConfigObject::entries(&self) -> &BTreeMap<String, ConfigValue>	stored-value
 pub fn fraktor_config_kernel::value::ConfigObject::get(&self, key: &str) -> Option<&ConfigValue>	stored-value
 pub fn fraktor_config_kernel::value::ConfigObject::is_empty(&self) -> bool	stored-value
@@ -8286,7 +8288,7 @@ pub fraktor_config_kernel::value::ConfigValue::Null(Origin)	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::Object(ConfigObject)	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::String(String, Origin)	config-kernel-json
 pub fraktor_config_kernel::value::ConfigValue::Unresolved(Unresolved)	config-kernel-resolve
-pub fraktor_config_kernel::value::Unresolved::Concatenation(Vec<ConfigValue>, Origin)	config-kernel-resolve
+pub fraktor_config_kernel::value::Unresolved::Concatenation(Vec<ConcatPart>, Origin)	config-kernel-resolve
 pub fraktor_config_kernel::value::Unresolved::DelayedMerge(Vec<ConfigValue>, Origin)	config-kernel-resolve
 pub fraktor_config_kernel::value::Unresolved::Substitution { path: ConfigPath, optional: bool, origin: Origin }	config-kernel-resolve
 pub fraktor_edge_domain::offline::EdgeOfflinePolicy::DropNewest	edge-offline-policy
@@ -10305,6 +10307,7 @@ pub struct fraktor_config_domain::units::MemoryUnit	config-units-domain
 pub struct fraktor_config_kernel::Config	config-kernel-json
 pub struct fraktor_config_kernel::resolve::ResolveOptions	config-kernel-resolve
 pub struct fraktor_config_kernel::value::BigInt	config-kernel-json
+pub struct fraktor_config_kernel::value::ConcatPart	config-kernel-resolve
 pub struct fraktor_config_kernel::value::ConfigObject	config-kernel-json
 pub struct fraktor_config_kernel::value::ConfigPath	config-kernel-json
 pub struct fraktor_config_kernel::value::FiniteF64	config-kernel-json

@@ -4,7 +4,7 @@
 
 use alloc::vec::Vec;
 
-use crate::value::{ConfigPath, ConfigValue, Origin};
+use crate::value::{ConcatPart, ConfigPath, ConfigValue, Origin};
 
 /// Unresolved expression node preserved in a [`ConfigValue`] tree until [`crate::Config::resolve`]
 /// evaluates it.
@@ -20,7 +20,7 @@ pub enum Unresolved {
     origin: Origin,
   },
   /// Value concatenation containing at least one unresolved part.
-  Concatenation(Vec<ConfigValue>, Origin),
+  Concatenation(Vec<ConcatPart>, Origin),
   /// Merge stack awaiting resolution before merging; the first element wins.
   DelayedMerge(Vec<ConfigValue>, Origin),
 }
@@ -41,7 +41,7 @@ impl PartialEq for Unresolved {
         Self::Substitution { path: a_path, optional: a_opt, .. },
         Self::Substitution { path: b_path, optional: b_opt, .. },
       ) => a_path == b_path && a_opt == b_opt,
-      | (Self::Concatenation(a, _), Self::Concatenation(b, _))
+      | (Self::Concatenation(a, _), Self::Concatenation(b, _)) => a == b,
       | (Self::DelayedMerge(a, _), Self::DelayedMerge(b, _)) => a == b,
       | _ => false,
     }

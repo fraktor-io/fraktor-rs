@@ -11,13 +11,14 @@ use alloc::{
 
 use fraktor_config_domain::{
   concat::{ConcatDecision, ConcatKind, IndexKey},
+  merge::ValueKind,
   resolve::{ExpansionBudget, ExpansionError, ResolveVerdict, VisitError, VisitStack},
 };
 
 use crate::{
   config_error::ConfigError,
   resolve::ResolveOptions,
-  value::{indexed_values, ConfigObject, ConfigPath, ConfigValue, Origin, Unresolved},
+  value::{indexed_values, ConcatPart, ConfigObject, ConfigPath, ConfigValue, Origin, Unresolved},
 };
 
 #[derive(Debug, Clone)]
@@ -72,7 +73,7 @@ impl Resolver<'_> {
         out.insert(key.clone(), resolved);
       }
     }
-    Ok(ConfigObject::new(out, obj.origin().clone()))
+    Ok(obj.with_entries(out))
   }
 
   fn resolve_field(&mut self, path: &ConfigPath, value: &ConfigValue) -> Result<ResolvedSlot, ConfigError> {
@@ -133,7 +134,7 @@ impl Resolver<'_> {
     match unresolved {
       | Unresolved::Substitution { path, optional, origin } => self.eval_substitution(path, *optional, origin),
       | Unresolved::Concatenation(parts, origin) => self.eval_concat(current_path, parts, origin),
-      | Unresolved::DelayedMerge(layers, _) => self.eval_delayed_merge(current_path, layers),
+      | Unresolved::DelayedMerge(layers, origin) => self.eval_delayed_merge(current_path, layers, origin),
     }
   }
 
@@ -200,7 +201,10 @@ impl Resolver<'_> {
       },
       | ResolvedSlot::Value(v) => {
         self.consume_budget(estimate_bytes(&v), 0)?;
-        Ok(ResolvedSlot::Value(v))
+        Ok(ResolvedSlot::Value(match v {
+          | ConfigValue::Object(obj) => ConfigValue::Object(obj.reopened()),
+          | other => other,
+        }))
       },
     }
   }
@@ -259,45 +263,60 @@ impl Resolver<'_> {
   fn eval_concat(
     &mut self,
     current_path: &ConfigPath,
-    parts: &[ConfigValue],
+    parts: &[ConcatPart],
     origin: &Origin,
   ) -> Result<ResolvedSlot, ConfigError> {
-    let mut resolved_parts = Vec::with_capacity(parts.len());
-    let mut has_unresolved = false;
+    let mut slots = Vec::with_capacity(parts.len());
     for part in parts {
-      match self.eval_value(current_path, part)? {
-        | ResolvedSlot::Omitted => {},
-        | ResolvedSlot::Value(v) => {
-          if !v.is_resolved() {
-            has_unresolved = true;
-          }
-          resolved_parts.push(v);
-        },
-      }
+      slots.push((part, self.eval_value(current_path, part.value())?));
     }
-    if resolved_parts.is_empty() {
-      return Ok(ResolvedSlot::Omitted);
-    }
-    if has_unresolved {
+    if slots.iter().any(|(_, slot)| matches!(slot, ResolvedSlot::Value(v) if !v.is_resolved())) {
+      let kept = slots.into_iter().map(|(part, slot)| match slot {
+        | ResolvedSlot::Value(value) => ConcatPart::new(part.gap().to_string(), value),
+        | ResolvedSlot::Omitted => part.clone(),
+      });
       return Ok(ResolvedSlot::Value(ConfigValue::Unresolved(Unresolved::Concatenation(
-        resolved_parts,
+        kept.collect(),
         origin.clone(),
       ))));
     }
-    let mut iter = resolved_parts.into_iter();
-    let Some(mut acc) = iter.next() else {
-      return Ok(ResolvedSlot::Omitted);
-    };
-    for next in iter {
-      acc = self.concat_resolved(current_path, acc, next)?;
+    let mut acc: Option<ConfigValue> = None;
+    let mut gap = String::new();
+    for (part, slot) in slots {
+      gap.push_str(part.gap());
+      let ResolvedSlot::Value(next) = slot else {
+        continue;
+      };
+      acc = Some(match acc {
+        | Some(left) => self.concat_resolved(current_path, left, &gap, next)?,
+        | None => self.join_gap(&gap, next, true)?,
+      });
+      gap.clear();
     }
-    Ok(ResolvedSlot::Value(acc))
+    match acc {
+      | Some(value) => self.join_gap(&gap, value, false).map(ResolvedSlot::Value),
+      | None if gap.is_empty() => Ok(ResolvedSlot::Omitted),
+      | None => Ok(ResolvedSlot::Value(ConfigValue::String(gap, origin.clone()))),
+    }
+  }
+
+  /// Joins the whitespace next to an omitted substitution, which stands for an empty string beside a
+  /// simple value and for an empty list or object beside a list or object.
+  fn join_gap(&mut self, gap: &str, value: ConfigValue, leading: bool) -> Result<ConfigValue, ConfigError> {
+    if gap.is_empty() || matches!(value, ConfigValue::List(..) | ConfigValue::Object(_)) {
+      return Ok(value);
+    }
+    let text = value_to_concat_string(&value);
+    let joined = if leading { [gap, &text].concat() } else { [&text, gap].concat() };
+    self.consume_budget(joined.len() as u64, 0)?;
+    Ok(ConfigValue::String(joined, value.origin().clone()))
   }
 
   fn concat_resolved(
     &mut self,
     current_path: &ConfigPath,
     left: ConfigValue,
+    gap: &str,
     right: ConfigValue,
   ) -> Result<ConfigValue, ConfigError> {
     let left_kind = resolved_concat_kind(&left, &right);
@@ -306,6 +325,7 @@ impl Resolver<'_> {
       | (ConcatDecision::JoinStrings, l, r) => {
         let origin = l.origin().clone();
         let mut text = value_to_concat_string(&l);
+        text.push_str(gap);
         text.push_str(&value_to_concat_string(&r));
         self.consume_budget(text.len() as u64, 0)?;
         Ok(ConfigValue::String(text, origin))
@@ -338,29 +358,29 @@ impl Resolver<'_> {
     &mut self,
     current_path: &ConfigPath,
     layers: &[ConfigValue],
+    origin: &Origin,
   ) -> Result<ResolvedSlot, ConfigError> {
-    let mut acc: Option<ConfigValue> = None;
-    for layer in layers {
-      match self.eval_value(current_path, layer)? {
-        | ResolvedSlot::Omitted => continue,
-        | ResolvedSlot::Value(val) => match acc {
-          | None => {
-            if !matches!(val, ConfigValue::Object(_)) {
-              return Ok(ResolvedSlot::Value(val));
-            }
-            acc = Some(val);
-          },
-          | Some(winner) => {
-            let merged = winner.with_fallback(&val);
-            if !matches!(val, ConfigValue::Object(_)) {
-              return Ok(ResolvedSlot::Value(merged));
-            }
-            acc = Some(merged);
-          },
-        },
+    let mut winner: Option<ConfigValue> = None;
+    for (index, layer) in layers.iter().enumerate() {
+      let ResolvedSlot::Value(value) = self.eval_value(current_path, layer)? else {
+        continue;
+      };
+      if matches!(value, ConfigValue::Unresolved(_)) {
+        let mut kept: Vec<ConfigValue> = winner.into_iter().collect();
+        kept.push(value);
+        kept.extend_from_slice(&layers[index + 1..]);
+        return Ok(ResolvedSlot::Value(ConfigValue::Unresolved(Unresolved::DelayedMerge(kept, origin.clone()))));
       }
+      let merged = match winner {
+        | Some(top) => top.with_fallback(&value),
+        | None => value,
+      };
+      if merged.value_kind() != ValueKind::Object {
+        return Ok(ResolvedSlot::Value(merged));
+      }
+      winner = Some(merged);
     }
-    Ok(acc.map_or(ResolvedSlot::Omitted, ResolvedSlot::Value))
+    Ok(winner.map_or(ResolvedSlot::Omitted, ResolvedSlot::Value))
   }
 
   fn intern_path(&mut self, path: &ConfigPath) -> u32 {
