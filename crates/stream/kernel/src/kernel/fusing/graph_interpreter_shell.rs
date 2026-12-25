@@ -308,13 +308,13 @@ impl GraphInterpreterShell {
         }
       }
     }
-    while spent(interp, handlers) < budget && !interp.async_inputs().is_empty() {
-      let rem = budget - spent(interp, handlers);
-      handlers += interp.run_next_async_input(rem - 1).unwrap_or(0);
-    }
     let rem = budget.saturating_sub(spent(interp, handlers));
     if rem > 0 {
       interp.execute(rem);
+    }
+    while spent(interp, handlers) < budget && !interp.async_inputs().is_empty() {
+      let rem = budget - spent(interp, handlers);
+      handlers += interp.run_next_async_input(rem - 1).unwrap_or(0);
     }
     interp.flush_outputs();
     let total_spent = spent(interp, handlers).min(actor_limit);
