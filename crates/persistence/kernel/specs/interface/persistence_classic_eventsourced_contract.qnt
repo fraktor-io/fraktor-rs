@@ -43,9 +43,18 @@
 //   persistence/src/test/scala/org/apache/pekko/persistence/
 //     PersistentActorSpec.scala, PersistentActorStashingSpec.scala, AtLeastOnceDeliverySpec.scala
 //
-// One action sends a command, or lets the journal answer its oldest write. The mailbox then runs
-// until it is empty, so a write stays pending over the actions between. A restart recovers within
-// the action that caused it, so the messages that recovery stashes are only counted against CAP.
+// A command is sent, or the journal answers its oldest write, when the mailbox is empty. The mailbox
+// then runs until it is empty again, so a write stays pending over the inputs between. A restart
+// recovers within the message that caused it, so the messages that recovery stashes are only counted
+// against CAP.
+//
+// The same handlers of one message are used in two ways. `step`, which is verified, handles one
+// message per action, so the invariant holds between two messages as well. The runs, which are
+// replayed, use `send` and `answerWrite`: an input with all the messages it leads to, because the
+// real actor is observed when its mailbox is empty. `oneMessageAtATimeTest` ties the two together.
+//
+// Every intermediate actor has a name (`val`). Apalache puts the argument of a call wherever the
+// operator uses its parameter, so nested calls would multiply the size of a step at each level.
 //
 // A tick moves the clock by a whole redeliver interval, so every unconfirmed delivery is overdue.
 // Because setDeliverySnapshot starts no timer, what it restores after recovery waits for a timer that
@@ -55,7 +64,7 @@
 // handler calls persist and its write completes before the next command, the count never returns to
 // 0 and the actor stashes every later command. The model follows Pekko here; see
 // `nestedPersistKeepsStashingTest`.
-module persistence_classic_eventsourced {
+module persistence_classic_eventsourced_contract {
   type Mode = ProcessingCommands | PersistingEvents
 
   // A command, or the invocation that waits for its event.
@@ -71,6 +80,8 @@ module persistence_classic_eventsourced {
   type Actor = {
     mode: Mode,
     mailbox: List[Message],
+    // The messages handled since the last input.
+    turns: int,
     internalStash: List[Item],
     userStash: List[Item],
     pending: List[Item],
@@ -120,10 +131,13 @@ module persistence_classic_eventsourced {
     | Send({ id: int, kind: str })
     | AnswerWrite({ accept: bool })
     | Tick
+    | Receive({ id: int, kind: str })
+    | StartAnswer({ accept: bool })
+    | Handle
 
   pure val CAP = 3
   pure val MAX_COMMANDS = 6
-  // More messages than one action can make the actor handle.
+  // More messages than one input can make the actor handle.
   pure val TURNS = 14
   // What a command logs after its defer call, and the event a nested persist writes.
   pure val AFTER_DEFER = 100
@@ -147,6 +161,7 @@ module persistence_classic_eventsourced {
   pure val START: Actor = {
     mode: ProcessingCommands,
     mailbox: [],
+    turns: 0,
     internalStash: [],
     userStash: [],
     pending: [],
@@ -202,12 +217,13 @@ module persistence_classic_eventsourced {
   // 403-521
   pure def enqueue(a: Actor, entry: Item): Actor = {
     val seq = if (entry.durable) a.sequenceNr + 1 else a.sequenceNr
+    val numbered = { ...entry, seq: seq }
     {
       ...a,
       sequenceNr: seq,
-      pending: a.pending.append({ ...entry, seq: seq }),
+      pending: a.pending.append(numbered),
       pendingStashing: if (entry.stashing) a.pendingStashing + 1 else a.pendingStashing,
-      journalBatch: a.journalBatch.append({ ...entry, seq: seq }),
+      journalBatch: a.journalBatch.append(numbered),
     }
   }
 
@@ -291,14 +307,15 @@ module persistence_classic_eventsourced {
     else if (entry.kind == "deliver") deliver(a)
     else if (entry.kind == "confirm") confirm(a)
     else if (entry.kind == "restore") restore(a)
-    else     if (entry.kind == "persist" or entry.kind == "persistFail" or entry.kind == "persistStash")
+    else if (entry.kind == "persist" or entry.kind == "persistFail" or entry.kind == "persistStash")
       enqueue(a, { ...entry, stashing: true, durable: true })
     else if (entry.kind == "persistAsync" or entry.kind == "asyncPersist")
       enqueue(a, { ...entry, stashing: false, durable: true })
-    else if (entry.kind == "defer")
-      note(deferred(a, { ...entry, stashing: true, durable: false }), AFTER_DEFER + entry.id)
-    else if (entry.kind == "deferAsync")
-      note(deferred(a, { ...entry, stashing: false, durable: false }), AFTER_DEFER + entry.id)
+    else if (entry.kind == "defer" or entry.kind == "deferAsync") {
+      val invocation = { ...entry, stashing: entry.kind == "defer", durable: false }
+      val called = deferred(a, invocation)
+      note(called, AFTER_DEFER + entry.id)
+    }
     else if (entry.kind == "stash")
       if (a.released.contains(entry.id)) note(a, entry.id)
       else { ...a, userStash: a.userStash.append(entry), released: a.released.union(Set(entry.id)) }
@@ -313,7 +330,9 @@ module persistence_classic_eventsourced {
 
   // 941-959
   pure def runCommand(a: Actor, entry: Item): Actor = {
-    val flushed = flush(receiveCommand(if (isReply(entry)) a else recordRun(a, entry), entry))
+    val recorded = if (isReply(entry)) a else recordRun(a, entry)
+    val received = receiveCommand(recorded, entry)
+    val flushed = flush(received)
     if (flushed.pendingStashing > 0) { ...flushed, mode: PersistingEvents } else unstash(flushed, false)
   }
 
@@ -321,8 +340,10 @@ module persistence_classic_eventsourced {
     if (entry.kind == "persistStash")
       // 582-588: stash() fails, and the handler logs that.
       note(a, -entry.id)
-    else if (entry.kind == "asyncPersist")
-      enqueue(note(a, entry.id), { ...command(NESTED + entry.id, "persist"), stashing: true, durable: true })
+    else if (entry.kind == "asyncPersist") {
+      val noted = note(a, entry.id)
+      enqueue(noted, { ...command(NESTED + entry.id, "persist"), stashing: true, durable: true })
+    }
     else note(a, entry.id)
 
   // 961-964 and 979-993
@@ -332,7 +353,8 @@ module persistence_classic_eventsourced {
     else {
       val left = if (a.pending[0].stashing) a.pendingStashing - 1 else a.pendingStashing
       val counted = { ...popped, pendingStashing: left }
-      if (left > 0) counted else unstash({ ...counted, mode: ProcessingCommands }, failed)
+      val resumed = { ...counted, mode: ProcessingCommands }
+      if (left > 0) counted else unstash(resumed, failed)
     }
   }
 
@@ -373,23 +395,51 @@ module persistence_classic_eventsourced {
   pure def seen(a: Actor, entry: Item): Actor =
     if (entry.durable and entry.seq > a.lastSequenceNr) { ...a, lastSequenceNr: entry.seq } else a
 
-  pure def handle(a: Actor, message: Message): Actor = match message {
-    | Command(entry) => if (a.mode == PersistingEvents) stashInternally(a, entry) else runCommand(a, entry)
-    | WriteStarted => flush({ ...a, writing: false })
-    | Handled(entry) => {
-        val failed = entry.kind == "persistFail"
-        val done = complete(flush(runHandler(seen(a, entry), entry)), failed)
-        if (failed) restart(done) else done
-      }
-    | Rejected(entry) => {
-        val done = complete(seen(a, entry), false)
-        { ...done, rejected: done.rejected.append(entry.id) }
-      }
+  // 941-959 and 972-977
+  pure def handleCommand(a: Actor, entry: Item): Actor =
+    if (a.mode == PersistingEvents) stashInternally(a, entry) else runCommand(a, entry)
+
+  // 915-922
+  pure def handleWriteStarted(a: Actor): Actor = {
+    val idle = { ...a, writing: false }
+    flush(idle)
   }
 
+  // 881-893 and 906-913
+  pure def handleEvent(a: Actor, entry: Item, failed: bool): Actor = {
+    val numbered = seen(a, entry)
+    val handled = runHandler(numbered, entry)
+    val flushed = flush(handled)
+    complete(flushed, failed)
+  }
+
+  pure def handleFailure(a: Actor, entry: Item): Actor = {
+    val done = handleEvent(a, entry, true)
+    restart(done)
+  }
+
+  // 895-904
+  pure def handleRejected(a: Actor, entry: Item): Actor = {
+    val numbered = seen(a, entry)
+    val done = complete(numbered, false)
+    { ...done, rejected: done.rejected.append(entry.id) }
+  }
+
+  pure def fails(entry: Item): bool = entry.kind == "persistFail"
+
+  pure def handle(a: Actor, message: Message): Actor = match message {
+    | Command(entry) => handleCommand(a, entry)
+    | WriteStarted => handleWriteStarted(a)
+    | Handled(entry) => if (fails(entry)) handleFailure(a, entry) else handleEvent(a, entry, false)
+    | Rejected(entry) => handleRejected(a, entry)
+  }
+
+  // The actor with the first message taken out of its mailbox.
+  pure def taken(a: Actor): Actor = { ...a, mailbox: a.mailbox.tail(), turns: a.turns + 1 }
+
   pure def settle(a: Actor): Actor =
-    range(0, TURNS).foldl(a, (acc, _turn) =>
-      if (acc.mailbox.length() == 0) acc else handle({ ...acc, mailbox: acc.mailbox.tail() }, acc.mailbox[0]))
+    range(0, TURNS).foldl({ ...a, turns: 0 }, (acc, _turn) =>
+      if (acc.mailbox.length() == 0) acc else handle(taken(acc), acc.mailbox[0]))
 
   pure def observe(a: Actor): Obs =
     {
@@ -424,8 +474,8 @@ module persistence_classic_eventsourced {
   action answerWrite(accept: bool): bool = all {
     actor.writes.length() > 0,
     val write = actor.writes[0]
-    val taken = { ...actor, writes: actor.writes.tail() }
-    val after = if (write.stale) taken else settle({ ...taken, mailbox: replies(write.items, accept) })
+    val answered = { ...actor, writes: actor.writes.tail() }
+    val after = if (write.stale) answered else settle({ ...answered, mailbox: replies(write.items, accept) })
     all {
       lastAction' = AnswerWrite({ accept: accept }),
       actor' = after,
@@ -445,12 +495,128 @@ module persistence_classic_eventsourced {
     }
   }
 
+  // One message per action.
+
+  // `obs` is for the replay only, and no invariant reads it.
+  action becomes(after: Actor, input: Action): bool = all {
+    lastAction' = input,
+    actor' = after,
+    obs' = obs,
+  }
+
+  // The command reaches an empty mailbox and is its first message.
+  action receive(kind: str): bool = {
+    val counted = { ...actor, turns: 1 }
+    val entry = command(nextId, kind)
+    val after = handleCommand(counted, entry)
+    all {
+      actor.mailbox.length() == 0,
+      nextId <= MAX_COMMANDS,
+      nextId' = nextId + 1,
+      becomes(after, Receive({ id: nextId, kind: kind })),
+    }
+  }
+
+  // The first message of an answer says that the write is done.
+  action startAnswer(accept: bool): bool = all {
+    actor.mailbox.length() == 0,
+    actor.writes.length() > 0,
+    not(actor.writes[0].stale),
+    nextId' = nextId,
+    val answer = replies(actor.writes[0].items, accept)
+    val answered = { ...actor, writes: actor.writes.tail(), mailbox: answer.tail(), turns: 1 }
+    val after = handleWriteStarted(answered)
+    becomes(after, StartAnswer({ accept: accept })),
+  }
+
+  // Nobody waits for the answer to a write of an earlier incarnation.
+  action ignoreAnswer: bool = all {
+    actor.mailbox.length() == 0,
+    actor.writes.length() > 0,
+    actor.writes[0].stale,
+    nextId' = nextId,
+    val after = { ...actor, writes: actor.writes.tail(), turns: 0 }
+    becomes(after, StartAnswer({ accept: true })),
+  }
+
+  // The messages behind the first one, one action for each kind, which the solver takes one by one.
+  action nextCommand: bool = all {
+    actor.mailbox.length() > 0,
+    nextId' = nextId,
+    val popped = taken(actor)
+    match actor.mailbox[0] {
+      | Command(entry) => {
+          val after = handleCommand(popped, entry)
+          becomes(after, Handle)
+        }
+      | _ => all { false, becomes(actor, Handle) }
+    },
+  }
+
+  action nextWriteStarted: bool = all {
+    actor.mailbox.length() > 0,
+    nextId' = nextId,
+    val popped = taken(actor)
+    match actor.mailbox[0] {
+      | WriteStarted => {
+          val after = handleWriteStarted(popped)
+          becomes(after, Handle)
+        }
+      | _ => all { false, becomes(actor, Handle) }
+    },
+  }
+
+  action nextEvent: bool = all {
+    actor.mailbox.length() > 0,
+    nextId' = nextId,
+    val popped = taken(actor)
+    match actor.mailbox[0] {
+      | Handled(entry) => {
+          val after = handleEvent(popped, entry, false)
+          all { not(fails(entry)), becomes(after, Handle) }
+        }
+      | _ => all { false, becomes(actor, Handle) }
+    },
+  }
+
+  action nextFailure: bool = all {
+    actor.mailbox.length() > 0,
+    nextId' = nextId,
+    val popped = taken(actor)
+    match actor.mailbox[0] {
+      | Handled(entry) => {
+          val after = handleFailure(popped, entry)
+          all { fails(entry), becomes(after, Handle) }
+        }
+      | _ => all { false, becomes(actor, Handle) }
+    },
+  }
+
+  action nextRejected: bool = all {
+    actor.mailbox.length() > 0,
+    nextId' = nextId,
+    val popped = taken(actor)
+    match actor.mailbox[0] {
+      | Rejected(entry) => {
+          val after = handleRejected(popped, entry)
+          becomes(after, Handle)
+        }
+      | _ => all { false, becomes(actor, Handle) }
+    },
+  }
+
   action step = {
     nondet kind = oneOf(KINDS)
     nondet accept = oneOf(Set(true, false))
     any {
-      send(kind),
-      answerWrite(accept),
+      receive(kind),
+      startAnswer(accept),
+      ignoreAnswer,
+      nextCommand,
+      nextWriteStarted,
+      nextEvent,
+      nextFailure,
+      nextRejected,
       tick,
     }
   }
@@ -458,8 +624,19 @@ module persistence_classic_eventsourced {
   pure def increasing(values: List[int]): bool =
     values.indices().forall(i => i == 0 or values[i - 1] < values[i])
 
-  // The internal stash and a restart keep the order in which commands arrived.
-  val commandsRunInArrivalOrder = increasing(actor.firstRuns)
+  // Held back by the actor, and not by the user: neither a deletion reply nor a released command.
+  def isHeld(entry: Item): bool = not(isReply(entry)) and not(actor.released.contains(entry.id))
+
+  // The internal stash and a restart keep the order in which commands arrived: those that have run
+  // come first, then those that the internal stash holds.
+  val commandsRunInArrivalOrder = and {
+    increasing(actor.firstRuns),
+    actor.internalStash.indices().forall(j => isHeld(actor.internalStash[j]) implies and {
+      actor.firstRuns.indices().forall(i => actor.firstRuns[i] < actor.internalStash[j].id),
+      actor.internalStash.indices().forall(i =>
+        (i < j and isHeld(actor.internalStash[i])) implies actor.internalStash[i].id < actor.internalStash[j].id),
+    }),
+  }
 
   // What unstashAll() returns runs before every command that the internal stash holds.
   val unstashedRunFirst = not(actor.overtaken)
@@ -471,11 +648,15 @@ module persistence_classic_eventsourced {
   // The user stash holds commands only, never a journal response.
   val onlyCommandsAreStashed = actor.userStash.indices().forall(i => actor.userStash[i].kind == "stash")
 
-  // The handler of a rejected event never runs.
+  // The handler of a rejected event never runs. A handler logs its id, negated when stash() failed.
   val rejectedHandlersNeverRun = actor.rejected.indices().forall(i =>
-    actor.log.indices().forall(j => actor.log[j] != actor.rejected[i]))
+    actor.log.indices().forall(j => actor.log[j] != actor.rejected[i] and actor.log[j] != -actor.rejected[i]))
 
-  val internalStashIsBounded = actor.internalStash.length() <= CAP
+  val atRest = actor.mailbox.length() == 0
+
+  // While unstashAll() is drained, the user stash in front may exceed the capacity: prepend does not
+  // check it (590-595).
+  val internalStashIsBounded = atRest implies actor.internalStash.length() <= CAP
 
   // The journal is asked to delete all messages, or no more than it was given.
   val deletionsStayInRange =
@@ -488,7 +669,8 @@ module persistence_classic_eventsourced {
   // The timer runs only while something waits for a confirmation.
   val timerNeedsADelivery = actor.redelivering implies actor.unconfirmed.length() > 0
 
-  val settled = actor.mailbox.length() == 0
+  // An input leads to a bounded number of messages, and the runs handle them all.
+  val settled = atRest or actor.turns < TURNS
 
   val invariant = all {
     commandsRunInArrivalOrder,
@@ -502,6 +684,83 @@ module persistence_classic_eventsourced {
     confirmedAreForgotten,
     timerNeedsADelivery,
     settled,
+  }
+
+  // Actors that the verification starts from; see `persistence_classic_eventsourced_starts`. The runs
+  // named `...IsReachedTest` show that the actor gets there from `init`.
+
+  pure def waiting(id: int, kind: str, stashing: bool, durable: bool, seq: int): Item =
+    { id: id, kind: kind, stashing: stashing, durable: durable, seq: seq }
+
+  // The handler of command 2 has run, with a command in each stash and unstashAll() next.
+  pure val BOTH_STASHES: Actor = {
+    ...START,
+    mailbox: [Command(command(3, "unstashAll"))],
+    turns: 2,
+    internalStash: [command(4, "deferAsync")],
+    userStash: [command(1, "stash")],
+    sequenceNr: 1,
+    lastSequenceNr: 1,
+    stored: 1,
+    log: [2],
+    released: Set(1),
+    firstRuns: [1, 2],
+  }
+
+  // A deferred event waits behind a write, so its batch starts and ends without the journal.
+  pure val DEFER_BEHIND_WRITE: Actor = {
+    ...START,
+    mailbox: [
+      Handled(waiting(1, "persistAsync", false, true, 1)),
+      WriteStarted,
+      Handled(waiting(2, "deferAsync", false, false, 1)),
+    ],
+    turns: 1,
+    pending: [waiting(1, "persistAsync", false, true, 1), waiting(2, "deferAsync", false, false, 1)],
+    writing: true,
+    sequenceNr: 1,
+    stored: 1,
+    log: [AFTER_DEFER + 2],
+    firstRuns: [1, 2],
+  }
+
+  // The next handler fails and leaves the write behind it to its successor.
+  pure val WRITE_BEHIND_FAILURE: Actor = {
+    ...START,
+    mode: PersistingEvents,
+    mailbox: [Handled(waiting(2, "persistFail", true, true, 2))],
+    turns: 1,
+    pending: [waiting(2, "persistFail", true, true, 2), waiting(NESTED + 1, "persist", true, true, 3)],
+    pendingStashing: 2,
+    writing: true,
+    writes: [{ stale: false, items: [waiting(NESTED + 1, "persist", true, true, 3)] }],
+    sequenceNr: 3,
+    lastSequenceNr: 1,
+    stored: 3,
+    log: [1],
+    firstRuns: [1, 2],
+  }
+
+  // The next command does not fit into the internal stash.
+  pure val FULL_STASH: Actor = {
+    ...START,
+    mode: PersistingEvents,
+    turns: 1,
+    internalStash: [command(2, "deferAsync"), command(3, "deferAsync"), command(4, "deferAsync")],
+    pending: [waiting(1, "persistStash", true, true, 1)],
+    pendingStashing: 1,
+    writing: true,
+    writes: [{ stale: false, items: [waiting(1, "persistStash", true, true, 1)] }],
+    sequenceNr: 1,
+    stored: 1,
+    firstRuns: [1],
+  }
+
+  action startAt(start: Actor, id: int): bool = all {
+    lastAction' = Init,
+    actor' = start,
+    nextId' = id,
+    obs' = observe(start),
   }
 
   // PersistentActorStashingSpec: the user stash [1, 2] goes in front of the internal stash [5, 6].
@@ -656,4 +915,76 @@ module persistence_classic_eventsourced {
       .then(tick)
       .then(send("deleteLast"))
       .expect(obs.delivered == [1] and obs.unconfirmed == [] and obs.deleted == [1])
+
+  // Message by message the actor ends where `send` and `answerWrite` bring it.
+  run oneMessageAtATimeTest = {
+    val sent = settle({ ...START, mailbox: [Command(command(1, "persistAsync"))] })
+    val both = settle({ ...sent, mailbox: [Command(command(2, "persistFail"))] })
+    val first = settle({ ...both, writes: both.writes.tail(), mailbox: replies(both.writes[0].items, true) })
+    val last = settle({ ...first, writes: first.writes.tail(), mailbox: replies(first.writes[0].items, true) })
+    init
+      .then(receive("persistAsync"))
+      .expect(actor == sent)
+      .then(receive("persistFail"))
+      .expect(actor == both)
+      .then(startAnswer(true))
+      .then(nextEvent)
+      .expect(actor == first)
+      .then(startAnswer(true))
+      .then(nextFailure)
+      .expect(actor == last and actor.restarts == 1)
+  }
+
+  run bothStashesIsReachedTest =
+    init
+      .then(receive("stash"))
+      .then(receive("persist"))
+      .then(receive("unstashAll"))
+      .then(receive("deferAsync"))
+      .then(startAnswer(true))
+      .then(nextEvent)
+      .expect(actor == BOTH_STASHES and nextId == 5)
+
+  run deferBehindWriteIsReachedTest =
+    init
+      .then(receive("persistAsync"))
+      .then(receive("deferAsync"))
+      .then(startAnswer(true))
+      .expect(actor == DEFER_BEHIND_WRITE and nextId == 3)
+
+  run writeBehindFailureIsReachedTest =
+    init
+      .then(receive("asyncPersist"))
+      .then(receive("persistFail"))
+      .then(startAnswer(true))
+      .then(nextEvent)
+      .then(startAnswer(true))
+      .expect(actor == WRITE_BEHIND_FAILURE and nextId == 3)
+
+  run fullStashIsReachedTest =
+    init
+      .then(receive("persistStash"))
+      .then(receive("deferAsync"))
+      .then(receive("deferAsync"))
+      .then(receive("deferAsync"))
+      .expect(actor == FULL_STASH and nextId == 5)
+}
+
+// What `quint verify` checks: the steps of the contract, from its first state and from four later
+// ones. Two steps from there reach every action and each defect of the negative controls. From the
+// first state alone that takes eight steps, more than the solver finishes in its time.
+module persistence_classic_eventsourced_starts {
+  import persistence_classic_eventsourced_contract as contract
+
+  action init = any {
+    contract::init,
+    contract::startAt(contract::BOTH_STASHES, 5),
+    contract::startAt(contract::DEFER_BEHIND_WRITE, 3),
+    contract::startAt(contract::WRITE_BEHIND_FAILURE, 3),
+    contract::startAt(contract::FULL_STASH, 5),
+  }
+
+  action step = contract::step
+
+  val invariant = contract::invariant
 }
