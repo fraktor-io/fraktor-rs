@@ -24,6 +24,8 @@ mod handshake_inbound_outcome;
 mod outbound_dispatch;
 mod remote_association;
 mod routed_handshake_item;
+mod routed_send;
+mod routed_send_outcome;
 mod tick_outcome;
 
 pub use association_registry::AssociationRegistry;
@@ -33,4 +35,6 @@ pub use handshake_inbound_outcome::HandshakeInboundOutcome;
 pub use outbound_dispatch::OutboundDispatch;
 pub use remote_association::RemoteAssociation;
 pub use routed_handshake_item::RoutedHandshakeItem;
+pub use routed_send::RoutedSend;
+pub use routed_send_outcome::RoutedSendOutcome;
 pub use tick_outcome::TickOutcome;

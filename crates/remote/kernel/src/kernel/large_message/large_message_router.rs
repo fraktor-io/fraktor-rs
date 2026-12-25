@@ -21,6 +21,7 @@ use alloc::{
   boxed::Box,
   collections::{BTreeMap, VecDeque},
   string::String,
+  vec,
   vec::Vec,
 };
 
@@ -68,8 +69,6 @@ impl<M> LargeMessageRouter<M> {
   /// Creates a router with Pekko defaults (1 ordinary lane, 256 KiB ordinary / 2 MiB large limits).
   #[must_use]
   pub fn with_defaults() -> Self {
-    let mut ordinary_queues = Vec::with_capacity(1);
-    ordinary_queues.push(VecDeque::new());
     Self {
       priority_destinations: Vec::new(),
       large_destinations: Vec::new(),
@@ -80,7 +79,7 @@ impl<M> LargeMessageRouter<M> {
       cached_queue_index: BTreeMap::new(),
       control_queue: VecDeque::new(),
       large_queue: VecDeque::new(),
-      ordinary_queues,
+      ordinary_queues: vec![VecDeque::new()],
     }
   }
 
