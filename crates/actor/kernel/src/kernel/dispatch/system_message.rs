@@ -17,202 +17,13 @@
 //! The messages between actors that the kernel itself sends.
 
 use alloc::boxed::Box;
-use alloc::string::String;
 use core::fmt;
 
 use fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind;
 
-use crate::kernel::dispatch::CauseOrigin;
-use crate::kernel::dispatch::InitializationWrapper;
-use crate::kernel::{
-  actor::actor_path::ActorPath, actor::actor_ref::ActorRef, actor::supervision::ErrorCause,
-  actor::supervision::FailureKind, sync::Arc,
-};
+use crate::kernel::actor::actor_ref::ActorRef;
 
-/// A failure of one actor, which the `Failed` system message carries to
-/// its parent.
-///
-/// Mirrors `org.apache.pekko.dispatch.sysmsg.Failed`: it keeps what the
-/// parent's decision reads of the child. The number of restarts the child
-/// has already used and the strategy it was started under live in the
-/// parent's table, and the sender of the failed message lives in the
-/// child's cell, so neither rides here.
-use alloc::vec::Vec;
-use core::fmt::Debug;
-use core::fmt::Formatter;
-use core::fmt::Result;
-#[derive(Clone, Debug)]
-pub(crate) struct Failure {
-  /// The child that failed.
-  pub(crate) child: ActorRef,
-  /// The actor where the failure began if supervision has changed the child.
-  pub(crate) original_actor: Option<ActorPath>,
-  /// The kind of the failure.
-  pub(crate) kind: FailureKind,
-  /// The name of the cause the failure is reported under.
-  pub(crate) cause_name: &'static str,
-  /// The message of the failure, or `None` when the failure carries no
-  /// text (Pekko's `getMessage` is `null`).
-  pub(crate) message: Option<String>,
-  /// The name of the type of the value that caused the failure, as
-  /// `core::any::type_name` names it: where Pekko keeps the class of the
-  /// original cause.
-  pub(crate) cause_type: &'static str,
-  /// The value that caused the failure, when the work raised one: where Pekko
-  /// keeps the `Throwable` itself.
-  pub(crate) cause_payload: Option<ErrorCause>,
-  /// The original actor's path when the cause is an initialization exception.
-  pub(crate) initialization_path: Option<Arc<CauseOrigin>>,
-  /// The actor path and cause of a failed restart ([`FailureKind::PostRestart`]).
-  /// The path belongs to the actor whose restart failed, even when escalation
-  /// changes the child that the next supervisor decides for.
-  pub(crate) restart_cause: Option<Box<(ActorPath, RestartCause)>>,
-  /// Whether this failure answers for one of the child's own children
-  /// (its supervisor decider panicked on a child's `Failed`).
-  pub(crate) escalation: bool,
-}
-
-/// What a restart was for, which the `Recreate` system message carries to
-/// the child it restarts.
-///
-/// Mirrors the cause `org.apache.pekko.dispatch.sysmsg.Recreate` carries.
-#[derive(Clone, Debug)]
-pub(crate) struct RestartCause {
-  /// The name of the cause the failure was reported under.
-  pub(crate) cause_name: &'static str,
-  /// The message of the failure.
-  pub(crate) message: CauseMessage,
-  /// The name of the type of the value that caused the failure, as
-  /// `core::any::type_name` names it.
-  pub(crate) cause_type: &'static str,
-  /// The value that caused the failure, carried across the restart the way
-  /// Pekko's `Recreate` carries the `Throwable` it answered.
-  pub(crate) cause_payload: Option<ErrorCause>,
-  /// The actor the cause's wrapper names: the original actor of an
-  /// initialization exception, or the actor whose restart failed for a
-  /// failed restart ([`FailureKind::PostRestart`]).
-  pub(crate) actor_path: Option<Arc<CauseOrigin>>,
-}
-
-impl Failure {
-  /// Returns the original actor of an initialization failure.
-  pub(crate) fn initialization_origin(&self) -> Option<&ActorPath> {
-    self.initialization_path.as_deref().map(CauseOrigin::path)
-  }
-
-  /// Returns the wrapper of an initialization failure.
-  pub(crate) fn initialization_wrapper(&self) -> InitializationWrapper {
-    self.initialization_path.as_deref().map_or(InitializationWrapper::Creation, CauseOrigin::wrapper)
-  }
-}
-
-impl RestartCause {
-  /// Returns the cause of a restart that answers `failure`.
-  ///
-  /// A failure of a restart itself keeps the cause that restart
-  /// answered at the head of the chain its message carries, with that
-  /// cause's own chain after it, so the sequence of failures that led
-  /// to this restart stays traceable from the latest cause.
-  /// Returns the actor the cause's wrapper names, if it names one.
-  pub(crate) fn origin_path(&self) -> Option<&ActorPath> {
-    self.actor_path.as_deref().map(CauseOrigin::path)
-  }
-
-  /// Returns the wrapper of an initialization cause.
-  pub(crate) fn initialization_wrapper(&self) -> InitializationWrapper {
-    self.actor_path.as_deref().map_or(InitializationWrapper::Creation, CauseOrigin::wrapper)
-  }
-
-  pub(crate) fn of(failure: &Failure) -> Self {
-    let mut caused_by = Vec::new();
-    if let Some((_, original)) = failure.restart_cause.as_deref() {
-      caused_by.push(Self {
-        cause_name: original.cause_name,
-        message: CauseMessage::new(original.message.text().map(String::from)),
-        cause_type: original.cause_type,
-        cause_payload: original.cause_payload.clone(),
-        actor_path: original.actor_path.clone(),
-      });
-      caused_by.extend(original.message.caused_by.iter().cloned());
-    }
-    Self {
-      cause_name: failure.cause_name,
-      message: CauseMessage { text: failure.message.clone(), caused_by },
-      cause_type: failure.cause_type,
-      cause_payload: failure.cause_payload.clone(),
-      actor_path: match failure.restart_cause.as_deref() {
-        | Some((path, _)) => Some(Arc::new(CauseOrigin::new(path.clone(), InitializationWrapper::Creation))),
-        | None => failure.initialization_path.clone(),
-      },
-    }
-  }
-}
-
-/// The message of a [`RestartCause`], with the chain of causes the
-/// failure it reports wraps.
-///
-/// Mirrors the cause chain of the `Throwable` a Pekko `Recreate`
-/// carries: the text is the failure's own message, and the chain holds
-/// the causes that failure itself answered, nearest first, each with
-/// its own name, type and message, so a failure of a restart keeps the
-/// failures before it traceable in order. A cause that answers no
-/// earlier failure carries an empty chain, and its `Debug` text is the
-/// message alone, as a plain message prints.
-#[derive(Clone)]
-pub(crate) struct CauseMessage {
-  /// The failure's own message, or `None` when it has none.
-  text: Option<String>,
-  /// The causes the reported failure wraps, nearest first.
-  caused_by: Vec<RestartCause>,
-}
-
-impl CauseMessage {
-  /// Returns a message with no chain.
-  pub(crate) fn new(text: Option<String>) -> Self {
-    Self { text, caused_by: Vec::new() }
-  }
-
-  /// Returns the failure's own message, or `None` when it has none.
-  pub(crate) fn text(&self) -> Option<&str> {
-    self.text.as_deref()
-  }
-
-  /// Returns the causes the reported failure wraps, nearest first.
-  pub(crate) fn caused_by(&self) -> &[RestartCause] {
-    &self.caused_by
-  }
-}
-
-impl From<&str> for CauseMessage {
-  fn from(text: &str) -> Self {
-    Self::new(Some(text.into()))
-  }
-}
-
-impl From<String> for CauseMessage {
-  fn from(text: String) -> Self {
-    Self::new(Some(text))
-  }
-}
-
-impl PartialEq<&str> for CauseMessage {
-  fn eq(&self, other: &&str) -> bool {
-    self.text.as_deref() == Some(*other)
-  }
-}
-
-impl Debug for CauseMessage {
-  fn fmt(&self, f: &mut Formatter<'_>) -> Result {
-    match &self.text {
-      | Some(text) => write!(f, "{text:?}")?,
-      | None => f.write_str("null")?,
-    }
-    if !self.caused_by.is_empty() {
-      write!(f, " (caused by {:?})", self.caused_by)?;
-    }
-    Ok(())
-  }
-}
+use super::{Failure, RestartCause};
 
 /// A message that drives the life of an actor rather than its behaviour.
 ///
@@ -223,7 +34,7 @@ impl Debug for CauseMessage {
 /// the dead letter rules: a suppressed kind as a `SuppressedDeadLetter`, and
 /// every other kind as a `DeadLetter`.
 #[derive(Clone, Debug)]
-pub(crate) enum SystemMessage {
+pub enum SystemMessage {
   /// Start the actor (Pekko's `Create`).
   Create,
   /// Suspend the actor, and pass the suspend on to its children (Pekko's
@@ -248,7 +59,13 @@ pub(crate) enum SystemMessage {
   /// The failure is boxed because the message is a value a mailbox returns
   /// when it is closed, and the failure itself is much larger than the other
   /// kinds (a child, a message, and the cause it carries).
-  Failed(Box<Failure>),
+  Failed {
+    /// What the parent decides on: the child and the cause.
+    failure: Box<Failure>,
+    /// The uid of the child that failed. The parent drops the failure of
+    /// another incarnation (`dungeon/FaultHandling.scala:313-320`).
+    uid: i32,
+  },
   /// Stop the actor (Pekko's `Terminate`).
   Terminate,
   /// Ask the parent to take on a child (Pekko's `Supervise`): to point one
@@ -258,6 +75,9 @@ pub(crate) enum SystemMessage {
   Supervise {
     /// The child the parent takes on.
     child: ActorRef,
+    /// Whether the parent has to point the child
+    /// (`RepointableActorRef.scala:100`, `ActorCell.scala:730-733`).
+    is_async: bool,
   },
   /// Register `watcher` as a watcher of `watchee` (Pekko's `Watch`).
   Watch {
@@ -288,6 +108,13 @@ pub(crate) enum SystemMessage {
 }
 
 impl SystemMessage {
+  /// Returns the message that tells a parent of `failure`, for the present
+  /// incarnation of its child (`dungeon/FaultHandling.scala:233`).
+  pub fn failed(failure: Box<Failure>) -> Self {
+    let uid = failure.child().uid();
+    Self::Failed { failure, uid }
+  }
+
   /// Classifies this system message for closed-mailbox routing decisions.
   pub(crate) const fn closed_kind(&self) -> ClosedSystemMessageKind {
     match self {
@@ -295,7 +122,7 @@ impl SystemMessage {
       | Self::Suspend => ClosedSystemMessageKind::Suspend,
       | Self::Resume { .. } => ClosedSystemMessageKind::Resume,
       | Self::Recreate { .. } => ClosedSystemMessageKind::Recreate,
-      | Self::Failed(_) => ClosedSystemMessageKind::Failed,
+      | Self::Failed { .. } => ClosedSystemMessageKind::Failed,
       | Self::Terminate => ClosedSystemMessageKind::Terminate,
       | Self::Supervise { .. } => ClosedSystemMessageKind::Supervise,
       | Self::Watch { .. } => ClosedSystemMessageKind::Watch,
@@ -319,7 +146,7 @@ impl SystemMessage {
       | Self::Suspend => concat!(module_path!(), "::Suspend"),
       | Self::Resume { .. } => concat!(module_path!(), "::Resume"),
       | Self::Recreate { .. } => concat!(module_path!(), "::Recreate"),
-      | Self::Failed(_) => concat!(module_path!(), "::Failed"),
+      | Self::Failed { .. } => concat!(module_path!(), "::Failed"),
       | Self::Terminate => concat!(module_path!(), "::Terminate"),
       | Self::Supervise { .. } => concat!(module_path!(), "::Supervise"),
       | Self::Watch { .. } => concat!(module_path!(), "::Watch"),
@@ -339,13 +166,13 @@ impl fmt::Display for SystemMessage {
       | Self::Resume { cause: None } => formatter.write_str("Resume(null)"),
       | Self::Resume { cause: Some(cause) } => write!(formatter, "Resume({cause})"),
       | Self::Recreate { cause } => write!(formatter, "Recreate({cause})"),
-      | Self::Failed(failure) => {
+      | Self::Failed { failure, uid } => {
         write!(formatter, "Failed({},", failure.child)?;
         fmt_cause(formatter, failure.cause_name, failure.message.as_deref())?;
-        write!(formatter, ",{})", failure.child.uid())
+        write!(formatter, ",{uid})")
       },
       | Self::Terminate => formatter.write_str("Terminate()"),
-      | Self::Supervise { child } => write!(formatter, "Supervise({child},true)"),
+      | Self::Supervise { child, is_async } => write!(formatter, "Supervise({child},{is_async})"),
       | Self::Watch { watchee, watcher } => write!(formatter, "Watch({watchee},{watcher})"),
       | Self::Unwatch { watchee, watcher } => write!(formatter, "Unwatch({watchee},{watcher})"),
       | Self::DeathWatchNotification { actor, existence_confirmed, address_terminated } => {
@@ -355,15 +182,9 @@ impl fmt::Display for SystemMessage {
   }
 }
 
-impl fmt::Display for RestartCause {
-  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    fmt_cause(formatter, self.cause_name, self.message.text())
-  }
-}
-
 /// Writes a cause as Java's `Throwable.toString` does: the name alone when
 /// the message is `null`, and `name: message` otherwise.
-fn fmt_cause(formatter: &mut fmt::Formatter<'_>, name: &str, message: Option<&str>) -> fmt::Result {
+pub(super) fn fmt_cause(formatter: &mut fmt::Formatter<'_>, name: &str, message: Option<&str>) -> fmt::Result {
   match message {
     | Some(message) => write!(formatter, "{name}: {message}"),
     | None => formatter.write_str(name),

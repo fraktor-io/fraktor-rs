@@ -18,6 +18,8 @@
 //! delivered.
 
 use super::ActorSelection;
+use super::ActorSelectionMessage;
+use super::SelectionPathElement;
 use alloc::string::String;
 use alloc::string::ToString;
 use alloc::vec::Vec;
@@ -38,53 +40,17 @@ use crate::kernel::executor::BoundaryGate;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::Weak;
-use crate::kernel::text::glob::GlobPattern;
 
 #[cfg(test)]
 #[path = "actor_selection_impl_test.rs"]
 mod tests;
-/// One compiled path element in an [`ActorSelection`].
-///
-/// Mirrors `org.apache.pekko.actor.SelectionPathElement` (`SelectParent`,
-/// `SelectChildName`, `SelectChildPattern`).
-#[derive(Clone)]
-pub(crate) enum SelectionPathElement {
-  Parent,
-  ChildName(String),
-  ChildPattern { raw: String, pattern: Arc<GlobPattern> },
-}
-
-impl SelectionPathElement {
-  fn as_str(&self) -> &str {
-    match self {
-      | Self::Parent => "..",
-      | Self::ChildName(name) => name.as_str(),
-      | Self::ChildPattern { raw, .. } => raw.as_str(),
-    }
-  }
-}
-
 /// The name under the root guardian of the container of temporary actors.
 ///
 /// Mirrors `LocalActorRefProvider.tempNode` (`ActorRefProvider.scala:437`).
 const TEMP_CONTAINER: &str = "temp";
 
 fn parse_elements(path: &ActorPath) -> Vec<SelectionPathElement> {
-  path
-    .elements()
-    .into_iter()
-    .filter(|element| !element.is_empty())
-    .map(|element| {
-      if element.contains('?') || element.contains('*') {
-        let pattern = Arc::new(GlobPattern::new(&element));
-        SelectionPathElement::ChildPattern { raw: element, pattern }
-      } else if element == ".." {
-        SelectionPathElement::Parent
-      } else {
-        SelectionPathElement::ChildName(element)
-      }
-    })
-    .collect()
+  path.elements().into_iter().filter(|element| !element.is_empty()).map(SelectionPathElement::parse).collect()
 }
 
 /// Splits a `name#uid` element into the name and the uid it asks for, an
@@ -117,44 +83,6 @@ fn build_empty_path(anchor_path: &ActorPath, elements: &[SelectionPathElement]) 
     let name = element.as_str().split('#').next().unwrap_or_default();
     acc.with_child(name)
   })
-}
-
-/// The envelope a selection posts to its shard when a path cannot be resolved
-/// directly on the sender's thread.
-///
-/// Mirrors `org.apache.pekko.actor.ActorSelectionMessage`: carries the anchor
-/// path, remaining selection elements, payload, sender, and whether a prior
-/// wildcard branch fanned out to multiple children.
-#[derive(Clone)]
-pub(crate) struct ActorSelectionMessage {
-  anchor_path: ActorPath,
-  elements: Vec<SelectionPathElement>,
-  message: Message,
-  sender: ActorRef,
-  wildcard_fan_out: bool,
-}
-
-impl ActorSelectionMessage {
-  /// Returns the unresolved path for the empty reference.
-  pub(crate) fn unresolved_path(&self) -> ActorPath {
-    build_empty_path(&self.anchor_path, &self.elements)
-  }
-
-  /// Returns the message the delivery hands on.
-  pub(crate) fn message(&self) -> &Message {
-    &self.message
-  }
-
-  /// Returns the actor that sent the message.
-  pub(crate) fn sender(&self) -> &ActorRef {
-    &self.sender
-  }
-
-  /// Returns whether this selection has already fanned out across multiple
-  /// wildcard branches.
-  pub(crate) fn wildcard_fan_out(&self) -> bool {
-    self.wildcard_fan_out
-  }
 }
 
 pub(super) struct ActorSelectionInner {
@@ -270,7 +198,7 @@ impl ActorSelection {
       return;
     }
     if self.anchor().is_empty_local() && !self.anchor().is_dead_letters() {
-      self.post_unresolved(self.anchor().path(), Vec::new(), message, sender, false);
+      self.post_unresolved(&self.anchor().path(), &[], message, sender);
       return;
     }
     if !self.anchor().has_cell() {
@@ -279,10 +207,20 @@ impl ActorSelection {
     }
     let Some(actors) = self.inner.actors.upgrade() else {
       let root_path = ActorPath::from_root(self.inner.path.root().clone());
-      self.post_unresolved(root_path, self.inner.elements.clone(), message, sender, false);
+      self.post_unresolved(&root_path, &self.inner.elements, message, sender);
       return;
     };
     self.deliver_selection(&actors, self.anchor().clone(), &self.inner.elements, message, sender, false);
+  }
+
+  /// Goes on from this selection's anchor with a selection that arrived there
+  /// as a message.
+  ///
+  /// Mirrors the call of `ActorSelection.deliverSelection` in
+  /// `ActorCell.receiveSelection` (`ActorCell.scala:606-607`).
+  pub(crate) fn resume(&self, actors: &ActorTree, selection: &ActorSelectionMessage, sender: ActorRef) {
+    let (elements, message) = (selection.elements(), selection.message().clone());
+    self.deliver_selection(actors, self.anchor().clone(), elements, message, sender, selection.wildcard_fan_out());
   }
 
   fn deliver_selection(
@@ -310,7 +248,7 @@ impl ActorSelection {
         | SelectionPathElement::Parent => {
           let Some(parent) = current.parent_if_live() else {
             if !wildcard_fan_out {
-              self.post_unresolved(anchor.path(), elements.to_vec(), message, sender, false);
+              self.post_unresolved(&anchor.path(), elements, message, sender);
             }
             return;
           };
@@ -328,7 +266,7 @@ impl ActorSelection {
           let (name, uid) = split_name_and_uid(element);
           let Some(child) = current.get_single_child(name, uid) else {
             if !wildcard_fan_out {
-              self.post_unresolved(anchor.path(), elements.to_vec(), message, sender, false);
+              self.post_unresolved(&anchor.path(), elements, message, sender);
             }
             return;
           };
@@ -338,12 +276,12 @@ impl ActorSelection {
           }
           current = child;
         },
-        | SelectionPathElement::ChildPattern { pattern, .. } => {
+        | SelectionPathElement::ChildPattern(pattern) => {
           let matching: Vec<ActorRef> =
             current.current_children().into_iter().filter(|child| pattern.matches(child.path().name())).collect();
           if matching.is_empty() {
             if !wildcard_fan_out {
-              self.post_unresolved(anchor.path(), elements.to_vec(), message, sender, false);
+              self.post_unresolved(&anchor.path(), elements, message, sender);
             }
             return;
           }
@@ -386,7 +324,7 @@ impl ActorSelection {
     };
     let child = match head {
       | SelectionPathElement::ChildName(name) => actors.temp_actor(name),
-      | SelectionPathElement::Parent | SelectionPathElement::ChildPattern { .. } => None,
+      | SelectionPathElement::Parent | SelectionPathElement::ChildPattern(_) => None,
     };
     match child {
       | Some(child) if elements.len() == 1 => child.send_message(message, sender),
@@ -394,11 +332,9 @@ impl ActorSelection {
       | _ => {
         // The container tells the empty reference the message itself and not
         // the selection (`ActorRef.scala:761-769`).
-        let (anchor_path, elements) = (root.path().with_child(TEMP_CONTAINER), elements.to_vec());
-        let selection = ActorSelectionMessage { anchor_path, elements, message, sender, wildcard_fan_out };
         if let Some(tables) = self.inner.gate.system_tables() {
-          let empty = tables.empty_ref(selection.unresolved_path());
-          empty.send_message(selection.message, selection.sender);
+          let empty = tables.empty_ref(build_empty_path(&root.path().with_child(TEMP_CONTAINER), elements));
+          empty.send_message(message, sender);
         }
       },
     }
@@ -419,13 +355,7 @@ impl ActorSelection {
     sender: ActorRef,
     wildcard_fan_out: bool,
   ) {
-    let selection = ActorSelectionMessage {
-      anchor_path: target.path(),
-      elements: remaining.to_vec(),
-      message,
-      sender: sender.clone(),
-      wildcard_fan_out,
-    };
+    let selection = ActorSelectionMessage::new(message, remaining.to_vec(), wildcard_fan_out);
     target.send_message(Message::new(selection), sender);
   }
 
@@ -440,19 +370,17 @@ impl ActorSelection {
   /// waiting on a thread-pool system that nothing drives (#1748, #2395).
   fn post_unresolved(
     &self,
-    anchor_path: ActorPath,
-    elements: Vec<SelectionPathElement>,
+    anchor_path: &ActorPath,
+    elements: &[SelectionPathElement],
     message: Message,
     sender: ActorRef,
-    wildcard_fan_out: bool,
   ) {
     if let Some(identify) = message.downcast_ref::<Identify>() {
       DeadLettersShared::reply_identity(identify, &sender, &self.inner.carrier);
       return;
     }
-    let selection = ActorSelectionMessage { anchor_path, elements, message, sender, wildcard_fan_out };
     if let Some(tables) = self.inner.gate.system_tables() {
-      tables.deliver_selection(selection);
+      tables.route_unresolved_selection(build_empty_path(anchor_path, elements), message, sender);
     }
   }
 }

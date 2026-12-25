@@ -22,7 +22,10 @@
 
 //! The `pekko.actor.debug` settings and the debug events they turn on for [`SharedTables`].
 
-use alloc::{format, string::String};
+use alloc::{
+  format,
+  string::{String, ToString},
+};
 
 use super::super::{
   executor_value::{SharedTables, ACTOR_LOG_CLASS},
@@ -30,8 +33,8 @@ use super::super::{
 };
 use crate::kernel::{
   actor::{
-    actor_ref::ActorRef, actor_system::configuration::DebugSettings, logging::Debug, Identify, Kill, PoisonPill,
-    Terminated,
+    actor_ref::ActorRef, actor_selection::ActorSelectionMessage, actor_system::configuration::DebugSettings,
+    logging::Debug, Identify, Kill, PoisonPill, Terminated,
   },
   message::Message,
 };
@@ -97,10 +100,6 @@ impl SharedTables {
 
   /// Returns the text of a message the cell receives itself rather than the
   /// behaviour.
-  ///
-  /// No cell receives an `ActorSelectionMessage`: a selection is resolved
-  /// along the tree to its targets, as Pekko's `deliverSelection` does for
-  /// local actors, and an unresolved one goes to the system's carrier.
   fn auto_receive_text(message: &Message) -> String {
     if message.is::<PoisonPill>() {
       String::from("PoisonPill")
@@ -110,6 +109,8 @@ impl SharedTables {
       format!("Identify({})", identify.message_id().display_text())
     } else if let Some(terminated) = message.downcast_ref::<Terminated>() {
       format!("Terminated({})", terminated.target())
+    } else if let Some(selection) = message.downcast_ref::<ActorSelectionMessage>() {
+      selection.to_string()
     } else {
       message.display_text()
     }

@@ -551,14 +551,14 @@ impl SharedTables {
     // dead letter it is upstream.
     let is_told = |parent: &&ActorRef| self.is_debug_lifecycle() || parent.mailbox_is_closed();
     if let Some(parent) = parent.filter(|parent| parent.mailbox_endpoint().is_some()).filter(is_told) {
-      self.send_system(parent, SystemMessage::Supervise { child: self_ref.clone() });
+      self.send_system(parent, SystemMessage::Supervise { child: self_ref.clone(), is_async: false });
     }
   }
 
   /// Asks the parent of an actor to start it (`RepointableActorRef.scala:95-104`).
   fn ask_to_supervise(&self, parent: Option<&ActorRef>, child: &ActorRef) {
     if let Some(parent) = parent {
-      self.send_system(parent, SystemMessage::Supervise { child: child.clone() });
+      self.send_system(parent, SystemMessage::Supervise { child: child.clone(), is_async: true });
     }
   }
 

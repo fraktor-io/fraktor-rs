@@ -81,7 +81,7 @@ fn kind_of(message: &SystemMessage) -> Kind {
     | SystemMessage::Suspend => Kind::Suspend,
     | SystemMessage::Resume { .. } => Kind::Resume,
     | SystemMessage::Recreate { .. } => Kind::Recreate,
-    | SystemMessage::Failed(_) => Kind::Failed,
+    | SystemMessage::Failed { .. } => Kind::Failed,
     | SystemMessage::Terminate => Kind::Terminate,
     | SystemMessage::Supervise { .. } => Kind::Supervise,
     | SystemMessage::Watch { .. } => Kind::Watch,

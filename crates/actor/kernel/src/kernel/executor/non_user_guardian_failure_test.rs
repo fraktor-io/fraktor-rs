@@ -112,7 +112,7 @@ fn non_user_guardian_failure_system_then_root_leaves_the_termination_open() {
 
   executor.send_system_message(
     &executor.root_guardian,
-    SystemMessage::Failed(failure(&executor.system_guardian, "system first", None)),
+    SystemMessage::failed(failure(&executor.system_guardian, "system first", None)),
   );
   // Process `/` handling `/system`'s failure before `/system` finishes stopping.
   let root_turn = ManualExecutor::pop(&executor.manual).expect("/ has a Failed run queued");
@@ -124,11 +124,11 @@ fn non_user_guardian_failure_system_then_root_leaves_the_termination_open() {
 
   let mut root_failure = failure(&executor.root_guardian, "root cause", None);
   root_failure.original_actor = Some(root_child.path());
-  executor.send_system_message(&executor.root_guardian_parent, SystemMessage::Failed(root_failure));
+  executor.send_system_message(&executor.root_guardian_parent, SystemMessage::failed(root_failure));
   assert!(executor.bubble_walker.has_failed());
   executor.send_system_message(
     &executor.root_guardian_parent,
-    SystemMessage::Failed(failure(&executor.root_guardian, "too late", None)),
+    SystemMessage::failed(failure(&executor.root_guardian, "too late", None)),
   );
   drain_shutdown(&executor);
   let late = executor.termination_future();
@@ -157,13 +157,13 @@ fn assert_reentry_is_claimed(under_system: bool) {
   let trace = Arc::new(ProviderTrace {
     on_first: Some(Box::new(move || {
       let tables = shared.upgrade().unwrap();
-      tables.send_system_message(&nested_parent, SystemMessage::Failed(failure(&nested_child, "reentry", None)));
+      tables.send_system_message(&nested_parent, SystemMessage::failed(failure(&nested_child, "reentry", None)));
     })),
     ..ProviderTrace::default()
   });
   executor.set_event_sink(trace.clone());
 
-  executor.send_system_message(&parent, SystemMessage::Failed(failure(&failed_child, "selected", None)));
+  executor.send_system_message(&parent, SystemMessage::failed(failure(&failed_child, "selected", None)));
   drain_shutdown(&executor);
   assert_eq!(trace.messages.lock().unwrap().len(), 1, "the upper failure was already claimed before publishing");
   assert_eq!(executor.termination_future().is_completed(), under_system);
@@ -197,13 +197,13 @@ fn non_user_guardian_failure_root_blocks_a_second_thread_during_notification() {
   let thread = thread::spawn(move || {
     selected.send_system_message(
       &selected.root_guardian_parent,
-      SystemMessage::Failed(failure(&selected.root_guardian, "first root", None)),
+      SystemMessage::failed(failure(&selected.root_guardian, "first root", None)),
     );
   });
   receipt.recv_timeout(dilated(Duration::from_secs(10))).unwrap();
   executor.send_system_message(
     &executor.root_guardian_parent,
-    SystemMessage::Failed(failure(&executor.root_guardian, "second root", None)),
+    SystemMessage::failed(failure(&executor.root_guardian, "second root", None)),
   );
   release.send(()).unwrap();
   thread.join().unwrap();
@@ -251,7 +251,7 @@ fn non_user_guardian_failure_root_post_restart_retains_its_origin_and_value() {
   restart_failed.cause_name = POST_RESTART_CAUSE;
   restart_failed.restart_cause = Some(Box::new((origin.clone(), RestartCause::of(&original))));
 
-  executor.send_system_message(&executor.root_guardian_parent, SystemMessage::Failed(restart_failed));
+  executor.send_system_message(&executor.root_guardian_parent, SystemMessage::failed(restart_failed));
   drain_shutdown(&executor);
   let errors = errors.lock().unwrap();
   let provider = errors.iter().find(|error| error.log_source() == "LocalActorRefProvider").unwrap();
@@ -279,7 +279,7 @@ fn non_user_guardian_failure_after_the_end_of_the_root_changes_nothing() {
 
   executor.send_system_message(
     &executor.root_guardian_parent,
-    SystemMessage::Failed(failure(&executor.root_guardian, "after the end", None)),
+    SystemMessage::failed(failure(&executor.root_guardian, "after the end", None)),
   );
   assert!(!executor.bubble_walker.has_failed() && trace.messages.lock().unwrap().is_empty());
   drain_shutdown(&executor);
@@ -300,7 +300,7 @@ fn non_user_guardian_failure_before_a_close_by_force_leaves_the_termination_open
     if root_fails {
       executor.send_system_message(
         &executor.root_guardian_parent,
-        SystemMessage::Failed(failure(&executor.root_guardian, "before the close", None)),
+        SystemMessage::failed(failure(&executor.root_guardian, "before the close", None)),
       );
       executor.force_release();
     } else {

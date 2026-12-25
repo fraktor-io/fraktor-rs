@@ -122,7 +122,7 @@ impl BubbleWalker {
       return;
     };
     match (action, message) {
-      | (BubbleWalkerAction::StopRoot, SystemMessage::Failed(failure)) => {
+      | (BubbleWalkerAction::StopRoot, SystemMessage::Failed { failure, .. }) => {
         system.publish_failure_event(Self::failure_of_the_root(&failure));
         system.stop(&failure.child);
       },

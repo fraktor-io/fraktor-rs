@@ -15,6 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 use alloc::string::String;
+use alloc::vec::Vec;
 
 use fraktor_actor_kernel_domain::actor::Address;
 
@@ -25,6 +26,7 @@ use crate::kernel::{
   actor::{
     actor_path::{ActorPath, RootActorPath},
     actor_ref::next_actor_ref,
+    actor_selection::ActorSelectionMessage,
     timer::{InfluenceReceiveTimeoutTimerMsg, NotInfluenceReceiveTimeoutTimerMsg, TimerMsgHeader, TimerOwnerId},
     Identify, Kill, PoisonPill, Terminated,
   },
@@ -42,6 +44,8 @@ fn the_cell_handles_what_pekko_auto_receives() {
   assert_eq!(MessageKind::of(&Message::new(Kill)), MessageKind::AutoReceived);
   assert_eq!(MessageKind::of(&Message::new(Identify::new(7_i32))), MessageKind::AutoReceived);
   assert_eq!(MessageKind::of(&Message::new(terminated)), MessageKind::AutoReceived);
+  let selection = ActorSelectionMessage::new(Message::new("text"), Vec::new(), false);
+  assert_eq!(MessageKind::of(&Message::new(selection)), MessageKind::AutoReceived);
 }
 
 #[test]
