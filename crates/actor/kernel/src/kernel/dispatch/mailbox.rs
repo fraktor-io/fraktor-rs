@@ -645,11 +645,18 @@ impl<C: MailboxCell> Mailbox<C> {
     if let Some(executor) = &executor {
       // The notice is taken off the count by whoever comes second here: this
       // sender, or `leave_notices`.
-      if pushed.is_err() || self.notices.fetch_add(1, Ordering::AcqRel) & NOTICES_LEFT != 0 {
+      if pushed.is_err() || self.count_notice() & NOTICES_LEFT != 0 {
         executor.dec_pending_dwms();
       }
     }
     pushed
+  }
+
+  /// Counts a death notice and returns the value before. The count stops below
+  /// [`NOTICES_LEFT`], which a long-lived actor could reach on a 32-bit target.
+  fn count_notice(&self) -> usize {
+    let count = |notices: usize| (notices < NOTICES_LEFT - 1).then(|| notices + 1);
+    self.notices.fetch_update(Ordering::AcqRel, Ordering::Acquire, count).unwrap_or_else(|notices| notices)
   }
 
   /// Lets the end of the system wait no more for the death notices of an actor
