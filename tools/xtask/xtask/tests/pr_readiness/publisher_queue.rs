@@ -9,7 +9,18 @@
 //! write of the push run while another process reads and writes. If a slow machine holds it longer,
 //! the writer gives the write up and the replay fails with `State invariant failed` at a later
 //! step.
-use std::{cell::RefCell, collections::BTreeMap, fs, process::Child, rc::Rc, thread, time::Duration};
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
+use std::{
+  cell::RefCell,
+  collections::BTreeMap,
+  fs,
+  io,
+  process::Child,
+  rc::Rc,
+  thread,
+  time::{Duration, Instant},
+};
 
 use quint_connect::{
   runner::{run_test, Config, TestConfig},
@@ -128,20 +139,59 @@ enum Reads {
 
 /// One real sweep, stopped at its next write or its next listing.
 struct Process {
-  child: Child,
-  run:   Run,
-  taken: usize,
+  child:  Child,
+  run:    Run,
+  taken:  usize,
+  exited: bool,
+}
+
+#[cfg(unix)]
+fn wait_for_group_exit(pgid: libc::pid_t) {
+  let deadline = Instant::now() + Duration::from_secs(5);
+  loop {
+    let rc = unsafe { libc::kill(-pgid, 0) };
+    if rc != 0 && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH) {
+      return;
+    }
+    unsafe {
+      libc::kill(-pgid, libc::SIGKILL);
+    }
+    if Instant::now() >= deadline {
+      return;
+    }
+    thread::sleep(Duration::from_millis(2));
+  }
 }
 
 impl Drop for Process {
   fn drop(&mut self) {
-    // The process has normally exited. A replay that diverged leaves a held one.
-    drop(self.child.kill());
-    drop(self.child.wait());
+    // The process has normally exited. A replay that diverged leaves a held one along with its
+    // `mock-gh` child. Kill and reap the whole process group before `self.run` removes the
+    // temporary directory (#2821).
+    if !self.exited {
+      #[cfg(unix)]
+      let pgid = self.child.id() as libc::pid_t;
+      #[cfg(unix)]
+      unsafe {
+        libc::kill(-pgid, libc::SIGKILL);
+      }
+      drop(self.child.kill());
+      drop(self.child.wait());
+      #[cfg(unix)]
+      wait_for_group_exit(pgid);
+    }
   }
 }
 
 impl Process {
+  fn spawn(publisher: &Publisher, run: Run, event: &str) -> Self {
+    let mut command = run.command(publisher.command, event, json!({"action":"completed"}));
+    #[cfg(unix)]
+    command.process_group(0);
+    let child = command.spawn().unwrap();
+    Self { child, run, taken: 0, exited: false }
+  }
+
   fn hold(run: &Run, kind: &str) {
     fs::write(run.0.join("hold-next"), kind).unwrap();
     fs::rename(run.0.join("hold-next"), run.0.join("hold")).unwrap();
@@ -158,6 +208,7 @@ impl Process {
   fn stops_at(&mut self, kind: &str, before: usize) -> bool {
     loop {
       if let Some(status) = self.child.try_wait().unwrap() {
+        self.exited = true;
         assert!(status.success(), "{}", self.run.log("stderr"));
         return false;
       }
@@ -284,8 +335,7 @@ impl Replay {
       self.answer(&sweep, &run);
       Process::hold(&run, "post");
       let event = if sweep.own { "push" } else { "workflow_run" };
-      let child = run.command(self.publisher.command, event, json!({"action":"completed"})).spawn().unwrap();
-      let mut process = Process { child, run, taken: 0 };
+      let mut process = Process::spawn(self.publisher, run, event);
       sweep.slot.read = true;
       sweep.slot.writes = process.stops_at("post", 0);
       sweep.process = Some(process);
@@ -573,4 +623,30 @@ fn rejects_ci_success_queues_and_reads_that_lose_the_newest_evidence() {
     ("a payload read", reviewed(), Reads::TriggerPayload, 7, "Confirmed", writes, "active writes false"),
     ("unreadable as readable", reviewed(), Reads::UnreadableAsReadable, 23, "Wrote", shown, green),
   ]);
+}
+
+#[cfg(unix)]
+#[test]
+fn dropping_a_held_process_terminates_mock_gh_before_removing_dir() {
+  for _ in 0..5 {
+    let run = Run::new(1);
+    let mut g = graph(1);
+    pr(&mut g, 1)["commits"]["nodes"][0]["commit"]["status"] = Value::Null;
+    run.set("graph-default", g);
+    Process::hold(&run, "post");
+    let mut process = Process::spawn(&PR_READINESS, run, "workflow_run");
+    assert!(process.stops_at("post", 0), "expected held process to stop at mock-gh post");
+    let pgid = process.child.id() as libc::pid_t;
+    let dir = process.run.0.clone();
+    assert_eq!(unsafe { libc::kill(-pgid, 0) }, 0, "expected process group to be alive while held");
+    drop(process);
+    assert!(!dir.exists(), "temporary run directory should be removed cleanly");
+    let rc = unsafe { libc::kill(-pgid, 0) };
+    assert_eq!(rc, -1, "expected no process left in group {pgid}");
+    assert_eq!(
+      io::Error::last_os_error().raw_os_error(),
+      Some(libc::ESRCH),
+      "expected ESRCH after process group cleanup"
+    );
+  }
 }
