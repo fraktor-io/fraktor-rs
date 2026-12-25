@@ -627,6 +627,19 @@
     ],
     "scope": "HOCON 1.0 character classification, zero-allocation path expression scanning, and parser nesting budget bounds (#1004)."
   },
+  "config-resolve-domain": {
+    "lean": [
+      "tools/lean/product/ConfigResolve/Proofs.lean#push_rejects_iff_member",
+      "tools/lean/product/ConfigResolve/Proofs.lean#push_depth_le_capacity",
+      "tools/lean/product/ConfigResolve/Proofs.lean#pop_push_id",
+      "tools/lean/product/ConfigResolve/Proofs.lean#optional_missing_not_error",
+      "tools/lean/product/ConfigResolve/Proofs.lean#required_missing_not_value",
+      "tools/lean/product/ConfigResolve/Proofs.lean#expansion_bytes_le_max",
+      "tools/lean/product/ConfigResolve/Proofs.lean#expansion_steps_le_max",
+      "tools/lean/product/ConfigResolve/Proofs.lean#expansion_exhaust_sticky"
+    ],
+    "scope": "HOCON 1.0 substitution visit stack cycle detection, required/optional lookup verdicts, and sticky expansion budgets (#1012)."
+  },
   "config-units-domain": {
     "lean": [
       "tools/lean/product/ConfigUnits/Proofs.lean#memory_size_narrow_iff_le_u64_max",

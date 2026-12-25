@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: config_resolution
+domain_code: CRES
+upstream:
+  name: lightbend-config
+  tag: v1.4.9
+  license: Apache-2.0
+scenarios:
+  SCN-CRES-001:
+    quint_excluded_reason: pure function; covered by Lean target ConfigResolve and unit tests (kernel Quint spec lands in CFG-10)
+    rust_tests: [crates/config/domain/tests/config_resolve_test.rs::resolve_verdict_table_matches_hocon_rules]
+    lean_theorems: [fraktor_config_domain.optional_missing_not_error, fraktor_config_domain.required_missing_not_value]
+    upstream_sources: [HOCON.md#substitutions@v1.4.9, HOCON.md#substitution-fallback-to-environment-variables@v1.4.9]
+  SCN-CRES-002:
+    quint_excluded_reason: pure function; covered by Lean target ConfigResolve and unit tests (kernel Quint spec lands in CFG-10)
+    rust_tests: [crates/config/domain/tests/config_resolve_test.rs::visit_stack_push_rejects_cycles_and_enforces_capacity, crates/config/domain/tests/config_resolve_test.rs::visit_stack_pop_restores_state_after_push, crates/config/domain/tests/config_resolve_test.rs::visit_stack_clamps_capacity_to_max_capacity]
+    lean_theorems: [fraktor_config_domain.push_rejects_iff_member, fraktor_config_domain.push_depth_le_capacity, fraktor_config_domain.pop_push_id]
+    upstream_sources: [HOCON.md#substitutions@v1.4.9]
+  SCN-CRES-003:
+    quint_excluded_reason: pure function; covered by Lean target ConfigResolve and unit tests (kernel Quint spec lands in CFG-10)
+    rust_tests: [crates/config/domain/tests/config_resolve_test.rs::expansion_budget_bounds_bytes_and_steps_and_stays_exhausted, crates/config/domain/tests/config_resolve_test.rs::expansion_budget_rejects_steps_and_u64_max_overflow]
+    lean_theorems: [fraktor_config_domain.expansion_bytes_le_max, fraktor_config_domain.expansion_steps_le_max, fraktor_config_domain.expansion_exhaust_sticky]
+    upstream_sources: [HOCON.md#substitutions@v1.4.9]

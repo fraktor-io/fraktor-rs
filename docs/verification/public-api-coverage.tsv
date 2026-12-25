@@ -1887,6 +1887,7 @@ pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_FROM_CONFIG: u8	da
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_NONE: u8	data-value
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_SAME_AS_PARENT: u8	data-value
 pub const fraktor_actor_typed_domain::DeliveryDemand::INITIAL: Self	typed-delivery
+pub const fraktor_config_domain::resolve::VisitStack::MAX_CAPACITY: usize	config-resolve-domain
 pub const fraktor_config_domain::text::PathExpr::MAX_DEPTH: usize	config-path-domain
 pub const fraktor_persistence_adaptor_std::storage::LocalSnapshotStore::DEFAULT_MAX_LOAD_ATTEMPTS: NonZeroUsize	persistence-adaptor-std-storage
 pub const fraktor_persistence_domain::DurableStateRevision::ZERO: Self	data-value
@@ -2176,6 +2177,9 @@ pub enum fraktor_config_domain::literal::KeywordPrefix	config-literal-domain
 pub enum fraktor_config_domain::literal::NumberShape	config-literal-domain
 pub enum fraktor_config_domain::merge::MergeDecision	config-merge-domain
 pub enum fraktor_config_domain::merge::ValueKind	config-merge-domain
+pub enum fraktor_config_domain::resolve::ExpansionError	config-resolve-domain
+pub enum fraktor_config_domain::resolve::ResolveVerdict	config-resolve-domain
+pub enum fraktor_config_domain::resolve::VisitError	config-resolve-domain
 pub enum fraktor_config_domain::text::BudgetError	config-path-domain
 pub enum fraktor_config_domain::text::CharClass	config-path-domain
 pub enum fraktor_config_domain::text::PathError	config-path-domain
@@ -4794,6 +4798,24 @@ pub fn fraktor_config_domain::literal::UnquotedRule::can_start(input: &[u8]) -> 
 pub fn fraktor_config_domain::literal::UnquotedRule::scan(input: &[u8]) -> usize	config-literal-domain
 pub fn fraktor_config_domain::merge::MergeDecision::decide(winner: ValueKind, fallback: ValueKind) -> Self	config-merge-domain
 pub fn fraktor_config_domain::merge::MergeDecision::result_kind(self, winner: ValueKind, fallback: ValueKind) -> ValueKind	config-merge-domain
+pub fn fraktor_config_domain::resolve::ExpansionBudget::bytes(self) -> u64	config-resolve-domain
+pub fn fraktor_config_domain::resolve::ExpansionBudget::consume(&mut self, added_bytes: u64, added_steps: u64) -> Result<(), ExpansionError>	config-resolve-domain
+pub fn fraktor_config_domain::resolve::ExpansionBudget::is_exhausted(self) -> bool	config-resolve-domain
+pub fn fraktor_config_domain::resolve::ExpansionBudget::max_bytes(self) -> u64	config-resolve-domain
+pub fn fraktor_config_domain::resolve::ExpansionBudget::max_steps(self) -> u64	config-resolve-domain
+pub fn fraktor_config_domain::resolve::ExpansionBudget::new(max_bytes: u64, max_steps: u64) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::ExpansionBudget::steps(self) -> u64	config-resolve-domain
+pub fn fraktor_config_domain::resolve::ResolveVerdict::decide(optional: bool, tree_present: bool, use_env_fallback: bool, env_present: bool) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::ResolveVerdict::is_error(self) -> bool	config-resolve-domain
+pub fn fraktor_config_domain::resolve::ResolveVerdict::yields_value(self) -> bool	config-resolve-domain
+pub fn fraktor_config_domain::resolve::VisitStack::as_slice(&self) -> &[u32]	config-resolve-domain
+pub fn fraktor_config_domain::resolve::VisitStack::capacity(&self) -> usize	config-resolve-domain
+pub fn fraktor_config_domain::resolve::VisitStack::contains(&self, node: u32) -> bool	config-resolve-domain
+pub fn fraktor_config_domain::resolve::VisitStack::is_empty(&self) -> bool	config-resolve-domain
+pub fn fraktor_config_domain::resolve::VisitStack::len(&self) -> usize	config-resolve-domain
+pub fn fraktor_config_domain::resolve::VisitStack::new(capacity: usize) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::VisitStack::pop(&mut self) -> Option<u32>	config-resolve-domain
+pub fn fraktor_config_domain::resolve::VisitStack::push(&mut self, node: u32) -> Result<(), VisitError>	config-resolve-domain
 pub fn fraktor_config_domain::text::CharClass::can_appear_in_unquoted(self) -> bool	config-path-domain
 pub fn fraktor_config_domain::text::CharClass::classify(code_point: u32) -> Self	config-path-domain
 pub fn fraktor_config_domain::text::CharClass::is_forbidden_in_unquoted(self) -> bool	config-path-domain
@@ -8185,6 +8207,15 @@ pub fraktor_config_domain::merge::ValueKind::ClosedObject	config-merge-domain
 pub fraktor_config_domain::merge::ValueKind::List	config-merge-domain
 pub fraktor_config_domain::merge::ValueKind::Object	config-merge-domain
 pub fraktor_config_domain::merge::ValueKind::Scalar	config-merge-domain
+pub fraktor_config_domain::resolve::ExpansionError::BytesExceeded	config-resolve-domain
+pub fraktor_config_domain::resolve::ExpansionError::Exhausted	config-resolve-domain
+pub fraktor_config_domain::resolve::ExpansionError::StepsExceeded	config-resolve-domain
+pub fraktor_config_domain::resolve::ResolveVerdict::ErrorUnresolved	config-resolve-domain
+pub fraktor_config_domain::resolve::ResolveVerdict::OmitOptional	config-resolve-domain
+pub fraktor_config_domain::resolve::ResolveVerdict::UseEnvFallback	config-resolve-domain
+pub fraktor_config_domain::resolve::ResolveVerdict::UseTreeValue	config-resolve-domain
+pub fraktor_config_domain::resolve::VisitError::Cycle	config-resolve-domain
+pub fraktor_config_domain::resolve::VisitError::DepthExceeded	config-resolve-domain
 pub fraktor_config_domain::text::BudgetError::BytesExceeded	config-path-domain
 pub fraktor_config_domain::text::BudgetError::DepthExceeded	config-path-domain
 pub fraktor_config_domain::text::BudgetError::DepthUnderflow	config-path-domain
@@ -9552,6 +9583,7 @@ pub mod fraktor_actor_typed_domain::routing	namespace
 pub mod fraktor_config_domain::concat	namespace
 pub mod fraktor_config_domain::literal	namespace
 pub mod fraktor_config_domain::merge	namespace
+pub mod fraktor_config_domain::resolve	namespace
 pub mod fraktor_config_domain::text	namespace
 pub mod fraktor_config_domain::units	namespace
 pub mod fraktor_config_kernel::value	namespace
@@ -10221,6 +10253,8 @@ pub struct fraktor_actor_typed_domain::receptionist::Registry<K, A, S, U>	data-v
 pub struct fraktor_actor_typed_domain::routing::RoundRobinCursor	typed-pool-router
 pub struct fraktor_config_domain::concat::IndexKey	config-concat-domain
 pub struct fraktor_config_domain::literal::UnquotedRule	config-literal-domain
+pub struct fraktor_config_domain::resolve::ExpansionBudget	config-resolve-domain
+pub struct fraktor_config_domain::resolve::VisitStack	config-resolve-domain
 pub struct fraktor_config_domain::text::NestingBudget	config-path-domain
 pub struct fraktor_config_domain::text::PathExpr	config-path-domain
 pub struct fraktor_config_domain::text::SegmentSpan	config-path-domain

@@ -10,5 +10,6 @@
 pub mod concat;
 pub mod literal;
 pub mod merge;
+pub mod resolve;
 pub mod text;
 pub mod units;
