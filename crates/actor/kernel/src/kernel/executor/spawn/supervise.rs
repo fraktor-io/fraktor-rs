@@ -117,7 +117,13 @@ impl SharedTables {
         .publish_error(&parent, &format!("received Supervise from unregistered child {child}, this will not end well"));
       return;
     }
-    match self.point_child(child) {
+    let started = self.point_child(child);
+    if started.is_err() && child.mailbox_endpoint().is_some_and(|mailbox| !mailbox.is_started()) {
+      if let Some(node) = child.actor_node() {
+        node.mark_start_refused();
+      }
+    }
+    match started {
       | Ok(()) => self.publish_now_supervising(&parent, child),
       | Err(StartFailure::Rejected(rejected)) => {
         let message = rejected.to_string();

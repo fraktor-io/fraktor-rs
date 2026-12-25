@@ -63,6 +63,9 @@ pub(crate) struct ActorNode {
   /// Ensures `branch_hub.dec_active()` runs at most once even if a detached
   /// routee releases its branch count before `stop_all` tears it down (#2651).
   branch_released: AtomicBool,
+  /// `true` once the start of this actor in its parent's run was refused. Such
+  /// an actor stays unstarted for ever (`RepointableActorRef.scala:129-131`).
+  start_refused: AtomicBool,
   deferred_pool: LockCell<Option<DeferredPool>>,
   children: Arc<ChildrenHub>,
 }
@@ -97,6 +100,7 @@ impl ActorNode {
       in_parent: AtomicBool::new(false),
       unparented: AtomicBool::new(false),
       branch_released: AtomicBool::new(false),
+      start_refused: AtomicBool::new(false),
       deferred_pool: LockCell::new(locks.new_lock(), "ActorNode::deferred_pool", deferred_pool),
       children,
     }
@@ -128,9 +132,25 @@ impl ActorNode {
   }
 
   /// Returns which top-level guardian branch (`/user`, `/system`, `/`) owns this actor,
-  /// or `None` for an unparented test actor (and its descendants) attached to a non-cell supervisor.
-  pub(in super::super) const fn branch(&self) -> Option<Guardian> {
-    self.branch
+  /// or `None` for an unparented test actor (and its descendants) attached to a non-cell supervisor,
+  /// and for an actor that its guardian no longer waits for. What such an actor
+  /// creates later is not waited for either.
+  pub(in super::super) fn branch(&self) -> Option<Guardian> {
+    if self.branch_released.load(Ordering::Acquire) {
+      None
+    } else {
+      self.branch
+    }
+  }
+
+  /// Records that the start of this actor in its parent's run was refused.
+  pub(in super::super) fn mark_start_refused(&self) {
+    self.start_refused.store(true, Ordering::Release);
+  }
+
+  /// Returns whether the start of this actor in its parent's run was refused.
+  pub(in super::super) fn is_start_refused(&self) -> bool {
+    self.start_refused.load(Ordering::Acquire)
   }
 
   /// Returns a weak handle to the parent that created this actor.

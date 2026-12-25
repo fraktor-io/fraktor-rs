@@ -19,6 +19,9 @@ module rejected_actor_start_contract {
   var attachedRouteeDelivered: int
   var refusedPoolRouteesAlive: bool
   var unregisteredSuperviseError: bool
+  // The watchers of a refused attached child were told, or what waited in it went
+  // to dead letters.
+  var refusedChildReleased: bool
 
   action init = all {
     systemAlive' = true,
@@ -30,6 +33,7 @@ module rejected_actor_start_contract {
     attachedRouteeDelivered' = 0,
     refusedPoolRouteesAlive' = false,
     unregisteredSuperviseError' = false,
+    refusedChildReleased' = false,
   }
 
   // context.actor_of on a rejecting dispatcher: returns RejectedExecution,
@@ -46,6 +50,7 @@ module rejected_actor_start_contract {
     attachedRouteeDelivered' = attachedRouteeDelivered,
     refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
     unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
   }
 
   // Unhandled rejection from context.actor_of fails the parent to its supervisor;
@@ -63,6 +68,7 @@ module rejected_actor_start_contract {
     attachedRouteeDelivered' = attachedRouteeDelivered,
     refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
     unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
   }
 
   // Pool router whose router dispatcher rejects returns ConfigurationException
@@ -78,6 +84,7 @@ module rejected_actor_start_contract {
     attachedRouteeDelivered' = attachedRouteeDelivered,
     refusedPoolRouteesAlive' = true,
     unregisteredSuperviseError' = true,
+    refusedChildReleased' = refusedChildReleased,
   }
 
   // Group router whose router dispatcher rejects returns ConfigurationException
@@ -93,6 +100,7 @@ module rejected_actor_start_contract {
     attachedRouteeDelivered' = attachedRouteeDelivered,
     refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
     unregisteredSuperviseError' = true,
+    refusedChildReleased' = refusedChildReleased,
   }
 
   // Fixed pool router with accepting head dispatcher and rejecting routee
@@ -109,6 +117,7 @@ module rejected_actor_start_contract {
     attachedRouteeDelivered' = attachedRouteeDelivered,
     refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
     unregisteredSuperviseError' = true,
+    refusedChildReleased' = refusedChildReleased,
   }
 
   // Resizable pool router whose initial_resize routee dispatcher rejects rolls
@@ -125,6 +134,7 @@ module rejected_actor_start_contract {
     attachedRouteeDelivered' = attachedRouteeDelivered,
     refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
     unregisteredSuperviseError' = true,
+    refusedChildReleased' = refusedChildReleased,
   }
 
   // Parent suspended N = 1 time spawning a child on a rejecting dispatcher
@@ -140,6 +150,7 @@ module rejected_actor_start_contract {
     attachedRouteeDelivered' = attachedRouteeDelivered,
     refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
     unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
   }
 
   // system.actor_of on a rejecting dispatcher fails the guardian and terminates
@@ -155,6 +166,7 @@ module rejected_actor_start_contract {
     attachedRouteeDelivered' = attachedRouteeDelivered,
     refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
     unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
   }
 
   // Attached pool router whose head dispatcher rejects must not route held or
@@ -171,6 +183,25 @@ module rejected_actor_start_contract {
     attachedRouteeDelivered' = 0,
     refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
     unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+  }
+
+  // The parent of a refused attached child ends. `Terminate` waits in the
+  // `UnstartedCell` for ever: the parent does not wait for the child, no watcher
+  // is told, and nothing goes to dead letters (dungeon/Children.scala:132-146,
+  // RepointableActorRef.scala:129-131, 292-304, #2651).
+  action refusedChildOutlivesParent = all {
+    systemAlive,
+    systemAlive' = true,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "refused_child_outlived_parent",
+    lastErrorCount' = 1,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = false,
   }
 
   action stayTerminated = all {
@@ -184,6 +215,7 @@ module rejected_actor_start_contract {
     attachedRouteeDelivered' = attachedRouteeDelivered,
     refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
     unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
   }
 
   action step = any {
@@ -195,6 +227,7 @@ module rejected_actor_start_contract {
     spawnResizablePoolRouteeRejected,
     spawnWhileSuspended,
     attachedPoolHeadRejected,
+    refusedChildOutlivesParent,
     systemActorOfRejected,
     stayTerminated,
   }
@@ -212,6 +245,7 @@ module rejected_actor_start_contract {
     attachedRouteeDelivered' = attachedRouteeDelivered,
     refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
     unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
   }
 
   action mutantResizableLeaksRouterName = all {
@@ -225,6 +259,7 @@ module rejected_actor_start_contract {
     attachedRouteeDelivered' = attachedRouteeDelivered,
     refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
     unregisteredSuperviseError' = true,
+    refusedChildReleased' = refusedChildReleased,
   }
 
   action mutantSuspendedWrongErrorCount = all {
@@ -238,6 +273,7 @@ module rejected_actor_start_contract {
     attachedRouteeDelivered' = attachedRouteeDelivered,
     refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
     unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
   }
 
   action mutantSystemActorOfStaysAlive = all {
@@ -251,6 +287,7 @@ module rejected_actor_start_contract {
     attachedRouteeDelivered' = attachedRouteeDelivered,
     refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
     unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
   }
 
   action mutantAttachedPoolRoutesHeldMessages = all {
@@ -264,6 +301,7 @@ module rejected_actor_start_contract {
     attachedRouteeDelivered' = 1,
     refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
     unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
   }
 
   // Negative control for #2651: refused pool stops routees and omits
@@ -279,6 +317,22 @@ module rejected_actor_start_contract {
     attachedRouteeDelivered' = attachedRouteeDelivered,
     refusedPoolRouteesAlive' = false,
     unregisteredSuperviseError' = false,
+    refusedChildReleased' = refusedChildReleased,
+  }
+
+  // Negative control for #2651: the end of the parent releases the child.
+  action mutantRefusedChildReleased = all {
+    systemAlive,
+    systemAlive' = true,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "refused_child_outlived_parent",
+    lastErrorCount' = 1,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = true,
   }
 
   pure val routerOutcomes = Set(
@@ -314,6 +368,8 @@ module rejected_actor_start_contract {
   val inv_router_reports_unregistered =
     routerOutcomes.contains(lastOutcome) implies unregisteredSuperviseError
 
+  val inv_refused_child_is_never_released = not(refusedChildReleased)
+
   val invariant = all {
     inv_plain_keeps_child,
     inv_router_frees_name,
@@ -323,6 +379,7 @@ module rejected_actor_start_contract {
     inv_attached_pool_no_routee_delivery,
     inv_refused_pool_keeps_routees_and_reports_unregistered,
     inv_router_reports_unregistered,
+    inv_refused_child_is_never_released,
   }
 
   run rejectedStartLifecycleTest =
@@ -335,6 +392,7 @@ module rejected_actor_start_contract {
       .then(spawnResizablePoolRouteeRejected).expect(invariant)
       .then(spawnWhileSuspended).expect(invariant)
       .then(attachedPoolHeadRejected).expect(invariant)
+      .then(refusedChildOutlivesParent).expect(invariant)
       .then(systemActorOfRejected).expect(invariant)
 
   run mutantPlainFreesChildBreaksInvariantTest =
@@ -356,4 +414,7 @@ module rejected_actor_start_contract {
     init
       .then(mutantRefusedPoolOmitsUnregisteredError)
       .expect(not(inv_refused_pool_keeps_routees_and_reports_unregistered))
+
+  run mutantRefusedChildReleasedBreaksInvariantTest =
+    init.then(mutantRefusedChildReleased).expect(not(inv_refused_child_is_never_released))
 }

@@ -22,13 +22,14 @@ current_behavior: >-
   without a prior reserve_child reservation (and built-in /user and /system are
   inserted into root_children via insert_direct), whereas Pekko reserves every
   child name.
-  (3) Aborted unstarted children and router routees: in Pekko, an unstarted
-  child whose parent terminated before Supervise or whose start panicked stays
-  as an UnstartedCell and any routees started by a panicked router are never
-  stopped. In fraktor, abort_unstarted_child closes the unstarted mailbox to
-  break the Mailbox <-> ActorCell cycle, drains its messages to dead letters,
-  stops any started routees via orphaned_stopping (and aborts unstarted ones),
-  and decrements active_in_branch so system termination does not stall.
+  (3) Aborted unstarted children: in Pekko, an unstarted child whose parent
+  terminated before it handled Supervise stays as an UnstartedCell. In fraktor,
+  abort_unstarted_child closes the unstarted mailbox to break the
+  Mailbox <-> ActorCell cycle, drains its messages to dead letters, and
+  decrements active_in_branch so system termination does not stall. The same
+  happens to a child whose start fails in the turn of a guardian, which then
+  shuts the system down. A child whose start was refused in the run of any other
+  parent stays unstarted as in Pekko (#2651).
   No counted case observes these differences.
 issue: '#2440'
 resolution_plan: >-
