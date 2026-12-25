@@ -1,0 +1,20 @@
+category: Environment (`no_std` has no thread-locals; approved by the owner on 2026-12-26)
+topic: Which caller uses which resolve cache of an actor system
+pekko_source: >-
+  remote/src/main/scala/org/apache/pekko/remote/serialization/ActorRefResolveCache.scala:63-68,
+  remote/src/main/scala/org/apache/pekko/remote/RemoteActorRefProvider.scala:573-582
+current_behavior: >-
+  Pekko keeps one resolve cache per thread and actor system in a ThreadLocal, and the cache goes with its
+  thread. In fraktor, the idle caches of an actor system are in one pool, which a `RawLock` of the port
+  guards. A caller takes an idle cache, or a new one when all are in use, and puts it back afterwards. The
+  lock is held only to take a cache and to put it back, never during a resolution. Pekko has no such lock.
+  As in Pekko, only one caller uses a cache at a time. A cache is not tied to a thread, so a thread can
+  find a path that another thread resolved. That shows only for a path without a uid whose actor was
+  replaced meanwhile. There are at most as many caches as there were callers at the same time.
+issue: '#2803'
+resolution_plan: >-
+  The kernel builds without `std` and is not told when a thread ends. With one cache per
+  ExecutionHost::context_id, the caches of ended threads, and the references in them, would stay until the
+  actor system ends. The difference stays until the execution host offers storage that ends with its thread.
+  Then return to one cache per thread, and delete this entry.
+status: —

@@ -40,6 +40,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_kernel_domain::actor::Address;
 
 use super::{
+  actor_ref_resolve_caches::ActorRefResolveCachesId,
   artery::{
     ActorRefCompressionAdvertisement, ActorRefCompressionAdvertisementAck, ActorSystemTerminating,
     ActorSystemTerminatingAck, ArteryHeartbeat, ArteryHeartbeatRsp, ClassManifestCompressionAdvertisement,
@@ -90,6 +91,10 @@ impl ArterySerializationSetup {
       let container_id = id(cx, MessageContainerSerializer::NAME, MessageContainerSerializer::DEFAULT_ID);
       let misc_id = id(cx, MiscMessageSerializer::NAME, MiscMessageSerializer::DEFAULT_ID);
       let system_id = id(cx, SystemMessageSerializer::NAME, SystemMessageSerializer::DEFAULT_ID);
+      let caches = cx
+        .system()
+        .register_extension(&ActorRefResolveCachesId::new(default_address.clone()))
+        .expect("nothing in the creation of the caches can fail or ask for them again");
       let system = cx.system().downgrade();
       let mut artery = ArteryMessageSerializer::with_config(system.clone(), artery_id, limits);
       if let Some(address) = default_address.clone() {
@@ -99,10 +104,22 @@ impl ArterySerializationSetup {
       let misc = MiscMessageSerializer::new(system.clone(), misc_id, default_address.clone());
       let system_messages = SystemMessageSerializer::new(system, system_id, default_address.clone());
       vec![
-        SerializerDetails::new("artery", Self::shared(artery), Self::register_types(cx)),
+        SerializerDetails::new(
+          "artery",
+          Self::shared(artery.with_resolve_caches(caches.clone())),
+          Self::register_types(cx),
+        ),
         SerializerDetails::new("pekko-containers", Self::shared(containers), Self::register_container_types(cx)),
-        SerializerDetails::new("pekko-misc", Self::shared(misc), Self::register_misc_types(cx)),
-        SerializerDetails::new("pekko-system-msg", Self::shared(system_messages), Self::register_system_types(cx)),
+        SerializerDetails::new(
+          "pekko-misc",
+          Self::shared(misc.with_resolve_caches(caches.clone())),
+          Self::register_misc_types(cx),
+        ),
+        SerializerDetails::new(
+          "pekko-system-msg",
+          Self::shared(system_messages.with_resolve_caches(caches)),
+          Self::register_system_types(cx),
+        ),
       ]
     })
   }

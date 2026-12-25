@@ -17,6 +17,8 @@
 //! Remote serializers wired to `fraktor-actor-kernel`'s serialization framework.
 
 mod actor_ref_format;
+mod actor_ref_resolve_cache;
+mod actor_ref_resolve_caches;
 pub mod artery;
 mod artery_message_serializer;
 mod artery_serialization_setup;

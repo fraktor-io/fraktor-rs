@@ -79,6 +79,7 @@ abbrev HandshakeKind := handshake.handshake_kind.HandshakeKind
 abbrev TableVersion := compression_table.table_version.TableVersion
 abbrev InboundTableVersions := compression_table.inbound_table_versions.InboundTableVersions
 abbrev QuarantineStreamState := quarantine.quarantine_stream_state.QuarantineStreamState
+abbrev ResolvedReference := resolved_reference.ResolvedReference
 abbrev QuarantinedNoticeDecision := quarantine.quarantined_notice_decision.QuarantinedNoticeDecision
 abbrev WireType := envelope_header.wire_type.WireType
 abbrev TableSlot := compression_table.table_slot.TableSlot
@@ -2262,5 +2263,50 @@ theorem setting_bound_admits_iff (bound : settings.setting_bound.SettingBound) (
     by_cases h : least ≤ value
     · exact ⟨_, by simp [h]; rfl, by simp only [decide_eq_true_eq, Allowed]; scalar_tac⟩
     · exact ⟨false, by simp [h], by simp only [Allowed]; constructor <;> intro _ <;> scalar_tac⟩
+
+/-- The two references that serve one request only: the address of the answer to an ask here, and one
+below `/temp` elsewhere (`ActorRef.scala:222-229`). -/
+inductive ServesOneRequest : ResolvedReference → Prop
+  | askReply : ServesOneRequest (.Local true)
+  | belowTemp : ServesOneRequest (.Remote true)
+
+/- Informal: `isTemporaryRef` holds for exactly those two (`ActorRef.scala:222-229`). -/
+theorem resolved_reference_temporary_iff (reference : ResolvedReference) :
+    resolved_reference.ResolvedReference.is_temporary reference = ok true ↔
+      ServesOneRequest reference := by
+  constructor
+  · intro h
+    cases reference with
+    | EmptyLocal => simp [resolved_reference.ResolvedReference.is_temporary] at h
+    | Local isAskReply =>
+      cases isAskReply
+      · simp [resolved_reference.ResolvedReference.is_temporary] at h
+      · exact .askReply
+    | Remote isBelowTemp =>
+      cases isBelowTemp
+      · simp [resolved_reference.ResolvedReference.is_temporary] at h
+      · exact .belowTemp
+  · rintro (_ | _) <;> simp [resolved_reference.ResolvedReference.is_temporary]
+
+/- Informal: the cache decides for every reference, and keeps it exactly when it leads to an actor and
+serves more than one request (`ActorRefResolveCache.scala:109-115`). -/
+theorem resolved_reference_cacheable_iff (reference : ResolvedReference) :
+    ∃ kept, resolved_reference.ResolvedReference.is_cacheable reference = ok kept ∧
+      (kept = true ↔ reference ≠ .EmptyLocal ∧ ¬ ServesOneRequest reference) := by
+  cases reference with
+  | EmptyLocal =>
+    exact ⟨false, by simp [resolved_reference.ResolvedReference.is_cacheable], by simp⟩
+  | Local isAskReply =>
+    refine ⟨!isAskReply, by cases isAskReply <;> simp [resolved_reference.ResolvedReference.is_cacheable,
+      resolved_reference.ResolvedReference.is_temporary], ?_⟩
+    cases isAskReply
+    · exact ⟨fun _ => ⟨by simp, by rintro ⟨⟩⟩, fun _ => rfl⟩
+    · exact ⟨by simp, fun h => absurd .askReply h.2⟩
+  | Remote isBelowTemp =>
+    refine ⟨!isBelowTemp, by cases isBelowTemp <;> simp [resolved_reference.ResolvedReference.is_cacheable,
+      resolved_reference.ResolvedReference.is_temporary], ?_⟩
+    cases isBelowTemp
+    · exact ⟨fun _ => ⟨by simp, by rintro ⟨⟩⟩, fun _ => rfl⟩
+    · exact ⟨by simp, fun h => absurd .belowTemp h.2⟩
 
 end RemoteDomain.Proofs

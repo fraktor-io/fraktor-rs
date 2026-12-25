@@ -241,8 +241,9 @@ impl ActorRef {
     Self::new(id, 0, path, boundary).with_system_route(route).with_kind(ActorRefKind::TemporaryReply)
   }
 
-  /// Returns whether this handle is an ask reply address with its own stop route.
-  pub(crate) fn is_temporary_reply(&self) -> bool {
+  /// Returns whether this handle is an ask reply address with its own stop route, as Pekko's
+  /// `PromiseActorRef`.
+  pub fn is_temporary_reply(&self) -> bool {
     self.kind() == ActorRefKind::TemporaryReply
   }
 
@@ -251,6 +252,12 @@ impl ActorRef {
   /// and is not one of them.
   pub(crate) fn is_function_ref(&self) -> bool {
     self.kind() == ActorRefKind::FunctionRef
+  }
+
+  /// Returns whether this handle names an actor of this system, as Pekko's `ActorRefScope.isLocal`. It
+  /// is false for a handle made by [`ActorRef::for_remote_path`] only.
+  pub fn is_local(&self) -> bool {
+    self.kind() != ActorRefKind::Remote
   }
 
   pub(crate) fn dead_letters_owner(&self) -> Option<&Weak<SharedTables>> {
@@ -365,7 +372,7 @@ impl ActorRef {
   /// Mirrors Pekko's `EmptyLocalActorRef`, which `DeadLetterActorRef`
   /// extends: a handle without a cell, whose `specialHandle` takes a
   /// selection below it as a dead letter.
-  pub(crate) fn is_empty_local(&self) -> bool {
+  pub fn is_empty_local(&self) -> bool {
     matches!(self.kind(), ActorRefKind::DeadLetters | ActorRefKind::Empty)
   }
 

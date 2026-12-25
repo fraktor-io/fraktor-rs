@@ -40,12 +40,13 @@ use fraktor_actor_kernel::kernel::{
     DeserializeContext, NullSerializer, SerializableType, SerializationError, SerializationErrorKind, Serializer,
     SerializerId, SerializerWithStringManifest,
   },
+  sync::Arc,
 };
 use fraktor_actor_kernel_domain::actor::Address;
 
 use super::{
-  actor_ref_format::ActorRefFormat, payload_support::PayloadSupport, router_format::RouterFormat,
-  wire_fields::WireFields, ThrowableNotSerializableException,
+  actor_ref_format::ActorRefFormat, actor_ref_resolve_caches::ActorRefResolveCaches, payload_support::PayloadSupport,
+  router_format::RouterFormat, wire_fields::WireFields, ThrowableNotSerializableException,
 };
 use crate::kernel::control::{ControlPayload, ProtoWriter, UniqueAddress};
 
@@ -58,6 +59,7 @@ pub struct MiscMessageSerializer {
   system: WeakActorSystem,
   identifier: SerializerId,
   default_address: Option<Address>,
+  resolve_caches: Option<Arc<ActorRefResolveCaches>>,
 }
 
 impl MiscMessageSerializer {
@@ -95,11 +97,17 @@ impl MiscMessageSerializer {
   /// system is reached at, or with the address of the system itself when there is none.
   #[must_use]
   pub const fn new(system: WeakActorSystem, identifier: SerializerId, default_address: Option<Address>) -> Self {
-    Self { system, identifier, default_address }
+    Self { system, identifier, default_address, resolve_caches: None }
   }
 
-  const fn actor_refs(&self) -> ActorRefFormat<'_> {
-    ActorRefFormat::new(&self.system, self.default_address.as_ref())
+  /// Resolves actor references through `caches`, which belong to the same system and address.
+  pub(super) fn with_resolve_caches(mut self, caches: Arc<ActorRefResolveCaches>) -> Self {
+    self.resolve_caches = Some(caches);
+    self
+  }
+
+  fn actor_refs(&self) -> ActorRefFormat<'_> {
+    ActorRefFormat::new(&self.system, self.default_address.as_ref(), self.resolve_caches.as_deref())
   }
 
   const fn payloads(&self) -> PayloadSupport<'_> {

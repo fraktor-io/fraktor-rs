@@ -24,7 +24,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_kernel_domain::actor::Address;
 
-use super::wire_fields::WireFields;
+use super::{actor_ref_resolve_caches::ActorRefResolveCaches, wire_fields::WireFields};
 use crate::kernel::control::{ControlPayload, ProtoWriter};
 
 /// Writes a reference as its path with the address of its system, and resolves such a path again
@@ -32,11 +32,16 @@ use crate::kernel::control::{ControlPayload, ProtoWriter};
 pub(super) struct ActorRefFormat<'a> {
   system: &'a WeakActorSystem,
   default_address: Option<&'a Address>,
+  resolve_caches: Option<&'a ActorRefResolveCaches>,
 }
 
 impl<'a> ActorRefFormat<'a> {
-  pub(super) const fn new(system: &'a WeakActorSystem, default_address: Option<&'a Address>) -> Self {
-    Self { system, default_address }
+  pub(super) const fn new(
+    system: &'a WeakActorSystem,
+    default_address: Option<&'a Address>,
+    resolve_caches: Option<&'a ActorRefResolveCaches>,
+  ) -> Self {
+    Self { system, default_address, resolve_caches }
   }
 
   /// Returns the path of `reference`, or nothing for `noSender`, Pekko's `null`.
@@ -52,8 +57,18 @@ impl<'a> ActorRefFormat<'a> {
     }
   }
 
-  /// Returns the reference that `text` names, or dead letters when it names none.
-  pub(super) fn resolve(&self, text: &str) -> ActorRef {
+  /// Returns the reference that `text` names, from the caches of the system if there are any
+  /// (`RemoteActorRefProvider.scala:573-582`).
+  pub(super) fn resolve(&self, text: String) -> ActorRef {
+    match self.resolve_caches {
+      | Some(caches) => caches.resolve(text),
+      | None => self.resolve_anew(&text),
+    }
+  }
+
+  /// Returns the reference that `text` names, or dead letters when it names none
+  /// (`RemoteActorRefProvider.scala:588-615`).
+  pub(super) fn resolve_anew(&self, text: &str) -> ActorRef {
     let Some(path) = ActorPath::from_string(text) else {
       return self.system.dead_letters();
     };
@@ -83,7 +98,7 @@ impl<'a> ActorRefFormat<'a> {
 
   /// Reads `ContainerFormats.ActorRef`.
   pub(super) fn decode(&self, payload: &ControlPayload<'_>) -> Result<ActorRef, SerializationError> {
-    Ok(self.resolve(&WireFields::new("ActorRef", payload).text(1, "path")?))
+    Ok(self.resolve(WireFields::new("ActorRef", payload).text(1, "path")?))
   }
 
   fn address_of(&self, reference: &ActorRef) -> Address {

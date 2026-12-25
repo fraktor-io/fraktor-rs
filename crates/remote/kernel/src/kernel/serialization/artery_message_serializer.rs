@@ -26,12 +26,14 @@ use fraktor_actor_kernel::kernel::{
     DeserializeContext, SerializableType, SerializationError, SerializationErrorKind, SerializationExtension,
     Serializer, SerializerId, SerializerWithStringManifest, Serializers,
   },
+  sync::Arc,
 };
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel_domain::envelope_header::{ControlManifest, Varint, WireType};
 
 use super::{
   actor_ref_format::ActorRefFormat,
+  actor_ref_resolve_caches::ActorRefResolveCaches,
   artery::{
     ActorRefCompressionAdvertisement, ActorRefCompressionAdvertisementAck, ActorSystemTerminating,
     ActorSystemTerminatingAck, ArteryHeartbeat, ArteryHeartbeatRsp, ClassManifestCompressionAdvertisement,
@@ -56,6 +58,7 @@ pub struct ArteryMessageSerializer {
   identifier: SerializerId,
   limits: CompressionLimits,
   default_address: Option<Address>,
+  resolve_caches: Option<Arc<ActorRefResolveCaches>>,
 }
 
 impl ArteryMessageSerializer {
@@ -110,7 +113,13 @@ impl ArteryMessageSerializer {
   /// Creates a serializer with explicit identifier and compression entry limits.
   #[must_use]
   pub const fn with_config(system: WeakActorSystem, identifier: SerializerId, limits: CompressionLimits) -> Self {
-    Self { system, identifier, limits, default_address: None }
+    Self { system, identifier, limits, default_address: None, resolve_caches: None }
+  }
+
+  /// Resolves actor references through `caches`, which belong to the same system and address.
+  pub(super) fn with_resolve_caches(mut self, caches: Arc<ActorRefResolveCaches>) -> Self {
+    self.resolve_caches = Some(caches);
+    self
   }
 
   /// Sets the default transport address filled in when serializing hostless local actor paths.
@@ -236,11 +245,11 @@ impl ArteryMessageSerializer {
   }
 
   fn deserialize_actor_ref(&self, text: &str) -> ActorRef {
-    self.actor_refs().resolve(text)
+    self.actor_refs().resolve(String::from(text))
   }
 
   fn actor_refs(&self) -> ActorRefFormat<'_> {
-    ActorRefFormat::new(&self.system, self.default_address.as_ref())
+    ActorRefFormat::new(&self.system, self.default_address.as_ref(), self.resolve_caches.as_deref())
   }
 
   pub(crate) fn encode_compression_advertisement<T>(
