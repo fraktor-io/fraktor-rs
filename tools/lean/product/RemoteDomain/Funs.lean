@@ -1749,6 +1749,32 @@ def envelope_header.varint.Varint.encode
   let i1 ← width + 1#usize
   ok (i1, out2)
 
+/-- [fraktor_remote_kernel_domain::flush::owed_acks::{fraktor_remote_kernel_domain::flush::owed_acks::OwedAcks}::new]:
+    Source: 'crates/remote/kernel-domain/src/flush/owed_acks.rs', lines 27:2-29:3
+    Visibility: public -/
+def flush.owed_acks.OwedAcks.new
+  (count : Std.U32) : Result flush.owed_acks.OwedAcks := do
+  ok count
+
+/-- [fraktor_remote_kernel_domain::flush::owed_acks::{fraktor_remote_kernel_domain::flush::owed_acks::OwedAcks}::count]:
+    Source: 'crates/remote/kernel-domain/src/flush/owed_acks.rs', lines 33:2-35:3
+    Visibility: public -/
+def flush.owed_acks.OwedAcks.count
+  (self : flush.owed_acks.OwedAcks) : Result Std.U32 := do
+  ok self
+
+/-- [fraktor_remote_kernel_domain::flush::owed_acks::{fraktor_remote_kernel_domain::flush::owed_acks::OwedAcks}::after_ack]:
+    Source: 'crates/remote/kernel-domain/src/flush/owed_acks.rs', lines 40:2-46:3
+    Visibility: public -/
+def flush.owed_acks.OwedAcks.after_ack
+  (self : flush.owed_acks.OwedAcks) :
+  Result (Option flush.owed_acks.OwedAcks)
+  := do
+  if self <= 1#u32
+  then ok none
+  else let i ← self - 1#u32
+       ok (some i)
+
 /-- [fraktor_remote_kernel_domain::framing::frame_length::{fraktor_remote_kernel_domain::framing::frame_length::FrameLength}::decode]:
     Source: 'crates/remote/kernel-domain/src/framing/frame_length.rs', lines 38:2-47:3
     Visibility: public -/
@@ -2604,6 +2630,22 @@ def restart_window.RestartWindow.record_restart
       ok (1#u32, i)
   ok ({ self with count, deadline_nanos }, count <= self.max_restarts)
 
+/-- [fraktor_remote_kernel_domain::settings::setting_bound::{fraktor_remote_kernel_domain::settings::setting_bound::SettingBound}::admits]:
+    Source: 'crates/remote/kernel-domain/src/settings/setting_bound.rs', lines 35:2-42:3
+    Visibility: public -/
+def settings.setting_bound.SettingBound.admits
+  (self : settings.setting_bound.SettingBound) (value : Std.U128) :
+  Result Bool
+  := do
+  match self with
+  | settings.setting_bound.SettingBound.MoreThan limit => ok (value > limit)
+  | settings.setting_bound.SettingBound.AtLeast least => ok (value >= least)
+  | settings.setting_bound.SettingBound.LessThan limit => ok (value < limit)
+  | settings.setting_bound.SettingBound.Within least most =>
+    if least <= value
+    then ok (value <= most)
+    else ok false
+
 /-- [fraktor_remote_kernel_domain::system_message::delivery_phase::{fraktor_remote_kernel_domain::system_message::delivery_phase::DeliveryPhase}::is_running]:
     Source: 'crates/remote/kernel-domain/src/system_message/delivery_phase.rs', lines 34:2-36:3
     Visibility: public -/
@@ -2939,5 +2981,22 @@ def system_message.seq_no.SeqNo.FIRST : system_message.seq_no.SeqNo :=
 def system_message.seq_no.SeqNo.new
   (raw : Std.U64) : Result system_message.seq_no.SeqNo := do
   ok { raw }
+
+/-- [fraktor_remote_kernel_domain::timer::firing_verdict::{fraktor_remote_kernel_domain::timer::firing_verdict::FiringVerdict}::of]:
+    Source: 'crates/remote/kernel-domain/src/timer/firing_verdict.rs', lines 34:2-45:3
+    Visibility: public -/
+def timer.firing_verdict.FiringVerdict.of
+  (active : Option Std.U64) (fired : Std.U64) (repeating : Bool) :
+  Result timer.firing_verdict.FiringVerdict
+  := do
+  match active with
+  | none => ok timer.firing_verdict.FiringVerdict.Stale
+  | some active1 =>
+    if active1 = fired
+    then
+      if repeating
+      then ok timer.firing_verdict.FiringVerdict.Repeats
+      else ok timer.firing_verdict.FiringVerdict.Last
+    else ok timer.firing_verdict.FiringVerdict.Stale
 
 end fraktor_remote_kernel_domain

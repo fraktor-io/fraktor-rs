@@ -24,12 +24,15 @@
 pub mod association_state;
 pub mod compression_table;
 pub mod envelope_header;
+pub mod flush;
 pub mod framing;
 pub mod handshake;
 pub mod instrument_metadata;
 pub mod quarantine;
 pub mod remote_watcher;
 mod restart_window;
+pub mod settings;
 pub mod system_message;
+pub mod timer;
 
 pub use restart_window::RestartWindow;

@@ -124,3 +124,9 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.ordinary_route_spec
 #print axioms RemoteDomain.Proofs.outbound_send_actor_selection_ordinary_routes
 #print axioms RemoteDomain.Proofs.outbound_send_user_ordinary_routes
+#print axioms RemoteDomain.Proofs.owed_acks_after_ack_none_iff
+#print axioms RemoteDomain.Proofs.owed_acks_after_ack_some
+#print axioms RemoteDomain.Proofs.firing_verdict_stale_iff
+#print axioms RemoteDomain.Proofs.firing_verdict_last_iff
+#print axioms RemoteDomain.Proofs.firing_verdict_repeats_iff
+#print axioms RemoteDomain.Proofs.setting_bound_admits_iff
