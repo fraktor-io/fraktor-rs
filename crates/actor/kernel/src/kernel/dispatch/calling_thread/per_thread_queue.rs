@@ -54,7 +54,7 @@ pub(crate) struct CallingThreadQueue {
   factory: QueueFactory,
   context_key: ContextKeyFn,
   queues: LockCell<BTreeMap<usize, Arc<dyn MessageQueue>>>,
-  overflow: LockCell<BTreeMap<usize, VecDeque<Envelope>>>,
+  overflow: LockCell<BTreeMap<usize, VecDeque<ClassifiedEnvelope>>>,
   admitted: LockCell<BTreeMap<usize, usize>>,
 }
 
@@ -105,14 +105,7 @@ impl CallingThreadQueue {
   }
 
   fn pop_own_overflow(&self) -> Option<Envelope> {
-    let key = (self.context_key)();
-    self.overflow.with(|map| {
-      let envelope = map.get_mut(&key).and_then(VecDeque::pop_front);
-      if map.get(&key).is_some_and(VecDeque::is_empty) {
-        map.remove(&key);
-      }
-      envelope
-    })
+    self.pop_overflow_for((self.context_key)()).map(ClassifiedEnvelope::into_envelope)
   }
 
   fn has_overflow_for(&self, key: usize) -> bool {
@@ -123,15 +116,15 @@ impl CallingThreadQueue {
     self.has_overflow_for((self.context_key)())
   }
 
-  fn push_own_overflow(&self, own_key: usize, envelope: Envelope) {
+  fn push_own_overflow(&self, own_key: usize, envelope: ClassifiedEnvelope) {
     self.overflow.with(|map| map.entry(own_key).or_default().push_back(envelope));
   }
 
-  fn push_front_overflow(&self, key: usize, envelope: Envelope) {
+  fn push_front_overflow(&self, key: usize, envelope: ClassifiedEnvelope) {
     self.overflow.with(|map| map.entry(key).or_default().push_front(envelope));
   }
 
-  fn pop_overflow_for(&self, key: usize) -> Option<Envelope> {
+  fn pop_overflow_for(&self, key: usize) -> Option<ClassifiedEnvelope> {
     self.overflow.with(|map| {
       let envelope = map.get_mut(&key).and_then(VecDeque::pop_front);
       if map.get(&key).is_some_and(VecDeque::is_empty) {
@@ -143,28 +136,31 @@ impl CallingThreadQueue {
 
   /// Moves gathered overflow entries for `key` into `own` in FIFO order until
   /// overflow is empty or `own` refuses an entry, keeping any later tail
-  /// enqueue behind older overflow entries.
+  /// enqueue behind older overflow entries without re-running `classify` (#2890).
   fn spill_overflow_into(&self, key: usize, own: &Arc<dyn MessageQueue>) {
-    while let Some(envelope) = self.pop_overflow_for(key) {
-      if let Err(refused) = own.enqueue(envelope) {
-        self.push_front_overflow(key, refused);
+    while let Some(classified) = self.pop_overflow_for(key) {
+      let priority = classified.priority();
+      if let Err(refused) = own.enqueue_classified(classified) {
+        self.push_front_overflow(key, ClassifiedEnvelope::new(refused, priority));
         break;
       }
     }
   }
 
-  /// Appends a gathered envelope into `own` without bypassing any existing
-  /// destination overflow (`CallingThreadDispatcher.scala:109-123`, #2894).
-  fn enqueue_gathered(&self, own_key: usize, own: &Arc<dyn MessageQueue>, envelope: Envelope) {
+  /// Appends a pre-classified gathered envelope into `own` without bypassing
+  /// any existing destination overflow (`CallingThreadDispatcher.scala:109-123`,
+  /// #2894, #2890).
+  fn enqueue_gathered_classified(&self, own_key: usize, own: &Arc<dyn MessageQueue>, classified: ClassifiedEnvelope) {
     if self.has_overflow_for(own_key) {
       self.spill_overflow_into(own_key, own);
       if self.has_overflow_for(own_key) {
-        self.push_own_overflow(own_key, envelope);
+        self.push_own_overflow(own_key, classified);
         return;
       }
     }
-    if let Err(refused) = own.enqueue(envelope) {
-      self.push_own_overflow(own_key, refused);
+    let priority = classified.priority();
+    if let Err(refused) = own.enqueue_classified(classified) {
+      self.push_own_overflow(own_key, ClassifiedEnvelope::new(refused, priority));
     }
   }
 }
@@ -214,7 +210,7 @@ impl MessageQueue for CallingThreadQueue {
     let others: Vec<Arc<dyn MessageQueue>> = self
       .queues
       .with(|map| map.iter().filter(|&(&key, _)| key != own_key).map(|(_, queue)| Arc::clone(queue)).collect());
-    let other_overflow: Vec<Envelope> = self.overflow.with(|map| {
+    let other_overflow: Vec<ClassifiedEnvelope> = self.overflow.with(|map| {
       let keys: Vec<usize> = map.keys().copied().filter(|&key| key != own_key).collect();
       let mut moved = Vec::new();
       for key in keys {
@@ -230,11 +226,12 @@ impl MessageQueue for CallingThreadQueue {
     let own = self.own_queue();
     for other in others {
       while let Some(envelope) = other.dequeue() {
-        self.enqueue_gathered(own_key, &own, envelope);
+        let classified = own.classify(envelope);
+        self.enqueue_gathered_classified(own_key, &own, classified);
       }
     }
-    for envelope in other_overflow {
-      self.enqueue_gathered(own_key, &own, envelope);
+    for classified in other_overflow {
+      self.enqueue_gathered_classified(own_key, &own, classified);
     }
   }
 
@@ -276,7 +273,7 @@ impl MessageQueue for CallingThreadQueue {
     }
     self.overflow.with(|map| {
       for (_, queue) in mem::take(map) {
-        drained.extend(queue);
+        drained.extend(queue.into_iter().map(ClassifiedEnvelope::into_envelope));
       }
     });
     drained
