@@ -20,6 +20,7 @@ use std::{
   any::{type_name, Any, TypeId},
   collections::BTreeMap,
   convert::Infallible,
+  future::poll_fn,
   sync::{Arc, Mutex, PoisonError},
   thread::{self, ThreadId},
   time::Duration,
@@ -27,8 +28,9 @@ use std::{
 
 use fraktor_actor_kernel::kernel::actor::{
   actor_path::{ActorPath, RootActorPath},
-  scheduler::{Cancellable, TaskExecutor},
+  scheduler::{Cancellable, InlineTaskExecutor, TaskExecutor},
 };
+use fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture;
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
@@ -61,13 +63,14 @@ use crate::behavior_test_kit::{
   function_ref::FunctionRef,
   ignore_ref::IgnoreRef,
   piped_futures::PipedFutures,
-  piped_run_envelope::{PipedRunEnvelope, ReadySlot},
+  piped_run_envelope::ReadySlot,
   registered_adapter_ref::RegisteredAdapterRef,
   stubbed::StubbedCancellable,
   stubbed::StubbedChild,
   stubbed::StubbedLogger,
+  stubbed::StubbedPipe,
+  stubbed::StubbedPipeDispatcher,
   stubbed::StubbedPipeHandle,
-  stubbed::StubbedPipePoller,
   stubbed::{ActiveTimers, StubbedTimerScheduler},
   test_inbox::{next_uid, TestInbox},
   BehaviorTestKit,
@@ -894,15 +897,18 @@ impl<T: Send + 'static> ErasedActorContext for StubbedActorContext<T> {
   fn pipe_to_self_erased(&mut self, request: PipeToSelfRequest<Box<dyn Any + Send>>) {
     let queue = self.self_inbox.queue();
     let ready: ReadySlot = Arc::new(Mutex::new(None));
-    let push = queue.weak_pusher();
-    let scheduled_ready = Arc::clone(&ready);
-    let poller = StubbedPipePoller::new(
-      request.into_future(),
-      Arc::clone(&ready),
-      Box::new(move |poller| push(Box::new(PipedRunEnvelope::new(poller, Arc::clone(&scheduled_ready))))),
+    let pipe = Arc::new(StubbedPipe::new(request.into_future()));
+    self.piped_futures.keep(StubbedPipeHandle::new(&pipe));
+    let dispatcher = StubbedPipeDispatcher::new(Arc::clone(&pipe), Arc::clone(&ready), Box::new(queue.weak_pusher()));
+    let delivered = Arc::clone(&ready);
+    DetachedFuture::start(poll_fn(move |context| pipe.poll(context)), Arc::new(dispatcher)).on_complete(
+      move |outcome| {
+        let adapt = outcome.unwrap_or_else(|failure| panic!("the kit's own poll of a piped future failed: {failure}"));
+        let previous = delivered.lock().unwrap_or_else(PoisonError::into_inner).replace(adapt);
+        drop(previous);
+      },
+      Arc::new(InlineTaskExecutor::new()),
     );
-    self.piped_futures.keep(StubbedPipeHandle::new(&poller));
-    poller.run();
     let piped = ready.lock().unwrap_or_else(PoisonError::into_inner).take();
     if let Some(adapt) = piped {
       queue.push(Box::new(AdaptPiped::new(adapt)));

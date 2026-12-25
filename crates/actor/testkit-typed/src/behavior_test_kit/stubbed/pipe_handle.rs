@@ -14,29 +14,29 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Weak handle to a [`StubbedPipePoller`] kept by `StubbedActorContext`.
+//! Weak handle to a [`StubbedPipe`] kept by `StubbedActorContext`.
 
 use std::sync::{Arc, Weak};
 
-use super::pipe_poller::StubbedPipePoller;
+use super::pipe::StubbedPipe;
 
 /// Weak handle releasing a pending piped future when the stubbed context drops.
 pub(crate) struct StubbedPipeHandle {
-  poller: Weak<StubbedPipePoller>,
+  pipe: Weak<StubbedPipe>,
 }
 
 impl StubbedPipeHandle {
-  pub(crate) fn new(poller: &Arc<StubbedPipePoller>) -> Self {
-    Self { poller: Arc::downgrade(poller) }
+  pub(crate) fn new(pipe: &Arc<StubbedPipe>) -> Self {
+    Self { pipe: Arc::downgrade(pipe) }
   }
 
   pub(crate) fn release(&self) {
-    if let Some(poller) = self.poller.upgrade() {
-      poller.release();
+    if let Some(pipe) = self.pipe.upgrade() {
+      pipe.release();
     }
   }
 
   pub(crate) fn is_held(&self) -> bool {
-    self.poller.strong_count() > 0
+    self.pipe.strong_count() > 0
   }
 }
