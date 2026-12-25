@@ -20,13 +20,14 @@ use alloc::boxed::Box;
 use core::mem::ManuallyDrop;
 use core::ptr;
 
+use fraktor_actor_kernel_domain::dispatch::mailbox::RunNumber;
+
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::mailbox::AcquireCell;
 use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::mailbox::RunOutcome;
-use crate::kernel::dispatch::mailbox::RunRef;
 use crate::kernel::dispatch::mailbox::RunReport;
 use crate::kernel::dispatch::Throughput;
 use crate::kernel::sync::Arc;
@@ -61,23 +62,17 @@ impl<C: MailboxCell> MailboxRun<C> {
   }
 
   /// Leaves the run in its mailbox under the next number, for whoever takes
-  /// it there, and returns its name.
+  /// it there, and returns the mailbox and that number.
   ///
   /// # Errors
   ///
   /// Hands the run back when its actor is not in the table of the system
   /// yet, where the end of the system would not find it.
-  pub(crate) fn leave_in_mailbox(self) -> Result<RunRef<C>, Self> {
+  pub(crate) fn leave_in_mailbox(self) -> Result<(Arc<Mailbox<C>>, RunNumber), Self> {
     match self.mailbox.waiting.leave() {
-      | Some(number) => Ok(RunRef::new(self.into_mailbox(), number)),
+      | Some(number) => Ok((self.into_mailbox(), number)),
       | None => Err(self),
     }
-  }
-
-  /// Marks the mailbox of this run idle and drops the run, for a run no
-  /// executor took: a later message can reserve the mailbox again.
-  pub(crate) fn give_up(self) {
-    self.mailbox.set_as_idle();
   }
 
   /// Returns whether the mailbox of this run has closed.
@@ -207,7 +202,8 @@ impl<C: MailboxCell> Mailbox<C> {
     team.reserve_idle(|| pool.zip(self.pool_slot).is_some_and(|(pool, slot)| pool.is_at_full_throttle(slot)))
   }
 
-  /// Hands `task` to the dispatcher of this mailbox. Without one (the system
+  /// Hands `task` to the dispatcher of this mailbox. The caller keeps this
+  /// mailbox until its executor has answered. Without a dispatcher (the system
   /// is gone), the task is dropped here, outside every lock.
   ///
   /// Returns `false` when the dispatcher's executor refused the ticket of this
@@ -226,7 +222,7 @@ impl<C: MailboxCell> Mailbox<C> {
   ///
   /// [`SharedTables::report_rejected_send`]: crate::kernel::executor::SharedTables::report_rejected_send
   pub(crate) fn hand_over(&self, task: ManualTask<C>) -> bool {
-    self.executor().is_none_or(|executor| executor.submit(task))
+    self.executor().is_none_or(|executor| executor.submit_from(task, Some(self)))
   }
 
   /// Returns the dispatcher of this mailbox, while its system is alive. The
@@ -244,6 +240,32 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Returns whether a run waits in the mailbox.
   pub(crate) fn has_waiting_run(&self) -> bool {
     self.waiting.is_waiting()
+  }
+
+  /// Takes the run `number` out of `mailbox`.
+  ///
+  /// # Errors
+  ///
+  /// Hands the mailbox back when that run has left it.
+  pub(crate) fn claim(mailbox: Arc<Self>, number: RunNumber) -> Result<MailboxRun<C>, Arc<Self>> {
+    if mailbox.waiting.take(number) {
+      Ok(MailboxRun::new(mailbox))
+    } else {
+      Err(mailbox)
+    }
+  }
+
+  /// Takes the run that waits in `mailbox`, whichever it is, for the thread of
+  /// the executor that got the mailbox. A mailbox has one waiting run at most.
+  pub(crate) fn claim_waiting(mailbox: Arc<Self>) -> Option<MailboxRun<C>> {
+    mailbox.waiting.take_any()?;
+    Some(MailboxRun::new(mailbox))
+  }
+
+  /// Returns whether the mailbox has closed, for the thread that has just left
+  /// a run in it.
+  pub(crate) fn is_closed_after_leave(&self) -> bool {
+    self.status.is_closed_seq_cst()
   }
 }
 

@@ -169,7 +169,7 @@ impl HandOver {
     let attention = Arc::new(SettleAttention::new());
     let manual = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
     let pool = DispatcherPool::new(vec![executor], None, rejected);
-    manual.install_pool(pool, Box::new(|_, _| Runnable::new(|| {})));
+    manual.install_pool(pool, Arc::new(|_, _| {}));
     let reservations = Arc::new(ReservationTracker::new(&SpinLockFactory, attention));
     let mailbox = Mailbox::for_actor(
       Arc::new(UnboundedQueue::new(&SpinLockFactory)),

@@ -83,7 +83,7 @@ use crate::kernel::{
     calling_thread::{ManualExecutor, ManualTask},
     mailbox::{AcquireCell, Mailbox, MailboxCell, MailboxRun, MailboxStatus, Next},
     message_queue::UnboundedQueue,
-    pool::{DispatcherPool, Ticket},
+    pool::DispatcherPool,
     RunLimits, SystemMessage, Throughput,
   },
   executor::NoOpBoundary,
@@ -284,11 +284,11 @@ impl Drop for Probe {
 /// until it is shut down, and refuses them after (`ExecutorService.shutdown`).
 struct Shutter {
   open: AtomicBool,
-  tickets: spin::Mutex<VecDeque<Ticket>>,
+  tickets: spin::Mutex<VecDeque<Runnable>>,
 }
 
 impl DispatcherExecutor for Shutter {
-  fn execute(&self, task: Ticket) -> result::Result<(), RejectedExecution> {
+  fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
     if self.open.load(Ordering::Acquire) {
       self.tickets.lock().push_back(task);
       Ok(())
@@ -328,13 +328,10 @@ impl Pool {
     let takes = Arc::clone(&taken);
     manual.install_pool(
       pool,
-      boxed::Box::new(move |_, named| {
-        let takes = Arc::clone(&takes);
-        Runnable::new(move || {
-          if named.is_some_and(|named| named.claim().is_ok()) {
-            takes.fetch_add(1, Ordering::Relaxed);
-          }
-        })
+      Arc::new(move |_, mailbox: Option<Arc<Mailbox<Probe>>>| {
+        if mailbox.and_then(Mailbox::claim_waiting).is_some() {
+          takes.fetch_add(1, Ordering::Relaxed);
+        }
       }),
     );
     Self { manual, executor, taken, rejected }

@@ -16,6 +16,8 @@
 
 //! Message processing loops and close/drain lifecycle for [`Mailbox`].
 
+mod task;
+
 use alloc::vec::Vec;
 
 use super::{CloseDrain, Mailbox, MailboxCell, Next, ProcessingGuard};

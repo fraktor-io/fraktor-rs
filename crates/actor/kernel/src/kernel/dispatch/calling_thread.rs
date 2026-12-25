@@ -32,7 +32,7 @@ mod work_share;
 pub(crate) use counted_task::CountedTask;
 pub(crate) use handed::Handed;
 pub(crate) use lock::CallingThreadLock;
-pub(crate) use manual_executor::{ManualExecutor, ReadyTask, TicketMaker};
+pub(crate) use manual_executor::{ManualExecutor, ReadyTask, SlotRunner};
 pub(crate) use manual_task::ManualTask;
 pub(crate) use per_thread_queue::CallingThreadQueue;
 pub(crate) use queued::Queued;

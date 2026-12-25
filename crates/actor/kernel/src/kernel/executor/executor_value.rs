@@ -39,7 +39,7 @@ use fraktor_actor_kernel_domain::{
 use fraktor_actor_port::{
   supervision::{FailureCatcher, RunOutcome},
   sync::LockFactory,
-  Clock, DeadLetterTrampoline, DispatcherExecutor, DispatcherExecutorFactory, PanicPayload, Runnable,
+  Clock, DeadLetterTrampoline, DispatcherExecutor, DispatcherExecutorFactory, PanicPayload,
 };
 #[cfg(target_has_atomic = "64")]
 use portable_atomic::AtomicU64;
@@ -140,7 +140,7 @@ use crate::kernel::dispatch::calling_thread::CountedTask;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::calling_thread::ReadyTask;
-use crate::kernel::dispatch::calling_thread::TicketMaker;
+use crate::kernel::dispatch::calling_thread::SlotRunner;
 use crate::kernel::dispatch::calling_thread::Turn;
 #[cfg(feature = "test-support")]
 use crate::kernel::dispatch::mailbox::AcquireCell;
@@ -151,7 +151,6 @@ use crate::kernel::dispatch::mailbox::MailboxRun;
 use crate::kernel::dispatch::mailbox::Next;
 use crate::kernel::dispatch::mailbox::ReservationTracker;
 use crate::kernel::dispatch::mailbox::RunOutcome as MailboxOutcome;
-use crate::kernel::dispatch::mailbox::RunRef;
 use crate::kernel::dispatch::message_queue::LoggerQueue;
 use crate::kernel::dispatch::ActorInitializationException;
 use crate::kernel::dispatch::CauseOrigin;
@@ -4312,7 +4311,7 @@ impl SharedTables {
     let Some(queued) = queued else {
       return false;
     };
-    drop(self.manual.follow_up(queued, None));
+    drop(self.manual.follow_up(queued));
     true
   }
 
@@ -4325,7 +4324,7 @@ impl SharedTables {
       self.boundary.poll_within(max).map(|envelope| self.manual.queue_envelope(envelope))
     };
     if let Some(queued) = queued {
-      drop(self.manual.follow_up(queued, None));
+      drop(self.manual.follow_up(queued));
     }
   }
 
@@ -6405,24 +6404,23 @@ impl Executor {
     })
   }
 
-  /// Makes the tickets for the pools of the system `gate`. A ticket that
-  /// outlives its system does nothing.
-  pub(super) fn ticket_maker(gate: Weak<Self>) -> TicketMaker<ActorCell> {
-    Box::new(move |slot, named| {
-      let gate = gate.clone();
-      Runnable::new(move || {
-        if let Some(gate) = gate.upgrade() {
-          Self::run_pooled_ticket(&gate, slot, named);
-        }
-      })
-    })
+  /// Lets the threads of the pools into the system `gate`. A mailbox or a
+  /// ticket that outlives its system does nothing.
+  pub(super) fn slot_runner(gate: Weak<Self>) -> SlotRunner<ActorCell> {
+    type Enter = dyn Fn(usize, Option<Arc<Mailbox<ActorCell>>>) + Send + Sync;
+    let enter: Box<Enter> = Box::new(move |slot, mailbox| {
+      if let Some(gate) = gate.upgrade() {
+        Self::run_pooled_ticket(&gate, slot, mailbox);
+      }
+    });
+    Arc::from(enter)
   }
 
-  /// Runs one pooled ticket for `slot`, which names the run `named` when it
-  /// is for one, directly on the worker thread (#1224).
-  fn run_pooled_ticket(executor: &Executor, slot: usize, named: Option<RunRef<ActorCell>>) {
+  /// Runs `mailbox`, which a thread of the executor `slot` got, or one ticket
+  /// for other work of that slot, directly on the worker thread (#1224).
+  fn run_pooled_ticket(executor: &Executor, slot: usize, mailbox: Option<Arc<Mailbox<ActorCell>>>) {
     Self::lend(executor, |executor| {
-      executor.run_ticket(slot, named);
+      executor.run_ticket(slot, mailbox);
     });
   }
 

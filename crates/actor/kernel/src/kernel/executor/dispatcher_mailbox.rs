@@ -59,7 +59,7 @@ use crate::kernel::{
   },
   dispatch::{
     balancing_dispatcher::BalancingTeam,
-    mailbox::{Mailbox, RunRef},
+    mailbox::Mailbox,
     message_queue::{
       BlockingBoundedQueue, BoundedControlAwareQueue, BoundedQueue, ControlAwareQueue, LoggerQueue, MessageQueue,
       UnboundedQueue, UnstartedQueue,
@@ -417,7 +417,7 @@ impl SharedTables {
       if let Some(dispatcher) = pool.default_slot().and_then(|slot| pool.dispatcher(slot)) {
         self.dispatcher_execution_context.install_default(dispatcher);
       }
-      self.manual.install_pool(pool, Executor::ticket_maker(self.self_handle.clone()));
+      self.manual.install_pool(pool, Executor::slot_runner(self.self_handle.clone()));
     }
   }
 
@@ -563,15 +563,15 @@ impl SharedTables {
     Some((pool, instances, pinned, default_fallback))
   }
 
-  /// Runs the run `named` if it still waits in its mailbox, and else the first
+  /// Runs the run that waits in `mailbox`, and without one the first
   /// runnable task of the executor `slot` of the pools in the list, on a
   /// thread of that executor (#256).
-  pub(super) fn run_ticket(&self, slot: usize, named: Option<RunRef<ActorCell>>) {
+  pub(super) fn run_ticket(&self, slot: usize, mailbox: Option<Arc<Mailbox<ActorCell>>>) {
     if self.is_terminated() {
       return;
     }
     self.fire_due_timers();
-    let claimed = named.and_then(|run| run.claim().ok()).map(|run| (run.into(), None));
+    let claimed = mailbox.and_then(Mailbox::claim_waiting).map(|run| (run.into(), None));
     match claimed.or_else(|| ManualExecutor::pop_for(&self.manual, slot)) {
       | Some(task) => self.run_ticket_task(task),
       | None => self.manual.park_ticket(slot),
