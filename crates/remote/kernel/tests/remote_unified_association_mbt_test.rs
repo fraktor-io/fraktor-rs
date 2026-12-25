@@ -141,10 +141,7 @@ impl Driver for Observed<UnifiedDriver> {
   }
 
   fn step(&mut self, step: &Step) -> QuintResult {
-    let action = step
-      .nondet_pick("lastAction")
-      .and_then(|v| String::deserialize(v.clone()).ok())
-      .unwrap_or_else(|| step.action_taken().to_owned());
+    let action = step.action_taken().to_owned();
     self.progress.steps.set(self.progress.steps.get() + 1);
     self.progress.action.replace(action);
     Driver::step(&mut self.driver, step)
@@ -207,13 +204,10 @@ impl ReplayDriver for UnifiedDriver {
   }
 
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
-    let action = step
-      .nondet_pick("lastAction")
-      .and_then(|v| String::deserialize(v.clone()).ok())
-      .unwrap_or_else(|| step.action_taken().to_owned());
+    let action = step.action_taken().to_owned();
     self.tick += 1;
     match action.as_str() {
-      | "Init" | "init" => {
+      | "Init" => {
         *self = Self::default();
       },
       | "HandshakePeer1_10" | "HandshakePeer1_20" => {
@@ -575,7 +569,7 @@ fn remote_unified_association_rejects_mutants() {
       "quarantined_allows_user_send",
       "s' = { ...s, droppedQuarantined: s.droppedQuarantined + 1 }",
       "s' = { ...s, ordinaryQueued: s.ordinaryQueued + 1 }",
-      "uidCollisionQuarantineAndMultiStreamTest step 6 SendUserOrdinary.ordinaryQueued: expected 2, got 1",
+      "uidCollisionQuarantineAndMultiStreamTest step 6 SendUserOrdinary.droppedQuarantined: expected 0, got 1",
     ),
     (
       "quarantined_blocks_control_pierce",
