@@ -477,8 +477,14 @@ fn rust_rejects_system_stream_keeping_a_stopped_subscriber() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_traces_that_unwatch_without_the_unregister_recheck() {
   // The real EventStreamUnsubscriber actor rechecks `bus.has_subscriptions` before unwatching.
+  // Without the watch the model does not hear that a subscriber has stopped. If it stopped
+  // before the drain, only the subscription that it keeps tells the two apart.
   assert_rust_rejects("stepBugNoUnregisterRecheck", (SAMPLES, STEPS), None, |model, rust| {
+    let kept: BTreeSet<_> = model.subscribed.difference(&rust.subscribed).collect();
     model.watched != rust.watched
+      || (!kept.is_empty()
+        && kept.iter().all(|subscriber| !model.alive.contains(subscriber))
+        && rust.subscribed.is_subset(&model.subscribed))
   });
 }
 
