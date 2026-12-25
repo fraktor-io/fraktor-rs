@@ -19,12 +19,20 @@
 use alloc::{boxed::Box, collections::VecDeque};
 use core::any::Any;
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
+use fraktor_actor_kernel::kernel::{
+  actor::{dead_letter::DeadLetter, supervision::ActorError, ActorContext as ClassicActorContext},
+  message::Message,
+};
 
 use crate::{
+  adapter::typed::TypedActorContextOps,
   behavior::{Behavior, PartialReceive, Signal},
   context::ActorContext,
-  internal::{adapter::carried::CarriedMessage, behavior::PartialAnyReceive, context::erased::ErasedActorContext},
+  internal::{
+    adapter::{actor::TypeMismatchMessage, carried::CarriedMessage},
+    behavior::PartialAnyReceive,
+    context::erased::ErasedActorContext,
+  },
   stash::UnstashException,
 };
 
@@ -44,12 +52,16 @@ pub(crate) enum StashedInput<T: 'static> {
 
 impl<T: Send + 'static> StashedInput<T> {
   /// Wraps the message or signal for a `Dropped` event, the way a typed actor
-  /// sends a message through the kernel.
+  /// sends a message through the kernel. A raw message of another type stays
+  /// the message it is (`Supervision.scala:123-127`).
   pub(crate) fn into_dropped_message(self) -> Message {
     match self {
       | Self::Message(message) => CarriedMessage::new(message).into_message(),
       | Self::Signal(signal) => CarriedMessage::new(signal).into_message(),
-      | Self::Bypassed(message) => CarriedMessage::new(message).into_message(),
+      | Self::Bypassed(message) => match message.downcast::<TypeMismatchMessage>() {
+        | Ok(mismatch) => mismatch.into_message(),
+        | Err(message) => CarriedMessage::new(message).into_message(),
+      },
     }
   }
 
@@ -60,7 +72,8 @@ impl<T: Send + 'static> StashedInput<T> {
   /// `StashBufferImpl.interpretUnstashedMessages`
   /// (`StashBufferImpl.scala:204-221`). A signal left unhandled is not
   /// recorded, as `ActorAdapter.unhandled` leaves it out
-  /// (`ActorAdapter.scala:224-231`).
+  /// (`ActorAdapter.scala:224-234`). A raw message of another type is recorded
+  /// as it is, as the actor does with one that did not wait.
   pub(crate) fn interpret(
     self,
     ctx: &mut dyn ActorContext<T>,
@@ -75,12 +88,21 @@ impl<T: Send + 'static> StashedInput<T> {
           return Ok(Behavior::unhandled());
         },
       },
-      | Self::Bypassed(message) => match behavior.interpret_any_message_partial(ctx, message)? {
-        | PartialAnyReceive::Handled(next) => next,
-        | PartialAnyReceive::Unhandled(message) => {
-          erased(ctx).on_unhandled(message);
-          return Ok(Behavior::unhandled());
-        },
+      | Self::Bypassed(message) => {
+        let raw = message.downcast_ref::<TypeMismatchMessage>().map(|mismatch| mismatch.message().clone());
+        let received = behavior.interpret_any_message_partial(ctx, message)?;
+        match (received, raw) {
+          | (PartialAnyReceive::Handled(next), None) => next,
+          | (PartialAnyReceive::Handled(next), Some(_)) if !next.is_unhandled() => next,
+          | (_, Some(raw)) => {
+            with_classic(ctx, |classic| classic.unhandled(raw));
+            return Ok(Behavior::unhandled());
+          },
+          | (PartialAnyReceive::Unhandled(message), None) => {
+            erased(ctx).on_unhandled(message);
+            return Ok(Behavior::unhandled());
+          },
+        }
       },
     };
     if next.is_unhandled() {
@@ -139,7 +161,14 @@ impl<T: Send + 'static> StashedInput<T> {
     match self {
       | Self::Message(message) => ctx.send_to_dead_letters(message),
       | Self::Signal(signal) => erased(ctx).send_to_dead_letters(Box::new(signal)),
-      | Self::Bypassed(message) => erased(ctx).send_to_dead_letters(message),
+      | Self::Bypassed(message) => match message.downcast::<TypeMismatchMessage>() {
+        | Ok(mismatch) => with_classic(ctx, |classic| {
+          let dead_letters = classic.dead_letters();
+          let letter = DeadLetter::from_message(mismatch.into_message(), dead_letters.clone(), classic.self_ref());
+          dead_letters.tell(letter, dead_letters.no_sender());
+        }),
+        | Err(message) => erased(ctx).send_to_dead_letters(message),
+      },
     }
   }
 }
@@ -147,4 +176,9 @@ impl<T: Send + 'static> StashedInput<T> {
 /// The context as one that takes an input of any type.
 fn erased<T: 'static>(ctx: &mut dyn ActorContext<T>) -> &mut dyn ErasedActorContext {
   ctx.as_erased_context().expect("ActorContext must support erased context view for a stashed input of another type")
+}
+
+/// Lends the classic context, which every actor that receives a raw message has.
+fn with_classic<T: 'static>(ctx: &mut dyn ActorContext<T>, body: impl FnOnce(&mut ClassicActorContext<'_>)) {
+  ctx.to_classic(body).expect("only an actor of a running system receives a raw message of another type");
 }
