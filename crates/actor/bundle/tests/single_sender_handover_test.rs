@@ -28,7 +28,7 @@ use std::cell::Cell;
 use std::fmt;
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{mpsc, Arc, Barrier};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
@@ -139,8 +139,12 @@ impl DispatcherExecutorFactory for ObservedFactory {
   }
 }
 
-/// Keeps the worker in a run until the test has reached the barrier too.
-struct Hold(Arc<Barrier>);
+/// Keeps the worker in a run until the test lets go of the other end of
+/// `released`, also when the test fails.
+struct Hold {
+  reached: mpsc::Sender<()>,
+  released: Mutex<mpsc::Receiver<()>>,
+}
 
 /// Says so each time it has handled `MESSAGES` messages.
 struct Counter {
@@ -150,8 +154,10 @@ struct Counter {
 
 impl Actor for Counter {
   fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    if let Some(Hold(barrier)) = message.downcast_ref::<Hold>() {
-      barrier.wait();
+    if let Some(hold) = message.downcast_ref::<Hold>() {
+      hold.reached.send(()).map_err(|_| ActorError::message("the test has ended"))?;
+      // Nobody sends here, so this is over once the test has dropped its end.
+      hold.released.lock().unwrap().recv().unwrap_or_default();
       return Ok(());
     }
     self.handled += 1;
@@ -166,6 +172,10 @@ impl Actor for Counter {
 #[expect(clippy::print_stdout, reason = "#101 reads the counts of a run with --nocapture")]
 fn report(name: &str, regime: &Regime) {
   println!("COUNT {name}: {MESSAGES} messages: {regime}");
+}
+
+fn limit() -> Duration {
+  TestTimeFactor::from_env().dilated(LIMIT)
 }
 
 struct Scene {
@@ -189,16 +199,19 @@ impl Scene {
     let counter = system.actor_of(Props::new(move || Counter { handled: 0, complete: complete.clone() }));
     let scene = Self { system, counter, completed, observed };
     // A system starts an actor on other threads. The actor has started once it
-    // has reached the barrier.
-    scene.hold().wait();
+    // is held.
+    drop(scene.hold());
     scene
   }
 
-  /// Puts the actor into a run that lasts until the caller waits too.
-  fn hold(&self) -> Arc<Barrier> {
-    let barrier = Arc::new(Barrier::new(2));
-    self.counter.tell(Hold(Arc::clone(&barrier)), self.system.dead_letters());
-    barrier
+  /// Returns once the actor is in a run that lasts until the caller drops what
+  /// it gets.
+  fn hold(&self) -> mpsc::Sender<()> {
+    let (reached, held) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    self.counter.tell(Hold { reached, released: Mutex::new(released) }, self.system.dead_letters());
+    held.recv_timeout(limit()).expect("the actor reaches the message that holds it");
+    release
   }
 
   /// Returns how the runs for `MESSAGES` messages from `send` came about.
@@ -209,8 +222,7 @@ impl Scene {
   fn observe(&self, send: impl FnOnce()) -> Regime {
     let before = self.observed.totals();
     send();
-    let limit = TestTimeFactor::from_env().dilated(LIMIT);
-    self.completed.recv_timeout(limit).expect("the actor handles every message");
+    self.completed.recv_timeout(limit()).expect("the actor handles every message");
     let after = self.observed.totals();
     Regime {
       by_senders: after.by_senders - before.by_senders,
@@ -266,9 +278,9 @@ fn a_backlog_needs_one_wake_and_one_run_for_each_five_messages() {
   let scene = Scene::new("backlog");
   let regime = scene.observe(|| {
     IS_SENDER.set(true);
-    let barrier = scene.hold();
+    let release = scene.hold();
     scene.sender(MESSAGES)();
-    barrier.wait();
+    drop(release);
   });
   report("backlog", &regime);
   assert!(regime.by_senders <= 1, "{regime}");
