@@ -1,0 +1,27 @@
+{
+  "spec": "tools/xtask/specs/spec_layout.qnt",
+  "source": "tools/xtask/tests/spec_layout_mbt.rs",
+  "layer": "domain",
+  "target_crate": "spec-kind-domain",
+  "target_files": [
+    "tools/xtask/spec-kind-domain/src/layout.rs",
+    "tools/xtask/xtask/src/spec_kind/layout.rs",
+    "tools/xtask/xtask/src/spec_kind/layout_io.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "spec_layout_mbt",
+  "test": "replays_spec_layout_traces",
+  "job": "quint",
+  "step": "Spec layout domain MBT",
+  "negative_controls": [
+    "spec-layout-accept-wrong-subdir-negative",
+    "spec-layout-accept-wrong-suffix-negative",
+    "spec-layout-accept-bundle-missing-src-negative",
+    "spec-layout-reject-kernel-impl-sibling-bundle-negative",
+    "spec-layout-accept-unsorted-lock-row-negative",
+    "spec-layout-accept-unseeded-row-added-negative",
+    "spec-layout-accept-touched-grandfathered-negative"
+  ]
+}

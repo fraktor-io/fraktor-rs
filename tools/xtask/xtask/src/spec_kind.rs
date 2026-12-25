@@ -6,6 +6,7 @@
 
 mod layout;
 mod layout_diff;
+mod layout_io;
 mod list;
 mod text;
 

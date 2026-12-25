@@ -21,8 +21,343 @@ set_option maxRecDepth 2048
 
 namespace spec_kind_domain
 
+/-- [spec_kind_domain::layout::CURRENT_LOCK_EPOCH]
+    Source: 'spec-kind-domain/src/layout.rs', lines 29:0-29:38
+    Visibility: public -/
+@[global_simps, irreducible] def layout.CURRENT_LOCK_EPOCH : Std.U32 := 2#u32
+
+/-- [spec_kind_domain::layout::subdir_matches]:
+    Source: 'spec-kind-domain/src/layout.rs', lines 32:0-37:1
+    Visibility: public -/
+def layout.subdir_matches
+  (claim : kind.Kind) (observed : layout.spec_subdir.SpecSubdir) :
+  Result Bool
+  := do
+  match claim with
+  | kind.Kind.Interface =>
+    match observed with
+    | layout.spec_subdir.SpecSubdir.Interface => ok true
+    | layout.spec_subdir.SpecSubdir.Boundary => ok false
+    | layout.spec_subdir.SpecSubdir.Impl => ok false
+    | layout.spec_subdir.SpecSubdir.Other => ok false
+  | kind.Kind.Boundary =>
+    match observed with
+    | layout.spec_subdir.SpecSubdir.Interface => ok false
+    | layout.spec_subdir.SpecSubdir.Boundary => ok true
+    | layout.spec_subdir.SpecSubdir.Impl => ok false
+    | layout.spec_subdir.SpecSubdir.Other => ok false
+  | kind.Kind.Impl =>
+    match observed with
+    | layout.spec_subdir.SpecSubdir.Interface => ok false
+    | layout.spec_subdir.SpecSubdir.Boundary => ok false
+    | layout.spec_subdir.SpecSubdir.Impl => ok true
+    | layout.spec_subdir.SpecSubdir.Other => ok false
+
+/-- [spec_kind_domain::layout::suffix_matches]:
+    Source: 'spec-kind-domain/src/layout.rs', lines 40:0-45:1
+    Visibility: public -/
+def layout.suffix_matches
+  (claim : kind.Kind) (observed : layout.spec_suffix.SpecSuffix) :
+  Result Bool
+  := do
+  match claim with
+  | kind.Kind.Interface =>
+    match observed with
+    | layout.spec_suffix.SpecSuffix.Contract => ok true
+    | layout.spec_suffix.SpecSuffix.Boundary => ok false
+    | layout.spec_suffix.SpecSuffix.Impl => ok false
+    | layout.spec_suffix.SpecSuffix.Other => ok false
+  | kind.Kind.Boundary =>
+    match observed with
+    | layout.spec_suffix.SpecSuffix.Contract => ok false
+    | layout.spec_suffix.SpecSuffix.Boundary => ok true
+    | layout.spec_suffix.SpecSuffix.Impl => ok false
+    | layout.spec_suffix.SpecSuffix.Other => ok false
+  | kind.Kind.Impl =>
+    match observed with
+    | layout.spec_suffix.SpecSuffix.Contract => ok false
+    | layout.spec_suffix.SpecSuffix.Boundary => ok false
+    | layout.spec_suffix.SpecSuffix.Impl => ok true
+    | layout.spec_suffix.SpecSuffix.Other => ok false
+
+/-- [spec_kind_domain::layout::judge_owning_crate]:
+    Source: 'spec-kind-domain/src/layout.rs', lines 48:0-82:1
+    Visibility: public -/
+def layout.judge_owning_crate
+  (claim : kind.Kind) (crate_role : layout.crate_role.CrateRole)
+  (has_sibling_kernel : Bool) (matches_bundle_src : Bool)
+  (replay_target : layout.replay_target.ReplayTarget) :
+  Result layout.owning_crate_verdict.OwningCrateVerdict
+  := do
+  match crate_role with
+  | layout.crate_role.CrateRole.Bundle =>
+    match replay_target with
+    | layout.replay_target.ReplayTarget.NoneOrMultiple =>
+      if has_sibling_kernel
+      then
+        if matches_bundle_src
+        then ok layout.owning_crate_verdict.OwningCrateVerdict.Allowed
+        else
+          ok
+            layout.owning_crate_verdict.OwningCrateVerdict.BundleMissingSrcModule
+      else ok layout.owning_crate_verdict.OwningCrateVerdict.Allowed
+    | layout.replay_target.ReplayTarget.SameCrate =>
+      if has_sibling_kernel
+      then
+        if matches_bundle_src
+        then ok layout.owning_crate_verdict.OwningCrateVerdict.Allowed
+        else
+          ok
+            layout.owning_crate_verdict.OwningCrateVerdict.BundleMissingSrcModule
+      else ok layout.owning_crate_verdict.OwningCrateVerdict.Allowed
+    | layout.replay_target.ReplayTarget.SiblingBundle =>
+      ok
+        layout.owning_crate_verdict.OwningCrateVerdict.BundleReplayTargetsOther
+    | layout.replay_target.ReplayTarget.OtherProductCrate =>
+      ok
+        layout.owning_crate_verdict.OwningCrateVerdict.BundleReplayTargetsOther
+    | layout.replay_target.ReplayTarget.UnknownCrate =>
+      ok
+        layout.owning_crate_verdict.OwningCrateVerdict.BundleReplayTargetsOther
+  | layout.crate_role.CrateRole.Kernel =>
+    match claim with
+    | kind.Kind.Interface =>
+      ok layout.owning_crate_verdict.OwningCrateVerdict.Allowed
+    | kind.Kind.Boundary =>
+      match replay_target with
+      | layout.replay_target.ReplayTarget.NoneOrMultiple =>
+        ok layout.owning_crate_verdict.OwningCrateVerdict.Allowed
+      | layout.replay_target.ReplayTarget.SameCrate =>
+        ok layout.owning_crate_verdict.OwningCrateVerdict.Allowed
+      | layout.replay_target.ReplayTarget.SiblingBundle =>
+        ok
+          layout.owning_crate_verdict.OwningCrateVerdict.ReplayTargetsOtherCrate
+      | layout.replay_target.ReplayTarget.OtherProductCrate =>
+        ok
+          layout.owning_crate_verdict.OwningCrateVerdict.ReplayTargetsOtherCrate
+      | layout.replay_target.ReplayTarget.UnknownCrate =>
+        ok layout.owning_crate_verdict.OwningCrateVerdict.Allowed
+    | kind.Kind.Impl =>
+      match replay_target with
+      | layout.replay_target.ReplayTarget.NoneOrMultiple =>
+        ok layout.owning_crate_verdict.OwningCrateVerdict.Allowed
+      | layout.replay_target.ReplayTarget.SameCrate =>
+        ok layout.owning_crate_verdict.OwningCrateVerdict.Allowed
+      | layout.replay_target.ReplayTarget.SiblingBundle =>
+        ok layout.owning_crate_verdict.OwningCrateVerdict.Allowed
+      | layout.replay_target.ReplayTarget.OtherProductCrate =>
+        ok
+          layout.owning_crate_verdict.OwningCrateVerdict.ReplayTargetsOtherCrate
+      | layout.replay_target.ReplayTarget.UnknownCrate =>
+        ok layout.owning_crate_verdict.OwningCrateVerdict.Allowed
+  | layout.crate_role.CrateRole.Other =>
+    match claim with
+    | kind.Kind.Interface =>
+      ok layout.owning_crate_verdict.OwningCrateVerdict.Allowed
+    | kind.Kind.Boundary =>
+      match replay_target with
+      | layout.replay_target.ReplayTarget.NoneOrMultiple =>
+        ok layout.owning_crate_verdict.OwningCrateVerdict.Allowed
+      | layout.replay_target.ReplayTarget.SameCrate =>
+        ok layout.owning_crate_verdict.OwningCrateVerdict.Allowed
+      | layout.replay_target.ReplayTarget.SiblingBundle =>
+        ok
+          layout.owning_crate_verdict.OwningCrateVerdict.ReplayTargetsOtherCrate
+      | layout.replay_target.ReplayTarget.OtherProductCrate =>
+        ok
+          layout.owning_crate_verdict.OwningCrateVerdict.ReplayTargetsOtherCrate
+      | layout.replay_target.ReplayTarget.UnknownCrate =>
+        ok layout.owning_crate_verdict.OwningCrateVerdict.Allowed
+    | kind.Kind.Impl =>
+      match replay_target with
+      | layout.replay_target.ReplayTarget.NoneOrMultiple =>
+        ok layout.owning_crate_verdict.OwningCrateVerdict.Allowed
+      | layout.replay_target.ReplayTarget.SameCrate =>
+        ok layout.owning_crate_verdict.OwningCrateVerdict.Allowed
+      | layout.replay_target.ReplayTarget.SiblingBundle =>
+        ok
+          layout.owning_crate_verdict.OwningCrateVerdict.ReplayTargetsOtherCrate
+      | layout.replay_target.ReplayTarget.OtherProductCrate =>
+        ok
+          layout.owning_crate_verdict.OwningCrateVerdict.ReplayTargetsOtherCrate
+      | layout.replay_target.ReplayTarget.UnknownCrate =>
+        ok layout.owning_crate_verdict.OwningCrateVerdict.Allowed
+
+/-- [spec_kind_domain::layout::check_layout]:
+    Source: 'spec-kind-domain/src/layout.rs', lines 85:0-99:1
+    Visibility: public -/
+def layout.check_layout
+  (claim : kind.Kind) (observed_subdir : layout.spec_subdir.SpecSubdir)
+  (observed_suffix : layout.spec_suffix.SpecSuffix)
+  (crate_role : layout.crate_role.CrateRole) (has_sibling_kernel : Bool)
+  (matches_bundle_src : Bool)
+  (replay_target : layout.replay_target.ReplayTarget) :
+  Result layout.layout_check.LayoutCheck
+  := do
+  let b ← layout.subdir_matches claim observed_subdir
+  let b1 ← layout.suffix_matches claim observed_suffix
+  let ocv ←
+    layout.judge_owning_crate claim crate_role has_sibling_kernel
+      matches_bundle_src replay_target
+  ok { subdir_ok := b, suffix_ok := b1, owning_crate := ocv }
+
+/-- [spec_kind_domain::layout::has_layout_violation]:
+    Source: 'spec-kind-domain/src/layout.rs', lines 102:0-104:1
+    Visibility: public -/
+def layout.has_layout_violation
+  (check : layout.layout_check.LayoutCheck) : Result Bool := do
+  if check.subdir_ok
+  then
+    if check.suffix_ok
+    then
+      let b ←
+        match check.owning_crate with
+        | layout.owning_crate_verdict.OwningCrateVerdict.Allowed => ok true
+        |
+          layout.owning_crate_verdict.OwningCrateVerdict.BundleReplayTargetsOther
+          =>
+          ok false
+        | layout.owning_crate_verdict.OwningCrateVerdict.BundleMissingSrcModule
+          =>
+          ok false
+        |
+          layout.owning_crate_verdict.OwningCrateVerdict.ReplayTargetsOtherCrate
+          =>
+          ok false
+      ok (¬ b)
+    else ok true
+  else ok true
+
+/-- [spec_kind_domain::layout::should_evaluate_layout]:
+    Source: 'spec-kind-domain/src/layout.rs', lines 107:0-109:1
+    Visibility: public -/
+def layout.should_evaluate_layout
+  (force_check : Bool) (has_lock : Bool) (base_has_lock : Bool) :
+  Result Bool
+  := do
+  if force_check
+  then ok true
+  else if has_lock
+       then ok true
+       else ok base_has_lock
+
+/-- [spec_kind_domain::layout::judge_lock_row_order]:
+    Source: 'spec-kind-domain/src/layout.rs', lines 112:0-120:1
+    Visibility: public -/
+def layout.judge_lock_row_order
+  (already_seen : Bool) (less_than_prev : Bool) :
+  Result layout.lock_row_order.LockRowOrder
+  := do
+  if already_seen
+  then ok layout.lock_row_order.LockRowOrder.Duplicate
+  else
+    if less_than_prev
+    then ok layout.lock_row_order.LockRowOrder.Unsorted
+    else ok layout.lock_row_order.LockRowOrder.Ok
+
+/-- [spec_kind_domain::layout::is_epoch_upgrade]:
+    Source: 'spec-kind-domain/src/layout.rs', lines 123:0-125:1
+    Visibility: public -/
+def layout.is_epoch_upgrade
+  (base_epoch : Std.U32) (here_epoch : Std.U32) : Result Bool := do
+  if base_epoch > 0#u32
+  then
+    if base_epoch < layout.CURRENT_LOCK_EPOCH
+    then ok (here_epoch = layout.CURRENT_LOCK_EPOCH)
+    else ok false
+  else ok false
+
+/-- [spec_kind_domain::layout::judge_lock_file]:
+    Source: 'spec-kind-domain/src/layout.rs', lines 128:0-136:1
+    Visibility: public -/
+def layout.judge_lock_file
+  (has_lock : Bool) (base_has_lock : Bool) (base_epoch : Std.U32)
+  (here_epoch : Std.U32) :
+  Result layout.lock_file_verdict.LockFileVerdict
+  := do
+  if base_has_lock
+  then
+    if has_lock
+    then
+      if has_lock
+      then
+        if base_epoch > 0#u32
+        then
+          if here_epoch < base_epoch
+          then ok layout.lock_file_verdict.LockFileVerdict.EpochDowngrade
+          else ok layout.lock_file_verdict.LockFileVerdict.Ok
+        else ok layout.lock_file_verdict.LockFileVerdict.Ok
+      else ok layout.lock_file_verdict.LockFileVerdict.Ok
+    else ok layout.lock_file_verdict.LockFileVerdict.LockGone
+  else
+    if has_lock
+    then
+      if base_epoch > 0#u32
+      then
+        if here_epoch < base_epoch
+        then ok layout.lock_file_verdict.LockFileVerdict.EpochDowngrade
+        else ok layout.lock_file_verdict.LockFileVerdict.Ok
+      else ok layout.lock_file_verdict.LockFileVerdict.Ok
+    else ok layout.lock_file_verdict.LockFileVerdict.Ok
+
+/-- [spec_kind_domain::layout::warns_empty_lock]:
+    Source: 'spec-kind-domain/src/layout.rs', lines 139:0-141:1
+    Visibility: public -/
+def layout.warns_empty_lock
+  (has_lock : Bool) (here_lock_empty : Bool) : Result Bool := do
+  if has_lock
+  then ok here_lock_empty
+  else ok false
+
+/-- [spec_kind_domain::layout::judge_row_addition]:
+    Source: 'spec-kind-domain/src/layout.rs', lines 144:0-161:1
+    Visibility: public -/
+def layout.judge_row_addition
+  (base_has_lock : Bool) (in_base_lock : Bool) (in_here_lock : Bool)
+  (epoch_upgrade : Bool) (existed_in_base : Bool) (matched_in_base : Bool) :
+  Result layout.row_addition_verdict.RowAdditionVerdict
+  := do
+  if base_has_lock
+  then
+    if in_here_lock
+    then
+      if in_base_lock
+      then ok layout.row_addition_verdict.RowAdditionVerdict.Allowed
+      else
+        if epoch_upgrade
+        then
+          if existed_in_base
+          then
+            if matched_in_base
+            then ok layout.row_addition_verdict.RowAdditionVerdict.RowAdded
+            else ok layout.row_addition_verdict.RowAdditionVerdict.Allowed
+          else ok layout.row_addition_verdict.RowAdditionVerdict.RowAdded
+        else ok layout.row_addition_verdict.RowAdditionVerdict.RowAdded
+    else ok layout.row_addition_verdict.RowAdditionVerdict.Allowed
+  else ok layout.row_addition_verdict.RowAdditionVerdict.Allowed
+
+/-- [spec_kind_domain::layout::judge_spec_ratchet]:
+    Source: 'spec-kind-domain/src/layout.rs', lines 165:0-173:1
+    Visibility: public -/
+def layout.judge_spec_ratchet
+  (has_violation : Bool) (in_here_lock : Bool) (modified_since_base : Bool) :
+  Result layout.spec_ratchet_verdict.SpecRatchetVerdict
+  := do
+  if has_violation
+  then
+    if in_here_lock
+    then
+      if modified_since_base
+      then ok layout.spec_ratchet_verdict.SpecRatchetVerdict.Touched
+      else ok layout.spec_ratchet_verdict.SpecRatchetVerdict.Grandfathered
+    else ok layout.spec_ratchet_verdict.SpecRatchetVerdict.UnlistedViolation
+  else
+    if in_here_lock
+    then ok layout.spec_ratchet_verdict.SpecRatchetVerdict.RowUnused
+    else ok layout.spec_ratchet_verdict.SpecRatchetVerdict.Clear
+
 /-- [spec_kind_domain::package_surface]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 31:0-36:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 32:0-37:1
     Visibility: public -/
 def package_surface
   («class» : package.Package) : Result surface.Surface := do
@@ -31,7 +366,7 @@ def package_surface
   | package.Package.Other => ok surface.Surface.Internal
 
 /-- [spec_kind_domain::replay_surface]: loop 0:
-    Source: 'spec-kind-domain/src/lib.rs', lines 42:2-48:3
+    Source: 'spec-kind-domain/src/lib.rs', lines 43:2-49:3
     Visibility: public -/
 @[rust_loop]
 def replay_surface_loop
@@ -52,7 +387,7 @@ def replay_surface_loop
 partial_fixpoint
 
 /-- [spec_kind_domain::replay_surface]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 39:0-50:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 40:0-51:1
     Visibility: public -/
 @[reducible]
 def replay_surface
@@ -60,7 +395,7 @@ def replay_surface
   replay_surface_loop items surface.Surface.Public 0#usize
 
 /-- [spec_kind_domain::replay_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 55:0-62:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 56:0-63:1
     Visibility: public -/
 def replay_verdict
   (claim : kind.Kind) (place : host.Host) (exposure : surface.Surface) :
@@ -79,7 +414,7 @@ def replay_verdict
   | kind.Kind.Impl => ok verdict.Verdict.Allowed
 
 /-- [spec_kind_domain::header_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 65:0-71:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 66:0-72:1
     Visibility: public -/
 def header_verdict (file : declared.Declared) : Result verdict.Verdict := do
   match file with
@@ -88,7 +423,7 @@ def header_verdict (file : declared.Declared) : Result verdict.Verdict := do
   | declared.Declared.Unreadable => ok verdict.Verdict.KindUnreadable
 
 /-- [spec_kind_domain::sign_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 75:0-88:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 76:0-89:1
     Visibility: public -/
 def sign_verdict
   (claim : kind.Kind) (seen : sign.Sign) : Result verdict.Verdict := do
@@ -116,7 +451,7 @@ def sign_verdict
     | sign.Sign.NoContract => ok verdict.Verdict.NoContractAbove
 
 /-- [spec_kind_domain::hint]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 91:0-104:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 92:0-105:1
     Visibility: public -/
 def hint (outcome : verdict.Verdict) : Result (Option remedy.Remedy) := do
   match outcome with
@@ -136,7 +471,7 @@ def hint (outcome : verdict.Verdict) : Result (Option remedy.Remedy) := do
   | verdict.Verdict.KindUnreadable => ok (some remedy.Remedy.DeclareKind)
 
 /-- [spec_kind_domain::finding_weight]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 106:0-117:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 107:0-118:1
     Visibility: public -/
 def finding_weight (finding : verdict.Verdict) : Result weight.Weight := do
   match finding with
@@ -153,7 +488,7 @@ def finding_weight (finding : verdict.Verdict) : Result weight.Weight := do
   | verdict.Verdict.KindUnreadable => ok weight.Weight.Fatal
 
 /-- [spec_kind_domain::heavier]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 119:0-126:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 120:0-127:1
     Visibility: public -/
 def heavier
   (left : weight.Weight) (right : weight.Weight) : Result weight.Weight := do
@@ -179,7 +514,7 @@ def heavier
   | weight.Weight.Fatal => ok weight.Weight.Fatal
 
 /-- [spec_kind_domain::spec_weight]: loop 0:
-    Source: 'spec-kind-domain/src/lib.rs', lines 132:2-135:3
+    Source: 'spec-kind-domain/src/lib.rs', lines 133:2-136:3
     Visibility: public -/
 @[rust_loop]
 def spec_weight_loop
@@ -199,14 +534,14 @@ def spec_weight_loop
 partial_fixpoint
 
 /-- [spec_kind_domain::spec_weight]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 129:0-137:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 130:0-138:1
     Visibility: public -/
 @[reducible]
 def spec_weight (findings : Slice verdict.Verdict) : Result weight.Weight := do
   spec_weight_loop findings weight.Weight.Free 0#usize
 
 /-- [spec_kind_domain::list_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 140:0-153:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 141:0-154:1
     Visibility: public -/
 def list_verdict
   (spec : weight.Weight) (line : row.Row) (before : base.Base) :
@@ -279,7 +614,7 @@ def list_verdict
   | weight.Weight.Fatal => ok row_verdict.RowVerdict.Stopped
 
 /-- [spec_kind_domain::spec_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 156:0-158:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 157:0-159:1
     Visibility: public -/
 def spec_verdict
   (findings : Slice verdict.Verdict) (line : row.Row) (before : base.Base) :

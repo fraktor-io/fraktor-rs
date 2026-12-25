@@ -17,3 +17,16 @@ import SpecKind
 #print axioms spec_kind_domain.no_row_for_a_spec_of_the_base
 #print axioms spec_kind_domain.certain_finding_needs_a_row
 #print axioms spec_kind_domain.row_without_a_finding_fails
+#print axioms spec_kind_domain.layout_subdir_matches_spec
+#print axioms spec_kind_domain.layout_suffix_matches_spec
+#print axioms spec_kind_domain.layout_kernel_impl_sibling_bundle_allowed
+#print axioms spec_kind_domain.layout_bundle_missing_src_rejected
+#print axioms spec_kind_domain.layout_owning_crate_allowed_iff
+#print axioms spec_kind_domain.layout_check_violation_iff
+#print axioms spec_kind_domain.layout_should_evaluate_spec
+#print axioms spec_kind_domain.layout_lock_row_order_spec
+#print axioms spec_kind_domain.layout_is_epoch_upgrade_spec
+#print axioms spec_kind_domain.layout_lock_file_verdict_spec
+#print axioms spec_kind_domain.layout_warns_empty_lock_spec
+#print axioms spec_kind_domain.layout_row_addition_verdict_spec
+#print axioms spec_kind_domain.layout_spec_ratchet_verdict_spec
