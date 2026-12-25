@@ -120,7 +120,6 @@ crates/actor/bundle/specs/interface/router_mailbox_selection_contract.qnt
 crates/actor/bundle/specs/interface/router_management_contract.qnt
 crates/actor/bundle/specs/interface/router_resizer_start_contract.qnt
 crates/actor/bundle/specs/interface/scheduler_close_order_contract.qnt
-crates/actor/bundle/specs/interface/scheduler_task_hand_over_contract.qnt
 crates/actor/bundle/specs/interface/scheduler_thread_contract.qnt
 crates/actor/bundle/specs/interface/segmented_recency_list_contract.qnt
 crates/actor/bundle/specs/interface/selection_anchor_contract.qnt
