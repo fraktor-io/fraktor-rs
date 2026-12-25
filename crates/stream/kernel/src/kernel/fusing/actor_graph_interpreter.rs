@@ -255,14 +255,16 @@ impl ActorGraphInterpreter {
     }
   }
 
-  /// Moves the oldest shell from `new_shells` into `active_shells` and initializes it
-  /// (`ActorGraphInterpreter.scala:990-1001`).
+  /// Moves the newest shell from `new_shells` into `active_shells` and initializes it: Pekko
+  /// prepends a registered shell and starts the head (`ActorGraphInterpreter.scala:980-1001`).
   pub fn finish_shell_registration(&mut self) -> bool {
     self.absorb_shared_new_shells();
-    if self.actor_stopped || self.new_shells.is_empty() {
+    if self.actor_stopped {
       return false;
     }
-    let mut shell = self.new_shells.remove(0);
+    let Some(mut shell) = self.new_shells.pop() else {
+      return false;
+    };
     if !shell.is_initialized() {
       shell.init();
     }
@@ -297,12 +299,13 @@ impl ActorGraphInterpreter {
   }
 
   /// Abruptly stops the island actor (`ActorGraphInterpreter.postStop`, `:1063-1081`),
-  /// aborting all remaining `active_shells` and `new_shells` with [`AbruptTerminationError`].
+  /// aborting all remaining `active_shells` and `new_shells` with [`AbruptTerminationError`]. A
+  /// shell that never started is started first, the newest one first, and is aborted only if it is
+  /// still running then.
   pub fn post_stop(&mut self) -> Vec<GraphInterpreterShell> {
     self.cancel_scheduled_timer();
     self.absorb_shared_new_shells();
-    self.sub_fusing_materializer = None;
-    drop(self.host_actor.with(Option::take));
+    let materializer = self.sub_fusing_materializer.take();
     let remaining = self.active_shells.len() + self.new_shells.len();
     self.actor_stopped = true;
     let mut aborted = Vec::with_capacity(remaining);
@@ -311,16 +314,33 @@ impl ActorGraphInterpreter {
       let err = StreamError::from_error(AbruptTerminationError::new(
         "ActorGraphInterpreter stopped abruptly while shells were still active",
       ));
-      for mut shell in self.active_shells.drain(..).chain(self.new_shells.drain(..)) {
-        // A shell that never started is started first, so that its stages stop in order (`:1077-1080`).
+      for mut shell in self.active_shells.drain(..) {
         shell.init();
         shell.clear_wakers();
         shell.try_abort(err.clone());
         aborted.push(shell);
       }
+      // What an active shell registered as it stopped starts too (`:1076-1079`).
+      self.absorb_shared_new_shells();
+      while let Some(mut shell) = self.new_shells.pop() {
+        if let Some(materializer) = &materializer {
+          shell.set_sub_fusing_materializer(materializer.clone());
+        }
+        shell.init();
+        let (spent, _) = shell.drive_step(self.current_limit as usize, false);
+        self.current_limit = self.current_limit.saturating_sub(u32::try_from(spent).unwrap_or(u32::MAX));
+        shell.clear_wakers();
+        if shell.is_interpreter_done() {
+          shell.complete();
+        } else {
+          shell.try_abort(err.clone());
+          aborted.push(shell);
+        }
+      }
       self.aborted_shells = aborted.len();
     }
-    // What a shell registered while it stopped never starts.
+    drop(self.host_actor.with(Option::take));
+    // What a shell registered while it was started here never starts.
     let late = self.shared_new_shells.with(mem::take);
     drop(late);
     self.short_circuit_buffer.with(VecDeque::clear);
@@ -395,7 +415,7 @@ impl ActorGraphInterpreter {
 
   fn finish_shell_registration_in_actor(&mut self, context: &ActorContext<'_>) {
     self.absorb_shared_new_shells();
-    while let Some(mut shell) = (!self.new_shells.is_empty()).then(|| self.new_shells.remove(0)) {
+    while let Some(mut shell) = self.new_shells.pop() {
       if shell.is_initialized() {
         self.active_shells.push(shell);
         continue;
@@ -404,7 +424,7 @@ impl ActorGraphInterpreter {
       shell.init();
       let shell_id = shell.id();
       let (spent, needs_short_circuit) = shell.drive_step(self.current_limit as usize, false);
-      let spent_u32 = u32::try_from(spent).unwrap_or(u32::MAX).max(1);
+      let spent_u32 = u32::try_from(spent).unwrap_or(u32::MAX);
       self.current_limit = self.current_limit.saturating_sub(spent_u32);
       if !shell.has_interpreter() || shell.is_interpreter_done() {
         shell.clear_wakers();
@@ -593,7 +613,12 @@ impl Actor for ActorGraphInterpreter {
     self.active_shells = initial;
     self.current_limit = self.sync_processing_limit;
     self.drive_active_shells(true);
-    if !self.resume_pending {
+    if self.active_shells.is_empty() {
+      // Only here a shell that is registered but not started does not keep the actor alive:
+      // `post_stop` starts and aborts it (`ActorGraphInterpreter.scala:1003-1010,1073-1080`).
+      self.actor_stopped = true;
+      self.resume_pending = false;
+    } else if !self.resume_pending {
       self.short_circuit_batch(context);
     }
     if self.resume_pending {
@@ -671,6 +696,7 @@ impl Actor for ActorGraphInterpreter {
   }
 
   fn post_stop(&mut self) -> Result<(), ActorError> {
+    let _guard = ActiveTurnGuard::enter(&self.active_context_id);
     self.tear_down();
     Ok(())
   }

@@ -456,6 +456,7 @@ impl GraphInterpreter {
     }
     self.finished = true;
     self.release_supervisor_abort();
+    self.sub_fusing_materializer = None;
     self.output_boundaries.clear();
     self.deferred_stage_drains.clear();
     for stage_id in 0..self.stages.len() {

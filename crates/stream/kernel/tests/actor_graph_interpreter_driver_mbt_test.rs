@@ -667,7 +667,8 @@ impl Harness {
     let shell = GraphInterpreterShell::with_interpreter(0, "seeded", gi).with_timers(timers.clone());
     let mut actor = ActorGraphInterpreter::new(STEPPED, 2, shell);
     for idx in 0..self.short_circuit {
-      actor.register_shell(GraphInterpreterShell::new((idx + 10) as u64, "seeded-subfused"));
+      let id = (idx + 10) as u64;
+      actor.register_shell(GraphInterpreterShell::with_interpreter(id, "seeded-subfused", one_event()));
     }
     let slot = Mutex::new(Some(Observed(actor, self.backlog.clone())));
     let props = Props::new(move || slot.lock().unwrap().take().expect("spawned once")).with_dispatcher(STEPPED);
@@ -689,6 +690,26 @@ impl Drop for Harness {
       }
     }
   }
+}
+
+/// A shell that costs exactly one interpreter event: the sink cancels when it starts, and the
+/// source ends as it handles the cancel.
+fn one_event() -> GraphInterpreter {
+  struct Ends;
+  impl OutHandler for Ends {
+    fn on_pull(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+      Ok(())
+    }
+  }
+  let mut src = StageLogic::new(vec![], vec![0]);
+  src.set_out_handler(0, Box::new(Ends));
+  let mut sink = StageLogic::new(vec![0], vec![]);
+  sink.set_in_handler(0, Box::new(Discard));
+  sink.set_pre_start(|cx| {
+    cx.complete_stage();
+    Ok(())
+  });
+  GraphInterpreter::new(vec![src, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))])
 }
 
 fn start_pooled(name: &str) -> (ActorSystem, StreamSupervisor) {

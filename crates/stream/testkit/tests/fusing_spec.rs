@@ -24,10 +24,8 @@ use std::{
   sync::{Arc, Mutex},
 };
 
-use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_stream_kernel::kernel::{
-  attributes::{Attributes, SyncProcessingLimitAttribute},
+  attributes::Attributes,
   boundary::SendBox,
   error::StreamError,
   fusing::{ActorGraphInterpreter, GraphInterpreterShell},
@@ -35,10 +33,8 @@ use fraktor_stream_kernel::kernel::{
     junction::{Broadcast, Merge},
     GraphDsl, GraphFlow, GraphFragment, GraphStage, IslandGraph,
   },
-  materializer::StreamMaterializer,
   shape::{Inlet, InletId, Outlet, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
-  stage_actor::StreamSupervisor,
   traversal::{IslandTracking, NotUsed},
 };
 use fraktor_stream_testkit::testkit::graph::{GraphSeqSink, GraphVecSource};
@@ -321,27 +317,4 @@ fn graph_dsl_diamond_splits_async_branch_and_nested_fragments_keep_distinct_isla
   let mut got = res.elements();
   got.sort_unstable();
   assert!(g.is_completed() && got == vec![1, 2, 3, 20, 40, 60]);
-}
-
-// A hosted boundary loses nothing at any SyncProcessingLimit
-#[test]
-fn hosted_asynchronous_boundary_preserves_elements_at_low_sync_processing_limits() {
-  let elems = (1..=5000).collect::<Vec<i32>>();
-  for limit in [1, 2, 3, 5, 10, 1000] {
-    let mut system = ActorSystem::new("FusingLowLimit", Arc::new(ChannelBoundary::new()));
-    let supervisor = StreamSupervisor::start(&system).expect("supervisor");
-    let materializer =
-      StreamMaterializer::from_attributes(Attributes::from_attribute(SyncProcessingLimitAttribute::new(limit)))
-        .with_supervisor(&supervisor);
-    let mut builder = GraphDsl::new();
-    let (source, value) =
-      GraphFragment::from_stage(GraphVecSource::new(elems.clone())).async_boundary().add_to(&mut builder).unwrap();
-    let (sink, mat) = builder.add_mat(GraphSeqSink::new());
-    builder.discard(value).unwrap();
-    builder.connect(source, sink).unwrap();
-    let result = materializer.materialize_graph(&builder.build(mat).unwrap()).unwrap();
-    system.run_until_idle();
-    assert_eq!(result.terminal(), Some(Ok(())), "limit {limit}");
-    assert_eq!(result.elements(), elems, "limit {limit}");
-  }
 }

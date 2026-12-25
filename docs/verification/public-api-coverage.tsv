@@ -1301,10 +1301,8 @@ pub const fn fraktor_stream_kernel::kernel::flow_control::monitor::MonitorFlow::
 pub const fn fraktor_stream_kernel::kernel::flow_control::monitor::WatchTerminationFlow::new() -> Self	stream-monitor-watch-termination
 pub const fn fraktor_stream_kernel::kernel::framing::JsonObjectParser::can_complete(&self) -> bool	stream-json-framing
 pub const fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::aborted_shell_count(&self) -> usize	gap-stream-runtime
-pub const fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::batch_demand(&self) -> usize	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::current_limit(&self) -> u32	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::is_abrupt_stop(&self) -> bool	gap-stream-runtime
-pub const fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::is_batch_failed(&self) -> bool	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::is_resume_pending(&self) -> bool	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::is_stopped(&self) -> bool	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::aborted_with(&self) -> Option<&StreamError>	gap-stream-runtime
@@ -1313,6 +1311,8 @@ pub const fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::id(&s
 pub const fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::is_completed(&self) -> bool	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::is_initialized(&self) -> bool	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::is_post_stop_invoked(&self) -> bool	gap-stream-runtime
+pub const fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::shell_event_limit(&self) -> u32	stream-sub-fusing-boundary
+pub const fn fraktor_stream_kernel::kernel::fusing::GraphInterpreterShell::with_input_buffer_max(mut self, input_buffer_max: u32) -> Self	stream-sub-fusing-boundary
 pub const fn fraktor_stream_kernel::kernel::graph_ops::ClosedGraph::attributes(&self) -> &Attributes	stream-subgraph-attributes
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Detacher::new() -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::status(&self) -> GraphBuildStatus	stream-graph-build-status
@@ -1352,6 +1352,7 @@ pub const fn fraktor_stream_kernel::kernel::interpreter::Connection::snapshot_in
 pub const fn fraktor_stream_kernel::kernel::interpreter::Connection::snapshot_out_stage(&self) -> Option<usize>	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::active_stage(&self) -> Option<usize>	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::is_finished(&self) -> bool	gap-stream-runtime
+pub const fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::sub_fusing_materializer(&self) -> Option<&SubFusingActorMaterializer>	stream-sub-fusing-boundary
 pub const fn fraktor_stream_kernel::kernel::io::ByteReader::current_offset(&self) -> usize	stored-value
 pub const fn fraktor_stream_kernel::kernel::io::ByteReader::new(input: ByteString) -> Self	stream-io-byte-cursor
 pub const fn fraktor_stream_kernel::kernel::io::ByteStringParserStage::with_recursion_limit(mut self, recursion_limit: u32) -> Self	stream-parser-recursion
@@ -1374,6 +1375,7 @@ pub const fn fraktor_stream_kernel::kernel::materializer::MaterializerSettings::
 pub const fn fraktor_stream_kernel::kernel::materializer::MaterializerSettings::with_stage_errors_default_log_level(mut self, level: LogLevel) -> Self	stream-stage-error-log
 pub const fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::attributes(&self) -> &StreamAttributes	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::default_attributes(&self) -> &Attributes	gap-stream-runtime
+pub const fn fraktor_stream_kernel::kernel::materializer::SubFusingActorMaterializer::default_attributes(&self) -> &Attributes	stream-sub-fusing-boundary
 pub const fn fraktor_stream_kernel::kernel::materializer::SystemMaterializer::materializer(&self) -> &StreamMaterializer	stream-typed-materializer
 pub const fn fraktor_stream_kernel::kernel::operators::OverflowStrategy::kind(self) -> OverflowStrategyKind	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::HeadOptionSink::new() -> Self	stream-basic-sources-sinks
@@ -1554,6 +1556,9 @@ pub const fn fraktor_stream_kernel_domain::boundary::InputBufferBudget::on_subsc
 pub const fn fraktor_stream_kernel_domain::boundary::InputBufferConfig::initial(self) -> u32	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::boundary::InputBufferConfig::max(self) -> u32	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::boundary::InputBufferConfig::request_batch_size(size: u32) -> u32	gap-stream-domain
+pub const fn fraktor_stream_kernel_domain::boundary::OutputBatchPolicy::flush_kind(buffered_len: u32) -> OutputBatchFlushKind	stream-output-batch-policy
+pub const fn fraktor_stream_kernel_domain::boundary::OutputBatchPolicy::needs_flush_before_enqueue(buffered_len: u32) -> bool	stream-output-batch-policy
+pub const fn fraktor_stream_kernel_domain::boundary::OutputBatchPolicy::next_len_after_enqueue(buffered_len: u32) -> u32	stream-output-batch-policy
 pub const fn fraktor_stream_kernel_domain::buffer::BufferSelection::select(size: u32, max_fixed_buffer_size: u32) -> Option<BufferAllocationKind>	stream-buffer-selection
 pub const fn fraktor_stream_kernel_domain::buffer::ModuloRebase::compute_shift(threshold: u64, capacity: u64) -> Option<u64>	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::buffer::ModuloRebase::rebase_indices(read_idx: u64, write_idx: u64, shift: u64) -> Option<Self>	gap-stream-domain
@@ -1676,6 +1681,10 @@ pub const fn fraktor_stream_kernel_domain::interpreter::DriverResumeDecision::is
 pub const fn fraktor_stream_kernel_domain::interpreter::EventBudget::consume_one(self) -> Option<Self>	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::interpreter::EventBudget::new(limit: u32) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::interpreter::EventBudget::remaining(self) -> u32	gap-stream-domain
+pub const fn fraktor_stream_kernel_domain::interpreter::ShellEventBudget::interpreter_limit(actor_limit: u32, shell_limit: u32) -> u32	stream-shell-event-budget
+pub const fn fraktor_stream_kernel_domain::interpreter::ShellEventBudget::remaining_actor_quota(actor_limit: u32, interpreter_limit: u32, remaining: u32) -> u32	stream-shell-event-budget
+pub const fn fraktor_stream_kernel_domain::interpreter::ShellEventBudget::shell_event_limit(input_buffer_max: u32) -> u32	stream-shell-event-budget
+pub const fn fraktor_stream_kernel_domain::interpreter::ShellEventBudget::should_yield_turn(remaining_quota: u32) -> bool	stream-shell-event-budget
 pub const fn fraktor_stream_kernel_domain::lifecycle::CancelCauseKind::is_normal_cancellation(self) -> bool	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::lifecycle::CancellationStrategyKind::resolve(self, cause: CancelCauseKind) -> StageOutcome	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::lifecycle::DelayedCancellation::new() -> Self	gap-stream-domain
@@ -1929,6 +1938,8 @@ pub const fraktor_stream_kernel::kernel::materializer::MaterializerSettings::STA
 pub const fraktor_stream_kernel_domain::async_time::BackoffDelay::MAX_FACTOR_PPM: u64	gap-stream-domain
 pub const fraktor_stream_kernel_domain::async_time::BackoffDelay::PPM: u64	gap-stream-domain
 pub const fraktor_stream_kernel_domain::async_time::ThrottleRate::AUTOMATIC_MAXIMUM_BURST: i32	gap-stream-domain
+pub const fraktor_stream_kernel_domain::boundary::OutputBatchPolicy::INITIAL_BATCH_SIZE: u32	stream-output-batch-policy
+pub const fraktor_stream_kernel_domain::boundary::OutputBatchPolicy::MAX_BATCH_SIZE: u32	stream-output-batch-policy
 pub const fraktor_stream_kernel_domain::buffer::BufferSelection::FIXED_QUEUE_SIZE: u32	gap-stream-domain
 pub const fraktor_stream_kernel_domain::buffer::RingBufferBounds::MAX_ALLOWED_SIZE: u32	gap-stream-domain
 pub const fraktor_stream_kernel_domain::compression::ZstdParameterBounds::DEFAULT_LEVEL: i32	data-value
@@ -1937,6 +1948,7 @@ pub const fraktor_stream_kernel_domain::compression::ZstdParameterBounds::MAX_LE
 pub const fraktor_stream_kernel_domain::compression::ZstdParameterBounds::MAX_WINDOW_LOG: i32	data-value
 pub const fraktor_stream_kernel_domain::compression::ZstdParameterBounds::MIN_LEVEL: i32	data-value
 pub const fraktor_stream_kernel_domain::compression::ZstdParameterBounds::MIN_WINDOW_LOG: i32	data-value
+pub const fraktor_stream_kernel_domain::interpreter::ShellEventBudget::SHELL_EVENT_LIMIT_MULTIPLIER: u32	stream-shell-event-budget
 pub const fraktor_stream_testkit::testkit::CoderSpecTexts::EMPTY: &'static str	data-value
 pub const fraktor_stream_testkit::testkit::CoderSpecTexts::JSON_DOCUMENT: &'static str	data-value
 pub const fraktor_stream_testkit::testkit::CoderSpecTexts::LARGE: &'static str	data-value
@@ -2285,6 +2297,7 @@ pub enum fraktor_stream_kernel_domain::async_time::ThrottleRateError	gap-stream-
 pub enum fraktor_stream_kernel_domain::attributes::AttributeKind	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::boundary::BoundaryDemandError	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::boundary::InputBufferError	gap-stream-domain
+pub enum fraktor_stream_kernel_domain::boundary::OutputBatchFlushKind	stream-output-batch-policy
 pub enum fraktor_stream_kernel_domain::buffer::BufferAllocationKind	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::buffering::BatchStep	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::buffering::BufferOverflowAction	gap-stream-domain
@@ -5983,21 +5996,13 @@ pub fn fraktor_stream_kernel::kernel::framing::LengthFieldFramingStage::new(fiel
 pub fn fraktor_stream_kernel::kernel::framing::LengthFieldFramingStage::with_compute_frame_size(field_length: usize, field_offset: usize, maximum_frame_length: i32, byte_order: ByteOrder, compute_frame_size: impl Fn(&[u8], i32) -> i32 + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::framing::SimpleFramingProtocolEncoderStage::new(maximum_message_length: i64) -> Self	stream-frame-prefix-encoder
 pub fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::active_shell_count(&self) -> usize	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::batch_buffered_len(&self) -> usize	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::complete_oldest_shell(&mut self) -> bool	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::complete_shell(&mut self, shell_id: u64) -> bool	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::deliver_from_batch(&mut self) -> Option<u64>	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::delivered_from_batch(&self) -> &[u64]	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::dispatcher(&self) -> &str	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::drain_short_circuit_step(&mut self) -> bool	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::enqueue_short_circuit(&mut self, event_id: u64)	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::fail_batch_boundary(&mut self)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::finish_shell_registration(&mut self) -> bool	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::handle_resume(&mut self)	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::new(dispatcher: impl Into<String>, sync_processing_limit: u32, mut initial_shell: GraphInterpreterShell) -> Self	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::new(dispatcher: impl Into<String>, sync_processing_limit: u32, initial_shell: GraphInterpreterShell) -> Self	stream-actor-graph-interpreter-driver
 pub fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::new_shell_count(&self) -> usize	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::post_stop(&mut self) -> Vec<GraphInterpreterShell>	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::receive_batch(&mut self, elements: Vec<u64>, demand: usize)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::register_shell(&mut self, shell: GraphInterpreterShell)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::fusing::ActorGraphInterpreter::short_circuit_len(&self) -> usize	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::fusing::DetacherLogic::build_stage_logic(&self, in_conn: usize, out_conn: usize) -> StageLogic	gap-stream-runtime
@@ -6155,6 +6160,7 @@ pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::connection(
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::execute(&mut self, event_limit: usize) -> usize	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::finish(&mut self)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::fire_cancellation_timer(&mut self, stage_id: usize, inlet: InletId) -> bool	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::flush_outputs(&self)	stream-sub-fusing-boundary
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::init(&mut self)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::invoke_stage_callback(&mut self, stage_id: usize, action: impl FnOnce(&mut StageContext<'_>) -> Result<(), StreamError>)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::is_completed(&self) -> bool	gap-stream-runtime
@@ -6164,6 +6170,7 @@ pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::pending_can
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::port_state(&self, conn_id: usize) -> PortState	stream-port-protocol
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::run_async_inputs(&mut self, input_limit: usize, event_limit: usize) -> usize	stream-async-callback
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::set_push_instrumentation_hook(&mut self, hook: impl FnMut(usize) + Send + 'static)	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::set_sub_fusing_materializer(&mut self, materializer: SubFusingActorMaterializer)	stream-sub-fusing-boundary
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::stage(&self, stage_id: usize) -> &StageLogic	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::to_snapshot(&self) -> RunningInterpreterSnapshot	stream-connection-snapshot
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::try_abort(&mut self, error: StreamError)	stream-graph-interpreter-abort
@@ -6251,6 +6258,14 @@ pub fn fraktor_stream_kernel::kernel::materializer::StreamSnapshot::active_inter
 pub fn fraktor_stream_kernel::kernel::materializer::StreamSnapshot::new(stream_name: impl Into<String>, active_interpreters: Vec<InterpreterSnapshot>, new_interpreters: Vec<InterpreterSnapshot>) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamSnapshot::new_interpreters(&self) -> &[InterpreterSnapshot]	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamSnapshot::stream_name(&self) -> &str	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::materializer::SubFusingActorMaterializer::host_actor(&self) -> Option<ActorRef>	stream-sub-fusing-boundary
+pub fn fraktor_stream_kernel::kernel::materializer::SubFusingActorMaterializer::is_shutdown(&self) -> bool	stream-sub-fusing-boundary
+pub fn fraktor_stream_kernel::kernel::materializer::SubFusingActorMaterializer::materialize_graph<M: Send + 'static>(&self, graph: &ClosedGraph<M>) -> Result<M, StreamError>	stream-sub-fusing-boundary
+pub fn fraktor_stream_kernel::kernel::materializer::SubFusingActorMaterializer::materialize_interpreter(&self, interpreter: GraphInterpreter, timers: Option<StageTimerRegistry>) -> Result<ActorRef, StreamError>	stream-sub-fusing-boundary
+pub fn fraktor_stream_kernel::kernel::materializer::SubFusingActorMaterializer::shutdown(&self)	stream-sub-fusing-boundary
+pub fn fraktor_stream_kernel::kernel::materializer::SubFusingActorMaterializer::supervisor(&self) -> Option<&StreamSupervisor>	stream-sub-fusing-boundary
+pub fn fraktor_stream_kernel::kernel::materializer::SubFusingActorMaterializer::with_attributes(&self, attributes: Attributes) -> Self	stream-sub-fusing-boundary
+pub fn fraktor_stream_kernel::kernel::materializer::SubFusingActorMaterializer::with_name_prefix(&self, name: &str) -> Self	stream-sub-fusing-boundary
 pub fn fraktor_stream_kernel::kernel::materializer::SystemMaterializer::create_additional_system_materializer(&self) -> Result<StreamMaterializer, ActorCreationError>	stream-typed-materializer
 pub fn fraktor_stream_kernel::kernel::materializer::SystemMaterializer::create_additional_system_materializer_with_attributes(&self, default_attributes: Attributes) -> Result<StreamMaterializer, ActorCreationError>	stream-typed-materializer
 pub fn fraktor_stream_kernel::kernel::materializer::SystemMaterializer::get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Arc<Self>	stream-typed-materializer
@@ -6383,6 +6398,7 @@ pub fn fraktor_stream_kernel::kernel::stage::StageContext::push<T: Send + 'stati
 pub fn fraktor_stream_kernel::kernel::stage::StageContext::push_any(&mut self, outlet: OutletId, element: Box<dyn Any + Send>) -> Result<(), PortProtocolError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageContext::set_keep_going(&mut self, enabled: bool)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::stage::StageContext::stage_actor(&self) -> Option<&StageActor>	stream-stage-actor
+pub fn fraktor_stream_kernel::kernel::stage::StageContext::sub_fusing_materializer(&self) -> Option<&SubFusingActorMaterializer>	stream-sub-fusing-boundary
 pub fn fraktor_stream_kernel::kernel::stage::StageContext::supervisor(&self) -> Option<&StreamSupervisor>	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::async_callback<T: Send + 'static>(&mut self, handler: impl FnMut(&mut StageContext<'_>, T) -> Result<(), StreamError> + Send + 'static) -> AsyncCallback<T>	stream-async-callback
 pub fn fraktor_stream_kernel::kernel::stage::StageLogic::eager_stage_actor(&mut self, supervisor: &StreamSupervisor, receive: StageActorReceive) -> Result<ActorRef, StreamError>	stream-stage-actor
@@ -8974,6 +8990,9 @@ pub fraktor_stream_kernel_domain::boundary::InputBufferBudget::upstream_complete
 pub fraktor_stream_kernel_domain::boundary::InputBufferError::InitialExceedsMax	gap-stream-domain
 pub fraktor_stream_kernel_domain::boundary::InputBufferError::InitialMustBePositive	gap-stream-domain
 pub fraktor_stream_kernel_domain::boundary::InputBufferError::MaxMustBePowerOfTwo	gap-stream-domain
+pub fraktor_stream_kernel_domain::boundary::OutputBatchFlushKind::Batch	stream-output-batch-policy
+pub fraktor_stream_kernel_domain::boundary::OutputBatchFlushKind::None	stream-output-batch-policy
+pub fraktor_stream_kernel_domain::boundary::OutputBatchFlushKind::Single	stream-output-batch-policy
 pub fraktor_stream_kernel_domain::buffer::BufferAllocationKind::Bounded	gap-stream-domain
 pub fraktor_stream_kernel_domain::buffer::BufferAllocationKind::ModuloFixed	gap-stream-domain
 pub fraktor_stream_kernel_domain::buffer::BufferAllocationKind::PowerOfTwoFixed	gap-stream-domain
@@ -10555,6 +10574,7 @@ pub struct fraktor_stream_kernel::kernel::materializer::MaterializerSettings	str
 pub struct fraktor_stream_kernel::kernel::materializer::MaterializerState	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::materializer::StreamMaterializer	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::materializer::StreamSnapshot	gap-stream-runtime
+pub struct fraktor_stream_kernel::kernel::materializer::SubFusingActorMaterializer	stream-sub-fusing-boundary
 pub struct fraktor_stream_kernel::kernel::materializer::SystemMaterializer	stream-typed-materializer
 pub struct fraktor_stream_kernel::kernel::materializer::SystemMaterializerId	stream-typed-materializer
 pub struct fraktor_stream_kernel::kernel::operators::AccumulateStage<In, Out>	stream-linear-transform-fold
@@ -10658,6 +10678,7 @@ pub struct fraktor_stream_kernel_domain::attributes::AttributeLookup	gap-stream-
 pub struct fraktor_stream_kernel_domain::boundary::BoundaryDemand	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::boundary::InputBufferBudget	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::boundary::InputBufferConfig	gap-stream-domain
+pub struct fraktor_stream_kernel_domain::boundary::OutputBatchPolicy	stream-output-batch-policy
 pub struct fraktor_stream_kernel_domain::buffer::BufferSelection	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::buffer::ModuloRebase	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::buffer::RingBufferBounds	gap-stream-domain
@@ -10690,6 +10711,7 @@ pub struct fraktor_stream_kernel_domain::hub::ProducerDemand	stream-merge-hub
 pub struct fraktor_stream_kernel_domain::interpreter::ChaseBudget	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::interpreter::DriverResumeDecision	stream-actor-graph-interpreter-driver
 pub struct fraktor_stream_kernel_domain::interpreter::EventBudget	gap-stream-domain
+pub struct fraktor_stream_kernel_domain::interpreter::ShellEventBudget	stream-shell-event-budget
 pub struct fraktor_stream_kernel_domain::lifecycle::DelayedCancellation	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::lifecycle::EmittingLifecycleState	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::lifecycle::FirstElementGate	gap-stream-domain
