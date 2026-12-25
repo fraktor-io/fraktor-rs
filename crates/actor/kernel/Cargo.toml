@@ -36,7 +36,6 @@ test-support = []
 [dependencies]
 fraktor-actor-kernel-domain = { workspace = true }
 fraktor-actor-port = { workspace = true }
-fraktor-config-kernel = { workspace = true }
 # Collects the extensions libraries register at link time (#277).
 # `library_extension!` expands to the macro linkme writes for the slice and
 # passes it `#![linkme_macro = ..]`, linkme's own protocol between its

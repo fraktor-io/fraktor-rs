@@ -17,20 +17,17 @@
 //! The stream supervisor a materializer runs its stages under (`Materializer.supervisor`,
 //! `ActorMaterializerImpl.scala:73-81,196-251`).
 
-use alloc::{
-  format,
-  string::{String, ToString},
-};
+use alloc::{format, string::String};
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
-use fraktor_actor_kernel::kernel::actor::error::{ActorCreationError, ConfigurationException};
+use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::logging::LogClass;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
 use fraktor_actor_kernel::kernel::actor::logging::LogPublisher;
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
+use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::FunctionRef;
@@ -102,7 +99,7 @@ impl StreamSupervisor {
   /// Returns [`ActorCreationError`] when the system refuses the actor or rejects its dispatcher
   /// or mailbox configuration.
   pub fn start_with_attributes(system: &ActorSystem, attributes: &Attributes) -> Result<Self, ActorCreationError> {
-    let stage_errors_default_log_level = Self::resolve_stage_errors_default_log_level(system.setup())?;
+    let stage_errors_default_log_level = Self::resolve_stage_errors_default_log_level(system.setup());
     let weak = system.downgrade();
     let aborts = Arc::new(LockCell::new(SupervisorAborts::new()));
     let have_shut_down = Arc::new(AtomicBool::new(false));
@@ -138,7 +135,7 @@ impl StreamSupervisor {
     attributes: &Attributes,
   ) -> Result<Self, ActorCreationError> {
     let stage_errors_default_log_level =
-      system.read_setup(Self::resolve_stage_errors_default_log_level).unwrap_or(Ok(LogLevel::Error))?;
+      system.read_setup(Self::resolve_stage_errors_default_log_level).unwrap_or(LogLevel::Error);
     let aborts = Arc::new(LockCell::new(SupervisorAborts::new()));
     let have_shut_down = Arc::new(AtomicBool::new(false));
     let retained_registry = Arc::new(RetainedRegistry::new());
@@ -181,7 +178,7 @@ impl StreamSupervisor {
   ) -> Result<Self, ActorCreationError> {
     let weak = context.system();
     let stage_errors_default_log_level =
-      weak.read_setup(Self::resolve_stage_errors_default_log_level).unwrap_or(Ok(LogLevel::Error))?;
+      weak.read_setup(Self::resolve_stage_errors_default_log_level).unwrap_or(LogLevel::Error);
     let aborts = Arc::new(LockCell::new(SupervisorAborts::new()));
     let retained_registry = Arc::new(RetainedRegistry::new());
     let props = Self::supervisor_props(attributes, aborts.clone(), have_shut_down.clone(), retained_registry.clone());
@@ -205,16 +202,8 @@ impl StreamSupervisor {
     })
   }
 
-  fn resolve_stage_errors_default_log_level(setup: &ActorSystemSetup) -> Result<LogLevel, ActorCreationError> {
-    if let Some(settings) = setup.get::<MaterializerSettings>() {
-      return Ok(settings.stage_errors_default_log_level());
-    }
-    if let Some(config) = setup.get::<BootstrapSetup>().and_then(BootstrapSetup::config) {
-      let settings = MaterializerSettings::from_config(config)
-        .map_err(|err| ActorCreationError::Configuration(ConfigurationException::new(err.to_string())))?;
-      return Ok(settings.stage_errors_default_log_level());
-    }
-    Ok(LogLevel::Error)
+  fn resolve_stage_errors_default_log_level(setup: &ActorSystemSetup) -> LogLevel {
+    setup.get::<MaterializerSettings>().copied().unwrap_or_default().stage_errors_default_log_level()
   }
 
   fn supervisor_props(

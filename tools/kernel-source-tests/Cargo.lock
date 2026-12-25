@@ -206,17 +206,6 @@ name = "fraktor-actor-port"
 version = "0.2.0"
 
 [[package]]
-name = "fraktor-config-domain"
-version = "0.0.0"
-
-[[package]]
-name = "fraktor-config-kernel"
-version = "0.0.0"
-dependencies = [
- "fraktor-config-domain",
-]
-
-[[package]]
 name = "fraktor-testkit-pbt"
 version = "0.0.0"
 
@@ -478,7 +467,6 @@ dependencies = [
  "critical-section",
  "fraktor-actor-kernel-domain",
  "fraktor-actor-port",
- "fraktor-config-kernel",
  "fraktor-testkit-pbt",
  "itf",
  "kernel-test-host",

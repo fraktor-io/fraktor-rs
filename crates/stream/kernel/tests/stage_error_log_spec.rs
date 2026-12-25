@@ -32,12 +32,7 @@ mod support {
 
 use std::{any::type_name, error::Error, fmt, sync::Arc};
 
-use fraktor_actor_kernel::kernel::actor::{
-  actor_system::ActorSystem,
-  logging::LogLevel,
-  setup::{ActorSystemSetup, BootstrapSetup},
-};
-use fraktor_config_kernel::Config;
+use fraktor_actor_kernel::kernel::actor::{actor_system::ActorSystem, logging::LogLevel, setup::ActorSystemSetup};
 use fraktor_stream_kernel::{
   async_map::{
     map_async::MapAsyncStage,
@@ -660,43 +655,4 @@ fn async_map_operators_use_configured_stage_errors_default_log_level() {
   for log in &logs {
     assert_eq!(log.level, LogLevel::Warning, "expected Warning default level, got {log:?}");
   }
-}
-
-/// `pekko.stream.materializer.stage-errors-default-log-level` loaded from HOCON/JSON system
-/// configuration in `BootstrapSetup` drives `GraphInterpreter` without explicit
-/// `MaterializerSettings`, and invalid values fail supervisor startup with `Configuration`.
-#[test]
-fn system_config_stage_errors_default_log_level_drives_interpreter_and_rejects_invalid() {
-  // Warning from HOCON config in BootstrapSetup.
-  let warn_cfg =
-    Config::parse_str(r#"pekko.stream.materializer.stage-errors-default-log-level = "warning""#).expect("parse hocon");
-  let setup = ActorSystemSetup::empty().with_setup(BootstrapSetup::new().with_config(warn_cfg));
-  let (mut system, supervisor) = TestSystem::start_with_setup("StageErrorLog-HoconWarn", setup);
-  let probe = LogProbe::attach(&mut system);
-  let mut interpreter = graph_of(FailingSource::on_pull(boom), Attributes::none(), None::<TypedFlow<FailingFlow>>)
-    .with_supervisor(supervisor);
-  interpreter.init();
-  interpreter.execute(100);
-  assert_eq!(summary(&probe.wait_for(1)), [(LogLevel::Warning, "Error in stage [failing]: boom", Some("boom"))]);
-
-  // Off from HOCON config logs nothing.
-  let off_cfg =
-    Config::parse_str(r#"pekko.stream.materializer.stage-errors-default-log-level = "off""#).expect("parse hocon");
-  let setup = ActorSystemSetup::empty().with_setup(BootstrapSetup::new().with_config(off_cfg));
-  let (mut system, supervisor) = TestSystem::start_with_setup("StageErrorLog-HoconOff", setup);
-  let probe = LogProbe::attach(&mut system);
-  let mut interpreter = graph_of(FailingSource::on_pull(boom), Attributes::none(), None::<TypedFlow<FailingFlow>>)
-    .with_supervisor(supervisor);
-  interpreter.init();
-  interpreter.execute(100);
-  assert_eq!(summary(&probe.wait_for(0)), []);
-
-  // Invalid log level string is rejected by MaterializerSettings::from_config.
-  let bad_cfg =
-    Config::parse_str(r#"pekko.stream.materializer.stage-errors-default-log-level = "bogus""#).expect("parse hocon");
-  let err = MaterializerSettings::from_config(&bad_cfg).expect_err("invalid config must fail");
-  assert!(
-    err.to_string().contains("invalid pekko.stream.materializer.stage-errors-default-log-level: bogus"),
-    "expected invalid log level error, got {err}"
-  );
 }

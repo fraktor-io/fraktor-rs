@@ -17,10 +17,9 @@
 //! Stream materializer configuration registered in `ActorSystemSetup`
 //! (`pekko.stream.materializer.*`, `reference.conf:57-60`, `Attributes.scala:719-733`).
 
-use alloc::{format, string::ToString};
+use alloc::format;
 
 use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::Setup};
-use fraktor_config_kernel::{Config, ConfigError};
 
 use crate::kernel::error::StreamError;
 
@@ -45,22 +44,6 @@ impl MaterializerSettings {
   #[must_use]
   pub const fn defaults() -> Self {
     Self { stage_errors_default_log_level: LogLevel::Error }
-  }
-
-  /// Reads stream materializer settings from a parsed [`Config`], falling back to
-  /// [`Self::defaults`] when `pekko.stream.materializer.stage-errors-default-log-level` is not
-  /// present (`Attributes.scala:719-733`, `reference.conf:57-60`).
-  ///
-  /// # Errors
-  ///
-  /// Returns [`StreamError`] when the configured key is present with a non-string value or an
-  /// unrecognized log level name.
-  pub fn from_config(config: &Config) -> Result<Self, StreamError> {
-    match config.get_string(Self::STAGE_ERRORS_DEFAULT_LOG_LEVEL_PATH) {
-      | Ok(level) => Self::defaults().with_stage_errors_default_log_level_str(&level),
-      | Err(ConfigError::Missing { .. }) => Ok(Self::defaults()),
-      | Err(err) => Err(StreamError::from_message(err.to_string())),
-    }
   }
 
   /// Sets `pekko.stream.materializer.stage-errors-default-log-level`.
