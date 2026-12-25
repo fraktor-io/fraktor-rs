@@ -10878,8 +10878,8 @@ fn abort_unstarted_child_tears_down_leftovers_prunes_orphans_and_unwinds_safely(
   assert!(weak_started.upgrade().is_none(), "stopped orphaned child must not retain cycle");
 
   // Unwind safety: without a failure catcher, a panicking termination callback
-  // unwinds out of `abort_unstarted_child`, and `ActiveBranchGuard` must still
-  // decrement `active_in_branch`.
+  // unwinds out of `abort_unstarted_child`, and the child must still leave the
+  // active actors of `/user`.
   let root = ActorPath::from_root(actor_path::RootActorPath::new(Address::new("pekko", "P12Unwind")));
   let unwind_exec = Executor::new(root, Arc::new(ChannelBoundary::new()));
   let unwind_parent = unwind_exec.try_spawn_user(Props::empty(), Some("parent")).expect("unwind parent");

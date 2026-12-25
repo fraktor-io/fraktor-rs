@@ -2854,7 +2854,7 @@ impl SharedTables {
       self.abort_unstarted_child(child);
     }
     for child in &started {
-      self.leave_running_without_parent(child);
+      Self::leave_running_without_parent(child);
     }
   }
 
@@ -2892,7 +2892,7 @@ impl SharedTables {
     // Nobody can register a function reference or child any more once the hub
     // closes here. Handle both started and unstarted children before any user
     // callbacks run so an unwind cannot leave open `Mailbox <-> ActorCell`
-    // cycles or leaked `active_in_branch` counts.
+    // cycles.
     let (children, leftover_fn_refs) = node.children().clear_on_terminate();
     self.teardown_leftover_children(children, leftover_fn_refs);
     if !parent_leftovers.is_empty() {
@@ -2941,7 +2941,7 @@ impl SharedTables {
     }
     for child in &unstarted {
       if Self::is_start_refused(child) {
-        self.leave_running_without_parent(child);
+        Self::leave_running_without_parent(child);
       } else {
         self.abort_unstarted_child(child);
       }
@@ -2963,7 +2963,7 @@ impl SharedTables {
   /// goes to dead letters, and the routees of a refused pool go on
   /// (`RepointableActorRef.scala:129-131`, `dungeon/Children.scala:132-146`,
   /// #2651). `stop_all` closes both through `orphaned_stopping`.
-  fn leave_running_without_parent(&self, actor: &ActorRef) {
+  fn leave_running_without_parent(actor: &ActorRef) {
     if let Some(node) = actor.actor_node() {
       node.mark_detached_unparented();
     }
