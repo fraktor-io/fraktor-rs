@@ -305,7 +305,6 @@ crates/persistence/adaptor-tokio/specs/persistence_supervised_runtime_stop.qnt
 crates/persistence/adaptor-tokio/specs/persistence_tokio_driver.qnt
 crates/persistence/bundle/specs/interface/persistence_operation_timeouts_contract.qnt  # moved from crates/persistence/bundle/specs/persistence_operation_timeouts.qnt
 crates/persistence/bundle/specs/persistence_plugin_lookup_contract.qnt
-crates/persistence/bundle/specs/tokio_persistence_bundle_cancel.qnt
 crates/persistence/domain/specs/persistence_effector.qnt
 crates/persistence/kernel/specs/event_adapters.qnt
 crates/persistence/kernel/specs/interface/persistence_recovery_and_journal_contract.qnt  # moved from crates/persistence/kernel/specs/persistence_recovery_and_journal.qnt

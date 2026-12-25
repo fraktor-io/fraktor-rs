@@ -14,7 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Standard-library synchronous persistence wiring for `fraktor-persistence`.
+//! Synchronous std persistence bundle facade wiring file plugins, kernel lifecycle, and
+//! [`StdTaskSupervisor`].
 
 use std::{
   collections::VecDeque,
@@ -26,13 +27,13 @@ use std::{
 
 use fraktor_persistence_adaptor_std::{
   driver::{DriverError, SyncDriver},
+  supervisor::StdTaskSupervisor,
   StdPluginRegistry,
 };
 use fraktor_persistence_kernel::{
   durable_state::DurableStateCoordinator,
   lifecycle::{PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor},
-  replay::{collect_replay, ReplayFailure, ReplayFilterIssue},
-  resolve_journal, resolve_snapshot_store,
+  replay::ReplayFilterIssue,
 };
 use fraktor_persistence_port::{
   journal::{JournalError, JournalRecord, WriterUuid},
@@ -57,6 +58,14 @@ impl StdPersistenceBundle {
   #[must_use]
   pub fn sync_driver_with_timeout(timeout: Duration) -> SyncDriver {
     SyncDriver::new().with_timeout(timeout)
+  }
+
+  /// Creates a [`StdTaskSupervisor`] owning `registry` and supervising synchronous storage calls
+  /// with Apache Pekko v2.0.0 default timeouts so timed-out or shut-down calls finish in the store
+  /// (#2511).
+  #[must_use]
+  pub fn task_supervisor<R: PersistencePluginRegistry>(registry: R, driver: SyncDriver) -> StdTaskSupervisor<R> {
+    StdTaskSupervisor::new(registry, driver)
   }
 
   /// Opens crash-safe file-based journal, snapshot, and durable state plugins under `root`
@@ -87,7 +96,7 @@ impl StdPersistenceBundle {
   }
 
   /// Drives `actor` through snapshot loading, high-water-mark inspection, and paged journal
-  /// replay against `registry` using `driver`.
+  /// replay through `supervisor`.
   ///
   /// After a failed write, use [`Self::restart_actor`] instead.
   ///
@@ -100,13 +109,12 @@ impl StdPersistenceBundle {
   /// An error of the storage is not an `Err`: the last outcome is then
   /// [`PersistenceOutcome::RecoveryFailed`] or [`PersistenceOutcome::SnapshotLoadFailed`], and `actor`
   /// has stopped.
-  pub fn recover_actor<M, R: PersistencePluginRegistry + ?Sized>(
-    driver: &SyncDriver,
-    registry: &R,
+  pub fn recover_actor<M, R: PersistencePluginRegistry>(
+    supervisor: &StdTaskSupervisor<R>,
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
   ) -> Result<Vec<PersistenceOutcome<M>>, BundleError<M, DriverError>> {
-    Self::recover_actor_with_replay_log(driver, registry, config, actor, log_replay_issue_stderr)
+    Self::recover_actor_with_replay_log(supervisor, config, actor, log_replay_issue_stderr)
   }
 
   /// Drives `actor` through recovery like [`Self::recover_actor`], forwarding every
@@ -116,9 +124,8 @@ impl StdPersistenceBundle {
   /// # Errors
   ///
   /// Returns the same [`BundleError`] variants as [`Self::recover_actor`].
-  pub fn recover_actor_with_replay_log<M, R: PersistencePluginRegistry + ?Sized>(
-    driver: &SyncDriver,
-    registry: &R,
+  pub fn recover_actor_with_replay_log<M, R: PersistencePluginRegistry>(
+    supervisor: &StdTaskSupervisor<R>,
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
     on_replay_issue: impl FnMut(&ReplayFilterIssue),
@@ -127,8 +134,7 @@ impl StdPersistenceBundle {
       return Err(refusal);
     }
     let (outcomes, initial_cmds) = actor.start();
-    let mut ctx =
-      StdRecoveryCtx { driver, registry, config, actor, outcomes, pending: initial_cmds.into(), on_replay_issue };
+    let mut ctx = StdRecoveryCtx { supervisor, config, actor, outcomes, pending: initial_cmds.into(), on_replay_issue };
     ctx.run()?;
     Ok(ctx.outcomes)
   }
@@ -140,14 +146,13 @@ impl StdPersistenceBundle {
   ///
   /// Returns [`BundleError::Interrupted`] if a timeout or a shutdown ends a wait for the storage. The
   /// inner [`RestartOutcome`] is an `Err` if `actor` cannot restart.
-  pub fn restart_actor<M, R: PersistencePluginRegistry + ?Sized>(
-    driver: &SyncDriver,
-    registry: &R,
+  pub fn restart_actor<M, R: PersistencePluginRegistry>(
+    supervisor: &StdTaskSupervisor<R>,
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
     writer: WriterUuid,
   ) -> Result<RestartOutcome<M>, BundleError<M, DriverError>> {
-    Self::restart_actor_with_replay_log(driver, registry, config, actor, writer, log_replay_issue_stderr)
+    Self::restart_actor_with_replay_log(supervisor, config, actor, writer, log_replay_issue_stderr)
   }
 
   /// Restarts `actor` like [`Self::restart_actor`], forwarding every [`ReplayFilterIssue`] to
@@ -156,9 +161,8 @@ impl StdPersistenceBundle {
   /// # Errors
   ///
   /// Returns the same [`BundleError`] variants as [`Self::restart_actor`].
-  pub fn restart_actor_with_replay_log<M, R: PersistencePluginRegistry + ?Sized>(
-    driver: &SyncDriver,
-    registry: &R,
+  pub fn restart_actor_with_replay_log<M, R: PersistencePluginRegistry>(
+    supervisor: &StdTaskSupervisor<R>,
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
     writer: WriterUuid,
@@ -168,26 +172,25 @@ impl StdPersistenceBundle {
       | Ok(started) => started,
       | Err(err) => return Ok(Err(err)),
     };
-    let mut ctx =
-      StdRecoveryCtx { driver, registry, config, actor, outcomes, pending: initial_cmds.into(), on_replay_issue };
+    let mut ctx = StdRecoveryCtx { supervisor, config, actor, outcomes, pending: initial_cmds.into(), on_replay_issue };
     ctx.run()?;
     Ok(Ok(ctx.outcomes))
   }
 
-  /// Persists `events` for `actor` through `registry` using `driver`, feeds the write
-  /// result back into the lifecycle state machine, and returns the outcomes and the follow-up
-  /// commands ([`PersistenceCommand::ScheduleBackoff`] or [`PersistenceCommand::StopActor`]).
+  /// Persists `events` for `actor` through `supervisor`, feeds the write result back into the
+  /// lifecycle state machine, and returns the outcomes and follow-up commands
+  /// ([`PersistenceCommand::ScheduleBackoff`] or [`PersistenceCommand::StopActor`]).
+  ///
+  /// When a timeout or shutdown interrupts the wait, the caller receives [`BundleError::Interrupted`]
+  /// at once while the store continues running the write to completion (#2511).
   ///
   /// # Errors
   ///
-  /// Returns [`BundleError::Interrupted`] if a timeout or a shutdown ends the write, with the outcomes
-  /// and commands of `actor`. The result is unknown then: the store may have the events, may not have
-  /// them, or may still finish the write. Returns
-  /// [`BundleError::RestartPending`] or [`BundleError::Stopped`] if `actor` cannot persist any more.
-  /// The inner [`JournalError`] says why `actor` refused `events`.
-  pub fn persist_events<M, R: PersistencePluginRegistry + ?Sized>(
-    driver: &SyncDriver,
-    registry: &R,
+  /// Returns [`BundleError::Interrupted`] if a timeout or a shutdown ends the wait, with the outcomes
+  /// and commands of `actor`. Returns [`BundleError::RestartPending`] or [`BundleError::Stopped`] if
+  /// `actor` cannot persist any more. The inner [`JournalError`] says why `actor` refused `events`.
+  pub fn persist_events<M, R: PersistencePluginRegistry>(
+    supervisor: &StdTaskSupervisor<R>,
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
     events: Vec<JournalRecord>,
@@ -204,12 +207,9 @@ impl StdPersistenceBundle {
     let PersistenceCommand::WriteBatch { session_id, batch_id, batches } = cmd else {
       return Ok(Ok(PersistBatchOutcome { outcomes: Vec::new(), commands: vec![cmd] }));
     };
-    let write_res = match resolve_journal(registry, config.journal_plugin_id.as_ref()) {
-      | Ok(journal) => match driver.drive(journal.write_messages_erased(batches)) {
-        | Ok(res) => res,
-        | Err(cause) => return Err(BundleError::interrupt(actor, session_id, batch_id, cause)),
-      },
-      | Err(err) => Err(err),
+    let write_res = match supervisor.write_messages(config.journal_plugin_id.as_ref(), batches) {
+      | Ok(res) => res,
+      | Err(cause) => return Err(BundleError::interrupt(actor, session_id, batch_id, cause)),
     };
     let (outcomes, commands) = actor.on_write_result(session_id, batch_id, write_res);
     Ok(Ok(PersistBatchOutcome { outcomes, commands }))
@@ -221,9 +221,8 @@ fn log_replay_issue_stderr(issue: &ReplayFilterIssue) {
   writeln!(io::stderr().lock(), "[{level}] fraktor-persistence: {issue}").unwrap_or(());
 }
 
-struct StdRecoveryCtx<'a, M, R: PersistencePluginRegistry + ?Sized, F: FnMut(&ReplayFilterIssue)> {
-  driver: &'a SyncDriver,
-  registry: &'a R,
+struct StdRecoveryCtx<'a, M, R: PersistencePluginRegistry, F: FnMut(&ReplayFilterIssue)> {
+  supervisor: &'a StdTaskSupervisor<R>,
   config: &'a PersistenceConfig,
   actor: &'a mut PersistentActor<M>,
   outcomes: Vec<PersistenceOutcome<M>>,
@@ -231,7 +230,7 @@ struct StdRecoveryCtx<'a, M, R: PersistencePluginRegistry + ?Sized, F: FnMut(&Re
   on_replay_issue: F,
 }
 
-impl<M, R: PersistencePluginRegistry + ?Sized, F: FnMut(&ReplayFilterIssue)> StdRecoveryCtx<'_, M, R, F> {
+impl<M, R: PersistencePluginRegistry, F: FnMut(&ReplayFilterIssue)> StdRecoveryCtx<'_, M, R, F> {
   fn run(&mut self) -> Result<(), BundleError<M, DriverError>> {
     while let Some(cmd) = self.pending.pop_front() {
       if let Err(error) = self.step(cmd) {
@@ -268,12 +267,10 @@ impl<M, R: PersistencePluginRegistry + ?Sized, F: FnMut(&ReplayFilterIssue)> Std
     persistence_id: &str,
     selection: SnapshotSelection,
   ) -> Result<(), BundleError<M, DriverError>> {
-    let loaded = match resolve_snapshot_store(self.registry, self.config.snapshot_plugin_id.as_ref()) {
-      | Ok(store) => match self.driver.drive(store.load_snapshot_erased(persistence_id, selection)) {
-        | Ok(res) => res,
-        | Err(cause) => return Err(BundleError::interrupt(self.actor, session_id, batch_id, cause)),
-      },
-      | Err(err) => Err(err),
+    let loaded = match self.supervisor.load_snapshot(self.config.snapshot_plugin_id.as_ref(), persistence_id, selection)
+    {
+      | Ok(res) => res,
+      | Err(cause) => return Err(BundleError::interrupt(self.actor, session_id, batch_id, cause)),
     };
     let (out, next) = self.actor.on_snapshot_loaded(session_id, loaded);
     let offered = out.iter().any(|item| matches!(item, PersistenceOutcome::SnapshotOffer(_)));
@@ -292,14 +289,13 @@ impl<M, R: PersistencePluginRegistry + ?Sized, F: FnMut(&ReplayFilterIssue)> Std
     persistence_id: &str,
     from_sequence_nr: u64,
   ) -> Result<(), BundleError<M, DriverError>> {
-    let highest = match resolve_journal(self.registry, self.config.journal_plugin_id.as_ref()) {
-      | Ok(journal) => {
-        match self.driver.drive(journal.read_highest_sequence_nr_erased(persistence_id, from_sequence_nr)) {
-          | Ok(res) => res,
-          | Err(cause) => return Err(BundleError::interrupt(self.actor, session_id, batch_id, cause)),
-        }
-      },
-      | Err(err) => Err(err),
+    let highest = match self.supervisor.read_highest_sequence_nr(
+      self.config.journal_plugin_id.as_ref(),
+      persistence_id,
+      from_sequence_nr,
+    ) {
+      | Ok(res) => res,
+      | Err(cause) => return Err(BundleError::interrupt(self.actor, session_id, batch_id, cause)),
     };
     let (out, next) = self.actor.on_highest_sequence_nr(session_id, highest);
     self.outcomes.extend(out);
@@ -315,13 +311,11 @@ impl<M, R: PersistencePluginRegistry + ?Sized, F: FnMut(&ReplayFilterIssue)> Std
     (from, to): (u64, u64),
     max: u64,
   ) -> Result<(), BundleError<M, DriverError>> {
-    let page = match resolve_journal(self.registry, self.config.journal_plugin_id.as_ref()) {
-      | Ok(journal) => match self.driver.drive(collect_replay(journal, persistence_id, from, to, max)) {
+    let page =
+      match self.supervisor.replay_messages(self.config.journal_plugin_id.as_ref(), persistence_id, from, to, max) {
         | Ok(res) => res,
         | Err(cause) => return Err(BundleError::interrupt(self.actor, session_id, batch_id, cause)),
-      },
-      | Err(err) => Err(ReplayFailure { prefix: Vec::new(), cause: err }),
-    };
+      };
     let (out, next) = self.actor.on_replay_page(session_id, batch_id, page);
     for issue in self.actor.drain_replay_issues() {
       (self.on_replay_issue)(&issue);

@@ -33,5 +33,6 @@
 pub mod driver;
 mod std_plugin_registry;
 pub mod storage;
+pub mod supervisor;
 
 pub use std_plugin_registry::StdPluginRegistry;

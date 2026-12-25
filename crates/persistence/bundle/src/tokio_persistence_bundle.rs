@@ -14,7 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Tokio asynchronous persistence wiring for `fraktor-persistence`.
+//! Asynchronous Tokio persistence bundle facade wiring async plugins, kernel lifecycle, and
+//! [`TokioTaskSupervisor`].
 
 use std::{
   collections::VecDeque,
@@ -25,14 +26,13 @@ use std::{
 
 use fraktor_persistence_adaptor_tokio::{
   driver::{TokioDriver, TokioDriverError},
-  supervisor::{TokioPersistenceRequest, TokioTaskReply, TokioTaskSupervisor},
+  supervisor::{TokioPersistenceRequest, TokioPersistenceResponse, TokioTaskReply, TokioTaskSupervisor},
   TokioPluginRegistry,
 };
 use fraktor_persistence_kernel::{
   durable_state::DurableStateCoordinator,
   lifecycle::{PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor},
-  replay::{collect_replay, ReplayFailure, ReplayFilterIssue},
-  resolve_journal, resolve_snapshot_store,
+  replay::ReplayFilterIssue,
 };
 use fraktor_persistence_port::{
   journal::{JournalError, JournalRecord, WriterUuid},
@@ -84,10 +84,10 @@ impl TokioPersistenceBundle {
   }
 
   /// Drives `actor` through snapshot loading, high-water-mark inspection, and paged journal
-  /// replay asynchronously against `registry` using `driver`.
+  /// replay asynchronously through `supervisor`.
   ///
   /// After a failed write, use [`Self::restart_actor`] instead. Dropping the future stops the actor,
-  /// as a timeout does. No one receives the result then, so look at [`PersistentActor::phase`].
+  /// as a timeout does, while the store's own future keeps running inside `supervisor` (#2511).
   ///
   /// # Errors
   ///
@@ -98,13 +98,12 @@ impl TokioPersistenceBundle {
   /// An error of the storage is not an `Err`: the last outcome is then
   /// [`PersistenceOutcome::RecoveryFailed`] or [`PersistenceOutcome::SnapshotLoadFailed`], and `actor`
   /// has stopped.
-  pub async fn recover_actor<M, R: PersistencePluginRegistry + ?Sized>(
-    driver: &TokioDriver,
-    registry: &R,
+  pub async fn recover_actor<M, R: PersistencePluginRegistry>(
+    supervisor: &mut TokioTaskSupervisor<R>,
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
   ) -> Result<Vec<PersistenceOutcome<M>>, BundleError<M, TokioDriverError>> {
-    Self::recover_actor_with_replay_log(driver, registry, config, actor, log_replay_issue_stderr).await
+    Self::recover_actor_with_replay_log(supervisor, config, actor, log_replay_issue_stderr).await
   }
 
   /// Drives `actor` through recovery like [`Self::recover_actor`], forwarding every
@@ -114,9 +113,8 @@ impl TokioPersistenceBundle {
   /// # Errors
   ///
   /// Returns the same [`BundleError`] variants as [`Self::recover_actor`].
-  pub async fn recover_actor_with_replay_log<M, R: PersistencePluginRegistry + ?Sized>(
-    driver: &TokioDriver,
-    registry: &R,
+  pub async fn recover_actor_with_replay_log<M, R: PersistencePluginRegistry>(
+    supervisor: &mut TokioTaskSupervisor<R>,
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
     on_replay_issue: impl FnMut(&ReplayFilterIssue),
@@ -126,7 +124,7 @@ impl TokioPersistenceBundle {
     }
     let (outcomes, initial_cmds) = actor.start();
     let mut ctx =
-      TokioRecoveryCtx { driver, registry, config, actor, outcomes, pending: initial_cmds.into(), on_replay_issue };
+      TokioRecoveryCtx { supervisor, config, actor, outcomes, pending: initial_cmds.into(), on_replay_issue };
     ctx.run().await?;
     Ok(ctx.outcomes)
   }
@@ -138,14 +136,13 @@ impl TokioPersistenceBundle {
   ///
   /// Returns [`BundleError::Interrupted`] if a timeout or a shutdown ends a wait for the storage. The
   /// inner [`RestartOutcome`] is an `Err` if `actor` cannot restart.
-  pub async fn restart_actor<M, R: PersistencePluginRegistry + ?Sized>(
-    driver: &TokioDriver,
-    registry: &R,
+  pub async fn restart_actor<M, R: PersistencePluginRegistry>(
+    supervisor: &mut TokioTaskSupervisor<R>,
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
     writer: WriterUuid,
   ) -> Result<RestartOutcome<M>, BundleError<M, TokioDriverError>> {
-    Self::restart_actor_with_replay_log(driver, registry, config, actor, writer, log_replay_issue_stderr).await
+    Self::restart_actor_with_replay_log(supervisor, config, actor, writer, log_replay_issue_stderr).await
   }
 
   /// Restarts `actor` like [`Self::restart_actor`], forwarding every [`ReplayFilterIssue`] to
@@ -154,9 +151,8 @@ impl TokioPersistenceBundle {
   /// # Errors
   ///
   /// Returns the same [`BundleError`] variants as [`Self::restart_actor`].
-  pub async fn restart_actor_with_replay_log<M, R: PersistencePluginRegistry + ?Sized>(
-    driver: &TokioDriver,
-    registry: &R,
+  pub async fn restart_actor_with_replay_log<M, R: PersistencePluginRegistry>(
+    supervisor: &mut TokioTaskSupervisor<R>,
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
     writer: WriterUuid,
@@ -167,28 +163,26 @@ impl TokioPersistenceBundle {
       | Err(err) => return Ok(Err(err)),
     };
     let mut ctx =
-      TokioRecoveryCtx { driver, registry, config, actor, outcomes, pending: initial_cmds.into(), on_replay_issue };
+      TokioRecoveryCtx { supervisor, config, actor, outcomes, pending: initial_cmds.into(), on_replay_issue };
     ctx.run().await?;
     Ok(Ok(ctx.outcomes))
   }
 
-  /// Persists `events` for `actor` asynchronously through `registry` using `driver`, feeds the write
-  /// result back into the lifecycle state machine, and returns the outcomes and the follow-up
-  /// commands ([`PersistenceCommand::ScheduleBackoff`] or [`PersistenceCommand::StopActor`]).
+  /// Persists `events` for `actor` asynchronously through `supervisor`, feeds the write result
+  /// back into the lifecycle state machine, and returns the outcomes and follow-up commands
+  /// ([`PersistenceCommand::ScheduleBackoff`] or [`PersistenceCommand::StopActor`]).
   ///
-  /// Dropping the future fails the write, as a timeout does. No one receives the result then, so
-  /// look at [`PersistentActor::pending_restart`] and [`PersistentActor::phase`].
+  /// Dropping the future fails the write for the caller, as a timeout or shutdown does, while the
+  /// store's own future keeps running inside `supervisor` (`CircuitBreaker.scala:804-857`,
+  /// `AsyncWriteJournal.scala:86-99`, #2511).
   ///
   /// # Errors
   ///
   /// Returns [`BundleError::Interrupted`] if a timeout or a shutdown ends the write, with the outcomes
-  /// and commands of `actor`. The result is unknown then: the store may have the events, may not have
-  /// them, or may still finish the write. Returns
-  /// [`BundleError::RestartPending`] or [`BundleError::Stopped`] if `actor` cannot persist any more.
-  /// The inner [`JournalError`] says why `actor` refused `events`.
-  pub async fn persist_events<M, R: PersistencePluginRegistry + ?Sized>(
-    driver: &TokioDriver,
-    registry: &R,
+  /// and commands of `actor`. Returns [`BundleError::RestartPending`] or [`BundleError::Stopped`] if
+  /// `actor` cannot persist any more. The inner [`JournalError`] says why `actor` refused `events`.
+  pub async fn persist_events<M, R: PersistencePluginRegistry>(
+    supervisor: &mut TokioTaskSupervisor<R>,
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
     events: Vec<JournalRecord>,
@@ -206,12 +200,11 @@ impl TokioPersistenceBundle {
       return Ok(Ok(PersistBatchOutcome { outcomes: Vec::new(), commands: vec![cmd] }));
     };
     let guard = InFlightCancelGuard::new(actor, session_id, batch_id);
-    let write_res = match resolve_journal(registry, config.journal_plugin_id.as_ref()) {
-      | Ok(journal) => match driver.drive(journal.write_messages_erased(batches)).await {
-        | Ok(answer) => answer,
-        | Err(cause) => return Err(guard.interrupt(cause)),
-      },
-      | Err(err) => Err(err),
+    let request = TokioPersistenceRequest::WriteMessages { plugin_id: config.journal_plugin_id.clone(), batches };
+    let write_res = match supervisor.execute(request).await {
+      | Some(TokioTaskReply { outcome: Ok(TokioPersistenceResponse::WriteMessages(res)), .. }) => res,
+      | Some(TokioTaskReply { outcome: Err(cause), .. }) => return Err(guard.interrupt(cause)),
+      | _ => return Err(guard.interrupt(TokioDriverError::RuntimeStopped)),
     };
     let actor = guard.disarm();
     let (outcomes, commands) = actor.on_write_result(session_id, batch_id, write_res);
@@ -269,9 +262,8 @@ fn log_replay_issue_stderr(issue: &ReplayFilterIssue) {
   writeln!(io::stderr().lock(), "[{level}] fraktor-persistence: {issue}").unwrap_or(());
 }
 
-struct TokioRecoveryCtx<'a, M, R: PersistencePluginRegistry + ?Sized, F: FnMut(&ReplayFilterIssue)> {
-  driver: &'a TokioDriver,
-  registry: &'a R,
+struct TokioRecoveryCtx<'a, M, R: PersistencePluginRegistry, F: FnMut(&ReplayFilterIssue)> {
+  supervisor: &'a mut TokioTaskSupervisor<R>,
   config: &'a PersistenceConfig,
   actor: &'a mut PersistentActor<M>,
   outcomes: Vec<PersistenceOutcome<M>>,
@@ -279,7 +271,7 @@ struct TokioRecoveryCtx<'a, M, R: PersistencePluginRegistry + ?Sized, F: FnMut(&
   on_replay_issue: F,
 }
 
-impl<M, R: PersistencePluginRegistry + ?Sized, F: FnMut(&ReplayFilterIssue)> TokioRecoveryCtx<'_, M, R, F> {
+impl<M, R: PersistencePluginRegistry, F: FnMut(&ReplayFilterIssue)> TokioRecoveryCtx<'_, M, R, F> {
   async fn run(&mut self) -> Result<(), BundleError<M, TokioDriverError>> {
     while let Some(cmd) = self.pending.pop_front() {
       if let Err(error) = self.step(cmd).await {
@@ -292,10 +284,10 @@ impl<M, R: PersistencePluginRegistry + ?Sized, F: FnMut(&ReplayFilterIssue)> Tok
   async fn step(&mut self, cmd: PersistenceCommand) -> Result<(), BundleError<M, TokioDriverError>> {
     match cmd {
       | PersistenceCommand::LoadSnapshot { session_id, batch_id, persistence_id, selection } => {
-        self.step_load_snapshot(session_id, batch_id, &persistence_id, selection).await
+        self.step_load_snapshot(session_id, batch_id, persistence_id, selection).await
       },
       | PersistenceCommand::ReadHighestSequenceNr { session_id, batch_id, persistence_id, from_sequence_nr } => {
-        self.step_read_highest(session_id, batch_id, &persistence_id, from_sequence_nr).await
+        self.step_read_highest(session_id, batch_id, persistence_id, from_sequence_nr).await
       },
       | PersistenceCommand::ReplayPage {
         session_id,
@@ -304,7 +296,7 @@ impl<M, R: PersistencePluginRegistry + ?Sized, F: FnMut(&ReplayFilterIssue)> Tok
         from_sequence_nr,
         to_sequence_nr,
         max,
-      } => self.step_replay_page(session_id, batch_id, &persistence_id, (from_sequence_nr, to_sequence_nr), max).await,
+      } => self.step_replay_page(session_id, batch_id, persistence_id, (from_sequence_nr, to_sequence_nr), max).await,
       | _ => Ok(()),
     }
   }
@@ -313,16 +305,19 @@ impl<M, R: PersistencePluginRegistry + ?Sized, F: FnMut(&ReplayFilterIssue)> Tok
     &mut self,
     session_id: u64,
     batch_id: u64,
-    persistence_id: &str,
+    persistence_id: String,
     selection: SnapshotSelection,
   ) -> Result<(), BundleError<M, TokioDriverError>> {
     let guard = InFlightCancelGuard::new(self.actor, session_id, batch_id);
-    let loaded = match resolve_snapshot_store(self.registry, self.config.snapshot_plugin_id.as_ref()) {
-      | Ok(store) => match self.driver.drive(store.load_snapshot_erased(persistence_id, selection)).await {
-        | Ok(answer) => answer,
-        | Err(cause) => return Err(guard.interrupt(cause)),
-      },
-      | Err(err) => Err(err),
+    let request = TokioPersistenceRequest::LoadSnapshot {
+      plugin_id: self.config.snapshot_plugin_id.clone(),
+      persistence_id,
+      selection,
+    };
+    let loaded = match self.supervisor.execute(request).await {
+      | Some(TokioTaskReply { outcome: Ok(TokioPersistenceResponse::LoadSnapshot(res)), .. }) => res,
+      | Some(TokioTaskReply { outcome: Err(cause), .. }) => return Err(guard.interrupt(cause)),
+      | _ => return Err(guard.interrupt(TokioDriverError::RuntimeStopped)),
     };
     let actor = guard.disarm();
     let (out, next) = actor.on_snapshot_loaded(session_id, loaded);
@@ -339,18 +334,19 @@ impl<M, R: PersistencePluginRegistry + ?Sized, F: FnMut(&ReplayFilterIssue)> Tok
     &mut self,
     session_id: u64,
     batch_id: u64,
-    persistence_id: &str,
+    persistence_id: String,
     from_sequence_nr: u64,
   ) -> Result<(), BundleError<M, TokioDriverError>> {
     let guard = InFlightCancelGuard::new(self.actor, session_id, batch_id);
-    let highest = match resolve_journal(self.registry, self.config.journal_plugin_id.as_ref()) {
-      | Ok(journal) => {
-        match self.driver.drive(journal.read_highest_sequence_nr_erased(persistence_id, from_sequence_nr)).await {
-          | Ok(answer) => answer,
-          | Err(cause) => return Err(guard.interrupt(cause)),
-        }
-      },
-      | Err(err) => Err(err),
+    let request = TokioPersistenceRequest::ReadHighestSequenceNr {
+      plugin_id: self.config.journal_plugin_id.clone(),
+      persistence_id,
+      from_sequence_nr,
+    };
+    let highest = match self.supervisor.execute(request).await {
+      | Some(TokioTaskReply { outcome: Ok(TokioPersistenceResponse::ReadHighestSequenceNr(res)), .. }) => res,
+      | Some(TokioTaskReply { outcome: Err(cause), .. }) => return Err(guard.interrupt(cause)),
+      | _ => return Err(guard.interrupt(TokioDriverError::RuntimeStopped)),
     };
     let actor = guard.disarm();
     let (out, next) = actor.on_highest_sequence_nr(session_id, highest);
@@ -363,17 +359,24 @@ impl<M, R: PersistencePluginRegistry + ?Sized, F: FnMut(&ReplayFilterIssue)> Tok
     &mut self,
     session_id: u64,
     batch_id: u64,
-    persistence_id: &str,
-    (from, to): (u64, u64),
+    persistence_id: String,
+    (from_sequence_nr, to_sequence_nr): (u64, u64),
     max: u64,
   ) -> Result<(), BundleError<M, TokioDriverError>> {
     let guard = InFlightCancelGuard::new(self.actor, session_id, batch_id);
-    let page = match resolve_journal(self.registry, self.config.journal_plugin_id.as_ref()) {
-      | Ok(journal) => match self.driver.drive(collect_replay(journal, persistence_id, from, to, max)).await {
-        | Ok(answer) => answer,
-        | Err(cause) => return Err(guard.interrupt(cause)),
-      },
-      | Err(err) => Err(ReplayFailure { prefix: Vec::new(), cause: err }),
+    let request = TokioPersistenceRequest::ReplayMessages {
+      plugin_id: self.config.journal_plugin_id.clone(),
+      persistence_id,
+      session_id,
+      batch_id,
+      from_sequence_nr,
+      to_sequence_nr,
+      max,
+    };
+    let page = match self.supervisor.execute(request).await {
+      | Some(TokioTaskReply { outcome: Ok(TokioPersistenceResponse::ReplayMessages(res)), .. }) => res,
+      | Some(TokioTaskReply { outcome: Err(cause), .. }) => return Err(guard.interrupt(cause)),
+      | _ => return Err(guard.interrupt(TokioDriverError::RuntimeStopped)),
     };
     let actor = guard.disarm();
     let (out, next) = actor.on_replay_page(session_id, batch_id, page);

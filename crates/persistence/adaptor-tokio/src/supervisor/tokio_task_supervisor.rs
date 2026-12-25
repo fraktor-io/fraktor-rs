@@ -17,7 +17,7 @@
 //! Supervised `Send + 'static` Tokio task dispatcher with single-delivery and restart fencing.
 
 use std::{
-  collections::{BTreeMap, VecDeque},
+  collections::{BTreeMap, BTreeSet, VecDeque},
   future::pending,
   mem,
   sync::{
@@ -54,6 +54,21 @@ use super::{
 #[cfg(test)]
 #[path = "tokio_task_supervisor_test.rs"]
 mod tests;
+
+struct AbandonGuard {
+  request_id: u64,
+  cancel_tx: Option<watch::Sender<bool>>,
+  abandoned_tx: mpsc::UnboundedSender<u64>,
+}
+
+impl Drop for AbandonGuard {
+  fn drop(&mut self) {
+    if let Some(cancel_tx) = self.cancel_tx.take() {
+      cancel_tx.send_replace(true);
+      self.abandoned_tx.send(self.request_id).ok();
+    }
+  }
+}
 
 struct SupervisedTaskContext {
   /// `None` when the driver was shut down before the request.
@@ -138,6 +153,9 @@ pub struct TokioTaskSupervisor<R: PersistencePluginRegistry> {
   ordered_writes: BTreeMap<PersistencePluginId, BTreeMap<u64, Option<TokioTaskReply>>>,
   reply_tx: mpsc::UnboundedSender<EndedCall>,
   reply_rx: mpsc::UnboundedReceiver<EndedCall>,
+  abandoned_tx: mpsc::UnboundedSender<u64>,
+  abandoned_rx: mpsc::UnboundedReceiver<u64>,
+  abandoned: BTreeSet<u64>,
 }
 
 impl<R: PersistencePluginRegistry> Drop for TokioTaskSupervisor<R> {
@@ -153,6 +171,7 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
   #[must_use]
   pub fn new(registry: R, driver: TokioDriver) -> Self {
     let (reply_tx, reply_rx) = mpsc::unbounded_channel();
+    let (abandoned_tx, abandoned_rx) = mpsc::unbounded_channel();
     Self {
       registry: Arc::new(registry),
       driver,
@@ -166,6 +185,9 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
       ordered_writes: BTreeMap::new(),
       reply_tx,
       reply_rx,
+      abandoned_tx,
+      abandoned_rx,
+      abandoned: BTreeSet::new(),
     }
   }
 
@@ -205,6 +227,33 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
   #[must_use]
   pub const fn driver(&self) -> &TokioDriver {
     &self.driver
+  }
+
+  /// Returns the effective [`OperationTimeouts`] applied to requests spawned on this supervisor.
+  #[must_use]
+  pub const fn timeouts(&self) -> OperationTimeouts {
+    match self.driver.timeout() {
+      | Some(limit) => uniform(limit),
+      | None => self.timeouts,
+    }
+  }
+
+  /// Returns a shared reference to the owned plugin registry.
+  #[must_use]
+  pub fn registry(&self) -> &R {
+    self.registry.as_ref()
+  }
+
+  /// Spawns `request` and awaits its reply, cancelling the supervised waiter if the returned future
+  /// is dropped while letting the store's own future continue to completion inside its plugin
+  /// mailbox (`CircuitBreaker.scala:804-857`, `AsyncWriteJournal.scala:86-99`).
+  pub async fn execute(&mut self, request: TokioPersistenceRequest) -> Option<TokioTaskReply> {
+    let (session_id, request_id) = self.spawn_request(request);
+    let cancel_tx = self.in_flight.get(&request_id).cloned();
+    let mut guard = AbandonGuard { request_id, cancel_tx, abandoned_tx: self.abandoned_tx.clone() };
+    let reply = self.recv_reply_for(session_id, request_id).await;
+    guard.cancel_tx = None;
+    reply
   }
 
   /// Spawns a supervised `Send + 'static` task for `request` with the timeout of this supervisor's driver, or
@@ -264,15 +313,27 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
   /// Buffers the reply of `ended`. The reply to an ordered write waits until each earlier write has ended,
   /// like in the resequencer of a Pekko journal.
   fn buffer(&mut self, ended: EndedCall) {
+    self.drain_abandoned();
     let writes = ended.ordered_by.as_ref().and_then(|journal| self.ordered_writes.get_mut(journal));
     let Some(writes) = writes else {
-      self.buffered_replies.push_back(ended.reply);
+      if !self.abandoned.remove(&ended.reply.request_id) {
+        self.buffered_replies.push_back(ended.reply);
+      }
       return;
     };
     writes.insert(ended.reply.request_id, Some(ended.reply));
     while let Some(reply) = writes.first_entry().and_then(|mut first| first.get_mut().take()) {
       writes.pop_first();
-      self.buffered_replies.push_back(reply);
+      if !self.abandoned.remove(&reply.request_id) {
+        self.buffered_replies.push_back(reply);
+      }
+    }
+  }
+
+  fn drain_abandoned(&mut self) {
+    while let Ok(request_id) = self.abandoned_rx.try_recv() {
+      self.in_flight.remove(&request_id);
+      self.abandoned.insert(request_id);
     }
   }
 
@@ -319,6 +380,7 @@ impl<R: PersistencePluginRegistry> TokioTaskSupervisor<R> {
   }
 
   fn spawn_internal(&mut self, request: TokioPersistenceRequest, timeouts: &OperationTimeouts) -> (u64, u64) {
+    self.drain_abandoned();
     let session_id = self.session_id;
     let request_id = self.next_request_id;
     self.next_request_id = self.next_request_id.saturating_add(1);

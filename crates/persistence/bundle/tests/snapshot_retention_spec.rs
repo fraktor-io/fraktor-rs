@@ -25,7 +25,7 @@ use std::{
 };
 
 use fraktor_persistence::StdPersistenceBundle;
-use fraktor_persistence_adaptor_std::{driver::SyncDriver, StdPluginRegistry};
+use fraktor_persistence_adaptor_std::{supervisor::StdTaskSupervisor, StdPluginRegistry};
 use fraktor_persistence_domain::event_sourcing::{Recovery, RetentionCriteria, SnapshotSelectionCriteria};
 use fraktor_persistence_kernel::lifecycle::{
   PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor,
@@ -85,8 +85,7 @@ fn collect_snapshots(dir: &Path, files: &mut Vec<PathBuf>) {
 
 struct Entity {
   dir: TempDir,
-  driver: SyncDriver,
-  plugins: StdPluginRegistry,
+  supervisor: StdTaskSupervisor<StdPluginRegistry>,
   config: PersistenceConfig,
   actor: PersistentActor<String>,
 }
@@ -101,7 +100,8 @@ impl Entity {
     config.retention = retention.expect("valid retention");
     let actor = StdPersistenceBundle::persistent_actor(config.clone(), new_writer());
     let driver = StdPersistenceBundle::sync_driver_with_timeout(dilated(Duration::from_secs(5)));
-    let mut entity = Self { dir, driver, plugins: plugins.expect("file plugins"), config, actor };
+    let supervisor = StdPersistenceBundle::task_supervisor(plugins.expect("file plugins"), driver);
+    let mut entity = Self { dir, supervisor, config, actor };
     entity.recover(Recovery::Default).expect("an empty store recovers");
     for _ in 0..events {
       entity.persist();
@@ -110,8 +110,8 @@ impl Entity {
   }
 
   fn persist(&mut self) {
-    let Self { driver, plugins, config, actor, .. } = self;
-    let persisted = StdPersistenceBundle::persist_events(driver, plugins, config, actor, vec![event()]);
+    let Self { supervisor, config, actor, .. } = self;
+    let persisted = StdPersistenceBundle::persist_events(supervisor, config, actor, vec![event()]);
     persisted.expect("driver").expect("stored");
     if self.actor.snapshot_recommended() {
       self.save_snapshot(self.actor.last_sequence_nr());
@@ -119,8 +119,7 @@ impl Entity {
   }
 
   fn save_snapshot(&mut self, sequence_nr: u64) {
-    let saved =
-      self.driver.drive_snapshot_store(&self.plugins, None, |store| store.save_snapshot_erased(snapshot(sequence_nr)));
+    let saved = self.supervisor.save_snapshot(None, snapshot(sequence_nr));
     let session = self.actor.session_id();
     let (_, mut commands) = self.actor.on_snapshot_saved(session, sequence_nr, saved.expect("driver"), false);
     while let Some(command) = commands.pop() {
@@ -131,14 +130,11 @@ impl Entity {
   fn delete(&mut self, command: PersistenceCommand) -> Option<PersistenceCommand> {
     match command {
       | PersistenceCommand::DeleteMessages { session_id, to_sequence_nr, .. } => {
-        let deleted = self
-          .driver
-          .drive_journal(&self.plugins, None, |journal| journal.delete_messages_to_erased(PID, to_sequence_nr));
+        let deleted = self.supervisor.delete_messages_to(None, PID, to_sequence_nr);
         self.actor.on_messages_deleted(session_id, to_sequence_nr, &deleted.expect("driver"), false)
       },
       | PersistenceCommand::DeleteSnapshots { session_id, selection, .. } => {
-        let deleted =
-          self.driver.drive_snapshot_store(&self.plugins, None, |store| store.delete_snapshots_erased(PID, selection));
+        let deleted = self.supervisor.delete_snapshots(None, PID, selection);
         deleted.expect("driver").expect("deleted");
         self.actor.on_snapshots_deleted(session_id);
         None
@@ -151,8 +147,8 @@ impl Entity {
   fn recover(&mut self, recovery: Recovery) -> Result<(Option<u64>, Vec<u64>), String> {
     self.config.recovery = recovery;
     self.actor = StdPersistenceBundle::persistent_actor(self.config.clone(), new_writer());
-    let Self { driver, plugins, config, actor, .. } = self;
-    let outcomes = StdPersistenceBundle::recover_actor(driver, plugins, config, actor).expect("driver");
+    let Self { supervisor, config, actor, .. } = self;
+    let outcomes = StdPersistenceBundle::recover_actor(supervisor, config, actor).expect("driver");
     let (mut offered, mut replayed) = (None, Vec::new());
     for outcome in outcomes {
       match outcome {

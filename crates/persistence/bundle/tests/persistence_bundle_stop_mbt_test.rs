@@ -42,8 +42,9 @@ use fraktor_persistence_kernel::lifecycle::{
 };
 use fraktor_persistence_port::{
   journal::{JournalError, JournalPort, JournalWriteBatch, RecoveryCallback, WriteResult, WriterUuid},
+  registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
-  PersistencePluginId,
+  PersistencePluginId, PersistencePluginRegistry,
 };
 use fraktor_persistence_testkit::{
   dilated,
@@ -163,11 +164,47 @@ struct Observation {
   command: String,
 }
 
+struct SharedRegistry(Arc<TokioPluginRegistry>);
+
+impl PersistencePluginRegistry for SharedRegistry {
+  fn journal(&self, plugin_id: &PersistencePluginId) -> Option<&dyn ErasedJournal> {
+    self.0.journal(plugin_id)
+  }
+
+  fn snapshot_store(&self, plugin_id: &PersistencePluginId) -> Option<&dyn ErasedSnapshotStore> {
+    self.0.snapshot_store(plugin_id)
+  }
+
+  fn durable_state_store(&self, plugin_id: &PersistencePluginId) -> Option<&dyn ErasedDurableStateStore> {
+    self.0.durable_state_store(plugin_id)
+  }
+
+  fn read_journal(&self, plugin_id: &PersistencePluginId) -> Option<&dyn ErasedReadJournal> {
+    self.0.read_journal(plugin_id)
+  }
+
+  fn default_journal_id(&self) -> Option<&PersistencePluginId> {
+    self.0.default_journal_id()
+  }
+
+  fn default_snapshot_store_id(&self) -> Option<&PersistencePluginId> {
+    self.0.default_snapshot_store_id()
+  }
+
+  fn default_durable_state_store_id(&self) -> Option<&PersistencePluginId> {
+    self.0.default_durable_state_store_id()
+  }
+
+  fn default_read_journal_id(&self) -> Option<&PersistencePluginId> {
+    self.0.default_read_journal_id()
+  }
+}
+
 struct Host {
   runtime: Rc<Runtime>,
   uses_tokio: bool,
   stalled: Stalled,
-  registry: TokioPluginRegistry,
+  registry: Arc<TokioPluginRegistry>,
   config: PersistenceConfig,
   actor: PersistentActor<String>,
   writers: u64,
@@ -200,7 +237,7 @@ impl Default for Host {
     Self {
       runtime: Rc::new(Builder::new_current_thread().enable_all().build().expect("a runtime")),
       uses_tokio: false,
-      registry: registry(&stalled),
+      registry: Arc::new(registry(&stalled)),
       stalled,
       actor: PersistentActor::new(config.clone(), WriterUuid::new("w0").expect("not empty")),
       config,
@@ -227,28 +264,30 @@ impl Host {
     self.told = Observation { result: "started".into(), ..silent() };
   }
 
-  async fn tokio_call(&mut self, call: Call, driver: &TokioDriver) -> Returned<TokioDriverError> {
+  async fn tokio_call(&mut self, call: Call, driver: TokioDriver) -> Returned<TokioDriverError> {
     let writer = self.next_writer();
-    let (registry, config, actor) = (&self.registry, &self.config, &mut self.actor);
+    let mut supervisor = TokioPersistenceBundle::task_supervisor(SharedRegistry(Arc::clone(&self.registry)), driver);
+    let (config, actor) = (&self.config, &mut self.actor);
     match call {
-      | Call::Recover => TokioPersistenceBundle::recover_actor(driver, registry, config, actor).await.map(drop),
-      | Call::Restart => TokioPersistenceBundle::restart_actor(driver, registry, config, actor, writer)
+      | Call::Recover => TokioPersistenceBundle::recover_actor(&mut supervisor, config, actor).await.map(drop),
+      | Call::Restart => TokioPersistenceBundle::restart_actor(&mut supervisor, config, actor, writer)
         .await
         .map(|restarted| drop(restarted.expect("a pending restart"))),
-      | Call::Persist => TokioPersistenceBundle::persist_events(driver, registry, config, actor, vec![event_rec(b"e")])
+      | Call::Persist => TokioPersistenceBundle::persist_events(&mut supervisor, config, actor, vec![event_rec(b"e")])
         .await
         .map(|persisted| drop(persisted.expect("a ready actor"))),
     }
   }
 
-  fn std_call(&mut self, call: Call, driver: &SyncDriver) -> Returned<DriverError> {
+  fn std_call(&mut self, call: Call, driver: SyncDriver) -> Returned<DriverError> {
     let writer = self.next_writer();
-    let (registry, config, actor) = (&self.registry, &self.config, &mut self.actor);
+    let supervisor = StdPersistenceBundle::task_supervisor(SharedRegistry(Arc::clone(&self.registry)), driver);
+    let (config, actor) = (&self.config, &mut self.actor);
     match call {
-      | Call::Recover => StdPersistenceBundle::recover_actor(driver, registry, config, actor).map(drop),
-      | Call::Restart => StdPersistenceBundle::restart_actor(driver, registry, config, actor, writer)
+      | Call::Recover => StdPersistenceBundle::recover_actor(&supervisor, config, actor).map(drop),
+      | Call::Restart => StdPersistenceBundle::restart_actor(&supervisor, config, actor, writer)
         .map(|restarted| drop(restarted.expect("a pending restart"))),
-      | Call::Persist => StdPersistenceBundle::persist_events(driver, registry, config, actor, vec![event_rec(b"e")])
+      | Call::Persist => StdPersistenceBundle::persist_events(&supervisor, config, actor, vec![event_rec(b"e")])
         .map(|persisted| drop(persisted.expect("a ready actor"))),
     }
   }
@@ -264,7 +303,7 @@ impl Host {
       }
       let driver = TokioPersistenceBundle::tokio_driver_with_timeout(limit).with_shutdown(shutdown);
       let runtime = Rc::clone(&self.runtime);
-      told(runtime.block_on(self.tokio_call(call, &driver)), |cause| match cause {
+      told(runtime.block_on(self.tokio_call(call, driver)), |cause| match cause {
         | TokioDriverError::TimedOut => "timedOut",
         | TokioDriverError::Shutdown => "shutDown",
         | other => panic!("unexpected cause {other}"),
@@ -275,9 +314,10 @@ impl Host {
         shutdown.trigger();
       }
       let driver = StdPersistenceBundle::sync_driver_with_timeout(limit).with_shutdown(shutdown);
-      told(self.std_call(call, &driver), |cause| match cause {
+      told(self.std_call(call, driver), |cause| match cause {
         | DriverError::TimedOut => "timedOut",
         | DriverError::Shutdown => "shutDown",
+        | DriverError::Panicked => panic!("unexpected plugin panic"),
       })
     };
     self.stalled.set(NOTHING);
@@ -290,7 +330,7 @@ impl Host {
     runtime.block_on(async {
       tokio::select! {
         biased;
-        returned = self.tokio_call(call, &driver) => panic!("a stalled call returned {returned:?}"),
+        returned = self.tokio_call(call, driver) => panic!("a stalled call returned {returned:?}"),
         () = yield_now() => {}
       }
     });

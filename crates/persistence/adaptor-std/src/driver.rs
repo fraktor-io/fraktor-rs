@@ -27,3 +27,4 @@ pub use driver_shutdown::DriverShutdown;
 pub use sync_driver::SyncDriver;
 
 pub(crate) use blocking_port_future::IoExecutor;
+pub(crate) use driver_shutdown::WakeLatch;

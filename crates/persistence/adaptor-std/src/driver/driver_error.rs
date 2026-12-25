@@ -25,6 +25,8 @@ pub enum DriverError {
   TimedOut,
   /// Cooperative shutdown was triggered before or while waiting for completion.
   Shutdown,
+  /// The supervised plugin panicked while polling the operation.
+  Panicked,
 }
 
 impl fmt::Display for DriverError {
@@ -32,6 +34,7 @@ impl fmt::Display for DriverError {
     match self {
       | Self::TimedOut => f.write_str("synchronous persistence driver timed out"),
       | Self::Shutdown => f.write_str("synchronous persistence driver interrupted by shutdown"),
+      | Self::Panicked => f.write_str("synchronous persistence plugin panicked"),
     }
   }
 }
