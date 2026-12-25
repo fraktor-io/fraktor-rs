@@ -151,8 +151,17 @@ impl<M: Send + 'static> ClosedGraph<M> {
   /// violated.
   pub fn materialize_islands(&self, env: &MaterializationEnv) -> Result<(IslandGraph, M), StreamError> {
     let run = MaterializedTraversal::run(&self.traversal, &self.attributes, &self.root_attributes, env, None)?;
+    let value = match Self::typed(run.value) {
+      | Ok(value) => value,
+      | Err(err) => {
+        for island in run.islands {
+          island.abandon(&err);
+        }
+        return Err(err);
+      },
+    };
     let interpreters: Vec<GraphInterpreter> = run.islands.into_iter().map(|island| island.interpreter).collect();
-    Ok((IslandGraph::new(interpreters, run.cross_island_wire_count), Self::typed(run.value)?))
+    Ok((IslandGraph::new(interpreters, run.cross_island_wire_count), value))
   }
 
   /// Gives the materialized value of this graph its type.

@@ -17,6 +17,7 @@
 //! Runs a [`Traversal`] and returns its islands (`PhasedFusingActorMaterializer.scala:486-596,739-827`).
 
 use alloc::{vec, vec::Vec};
+use core::mem;
 
 use super::{
   mat_value_stack::MatValueStack, pending_islands::PendingIslands, phase_island::PhaseIsland,
@@ -83,14 +84,14 @@ impl MaterializedTraversal {
       input_buffers: Vec::with_capacity(wiring.atomics.len()),
       values: MatValueStack::default(),
     };
-    for step in traversal.steps() {
-      visit.step(step, &wiring, &pending)?;
-    }
-    if visit.attributes.len() != 1 {
-      return Err(StreamError::from_message("unbalanced attribute nesting in Traversal"));
-    }
-    let value = visit.values.finish()?;
-    let mut logics = visit.logics;
+    let value = match visit.run(traversal, &wiring, &pending) {
+      | Ok(value) => value,
+      | Err(err) => {
+        visit.abort_all(&err);
+        return Err(err);
+      },
+    };
+    let mut logics = mem::take(&mut visit.logics);
     connect_boundaries(&wiring, &visit.input_buffers, &mut logics);
     let islands = logics
       .into_iter()
@@ -112,6 +113,32 @@ impl MaterializedTraversal {
 }
 
 impl Visit {
+  fn run(
+    &mut self,
+    traversal: &Traversal,
+    wiring: &TraversalWiring,
+    pending: &PendingIslands,
+  ) -> Result<MatValue, StreamError> {
+    for step in traversal.steps() {
+      self.step(step, wiring, pending)?;
+    }
+    if self.attributes.len() != 1 {
+      return Err(StreamError::from_message("unbalanced attribute nesting in Traversal"));
+    }
+    mem::take(&mut self.values).finish()
+  }
+
+  /// Aborts every stage created so far through `GraphInterpreter::try_abort`, releasing owned
+  /// registrations, actors, callbacks, and boundary-abort hooks without starting uninitialized
+  /// stages.
+  fn abort_all(&mut self, error: &StreamError) {
+    for logics in mem::take(&mut self.logics) {
+      if !logics.is_empty() {
+        GraphInterpreter::new(logics, Vec::new()).try_abort(error.clone());
+      }
+    }
+  }
+
   fn step(
     &mut self,
     step: &TraversalStep,
@@ -125,6 +152,7 @@ impl Visit {
         let cx = CreateContext::new(effective, pending.env(place.island)).with_stage_id(place.stage_id);
         let (logic, value) = factory(place.in_connections.clone(), place.out_connections.clone(), &cx)?;
         if logic.in_connections() != place.in_connections || logic.out_connections() != place.out_connections {
+          self.logics[place.island].push(logic);
           return Err(StreamError::from_message("the logic of an atomic module must keep its connections"));
         }
         let input_buffer =
@@ -159,6 +187,14 @@ impl Visit {
   /// The top of the attribute stack, which `PopAttributes` never empties.
   fn effective_attributes(&self) -> &Attributes {
     &self.attributes[self.attributes.len() - 1]
+  }
+}
+
+impl Drop for Visit {
+  fn drop(&mut self) {
+    if self.logics.iter().any(|logics| !logics.is_empty()) {
+      self.abort_all(&StreamError::from_message("materialization aborted during unwind"));
+    }
   }
 }
 
