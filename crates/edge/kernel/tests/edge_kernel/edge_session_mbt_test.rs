@@ -270,7 +270,7 @@ fn replay(init: &str) -> (Result<()>, SharedLog) {
   let driver = LoggedDriver::over_every_walk(SessionDriver::new(EdgeOfflinePolicy::DropNewest), &log);
   let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
     | ReplayMode::Cache => {
-      let entry_id = format!("edge_session/{init}");
+      let entry_id = format!("edge_session_contract/{init}");
       ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
     },
     | ReplayMode::Live => {

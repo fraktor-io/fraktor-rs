@@ -289,8 +289,8 @@ fn replay(init: &str, step: Option<&str>) -> (Result<()>, SharedLog) {
   let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
     | ReplayMode::Cache => {
       let entry_id = match step {
-        | Some(step_name) => format!("edge_gateway_session/{init}_{step_name}"),
-        | None => format!("edge_gateway_session/{init}"),
+        | Some(step_name) => format!("edge_gateway_session_contract/{init}_{step_name}"),
+        | None => format!("edge_gateway_session_contract/{init}"),
       };
       ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
     },

@@ -435,7 +435,7 @@ fn replay(init: &str) -> (ReplayResult<()>, Log) {
   let driver = InstrumentsDriver { log: log.clone(), ..InstrumentsDriver::default() };
   let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
     | ReplayMode::Cache => {
-      let entry_id = format!("remote_instruments/{init}");
+      let entry_id = format!("remote_instruments_contract/{init}");
       ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
     },
     | ReplayMode::Live => {

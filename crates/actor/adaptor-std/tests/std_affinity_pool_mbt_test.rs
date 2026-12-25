@@ -36,6 +36,7 @@ use std::{
 
 use fraktor_actor_adaptor_std::affinity_pool::{AffinityPoolConfig, AffinityPoolExecutor};
 use fraktor_actor_port::{DispatcherExecutor, Runnable};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -352,8 +353,8 @@ impl Replay {
     }
   }
 
-  fn apply(&mut self, step: &Step) {
-    match step.action_taken.as_str() {
+  fn apply(&mut self, step: &dyn StepView) {
+    match step.action_taken() {
       | "init"
       | "startAcceptAfterShutdown"
       | "startAcceptOverflow"
@@ -474,9 +475,28 @@ struct AffinityDriver {
   watch: Rc<RefCell<Watch>>,
 }
 
+impl ReplayDriver for AffinityDriver {
+  type State = Watched;
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if self.watch.borrow_mut().enter(step.action_taken()) {
+      self.replay.apply(step);
+    }
+    Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    Ok(Watched { state: self.replay.observe(), watch: Some(Rc::clone(&self.watch)) })
+  }
+
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &["state"], ..ReplayConfig::default() }
+  }
+}
+
 impl State<AffinityDriver> for Watched {
   fn from_driver(driver: &AffinityDriver) -> Result<Self> {
-    Ok(Self { state: driver.replay.observe(), watch: Some(Rc::clone(&driver.watch)) })
+    driver.observe_state()
   }
 }
 
@@ -484,14 +504,11 @@ impl Driver for AffinityDriver {
   type State = Watched;
 
   fn step(&mut self, step: &Step) -> Result {
-    if self.watch.borrow_mut().enter(&step.action_taken) {
-      self.replay.apply(step);
-    }
-    Ok(())
+    ReplayDriver::step(self, step)
   }
 
   fn config() -> DriverConfig {
-    DriverConfig { state: &["state"], ..DriverConfig::default() }
+    <Self as ReplayDriver>::config().into()
   }
 }
 
@@ -511,7 +528,12 @@ fn replay(name: &str, init: &str) -> Vec<Divergence> {
       seed,
     },
   };
-  run_test(driver, config).unwrap_or_else(|error| panic!("{name} stopped the replay: {error:#}"));
+  let outcome = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+  } else {
+    run_test(driver, config)
+  };
+  outcome.unwrap_or_else(|error| panic!("{name} stopped the replay: {error:#}"));
   watch.take().found
 }
 

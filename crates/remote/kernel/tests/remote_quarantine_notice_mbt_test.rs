@@ -434,7 +434,7 @@ fn replay(init: &str) -> (Result<()>, Log) {
   let driver = NoticeDriver { system: System::new(), outcome: "none", log: log.clone() };
   let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
     | ReplayMode::Cache => {
-      let entry_id = format!("remote_quarantine_notice/{init}");
+      let entry_id = format!("remote_quarantine_notice_contract/{init}");
       ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
     },
     | ReplayMode::Live => {

@@ -14,7 +14,7 @@ impl CacheKeyConfig for QuintConfig<RunConfig> {
   fn cache_entry_id(&self) -> String {
     let spec_path = Path::new(&self.gen_config.spec);
     let stem = spec_path.file_stem().and_then(|s| s.to_str()).unwrap_or("spec");
-    if spec_path.is_absolute() {
+    if is_temp_spec_path(spec_path) {
       return format!("{stem}/{}", sanitize_cache_key(&self.test_name));
     }
     let init = self.gen_config.init.as_deref().filter(|s| !s.is_empty());
@@ -41,11 +41,15 @@ impl CacheKeyConfig for QuintConfig<TestConfig> {
   fn cache_entry_id(&self) -> String {
     let spec_path = Path::new(&self.gen_config.spec);
     let stem = spec_path.file_stem().and_then(|s| s.to_str()).unwrap_or("spec");
-    if spec_path.is_absolute() {
+    if is_temp_spec_path(spec_path) {
       return format!("{stem}/{}", sanitize_cache_key(&self.test_name));
     }
     format!("{stem}/{}", sanitize_cache_key(&self.gen_config.test))
   }
+}
+
+fn is_temp_spec_path(spec_path: &Path) -> bool {
+  spec_path.is_absolute() && !spec_path.components().any(|component| component.as_os_str() == "specs")
 }
 
 fn sanitize_cache_key(raw: &str) -> String {

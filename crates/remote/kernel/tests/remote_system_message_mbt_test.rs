@@ -362,7 +362,7 @@ fn remote_system_message_matches_quint_spec() {
   let mut followed = BTreeSet::new();
   for init in ["init", "initForAckThree", "initForRetry"] {
     let (driver, log) = drive(init, Harness::new(1));
-    let entry_id = format!("remote_system_message/{init}_step");
+    let entry_id = format!("remote_system_message_contract/{init}");
     let outcome =
       if is_cache_mode() { replay_cached(driver, &entry_id) } else { run_test(driver, config(init, "step", 400)) };
     followed.extend(log.assert_followed(outcome));
@@ -427,7 +427,7 @@ fn remote_system_message_rejects_each_mutant() {
     ("init", "mutantLimitRepliesStep", "limitReplies", &["delivery.waitingReplies"]),
   ] {
     let (driver, log) = drive(step, Harness::new(1));
-    let entry_id = format!("remote_system_message/{init}_{step}");
+    let entry_id = format!("remote_system_message_contract/{init}_{step}");
     let outcome =
       if is_cache_mode() { replay_cached(driver, &entry_id) } else { run_test(driver, config(init, step, 1000)) };
     log.assert_rejected(outcome, &[action], governed);

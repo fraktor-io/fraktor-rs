@@ -274,7 +274,7 @@ fn replay_run(run: &str) -> (Result<()>, SharedLog) {
   let driver = LoggedDriver::over_every_walk(PortDriver::new(CancellationStrategy::CompleteStage), &log);
   let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
     | ReplayMode::Cache => {
-      let entry_id = format!("port_protocol/{run}");
+      let entry_id = format!("port_protocol_contract/{run}");
       ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
     },
     | ReplayMode::Live => {
@@ -319,7 +319,7 @@ fn port_protocol_walks_replay_on_interpreter() {
   let driver = LoggedDriver::over_every_walk(PortDriver::new(CancellationStrategy::CompleteStage), &log);
   let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
     | ReplayMode::Cache => {
-      ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), "port_protocol/queuedStep", driver)
+      ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), "port_protocol_contract/queuedStep", driver)
     },
     | ReplayMode::Live => {
       let config = Config {

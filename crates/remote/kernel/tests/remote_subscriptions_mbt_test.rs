@@ -161,8 +161,11 @@ fn config(step: &str) -> Config<RunConfig> {
 fn remote_subscriptions_match_quint_spec() {
   let expected = ["change", "init", "reap"];
   let (driver, log) = drive("step", Harness::new());
-  let outcome =
-    if is_cache_mode() { replay_cached(driver, "remote_subscriptions/step") } else { run_test(driver, config("step")) };
+  let outcome = if is_cache_mode() {
+    replay_cached(driver, "remote_subscriptions_contract/init")
+  } else {
+    run_test(driver, config("step"))
+  };
   assert_eq!(log.assert_followed(outcome), expected.map(str::to_owned).into());
 }
 
@@ -178,7 +181,7 @@ fn remote_subscriptions_reject_each_mutant() {
     ("mutantTellsOneWatcherStep", "tellsOneWatcher", ["terminated"]),
   ] {
     let (driver, log) = drive(step, Harness::new());
-    let entry_id = format!("remote_subscriptions/{step}");
+    let entry_id = format!("remote_subscriptions_contract/{step}");
     let outcome = if is_cache_mode() { replay_cached(driver, &entry_id) } else { run_test(driver, config(step)) };
     log.assert_rejected(outcome, &[action], &governed);
   }
