@@ -28,6 +28,8 @@ use std::{
   },
 };
 
+use fraktor_actor_kernel::kernel::actor::extension::ExtensionError;
+use fraktor_persistence_kernel::{extension::PluginSettings, snapshot::SnapshotStore};
 use fraktor_persistence_port::snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort};
 
 use crate::{
@@ -128,6 +130,25 @@ impl LocalSnapshotStore {
   #[must_use]
   pub fn root_dir(&self) -> &Path {
     self.core.root()
+  }
+
+  /// Builds [`PluginSettings`] that start a [`SnapshotStore`] actor backed by a
+  /// [`LocalSnapshotStore`] rooted at `root` (#2587, #2799).
+  ///
+  /// # Panics
+  ///
+  /// The actor factory panics if reopening `root` fails after the initial open succeeded during
+  /// plugin creation.
+  #[must_use]
+  pub fn plugin_settings(root: impl Into<PathBuf>) -> PluginSettings {
+    let root = root.into();
+    PluginSettings::new(move |_, _| {
+      drop(Self::open(&root).map_err(|err| ExtensionError::new("IoError", err.to_string()))?);
+      let path = root.clone();
+      Ok(SnapshotStore::props(move || {
+        Self::open(&path).expect("local snapshot store root verified during plugin creation")
+      }))
+    })
   }
 }
 

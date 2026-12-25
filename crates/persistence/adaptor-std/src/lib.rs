@@ -14,9 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Standard-library synchronous persistence future driver, plugin registry, and crash-safe
-//! file-based storage plugins (`FileJournal`, `LocalSnapshotStore`, `FileDurableStateStore`)
-//! for `fraktor-rs` persistence (#886, #945).
+//! Standard-library blocking I/O bridge and crash-safe file-based storage plugins
+//! (`FileJournal`, `LocalSnapshotStore`, `FileDurableStateStore`) for `fraktor-rs`
+//! persistence (#886, #945, #2799).
 
 #![deny(
   missing_docs,
@@ -31,8 +31,4 @@
 )]
 
 pub mod driver;
-mod std_plugin_registry;
 pub mod storage;
-pub mod supervisor;
-
-pub use std_plugin_registry::StdPluginRegistry;

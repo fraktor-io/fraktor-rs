@@ -1,0 +1,288 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Integration tests proving Tokio-backed journal and snapshot store plugins run as
+//! `Persistence` extension actors on a non-Tokio actor system dispatcher (#2587, #2799).
+
+use std::{future::Future, num::NonZeroUsize, pin::Pin, sync::Arc, time::Duration};
+
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
+  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  message::Message,
+};
+use fraktor_persistence_adaptor_tokio::{TokioJournal, TokioSnapshotStore};
+use fraktor_persistence_kernel::{
+  adapter::PersistentRepr,
+  extension::{Persistence, PersistenceSetup},
+  journal::protocol::{AtomicWrite, PersistentEnvelope, ReplayMessages, ReplayResponse, WriteMessages, WriteResponse},
+  snapshot::protocol::{LoadSnapshot, LoadSnapshotResult, SaveSnapshot, SaveSnapshotSuccess, SnapshotMetadata},
+};
+use fraktor_persistence_port::{
+  journal::{JournalError, JournalPort, JournalWriteBatch, RecoveryCallback, WriteResult},
+  snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
+};
+use fraktor_persistence_testkit::{
+  dilated,
+  memory::{InMemoryJournal, InMemorySnapshotStore},
+};
+use fraktor_testkit::test_kit::TestProbe;
+use tokio::{runtime::Builder, time::sleep};
+
+struct TokioTimerJournal {
+  inner: Arc<InMemoryJournal>,
+}
+
+impl JournalPort for TokioTimerJournal {
+  type DeleteFuture<'a>
+    = Pin<Box<dyn Future<Output = Result<(), JournalError>> + Send + 'a>>
+  where
+    Self: 'a;
+  type HighestSeqNrFuture<'a>
+    = Pin<Box<dyn Future<Output = Result<u64, JournalError>> + Send + 'a>>
+  where
+    Self: 'a;
+  type ReplayFuture<'a>
+    = Pin<Box<dyn Future<Output = Result<(), JournalError>> + Send + 'a>>
+  where
+    Self: 'a;
+  type WriteFuture<'a>
+    = Pin<Box<dyn Future<Output = WriteResult> + Send + 'a>>
+  where
+    Self: 'a;
+
+  fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+    let inner = Arc::clone(&self.inner);
+    Box::pin(async move {
+      sleep(dilated(Duration::from_millis(1))).await;
+      inner.write_messages(batches).await
+    })
+  }
+
+  fn replay_messages<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    from_sequence_nr: u64,
+    to_sequence_nr: u64,
+    max: u64,
+    recovery_callback: RecoveryCallback,
+  ) -> Self::ReplayFuture<'a> {
+    let inner = Arc::clone(&self.inner);
+    let pid = persistence_id.to_owned();
+    Box::pin(async move {
+      sleep(dilated(Duration::from_millis(1))).await;
+      inner.replay_messages(&pid, from_sequence_nr, to_sequence_nr, max, recovery_callback).await
+    })
+  }
+
+  fn delete_messages_to<'a>(&'a self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a> {
+    let inner = Arc::clone(&self.inner);
+    let pid = persistence_id.to_owned();
+    Box::pin(async move {
+      sleep(dilated(Duration::from_millis(1))).await;
+      inner.delete_messages_to(&pid, to_sequence_nr).await
+    })
+  }
+
+  fn read_highest_sequence_nr<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    from_sequence_nr: u64,
+  ) -> Self::HighestSeqNrFuture<'a> {
+    let inner = Arc::clone(&self.inner);
+    let pid = persistence_id.to_owned();
+    Box::pin(async move {
+      sleep(dilated(Duration::from_millis(1))).await;
+      inner.read_highest_sequence_nr(&pid, from_sequence_nr).await
+    })
+  }
+}
+
+struct TokioTimerSnapshotStore {
+  inner: Arc<InMemorySnapshotStore>,
+}
+
+impl SnapshotStorePort for TokioTimerSnapshotStore {
+  type DeleteFuture<'a>
+    = Pin<Box<dyn Future<Output = Result<(), SnapshotError>> + Send + 'a>>
+  where
+    Self: 'a;
+  type DeleteManyFuture<'a>
+    = Pin<Box<dyn Future<Output = Result<(), SnapshotError>> + Send + 'a>>
+  where
+    Self: 'a;
+  type LoadFuture<'a>
+    = Pin<Box<dyn Future<Output = Result<Option<SnapshotRecord>, SnapshotError>> + Send + 'a>>
+  where
+    Self: 'a;
+  type SaveFuture<'a>
+    = Pin<Box<dyn Future<Output = Result<(), SnapshotError>> + Send + 'a>>
+  where
+    Self: 'a;
+
+  fn load_snapshot<'a>(&'a self, persistence_id: &'a str, criteria: SnapshotSelection) -> Self::LoadFuture<'a> {
+    let inner = Arc::clone(&self.inner);
+    let pid = persistence_id.to_owned();
+    Box::pin(async move {
+      sleep(dilated(Duration::from_millis(1))).await;
+      inner.load_snapshot(&pid, criteria).await
+    })
+  }
+
+  fn save_snapshot(&self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_> {
+    let inner = Arc::clone(&self.inner);
+    Box::pin(async move {
+      sleep(dilated(Duration::from_millis(1))).await;
+      inner.save_snapshot(snapshot).await
+    })
+  }
+
+  fn delete_snapshot<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    sequence_nr: u64,
+    timestamp_millis: Option<u64>,
+  ) -> Self::DeleteFuture<'a> {
+    let inner = Arc::clone(&self.inner);
+    let pid = persistence_id.to_owned();
+    Box::pin(async move {
+      sleep(dilated(Duration::from_millis(1))).await;
+      inner.delete_snapshot(&pid, sequence_nr, timestamp_millis).await
+    })
+  }
+
+  fn delete_snapshots<'a>(
+    &'a self,
+    persistence_id: &'a str,
+    criteria: SnapshotSelection,
+  ) -> Self::DeleteManyFuture<'a> {
+    let inner = Arc::clone(&self.inner);
+    let pid = persistence_id.to_owned();
+    Box::pin(async move {
+      sleep(dilated(Duration::from_millis(1))).await;
+      inner.delete_snapshots(&pid, criteria).await
+    })
+  }
+}
+
+fn system_with_persistence(persistence: PersistenceSetup) -> ActorSystem {
+  let threads = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5)))
+    .with_setup(persistence);
+  ActorSystem::with_setup("TokioPersistencePlugin", Arc::new(ChannelBoundary::new()), setup)
+}
+
+#[test]
+fn tokio_journal_and_snapshot_store_run_as_persistence_extension_actors() {
+  let runtime = Builder::new_multi_thread().worker_threads(1).enable_time().build().expect("tokio runtime");
+  let handle = runtime.handle().clone();
+  let journal_mem = Arc::new(InMemoryJournal::new());
+  let snapshot_mem = Arc::new(InMemorySnapshotStore::new());
+
+  let persistence_setup = PersistenceSetup::new()
+    .with_plugin(
+      "tokio.journal",
+      TokioJournal::plugin_settings(handle.clone(), move || TokioTimerJournal { inner: Arc::clone(&journal_mem) }),
+    )
+    .with_default_journal("tokio.journal")
+    .with_plugin(
+      "tokio.snapshot",
+      TokioSnapshotStore::plugin_settings(handle, move || TokioTimerSnapshotStore { inner: Arc::clone(&snapshot_mem) }),
+    )
+    .with_default_snapshot_store("tokio.snapshot");
+
+  let mut system = system_with_persistence(persistence_setup);
+  let persistence = Persistence::get(&system.downgrade()).expect("persistence extension");
+  let journal_actor = persistence.journal_for("").expect("default journal actor");
+  let snapshot_actor = persistence.snapshot_store_for("").expect("default snapshot store actor");
+
+  let mut probe = TestProbe::new(&mut system);
+  let wait = dilated(Duration::from_secs(5));
+
+  for (idx, entity_id) in ["entity-1", "entity-2"].into_iter().enumerate() {
+    let seq = (idx + 1) as u64;
+    // Write one event through AsyncWriteJournal actor backed by TokioJournal.
+    let repr = PersistentRepr {
+      persistence_id: String::from(entity_id),
+      sequence_nr: seq,
+      writer_uuid: String::from("writer-1"),
+      timestamp_millis: 0,
+      manifest: String::new(),
+      tags: Vec::new(),
+      deleted: false,
+      payload: Message::new(format!("ev-{seq}")),
+      sender: None,
+    };
+    let batch = AtomicWrite::new(vec![Arc::new(repr)]).expect("non-empty batch");
+    journal_actor.tell(
+      WriteMessages {
+        messages: vec![PersistentEnvelope::Atomic(batch)],
+        persistent_actor: probe.ref_handle(),
+        actor_instance_id: seq as i32,
+        bypass_circuit_breaker: false,
+      },
+      probe.ref_handle(),
+    );
+    let first = probe.expect_msg_type::<WriteResponse>();
+    assert!(matches!(first, WriteResponse::WriteMessagesSuccessful), "expected WriteMessagesSuccessful");
+    let second = probe.expect_msg_type::<WriteResponse>();
+    assert!(matches!(second, WriteResponse::WriteMessageSuccess { .. }), "expected WriteMessageSuccess");
+
+    // Replay through AsyncWriteJournal actor.
+    journal_actor.tell(
+      ReplayMessages {
+        from_sequence_nr: 1,
+        to_sequence_nr: u64::MAX,
+        max: u64::MAX,
+        persistence_id: String::from(entity_id),
+        persistent_actor: probe.ref_handle(),
+      },
+      probe.ref_handle(),
+    );
+    let replayed = probe.expect_msg_type::<ReplayResponse>();
+    assert!(matches!(replayed, ReplayResponse::ReplayedMessage(_)), "expected ReplayedMessage");
+    let done = probe.expect_msg_type::<ReplayResponse>();
+    assert!(
+      matches!(done, ReplayResponse::RecoverySuccess { highest_sequence_nr } if highest_sequence_nr == seq),
+      "expected RecoverySuccess({seq})"
+    );
+
+    // Save and load snapshot through SnapshotStore actor backed by TokioSnapshotStore.
+    let metadata =
+      SnapshotMetadata { persistence_id: String::from(entity_id), sequence_nr: seq, timestamp_millis: seq * 100 };
+    snapshot_actor.tell(SaveSnapshot { metadata, snapshot: Message::new(format!("snap-{seq}")) }, probe.ref_handle());
+    let saved = probe.expect_msg_type::<SaveSnapshotSuccess>();
+    assert_eq!(saved.metadata.sequence_nr, seq);
+
+    snapshot_actor.tell(
+      LoadSnapshot {
+        persistence_id: String::from(entity_id),
+        criteria: SnapshotSelection::latest(),
+        to_sequence_nr: u64::MAX,
+      },
+      probe.ref_handle(),
+    );
+    let loaded = probe.expect_msg_type::<LoadSnapshotResult>();
+    assert_eq!(loaded.snapshot.expect("snapshot").metadata.sequence_nr, seq);
+  }
+
+  system.terminate();
+  runtime.shutdown_timeout(wait);
+}

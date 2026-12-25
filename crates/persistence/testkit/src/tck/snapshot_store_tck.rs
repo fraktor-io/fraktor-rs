@@ -16,84 +16,59 @@
 
 //! Reusable third-party Plugin TCK conformance suite for [`SnapshotStorePort`].
 
-use fraktor_persistence_kernel::resolve_snapshot_store;
 use fraktor_persistence_port::{
+  registry::ErasedSnapshotStore,
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
-  PersistencePluginId,
 };
 
-use crate::{
-  memory::InMemoryPluginRegistry,
-  tck::{
-    driver::{drive_mode, plugin_id},
-    TckMode,
-  },
-};
+use crate::tck::{driver::drive_mode, TckMode};
 
 enum SnapshotTarget<S> {
   Direct(S),
-  Registry { registry: Box<InMemoryPluginRegistry>, id: PersistencePluginId },
+  Erased(Box<dyn ErasedSnapshotStore>),
 }
 
 impl<S: SnapshotStorePort> SnapshotTarget<S> {
   fn new(mode: TckMode, store: S) -> Self {
-    if !mode.uses_registry() {
-      return Self::Direct(store);
+    if mode.uses_erased() {
+      Self::Erased(Box::new(store))
+    } else {
+      Self::Direct(store)
     }
-    let id = plugin_id("tck.snapshot");
-    let mut registry = Box::new(InMemoryPluginRegistry::new());
-    registry.register_snapshot_store(id.clone(), store);
-    registry.set_default_snapshot_store(id.clone());
-    Self::Registry { registry, id }
   }
 
   fn load(&self, mode: TckMode, pid: &str, c: SnapshotSelection) -> Result<Option<SnapshotRecord>, SnapshotError> {
     match self {
       | Self::Direct(s) => drive_mode(mode, s.load_snapshot(pid, c)),
-      | Self::Registry { registry, id } => {
-        let erased = resolve_snapshot_store(registry.as_ref(), Some(id)).expect("registered snapshot store");
-        drive_mode(mode, erased.load_snapshot_erased(pid, c))
-      },
+      | Self::Erased(erased) => drive_mode(mode, erased.load_snapshot_erased(pid, c)),
     }
   }
 
   fn save(&self, mode: TckMode, rec: SnapshotRecord) -> Result<(), SnapshotError> {
     match self {
       | Self::Direct(s) => drive_mode(mode, s.save_snapshot(rec)),
-      | Self::Registry { registry, id } => {
-        let erased = resolve_snapshot_store(registry.as_ref(), Some(id)).expect("registered snapshot store");
-        drive_mode(mode, erased.save_snapshot_erased(rec))
-      },
+      | Self::Erased(erased) => drive_mode(mode, erased.save_snapshot_erased(rec)),
     }
   }
 
   fn delete_one(&self, mode: TckMode, pid: &str, seq: u64, ts: Option<u64>) -> Result<(), SnapshotError> {
     match self {
       | Self::Direct(s) => drive_mode(mode, s.delete_snapshot(pid, seq, ts)),
-      | Self::Registry { registry, id } => {
-        let erased = resolve_snapshot_store(registry.as_ref(), Some(id)).expect("registered snapshot store");
-        drive_mode(mode, erased.delete_snapshot_erased(pid, seq, ts))
-      },
+      | Self::Erased(erased) => drive_mode(mode, erased.delete_snapshot_erased(pid, seq, ts)),
     }
   }
 
   fn delete_many(&self, mode: TckMode, pid: &str, c: SnapshotSelection) -> Result<(), SnapshotError> {
     match self {
       | Self::Direct(s) => drive_mode(mode, s.delete_snapshots(pid, c)),
-      | Self::Registry { registry, id } => {
-        let erased = resolve_snapshot_store(registry.as_ref(), Some(id)).expect("registered snapshot store");
-        drive_mode(mode, erased.delete_snapshots_erased(pid, c))
-      },
+      | Self::Erased(erased) => drive_mode(mode, erased.delete_snapshots_erased(pid, c)),
     }
   }
 
   fn drop_unpolled_save(&self, rec: SnapshotRecord) {
     match self {
       | Self::Direct(s) => drop(s.save_snapshot(rec)),
-      | Self::Registry { registry, id } => {
-        let erased = resolve_snapshot_store(registry.as_ref(), Some(id)).expect("registered snapshot store");
-        drop(erased.save_snapshot_erased(rec));
-      },
+      | Self::Erased(erased) => drop(erased.save_snapshot_erased(rec)),
     }
   }
 }

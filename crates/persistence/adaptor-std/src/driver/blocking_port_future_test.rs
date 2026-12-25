@@ -21,10 +21,9 @@ use std::{
   time::Duration,
 };
 
-use fraktor_persistence_testkit::dilated;
+use fraktor_persistence_testkit::{dilated, tck::drive_port_future};
 
 use super::{BlockingPortFuture, IoExecutor, ParallelPool};
-use crate::driver::{DriverError, SyncDriver};
 
 #[test]
 fn cancellation_does_not_block_joining_stuck_worker_when_future_holds_last_executor() {
@@ -43,9 +42,8 @@ fn cancellation_does_not_block_joining_stuck_worker_when_future_holds_last_execu
   );
   drop(executor);
 
-  let driver = SyncDriver::new();
-  let outcome = driver.drive_with_timeout(fut, dilated(Duration::from_millis(20)));
-  assert_eq!(outcome, Err(DriverError::TimedOut), "timeout must return without waiting for blocked worker");
+  let outcome = drive_port_future(fut, dilated(Duration::from_millis(20)));
+  assert_eq!(outcome, None, "timeout must return without waiting for blocked worker");
   started_rx.recv_timeout(dilated(Duration::from_secs(2))).expect("worker started before cancellation");
   release_tx.send(()).ok();
 }
@@ -53,16 +51,15 @@ fn cancellation_does_not_block_joining_stuck_worker_when_future_holds_last_execu
 #[test]
 fn panicking_job_completes_with_error_and_keeps_worker_alive() {
   let executor = Arc::new(IoExecutor::try_new("test-panic-recovery").expect("spawn executor"));
-  let driver = SyncDriver::new();
   let timeout = dilated(Duration::from_secs(2));
 
   let panicking =
     BlockingPortFuture::new(Arc::clone(&executor), || -> Result<usize, String> { panic!("worker boom") }, Err);
-  let first = driver.drive_with_timeout(panicking, timeout).expect("panicking future must complete");
+  let first = drive_port_future(panicking, timeout).expect("panicking future must complete");
   assert_eq!(first, Err("worker boom".to_owned()));
 
   let follow_up = BlockingPortFuture::new(Arc::clone(&executor), || Ok::<usize, String>(7), Err);
-  let second = driver.drive_with_timeout(follow_up, timeout).expect("follow-up future must complete");
+  let second = drive_port_future(follow_up, timeout).expect("follow-up future must complete");
   assert_eq!(second, Ok(7));
 }
 

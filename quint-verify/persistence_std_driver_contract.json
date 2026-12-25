@@ -1,9 +1,0 @@
-{
-  "spec": "crates/persistence/adaptor-std/specs/interface/persistence_std_driver_contract.qnt",
-  "main": "persistence_std_driver",
-  "invariant": "invariant",
-  "max_steps": 8,
-  "timeout_sec": 45,
-  "full_max_steps": 12,
-  "full_timeout_sec": 90
-}

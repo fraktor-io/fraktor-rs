@@ -27,11 +27,14 @@ use std::{
   time::Duration,
 };
 
-use fraktor_persistence_port::snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort};
-use fraktor_persistence_testkit::dilated;
+use fraktor_persistence_port::{
+  snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
+  PortFuture,
+};
+use fraktor_persistence_testkit::{dilated, tck::drive_port_future};
 
 use super::{LocalSnapshotStore, SnapshotLoadFailure};
-use crate::{driver::SyncDriver, storage::atomic_io::sync_dir};
+use crate::storage::atomic_io::sync_dir;
 
 static NEXT_TEST_DIR_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -56,8 +59,16 @@ impl Drop for TempDir {
   }
 }
 
-fn driver() -> SyncDriver {
-  SyncDriver::new().with_timeout(dilated(Duration::from_secs(5)))
+struct TestDriver(Duration);
+
+impl TestDriver {
+  fn drive<F: PortFuture>(&self, future: F) -> Result<F::Output, ()> {
+    drive_port_future(future, self.0).ok_or(())
+  }
+}
+
+fn driver() -> TestDriver {
+  TestDriver(dilated(Duration::from_secs(5)))
 }
 
 fn snapshot(pid: &str, seq: u64, ts: u64) -> SnapshotRecord {
@@ -440,20 +451,17 @@ fn panic_in_load_failure_hook_returns_error_and_keeps_store_usable() {
   damage(&store.core.snapshot_path("orders", 2, 2), 0);
 
   let timeout = dilated(Duration::from_secs(2));
-  let load_result = driver()
-    .drive_with_timeout(store.load_snapshot("orders", SnapshotSelection::latest()), timeout)
+  let load_result = drive_port_future(store.load_snapshot("orders", SnapshotSelection::latest()), timeout)
     .expect("load must complete rather than time out");
   assert!(
     matches!(load_result, Err(SnapshotError::IoFailure(ref msg)) if msg.contains("hook boom")),
     "expected IoFailure containing panic message, got {load_result:?}"
   );
 
-  driver()
-    .drive_with_timeout(store.save_snapshot(snapshot("accounts", 1, 1)), timeout)
+  drive_port_future(store.save_snapshot(snapshot("accounts", 1, 1)), timeout)
     .expect("subsequent save must complete")
     .expect("subsequent save must succeed");
-  let loaded_other = driver()
-    .drive_with_timeout(store.load_snapshot("accounts", SnapshotSelection::latest()), timeout)
+  let loaded_other = drive_port_future(store.load_snapshot("accounts", SnapshotSelection::latest()), timeout)
     .expect("subsequent load must complete")
     .expect("subsequent load must succeed")
     .expect("snapshot exists");
@@ -481,7 +489,7 @@ fn blocked_save_does_not_block_load_save_or_delete_for_another_pid() {
   }));
   started_rx.recv().expect("pid-a save blocked");
 
-  let hasty = SyncDriver::new().with_timeout(dilated(Duration::from_millis(200)));
+  let hasty = TestDriver(dilated(Duration::from_millis(200)));
   // Load, save, and delete for other persistence IDs complete while pid-a's save is blocked.
   let loaded_b = hasty
     .drive(store.load_snapshot("pid-b", SnapshotSelection::latest()))
@@ -510,7 +518,7 @@ fn load_next_to_concurrent_saves_and_deletes_never_sees_partial_snapshot() {
   let writer_store = Arc::clone(&store);
   let writer_stop = Arc::clone(&stop);
   let writer = thread::spawn(move || {
-    let drv = SyncDriver::new().with_timeout(dilated(Duration::from_secs(5)));
+    let drv = driver();
     let mut seq = 1_u64;
     while !writer_stop.load(Ordering::Relaxed) && seq <= 40 {
       let mut rec = snapshot("hot", seq, seq * 10);
@@ -523,7 +531,7 @@ fn load_next_to_concurrent_saves_and_deletes_never_sees_partial_snapshot() {
     }
   });
 
-  let drv = SyncDriver::new().with_timeout(dilated(Duration::from_secs(5)));
+  let drv = driver();
   for _ in 0..40 {
     let loaded = drv.drive(store.load_snapshot("hot", SnapshotSelection::latest())).expect("driver").expect("load");
     if let Some(rec) = loaded {

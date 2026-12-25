@@ -33,16 +33,14 @@ use fraktor_persistence_port::{
   durable_state::{DurableStateRecord, DurableStateStorePort},
   journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch},
   snapshot::{SnapshotRecord, SnapshotSelection, SnapshotStorePort},
+  PortFuture,
 };
-use fraktor_persistence_testkit::dilated;
+use fraktor_persistence_testkit::{dilated, tck::drive_port_future};
 
 use super::{encode_batch_frame, encode_high_water, FileJournal, OwnedRead};
-use crate::{
-  driver::{DriverError, SyncDriver},
-  storage::{
-    atomic_io::{ensure_dir_durable, sync_dir},
-    FileDurableStateStore, LocalSnapshotStore,
-  },
+use crate::storage::{
+  atomic_io::{ensure_dir_durable, sync_dir},
+  FileDurableStateStore, LocalSnapshotStore,
 };
 
 static NEXT_TEST_DIR_ID: AtomicU64 = AtomicU64::new(1);
@@ -68,8 +66,16 @@ impl Drop for TempDir {
   }
 }
 
-fn driver() -> SyncDriver {
-  SyncDriver::new().with_timeout(dilated(Duration::from_secs(5)))
+struct TestDriver(Duration);
+
+impl TestDriver {
+  fn drive<F: PortFuture>(&self, future: F) -> Result<F::Output, ()> {
+    drive_port_future(future, self.0).ok_or(())
+  }
+}
+
+fn driver() -> TestDriver {
+  TestDriver(dilated(Duration::from_secs(5)))
 }
 
 fn record(pid: &str, seq: u64) -> JournalRecord {
@@ -687,7 +693,7 @@ fn reads_run_in_parallel_with_blocked_write_while_writes_and_deletes_serialize()
   let seed_batch = JournalWriteBatch::new("other".into(), vec![record("other", 1)]).expect("batch");
   assert_eq!(drv.drive(journal.write_messages(vec![seed_batch])).expect("driver"), Ok(vec![Ok(())]));
 
-  let hasty = SyncDriver::new().with_timeout(dilated(Duration::from_millis(50)));
+  let hasty = TestDriver(dilated(Duration::from_millis(50)));
   let (started_tx, started_rx) = mpsc::channel::<()>();
   let (release_tx, release_rx) = mpsc::channel::<()>();
   journal.write_executor.submit(Box::new(move || {
@@ -698,7 +704,7 @@ fn reads_run_in_parallel_with_blocked_write_while_writes_and_deletes_serialize()
 
   // A write for PID A blocks behind the held write worker.
   let blocked_write = JournalWriteBatch::new("late".into(), vec![record("late", 1)]).expect("batch");
-  assert_eq!(hasty.drive(journal.write_messages(vec![blocked_write])), Err(DriverError::TimedOut));
+  assert_eq!(hasty.drive(journal.write_messages(vec![blocked_write])), Err(()));
 
   // While PID A's write is blocked, replay and read_highest_sequence_nr for PID B complete immediately.
   assert_eq!(hasty.drive(journal.read_highest_sequence_nr("other", 0)).expect("parallel highest"), Ok(1));
@@ -708,7 +714,7 @@ fn reads_run_in_parallel_with_blocked_write_while_writes_and_deletes_serialize()
   assert_eq!(hasty.drive(journal.read_highest_sequence_nr("late", 0)).expect("parallel highest late"), Ok(0));
 
   // A delete still serializes on the write worker behind the blocked write.
-  assert_eq!(hasty.drive(journal.delete_messages_to("other", 1)), Err(DriverError::TimedOut));
+  assert_eq!(hasty.drive(journal.delete_messages_to("other", 1)), Err(()));
 
   // Once unblocked, the queued write and delete complete in order.
   release_tx.send(()).expect("unblock write worker");

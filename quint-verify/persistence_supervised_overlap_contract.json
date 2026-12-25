@@ -1,9 +1,0 @@
-{
-  "spec": "crates/persistence/adaptor-tokio/specs/interface/persistence_supervised_overlap_contract.qnt",
-  "main": "persistence_supervised_overlap",
-  "invariant": "invariant",
-  "max_steps": 6,
-  "timeout_sec": 60,
-  "full_max_steps": 8,
-  "full_timeout_sec": 600
-}

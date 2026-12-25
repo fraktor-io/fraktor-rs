@@ -23,7 +23,7 @@ use std::{
 };
 
 use fraktor_persistence_kernel::drive;
-use fraktor_persistence_port::{PersistencePluginId, PortFuture};
+use fraktor_persistence_port::PortFuture;
 
 use crate::{dilated, tck::TckMode};
 
@@ -90,8 +90,15 @@ impl Wake for WakeLatch {
   }
 }
 
-pub(crate) fn plugin_id(name: &str) -> PersistencePluginId {
-  PersistencePluginId::new(name).expect("valid static plugin id")
+/// Drives a [`PortFuture`] to completion synchronously on the current thread up to `timeout`,
+/// returning `None` if the deadline elapses before completion.
+#[must_use]
+pub fn drive_port_future<F: PortFuture>(future: F, timeout: Duration) -> Option<F::Output> {
+  let latch = Arc::new(WakeLatch::default());
+  let waker = Waker::from(Arc::clone(&latch));
+  let deadline = Instant::now().checked_add(timeout);
+  let wait = || if latch.wait_until(deadline) { Ok(()) } else { Err(()) };
+  drive(future, &waker, wait).ok()
 }
 
 async fn await_port_future<F: PortFuture>(future: F) -> F::Output {

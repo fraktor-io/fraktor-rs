@@ -14,17 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Synchronous executor-independent persistence future driver and blocking I/O bridge.
+//! Blocking I/O bridge isolating file storage work onto background worker threads.
 
 mod blocking_port_future;
-mod driver_error;
-mod driver_shutdown;
-mod sync_driver;
 
 pub use blocking_port_future::BlockingPortFuture;
-pub use driver_error::DriverError;
-pub use driver_shutdown::DriverShutdown;
-pub use sync_driver::SyncDriver;
 
 pub(crate) use blocking_port_future::IoExecutor;
-pub(crate) use driver_shutdown::WakeLatch;

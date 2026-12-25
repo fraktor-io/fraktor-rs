@@ -16,74 +16,52 @@
 
 //! Reusable third-party Plugin TCK conformance suite for [`DurableStateStorePort`].
 
-use fraktor_persistence_kernel::resolve_durable_state_store;
 use fraktor_persistence_port::{
   durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
-  PersistencePluginId,
+  registry::ErasedDurableStateStore,
 };
 
-use crate::{
-  memory::InMemoryPluginRegistry,
-  tck::{
-    driver::{drive_mode, plugin_id},
-    TckMode,
-  },
-};
+use crate::tck::{driver::drive_mode, TckMode};
 
 enum DurableStateTarget<S> {
   Direct(S),
-  Registry { registry: Box<InMemoryPluginRegistry>, id: PersistencePluginId },
+  Erased(Box<dyn ErasedDurableStateStore>),
 }
 
 impl<S: DurableStateStorePort> DurableStateTarget<S> {
   fn new(mode: TckMode, store: S) -> Self {
-    if !mode.uses_registry() {
-      return Self::Direct(store);
+    if mode.uses_erased() {
+      Self::Erased(Box::new(store))
+    } else {
+      Self::Direct(store)
     }
-    let id = plugin_id("tck.durable-state");
-    let mut registry = Box::new(InMemoryPluginRegistry::new());
-    registry.register_durable_state_store(id.clone(), store);
-    registry.set_default_durable_state_store(id.clone());
-    Self::Registry { registry, id }
   }
 
   fn get(&self, mode: TckMode, pid: &str) -> Result<(Option<DurableStateRecord>, u64), DurableStateError> {
     match self {
       | Self::Direct(s) => drive_mode(mode, s.get_object(pid)),
-      | Self::Registry { registry, id } => {
-        let erased = resolve_durable_state_store(registry.as_ref(), Some(id)).expect("registered durable state store");
-        drive_mode(mode, erased.get_object_erased(pid))
-      },
+      | Self::Erased(erased) => drive_mode(mode, erased.get_object_erased(pid)),
     }
   }
 
   fn upsert(&self, mode: TckMode, rec: DurableStateRecord) -> Result<(), DurableStateError> {
     match self {
       | Self::Direct(s) => drive_mode(mode, s.upsert_object(rec)),
-      | Self::Registry { registry, id } => {
-        let erased = resolve_durable_state_store(registry.as_ref(), Some(id)).expect("registered durable state store");
-        drive_mode(mode, erased.upsert_object_erased(rec))
-      },
+      | Self::Erased(erased) => drive_mode(mode, erased.upsert_object_erased(rec)),
     }
   }
 
   fn delete(&self, mode: TckMode, pid: &str, rev: Option<u64>) -> Result<(), DurableStateError> {
     match self {
       | Self::Direct(s) => drive_mode(mode, s.delete_object(pid, rev)),
-      | Self::Registry { registry, id } => {
-        let erased = resolve_durable_state_store(registry.as_ref(), Some(id)).expect("registered durable state store");
-        drive_mode(mode, erased.delete_object_erased(pid, rev))
-      },
+      | Self::Erased(erased) => drive_mode(mode, erased.delete_object_erased(pid, rev)),
     }
   }
 
   fn drop_unpolled_upsert(&self, rec: DurableStateRecord) {
     match self {
       | Self::Direct(s) => drop(s.upsert_object(rec)),
-      | Self::Registry { registry, id } => {
-        let erased = resolve_durable_state_store(registry.as_ref(), Some(id)).expect("registered durable state store");
-        drop(erased.upsert_object_erased(rec));
-      },
+      | Self::Erased(erased) => drop(erased.upsert_object_erased(rec)),
     }
   }
 }

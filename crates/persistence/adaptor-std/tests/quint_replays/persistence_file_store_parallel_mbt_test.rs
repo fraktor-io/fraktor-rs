@@ -35,16 +35,13 @@ use std::{
   time::Duration,
 };
 
-use fraktor_persistence_adaptor_std::{
-  driver::SyncDriver,
-  storage::{FileJournal, LocalSnapshotStore},
-};
+use fraktor_persistence_adaptor_std::storage::{FileJournal, LocalSnapshotStore};
 use fraktor_persistence_kernel::replay::collect_replay;
 use fraktor_persistence_port::{
   journal::{JournalPort, JournalRecord, JournalWriteBatch},
   snapshot::{SnapshotRecord, SnapshotSelection, SnapshotStorePort},
 };
-use fraktor_persistence_testkit::dilated;
+use fraktor_persistence_testkit::{dilated, tck::drive_port_future};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -181,15 +178,21 @@ impl ParallelStoreMbt {
       .expect("open LocalSnapshotStore"),
     );
 
-    let drv = SyncDriver::new().with_timeout(dilated(Duration::from_secs(5)));
+    let timeout = dilated(Duration::from_secs(5));
     let seed_a = JournalWriteBatch::new("pid-a".into(), vec![journal_record("pid-a", 1)]).expect("batch a");
     let seed_b = JournalWriteBatch::new("pid-b".into(), vec![journal_record("pid-b", 1)]).expect("batch b");
-    drv.drive(journal.write_messages(vec![seed_a, seed_b])).expect("driver").expect("seed journal");
+    drive_port_future(journal.write_messages(vec![seed_a, seed_b]), timeout).expect("driver").expect("seed journal");
 
-    drv.drive(snapshots.save_snapshot(snapshot_record("pid-a", 1))).expect("driver").expect("seed snap a1");
-    drv.drive(snapshots.save_snapshot(snapshot_record("pid-a", 2))).expect("driver").expect("seed snap a2");
+    drive_port_future(snapshots.save_snapshot(snapshot_record("pid-a", 1)), timeout)
+      .expect("driver")
+      .expect("seed snap a1");
+    drive_port_future(snapshots.save_snapshot(snapshot_record("pid-a", 2)), timeout)
+      .expect("driver")
+      .expect("seed snap a2");
     corrupt_newest_snapshot(&s_dir);
-    drv.drive(snapshots.save_snapshot(snapshot_record("pid-b", 1))).expect("driver").expect("seed snap b1");
+    drive_port_future(snapshots.save_snapshot(snapshot_record("pid-b", 1)), timeout)
+      .expect("driver")
+      .expect("seed snap b1");
 
     Self {
       _dir: dir,
@@ -231,10 +234,10 @@ impl ParallelStoreMbt {
     let (release_tx, release_rx) = mpsc::channel::<()>();
     let journal = Arc::clone(&self.journal);
     let handle = thread::spawn(move || {
-      let drv = SyncDriver::new().with_timeout(dilated(Duration::from_secs(5)));
+      let timeout = dilated(Duration::from_secs(5));
       let release = Mutex::new(Some((started_tx, release_rx)));
-      drv
-        .drive(journal.replay_messages(
+      drive_port_future(
+        journal.replay_messages(
           "pid-a",
           1,
           u64::MAX,
@@ -246,25 +249,29 @@ impl ParallelStoreMbt {
             }
             Ok(())
           }),
-        ))
-        .expect("driver")
-        .expect("replay pid-a");
+        ),
+        timeout,
+      )
+      .expect("driver")
+      .expect("replay pid-a");
     });
     started_rx.recv().expect("pid-a replay blocked inside FileJournal");
     self.journal_read_release = Some((release_tx, handle));
   }
 
   fn do_journal_op_while_read_blocked(&mut self) {
-    let hasty = SyncDriver::new().with_timeout(dilated(Duration::from_millis(200)));
+    let hasty = dilated(Duration::from_millis(200));
     self.journal_seq_b += 1;
     let next_seq = self.journal_seq_b;
     let batch = JournalWriteBatch::new("pid-b".into(), vec![journal_record("pid-b", next_seq)]).expect("batch");
-    let write_ok = matches!(hasty.drive(self.journal.write_messages(vec![batch])), Ok(Ok(_)));
-    let highest_ok =
-      matches!(hasty.drive(self.journal.read_highest_sequence_nr("pid-b", 0)), Ok(Ok(h)) if h == next_seq);
-    let replay_ok =
-      matches!(hasty.drive(collect_replay(self.journal.as_ref(), "pid-b", 1, u64::MAX, u64::MAX)), Ok(Ok(_)));
-    let delete_ok = matches!(hasty.drive(self.journal.delete_messages_to("pid-b", next_seq - 1)), Ok(Ok(())));
+    let write_ok = matches!(drive_port_future(self.journal.write_messages(vec![batch]), hasty), Some(Ok(_)));
+    let highest_ok = matches!(drive_port_future(self.journal.read_highest_sequence_nr("pid-b", 0), hasty), Some(Ok(h)) if h == next_seq);
+    let replay_ok = matches!(
+      drive_port_future(collect_replay(self.journal.as_ref(), "pid-b", 1, u64::MAX, u64::MAX), hasty),
+      Some(Ok(_))
+    );
+    let delete_ok =
+      matches!(drive_port_future(self.journal.delete_messages_to("pid-b", next_seq - 1), hasty), Some(Ok(())));
     if write_ok && highest_ok && replay_ok && delete_ok {
       self.journal_concurrent_ops_completed += 1;
     } else {
@@ -285,9 +292,8 @@ impl ParallelStoreMbt {
     *self.snap_hook_gate.lock().expect("hook gate") = Some((started_tx, release_rx));
     let snapshots = Arc::clone(&self.snapshots);
     let handle = thread::spawn(move || {
-      let drv = SyncDriver::new().with_timeout(dilated(Duration::from_secs(5)));
-      let loaded = drv
-        .drive(snapshots.load_snapshot("pid-a", SnapshotSelection::latest()))
+      let timeout = dilated(Duration::from_secs(5));
+      let loaded = drive_port_future(snapshots.load_snapshot("pid-a", SnapshotSelection::latest()), timeout)
         .expect("driver")
         .expect("load pid-a")
         .expect("fallback snapshot");
@@ -298,13 +304,17 @@ impl ParallelStoreMbt {
   }
 
   fn do_snapshot_op_while_call_blocked(&mut self) {
-    let hasty = SyncDriver::new().with_timeout(dilated(Duration::from_millis(200)));
+    let hasty = dilated(Duration::from_millis(200));
     let seq = self.snapshot_seq_c;
     self.snapshot_seq_c += 1;
-    let load_ok =
-      matches!(hasty.drive(self.snapshots.load_snapshot("pid-b", SnapshotSelection::latest())), Ok(Ok(Some(_))));
-    let save_ok = matches!(hasty.drive(self.snapshots.save_snapshot(snapshot_record("pid-c", seq))), Ok(Ok(())));
-    let delete_ok = matches!(hasty.drive(self.snapshots.delete_snapshot("pid-c", seq, None)), Ok(Ok(())));
+    let load_ok = matches!(
+      drive_port_future(self.snapshots.load_snapshot("pid-b", SnapshotSelection::latest()), hasty),
+      Some(Ok(Some(_)))
+    );
+    let save_ok =
+      matches!(drive_port_future(self.snapshots.save_snapshot(snapshot_record("pid-c", seq)), hasty), Some(Ok(())));
+    let delete_ok =
+      matches!(drive_port_future(self.snapshots.delete_snapshot("pid-c", seq, None), hasty), Some(Ok(())));
     if load_ok && save_ok && delete_ok {
       self.snapshot_concurrent_calls_completed += 1;
     } else {
