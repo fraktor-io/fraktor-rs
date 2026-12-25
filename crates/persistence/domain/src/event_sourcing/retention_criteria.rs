@@ -67,9 +67,7 @@ impl RetentionCriteria {
   pub const fn snapshot_after_recovery(self, events_replayed: u64) -> bool {
     match self {
       | Self::Disabled => false,
-      | Self::SnapshotEvery { number_of_events, .. } => {
-        number_of_events != 0 && events_replayed >= number_of_events
-      },
+      | Self::SnapshotEvery { number_of_events, .. } => number_of_events != 0 && events_replayed >= number_of_events,
     }
   }
 

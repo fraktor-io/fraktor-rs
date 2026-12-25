@@ -16,13 +16,13 @@
 
 //! Sliding-window writer filter preserving Apache Pekko v2.0.0 `ReplayFilter` semantics.
 
-use alloc::{collections::VecDeque, vec, vec::Vec};
-use core::num::NonZeroUsize;
+use alloc::{collections::VecDeque, format, vec, vec::Vec};
+use core::{mem, num::NonZeroUsize};
 
 use fraktor_persistence_domain::journal::{ReplayFilterBounds, ReplayFilterConfigError};
 use fraktor_persistence_port::journal::{JournalError, JournalRecord};
 
-use super::{Admission, ReplayFilterMode, WriterHistory};
+use super::{Admission, ReplayFilterIssue, ReplayFilterMode, WriterHistory};
 
 /// Detects and resolves overlapping writers and sequence numbers that go back, across replay
 /// pages and batch markers.
@@ -37,6 +37,7 @@ pub struct ReplayFilter {
   buffer: VecDeque<JournalRecord>,
   history: WriterHistory,
   warnings: u64,
+  issues: Vec<ReplayFilterIssue>,
   failed: bool,
 }
 
@@ -65,6 +66,7 @@ impl ReplayFilter {
       buffer: VecDeque::new(),
       history: WriterHistory::new(max_old),
       warnings: 0,
+      issues: Vec::new(),
       failed: false,
     })
   }
@@ -78,6 +80,7 @@ impl ReplayFilter {
       buffer: VecDeque::new(),
       history: WriterHistory::new(max_old_writers.get()),
       warnings: 0,
+      issues: Vec::new(),
       failed: false,
     }
   }
@@ -87,6 +90,18 @@ impl ReplayFilter {
   #[must_use]
   pub const fn warnings(&self) -> u64 {
     self.warnings
+  }
+
+  /// Returns all undrained invalid-event diagnostics recorded so far.
+  #[must_use]
+  pub fn issues(&self) -> &[ReplayFilterIssue] {
+    &self.issues
+  }
+
+  /// Drains and returns all invalid-event diagnostics recorded since the last drain.
+  #[must_use]
+  pub fn drain_issues(&mut self) -> Vec<ReplayFilterIssue> {
+    mem::take(&mut self.issues)
   }
 
   /// Returns `true` if a [`ReplayFilterMode::Fail`] violation cleared and cancelled the filter.
@@ -114,8 +129,8 @@ impl ReplayFilter {
     match self.history.admit(&record.writer_uuid, record.sequence_nr) {
       | Admission::SameWriter => self.buffer.push_back(record),
       | Admission::NewWriter => self.switch_writer(record)?,
-      | Admission::WentBack => self.handle_invalid(record, self.history.sequence_nr())?,
-      | Admission::OldWriter => self.handle_invalid(record, self.history.sequence_nr().saturating_add(1))?,
+      | Admission::WentBack => self.handle_invalid(record, true, self.history.sequence_nr())?,
+      | Admission::OldWriter => self.handle_invalid(record, false, self.history.sequence_nr().saturating_add(1))?,
     }
     Ok(self.release_full_window())
   }
@@ -132,8 +147,39 @@ impl ReplayFilter {
     self.buffer.drain(..).collect()
   }
 
-  fn handle_invalid(&mut self, record: JournalRecord, expected_min: u64) -> Result<(), JournalError> {
-    if self.mode == ReplayFilterMode::Fail {
+  fn handle_invalid(&mut self, record: JournalRecord, went_back: bool, expected_min: u64) -> Result<(), JournalError> {
+    let is_error = self.mode == ReplayFilterMode::Fail;
+    let message = if went_back {
+      format!(
+        "Invalid replayed event [sequenceNr={}, writerUUID={}] as the sequenceNr should be equal to or greater than \
+         already-processed event [sequenceNr={}, writerUUID={}] from the same writer, for the same persistenceId [{}]. \
+         Perhaps, events were journaled out of sequence, or duplicate persistenceId for different entities?",
+        record.sequence_nr,
+        record.writer_uuid,
+        self.history.sequence_nr(),
+        self.history.writer(),
+        record.persistence_id
+      )
+    } else {
+      format!(
+        "Invalid replayed event [sequenceNr={}, writerUUID={}]. There was already a newer writer whose last replayed \
+         event was [sequenceNr={}, writerUUID={}] for the same persistenceId [{}]. Perhaps, the old writer kept \
+         journaling messages after the new writer created, or duplicate persistenceId for different entities?",
+        record.sequence_nr,
+        record.writer_uuid,
+        self.history.sequence_nr(),
+        self.history.writer(),
+        record.persistence_id
+      )
+    };
+    self.issues.push(ReplayFilterIssue {
+      persistence_id: record.persistence_id.clone(),
+      sequence_nr: record.sequence_nr,
+      writer_uuid: record.writer_uuid.clone(),
+      is_error,
+      message,
+    });
+    if is_error {
       return Err(self.cancel(expected_min, record.sequence_nr));
     }
     self.warnings = self.warnings.saturating_add(1);
@@ -144,11 +190,28 @@ impl ReplayFilter {
   }
 
   fn switch_writer(&mut self, record: JournalRecord) -> Result<(), JournalError> {
-    let replaced = self.buffer.iter().filter(|entry| entry.sequence_nr >= record.sequence_nr);
-    let (count, highest) =
-      replaced.fold((0_u64, 0), |(count, highest), entry| (count + 1, entry.sequence_nr.max(highest)));
-    if count > 0 && self.mode == ReplayFilterMode::Fail {
-      return Err(self.cancel(highest.saturating_add(1), record.sequence_nr));
+    let is_error = self.mode == ReplayFilterMode::Fail;
+    let mut count = 0_u64;
+    for entry in &self.buffer {
+      if entry.sequence_nr >= record.sequence_nr {
+        count += 1;
+        self.issues.push(ReplayFilterIssue {
+          persistence_id: record.persistence_id.clone(),
+          sequence_nr: record.sequence_nr,
+          writer_uuid: record.writer_uuid.clone(),
+          is_error,
+          message: format!(
+            "Invalid replayed event [sequenceNr={}, writerUUID={}] from a new writer. An older writer already sent an \
+             event [sequenceNr={}, writerUUID={}] whose sequence number was equal or greater for the same \
+             persistenceId [{}]. Perhaps, the new writer journaled the event out of sequence, or duplicate \
+             persistenceId for different entities?",
+            record.sequence_nr, record.writer_uuid, entry.sequence_nr, entry.writer_uuid, record.persistence_id
+          ),
+        });
+        if is_error {
+          return Err(self.cancel(entry.sequence_nr.saturating_add(1), record.sequence_nr));
+        }
+      }
     }
     if self.mode == ReplayFilterMode::RepairByDiscardOld {
       self.buffer.retain(|entry| entry.sequence_nr < record.sequence_nr);

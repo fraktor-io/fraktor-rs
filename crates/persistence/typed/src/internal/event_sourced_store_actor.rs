@@ -26,7 +26,10 @@ use alloc::{
 use core::{convert::Infallible, mem};
 
 use fraktor_actor_kernel::kernel::{
-  actor::supervision::ActorError,
+  actor::{
+    logging::{LogClass, LogLevel, LogPublisher},
+    supervision::ActorError,
+  },
   serialization::{Serialization, SerializationExtension},
 };
 use fraktor_actor_typed::{
@@ -128,6 +131,19 @@ impl<S: Send + 'static, E: Send + 'static> EventSourcedStoreActor<S, E> {
       | StoreMessage::PageRead { plugins, session_id, batch_id, result } => {
         state.plugins = Some(plugins);
         let (outcomes, mut commands) = state.actor.on_replay_page(session_id, batch_id, result);
+        let issues = state.actor.drain_replay_issues();
+        if !issues.is_empty() {
+          let _published = ctx.to_classic(|classic| {
+            let source = classic.self_ref().path().to_string();
+            if let Some(stream) = classic.system().event_stream() {
+              let publisher = LogPublisher::new(&stream, &source, LogClass::new(0));
+              for issue in &issues {
+                let level = if issue.is_error { LogLevel::Error } else { LogLevel::Warning };
+                publisher.log::<&str>(level, &issue.message, &[]);
+              }
+            }
+          });
+        }
         commands.extend(state.actor.ack_replay_batch(session_id, batch_id));
         (outcomes, commands)
       },

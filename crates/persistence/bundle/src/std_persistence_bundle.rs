@@ -16,7 +16,13 @@
 
 //! Standard-library synchronous persistence wiring for `fraktor-persistence`.
 
-use std::{collections::VecDeque, io, mem, path::Path, time::Duration};
+use std::{
+  collections::VecDeque,
+  io::{self, Write},
+  mem,
+  path::Path,
+  time::Duration,
+};
 
 use fraktor_persistence_adaptor_std::{
   driver::{DriverError, SyncDriver},
@@ -25,7 +31,7 @@ use fraktor_persistence_adaptor_std::{
 use fraktor_persistence_kernel::{
   durable_state::DurableStateCoordinator,
   lifecycle::{PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor},
-  replay::{collect_replay, ReplayFailure},
+  replay::{collect_replay, ReplayFailure, ReplayFilterIssue},
   resolve_journal, resolve_snapshot_store,
 };
 use fraktor_persistence_port::{
@@ -100,11 +106,29 @@ impl StdPersistenceBundle {
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
   ) -> Result<Vec<PersistenceOutcome<M>>, BundleError<M, DriverError>> {
+    Self::recover_actor_with_replay_log(driver, registry, config, actor, log_replay_issue_stderr)
+  }
+
+  /// Drives `actor` through recovery like [`Self::recover_actor`], forwarding every
+  /// [`ReplayFilterIssue`] to `on_replay_issue` instead of standard error
+  /// (`ReplayFilter.scala:92-103, 181-185`).
+  ///
+  /// # Errors
+  ///
+  /// Returns the same [`BundleError`] variants as [`Self::recover_actor`].
+  pub fn recover_actor_with_replay_log<M, R: PersistencePluginRegistry + ?Sized>(
+    driver: &SyncDriver,
+    registry: &R,
+    config: &PersistenceConfig,
+    actor: &mut PersistentActor<M>,
+    on_replay_issue: impl FnMut(&ReplayFilterIssue),
+  ) -> Result<Vec<PersistenceOutcome<M>>, BundleError<M, DriverError>> {
     if let Some(refusal) = BundleError::refusal(actor) {
       return Err(refusal);
     }
     let (outcomes, initial_cmds) = actor.start();
-    let mut ctx = StdRecoveryCtx { driver, registry, config, actor, outcomes, pending: initial_cmds.into() };
+    let mut ctx =
+      StdRecoveryCtx { driver, registry, config, actor, outcomes, pending: initial_cmds.into(), on_replay_issue };
     ctx.run()?;
     Ok(ctx.outcomes)
   }
@@ -123,11 +147,29 @@ impl StdPersistenceBundle {
     actor: &mut PersistentActor<M>,
     writer: WriterUuid,
   ) -> Result<RestartOutcome<M>, BundleError<M, DriverError>> {
+    Self::restart_actor_with_replay_log(driver, registry, config, actor, writer, log_replay_issue_stderr)
+  }
+
+  /// Restarts `actor` like [`Self::restart_actor`], forwarding every [`ReplayFilterIssue`] to
+  /// `on_replay_issue` instead of standard error.
+  ///
+  /// # Errors
+  ///
+  /// Returns the same [`BundleError`] variants as [`Self::restart_actor`].
+  pub fn restart_actor_with_replay_log<M, R: PersistencePluginRegistry + ?Sized>(
+    driver: &SyncDriver,
+    registry: &R,
+    config: &PersistenceConfig,
+    actor: &mut PersistentActor<M>,
+    writer: WriterUuid,
+    on_replay_issue: impl FnMut(&ReplayFilterIssue),
+  ) -> Result<RestartOutcome<M>, BundleError<M, DriverError>> {
     let (outcomes, initial_cmds) = match actor.restart(writer) {
       | Ok(started) => started,
       | Err(err) => return Ok(Err(err)),
     };
-    let mut ctx = StdRecoveryCtx { driver, registry, config, actor, outcomes, pending: initial_cmds.into() };
+    let mut ctx =
+      StdRecoveryCtx { driver, registry, config, actor, outcomes, pending: initial_cmds.into(), on_replay_issue };
     ctx.run()?;
     Ok(Ok(ctx.outcomes))
   }
@@ -174,16 +216,22 @@ impl StdPersistenceBundle {
   }
 }
 
-struct StdRecoveryCtx<'a, M, R: PersistencePluginRegistry + ?Sized> {
+fn log_replay_issue_stderr(issue: &ReplayFilterIssue) {
+  let level = if issue.is_error { "ERROR" } else { "WARN" };
+  writeln!(io::stderr().lock(), "[{level}] fraktor-persistence: {issue}").unwrap_or(());
+}
+
+struct StdRecoveryCtx<'a, M, R: PersistencePluginRegistry + ?Sized, F: FnMut(&ReplayFilterIssue)> {
   driver: &'a SyncDriver,
   registry: &'a R,
   config: &'a PersistenceConfig,
   actor: &'a mut PersistentActor<M>,
   outcomes: Vec<PersistenceOutcome<M>>,
   pending: VecDeque<PersistenceCommand>,
+  on_replay_issue: F,
 }
 
-impl<M, R: PersistencePluginRegistry + ?Sized> StdRecoveryCtx<'_, M, R> {
+impl<M, R: PersistencePluginRegistry + ?Sized, F: FnMut(&ReplayFilterIssue)> StdRecoveryCtx<'_, M, R, F> {
   fn run(&mut self) -> Result<(), BundleError<M, DriverError>> {
     while let Some(cmd) = self.pending.pop_front() {
       if let Err(error) = self.step(cmd) {
@@ -275,6 +323,9 @@ impl<M, R: PersistencePluginRegistry + ?Sized> StdRecoveryCtx<'_, M, R> {
       | Err(err) => Err(ReplayFailure { prefix: Vec::new(), cause: err }),
     };
     let (out, next) = self.actor.on_replay_page(session_id, batch_id, page);
+    for issue in self.actor.drain_replay_issues() {
+      (self.on_replay_issue)(&issue);
+    }
     self.outcomes.extend(out);
     self.pending.extend(next);
     if let Some(next_page) = self.actor.ack_replay_batch(session_id, batch_id) {

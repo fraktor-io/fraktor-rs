@@ -16,7 +16,12 @@
 
 //! Tokio asynchronous persistence wiring for `fraktor-persistence`.
 
-use std::{collections::VecDeque, mem, time::Duration};
+use std::{
+  collections::VecDeque,
+  io::{self, Write},
+  mem,
+  time::Duration,
+};
 
 use fraktor_persistence_adaptor_tokio::{
   driver::{TokioDriver, TokioDriverError},
@@ -26,7 +31,7 @@ use fraktor_persistence_adaptor_tokio::{
 use fraktor_persistence_kernel::{
   durable_state::DurableStateCoordinator,
   lifecycle::{PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor},
-  replay::{collect_replay, ReplayFailure},
+  replay::{collect_replay, ReplayFailure, ReplayFilterIssue},
   resolve_journal, resolve_snapshot_store,
 };
 use fraktor_persistence_port::{
@@ -99,11 +104,29 @@ impl TokioPersistenceBundle {
     config: &PersistenceConfig,
     actor: &mut PersistentActor<M>,
   ) -> Result<Vec<PersistenceOutcome<M>>, BundleError<M, TokioDriverError>> {
+    Self::recover_actor_with_replay_log(driver, registry, config, actor, log_replay_issue_stderr).await
+  }
+
+  /// Drives `actor` through recovery like [`Self::recover_actor`], forwarding every
+  /// [`ReplayFilterIssue`] to `on_replay_issue` instead of standard error
+  /// (`ReplayFilter.scala:92-103, 181-185`).
+  ///
+  /// # Errors
+  ///
+  /// Returns the same [`BundleError`] variants as [`Self::recover_actor`].
+  pub async fn recover_actor_with_replay_log<M, R: PersistencePluginRegistry + ?Sized>(
+    driver: &TokioDriver,
+    registry: &R,
+    config: &PersistenceConfig,
+    actor: &mut PersistentActor<M>,
+    on_replay_issue: impl FnMut(&ReplayFilterIssue),
+  ) -> Result<Vec<PersistenceOutcome<M>>, BundleError<M, TokioDriverError>> {
     if let Some(refusal) = BundleError::refusal(actor) {
       return Err(refusal);
     }
     let (outcomes, initial_cmds) = actor.start();
-    let mut ctx = TokioRecoveryCtx { driver, registry, config, actor, outcomes, pending: initial_cmds.into() };
+    let mut ctx =
+      TokioRecoveryCtx { driver, registry, config, actor, outcomes, pending: initial_cmds.into(), on_replay_issue };
     ctx.run().await?;
     Ok(ctx.outcomes)
   }
@@ -122,11 +145,29 @@ impl TokioPersistenceBundle {
     actor: &mut PersistentActor<M>,
     writer: WriterUuid,
   ) -> Result<RestartOutcome<M>, BundleError<M, TokioDriverError>> {
+    Self::restart_actor_with_replay_log(driver, registry, config, actor, writer, log_replay_issue_stderr).await
+  }
+
+  /// Restarts `actor` like [`Self::restart_actor`], forwarding every [`ReplayFilterIssue`] to
+  /// `on_replay_issue` instead of standard error.
+  ///
+  /// # Errors
+  ///
+  /// Returns the same [`BundleError`] variants as [`Self::restart_actor`].
+  pub async fn restart_actor_with_replay_log<M, R: PersistencePluginRegistry + ?Sized>(
+    driver: &TokioDriver,
+    registry: &R,
+    config: &PersistenceConfig,
+    actor: &mut PersistentActor<M>,
+    writer: WriterUuid,
+    on_replay_issue: impl FnMut(&ReplayFilterIssue),
+  ) -> Result<RestartOutcome<M>, BundleError<M, TokioDriverError>> {
     let (outcomes, initial_cmds) = match actor.restart(writer) {
       | Ok(started) => started,
       | Err(err) => return Ok(Err(err)),
     };
-    let mut ctx = TokioRecoveryCtx { driver, registry, config, actor, outcomes, pending: initial_cmds.into() };
+    let mut ctx =
+      TokioRecoveryCtx { driver, registry, config, actor, outcomes, pending: initial_cmds.into(), on_replay_issue };
     ctx.run().await?;
     Ok(Ok(ctx.outcomes))
   }
@@ -223,16 +264,22 @@ impl<M> Drop for InFlightCancelGuard<'_, M> {
   }
 }
 
-struct TokioRecoveryCtx<'a, M, R: PersistencePluginRegistry + ?Sized> {
+fn log_replay_issue_stderr(issue: &ReplayFilterIssue) {
+  let level = if issue.is_error { "ERROR" } else { "WARN" };
+  writeln!(io::stderr().lock(), "[{level}] fraktor-persistence: {issue}").unwrap_or(());
+}
+
+struct TokioRecoveryCtx<'a, M, R: PersistencePluginRegistry + ?Sized, F: FnMut(&ReplayFilterIssue)> {
   driver: &'a TokioDriver,
   registry: &'a R,
   config: &'a PersistenceConfig,
   actor: &'a mut PersistentActor<M>,
   outcomes: Vec<PersistenceOutcome<M>>,
   pending: VecDeque<PersistenceCommand>,
+  on_replay_issue: F,
 }
 
-impl<M, R: PersistencePluginRegistry + ?Sized> TokioRecoveryCtx<'_, M, R> {
+impl<M, R: PersistencePluginRegistry + ?Sized, F: FnMut(&ReplayFilterIssue)> TokioRecoveryCtx<'_, M, R, F> {
   async fn run(&mut self) -> Result<(), BundleError<M, TokioDriverError>> {
     while let Some(cmd) = self.pending.pop_front() {
       if let Err(error) = self.step(cmd).await {
@@ -330,6 +377,9 @@ impl<M, R: PersistencePluginRegistry + ?Sized> TokioRecoveryCtx<'_, M, R> {
     };
     let actor = guard.disarm();
     let (out, next) = actor.on_replay_page(session_id, batch_id, page);
+    for issue in actor.drain_replay_issues() {
+      (self.on_replay_issue)(&issue);
+    }
     self.outcomes.extend(out);
     self.pending.extend(next);
     if let Some(next_page) = self.actor.ack_replay_batch(session_id, batch_id) {
