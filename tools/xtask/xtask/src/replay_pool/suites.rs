@@ -61,7 +61,7 @@ pub(super) const SUITES: &[Suite] = &[
   Suite {
     shards: Shards::One(4),
     step:   "Typed actor MBT",
-    args:   &["-p", "fraktor-testkit-typed", "--test", "quint_replays"],
+    args:   &["-p", "fraktor-testkit-typed", "--test", "quint_replays", "--test", "typed_supervision_mbt_test"],
     filter: None,
   },
   Suite {
