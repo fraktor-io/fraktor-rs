@@ -48,7 +48,7 @@ use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 use super::{
   boundary_gate::BoundaryGate,
   cell::{AllForOneChildren, CellFrame, CreationFailure, SupervisionSends},
-  children::{ActorNode, ChildRecord, ChildrenHub, WaitReason},
+  children::{ActorNode, ChildRecord, ChildrenHub, DeferredDrops, WaitReason},
   dispatcher_execution_context::{DispatcherExecutionContext, DISPATCHER_LOG_SOURCE},
   dispatcher_mailbox::{
     BuiltMailbox, ConfiguredDispatcher, DefaultExecutorFallback, DispatcherInstance, DispatcherLookup, MailboxPlan,
@@ -2801,7 +2801,7 @@ impl SharedTables {
         handle.mark_terminated();
       }
     }
-    let (children, leftover_fn_refs, deferred_strategies, deferred_waiting) = node.children().clear_on_terminate();
+    let (children, leftover_fn_refs, deferred) = node.children().clear_on_terminate();
     if stop_started_children {
       self.teardown_leftover_children(children, leftover_fn_refs);
     } else {
@@ -2814,8 +2814,7 @@ impl SharedTables {
     self.publish_envelopes_to_dead_letters(drain.messages, head);
     self.run_termination_callbacks(head);
     drop(active_guard);
-    drop(deferred_strategies);
-    drop(deferred_waiting);
+    drop(deferred);
   }
 
   /// Tracks started children of a refused router head in `orphaned_stopping`
@@ -2889,7 +2888,7 @@ impl SharedTables {
     // closes here. Handle both started and unstarted children before any user
     // callbacks run so an unwind cannot leave open `Mailbox <-> ActorCell`
     // cycles.
-    let (children, leftover_fn_refs, deferred_strategies, deferred_waiting) = node.children().clear_on_terminate();
+    let (children, leftover_fn_refs, deferred) = node.children().clear_on_terminate();
     self.teardown_leftover_children(children, leftover_fn_refs);
     if !parent_leftovers.is_empty() {
       self.teardown_leftover_children(parent_leftovers, Vec::new());
@@ -2905,8 +2904,7 @@ impl SharedTables {
     self.publish_envelopes_to_dead_letters(drain.messages, child);
     self.run_termination_callbacks(child);
     drop(active_guard);
-    drop(deferred_strategies);
-    drop(deferred_waiting);
+    drop(deferred);
   }
 
   /// Tears down any leftover children and function references cleared out of a
@@ -2996,8 +2994,7 @@ impl SharedTables {
   /// on unwind once its mailbox has closed and its parent may have removed it).
   fn finalize_actor_node(&self, target: &ActorRef) {
     if let Some(node) = self.is_local(target).then(|| target.actor_node()).flatten() {
-      let (leftover_children, leftover_fn_refs, deferred_strategies, deferred_waiting) =
-        node.children().clear_on_terminate();
+      let (leftover_children, leftover_fn_refs, deferred) = node.children().clear_on_terminate();
       let active_guard = node.claim_inactive().then(|| OrphanedStoppingGuard { shared: self, key: target.key() });
       if let Some(pool) = node.take_deferred_pool() {
         pool.abandon();
@@ -3009,8 +3006,7 @@ impl SharedTables {
         self.teardown_leftover_children(leftover_children, leftover_fn_refs);
       }
       drop(active_guard);
-      drop(deferred_strategies);
-      drop(deferred_waiting);
+      drop(deferred);
     } else {
       self.prune_orphaned_stopping(target.key());
     }
@@ -4900,7 +4896,7 @@ impl SharedTables {
       let teams: Vec<_> = s.dispatcher_instances.values_mut().filter_map(|instance| instance.team.take()).collect();
       (nc_watching, orphaned, teams)
     });
-    let (actors, fn_refs, deferred_strategies, deferred_waits) = self.drain_tree_for_stop_all(orphaned);
+    let (actors, fn_refs, deferred) = self.drain_tree_for_stop_all(orphaned);
     let (fn_watching, dropped_watchers) = self.close_function_refs_for_stop_all(&fn_refs);
     let held = Self::close_actor_mailboxes_for_stop_all(&actors);
     let shared: Vec<_> = teams.iter().map(|(team, ..)| team.end()).collect();
@@ -4924,18 +4920,16 @@ impl SharedTables {
     } else {
       drop(undelivered);
     }
-    drop(deferred_strategies);
-    drop(deferred_waits);
+    drop(deferred);
   }
 
   fn drain_tree_for_stop_all(
     &self,
     orphaned: BTreeMap<ActorKey, WeakActorRef>,
-  ) -> (Vec<ActorRef>, Vec<ActorRef>, Vec<SupervisorStrategy>, Vec<WaitReason>) {
+  ) -> (Vec<ActorRef>, Vec<ActorRef>, Vec<DeferredDrops>) {
     let mut actors = Vec::new();
     let mut fn_refs = Vec::new();
-    let mut deferred_strategies = Vec::new();
-    let mut deferred_waits = Vec::new();
+    let mut deferred = Vec::new();
     let mut stack = vec![self.root_guardian.clone(), self.user_guardian().clone(), self.system_guardian.clone()];
     for weak in orphaned.into_values() {
       if let Some(actor) = weak.upgrade() {
@@ -4949,16 +4943,13 @@ impl SharedTables {
         }
       }
       if let Some(hub) = current.children_hub() {
-        let (children, refs, strategies, waiting) = hub.clear_on_terminate();
+        let (children, refs, drops) = hub.clear_on_terminate();
         stack.extend(children);
         fn_refs.extend(refs);
-        deferred_strategies.extend(strategies);
-        if let Some(waiting) = waiting {
-          deferred_waits.push(waiting);
-        }
+        deferred.push(drops);
       }
     }
-    (actors, fn_refs, deferred_strategies, deferred_waits)
+    (actors, fn_refs, deferred)
   }
 
   fn close_function_refs_for_stop_all(&self, fn_refs: &[ActorRef]) -> ClosedFunctionWatches {

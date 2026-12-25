@@ -35,6 +35,7 @@ pub(super) use child_record::ChildRecord;
 pub(super) use child_stats::ChildStats;
 pub(super) use container::ChildrenState;
 pub(crate) use hub::ChildrenHub;
+pub(super) use hub::DeferredDrops;
 pub(super) use reserve_error::ReserveError;
 pub(super) use reserved_name::ReservedName;
 pub(super) use wait_reason::WaitReason;
