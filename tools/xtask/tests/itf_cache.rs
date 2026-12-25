@@ -258,6 +258,63 @@ fn generate_with_relative_root_resolves_local_node_modules_quint() {
 
 #[cfg(unix)]
 #[test]
+fn generate_with_relative_quint_bin_prefers_repo_root_and_falls_back_to_cwd() {
+  use std::os::unix::fs::PermissionsExt;
+
+  let outer = TempDir::new().expect("outer tempdir");
+  let rel_root = "nested/repo";
+  let repo_root = outer.path().join(rel_root);
+  setup_repo(&repo_root);
+
+  // Place a failing decoy at `<cwd>/bin/quint` and the valid stub at `<root>/bin/quint`:
+  // `--root`-relative resolution must win over `cwd`.
+  let cwd_decoy = outer.path().join("bin/quint");
+  fs::create_dir_all(cwd_decoy.parent().unwrap()).expect("create cwd bin dir");
+  fs::write(&cwd_decoy, "#!/usr/bin/env sh\necho 'wrong cwd decoy executed' >&2\nexit 42\n").expect("write decoy");
+  let mut perms = fs::metadata(&cwd_decoy).expect("stat decoy").permissions();
+  perms.set_mode(0o755);
+  fs::set_permissions(&cwd_decoy, perms).expect("chmod decoy");
+
+  write_stub_quint_at(&repo_root.join("bin/quint"));
+
+  let gen_from_root = xtask_cli()
+    .current_dir(outer.path())
+    .env_remove("QUINT_BIN")
+    .args(["itf-cache", "generate", "--root", rel_root, "--quint-bin", "./bin/quint", "--all"])
+    .output()
+    .expect("run generate with root-relative --quint-bin");
+  assert!(
+    gen_from_root.status.success(),
+    "generate with --root-relative --quint-bin failed:\nstdout={}\nstderr={}",
+    String::from_utf8_lossy(&gen_from_root.stdout),
+    String::from_utf8_lossy(&gen_from_root.stderr)
+  );
+
+  // When the relative `--quint-bin` exists only under `cwd`, fall back to `cwd` resolution.
+  write_stub_quint_at(&outer.path().join("caller-bin/quint"));
+  let gen_from_cwd = xtask_cli()
+    .current_dir(outer.path())
+    .env_remove("QUINT_BIN")
+    .args(["itf-cache", "generate", "--root", rel_root, "--quint-bin", "./caller-bin/quint", "--all"])
+    .output()
+    .expect("run generate with cwd-relative --quint-bin");
+  assert!(
+    gen_from_cwd.status.success(),
+    "generate with cwd-relative --quint-bin failed:\nstdout={}\nstderr={}",
+    String::from_utf8_lossy(&gen_from_cwd.stdout),
+    String::from_utf8_lossy(&gen_from_cwd.stderr)
+  );
+
+  let verify_out = xtask_cli()
+    .current_dir(outer.path())
+    .args(["itf-cache", "verify", "--root", rel_root])
+    .output()
+    .expect("run verify");
+  assert!(verify_out.status.success(), "verify failed: {}", String::from_utf8_lossy(&verify_out.stderr));
+}
+
+#[cfg(unix)]
+#[test]
 fn verify_require_full_coverage_enforces_one_to_one_mapping() {
   let tmp = TempDir::new().expect("tempdir");
   let root = tmp.path();
