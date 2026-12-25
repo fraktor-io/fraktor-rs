@@ -21,7 +21,9 @@ use std::{
   sync::{Arc, Mutex, PoisonError},
 };
 
-use fraktor_actor_typed::context::{PipedAdaptation, PipedRun};
+use fraktor_actor_typed::context::PipedAdaptation;
+
+use crate::behavior_test_kit::stubbed::StubbedPipePoller;
 
 /// The adaptation a run of a piped future leaves when the future is ready.
 pub(crate) type ReadySlot = Arc<Mutex<Option<PipedAdaptation<Box<dyn Any + Send>>>>>;
@@ -29,20 +31,30 @@ pub(crate) type ReadySlot = Arc<Mutex<Option<PipedAdaptation<Box<dyn Any + Send>
 /// Envelope queued in a `StubbedActorContext`'s self inbox when a piped
 /// future is woken, for `BehaviorTestKit::run_one` to poll the future once.
 pub(crate) struct PipedRunEnvelope {
-  run: PipedRun,
+  poller: Option<Arc<StubbedPipePoller>>,
   ready: ReadySlot,
 }
 
 impl PipedRunEnvelope {
-  /// Creates an envelope for `run`, whose ready result lands in `ready`.
-  pub(crate) fn new(run: PipedRun, ready: ReadySlot) -> Self {
-    Self { run, ready }
+  /// Creates an envelope for `poller`, whose ready result lands in `ready`.
+  pub(crate) fn new(poller: Arc<StubbedPipePoller>, ready: ReadySlot) -> Self {
+    Self { poller: Some(poller), ready }
   }
 
   /// Polls the future at most once and returns its adaptation when it was
   /// ready.
-  pub(crate) fn poll(self) -> Option<PipedAdaptation<Box<dyn Any + Send>>> {
-    self.run.run();
+  pub(crate) fn poll(mut self) -> Option<PipedAdaptation<Box<dyn Any + Send>>> {
+    if let Some(poller) = self.poller.take() {
+      poller.run();
+    }
     self.ready.lock().unwrap_or_else(PoisonError::into_inner).take()
+  }
+}
+
+impl Drop for PipedRunEnvelope {
+  fn drop(&mut self) {
+    if let Some(poller) = self.poller.take() {
+      poller.release();
+    }
   }
 }

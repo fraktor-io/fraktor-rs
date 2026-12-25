@@ -24,14 +24,15 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 ///
 /// Mirrors the `Failure` that Pekko's `pipeToSelf` hands to its function
 /// (`ActorContextImpl.scala:281-283`). There an error and an exception the
-/// body threw are one `Throwable`; here an error is a value of the future's
-/// own type `E`, which a panic is not.
+/// body or dispatcher threw are one `Throwable`; here an error is a value of
+/// the future's own type `E`, which a panic or dispatcher refusal is not.
 #[derive(Clone, Debug)]
 pub enum PipedFailure<E> {
   /// The future ended with this error.
   Failed(E),
-  /// The future panicked with this payload. A function that raises it with
-  /// `panic_any` fails its actor as the panic itself would.
+  /// The future panicked, or its dispatcher refused a poll
+  /// (`Dispatcher.scala:103-118`). A function that raises it with `panic_any`
+  /// fails its actor as the panic itself would.
   Panicked(ActorError),
 }
 

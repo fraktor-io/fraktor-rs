@@ -29,7 +29,6 @@ mod erased_watch_message;
 pub(crate) mod guardian;
 mod kernel_actor_system_view;
 pub(crate) mod logger;
-pub(crate) mod pipe;
 
 pub(crate) use adapt_message::AdaptMessage;
 pub(crate) use adapt_with_registered_message_adapter::AdaptWithRegisteredMessageAdapter;

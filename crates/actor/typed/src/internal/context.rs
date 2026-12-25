@@ -19,12 +19,6 @@
 //! Mirrors Pekko's `org.apache.pekko.actor.typed.internal.ActorContextImpl`.
 
 pub mod erased;
-mod hand_over_mark;
-mod pipe_poller;
-mod poll_in_progress;
 mod typed_schedule_once_payload;
 
-pub(crate) use hand_over_mark::HandOverMark;
-pub(crate) use pipe_poller::PipePoller;
-pub(crate) use poll_in_progress::PollInProgress;
 pub(crate) use typed_schedule_once_payload::TypedScheduleOncePayload;
