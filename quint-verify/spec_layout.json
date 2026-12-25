@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/spec_layout.qnt",
+  "main": "spec_layout",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 60,
+  "full_max_steps": 8,
+  "full_timeout_sec": 120
+}

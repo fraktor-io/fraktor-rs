@@ -2,8 +2,10 @@
   "rust_paths": [
     "tools/xtask/spec-kind-domain/Cargo.toml",
     "tools/xtask/spec-kind-domain/src/*",
+    "tools/xtask/spec-kind-domain/src/layout/*",
     "tools/xtask/specs/spec_kind.qnt",
-    "tools/xtask/specs/spec_separation.qnt"
+    "tools/xtask/specs/spec_separation.qnt",
+    "tools/xtask/specs/spec_layout.qnt"
   ],
   "src_dir": "tooling",
   "lean_paths": [
@@ -13,7 +15,7 @@
   "axioms_file": "tooling/SpecKind/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/spec-kind-domain",
-    "start_from": "crate::package_surface,crate::replay_surface,crate::replay_verdict,crate::header_verdict,crate::sign_verdict,crate::hint,crate::finding_weight,crate::heavier,crate::spec_weight,crate::list_verdict,crate::spec_verdict",
+    "start_from": "crate::package_surface,crate::replay_surface,crate::replay_verdict,crate::header_verdict,crate::sign_verdict,crate::hint,crate::finding_weight,crate::heavier,crate::spec_weight,crate::list_verdict,crate::spec_verdict,crate::layout::subdir_matches,crate::layout::suffix_matches,crate::layout::judge_owning_crate,crate::layout::check_layout,crate::layout::has_layout_violation,crate::layout::should_evaluate_layout,crate::layout::judge_lock_row_order,crate::layout::is_epoch_upgrade,crate::layout::judge_lock_file,crate::layout::warns_empty_lock,crate::layout::judge_row_addition,crate::layout::judge_spec_ratchet",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "SpecKind.llbc",

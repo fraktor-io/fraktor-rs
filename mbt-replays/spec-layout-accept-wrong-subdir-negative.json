@@ -1,0 +1,19 @@
+{
+  "spec": "tools/xtask/specs/spec_layout.qnt",
+  "source": "tools/xtask/tests/spec_layout_mbt.rs",
+  "layer": "domain",
+  "target_crate": "spec-kind-domain",
+  "target_files": [
+    "tools/xtask/spec-kind-domain/src/layout.rs",
+    "tools/xtask/xtask/src/spec_kind/layout.rs",
+    "tools/xtask/xtask/src/spec_kind/layout_io.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "spec_layout_mbt",
+  "test": "accept_wrong_subdir_diverges",
+  "job": "quint",
+  "step": "Spec layout domain MBT"
+}

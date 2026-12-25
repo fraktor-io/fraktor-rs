@@ -65,6 +65,101 @@ inductive host.Host where
 | External : host.Host
 | InCrate : host.Host
 
+/-- [spec_kind_domain::layout::crate_role::CrateRole]
+    Source: 'spec-kind-domain/src/layout/crate_role.rs', lines 4:0-11:1
+    Visibility: public -/
+@[discriminant isize]
+inductive layout.crate_role.CrateRole where
+| Bundle : layout.crate_role.CrateRole
+| Kernel : layout.crate_role.CrateRole
+| Other : layout.crate_role.CrateRole
+
+/-- [spec_kind_domain::layout::owning_crate_verdict::OwningCrateVerdict]
+    Source: 'spec-kind-domain/src/layout/owning_crate_verdict.rs', lines 4:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive layout.owning_crate_verdict.OwningCrateVerdict where
+| Allowed : layout.owning_crate_verdict.OwningCrateVerdict
+| BundleReplayTargetsOther : layout.owning_crate_verdict.OwningCrateVerdict
+| BundleMissingSrcModule : layout.owning_crate_verdict.OwningCrateVerdict
+| ReplayTargetsOtherCrate : layout.owning_crate_verdict.OwningCrateVerdict
+
+/-- [spec_kind_domain::layout::layout_check::LayoutCheck]
+    Source: 'spec-kind-domain/src/layout/layout_check.rs', lines 6:0-13:1
+    Visibility: public -/
+structure layout.layout_check.LayoutCheck where
+  subdir_ok : Bool
+  suffix_ok : Bool
+  owning_crate : layout.owning_crate_verdict.OwningCrateVerdict
+
+/-- [spec_kind_domain::layout::lock_file_verdict::LockFileVerdict]
+    Source: 'spec-kind-domain/src/layout/lock_file_verdict.rs', lines 4:0-11:1
+    Visibility: public -/
+@[discriminant isize]
+inductive layout.lock_file_verdict.LockFileVerdict where
+| Ok : layout.lock_file_verdict.LockFileVerdict
+| LockGone : layout.lock_file_verdict.LockFileVerdict
+| EpochDowngrade : layout.lock_file_verdict.LockFileVerdict
+
+/-- [spec_kind_domain::layout::lock_row_order::LockRowOrder]
+    Source: 'spec-kind-domain/src/layout/lock_row_order.rs', lines 4:0-11:1
+    Visibility: public -/
+@[discriminant isize]
+inductive layout.lock_row_order.LockRowOrder where
+| Ok : layout.lock_row_order.LockRowOrder
+| Duplicate : layout.lock_row_order.LockRowOrder
+| Unsorted : layout.lock_row_order.LockRowOrder
+
+/-- [spec_kind_domain::layout::replay_target::ReplayTarget]
+    Source: 'spec-kind-domain/src/layout/replay_target.rs', lines 5:0-17:1
+    Visibility: public -/
+@[discriminant isize]
+inductive layout.replay_target.ReplayTarget where
+| NoneOrMultiple : layout.replay_target.ReplayTarget
+| SameCrate : layout.replay_target.ReplayTarget
+| SiblingBundle : layout.replay_target.ReplayTarget
+| OtherProductCrate : layout.replay_target.ReplayTarget
+| UnknownCrate : layout.replay_target.ReplayTarget
+
+/-- [spec_kind_domain::layout::row_addition_verdict::RowAdditionVerdict]
+    Source: 'spec-kind-domain/src/layout/row_addition_verdict.rs', lines 4:0-9:1
+    Visibility: public -/
+@[discriminant isize]
+inductive layout.row_addition_verdict.RowAdditionVerdict where
+| Allowed : layout.row_addition_verdict.RowAdditionVerdict
+| RowAdded : layout.row_addition_verdict.RowAdditionVerdict
+
+/-- [spec_kind_domain::layout::spec_ratchet_verdict::SpecRatchetVerdict]
+    Source: 'spec-kind-domain/src/layout/spec_ratchet_verdict.rs', lines 4:0-15:1
+    Visibility: public -/
+@[discriminant isize]
+inductive layout.spec_ratchet_verdict.SpecRatchetVerdict where
+| Clear : layout.spec_ratchet_verdict.SpecRatchetVerdict
+| RowUnused : layout.spec_ratchet_verdict.SpecRatchetVerdict
+| UnlistedViolation : layout.spec_ratchet_verdict.SpecRatchetVerdict
+| Touched : layout.spec_ratchet_verdict.SpecRatchetVerdict
+| Grandfathered : layout.spec_ratchet_verdict.SpecRatchetVerdict
+
+/-- [spec_kind_domain::layout::spec_subdir::SpecSubdir]
+    Source: 'spec-kind-domain/src/layout/spec_subdir.rs', lines 4:0-13:1
+    Visibility: public -/
+@[discriminant isize]
+inductive layout.spec_subdir.SpecSubdir where
+| Interface : layout.spec_subdir.SpecSubdir
+| Boundary : layout.spec_subdir.SpecSubdir
+| Impl : layout.spec_subdir.SpecSubdir
+| Other : layout.spec_subdir.SpecSubdir
+
+/-- [spec_kind_domain::layout::spec_suffix::SpecSuffix]
+    Source: 'spec-kind-domain/src/layout/spec_suffix.rs', lines 4:0-13:1
+    Visibility: public -/
+@[discriminant isize]
+inductive layout.spec_suffix.SpecSuffix where
+| Contract : layout.spec_suffix.SpecSuffix
+| Boundary : layout.spec_suffix.SpecSuffix
+| Impl : layout.spec_suffix.SpecSuffix
+| Other : layout.spec_suffix.SpecSuffix
+
 /-- [spec_kind_domain::surface::Surface]
     Source: 'spec-kind-domain/src/surface.rs', lines 4:0-7:1
     Visibility: public -/

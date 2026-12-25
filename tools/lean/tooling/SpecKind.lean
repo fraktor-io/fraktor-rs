@@ -19,6 +19,13 @@ decisions of `xtask spec-kind` over the extraction of `tools/xtask/spec-kind-dom
 | `no_row_for_a_spec_of_the_base` | `noRowForASpecOfMain` |
 | `certain_finding_needs_a_row` | `certainNeedsARow` |
 | `row_without_a_finding_fails` | `everyRowStandsForAFinding` |
+| `layout_subdir_matches_spec`, `layout_suffix_matches_spec` | `subdirMatchesKind`, `suffixMatchesKind` (`spec_layout.qnt`) |
+| `layout_kernel_impl_sibling_bundle_allowed`, `layout_bundle_missing_src_rejected`, `layout_owning_crate_allowed_iff` | `kernelImplSiblingBundleAllowed`, `bundleMissingSrcRejected` (`spec_layout.qnt`) |
+| `layout_check_violation_iff` | `hasViolationSound` (`spec_layout.qnt`) |
+| `layout_lock_row_order_spec` | `duplicateDominatesUnsorted` (`spec_layout.qnt`) |
+| `layout_is_epoch_upgrade_spec`, `layout_lock_file_verdict_spec`, `layout_warns_empty_lock_spec`, `layout_should_evaluate_spec` | `lockGoneRejectsDeletedLock`, `epochDowngradeRejected` (`spec_layout.qnt`) |
+| `layout_row_addition_verdict_spec` | `noUnseededRowAdded` (`spec_layout.qnt`) |
+| `layout_spec_ratchet_verdict_spec` | `ratchetPartitionSound` (`spec_layout.qnt`) |
 -/
 open Aeneas Aeneas.Std Result
 
@@ -302,5 +309,184 @@ theorem row_without_a_finding_fails (found : Slice verdict.Verdict) (line : row.
   refine ⟨fun h => hrow (hclear.mp h).2, fun h => ?_⟩
   obtain ⟨f, hf, hne⟩ := (hlisted.mp h).1.row_used hrow
   exact hne (hfound f hf)
+
+/-! ## Layout, owning-crate, and ratchet lockfile decisions (`tools/xtask/specs/spec_layout.qnt`, #2846) -/
+
+/-- The subdirectory under `specs/` matches `// spec-kind:` exactly for the three canonical pairs. -/
+theorem layout_subdir_matches_spec (k : kind.Kind) (s : layout.spec_subdir.SpecSubdir) :
+    layout.subdir_matches k s = ok true ↔
+      (k = .Interface ∧ s = .Interface) ∨ (k = .Boundary ∧ s = .Boundary) ∨ (k = .Impl ∧ s = .Impl) := by
+  cases k <;> cases s <;> simp [layout.subdir_matches]
+
+/-- The filename suffix matches `// spec-kind:` exactly for `_contract.qnt`, `_boundary.qnt`, and `_impl.qnt`. -/
+theorem layout_suffix_matches_spec (k : kind.Kind) (s : layout.spec_suffix.SpecSuffix) :
+    layout.suffix_matches k s = ok true ↔
+      (k = .Interface ∧ s = .Contract) ∨ (k = .Boundary ∧ s = .Boundary) ∨ (k = .Impl ∧ s = .Impl) := by
+  cases k <;> cases s <;> simp [layout.suffix_matches]
+
+/-- A kernel `impl` spec replayed through its sibling bundle crate is always allowed (no Catch-22). -/
+theorem layout_kernel_impl_sibling_bundle_allowed (has_sibling_kernel matches_bundle_src : Bool) :
+    layout.judge_owning_crate .Impl .Kernel has_sibling_kernel matches_bundle_src .SiblingBundle =
+      ok .Allowed := by
+  cases has_sibling_kernel <;> cases matches_bundle_src <;> rfl
+
+/-- A bundle spec with a sibling kernel and no matching `bundle/src/` module is rejected when its
+replay does not already target another crate. -/
+theorem layout_bundle_missing_src_rejected (k : kind.Kind)
+    (t : layout.replay_target.ReplayTarget)
+    (ht : t = .NoneOrMultiple ∨ t = .SameCrate) :
+    layout.judge_owning_crate k .Bundle true false t = ok .BundleMissingSrcModule := by
+  rcases ht with rfl | rfl <;> cases k <;> rfl
+
+/-- Full characterization of owning-crate conformance over all kinds, crate roles, bundle facts, and
+replay targets. -/
+theorem layout_owning_crate_allowed_iff (k : kind.Kind) (role : layout.crate_role.CrateRole)
+    (has_sibling_kernel matches_bundle_src : Bool) (target : layout.replay_target.ReplayTarget) :
+    layout.judge_owning_crate k role has_sibling_kernel matches_bundle_src target = ok .Allowed ↔
+      match role with
+      | .Bundle =>
+        (target = .NoneOrMultiple ∨ target = .SameCrate) ∧
+          (has_sibling_kernel = true → matches_bundle_src = true)
+      | .Kernel =>
+        match k with
+        | .Interface => True
+        | .Impl => target ≠ .OtherProductCrate
+        | .Boundary => target ≠ .OtherProductCrate ∧ target ≠ .SiblingBundle
+      | .Other =>
+        k = .Interface ∨ (target ≠ .OtherProductCrate ∧ target ≠ .SiblingBundle) := by
+  cases role <;> cases k <;> cases has_sibling_kernel <;> cases matches_bundle_src <;> cases target <;>
+    simp [layout.judge_owning_crate]
+
+/-- `has_layout_violation (check_layout ...)` holds iff subdirectory, filename suffix, or owning-crate
+placement fails. -/
+theorem layout_check_violation_iff (k : kind.Kind) (sub : layout.spec_subdir.SpecSubdir)
+    (suf : layout.spec_suffix.SpecSuffix) (role : layout.crate_role.CrateRole)
+    (has_sibling_kernel matches_bundle_src : Bool) (target : layout.replay_target.ReplayTarget) :
+    (do
+      let c ← layout.check_layout k sub suf role has_sibling_kernel matches_bundle_src target
+      layout.has_layout_violation c) = ok true ↔
+      layout.subdir_matches k sub = ok false ∨
+      layout.suffix_matches k suf = ok false ∨
+      layout.judge_owning_crate k role has_sibling_kernel matches_bundle_src target ≠ ok .Allowed := by
+  obtain ⟨b1, hb1⟩ : ∃ b1, layout.subdir_matches k sub = ok b1 := by
+    cases k <;> cases sub <;> simp [layout.subdir_matches]
+  obtain ⟨b2, hb2⟩ : ∃ b2, layout.suffix_matches k suf = ok b2 := by
+    cases k <;> cases suf <;> simp [layout.suffix_matches]
+  obtain ⟨ov, hov⟩ :
+      ∃ ov, layout.judge_owning_crate k role has_sibling_kernel matches_bundle_src target = ok ov := by
+    cases role <;> cases k <;> cases has_sibling_kernel <;> cases matches_bundle_src <;> cases target <;>
+      simp [layout.judge_owning_crate]
+  unfold layout.check_layout
+  simp only [hb1, hb2, hov, bind_ok]
+  cases b1 <;> cases b2 <;> cases ov <;> simp [layout.has_layout_violation]
+
+/-- Layout evaluation runs iff forced or a lockfile exists in the working tree or base commit. -/
+theorem layout_should_evaluate_spec (force_check has_lock base_has_lock : Bool) :
+    layout.should_evaluate_layout force_check has_lock base_has_lock = ok true ↔
+      force_check = true ∨ has_lock = true ∨ base_has_lock = true := by
+  cases force_check <;> cases has_lock <;> cases base_has_lock <;> simp [layout.should_evaluate_layout]
+
+/-- Duplicate rows dominate out-of-order rows; every `(already_seen, less_than_prev)` pair has a
+unique verdict. -/
+theorem layout_lock_row_order_spec (already_seen less_than_prev : Bool) :
+    (layout.judge_lock_row_order already_seen less_than_prev = ok .Duplicate ↔ already_seen = true) ∧
+    (layout.judge_lock_row_order already_seen less_than_prev = ok .Unsorted ↔
+      already_seen = false ∧ less_than_prev = true) ∧
+    (layout.judge_lock_row_order already_seen less_than_prev = ok .Ok ↔
+      already_seen = false ∧ less_than_prev = false) := by
+  cases already_seen <;> cases less_than_prev <;> simp [layout.judge_lock_row_order]
+
+/-- Over the full `U32` domain, a valid epoch upgrade to `CURRENT_LOCK_EPOCH = 2` is strictly
+epoch 1 to epoch 2. -/
+theorem layout_is_epoch_upgrade_spec (base_epoch here_epoch : Std.U32) :
+    layout.is_epoch_upgrade base_epoch here_epoch = ok true ↔
+      base_epoch.val = 1 ∧ here_epoch.val = 2 := by
+  unfold layout.is_epoch_upgrade layout.CURRENT_LOCK_EPOCH
+  by_cases h1 : base_epoch > 0#u32
+  · by_cases h2 : base_epoch < 2#u32
+    · by_cases h3 : here_epoch = 2#u32
+      · simp [h1, h2, h3]
+        scalar_tac
+      · simp [h1, h2, h3]
+        intro _ hhe
+        apply h3
+        scalar_tac
+    · simp [h1, h2]
+      intro hbe _
+      apply h2
+      scalar_tac
+  · simp [h1]
+    intro hbe _
+    apply h1
+    scalar_tac
+
+/-- Whole-lockfile presence and epoch verdict over the full `Bool × Bool × U32 × U32` domain. -/
+theorem layout_lock_file_verdict_spec (has_lock base_has_lock : Bool) (base_epoch here_epoch : Std.U32) :
+    (layout.judge_lock_file has_lock base_has_lock base_epoch here_epoch = ok .LockGone ↔
+      base_has_lock = true ∧ has_lock = false) ∧
+    (layout.judge_lock_file has_lock base_has_lock base_epoch here_epoch = ok .EpochDowngrade ↔
+      has_lock = true ∧ base_epoch.val > 0 ∧ here_epoch.val < base_epoch.val) ∧
+    (layout.judge_lock_file has_lock base_has_lock base_epoch here_epoch = ok .Ok ↔
+      ¬ (base_has_lock = true ∧ has_lock = false) ∧
+      ¬ (has_lock = true ∧ base_epoch.val > 0 ∧ here_epoch.val < base_epoch.val)) := by
+  unfold layout.judge_lock_file
+  cases has_lock <;> cases base_has_lock
+  · simp
+  · simp
+  · by_cases hpos : base_epoch > 0#u32
+    · by_cases hlt : here_epoch < base_epoch
+      · have hp : base_epoch.val > 0 := by scalar_tac
+        have hl : here_epoch.val < base_epoch.val := by scalar_tac
+        simp [hpos, hlt, hp, hl]
+      · have hge : ¬ (here_epoch.val < base_epoch.val) := by scalar_tac
+        simp [hpos, hlt, hge]
+    · have hz : ¬ (base_epoch.val > 0) := by scalar_tac
+      simp [hpos, hz]
+  · by_cases hpos : base_epoch > 0#u32
+    · by_cases hlt : here_epoch < base_epoch
+      · have hp : base_epoch.val > 0 := by scalar_tac
+        have hl : here_epoch.val < base_epoch.val := by scalar_tac
+        simp [hpos, hlt, hp, hl]
+      · have hge : ¬ (here_epoch.val < base_epoch.val) := by scalar_tac
+        simp [hpos, hlt, hge]
+    · have hz : ¬ (base_epoch.val > 0) := by scalar_tac
+      simp [hpos, hz]
+
+/-- An empty lockfile warning is emitted iff the lockfile exists and has zero rows. -/
+theorem layout_warns_empty_lock_spec (has_lock here_lock_empty : Bool) :
+    layout.warns_empty_lock has_lock here_lock_empty = ok true ↔
+      has_lock = true ∧ here_lock_empty = true := by
+  cases has_lock <;> cases here_lock_empty <;> simp [layout.warns_empty_lock]
+
+/-- Adding a new lockfile row relative to base is rejected unless it is a valid epoch-upgrade seed
+of a pre-existing base spec not matched by a base bundle module. -/
+theorem layout_row_addition_verdict_spec
+    (base_has_lock in_base_lock in_here_lock epoch_upgrade existed_in_base matched_in_base : Bool) :
+    (layout.judge_row_addition base_has_lock in_base_lock in_here_lock epoch_upgrade
+      existed_in_base matched_in_base = ok .RowAdded ↔
+      base_has_lock = true ∧ in_here_lock = true ∧ in_base_lock = false ∧
+      ¬ (epoch_upgrade = true ∧ existed_in_base = true ∧ matched_in_base = false)) ∧
+    (layout.judge_row_addition base_has_lock in_base_lock in_here_lock epoch_upgrade
+      existed_in_base matched_in_base = ok .Allowed ↔
+      ¬ (base_has_lock = true ∧ in_here_lock = true ∧ in_base_lock = false ∧
+        ¬ (epoch_upgrade = true ∧ existed_in_base = true ∧ matched_in_base = false))) := by
+  cases base_has_lock <;> cases in_base_lock <;> cases in_here_lock <;>
+    cases epoch_upgrade <;> cases existed_in_base <;> cases matched_in_base <;>
+    simp [layout.judge_row_addition]
+
+/-- Full 5-way partition of per-spec ratchet verdicts over `(has_violation, in_here_lock, modified_since_base)`. -/
+theorem layout_spec_ratchet_verdict_spec (has_violation in_here_lock modified_since_base : Bool) :
+    (layout.judge_spec_ratchet has_violation in_here_lock modified_since_base = ok .Clear ↔
+      has_violation = false ∧ in_here_lock = false) ∧
+    (layout.judge_spec_ratchet has_violation in_here_lock modified_since_base = ok .RowUnused ↔
+      has_violation = false ∧ in_here_lock = true) ∧
+    (layout.judge_spec_ratchet has_violation in_here_lock modified_since_base = ok .UnlistedViolation ↔
+      has_violation = true ∧ in_here_lock = false) ∧
+    (layout.judge_spec_ratchet has_violation in_here_lock modified_since_base = ok .Touched ↔
+      has_violation = true ∧ in_here_lock = true ∧ modified_since_base = true) ∧
+    (layout.judge_spec_ratchet has_violation in_here_lock modified_since_base = ok .Grandfathered ↔
+      has_violation = true ∧ in_here_lock = true ∧ modified_since_base = false) := by
+  cases has_violation <;> cases in_here_lock <;> cases modified_since_base <;>
+    simp [layout.judge_spec_ratchet]
 
 end spec_kind_domain
