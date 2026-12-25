@@ -12217,3 +12217,164 @@ fn deferred_pool_failure_and_stop_releases_mailbox_endpoint_and_resources() {
     "failed-and-stopped deferred pool must release routee Props resources held by PoolPlan"
   );
 }
+
+fn queued_default_pool_system(name: &str, pool: &pooled_ticket_test::HeldPool) -> ActorSystem {
+  use fraktor_actor_port::{WakeSignal, WakeSignalFactory};
+
+  use crate::kernel::actor::actor_system::coordinated_shutdown::{
+    CoordinatedShutdownConfig, CoordinatedShutdownSettings,
+  };
+  use crate::kernel::actor::logging::{LoggerSpec, LoggersSetup};
+  use crate::kernel::actor::setup::ActorSystemSetup;
+  use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
+
+  struct ImmediateSignals;
+
+  impl WakeSignal for ImmediateSignals {
+    fn notify(&self) {}
+
+    fn wait(&self, _max: Duration) -> bool {
+      false
+    }
+  }
+
+  impl WakeSignalFactory for ImmediateSignals {
+    fn new_signal(&self) -> Box<dyn WakeSignal> {
+      Box::new(Self)
+    }
+  }
+
+  let shutdown =
+    CoordinatedShutdownConfig { run_by_actor_system_terminate: false, ..CoordinatedShutdownConfig::default() };
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DispatcherPrerequisites::new(Arc::new(ImmediateSignals)))
+    .with_setup(Dispatchers::with_defaults().with_executor(
+      DEFAULT_DISPATCHER_ID,
+      Arc::new(pool.clone()),
+      Throughput::new(5),
+    ))
+    .with_setup(LoggersSetup::defaults().with_loggers(Vec::from([LoggerSpec::standard_out_logger()])))
+    .with_setup(CoordinatedShutdownSettings::try_from(shutdown).expect("valid shutdown settings"));
+  let system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);
+  while pool.run_next() {}
+  system
+}
+
+#[test]
+fn drain_with_pending_deferred_end_on_queued_pool_coalesces_settle_ticket() {
+  use self::pooled_ticket_test::HeldPool;
+
+  let pool = HeldPool::default();
+  let mut system = queued_default_pool_system("CoalescedDeferredEnd", &pool);
+
+  let ran = Arc::new(AtomicUsize::new(0));
+  let ran_cb = Arc::clone(&ran);
+  system
+    .register_on_termination(move || {
+      ran_cb.fetch_add(1, Ordering::SeqCst);
+    })
+    .expect("register termination callback");
+
+  let end = system.terminate();
+  // Drive the end on the caller thread (`on_pool_thread = false`): closes the
+  // system and leaves termination callbacks + completion deferred for the
+  // default pool without spinning in `Executor::drain` (#2889).
+  Executor::drain(system.executor_for_test(), |executor| executor.run_end_until_idle());
+  assert!(system.is_terminated(), "end drive must close the system");
+  assert!(
+    !system.executor_for_test().has_internal_tasks(),
+    "deferred-end handoff must not enqueue dummy internal task"
+  );
+  assert_eq!(ran.load(Ordering::SeqCst), 0, "caller thread must not run termination callbacks inline on pooled system");
+  assert!(!end.is_completed(), "termination future must wait for the pool settle ticket");
+  let queued_after_first = pool.held();
+  assert!(queued_after_first > 0, "deferred-end handoff must enqueue a settle ticket");
+
+  for _ in 0..5 {
+    system.run_until_idle();
+  }
+  assert_eq!(
+    pool.held(),
+    queued_after_first,
+    "repeated caller drives must coalesce settle handoff instead of flooding the pool"
+  );
+
+  // Dropping queued tickets without running them must reset the pending flag so
+  // a subsequent caller drive schedules a fresh settle ticket.
+  while pool.take_ticket() {}
+  assert_eq!(pool.held(), 0);
+  system.run_until_idle();
+  assert_eq!(pool.held(), 1, "dropped settle ticket must clear pending flag and allow re-scheduling");
+
+  while pool.run_next() {}
+  assert_eq!(ran.load(Ordering::SeqCst), 1, "pool ticket must run termination callback");
+  assert!(end.is_completed(), "pool ticket must complete system termination");
+}
+
+#[test]
+fn terminate_and_run_on_queued_default_pool_converges_without_ticket_flood() {
+  use self::pooled_ticket_test::HeldPool;
+
+  let pool = HeldPool::default();
+  let mut system = queued_default_pool_system("TerminateAndRunConverges", &pool);
+
+  let ran = Arc::new(AtomicUsize::new(0));
+  let ran_cb = Arc::clone(&ran);
+  system
+    .register_on_termination(move || {
+      ran_cb.fetch_add(1, Ordering::SeqCst);
+    })
+    .expect("register termination callback");
+
+  let end = system.terminate_and_run();
+  assert!(end.is_completed(), "terminate_and_run must converge on a queued manual pool");
+  assert_eq!(ran.load(Ordering::SeqCst), 1, "terminate_and_run must execute termination callbacks");
+  assert!(!system.executor_for_test().has_internal_tasks(), "terminate_and_run must leave no dummy internal tasks");
+  assert!(pool.held() < 16, "terminate_and_run must not flood the pool queue: {}", pool.held());
+}
+
+#[test]
+fn default_pool_ticket_runs_deferred_end_directly_without_rehandoff() {
+  use self::pooled_ticket_test::{pooled_executor, HeldPool};
+  use crate::kernel::tests::StdLockFactory;
+
+  let pool = HeldPool::default();
+  let executor =
+    pooled_executor("DefaultPoolDirectCallback", &Arc::new(ChannelBoundary::new()), &pool, Arc::new(StdLockFactory));
+  let _actor = executor.try_spawn_user(Props::empty(), None).expect("spawn user actor");
+  while pool.run_next() {}
+
+  let ran = Arc::new(AtomicUsize::new(0));
+  let ran_cb = Arc::clone(&ran);
+  Executor::register_on_termination(&executor, move || {
+    ran_cb.fetch_add(1, Ordering::SeqCst);
+  })
+  .expect("register termination callback");
+
+  let end = executor.termination_future();
+  executor.begin_termination();
+  // Drain default-slot pool tickets one by one until the ticket that closes the
+  // system finishes; it must run the deferred callback directly without
+  // bouncing another settle ticket onto the pool.
+  let mut closed_by_ticket = false;
+  while pool.held() > 0 {
+    let before = pool.held();
+    assert!(pool.run_next());
+    if !closed_by_ticket && executor.is_terminated() {
+      closed_by_ticket = true;
+      assert_eq!(
+        ran.load(Ordering::SeqCst),
+        1,
+        "default pool ticket closing the system must run termination callbacks directly without re-handoff"
+      );
+      assert!(end.is_completed(), "default pool ticket closing the system must complete termination directly");
+      assert!(
+        pool.held() < before,
+        "closing ticket must not re-enqueue a settle ticket (before={before}, after={})",
+        pool.held()
+      );
+    }
+  }
+  assert!(closed_by_ticket, "default pool must drive the system to termination");
+  assert_eq!(ran.load(Ordering::SeqCst), 1, "termination callback must run once");
+}

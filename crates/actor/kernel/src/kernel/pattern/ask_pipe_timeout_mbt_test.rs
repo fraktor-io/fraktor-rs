@@ -195,6 +195,12 @@ struct Recipient {
   received: Arc<Mutex<Vec<Message>>>,
 }
 
+impl Drop for Recipient {
+  fn drop(&mut self) {
+    drop(self.system.terminate_and_run());
+  }
+}
+
 impl Recipient {
   fn new(name: &str) -> Self {
     let (system, dispatcher) = observer_system(name);

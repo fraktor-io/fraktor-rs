@@ -197,6 +197,7 @@ impl World {
 impl Drop for World {
   fn drop(&mut self) {
     self.stage.let_go();
+    drop(self.system.terminate_and_run());
   }
 }
 

@@ -596,6 +596,13 @@ impl Drop for Replay {
         resume_unwind(failure);
       }
     }
+    if let Some(executor) = self.world.executor.lock().unwrap().upgrade() {
+      executor.inner.with(|s| s.termination_hooks.clear());
+    }
+    if let Ok(mut system) = self.handle.lock() {
+      drop(system.terminate_and_run());
+    }
+    self.world.tickets.lock().unwrap().clear();
   }
 }
 

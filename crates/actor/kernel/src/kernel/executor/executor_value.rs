@@ -5289,10 +5289,11 @@ impl SharedTables {
   /// drive is all there is.
   /// Tries to hand deferred end-of-system work to the default pool thread.
   /// Returns `true` only when the default dispatcher has a pool executor that
-  /// accepted the ticket for asynchronous execution (not inline on the caller).
+  /// accepted a coalesced settle ticket for asynchronous execution (not inline
+  /// on the caller).
   pub(crate) fn try_hand_end_to_pool(&self) -> bool {
     self.manual.pool().is_some_and(|pool| pool.has_default_executor())
-      && self.internal_task_executor.try_execute_async(Box::new(|| {}))
+      && self.internal_task_executor.try_schedule_settle_async()
   }
 
   fn hand_end_to_pool(&self) {
@@ -8345,6 +8346,14 @@ impl Executor {
     Self::lend_inner(executor, work, false)
   }
 
+  /// Runs `work` on `executor` for an explicit end-driving wait
+  /// (`terminate_and_run` or caller-driven `Drop`), settling deferred end work
+  /// directly on the driving thread so `EndWait` converges instead of looping
+  /// in `PoolDrainDecision::Redrive` (#2889).
+  pub(crate) fn lend_for_end_drive<R>(executor: &Executor, work: impl FnOnce(&Executor) -> R) -> R {
+    Self::lend_inner(executor, work, true)
+  }
+
   fn lend_inner<R>(executor: &Executor, work: impl FnOnce(&Executor) -> R, on_pool_thread: bool) -> R {
     // Declared first, so it looks after everything the call does.
     let _wake = WakeWaiters { shared: executor };
@@ -8436,11 +8445,16 @@ impl Executor {
   /// Runs one pooled ticket for `slot`, which names the run `named` when it
   /// is for one, directly on the worker thread (#1224).
   fn run_pooled_ticket(executor: &Executor, slot: usize, named: Option<RunRef<ActorCell>>) {
-    Self::lend(executor, |executor| {
-      executor.run_ticket(slot, named);
-      executor.settle_after_run();
-      executor.hand_boundary_to_pool();
-    });
+    let on_default_pool = executor.manual.pool().is_some_and(|pool| pool.is_default_slot(slot));
+    Self::lend_inner(
+      executor,
+      |executor| {
+        executor.run_ticket(slot, named);
+        executor.settle_after_run();
+        executor.hand_boundary_to_pool();
+      },
+      on_default_pool,
+    );
   }
 
   /// Keeps `this` and `extensions` alive until background termination completes

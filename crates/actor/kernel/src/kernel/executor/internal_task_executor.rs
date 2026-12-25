@@ -50,6 +50,34 @@ impl Drop for ExecuteGuard<'_> {
   }
 }
 
+/// Clears `settle_ticket_pending` when a coalesced settle ticket begins
+/// running, runs inline, is rejected, or is dropped without running.
+struct SettleTicketGuard {
+  executor: Weak<InternalTaskExecutor>,
+  armed: bool,
+}
+
+impl SettleTicketGuard {
+  fn new(executor: Weak<InternalTaskExecutor>) -> Self {
+    Self { executor, armed: true }
+  }
+
+  fn disarm(&mut self) {
+    if self.armed {
+      self.armed = false;
+      if let Some(executor) = self.executor.upgrade() {
+        executor.settle_ticket_pending.store(false, Ordering::SeqCst);
+      }
+    }
+  }
+}
+
+impl Drop for SettleTicketGuard {
+  fn drop(&mut self) {
+    self.disarm();
+  }
+}
+
 struct InternalTaskState {
   tasks: VecDeque<Box<dyn FnOnce() + Send>>,
   in_flight: Vec<Option<usize>>,
@@ -149,6 +177,9 @@ pub(crate) struct InternalTaskExecutor {
   failures: Weak<DispatcherTaskExecutor>,
   /// Where the callers sleep that wait for the end of the system.
   reservations: Arc<ReservationTracker>,
+  /// Whether a coalesced settle ticket is currently queued on the default pool
+  /// (`try_schedule_settle_async`), preventing unbounded duplicate handoffs.
+  settle_ticket_pending: AtomicBool,
 }
 
 impl InternalTaskExecutor {
@@ -165,7 +196,16 @@ impl InternalTaskExecutor {
     locks: &dyn LockFactory,
   ) -> Arc<Self> {
     let state = LockCell::new(locks.new_lock(), "InternalTaskExecutor::state", InternalTaskState::new());
-    Arc::new_cyclic(|this| Self { this: this.clone(), state, system, boundary, manual, failures, reservations })
+    Arc::new_cyclic(|this| Self {
+      this: this.clone(),
+      state,
+      system,
+      boundary,
+      manual,
+      failures,
+      reservations,
+      settle_ticket_pending: AtomicBool::new(false),
+    })
   }
 
   /// Resolves the current execution context identically to
@@ -307,51 +347,90 @@ impl InternalTaskExecutor {
     };
     self.state.with(|state| state.tasks.push_back(task));
     self.reservations.wake();
-    if let Some(pool) = manual.pool() {
-      let submitter = self.effective_context();
-      let in_execute = Arc::new(AtomicBool::new(true));
-      let ran_inline = Arc::new(AtomicBool::new(false));
-      let ticket_in_execute = Arc::clone(&in_execute);
-      let ticket_ran_inline = Arc::clone(&ran_inline);
-      let ticket_manual = self.manual.clone();
-      let ticket_boundary = Arc::clone(&self.boundary);
-      let this = self.this.clone();
-      let ticket = Runnable::new(move || {
-        let manual = ticket_manual.upgrade();
-        let ticket_context = context_id().or_else(|| ticket_boundary.reentry_context_id()).filter(|c| *c != NO_CONTEXT);
-        let same_call = (ticket_in_execute.load(Ordering::Acquire)
-          && (submitter.is_none() || ticket_context == submitter))
-          || manual
-            .as_ref()
-            .and_then(|manual| manual.pool())
-            .is_some_and(|pool| pool.is_default_handing_on_current_context());
-        if same_call {
-          // The default executor ran this ticket synchronously on the
-          // submitting thread (either directly or inside a nested
-          // `ExecutionContextExecutor` handing loop, e.g. `InlineTaskExecutor`
-          // via `BootstrapSetup`). Leave the task queued for manual driving
-          // instead of polling inline on the waking thread (#1229).
-          ticket_ran_inline.store(true, Ordering::Release);
-          if let Some(manual) = manual {
-            manual.notify();
-          }
-          return;
-        }
-        drop(manual);
-        if let Some(executor) = this.upgrade() {
-          executor.drain_and_settle();
-        }
-      });
-      let dispatched = {
-        let _guard = ExecuteGuard(&in_execute);
-        matches!(catch_unwind(|| pool.execute_default(ticket)), Ok(Ok(())))
-      };
-      if dispatched && !ran_inline.load(Ordering::Acquire) {
-        return true;
-      }
+    if self.dispatch_pool_ticket(&manual, None) {
+      return true;
     }
     manual.notify();
     false
+  }
+
+  /// Tries to dispatch a single coalesced settle ticket onto the default pool
+  /// without pushing a dummy task into `state.tasks`.
+  ///
+  /// Returns `true` when the default pool has an accepted asynchronous settle
+  /// ticket (either already pending or newly dispatched). Pushing no dummy task
+  /// keeps `has_pending()` false so caller-side drain loops (`Executor::drain`)
+  /// do not spin and flood the pool while waiting for a worker thread (#2889).
+  pub(crate) fn try_schedule_settle_async(&self) -> bool {
+    let Some(manual) = self.manual.upgrade() else {
+      return false;
+    };
+    if !manual.pool().is_some_and(|pool| pool.has_default_executor()) {
+      return false;
+    }
+    if self.settle_ticket_pending.swap(true, Ordering::SeqCst) {
+      return true;
+    }
+    let guard = SettleTicketGuard::new(self.this.clone());
+    if self.dispatch_pool_ticket(&manual, Some(guard)) {
+      return true;
+    }
+    manual.notify();
+    false
+  }
+
+  fn dispatch_pool_ticket(&self, manual: &Arc<ManualExecutor<ActorCell>>, guard: Option<SettleTicketGuard>) -> bool {
+    let Some(pool) = manual.pool() else {
+      drop(guard);
+      return false;
+    };
+    let submitter = self.effective_context();
+    let in_execute = Arc::new(AtomicBool::new(true));
+    let ran_inline = Arc::new(AtomicBool::new(false));
+    let ticket_in_execute = Arc::clone(&in_execute);
+    let ticket_ran_inline = Arc::clone(&ran_inline);
+    let ticket_manual = self.manual.clone();
+    let ticket_boundary = Arc::clone(&self.boundary);
+    let this = self.this.clone();
+    let mut ticket_guard = guard;
+    let ticket = Runnable::new(move || {
+      let manual = ticket_manual.upgrade();
+      let ticket_context = context_id().or_else(|| ticket_boundary.reentry_context_id()).filter(|c| *c != NO_CONTEXT);
+      let same_call = (ticket_in_execute.load(Ordering::Acquire)
+        && (submitter.is_none() || ticket_context == submitter))
+        || manual
+          .as_ref()
+          .and_then(|manual| manual.pool())
+          .is_some_and(|pool| pool.is_default_handing_on_current_context());
+      if same_call {
+        // The default executor ran this ticket synchronously on the
+        // submitting thread (either directly or inside a nested
+        // `ExecutionContextExecutor` handing loop, e.g. `InlineTaskExecutor`
+        // via `BootstrapSetup`). Leave the task queued for manual driving
+        // instead of polling inline on the waking thread (#1229).
+        ticket_ran_inline.store(true, Ordering::Release);
+        drop(ticket_guard.take());
+        if let Some(manual) = manual {
+          manual.notify();
+        }
+        return;
+      }
+      drop(manual);
+      // Clear `settle_ticket_pending` before draining and settling so any
+      // concurrent deferred-end handoff either is observed by `settle_on_pool`
+      // or sees `false` and schedules a fresh ticket.
+      if let Some(mut guard) = ticket_guard.take() {
+        guard.disarm();
+      }
+      if let Some(executor) = this.upgrade() {
+        executor.drain_and_settle();
+      }
+    });
+    let dispatched = {
+      let _guard = ExecuteGuard(&in_execute);
+      matches!(catch_unwind(|| pool.execute_default(ticket)), Ok(Ok(())))
+    };
+    dispatched && !ran_inline.load(Ordering::Acquire)
   }
 }
 

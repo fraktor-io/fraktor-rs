@@ -735,11 +735,17 @@ fn divergence(states: &[State]) -> Option<Divergence> {
         &mut spawn_thread,
         reentrant_register.then_some(&reg_cmd_tx),
       );
+      if let Some(mut sys) = system.take() {
+        drop(sys.terminate_and_run());
+      }
       drop(interceptor);
       return Some(Divergence { expected: state.clone(), seen });
     }
   }
   finish_in_flight(&mut in_flight_thread, &release_tx, &mut spawn_thread, reentrant_register.then_some(&reg_cmd_tx));
+  if let Some(mut sys) = system.take() {
+    drop(sys.terminate_and_run());
+  }
   drop(interceptor);
   None
 }
