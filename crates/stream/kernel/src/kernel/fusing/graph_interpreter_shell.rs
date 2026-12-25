@@ -18,7 +18,7 @@
 //! (`ActorGraphInterpreter.scala:681-943`).
 
 use alloc::{string::String, vec::Vec};
-use core::{fmt, time::Duration};
+use core::{fmt, mem, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_stream_kernel_domain::interpreter::ShellEventBudget;
@@ -46,6 +46,7 @@ pub struct GraphInterpreterShell {
   id: u64,
   name: String,
   initialized: bool,
+  start_batch_pending: bool,
   completed: bool,
   aborted_with: Option<StreamError>,
   post_stop_invoked: bool,
@@ -75,6 +76,7 @@ impl GraphInterpreterShell {
       id,
       name: name.into(),
       initialized: false,
+      start_batch_pending: false,
       completed: false,
       aborted_with: None,
       post_stop_invoked: false,
@@ -171,7 +173,9 @@ impl GraphInterpreterShell {
     }
   }
 
-  /// Initializes this shell and its hosted [`GraphInterpreter`], if any.
+  /// Initializes this shell and its hosted [`GraphInterpreter`], if any. The next batch with a
+  /// budget runs the events that the stages queued in `preStart` before any other input
+  /// (`ActorGraphInterpreter.scala:782-783`).
   pub fn init(&mut self) {
     if self.initialized {
       return;
@@ -179,6 +183,7 @@ impl GraphInterpreterShell {
     self.initialized = true;
     if let Some(interpreter) = self.interpreter.as_mut() {
       interpreter.init();
+      self.start_batch_pending = true;
       interpreter.flush_outputs();
     }
   }
@@ -249,6 +254,8 @@ impl GraphInterpreterShell {
     action: InputAction,
     actor_limit: usize,
   ) -> (usize, bool) {
+    let started = self.run_start_batch(actor_limit);
+    let actor_limit = actor_limit.saturating_sub(started);
     let Some(interp) = self.interpreter.as_mut() else {
       return (0, false);
     };
@@ -256,31 +263,51 @@ impl GraphInterpreterShell {
     // when the limit ends before its turn.
     if actor_limit == 0 || !interp.async_inputs().is_empty() {
       interp.async_inputs().push(stage_id, action);
-      return self.drive_step(actor_limit, false);
+    } else {
+      // The event itself is free; only the interpreter events it causes count (`:70-79`).
+      interp.invoke_stage_callback(stage_id, action);
     }
-    // The event itself is free; only the interpreter events it causes count (`:70-79`).
-    interp.invoke_stage_callback(stage_id, action);
-    self.drive_step(actor_limit, false)
+    let (spent, needs_short_circuit) = self.drive_step(actor_limit, false);
+    (started + spent, needs_short_circuit)
+  }
+
+  /// Runs the batch that [`init`](Self::init) left to its caller, once, and returns the events it
+  /// spent of `actor_limit` (`ActorGraphInterpreter.scala:782-783`).
+  fn run_start_batch(&mut self, actor_limit: usize) -> usize {
+    if actor_limit == 0 || !mem::take(&mut self.start_batch_pending) {
+      return 0;
+    }
+    let budget = self.batch_budget(actor_limit);
+    self.interpreter.as_mut().map_or(0, |interp| interp.execute(budget))
+  }
+
+  fn batch_budget(&self, actor_limit: usize) -> usize {
+    let actor_limit = u32::try_from(actor_limit).unwrap_or(u32::MAX);
+    ShellEventBudget::interpreter_limit(actor_limit, self.shell_event_limit) as usize
   }
 
   /// Runs due timers, queued async inputs and pending events within the two-tier
-  /// `min(actor_limit, shell_event_limit)` budget (`runBatch`,
-  /// `ActorGraphInterpreter.scala:839-885`) and returns `(spent, needs_short_circuit_resume)`.
+  /// `min(actor_limit, shell_event_limit)` budget. An async input runs before the events that wait
+  /// (`runEventLimitHandler`, `ActorGraphInterpreter.scala:810-836`), but behind the start batch.
+  ///
+  /// Returns `(spent, needs_short_circuit_resume)`.
   pub(crate) fn drive_step(&mut self, actor_limit: usize, fire_timers: bool) -> (usize, bool) {
     if actor_limit == 0 {
       return (0, self.finish_batch_resume());
     }
     self.resume_scheduled = false;
+    let budget = self.batch_budget(actor_limit);
     let Some(interp) = self.interpreter.as_mut() else {
       return (0, false);
     };
-    let actor_u32 = u32::try_from(actor_limit).unwrap_or(u32::MAX);
-    let budget = ShellEventBudget::interpreter_limit(actor_u32, self.shell_event_limit) as usize;
     if budget == 0 {
       return (0, false);
     }
     interp.clear_async_wake();
     let start = interp.executed_events();
+    if mem::take(&mut self.start_batch_pending) {
+      interp.execute(budget);
+    }
     let mut handlers = 0;
     let spent = |interp: &GraphInterpreter, handlers: usize| handlers + interp.executed_events().wrapping_sub(start);
     if let Some(timers) = self.timers.as_ref().filter(|_| fire_timers) {
@@ -308,13 +335,13 @@ impl GraphInterpreterShell {
         }
       }
     }
-    let rem = budget.saturating_sub(spent(interp, handlers));
-    if rem > 0 {
-      interp.execute(rem);
-    }
     while spent(interp, handlers) < budget && !interp.async_inputs().is_empty() {
       let rem = budget - spent(interp, handlers);
       handlers += interp.run_next_async_input(rem - 1).unwrap_or(0);
+    }
+    let rem = budget.saturating_sub(spent(interp, handlers));
+    if rem > 0 {
+      interp.execute(rem);
     }
     interp.flush_outputs();
     let total_spent = spent(interp, handlers).min(actor_limit);

@@ -241,7 +241,7 @@ fn complete_and_try_abort_clear_timers_scheduled_during_post_stop() {
   }
 }
 
-/// `ActorGraphInterpreter.scala:730-750,839-885`: synchronous events queued during `preStart`
+/// `ActorGraphInterpreter.scala:782-783`: synchronous events queued during `preStart`
 /// (such as `Sink.cancelled` cancelling its inlet) execute in `runBatch` before any `AsyncInput`
 /// queued during `preStart` is delivered.
 #[test]
@@ -273,4 +273,52 @@ fn drive_step_executes_pre_start_sync_events_before_queued_async_inputs() {
     0,
     "async callback queued during pre_start must not run before pre_start cancel completes the stage"
   );
+}
+
+/// `ActorGraphInterpreter.scala:810-836`: after the start batch, an `AsyncInput` runs its handler
+/// before the interpreter events that an earlier batch left behind.
+#[test]
+fn drive_step_runs_an_async_input_before_the_events_left_by_an_earlier_batch() {
+  let ran = Arc::new(AtomicUsize::new(0));
+  let seen = ran.clone();
+  let (mut source, mut sink) = (StageLogic::new(vec![], vec![0]), StageLogic::new(vec![0], vec![]));
+  source.set_out_handler(0, Box::new(Endless));
+  let callback = source.async_callback(move |_, (): ()| {
+    seen.fetch_add(1, Ordering::SeqCst);
+    Ok(())
+  });
+  sink.set_in_handler(0, Box::new(Eager));
+  sink.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
+  let interpreter =
+    GraphInterpreter::new(vec![source, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]).with_chase_limit(0);
+  let mut shell = GraphInterpreterShell::with_interpreter(1, "callback-first", interpreter);
+  shell.init();
+  assert_eq!(shell.drive_step(1, false).0, 1, "the start batch runs the pull");
+  assert!(shell.has_pending_work(), "the push waits for the next batch");
+  callback.invoke(());
+  assert_eq!(shell.drive_step(1, false).0, 1);
+  assert_eq!(ran.load(Ordering::SeqCst), 1, "the callback must not wait behind the push");
+}
+
+/// `ActorGraphInterpreter.scala:1027-1031`: the event that starts a shell runs after the start batch.
+#[test]
+fn process_boundary_event_runs_the_start_batch_before_the_event() {
+  let ran = Arc::new(AtomicUsize::new(0));
+  let seen = ran.clone();
+  let source = StageLogic::new(vec![], vec![0]);
+  let mut sink = StageLogic::new(vec![0], vec![]);
+  sink.set_pre_start(|cx| {
+    cx.cancel(InletId::new(0), None);
+    Ok(())
+  });
+  let interpreter = GraphInterpreter::new(vec![source, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
+  let mut shell = GraphInterpreterShell::with_interpreter(1, "boundary-start", interpreter);
+  shell.init();
+  let event = Box::new(move |_: &mut StageContext<'_>| {
+    seen.fetch_add(1, Ordering::SeqCst);
+    Ok(())
+  });
+  assert_eq!(shell.process_boundary_event(0, event, 16), (1, false), "the cancel is charged once");
+  assert!(shell.is_interpreter_done());
+  assert_eq!(ran.load(Ordering::SeqCst), 0, "the event finds its stage stopped by the start batch");
 }
