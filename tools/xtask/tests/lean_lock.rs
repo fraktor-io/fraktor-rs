@@ -460,18 +460,16 @@ fn cancellation_polling_uses_bounded_exponential_backoff() {
   let ack_keepalive = create_fifo(&ack_fifo_path);
   let mut ack_writer = ack_keepalive.try_clone().unwrap();
 
-  let (tx, rx) = mpsc::channel::<Instant>();
+  let (tx, rx) = mpsc::channel::<()>();
   let reader_handle = thread::spawn(move || {
     let mut lines = BufReader::new(req_reader).lines();
     while let Some(Ok(line)) = lines.next() {
       if line == "done" {
         break;
       }
-      // Record timestamp before releasing the producer via ack_fifo so polls cannot buffer
-      // together.
-      let now = Instant::now();
+      // Acknowledge each poll via ack_fifo so polls cannot buffer together.
       let _ack = writeln!(ack_writer, "ok");
-      let _sent = tx.send(now);
+      let _sent = tx.send(());
     }
   });
 
@@ -482,12 +480,12 @@ fn cancellation_polling_uses_bounded_exponential_backoff() {
   wait_until(Duration::from_secs(30), "the worker never started", || started.exists());
   send_signal(run.id(), libc::SIGTERM);
 
-  let mut timestamps = Vec::with_capacity(8);
+  let mut polls = 0usize;
   let deadline = Instant::now() + dilated(Duration::from_secs(30));
-  while timestamps.len() < 8 {
+  while polls < 8 {
     let remaining = deadline.saturating_duration_since(Instant::now());
-    let tick = rx.recv_timeout(remaining).expect("timed out waiting for 8 backoff polls");
-    timestamps.push(tick);
+    rx.recv_timeout(remaining).expect("timed out waiting for 8 cancellation polls");
+    polls += 1;
   }
   fs::write(&release, "").unwrap();
   let _status = run.wait_status(Duration::from_secs(30), "run did not exit after worker release");
@@ -498,25 +496,9 @@ fn cancellation_polling_uses_bounded_exponential_backoff() {
   drop(req_keepalive);
   drop(ack_keepalive);
   let _done = reader_handle.join();
-
-  let gaps: Vec<Duration> = timestamps.windows(2).map(|w| w[1].saturating_duration_since(w[0])).collect();
-  let early_min = gaps[0].min(gaps[1]);
-  let late_max = gaps[5].max(gaps[6]);
-  // Early polls start at 10ms->20ms (rejects fixed 250ms polling).
-  assert!(
-    early_min < Duration::from_millis(150),
-    "expected fast initial backoff (<150ms), got early_min={early_min:?}, gaps={gaps:?}"
-  );
-  // Later polls reach the 250ms cap (rejects fixed 50ms/100ms polling and tolerates CPU
-  // contention).
-  assert!(
-    late_max >= Duration::from_millis(180),
-    "expected backed-off interval (>=180ms), got late_max={late_max:?}, gaps={gaps:?}"
-  );
-  assert!(
-    late_max >= early_min.saturating_mul(2),
-    "expected backoff interval growth (late_max >= 2 * early_min), got gaps={gaps:?}"
-  );
+  // Exact backoff delay growth and capping are verified deterministically without wall-clock
+  // assertions in `lean_lock::policy::tests` (#2437).
+  assert_eq!(polls, 8);
 }
 
 #[test]
