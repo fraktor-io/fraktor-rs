@@ -17,19 +17,25 @@
 // spec-kind: interface
 // The substreams of `groupBy`, `splitWhen` and `splitAfter`: the budget of `maxSubstreams`, the first
 // element of a substream, the one element the stage holds for a busy substream, the demand on `in`,
-// and the subscription timers of `groupBy`.
+// and the subscription timers of `groupBy` and of the splits.
 //
 // Pekko v2.0.0 (commit 9fbd2283b1cf701c90a1223bf621942c191db61f):
 // - `impl/fusing/StreamOfStreams.scala:385-575` (`GroupBy`): `scheduleOnce(key, timeout)` when the
 //   substream is pushed to `out` (`:449`, `:502`), `cancelTimer(key)` when the substream is pulled
 //   (`:545`), and `onTimer` (`:511-520`), which only takes the substream off `activeSubstreamsMap`.
 //   A source that downstream has goes on working after that.
-// - `impl/fusing/StreamOfStreams.scala:580-775` (`Split`) and `TooManySubstreamsOpenException.scala`.
+// - `impl/fusing/StreamOfStreams.scala:580-775` (`Split`): one timer, booked when the substream is
+//   pushed to `out` (`:679`) and cancelled when it is pulled (`:707`). `onTimer` (`:683`) only times out
+//   the source. The stage keeps the substream and its first element, so it neither pulls `in` for
+//   another substream nor completes with `in`.
+// - `stage/GraphStage.scala:1811-1816` (`SubSourceOutlet.timeout`) and
+//   `TooManySubstreamsOpenException.scala`.
 //
-// Deliberate differences from Pekko: none for `groupBy`.
+// Deliberate differences from Pekko: none.
 //
 // Left out:
-// - `Split` books no subscription timer in this port yet (#2576).
+// - The empty substream that `splitAfter` opens behind a first element that splits
+//   (`StreamOfStreams.scala:646-655`). The port does not open it yet.
 // - A substream that is recreated beside a forgotten one of the same key, and the demand of `out` while
 //   the stage holds an element for a forgotten substream. `substream_edges_test.rs` tests both.
 // - While a substream waits for demand on `out`, only the timers, the abort, that demand and, once `out`
@@ -37,10 +43,12 @@
 module substream_groupby_split_contract {
   pure val MAX_SUBSTREAMS = 2
 
-  // A slot is closed, open with its first element not yet pulled, or open and pulled.
+  // A slot is closed, open with its first element not yet pulled, or open and pulled. The substream of a
+  // split may also have timed out: its source is dead, and the stage still waits for its first pull.
   pure val SUB_CLOSED = 0
   pure val SUB_FIRST_PENDING = 1
   pure val SUB_ACTIVE = 2
+  pure val SUB_TIMED_OUT = 3
   pure val RETIRED = 2
   pure val NO_TIMER = -1
 
@@ -112,7 +120,7 @@ module substream_groupby_split_contract {
   pure def slotActiveCount(s0: int, s1: int): int =
     (if (s0 != SUB_CLOSED) 1 else 0) + (if (s1 != SUB_CLOSED) 1 else 0)
   pure def slotFirstPushCount(s0: int, s1: int): int =
-    (if (s0 == SUB_FIRST_PENDING) 1 else 0) + (if (s1 == SUB_FIRST_PENDING) 1 else 0)
+    one(s0 == SUB_FIRST_PENDING or s0 == SUB_TIMED_OUT) + one(s1 == SUB_FIRST_PENDING or s1 == SUB_TIMED_OUT)
   // `activeSubstreamsMap` has no forgotten substream, but `firstPushCounter` still counts them.
   pure def activeCount(raw: Stage): int =
     val g = raw
@@ -229,10 +237,11 @@ module substream_groupby_split_contract {
       overBudget: g.opMode == 0 and (activeCount(g) + g.closedSubstreams) >= MAX_SUBSTREAMS,
     }
 
-  // `in` has demand, or gets it when `out` is pulled.
+  // `in` has demand, or gets it when `out` is pulled. A split with a substream does not pull `in` for `out`
+  // (`:629-634`).
   pure def elementCanArrive(raw: Stage): bool =
     val g = raw
-    g.parentInPulled or not(g.outPulled or g.downstreamClosed)
+    g.parentInPulled or (not(g.outPulled or g.downstreamClosed) and (g.opMode == 0 or g.sub0 == SUB_CLOSED))
 
   // An element with a new key, or the first element of a split, arrives while `out` has demand: the
   // handle is pushed and its timer booked (`:447-449`). Beyond the budget the decider stops the stage.
@@ -422,24 +431,19 @@ module substream_groupby_split_contract {
     s.waiting == -1 or s.downstreamClosed,
     val i = if (s.sub1 != SUB_CLOSED and s.waiting != 1) 1 else 0
     all {
-      slot(s, i) != SUB_CLOSED, s.waiting != i,
+      slot(s, i) != SUB_CLOSED, slot(s, i) != SUB_TIMED_OUT, s.waiting != i,
       goesTo(SubstreamCancel, if (s.opMode == 0) groupByCancelled(s, i) else splitCancelled(s, i)),
     },
   }
 
   // `onTimer` (`:511-520`, `:683`): the earliest timer fires. For GroupBy, the stage forgets the
   // active substream of its key (keeping any held element and without pulling `in`). For Split,
-  // the unmaterialized substream closes, `keepGoing` is cleared, and the parent either completes
-  // (if `in` or `out` is already closed) or pulls `in` when `out` is available.
+  // only the source of the substream times out. Nothing else changes.
   pure def timedOut(raw: Stage): Stage =
     val g = raw
     val i = g.timer0
     val rest = withTimers(g, g.timer1, g.timer2, NO_TIMER)
-    if (g.opMode != 0)
-      val cleared = { ...withSlot(rest, i, SUB_CLOSED), keepGoing: false }
-      if (cleared.upstreamClosed or cleared.downstreamClosed) completed(cleared)
-      else if (cleared.outPulled) { ...cleared, parentInPulled: true }
-      else cleared
+    if (g.opMode != 0) withSlot(rest, i, SUB_TIMED_OUT)
     else if (i == RETIRED or not(isActive(g, i))) rest
     else if (g.upstreamClosed) triedToComplete(forgot(rest, i))
     else forgot(rest, i)
@@ -507,13 +511,13 @@ module substream_groupby_split_contract {
     val booked = one(g.timer0 == i) + one(g.timer1 == i) + one(g.timer2 == i)
     and {
       slot(g, i) == SUB_FIRST_PENDING and isActive(g, i) and g.waiting != i implies booked == 1,
-      slot(g, i) == SUB_ACTIVE implies booked == 0,
+      slot(g, i) == SUB_ACTIVE or slot(g, i) == SUB_TIMED_OUT implies booked == 0,
     }
   val onlyAnUnusedHandleHasATimer = timersAreRight(s, 0) and timersAreRight(s, 1)
-  // A Split stage never keeps going once its substream has closed and an outer edge is closed.
-  val splitDoesNotStallAfterClose =
-    (s.opMode != 0 and activeCount(s) == 0 and not(s.stageFailed) and (s.upstreamClosed or s.downstreamClosed))
-      implies (s.stageCompleted and not(s.keepGoing))
+  // `:683`: the timeout of a split neither frees the stage for another substream nor ends it.
+  val splitTimeoutKeepsTheStage =
+    (lastAction == SubscriptionTimeout and s.opMode != 0) implies
+      (s.sub0 == SUB_TIMED_OUT and s.keepGoing and not(s.parentInPulled) and not(s.stageCompleted))
 
   val invariant = and {
     budgetNeverExceeded,
@@ -522,7 +526,7 @@ module substream_groupby_split_contract {
     abortDrainsAllSubstreams,
     noReentrantDoublePull,
     onlyAnUnusedHandleHasATimer,
-    splitDoesNotStallAfterClose,
+    splitTimeoutKeepsTheStage,
   }
 
   // What every running stage keeps to, strong enough that one step proves it for the next state.
@@ -550,7 +554,7 @@ module substream_groupby_split_contract {
   }
   // The ranges that `anySoundStage` draws from, so that every step stays within them.
   pure def isInRange(g: Stage): bool = and {
-    0.to(2).contains(g.opMode), 0.to(2).contains(g.sub0), 0.to(2).contains(g.sub1),
+    0.to(2).contains(g.opMode), 0.to(3).contains(g.sub0), 0.to(3).contains(g.sub1),
     0.to(MAX_SUBSTREAMS).contains(g.closedSubstreams), 0.to(4).contains(g.splitRolloverCount),
     (-1).to(1).contains(g.nextElemOwner), (-1).to(1).contains(g.waiting), g.cancelledStarts >= 0,
     NO_TIMER.to(RETIRED).contains(g.timer0), NO_TIMER.to(RETIRED).contains(g.timer1),
@@ -573,7 +577,10 @@ module substream_groupby_split_contract {
       g.opMode != 0 implies and {
         g.sub1 == SUB_CLOSED, g.closedSubstreams == 0, g.cancelledStarts == 0,
         g.booked == one(g.sub0 == SUB_FIRST_PENDING and g.waiting != 0),
+        // The stage waits for the first pull (`:669`, `:706-717`), also after the timeout.
+        firstPushCount(g) == 1 implies g.keepGoing and not(g.parentInPulled),
       },
+      g.opMode == 0 implies g.sub0 != SUB_TIMED_OUT and g.sub1 != SUB_TIMED_OUT,
       g.opMode == 0 implies activeCount(g) + g.closedSubstreams <= MAX_SUBSTREAMS,
     }
   val soundWhileRunning = not(s.stageCompleted) and not(s.stageFailed) implies isSound(s)
@@ -581,8 +588,8 @@ module substream_groupby_split_contract {
   // Starts from the real initial state or from any sound running stage, for the module below.
   action anySoundStage: bool = {
     nondet opMode = 0.to(2).oneOf()
-    nondet sub0 = 0.to(2).oneOf()
-    nondet sub1 = 0.to(2).oneOf()
+    nondet sub0 = 0.to(3).oneOf()
+    nondet sub1 = 0.to(3).oneOf()
     nondet closedSubstreams = 0.to(MAX_SUBSTREAMS).oneOf()
     nondet nextElemOwner = (-1).to(1).oneOf()
     nondet waiting = (-1).to(1).oneOf()
@@ -748,27 +755,28 @@ module substream_groupby_split_contract {
       .expect(not(s.parentInPulled))
       .then(substreamCancel).expect(invariant and s.sub0 == SUB_CLOSED and s.parentInPulled)
 
-  // SplitWhen / SplitAfter: unused substream times out, closes, clears keepGoing, and unblocks parent.
+  // The substream of a split times out. `in` gets no pull, and neither the end of `in` nor that of `out`
+  // ends the stage, which still waits for the first pull.
   run splitWhenSubstreamTimeoutTest =
     init.then(configureSplitEagerCancel).then(openSubstream)
       .expect(invariant and s.booked == 1 and s.sub0 == SUB_FIRST_PENDING and s.keepGoing)
-      .then(subscriptionTimeout)
-      .expect(invariant and s.booked == 0 and s.sub0 == SUB_CLOSED and not(s.keepGoing))
+      .then(subscriptionTimeout).then(longWait)
+      .expect(invariant and s.booked == 0 and s.sub0 == SUB_TIMED_OUT and s.keepGoing and not(s.parentInPulled))
+      .then(onUpstreamFinish).expect(invariant and not(s.stageCompleted) and s.keepGoing)
+      .then(onMasterDownstreamCancel).expect(invariant and not(s.stageCompleted) and s.keepGoing)
 
   run splitAfterSubstreamTimeoutTest =
-    init.then(configureSplitAfter).then(openSubstream)
-      .expect(invariant and s.booked == 1 and s.sub0 == SUB_FIRST_PENDING and s.keepGoing)
-      .then(subscriptionTimeout)
-      .expect(invariant and s.booked == 0 and s.sub0 == SUB_CLOSED and not(s.keepGoing))
+    init.then(configureSplitAfter).then(openSubstream).then(onUpstreamFinish).then(subscriptionTimeout)
+      .expect(invariant and s.sub0 == SUB_TIMED_OUT and not(s.stageCompleted) and s.keepGoing)
 
-  run splitTimeoutAfterUpstreamFinishCompletesStageTest =
-    init.then(configureSplitEagerCancel).then(openSubstream)
-      .then(onUpstreamFinish).expect(invariant and not(s.stageCompleted) and s.keepGoing)
-      .then(subscriptionTimeout).expect(invariant and s.stageCompleted and not(s.keepGoing))
+  // Only a failure of `in` ends the stage then.
+  run splitFailsAfterTheTimeoutTest =
+    init.then(configureSplitAfter).then(openSubstream).then(subscriptionTimeout).then(onUpstreamFailureAbort)
+      .expect(invariant and s.stageFailed and not(s.keepGoing))
 
-  // Witness for BugSplitTimeoutLeavesParentBlocked (no intermediate expect so mutant runs to completion).
-  run splitTimeoutAfterUpstreamFinishWitnessTest =
-    init.then(configureSplitEagerCancel).then(openSubstream).then(onUpstreamFinish).then(subscriptionTimeout)
+  // Witness for BugSplitTimeoutReleasesTheStage: no `expect`, so that the broken spec runs to its end.
+  run splitTimeoutWitnessTest =
+    init.then(configureSplitEagerCancel).then(openSubstream).then(subscriptionTimeout)
 
   // Witness for BugSplitHasNoTimer: opens a split substream and pulls it without intermediate expect.
   run splitOpenAndPullTest =

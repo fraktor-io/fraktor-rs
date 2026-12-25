@@ -258,27 +258,13 @@ impl<T: Send + 'static> Core<T> {
     pull_in(cx, IN)
   }
 
-  /// `Split.onTimer` (`StreamOfStreams.scala:683`): times out the current unmaterialized substream
-  /// so any later materialization fails with `SubscriptionTimeoutError`, and releases the parent
-  /// stage from waiting on the timed-out substream.
-  fn on_timer(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let timed_out = self.current.as_ref().is_some_and(|cur| {
-      if cur.outlet.is_closed() {
-        return false;
-      }
+  /// `Split.onTimer` (`StreamOfStreams.scala:683`): only times out the source of the current
+  /// substream, so that a later materialization fails with `SubscriptionTimeoutError`. The stage
+  /// keeps the substream and does not pull `in` for another one.
+  fn on_timer(&self) {
+    if let Some(cur) = &self.current {
       cur.outlet.timeout(self.subscription_timeout);
-      cur.outlet.is_closed()
-    });
-    if timed_out {
-      self.current = None;
-      cx.set_keep_going(false);
-      if cx.is_closed_in(IN) || cx.is_closed_out(OUT) {
-        cx.complete_stage();
-      } else if cx.is_available_out(OUT) {
-        pull_in(cx, IN)?;
-      }
     }
-    Ok(())
   }
 }
 
@@ -361,8 +347,11 @@ impl<T: Send + 'static> OutHandler for Handler<T> {
 }
 
 impl<T: Send + 'static> TimerHandler for Handler<T> {
-  fn on_timer(&mut self, cx: &mut StageContext<'_>, _key: TimerKey) -> Result<(), StreamError> {
-    self.0.run(|c| c.on_timer(cx))
+  fn on_timer(&mut self, _cx: &mut StageContext<'_>, _key: TimerKey) -> Result<(), StreamError> {
+    self.0.run(|c| {
+      c.on_timer();
+      Ok(())
+    })
   }
 }
 
