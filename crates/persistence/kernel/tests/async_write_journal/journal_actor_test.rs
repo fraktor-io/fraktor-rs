@@ -32,6 +32,11 @@ use fraktor_actor_kernel::kernel::{
   event::EventClass,
   message::Message,
   pattern::circuit_breaker::{CircuitBreakerOpenException, CircuitBreakerSettings},
+  serialization::{
+    setup::{SerializationSetup, SerializerDetails},
+    DeserializeContext, SerializableType, SerializationError, SerializationErrorKind, Serializer, SerializerId,
+    SerializerWithStringManifest,
+  },
   sync::Arc as KernelArc,
 };
 use fraktor_persistence_kernel::{
@@ -77,6 +82,11 @@ impl Spec {
 
   fn with(store: ControlledJournal, setup: PersistenceSetup) -> Self {
     let spec = FraktorSpec::with_setup("JournalActor", ActorSystemSetup::empty().with_setup(setup));
+    Self { spec, store }
+  }
+
+  fn with_system_setup(store: ControlledJournal, setup: ActorSystemSetup) -> Self {
+    let spec = FraktorSpec::with_setup("JournalActor", setup);
     Self { spec, store }
   }
 
@@ -382,4 +392,161 @@ fn a_journal_behind_a_path_that_cannot_be_created_stops() {
   let kit = spec.spec.test_kit_mut();
   kit.watch(&journal);
   assert_eq!(kit.expect_msg_terminated(Duration::from_secs(3)).target(), &journal);
+}
+
+struct PanicToBinaryEvent;
+struct PanicManifestEvent;
+
+struct PanicToBinarySerializer;
+
+impl Serializer for PanicToBinarySerializer {
+  fn identifier(&self) -> SerializerId {
+    SerializerId::new(401)
+  }
+
+  fn class_name(&self) -> &str {
+    "spec.PanicToBinarySerializer"
+  }
+
+  fn include_manifest(&self) -> bool {
+    false
+  }
+
+  fn to_binary(&self, _message: &Message) -> Result<Vec<u8>, SerializationError> {
+    panic!("serializer to_binary boom");
+  }
+
+  fn deserialize_binary(
+    &self,
+    _bytes: &[u8],
+    _manifest: Option<&SerializableType>,
+    _cx: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
+    Err(SerializationError::new(SerializationErrorKind::NotSerializable, "unused"))
+  }
+}
+
+struct PanicManifestSerializer;
+
+impl Serializer for PanicManifestSerializer {
+  fn identifier(&self) -> SerializerId {
+    SerializerId::new(402)
+  }
+
+  fn class_name(&self) -> &str {
+    "spec.PanicManifestSerializer"
+  }
+
+  fn include_manifest(&self) -> bool {
+    true
+  }
+
+  fn to_binary(&self, _message: &Message) -> Result<Vec<u8>, SerializationError> {
+    Ok(b"ok".to_vec())
+  }
+
+  fn deserialize_binary(
+    &self,
+    _bytes: &[u8],
+    _manifest: Option<&SerializableType>,
+    _cx: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
+    Err(SerializationError::new(SerializationErrorKind::NotSerializable, "unused"))
+  }
+
+  fn as_string_manifest(&self) -> Option<&dyn SerializerWithStringManifest> {
+    Some(self)
+  }
+}
+
+impl SerializerWithStringManifest for PanicManifestSerializer {
+  fn manifest(&self, _message: &Message) -> String {
+    panic!("serializer manifest boom");
+  }
+
+  fn deserialize_binary_with_manifest(
+    &self,
+    _bytes: &[u8],
+    _manifest: &str,
+    _cx: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
+    Err(SerializationError::new(SerializationErrorKind::NotSerializable, "unused"))
+  }
+}
+
+fn panicking_serializer_setup(store: &ControlledJournal) -> ActorSystemSetup {
+  let breaker = CircuitBreakerSettings::new(1, Duration::from_secs(10), Duration::from_secs(600));
+  let persistence = PersistenceSetup::new()
+    .with_plugin(JOURNAL, plugin(store).with_journal(JournalSettings::new().with_circuit_breaker(breaker)));
+  let serialization = SerializationSetup::new(|cx| {
+    let to_bin_ty = cx.types().register::<PanicToBinaryEvent>("spec.PanicToBinaryEvent");
+    let manifest_ty = cx.types().register::<PanicManifestEvent>("spec.PanicManifestEvent");
+    vec![
+      SerializerDetails::new("panic-to-binary", KernelArc::new(PanicToBinarySerializer), vec![to_bin_ty]),
+      SerializerDetails::new("panic-manifest", KernelArc::new(PanicManifestSerializer), vec![manifest_ty]),
+    ]
+  });
+  ActorSystemSetup::empty().with_setup(persistence).with_setup(serialization)
+}
+
+#[test]
+fn serializer_panics_are_isolated_per_atomic_write_without_tripping_breaker() {
+  let store = ControlledJournal::new();
+  let mut spec = Spec::with_system_setup(store.clone(), panicking_serializer_setup(&store));
+  spec.store.end_write("p", Ok(Vec::new()));
+
+  // Multi-event AtomicWrite whose second event panics in `to_binary`: whole AtomicWrite is
+  // rejected.
+  let multi_panicking = PersistentEnvelope::Atomic(
+    AtomicWrite::new(vec![
+      KernelArc::new(repr_of("p", 2, Message::new(String::from("healthy-inside-bad-atomic")))),
+      KernelArc::new(repr_of("p", 3, Message::new(PanicToBinaryEvent))),
+    ])
+    .expect("two events"),
+  );
+  let manifest_panicking = PersistentEnvelope::Atomic(
+    AtomicWrite::new(vec![KernelArc::new(repr_of("p", 4, Message::new(PanicManifestEvent)))]).expect("one event"),
+  );
+
+  spec.write(vec![event(1), multi_panicking, deferred("between"), manifest_panicking, event(5)]);
+  let [successful, first, second, third, looped, fourth, fifth] = spec.responses();
+  assert_eq!([&*successful, &*first, &*looped, &*fifth], ["successful", "stored 1", "looped between", "stored 5"]);
+  assert!(second.starts_with("rejected 2: ") && second.contains("serializer to_binary boom"), "{second}");
+  assert!(third.starts_with("rejected 3: ") && third.contains("serializer to_binary boom"), "{third}");
+  assert!(fourth.starts_with("rejected 4: ") && fourth.contains("serializer manifest boom"), "{fourth}");
+
+  let written = spec.store.take_written();
+  assert_eq!(written.len(), 1);
+  let numbers: Vec<_> = written[0].iter().map(|batch| batch.lowest_sequence_nr()).collect();
+  assert_eq!(numbers, [Some(1), Some(5)]);
+
+  // Circuit breaker has max_failures = 1 and must still be closed for subsequent writes.
+  spec.store.end_write("p", Ok(Vec::new()));
+  spec.write(vec![event(6)]);
+  assert_eq!(spec.responses(), ["successful", "stored 6"]);
+}
+
+#[test]
+fn all_panicking_serializers_skip_journal_call_and_keep_breaker_closed() {
+  let store = ControlledJournal::new();
+  let mut spec = Spec::with_system_setup(store.clone(), panicking_serializer_setup(&store));
+
+  let to_bin_panicking = PersistentEnvelope::Atomic(
+    AtomicWrite::new(vec![KernelArc::new(repr_of("p", 1, Message::new(PanicToBinaryEvent)))]).expect("one event"),
+  );
+  let manifest_panicking = PersistentEnvelope::Atomic(
+    AtomicWrite::new(vec![KernelArc::new(repr_of("p", 2, Message::new(PanicManifestEvent)))]).expect("one event"),
+  );
+
+  spec.write(vec![to_bin_panicking, manifest_panicking]);
+  let [successful, first, second] = spec.responses();
+  assert_eq!(successful, "successful");
+  assert!(first.starts_with("rejected 1: ") && first.contains("serializer to_binary boom"), "{first}");
+  assert!(second.starts_with("rejected 2: ") && second.contains("serializer manifest boom"), "{second}");
+  assert_eq!(spec.store.take_written().len(), 0);
+
+  // Breaker still closed after all-rejected batch.
+  spec.store.end_write("p", Ok(Vec::new()));
+  spec.write(vec![event(3)]);
+  assert_eq!(spec.responses(), ["successful", "stored 3"]);
 }
