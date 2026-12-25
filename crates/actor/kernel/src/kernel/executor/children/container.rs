@@ -246,17 +246,12 @@ impl ChildrenState {
     false
   }
 
-  /// Promotes a reserved child or confirms an already-visible child with the
-  /// same identity (`ActorCell.scala:714`, `Children.scala:169-179`). Returns
-  /// `false` when `child` is unregistered or replaced by another UID (#2651).
+  /// Promotes a reserved child and returns whether the name of `child` is
+  /// known here. Only a name that is neither taken nor reserved makes a child
+  /// unregistered, whoever holds it now (`ActorCell.scala:712-727`,
+  /// `dungeon/Children.scala:169-179`, #2651).
   pub(super) fn init_or_has_child(&mut self, child: &ActorRef) -> bool {
-    if self.init_child(child) {
-      return true;
-    }
-    matches!(
-      self.by_name.get(child.path().name()),
-      Some(ChildStats::Child(record)) if record.child.key() == child.key()
-    )
+    self.init_child(child) || self.by_name.contains_key(child.path().name())
   }
 
   /// Inserts a visible child directly without a prior reservation (used only

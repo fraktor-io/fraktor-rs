@@ -29,6 +29,7 @@ use fraktor_actor_port::PanicPayload;
 #[cfg(feature = "test-support")]
 use portable_atomic::Ordering;
 
+use self::start_failure::StartFailure;
 use super::{
   cell::CellActivity,
   children::{ActorNode, ChildRecord, ChildrenState, ReserveError, ReservedName},
@@ -50,10 +51,11 @@ use crate::kernel::{
     Props,
   },
   dispatch::{calling_thread::ManualTask, mailbox::Mailbox, SystemMessage},
-  execution_host::{catch_unwind, resume_panic},
+  execution_host::resume_panic,
   sync::Arc,
 };
 
+mod start_failure;
 mod supervise;
 mod system_actor;
 #[cfg(feature = "test-support")]
@@ -980,13 +982,13 @@ impl SharedTables {
     let child = self.spawn_child_at(parent, draft, strategy, origin, name.is_some())?;
     // `/` has no turn in which it could start the child, or fail with it.
     if origin == SpawnOrigin::External && parent.mailbox_endpoint().is_none() {
-      match catch_unwind(|| self.point_child(&child)) {
-        | Ok(Ok(())) => self.publish_now_supervising(parent, &child),
-        | Ok(Err(rejected)) => {
+      match self.point_child(&child) {
+        | Ok(()) => self.publish_now_supervising(parent, &child),
+        | Err(StartFailure::Rejected(rejected)) => {
           self.abort_unstarted_child(&child);
           return Err(rejected.into());
         },
-        | Err(payload) => {
+        | Err(StartFailure::Thrown(payload)) => {
           self.abort_unstarted_child(&child);
           resume_panic(payload);
         },

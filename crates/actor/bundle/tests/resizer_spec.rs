@@ -51,6 +51,7 @@ use fraktor_actor_kernel::kernel::actor::deploy::RouterSelection;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::Directive;
+use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
@@ -738,6 +739,60 @@ impl Resizer for LateFailingResizer {
   fn resize(&self, _current_routees: &[Routee]) -> Result<i32, ActorError> {
     Ok(0)
   }
+}
+
+/// Keeps its children over a restart and counts its restarts.
+struct KeepingParent {
+  restarts: Arc<AtomicUsize>,
+}
+
+impl Actor for KeepingParent {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  fn pre_restart(
+    &mut self,
+    _context: &mut ActorContext<'_>,
+    _reason: &FailureCause,
+    _message: Option<&Message>,
+  ) -> Result<(), ActorError> {
+    self.restarts.fetch_add(1, Ordering::AcqRel);
+    Ok(())
+  }
+}
+
+// `replaceWith` throws out of `point` after `cell.start()`, so the parent fails
+// and the head, whose cell has been swapped in, goes on
+// (`RepointableActorRef.scala:129-131, 224-250`, #2652).
+#[test]
+fn an_attached_pool_whose_resizer_throws_for_a_held_message_fails_its_parent_and_goes_on() {
+  let mut system = system();
+  let latch = Latch::default();
+  let restarts = Arc::new(AtomicUsize::new(0));
+  let parent_props = Props::new({
+    let restarts = Arc::clone(&restarts);
+    move || KeepingParent { restarts: Arc::clone(&restarts) }
+  });
+  let parent = system.actor_of_named(parent_props, "parent").unwrap();
+  system.run_until_idle();
+
+  let resizer = ThrowingAfterHoldResizer { system: system.downgrade(), latch: latch.clone() };
+  let pool = RouterConfig::new(PoolKind::RoundRobin, 0).with_resizer(resizer);
+  let router = system
+    .downgrade()
+    .try_spawn_child(
+      &parent,
+      Props::new(|| TestActor).with_router(pool),
+      Some("router"),
+      SupervisorStrategy::default_strategy(),
+    )
+    .unwrap();
+  system.run_until_idle();
+
+  assert_eq!(restarts.load(Ordering::Acquire), 1, "the parent fails with what the resizer threw");
+  assert!(!system.is_actor_terminated(&router), "the started head goes on");
+  assert_eq!(latch.count(), 0, "the message that threw is not routed");
 }
 
 /// Creates the actor that sends to `pool`, and keeps what it fails with.

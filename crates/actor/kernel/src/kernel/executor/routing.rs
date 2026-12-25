@@ -53,6 +53,7 @@ use crate::kernel::actor::PoisonPill;
 use crate::kernel::actor::Props;
 use crate::kernel::actor::Terminated;
 use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
+use crate::kernel::execution_host::{catch_unwind, resume_panic};
 use crate::kernel::message::Message;
 use crate::kernel::routing::consistent_hashing::ConsistentHashMapping;
 use crate::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic;
@@ -645,16 +646,23 @@ impl SharedTables {
           return Err(error.into());
         },
       };
-      if let Err(error) = self.start_installed_actor(&head_mailbox, parent_for_cleanup.as_ref(), &head_ref) {
+      let started = catch_unwind(|| self.start_installed_actor(&head_mailbox, parent_for_cleanup.as_ref(), &head_ref));
+      let started = started.unwrap_or_else(|payload| {
+        endpoint.abandon_holding();
+        resume_panic(payload)
+      });
+      if let Err(error) = started {
         if let ActorCreationError::RejectedExecution(rejected) = error {
           // `RoutedActorCell.start` does not stop routees when `super.start()`
           // throws (`RoutedActorCell.scala:114-130`, #2651).
           self.abort_rejected_router_head_keeping_routees(&head_ref, parent_for_cleanup.as_ref());
+          endpoint.return_held_to_head();
           let problem = Self::router_queue_problem(&head_ref.path(), &props);
           return Err(Self::refuse_queue(problem, Box::new(rejected)).into());
         }
         self.free_failed_router_name(parent_for_cleanup.as_ref(), &head_ref);
         self.abort_rejected_router_head(&head_ref, parent_for_cleanup.as_ref());
+        endpoint.return_held_to_head();
         return Err(error);
       }
       if let Err(error) = self.finish_pool_routees_start(&head_ref, &endpoint, problem) {

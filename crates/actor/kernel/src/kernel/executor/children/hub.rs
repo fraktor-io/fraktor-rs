@@ -146,8 +146,8 @@ impl ChildrenHub {
     self.state.with(|state| state.init_child(child))
   }
 
-  /// Promotes a reserved child or confirms an already-visible child with the
-  /// same identity (`ActorCell.scala:714`, `Children.scala:169-179`, #2651).
+  /// Promotes a reserved child and returns whether its name is known here
+  /// (`dungeon/Children.scala:169-179`, #2651).
   pub(in super::super) fn init_or_has_child(&self, child: &ActorRef) -> bool {
     self.state.with(|state| state.init_or_has_child(child))
   }

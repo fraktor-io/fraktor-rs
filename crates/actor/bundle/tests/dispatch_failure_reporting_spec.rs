@@ -1257,3 +1257,56 @@ fn issue2651_refused_pool_router_keeps_routees_running_and_parent_publishes_unre
   assert_eq!(stopped.load(Ordering::SeqCst), 0, "nothing stops the routee of a refused router");
   rejecting.set(false);
 }
+
+// `initChild` looks only for the name (`dungeon/Children.scala:169-179`), so a
+// parent that has used the name again before it handles `Supervise` reports
+// nothing (#2651).
+#[test]
+fn issue2651_a_parent_that_reuses_the_name_of_a_refused_router_reports_no_unregistered_child() {
+  struct ReusingParent {
+    turns: Arc<AtomicUsize>,
+  }
+  impl Actor for ReusingParent {
+    fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      if self.turns.fetch_add(1, Ordering::SeqCst) == 0 {
+        let pool = RouterConfig::new(PoolKind::RoundRobin, 1).with_router_dispatcher(REJECTING_DISPATCHER);
+        let received = Arc::new(AtomicUsize::new(0));
+        let routee = Props::new(move || Counting { received: Arc::clone(&received) });
+        let props = routee.clone().with_dispatcher(DEFAULT_DISPATCHER_ID).with_router(pool);
+        assert!(matches!(context.actor_of(props, "reused"), Err(ActorCreationError::Configuration(_))));
+        context.actor_of(routee, "reused").expect("the name is free again");
+      }
+      Ok(())
+    }
+  }
+
+  let rejecting = Rejecting::default();
+  rejecting.set(true);
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
+    .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
+  let mut system = pooled_system(dispatchers, Directive::Restart);
+  let reported = Arc::new(AtomicBool::new(false));
+  let sink = Arc::clone(&reported);
+  let subscriber = system.function_ref("issue2651-reuse-sub", move |_, message: Message| {
+    let is_report = |error: &Error| error.message().is_some_and(|text| text.starts_with("received Supervise from"));
+    if message.downcast_ref::<Error>().is_some_and(is_report) {
+      sink.store(true, Ordering::SeqCst);
+    }
+  });
+  subscribe(&system.event_stream(), &subscriber);
+
+  let turns = Arc::new(AtomicUsize::new(0));
+  let parent = system.actor_of(Props::new({
+    let turns = Arc::clone(&turns);
+    move || ReusingParent { turns: Arc::clone(&turns) }
+  }));
+  parent.tell("spawn", system.dead_letters());
+  assert!(wait_until(|| turns.load(Ordering::SeqCst) == 1));
+  // The system message of the first turn goes ahead of this message.
+  parent.tell("after", system.dead_letters());
+  assert!(wait_until(|| turns.load(Ordering::SeqCst) == 2));
+  thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(50)));
+  assert!(!reported.load(Ordering::SeqCst), "a name in use counts as registered");
+  rejecting.set(false);
+}

@@ -315,7 +315,7 @@ impl Harness {
   }
 
   fn run_router_rejected(&mut self, kind: &'static str, expected_outcome: &'static str) {
-    type RouterOutcome = Arc<Mutex<Option<(Result<ActorRef, ActorCreationError>, bool, bool)>>>;
+    type RouterOutcome = Arc<Mutex<Option<(Result<ActorRef, ActorCreationError>, bool)>>>;
     struct PoolRouteeProbe {
       started: Arc<AtomicUsize>,
       stopped: Arc<AtomicUsize>,
@@ -340,7 +340,11 @@ impl Harness {
       routee_stopped: Arc<AtomicUsize>,
     }
     impl Actor for RouterSpawner {
-      fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+        if let Some(retried) = message.downcast_ref::<Arc<Mutex<Option<bool>>>>() {
+          *retried.lock().unwrap() = Some(context.actor_of(Props::new(|| CountingActor), "router").is_ok());
+          return Ok(());
+        }
         let router_props = match self.kind {
           | "pool_head" => {
             let (started, stopped) = (Arc::clone(&self.routee_started), Arc::clone(&self.routee_stopped));
@@ -364,8 +368,7 @@ impl Harness {
         };
         let result = context.actor_of(router_props, "router");
         let name_free = context.child("router").is_none();
-        let retry_ok = context.actor_of(Props::new(|| CountingActor), "router").is_ok();
-        *self.outcome.lock().unwrap() = Some((result, name_free, retry_ok));
+        *self.outcome.lock().unwrap() = Some((result, name_free));
         Ok(())
       }
     }
@@ -392,7 +395,7 @@ impl Harness {
     }));
     parent.tell("spawn", system.dead_letters());
     assert!(wait_until(|| outcome.lock().unwrap().is_some()));
-    if kind == "pool_head" || kind == "group_head" {
+    {
       let parent_source = parent.path().to_string();
       let has_unregistered = || {
         reports.lock().unwrap().iter().any(|(src, msg)| {
@@ -410,7 +413,13 @@ impl Harness {
         routee_started.load(Ordering::SeqCst) == 1 && routee_stopped.load(Ordering::SeqCst) == 0;
     }
     rejecting.set(false);
-    let (result, name_free, retry_ok) = outcome.lock().unwrap().take().unwrap();
+    // The name is taken again only after the parent has handled `Supervise`: a
+    // name in use counts as registered (`dungeon/Children.scala:169-179`).
+    let retried = Arc::new(Mutex::new(None));
+    parent.tell(Arc::clone(&retried), system.dead_letters());
+    assert!(wait_until(|| retried.lock().unwrap().is_some()));
+    let retry_ok = retried.lock().unwrap().unwrap();
+    let (result, name_free) = outcome.lock().unwrap().take().unwrap();
     let has_config_rejection = match result {
       | Err(ActorCreationError::Configuration(err)) => {
         err.with_cause_ref::<RejectedExecutionException, _>(|_| ()).expect("cause lock").is_some()
