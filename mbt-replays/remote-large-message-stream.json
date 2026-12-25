@@ -1,0 +1,16 @@
+{
+  "spec": "crates/remote/kernel/specs/interface/remote_large_message_stream_contract.qnt",
+  "source": "crates/remote/kernel/tests/large_messages_stream/replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "remote-large-message-stream-mutants"
+  ],
+  "package": "fraktor-remote-kernel",
+  "target": "large_messages_stream_spec",
+  "test": "large_messages_stream::replay::remote_large_message_stream_matches_quint_spec",
+  "job": "quint",
+  "step": "Remote kernel MBT"
+}

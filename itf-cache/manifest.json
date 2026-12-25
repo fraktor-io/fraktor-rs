@@ -22595,6 +22595,54 @@
       "qnt_closure_hash": "77a9cf0af3530c23e76a5dac17adfcf45e78408a9713cc09f10895e26d099264",
       "itf_json_hash": "d7758381929dfbc63001da2acb58411d8e9bba1b8ca07e088aaae9719510fd41"
     },
+    "remote_large_message_stream_contract/init": {
+      "spec": "crates/remote/kernel/specs/interface/remote_large_message_stream_contract.qnt",
+      "trace": "itf-cache/traces/remote_large_message_stream_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2802",
+      "max_samples": 30,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "6e27673c9680862328e5b318065b7188f064563f6672dcb19e3640c553ea1f6d",
+      "itf_json_hash": "e0cda5d674152d1c4fd3a71e246efafd72bc10686feb38bfde6894720bbf6e1e"
+    },
+    "remote_large_message_stream_contract/initNoWildcards": {
+      "spec": "crates/remote/kernel/specs/interface/remote_large_message_stream_contract.qnt",
+      "trace": "itf-cache/traces/remote_large_message_stream_contract/initNoWildcards.itf.json",
+      "kind": "run",
+      "init": "initNoWildcards",
+      "seed": "0x2802",
+      "max_samples": 20,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "6e27673c9680862328e5b318065b7188f064563f6672dcb19e3640c553ea1f6d",
+      "itf_json_hash": "dda23d96779c93fd673324b7b5a9dae7ef22b1ceff79ed84947d96c3b1aacf80"
+    },
+    "remote_large_message_stream_contract/initSharedLimit": {
+      "spec": "crates/remote/kernel/specs/interface/remote_large_message_stream_contract.qnt",
+      "trace": "itf-cache/traces/remote_large_message_stream_contract/initSharedLimit.itf.json",
+      "kind": "run",
+      "init": "initSharedLimit",
+      "seed": "0x2802",
+      "max_samples": 20,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "6e27673c9680862328e5b318065b7188f064563f6672dcb19e3640c553ea1f6d",
+      "itf_json_hash": "8b3e8dc5234fea3d4ee81ea6a413bdaf7ee262d448c2e7c0bee9949a625e5cc8"
+    },
+    "remote_large_message_stream_contract/initSizeDecides": {
+      "spec": "crates/remote/kernel/specs/interface/remote_large_message_stream_contract.qnt",
+      "trace": "itf-cache/traces/remote_large_message_stream_contract/initSizeDecides.itf.json",
+      "kind": "run",
+      "init": "initSizeDecides",
+      "seed": "0x2802",
+      "max_samples": 20,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "6e27673c9680862328e5b318065b7188f064563f6672dcb19e3640c553ea1f6d",
+      "itf_json_hash": "2df465f4ffee8e48ffa3faf43487cb235b240fa892a5e26ea9477f24cab35994"
+    },
     "remote_message_serializer/init": {
       "spec": "crates/remote/kernel/specs/interface/remote_message_serializer_contract.qnt",
       "trace": "itf-cache/traces/remote_message_serializer/init.itf.json",

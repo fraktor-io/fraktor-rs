@@ -17,6 +17,16 @@
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/LargeMessagesStreamSpec.scala`
 //! (Pekko v2.0.0, #443, #2801).
 
+mod support {
+  mod quint_replay;
+
+  pub(super) use quint_replay::{drive, is_cache_mode, replay_cached, Picks, Replayed};
+}
+
+mod large_messages_stream {
+  mod replay;
+}
+
 use fraktor_remote_kernel::kernel::large_message::{LargeMessageError, LargeMessageRouter};
 
 #[derive(Debug, Clone, PartialEq, Eq)]

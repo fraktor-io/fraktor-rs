@@ -2656,17 +2656,15 @@
     ],
     "scope": "PhiAccrualSettings builders: the failure detector replay builds its settings through every builder, and the case-grid tests pin the exact FailureDetectorError of each reject branch, last-write-wins updates, and commuting builders."
   },
-  "remote-flush-and-large-stream": {
+  "remote-large-message-stream": {
     "mbt": [
-      "remote-flush-and-large-stream"
+      "remote-large-message-stream"
     ],
     "quint": [
-      "crates/remote/kernel/specs/interface/remote_flush_and_large_stream_contract.qnt#flushSentAtMostOnce",
-      "crates/remote/kernel/specs/interface/remote_flush_and_large_stream_contract.qnt#completedDrainsAll",
-      "crates/remote/kernel/specs/interface/remote_flush_and_large_stream_contract.qnt#ordinaryRespectsBudget",
-      "crates/remote/kernel/specs/interface/remote_flush_and_large_stream_contract.qnt#largeRespectsBudget"
+      "crates/remote/kernel/specs/interface/remote_large_message_stream_contract.qnt#largeDestinationsUseTheLargeStream",
+      "crates/remote/kernel/specs/interface/remote_large_message_stream_contract.qnt#everythingAcceptedFits"
     ],
-    "scope": "Verify Artery Flush/FlushAck deduplication, shutdown draining, DuplicateFlush lane fanout, and streamId=3 large-message frame budget isolation via Quint and 1:1 MBT (#443)."
+    "scope": "The path of the recipient selects the ordinary or the large-message stream, and a message is accepted only when it fits the frame of its stream, with negative controls for a choice by size, a missed wildcard, and a shared limit."
   },
   "remote-framing-connection-header": {
     "pbt": [
@@ -6068,5 +6066,17 @@
       "crates/remote/kernel/tests/message_serializer/message_container_serializer_spec.rs#serialize_and_deserialize_actor_selection_message"
     ],
     "scope": "The elements of a received ActorSelectionMessage and its fan-out flag. The kernel's unit tests in received_selection_test.rs cover how an actor resumes such a selection."
+  },
+  "remote-flush-and-large-stream": {
+    "mbt": [
+      "remote-flush-and-large-stream"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_flush_and_large_stream_contract.qnt#flushSentAtMostOnce",
+      "crates/remote/kernel/specs/interface/remote_flush_and_large_stream_contract.qnt#completedDrainsAll",
+      "crates/remote/kernel/specs/interface/remote_flush_and_large_stream_contract.qnt#ordinaryRespectsBudget",
+      "crates/remote/kernel/specs/interface/remote_flush_and_large_stream_contract.qnt#largeRespectsBudget"
+    ],
+    "scope": "Verify Artery Flush/FlushAck deduplication, shutdown draining, DuplicateFlush lane fanout, and streamId=3 large-message frame budget isolation via Quint and 1:1 MBT (#443)."
   }
 }
