@@ -673,6 +673,98 @@ fn a_fatal_drop_ends_the_system_and_runs_the_termination_callback_once() {
   assert_eq!(callbacks.load(Ordering::Acquire), 1, "termination callback must run exactly once");
 }
 
+/// Four children of `/user` have failed, and the decider raises a fatal error
+/// for the first and the third. `/user` still decides the others before it
+/// stops, as each `Failed` waits ahead of `Terminate` (`Mailbox.scala:305-319`).
+fn a_fatal_error_skips_no_waiting_failure(name: &str, pool: Option<&HeldPool>) {
+  struct Failing(Arc<AtomicUsize>);
+  impl Actor for Failing {
+    fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+      self.0.fetch_add(1, Ordering::SeqCst);
+      Err(ActorError::message("a failure on purpose"))
+    }
+  }
+  struct Witness(Arc<AtomicUsize>);
+  impl Actor for Witness {
+    fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+      Ok(())
+    }
+    fn post_stop(&mut self) -> Result<(), ActorError> {
+      self.0.fetch_add(1, Ordering::SeqCst);
+      Ok(())
+    }
+  }
+
+  let executor = executor_without_catcher(name, pool);
+  let drive = || match pool {
+    | Some(pool) => pool.run_next(),
+    | None => Executor::lend(&executor, |e| e.run_one()),
+  };
+  let asked = Arc::new(AtomicUsize::new(0));
+  let decided = Arc::new(AtomicUsize::new(0));
+  let failed = Arc::new(AtomicUsize::new(0));
+  let (asks, decides, failures) = (Arc::clone(&asked), Arc::clone(&decided), Arc::clone(&failed));
+  let system = Arc::downgrade(&executor);
+  executor.set_guardian_strategy(SupervisorStrategy::default_strategy().with_decider(move |_, _| {
+    let earlier = asks.fetch_add(1, Ordering::SeqCst);
+    if earlier == 0 {
+      // Another thread runs the children that a hand-driven system has not run
+      // yet. Their failures wait for the turn of `/user`.
+      let system = system.upgrade().expect("the system is there");
+      thread::scope(|scope| {
+        scope.spawn(|| {
+          while failures.load(Ordering::SeqCst) < 4 {
+            Executor::lend(&system, |e| e.run_one());
+          }
+        });
+      });
+    }
+    assert!(earlier % 2 == 1, "a fatal error of the decider on purpose");
+    decides.fetch_add(1, Ordering::SeqCst);
+    Directive::Restart
+  }));
+  let post_stops = Arc::new(AtomicUsize::new(0));
+  let stops = Arc::clone(&post_stops);
+  executor.try_spawn_user(Props::new(move || Witness(Arc::clone(&stops))), None).unwrap();
+  let callbacks = Arc::new(AtomicUsize::new(0));
+  let calls = Arc::clone(&callbacks);
+  Executor::register_on_termination(&executor, move || {
+    calls.fetch_add(1, Ordering::SeqCst);
+  })
+  .expect("the callback is registered");
+  let children = [(); 4].map(|()| {
+    let failures = Arc::clone(&failed);
+    executor.try_spawn_user(Props::new(move || Failing(Arc::clone(&failures))), None).unwrap()
+  });
+  for _ in 0..32 {
+    drive();
+  }
+  for child in &children {
+    child.tell("fail", child.no_sender());
+  }
+  let raised = (0..32).any(|_| panic::catch_unwind(AssertUnwindSafe(drive)).is_err());
+  assert!(raised, "the first decision raises the error");
+  assert_eq!(failed.load(Ordering::SeqCst), 4, "the four children have failed before the first error");
+  for _ in 0..32 {
+    drive();
+  }
+  assert_eq!(asked.load(Ordering::SeqCst), 4, "`/user` takes each failure once");
+  assert_eq!(decided.load(Ordering::SeqCst), 2, "`/user` decides the second and the fourth");
+  assert!(executor.is_terminated(), "the fatal error ends the system");
+  assert_eq!(post_stops.load(Ordering::SeqCst), 1, "the other actor runs `post_stop`");
+  assert_eq!(callbacks.load(Ordering::SeqCst), 1, "the termination callback runs");
+}
+
+#[test]
+fn a_fatal_error_of_a_callers_drive_skips_no_waiting_failure() {
+  a_fatal_error_skips_no_waiting_failure("FatalDriveFailures", None);
+}
+
+#[test]
+fn a_fatal_error_of_a_ticket_skips_no_waiting_failure() {
+  a_fatal_error_skips_no_waiting_failure("FatalTicketFailures", Some(&HeldPool::default()));
+}
+
 // #2658: A panic leaving a calling-thread run on the thread of an external
 // sender must release the actor's `ctdLock`, return the panic to the sender,
 // and leave the system open (`CallingThreadDispatcher.scala:258-338`,

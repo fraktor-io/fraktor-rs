@@ -18,25 +18,29 @@
 //! `ActorSystem` that its caller drives (#2611).
 //!
 //! A step of the model runs one piece of work after another until the system
-//! shows something new. The fields but `subscriberOpen` are read from the system.
-//! A closed subscriber shows as a dead letter that does not arrive. So the replay sees the order of what the end does.
+//! shows something new, so the replay sees the order of what the end does. The
+//! fields but `subscriberOpen` are read from the system. A closed subscriber shows
+//! as a dead letter that does not arrive.
 
 mod support {
+  mod no_catcher_boundary;
   mod replay_trail;
+  pub(super) use no_catcher_boundary::NoCatcherBoundary;
   pub(super) use replay_trail::{walks, Compared, Differences, Fields, Trail};
 }
 
 use std::cell::RefCell;
 use std::io;
+use std::panic::{self, AssertUnwindSafe};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::configuration::FatalErrorSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
@@ -52,7 +56,7 @@ use quint_connect::runner::run_test;
 use quint_connect::{Driver, Result as QuintResult, State, Step};
 use serde::Deserialize;
 
-use support::{walks, Compared, Differences, Fields, Trail};
+use support::{walks, Compared, Differences, Fields, NoCatcherBoundary, Trail};
 
 const MODEL: (&str, &str, &str) = ("specs/interface/user_boundary_end_contract.qnt", "user_boundary_end", "0x2611");
 /// The random walks of a replay, and the steps of each.
@@ -101,9 +105,18 @@ impl Actor for FailingChild {
   }
 }
 
+struct FatalChild;
+
+impl Actor for FatalChild {
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+    panic!("a fatal error on purpose");
+  }
+}
+
 struct Bench {
   system: ActorSystem,
   child: ActorRef,
+  fatal_child: ActorRef,
   delivered: Arc<AtomicUsize>,
   decided: Arc<AtomicBool>,
 }
@@ -121,18 +134,20 @@ impl Bench {
       })
     };
     let setup = ActorSystemSetup::empty()
+      .with_setup(FatalErrorSettings::new(false))
       .with_setup(GuardianSupervisorStrategy::new(strategy))
       .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
       .with_setup(Dispatchers::new(vec![calling_thread]));
-    let mut system = ActorSystem::with_setup("UserBoundaryEndMbt", Arc::new(ChannelBoundary::new()), setup);
+    let mut system = ActorSystem::with_setup("UserBoundaryEndMbt", Arc::new(NoCatcherBoundary::new()), setup);
     let delivered = Arc::new(AtomicUsize::new(0));
     let count = Arc::clone(&delivered);
     let subscriber = Props::new(move || Subscriber(Arc::clone(&count))).with_dispatcher(CALLING_THREAD);
     let subscriber = system.system_actor_of(subscriber, "dead-letters").expect("the name is free");
     system.event_stream().subscribe(Some(subscriber), EventClass::of::<DeadLetter>());
     let child = system.actor_of(Props::new(|| FailingChild));
+    let fatal_child = system.actor_of(Props::new(|| FatalChild));
     system.run_until_idle();
-    Self { system, child, delivered, decided }
+    Self { system, child, fatal_child, delivered, decided }
   }
 
   fn observe(&self) -> Observed {
@@ -151,6 +166,14 @@ impl Bench {
       if self.observe() != before {
         return;
       }
+    }
+  }
+
+  fn run_to_the_end(&mut self) {
+    let limit = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+    while !self.observe().system_closed && Instant::now() < limit {
+      self.system.run_until_idle();
+      thread::yield_now();
     }
   }
 }
@@ -196,12 +219,16 @@ impl Driver for UserEndDriver {
       },
       | "requestEnd" => drop(bench.system.terminate()),
       | "decideFailure" | "deliverDeadLetter" => bench.run_to_the_next_change(),
-      | "endSystem" | "mutantEndLosesWaiting" | "mutantEndSkipsFailure" => {
-        let limit = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(5));
-        while !bench.observe().system_closed && Instant::now() < limit {
-          bench.system.run_until_idle();
-          thread::sleep(Duration::from_millis(1));
+      | "endSystem" | "mutantEndLosesWaiting" | "mutantEndSkipsFailure" => bench.run_to_the_end(),
+      | "fatalErrorEndsSystem" | "mutantFatalErrorSkipsFailure" => {
+        for actor in [&bench.child, &bench.fatal_child] {
+          actor.tell("fail", actor.no_sender());
         }
+        assert!(bench.system.run_one(), "the child handles its message");
+        assert!(!bench.observe().failure_decided, "the failure waits while the other child runs");
+        let run = panic::catch_unwind(AssertUnwindSafe(|| bench.system.run_one()));
+        assert!(run.is_err(), "the caller of the run gets the fatal error");
+        bench.run_to_the_end();
       },
       | "stayClosed" => {},
       | other => return Err(io::Error::other(format!("unexpected action {other}")).into()),
@@ -231,6 +258,7 @@ fn user_boundary_end_matches_quint_spec() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn user_boundary_end_rejects_missed_dead_letter_mutant() {
   let mutants = [
+    ("stepMutantFatalErrorSkipsFailure", "mutantFatalErrorSkipsFailure", &["failureDecided"][..]),
     ("stepMutantEndLosesWaiting", "mutantEndLosesWaiting", &["delivered"][..]),
     ("stepMutantEndSkipsFailure", "mutantEndSkipsFailure", &["failureDecided"][..]),
   ];
