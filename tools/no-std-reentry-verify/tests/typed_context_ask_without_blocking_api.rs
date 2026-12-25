@@ -562,3 +562,30 @@ fn late_reply_dead_letter_names_reply_ref_as_recipient_without_blocking_api() {
   let seen = recipients.lock();
   assert_eq!(seen.as_slice(), &[expected_recipient]);
 }
+
+// Late `Status::success` replies racing with completion must not drain their
+// inner payload before publishing the `DeadLetter`.
+#[test]
+fn late_status_success_preserves_payload_in_dead_letter_without_blocking_api() {
+  let asked = Asked::start("ask-late-status-success", responder(), |reply_to| Question { reply_to });
+  let reply_to = asked.reply_to();
+  let classic_reply = reply_to.classic_ref().expect("kernel reply ref");
+
+  let dead_statuses = Arc::new(Mutex::new(Vec::<String>::new()));
+  let recorded = Arc::clone(&dead_statuses);
+  let classic = asked.system.classic();
+  let listener = classic.downgrade().function_ref("dead-letter-status", move |_: Option<&ClassicActorRef>, event| {
+    let letter = event.downcast_ref::<DeadLetter>().expect("a dead letter");
+    if let Some(status) = letter.message().downcast_ref::<Status>() {
+      if let Some(val) = status.value().and_then(|inner| inner.downcast_ref::<String>()) {
+        recorded.lock().push(val.clone());
+      }
+    }
+  });
+  assert!(classic.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>()));
+
+  let late_status = Status::success(String::from("late-status-payload"));
+  classic_reply.tell(Message::new(late_status), classic_reply.no_sender());
+
+  assert_eq!(*dead_statuses.lock(), vec!["late-status-payload"]);
+}

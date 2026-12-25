@@ -20,9 +20,14 @@
 //! serialization format via `ActorRefResolver`, or one rebuilt via
 //! `classic_ref().to_typed()` (#2736).
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use fraktor_actor_kernel::kernel::{actor::UnhandledMessage, event::EventClass};
+use fraktor_actor_kernel::kernel::{
+  actor::{Status, UnhandledMessage},
+  event::EventClass,
+  message::Message,
+};
 use fraktor_actor_typed::{
   actor_ref::{ActorRef, ActorRefResolver},
   adapter::classic::ClassicActorRefOps,
@@ -257,5 +262,45 @@ fn wrong_type_through_resolved_adapter_ref_matches_original_ref_behavior() {
   resolved_spawned_wrong.tell(String::from("wrong-type"));
   assert_eq!(failure_probe.receive_message(), "adaption-failure");
 
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn shared_status_success_reply_does_not_hang_asker() {
+  let mut kit = ActorTestKit::new("SharedStatusSuccessReply");
+  let timeout = kit.test_kit_settings().dilated(Duration::from_secs(3));
+  let kept: Arc<Mutex<Vec<Status>>> = Arc::new(Mutex::new(Vec::new()));
+  let kept_for_responder = Arc::clone(&kept);
+
+  let responder = kit.spawn(Behaviors::receive_message(move |req: AskReq| {
+    let shared_status = Status::success(7_u32);
+    kept_for_responder.lock().expect("kept lock").push(shared_status.clone());
+    let classic = req.reply_to.classic_ref().expect("kernel reply ref");
+    classic.tell(Message::new(shared_status), classic.no_sender());
+    Behaviors::same()
+  }));
+
+  let signal_probe = kit.create_test_probe::<String>();
+  let signal_probe_ref = signal_probe.actor_ref().clone();
+  let _asker = kit.spawn(Behaviors::setup(move |ctx| {
+    ctx.ask(
+      &responder,
+      timeout,
+      |reply_to| AskReq { reply_to },
+      |res| match res {
+        | Ok(v) => format!("reply {v}"),
+        | Err(err) => format!("failed: {err}"),
+      },
+    );
+    let signal_ref = signal_probe_ref.clone();
+    Behaviors::receive_signal(move |_, signal| {
+      if matches!(signal, Signal::MessageAdaptionFailure(_)) {
+        signal_ref.tell(String::from("adaption-failure"));
+      }
+      Behaviors::same::<String>()
+    })
+  }));
+
+  assert_eq!(signal_probe.receive_message(), "adaption-failure");
   kit.shutdown_test_kit();
 }
