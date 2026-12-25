@@ -15,7 +15,7 @@ use core::{
 
 use fraktor_config_domain::{
   literal::{BoolWord, NumberShape},
-  merge::ValueKind,
+  merge::{MergeDecision, ValueKind},
   text::NestingBudget,
   units::{DurationUnit, MemorySize},
 };
@@ -283,7 +283,7 @@ impl Config {
 
   fn lookup_value(&self, path_str: &str) -> Result<&ConfigValue, ConfigError> {
     let segs = parse_lookup_segments(path_str)?;
-    lookup_in_object(&self.root, &segs, 0, path_str)
+    lookup_segments(&self.root, &segs, path_str)
   }
 
   fn lookup_non_null(&self, path_str: &str) -> Result<&ConfigValue, ConfigError> {
@@ -371,69 +371,61 @@ fn wrong_type(path: &str, expected: &'static str, actual: &'static str) -> Confi
   ConfigError::WrongType { path: path.to_string(), expected, actual }
 }
 
-fn lookup_in_object<'a>(
-  obj: &'a ConfigObject,
+/// Reads the value at `segs` the way it stands after resolution, without resolving anything.
+///
+/// Each step keeps the layers that still define the current prefix, winner first. Layers hidden by
+/// `null`, a scalar, a list, or a closed object are dropped, so they reach neither the result nor
+/// the error.
+fn lookup_segments<'a>(
+  root: &'a ConfigObject,
   segs: &[String],
-  offset: usize,
   full_path: &str,
 ) -> Result<&'a ConfigValue, ConfigError> {
-  let Some(seg) = segs.get(offset) else {
-    return Err(ConfigError::Missing { path: full_path.to_string() });
-  };
-  let Some(entry) = obj.get(seg) else {
-    return Err(ConfigError::Missing { path: full_path.to_string() });
-  };
-  if offset + 1 == segs.len() {
-    if matches!(entry, ConfigValue::Unresolved(_)) {
-      return Err(ConfigError::NotResolved { path: full_path.to_string() });
+  let missing = || ConfigError::Missing { path: full_path.to_string() };
+  let not_resolved = || ConfigError::NotResolved { path: full_path.to_string() };
+  let (first, rest) = segs.split_first().ok_or_else(missing)?;
+  let mut layers = visible_layers(root.get(first));
+  for (depth, seg) in rest.iter().enumerate() {
+    match layers.first() {
+      | None | Some(ConfigValue::Null(_)) => return Err(missing()),
+      | Some(ConfigValue::Unresolved(_)) => return Err(not_resolved()),
+      | Some(ConfigValue::Object(_)) => {},
+      | Some(other) => return Err(wrong_type(&render_path_segments(&segs[..=depth]), "object", other.type_name())),
     }
-    return Ok(entry);
+    layers = visible_layers(layers.iter().filter_map(|layer| match layer {
+      | ConfigValue::Object(object) => object.get(seg),
+      // The layer may still define the key, so it stays pending below it.
+      | ConfigValue::Unresolved(_) => Some(*layer),
+      | _ => None,
+    }));
   }
-  match entry {
-    | ConfigValue::Object(child) => lookup_in_object(child, segs, offset + 1, full_path),
-    | ConfigValue::Unresolved(Unresolved::DelayedMerge(layers, _)) => {
-      lookup_in_delayed_merge(layers, segs, offset + 1, full_path)
-    },
-    | ConfigValue::Unresolved(_) => Err(ConfigError::NotResolved { path: full_path.to_string() }),
-    | ConfigValue::Null(_) => Err(ConfigError::Missing { path: full_path.to_string() }),
-    | other => Err(wrong_type(&render_path_segments(&segs[..=offset]), "object", other.type_name())),
+  match layers.as_slice() {
+    | [] => Err(missing()),
+    // An object that merges with further layers has no complete value before resolution.
+    | [ConfigValue::Unresolved(_), ..] | [ConfigValue::Object(_), _, ..] => Err(not_resolved()),
+    | [found, ..] => Ok(found),
   }
 }
 
-fn lookup_in_delayed_merge<'a>(
-  layers: &'a [ConfigValue],
-  segs: &[String],
-  offset: usize,
-  full_path: &str,
-) -> Result<&'a ConfigValue, ConfigError> {
-  for layer in layers {
-    match layer {
-      | ConfigValue::Object(obj) => match lookup_in_object(obj, segs, offset, full_path) {
-        | Ok(found) => {
-          if found.value_kind() == ValueKind::Object && obj.value_kind() != ValueKind::ClosedObject {
-            return Err(ConfigError::NotResolved { path: full_path.to_string() });
-          }
-          return Ok(found);
-        },
-        | Err(ConfigError::Missing { .. }) => {
-          if obj.value_kind() == ValueKind::ClosedObject {
-            return Err(ConfigError::Missing { path: full_path.to_string() });
-          }
-        },
-        | Err(err) => return Err(err),
-      },
-      | ConfigValue::Unresolved(Unresolved::DelayedMerge(sub_layers, _)) => {
-        match lookup_in_delayed_merge(sub_layers, segs, offset, full_path) {
-          | Err(ConfigError::Missing { .. }) => {},
-          | other => return other,
-        }
-      },
-      | ConfigValue::Unresolved(_) => return Err(ConfigError::NotResolved { path: full_path.to_string() }),
-      | ConfigValue::Null(_) => return Err(ConfigError::Missing { path: full_path.to_string() }),
-      | other => return Err(wrong_type(&render_path_segments(&segs[..offset]), "object", other.type_name())),
-    }
+/// Keeps the values that [`MergeDecision`] lets take part in the merge, winner first.
+fn visible_layers<'a>(values: impl IntoIterator<Item = &'a ConfigValue>) -> Vec<&'a ConfigValue> {
+  let mut layers = Vec::new();
+  let mut merged = ValueKind::Absent;
+  for value in values {
+    merged = push_visible_layer(&mut layers, merged, value);
   }
-  Err(ConfigError::Missing { path: full_path.to_string() })
+  layers
+}
+
+fn push_visible_layer<'a>(layers: &mut Vec<&'a ConfigValue>, merged: ValueKind, value: &'a ConfigValue) -> ValueKind {
+  if let ConfigValue::Unresolved(Unresolved::DelayedMerge(stack, _)) = value {
+    return stack.iter().fold(merged, |merged, layer| push_visible_layer(layers, merged, layer));
+  }
+  let decision = MergeDecision::decide(merged, value.value_kind());
+  if matches!(decision, MergeDecision::TakeFallback | MergeDecision::MergeObjects | MergeDecision::DelayMerge) {
+    layers.push(value);
+  }
+  decision.result_kind(merged, value.value_kind())
 }
 
 fn bad_value(path: &str, reason: &str) -> ConfigError {
