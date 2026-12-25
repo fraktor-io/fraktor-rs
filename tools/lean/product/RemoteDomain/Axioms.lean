@@ -120,5 +120,7 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.outbound_send_user_large_routes_large
 #print axioms RemoteDomain.Proofs.outbound_send_non_quarantined_system_and_daemon_routes_control
 #print axioms RemoteDomain.Proofs.outbound_send_select_lane_spec
+#print axioms RemoteDomain.Proofs.ok_of_spec
+#print axioms RemoteDomain.Proofs.ordinary_route_spec
 #print axioms RemoteDomain.Proofs.outbound_send_actor_selection_ordinary_routes
 #print axioms RemoteDomain.Proofs.outbound_send_user_ordinary_routes
