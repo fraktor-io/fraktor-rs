@@ -60,3 +60,11 @@ requirements:
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:235-243
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:286-340
+- id: EARS-SFC-008
+  parent: SRS-SFC-001
+  pattern: state_driven
+  text: FlattenMerge モードで複数のソースの要素が下流の要求を待っている状態の間、ステージは要求ごとに最も早く届いた要素を送出し、その要素を出したソースだけに次の要素を求めなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:89-93
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:216-224

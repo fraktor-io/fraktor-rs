@@ -128,6 +128,23 @@ scenarios:
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:104-115
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FlattenConcat.scala:284-340
+  SCN-SFC-007:
+    quint_runs:
+    - flattenMergeEmitsInArrivalOrderTest
+    quint_invariants:
+    - tailHeldConsistent
+    - mergeServesArrivalOrder
+    quint_actions:
+    - tailHoldsElement
+    - headHoldsElement
+    - emitAndKeepSource
+    - downstreamPull
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat.json, mbt-replays/stream-substream-flatten-concat-walks.json]
+    rust_tests:
+    - crates/stream/kernel/tests/quint_replays/flatten_stage_mbt_test.rs::a_merge_serves_its_sources_in_the_order_of_their_elements
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:89-93
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:216-224
 negative_control_runs:
   bugExceedCapacityTest:
     ears_ids:
@@ -188,6 +205,12 @@ negative_control_runs:
     - EARS-SFC-006
     breaks:
     - promotedSourceIsAsked
+    mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
+  bugMergeServesTheFirstSlotTest:
+    ears_ids:
+    - EARS-SFC-008
+    breaks:
+    - mergeServesArrivalOrder
     mbt_replays: [mbt-replays/stream-substream-flatten-concat-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowConcatAllSpec.scala
