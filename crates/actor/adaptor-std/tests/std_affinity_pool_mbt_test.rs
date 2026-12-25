@@ -209,13 +209,16 @@ impl Replay {
   }
 
   fn cleanup(&mut self) {
+    let pool = self.pool.take();
+    if let Some(ref pool) = pool {
+      pool.shutdown_now();
+    }
     for slot in &mut self.running {
       if let Some(handle) = slot.take() {
         let _ = handle.cmd_tx.send(Command::Finish);
       }
     }
-    if let Some(pool) = self.pool.take() {
-      pool.shutdown_now();
+    if let Some(pool) = pool {
       let _ = pool.await_termination(dilated(SETTLE_LIMIT));
     }
   }
@@ -299,6 +302,7 @@ impl Replay {
     } else if self.shutting_down {
       self.live[key] = false;
       self.last_exit_abrupt = false;
+      self.peer_exited_async_at_shutdown = true;
     }
     self.settle_termination();
   }
@@ -370,9 +374,11 @@ impl Replay {
 
   fn observe(&self) -> Observed {
     let pool = self.pool.as_ref().expect("pool initialized");
-    // When an idle peer was unparked asynchronously by `shutdown()` and races
-    // with an abrupt panic on the other worker, either `ShuttingDown` or
-    // `Terminated` is a permitted Pekko interleaving (`AffinityPool.scala:194`).
+    // When a peer exits normally asynchronously during shutdown (either unparked
+    // while idle at `shutdown()`, or finishing its last task via `finish` before
+    // `on_worker_exit` runs) and races with an abrupt panic on the other worker,
+    // either `ShuttingDown` or `Terminated` is a permitted Pekko interleaving
+    // (`AffinityPool.scala:194`).
     let pool_phase = if pool.is_terminated() && !(self.last_exit_abrupt && self.peer_exited_async_at_shutdown) {
       PoolPhase::Terminated
     } else if self.shutting_down {
