@@ -26,7 +26,11 @@ use std::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::{
+  actor_system::{configuration::LoggingSettings, ActorSystem},
+  logging::LogLevel,
+  setup::ActorSystemSetup,
+};
 use fraktor_examples::run_example;
 use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, DispatcherAttribute, InputBufferAttribute},
@@ -178,7 +182,8 @@ fn show_fusing_and_async_boundary(out: &mut dyn Write) -> io::Result<()> {
 }
 
 fn run(out: &mut dyn Write) -> io::Result<()> {
-  let system = ActorSystem::new("StreamMaterializerAttributes", Arc::new(ChannelBoundary::new()));
+  let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
+  let system = ActorSystem::with_setup("StreamMaterializerAttributes", Arc::new(ChannelBoundary::new()), setup);
   let supervisor = StreamSupervisor::start(&system).map_err(io::Error::other)?;
   let mat = StreamMaterializer::defaults().with_supervisor(&supervisor);
   show_attributes_inheritance(out)?;
