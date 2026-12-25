@@ -192,7 +192,7 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
   }
 
   fn fail_recovery(&mut self, context: &mut ActorContext<'_>, cause: &ActorError, event: Option<&Message>) {
-    self.state.cancel_recovery_timer();
+    self.state.cancel_all_timers();
     self.state.mode = EventsourcedMode::Stopped;
     self.behavior.on_recovery_failure(cause, event);
     let self_ref = context.self_ref();
@@ -295,6 +295,7 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
         }
         self.on_write_message_complete(context, false);
         self.behavior.on_persist_failure(&cause, &message.payload, message.sequence_nr);
+        self.state.cancel_all_timers();
         self.state.mode = EventsourcedMode::Stopped;
         let self_ref = context.self_ref();
         context.stop(&self_ref);
@@ -392,6 +393,9 @@ impl<B: PersistentActorBehavior> Actor for EventsourcedActor<B> {
   }
 
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if self.state.mode == EventsourcedMode::Stopped {
+      return Ok(());
+    }
     self.state.handling_journal_response = is_journal_response(&message);
     if message.is::<RedeliveryTickMessage>() {
       self.state.redeliver_overdue(context);

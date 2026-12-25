@@ -501,12 +501,16 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       return;
     };
     let tick = delivery.state.on_redeliver_tick(now);
+    let sent_any = !tick.redeliveries.is_empty();
     for item in tick.redeliveries {
       context.actor_selection(&item.destination).tell(item.message, context.self_ref());
     }
     if !tick.warnings.is_empty() {
       let self_ref = context.self_ref();
       self_ref.tell(UnconfirmedWarning { unconfirmed_deliveries: tick.warnings }, self_ref.no_sender());
+    }
+    if sent_any {
+      self.start_redeliver_task(context);
     }
   }
 

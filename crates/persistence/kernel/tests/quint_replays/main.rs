@@ -18,6 +18,7 @@
 
 mod all_routes;
 mod all_routes_test;
+mod at_least_once_delivery_lifecycle_mbt_test;
 mod classic_eventsourced_mbt_test;
 mod compare_test;
 mod event_adapters_mbt_test;
