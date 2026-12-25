@@ -1,0 +1,19 @@
+{
+  "spec": "tools/xtask/itf-cache-domain/specs/impl/itf_cache_impl.qnt",
+  "source": "tools/xtask/tests/itf_cache_mbt.rs",
+  "layer": "domain",
+  "target_crate": "itf-cache-domain",
+  "target_files": [
+    "tools/xtask/itf-cache-domain/src/lib.rs",
+    "tools/xtask/xtask/src/itf_cache/domain.rs",
+    "tools/xtask/xtask/src/itf_cache/verify.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "itf_cache_mbt",
+  "test": "accept_trace_tamper_diverges",
+  "job": "quint",
+  "step": "ITF cache domain MBT"
+}

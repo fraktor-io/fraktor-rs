@@ -111,19 +111,40 @@ fn resolve_targets(
   Ok(selected.into_iter().collect())
 }
 
+fn absolutize_if_path(raw: &str) -> String {
+  let path = Path::new(raw);
+  if path.is_absolute() || path.components().count() <= 1 {
+    return raw.to_owned();
+  }
+  absolutize_executable_path(path).to_string_lossy().into_owned()
+}
+
+fn absolutize_executable_path(path: &Path) -> PathBuf {
+  if path.is_absolute() {
+    return path.to_path_buf();
+  }
+  if let Ok(cwd) = env::current_dir() {
+    let joined = cwd.join(path);
+    if joined.is_file() {
+      return joined;
+    }
+  }
+  fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
 fn resolve_quint_binary(repo_root: &Path, explicit: Option<&str>) -> String {
   if let Some(bin) = explicit {
-    return bin.to_owned();
+    return absolutize_if_path(bin);
   }
   if let Ok(env_bin) = env::var("QUINT_BIN") {
     if !env_bin.trim().is_empty() {
-      return env_bin;
+      return absolutize_if_path(&env_bin);
     }
   }
   let bin_name = if cfg!(windows) { "quint.cmd" } else { "quint" };
   let local_bin = repo_root.join("node_modules/.bin").join(bin_name);
   if local_bin.is_file() {
-    return local_bin.to_string_lossy().into_owned();
+    return absolutize_executable_path(&local_bin).to_string_lossy().into_owned();
   }
   bin_name.to_owned()
 }

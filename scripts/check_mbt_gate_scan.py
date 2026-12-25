@@ -11,7 +11,7 @@ from pathlib import Path
 
 EXCLUDED_DIRS = frozenset({".git", "node_modules", "target", "pekko", ".aeneas"})
 
-TOOLS_SPEC_LOCATION_RE = re.compile(r"^tools/[^/]+/specs/.+\.qnt$")
+TOOLS_SPEC_LOCATION_RE = re.compile(r"^tools/(?:[^/]+|xtask/[^/]+)/specs/.+\.qnt$")
 QNT_IMPORT_RE = re.compile(r'\bimport\b[^\n]*\bfrom\s+"([^"]+)"')
 QNT_ACTION_OR_RUN_RE = re.compile(r"\b(?:action|run)\s+[A-Za-z_][A-Za-z0-9_]*\b")
 TEST_ATTR_RE = re.compile(r"#\[(?:[A-Za-z0-9_:]+::)?test\b")

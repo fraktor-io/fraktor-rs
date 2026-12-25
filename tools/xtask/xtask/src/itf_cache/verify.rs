@@ -1,12 +1,28 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `xtask itf-cache verify` implementation.
+//! `xtask itf-cache verify` implementation (#2879, #2887).
 
-use std::{collections::BTreeMap, fs, io, path::Path, time::Instant};
+use std::{
+  collections::{BTreeMap, BTreeSet},
+  fs, io,
+  path::{Path, PathBuf},
+  time::Instant,
+};
+
+use itf_cache_domain::{manifest_gate_verdict, validate_schema_version, CoverageFacts, ManifestVerdict};
+use serde_json::Value;
 
 use super::{
-  domain::{validate_entry_schema, verify_entry, Manifest, ObservedEntry, VerificationIssue, SCHEMA_VERSION},
+  domain::{validate_entry_schema, verify_coverage, verify_entry, Manifest, ObservedEntry, VerificationIssue},
   qnt_closure::collect_qnt_closure,
 };
+
+/// Options for `xtask itf-cache verify`.
+pub(crate) struct VerifyOptions {
+  pub(crate) root: PathBuf,
+  pub(crate) manifest_rel: String,
+  pub(crate) selected_entries: Vec<String>,
+  pub(crate) require_full_coverage: bool,
+}
 
 /// Load and parse the ITF cache manifest from `manifest_path`.
 pub(crate) fn load_manifest(manifest_path: &Path) -> Result<Manifest, String> {
@@ -14,25 +30,52 @@ pub(crate) fn load_manifest(manifest_path: &Path) -> Result<Manifest, String> {
     fs::read_to_string(manifest_path).map_err(|err| format!("read manifest {}: {err}", manifest_path.display()))?;
   let manifest: Manifest =
     serde_json::from_str(&raw).map_err(|err| format!("parse manifest {}: {err}", manifest_path.display()))?;
-  if manifest.schema_version != SCHEMA_VERSION {
+  if !validate_schema_version(manifest.schema_version) {
     return Err(VerificationIssue::InvalidSchemaVersion { found: manifest.schema_version }.to_string());
   }
   Ok(manifest)
 }
 
-/// Verify selected entries (or all entries if `selected_entries` is empty) in `manifest_rel`.
-pub(crate) fn run_verify(root: &Path, manifest_rel: &str, selected_entries: &[String]) -> Result<(), String> {
+/// Collect distinct `.qnt` spec paths registered under `mbt-replays/*.json` with `job == "quint"`.
+fn load_quint_replay_specs(root: &Path) -> Result<BTreeSet<String>, String> {
+  let replays_dir = root.join("mbt-replays");
+  let entries = fs::read_dir(&replays_dir).map_err(|err| format!("read {}: {err}", replays_dir.display()))?;
+  let mut specs = BTreeSet::new();
+  for entry in entries {
+    let entry = entry.map_err(|err| format!("read entry in {}: {err}", replays_dir.display()))?;
+    let path = entry.path();
+    if !path.is_file() || path.extension().and_then(|s| s.to_str()) != Some("json") {
+      continue;
+    }
+    let raw = fs::read_to_string(&path).map_err(|err| format!("read {}: {err}", path.display()))?;
+    let parsed: Value = serde_json::from_str(&raw).map_err(|err| format!("parse {}: {err}", path.display()))?;
+    if parsed.get("job").and_then(Value::as_str) != Some("quint") {
+      continue;
+    }
+    let spec = parsed
+      .get("spec")
+      .and_then(Value::as_str)
+      .filter(|s| !s.trim().is_empty())
+      .ok_or_else(|| format!("missing or empty `spec` in {}", path.display()))?;
+    specs.insert(spec.to_owned());
+  }
+  Ok(specs)
+}
+
+/// Verify selected entries (or all entries if `selected_entries` is empty) in `manifest_rel`, and
+/// optionally enforce fail-closed 1:1 coverage against `mbt-replays/*.json` (`job == "quint"`).
+pub(crate) fn run_verify(options: &VerifyOptions) -> Result<(), String> {
   let started = Instant::now();
-  let manifest_path = root.join(manifest_rel);
+  let manifest_path = options.root.join(&options.manifest_rel);
   let manifest = load_manifest(&manifest_path)?;
 
-  let target_ids: Vec<String> = if selected_entries.is_empty() {
+  let target_ids: Vec<String> = if options.selected_entries.is_empty() {
     manifest.entries.keys().cloned().collect()
   } else {
-    let mut ids = Vec::with_capacity(selected_entries.len());
-    for requested in selected_entries {
+    let mut ids = Vec::with_capacity(options.selected_entries.len());
+    for requested in &options.selected_entries {
       if !manifest.entries.contains_key(requested) {
-        return Err(format!("[UNKNOWN_ENTRY] `{requested}` is not listed in `{manifest_rel}`"));
+        return Err(format!("[UNKNOWN_ENTRY] `{requested}` is not listed in `{}`", options.manifest_rel));
       }
       ids.push(requested.clone());
     }
@@ -41,18 +84,20 @@ pub(crate) fn run_verify(root: &Path, manifest_rel: &str, selected_entries: &[St
 
   // Memoize `.qnt` closure collection per spec path so specs with many entries are read once.
   let mut closure_cache: BTreeMap<String, Result<BTreeMap<String, Vec<u8>>, _>> = BTreeMap::new();
-  let mut issues = Vec::new();
+  let mut entry_issues = Vec::new();
 
   for entry_id in &target_ids {
     let entry = &manifest.entries[entry_id];
     let schema_issues = validate_entry_schema(entry_id, entry, true);
     if !schema_issues.is_empty() {
-      issues.extend(schema_issues);
+      entry_issues.extend(schema_issues);
       continue;
     }
-    let qnt_closure =
-      closure_cache.entry(entry.spec.clone()).or_insert_with(|| collect_qnt_closure(root, &entry.spec)).clone();
-    let trace_bytes = match fs::read(root.join(&entry.trace)) {
+    let qnt_closure = closure_cache
+      .entry(entry.spec.clone())
+      .or_insert_with(|| collect_qnt_closure(&options.root, &entry.spec))
+      .clone();
+    let trace_bytes = match fs::read(options.root.join(&entry.trace)) {
       | Ok(bytes) => Some(bytes),
       | Err(err) if err.kind() == io::ErrorKind::NotFound => None,
       | Err(err) => {
@@ -60,18 +105,48 @@ pub(crate) fn run_verify(root: &Path, manifest_rel: &str, selected_entries: &[St
       },
     };
     let observed = ObservedEntry { qnt_closure, trace_bytes };
-    issues.extend(verify_entry(entry_id, entry, &observed));
+    entry_issues.extend(verify_entry(entry_id, entry, &observed));
   }
 
-  for issue in &issues {
+  let (coverage_facts, coverage_issues) = if options.require_full_coverage {
+    let loaded = load_quint_replay_specs(&options.root);
+    let (facts, _verdict, issues) = verify_coverage(&manifest, loaded.as_ref().map_err(String::as_str), true);
+    (facts, issues)
+  } else {
+    (
+      CoverageFacts { replays_readable: true, required_targets: 0, uncovered_targets: 0, orphaned_entries: 0 },
+      Vec::new(),
+    )
+  };
+
+  let all_issues: Vec<&VerificationIssue> = entry_issues.iter().chain(coverage_issues.iter()).collect();
+  for issue in &all_issues {
     eprintln!("{issue}");
   }
 
+  let gate = manifest_gate_verdict(
+    manifest.schema_version,
+    u32::try_from(entry_issues.len()).unwrap_or(u32::MAX),
+    coverage_facts,
+    options.require_full_coverage,
+  );
+
   let elapsed_ms = started.elapsed().as_millis();
-  if issues.is_empty() {
-    println!("itf-cache verify: ok ({} entries verified in {elapsed_ms}ms)", target_ids.len());
-    Ok(())
-  } else {
-    Err(format!("itf-cache verify: {} mismatch(es) across {} checked entries", issues.len(), target_ids.len()))
+  match gate {
+    | ManifestVerdict::Pass => {
+      if options.require_full_coverage {
+        println!(
+          "itf-cache verify: ok ({} entries verified, 1:1 coverage {} target(s) in {elapsed_ms}ms)",
+          target_ids.len(),
+          coverage_facts.required_targets
+        );
+      } else {
+        println!("itf-cache verify: ok ({} entries verified in {elapsed_ms}ms)", target_ids.len());
+      }
+      Ok(())
+    },
+    | ManifestVerdict::InvalidSchemaVersion | ManifestVerdict::EntryFailed | ManifestVerdict::CoverageFailed(_) => {
+      Err(format!("itf-cache verify: {} issue(s) across {} checked entries", all_issues.len(), target_ids.len()))
+    },
   }
 }

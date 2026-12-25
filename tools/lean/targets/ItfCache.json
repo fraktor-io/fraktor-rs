@@ -1,0 +1,26 @@
+{
+  "rust_paths": [
+    "tools/xtask/itf-cache-domain/src/*",
+    "tools/xtask/xtask/src/itf_cache/*",
+    "tools/xtask/itf-cache-domain/specs/interface/itf_cache_contract.qnt",
+    "tools/xtask/itf-cache-domain/specs/impl/itf_cache_impl.qnt"
+  ],
+  "src_dir": "tooling",
+  "lean_paths": [
+    "tools/lean/tooling/ItfCache.lean",
+    "tools/lean/tooling/ItfCache/*"
+  ],
+  "axioms_file": "tooling/ItfCache/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/itf-cache-domain",
+    "start_from": "crate::validate_schema_version,crate::schema_verdict,crate::closure_verdict,crate::trace_structure_verdict,crate::entry_verdict,crate::coverage_verdict,crate::manifest_gate_verdict",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "ItfCache.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/ItfCache/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/ItfCache/Funs.lean"}
+    ]
+  }
+}

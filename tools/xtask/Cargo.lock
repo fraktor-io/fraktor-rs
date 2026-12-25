@@ -486,6 +486,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "itf-cache-domain"
+version = "0.0.0"
+
+[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1496,6 +1500,7 @@ dependencies = [
  "draft-ready",
  "forward-trace-domain",
  "gha-expr-domain",
+ "itf-cache-domain",
  "lean-layer1",
  "lean-layer1-domain",
  "ledger-scala-cases-domain",
@@ -1542,6 +1547,7 @@ dependencies = [
  "domain-primitives-domain",
  "forward-trace-domain",
  "issue-labeler-domain",
+ "itf-cache-domain",
  "lean-layer1",
  "lean-layer1-domain",
  "ledger-scala-cases-domain",

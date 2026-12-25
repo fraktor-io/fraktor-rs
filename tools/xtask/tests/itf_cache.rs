@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! End-to-end CLI tests for `xtask itf-cache verify` and `xtask itf-cache generate` (#2879).
+//! End-to-end CLI tests for `xtask itf-cache verify` and `xtask itf-cache generate` (#2879, #2887,
+//! #2888).
 
 use std::{fs, path::Path};
 
@@ -16,13 +17,23 @@ fn write_file(root: &Path, rel: &str, content: &str) {
 }
 
 #[cfg(unix)]
-fn write_stub_quint(dir: &Path) -> std::path::PathBuf {
+fn write_stub_quint_at(bin: &Path) {
   use std::os::unix::fs::PermissionsExt;
-  let bin = dir.join("stub-quint");
+  if let Some(parent) = bin.parent() {
+    fs::create_dir_all(parent).expect("create stub quint dir");
+  }
   let script = r##"#!/usr/bin/env sh
 set -eu
 out=""
 n_traces=1
+mbt=0
+spec=""
+sub="$1"
+shift
+if [ "$#" -gt 0 ]; then
+  spec="$1"
+  shift
+fi
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --out-itf)
@@ -32,6 +43,10 @@ while [ "$#" -gt 0 ]; do
     --n-traces)
       n_traces="$2"
       shift 2
+      ;;
+    --mbt)
+      mbt=1
+      shift
       ;;
     *)
       shift
@@ -45,14 +60,24 @@ fi
 i=0
 while [ "$i" -lt "$n_traces" ]; do
   target=$(printf '%s' "$out" | sed "s/{seq}/$i/g")
-  printf '{"#meta":{"format":"ITF"},"vars":["x"],"states":[{"#meta":{"index":0},"x":%s}]}\n' "$i" > "$target"
+  if [ "$mbt" -eq 1 ]; then
+    printf '{"#meta":{"format":"ITF","source":"%s"},"vars":["x"],"states":[{"#meta":{"index":0},"mbt::actionTaken":"init","x":%s}]}\n' "$spec" "$i" > "$target"
+  else
+    printf '{"#meta":{"format":"ITF","source":"%s"},"vars":["x"],"states":[{"#meta":{"index":0},"x":%s}]}\n' "$spec" "$i" > "$target"
+  fi
   i=$((i + 1))
 done
 "##;
-  fs::write(&bin, script).expect("write stub quint");
-  let mut perms = fs::metadata(&bin).expect("stat stub quint").permissions();
+  fs::write(bin, script).expect("write stub quint");
+  let mut perms = fs::metadata(bin).expect("stat stub quint").permissions();
   perms.set_mode(0o755);
-  fs::set_permissions(&bin, perms).expect("chmod stub quint");
+  fs::set_permissions(bin, perms).expect("chmod stub quint");
+}
+
+#[cfg(unix)]
+fn write_stub_quint(dir: &Path) -> std::path::PathBuf {
+  let bin = dir.join("stub-quint");
+  write_stub_quint_at(&bin);
   bin
 }
 
@@ -72,7 +97,7 @@ fn setup_repo(root: &Path) {
     root,
     "crates/demo/specs/model.qnt",
     "// SPDX-License-Identifier: Apache-2.0\nmodule model {\n  import contract as c from \"./contract\"\n  var x: \
-     int\n  action init = x' = c::CAP\n  action step = x' = x\n}\n",
+     int\n  action init = x' = c::CAP\n  action step = x' = x\n  run smokeTest = init.then(step)\n}\n",
   );
   let manifest = json!({
     "schema_version": 1,
@@ -194,6 +219,137 @@ fn generate_then_verify_and_catch_all_drift_and_tamper_modes() {
   assert!(String::from_utf8_lossy(&missing_trace.stderr).contains("[MISSING_TRACE] demo/single"));
 }
 
+#[cfg(unix)]
+#[test]
+fn generate_with_relative_root_resolves_local_node_modules_quint() {
+  // Regression test for #2888: relative `--root` must absolutize `<root>/node_modules/.bin/quint`
+  // before spawning the subprocess with `current_dir(root)`.
+  let outer = TempDir::new().expect("outer tempdir");
+  let rel_root = "nested/repo";
+  let repo_root = outer.path().join(rel_root);
+  setup_repo(&repo_root);
+  write_stub_quint_at(&repo_root.join("node_modules/.bin/quint"));
+
+  let gen_out = xtask_cli()
+    .current_dir(outer.path())
+    .env_remove("QUINT_BIN")
+    .args(["itf-cache", "generate", "--root", rel_root, "--all"])
+    .output()
+    .expect("run generate with relative root");
+  assert!(
+    gen_out.status.success(),
+    "generate with relative --root failed:\nstdout={}\nstderr={}",
+    String::from_utf8_lossy(&gen_out.stdout),
+    String::from_utf8_lossy(&gen_out.stderr)
+  );
+
+  let verify_out = xtask_cli()
+    .current_dir(outer.path())
+    .args(["itf-cache", "verify", "--root", rel_root])
+    .output()
+    .expect("run verify with relative root");
+  assert!(
+    verify_out.status.success(),
+    "verify with relative --root failed:\nstdout={}\nstderr={}",
+    String::from_utf8_lossy(&verify_out.stdout),
+    String::from_utf8_lossy(&verify_out.stderr)
+  );
+}
+
+#[cfg(unix)]
+#[test]
+fn verify_require_full_coverage_enforces_one_to_one_mapping() {
+  let tmp = TempDir::new().expect("tempdir");
+  let root = tmp.path();
+  setup_repo(root);
+  let stub_quint = write_stub_quint(root);
+
+  let gen_out = xtask_cli()
+    .args(["itf-cache", "generate", "--root"])
+    .arg(root)
+    .arg("--quint-bin")
+    .arg(&stub_quint)
+    .arg("--all")
+    .output()
+    .expect("run generate");
+  assert!(gen_out.status.success(), "generate failed: {}", String::from_utf8_lossy(&gen_out.stderr));
+
+  // Missing `mbt-replays/` fails closed when `--require-full-coverage` is passed.
+  let unreadable = xtask_cli()
+    .args(["itf-cache", "verify", "--root"])
+    .arg(root)
+    .arg("--require-full-coverage")
+    .output()
+    .expect("run verify");
+  assert!(!unreadable.status.success(), "missing mbt-replays must fail closed");
+  assert!(String::from_utf8_lossy(&unreadable.stderr).contains("[UNREADABLE_REPLAYS]"));
+
+  // Exact 1:1 coverage passes.
+  write_file(
+    root,
+    "mbt-replays/demo.json",
+    &serde_json::to_string_pretty(&json!({
+      "spec": "crates/demo/specs/model.qnt",
+      "job": "quint"
+    }))
+    .expect("format replay"),
+  );
+  // Non-quint jobs do not affect `--job quint` 1:1 coverage.
+  write_file(
+    root,
+    "mbt-replays/check-only.json",
+    &serde_json::to_string_pretty(&json!({
+      "spec": "tools/xtask/specs/other.qnt",
+      "job": "check"
+    }))
+    .expect("format check replay"),
+  );
+  let covered = xtask_cli()
+    .args(["itf-cache", "verify", "--root"])
+    .arg(root)
+    .arg("--require-full-coverage")
+    .output()
+    .expect("run verify");
+  assert!(
+    covered.status.success(),
+    "exact 1:1 coverage must pass:\nstderr={}",
+    String::from_utf8_lossy(&covered.stderr)
+  );
+  assert!(String::from_utf8_lossy(&covered.stdout).contains("1:1 coverage 1 target(s)"));
+
+  // Adding an uncovered `job: quint` replay fails closed with `[UNCOVERED_TARGET]`.
+  write_file(
+    root,
+    "mbt-replays/uncovered.json",
+    &serde_json::to_string_pretty(&json!({
+      "spec": "crates/demo/specs/uncovered.qnt",
+      "job": "quint"
+    }))
+    .expect("format uncovered replay"),
+  );
+  let uncovered = xtask_cli()
+    .args(["itf-cache", "verify", "--root"])
+    .arg(root)
+    .arg("--require-full-coverage")
+    .output()
+    .expect("run verify");
+  assert!(!uncovered.status.success(), "uncovered target must fail closed");
+  assert!(String::from_utf8_lossy(&uncovered.stderr).contains("[UNCOVERED_TARGET] `crates/demo/specs/uncovered.qnt`"));
+
+  // Removing `demo.json` makes both `demo/init` and `demo/single` orphaned entries.
+  fs::remove_file(root.join("mbt-replays/demo.json")).expect("remove demo.json");
+  let orphaned = xtask_cli()
+    .args(["itf-cache", "verify", "--root"])
+    .arg(root)
+    .arg("--require-full-coverage")
+    .output()
+    .expect("run verify");
+  assert!(!orphaned.status.success(), "orphaned entries must fail closed");
+  let stderr = String::from_utf8_lossy(&orphaned.stderr);
+  assert!(stderr.contains("[ORPHANED_ENTRY] `demo/init`"), "{stderr}");
+  assert!(stderr.contains("[ORPHANED_ENTRY] `demo/single`"), "{stderr}");
+}
+
 #[test]
 fn verify_rejects_traversal_paths_before_touching_filesystem() {
   let outer = TempDir::new().expect("outer tempdir");
@@ -228,7 +384,10 @@ fn verify_rejects_traversal_paths_before_touching_filesystem() {
   assert!(!output.status.success(), "traversal paths must fail verify");
   let stderr = String::from_utf8_lossy(&output.stderr);
   assert!(stderr.contains("[INVALID_ENTRY] escape/both: `spec` must be a safe repo-relative `.qnt` path"), "{stderr}");
-  assert!(stderr.contains("[INVALID_ENTRY] escape/both: `trace` must be a safe repo-relative `.json` path"), "{stderr}");
+  assert!(
+    stderr.contains("[INVALID_ENTRY] escape/both: `trace` must be a safe repo-relative `.json` path"),
+    "{stderr}"
+  );
   assert!(!stderr.contains("[QNT_DRIFT]"), "must reject before reading outside files: {stderr}");
   assert!(!stderr.contains("[TRACE_TAMPER]"), "must reject before reading outside files: {stderr}");
 }
