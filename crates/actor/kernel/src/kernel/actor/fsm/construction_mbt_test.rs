@@ -522,7 +522,8 @@ fn fsm_construction_rejects_each_mutant() {
   ]);
 }
 
-const FAILED_INITIALIZE_TIMERS: &str = "../../crates/actor/bundle/specs/interface/fsm_failed_initialize_timers_contract.qnt";
+const FAILED_INITIALIZE_TIMERS: &str =
+  "../../crates/actor/bundle/specs/interface/fsm_failed_initialize_timers_contract.qnt";
 
 /// What the replay of `fsm_failed_initialize_timers.qnt` compares.
 #[derive(Debug, PartialEq, Eq, Deserialize)]

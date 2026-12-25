@@ -158,7 +158,8 @@ fn workspace_root_from(manifest_dir: &path::Path) -> path::PathBuf {
 }
 
 fn design_spec() -> path::PathBuf {
-  workspace_root_from(path::Path::new(env!("CARGO_MANIFEST_DIR"))).join("crates/actor/kernel/specs/impl/child_order_impl.qnt")
+  workspace_root_from(path::Path::new(env!("CARGO_MANIFEST_DIR")))
+    .join("crates/actor/kernel/specs/impl/child_order_impl.qnt")
 }
 
 // The model's whole trace: both permitted at round 1, then a refused first

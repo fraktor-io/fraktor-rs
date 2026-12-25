@@ -284,8 +284,13 @@ impl Driver for Replay<MergeStage> {
   }
 }
 
-const WALKS: Walks =
-  Walks { path: "specs/interface/merge_hub_contract.qnt", spec: "merge_hub_contract", broken: None, count: 1_000, steps: 20 };
+const WALKS: Walks = Walks {
+  path: "specs/interface/merge_hub_contract.qnt",
+  spec: "merge_hub_contract",
+  broken: None,
+  count: 1_000,
+  steps: 20,
+};
 
 fn replay(walks: Walks) -> Outcome<Seen> {
   if is_cache_mode() {
