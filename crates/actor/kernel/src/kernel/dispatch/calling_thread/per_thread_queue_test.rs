@@ -22,30 +22,41 @@ mod per_thread_queue_mbt_test;
 mod start_mbt_test;
 
 use alloc::{boxed::Box, string::String, sync::Arc as AllocArc, vec::Vec};
-use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use core::time::Duration;
-use std::sync::{mpsc, Barrier, Mutex as StdMutex};
-use std::thread::{self, ThreadId};
-use std::time::Instant;
+use core::{
+  sync::atomic::{AtomicBool, AtomicUsize, Ordering},
+  time::Duration,
+};
+use std::{
+  sync::{mpsc, Barrier, Mutex as StdMutex},
+  thread::{self, ThreadId},
+  time::Instant,
+};
 
 use fraktor_actor_port::sync::LockFactory;
 
 use super::CallingThreadQueue;
-use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::actor::actor_system::ActorSystem;
-use crate::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
-use crate::kernel::actor::setup::ActorSystemSetup;
-use crate::kernel::actor::supervision::ActorError;
-use crate::kernel::actor::{Actor, ActorContext, Props};
-use crate::kernel::dispatch::calling_thread::ManualTask;
-use crate::kernel::dispatch::mailbox::Mailbox;
-use crate::kernel::dispatch::message_queue::{
-  BoundedQueue, ClassifiedEnvelope, MessagePriority, MessageQueue, MessageQueueFactory, PriorityQueue, UnboundedQueue,
+use crate::kernel::{
+  actor::{
+    actor_ref::ActorRef,
+    actor_system::ActorSystem,
+    dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics},
+    setup::ActorSystemSetup,
+    supervision::ActorError,
+    Actor, ActorContext, Props,
+  },
+  dispatch::{
+    calling_thread::ManualTask,
+    mailbox::Mailbox,
+    message_queue::{
+      BoundedQueue, ClassifiedEnvelope, MessagePriority, MessageQueue, MessageQueueFactory, PriorityQueue,
+      UnboundedQueue,
+    },
+    DispatcherConfig, DispatcherKind, Dispatchers, SystemMessage,
+  },
+  message::{Envelope, Message},
+  sync::{Arc, SpinLockFactory},
+  tests::{dilated, ChannelBoundary},
 };
-use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers, SystemMessage};
-use crate::kernel::message::{Envelope, Message};
-use crate::kernel::sync::{Arc, SpinLockFactory};
-use crate::kernel::tests::{dilated, ChannelBoundary};
 
 const CALLING_ID: &str = "calling-thread-dispatcher";
 
@@ -1152,13 +1163,23 @@ fn deferred_admitted_system_send_does_not_deadlock_with_queued_resume() {
 /// `:279-306`, #2908).
 #[test]
 fn send_during_start_after_gather_preserves_sender_fifo_order() {
-  use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
-  use crate::kernel::actor::actor_ref::next_actor_ref;
-  use crate::kernel::dispatch::calling_thread::ManualExecutor;
-  use crate::kernel::dispatch::mailbox::{MailboxCell, Next};
-  use crate::kernel::dispatch::RunLimits;
-  use crate::kernel::executor::NoOpBoundary;
+  use alloc::vec;
+
   use fraktor_actor_kernel_domain::actor::Address;
+  use fraktor_actor_port::execution_context_id;
+
+  use crate::kernel::{
+    actor::{
+      actor_path::{ActorPath, RootActorPath},
+      actor_ref::next_actor_ref,
+    },
+    dispatch::{
+      calling_thread::{CallingThreadRunner, ManualExecutor},
+      mailbox::{MailboxCell, MailboxRun, Next, RunOutcome},
+      RunLimits,
+    },
+    executor::NoOpBoundary,
+  };
 
   struct HoldAfterGatherQueue {
     inner: CallingThreadQueue,
@@ -1170,18 +1191,23 @@ fn send_during_start_after_gather_preserves_sender_fifo_order() {
     fn classify(&self, envelope: Envelope) -> ClassifiedEnvelope {
       self.inner.classify(envelope)
     }
+
     fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
       self.inner.enqueue_classified(envelope)
     }
+
     fn dequeue(&self) -> Option<Envelope> {
       self.inner.dequeue()
     }
+
     fn has_messages(&self) -> bool {
       self.inner.has_messages()
     }
+
     fn has_own_messages(&self) -> bool {
       self.inner.has_own_messages()
     }
+
     fn gather_other_threads(&self) {
       self.inner.gather_other_threads();
       if let Some(tx) = self.gathered.lock().unwrap().take() {
@@ -1194,27 +1220,35 @@ fn send_during_start_after_gather_preserves_sender_fifo_order() {
         thread::sleep(dilated(Duration::from_millis(30)));
       }
     }
+
     fn calling_context_key(&self) -> usize {
       self.inner.calling_context_key()
     }
+
     fn is_calling_context_admitted(&self, context: usize) -> bool {
       self.inner.is_calling_context_admitted(context)
     }
+
     fn enter_calling_admission(&self, context: usize) {
       self.inner.enter_calling_admission(context);
     }
+
     fn leave_calling_admission(&self, context: usize) {
       self.inner.leave_calling_admission(context);
     }
+
     fn number_of_messages(&self) -> usize {
       self.inner.number_of_messages()
     }
+
     fn drain(&self) -> Vec<Envelope> {
       self.inner.drain()
     }
+
     fn closes_on_drain(&self) -> bool {
       self.inner.closes_on_drain()
     }
+
     fn enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>> {
       self.inner.enqueue_first(envelopes)
     }
@@ -1238,32 +1272,26 @@ fn send_during_start_after_gather_preserves_sender_fifo_order() {
 
   let handled = AllocArc::new(StdMutex::new(Vec::new()));
   let executor: Arc<ManualExecutor<RecordingCell>> = Arc::new(ManualExecutor::new(1, None, &SpinLockFactory));
-  let ctx_key = Arc::new(|| fraktor_actor_port::execution_context_id().unwrap_or(0));
+  let ctx_key = Arc::new(|| execution_context_id().unwrap_or(0));
   let ctx_key_runner = Arc::clone(&ctx_key);
-  executor.install_calling_thread(crate::kernel::dispatch::calling_thread::CallingThreadRunner::new(
-    move |run: crate::kernel::dispatch::mailbox::MailboxRun<RecordingCell>| {
-      let mailbox = Arc::clone(run.mailbox());
-      let key = (ctx_key_runner)();
-      while !mailbox.ctd_lock.try_acquire(key) {
-        mailbox.ctd_lock.wait_for_release(key);
-      }
-      let mut current = run;
-      loop {
-        match current.run(&mut (), None).outcome {
-          | crate::kernel::dispatch::mailbox::RunOutcome::Again(next) => current = next,
-          | crate::kernel::dispatch::mailbox::RunOutcome::Idle => break,
-        }
-      }
-      mailbox.ctd_lock.release(key);
-      None
-    },
-  ));
+  executor.install_calling_thread(CallingThreadRunner::new(move |run: MailboxRun<RecordingCell>| {
+    let mailbox = Arc::clone(run.mailbox());
+    let key = (ctx_key_runner)();
+    while !mailbox.ctd_lock.try_acquire(key) {
+      mailbox.ctd_lock.wait_for_release(key);
+    }
+    let mut current = run;
+    while let RunOutcome::Again(next) = current.run(&mut (), None).outcome {
+      current = next;
+    }
+    mailbox.ctd_lock.release(key);
+    None
+  }));
 
   let (gathered_tx, gathered_rx) = mpsc::channel();
   let (sender_ready_tx, sender_ready_rx) = mpsc::channel();
-  let make_unbounded = || -> Arc<dyn MessageQueue> {
-    Arc::from(Box::new(UnboundedQueue::new(&SpinLockFactory)) as Box<dyn MessageQueue>)
-  };
+  let make_unbounded =
+    || -> Arc<dyn MessageQueue> { Arc::from(Box::new(UnboundedQueue::new(&SpinLockFactory)) as Box<dyn MessageQueue>) };
   let inner_queue = CallingThreadQueue::with_initial(
     make_unbounded(),
     Box::new(make_unbounded),
@@ -1277,9 +1305,8 @@ fn send_during_start_after_gather_preserves_sender_fifo_order() {
   });
 
   let limits = RunLimits::calling_thread();
-  let mailbox = Arc::new(
-    Mailbox::for_actor(queue, limits, Arc::downgrade(&executor), Arc::new(|_| {})).with_deferred_start(true),
-  );
+  let mailbox =
+    Arc::new(Mailbox::for_actor(queue, limits, Arc::downgrade(&executor), Arc::new(|_| {})).with_deferred_start(true));
   mailbox.put_back_cell(Box::new(RecordingCell { handled: AllocArc::clone(&handled) }));
 
   let root = RootActorPath::new(Address::new("fraktor", "ctd-start-order"));
@@ -1287,7 +1314,7 @@ fn send_during_start_after_gather_preserves_sender_fifo_order() {
 
   let (m1_sent_tx, m1_sent_rx) = mpsc::channel();
   let mailbox_t = Arc::clone(&mailbox);
-  let actor_t = actor.clone();
+  let actor_t = actor;
   let sender_thread = thread::spawn(move || {
     let m1 = Envelope::new(actor_t.clone(), Message::new("M1"), actor_t.clone());
     assert!(Mailbox::send(&mailbox_t, m1).is_ok());
@@ -1304,5 +1331,5 @@ fn send_during_start_after_gather_preserves_sender_fifo_order() {
   assert!(Mailbox::point_and_enqueue_create(&mailbox));
   sender_thread.join().unwrap();
 
-  assert_eq!(*handled.lock().unwrap(), alloc::vec!["M1", "M2"], "M1 must be handled before M2 in every interleaving");
+  assert_eq!(*handled.lock().unwrap(), vec!["M1", "M2"], "M1 must be handled before M2 in every interleaving");
 }

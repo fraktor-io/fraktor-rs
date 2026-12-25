@@ -17,29 +17,44 @@
 //! Real-path `quint-connect` MBT replay of
 //! `crates/actor/kernel/specs/impl/calling_thread_start_order_impl.qnt` (#2908).
 
-use alloc::{boxed::Box, string::String, sync::Arc as AllocArc, vec::Vec};
-use core::time::Duration;
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::sync::{mpsc, Mutex as StdMutex};
-use std::thread::{self, JoinHandle};
+use alloc::{boxed::Box, format, string::String, sync::Arc as AllocArc, vec::Vec};
+use core::{
+  fmt::{self, Debug, Formatter},
+  result::Result as CoreResult,
+  time::Duration,
+};
+use std::{
+  cell::RefCell,
+  rc::Rc,
+  sync::{mpsc, Mutex as StdMutex},
+  thread::{self, JoinHandle},
+};
 
 use fraktor_actor_kernel_domain::actor::Address;
-use quint_connect::runner::{run_test, Config, RunConfig};
-use quint_connect::{Config as DriverConfig, Driver, Result, State, Step};
-use serde::Deserialize;
+use fraktor_actor_port::execution_context_id;
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Config as DriverConfig, Driver, Result, State, Step,
+};
+use serde::{Deserialize, Deserializer};
 
 use super::CallingThreadQueue;
-use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
-use crate::kernel::actor::actor_ref::{next_actor_ref, ActorRef};
-use crate::kernel::dispatch::calling_thread::{CallingThreadRunner, ManualExecutor};
-use crate::kernel::dispatch::mailbox::{Mailbox, MailboxCell, MailboxRun, Next, RunOutcome};
-use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, UnboundedQueue};
-use crate::kernel::dispatch::{RunLimits, SystemMessage};
-use crate::kernel::executor::NoOpBoundary;
-use crate::kernel::message::{Envelope, Message};
-use crate::kernel::sync::{Arc, SpinLockFactory};
-use crate::kernel::tests::dilated;
+use crate::kernel::{
+  actor::{
+    actor_path::{ActorPath, RootActorPath},
+    actor_ref::{next_actor_ref, ActorRef},
+  },
+  dispatch::{
+    calling_thread::{CallingThreadRunner, ManualExecutor},
+    mailbox::{Mailbox, MailboxCell, MailboxRun, Next, RunOutcome},
+    message_queue::{ClassifiedEnvelope, MessageQueue, UnboundedQueue},
+    RunLimits, SystemMessage,
+  },
+  executor::NoOpBoundary,
+  message::{Envelope, Message},
+  sync::{Arc, SpinLockFactory},
+  tests::dilated,
+};
 
 const SPEC: &str = "../../crates/actor/kernel/specs/impl/calling_thread_start_order_impl.qnt";
 const MAIN: &str = "calling_thread_start_order_impl";
@@ -83,18 +98,23 @@ impl MessageQueue for GateQueue {
   fn classify(&self, envelope: Envelope) -> ClassifiedEnvelope {
     self.inner.classify(envelope)
   }
-  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> core::result::Result<(), Envelope> {
+
+  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> CoreResult<(), Envelope> {
     self.inner.enqueue_classified(envelope)
   }
+
   fn dequeue(&self) -> Option<Envelope> {
     self.inner.dequeue()
   }
+
   fn has_messages(&self) -> bool {
     self.inner.has_messages()
   }
+
   fn has_own_messages(&self) -> bool {
     self.inner.has_own_messages()
   }
+
   fn gather_other_threads(&self) {
     self.inner.gather_other_threads();
     if let Some(tx) = self.gathered.lock().unwrap().take() {
@@ -104,28 +124,36 @@ impl MessageQueue for GateQueue {
       let _ = rx.recv_timeout(dilated(Duration::from_secs(5)));
     }
   }
+
   fn calling_context_key(&self) -> usize {
     self.inner.calling_context_key()
   }
+
   fn is_calling_context_admitted(&self, context: usize) -> bool {
     self.inner.is_calling_context_admitted(context)
   }
+
   fn enter_calling_admission(&self, context: usize) {
     self.inner.enter_calling_admission(context);
   }
+
   fn leave_calling_admission(&self, context: usize) {
     self.inner.leave_calling_admission(context);
   }
+
   fn number_of_messages(&self) -> usize {
     self.inner.number_of_messages()
   }
+
   fn drain(&self) -> Vec<Envelope> {
     self.inner.drain()
   }
+
   fn closes_on_drain(&self) -> bool {
     self.inner.closes_on_drain()
   }
-  fn enqueue_first(&self, envelopes: Vec<Envelope>) -> core::result::Result<(), Vec<Envelope>> {
+
+  fn enqueue_first(&self, envelopes: Vec<Envelope>) -> CoreResult<(), Vec<Envelope>> {
     self.inner.enqueue_first(envelopes)
   }
 }
@@ -165,7 +193,7 @@ impl RealStart {
   fn new() -> Self {
     let handled = AllocArc::new(StdMutex::new(Vec::new()));
     let executor: Arc<ManualExecutor<RecordingCell>> = Arc::new(ManualExecutor::new(1, None, &SpinLockFactory));
-    let ctx_key = Arc::new(|| fraktor_actor_port::execution_context_id().unwrap_or(0));
+    let ctx_key = Arc::new(|| execution_context_id().unwrap_or(0));
     let ctx_key_runner = Arc::clone(&ctx_key);
     executor.install_calling_thread(CallingThreadRunner::new(move |run: MailboxRun<RecordingCell>| {
       let mailbox = Arc::clone(run.mailbox());
@@ -174,11 +202,8 @@ impl RealStart {
         mailbox.ctd_lock.wait_for_release(key);
       }
       let mut current = run;
-      loop {
-        match current.run(&mut (), None).outcome {
-          | RunOutcome::Again(next) => current = next,
-          | RunOutcome::Idle => break,
-        }
+      while let RunOutcome::Again(next) = current.run(&mut (), None).outcome {
+        current = next;
       }
       mailbox.ctd_lock.release(key);
       None
@@ -316,7 +341,7 @@ struct Compared {
 }
 
 impl<'de> Deserialize<'de> for Compared {
-  fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> core::result::Result<Self, D::Error> {
+  fn deserialize<D: Deserializer<'de>>(deserializer: D) -> CoreResult<Self, D::Error> {
     let frame = ModelFrame::deserialize(deserializer)?;
     Ok(Self { observed: frame.s, watch: None })
   }
@@ -339,8 +364,8 @@ impl PartialEq for Compared {
   }
 }
 
-impl core::fmt::Debug for Compared {
-  fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+impl Debug for Compared {
+  fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
     self.observed.fmt(f)
   }
 }
@@ -400,7 +425,7 @@ fn replay(init: &str) -> Watch {
   let driver = ReplayDriver::new();
   let watch = Rc::clone(&driver.watch);
   let config = Config {
-    test_name: alloc::format!("calling_thread_start {init}"),
+    test_name: format!("calling_thread_start {init}"),
     gen_config: RunConfig {
       spec: String::from(SPEC),
       main: Some(String::from(MAIN)),
