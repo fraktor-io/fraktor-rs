@@ -157,10 +157,11 @@ impl SharedTables {
     // fails (`initWithFailure`): a router head gets no routees and routes
     // nothing, so what is sent to it dies with it.
     let refused = |envelope: Envelope| {
-      let (_, message, sender) = envelope.into_parts();
-      self.route_undeliverable(message, sender, child.clone());
+      let (own, message, sender) = envelope.into_parts();
+      self.route_undeliverable(message, sender, own.unwrap_or_else(|| child.clone()));
     };
-    if let Some(failure) = mailbox.build_unstarted_queue(refused, || child.report_unless(false, mailbox)) {
+    let build = || mailbox.build_unstarted_queue(refused, || child.report_unless(false, mailbox));
+    if let Some(failure) = mailbox.refuse_late_on_unwind(child, build) {
       Self::hold_creation_failure(mailbox, Some(failure));
       if let Some(pool) = pool {
         pool.abandon();

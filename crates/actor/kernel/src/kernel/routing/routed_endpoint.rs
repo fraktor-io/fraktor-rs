@@ -279,7 +279,7 @@ impl RoutedEndpoint {
   fn send_started(&self, recipient: &ActorRef, message: Message, sender: ActorRef) -> Result<(), ActorError> {
     let mut to_route = None;
     recipient.catch_send(&self.head_mailbox, || {
-      let envelope = Envelope::without_recipient(message, sender);
+      let envelope = self.head_mailbox.addressed(Envelope::without_recipient(message, sender), recipient);
       let result = if Self::is_management_message(envelope.message()) {
         self.head_mailbox.observer.dispatch(recipient);
         Mailbox::send(&self.head_mailbox, envelope).map(|dispatched| (None, dispatched))
@@ -320,7 +320,7 @@ impl RoutedEndpoint {
     recipient.catch_send(&self.head_mailbox, || {
       let resize = Envelope::without_recipient(Message::new(Resize), recipient.clone());
       self.head_mailbox.observer.dispatch(recipient);
-      match Mailbox::send(&self.head_mailbox, resize) {
+      match Mailbox::send(&self.head_mailbox, self.head_mailbox.addressed(resize, recipient)) {
         | Ok(dispatched) => recipient.report_unless(dispatched, &self.head_mailbox),
         | Err(refused) => self.head_mailbox.route_refused_all(refused, recipient),
       }

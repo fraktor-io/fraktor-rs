@@ -26,8 +26,9 @@ use crate::kernel::message::message_value::Message;
 ///
 /// Mirrors `org.apache.pekko.dispatch.Envelope`, which holds the message and
 /// the sender: an envelope in a mailbox has no recipient, because the mailbox
-/// is the recipient. An envelope that crosses a shard boundary, or that a
-/// mailbox turned away, carries its recipient.
+/// is the recipient. An envelope that crosses a shard boundary, that a mailbox
+/// turned away, or that lies on the queue of a balancing team, carries its
+/// recipient.
 pub struct Envelope {
   recipient: Option<Box<ActorRef>>,
   message: Message,
@@ -47,6 +48,15 @@ impl Envelope {
   /// Returns the envelope addressed to `recipient`.
   pub(crate) fn with_recipient(self, recipient: ActorRef) -> Self {
     Self { recipient: Some(Box::new(recipient)), ..self }
+  }
+
+  /// Returns the envelope addressed to `recipient`, unless it names another
+  /// one already.
+  pub(crate) fn or_recipient(self, recipient: &ActorRef) -> Self {
+    if self.recipient.is_some() {
+      return self;
+    }
+    self.with_recipient(recipient.clone())
   }
 
   pub(crate) fn message(&self) -> &Message {

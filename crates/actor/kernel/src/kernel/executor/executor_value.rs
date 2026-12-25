@@ -3867,7 +3867,7 @@ impl SharedTables {
         let mut queued = false;
         self_ref.catch_send(mailbox, || {
           mailbox.observer.dispatch(&self_ref);
-          match mailbox.enqueue(envelope) {
+          match mailbox.enqueue(mailbox.addressed(envelope, &self_ref)) {
             | Ok(()) => queued = true,
             | Err(refused) => mailbox.route_refused_all(refused, &self_ref),
           }
@@ -4650,8 +4650,8 @@ impl SharedTables {
   /// the loop so envelopes behind it do not reach dead letters.
   fn publish_envelopes_to_dead_letters(&self, envelopes: impl IntoIterator<Item = Envelope>, recipient: &ActorRef) {
     for envelope in envelopes {
-      let (message, sender) = envelope.into_message();
-      self.publish_dead_letter(message, sender, recipient);
+      let (own, message, sender) = envelope.into_parts();
+      self.publish_dead_letter(message, sender, own.as_ref().unwrap_or(recipient));
     }
   }
 
@@ -4730,7 +4730,10 @@ impl SharedTables {
     count_refusals(&overflow);
     self.publish_envelopes_to_dead_letters(overflow, owner);
     let refused = match &mailbox {
-      | Some(mailbox) => Mailbox::send_first(mailbox, remaining).err().unwrap_or_default(),
+      | Some(mailbox) => {
+        let remaining = remaining.into_iter().map(|envelope| mailbox.addressed(envelope, owner)).collect();
+        mailbox.refuse_late_on_unwind(owner, || Mailbox::send_first(mailbox, remaining)).err().unwrap_or_default()
+      },
       | None => remaining,
     };
     count_refusals(&refused);
@@ -6972,7 +6975,7 @@ impl SharedTables {
       let mut queued = false;
       recipient.catch_send(&mailbox, || {
         mailbox.observer.dispatch(&recipient);
-        match mailbox.enqueue(Envelope::without_recipient(message, sender)) {
+        match mailbox.enqueue(mailbox.addressed(Envelope::without_recipient(message, sender), &recipient)) {
           | Ok(()) => queued = true,
           | Err(refused) => mailbox.route_refused_all(refused, &recipient),
         }
