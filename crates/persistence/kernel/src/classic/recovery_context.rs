@@ -166,6 +166,6 @@ impl<'a, 'ctx, B: PersistentActorBehavior> RecoveryContext<'a, 'ctx, B> {
 
   /// Restores delivery state from a `SnapshotOffer` (`AtLeastOnceDelivery.scala:371-377`).
   pub fn set_delivery_snapshot(&mut self, snapshot: DeliverySnapshot<ActorPath, Message>) {
-    self.runtime.set_delivery_snapshot(snapshot);
+    self.runtime.set_delivery_snapshot(self.actor_ctx, snapshot);
   }
 }

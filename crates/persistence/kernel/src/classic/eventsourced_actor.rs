@@ -31,8 +31,8 @@ use fraktor_persistence_domain::effector::EventsourcedMode;
 use fraktor_persistence_port::snapshot::SnapshotSelection;
 
 use super::{
-  pending_handler_invocation::PersistCallback,
-  runtime_state::{DrainInternalStash, RecoveryTick, RedeliveryTickMessage, RuntimeState},
+  pending_handler_invocation::{PendingHandlerInvocation, PersistCallback},
+  runtime_state::{InternalUnstashed, RecoveryTick, RedeliveryTickMessage, RuntimeState},
   CommandContext, PersistentActorBehavior, RecoveryContext, RecoveryEvent,
 };
 use crate::{
@@ -59,6 +59,37 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
       let runtime = RuntimeState::new(&behavior);
       Self { behavior, runtime }
     })
+  }
+
+  fn initialize_plugins(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    if self.runtime.persistence_id.trim().is_empty() {
+      return Err(
+        IllegalArgumentException::new(format!(
+          "persistenceId cannot be empty for PersistentActor [{}]",
+          context.self_ref()
+        ))
+        .into(),
+      );
+    }
+    let system = context.system();
+    let persistence = Persistence::get(&system).map_err(|err| IllegalStateException::new(err.to_string()))?;
+    let journal_id = self.behavior.journal_plugin_id();
+    let snapshot_id = self.behavior.snapshot_plugin_id();
+    let journal = persistence.journal_for(journal_id).map_err(|err| IllegalStateException::new(err.to_string()))?;
+    let snapshot_store =
+      persistence.snapshot_store_for(snapshot_id).map_err(|err| IllegalStateException::new(err.to_string()))?;
+    let journal_settings =
+      persistence.journal_settings_for(journal_id).map_err(|err| IllegalStateException::new(err.to_string()))?;
+    let snapshot_settings = persistence
+      .snapshot_store_settings_for(snapshot_id)
+      .map_err(|err| IllegalStateException::new(err.to_string()))?;
+    self.runtime.journal = Some(journal);
+    self.runtime.snapshot_store = Some(snapshot_store);
+    self.runtime.recovery_permitter = Some(persistence.recovery_permitter());
+    self.runtime.recovery_event_timeout = journal_settings.recovery_event_timeout();
+    self.runtime.snapshot_is_optional = snapshot_settings.snapshot_is_optional();
+    self.request_recovery_permit(context);
+    Ok(())
   }
 
   fn request_recovery_permit(&mut self, context: &ActorContext<'_>) {
@@ -232,7 +263,7 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
     self.runtime.flush_batch(context);
     self.runtime.mode = EventsourcedMode::next_processing_mode(self.runtime.pending_stashing_persist_invocations);
     if self.runtime.mode == EventsourcedMode::ProcessingCommands {
-      self.runtime.schedule_drain_internal_stash(context);
+      self.runtime.unstash_one_internal(context);
     }
   }
 
@@ -276,6 +307,7 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
           return Ok(());
         }
         self.runtime.update_last_sequence_nr(message.sequence_nr);
+        drop(self.pop_front_invocation());
         self.on_write_message_complete(context, false);
         self.behavior.on_persist_rejected(&cause, &message.payload, message.sequence_nr);
         Ok(())
@@ -284,6 +316,7 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
         if actor_instance_id != self.runtime.instance_id {
           return Ok(());
         }
+        drop(self.pop_front_invocation());
         self.on_write_message_complete(context, false);
         self.behavior.on_persist_failure(&cause, &message.payload, message.sequence_nr);
         self.runtime.mode = EventsourcedMode::Stopped;
@@ -315,11 +348,19 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
     }
   }
 
+  fn pop_front_invocation(&mut self) -> Option<PendingHandlerInvocation<B>> {
+    let invocation = self.runtime.pending_invocations.pop_front()?;
+    if invocation.is_stashing() {
+      self.runtime.pending_stashing_persist_invocations =
+        EventsourcedMode::on_stashing_complete(self.runtime.pending_stashing_persist_invocations);
+    }
+    Some(invocation)
+  }
+
   fn invoke_front_handler(&mut self, context: &mut ActorContext<'_>, payload: Message) -> Result<(), ActorError> {
-    let Some(invocation) = self.runtime.pending_invocations.pop_front() else {
+    let Some(invocation) = self.pop_front_invocation() else {
       return Ok(());
     };
-    let was_stashing = invocation.is_stashing();
     let handler = invocation.into_handler();
     let (res, defers) = {
       let mut cctx = CommandContext::new(context, &mut self.runtime);
@@ -327,10 +368,6 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
       let defers = mem::take(&mut cctx.immediate_defers);
       (res, defers)
     };
-    if was_stashing {
-      self.runtime.pending_stashing_persist_invocations =
-        EventsourcedMode::on_stashing_complete(self.runtime.pending_stashing_persist_invocations);
-    }
     if res.is_ok() {
       self.run_immediate_defers(context, defers)?;
     }
@@ -338,14 +375,14 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
   }
 
   fn on_write_message_complete(&mut self, context: &ActorContext<'_>, err: bool) {
-    if self.runtime.mode == EventsourcedMode::PersistingEvents {
+    if self.runtime.mode != EventsourcedMode::Stopped {
       self.runtime.mode = EventsourcedMode::next_processing_mode(self.runtime.pending_stashing_persist_invocations);
     }
     if self.runtime.mode == EventsourcedMode::ProcessingCommands {
       if err {
         self.runtime.unstash_all_internal_to_mailbox(context);
       } else {
-        self.runtime.schedule_drain_internal_stash(context);
+        self.runtime.unstash_one_internal(context);
       }
     }
   }
@@ -364,7 +401,7 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
       if final_res.is_err() {
         self.runtime.unstash_all_internal_to_mailbox(context);
       } else {
-        self.runtime.schedule_drain_internal_stash(context);
+        self.runtime.unstash_one_internal(context);
       }
     }
     final_res
@@ -373,33 +410,7 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
 
 impl<B: PersistentActorBehavior> Actor for EventsourcedActor<B> {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    if self.runtime.persistence_id.trim().is_empty() {
-      return Err(
-        IllegalArgumentException::new(format!(
-          "persistenceId cannot be empty for PersistentActor [{}]",
-          context.self_ref()
-        ))
-        .into(),
-      );
-    }
-    let system = context.system();
-    let persistence = Persistence::get(&system).map_err(|err| IllegalStateException::new(err.to_string()))?;
-    let journal_id = self.behavior.journal_plugin_id();
-    let snapshot_id = self.behavior.snapshot_plugin_id();
-    let journal = persistence.journal_for(journal_id).map_err(|err| IllegalStateException::new(err.to_string()))?;
-    let snapshot_store =
-      persistence.snapshot_store_for(snapshot_id).map_err(|err| IllegalStateException::new(err.to_string()))?;
-    let journal_settings =
-      persistence.journal_settings_for(journal_id).map_err(|err| IllegalStateException::new(err.to_string()))?;
-    let snapshot_settings = persistence
-      .snapshot_store_settings_for(snapshot_id)
-      .map_err(|err| IllegalStateException::new(err.to_string()))?;
-    self.runtime.journal = Some(journal);
-    self.runtime.snapshot_store = Some(snapshot_store);
-    self.runtime.recovery_permitter = Some(persistence.recovery_permitter());
-    self.runtime.recovery_event_timeout = journal_settings.recovery_event_timeout();
-    self.runtime.snapshot_is_optional = snapshot_settings.snapshot_is_optional();
-    self.request_recovery_permit(context);
+    self.initialize_plugins(context)?;
     self.behavior.pre_start(context)
   }
 
@@ -415,14 +426,17 @@ impl<B: PersistentActorBehavior> Actor for EventsourcedActor<B> {
       }
       return Ok(());
     }
-    if message.is::<DrainInternalStash>() {
-      if self.runtime.mode == EventsourcedMode::ProcessingCommands {
-        if let Some((stashed_msg, _sender)) = self.runtime.internal_stash.pop_front() {
-          return self.dispatch_command(context, stashed_msg);
-        }
-      }
+    if message.is::<WriteResponse>() && self.runtime.mode.recovery_running() {
+      // Stale journal write reply from a previous incarnation; never stash as a user command.
       return Ok(());
     }
+    let (from_internal_stash, message) = match message.downcast_ref::<InternalUnstashed>() {
+      | Some(wrapped) => {
+        self.runtime.internal_unstash_in_flight = false;
+        (true, wrapped.0.clone())
+      },
+      | None => (false, message),
+    };
     match self.runtime.mode {
       | EventsourcedMode::WaitingRecoveryPermit => {
         if message.is::<RecoveryPermitGranted>() {
@@ -488,10 +502,10 @@ impl<B: PersistentActorBehavior> Actor for EventsourcedActor<B> {
           self.handle_write_response(context, write_resp)
         } else if message.is::<RecoveryTick>() {
           Ok(())
-        } else if !self.runtime.internal_stash.is_empty() {
-          self.runtime.stash_internally(context, message)?;
-          self.runtime.schedule_drain_internal_stash(context);
-          Ok(())
+        } else if !from_internal_stash
+          && (self.runtime.internal_unstash_in_flight || !self.runtime.internal_stash.is_empty())
+        {
+          self.runtime.stash_internally(context, message)
         } else {
           self.dispatch_command(context, message)
         }
@@ -521,12 +535,17 @@ impl<B: PersistentActorBehavior> Actor for EventsourcedActor<B> {
     self.runtime.unstash_all_internal_to_mailbox(context);
     context.unstash_all();
     self.runtime.flush_journal_batch(context);
-    self.behavior.pre_restart(context, reason, message)
+    for child in context.children() {
+      context.unwatch(&child);
+      context.stop(&child);
+    }
+    self.behavior.pre_restart(context, reason, message)?;
+    self.behavior.post_stop(context)
   }
 
   fn post_restart(&mut self, context: &mut ActorContext<'_>, reason: &FailureCause) -> Result<(), ActorError> {
     self.runtime.reset_for_restart(&self.behavior);
-    self.request_recovery_permit(context);
+    self.initialize_plugins(context)?;
     self.behavior.post_restart(context, reason)
   }
 

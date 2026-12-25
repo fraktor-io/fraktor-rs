@@ -214,7 +214,8 @@ enum TestCmd {
 struct ClassicMbtBehavior {
   obs: Arc<Mutex<Obs>>,
   sink_path: ActorPath,
-  unstashing: bool,
+  stashed_count: usize,
+  unstash_remaining: usize,
 }
 
 impl PersistentActorBehavior for ClassicMbtBehavior {
@@ -287,14 +288,17 @@ impl PersistentActorBehavior for ClassicMbtBehavior {
           self.obs.lock().expect("obs").unconfirmed = ctx.number_of_unconfirmed() as i64;
         },
         | TestCmd::UserStash(tag) => {
-          if self.unstashing {
+          if self.unstash_remaining > 0 {
+            self.unstash_remaining -= 1;
             self.obs.lock().expect("obs").user_unstashed.push(tag);
           } else {
+            self.stashed_count += 1;
             ctx.stash();
           }
         },
         | TestCmd::UserUnstashAll => {
-          self.unstashing = true;
+          self.unstash_remaining += self.stashed_count;
+          self.stashed_count = 0;
           ctx.unstash_all();
         },
       }
@@ -339,7 +343,8 @@ impl ClassicWorld {
     let actor = system.actor_of(EventsourcedActor::props(move || ClassicMbtBehavior {
       obs: Arc::clone(&obs_clone),
       sink_path: sink_path.clone(),
-      unstashing: false,
+      stashed_count: 0,
+      unstash_remaining: 0,
     }));
     system.run_until_idle();
     Self { system, actor, obs }
