@@ -36,6 +36,7 @@ use fraktor_persistence_port::{
 };
 
 pub mod adapter;
+pub mod classic;
 pub mod delivery;
 pub mod durable_state;
 pub mod extension;

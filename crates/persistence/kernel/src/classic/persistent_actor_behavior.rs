@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! User behavior trait for a classic persistent actor (`PersistentActor`, `Eventsourced.scala`).
+
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    supervision::{ActorError, FailureCause},
+    ActorContext,
+  },
+  message::Message,
+};
+use fraktor_persistence_domain::event_sourcing::Recovery;
+
+use super::{AtLeastOnceDeliveryConfig, CommandContext, InternalStashOverflowStrategy, RecoveryContext, RecoveryEvent};
+
+/// Classic persistent actor behavior hosted by [`EventsourcedActor`](super::EventsourcedActor).
+///
+/// Mirrors Apache Pekko's `PersistentActor` (`Eventsourced.scala:55-61,145-239,251-314`).
+pub trait PersistentActorBehavior: Send + 'static + Sized {
+  /// Unique identifier of this persistent entity. Must be non-empty.
+  fn persistence_id(&self) -> &str;
+
+  /// Journal plugin configuration path, or empty string for the system default journal.
+  fn journal_plugin_id(&self) -> &str {
+    ""
+  }
+
+  /// Snapshot store plugin configuration path, or empty string for the system default store.
+  fn snapshot_plugin_id(&self) -> &str {
+    ""
+  }
+
+  /// Snapshot selection and event replay bounds for recovery.
+  fn recovery(&self) -> Recovery {
+    Recovery::Default
+  }
+
+  /// Optional capacity bound for the internal stash (`None` means unbounded, matching classic
+  /// Pekko `reference.conf:696-700`).
+  fn internal_stash_capacity(&self) -> Option<usize> {
+    None
+  }
+
+  /// Overflow strategy when the internal stash reaches [`Self::internal_stash_capacity`]
+  /// (`Eventsourced.scala:224-239`, `Persistence.scala:253-261`, `reference.conf:23`).
+  fn internal_stash_overflow_strategy(&self) -> InternalStashOverflowStrategy {
+    InternalStashOverflowStrategy::ThrowOverflowException
+  }
+
+  /// Enables integrated at-least-once delivery when returning `Some(config)`
+  /// (`AtLeastOnceDelivery.scala`).
+  fn at_least_once_delivery_config(&self) -> Option<AtLeastOnceDeliveryConfig> {
+    None
+  }
+
+  /// Handles snapshot offers, replayed events, and `RecoveryCompleted` during recovery.
+  ///
+  /// # Errors
+  ///
+  /// Returning `Err` during snapshot/event replay triggers [`Self::on_recovery_failure`] and
+  /// stops the actor; returning `Err` on `RecoveryCompleted` fails initialization.
+  fn receive_recover(
+    &mut self,
+    ctx: &mut RecoveryContext<'_, '_, Self>,
+    event: RecoveryEvent,
+  ) -> Result<(), ActorError>;
+
+  /// Handles user commands, snapshot/deletion replies, and delivery warnings after recovery.
+  ///
+  /// # Errors
+  ///
+  /// Returning `Err` escalates to the actor's supervisor after flushing any queued event batch.
+  fn receive_command(&mut self, ctx: &mut CommandContext<'_, '_, Self>, message: Message) -> Result<(), ActorError>;
+
+  /// Invoked after event replay succeeds and before `RecoveryCompleted` (`Eventsourced.scala:145`).
+  fn on_replay_success(&mut self, _ctx: &mut CommandContext<'_, '_, Self>) {}
+
+  /// Invoked when recovery fails before the actor stops (`Eventsourced.scala:158-174`).
+  fn on_recovery_failure(&mut self, _cause: &ActorError, _event: Option<&Message>) {}
+
+  /// Invoked when a journal write fails before the actor stops (`Eventsourced.scala:191-199`).
+  fn on_persist_failure(&mut self, _cause: &ActorError, _event: &Message, _sequence_nr: u64) {}
+
+  /// Invoked when a journal rejects an event; the actor continues (`Eventsourced.scala:212-220`).
+  fn on_persist_rejected(&mut self, _cause: &ActorError, _event: &Message, _sequence_nr: u64) {}
+
+  /// Called at the end of actor start after requesting the recovery permit.
+  ///
+  /// # Errors
+  ///
+  /// Returning `Err` fails actor startup.
+  fn pre_start(&mut self, _ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  /// Called during restart after unstashing internal/user stashes and flushing the journal batch.
+  ///
+  /// # Errors
+  ///
+  /// Returning `Err` propagates to restart handling.
+  fn pre_restart(
+    &mut self,
+    _ctx: &mut ActorContext<'_>,
+    _reason: &FailureCause,
+    _message: Option<&Message>,
+  ) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  /// Called after restart once a new recovery permit has been requested.
+  ///
+  /// # Errors
+  ///
+  /// Returning `Err` propagates to restart handling.
+  fn post_restart(&mut self, _ctx: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  /// Called on stop after unstashing internal/user stashes and cancelling internal timers.
+  ///
+  /// # Errors
+  ///
+  /// Returning `Err` propagates to stop handling.
+  fn post_stop(&mut self, _ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
