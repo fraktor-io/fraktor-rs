@@ -188,6 +188,13 @@ impl DeadLettersShared {
     recipient: ActorRef,
     dead_letters: &ActorRef,
   ) {
+    // The mailbox of dead letters tells the dead letters handle a
+    // `DeadLetter`, whose selection the handle unwraps (`Mailboxes.scala:71`,
+    // `ActorRef.scala:705-714`).
+    if message.is::<ActorSelectionMessage>() {
+      self.special_handle_at_dead_letters(&message, sender, dead_letters);
+      return;
+    }
     match RejectedEnvelopeRoute::decide(self.payload_class(&message)) {
       | RejectedEnvelopeRoute::Drop => {},
       | RejectedEnvelopeRoute::WrapInPlainDeadLetter => {

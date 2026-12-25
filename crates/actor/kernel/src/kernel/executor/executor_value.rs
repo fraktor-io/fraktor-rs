@@ -1145,7 +1145,7 @@ impl SharedTables {
   /// not existing, an `Unwatch` is silent, and every other kind follows the
   /// dead letter rules.
   pub(super) fn route_closed_system_message(&self, message: SystemMessage, recipient: ActorRef) {
-    if let SystemMessage::Supervise { child } = &message {
+    if let SystemMessage::Supervise { child, .. } = &message {
       self.abort_unstarted_child(child);
     }
     let watch_involves_dead_letters = match &message {
@@ -1470,15 +1470,10 @@ impl SharedTables {
 
   /// Routes an envelope that the terminated system turned away or still held
   /// through the dead letter rules on this thread, as a mailbox that has
-  /// closed sends what it holds to dead letters. A selection resolves to an empty
-  /// reference, and anything else is a dead letter addressed to its recipient
-  /// (#2017).
+  /// closed sends what it holds to dead letters: each is a dead letter addressed
+  /// to its recipient (#2017).
   pub(crate) fn route_to_dead_letters(&self, envelope: Envelope) {
     let (recipient, message, sender) = envelope.into_parts();
-    if let Some(selection) = message.downcast_ref::<ActorSelectionMessage>() {
-      self.deliver_selection(selection.clone());
-      return;
-    }
     if let Some(recipient) = recipient {
       self.route_undeliverable(message, sender, recipient);
     }
@@ -2718,7 +2713,7 @@ impl SharedTables {
   /// `StashWhenWaitingForChildren`, so a suspended actor still takes them.
   fn should_stash(cell: &ActorCell, mailbox: &Mailbox<ActorCell>, message: &SystemMessage) -> bool {
     let set_aside_from = match message {
-      | SystemMessage::Failed(_) => 1,
+      | SystemMessage::Failed { .. } => 1,
       | SystemMessage::Suspend | SystemMessage::Resume { .. } | SystemMessage::Recreate { .. } => 2,
       | _ => return false,
     };
@@ -2732,9 +2727,9 @@ impl SharedTables {
       | SystemMessage::Suspend => self.fault_suspend(cell, mailbox),
       | SystemMessage::Resume { cause } => self.fault_resume(cell, mailbox, cause),
       | SystemMessage::Recreate { cause } => self.fault_recreate(cell, mailbox, cause),
-      | SystemMessage::Failed(failure) => self.handle_failed(cell, mailbox, *failure),
+      | SystemMessage::Failed { failure, uid } => self.handle_failed(cell, mailbox, *failure, uid),
       | SystemMessage::Terminate => self.handle_terminate(cell, mailbox),
-      | SystemMessage::Supervise { child } => self.handle_supervise(cell, mailbox, &child),
+      | SystemMessage::Supervise { child, .. } => self.handle_supervise(cell, mailbox, &child),
       | SystemMessage::Watch { watchee, watcher } => self.add_watcher(cell, mailbox, watchee, watcher),
       | SystemMessage::Unwatch { watchee, watcher } => self.rem_watcher(cell, watchee, watcher),
       | SystemMessage::DeathWatchNotification { actor, existence_confirmed, address_terminated } => {
@@ -2797,7 +2792,7 @@ impl SharedTables {
     // it now that the child has been unregistered so the parent publishes
     // `received Supervise from unregistered child ...` (`ActorCell.scala:712-727`, #2651).
     if parent.mailbox_endpoint().is_some() && !self.is_debug_lifecycle() && !parent.mailbox_is_closed() {
-      self.send_system(&parent, SystemMessage::Supervise { child: head.clone() });
+      self.send_system(&parent, SystemMessage::Supervise { child: head.clone(), is_async: true });
     }
     if let Some(mut cell) = drain.cell.take() {
       self.unwatch_watched_actors(&mut cell);
@@ -4620,6 +4615,15 @@ impl SharedTables {
       let outcome = Self::invoke_identify(cell, identify, &sender, self.failure_catcher());
       return Some((outcome, None, FailedMessage::new(sender, timer_msg.unwrap_or(message), self.next_delivery_id())));
     }
+    if let Some(selection) = message.downcast_ref::<ActorSelectionMessage>() {
+      if selection.elements().is_empty() {
+        let selected = selection.message().clone();
+        let kind = MessageKind::of(&selected);
+        return self.receive_message(cell, mailbox, selected, kind, sender);
+      }
+      let outcome = self.invoke_selection(cell, selection, &sender);
+      return Some((outcome, None, FailedMessage::new(sender, timer_msg.unwrap_or(message), self.next_delivery_id())));
+    }
     if message.is::<PoisonPill>() {
       mailbox.system_enqueue(SystemMessage::Terminate).ok();
     } else if message.is::<Kill>() {
@@ -4681,6 +4685,17 @@ impl SharedTables {
       escalation: false,
     };
     self.handle_invoke_failure(cell, mailbox, failure, &[]);
+  }
+
+  /// Resolves the rest of a selection that `cell` received
+  /// (`ActorCell.receiveSelection`, `ActorCell.scala:603-607`).
+  fn invoke_selection(&self, cell: &ActorCell, selection: &ActorSelectionMessage, sender: &ActorRef) -> HookOutcome {
+    let _frame = CellFrame::enter(cell.activity());
+    let anchored = self.anchored_selection(cell.self_ref(), Vec::new());
+    run_actor_hook(self.failure_catcher(), false, || {
+      anchored.resume(&self.tree, selection, sender.clone());
+      Ok(())
+    })
   }
 
   fn invoke_identify(
@@ -5130,18 +5145,10 @@ impl SharedTables {
     assert!(!self.is_terminated(), "{TERMINATED_MESSAGE}");
   }
 
-  /// Routes an unresolved selection envelope through the dead letter rules.
-  pub(crate) fn deliver_selection(&self, selection: ActorSelectionMessage) {
-    if selection.wildcard_fan_out() {
-      return;
-    }
-    let empty = self.empty_ref(selection.unresolved_path());
-    self.dead_letters_shared.route_unresolved(
-      selection.message().clone(),
-      selection.sender().clone(),
-      empty,
-      &self.dead_letters,
-    );
+  /// Routes `message`, whose selection named no actor at `path`, through the
+  /// dead letter rules.
+  pub(crate) fn route_unresolved_selection(&self, path: ActorPath, message: Message, sender: ActorRef) {
+    self.dead_letters_shared.route_unresolved(message, sender, self.empty_ref(path), &self.dead_letters);
   }
 
   /// Returns whether `target` is live (has not terminated), as Pekko's
@@ -5205,10 +5212,6 @@ impl SharedTables {
   }
 
   fn deliver(&self, recipient: ActorRef, message: Message, sender: ActorRef, budget: Option<Throughput>) -> bool {
-    if let Some(selection) = message.downcast_ref::<ActorSelectionMessage>() {
-      self.deliver_selection(selection.clone());
-      return true;
-    }
     // A recipient whose cell is out, because it is running a message on
     // this call stack, still takes the envelope into its open mailbox, as
     // Pekko's `Dispatcher.dispatch` enqueues without asking whether the
@@ -5292,7 +5295,7 @@ impl SharedTables {
     let handles_failed =
       |parent: &ActorRef| parent.mailbox_endpoint().is_some() || *parent == self.root_guardian_parent;
     if let Some(parent) = cell.parent().filter(handles_failed) {
-      self.send_system_message(&parent, SystemMessage::Failed(Box::new(failure)));
+      self.send_system_message(&parent, SystemMessage::failed(Box::new(failure)));
       if self.builtin_user_guardian() == Some(&parent) {
         if let Some(parent_mailbox) = self.mailbox_of(&parent) {
           self.manual.prioritize_run(&parent_mailbox);
@@ -5316,13 +5319,13 @@ impl SharedTables {
   /// (Pekko's `handleFailure`).
   ///
   /// A failure of a child that is no longer in the table, under the same
-  /// identifier and generation, is dropped. The decider runs under the
+  /// identifier, generation and `uid`, is dropped. The decider runs under the
   /// catcher. The chosen strategy controls whether the failure is logged.
   /// The directive is applied: a restart sends the child a
   /// `Recreate`, a stop sends it a `Terminate`, a resume sends it a `Resume`
   /// with the failure's cause, and a decider panic fails the parent in this
   /// run using the retained failure envelope.
-  fn handle_failed(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, failure: Failure) {
+  fn handle_failed(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, failure: Failure, uid: i32) {
     let self_ref = cell.self_ref();
     let failed_msg = Message::new(failure.clone());
     let message_type = failed_msg.payload_type_name();
@@ -5333,19 +5336,13 @@ impl SharedTables {
       message_type,
       is_child_failure: true,
     }));
-    if !self.is_child_in_table(&self_ref, &failure.child) {
+    if uid != failure.child.uid() || !self.is_child_in_table(&self_ref, &failure.child) {
       let existing_uid =
         self_ref.children_hub().and_then(|hub| hub.child(failure.child.path().name())).map(|child| child.uid());
       let text = match existing_uid {
-        | Some(uid) => {
+        | Some(existing) => {
           let cause = failure.message.as_deref().unwrap_or(failure.cause_name);
-          format!(
-            "dropping Failed({}) from old child {} (uid={} != {})",
-            cause,
-            failure.child,
-            uid,
-            failure.child.uid()
-          )
+          format!("dropping Failed({}) from old child {} (uid={} != {})", cause, failure.child, existing, uid)
         },
         | None => Self::format_dropped_failed(&failure),
       };

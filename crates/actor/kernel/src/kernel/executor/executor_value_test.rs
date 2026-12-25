@@ -5453,7 +5453,7 @@ mod stage4a {
     let failures: Vec<_> = trace
       .iter()
       .filter_map(|(target, message)| match message {
-        | SystemMessage::Failed(failure) if target == &parent && failure.child == child => {
+        | SystemMessage::Failed { failure, .. } if target == &parent && failure.child == child => {
           Some((failure.cause_name, failure.cause_type, failure.message.as_deref().unwrap_or_default()))
         },
         | _ => None,
@@ -5520,7 +5520,7 @@ mod stage4a {
     assert!(mailbox.is_suspended());
     assert_eq!(
       trace.iter().filter(|(target, message)| target == &parent && matches!(message,
-        SystemMessage::Failed(failure) if failure.child == child && failure.message.as_deref() == Some("ordinary failure after successful retry")
+        SystemMessage::Failed { failure, .. } if failure.child == child && failure.message.as_deref() == Some("ordinary failure after successful retry")
       )).count(),
       1,
       "fatal state does not suppress the subsequent failure notice"
@@ -5805,7 +5805,7 @@ mod stage4a {
     // While suspended in termination wait, Failed(c1) is stashed; a causeless
     // Resume lifts the suspend without clearing perpetrator, letting parent
     // invoke handle_failed(c1) while still terminating.
-    assert!(super::Mailbox::system_send(&parent_mailbox, SystemMessage::Failed(Box::new(child_failure))).is_ok());
+    assert!(super::Mailbox::system_send(&parent_mailbox, SystemMessage::failed(Box::new(child_failure))).is_ok());
     assert!(super::Mailbox::system_send(&parent_mailbox, SystemMessage::Resume { cause: None }).is_ok());
 
     let mut parent_failed_turn = Vec::new();
@@ -5840,7 +5840,7 @@ mod stage4a {
     let escalated: Vec<bool> = parent_failed_turn
       .iter()
       .filter_map(|(target, message)| match message {
-        | SystemMessage::Failed(failure) if target == &grandparent && failure.child == parent => {
+        | SystemMessage::Failed { failure, .. } if target == &grandparent && failure.child == parent => {
           Some(failure.escalation)
         },
         | _ => None,
@@ -6901,7 +6901,9 @@ mod stage4a {
       let failed: Vec<_> = child_turn
         .iter()
         .filter_map(|(target, message)| match message {
-          | SystemMessage::Failed(failure) if target == &parent && failure.child == x => Some(failure.cause_name),
+          | SystemMessage::Failed { failure, .. } if target == &parent && failure.child == x => {
+            Some(failure.cause_name)
+          },
           | _ => None,
         })
         .collect();
@@ -7298,7 +7300,7 @@ mod closed_mailbox_system_messages {
       | SystemMessage::Suspend => Kind::Suspend,
       | SystemMessage::Resume { .. } => Kind::Resume,
       | SystemMessage::Recreate { .. } => Kind::Recreate,
-      | SystemMessage::Failed(_) => Kind::Failed,
+      | SystemMessage::Failed { .. } => Kind::Failed,
       | SystemMessage::Terminate => Kind::Terminate,
       | SystemMessage::Supervise { .. } => Kind::Supervise,
       | SystemMessage::Watch { .. } => Kind::Watch,
@@ -7412,7 +7414,7 @@ mod closed_mailbox_system_messages {
     let seen = reports.lock().unwrap();
     assert_eq!(seen.len(), 1);
     let dead = seen[0].downcast_ref::<DeadLetter>().expect("a plain dead letter");
-    let Some(SystemMessage::Supervise { child: announced }) = dead.message().downcast_ref::<SystemMessage>() else {
+    let Some(SystemMessage::Supervise { child: announced, .. }) = dead.message().downcast_ref::<SystemMessage>() else {
       panic!("the dead letter should announce the child");
     };
     assert_eq!(announced, &child);
@@ -7926,7 +7928,7 @@ mod closed_mailbox_system_messages {
 
     executor.send_system(
       &actor,
-      SystemMessage::Failed(Box::new(Failure {
+      SystemMessage::failed(Box::new(Failure {
         child,
         kind: FailureKind::MessageHandling,
         cause_name: "RuntimeException",
@@ -7946,7 +7948,7 @@ mod closed_mailbox_system_messages {
         mailbox.with_cell(|cell| {
           let stash = cell.system_stash();
           assert_eq!(stash.len(), 1, "Failed must be stashed while suspended");
-          assert!(matches!(stash.front(), Some(SystemMessage::Failed(_))));
+          assert!(matches!(stash.front(), Some(SystemMessage::Failed { .. })));
         })
       })
       .expect("actor is alive");

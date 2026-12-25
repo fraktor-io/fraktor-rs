@@ -23,20 +23,25 @@
 #[cfg(feature = "blocking-api")]
 mod actor_not_found;
 mod actor_selection_impl;
+mod actor_selection_message;
 #[cfg(feature = "blocking-api")]
 mod resolve_one_error;
 #[cfg(feature = "blocking-api")]
 mod resolve_one_future;
+mod select_child_pattern;
+mod selection_path_element;
 
 use self::actor_selection_impl::ActorSelectionInner;
 use crate::kernel::sync::Arc;
 #[cfg(feature = "blocking-api")]
 pub use actor_not_found::ActorNotFound;
-pub(crate) use actor_selection_impl::ActorSelectionMessage;
+pub use actor_selection_message::ActorSelectionMessage;
 #[cfg(feature = "blocking-api")]
 pub use resolve_one_error::ResolveOneError;
 #[cfg(feature = "blocking-api")]
 pub use resolve_one_future::ResolveOneFuture;
+pub use select_child_pattern::SelectChildPattern;
+pub use selection_path_element::SelectionPathElement;
 
 /// An address that names its target by path.
 ///

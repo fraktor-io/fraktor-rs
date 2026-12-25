@@ -222,7 +222,7 @@ impl Scene {
       | Kind::Resume => SystemMessage::Resume { cause: None },
       | Kind::Recreate => SystemMessage::Recreate { cause: failure_of(&root) },
       | Kind::Terminate => SystemMessage::Terminate,
-      | Kind::Supervise => SystemMessage::Supervise { child: root },
+      | Kind::Supervise => SystemMessage::Supervise { child: root, is_async: true },
       | Kind::Watch => SystemMessage::Watch { watchee: walker, watcher: root },
       | Kind::Unwatch => SystemMessage::Unwatch { watchee: walker, watcher: root },
     };

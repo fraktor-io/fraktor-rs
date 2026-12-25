@@ -133,13 +133,7 @@ impl EmptyRefRoutingDriver {
     let carried = if sent.carriage == "direct" {
       payload
     } else {
-      Message::new(ActorSelectionMessage {
-        anchor_path: self.system.guardian().path(),
-        elements: Vec::new(),
-        message: payload,
-        sender: self.asker.clone(),
-        wildcard_fan_out: sent.carriage == "fannedOut",
-      })
+      Message::new(ActorSelectionMessage::new(payload, Vec::new(), sent.carriage == "fannedOut"))
     };
     Ok(if sent.in_dead_letter {
       Message::new(DeadLetter::from_message(carried, self.asker.clone(), self.system.dead_letters()))

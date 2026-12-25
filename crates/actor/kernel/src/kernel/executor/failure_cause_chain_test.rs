@@ -136,7 +136,7 @@ fn a_failure_without_a_message_keeps_none_apart_from_an_empty_message() {
   assert_eq!(SharedTables::failure_cause(&empty).message(), Some(""));
   assert_eq!(format!("{}", RestartCause::of(&none)), "u32");
   assert_eq!(format!("{}", RestartCause::of(&empty)), "u32: ");
-  let failed = format!("{}", SystemMessage::Failed(Box::new(none)));
+  let failed = format!("{}", SystemMessage::failed(Box::new(none)));
   assert!(failed.contains(",u32,"), "a failure without a message names its cause alone: {failed}");
 }
 

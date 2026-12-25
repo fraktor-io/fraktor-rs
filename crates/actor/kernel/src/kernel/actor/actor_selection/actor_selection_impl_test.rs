@@ -28,6 +28,8 @@ use core::hash::Hasher;
 use std::collections::hash_map::DefaultHasher;
 
 use super::ActorSelection;
+use super::ActorSelectionMessage;
+use super::SelectionPathElement;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
@@ -52,6 +54,7 @@ mod empty_ref_routing_mbt_test;
 mod forward_and_elements_mbt_test;
 #[cfg(feature = "test-support")]
 mod incarnation_mbt_test;
+mod received_selection_test;
 mod temp_container_mbt_test;
 
 use crate::kernel::actor::actor_ref::SystemRoute;
@@ -744,13 +747,12 @@ fn a_selection_from_an_ask_reply_address_completes_the_ask_with_the_selection_of
   generations.system.run_until_idle();
   let reply_address = generations.received.lock().pop().expect("the askee saw the reply address");
 
-  generations.send(&ActorSelection::from_path(reply_address.clone(), "x/y"), &askee);
+  generations.send(&ActorSelection::from_path(reply_address, "x/y"), &askee);
 
   let reply = answer.try_await_result(Duration::ZERO).expect("the selection completed the ask");
-  let selection = reply.downcast_ref::<super::ActorSelectionMessage>().expect("the ask completed with the selection");
-  assert_eq!(selection.unresolved_path(), reply_address.path().with_child("x").with_child("y"));
+  let selection = reply.downcast_ref::<ActorSelectionMessage>().expect("the ask completed with the selection");
+  assert_eq!(selection.elements(), [SelectionPathElement::parse("x"), SelectionPathElement::parse("y")]);
   assert_eq!(selection.message().downcast_ref::<&str>(), Some(&"ping"));
-  assert_eq!(selection.sender(), &askee);
   assert!(generations.dead.lock().is_empty(), "a dead letter: {:?}", generations.dead.lock());
 }
 
@@ -763,8 +765,8 @@ fn a_function_reference_on_the_path_gets_the_selection_of_the_remaining_path() {
   let recorded = Arc::clone(&got);
   let function = Executor::lend(generations.system.executor_for_test(), |executor| {
     executor.add_function_ref(&parent, move |_, message: Message| {
-      if let Some(selection) = message.downcast_ref::<super::ActorSelectionMessage>() {
-        recorded.lock().push(selection.unresolved_path());
+      if let Some(selection) = message.downcast_ref::<ActorSelectionMessage>() {
+        recorded.lock().push(selection.elements().to_vec());
       }
     })
   })
@@ -774,8 +776,7 @@ fn a_function_reference_on_the_path_gets_the_selection_of_the_remaining_path() {
   generations.send(&ActorSelection::from_path(function.clone(), ".."), &parent);
   generations.send(&ActorSelection::from_path(parent.clone(), &format!("{}/y", function.path().name())), &parent);
 
-  let below = |name: &str| function.path().with_child(name);
-  assert_eq!(*got.lock(), [below("x"), below(".."), below("y")]);
+  assert_eq!(*got.lock(), ["x", "..", "y"].map(|text| [SelectionPathElement::parse(text)]));
   assert!(seen.lock().is_empty(), "an actor got the message: {:?}", seen.lock());
   assert!(generations.dead.lock().is_empty(), "a dead letter: {:?}", generations.dead.lock());
 }

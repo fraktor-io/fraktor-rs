@@ -16,6 +16,7 @@
 
 use core::any::TypeId;
 
+use crate::kernel::actor::actor_selection::ActorSelectionMessage;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorControl;
 use crate::kernel::actor::{
@@ -55,6 +56,7 @@ impl MessageKind {
       || payload_type == TypeId::of::<Kill>()
       || payload_type == TypeId::of::<Identify>()
       || payload_type == TypeId::of::<Terminated>()
+      || payload_type == TypeId::of::<ActorSelectionMessage>()
     {
       return Self::AutoReceived;
     }

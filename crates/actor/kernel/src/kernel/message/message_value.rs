@@ -443,8 +443,6 @@ impl Message {
 
   /// Returns whether the cell of an actor receives the message itself, rather
   /// than the actor (Pekko's `AutoReceivedMessage`).
-  ///
-  /// `ActorSelectionMessage` is one in Pekko too, but no cell receives one here.
   pub(crate) fn is_auto_received(&self) -> bool {
     MessageKind::of(self) == MessageKind::AutoReceived
   }
