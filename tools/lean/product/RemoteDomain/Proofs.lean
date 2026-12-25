@@ -58,6 +58,9 @@ specifications under `crates/remote/kernel/specs/`:
 | `instrument_id_new_spec` | `remote_instruments.qnt` | `IDS` (identifiers `0` to `31`) |
 | `metadata_entry_from_word_spec`, `metadata_entry_round_trip`, `metadata_entry_data_end_spec` | `remote_instruments.qnt` | `send`, `receive` (`intact`), `metadataReachesItsReader` |
 | `entry_match_decide_spec` | `remote_instruments.qnt` | `receive`, `metadataReachesItsReader` |
+| `owed_acks_after_ack_none_iff`, `owed_acks_after_ack_some` | `remote_flush_on_shutdown_contract.qnt` | `ack`, `flushedMeansAcknowledged` |
+| `firing_verdict_stale_iff`, `firing_verdict_last_iff`, `firing_verdict_repeats_iff` | `remote_timer_contract.qnt` | `handle`, `noScheduleRunsAfterItWasGivenUp`, `singleShotTimerFreesItsKey` |
+| `setting_bound_admits_iff` | none (`ArterySettings.scala:49-296`) | the checks of the settings have no state |
 -/
 import RemoteDomain.Types
 import RemoteDomain.Funs
@@ -2182,5 +2185,82 @@ theorem outbound_send_user_ordinary_routes
   · exact ordinary_route_spec lanes hash
   · exact ordinary_route_spec lanes hash
   · simp at hnotlarge
+
+/- Informal: the flush waits for a system no longer exactly when nothing is owed after this
+acknowledgement (`FlushOnShutdown.scala:83-88`). -/
+theorem owed_acks_after_ack_none_iff (owed : flush.owed_acks.OwedAcks) :
+    flush.owed_acks.OwedAcks.after_ack owed = ok none ↔ ((UScalar.val owed : Int) - 1 ≤ 0) := by
+  unfold flush.owed_acks.OwedAcks.after_ack
+  split
+  · constructor
+    · intro _; scalar_tac
+    · intro _; rfl
+  · obtain ⟨rest, hrest, hval⟩ := ok_of_spec (U32.sub_spec (x := owed) (y := 1#u32) (by scalar_tac))
+    simp only [hrest, bind_ok]
+    constructor
+    · intro h; simp at h
+    · intro _; scalar_tac
+
+/- Informal: above that, the system owes exactly one acknowledgement less, and still at least one. -/
+theorem owed_acks_after_ack_some (owed : flush.owed_acks.OwedAcks)
+    (h : 0 < (UScalar.val owed : Int) - 1) :
+    ∃ rest : U32, flush.owed_acks.OwedAcks.after_ack owed = ok (some rest)
+      ∧ (rest.val : Int) = (UScalar.val owed : Int) - 1 := by
+  unfold flush.owed_acks.OwedAcks.after_ack
+  split
+  · exfalso; scalar_tac
+  · obtain ⟨rest, hrest, hval⟩ := ok_of_spec (U32.sub_spec (x := owed) (y := 1#u32) (by scalar_tac))
+    exact ⟨rest, by simp [hrest], by scalar_tac⟩
+
+/- Informal: a firing is stale unless the timer that has the key is the schedule that sent it
+(`GraphStage.scala:1969-1974`). -/
+theorem firing_verdict_stale_iff (active : Option U64) (fired : U64) (repeating : Bool) :
+    timer.firing_verdict.FiringVerdict.of active fired repeating = ok .Stale ↔ active ≠ some fired := by
+  unfold timer.firing_verdict.FiringVerdict.of
+  cases active with
+  | none => simp
+  | some id => by_cases h : id = fired <;> cases repeating <;> simp [h]
+
+/- Informal: a firing that is not stale and does not repeat is the last one, and frees the key
+(`GraphStage.scala:1970-1972`). -/
+theorem firing_verdict_last_iff (active : Option U64) (fired : U64) (repeating : Bool) :
+    timer.firing_verdict.FiringVerdict.of active fired repeating = ok .Last ↔
+      active = some fired ∧ repeating = false := by
+  unfold timer.firing_verdict.FiringVerdict.of
+  cases active with
+  | none => simp
+  | some id => by_cases h : id = fired <;> cases repeating <;> simp [h]
+
+/- Informal: a repeating timer keeps its key after a firing that is not stale. -/
+theorem firing_verdict_repeats_iff (active : Option U64) (fired : U64) (repeating : Bool) :
+    timer.firing_verdict.FiringVerdict.of active fired repeating = ok .Repeats ↔
+      active = some fired ∧ repeating = true := by
+  unfold timer.firing_verdict.FiringVerdict.of
+  cases active with
+  | none => simp
+  | some id => by_cases h : id = fired <;> cases repeating <;> simp [h]
+
+/-- The predicates of the `requiring` and `require` checks (`ArterySettings.scala:49-296`): `_ > limit`,
+`_ >= least`, `_ < limit`, and `least <= _ && _ <= most`. -/
+def Allowed (bound : settings.setting_bound.SettingBound) (value : Nat) : Prop :=
+  match bound with
+  | .MoreThan limit => limit.val < value
+  | .AtLeast least => least.val ≤ value
+  | .LessThan limit => value < limit.val
+  | .Within least most => least.val ≤ value ∧ value ≤ most.val
+
+/- Informal: a bound gives an answer for every value, and admits exactly the values of its check. -/
+theorem setting_bound_admits_iff (bound : settings.setting_bound.SettingBound) (value : U128) :
+    ∃ admitted : Bool, settings.setting_bound.SettingBound.admits bound value = ok admitted
+      ∧ (admitted = true ↔ Allowed bound value.val) := by
+  cases bound with
+  | MoreThan limit => exact ⟨_, rfl, by simp only [decide_eq_true_eq, Allowed]; scalar_tac⟩
+  | AtLeast least => exact ⟨_, rfl, by simp only [decide_eq_true_eq, Allowed]; scalar_tac⟩
+  | LessThan limit => exact ⟨_, rfl, by simp only [decide_eq_true_eq, Allowed]; scalar_tac⟩
+  | Within least most =>
+    unfold settings.setting_bound.SettingBound.admits
+    by_cases h : least ≤ value
+    · exact ⟨_, by simp [h]; rfl, by simp only [decide_eq_true_eq, Allowed]; scalar_tac⟩
+    · exact ⟨false, by simp [h], by simp only [Allowed]; constructor <;> intro _ <;> scalar_tac⟩
 
 end RemoteDomain.Proofs

@@ -235,6 +235,12 @@ structure envelope_header.varint_read.VarintRead where
   value : Std.U64
   next : Std.Usize
 
+/-- [fraktor_remote_kernel_domain::flush::owed_acks::OwedAcks]
+    Source: 'crates/remote/kernel-domain/src/flush/owed_acks.rs', lines 21:0-21:25
+    Visibility: public -/
+@[reducible]
+def flush.owed_acks.OwedAcks := Std.U32
+
 /-- [fraktor_remote_kernel_domain::framing::frame_length::FrameLength]
     Source: 'crates/remote/kernel-domain/src/framing/frame_length.rs', lines 23:0-25:1
     Visibility: public -/
@@ -382,6 +388,16 @@ structure restart_window.RestartWindow where
   count : Std.U32
   deadline_nanos : Std.U64
 
+/-- [fraktor_remote_kernel_domain::settings::setting_bound::SettingBound]
+    Source: 'crates/remote/kernel-domain/src/settings/setting_bound.rs', lines 21:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive settings.setting_bound.SettingBound where
+| MoreThan : Std.U128 → settings.setting_bound.SettingBound
+| AtLeast : Std.U128 → settings.setting_bound.SettingBound
+| LessThan : Std.U128 → settings.setting_bound.SettingBound
+| Within : Std.U128 → Std.U128 → settings.setting_bound.SettingBound
+
 /-- [fraktor_remote_kernel_domain::system_message::delivery_phase::DeliveryPhase]
     Source: 'crates/remote/kernel-domain/src/system_message/delivery_phase.rs', lines 22:0-29:1
     Visibility: public -/
@@ -421,5 +437,14 @@ structure system_message.receipt_decision.ReceiptDecision where
   reply_kind : system_message.reply_kind.ReplyKind
   reply_seq : system_message.seq_no.SeqNo
   next_last_received : system_message.seq_no.SeqNo
+
+/-- [fraktor_remote_kernel_domain::timer::firing_verdict::FiringVerdict]
+    Source: 'crates/remote/kernel-domain/src/timer/firing_verdict.rs', lines 22:0-29:1
+    Visibility: public -/
+@[discriminant isize]
+inductive timer.firing_verdict.FiringVerdict where
+| Stale : timer.firing_verdict.FiringVerdict
+| Last : timer.firing_verdict.FiringVerdict
+| Repeats : timer.firing_verdict.FiringVerdict
 
 end fraktor_remote_kernel_domain
