@@ -3,16 +3,14 @@
   "source": "crates/actor/bundle/tests/boundary_close_replay_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
-  "mode": "fixture",
-  "package": "fraktor-actor",
-  "target": "boundary_close_replay_test",
-  "job": "check",
-  "step": "cargo test",
-  "generator": "scripts/boundary_close_traces.py",
   "role": "positive",
+  "mode": "quint-connect",
   "negative_controls": [
     "boundary-close-mutants"
   ],
-  "test": "boundary_close_replay_close_returns",
-  "fixture": "crates/actor/bundle/tests/boundary_close_traces.json"
+  "package": "fraktor-actor",
+  "target": "boundary_close_replay_test",
+  "test": "boundary_close_replays_named_runs",
+  "job": "quint",
+  "step": "Actor bundle MBT"
 }

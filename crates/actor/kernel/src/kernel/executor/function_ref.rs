@@ -26,7 +26,6 @@ use alloc::{boxed::Box, format, string::String, vec::Vec};
 
 use super::{
   executor_value::{SharedTables, TERMINATED_MESSAGE},
-  guardian::Guardian,
   FunctionBoundary, ShardBoundary,
 };
 use crate::kernel::{
@@ -85,8 +84,8 @@ impl SharedTables {
       .with_owner_tables(self.self_shared())
       .with_function_ref_state(fn_state)
       .with_parent(&self.system_guardian);
-    let is_taken = self.inner.with(|s| {
-      if s.lifecycle.is_down(Guardian::System) || self.is_terminated() {
+    let is_taken = self.inner.with(|_| {
+      if self.is_system_guardian_down() {
         return false;
       }
       self.system_children.add_function_ref(reference.clone()).is_ok()
@@ -227,7 +226,6 @@ impl SharedTables {
     self.release_function_ref_watches(reference, outside_watching, watching);
     self.tell_non_cell_watchers(reference, watched_by, true, false);
     self.run_termination_callbacks(reference);
-    self.check_guardian_branch_progress();
     true
   }
 
@@ -242,7 +240,7 @@ impl SharedTables {
     }
     let owned: Vec<ActorRef> =
       parent.children_hub().map(|hub| hub.close_and_snapshot_function_refs()).unwrap_or_default();
-    for reference in &owned {
+    for reference in owned.iter().filter(|reference| *reference != self.dead_letters.as_ref()) {
       self.stop_function_ref(reference);
     }
   }

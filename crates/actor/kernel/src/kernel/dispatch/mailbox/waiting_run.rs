@@ -70,13 +70,6 @@ impl WaitingRun {
     }
   }
 
-  /// Draws the next number, for a run that waits in the list of the system.
-  pub(super) fn draw(&self) -> RunNumber {
-    let word = WaitingRunWord::from_raw(self.0.fetch_add(WaitingRunWord::NUMBER_UNIT, Ordering::SeqCst));
-    debug_assert!(!word.is_waiting(), "a run waits while a number is drawn");
-    word.draw().number()
-  }
-
   /// Takes the run `number` if it still waits here, and returns whether this
   /// call took it.
   pub(super) fn take(&self, number: RunNumber) -> bool {

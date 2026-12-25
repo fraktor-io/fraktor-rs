@@ -66,8 +66,6 @@ mbt-replays/behavior-test-kit-effects-cancel-all-records-one.json
 mbt-replays/behavior-test-kit-effects-cancel-inactive-records.json
 mbt-replays/behavior-test-kit-effects-restart-not-overriding.json
 mbt-replays/behavior-test-kit-effects.json
-mbt-replays/boundary-close-mutants.json
-mbt-replays/boundary-close.json
 mbt-replays/bounded-blocking-queue-iterator-mutants.json
 mbt-replays/bounded-blocking-queue-iterator.json
 mbt-replays/bounded-blocking-queue-mutants.json
@@ -236,9 +234,6 @@ mbt-replays/dispatcher-lifecycle-mutants.json
 mbt-replays/dispatcher-lifecycle.json
 mbt-replays/dispatcher-pool-slots-keeps-removed-slots.json
 mbt-replays/dispatcher-pool-slots.json
-mbt-replays/dispatcher-tickets-takes-back-while-terminating.json
-mbt-replays/dispatcher-tickets-takes-by-mailbox.json
-mbt-replays/dispatcher-tickets.json
 mbt-replays/domain-primitives-missing-predicate.json
 mbt-replays/domain-primitives-missing-rust-file.json
 mbt-replays/domain-primitives-missing-theorem-axiom-audit.json
@@ -303,8 +298,6 @@ mbt-replays/fatal-delivery-contexts-mutants.json
 mbt-replays/fatal-delivery-contexts.json
 mbt-replays/fatal-delivery-mutants.json
 mbt-replays/fatal-delivery.json
-mbt-replays/fatal-stop-unwind-mutants.json
-mbt-replays/fatal-stop-unwind-runs.json
 mbt-replays/forward-trace-reverse-draft-allowed.json
 mbt-replays/forward-trace-unpinned-ref-allowed.json
 mbt-replays/forward-trace.json
@@ -889,11 +882,6 @@ mbt-replays/tail-chopping-router-mutants.json
 mbt-replays/tail-chopping-router.json
 mbt-replays/terminate-from-receive-mutants.json
 mbt-replays/terminate-from-receive.json
-mbt-replays/termination-callback-end-callback-failure-defects.json
-mbt-replays/termination-callback-end-callback-failure.json
-mbt-replays/termination-callback-end-defects.json
-mbt-replays/termination-callback-end-terminate.json
-mbt-replays/termination-callback-end.json
 mbt-replays/test-actor-auto-pilot-continues-after-no-auto-pilot.json
 mbt-replays/test-actor-auto-pilot-replace-keeps-old-pilot.json
 mbt-replays/test-actor-auto-pilot-self-send-unforwarded-on-stop.json

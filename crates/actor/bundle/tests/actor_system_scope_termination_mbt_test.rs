@@ -26,7 +26,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::{termination::Termination
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use serde::Deserialize;
 
 struct TrackedActor {
@@ -161,7 +161,7 @@ impl Harness {
         let actor = self.actor.as_ref().expect("actor must be spawned");
         let without_mailbox = self.without_mailbox.as_ref().expect("the user guardian must exist");
         actor.tell((), actor.no_sender());
-        without_mailbox.tell((), without_mailbox.no_sender());
+        self.boundary.post(Envelope::new(without_mailbox.clone(), Message::new(()), without_mailbox.no_sender()));
       },
       | "leaveScope" => {
         drop(self.system.take());
@@ -172,7 +172,7 @@ impl Harness {
           actor.tell((), actor.no_sender());
         }
         if let Some(without_mailbox) = self.without_mailbox.as_ref() {
-          without_mailbox.tell((), without_mailbox.no_sender());
+          self.boundary.post(Envelope::new(without_mailbox.clone(), Message::new(()), without_mailbox.no_sender()));
         }
         self.post_exit_sent = true;
       },

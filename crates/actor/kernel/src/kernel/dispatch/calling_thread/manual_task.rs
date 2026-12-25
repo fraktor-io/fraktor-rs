@@ -14,62 +14,24 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! One piece of work that waits for the dispatcher a test drives by hand.
+//! One piece of work that waits for the dispatcher a caller drives by hand.
 
 use alloc::boxed::Box;
+use alloc::vec::Vec;
 
-use portable_atomic::{AtomicBool, Ordering};
-
-use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::dispatch::mailbox::MailboxRun;
-use crate::kernel::dispatch::Failure;
 use crate::kernel::message::Envelope;
-use crate::kernel::sync::Arc;
 
 /// What waits in a [`ManualExecutor`](super::ManualExecutor).
 pub(crate) enum ManualTask<C> {
-  /// A run of a mailbox that won its scheduled bit.
+  /// A run of a mailbox that won its scheduled bit on a hand-driven dispatcher.
   Run(MailboxRun<C>),
   /// An envelope the executor delivers itself: one that came across the
   /// shard boundary, or one a closed or full mailbox with no refused route
   /// installed turned away, which goes to dead letters when the executor
   /// reaches it.
-  /// A mailbox of a spawned actor has a refused route, so its refused
-  /// envelopes go to dead letters on the sender's thread instead (issue
-  /// #286).
   Envelope(Envelope),
-  /// A top-level child's Failed message, eligible after its run returns the cell.
-  UserGuardianFailure { failure: Box<Failure>, table_parent: Option<ActorRef>, after_run: Arc<AtomicBool> },
-  /// A top-level child's `Supervise`, which the user guardian handles in its
-  /// turn by starting the child (Pekko's `handleSupervise`).
-  UserGuardianSupervise(ActorRef),
-  /// A child's `Supervise` that the system guardian handles in its turn by
-  /// starting the child, as `systemActorOf` attaches it.
-  SystemGuardianSupervise(ActorRef),
-}
-
-impl<C> ManualTask<C> {
-  pub(super) fn is_user_turn(&self, guardian: Option<(u64, u32)>) -> bool {
-    match self {
-      | Self::UserGuardianFailure { .. } | Self::UserGuardianSupervise(_) => true,
-      | Self::Envelope(envelope) => envelope.recipient().is_some_and(|recipient| Some(recipient.key()) == guardian),
-      | _ => false,
-    }
-  }
-
-  pub(super) fn is_user_envelope(&self, guardian: Option<(u64, u32)>) -> bool {
-    matches!(self, Self::Envelope(_)) && self.is_user_turn(guardian)
-  }
-
-  /// Returns whether the task is a normal message for `guardian`.
-  pub(super) fn is_envelope_for(&self, guardian: (u64, u32)) -> bool {
-    matches!(self, Self::Envelope(envelope) if envelope.recipient().is_some_and(|recipient| recipient.key() == guardian))
-  }
-
-  pub(super) fn is_ready(&self) -> bool {
-    match self {
-      | Self::UserGuardianFailure { after_run, .. } => after_run.load(Ordering::Relaxed),
-      | _ => true,
-    }
-  }
+  /// System termination callbacks and final completion on a system whose
+  /// default dispatcher has no pool executor (`ActorSystem.scala:1335-1364`).
+  TerminationCallbacks(Vec<Box<dyn FnOnce() + Send + 'static>>),
 }

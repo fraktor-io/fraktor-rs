@@ -33,11 +33,11 @@ use serde::Deserialize;
 use spin::Mutex;
 
 use super::super::MessageDispatcherInterceptor;
-use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings;
 use crate::kernel::{
   actor::{
     actor_path::ActorPath,
     actor_ref::ActorRef,
+    actor_system::coordinated_shutdown::CoordinatedShutdownSettings,
     actor_system::ActorSystem,
     logging::{LoggerSpec, LoggersSetup},
     scheduler::WeakScheduler,
@@ -743,17 +743,11 @@ fn divergence(states: &[State]) -> Option<Divergence> {
         &mut spawn_thread,
         reentrant_register.then_some(&reg_cmd_tx),
       );
-      if let Some(mut sys) = system.take() {
-        drop(sys.terminate_and_run());
-      }
       drop(interceptor);
       return Some(Divergence { expected: state.clone(), seen });
     }
   }
   finish_in_flight(&mut in_flight_thread, &release_tx, &mut spawn_thread, reentrant_register.then_some(&reg_cmd_tx));
-  if let Some(mut sys) = system.take() {
-    drop(sys.terminate_and_run());
-  }
   drop(interceptor);
   None
 }

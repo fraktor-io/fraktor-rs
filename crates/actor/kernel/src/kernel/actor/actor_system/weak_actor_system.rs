@@ -683,14 +683,12 @@ impl WeakActorSystem {
   /// system keeps running. Without a catcher the panic unwinds out of the
   /// stop at once.
   ///
-  /// An end of the system that a callback starts, by stopping `/user` and
-  /// driving the system or by calling
+  /// An end of the system that a callback starts, by stopping `/user` or by
+  /// calling
   /// [`ActorSystem::terminate`](crate::kernel::actor::actor_system::ActorSystem::terminate),
-  /// waits for the callbacks: the stops the callback caused are reported
-  /// first, and the end and its future complete once the running callback has
-  /// returned, as Pekko completes `whenTerminated` after its termination
-  /// callbacks. Work still queued in the system then holds the end until the
-  /// next drive, as at the end of a run.
+  /// keeps any queued stop notices alive for the callback queue to deliver,
+  /// while system completion itself proceeds independently of this callback
+  /// once the system is driven (`ActorSystem.scala:1335-1364`).
   pub fn on_termination<F>(&self, callback: F)
   where
     F: Fn(&ActorRef) + Send + 'static,
@@ -791,7 +789,9 @@ impl WeakActorSystem {
   /// which the coordinated shutdown calls in its last phase and which only
   /// asks the guardian to stop. Calling it again changes nothing.
   pub(crate) fn final_terminate(&self) {
-    Executor::lend(&self.upgrade(), |executor| executor.begin_termination());
+    if let Some(executor) = self.executor.upgrade() {
+      Executor::lend(&executor, |executor| executor.begin_termination());
+    }
   }
 
   /// Starts the end of the system and returns its end.
@@ -852,7 +852,12 @@ impl WeakActorSystem {
   /// any other target directly, which needs the permit here; use
   /// [`stop`](Self::stop) for it.
   pub fn stop_through_guardian(&self, target: &ActorRef) -> bool {
-    self.upgrade().tell_guardian_to_stop(target)
+    let executor = self.upgrade();
+    if executor.owns(target) && target.function_ref_state().is_some() {
+      executor.stop(target);
+      return true;
+    }
+    executor.tell_guardian_to_stop(target)
   }
 
   /// Returns whether the actor behind `target` has ended.

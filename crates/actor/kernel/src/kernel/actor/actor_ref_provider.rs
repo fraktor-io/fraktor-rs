@@ -17,5 +17,11 @@
 //! What stands around the guardians of a system (`ActorRefProvider.scala`).
 
 mod bubble_walker;
+mod guardian;
+mod stop_child;
+mod system_guardian;
 
 pub(crate) use bubble_walker::BubbleWalker;
+pub(crate) use guardian::Guardian;
+pub(crate) use stop_child::StopChild;
+pub(crate) use system_guardian::SystemGuardian;

@@ -408,6 +408,7 @@ fn uncaught_delivery_completes_system_termination_when_exit_is_disabled() {
   let panic = panic::catch_unwind(AssertUnwindSafe(|| system.run_until_idle())).expect_err("actor panic propagated");
 
   assert_eq!(panic.downcast_ref::<&str>(), Some(&"hello"));
+  system.run_until_idle();
   let terminated = future.result().expect("the failing drive must terminate the system");
   assert_root_terminated(&terminated);
 }
@@ -505,6 +506,7 @@ fn a_fatal_error_hook_that_returns_leaves_the_system_terminated() {
 
   assert_eq!(panic.downcast_ref::<&str>(), Some(&"hello"));
   assert_eq!(exits.load(Ordering::SeqCst), 1);
+  system.run_until_idle();
   let terminated = future.result().expect("the failing drive must terminate the system");
   assert_root_terminated(&terminated);
 }
@@ -540,6 +542,7 @@ fn a_fatal_delivery_nested_in_another_systems_drive_terminates_its_own_system() 
   driver.tell("drive", outer.dead_letters());
 
   outer.run_until_idle();
+  inner.run_until_idle();
 
   assert_eq!(exits.load(Ordering::SeqCst), 1);
   assert!(inner_future.is_completed());

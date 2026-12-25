@@ -23,7 +23,7 @@ use core::time::Duration;
 
 use fraktor_actor_kernel_domain::supervision::RetryLimit;
 use fraktor_actor_port::sync::LockFactory;
-use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
+use portable_atomic::{AtomicBool, Ordering};
 
 use super::{ChildRecord, ChildStats, ChildrenState, ReserveError, ReservedName, WaitReason};
 use crate::kernel::actor::actor_path::ActorPath;
@@ -57,7 +57,6 @@ pub(in super::super) type TerminatedChildRemoval =
 pub(crate) struct ChildrenHub {
   child_names: ChildNames,
   hook_child_creation_refused: AtomicBool,
-  active_in_branch: AtomicUsize,
   pub(in super::super) state: LockCell<ChildrenState>,
 }
 
@@ -83,7 +82,6 @@ impl ChildrenHub {
     Self {
       child_names,
       hook_child_creation_refused: AtomicBool::new(false),
-      active_in_branch: AtomicUsize::new(0),
       state: LockCell::new(locks.new_lock(), "ChildrenHub::state", state),
     }
   }
@@ -114,21 +112,6 @@ impl ChildrenHub {
     self.hook_child_creation_refused.store(false, Ordering::Release);
   }
 
-  /// Increments the count of active actors belonging to this guardian branch.
-  pub(in super::super) fn inc_active(&self) {
-    self.active_in_branch.fetch_add(1, Ordering::AcqRel);
-  }
-
-  /// Decrements the count of active actors belonging to this guardian branch.
-  pub(in super::super) fn dec_active(&self) {
-    self.active_in_branch.fetch_sub(1, Ordering::AcqRel);
-  }
-
-  /// Returns how many active actors currently belong to this guardian branch.
-  pub(in super::super) fn active_count(&self) -> usize {
-    self.active_in_branch.load(Ordering::Acquire)
-  }
-
   /// Reserves the name of `path` on this parent (`Children.scala:159-162`).
   pub(in super::super) fn reserve_child(self: &Arc<Self>, path: ActorPath) -> Result<ReservedName, ReserveError> {
     let reserved = self.state.with(|state| state.reserve(path))?;
@@ -150,14 +133,6 @@ impl ChildrenHub {
   /// (`dungeon/Children.scala:169-179`, #2651).
   pub(in super::super) fn init_or_has_child(&self, child: &ActorRef) -> bool {
     self.state.with(|state| state.init_or_has_child(child))
-  }
-
-  /// Inserts a built-in guardian child (`/user` or `/system`) without opening a
-  /// supervision strategy, so a custom `/user` guardian or a child spawned
-  /// directly under `/` installs its own strategy.
-  pub(in super::super) fn insert_guardian_child(&self, record: ChildRecord) {
-    let displaced = self.state.with(|state| state.insert_direct(record));
-    drop(displaced);
   }
 
   /// Inserts a visible child directly without a prior reservation (startup only).
@@ -246,24 +221,9 @@ impl ChildrenHub {
     self.state.with(|state| state.holds(child))
   }
 
-  /// Returns whether any visible cell child is registered.
-  pub(in super::super) fn has_cell_children(&self) -> bool {
-    self.state.with(|state| state.has_cell_children())
-  }
-
-  /// Returns whether any installed child or non-ignored function reference exists.
-  pub(in super::super) fn has_branch_entries(&self, ignore_ref: Option<&ActorRef>) -> bool {
-    self.state.with(|state| state.has_branch_entries(ignore_ref))
-  }
-
   /// Returns whether this parent is terminating or has terminated.
   pub(in super::super) fn is_terminating(&self) -> bool {
     self.state.with(|state| state.is_terminating())
-  }
-
-  /// Returns whether this parent has completed termination (`TerminatedChildrenContainer`).
-  pub(crate) fn is_terminated_final(&self) -> bool {
-    self.state.with(|state| state.is_terminated_final())
   }
 
   /// Returns whether this parent is waiting for dying children for any reason.
@@ -469,11 +429,6 @@ impl ChildrenHub {
   /// currently registered function references.
   pub(in super::super) fn close_and_snapshot_function_refs(&self) -> Vec<ActorRef> {
     self.state.with(ChildrenState::close_and_snapshot_function_refs)
-  }
-
-  /// Returns a snapshot of all currently registered function references.
-  pub(in super::super) fn snapshot_function_refs(&self) -> Vec<ActorRef> {
-    self.state.with(|state| state.snapshot_function_refs())
   }
 
   /// Returns whether function reference registration is closed.

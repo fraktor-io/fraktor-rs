@@ -721,3 +721,169 @@ module bubble_walker_rules {
     c.isClosed implies (c.rootEnded or c.rootFailed),
   }
 }
+
+// Contract rules for `system_guardian_impl.qnt` (#2446, #2543, #2656): `/system`
+// notifies every live registered hook when `/user` stops, stops itself only once
+// every hook and child has finished, and refuses new function references once
+// stopping.
+module system_guardian_rules {
+  type Contract = {
+    systemStopping: bool,
+    systemStopped: bool,
+    down: bool,
+    pendingHooks: int,
+    childRunning: bool,
+    functionRefLive: bool,
+    lateFunctionRefAccepted: bool,
+  }
+
+  pure val fresh: Contract = {
+    systemStopping: false,
+    systemStopped: false,
+    down: false,
+    pendingHooks: 0,
+    childRunning: false,
+    functionRefLive: false,
+    lateFunctionRefAccepted: false,
+  }
+
+  pure def observe(
+    c: Contract,
+    systemStopping: bool,
+    systemStopped: bool,
+    down: bool,
+    pendingHooks: int,
+    childRunning: bool,
+    functionRefLive: bool,
+    lateFunctionRefAccepted: bool,
+  ): Contract = {
+    systemStopping: c.systemStopping or systemStopping,
+    systemStopped: c.systemStopped or systemStopped,
+    down: c.down or down,
+    pendingHooks: pendingHooks,
+    childRunning: childRunning,
+    functionRefLive: functionRefLive,
+    lateFunctionRefAccepted: c.lateFunctionRefAccepted or lateFunctionRefAccepted,
+  }
+
+  pure def contractHolds(c: Contract): bool = and {
+    c.systemStopped implies (c.systemStopping and not(c.childRunning) and not(c.functionRefLive)),
+    c.down implies c.systemStopped,
+    not(c.lateFunctionRefAccepted),
+  }
+}
+
+// Contract rules for `pooled_boundary_delivery_impl.qnt` (#2395, #2446): every
+// envelope sent to a guardian on a pooled system is either delivered through its
+// mailbox or routed to dead letters on close, never stranded at the boundary or
+// lost, and each guardian processes one envelope at a time in send order.
+module pooled_guardian_delivery_rules {
+  type Contract = {
+    anyStranded: bool,
+    anyLost: bool,
+    exclusiveOk: bool,
+    orderOk: bool,
+  }
+
+  pure val fresh: Contract = {
+    anyStranded: false,
+    anyLost: false,
+    exclusiveOk: true,
+    orderOk: true,
+  }
+
+  pure def observe(
+    c: Contract,
+    anyStranded: bool,
+    anyLost: bool,
+    exclusiveOk: bool,
+    orderOk: bool,
+  ): Contract = {
+    anyStranded: c.anyStranded or anyStranded,
+    anyLost: c.anyLost or anyLost,
+    exclusiveOk: c.exclusiveOk and exclusiveOk,
+    orderOk: c.orderOk and orderOk,
+  }
+
+  pure def contractHolds(c: Contract): bool = and {
+    not(c.anyStranded),
+    not(c.anyLost),
+    c.exclusiveOk,
+    c.orderOk,
+  }
+}
+
+// Contract rules for `dispatcher_direct_run_impl.qnt` (#105, #1564, #2446):
+// each open mailbox has at most one active or waiting run, closed mailboxes
+// keep no waiting run, reservations balance live runs, and double rejection
+// claims only its own numbered run.
+module direct_run_rules {
+  type Contract = {
+    oneRunOk: bool,
+    sharesOk: bool,
+    closedCleanOk: bool,
+    ownRefusalOk: bool,
+  }
+
+  pure val fresh: Contract = {
+    oneRunOk: true,
+    sharesOk: true,
+    closedCleanOk: true,
+    ownRefusalOk: true,
+  }
+
+  pure def observe(
+    c: Contract,
+    oneRunOk: bool,
+    sharesOk: bool,
+    closedCleanOk: bool,
+    ownRefusalOk: bool,
+  ): Contract = {
+    oneRunOk: c.oneRunOk and oneRunOk,
+    sharesOk: c.sharesOk and sharesOk,
+    closedCleanOk: c.closedCleanOk and closedCleanOk,
+    ownRefusalOk: c.ownRefusalOk and ownRefusalOk,
+  }
+
+  pure def contractHolds(c: Contract): bool = and {
+    c.oneRunOk,
+    c.sharesOk,
+    c.closedCleanOk,
+    c.ownRefusalOk,
+  }
+}
+
+// Contract rules for `system_end_waits_impl.qnt` (#2480, #2446): a caller
+// waiting in `terminate_and_run` never leaves early while live work or
+// termination callbacks remain, and `when_terminated` never completes before
+// registered callbacks have run.
+module system_end_waits_rules {
+  type Contract = {
+    leftEarly: bool,
+    completedBeforeCallback: bool,
+    missedWake: bool,
+  }
+
+  pure val fresh: Contract = {
+    leftEarly: false,
+    completedBeforeCallback: false,
+    missedWake: false,
+  }
+
+  pure def observe(
+    c: Contract,
+    leftEarly: bool,
+    completedBeforeCallback: bool,
+    missedWake: bool,
+  ): Contract = {
+    leftEarly: c.leftEarly or leftEarly,
+    completedBeforeCallback: c.completedBeforeCallback or completedBeforeCallback,
+    missedWake: c.missedWake or missedWake,
+  }
+
+  pure def contractHolds(c: Contract): bool = and {
+    not(c.leftEarly),
+    not(c.completedBeforeCallback),
+    not(c.missedWake),
+  }
+}

@@ -25,7 +25,7 @@ use super::*;
 use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::dispatch_settings::{MailboxDefinition, MailboxRequirement};
 use crate::kernel::actor::setup::ActorSystemSetup;
-use crate::kernel::actor::supervision::{RestartLimit, RestartWindow};
+use crate::kernel::actor::supervision::{GuardianSupervisorStrategy, RestartLimit, RestartWindow};
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
 use crate::kernel::dispatch::Dispatchers;
@@ -88,7 +88,9 @@ fn user_guardian_with_a_child() -> (Executor, ActorRef) {
 
 fn user_guardian_that_is_down() -> (Executor, ActorRef) {
   let (executor, user) = user_guardian_with_a_child();
-  executor.stop_user_guardian();
+  executor.stop(&user);
+  // `/user` takes its `Terminate` and waits for its child, which has not run.
+  run_popped_task(&executor, ManualExecutor::pop(&executor.manual).unwrap());
   assert!(executor.guardian_is_down(&user) && !executor.is_terminated());
   (executor, user)
 }
@@ -127,8 +129,8 @@ fn a_guardian_of_the_user_takes_every_child_until_it_handles_its_stop() {
     let executor = executor_under(Some(Props::empty()), "Own", &boundary, Dispatchers::with_defaults(), locks);
     executor.run_until_idle();
     let user = executor.user_guardian().clone();
-    executor.stop_user_guardian();
-    assert!(executor.guardian_is_down(&user) && !executor.is_actor_terminated(&user));
+    executor.begin_termination();
+    assert!(executor.told_to_end.load(Ordering::Acquire) && !executor.is_actor_terminated(&user));
 
     let child = create(&executor, &user, SupervisorStrategy::default_strategy());
 
@@ -335,12 +337,11 @@ fn an_actor_whose_queue_threw_supervises_by_its_own_strategy_after_a_restart() {
   let mut system = ActorSystem::with_setup_and_failure_catcher(
     "ChildCreation",
     Arc::new(ChannelBoundary::new()),
-    ActorSystemSetup::empty().with_setup(settings),
+    ActorSystemSetup::empty().with_setup(settings).with_setup(GuardianSupervisorStrategy::new(|| {
+      SupervisorStrategy::one_for_one_restarting_initialization_failures(1)
+    })),
     Arc::new(UnwindCatcher),
   );
-  system
-    .executor_for_test()
-    .set_guardian_strategy(SupervisorStrategy::one_for_one_restarting_initialization_failures(1));
   let (actor_starts, child_starts) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
   let counted = (Arc::clone(&actor_starts), Arc::clone(&child_starts));
   let props = Props::new(move || {

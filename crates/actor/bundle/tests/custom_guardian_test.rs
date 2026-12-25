@@ -378,9 +378,12 @@ fn a_guardian_that_has_stopped_is_not_asked_to_stop() {
   let mut system = guarded_system("customGuardianLetters", &log);
   let letters = Log::default();
   let recorded = letters.clone();
+  let guardian_path = system.guardian().path();
   let listener = system.function_ref("letters", move |_: Option<&ActorRef>, message: Message| {
     if let Some(letter) = message.downcast_ref::<SuppressedDeadLetter>() {
-      recorded.push(letter.recipient().path().to_string());
+      if letter.sender().path() == guardian_path {
+        recorded.push(letter.recipient().path().to_string());
+      }
     }
   });
   system.event_stream().subscribe(Some(listener), EventClass::of::<SuppressedDeadLetter>());

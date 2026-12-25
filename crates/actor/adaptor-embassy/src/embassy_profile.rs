@@ -7,10 +7,17 @@ use core::time::Duration;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxDefinition;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxRequirement;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout;
+use fraktor_actor_kernel::kernel::actor::logging::LoggersSetup;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::dispatch::DEFAULT_DISPATCHER_ID;
+use fraktor_actor_kernel::kernel::dispatch::INTERNAL_DISPATCHER_ID;
 
-const DEFAULT_MAILBOX_ID: &str = "pekko.actor.default-mailbox";
+const BOUNDED_MAILBOX_ID: &str = "pekko.actor.mailbox.bounded-queue-based";
+const TYPED_DEFAULT_MAILBOX_ID: &str = "pekko.actor.typed.default-mailbox";
 
 /// Bounded runtime defaults for Cortex-M Embassy targets (#2063).
 ///
@@ -101,26 +108,41 @@ impl EmbassyProfile {
       .with_shutdown_timeout(self.shutdown_timeout)
   }
 
-  /// Builds [`DispatchSettings`] that bounds the default actor mailbox and
-  /// stash to [`mailbox_capacity`](Self::mailbox_capacity) with immediate
-  /// push-timeout semantics (avoiding blocking pushes on a single executor).
+  /// Builds [`DispatchSettings`] that bounds user and typed actor mailboxes
+  /// and stashes to [`mailbox_capacity`](Self::mailbox_capacity) with
+  /// immediate push-timeout semantics (avoiding blocking pushes on a single
+  /// executor), while leaving `pekko.actor.default-mailbox` unbounded for the
+  /// system's built-in guardians (`ActorRefProvider.scala:322-324`, `:543-552`).
   #[must_use]
   pub fn dispatch_settings(&self) -> DispatchSettings {
     let mut settings = DispatchSettings::new();
-    settings.define_mailbox(
-      DEFAULT_MAILBOX_ID,
-      MailboxDefinition::bounded(self.mailbox_capacity, self.mailbox_capacity)
-        .with_push_timeout(PushTimeout::Immediate),
+    let bounded = MailboxDefinition::bounded(self.mailbox_capacity, self.mailbox_capacity)
+      .with_push_timeout(PushTimeout::Immediate);
+    settings.set_dispatcher_mailbox_requirement(
+      DEFAULT_DISPATCHER_ID,
+      MailboxRequirement::Semantics(MailboxSemantics::Bounded),
     );
+    settings.set_dispatcher_mailbox_requirement(
+      INTERNAL_DISPATCHER_ID,
+      MailboxRequirement::Semantics(MailboxSemantics::Unbounded),
+    );
+    settings.define_mailbox(BOUNDED_MAILBOX_ID, bounded);
+    settings.define_mailbox(TYPED_DEFAULT_MAILBOX_ID, bounded);
+    settings.set_mailbox_kind(TYPED_DEFAULT_MAILBOX_ID, MailboxKind::Bounded);
     settings
   }
 
-  /// Builds an [`ActorSystemSetup`] applying both
-  /// [`scheduler_settings`](Self::scheduler_settings) and
-  /// [`dispatch_settings`](Self::dispatch_settings).
+  /// Builds an [`ActorSystemSetup`] applying
+  /// [`scheduler_settings`](Self::scheduler_settings),
+  /// [`dispatch_settings`](Self::dispatch_settings), and running default
+  /// loggers on `pekko.actor.internal-dispatcher` so they keep unbounded
+  /// mailboxes.
   #[must_use]
   pub fn actor_system_setup(&self) -> ActorSystemSetup {
-    ActorSystemSetup::empty().with_setup(self.scheduler_settings()).with_setup(self.dispatch_settings())
+    ActorSystemSetup::empty()
+      .with_setup(self.scheduler_settings())
+      .with_setup(self.dispatch_settings())
+      .with_setup(LoggersSetup::defaults().with_loggers_dispatcher(INTERNAL_DISPATCHER_ID))
   }
 }
 

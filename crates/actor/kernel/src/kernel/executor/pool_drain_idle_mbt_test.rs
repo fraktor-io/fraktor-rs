@@ -50,7 +50,7 @@ use serde::Deserialize;
 
 use super::ChannelBoundary;
 use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
-use crate::kernel::executor::executor_value::{Executor, InRunGuard};
+use crate::kernel::executor::executor_value::Executor;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{assert_rejects_mutants_with_start, dilated, run_mbt, TraceMutant};
 
@@ -152,6 +152,7 @@ impl Default for PoolDrainIdleDriver {
   fn default() -> Self {
     let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", "PoolDrainIdle")));
     let executor = Arc::new(Executor::new(root, Arc::new(ChannelBoundary::new())));
+    executor.run_until_idle();
     let observed = executor.pool_drain_epoch();
     Self {
       executor,
@@ -228,10 +229,10 @@ impl PoolDrainIdleDriver {
   fn hold_other_run(&mut self) -> Result<()> {
     let executor = Arc::clone(&self.executor);
     self.other_run = Some(Held::spawn(move |started, release| {
-      let run = InRunGuard::try_enter(&executor).expect("the executor takes runs");
+      executor.inner.with(|s| s.driving_termination_callbacks = true);
       let _sent = started.send(());
       let _released = release.recv();
-      let _returned = run.finish();
+      executor.inner.with(|s| s.driving_termination_callbacks = false);
     })?);
     Ok(())
   }

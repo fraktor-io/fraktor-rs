@@ -43,7 +43,6 @@ use fraktor_actor_kernel::kernel::{
   actor::actor_system::ActorSystem,
   collections::bounded_blocking_queue::{BackingQueue, BoundedBlockingQueue, PriorityBackingQueue, Tagged},
   dispatch::message_queue::{BoundedPriorityQueue, MessagePriority, MessageQueue},
-  executor::ShardBoundary,
   message::{Envelope, Message},
   sync::SpinLockFactory,
 };
@@ -605,21 +604,19 @@ fn value_of(queue: &BoundedPriorityQueue, envelope: Envelope) -> (i64, Envelope)
 // mailbox, so the boundary hands them back.
 struct Envelopes {
   system: ActorSystem,
-  boundary: Arc<ChannelBoundary>,
   recipient: ActorRef,
 }
 
 impl Envelopes {
   fn new() -> Self {
     let boundary = Arc::new(ChannelBoundary::new());
-    let system = ActorSystem::new("BoundedPriorityQueueMbt", boundary.clone());
+    let system = ActorSystem::new("BoundedPriorityQueueMbt", boundary);
     let recipient = system.guardian();
-    Self { system, boundary, recipient }
+    Self { system, recipient }
   }
 
   fn envelope(&self, value: i64) -> Envelope {
-    self.recipient.tell(value, self.system.dead_letters());
-    self.boundary.poll().expect("tell posted the envelope")
+    Envelope::new(self.recipient.clone(), Message::new(value), self.system.dead_letters())
   }
 }
 

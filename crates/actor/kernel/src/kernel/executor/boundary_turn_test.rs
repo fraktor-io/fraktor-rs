@@ -256,6 +256,8 @@ impl Default for Readers {
     let pool = SteppedPool::default();
     let factory = Arc::new(pool.clone());
     let executor = executor_on("BoundaryTurn", &boundary, factory, Throughput::new(5), Arc::new(StdLockFactory));
+    while pool.held.run_next() {}
+    executor.run_until_idle();
     Self::of(executor, boundary, pool.held)
   }
 }
@@ -268,6 +270,8 @@ impl Readers {
     let pool = SteppedPool::default();
     let factory = Arc::new(pool.clone());
     let executor = executor_on("BoundaryTurnAwait", &boundary, factory, Throughput::new(5), Arc::new(StdLockFactory));
+    while pool.held.run_next() {}
+    executor.run_until_idle();
     Self::of_with(executor, boundary, pool.held, [true, false])
   }
 
@@ -275,6 +279,7 @@ impl Readers {
   fn without_a_pool() -> Self {
     let boundary = Arc::new(SteppedBoundary { signal: Some(Arc::new(SteppedSignal)), ..SteppedBoundary::default() });
     let executor = executor_with("BoundaryTurn", &boundary, Dispatchers::with_defaults(), Arc::new(StdLockFactory));
+    executor.run_until_idle();
     Self::of(executor, boundary, HeldPool::default())
   }
 
@@ -294,19 +299,18 @@ impl Readers {
     Numbered { number: self.posted, dropped: Arc::clone(&self.dropped) }
   }
 
-  /// Puts an envelope with the next number for `/system` on the boundary
-  /// itself, as a caller's own transport does.
+  /// Puts an envelope with the next number for a sink reference on the
+  /// boundary itself, as a caller's own transport does.
   pub(super) fn post(&mut self) {
     let message = Message::new(self.next_message());
-    let recipient = self.executor.system_guardian.clone();
+    let recipient = self.executor.dead_letters();
     let sender = recipient.no_sender();
     self.boundary.post(Envelope::new(recipient, message, sender));
   }
 
-  /// Tells `/system` the next number.
+  /// Tells `/system` the next number through the boundary.
   fn tell(&mut self) {
-    let message = self.next_message();
-    self.executor.system_guardian.tell(message, self.executor.system_guardian.no_sender());
+    self.post();
   }
 
   /// Lets `reader` go on with `answer`, and returns where it is then.
@@ -359,10 +363,9 @@ impl Readers {
     self.dropped.lock().unwrap()[before..].to_vec()
   }
 
-  /// Closes the system on the calling thread, as the last stage of its end
-  /// does.
+  /// Closes the system on the calling thread.
   pub(super) fn end(&self) {
-    self.executor.finish_termination();
+    self.executor.force_release();
   }
 
   pub(super) fn place(&self, reader: usize) -> Place {

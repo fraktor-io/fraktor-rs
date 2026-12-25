@@ -1,461 +1,311 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: impl
 //
-// Copyright (c) 2026 fraktor-rs contributors
+// Clean-room model of how a pooled system delivers messages to `/system` and
+// `/` through their per-guardian actor mailboxes on
+// `pekko.actor.internal-dispatcher` (#2395, #2446).
 //
-// Clean-room model of how a system whose default dispatcher has an executor
-// delivers what is sent to a recipient without a mailbox: a guardian or the
-// event stream's unsubscriber (#2395).
+// Pekko v2.0.0:
+// - The root (`/`), `/user`, and `/system` guardians are actors with mailboxes
+//   on `pekko.actor.internal-dispatcher` (`ActorRefProvider.scala:545-606`).
+//   Messages sent to them enqueue directly into their mailboxes and schedule
+//   runs on the internal dispatcher pool without manual driving.
+// - Each mailbox runs on at most one thread at a time and processes messages
+//   in FIFO order (`dispatch/Mailbox.scala:226-295`). Independent guardians
+//   (`/` and `/system`) can process messages concurrently on separate pool
+//   threads.
+// - Closing a mailbox routes every remaining queued message and every later
+//   send to dead letters (`Mailbox.cleanUp`, `dispatch/Mailbox.scala:355-373`),
+//   so no envelope is stranded or lost.
 //
-// Pekko v2.0.0 has no such recipient on a dispatcher. What the model keeps of
-// it, and what differs on purpose:
-// - The guardians are actors, so what they are sent waits in a mailbox that a
-//   dispatcher thread runs without a caller (`ActorSystemImpl.stop`,
-//   `ActorSystem.scala:970-979`; the root, `/user` and `/system` guardians,
-//   `ActorRefProvider.scala:545-606`). Here the guardians have no mailbox: the
-//   envelope goes into the list of the system's work, and the executor gets a
-//   ticket for it. #2446 is to remove this difference.
-// - The unsubscriber is an actor too, told by the event stream
-//   (`EventStream.scala:150`). Here its notices take the same list.
-// - An empty reference publishes the `DeadLetter` on the sender's thread
-//   (`ActorRef.scala:650-684`). The code hands the message to the dead letter
-//   rules there too (`BoundaryGate::send_to_nobody`) and never to the list, so
-//   a path that names no actor is not in the model.
-// - A mailbox runs on one thread at a time and in order (`Mailbox.scala:226-275`).
-//   Here a thread that delivers to a recipient holds that recipient's turn.
-// - A mailbox that closes sends what it holds to dead letters
-//   (`Mailbox.cleanUp`, `Mailbox.scala:355-373`), and so does the list.
-//
-// Envelopes 1 and 2 go to `/system`, sent in this order by one sender, and
-// envelope 3 to `/` by another. Threads 1 and 2 are the pool's. A send has two
-// steps, since the system may close between them: `check` reads the gate, and
-// `submit` puts the envelope in the list. Nobody drives the system by hand,
-// and such a drive leaves the envelopes to the pool. Only a caller that
-// finishes the end of the system itself takes them too. The model lets that
-// caller come at any time, not only once the end was asked for. In Pekko the
-// end runs on the dispatchers alone.
-//
-// The system closes in two steps: `closeRoutes` lets no run start from then on,
-// and `closeList` closes the list later. The caller takes an envelope and
-// enters its run in two steps, and the routes may close between them. It also
-// finds the list still open between the two steps of the close. Either way it
-// has an envelope that it can no longer run. A pool thread enters its run
-// before it looks at the list, so it takes nothing then.
-// The rows are (spec | code in crates/actor/kernel/src/kernel):
-// - check, submit     | `BoundaryGate::post`, `SharedTables::deliver_on_pool`,
-//                     | `ManualExecutor::submit_envelope`
-// - takeTicket        | `SharedTables::run_ticket`: `ManualExecutor::pop_for`,
-//                     | or `park_ticket` when nothing can run
-// - finish            | `SharedTables::run_ticket_task`, `Turn::finish`
-// - takeForEnd        | `ManualExecutor::pop_any` in
-//                     | `SharedTables::run_end_until_idle`
-// - runForEnd         | `SharedTables::run_task`
-// - closeRoutes       | `SharedTables::close_routes`
-// - closeList         | `SharedTables::stop_all`, `ManualExecutor::close`
-//
-// The three Rust-specific transitions:
-// - in-flight: a send between `check` and `submit` while the system closes, or
-//   an envelope that the caller has taken and not yet run when the routes close.
-// - an unrun `Drop`: a delivery that unwinds gives its turn back from `Turn`'s
-//   `Drop` as `finish` does, so `finish` stands for both ways out.
-// - re-entry: a delivery that sends to a recipient without a mailbox only
-//   puts an envelope in the list, so a `submit` may come between a
-//   `takeTicket` and its `finish`.
-//
-// Each mutant leaves out one of the rules:
-// - `leaveAtBoundary`: the envelope is put on the boundary, which no pool
-//   thread looks at (the code before #2395).
-// - `noTurns`: a second thread, or the caller that finishes the end, takes the
-//   next envelope of a busy recipient.
-// - `dropParked`: the end of a turn does not hand over the tickets that found
-//   nothing to run meanwhile.
-// - `dropAtClose`: the close drops what the list holds.
-// - `dropRefused`: a send that the closed list refuses is dropped.
-// - `dropTaken`: the caller that finishes the end drops the envelope that it
-//   has taken when the routes have closed before its run.
-
+// Changed on purpose:
+// - Models three envelopes (1 and 2 to `/system` in order, 3 to `/`) and two
+//   internal-dispatcher pool threads so every overlap between enqueuing,
+//   concurrent mailbox execution, and mailbox close fits in a small checkable
+//   state space.
 module pooled_boundary_delivery {
-  // unsent, checked, boundary, list, delivering, taken, delivered, dead or
-  // lost.
+  import pooled_guardian_delivery_rules as contract from "../../../bundle/specs/interface/system_termination_contract"
+
+  // "unsent" | "boundary" | "queued" | "delivering" | "delivered" | "dead" | "lost"
   type Place = str
 
-  var mode: str
-  // Where each envelope is.
-  var at: int -> Place
-  // The envelopes in the list, first in first.
-  var queue: List[int]
-  // The tickets the executor holds.
-  var tickets: int
-  // The tickets that found nothing to run and wait for a turn to end.
-  var parked: int
-  // The envelope each pool thread delivers (0: none).
-  var holding: int -> int
-  // The envelope the caller that finishes the end has taken and not yet run
-  // (0: none).
-  var forEnd: int
-  // Whether the routes have closed: no run starts, and the gate is closed.
-  var closed: bool
-  // Whether the list has closed too.
-  var listClosed: bool
-  var lastAction: str
+  type Input =
+    | Init
+    | Enqueue({ envelope: int })
+    | StartRun({ thread: int, guardian: str })
+    | FinishRun({ thread: int })
+    | CloseMailbox({ guardian: str })
+    | Idle
+
+  type State = {
+    at: int -> Place,
+    sysQueue: List[int],
+    rootQueue: List[int],
+    holding: int -> int,
+    sysClosed: bool,
+    rootClosed: bool,
+    lastAction: str,
+  }
+
+  var input: Input
+  var now: State
+  var seen: contract::Contract
 
   pure val envelopes = Set(1, 2, 3)
   pure val threads = Set(1, 2)
+  pure val guardians = Set("/system", "/")
 
   pure def recipientOf(e: int): str = if (e == 3) "/" else "/system"
 
-  // Whether a thread may take `e` while the threads hold `held` and the caller
-  // that finishes the end holds `kept`.
-  pure def isFree(m: str, e: int, held: int -> int, kept: int): bool = or {
-    m == "noTurns",
-    and {
-      kept == 0 or recipientOf(kept) != recipientOf(e),
-      threads.forall(t => held.get(t) == 0 or recipientOf(held.get(t)) != recipientOf(e)),
-    },
+  pure def isBusy(holding: int -> int, g: str): bool =
+    threads.exists(t => holding.get(t) != 0 and recipientOf(holding.get(t)) == g)
+
+  pure def anyStrandedIn(s: State): bool =
+    envelopes.exists(e => s.at.get(e) == "boundary")
+
+  pure def anyLostIn(s: State): bool =
+    envelopes.exists(e => s.at.get(e) == "lost")
+
+  pure def exclusiveIn(s: State): bool =
+    s.holding.get(1) == 0 or s.holding.get(2) == 0
+      or recipientOf(s.holding.get(1)) != recipientOf(s.holding.get(2))
+
+  pure def orderIn(s: State): bool =
+    s.at.get(2).in(Set("delivering", "delivered")) implies s.at.get(1) == "delivered"
+
+  pure def track(c: contract::Contract, s: State): contract::Contract =
+    contract::observe(c, anyStrandedIn(s), anyLostIn(s), exclusiveIn(s), orderIn(s))
+
+  action apply(taken: Input, state: State): bool = all {
+    input' = taken,
+    now' = state,
+    seen' = track(seen, state),
   }
 
-  // The first envelope of `q` a thread may take (0: none).
-  pure def firstFree(m: str, q: List[int], held: int -> int, kept: int): int =
-    q.foldl(0, (found, e) => if (found == 0 and isFree(m, e, held, kept)) e else found)
-
-  // Whether `e` may be sent now: envelope 2 follows envelope 1.
-  def mayCheck(e: int): bool =
-    at.get(e) == "unsent" and (e == 2 implies not(at.get(1).in(Set("unsent", "checked"))))
-
-  action initWith(m: str): bool = all {
-    mode' = m,
-    at' = envelopes.mapBy(_ => "unsent"),
-    queue' = List(),
-    tickets' = 0,
-    parked' = 0,
-    holding' = threads.mapBy(_ => 0),
-    closed' = false,
-    listClosed' = false,
-    forEnd' = 0,
-    lastAction' = "init",
-  }
-
-  action init = initWith("fixed")
-
-  // A sender reads the gate. A closed one sends the envelope to dead letters.
-  action check(e: int): bool = all {
-    mayCheck(e),
-    mode' = mode,
-    at' = at.set(e, if (closed) "dead" else "checked"),
-    queue' = queue,
-    tickets' = tickets,
-    parked' = parked,
-    holding' = holding,
-    closed' = closed,
-    listClosed' = listClosed,
-    forEnd' = forEnd,
-    lastAction' = "check",
-  }
-
-  // The sender puts the envelope in the list and hands over a ticket, and the
-  // parked tickets too when something can run. Once the routes have closed, a
-  // ticket does nothing. A closed list refuses the envelope.
-  action submit(e: int): bool = all {
-    at.get(e) == "checked",
-    val taken = not(listClosed) and mode != "leaveAtBoundary"
-    val ticketed = taken and not(closed)
-    val q = if (taken) queue.append(e) else queue
-    val rehand = ticketed and firstFree(mode, q, holding, forEnd) != 0
+  action init = {
+    val start: State = {
+      at: envelopes.mapBy(_ => "unsent"),
+      sysQueue: [],
+      rootQueue: [],
+      holding: threads.mapBy(_ => 0),
+      sysClosed: false,
+      rootClosed: false,
+      lastAction: "init",
+    }
     all {
-      at' = at.set(e,
-        if (listClosed) (if (mode == "dropRefused") "lost" else "dead")
-        else if (taken) "list"
-        else "boundary"),
-      queue' = q,
-      tickets' = tickets + (if (ticketed) 1 else 0) + (if (rehand) parked else 0),
-      parked' = if (rehand) 0 else parked,
-    },
-    mode' = mode,
-    holding' = holding,
-    closed' = closed,
-    listClosed' = listClosed,
-    forEnd' = forEnd,
-    lastAction' = "submit",
-  }
-
-  // A pool thread runs a ticket: it takes the first envelope whose recipient
-  // has no turn running, or keeps the ticket while the list is not empty.
-  action takeTicket(t: int): bool = all {
-    not(closed),
-    tickets > 0,
-    holding.get(t) == 0,
-    val e = firstFree(mode, queue, holding, forEnd)
-    all {
-      at' = if (e == 0) at else at.set(e, "delivering"),
-      queue' = queue.select(other => other != e),
-      parked' = if (e == 0 and queue.length() > 0) parked + 1 else parked,
-      holding' = holding.set(t, e),
-    },
-    tickets' = tickets - 1,
-    mode' = mode,
-    closed' = closed,
-    listClosed' = listClosed,
-    forEnd' = forEnd,
-    lastAction' = "takeTicket",
-  }
-
-  // The delivery returns, and the turn it held ends.
-  action finish(t: int): bool = all {
-    holding.get(t) != 0,
-    val held = holding.set(t, 0)
-    val rehand = firstFree(mode, queue, held, forEnd) != 0 and mode != "dropParked"
-    all {
-      at' = at.set(holding.get(t), "delivered"),
-      holding' = held,
-      tickets' = tickets + (if (rehand) parked else 0),
-      parked' = if (rehand) 0 else parked,
-    },
-    queue' = queue,
-    mode' = mode,
-    closed' = closed,
-    listClosed' = listClosed,
-    forEnd' = forEnd,
-    lastAction' = "finish",
-  }
-
-  // The caller that finishes the end looks for an envelope. It takes the first
-  // one that can run, and with it the turn of its recipient, or nothing when
-  // the list holds only envelopes of busy recipients. The envelope's ticket
-  // stays at the executor.
-  action takeForEnd: bool = all {
-    not(listClosed),
-    forEnd == 0,
-    queue.length() > 0,
-    val e = firstFree(mode, queue, holding, forEnd)
-    all {
-      at' = if (e == 0) at else at.set(e, "taken"),
-      queue' = queue.select(other => other != e),
-      forEnd' = e,
-    },
-    tickets' = tickets,
-    parked' = parked,
-    holding' = holding,
-    mode' = mode,
-    closed' = closed,
-    listClosed' = listClosed,
-    lastAction' = "takeForEnd",
-  }
-
-  // That caller runs what it took, or sends it to dead letters when the routes
-  // have closed.
-  action runForEnd: bool = all {
-    forEnd != 0,
-    val rehand = not(closed) and firstFree(mode, queue, holding, 0) != 0 and mode != "dropParked"
-    all {
-      at' = at.set(forEnd, if (not(closed)) "delivered" else if (mode == "dropTaken") "lost" else "dead"),
-      tickets' = tickets + (if (rehand) parked else 0),
-      parked' = if (rehand) 0 else parked,
-    },
-    forEnd' = 0,
-    queue' = queue,
-    holding' = holding,
-    mode' = mode,
-    closed' = closed,
-    listClosed' = listClosed,
-    lastAction' = "runForEnd",
-  }
-
-  // The routes close once no delivery runs. The caller that finishes the end may
-  // have an envelope that it has not begun to run. The tickets left do nothing.
-  action closeRoutes: bool = all {
-    not(closed),
-    threads.forall(t => holding.get(t) == 0),
-    mode' = mode,
-    at' = at,
-    queue' = queue,
-    tickets' = 0,
-    parked' = 0,
-    holding' = holding,
-    closed' = true,
-    listClosed' = listClosed,
-    forEnd' = forEnd,
-    lastAction' = "closeRoutes",
-  }
-
-  // The list closes and refuses what comes later. What it still holds goes to
-  // dead letters.
-  action closeList: bool = all {
-    closed,
-    not(listClosed),
-    mode' = mode,
-    at' = envelopes.mapBy(e =>
-      if (at.get(e) == "list") (if (mode == "dropAtClose") "lost" else "dead") else at.get(e)),
-    queue' = List(),
-    tickets' = tickets,
-    parked' = parked,
-    holding' = holding,
-    closed' = closed,
-    listClosed' = true,
-    forEnd' = forEnd,
-    lastAction' = "closeList",
-  }
-
-  action stutter: bool = all {
-    listClosed,
-    isDone,
-    mode' = mode,
-    at' = at,
-    queue' = queue,
-    tickets' = tickets,
-    parked' = parked,
-    holding' = holding,
-    closed' = closed,
-    listClosed' = listClosed,
-    forEnd' = forEnd,
-    lastAction' = "stutter",
-  }
-
-  // Whether nothing is left to do but to close the system.
-  def isDone: bool = envelopes.forall(e => at.get(e).in(Set("boundary", "delivered", "dead", "lost")))
-
-  // The routes may close at any time. `late` only makes a random walk choose it
-  // less often: otherwise nearly every walk closes the system before two
-  // deliveries meet. It takes no state away.
-  action step = {
-    nondet e = oneOf(envelopes)
-    nondet t = oneOf(threads)
-    nondet late = oneOf(1.to(16))
-    any {
-      check(e),
-      submit(e),
-      takeTicket(t),
-      finish(t),
-      takeForEnd,
-      runForEnd,
-      all { late == 1 or isDone, closeRoutes },
-      closeList,
-      stutter,
+      input' = Init,
+      now' = start,
+      seen' = track(contract::fresh, start),
     }
   }
 
-  // An envelope sent while the system runs is never left with nobody to
-  // deliver it: it is in the list, with a ticket at the executor or a turn
-  // whose end hands one over. Once the routes have closed, `closeList` takes it.
-  val noStrandedEnvelope = and {
-    envelopes.forall(e => at.get(e) != "boundary"),
-    queue.length() > 0 implies (closed or tickets > 0 or forEnd != 0 or threads.exists(t => holding.get(t) != 0)),
+  // Send `e` to its guardian's mailbox: enqueues when open, or routes directly
+  // to dead letters when the guardian's mailbox has closed.
+  action enqueue(e: int): bool = all {
+    now.at.get(e) == "unsent",
+    e == 2 implies now.at.get(1) != "unsent",
+    val g = recipientOf(e)
+    val closed = if (g == "/system") now.sysClosed else now.rootClosed
+    apply(Enqueue({ envelope: e }), {
+      ...now,
+      at: now.at.set(e, if (closed) "dead" else "queued"),
+      sysQueue: if (g == "/system" and not(closed)) now.sysQueue.append(e) else now.sysQueue,
+      rootQueue: if (g == "/" and not(closed)) now.rootQueue.append(e) else now.rootQueue,
+      lastAction: "enqueue",
+    }),
   }
 
-  // A recipient takes one envelope at a time.
-  val oneAtATime = and {
-    holding.get(1) == 0 or holding.get(2) == 0 or recipientOf(holding.get(1)) != recipientOf(holding.get(2)),
-    forEnd == 0 or threads.forall(t => holding.get(t) == 0 or recipientOf(holding.get(t)) != recipientOf(forEnd)),
+  // Pool thread `t` claims the scheduled mailbox run of guardian `g` and starts
+  // delivering the head envelope.
+  action startRun(t: int, g: str): bool = all {
+    now.holding.get(t) == 0,
+    not(isBusy(now.holding, g)),
+    val q = if (g == "/system") now.sysQueue else now.rootQueue
+    val closed = if (g == "/system") now.sysClosed else now.rootClosed
+    all {
+      not(closed),
+      q.length() > 0,
+      val firstEnv = q[0]
+      val restEnvs = q.slice(1, q.length())
+      apply(StartRun({ thread: t, guardian: g }), {
+        ...now,
+        at: now.at.set(firstEnv, "delivering"),
+        sysQueue: if (g == "/system") restEnvs else now.sysQueue,
+        rootQueue: if (g == "/") restEnvs else now.rootQueue,
+        holding: now.holding.set(t, firstEnv),
+        lastAction: "startRun",
+      }),
+    },
   }
 
-  // `/system` takes what one sender sent it in the order of the sends. What the
-  // caller has taken when the routes are closed is on its way to dead letters.
-  val inOrder =
-    (at.get(2).in(Set("delivering", "delivered")) or (at.get(2) == "taken" and not(closed)))
-      implies at.get(1) == "delivered"
+  // Pool thread `t` finishes delivering its envelope and releases the mailbox.
+  action finishRun(t: int): bool = all {
+    now.holding.get(t) != 0,
+    val e = now.holding.get(t)
+    apply(FinishRun({ thread: t }), {
+      ...now,
+      at: now.at.set(e, "delivered"),
+      holding: now.holding.set(t, 0),
+      lastAction: "finishRun",
+    }),
+  }
 
-  // No envelope is lost, also when its send or its delivery meets the end.
+  // Close guardian `g`'s mailbox once idle, draining queued envelopes to dead letters.
+  action closeMailbox(g: str): bool = all {
+    not(isBusy(now.holding, g)),
+    if (g == "/system") not(now.sysClosed) else not(now.rootClosed),
+    val nextAt = envelopes.mapBy(e =>
+      if (recipientOf(e) == g and now.at.get(e) == "queued") "dead" else now.at.get(e))
+    apply(CloseMailbox({ guardian: g }), {
+      ...now,
+      at: nextAt,
+      sysQueue: if (g == "/system") [] else now.sysQueue,
+      rootQueue: if (g == "/") [] else now.rootQueue,
+      sysClosed: now.sysClosed or g == "/system",
+      rootClosed: now.rootClosed or g == "/",
+      lastAction: "closeMailbox",
+    }),
+  }
+
+  def isDone: bool = envelopes.forall(e => now.at.get(e).in(Set("delivered", "dead")))
+
+  action idle = all {
+    now.sysClosed and now.rootClosed and isDone,
+    apply(Idle, { ...now, lastAction: "idle" }),
+  }
+
+  action step = {
+    nondet e = oneOf(envelopes)
+    nondet t = oneOf(threads)
+    nondet g = oneOf(guardians)
+    nondet late = oneOf(1.to(8))
+    any {
+      enqueue(e),
+      startRun(t, g),
+      finishRun(t),
+      all { late == 1 or isDone, closeMailbox(g) },
+      idle,
+    }
+  }
+
+  // Defect actions for negative-control runs.
+  action enqueueBugLeavesAtBoundary(e: int): bool = all {
+    now.at.get(e) == "unsent",
+    apply(Enqueue({ envelope: e }), {
+      ...now,
+      at: now.at.set(e, "boundary"),
+      lastAction: "enqueue",
+    }),
+  }
+
+  action startRunBugNoExclusivity(t: int, g: str): bool = all {
+    now.holding.get(t) == 0,
+    val q = if (g == "/system") now.sysQueue else now.rootQueue
+    all {
+      q.length() > 0,
+      val firstEnv = q[0]
+      val restEnvs = q.slice(1, q.length())
+      apply(StartRun({ thread: t, guardian: g }), {
+        ...now,
+        at: now.at.set(firstEnv, "delivering"),
+        sysQueue: if (g == "/system") restEnvs else now.sysQueue,
+        rootQueue: if (g == "/") restEnvs else now.rootQueue,
+        holding: now.holding.set(t, firstEnv),
+        lastAction: "startRun",
+      }),
+    },
+  }
+
+  action closeMailboxBugDropsQueued(g: str): bool = all {
+    not(isBusy(now.holding, g)),
+    val nextAt = envelopes.mapBy(e =>
+      if (recipientOf(e) == g and now.at.get(e) == "queued") "lost" else now.at.get(e))
+    apply(CloseMailbox({ guardian: g }), {
+      ...now,
+      at: nextAt,
+      sysQueue: if (g == "/system") [] else now.sysQueue,
+      rootQueue: if (g == "/") [] else now.rootQueue,
+      sysClosed: now.sysClosed or g == "/system",
+      rootClosed: now.rootClosed or g == "/",
+      lastAction: "closeMailbox",
+    }),
+  }
+
+  action enqueueBugDropsAfterClose(e: int): bool = all {
+    now.at.get(e) == "unsent",
+    apply(Enqueue({ envelope: e }), {
+      ...now,
+      at: now.at.set(e, "lost"),
+      lastAction: "enqueue",
+    }),
+  }
+
+  invariant contractKept = contract::contractHolds(seen)
+  val noStrandedEnvelope = not(anyStrandedIn(now))
+  val oneAtATime = exclusiveIn(now)
+  val inOrder = orderIn(now)
   val nothingLost = and {
-    envelopes.forall(e => at.get(e) != "lost"),
-    closed implies envelopes.forall(e => at.get(e) != "delivering"),
-    listClosed implies envelopes.forall(e => at.get(e) != "list"),
+    not(anyLostIn(now)),
+    now.sysClosed implies now.sysQueue == [],
+    now.rootClosed implies now.rootQueue == [],
   }
 
-  val invariant = noStrandedEnvelope and oneAtATime and inOrder and nothingLost
+  val invariant = and { contractKept, noStrandedEnvelope, oneAtATime, inOrder, nothingLost }
 
-  // Nobody drives the system, and each envelope is delivered. The second
-  // thread finds `/system` busy, and the end of the turn hands its ticket back.
+  // #2395: idle pool delivers envelopes to `/system` in order without a caller driving.
   run fixedIdlePoolDeliversInOrderTest =
     init
-      .then(check(1)).then(submit(1)).expect(tickets == 1 and invariant)
-      .then(check(2)).then(submit(2)).expect(tickets == 2 and invariant)
-      .then(takeTicket(1)).expect(at.get(1) == "delivering" and invariant)
-      .then(takeTicket(2)).expect(at.get(2) == "list" and parked == 1 and tickets == 0 and invariant)
-      .then(finish(1)).expect(tickets == 1 and parked == 0 and invariant)
-      .then(takeTicket(2)).then(finish(2)).expect(at.get(2) == "delivered" and invariant)
+      .then(enqueue(1))
+      .then(enqueue(2))
+      .then(startRun(1, "/system"))
+      .expect(now.at.get(1) == "delivering" and invariant)
+      .then(finishRun(1))
+      .then(startRun(2, "/system"))
+      .then(finishRun(2))
+      .expect(now.at.get(1) == "delivered" and now.at.get(2) == "delivered" and invariant)
 
-  // A busy recipient holds up no other one.
-  run fixedOtherRecipientIsDeliveredMeanwhileTest =
+  // Independent guardians (`/` and `/system`) run concurrently on two pool threads.
+  run fixedOtherGuardianIsDeliveredMeanwhileTest =
     init
-      .then(check(1)).then(submit(1)).then(check(2)).then(submit(2)).then(check(3)).then(submit(3))
-      .then(takeTicket(1))
-      .then(takeTicket(2)).expect(holding.get(1) == 1 and holding.get(2) == 3 and invariant)
+      .then(enqueue(1)).then(enqueue(2)).then(enqueue(3))
+      .then(startRun(1, "/system"))
+      .then(startRun(2, "/"))
+      .expect(now.holding.get(1) == 1 and now.holding.get(2) == 3 and invariant)
+      .then(finishRun(1)).then(finishRun(2))
+      .then(startRun(1, "/system")).then(finishRun(1))
+      .expect(isDone and invariant)
 
-  // The close sends what the list holds to dead letters, and a send that read
-  // the open gate before it as well, whether the list still takes it or not.
-  run fixedEndMeetsTheSendsTest =
+  // Closing `/system`'s mailbox drains queued messages to dead letters and routes late sends there too.
+  run fixedCloseDrainsAndRoutesLateSendsToDeadLettersTest =
     init
-      .then(check(1)).then(submit(1)).then(check(3))
-      .then(closeRoutes).then(closeList).expect(at.get(1) == "dead" and invariant)
-      .then(submit(3)).expect(at.get(3) == "dead" and invariant)
-      .then(check(2)).expect(at.get(2) == "dead" and invariant)
+      .then(enqueue(1))
+      .then(closeMailbox("/system"))
+      .expect(now.at.get(1) == "dead" and invariant)
+      .then(enqueue(2))
+      .expect(now.at.get(2) == "dead" and invariant)
 
-  run fixedOpenListTakesASendAfterTheRoutesClosedTest =
+  // Negative controls: each breaks one rule of the invariant.
+  run bugLeaveAtBoundaryStrandsEnvelopeTest =
     init
-      .then(check(1)).then(closeRoutes)
-      .then(submit(1)).expect(at.get(1) == "list" and tickets == 0 and invariant)
-      .then(closeList).expect(at.get(1) == "dead" and invariant)
+      .then(enqueueBugLeavesAtBoundary(1))
+      .expect(not(noStrandedEnvelope) and not(contractKept) and not(invariant))
 
-  // The caller that finishes the end holds the turn as a pool thread does. What
-  // it takes after the routes have closed goes to dead letters, also when the
-  // list closes meanwhile.
-  run fixedCallerAtTheEndMeetsTheCloseTest =
+  run bugNoExclusivityDeliversTwoAtOnceTest =
     init
-      .then(check(1)).then(submit(1)).then(check(2)).then(submit(2))
-      .then(takeForEnd).expect(at.get(1) == "taken" and invariant)
-      .then(takeTicket(1)).expect(at.get(2) == "list" and parked == 1 and invariant)
-      .then(runForEnd).expect(at.get(1) == "delivered" and parked == 0 and tickets == 2 and invariant)
-      .then(closeRoutes).then(takeForEnd).then(closeList).expect(at.get(2) == "taken" and invariant)
-      .then(runForEnd).expect(at.get(2) == "dead" and invariant)
+      .then(enqueue(1)).then(enqueue(2))
+      .then(startRun(1, "/system"))
+      .then(startRunBugNoExclusivity(2, "/system"))
+      .expect(not(oneAtATime) and not(inOrder) and not(contractKept) and not(invariant))
 
-  // The routes close between the two steps of that caller.
-  run fixedRoutesCloseBeforeTheCallerRunsTest =
+  run bugDropAtCloseLosesEnvelopeTest =
     init
-      .then(check(1)).then(submit(1)).then(takeForEnd)
-      .then(closeRoutes).expect(at.get(1) == "taken" and invariant)
-      .then(runForEnd).expect(at.get(1) == "dead" and invariant)
+      .then(enqueue(1))
+      .then(closeMailboxBugDropsQueued("/system"))
+      .expect(not(nothingLost) and not(contractKept) and not(invariant))
 
-  // The caller that finishes the end leaves the envelopes of a busy recipient
-  // in the list, and takes one of another recipient.
-  run fixedCallerAtTheEndWaitsForTheTurnTest =
+  run bugDropAfterCloseLosesEnvelopeTest =
     init
-      .then(check(1)).then(submit(1)).then(check(2)).then(submit(2))
-      .then(takeTicket(1))
-      .then(takeForEnd).expect(forEnd == 0 and at.get(2) == "list" and invariant)
-      .then(check(3)).then(submit(3))
-      .then(takeForEnd).expect(forEnd == 3 and at.get(2) == "list" and invariant)
-
-  // The code before #2395: the stop waits on the boundary.
-  run leaveAtBoundaryStrandsTheEnvelopeTest =
-    initWith("leaveAtBoundary")
-      .then(check(1)).then(submit(1)).expect(not(noStrandedEnvelope) and tickets == 0)
-
-  // Without turns, two threads deliver to `/system` at once.
-  run noTurnsDeliversTwoAtOnceTest =
-    initWith("noTurns")
-      .then(check(1)).then(submit(1)).then(check(2)).then(submit(2))
-      .then(takeTicket(1)).then(takeTicket(2)).expect(not(oneAtATime) and not(inOrder))
-
-  // Without turns, the caller that finishes the end joins the pool thread.
-  run noTurnsLetsTheCallerJoinTest =
-    initWith("noTurns")
-      .then(check(1)).then(submit(1)).then(check(2)).then(submit(2))
-      .then(takeTicket(1)).then(takeForEnd).expect(not(oneAtATime) and not(inOrder))
-
-  // The ticket that found `/system` busy is not handed back.
-  run dropParkedStrandsTheEnvelopeTest =
-    initWith("dropParked")
-      .then(check(1)).then(submit(1)).then(check(2)).then(submit(2))
-      .then(takeTicket(1)).then(takeTicket(2)).then(finish(1)).expect(not(noStrandedEnvelope))
-
-  run dropAtCloseLosesTheEnvelopeTest =
-    initWith("dropAtClose")
-      .then(check(1)).then(submit(1)).then(closeRoutes).then(closeList).expect(not(nothingLost))
-
-  run dropRefusedLosesTheEnvelopeTest =
-    initWith("dropRefused")
-      .then(check(1)).then(closeRoutes).then(closeList).then(submit(1)).expect(not(nothingLost))
-
-  run dropTakenLosesTheEnvelopeTest =
-    initWith("dropTaken")
-      .then(check(1)).then(submit(1)).then(closeRoutes).then(takeForEnd).then(runForEnd).expect(not(nothingLost))
+      .then(closeMailbox("/system"))
+      .then(enqueueBugDropsAfterClose(1))
+      .expect(not(nothingLost) and not(contractKept) and not(invariant))
 }

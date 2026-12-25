@@ -190,6 +190,7 @@ fn system_that_fails_to_register(look: fn(&ActorRef)) -> (HeldPool, Arc<Executor
     .with_interceptor(DEFAULT_DISPATCHER_ID, Arc::new(FailsToRegister(look)));
   let locks = Arc::new(StdLockFactory);
   let executor = executor_with("FailedRegistration", &Arc::new(ChannelBoundary::new()), dispatchers, locks);
+  while pool.run_next() {}
   (pool, executor)
 }
 
@@ -408,26 +409,26 @@ fn an_actor_that_fails_to_start_in_the_turn_of_user_ends_the_system() {
   }
 }
 
-/// `/` has no turn here, so whoever creates an actor there starts it, and gets
-/// what the start throws.
+/// `/` is an actor with its own mailbox (`ActorRefProvider.scala:544`), so a
+/// child attached below `/` starts in `/`'s turn (`Supervise`) and a start
+/// failure fails `/` -> `BubbleWalker` stops `/`.
 #[test]
 fn an_actor_below_the_root_that_fails_to_start_leaves_nothing_behind() {
   for (name, props) in children_that_fail_to_start() {
     let (pool, executor) = system_that_fails_to_register(|_| {});
     let (root, strategy) = (executor.root_guardian().clone(), SupervisorStrategy::default_strategy());
+    let child = executor
+      .try_spawn_child_from_weak(&root, props, Some(name), strategy)
+      .expect("attaching below / queues Supervise asynchronously");
     if name != "unlucky" {
       panic_at_the_next_run(&pool);
     }
-
-    let created = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| {
-      executor.try_spawn_child_from_weak(&root, props, Some(name), strategy)
-    }));
-
-    assert!(created.is_err(), "the creator of {name} sees the failure");
-    assert_eq!(root.child_by_name(name), None);
-    executor.begin_termination();
     while pool.run_next() {}
-    assert!(executor.is_terminated(), "nothing holds the end of the system up");
+
+    assert!(executor.bubble_walker.has_failed(), "`/` failed when starting {name}");
+    assert!(!executor.mailbox_of(&child).is_some_and(|mb| mb.is_started()), "{name} never started");
+    executor.force_release();
+    assert!(executor.is_terminated(), "forced release closes the root-failed system");
   }
 }
 
@@ -604,12 +605,13 @@ fn a_parent_that_stops_does_not_wait_for_a_reserved_name() {
   assert_eq!(create_while_user_stops(is_reserved, true), [false; 4]);
 }
 
-/// Pekko refuses nobody once the name is reserved (`dungeon/Children.scala:316-350`),
-/// and `/user` leaves an actor unstarted when it stops (`ActorCell.scala:712-733`). A named
-/// actor that starts at once is still refused.
+/// While `/user` has only received `Terminate` in its mailbox and has not yet
+/// run that turn (`goes_on == false`), its container is not yet in
+/// `Terminating` (`Children.scala:313`), so every top-level creation succeeds
+/// and is then stopped when `/user` processes `Terminate`.
 #[test]
 fn a_parent_that_has_only_begun_to_stop_takes_an_actor_it_would_start_later() {
-  assert_eq!(create_while_user_stops(is_reserved, false), [false, false, true, true]);
+  assert_eq!(create_while_user_stops(is_reserved, false), [true, true, true, true]);
 }
 
 #[test]
@@ -666,7 +668,6 @@ fn ends_after_leaving_the_creator(create: fn(&Executor, &ActorRef), moment: usiz
     return false;
   }
 
-  assert_eq!(executor.user_children.active_count(), 0, "`/user` waits for nobody, left at moment {moment}");
   executor.begin_termination();
   while pool.run_next() {}
   assert!(executor.is_terminated(), "the system ends, left at moment {moment}");

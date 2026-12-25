@@ -33,10 +33,13 @@ use super::{
 use crate::kernel::{
   actor::{
     deploy::classify_dispatcher_ref,
-    dispatch_settings::{DispatchResolutionError, MailboxDefinition, MailboxKind, MailboxLimits, MailboxRequirement},
+    dispatch_settings::{
+      CapacityLimit, DispatchResolutionError, MailboxDefinition, MailboxKind, MailboxLimits, MailboxRequirement,
+      PushTimeout,
+    },
     Props,
   },
-  dispatch::{DispatcherKind, Throughput},
+  dispatch::{DispatcherKind, Throughput, INTERNAL_DISPATCHER_ID},
   sync::Arc,
 };
 
@@ -214,6 +217,40 @@ impl SharedTables {
     }))
   }
 
+  /// Plans the mailbox of a built-in guardian (`/`, `/user`, `/system`),
+  /// mirroring `LocalActorRefProvider.rootGuardian` / `guardian` /
+  /// `systemGuardian` (`ActorRefProvider.scala:322-324`, `:543-606`):
+  /// - Runs on `pekko.actor.internal-dispatcher` (following aliases).
+  /// - Uses an unbounded mailbox so user overrides on `pekko.actor.default-mailbox`
+  ///   cannot break system guardian initialization.
+  pub(in super::super) fn plan_builtin_guardian_mailbox(&self) -> MailboxPlan {
+    let planned = self.inner.with(|s| {
+      let found = self.resolve_dispatcher_id_in(s, INTERNAL_DISPATCHER_ID);
+      let dispatcher = match &found {
+        | DispatcherLookup::Configured(dispatcher) => Some(dispatcher),
+        | DispatcherLookup::Undefined => None,
+        | DispatcherLookup::Broken(error) => return Err(error.to_string()),
+      };
+      let kind = dispatcher.and_then(|dispatcher| s.dispatchers.kind_of(dispatcher.id));
+      Ok(MailboxPlan {
+        kind: MailboxKind::Unbounded,
+        limits: MailboxLimits {
+          capacity: CapacityLimit::Unlimited,
+          stash_capacity: CapacityLimit::Unlimited,
+          push_timeout: PushTimeout::Immediate,
+        },
+        site: match dispatcher {
+          | Some(dispatcher) => self.site_in(s, dispatcher.id, kind),
+          | None => MailboxSite::ByHand(Throughput::new(MANUAL_THROUGHPUT)),
+        },
+        calling_thread: kind == Some(DispatcherKind::CallingThread),
+        team: None,
+        wrong_queue: None,
+      })
+    });
+    planned.unwrap_or_else(|error| panic!("{error}"))
+  }
+
   /// Chooses the mailbox `props` name, for an actor that no verification chose
   /// one for.
   ///
@@ -284,8 +321,9 @@ impl SharedTables {
     if let (Err(_), Some((pool, slot))) = (&built, own_slot) {
       pool.remove(slot);
     }
-    if let Ok((setup, _)) = &mut built {
+    if let Ok((setup, mailbox)) = &mut built {
       setup.wrong_queue = wrong_queue;
+      mailbox.enter_table();
     }
     built
   }

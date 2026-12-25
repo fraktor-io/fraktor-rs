@@ -103,11 +103,6 @@ impl ChildrenHub {
   pub(in super::super::super) fn dying_children_for_test(&self) -> Vec<ActorRef> {
     self.state.with(|state| state.dying_children_for_test())
   }
-
-  /// Marks this hub terminated and clears its records (for tests outside `executor`).
-  pub(crate) fn clear_on_terminate_for_test(&self) {
-    drop(self.clear_on_terminate());
-  }
 }
 
 struct CondvarSignals;
@@ -166,7 +161,7 @@ fn a_reserved_name_is_taken_but_hidden_until_init_child() {
   assert!(hub.has_child_name("a"));
   assert_eq!(hub.child("a"), None);
   assert_eq!(hub.children(), []);
-  assert!(!hub.has_cell_children());
+  assert!(hub.children().is_empty());
   assert_eq!(hub.get_single_child(true, "a", UidSelector::ANY), Some(fn_ref.clone()));
 
   // Uncommitted reservation releases the name on drop without disturbing the function ref.
@@ -182,20 +177,20 @@ fn a_reserved_name_is_taken_but_hidden_until_init_child() {
   assert!(hub.has_child_name("a"));
   assert_eq!(hub.child("a"), None);
   assert_eq!(hub.installed_child("a"), Some(child.clone()));
-  assert!(!hub.has_cell_children());
+  assert!(hub.children().is_empty());
 
   assert!(hub.init_child(&child));
   assert!(!hub.init_child(&child), "second init_child is idempotent");
   assert_eq!(hub.child("a"), Some(child.clone()));
   assert_eq!(hub.get_single_child(true, "a", UidSelector::ANY), Some(child.clone()));
-  assert!(hub.has_cell_children());
+  assert!(!hub.children().is_empty());
 
   // Removing a wrong key does nothing; removing the right key frees the name.
   let wrong = handle_at(child.path());
   assert!(hub.remove_child(&wrong).is_none());
   assert!(hub.remove_child(&child).is_some());
   assert!(!hub.has_child_name("a"));
-  assert!(!hub.has_cell_children());
+  assert!(hub.children().is_empty());
   assert_eq!(hub.get_single_child(true, "a", UidSelector::ANY), Some(fn_ref));
 }
 
@@ -217,14 +212,14 @@ fn a_terminating_or_terminated_hub_refuses_new_reservations() {
   let (_, ended, leftovers) = hub.remove_child(&child).expect("child was present");
   assert!(matches!(ended, Some(WaitReason::Termination)));
   assert!(leftovers.is_empty());
-  assert!(hub.is_terminated_final(), "last dying child under Termination transitions to Terminated");
+  assert!(hub.state.with(|s| s.is_terminated_final()), "last dying child under Termination transitions to Terminated");
   assert!(hub.is_terminating());
   assert!(!hub.is_waiting());
   assert_eq!(hub.reserve_child(parent_path.with_child("after")).err(), Some(ReserveError::Terminating));
   assert_eq!(hub.get_single_child(true, "c", UidSelector::ANY), None);
 
   hub.clear_on_terminate();
-  assert!(hub.is_terminated_final());
+  assert!(hub.state.with(|s| s.is_terminated_final()));
   assert_eq!(hub.reserve_child(parent_path.with_child("after")).err(), Some(ReserveError::Terminating));
   assert_eq!(hub.get_single_child(true, "c", UidSelector::ANY), None);
 }
@@ -261,9 +256,12 @@ fn begin_stop_children_sets_termination_without_strategy_and_terminates_on_last_
   let (_, ended, leftovers) = hub_with_child.remove_child(&child).expect("child removed");
   assert!(matches!(ended, Some(WaitReason::Termination)));
   assert!(leftovers.is_empty());
-  assert!(hub_with_child.is_terminated_final());
+  assert!(hub_with_child.state.with(|s| s.is_terminated_final()));
   drop(hub_with_child.begin_stop_children(WaitReason::Creation));
-  assert!(hub_with_child.is_terminated_final(), "TerminatedChildrenContainer must not be overwritten");
+  assert!(
+    hub_with_child.state.with(|s| s.is_terminated_final()),
+    "TerminatedChildrenContainer must not be overwritten"
+  );
   assert!(!hub_with_child.wait_if_dying(WaitReason::Creation));
   assert!(!hub_with_child.waits_for_children());
 }
@@ -297,7 +295,7 @@ fn concurrent_reservations_give_a_name_to_one_creation() {
       .ok()
       .is_some_and(|reserved| hub.commit_reserved_child(reserved, record_of(&mine), &strategy, true).is_ok());
     while rival.lock().unwrap().is_some() {
-      hub.has_cell_children();
+      let _children = hub.children();
     }
     let their_ok = their_result.lock().unwrap().take().expect("the rival ran");
     assert_ne!(my_ok, their_ok, "exactly one creation wins the name ({places_before})");

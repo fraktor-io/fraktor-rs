@@ -362,8 +362,8 @@ struct SendDuringSpawnSink {
 impl EventSink for SendDuringSpawnSink {
   fn publish(&self, event: &dyn LogEvent) {
     if event.level() == LogLevel::Debug
-      && event.message().is_some_and(|text| text.contains("now supervising "))
-      && event.message().is_some_and(|text| text.contains(self.target_name))
+      && event.log_source().contains(self.target_name)
+      && event.message().is_some_and(|text| text.contains("started ("))
       && !self.triggered.swap(true, Ordering::SeqCst)
     {
       self.other.tell(99_i64, self.other.clone());

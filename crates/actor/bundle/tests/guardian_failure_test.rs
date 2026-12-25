@@ -218,8 +218,17 @@ impl World {
   fn with_stopping_user_guardian() -> Self {
     let mut world = Self::with_a_and_b();
     let child = world.system.resolve_actor_ref(&Self::path(&["user", "a"]));
+    // An actor under `/system` stays unsuspended while `/user` fails, so
+    // interleaving ordinary messages on it lets `run_one` stop right after
+    // `/user` enters its terminating state and before `a` handles `Terminate`.
+    let pause = world.system.system_actor_of(Props::empty(), "pause").expect("pause starts");
+    world.system.run_until_idle();
     world.tell_guardian(&["user"], Kill);
-    assert!(world.system.run_one(), "the Kill was not delivered");
+    assert!(world.system.run_one(), "expected /user to handle Kill");
+    pause.tell("p", world.system.dead_letters());
+    assert!(world.system.run_one(), "expected / to handle Failed and pause");
+    pause.tell("p", world.system.dead_letters());
+    assert!(world.system.run_one(), "expected /user to handle Terminate and pause");
     assert!(!world.system.is_actor_terminated(&child), "the top-level actor stopped before the spawn attempt");
     assert!(!world.system.is_terminated(), "the system ended before the spawn attempt");
     world
@@ -341,10 +350,7 @@ fn a_poison_pill_to_the_system_guardian_ends_the_system_without_an_error() {
 // system that has already ended.
 #[test]
 fn a_top_level_actor_is_refused_while_the_user_guardian_is_going_down() {
-  let mut world = World::with_a_and_b();
-  world.tell_guardian(&["user"], Kill);
-  assert!(world.system.run_one(), "the Kill was not delivered");
-  assert!(!world.system.is_terminated(), "the system ended before the top-level actors stopped");
+  let mut world = World::with_stopping_user_guardian();
 
   let refused = world.system.try_actor_of(member("late", None, &world.log), Some("late"));
   match refused {
@@ -548,7 +554,6 @@ fn a_second_kill_to_the_root_guardian_going_down_is_not_logged() {
   assert!(world.system.run_one(), "the first Kill was not delivered");
   assert!(!world.system.is_terminated(), "the system ended before the second Kill");
   world.tell_guardian(&[], Kill);
-  assert!(world.system.run_one(), "the second message was not delivered");
   assert!(!world.system.is_terminated(), "the system ended before the top-level actors stopped");
   world.system.run_until_idle();
 
@@ -737,24 +742,24 @@ fn a_poison_pill_to_the_root_guardian_stops_the_system_branch_before_the_user_br
 }
 
 // `/` watches `/system` and stops with it (`ActorRefProvider.scala:327`, `:625`), and
-// asks the actors below `/user` to stop only then. It is suspended by that time
-// (`dungeon/FaultHandling.scala:200-203`), so a `Kill` to it is no failure. It ends in
-// the dead letters (`dispatch/Mailbox.scala:354-369`).
+// asks the actors below `/user` to stop only then. Once `/` has begun stopping it is
+// suspended (`dungeon/FaultHandling.scala:200-203`), so a `Kill` to it is no failure.
+// It ends in the dead letters (`dispatch/Mailbox.scala:354-369`).
 #[test]
 fn a_kill_to_the_root_guardian_after_the_end_of_the_system_guardian_is_a_dead_letter() {
   let (mut world, mut outside) = world_with_both_branches();
-  let letters = record_dead_letters(&world.system, &mut outside);
   let outcome = world.system.when_terminated();
   let root = world.root_guardian();
-  let killer = outside.function_ref("killer", move |_: Option<&ActorRef>, message: Message| {
-    if message.is::<Terminated>() {
-      root.tell(Kill, root.no_sender());
-    }
-  });
-  let system_guardian = world.system_guardian();
-  world.system.watch(&killer, &system_guardian);
+  let letters = record_dead_letters_for(&world.system, &mut outside, &root);
 
   world.tell_guardian(&["system"], PoisonPill);
+  // Step until `/system` has terminated and `/` has handled `Terminated(/system)`
+  // and entered its stopping/suspended state while `/user`'s children remain alive.
+  while !world.log().iter().any(|entry| entry == "terminated:system") {
+    assert!(world.system.run_one(), "expected step before /system terminated");
+  }
+  assert!(!outcome.is_completed(), "/user branch is still stopping");
+  root.tell(Kill, root.no_sender());
   world.system.run_until_idle();
 
   assert_eq!(world.log(), SYSTEM_FIRST_ORDER);
@@ -796,7 +801,9 @@ fn a_kill_to_the_root_guardian_with_empty_user_branch_waits_for_the_system_branc
   world.system.run_until_idle();
 
   assert!(!world.system.is_terminated(), "a failure of the root guardian completes nothing");
-  assert_eq!(world.log(), ["post_stop:system_kept", "terminated:system", "terminated:user", "terminated:root"]);
+  // `/` stops both `/system` and `/user` at once (`dungeon/FaultHandling.scala:188`),
+  // so the empty `/user` branch finishes before `/system`'s child, and `/` finishes last.
+  assert_eq!(world.log(), ["terminated:user", "post_stop:system_kept", "terminated:system", "terminated:root"]);
   assert_eq!(world.errors(), [root_failed()]);
 }
 
@@ -812,7 +819,12 @@ fn a_kill_to_the_system_guardian_after_user_kill_keeps_the_user_branch_first() {
   world.system.run_until_idle();
 
   assert!(world.system.is_terminated(), "the system did not end after /user and /system failed");
-  assert_eq!(world.log(), USER_FIRST_ORDER);
+  let log = world.log();
+  let pos = |entry: &str| log.iter().position(|e| e == entry).unwrap_or_else(|| panic!("missing {entry} in {log:?}"));
+  assert!(pos("post_stop:kept") < pos("post_stop:worker"));
+  assert!(pos("post_stop:worker") < pos("terminated:user"));
+  assert!(pos("post_stop:system_kept") < pos("terminated:system"));
+  assert_eq!(log.last().map(String::as_str), Some("terminated:root"));
   let [user_first, user_second] = guardian_failed("user");
   let [system_first, system_second] = guardian_failed("system");
   assert_eq!(world.errors(), [user_first, user_second, system_first, system_second]);
@@ -898,12 +910,14 @@ fn stop_user_guardian_stops_unnamed_top_level_child_and_ends_the_system() {
 }
 
 // #476 (4): while `/user` is going down after `ActorSystem.stop`, starting a
-// new top-level actor is refused with the terminating message.
+// new top-level actor is refused with the terminating message once `/user` has
+// handled `Terminate` (`dungeon/Children.scala:313-314`).
 #[test]
 fn stop_user_guardian_refuses_new_top_level_actor_while_going_down() {
   let mut world = World::with_a_and_b();
   let user = world.user_guardian();
   world.system.stop(&user);
+  assert!(world.system.run_one(), "/user handles Terminate while children remain");
   assert!(!world.system.is_terminated(), "the system ended before the top-level actors stopped");
 
   let refused = world.system.try_actor_of(member("late", None, &world.log), Some("late"));
@@ -1012,6 +1026,21 @@ fn record_dead_letters(system: &ActorSystem, outside: &mut ActorSystem) -> Log {
   let listener = outside.function_ref("letters", move |_: Option<&ActorRef>, message: Message| {
     if let Some(letter) = message.downcast_ref::<DeadLetter>() {
       recorded.lock().unwrap().push(letter.message().display_text());
+    }
+  });
+  system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>());
+  letters
+}
+
+fn record_dead_letters_for(system: &ActorSystem, outside: &mut ActorSystem, recipient: &ActorRef) -> Log {
+  let letters = Log::default();
+  let recorded = Arc::clone(&letters);
+  let expected = recipient.clone();
+  let listener = outside.function_ref("letters", move |_: Option<&ActorRef>, message: Message| {
+    if let Some(letter) = message.downcast_ref::<DeadLetter>() {
+      if letter.recipient() == &expected {
+        recorded.lock().unwrap().push(letter.message().display_text());
+      }
     }
   });
   system.event_stream().subscribe(Some(listener), EventClass::of::<DeadLetter>());

@@ -31,14 +31,16 @@ use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
+    actor_system::coordinated_shutdown::{CoordinatedShutdownConfig, CoordinatedShutdownSettings},
     actor_system::ActorSystem,
+    dispatch_settings::DispatchSettings,
     logging::{LoggerSpec, LoggersSetup},
     scheduler::TaskExecutor,
     setup::{ActorSystemSetup, BootstrapSetup},
     supervision::ActorError,
     Actor, ActorContext, Props,
   },
-  dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   message::Message,
 };
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
@@ -116,7 +118,9 @@ impl DispatcherExecutor for HeldTasks {
     Ok(())
   }
 
-  fn shutdown(&self) {}
+  fn shutdown(&self) {
+    self.0.lock().unwrap().clear();
+  }
 }
 
 impl DispatcherExecutorFactory for HeldTasks {
@@ -149,14 +153,24 @@ impl Actor for Sink {
 
 fn setup() -> ActorSystemSetup {
   // The default logger answers from an actor, whose task nobody would run.
+  let mut dispatch_settings = DispatchSettings::new();
+  dispatch_settings.alias_dispatcher(INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID);
+  let shutdown = CoordinatedShutdownSettings::try_from(CoordinatedShutdownConfig {
+    run_by_actor_system_terminate: false,
+    ..Default::default()
+  })
+  .expect("valid shutdown settings");
   ActorSystemSetup::empty()
     .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
     .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]))
+    .with_setup(dispatch_settings)
+    .with_setup(shutdown)
 }
 
 /// Returns what the hand-over of the run of an idle actor allocates: a send that
 /// schedules the actor, less a send to the actor that is scheduled already.
 fn cost_of_a_hand_over(system: &mut ActorSystem, tasks: &HeldTasks) -> usize {
+  tasks.run_all();
   let target = system.actor_of(Props::new(|| Sink));
   tasks.run_all();
   let send = |target: &ActorRef| allocations(|| target.tell(1_u32, target.no_sender()));
@@ -170,6 +184,12 @@ fn cost_of_a_hand_over(system: &mut ActorSystem, tasks: &HeldTasks) -> usize {
   scheduled - waited
 }
 
+fn finish(system: ActorSystem, tasks: &HeldTasks) {
+  drop(system.terminate());
+  tasks.run_all();
+  drop(system);
+}
+
 #[test]
 fn the_run_of_an_actor_takes_one_allocation_on_its_way_to_a_pool() {
   let tasks = HeldTasks::new();
@@ -179,6 +199,7 @@ fn the_run_of_an_actor_takes_one_allocation_on_its_way_to_a_pool() {
     ActorSystem::with_setup("TaskAllocationPool", Arc::new(ChannelBoundary::new()), setup().with_setup(dispatchers));
 
   assert_eq!(cost_of_a_hand_over(&mut system, &tasks), 1);
+  finish(system, &tasks);
 }
 
 #[test]
@@ -190,6 +211,7 @@ fn the_run_of_an_actor_takes_two_allocations_on_its_way_to_an_execution_context(
 
   // The run, and the closure an execution context takes instead of a task of the port.
   assert_eq!(cost_of_a_hand_over(&mut system, &tasks), 2);
+  finish(system, &tasks);
 }
 
 #[test]
@@ -206,4 +228,5 @@ fn a_task_of_an_execution_context_takes_two_allocations_on_its_way_to_a_pool() {
   let cost = allocations(|| context.execute(task));
   tasks.run_all();
   assert_eq!(cost, 2);
+  finish(system, &tasks);
 }

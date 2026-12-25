@@ -29,12 +29,15 @@ use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
 use fraktor_actor_adaptor_std::thread_pool::{ForkJoinExecutorFactory, ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
 use fraktor_actor_kernel::kernel::actor::logging::LoggerSpec;
 use fraktor_actor_kernel::kernel::actor::logging::LoggersSetup;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
-use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
+use fraktor_actor_kernel::kernel::dispatch::{
+  DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
+};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::{PoolKind, RouterConfig};
 use fraktor_actor_port::executor::ExecutorSettings;
@@ -122,9 +125,12 @@ fn balancing_pool_with(
 ) -> (ActorSystem, ActorRef, Taken, OpenOnDrop) {
   // The standard out logger is no actor, so the system starts without the
   // executor, which may keep every task until the test runs it.
+  let mut dispatch = DispatchSettings::new();
+  dispatch.alias_dispatcher(INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID);
   let setup = ActorSystemSetup::empty()
     .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]))
     .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+    .with_setup(dispatch)
     .with_setup(
       Dispatchers::with_defaults()
         .with_executor(DEFAULT_DISPATCHER_ID, executor, Throughput::new(5))

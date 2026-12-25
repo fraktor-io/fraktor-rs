@@ -24,17 +24,18 @@ use super::activity::CellActivity;
 /// A hook takes the whole cell as `&mut`, so its guard shares the record.
 pub(in super::super) struct CellFrame<A: Deref<Target = CellActivity>> {
   activity: A,
+  previous_context: usize,
 }
 
 impl<A: Deref<Target = CellActivity>> CellFrame<A> {
   pub(in super::super) fn enter(activity: A) -> Self {
-    activity.enter_frame();
-    Self { activity }
+    let previous_context = activity.enter_frame();
+    Self { activity, previous_context }
   }
 }
 
 impl<A: Deref<Target = CellActivity>> Drop for CellFrame<A> {
   fn drop(&mut self) {
-    self.activity.exit_frame();
+    self.activity.exit_frame(self.previous_context);
   }
 }

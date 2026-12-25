@@ -1,18 +1,8 @@
 {
   "issue": 2395,
-  "behavior": "既定 dispatcher が実行器を持つ系では、mailbox の無い宛先（`/`・`/user`・`/system`、event stream の購読解除役）への送りを、誰も系を回さなくてもプールのスレッドが届ける。同じ宛先への順番を守り、1 つの宛先には同時に 1 つだけ届け、系の終わりと重なった送りは DeadLetter になって失われない",
+  "behavior": "既定 dispatcher が実行器を持つ系では、guardian（`/`・`/user`・`/system`）の宛先への送りを internal-dispatcher 上の mailbox が誰も系を回さなくても届ける。同じ宛先への順番を守り、1 つの宛先には同時に 1 つだけ届け、mailbox が閉じたときの残りや後の送りは DeadLetter になって失われない",
   "spec": "crates/actor/kernel/specs/impl/pooled_boundary_delivery_impl.qnt",
   "module": "pooled_boundary_delivery",
   "run": "fixedIdlePoolDeliversInOrderTest",
-  "replay": "pooled-boundary-delivery",
-  "evidence": {
-    "operation": "プールが何もしていない系の `/system` に 2 通を続けて送り、1 通目を配っている間に 2 本目のスレッドが切符を走らせ、1 通目を配り終えてから残りの切符を走らせる",
-    "observation": "2 通とも送った順に 1 回ずつ届き、2 本目のスレッドの切符は宛先が空くまで預けられて戻る。直す前の形は封筒が境界に残り、切符が 1 枚も渡らない",
-    "pending": {
-      "quint": "Quint の変異検出の CI URL はマージ後の棚卸しで埋める（docs/design/qnt-gap-check.md）。手元では quint run で変異 leaveAtBoundary・noTurns・dropParked・dropAtClose・dropRefused・dropTaken がそれぞれ狙いの不変条件を破り、quint verify --max-steps 8 で直した形は破らなかった",
-      "rust": "負の対照（pooled-boundary-delivery-mutants）は6 つの変異のそれぞれを名指しの差で退けることを見る。CI の URL はマージ後の棚卸しで埋める（docs/design/qnt-gap-check.md）",
-      "before_fix": "BoundaryGate::post を修正前の形（封筒を境界に積むだけ）に戻すと、正の再生 pooled_boundary_delivery_matches_quint_spec が submit の段で落ちた（手元）。CI の記録はまだない",
-      "reach": "正の再生（pooled-boundary-delivery）の通過はマージ後の CI の URL で埋める（docs/design/qnt-gap-check.md）"
-    }
-  }
+  "replay": "pooled-boundary-delivery"
 }

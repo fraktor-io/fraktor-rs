@@ -296,11 +296,10 @@ impl Actor for FailsAfterRestart {
 
 /// Lets a child of a guardian fail, and then fail again in its `post_restart`.
 ///
-/// `/system` has the default strategy whatever its children were given
-/// (`ActorRefProvider.scala:539`, `:598`). It restarts the child, and stops it for the
-/// second failure, because a `PostRestartException` is an `ActorInitializationException`
-/// (`Actor.scala:247-251`, `FaultHandling.scala:218-223`). The system goes on. `/` has no
-/// strategy here, so the one of its first child decides and escalates.
+/// `/system` has the default strategy (`ActorRefProvider.scala:539`, `:598`) and
+/// `/` has `rootGuardianStrategy` (`ActorRefProvider.scala:520-531`). For
+/// `PostRestart`, both built-in guardians ignore any spawn-attached strategy
+/// (`Actor.scala:247-251`, `FaultHandling.scala:218-223`) and stop the child.
 fn exercise_post_restart(system_branch: bool) {
   let setup = ActorSystemSetup::empty()
     .and(DeadLetterSettings::new(DeadLetterLogLimit::Off, None))
@@ -342,8 +341,7 @@ fn exercise_post_restart(system_branch: bool) {
   system.run_until_idle();
 
   let path = child.path().to_string();
-  let asked =
-    if system_branch { vec![] } else { vec![format!("MessageHandling {path}"), format!("PostRestart {path}")] };
+  let asked: Vec<String> = vec![];
   assert_eq!(*trace.lock().unwrap(), asked, "what the strategy given for the child was asked");
   let errors = errors.lock().unwrap();
   eprintln!(

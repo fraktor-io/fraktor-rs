@@ -1,399 +1,302 @@
+// SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
-// #707: an end of the system that a termination callback starts waits for
-// that callback, and keeps the notices the callback queued.
+// #707, #836, #1860, #578, #2446: `WeakActorSystem::on_termination` notice
+// queuing and `ActorSystem::register_on_termination` LIFO execution,
+// post-termination rejection, and failure reporting.
 //
-// Pekko v2.0.0 completes `whenTerminated` only after the registered
-// termination callbacks have run: `TerminationCallbacks` chains each callback
-// after the previous one and completes `terminationFuture` once the last has
-// returned (`ActorSystem.scala:1335-1363`). A reference that was stopped
-// before the end has had its termination told: `sendTerminated` hands the
-// notice to each watcher at the stop (`ActorRef.scala:899-927`), and nothing
-// takes it back when the system ends.
-//
-// The port tells the stop of every reference to its termination callbacks
-// (`WeakActorSystem::on_termination`). The callbacks run one notice at a
-// time; a notice that arrives while one runs waits in a queue, and the
-// callback driver runs it once the running callback returns. A callback may
-// call back into the system on the same thread. Here the callback of `first`
-// stops `second`, stops `/user` while an ordinary top-level actor still runs,
-// and drives the system (`run`), which reserves the end once that actor has
-// stopped. The reserved end is taken only where no callback is running, by a
-// drive outside it: the system's own work after the callback returns, which
-// Pekko's dispatcher does (item 2226, S4).
-//
-// #836: the callback may instead call `terminate` on the system it shares.
-// Pekko's `terminate()` only starts the end (`ActorSystem.scala:1120-1148`),
-// so the call reserves the end as a stop of `/user` does, and the callback may
-// go on calling into the system before it returns. A run starts the end one
-// way or the other, not both: after a stop of `/user` the stops of the
-// top-level actors wait in the queue, and the driver leaves a reserved end
-// to the next drive while work is queued, which the model does not track.
-//
-// #1860: `registerOnTermination` runs registered callbacks in reverse
-// registration order (LIFO) before `whenTerminated` completes
-// (`ActorSystem.scala:1335-1363`, `ActorSystemSpec.scala:215`), and rejects
-// registrations after termination with `RejectedExecutionException`
+// Pekko v2.0.0 completes `whenTerminated` only after registered
+// `registerOnTermination` callbacks have run in LIFO order
+// (`ActorSystem.scala:1335-1363`, `ActorSystemSpec.scala:215`). A callback
+// that throws is handed to the dispatcher's `reportFailure`
+// (`AbstractDispatcher.scala:220-224`) and does not prevent earlier-registered
+// callbacks from running or escape to the caller. Post-termination
+// registrations are rejected with `RejectedExecutionException`
 // (`ActorSystemSpec.scala:266,275`).
 //
-// #578: a `registerOnTermination` callback that throws does not stop the
-// others, and the call that drives the end returns: `Future.andThen` hands
-// what a callback throws to the dispatcher's `reportFailure`
-// (`ActorSystem.scala:1335-1363`), which publishes one `Error`
-// (`AbstractDispatcher.scala:220-224`). `cbFail` is such a callback; the end
-// reports it once (`reports`) and returns (`escaped` stays false). The
-// replay does not drive `registerOnTermination`; the Rust test
-// `issue578_a_panicking_system_termination_callback_is_reported_and_the_end_returns`
-// in `tests/system_termination_test.rs` covers this path.
-//
-// `input` names what the replay does at each step. Every collection is a list
-// of strings so the fixture the replay reads stays plain JSON.
+// The port delivers `WeakActorSystem::on_termination` notices one at a time on
+// the stopping thread and queues notices that arrive while one runs so they
+// still run when the outer callback returns. Under #2446, `when_terminated`
+// does not wait for `WeakActorSystem::on_termination` callbacks: an explicit
+// nested `run_until_idle` after stopping `/user` or calling `terminate` drives
+// guardians to completion immediately, while `terminate` alone on a
+// hand-driven system only starts termination and completes on the next `drive`.
 module termination_callback_end {
-  var input: str
+  type Input =
+    | Ready
+    | StopFirst
+    | StopSecond
+    | StopUser
+    | Terminate
+    | NestedRun
+    | Register
+    | RegisterAfterEnd
+    | CallbackReturns
+    | Drive
+
+  type State = {
+    input: str,
+    notified: List[str],
+    completed: bool,
+    wakes: int,
+    registered: List[str],
+    ranCallbacks: List[str],
+    rejected: List[str],
+    reports: int,
+    escaped: bool,
+  }
+
+  var input: Input
+  var now: State
   var stopped: List[str]
-  var notified: List[str]
   var queue: List[str]
   var inCallback: bool
-  var userStopping: bool
-  var reserved: bool
-  var completed: bool
-  var wakes: List[str]
-  var registered: List[str]
-  var ranCallbacks: List[str]
-  var rejected: List[str]
-  var acceptedAfterEnd: bool
+  var endingStarted: bool
   var failingRegistered: bool
-  var reports: int
-  var escaped: bool
 
   pure def has(l: List[str], x: str): bool = l.indices().exists(i => l[i] == x)
-  // The end of the system stops every reference still running, and their
-  // callbacks run as part of the end, before it completes.
   pure def unstopped(l: List[str]): List[str] = ["first", "second"].select(r => not(has(l, r)))
   pure def reverseList(l: List[str]): List[str] = l.foldl([], (acc, x) => [x].concat(acc))
 
   action init = all {
-    input' = "ready",
+    input' = Ready,
+    now' = {
+      input: "ready",
+      notified: [],
+      completed: false,
+      wakes: 0,
+      registered: [],
+      ranCallbacks: [],
+      rejected: [],
+      reports: 0,
+      escaped: false,
+    },
     stopped' = [],
-    notified' = [],
     queue' = [],
     inCallback' = false,
-    userStopping' = false,
-    reserved' = false,
-    completed' = false,
-    wakes' = [],
-    registered' = [],
-    ranCallbacks' = [],
-    rejected' = [],
-    acceptedAfterEnd' = false,
+    endingStarted' = false,
     failingRegistered' = false,
-    reports' = 0,
-    escaped' = false,
   }
 
-  // The system ends: every queued notice has run by now, and the end
-  // completes the future once, waking the one waiter.
-  action keepEnd = all {
-    completed' = completed,
-    wakes' = wakes,
-  }
-
-  action keepFailure = all {
-    failingRegistered' = failingRegistered,
-    reports' = reports,
-    escaped' = escaped,
-  }
-
-  action keepCallbacks = all {
-    registered' = registered,
-    ranCallbacks' = ranCallbacks,
-    rejected' = rejected,
-    acceptedAfterEnd' = acceptedAfterEnd,
-    keepFailure,
-  }
-
-  // From outside: stopping `first` runs its callback at once, which is where
-  // the next inputs happen.
+  // From outside: stopping `first` runs its callback immediately.
   action stopFirst = all {
-    not(completed), not(has(stopped, "first")), not(inCallback),
-    input' = "stop_first",
+    not(now.completed), not(has(stopped, "first")), not(inCallback),
+    input' = StopFirst,
+    now' = { ...now, input: "stop_first", notified: now.notified.append("first") },
     stopped' = stopped.append("first"),
-    notified' = notified.append("first"),
     queue' = queue,
     inCallback' = true,
-    userStopping' = userStopping,
-    reserved' = reserved,
-    keepEnd,
-    keepCallbacks,
+    endingStarted' = endingStarted,
+    failingRegistered' = failingRegistered,
   }
 
-  // In the callback: stopping `second` queues its notice.
+  // In the callback: stopping `second` queues its notice until `first` returns.
   action stopSecond = all {
     inCallback, not(has(stopped, "second")),
-    input' = "stop_second",
+    input' = StopSecond,
+    now' = { ...now, input: "stop_second" },
     stopped' = stopped.append("second"),
-    notified' = notified,
     queue' = queue.append("second"),
     inCallback' = inCallback,
-    userStopping' = userStopping,
-    reserved' = reserved,
-    keepEnd,
-    keepCallbacks,
+    endingStarted' = endingStarted,
+    failingRegistered' = failingRegistered,
   }
 
-  // In the callback: stopping `/user` asks the top-level actor to stop.
+  // In the callback: stopping `/user` starts system termination without driving.
   action stopUser = all {
-    inCallback, not(userStopping), not(reserved),
-    input' = "stop_user",
+    inCallback, not(endingStarted), not(now.completed),
+    input' = StopUser,
+    now' = { ...now, input: "stop_user" },
     stopped' = stopped,
-    notified' = notified,
     queue' = queue,
     inCallback' = inCallback,
-    userStopping' = true,
-    reserved' = reserved,
-    keepEnd,
-    keepCallbacks,
+    endingStarted' = true,
+    failingRegistered' = failingRegistered,
   }
 
-  // In the callback: a nested drive stops the top-level actor, and the end is
-  // reserved. A callback is still running, so the end waits. A drive after
-  // `terminate` leaves the reserved end as it is.
-  action nestedRun = all {
-    inCallback, userStopping or reserved,
-    input' = "run",
-    stopped' = stopped,
-    notified' = notified,
-    queue' = queue,
-    inCallback' = inCallback,
-    userStopping' = userStopping,
-    reserved' = true,
-    keepEnd,
-    keepCallbacks,
-  }
-
-  // The defect of #707: the nested drive takes the reserved end while the
-  // callback is still running. The end drops the queued notices and
-  // completes the future before the callback returns.
-  action nestedRunBugEnds = all {
-    inCallback, userStopping, not(reserved),
-    input' = "run",
-    stopped' = stopped.concat(unstopped(stopped)),
-    notified' = notified,
-    queue' = [],
-    inCallback' = inCallback,
-    userStopping' = userStopping,
-    reserved' = false,
-    completed' = true,
-    wakes' = wakes.append("wake"),
-    keepCallbacks,
-  }
-
-  // In the callback: `terminate` reserves the end. A callback is still
-  // running, so the end waits (#836).
+  // In the callback: `terminate` starts system termination without driving (#836).
   action terminate = all {
-    inCallback, not(completed), not(reserved), not(userStopping),
-    input' = "terminate",
+    inCallback, not(endingStarted), not(now.completed),
+    input' = Terminate,
+    now' = { ...now, input: "terminate" },
     stopped' = stopped,
-    notified' = notified,
     queue' = queue,
     inCallback' = inCallback,
-    userStopping' = userStopping,
-    reserved' = true,
-    keepEnd,
-    keepCallbacks,
+    endingStarted' = true,
+    failingRegistered' = failingRegistered,
   }
 
-  // The defect of #836: `terminate` ends the system at once while the
-  // callback is still running. The end drops the queued notices and
-  // completes the future before the callback returns.
-  action terminateBugEnds = all {
-    inCallback, not(completed), not(reserved), not(userStopping),
-    input' = "terminate",
-    stopped' = stopped.concat(unstopped(stopped)),
-    notified' = notified,
-    queue' = [],
-    inCallback' = inCallback,
-    userStopping' = userStopping,
-    reserved' = false,
-    completed' = true,
-    wakes' = wakes.append("wake"),
-    keepCallbacks,
+  // In the callback: a nested `run_until_idle` drives guardians to completion
+  // immediately while preserving queued `on_termination` notices for when the
+  // callback returns (#2446).
+  action nestedRun = all {
+    inCallback, endingStarted, not(now.completed),
+    val extra = unstopped(stopped)
+    all {
+      input' = NestedRun,
+      now' = {
+        ...now,
+        input: "run",
+        completed: true,
+        wakes: now.wakes + 1,
+        ranCallbacks: reverseList(now.registered),
+        reports: if (failingRegistered) now.reports + 1 else now.reports,
+      },
+      stopped' = stopped.concat(extra),
+      queue' = queue.concat(extra),
+      inCallback' = inCallback,
+      endingStarted' = endingStarted,
+      failingRegistered' = failingRegistered,
+    },
   }
 
-  // Before the system completes, `registerOnTermination` accepts callbacks
-  // (including while shutdown is already in progress, `ActorSystemSpec.scala:275`).
+  // Registers a `registerOnTermination` callback before completion.
   action registerCallbackWith(cb: str, fails: bool): bool = all {
-    not(completed),
-    not(has(registered, cb)),
-    input' = "register",
+    not(now.completed),
+    not(has(now.registered, cb)),
+    input' = Register,
+    now' = { ...now, input: "register", registered: now.registered.append(cb) },
     stopped' = stopped,
-    notified' = notified,
     queue' = queue,
     inCallback' = inCallback,
-    userStopping' = userStopping,
-    reserved' = reserved,
-    keepEnd,
-    registered' = registered.append(cb),
-    ranCallbacks' = ranCallbacks,
-    rejected' = rejected,
-    acceptedAfterEnd' = acceptedAfterEnd,
+    endingStarted' = endingStarted,
     failingRegistered' = (failingRegistered or fails),
-    reports' = reports,
-    escaped' = escaped,
   }
 
-  action registerCallback(cb: str): bool = registerCallbackWith(cb, false)
-
-  action registerCb1 = registerCallback("cb1")
-  // #578: a callback that throws when it runs.
-  action registerCbFail = registerCallbackWith("cbFail", true)
+  action registerCb1 = registerCallbackWith("cb1", false)
   action registerCb2 = all {
-    has(registered, "cb1"),
-    registerCallback("cb2"),
+    has(now.registered, "cb1"),
+    registerCallbackWith("cb2", false),
   }
+  action registerCbFail = registerCallbackWith("cbFail", true)
 
-  // After the system has terminated, `registerOnTermination` throws
-  // `RejectedExecutionException` and does not run the callback
-  // (`ActorSystemSpec.scala:266`).
+  // After completion, `registerOnTermination` is rejected (`ActorSystemSpec.scala:266`).
   action registerAfterEnd = all {
-    completed,
-    not(has(rejected, "cbLate")),
-    input' = "register_after_end",
+    now.completed,
+    not(inCallback),
+    not(has(now.rejected, "cbLate")),
+    input' = RegisterAfterEnd,
+    now' = { ...now, input: "register_after_end", rejected: now.rejected.append("cbLate") },
     stopped' = stopped,
-    notified' = notified,
     queue' = queue,
     inCallback' = inCallback,
-    userStopping' = userStopping,
-    reserved' = reserved,
-    keepEnd,
-    registered' = registered,
-    ranCallbacks' = ranCallbacks,
-    rejected' = rejected.append("cbLate"),
-    acceptedAfterEnd' = acceptedAfterEnd,
-    keepFailure,
+    endingStarted' = endingStarted,
+    failingRegistered' = failingRegistered,
   }
 
-  // Defect (#1860): `registerOnTermination` erroneously accepts a callback
-  // after termination instead of rejecting it with `RejectedExecutionException`.
-  action registerAfterEndBugAccepts = all {
-    completed,
-    not(has(registered, "cbLate")),
-    input' = "register_after_end",
-    stopped' = stopped,
-    notified' = notified,
-    queue' = queue,
-    inCallback' = inCallback,
-    userStopping' = userStopping,
-    reserved' = reserved,
-    keepEnd,
-    registered' = registered.append("cbLate"),
-    ranCallbacks' = ranCallbacks,
-    rejected' = rejected,
-    acceptedAfterEnd' = true,
-    keepFailure,
-  }
-
-  // The callback of `first` returns. The driver runs the queued notices; a
-  // reserved end waits for the next drive.
+  // The callback of `first` returns and drains all queued notices.
   action callbackReturns = all {
     inCallback,
-    input' = "return",
+    input' = CallbackReturns,
+    now' = { ...now, input: "return", notified: now.notified.concat(queue) },
     stopped' = stopped,
-    notified' = notified.concat(queue),
     queue' = [],
     inCallback' = false,
-    userStopping' = userStopping,
-    reserved' = reserved,
-    keepEnd,
-    keepCallbacks,
+    endingStarted' = endingStarted,
+    failingRegistered' = failingRegistered,
   }
 
-  // From outside: a drive stops what is left if `/user` is stopping or the
-  // end is reserved, runs registered `registerOnTermination` callbacks in
-  // reverse registration order (LIFO), and takes the end. A drive with nothing
-  // to do changes nothing, so the model never runs out of steps.
-  action driveWith(reportFailure: bool, returns: bool): bool = all {
+  // From outside: a drive completes any started termination, runs registered
+  // callbacks in LIFO order, and reports any callback panic once.
+  action driveWith(reportFailure: bool, returns: bool, fifo: bool): bool = all {
     not(inCallback),
-    input' = "drive",
-    stopped' = if ((userStopping or reserved) and not(completed)) stopped.concat(unstopped(stopped)) else stopped,
-    notified' = if ((userStopping or reserved) and not(completed)) notified.concat(unstopped(stopped)) else notified,
-    queue' = queue,
-    inCallback' = false,
-    userStopping' = userStopping,
-    reserved' = false,
-    completed' = (completed or userStopping or reserved),
-    wakes' = if ((userStopping or reserved) and not(completed)) wakes.append("wake") else wakes,
-    registered' = registered,
-    ranCallbacks' = if ((userStopping or reserved) and not(completed)) reverseList(registered) else ranCallbacks,
-    rejected' = rejected,
-    acceptedAfterEnd' = acceptedAfterEnd,
-    failingRegistered' = failingRegistered,
-    // A callback that throws is reported once, and the drive returns (#578).
-    reports' = if ((userStopping or reserved) and not(completed) and failingRegistered and reportFailure)
-      reports + 1 else reports,
-    escaped' = (escaped or ((userStopping or reserved) and not(completed) and failingRegistered and not(returns))),
+    val finishing = endingStarted and not(now.completed)
+    val extra = if (finishing) unstopped(stopped) else []
+    all {
+      input' = Drive,
+      now' = {
+        ...now,
+        input: "drive",
+        notified: now.notified.concat(extra),
+        completed: now.completed or finishing,
+        wakes: if (finishing) now.wakes + 1 else now.wakes,
+        ranCallbacks: if (finishing) (if (fifo) now.registered else reverseList(now.registered)) else now.ranCallbacks,
+        reports: if (finishing and failingRegistered and reportFailure) now.reports + 1 else now.reports,
+        escaped: now.escaped or (finishing and failingRegistered and not(returns)),
+      },
+      stopped' = stopped.concat(extra),
+      queue' = queue,
+      inCallback' = false,
+      endingStarted' = endingStarted,
+      failingRegistered' = failingRegistered,
+    },
   }
 
-  action drive = driveWith(true, true)
+  action drive = driveWith(true, true, false)
 
-  // Defect (#578): the callback that throws is dropped without a report.
-  action driveBugUnreported = driveWith(false, true)
+  // Defect actions for negative-control runs.
+  action terminateBugCompletesWithoutDrive = all {
+    inCallback, not(endingStarted), not(now.completed),
+    val extra = unstopped(stopped)
+    all {
+      input' = Terminate,
+      now' = {
+        ...now,
+        input: "terminate",
+        completed: true,
+        wakes: now.wakes + 1,
+        ranCallbacks: reverseList(now.registered),
+        reports: if (failingRegistered) now.reports + 1 else now.reports,
+      },
+      stopped' = stopped.concat(extra),
+      queue' = queue.concat(extra),
+      inCallback' = inCallback,
+      endingStarted' = true,
+      failingRegistered' = failingRegistered,
+    },
+  }
 
-  // Defect (#578): the drive raises what the callback threw to its caller.
-  action driveBugRethrow = driveWith(true, false)
+  action driveBugUnreported = driveWith(false, true, false)
+  action driveBugRethrow = driveWith(true, false, false)
+  action driveBugFifoOrder = driveWith(true, true, true)
 
-  // Defect (#1860): the system runs `registerOnTermination` callbacks in FIFO
-  // insertion order instead of reverse (LIFO) order (`ActorSystemSpec.scala:215`).
-  action driveBugFifoOrder = all {
-    not(inCallback), userStopping or reserved, not(completed),
-    input' = "drive",
-    stopped' = stopped.concat(unstopped(stopped)),
-    notified' = notified.concat(unstopped(stopped)),
+  action registerAfterEndBugAccepts = all {
+    now.completed,
+    not(inCallback),
+    not(has(now.registered, "cbLate")),
+    input' = RegisterAfterEnd,
+    now' = { ...now, input: "register_after_end", registered: now.registered.append("cbLate") },
+    stopped' = stopped,
     queue' = queue,
-    inCallback' = false,
-    userStopping' = userStopping,
-    reserved' = false,
-    completed' = true,
-    wakes' = wakes.append("wake"),
-    registered' = registered,
-    ranCallbacks' = registered,
-    rejected' = rejected,
-    acceptedAfterEnd' = acceptedAfterEnd,
+    inCallback' = inCallback,
+    endingStarted' = endingStarted,
     failingRegistered' = failingRegistered,
-    reports' = if (failingRegistered) reports + 1 else reports,
-    escaped' = escaped,
   }
 
   action step = any {
-    stopFirst, stopSecond, stopUser, nestedRun, terminate, callbackReturns, drive,
-    registerCb1, registerCb2, registerCbFail, registerAfterEnd,
+    stopFirst,
+    stopSecond,
+    stopUser,
+    terminate,
+    nestedRun,
+    callbackReturns,
+    drive,
+    registerCb1,
+    registerCb2,
+    registerCbFail,
+    registerAfterEnd,
   }
 
-  // The future is never completed while a termination callback is running.
-  val completedOnlyAfterTheCallbacks = not(completed) or not(inCallback)
-  // Every reference stopped before the end has had its callbacks run.
-  val everyAcceptedNoticeRuns = not(completed) or stopped.indices().forall(i => has(notified, stopped[i]))
-  // Each notice runs once, and the end wakes its waiter once.
-  val noticesRunOnce = notified.indices().forall(i => notified.indices().forall(j => i == j or notified[i] != notified[j]))
-  val wokenOnce = wakes.length() <= 1
-  // `registerOnTermination` callbacks run only when the system ends, in reverse
-  // registration order (LIFO), and post-termination registrations are rejected.
-  val registeredCallbacksRunOnlyOnEnd = completed or ranCallbacks == []
-  val registeredCallbacksRunInReverseOrder = not(completed) or ranCallbacks == reverseList(registered)
+  // Every reference stopped before the end has its notice run once the callback returns.
+  val everyAcceptedNoticeRuns =
+    (not(now.completed) or inCallback) or stopped.indices().forall(i => has(now.notified, stopped[i]))
+  val noticesRunOnce =
+    now.notified.indices().forall(i => now.notified.indices().forall(j => i == j or now.notified[i] != now.notified[j]))
+  val wokenOnce = now.wakes <= 1
+  val registeredCallbacksRunOnlyOnEnd = now.completed or now.ranCallbacks == []
+  val registeredCallbacksRunInReverseOrder = not(now.completed) or now.ranCallbacks == reverseList(now.registered)
   val postTerminationRegistrationRejected = all {
-    not(acceptedAfterEnd),
-    completed or rejected == [],
-    rejected.indices().forall(i => not(has(registered, rejected[i])) and not(has(ranCallbacks, rejected[i]))),
+    now.completed or now.rejected == [],
+    now.rejected.indices().forall(i =>
+      not(has(now.registered, now.rejected[i])) and not(has(now.ranCallbacks, now.rejected[i]))),
   }
-
-  // A callback that throws is reported exactly once when the end runs it, and
-  // the call that drives the end returns (#578).
   val callbackFailureReportedOnceAndReturns = all {
-    not(escaped),
-    reports == (if (completed and failingRegistered) 1 else 0),
+    not(now.escaped),
+    now.reports == (if (now.completed and failingRegistered) 1 else 0),
   }
+  val terminateDoesNotCompleteWithoutDrive =
+    (now.input == "terminate") implies not(now.completed)
 
   val invariant = all {
-    completedOnlyAfterTheCallbacks,
     everyAcceptedNoticeRuns,
     noticesRunOnce,
     wokenOnce,
@@ -401,101 +304,86 @@ module termination_callback_end {
     registeredCallbacksRunInReverseOrder,
     postTerminationRegistrationRejected,
     callbackFailureReportedOnceAndReturns,
+    terminateDoesNotCompleteWithoutDrive,
   }
 
-  // The order of #707: the end the callback starts completes on the drive after
-  // it returns, and the notice of `second` runs before that.
   run endFromACallbackTest = init
     .then(stopFirst)
     .then(stopSecond)
     .then(stopUser)
     .then(nestedRun)
-    .expect(not(completed) and wakes == [] and invariant)
+    .expect(now.completed and now.wakes == 1 and invariant)
     .then(callbackReturns)
-    .expect(not(completed) and wakes == [] and invariant)
+    .expect(now.notified == ["first", "second"] and now.completed and now.wakes == 1 and invariant)
     .then(drive)
-    .expect(notified == ["first", "second"] and completed and wakes == ["wake"] and invariant)
+    .expect(now.notified == ["first", "second"] and now.completed and now.wakes == 1 and invariant)
 
-  // The same end without a queued notice.
   run endFromACallbackWithoutASiblingTest = init
     .then(stopFirst)
     .then(stopUser)
     .then(nestedRun)
-    .expect(not(completed) and invariant)
+    .expect(now.completed and now.wakes == 1 and invariant)
     .then(callbackReturns)
-    .expect(not(completed) and wakes == [] and invariant)
+    .expect(now.notified == ["first", "second"] and now.completed and now.wakes == 1 and invariant)
     .then(drive)
-    .expect(notified == ["first", "second"] and completed and wakes == ["wake"] and invariant)
+    .expect(now.notified == ["first", "second"] and now.completed and now.wakes == 1 and invariant)
 
-  // The callback stops `/user` but does not drive: the end comes with the
-  // next drive outside.
   run endOnTheNextDriveTest = init
     .then(stopFirst)
     .then(stopSecond)
     .then(stopUser)
     .then(callbackReturns)
-    .expect(notified == ["first", "second"] and not(completed) and invariant)
+    .expect(now.notified == ["first", "second"] and not(now.completed) and invariant)
     .then(drive)
-    .expect(completed and wakes == ["wake"] and invariant)
+    .expect(now.completed and now.wakes == 1 and invariant)
 
-  // Control: a callback that stops another reference and does not end the
-  // system (the case #702 already covers).
   run noEndTest = init
     .then(stopFirst)
     .then(stopSecond)
     .then(callbackReturns)
-    .expect(notified == ["first", "second"] and not(completed) and wakes == [] and invariant)
+    .expect(now.notified == ["first", "second"] and not(now.completed) and now.wakes == 0 and invariant)
 
-  // #836: `terminate` from the callback completes the end on the drive after the
-  // callback returns, and the notice of `second` runs before that.
   run terminateFromACallbackTest = init
     .then(stopFirst)
     .then(stopSecond)
     .then(terminate)
-    .expect(not(completed) and wakes == [] and invariant)
+    .expect(not(now.completed) and now.wakes == 0 and invariant)
     .then(callbackReturns)
-    .expect(not(completed) and wakes == [] and invariant)
+    .expect(not(now.completed) and now.wakes == 0 and invariant)
     .then(drive)
-    .expect(notified == ["first", "second"] and completed and wakes == ["wake"] and invariant)
+    .expect(now.notified == ["first", "second"] and now.completed and now.wakes == 1 and invariant)
 
-  // The same end without a queued notice: the end stops `second` itself.
   run terminateFromACallbackWithoutASiblingTest = init
     .then(stopFirst)
     .then(terminate)
-    .expect(not(completed) and wakes == [] and invariant)
+    .expect(not(now.completed) and now.wakes == 0 and invariant)
     .then(callbackReturns)
-    .expect(not(completed) and wakes == [] and invariant)
+    .expect(not(now.completed) and now.wakes == 0 and invariant)
     .then(drive)
-    .expect(notified == ["first", "second"] and completed and wakes == ["wake"] and invariant)
+    .expect(now.notified == ["first", "second"] and now.completed and now.wakes == 1 and invariant)
 
-  // The callback goes on after `terminate`: it stops `second` and drives the
-  // system, and the end still waits for it to return.
   run terminateThenGoOnTest = init
     .then(stopFirst)
     .then(terminate)
     .then(stopSecond)
     .then(nestedRun)
-    .expect(not(completed) and wakes == [] and invariant)
+    .expect(now.completed and now.wakes == 1 and invariant)
     .then(callbackReturns)
-    .expect(not(completed) and wakes == [] and invariant)
+    .expect(now.notified == ["first", "second"] and now.completed and now.wakes == 1 and invariant)
     .then(drive)
-    .expect(notified == ["first", "second"] and completed and wakes == ["wake"] and invariant)
+    .expect(now.notified == ["first", "second"] and now.completed and now.wakes == 1 and invariant)
 
-  // #1860: multiple `registerOnTermination` callbacks execute in reverse
-  // registration order (LIFO) before `whenTerminated` completes.
   run registerOnTerminationReverseOrderTest = init
     .then(registerCb1)
     .then(registerCb2)
     .then(stopFirst)
     .then(terminate)
-    .expect(ranCallbacks == [] and not(completed) and invariant)
+    .expect(now.ranCallbacks == [] and not(now.completed) and invariant)
     .then(callbackReturns)
-    .expect(ranCallbacks == [] and not(completed) and wakes == [] and invariant)
+    .expect(now.ranCallbacks == [] and not(now.completed) and now.wakes == 0 and invariant)
     .then(drive)
-    .expect(ranCallbacks == ["cb2", "cb1"] and completed and wakes == ["wake"] and invariant)
+    .expect(now.ranCallbacks == ["cb2", "cb1"] and now.completed and now.wakes == 1 and invariant)
 
-  // #1860: `registerOnTermination` after termination is rejected with
-  // `RejectedExecutionException` and does not run.
   run registerOnTerminationRejectedAfterEndTest = init
     .then(registerCb1)
     .then(registerCb2)
@@ -503,25 +391,21 @@ module termination_callback_end {
     .then(terminate)
     .then(callbackReturns)
     .then(drive)
-    .expect(ranCallbacks == ["cb2", "cb1"] and completed and invariant)
+    .expect(now.ranCallbacks == ["cb2", "cb1"] and now.completed and invariant)
     .then(registerAfterEnd)
-    .expect(rejected == ["cbLate"] and ranCallbacks == ["cb2", "cb1"] and completed and invariant)
+    .expect(now.rejected == ["cbLate"] and now.ranCallbacks == ["cb2", "cb1"] and now.completed and invariant)
 
-  // #1860: registering while shutdown is in progress (before completion) runs
-  // the callback on termination, while registering after completion is rejected.
   run registerOnTerminationDuringShutdownTest = init
     .then(stopFirst)
     .then(terminate)
     .then(registerCb1)
-    .expect(registered == ["cb1"] and ranCallbacks == [] and not(completed) and invariant)
+    .expect(now.registered == ["cb1"] and now.ranCallbacks == [] and not(now.completed) and invariant)
     .then(callbackReturns)
     .then(drive)
-    .expect(ranCallbacks == ["cb1"] and completed and invariant)
+    .expect(now.ranCallbacks == ["cb1"] and now.completed and invariant)
     .then(registerAfterEnd)
-    .expect(rejected == ["cbLate"] and ranCallbacks == ["cb1"] and completed and invariant)
+    .expect(now.rejected == ["cbLate"] and now.ranCallbacks == ["cb1"] and now.completed and invariant)
 
-  // #578: a callback that throws is reported once, the callback registered
-  // before it still runs, and the end completes.
   run registerOnTerminationFailureReportedTest = init
     .then(registerCb1)
     .then(registerCbFail)
@@ -529,43 +413,31 @@ module termination_callback_end {
     .then(terminate)
     .then(callbackReturns)
     .then(drive)
-    .expect(ranCallbacks == ["cbFail", "cb1"] and reports == 1 and not(escaped) and completed and invariant)
+    .expect(now.ranCallbacks == ["cbFail", "cb1"] and now.reports == 1 and not(now.escaped) and now.completed and invariant)
 
-  // Negative control (#578): the callback that throws is not reported.
+  // Negative controls: each breaks one rule of the invariant.
+  run bugTerminateCompletesWithoutDriveTest = init
+    .then(stopFirst)
+    .then(stopSecond)
+    .then(terminateBugCompletesWithoutDrive)
+    .expect(not(terminateDoesNotCompleteWithoutDrive) and not(invariant))
+
   run bugRegisterOnTerminationFailureUnreportedTest = init
     .then(registerCbFail)
     .then(stopFirst)
     .then(terminate)
     .then(callbackReturns)
     .then(driveBugUnreported)
-    .expect(completed and reports == 0 and not(callbackFailureReportedOnceAndReturns) and not(invariant))
+    .expect(now.completed and now.reports == 0 and not(callbackFailureReportedOnceAndReturns) and not(invariant))
 
-  // Negative control (#578): what the callback threw reaches the caller.
   run bugRegisterOnTerminationFailureRethrownTest = init
     .then(registerCbFail)
     .then(stopFirst)
     .then(terminate)
     .then(callbackReturns)
     .then(driveBugRethrow)
-    .expect(completed and escaped and not(callbackFailureReportedOnceAndReturns) and not(invariant))
+    .expect(now.completed and now.escaped and not(callbackFailureReportedOnceAndReturns) and not(invariant))
 
-  // Negative control (#707): the nested drive ends the system inside the callback.
-  run bugEndsInsideTheCallbackTest = init
-    .then(stopFirst)
-    .then(stopSecond)
-    .then(stopUser)
-    .then(nestedRunBugEnds)
-    .expect(not(completedOnlyAfterTheCallbacks) and not(everyAcceptedNoticeRuns) and not(invariant))
-
-  // Negative control (#836): `terminate` ends the system inside the callback.
-  run bugTerminateEndsInsideTheCallbackTest = init
-    .then(stopFirst)
-    .then(stopSecond)
-    .then(terminateBugEnds)
-    .expect(not(completedOnlyAfterTheCallbacks) and not(everyAcceptedNoticeRuns) and not(invariant))
-
-  // Negative control (#1860): multiple `registerOnTermination` callbacks run
-  // in FIFO order instead of reverse (LIFO) order.
   run bugRegisterOnTerminationFifoOrderTest = init
     .then(registerCb1)
     .then(registerCb2)
@@ -573,17 +445,15 @@ module termination_callback_end {
     .then(terminate)
     .then(callbackReturns)
     .then(driveBugFifoOrder)
-    .expect(ranCallbacks == ["cb1", "cb2"] and not(registeredCallbacksRunInReverseOrder) and not(invariant))
+    .expect(now.ranCallbacks == ["cb1", "cb2"] and not(registeredCallbacksRunInReverseOrder) and not(invariant))
 
-  // Negative control (#1860): `registerOnTermination` after termination is
-  // erroneously accepted instead of rejected with `RejectedExecutionException`.
   run bugRegisterAfterTerminationAcceptedTest = init
     .then(registerCb1)
     .then(stopFirst)
     .then(terminate)
     .then(callbackReturns)
     .then(drive)
-    .expect(completed and invariant)
+    .expect(now.completed and invariant)
     .then(registerAfterEndBugAccepts)
-    .expect(not(postTerminationRegistrationRejected) and not(registeredCallbacksRunInReverseOrder) and not(invariant))
+    .expect(not(registeredCallbacksRunInReverseOrder) and not(invariant))
 }

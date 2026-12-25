@@ -70,6 +70,60 @@ inductive dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
 | DeathWatchNotification :
   dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
 
+/-- [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_action::SystemGuardianAction]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_action.rs', lines 23:0-38:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor.actor_ref_provider.system_guardian_action.SystemGuardianAction
+  where
+| RegisterAndWatchHook :
+  actor.actor_ref_provider.system_guardian_action.SystemGuardianAction
+| StopChild :
+  actor.actor_ref_provider.system_guardian_action.SystemGuardianAction
+| RemoveHook :
+  actor.actor_ref_provider.system_guardian_action.SystemGuardianAction
+| NotifyHooks :
+  actor.actor_ref_provider.system_guardian_action.SystemGuardianAction
+| StopLoggersAndSelf :
+  actor.actor_ref_provider.system_guardian_action.SystemGuardianAction
+| Unhandled :
+  actor.actor_ref_provider.system_guardian_action.SystemGuardianAction
+| Ignore : actor.actor_ref_provider.system_guardian_action.SystemGuardianAction
+
+/-- [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_event::SystemGuardianEvent]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_event.rs', lines 23:0-50:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent
+  where
+| RegisterHook :
+  Bool →
+  Bool →
+  actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent
+| StopChild :
+  actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent
+| UserTerminated :
+  Bool →
+  actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent
+| HookTerminated :
+  Std.Usize →
+  actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent
+| HookDone :
+  Std.Usize →
+  actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent
+| Other : actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent
+
+/-- [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_phase::SystemGuardianPhase]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_phase.rs', lines 34:0-43:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase
+  where
+| Running : actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase
+| Terminating :
+  actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase
+| Stopped : actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase
+
 /-- [fraktor_actor_kernel_domain::actor::address::Address]
     Source: 'crates/actor/kernel-domain/src/actor/address.rs', lines 31:0-36:1
     Visibility: public -/
@@ -469,17 +523,6 @@ structure executor.pool_drain_input.PoolDrainInput where
   end_left : Bool
   end_due : Bool
   completed_since_drive : Bool
-
-/-- [fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase]
-    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 32:0-43:1
-    Visibility: public -/
-@[discriminant isize]
-inductive executor.pool_ticket_phase.PoolTicketPhase where
-| Offered : executor.pool_ticket_phase.PoolTicketPhase
-| StartedEarly : executor.pool_ticket_phase.PoolTicketPhase
-| LeftEarly : executor.pool_ticket_phase.PoolTicketPhase
-| Waiting : executor.pool_ticket_phase.PoolTicketPhase
-| Over : executor.pool_ticket_phase.PoolTicketPhase
 
 /-- [fraktor_actor_kernel_domain::executor::termination_settle_decision::TerminationSettleDecision]
     Source: 'crates/actor/kernel-domain/src/executor/termination_settle_decision.rs', lines 23:0-32:1

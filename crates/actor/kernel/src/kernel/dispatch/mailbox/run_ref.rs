@@ -52,7 +52,7 @@ impl<C: MailboxCell> RunRef<C> {
   /// Hands the name back when the run has left the mailbox.
   pub(crate) fn claim(self) -> Result<MailboxRun<C>, Self> {
     if self.mailbox.waiting.take(self.number) {
-      Ok(MailboxRun::numbered(self.mailbox, self.number))
+      Ok(MailboxRun::new(self.mailbox))
     } else {
       Err(self)
     }
@@ -62,10 +62,5 @@ impl<C: MailboxCell> RunRef<C> {
   /// has just left the run there.
   pub(crate) fn mailbox_is_closed(&self) -> bool {
     self.mailbox.status.is_closed_seq_cst()
-  }
-
-  /// Returns whether this names `run`.
-  pub(crate) fn names(&self, run: &MailboxRun<C>) -> bool {
-    run.is_for(&self.mailbox) && run.number() == Some(self.number)
   }
 }

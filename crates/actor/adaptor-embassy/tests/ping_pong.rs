@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, Props,
   },
   executor::ShardBoundary,
-  message::Message,
+  message::{Envelope, Message},
 };
 use fraktor_actor_port::{
   define_execution_host, AsyncWakeSignal, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload,
@@ -422,11 +422,14 @@ fn embassy_boundary_enforces_capacity_and_reports_overflow() {
     assert_eq!(boundary.dropped_envelopes(), 0);
     while boundary.poll().is_some() {}
 
-    let selection = system.actor_selection(&system.guardian().path());
+    let recipient = system.guardian();
     let mut harvested = Vec::with_capacity(expected_cap + 1);
     for seq in 0..=expected_cap {
-      selection.tell(u32::try_from(seq).expect("seq fits u32"), dead.clone());
-      harvested.push(boundary.poll().expect("envelope posted to boundary"));
+      harvested.push(Envelope::new(
+        recipient.clone(),
+        Message::new(u32::try_from(seq).expect("seq fits u32")),
+        dead.clone(),
+      ));
     }
 
     for env in harvested.drain(..expected_cap) {

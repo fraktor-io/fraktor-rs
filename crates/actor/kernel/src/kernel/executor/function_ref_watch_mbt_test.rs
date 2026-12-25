@@ -351,7 +351,7 @@ fn a_reference_that_has_ended_is_not_kept_by_its_target() {
       pair.run()();
       assert!(pair.is_listed(), "{kind:?}: the target has handled the watch");
       if ends_with_its_system {
-        pair.executor.stop_all();
+        pair.executor.force_release();
       } else {
         pair.call(Call::Stop)();
       }

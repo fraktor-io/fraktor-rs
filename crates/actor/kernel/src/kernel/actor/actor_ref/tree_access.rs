@@ -19,14 +19,12 @@
 
 use alloc::vec::Vec;
 
-use super::weak_actor_ref::WeakActorRef;
 use super::{ActorRef, ActorRefKind};
 use crate::kernel::{
   actor::actor_ref::{Endpoint, ParentCell, RoutedBoundary, UidSelector},
   executor::{
     children::{ActorNode, ChildrenHub},
     function_ref::FunctionRefState,
-    guardian::GuardianWatches,
     ExecutorId, SharedTables,
   },
   sync::{Arc, Weak},
@@ -44,67 +42,7 @@ impl ActorRef {
         owner: Some(tables),
         parent_key: routed.parent_key,
         parent: routed.parent.clone(),
-        children: routed.children.clone(),
         function_ref: routed.function_ref.clone(),
-        guardian_watches: routed.guardian_watches.clone(),
-      };
-      self.endpoint = Endpoint::RoutedBoundary(Arc::new(routed));
-    }
-    self
-  }
-
-  /// Attaches a built-in guardian's weak parent handle without recording a
-  /// creator key, preserving `parent_key() == None` for built-in guardians.
-  pub(crate) fn with_guardian_parent(mut self, parent: WeakActorRef) -> Self {
-    if let Endpoint::RoutedBoundary(routed) = &self.endpoint {
-      let routed = RoutedBoundary {
-        boundary: Arc::clone(&routed.boundary),
-        system_route: Arc::clone(&routed.system_route),
-        gate: routed.gate.clone(),
-        owner: routed.owner.clone(),
-        parent_key: routed.parent_key,
-        parent: Some(parent),
-        children: routed.children.clone(),
-        function_ref: routed.function_ref.clone(),
-        guardian_watches: routed.guardian_watches.clone(),
-      };
-      self.endpoint = Endpoint::RoutedBoundary(Arc::new(routed));
-    }
-    self
-  }
-
-  /// Attaches a per-guardian [`ChildrenHub`] to a built-in guardian handle.
-  pub(crate) fn with_children_hub(mut self, children: Arc<ChildrenHub>) -> Self {
-    if let Endpoint::RoutedBoundary(routed) = &self.endpoint {
-      let routed = RoutedBoundary {
-        boundary: Arc::clone(&routed.boundary),
-        system_route: Arc::clone(&routed.system_route),
-        gate: routed.gate.clone(),
-        owner: routed.owner.clone(),
-        parent_key: routed.parent_key,
-        parent: routed.parent.clone(),
-        children: Some(children),
-        function_ref: routed.function_ref.clone(),
-        guardian_watches: routed.guardian_watches.clone(),
-      };
-      self.endpoint = Endpoint::RoutedBoundary(Arc::new(routed));
-    }
-    self
-  }
-
-  /// Attaches a per-guardian [`GuardianWatches`] table to a built-in guardian handle.
-  pub(crate) fn with_guardian_watches(mut self, watches: Arc<GuardianWatches>) -> Self {
-    if let Endpoint::RoutedBoundary(routed) = &self.endpoint {
-      let routed = RoutedBoundary {
-        boundary: Arc::clone(&routed.boundary),
-        system_route: Arc::clone(&routed.system_route),
-        gate: routed.gate.clone(),
-        owner: routed.owner.clone(),
-        parent_key: routed.parent_key,
-        parent: routed.parent.clone(),
-        children: routed.children.clone(),
-        function_ref: routed.function_ref.clone(),
-        guardian_watches: Some(watches),
       };
       self.endpoint = Endpoint::RoutedBoundary(Arc::new(routed));
     }
@@ -121,9 +59,7 @@ impl ActorRef {
         owner: routed.owner.clone(),
         parent_key: routed.parent_key,
         parent: routed.parent.clone(),
-        children: routed.children.clone(),
         function_ref: Some(state),
-        guardian_watches: routed.guardian_watches.clone(),
       };
       self.endpoint = Endpoint::RoutedBoundary(Arc::new(routed));
     }
@@ -151,9 +87,7 @@ impl ActorRef {
           owner: routed.owner.clone(),
           parent_key: Some(parent.key()),
           parent: Some(parent.downgrade()),
-          children: routed.children.clone(),
           function_ref: routed.function_ref.clone(),
-          guardian_watches: routed.guardian_watches.clone(),
         };
         self.endpoint = Endpoint::RoutedBoundary(Arc::new(routed));
       },
@@ -173,13 +107,14 @@ impl ActorRef {
     }
   }
 
-  /// Returns the per-parent [`ChildrenHub`] owned by this actor or built-in guardian.
+  /// Returns the per-parent [`ChildrenHub`] owned by this actor.
   pub(crate) fn children_hub(&self) -> Option<&Arc<ChildrenHub>> {
     match &self.endpoint {
       | Endpoint::Mailbox(mailbox) => mailbox.actor_node().map(|node| node.children()),
       | Endpoint::Routed(routed) => routed.head_mailbox().actor_node().map(|node| node.children()),
-      | Endpoint::RoutedBoundary(routed) => routed.children.as_ref(),
-      | Endpoint::Boundary(_) | Endpoint::GatedBoundary(_) | Endpoint::DeadLetters(_) => None,
+      | Endpoint::Boundary(_) | Endpoint::GatedBoundary(_) | Endpoint::RoutedBoundary(_) | Endpoint::DeadLetters(_) => {
+        None
+      },
     }
   }
 
@@ -187,14 +122,6 @@ impl ActorRef {
   pub(crate) fn function_ref_state(&self) -> Option<&Arc<FunctionRefState>> {
     match &self.endpoint {
       | Endpoint::RoutedBoundary(routed) => routed.function_ref.as_ref(),
-      | _ => None,
-    }
-  }
-
-  /// Returns the per-guardian watch table attached to a built-in guardian handle.
-  pub(crate) fn guardian_watches(&self) -> Option<&Arc<GuardianWatches>> {
-    match &self.endpoint {
-      | Endpoint::RoutedBoundary(routed) => routed.guardian_watches.as_ref(),
       | _ => None,
     }
   }
@@ -215,9 +142,6 @@ impl ActorRef {
     if let Endpoint::RoutedBoundary(routed) = &self.endpoint {
       if let Some(fn_state) = &routed.function_ref {
         return fn_state.is_live();
-      }
-      if let Some(hub) = &routed.children {
-        return !hub.is_terminated_final();
       }
     }
     false

@@ -43,7 +43,7 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, Props,
   },
   executor::ShardBoundary,
-  message::Message,
+  message::{Envelope, Message},
 };
 use fraktor_actor_port::{
   define_execution_host, Clock, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload, TaskSpawner,
@@ -431,9 +431,9 @@ fn embassy_profile_rp2350_and_reduced_scheduler_wheel_fire_timers() {
     assert_eq!(sched.shutdown_timeout(), Duration::from_secs(timeout_secs));
     let dispatch = profile.dispatch_settings();
     let mailbox = dispatch
-      .resolve_mailbox("pekko.actor.default-mailbox")
-      .expect("resolve default mailbox")
-      .expect("default mailbox defined");
+      .resolve_mailbox("pekko.actor.mailbox.bounded-queue-based")
+      .expect("resolve bounded mailbox")
+      .expect("bounded mailbox defined");
     assert_eq!(mailbox.mailbox_capacity.and_then(|limit| limit.bound()), Some(cap));
     assert_eq!(mailbox.stash_capacity.and_then(|limit| limit.bound()), Some(cap));
     assert!(mailbox.push_timeout.is_some_and(PushTimeout::is_immediate));
@@ -550,8 +550,7 @@ fn isr_to_task_handoff_posts_from_preempting_context_without_deadlock() {
   let probe_boundary = Arc::new(EmbassyBoundary::with_capacity(probe_host, probe_signal, 2));
   let probe_system = ActorSystem::new("embassy-isr-probe", probe_boundary.clone());
   while probe_boundary.poll().is_some() {}
-  probe_system.actor_selection(&probe_system.guardian().path()).tell(7_u32, probe_system.dead_letters());
-  let isr_env = probe_boundary.poll().expect("selection envelope");
+  let isr_env = Envelope::new(probe_system.guardian(), Message::new(7_u32), probe_system.dead_letters());
   CURRENT_CONTEXT_ID.store(2, Ordering::Release);
   assert!(probe_boundary.try_post(isr_env).is_ok(), "Handler Mode try_post must succeed via critical_section");
   CURRENT_CONTEXT_ID.store(1, Ordering::Release);

@@ -264,6 +264,7 @@ pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::offset(&self) -> i32
 pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::reaches(behind: u64, delay_ticks: i32) -> bool	scheduler-clock-read
 pub const fn fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerState::is_walking(self) -> bool	bubble-walker
 pub const fn fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerState::receive(self, kind: ClosedSystemMessageKind) -> (Self, BubbleWalkerAction)	bubble-walker
+pub const fn fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianPhase::transition(self, event: SystemGuardianEvent) -> (Self, SystemGuardianAction)	system-guardian-hooks
 pub const fn fraktor_actor_kernel_domain::actor::idle_ticks(behind: u64, turn: u64, soonest: Option<u64>) -> u64	scheduler-catch-up-budget
 pub const fn fraktor_actor_kernel_domain::actor::sleep_before_tick(until_tick_nanos: i64, tick_nanos: i64) -> i64	scheduler-clock-read
 pub const fn fraktor_actor_kernel_domain::actor::tasks_to_file(scheduled: u64, noted: u64, waiting: usize) -> usize	scheduler-clock-read
@@ -355,12 +356,6 @@ pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::record_e
 pub const fn fraktor_actor_kernel_domain::executor::FatalDeliveryState::request_shutdown(self) -> (Self, bool)	fatal-request-shutdown
 pub const fn fraktor_actor_kernel_domain::executor::PermitAcquireDecision::decide(same_context_holds: bool, permit_free: bool, system_waits: bool, caller_can_wait: bool, may_defer: bool) -> Self	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::executor::PoolDrainDecision::decide(input: PoolDrainInput) -> Self	pool-drain
-pub const fn fraktor_actor_kernel_domain::executor::PoolTicketPhase::answered(self, accepted: bool) -> Self	pool-ticket-phase
-pub const fn fraktor_actor_kernel_domain::executor::PoolTicketPhase::carries_settle(self) -> bool	pool-ticket-phase
-pub const fn fraktor_actor_kernel_domain::executor::PoolTicketPhase::leaves_to_caller(self, by_offerer: bool, while_handing: bool) -> bool	pool-ticket-phase
-pub const fn fraktor_actor_kernel_domain::executor::PoolTicketPhase::left(self) -> Self	pool-ticket-phase
-pub const fn fraktor_actor_kernel_domain::executor::PoolTicketPhase::serves_offerer(self, accepted: bool) -> bool	pool-ticket-phase
-pub const fn fraktor_actor_kernel_domain::executor::PoolTicketPhase::started(self) -> Self	pool-ticket-phase
 pub const fn fraktor_actor_kernel_domain::executor::TerminationSettleDecision::decide(input: TerminationSettleInput) -> Self	termination-settle
 pub const fn fraktor_actor_kernel_domain::extension::ExtensionCaller::may_wait_for_typed_owner(self, owner: Self) -> bool	extension-context-identity
 pub const fn fraktor_actor_kernel_domain::extension::ExtensionCaller::reenters(self, owner: Self) -> bool	extension-reentry
@@ -2016,6 +2011,9 @@ pub enum fraktor_actor_kernel_domain::actor::SelectionAnchor	selection-anchor
 pub enum fraktor_actor_kernel_domain::actor::SystemTerminateDecision	coordinated-shutdown-process-exit
 pub enum fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerAction	bubble-walker
 pub enum fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerState	bubble-walker
+pub enum fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianAction	system-guardian-hooks
+pub enum fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent	system-guardian-hooks
+pub enum fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianPhase	system-guardian-hooks
 pub enum fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::dispatch::CreationJoin	dispatcher-creation-join
 pub enum fraktor_actor_kernel_domain::dispatch::DispatcherKindTag	gap-actor-domain
@@ -2042,7 +2040,6 @@ pub enum fraktor_actor_kernel_domain::executor::CallingThreadLockDecision	gap-ac
 pub enum fraktor_actor_kernel_domain::executor::FatalDeliveryState	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::executor::PermitAcquireDecision	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::executor::PoolDrainDecision	gap-actor-domain
-pub enum fraktor_actor_kernel_domain::executor::PoolTicketPhase	pool-ticket-phase
 pub enum fraktor_actor_kernel_domain::executor::TerminationSettleDecision	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::extension::ExtensionCaller	extension-reentry
 pub enum fraktor_actor_kernel_domain::fsm::FsmStopKind	fsm-transition
@@ -3619,6 +3616,7 @@ pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::resol
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::search_domains(&self) -> &[String]	stored-value
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::Ttl::from_positive(value: Duration) -> Result<Self, NonPositiveTtlError>	dns-ttl
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::Ttl::value(&self) -> Duration	stored-value
+pub fn fraktor_actor_kernel::kernel::message::Envelope::new(recipient: ActorRef, message: Message, sender: ActorRef) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::message::Message::consistent_hash_key(&self) -> Option<ConsistentHashKey>	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::display_text(&self) -> String	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::downcast_ref<T: Any>(&self) -> Option<&T>	gap-data-types
@@ -7563,6 +7561,22 @@ pub fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerAction::
 pub fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerState::Ended	bubble-walker
 pub fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerState::Failed	bubble-walker
 pub fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerState::Walking	bubble-walker
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianAction::Ignore	system-guardian-hooks
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianAction::NotifyHooks	system-guardian-hooks
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianAction::RegisterAndWatchHook	system-guardian-hooks
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianAction::RemoveHook	system-guardian-hooks
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianAction::StopChild	system-guardian-hooks
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianAction::StopLoggersAndSelf	system-guardian-hooks
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianAction::Unhandled	system-guardian-hooks
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent::HookDone { remaining_hooks_after_removal: usize }	system-guardian-hooks
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent::HookTerminated { remaining_hooks_after_removal: usize }	system-guardian-hooks
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent::Other	system-guardian-hooks
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent::RegisterHook { from_dead_letters: bool, is_self: bool }	system-guardian-hooks
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent::StopChild	system-guardian-hooks
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianEvent::UserTerminated { has_hooks: bool }	system-guardian-hooks
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianPhase::Running	system-guardian-hooks
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianPhase::Stopped	system-guardian-hooks
+pub fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianPhase::Terminating	system-guardian-hooks
 pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::DedicatedPinnedExecutor	gap-actor-domain
 pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::Manual	gap-actor-domain
 pub fraktor_actor_kernel_domain::dispatch::ActorExecutorPlacement::SharedPoolSlot	gap-actor-domain
@@ -7681,11 +7695,6 @@ pub fraktor_actor_kernel_domain::executor::PoolDrainInput::in_flight_workers: us
 pub fraktor_actor_kernel_domain::executor::PoolDrainInput::inside_own_work: bool	pool-drain
 pub fraktor_actor_kernel_domain::executor::PoolDrainInput::live_work: usize	pool-drain
 pub fraktor_actor_kernel_domain::executor::PoolDrainInput::work_waits: bool	pool-drain
-pub fraktor_actor_kernel_domain::executor::PoolTicketPhase::LeftEarly	pool-ticket-phase
-pub fraktor_actor_kernel_domain::executor::PoolTicketPhase::Offered	pool-ticket-phase
-pub fraktor_actor_kernel_domain::executor::PoolTicketPhase::Over	pool-ticket-phase
-pub fraktor_actor_kernel_domain::executor::PoolTicketPhase::StartedEarly	pool-ticket-phase
-pub fraktor_actor_kernel_domain::executor::PoolTicketPhase::Waiting	pool-ticket-phase
 pub fraktor_actor_kernel_domain::executor::TerminationSettleDecision::AdvanceEnd	gap-actor-domain
 pub fraktor_actor_kernel_domain::executor::TerminationSettleDecision::DriveFatalShutdown	gap-actor-domain
 pub fraktor_actor_kernel_domain::executor::TerminationSettleDecision::FinishSystem	gap-actor-domain

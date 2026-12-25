@@ -32,7 +32,7 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 struct TrackedActor {
@@ -66,7 +66,7 @@ fn leaving_scope_terminates_the_actor_system() {
     system.run_until_idle();
     let without_mailbox = system.guardian();
     actor.tell((), actor.clone());
-    without_mailbox.tell((), actor.clone());
+    boundary.post(Envelope::new(without_mailbox.clone(), Message::new(()), actor.clone()));
     assert!(boundary.has_pending(), "the running system accepts messages");
     assert!(!released.load(Ordering::Relaxed), "the actor is still owned inside the scope");
     (actor, without_mailbox)
@@ -76,6 +76,6 @@ fn leaving_scope_terminates_the_actor_system() {
   // The boundary outlives the system, so the pending state is observable as soon as Drop returns.
   assert!(!boundary.has_pending(), "leaving the scope drains the system's boundary");
   actor.tell((), actor.clone());
-  without_mailbox.tell((), actor);
+  boundary.post(Envelope::new(without_mailbox, Message::new(()), actor));
   assert!(!boundary.has_pending(), "the terminated system's boundary rejects new messages");
 }

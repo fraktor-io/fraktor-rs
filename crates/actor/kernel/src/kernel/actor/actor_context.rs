@@ -775,10 +775,6 @@ impl<'a> ActorContext<'a> {
     if target == &watcher {
       return;
     }
-    if self.shared.is_user_guardian(&watcher) {
-      self.shared.watch_as_user_guardian(target, notice).unwrap_or_else(|error| panic!("{error}"));
-      return;
-    }
     let key = target.watch_key();
     if let Some((_, previous)) = self.local.death_watch.watching_entry(&key) {
       WatchNotice::check_watching_same(&watcher, target, previous.as_ref(), notice.as_ref())
@@ -796,10 +792,6 @@ impl<'a> ActorContext<'a> {
   ///
   /// Mirrors `ActorContext.isWatching(ref)`.
   pub fn is_watching(&self, target: &ActorRef) -> bool {
-    let watcher = self.self_ref();
-    if self.shared.is_user_guardian(&watcher) {
-      return self.shared.user_guardian_is_watching(target);
-    }
     self.local.death_watch.is_watching(&target.watch_key())
   }
 
@@ -811,10 +803,6 @@ impl<'a> ActorContext<'a> {
   /// to this actor.
   pub fn unwatch(&mut self, target: &ActorRef) -> ActorRef {
     let watcher = self.self_ref();
-    if self.shared.is_user_guardian(&watcher) {
-      self.shared.unwatch_as_user_guardian(target);
-      return target.clone();
-    }
     let key = target.watch_key();
     let watching = (target != &watcher).then(|| self.local.death_watch.remove_watching(&key)).flatten();
     let notice = self.local.death_watch.take_terminated(&key);

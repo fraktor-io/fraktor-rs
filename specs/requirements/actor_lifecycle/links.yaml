@@ -210,12 +210,10 @@ scenarios:
     - system_termination_contract::registerCallback
     mbt_replays:
     - mbt-replays/termination-callback-end.json
-    - mbt-replays/termination-callback-end-callback-failure.json
     - mbt-replays/system-termination.json
     - mbt-replays/system-termination-threads.json
     rust_tests:
-    - crates/actor/bundle/tests/termination_callback_end_replay_test.rs::termination_callback_end_replay_end_from_a_callback
-    - crates/actor/bundle/tests/termination_callback_end_replay_test.rs::termination_callback_end_replay_register_on_termination_failure_reported
+    - crates/actor/bundle/tests/termination_callback_end_replay_test.rs::termination_callback_end_replays_positive_runs
     - crates/actor/bundle/tests/system_termination_test.rs::issue578_a_panicking_system_termination_callback_is_reported_and_the_end_returns
     - crates/actor/bundle/tests/actor_system_spec.rs::runs_termination_callbacks_in_order
     - crates/actor/bundle/tests/actor_system_spec.rs::rejects_termination_callback_when_already_terminated
@@ -235,10 +233,10 @@ scenarios:
     - termination_callback_end_contract::terminateFromACallbackWithoutASiblingTest
     - termination_callback_end_contract::terminateThenGoOnTest
     quint_invariants:
-    - termination_callback_end_contract::completedOnlyAfterTheCallbacks
     - termination_callback_end_contract::everyAcceptedNoticeRuns
     - termination_callback_end_contract::noticesRunOnce
     - termination_callback_end_contract::wokenOnce
+    - termination_callback_end_contract::terminateDoesNotCompleteWithoutDrive
     quint_actions:
     - termination_callback_end_contract::callbackReturns
     - termination_callback_end_contract::drive
@@ -249,10 +247,8 @@ scenarios:
     - termination_callback_end_contract::terminate
     mbt_replays:
     - mbt-replays/termination-callback-end.json
-    - mbt-replays/termination-callback-end-terminate.json
     rust_tests:
-    - crates/actor/bundle/tests/termination_callback_end_replay_test.rs::termination_callback_end_replay_end_from_a_callback
-    - crates/actor/bundle/tests/termination_callback_end_replay_test.rs::termination_callback_end_replay_terminate_from_a_callback
+    - crates/actor/bundle/tests/termination_callback_end_replay_test.rs::termination_callback_end_replays_positive_runs
     - crates/actor/bundle/tests/actor_system_spec.rs::completes_termination_after_termination_callbacks
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1033-1135
@@ -1107,22 +1103,11 @@ negative_control_runs:
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:491-495
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:412-428
-  termination_callback_end_contract::bugEndsInsideTheCallbackTest:
+  termination_callback_end_contract::bugTerminateCompletesWithoutDriveTest:
     ears_ids:
     - EARS-LC-005
     breaks:
-    - termination_callback_end_contract::completedOnlyAfterTheCallbacks
-    - termination_callback_end_contract::everyAcceptedNoticeRuns
-    mbt_replays:
-    - mbt-replays/termination-callback-end-defects.json
-    pekko_sources:
-    - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:237-251
-  termination_callback_end_contract::bugTerminateEndsInsideTheCallbackTest:
-    ears_ids:
-    - EARS-LC-005
-    breaks:
-    - termination_callback_end_contract::completedOnlyAfterTheCallbacks
-    - termination_callback_end_contract::everyAcceptedNoticeRuns
+    - termination_callback_end_contract::terminateDoesNotCompleteWithoutDrive
     mbt_replays:
     - mbt-replays/termination-callback-end-defects.json
     pekko_sources:
@@ -1152,7 +1137,7 @@ negative_control_runs:
     breaks:
     - termination_callback_end_contract::callbackFailureReportedOnceAndReturns
     mbt_replays:
-    - mbt-replays/termination-callback-end-callback-failure-defects.json
+    - mbt-replays/termination-callback-end-defects.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1339-1357
   termination_callback_end_contract::bugRegisterOnTerminationFailureRethrownTest:
@@ -1161,7 +1146,7 @@ negative_control_runs:
     breaks:
     - termination_callback_end_contract::callbackFailureReportedOnceAndReturns
     mbt_replays:
-    - mbt-replays/termination-callback-end-callback-failure-defects.json
+    - mbt-replays/termination-callback-end-defects.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1339-1357
   system_termination_contract::bugNobodyRunsItsPostStopTest:

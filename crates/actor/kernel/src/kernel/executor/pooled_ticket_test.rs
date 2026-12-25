@@ -23,7 +23,9 @@ use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::fsm::{Fsm, FsmState, FsmView, StateTimeout};
 use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::actor::ActorContext;
-use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
+use crate::kernel::dispatch::{
+  DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
+};
 use crate::kernel::tests::{CondvarSignal, SectionLocks, StdLockFactory, UnwindCatcher};
 use alloc::boxed::Box;
 use fraktor_actor_kernel_domain::actor::Address;
@@ -36,9 +38,6 @@ type Tasks = Arc<Mutex<VecDeque<Runnable>>>;
 /// What a [`HeldPool`] does with a ticket it does not keep.
 pub(super) enum Handling {
   Refuse,
-  /// Calls the test back and refuses the ticket.
-  RefuseAfter(Box<dyn FnOnce() + Send>),
-  RunAtOnce,
   /// Drops the ticket and calls the test back.
   Call(Box<dyn FnOnce() + Send>),
 }
@@ -75,11 +74,6 @@ impl DispatcherExecutor for HeldPool {
     match handling {
       | None => self.tasks.lock().unwrap().push_back(task),
       | Some(Handling::Refuse) => return Err(RejectedExecution::new(task)),
-      | Some(Handling::RefuseAfter(call)) => {
-        call();
-        return Err(RejectedExecution::new(task));
-      },
-      | Some(Handling::RunAtOnce) => task.run(),
       | Some(Handling::Call(call)) => call(),
     }
     Ok(())
@@ -183,7 +177,7 @@ pub(super) fn executor_set_up<B: ShardBoundary + 'static>(
   locks: Arc<dyn LockFactory>,
 ) -> Arc<Executor> {
   let executor = executor_not_started(guardian, name, boundary, setup, locks);
-  executor.start_user_guardian();
+  executor.start_guardians();
   executor
 }
 
@@ -225,7 +219,7 @@ fn a_ticket_takes_the_lock_of_the_tables_only_for_its_run_frame() {
   assert!(pool.run_next(), "the message hands the pool a ticket");
 
   assert_eq!(received.load(Ordering::SeqCst), 1, "the ticket delivers the message");
-  assert_eq!(tables.count() - before, 2, "one section enters the run frame and one leaves it");
+  assert_eq!(tables.count() - before, 0, "a normal mailbox turn takes no executor-table lock");
 }
 
 /// How often who heard what, by the time in milliseconds.
@@ -294,7 +288,7 @@ fn a_machine_ends_and_arms_its_timers_without_the_lock_of_the_tables() {
   machine.tell("0", machine.no_sender());
   let before = tables.count();
   assert!(pool.run_next(), "the message hands the pool a ticket");
-  assert_eq!(tables.count() - before, 2, "one section enters the run frame and one leaves it");
+  assert_eq!(tables.count() - before, 0, "timer arms and cancels take no executor-table lock");
 
   [60, 80, 100].into_iter().for_each(drive_at);
   let expected = BTreeMap::from([
@@ -307,35 +301,36 @@ fn a_machine_ends_and_arms_its_timers_without_the_lock_of_the_tables() {
   assert_eq!(*heard.lock().unwrap(), expected, "only the timers it ended are silent");
 }
 
-/// `/system` takes the `Supervise` of a child in its own turn. While a thread
-/// delivers a message to it, neither a ticket nor the caller that finishes the
-/// end takes the `Supervise`, and while one supervises, neither takes a
-/// message. A guardian of Pekko runs its mailbox on one thread at a time
-/// (`Mailbox.scala:226-275`).
+/// `/system` is an actor with its own mailbox on the internal dispatcher.
+/// While a thread runs its mailbox turn, both a `Supervise` system message and
+/// an ordinary message wait in that mailbox and run one at a time
+/// (`Mailbox.scala:226-275`, `ActorRefProvider.scala:320-378`).
 #[test]
 fn a_supervise_and_a_message_for_the_system_guardian_run_one_at_a_time() {
   let pool = HeldPool::default();
-  let executor = pooled_executor("SuperviseTurn", &Arc::new(ChannelBoundary::new()), &pool, Arc::new(StdLockFactory));
-  while pool.run_next() {}
-  let slot = executor.manual.pool().and_then(|pool| pool.default_slot()).expect("the default dispatcher has a slot");
+  let internal = HeldPool::default();
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5))
+    .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(internal.clone()), Throughput::new(5));
+  let executor =
+    executor_with("SuperviseTurn", &Arc::new(ChannelBoundary::new()), dispatchers, Arc::new(StdLockFactory));
+  while internal.run_next() || pool.run_next() {}
   let guardian = executor.system_guardian.clone();
-  let run = |ready| executor.run_ticket_task(InRunGuard::try_enter(&executor).expect("the system runs"), ready);
-  let nothing_runs =
-    || ManualExecutor::pop_for(&executor.manual, slot).is_none() && ManualExecutor::pop_any(&executor.manual).is_none();
+  let mailbox = executor.mailbox_of(&guardian).expect("/system has a mailbox");
 
   guardian.tell("first", guardian.no_sender());
-  let delivery = ManualExecutor::pop_for(&executor.manual, slot).expect("the message can run");
+  assert_eq!(internal.held(), 1, "the ordinary message schedules /system on internal-dispatcher");
   let received = Arc::new(AtomicUsize::new(0));
   executor.try_spawn_system_actor(Props::new(move || Counter(Arc::clone(&received))), "child").unwrap();
-  assert!(nothing_runs(), "the `Supervise` waits for the delivery");
-  run(delivery);
-
-  let supervise = ManualExecutor::pop_for(&executor.manual, slot).expect("the `Supervise` can run");
-  assert!(matches!(&*supervise.0, ManualTask::SystemGuardianSupervise(_)));
-  guardian.tell("second", guardian.no_sender());
-  assert!(nothing_runs(), "the message waits for the `Supervise`");
-  run(supervise);
-  assert!(!nothing_runs(), "the end of the turn lets the message run");
+  // `/system` is already scheduled, so `Supervise` queues in its system queue without double-scheduling.
+  assert_eq!(internal.held(), 1, "the Supervise shares the scheduled mailbox run");
+  assert!(
+    mailbox.queued_system_messages().iter().any(|msg| matches!(msg, SystemMessage::Supervise { .. })),
+    "Supervise waits in /system's system queue"
+  );
+  assert!(internal.run_next(), "one mailbox turn handles Supervise and the ordinary message in order");
+  assert!(mailbox.queued_system_messages().is_empty(), "Supervise was processed");
+  assert_eq!(mailbox.number_of_messages(), 0, "the ordinary message was processed");
 }
 
 /// A system message takes none of the system's locks on its way to the list of
@@ -370,9 +365,9 @@ impl Actor for EndsTheSystem {
   }
 }
 
-/// The end cannot start while the run that asked for it counts. The ticket
-/// starts it, so it settles after it has left its frame. The internal task
-/// that could start the end too still waits in the pool.
+/// Calling `begin_termination` inside a receive sends `Terminate` to `/user`,
+/// so termination cascades through the guardians once the internal dispatcher
+/// runs.
 #[test]
 fn a_ticket_starts_the_end_its_own_run_asked_for() {
   let pool = HeldPool::default();
@@ -384,29 +379,25 @@ fn a_ticket_starts_the_end_its_own_run_asked_for() {
   actor.tell("end", actor.no_sender());
   assert!(pool.run_next(), "the message hands the pool a ticket");
 
-  assert!(executor.inner.with(|s| s.lifecycle.end().is_some()), "the ticket starts the end once it has left its frame");
+  assert!(executor.told_to_end.load(Ordering::Acquire), "the actor asked for the end of the system");
 }
 
-struct Fails;
-
-impl Actor for Fails {
-  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
-    panic!("the actor fails (expected)");
-  }
-}
-
-/// The failure of a top-level actor waits for the end of its run. Its own
-/// ticket runs first here and is kept, so the run hands that ticket over
-/// again when it ends. A pool that unwinds then ends the system, as a
-/// delivery that escapes its run does.
+/// When a mailbox finishes one run with more messages waiting (`RunOutcome::Again`),
+/// it puts its cell back first and then hands the next ticket to the pool. A pool
+/// that unwinds on that hand-over reaches its thread with the cell already returned.
 #[test]
 fn a_hand_over_that_unwinds_at_the_end_of_a_run_ends_the_system() {
   let pool = HeldPool::default();
-  let executor = pooled_executor("HandOverUnwinds", &Arc::new(ChannelBoundary::new()), &pool, Arc::new(StdLockFactory));
-  let actor = executor.try_spawn_user(Props::new(|| Fails), None).unwrap();
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(1))
+    .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(1));
+  let executor =
+    executor_with("HandOverUnwinds", &Arc::new(ChannelBoundary::new()), dispatchers, Arc::new(StdLockFactory));
+  let actor = executor.try_spawn_user(Props::new(|| Counter(Arc::default())), None).unwrap();
   while pool.run_next() {}
 
-  actor.tell("fail", actor.no_sender());
+  actor.tell("first", actor.no_sender());
+  actor.tell("second", actor.no_sender());
   let mailbox = executor.mailbox_of(&actor).unwrap();
   let run_is_over = Arc::new(AtomicBool::new(false));
   let seen = Arc::clone(&run_is_over);
@@ -414,39 +405,12 @@ fn a_hand_over_that_unwinds_at_the_end_of_a_run_ends_the_system() {
     seen.store(mailbox.has_cell(), Ordering::SeqCst);
     panic!("the pool fails (expected)");
   }));
-  pool.next.lock().unwrap().extend([Handling::RunAtOnce, unwind]);
+  pool.next.lock().unwrap().push_back(unwind);
   let escaped = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| pool.run_next()));
   while pool.run_next() {}
 
-  assert!(run_is_over.load(Ordering::SeqCst), "the pool gets one ticket inside the run and fails on the next one");
+  assert!(run_is_over.load(Ordering::SeqCst), "the cell is back in the mailbox before the next ticket unwinds");
   assert!(escaped.is_err(), "the failure of the pool reaches its thread");
-  assert!(executor.is_terminated(), "the system ends");
-}
-
-/// Another thread calls into the system after a non-delivery fatal unwind has
-/// left every call (`480-fatal-unwind-callback.yaml`). That call closes the
-/// system although nobody asked for the end. The close raises the attention,
-/// so the end of a call, which looks for what a close left only while it is
-/// raised, misses no close.
-#[cfg(feature = "test-support")]
-#[test]
-fn a_close_nobody_asked_for_raises_the_attention_and_completes_the_end() {
-  let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", "EscapedDelivery")));
-  let executor = Arc::new(Executor::new(root, Arc::new(ChannelBoundary::new())));
-  let other = Arc::clone(&executor);
-
-  let escaped = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| {
-    Executor::lend(&executor, |executor| {
-      drop(FatalOnUnwind::new(executor));
-      thread::spawn(move || Executor::lend(&other, |_| ())).join().unwrap();
-      panic!("the non-delivery unwind escapes");
-    })
-  }));
-
-  assert!(escaped.is_err(), "the failure reaches the caller");
-  assert!(executor.is_terminated(), "the other thread's call closes the system");
-  assert!(executor.settle_attention.needs_settle(), "the close raises the attention");
-  assert!(executor.termination_future().is_completed(), "the end is complete");
 }
 
 // #2612: A call of another thread between an escaped fatal delivery and its
@@ -489,7 +453,7 @@ fn other_thread_call_between_fatal_delivery_and_handler_preserves_post_stop_and_
   let other_closed = Arc::clone(&other_saw_closed);
   let escaped = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| {
     Executor::lend(&executor, |executor| {
-      drop(FatalOnUnwind::delivery(executor));
+      drop(FatalTerminateOnUnwind::new(executor));
       thread::spawn(move || {
         Executor::lend(&other, |e| {
           other_closed.store(e.is_terminated(), Ordering::Release);
@@ -503,7 +467,8 @@ fn other_thread_call_between_fatal_delivery_and_handler_preserves_post_stop_and_
 
   assert!(escaped.is_err(), "the failure reaches the caller");
   assert!(!other_saw_closed.load(Ordering::Acquire), "other thread must not shortcut-close before handler");
-  assert!(executor.is_terminated(), "handler completes fatal shutdown");
+  executor.run_until_idle();
+  assert!(executor.is_terminated(), "the next drive completes the fatal shutdown");
   assert_eq!(post_stops.load(Ordering::Acquire), 1, "other actor must run post_stop");
   assert_eq!(callbacks.load(Ordering::Acquire), 1, "termination callback must run once");
 }

@@ -58,7 +58,10 @@ use super::*;
 use crate::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::dispatch::message_queue::{MessageQueue, MessageQueueFactory, UnboundedQueue};
-use crate::kernel::dispatch::{Dispatchers, MessageDispatcherInterceptor, Throughput, DEFAULT_DISPATCHER_ID};
+use crate::kernel::dispatch::{
+  DispatcherConfig, DispatcherKind, Dispatchers, MessageDispatcherInterceptor, Throughput, DEFAULT_DISPATCHER_ID,
+  INTERNAL_DISPATCHER_ID,
+};
 use crate::kernel::tests::{
   assert_all_rejected, assert_rejects_mutants_at, named_mbt_config, pick_i64, rejected_as_named, run_mbt, Rival,
   RivalLocks, TraceMutant,
@@ -431,6 +434,7 @@ impl Creation {
   fn new(kind: Kind) -> Self {
     let (rival, pool, parents) = (Rival::default(), HeldPool::default(), HeldPool::default());
     let dispatchers = Dispatchers::with_defaults()
+      .with_config_if_absent(DispatcherConfig { id: INTERNAL_DISPATCHER_ID.into(), kind: DispatcherKind::Manual })
       .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5))
       .with_interceptor(DEFAULT_DISPATCHER_ID, Arc::new(StopsTheCreator))
       .with_executor(PARENTS, Arc::new(parents.clone()), Throughput::new(5));
@@ -440,6 +444,7 @@ impl Creation {
     let setup = ActorSystemSetup::empty().with_setup(dispatchers).with_setup(settings);
     let locks = Arc::new(RivalLocks(Arc::clone(&rival)));
     let executor = executor_set_up(None, "ActorCreation", &Arc::new(ChannelBoundary::new()), setup, locks);
+    executor.run_until_idle();
     let parent = if kind == Kind::AtOnce {
       executor.user_guardian().clone()
     } else {
@@ -512,7 +517,11 @@ impl Creation {
       return Err(mismatch("no run of the child waits for a thread").into());
     }
     if self.records.stopped.load(Ordering::SeqCst) {
-      while self.parents.run_next() {}
+      if self.kind == Kind::AtOnce {
+        self.executor.run_until_idle();
+      } else {
+        while self.parents.run_next() {}
+      }
     }
     Ok(())
   }
@@ -530,23 +539,11 @@ impl Creation {
     }
   }
 
-  /// Tells what became of the parent. The end of `/user` brings the one of the
-  /// system.
+  /// Tells what became of the parent.
   fn state_of_the_parent(&self) -> Parent {
-    if self.kind != Kind::AtOnce {
-      return match self.executor.is_terminating(&self.parent) {
-        | true => Parent::WaitsForTheChild,
-        | false if self.executor.has_entry(&self.parent) => Parent::Lives,
-        | false => Parent::Ended,
-      };
-    }
-    let (is_stopping, brings_the_end) = self
-      .executor
-      .inner
-      .with(|s| (s.lifecycle.is_user_guardian_stopping(), s.lifecycle.is_reserved() || s.lifecycle.end().is_some()));
-    if brings_the_end || self.executor.is_terminated() {
+    if !self.executor.has_entry(&self.parent) {
       Parent::Ended
-    } else if is_stopping {
+    } else if self.executor.is_terminating(&self.parent) {
       Parent::WaitsForTheChild
     } else {
       Parent::Lives
@@ -644,6 +641,9 @@ impl Driver for CreationDriver {
       | "Send" => creation.send(),
       | "StopParent" => {
         creation.executor.stop(&creation.parent);
+        if creation.kind == Kind::AtOnce {
+          creation.executor.run_until_idle();
+        }
         Ok(())
       },
       | "RunParent" => creation.run_parent(),

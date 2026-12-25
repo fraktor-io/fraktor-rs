@@ -160,10 +160,9 @@ pub(crate) struct DispatcherPool {
   /// The slot of `pekko.actor.internal-dispatcher` when materialized in the
   /// pool (`CoordinatedShutdown.scala:715-717`, `reference.conf:638-651`).
   internal_slot: Option<usize>,
-  /// Whether the system still holds its inhabitant of the default slot's
-  /// dispatcher. The system's guardians run on that dispatcher, so it stays
-  /// up while the system runs, as the guardian actors attached to Pekko's
-  /// default dispatcher keep it up (#1513).
+  /// Whether the system still holds its inhabitant of `default_slot`'s lazy
+  /// dispatcher so boundary envelopes and termination callbacks on
+  /// `default_slot` are accepted even when no user actors are attached (#1513).
   system_attached: AtomicBool,
   /// Set when `default_slot` is backed by a `BootstrapSetup`
   /// [`ExecutionContextExecutor`], so internal tasks can detect whether they
@@ -423,17 +422,6 @@ impl DispatcherPool {
     self.default_slot.is_some_and(|slot| self.has_executor(slot))
   }
 
-  /// Returns whether `slot` is the pool's default dispatcher slot.
-  pub(crate) fn is_default_slot(&self, slot: usize) -> bool {
-    self.default_slot == Some(slot)
-  }
-
-  /// Returns whether the internal dispatcher has a slot of its own, and is not
-  /// the default dispatcher.
-  pub(crate) fn has_separate_internal_slot(&self) -> bool {
-    self.internal_slot.is_some() && self.internal_slot != self.default_slot
-  }
-
   /// Returns whether `slot` has an executor. A pinned actor's leaves the pool
   /// when the actor stops.
   pub(crate) fn has_executor(&self, slot: usize) -> bool {
@@ -455,33 +443,15 @@ impl DispatcherPool {
   /// Returns `task` inside [`RejectedExecution`] when neither an internal nor
   /// a default pool executor exists, or the executor refused it twice.
   pub(crate) fn execute_internal(&self, task: Runnable) -> Result<(), RejectedExecution> {
-    self.execute_on_any(self.internal_slot.or(self.default_slot), task)
-  }
-
-  /// Hands `task` to the executor of `default_slot`, as
-  /// [`execute_internal`](Self::execute_internal) does for the internal one.
-  /// The end of the system moves on there, and its termination callbacks run
-  /// there (`ActorSystem.scala:1031,1335-1363`).
-  ///
-  /// # Errors
-  ///
-  /// Returns `task` inside [`RejectedExecution`] when no default pool executor
-  /// exists, or the executor refused it twice.
-  pub(crate) fn execute_default(&self, task: Runnable) -> Result<(), RejectedExecution> {
-    self.execute_on_any(self.default_slot, task)
-  }
-
-  fn execute_on_any(&self, slot: Option<usize>, task: Runnable) -> Result<(), RejectedExecution> {
-    match slot {
+    match self.internal_slot.or(self.default_slot) {
       | Some(slot) => self.execute_on(slot, task),
       | None => Err(RejectedExecution::new(task)),
     }
   }
 
-  /// Hands `task` directly to the executor of `slot`, as
-  /// [`execute_default`](Self::execute_default) does for the default slot:
-  /// a dispatcher used as an `ExecutionContext` (`unbatchedExecute`,
-  /// `AbstractDispatcher.scala:208-218`, #1750).
+  /// Hands `task` directly to the executor of `slot`: a dispatcher used as an
+  /// `ExecutionContext` (`unbatchedExecute`, `AbstractDispatcher.scala:208-218`,
+  /// #1750).
   ///
   /// # Errors
   ///
@@ -495,10 +465,8 @@ impl DispatcherPool {
     }
   }
 
-  /// Shuts every executor down, for a system that terminates, after the
-  /// system lets go of the default dispatcher. The tasks the executors
-  /// already took still run. A task handed over afterwards makes its
-  /// dispatcher's executor again, which shuts down once the task ends.
+  /// Shuts every executor down, for forced teardown of a system that cannot
+  /// terminate normally. The tasks the executors already took still run.
   pub(crate) fn shutdown(&self) {
     let default_slot = self.default_slot;
     let (entries, default) = self.slots.with(|slots| {

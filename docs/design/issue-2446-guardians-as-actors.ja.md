@@ -829,7 +829,7 @@ bubble walker がこれを実装する。関数参照は、すでに実装して
 | 5 の前 | `dispatcher_tickets.qnt`（3） | リストのための切符。[#105](https://github.com/fraktor-io/fraktor-rs/issues/105) のあとは、同じ規則が `dispatcher_direct_run.qnt` にある。その再生に足りないのは、`ledger/mbt-targets/bug-1564.json` の手順だけである。モデルをなくす前に、これを加える（9 節） |
 | 5 | `pooled_boundary_delivery.qnt`（2）、`run_end_attention.qnt`（2）、`termination_drive_handoff.qnt`（2） | リスト、settle、終了の駆動 |
 | 6 | `reserved_end_waits.qnt`（2） | 実行の記録 |
-| 7 | `fatal_stop_unwind.qnt`（2） | 強制的な終了 |
+| 7 | `fatal_stop_unwind.qnt`（2）、`fatal_run_end_impl.qnt`（2） | 強制的な終了、実行の枠と、致命的な失敗の印 |
 | あとの作業 | `boundary_turn.qnt`（2） | 境界がメッセージを運ぶ仕組み |
 
 次の表のモデルの種類は `interface` だが、いまは内部の状態も書いてある。利用者が起こせて、結果を見られるものは、契約に

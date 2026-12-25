@@ -51,7 +51,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use serde::{de::IgnoredAny, Deserialize};
 
 use super::super::SharedTables;
-use super::{system_guardian_deciding_with, with_catcher};
+use super::{resuming_supervisor_deciding_with, with_catcher};
 use crate::kernel::{
   actor::actor_ref::ActorRef,
   actor::actor_system::ActorSystem,
@@ -391,7 +391,7 @@ fn replay<'a>(run: &str, steps: &'a [Step]) -> Result<(), Rejection<'a>> {
   let creations = Arc::new(AtomicUsize::new(0));
   // The guardian decides in the run of the child, so a decider that panics
   // is the model's `InlinePanic`.
-  let parent = system_guardian_deciding_with(system.executor_for_test(), scripted_strategy(&shared));
+  let parent = resuming_supervisor_deciding_with(system.executor_for_test(), scripted_strategy(&shared));
   let child = spawn_child(&system, &parent, &shared, &creations);
   system.run_until_idle();
 

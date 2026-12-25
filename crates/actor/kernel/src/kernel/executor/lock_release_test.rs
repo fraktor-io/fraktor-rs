@@ -24,6 +24,7 @@ use crate::kernel::tests::dilated;
 use alloc::boxed::Box;
 use core::{
   any::Any,
+  mem,
   sync::atomic::{AtomicBool, AtomicUsize, Ordering},
   time::Duration,
 };
@@ -364,18 +365,18 @@ fn zero_receive_timeout_and_gather_runs_drop_handles_outside_executor_lock() {
     assert!(got_timeout.load(Ordering::SeqCst), "zero receive timeout must fire through real path");
     assert!(locks.enter().is_some());
 
-    // Record `orphan` in `orphaned_stopping` and verify `collect_all_mailboxes_held`
-    // retains every visited and upgraded actor ref so nothing drops inside `SharedTables::inner`.
-    executor.inner.with(|s| {
+    // Record `orphan` in `orphaned_stopping` and verify `drain_tree_for_stop_all`
+    // collects both active and orphaned stopping actors outside `SharedTables::inner`.
+    let orphaned = executor.inner.with(|s| {
       s.orphaned_stopping.insert(orphan.key(), orphan.downgrade());
       executor.has_orphaned_stopping.store(true, Ordering::Release);
+      mem::take(&mut s.orphaned_stopping)
     });
-    let (mailboxes, held_actors) = executor.inner.with(|s| executor.collect_all_mailboxes_held(&s.orphaned_stopping));
-    assert!(held_actors.contains(&actor), "active tree actor handle must be held across inner lock");
-    assert!(held_actors.contains(&orphan), "orphaned stopping actor handle must be held across inner lock");
-    assert!(!mailboxes.is_empty());
-    drop(mailboxes);
-    drop(held_actors);
+    let (actors, fn_refs) = executor.drain_tree_for_stop_all(orphaned);
+    assert!(actors.contains(&actor), "active tree actor handle must be collected");
+    assert!(actors.contains(&orphan), "orphaned stopping actor handle must be collected");
+    drop(actors);
+    drop(fn_refs);
     assert!(locks.enter().is_some());
   });
 }

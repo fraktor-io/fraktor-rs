@@ -9,5 +9,5 @@
   "target": "kernel_source_tests",
   "job": "quint",
   "step": "quint-connect MBT",
-  "test": "kernel_crate::kernel::executor::executor_value::tests::pooled_boundary_delivery_mbt_test::pooled_boundary_delivery_rejects_each_mutant"
+  "test": "kernel_crate::kernel::executor::executor_value::tests::pooled_boundary_delivery_mbt_test::pooled_boundary_delivery_rejects_mutants"
 }

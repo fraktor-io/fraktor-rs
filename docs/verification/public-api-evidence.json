@@ -2229,30 +2229,6 @@
     ],
     "scope": "What a caller that waits for the end of a system does next (#2242, #2480, #2486). Lean proves that it returns only when nothing is left or it is inside its own work, that it sleeps only while another context has work or holds the end, and that it never sleeps inside its own work. The replays check each decision against the real executor."
   },
-  "pool-ticket-phase": {
-    "lean": [
-      "tools/lean/product/PoolTicketPhase/Proofs.lean#carries_settle_refines",
-      "tools/lean/product/PoolTicketPhase/Proofs.lean#answered_refines",
-      "tools/lean/product/PoolTicketPhase/Proofs.lean#serves_offerer_refines",
-      "tools/lean/product/PoolTicketPhase/Proofs.lean#started_refines",
-      "tools/lean/product/PoolTicketPhase/Proofs.lean#left_refines",
-      "tools/lean/product/PoolTicketPhase/Proofs.lean#leaves_to_caller_refines",
-      "tools/lean/product/PoolTicketPhase/Proofs.lean#walk_refines",
-      "tools/lean/product/PoolTicketPhase/Proofs.lean#a_ticket_never_carries_again",
-      "tools/lean/product/PoolTicketPhase/Proofs.lean#a_carrying_ticket_is_accepted_and_not_started",
-      "tools/lean/product/PoolTicketPhase/Proofs.lean#only_a_start_or_a_loss_ends_a_wait",
-      "tools/lean/product/PoolTicketPhase/Proofs.lean#a_served_call_has_a_ticket_that_waits_or_runs",
-      "tools/lean/product/PoolTicketPhase/Proofs.lean#a_waiting_ticket_settles_on_any_pool_thread"
-    ],
-    "mbt": [
-      "settle-ticket"
-    ],
-    "quint": [
-      "crates/actor/kernel/specs/impl/settle_ticket_impl.qnt#invariant",
-      "crates/actor/kernel/specs/impl/settle_ticket_impl.qnt#accepted"
-    ],
-    "scope": "Whether a call may leave the end of the system to a ticket of the default pool, and who does the work when the pool refuses, loses or starts that ticket (#2889). The Lean proofs cover every function of PoolTicketPhase as extracted from the crate, and the replay compares a real executor with the model after every step."
-  },
   "pretty-duration": {
     "pbt": [
       "crates/actor/bundle/tests/pretty_duration_property_test.rs#pretty_duration_unit_never_goes_back_as_duration_grows",
@@ -5003,6 +4979,25 @@
       "crates/actor/kernel/specs/impl/switch_impl.qnt#invariant"
     ],
     "scope": "A switch on a lock of the given factory starts on or off as asked, lets its holder enter again, changes its state only for the holder, and reverts the change of a failed action."
+  },
+  "system-guardian-hooks": {
+    "lean": [
+      "tools/lean/product/SystemGuardianHooks/Proofs.lean#transition_refines",
+      "tools/lean/product/SystemGuardianHooks/Proofs.lean#stopped_is_absorbing",
+      "tools/lean/product/SystemGuardianHooks/Proofs.lean#stopped_never_stops_again",
+      "tools/lean/product/SystemGuardianHooks/Proofs.lean#stopped_never_notifies_again",
+      "tools/lean/product/SystemGuardianHooks/Proofs.lean#terminating_never_notifies_again",
+      "tools/lean/product/SystemGuardianHooks/Proofs.lean#terminating_stops_at_most_once",
+      "tools/lean/product/SystemGuardianHooks/Proofs.lean#stops_at_most_once",
+      "tools/lean/product/SystemGuardianHooks/Proofs.lean#notifies_hooks_at_most_once",
+      "tools/lean/product/SystemGuardianHooks/Proofs.lean#stops_only_when_no_hook_left",
+      "tools/lean/product/SystemGuardianHooks/Proofs.lean#dead_letters_register_always_unhandled",
+      "tools/lean/product/SystemGuardianHooks/Proofs.lean#terminating_leaves_register_and_stop_child_unhandled"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/impl/system_guardian_impl.qnt#invariant"
+    ],
+    "scope": "Pure termination-hook state machine of the /system guardian (Apache Pekko v2.0.0 ActorRefProvider.scala:338-381, 593-606), extracted via Aeneas and proved over the full input domain in Lean 4, and replayed against a real pooled Executor via quint-connect (#2446)."
   },
   "tail-chopping-routing": {
     "mbt": [

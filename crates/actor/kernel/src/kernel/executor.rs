@@ -26,7 +26,6 @@ mod dead_letters;
 mod dispatcher_execution_context;
 mod dispatcher_mailbox;
 mod dispatcher_task_executor;
-mod end_stage;
 mod event_publication;
 mod executor_id;
 mod executor_value;

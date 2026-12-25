@@ -15,7 +15,30 @@
 // This file has been modified from the Apache Pekko original.
 
 use super::*;
-use crate::kernel::dispatch::calling_thread::ManualExecutor;
+use crate::kernel::actor::system_guardian::{RegisterTerminationHook, TerminationHook, TerminationHookDone};
+
+struct HookTerminationRecorder {
+  received: Arc<Mutex<Vec<ActorRef>>>,
+  system_guardian: ActorRef,
+}
+
+impl Actor for HookTerminationRecorder {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let me = context.self_ref();
+    self.system_guardian.tell(RegisterTerminationHook, me);
+    Ok(())
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(notice) = message.downcast_ref::<Terminated>() {
+      self.received.lock().unwrap().push(notice.target().clone());
+    } else if message.is::<TerminationHook>() {
+      let me = context.self_ref();
+      context.sender().tell(TerminationHookDone, me);
+    }
+    Ok(())
+  }
+}
 
 fn registered_watchers(executor: &Executor, target: &ActorRef) -> Vec<ActorRef> {
   executor
@@ -31,10 +54,11 @@ fn user_guardian_watch_keeps_the_incoming_direction_during_shutdown() {
   let target = executor.try_spawn_user(Props::new(|| Guardian), Some("watchee")).unwrap();
   let received = Arc::new(Mutex::new(Vec::new()));
   let inbox = received.clone();
+  let system_guardian = executor.system_guardian.clone();
   let watcher = executor
     .try_spawn_child_from_weak(
       &executor.system_guardian,
-      Props::new(move || TerminationRecorder(inbox.clone())),
+      Props::new(move || HookTerminationRecorder { received: inbox.clone(), system_guardian: system_guardian.clone() }),
       Some("observer"),
       SupervisorStrategy::default_strategy(),
     )
@@ -50,58 +74,6 @@ fn user_guardian_watch_keeps_the_incoming_direction_during_shutdown() {
   super::settle_now(&executor);
   assert!(executor.is_terminated());
   assert_eq!(*received.lock().unwrap(), [user]);
-}
-
-#[test]
-fn user_guardian_watch_does_not_deliver_a_duplicate_or_stale_ticket() {
-  let executor = death_watch_executor();
-  let user = executor.user_guardian().clone();
-  let old = executor.try_spawn_user(Props::new(|| Guardian), Some("same")).unwrap();
-  executor.run_until_idle();
-  executor.watch_with(&user, &old, PoisonPill);
-  executor.run_until_idle();
-  executor.stop(&old);
-  // Finish the old cell and leave the ordinary notice on the boundary.
-  let task = ManualExecutor::pop(&executor.manual).unwrap();
-  run_popped_task(&executor, task);
-  let old_delivery = executor.boundary.poll().unwrap();
-  let duplicate = old_delivery.message().downcast_ref::<UserGuardianWatchDelivery>().unwrap();
-  assert_eq!(duplicate.notice.target(), &old);
-
-  executor.deliver_non_cell_notice(&user, &old, true, false);
-  assert!(executor.boundary.poll().is_none());
-  executor.unwatch(&user, &old);
-  let replacement = executor.try_spawn_user(Props::new(|| Guardian), Some("same")).unwrap();
-  executor.watch(&user, &replacement);
-  executor.run_until_idle();
-  assert!(executor.is_watching(&user, &replacement));
-
-  executor.watch_with(&user, &old, PoisonPill);
-  let fresh = executor.boundary.poll().unwrap();
-  let fresh_delivery = fresh.message().downcast_ref::<UserGuardianWatchDelivery>().unwrap();
-  assert_eq!(fresh_delivery.notice.target(), &old);
-  assert!(!fresh_delivery.notice.existence_confirmed());
-  assert_ne!(duplicate.serial, fresh_delivery.serial);
-
-  executor.set_guardian_strategy(SupervisorStrategy::default_strategy().with_decider(|_, _| Directive::Resume));
-  replacement.tell(Kill, executor.dead_letters());
-  executor.run_until_idle();
-  assert_eq!(executor.inner.with(|s| s.user_guardian_last_sender.clone()), Some(replacement.clone()));
-
-  let (recipient, message, sender) = old_delivery.into_parts();
-  assert!(executor.deliver(recipient.unwrap(), message, sender, None));
-  assert_eq!(
-    executor.inner.with(|s| s.user_guardian_last_sender.clone()),
-    Some(replacement.clone()),
-    "a stale watch delivery is consumed without clearing the failure sender"
-  );
-  assert!(executor.inner.with(|s| s.user_guardian_pending_watches.contains_key(&old.watch_key())));
-  executor.receive_user_guardian_watch_delivery(fresh_delivery, old.clone());
-  executor.receive_user_guardian_watch_delivery(fresh_delivery, old);
-  assert!(executor.inner.with(|s| s.user_guardian_pending_watches.is_empty()));
-  assert!(executor.is_watching(&user, &replacement));
-  assert!(!executor.guardian_is_down(&user), "a substituted PoisonPill is an ordinary custom value");
-  executor.unwatch(&user, &replacement);
 }
 
 struct RewatchOnDrop {
@@ -135,7 +107,8 @@ fn user_guardian_watch_reentrant_drop_preserves_target_side_command_order() {
   executor.unwatch(&user, &target);
   observed_drain(&executor);
 
-  let sends = take_observation(&executor).unwrap();
+  let sends: Vec<_> =
+    take_observation(&executor).unwrap().into_iter().filter(|(recipient, _)| recipient == &target).collect();
   assert!(matches!(&sends[..], [
     (first, SystemMessage::Watch { .. }),
     (second, SystemMessage::Unwatch { .. }),
@@ -151,28 +124,26 @@ fn user_guardian_watch_reentrant_drop_preserves_target_side_command_order() {
 
 #[test]
 fn user_guardian_watch_closes_on_every_down_path_and_refuses_drop_reentry() {
-  let exits: [fn(&Executor); 6] = [
-    |executor| executor.stop_user_guardian(),
-    |executor| executor.mark_guardian_down(executor.user_guardian()),
-    |executor| executor.mark_guardian_down(&executor.root_guardian),
+  let exits: [fn(&Executor); 4] = [
     |executor| {
-      executor.begin_termination();
-      executor.advance_termination();
+      executor.stop(executor.user_guardian());
+      executor.run_until_idle();
     },
     |executor| {
-      executor.inner.with(|state| state.lifecycle.order_system_first());
       executor.begin_termination();
-      executor.advance_termination();
+      executor.run_until_idle();
     },
     |executor| {
-      executor.fatal.store(true, Ordering::Release);
-      executor.stop_all();
+      executor.stop(&executor.root_guardian);
+      executor.run_until_idle();
+    },
+    |executor| {
+      executor.force_release();
     },
   ];
   for exit in exits {
     let executor = death_watch_executor();
     let target = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap();
-    let pending = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap();
     let user = executor.user_guardian().clone();
     executor.run_until_idle();
     executor.watch_with(
@@ -180,28 +151,10 @@ fn user_guardian_watch_closes_on_every_down_path_and_refuses_drop_reentry() {
       &target,
       RewatchOnDrop { shared: Arc::downgrade(&executor.shared), target: target.clone() },
     );
-    executor.watch(&user, &pending);
     executor.run_until_idle();
-    let queued = executor.prepare_user_guardian_watch_delivery(Terminated::new(pending.clone(), true, false)).unwrap();
-    arm_observation(&executor);
     exit(&executor);
-    let sends = take_observation(&executor).unwrap();
-    let unwatch_count = sends
-      .iter()
-      .filter(|(recipient, message)| {
-        recipient == &target && matches!(message, SystemMessage::Unwatch { watcher, .. } if watcher == &user)
-      })
-      .count();
-    // An exit that has already closed `target`'s mailbox drops the Unwatch
-    // there, so it never waits in a queue; the watch tables below still show
-    // the watch closed.
-    let target_open = executor.mailbox_of(&target).is_some_and(|mailbox| !mailbox.is_closed());
-    assert_eq!(unwatch_count, usize::from(target_open));
     assert!(executor.guardian_is_down(&user));
     assert!(!executor.is_watching(&user, &target));
-    assert!(executor.inner.with(|s| s.user_guardian_pending_watches.is_empty()));
-    executor.receive_user_guardian_watch_delivery(&queued, pending);
-    executor.run_until_idle();
     if !executor.is_actor_terminated(&target) {
       assert!(registered_watchers(&executor, &target).is_empty());
     }
@@ -246,5 +199,6 @@ fn an_outside_watch_over_a_message_of_the_user_guardian_fails_the_guardian() {
   executor.run_until_idle();
   executor.watch_with(&user, &target, String::from("first"));
   executor.watch(&user, &target);
+  executor.run_until_idle();
   assert!(executor.guardian_is_down(&user));
 }

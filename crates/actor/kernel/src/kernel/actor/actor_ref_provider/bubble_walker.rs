@@ -25,6 +25,7 @@ use alloc::{
 use core::time::Duration;
 
 use fraktor_actor_kernel_domain::actor::actor_ref_provider::{BubbleWalkerAction, BubbleWalkerState};
+use fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind;
 use fraktor_actor_port::sync::LockFactory;
 
 use crate::kernel::actor::actor_path::ActorPath;
@@ -97,6 +98,16 @@ impl BubbleWalker {
     self.state() == BubbleWalkerState::Failed
   }
 
+  /// Advances the walker on a forced system close as if `/` ended, without
+  /// scheduling termination callbacks: `Walking -> Ended`, while `Failed`
+  /// stays `Failed` so `when_terminated` remains incomplete.
+  pub(crate) fn mark_forced_close(&self) {
+    self.state.with(|state| {
+      let (next, _) = state.receive(ClosedSystemMessageKind::DeathWatchNotification);
+      *state = next;
+    });
+  }
+
   fn state(&self) -> BubbleWalkerState {
     self.state.with(|state| *state)
   }
@@ -118,6 +129,9 @@ impl BubbleWalker {
       | (BubbleWalkerAction::CompleteTermination, _) => system.root_guardian_ended(),
       | (BubbleWalkerAction::ReportUnexpected, message) => {
         self.report(&system, &format!("received unexpected system message [{message:?}]"));
+      },
+      | (BubbleWalkerAction::Ignore, SystemMessage::DeathWatchNotification { .. }) => {
+        system.check_abandoned_root_failure();
       },
       | (BubbleWalkerAction::Ignore | BubbleWalkerAction::StopRoot, _) => {},
     }

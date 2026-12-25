@@ -1,0 +1,17 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_action.rs",
+    "crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_event.rs",
+    "crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_phase.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/SystemGuardianHooks.lean",
+    "tools/lean/product/SystemGuardianHooks/*"
+  ],
+  "axioms_file": "product/SystemGuardianHooks/Axioms.lean",
+  "extract": null
+}

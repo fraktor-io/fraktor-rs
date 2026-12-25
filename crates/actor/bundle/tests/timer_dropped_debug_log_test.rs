@@ -28,11 +28,13 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::{configuration::SchedulerSettings, ActorSystem},
+    dispatch_settings::DispatchSettings,
     logging::{Debug, LogEvent, LogLevel},
     setup::{ActorSystemSetup, ClockSetup},
     supervision::{ActorError, FailureCause, SupervisorStrategy},
     Actor, ActorContext, Props,
   },
+  dispatch::{DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   event::EventClass,
   message::Message,
 };
@@ -124,8 +126,11 @@ impl Actor for RestartParent {
 fn collect_debug_events(action: Action, log_level: LogLevel) -> Vec<(String, String)> {
   let logs: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
   let clock = Arc::new(ManualClock::new());
+  let mut dispatch = DispatchSettings::new();
+  dispatch.alias_dispatcher(INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID);
   let setup = ActorSystemSetup::empty()
     .with_setup(std_dispatcher_prerequisites())
+    .with_setup(dispatch)
     .with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(32))
     .with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>));
   let mut system = ActorSystem::with_setup_and_failure_catcher(

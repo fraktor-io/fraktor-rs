@@ -22,19 +22,11 @@
 
 //! Creation of system actors below `/system` for [`SharedTables`].
 
-use super::{
-  super::{
-    executor_value::{SharedTables, TERMINATED_MESSAGE},
-    guardian::Guardian,
-  },
-  SpawnOrigin,
-};
+use super::super::executor_value::{SharedTables, TERMINATED_MESSAGE};
 use crate::kernel::{
   actor::{actor_ref::ActorRef, error::ActorCreationError, supervision::SupervisorStrategy, Props},
   dispatch::INTERNAL_DISPATCHER_ID,
   event::{event_stream_unsubscriber::EventStreamUnsubscriber, EventStreamBusWeak},
-  execution_host::resume_panic,
-  sync::Arc,
 };
 
 impl SharedTables {
@@ -44,29 +36,16 @@ impl SharedTables {
   /// `systemGuardianStrategy` does (`ActorRefProvider.scala:539`).
   pub(crate) fn try_spawn_system_actor(&self, props: Props, name: &str) -> Result<ActorRef, ActorCreationError> {
     let system_guardian = self.system_guardian.clone();
-    self.try_spawn_child_from_weak(&system_guardian, props, Some(name), SupervisorStrategy::default_strategy())
+    self.try_attach_child(&system_guardian, props, Some(name), SupervisorStrategy::default_strategy(), false)
   }
 
   /// Starts an [`EventStreamUnsubscriber`] actor below `/system` on
   /// `pekko.actor.internal-dispatcher` (`EventStreamUnsubscriber.scala:85-90`).
-  ///
-  /// Installed immediately via [`install_system_actor`](Self::install_system_actor)
-  /// like the dead letter listener so its mailbox is live before `/system`
-  /// itself becomes an actor in step 3 (#2446).
   pub(crate) fn start_event_stream_unsubscriber(&self, name: &str, bus: EventStreamBusWeak, debug: bool) -> ActorRef {
     self.assert_running();
-    assert!(!self.inner.with(|s| s.lifecycle.is_down(Guardian::System)), "{TERMINATED_MESSAGE}");
+    assert!(!self.is_system_guardian_down(), "{TERMINATED_MESSAGE}");
     let props =
       Props::new(move || EventStreamUnsubscriber::new(bus.clone(), debug)).with_dispatcher(INTERNAL_DISPATCHER_ID);
-    let plan = self.plan_mailbox_of(&props);
-    let mailbox = match self.build_mailbox(plan, false, false) {
-      | Ok(built) => built,
-      | Err(payload) => resume_panic(payload),
-    };
-    let path = self.root.with_child("system").with_child(name);
-    let self_ref = ActorRef::for_mailbox(self.spawn_actor_id(&path), path, Arc::clone(&mailbox.1));
-    let parent = self.system_guardian.clone();
-    let strategy = SupervisorStrategy::default_strategy();
-    self.install_system_actor(self_ref, mailbox, parent, strategy, SpawnOrigin::Inherited, props, false)
+    self.try_spawn_system_actor(props, name).unwrap_or_else(|error| panic!("{error}"))
   }
 }

@@ -14,16 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The lifecycle of the built-in guardians and the registration of temporary actors.
+//! Temporary actor registration.
 
-mod guardian_watches;
-mod system_lifecycle;
 mod temp_actor_registration;
-mod user_guardian_sender_generation;
-mod user_guardian_watch_delivery;
 
-pub(crate) use guardian_watches::GuardianWatches;
-pub(super) use system_lifecycle::{Guardian, SystemGuardianPhase, SystemLifecycle, TerminationOrder};
 pub(crate) use temp_actor_registration::TempActorRegistration;
-pub(super) use user_guardian_sender_generation::UserGuardianSenderGeneration;
-pub(super) use user_guardian_watch_delivery::UserGuardianWatchDelivery;

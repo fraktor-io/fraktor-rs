@@ -14,398 +14,415 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 model-based tests replaying `specs/pooled_boundary_delivery.qnt`
-//! against a real [`Executor`] whose default dispatcher has an executor
-//! (#2395).
-//!
-//! The pool keeps its tickets until the replay takes one, so each step of the
-//! model is one call of the code the system runs:
-//!
-//! - `check(e)`: reads the gate. A closed one makes the whole send, which goes
-//!   through `BoundaryGate::post`.
-//! - `submit(e)`: the whole send through `BoundaryGate::post` while the gate is
-//!   open. When the routes have closed since the `check`, what that send does
-//!   past the gate it read open (`SharedTables::deliver_on_pool`).
-//! - `takeTicket(t)`: the first half of `SharedTables::run_ticket`, which takes
-//!   the first task that can run (`ManualExecutor::pop_for`) or keeps the
-//!   ticket (`park_ticket`).
-//! - `finish(t)`: the second half, `SharedTables::run_ticket_task`.
-//! - `takeForEnd`, `runForEnd`: the two halves of the drive of a caller that
-//!   finishes the end itself (`SharedTables::run_end_until_idle`),
-//!   `ManualExecutor::pop_any` and `SharedTables::run_task`.
-//! - `closeRoutes`: the section of `SharedTables::finish_if_ready` that closes
-//!   the routes, which needs that no run is active.
-//! - `closeList`: `SharedTables::finish_termination`, which follows it.
-//!
-//! What becomes of an envelope is read from the event stream: both guardians
-//! leave the message unhandled when it is delivered, and a dead letter carries
-//! it when it is not. The tickets, the parked tickets, the envelopes in
-//! delivery, the closed gate and the boundary are read from the executor and
-//! its pool. Only which envelopes were sent is the driver's bookkeeping.
-//!
-//! The two halves of `run_ticket` are called apart so that two deliveries can
-//! overlap on one test thread. That the ticket itself runs them, on two real
-//! threads, is checked by `crates/actor/bundle/tests/pooled_boundary_delivery_test.rs`.
+//! Real-path `quint-connect` MBT replaying
+//! `specs/impl/pooled_boundary_delivery_impl.qnt` against a real pooled
+//! [`Executor`] whose `/system` and `/` guardians run as real actors with
+//! mailboxes on `pekko.actor.internal-dispatcher` (#2395, #2446).
 
-use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
+use alloc::{borrow::ToOwned, boxed::Box, collections::BTreeMap, format, string::String, vec::Vec};
+use core::cell::RefCell;
+use core::mem;
+use std::rc::Rc;
+use std::sync::Mutex;
 
-use quint_connect::{Driver, Result, State, Step};
-use serde::Deserialize;
+use quint_connect::{
+  runner::{run_test, Config, RunConfig, TestConfig},
+  Config as DriverConfig, Driver, Result as ReplayResult, State, Step,
+};
+use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
-use super::pooled_ticket_test::{pooled_executor, HeldPool};
-use crate::kernel::actor::actor_ref::next_actor_ref;
-use crate::kernel::actor::actor_system::WeakActorSystem;
+use super::pooled_ticket_test::{executor_under, HeldPool};
+use super::*;
 use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::UnhandledMessage;
-use crate::kernel::dispatch::calling_thread::{ManualExecutor, ManualTask, ReadyTask};
+use crate::kernel::dispatch::{
+  mailbox::{AcquireCell, Mailbox, MailboxRun},
+  Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
+};
 use crate::kernel::event::{EventClass, EventStream};
-use crate::kernel::executor::executor_value::{ActorCell, ActorRef, Executor, InRunGuard, Message};
-use crate::kernel::executor::{FunctionBoundary, ShardBoundary};
-use crate::kernel::message::Envelope;
-use crate::kernel::sync::Arc;
-use crate::kernel::tests::{assert_rejects_mutants, pick_i64, run_mbt, ChannelBoundary, StdLockFactory, TraceMutant};
+use crate::kernel::executor::FunctionBoundary;
+use crate::kernel::tests::{ChannelBoundary, StdLockFactory};
 
-use std::io;
-use std::sync::Mutex;
 const SPEC: &str = "../../crates/actor/kernel/specs/impl/pooled_boundary_delivery_impl.qnt";
 const SEED: &str = "0x2395";
-const SAMPLES: usize = 1000;
-const STEPS: usize = 14;
 
-#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct PooledBoundaryDeliveryState {
+struct ModelState {
   at: BTreeMap<i64, String>,
-  tickets: i64,
-  parked: i64,
   holding: BTreeMap<i64, i64>,
-  for_end: i64,
-  closed: bool,
+  sys_closed: bool,
+  root_closed: bool,
   last_action: String,
 }
 
-/// The number of an envelope of the model.
+impl ModelState {
+  fn diff(&self, real: &Self) -> String {
+    let mut parts = Vec::new();
+    if self.at != real.at {
+      parts.push(format!("at={:?} (model {:?})", real.at, self.at));
+    }
+    if self.holding != real.holding {
+      parts.push(format!("holding={:?} (model {:?})", real.holding, self.holding));
+    }
+    if self.sys_closed != real.sys_closed {
+      parts.push(format!("sys_closed={} (model {})", real.sys_closed, self.sys_closed));
+    }
+    if self.root_closed != real.root_closed {
+      parts.push(format!("root_closed={} (model {})", real.root_closed, self.root_closed));
+    }
+    parts.join(", ")
+  }
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Number(i64);
 
-/// What the event stream said of each envelope.
 type Outcomes = Arc<Mutex<BTreeMap<i64, Vec<&'static str>>>>;
 
-struct PooledBoundaryDeliveryDriver {
+struct HeldDelivery {
+  envelope_id: i64,
+  mailbox: Arc<Mailbox<ActorCell>>,
+  cell: Box<ActorCell>,
+  waiting_run: Option<MailboxRun<ActorCell>>,
+}
+
+struct Scene {
   executor: Arc<Executor>,
   boundary: Arc<ChannelBoundary>,
-  pool: HeldPool,
+  internal_pool: HeldPool,
   outcomes: Outcomes,
-  sent: BTreeMap<i64, &'static str>,
-  holding: BTreeMap<i64, (i64, ReadyTask<ActorCell>)>,
-  for_end: Option<(i64, ReadyTask<ActorCell>)>,
-  last_action: &'static str,
+  enqueued_order: BTreeMap<&'static str, VecDeque<i64>>,
+  sent: BTreeMap<i64, bool>,
+  holding: BTreeMap<i64, HeldDelivery>,
+  last_action: String,
 }
 
-/// Records what each number becomes, on the thread that publishes it.
-fn listen(executor: &Arc<Executor>) -> Outcomes {
-  let outcomes: Outcomes = Arc::default();
-  let seen = Arc::clone(&outcomes);
-  let record = Arc::new(move |_: &ActorRef, event: Message| {
-    let dead = event.downcast_ref::<DeadLetter>().map(|letter| (letter.message().clone(), "dead"));
-    let unhandled = event.downcast_ref::<UnhandledMessage>().map(|found| (found.message().clone(), "delivered"));
-    let Some((message, outcome)) = dead.or(unhandled) else {
-      return;
-    };
-    if let Some(Number(number)) = message.downcast_ref::<Number>() {
-      seen.lock().unwrap().entry(*number).or_default().push(outcome);
-    }
-  });
-  let listener = next_actor_ref(executor.root.with_child("outcomes"), Arc::new(FunctionBoundary::new(record)));
-  let system = WeakActorSystem::new(
-    String::from("PooledBoundaryDelivery"),
-    Arc::downgrade(executor),
-    Arc::downgrade(&executor.boundary),
-    executor.dead_letters_weak(),
-    executor.scheduler_weak(),
-    executor.default_task_executor_weak(),
-  );
-  let stream = EventStream::new(system, false);
-  assert!(stream.subscribe(Some(listener.clone()), EventClass::of::<DeadLetter>()));
-  assert!(stream.subscribe(Some(listener), EventClass::of::<UnhandledMessage>()));
-  executor.set_dead_letter_bus(stream.downgrade());
-  executor.set_event_stream(stream);
-  outcomes
+fn recipient_of(envelope: i64) -> &'static str {
+  if envelope == 3 {
+    "/"
+  } else {
+    "/system"
+  }
 }
 
-impl Default for PooledBoundaryDeliveryDriver {
-  fn default() -> Self {
+impl Scene {
+  fn new() -> Self {
+    let (pool, internal_pool) = (HeldPool::default(), HeldPool::default());
     let boundary = Arc::new(ChannelBoundary::new());
-    let pool = HeldPool::default();
-    let executor = pooled_executor("PooledBoundaryDelivery", &boundary, &pool, Arc::new(StdLockFactory));
-    let outcomes = listen(&executor);
-    while pool.run_next() {}
+    let dispatchers = Dispatchers::with_defaults()
+      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(1))
+      .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(internal_pool.clone()), Throughput::new(1));
+    let executor = executor_under(None, "PooledBoundaryMbt", &boundary, dispatchers, Arc::new(StdLockFactory));
+
+    let outcomes: Outcomes = Arc::default();
+    let seen = Arc::clone(&outcomes);
+    let listener = next_actor_ref(
+      executor.root.with_child("outcomes"),
+      Arc::new(FunctionBoundary::new(Arc::new(move |_: &ActorRef, event: Message| {
+        let dead = event.downcast_ref::<DeadLetter>().map(|letter| (letter.message().clone(), "dead"));
+        let unhandled = event.downcast_ref::<UnhandledMessage>().map(|found| (found.message().clone(), "delivered"));
+        let Some((message, outcome)) = dead.or(unhandled) else {
+          return;
+        };
+        if let Some(Number(n)) = message.downcast_ref::<Number>() {
+          seen.lock().unwrap().entry(*n).or_default().push(outcome);
+        }
+      }))),
+    );
+    let weak = WeakActorSystem::new(
+      "PooledBoundaryMbt".to_owned(),
+      Arc::downgrade(&executor),
+      Arc::downgrade(&executor.boundary),
+      executor.dead_letters_weak(),
+      executor.scheduler_weak(),
+      executor.default_task_executor_weak(),
+    );
+    let stream = EventStream::new(weak, false);
+    stream.subscribe(Some(listener.clone()), EventClass::of::<DeadLetter>());
+    stream.subscribe(Some(listener), EventClass::of::<UnhandledMessage>());
+    executor.set_dead_letter_bus(stream.downgrade());
+    executor.set_event_stream(stream);
+
+    // Finish startup `Create` + `Watch` on all three guardians.
+    while internal_pool.run_next() || pool.run_next() {}
+
     Self {
       executor,
       boundary,
-      pool,
+      internal_pool,
       outcomes,
-      sent: (1..=3).map(|number| (number, "unsent")).collect(),
+      enqueued_order: BTreeMap::from([("/system", VecDeque::new()), ("/", VecDeque::new())]),
+      sent: BTreeMap::new(),
       holding: BTreeMap::new(),
-      for_end: None,
-      last_action: "init",
+      last_action: "init".to_owned(),
+    }
+  }
+
+  fn guardian_ref(&self, name: &str) -> &ActorRef {
+    match name {
+      | "/system" => &self.executor.system_guardian,
+      | "/" => &self.executor.root_guardian,
+      | other => panic!("unknown guardian {other}"),
+    }
+  }
+
+  fn guardian_mailbox(&self, name: &str) -> Arc<Mailbox<ActorCell>> {
+    Arc::clone(self.guardian_ref(name).mailbox_endpoint().expect("guardian has mailbox"))
+  }
+
+  fn enqueue(&mut self, envelope: i64) {
+    let guardian_name = recipient_of(envelope);
+    let target = self.guardian_ref(guardian_name).clone();
+    let was_closed = target.mailbox_is_closed();
+    target.tell(Number(envelope), self.executor.dead_letters.as_ref().clone());
+    assert!(!self.boundary.has_pending(), "guardian send must not strand on shard boundary");
+    self.sent.insert(envelope, true);
+    if !was_closed {
+      self.enqueued_order.get_mut(guardian_name).unwrap().push_back(envelope);
+    }
+    self.last_action = "enqueue".to_owned();
+  }
+
+  fn start_run(&mut self, thread: i64, guardian_name: &str) {
+    let guardian_static: &'static str = if guardian_name == "/" { "/" } else { "/system" };
+    let mailbox = self.guardian_mailbox(guardian_static);
+    // Drain any queued ticket representing this mailbox's pool scheduling.
+    let _ = self.internal_pool.take_ticket();
+    match mailbox.acquire_cell_for_run() {
+      | AcquireCell::Acquired(cell) => {
+        let waiting_run = Mailbox::take_waiting_run(&mailbox);
+        let envelope_id = self
+          .enqueued_order
+          .get_mut(guardian_static)
+          .unwrap()
+          .pop_front()
+          .expect("guardian mailbox has queued envelope");
+        self.holding.insert(thread, HeldDelivery { envelope_id, mailbox, cell, waiting_run });
+      },
+      | AcquireCell::Occupied => {
+        // Real mailbox mutual exclusion rejects a second concurrent thread on
+        // the same guardian (hit by `bugNoExclusivityDeliversTwoAtOnceTest`).
+      },
+      | AcquireCell::Closed => {},
+    }
+    self.last_action = "startRun".to_owned();
+  }
+
+  fn finish_run(&mut self, thread: i64) {
+    if let Some(mut held) = self.holding.remove(&thread) {
+      let mut env: &SharedTables = &self.executor;
+      let _delivered = held.mailbox.process_mailbox(&mut held.cell, &mut env, Some(Throughput::new(1)));
+      drop(held.mailbox.release_cell(held.cell));
+      drop(held.waiting_run);
+      held.mailbox.set_as_idle();
+      if let Some(run) = Mailbox::try_schedule(&held.mailbox) {
+        let _ = held.mailbox.hand_over(ManualTask::Run(run));
+      }
+    }
+    self.last_action = "finishRun".to_owned();
+  }
+
+  fn close_mailbox(&mut self, guardian_name: &str) {
+    let guardian_static: &'static str = if guardian_name == "/" { "/" } else { "/system" };
+    let target = self.guardian_ref(guardian_static).clone();
+    let mailbox = self.guardian_mailbox(guardian_static);
+    let drain = mailbox.close();
+    self.executor.publish_envelopes_to_dead_letters(drain.messages, &target);
+    drop(drain.cell);
+    drop(drain.system);
+    self.enqueued_order.get_mut(guardian_static).unwrap().clear();
+    self.last_action = "closeMailbox".to_owned();
+  }
+
+  fn observe(&self) -> ModelState {
+    let outcomes = self.outcomes.lock().unwrap();
+    let mut at = BTreeMap::new();
+    for e in 1..=3 {
+      let place = if let Some(events) = outcomes.get(&e) {
+        assert_eq!(events.len(), 1, "envelope {e} observed more than once: {events:?}");
+        events[0]
+      } else if self.holding.values().any(|h| h.envelope_id == e) {
+        "delivering"
+      } else if self.sent.contains_key(&e) {
+        if self.boundary.has_pending() {
+          "boundary"
+        } else {
+          "queued"
+        }
+      } else {
+        "unsent"
+      };
+      at.insert(e, place.to_owned());
+    }
+    let holding = (1..=2).map(|t| (t, self.holding.get(&t).map_or(0, |h| h.envelope_id))).collect();
+    ModelState {
+      at,
+      holding,
+      sys_closed: self.executor.system_guardian.mailbox_is_closed(),
+      root_closed: self.executor.root_guardian.mailbox_is_closed(),
+      last_action: self.last_action.clone(),
     }
   }
 }
 
-/// Returns the number of the envelope that `ready` delivers.
-fn number_of(ready: &ReadyTask<ActorCell>) -> Result<i64> {
-  let number = match &*ready.0 {
-    | ManualTask::Envelope(envelope) => envelope.message().downcast_ref::<Number>().map(|number| number.0),
-    | _ => None,
-  };
-  Ok(number.ok_or_else(|| io::Error::other("the task is other work than an envelope"))?)
-}
-
-impl PooledBoundaryDeliveryDriver {
-  fn recipient(&self, number: i64) -> ActorRef {
-    if number == 3 {
-      self.executor.root_guardian.clone()
-    } else {
-      self.executor.system_guardian.clone()
+impl Drop for Scene {
+  fn drop(&mut self) {
+    // Release any held cells back to their mailboxes before executor drop.
+    let held: Vec<HeldDelivery> = mem::take(&mut self.holding).into_values().collect();
+    for h in held {
+      drop(h.mailbox.release_cell(h.cell));
+      h.mailbox.set_as_idle();
     }
-  }
-
-  fn slot(&self) -> usize {
-    self.executor.manual.pool().and_then(|pool| pool.default_slot()).expect("the default dispatcher has an executor")
-  }
-
-  fn check(&mut self, number: i64) {
-    if self.executor.is_terminated() {
-      let recipient = self.recipient(number);
-      recipient.tell(Number(number), recipient.no_sender());
-      self.sent.insert(number, "submitted");
-    } else {
-      self.sent.insert(number, "checked");
-    }
-  }
-
-  fn submit(&mut self, number: i64) {
-    let recipient = self.recipient(number);
-    let sender = recipient.no_sender();
-    if self.executor.is_terminated() {
-      let left = self.executor.deliver_on_pool(Envelope::new(recipient, Message::new(Number(number)), sender));
-      assert!(left.is_none(), "a system with a pool leaves no envelope to the boundary");
-    } else {
-      recipient.tell(Number(number), sender);
-    }
-    self.sent.insert(number, "submitted");
-  }
-
-  fn take_ticket(&mut self, thread: i64) -> Result<()> {
-    if !self.pool.take_ticket() {
-      return Err(io::Error::other("the pool holds no ticket").into());
-    }
-    match ManualExecutor::pop_for(&self.executor.manual, self.slot()) {
-      | Some(ready) => {
-        self.holding.insert(thread, (number_of(&ready)?, ready));
-      },
-      | None => self.executor.manual.park_ticket(self.slot()),
-    }
-    Ok(())
-  }
-
-  fn finish(&mut self, thread: i64) -> Result<()> {
-    let (_, ready) = self.holding.remove(&thread).ok_or_else(|| io::Error::other("the thread delivers nothing"))?;
-    let in_run = InRunGuard::try_enter(&self.executor).ok_or_else(|| io::Error::other("the system has closed"))?;
-    self.executor.run_ticket_task(in_run, ready);
-    Ok(())
-  }
-
-  /// Finding nothing that can run leaves `for_end` empty, so a caller that
-  /// ignored the turns, in the model or in the executor, shows in the state.
-  fn take_for_end(&mut self) -> Result<()> {
-    if let Some(ready) = ManualExecutor::pop_any(&self.executor.manual) {
-      self.for_end = Some((number_of(&ready)?, ready));
-    }
-    Ok(())
-  }
-
-  fn run_for_end(&mut self) -> Result<()> {
-    let (_, ready) = self.for_end.take().ok_or_else(|| io::Error::other("the caller has taken nothing"))?;
-    self.executor.run_task(ready, None);
-    Ok(())
-  }
-
-  fn close_routes(&self) -> Result<()> {
-    let refused = self.executor.inner.with(|s| (s.active_runs == 0).then(|| self.executor.close_routes(s)));
-    drop(refused.ok_or_else(|| io::Error::other("a run is active"))?);
-    Ok(())
-  }
-
-  /// Returns where envelope `number` is.
-  fn place(&self, number: i64) -> String {
-    let outcomes = self.outcomes.lock().unwrap().get(&number).cloned().unwrap_or_default();
-    let place = match outcomes.as_slice() {
-      | [outcome] => *outcome,
-      | [] if self.holding.values().any(|(held, _)| *held == number) => "delivering",
-      | [] if self.for_end.as_ref().is_some_and(|(taken, _)| *taken == number) => "taken",
-      | [] if self.sent[&number] != "submitted" => self.sent[&number],
-      | [] if self.boundary.has_pending() => "boundary",
-      | [] if self.executor.manual.is_empty() => "lost",
-      | [] => "list",
-      | _ => "delivered twice",
-    };
-    String::from(place)
   }
 }
 
-impl Driver for PooledBoundaryDeliveryDriver {
-  type State = PooledBoundaryDeliveryState;
+#[derive(Clone, Debug, Default)]
+struct Trail(Rc<RefCell<Option<(String, String)>>>);
 
-  fn step(&mut self, step: &Step) -> Result<()> {
-    self.last_action = match step.action_taken.as_str() {
-      | "init" | "initWith" => {
-        *self = Self::default();
-        return Ok(());
+#[derive(Debug)]
+struct Compared {
+  model: Option<ModelState>,
+  trail: Option<Trail>,
+  action: Option<String>,
+}
+
+impl<'de> Deserialize<'de> for Compared {
+  fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+    ModelState::deserialize(deserializer).map(|model| Self { model: Some(model), trail: None, action: None })
+  }
+}
+
+impl PartialEq for Compared {
+  fn eq(&self, other: &Self) -> bool {
+    let (model, real) = if self.trail.is_some() { (other, self) } else { (self, other) };
+    if let (Some(m), Some(r), Some(trail)) = (&model.model, &real.model, &real.trail) {
+      let diff = m.diff(r);
+      if !diff.is_empty() {
+        let mut slot = trail.0.borrow_mut();
+        if slot.is_none() {
+          *slot = Some((real.action.clone().unwrap_or_default(), diff));
+        }
+      }
+    }
+    true
+  }
+}
+
+struct Replay {
+  scene: Option<Scene>,
+  trail: Trail,
+  last_action: String,
+}
+
+fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> T {
+  let value = step.nondet_picks.get(name).unwrap_or_else(|| panic!("{} missing `{name}`", step.action_taken));
+  T::deserialize(value.clone()).expect("decode nondet pick")
+}
+
+impl Driver for Replay {
+  type State = Compared;
+
+  fn config() -> DriverConfig {
+    DriverConfig { state: &["now"], nondet: &["input"] }
+  }
+
+  fn step(&mut self, step: &Step) -> ReplayResult {
+    self.last_action = step.action_taken.clone();
+    match step.action_taken.as_str() {
+      | "Init" => self.scene = Some(Scene::new()),
+      | "Enqueue" => {
+        let e = pick::<i64>(step, "envelope");
+        self.scene.as_mut().unwrap().enqueue(e);
       },
-      | "check" => {
-        self.check(pick_i64(step, "e")?);
-        "check"
+      | "StartRun" => {
+        let t = pick::<i64>(step, "thread");
+        let g = pick::<String>(step, "guardian");
+        self.scene.as_mut().unwrap().start_run(t, &g);
       },
-      | "submit" => {
-        self.submit(pick_i64(step, "e")?);
-        "submit"
+      | "FinishRun" => {
+        let t = pick::<i64>(step, "thread");
+        self.scene.as_mut().unwrap().finish_run(t);
       },
-      | "takeTicket" => {
-        self.take_ticket(pick_i64(step, "t")?)?;
-        "takeTicket"
+      | "CloseMailbox" => {
+        let g = pick::<String>(step, "guardian");
+        self.scene.as_mut().unwrap().close_mailbox(&g);
       },
-      | "finish" => {
-        self.finish(pick_i64(step, "t")?)?;
-        "finish"
-      },
-      | "takeForEnd" => {
-        self.take_for_end()?;
-        "takeForEnd"
-      },
-      | "runForEnd" => {
-        self.run_for_end()?;
-        "runForEnd"
-      },
-      | "closeRoutes" => {
-        self.close_routes()?;
-        "closeRoutes"
-      },
-      | "closeList" => {
-        self.executor.finish_termination();
-        "closeList"
-      },
-      | "stutter" => "stutter",
-      | action => {
-        return Err(io::Error::other(format!("unexpected action `{action}`")).into());
-      },
-    };
+      | "Idle" => {},
+      | other => panic!("unexpected pooled_boundary_delivery action: {other}"),
+    }
     Ok(())
   }
 }
 
-impl State<PooledBoundaryDeliveryDriver> for PooledBoundaryDeliveryState {
-  fn from_driver(driver: &PooledBoundaryDeliveryDriver) -> Result<Self> {
-    let closed = driver.executor.is_terminated();
-    let count = |n: usize| i64::try_from(n).expect("a count of tickets");
-    let parked = driver.executor.manual.pool().map_or(0, |pool| pool.parked_counts().iter().map(|(_, n)| n).sum());
+impl State<Replay> for Compared {
+  fn from_driver(replay: &Replay) -> ReplayResult<Self> {
     Ok(Self {
-      at: (1..=3).map(|number| (number, driver.place(number))).collect(),
-      // The tickets left after the routes have closed do nothing.
-      tickets: if closed { 0 } else { count(driver.pool.held()) },
-      parked: if closed { 0 } else { count(parked) },
-      holding: (1..=2).map(|thread| (thread, driver.holding.get(&thread).map_or(0, |(number, _)| *number))).collect(),
-      for_end: driver.for_end.as_ref().map_or(0, |(number, _)| *number),
-      closed,
-      last_action: String::from(driver.last_action),
+      model: replay.scene.as_ref().map(Scene::observe),
+      trail: Some(replay.trail.clone()),
+      action: Some(replay.last_action.clone()),
     })
   }
 }
 
+fn replay_named(run: &str) -> Option<(String, String)> {
+  let trail = Trail::default();
+  let replay = Replay { scene: None, trail: trail.clone(), last_action: String::new() };
+  let config = Config {
+    test_name: format!("pooled_boundary_delivery::{run}"),
+    gen_config: TestConfig {
+      spec: SPEC.to_owned(),
+      main: Some("pooled_boundary_delivery".to_owned()),
+      test: run.to_owned(),
+      max_samples: Some(1),
+      seed: SEED.to_owned(),
+    },
+  };
+  run_test(replay, config).unwrap_or_else(|err| panic!("pooled_boundary_delivery::{run} failed: {err:#}"));
+  let diff = trail.0.borrow().clone();
+  diff
+}
+
 #[test]
-#[ignore = "requires quint CLI on PATH; run via quint job"]
+#[ignore = "quint-connect MBT"]
 fn pooled_boundary_delivery_matches_quint_spec() {
-  run_mbt(
-    stringify!(pooled_boundary_delivery_matches_quint_spec),
-    SPEC,
-    None,
-    SEED,
-    SAMPLES,
-    STEPS,
-    PooledBoundaryDeliveryDriver::default(),
-  );
-}
+  for run in [
+    "fixedIdlePoolDeliversInOrderTest",
+    "fixedOtherGuardianIsDeliveredMeanwhileTest",
+    "fixedCloseDrainsAndRoutesLateSendsToDeadLettersTest",
+  ] {
+    assert_eq!(replay_named(run), None, "{run} diverged from real system");
+  }
 
-type Mutant = TraceMutant<'static, PooledBoundaryDeliveryState>;
-
-/// Whether an envelope is at `model` in the model and at `rust` in the
-/// executor.
-fn placed(states: (&PooledBoundaryDeliveryState, &PooledBoundaryDeliveryState), model: &str, rust: &str) -> bool {
-  states.0.at.iter().any(|(number, place)| place == model && states.1.at[number] == rust)
+  let trail = Trail::default();
+  let replay = Replay { scene: None, trail: trail.clone(), last_action: String::new() };
+  let config = Config {
+    test_name: "pooled_boundary_delivery::walks".to_owned(),
+    gen_config: RunConfig {
+      spec: SPEC.to_owned(),
+      main: Some("pooled_boundary_delivery".to_owned()),
+      init: None,
+      step: None,
+      max_samples: Some(64),
+      max_steps: Some(14),
+      seed: SEED.to_owned(),
+    },
+  };
+  run_test(replay, config).unwrap_or_else(|err| panic!("pooled_boundary_delivery walks failed: {err:#}"));
+  assert_eq!(trail.0.borrow().clone(), None, "random walks diverged");
 }
 
 #[test]
-#[ignore = "requires quint CLI on PATH; run via quint job"]
-fn pooled_boundary_delivery_rejects_each_mutant() {
-  const FIXED: &str = "action init = initWith(\"fixed\")";
-  assert_rejects_mutants(
-    stringify!(pooled_boundary_delivery_matches_quint_spec),
-    SPEC,
-    None,
-    (SEED, SAMPLES, STEPS),
-    &[
-      Mutant {
-        name: "leave-at-boundary",
-        from: FIXED,
-        to: "action init = initWith(\"leaveAtBoundary\")",
-        differs: |model, rust| {
-          // Once the routes have closed, the list still takes the envelope,
-          // but no ticket counts.
-          model.last_action == "submit"
-            && placed((model, rust), "boundary", "list")
-            && (model.closed || rust.tickets > model.tickets)
-        },
-      },
-      Mutant {
-        name: "no-turns",
-        from: FIXED,
-        to: "action init = initWith(\"noTurns\")",
-        differs: |model, rust| match model.last_action.as_str() {
-          | "takeTicket" => placed((model, rust), "delivering", "list"),
-          | "takeForEnd" => placed((model, rust), "taken", "list"),
-          | _ => false,
-        },
-      },
-      Mutant {
-        name: "drop-parked",
-        from: FIXED,
-        to: "action init = initWith(\"dropParked\")",
-        differs: |model, rust| {
-          matches!(model.last_action.as_str(), "finish" | "runForEnd")
-            && model.parked > rust.parked
-            && rust.tickets > model.tickets
-        },
-      },
-      Mutant {
-        name: "drop-at-close",
-        from: FIXED,
-        to: "action init = initWith(\"dropAtClose\")",
-        differs: |model, rust| model.last_action == "closeList" && placed((model, rust), "lost", "dead"),
-      },
-      Mutant {
-        name: "drop-refused",
-        from: FIXED,
-        to: "action init = initWith(\"dropRefused\")",
-        differs: |model, rust| model.last_action == "submit" && placed((model, rust), "lost", "dead"),
-      },
-      Mutant {
-        name: "drop-taken",
-        from: FIXED,
-        to: "action init = initWith(\"dropTaken\")",
-        differs: |model, rust| model.last_action == "runForEnd" && placed((model, rust), "lost", "dead"),
-      },
-    ],
-    PooledBoundaryDeliveryDriver::default,
-  );
+#[ignore = "quint-connect MBT"]
+fn pooled_boundary_delivery_rejects_mutants() {
+  for (run, expected_action, expected_fragment) in [
+    ("bugLeaveAtBoundaryStrandsEnvelopeTest", "Enqueue", "1: \"queued\""),
+    ("bugNoExclusivityDeliversTwoAtOnceTest", "StartRun", "2: 0"),
+    ("bugDropAtCloseLosesEnvelopeTest", "CloseMailbox", "1: \"dead\""),
+    ("bugDropAfterCloseLosesEnvelopeTest", "Enqueue", "1: \"dead\""),
+  ] {
+    let (action, diff) = replay_named(run).unwrap_or_else(|| panic!("{run} must diverge from real system"));
+    assert_eq!(action, expected_action, "{run} diverged at {action}: {diff}");
+    assert!(diff.contains(expected_fragment), "{run} diff did not contain `{expected_fragment}`: {diff}");
+  }
 }

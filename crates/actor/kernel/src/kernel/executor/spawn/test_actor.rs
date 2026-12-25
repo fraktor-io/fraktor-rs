@@ -153,9 +153,9 @@ impl SharedTables {
       handle.set_dead_letters(self.dead_letters());
       return self.try_spawn_test_at(
         draft,
-        None,
+        Some(parent),
         SupervisorStrategy::default_strategy(),
-        SpawnOrigin::Explicit,
+        SpawnOrigin::Inherited,
         name.is_some(),
         handle,
       );
@@ -180,12 +180,12 @@ impl SharedTables {
     if let Some(name) = name {
       self.check_named_child(&parent, name, true)?;
     }
-    // A provided guardian is started with the system, as Pekko's
-    // `LocalActorRef` is, so only an unstarted top-level actor is refused
-    // (`TestActorRef.scala:37-41` refuses only a `RepointableActorRef`).
-    let provided_guardian = self.has_provided_user_guardian() && &parent == self.user_guardian();
+    // Guardians are `LocalActorRef` started with the system, so only an
+    // unstarted top-level `RepointableActorRef` is refused
+    // (`TestActorRef.scala:37-41`).
+    let is_guardian = self.is_guardian(&parent);
     if let Some(created) = self.mailbox_of(&parent).and_then(|mailbox| mailbox.cell_is_created()) {
-      assert!(created || self.is_running_actor(&parent) || provided_guardian, "cannot attach a TestActor to an unstarted top-level actor, ensure that it is started by sending a message and observing the reply");
+      assert!(created || self.is_running_actor(&parent) || is_guardian, "cannot attach a TestActor to an unstarted top-level actor, ensure that it is started by sending a message and observing the reply");
     }
     let existing_strategy = parent.children_hub().and_then(|hub| hub.strategy());
     let strategy = existing_strategy

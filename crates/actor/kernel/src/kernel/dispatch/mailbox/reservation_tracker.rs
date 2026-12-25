@@ -14,8 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Counts the live work of a system, publishes its completion once the last of
-//! it is gone, and wakes the callers that wait for the end.
+//! Counts the live work of a system and wakes the callers that wait for the end.
 
 use alloc::vec::Vec;
 use core::mem;
@@ -24,6 +23,7 @@ use portable_atomic::{AtomicUsize, Ordering};
 
 use crate::kernel::actor::actor_system::termination::TerminationFuture;
 use crate::kernel::actor::Terminated;
+use crate::kernel::execution_host;
 use crate::kernel::executor::SettleAttention;
 use crate::kernel::sync::{Arc, LockCell};
 use fraktor_actor_port::sync::LockFactory;
@@ -74,15 +74,15 @@ struct PendingEnd {
 }
 
 impl ReservationTracker {
-  /// Counts the work of the system whose settles read `attention`.
+  /// Counts the work of the system whose waiters read `attention`.
   pub(crate) fn new(locks: &dyn LockFactory, attention: Arc<SettleAttention>) -> Self {
     let end = PendingEnd { completion: None, sleepers: Vec::new() };
     Self { state: AtomicUsize::new(0), attention, end: LockCell::new(locks.new_lock(), "ReservationTracker::end", end) }
   }
 
-  /// Acquires one reservation slot while terminal publication has not been
-  /// armed. Returns `false` once [`arm_completion`](Self::arm_completion) has
-  /// armed teardown.
+  /// Acquires one reservation slot while admission has not been closed.
+  /// Returns `false` once [`arm_completion`](Self::arm_completion) has closed
+  /// teardown.
   pub(crate) fn try_acquire(&self) -> bool {
     let mut current = self.state.load(Ordering::Acquire);
     loop {
@@ -98,13 +98,8 @@ impl ReservationTracker {
   }
 
   /// Releases one reservation slot, outside every lock. When this drops the
-  /// last active reservation, it publishes a completion that teardown has
-  /// armed, and wakes the callers that wait for the end.
-  ///
-  /// Whoever has done its work releases first and then asks whether an end needs
-  /// a settle (`SettleAttention::needs_settle`). Whoever asks for the end raises
-  /// it first and then reads [`live`](Self::live). All four accesses are
-  /// `SeqCst`, so one of the two sees the other and moves the end on.
+  /// last active reservation, it publishes any armed completion and wakes the
+  /// callers that wait for the end.
   pub(crate) fn release(&self) {
     let prev = self.state.fetch_sub(1, Ordering::SeqCst);
     debug_assert!(prev & COUNT_MASK > 0, "mailbox reservation count underflowed");
@@ -124,27 +119,16 @@ impl ReservationTracker {
     self.state.load(Ordering::SeqCst) & COUNT_MASK
   }
 
-  /// Returns whether the end of the system has begun and no work is live, for
-  /// a context that has given the place of its work back without doing it. A
-  /// drive of the end that found this place has left the end to that context.
-  ///
-  /// This reads the attention after the place is given back, as every context
-  /// does that has done its work ([`release`](Self::release)).
-  pub(crate) fn end_is_left_alone(&self) -> bool {
-    self.live() == 0 && self.attention.is_end_raised()
-  }
-
   /// Returns whether the system has closed and no work is live, so that
   /// nothing more comes of it.
   pub(crate) fn is_closed(&self) -> bool {
     self.state.load(Ordering::SeqCst) == FATAL_ARMED
   }
 
-  /// Arms terminal completion publication, and turns every later reservation
-  /// away. Publishes immediately (outside locks) when no reservation is active;
-  /// otherwise defers publication until the last active reservation calls
-  /// [`release`](Self::release). A system whose `/` has failed closes without a
-  /// `completion`, because its termination never completes.
+  /// Arms terminal completion publication and closes admission for new
+  /// reservations. Publishes immediately (outside locks) when no reservation is
+  /// active; otherwise defers publication until the last active reservation
+  /// calls [`release`](Self::release).
   pub(crate) fn arm_completion(&self, completion: Option<(TerminationFuture, Terminated)>) {
     let unused = self.end.with(|end| match (&end.completion, completion) {
       | (None, completion) => {
@@ -157,8 +141,8 @@ impl ReservationTracker {
     let prev = self.state.fetch_or(FATAL_ARMED, Ordering::SeqCst);
     if prev & COUNT_MASK == 0 {
       self.publish_pending();
-      self.wake();
     }
+    self.wake();
   }
 
   fn publish_pending(&self) {
@@ -166,7 +150,7 @@ impl ReservationTracker {
     if let Some((termination, outcome)) = pending {
       let wakers = termination.complete(outcome);
       for waker in wakers {
-        waker.wake();
+        execution_host::ignore_unwind(|| waker.wake());
       }
     }
   }

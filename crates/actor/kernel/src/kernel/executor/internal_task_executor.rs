@@ -22,18 +22,17 @@ use alloc::vec::Vec;
 use core::any::Any;
 use core::mem;
 
-use fraktor_actor_kernel_domain::executor::PoolTicketPhase;
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::Runnable;
+use portable_atomic::{AtomicBool, Ordering};
 
 use super::actor_cell::ActorCell;
 use super::dispatcher_task_executor::DispatcherTaskExecutor;
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::mailbox::ReservationTracker;
-use crate::kernel::dispatch::pool::DispatcherPool;
 use crate::kernel::execution_context::PendingWork;
-use crate::kernel::execution_host::{catch_unwind, context_id, settle_unwind};
+use crate::kernel::execution_host::{catch_unwind, context_id};
 use crate::kernel::executor::{Executor, ShardBoundary};
 use crate::kernel::sync::{Arc, LockCell, Weak};
 
@@ -41,78 +40,13 @@ use crate::kernel::sync::{Arc, LockCell, Weak};
 /// `GatedExecutor::NO_HOLDER`.
 const NO_CONTEXT: usize = usize::MAX;
 
-/// What a [ticket](PoolTicket) does on the thread that takes it, and so on which
-/// dispatcher it runs.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum TicketWork {
-  /// The queued tasks, on the internal dispatcher. Its threads leave the
-  /// termination callbacks to the default one.
-  Tasks,
-  /// The end of the system, on the default dispatcher.
-  End,
-  /// Both, on the default dispatcher, which is the internal one as well.
-  All,
-}
+/// Clears the inline-execution flag when `pool.execute_internal` returns or
+/// unwinds.
+struct ExecuteGuard<'a>(&'a AtomicBool);
 
-/// One ticket for a dispatcher of the pool. The thread that runs it does its
-/// [work](TicketWork).
-///
-/// The pool may also refuse the ticket, drop it, or run it on the thread that
-/// offers it. Its phase among [`InternalTaskState::tickets`] says whose work it
-/// then does.
-struct PoolTicket {
-  executor: Weak<InternalTaskExecutor>,
-  id: u64,
-  work: TicketWork,
-  /// The context that offers the ticket.
-  offerer: Option<usize>,
-  /// Whether the ticket has run, so that its drop is no loss.
-  ran: bool,
-}
-
-impl PoolTicket {
-  fn run(mut self) {
-    let Some(executor) = self.executor.upgrade() else {
-      return;
-    };
-    self.ran = true;
-    let manual = executor.manual.upgrade();
-    let by_offerer = self.offerer.is_none() || executor.effective_context() == self.offerer;
-    let while_handing = manual
-      .as_ref()
-      .and_then(|manual| manual.pool())
-      .is_some_and(DispatcherPool::is_default_handing_on_current_context);
-    // The default executor may run the ticket on the thread that offers it,
-    // either directly or inside a nested `ExecutionContextExecutor` handing
-    // loop, e.g. `InlineTaskExecutor` via `BootstrapSetup`. The work then waits
-    // for the caller's drive instead of running on the waking thread (#1229).
-    let leaves = executor.state.with(|state| state.start_ticket(self.id, by_offerer, while_handing));
-    if leaves {
-      if let Some(manual) = manual {
-        manual.notify();
-      }
-      return;
-    }
-    drop(manual);
-    match self.work {
-      | TicketWork::Tasks | TicketWork::All => executor.drain_and_settle(),
-      | TicketWork::End => {
-        if let Some(system) = executor.system.upgrade() {
-          Executor::settle_on_pool(&system);
-        }
-      },
-    }
-  }
-}
-
-impl Drop for PoolTicket {
+impl Drop for ExecuteGuard<'_> {
   fn drop(&mut self) {
-    if self.ran {
-      return;
-    }
-    if let Some(executor) = self.executor.upgrade() {
-      executor.state.with(|state| state.leave_ticket(self.id));
-    }
+    self.0.store(false, Ordering::Release);
   }
 }
 
@@ -123,14 +57,6 @@ struct InternalTaskState {
   completed_epoch: u64,
   /// The work that waits for this system, until the system lets it go with its value.
   waiting: Option<Vec<Box<dyn PendingWork>>>,
-  /// The tickets of the pool of which something may still come, each with its
-  /// number and its work.
-  tickets: Vec<(u64, TicketWork, PoolTicketPhase)>,
-  /// The number of the last ticket.
-  last_ticket: u64,
-  /// Whether a ticket on which a call relied has gone without a settle, so that
-  /// the next drive of a caller looks for the end.
-  settle_left: bool,
 }
 
 impl InternalTaskState {
@@ -141,70 +67,7 @@ impl InternalTaskState {
       deferred_completions: Vec::new(),
       completed_epoch: 0,
       waiting: Some(Vec::new()),
-      tickets: Vec::new(),
-      last_ticket: 0,
-      settle_left: false,
     }
-  }
-
-  /// Returns whether a caller's drive finds something to do here.
-  fn has_pending(&self) -> bool {
-    self.settle_left || !self.tasks.is_empty()
-  }
-
-  /// Returns whether a ticket is sure to settle the system after this section,
-  /// on the dispatcher where the end of the system runs.
-  fn has_waiting_ticket(&self) -> bool {
-    self.tickets.iter().any(|(_, work, phase)| *work != TicketWork::Tasks && phase.carries_settle())
-  }
-
-  fn offer_ticket(&mut self, work: TicketWork) -> u64 {
-    self.last_ticket = self.last_ticket.wrapping_add(1);
-    self.tickets.push((self.last_ticket, work, PoolTicketPhase::Offered));
-    self.last_ticket
-  }
-
-  /// Records the answer of the pool to the ticket `id`, and returns whether the
-  /// ticket does the work of the call that offered it.
-  fn answer_ticket(&mut self, id: u64, accepted: bool) -> bool {
-    let before = self.move_ticket(id, |phase| phase.answered(accepted));
-    before.serves_offerer(accepted)
-  }
-
-  /// Starts the ticket `id`, and returns whether it leaves its work to the
-  /// caller's drive.
-  fn start_ticket(&mut self, id: u64, by_offerer: bool, while_handing: bool) -> bool {
-    let leaves = self.phase_of(id).leaves_to_caller(by_offerer, while_handing);
-    if leaves {
-      self.leave_ticket(id);
-    } else {
-      self.move_ticket(id, PoolTicketPhase::started);
-    }
-    leaves
-  }
-
-  /// Records that the ticket `id` has gone without a settle.
-  fn leave_ticket(&mut self, id: u64) {
-    let before = self.move_ticket(id, PoolTicketPhase::left);
-    self.settle_left |= before.carries_settle();
-  }
-
-  fn phase_of(&self, id: u64) -> PoolTicketPhase {
-    self.tickets.iter().find(|(number, ..)| *number == id).map_or(PoolTicketPhase::Over, |(.., phase)| *phase)
-  }
-
-  /// Takes the ticket `id` a step on, forgets it once it is over, and returns
-  /// the phase it had before.
-  fn move_ticket(&mut self, id: u64, step: impl FnOnce(PoolTicketPhase) -> PoolTicketPhase) -> PoolTicketPhase {
-    let Some(place) = self.tickets.iter().position(|(number, ..)| *number == id) else {
-      return PoolTicketPhase::Over;
-    };
-    let before = self.tickets[place].2;
-    match step(before) {
-      | PoolTicketPhase::Over => drop(self.tickets.swap_remove(place)),
-      | after => self.tickets[place].2 = after,
-    }
-    before
   }
 
   fn count_other(entries: &[Option<usize>], current: Option<usize>) -> usize {
@@ -224,7 +87,7 @@ impl InternalTaskState {
 /// What a caller that waits for the end of the system finds among the
 /// internal tasks.
 pub(crate) struct InternalTaskLook {
-  /// Whether a task waits in the queue, or a lost ticket has left a settle.
+  /// Whether a task waits in the queue.
   pub(crate) queued: bool,
   /// How many tasks other contexts run right now.
   pub(crate) in_flight: usize,
@@ -267,18 +130,14 @@ impl Drop for DeferredCompletionGuard {
 }
 
 /// Runs internal system continuations off the calling thread: queued in a
-/// shared list and handed a ticket on the system's internal dispatcher pool
-/// (`pekko.actor.internal-dispatcher`, falling back to the default dispatcher
-/// only when no separate internal executor exists) when a pool is installed, or
-/// drained on the next manual drive outside the system's permit otherwise.
+/// shared list and handed a ticket on the system's default dispatcher pool
+/// when one is installed and open, or drained on the next manual drive
+/// outside the system's permit otherwise.
 ///
 /// Plays the part of `system.dispatchers.internalDispatcher` for
 /// [`CoordinatedShutdown`](crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown)
-/// (`CoordinatedShutdown.scala:715-717,741-766`, `reference.conf:638-651`).
-///
-/// The end of the system itself moves on where the guardians run, on the default
-/// dispatcher ([`move_end_on`](Self::move_end_on)). Pekko runs the termination
-/// callbacks there too (`ActorSystem.scala:1031,1335-1363`).
+/// (`CoordinatedShutdown.scala:717`), so a waker never polls a shutdown task
+/// synchronously on the waking thread or while the system's permit is held.
 pub(crate) struct InternalTaskExecutor {
   this: Weak<Self>,
   state: LockCell<InternalTaskState>,
@@ -316,16 +175,9 @@ impl InternalTaskExecutor {
     context_id().or_else(|| self.boundary.reentry_context_id()).filter(|context| *context != NO_CONTEXT)
   }
 
-  /// Returns whether a queued task, or a settle that a lost ticket has left,
-  /// waits for a caller's drive.
+  /// Returns whether at least one queued task awaits draining.
   pub(crate) fn has_pending(&self) -> bool {
-    self.state.with(|state| state.has_pending())
-  }
-
-  /// Takes the mark of a settle that a lost ticket has left, for a caller that
-  /// settles the system next.
-  pub(crate) fn take_left_settle(&self) {
-    self.state.with(|state| state.settle_left = false);
+    self.state.with(|state| !state.tasks.is_empty())
   }
 
   /// Snapshots the monotonic worker-completion epoch before an executor drive.
@@ -338,7 +190,7 @@ impl InternalTaskExecutor {
   pub(crate) fn look(&self) -> InternalTaskLook {
     let current = self.effective_context();
     self.state.with(|state| InternalTaskLook {
-      queued: state.has_pending(),
+      queued: !state.tasks.is_empty(),
       in_flight: InternalTaskState::count_other(&state.in_flight, current),
       deferred: InternalTaskState::count_other(&state.deferred_completions, current),
       own_deferred: state.deferred_completions.contains(&current),
@@ -386,27 +238,9 @@ impl InternalTaskExecutor {
 
   /// Runs the queued tasks on a thread that nobody drives the system with. They
   /// hold the system while they run, as the ticket of an actor's run does.
-  ///
-  /// A task may have requested the end of the system, as the last phase of a
-  /// coordinated shutdown does. The thread drives it on from here, as a pool
-  /// thread does after each run of an actor (#2317). It does so also when a task
-  /// panics, because other calls rely on the ticket (#2889). A thread of an internal
-  /// dispatcher leaves the termination callbacks to the default dispatcher.
   fn drain_and_settle(&self) {
-    let system = self.system.upgrade();
-    let settle = || match &system {
-      | Some(system) if self.has_separate_threads() => Executor::settle_off_pool(system),
-      | Some(system) => Executor::settle_on_pool(system),
-      | None => {},
-    };
-    settle_unwind(|| self.drain(), settle);
-    settle();
-  }
-
-  /// Returns whether the queued tasks run on a dispatcher of their own, and not on
-  /// the default one.
-  fn has_separate_threads(&self) -> bool {
-    self.manual.upgrade().is_some_and(|manual| manual.pool().is_some_and(DispatcherPool::has_separate_internal_slot))
+    let _system = self.system.upgrade();
+    self.drain();
   }
 
   /// Runs `task` as [`execute`](TaskExecutor::execute) does. Where that leaves the task
@@ -456,79 +290,84 @@ impl InternalTaskExecutor {
       work.release();
     }
   }
-
-  /// Lets a thread of the default dispatcher move the end of the system on. Where
-  /// none takes a ticket, an empty task is left for the drive of the caller.
-  pub(crate) fn move_end_on(&self) {
-    if !self.has_separate_threads() {
-      self.execute(Box::new(|| {}));
-      return;
-    }
-    if !self.try_schedule_settle_async() {
-      self.queue(Box::new(|| {}));
-      if let Some(manual) = self.manual.upgrade() {
-        manual.notify();
-      }
-    }
+  /// Queues `task` and tries to dispatch draining asynchronously onto the
+  /// internal/default pool. Returns `true` only when a pool accepted the ticket
+  /// for asynchronous execution on another thread (not inline on the caller).
+  pub(crate) fn try_execute_async(&self, task: Box<dyn FnOnce() + Send>) -> bool {
+    let (dispatched, ran_inline) = self.dispatch_probe(Some(task));
+    dispatched && !ran_inline
   }
 
-  /// Queues `task` and offers a ticket for it to the dispatcher of the queued
-  /// tasks. Returns `true` only when a pool accepted the ticket for asynchronous
-  /// execution on another thread (not inline on the caller).
-  pub(crate) fn try_execute_async(&self, task: Box<dyn FnOnce() + Send>) -> bool {
+  /// Returns whether the internal/default pool dispatches off-thread (or
+  /// refuses off-thread, e.g. during shutdown) rather than running tasks inline
+  /// on the calling thread (e.g. an inline `BootstrapSetup` `TaskExecutor`).
+  pub(crate) fn runs_drop_off_thread(&self) -> bool {
+    let Some(manual) = self.manual.upgrade() else {
+      return false;
+    };
+    if manual.pool().is_none() {
+      return false;
+    }
+    let (_dispatched, ran_inline) = self.dispatch_probe(None);
+    !ran_inline
+  }
+
+  fn dispatch_probe(&self, task: Option<Box<dyn FnOnce() + Send>>) -> (bool, bool) {
     let Some(manual) = self.manual.upgrade() else {
       drop(task);
-      return false;
+      return (false, false);
     };
-    self.queue(task);
-    let work = if self.has_separate_threads() { TicketWork::Tasks } else { TicketWork::All };
-    if self.offer_pool_ticket(&manual, work) {
-      return true;
+    if let Some(task) = task {
+      self.state.with(|state| state.tasks.push_back(task));
+      self.reservations.wake();
+    }
+    if let Some(pool) = manual.pool() {
+      let submitter = self.effective_context();
+      let in_execute = Arc::new(AtomicBool::new(true));
+      let ran_inline = Arc::new(AtomicBool::new(false));
+      let ticket_in_execute = Arc::clone(&in_execute);
+      let ticket_ran_inline = Arc::clone(&ran_inline);
+      let ticket_manual = self.manual.clone();
+      let ticket_boundary = Arc::clone(&self.boundary);
+      let this = self.this.clone();
+      let ticket = Runnable::new(move || {
+        let manual = ticket_manual.upgrade();
+        let ticket_context = context_id().or_else(|| ticket_boundary.reentry_context_id()).filter(|c| *c != NO_CONTEXT);
+        let same_call = (ticket_in_execute.load(Ordering::Acquire)
+          && (submitter.is_none() || ticket_context == submitter))
+          || manual
+            .as_ref()
+            .and_then(|manual| manual.pool())
+            .is_some_and(|pool| pool.is_default_handing_on_current_context());
+        if same_call {
+          // The default executor ran this ticket synchronously on the
+          // submitting thread (either directly or inside a nested
+          // `ExecutionContextExecutor` handing loop, e.g. `InlineTaskExecutor`
+          // via `BootstrapSetup`). Leave the task queued for manual driving
+          // instead of polling inline on the waking thread (#1229).
+          ticket_ran_inline.store(true, Ordering::Release);
+          if let Some(manual) = manual {
+            manual.notify();
+          }
+          return;
+        }
+        drop(manual);
+        if let Some(executor) = this.upgrade() {
+          executor.drain_and_settle();
+        }
+      });
+      let dispatched = {
+        let _guard = ExecuteGuard(&in_execute);
+        matches!(catch_unwind(|| pool.execute_internal(ticket)), Ok(Ok(())))
+      };
+      let inline = ran_inline.load(Ordering::Acquire);
+      if !dispatched || inline {
+        manual.notify();
+      }
+      return (dispatched, inline);
     }
     manual.notify();
-    false
-  }
-
-  /// Queues `task`, and wakes the callers that wait for the end.
-  fn queue(&self, task: Box<dyn FnOnce() + Send>) {
-    self.state.with(|state| state.tasks.push_back(task));
-    self.reservations.wake();
-  }
-
-  /// Returns whether a thread of the default pool settles the system after this
-  /// call. A ticket that the pool has accepted and not started serves the call
-  /// as well as one of its own, so repeated calls do not fill the queue of the
-  /// pool (#2889).
-  ///
-  /// The caller leaves its work in the tables first. The ticket takes the lock
-  /// of the state when it starts, before it looks at the tables, so it finds
-  /// what was there when this call saw it waiting. No task is queued, because a
-  /// caller that drains the queue until it is empty would go round for as long
-  /// as the ticket waits.
-  pub(crate) fn try_schedule_settle_async(&self) -> bool {
-    let Some(manual) = self.manual.upgrade() else {
-      return false;
-    };
-    let work = if self.has_separate_threads() { TicketWork::End } else { TicketWork::All };
-    self.state.with(|state| state.has_waiting_ticket()) || self.offer_pool_ticket(&manual, work)
-  }
-
-  /// Offers the dispatcher of `work` one ticket, and returns whether that ticket
-  /// does the work of this call.
-  fn offer_pool_ticket(&self, manual: &ManualExecutor<ActorCell>, work: TicketWork) -> bool {
-    let Some(pool) = manual.pool() else {
-      return false;
-    };
-    let offerer = self.effective_context();
-    let id = self.state.with(|state| state.offer_ticket(work));
-    let ticket = PoolTicket { executor: self.this.clone(), id, work, offerer, ran: false };
-    let task = Runnable::new(move || ticket.run());
-    let offer = || match work {
-      | TicketWork::Tasks => pool.execute_internal(task),
-      | TicketWork::End | TicketWork::All => pool.execute_default(task),
-    };
-    let accepted = matches!(catch_unwind(offer), Ok(Ok(())));
-    self.state.with(|state| state.answer_ticket(id, accepted))
+    (false, false)
   }
 }
 

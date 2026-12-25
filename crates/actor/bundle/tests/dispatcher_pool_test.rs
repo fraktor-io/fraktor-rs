@@ -439,10 +439,12 @@ fn the_default_dispatcher_hands_tasks_over_after_its_context_panicked() {
     .with_setup(BootstrapSetup::new().with_default_execution_context(Arc::new(context)));
   let mut system = ActorSystem::with_setup("PoolContextPanic", Arc::new(ChannelBoundary::new()), setup);
   let wait = dilated_wait(&system);
-  let (names, _named) = mpsc::channel();
+  let (names, named) = mpsc::channel();
   let first = system.actor_of(thread_name_echo(&names));
-  armed.store(true, atomic::Ordering::SeqCst);
   let sender = system.dead_letters();
+  first.tell("warm", sender.clone());
+  named.recv_timeout(wait).expect("first actor started before arming panic");
+  armed.store(true, atomic::Ordering::SeqCst);
   first.tell("lost", sender.clone());
   assert!(!armed.load(atomic::Ordering::SeqCst), "the context panicked on the task it was handed");
   let (second_names, second_named) = mpsc::channel();

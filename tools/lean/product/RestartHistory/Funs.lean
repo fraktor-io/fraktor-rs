@@ -835,6 +835,546 @@ def actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.is_walking
   | actor.actor_ref_provider.bubble_walker_state.BubbleWalkerState.Failed =>
     ok false
 
+/-- [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_action::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_action::SystemGuardianAction}::clone]:
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_action.rs', lines 21:9-21:14
+    Visibility: public -/
+def
+  actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Insts.CoreCloneClone.clone
+  (self : actor.actor_ref_provider.system_guardian_action.SystemGuardianAction)
+  :
+  Result actor.actor_ref_provider.system_guardian_action.SystemGuardianAction
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_action::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_action::SystemGuardianAction}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_action.rs', lines 21:9-21:14 -/
+@[reducible]
+def
+  actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Insts.CoreCloneClone
+  : core.clone.Clone
+  actor.actor_ref_provider.system_guardian_action.SystemGuardianAction := {
+  clone :=
+    actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_action::{impl core::marker::Copy for fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_action::SystemGuardianAction}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_action.rs', lines 21:16-21:20 -/
+@[reducible]
+def
+  actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Insts.CoreMarkerCopy
+  : core.marker.Copy
+  actor.actor_ref_provider.system_guardian_action.SystemGuardianAction := {
+  cloneInst :=
+    actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_action::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_action::SystemGuardianAction> for fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_action::SystemGuardianAction}::eq]:
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_action.rs', lines 21:22-21:31
+    Visibility: public -/
+def
+  actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Insts.CoreCmpPartialEqSystemGuardianAction.eq
+  (self : actor.actor_ref_provider.system_guardian_action.SystemGuardianAction)
+  (other :
+  actor.actor_ref_provider.system_guardian_action.SystemGuardianAction) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_action::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_action::SystemGuardianAction> for fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_action::SystemGuardianAction}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_action.rs', lines 21:22-21:31 -/
+@[reducible]
+impl_def
+  actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Insts.CoreCmpPartialEqSystemGuardianAction
+  : core.cmp.PartialEq
+  actor.actor_ref_provider.system_guardian_action.SystemGuardianAction
+  actor.actor_ref_provider.system_guardian_action.SystemGuardianAction := {
+  eq :=
+    actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Insts.CoreCmpPartialEqSystemGuardianAction.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Insts.CoreCmpPartialEqSystemGuardianAction
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_action::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_action::SystemGuardianAction}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_action.rs', lines 21:22-21:31 -/
+@[reducible]
+def
+  actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  actor.actor_ref_provider.system_guardian_action.SystemGuardianAction := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_action::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_action::SystemGuardianAction}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_action.rs', lines 21:33-21:35 -/
+@[reducible]
+impl_def
+  actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Insts.CoreCmpEq
+  : core.cmp.Eq
+  actor.actor_ref_provider.system_guardian_action.SystemGuardianAction := {
+  partialEqInst :=
+    actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Insts.CoreCmpPartialEqSystemGuardianAction
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_event::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_event::SystemGuardianEvent}::clone]:
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_event.rs', lines 21:9-21:14
+    Visibility: public -/
+def
+  actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.Insts.CoreCloneClone.clone
+  (self : actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent) :
+  Result actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_event::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_event::SystemGuardianEvent}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_event.rs', lines 21:9-21:14 -/
+@[reducible]
+def
+  actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.Insts.CoreCloneClone
+  : core.clone.Clone
+  actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent := {
+  clone :=
+    actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_event::{impl core::marker::Copy for fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_event::SystemGuardianEvent}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_event.rs', lines 21:16-21:20 -/
+@[reducible]
+def
+  actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.Insts.CoreMarkerCopy
+  : core.marker.Copy
+  actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent := {
+  cloneInst :=
+    actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_event::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_event::SystemGuardianEvent> for fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_event::SystemGuardianEvent}::eq]:
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_event.rs', lines 21:22-21:31
+    Visibility: public -/
+def
+  actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.Insts.CoreCmpPartialEqSystemGuardianEvent.eq
+  (self : actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent)
+  (other : actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent)
+  :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    |
+      actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.RegisterHook
+      __self_0 __self_1 =>
+      match other with
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.RegisterHook
+        __arg1_0 __arg1_1 =>
+        let b ← core.cmp.impls.PartialEqBool.eq __self_0 __arg1_0
+        if b
+        then core.cmp.impls.PartialEqBool.eq __self_1 __arg1_1
+        else ok false
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.StopChild
+        =>
+        ok true
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.UserTerminated
+        _ =>
+        ok true
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.HookTerminated
+        _ =>
+        ok true
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.HookDone
+        _ =>
+        ok true
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.Other
+        =>
+        ok true
+    |
+      actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.StopChild
+      =>
+      ok true
+    |
+      actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.UserTerminated
+      __self_0 =>
+      match other with
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.RegisterHook
+        _ _ =>
+        ok true
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.StopChild
+        =>
+        ok true
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.UserTerminated
+        __arg1_0 =>
+        core.cmp.impls.PartialEqBool.eq __self_0 __arg1_0
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.HookTerminated
+        _ =>
+        ok true
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.HookDone
+        _ =>
+        ok true
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.Other
+        =>
+        ok true
+    |
+      actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.HookTerminated
+      __self_0 =>
+      match other with
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.RegisterHook
+        _ _ =>
+        ok true
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.StopChild
+        =>
+        ok true
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.UserTerminated
+        _ =>
+        ok true
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.HookTerminated
+        __arg1_0 =>
+        lift (core.cmp.impls.PartialEqUsize.eq __self_0 __arg1_0)
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.HookDone
+        _ =>
+        ok true
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.Other
+        =>
+        ok true
+    |
+      actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.HookDone
+      __self_0 =>
+      match other with
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.RegisterHook
+        _ _ =>
+        ok true
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.StopChild
+        =>
+        ok true
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.UserTerminated
+        _ =>
+        ok true
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.HookTerminated
+        _ =>
+        ok true
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.HookDone
+        __arg1_0 =>
+        lift (core.cmp.impls.PartialEqUsize.eq __self_0 __arg1_0)
+      |
+        actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.Other
+        =>
+        ok true
+    | actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.Other
+      =>
+      ok true
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_event::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_event::SystemGuardianEvent> for fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_event::SystemGuardianEvent}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_event.rs', lines 21:22-21:31 -/
+@[reducible]
+impl_def
+  actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.Insts.CoreCmpPartialEqSystemGuardianEvent
+  : core.cmp.PartialEq
+  actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent
+  actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent := {
+  eq :=
+    actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.Insts.CoreCmpPartialEqSystemGuardianEvent.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.Insts.CoreCmpPartialEqSystemGuardianEvent
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_event::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_event::SystemGuardianEvent}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_event.rs', lines 21:22-21:31 -/
+@[reducible]
+def
+  actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent := {
+}
+
+/-- [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_event::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_event::SystemGuardianEvent}::assert_fields_are_eq]:
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_event.rs', lines 21:33-21:35
+    Visibility: public -/
+def
+  actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent) :
+  Result Unit
+  := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_event::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_event::SystemGuardianEvent}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_event.rs', lines 21:33-21:35 -/
+@[reducible]
+def
+  actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.Insts.CoreCmpEq
+  : core.cmp.Eq
+  actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent := {
+  partialEqInst :=
+    actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.Insts.CoreCmpPartialEqSystemGuardianEvent
+  assert_fields_are_eq :=
+    actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_phase::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_phase::SystemGuardianPhase}::clone]:
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_phase.rs', lines 32:9-32:14
+    Visibility: public -/
+def
+  actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Insts.CoreCloneClone.clone
+  (self : actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase) :
+  Result actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_phase::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_phase::SystemGuardianPhase}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_phase.rs', lines 32:9-32:14 -/
+@[reducible]
+def
+  actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Insts.CoreCloneClone
+  : core.clone.Clone
+  actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase := {
+  clone :=
+    actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_phase::{impl core::marker::Copy for fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_phase::SystemGuardianPhase}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_phase.rs', lines 32:16-32:20 -/
+@[reducible]
+def
+  actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Insts.CoreMarkerCopy
+  : core.marker.Copy
+  actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase := {
+  cloneInst :=
+    actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_phase::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_phase::SystemGuardianPhase> for fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_phase::SystemGuardianPhase}::eq]:
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_phase.rs', lines 32:22-32:31
+    Visibility: public -/
+def
+  actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Insts.CoreCmpPartialEqSystemGuardianPhase.eq
+  (self : actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase)
+  (other : actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase)
+  :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_phase::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_phase::SystemGuardianPhase> for fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_phase::SystemGuardianPhase}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_phase.rs', lines 32:22-32:31 -/
+@[reducible]
+impl_def
+  actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Insts.CoreCmpPartialEqSystemGuardianPhase
+  : core.cmp.PartialEq
+  actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase
+  actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase := {
+  eq :=
+    actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Insts.CoreCmpPartialEqSystemGuardianPhase.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Insts.CoreCmpPartialEqSystemGuardianPhase
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_phase::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_phase::SystemGuardianPhase}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_phase.rs', lines 32:22-32:31 -/
+@[reducible]
+def
+  actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_phase::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_phase::SystemGuardianPhase}]
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_phase.rs', lines 32:33-32:35 -/
+@[reducible]
+impl_def
+  actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Insts.CoreCmpEq
+  : core.cmp.Eq
+  actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase := {
+  partialEqInst :=
+    actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Insts.CoreCmpPartialEqSystemGuardianPhase
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_phase::{fraktor_actor_kernel_domain::actor::actor_ref_provider::system_guardian_phase::SystemGuardianPhase}::transition]:
+    Source: 'crates/actor/kernel-domain/src/actor/actor_ref_provider/system_guardian_phase.rs', lines 49:2-93:3
+    Visibility: public -/
+def
+  actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.transition
+  (self : actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase)
+  (event : actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent)
+  :
+  Result (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase ×
+    actor.actor_ref_provider.system_guardian_action.SystemGuardianAction)
+  := do
+  match self with
+  | actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Running
+    =>
+    match event with
+    |
+      actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.RegisterHook
+      b b1 =>
+      if b
+      then
+        ok
+          (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Running,
+          actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Unhandled)
+      else
+        if b1
+        then
+          ok
+            (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Running,
+            actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Ignore)
+        else
+          ok
+            (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Running,
+            actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.RegisterAndWatchHook)
+    |
+      actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.StopChild
+      =>
+      ok
+        (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Running,
+        actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.StopChild)
+    |
+      actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.UserTerminated
+      b =>
+      if b
+      then
+        ok
+          (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Terminating,
+          actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.NotifyHooks)
+      else
+        ok
+          (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Stopped,
+          actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.StopLoggersAndSelf)
+    |
+      actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.HookTerminated
+      _ =>
+      ok
+        (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Running,
+        actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.RemoveHook)
+    |
+      actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.HookDone
+      _ =>
+      ok
+        (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Running,
+        actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Unhandled)
+    | actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.Other
+      =>
+      ok
+        (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Running,
+        actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Unhandled)
+  |
+    actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Terminating
+    =>
+    match event with
+    |
+      actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.RegisterHook
+      _ _ =>
+      ok
+        (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Terminating,
+        actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Unhandled)
+    |
+      actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.StopChild
+      =>
+      ok
+        (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Terminating,
+        actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Unhandled)
+    |
+      actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.UserTerminated
+      _ =>
+      ok
+        (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Terminating,
+        actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Ignore)
+    |
+      actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.HookTerminated
+      i =>
+      match i.val with
+      | 0 =>
+        ok
+          (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Stopped,
+          actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.StopLoggersAndSelf)
+      | _ =>
+        ok
+          (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Terminating,
+          actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.RemoveHook)
+    |
+      actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.HookDone
+      i =>
+      match i.val with
+      | 0 =>
+        ok
+          (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Stopped,
+          actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.StopLoggersAndSelf)
+      | _ =>
+        ok
+          (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Terminating,
+          actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.RemoveHook)
+    | actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.Other
+      =>
+      ok
+        (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Terminating,
+        actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Unhandled)
+  | actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Stopped
+    =>
+    match event with
+    |
+      actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.RegisterHook
+      _ _ =>
+      ok
+        (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Stopped,
+        actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Unhandled)
+    |
+      actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.StopChild
+      =>
+      ok
+        (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Stopped,
+        actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Unhandled)
+    |
+      actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.UserTerminated
+      _ =>
+      ok
+        (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Stopped,
+        actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Ignore)
+    |
+      actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.HookTerminated
+      _ =>
+      ok
+        (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Stopped,
+        actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Ignore)
+    |
+      actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.HookDone
+      _ =>
+      ok
+        (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Stopped,
+        actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Ignore)
+    | actor.actor_ref_provider.system_guardian_event.SystemGuardianEvent.Other
+      =>
+      ok
+        (actor.actor_ref_provider.system_guardian_phase.SystemGuardianPhase.Stopped,
+        actor.actor_ref_provider.system_guardian_action.SystemGuardianAction.Unhandled)
+
 /-- [fraktor_actor_kernel_domain::actor::address::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::address::Address}::clone]:
     Source: 'crates/actor/kernel-domain/src/actor/address.rs', lines 30:9-30:14
     Visibility: public -/
@@ -6948,187 +7488,6 @@ def executor.pool_drain_input.PoolDrainInput.Insts.CoreCmpEq : core.cmp.Eq
   assert_fields_are_eq :=
     executor.pool_drain_input.PoolDrainInput.Insts.CoreCmpEq.assert_fields_are_eq
 }
-
-/-- [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}::clone]:
-    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 30:9-30:14
-    Visibility: public -/
-def executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreCloneClone.clone
-  (self : executor.pool_ticket_phase.PoolTicketPhase) :
-  Result executor.pool_ticket_phase.PoolTicketPhase
-  := do
-  ok self
-
-/-- Trait implementation: [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}]
-    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 30:9-30:14 -/
-@[reducible]
-def executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreCloneClone :
-  core.clone.Clone executor.pool_ticket_phase.PoolTicketPhase := {
-  clone :=
-    executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{impl core::marker::Copy for fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}]
-    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 30:16-30:20 -/
-@[reducible]
-def executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreMarkerCopy :
-  core.marker.Copy executor.pool_ticket_phase.PoolTicketPhase := {
-  cloneInst := executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreCloneClone
-}
-
-/-- [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase> for fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}::eq]:
-    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 30:22-30:31
-    Visibility: public -/
-def
-  executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreCmpPartialEqPoolTicketPhase.eq
-  (self : executor.pool_ticket_phase.PoolTicketPhase)
-  (other : executor.pool_ticket_phase.PoolTicketPhase) :
-  Result Bool
-  := do
-  let self1 := read_discriminant self
-  let other1 := read_discriminant other
-  ok (self1 = other1)
-
-/-- Trait implementation: [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase> for fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}]
-    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 30:22-30:31 -/
-@[reducible]
-impl_def
-  executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreCmpPartialEqPoolTicketPhase
-  : core.cmp.PartialEq executor.pool_ticket_phase.PoolTicketPhase
-  executor.pool_ticket_phase.PoolTicketPhase := {
-  eq :=
-    executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreCmpPartialEqPoolTicketPhase.eq
-  ne := core.cmp.PartialEq.ne.trait_default
-    executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreCmpPartialEqPoolTicketPhase
-}
-
-/-- Trait implementation: [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}]
-    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 30:22-30:31 -/
-@[reducible]
-def
-  executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreMarkerStructuralPartialEq
-  : core.marker.StructuralPartialEq executor.pool_ticket_phase.PoolTicketPhase
-  := {
-}
-
-/-- Trait implementation: [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{impl core::cmp::Eq for fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}]
-    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 30:33-30:35 -/
-@[reducible]
-impl_def executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreCmpEq :
-  core.cmp.Eq executor.pool_ticket_phase.PoolTicketPhase := {
-  partialEqInst :=
-    executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreCmpPartialEqPoolTicketPhase
-  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
-    executor.pool_ticket_phase.PoolTicketPhase.Insts.CoreCmpEq
-}
-
-/-- [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}::carries_settle]:
-    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 49:2-51:3
-    Visibility: public -/
-def executor.pool_ticket_phase.PoolTicketPhase.carries_settle
-  (self : executor.pool_ticket_phase.PoolTicketPhase) : Result Bool := do
-  match self with
-  | executor.pool_ticket_phase.PoolTicketPhase.Offered => ok false
-  | executor.pool_ticket_phase.PoolTicketPhase.StartedEarly => ok false
-  | executor.pool_ticket_phase.PoolTicketPhase.LeftEarly => ok false
-  | executor.pool_ticket_phase.PoolTicketPhase.Waiting => ok true
-  | executor.pool_ticket_phase.PoolTicketPhase.Over => ok false
-
-/-- [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}::serves_offerer]:
-    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 56:2-58:3
-    Visibility: public -/
-def executor.pool_ticket_phase.PoolTicketPhase.serves_offerer
-  (self : executor.pool_ticket_phase.PoolTicketPhase) (accepted : Bool) :
-  Result Bool
-  := do
-  if accepted
-  then
-    match self with
-    | executor.pool_ticket_phase.PoolTicketPhase.Offered => ok true
-    | executor.pool_ticket_phase.PoolTicketPhase.StartedEarly => ok true
-    | executor.pool_ticket_phase.PoolTicketPhase.LeftEarly => ok false
-    | executor.pool_ticket_phase.PoolTicketPhase.Waiting => ok false
-    | executor.pool_ticket_phase.PoolTicketPhase.Over => ok false
-  else ok false
-
-/-- [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}::leaves_to_caller]:
-    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 64:2-66:3
-    Visibility: public -/
-def executor.pool_ticket_phase.PoolTicketPhase.leaves_to_caller
-  (self : executor.pool_ticket_phase.PoolTicketPhase) (by_offerer : Bool)
-  (while_handing : Bool) :
-  Result Bool
-  := do
-  if while_handing
-  then ok true
-  else
-    if by_offerer
-    then
-      match self with
-      | executor.pool_ticket_phase.PoolTicketPhase.Offered => ok true
-      | executor.pool_ticket_phase.PoolTicketPhase.StartedEarly => ok false
-      | executor.pool_ticket_phase.PoolTicketPhase.LeftEarly => ok false
-      | executor.pool_ticket_phase.PoolTicketPhase.Waiting => ok false
-      | executor.pool_ticket_phase.PoolTicketPhase.Over => ok false
-    else ok false
-
-/-- [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}::answered]:
-    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 70:2-76:3
-    Visibility: public -/
-def executor.pool_ticket_phase.PoolTicketPhase.answered
-  (self : executor.pool_ticket_phase.PoolTicketPhase) (accepted : Bool) :
-  Result executor.pool_ticket_phase.PoolTicketPhase
-  := do
-  match self with
-  | executor.pool_ticket_phase.PoolTicketPhase.Offered =>
-    if accepted
-    then ok executor.pool_ticket_phase.PoolTicketPhase.Waiting
-    else ok executor.pool_ticket_phase.PoolTicketPhase.Over
-  | executor.pool_ticket_phase.PoolTicketPhase.StartedEarly =>
-    ok executor.pool_ticket_phase.PoolTicketPhase.Over
-  | executor.pool_ticket_phase.PoolTicketPhase.LeftEarly =>
-    ok executor.pool_ticket_phase.PoolTicketPhase.Over
-  | executor.pool_ticket_phase.PoolTicketPhase.Waiting =>
-    ok executor.pool_ticket_phase.PoolTicketPhase.Waiting
-  | executor.pool_ticket_phase.PoolTicketPhase.Over =>
-    ok executor.pool_ticket_phase.PoolTicketPhase.Over
-
-/-- [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}::started]:
-    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 80:2-86:3
-    Visibility: public -/
-def executor.pool_ticket_phase.PoolTicketPhase.started
-  (self : executor.pool_ticket_phase.PoolTicketPhase) :
-  Result executor.pool_ticket_phase.PoolTicketPhase
-  := do
-  match self with
-  | executor.pool_ticket_phase.PoolTicketPhase.Offered =>
-    ok executor.pool_ticket_phase.PoolTicketPhase.StartedEarly
-  | executor.pool_ticket_phase.PoolTicketPhase.StartedEarly =>
-    ok executor.pool_ticket_phase.PoolTicketPhase.StartedEarly
-  | executor.pool_ticket_phase.PoolTicketPhase.LeftEarly =>
-    ok executor.pool_ticket_phase.PoolTicketPhase.LeftEarly
-  | executor.pool_ticket_phase.PoolTicketPhase.Waiting =>
-    ok executor.pool_ticket_phase.PoolTicketPhase.Over
-  | executor.pool_ticket_phase.PoolTicketPhase.Over =>
-    ok executor.pool_ticket_phase.PoolTicketPhase.Over
-
-/-- [fraktor_actor_kernel_domain::executor::pool_ticket_phase::{fraktor_actor_kernel_domain::executor::pool_ticket_phase::PoolTicketPhase}::left]:
-    Source: 'crates/actor/kernel-domain/src/executor/pool_ticket_phase.rs', lines 91:2-97:3
-    Visibility: public -/
-def executor.pool_ticket_phase.PoolTicketPhase.left
-  (self : executor.pool_ticket_phase.PoolTicketPhase) :
-  Result executor.pool_ticket_phase.PoolTicketPhase
-  := do
-  match self with
-  | executor.pool_ticket_phase.PoolTicketPhase.Offered =>
-    ok executor.pool_ticket_phase.PoolTicketPhase.LeftEarly
-  | executor.pool_ticket_phase.PoolTicketPhase.StartedEarly =>
-    ok executor.pool_ticket_phase.PoolTicketPhase.StartedEarly
-  | executor.pool_ticket_phase.PoolTicketPhase.LeftEarly =>
-    ok executor.pool_ticket_phase.PoolTicketPhase.LeftEarly
-  | executor.pool_ticket_phase.PoolTicketPhase.Waiting =>
-    ok executor.pool_ticket_phase.PoolTicketPhase.Over
-  | executor.pool_ticket_phase.PoolTicketPhase.Over =>
-    ok executor.pool_ticket_phase.PoolTicketPhase.Over
 
 /-- [fraktor_actor_kernel_domain::executor::termination_settle_decision::{impl core::clone::Clone for fraktor_actor_kernel_domain::executor::termination_settle_decision::TerminationSettleDecision}::clone]:
     Source: 'crates/actor/kernel-domain/src/executor/termination_settle_decision.rs', lines 22:9-22:14

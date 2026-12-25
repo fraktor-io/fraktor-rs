@@ -26,27 +26,23 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
-use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 
 fn system_on(boundary: &Arc<ChannelBoundary>) -> ActorSystem {
   ActorSystem::new("ChannelBoundarySpec", Arc::clone(boundary) as Arc<_>)
 }
 
-// A handle without a mailbox: the user guardian of a system that its caller
-// drives. Its messages go through the shard boundary, so a test of the boundary
-// posts with it. A tell to an actor goes onto the actor's mailbox, and a path
-// that no actor has answers on the sender's thread: neither reaches the boundary.
-fn without_mailbox(system: &ActorSystem) -> ActorRef {
-  system.guardian()
+fn post_hello(boundary: &ChannelBoundary, recipient: &ActorRef, payload: &'static str) {
+  boundary.post(Envelope::new(recipient.clone(), Message::new(payload), recipient.clone()));
 }
 
 #[test]
 fn polling_finds_a_message_that_tell_posted() {
   let boundary = Arc::new(ChannelBoundary::new());
   let system = system_on(&boundary);
-  let recipient = without_mailbox(&system);
+  let recipient = system.guardian();
 
-  recipient.tell(Message::new("hello"), recipient.clone());
+  post_hello(&boundary, &recipient, "hello");
 
   assert!(boundary.poll().is_some());
 }
@@ -55,9 +51,9 @@ fn polling_finds_a_message_that_tell_posted() {
 fn polling_within_finds_a_message_that_tell_posted() {
   let boundary = Arc::new(ChannelBoundary::new());
   let system = system_on(&boundary);
-  let recipient = without_mailbox(&system);
+  let recipient = system.guardian();
 
-  recipient.tell(Message::new("hello"), recipient.clone());
+  post_hello(&boundary, &recipient, "hello");
 
   assert!(boundary.poll_within(TestTimeFactor::from_env().dilated(Duration::from_millis(10))).is_some());
 }
@@ -66,10 +62,10 @@ fn polling_within_finds_a_message_that_tell_posted() {
 fn posting_after_close_is_discarded() {
   let boundary = Arc::new(ChannelBoundary::new());
   let system = system_on(&boundary);
-  let recipient = without_mailbox(&system);
+  let recipient = system.guardian();
 
   boundary.close();
-  recipient.tell(Message::new("hello"), recipient.clone());
+  post_hello(&boundary, &recipient, "hello");
 
   assert!(boundary.poll().is_none());
 }
@@ -83,17 +79,18 @@ fn a_post_racing_close_leaves_nothing_after_the_drain() {
   for _ in 0..ROUNDS {
     let boundary = Arc::new(ChannelBoundary::new());
     let system = system_on(&boundary);
-    let recipient = without_mailbox(&system);
+    let recipient = system.guardian();
     let barrier = Arc::new(Barrier::new(POSTERS + 1));
 
     let mut posters = Vec::with_capacity(POSTERS);
     for _ in 0..POSTERS {
       let recipient = recipient.clone();
+      let boundary = Arc::clone(&boundary);
       let barrier = Arc::clone(&barrier);
       posters.push(thread::spawn(move || {
         barrier.wait();
         for _ in 0..POSTS_PER_POSTER {
-          recipient.tell(Message::new("racing"), recipient.clone());
+          post_hello(&boundary, &recipient, "racing");
         }
       }));
     }
@@ -114,10 +111,10 @@ fn a_post_racing_close_leaves_nothing_after_the_drain() {
 fn has_pending_reports_a_posted_envelope_until_it_is_taken() {
   let boundary = Arc::new(ChannelBoundary::new());
   let system = system_on(&boundary);
-  let recipient = without_mailbox(&system);
+  let recipient = system.guardian();
 
   assert!(!boundary.has_pending());
-  recipient.tell(Message::new("hello"), recipient.clone());
+  post_hello(&boundary, &recipient, "hello");
   assert!(boundary.has_pending());
 
   assert!(boundary.poll().is_some());
@@ -128,10 +125,10 @@ fn has_pending_reports_a_posted_envelope_until_it_is_taken() {
 fn has_pending_ignores_a_post_that_close_rejected() {
   let boundary = Arc::new(ChannelBoundary::new());
   let system = system_on(&boundary);
-  let recipient = without_mailbox(&system);
+  let recipient = system.guardian();
 
   boundary.close();
-  recipient.tell(Message::new("hello"), recipient.clone());
+  post_hello(&boundary, &recipient, "hello");
 
   assert!(!boundary.has_pending());
 }

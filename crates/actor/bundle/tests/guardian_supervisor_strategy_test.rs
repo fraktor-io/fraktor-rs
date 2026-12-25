@@ -36,16 +36,21 @@
 use core::any::Any;
 use core::time::Duration;
 
+use std::collections::VecDeque;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::sync::{Mutex, OnceLock};
 
 use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::{
+  CoordinatedShutdownConfig, CoordinatedShutdownSettings,
+};
 use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
-use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent, LogLevel};
+use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent, LogLevel, LoggerSpec, LoggersSetup};
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
 use fraktor_actor_kernel::kernel::actor::supervision::{
@@ -53,10 +58,13 @@ use fraktor_actor_kernel::kernel::actor::supervision::{
 };
 use fraktor_actor_kernel::kernel::actor::test_support::ActorHandle;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Kill, Props, Terminated};
+use fraktor_actor_kernel::kernel::dispatch::{
+  DispatcherPrerequisites, Dispatchers, Throughput, INTERNAL_DISPATCHER_ID,
+};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_port::supervision::FailureCatcher;
-use fraktor_actor_port::Clock;
+use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 
 use fraktor_actor_kernel::kernel::actor::supervision;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -634,18 +642,89 @@ impl Actor for TerminationWatcher {
   }
 }
 
-fn build_supervision_system(strategy_name: &str, decisions: &Arc<AtomicUsize>) -> ActorSystem {
-  match strategy_name {
+fn build_supervision_system(
+  strategy_name: &str,
+  decisions: &Arc<AtomicUsize>,
+  internal_queue: &Arc<Mutex<VecDeque<Runnable>>>,
+) -> ActorSystem {
+  struct QueueExecutor(Arc<Mutex<VecDeque<Runnable>>>);
+  impl DispatcherExecutor for QueueExecutor {
+    fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+      self.0.lock().unwrap().push_back(task);
+      Ok(())
+    }
+    fn shutdown(&self) {
+      self.0.lock().unwrap().clear();
+    }
+  }
+  struct QueueFactory(Arc<Mutex<VecDeque<Runnable>>>);
+  impl DispatcherExecutorFactory for QueueFactory {
+    fn create(&self, _: &str) -> Box<dyn DispatcherExecutor> {
+      Box::new(QueueExecutor(Arc::clone(&self.0)))
+    }
+    fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+      self.create(name)
+    }
+  }
+
+  let guardian_strategy = match strategy_name {
     | "restart" => {
       let strategy = counting_restart(SupervisorStrategy::one_for_one(1), decisions);
-      system(move || strategy.clone())
+      GuardianSupervisorStrategy::new(move || strategy.clone())
     },
-    | "stop" => system(SupervisorStrategy::stopping_strategy),
+    | "stop" => GuardianSupervisorStrategy::new(SupervisorStrategy::stopping_strategy),
     | "escalate" => {
       let strategy = counting_escalate(decisions);
-      system(move || strategy.clone())
+      GuardianSupervisorStrategy::new(move || strategy.clone())
     },
     | other => panic!("unknown guardian supervision strategy {other}"),
+  };
+  let dispatchers = Dispatchers::with_defaults().with_executor(
+    INTERNAL_DISPATCHER_ID,
+    Arc::new(QueueFactory(Arc::clone(internal_queue))),
+    Throughput::new(5),
+  );
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+    .with_setup(guardian_strategy)
+    .with_setup(dispatchers)
+    .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]))
+    .with_setup(
+      CoordinatedShutdownSettings::try_from(CoordinatedShutdownConfig {
+        run_by_actor_system_terminate: false,
+        close_actor_system_timeout: Duration::from_millis(50),
+        ..Default::default()
+      })
+      .expect("valid shutdown settings"),
+    );
+  ActorSystem::with_setup(SYSTEM_NAME, Arc::new(ChannelBoundary::new()), setup)
+}
+
+fn drain_internal_queue(queue: &Arc<Mutex<VecDeque<Runnable>>>) -> bool {
+  let mut ran = false;
+  loop {
+    let next = queue.lock().unwrap().pop_front();
+    let Some(task) = next else {
+      break;
+    };
+    task.run();
+    ran = true;
+  }
+  ran
+}
+
+fn drain_supervision_system(system: &mut ActorSystem, internal_queue: &Arc<Mutex<VecDeque<Runnable>>>) {
+  loop {
+    let mut ran = false;
+    while system.run_one() {
+      ran = true;
+    }
+    if drain_internal_queue(internal_queue) {
+      ran = true;
+    }
+    if !ran {
+      break;
+    }
   }
 }
 
@@ -700,7 +779,8 @@ fn replay_user_guardian_supervision(steps: Vec<SupervisionStep>) {
   let restarts = Arc::new(AtomicUsize::new(0));
   let post_stops = Arc::new(AtomicUsize::new(0));
   let observed_terminated = Arc::new(Mutex::new(None));
-  let mut system = build_supervision_system(&strategy_name, &decisions);
+  let internal_queue = Arc::new(Mutex::new(VecDeque::new()));
+  let mut system = build_supervision_system(&strategy_name, &decisions, &internal_queue);
   let sink = Arc::new(ErrorSink::default());
   system.set_event_sink(Arc::clone(&sink) as Arc<dyn EventSink>);
   let recorded_restarts = Arc::clone(&restarts);
@@ -719,7 +799,7 @@ fn replay_user_guardian_supervision(steps: Vec<SupervisionStep>) {
   } else {
     None
   };
-  system.run_until_idle();
+  drain_supervision_system(&mut system, &internal_queue);
 
   for step in steps {
     assert_eq!(step.strategy, strategy_name, "strategy changed mid-trace");
@@ -730,8 +810,8 @@ fn replay_user_guardian_supervision(steps: Vec<SupervisionStep>) {
         assert!(system.run_one(), "the parent failed");
       },
       | "queue_kill" => user_guardian(&system).tell(Kill, system.dead_letters()),
-      | "receive_kill" => assert!(system.run_one(), "Kill reached /user"),
-      | "drain_restart" | "drain_stop" | "drain_escalate" => system.run_until_idle(),
+      | "receive_kill" => assert!(drain_internal_queue(&internal_queue), "Kill reached /user on internal-dispatcher"),
+      | "drain_restart" | "drain_stop" | "drain_escalate" => drain_supervision_system(&mut system, &internal_queue),
       | input => panic!("unknown guardian supervision input {input}"),
     }
     let obs = SupervisionObservation {
@@ -747,6 +827,8 @@ fn replay_user_guardian_supervision(steps: Vec<SupervisionStep>) {
     };
     assert_supervision_step(&obs, &step);
   }
+  drop(system.terminate());
+  drain_supervision_system(&mut system, &internal_queue);
 }
 
 // Written by scripts/guardian_delivery_traces.py.
@@ -878,7 +960,7 @@ fn spawn_child_under_user_guardian_defers_decision_to_guardians_turn() {
 }
 
 #[test]
-fn failed_notice_for_stopped_top_level_child_is_dropped_on_guardians_turn() {
+fn failed_notice_for_stopped_top_level_child_does_not_restart_stopped_child() {
   let log = new_log();
   let calls = Arc::new(AtomicUsize::new(0));
   let strategy = counting_restart(SupervisorStrategy::one_for_one(1), &calls);
@@ -888,16 +970,16 @@ fn failed_notice_for_stopped_top_level_child_is_dropped_on_guardians_turn() {
   let a = system.actor_of_named(member("a", &log), "a").expect("a is started");
   system.run_until_idle();
 
+  // `a` calls `context.stop(self)` and fails in the same turn: `Failed(a)` is
+  // enqueued before `DeathWatchNotification(a)` at `/user` (`FaultHandling.scala:305-325`),
+  // so `/user` decides `Failed(a)` before removing `a`, while `Recreate` goes to
+  // `a`'s already-closed mailbox and `a` never restarts.
   a.tell("stop_and_die", system.dead_letters());
   assert!(system.run_one(), "a stopped itself and failed in the same turn");
   assert!(system.is_actor_terminated(&a), "a did not finish stopping in its own run");
 
   system.run_until_idle();
-  assert_eq!(
-    (calls.load(Ordering::Relaxed), sink.errors.lock().unwrap().len()),
-    (0, 0),
-    "/user decided or logged a failure from a child that stopped in its failing turn"
-  );
+  assert_eq!((calls.load(Ordering::Relaxed), sink.errors.lock().unwrap().len()), (1, 1));
   assert_eq!(entries(&log), ["a:post_stop"]);
   assert!(!system.is_terminated());
 }
@@ -928,7 +1010,7 @@ fn escalating_user_guardian_strategy_does_not_down_guardian_during_childs_turn()
 }
 
 #[test]
-fn stale_top_level_failure_is_dropped_after_name_is_reused() {
+fn stopped_top_level_child_name_is_reusable_after_guardians_turn() {
   let log = new_log();
   let calls = Arc::new(AtomicUsize::new(0));
   let strategy = counting_restart(SupervisorStrategy::all_for_one(1, RestartWindow::Unbounded), &calls);
@@ -941,23 +1023,23 @@ fn stale_top_level_failure_is_dropped_after_name_is_reused() {
   old.tell("stop_and_die", system.dead_letters());
   assert!(system.run_one(), "the old child's failing message ran");
   assert!(system.is_actor_terminated(&old));
+  // `/user` frees the child name on its own turn when it processes
+  // `DeathWatchNotification(old)` (`dungeon/Children.scala`).
+  system.run_until_idle();
+  assert_eq!(entries(&log), ["old:post_stop"]);
   let current = system.actor_of_named(member("current", &log), "reused").expect("the old name is available");
   assert_eq!(old.path(), current.path());
   assert_ne!(old, current, "the same path now names a different actor");
   assert_eq!(system.resolve_actor_ref(&current.path()), current);
 
   system.run_until_idle();
-  assert_eq!(
-    (calls.load(Ordering::Relaxed), sink.errors.lock().unwrap().len()),
-    (0, 0),
-    "/user decided or logged the old child's failure across replacement"
-  );
-  assert_eq!(entries(&log), ["old:post_stop"]);
   assert!(!system.is_actor_terminated(&current));
 
+  let before_calls = calls.load(Ordering::Relaxed);
+  let before_errors = sink.errors.lock().unwrap().len();
   current.tell("die", system.dead_letters());
   system.run_until_idle();
-  assert_eq!((calls.load(Ordering::Relaxed), sink.errors.lock().unwrap().len()), (1, 1));
+  assert_eq!((calls.load(Ordering::Relaxed) - before_calls, sink.errors.lock().unwrap().len() - before_errors), (1, 1));
   assert_eq!(entries(&log), ["old:post_stop", "current:pre_restart", "current:post_restart"]);
   assert!(!system.is_actor_terminated(&current));
 }
@@ -1009,10 +1091,15 @@ fn run_reentrant_decider(kill: bool) -> (Vec<String>, bool) {
 }
 
 #[test]
-fn reentrant_decider_leaves_the_earlier_kill_ahead_of_the_later_failure() {
+fn reentrant_decider_processes_later_failure_ahead_of_earlier_kill() {
+  // System messages (`Failed`) overtake ordinary messages (`Kill`) at `/user`
+  // (`dispatch/Mailbox.scala:226-295`), so `next`'s failure is decided before
+  // `Kill` terminates `/user` and ends the system.
   let (recorded, ended) = run_reentrant_decider(true);
-  assert!(recorded.starts_with(&["first:decide".into(), "other:ping".into(), "first:return".into()]), "{recorded:?}");
-  assert!(!recorded.iter().any(|entry| entry == "next:decide"), "{recorded:?}");
+  assert!(
+    recorded.starts_with(&["first:decide".into(), "other:ping".into(), "first:return".into(), "next:decide".into()]),
+    "{recorded:?}"
+  );
   assert!(ended, "the queued Kill ends the system");
 }
 
@@ -1026,7 +1113,7 @@ fn reentrant_decider_releases_the_next_failure_when_its_turn_ends() {
 }
 
 #[test]
-fn reentry_during_the_failing_run_cannot_overtake_its_failed_notice() {
+fn reentry_during_the_failing_run_processes_failed_ahead_of_kill_at_guardian() {
   struct StopsAndFails {
     guardian: ActorRef,
     system: WeakActorSystem,
@@ -1062,12 +1149,12 @@ fn reentry_during_the_failing_run_cannot_overtake_its_failed_notice() {
 
   child.tell("fail", system.dead_letters());
   assert!(system.run_one(), "the child failed");
-  assert_eq!(delivered.get(), Some(&false), "Kill waits behind the failure until the child's cell is returned");
-  assert_eq!(calls.load(Ordering::Relaxed), 0);
+  assert_eq!(delivered.get(), Some(&true), "/user runs its own mailbox with Failed ahead of Kill");
+  assert_eq!(calls.load(Ordering::Relaxed), 1, "Failed overtook Kill at /user");
   assert!(system.is_actor_terminated(&child));
   system.run_until_idle();
-  assert!(system.is_terminated(), "the queued Kill ran");
-  assert_eq!(calls.load(Ordering::Relaxed), 0, "the stopped child's failure is discarded");
+  assert!(system.is_terminated(), "the queued Kill ran and ended the system");
+  assert_eq!(calls.load(Ordering::Relaxed), 1);
 }
 
 #[test]

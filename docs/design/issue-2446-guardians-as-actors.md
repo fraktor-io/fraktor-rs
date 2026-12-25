@@ -903,7 +903,7 @@ in `mbt-replays/`:
 | before 5 | `dispatcher_tickets.qnt` (3) | the tickets for the list. `dispatcher_direct_run.qnt` has the same rules since [#105](https://github.com/fraktor-io/fraktor-rs/issues/105). Only its replay lacks a schedule, the one of `ledger/mbt-targets/bug-1564.json`, and gets it first (section 9) |
 | 5 | `pooled_boundary_delivery.qnt` (2), `run_end_attention.qnt` (2), `termination_drive_handoff.qnt` (2) | the list, the settle and the drive of the end |
 | 6 | `reserved_end_waits.qnt` (2) | the record of runs |
-| 7 | `fatal_stop_unwind.qnt` (2) | the forced close |
+| 7 | `fatal_stop_unwind.qnt` (2), `fatal_run_end_impl.qnt` (2) | the forced close, the run frames and the mark of a fatal failure |
 | follow-up | `boundary_turn.qnt` (2) | the transport of the boundary |
 
 The models of the next table are of the kind `interface`, and today they describe internal state as

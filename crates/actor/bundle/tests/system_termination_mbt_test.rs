@@ -53,7 +53,7 @@ use fraktor_actor_kernel::kernel::{
     system_guardian::{RegisterTerminationHook, TerminationHook, TerminationHookDone},
     Actor, ActorContext, ActorIdentity, Identify, Kill, PoisonPill, Props, Terminated, UnhandledMessage,
   },
-  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   event::EventClass,
   message::Message,
 };
@@ -288,8 +288,10 @@ impl Host {
       | Self::ByHand => setup,
       | Self::Thread => {
         let thread = ThreadPoolExecutorFactory::new(NonZeroUsize::new(1).expect("one thread"));
-        let dispatchers =
-          Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, Arc::new(thread), Throughput::new(5));
+        let internal = ThreadPoolExecutorFactory::new(NonZeroUsize::new(1).expect("one thread"));
+        let dispatchers = Dispatchers::with_defaults()
+          .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(thread), Throughput::new(5))
+          .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(internal), Throughput::new(5));
         setup.with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers)
       },
     }
@@ -451,10 +453,11 @@ impl Scene {
 
   /// Waits for the end. Everybody stops after a failure of `/`, and nothing completes.
   fn settle_end(&mut self) {
+    let actors: Vec<&'static str> = self.actors.keys().copied().collect();
     if self.root_failed {
-      self.settle(|facts| facts.stopped.contains("root"));
+      self.settle(|facts| actors.iter().all(|name| facts.stopped.contains(name)));
     } else {
-      self.settle(|facts| facts.has_logged("whenTerminated"));
+      self.settle(|facts| facts.has_logged("whenTerminated") && actors.iter().all(|name| facts.stopped.contains(name)));
     }
   }
 
@@ -573,6 +576,11 @@ impl Scene {
 impl Drop for Scene {
   fn drop(&mut self) {
     self.notes.note(|facts| facts.is_over = true);
+    if matches!(self.host, Host::Thread) && !self.end.is_completed() && !self.root_failed {
+      for hook in HOOKS {
+        self.tell(hook, PoisonPill);
+      }
+    }
   }
 }
 
@@ -754,7 +762,7 @@ fn follow_walks(host: Host, samples: usize, max_steps: usize) -> Trail {
     test_name: format!("system_termination ({host:?})"),
     gen_config: RunConfig {
       spec: SPEC.to_string(),
-      main: None,
+      main: Some("system_termination".to_owned()),
       init: None,
       step: None,
       max_samples: Some(samples),
@@ -774,7 +782,7 @@ fn follow_runs(host: Host, runs: &str) -> Trail {
     test_name: format!("system_termination {runs} ({host:?})"),
     gen_config: TestConfig {
       spec: SPEC.to_string(),
-      main: None,
+      main: Some("system_termination".to_owned()),
       test: runs.to_owned(),
       max_samples: Some(1),
       seed: SEED.to_owned(),
