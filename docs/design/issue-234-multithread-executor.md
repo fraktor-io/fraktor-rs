@@ -1653,8 +1653,7 @@ in production code (#985), Rust verifies via 2 mechanisms while Quint maintains 
 
 - Confine clone sites: keep `Arc<Mailbox<ActorCell>>` private inside `Endpoint`, `MailboxRun`, `RunRef`, and
   `ActorEntry`; permit clones only in manual `Endpoint::clone` (1 line per variant), in `Mailbox::try_schedule`
-  (1 scheduling site), and where a run on a pool is named or taken out of its mailbox (`RunRef::clone`,
-  `MailboxRun::name`, `Mailbox::take_waiting_run`; #105). Creation clones (into map and `ActorRef`) happen outside the
+  (1 scheduling site), and where the name of a run on a pool is copied for its ticket (`RunRef::clone`; #105). Creation clones (into map and `ActorRef`) happen outside the
   send/receive window
 - The counts are those of the sites listed here, not of every atomic operation. They leave out what a ticket holds besides
   the mailbox (the `Weak` handle of the system, which the worker upgrades, and the handles of the slot and of its
