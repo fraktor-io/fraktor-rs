@@ -18,10 +18,12 @@
 
 use std::sync::mpsc;
 
-use fraktor_actor_kernel::kernel::actor::{supervision::ActorError, Actor, ActorContext, Props};
+use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, supervision::ActorError, Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::message::Message;
 
-use super::harness::{counted, follow_message, handles, report, sink, steady, Counts, Path};
+use super::harness::{
+  allocated_bytes, counted, follow_message, handles, references, report, sink, steady, Counts, Path, Rig, THROUGHPUT,
+};
 
 /// A send and its delivery in every state of the mailbox.
 ///
@@ -76,12 +78,53 @@ fn a_message_that_is_made_before_the_send_leaves_the_send_one_allocation() {
     let child = rig.child();
     steady(|| {
       let message = Message::new(1_u32);
-      let counts = rig.count(|_| child.tell(message, child.no_sender()));
+      let mut bytes = 0;
+      let counts = rig.count(|_| bytes = allocated_bytes(|| child.tell(message, child.no_sender())));
+      assert_eq!(bytes, 5 * size_of::<usize>(), "the next node, the message, its sender, and two for a recipient");
       rig.run_all();
       counts
     })
   });
   assert_eq!(node.allocations, 1, "the node of the queue");
+}
+
+/// Returns how many handles of `sender` the messages take that `tell` sends, each
+/// while it waits. A handle is one atomic increment, and one decrement later.
+pub(crate) fn sender_handles(rig: &Rig, sender: &ActorRef, tell: impl Fn()) -> usize {
+  let before = references(sender);
+  (0..THROUGHPUT).for_each(|_| tell());
+  let taken = references(sender) - before;
+  rig.run_all();
+  assert_eq!(references(sender), before, "a handled message gives its handle back");
+  assert_eq!(taken % THROUGHPUT, 0, "every message takes the same");
+  taken / THROUGHPUT
+}
+
+/// All the threads that send share the dead letters, so a count that every
+/// message without a sender changes moves between their cores (#101).
+#[test]
+fn only_a_message_with_a_sender_takes_a_handle_and_it_takes_one() {
+  counted("senders", |rig| {
+    let (child, sender) = (rig.child(), rig.child());
+    let dead_letters = rig.system.dead_letters();
+    let nobody = sender_handles(rig, &dead_letters, || child.tell(1_u32, child.no_sender()));
+    let named = sender_handles(rig, &sender, || child.tell(1_u32, sender.clone()));
+    assert_eq!((nobody, named), (0, 1));
+    Counts::default()
+  });
+}
+
+#[test]
+fn the_handles_of_a_reference_are_counted() {
+  counted("references", |rig| {
+    let child = rig.child();
+    let before = references(&child);
+    let clone = child.clone();
+    assert_eq!(references(&child), before + 1);
+    drop(clone);
+    assert_eq!(references(&child), before);
+    Counts::default()
+  });
 }
 
 #[test]
