@@ -1,0 +1,29 @@
+{
+  "rust_paths": [
+    "crates/actor/kernel-domain/src/pattern/detached.rs",
+    "crates/actor/kernel-domain/src/pattern/detached/run_phase.rs",
+    "crates/actor/kernel-domain/src/pattern/detached/poll_end.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/DetachedRunPhase.lean",
+    "tools/lean/product/DetachedRunPhase/*"
+  ],
+  "axioms_file": "product/DetachedRunPhase/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/actor/kernel-domain",
+    "start_from": "crate::pattern::detached::run_phase::RunPhase::on_wake,crate::pattern::detached::run_phase::RunPhase::on_poll_begins,crate::pattern::detached::run_phase::RunPhase::on_poll_pends,crate::pattern::detached::run_phase::RunPhase::on_turn_lost,crate::pattern::detached::run_phase::RunPhase::on_release",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "DetachedRunPhase.llbc",
+    "aeneas_flags": [],
+    "generated_files": [
+      {
+        "generated": "DetachedRunPhase.lean",
+        "committed": "tools/lean/product/DetachedRunPhase/Generated.lean"
+      }
+    ]
+  }
+}

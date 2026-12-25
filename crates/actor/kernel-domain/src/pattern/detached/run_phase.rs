@@ -20,6 +20,8 @@
 #[path = "run_phase_test.rs"]
 mod tests;
 
+use super::PollEnd;
+
 /// Where the work of a detached future stands between its polls.
 ///
 /// Whoever completes a step of a Scala `Future` hands the next step to its execution
@@ -29,7 +31,7 @@ mod tests;
 ///
 /// Mirrors the steps of `crates/actor/bundle/specs/detached_future.qnt`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum RunPhase {
+pub enum RunPhase {
   /// Nothing to do until a wake.
   Waiting,
   /// A poll is on its way, and further wakes add none.
@@ -46,7 +48,7 @@ impl RunPhase {
   /// A wake. Returns whether it hands a poll over, which only a wake of waiting work
   /// does.
   #[must_use]
-  pub(super) const fn on_wake(self) -> (Self, bool) {
+  pub const fn on_wake(self) -> (Self, bool) {
     match self {
       | Self::Waiting => (Self::Scheduled, true),
       | Self::Polling | Self::Woken => (Self::Woken, false),
@@ -57,7 +59,7 @@ impl RunPhase {
   /// The poll that was handed over begins. Returns whether it polls, because the work
   /// may have ended meanwhile.
   #[must_use]
-  pub(super) const fn on_poll_begins(self) -> (Self, bool) {
+  pub const fn on_poll_begins(self) -> (Self, bool) {
     match self {
       | Self::Scheduled => (Self::Polling, true),
       | _ => (self, false),
@@ -66,7 +68,7 @@ impl RunPhase {
 
   /// A poll leaves the work pending. Returns what follows.
   #[must_use]
-  pub(super) const fn on_poll_pends(self) -> (Self, PollEnd) {
+  pub const fn on_poll_pends(self) -> (Self, PollEnd) {
     match self {
       | Self::Woken => (Self::Scheduled, PollEnd::Again),
       | Self::Polling => (Self::Waiting, PollEnd::Wait),
@@ -78,7 +80,7 @@ impl RunPhase {
   /// The executor drops the poll that was handed over, and a later wake hands over
   /// another one.
   #[must_use]
-  pub(super) const fn on_turn_lost(self) -> Self {
+  pub const fn on_turn_lost(self) -> Self {
     match self {
       | Self::Scheduled => Self::Waiting,
       | _ => self,
@@ -89,21 +91,10 @@ impl RunPhase {
   /// Returns whether the work is let go now. A poll that runs has the work, and lets it
   /// go at its own end.
   #[must_use]
-  pub(super) const fn on_release(self) -> (Self, bool) {
+  pub const fn on_release(self) -> (Self, bool) {
     match self {
       | Self::Waiting | Self::Scheduled => (Self::Ended, true),
       | Self::Polling | Self::Woken | Self::Ended => (Self::Ended, false),
     }
   }
-}
-
-/// What the one that polled a detached future does after a poll that left it pending.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum PollEnd {
-  /// A wake came during the poll: hand the next poll over.
-  Again,
-  /// Nothing, until a wake.
-  Wait,
-  /// The work ended during the poll: let it go.
-  Release,
 }

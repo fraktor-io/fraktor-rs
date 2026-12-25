@@ -27,6 +27,7 @@ mod circuit_breaker_duration_millis;
 mod circuit_breaker_failure_class;
 mod circuit_breaker_machine;
 mod circuit_breaker_phase;
+pub mod detached;
 mod reset_timeout_backoff;
 mod resolve_circuit_breaker_setting;
 

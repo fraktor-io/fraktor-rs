@@ -21,11 +21,11 @@ use core::future::Future;
 use core::pin::Pin;
 use core::task::{Context, Poll};
 
+use fraktor_actor_kernel_domain::pattern::detached::{PollEnd, RunPhase};
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::PanicPayload;
 
 use super::detached_outcome::DetachedOutcome;
-use super::run_phase::{PollEnd, RunPhase};
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::execution_context::{offer, report_panic, report_panic_of, Detour, Offer, PendingWork};
