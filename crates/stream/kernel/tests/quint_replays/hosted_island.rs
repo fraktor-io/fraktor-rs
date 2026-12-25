@@ -29,7 +29,7 @@ use fraktor_stream_kernel::kernel::{
 };
 use fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase;
 
-use super::step_executor::StepExecutor;
+use super::{drive::drive_until, step_executor::StepExecutor};
 
 const STEPPED: &str = "stream-test.hosted-island";
 
@@ -66,6 +66,14 @@ impl Actor for Reporting {
     let stopped = Actor::post_stop(&mut self.0);
     self.report();
     stopped
+  }
+}
+
+struct Marker;
+
+impl Actor for Marker {
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+    Ok(())
   }
 }
 
@@ -116,6 +124,7 @@ impl HostedIsland {
     let slot = Mutex::new(Some(Reporting(interpreter, Arc::clone(&turn))));
     let props = Props::new(move || slot.lock().unwrap().take().expect("spawned once")).with_dispatcher(STEPPED);
     let actor = system.actor_of(props);
+    StepExecutor::await_runs(&mut system, &[&executor]);
     executor.settle(&mut system);
     Self { system, executor, actor, workers: callbacks, ran, turn }
   }
@@ -155,8 +164,22 @@ impl HostedIsland {
 
   /// Stops the actor before it takes another message.
   pub(crate) fn stop(&mut self) {
+    // `/user` stops the actor in a run of its own. It handles the marker's stop after that one, so
+    // the actor has its stop once the marker has ended.
+    let marker = self.system.actor_of(Props::new(|| Marker));
     self.system.stop(&self.actor);
-    self.executor.settle(&mut self.system);
-    assert!(self.actor.is_terminated(), "the island actor stops");
+    self.system.stop(&marker);
+    assert!(drive_until(&mut self.system, |_| marker.is_terminated()), "the user guardian handled both stops");
+    let stopped = drive_until(&mut self.system, |_| {
+      while self.executor.step() {}
+      self.actor.is_terminated()
+    });
+    assert!(stopped, "the island actor stops");
+  }
+}
+
+impl Drop for HostedIsland {
+  fn drop(&mut self) {
+    StepExecutor::end(&mut self.system, &[&self.executor]);
   }
 }

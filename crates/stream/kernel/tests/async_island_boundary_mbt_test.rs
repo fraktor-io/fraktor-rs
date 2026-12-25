@@ -20,6 +20,7 @@ extern crate fraktor_actor;
 
 mod quint_replays {
   mod boundary_stages;
+  mod drive;
   mod hosted_island;
   mod step_executor;
 
