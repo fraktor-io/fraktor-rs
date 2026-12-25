@@ -1,0 +1,13 @@
+{
+  "spec": "crates/stream/bundle/specs/interface/partition_hub_contract.qnt",
+  "source": "crates/stream/bundle/tests/hub_contract/partition_hub_mt.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-stream",
+  "target": "hub_contract",
+  "test": "hub_contract::partition_hub_mt::a_partition_hub_on_multi_thread_actor_system_differs_from_scheduling_broken_contracts",
+  "job": "quint",
+  "step": "Stream bundle MBT"
+}
