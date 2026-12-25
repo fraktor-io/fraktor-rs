@@ -118,7 +118,6 @@ pub const fn fraktor_actor_kernel::kernel::actor::logging::Warning::marker(&self
 pub const fn fraktor_actor_kernel::kernel::actor::scheduler::AlreadyCancelled::new() -> Self	gap-actor-time
 pub const fn fraktor_actor_kernel::kernel::actor::scheduler::InlineTaskExecutor::new() -> Self	gap-actor-time
 pub const fn fraktor_actor_kernel::kernel::actor::setup::ActorProtocol::as_str(self) -> &'static str	actor-protocol-override
-pub const fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::config(&self) -> Option<&Config>	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::protocol(&self) -> Option<ActorProtocol>	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::with_protocol(mut self, protocol: ActorProtocol) -> Self	actor-protocol-override
 pub const fn fraktor_actor_kernel::kernel::actor::supervision::SupervisionContext::child_kind(&self) -> ActorKind	actor-adapter-supervision
@@ -3051,7 +3050,6 @@ pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::get<T: Setu
 pub fn fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup::with_setup<T: Setup>(mut self, setup: T) -> Self	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::default_execution_context(&self) -> Option<&Arc<dyn TaskExecutor>>	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::new() -> Self	gap-actor-config
-pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::with_config(mut self, config: Config) -> Self	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::with_default_execution_context(mut self, context: Arc<dyn TaskExecutor>) -> Self	gap-actor-config
 pub fn fraktor_actor_kernel::kernel::actor::setup::ClockSetup::clock(&self) -> Arc<dyn Clock>	ask-lifecycle
 pub fn fraktor_actor_kernel::kernel::actor::setup::ClockSetup::new(clock: Arc<dyn Clock>) -> Self	ask-lifecycle
@@ -5487,6 +5485,7 @@ pub fn fraktor_remote_testkit::FakeTimer::pending_count(&self) -> usize	remote-t
 pub fn fraktor_remote_testkit::FakeTransport::take_written_bytes(&mut self) -> Vec<u8>	remote-testkit
 pub fn fraktor_remote_testkit::FakeTransport::written_bytes(&self) -> &[u8]	remote-testkit
 pub fn fraktor_remote_testkit::FakeTransport::written_chunks(&self) -> &[Vec<u8>]	remote-testkit
+pub fn fraktor_stream::MaterializerSettingsConfigExt::from_config(config: &Config) -> Result<Self, StreamError>	stream-stage-error-log
 pub fn fraktor_stream::dsl::Compression::deflate() -> Arc<dyn FlowStage<Mat = NotUsed>>	stream-compression-stage
 pub fn fraktor_stream::dsl::Compression::deflate_with(level: i32, nowrap: bool) -> Arc<dyn FlowStage<Mat = NotUsed>>	stream-compression-stage
 pub fn fraktor_stream::dsl::Compression::deflate_with_auto_flush(level: i32, nowrap: bool, auto_flush: bool) -> Arc<dyn FlowStage<Mat = NotUsed>>	stream-compression-stage
@@ -6157,7 +6156,6 @@ pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage::with_write_bu
 pub fn fraktor_stream_kernel::kernel::io::tls::TlsStage::new(closing: TlsClosing, codec_factory: impl Fn() -> Result<Box<dyn TlsEnginePort>, PortIoError> + Send + Sync + 'static) -> Self	stream-io-tls
 pub fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::label(&self) -> &str	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::new(index: usize, label: impl Into<String>, stopped: bool) -> Self	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::materializer::MaterializerSettings::from_config(config: &Config) -> Result<Self, StreamError>	stream-stage-error-log
 pub fn fraktor_stream_kernel::kernel::materializer::MaterializerSettings::with_stage_errors_default_log_level_str(self, level: &str) -> Result<Self, StreamError>	stream-stage-error-log
 pub fn fraktor_stream_kernel::kernel::materializer::MaterializerState::stream_snapshots(materializer: &StreamMaterializer) -> Vec<StreamSnapshot>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::advance_subscription_timeouts(&self, elapsed_millis: u64)	gap-stream-runtime
@@ -10809,6 +10807,7 @@ pub trait fraktor_remote_port::RemoteFlightRecorderPort	remote-adaptor-std-tcp
 pub trait fraktor_remote_port::RemoteSerializerPort<M>	remote-connection-transfer
 pub trait fraktor_remote_port::RemoteTimerPort	remote-handshake-runtime
 pub trait fraktor_remote_port::RemoteTransportPort	remote-connection-transfer
+pub trait fraktor_stream::MaterializerSettingsConfigExt: Sized	stream-stage-error-log
 pub trait fraktor_stream_kernel::async_time::TimerHandler: Send	gap-stream-runtime
 pub trait fraktor_stream_kernel::kernel::attributes::Attribute: Debug + Send + Sync + 'static	gap-stream-runtime
 pub trait fraktor_stream_kernel::kernel::boundary::Publisher<T>: Send + Sync	gap-stream-runtime

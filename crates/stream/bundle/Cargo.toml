@@ -26,8 +26,14 @@ path = "tests/hub_contract_replays.rs"
 [lints]
 workspace = true
 
+[features]
+default = ["config"]
+# Reads `pekko.stream.*` keys of a parsed configuration.
+config = ["dep:fraktor-config-kernel"]
+
 [dependencies]
 fraktor-actor-kernel = { workspace = true }
+fraktor-config-kernel = { workspace = true, optional = true }
 fraktor-stream-adaptor-deflate = { workspace = true }
 fraktor-stream-adaptor-std = { workspace = true }
 fraktor-stream-adaptor-zstd = { workspace = true }

@@ -20,3 +20,8 @@
 mod tests;
 
 pub mod dsl;
+#[cfg(feature = "config")]
+mod materializer_settings_config_ext;
+
+#[cfg(feature = "config")]
+pub use materializer_settings_config_ext::MaterializerSettingsConfigExt;

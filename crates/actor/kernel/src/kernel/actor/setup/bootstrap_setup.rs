@@ -18,8 +18,6 @@
 
 use core::fmt;
 
-use fraktor_config_kernel::Config;
-
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::actor::setup::{ActorProtocol, Setup};
 use crate::kernel::sync::Arc;
@@ -49,7 +47,6 @@ use crate::kernel::sync::Arc;
 pub struct BootstrapSetup {
   default_execution_context: Option<Arc<dyn TaskExecutor>>,
   protocol: Option<ActorProtocol>,
-  config: Option<Config>,
 }
 
 impl BootstrapSetup {
@@ -79,14 +76,6 @@ impl BootstrapSetup {
     self
   }
 
-  /// Attaches a parsed HOCON/JSON [`Config`] to the actor system (`BootstrapSetup.config`,
-  /// `ActorSystem.scala:154-163`).
-  #[must_use]
-  pub fn with_config(mut self, config: Config) -> Self {
-    self.config = Some(config);
-    self
-  }
-
   /// Returns the execution context of the default dispatcher, if given.
   pub fn default_execution_context(&self) -> Option<&Arc<dyn TaskExecutor>> {
     self.default_execution_context.as_ref()
@@ -97,12 +86,6 @@ impl BootstrapSetup {
   pub const fn protocol(&self) -> Option<ActorProtocol> {
     self.protocol
   }
-
-  /// Returns the attached system [`Config`], if given.
-  #[must_use]
-  pub const fn config(&self) -> Option<&Config> {
-    self.config.as_ref()
-  }
 }
 
 impl fmt::Debug for BootstrapSetup {
@@ -110,7 +93,6 @@ impl fmt::Debug for BootstrapSetup {
     f.debug_struct("BootstrapSetup")
       .field("default_execution_context", &self.default_execution_context.is_some())
       .field("protocol", &self.protocol)
-      .field("config", &self.config.is_some())
       .finish()
   }
 }
