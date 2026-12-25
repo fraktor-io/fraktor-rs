@@ -8,6 +8,6 @@
   "package": "fraktor-persistence-typed",
   "target": "effector",
   "job": "quint",
-  "step": "Persistence typed four-phase MBT",
+  "step": "Persistence typed effector MBT",
   "test": "four_phase_mbt_test::four_phase_rejects_broken_traces"
 }
