@@ -65,8 +65,8 @@ const MUTANTS: &[Mutant<'_>] = &[
     name: "AttributedFlowIsFusedMutant",
     run: "dispatcherFlowTest",
     edits: &[(
-      "island' = island.put(stages.size(), if (attributed) fresh else 0),",
-      "island' = island.put(stages.size(), 0),",
+      "slots' = putSlot(slots, stageCount, if (attributed) fresh else 0),",
+      "slots' = putSlot(slots, stageCount, 0),",
     )],
     violates: ("inv_attribute_makes_an_island", "materialize"),
     diverges: "dispatcherFlowTest step 4 Materialize.actors: expected 1, got 2",
@@ -74,7 +74,7 @@ const MUTANTS: &[Mutant<'_>] = &[
   Mutant {
     name: "SealTakesNestedIslandsMutant",
     run: "nestedIslandTest",
-    edits: &[("if (island.get(i) == 0) fresh else island.get(i)", "fresh")],
+    edits: &[("if (v == 0) f else v", "if (v >= 0) f else v")],
     violates: ("inv_attribute_makes_an_island", "materialize"),
     diverges: "nestedIslandTest step 5 Materialize.actors: expected 2, got 3",
   },
@@ -92,21 +92,21 @@ const MUTANTS: &[Mutant<'_>] = &[
   Mutant {
     name: "FailedVisitRunsIslandsMutant",
     run: "failingFactoryTest",
-    edits: &[("hosts' = if (runs) islands else Set(),", "hosts' = if (not(closes)) islands else Set(),")],
+    edits: &[("hosts' = if (runs) nextHosts else [],", "hosts' = if (not(closes)) nextHosts else [],")],
     violates: ("inv_failure_runs_nothing", "materialize"),
-    diverges: "failingFactoryTest step 4 Materialize.hosts: expected [[0,2,3],[1]], got []",
+    diverges: "failingFactoryTest step 4 Materialize.hosts: expected [0,1,0,0], got []",
   },
   Mutant {
     name: "ShutdownDuringVisitIsMissedMutant",
     run: "shutdownDuringVisitTest",
     edits: &[("val runs = not(shut) and fault == \"None\"", "val runs = not(shut) and fault != \"Fails\"")],
     violates: ("inv_shutdown_ends_all", "materialize"),
-    diverges: "shutdownDuringVisitTest step 3 Materialize.hosts: expected [[0,1,2]], got []",
+    diverges: "shutdownDuringVisitTest step 3 Materialize.hosts: expected [0,0,0], got []",
   },
   Mutant {
     name: "ElementSkipsTheSinkMutant",
     run: "asyncFlowTest",
-    edits: &[("path' = route,", "path' = route.slice(0, route.length() - 1),")],
+    edits: &[("path' = routeOf(stageCount),", "path' = routeOf(stageCount - 1),")],
     violates: ("inv_element_passes_every_stage", "emit"),
     diverges: "asyncFlowTest step 4 Emit.path: expected [0,1], got [0,1,2]",
   },
@@ -141,7 +141,7 @@ impl Value {
 struct Observation {
   outcome: String,
   made: i64,
-  hosts: BTreeSet<BTreeSet<i64>>,
+  hosts: Vec<i64>,
   actors: i64,
   value: Value,
   received: i64,
@@ -432,7 +432,9 @@ impl World {
   }
 
   fn observe(&self) -> Observation {
-    let hosts = self.streams.iter().filter(|stream| !self.before.contains(stream.path())).map(hosted_stages).collect();
+    let groups: Vec<BTreeSet<i64>> =
+      self.streams.iter().filter(|stream| !self.before.contains(stream.path())).map(hosted_stages).collect();
+    let hosts = canonical_hosts(groups);
     let report = self.report.lock().unwrap();
     Observation {
       outcome: self.outcome.into(),
@@ -461,6 +463,22 @@ fn hosted_stages(stream: &StreamSnapshot) -> BTreeSet<i64> {
     | InterpreterSnapshot::Uninitialized { .. } => panic!("the stream runs"),
   });
   running.filter_map(|label| label.strip_prefix(LABEL)?.parse().ok()).collect()
+}
+
+/// Maps each stage `0..stage_count-1` to the smallest stage index sharing its island actor.
+fn canonical_hosts(groups: Vec<BTreeSet<i64>>) -> Vec<i64> {
+  let stage_count: usize = groups.iter().map(BTreeSet::len).sum();
+  let mut hosts = vec![-1_i64; stage_count];
+  for group in groups {
+    let leader = *group.first().expect("an island actor runs at least one stage");
+    for stage in group {
+      let index = usize::try_from(stage).expect("non-negative stage index");
+      assert_eq!(hosts[index], -1, "stage {stage} hosted by more than one actor");
+      hosts[index] = leader;
+    }
+  }
+  assert!(hosts.iter().all(|&leader| leader >= 0), "every stage has a host");
+  hosts
 }
 
 struct IslandDriver {
