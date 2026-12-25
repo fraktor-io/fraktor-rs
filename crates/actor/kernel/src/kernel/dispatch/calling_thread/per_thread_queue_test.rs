@@ -228,7 +228,7 @@ fn a_message_sent_before_the_start_arrives_when_another_thread_handles_create() 
 
   let (early, sender) = (actor.clone(), system.dead_letters());
   thread::spawn(move || early.tell("early", sender)).join().expect("the message waits for the start");
-  let failed = mailbox.build_unstarted_queue(|_| panic!("the queue takes the message"), || {});
+  let failed = mailbox.build_unstarted_queue(|_| panic!("the queue takes the message"), || {}, |_| {});
   assert!(failed.is_none(), "the queue is built");
   assert!(mailbox.point(), "this thread starts the actor");
 

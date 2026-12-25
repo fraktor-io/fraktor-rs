@@ -87,6 +87,19 @@ mod tests;
 /// `CallingThreadDispatcher` runs the actor under its per-actor lock. A custom
 /// queue may send any message, including a stop or a watch, to its own actor
 /// from every method, including during that move.
+///
+/// # Re-entrancy Contract for Custom Implementations
+///
+/// `Mailbox::close` calls [`drain`](Self::drain) immediately without waiting
+/// for concurrent or in-progress senders (matching Apache Pekko v2.0.0
+/// `Mailbox.scala:106`, `:354-368`). Consequently, a custom `MessageQueue`
+/// **must not** hold a non-reentrant lock (such as a `Mutex` or `LockCell`)
+/// across any callback into the actor system — for example, stopping its own
+/// actor on `CallingThreadDispatcher`, sending messages, or invoking user hooks
+/// that can synchronously trigger `Mailbox::close` and re-enter
+/// [`drain`](Self::drain) (or any other queue method) on the same thread.
+/// Release internal queue locks before invoking external callbacks, or use a
+/// re-entrant synchronization discipline.
 pub trait MessageQueue: Send + Sync {
   /// Gives `envelope` its place before it is queued. The default gives every
   /// envelope the same priority, for a queue that keeps arrival order.
@@ -198,6 +211,13 @@ pub trait MessageQueue: Send + Sync {
   /// later. Ask [`closes_on_drain`](Self::closes_on_drain) before you empty
   /// a queue that is to be used again, or give the queue of a stopped actor
   /// to another one.
+  ///
+  /// Because `Mailbox::close` calls `drain` immediately without waiting for
+  /// senders (`Mailbox.scala:106`, `:354-368`), `drain` may be re-entered
+  /// synchronously on the same thread if another queue method calls back into
+  /// the actor system (e.g., stopping its own actor on
+  /// `CallingThreadDispatcher`). Implementations must not hold a non-reentrant
+  /// lock across such callbacks.
   fn drain(&self) -> Vec<Envelope>;
 
   /// Returns whether [`drain`](Self::drain) also closes the queue for good:

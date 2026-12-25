@@ -258,26 +258,36 @@ impl UnstartedQueue {
     mailbox_is_closed: &impl Fn() -> bool,
     mailbox_is_drained: &impl Fn() -> bool,
     put: &impl Fn(&dyn MessageQueue, ClassifiedEnvelope) -> Result<(), Envelope>,
-    refusals: &mut Vec<Envelope>,
+    outcomes: &mut MoveOutcomes,
   ) {
     if !self.shares_real && (self.closed.load(Ordering::SeqCst) || mailbox_is_closed()) {
-      refusals.push(envelope);
+      outcomes.refusals.push(envelope);
       return;
     }
-    let Ok(classified) = catch_unwind(|| real.classify(envelope)) else {
-      return;
+    let classified = match catch_unwind(|| real.classify(envelope)) {
+      | Ok(classified) => classified,
+      | Err(payload) => {
+        // Matches Pekko's `UnstartedCell.replaceWith` calling
+        // `cell.sendMessage` (`RepointableActorRef.scala:242-246`), which
+        // catches non-fatal send exceptions via `handleException`
+        // (`actor/dungeon/Dispatch.scala:136-148,172-179`) without aborting
+        // the remaining startup move; surface the caught payload outside
+        // `move_lock`.
+        outcomes.classify_panics.push(payload);
+        return;
+      },
     };
     match put(real.as_ref(), classified) {
       | Ok(()) => {
         if !self.shares_real && !real.closes_on_drain() {
           fence(Ordering::SeqCst);
           if mailbox_is_drained() {
-            refusals.extend(real.drain());
+            outcomes.refusals.extend(real.drain());
             real.wake_waiting_senders();
           }
         }
       },
-      | Err(rejected) => refusals.push(rejected),
+      | Err(rejected) => outcomes.refusals.push(rejected),
     }
   }
 
@@ -286,6 +296,12 @@ impl UnstartedQueue {
   /// `RepointableActorRef.scala:211-250`). Does nothing once the real queue
   /// has taken over.
   ///
+  /// Calls `refused` outside `move_lock` for each envelope rejected or closed,
+  /// and calls `classify_failed` outside `move_lock` for each panic caught
+  /// from `MessageQueue::classify` during the move
+  /// (`RepointableActorRef.scala:242-246`,
+  /// `actor/dungeon/Dispatch.scala:136-148,172-179`).
+  ///
   /// Returns what the factory threw, for the actor's `Create` to raise.
   pub(crate) fn build_and_move(
     &self,
@@ -293,18 +309,20 @@ impl UnstartedQueue {
     mailbox_is_drained: impl Fn() -> bool,
     put: impl Fn(&dyn MessageQueue, ClassifiedEnvelope) -> Result<(), Envelope>,
     mut refused: impl FnMut(Envelope),
+    mut classify_failed: impl FnMut(PanicPayload),
   ) -> Option<PanicPayload> {
     if self.has_real() {
       return None;
     }
     let (real, failure) = self.build();
-    let mut refusals = Vec::new();
+    let mut outcomes = MoveOutcomes::default();
     if self.can_block {
-      self.move_blocking(&real, &mailbox_is_closed, &mailbox_is_drained, &put, &mut refusals);
+      self.move_blocking(&real, &mailbox_is_closed, &mailbox_is_drained, &put, &mut outcomes);
     } else {
-      self.move_non_blocking(&real, &mailbox_is_closed, &mailbox_is_drained, &put, &mut refusals);
+      self.move_non_blocking(&real, &mailbox_is_closed, &mailbox_is_drained, &put, &mut outcomes);
     }
-    refusals.into_iter().for_each(&mut refused);
+    outcomes.refusals.into_iter().for_each(&mut refused);
+    outcomes.classify_panics.into_iter().for_each(&mut classify_failed);
     failure
   }
 
@@ -314,30 +332,30 @@ impl UnstartedQueue {
     mailbox_is_closed: &impl Fn() -> bool,
     mailbox_is_drained: &impl Fn() -> bool,
     put: &impl Fn(&dyn MessageQueue, ClassifiedEnvelope) -> Result<(), Envelope>,
-    refusals: &mut Vec<Envelope>,
+    outcomes: &mut MoveOutcomes,
   ) {
     let _entered = self.move_lock.enter();
     drop(self.real.set(Box::new(Arc::clone(real))));
     fence(Ordering::SeqCst);
-    let mut guard = MoveFinishGuard { queue: self, mailbox_is_closed, refusals, non_blocking: false, completed: false };
+    let mut guard = MoveFinishGuard { queue: self, mailbox_is_closed, outcomes, non_blocking: false, completed: false };
     loop {
       if !self.shares_real && (self.closed.load(Ordering::SeqCst) || mailbox_is_closed()) {
         self.closed.store(true, Ordering::Release);
-        guard.refusals.extend(self.buffer.drain());
+        guard.outcomes.refusals.extend(self.buffer.drain());
         guard.completed = true;
         break;
       }
       let Some(envelope) = self.buffer.dequeue() else {
         if !self.shares_real && (self.closed.load(Ordering::SeqCst) || mailbox_is_closed()) {
           self.closed.store(true, Ordering::Release);
-          guard.refusals.extend(self.buffer.drain());
+          guard.outcomes.refusals.extend(self.buffer.drain());
         } else {
           self.settled.store(true, Ordering::Release);
         }
         guard.completed = true;
         break;
       };
-      self.move_one(real, envelope, mailbox_is_closed, mailbox_is_drained, put, guard.refusals);
+      self.move_one(real, envelope, mailbox_is_closed, mailbox_is_drained, put, guard.outcomes);
     }
   }
 
@@ -347,16 +365,16 @@ impl UnstartedQueue {
     mailbox_is_closed: &impl Fn() -> bool,
     mailbox_is_drained: &impl Fn() -> bool,
     put: &impl Fn(&dyn MessageQueue, ClassifiedEnvelope) -> Result<(), Envelope>,
-    refusals: &mut Vec<Envelope>,
+    outcomes: &mut MoveOutcomes,
   ) {
     drop(self.real.set(Box::new(Arc::clone(real))));
     self.moving.store(true, Ordering::SeqCst);
     fence(Ordering::SeqCst);
     let mut batch = VecDeque::from(self.buffer.drain());
-    let mut guard = MoveFinishGuard { queue: self, mailbox_is_closed, refusals, non_blocking: true, completed: false };
+    let mut guard = MoveFinishGuard { queue: self, mailbox_is_closed, outcomes, non_blocking: true, completed: false };
     loop {
       while let Some(envelope) = batch.pop_front() {
-        self.move_one(real, envelope, mailbox_is_closed, mailbox_is_drained, put, guard.refusals);
+        self.move_one(real, envelope, mailbox_is_closed, mailbox_is_drained, put, guard.outcomes);
       }
       let closed_before = !self.shares_real && (self.closed.load(Ordering::SeqCst) || mailbox_is_closed());
       let (next_batch, closed_late) = self.late.with(|late| {
@@ -375,7 +393,7 @@ impl UnstartedQueue {
         }
         (mem::take(late), VecDeque::new())
       });
-      guard.refusals.extend(closed_late);
+      guard.outcomes.refusals.extend(closed_late);
       batch = next_batch;
       if batch.is_empty() {
         break;
@@ -478,13 +496,21 @@ impl MessageQueue for UnstartedQueue {
   }
 }
 
+/// Deferred side effects collected while migrating an [`UnstartedQueue`] so
+/// they run outside `move_lock`.
+#[derive(Default)]
+struct MoveOutcomes {
+  refusals: Vec<Envelope>,
+  classify_panics: Vec<PanicPayload>,
+}
+
 /// Completes settling or closing an [`UnstartedQueue`] if `put` unwinds during
 /// a move, matching Pekko's `UnstartedCell.replaceWith` `finally` swap
 /// (`RepointableActorRef.scala:247-249`).
 struct MoveFinishGuard<'a, F: Fn() -> bool> {
   queue: &'a UnstartedQueue,
   mailbox_is_closed: &'a F,
-  refusals: &'a mut Vec<Envelope>,
+  outcomes: &'a mut MoveOutcomes,
   non_blocking: bool,
   completed: bool,
 }
@@ -494,7 +520,7 @@ impl<F: Fn() -> bool> Drop for MoveFinishGuard<'_, F> {
     if self.completed {
       return;
     }
-    self.refusals.extend(self.queue.buffer.drain());
+    self.outcomes.refusals.extend(self.queue.buffer.drain());
     let closed = !self.queue.shares_real && (self.queue.closed.load(Ordering::SeqCst) || (self.mailbox_is_closed)());
     if self.non_blocking {
       let drained_late = self.queue.late.with(|late| {
@@ -507,7 +533,7 @@ impl<F: Fn() -> bool> Drop for MoveFinishGuard<'_, F> {
         self.queue.moving.store(false, Ordering::Release);
         drained
       });
-      self.refusals.extend(drained_late);
+      self.outcomes.refusals.extend(drained_late);
     } else if closed {
       self.queue.closed.store(true, Ordering::Release);
     } else {

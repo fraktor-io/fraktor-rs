@@ -304,6 +304,7 @@ impl<C: MailboxCell> Mailbox<C> {
     &self,
     mut refused: impl FnMut(Envelope),
     mut rejected: impl FnMut(),
+    classify_failed: impl FnMut(PanicPayload),
   ) -> Option<PanicPayload> {
     let moved = Cell::new(0_usize);
     let put = |real: &dyn MessageQueue, classified: ClassifiedEnvelope| {
@@ -319,6 +320,7 @@ impl<C: MailboxCell> Mailbox<C> {
       || self.final_drain.has_run(),
       put,
       &mut refused,
+      classify_failed,
     );
     if let Some(team) = &self.team {
       team.take_late().into_iter().for_each(&mut refused);

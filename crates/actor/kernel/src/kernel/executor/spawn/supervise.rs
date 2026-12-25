@@ -146,7 +146,13 @@ impl SharedTables {
       let (own, message, sender) = envelope.into_parts();
       self.route_undeliverable(message, sender, own.unwrap_or_else(|| child.clone()));
     };
-    let build = || mailbox.build_unstarted_queue(refused, || child.report_unless(false, mailbox));
+    let build = || {
+      mailbox.build_unstarted_queue(
+        refused,
+        || child.report_unless(false, mailbox),
+        |payload| self.report_failed_send_payload(child, payload),
+      )
+    };
     if let Some(failure) = mailbox.refuse_late_on_unwind(child, build) {
       Self::hold_creation_failure(mailbox, Some(failure));
       if let Some(pool) = pool {
