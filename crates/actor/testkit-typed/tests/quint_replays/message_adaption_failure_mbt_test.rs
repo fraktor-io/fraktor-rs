@@ -27,14 +27,18 @@ use std::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc, Mutex,
   },
+  time::Duration,
 };
 
+use fraktor_actor::adaptor::std_dispatcher_prerequisites;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef as ClassicActorRef,
+    setup::ActorSystemSetup,
     supervision::{ActorError, Directive, SupervisorStrategy},
     Actor, ActorContext as ClassicActorContext, Props as ClassicProps,
   },
+  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   message::Message,
 };
 use fraktor_actor_typed::{
@@ -48,14 +52,17 @@ use fraktor_actor_typed::{
 };
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
-use fraktor_testkit_typed::TestException;
+use fraktor_testkit_typed::{TestException, TestKitSettings};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
 };
 use serde::{Deserialize, Serialize};
 
-use crate::walks::{Divergence, Recorder, Walks, SAMPLES, SEED};
+use crate::{
+  walks::{Divergence, Recorder, Walks, SAMPLES, SEED},
+  worker_pool::WorkerPool,
+};
 
 const SPEC: &str = "../typed/specs/interface/message_adaption_failure_contract.qnt";
 const STEPS: usize = 6;
@@ -412,6 +419,242 @@ fn message_adaption_failure_rejects_each_mutant() {
   );
 
   let wrong_type_signals = replay("initWrongTypeSignalsAdaptionFailure").divergences;
+  let allowed_wrong_type = to_set(&[
+    ("failWrongType", &["signals"]),
+    ("failWrongType", &["signals", "status"]),
+    ("failWrongType", &["handled", "signals", "status"]),
+  ]);
+  assert!(!wrong_type_signals.is_empty(), "initWrongTypeSignalsAdaptionFailure must diverge on failWrongType");
+  assert!(
+    wrong_type_signals.is_subset(&allowed_wrong_type),
+    "initWrongTypeSignalsAdaptionFailure diverged outside expected (action, fields): {wrong_type_signals:?}"
+  );
+}
+
+fn dilated(millis: u64) -> Duration {
+  TestKitSettings::new().dilated(Duration::from_millis(millis))
+}
+
+/// A worker-driven multi-thread harness backed by `ThreadPoolExecutorFactory`
+/// that observes completion autonomously without calling `run_until_idle()` or
+/// `run_one()`.
+struct ThreadedHarness {
+  pool: WorkerPool,
+  spec: FraktorSpec,
+  shared: Arc<Shared>,
+}
+
+impl ThreadedHarness {
+  fn new() -> Self {
+    let pool = WorkerPool::new_open(WorkerPool::thread_pool_factory());
+    let dispatchers = Dispatchers::with_defaults()
+      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5))
+      .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5));
+    let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+    let spec = FraktorSpec::with_setup("MessageAdaptionFailureThreadsMbt", setup);
+    assert!(pool.wait_idle(dilated(10_000)), "worker threads settle after start");
+    Self { pool, spec, shared: Arc::new(Shared::default()) }
+  }
+
+  fn spawn(&mut self, origin: Origin, mode: Mode) {
+    match origin {
+      | Origin::Anonymous | Origin::Named => {
+        let shared = Arc::clone(&self.shared);
+        let parent =
+          self.spec.system_mut().actor_of(ClassicProps::new(move || ClassicParent { shared: Arc::clone(&shared) }));
+        parent.tell(Spawn { named: matches!(origin, Origin::Named), mode }, parent.no_sender());
+      },
+      | Origin::FromTyped => {
+        let parent =
+          self.spec.system_mut().spawn_anonymous(typed_parent(Arc::clone(&self.shared), mode), &Props::empty());
+        parent.tell(());
+      },
+    }
+  }
+
+  fn wait_idle(&self) -> Result {
+    if !self.pool.wait_idle(dilated(10_000)) {
+      return Err(io::Error::other("worker threads did not settle").into());
+    }
+    Ok(())
+  }
+
+  fn observe(&self) -> Observed {
+    let child = self.shared.child.lock().unwrap().clone().and_then(|child| child.to_classic());
+    let status = match child {
+      | None => "absent",
+      | Some(child) if child.is_terminated() => "stopped",
+      | Some(_) => "running",
+    };
+    Observed {
+      consulted: self.shared.consulted.load(Ordering::SeqCst),
+      handled: self.shared.handled.lock().unwrap().clone(),
+      signals: self.shared.signals.lock().unwrap().clone(),
+      starts: i64::try_from(self.shared.starts.load(Ordering::SeqCst)).expect("starts fits in i64"),
+      status: status.to_owned(),
+    }
+  }
+}
+
+impl Drop for ThreadedHarness {
+  fn drop(&mut self) {
+    self.pool.open();
+    self.spec.terminate();
+  }
+}
+
+#[derive(Default)]
+struct ThreadedMessageAdaptionDriver(Option<ThreadedHarness>);
+
+impl ReplayDriver for ThreadedMessageAdaptionDriver {
+  type State = Observed;
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
+    if action.starts_with("init") {
+      self.0 = None;
+      self.0 = Some(ThreadedHarness::new());
+      return Ok(());
+    }
+    let run = self.0.as_mut().ok_or_else(|| io::Error::other("a walk starts with an init action"))?;
+    match action {
+      | "spawnAnonymousDefault" => run.spawn(Origin::Anonymous, Mode::Default),
+      | "spawnNamedDefault" => run.spawn(Origin::Named, Mode::Default),
+      | "spawnFromTypedDefault" => run.spawn(Origin::FromTyped, Mode::Default),
+      | "spawnNamedHandles" => run.spawn(Origin::Named, Mode::Handles),
+      | "spawnAnonymousReenters" => run.spawn(Origin::Anonymous, Mode::Reenters),
+      | "spawnNamedReenters" => run.spawn(Origin::Named, Mode::Reenters),
+      | "tellAdapted" => run.shared.adapter().tell(1),
+      | "failAdapter" => run.shared.adapter().tell(0),
+      | "failWrongType" => {
+        let classic = run.shared.child().to_classic().expect("the child runs in a kernel system");
+        classic.to_typed::<u32>().tell(7);
+      },
+      | "failThenTell" => {
+        // Gate worker threads while queueing both messages so the adapted
+        // message is already queued behind the failing one before the worker
+        // processes the failure.
+        run.pool.close();
+        let adapter = run.shared.adapter();
+        adapter.tell(0);
+        adapter.tell(1);
+        run.pool.open();
+      },
+      | "failThroughDroppedRef" => {
+        run.pool.close();
+        let adapter = run.shared.adapter();
+        adapter.tell(0);
+        drop(adapter);
+        run.pool.open();
+      },
+      | other => return Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
+    }
+    run.wait_idle()
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ThreadedMessageAdaptionDriver {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
+}
+
+impl State<ThreadedMessageAdaptionDriver> for Observed {
+  fn from_driver(driver: &ThreadedMessageAdaptionDriver) -> Result<Self> {
+    let run = driver.0.as_ref().ok_or_else(|| io::Error::other("a walk starts with an init action"))?;
+    Ok(run.observe())
+  }
+}
+
+fn replay_on_threads(init: &str) -> Walks {
+  let (recorder, walks) = Recorder::over(ThreadedMessageAdaptionDriver::default());
+  let gen_config = RunConfig {
+    spec: SPEC.to_string(),
+    main: None,
+    init: Some(init.to_owned()),
+    step: None,
+    max_samples: Some(SAMPLES),
+    max_steps: Some(STEPS),
+    seed: SEED.to_owned(),
+  };
+  let outcome = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(
+      env!("CARGO_MANIFEST_DIR"),
+      &(Config { test_name: format!("message_adaption_failure_threads {init}"), gen_config }),
+      recorder,
+    )
+  } else {
+    run_test(recorder, Config { test_name: format!("message_adaption_failure_threads {init}"), gen_config })
+  };
+  walks.finish(outcome)
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn message_adaption_failure_matches_quint_spec_on_threads() {
+  let walks = replay_on_threads("init");
+  assert!(walks.divergences.is_empty(), "the threaded adapter diverges at {:?}", walks.divergences);
+  let expected = [
+    "failAdapter",
+    "failThenTell",
+    "failThroughDroppedRef",
+    "failWrongType",
+    "init",
+    "spawnAnonymousDefault",
+    "spawnAnonymousReenters",
+    "spawnFromTypedDefault",
+    "spawnNamedDefault",
+    "spawnNamedHandles",
+    "spawnNamedReenters",
+    "tellAdapted",
+  ];
+  assert_eq!(walks.actions, expected.map(str::to_owned).into(), "the threaded walks take every action");
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn message_adaption_failure_rejects_each_mutant_on_threads() {
+  type Way = (&'static str, &'static [&'static str]);
+  let to_set = |ways: &[Way]| -> BTreeSet<Divergence> {
+    ways.iter().map(|(a, fs)| ((*a).to_owned(), fs.iter().map(|f| (*f).to_owned()).collect())).collect()
+  };
+
+  let named_fails = replay_on_threads("initNamedFailsToParent").divergences;
+  let allowed_named = to_set(&[
+    ("failAdapter", &["consulted"]),
+    ("failWrongType", &["consulted"]),
+    ("failThenTell", &["consulted"]),
+    ("failThroughDroppedRef", &["consulted"]),
+  ]);
+  assert!(!named_fails.is_empty(), "initNamedFailsToParent must diverge on consulted");
+  assert!(
+    named_fails.is_subset(&allowed_named),
+    "initNamedFailsToParent diverged outside expected (action, fields): {named_fails:?}"
+  );
+
+  let skips_behavior = replay_on_threads("initFailureSkipsBehavior").divergences;
+  let allowed_skips =
+    to_set(&[("failAdapter", &["signals"]), ("failThenTell", &["signals"]), ("failThroughDroppedRef", &["signals"])]);
+  assert!(!skips_behavior.is_empty(), "initFailureSkipsBehavior must diverge on signals");
+  assert!(
+    skips_behavior.is_subset(&allowed_skips),
+    "initFailureSkipsBehavior diverged outside expected (action, fields): {skips_behavior:?}"
+  );
+
+  let handles_behind = replay_on_threads("initHandlesBehindStopped").divergences;
+  assert_eq!(
+    handles_behind,
+    to_set(&[("failThenTell", &["handled"])]),
+    "initHandlesBehindStopped must diverge on failThenTell handled"
+  );
+
+  let wrong_type_signals = replay_on_threads("initWrongTypeSignalsAdaptionFailure").divergences;
   let allowed_wrong_type = to_set(&[
     ("failWrongType", &["signals"]),
     ("failWrongType", &["signals", "status"]),

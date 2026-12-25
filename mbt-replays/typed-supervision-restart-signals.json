@@ -1,0 +1,21 @@
+{
+  "spec": "crates/actor/typed/specs/interface/typed_supervision_contract.qnt",
+  "source": "crates/actor/testkit-typed/tests/typed_supervision_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit-typed",
+  "target": "typed_supervision_mbt_test",
+  "job": "quint",
+  "step": "Typed actor MBT",
+  "role": "positive",
+  "negative_controls": [
+    "typed-supervision-restart-signals-early-delivery",
+    "typed-supervision-restart-signals-unexpected-ignored"
+  ],
+  "test": "typed_supervision_restart_signals_matches_quint",
+  "target_files": [
+    "crates/actor/typed/src/internal/supervision/restart_supervisor.rs",
+    "crates/actor/typed/src/internal/supervision/stashed_input.rs"
+  ]
+}
