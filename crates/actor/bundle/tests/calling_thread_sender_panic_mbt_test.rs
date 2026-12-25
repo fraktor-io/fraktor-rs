@@ -208,6 +208,8 @@ impl ReplayDriver for SenderPanicDriver {
       | "panicFromSystemActor" | "mutantSystemRunPanicLeavesSystemOpen" => {
         bench.forwarder.tell(Order::Panic, bench.forwarder.no_sender());
         let driven = panic::catch_unwind(AssertUnwindSafe(|| bench.system.run_until_idle()));
+        // The panic ends the run, and the guardians still have the end of the system to do.
+        bench.system.run_until_idle();
         bench.panic_reached_sender = driven.is_err();
         bench.last_sender = SentBy::SystemActor;
       },
