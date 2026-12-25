@@ -26,7 +26,6 @@ use fraktor_remote_adaptor_std::{
   tcp::{StdTcpConnection, StdTcpListener, TcpBindConfig, TcpTransportError},
   RecordingFlightRecorder, StdRemoteClock, StdRemoteTimer, TracingFlightRecorder,
 };
-use fraktor_remote_kernel::kernel::framing::TcpFramingDecoder;
 use fraktor_remote_port::{
   FrameSinkPort, RemoteClockPort, RemoteFlightRecorderPort, RemoteTimerPort, RemoteTransportPort, TimerKey,
 };
@@ -34,6 +33,10 @@ use serde_json::Value;
 use tracing_core::dispatcher::{self, Dispatch};
 use tracing_core::span::{Attributes, Id, Record};
 use tracing_core::{Event, Interest, Metadata, Subscriber};
+
+mod test_frame_decoder;
+
+use test_frame_decoder::TestFrameDecoder;
 
 #[derive(Default)]
 struct RecordSink(Vec<(u8, usize)>);
@@ -125,8 +128,7 @@ fn run_loopback(
   let mut srv = listener.accept().expect("accept");
   srv.set_read_timeout(Some(dilated(Duration::from_secs(5)))).expect("timeout");
   let mut sink = RecordSink::default();
-  let mut decoder =
-    TcpFramingDecoder::from_raw_parts(cfg.accepted_magic(), cfg.max_frame_size(), cfg.max_large_frame_size());
+  let mut decoder = TestFrameDecoder::new(cfg.accepted_magic(), cfg.max_frame_size(), cfg.max_large_frame_size());
   if cancel {
     srv.close();
   }
@@ -256,8 +258,7 @@ fn adaptor_edge_cases_and_reentrancy() {
   let mut srv = l.accept().expect("accept");
   srv.set_read_timeout(Some(dilated(Duration::from_secs(5)))).expect("timeout");
   let mut sink = RecordSink::default();
-  let mut decoder =
-    TcpFramingDecoder::from_raw_parts(cfg.accepted_magic(), cfg.max_frame_size(), cfg.max_large_frame_size());
+  let mut decoder = TestFrameDecoder::new(cfg.accepted_magic(), cfg.max_frame_size(), cfg.max_large_frame_size());
   assert_eq!(srv.read_frames_into(&mut decoder, &mut sink), Err(TcpTransportError::InvalidMagic));
   assert_eq!(srv.read_frames_into(&mut decoder, &mut sink), Err(TcpTransportError::Closed));
   l.close(&rec);

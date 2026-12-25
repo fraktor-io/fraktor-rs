@@ -28,7 +28,7 @@ pub async fn fraktor_remote::TokioRemoteBundle::bind(config: &TokioBindConfig, r
 pub async fn fraktor_remote::TokioRemoteBundle::connect(addr: SocketAddr, config: &TokioBindConfig) -> Result<TokioTcpConnection, TokioTransportError>	remote-bundle
 pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection::connect(addr: SocketAddr, config: &TokioBindConfig) -> Result<Self, TokioTransportError>	remote-adaptor-tokio-tcp
 pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection::flush_outbound(&mut self) -> Result<(), TokioTransportError>	remote-adaptor-tokio-tcp
-pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection::read_frames_into(&mut self, sink: &mut impl FrameSinkPort) -> Result<usize, TokioTransportError>	remote-adaptor-tokio-tcp
+pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection::read_frames_into(&mut self, decoder: &mut impl FrameDecoderPort, sink: &mut impl FrameSinkPort) -> Result<usize, TokioTransportError>	remote-adaptor-tokio-tcp
 pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection::shutdown_write(&mut self) -> Result<(), TokioTransportError>	remote-adaptor-tokio-tcp
 pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::accept(&self) -> Result<TokioTcpConnection, TokioTransportError>	remote-adaptor-tokio-tcp
 pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::bind(config: &TokioBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<Self, TokioTransportError>	remote-adaptor-tokio-tcp
@@ -757,14 +757,19 @@ pub const fn fraktor_persistence_typed::signal::SnapshotMetadata::new(persistenc
 pub const fn fraktor_remote_adaptor_std::TracingFlightRecorder::new() -> Self	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::TransportKind::as_str(self) -> &'static str	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::TransportKind::is_tls(self) -> bool	remote-adaptor-std-tcp
+pub const fn fraktor_remote_adaptor_std::tcp::StdTcpConnection::config(&self) -> &TcpBindConfig	stored-value
 pub const fn fraktor_remote_adaptor_std::tcp::StdTcpListener::bind_port(&self) -> u16	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::tcp::StdTcpListener::canonical_port(&self) -> u16	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::tcp::StdTcpListener::local_addr(&self) -> SocketAddr	remote-adaptor-std-tcp
+pub const fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::max_frame_size(&self) -> usize	stored-value
+pub const fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::max_large_frame_size(&self) -> usize	stored-value
 pub const fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::requires_non_tls_warning(&self) -> bool	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::transport(&self) -> TransportKind	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::with_bind_port(mut self, port: u16) -> Self	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::with_frame_limits(mut self, max_frame_size: usize, max_large_frame_size: usize) -> Self	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::with_transport(mut self, transport: TransportKind) -> Self	remote-adaptor-std-tcp
+pub const fn fraktor_remote_adaptor_tokio::TokioBindConfig::max_frame_size(&self) -> usize	stored-value
+pub const fn fraktor_remote_adaptor_tokio::TokioBindConfig::max_large_frame_size(&self) -> usize	stored-value
 pub const fn fraktor_remote_adaptor_tokio::TokioBindConfig::requires_non_tls_warning(&self) -> bool	remote-adaptor-tokio-tcp
 pub const fn fraktor_remote_adaptor_tokio::TokioBindConfig::transport(&self) -> TokioTransportKind	remote-adaptor-tokio-tcp
 pub const fn fraktor_remote_adaptor_tokio::TokioBindConfig::with_bind_port(mut self, port: u16) -> Self	remote-adaptor-tokio-tcp
@@ -772,6 +777,7 @@ pub const fn fraktor_remote_adaptor_tokio::TokioBindConfig::with_frame_limits(mu
 pub const fn fraktor_remote_adaptor_tokio::TokioBindConfig::with_transport(mut self, transport: TokioTransportKind) -> Self	remote-adaptor-tokio-tcp
 pub const fn fraktor_remote_adaptor_tokio::TokioTransportKind::as_str(self) -> &'static str	remote-adaptor-tokio-tcp
 pub const fn fraktor_remote_adaptor_tokio::TokioTransportKind::is_tls(self) -> bool	remote-adaptor-tokio-tcp
+pub const fn fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection::config(&self) -> &TokioBindConfig	stored-value
 pub const fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::bind_port(&self) -> u16	remote-adaptor-tokio-tcp
 pub const fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::canonical_port(&self) -> u16	remote-adaptor-tokio-tcp
 pub const fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::local_addr(&self) -> SocketAddr	remote-adaptor-tokio-tcp
@@ -805,11 +811,20 @@ pub const fn fraktor_remote_kernel::kernel::association::HandshakeCompletion::tr
 pub const fn fraktor_remote_kernel::kernel::association::OutboundDispatch::association_id(&self) -> u32	remote-association-state
 pub const fn fraktor_remote_kernel::kernel::association::OutboundDispatch::handshake_req(&self) -> Option<&HandshakeReq>	remote-association-state
 pub const fn fraktor_remote_kernel::kernel::association::OutboundDispatch::new(association_id: u32, handshake_req: Option<HandshakeReq>, delivered: Vec<M>) -> Self	remote-association-state
+pub const fn fraktor_remote_kernel::kernel::association::RemoteAssociation::flush_state(&self) -> FlushShutdownState	remote-unified-association
 pub const fn fraktor_remote_kernel::kernel::association::RemoteAssociation::id(&self) -> u32	remote-association-state
+pub const fn fraktor_remote_kernel::kernel::association::RemoteAssociation::inbound_control_mut(&mut self) -> &mut InboundControlJunction	remote-unified-association
 pub const fn fraktor_remote_kernel::kernel::association::RemoteAssociation::incarnation(&self) -> u32	remote-association-state
+pub const fn fraktor_remote_kernel::kernel::association::RemoteAssociation::known_uids(&self) -> &BTreeSet<u64>	remote-unified-association
+pub const fn fraktor_remote_kernel::kernel::association::RemoteAssociation::outbound_control_mut(&mut self) -> &mut OutboundControlJunction<M>	remote-unified-association
 pub const fn fraktor_remote_kernel::kernel::association::RemoteAssociation::peer_uid(&self) -> Option<u64>	remote-association-state
 pub const fn fraktor_remote_kernel::kernel::association::RemoteAssociation::phase(&self) -> HandshakePhase	remote-association-state
+pub const fn fraktor_remote_kernel::kernel::association::RemoteAssociation::quarantined_uids(&self) -> &BTreeSet<u64>	remote-unified-association
 pub const fn fraktor_remote_kernel::kernel::association::RemoteAssociation::remote(&self) -> &Address	remote-association-state
+pub const fn fraktor_remote_kernel::kernel::association::RemoteAssociation::router(&self) -> &LargeMessageRouter<M>	remote-flush-and-large-stream
+pub const fn fraktor_remote_kernel::kernel::association::RemoteAssociation::router_mut(&mut self) -> &mut LargeMessageRouter<M>	remote-flush-and-large-stream
+pub const fn fraktor_remote_kernel::kernel::association::RemoteAssociation::system_delivery(&self) -> &SystemMessageDelivery<M>	remote-unified-association
+pub const fn fraktor_remote_kernel::kernel::association::RemoteAssociation::system_delivery_mut(&mut self) -> &mut SystemMessageDelivery<M>	remote-unified-association
 pub const fn fraktor_remote_kernel::kernel::association::TickOutcome::new(retry_requests: Vec<HandshakeReq>, dead_letters: Vec<(Address, M)>, timed_out: Vec<Address>) -> Self	remote-association-state
 pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::confidence(&self) -> f64	remote-heavy-hitters
 pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::depth(&self) -> u32	remote-heavy-hitters
@@ -920,6 +935,8 @@ pub const fn fraktor_remote_kernel::kernel::instrument::MetadataEntries::is_fini
 pub const fn fraktor_remote_kernel::kernel::instrument::MetadataEntries::new(received: &'a [u8], length: usize) -> Self	remote-instruments
 pub const fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::is_empty(&self) -> bool	remote-instrument-hooks
 pub const fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::times_serialization(&self) -> bool	remote-instrument-hooks
+pub const fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::decision_for_queue_index(&self, queue_index: usize) -> StreamLaneDecision	remote-flush-and-large-stream
+pub const fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::outbound_lanes(&self) -> usize	remote-flush-and-large-stream
 pub const fn fraktor_remote_kernel::kernel::large_message::StreamLaneDecision::max_frame_size(self) -> usize	remote-flush-and-large-stream
 pub const fn fraktor_remote_kernel::kernel::large_message::StreamLaneDecision::new(stream_id: u8, queue_index: usize, max_frame_size: usize) -> Self	remote-flush-and-large-stream
 pub const fn fraktor_remote_kernel::kernel::large_message::StreamLaneDecision::queue_index(self) -> usize	remote-flush-and-large-stream
@@ -1081,6 +1098,9 @@ pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarna
 pub const fn fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::evaluate(origin_uid: u64, connection_association: u32, registered_owner: Option<u32>, peer_uid: Option<u64>, quarantine_status: UidQuarantineStatus) -> Self	remote-association-state
 pub const fn fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::is_delivered(&self) -> bool	remote-association-state
 pub const fn fraktor_remote_kernel_domain::association_state::IncarnationTransition::renews_last_used(&self) -> bool	remote-association-state
+pub const fn fraktor_remote_kernel_domain::association_state::OutboundMessageKind::pierces_quarantine(self) -> bool	remote-unified-association
+pub const fn fraktor_remote_kernel_domain::association_state::OutboundSendDecision::evaluate(kind: OutboundMessageKind, is_quarantined: bool, is_priority_destination: bool, large_channel_enabled: bool, is_large_destination: bool, outbound_lanes: usize, lane_hash: u64) -> Self	remote-unified-association
+pub const fn fraktor_remote_kernel_domain::association_state::OutboundSendDecision::select_lane(outbound_lanes: usize, lane_hash: u64) -> usize	remote-unified-association
 pub const fn fraktor_remote_kernel_domain::association_state::UidQuarantineStatus::is_harmless(&self) -> bool	remote-association-state
 pub const fn fraktor_remote_kernel_domain::association_state::UidQuarantineStatus::is_quarantined(&self) -> bool	remote-association-state
 pub const fn fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::evaluate(same_as_local_address: bool, target_association: u32, existing_owner: Option<u32>) -> Self	remote-association-state
@@ -1846,6 +1866,10 @@ pub const fraktor_remote_kernel::kernel::event_log::RollingEventLog::COMMITTED: 
 pub const fraktor_remote_kernel::kernel::event_log::RollingEventLog::DIRTY: u8	remote-rolling-event-log
 pub const fraktor_remote_kernel::kernel::event_log::RollingEventLog::ENTRY_SIZE: usize	remote-rolling-event-log
 pub const fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::DEFAULT: Self	data-value
+pub const fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::CONTROL_QUEUE_INDEX: usize	remote-unified-association
+pub const fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::CONTROL_STREAM_ID: u8	remote-unified-association
+pub const fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::DEFAULT_MAX_FRAME_SIZE: usize	remote-flush-and-large-stream
+pub const fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::DEFAULT_MAX_LARGE_FRAME_SIZE: usize	remote-flush-and-large-stream
 pub const fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::LARGE_QUEUE_INDEX: usize	remote-flush-and-large-stream
 pub const fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::LARGE_STREAM_ID: u8	remote-flush-and-large-stream
 pub const fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::MIN_FRAME_SIZE: usize	remote-flush-and-large-stream
@@ -1874,6 +1898,12 @@ pub const fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer:
 pub const fraktor_remote_kernel::kernel::serialization::ArteryMessageSerializer::SYSTEM_MESSAGE_ENVELOPE_MANIFEST: &'static str	data-value
 pub const fraktor_remote_kernel::kernel::serialization::CompressionLimits::DEFAULT_MAX_ENTRIES: usize	data-value
 pub const fraktor_remote_kernel_domain::association_state::AssociationIncarnation::INITIAL_INCARNATION: u32	remote-association-state
+pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision::CONTROL_QUEUE_INDEX: usize	remote-unified-association
+pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision::CONTROL_STREAM_ID: u8	remote-unified-association
+pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision::LARGE_QUEUE_INDEX: usize	remote-unified-association
+pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision::LARGE_STREAM_ID: u8	remote-unified-association
+pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision::ORDINARY_QUEUE_INDEX: usize	remote-unified-association
+pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision::ORDINARY_STREAM_ID: u8	remote-unified-association
 pub const fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::MAX_SUPPORTED: u32	remote-heavy-hitters
 pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::KEEP_OLD_TABLES: u8	data-value
 pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::MAX_RESENDS: u8	data-value
@@ -2156,6 +2186,7 @@ pub enum fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCac
 pub enum fraktor_remote_kernel::kernel::artery::send_queue::SendQueueError	data-value
 pub enum fraktor_remote_kernel::kernel::association::HandshakeInboundOutcome<M>	remote-association-state
 pub enum fraktor_remote_kernel::kernel::association::RoutedHandshakeItem<M>	remote-association-state
+pub enum fraktor_remote_kernel::kernel::association::RoutedSendOutcome<M>	remote-unified-association
 pub enum fraktor_remote_kernel::kernel::compress::CountMinSketchError	remote-heavy-hitters
 pub enum fraktor_remote_kernel::kernel::compress::HeavyHittersError	remote-heavy-hitters
 pub enum fraktor_remote_kernel::kernel::compression::CompressionMessage	data-value
@@ -2197,6 +2228,8 @@ pub enum fraktor_remote_kernel::kernel::system_message::delivery::SendRefusal	re
 pub enum fraktor_remote_kernel::kernel::system_message::delivery::TakeOutcome<T>	remote-system-message-runtime
 pub enum fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision	remote-association-state
 pub enum fraktor_remote_kernel_domain::association_state::IncarnationTransition	remote-association-state
+pub enum fraktor_remote_kernel_domain::association_state::OutboundMessageKind	remote-unified-association
+pub enum fraktor_remote_kernel_domain::association_state::OutboundSendDecision	remote-unified-association
 pub enum fraktor_remote_kernel_domain::association_state::RemoteUidState	remote-association-state
 pub enum fraktor_remote_kernel_domain::association_state::UidQuarantineStatus	remote-association-state
 pub enum fraktor_remote_kernel_domain::association_state::UidRegistrationDecision	remote-association-state
@@ -2217,6 +2250,7 @@ pub enum fraktor_remote_kernel_domain::remote_watcher::NodeReachability	remote-w
 pub enum fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision	remote-watcher-domain
 pub enum fraktor_remote_kernel_domain::system_message::DeliveryPhase	remote-system-message-domain
 pub enum fraktor_remote_kernel_domain::system_message::ReplyKind	data-value
+pub enum fraktor_remote_port::FrameDecodeError	remote-framing-sink
 pub enum fraktor_remote_port::TimerKey	data-value
 pub enum fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder	stream-map-async-partitioned
 pub enum fraktor_stream_kernel::async_time::throttle::ThrottleMode	stream-throttle-token-bucket
@@ -5107,10 +5141,12 @@ pub fn fraktor_remote::StdRemoteBundle::bind(config: &TcpBindConfig, recorder: &
 pub fn fraktor_remote::StdRemoteBundle::bind_config(canonical_host: impl Into<String>, canonical_port: u16, settings: &ArterySettings) -> TcpBindConfig	remote-bundle
 pub fn fraktor_remote::StdRemoteBundle::clock() -> StdRemoteClock	remote-bundle
 pub fn fraktor_remote::StdRemoteBundle::connect(addr: SocketAddr, config: &TcpBindConfig) -> Result<StdTcpConnection, TcpTransportError>	remote-bundle
+pub fn fraktor_remote::StdRemoteBundle::frame_decoder(config: &TcpBindConfig) -> TcpFramingDecoder	remote-bundle
 pub fn fraktor_remote::StdRemoteBundle::timer() -> StdRemoteTimer	remote-bundle
 pub fn fraktor_remote::TokioRemoteBundle::association_registry<M>(local: UniqueAddress, settings: HandshakeSettings, config: &TokioBindConfig) -> AssociationRegistry<M>	remote-bundle
 pub fn fraktor_remote::TokioRemoteBundle::bind_config(canonical_host: impl Into<String>, canonical_port: u16, settings: &ArterySettings) -> TokioBindConfig	remote-bundle
 pub fn fraktor_remote::TokioRemoteBundle::clock() -> TokioRemoteClock	remote-bundle
+pub fn fraktor_remote::TokioRemoteBundle::frame_decoder(config: &TokioBindConfig) -> TcpFramingDecoder	remote-bundle
 pub fn fraktor_remote::TokioRemoteBundle::timer() -> TokioRemoteTimer	remote-bundle
 pub fn fraktor_remote_adaptor_std::RecordingFlightRecorder::events(&self) -> Vec<String>	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::RecordingFlightRecorder::new() -> Self	remote-adaptor-std-tcp
@@ -5118,7 +5154,7 @@ pub fn fraktor_remote_adaptor_std::StdRemoteClock::new() -> Self	remote-adaptor-
 pub fn fraktor_remote_adaptor_std::StdRemoteTimer::new() -> Self	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::StdRemoteTimer::poll_due(&mut self, now: Instant) -> Vec<TimerKey>	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::StdTcpConnection::connect(addr: SocketAddr, config: &TcpBindConfig) -> Result<Self, TcpTransportError>	remote-adaptor-std-tcp
-pub fn fraktor_remote_adaptor_std::tcp::StdTcpConnection::read_frames_into(&mut self, sink: &mut impl FrameSinkPort) -> Result<usize, TcpTransportError>	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::tcp::StdTcpConnection::read_frames_into(&mut self, decoder: &mut impl FrameDecoderPort, sink: &mut impl FrameSinkPort) -> Result<usize, TcpTransportError>	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::StdTcpConnection::set_read_timeout(&self, timeout: Option<Duration>) -> Result<(), TcpTransportError>	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::StdTcpConnection::shutdown_write(&self) -> Result<(), TcpTransportError>	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::StdTcpListener::accept(&self) -> Result<StdTcpConnection, TcpTransportError>	remote-adaptor-std-tcp
@@ -5126,11 +5162,13 @@ pub fn fraktor_remote_adaptor_std::tcp::StdTcpListener::bind(config: &TcpBindCon
 pub fn fraktor_remote_adaptor_std::tcp::StdTcpListener::bind_host(&self) -> &str	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::StdTcpListener::canonical_host(&self) -> &str	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::StdTcpListener::close(self, recorder: &dyn RemoteFlightRecorderPort)	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::accepted_magic(&self) -> &[[u8; 4]]	stored-value
 pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::accepted_protocols(&self) -> &[String]	stored-value
 pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::new(canonical_host: impl Into<String>, canonical_port: u16) -> Self	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::with_accepted_magic(mut self, magic: Vec<[u8; 4]>) -> Self	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::with_accepted_protocols(mut self, protocols: Vec<String>) -> Self	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::with_bind_host(mut self, host: impl Into<String>) -> Self	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioBindConfig::accepted_magic(&self) -> &[[u8; 4]]	stored-value
 pub fn fraktor_remote_adaptor_tokio::TokioBindConfig::accepted_protocols(&self) -> &[String]	stored-value
 pub fn fraktor_remote_adaptor_tokio::TokioBindConfig::new(canonical_host: impl Into<String>, canonical_port: u16) -> Self	remote-adaptor-tokio-tcp
 pub fn fraktor_remote_adaptor_tokio::TokioBindConfig::with_accepted_magic(mut self, magic: Vec<[u8; 4]>) -> Self	remote-adaptor-tokio-tcp
@@ -5184,6 +5222,8 @@ pub fn fraktor_remote_kernel::kernel::artery::send_queue::SendQueueBuffer::poll(
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::association(&self, association_id: u32) -> Option<&RemoteAssociation<M>>	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::association_by_address(&self, remote: &Address) -> Option<&RemoteAssociation<M>>	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::association_by_uid(&self, uid: u64) -> Option<&RemoteAssociation<M>>	remote-association-state
+pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::association_mut(&mut self, association_id: u32) -> Option<&mut RemoteAssociation<M>>	remote-unified-association
+pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::complete_handshake(&mut self, peer: &UniqueAddress, now_nanos: u64) -> (HandshakeCompletion, Vec<M>, Option<Quarantined>)	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::complete_handshake_by_id(&mut self, association_id: u32, uid: u64, now_nanos: u64) -> (HandshakeCompletion, Vec<M>)	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::ensure_association(&mut self, remote: Address, now_nanos: u64) -> u32	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::evaluate_inbound(&self, association_id: u32, origin_uid: u64) -> InboundDeliveryDecision	remote-association-state
@@ -5192,11 +5232,21 @@ pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::quaranti
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::receive_handshake_req(&mut self, req: &HandshakeReq, now_nanos: u64) -> HandshakeInboundOutcome<M>	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::receive_handshake_rsp(&mut self, rsp: &HandshakeRsp, now_nanos: u64) -> HandshakeInboundOutcome<M>	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::send(&mut self, remote: Address, message: M, now_nanos: u64) -> OutboundDispatch<M>	remote-association-state
+pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::send_routed(&mut self, remote: Address, send: RoutedSend<'_, M>, now_nanos: u64) -> Result<RoutedSendOutcome<M>, Box<LargeMessageError>>	remote-unified-association
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::with_artery_settings(mut self, artery_settings: &ArterySettings) -> Self	actor-protocol-override
 pub fn fraktor_remote_kernel::kernel::association::DuplicateHandshakeStage::new(number_of_lanes: usize) -> Self	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::DuplicateHandshakeStage::route<M>(&self, registry: &AssociationRegistry<M>, association_id: u32, lane: usize, item: RoutedHandshakeItem<M>) -> Vec<(RoutedHandshakeItem<M>, usize)>	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::OutboundDispatch::delivered(&self) -> &[M]	remote-association-state
+pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::initiate_flush(&mut self, expected_acks: u32) -> bool	remote-unified-association
+pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::is_quarantined(&self) -> bool	remote-unified-association
+pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::on_flush_ack(&mut self) -> FlushShutdownState	remote-unified-association
+pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::on_flush_timeout(&mut self) -> FlushShutdownState	remote-unified-association
+pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::pending_control(&self) -> usize	remote-unified-association
+pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::pending_system_messages(&self) -> usize	remote-unified-association
 pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::quarantine_status(&self, uid: u64) -> UidQuarantineStatus	remote-association-state
+pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::send_control(&mut self, message: M) -> OutboundControlAction<M>	remote-unified-association
+pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::send_routed(&mut self, send: RoutedSend<'_, M>) -> Result<RoutedSendOutcome<M>, Box<LargeMessageError>>	remote-unified-association
+pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::set_router(&mut self, router: LargeMessageRouter<M>)	remote-flush-and-large-stream
 pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::uid_state(&self) -> RemoteUidState	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::TickOutcome::dead_letters(&self) -> &[(Address, M)]	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::TickOutcome::retry_requests(&self) -> &[HandshakeReq]	remote-association-state
@@ -5322,6 +5372,7 @@ pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::cancel(&mut se
 pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::consume_frame(&mut self) -> Result<(), FramingError>	remote-framing-decoder
 pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::drain_to(&mut self, sink: &mut impl FrameSinkPort) -> Result<(), FramingError>	remote-framing-sink
 pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::end_of_input(&mut self) -> Result<(), FramingError>	remote-framing-decoder
+pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::from_raw_parts(accepted_magic: &[[u8; 4]], max_frame_size: usize, max_large_frame_size: usize) -> Self	remote-framing-decoder
 pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::length_prefix(&self) -> &[u8]	remote-framing-decoder
 pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::magic_progress(&self) -> &[u8]	remote-framing-decoder
 pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::new(accepted: &[TcpMagic], limits: FrameLimits) -> Self	remote-framing-decoder
@@ -5364,13 +5415,22 @@ pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::message_sen
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::new(mut instruments: Vec<Box<dyn RemoteInstrument<M>>>, log: impl FnMut(InstrumentDiagnostic<'_>) + Send + 'static) -> Self	remote-instruments
 pub fn fraktor_remote_kernel::kernel::instrument::RemoteInstruments::serialize(&mut self, message: &InstrumentedMessage<'_, M>, room: usize) -> Option<Vec<u8>>	remote-instruments
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::cached_send_queue_index(&self, path: &str) -> Option<usize>	remote-flush-and-large-stream
-pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::enqueue(&mut self, path: &str, path_uid: u64, payload_len: usize) -> Result<StreamLaneDecision, Box<LargeMessageError>>	remote-flush-and-large-stream
+pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::drain_all(&mut self) -> Vec<M>	remote-flush-and-large-stream
+pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::enqueue(&mut self, path: &str, path_uid: u64, payload_len: usize, message: M) -> Result<StreamLaneDecision, Box<LargeMessageError>>	remote-flush-and-large-stream
+pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::enqueue_control(&mut self, payload_len: usize, message: M) -> Result<StreamLaneDecision, Box<LargeMessageError>>	remote-unified-association
+pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::enqueue_for_decision(&mut self, decision: StreamLaneDecision, payload_len: usize, message: M) -> Result<StreamLaneDecision, Box<LargeMessageError>>	remote-flush-and-large-stream
+pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::evaluate_route(&self, kind: OutboundMessageKind, is_quarantined: bool, path: &str, path_uid: u64) -> OutboundSendDecision	remote-unified-association
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::new(large_destinations: Vec<String>, outbound_lanes: usize, maximum_frame_size: usize, maximum_large_frame_size: usize) -> Result<Self, Box<LargeMessageError>>	remote-flush-and-large-stream
+pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::pending_control(&self) -> usize	remote-unified-association
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::pending_large(&self) -> usize	remote-flush-and-large-stream
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::pending_ordinary(&self) -> usize	remote-flush-and-large-stream
-pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::poll_large(&mut self) -> Option<(String, usize)>	remote-flush-and-large-stream
-pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::poll_ordinary(&mut self, lane: usize) -> Option<(String, usize)>	remote-flush-and-large-stream
+pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::poll_control(&mut self) -> Option<M>	remote-unified-association
+pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::poll_large(&mut self) -> Option<M>	remote-flush-and-large-stream
+pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::poll_ordinary(&mut self, lane: usize) -> Option<M>	remote-flush-and-large-stream
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::select_route(&mut self, path: &str, path_uid: u64) -> StreamLaneDecision	remote-flush-and-large-stream
+pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::with_defaults() -> Self	remote-flush-and-large-stream
+pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::with_large_channel_enabled(mut self, enabled: bool) -> Self	remote-flush-and-large-stream
+pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::with_priority_destinations(mut self, priority_destinations: Vec<String>) -> Self	remote-unified-association
 pub fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantinedHandler::handle(&self, message: &Quarantined) -> Option<ThisActorSystemQuarantinedEvent>	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantinedHandler::handle_with(&self, message: &Quarantined, publish: impl FnOnce(ThisActorSystemQuarantinedEvent)) -> bool	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::quarantine::Quarantined::decode(message: &[u8]) -> Result<Self, EnvelopeError>	remote-quarantine-runtime
@@ -5509,6 +5569,9 @@ pub fn fraktor_remote_kernel_domain::framing::FrameLength::decode(bytes: [u8; 4]
 pub fn fraktor_remote_kernel_domain::framing::FrameLength::encode_header(length: u32) -> [u8; 4]	remote-framing-length-wire
 pub fn fraktor_remote_kernel_domain::framing::TcpMagic::is_accepted_by(self, accepted: &[TcpMagic]) -> bool	remote-framing-magic
 pub fn fraktor_remote_kernel_domain::framing::TcpMagic::is_first_occurrence(values: &[TcpMagic], index: usize) -> bool	remote-tcp-magic-settings
+pub fn fraktor_remote_port::FrameDecoderPort::cancel(&mut self)	remote-framing-sink
+pub fn fraktor_remote_port::FrameDecoderPort::end_of_input(&mut self) -> Result<(), FrameDecodeError>	remote-framing-sink
+pub fn fraktor_remote_port::FrameDecoderPort::offer_and_drain(&mut self, chunk: &[u8], sink: &mut dyn FrameSinkPort) -> Result<usize, FrameDecodeError>	remote-framing-sink
 pub fn fraktor_remote_port::FrameSinkPort::on_frame(&mut self, stream_id: u8, frame: &[u8])	remote-framing-sink
 pub fn fraktor_remote_port::RemoteClockPort::now_nanos(&self) -> u64	remote-handshake-runtime
 pub fn fraktor_remote_port::RemoteFlightRecorderPort::compression_table_updated(&self, origin_uid: u64, version: u8)	remote-adaptor-std-tcp
@@ -8412,9 +8475,17 @@ pub fraktor_remote_kernel::kernel::artery::send_queue::SendQueueError::Stopped	d
 pub fraktor_remote_kernel::kernel::association::HandshakeInboundOutcome::AcceptedRequest { completion: HandshakeCompletion, reply: HandshakeRsp, flushed: Vec<M> }	remote-association-state
 pub fraktor_remote_kernel::kernel::association::HandshakeInboundOutcome::AcceptedResponse { completion: HandshakeCompletion, flushed: Vec<M> }	remote-association-state
 pub fraktor_remote_kernel::kernel::association::HandshakeInboundOutcome::DeniedUnknownLocalAddress	remote-association-state
-pub fraktor_remote_kernel::kernel::association::HandshakeInboundOutcome::Rejected { completion: HandshakeCompletion }	remote-association-state
+pub fraktor_remote_kernel::kernel::association::HandshakeInboundOutcome::Rejected { completion: HandshakeCompletion, quarantined_notice: Option<Quarantined> }	remote-association-state
 pub fraktor_remote_kernel::kernel::association::RoutedHandshakeItem::HandshakeReq(HandshakeReq)	remote-association-state
 pub fraktor_remote_kernel::kernel::association::RoutedHandshakeItem::User(M)	remote-association-state
+pub fraktor_remote_kernel::kernel::association::RoutedSend::kind: OutboundMessageKind	remote-unified-association
+pub fraktor_remote_kernel::kernel::association::RoutedSend::message: M	remote-unified-association
+pub fraktor_remote_kernel::kernel::association::RoutedSend::path: &'a str	remote-unified-association
+pub fraktor_remote_kernel::kernel::association::RoutedSend::path_uid: u64	remote-unified-association
+pub fraktor_remote_kernel::kernel::association::RoutedSend::payload_len: usize	remote-unified-association
+pub fraktor_remote_kernel::kernel::association::RoutedSendOutcome::Control { decision: StreamLaneDecision, action: OutboundControlAction<M> }	remote-unified-association
+pub fraktor_remote_kernel::kernel::association::RoutedSendOutcome::Queued(StreamLaneDecision)	remote-unified-association
+pub fraktor_remote_kernel::kernel::association::RoutedSendOutcome::Refused	remote-unified-association
 pub fraktor_remote_kernel::kernel::compress::CountMinSketchError::InvalidDimensions { depth: u32, width: u32 }	remote-heavy-hitters
 pub fraktor_remote_kernel::kernel::compress::CountMinSketchError::NegativeIncrement { count: i64 }	remote-heavy-hitters
 pub fraktor_remote_kernel::kernel::compress::HeavyHittersError::InvalidMax { max: u32 }	remote-heavy-hitters
@@ -8584,6 +8655,15 @@ pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::Dr
 pub fraktor_remote_kernel_domain::association_state::IncarnationTransition::InitialRegistration	remote-association-state
 pub fraktor_remote_kernel_domain::association_state::IncarnationTransition::NewIncarnation { previous_uid: u64 }	remote-association-state
 pub fraktor_remote_kernel_domain::association_state::IncarnationTransition::Unchanged	remote-association-state
+pub fraktor_remote_kernel_domain::association_state::OutboundMessageKind::ActorSelectionOrdinary	remote-unified-association
+pub fraktor_remote_kernel_domain::association_state::OutboundMessageKind::ActorSelectionPriority	remote-unified-association
+pub fraktor_remote_kernel_domain::association_state::OutboundMessageKind::ClearSystemMessageDelivery	remote-unified-association
+pub fraktor_remote_kernel_domain::association_state::OutboundMessageKind::ControlMessage	remote-unified-association
+pub fraktor_remote_kernel_domain::association_state::OutboundMessageKind::DaemonMsgCreate	remote-unified-association
+pub fraktor_remote_kernel_domain::association_state::OutboundMessageKind::SystemMessage	remote-unified-association
+pub fraktor_remote_kernel_domain::association_state::OutboundMessageKind::UserMessage	remote-unified-association
+pub fraktor_remote_kernel_domain::association_state::OutboundSendDecision::DropQuarantined	remote-unified-association
+pub fraktor_remote_kernel_domain::association_state::OutboundSendDecision::Route { stream_id: u8, queue_index: usize }	remote-unified-association
 pub fraktor_remote_kernel_domain::association_state::RemoteUidState::UidKnown	remote-association-state
 pub fraktor_remote_kernel_domain::association_state::RemoteUidState::UidQuarantined	remote-association-state
 pub fraktor_remote_kernel_domain::association_state::RemoteUidState::UidUnknown	remote-association-state
@@ -8661,6 +8741,11 @@ pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Open	remote-sys
 pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Stopped	remote-system-message-domain
 pub fraktor_remote_kernel_domain::system_message::ReplyKind::Ack	data-value
 pub fraktor_remote_kernel_domain::system_message::ReplyKind::Nack	data-value
+pub fraktor_remote_port::FrameDecodeError::FrameTooLarge	remote-framing-sink
+pub fraktor_remote_port::FrameDecodeError::InvalidFrameLength	remote-framing-sink
+pub fraktor_remote_port::FrameDecodeError::InvalidMagic	remote-framing-sink
+pub fraktor_remote_port::FrameDecodeError::Truncated	remote-framing-sink
+pub fraktor_remote_port::FrameDecodeError::UnknownStream(u8)	remote-framing-sink
 pub fraktor_remote_port::TimerKey::AdvertisementResend	data-value
 pub fraktor_remote_port::TimerKey::HandshakeRetry	data-value
 pub fraktor_remote_port::TimerKey::HandshakeTimeout	data-value
@@ -10152,6 +10237,7 @@ pub struct fraktor_remote_kernel::kernel::association::DuplicateHandshakeStage	r
 pub struct fraktor_remote_kernel::kernel::association::HandshakeCompletion	remote-association-state
 pub struct fraktor_remote_kernel::kernel::association::OutboundDispatch<M>	remote-association-state
 pub struct fraktor_remote_kernel::kernel::association::RemoteAssociation<M>	remote-association-state
+pub struct fraktor_remote_kernel::kernel::association::RoutedSend<'a, M>	remote-unified-association
 pub struct fraktor_remote_kernel::kernel::association::TickOutcome<M>	remote-association-state
 pub struct fraktor_remote_kernel::kernel::compress::CountMinSketch	remote-heavy-hitters
 pub struct fraktor_remote_kernel::kernel::compress::HeavyHitters<T>	remote-heavy-hitters
@@ -10197,7 +10283,7 @@ pub struct fraktor_remote_kernel::kernel::instrument::InstrumentError	data-value
 pub struct fraktor_remote_kernel::kernel::instrument::InstrumentedMessage<'a, M>	data-value
 pub struct fraktor_remote_kernel::kernel::instrument::MetadataEntries<'a>	data-value
 pub struct fraktor_remote_kernel::kernel::instrument::RemoteInstruments<M>	data-value
-pub struct fraktor_remote_kernel::kernel::large_message::LargeMessageRouter	remote-flush-and-large-stream
+pub struct fraktor_remote_kernel::kernel::large_message::LargeMessageRouter<M>	remote-flush-and-large-stream
 pub struct fraktor_remote_kernel::kernel::large_message::StreamLaneDecision	remote-flush-and-large-stream
 pub struct fraktor_remote_kernel::kernel::quarantine::InboundQuarantinedHandler	remote-quarantine-runtime
 pub struct fraktor_remote_kernel::kernel::quarantine::Quarantined	data-value
@@ -10819,6 +10905,7 @@ pub trait fraktor_remote_kernel::kernel::failure_detector::FailureDetector	remot
 pub trait fraktor_remote_kernel::kernel::handshake::ControlSender	remote-handshake-runtime
 pub trait fraktor_remote_kernel::kernel::handshake::HandshakeOutlet<M>	remote-handshake-runtime
 pub trait fraktor_remote_kernel::kernel::instrument::RemoteInstrument<M>: Send	data-value
+pub trait fraktor_remote_port::FrameDecoderPort	remote-framing-sink
 pub trait fraktor_remote_port::FrameSinkPort	remote-framing-sink
 pub trait fraktor_remote_port::RemoteClockPort	remote-handshake-runtime
 pub trait fraktor_remote_port::RemoteFlightRecorderPort	remote-adaptor-std-tcp

@@ -2356,6 +2356,21 @@
     ],
     "scope": "AssociationIncarnation, UidRegistrationDecision, InboundDeliveryDecision, runtime AssociationRegistry, and DuplicateHandshakeStage verified with Lean 4 proofs, Quint invariants, 1:1 runtime MBT with negative controls, and Pekko v2.0.0 handshake specs."
   },
+  "remote-unified-association": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_message_kind_pierces_quarantine_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_send_quarantined_drops_non_piercing",
+      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_send_control_pierces_quarantine",
+      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_send_actor_selection_ordinary_routes",
+      "tools/lean/product/RemoteDomain/Proofs.lean#outbound_send_user_ordinary_routes"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_unified_association_contract.qnt#uidOwnershipExclusive",
+      "crates/remote/kernel/specs/interface/remote_unified_association_contract.qnt#quarantineMatchesSet",
+      "crates/remote/kernel/specs/interface/remote_unified_association_contract.qnt#validFlushState"
+    ],
+    "scope": "Outbound stream and lane selection, quarantine gating and piercing, UID-collision notices, and flush lifecycle of one Artery Association, verified with Lean 4 proofs of the pure routing decision, and Quint invariants of the unified association contract (#2801)."
+  },
   "remote-bundle": {
     "mbt": [
       "std-remote-tcp",

@@ -145,7 +145,8 @@ impl RemoteNode {
     let reader = thread::spawn(move || {
       let mut conn = inbound_conn;
       let mut sink = ChannelFrameSink { tx };
-      conn.read_frames_into(&mut sink)
+      let mut decoder = StdRemoteBundle::frame_decoder(conn.config());
+      conn.read_frames_into(&mut decoder, &mut sink)
     });
     let artery = ArterySettings::default();
     let local = UniqueAddress::new(AddressFromUriString::apply(local_uri), local_uid);

@@ -220,7 +220,8 @@ impl SelectionPeer {
     let reader = thread::spawn(move || {
       let mut c = in_conn;
       let mut sink = TestSink(tx);
-      c.read_frames_into(&mut sink)
+      let mut decoder = StdRemoteBundle::frame_decoder(c.config());
+      c.read_frames_into(&mut decoder, &mut sink)
     });
     let artery = ArterySettings::default();
     let magic = artery.advanced().tcp_magic();
