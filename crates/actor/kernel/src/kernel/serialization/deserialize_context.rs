@@ -23,16 +23,22 @@ use super::{Serialization, SerializationError, SerializerId};
 /// Provides access to the same serialization extension for nested payloads.
 pub struct DeserializeContext<'a> {
   pub(super) serialization: &'a Serialization,
+  pub(super) depth: u32,
 }
 
 impl DeserializeContext<'_> {
   /// Reads a nested payload with the serialization configuration of its enclosing value.
+  ///
+  /// # Errors
+  ///
+  /// The error of the reader, or `NotSerializable` when the payload lies deeper than
+  /// [`Serialization::max_nesting_depth`] (`NestedDeserialization.scala:51-61`).
   pub fn deserialize_nested(
     &mut self,
     bytes: &[u8],
     id: SerializerId,
     manifest: &str,
   ) -> Result<Message, SerializationError> {
-    self.serialization.deserialize(bytes, id, manifest)
+    self.serialization.deserialize_at(self.depth, bytes, id, manifest)
   }
 }

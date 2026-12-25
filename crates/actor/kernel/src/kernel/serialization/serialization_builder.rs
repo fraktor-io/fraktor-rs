@@ -61,7 +61,7 @@ impl SerializationBuilder {
         registry.register(Arc::clone(serializer))?;
       }
     }
-    Ok(Serialization::new(types, bindings, registry))
+    Ok(Serialization::new(types, bindings, registry, config.max_nesting_depth))
   }
 
   fn serializers(

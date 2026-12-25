@@ -36,7 +36,7 @@ impl Serializers {
     types: &SerializableTypes,
   ) -> Result<String, SerializationError> {
     if let Some(serializer) = serializer.as_string_manifest() {
-      return Ok(serializer.manifest(message));
+      return serializer.try_manifest(message);
     }
     if !serializer.include_manifest() {
       return Ok(String::new());

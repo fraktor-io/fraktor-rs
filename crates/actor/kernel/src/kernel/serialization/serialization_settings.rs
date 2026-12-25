@@ -70,9 +70,20 @@ pub struct SerializationSettings {
   pub(super) serializers: Vec<(String, String)>,
   pub(super) bindings: Vec<(String, String)>,
   identifiers: Vec<(String, SerializerId)>,
+  pub(super) max_nesting_depth: u32,
 }
 
 impl SerializationSettings {
+  /// The default of `pekko.actor.serialization-max-nesting-depth`.
+  pub const DEFAULT_MAX_NESTING_DEPTH: u32 = 32;
+
+  /// Sets how deep payloads may enclose payloads when a message is read
+  /// (`pekko.actor.serialization-max-nesting-depth`).
+  pub const fn with_max_nesting_depth(mut self, max_nesting_depth: u32) -> Self {
+    self.max_nesting_depth = max_nesting_depth;
+    self
+  }
+
   /// Sets the factory name for a serializer alias.
   pub fn with_serializer(mut self, alias: &str, factory_name: &str) -> Self {
     Self::set(&mut self.serializers, alias, factory_name);
@@ -121,6 +132,7 @@ impl Default for SerializationSettings {
       serializers: Self::entries(&REFERENCE_SERIALIZERS),
       bindings: Self::entries(&REFERENCE_BINDINGS),
       identifiers: REFERENCE_IDENTIFIERS.iter().map(|(key, id)| (String::from(*key), *id)).collect(),
+      max_nesting_depth: Self::DEFAULT_MAX_NESTING_DEPTH,
     }
   }
 }

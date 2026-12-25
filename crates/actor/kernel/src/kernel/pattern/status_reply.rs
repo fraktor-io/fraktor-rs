@@ -54,7 +54,12 @@ pub struct StatusReply {
 impl StatusReply {
   /// Creates a successful reply carrying the given value.
   pub fn success(value: impl Any + Send + Sync) -> Self {
-    Self { result: Ok(Message::new(value)), error_type: None }
+    Self::success_message(Message::new(value))
+  }
+
+  /// Creates a successful reply carrying an already wrapped message.
+  pub const fn success_message(message: Message) -> Self {
+    Self { result: Ok(message), error_type: None }
   }
 
   /// Creates a successful reply carrying the [StatusReplyAck] acknowledgement.
@@ -136,6 +141,12 @@ impl StatusReply {
   /// Returns the carried error, if this is a failed reply.
   pub fn get_error(&self) -> Option<&(dyn Error + Send + Sync + 'static)> {
     self.get_value().err()
+  }
+
+  /// Returns the name of the type of the carried error, if this is a failed
+  /// reply (Pekko's `getError.getClass.getName`).
+  pub const fn error_type(&self) -> Option<&'static str> {
+    self.error_type
   }
 
   /// Returns the outcome of a present reply. An absent reply matches neither outcome.

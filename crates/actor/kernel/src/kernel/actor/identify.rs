@@ -35,6 +35,11 @@ impl Identify {
     Self { message_id: Message::new(message_id) }
   }
 
+  /// Creates a request whose identifier is an already wrapped message.
+  pub const fn from_message(message_id: Message) -> Self {
+    Self { message_id }
+  }
+
   /// The identifier the sender attached.
   pub fn message_id(&self) -> &Message {
     &self.message_id

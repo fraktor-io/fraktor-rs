@@ -33,11 +33,23 @@ pub struct Serialization {
   types: SerializableTypes,
   bindings: Bindings,
   registry: SerializerRegistry,
+  max_nesting_depth: u32,
 }
 
 impl Serialization {
-  pub(super) fn new(types: SerializableTypes, bindings: Bindings, registry: SerializerRegistry) -> Self {
-    Self { types, bindings, registry }
+  pub(super) fn new(
+    types: SerializableTypes,
+    bindings: Bindings,
+    registry: SerializerRegistry,
+    max_nesting_depth: u32,
+  ) -> Self {
+    Self { types, bindings, registry, max_nesting_depth }
+  }
+
+  /// Returns how deep payloads may enclose payloads
+  /// (`pekko.actor.serialization-max-nesting-depth`).
+  pub const fn max_nesting_depth(&self) -> u32 {
+    self.max_nesting_depth
   }
 
   /// Returns the registered names used for bindings and manifests.
@@ -84,8 +96,34 @@ impl Serialization {
   /// String-manifest serializers receive `manifest` unchanged. Other serializers
   /// receive `None` as the type hint. Class-name resolution is tracked by #1759 W4.
   pub fn deserialize(&self, bytes: &[u8], id: SerializerId, manifest: &str) -> Result<Message, SerializationError> {
+    self.deserialize_at(0, bytes, id, manifest)
+  }
+
+  /// Reads bytes that `enclosing` payloads surround.
+  pub(super) fn deserialize_at(
+    &self,
+    enclosing: u32,
+    bytes: &[u8],
+    id: SerializerId,
+    manifest: &str,
+  ) -> Result<Message, SerializationError> {
     let serializer = self.reader(id, manifest)?;
-    Self::read_bytes(serializer, bytes, manifest, &mut DeserializeContext { serialization: self })
+    Self::read_bytes(serializer, bytes, manifest, &mut self.next_level(enclosing)?)
+  }
+
+  /// Enters the level below `enclosing` payloads (`NestedDeserialization.scala:51-61`).
+  fn next_level(&self, enclosing: u32) -> Result<DeserializeContext<'_>, SerializationError> {
+    if enclosing >= self.max_nesting_depth {
+      return Err(SerializationError::new(
+        SerializationErrorKind::NotSerializable,
+        format!(
+          "Message exceeds the maximum deserialization nesting depth of [{}]. Configure with \
+           'pekko.actor.serialization-max-nesting-depth'.",
+          self.max_nesting_depth
+        ),
+      ));
+    }
+    Ok(DeserializeContext { serialization: self, depth: enclosing + 1 })
   }
 
   /// Reads the remaining bytes from a buffer using the serializer identified by `id`.
@@ -100,7 +138,7 @@ impl Serialization {
     manifest: &str,
   ) -> Result<Message, SerializationError> {
     let serializer = self.reader(id, manifest)?;
-    let cx = &mut DeserializeContext { serialization: self };
+    let cx = &mut self.next_level(0)?;
     if let Some(serializer) = serializer.as_byte_buffer() {
       return serializer.deserialize_binary_buffer(buffer, manifest, cx);
     }

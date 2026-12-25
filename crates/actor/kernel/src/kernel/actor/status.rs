@@ -17,6 +17,7 @@
 //! The status envelope an actor sends to report a value or a failure.
 
 use alloc::boxed::Box;
+use core::any;
 use core::any::Any;
 use core::error::Error;
 use core::fmt;
@@ -40,7 +41,8 @@ pub struct Status {
 #[derive(Clone)]
 enum StatusRepr {
   Success(Message),
-  Failure(Arc<dyn Error + Send + Sync>),
+  // The type name of the cause is recorded where its concrete type is known.
+  Failure(Arc<dyn Error + Send + Sync>, Option<&'static str>),
 }
 
 impl Status {
@@ -57,12 +59,13 @@ impl Status {
   /// Creates a failure carrying `cause` and its concrete type.
   pub fn failure<E: Error + Send + Sync + 'static>(cause: E) -> Self {
     let cause: Box<dyn Error + Send + Sync> = Box::new(cause);
-    Self { repr: StatusRepr::Failure(Arc::from(cause)) }
+    Self { repr: StatusRepr::Failure(Arc::from(cause), Some(any::type_name::<E>())) }
   }
 
   /// Creates a failure from the `failure` of work that panicked or was refused.
   pub(crate) fn failed_with(failure: ActorError) -> Self {
-    Self { repr: StatusRepr::Failure(Arc::from(failure.into_boxed_error())) }
+    let cause_type = failure.cause_type();
+    Self { repr: StatusRepr::Failure(Arc::from(failure.into_boxed_error()), Some(cause_type)) }
   }
 
   /// Returns whether this status reports a value.
@@ -72,14 +75,14 @@ impl Status {
 
   /// Returns whether this status reports a failure.
   pub fn is_failure(&self) -> bool {
-    matches!(self.repr, StatusRepr::Failure(_))
+    matches!(self.repr, StatusRepr::Failure(..))
   }
 
   /// Returns the carried value, if this is a success.
   pub fn value(&self) -> Option<&Message> {
     match &self.repr {
       | StatusRepr::Success(message) => Some(message),
-      | StatusRepr::Failure(_) => None,
+      | StatusRepr::Failure(..) => None,
     }
   }
 
@@ -87,7 +90,7 @@ impl Status {
   pub fn cause(&self) -> Option<&(dyn Error + Send + Sync + 'static)> {
     match &self.repr {
       | StatusRepr::Success(_) => None,
-      | StatusRepr::Failure(cause) => Some(cause.as_ref()),
+      | StatusRepr::Failure(cause, _) => Some(cause.as_ref()),
     }
   }
 
@@ -95,7 +98,16 @@ impl Status {
   pub fn failure_cause(&self) -> Option<Arc<dyn Error + Send + Sync>> {
     match &self.repr {
       | StatusRepr::Success(_) => None,
-      | StatusRepr::Failure(cause) => Some(cause.clone()),
+      | StatusRepr::Failure(cause, _) => Some(cause.clone()),
+    }
+  }
+
+  /// Returns the name of the type of the cause, if this is a failure whose
+  /// cause was given with its type (Pekko's `cause.getClass.getName`).
+  pub fn cause_type(&self) -> Option<&'static str> {
+    match &self.repr {
+      | StatusRepr::Success(_) => None,
+      | StatusRepr::Failure(_, cause_type) => *cause_type,
     }
   }
 
@@ -106,12 +118,12 @@ impl Status {
   pub(crate) fn result(&self) -> Result<Message, Arc<dyn Error + Send + Sync>> {
     match &self.repr {
       | StatusRepr::Success(message) => Ok(message.clone()),
-      | StatusRepr::Failure(cause) => Err(cause.clone()),
+      | StatusRepr::Failure(cause, _) => Err(cause.clone()),
     }
   }
 
   pub(crate) fn from_cause_arc(cause: Arc<dyn Error + Send + Sync>) -> Self {
-    Self { repr: StatusRepr::Failure(cause) }
+    Self { repr: StatusRepr::Failure(cause, None) }
   }
 }
 
@@ -119,7 +131,7 @@ impl fmt::Debug for Status {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     match &self.repr {
       | StatusRepr::Success(message) => write!(formatter, "Success({message:?})"),
-      | StatusRepr::Failure(cause) => write!(formatter, "Failure({cause})"),
+      | StatusRepr::Failure(cause, _) => write!(formatter, "Failure({cause})"),
     }
   }
 }
