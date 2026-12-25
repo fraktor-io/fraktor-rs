@@ -369,3 +369,67 @@ fn bundle_owning_crate_lock_warns_and_rejects_widening() {
     "{widened_err}"
   );
 }
+
+#[test]
+fn epoch_upgrade_seeds_only_base_specs_and_rejects_downgrade() {
+  let root = fresh_workspace();
+  write(&root, "crates/actor/bundle/specs/interface/actor_address_contract.qnt", CONFORMING_INTERFACE);
+  write(&root, "docs/verification/spec-layout.lock", "# epoch 1 empty lock\n");
+  git(&root, &["add", "-A"]);
+  git(&root, &["commit", "-qm", "base"]);
+  git(&root, &["checkout", "-q", "-b", "upgrade"]);
+
+  // 1. Epoch 1 -> 2 accepts seeding an existing unmodified spec from base.
+  write(
+    &root,
+    "docs/verification/spec-layout.lock",
+    "# spec-layout-epoch: 2\ncrates/actor/bundle/specs/interface/actor_address_contract.qnt\n",
+  );
+  let seeded = run_spec_kind(&root, &["--check-layout"], false);
+  let seeded_err = String::from_utf8_lossy(&seeded.stderr);
+  assert_eq!(seeded.status.code(), Some(0), "stderr:\n{seeded_err}");
+  assert!(
+    seeded_err.contains(
+      "warning[spec-layout]: crates/actor/bundle/specs/interface/actor_address_contract.qnt: SPEC_OWNING_CRATE"
+    ),
+    "{seeded_err}"
+  );
+
+  // 2. Epoch 1 -> 2 rejects seeding a brand-new spec not present in base.
+  write(&root, "crates/actor/bundle/specs/interface/brand_new_contract.qnt", CONFORMING_INTERFACE);
+  write(
+    &root,
+    "docs/verification/spec-layout.lock",
+    "# spec-layout-epoch: 2\ncrates/actor/bundle/specs/interface/actor_address_contract.qnt\ncrates/actor/bundle/specs/interface/brand_new_contract.qnt\n",
+  );
+  let new_spec = run_spec_kind(&root, &["--check-layout"], false);
+  let new_spec_err = String::from_utf8_lossy(&new_spec.stderr);
+  assert_eq!(new_spec.status.code(), Some(1), "stderr:\n{new_spec_err}");
+  assert!(
+    new_spec_err.contains("[LAYOUT_ROW_ADDED] crates/actor/bundle/specs/interface/brand_new_contract.qnt:"),
+    "{new_spec_err}"
+  );
+
+  // 3. Once `main` is at epoch 2, dropping `# spec-layout-epoch: 2` fails with
+  //    LAYOUT_EPOCH_DOWNGRADE.
+  fs::remove_file(root.join("crates/actor/bundle/specs/interface/brand_new_contract.qnt")).unwrap();
+  git(&root, &["checkout", "-q", "-f", "main"]);
+  write(
+    &root,
+    "docs/verification/spec-layout.lock",
+    "# spec-layout-epoch: 2\ncrates/actor/bundle/specs/interface/actor_address_contract.qnt\n",
+  );
+  git(&root, &["add", "-A"]);
+  git(&root, &["commit", "-qm", "epoch 2"]);
+  git(&root, &["checkout", "-q", "-b", "downgrade"]);
+  write(
+    &root,
+    "docs/verification/spec-layout.lock",
+    "crates/actor/bundle/specs/interface/actor_address_contract.qnt\n",
+  );
+  let downgraded = run_spec_kind(&root, &["--check-layout"], false);
+  fs::remove_dir_all(&root).unwrap();
+  let downgraded_err = String::from_utf8_lossy(&downgraded.stderr);
+  assert_eq!(downgraded.status.code(), Some(1), "stderr:\n{downgraded_err}");
+  assert!(downgraded_err.contains("[LAYOUT_EPOCH_DOWNGRADE] docs/verification/spec-layout.lock:"), "{downgraded_err}");
+}
