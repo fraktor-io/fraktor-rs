@@ -152,6 +152,29 @@ impl<M> LargeMessageRouter<M> {
     self.cached_queue_index.get(path).copied()
   }
 
+  /// Evaluates [`OutboundSendDecision`] for `kind` and `is_quarantined` using this router's
+  /// priority destinations, large-message channel policy, and configured ordinary lane count.
+  #[must_use]
+  pub fn evaluate_route(
+    &self,
+    kind: OutboundMessageKind,
+    is_quarantined: bool,
+    path: &str,
+    path_uid: u64,
+  ) -> OutboundSendDecision {
+    let is_priority = matches_any(&self.priority_destinations, path);
+    let is_large = matches_any(&self.large_destinations, path);
+    OutboundSendDecision::evaluate(
+      kind,
+      is_quarantined,
+      is_priority,
+      self.large_channel_enabled,
+      is_large,
+      self.outbound_lanes,
+      path_uid,
+    )
+  }
+
   /// Resolves and caches the target stream, queue index, and frame budget for a user destination.
   pub fn select_route(&mut self, path: &str, path_uid: u64) -> StreamLaneDecision {
     let queue_index = if let Some(&cached) = self.cached_queue_index.get(path) {

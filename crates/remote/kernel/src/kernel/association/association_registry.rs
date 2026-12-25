@@ -19,11 +19,11 @@
 //! and inbound delivery checks (`ArteryTransport.scala:107-221,775-800`,
 //! `Association.scala:289-330,1184-1204`).
 
-use alloc::{collections::BTreeMap, string::String, vec::Vec};
+use alloc::{boxed::Box, collections::BTreeMap, string::String, vec::Vec};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel_domain::{
-  association_state::{InboundDeliveryDecision, UidQuarantineStatus, UidRegistrationDecision},
+  association_state::{InboundDeliveryDecision, OutboundMessageKind, UidQuarantineStatus, UidRegistrationDecision},
   handshake::{HandshakeAcceptance, HandshakeKind, HandshakePhase},
 };
 
@@ -32,6 +32,7 @@ use crate::kernel::{
   artery::artery_settings::ArterySettings,
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
   handshake::HandshakeSettings,
+  large_message::{LargeMessageError, StreamLaneDecision},
   quarantine::Quarantined,
 };
 
@@ -328,7 +329,7 @@ impl<M> AssociationRegistry<M> {
   }
 
   /// Offers an outbound user message to `remote`, starting or lazily restarting the outbound
-  /// handshake if required.
+  /// handshake if required and dropping ordinary messages when the active peer UID is quarantined.
   pub fn send(&mut self, remote: Address, message: M, now_nanos: u64) -> OutboundDispatch<M> {
     let assoc_id = self.resolve_outbound_association(remote, now_nanos);
     let local = &self.local;
@@ -336,6 +337,31 @@ impl<M> AssociationRegistry<M> {
     match self.associations.get_mut(&assoc_id) {
       | Some(assoc) => assoc.enqueue_outbound(local, settings, message, now_nanos),
       | None => OutboundDispatch::new(assoc_id, None, Vec::new()),
+    }
+  }
+
+  /// Routes an outbound message of `kind` to `remote` through the unified [`RemoteAssociation`]
+  /// (enforcing quarantine gating/piercing, [`SystemMessageDelivery`] for system messages,
+  /// [`OutboundControlJunction`] for control messages, and multi-lane routing/budgets).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`LargeMessageError::FrameExceedsBudget`] when `payload_len` exceeds the target
+  /// stream's frame budget.
+  pub fn send_routed(
+    &mut self,
+    remote: Address,
+    kind: OutboundMessageKind,
+    path: &str,
+    path_uid: u64,
+    payload_len: usize,
+    message: M,
+    now_nanos: u64,
+  ) -> Result<Option<StreamLaneDecision>, Box<LargeMessageError>> {
+    let assoc_id = self.resolve_outbound_association(remote, now_nanos);
+    match self.associations.get_mut(&assoc_id) {
+      | Some(assoc) => assoc.send_routed(kind, path, path_uid, payload_len, message),
+      | None => Ok(None),
     }
   }
 

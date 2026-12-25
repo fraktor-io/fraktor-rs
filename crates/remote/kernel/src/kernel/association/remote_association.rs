@@ -181,6 +181,25 @@ impl<M> RemoteAssociation<M> {
     self.phase
   }
 
+  /// All peer UIDs quarantined on this association (retained across incarnations,
+  /// `ArteryTransport.scala:158-163,203-209`).
+  #[must_use]
+  pub const fn quarantined_uids(&self) -> &BTreeSet<u64> {
+    &self.quarantined
+  }
+
+  /// Number of buffered side-channel control messages awaiting downstream demand.
+  #[must_use]
+  pub fn pending_control(&self) -> usize {
+    self.outbound_control.buffered_len()
+  }
+
+  /// Number of system messages queued in [`SystemMessageDelivery`] awaiting transmission.
+  #[must_use]
+  pub fn pending_system_messages(&self) -> usize {
+    self.system_delivery.control_queue().len()
+  }
+
   /// Whether the active peer UID is currently quarantined (`AssociationState.isQuarantined`).
   #[must_use]
   pub fn is_quarantined(&self) -> bool {
@@ -207,10 +226,13 @@ impl<M> RemoteAssociation<M> {
   }
 
   /// Routes an outbound envelope `message` using the pure [`OutboundSendDecision`] policy
-  /// (`Association.scala:398-508`), enforcing quarantine gating/piercing and stream frame budgets.
+  /// (`Association.scala:398-508`), enforcing quarantine gating/piercing, reliable
+  /// [`SystemMessageDelivery`] for system messages, unified [`OutboundControlJunction`] for
+  /// control-stream messages, and stream frame budgets for ordinary/large lanes.
   ///
   /// Returns `Ok(None)` when the message is dropped because the active peer UID is quarantined
-  /// and `kind` does not pierce quarantine.
+  /// and `kind` does not pierce quarantine (or when `SystemMessageDelivery` refuses a system
+  /// message due to quarantine/queue overflow).
   ///
   /// # Errors
   ///
@@ -224,27 +246,36 @@ impl<M> RemoteAssociation<M> {
     payload_len: usize,
     message: M,
   ) -> Result<Option<StreamLaneDecision>, Box<LargeMessageError>> {
-    if self.is_quarantined() && !kind.pierces_quarantine() {
+    let route = self.router.evaluate_route(kind, self.is_quarantined(), path, path_uid);
+    let OutboundSendDecision::Route { queue_index, .. } = route else {
       return Ok(None);
-    }
-    let decision = match kind {
-      | OutboundMessageKind::SystemMessage
-      | OutboundMessageKind::ControlMessage
-      | OutboundMessageKind::ClearSystemMessageDelivery
-      | OutboundMessageKind::DaemonMsgCreate
-      | OutboundMessageKind::ActorSelectionPriority => self.router.enqueue_control(payload_len, message)?,
-      | OutboundMessageKind::ActorSelectionOrdinary => {
-        let route =
-          OutboundSendDecision::evaluate(kind, false, false, false, false, self.router.outbound_lanes(), path_uid);
-        let queue_index = match route {
-          | OutboundSendDecision::Route { queue_index, .. } => queue_index,
-          | OutboundSendDecision::DropQuarantined => LargeMessageRouter::<M>::ORDINARY_QUEUE_INDEX,
-        };
-        let lane_decision = self.router.decision_for_queue_index(queue_index);
-        self.router.enqueue_for_decision(lane_decision, payload_len, message)?
-      },
-      | OutboundMessageKind::UserMessage => self.router.enqueue(path, path_uid, payload_len, message)?,
     };
+    let decision = self.router.decision_for_queue_index(queue_index);
+    if payload_len > decision.max_frame_size() {
+      return Err(Box::new(LargeMessageError::FrameExceedsBudget {
+        stream_id: decision.stream_id(),
+        payload_len,
+        max_frame_size: decision.max_frame_size(),
+      }));
+    }
+    if kind == OutboundMessageKind::SystemMessage {
+      match self.system_delivery.send(message) {
+        | Ok(()) => return Ok(Some(decision)),
+        | Err(_) => {
+          if self.system_delivery.peer_quarantined() {
+            if let Some(uid) = self.incarnation.peer_uid() {
+              self.quarantined.insert(uid);
+            }
+          }
+          return Ok(None);
+        },
+      }
+    }
+    if queue_index == LargeMessageRouter::<M>::CONTROL_QUEUE_INDEX {
+      drop(self.outbound_control.send_control_message(message));
+      return Ok(Some(decision));
+    }
+    self.router.enqueue_for_decision(decision, payload_len, message)?;
     Ok(Some(decision))
   }
 
@@ -319,6 +350,12 @@ impl<M> RemoteAssociation<M> {
     message: M,
     now_nanos: u64,
   ) -> OutboundDispatch<M> {
+    if matches!(
+      self.router.evaluate_route(OutboundMessageKind::UserMessage, self.is_quarantined(), "", 0),
+      OutboundSendDecision::DropQuarantined
+    ) {
+      return OutboundDispatch::new(self.id, None, Vec::new());
+    }
     if !self.phase.is_running() {
       self.phase = HandshakePhase::Start;
       self.retry_deadline_nanos = None;

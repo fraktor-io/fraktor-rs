@@ -20,6 +20,7 @@
 
 use std::{
   cell::{Cell, RefCell},
+  env::temp_dir,
   fmt, fs,
   path::{Path, PathBuf},
   rc::Rc,
@@ -60,6 +61,7 @@ struct UnifiedObservation {
   peer1: i64,
   peer2: i64,
   quarantined1: bool,
+  quarantined_uid_count: i64,
   quarantined_notices: i64,
   control_queued: i64,
   large_queued: i64,
@@ -238,9 +240,17 @@ impl ReplayDriver for UnifiedDriver {
         self.registry.quarantine_uid(self.assoc1, peer1_uid, false);
       },
       | "SendUserOrdinary" => {
-        let assoc = self.registry.association_mut(self.assoc1).expect("assoc1");
-        if assoc
-          .send_routed(OutboundMessageKind::UserMessage, "/user/ordinary", 1, 16, b"ordinary".to_vec())
+        if self
+          .registry
+          .send_routed(
+            self.peer1_addr.clone(),
+            OutboundMessageKind::UserMessage,
+            "/user/ordinary",
+            1,
+            16,
+            b"ordinary".to_vec(),
+            self.tick,
+          )
           .expect("ordinary send")
           .is_none()
         {
@@ -248,9 +258,17 @@ impl ReplayDriver for UnifiedDriver {
         }
       },
       | "SendUserLarge" => {
-        let assoc = self.registry.association_mut(self.assoc1).expect("assoc1");
-        if assoc
-          .send_routed(OutboundMessageKind::UserMessage, "/user/large1", 2, 512 * 1024, b"large".to_vec())
+        if self
+          .registry
+          .send_routed(
+            self.peer1_addr.clone(),
+            OutboundMessageKind::UserMessage,
+            "/user/large1",
+            2,
+            512 * 1024,
+            b"large".to_vec(),
+            self.tick,
+          )
           .expect("large send")
           .is_none()
         {
@@ -258,16 +276,32 @@ impl ReplayDriver for UnifiedDriver {
         }
       },
       | "SendControlPierce" => {
-        let assoc = self.registry.association_mut(self.assoc1).expect("assoc1");
-        let routed = assoc
-          .send_routed(OutboundMessageKind::ControlMessage, "/system/control", 0, 8, b"ctrl".to_vec())
+        let routed = self
+          .registry
+          .send_routed(
+            self.peer1_addr.clone(),
+            OutboundMessageKind::ControlMessage,
+            "/system/control",
+            0,
+            8,
+            b"ctrl".to_vec(),
+            self.tick,
+          )
           .expect("control send");
         assert!(routed.is_some(), "control message must pierce quarantine");
       },
       | "SendActorSelectionPierce" => {
-        let assoc = self.registry.association_mut(self.assoc1).expect("assoc1");
-        let routed = assoc
-          .send_routed(OutboundMessageKind::ActorSelectionOrdinary, "/user/sel", 3, 12, b"sel".to_vec())
+        let routed = self
+          .registry
+          .send_routed(
+            self.peer1_addr.clone(),
+            OutboundMessageKind::ActorSelectionOrdinary,
+            "/user/sel",
+            3,
+            12,
+            b"sel".to_vec(),
+            self.tick,
+          )
           .expect("selection send");
         assert!(routed.is_some(), "actor selection must pierce quarantine");
       },
@@ -308,8 +342,9 @@ impl ReplayDriver for UnifiedDriver {
       peer1: i64::try_from(a1.peer_uid().unwrap_or(0)).expect("i64"),
       peer2: i64::try_from(a2.peer_uid().unwrap_or(0)).expect("i64"),
       quarantined1: a1.is_quarantined(),
+      quarantined_uid_count: i64::try_from(a1.quarantined_uids().len()).expect("i64"),
       quarantined_notices: self.quarantined_notices,
-      control_queued: i64::try_from(a1.router().pending_control()).expect("i64"),
+      control_queued: i64::try_from(a1.pending_control()).expect("i64"),
       large_queued: i64::try_from(a1.router().pending_large()).expect("i64"),
       ordinary_queued: i64::try_from(a1.router().pending_ordinary()).expect("i64"),
       dropped_quarantined: self.dropped_quarantined,
@@ -342,7 +377,7 @@ fn write_mutant_spec(name: &str, find: &str, replace: &str) -> PathBuf {
   assert!(src.contains(find), "mutant {name}: target snippet not found");
   let mutated = src.replacen(find, replace, 1);
   let nanos = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos();
-  let path = std::env::temp_dir().join(format!("remote_unified_assoc_{name}_{nanos}.qnt"));
+  let path = temp_dir().join(format!("remote_unified_assoc_{name}_{nanos}.qnt"));
   fs::write(&path, mutated).expect("write mutant spec");
   path
 }
@@ -432,12 +467,52 @@ fn timed_out_alias_does_not_hide_other_active_endpoint_association() {
 }
 
 #[test]
+fn system_messages_route_through_system_delivery_and_quarantine_gates_registry_send() {
+  let local = UniqueAddress::new(Address::with_host_port("pekko", "local", "127.0.0.1", 2550), 100);
+  let peer = Address::with_host_port("pekko", "peer1", "127.0.0.1", 2551);
+  let mut registry: AssociationRegistry<Vec<u8>> =
+    AssociationRegistry::new(local.clone(), HandshakeTransportSettings::DEFAULT.lane(StreamId::Control));
+  let req = HandshakeReq::new(UniqueAddress::new(peer.clone(), 10), local.address().clone());
+  assert!(matches!(registry.receive_handshake_req(&req, 1), HandshakeInboundOutcome::AcceptedRequest { .. }));
+  let assoc_id = registry.association_by_address(&peer).expect("assoc").id();
+
+  // SystemMessage routes through SystemMessageDelivery (not router queues or outbound_control).
+  let sys_dec = registry
+    .send_routed(peer.clone(), OutboundMessageKind::SystemMessage, "/system/watch", 0, 16, b"watch".to_vec(), 2)
+    .expect("sys send")
+    .expect("accepted");
+  assert_eq!(sys_dec.stream_id(), LargeMessageRouter::<Vec<u8>>::CONTROL_STREAM_ID);
+  assert_eq!(registry.association(assoc_id).expect("assoc").pending_system_messages(), 1);
+  assert_eq!(registry.association(assoc_id).expect("assoc").pending_control(), 0);
+
+  // Quarantining UID 10 gates both AssociationRegistry::send and SystemMessage sends,
+  // while persisting across incarnation 20 and re-gating if UID 10 returns.
+  registry.quarantine_uid(assoc_id, 10, false);
+  let blocked = registry.send(peer.clone(), b"dropped".to_vec(), 3);
+  assert!(blocked.delivered().is_empty() && blocked.handshake_req().is_none());
+  assert!(registry
+    .send_routed(peer.clone(), OutboundMessageKind::SystemMessage, "/system/watch", 0, 16, b"blocked".to_vec(), 4)
+    .expect("sys")
+    .is_none());
+
+  let req20 = HandshakeReq::new(UniqueAddress::new(peer.clone(), 20), local.address().clone());
+  assert!(matches!(registry.receive_handshake_req(&req20, 5), HandshakeInboundOutcome::AcceptedRequest { .. }));
+  assert!(!registry.association(assoc_id).expect("assoc").is_quarantined());
+
+  let req10_again = HandshakeReq::new(UniqueAddress::new(peer, 10), local.address().clone());
+  assert!(matches!(registry.receive_handshake_req(&req10_again, 6), HandshakeInboundOutcome::AcceptedRequest { .. }));
+  assert!(registry.association(assoc_id).expect("assoc").is_quarantined());
+}
+
+#[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_unified_association_replays_positive_runs() {
   let path = Path::new(SPEC);
-  for (run, expected_steps) in
-    [("uidCollisionQuarantineAndMultiStreamTest", 12), ("newIncarnationClearsQuarantineGateTest", 7)]
-  {
+  for (run, expected_steps) in [
+    ("uidCollisionQuarantineAndMultiStreamTest", 12),
+    ("newIncarnationClearsQuarantineGateTest", 7),
+    ("quarantinedUidPersistsAcrossIncarnationTest", 8),
+  ] {
     assert_eq!(replay_run(path, run), Ok(expected_steps), "{run}");
   }
 }

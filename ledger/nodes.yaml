@@ -28471,11 +28471,10 @@ nodes:
     module: remote
     class: ReliableDeliverySupervisorSpec
     test_cases_approx: 5
-  status: green
-  verified_against: v2.0.0
+  status: unported
   triage:
     kind: pending
-    reason: null
+    reason: 'Classic remoting Endpoint/ReliableDeliverySupervisor removed from Artery kernel (#2801)'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'implicit-sender', 'expect-msg', 'expect-no-message', 'test-probe', 'expect-terminated', 'test-actor-ref']
     premise_flags: []
@@ -28484,12 +28483,12 @@ nodes:
     coverage: approx
   cases:
     total: 5
-    ported: 5
-    passing: 5
+    ported: 0
+    passing: 0
     excluded: []
   rust:
-    crate: fraktor-remote-kernel
-    test_file: crates/remote/kernel/tests/reliable_delivery_supervisor_spec.rs
+    crate: null
+    test_file: null
   goal: null
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/ActorSelectionQueueDistributionSpec.scala
   name: remote:ActorSelectionQueueDistributionSpec
