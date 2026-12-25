@@ -20,6 +20,7 @@
 use std::{
   cell::RefCell,
   fmt, fs, io,
+  path::Path,
   rc::Rc,
   sync::mpsc::{channel, Receiver, Sender},
   time::{Duration, Instant},
@@ -320,7 +321,19 @@ fn run_mbt(test_name: &str, spec: &str, seed: &str, steps: usize, driver: Replay
   run_test(driver, config)
 }
 
-fn assert_rejects_mutants(spec: &str, from: &str, to: &str, seed: &str, steps: usize, driver: Replay) -> Result {
+fn assert_rejects_mutants(
+  mutant_name: &str,
+  spec: &str,
+  from: &str,
+  to: &str,
+  seed: &str,
+  steps: usize,
+  driver: Replay,
+) -> Result {
+  if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    let entry_id = format!("typed_delivery_producer_change_impl/mutant/{mutant_name}");
+    return ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver);
+  }
   let source = fs::read_to_string(spec).expect("read the producer change model");
   assert_eq!(source.matches(from).count(), 1, "the mutation names one place in {spec}");
   let dir = tempfile::tempdir().expect("isolate the producer change mutant");
@@ -331,11 +344,17 @@ fn assert_rejects_mutants(spec: &str, from: &str, to: &str, seed: &str, steps: u
   run_mbt("typed_delivery_producer_change_mutant", path.to_str().expect("UTF-8 mutant path"), seed, steps, driver)
 }
 
-fn assert_mutant_diverges(from: &str, to: &str, seed: &str, steps: usize, expected: Divergence) {
+fn assert_mutant_diverges(mutant_name: &str, from: &str, to: &str, seed: &str, steps: usize, expected: Divergence) {
   let driver = Replay::default();
   let divergence = Rc::clone(&driver.divergence);
-  let error = assert_rejects_mutants(SPEC, from, to, seed, steps, driver).expect_err("the replay rejects the mutant");
-  assert_eq!(error.to_string(), "State invariant failed", "{} state divergence", expected.action);
+  let error = assert_rejects_mutants(mutant_name, SPEC, from, to, seed, steps, driver)
+    .expect_err("the replay rejects the mutant");
+  let detail = format!("{error:#}");
+  assert!(
+    detail.contains("State invariant failed") || detail.contains("state invariant failed"),
+    "{} state divergence: {detail}",
+    expected.action
+  );
   assert_eq!(divergence.take(), Some(expected), "the replay names the diverging step");
 }
 
@@ -354,6 +373,7 @@ fn producer_change_matches_quint() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_confirmation_lost_while_registering() {
   assert_mutant_diverges(
+    "confirmation_lost_while_registering",
     "if (n == consumer.first or extend)",
     "if (not(consumer.registering) and (n == consumer.first or extend))",
     "0xd",
@@ -372,6 +392,7 @@ fn rejects_confirmation_lost_while_registering() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_stash_kept_while_registering() {
   assert_mutant_diverges(
+    "stash_kept_while_registering",
     "if (consumer.upto > n and not(consumer.registering))",
     "if (consumer.upto > n)",
     "0x23",
@@ -390,6 +411,7 @@ fn rejects_stash_kept_while_registering() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_reconnection_without_resend() {
   assert_mutant_diverges(
+    "reconnection_without_resend",
     "val unconfirmed = other.sent > other.confirmed",
     "val unconfirmed = false",
     "0x1b",
@@ -408,6 +430,7 @@ fn rejects_reconnection_without_resend() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_switch_before_the_stash_is_drained() {
   assert_mutant_diverges(
+    "switch_before_the_stash_is_drained",
     "if (consumer.upto > n and not(consumer.registering))",
     "if (consumer.upto > n and not(consumer.registering) and not(consumer.waiting))",
     "0x7",

@@ -23,6 +23,7 @@ use std::{
   fs,
   future::Future,
   io,
+  path::Path,
   pin::Pin,
   sync::{
     atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering},
@@ -305,9 +306,10 @@ impl ReplayDriver for TasksDriver {
     let run = self.0.as_mut().ok_or_else(|| io::Error::other("walk must start with init"))?;
     match action {
       | "PipePending" => {
+        let before = run.shared.polls.load(Ordering::SeqCst);
         let source = Arc::new(Source::default());
         run.actor.tell(Cmd::Pipe(Arc::clone(&source)));
-        run.settle();
+        run.wait_settled(|shared| shared.polls.load(Ordering::SeqCst) > before, "initial poll of piped future");
         run.source = Some(source);
       },
       | "WakeSpurious" => {
@@ -452,25 +454,16 @@ fn replay_mutant(run: &str) -> Walks {
   fs::create_dir_all(&boundary_dir).expect("boundary dir");
   fs::create_dir_all(&impl_dir).expect("impl dir");
   fs::copy(BOUNDARY_SPEC, boundary_dir.join("typed_pipe_to_self_tasks_boundary.qnt")).expect("copy boundary spec");
-  let target = impl_dir.join("typed_pipe_to_self_tasks_impl.qnt");
-  fs::write(&target, without_expects(&source)).expect("write relaxed impl spec");
   let (recorder, walks) = Recorder::over(TasksDriver::default());
   let outcome = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-    ItfRunner::replay_config(
-      env!("CARGO_MANIFEST_DIR"),
-      &(Config {
-        test_name: format!("typed_pipe_to_self_tasks {run}"),
-        gen_config: TestConfig {
-          spec: target.to_str().expect("UTF-8 temp path").to_string(),
-          main: None,
-          test: run.to_string(),
-          max_samples: Some(1),
-          seed: SEED.to_owned(),
-        },
-      }),
+    ItfRunner::replay_entry(
+      Path::new(env!("CARGO_MANIFEST_DIR")),
+      &format!("typed_pipe_to_self_tasks_impl/{run}"),
       recorder,
     )
   } else {
+    let target = impl_dir.join("typed_pipe_to_self_tasks_impl.qnt");
+    fs::write(&target, without_expects(&source)).expect("write relaxed impl spec");
     run_test(
       recorder,
       Config {

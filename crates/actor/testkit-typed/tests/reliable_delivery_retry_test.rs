@@ -21,6 +21,7 @@
 use std::{
   cell::RefCell,
   fs, io, mem,
+  path::Path,
   rc::Rc,
   sync::{
     atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
@@ -785,19 +786,25 @@ fn run_retry_mbt(spec: &str, seed: &str, max_steps: usize, driver: RetryDriver) 
   }
 }
 
-fn replay_retry_mutant(seed: &str, max_steps: usize, from: &str, to: &str) -> Divergence {
-  let source = fs::read_to_string(SPEC).expect("read typed_delivery_retry_contract.qnt");
-  assert!(source.contains(from), "mutant target `{from}` not found in {SPEC}");
-  let temp = tempfile::Builder::new().suffix(".qnt").tempfile().expect("create temp spec");
-  let path = temp.path().to_string_lossy().into_owned();
-  fs::write(&path, source.replace(from, to)).expect("write retry mutant");
+fn replay_retry_mutant(mutant_name: &str, seed: &str, max_steps: usize, from: &str, to: &str) -> Divergence {
   let driver = RetryDriver::default();
   let mismatch = Rc::clone(&driver.mismatch);
-  let error = run_retry_mbt(&path, seed, max_steps, driver).expect_err("mutant must diverge from runtime");
-  assert_eq!(
-    error.to_string(),
-    "State invariant failed",
-    "mutant `{from}` -> `{to}` must fail state invariant: {error:#}"
+  let error = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    let entry_id = format!("typed_delivery_retry_contract/mutant/{mutant_name}");
+    ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
+      .expect_err("mutant must diverge from runtime")
+  } else {
+    let source = fs::read_to_string(SPEC).expect("read typed_delivery_retry_contract.qnt");
+    assert!(source.contains(from), "mutant target `{from}` not found in {SPEC}");
+    let temp = tempfile::Builder::new().suffix(".qnt").tempfile().expect("create temp spec");
+    let path = temp.path().to_string_lossy().into_owned();
+    fs::write(&path, source.replace(from, to)).expect("write retry mutant");
+    run_retry_mbt(&path, seed, max_steps, driver).expect_err("mutant must diverge from runtime")
+  };
+  let detail = format!("{error:#}");
+  assert!(
+    detail.contains("State invariant failed") || detail.contains("state invariant failed"),
+    "mutant `{from}` -> `{to}` must fail state invariant: {detail}"
   );
   let recorded = mismatch.borrow_mut().take();
   recorded.expect("mutant must record a concrete state divergence")
@@ -814,6 +821,7 @@ fn delivery_retry_matches_quint() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_missing_gap_resend() {
   let divergence = replay_retry_mutant(
+    "missing_gap_resend",
     "0x2795",
     20,
     "val triggersGap = lost > 0 and seq > lost and delivered == 0",
@@ -829,6 +837,7 @@ fn rejects_missing_gap_resend() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_dropped_unconfirmed_on_late_confirmation() {
   let divergence = replay_retry_mutant(
+    "dropped_unconfirmed_on_late_confirmation",
     "0x2795",
     20,
     "val preservedUnconfirmedFrom = unconfirmedFrom",
@@ -1185,19 +1194,25 @@ fn run_retry_threads_mbt(spec: &str, seed: &str, max_steps: usize, driver: Retry
   }
 }
 
-fn replay_retry_threads_mutant(seed: &str, max_steps: usize, from: &str, to: &str) -> Divergence {
-  let source = fs::read_to_string(SPEC).expect("read typed_delivery_retry_contract.qnt");
-  assert!(source.contains(from), "mutant target `{from}` not found in {SPEC}");
-  let temp = tempfile::Builder::new().suffix(".qnt").tempfile().expect("create temp spec");
-  let path = temp.path().to_string_lossy().into_owned();
-  fs::write(&path, source.replace(from, to)).expect("write retry mutant");
+fn replay_retry_threads_mutant(mutant_name: &str, seed: &str, max_steps: usize, from: &str, to: &str) -> Divergence {
   let driver = RetryThreadsDriver::default();
   let mismatch = Rc::clone(&driver.mismatch);
-  let error = run_retry_threads_mbt(&path, seed, max_steps, driver).expect_err("mutant must diverge from runtime");
-  assert_eq!(
-    error.to_string(),
-    "State invariant failed",
-    "mutant `{from}` -> `{to}` must fail state invariant: {error:#}"
+  let error = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    let entry_id = format!("typed_delivery_retry_contract/mutant/{mutant_name}");
+    ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
+      .expect_err("mutant must diverge from runtime")
+  } else {
+    let source = fs::read_to_string(SPEC).expect("read typed_delivery_retry_contract.qnt");
+    assert!(source.contains(from), "mutant target `{from}` not found in {SPEC}");
+    let temp = tempfile::Builder::new().suffix(".qnt").tempfile().expect("create temp spec");
+    let path = temp.path().to_string_lossy().into_owned();
+    fs::write(&path, source.replace(from, to)).expect("write retry mutant");
+    run_retry_threads_mbt(&path, seed, max_steps, driver).expect_err("mutant must diverge from runtime")
+  };
+  let detail = format!("{error:#}");
+  assert!(
+    detail.contains("State invariant failed") || detail.contains("state invariant failed"),
+    "mutant `{from}` -> `{to}` must fail state invariant: {detail}"
   );
   let recorded = mismatch.borrow_mut().take();
   recorded.expect("mutant must record a concrete state divergence")
@@ -1214,6 +1229,7 @@ fn delivery_retry_matches_quint_on_threads() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_missing_gap_resend_on_threads() {
   let divergence = replay_retry_threads_mutant(
+    "missing_gap_resend",
     "0x2795",
     20,
     "val triggersGap = lost > 0 and seq > lost and delivered == 0",

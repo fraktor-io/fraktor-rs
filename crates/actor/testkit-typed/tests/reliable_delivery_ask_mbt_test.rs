@@ -18,7 +18,7 @@
 //! acknowledged and replied to, also after one consumer replacement, and a
 //! message without demand fails the producer controller.
 
-use std::{cell::RefCell, collections::BTreeSet, fs, io, mem, rc::Rc};
+use std::{cell::RefCell, collections::BTreeSet, fs, io, mem, path::Path, rc::Rc};
 
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
@@ -320,7 +320,12 @@ fn run_mbt(test_name: &str, spec: &str, step: &str, seed: &str, steps: usize, dr
   run_test(driver, config)
 }
 
+#[expect(
+  clippy::too_many_arguments,
+  reason = "test helper forwards Quint replay parameters plus deterministic cache mutant name"
+)]
 fn assert_rejects_mutants(
+  mutant_name: &str,
   spec: &str,
   step: &str,
   from: &str,
@@ -329,6 +334,10 @@ fn assert_rejects_mutants(
   steps: usize,
   driver: Replay,
 ) -> Result {
+  if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    let entry_id = format!("typed_delivery_ask_impl/mutant/{mutant_name}");
+    return ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver);
+  }
   let source = fs::read_to_string(spec).expect("read ask model");
   assert_eq!(source.matches(from).count(), 1, "the mutation names one place in {spec}");
   let dir = tempfile::tempdir().expect("isolate the ask mutant");
@@ -337,12 +346,25 @@ fn assert_rejects_mutants(
   run_mbt("typed_delivery_ask_mutant", path.to_str().expect("UTF-8 mutant path"), step, seed, steps, driver)
 }
 
-fn assert_mutant_diverges(from: &str, to: &str, step: &str, seed: &str, steps: usize, expected: Divergence) {
+fn assert_mutant_diverges(
+  mutant_name: &str,
+  from: &str,
+  to: &str,
+  step: &str,
+  seed: &str,
+  steps: usize,
+  expected: Divergence,
+) {
   let driver = Replay::default();
   let mismatch = Rc::clone(&driver.mismatch);
-  let error =
-    assert_rejects_mutants(SPEC, step, from, to, seed, steps, driver).expect_err("the replay rejects the mutant");
-  assert_eq!(error.to_string(), "State invariant failed", "{} state divergence", expected.action);
+  let error = assert_rejects_mutants(mutant_name, SPEC, step, from, to, seed, steps, driver)
+    .expect_err("the replay rejects the mutant");
+  let detail = format!("{error:#}");
+  assert!(
+    detail.contains("State invariant failed") || detail.contains("state invariant failed"),
+    "{} state divergence: {detail}",
+    expected.action
+  );
   assert_eq!(mismatch.take(), Some(expected), "the replay names the diverging step");
 }
 
@@ -360,6 +382,7 @@ fn ask_matches_quint() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_unacknowledged_ask() {
   assert_mutant_diverges(
+    "unacknowledged_ask",
     "val adv = if (not(failed) and (n == first or extend or acked))",
     "val adv = if (not(failed) and (n == first or extend))",
     "demandStep",
@@ -382,6 +405,7 @@ fn rejects_unacknowledged_ask() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_reply_before_confirmation() {
   assert_mutant_diverges(
+    "reply_before_confirmation",
     "first' = first, asked' = if (ack) asked.union(Set(seq)) else asked, replied' = replied,",
     "first' = first, asked' = if (ack) asked.union(Set(seq)) else asked, replied' = if (ack) replied.union(Set(seq)) else replied,",
     "demandStep",
@@ -404,6 +428,7 @@ fn rejects_reply_before_confirmation() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_resend_without_ack_flag() {
   assert_mutant_diverges(
+    "resend_without_ack_flag",
     "      asked' = asked, replied' = replied, restarted' = true, failed' = failed,",
     "      asked' = asked.filter(s => s <= advertised), replied' = replied, restarted' = true, failed' = failed,",
     "demandStep",
@@ -426,6 +451,7 @@ fn rejects_resend_without_ack_flag() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_half_window_rounded_up() {
   assert_mutant_diverges(
+    "half_window_rounded_up",
     "val w = if (extend) window + HALF else window",
     "val w = if (extend) window + WINDOW - HALF else window",
     "demandStep",
@@ -448,6 +474,7 @@ fn rejects_half_window_rounded_up() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_message_dropped_without_demand() {
   assert_mutant_diverges(
+    "message_dropped_without_demand",
     "failed' = true,",
     "failed' = failed,",
     "step",

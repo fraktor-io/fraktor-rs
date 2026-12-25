@@ -626,15 +626,33 @@ fn balancing_team_rejects_each_mutant() {
         .any(|member| real.0.suspended[member] > 0 && model.0.holds[member] != 0 && real.0.holds[member] == 0)
     }),
   ];
+  let cache_mode = ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache;
   finishes_within(dilated(DEADLINE), "the mutants of balancing_team", move || {
     assert_all_rejected(mutants.iter().map(|&(init, at, differs)| {
-      rejected_as_named_with_start(init, TeamDriver::default(), at, differs, starts_trace, Some(SAMPLES), |observed| {
-        if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-          ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(config(init)), observed)
-        } else {
-          run_test(observed, config(init))
-        }
-      })
+      let cfg = config(init);
+      let expected_traces = if cache_mode {
+        Some(
+          ItfRunner::verified_trace_count_for_config(env!("CARGO_MANIFEST_DIR"), &cfg)
+            .unwrap_or_else(|err| panic!("{init}: failed to verify cached trace count: {err:#}")),
+        )
+      } else {
+        Some(SAMPLES)
+      };
+      rejected_as_named_with_start(
+        init,
+        TeamDriver::default(),
+        at,
+        differs,
+        starts_trace,
+        expected_traces,
+        |observed| {
+          if cache_mode {
+            ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &cfg, observed)
+          } else {
+            run_test(observed, cfg)
+          }
+        },
+      )
     }));
   });
 }

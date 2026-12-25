@@ -59,34 +59,34 @@ impl TraceKind {
 #[serde(deny_unknown_fields)]
 pub(crate) struct Manifest {
   pub(crate) schema_version: u32,
-  pub(crate) entries: BTreeMap<String, ManifestEntry>,
+  pub(crate) entries:        BTreeMap<String, ManifestEntry>,
 }
 
 /// One hash-verified cached ITF trace entry.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ManifestEntry {
-  pub(crate) spec: String,
-  pub(crate) trace: String,
-  pub(crate) kind: TraceKind,
+  pub(crate) spec:             String,
+  pub(crate) trace:            String,
+  pub(crate) kind:             TraceKind,
   #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub(crate) main: Option<String>,
+  pub(crate) main:             Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub(crate) init: Option<String>,
+  pub(crate) init:             Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub(crate) step: Option<String>,
+  pub(crate) step:             Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub(crate) test: Option<String>,
+  pub(crate) test:             Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub(crate) seed: Option<String>,
+  pub(crate) seed:             Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub(crate) max_samples: Option<usize>,
+  pub(crate) max_samples:      Option<usize>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub(crate) max_steps: Option<usize>,
+  pub(crate) max_steps:        Option<usize>,
   #[serde(default, skip_serializing_if = "is_false")]
-  pub(crate) mbt: bool,
+  pub(crate) mbt:              bool,
   pub(crate) qnt_closure_hash: String,
-  pub(crate) itf_json_hash: String,
+  pub(crate) itf_json_hash:    String,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -194,7 +194,10 @@ impl fmt::Display for VerificationIssue {
          `itf-cache/manifest.json`"
       ),
       | Self::OrphanedEntry { entry_id, spec } => {
-        write!(f, "[ORPHANED_ENTRY] `{entry_id}` (`{spec}`) has no matching `job: \"quint\"` registration in `mbt-replays/`")
+        write!(
+          f,
+          "[ORPHANED_ENTRY] `{entry_id}` (`{spec}`) has no matching `job: \"quint\"` registration in `mbt-replays/`"
+        )
       },
     }
   }
@@ -217,7 +220,8 @@ pub(crate) fn compute_sha256_hex(bytes: &[u8]) -> String {
   encode_lower_hex(&hasher.finalize())
 }
 
-/// Compute deterministic domain-separated SHA-256 over a sorted map of `(repo_rel_path -> raw_bytes)`.
+/// Compute deterministic domain-separated SHA-256 over a sorted map of `(repo_rel_path ->
+/// raw_bytes)`.
 pub(crate) fn compute_qnt_closure_hash(files: &BTreeMap<String, Vec<u8>>) -> String {
   let mut hasher = Sha256::new();
   hasher.update(CLOSURE_DOMAIN_TAG);
@@ -244,20 +248,21 @@ fn encode_lower_hex(digest: &[u8]) -> String {
 /// Extract pure schema facts from a manifest entry for `itf_cache_domain::schema_verdict`.
 pub(crate) fn extract_schema_facts(entry_id: &str, entry: &ManifestEntry) -> SchemaFacts {
   SchemaFacts {
-    entry_id_valid: !entry_id.is_empty() && entry_id.trim() == entry_id,
-    spec_path_valid: is_safe_rel_path(&entry.spec) && entry.spec.ends_with(".qnt"),
-    trace_path_valid: is_safe_rel_path(&entry.trace) && entry.trace.ends_with(".json"),
-    kind: entry.kind.into_domain(),
-    has_test_field: entry.test.is_some(),
+    entry_id_valid:          !entry_id.is_empty() && entry_id.trim() == entry_id,
+    spec_path_valid:         is_safe_rel_path(&entry.spec) && entry.spec.ends_with(".qnt"),
+    trace_path_valid:        is_safe_rel_path(&entry.trace) && entry.trace.ends_with(".json"),
+    kind:                    entry.kind.into_domain(),
+    has_test_field:          entry.test.is_some(),
     has_non_empty_test_name: entry.test.as_deref().is_some_and(|t| !t.trim().is_empty()),
-    has_run_only_fields: entry.init.is_some() || entry.step.is_some() || entry.max_steps.is_some(),
-    mbt_enabled: entry.mbt,
-    qnt_hash_valid: is_valid_sha256_hex(&entry.qnt_closure_hash),
-    itf_hash_valid: is_valid_sha256_hex(&entry.itf_json_hash),
+    has_run_only_fields:     entry.init.is_some() || entry.step.is_some() || entry.max_steps.is_some(),
+    mbt_enabled:             entry.mbt,
+    qnt_hash_valid:          is_valid_sha256_hex(&entry.qnt_closure_hash),
+    itf_hash_valid:          is_valid_sha256_hex(&entry.itf_json_hash),
   }
 }
 
-/// Validate static structural invariants of a manifest entry, backed by `itf_cache_domain::schema_verdict`.
+/// Validate static structural invariants of a manifest entry, backed by
+/// `itf_cache_domain::schema_verdict`.
 pub(crate) fn validate_entry_schema(
   entry_id: &str,
   entry: &ManifestEntry,
@@ -307,45 +312,45 @@ pub(crate) fn validate_entry_schema(
 }
 
 struct ParsedTraceInspection {
-  json_valid: bool,
-  json_detail: String,
+  json_valid:           bool,
+  json_detail:          String,
   has_non_empty_states: bool,
-  meta_valid: bool,
-  meta_detail: String,
-  trace_has_mbt_meta: bool,
+  meta_valid:           bool,
+  meta_detail:          String,
+  trace_has_mbt_meta:   bool,
 }
 
 impl ParsedTraceInspection {
   fn invalid_json(detail: String) -> Self {
     Self {
-      json_valid: false,
-      json_detail: detail,
+      json_valid:           false,
+      json_detail:          detail,
       has_non_empty_states: false,
-      meta_valid: false,
-      meta_detail: String::new(),
-      trace_has_mbt_meta: false,
+      meta_valid:           false,
+      meta_detail:          String::new(),
+      trace_has_mbt_meta:   false,
     }
   }
 
   fn empty_states() -> Self {
     Self {
-      json_valid: true,
-      json_detail: String::new(),
+      json_valid:           true,
+      json_detail:          String::new(),
       has_non_empty_states: false,
-      meta_valid: true,
-      meta_detail: String::new(),
-      trace_has_mbt_meta: false,
+      meta_valid:           true,
+      meta_detail:          String::new(),
+      trace_has_mbt_meta:   false,
     }
   }
 
   fn invalid_meta(detail: String) -> Self {
     Self {
-      json_valid: true,
-      json_detail: String::new(),
+      json_valid:           true,
+      json_detail:          String::new(),
       has_non_empty_states: true,
-      meta_valid: false,
-      meta_detail: detail,
-      trace_has_mbt_meta: false,
+      meta_valid:           false,
+      meta_detail:          detail,
+      trace_has_mbt_meta:   false,
     }
   }
 
@@ -444,22 +449,71 @@ fn inspect_trace_json(bytes: &[u8], expected_spec: &str) -> ParsedTraceInspectio
   ParsedTraceInspection::valid(any_mbt_meta)
 }
 
-fn qnt_declares_symbol(closure: &BTreeMap<String, Vec<u8>>, keyword: &str, symbol: &str) -> bool {
+fn qnt_declared_symbols(closure: &BTreeMap<String, Vec<u8>>, keyword: &str) -> Vec<String> {
+  let mut out = Vec::new();
   for raw in closure.values() {
     let Ok(text) = std::str::from_utf8(raw) else { continue };
     let Some(tokens) = lex_quint(text) else { continue };
-    let declared = tokens.windows(2).enumerate().any(|(idx, pair)| {
-      let after_qualifier = idx > 0
-        && matches!(tokens.get(idx - 1), Some(Token::Symbol(sym)) if sym == "." || sym == "::");
-      !after_qualifier
-        && matches!(&pair[0], Token::Ident(kw) if kw == keyword)
-        && matches!(&pair[1], Token::Ident(name) if name == symbol)
-    });
-    if declared {
-      return true;
+    for (idx, pair) in tokens.windows(2).enumerate() {
+      let after_qualifier =
+        idx > 0 && matches!(tokens.get(idx - 1), Some(Token::Symbol(sym)) if sym == "." || sym == "::");
+      if !after_qualifier && matches!(&pair[0], Token::Ident(kw) if kw == keyword) {
+        if let Token::Ident(name) = &pair[1] {
+          out.push(name.clone());
+        }
+      }
     }
   }
-  false
+  out
+}
+
+fn qnt_declares_symbol(closure: &BTreeMap<String, Vec<u8>>, keyword: &str, symbol: &str) -> bool {
+  qnt_declared_symbols(closure, keyword).iter().any(|name| name == symbol)
+}
+
+fn parse_any_action_branches(step: &str) -> Option<Vec<&str>> {
+  let trimmed = step.trim();
+  let rest = trimmed.strip_prefix("any")?.trim_start();
+  let inner = rest.strip_prefix('{')?.strip_suffix('}')?.trim();
+  if inner.is_empty() {
+    return None;
+  }
+  let mut branches = Vec::new();
+  for part in inner.split(',') {
+    let ident = part.trim();
+    if ident.is_empty() || !ident.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+      return None;
+    }
+    branches.push(ident);
+  }
+  Some(branches)
+}
+
+fn matches_run_pattern(pattern: &str, run_name: &str) -> bool {
+  if let (Some(open), Some(close)) = (pattern.find('('), pattern.rfind(')')) {
+    if open < close {
+      let prefix = &pattern[..open];
+      let alts = &pattern[open + 1..close];
+      let suffix = &pattern[close + 1..];
+      if alts.contains('|') {
+        return alts.split('|').any(|alt| {
+          !alt.is_empty()
+            && run_name.len() == prefix.len() + alt.len() + suffix.len()
+            && run_name.starts_with(prefix)
+            && run_name.ends_with(suffix)
+            && &run_name[prefix.len()..prefix.len() + alt.len()] == alt
+        });
+      }
+    }
+  }
+  if let Some((prefix, suffix)) = pattern.split_once(".*") {
+    if !suffix.contains(".*") {
+      return run_name.len() >= prefix.len() + suffix.len()
+        && run_name.starts_with(prefix)
+        && run_name.ends_with(suffix);
+    }
+  }
+  run_name == pattern
 }
 
 fn missing_entry_symbol(entry: &ManifestEntry, closure: &BTreeMap<String, Vec<u8>>) -> Option<String> {
@@ -470,14 +524,21 @@ fn missing_entry_symbol(entry: &ManifestEntry, closure: &BTreeMap<String, Vec<u8
         return Some(format!("action {init_name}"));
       }
       let step_name = entry.step.as_deref().unwrap_or("step");
-      if !qnt_declares_symbol(closure, "action", step_name) {
+      if let Some(branches) = parse_any_action_branches(step_name) {
+        for branch in branches {
+          if !qnt_declares_symbol(closure, "action", branch) {
+            return Some(format!("action {branch}"));
+          }
+        }
+      } else if !qnt_declares_symbol(closure, "action", step_name) {
         return Some(format!("action {step_name}"));
       }
       None
     },
     | TraceKind::Test => {
       let test_name = entry.test.as_deref().unwrap_or("");
-      if !qnt_declares_symbol(closure, "run", test_name) {
+      let declared_runs = qnt_declared_symbols(closure, "run");
+      if !declared_runs.iter().any(|name| matches_run_pattern(test_name, name)) {
         return Some(format!("run {test_name}"));
       }
       None
@@ -515,14 +576,14 @@ fn observe_trace(
   let Some(bytes) = &observed.trace_bytes else {
     return (
       TraceStructureFacts {
-        trace_present: false,
-        hash_matches: false,
-        json_valid: false,
-        has_non_empty_states: false,
-        meta_valid: false,
-        kind: entry.kind.into_domain(),
-        manifest_mbt: entry.mbt,
-        trace_has_mbt_meta: false,
+        trace_present:         false,
+        hash_matches:          false,
+        json_valid:            false,
+        has_non_empty_states:  false,
+        meta_valid:            false,
+        kind:                  entry.kind.into_domain(),
+        manifest_mbt:          entry.mbt,
+        trace_has_mbt_meta:    false,
         symbol_present_in_qnt: symbol_present,
       },
       None,
@@ -562,9 +623,9 @@ fn push_closure_issue(
     | ClosureVerdict::Ok => {},
     | ClosureVerdict::QntDrift => issues.push(VerificationIssue::QntDrift {
       entry_id: entry_id.to_owned(),
-      spec: entry.spec.clone(),
+      spec:     entry.spec.clone(),
       expected: entry.qnt_closure_hash.clone(),
-      actual: actual_qnt_hash.unwrap_or_default(),
+      actual:   actual_qnt_hash.unwrap_or_default(),
     }),
     | ClosureVerdict::MissingQnt => {
       let spec = match &observed.qnt_closure {
@@ -576,9 +637,9 @@ fn push_closure_issue(
     | ClosureVerdict::MissingImport => {
       if let Err(QntClosureError::MissingImport { from_spec, missing }) = &observed.qnt_closure {
         issues.push(VerificationIssue::MissingImport {
-          entry_id: entry_id.to_owned(),
+          entry_id:  entry_id.to_owned(),
           from_spec: from_spec.clone(),
-          missing: missing.clone(),
+          missing:   missing.clone(),
         });
       }
     },
@@ -591,8 +652,8 @@ fn push_closure_issue(
       if let Err(QntClosureError::ParseFailed { path, detail }) = &observed.qnt_closure {
         issues.push(VerificationIssue::UnparseableQnt {
           entry_id: entry_id.to_owned(),
-          path: path.clone(),
-          detail: detail.clone(),
+          path:     path.clone(),
+          detail:   detail.clone(),
         });
       }
     },
@@ -600,8 +661,8 @@ fn push_closure_issue(
       if let Err(QntClosureError::Unreadable { path, detail }) = &observed.qnt_closure {
         issues.push(VerificationIssue::UnreadableQnt {
           entry_id: entry_id.to_owned(),
-          path: path.clone(),
-          detail: detail.clone(),
+          path:     path.clone(),
+          detail:   detail.clone(),
         });
       }
     },
@@ -609,12 +670,12 @@ fn push_closure_issue(
 }
 
 struct TraceIssueContext<'a> {
-  entry_id: &'a str,
-  entry: &'a ManifestEntry,
-  verdict: TraceStructureVerdict,
-  facts: TraceStructureFacts,
-  actual_hash: Option<String>,
-  detail: Option<ParsedTraceInspection>,
+  entry_id:       &'a str,
+  entry:          &'a ManifestEntry,
+  verdict:        TraceStructureVerdict,
+  facts:          TraceStructureFacts,
+  actual_hash:    Option<String>,
+  detail:         Option<ParsedTraceInspection>,
   missing_symbol: Option<String>,
 }
 
@@ -628,35 +689,35 @@ fn push_trace_issue(issues: &mut Vec<VerificationIssue>, ctx: TraceIssueContext<
     },
     | TraceStructureVerdict::TraceTamper => issues.push(VerificationIssue::TraceTamper {
       entry_id: entry_id.to_owned(),
-      trace: entry.trace.clone(),
+      trace:    entry.trace.clone(),
       expected: entry.itf_json_hash.clone(),
-      actual: ctx.actual_hash.unwrap_or_default(),
+      actual:   ctx.actual_hash.unwrap_or_default(),
     }),
     | TraceStructureVerdict::InvalidTraceJson => issues.push(VerificationIssue::InvalidTraceJson {
       entry_id: entry_id.to_owned(),
-      trace: entry.trace.clone(),
-      detail: ctx.detail.map(|d| d.json_detail).unwrap_or_default(),
+      trace:    entry.trace.clone(),
+      detail:   ctx.detail.map(|d| d.json_detail).unwrap_or_default(),
     }),
     | TraceStructureVerdict::EmptyTraceStates => {
       issues.push(VerificationIssue::EmptyTraceStates { entry_id: entry_id.to_owned(), trace: entry.trace.clone() });
     },
     | TraceStructureVerdict::InvalidTraceMeta => issues.push(VerificationIssue::InvalidTraceMeta {
       entry_id: entry_id.to_owned(),
-      trace: entry.trace.clone(),
-      detail: ctx.detail.map(|d| d.meta_detail).unwrap_or_default(),
+      trace:    entry.trace.clone(),
+      detail:   ctx.detail.map(|d| d.meta_detail).unwrap_or_default(),
     }),
     | TraceStructureVerdict::TraceKindMismatch => issues.push(VerificationIssue::TraceKindMismatch {
       entry_id: entry_id.to_owned(),
-      trace: entry.trace.clone(),
-      detail: format!(
+      trace:    entry.trace.clone(),
+      detail:   format!(
         "manifest declares kind={:?}, mbt={}, but trace has mbt::actionTaken={}",
         entry.kind, entry.mbt, ctx.facts.trace_has_mbt_meta
       ),
     }),
     | TraceStructureVerdict::MissingSpecSymbol => issues.push(VerificationIssue::MissingSpecSymbol {
       entry_id: entry_id.to_owned(),
-      spec: entry.spec.clone(),
-      symbol: ctx.missing_symbol.unwrap_or_default(),
+      spec:     entry.spec.clone(),
+      symbol:   ctx.missing_symbol.unwrap_or_default(),
     }),
   }
 }
@@ -714,10 +775,10 @@ pub(crate) fn verify_coverage(
         .map(|(id, entry)| (id.clone(), entry.spec.clone()))
         .collect();
       let facts = CoverageFacts {
-        replays_readable: true,
-        required_targets: u32::try_from(required.len()).unwrap_or(u32::MAX),
+        replays_readable:  true,
+        required_targets:  u32::try_from(required.len()).unwrap_or(u32::MAX),
         uncovered_targets: u32::try_from(uncovered.len()).unwrap_or(u32::MAX),
-        orphaned_entries: u32::try_from(orphaned.len()).unwrap_or(u32::MAX),
+        orphaned_entries:  u32::try_from(orphaned.len()).unwrap_or(u32::MAX),
       };
       (facts, uncovered, orphaned, None)
     },
@@ -764,7 +825,7 @@ pub(crate) fn verify_manifest(
       | Some(observed) => issues.extend(verify_entry(entry_id, entry, observed)),
       | None => issues.push(VerificationIssue::InvalidEntry {
         entry_id: entry_id.clone(),
-        detail: "missing observation for manifest entry".to_owned(),
+        detail:   "missing observation for manifest entry".to_owned(),
       }),
     }
   }

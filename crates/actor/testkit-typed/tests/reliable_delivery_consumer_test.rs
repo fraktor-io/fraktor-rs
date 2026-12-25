@@ -265,8 +265,9 @@ fn a_consumer_on_another_node_fails_the_consumer_controller() {
   fails_as_remote(&pair, &pair.consumer, || pair.consumer.tell(ConsumerController::start(remote())));
 }
 
-// ConsumerControllerImpl.scala L672: a later Start, with a message in flight. That the message is sent to
-// the new destination first (L635-637) is not visible here, because a remote reference drops it.
+// ConsumerControllerImpl.scala L672: a later Start, with a message in flight. That the message is
+// sent to the new destination first (L635-637) is not visible here, because a remote reference
+// drops it.
 #[test]
 fn a_running_consumer_controller_fails_when_a_consumer_on_another_node_starts() {
   let pair = Pair::register("ReliableDeliveryLaterRemoteConsumer");

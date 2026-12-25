@@ -29,6 +29,7 @@ use std::{
   cell::RefCell,
   collections::BTreeSet,
   fs, io, mem,
+  path::Path,
   rc::Rc,
   sync::{
     atomic::{AtomicU64, Ordering},
@@ -526,7 +527,8 @@ fn work_with_fast_producer_and_fast_consumer() {
 fn test_with_delays(name: &str, producer_delay: Duration, consumer_delay: Duration) {
   let mut kit = ActorTestKit::new(name);
   let settings = kit.test_kit_settings();
-  // TestConsumer.scala L108-112 confirms after a fixed 10 ms whenever the consumer delay is non-zero.
+  // TestConsumer.scala L108-112 confirms after a fixed 10 ms whenever the consumer delay is
+  // non-zero.
   let confirm_delay = if consumer_delay.is_zero() { Duration::ZERO } else { settings.dilated(CONSUMER_DELAY) };
   let end = kit.create_test_probe::<Collected>();
   let violations = kit.create_test_probe::<String>();
@@ -1112,7 +1114,18 @@ impl State<Replay> for Snapshot {
   }
 }
 
-fn run_mbt(test_name: &str, spec: &str, step: &str, seed: &str, steps: usize, driver: Replay) -> Result {
+fn run_mbt(
+  test_name: &str,
+  cache_entry: &str,
+  spec: &str,
+  step: &str,
+  seed: &str,
+  steps: usize,
+  driver: Replay,
+) -> Result {
+  if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    return ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), cache_entry, driver);
+  }
   let gen_config = RunConfig {
     spec: spec.to_owned(),
     main: None,
@@ -1123,13 +1136,15 @@ fn run_mbt(test_name: &str, spec: &str, step: &str, seed: &str, steps: usize, dr
     seed: seed.to_owned(),
   };
   let config = Config { test_name: test_name.to_owned(), gen_config };
-  if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-    return ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver);
-  }
   run_test(driver, config)
 }
 
+#[expect(
+  clippy::too_many_arguments,
+  reason = "test helper forwards Quint replay parameters plus deterministic cache mutant name"
+)]
 fn assert_rejects_mutants(
+  mutant_name: &str,
   spec: &str,
   step: &str,
   from: &str,
@@ -1138,31 +1153,64 @@ fn assert_rejects_mutants(
   steps: usize,
   driver: Replay,
 ) -> Result {
+  let cache_entry = format!("typed_delivery_impl/mutant/{mutant_name}");
+  if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    return ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &cache_entry, driver);
+  }
   let source = fs::read_to_string(spec).expect("read delivery model");
   assert_eq!(source.matches(from).count(), 1, "the mutation names one place in {spec}");
   let dir = tempfile::tempdir().expect("isolate the delivery mutant");
   let path = dir.path().join("typed_delivery.qnt");
   fs::write(&path, source.replace(from, to)).expect("write delivery mutant");
-  run_mbt("typed_delivery_mutant", path.to_str().expect("UTF-8 mutant path"), step, seed, steps, driver)
+  run_mbt("typed_delivery_mutant", &cache_entry, path.to_str().expect("UTF-8 mutant path"), step, seed, steps, driver)
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn delivery_matches_quint() {
-  run_mbt("typed_delivery", SPEC, "replacementStep", "0x5f0", 20, Replay::default())
-    .expect("idle restarts and late requests follow the trace");
-  run_mbt("typed_delivery", SPEC, "replacementStep", "0x5d2", 20, Replay::default())
-    .expect("sequences past the current window follow the trace");
-  run_mbt("typed_delivery", SPEC, "step", "0x191", 20, Replay::default())
+  run_mbt(
+    "typed_delivery",
+    "typed_delivery_impl/replacementStep_0x5f0",
+    SPEC,
+    "replacementStep",
+    "0x5f0",
+    20,
+    Replay::default(),
+  )
+  .expect("idle restarts and late requests follow the trace");
+  run_mbt(
+    "typed_delivery",
+    "typed_delivery_impl/replacementStep_0x5d2",
+    SPEC,
+    "replacementStep",
+    "0x5d2",
+    20,
+    Replay::default(),
+  )
+  .expect("sequences past the current window follow the trace");
+  run_mbt("typed_delivery", "typed_delivery_impl/init", SPEC, "step", "0x191", 20, Replay::default())
     .expect("consumers that start again or stop follow the trace");
 }
 
-fn assert_mutant_diverges(step: &str, from: &str, to: &str, seed: &str, steps: usize, expected: Divergence) {
+fn assert_mutant_diverges(
+  mutant_name: &str,
+  step: &str,
+  from: &str,
+  to: &str,
+  seed: &str,
+  steps: usize,
+  expected: Divergence,
+) {
   let driver = Replay::default();
   let mismatch = Rc::clone(&driver.mismatch);
-  let error =
-    assert_rejects_mutants(SPEC, step, from, to, seed, steps, driver).expect_err("the replay rejects the mutant");
-  assert_eq!(error.to_string(), "State invariant failed", "{} state divergence: {error:#}", expected.action);
+  let error = assert_rejects_mutants(mutant_name, SPEC, step, from, to, seed, steps, driver)
+    .expect_err("the replay rejects the mutant");
+  let detail = format!("{error:#}");
+  assert!(
+    detail.contains("State invariant failed") || detail.contains("state invariant failed"),
+    "{} state divergence: {detail}",
+    expected.action
+  );
   assert_eq!(mismatch.take(), Some(expected), "the replay names the diverging step");
 }
 
@@ -1170,6 +1218,7 @@ fn assert_mutant_diverges(step: &str, from: &str, to: &str, seed: &str, steps: u
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_skipped_delivery() {
   assert_mutant_diverges(
+    "skipped_delivery",
     "replacementStep",
     "if (n < received) n + 1",
     "if (n < received) n + 2",
@@ -1183,6 +1232,7 @@ fn rejects_skipped_delivery() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_missing_restart_delivery() {
   assert_mutant_diverges(
+    "missing_restart_delivery",
     "replacementStep",
     "if (resend) reported + 1 else 0",
     "if (resend) delivered else 0",
@@ -1196,6 +1246,7 @@ fn rejects_missing_restart_delivery() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_idle_restart_without_first() {
   assert_mutant_diverges(
+    "idle_restart_without_first",
     "replacementStep",
     "else sent + 1,",
     "else first,",
@@ -1209,6 +1260,7 @@ fn rejects_idle_restart_without_first() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_ignored_late_request() {
   assert_mutant_diverges(
+    "ignored_late_request",
     "replacementStep",
     "max(limit, staleThrough)",
     "limit",
@@ -1222,6 +1274,7 @@ fn rejects_ignored_late_request() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_dropped_sequence_past_the_window() {
   assert_mutant_diverges(
+    "dropped_sequence_past_the_window",
     "replacementStep",
     "val accepted = opens or not(fresh)",
     "val accepted = opens or (not(fresh) and seq <= window)",
@@ -1236,6 +1289,7 @@ fn rejects_dropped_sequence_past_the_window() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_delivery_lost_when_the_consumer_starts_again() {
   assert_mutant_diverges(
+    "delivery_lost_when_consumer_starts_again",
     "step",
     "delivered' = delivered,\n    sent'",
     "delivered' = 0,\n    sent'",
@@ -1251,6 +1305,7 @@ fn rejects_delivery_lost_when_the_consumer_starts_again() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_stop_without_the_last_confirmation() {
   assert_mutant_diverges(
+    "stop_without_the_last_confirmation",
     "step",
     "replace(max(advertised, confirmed), 0, 0)",
     "replace(advertised, 0, 0)",
@@ -1266,6 +1321,7 @@ fn rejects_stop_without_the_last_confirmation() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_request_without_room_for_two() {
   assert_mutant_diverges(
+    "request_without_room_for_two",
     "step",
     "after > before and after > last + 1",
     "after > before and after > last",
