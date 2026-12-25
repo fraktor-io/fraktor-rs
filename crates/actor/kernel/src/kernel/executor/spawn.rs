@@ -729,17 +729,8 @@ impl SharedTables {
     let self_ref = ActorRef::for_mailbox(self.spawn_actor_id(&path), path, Arc::clone(&mailbox.1));
     let self_ref = self_ref.with_kind(ActorRefKind::TestActor).with_parent(&parent);
     let strategy = SupervisorStrategy::default_strategy();
-    let (mailbox, node) = self.attach_cell_and_node(
-      &self_ref,
-      Some(parent.clone()),
-      &parent,
-      props,
-      mailbox,
-      None,
-      0,
-      false,
-      &strategy,
-    );
+    let (mailbox, node) =
+      self.attach_cell_and_node(&self_ref, Some(parent.clone()), &parent, props, mailbox, None, 0, false, &strategy);
     drop(mailbox.attach_handle(handle));
     self.queue_create(&mailbox, Some(&parent), &self_ref);
     let refused = self.inner.with(|s| {
@@ -748,8 +739,7 @@ impl SharedTables {
       }
       mailbox.enter_table();
       node.mark_active_unparented();
-      s.orphaned_stopping.insert(self_ref.key(), self_ref.downgrade());
-      self.has_orphaned_stopping.store(true, Ordering::Release);
+      self.record_orphaned_stopping_in(s, &self_ref);
       false
     });
     if refused {
