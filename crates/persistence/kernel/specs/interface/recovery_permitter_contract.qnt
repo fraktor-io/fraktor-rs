@@ -44,6 +44,9 @@
 // because its stash overflows: Pekko then queues a second request next to the first one.
 // persistence_recovery_permitter_contract.qnt states the protocol between the permitter and any
 // requester. This one states what follows from it for persistent actors.
+//
+// `quint verify` proves `invariant` by induction, for walks of any length
+// (`recovery_permitter_induction`, below).
 module recovery_permitter_contract {
   type Action =
     | Init
@@ -317,4 +320,62 @@ module recovery_permitter_contract {
       .expect(recovering == Set(3, 4))
       .then(restartRunning(2))
       .expect(recovering == Set(3, 4) and waiting == Set(2) and invariant)
+}
+
+// The proof by induction, for walks of any length. A trace starts with the first state of the
+// contract, or in any state in which `inductive` holds, and from there it takes one step.
+module recovery_permitter_induction {
+  import recovery_permitter_contract as limit
+
+  pure val PHASES = Set("Idle", "Waiting", "Recovering", "Running", "Stopped")
+
+  // The trace has started in any state, and has not taken its step.
+  var isAnywhere: bool
+
+  // What the invariants need from the state before a step: the next number is above those of all
+  // open requests, and no two waiters have the same one.
+  val numbersFit = {
+    val requests = limit::state.requests
+    val waiting = limit::waiting
+    all {
+      waiting.union(limit::recovering).forall(a => requests.get(a) <= limit::state.lastRequest),
+      waiting.forall(a => waiting.forall(b => requests.get(a) == requests.get(b) implies a == b)),
+    }
+  }
+
+  val inductive = numbersFit and limit::invariant
+
+  // Any state. `step` goes on from those that keep `inductive` only, which leaves one queue for
+  // each choice of phases. The numbers have no bound.
+  action anywhere = {
+    nondet phases = limit::ACTORS.setOfMaps(PHASES).oneOf()
+    nondet handled = limit::ACTORS.powerset().oneOf()
+    nondet stashed = limit::ACTORS.powerset().oneOf()
+    nondet first = Int.oneOf()
+    nondet second = Int.oneOf()
+    nondet third = Int.oneOf()
+    nondet fourth = Int.oneOf()
+    nondet lastRequest = Int.oneOf()
+    all {
+      limit::state' = {
+        observed: { phases: phases, handled: handled },
+        queue: limit::ACTORS.filter(a => phases.get(a) == "Waiting"),
+        requests: limit::ACTORS.mapBy(a =>
+          if (a == 1) first else if (a == 2) second else if (a == 3) third else fourth),
+        lastRequest: lastRequest,
+        stashed: stashed,
+      },
+      limit::lastAction' = limit::Init,
+    }
+  }
+
+  action init = any {
+    all { isAnywhere' = false, limit::init },
+    all { isAnywhere' = true, anywhere },
+  }
+
+  action step = all { isAnywhere, inductive, isAnywhere' = false, limit::step }
+
+  // `isAnywhere or inductive`. The checker takes the parts of a `forall` one by one, which is quicker.
+  val invariant = (if (isAnywhere) Set() else Set(true)).forall(_ => inductive)
 }
