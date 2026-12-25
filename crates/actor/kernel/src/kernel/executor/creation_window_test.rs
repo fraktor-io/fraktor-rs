@@ -618,6 +618,61 @@ fn a_parent_that_stops_takes_a_child_with_it_that_has_not_started_yet() {
   assert_eq!(create_while_user_stops(is_found, true), [true; 4]);
 }
 
+/// A routee that a refused pool leaves behind goes on
+/// (`routing/RoutedActorCell.scala:114-130`), and `/user` waits neither for it nor for
+/// what it creates. The routee may be left at any moment while it creates a
+/// child, also between the choice of the child's branch and its place in the
+/// routee (#2651).
+#[test]
+fn a_system_ends_when_an_actor_is_left_behind_while_it_creates_a_child() {
+  type Create = fn(&Executor, &ActorRef);
+  let at_once: Create = |executor, parent| {
+    executor.spawn_named_child(parent, Props::new(|| Guardian), "late").unwrap();
+  };
+  let later: Create = |executor, parent| {
+    let strategy = SupervisorStrategy::default_strategy();
+    executor.try_spawn_child_from_weak(parent, Props::new(|| Guardian), Some("late"), strategy).unwrap();
+  };
+  for create in [at_once, later] {
+    let moments = (0..).take_while(|moment| ends_after_leaving_the_creator(create, *moment)).count();
+    assert!(moments > 1, "the creator is left before and after it has the child");
+  }
+}
+
+/// Leaves the creator behind at the given moment after it has reserved the name
+/// of its child. Returns `false` when the creator is done before that moment.
+fn ends_after_leaving_the_creator(create: fn(&Executor, &ActorRef), moment: usize) -> bool {
+  let (rival, pool) = (Rival::default(), HeldPool::default());
+  let locks = Arc::new(RivalLocks(Arc::clone(&rival)));
+  let executor = pooled_executor("LeftCreator", &Arc::new(ChannelBoundary::new()), &pool, locks);
+  let parent = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap();
+  while pool.run_next() {}
+  let (system, left, mut moments_before) = (Arc::downgrade(&executor), parent.clone(), moment);
+  *rival.lock().unwrap() = Some(Box::new(move || {
+    if !left.children_hub().is_some_and(|hub| hub.has_child_name("late")) {
+      return false;
+    }
+    if moments_before > 0 {
+      moments_before -= 1;
+      return false;
+    }
+    let system = system.upgrade().expect("the creator runs its system");
+    system.leave_running_without_parent(&left);
+    true
+  }));
+
+  create(&executor, &parent);
+  if rival.lock().unwrap().take().is_some() {
+    return false;
+  }
+
+  assert_eq!(executor.user_children.active_count(), 0, "`/user` waits for nobody, left at moment {moment}");
+  executor.begin_termination();
+  while pool.run_next() {}
+  assert!(executor.is_terminated(), "the system ends, left at moment {moment}");
+  true
+}
+
 /// Pekko makes the cell with its `Create` when the parent starts the child, and
 /// then replays what has waited (`RepointableActorRef.scala:112-142`, `:224-250`).
 #[test]

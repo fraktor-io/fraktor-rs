@@ -3789,7 +3789,9 @@ impl SharedTables {
   }
 
   /// Takes `actor` out of its parent and lets no guardian wait for it or for
-  /// what is below it.
+  /// what is below it. An actor leaves its branch before its children are read,
+  /// so that a child installed meanwhile is found here or sees it
+  /// (`count_in_branch`).
   fn leave_running_without_parent(&self, actor: &ActorRef) {
     if let Some(node) = actor.actor_node() {
       node.mark_detached_unparented();
