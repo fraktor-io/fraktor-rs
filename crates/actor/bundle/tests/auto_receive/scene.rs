@@ -291,12 +291,14 @@ impl Actor for Subject {
     Ok(())
   }
 
+  /// Returns the stash first, as `UnrestrictedStash.preRestart` does (`Stash.scala:88-91`).
   fn pre_restart(
     &mut self,
     context: &mut ActorContext<'_>,
     _reason: &FailureCause,
     message: Option<&Message>,
   ) -> Result<(), ActorError> {
+    context.unstash_all();
     let message = message.expect("a message failed");
     self.journal.note(format!("pre_restart {} from {}", name_of(message), context.sender()));
     if self.orders.resends.load(Ordering::SeqCst) {
