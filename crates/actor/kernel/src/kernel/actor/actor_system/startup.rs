@@ -78,12 +78,14 @@ mod tests;
 /// The default protocol of the address a local actor system answers on.
 const DEFAULT_LOCAL_PROTOCOL: ActorProtocol = ActorProtocol::Fraktor;
 
-/// Maximum number of manual-dispatcher tasks drained after loading extensions
-/// before marking the system initialized (#2875). Large enough to drain
-/// `Create` / `Supervise` work enqueued by library extensions such as
-/// `SystemMaterializer`, while preventing a continuously self-rescheduling
-/// extension actor from blocking `mark_initialized()`.
-const MAX_EXTENSION_STARTUP_DRAIN_STEPS: usize = 64;
+/// How many runs with system messages the start of a hand-driven system makes
+/// for its extensions at most (#2875).
+///
+/// The start ends when no such run is left. Only system work that never ends,
+/// such as a `pre_start` that starts an actor like itself, reaches this limit.
+/// Pekko needs none, because its dispatchers run that work on other threads
+/// while `_start` returns (`ActorSystem.scala:1090-1112`).
+const MAX_EXTENSION_STARTUP_RUNS: usize = 16_384;
 
 impl ActorSystem {
   /// Creates a running actor system with the given name, whose actors share
@@ -433,11 +435,9 @@ impl ActorSystem {
         self.terminate();
         return Err(error);
       }
-      // Drain `Create` / `Supervise` tasks enqueued by library extensions (for example,
-      // `SystemMaterializer`'s `/system/Materializers` guardian) with a fixed step bound
-      // and without firing timers so a continuously self-rescheduling or repeating-timer
-      // extension actor cannot prevent `mark_initialized()` from being reached (#2875).
-      Executor::lend(&self.executor, |executor| executor.drain_manual_ready_bounded(MAX_EXTENSION_STARTUP_DRAIN_STEPS));
+      // A hand-driven system has nobody else to start the actors of its extensions,
+      // such as `SystemMaterializer`'s `/system/Materializers` guardian.
+      Executor::lend(&self.executor, |executor| executor.drain_manual_system_work(MAX_EXTENSION_STARTUP_RUNS));
     }
     self.executor.mark_initialized();
     Ok(self)

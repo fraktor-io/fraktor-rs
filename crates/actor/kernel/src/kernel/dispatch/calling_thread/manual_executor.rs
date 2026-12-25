@@ -483,13 +483,20 @@ impl<C: MailboxCell> ManualExecutor<C> {
 
   /// Takes the first runnable task that no pool executor runs.
   pub(crate) fn pop(this: &Arc<Self>) -> Option<ReadyTask<C>> {
-    Self::pop_where(this, Some(None))
+    Self::pop_where(this, Some(None), false)
+  }
+
+  /// Takes the first runnable task that no pool executor runs and that handles
+  /// [work of the system](ManualTask::is_system_work), and leaves the tasks
+  /// before it in the list.
+  pub(crate) fn pop_system_work(this: &Arc<Self>) -> Option<ReadyTask<C>> {
+    Self::pop_where(this, Some(None), true)
   }
 
   /// Takes the first runnable task, also one an executor of the pools runs,
   /// for a caller that must finish the work itself, as a termination does.
   pub(crate) fn pop_any(this: &Arc<Self>) -> Option<ReadyTask<C>> {
-    Self::pop_where(this, None)
+    Self::pop_where(this, None, false)
   }
 
   /// Returns whether [`pop_any`](Self::pop_any) finds a task now.
@@ -501,18 +508,21 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// Takes the first runnable task of the executor `slot` of the pools, for a
   /// ticket of that executor.
   pub(crate) fn pop_for(this: &Arc<Self>, slot: usize) -> Option<ReadyTask<C>> {
-    Self::pop_where(this, Some(Some(slot)))
+    Self::pop_where(this, Some(Some(slot)), false)
   }
 
   /// Takes the first runnable task whose executor slot is `slot`, `Some(None)`
   /// selecting the tasks a caller drives by hand, or any task when `slot` is
   /// `None`. A system without pools has only tasks a caller drives.
-  fn pop_where(this: &Arc<Self>, slot: Option<Option<usize>>) -> Option<ReadyTask<C>> {
+  /// With `system_work_only`, a task that handles no work of the system is
+  /// passed over.
+  fn pop_where(this: &Arc<Self>, slot: Option<Option<usize>>, system_work_only: bool) -> Option<ReadyTask<C>> {
     let pooled = this.pool().is_some();
     let (task, turn) = this.tasks.with(|tasks| {
       let queue = tasks.as_mut()?;
       let index = match slot {
-        | Some(slot) if pooled => queue.runnable_index_where(&|task| this.slot_of(task) == slot)?,
+        | Some(slot) if pooled || system_work_only => queue
+          .runnable_index_where(&|task| this.slot_of(task) == slot && (!system_work_only || task.is_system_work()))?,
         | _ => queue.first_runnable(pooled)?,
       };
       let task = queue.remove(index)?;
