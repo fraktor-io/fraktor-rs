@@ -23,10 +23,12 @@
 
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use std::{
+  cell::RefCell,
   collections::{BTreeMap, VecDeque},
   error::Error,
-  fmt,
+  fmt, fs, io,
   panic::panic_any,
+  rc::Rc,
   sync::{
     atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     Arc, Mutex,
@@ -53,9 +55,14 @@ use fraktor_actor_typed::{
   logging::{ActorLogger, LogLevel},
   props::Props,
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{
   actor_test_kit::ActorTestKit, behavior_test_kit::stubbed::StubbedActorContext, logging_test_kit::LoggingTestKit,
   test_probe::TestProbe, TestKitSettings,
+};
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Driver, Result as QuintResult, State, Step,
 };
 use serde::Deserialize;
 
@@ -1680,5 +1687,417 @@ fn typed_supervision_rejects_unlimited_chain_restarts_mutant() {
     2,
     "failOnMessageWithFailingRestart(",
     |expected, actual| !expected.escalated && actual.escalated,
+  );
+}
+
+const SUPERVISION_SPEC: &str = "../typed/specs/interface/typed_supervision_contract.qnt";
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SetupUnstashObservation {
+  phase: String,
+  restart_count: i64,
+  pre_restart_count: i64,
+  error_log_count: i64,
+  last_action: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(from = "SetupUnstashObservation")]
+struct SetupUnstashSnapshot {
+  state: SetupUnstashObservation,
+  runtime: Option<(String, SetupUnstashMismatch)>,
+}
+
+type SetupUnstashMismatch = Rc<RefCell<Option<SetupUnstashDivergence>>>;
+
+#[derive(Debug, PartialEq, Eq)]
+struct SetupUnstashDivergence {
+  action: String,
+  model_pre_restart_count: i64,
+  actual_pre_restart_count: i64,
+  model_error_log_count: i64,
+  actual_error_log_count: i64,
+}
+
+impl From<SetupUnstashObservation> for SetupUnstashSnapshot {
+  fn from(state: SetupUnstashObservation) -> Self {
+    Self { state, runtime: None }
+  }
+}
+
+impl PartialEq for SetupUnstashSnapshot {
+  fn eq(&self, other: &Self) -> bool {
+    if self.state == other.state {
+      return true;
+    }
+    let (model, actual) = if self.runtime.is_some() { (other, self) } else { (self, other) };
+    if let Some((action, mismatch)) = &actual.runtime {
+      mismatch.borrow_mut().get_or_insert(SetupUnstashDivergence {
+        action: action.clone(),
+        model_pre_restart_count: model.state.pre_restart_count,
+        actual_pre_restart_count: actual.state.pre_restart_count,
+        model_error_log_count: model.state.error_log_count,
+        actual_error_log_count: actual.state.error_log_count,
+      });
+    }
+    false
+  }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SetupUnstashMode {
+  Succeed,
+  FailUnstash { pre_restart_fails: bool },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum SetupUnstashCmd {
+  FailA,
+  FailInUnstash,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum SetupUnstashEvent {
+  Started(usize),
+  PreRestart,
+  RetainedPreRestart,
+}
+
+struct SetupUnstashSession {
+  kit: ActorTestKit,
+  clock: Arc<ManualClock>,
+  events: TestProbe<SetupUnstashEvent>,
+  watcher: TestProbe<()>,
+  mode: Arc<Mutex<SetupUnstashMode>>,
+  starts: Arc<AtomicUsize>,
+  pre_restart_count: Arc<AtomicUsize>,
+  actor: Option<ActorRef<SetupUnstashCmd>>,
+  phase: String,
+  restart_count: i64,
+  error_log_count: i64,
+  last_action: String,
+}
+
+impl SetupUnstashSession {
+  fn new() -> Self {
+    let clock = Arc::new(ManualClock::default());
+    let kit = ActorTestKit::with_setup(
+      "TypedSupervisionSetupUnstashMbt",
+      ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone())),
+    );
+    let events = kit.create_test_probe::<SetupUnstashEvent>();
+    let watcher = kit.create_test_probe::<()>();
+    Self {
+      kit,
+      clock,
+      events,
+      watcher,
+      mode: Arc::new(Mutex::new(SetupUnstashMode::Succeed)),
+      starts: Arc::new(AtomicUsize::new(0)),
+      pre_restart_count: Arc::new(AtomicUsize::new(0)),
+      actor: None,
+      phase: "Starting".to_owned(),
+      restart_count: 0,
+      error_log_count: 0,
+      last_action: "init".to_owned(),
+    }
+  }
+
+  fn build_behavior(&self) -> Behavior<SetupUnstashCmd> {
+    let mode = Arc::clone(&self.mode);
+    let starts = Arc::clone(&self.starts);
+    let pre_restart_count = Arc::clone(&self.pre_restart_count);
+    let reply = self.events.actor_ref().clone();
+    let inner = Behaviors::with_stash(4, move |stash| {
+      let mode = Arc::clone(&mode);
+      let starts = Arc::clone(&starts);
+      let pre_restart_count = Arc::clone(&pre_restart_count);
+      let reply = reply.clone();
+      Behaviors::try_setup(move |ctx| {
+        let generation = starts.fetch_add(1, Ordering::SeqCst) + 1;
+        let current_mode = *mode.lock().expect("lock setup mode");
+        match current_mode {
+          | SetupUnstashMode::Succeed => {
+            reply.tell(SetupUnstashEvent::Started(generation));
+            let on_signal_reply = reply.clone();
+            let on_signal_count = Arc::clone(&pre_restart_count);
+            Ok(Behaviors::try_receive_with_signal(
+              move |_ctx, msg: SetupUnstashCmd| match msg {
+                | SetupUnstashCmd::FailA | SetupUnstashCmd::FailInUnstash => Err(ActorError::from(ErrA)),
+              },
+              move |_ctx, signal| {
+                if matches!(signal, Signal::PreRestart) {
+                  on_signal_count.fetch_add(1, Ordering::SeqCst);
+                  on_signal_reply.tell(SetupUnstashEvent::PreRestart);
+                }
+                Ok(Behaviors::same())
+              },
+            ))
+          },
+          | SetupUnstashMode::FailUnstash { pre_restart_fails } => {
+            stash.stash(SetupUnstashCmd::FailInUnstash);
+            let on_signal_reply = reply.clone();
+            let on_signal_count = Arc::clone(&pre_restart_count);
+            let retained = Behaviors::try_receive_with_signal(
+              move |_ctx, msg: SetupUnstashCmd| match msg {
+                | SetupUnstashCmd::FailA | SetupUnstashCmd::FailInUnstash => Err(ActorError::from(ErrA)),
+              },
+              move |_ctx, signal| {
+                if matches!(signal, Signal::PreRestart) {
+                  on_signal_count.fetch_add(1, Ordering::SeqCst);
+                  on_signal_reply.tell(SetupUnstashEvent::RetainedPreRestart);
+                  if pre_restart_fails {
+                    return Err(ActorError::from(ErrB));
+                  }
+                }
+                Ok(Behaviors::same())
+              },
+            );
+            stash.try_unstash_all(ctx, retained)
+          },
+        }
+      })
+    });
+    let strategy = SupervisorStrategy::restart_with_backoff(LIVE_BACKOFF, LIVE_BACKOFF, 0.0)
+      .with_max_restarts(2)
+      .with_stop_children(false);
+    Behaviors::supervise(inner).on_failure::<ErrA>(strategy)
+  }
+
+  fn start_ok(&mut self) {
+    *self.mode.lock().expect("lock setup mode") = SetupUnstashMode::Succeed;
+    let actor = self.kit.spawn(self.build_behavior());
+    assert_eq!(self.events.receive_message(), SetupUnstashEvent::Started(1));
+    self.actor = Some(actor);
+    self.phase = "Running".to_owned();
+    self.last_action = "startOk".to_owned();
+  }
+
+  fn fail_on_message_err_a(&mut self) {
+    let target = self.actor.as_ref().expect("actor started before failOnMessageErrA").clone();
+    let observed_errors = Arc::new(AtomicUsize::new(0));
+    let observed_c = Arc::clone(&observed_errors);
+    LoggingTestKit::custom(move |event| {
+      if event.level() == LogLevel::Error {
+        observed_c.fetch_add(1, Ordering::SeqCst);
+        return true;
+      }
+      false
+    })
+    .with_occurrences(1)
+    .with_check_excess(false)
+    .expect(self.kit.system(), || {
+      target.tell(SetupUnstashCmd::FailA);
+      if self.restart_count < 2 {
+        assert_eq!(self.events.receive_message(), SetupUnstashEvent::PreRestart);
+      } else {
+        self.watcher.expect_terminated(&target);
+      }
+      self.kit.system().classic().downgrade().run_until_idle();
+    });
+    self.error_log_count += observed_errors.load(Ordering::SeqCst) as i64;
+    if self.restart_count < 2 {
+      self.restart_count += 1;
+      self.phase = "WaitingRestart".to_owned();
+      self.last_action = "failPrepareRestart".to_owned();
+    } else {
+      self.phase = "Failed".to_owned();
+      self.last_action = "failBackoffLimitFailed".to_owned();
+    }
+  }
+
+  fn scheduled_restart_setup_unstash_failed(&mut self, pre_restart_fails: bool) {
+    *self.mode.lock().expect("lock setup mode") = SetupUnstashMode::FailUnstash { pre_restart_fails };
+    let target = self.actor.as_ref().expect("actor started before setup unstash failure").clone();
+    let will_hit_limit = self.restart_count >= 2;
+    let observed_errors = Arc::new(AtomicUsize::new(0));
+    let observed_c = Arc::clone(&observed_errors);
+    let expected_min = if !will_hit_limit && pre_restart_fails { 2 } else { 1 };
+    LoggingTestKit::custom(move |event| {
+      if event.level() == LogLevel::Error {
+        observed_c.fetch_add(1, Ordering::SeqCst);
+        return true;
+      }
+      false
+    })
+    .with_occurrences(expected_min)
+    .with_check_excess(false)
+    .expect(self.kit.system(), || {
+      self.kit.system().classic().downgrade().run_until_idle();
+      self.clock.elapse(&self.kit, LIVE_BACKOFF + SCHEDULER_TICK);
+      if will_hit_limit {
+        self.watcher.expect_terminated(&target);
+      } else {
+        assert_eq!(self.events.receive_message(), SetupUnstashEvent::RetainedPreRestart);
+      }
+      self.kit.system().classic().downgrade().run_until_idle();
+    });
+    self.error_log_count += observed_errors.load(Ordering::SeqCst) as i64;
+    if will_hit_limit {
+      self.phase = "Failed".to_owned();
+      self.last_action = "scheduledRestartSetupLimitFailed".to_owned();
+    } else {
+      self.restart_count += 1;
+      self.phase = "WaitingRestart".to_owned();
+      self.last_action = "scheduledRestartSetupUnstashRetry".to_owned();
+    }
+  }
+
+  fn scheduled_restart_fired(&mut self) {
+    *self.mode.lock().expect("lock setup mode") = SetupUnstashMode::Succeed;
+    let expected_gen = self.starts.load(Ordering::SeqCst) + 1;
+    self.kit.system().classic().downgrade().run_until_idle();
+    self.clock.elapse(&self.kit, LIVE_BACKOFF + SCHEDULER_TICK);
+    assert_eq!(self.events.receive_message(), SetupUnstashEvent::Started(expected_gen));
+    self.phase = "Running".to_owned();
+    self.last_action = "scheduledRestartComplete".to_owned();
+  }
+}
+
+impl Drop for SetupUnstashSession {
+  fn drop(&mut self) {
+    self.kit.shutdown_test_kit();
+  }
+}
+
+#[derive(Default)]
+struct SetupUnstashDriver {
+  session: Option<SetupUnstashSession>,
+  action: String,
+  mismatch: SetupUnstashMismatch,
+}
+
+impl State<SetupUnstashDriver> for SetupUnstashSnapshot {
+  fn from_driver(driver: &SetupUnstashDriver) -> QuintResult<Self> {
+    let session = driver.session.as_ref().expect("init before state");
+    Ok(Self {
+      state: SetupUnstashObservation {
+        phase: session.phase.clone(),
+        restart_count: session.restart_count,
+        pre_restart_count: session.pre_restart_count.load(Ordering::SeqCst) as i64,
+        error_log_count: session.error_log_count,
+        last_action: session.last_action.clone(),
+      },
+      runtime: Some((driver.action.clone(), Rc::clone(&driver.mismatch))),
+    })
+  }
+}
+
+impl ReplayDriver for SetupUnstashDriver {
+  type State = SetupUnstashSnapshot;
+
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    self.action.clear();
+    self.action.push_str(step.action_taken());
+    match step.action_taken() {
+      | "initSetupUnstash" => self.session = Some(SetupUnstashSession::new()),
+      | "startOk" => self.session.as_mut().expect("init").start_ok(),
+      | "failOnMessageErrA" => self.session.as_mut().expect("init").fail_on_message_err_a(),
+      | "scheduledRestartSetupUnstashFailedOk" => {
+        self.session.as_mut().expect("init").scheduled_restart_setup_unstash_failed(false);
+      },
+      | "scheduledRestartSetupUnstashFailedPreRestartFails" => {
+        self.session.as_mut().expect("init").scheduled_restart_setup_unstash_failed(true);
+      },
+      | "scheduledRestartFired" => self.session.as_mut().expect("init").scheduled_restart_fired(),
+      | "idleAfterTerminal" => {},
+      | other => return Err(io::Error::other(format!("unexpected setup-unstash action {other}")).into()),
+    }
+    Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for SetupUnstashDriver {
+  type State = SetupUnstashSnapshot;
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
+}
+
+fn run_setup_unstash_mbt(
+  spec: &str,
+  seed: &str,
+  max_samples: usize,
+  max_steps: usize,
+  driver: SetupUnstashDriver,
+) -> QuintResult {
+  let gen_config = RunConfig {
+    spec: spec.to_owned(),
+    main: Some("typed_supervision".to_owned()),
+    init: Some("initSetupUnstash".to_owned()),
+    step: Some("stepSetupUnstash".to_owned()),
+    max_samples: Some(max_samples),
+    max_steps: Some(max_steps),
+    seed: seed.to_owned(),
+  };
+  if spec == SUPERVISION_SPEC && ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(
+      env!("CARGO_MANIFEST_DIR"),
+      &(Config { test_name: "typed_supervision_setup_unstash".to_owned(), gen_config }),
+      driver,
+    )
+  } else {
+    run_test(driver, Config { test_name: "typed_supervision_setup_unstash".to_owned(), gen_config })
+  }
+}
+
+fn replay_setup_unstash_mutant(
+  seed: &str,
+  max_samples: usize,
+  max_steps: usize,
+  from: &str,
+  to: &str,
+) -> SetupUnstashDivergence {
+  let source = fs::read_to_string(SUPERVISION_SPEC).expect("read typed_supervision_contract.qnt");
+  assert!(source.contains(from), "mutant target `{from}` not found in {SUPERVISION_SPEC}");
+  let temp = tempfile::Builder::new().suffix(".qnt").tempfile().expect("create temp spec");
+  let path = temp.path().to_string_lossy().into_owned();
+  fs::write(&path, source.replace(from, to)).expect("write supervision mutant");
+  let driver = SetupUnstashDriver::default();
+  let mismatch = Rc::clone(&driver.mismatch);
+  let error =
+    run_setup_unstash_mbt(&path, seed, max_samples, max_steps, driver).expect_err("mutant must diverge from runtime");
+  assert_eq!(
+    error.to_string(),
+    "State invariant failed",
+    "mutant `{from}` -> `{to}` must fail state invariant: {error:#}"
+  );
+  let recorded = mismatch.borrow_mut().take();
+  recorded.expect("mutant must record a concrete state divergence")
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn typed_supervision_setup_unstash_matches_quint() {
+  run_setup_unstash_mbt(SUPERVISION_SPEC, "0x2878", 5, 8, SetupUnstashDriver::default())
+    .expect("setup-unstash failure matches typed_supervision_contract.qnt");
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn typed_supervision_rejects_missing_setup_unstash_pre_restart() {
+  let divergence = replay_setup_unstash_mutant(
+    "0x2878",
+    5,
+    8,
+    "pure def setupUnstashSignalsPreRestart: bool = true",
+    "pure def setupUnstashSignalsPreRestart: bool = false",
+  );
+  assert!(
+    divergence.action == "scheduledRestartSetupUnstashFailedOk"
+      || divergence.action == "scheduledRestartSetupUnstashFailedPreRestartFails",
+    "setup-unstash mutant must diverge on scheduledRestartSetupUnstashFailed*, got {}",
+    divergence.action
+  );
+  assert_eq!(
+    divergence.actual_pre_restart_count,
+    divergence.model_pre_restart_count + 1,
+    "runtime delivers PreRestart to retained behavior while mutant omits it: {divergence:?}"
   );
 }

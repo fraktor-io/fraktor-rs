@@ -22609,8 +22609,8 @@
       "max_samples": 5,
       "max_steps": 15,
       "mbt": true,
-      "qnt_closure_hash": "d10fb410f7241ad3ee1dffc420096afe5d192470c6aea27b79af1344aaabf1af",
-      "itf_json_hash": "e67e1e6be8b025e8438de46bdb01d63a608b2615e213125cf4edc53db3dfa9a4"
+      "qnt_closure_hash": "7f3177f0ba1a4f126652cf2367532a69e557eb6787e23fe50a91d3ad972b83b3",
+      "itf_json_hash": "5c2111f8fd1cd31dbf2230a5611e31c2ed8b4bb9741e0200198e506962ca03da"
     },
     "typed_delivery_window_contract/init": {
       "spec": "crates/actor/typed/specs/interface/typed_delivery_window_contract.qnt",
@@ -22772,6 +22772,20 @@
       "mbt": true,
       "qnt_closure_hash": "677db65aeb1f62626ac893d150ff0f56b46711871c5850feb7f7b9c21c86487a",
       "itf_json_hash": "0348f1d5ca6506baa073cc1542252df3ff807b55b1ab5a483fe60a78cad0bbde"
+    },
+    "typed_supervision_contract/initSetupUnstash__stepSetupUnstash": {
+      "spec": "crates/actor/typed/specs/interface/typed_supervision_contract.qnt",
+      "trace": "itf-cache/traces/typed_supervision_contract/initSetupUnstash__stepSetupUnstash.itf.json",
+      "kind": "run",
+      "main": "typed_supervision",
+      "init": "initSetupUnstash",
+      "step": "stepSetupUnstash",
+      "seed": "0x2878",
+      "max_samples": 5,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "051abdadd3814bedfbfc5af49fdc8170f932c6ffda77cdfb4b5dff88b8cb9adc",
+      "itf_json_hash": "ffaf048e1074f1f8627b2607174c6e6843b8c3aa52162bf6f1623811b53be689"
     },
     "unbounded_queue_impl/aLookFindsWhatMovesMeanwhileTest": {
       "spec": "crates/actor/kernel/specs/impl/unbounded_queue_impl.qnt",
