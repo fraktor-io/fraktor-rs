@@ -625,6 +625,7 @@ dependencies = [
 name = "fraktor-remote-kernel"
 version = "0.0.0"
 dependencies = [
+ "fraktor-actor",
  "fraktor-actor-kernel",
  "fraktor-actor-kernel-domain",
  "fraktor-actor-port",

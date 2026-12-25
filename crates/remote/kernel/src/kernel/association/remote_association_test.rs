@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use alloc::vec;
+use alloc::{vec, vec::Vec};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel_domain::association_state::OutboundMessageKind;
@@ -23,7 +23,6 @@ use super::{RemoteAssociation, DEFAULT_CONTROL_BUFFER_SIZE, DEFAULT_SYS_MSG_QUEU
 use crate::kernel::{
   association::{RoutedSend, RoutedSendOutcome},
   control_junction::{JunctionMessage, OutboundControlAction},
-  flush::flush_on_shutdown::FlushShutdownState,
   large_message::LargeMessageRouter,
   system_message::delivery::SendRefusal,
 };
@@ -152,12 +151,24 @@ fn quarantine_returns_the_refused_message() {
 }
 
 #[test]
-fn flush_waits_for_the_uid_it_started_with() {
+fn the_termination_hint_goes_to_every_queue_in_use() {
+  let mut association = association();
+  let router = LargeMessageRouter::new(Vec::new(), 2, 32 * 1024, 32 * 1024).expect("two lanes");
+  association.set_router(router.clone());
+  assert_eq!(association.send_termination_hint(&7), 4);
+  let queues = association.router();
+  assert_eq!((queues.pending_control(), queues.pending_large(), queues.pending_ordinary()), (1, 1, 2));
+
+  association.set_router(router.with_large_channel_enabled(false));
+  assert_eq!(association.send_termination_hint(&7), 3);
+  assert_eq!(association.router().pending_large(), 0);
+}
+
+#[test]
+fn a_quarantined_association_gets_no_termination_hint() {
   let mut association = association();
   association.apply_handshake_uid(10, 1);
-  assert!(association.initiate_flush(1));
-  association.apply_handshake_uid(20, 2);
-
-  assert_eq!(association.on_flush_ack(20), FlushShutdownState::Flushing);
-  assert_eq!(association.on_flush_ack(10), FlushShutdownState::Completed);
+  association.quarantine_uid(10, false);
+  assert_eq!(association.send_termination_hint(&7), 0);
+  assert_eq!(association.router().pending_control(), 0);
 }

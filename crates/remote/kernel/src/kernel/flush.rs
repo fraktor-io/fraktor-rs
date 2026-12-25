@@ -14,12 +14,17 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Artery flush duplication across inbound lanes and shutdown flush draining
+//! Artery flush duplication across inbound lanes and the flush before a shutdown
 //! (`Codecs.scala:797-857`, `FlushOnShutdown.scala:30-101`).
 
 mod duplicate_flush_stage;
+mod flush_completion;
 mod flush_item;
-pub mod flush_on_shutdown;
+mod flush_on_shutdown;
+mod flushed_association;
 
 pub use duplicate_flush_stage::DuplicateFlushStage;
+pub use flush_completion::FlushCompletion;
 pub use flush_item::FlushItem;
+pub use flush_on_shutdown::FlushOnShutdown;
+pub use flushed_association::FlushedAssociation;

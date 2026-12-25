@@ -14,184 +14,132 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/FlushOnShutdownSpec.scala`
-//! (Pekko v2.0.0) plus 1:1 MBT replay of `remote_flush_and_large_stream.qnt` (#443).
+//! `FlushOnShutdownSpec.scala` (Pekko v2.0.0) on the [`FlushOnShutdown`] actor and two real associations.
+//! The transport between the two systems is missing (#453), so the test carries the messages.
 
 mod support {
-  mod remote_mbt;
+  mod quint_replay;
+  mod test_node;
+  mod test_time;
 
-  pub(super) use remote_mbt::{call, load, mismatch};
+  pub(super) use quint_replay::{drive, is_cache_mode, replay_cached, Picks, Replayed};
+  pub(super) use test_node::TestNode;
+  pub(super) use test_time::TestTime;
 }
 
-use fraktor_remote_kernel::kernel::{
-  flush::flush_on_shutdown::{FlushOnShutdownCoordinator, FlushShutdownState},
-  large_message::LargeMessageRouter,
+mod flush_on_shutdown {
+  mod replay;
+}
+
+use std::{
+  sync::{Arc, Mutex},
+  time::Duration,
 };
-use serde_json::{json, Value};
-use support::{call, load, mismatch};
+
+use fraktor_actor_kernel::kernel::actor::{
+  actor_ref::ActorRef, error::IllegalArgumentException, supervision::ActorError,
+};
+use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_kernel::kernel::{
+  association::{AssociationRegistry, RoutedSend, RoutedSendOutcome},
+  control::{HandshakeRsp, UniqueAddress},
+  flush::{FlushCompletion, FlushOnShutdown, FlushedAssociation},
+  handshake::HandshakeTransportSettings,
+  serialization::artery::ActorSystemTerminatingAck,
+};
+use fraktor_remote_kernel_domain::association_state::OutboundMessageKind;
+use support::TestNode;
+
+fn address(system: &str, port: u16) -> Address {
+  Address::with_host_port("pekko", system, "127.0.0.1", port)
+}
+
+fn local() -> UniqueAddress {
+  UniqueAddress::new(address("local", 25520), 1)
+}
+
+/// An association of the registry. Its messages are texts, and `HINT` is the termination hint.
+struct Association {
+  registry: Arc<Mutex<AssociationRegistry<&'static str>>>,
+  id: u32,
+}
+
+const HINT: &str = "ActorSystemTerminating";
+
+impl FlushedAssociation for Association {
+  fn send_termination_hint(&self, _reply_to: &ActorRef) -> Result<u32, ActorError> {
+    let mut registry = self.registry.lock().expect("registry");
+    Ok(registry.association_mut(self.id).expect("association").send_termination_hint(&HINT))
+  }
+
+  fn unique_remote_address(&self) -> Option<UniqueAddress> {
+    self.registry.lock().expect("registry").association(self.id).expect("association").unique_remote_address()
+  }
+}
+
+fn send(
+  registry: &mut AssociationRegistry<&'static str>,
+  to: &Address,
+  path: &str,
+  payload_len: usize,
+  message: &'static str,
+) {
+  let kind = OutboundMessageKind::UserMessage;
+  let send = RoutedSend { kind, path, path_uid: 0, selection: &[], payload_len, message };
+  assert!(matches!(registry.send_routed(to.clone(), send, 1), Ok(RoutedSendOutcome::Queued(_))));
+}
 
 #[test]
 fn flush_messages_enqueued_before_shutdown() {
-  let mut c = FlushOnShutdownCoordinator::new();
-  let uid = 42_u64;
-  for msg in [b"msg1", b"msg2", b"msg3"] {
-    assert!(c.enqueue_message(uid, msg.to_vec()));
+  let peer = UniqueAddress::new(address("remote", 25521), 2);
+  let mut registry = AssociationRegistry::new(local(), HandshakeTransportSettings::DEFAULT.control_lane());
+  let id = registry.ensure_association(peer.address().clone(), 0);
+  registry.receive_handshake_rsp(&HandshakeRsp::new(peer.clone()), 0);
+  for message in ["msg1", "msg2", "msg3"] {
+    send(&mut registry, peer.address(), "/user/receiver", 4, message);
   }
-  assert_eq!(c.initiate_shutdown(&[(uid, 1), (uid, 1)]), vec![uid]);
-  assert_eq!((c.flush_sent_count(), c.state(), c.total_remaining_acks()), (1, FlushShutdownState::Flushing, 1));
-  assert!(!c.enqueue_message(uid, b"late".to_vec()));
-  assert!(c.initiate_shutdown(&[(uid, 1)]).is_empty());
-  assert_eq!(c.on_flush_ack(999), FlushShutdownState::Flushing);
-  assert_eq!(c.on_flush_ack(uid), FlushShutdownState::Completed);
-  assert_eq!(c.total_remaining_acks(), 0);
-  assert_eq!(c.delivered_for(uid), &[b"msg1".to_vec(), b"msg2".to_vec(), b"msg3".to_vec()]);
+  let registry = Arc::new(Mutex::new(registry));
+
+  let mut node = TestNode::driven("local");
+  let done = FlushCompletion::new();
+  let association = Arc::new(Association { registry: Arc::clone(&registry), id });
+  let props = FlushOnShutdown::props(done.clone(), Duration::from_secs(1), vec![association]).expect("an association");
+  let flush = node.system.system_actor_of(props, "remoteFlushOnShutdown").expect("a free name");
+  node.system.run_until_idle();
+
+  let queued = registry.lock().expect("registry").association_mut(id).expect("association").router_mut().drain_all();
+  assert_eq!(queued.iter().filter(|message| **message != HINT).collect::<Vec<_>>(), [&"msg1", &"msg2", &"msg3"]);
+  assert_eq!(queued.last(), Some(&HINT), "the hint follows the messages on their lane");
+  let hints = queued.iter().filter(|message| **message == HINT).count();
+  for hint in 1..=hints {
+    assert_eq!(done.outcome(), None, "{hint} of {hints} hints are not acknowledged");
+    flush.tell(ActorSystemTerminatingAck::new(peer.clone()), node.system.dead_letters());
+    node.system.run_until_idle();
+  }
+  assert_eq!(done.outcome(), Some(Ok(())));
 }
 
-const PEER_UID: u64 = 100;
-
-struct Harness {
-  coordinator: FlushOnShutdownCoordinator,
-  router: LargeMessageRouter<Vec<u8>>,
-  enqueued: usize,
-  last_stream_id: u8,
-  last_payload: usize,
-  last_accepted: bool,
-}
-
-impl Harness {
-  fn new() -> Self {
-    let min = LargeMessageRouter::<Vec<u8>>::MIN_FRAME_SIZE;
-    let router = LargeMessageRouter::new(vec!["/user/large1".into()], 1, min, min).expect("router");
-    Self {
-      coordinator: FlushOnShutdownCoordinator::new(),
-      router,
-      enqueued: 0,
-      last_stream_id: 0,
-      last_payload: 0,
-      last_accepted: true,
-    }
-  }
-
-  fn apply(&mut self, action: &str) -> Value {
-    let (name, args) = call(action);
-    match name {
-      | "initWith" => {
-        let max_ord: usize = args[0].parse().expect("maxOrd");
-        let max_large: usize = args[1].parse().expect("maxLarge");
-        self.coordinator = FlushOnShutdownCoordinator::new();
-        self.router = LargeMessageRouter::new(vec!["/user/large1".into()], 1, max_ord, max_large).expect("router");
-        self.enqueued = 0;
-        self.last_stream_id = 0;
-        self.last_payload = 0;
-        self.last_accepted = true;
-      },
-      | "enqueuePreShutdown" => {
-        if self.coordinator.enqueue_message(PEER_UID, b"m".to_vec()) {
-          self.enqueued += 1;
-        }
-      },
-      | "initiateShutdown" => {
-        let acks: u32 = args[0].parse().expect("expectedAcks");
-        assert!(self.coordinator.initiate_shutdown(&[(PEER_UID, acks)]).len() <= 1);
-      },
-      | "receiveFlushAck" => {
-        assert!(matches!(
-          self.coordinator.on_flush_ack(PEER_UID),
-          FlushShutdownState::Flushing | FlushShutdownState::Completed
-        ));
-      },
-      | "receiveUnexpectedAck" => {
-        assert_eq!(self.coordinator.on_flush_ack(PEER_UID + 999), FlushShutdownState::Flushing)
-      },
-      | "flushTimeout" => {
-        self.coordinator.on_timeout();
-      },
-      | "sendOrdinary" | "sendLarge" => {
-        let (path, uid) = if name == "sendLarge" { ("/user/large1", 2) } else { ("/user/regular", 1) };
-        self.last_payload = args[0].parse().expect("len");
-        self.last_stream_id = self.router.select_route(path, uid).stream_id();
-        self.last_accepted = self.router.enqueue(path, uid, self.last_payload, vec![0xAA]).is_ok();
-      },
-      | "drainOrdinary" => assert!(self.router.poll_ordinary(0).is_some()),
-      | "drainLarge" => assert!(self.router.poll_large().is_some()),
-      | other => panic!("unexpected Quint action: {other}"),
-    }
-    let phase = match self.coordinator.state() {
-      | FlushShutdownState::Idle => "idle",
-      | FlushShutdownState::Flushing => "flushing",
-      | FlushShutdownState::Completed => "completed",
-      | FlushShutdownState::TimedOut => "timed_out",
-    };
-    json!({
-      "phase": phase,
-      "maxOrdinaryFrame": { "#bigint": self.router.select_route("/user/regular", 1).max_frame_size().to_string() },
-      "maxLargeFrame": { "#bigint": self.router.select_route("/user/large1", 2).max_frame_size().to_string() },
-      "lastPayload": { "#bigint": self.last_payload.to_string() },
-      "enqueued": { "#bigint": self.enqueued.to_string() },
-      "delivered": { "#bigint": self.coordinator.delivered_for(PEER_UID).len().to_string() },
-      "remainingAcks": { "#bigint": self.coordinator.total_remaining_acks().to_string() },
-      "flushSent": { "#bigint": self.coordinator.flush_sent_count().to_string() },
-      "lastStreamId": { "#bigint": self.last_stream_id.to_string() },
-      "lastAccepted": self.last_accepted,
-      "ordinaryQueued": { "#bigint": self.router.pending_ordinary().to_string() },
-      "largeQueued": { "#bigint": self.router.pending_large().to_string() },
-    })
-  }
-}
-
+// `Association.scala:530-546`: a quarantined association gets no hint, so nobody waits for its peer.
 #[test]
-fn remote_flush_and_large_stream_replay() {
-  for (run, rows) in load::<Value>(include_str!("remote_flush_and_large_stream_traces.json")) {
-    let mut harness = Harness::new();
-    let diff = mismatch(&rows, |action| harness.apply(action));
-    assert!(diff.is_none(), "{run}: {diff:#?}");
-  }
+fn a_quarantined_association_is_not_waited_for() {
+  let peer = UniqueAddress::new(address("remote", 25521), 2);
+  let mut registry = AssociationRegistry::new(local(), HandshakeTransportSettings::DEFAULT.control_lane());
+  let id = registry.ensure_association(peer.address().clone(), 0);
+  registry.receive_handshake_rsp(&HandshakeRsp::new(peer.clone()), 0);
+  registry.quarantine_uid(id, peer.uid(), false);
+  let association = Arc::new(Association { registry: Arc::new(Mutex::new(registry)), id });
+
+  let mut node = TestNode::driven("local");
+  let done = FlushCompletion::new();
+  let props = FlushOnShutdown::props(done.clone(), Duration::from_secs(1), vec![association]).expect("an association");
+  node.system.system_actor_of(props, "remoteFlushOnShutdown").expect("a free name");
+  node.system.run_until_idle();
+  assert_eq!(done.outcome(), Some(Ok(())));
 }
 
+// `FlushOnShutdown.scala:31-34`.
 #[test]
-fn remote_flush_and_large_stream_rejects_mutants() {
-  let mut traces = load::<Value>(include_str!("remote_flush_and_large_stream_traces.json"));
-  let rows = traces.get_mut("flushTimeoutPathTest").unwrap();
-  rows[4].state["phase"] = json!("completed");
-  let mut harness = Harness::new();
-  let diff = mismatch(rows, |action| harness.apply(action)).expect("timeout must diverge");
-  assert_eq!((diff.step, diff.action.as_str()), (4, "flushTimeout"));
-  assert_eq!((&diff.actual["phase"], &diff.expected["phase"]), (&json!("timed_out"), &json!("completed")));
-
-  let cases = [
-    (
-      include_str!("remote_flush_and_large_stream_duplicate_flush_bypass_traces.json"),
-      "flushDedupAndDrainTest",
-      5,
-      "initiateShutdown(1)",
-      "flushSent",
-      json!({"#bigint":"1"}),
-      json!({"#bigint":"2"}),
-    ),
-    (
-      include_str!("remote_flush_and_large_stream_premature_shutdown_traces.json"),
-      "flushDedupAndDrainTest",
-      7,
-      "receiveFlushAck",
-      "delivered",
-      json!({"#bigint":"3"}),
-      json!({"#bigint":"0"}),
-    ),
-    (
-      include_str!("remote_flush_and_large_stream_large_budget_bleed_traces.json"),
-      "largeStreamBudgetAndIsolationTest",
-      2,
-      "sendOrdinary(2000000)",
-      "lastAccepted",
-      json!(false),
-      json!(true),
-    ),
-  ];
-  for (json_text, run, expected_step, expected_action, field, actual, mutant) in cases {
-    let traces = load::<Value>(json_text);
-    let mut harness = Harness::new();
-    let diff = mismatch(&traces[run], |action| harness.apply(action)).expect("mutant must diverge");
-    assert_eq!((diff.step, diff.action.as_str()), (expected_step, expected_action), "{run}");
-    assert_eq!((&diff.actual[field], &diff.expected[field]), (&actual, &mutant), "{run} {field}");
-  }
+fn a_flush_needs_an_association() {
+  let refused = FlushOnShutdown::props(FlushCompletion::new(), Duration::from_secs(1), Vec::new()).err();
+  assert_eq!(refused, Some(IllegalArgumentException::new("requirement failed".to_owned())));
 }
