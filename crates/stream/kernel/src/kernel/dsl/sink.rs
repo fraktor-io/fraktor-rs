@@ -17,27 +17,37 @@
 //! Reusable stream `Sink` blueprint (`Sink.asPublisher`, `Sink.fromSubscriber`).
 
 use alloc::{boxed::Box, string::String};
+use core::time::Duration;
 
-use crate::kernel::{
-  attributes::Attributes,
-  boundary::{CancellingSubscriber, Publisher, Subscriber, VirtualPublisher},
-  error::StreamError,
-  materializer::StreamMaterializer,
-  sync::Arc,
+use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, SchedulerTask};
+
+use super::{
+  setup_stage::{SetupStage, SETUP},
+  sink_stage_graph::SinkStageGraph,
+  Source,
 };
-
-type BoxedAttachFn<In, Mat> = Box<dyn Fn(Arc<dyn Publisher<In>>, &StreamMaterializer, &Attributes) -> Mat>;
-type AttachFn<In, Mat> = Arc<dyn Fn(Arc<dyn Publisher<In>>, &StreamMaterializer, &Attributes) -> Mat>;
+use crate::kernel::{
+  attributes::{Attributes, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode},
+  boundary::{Publisher, Subscriber, VirtualPublisher},
+  error::StreamError,
+  graph_ops::GraphFragment,
+  materializer::StreamMaterializer,
+  operators::{basic_sources_sinks::SinkValue, SinkStage},
+  shape::Inlet,
+  stage::CreateContext,
+  substream::{sink::SubSink, source::SubSource},
+  sync::Arc,
+  traversal::{Keep, NotUsed, SinkModule},
+};
 
 /// A reusable stream consumer blueprint consuming elements of type `In` and materializing `Mat`.
 pub struct Sink<In, Mat> {
-  attributes: Attributes,
-  attach: AttachFn<In, Mat>,
+  graph: GraphFragment<Inlet<In>, Mat>,
 }
 
 impl<In, Mat> Clone for Sink<In, Mat> {
   fn clone(&self) -> Self {
-    Self { attributes: self.attributes.clone(), attach: self.attach.clone() }
+    Self { graph: self.graph.clone() }
   }
 }
 
@@ -45,85 +55,125 @@ impl<In: Send + 'static> Sink<In, Arc<VirtualPublisher<In>>> {
   /// Materializes a [`VirtualPublisher`] (`Sink.asPublisher(fanout = false)`,
   /// `Sinks.scala:88-109`).
   ///
+  /// Without a subscriber within the [`SubscriptionTimeoutAttribute`] the publisher acts by its mode.
+  ///
   /// # Panics
   /// Panics if `fanout` is `true` (use `FanoutPublisherBridge` for multi-subscriber fanout).
   #[must_use]
   pub fn as_publisher(fanout: bool) -> Self {
     assert!(!fanout, "use FanoutPublisherBridge for multi-subscriber fanout");
-    let attach: BoxedAttachFn<In, Arc<VirtualPublisher<In>>> = Box::new(|upstream, _mat, _attrs| {
-      let vp = Arc::new(VirtualPublisher::new());
-      vp.register_publisher(upstream);
-      vp
-    });
-    Self { attributes: Attributes::none(), attach: Arc::from(attach) }
+    Self::from_module(SinkModule::new(|cx| {
+      let publisher = Arc::new(VirtualPublisher::new());
+      schedule_subscription_timeout(&publisher, cx)?;
+      let registered = publisher.clone();
+      let take: Box<dyn FnOnce(Arc<dyn Publisher<In>>) + Send> =
+        Box::new(move |upstream| registered.register_publisher(upstream));
+      Ok((take, publisher))
+    }))
   }
 }
 
-impl<In: Send + 'static> Sink<In, ()> {
+fn schedule_subscription_timeout<In: Send + 'static>(
+  publisher: &Arc<VirtualPublisher<In>>,
+  cx: &CreateContext<'_>,
+) -> Result<(), StreamError> {
+  let timeout = cx.inherited().get::<SubscriptionTimeoutAttribute>().copied();
+  let Some(timeout) = timeout.filter(|timeout| timeout.mode() != SubscriptionTimeoutMode::Noop) else {
+    return Ok(());
+  };
+  let Some(supervisor) = cx.env().supervisor() else {
+    return Ok(());
+  };
+  let (system, publisher) = (supervisor.system(), publisher.clone());
+  let task: Box<dyn SchedulerTask> =
+    Box::new(FnSchedulerTask::new(move || publisher.on_subscription_timeout(timeout.mode())));
+  let delay = Duration::from_millis(timeout.timeout_millis());
+  let scheduled = system.scheduler().schedule_once(delay, Arc::from(task), system.default_task_executor());
+  scheduled.map(drop).map_err(StreamError::from_error)
+}
+
+impl<In: Send + 'static> Sink<In, NotUsed> {
   /// Attaches an existing [`Subscriber`] directly to the upstream [`Publisher`]
-  /// (`Sink.fromSubscriber`).
+  /// (`Sink.fromSubscriber`, `Sink.scala:179`).
   #[must_use]
   pub fn from_subscriber(subscriber: Arc<dyn Subscriber<In>>) -> Self {
-    let attach: BoxedAttachFn<In, ()> = Box::new(move |upstream, _mat, _attrs| {
-      upstream.subscribe(subscriber.clone());
-    });
-    Self { attributes: Attributes::none(), attach: Arc::from(attach) }
+    Self::from_subscriber_factory(move || (subscriber.clone(), NotUsed))
   }
 }
 
-impl<In: 'static, Mat: 'static> Sink<In, Mat> {
-  /// Creates a reusable custom `Sink` from a materialization closure (used by `TestSink`).
+impl<In: Send + 'static, Mat: Send + 'static> Sink<In, Mat> {
+  /// Wraps a graph with one open inlet and its attributes (`Sink.fromGraph`, `Sink.scala:151`).
   #[must_use]
-  pub fn from_materializer(attach: impl Fn(Arc<dyn Publisher<In>>, &StreamMaterializer) -> Mat + 'static) -> Self {
-    let attach: BoxedAttachFn<In, Mat> = Box::new(move |up, mat, _attrs| attach(up, mat));
-    Self { attributes: Attributes::none(), attach: Arc::from(attach) }
+  pub const fn from_graph(graph: GraphFragment<Inlet<In>, Mat>) -> Self {
+    Self { graph }
   }
 
-  /// Defers sink construction until materialization, exposing the materializer and inherited
-  /// [`Attributes`] (`Sink.fromMaterializer`, `Sink.scala:167`).
-  ///
-  /// When `factory` fails, the upstream [`Publisher`] is immediately subscribed and cancelled
-  /// so any retained boundary releases its resources without leaking.
+  /// Creates a [`Subscriber`] and a materialized value for each materialization
+  /// (`SinkModule.create`, `Sinks.scala:51-81`).
   #[must_use]
-  pub fn from_materializer_with_attrs(
-    factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + 'static,
-  ) -> Sink<In, Result<Mat, StreamError>>
-  where
-    In: Send + 'static,
-  {
-    let attach: BoxedAttachFn<In, Result<Mat, StreamError>> =
-      Box::new(move |upstream, mat, outer_attrs| match factory(mat, outer_attrs) {
-        | Ok(inner) => {
-          let merged = outer_attrs.and(&inner.attributes);
-          Ok((inner.attach)(upstream, mat, &merged))
-        },
-        | Err(err) => {
-          let cancel: Box<dyn Subscriber<In>> = Box::new(CancellingSubscriber::new());
-          upstream.subscribe(Arc::from(cancel));
-          Err(err)
-        },
-      });
-    Sink { attributes: Attributes::none(), attach: Arc::from(attach) }
+  pub fn from_subscriber_factory(create: impl Fn() -> (Arc<dyn Subscriber<In>>, Mat) + Send + Sync + 'static) -> Self {
+    Self::from_module(SinkModule::new(move |_cx| {
+      let (subscriber, mat) = create();
+      let take: Box<dyn FnOnce(Arc<dyn Publisher<In>>) + Send> =
+        Box::new(move |upstream| upstream.subscribe(subscriber));
+      Ok((take, mat))
+    }))
+  }
+
+  fn from_module(module: SinkModule) -> Self {
+    Self { graph: GraphFragment::new(move |builder| Ok(builder.add_sink_module(module))) }
+  }
+
+  pub(crate) fn from_stage(stage: impl SinkStage<Mat = Mat>) -> Self {
+    Self { graph: GraphFragment::from_stage(SinkStageGraph::new(stage)) }
+  }
+
+  /// Defers sink construction until the stream starts, exposing the materializer and the
+  /// [`Attributes`] of this sink (`Sink.fromMaterializer`, `Sink.scala:167`).
+  ///
+  /// The materialized value completes with the one of the created sink, or with the error of `factory`,
+  /// which cancels the upstream.
+  #[must_use]
+  pub fn from_materializer(
+    factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + Send + Sync + 'static,
+  ) -> Sink<In, SinkValue<Mat>> {
+    let stage = SetupStage::new(
+      (1, 0),
+      |stage| Inlet::new(stage, 0),
+      move |materializer, attributes, elements: SubSource<In>, _unused: SubSink<NotUsed>| {
+        Ok(Source::from_stage("subSource", elements).to_mat(factory(materializer, attributes)?, Keep::right))
+      },
+    );
+    // Upstream nests the setup stage in the sink, so the name of the sink comes first.
+    let setup = GraphFragment::from_stage(stage).named(SETUP);
+    Sink { graph: GraphFragment::new(move |builder| setup.add_to(builder)) }
+  }
+
+  /// Transforms the materialized value of this sink (`Sink.mapMaterializedValue`).
+  #[must_use]
+  pub fn map_materialized_value<Mat2: Send + 'static>(
+    self,
+    map: impl Fn(Mat) -> Mat2 + Send + Sync + 'static,
+  ) -> Sink<In, Mat2> {
+    Sink { graph: self.graph.map_materialized_value(map) }
   }
 
   /// Returns this sink's own [`Attributes`].
   #[must_use]
   pub const fn attributes(&self) -> &Attributes {
-    &self.attributes
+    self.graph.attributes()
   }
 
   /// Replaces this sink's attributes (`Sink.withAttributes`).
   #[must_use]
-  pub fn with_attributes(mut self, attributes: Attributes) -> Self {
-    self.attributes = attributes;
-    self
+  pub fn with_attributes(self, attributes: Attributes) -> Self {
+    Self { graph: self.graph.with_attributes(attributes) }
   }
 
   /// Combines `attributes` onto this sink (`Sink.addAttributes`).
   #[must_use]
-  pub fn add_attributes(mut self, attributes: Attributes) -> Self {
-    self.attributes = self.attributes.and(&attributes);
-    self
+  pub fn add_attributes(self, attributes: Attributes) -> Self {
+    Self { graph: self.graph.add_attributes(attributes) }
   }
 
   /// Adds a [`NameAttribute`](crate::kernel::attributes::NameAttribute) (`Sink.named`).
@@ -132,21 +182,13 @@ impl<In: 'static, Mat: 'static> Sink<In, Mat> {
     self.add_attributes(Attributes::name(name))
   }
 
-  /// Marks this sink with an
-  /// [`AsyncBoundaryAttribute`](crate::kernel::attributes::AsyncBoundaryAttribute) (`Sink.async`).
+  /// Runs this sink in an island of its own, on an actor of its own (`Sink.async`).
   #[must_use]
   pub fn async_boundary(self) -> Self {
     self.add_attributes(Attributes::async_boundary())
   }
 
-  /// Attaches `upstream` to this sink with `outer_attrs` and returns the materialized value `Mat`.
-  pub(crate) fn materialize_with_attrs(
-    &self,
-    upstream: Arc<dyn Publisher<In>>,
-    materializer: &StreamMaterializer,
-    outer_attrs: &Attributes,
-  ) -> Mat {
-    let effective = outer_attrs.and(&self.attributes);
-    (self.attach)(upstream, materializer, &effective)
+  pub(crate) const fn graph(&self) -> &GraphFragment<Inlet<In>, Mat> {
+    &self.graph
   }
 }

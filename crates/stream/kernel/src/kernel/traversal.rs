@@ -20,8 +20,10 @@
 
 use alloc::{vec, vec::Vec};
 
+use crate::kernel::error::StreamError;
+
 mod atomic_wiring;
-mod cross_island_wire;
+mod boundary_wire;
 mod island_tracking;
 mod keep;
 mod mat_value;
@@ -30,9 +32,12 @@ mod materialized_traversal;
 mod not_used;
 mod pending_islands;
 mod phase_island;
+mod sink_module;
+mod source_module;
 mod traversal_builder;
 mod traversal_step;
 mod traversal_wiring;
+mod wire_end;
 
 pub use island_tracking::IslandTracking;
 pub use keep::Keep;
@@ -40,6 +45,8 @@ pub use mat_value::MatValue;
 pub(crate) use materialized_traversal::MaterializedTraversal;
 pub use not_used::NotUsed;
 pub(crate) use phase_island::PhaseIsland;
+pub use sink_module::SinkModule;
+pub use source_module::SourceModule;
 pub use traversal_builder::TraversalBuilder;
 pub use traversal_step::TraversalStep;
 pub(crate) use traversal_wiring::TraversalWiring;
@@ -74,6 +81,15 @@ impl Traversal {
       linear_default_offset: -1,
       rewired_first_to: false,
     }
+  }
+
+  /// Returns this traversal with `transform` applied to its materialized value.
+  pub(crate) fn with_transform(
+    mut self,
+    transform: impl Fn(MatValue) -> Result<MatValue, StreamError> + Send + Sync + 'static,
+  ) -> Self {
+    self.steps.push(TraversalStep::transform(transform));
+    self
   }
 
   /// Returns the traversal instructions in execution order.

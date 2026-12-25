@@ -23,15 +23,17 @@ mod support {
   mod log_probe;
   mod test_system;
   mod test_time;
+  mod upstream_probe;
 
   pub(super) use log_probe::{CapturedLog, LogProbe};
   pub(super) use test_system::TestSystem;
+  pub(super) use upstream_probe::{UpstreamControl, UpstreamProbe};
 }
 
 use std::{
   collections::BTreeMap,
   sync::{
-    atomic::{AtomicBool, AtomicUsize, Ordering},
+    atomic::{AtomicUsize, Ordering},
     Arc, Mutex,
   },
 };
@@ -42,16 +44,17 @@ use fraktor_actor_kernel::kernel::actor::{
 };
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
-  boundary::{ActorOutputBoundary, Subscriber, Subscription},
+  boundary::{Subscriber, Subscription},
   dsl::{Flow, Sink, Source},
   error::StreamError,
+  graph_ops::GraphFragment,
   materializer::StreamMaterializer,
   supervision::SupervisionDecider,
   traversal::NotUsed,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
-use support::{CapturedLog, LogProbe, TestSystem};
+use support::{CapturedLog, LogProbe, TestSystem, UpstreamControl, UpstreamProbe};
 
 #[derive(Deserialize)]
 struct Row {
@@ -110,10 +113,9 @@ struct Harness {
   probe: LogProbe,
   origin: String,
   with_marker: bool,
-  upstream: Arc<ActorOutputBoundary<i32>>,
+  upstream: UpstreamControl,
   output: Arc<Output>,
   calls: Arc<AtomicUsize>,
-  cancelled: Arc<AtomicBool>,
   next: i32,
   config: Value,
   stopped_at: Option<usize>,
@@ -128,11 +130,7 @@ impl Harness {
     let default_name =
       if with_marker { "org.apache.pekko.stream.LogWithMarker" } else { "org.apache.pekko.stream.Log" };
     let origin = format!("{default_name}({})", supervisor.actor_ref().path());
-    let upstream = ActorOutputBoundary::new();
-    let cancelled = Arc::new(AtomicBool::new(false));
-    let flag = cancelled.clone();
-    upstream.set_signal_hooks(Arc::new(|_| {}), Arc::new(move || flag.store(true, Ordering::SeqCst)));
-    let source = Source::from_publisher(upstream.clone());
+    let source = Source::from_graph(GraphFragment::from_stage(UpstreamProbe));
     let calls = Arc::new(AtomicUsize::new(0));
     let count = calls.clone();
     let throws = config["extractThrows"].as_bool().unwrap();
@@ -168,7 +166,8 @@ impl Harness {
       attrs = attrs.and(&Attributes::supervision_strategy(SupervisionDecider::resuming()));
     }
     let output = Arc::new(Output::default());
-    let () = logged.with_attributes(attrs).run_with(&Sink::from_subscriber(output.clone()), &mat);
+    let graph = logged.with_attributes(attrs).to(Sink::from_subscriber(output.clone()));
+    let upstream = graph.run(&mat).expect("the stream runs");
     Self {
       _system: system,
       _mat: mat,
@@ -178,7 +177,6 @@ impl Harness {
       upstream,
       output,
       calls,
-      cancelled,
       next: 1,
       config: config.clone(),
       stopped_at: None,
@@ -190,11 +188,11 @@ impl Harness {
     match action {
       | "downstreamPull" => sub.request(1),
       | "upstreamPush" => {
-        self.upstream.offer_upstream(self.next);
+        self.upstream.push(self.next);
         self.next += 1;
       },
-      | "upstreamFinish" => self.upstream.complete_upstream(),
-      | "upstreamFail" => self.upstream.fail_upstream(StreamError::from_message("boom")),
+      | "upstreamFinish" => self.upstream.complete(),
+      | "upstreamFail" => self.upstream.fail(StreamError::from_message("boom")),
       | "downstreamCancel" => sub.cancel(),
       | other => panic!("unexpected action {other}"),
     }
@@ -242,7 +240,7 @@ impl Harness {
         assert!(error.contains("extract failed"), "{error}");
         (2, 1)
       },
-      | None if self.cancelled.load(Ordering::SeqCst) => (3, 0),
+      | None if self.upstream.is_cancelled() => (3, 0),
       | None => (0, 0),
     };
     if phase != 0 {
@@ -255,7 +253,7 @@ impl Harness {
     json!({
       "levels":self.config["levels"], "source":self.config["source"], "withMarker":self.with_marker,
       "decider":self.config["decider"], "extractThrows":self.config["extractThrows"],
-      "nextElem":self.next, "pulled":phase == 0 && self.upstream.remaining_demand() > 0,
+      "nextElem":self.next, "pulled":phase == 0 && self.upstream.is_pulled(),
       "emitted":items.len(), "extractCalls":calls, "resumedSkips":skipped,
       "phase":phase, "failedBy":failed_by, "recordsAtStop":self.stopped_at.unwrap_or(0),
       "elementRecords":elements, "terminationRecords":records.len()-elements, "records":records,

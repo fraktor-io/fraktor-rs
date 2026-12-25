@@ -128,6 +128,11 @@ impl SubFusingActorMaterializer {
     self.host_actor.with(|slot| slot.clone())
   }
 
+  /// Returns the materializer that gives an actor to every island of its own.
+  pub(crate) const fn delegate(&self) -> &StreamMaterializer {
+    &self.delegate
+  }
+
   /// Returns the underlying [`StreamSupervisor`], if any.
   #[must_use]
   pub fn supervisor(&self) -> Option<&StreamSupervisor> {

@@ -24,20 +24,22 @@ use std::{
   time::Duration,
 };
 
-use fraktor_stream_kernel::kernel::{attributes::StreamAttributes, dsl::Source, materializer::StreamMaterializer};
+use fraktor_stream_kernel::kernel::dsl::Source;
 use fraktor_stream_testkit::testkit::{StreamTestKit, TestPublisher, TestSink};
+
+use super::stream_system::StreamSystem;
 
 #[test]
 fn accepts_the_maximum_timeout_on_an_empty_materializer() {
-  let mat = StreamMaterializer::new(StreamAttributes::default());
+  let mat = StreamSystem::start();
   StreamTestKit::assert_all_stages_stopped_within(&mat, Duration::MAX, || ());
 }
 
 #[test]
 fn returns_the_block_result_when_every_stream_has_stopped() {
-  let mat = StreamMaterializer::new(StreamAttributes::default());
+  let mat = StreamSystem::start();
   let element = StreamTestKit::assert_all_stages_stopped(&mat, || {
-    let probe = Source::single(7).run_with(&TestSink::probe(), &mat);
+    let probe = Source::single(7).run_with(&TestSink::probe(), &mat).expect("the stream runs");
     let element = probe.request(1).expect_next_pf(|&n| Some(n));
     probe.expect_complete();
     element
@@ -47,9 +49,9 @@ fn returns_the_block_result_when_every_stream_has_stopped() {
 
 #[test]
 fn waits_for_a_stream_that_stops_after_the_block() {
-  let mat = StreamMaterializer::new(StreamAttributes::default());
+  let mat = StreamSystem::start();
   let upstream = TestPublisher::<i32>::probe();
-  let probe = Source::from_publisher(upstream.clone()).run_with(&TestSink::probe(), &mat);
+  let probe = Source::from_publisher(upstream.clone()).run_with(&TestSink::probe(), &mat).expect("the stream runs");
   let delay = dilated(Duration::from_millis(50));
   let completer = StreamTestKit::assert_all_stages_stopped(&mat, || {
     probe.request(1);
@@ -65,9 +67,9 @@ fn waits_for_a_stream_that_stops_after_the_block() {
 /// Negative control: a stream left running fails the assertion.
 #[test]
 fn fails_when_a_stream_is_still_running() {
-  let mat = StreamMaterializer::new(StreamAttributes::default());
+  let mat = StreamSystem::start();
   let upstream = TestPublisher::<i32>::probe();
-  let probe = Source::from_publisher(upstream.clone()).run_with(&TestSink::probe(), &mat);
+  let probe = Source::from_publisher(upstream.clone()).run_with(&TestSink::probe(), &mat).expect("the stream runs");
   let failure = catch_unwind(AssertUnwindSafe(|| {
     StreamTestKit::assert_all_stages_stopped_within(&mat, Duration::from_millis(50), || {
       probe.request(1);

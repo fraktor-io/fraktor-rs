@@ -17,7 +17,7 @@
 //! `TestSink` factory producing a `Sink` materialized to `Arc<TestSubscriber<T>>`
 //! (`TestSink.scala`).
 
-use fraktor_stream_kernel::kernel::{dsl::Sink, sync::Arc};
+use fraktor_stream_kernel::kernel::{boundary::Subscriber, dsl::Sink, sync::Arc};
 
 use super::TestSubscriber;
 
@@ -28,10 +28,10 @@ impl TestSink {
   /// Creates a `Sink` that attaches a [`TestSubscriber::probe`] and materializes it.
   #[must_use]
   pub fn probe<T: Send + 'static>() -> Sink<T, Arc<TestSubscriber<T>>> {
-    Sink::from_materializer(|upstream, _mat| {
+    Sink::from_subscriber_factory(|| {
       let probe = TestSubscriber::probe();
-      upstream.subscribe(probe.clone());
-      probe
+      let subscriber: Arc<dyn Subscriber<T>> = probe.clone();
+      (subscriber, probe)
     })
   }
 }

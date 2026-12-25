@@ -23,18 +23,18 @@ use std::{
   time::Duration,
 };
 
-use fraktor_stream_kernel::kernel::{
-  attributes::StreamAttributes, dsl::Source, error::StreamError, materializer::StreamMaterializer,
-};
+use fraktor_stream_kernel::kernel::{dsl::Source, error::StreamError};
 use fraktor_stream_testkit::testkit::{TestPublisher, TestSink, TestSubscriber};
+
+use super::stream_system::StreamSystem;
 
 /// `remainingOrDefault` of the upstream `PekkoSpec` (3 seconds, dilated).
 fn remaining_or_default() -> Duration {
   dilated(Duration::from_secs(3))
 }
 
-fn materializer() -> StreamMaterializer {
-  StreamMaterializer::new(StreamAttributes::default())
+fn materializer() -> StreamSystem {
+  StreamSystem::start()
 }
 
 /// Upstream `val ex = new Exception("Boom!")` (`StreamTestKitSpec.scala:28`).
@@ -63,7 +63,7 @@ fn assertion_message(f: impl FnOnce()) -> String {
 #[test]
 fn to_strict() {
   let mat = materializer();
-  let probe = Source::from_vec(vec![1, 2, 3, 4]).run_with(&TestSink::probe(), &mat);
+  let probe = Source::from_vec(vec![1, 2, 3, 4]).run_with(&TestSink::probe(), &mat).expect("the stream runs");
   assert_eq!(probe.to_strict(remaining_or_default()), vec![1, 2, 3, 4]);
 }
 
@@ -74,7 +74,9 @@ fn to_strict_with_failing_source() {
   let mat = materializer();
   let error = ex();
   let payload = catch_unwind(AssertUnwindSafe(|| {
-    let probe = Source::from_vec_then_fail(vec![1, 2], error.clone()).run_with(&TestSink::probe(), &mat);
+    let probe = Source::from_vec_then_fail(vec![1, 2], error.clone())
+      .run_with(&TestSink::probe(), &mat)
+      .expect("the stream runs");
     probe.to_strict(remaining_or_default())
   }))
   .expect_err("to_strict must report the stream failure");
@@ -98,7 +100,7 @@ fn to_strict_uses_the_remaining_budget_for_a_missing_subscription() {
 #[test]
 fn to_strict_when_subscription_was_already_obtained() {
   let mat = materializer();
-  let p = Source::from_vec(vec![1, 2, 3, 4]).run_with(&TestSink::probe(), &mat);
+  let p = Source::from_vec(vec![1, 2, 3, 4]).run_with(&TestSink::probe(), &mat).expect("the stream runs");
   let _subscription = p.expect_subscription();
   assert_eq!(p.to_strict(remaining_or_default()), vec![1, 2, 3, 4]);
 }
@@ -107,7 +109,11 @@ fn to_strict_when_subscription_was_already_obtained() {
 #[test]
 fn expect_next_or_error_with_right_element() {
   let mat = materializer();
-  Source::from_vec(vec![1, 2, 3, 4]).run_with(&TestSink::probe(), &mat).request(4).expect_next_or_error(1, &ex());
+  Source::from_vec(vec![1, 2, 3, 4])
+    .run_with(&TestSink::probe(), &mat)
+    .expect("the stream runs")
+    .request(4)
+    .expect_next_or_error(1, &ex());
 }
 
 /// `StreamTestKitSpec.scala:77-79`.
@@ -115,7 +121,11 @@ fn expect_next_or_error_with_right_element() {
 fn expect_next_or_error_with_right_exception() {
   let mat = materializer();
   let error = ex();
-  Source::<i32>::failed(error.clone()).run_with(&TestSink::probe(), &mat).request(4).expect_next_or_error(1, &error);
+  Source::<i32>::failed(error.clone())
+    .run_with(&TestSink::probe(), &mat)
+    .expect("the stream runs")
+    .request(4)
+    .expect_next_or_error(1, &error);
 }
 
 /// `StreamTestKitSpec.scala:81-85`.
@@ -123,7 +133,11 @@ fn expect_next_or_error_with_right_exception() {
 fn expect_next_or_error_fail_if_the_next_element_is_not_the_expected_one() {
   let mat = materializer();
   let message = assertion_message(|| {
-    Source::from_vec(vec![1, 2, 3, 4]).run_with(&TestSink::probe(), &mat).request(4).expect_next_or_error(100, &ex());
+    Source::from_vec(vec![1, 2, 3, 4])
+      .run_with(&TestSink::probe(), &mat)
+      .expect("the stream runs")
+      .request(4)
+      .expect_next_or_error(100, &ex());
   });
   assert!(message.contains("OnNext(1)"), "{message}");
 }
@@ -133,7 +147,11 @@ fn expect_next_or_error_fail_if_the_next_element_is_not_the_expected_one() {
 fn expect_error() {
   let mat = materializer();
   let error = ex();
-  let actual = Source::<i32>::failed(error.clone()).run_with(&TestSink::probe(), &mat).request(1).expect_error();
+  let actual = Source::<i32>::failed(error.clone())
+    .run_with(&TestSink::probe(), &mat)
+    .expect("the stream runs")
+    .request(1)
+    .expect_error();
   assert!(actual.same_instance(&error));
 }
 
@@ -142,7 +160,11 @@ fn expect_error() {
 fn expect_error_fail_if_no_error_signalled() {
   let mat = materializer();
   let message = assertion_message(|| {
-    let _error = Source::from_vec(vec![1, 2, 3, 4]).run_with(&TestSink::probe(), &mat).request(1).expect_error();
+    let _error = Source::from_vec(vec![1, 2, 3, 4])
+      .run_with(&TestSink::probe(), &mat)
+      .expect("the stream runs")
+      .request(1)
+      .expect_error();
   });
   assert!(message.contains("OnNext"), "{message}");
 }
@@ -152,7 +174,11 @@ fn expect_error_fail_if_no_error_signalled() {
 fn expect_complete_should_fail_if_error_signalled() {
   let mat = materializer();
   let message = assertion_message(|| {
-    Source::<i32>::failed(ex()).run_with(&TestSink::probe(), &mat).request(1).expect_complete();
+    Source::<i32>::failed(ex())
+      .run_with(&TestSink::probe(), &mat)
+      .expect("the stream runs")
+      .request(1)
+      .expect_complete();
   });
   assert!(message.contains("OnError"), "{message}");
 }
@@ -162,7 +188,11 @@ fn expect_complete_should_fail_if_error_signalled() {
 fn expect_complete_should_fail_if_next_element_signalled() {
   let mat = materializer();
   let message = assertion_message(|| {
-    Source::from_vec(vec![1, 2, 3, 4]).run_with(&TestSink::probe(), &mat).request(1).expect_complete();
+    Source::from_vec(vec![1, 2, 3, 4])
+      .run_with(&TestSink::probe(), &mat)
+      .expect("the stream runs")
+      .request(1)
+      .expect_complete();
   });
   assert!(message.contains("OnNext"), "{message}");
 }
@@ -171,7 +201,11 @@ fn expect_complete_should_fail_if_next_element_signalled() {
 #[test]
 fn expect_next_or_complete_with_right_element() {
   let mat = materializer();
-  Source::from_vec(vec![1, 2, 3, 4]).run_with(&TestSink::probe(), &mat).request(4).expect_next_or_complete(1);
+  Source::from_vec(vec![1, 2, 3, 4])
+    .run_with(&TestSink::probe(), &mat)
+    .expect("the stream runs")
+    .request(4)
+    .expect_next_or_complete(1);
 }
 
 /// `StreamTestKitSpec.scala:113-115`.
@@ -180,6 +214,7 @@ fn expect_next_or_complete_with_completion() {
   let mat = materializer();
   Source::single(1)
     .run_with(&TestSink::probe(), &mat)
+    .expect("the stream runs")
     .request(4)
     .expect_next_or_complete(1)
     .expect_next_or_complete(1337);
@@ -189,10 +224,13 @@ fn expect_next_or_complete_with_completion() {
 #[test]
 fn expect_next_pf_should_pass_with_right_element() {
   let mat = materializer();
-  let result = Source::single(1).run_with(&TestSink::probe(), &mat).request(1).expect_next_pf(|&n| match n {
-    | 1 => Some("success"),
-    | _ => None,
-  });
+  let result =
+    Source::single(1).run_with(&TestSink::probe(), &mat).expect("the stream runs").request(1).expect_next_pf(|&n| {
+      match n {
+        | 1 => Some("success"),
+        | _ => None,
+      }
+    });
   assert_eq!(result, "success");
 }
 
@@ -201,7 +239,11 @@ fn expect_next_pf_should_pass_with_right_element() {
 fn expect_next_pf_should_fail_with_wrong_element() {
   let mat = materializer();
   let message = assertion_message(|| {
-    Source::single(1).run_with(&TestSink::probe(), &mat).request(1).expect_next_pf(|&n| (n == 2).then_some(()));
+    Source::single(1)
+      .run_with(&TestSink::probe(), &mat)
+      .expect("the stream runs")
+      .request(1)
+      .expect_next_pf(|&n| (n == 2).then_some(()));
   });
   assert!(message.contains("message matching partial function"), "{message}");
 }
@@ -212,7 +254,7 @@ fn expect_next_with_timeout_pf_should_fail_after_timeout_when_element_delayed() 
   let mat = materializer();
   let timeout = dilated(Duration::from_millis(100));
   let upstream = TestPublisher::<i32>::probe();
-  let probe = Source::from_publisher(upstream.clone()).run_with(&TestSink::probe(), &mat);
+  let probe = Source::from_publisher(upstream.clone()).run_with(&TestSink::probe(), &mat).expect("the stream runs");
   let message = assertion_message(|| {
     probe.request(1).expect_next_with_timeout_pf(timeout, |&n| (n == 1).then_some(()));
   });
@@ -227,7 +269,11 @@ fn expect_next_with_timeout_pf_should_fail_after_timeout_when_element_delayed() 
 #[test]
 fn expect_next_chaining_pf_should_pass_with_right_element() {
   let mat = materializer();
-  Source::single(1).run_with(&TestSink::probe(), &mat).request(1).expect_next_chaining_pf(|&n| (n == 1).then_some(()));
+  Source::single(1)
+    .run_with(&TestSink::probe(), &mat)
+    .expect("the stream runs")
+    .request(1)
+    .expect_next_chaining_pf(|&n| (n == 1).then_some(()));
 }
 
 /// `StreamTestKitSpec.scala:158-166`.
@@ -236,6 +282,7 @@ fn expect_next_chaining_pf_should_allow_to_chain_test_methods() {
   let mat = materializer();
   Source::from_vec(vec![1, 2])
     .run_with(&TestSink::probe(), &mat)
+    .expect("the stream runs")
     .request(2)
     .expect_next_chaining_pf(|&n| (n == 1).then_some(()))
     .expect_next(2);
@@ -248,6 +295,7 @@ fn expect_next_chaining_pf_should_fail_with_wrong_element() {
   let message = assertion_message(|| {
     Source::single(1)
       .run_with(&TestSink::probe(), &mat)
+      .expect("the stream runs")
       .request(1)
       .expect_next_chaining_pf(|&n| (n == 2).then_some(()));
   });
@@ -260,7 +308,7 @@ fn expect_next_chaining_pf_should_fail_after_timeout_when_element_delayed() {
   let mat = materializer();
   let timeout = dilated(Duration::from_millis(100));
   let upstream = TestPublisher::<i32>::probe();
-  let probe = Source::from_publisher(upstream.clone()).run_with(&TestSink::probe(), &mat);
+  let probe = Source::from_publisher(upstream.clone()).run_with(&TestSink::probe(), &mat).expect("the stream runs");
   let message = assertion_message(|| {
     probe.request(1).expect_next_chaining_with_timeout_pf(timeout, |&n| (n == 1).then_some(()));
   });
@@ -275,7 +323,11 @@ fn expect_next_chaining_pf_should_fail_after_timeout_when_element_delayed() {
 #[test]
 fn expect_next_n_given_a_number_of_elements() {
   let mat = materializer();
-  let elements = Source::from_vec(vec![1, 2, 3, 4]).run_with(&TestSink::probe(), &mat).request(4).expect_next_n(4);
+  let elements = Source::from_vec(vec![1, 2, 3, 4])
+    .run_with(&TestSink::probe(), &mat)
+    .expect("the stream runs")
+    .request(4)
+    .expect_next_n(4);
   assert_eq!(elements, vec![1, 2, 3, 4]);
 }
 
@@ -283,7 +335,11 @@ fn expect_next_n_given_a_number_of_elements() {
 #[test]
 fn expect_next_n_given_specific_elements() {
   let mat = materializer();
-  let elements = Source::from_vec(vec![1, 2, 3, 4]).run_with(&TestSink::probe(), &mat).request(4).expect_next_n(4);
+  let elements = Source::from_vec(vec![1, 2, 3, 4])
+    .run_with(&TestSink::probe(), &mat)
+    .expect("the stream runs")
+    .request(4)
+    .expect_next_n(4);
   assert_eq!(elements, vec![1, 2, 3, 4]);
 }
 
@@ -294,6 +350,7 @@ fn expect_next_n_given_specific_elements_for_java_list() {
   let mat = materializer();
   Source::from_vec(vec![1, 2, 3, 4])
     .run_with(&TestSink::probe(), &mat)
+    .expect("the stream runs")
     .request(4)
     .expect_next_n_elements(vec![1, 2, 3, 4])
     .expect_complete();

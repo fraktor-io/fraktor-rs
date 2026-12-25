@@ -27,8 +27,8 @@ use alloc::{collections::BTreeSet, vec, vec::Vec};
 use fraktor_stream_kernel_domain::traversal::WireLocality;
 
 use super::{
-  atomic_wiring::AtomicWiring, cross_island_wire::CrossIslandWire, island_tracking::IslandTracking, Traversal,
-  TraversalStep,
+  atomic_wiring::AtomicWiring, boundary_wire::BoundaryWire, island_tracking::IslandTracking, wire_end::WireEnd,
+  Traversal, TraversalStep,
 };
 use crate::kernel::{error::StreamError, interpreter::Connection};
 
@@ -39,8 +39,8 @@ struct Port {
   index: usize,
 }
 
-/// The ports of a traversal in the order of its visit. An atomic module holds the number of the
-/// island that it entered until the empty islands are left out.
+/// The ports of a traversal in the order of its visit. A stage holds the number of the island that it
+/// entered until the empty islands are left out.
 #[derive(Default)]
 struct VisitedPorts {
   atomics: Vec<AtomicWiring>,
@@ -52,12 +52,13 @@ struct VisitedPorts {
 
 /// The atomic modules of a traversal placed in its islands, and the connections between them.
 ///
-/// An island without a module is left out, except for the default island of an empty traversal.
+/// An island without a stage is left out, except for the default island of an empty traversal: the
+/// island of a source or sink module has no actor.
 pub(crate) struct TraversalWiring {
   pub(crate) atomics: Vec<AtomicWiring>,
   /// For each island the number of the `EnterIsland` that made it, or `0` for the default island.
   pub(crate) islands: Vec<usize>,
-  pub(crate) cross_wires: Vec<CrossIslandWire>,
+  pub(crate) boundary_wires: Vec<BoundaryWire>,
   connections: Vec<Vec<(Owner, Owner)>>,
 }
 
@@ -73,60 +74,79 @@ impl TraversalWiring {
     let mut ports = visit(traversal, &mut tracking)?;
     let wires = resolve_wires(traversal.wires(), &ports)?;
 
-    let entered: BTreeSet<usize> = ports.atomics.iter().map(|atomic| atomic.island).collect();
-    let islands: Vec<usize> = if entered.is_empty() { vec![0] } else { entered.into_iter().collect() };
+    let entered: BTreeSet<usize> = ports.atomics.iter().filter_map(|atomic| atomic.island).collect();
+    let islands: Vec<usize> = if ports.atomics.is_empty() { vec![0] } else { entered.into_iter().collect() };
     let mut connections: Vec<Vec<(Owner, Owner)>> = islands.iter().map(|_| Vec::new()).collect();
     let mut logics = vec![0_usize; islands.len()];
-    let raw_islands: Vec<usize> = ports.atomics.iter().map(|atomic| atomic.island).collect();
+    let raw_islands: Vec<Option<usize>> = ports.atomics.iter().map(|atomic| atomic.island).collect();
     for atomic in &mut ports.atomics {
-      atomic.island = islands.partition_point(|&island| island < atomic.island);
-      logics[atomic.island] += 1;
+      atomic.island = atomic.island.map(|raw| islands.partition_point(|&island| island < raw));
+      if let Some(island) = atomic.island {
+        logics[island] += 1;
+      }
     }
     for inlet in &ports.inlets {
       let atomic = &ports.atomics[inlet.atomic];
-      connections[atomic.island].push((None, Some((atomic.stage_id, inlet.index))));
+      if let Some(island) = atomic.island {
+        connections[island].push((None, Some((atomic.stage_id, inlet.index))));
+      }
     }
 
-    let mut cross_wires = Vec::new();
+    let mut boundary_wires = Vec::new();
     let mut open = vec![true; ports.outlets.len()];
     for (out, input) in wires {
       open[out] = false;
       let (from, to) = (&ports.outlets[out], &ports.inlets[input]);
-      let locality = tracking.wire_between(slot(raw_islands[from.atomic])?, slot(input)?)?;
-      let in_connection = ports.atomics[to.atomic].in_connections[to.index];
-      let to_island = ports.atomics[to.atomic].island;
-      let source = &mut ports.atomics[from.atomic];
-      let (from_island, owner) = (source.island, Some((source.stage_id, from.index)));
-      match locality {
-        | WireLocality::SameIslandFused => {
+      if let Some(raw_island) = raw_islands[from.atomic] {
+        if tracking.wire_between(slot(raw_island)?, slot(input)?)? == WireLocality::SameIslandFused {
+          let sink = &ports.atomics[to.atomic];
+          let in_connection = sink.in_connections[to.index];
+          let source = &mut ports.atomics[from.atomic];
           source.out_connections[from.index] = in_connection;
-          connections[to_island][in_connection].0 = owner;
-        },
-        | WireLocality::CrossIslandBoundary => {
-          let out_connection = connections[from_island].len();
-          source.out_connections[from.index] = out_connection;
-          connections[from_island].push((owner, Some((logics[from_island], 0))));
-          connections[to_island][in_connection].0 = Some((logics[to_island], 0));
-          logics[from_island] += 1;
-          logics[to_island] += 1;
-          cross_wires.push(CrossIslandWire {
-            from_island,
-            out_connection,
-            to_island,
-            in_connection,
-            to_atomic: to.atomic,
-          });
-        },
+          if let Some(island) = source.island {
+            connections[island][in_connection].0 = Some((source.stage_id, from.index));
+          }
+          continue;
+        }
       }
+      let source = &mut ports.atomics[from.atomic];
+      let from_end = match source.island {
+        | Some(island) => {
+          let connection = connections[island].len();
+          source.out_connections[from.index] = connection;
+          connections[island].push((Some((source.stage_id, from.index)), Some((logics[island], 0))));
+          logics[island] += 1;
+          WireEnd::Stage { island, connection }
+        },
+        | None => WireEnd::Module(from.atomic),
+      };
+      let sink = &ports.atomics[to.atomic];
+      let to_end = match sink.island {
+        | Some(island) => {
+          let connection = sink.in_connections[to.index];
+          connections[island][connection].0 = Some((logics[island], 0));
+          logics[island] += 1;
+          WireEnd::Stage { island, connection }
+        },
+        | None => WireEnd::Module(to.atomic),
+      };
+      boundary_wires.push(BoundaryWire { from: from_end, to: to_end, to_atomic: to.atomic });
     }
     // Pekko leaves a port without a partner unassigned and does not report it (`:356-405`).
     for (outlet, _) in ports.outlets.iter().zip(open).filter(|(_, open)| *open) {
       let source = &mut ports.atomics[outlet.atomic];
-      let own = &mut connections[source.island];
-      source.out_connections[outlet.index] = own.len();
-      own.push((Some((source.stage_id, outlet.index)), None));
+      if let Some(island) = source.island {
+        let own = &mut connections[island];
+        source.out_connections[outlet.index] = own.len();
+        own.push((Some((source.stage_id, outlet.index)), None));
+      }
     }
-    Ok(Self { atomics: ports.atomics, islands, cross_wires, connections })
+    Ok(Self { atomics: ports.atomics, islands, boundary_wires, connections })
+  }
+
+  /// The number of wires between two islands that an actor runs.
+  pub(crate) fn cross_island_wire_count(&self) -> usize {
+    self.boundary_wires.iter().filter(|wire| wire.joins_actors()).count()
   }
 
   /// Creates the connections of `island`.
@@ -158,12 +178,28 @@ fn visit(traversal: &Traversal, tracking: &mut IslandTracking) -> Result<Visited
         }
         ports.outlets.extend((0..*outlets).map(|index| Port { atomic, index }));
         ports.atomics.push(AtomicWiring {
-          island,
+          island: Some(island),
           stage_id: logics[island],
           in_connections,
           out_connections: vec![0; *outlets],
         });
         logics[island] += 1;
+      },
+      | TraversalStep::MaterializeSource(_) => {
+        // The outlet of a source module takes no inlet slot, so the tracker need not enter the island.
+        logics.push(0);
+        ports.outlets.push(Port { atomic: ports.atomics.len(), index: 0 });
+        ports.atomics.push(AtomicWiring::module());
+      },
+      | TraversalStep::MaterializeSink(_) => {
+        tracking.enter_island(slot(logics.len())?);
+        logics.push(0);
+        let source = ports.outlets.len().checked_sub(1);
+        ports.linear.extend(source.map(|source| (source, ports.inlets.len())));
+        tracking.wire_in()?;
+        ports.inlets.push(Port { atomic: ports.atomics.len(), index: 0 });
+        ports.atomics.push(AtomicWiring::module());
+        tracking.exit_island()?;
       },
       | TraversalStep::EnterIsland(_) => {
         tracking.enter_island(slot(logics.len())?);

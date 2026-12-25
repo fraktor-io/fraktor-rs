@@ -78,6 +78,9 @@ impl From<&TraversalStep> for Instruction {
   fn from(step: &TraversalStep) -> Self {
     match step {
       | TraversalStep::MaterializeAtomic { .. } => Self::Atomic,
+      | TraversalStep::MaterializeSource(_) | TraversalStep::MaterializeSink(_) => {
+        panic!("the spec builds stages only: {step:?}")
+      },
       | TraversalStep::PushAttributes(_) => Self::PushAttributes,
       | TraversalStep::EnterIsland(_) => Self::EnterIsland,
       | TraversalStep::ExitIsland => Self::ExitIsland,

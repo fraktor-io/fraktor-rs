@@ -22,14 +22,19 @@
 
 use std::{
   io::{self, Write},
-  sync::{Arc, Mutex},
+  sync::{mpsc, Arc},
+  time::Duration,
 };
 
-use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::actor::{
-  actor_system::{configuration::LoggingSettings, ActorSystem},
-  logging::LogLevel,
-  setup::ActorSystemSetup,
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_system::{configuration::LoggingSettings, ActorSystem},
+    logging::LogLevel,
+    setup::ActorSystemSetup,
+  },
+  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
+  executor::ShardBoundary,
 };
 use fraktor_examples::run_example;
 use fraktor_stream_kernel::kernel::{
@@ -43,6 +48,8 @@ use fraktor_stream_kernel::kernel::{
   stage_actor::StreamSupervisor,
   traversal::{IslandTracking, Keep, MatValue, NotUsed, TraversalBuilder},
 };
+
+const IO_DISPATCHER: &str = "io-dispatcher";
 
 struct NoopSubscriber;
 
@@ -62,35 +69,34 @@ fn to_io_error(context: &str, err: StreamError) -> io::Error {
   io::Error::other(format!("{context}: {err}"))
 }
 
-fn show_attributes_inheritance(out: &mut dyn Write) -> io::Result<()> {
+fn show_attributes_inheritance(supervisor: &StreamSupervisor, out: &mut dyn Write) -> io::Result<()> {
   let base_buf = Attributes::input_buffer(8, 32).map_err(|err| to_io_error("input_buffer", err))?;
-  let base_mat = StreamMaterializer::from_attributes(base_buf.and(&Attributes::name("app")));
-  let scoped_mat = base_mat.with_attributes(Attributes::dispatcher("io-dispatcher"));
+  let base_mat =
+    StreamMaterializer::from_attributes(base_buf.and(&Attributes::name("app"))).with_supervisor(supervisor);
+  let scoped_mat = base_mat.with_attributes(Attributes::dispatcher(IO_DISPATCHER));
 
-  let observed = Arc::new(Mutex::new(String::new()));
-  let observed_clone = Arc::clone(&observed);
+  let (observed, summary) = mpsc::sync_channel(1);
 
   let source = Source::from_materializer(move |_mat, attrs| {
     let name = attrs.name_lifted().unwrap_or_else(|| String::from("<none>"));
     let buf = attrs.get::<InputBufferAttribute>().map(|attr| (attr.initial(), attr.max()));
     let disp = attrs.get::<DispatcherAttribute>().map(|attr| attr.dispatcher().to_string());
     let summary = format!("name={name} buf={buf:?} dispatcher={disp:?} is_async={}", attrs.is_async());
-    if let Ok(mut guard) = observed_clone.lock() {
-      *guard = summary;
-    }
+    observed.try_send(summary).map_err(|err| StreamError::from_message(err.to_string()))?;
     Ok(Source::single(1_i32))
   })
   .named("source");
 
   let sink = Sink::from_subscriber(Arc::new(NoopSubscriber));
   let graph = source
-    .to_mat(sink)
+    .to(sink)
     .named("pipeline")
     .add_attributes(Attributes::input_buffer(2, 4).map_err(|err| to_io_error("override buffer", err))?)
-    .map_materialized_value(|()| "materialized-ok");
-  let mat_label = graph.run(&scoped_mat);
+    .map_materialized_value(|_created| "materialized-ok");
+  let mat_label = graph.run(&scoped_mat).map_err(|err| to_io_error("run", err))?;
 
-  let summary = observed.lock().map(|guard| guard.clone()).unwrap_or_default();
+  // The island of the stream creates the source on the dispatcher of the attributes.
+  let summary = summary.recv_timeout(Duration::from_secs(5)).map_err(io::Error::other)?;
   writeln!(out, "attributes: {summary}")?;
   writeln!(out, "graph-mat: {mat_label}")
 }
@@ -181,12 +187,26 @@ fn show_fusing_and_async_boundary(out: &mut dyn Write) -> io::Result<()> {
   )
 }
 
+fn no_executor() -> io::Error {
+  io::Error::other("the boundary has no executor")
+}
+
 fn run(out: &mut dyn Write) -> io::Result<()> {
-  let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
-  let system = ActorSystem::with_setup("StreamMaterializerAttributes", Arc::new(ChannelBoundary::new()), setup);
+  let boundary = Arc::new(ChannelBoundary::new());
+  let default = boundary.default_dispatcher_executor_factory().ok_or_else(no_executor)?;
+  let internal = boundary.internal_dispatcher_executor_factory().ok_or_else(no_executor)?;
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, default.clone(), Throughput::new(5))
+    .with_executor(INTERNAL_DISPATCHER_ID, internal, Throughput::new(5))
+    .with_executor(IO_DISPATCHER, default, Throughput::new(5));
+  let setup = ActorSystemSetup::empty()
+    .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(dispatchers);
+  let system = ActorSystem::with_setup("StreamMaterializerAttributes", boundary, setup);
   let supervisor = StreamSupervisor::start(&system).map_err(io::Error::other)?;
   let mat = StreamMaterializer::defaults().with_supervisor(&supervisor);
-  show_attributes_inheritance(out)?;
+  show_attributes_inheritance(&supervisor, out)?;
   show_mat_value_composition(&mat, out)?;
   show_fusing_and_async_boundary(out)?;
   Ok(())

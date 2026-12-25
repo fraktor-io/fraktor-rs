@@ -18,17 +18,22 @@
 
 extern crate fraktor_actor;
 
+use std::sync::Arc;
+
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
+  boundary::CancellingSubscriber,
   dsl::{RunnableGraph, Sink, Source},
-  materializer::StreamMaterializer,
+  traversal::Keep,
 };
+
+use super::stream_system::StreamSystem;
 
 #[test]
 fn runnable_graph_attribute_operations_preserve_type_and_mat_value() {
-  let mat = StreamMaterializer::defaults();
+  let mat = StreamSystem::start();
   let graph: RunnableGraph<i32> = Source::single(10)
-    .to_mat(Sink::from_materializer(|_up, _m| 10))
+    .to_mat(Sink::from_subscriber_factory(|| (Arc::new(CancellingSubscriber::new()), 10)), Keep::right)
     .with_attributes(Attributes::name("g1"))
     .add_attributes(Attributes::name("g2"))
     .named("g3")
@@ -37,5 +42,5 @@ fn runnable_graph_attribute_operations_preserve_type_and_mat_value() {
 
   assert_eq!(graph.attributes().name_lifted().as_deref(), Some("g1-g2-g3"));
   assert!(graph.attributes().is_async());
-  assert_eq!(graph.run(&mat), 30);
+  assert_eq!(graph.run(&mat).expect("the stream runs"), 30);
 }

@@ -20,7 +20,7 @@ use alloc::{boxed::Box, vec::Vec};
 
 use fraktor_stream_kernel_domain::traversal::KeepKind;
 
-use super::{MatValue, Traversal, TraversalStep};
+use super::{MatValue, SinkModule, SourceModule, Traversal, TraversalStep};
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -31,7 +31,6 @@ use crate::kernel::{
 type AtomicFactoryFn =
   dyn Fn(Vec<usize>, Vec<usize>, &CreateContext<'_>) -> Result<(StageLogic, MatValue), StreamError> + Send + Sync;
 type ComposeMatFn = dyn Fn(MatValue, MatValue) -> Result<MatValue, StreamError> + Send + Sync;
-type TransformMatFn = dyn Fn(MatValue) -> Result<MatValue, StreamError> + Send + Sync;
 
 /// Builder that wires stream module ports and generates a [`Traversal`] VM program.
 #[derive(Debug, Clone)]
@@ -80,6 +79,22 @@ impl TraversalBuilder {
   ) -> Self {
     let mut builder = Self::new(outlets);
     builder.push_atomic(module_id, inlets, outlets, factory);
+    builder
+  }
+
+  /// Creates the builder of a source module, which has one open outlet.
+  pub(crate) fn source_module(module: SourceModule) -> Self {
+    let mut builder = Self::new(1);
+    builder.out_slots = 1;
+    builder.steps.push(TraversalStep::MaterializeSource(module));
+    builder
+  }
+
+  /// Creates the builder of a sink module, which has one inlet.
+  pub(crate) fn sink_module(module: SinkModule) -> Self {
+    let mut builder = Self::new(0);
+    builder.in_slots = 1;
+    builder.steps.push(TraversalStep::MaterializeSink(module));
     builder
   }
 
@@ -207,8 +222,7 @@ impl TraversalBuilder {
     &mut self,
     transform: impl Fn(MatValue) -> Result<MatValue, StreamError> + Send + Sync + 'static,
   ) {
-    let boxed: Box<TransformMatFn> = Box::new(transform);
-    self.steps.push(TraversalStep::Transform(Arc::from(boxed)));
+    self.steps.push(TraversalStep::transform(transform));
   }
 
   /// Wraps the current steps with `PushAttributes`/`PopAttributes` and, when

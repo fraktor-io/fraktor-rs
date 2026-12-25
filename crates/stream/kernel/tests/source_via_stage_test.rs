@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Reactive Streams behaviour of the `Source::via_stage` bridge that hosts `Source::log` (#256).
+//! Reactive Streams behaviour at the ends of an island that runs `Source::via_stage` (#256).
 
 extern crate fraktor_actor;
 
@@ -192,6 +192,12 @@ fn wait_until(system: &mut ActorSystem, mut cond: impl FnMut() -> bool) {
   }
 }
 
+/// The subscription that the island hands to `recorder` once it runs.
+fn subscription_of(system: &mut ActorSystem, recorder: &Recorder) -> Arc<dyn Subscription> {
+  wait_until(system, || recorder.subscription.lock().expect("subscription").is_some());
+  recorder.subscription.lock().expect("subscription").take().expect("subscribed")
+}
+
 fn run(
   system: &mut ActorSystem,
   source: Source<i32>,
@@ -199,7 +205,7 @@ fn run(
   initial: i64,
 ) -> Arc<Mutex<Vec<Signal>>> {
   let (recorder, signals) = Recorder::new(initial);
-  let () = source.run_with(&Sink::from_subscriber(recorder), materializer);
+  source.run_with(&Sink::from_subscriber(recorder), materializer).expect("materialized");
   wait_until(system, || matches!(signals.lock().expect("signals").last(), Some(Signal::Complete | Signal::Error(_))));
   signals
 }
@@ -234,12 +240,14 @@ fn delivers_elements_while_a_synchronous_upstream_keeps_emitting() {
 
     fn on_complete(&self) {}
   }
-  let () = Source::from_publisher(publisher)
+  Source::from_publisher(publisher)
     .log("bridge")
-    .run_with(&Sink::from_subscriber(Arc::new(FirstNext { emitted: probe, first })), &mat);
+    .run_with(&Sink::from_subscriber(Arc::new(FirstNext { emitted: probe, first })), &mat)
+    .expect("materialized");
   wait_until(&mut system, || emitted_at_first_next.load(Ordering::SeqCst) != usize::MAX);
   let at_first = emitted_at_first_next.load(Ordering::SeqCst);
-  assert!(at_first <= 2, "the first element reached downstream only after {at_first} upstream elements");
+  // The boundary asks for one input buffer (`BatchingActorInputBoundary.onSubscribe`, `ActorGraphInterpreter.scala:285-303`).
+  assert!(at_first <= 16, "the first element reached downstream only after {at_first} upstream elements");
 }
 
 #[test]
@@ -262,11 +270,15 @@ fn fails_a_non_positive_request_by_rule_3_9() {
 #[test]
 fn fails_instead_of_completing_when_upstream_pushes_without_demand() {
   let (mut system, mat) = setup("SourceViaStageBridge-4");
-  let publisher = Arc::new(CountingPublisher { limit: 10, emitted: Arc::new(AtomicUsize::new(0)), over_deliver: true });
+  let publisher =
+    Arc::new(CountingPublisher { limit: 1_000, emitted: Arc::new(AtomicUsize::new(0)), over_deliver: true });
   let signals = run(&mut system, Source::from_publisher(publisher).log("bridge"), &mat, 1);
   let signals = signals.lock().expect("signals").clone();
   assert!(!signals.contains(&Signal::Complete), "{signals:?}");
-  assert!(matches!(signals.last(), Some(Signal::Error(_))), "{signals:?}");
+  assert!(
+    matches!(signals.last(), Some(Signal::Error(message)) if message.contains("Input buffer overrun")),
+    "{signals:?}"
+  );
 }
 
 #[test]
@@ -283,35 +295,36 @@ fn delivers_normally_with_deferred_cancellation() {
   );
 }
 
+/// `CancellationStrategy.AfterDelay`: the upstream is cancelled once, and not before the delay ends.
 #[test]
 fn delays_upstream_cancellation_until_the_timer_fires() {
   let (mut system, mat) = setup("BridgeDelay");
   let upstream = ActorOutputBoundary::<i32>::new();
-  let cancellations = Arc::new(AtomicUsize::new(0));
+  let cancellations = Arc::new(Mutex::new(Vec::new()));
   let observed = cancellations.clone();
   upstream.set_signal_hooks(
     Arc::new(|_| {}),
     Arc::new(move || {
-      observed.fetch_add(1, Ordering::SeqCst);
+      observed.lock().unwrap().push(Instant::now());
     }),
   );
   let delay = TestTime::dilated(Duration::from_millis(100));
   let attrs =
     Attributes::cancellation_strategy(CancellationStrategy::after_delay(delay, CancellationStrategy::CompleteStage));
   let (recorder, _) = Recorder::new(1);
-  let () = Source::from_publisher(upstream)
+  Source::from_publisher(upstream)
     .log("bridge")
     .with_attributes(attrs)
-    .run_with(&Sink::from_subscriber(recorder.clone()), &mat);
-  let sub = recorder.subscription.lock().expect("subscription").take().expect("subscribed");
+    .run_with(&Sink::from_subscriber(recorder.clone()), &mat)
+    .expect("materialized");
+  let sub = subscription_of(&mut system, &recorder);
+  let start = Instant::now();
   sub.cancel();
-  assert_eq!(cancellations.load(Ordering::SeqCst), 0);
-  let deadline = Instant::now() + TestTime::dilated(Duration::from_secs(3));
-  while cancellations.load(Ordering::SeqCst) == 0 && Instant::now() < deadline {
-    system.run_until_idle();
-    thread::sleep(TestTime::dilated(Duration::from_millis(1)));
-  }
-  assert_eq!(cancellations.load(Ordering::SeqCst), 1);
+  wait_until(&mut system, || !cancellations.lock().unwrap().is_empty());
+  sub.cancel();
+  system.run_until_idle();
+  let after: Vec<_> = cancellations.lock().unwrap().iter().map(|at| at.duration_since(start)).collect();
+  assert!(matches!(after.as_slice(), [at] if *at >= delay), "delay={delay:?}, cancelled after {after:?}");
 }
 
 #[test]
@@ -320,7 +333,7 @@ fn releases_subscribers_on_completion_and_failure() {
   for source in [Source::single(1), Source::failed(StreamError::from_error(TestException))] {
     let (recorder, _) = Recorder::new(i64::MAX);
     let weak = Arc::downgrade(&recorder);
-    let () = source.log("bridge").run_with(&Sink::from_subscriber(recorder), &mat);
+    source.log("bridge").run_with(&Sink::from_subscriber(recorder), &mat).expect("materialized");
     wait_until(&mut system, || weak.upgrade().is_none());
     assert!(weak.upgrade().is_none());
   }
@@ -340,7 +353,7 @@ fn extractor_can_cancel_its_subscription() {
     }
     *value
   });
-  let () = source.run_with(&Sink::from_subscriber(recorder), &mat);
+  source.run_with(&Sink::from_subscriber(recorder), &mat).expect("materialized");
   wait_until(&mut system, || weak.upgrade().is_none());
   let seen = signals.lock().expect("signals").clone();
   assert!(!seen.contains(&Signal::Next(2)), "cancelled subscription must not receive element 2: {seen:?}");
@@ -367,7 +380,7 @@ fn resumes_a_pending_map_async_on_wake() {
     }))
   });
   let (recorder, signals) = Recorder::new(i64::MAX);
-  let () = Source::single(1).via_stage(stage).run_with(&Sink::from_subscriber(recorder), &mat);
+  Source::single(1).via_stage(stage).run_with(&Sink::from_subscriber(recorder), &mat).expect("materialized");
   wait_until(&mut system, || wake.lock().expect("slot").is_some());
   assert_eq!(*signals.lock().expect("signals"), [Signal::Subscribe]);
   let waker = wake.lock().expect("slot").take().expect("pending");
@@ -408,11 +421,12 @@ fn attributes_applied_after_log_override_the_upstream_ones() {
   });
   stream.subscribe(Some(reference), EventClass::of::<Warning>());
   let off = LogLevelsAttribute::OFF;
-  let () = Source::single(7)
+  Source::single(7)
     .with_attributes(Attributes::log_levels(off, off, off))
     .log("bridge")
     .with_attributes(Attributes::log_levels(LogLevel::Warning, LogLevel::Warning, LogLevel::Warning))
-    .run_with(&Sink::from_subscriber(Recorder::new(i64::MAX).0), &mat);
+    .run_with(&Sink::from_subscriber(Recorder::new(i64::MAX).0), &mat)
+    .expect("materialized");
   let deadline = Instant::now() + TestTime::dilated(Duration::from_secs(3));
   while records.lock().expect("records").len() < 2 && Instant::now() < deadline {
     system.run_until_idle();
@@ -443,51 +457,6 @@ fn simple_type_name_of_a_generic_error_drops_its_type_arguments() {
   assert_eq!(error.simple_type_name(), "Wrapped");
 }
 
-fn observe_cancel(mat: &StreamMaterializer, delay: Duration) -> (Arc<dyn Subscription>, Arc<Mutex<Vec<Instant>>>) {
-  let upstream = ActorOutputBoundary::<i32>::new();
-  let events = Arc::new(Mutex::new(Vec::new()));
-  let observed = events.clone();
-  upstream.set_signal_hooks(
-    Arc::new(|_| {}),
-    Arc::new(move || {
-      observed.lock().unwrap().push(Instant::now());
-    }),
-  );
-  let attrs =
-    Attributes::cancellation_strategy(CancellationStrategy::after_delay(delay, CancellationStrategy::CompleteStage));
-  let (recorder, _) = Recorder::new(1);
-  let () = Source::from_publisher(upstream)
-    .log("bridge")
-    .with_attributes(attrs)
-    .run_with(&Sink::from_subscriber(recorder.clone()), mat);
-  let sub = recorder.subscription.lock().unwrap().take().unwrap();
-  (sub, events)
-}
-
-#[test]
-fn default_after_delay_observes_deadline_once() {
-  let mat = StreamMaterializer::defaults();
-  let delay = TestTime::dilated(Duration::from_millis(200));
-  let (sub, events) = observe_cancel(&mat, delay);
-  let start = Instant::now();
-  sub.cancel();
-  let immediate = events.lock().unwrap().len();
-  let before = delay - TestTime::dilated(Duration::from_millis(10));
-  thread::sleep(before.saturating_sub(start.elapsed()));
-  let early = events.lock().unwrap().iter().filter(|time| time.duration_since(start) < delay).count();
-  let limit = TestTime::dilated(Duration::from_secs(2));
-  while start.elapsed() < delay || (events.lock().unwrap().is_empty() && start.elapsed() < limit) {
-    thread::sleep(TestTime::dilated(Duration::from_millis(1)));
-  }
-  let after = events.lock().unwrap().len();
-  sub.cancel();
-  mat.advance_subscription_timeouts(5000);
-  thread::sleep(TestTime::dilated(Duration::from_millis(20)));
-  let times: Vec<_> = events.lock().unwrap().iter().map(|t| t.duration_since(start)).collect();
-  assert_eq!((immediate, early, after, times.len()), (0, 0, 1, 1), "delay={delay:?}, upstream={times:?}");
-  assert!(times[0] >= delay);
-}
-
 #[test]
 fn long_after_delay_is_accepted_by_hosted_interpreter_and_aborts_on_shutdown() {
   let (mut system, mat) = setup("BridgeLongDelay");
@@ -505,11 +474,12 @@ fn long_after_delay_is_accepted_by_hosted_interpreter_and_aborts_on_shutdown() {
     CancellationStrategy::CompleteStage,
   ));
   let (recorder, _) = Recorder::new(1);
-  let () = Source::from_publisher(upstream)
+  Source::from_publisher(upstream)
     .log("bridge")
     .with_attributes(attrs)
-    .run_with(&Sink::from_subscriber(recorder.clone()), &mat);
-  let sub = recorder.subscription.lock().expect("subscription").take().expect("subscribed");
+    .run_with(&Sink::from_subscriber(recorder.clone()), &mat)
+    .expect("materialized");
+  let sub = subscription_of(&mut system, &recorder);
   sub.cancel();
   system.run_until_idle();
   assert_eq!(cancels.load(Ordering::SeqCst), 0);
@@ -527,7 +497,7 @@ fn linked_and_optional_timers_share_the_std_provider() {
 
 #[test]
 fn upstream_completion_before_deadline_suppresses_late_cancel() {
-  let mat = StreamMaterializer::defaults();
+  let (mut system, mat) = setup("BridgeEarlyCompletion");
   let upstream = ActorOutputBoundary::<i32>::new();
   let count = Arc::new(AtomicUsize::new(0));
   let observed = count.clone();
@@ -541,15 +511,18 @@ fn upstream_completion_before_deadline_suppresses_late_cancel() {
   let attrs =
     Attributes::cancellation_strategy(CancellationStrategy::after_delay(delay, CancellationStrategy::CompleteStage));
   let (recorder, signals) = Recorder::new(1);
-  let () = Source::from_publisher(upstream.clone())
+  Source::from_publisher(upstream.clone())
     .log("bridge")
     .with_attributes(attrs)
-    .run_with(&Sink::from_subscriber(recorder.clone()), &mat);
-  let sub = recorder.subscription.lock().unwrap().take().unwrap();
+    .run_with(&Sink::from_subscriber(recorder.clone()), &mat)
+    .expect("materialized");
+  let sub = subscription_of(&mut system, &recorder);
   sub.cancel();
+  system.run_until_idle();
   upstream.offer_upstream(1);
   upstream.complete_upstream();
-  thread::sleep(TestTime::dilated(Duration::from_millis(120)));
+  let end = Instant::now() + 2 * delay;
+  wait_until(&mut system, || Instant::now() >= end);
   sub.cancel();
   assert_eq!(count.load(Ordering::SeqCst), 0);
   assert_eq!(*signals.lock().unwrap(), [Signal::Subscribe]);
@@ -676,7 +649,11 @@ fn a_second_subscription_is_cancelled_and_the_first_one_stays() {
   let (recorder, _signals) = Recorder::new(1);
   let (first, second) = (Arc::new(CountedSubscription::default()), Arc::new(CountedSubscription::default()));
   let publisher = Arc::new(LatePublisher::default());
-  let () = Source::from_publisher(publisher.clone()).log("twice").run_with(&Sink::from_subscriber(recorder), &mat);
+  Source::from_publisher(publisher.clone())
+    .log("twice")
+    .run_with(&Sink::from_subscriber(recorder), &mat)
+    .expect("materialized");
+  wait_until(&mut system, || publisher.0.lock().expect("subscriber").is_some());
   publisher.hand_out(&first);
   publisher.hand_out(&second);
   wait_until(&mut system, || second.cancelled.load(Ordering::SeqCst) > 0 && first.requested.load(Ordering::SeqCst) > 0);

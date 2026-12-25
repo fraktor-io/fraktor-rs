@@ -16,26 +16,60 @@
 //! on non-ask `no_std` consumers linking `define_execution_host!(Host)` without
 //! a deadline host.
 
-#[cfg(not(feature = "std"))]
-#[path = "support/bridge_abort.rs"]
-mod bridge_abort;
-
 use std::sync::{Arc, Mutex};
 #[cfg(not(feature = "std"))]
 use std::time::Duration;
 
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 #[cfg(not(feature = "std"))]
 use fraktor_actor_port::execution_host;
 #[cfg(not(feature = "std"))]
-use fraktor_stream_kernel::kernel::materializer::StreamMaterializer;
-
+use fraktor_stream_kernel::kernel::stage::CancellationStrategy;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
+  boundary::{Subscriber, Subscription},
+  dsl::{Flow, Sink, Source},
+  error::StreamError,
   interpreter::{Connection, GraphInterpreter},
+  materializer::StreamMaterializer,
   operators::{recover::RecoverSource, sink::ForeachSink, FlowStage, MapStage, SinkStage, SourceStage},
   stage::{CreateContext, MaterializationEnv},
+  stage_actor::StreamSupervisor,
 };
 use no_std_reentry_verify::system;
+
+/// The signals of a stream as text.
+#[derive(Default)]
+struct Seen(Mutex<Vec<String>>);
+
+impl Seen {
+  fn push(&self, signal: String) {
+    self.0.lock().expect("lock").push(signal);
+  }
+}
+
+impl Subscriber<i32> for Seen {
+  fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
+    subscription.request(i64::MAX);
+  }
+
+  fn on_next(&self, element: i32) {
+    self.push(element.to_string());
+  }
+
+  fn on_error(&self, error: StreamError) {
+    self.push(error.to_string());
+  }
+
+  fn on_complete(&self) {
+    self.push("complete".to_owned());
+  }
+}
+
+fn materializer(system: &ActorSystem) -> StreamMaterializer {
+  let supervisor = StreamSupervisor::start(system).expect("stream supervisor");
+  StreamMaterializer::defaults().with_supervisor(&supervisor)
+}
 
 #[test]
 fn stream_kernel_runs_with_host_only_execution_host() {
@@ -73,10 +107,31 @@ fn stream_kernel_runs_with_host_only_execution_host() {
   assert_eq!(*collected.lock().expect("lock"), vec![10, 20, 30]);
 }
 
+/// A DSL stream runs on the actors of a system that has no `std`: its caller drives them.
+#[test]
+fn dsl_stream_runs_on_actors_without_std() {
+  let mut actor_system = system("StreamDslNoStd");
+  let materializer = materializer(&actor_system);
+  let seen = Arc::new(Seen::default());
+  Source::from_vec(vec![1_i32, 2])
+    .via(Flow::from_function(|n| n * 10))
+    .run_with(&Sink::from_subscriber(seen.clone()), &materializer)
+    .expect("the stream runs");
+  assert!(seen.0.lock().expect("lock").is_empty(), "nothing runs on the thread that materializes");
+  actor_system.run_until_idle();
+  assert_eq!(*seen.0.lock().expect("lock"), ["10", "20", "complete"]);
+}
+
+/// Only a clock can end `CancellationStrategy::AfterDelay`, and this host has none.
 #[cfg(not(feature = "std"))]
 #[test]
-fn missing_deadline_aborts_and_releases_upstream_once() {
+fn a_delayed_cancellation_needs_a_clock() {
   assert!(execution_host().deadline_timer().is_none());
-  let err = bridge_abort::cancellation_failure(&StreamMaterializer::defaults(), Duration::from_secs(1));
-  assert_eq!(err.to_string(), "AfterDelay requires a host deadline timer");
+  let actor_system = system("StreamNoClock");
+  let delayed = CancellationStrategy::after_delay(Duration::from_secs(1), CancellationStrategy::CompleteStage);
+  let error = Source::from_vec(vec![1_i32])
+    .with_attributes(Attributes::cancellation_strategy(delayed))
+    .run_with(&Sink::from_subscriber(Arc::new(Seen::default())), &materializer(&actor_system))
+    .expect_err("no clock ends the delay");
+  assert!(error.to_string().contains("AfterDelay"), "{error}");
 }

@@ -107,7 +107,7 @@ impl<T: Send + 'static> Subscriber<T> for DrainSub<T> {
   }
 }
 
-fn ignore_sink<T: Send + 'static>() -> Sink<T, ()> {
+fn ignore_sink<T: Send + 'static>() -> Sink<T, NotUsed> {
   Sink::from_subscriber(Arc::new(DrainSub(None)))
 }
 
@@ -128,7 +128,7 @@ fn assert_javadsl_counts(probe: &LogProbe) {
 fn flow_log_with_marker_on_flow_debug_each_element() {
   let (_sys, sup, mat, probe) = setup("FlowLogWithMarkerSpec-1");
   let debugging = Flow::<i32, i32, NotUsed>::log_with_marker("my-debug", |_| LogMarker::new("my-marker"));
-  let () = Source::from_vec(vec![1, 2]).via_stage(debugging).run_with(&ignore_sink(), &mat);
+  Source::from_vec(vec![1, 2]).via_stage(debugging).run_with(&ignore_sink(), &mat).expect("materialized");
   let src = log_src(&sup);
   assert_eq!(
     probe.wait_for(3),
@@ -150,7 +150,11 @@ fn flow_log_with_marker_on_flow_allow_disabling_element_logging() {
     calls.fetch_add(1, Ordering::SeqCst);
     LogMarker::new("my-marker")
   });
-  let () = Source::from_vec(vec![1, 2]).via_stage(debugging).with_attributes(disable).run_with(&ignore_sink(), &mat);
+  Source::from_vec(vec![1, 2])
+    .via_stage(debugging)
+    .with_attributes(disable)
+    .run_with(&ignore_sink(), &mat)
+    .expect("materialized");
   assert_eq!(
     probe.wait_for(1),
     vec![CapturedLog::plain(LogLevel::Debug, log_src(&sup), "[my-debug] Upstream finished.")]
@@ -162,7 +166,7 @@ fn flow_log_with_marker_on_flow_allow_disabling_element_logging() {
 fn flow_log_with_marker_on_javadsl_flow_debug_each_element() {
   let (sys, _sup, mat, probe) = setup("FlowLogWithMarkerSpec-3");
   let custom = LogMarkerAdapter::new(sys.event_stream(), "com.example.ImportantLogger", LogClass::new(0));
-  let () = Source::single(1_i32)
+  Source::single(1_i32)
     .via_stage(Flow::<i32, i32, NotUsed>::log_with_marker("log-1", |_| LogMarker::new("marker-1")))
     .via_stage(Flow::<i32, i32, NotUsed>::log_with_marker_and_extract("log-2", |_| LogMarker::new("marker-2"), |i| *i))
     .via_stage(Flow::<i32, i32, NotUsed>::log_with_marker_and_extract_and_adapter(
@@ -172,16 +176,18 @@ fn flow_log_with_marker_on_javadsl_flow_debug_each_element() {
       custom.clone(),
     ))
     .via_stage(Flow::<i32, i32, NotUsed>::log_with_marker_and_adapter("log-4", |_| LogMarker::new("marker-4"), custom))
-    .run_with(&ignore_sink(), &mat);
+    .run_with(&ignore_sink(), &mat)
+    .expect("materialized");
   assert_javadsl_counts(&probe);
 }
 
 #[test]
 fn flow_log_with_marker_on_source_debug_each_element() {
   let (_sys, sup, mat, probe) = setup("FlowLogWithMarkerSpec-4");
-  let () = Source::from_vec(vec![1, 2])
+  Source::from_vec(vec![1, 2])
     .log_with_marker("flow-s2", |_| LogMarker::new("marker-s2"))
-    .run_with(&ignore_sink(), &mat);
+    .run_with(&ignore_sink(), &mat)
+    .expect("materialized");
   let src = log_src(&sup);
   assert_eq!(
     probe.wait_for(3),
@@ -196,9 +202,10 @@ fn flow_log_with_marker_on_source_debug_each_element() {
 #[test]
 fn flow_log_with_marker_on_source_allow_extracting_value_to_be_logged() {
   let (_sys, sup, mat, probe) = setup("FlowLogWithMarkerSpec-5");
-  let () = Source::single((1_i32, "42".to_string()))
+  Source::single((1_i32, "42".to_string()))
     .log_with_marker_and_extract("flow-s3", |_| LogMarker::new("marker-s3"), |c| c.1.clone())
-    .run_with(&ignore_sink(), &mat);
+    .run_with(&ignore_sink(), &mat)
+    .expect("materialized");
   let src = log_src(&sup);
   assert_eq!(
     probe.wait_for(2),
@@ -212,9 +219,10 @@ fn flow_log_with_marker_on_source_allow_extracting_value_to_be_logged() {
 #[test]
 fn flow_log_with_marker_on_source_log_upstream_failure() {
   let (_sys, sup, mat, probe) = setup("FlowLogWithMarkerSpec-6");
-  let () = Source::<i32>::failed(StreamError::from_error(TestException))
+  Source::<i32>::failed(StreamError::from_error(TestException))
     .log_with_marker("flow-4", |_| LogMarker::new("marker-4"))
-    .run_with(&ignore_sink(), &mat);
+    .run_with(&ignore_sink(), &mat)
+    .expect("materialized");
 
   assert_eq!(
     probe.wait_for(1),
@@ -236,9 +244,10 @@ fn flow_log_with_marker_on_source_allow_passing_in_custom_logging_adapter() {
   let custom = LogMarkerAdapter::new(sys.event_stream(), custom_src, LogClass::new(0));
   let marker = LogMarker::new("marker-5");
   let expected_marker = marker.clone();
-  let () = Source::single(42)
+  Source::single(42)
     .log_with_marker_and_adapter("flow-5", move |_| marker.clone(), custom)
-    .run_with(&ignore_sink(), &mat);
+    .run_with(&ignore_sink(), &mat)
+    .expect("materialized");
 
   assert_eq!(
     probe.wait_for(2),
@@ -253,10 +262,11 @@ fn flow_log_with_marker_on_source_allow_passing_in_custom_logging_adapter() {
 fn flow_log_with_marker_on_source_allow_configuring_log_levels_via_attributes() {
   let (_sys, sup, mat, probe) = setup("FlowLogWithMarkerSpec-8");
   let attrs = Attributes::log_levels(LogLevel::Warning, LogLevel::Info, LogLevel::Debug);
-  let () = Source::single(42)
+  Source::single(42)
     .log_with_marker("flow-6", |_| LogMarker::new("marker-6"))
     .with_attributes(attrs.clone())
-    .run_with(&ignore_sink(), &mat);
+    .run_with(&ignore_sink(), &mat)
+    .expect("materialized");
 
   let src = log_src(&sup);
   assert_eq!(
@@ -267,10 +277,11 @@ fn flow_log_with_marker_on_source_allow_configuring_log_levels_via_attributes() 
     ]
   );
   probe.clear();
-  let () = Source::<i32>::failed(StreamError::from_error(TestException))
+  Source::<i32>::failed(StreamError::from_error(TestException))
     .log_with_marker("flow-6e", |_| LogMarker::new("marker-6e"))
     .with_attributes(attrs)
-    .run_with(&ignore_sink(), &mat);
+    .run_with(&ignore_sink(), &mat)
+    .expect("materialized");
   assert_eq!(
     probe.wait_for(1),
     vec![CapturedLog::plain(LogLevel::Debug, &src, "[flow-6e] Upstream failed, cause: TestException: Boom!")]
@@ -284,7 +295,7 @@ fn flow_log_with_marker_on_source_follow_supervision_strategy_when_exception_thr
     .log_with_marker_and_extract("hi", |_| LogMarker::new("marker-hi"), |_| -> String { panic!("boom") })
     .with_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()));
   let acc = Arc::new(Mutex::new((Ok(Vec::new()), false)));
-  let () = src.run_with(&Sink::from_subscriber(Arc::new(DrainSub(Some(acc.clone())))), &mat);
+  src.run_with(&Sink::from_subscriber(Arc::new(DrainSub(Some(acc.clone())))), &mat).expect("materialized");
   let deadline = Instant::now() + TestTime::dilated(Duration::from_secs(3));
   while !acc.lock().expect("drain").1 && Instant::now() < deadline {
     sys.run_until_idle();
@@ -299,11 +310,12 @@ fn flow_log_with_marker_on_source_follow_supervision_strategy_when_exception_thr
 fn flow_log_with_marker_on_javadsl_source_debug_each_element() {
   let (sys, _sup, mat, probe) = setup("FlowLogWithMarkerSpec-10");
   let custom = LogMarkerAdapter::new(sys.event_stream(), "com.example.ImportantLogger", LogClass::new(0));
-  let () = Source::single(1_i32)
+  Source::single(1_i32)
     .log_with_marker("log-1", |_| LogMarker::new("marker-1"))
     .log_with_marker_and_extract("log-2", |_| LogMarker::new("marker-2"), |i| *i)
     .log_with_marker_and_extract_and_adapter("log-3", |_| LogMarker::new("marker-3"), |i| *i, custom.clone())
     .log_with_marker_and_adapter("log-4", |_| LogMarker::new("marker-4"), custom)
-    .run_with(&ignore_sink(), &mat);
+    .run_with(&ignore_sink(), &mat)
+    .expect("materialized");
   assert_javadsl_counts(&probe);
 }

@@ -16,6 +16,8 @@
 
 //! Port of `stream-tests/.../ActorMaterializerSpec.scala` (#1888).
 
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, StreamAttributes, SubscriptionTimeoutMode},
   boundary::ActorOutputBoundary,
@@ -23,6 +25,7 @@ use fraktor_stream_kernel::kernel::{
   error::AbruptTerminationError,
   materializer::StreamMaterializer,
   stage::StageLogic,
+  stage_actor::StreamSupervisor,
   traversal::{MatValue, Traversal, TraversalBuilder},
 };
 use fraktor_stream_testkit::testkit::{SubscriberEvent, TestSink};
@@ -67,20 +70,24 @@ fn shutdown_aborts_active_stream_boundary_and_rejects_new_sources() {
   let custom = StreamAttributes::defaults()
     .with_subscription_timeout_mode(SubscriptionTimeoutMode::Warn)
     .with_subscription_timeout_millis(123);
-  let mat = StreamMaterializer::new(custom);
+  let mut system = ActorSystem::new("ActorMaterializerSpec", Arc::new(ChannelBoundary::new()));
+  let supervisor = StreamSupervisor::start(&system).expect("stream supervisor");
+  let mat = StreamMaterializer::new(custom).with_supervisor(&supervisor);
   let derived = mat.with_attributes(Attributes::name("named"));
   assert_eq!(derived.attributes().subscription_timeout_mode(), SubscriptionTimeoutMode::Warn);
   assert_eq!(derived.attributes().subscription_timeout_millis(), 123);
 
-  let probe = Source::single(42).run_with(&TestSink::probe(), &mat);
+  let probe = Source::single(42).run_with(&TestSink::probe(), &mat).expect("the stream runs");
+  system.run_until_idle();
   probe.expect_subscription();
   let ext_boundary = ActorOutputBoundary::new();
   ext_boundary.offer_upstream(77);
-  let ext_probe = Source::from_publisher(ext_boundary).run_with(&TestSink::probe(), &mat);
+  let ext_probe = Source::from_publisher(ext_boundary).run_with(&TestSink::probe(), &mat).expect("the stream runs");
   ext_probe.expect_subscription();
   assert_eq!(mat.retained_count(), 2);
 
   mat.shutdown();
+  system.run_until_idle();
   assert!(mat.is_shutdown());
   assert_eq!(mat.retained_count(), 0);
   match probe.expect_event() {
@@ -92,11 +99,19 @@ fn shutdown_aborts_active_stream_boundary_and_rejects_new_sources() {
     | _ => panic!("expected AbruptTerminationError for from_publisher"),
   }
 
-  let late_probe = Source::single(99).run_with(&TestSink::probe(), &mat);
-  late_probe.expect_subscription();
+  let late = Source::single(99).run_with(&TestSink::probe(), &mat);
+  assert!(late.err().expect("a shut down materializer runs nothing").to_string().contains("shut down"));
   assert_eq!(mat.retained_count(), 0);
-  match late_probe.expect_event() {
-    | SubscriberEvent::OnError(err) => assert!(err.to_string().contains("shut down")),
-    | _ => panic!("expected shutdown error for post-shutdown source"),
+}
+
+/// `Materializer.matFromSystem` and an explicit materializer both have a supervisor
+/// (`PhasedFusingActorMaterializer.scala:112-135`): without one, no actor can run the stages.
+#[test]
+fn reject_materialization_without_a_stream_supervisor() {
+  let mat = StreamMaterializer::defaults();
+  let graph = Source::single(42).to(TestSink::probe());
+  for result in [graph.run(&mat).err(), Source::single(42).run_with(&TestSink::probe(), &mat).err()] {
+    let error = result.expect("no actor can run the stages");
+    assert_eq!(error.to_string(), "IllegalStateException: StreamMaterializer has no StreamSupervisor");
   }
 }

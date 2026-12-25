@@ -311,8 +311,10 @@ impl StreamMaterializer {
   ) -> Result<MatValue, StreamError> {
     let supervisor = self.active_supervisor()?;
     let clock = self.effective_clock(supervisor);
-    let env =
-      MaterializationEnv::empty().with_supervisor(supervisor.clone()).with_defaults(self.default_attributes.clone());
+    let env = MaterializationEnv::empty()
+      .with_supervisor(supervisor.clone())
+      .with_defaults(self.default_attributes.clone())
+      .with_materializer(self.clone());
     let run = MaterializedTraversal::run(traversal, attributes, root_attributes, &env, clock.as_ref())?;
     let mut spawned = Vec::with_capacity(run.islands.len());
     let mut islands = run.islands.into_iter().enumerate();

@@ -218,7 +218,9 @@ impl Harness {
               panic_on_abrupt: panic_flag.clone(),
               callback_panicked: panicked_flag.clone(),
             });
-            let () = Source::from_publisher(boundary).run_with(&Sink::from_subscriber(sub), mat.stream_materializer());
+            Source::from_publisher(boundary)
+              .run_with(&Sink::from_subscriber(sub), mat.stream_materializer())
+              .expect("materialized");
             ack.tell(());
             Behaviors::same()
           },

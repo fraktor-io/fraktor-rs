@@ -27,6 +27,7 @@ use crate::{
 /// One environment per island. With a clock each island gets timers of its own, which are cleared when
 /// a factory fails or panics before the islands are ready.
 pub(crate) struct PendingIslands {
+  base: MaterializationEnv,
   envs: Vec<MaterializationEnv>,
   timers: Vec<Option<StageTimerRegistry>>,
 }
@@ -39,11 +40,16 @@ impl PendingIslands {
       .iter()
       .map(|timers| timers.iter().fold(base.clone(), |env, registry| env.with_timers(registry.clone())))
       .collect();
-    Self { envs, timers }
+    Self { base: base.clone(), envs, timers }
   }
 
   pub(crate) fn env(&self, island: usize) -> &MaterializationEnv {
     &self.envs[island]
+  }
+
+  /// The environment of a source or sink module, which has no timers.
+  pub(crate) const fn module_env(&self) -> &MaterializationEnv {
+    &self.base
   }
 
   /// Hands the timers over to the islands that are ready.

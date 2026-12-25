@@ -17,102 +17,123 @@
 //! Reusable stream `Flow` blueprint supporting `from_materializer`, attributes, and async
 //! boundaries (`Flow.scala:529`).
 
-use alloc::{boxed::Box, string::String};
+use alloc::string::String;
 use core::fmt;
 
 use fraktor_actor_kernel::kernel::actor::logging::{marker::LogMarkerAdapter, LogMarker, LogPublisher};
 
+use super::{
+  setup_stage::{SetupStage, SETUP},
+  Sink, Source,
+};
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
+  graph_ops::{GraphFlow, GraphFragment},
   materializer::StreamMaterializer,
-  operators::{LogStage, LogWithMarkerStage},
-  sync::Arc,
-  traversal::NotUsed,
+  operators::{basic_sources_sinks::SinkValue, LogStage, LogWithMarkerStage, TypedFlowStage},
+  shape::{FlowShape, Inlet, Outlet},
+  substream::{sink::SubSink, source::SubSource},
+  traversal::{Keep, NotUsed},
 };
 
-type MaterializedFlow<In, Out, Mat> = (Box<dyn FnMut(In) -> Out + Send>, Mat);
-type BoxedFlowFactoryFn<In, Out, Mat> =
-  Box<dyn Fn(&StreamMaterializer, &Attributes) -> Result<MaterializedFlow<In, Out, Mat>, StreamError>>;
-type FlowFactoryFn<In, Out, Mat> =
-  Arc<dyn Fn(&StreamMaterializer, &Attributes) -> Result<MaterializedFlow<In, Out, Mat>, StreamError>>;
-
-/// A reusable stream transformation blueprint mapping `In -> Out` and materializing `Mat`.
+/// A reusable stream transformation blueprint from `In` to `Out` that materializes `Mat`.
 pub struct Flow<In, Out, Mat> {
-  attributes: Attributes,
-  factory: FlowFactoryFn<In, Out, Mat>,
+  graph: GraphFlow<In, Out, Mat>,
 }
 
 impl<In, Out, Mat> Clone for Flow<In, Out, Mat> {
   fn clone(&self) -> Self {
-    Self { attributes: self.attributes.clone(), factory: self.factory.clone() }
+    Self { graph: self.graph.clone() }
   }
 }
 
-impl<In: Send + 'static, Out: Send + 'static, Mat: 'static> Flow<In, Out, Mat> {
-  /// Creates a reusable `Flow` from an element mapping function and materialized value.
-  ///
-  /// The supplied `mat` is cloned on each materialization. Pass a shared handle (such as `Arc`)
-  /// when runs should share an object, or use [`Flow::from_materializer_fn`] to create a fresh
-  /// non-`Clone` value per materialization.
+impl<In: Send + 'static, Out: Send + 'static> Flow<In, Out, NotUsed> {
+  /// Creates a `Flow` that applies `f` to each element (`Flow.fromFunction`, `Flow.scala:459`).
   #[must_use]
-  pub fn from_function(f: impl Fn(In) -> Out + Send + Sync + 'static, mat: Mat) -> Self
-  where
-    Mat: Clone,
-  {
-    let f: Arc<dyn Fn(In) -> Out + Send + Sync> = Arc::from(Box::new(f) as Box<dyn Fn(In) -> Out + Send + Sync>);
-    let factory: BoxedFlowFactoryFn<In, Out, Mat> = Box::new(move |_m, _a| {
-      let f = f.clone();
-      Ok((Box::new(move |input| f(input)), mat.clone()))
-    });
-    Self { attributes: Attributes::none(), factory: Arc::from(factory) }
+  pub fn from_function(f: impl Fn(In) -> Out + Send + Sync + 'static) -> Self {
+    Self { graph: GraphFlow::from_fn(f) }
+  }
+}
+
+impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out, Mat> {
+  /// Wraps a graph with one open inlet and one open outlet, and its attributes (`Flow.fromGraph`,
+  /// `Flow.scala:514`).
+  #[must_use]
+  pub const fn from_graph(graph: GraphFlow<In, Out, Mat>) -> Self {
+    Self { graph }
   }
 
-  /// Creates a reusable `Flow` from a factory producing a fresh `(transform, mat)` per
-  /// materialization, without requiring `Mat: Clone`.
-  #[must_use]
-  pub fn from_materializer_fn(
-    factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<(Box<dyn FnMut(In) -> Out + Send>, Mat), StreamError>
-      + 'static,
-  ) -> Self {
-    let factory: BoxedFlowFactoryFn<In, Out, Mat> = Box::new(factory);
-    Self { attributes: Attributes::none(), factory: Arc::from(factory) }
-  }
-
-  /// Defers flow creation until materialization, exposing the materializer and inherited
-  /// [`Attributes`] (`Flow.fromMaterializer`, `Flow.scala:529`).
+  /// Defers flow creation until the stream starts, exposing the materializer and the
+  /// [`Attributes`] of this flow (`Flow.fromMaterializer`, `Flow.scala:529`).
   ///
-  /// Inner attributes explicit on the returned `Flow` take precedence over outer inherited attributes.
+  /// The materialized value completes with the one of the created flow, or with the error of `factory`,
+  /// which also fails the stream.
   #[must_use]
   pub fn from_materializer(
-    factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + 'static,
-  ) -> Self {
-    let factory: BoxedFlowFactoryFn<In, Out, Mat> = Box::new(move |mat, outer_attrs| {
-      let inner = factory(mat, outer_attrs)?;
-      let merged = outer_attrs.and(&inner.attributes);
-      (inner.factory)(mat, &merged)
-    });
-    Self { attributes: Attributes::none(), factory: Arc::from(factory) }
+    factory: impl Fn(&StreamMaterializer, &Attributes) -> Result<Self, StreamError> + Send + Sync + 'static,
+  ) -> Flow<In, Out, SinkValue<Mat>> {
+    let stage = SetupStage::new(
+      (1, 1),
+      |stage| FlowShape::new(Inlet::new(stage, 0), Outlet::new(stage, 0)),
+      move |materializer, attributes, elements: SubSource<In>, results: SubSink<Out>| {
+        let flow = factory(materializer, attributes)?;
+        Ok(Source::from_stage("subSource", elements).via_mat(flow, Keep::right).to(Sink::from_stage(results)))
+      },
+    );
+    Flow { graph: GraphFragment::from_stage(stage).named(SETUP) }
+  }
+
+  /// Appends `next` and keeps the materialized value of this flow (`Flow.via`).
+  #[must_use]
+  pub fn via<Next: Send + 'static, Mat2: Send + 'static>(self, next: Flow<Out, Next, Mat2>) -> Flow<In, Next, Mat> {
+    self.via_mat(next, Keep::left)
+  }
+
+  /// Appends `next` and combines both materialized values (`Flow.viaMat`).
+  #[must_use]
+  pub fn via_mat<Next: Send + 'static, Mat2: Send + 'static, Mat3: Send + 'static>(
+    self,
+    next: Flow<Out, Next, Mat2>,
+    combine: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static,
+  ) -> Flow<In, Next, Mat3> {
+    Flow { graph: self.graph.via_mat(next.graph, combine) }
+  }
+
+  /// Appends a [`TypedFlowStage`] and keeps the materialized value of this flow.
+  #[must_use]
+  pub fn via_stage<S: TypedFlowStage<In = Out>>(self, stage: S) -> Flow<In, S::Out, Mat>
+  where
+    S::Out: Send + 'static,
+  {
+    self.via(Flow::from_graph(GraphFlow::from_flow_stage(stage)))
+  }
+
+  /// Transforms the materialized value of this flow (`Flow.mapMaterializedValue`).
+  #[must_use]
+  pub fn map_materialized_value<Mat2: Send + 'static>(
+    self,
+    map: impl Fn(Mat) -> Mat2 + Send + Sync + 'static,
+  ) -> Flow<In, Out, Mat2> {
+    Flow { graph: self.graph.map_materialized_value(map) }
   }
 
   /// Returns this flow's own [`Attributes`].
   #[must_use]
   pub const fn attributes(&self) -> &Attributes {
-    &self.attributes
+    self.graph.attributes()
   }
 
   /// Replaces this flow's attributes (`Flow.withAttributes`).
   #[must_use]
-  pub fn with_attributes(mut self, attributes: Attributes) -> Self {
-    self.attributes = attributes;
-    self
+  pub fn with_attributes(self, attributes: Attributes) -> Self {
+    Self { graph: self.graph.with_attributes(attributes) }
   }
 
   /// Combines `attributes` onto this flow (`Flow.addAttributes`).
   #[must_use]
-  pub fn add_attributes(mut self, attributes: Attributes) -> Self {
-    self.attributes = self.attributes.and(&attributes);
-    self
+  pub fn add_attributes(self, attributes: Attributes) -> Self {
+    Self { graph: self.graph.add_attributes(attributes) }
   }
 
   /// Adds a [`NameAttribute`](crate::kernel::attributes::NameAttribute) (`Flow.named`).
@@ -121,28 +142,14 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: 'static> Flow<In, Out, Mat> {
     self.add_attributes(Attributes::name(name))
   }
 
-  /// Marks this flow with an [`AsyncBoundaryAttribute`](crate::kernel::attributes::AsyncBoundaryAttribute)
-  /// (`Flow.async`).
+  /// Runs this flow in an island of its own, on an actor of its own (`Flow.async`).
   #[must_use]
   pub fn async_boundary(self) -> Self {
     self.add_attributes(Attributes::async_boundary())
   }
 
-  /// Materializes this flow with `outer_attrs`, returning `(transform, mat)` or an error.
-  ///
-  /// # Errors
-  ///
-  /// Returns [`StreamError`] if the materializer has been shut down or the flow factory fails.
-  pub fn materialize_with_attrs(
-    &self,
-    materializer: &StreamMaterializer,
-    outer_attrs: &Attributes,
-  ) -> Result<MaterializedFlow<In, Out, Mat>, StreamError> {
-    if materializer.is_shutdown() {
-      return Err(StreamError::from_message("IllegalStateException: Materializer has been shut down"));
-    }
-    let effective = materializer.default_attributes().and(outer_attrs).and(&self.attributes);
-    (self.factory)(materializer, &effective)
+  pub(crate) const fn graph(&self) -> &GraphFlow<In, Out, Mat> {
+    &self.graph
   }
 }
 
