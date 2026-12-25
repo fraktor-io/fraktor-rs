@@ -573,6 +573,11 @@ impl<C: MailboxCell> Mailbox<C> {
       if mailbox.is_closed() || mailbox.reservations.as_ref().is_some_and(|reservations| reservations.is_closed()) {
         return true;
       }
+      let owner = mailbox.resume_owner.load(Ordering::Acquire);
+      if owner != usize::MAX && owner != context {
+        hint::spin_loop();
+        continue;
+      }
       // Another thread may take the system message this call came for. What
       // waits in this thread's own queue, such as the messages it took over in
       // `build_unstarted_queue`, `point` or `resume`, is still for this thread
@@ -788,6 +793,14 @@ impl<C: MailboxCell> Mailbox<C> {
       return true;
     }
     mailbox.observer.notify_registered();
+    // Hold `resume_owner` across `point()` + `attach()` for calling-thread
+    // mailboxes so another thread's send cannot overtake gathered startup
+    // messages before this starting thread runs them
+    // (`RepointableActorRef.scala:224-250`, `CallingThreadDispatcher.scala:183-191`,
+    // `:279-306`, #2908).
+    let _start_guard = mailbox
+      .runs_on_calling_thread()
+      .then(|| ResumeGatherGuard::enter(&mailbox.resume_owner, mailbox.queue.calling_context_key()));
     if mailbox.point() {
       let start = UnstartOnUnwind(&mailbox.started);
       if !Self::attach(mailbox) {
@@ -808,15 +821,18 @@ impl<C: MailboxCell> Mailbox<C> {
     if self.is_started() || self.system.put_back(EarliestFirst::one(SystemMessage::Create)).is_err() {
       return false;
     }
-    self.started.store(true, Ordering::Release);
     if self.runs_on_calling_thread() {
-      // Pairs with the `SeqCst` fence before `!mailbox.is_started()` in
-      // `dispatch_calling_thread`: any sender that enqueued before `started`
-      // became visible returned without waiting; gather those buffered
-      // messages into this starting thread's queue before `attach` runs the
-      // actor (`RepointableActorRef.scala:224-250`).
+      // Wait for any sender currently inside `enqueue_calling_thread` before
+      // gathering other threads' queues, then publish `started` with a `SeqCst`
+      // fence so no message sent before start is missed (#2908).
+      while self.calling_enqueues.load(Ordering::SeqCst) > 0 {
+        hint::spin_loop();
+      }
+      self.started.store(true, Ordering::Release);
       fence(Ordering::SeqCst);
       self.queue.gather_other_threads();
+    } else {
+      self.started.store(true, Ordering::Release);
     }
     true
   }
@@ -1009,19 +1025,23 @@ impl Drop for CallingEnqueueGuard<'_> {
   }
 }
 
-/// Announces that `owner` is gathering suspended queues in `Mailbox::resume`,
-/// clearing `resume_owner` on return or unwind.
-struct ResumeGatherGuard<'a>(&'a AtomicUsize);
+/// Announces that `owner` is gathering suspended or starting queues in
+/// `Mailbox::resume` / `Mailbox::point_and_enqueue_create`, restoring the
+/// previous owner on return or unwind.
+struct ResumeGatherGuard<'a> {
+  slot: &'a AtomicUsize,
+  previous: usize,
+}
 
 impl<'a> ResumeGatherGuard<'a> {
   fn enter(slot: &'a AtomicUsize, owner: usize) -> Self {
-    slot.store(owner, Ordering::SeqCst);
-    Self(slot)
+    let previous = slot.swap(owner, Ordering::SeqCst);
+    Self { slot, previous }
   }
 }
 
 impl Drop for ResumeGatherGuard<'_> {
   fn drop(&mut self) {
-    self.0.store(usize::MAX, Ordering::Release);
+    self.slot.store(self.previous, Ordering::SeqCst);
   }
 }
