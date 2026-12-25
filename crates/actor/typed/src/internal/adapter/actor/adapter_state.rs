@@ -36,7 +36,6 @@ use crate::{
   actor_ref::ActorRef,
   context::{EffectorScope, ErasedMessageAdapter},
   internal::{
-    adapter::pipe::PipeToSelfPoller,
     supervision::TypedActorFailedError,
     timer::{
       actor::{ActorTimers, ActorTimersHandle},
@@ -64,7 +63,6 @@ pub(crate) struct ActorAdapterState<T: 'static> {
   pub(crate) receive_timeout_message: Option<ErasedTimerPayload>,
   pub(crate) child_failures: Arc<Mutex<Vec<(ClassicActorRef, FailureCause)>>>,
   pub(crate) nested_on_failure: Vec<(usize, Box<dyn Any + Send>)>,
-  pub(crate) pipe_poller: Option<Arc<PipeToSelfPoller>>,
   pub(crate) effector_scope: EffectorScope,
   _message: PhantomData<fn(T)>,
 }
@@ -80,7 +78,6 @@ impl<T: 'static> ActorAdapterState<T> {
       receive_timeout_message: None,
       child_failures: Arc::new(Mutex::new(Vec::new())),
       nested_on_failure: Vec::new(),
-      pipe_poller: None,
       effector_scope: EffectorScope::default(),
       _message: PhantomData,
     }

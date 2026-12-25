@@ -22,11 +22,15 @@
 mod cancellable;
 mod child;
 mod logger;
+mod pipe_handle;
+mod pipe_poller;
 mod stubbed_actor_context;
 mod timer_scheduler;
 
 pub(crate) use cancellable::StubbedCancellable;
 pub(crate) use child::StubbedChild;
 pub(crate) use logger::StubbedLogger;
+pub(crate) use pipe_handle::StubbedPipeHandle;
+pub(crate) use pipe_poller::StubbedPipePoller;
 pub use stubbed_actor_context::StubbedActorContext;
 pub(crate) use timer_scheduler::{ActiveTimers, StubbedTimerScheduler};

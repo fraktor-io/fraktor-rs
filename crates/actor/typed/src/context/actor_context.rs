@@ -707,37 +707,40 @@ impl<T: 'static> dyn ActorContext<T> + '_ {
   /// actor handles a message or a signal or runs a `setup`, so this method is
   /// called there, not from another thread as Pekko allows
   /// (`docs/pekko-differences/2468-pipe-to-self-call-site.yaml`). Where the
-  /// future completes: on any thread. The future is polled once here. A wake
-  /// after that never polls it on the waker's stack: it hands one poll to a
-  /// later turn of the system's poller, which polls it at most once per wake
-  /// and sends the result when it is ready. The result is not adapted there:
-  /// `map_result` runs in this actor when the actor receives the result, so
-  /// a `map_result` that panics fails the actor with `MessageAdaptionFailure`,
-  /// under its supervision. A result that arrives after the actor stopped
-  /// goes to dead letters, and `map_result` does not run.
+  /// future completes: on any thread. The future is polled once here, so a
+  /// future that is already ready delivers its result ahead of a message the
+  /// actor sends itself afterwards. Each later poll runs as an independent
+  /// task on this actor's own dispatcher via [`DetachedFuture`], and the poll
+  /// that finds the result sends the `AdaptMessage` directly. When the
+  /// dispatcher runs tasks on the caller's stack, the poll and drop take the
+  /// system's detour so a source waking or dropping its waker under a lock
+  /// never waits for that lock on its own stack
+  /// (`docs/pekko-differences/2684-poll-beside-the-wake.yaml`).
   ///
-  /// A `future` that panics does not fail this actor: whichever poll panics,
-  /// `map_result` gets [`PipedFailure::Panicked`] with the panic, and other
-  /// piped futures go on.
+  /// `map_result` runs inside this actor when it receives the `AdaptMessage`,
+  /// so a `map_result` that panics fails the actor with
+  /// `MessageAdaptionFailure` under its supervision. A result that arrives
+  /// after the actor stopped goes to dead letters, and `map_result` does not
+  /// run.
   ///
-  /// The future and `map_result` are kept while the future is pending and
-  /// something holds its waker or a poll it handed over, and dropped once its
-  /// result is sent, its last waker and poll are dropped, or the system that
-  /// polls it stops: the system's poller releases every pending future on
-  /// its own thread as it stops, so a later wake hands nothing over and
-  /// releases nothing on the stack of the code that wakes. A future whose
-  /// source keeps its waker inside the future and is dropped without waking
-  /// it is not freed before then, as the waker and the future hold each
-  /// other. A source that drops the last waker of a pending future without
-  /// waking it drops the future on its own stack, as dropping the last
-  /// reference to a value does. When another actor took the poller's name
-  /// `/system/pipe-to-self` first, the poller takes the name with a number
-  /// after it. A system that no longer starts actors has no poller: there
-  /// the future is polled once here and, if it is pending, released here.
-  /// While another caller creates the system's poller, the pipe is queued
-  /// without blocking or spinning and handed to the poller once creation
-  /// finishes, so its result is not lost on any host and survives actor
-  /// restarts.
+  /// A `future` that panics, or whose dispatcher refuses a poll
+  /// (`Dispatcher.scala:103-118`), does not fail this actor or panic the
+  /// waking thread: `map_result` receives [`PipedFailure::Panicked`], and
+  /// other piped futures go on.
+  ///
+  /// When a system with dispatcher threads terminates, a pending future goes
+  /// on until it completes and its result goes to dead letters, as in Pekko
+  /// (`AbstractDispatcher.scala:142,208-262`). On a system without threads,
+  /// dropping the system releases waiting futures so nothing leaks or drops
+  /// on a waker's stack later.
+  ///
+  /// Ordering note (`docs/pekko-differences/2684-pipe-to-self-completion-order.yaml`):
+  /// because a Rust future signals readiness by `wake` rather than a
+  /// completion callback, two pending futures completed in sequence by one
+  /// thread, or a pending future completed just before telling the actor a
+  /// message, may be handled by the actor in either order.
+  ///
+  /// [`DetachedFuture`]: fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture
   pub fn pipe_to_self<V: Send + 'static, E: Send + 'static>(
     &mut self,
     future: impl Future<Output = Result<V, E>> + Send + 'static,

@@ -66,6 +66,8 @@ use crate::behavior_test_kit::{
   stubbed::StubbedCancellable,
   stubbed::StubbedChild,
   stubbed::StubbedLogger,
+  stubbed::StubbedPipeHandle,
+  stubbed::StubbedPipePoller,
   stubbed::{ActiveTimers, StubbedTimerScheduler},
   test_inbox::{next_uid, TestInbox},
   BehaviorTestKit,
@@ -894,20 +896,13 @@ impl<T: Send + 'static> ErasedActorContext for StubbedActorContext<T> {
     let ready: ReadySlot = Arc::new(Mutex::new(None));
     let push = queue.weak_pusher();
     let scheduled_ready = Arc::clone(&ready);
-    let delivered = Arc::clone(&ready);
-    let piped_futures = &mut self.piped_futures;
-    let unkept = request.pipe(
-      move |run| push(Box::new(PipedRunEnvelope::new(run, Arc::clone(&scheduled_ready)))),
-      move |adapt| {
-        let previous = delivered.lock().unwrap_or_else(PoisonError::into_inner).replace(adapt);
-        drop(previous);
-      },
-      |handle| {
-        piped_futures.keep(handle.clone());
-        true
-      },
+    let poller = StubbedPipePoller::new(
+      request.into_future(),
+      Arc::clone(&ready),
+      Box::new(move |poller| push(Box::new(PipedRunEnvelope::new(poller, Arc::clone(&scheduled_ready))))),
     );
-    debug_assert!(unkept.is_none(), "the stubbed context keeps every piped future");
+    self.piped_futures.keep(StubbedPipeHandle::new(&poller));
+    poller.run();
     let piped = ready.lock().unwrap_or_else(PoisonError::into_inner).take();
     if let Some(adapt) = piped {
       queue.push(Box::new(AdaptPiped::new(adapt)));

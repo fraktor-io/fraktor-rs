@@ -23,7 +23,7 @@ use std::{
   thread,
 };
 
-use fraktor_actor_typed::context::PipeHandle;
+use crate::behavior_test_kit::stubbed::StubbedPipeHandle;
 
 /// Keeps the handles of the futures piped in a stubbed context, and
 /// releases the futures when the context is dropped, as a system releases
@@ -32,13 +32,13 @@ use fraktor_actor_typed::context::PipeHandle;
 /// that wakes.
 #[derive(Default)]
 pub(crate) struct PipedFutures {
-  handles: Vec<PipeHandle>,
+  handles: Vec<StubbedPipeHandle>,
 }
 
 impl PipedFutures {
   /// Keeps `handle`, dropping the handles whose futures nothing holds.
-  pub(crate) fn keep(&mut self, handle: PipeHandle) {
-    self.handles.retain(PipeHandle::is_held);
+  pub(crate) fn keep(&mut self, handle: StubbedPipeHandle) {
+    self.handles.retain(StubbedPipeHandle::is_held);
     self.handles.push(handle);
   }
 }

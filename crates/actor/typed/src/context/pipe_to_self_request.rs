@@ -18,19 +18,20 @@
 
 use alloc::boxed::Box;
 use core::{
+  any::Any,
   future::{poll_fn, Future},
   mem::forget,
   pin::{pin, Pin},
   task::Poll,
 };
 
+use fraktor_actor_kernel::kernel::actor::scheduler::{InlineTaskExecutor, TaskExecutor};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::pattern::detached::DetachedFuture;
+use fraktor_actor_kernel::kernel::sync::Arc;
 use fraktor_actor_port::{execution_host, PanicPayload};
 
-use crate::{
-  context::{PipeHandle, PipedFailure, PipedRun},
-  internal::context::PipePoller,
-};
+use crate::context::PipedFailure;
 
 #[cfg(test)]
 #[path = "pipe_to_self_request_test.rs"]
@@ -40,29 +41,40 @@ mod tests;
 /// it.
 pub type PipedAdaptation<T> = Box<dyn FnOnce() -> T + Send>;
 
+type ErasedOutcomeFuture = Pin<Box<dyn Future<Output = Box<dyn Any + Send>> + Send>>;
+type ErasedOutcomeMapper<T> = Box<dyn FnOnce(Result<Box<dyn Any + Send>, ActorError>) -> T + Send>;
+
 /// The future of an `ActorContext::pipe_to_self` call with its result
 /// adapted, which keeps `ActorContext::pipe_to_self_erased` object-safe.
 ///
 /// Mirrors the `AdaptMessage(value, mapResult)` that Pekko's `pipeToSelf`
 /// sends when its future completes (`ActorContextImpl.scala:280-283`): the
-/// future resolves to the function applied to its result, unrun, for the
-/// actor to run.
+/// future runs to its end on the actor's dispatcher, and its outcome is
+/// paired with the unrun adapter function for the actor to run.
 pub struct PipeToSelfRequest<T: 'static> {
-  adapted: Pin<Box<dyn Future<Output = PipedAdaptation<T>> + Send>>,
+  future: ErasedOutcomeFuture,
+  map: ErasedOutcomeMapper<T>,
 }
 
 impl<T: 'static> PipeToSelfRequest<T> {
-  /// Erases `future`, whose result `map_result` adapts. A panic of `future`
-  /// is a result too: `map_result` gets [`PipedFailure::Panicked`].
+  /// Erases `future`, whose result `map_result` adapts. A panic of `future`,
+  /// or a refusal by its dispatcher, is a failure too: `map_result` gets
+  /// [`PipedFailure::Panicked`].
   pub fn new<V: Send + 'static, E: Send + 'static>(
     future: impl Future<Output = Result<V, E>> + Send + 'static,
     map_result: impl FnOnce(Result<V, PipedFailure<E>>) -> T + Send + 'static,
   ) -> Self {
-    let adapted = async move {
-      let result = Self::outcome(future).await;
-      Box::new(move || map_result(result)) as PipedAdaptation<T>
+    let erased = async move { Box::new(Self::outcome(future).await) as Box<dyn Any + Send> };
+    let map = move |outcome: Result<Box<dyn Any + Send>, ActorError>| {
+      let result = match outcome {
+        | Ok(boxed) => *boxed
+          .downcast::<Result<V, PipedFailure<E>>>()
+          .expect("PipeToSelfRequest outcome matched its original future type"),
+        | Err(failure) => Err(PipedFailure::Panicked(failure)),
+      };
+      map_result(result)
     };
-    Self { adapted: Box::pin(adapted) }
+    Self { future: Box::pin(erased), map: Box::new(map) }
   }
 
   /// The result of `future`, whose panic is a failure, as a body that throws
@@ -110,63 +122,33 @@ impl<T: 'static> PipeToSelfRequest<T> {
 
   /// Transforms the adapted message type from `T` to `U`.
   pub fn map_target<U: 'static>(self, map: impl FnOnce(T) -> U + Send + 'static) -> PipeToSelfRequest<U> {
-    let adapted = self.adapted;
-    let mapped = async move {
-      let adapt = adapted.await;
-      Box::new(move || map(adapt())) as PipedAdaptation<U>
-    };
-    PipeToSelfRequest { adapted: Box::pin(mapped) }
+    let inner = self.map;
+    PipeToSelfRequest { future: self.future, map: Box::new(move |outcome| map(inner(outcome))) }
   }
 
-  /// Polls the future once now, hands a [`PipedRun`] to `schedule` for each
-  /// later poll, and hands the adaptation of its result to `deliver` once it
-  /// is ready.
+  /// Polls the future once on the caller, runs each later poll as an
+  /// independent task on `dispatcher` via [`DetachedFuture`], and hands the
+  /// unrun adaptation to `deliver` from the poll that finds the outcome.
   ///
-  /// Before the first poll, `keep` is given the handle of the future, for
-  /// the system that runs the runs to keep and release when it stops; it
-  /// returns whether it kept it. Returns the handle when `keep` did not keep
-  /// it, for the caller to release.
-  ///
-  /// Mirrors `future.onComplete(..)(ExecutionContext.parasitic)`, except
-  /// that a wake never polls the future on the waker's stack: `schedule`
-  /// must run the run on a later turn.
-  pub fn pipe(
-    self,
-    schedule: impl Fn(PipedRun) + Send + Sync + 'static,
-    deliver: impl FnOnce(PipedAdaptation<T>) + Send + 'static,
-    keep: impl FnOnce(&PipeHandle) -> bool,
-  ) -> Option<PipeHandle> {
-    let adapted = self.adapted;
-    let poller = PipePoller::new(Box::pin(async move { deliver(adapted.await) }), Box::new(schedule));
-    let handle = PipeHandle::new(&poller);
-    let kept = keep(&handle);
-    poller.run();
-    if kept {
-      None
-    } else {
-      Some(handle)
-    }
+  /// Mirrors `future.onComplete(value => self ! AdaptMessage(value, mapResult))(ExecutionContext.parasitic)`
+  /// (`ActorContextImpl.scala:280-283`), using [`InlineTaskExecutor`] as the
+  /// parasitic completion context so the poll that finishes the future (or the
+  /// detour after a dispatcher refusal) sends the `AdaptMessage` directly.
+  pub fn pipe_on(self, dispatcher: Arc<dyn TaskExecutor>, deliver: impl FnOnce(PipedAdaptation<T>) + Send + 'static) {
+    let Self { future, map } = self;
+    let inline: Arc<dyn TaskExecutor> = Arc::from(Box::new(InlineTaskExecutor::new()) as Box<dyn TaskExecutor>);
+    DetachedFuture::start(future, dispatcher)
+      .on_complete(move |outcome| deliver(Box::new(move || map(outcome))), inline);
   }
 
-  /// Pipes as [`Self::pipe`] does, except that a kept future is not polled
-  /// on the current stack: its first poll is handed to `schedule`. A future
-  /// `keep` declines is polled once here, as `pipe` polls it, and its handle
-  /// is returned for the caller to release.
-  pub(crate) fn defer(
-    self,
-    schedule: impl Fn(PipedRun) + Send + Sync + 'static,
-    deliver: impl FnOnce(PipedAdaptation<T>) + Send + 'static,
-    keep: impl FnOnce(&PipeHandle) -> bool,
-  ) -> Option<PipeHandle> {
-    let adapted = self.adapted;
-    let poller = PipePoller::new(Box::pin(async move { deliver(adapted.await) }), Box::new(schedule));
-    let handle = PipeHandle::new(&poller);
-    if keep(&handle) {
-      poller.hand_over();
-      None
-    } else {
-      poller.run();
-      Some(handle)
-    }
+  /// Converts this request into a single future producing the unrun
+  /// [`PipedAdaptation`], for custom or synchronous test contexts that drive
+  /// polling themselves.
+  pub fn into_future(self) -> Pin<Box<dyn Future<Output = PipedAdaptation<T>> + Send>> {
+    let Self { future, map } = self;
+    Box::pin(async move {
+      let output = future.await;
+      Box::new(move || map(Ok(output))) as PipedAdaptation<T>
+    })
   }
 }
