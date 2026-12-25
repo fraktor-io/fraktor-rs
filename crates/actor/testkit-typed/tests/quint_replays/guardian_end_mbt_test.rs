@@ -340,6 +340,10 @@ struct ThreadedEnding {
   hears: ClassicActorRef,
   has_stopped: Arc<AtomicBool>,
   words: i64,
+  /// Whether the spec may run a listener that the system has no run for.
+  /// `initTakesNoTurn` does: it stops the listener before `/system` has asked it to,
+  /// and the replay parts from the system there. A missing run is an error otherwise.
+  listener_may_miss: bool,
   record: Record,
 }
 
@@ -348,7 +352,7 @@ impl ThreadedEnding {
     TestKitSettings::new().dilated(Duration::from_millis(millis))
   }
 
-  fn new() -> Self {
+  fn new(init: &str) -> Self {
     let factory = WorkerPool::thread_pool_factory();
     let guardian = WorkerPool::new_open(Arc::clone(&factory));
     let listener = WorkerPool::new_open(Arc::clone(&factory));
@@ -389,7 +393,8 @@ impl ThreadedEnding {
     guardian.close();
     listener.close();
     others.close();
-    Self { guardian, listener, others, system, hears, has_stopped, words: 0, record }
+    let listener_may_miss = init == "initTakesNoTurn";
+    Self { guardian, listener, others, system, hears, has_stopped, words: 0, listener_may_miss, record }
   }
 
   fn step(&mut self, step: &dyn StepView) -> Result {
@@ -408,7 +413,9 @@ impl ThreadedEnding {
         }
       },
       | "runsGuardian" => {
-        self.guardian.run_one(limit);
+        if !self.guardian.run_one(limit) {
+          return Err(io::Error::other("the guardian has no run, or it did not end").into());
+        }
       },
       | "runsSystem" => {
         if !self.others.drain(limit) {
@@ -416,7 +423,10 @@ impl ThreadedEnding {
         }
       },
       | "runsListener" => {
-        self.listener.run_one(limit);
+        let is_missing = self.listener_may_miss && !self.listener.has_pending();
+        if !is_missing && !self.listener.run_one(limit) {
+          return Err(io::Error::other("the listener has no run, or it did not end").into());
+        }
         if self.has_stopped.load(Ordering::Acquire) {
           if !self.others.drain(limit) {
             return Err(io::Error::other("others did not settle after listener stopped").into());
@@ -460,7 +470,7 @@ impl ReplayDriver for ThreadedReplay {
   fn step(&mut self, step: &dyn StepView) -> Result {
     if step.action_taken().starts_with("init") {
       self.0 = None;
-      self.0 = Some(ThreadedEnding::new());
+      self.0 = Some(ThreadedEnding::new(step.action_taken()));
       return Ok(());
     }
     self.0.as_mut().ok_or_else(|| io::Error::other("a walk starts with an init action"))?.step(step)
