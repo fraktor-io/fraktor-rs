@@ -18,9 +18,11 @@
 //
 // Stage 0 is the source, the last stage is the sink. A step ends when every actor is at rest.
 //
-// Deliberate limits: a stream has at most four stages. `hosts` and `actors` count the islands with a
-// stage. Pekko starts an actor for a default island without a stage too (`onIslandReady` does not look
-// at the number of logics), and that actor ends at once. This contract says nothing about it.
+// Deliberate limits: a stream has at most four stages. `hosts` maps each stage `0..stageCount-1` of the
+// last running stream to the smallest stage index sharing its island actor (empty when no stream runs),
+// and `actors` counts the islands with a stage across all running streams. Pekko starts an actor for a
+// default island without a stage too (`onIslandReady` does not look at the number of logics), and that
+// actor ends at once. This contract says nothing about it.
 // An actor that cannot start is left to `stream_multi_island_materialization`.
 
 module traversal_phase_island_contract {
@@ -43,33 +45,82 @@ module traversal_phase_island_contract {
   // What the source and the sink gave to the value of the graph; 0 is nothing.
   type Value = { source: int, sink: int }
 
+  // The island identifier of each of the up to four stages; 0 is the default island, -1 is absent.
+  type Slots = { s0: int, s1: int, s2: int, s3: int }
+
   var lastAction: Action
 
   // The blueprint: the island of each stage (0 is the default island), and what made the islands.
-  var island: int -> int
-  var route: List[int]
+  var slots: Slots
+  var stageCount: int
   var fresh: int
-  var own: Set[int]
-  var cuts: Set[int]
+  var own1: bool
+  var own2: bool
+  var cut1: bool
+  var cut2: bool
+  var cut3: bool
   var fault: str
   var faultAt: int
   var keep: str
   var plan: Value
 
-  // What the user sees. `made` counts the factories that the last materialization ran, `hosts` are the
-  // stages by the actor that runs them in the last stream, `actors` run in all streams.
+  // What the user sees. `made` counts the factories that the last materialization ran, `hosts` gives
+  // each stage's canonical island leader in the last stream (empty when stopped), `actors` run in all
+  // streams.
   var outcome: str
   var made: int
-  var hosts: Set[Set[int]]
+  var hosts: List[int]
   var actors: int
   var value: Value
   var received: int
   var path: List[int]
   var shut: bool
 
-  val nothing: Value = { source: 0, sink: 0 }
-  val stages = island.keys()
-  val islands = stages.map(i => stages.filter(j => island.get(i) == island.get(j)))
+  pure val nothing: Value = { source: 0, sink: 0 }
+
+  pure def putSlot(sl: Slots, idx: int, v: int): Slots =
+    if (idx == 1) { ...sl, s1: v }
+    else if (idx == 2) { ...sl, s2: v }
+    else if (idx == 3) { ...sl, s3: v }
+    else { ...sl, s0: v }
+
+  pure def sealSlot(v: int, f: int): int =
+    if (v == 0) f else v
+
+  pure def sealSlots(sl: Slots, f: int): Slots = {
+    s0: sealSlot(sl.s0, f),
+    s1: sealSlot(sl.s1, f),
+    s2: sealSlot(sl.s2, f),
+    s3: sealSlot(sl.s3, f),
+  }
+
+  pure def hasCutAt(c1: bool, c2: bool, c3: bool, n: int): bool =
+    (n == 1 and c1) or (n == 2 and c2) or (n == 3 and c3)
+
+  pure def leadersOf(sl: Slots, n: int): List[int] = {
+    val l1 = if (sl.s1 == sl.s0) 0 else 1
+    val l2 = if (sl.s2 == sl.s0) 0 else if (sl.s2 == sl.s1) 1 else 2
+    val l3 = if (sl.s3 == sl.s0) 0 else if (sl.s3 == sl.s1) 1 else if (sl.s3 == sl.s2) 2 else 3
+    if (n == 2) [0, l1]
+    else if (n == 3) [0, l1, l2]
+    else if (n == 4) [0, l1, l2, l3]
+    else [0]
+  }
+
+  pure def islandCountOf(sl: Slots, n: int): int =
+    1 +
+    (if (n > 1 and sl.s1 != sl.s0) 1 else 0) +
+    (if (n > 2 and sl.s2 != sl.s0 and sl.s2 != sl.s1) 1 else 0) +
+    (if (n > 3 and sl.s3 != sl.s0 and sl.s3 != sl.s1 and sl.s3 != sl.s2) 1 else 0)
+
+  pure def routeOf(n: int): List[int] =
+    if (n == 2) [0, 1]
+    else if (n == 3) [0, 1, 2]
+    else if (n == 4) [0, 1, 2, 3]
+    else [0]
+
+  pure def hostAt(hs: List[int], i: int): int =
+    if (i < hs.length()) hs[i] else -1
 
   action seesNothingNew = all {
     outcome' = outcome,
@@ -83,11 +134,14 @@ module traversal_phase_island_contract {
   }
 
   action keepsBlueprint = all {
-    island' = island,
-    route' = route,
+    slots' = slots,
+    stageCount' = stageCount,
     fresh' = fresh,
-    own' = own,
-    cuts' = cuts,
+    own1' = own1,
+    own2' = own2,
+    cut1' = cut1,
+    cut2' = cut2,
+    cut3' = cut3,
     fault' = fault,
     faultAt' = faultAt,
     keep' = keep,
@@ -96,18 +150,21 @@ module traversal_phase_island_contract {
 
   action init = all {
     lastAction' = Init,
-    island' = Map(0 -> 0),
-    route' = [0],
+    slots' = { s0: 0, s1: -1, s2: -1, s3: -1 },
+    stageCount' = 1,
     fresh' = 1,
-    own' = Set(),
-    cuts' = Set(),
+    own1' = false,
+    own2' = false,
+    cut1' = false,
+    cut2' = false,
+    cut3' = false,
     fault' = "None",
     faultAt' = 0,
     keep' = "Open",
     plan' = { source: 1, sink: 0 },
     outcome' = "None",
     made' = 0,
-    hosts' = Set(),
+    hosts' = [],
     actors' = 0,
     value' = nothing,
     received' = 0,
@@ -117,15 +174,18 @@ module traversal_phase_island_contract {
 
   action addFlow(attributed: bool, broken: str): bool = all {
     keep == "Open",
-    stages.size() < 3,
+    stageCount < 3,
     fault == "None",
-    island' = island.put(stages.size(), if (attributed) fresh else 0),
-    route' = route.append(stages.size()),
-    fresh' = fresh + 1,
-    own' = if (attributed) own.union(Set(stages.size())) else own,
-    cuts' = cuts,
+    slots' = putSlot(slots, stageCount, if (attributed) fresh else 0),
+    stageCount' = stageCount + 1,
+    fresh' = if (attributed) fresh + 1 else fresh,
+    own1' = (own1 or (attributed and stageCount == 1)),
+    own2' = (own2 or (attributed and stageCount == 2)),
+    cut1' = cut1,
+    cut2' = cut2,
+    cut3' = cut3,
     fault' = broken,
-    faultAt' = if (broken == "None") faultAt else stages.size(),
+    faultAt' = if (broken == "None") faultAt else stageCount,
     keep' = keep,
     plan' = plan,
     seesNothingNew,
@@ -140,13 +200,16 @@ module traversal_phase_island_contract {
   // `.async` on the stream so far: its stages leave the default island, the ones with an island stay.
   action sealAsync = all {
     keep == "Open",
-    not(cuts.contains(stages.size())),
+    not(hasCutAt(cut1, cut2, cut3, stageCount)),
     lastAction' = SealAsync,
-    island' = stages.mapBy(i => if (island.get(i) == 0) fresh else island.get(i)),
-    route' = route,
+    slots' = sealSlots(slots, fresh),
+    stageCount' = stageCount,
     fresh' = fresh + 1,
-    own' = own,
-    cuts' = cuts.union(Set(stages.size())),
+    own1' = own1,
+    own2' = own2,
+    cut1' = (cut1 or stageCount == 1),
+    cut2' = (cut2 or stageCount == 2),
+    cut3' = (cut3 or stageCount == 3),
     fault' = fault,
     faultAt' = faultAt,
     keep' = keep,
@@ -158,11 +221,14 @@ module traversal_phase_island_contract {
     keep == "Open",
     plan.source == 1,
     lastAction' = MapValue,
-    island' = island,
-    route' = route,
+    slots' = slots,
+    stageCount' = stageCount,
     fresh' = fresh,
-    own' = own,
-    cuts' = cuts,
+    own1' = own1,
+    own2' = own2,
+    cut1' = cut1,
+    cut2' = cut2,
+    cut3' = cut3,
     fault' = fault,
     faultAt' = faultAt,
     keep' = keep,
@@ -172,11 +238,14 @@ module traversal_phase_island_contract {
 
   action attachSink(side: str, combined: Value): bool = all {
     keep == "Open",
-    island' = island.put(stages.size(), 0),
-    route' = route.append(stages.size()),
+    slots' = putSlot(slots, stageCount, 0),
+    stageCount' = stageCount + 1,
     fresh' = fresh,
-    own' = own,
-    cuts' = cuts,
+    own1' = own1,
+    own2' = own2,
+    cut1' = cut1,
+    cut2' = cut2,
+    cut3' = cut3,
     fault' = fault,
     faultAt' = faultAt,
     keep' = side,
@@ -200,15 +269,17 @@ module traversal_phase_island_contract {
   action materialize = {
     val runs = not(shut) and fault == "None"
     val closes = shut or fault == "ShutsDown"
+    val nextHosts = leadersOf(slots, stageCount)
+    val count = islandCountOf(slots, stageCount)
     all {
       keep != "Open",
       actors < 5,
       lastAction' = Materialize,
       keepsBlueprint,
       outcome' = if (runs) "Running" else "Failed",
-      made' = if (shut) 0 else if (fault == "Fails") faultAt + 1 else stages.size(),
-      hosts' = if (runs) islands else Set(),
-      actors' = if (closes) 0 else if (runs) actors + islands.size() else actors,
+      made' = if (shut) 0 else if (fault == "Fails") faultAt + 1 else stageCount,
+      hosts' = if (runs) nextHosts else [],
+      actors' = if (closes) 0 else if (runs) actors + count else actors,
       value' = if (runs) plan else nothing,
       received' = received,
       path' = path,
@@ -218,7 +289,7 @@ module traversal_phase_island_contract {
 
   // The source of the last stream emits. Each stage writes its number on the element.
   action emit = all {
-    hosts != Set(),
+    hosts.length() > 0,
     received < 2,
     lastAction' = Emit,
     keepsBlueprint,
@@ -228,7 +299,7 @@ module traversal_phase_island_contract {
     actors' = actors,
     value' = value,
     received' = received + 1,
-    path' = route,
+    path' = routeOf(stageCount),
     shut' = shut,
   }
 
@@ -238,7 +309,7 @@ module traversal_phase_island_contract {
     keepsBlueprint,
     outcome' = outcome,
     made' = made,
-    hosts' = Set(),
+    hosts' = [],
     actors' = 0,
     value' = value,
     received' = received,
@@ -262,26 +333,74 @@ module traversal_phase_island_contract {
     shutdown,
   }
 
-  val runsNow = hosts != Set()
+  val runsNow = hosts.length() > 0
 
   // A stage with an async boundary or a dispatcher runs alone.
-  val inv_attribute_makes_an_island = runsNow implies own.forall(i => hosts.contains(Set(i)))
+  val inv_attribute_makes_an_island = {
+    val h0 = hostAt(hosts, 0)
+    val h1 = hostAt(hosts, 1)
+    val h2 = hostAt(hosts, 2)
+    val h3 = hostAt(hosts, 3)
+    not(runsNow) or and {
+      not(own1) or (h1 != h0 and (stageCount <= 2 or h1 != h2) and (stageCount <= 3 or h1 != h3)),
+      not(own2) or (h2 != h0 and h2 != h1 and (stageCount <= 3 or h2 != h3)),
+    }
+  }
+
   // `.async` parts what comes before it from what comes after it.
-  val inv_seal_parts_the_stream =
-    hosts.forall(h => cuts.forall(c => h.forall(i => i < c) or h.forall(i => i >= c)))
+  val inv_seal_parts_the_stream = {
+    val h0 = hostAt(hosts, 0)
+    val h1 = hostAt(hosts, 1)
+    val h2 = hostAt(hosts, 2)
+    val h3 = hostAt(hosts, 3)
+    not(runsNow) or and {
+      not(cut1) or h0 != h1,
+      stageCount <= 2 or not(cut1 or cut2) or h0 != h2,
+      stageCount <= 3 or not(cut1 or cut2 or cut3) or h0 != h3,
+      stageCount <= 2 or not(cut2) or h1 != h2,
+      stageCount <= 3 or not(cut2 or cut3) or h1 != h3,
+      stageCount <= 3 or not(cut3) or h2 != h3,
+    }
+  }
+
   // Nothing else parts two stages: they are fused.
-  val inv_other_stages_are_fused = runsNow implies stages.forall(i => stages.forall(j =>
-    (i < j and not(own.contains(i)) and not(own.contains(j)) and cuts.forall(c => j < c or c <= i))
-      implies hosts.exists(h => h.contains(i) and h.contains(j))))
-  val inv_every_stage_runs_once = runsNow implies stages.forall(i => hosts.filter(h => h.contains(i)).size() == 1)
-  val inv_failure_runs_nothing = outcome == "Failed" implies hosts == Set()
-  val inv_shutdown_ends_all = shut implies (hosts == Set() and actors == 0)
-  val inv_visit_makes_every_stage = outcome == "Running" implies made == stages.size()
+  val inv_other_stages_are_fused = {
+    val h0 = hostAt(hosts, 0)
+    val h1 = hostAt(hosts, 1)
+    val h2 = hostAt(hosts, 2)
+    val h3 = hostAt(hosts, 3)
+    not(runsNow) or and {
+      own1 or cut1 or h0 == h1,
+      stageCount <= 2 or own2 or cut1 or cut2 or h0 == h2,
+      stageCount <= 3 or cut1 or cut2 or cut3 or h0 == h3,
+      stageCount <= 2 or own1 or own2 or cut2 or h1 == h2,
+      stageCount <= 3 or own1 or cut2 or cut3 or h1 == h3,
+      stageCount <= 3 or own2 or cut3 or h2 == h3,
+    }
+  }
+
+  val inv_every_stage_runs_once = {
+    val h0 = hostAt(hosts, 0)
+    val h1 = hostAt(hosts, 1)
+    val h2 = hostAt(hosts, 2)
+    val h3 = hostAt(hosts, 3)
+    not(runsNow) or and {
+      hosts.length() == stageCount,
+      h0 == 0,
+      stageCount <= 1 or h1 == 0 or h1 == 1,
+      stageCount <= 2 or h2 == 0 or (h2 == 1 and h1 == 1) or h2 == 2,
+      stageCount <= 3 or h3 == 0 or (h3 == 1 and h1 == 1) or (h3 == 2 and h2 == 2) or h3 == 3,
+    }
+  }
+
+  val inv_failure_runs_nothing = outcome == "Failed" implies hosts.length() == 0
+  val inv_shutdown_ends_all = shut implies (hosts.length() == 0 and actors == 0)
+  val inv_visit_makes_every_stage = outcome == "Running" implies made == stageCount
   val inv_value_has_the_kept_sides = outcome == "Running" implies and {
     (value.source > 0) == (keep != "Right"),
     (value.sink > 0) == (keep != "Left"),
   }
-  val inv_element_passes_every_stage = received > 0 implies path.length() == stages.size()
+  val inv_element_passes_every_stage = received > 0 implies path.length() == stageCount
 
   val invariant = all {
     inv_attribute_makes_an_island,
@@ -297,23 +416,23 @@ module traversal_phase_island_contract {
 
   run fusedStreamTest =
     init.then(appendFlow).then(attachSinkKeepLeft).then(materialize).then(emit)
-      .expect(hosts == Set(Set(0, 1, 2)) and actors == 1 and value == { source: 1, sink: 0 } and path == [0, 1, 2])
+      .expect(hosts == [0, 0, 0] and actors == 1 and value == { source: 1, sink: 0 } and path == [0, 1, 2])
 
   run asyncFlowTest =
     init.then(appendAsyncFlow).then(attachSinkKeepBoth).then(materialize).then(emit)
-      .expect(hosts == Set(Set(0, 2), Set(1)) and actors == 2 and value == { source: 1, sink: 2 } and path == [0, 1, 2])
+      .expect(hosts == [0, 1, 0] and actors == 2 and value == { source: 1, sink: 2 } and path == [0, 1, 2])
 
   run dispatcherFlowTest =
     init.then(appendFlow).then(appendDispatcherFlow).then(attachSinkKeepRight).then(materialize).then(emit)
-      .expect(hosts == Set(Set(0, 1, 3), Set(2)) and actors == 2 and value == { source: 0, sink: 2 })
+      .expect(hosts == [0, 0, 2, 0] and actors == 2 and value == { source: 0, sink: 2 })
 
   run nestedIslandTest =
     init.then(appendAsyncFlow).then(sealAsync).then(appendFlow).then(attachSinkKeepLeft).then(materialize).then(emit)
-      .expect(hosts == Set(Set(0), Set(1), Set(2, 3)) and actors == 3 and path == [0, 1, 2, 3])
+      .expect(hosts == [0, 1, 2, 2] and actors == 3 and path == [0, 1, 2, 3])
 
   run mappedValueTest =
     init.then(mapValue).then(sealAsync).then(attachSinkKeepBoth).then(materialize)
-      .expect(hosts == Set(Set(0), Set(1)) and value == { source: 11, sink: 2 })
+      .expect(hosts == [0, 1] and value == { source: 11, sink: 2 })
 
   run independentStreamsTest =
     init.then(sealAsync).then(attachSinkKeepLeft).then(materialize).then(emit).then(materialize).then(emit)
@@ -331,7 +450,7 @@ module traversal_phase_island_contract {
 
   run shutdownStopsTheStreamTest =
     init.then(appendAsyncFlow).then(attachSinkKeepLeft).then(materialize).then(shutdown)
-      .expect(actors == 0 and hosts == Set())
+      .expect(actors == 0 and hosts == [])
       .then(materialize)
       .expect(outcome == "Failed" and made == 0)
 }
