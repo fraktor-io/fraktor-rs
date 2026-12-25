@@ -268,23 +268,42 @@ impl<T: Send + 'static> ActorAdapter<T> {
     }
   }
 
-  fn adapt_and_handle(
-    &mut self,
-    classic: &mut ClassicActorContext<'_>,
-    payload: Box<dyn Any + Send>,
-  ) -> Result<(), ActorError> {
-    let message_type = (*payload).type_id();
-    let adapter = self
-      .state
-      .message_adapters
-      .iter()
-      .find(|(ty, _)| *ty == message_type)
-      .or_else(|| self.state.message_adapters.iter().find(|(ty, _)| *ty == TypeId::of::<Box<dyn Any + Send>>()))
-      .map(|(_, f)| Arc::clone(f));
-    if let Some(adapt) = adapter {
-      self.with_safely_adapted(classic, move || adapt(payload), Self::handle_any_message)?;
-    } else {
-      classic.unhandled(CarriedMessage::new(payload).into_message());
+  fn adapt_and_handle(&mut self, classic: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(carried) = message.downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>() {
+      let Some(payload) = carried.take() else {
+        return Ok(());
+      };
+      let message_type = (*payload).type_id();
+      let adapter = self
+        .state
+        .message_adapters
+        .iter()
+        .find(|(ty, _)| *ty == message_type)
+        .or_else(|| self.state.message_adapters.iter().find(|(ty, _)| *ty == TypeId::of::<Box<dyn Any + Send>>()))
+        .map(|(_, f)| Arc::clone(f));
+      if let Some(adapt) = adapter {
+        self.with_safely_adapted(classic, move || adapt(payload), Self::handle_any_message)?;
+      } else {
+        classic.unhandled(CarriedMessage::new(payload).into_message());
+      }
+      return Ok(());
+    }
+    let mut pending = Some(message);
+    for (ty, f) in &self.state.message_adapters {
+      let Some((_, extract)) = self.state.message_adapter_extractors.iter().find(|(ety, _)| ety == ty) else {
+        continue;
+      };
+      let current = pending.take().expect("pending message stays present while unmatched");
+      match extract(current) {
+        | Ok(payload) => {
+          let adapt = Arc::clone(f);
+          return self.with_safely_adapted(classic, move || adapt(payload), Self::handle_any_message);
+        },
+        | Err(returned) => pending = Some(returned),
+      }
+    }
+    if let Some(unmatched) = pending {
+      classic.unhandled(unmatched);
     }
     Ok(())
   }

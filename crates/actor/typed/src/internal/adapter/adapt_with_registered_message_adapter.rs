@@ -16,28 +16,26 @@
 
 //! Envelope carrying a message sent to the shared `message_adapter` reference.
 
-use alloc::boxed::Box;
-use core::any::Any;
-
+use fraktor_actor_kernel::kernel::message::Message;
 use spin::Mutex;
 
-/// Carries a boxed message sent through the shared `message_adapter`
+/// Carries a message sent through the shared `message_adapter`
 /// reference so [`ActorAdapter`](crate::internal::adapter::actor::ActorAdapter) can look up
 /// the registered adapter by concrete `TypeId` on the actor's own turn.
 ///
 /// Mirrors Pekko's `AdaptWithRegisteredMessageAdapter`.
 pub(crate) struct AdaptWithRegisteredMessageAdapter {
-  message: Mutex<Option<Box<dyn Any + Send>>>,
+  message: Mutex<Option<Message>>,
 }
 
 impl AdaptWithRegisteredMessageAdapter {
   /// Wraps `message` in an envelope.
-  pub(crate) fn new(message: Box<dyn Any + Send>) -> Self {
+  pub(crate) fn new(message: Message) -> Self {
     Self { message: Mutex::new(Some(message)) }
   }
 
-  /// Takes the boxed message out, leaving the envelope empty.
-  pub(crate) fn take(&self) -> Option<Box<dyn Any + Send>> {
+  /// Takes the message out, leaving the envelope empty.
+  pub(crate) fn take(&self) -> Option<Message> {
     self.message.lock().take()
   }
 }

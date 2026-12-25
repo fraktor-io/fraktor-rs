@@ -213,6 +213,15 @@ pub trait ErasedActorContext {
     adapt: ErasedMessageAdapter<Box<dyn Any + Send>>,
   ) -> ActorRef<Box<dyn Any + Send>>;
 
+  /// Registers an extractor for typed `CarriedMessage<U>` or raw `U` payloads
+  /// delivered through resolved or classic-converted `message_adapter` references.
+  fn register_message_adapter_extractor(
+    &mut self,
+    _message_type: TypeId,
+    _extract: fn(Message) -> Result<Box<dyn Any + Send>, Message>,
+  ) {
+  }
+
   /// Initiates an `ask` request with its target message type erased.
   fn ask_erased(&mut self, request: AskRequest<Box<dyn Any + Send>>);
 

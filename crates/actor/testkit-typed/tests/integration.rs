@@ -114,6 +114,7 @@ mod props_adapter_spec;
 mod props_spec;
 mod receive_partial_spec;
 mod receptionist_api_spec;
+mod resolved_actor_ref_delivery_test;
 mod restart_stash_capacity_test;
 mod restart_stash_test;
 mod routers_spec;

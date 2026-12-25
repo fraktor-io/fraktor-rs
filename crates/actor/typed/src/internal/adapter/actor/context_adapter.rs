@@ -39,7 +39,6 @@ use fraktor_actor_kernel::kernel::actor::scheduler::Cancellable;
 use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::ActorContext as ClassicActorContext;
 use fraktor_actor_kernel::kernel::actor::Dropped;
 use fraktor_actor_kernel::kernel::actor::Props as ClassicProps;
@@ -111,6 +110,7 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
     on_complete: impl FnOnce(Result<Box<dyn Any + Send>, Arc<dyn Error + Send + Sync>>) + Send + 'static,
   ) {
     let no_sender = self.classic.dead_letters();
+    let take_reply = request.take_reply();
     let anchor = request.target().classic_ref().unwrap_or_else(|| self.classic.self_ref());
     let mut ask = anchor.ask_with_reply_to_via(
       Timeout::new(timeout),
@@ -127,10 +127,10 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
     }
     ask.on_complete(move |outcome| {
       on_complete(match outcome {
-        | Ok(reply) => reply
-          .downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>()
-          .and_then(CarriedMessage::take)
-          .ok_or_else(|| Arc::from(ActorError::message("unexpected ask reply payload").into_boxed_error())),
+        | Ok(reply) => Ok(match take_reply(reply) {
+          | Ok(boxed) => boxed,
+          | Err(reply) => Box::new(reply),
+        }),
         // A failure that the recipient sent stays what it is. The typed ask
         // names its timeout a `TimeoutException` (`AskPattern.scala:142`).
         | Err(AskError::Failed(cause)) => Err(cause),
@@ -703,11 +703,13 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
     let no_sender = self.classic.dead_letters();
     let no_sender_handler = no_sender.clone();
     let func_ref = self.classic.add_function_ref_with_name(name.unwrap_or(""), move |_sender, msg| {
-      if let Some(carried) = msg.downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>() {
-        if let Some(payload) = carried.take() {
-          let adapt = Arc::clone(&adapt);
-          self_classic.tell(AdaptMessage::new(move || adapt(payload)), no_sender_handler.clone());
-        }
+      let payload: Option<Box<dyn Any + Send>> = match msg.downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>() {
+        | Some(carried) => carried.take(),
+        | None => Some(Box::new(msg)),
+      };
+      if let Some(payload) = payload {
+        let adapt = Arc::clone(&adapt);
+        self_classic.tell(AdaptMessage::new(move || adapt(payload)), no_sender_handler.clone());
       }
     });
     ActorRef::new(Arc::new(ErasedClassicRef::new(func_ref.as_actor_ref(), no_sender, tell_erased)))
@@ -728,15 +730,20 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
     let no_sender = self.classic.dead_letters();
     let no_sender_handler = no_sender.clone();
     let func_ref = self.classic.add_function_ref_with_name("adapter", move |_sender, msg| {
-      if let Some(carried) = msg.downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>() {
-        if let Some(payload) = carried.take() {
-          self_classic.tell(AdaptWithRegisteredMessageAdapter::new(payload), no_sender_handler.clone());
-        }
-      }
+      self_classic.tell(AdaptWithRegisteredMessageAdapter::new(msg), no_sender_handler.clone());
     });
     let created = ActorRef::new(Arc::new(ErasedClassicRef::new(func_ref.as_actor_ref(), no_sender, tell_erased)));
     self.state.message_adapter_ref = Some(created.clone());
     created
+  }
+
+  fn register_message_adapter_extractor(
+    &mut self,
+    message_type: TypeId,
+    extract: fn(Message) -> Result<Box<dyn Any + Send>, Message>,
+  ) {
+    self.state.message_adapter_extractors.retain(|(ty, _)| *ty != message_type);
+    self.state.message_adapter_extractors.push((message_type, extract));
   }
 
   fn ask_erased(&mut self, request: AskRequest<Box<dyn Any + Send>>) {
