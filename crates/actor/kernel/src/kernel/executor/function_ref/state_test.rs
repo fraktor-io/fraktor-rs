@@ -78,3 +78,28 @@ fn watching_stopped_function_ref_including_self_does_not_leak_state_or_boundary(
 
   system.terminate();
 }
+
+/// `ActorRef.scala:1038-1070`: `watch` adds any target to `watching`, `isWatching`
+/// reads it, and `unwatch` takes it out.
+#[test]
+fn a_function_ref_that_watches_itself_says_so_and_does_not_leak() {
+  let mut system = ActorSystem::new("FuncRefSelfWatch", Arc::new(ChannelBoundary::new()));
+  let reference = FunctionRef::new(system.function_ref("reference", |_, _| {}));
+  let actor = reference.as_actor_ref();
+  let weak_state = Arc::downgrade(actor.function_ref_state().expect("FunctionRefState"));
+
+  system.function_ref_watch(&reference, &actor);
+  assert!(system.function_ref_is_watching(&reference, &actor), "after watch");
+  system.function_ref_unwatch(&reference, &actor);
+  assert!(!system.function_ref_is_watching(&reference, &actor), "after unwatch");
+
+  system.function_ref_watch(&reference, &actor);
+  system.stop(&actor);
+  system.run_until_idle();
+  assert!(!system.function_ref_is_watching(&reference, &actor), "after the stop");
+
+  drop(actor);
+  drop(reference);
+  assert!(weak_state.upgrade().is_none(), "a reference that watched itself must not leak");
+  system.terminate();
+}

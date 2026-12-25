@@ -81,7 +81,7 @@ impl SharedTables {
 
   fn function_ref_unwatch_here(&self, watcher: &FunctionRef, target: &ActorRef) -> ActorRef {
     let watcher = watcher.as_actor_ref();
-    let still_watched = watcher.function_ref_state().is_some_and(|state| state.unwatch_own(target));
+    let still_watched = watcher.function_ref_state().is_some_and(|state| state.unwatch_own(&watcher, target));
     if !still_watched {
       self.send_system_message(target, SystemMessage::Unwatch { watchee: target.clone(), watcher });
     }
@@ -95,6 +95,6 @@ impl SharedTables {
 
   fn function_ref_is_watching_here(&self, watcher: &FunctionRef, target: &ActorRef) -> bool {
     let watcher = watcher.as_actor_ref();
-    self.owns(&watcher) && watcher.function_ref_state().is_some_and(|state| state.is_watching_own(target))
+    self.owns(&watcher) && watcher.function_ref_state().is_some_and(|state| state.is_watching_own(&watcher, target))
   }
 }

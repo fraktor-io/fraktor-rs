@@ -19,7 +19,7 @@
 use alloc::vec::Vec;
 use core::mem;
 
-use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::{actor::actor_ref::ActorRef, executor::SharedTables};
 
 /// Watches and watchers extracted when a `FunctionRef` stops:
 /// `(watching, outside_watching, watched_by)`.
@@ -35,6 +35,10 @@ pub(super) struct FunctionWatchState {
   pub(super) live: bool,
   /// Targets watched through `FunctionRef::watch`.
   pub(super) watching: Vec<ActorRef>,
+  /// Whether this reference watches itself through `FunctionRef::watch`. Pekko
+  /// keeps it in `watching` like any other target (`ActorRef.scala:1038-1047`).
+  /// Its own handle in here would be an `Arc` cycle.
+  pub(super) watching_self: bool,
   /// Targets watched through `ActorSystem::watch` on this reference.
   pub(super) outside_watching: Vec<ActorRef>,
   /// `(watchee, watcher)` pairs watching this reference.
@@ -43,7 +47,23 @@ pub(super) struct FunctionWatchState {
 
 impl FunctionWatchState {
   pub(super) fn new() -> Self {
-    Self { live: true, watching: Vec::new(), outside_watching: Vec::new(), watched_by: Vec::new() }
+    Self {
+      live: true,
+      watching: Vec::new(),
+      watching_self: false,
+      outside_watching: Vec::new(),
+      watched_by: Vec::new(),
+    }
+  }
+
+  /// Returns whether `FunctionRef::watch` watches `target`, which `is_self`
+  /// says to be this reference.
+  pub(super) fn is_watching(&self, target: &ActorRef, is_self: bool) -> bool {
+    if is_self {
+      self.watching_self
+    } else {
+      self.watching.iter().any(|watched| SharedTables::same_watch_target(watched, target))
+    }
   }
 
   /// Atomically marks this function reference stopped and extracts every watch
@@ -53,6 +73,7 @@ impl FunctionWatchState {
       return None;
     }
     self.live = false;
+    self.watching_self = false;
     Some((mem::take(&mut self.watching), mem::take(&mut self.outside_watching), mem::take(&mut self.watched_by)))
   }
 }
