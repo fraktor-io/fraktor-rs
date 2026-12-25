@@ -23344,7 +23344,7 @@
       "max_samples": 30,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "2495c6f38adf6b3d8ac676866f1dd9631a1ef6d4546d5e060ba9b5b1cd10ba48",
+      "qnt_closure_hash": "14736b3658c876b7c38f2241ccc3ee6ad306dff14fc3176a64af3e5b9fceda39",
       "itf_json_hash": "59dc3827d16f1ffce3d1f6a6dec4bcf83b951e60618fef71f17ecc1a393037f2"
     },
     "remote_timer_contract/initCancelIsIgnored": {
@@ -23356,7 +23356,7 @@
       "max_samples": 20,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "2495c6f38adf6b3d8ac676866f1dd9631a1ef6d4546d5e060ba9b5b1cd10ba48",
+      "qnt_closure_hash": "14736b3658c876b7c38f2241ccc3ee6ad306dff14fc3176a64af3e5b9fceda39",
       "itf_json_hash": "635efa0577d7b4bd25456350daa1ebd7b47c668e485ef76c22efcbd0aacf24ca"
     },
     "remote_timer_contract/initRepeatsOnlyOnce": {
@@ -23368,7 +23368,7 @@
       "max_samples": 20,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "2495c6f38adf6b3d8ac676866f1dd9631a1ef6d4546d5e060ba9b5b1cd10ba48",
+      "qnt_closure_hash": "14736b3658c876b7c38f2241ccc3ee6ad306dff14fc3176a64af3e5b9fceda39",
       "itf_json_hash": "9cb743805c483b72c78a90179fad4ee8baf06f1fa971cee85d8485ec1cf1d653"
     },
     "remote_timer_contract/initRunsStaleFirings": {
@@ -23380,7 +23380,7 @@
       "max_samples": 20,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "2495c6f38adf6b3d8ac676866f1dd9631a1ef6d4546d5e060ba9b5b1cd10ba48",
+      "qnt_closure_hash": "14736b3658c876b7c38f2241ccc3ee6ad306dff14fc3176a64af3e5b9fceda39",
       "itf_json_hash": "154fc618bef5c557e52496e606f6a0749589e817998ac87cfbdd549dd560a507"
     },
     "remote_timer_contract/initSingleShotStaysActive": {
@@ -23392,7 +23392,7 @@
       "max_samples": 20,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "2495c6f38adf6b3d8ac676866f1dd9631a1ef6d4546d5e060ba9b5b1cd10ba48",
+      "qnt_closure_hash": "14736b3658c876b7c38f2241ccc3ee6ad306dff14fc3176a64af3e5b9fceda39",
       "itf_json_hash": "895c88d4dc235b7e387dcc7634c3705e2bd35e056b7d4b43e6851a55663efa2b"
     },
     "remote_timer_contract/initTimersOutliveTheStage": {
@@ -23404,7 +23404,7 @@
       "max_samples": 20,
       "max_steps": 25,
       "mbt": true,
-      "qnt_closure_hash": "2495c6f38adf6b3d8ac676866f1dd9631a1ef6d4546d5e060ba9b5b1cd10ba48",
+      "qnt_closure_hash": "14736b3658c876b7c38f2241ccc3ee6ad306dff14fc3176a64af3e5b9fceda39",
       "itf_json_hash": "3c55683cd980a1112d64629e911bd00943f46b102362a513dcfd8343876c2fb4"
     },
     "remote_unified_association_contract/init": {
