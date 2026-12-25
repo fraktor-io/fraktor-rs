@@ -547,6 +547,14 @@ impl<U: Send + 'static> ErasedActorContext for ErasedContextView<'_, U> {
     self.erased.message_adapter_erased(message_type, message_type_name, adapt)
   }
 
+  fn register_message_adapter_extractor(
+    &mut self,
+    message_type: TypeId,
+    extract: fn(Message) -> Result<Box<dyn Any + Send>, Message>,
+  ) {
+    self.erased.register_message_adapter_extractor(message_type, extract);
+  }
+
   fn ask_erased(&mut self, request: AskRequest<Box<dyn Any + Send>>) {
     self.erased.ask_erased(request);
   }

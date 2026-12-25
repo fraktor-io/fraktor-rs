@@ -21,10 +21,26 @@ use core::{
   any::{Any, TypeId},
   convert::Infallible,
   error::Error,
+  hint,
   time::Duration,
 };
 
-use crate::{actor_ref::ActorRef, context::SentAsk};
+use fraktor_actor_kernel::kernel::message::Message;
+
+use crate::{actor_ref::ActorRef, context::SentAsk, internal::adapter::carried::CarriedMessage};
+
+/// Extracts a reply carried in `CarriedMessage<Box<dyn Any + Send>>` (from the
+/// original erased reply ref), `CarriedMessage<Res>` (from a resolved
+/// `ActorRef<Res>`), or a raw `Res` (from `classic_ref().to_typed::<Res>()`).
+fn take_carried_reply<Res: Send + 'static>(message: Message) -> Result<Box<dyn Any + Send>, Message> {
+  if let Some(carried) = message.downcast_ref::<CarriedMessage<Box<dyn Any + Send>>>() {
+    return carried.take().ok_or(message);
+  }
+  if let Some(carried) = message.downcast_ref::<CarriedMessage<Res>>() {
+    return carried.take().map(|value| Box::new(value) as Box<dyn Any + Send>).ok_or(message);
+  }
+  message.try_into_inner::<Res>().map(|value| Box::new(value) as Box<dyn Any + Send>)
+}
 
 /// Erased ask response mapper. Its failure is whatever failed the ask, as in
 /// the `Try[Res]` of Pekko's `mapResponse` (`ActorContextImpl.scala:230-234`).
@@ -56,6 +72,7 @@ pub struct AskRequest<T: 'static> {
   response_type: TypeId,
   response_type_name: &'static str,
   request_type_name: &'static str,
+  take_reply: fn(Message) -> Result<Box<dyn Any + Send>, Message>,
   create_request: ErasedAskRequestFactory,
   map_response: ErasedAskResponseMapper<T>,
 }
@@ -79,7 +96,25 @@ impl<T: 'static> AskRequest<T> {
       })
     });
     let mapper: ErasedAskResponseMapper<T> = Arc::new(move |res| {
-      let typed = res.map(|boxed| *boxed.downcast::<Res>().expect("ask response type mismatch"));
+      let typed = res.map(|boxed| match boxed.downcast::<Res>() {
+        | Ok(value) => *value,
+        | Err(boxed) => match boxed.downcast::<Message>() {
+          | Ok(kernel_msg) => {
+            let mut msg = *kernel_msg;
+            loop {
+              match msg.try_into_inner::<Res>() {
+                | Ok(value) => break value,
+                | Err(returned) if returned.downcast_ref::<Res>().is_some() => {
+                  msg = returned;
+                  hint::spin_loop();
+                },
+                | Err(_) => panic!("ask response type mismatch"),
+              }
+            }
+          },
+          | Err(_) => panic!("ask response type mismatch"),
+        },
+      });
       map_response(typed)
     });
     Self {
@@ -88,6 +123,7 @@ impl<T: 'static> AskRequest<T> {
       response_type: TypeId::of::<Res>(),
       response_type_name: any::type_name::<Res>(),
       request_type_name: any::type_name::<Req>(),
+      take_reply: take_carried_reply::<Res>,
       create_request,
       map_response: mapper,
     }
@@ -123,6 +159,12 @@ impl<T: 'static> AskRequest<T> {
     &self.map_response
   }
 
+  /// Returns the extractor that takes the carried reply from a kernel
+  /// [`Message`] whether it arrived boxed, carried, or raw.
+  pub(crate) fn take_reply(&self) -> fn(Message) -> Result<Box<dyn Any + Send>, Message> {
+    self.take_reply
+  }
+
   /// Transforms the mapped target message type from `T` to `U`.
   pub fn map_target<U: 'static>(self, map: impl Fn(T) -> U + Send + Sync + 'static) -> AskRequest<U> {
     let prev = self.map_response;
@@ -133,6 +175,7 @@ impl<T: 'static> AskRequest<T> {
       response_type: self.response_type,
       response_type_name: self.response_type_name,
       request_type_name: self.request_type_name,
+      take_reply: self.take_reply,
       create_request: self.create_request,
       map_response,
     }

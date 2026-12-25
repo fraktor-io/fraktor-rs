@@ -23,9 +23,12 @@ use core::{
   mem,
 };
 
-use fraktor_actor_kernel::kernel::actor::{
-  actor_ref::ActorRef as ClassicActorRef,
-  supervision::{ActorKind, Directive, FailureCause, SupervisionContext, SupervisorStrategy},
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_ref::ActorRef as ClassicActorRef,
+    supervision::{ActorKind, Directive, FailureCause, SupervisionContext, SupervisorStrategy},
+  },
+  message::Message,
 };
 use spin::Mutex;
 
@@ -49,8 +52,11 @@ use crate::{
 /// `messageAdapters`, `_messageAdapterRef` and the lazily made `timer`
 /// (`ActorContextImpl.scala:109-126`), and the per-incarnation `failures` map
 /// that `ActorAdapter` records for watched children (`ActorAdapter.scala:79,272-277`).
+pub(crate) type MessageAdapterExtractor = (TypeId, fn(Message) -> Result<Box<dyn Any + Send>, Message>);
+
 pub(crate) struct ActorAdapterState<T: 'static> {
   pub(crate) message_adapters: Vec<(TypeId, ErasedMessageAdapter<Box<dyn Any + Send>>)>,
+  pub(crate) message_adapter_extractors: Vec<MessageAdapterExtractor>,
   pub(crate) message_adapter_ref: Option<ActorRef<Box<dyn Any + Send>>>,
   pub(crate) timers: Option<Arc<ActorTimers<ErasedTimerPayload>>>,
   /// The message the behavior set last with `set_receive_timeout`, kept
@@ -68,6 +74,7 @@ impl<T: 'static> ActorAdapterState<T> {
   pub(crate) fn new() -> Self {
     Self {
       message_adapters: Vec::new(),
+      message_adapter_extractors: Vec::new(),
       message_adapter_ref: None,
       timers: None,
       receive_timeout_message: None,
