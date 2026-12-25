@@ -313,7 +313,7 @@ impl Harness {
       move || UnhandledParent { restarts: Arc::clone(&restarts) }
     }));
     parent.tell("spawn", system.dead_letters());
-    assert!(wait_until(|| restarts.load(Ordering::SeqCst) == 1));
+    assert!(wait_until(|| restarts.load(Ordering::SeqCst) == 1 && count_rejection_reports(&reports) >= 3));
     rejecting.set(false);
     self.state.parent_restarts += restarts.load(Ordering::SeqCst) as i64;
     self.state.last_error_count = count_rejection_reports(&reports);
