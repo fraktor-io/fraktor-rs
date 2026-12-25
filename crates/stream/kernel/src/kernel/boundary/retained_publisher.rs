@@ -219,7 +219,8 @@ impl<T: Send + 'static> Publisher<T> for RetainedPublisher<T> {
         subscriber.on_subscribe(Arc::from(sub));
         subscriber.on_error(StreamError::from_message("IllegalStateException: Materializer has been shut down"));
       } else {
-        // Materializer was dropped without explicit shutdown(): connect directly to the owned upstream.
+        // Materializer was dropped without explicit shutdown(): connect directly to the owned
+        // upstream.
         self.inner.subscribe(subscriber);
       }
       return;
@@ -237,7 +238,7 @@ impl<T: Send + 'static> Publisher<T> for RetainedPublisher<T> {
     let on_shutdown: Box<dyn FnOnce() + Send> = Box::new(move || {
       RetainedSubState::abort_shared(&shared_for_shutdown);
     });
-    match reg.try_retain_with_hooks(Arc::from(holder), Some(on_shutdown), None) {
+    match reg.try_retain_with_hooks(Arc::from(holder), Some(on_shutdown), None, None) {
       | Ok(token) => {
         let wrapped: Box<dyn Subscriber<T>> =
           Box::new(ReleasingSubscriber { shared, registry: self.registry.clone(), token });

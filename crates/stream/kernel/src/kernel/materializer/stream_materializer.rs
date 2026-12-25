@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, error::ActorCreat
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::{
-  retained_registry::{CleanupFn, TimeoutFn},
+  retained_registry::{CleanupFn, RebindFn, TimeoutFn},
   FlowNames, RegisterShellFn, RetainedRegistry,
 };
 use crate::{
@@ -108,7 +108,8 @@ impl StreamMaterializer {
   }
 
   /// Creates a materializer whose lifecycle and [`StreamSupervisor`] are bound as a child of the
-  /// actor owning `context` (`PhasedFusingActorMaterializer.scala:111-133`, `Materializer.scala:228-235`).
+  /// actor owning `context` (`PhasedFusingActorMaterializer.scala:111-133`,
+  /// `Materializer.scala:228-235`).
   ///
   /// # Errors
   ///
@@ -165,8 +166,8 @@ impl StreamMaterializer {
     }
   }
 
-  /// Attaches the supervisor under which this materializer runs the islands of a graph and with whose
-  /// lifetime it ends. A materializer without one cannot materialize a graph.
+  /// Attaches the supervisor under which this materializer runs the islands of a graph and with
+  /// whose lifetime it ends. A materializer without one cannot materialize a graph.
   ///
   /// A factory of a traversal finds the same supervisor in the environment of its context.
   ///
@@ -242,10 +243,15 @@ impl StreamMaterializer {
     let actor = supervisor.actor_ref().clone();
     let stopped: Box<dyn Fn() -> bool + Send + Sync> = Box::new(move || actor.is_terminated());
     self.supervisor_stopped = Some(Arc::from(stopped));
-    self.shutdown_flag = supervisor.have_shut_down().clone();
-    self.registry = supervisor.retained_registry();
     self.flow_names = self.flow_names.with_shared_counter(supervisor.flow_counter());
     self.supervisor = Some(supervisor.clone());
+    if !self.is_shutdown() {
+      let target_registry = supervisor.retained_registry();
+      if RetainedRegistry::migrate_into(&self.registry, &target_registry) {
+        self.shutdown_flag = supervisor.have_shut_down().clone();
+        self.registry = target_registry;
+      }
+    }
     self
   }
 
@@ -294,14 +300,15 @@ impl StreamMaterializer {
   ///
   /// # Errors
   ///
-  /// Returns [`StreamError`] when this materializer has no [`StreamSupervisor`] or shuts down before the
-  /// islands run, when a factory or a step fails, or when an island actor cannot be spawned.
+  /// Returns [`StreamError`] when this materializer has no [`StreamSupervisor`] or shuts down
+  /// before the islands run, when a factory or a step fails, or when an island actor cannot be
+  /// spawned.
   pub fn materialize_traversal(&self, traversal: &Traversal) -> Result<MatValue, StreamError> {
     self.run_islands(traversal, &Attributes::none(), &Attributes::none(), None)
   }
 
-  /// The one way from a traversal to running islands. `register_shell` takes the default island; without
-  /// it every island gets an actor of its own.
+  /// The one way from a traversal to running islands. `register_shell` takes the default island;
+  /// without it every island gets an actor of its own.
   fn run_islands(
     &self,
     traversal: &Traversal,
@@ -324,7 +331,8 @@ impl StreamMaterializer {
       rollback_islands(spawned, remaining, &err);
       return Err(err);
     }
-    // The default island joins the running host last: a failed island leaves nothing registered there.
+    // The default island joins the running host last: a failed island leaves nothing registered
+    // there.
     if let Some((PhaseIsland { interpreter, attributes, timers }, register_shell)) = fused {
       let rollback_timers = timers.clone();
       if let Err(err) = self.materialize_interpreter_subfused(interpreter, timers, &attributes, register_shell) {
@@ -375,7 +383,8 @@ impl StreamMaterializer {
   }
 
   /// Wraps `interpreter` in a [`GraphInterpreterShell`] and registers it into an existing
-  /// [`ActorGraphInterpreter`] via `register_shell` (`PhasedFusingActorMaterializer.scala:855-859`).
+  /// [`ActorGraphInterpreter`] via `register_shell`
+  /// (`PhasedFusingActorMaterializer.scala:855-859`).
   pub(crate) fn materialize_interpreter_subfused(
     &self,
     mut interpreter: GraphInterpreter,
@@ -433,9 +442,9 @@ impl StreamMaterializer {
     self.host_interpreter(interpreter, timers, attributes, &flow_prefix, 0)
   }
 
-  /// Starts the actor of an island and retains it until it stops. The actor of an island without stages
-  /// stops in its `preStart`, before it hosts any active shell, so it is started but not retained
-  /// (`ActorGraphInterpreter.scala:953-967,1003-1010`).
+  /// Starts the actor of an island and retains it until it stops. The actor of an island without
+  /// stages stops in its `preStart`, before it hosts any active shell, so it is started but not
+  /// retained (`ActorGraphInterpreter.scala:953-967,1003-1010`).
   fn host_interpreter(
     &self,
     mut interpreter: GraphInterpreter,
@@ -493,7 +502,7 @@ impl StreamMaterializer {
     let stop_ref = actor_ref.clone();
     let on_shutdown: CleanupFn =
       Box::new(move || stop_ref.tell(ActorGraphInterpreterCommand::Shutdown, stop_ref.no_sender()));
-    match self.retain_boundary(Arc::new(actor_ref.clone()), Some(on_shutdown), None) {
+    match self.retain_boundary(Arc::new(actor_ref.clone()), Some(on_shutdown), None, None) {
       | Ok((reg_weak, token)) => {
         release_on_stop(
           &stop_releases,
@@ -616,7 +625,14 @@ impl StreamMaterializer {
       }
     });
     let on_timeout: TimeoutFn = Arc::from(timeout_fn);
-    let (reg, token) = self.retain_boundary(bridge.clone(), Some(on_shutdown), Some(on_timeout))?;
+    let weak_for_rebind = Arc::downgrade(&bridge);
+    let rebind_fn: Box<dyn Fn(Weak<RetainedRegistry>, u64) + Send + Sync> = Box::new(move |reg, token| {
+      if let Some(b) = weak_for_rebind.upgrade() {
+        b.set_retention(reg, token);
+      }
+    });
+    let on_rebind: RebindFn = Arc::from(rebind_fn);
+    let (reg, token) = self.retain_boundary(bridge.clone(), Some(on_shutdown), Some(on_timeout), Some(on_rebind))?;
     bridge.set_retention(reg, token);
     Ok(bridge)
   }
@@ -650,15 +666,16 @@ impl StreamMaterializer {
     self.shutdown_flag.clone()
   }
 
-  /// Retains `resource` with an abort hook for `shutdown()` and a hook for the subscription timeout,
-  /// until it is released through the returned registry and token.
+  /// Retains `resource` with an abort hook for `shutdown()` and a hook for the subscription
+  /// timeout, until it is released through the returned registry and token.
   pub(crate) fn retain_boundary(
     &self,
     resource: Arc<dyn Any + Send + Sync>,
     on_shutdown: Option<CleanupFn>,
     on_timeout: Option<TimeoutFn>,
+    on_rebind: Option<RebindFn>,
   ) -> Result<(Weak<RetainedRegistry>, u64), StreamError> {
-    match self.registry.try_retain_with_hooks(resource, on_shutdown, on_timeout) {
+    match self.registry.try_retain_with_hooks(resource, on_shutdown, on_timeout, on_rebind) {
       | Ok(token) => Ok((Arc::downgrade(&self.registry), token)),
       | Err(hook) => {
         if let Some(hook) = hook {

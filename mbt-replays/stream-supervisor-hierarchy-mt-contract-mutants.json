@@ -1,0 +1,13 @@
+{
+  "spec": "crates/stream/kernel/specs/interface/stream_supervisor_hierarchy_contract.qnt",
+  "source": "crates/stream/bundle/tests/stream_supervisor_hierarchy_mt_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-stream",
+  "target": "stream_supervisor_hierarchy_mt_mbt",
+  "job": "quint",
+  "step": "Stream bundle MBT",
+  "test": "stream_supervisor_hierarchy_mt_rejects_mutants"
+}

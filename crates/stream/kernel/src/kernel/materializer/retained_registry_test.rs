@@ -34,7 +34,7 @@ fn retain_counting(registry: &RetainedRegistry, aborted: &Arc<AtomicUsize>, pani
     assert!(!panics, "downstream on_error panicked during shutdown");
   });
   let resource: Arc<dyn Any + Send + Sync> = Arc::new(());
-  assert!(registry.try_retain_with_hooks(resource, Some(on_shutdown), None).is_ok());
+  assert!(registry.try_retain_with_hooks(resource, Some(on_shutdown), None, None).is_ok());
 }
 
 #[test]
