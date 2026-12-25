@@ -1,0 +1,17 @@
+-- SPDX-License-Identifier: Apache-2.0
+import ConfigUnits
+
+#print axioms fraktor_config_domain.memory_size_narrow_iff_le_u64_max
+#print axioms fraktor_config_domain.duration_lookup_documented
+#print axioms fraktor_config_domain.duration_lookup_rejects_uppercase
+#print axioms fraktor_config_domain.memory_lookup_documented
+#print axioms fraktor_config_domain.kibi_is_1024
+#print axioms fraktor_config_domain.kilo_is_1000
+#print axioms fraktor_config_domain.binary_multiplier_pow_1024
+#print axioms fraktor_config_domain.decimal_multiplier_pow_1000
+#print axioms fraktor_config_domain.integer_converts_exactly
+#print axioms fraktor_config_domain.fraction_truncates_toward_zero
+#print axioms fraktor_config_domain.fraction_within_one_unit
+#print axioms fraktor_config_domain.overflow_iff_exceeds_range
+#print axioms fraktor_config_domain.zero_is_zero
+#print axioms fraktor_config_domain.negative_duration_rejected

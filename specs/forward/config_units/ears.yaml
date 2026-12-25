@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: config_units
+domain_code: CUNT
+requirements:
+  - id: EARS-CUNT-001
+    parent: SRS-CUNT-001
+    pattern: event_driven
+    text: When a duration or memory-size value is a bare number, the config shall interpret it as milliseconds for durations and bytes for memory sizes.
+    status: forward-draft
+    sources: [HOCON.md#units-format@v1.4.9, ConfigTest.scala::test01Getting@v1.4.9]
+  - id: EARS-CUNT-002
+    parent: SRS-CUNT-002
+    pattern: event_driven
+    text: When a duration string carries a documented lowercase unit name, get_duration shall return the exact duration truncated toward zero below one nanosecond.
+    status: forward-draft
+    sources: [HOCON.md#duration-format@v1.4.9, UnitParserTest.scala::parseDuration@v1.4.9, UnitParserTest.scala::parseOneDayAsMilliseconds@v1.4.9]
+  - id: EARS-CUNT-003
+    parent: SRS-CUNT-003
+    pattern: event_driven
+    text: When a memory-size string carries a power-of-two or power-of-ten unit, get_memory_size and get_bytes shall return the exact byte count truncated toward zero below one byte.
+    status: forward-draft
+    sources: [HOCON.md#size-in-bytes-format@v1.4.9, ConfigMemorySizeTest.scala::testEquals@v1.4.9, ConfigMemorySizeTest.scala::testToUnits@v1.4.9, ConfigMemorySizeTest.scala::testGetBytes@v1.4.9, UnitParserTest.scala::parseMemorySizeInBytes@v1.4.9, UnitParserTest.scala::parseHugeMemorySizes@v1.4.9]
+  - id: EARS-CUNT-004
+    parent: SRS-CUNT-004
+    pattern: unwanted
+    text: If a unit name is unknown or uppercase for durations, or a duration is negative for get_duration, or a byte count exceeds u64::MAX for get_bytes, then the config shall return a bad-value error.
+    status: forward-draft
+    sources: [HOCON.md#duration-format@v1.4.9, HOCON.md#size-in-bytes-format@v1.4.9, UnitParserTest.scala::parseDuration@v1.4.9, UnitParserTest.scala::parseHugeMemorySizes@v1.4.9]

@@ -1,0 +1,22 @@
+{
+  "rust_paths": [
+    "crates/config/domain/src/units/decimal_quantity.rs", "crates/config/domain/src/units/duration_unit.rs",
+    "crates/config/domain/src/units/memory_size.rs", "crates/config/domain/src/units/memory_unit.rs",
+    "crates/config/domain/src/units/unit_error.rs", "crates/config/domain/src/units/unit_suffix.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": ["tools/lean/product/ConfigUnits.lean", "tools/lean/product/ConfigUnits/*"],
+  "axioms_file": "product/ConfigUnits/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/config/domain",
+    "start_from": "crate::units::memory_size::MemorySize::to_bytes_u64,crate::units::duration_unit::DurationUnit::nanos_per_unit,crate::units::memory_unit::MemoryUnit::bytes_per_unit,crate::units::unit_suffix::UnitSuffix::has_ascii_uppercase,crate::units::unit_suffix::UnitSuffix::lookup_duration,crate::units::unit_suffix::UnitSuffix::lookup_memory,crate::units::decimal_quantity::DecimalQuantity::to_scaled_u128,crate::units::decimal_quantity::DecimalQuantity::to_unsigned_duration_nanos",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "ConfigUnits.llbc",
+    "aeneas_flags": ["-loops-to-rec", "-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/product/ConfigUnits/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/product/ConfigUnits/Funs.lean"}
+    ]
+  }
+}

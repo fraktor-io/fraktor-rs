@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: config_units
+domain_code: CUNT
+upstream:
+  name: lightbend-config
+  tag: v1.4.9
+  license: Apache-2.0
+scenarios:
+  SCN-CUNT-001:
+    quint_excluded_reason: pure function; covered by Lean target ConfigUnits and conformance tests
+    rust_tests: [crates/config/kernel/tests/config_units_test.rs::config_getting_durations_and_sizes]
+    lean_theorems: [fraktor_config_domain.duration_lookup_documented, fraktor_config_domain.memory_lookup_documented, fraktor_config_domain.zero_is_zero]
+    upstream_sources: [HOCON.md#units-format@v1.4.9, ConfigTest.scala::test01Getting@v1.4.9]
+  SCN-CUNT-002:
+    quint_excluded_reason: pure function; covered by Lean target ConfigUnits and conformance tests
+    rust_tests: [crates/config/domain/tests/config_units_test.rs::all_documented_duration_spellings_resolve_to_exact_nanoseconds, crates/config/domain/tests/config_units_test.rs::decimal_quantity_converts_with_exact_truncation_and_overflow_checks, crates/config/kernel/tests/config_units_test.rs::parse_duration, crates/config/kernel/tests/config_units_test.rs::parse_one_day_as_milliseconds]
+    lean_theorems: [fraktor_config_domain.duration_lookup_documented, fraktor_config_domain.integer_converts_exactly, fraktor_config_domain.fraction_truncates_toward_zero, fraktor_config_domain.fraction_within_one_unit]
+    upstream_sources: [HOCON.md#duration-format@v1.4.9, UnitParserTest.scala::parseDuration@v1.4.9, UnitParserTest.scala::parseOneDayAsMilliseconds@v1.4.9]
+  SCN-CUNT-003:
+    quint_excluded_reason: pure function; covered by Lean target ConfigUnits and conformance tests
+    rust_tests: [crates/config/domain/tests/config_units_test.rs::all_documented_memory_spellings_resolve_to_exact_multipliers, crates/config/domain/tests/config_units_test.rs::memory_size_narrows_at_u64_max_boundary, crates/config/kernel/tests/config_units_test.rs::config_memory_size_equals, crates/config/kernel/tests/config_units_test.rs::config_memory_size_to_units, crates/config/kernel/tests/config_units_test.rs::config_memory_size_get_bytes, crates/config/kernel/tests/config_units_test.rs::parse_memory_size_in_bytes, crates/config/kernel/tests/config_units_test.rs::parse_huge_memory_sizes]
+    lean_theorems: [fraktor_config_domain.memory_size_narrow_iff_le_u64_max, fraktor_config_domain.memory_lookup_documented, fraktor_config_domain.kibi_is_1024, fraktor_config_domain.kilo_is_1000, fraktor_config_domain.binary_multiplier_pow_1024, fraktor_config_domain.decimal_multiplier_pow_1000]
+    upstream_sources: [HOCON.md#size-in-bytes-format@v1.4.9, ConfigMemorySizeTest.scala::testEquals@v1.4.9, ConfigMemorySizeTest.scala::testToUnits@v1.4.9, ConfigMemorySizeTest.scala::testGetBytes@v1.4.9, UnitParserTest.scala::parseMemorySizeInBytes@v1.4.9, UnitParserTest.scala::parseHugeMemorySizes@v1.4.9]
+  SCN-CUNT-004:
+    quint_excluded_reason: pure function; covered by Lean target ConfigUnits and conformance tests
+    rust_tests: [crates/config/domain/tests/config_units_test.rs::duration_rejects_uppercase_and_unknown_spellings, crates/config/kernel/tests/config_units_test.rs::parse_duration, crates/config/kernel/tests/config_units_test.rs::parse_memory_size_in_bytes, crates/config/kernel/tests/config_units_test.rs::parse_huge_memory_sizes]
+    lean_theorems: [fraktor_config_domain.duration_lookup_rejects_uppercase, fraktor_config_domain.overflow_iff_exceeds_range, fraktor_config_domain.negative_duration_rejected]
+    upstream_sources: [HOCON.md#duration-format@v1.4.9, HOCON.md#size-in-bytes-format@v1.4.9, UnitParserTest.scala::parseDuration@v1.4.9, UnitParserTest.scala::parseHugeMemorySizes@v1.4.9]

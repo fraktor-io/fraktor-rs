@@ -552,6 +552,15 @@ pub const fn fraktor_actor_typed_domain::receptionist::Membership::needs_watch(s
 pub const fn fraktor_actor_typed_domain::routing::GroupRouteeSource::select(prefer_local_routees: bool, has_local_reachable: bool, has_any_reachable: bool, allow_unreachable_fallback: bool) -> Self	typed-group-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::new() -> Self	typed-pool-router
 pub const fn fraktor_actor_typed_domain::routing::RoundRobinCursor::next_index(&self) -> usize	typed-pool-router
+pub const fn fraktor_config_domain::units::DecimalQuantity::is_negative(self) -> bool	config-units-domain
+pub const fn fraktor_config_domain::units::DecimalQuantity::new(negative: bool, mantissa: u128, scale: u8) -> Self	config-units-domain
+pub const fn fraktor_config_domain::units::DurationUnit::nanos_per_unit(self) -> u128	config-units-domain
+pub const fn fraktor_config_domain::units::MemorySize::from_bytes(bytes: u128) -> Self	config-units-domain
+pub const fn fraktor_config_domain::units::MemorySize::to_bytes(self) -> u128	config-units-domain
+pub const fn fraktor_config_domain::units::MemorySize::to_bytes_u64(self) -> Result<u64, UnitError>	config-units-domain
+pub const fn fraktor_config_domain::units::MemoryUnit::exponent(self) -> u8	config-units-domain
+pub const fn fraktor_config_domain::units::MemoryUnit::is_binary(self) -> bool	config-units-domain
+pub const fn fraktor_config_domain::units::MemoryUnit::new(binary: bool, exponent: u8) -> Result<Self, UnitError>	config-units-domain
 pub const fn fraktor_edge::EdgeConfig::client_bridge(&self) -> EdgeClientBridge	edge-bundle
 pub const fn fraktor_edge::EdgeConfig::constrained() -> Self	edge-bundle
 pub const fn fraktor_edge::EdgeConfig::gateway_proxy(&self) -> EdgeGatewayProxy	edge-bundle
@@ -2170,6 +2179,8 @@ pub enum fraktor_config_domain::merge::ValueKind	config-merge-domain
 pub enum fraktor_config_domain::text::BudgetError	config-path-domain
 pub enum fraktor_config_domain::text::CharClass	config-path-domain
 pub enum fraktor_config_domain::text::PathError	config-path-domain
+pub enum fraktor_config_domain::units::DurationUnit	config-units-domain
+pub enum fraktor_config_domain::units::UnitError	config-units-domain
 pub enum fraktor_config_kernel::ConfigError	config-kernel-json
 pub enum fraktor_config_kernel::value::ConfigValue	config-kernel-json
 pub enum fraktor_edge_domain::offline::EdgeOfflinePolicy	edge-offline-policy
@@ -4801,20 +4812,34 @@ pub fn fraktor_config_domain::text::SegmentSpan::is_empty(self) -> bool	stored-v
 pub fn fraktor_config_domain::text::SegmentSpan::len(self) -> usize	stored-value
 pub fn fraktor_config_domain::text::SegmentSpan::new(start: usize, end: usize) -> Self	data-value
 pub fn fraktor_config_domain::text::SegmentSpan::start(self) -> usize	stored-value
+pub fn fraktor_config_domain::units::DecimalQuantity::to_scaled_u128(self, multiplier: u128) -> Result<u128, UnitError>	config-units-domain
+pub fn fraktor_config_domain::units::DecimalQuantity::to_unsigned_duration_nanos(self, unit: DurationUnit) -> Result<u128, UnitError>	config-units-domain
+pub fn fraktor_config_domain::units::DurationUnit::parse(unit: &[u8]) -> Result<Self, UnitError>	config-units-domain
+pub fn fraktor_config_domain::units::MemorySize::to_unit(self, unit: MemoryUnit) -> u128	config-units-domain
+pub fn fraktor_config_domain::units::MemoryUnit::bytes_per_unit(self) -> u128	config-units-domain
+pub fn fraktor_config_domain::units::MemoryUnit::parse(unit: &[u8]) -> Result<Self, UnitError>	config-units-domain
 pub fn fraktor_config_kernel::Config::empty() -> Self	config-kernel-json
 pub fn fraktor_config_kernel::Config::entries(&self) -> Vec<(String, &ConfigValue)>	config-kernel-json
 pub fn fraktor_config_kernel::Config::from_object(root: ConfigObject) -> Self	data-value
 pub fn fraktor_config_kernel::Config::get_bool(&self, path: &str) -> Result<bool, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_bool_list(&self, path: &str) -> Result<Vec<bool>, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_bytes(&self, path: &str) -> Result<u64, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_bytes_list(&self, path: &str) -> Result<Vec<u64>, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_config(&self, path: &str) -> Result<Self, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_double(&self, path: &str) -> Result<f64, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_double_list(&self, path: &str) -> Result<Vec<f64>, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_duration(&self, path: &str) -> Result<Duration, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_duration_in(&self, path: &str, unit: DurationUnit) -> Result<u64, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_duration_list(&self, path: &str) -> Result<Vec<Duration>, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_duration_nanos(&self, path: &str) -> Result<i128, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_int(&self, path: &str) -> Result<i32, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_int_list(&self, path: &str) -> Result<Vec<i32>, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_is_null(&self, path: &str) -> Result<bool, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_list(&self, path: &str) -> Result<Vec<ConfigValue>, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_long(&self, path: &str) -> Result<i64, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_long_list(&self, path: &str) -> Result<Vec<i64>, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_memory_size(&self, path: &str) -> Result<MemorySize, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_memory_size_list(&self, path: &str) -> Result<Vec<MemorySize>, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_object(&self, path: &str) -> Result<ConfigObject, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_object_list(&self, path: &str) -> Result<Vec<ConfigObject>, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::get_string(&self, path: &str) -> Result<String, ConfigError>	config-kernel-json
@@ -8167,6 +8192,17 @@ pub fraktor_config_domain::text::CharClass::Whitespace	config-path-domain
 pub fraktor_config_domain::text::PathError::DepthExceeded	config-path-domain
 pub fraktor_config_domain::text::PathError::EmptySegment	config-path-domain
 pub fraktor_config_domain::text::PathError::UnclosedQuote	config-path-domain
+pub fraktor_config_domain::units::DurationUnit::Days	config-units-domain
+pub fraktor_config_domain::units::DurationUnit::Hours	config-units-domain
+pub fraktor_config_domain::units::DurationUnit::Microseconds	config-units-domain
+pub fraktor_config_domain::units::DurationUnit::Milliseconds	config-units-domain
+pub fraktor_config_domain::units::DurationUnit::Minutes	config-units-domain
+pub fraktor_config_domain::units::DurationUnit::Nanoseconds	config-units-domain
+pub fraktor_config_domain::units::DurationUnit::Seconds	config-units-domain
+pub fraktor_config_domain::units::UnitError::InvalidNumber	config-units-domain
+pub fraktor_config_domain::units::UnitError::NegativeValue	config-units-domain
+pub fraktor_config_domain::units::UnitError::Overflow	config-units-domain
+pub fraktor_config_domain::units::UnitError::UnknownUnit	config-units-domain
 pub fraktor_config_kernel::ConfigError::BadPath { text: String, reason: String }	config-kernel-json
 pub fraktor_config_kernel::ConfigError::BadValue { path: String, reason: String }	config-kernel-json
 pub fraktor_config_kernel::ConfigError::Missing { path: String }	config-kernel-json
@@ -9513,6 +9549,7 @@ pub mod fraktor_config_domain::concat	namespace
 pub mod fraktor_config_domain::literal	namespace
 pub mod fraktor_config_domain::merge	namespace
 pub mod fraktor_config_domain::text	namespace
+pub mod fraktor_config_domain::units	namespace
 pub mod fraktor_config_kernel::value	namespace
 pub mod fraktor_edge_domain::offline	edge-offline-policy
 pub mod fraktor_edge_domain::sequence	edge-sequence
@@ -10183,6 +10220,9 @@ pub struct fraktor_config_domain::literal::UnquotedRule	config-literal-domain
 pub struct fraktor_config_domain::text::NestingBudget	config-path-domain
 pub struct fraktor_config_domain::text::PathExpr	config-path-domain
 pub struct fraktor_config_domain::text::SegmentSpan	config-path-domain
+pub struct fraktor_config_domain::units::DecimalQuantity	config-units-domain
+pub struct fraktor_config_domain::units::MemorySize	config-units-domain
+pub struct fraktor_config_domain::units::MemoryUnit	config-units-domain
 pub struct fraktor_config_kernel::Config	config-kernel-json
 pub struct fraktor_config_kernel::value::ConfigObject	config-kernel-json
 pub struct fraktor_config_kernel::value::ConfigPath	config-kernel-json
