@@ -353,14 +353,12 @@ impl GraphStage for CollectSubstreamsSink {
   }
 }
 
-/// Real `FlowStage` materialization via `StreamMaterializer::materialize_graph` wires subscription
-/// timers into `SplitStage`, and timing out an unused substream unblocks the parent stage so the
-/// next substream is emitted and the outer stream completes cleanly.
-#[test]
-fn split_stage_flow_stage_materialization_times_out_and_unblocks_parent() {
-  let timeout = TestTime::dilated(TIMEOUT);
-  let mut system = start_pooled("SplitFlowStageTimeout");
-  let supervisor = StreamSupervisor::start(&system).expect("supervisor");
+/// Materializes `source -> splitWhen(always) -> sink`, whose substreams nobody uses.
+fn materialize_unused_split(
+  system: &ActorSystem,
+  timeout: Duration,
+) -> (StreamMaterializer, Arc<Mutex<OuterSinkState>>) {
+  let supervisor = StreamSupervisor::start(system).expect("supervisor");
   let state: Arc<Mutex<OuterSinkState>> = Arc::default();
   let attributes = Attributes::from_attribute(SubscriptionTimeoutAttribute::new(
     SubscriptionTimeoutMode::Cancel,
@@ -374,110 +372,46 @@ fn split_stage_flow_stage_materialization_times_out_and_unblocks_parent() {
   dsl.connect(split.outlet(), sink).expect("wire split->sink");
   let graph = dsl.build_closed().expect("graph");
   let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
-  let _ = materializer.materialize_graph(&graph).expect("materialize");
-
-  // Wait for the first substream to arrive without materializing it, then let it time out so the
-  // parent is unblocked and emits the second substream.
-  let deadline = Instant::now() + TestTime::dilated(WAIT);
-  while state.lock().expect("state").substreams.len() < 2 && Instant::now() < deadline {
-    system.run_until_idle();
-    thread::sleep(TestTime::dilated(Duration::from_millis(5)));
-  }
-  let (sub1, sub2) = {
-    let mut guard = state.lock().expect("state");
-    assert_eq!(guard.substreams.len(), 2, "parent must unblock after first substream times out");
-    let second = guard.substreams.pop().expect("second substream");
-    let first = guard.substreams.pop().expect("first substream");
-    (first, second)
-  };
-
-  // First substream timed out: materializing it later fails with SubscriptionTimeoutError.
-  let env = MaterializationEnv::empty();
-  let attrs = Attributes::none();
-  let (sub1_src, _) = sub1.create_logic_and_materialized_value(0, &CreateContext::new(&attrs, &env)).expect("sub1");
-  let sub1_signals: Arc<Mutex<SubSignals>> = Arc::default();
-  let mut sub1_sink = StageLogic::new(vec![0], vec![]);
-  sub1_sink.set_in_handler(0, Box::new(SubSinkProbe(sub1_signals.clone())));
-  sub1_sink.set_pre_start(|cx| cx.pull(IN).map_err(StreamError::from_protocol));
-  let mut sub1_graph =
-    GraphInterpreter::new(vec![sub1_src, sub1_sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
-  sub1_graph.init();
-  sub1_graph.execute(100);
-  let err = sub1_signals.lock().expect("sub1 signals").error.clone().expect("sub1 must fail with timeout");
-  assert!(err.downcast_ref::<SubscriptionTimeoutError>().is_some(), "expected SubscriptionTimeoutError, got {err}");
-
-  // Second substream is still live: materializing it delivers element 2 and lets the parent finish.
-  let (sub2_src, _) = sub2.create_logic_and_materialized_value(0, &CreateContext::new(&attrs, &env)).expect("sub2");
-  let sub2_signals: Arc<Mutex<SubSignals>> = Arc::default();
-  let mut sub2_sink = StageLogic::new(vec![0], vec![]);
-  sub2_sink.set_in_handler(0, Box::new(SubSinkProbe(sub2_signals.clone())));
-  sub2_sink.set_pre_start(|cx| cx.pull(IN).map_err(StreamError::from_protocol));
-  let mut sub2_graph =
-    GraphInterpreter::new(vec![sub2_src, sub2_sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
-  sub2_graph.init();
-  sub2_graph.execute(100);
-
-  let deadline = Instant::now() + TestTime::dilated(WAIT);
-  while (!state.lock().expect("state").completed || sub2_signals.lock().expect("sub2").values.is_empty())
-    && Instant::now() < deadline
-  {
-    system.run_until_idle();
-    let _ = sub2_graph.run_async_inputs(16, 100);
-    sub2_graph.execute(100);
-    thread::sleep(TestTime::dilated(Duration::from_millis(5)));
-  }
-
-  assert_eq!(sub2_signals.lock().expect("sub2").values, vec![2], "second substream must deliver element 2");
-  assert!(state.lock().expect("state").completed, "outer SplitStage must complete after second substream drains");
-  materializer.shutdown();
+  let NotUsed = materializer.materialize_graph(&graph).expect("materialize");
+  (materializer, state)
 }
 
-/// Pooled-system split-timeout check that never calls `system.run_until_idle()`, proving the real
-/// actor dispatcher threads fire the subscription timer on their own.
+/// `Split.onTimer` only times out the source of the substream (`StreamOfStreams.scala:683`): the stage
+/// emits no other substream and does not complete, although `out` still has demand. The threads of the
+/// system run the stage and its timer; the test drives nothing.
 #[test]
-fn split_timeout_fires_on_pooled_dispatcher_without_manual_pump() {
+fn an_unused_split_substream_times_out_and_the_stage_keeps_waiting_on_threads() {
   let timeout = TestTime::dilated(TIMEOUT);
-  let system = start_pooled("SplitTimeoutNoManualPump");
-  let supervisor = StreamSupervisor::start(&system).expect("supervisor");
-  let state: Arc<Mutex<OuterSinkState>> = Arc::default();
-  let attributes = Attributes::from_attribute(SubscriptionTimeoutAttribute::new(
-    SubscriptionTimeoutMode::Cancel,
-    u64::try_from(timeout.as_millis()).expect("millis"),
-  ));
-  let mut dsl = GraphDsl::new();
-  let src = dsl.add(TwoItemsSource);
-  let split = dsl.add_with_attributes(TypedFlow::new(SplitStage::<i32>::when(|_| Ok(true))), attributes);
-  let sink = dsl.add(CollectSubstreamsSink(state.clone()));
-  dsl.connect(src, split.inlet()).expect("wire src->split");
-  dsl.connect(split.outlet(), sink).expect("wire split->sink");
-  let graph = dsl.build_closed().expect("graph");
-  let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
-  let _ = materializer.materialize_graph(&graph).expect("materialize");
-
-  // Wait purely on pooled dispatcher threads — no `system.run_until_idle()` or manual execute.
+  let system = start_pooled("SplitTimeoutOnThreads");
+  let (materializer, state) = materialize_unused_split(&system, timeout);
+  let timed_out = || {
+    let state = state.lock().expect("state");
+    state.substreams.first().is_some_and(|substream| format!("{substream:?}").contains("TimedOut"))
+  };
   let deadline = Instant::now() + TestTime::dilated(WAIT);
-  while state.lock().expect("state").substreams.len() < 2 && Instant::now() < deadline {
+  while !timed_out() && Instant::now() < deadline {
     thread::sleep(TestTime::dilated(Duration::from_millis(5)));
   }
-  let sub1 = {
-    let mut guard = state.lock().expect("state");
-    assert_eq!(guard.substreams.len(), 2, "pooled dispatcher must fire split timeout without manual pump");
-    guard.substreams.remove(0)
-  };
+  assert!(timed_out(), "the timer of the split must fire on the threads of the system");
 
+  thread::sleep(timeout);
+  let sub = {
+    let mut state = state.lock().expect("state");
+    assert_eq!(state.substreams.len(), 1, "a timeout does not free the stage for the next substream");
+    assert!(!state.completed, "a timeout does not end the stage");
+    state.substreams.remove(0)
+  };
   let env = MaterializationEnv::empty();
   let attrs = Attributes::none();
-  let (sub1_src, _) = sub1.create_logic_and_materialized_value(0, &CreateContext::new(&attrs, &env)).expect("sub1");
-  let sub1_signals: Arc<Mutex<SubSignals>> = Arc::default();
-  let mut sub1_sink = StageLogic::new(vec![0], vec![]);
-  sub1_sink.set_in_handler(0, Box::new(SubSinkProbe(sub1_signals.clone())));
-  sub1_sink.set_pre_start(|cx| cx.pull(IN).map_err(StreamError::from_protocol));
-  let mut sub1_graph =
-    GraphInterpreter::new(vec![sub1_src, sub1_sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
-  sub1_graph.init();
-  sub1_graph.execute(100);
-  let err = sub1_signals.lock().expect("sub1 signals").error.clone().expect("sub1 must fail with timeout");
+  let (sub_src, _) = sub.create_logic_and_materialized_value(0, &CreateContext::new(&attrs, &env)).expect("sub");
+  let signals: Arc<Mutex<SubSignals>> = Arc::default();
+  let mut sub_sink = StageLogic::new(vec![0], vec![]);
+  sub_sink.set_in_handler(0, Box::new(SubSinkProbe(signals.clone())));
+  sub_sink.set_pre_start(|cx| cx.pull(IN).map_err(StreamError::from_protocol));
+  let mut sub_graph = GraphInterpreter::new(vec![sub_src, sub_sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
+  sub_graph.init();
+  sub_graph.execute(100);
+  let err = signals.lock().expect("signals").error.clone().expect("a late materialization fails");
   assert!(err.downcast_ref::<SubscriptionTimeoutError>().is_some(), "expected SubscriptionTimeoutError, got {err}");
   materializer.shutdown();
-  drop(system);
 }

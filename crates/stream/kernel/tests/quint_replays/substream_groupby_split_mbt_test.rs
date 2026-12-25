@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/substream_groupby_split.qnt` over `GroupByStage` and `SplitStage`.
+//! Replays `specs/interface/substream_groupby_split_contract.qnt` over `GroupByStage` and `SplitStage`.
 
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 
@@ -97,8 +97,9 @@ fn substream_groupby_split_replays_all_runs() {
     ("waitingSubstreamDoesNotKeepAnAbandonedStageTest", 7),
     ("finishedStreamClosesEachSubstreamTest", 6),
     ("cancelDropsTheHeldElementTest", 5),
-    ("splitWhenSubstreamTimeoutTest", 4),
-    ("splitAfterSubstreamTimeoutTest", 4),
+    ("splitWhenSubstreamTimeoutTest", 7),
+    ("splitAfterSubstreamTimeoutTest", 5),
+    ("splitFailsAfterTheTimeoutTest", 5),
     ("doublePullTest", 7),
     ("elementReachesItsSubstreamTest", 7),
   ];
@@ -128,16 +129,16 @@ fn substream_groupby_split_rejects_broken_traces() {
       violates: ("onlyAnUnusedHandleHasATimer", "openSubstream"),
       diverges: "splitOpenAndPullTest step 2 OpenSubstream.booked: expected 0, got 1",
     },
-    // SplitStage::on_timer only closed the outlet without clearing keepGoing or completing/pulling.
+    // The timeout frees the stage for the next substream. Pekko only times out the source.
     Mutant {
-      name: "BugSplitTimeoutLeavesParentBlocked",
-      run: "splitTimeoutAfterUpstreamFinishWitnessTest",
+      name: "BugSplitTimeoutReleasesTheStage",
+      run: "splitTimeoutWitnessTest",
       edits: &[(
-        "      val cleared = { ...withSlot(rest, i, SUB_CLOSED), keepGoing: false }\n      if (cleared.upstreamClosed or cleared.downstreamClosed) completed(cleared)\n      else if (cleared.outPulled) { ...cleared, parentInPulled: true }\n      else cleared",
-        "      withSlot(rest, i, SUB_CLOSED)",
+        "if (g.opMode != 0) withSlot(rest, i, SUB_TIMED_OUT)",
+        "if (g.opMode != 0) { ...withSlot(rest, i, SUB_CLOSED), keepGoing: false }",
       )],
-      violates: ("splitDoesNotStallAfterClose", "subscriptionTimeout"),
-      diverges: "splitTimeoutAfterUpstreamFinishWitnessTest step 4 SubscriptionTimeout.downstreamClosed: expected false, got true",
+      violates: ("splitTimeoutKeepsTheStage", "subscriptionTimeout"),
+      diverges: "splitTimeoutWitnessTest step 3 SubscriptionTimeout.keepGoing: expected false, got true",
     },
     Mutant {
       name: "BugTimerSurvivesThePull",

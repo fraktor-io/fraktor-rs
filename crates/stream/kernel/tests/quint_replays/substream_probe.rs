@@ -133,6 +133,7 @@ impl Slot {
   fn state(&self) -> usize {
     match self {
       | Self::Closed => 0,
+      | Self::Open(open) if open.handle.has_timed_out() => 3,
       | Self::Open(open) if open.handle.is_closed() => 0,
       | Self::Open(open) if open.delivered => 2,
       | Self::Waiting(_) | Self::Open(_) => 1,
@@ -441,6 +442,7 @@ impl SubstreamProbe {
     // A substream that waits for demand has no consumer that could see its end.
     let state = |slot: &Slot| match slot {
       | Slot::Waiting(_) if stage.is_finalized() => 0,
+      | Slot::Open(open) if stage.is_finalized() && open.handle.has_timed_out() => 0,
       | slot => slot.state(),
     };
     Observation {

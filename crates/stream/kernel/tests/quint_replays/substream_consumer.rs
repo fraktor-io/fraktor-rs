@@ -137,6 +137,13 @@ impl Consumer {
   }
 }
 
+impl Consumer {
+  /// Whether the source timed out before anybody materialized it, which its `Debug` text shows.
+  pub(crate) fn has_timed_out(&self) -> bool {
+    format!("{:?}", self.0.source).contains("TimedOut")
+  }
+}
+
 impl Source {
   fn ask(&self, op: impl FnOnce(&mut StageContext<'_>)) {
     self.running.lock().expect("island").get_or_insert_with(|| Island::start(&self.source)).ask(op);
