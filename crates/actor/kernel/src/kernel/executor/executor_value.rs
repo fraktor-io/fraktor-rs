@@ -4258,16 +4258,24 @@ impl SharedTables {
     struct FinishTerminateCleanup<'a> {
       tables: &'a SharedTables,
       target: ActorRef,
+      parent: Option<ActorRef>,
       mailbox: &'a Mailbox<ActorCell>,
+      parent_notified: bool,
     }
 
     impl Drop for FinishTerminateCleanup<'_> {
       fn drop(&mut self) {
-        self.tables.finish_terminate_cleanup(&self.target, self.mailbox);
+        self.tables.finish_terminate_cleanup(&self.target, self.parent.as_ref(), self.mailbox, self.parent_notified);
       }
     }
 
-    let cleanup = FinishTerminateCleanup { tables: self, target: target.clone(), mailbox };
+    let mut cleanup = FinishTerminateCleanup {
+      tables: self,
+      target: target.clone(),
+      parent: parent.clone(),
+      mailbox,
+      parent_notified: false,
+    };
     self.run_post_stop(cell, sender);
     run_step(&mut || {
       target.clear_routed_routees();
@@ -4278,8 +4286,13 @@ impl SharedTables {
     });
     let mut parent_notified_via_dwn = false;
     run_step(&mut || {
-      parent_notified_via_dwn =
-        self.finish_terminate_notify_parent(cell, &target, parent.as_ref(), under_user_guardian);
+      parent_notified_via_dwn = self.finish_terminate_notify_parent(
+        cell,
+        &target,
+        parent.as_ref(),
+        under_user_guardian,
+        &mut cleanup.parent_notified,
+      );
     });
     run_step(&mut || {
       self.tell_watchers_we_died(cell, parent_notified_via_dwn, under_user_guardian);
@@ -4314,15 +4327,49 @@ impl SharedTables {
 
   /// Closes the mailbox if it is still open (for example when unwinding out of
   /// `post_stop` on a catcherless boundary before `queued_to_dead_letters`),
-  /// removes the terminated actor from shared tables, and advances guardian
-  /// stop progress once all `finish_terminate` steps complete or unwind.
-  fn finish_terminate_cleanup(&self, target: &ActorRef, mailbox: &Mailbox<ActorCell>) {
+  /// detaches the terminated actor from its parent if notification did not run,
+  /// finalizes its per-actor node, and advances guardian stop progress once all
+  /// `finish_terminate` steps complete or unwind.
+  fn finish_terminate_cleanup(
+    &self,
+    target: &ActorRef,
+    parent: Option<&ActorRef>,
+    mailbox: &Mailbox<ActorCell>,
+    parent_notified: bool,
+  ) {
     if !mailbox.is_closed() {
       let drain = mailbox.close();
       let runs = self.manual.take_runs_of(mailbox);
       drop(runs);
       drop(drain);
       Self::wake_teammate(mailbox);
+    }
+    target.clear_routed_routees();
+    if !parent_notified {
+      match parent {
+        | Some(parent) if self.has_entry(parent) => {
+          self.send_system_message(
+            parent,
+            SystemMessage::DeathWatchNotification {
+              actor: target.clone(),
+              existence_confirmed: true,
+              address_terminated: false,
+            },
+          );
+        },
+        | Some(parent) => self.child_ended_under(parent, target),
+        | None => self.child_ended_under(self.user_guardian(), target),
+      }
+      if target.actor_node().is_some_and(|node| node.is_dead_letter_listener()) {
+        let cleared_listener = self.inner.with(|s| {
+          if s.dead_letter_listener.as_ref() == Some(target) {
+            s.dead_letter_listener.take()
+          } else {
+            None
+          }
+        });
+        drop(cleared_listener);
+      }
     }
     self.finalize_actor_node(target);
     // A provided guardian is watched by `/system` in the original, which
@@ -4343,6 +4390,7 @@ impl SharedTables {
     target: &ActorRef,
     parent: Option<&ActorRef>,
     under_user_guardian: bool,
+    parent_notified: &mut bool,
   ) -> bool {
     let parent_notified_via_dwn = match parent {
       | Some(parent) => {
@@ -4366,6 +4414,7 @@ impl SharedTables {
         false
       },
     };
+    *parent_notified = true;
     if target.actor_node().is_some_and(|node| node.is_dead_letter_listener()) {
       let cleared_listener = self.inner.with(|s| {
         if s.dead_letter_listener.as_ref() == Some(target) {
