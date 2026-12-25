@@ -17,6 +17,7 @@
 //! Control messages for [`ActorGraphInterpreter`](super::ActorGraphInterpreter)
 //! (`ActorGraphInterpreter.scala:61-152,980-1055`).
 
+use alloc::boxed::Box;
 use core::fmt;
 
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetterSuppression;
@@ -32,7 +33,7 @@ pub(crate) enum ActorGraphInterpreterCommand {
   /// `RequestMore`, `Cancel`) delivered via the actor mailbox (`ActorGraphInterpreter.BoundaryEvent`).
   BoundaryEvent(SendBox<BoundaryEnvelope>),
   /// Registers a subfused [`GraphInterpreterShell`] on this island actor (`registerShell`).
-  RegisterShell(SendBox<GraphInterpreterShell>),
+  RegisterShell(SendBox<Box<GraphInterpreterShell>>),
   /// A scheduled stage timer deadline arrived; fire due timers and re-arm the next deadline.
   TimerTick,
   /// A stage scheduled a timer; synchronize the actor's scheduler timer with the earliest deadline.

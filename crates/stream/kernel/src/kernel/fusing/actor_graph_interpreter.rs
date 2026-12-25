@@ -26,7 +26,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_actor_port::execution_host;
-use fraktor_stream_kernel_domain::interpreter::DriverResumeDecision;
+use fraktor_stream_kernel_domain::interpreter::{DriverResumeDecision, ShellEventBudget};
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::{ActorGraphInterpreterCommand, BoundaryEnvelope, GraphInterpreterShell, ShortCircuitEvent};
@@ -99,7 +99,8 @@ impl fmt::Debug for ActorGraphInterpreter {
 
 impl ActorGraphInterpreter {
   /// Starts an island actor on `dispatcher` with `sync_processing_limit` (clamped to `>= 1` so
-  /// the actor can always make progress on `Resume`) and an initial shell.
+  /// the actor can always make progress on `Resume`) and an initial shell, which `pre_start`
+  /// initializes (`ActorGraphInterpreter.scala:1003-1010`).
   #[must_use]
   pub fn new(dispatcher: impl Into<String>, sync_processing_limit: u32, initial_shell: GraphInterpreterShell) -> Self {
     Self::build(dispatcher, sync_processing_limit, initial_shell, None)
@@ -138,7 +139,8 @@ impl ActorGraphInterpreter {
         let host = host_slot.with(|slot| slot.clone());
         match host {
           | Some(self_ref) if !is_same_actor_turn(&active_ctx) => {
-            self_ref.tell(ActorGraphInterpreterCommand::RegisterShell(SendBox::new(shell)), self_ref.no_sender());
+            let command = ActorGraphInterpreterCommand::RegisterShell(SendBox::new(Box::new(shell)));
+            self_ref.tell(command, self_ref.no_sender());
             self_ref
           },
           | Some(self_ref) => {
@@ -157,7 +159,6 @@ impl ActorGraphInterpreter {
     if let Some(sub_mat) = sub_fusing_materializer.clone() {
       initial_shell.set_sub_fusing_materializer(sub_mat);
     }
-    initial_shell.init();
     Self {
       dispatcher: dispatcher.into(),
       sync_processing_limit: effective_limit,
@@ -279,6 +280,7 @@ impl ActorGraphInterpreter {
     let mut shell = self.active_shells.remove(pos);
     shell.clear_wakers();
     shell.complete();
+    self.absorb_shared_new_shells();
     if self.active_shells.is_empty() && self.new_shells.is_empty() {
       self.actor_stopped = true;
     }
@@ -309,18 +311,18 @@ impl ActorGraphInterpreter {
       let err = StreamError::from_error(AbruptTerminationError::new(
         "ActorGraphInterpreter stopped abruptly while shells were still active",
       ));
-      for mut shell in self.active_shells.drain(..) {
-        shell.clear_wakers();
-        shell.try_abort(err.clone());
-        aborted.push(shell);
-      }
-      for mut shell in self.new_shells.drain(..) {
+      for mut shell in self.active_shells.drain(..).chain(self.new_shells.drain(..)) {
+        // A shell that never started is started first, so that its stages stop in order (`:1077-1080`).
+        shell.init();
         shell.clear_wakers();
         shell.try_abort(err.clone());
         aborted.push(shell);
       }
       self.aborted_shells = aborted.len();
     }
+    // What a shell registered while it stopped never starts.
+    let late = self.shared_new_shells.with(mem::take);
+    drop(late);
     self.short_circuit_buffer.with(VecDeque::clear);
     self.resume_pending = false;
     self.resume_fire_timers = true;
@@ -407,8 +409,11 @@ impl ActorGraphInterpreter {
       if !shell.has_interpreter() || shell.is_interpreter_done() {
         shell.clear_wakers();
         shell.complete();
-        if self.active_shells.is_empty() && self.new_shells.is_empty() {
-          self.actor_stopped = true;
+        // The shell may have registered shells of its own before it ended: with no other shell
+        // active, start those instead of stopping (`ActorGraphInterpreter.scala:990-1001`).
+        self.absorb_shared_new_shells();
+        if self.active_shells.is_empty() {
+          continue;
         }
         return;
       }
@@ -440,6 +445,7 @@ impl ActorGraphInterpreter {
     let Some(pos) = self.active_shells.iter().position(|s| s.id() == shell_id) else {
       return;
     };
+    self.take_queued_resume(shell_id);
     let (spent, needs_short_circuit) =
       self.active_shells[pos].process_boundary_event(stage_id, action, self.current_limit as usize);
     let spent_u32 = u32::try_from(spent).unwrap_or(u32::MAX);
@@ -451,13 +457,24 @@ impl ActorGraphInterpreter {
     }
   }
 
+  /// Removes the queued `ResumeShell` of a shell that is about to run: the run queues a new one if
+  /// work is left. With no quota left the shell does not run, and its place in the queue stays.
+  fn take_queued_resume(&self, shell_id: u64) {
+    if self.current_limit > 0 {
+      self
+        .short_circuit_buffer
+        .with(|buf| buf.retain(|event| !matches!(event, ShortCircuitEvent::ResumeShell(id) if *id == shell_id)));
+    }
+  }
+
   fn drive_single_shell(&mut self, shell_id: u64, fire_timers: bool) {
-    if self.actor_stopped || self.current_limit == 0 {
+    if self.actor_stopped {
       return;
     }
     let Some(pos) = self.active_shells.iter().position(|s| s.id() == shell_id) else {
       return;
     };
+    self.take_queued_resume(shell_id);
     let (spent, needs_short_circuit) = self.active_shells[pos].drive_step(self.current_limit as usize, fire_timers);
     let spent_u32 = u32::try_from(spent).unwrap_or(u32::MAX);
     self.current_limit = self.current_limit.saturating_sub(spent_u32);
@@ -484,47 +501,18 @@ impl ActorGraphInterpreter {
     self.update_resume_pending();
   }
 
-  fn drive_active_shells(&mut self, mut fire_timers: bool) {
-    if self.actor_stopped {
-      return;
-    }
-    while self.current_limit > 0 {
-      let mut progressed = false;
-      let mut short_circuit_resumes = Vec::new();
-      for shell in &mut self.active_shells {
-        if self.current_limit == 0 {
-          break;
-        }
-        let (spent, needs_short_circuit) = shell.drive_step(self.current_limit as usize, fire_timers);
-        let spent_u32 = u32::try_from(spent).unwrap_or(u32::MAX);
-        self.current_limit = self.current_limit.saturating_sub(spent_u32);
-        progressed |= spent > 0;
-        if needs_short_circuit {
-          short_circuit_resumes.push(shell.id());
-        }
-      }
-      if !short_circuit_resumes.is_empty() {
-        self.short_circuit_buffer.with(|buf| {
-          for id in short_circuit_resumes {
-            buf.push_back(ShortCircuitEvent::ResumeShell(id));
-          }
-        });
-      }
-      fire_timers = false;
-      let done: Vec<u64> =
-        self.active_shells.iter().filter(|s| s.is_interpreter_done()).map(GraphInterpreterShell::id).collect();
-      for id in done {
-        self.complete_shell(id);
-      }
-      if self.actor_stopped || !progressed {
-        break;
-      }
+  /// Runs one batch of every active shell. A shell with work left queues its `ResumeShell` behind
+  /// the short-circuit backlog, so no shell takes a second batch before the others had one.
+  fn drive_active_shells(&mut self, fire_timers: bool) {
+    let shell_ids: Vec<u64> = self.active_shells.iter().map(GraphInterpreterShell::id).collect();
+    for shell_id in shell_ids {
+      self.drive_single_shell(shell_id, fire_timers);
     }
     self.update_resume_pending();
   }
 
   fn update_resume_pending(&mut self) {
-    let has_pending_work = self.current_limit == 0
+    let has_pending_work = ShellEventBudget::should_yield_turn(self.current_limit)
       && (!self.short_circuit_buffer.with(|buf| buf.is_empty())
         || self.active_shells.iter().any(GraphInterpreterShell::has_pending_work));
     self.resume_pending =
@@ -640,9 +628,9 @@ impl Actor for ActorGraphInterpreter {
         self.finalize_turn(context, was_resume_pending);
       },
       | ActorGraphInterpreterCommand::BoundaryEvent(boxed) => {
-        if !self.resume_pending {
-          self.current_limit = self.sync_processing_limit;
-        }
+        // Every message gets the full limit, also while a `Resume` is in flight
+        // (`ActorGraphInterpreter.scala:1047-1050`).
+        self.current_limit = self.sync_processing_limit;
         if let Some(envelope) = boxed.take() {
           self.process_boundary_envelope(envelope, context);
           self.short_circuit_batch(context);
@@ -650,11 +638,9 @@ impl Actor for ActorGraphInterpreter {
         self.finalize_turn(context, was_resume_pending);
       },
       | ActorGraphInterpreterCommand::RegisterShell(boxed) => {
-        if !self.resume_pending {
-          self.current_limit = self.sync_processing_limit;
-        }
+        self.current_limit = self.sync_processing_limit;
         if let Some(shell) = boxed.take() {
-          self.register_shell(shell);
+          self.register_shell(*shell);
           self.short_circuit_batch(context);
         }
         self.finalize_turn(context, was_resume_pending);

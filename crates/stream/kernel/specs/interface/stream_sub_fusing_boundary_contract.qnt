@@ -1,318 +1,289 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
-// Clean-room Quint specification of Stream Wave 2:
-// SubFusingActorMaterializer, RegisterShell, shortCircuitBuffer, sender-side
-// OnNextBatch / BoundaryEvent mailbox protocol (flushOutputs), two-tier
-// shellEventLimit (InputBuffer.max * 16) vs SyncProcessingLimit, and same-actor
-// AsyncCallback short-circuiting.
+// Clean-room Quint specification of what a hosted island shows from outside: the two-tier event
+// limit, Resume, same-actor callbacks, sub-fused shells, and the batches of an async boundary.
 //
 // Apache Pekko v2.0.0 sources:
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/ActorMaterializerImpl.scala:102-171
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:855-859
-//   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:59-148,153-325,426-607,695-701,718-722,839-849,878-885,950-1055
-//   - stream/src/main/resources/reference.conf:63,86
+//   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/ActorGraphInterpreter.scala:59-148,426-607,695-701,718-722,839-885,950-1055
 //
 // Model bounds:
-//   - ACTOR_LIMIT = 4 (SyncProcessingLimit), SHELL_LIMIT = 2 (scaled shellEventLimit)
-//   - MAX_BATCH = 2 (scaled MaxBatchSize = 1024)
-//   - activeShells, newShells in 0..2; batchBuffered in 0..2
+//   - ACTOR_LIMIT = 24 (SyncProcessingLimit) and SHELL_LIMIT = 16 (InputBuffer.max 1 * 16)
+//   - two shells of one actor with WORK = 20 callbacks each; at most two batches in flight
 module stream_sub_fusing_boundary_contract {
-  pure val ACTOR_LIMIT = 4
-  pure val SHELL_LIMIT = 2
-  pure val MAX_BATCH = 2
+  pure val ACTOR_LIMIT = 24
+  pure val SHELL_LIMIT = 16
+  pure val WORK = 20
 
-  var actorStopped: bool
-  var activeShells: int
-  var newShells: int
-  var shortCircuitLen: int
-  var actorQuota: int
+  // The last working turn: the callbacks it ran, and how many of them the first shell ran before
+  // the second shell got its share.
+  var ranThisTurn: int
+  var firstBatch: int
   var resumePending: bool
-  var batchBuffered: int
-  var singleFlushes: int
-  var batchFlushes: int
+  var pendingA: int
+  var pendingB: int
+  // The turns that a callback and the callback it sends from inside the actor take together.
+  var insideTurns: int
+  // The shells that started of a root, its sub-fused shell, and the shell which that one fused.
+  var nestedStarted: int
+  // A boundary with a wide limit. `oldest` and `newest` are the batches in the sink's mailbox.
+  var sent: int
+  var delivered: int
+  var oldest: int
+  var newest: int
   var boundaryCancelled: bool
-  var upstreamCompleted: bool
-  var sameActorShortCircuits: int
-  var crossActorSends: int
+  // A boundary whose islands have SyncProcessingLimit 1.
+  var lowSent: int
+  var lowDelivered: int
 
   pure def minInt(a: int, b: int): int = if (a < b) a else b
 
   action init: bool = all {
-    actorStopped' = false,
-    activeShells' = 1,
-    newShells' = 0,
-    shortCircuitLen' = 0,
-    actorQuota' = ACTOR_LIMIT,
+    ranThisTurn' = 0,
+    firstBatch' = 0,
     resumePending' = false,
-    batchBuffered' = 0,
-    singleFlushes' = 0,
-    batchFlushes' = 0,
+    pendingA' = 0,
+    pendingB' = 0,
+    insideTurns' = 0,
+    nestedStarted' = 0,
+    sent' = 0,
+    delivered' = 0,
+    oldest' = 0,
+    newest' = 0,
     boundaryCancelled' = false,
-    upstreamCompleted' = false,
-    sameActorShortCircuits' = 0,
-    crossActorSends' = 0,
+    lowSent' = 0,
+    lowDelivered' = 0,
   }
 
-  // ActorGraphInterpreter.scala:980-984 — registerShell pushes to newShells and enqueues Resume.
-  action registerSubShell: bool = all {
-    not(actorStopped),
-    activeShells + newShells < 2,
-    newShells' = newShells + 1,
-    shortCircuitLen' = shortCircuitLen + 1,
-    actorStopped' = actorStopped,
-    activeShells' = activeShells,
-    actorQuota' = actorQuota,
+  action keepShells: bool = all {
+    ranThisTurn' = ranThisTurn,
+    firstBatch' = firstBatch,
     resumePending' = resumePending,
-    batchBuffered' = batchBuffered,
-    singleFlushes' = singleFlushes,
-    batchFlushes' = batchFlushes,
-    boundaryCancelled' = boundaryCancelled,
-    upstreamCompleted' = upstreamCompleted,
-    sameActorShortCircuits' = sameActorShortCircuits,
-    crossActorSends' = crossActorSends,
+    pendingA' = pendingA,
+    pendingB' = pendingB,
+    insideTurns' = insideTurns,
   }
 
-  // ActorGraphInterpreter.scala:990-1001 — finishShellRegistration moves one shell to activeShells.
-  action finishShellReg: bool = all {
-    not(actorStopped),
-    newShells > 0,
-    shortCircuitLen > 0,
-    actorQuota > 0,
-    newShells' = newShells - 1,
-    activeShells' = activeShells + 1,
-    shortCircuitLen' = shortCircuitLen - 1,
-    actorStopped' = actorStopped,
-    actorQuota' = actorQuota,
-    resumePending' = resumePending,
-    batchBuffered' = batchBuffered,
-    singleFlushes' = singleFlushes,
-    batchFlushes' = batchFlushes,
+  action keepBoundary: bool = all {
+    sent' = sent,
+    delivered' = delivered,
+    oldest' = oldest,
+    newest' = newest,
     boundaryCancelled' = boundaryCancelled,
-    upstreamCompleted' = upstreamCompleted,
-    sameActorShortCircuits' = sameActorShortCircuits,
-    crossActorSends' = crossActorSends,
   }
 
-  // ActorGraphInterpreter.scala:839-861 — runBatch enforces min(actorQuota, SHELL_LIMIT).
-  // If remaining quota > 0 and work remains, short-circuits ResumeShell; if 0, arms Resume.
-  action runTwoTierBatch: bool = all {
-    not(actorStopped),
-    activeShells > 0,
-    actorQuota > 0,
-    val step = minInt(actorQuota, SHELL_LIMIT)
-    val nextQuota = actorQuota - step
+  action keepLowLimit: bool = all {
+    lowSent' = lowSent,
+    lowDelivered' = lowDelivered,
+  }
+
+  // ActorGraphInterpreter.scala:839-862,1012-1025 — a batch runs min(actor quota, shell limit)
+  // events, and what is left waits behind the other shell. With no quota left the actor yields.
+  action offerWork: bool = all {
+    pendingA == 0,
+    pendingB == 0,
+    val firstA = minInt(minInt(ACTOR_LIMIT, WORK), SHELL_LIMIT)
+    val firstB = minInt(minInt(ACTOR_LIMIT - firstA, WORK), SHELL_LIMIT)
     all {
-      actorQuota' = nextQuota,
-      shortCircuitLen' = if (nextQuota > 0) shortCircuitLen + 1 else shortCircuitLen,
-      resumePending' = if (nextQuota == 0) true else resumePending,
-      actorStopped' = actorStopped,
-      activeShells' = activeShells,
-      newShells' = newShells,
-      batchBuffered' = batchBuffered,
-      singleFlushes' = singleFlushes,
-      batchFlushes' = batchFlushes,
-      boundaryCancelled' = boundaryCancelled,
-      upstreamCompleted' = upstreamCompleted,
-      sameActorShortCircuits' = sameActorShortCircuits,
-      crossActorSends' = crossActorSends,
-    }
-  }
-
-  // ActorGraphInterpreter.scala:1052-1054 — Resume restores actorQuota to ACTOR_LIMIT.
-  action handleResume: bool = all {
-    not(actorStopped),
-    resumePending,
-    actorQuota' = ACTOR_LIMIT,
-    resumePending' = false,
-    actorStopped' = actorStopped,
-    activeShells' = activeShells,
-    newShells' = newShells,
-    shortCircuitLen' = shortCircuitLen,
-    batchBuffered' = batchBuffered,
-    singleFlushes' = singleFlushes,
-    batchFlushes' = batchFlushes,
-    boundaryCancelled' = boundaryCancelled,
-    upstreamCompleted' = upstreamCompleted,
-    sameActorShortCircuits' = sameActorShortCircuits,
-    crossActorSends' = crossActorSends,
-  }
-
-  // ActorGraphInterpreter.scala:467-489 — enqueueBatchElement flushes full batch before enqueue.
-  action enqueueOutputElement: bool = all {
-    not(actorStopped),
-    not(boundaryCancelled),
-    not(upstreamCompleted),
-    if (batchBuffered >= MAX_BATCH) all {
-      batchFlushes' = batchFlushes + 1,
-      batchBuffered' = 1,
-    } else all {
-      batchFlushes' = batchFlushes,
-      batchBuffered' = batchBuffered + 1,
+      ranThisTurn' = firstA + firstB,
+      firstBatch' = firstA,
+      pendingA' = WORK - firstA,
+      pendingB' = WORK - firstB,
+      resumePending' = (firstA + firstB == ACTOR_LIMIT),
     },
-    singleFlushes' = singleFlushes,
-    actorStopped' = actorStopped,
-    activeShells' = activeShells,
-    newShells' = newShells,
-    shortCircuitLen' = shortCircuitLen,
-    actorQuota' = actorQuota,
-    resumePending' = resumePending,
-    boundaryCancelled' = boundaryCancelled,
-    upstreamCompleted' = upstreamCompleted,
-    sameActorShortCircuits' = sameActorShortCircuits,
-    crossActorSends' = crossActorSends,
+    insideTurns' = insideTurns,
+    nestedStarted' = nestedStarted,
+    keepBoundary,
+    keepLowLimit,
   }
 
-  // ActorGraphInterpreter.scala:491-508,878-885 — flushOutputs emits OnNext (1) or OnNextBatch (>=2).
-  action flushOutputs: bool = all {
-    not(actorStopped),
-    batchBuffered > 0,
-    singleFlushes' = if (batchBuffered == 1) singleFlushes + 1 else singleFlushes,
-    batchFlushes' = if (batchBuffered >= 2) batchFlushes + 1 else batchFlushes,
-    batchBuffered' = 0,
-    actorStopped' = actorStopped,
-    activeShells' = activeShells,
-    newShells' = newShells,
-    shortCircuitLen' = shortCircuitLen,
-    actorQuota' = actorQuota,
-    resumePending' = resumePending,
-    boundaryCancelled' = boundaryCancelled,
-    upstreamCompleted' = upstreamCompleted,
-    sameActorShortCircuits' = sameActorShortCircuits,
-    crossActorSends' = crossActorSends,
-  }
-
-  // ActorGraphInterpreter.scala:570-577 — Cancel clears unsent batch without flushing.
-  action cancelOutputBoundary: bool = all {
-    not(actorStopped),
-    not(boundaryCancelled),
-    boundaryCancelled' = true,
-    batchBuffered' = 0,
-    singleFlushes' = singleFlushes,
-    batchFlushes' = batchFlushes,
-    actorStopped' = actorStopped,
-    activeShells' = activeShells,
-    newShells' = newShells,
-    shortCircuitLen' = shortCircuitLen,
-    actorQuota' = actorQuota,
-    resumePending' = resumePending,
-    upstreamCompleted' = upstreamCompleted,
-    sameActorShortCircuits' = sameActorShortCircuits,
-    crossActorSends' = crossActorSends,
-  }
-
-  // ActorGraphInterpreter.scala:695-701 — same-actor AsyncCallback short-circuits without mailbox send.
-  action sameActorAsyncCallback: bool = all {
-    not(actorStopped),
-    sameActorShortCircuits < 2,
-    sameActorShortCircuits' = sameActorShortCircuits + 1,
-    shortCircuitLen' = shortCircuitLen + 1,
-    crossActorSends' = crossActorSends,
-    actorStopped' = actorStopped,
-    activeShells' = activeShells,
-    newShells' = newShells,
-    actorQuota' = actorQuota,
-    resumePending' = resumePending,
-    batchBuffered' = batchBuffered,
-    singleFlushes' = singleFlushes,
-    batchFlushes' = batchFlushes,
-    boundaryCancelled' = boundaryCancelled,
-    upstreamCompleted' = upstreamCompleted,
-  }
-
-  // ActorGraphInterpreter.scala:695-701 — cross-actor AsyncCallback sends via actor mailbox.
-  action crossActorAsyncCallback: bool = all {
-    not(actorStopped),
-    crossActorSends < 2,
-    crossActorSends' = crossActorSends + 1,
-    sameActorShortCircuits' = sameActorShortCircuits,
-    shortCircuitLen' = shortCircuitLen,
-    actorStopped' = actorStopped,
-    activeShells' = activeShells,
-    newShells' = newShells,
-    actorQuota' = actorQuota,
-    resumePending' = resumePending,
-    batchBuffered' = batchBuffered,
-    singleFlushes' = singleFlushes,
-    batchFlushes' = batchFlushes,
-    boundaryCancelled' = boundaryCancelled,
-    upstreamCompleted' = upstreamCompleted,
-  }
-
-  // ActorGraphInterpreter.scala:1036-1039 — complete one active shell; actor stops iff both empty.
-  action completeShell: bool = all {
-    not(actorStopped),
-    activeShells > 0,
-    val nextActive = activeShells - 1
-    val stopped = nextActive == 0 and newShells == 0
+  // ActorGraphInterpreter.scala:1052-1054 — Resume gives the full quota again.
+  action handleResume: bool = all {
+    resumePending,
+    val firstA = minInt(minInt(ACTOR_LIMIT, pendingA), SHELL_LIMIT)
+    val firstB = minInt(minInt(ACTOR_LIMIT - firstA, pendingB), SHELL_LIMIT)
     all {
-      activeShells' = nextActive,
-      actorStopped' = stopped,
-      resumePending' = if (stopped) false else resumePending,
-      shortCircuitLen' = if (stopped) 0 else shortCircuitLen,
-      newShells' = newShells,
-      actorQuota' = actorQuota,
-      batchBuffered' = batchBuffered,
-      singleFlushes' = singleFlushes,
-      batchFlushes' = batchFlushes,
-      boundaryCancelled' = boundaryCancelled,
-      upstreamCompleted' = upstreamCompleted,
-      sameActorShortCircuits' = sameActorShortCircuits,
-      crossActorSends' = crossActorSends,
-    }
+      ranThisTurn' = firstA + firstB,
+      firstBatch' = firstA,
+      pendingA' = pendingA - firstA,
+      pendingB' = pendingB - firstB,
+      resumePending' = (pendingA - firstA + pendingB - firstB > 0),
+    },
+    insideTurns' = insideTurns,
+    nestedStarted' = nestedStarted,
+    keepBoundary,
+    keepLowLimit,
+  }
+
+  // ActorGraphInterpreter.scala:695-701 — a callback sent inside the actor's turn is
+  // short-circuited, so it needs no turn of its own.
+  action callInsideTurn: bool = all {
+    pendingA == 0,
+    pendingB == 0,
+    insideTurns' = 1,
+    ranThisTurn' = 2,
+    firstBatch' = 2,
+    resumePending' = resumePending,
+    pendingA' = pendingA,
+    pendingB' = pendingB,
+    nestedStarted' = nestedStarted,
+    keepBoundary,
+    keepLowLimit,
+  }
+
+  // ActorGraphInterpreter.scala:980-1001 — a shell that a sub-fused shell registers starts in the
+  // same actor, also when the shell that registered it has ended.
+  action fuseNested: bool = all {
+    nestedStarted == 0,
+    nestedStarted' = 3,
+    keepShells,
+    keepBoundary,
+    keepLowLimit,
+  }
+
+  // ActorGraphInterpreter.scala:467-508,570-577,878-885 — the elements of one batch run cross in
+  // one message, and a cancelled boundary sends nothing.
+  action emitOne: bool = all {
+    newest == 0,
+    sent < 6,
+    val one = if (boundaryCancelled) 0 else 1
+    all {
+      sent' = sent + one,
+      oldest' = if (oldest == 0) one else oldest,
+      newest' = if (oldest == 0) 0 else one,
+    },
+    delivered' = delivered,
+    boundaryCancelled' = boundaryCancelled,
+    nestedStarted' = nestedStarted,
+    keepShells,
+    keepLowLimit,
+  }
+
+  action emitThree: bool = all {
+    newest == 0,
+    sent < 6,
+    val three = if (boundaryCancelled) 0 else 3
+    val carried = three
+    all {
+      sent' = sent + three,
+      oldest' = if (oldest == 0) carried else oldest,
+      newest' = if (oldest == 0) 0 else carried,
+    },
+    delivered' = delivered,
+    boundaryCancelled' = boundaryCancelled,
+    nestedStarted' = nestedStarted,
+    keepShells,
+    keepLowLimit,
+  }
+
+  // ActorGraphInterpreter.scala:125-137,1047-1050 — one turn of the sink handles one message.
+  action receive: bool = all {
+    oldest > 0,
+    delivered' = delivered + oldest,
+    oldest' = newest,
+    newest' = 0,
+    sent' = sent,
+    boundaryCancelled' = boundaryCancelled,
+    nestedStarted' = nestedStarted,
+    keepShells,
+    keepLowLimit,
+  }
+
+  action cancelBoundary: bool = all {
+    not(boundaryCancelled),
+    oldest == 0,
+    boundaryCancelled' = true,
+    sent' = sent,
+    delivered' = delivered,
+    oldest' = oldest,
+    newest' = newest,
+    nestedStarted' = nestedStarted,
+    keepShells,
+    keepLowLimit,
+  }
+
+  // ActorGraphInterpreter.scala:1047-1054 — every BoundaryEvent gets the full limit, also one that
+  // arrives while a Resume is on its way: three messages wait in the mailbox and all arrive.
+  action floodLowLimit: bool = all {
+    lowSent == 0,
+    val arrived = 3
+    all {
+      lowSent' = 3,
+      lowDelivered' = arrived,
+    },
+    nestedStarted' = nestedStarted,
+    keepShells,
+    keepBoundary,
   }
 
   action step: bool = any {
-    registerSubShell,
-    finishShellReg,
-    runTwoTierBatch,
+    offerWork,
     handleResume,
-    enqueueOutputElement,
-    flushOutputs,
-    cancelOutputBoundary,
-    sameActorAsyncCallback,
-    crossActorAsyncCallback,
-    completeShell,
+    callInsideTurn,
+    fuseNested,
+    emitOne,
+    emitThree,
+    receive,
+    cancelBoundary,
+    floodLowLimit,
   }
 
-  val quotaBounded = actorQuota >= 0 and actorQuota <= ACTOR_LIMIT
-  val batchBounded = batchBuffered >= 0 and batchBuffered <= MAX_BATCH
-  val cancelledHasEmptyBatch = not(boundaryCancelled) or batchBuffered == 0
-  val stoppedImpliesNoShells = not(actorStopped) or (activeShells == 0 and newShells == 0 and not(resumePending))
-  val liveActorHasShell = actorStopped or (activeShells + newShells > 0)
+  val turnBounded = ranThisTurn <= ACTOR_LIMIT
+  val shellCapped = firstBatch <= SHELL_LIMIT
+  val pendingHasResume = pendingA + pendingB == 0 or resumePending
+  val insideNeedsNoTurn = insideTurns <= 1
+  val elementsConserved = sent == delivered + oldest + newest
+  val cancelledCarriesNothing = not(boundaryCancelled) or (oldest == 0 and newest == 0)
+  val lowLimitLosesNothing = lowSent == lowDelivered
 
   val invariant = all {
-    quotaBounded,
-    batchBounded,
-    cancelledHasEmptyBatch,
-    stoppedImpliesNoShells,
-    liveActorHasShell,
+    turnBounded,
+    shellCapped,
+    pendingHasResume,
+    insideNeedsNoTurn,
+    elementsConserved,
+    cancelledCarriesNothing,
+    lowLimitLosesNothing,
   }
 
-  run subFusingAndTwoTierBudgetTest =
+  run turnBudgetTest =
     init
-      .then(registerSubShell)
-      .then(finishShellReg)
-      .then(runTwoTierBatch)
-      .then(runTwoTierBatch)
+      .then(offerWork)
       .then(handleResume)
-      .then(completeShell)
-      .then(completeShell)
-      .expect(actorStopped and activeShells == 0 and newShells == 0)
+      .then(callInsideTurn)
+      .expect(pendingA == 0 and pendingB == 0 and not(resumePending))
 
-  run outputBatchAndCancelTest =
+  run callInsideTurnTest =
     init
-      .then(enqueueOutputElement)
-      .then(flushOutputs)
-      .then(enqueueOutputElement)
-      .then(enqueueOutputElement)
-      .then(flushOutputs)
-      .then(enqueueOutputElement)
-      .then(cancelOutputBoundary)
-      .expect(singleFlushes == 1 and batchFlushes == 1 and batchBuffered == 0 and boundaryCancelled)
+      .then(callInsideTurn)
+      .expect(insideTurns == 1)
 
-  run asyncCallbackShortCircuitTest =
+  run nestedShellTest =
     init
-      .then(sameActorAsyncCallback)
-      .then(crossActorAsyncCallback)
-      .expect(sameActorShortCircuits == 1 and crossActorSends == 1 and shortCircuitLen == 1)
+      .then(fuseNested)
+      .expect(nestedStarted == 3)
+
+  run boundaryBatchesTest =
+    init
+      .then(emitThree)
+      .then(receive)
+      .then(emitOne)
+      .then(emitOne)
+      .then(receive)
+      .then(receive)
+      .expect(delivered == 5 and sent == 5)
+
+  run cancelledBoundaryTest =
+    init
+      .then(emitOne)
+      .then(receive)
+      .then(cancelBoundary)
+      .then(emitThree)
+      .expect(sent == 1 and delivered == 1 and boundaryCancelled)
+
+  run lowLimitTest =
+    init
+      .then(floodLowLimit)
+      .expect(lowDelivered == 3)
 }

@@ -179,9 +179,7 @@ fn handle_downstream_event(
 ) {
   match event {
     | DownstreamBoundaryEvent::Next(element) => {
-      if !receive_next(state, cx, element) {
-        return;
-      }
+      receive_next(state, cx, element);
     },
     | DownstreamBoundaryEvent::NextBatch(elements) => {
       for element in elements {

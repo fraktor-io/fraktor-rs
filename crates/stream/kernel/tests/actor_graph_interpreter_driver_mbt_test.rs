@@ -1100,13 +1100,14 @@ fn stage_that_stops_the_supervisor_during_start_still_gets_post_stop() {
   stage.set_pre_start(move |cx| {
     cx.set_keep_going(true);
     supervisor.tell(PoisonPill, supervisor.no_sender());
-    wait_until(|| supervisor.is_terminated(), "supervisor stops during pre_start");
     Ok(())
   });
   let counter = stopped.clone();
   stage.set_post_stop(move || _ = counter.fetch_add(1, SeqCst));
-  assert!(mat.materialize_interpreter(GraphInterpreter::new(vec![stage], vec![]), None).is_err());
-  assert_eq!(stopped.load(SeqCst), 1, "a stage started before the refused spawn must receive postStop");
+  // The stage starts on the actor's thread, so the stop may also come before the actor is retained.
+  drop(mat.materialize_interpreter(GraphInterpreter::new(vec![stage], vec![]), None));
+  wait_until(|| sup.actor_ref().is_terminated(), "the supervisor stops with its island actor");
+  assert_eq!(stopped.load(SeqCst), 1, "a started stage must receive postStop");
 }
 
 const INLINE: &str = "stream-test.inline-dispatcher";
