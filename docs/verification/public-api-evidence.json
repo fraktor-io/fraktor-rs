@@ -5910,6 +5910,15 @@
     ],
     "scope": "What a question for the snapshots of the running streams answers: the state that each stream has when it is asked, without the collectors of other questions and without streams that stopped before they answered, and a failure when a child does not answer in time."
   },
+  "stream-dsl-materialization": {
+    "mbt": [
+      "stream-dsl-materialization-contract"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/dsl_materialization_contract.qnt#invariant"
+    ],
+    "scope": "What a run of a Source, a Flow, a Sink or a RunnableGraph shows from outside: one actor for each part with a stage and none for a wire end, the dispatcher that runs each part, that the caller runs nothing, and the refusal after a shutdown."
+  },
   "stream-traversal-phase-island": {
     "mbt": [
       "stream-traversal-phase-island-contract"
