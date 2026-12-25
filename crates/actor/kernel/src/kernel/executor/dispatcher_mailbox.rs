@@ -478,6 +478,9 @@ impl SharedTables {
     // built-in dispatchers) or, for the default dispatcher, inherit the
     // registered `DEFAULT_DISPATCHER_ID` factory so guardian and actor tasks
     // keep running automatically instead of falling back to the manual queue.
+    // A system whose default dispatcher has no executor is driven by its
+    // caller, and so are its shutdown tasks (#1229), unless its setup registers
+    // threads for the internal dispatcher.
     let default_id = self.default_dispatcher_under(dispatchers);
     let internal_id = self.internal_dispatcher_under(dispatchers);
     let inherits_default = Self::inherits_default_executor(dispatchers.kind_of(default_id.as_str()));
@@ -497,8 +500,11 @@ impl SharedTables {
         (Arc::clone(&registration.factory), registration.throughput, pinned_factory)
       });
     for builtin_id in [default_id.as_str(), internal_id.as_str()] {
+      let default_has_executor =
+        instances.contains_key(default_id.as_str()) || pinned.contains_key(default_id.as_str());
       if !instances.contains_key(builtin_id)
         && !pinned.contains_key(builtin_id)
+        && (builtin_id == default_id.as_str() || default_has_executor)
         && Self::inherits_default_executor(dispatchers.kind_of(builtin_id))
       {
         let fallback = (builtin_id == default_id.as_str()).then_some(default_fallback.as_ref()).flatten();
