@@ -21954,7 +21954,7 @@ nodes:
     module: persistence
     class: RecoveryPermitterSpec
     test_cases_approx: 6
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -21965,14 +21965,19 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 7
+    ported: 7
+    passing: 7
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-kernel
+    test_file: crates/persistence/kernel/tests/recovery_permitter_spec.rs
+    tests_not_counted:
+    - test: persistence_creates_recovery_permitter_with_default_limit_50
+      kind: auxiliary
+      reason: 'The default limit and the path of the permitter (reference.conf:18, Persistence.scala:225-228), which this Pekko spec configures away (#2488).'
   goal: null
+  verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/journal/ReplayFilterSpec.scala
   name: persistence:ReplayFilterSpec
   kind: test
@@ -23730,7 +23735,7 @@ nodes:
     module: persistence-typed
     class: RecoveryPermitterSpec
     test_cases_approx: 6
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -23741,14 +23746,19 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 6
+    ported: 6
+    passing: 6
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-persistence-typed
+    test_file: crates/persistence/typed/tests/effector/recovery_permitter_spec.rs
+    tests_not_counted:
+    - test: should_share_one_limit_between_classic_and_typed_persistent_actors
+      kind: auxiliary
+      reason: 'One permitter for classic and typed persistent actors (Persistence.scala:225-228), which no Pekko case shows (#2488).'
   goal: null
+  verified_against: v2.0.0
 - id: persistence-typed/src/test/scala/org/apache/pekko/persistence/typed/delivery/ReliableDeliveryWithEventSourcedProducerQueueSpec.scala
   name: persistence-typed:ReliableDeliveryWithEventSourcedProducerQueueSpec
   kind: test

@@ -28,4 +28,5 @@ mod four_phase_pekko_spec;
 mod mbt_support_test;
 mod persistence_typed_effector_mbt_test;
 mod persistence_typed_effector_pool_mbt_test;
+mod recovery_permitter_spec;
 mod threadless_boundary;
