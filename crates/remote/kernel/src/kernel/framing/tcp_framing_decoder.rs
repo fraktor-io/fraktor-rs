@@ -18,8 +18,8 @@
 
 use alloc::{collections::VecDeque, vec::Vec};
 
-use fraktor_remote_kernel_domain::framing::{FrameLength, FrameLimits, StreamId, TcpMagic};
-use fraktor_remote_port::FrameSinkPort;
+use fraktor_remote_kernel_domain::framing::{FrameLength, FrameLengthError, FrameLimits, StreamId, TcpMagic};
+use fraktor_remote_port::{FrameDecodeError, FrameDecoderPort, FrameSinkPort};
 
 use super::{ChunkOutcome, FrameProgress, FramingError, FramingPhase, InboundFrame};
 
@@ -64,6 +64,15 @@ impl TcpFramingDecoder {
       queued: VecDeque::new(),
       input_ended: false,
     }
+  }
+
+  /// Constructs a decoder from raw 4-byte `tcp-magic` prefixes and ordinary/large frame limits.
+  #[must_use]
+  pub fn from_raw_parts(accepted_magic: &[[u8; 4]], max_frame_size: usize, max_large_frame_size: usize) -> Self {
+    let magics: Vec<TcpMagic> = accepted_magic.iter().copied().map(TcpMagic::new).collect();
+    let max_ord = u32::try_from(max_frame_size).unwrap_or(u32::MAX);
+    let max_large = u32::try_from(max_large_frame_size).unwrap_or(u32::MAX);
+    Self::new(&magics, FrameLimits::new(max_ord, max_large))
   }
 
   /// Offers the next chunk of the connection; bytes past a complete frame stay queued for the
@@ -301,5 +310,44 @@ impl TcpFramingDecoder {
     self.frame = None;
     self.body = None;
     self.queued.clear();
+  }
+}
+
+const fn map_framing_error(error: FramingError) -> FrameDecodeError {
+  match error {
+    | FramingError::InvalidMagic => FrameDecodeError::InvalidMagic,
+    | FramingError::UnknownStream(id) => FrameDecodeError::UnknownStream(id),
+    | FramingError::FrameLength(FrameLengthError::Negative) => FrameDecodeError::InvalidFrameLength,
+    | FramingError::FrameLength(FrameLengthError::TooLarge) => FrameDecodeError::FrameTooLarge,
+    | FramingError::Truncated => FrameDecodeError::Truncated,
+  }
+}
+
+impl FrameDecoderPort for TcpFramingDecoder {
+  fn offer_and_drain(&mut self, chunk: &[u8], sink: &mut dyn FrameSinkPort) -> Result<usize, FrameDecodeError> {
+    let mut delivered = 0usize;
+    let mut pending = Some(chunk);
+    while let Some(bytes) = pending.take() {
+      match self.offer(bytes).map_err(map_framing_error)? {
+        | ChunkOutcome::Accepted => {},
+        | ChunkOutcome::Deferred => {
+          pending = Some(bytes);
+        },
+      }
+      while let Some(frame) = self.poll_frame().map_err(map_framing_error)? {
+        sink.on_frame(frame.stream.to_byte(), frame.bytes);
+        delivered += 1;
+        self.consume_frame().map_err(map_framing_error)?;
+      }
+    }
+    Ok(delivered)
+  }
+
+  fn end_of_input(&mut self) -> Result<(), FrameDecodeError> {
+    Self::end_of_input(self).map_err(map_framing_error)
+  }
+
+  fn cancel(&mut self) {
+    Self::cancel(self);
   }
 }

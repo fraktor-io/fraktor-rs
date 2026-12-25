@@ -26,6 +26,7 @@ use fraktor_remote_adaptor_tokio::{
   tcp::{TokioTcpConnection, TokioTcpListener},
   TokioBindConfig, TokioRemoteClock, TokioRemoteTimer, TokioTransportError, TokioTransportKind,
 };
+use fraktor_remote_kernel::kernel::framing::TcpFramingDecoder;
 use fraktor_remote_port::{
   FrameSinkPort, RemoteClockPort, RemoteFlightRecorderPort, RemoteTimerPort, RemoteTransportPort, TimerKey,
 };
@@ -129,7 +130,9 @@ async fn run_loopback(
     srv.close();
   }
   let mut sink = RecordSink::default();
-  let res = timeout(limit, srv.read_frames_into(&mut sink)).await.expect("read");
+  let mut decoder =
+    TcpFramingDecoder::from_raw_parts(cfg.accepted_magic(), cfg.max_frame_size(), cfg.max_large_frame_size());
+  let res = timeout(limit, srv.read_frames_into(&mut decoder, &mut sink)).await.expect("read");
   srv.close();
   listener.close(&rec);
   writer.await.expect("writer");
@@ -263,11 +266,16 @@ async fn tokio_adaptor_bind_warning_edge_cases_clock_and_timer() {
   });
   let mut srv = timeout(limit, l.accept()).await.expect("accept").expect("accept");
   let mut sink = RecordSink::default();
+  let mut decoder = TcpFramingDecoder::from_raw_parts(
+    srv.config().accepted_magic(),
+    srv.config().max_frame_size(),
+    srv.config().max_large_frame_size(),
+  );
   assert_eq!(
-    timeout(limit, srv.read_frames_into(&mut sink)).await.expect("read"),
+    timeout(limit, srv.read_frames_into(&mut decoder, &mut sink)).await.expect("read"),
     Err(TokioTransportError::InvalidMagic)
   );
-  assert_eq!(srv.read_frames_into(&mut sink).await, Err(TokioTransportError::Closed));
+  assert_eq!(srv.read_frames_into(&mut decoder, &mut sink).await, Err(TokioTransportError::Closed));
   l.close(&rec);
   w.await.expect("writer");
   let ev = rec.0.lock().expect("lock").clone();

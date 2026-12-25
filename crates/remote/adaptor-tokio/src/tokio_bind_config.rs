@@ -97,6 +97,24 @@ impl TokioBindConfig {
     self
   }
 
+  /// Returns the configured accepted 4-byte `tcp-magic` prefixes in configuration order.
+  #[must_use]
+  pub fn accepted_magic(&self) -> &[[u8; 4]] {
+    &self.accepted_magic
+  }
+
+  /// Returns the configured ordinary-stream maximum frame size in bytes.
+  #[must_use]
+  pub const fn max_frame_size(&self) -> usize {
+    self.max_frame_size
+  }
+
+  /// Returns the configured large-stream maximum frame size in bytes.
+  #[must_use]
+  pub const fn max_large_frame_size(&self) -> usize {
+    self.max_large_frame_size
+  }
+
   /// Returns the configured accepted inbound URI protocol names in configuration order.
   #[must_use]
   pub fn accepted_protocols(&self) -> &[String] {

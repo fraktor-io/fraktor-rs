@@ -140,6 +140,9 @@ DEV_ONLY = {
     STREAM_ADAPTOR_DEFLATE: {KERNEL, STREAM_KERNEL, BUNDLE, STREAM_TESTKIT},
     KERNEL_TESTS: {KERNEL_TEST_HOST, TESTKIT_PBT},
     REMOTE_KERNEL: {REMOTE_TESTKIT, TESTKIT_ITF},
+    # Adaptor TCP MBT tests drive the kernel TcpFramingDecoder across FrameDecoderPort (#2801).
+    REMOTE_ADAPTOR_STD: {REMOTE_KERNEL},
+    REMOTE_ADAPTOR_TOKIO: {REMOTE_KERNEL},
 }
 # The only external crates these packages may take outside their tests (#1900).
 EXTERNAL_ALLOWED = {
