@@ -25,11 +25,12 @@ use crate::{
   kernel::{
     attributes::{Attributes, SubscriptionTimeoutAttribute},
     error::StreamError,
-    operators::SharedCore,
+    operators::{FlowStage, SharedCore, TypedFlowStage},
     shape::{InletId, OutletId},
-    stage::{InHandler, OutHandler, StageContext, StageLogic},
+    stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
     supervision::SupervisionDecider,
     sync::Arc,
+    traversal::NotUsed,
   },
 };
 use alloc::{
@@ -404,5 +405,26 @@ impl<T: Send + 'static, K: Ord + Clone + Send + 'static> GroupByStage<T, K> {
       })
     });
     Ok(logic)
+  }
+}
+
+impl<T: Send + 'static, K: Ord + Clone + Send + 'static> TypedFlowStage for GroupByStage<T, K> {
+  type In = T;
+  type Out = SubSource<T>;
+}
+
+impl<T: Send + 'static, K: Ord + Clone + Send + 'static> FlowStage for GroupByStage<T, K> {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let (Some(registry), Some(stage_id)) = (cx.env().timers(), cx.stage_id()) else {
+      return Err(StreamError::from_message("groupBy needs the stage timers of a running stream"));
+    };
+    Ok((self.build_stage_logic(stage_id, in_conn, out_conn, registry, cx.inherited())?, NotUsed))
   }
 }

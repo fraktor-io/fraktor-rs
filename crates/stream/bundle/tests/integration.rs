@@ -22,9 +22,13 @@ extern crate fraktor_actor;
 mod support {
   #[macro_use]
   mod coder_spec_cases;
+  mod sink_of;
+  mod source_of;
   mod supervised_materializer;
   mod test_time;
 
+  pub(super) use sink_of::SinkOf;
+  pub(super) use source_of::SourceOf;
   pub(super) use supervised_materializer::{idle_stage, started_system, started_system_with_dispatchers};
   pub(super) use test_time::TestTime;
 }
