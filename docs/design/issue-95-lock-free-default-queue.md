@@ -120,7 +120,7 @@ The times in this table and in section 7 come from alternating runs on a machine
 | The envelope inside the allocation of its message | More unsafe code, in `Message` as well. A later change can do it by itself and save the allocation of the node |
 | Move the taken envelopes into a `VecDeque<Envelope>` and free the nodes at once | The copy made the receiver 8 to 18% slower with four senders |
 | Padding around the front or the processing flag | No gain beyond the variation between runs, and more memory per actor |
-| Close every queue on its drain and delete the count | The other queues check a bound or a priority inside their lock, so they gain nothing now. A follow-up can do it and delete `SenderAdmissions` |
+| Close every queue on its drain and delete the count | The other queues check a bound or a priority inside their lock, so they gain nothing now. The count (`SenderAdmissions`) has since been deleted without it (#2439, #2528) |
 
 ### The shape of Pekko's classic default
 

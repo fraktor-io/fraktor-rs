@@ -177,11 +177,21 @@ impl Answer {
   }
 }
 
+/// Closes `mailbox`, and ends its balancing team when it has one, as the end
+/// of the system does. Returns what the queue still held.
+pub(super) fn close_for_good(mailbox: &Mailbox<Keeper>) -> Vec<Envelope> {
+  let mut drained = mailbox.close().messages;
+  drained.extend(mailbox.team.iter().flat_map(|team| team.end()));
+  drained
+}
+
 /// The way of a queue back to its own mailbox.
 #[derive(Default)]
 pub(super) struct WayBack {
   mailbox: OnceLock<Weak<Mailbox<Keeper>>>,
   answer: Mutex<Answer>,
+  closes_inside: AtomicBool,
+  drained_inside: Mutex<Option<Vec<Envelope>>>,
 }
 
 impl WayBack {
@@ -191,6 +201,21 @@ impl WayBack {
 
   pub(super) fn answer(&self) -> Answer {
     *self.answer.lock().unwrap()
+  }
+
+  /// Lets the thread that `sending` holds inside the queue close the mailbox
+  /// there, as a queue that stops its own actor on a calling-thread dispatcher
+  /// does. Returns what the close drained, once that thread stops at `at` again.
+  ///
+  /// A close that waited for the senders inside the queue would wait for its
+  /// own thread, and the stop would never come.
+  pub(super) fn close_inside<T: Send + 'static>(&self, sending: &Stopping<T>, at: At) -> Result<Vec<Envelope>> {
+    self.closes_inside.store(true, Ordering::SeqCst);
+    if sending.goes_on()? != Some(at) {
+      return Err(mismatch(format!("the sender did not come back to {at:?} from its own close")).into());
+    }
+    let drained = self.drained_inside.lock().unwrap().take();
+    drained.ok_or_else(|| mismatch("the sender closed nothing".into()).into())
   }
 
   /// Stops a thread of a replay inside the queue, and then sends a system
@@ -205,6 +230,11 @@ impl WayBack {
       return false;
     }
     let mailbox = self.mailbox.get().and_then(Weak::upgrade).expect("the mailbox of the queue");
+    while self.closes_inside.swap(false, Ordering::SeqCst) {
+      let drained = Self::without_stops(|| close_for_good(&mailbox));
+      *self.drained_inside.lock().unwrap() = Some(drained);
+      stop(at);
+    }
     let stops = STOPS.take();
     let _ = mailbox.has_cell();
     let answer = match mailbox.system_enqueue(SystemMessage::Suspend) {

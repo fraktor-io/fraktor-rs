@@ -30,7 +30,14 @@
 //! pushing, while the queue sends a system message to its own mailbox. The
 //! close runs `Mailbox::close` on another thread, pausing before (`At::Drain`)
 //! and after (`At::HasDrained`) the first drain so traces can interleave sends
-//! across every close window.
+//! across every close window. In `CloseInside` the thread of a sender runs the
+//! whole `Mailbox::close` itself while it is inside the queue, as a queue that
+//! stops its own actor on a calling-thread dispatcher does. No step asks the
+//! host for the name of a context.
+//!
+//! The same traces run against a mailbox of a balancing team too. The team keeps
+//! its queue until the system ends, so the close there is that of the mailbox
+//! and then the real `BalancingTeam::end`.
 //!
 //! A reservation is the real `Mailbox::reserve`, a run takes from the real
 //! queue only when the real status lets it, and the end of a run lowers the
@@ -56,7 +63,7 @@ use fraktor_actor_kernel_domain::actor::Address;
 use quint_connect::{runner::run_test, Config, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer};
 
-use super::queue_stops_test::{mismatch, Answer, At, CallingQueue, Stopping, WayBack};
+use super::queue_stops_test::{close_for_good, mismatch, Answer, At, CallingQueue, Stopping, WayBack};
 use super::{Keeper, Mailbox};
 use crate::kernel::{
   actor::{
@@ -64,6 +71,7 @@ use crate::kernel::{
     actor_ref::{next_actor_ref, ActorRef},
   },
   dispatch::{
+    balancing_dispatcher::BalancingTeam,
     mailbox::Refused,
     message_queue::{BoundedQueue, MessageQueue},
     RunLimits, Throughput,
@@ -193,6 +201,7 @@ struct Reached {
   drained: AtomicUsize,
   second_drained: AtomicUsize,
   late_drained: AtomicUsize,
+  closed_inside: AtomicUsize,
   rescheduled: AtomicUsize,
   put_while_closing: AtomicUsize,
   put_ahead: AtomicUsize,
@@ -218,17 +227,27 @@ struct AdmissionDriver {
 
 impl Default for AdmissionDriver {
   fn default() -> Self {
+    Self::new(false)
+  }
+}
+
+impl AdmissionDriver {
+  /// The driver of a mailbox with a queue of its own, or of one `in_a_team`.
+  fn new(in_a_team: bool) -> Self {
     let root = RootActorPath::new(Address::new("fraktor", "mailbox-send-admission-mbt"));
     let sender = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
     let bounded = BoundedQueue::new(SENDERS.len(), &SpinLockFactory);
     let queue = CallingQueue::new(Arc::from(Box::new(bounded) as Box<dyn MessageQueue>));
     let way_back = Arc::clone(&queue.way_back);
-    let mailbox = Arc::new(Mailbox::for_actor(
-      Arc::from(Box::new(queue) as Box<dyn MessageQueue>),
+    let queue: Arc<dyn MessageQueue> = Arc::from(Box::new(queue) as Box<dyn MessageQueue>);
+    let team = in_a_team.then(|| Arc::new(BalancingTeam::new(Arc::clone(&queue), true, &SpinLockFactory)));
+    let mailbox = Mailbox::for_actor(
+      queue,
       RunLimits::new(Throughput::new(5)),
       Weak::new(),
       Mailbox::<Keeper>::recording_refused_route(),
-    ));
+    );
+    let mailbox = Arc::new(mailbox.with_team(team));
     way_back.lead_to(&mailbox);
     Self {
       reached: Arc::new(Reached::default()),
@@ -363,12 +382,28 @@ impl AdmissionDriver {
   /// Starts `Mailbox::close` and stops right before the first `queue.drain()`.
   fn close(&mut self) -> Result {
     let mailbox = Arc::clone(&self.mailbox);
-    let closing = Stopping::start(&[At::Drain, At::HasDrained], move || mailbox.close().messages);
+    let closing = Stopping::start(&[At::Drain, At::HasDrained], move || close_for_good(&mailbox));
     if closing.next_stop()? != Some(At::Drain) {
       return Err(mismatch("the close did not reach its first drain".into()).into());
     }
     self.closing = Some(closing);
     self.closer = "Closing".to_string();
+    Ok(())
+  }
+
+  /// Runs the whole `Mailbox::close` on the thread of `who`, inside the queue.
+  fn close_inside(&mut self, who: &str) -> Result {
+    let sending = self.on_their_way.get(who).ok_or_else(|| mismatch(format!("{who} is not on its way")))?;
+    let drained: Vec<String> =
+      self.way_back.close_inside(sending, At::Put)?.iter().map(named).collect::<Result<_>>()?;
+    if drained != self.queue {
+      return Err(mismatch(format!("the close of {who} drained {drained:?}, expected {:?}", self.queue)).into());
+    }
+    for who in self.queue.drain(..) {
+      Self::set(&mut self.fate, &who, "DrainedOut");
+    }
+    self.reached.closed_inside.fetch_add(1, Ordering::Relaxed);
+    self.closer = "Closed".to_string();
     Ok(())
   }
 
@@ -441,7 +476,7 @@ impl Driver for AdmissionDriver {
     match step.action_taken.as_str() {
       | "Init" => {
         let reached = Arc::clone(&self.reached);
-        *self = Self { reached, ..Self::default() };
+        *self = Self { reached, ..Self::new(self.mailbox.has_team()) };
       },
       | "CheckClosed" => self.check_closed(who()?)?,
       | "Push" => self.push(&who()?)?,
@@ -468,6 +503,7 @@ impl Driver for AdmissionDriver {
         self.runner = "Waiting".to_string();
       },
       | "Close" => self.close()?,
+      | "CloseInside" => self.close_inside(&who()?)?,
       | "FirstDrain" => self.first_drain()?,
       | "FinishClose" => self.finish_close()?,
       | other => return Err(io::Error::other(format!("unexpected mailbox send admission action `{other}`")).into()),
@@ -486,28 +522,41 @@ fn mailbox_send_admission_mbt() {
       "aSenderAfterTheCloseIsRefusedImmediatelyTest",
       "aQueueCallsBackWhileTheClosePassesTest",
       "twoLateSendersLoseNothingAfterCloseTest",
+      "aDrainedSenderCarriesTheLateMessageOfAnotherTest",
+      "aSenderClosesFromInsideItsQueueTest",
+      "theActorClosesFromInsideItsQueueTest",
       "theActorPutsItsMessageFirstTest",
       "theDrainTakesWhatTheActorPutFirstTest",
       "racingSendersHandOutOneRunTest",
       "theEndOfARunReservesForTheRestTest",
     ] {
-      run_test(AdmissionDriver::default(), named_mbt_config(SPEC, run, SEED))
-        .unwrap_or_else(|err| panic!("{run}: {err:#}"));
+      for in_a_team in [false, true] {
+        run_test(AdmissionDriver::new(in_a_team), named_mbt_config(SPEC, run, SEED))
+          .unwrap_or_else(|err| panic!("{run}, in a team: {in_a_team}: {err:#}"));
+      }
     }
-    let driver = AdmissionDriver::default();
-    let reached = Arc::clone(&driver.reached);
-    run_mbt("mailbox_send_admission_mbt", SPEC, None, SEED, SAMPLES, STEPS, driver);
-    if env::var("QUINT_SEED").is_err() {
-      assert!(reached.refused.load(Ordering::Relaxed) > 0, "the traces never refused a sender after the close");
-      assert!(reached.drained.load(Ordering::Relaxed) > 0, "the traces never drained a message in the first drain");
-      assert!(reached.second_drained.load(Ordering::Relaxed) > 0, "the traces never hit the second drain");
-      assert!(reached.late_drained.load(Ordering::Relaxed) > 0, "the traces never late-drained on the sender thread");
-      assert!(reached.rescheduled.load(Ordering::Relaxed) > 0, "the traces never reserved again at the end of a run");
-      let called_back = reached.put_while_closing.load(Ordering::Relaxed);
-      assert!(called_back > 0, "no queue called its mailbox back while the close passed it");
-      assert!(reached.put_ahead.load(Ordering::Relaxed) > 0, "the actor never put its message ahead of another");
+    for in_a_team in [false, true] {
+      let driver = AdmissionDriver::new(in_a_team);
+      let reached = Arc::clone(&driver.reached);
+      run_mbt("mailbox_send_admission_mbt", SPEC, None, SEED, SAMPLES, STEPS, driver);
+      assert_reached(&reached);
     }
   });
+}
+
+/// Fails when no trace came through one of the windows of the protocol.
+fn assert_reached(reached: &Reached) {
+  if env::var("QUINT_SEED").is_err() {
+    assert!(reached.refused.load(Ordering::Relaxed) > 0, "the traces never refused a sender after the close");
+    assert!(reached.drained.load(Ordering::Relaxed) > 0, "the traces never drained a message in the first drain");
+    assert!(reached.second_drained.load(Ordering::Relaxed) > 0, "the traces never hit the second drain");
+    assert!(reached.late_drained.load(Ordering::Relaxed) > 0, "the traces never late-drained on the sender thread");
+    assert!(reached.closed_inside.load(Ordering::Relaxed) > 0, "no sender closed the mailbox from inside its queue");
+    assert!(reached.rescheduled.load(Ordering::Relaxed) > 0, "the traces never reserved again at the end of a run");
+    let called_back = reached.put_while_closing.load(Ordering::Relaxed);
+    assert!(called_back > 0, "no queue called its mailbox back while the close passed it");
+    assert!(reached.put_ahead.load(Ordering::Relaxed) > 0, "the actor never put its message ahead of another");
+  }
 }
 
 type Mutant = TraceMutant<'static, AdmissionState>;
@@ -588,6 +637,17 @@ fn mailbox_send_admission_mbt_rejects_each_mutant() {
       ),
       (
         Mutant {
+          name: "waitForTheSenderInsideTest",
+          from: "pure val replayMode = Normal",
+          to: "pure val replayMode = WaitForTheSenderInside",
+          differs: |model, rust| {
+            (model.answer, model.closer.as_str(), rust.closer.as_str()) == (Answer::Never, "Closing", "Closed")
+          },
+        },
+        "CloseInside",
+      ),
+      (
+        Mutant {
           name: "putFirstInsideTheGateTest",
           from: "pure val replayMode = Normal",
           to: "pure val replayMode = PutFirstInsideTheGate",
@@ -600,11 +660,13 @@ fn mailbox_send_admission_mbt_rejects_each_mutant() {
         "Push",
       ),
     ];
-    assert_all_rejected(controls.iter().map(|(control, at)| {
-      rejected_as_named(control.name, AdmissionDriver::default(), Some(*at), control.differs, |driver| {
-        run_test(driver, named_mbt_config(SPEC, control.name, SEED))
-      })
-    }));
+    for in_a_team in [false, true] {
+      assert_all_rejected(controls.iter().map(|(control, at)| {
+        rejected_as_named(control.name, AdmissionDriver::new(in_a_team), Some(*at), control.differs, |driver| {
+          run_test(driver, named_mbt_config(SPEC, control.name, SEED))
+        })
+      }));
+    }
     assert_rejects_mutants_at_with_start(
       "mailbox_send_admission",
       SPEC,

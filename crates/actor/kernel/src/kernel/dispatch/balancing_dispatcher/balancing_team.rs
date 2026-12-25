@@ -20,12 +20,11 @@
 use alloc::vec::Vec;
 use core::{mem, ptr};
 
-use portable_atomic::{fence, Ordering};
+use portable_atomic::{fence, AtomicBool, Ordering};
 
 use crate::kernel::{
   dispatch::{
-    balancing_dispatcher::SenderAdmissions,
-    mailbox::{Mailbox, MailboxCell, MailboxRun},
+    mailbox::{FinalDrain, Mailbox, MailboxCell, MailboxRun},
     message_queue::{ClassifiedEnvelope, MessageQueue},
   },
   message::Envelope,
@@ -55,7 +54,9 @@ pub(crate) struct BalancingTeam<C> {
   /// lock only to share the list.
   members: LockCell<Members<C>>,
   /// Turns senders away once the system has ended.
-  admissions: SenderAdmissions,
+  ended: AtomicBool,
+  /// The last drain of the queue, by [`end`](Self::end).
+  final_drain: FinalDrain,
 }
 
 impl<C> BalancingTeam<C> {
@@ -66,7 +67,8 @@ impl<C> BalancingTeam<C> {
       queue,
       attempt_teamwork,
       members: LockCell::new(locks.new_lock(), "BalancingTeam::members", Arc::new(Vec::new())),
-      admissions: SenderAdmissions::new(),
+      ended: AtomicBool::new(false),
+      final_drain: FinalDrain::new(),
     }
   }
 
@@ -75,26 +77,31 @@ impl<C> BalancingTeam<C> {
     &self.queue
   }
 
-  /// Runs `work`, which puts `value` on the shared queue, or hands `value`
-  /// back once the system has ended.
-  pub(crate) fn admit<T, R>(&self, value: T, work: impl FnOnce(T) -> R) -> Result<R, T> {
-    self.admissions.admit(value, work)
-  }
-
-  /// Puts `envelope` on the shared queue.
+  /// Puts `envelope` on the shared queue. The caller asks
+  /// [`take_late`](Self::take_late) afterwards.
   ///
   /// # Errors
   ///
   /// Hands the envelope back when the queue is full or the system has ended.
   pub(crate) fn put(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
-    self
-      .admit(envelope, |envelope| self.queue.enqueue_classified(envelope))
-      .unwrap_or_else(|ended| Err(ended.into_envelope()))
+    if self.has_ended() {
+      return Err(envelope.into_envelope());
+    }
+    self.queue.enqueue_classified(envelope)
   }
 
   /// Returns whether the system has ended, so that the queue takes nothing.
   pub(crate) fn has_ended(&self) -> bool {
-    self.admissions.is_sealed()
+    self.ended.load(Ordering::SeqCst)
+  }
+
+  /// Takes what reached the queue after the system ended, for a sender that
+  /// has just put an envelope there.
+  pub(crate) fn take_late(&self) -> Vec<Envelope> {
+    if self.queue.closes_on_drain() {
+      return Vec::new();
+    }
+    self.final_drain.take_late(&*self.queue)
   }
 
   /// Ends the team with its system and returns what is still queued.
@@ -102,10 +109,13 @@ impl<C> BalancingTeam<C> {
   /// Pekko leaves the queue to the garbage collector. Here an envelope may
   /// hold its sender, whose mailbox holds the team, so the queue is emptied to
   /// open that cycle. The caller drops the envelopes outside every lock.
+  ///
+  /// It waits for no sender inside the queue, because a queue of the user may
+  /// drive the system to its end from its `enqueue`, and the sender is then
+  /// the caller itself (#2528).
   pub(crate) fn end(&self) -> Vec<Envelope> {
-    self.admissions.seal();
-    self.admissions.await_retired();
-    let left = self.queue.drain();
+    self.ended.store(true, Ordering::SeqCst);
+    let left = self.final_drain.run(&*self.queue);
     self.queue.wake_waiting_senders();
     left
   }

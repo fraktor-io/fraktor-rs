@@ -20,8 +20,6 @@
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use portable_atomic::{fence, Ordering};
-
 use crate::kernel::{
   dispatch::{
     mailbox::{Mailbox, MailboxCell, Refused},
@@ -53,9 +51,12 @@ impl<C: MailboxCell> Mailbox<C> {
   /// actor calls it.
   pub(super) fn enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>> {
     if let Some(team) = &self.team {
-      let result = team.admit(envelopes, |envelopes| self.queue.enqueue_first(envelopes)).unwrap_or_else(Err);
+      if team.has_ended() {
+        return Err(envelopes);
+      }
+      let result = self.queue.enqueue_first(envelopes);
       self.routing.note_enqueue();
-      return result;
+      return Self::with_late(result, team.take_late());
     }
     let closes_on_drain = self.queue.closes_on_drain();
     if !closes_on_drain && self.status.is_closed() {
@@ -65,23 +66,19 @@ impl<C: MailboxCell> Mailbox<C> {
     // Noted once the envelopes are on the queue, so that a sender that found
     // the queue empty before does not open the routing of a router's head.
     self.routing.note_enqueue();
-    if !closes_on_drain {
-      fence(Ordering::SeqCst);
-      if self.drained.load(Ordering::SeqCst) {
-        let mut late = self.queue.drain();
-        self.queue.wake_waiting_senders();
-        if !late.is_empty() {
-          return match result {
-            | Ok(()) => Err(late),
-            | Err(refused) => {
-              late.extend(refused);
-              Err(late)
-            },
-          };
-        }
-      }
+    if closes_on_drain {
+      return result;
     }
-    result
+    Self::with_late(result, self.final_drain.take_late(&*self.queue))
+  }
+
+  /// Adds the envelopes that came `late` to what a front insertion got back.
+  fn with_late(result: Result<(), Vec<Envelope>>, mut late: Vec<Envelope>) -> Result<(), Vec<Envelope>> {
+    if late.is_empty() {
+      return result;
+    }
+    late.extend(result.err().into_iter().flatten());
+    Err(late)
   }
 
   /// Puts a normal message on the queue. When a bounded queue is full and
@@ -204,16 +201,16 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Hands a classified message to a settled queue without any mailbox lock.
   ///
   /// A queue that closes on its drain turns late senders away by itself. For
-  /// any other queue, the sender checks `self.drained` after a `SeqCst` fence
-  /// and drains any late envelopes to dead letters so `close` never waits for
-  /// senders inside a custom queue.
+  /// any other queue, the sender takes what came after the
+  /// [last drain](super::FinalDrain) to dead letters, so `close` never waits
+  /// for senders inside a custom queue.
   ///
   /// The queue of a balancing team takes messages whether this member is open
-  /// or not, for the rest of the team.
+  /// or not, for the rest of the team, until the system ends.
   fn offer_settled(&self, envelope: ClassifiedEnvelope) -> Offer {
     if let Some(team) = &self.team {
       return match team.put(envelope) {
-        | Ok(()) => Offer::Accepted,
+        | Ok(()) => Self::accepted_unless(team.take_late()),
         | Err(refused) if team.has_ended() => Offer::Closed(refused),
         | Err(refused) => Offer::Full(refused),
       };
@@ -223,23 +220,21 @@ impl<C: MailboxCell> Mailbox<C> {
       return Offer::Closed(envelope.into_envelope());
     }
     match self.queue.enqueue_classified(envelope) {
-      | Ok(()) => {
-        if !closes_on_drain {
-          fence(Ordering::SeqCst);
-          if self.drained.load(Ordering::SeqCst) {
-            let late = self.queue.drain();
-            self.queue.wake_waiting_senders();
-            if !late.is_empty() {
-              return Offer::LateDrained(late);
-            }
-          }
-        }
-        Offer::Accepted
-      },
+      | Ok(()) if closes_on_drain => Offer::Accepted,
+      | Ok(()) => Self::accepted_unless(self.final_drain.take_late(&*self.queue)),
       // A drained queue has room, so a sender told that it is full would
       // offer again for good.
       | Err(refused) if self.status.is_closed() => Offer::Closed(refused),
       | Err(refused) => Offer::Full(refused),
+    }
+  }
+
+  /// The queue took the envelope, unless something came `late`.
+  fn accepted_unless(late: Vec<Envelope>) -> Offer {
+    if late.is_empty() {
+      Offer::Accepted
+    } else {
+      Offer::LateDrained(late)
     }
   }
 

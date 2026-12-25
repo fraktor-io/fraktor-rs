@@ -23,6 +23,7 @@ mod cell_slot;
 mod close_drain;
 mod dispatcher_observer;
 mod execution;
+mod final_drain;
 mod next;
 mod offer;
 mod processing_guard;
@@ -66,6 +67,7 @@ pub(crate) use cell::MailboxCell;
 pub(crate) use cell_slot::CellSlot;
 pub(crate) use close_drain::CloseDrain;
 use dispatcher_observer::DispatcherObserver;
+pub(crate) use final_drain::FinalDrain;
 pub(crate) use next::Next;
 use offer::Offer;
 use processing_guard::ProcessingGuard;
@@ -150,9 +152,8 @@ pub(crate) struct Mailbox<C> {
   cell: CellSlot<C>,
   /// Lock-free startup cutover state for a router head mailbox.
   routing: RoutingStartup,
-  /// Set with `SeqCst` once [`close`](Self::close) has finished its first
-  /// queue drain, coordinating late senders on non-closing queues.
-  drained: AtomicBool,
+  /// The last drain of the queue, by [`close`](Self::close).
+  final_drain: FinalDrain,
   system: AtomicList<SystemMessage>,
   queue: Arc<dyn MessageQueue>,
   /// The balancing team that `queue` belongs to.
@@ -240,7 +241,7 @@ impl<C: MailboxCell> Mailbox<C> {
       calling_enqueues: AtomicUsize::new(0),
       cell: CellSlot::new(cell),
       routing: RoutingStartup::open(),
-      drained: AtomicBool::new(false),
+      final_drain: FinalDrain::new(),
       system: AtomicList::new(),
       queue,
       team,
@@ -296,7 +297,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// (`RepointableActorRef.scala:242-243`, `Dispatch.scala:172-179`).
   pub(crate) fn build_unstarted_queue(
     &self,
-    refused: impl FnMut(Envelope),
+    mut refused: impl FnMut(Envelope),
     mut rejected: impl FnMut(),
   ) -> Option<PanicPayload> {
     let moved = Cell::new(0_usize);
@@ -310,10 +311,13 @@ impl<C: MailboxCell> Mailbox<C> {
     };
     let failure = self.unstarted.as_ref()?.build_and_move(
       || self.status.is_closed(),
-      || self.drained.load(Ordering::SeqCst),
+      || self.final_drain.has_run(),
       put,
-      refused,
+      &mut refused,
     );
+    if let Some(team) = &self.team {
+      team.take_late().into_iter().for_each(&mut refused);
+    }
     for _ in 0..moved.get() {
       let Some(run) = self.reserve_teammate() else { break };
       if !self.hand_over(ManualTask::Run(run)) {
