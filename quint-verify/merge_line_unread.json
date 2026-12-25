@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/merge_line_unread.qnt",
+  "main": "merge_line_unread",
+  "invariant": "safe",
+  "max_steps": 10,
+  "timeout_sec": 120,
+  "full_max_steps": 10,
+  "full_timeout_sec": 300
+}

@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use super::{
   checks::{ejection, required_checks, to_pull},
   graphql::{apply, armed_files, conflict_noted, read_line, required_names, GhRunner, RetryingRunner, Runner},
-  parse_args, run_with_runner,
+  parse_args, run_with_runner, CliOptions,
   time::{format_utc_rfc3339, parse_rfc3339_secs},
   types::{
     base_candidates, conflict_comment, decide, overlaps, parse_merge_state, parse_mergeable, summary, Action,
@@ -386,7 +386,10 @@ fn assert_act_fails_without_writes(fake: &mut FakeGh, expected_err: &str) {
     "2026-12-15T16:30:00Z".into(),
   ])
   .unwrap();
-  let err = run_with_runner(&opts, fake).unwrap_err();
+  let err = match run_with_runner(&opts, fake) {
+    | Ok(report) => report.unread.join("; "),
+    | Err(err) => err,
+  };
   assert!(err.contains(expected_err), "expected error containing `{expected_err}`, got `{err}`");
   let pulls_prefix = format!("repos/{REPO}/pulls/");
   assert!(
@@ -396,7 +399,7 @@ fn assert_act_fails_without_writes(fake: &mut FakeGh, expected_err: &str) {
           || a == "POST"
           || a == "PUT"
           || a == "DELETE"
-          || a.starts_with(&pulls_prefix)
+          || (a.starts_with(&pulls_prefix) && !a.ends_with("/files?per_page=100"))
       })
     }),
     "unexpected mutation or head-revalidation calls: {:?}",
@@ -882,8 +885,9 @@ fn read_line_pagination_108_contexts_self_status_and_review_confirmation() {
     }
   }
   let mut sw = SwitchingRunner { inner: paged_threads_fake(), switched: false };
-  let err = read_line(&mut sw, REPO, Stage::Parallel, now).unwrap_err();
-  assert!(err.contains("review threads changed during pagination"), "{err}");
+  let changed = read_line(&mut sw, REPO, Stage::Parallel, now).unwrap();
+  assert!(changed.pulls.iter().all(|p| p.number != 1), "a PR whose threads changed must not reach the decision");
+  assert!(changed.unread[&1].contains("review threads changed during pagination"), "{:?}", changed.unread);
   let blocked_after = read_line(&mut sw.inner, REPO, Stage::Parallel, now).unwrap();
   assert_eq!(blocked_after.pulls[0].unresolved, 1);
   assert!(decide(&blocked_after.pulls, &[], Stage::Parallel).actions.is_empty());
@@ -958,12 +962,69 @@ fn fail_closed_on_partial_graphql_stale_pages_and_missing_identities() {
   let mut bad_app = bot_line(vec![bb]);
   bad_app.route_json_mut("repos/o/r/check-runs/12")["head_sha"] = json!(head_sha(2));
   assert_act_fails_without_writes(&mut bad_app, "cannot verify review check run 12");
+}
 
-  // Null rollup on PR #2 blocks whole line
-  let mut null_rollup = base_fake(None, false);
-  null_rollup.route_json_mut("p1:pullRequest")["data"]["repository"]["p2"]["commits"]["nodes"][0]["commit"]
-    ["statusCheckRollup"] = Value::Null;
-  assert_act_fails_without_writes(&mut null_rollup, "incomplete connection");
+type NodeMutator = fn(&mut Value);
+
+/// An incomplete answer for PR #2 of `base_fake`, whose PR #1 is green.
+fn unread_second_pull(mutate: NodeMutator) -> FakeGh {
+  let mut fake = base_fake(None, false);
+  mutate(&mut fake.route_json_mut("p1:pullRequest")["data"]["repository"]["p2"]);
+  fake.set("pulls/1/files", RouteVal::Raw(String::new()));
+  fake.set("pulls/1", RouteVal::Raw(head_sha(1)));
+  fake
+}
+
+fn options(stage: &str) -> CliOptions {
+  let args = ["--repo", REPO, "--mode", "act", "--stage", stage, "--now", "2026-12-15T16:30:00Z"];
+  parse_args(&args.map(str::to_owned)).unwrap()
+}
+
+#[test]
+fn an_unread_pull_is_left_out_and_the_others_still_move() {
+  let cases: [(NodeMutator, &str); 6] = [
+    (|p2| p2["commits"]["nodes"][0]["commit"]["statusCheckRollup"] = Value::Null, "incomplete connection"),
+    (
+      |p2| p2["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["totalCount"] = json!(3),
+      "check contexts expected 3, read 2",
+    ),
+    (|p2| p2["headRefOid"] = json!(head_sha(7)), "head changed while reading pages"),
+    (|p2| p2["queueRemovals"] = Value::Null, "incomplete merge queue history"),
+    (|p2| p2["commits"]["nodes"][0]["commit"]["checkSuites"] = json!({}), "incomplete check suites"),
+    (|p2| p2["labels"] = Value::Null, "incomplete labels"),
+  ];
+  for (mutate, reason) in cases {
+    let mut fake = unread_second_pull(mutate);
+    let report = run_with_runner(&options("2"), &mut fake).unwrap_or_else(|err| panic!("{reason}: {err}"));
+    assert_eq!(report.unread.len(), 1, "{reason}: {:?}", report.unread);
+    assert!(report.unread[0].starts_with("#2 left out") && report.unread[0].contains(reason), "{:?}", report.unread);
+    assert!(report.text.contains(&report.unread[0]), "the summary must name the unread PR: {}", report.text);
+    assert_eq!(report.json["order"], json!([1]));
+    let writes: Vec<String> = fake
+      .calls
+      .iter()
+      .map(|call| call.join(" "))
+      .filter(|call| ["mutation(", "-X POST", "-X PUT", "-X DELETE"].iter().any(|write| call.contains(write)))
+      .collect();
+    assert_eq!(writes.len(), 1, "{reason}: only PR #1 may be written to: {writes:?}");
+    assert!(writes[0].contains("id=PR_1"), "{reason}: {writes:?}");
+
+    let mut serial = unread_second_pull(mutate);
+    let err = run_with_runner(&options("1"), &mut serial).err().expect("stage 1 stops, the order is unknown");
+    assert!(err.contains(reason), "expected `{reason}`, got `{err}`");
+    assert!(!serial.calls.iter().any(|call| call.join(" ").contains("mutation(")), "stage 1 must not write");
+  }
+}
+
+#[test]
+fn an_unread_pull_in_the_queue_still_counts_as_queued() {
+  let mut fake = unread_second_pull(|p2| p2["queueRemovals"] = Value::Null);
+  fake.route_json_mut("pullRequests(states:OPEN")["data"]["repository"]["pullRequests"]["nodes"][1]
+    ["isInMergeQueue"] = json!(true);
+  let now = parse_rfc3339_secs("2026-12-15T16:30:00Z").unwrap();
+  let line = read_line(&mut fake, REPO, Stage::Parallel, now).unwrap();
+  assert_eq!(line.queued_outside, [2]);
+  assert_eq!(line.unread.keys().copied().collect::<Vec<_>>(), [2]);
 }
 
 #[test]
@@ -1010,7 +1071,7 @@ fn rejects_unreadable_labels_and_unknown_queue_membership() {
       "2026-12-15T16:30:00Z".into(),
     ])
     .unwrap();
-    let err = run_with_runner(&serial_opts, &mut fake).unwrap_err();
+    let err = run_with_runner(&serial_opts, &mut fake).err().expect("unknown queue membership stops the pass");
     assert!(err.contains("unknown merge queue membership"), "{err}");
     assert!(
       !fake.calls.iter().any(|c| c.iter().any(|a| a.starts_with(&format!("repos/{REPO}/pulls/")))),
@@ -1115,7 +1176,7 @@ fn conflict_comments_overlaps_and_head_revalidation() {
   let mut node_ids = BTreeMap::new();
   node_ids.insert(1, "PR_1".into());
   node_ids.insert(2, "PR_2".into());
-  let line = Line { pulls: vec![pr(1), pr(2)], node_ids, queued_outside: vec![] };
+  let line = Line { pulls: vec![pr(1), pr(2)], node_ids, queued_outside: vec![], unread: BTreeMap::new() };
   let actions = vec![
     Action { kind: ActionKind::Arm, pr: 1, head: head_sha(1), reason: String::new() },
     Action { kind: ActionKind::Arm, pr: 2, head: head_sha(2), reason: String::new() },

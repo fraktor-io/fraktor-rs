@@ -146,6 +146,15 @@ pub(crate) struct Line {
   pub(crate) pulls: Vec<Pull>,
   pub(crate) node_ids: BTreeMap<u64, String>,
   pub(crate) queued_outside: Vec<u64>,
+  /// PRs that could not be read completely, with the reason. No action may name one of them.
+  pub(crate) unread: BTreeMap<u64, String>,
+}
+
+impl Line {
+  /// One line per unread PR for the summary, the report, and the error that ends the run.
+  pub(crate) fn unread_notes(&self) -> Vec<String> {
+    self.unread.iter().map(|(n, reason)| format!("#{n} left out, could not be read: {reason}")).collect()
+  }
 }
 
 pub(crate) fn parse_mergeable(raw: &str) -> MergeableState {

@@ -5,6 +5,7 @@
     "tools/xtask/xtask/src/merge_line/*",
     "tools/xtask/specs/merge_line.qnt",
     "tools/xtask/specs/merge_line_ejection.qnt",
+    "tools/xtask/specs/merge_line_unread.qnt",
     "tools/xtask/specs/review_gate.qnt",
     "tools/xtask/specs/review_scan.qnt"
   ],

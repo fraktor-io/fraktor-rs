@@ -16,6 +16,8 @@ use tempfile::tempdir;
 
 #[path = "merge_line/ejection.rs"]
 mod ejection;
+#[path = "merge_line/unread.rs"]
+mod unread;
 #[path = "merge_line/wakeup.rs"]
 mod wakeup;
 
@@ -165,9 +167,13 @@ impl MockEnv {
     fs::write(self.dir.path().join(format!("resp_{name}_{index}")), body.to_string()).unwrap();
   }
 
-  fn run_cli(&self, now: &str) -> Result<Value, String> {
+  fn write_routes(&self) {
     let table = self.routes.iter().map(|(n, k)| format!("{n}\t{k}")).collect::<Vec<_>>().join("\n");
     fs::write(self.dir.path().join("routes.txt"), table).unwrap();
+  }
+
+  fn run_cli(&self, now: &str) -> Result<Value, String> {
+    self.write_routes();
     let out = Command::new(xtask_bin())
       .args(["merge-line", "--repo", REPO, "--mode", "shadow", "--now", now, "--json"])
       .env("PATH", self.dir.path())
