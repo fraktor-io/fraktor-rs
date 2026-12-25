@@ -497,6 +497,14 @@ impl Harness {
     self.logged(logged);
   }
 
+  /// Ends the system and returns whether it has ended. The refusals are for the tasks
+  /// of the walk. The model drops them here, and the system hands its own end to the
+  /// same executor.
+  fn end_system(&mut self) -> bool {
+    self.refusals.store(0, Ordering::Release);
+    self.system.terminate_and_run().is_completed()
+  }
+
   fn step(&mut self, action: &str) -> Result {
     match action {
       | "init" | "initBugNoRejectionCause" | "initBugRepeatingUsesDispatcher" | "initBugReportUsesDispatcherId" => {},
@@ -508,8 +516,7 @@ impl Harness {
         self.refusals.store(2, Ordering::Release);
       },
       | "shutdown" => {
-        let terminated = self.system.terminate_and_run();
-        assert!(terminated.is_completed(), "system terminated");
+        assert!(self.end_system(), "system terminated");
         while self.shutdowns.try_recv().is_ok() {}
         self.shut_down = true;
         self.caller_blocked = false;
@@ -573,7 +580,7 @@ impl Harness {
 impl Drop for Harness {
   fn drop(&mut self) {
     if !self.shut_down {
-      drop(self.system.terminate_and_run());
+      self.end_system();
     }
   }
 }
