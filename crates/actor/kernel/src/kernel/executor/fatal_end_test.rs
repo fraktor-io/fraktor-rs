@@ -23,12 +23,14 @@ use crate::kernel::actor::ActorContext;
 use crate::kernel::dispatch::{
   DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
 };
-use crate::kernel::tests::CondvarSignal;
+use crate::kernel::tests::{CondvarSignal, StdLockFactory};
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_port::DispatcherExecutorFactory;
 use fraktor_actor_port::{WakeSignal, WakeSignalFactory};
 use std::panic::{self, AssertUnwindSafe};
+use std::sync::OnceLock;
 
-const CALLING_THREAD: &str = "calling-thread";
+pub(super) const CALLING_THREAD: &str = "calling-thread";
 
 struct CondvarSignals;
 
@@ -38,21 +40,42 @@ impl WakeSignalFactory for CondvarSignals {
   }
 }
 
+/// A system without a failure catcher, so that a panic leaves its run as a fatal
+/// error leaves Pekko's. Its default dispatcher runs on `pool`, or by hand.
 fn executor_without_catcher(name: &str, pool: Option<&HeldPool>) -> Arc<Executor> {
-  let prerequisites = DispatcherPrerequisites::new(Arc::new(CondvarSignals));
+  executor_with(name, on_held_pool(pool), Arc::new(StdLockFactory), SupervisorStrategy::default_strategy())
+}
+
+fn on_held_pool(pool: Option<&HeldPool>) -> Option<Arc<dyn DispatcherExecutorFactory>> {
+  pool.map(|pool| Arc::new(pool.clone()) as Arc<dyn DispatcherExecutorFactory>)
+}
+
+/// [`executor_without_catcher`] with `locks`, whose `/user` applies `strategy`.
+pub(super) fn executor_with(
+  name: &str,
+  pool: Option<Arc<dyn DispatcherExecutorFactory>>,
+  locks: Arc<dyn LockFactory>,
+  strategy: SupervisorStrategy,
+) -> Arc<Executor> {
+  let prerequisites = DispatcherPrerequisites::new(Arc::new(CondvarSignals)).with_lock_factory(locks);
   let calling_thread = DispatcherConfig { id: CALLING_THREAD.to_string(), kind: DispatcherKind::CallingThread };
   let mut dispatchers = Dispatchers::new(vec![calling_thread]);
   if let Some(pool) = pool {
-    dispatchers = dispatchers.with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5));
+    dispatchers = dispatchers.with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5));
   }
   let boundary: Arc<dyn ShardBoundary> = Arc::new(ChannelBoundary::new());
-  let setup = ActorSystemSetup::empty().with_setup(prerequisites).with_setup(dispatchers);
+  let setup = ActorSystemSetup::empty()
+    .with_setup(prerequisites)
+    .with_setup(dispatchers)
+    .with_setup(GuardianSupervisorStrategy::new(move || strategy.clone()));
   let root = ActorPath::from_root(RootActorPath::new(Address::new("pekko", name)));
   let parts = SystemParts::new(name, &boundary, &setup, None);
-  Arc::new_cyclic(|own| {
+  let executor = Arc::new_cyclic(|own| {
     let fatal = FatalErrorSettings::new(false);
     Executor::new_for_system(root, boundary, parts, None, fatal, &setup, None, own.clone(), None)
-  })
+  });
+  executor.start_guardians();
+  executor
 }
 
 // #2611: Messages waiting at the shard boundary for `/user` when a hand-driven
@@ -226,9 +249,11 @@ fn a_fatal_drop_ends_the_system_and_runs_the_termination_callback_once() {
   assert_eq!(callbacks.load(Ordering::Acquire), 1, "termination callback must run exactly once");
 }
 
-/// Four children of `/user` have failed, and the decider raises a fatal error
-/// for the first and the third. `/user` still decides the others before it
-/// stops, as each `Failed` waits ahead of `Terminate` (`Mailbox.scala:305-319`).
+/// A second child of `/user` fails while the decider raises a fatal error for the
+/// first. `/user` still decides it before it stops, as a `Failed` that waits comes
+/// before the `Terminate` (`Mailbox.scala:262-272,305-319`). What the run has
+/// already taken together with the first is lost, in Pekko too: `systemDrain`
+/// empties the queue into a local list.
 fn a_fatal_error_skips_no_waiting_failure(name: &str, pool: Option<&HeldPool>) {
   struct Failing(Arc<AtomicUsize>);
   impl Actor for Failing {
@@ -248,34 +273,37 @@ fn a_fatal_error_skips_no_waiting_failure(name: &str, pool: Option<&HeldPool>) {
     }
   }
 
-  let executor = executor_without_catcher(name, pool);
-  let drive = || match pool {
-    | Some(pool) => pool.run_next(),
-    | None => Executor::lend(&executor, |e| e.run_one()),
-  };
   let asked = Arc::new(AtomicUsize::new(0));
   let decided = Arc::new(AtomicUsize::new(0));
   let failed = Arc::new(AtomicUsize::new(0));
   let (asks, decides, failures) = (Arc::clone(&asked), Arc::clone(&decided), Arc::clone(&failed));
-  let system = Arc::downgrade(&executor);
-  executor.user_children.replace_strategy(SupervisorStrategy::default_strategy().with_decider(move |_, _| {
-    let earlier = asks.fetch_add(1, Ordering::SeqCst);
-    if earlier == 0 {
-      // Another thread runs the children that a hand-driven system has not run
-      // yet. Their failures wait for the turn of `/user`.
+  let started = Arc::new(OnceLock::<(Weak<Executor>, ActorRef)>::new());
+  let (of_decider, held) = (Arc::clone(&started), pool.cloned());
+  let strategy = SupervisorStrategy::default_strategy().with_decider(move |_, _| {
+    if asks.fetch_add(1, Ordering::SeqCst) == 0 {
+      let (system, second) = of_decider.get().expect("the system has started");
       let system = system.upgrade().expect("the system is there");
+      second.tell("fail", second.no_sender());
       thread::scope(|scope| {
         scope.spawn(|| {
-          while failures.load(Ordering::SeqCst) < 4 {
-            Executor::lend(&system, |e| e.run_one());
+          while failures.load(Ordering::SeqCst) < 2 {
+            match &held {
+              | Some(pool) => pool.run_next(),
+              | None => Executor::lend(&system, |e| e.run_one()),
+            };
           }
         });
       });
+      panic!("a fatal error of the decider on purpose");
     }
-    assert!(earlier % 2 == 1, "a fatal error of the decider on purpose");
     decides.fetch_add(1, Ordering::SeqCst);
     Directive::Restart
-  }));
+  });
+  let executor = executor_with(name, on_held_pool(pool), Arc::new(StdLockFactory), strategy);
+  let drive = || match pool {
+    | Some(pool) => pool.run_next(),
+    | None => Executor::lend(&executor, |e| e.run_one()),
+  };
   let post_stops = Arc::new(AtomicUsize::new(0));
   let stops = Arc::clone(&post_stops);
   executor.try_spawn_user(Props::new(move || Witness(Arc::clone(&stops))), None).unwrap();
@@ -285,24 +313,23 @@ fn a_fatal_error_skips_no_waiting_failure(name: &str, pool: Option<&HeldPool>) {
     calls.fetch_add(1, Ordering::SeqCst);
   })
   .expect("the callback is registered");
-  let children = [(); 4].map(|()| {
+  let [first, second] = [(); 2].map(|()| {
     let failures = Arc::clone(&failed);
     executor.try_spawn_user(Props::new(move || Failing(Arc::clone(&failures))), None).unwrap()
   });
   for _ in 0..32 {
     drive();
   }
-  for child in &children {
-    child.tell("fail", child.no_sender());
-  }
+  assert!(started.set((Arc::downgrade(&executor), second)).is_ok(), "the system starts once");
+  first.tell("fail", first.no_sender());
   let raised = (0..32).any(|_| panic::catch_unwind(AssertUnwindSafe(drive)).is_err());
   assert!(raised, "the first decision raises the error");
-  assert_eq!(failed.load(Ordering::SeqCst), 4, "the four children have failed before the first error");
+  assert_eq!(failed.load(Ordering::SeqCst), 2, "the second child has failed before the error");
   for _ in 0..32 {
     drive();
   }
-  assert_eq!(asked.load(Ordering::SeqCst), 4, "`/user` takes each failure once");
-  assert_eq!(decided.load(Ordering::SeqCst), 2, "`/user` decides the second and the fourth");
+  assert_eq!(asked.load(Ordering::SeqCst), 2, "`/user` takes each failure once");
+  assert_eq!(decided.load(Ordering::SeqCst), 1, "`/user` decides the second");
   assert!(executor.is_terminated(), "the fatal error ends the system");
   assert_eq!(post_stops.load(Ordering::SeqCst), 1, "the other actor runs `post_stop`");
   assert_eq!(callbacks.load(Ordering::SeqCst), 1, "the termination callback runs");
