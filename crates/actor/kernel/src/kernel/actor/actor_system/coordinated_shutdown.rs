@@ -27,6 +27,7 @@ mod future;
 mod id;
 mod jvm_exit_reason;
 mod jvm_hook_wait;
+mod phase_run;
 mod process_exit_context;
 mod reason;
 mod settings;
