@@ -4,17 +4,18 @@
 // Deadline arithmetic shared by the public wheel and the Executor (#587).
 // The wheel holds a task of the scheduler and a fixed-rate timer of a machine
 // (#588). The executor's index holds a receive timeout. Time is an integer.
-// Clock readings between replacements only increase. The FSM lifecycle and
+// The clock readings only increase. The FSM lifecycle and
 // mailbox delivery are covered by fsm_named_timers.qnt and fsm_timing.qnt.
 // The executor looks for due deadlines only when their floor is at or before
-// the clock (#2322). Every deadline it indexes lowers the floor, a clock switch
-// lowers it to the rebased deadline, and a look sets it to the earliest deadline
-// left; a cancel leaves it lower than any deadline.
+// the clock (#2322). Every deadline it indexes lowers the floor, and a look sets
+// it to the earliest deadline left; a cancel leaves it lower than any deadline.
 //
 // `invariant` is proved by induction, for walks of any length
 // (`executor_timer_deadline_induction`, below).
 //
 // Pekko v2.0.0, actor/src/main/scala/org/apache/pekko/actor:
+// - the wheel counts its ticks from 0, when the scheduler is built:
+//   LightArrayRevolverScheduler.scala:218 (`start`).
 // - rounded, wheelDeadline: LightArrayRevolverScheduler.scala:181-186
 //   (`scheduleOnce` rounds the delay up) and 285-305 (`checkQueue` rounds the
 //   time since `start` up and adds the ticks).
@@ -34,12 +35,6 @@
 //   the wheel. The executor here holds these deadlines in an index of its own,
 //   and the floor spares it a look at the index. Recorded in
 //   docs/pekko-differences/36-deadline-table-per-system.yaml.
-// - `replaceClock` and `switchClockDuringTick` have no counterpart: Pekko's
-//   clock is `System.nanoTime` for the life of the scheduler. Here a platform
-//   or a test may install a clock, and pending deadlines keep the delay left.
-// - `phase` starts at the first look or reservation, not when the scheduler is
-//   built (LightArrayRevolverScheduler.scala:218), because the clock may be
-//   installed after that.
 // - A drive is one look at the queue. Pekko's thread looks at it before each
 //   sleep. A task that it runs in one look and that has no tick left again waits
 //   for the next look in both.
@@ -50,7 +45,6 @@ module executor_timer_deadline {
   pure val MaxTicks = 2147483647
   // The floor of an executor without deadlines.
   pure val NoFloor = 1000000000
-  type Phase = Unstarted | Started(int)
   type Deadline = Refused | Accepted(int)
   // `timedOut` says whether the executor has delivered the receive timeout.
   type Pair = NoPair | Reserved({ delay: int, schedulerAt: Deadline, receiveAt: Deadline, timedOut: bool })
@@ -62,22 +56,13 @@ module executor_timer_deadline {
   type State = {
     now: int,
     tick: int,
-    phase: Phase,
     pair: Pair,
     repeat: Repeat,
-    switchedTickFired: bool,
-    switchedTickExpected: bool,
     floor: int,
   }
   // The mistake of a negative control (#1905).
-  type Defect = NoDefect | ReceiveHasItsOwnPhase | KeepsTheFloor | RoundsTheRestUp | DriftsWithTheClock | ReadsTheOldClock
+  type Defect = NoDefect | ReceiveHasItsOwnPhase | KeepsTheFloor | RoundsTheRestUp | DriftsWithTheClock
   var s: State
-
-  pure def phaseAt(phase: Phase, at: int): int =
-    match phase {
-      | Unstarted => at
-      | Started(origin) => origin
-    }
 
   // Time cut down to whole ticks. The solver divides by a number that stands in
   // the model much faster than by a field of the state.
@@ -96,9 +81,6 @@ module executor_timer_deadline {
 
   pure def maxInt(a: int, b: int): int = if (a > b) a else b
   pure def minInt(a: int, b: int): int = if (a < b) a else b
-
-  pure def moveDeadline(deadline: int, before: int, after: int): int =
-    after + maxInt(deadline - before, 0)
 
   pure def isDue(deadline: Deadline, now: int): bool =
     match deadline {
@@ -125,32 +107,22 @@ module executor_timer_deadline {
     s' = {
       now: 0,
       tick: tick,
-      phase: Unstarted,
       pair: NoPair,
       repeat: Off,
-      switchedTickFired: false,
-      switchedTickExpected: false,
       floor: NoFloor,
     }
 
   action init = initWithTick(DefaultTick)
 
-  action startWheel = all {
-    s.phase == Unstarted,
-    s' = { ...s, phase: Started(s.now) },
-  }
-
   action reservePairWith(delay: int, defect: Defect): bool = {
-    val origin = phaseAt(s.phase, s.now)
-    val receiveOrigin = if (defect == ReceiveHasItsOwnPhase) s.now else origin
-    val schedulerAt = wheelDeadline(origin, s.now, delay, s.tick)
+    val receiveOrigin = if (defect == ReceiveHasItsOwnPhase) s.now else 0
+    val schedulerAt = wheelDeadline(0, s.now, delay, s.tick)
     val receiveAt = wheelDeadline(receiveOrigin, s.now, delay, s.tick)
     val scheduler = if (fitsOnWheel(delay, s.tick)) Accepted(schedulerAt) else Refused
     val receive = if (fitsOnWheel(delay, s.tick)) Accepted(receiveAt) else Refused
     val pair = Reserved({ delay: delay, schedulerAt: scheduler, receiveAt: receive, timedOut: false })
     s' = {
       ...s,
-      phase: Started(origin),
       pair: pair,
       floor: if (defect == KeepsTheFloor) s.floor else floorWith(s.floor, pair),
     }
@@ -159,14 +131,13 @@ module executor_timer_deadline {
   action reservePair(delay: int): bool = reservePairWith(delay, NoDefect)
 
   action armRepeat(period: int): bool = {
-    val origin = phaseAt(s.phase, s.now)
     val expected = s.now + period
     all {
       s.repeat == Off,
       period > 0,
-      s' = { ...s, phase: Started(origin), repeat: Armed({
+      s' = { ...s, repeat: Armed({
         period: period, firstExpected: expected, nextExpected: expected,
-        place: AtTick(wheelDeadline(origin, s.now, period, s.tick)), sent: 0,
+        place: AtTick(wheelDeadline(0, s.now, period, s.tick)), sent: 0,
       }) },
     }
   }
@@ -176,7 +147,7 @@ module executor_timer_deadline {
     pure val expected = (if (defect == DriftsWithTheClock) state.now else timer.nextExpected) + timer.period
     pure val left = wholeTicks(maxInt(expected - state.now, 0), state.tick)
     pure val rest = if (defect == RoundsTheRestUp) maxInt(left, state.tick) else left
-    pure val tickAt = tickFrom(phaseAt(state.phase, state.now), state.now, state.tick) + rest
+    pure val tickAt = tickFrom(0, state.now, state.tick) + rest
     {
       ...timer,
       nextExpected: expected,
@@ -222,68 +193,11 @@ module executor_timer_deadline {
 
   action advance(by: int): bool = s' = { ...s, now: s.now + by }
 
-  pure def moveReservation(deadline: Deadline, before: int, after: int): Deadline =
-    match deadline {
-      | Refused => Refused
-      | Accepted(value) => Accepted(moveDeadline(value, before, after))
-    }
-
-  pure def withClock(state: State, at: int): State = {
-    val shift = at - state.now
-    val phase = match state.phase {
-      | Unstarted => Unstarted
-      | Started(origin) => Started(origin + shift)
-    }
-    val pair = match state.pair {
-      | NoPair => NoPair
-      | Reserved(pair) => Reserved({
-        ...pair,
-        schedulerAt: moveReservation(pair.schedulerAt, state.now, at),
-        receiveAt: moveReservation(pair.receiveAt, state.now, at),
-      })
-    }
-    val repeat = match state.repeat {
-      | Off => Off
-      | Armed(timer) => Armed({ ...timer,
-        firstExpected: timer.firstExpected + shift, nextExpected: timer.nextExpected + shift,
-        place: match timer.place {
-          | AtTick(tickAt) => AtTick(tickAt + shift)
-          | InQueue => InQueue
-        },
-      })
-    }
-    { ...state, now: at, phase: phase, pair: pair, repeat: repeat, floor: floorWith(state.floor, pair) }
-  }
-
-  action replaceClock(at: int): bool = s' = withClock(s, at)
-
-  pure def schedulerFiredAt(pair: Pair, reading: int): bool =
-    match pair {
-      | NoPair => false
-      | Reserved(p) => isDue(p.schedulerAt, reading)
-    }
-
-  // The tick samples the old clock before the switch, then uses the new reading
-  // to check the pending task's rebased deadline.
-  action switchClockDuringTickWith(at: int, defect: Defect): bool = {
-    val moved = withClock(s, at)
-    val tickReading = if (defect == ReadsTheOldClock) s.now else at
-    s' = {
-      ...moved,
-      phase: Started(phaseAt(moved.phase, at)),
-      switchedTickFired: schedulerFiredAt(moved.pair, tickReading),
-      switchedTickExpected: schedulerFiredAt(moved.pair, at),
-    }
-  }
-
-  action switchClockDuringTick(at: int): bool = switchClockDuringTickWith(at, NoDefect)
-
   // Periods below a tick, and one of more than a tick, whose nominal times
   // decide on which tick it goes on.
   pure val Periods = Set(1, 3, 9, 15)
 
   action step = any {
-    startWheel,
     { nondet delay = Set(1, 10, 11).oneOf(); reservePair(delay) },
     { nondet period = Periods.oneOf(); armRepeat(period) },
     { nondet by = Set(1, 3, 10, 35).oneOf(); advance(by) },
@@ -330,7 +244,6 @@ module executor_timer_deadline {
     }
   }
 
-  val switchedTickMatchesRebasedDeadline = s.switchedTickFired == s.switchedTickExpected
   // The floor is never later than an indexed deadline, so a look at or after
   // the deadline finds the receive timeout (#2322).
   val floorCoversTheReceiveTimeout = indexed(s.pair).forall(at => s.floor <= at)
@@ -339,7 +252,6 @@ module executor_timer_deadline {
     sameDelayOnSameWheel
     and repeatKeepsNominalOccurrences
     and repeatIsLessThanATickLate
-    and switchedTickMatchesRebasedDeadline
     and floorCoversTheReceiveTimeout
 
   def reservedFor(delay: int, deadline: Deadline): bool =
@@ -354,7 +266,7 @@ module executor_timer_deadline {
   }
 
   run sharedPhaseTest = init
-    .then(startWheel).then(advance(3)).then(reservePair(10))
+    .then(advance(3)).then(reservePair(10))
     .expect(reservedFor(10, Accepted(20)) and invariant)
 
   // A period below a tick leaves no tick to wait for, whatever the clock reads.
@@ -386,7 +298,7 @@ module executor_timer_deadline {
     .then(advance(1)).then(drive).expect(s.floor == NoFloor and indexed(s.pair) == Set() and invariant)
 
   run bugReceiveOwnPhaseTest = init
-    .then(startWheel).then(advance(3)).then(reservePairWith(10, ReceiveHasItsOwnPhase))
+    .then(advance(3)).then(reservePairWith(10, ReceiveHasItsOwnPhase))
     .expect(not(sameDelayOnSameWheel) and not(invariant))
 
   run bugRestIsRoundedUpTest = init
@@ -408,8 +320,6 @@ module executor_timer_deadline {
   action initAnywhere = {
     nondet now = Int.oneOf()
     nondet tick = Ticks.oneOf()
-    nondet started = Bool.oneOf()
-    nondet origin = Int.oneOf()
     nondet hasPair = Bool.oneOf()
     nondet delay = Int.oneOf()
     nondet schedulerFits = Bool.oneOf()
@@ -424,13 +334,10 @@ module executor_timer_deadline {
     nondet queued = Bool.oneOf()
     nondet tickAt = Int.oneOf()
     nondet sentBefore = Int.oneOf()
-    nondet fired = Bool.oneOf()
-    nondet expected = Bool.oneOf()
     nondet floor = Int.oneOf()
     s' = {
       now: now,
       tick: tick,
-      phase: if (started) Started(origin) else Unstarted,
       pair: if (hasPair) Reserved({
         delay: delay,
         schedulerAt: if (schedulerFits) Accepted(schedulerAt) else Refused,
@@ -441,8 +348,6 @@ module executor_timer_deadline {
         period: period, firstExpected: firstExpected, nextExpected: nextExpected,
         place: if (queued) InQueue else AtTick(tickAt), sent: sentBefore,
       }) else Off,
-      switchedTickFired: fired,
-      switchedTickExpected: expected,
       floor: floor,
     }
   }
