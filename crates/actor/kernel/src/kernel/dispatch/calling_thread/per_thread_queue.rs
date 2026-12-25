@@ -147,10 +147,12 @@ impl CallingThreadQueue {
     }
   }
 
-  /// Appends a pre-classified gathered envelope into `own` without bypassing
+  /// Classifies a gathered envelope for `own` and appends it without bypassing
   /// any existing destination overflow (`CallingThreadDispatcher.scala:109-123`,
-  /// #2894, #2890).
-  fn enqueue_gathered_classified(&self, own_key: usize, own: &Arc<dyn MessageQueue>, classified: ClassifiedEnvelope) {
+  /// #2894, #2890). A classification made by the source context's queue does
+  /// not hold for `own`.
+  fn enqueue_gathered(&self, own_key: usize, own: &Arc<dyn MessageQueue>, envelope: Envelope) {
+    let classified = own.classify(envelope);
     if self.has_overflow_for(own_key) {
       self.spill_overflow_into(own_key, own);
       if self.has_overflow_for(own_key) {
@@ -207,31 +209,23 @@ impl MessageQueue for CallingThreadQueue {
 
   fn gather_other_threads(&self) {
     let own_key = (self.context_key)();
-    let others: Vec<Arc<dyn MessageQueue>> = self
-      .queues
-      .with(|map| map.iter().filter(|&(&key, _)| key != own_key).map(|(_, queue)| Arc::clone(queue)).collect());
-    let other_overflow: Vec<ClassifiedEnvelope> = self.overflow.with(|map| {
-      let keys: Vec<usize> = map.keys().copied().filter(|&key| key != own_key).collect();
-      let mut moved = Vec::new();
-      for key in keys {
-        if let Some(queue) = map.remove(&key) {
-          moved.extend(queue);
-        }
-      }
-      moved
+    let others: Vec<(usize, Arc<dyn MessageQueue>)> = self.queues.with(|map| {
+      map.iter().filter(|&(&key, _)| key != own_key).map(|(&key, queue)| (key, Arc::clone(queue))).collect()
     });
-    if others.is_empty() && other_overflow.is_empty() {
+    if others.is_empty() {
       return;
     }
     let own = self.own_queue();
-    for other in others {
+    // A context's overflow follows its queue, before the next context's
+    // envelopes. It is taken one at a time: `classify` is a user callback, and
+    // an unwind out of it must leave the rest queued.
+    for (other_key, other) in others {
       while let Some(envelope) = other.dequeue() {
-        let classified = own.classify(envelope);
-        self.enqueue_gathered_classified(own_key, &own, classified);
+        self.enqueue_gathered(own_key, &own, envelope);
       }
-    }
-    for classified in other_overflow {
-      self.enqueue_gathered_classified(own_key, &own, classified);
+      while let Some(classified) = self.pop_overflow_for(other_key) {
+        self.enqueue_gathered(own_key, &own, classified.into_envelope());
+      }
     }
   }
 
