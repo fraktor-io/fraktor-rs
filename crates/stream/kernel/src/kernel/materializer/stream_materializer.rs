@@ -433,6 +433,9 @@ impl StreamMaterializer {
     self.host_interpreter(interpreter, timers, attributes, &flow_prefix, 0)
   }
 
+  /// Starts the actor of an island and retains it until it stops. The actor of an island without stages
+  /// stops in its `preStart`, before it hosts any active shell, so it is started but not retained
+  /// (`ActorGraphInterpreter.scala:953-967,1003-1010`).
   fn host_interpreter(
     &self,
     mut interpreter: GraphInterpreter,
@@ -457,6 +460,7 @@ impl StreamMaterializer {
     let interpreter = interpreter
       .with_supervisor(supervisor.clone())
       .with_error_log_of(supervisor, supervisor.interpreter_path(&actor_name));
+    let has_stages = !interpreter.is_completed();
     let mut shell = GraphInterpreterShell::with_interpreter(shell_id, stream_name, interpreter)
       .with_input_buffer_max(input_buffer_max);
     let rollback_timers = timers.clone();
@@ -483,6 +487,9 @@ impl StreamMaterializer {
         return Err(err);
       },
     };
+    if !has_stages {
+      return Ok(actor_ref);
+    }
     let stop_ref = actor_ref.clone();
     let on_shutdown: CleanupFn =
       Box::new(move || stop_ref.tell(ActorGraphInterpreterCommand::Shutdown, stop_ref.no_sender()));
