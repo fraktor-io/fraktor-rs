@@ -4223,7 +4223,7 @@ impl SharedTables {
   fn non_cell_unwatch(&self, watcher: &ActorRef, target: &ActorRef) {
     if self.owns(watcher) {
       if let Some(fn_state) = watcher.function_ref_state() {
-        if !fn_state.unwatch_outside(target) {
+        if !fn_state.unwatch_outside(watcher, target) {
           self
             .send_system_message(target, SystemMessage::Unwatch { watchee: target.clone(), watcher: watcher.clone() });
         }

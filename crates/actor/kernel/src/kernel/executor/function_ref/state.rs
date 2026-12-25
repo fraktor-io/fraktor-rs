@@ -54,21 +54,21 @@ impl FunctionRefState {
 
   /// Registers `target` under `FunctionRef::watch` (`ActorRef.scala:1032-1047`).
   ///
-  /// Skips recording into `watching` once stopped (`!state.live`, because
-  /// `take_on_stop` will never run again to drain it) or when `target` is
-  /// `watcher` itself (preventing a strong `RoutedBoundary -> FunctionRefState
-  /// -> watching -> RoutedBoundary` `Arc` cycle). The caller still sends
-  /// `Watch` so any `Terminated` reply routes through a closed boundary to
-  /// dead letters (#2624).
+  /// Skips recording once stopped (`!state.live`, because `take_on_stop` will
+  /// never run again to drain it). A `target` that is `watcher` itself is
+  /// recorded as a flag (preventing a strong `RoutedBoundary ->
+  /// FunctionRefState -> watching -> RoutedBoundary` `Arc` cycle). The caller
+  /// still sends `Watch` so any `Terminated` reply routes through a closed
+  /// boundary to dead letters (#2624).
   pub(in super::super) fn watch_own(&self, watcher: &ActorRef, target: &ActorRef) {
-    if SharedTables::same_watch_target(watcher, target) {
-      return;
-    }
+    let is_self = SharedTables::same_watch_target(watcher, target);
     self.watch.with(|state| {
       if !state.live {
         return;
       }
-      if !state.watching.iter().any(|watched| SharedTables::same_watch_target(watched, target)) {
+      if is_self {
+        state.watching_self = true;
+      } else if !state.watching.iter().any(|watched| SharedTables::same_watch_target(watched, target)) {
         state.watching.push(target.clone());
       }
     });
@@ -76,8 +76,10 @@ impl FunctionRefState {
 
   /// Removes `target` from `FunctionRef::watch` and returns whether an outside
   /// `ActorSystem::watch` still watches `target`.
-  pub(in super::super) fn unwatch_own(&self, target: &ActorRef) -> bool {
+  pub(in super::super) fn unwatch_own(&self, watcher: &ActorRef, target: &ActorRef) -> bool {
+    let is_self = SharedTables::same_watch_target(watcher, target);
     let (dropped, still_watched) = self.watch.with(|state| {
+      state.watching_self &= !is_self;
       let dropped: Vec<_> =
         state.watching.extract_if(.., |watched| SharedTables::same_watch_target(watched, target)).collect();
       let still_watched = state.outside_watching.iter().any(|watched| SharedTables::same_watch_target(watched, target));
@@ -88,8 +90,9 @@ impl FunctionRefState {
   }
 
   /// Returns whether `FunctionRef::watch` currently watches `target`.
-  pub(in super::super) fn is_watching_own(&self, target: &ActorRef) -> bool {
-    self.watch.with(|state| state.watching.iter().any(|watched| SharedTables::same_watch_target(watched, target)))
+  pub(in super::super) fn is_watching_own(&self, watcher: &ActorRef, target: &ActorRef) -> bool {
+    let is_self = SharedTables::same_watch_target(watcher, target);
+    self.watch.with(|state| state.is_watching(target, is_self))
   }
 
   /// Registers `target` under an outside `ActorSystem::watch`. Returns `true`
@@ -106,11 +109,12 @@ impl FunctionRefState {
 
   /// Removes `target` from outside `ActorSystem::watch` and returns whether
   /// `FunctionRef::watch` still watches `target`.
-  pub(in super::super) fn unwatch_outside(&self, target: &ActorRef) -> bool {
+  pub(in super::super) fn unwatch_outside(&self, watcher: &ActorRef, target: &ActorRef) -> bool {
+    let is_self = SharedTables::same_watch_target(watcher, target);
     let (dropped, still_watched) = self.watch.with(|state| {
       let dropped: Vec<_> =
         state.outside_watching.extract_if(.., |watched| SharedTables::same_watch_target(watched, target)).collect();
-      let still_watched = state.watching.iter().any(|watched| SharedTables::same_watch_target(watched, target));
+      let still_watched = state.is_watching(target, is_self);
       (dropped, still_watched)
     });
     drop(dropped);
