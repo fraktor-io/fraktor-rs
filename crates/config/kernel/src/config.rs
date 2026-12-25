@@ -22,6 +22,7 @@ use fraktor_config_domain::{
 use crate::{
   config_error::ConfigError,
   parse::parse_hocon_object,
+  resolve::{resolve_object, ResolveOptions},
   unit_query::{to_bytes, to_duration, to_duration_in, to_duration_nanos, to_memory_size},
   value::{indexed_values, parse_lookup_segments, render_path_segments, ConfigObject, ConfigValue, Origin},
 };
@@ -56,6 +57,21 @@ impl Config {
   /// Returns a reference to the root [`ConfigObject`].
   pub fn root(&self) -> &ConfigObject {
     &self.root
+  }
+
+  /// Returns `true` when this configuration contains no unresolved substitutions or merges.
+  pub fn is_resolved(&self) -> bool {
+    self.root.is_resolved()
+  }
+
+  /// Resolves all substitutions using default [`ResolveOptions`].
+  pub fn resolve(&self) -> Result<Self, ConfigError> {
+    self.resolve_with(ResolveOptions::default())
+  }
+
+  /// Resolves all substitutions using the provided [`ResolveOptions`].
+  pub fn resolve_with(&self, options: ResolveOptions) -> Result<Self, ConfigError> {
+    resolve_object(&self.root, options).map(Self::from_object)
   }
 
   /// Merges this configuration with `fallback`, letting this configuration win on key conflicts.
@@ -247,6 +263,9 @@ impl Config {
     if items.is_empty() && !matches!(value, ConfigValue::List(..)) {
       return Err(wrong_type(path, "list", value.type_name()));
     }
+    if items.iter().any(|item| !item.is_resolved()) {
+      return Err(ConfigError::NotResolved { path: path.to_string() });
+    }
     items.into_iter().map(|item| convert(path, item)).collect()
   }
 
@@ -264,6 +283,7 @@ impl Config {
     for (idx, seg) in segs[..segs.len().saturating_sub(1)].iter().enumerate() {
       match cur.get(seg) {
         | Some(ConfigValue::Object(child)) => cur = child,
+        | Some(ConfigValue::Unresolved(_)) => return Err(ConfigError::NotResolved { path: path_str.to_string() }),
         | Some(ConfigValue::Null(_)) | None => return Err(ConfigError::Missing { path: path_str.to_string() }),
         | Some(other) => {
           let prefix = render_path_segments(&segs[..=idx]);
@@ -271,7 +291,13 @@ impl Config {
         },
       }
     }
-    cur.get(segs.last().map_or("", String::as_str)).ok_or_else(|| ConfigError::Missing { path: path_str.to_string() })
+    let found = cur
+      .get(segs.last().map_or("", String::as_str))
+      .ok_or_else(|| ConfigError::Missing { path: path_str.to_string() })?;
+    if matches!(found, ConfigValue::Unresolved(_)) {
+      return Err(ConfigError::NotResolved { path: path_str.to_string() });
+    }
+    Ok(found)
   }
 
   fn lookup_non_null(&self, path_str: &str) -> Result<&ConfigValue, ConfigError> {

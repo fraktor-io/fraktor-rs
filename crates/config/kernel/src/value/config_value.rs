@@ -5,6 +5,7 @@
 use alloc::{
   format,
   string::{String, ToString},
+  vec,
   vec::Vec,
 };
 use core::fmt::{Display, Formatter, Result as FmtResult};
@@ -18,7 +19,7 @@ use fraktor_config_domain::{
 use crate::{
   config_error::ConfigError,
   parse::parse_hocon_value,
-  value::{BigInt, ConfigObject, FiniteF64, Origin},
+  value::{BigInt, ConfigObject, FiniteF64, Origin, Unresolved},
 };
 
 /// Configuration value carrying its source [`Origin`] (HOCON analogue: `ConfigValue`).
@@ -40,6 +41,8 @@ pub enum ConfigValue {
   List(Vec<ConfigValue>, Origin),
   /// Nested key-value object.
   Object(ConfigObject),
+  /// Unresolved substitution, concatenation, or delayed merge node.
+  Unresolved(Unresolved),
 }
 
 impl ConfigValue {
@@ -64,7 +67,22 @@ impl ConfigValue {
       | Self::String(_, o)
       | Self::List(_, o) => o,
       | Self::Object(obj) => obj.origin(),
+      | Self::Unresolved(u) => u.origin(),
     }
+  }
+
+  /// Returns `true` when this value and all nested values contain no unresolved nodes.
+  pub fn is_resolved(&self) -> bool {
+    let mut stack = vec![self];
+    while let Some(cur) = stack.pop() {
+      match cur {
+        | Self::Unresolved(_) => return false,
+        | Self::List(items, _) => stack.extend(items.iter()),
+        | Self::Object(obj) => stack.extend(obj.entries().values()),
+        | _ => {},
+      }
+    }
+    true
   }
 
   /// Returns the human-readable value kind name.
@@ -76,6 +94,7 @@ impl ConfigValue {
       | Self::String(_, _) => "string",
       | Self::List(_, _) => "list",
       | Self::Object(_) => "object",
+      | Self::Unresolved(_) => "unresolved",
     }
   }
 
@@ -91,6 +110,9 @@ impl ConfigValue {
   /// Two objects merge recursively with `self` winning. Non-object values and lists ignore their
   /// fallback, and an object that hides a non-object fallback ignores any subsequent fallbacks.
   pub fn with_fallback(&self, fallback: &Self) -> Self {
+    if matches!(self, Self::Unresolved(_)) {
+      return delay_merge(self.clone(), fallback.clone());
+    }
     match MergeDecision::decide(self.value_kind(), fallback.value_kind()) {
       | MergeDecision::MergeObjects => match (self, fallback) {
         | (Self::Object(winner), Self::Object(fb)) => Self::Object(winner.with_fallback(fb)),
@@ -109,7 +131,8 @@ impl ConfigValue {
       | Self::Int(_, _)
       | Self::BigInt(_, _)
       | Self::Double(_, _)
-      | Self::String(_, _) => ValueKind::Scalar,
+      | Self::String(_, _)
+      | Self::Unresolved(_) => ValueKind::Scalar,
       | Self::List(_, _) => ValueKind::List,
       | Self::Object(obj) => obj.value_kind(),
     }
@@ -141,7 +164,23 @@ impl ConfigValue {
         }
         out.push(']');
       },
+      | Self::Unresolved(_) => out.push_str("\"<unresolved>\""),
     }
+  }
+}
+
+pub(crate) fn delay_merge(winner: ConfigValue, fallback: ConfigValue) -> ConfigValue {
+  let origin = winner.origin().clone();
+  let mut stack = Vec::new();
+  push_merge_layer(&mut stack, winner);
+  push_merge_layer(&mut stack, fallback);
+  ConfigValue::Unresolved(Unresolved::DelayedMerge(stack, origin))
+}
+
+fn push_merge_layer(stack: &mut Vec<ConfigValue>, value: ConfigValue) {
+  match value {
+    | ConfigValue::Unresolved(Unresolved::DelayedMerge(layers, _)) => stack.extend(layers),
+    | other => stack.push(other),
   }
 }
 
@@ -166,6 +205,7 @@ impl PartialEq for ConfigValue {
       | (Self::String(a, _), Self::String(b, _)) => a == b,
       | (Self::List(a, _), Self::List(b, _)) => a == b,
       | (Self::Object(a), Self::Object(b)) => a == b,
+      | (Self::Unresolved(a), Self::Unresolved(b)) => a == b,
       | _ => false,
     }
   }

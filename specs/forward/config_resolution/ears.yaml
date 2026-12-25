@@ -32,3 +32,9 @@ requirements:
     text: If an expansion request exceeds the remaining byte or step budget, then ExpansionBudget shall reject the request without exceeding max_bytes or max_steps and shall remain exhausted on all subsequent calls.
     status: forward-draft
     sources: [HOCON.md#substitutions@v1.4.9]
+  - id: EARS-CRES-006
+    parent: SRS-CRES-010
+    pattern: state_driven
+    text: While a Config is unresolved, getters shall return values whose paths involve no substitution and shall fail with NotResolved when touching an unresolved substitution.
+    status: forward-draft
+    sources: [PublicApiTest.scala::canUseSomeValuesWithoutResolving@v1.4.9]

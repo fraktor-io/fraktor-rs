@@ -4541,6 +4541,42 @@
       "qnt_closure_hash": "b66e49d2b99043aa00fe2b411198cb00bacea41f05110682a8b0840776775a7d",
       "itf_json_hash": "885304d892de3a6f108eca06890f68205778d5218fff430b699890582b1ff4c4"
     },
+    "config_resolution_contract/init": {
+      "spec": "crates/config/kernel/specs/interface/config_resolution_contract.qnt",
+      "trace": "itf-cache/traces/config_resolution_contract/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 30,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "602da27447e6c94b770c3bb4412507df64ac519d757fba30f191d9023bc9a569",
+      "itf_json_hash": "7106a68a942d0294466e24f91d5619ed098694a07612a6a33d48e1746b529323"
+    },
+    "config_resolution_contract/initOptionalMissingFails": {
+      "spec": "crates/config/kernel/specs/interface/config_resolution_contract.qnt",
+      "trace": "itf-cache/traces/config_resolution_contract/initOptionalMissingFails.itf.json",
+      "kind": "run",
+      "init": "initOptionalMissingFails",
+      "seed": "0x2879",
+      "max_samples": 20,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "602da27447e6c94b770c3bb4412507df64ac519d757fba30f191d9023bc9a569",
+      "itf_json_hash": "552f9b3c3b4fd10e3e4a073fb38668f32bad63175b16aac53b223c0f4622426d"
+    },
+    "config_resolution_contract/initSkipCycleCheck": {
+      "spec": "crates/config/kernel/specs/interface/config_resolution_contract.qnt",
+      "trace": "itf-cache/traces/config_resolution_contract/initSkipCycleCheck.itf.json",
+      "kind": "run",
+      "init": "initSkipCycleCheck",
+      "seed": "0x2879",
+      "max_samples": 20,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "602da27447e6c94b770c3bb4412507df64ac519d757fba30f191d9023bc9a569",
+      "itf_json_hash": "b66efe18e66e515f3074b7d6c94de11083900d39ebeaf7a3d7d88aef5ce57c0e"
+    },
     "constructor_children_contract/constructor_children_reject-first-child": {
       "spec": "crates/actor/bundle/specs/interface/constructor_children_contract.qnt",
       "trace": "itf-cache/traces/constructor_children_contract/constructor_children_reject-first-child.itf.json",

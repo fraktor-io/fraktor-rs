@@ -19,7 +19,9 @@ use fraktor_config_domain::{
 use crate::{
   config_error::ConfigError,
   parse::tokenizer::{Token, TokenKind, Tokenizer},
-  value::{indexed_values, render_path_segments, ConfigObject, ConfigPath, ConfigValue, Origin},
+  value::{
+    delay_merge, indexed_values, render_path_segments, ConfigObject, ConfigPath, ConfigValue, Origin, Unresolved,
+  },
 };
 
 struct ParsedObject {
@@ -247,6 +249,9 @@ impl HoconParser<'_> {
       | TokenKind::BigInt(n) => ParsedValue::Scalar(ConfigValue::BigInt(n, origin)),
       | TokenKind::Double(d) => ParsedValue::Scalar(ConfigValue::Double(d, origin)),
       | TokenKind::String(s) | TokenKind::Unquoted(s) => ParsedValue::Scalar(ConfigValue::String(s, origin)),
+      | TokenKind::Substitution { path, optional } => {
+        ParsedValue::Scalar(ConfigValue::Unresolved(Unresolved::Substitution { path, optional, origin }))
+      },
       | _ => return Err(self.err(tok.line, "expected HOCON value")),
     };
     self.extend_open_value(val)?;
@@ -328,6 +333,21 @@ impl HoconParser<'_> {
   }
 
   fn concat(&self, left: OpenValue, right: ParsedValue, span: &Range<usize>) -> Result<ParsedValue, ConfigError> {
+    if is_unresolved_parsed(&left.value) || is_unresolved_parsed(&right) {
+      let gap = self.tokenizer.source(left.span.end..span.start);
+      let left_val = materialize_value(left.value);
+      let right_val = materialize_value(right);
+      let origin = left_val.origin().clone();
+      let mut parts = match left_val {
+        | ConfigValue::Unresolved(Unresolved::Concatenation(existing, _)) => existing,
+        | other => vec![other],
+      };
+      if !gap.is_empty() {
+        parts.push(ConfigValue::String(gap.to_string(), origin.clone()));
+      }
+      parts.push(right_val);
+      return Ok(ParsedValue::Scalar(ConfigValue::Unresolved(Unresolved::Concatenation(parts, origin))));
+    }
     let (left_kind, right_kind) = (left.value.concat_kind(&right), right.concat_kind(&left.value));
     let decision = ConcatDecision::decide(left_kind, right_kind);
     let gap = if decision.keeps_whitespace() { self.tokenizer.source(left.span.end..span.start) } else { "" };
@@ -453,11 +473,23 @@ fn insert_path_value(
   merge_entry(entries, segs[0].clone(), cur);
 }
 
+fn is_unresolved_parsed(value: &ParsedValue) -> bool {
+  matches!(value, ParsedValue::Scalar(ConfigValue::Unresolved(_)))
+}
+
 fn try_merge_pair(
   entries: &mut BTreeMap<String, ParsedValue>,
   key: String,
   incoming: ParsedValue,
 ) -> Option<(String, ParsedObject, ParsedObject)> {
+  if is_unresolved_parsed(&incoming) {
+    let combined = match entries.remove(&key) {
+      | Some(existing) => ParsedValue::Scalar(delay_merge(materialize_value(incoming), materialize_value(existing))),
+      | None => incoming,
+    };
+    entries.insert(key, combined);
+    return None;
+  }
   let ParsedValue::Object(mut inc_obj) = incoming else {
     entries.insert(key, incoming);
     return None;
@@ -470,6 +502,11 @@ fn try_merge_pair(
     | Some(ParsedValue::Object(ext_obj)) if !inc_obj.replaced => Some((key, ext_obj, inc_obj)),
     | Some(ParsedValue::Object(_)) => {
       entries.insert(key, ParsedValue::Object(inc_obj));
+      None
+    },
+    | Some(existing @ ParsedValue::Scalar(ConfigValue::Unresolved(_))) => {
+      let combined = delay_merge(materialize_value(ParsedValue::Object(inc_obj)), materialize_value(existing));
+      entries.insert(key, ParsedValue::Scalar(combined));
       None
     },
     | Some(_) => {
