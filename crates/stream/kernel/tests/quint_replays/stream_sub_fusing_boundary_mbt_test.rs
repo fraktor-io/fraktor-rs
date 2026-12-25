@@ -23,10 +23,10 @@ use std::sync::{Arc, Mutex};
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_stream_kernel::kernel::{
-  attributes::{Attributes, DispatcherAttribute, SyncProcessingLimitAttribute},
+  attributes::{Attributes, DispatcherAttribute, NameAttribute, SyncProcessingLimitAttribute},
   graph_ops::{GraphDsl, GraphFragment},
   interpreter::GraphInterpreter,
-  materializer::StreamMaterializer,
+  materializer::{StreamMaterializer, SubFusingActorMaterializer},
   stage::StageLogic,
   stage_actor::StreamSupervisor,
 };
@@ -57,6 +57,7 @@ const RUNS: &[(&str, usize)] = &[
   ("nestedShellTest", 2),
   ("endedRootTest", 2),
   ("startOrderTest", 2),
+  ("idleShellsTest", 2),
   ("boundaryBatchesTest", 7),
   ("cancelledBoundaryTest", 5),
   ("lowLimitTest", 2),
@@ -90,6 +91,13 @@ const MUTANTS: &[Mutant<'_>] = &[
     edits: &[("val newShells = [2].concat(afterFirst)", "val newShells = afterFirst.concat([2])")],
     violates: ("newestShellStartsFirst", "fuseTwo"),
     diverges: "startOrderTest step 1 FuseTwo.startOrder: expected [1,2], got [2,1]",
+  },
+  Mutant {
+    name: "IdleShellCostsAnEventMutant",
+    run: "idleShellsTest",
+    edits: &[("val idleEvents = 0", "val idleEvents = 2")],
+    violates: ("idleShellsCostNothing", "registerIdle"),
+    diverges: "idleShellsTest step 1 RegisterIdle.idleQuota: expected 22, got 24",
   },
   Mutant {
     name: "FlushSendsOneElementMutant",
@@ -126,6 +134,7 @@ struct IslandState {
   nested_started: usize,
   ended_root_started: usize,
   start_order: Vec<usize>,
+  idle_quota: u32,
   sent: u32,
   delivered: usize,
   boundary_cancelled: bool,
@@ -191,25 +200,49 @@ impl HostedBoundary {
   }
 }
 
-/// Hosts a root that fuses `fused` and then goes on or ends. Returns whether the island stopped.
+/// Hosts a root that fuses `fused` and then goes on or ends. Returns whether the island stopped by
+/// itself. The materializer that the root got then shuts the stream down.
 fn run_root(started: &Starts, fused: Vec<GraphInterpreter>, goes_on: bool) -> bool {
   let mut system = ActorSystem::new("NestedShells", Arc::new(ChannelBoundary::new()));
   let supervisor = StreamSupervisor::start(&system).expect("supervisor");
   let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
-  let island = materializer.materialize_interpreter(shell(0, started, fused, goes_on), None).expect("materialize");
+  let host = Arc::new(Mutex::new(None));
+  let root = shell(0, started, fused, goes_on, Some(Arc::clone(&host)));
+  let island = materializer.materialize_interpreter(root, None).expect("materialize");
   system.run_until_idle();
-  island.is_terminated()
+  let stopped = island.is_terminated();
+  let host = host.lock().unwrap().take().expect("the root started");
+  assert_eq!(host.host_actor().is_some(), goes_on, "a stopped island hosts nothing");
+  assert!(host.supervisor().is_some_and(|own| own.actor_ref().path() == supervisor.actor_ref().path()));
+  assert!(!host.is_shutdown());
+  host.shutdown();
+  system.run_until_idle();
+  assert!(host.is_shutdown() && materializer.is_shutdown() && island.is_terminated());
+  stopped
 }
 
 /// A shell of one stage that records its `id` when it starts, fuses `fused`, and goes on or ends.
-fn shell(id: usize, started: &Starts, fused: Vec<GraphInterpreter>, goes_on: bool) -> GraphInterpreter {
+fn shell(
+  id: usize,
+  started: &Starts,
+  fused: Vec<GraphInterpreter>,
+  goes_on: bool,
+  report: Option<Arc<Mutex<Option<SubFusingActorMaterializer>>>>,
+) -> GraphInterpreter {
   let mut stage = StageLogic::new(vec![], vec![]);
   let started = Arc::clone(started);
   stage.set_pre_start(move |cx| {
     started.lock().unwrap().push(id);
+    let host = cx.sub_fusing_materializer().expect("a hosted stage has a sub-fusing materializer");
     for interpreter in fused {
-      let host = cx.sub_fusing_materializer().expect("a hosted stage has a sub-fusing materializer");
-      host.materialize_interpreter(interpreter, None)?;
+      let nested =
+        host.with_name_prefix("nested").with_attributes(Attributes::from_attribute(NameAttribute::new("fused")));
+      assert_eq!(nested.default_attributes().name_lifted().as_deref(), Some("fused"));
+      let actor = nested.materialize_interpreter(interpreter, None)?;
+      assert_eq!(Some(actor.path()), host.host_actor().as_ref().map(|own| own.path()), "the same actor hosts it");
+    }
+    if let Some(report) = report {
+      *report.lock().unwrap() = Some(host.clone());
     }
     if goes_on {
       cx.set_keep_going(true);
@@ -224,7 +257,7 @@ fn shell(id: usize, started: &Starts, fused: Vec<GraphInterpreter>, goes_on: boo
 /// Counts the starts of a root, the shell it fuses, and the shell which that one fuses and ends.
 fn start_nested_shells(root_goes_on: bool) -> usize {
   let started = Starts::default();
-  let nested = shell(1, &started, vec![shell(2, &started, vec![], false)], false);
+  let nested = shell(1, &started, vec![shell(2, &started, vec![], false, None)], false, None);
   let stopped = run_root(&started, vec![nested], root_goes_on);
   assert_eq!(stopped, !root_goes_on, "the island stops exactly when its root ended at the start");
   let count = started.lock().unwrap().len();
@@ -234,7 +267,7 @@ fn start_nested_shells(root_goes_on: bool) -> usize {
 /// The order in which the shells 1 and 2, registered in this order by a running root, started.
 fn start_two_shells() -> Vec<usize> {
   let started = Starts::default();
-  let fused = vec![shell(1, &started, vec![], false), shell(2, &started, vec![], false)];
+  let fused = vec![shell(1, &started, vec![], false, None), shell(2, &started, vec![], false, None)];
   assert!(!run_root(&started, fused, true), "the root keeps the island alive");
   let order = started.lock().unwrap()[1..].to_vec();
   order
@@ -284,6 +317,7 @@ impl Harness {
       },
       | "FuseNested" => self.seen.nested_started = start_nested_shells(true),
       | "EndRootAtStart" => self.seen.ended_root_started = start_nested_shells(false),
+      | "RegisterIdle" => self.seen.idle_quota = HostedIsland::start(ACTOR_LIMIT, 3, 1).turn().current_limit,
       | "FuseTwo" => self.seen.start_order = start_two_shells(),
       | "EmitOne" => self.wide.emit(1),
       | "EmitThree" => self.wide.emit(3),
@@ -383,6 +417,7 @@ fn hosted_islands_end_each_run_as_the_contract_says() {
   assert_eq!(harness.apply("FuseNested").nested_started, 3);
   assert_eq!(harness.apply("EndRootAtStart").ended_root_started, 2, "postStop starts one shell and no more");
   assert_eq!(harness.apply("FuseTwo").start_order, [2, 1], "the newest shell starts first");
+  assert_eq!(harness.apply("RegisterIdle").idle_quota, ACTOR_LIMIT, "a shell without an event costs nothing");
   let crossed = |harness: &mut Harness, action: &str| {
     let state = harness.apply(action);
     (state.sent, state.delivered)

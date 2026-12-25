@@ -170,6 +170,35 @@ fn shell_registered_while_the_root_stops_starts_in_post_stop() {
 }
 
 #[test]
+fn running_shell_of_a_root_that_ended_at_the_start_is_aborted() {
+  let mut system = ActorSystem::new("AbortedInPostStop", Arc::new(ChannelBoundary::new()));
+  let supervisor = StreamSupervisor::start(&system).expect("supervisor");
+  let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+  let calls = Arc::new(Mutex::new(Vec::new()));
+  let (started, stopped) = (calls.clone(), calls.clone());
+
+  let mut root = StageLogic::new(vec![], vec![]);
+  root.set_pre_start(move |cx| {
+    let mut child = StageLogic::new(vec![], vec![]);
+    child.set_pre_start(move |child_cx| {
+      started.lock().unwrap().push("started");
+      child_cx.set_keep_going(true);
+      Ok(())
+    });
+    child.set_post_stop(move || stopped.lock().unwrap().push("stopped"));
+    let fused = GraphInterpreter::new(vec![child], vec![]);
+    cx.sub_fusing_materializer().expect("host").materialize_interpreter(fused, None)?;
+    cx.complete_stage();
+    Ok(())
+  });
+  let island =
+    materializer.materialize_interpreter(GraphInterpreter::new(vec![root], vec![]), None).expect("materialize root");
+  system.run_until_idle();
+  assert!(island.is_terminated(), "a root that ends as the actor starts stops the actor");
+  assert_eq!(*calls.lock().unwrap(), ["started", "stopped"]);
+}
+
+#[test]
 fn root_pre_start_gets_the_island_actor_as_the_host() {
   let mut system = ActorSystem::new("SubFusingHost", Arc::new(ChannelBoundary::new()));
   let supervisor = StreamSupervisor::start(&system).expect("supervisor");

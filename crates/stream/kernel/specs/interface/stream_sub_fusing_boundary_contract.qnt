@@ -24,6 +24,7 @@ module stream_sub_fusing_boundary_contract {
     | FuseNested
     | EndRootAtStart
     | FuseTwo
+    | RegisterIdle
     | EmitOne
     | EmitThree
     | Receive
@@ -47,6 +48,8 @@ module stream_sub_fusing_boundary_contract {
   var endedRootStarted: int
   // The order in which the two shells that a root registered, 1 and then 2, started.
   var startOrder: List[int]
+  // The quota that is left after the actor started shells that had nothing to do.
+  var idleQuota: int
   // A boundary with a wide limit. `oldest` and `newest` are the batches in the sink's mailbox.
   var sent: int
   var delivered: int
@@ -70,6 +73,7 @@ module stream_sub_fusing_boundary_contract {
     nestedStarted' = 0,
     endedRootStarted' = 0,
     startOrder' = [],
+    idleQuota' = 0,
     sent' = 0,
     delivered' = 0,
     oldest' = 0,
@@ -92,6 +96,7 @@ module stream_sub_fusing_boundary_contract {
     nestedStarted' = nestedStarted,
     endedRootStarted' = endedRootStarted,
     startOrder' = startOrder,
+    idleQuota' = idleQuota,
   }
 
   action keepBoundary: bool = all {
@@ -172,6 +177,7 @@ module stream_sub_fusing_boundary_contract {
     nestedStarted' = 3,
     endedRootStarted' = endedRootStarted,
     startOrder' = startOrder,
+    idleQuota' = idleQuota,
     keepShells,
     keepBoundary,
     keepLowLimit,
@@ -186,6 +192,7 @@ module stream_sub_fusing_boundary_contract {
     endedRootStarted' = 1 + startedInPostStop,
     nestedStarted' = nestedStarted,
     startOrder' = startOrder,
+    idleQuota' = idleQuota,
     keepShells,
     keepBoundary,
     keepLowLimit,
@@ -198,8 +205,24 @@ module stream_sub_fusing_boundary_contract {
     val afterFirst = [1]
     val newShells = [2].concat(afterFirst)
     startOrder' = newShells,
+    idleQuota' = idleQuota,
     nestedStarted' = nestedStarted,
     endedRootStarted' = endedRootStarted,
+    keepShells,
+    keepBoundary,
+    keepLowLimit,
+  }
+
+  // ActorGraphInterpreter.scala:777-778,839-862,952-955 — a shell that starts costs the events it
+  // ran, so two shells without an event leave the whole quota.
+  action registerIdle: bool = all {
+    lastAction' = RegisterIdle,
+    idleQuota == 0,
+    val idleEvents = 0
+    idleQuota' = ACTOR_LIMIT - idleEvents,
+    nestedStarted' = nestedStarted,
+    endedRootStarted' = endedRootStarted,
+    startOrder' = startOrder,
     keepShells,
     keepBoundary,
     keepLowLimit,
@@ -292,6 +315,7 @@ module stream_sub_fusing_boundary_contract {
     fuseNested,
     endRootAtStart,
     fuseTwo,
+    registerIdle,
     emitOne,
     emitThree,
     receive,
@@ -309,6 +333,7 @@ module stream_sub_fusing_boundary_contract {
 
   val endedRootStartsNoMore = endedRootStarted <= 2
   val newestShellStartsFirst = startOrder == [] or startOrder[0] == 2
+  val idleShellsCostNothing = idleQuota == 0 or idleQuota == ACTOR_LIMIT
 
   val invariant = all {
     turnBounded,
@@ -320,6 +345,7 @@ module stream_sub_fusing_boundary_contract {
     lowLimitLosesNothing,
     endedRootStartsNoMore,
     newestShellStartsFirst,
+    idleShellsCostNothing,
   }
 
   run turnBudgetTest =
@@ -348,6 +374,11 @@ module stream_sub_fusing_boundary_contract {
     init
       .then(fuseTwo)
       .expect(startOrder == [2, 1])
+
+  run idleShellsTest =
+    init
+      .then(registerIdle)
+      .expect(idleQuota == ACTOR_LIMIT)
 
   run boundaryBatchesTest =
     init
