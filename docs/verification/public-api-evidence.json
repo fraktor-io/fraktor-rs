@@ -33,7 +33,7 @@
     "quint": [
       "crates/actor/bundle/specs/interface/actor_system_close_contract.qnt#invariant"
     ],
-    "scope": "協調終了タスク、監視通知、境界の停止がそろうまで駆動する。待ち時間切れの経路も再生する。"
+    "scope": "\u5354\u8abf\u7d42\u4e86\u30bf\u30b9\u30af\u3001\u76e3\u8996\u901a\u77e5\u3001\u5883\u754c\u306e\u505c\u6b62\u304c\u305d\u308d\u3046\u307e\u3067\u99c6\u52d5\u3059\u308b\u3002\u5f85\u3061\u6642\u9593\u5207\u308c\u306e\u7d4c\u8def\u3082\u518d\u751f\u3059\u308b\u3002"
   },
   "actor-drive-async": {
     "mbt": [
@@ -86,7 +86,7 @@
       "crates/actor/bundle/specs/interface/actor_system_lifecycle_status_contract.qnt#invariant",
       "crates/actor/bundle/specs/interface/system_termination_contract.qnt#completesUnlessTheRootHasFailed"
     ],
-    "scope": "停止開始と停止完了を区別し、公開状態と終了 Future を各ステップで照合する。ルートガーディアンが失敗した後は終了 Future が完了せず、停止した後は完了することも、終了の契約のモデルと照合する（#2688）。"
+    "scope": "\u505c\u6b62\u958b\u59cb\u3068\u505c\u6b62\u5b8c\u4e86\u3092\u533a\u5225\u3057\u3001\u516c\u958b\u72b6\u614b\u3068\u7d42\u4e86 Future \u3092\u5404\u30b9\u30c6\u30c3\u30d7\u3067\u7167\u5408\u3059\u308b\u3002\u30eb\u30fc\u30c8\u30ac\u30fc\u30c7\u30a3\u30a2\u30f3\u304c\u5931\u6557\u3057\u305f\u5f8c\u306f\u7d42\u4e86 Future \u304c\u5b8c\u4e86\u305b\u305a\u3001\u505c\u6b62\u3057\u305f\u5f8c\u306f\u5b8c\u4e86\u3059\u308b\u3053\u3068\u3082\u3001\u7d42\u4e86\u306e\u5951\u7d04\u306e\u30e2\u30c7\u30eb\u3068\u7167\u5408\u3059\u308b\uff08#2688\uff09\u3002"
   },
   "ask-awaiter": {
     "lean": [
@@ -106,7 +106,7 @@
       "crates/actor/bundle/specs/interface/ask_await_contract.qnt#nothingKept",
       "crates/actor/bundle/specs/interface/ask_await_contract.qnt#noLostWakeup"
     ],
-    "scope": "ask を .await する task の Waker の登録：未決の poll は新しい Waker を持って前の Waker を返し、決着は持っていた Waker を起こすために返して Settled になり、future の Drop は Waker を返す。登録は高々 1 つ、決着後と Drop 後は登録 0、Waker を失わない"
+    "scope": "ask \u3092 .await \u3059\u308b task \u306e Waker \u306e\u767b\u9332\uff1a\u672a\u6c7a\u306e poll \u306f\u65b0\u3057\u3044 Waker \u3092\u6301\u3063\u3066\u524d\u306e Waker \u3092\u8fd4\u3057\u3001\u6c7a\u7740\u306f\u6301\u3063\u3066\u3044\u305f Waker \u3092\u8d77\u3053\u3059\u305f\u3081\u306b\u8fd4\u3057\u3066 Settled \u306b\u306a\u308a\u3001future \u306e Drop \u306f Waker \u3092\u8fd4\u3059\u3002\u767b\u9332\u306f\u9ad8\u3005 1 \u3064\u3001\u6c7a\u7740\u5f8c\u3068 Drop \u5f8c\u306f\u767b\u9332 0\u3001Waker \u3092\u5931\u308f\u306a\u3044"
   },
   "ask-lifecycle": {
     "lean": [
@@ -121,7 +121,7 @@
     "quint": [
       "crates/actor/bundle/specs/interface/ask_pipe_timeout_contract.qnt#invariant"
     ],
-    "scope": "成功・失敗・期限切れのうち最初の完了が結果を確定し、相手システムの終了は未完了の ask の期限を取り消す。"
+    "scope": "\u6210\u529f\u30fb\u5931\u6557\u30fb\u671f\u9650\u5207\u308c\u306e\u3046\u3061\u6700\u521d\u306e\u5b8c\u4e86\u304c\u7d50\u679c\u3092\u78ba\u5b9a\u3057\u3001\u76f8\u624b\u30b7\u30b9\u30c6\u30e0\u306e\u7d42\u4e86\u306f\u672a\u5b8c\u4e86\u306e ask \u306e\u671f\u9650\u3092\u53d6\u308a\u6d88\u3059\u3002"
   },
   "ask-lifecycle-pipe": {
     "lean": [
@@ -132,13 +132,13 @@
       "crates/actor/bundle/specs/interface/ask_pipe_timeout_contract.qnt#pipeFirst",
       "crates/actor/bundle/specs/interface/ask_pipe_timeout_contract.qnt#pipeSecond"
     ],
-    "scope": "完了前の pipe は配送先を登録し、完了後の pipe は確定した結果に応じて成功・失敗・期限切れを配送する。"
+    "scope": "\u5b8c\u4e86\u524d\u306e pipe \u306f\u914d\u9001\u5148\u3092\u767b\u9332\u3057\u3001\u5b8c\u4e86\u5f8c\u306e pipe \u306f\u78ba\u5b9a\u3057\u305f\u7d50\u679c\u306b\u5fdc\u3058\u3066\u6210\u529f\u30fb\u5931\u6557\u30fb\u671f\u9650\u5207\u308c\u3092\u914d\u9001\u3059\u308b\u3002"
   },
   "ask-lifecycle-settled": {
     "lean": [
       "tools/lean/product/AskPipeTimeout/Proofs.lean#settled_refines"
     ],
-    "scope": "既知の結果から始める ask の初期状態は、指定された結果を持ち、pipe の配送先は空である。"
+    "scope": "\u65e2\u77e5\u306e\u7d50\u679c\u304b\u3089\u59cb\u3081\u308b ask \u306e\u521d\u671f\u72b6\u614b\u306f\u3001\u6307\u5b9a\u3055\u308c\u305f\u7d50\u679c\u3092\u6301\u3061\u3001pipe \u306e\u914d\u9001\u5148\u306f\u7a7a\u3067\u3042\u308b\u3002"
   },
   "ask-start": {
     "lean": [
@@ -168,7 +168,7 @@
       "crates/actor/bundle/specs/interface/ask_start_contract.qnt#expire",
       "crates/actor/bundle/specs/interface/ask_start_contract.qnt#invariant"
     ],
-    "scope": "ActorRef への送り手つきの ask が、期限切れ・終了済みの宛先・期限0の失敗の文面に送り手を入れ、送り手なしの ask の文面には入れない。"
+    "scope": "ActorRef \u3078\u306e\u9001\u308a\u624b\u3064\u304d\u306e ask \u304c\u3001\u671f\u9650\u5207\u308c\u30fb\u7d42\u4e86\u6e08\u307f\u306e\u5b9b\u5148\u30fb\u671f\u96500\u306e\u5931\u6557\u306e\u6587\u9762\u306b\u9001\u308a\u624b\u3092\u5165\u308c\u3001\u9001\u308a\u624b\u306a\u3057\u306e ask \u306e\u6587\u9762\u306b\u306f\u5165\u308c\u306a\u3044\u3002"
   },
   "ask-with-sender-selection": {
     "quint": [
@@ -178,7 +178,7 @@
       "crates/actor/bundle/specs/interface/ask_start_contract.qnt#expire",
       "crates/actor/bundle/specs/interface/ask_start_contract.qnt#invariant"
     ],
-    "scope": "ActorSelection への送り手つきの ask が、期限切れと期限0の失敗の文面に送り手を入れ、終了した系のスケジューラが断った失敗には入れない。"
+    "scope": "ActorSelection \u3078\u306e\u9001\u308a\u624b\u3064\u304d\u306e ask \u304c\u3001\u671f\u9650\u5207\u308c\u3068\u671f\u96500\u306e\u5931\u6557\u306e\u6587\u9762\u306b\u9001\u308a\u624b\u3092\u5165\u308c\u3001\u7d42\u4e86\u3057\u305f\u7cfb\u306e\u30b9\u30b1\u30b8\u30e5\u30fc\u30e9\u304c\u65ad\u3063\u305f\u5931\u6557\u306b\u306f\u5165\u308c\u306a\u3044\u3002"
   },
   "ask-with-status-sender": {
     "quint": [
@@ -187,7 +187,7 @@
       "crates/actor/bundle/specs/interface/ask_start_contract.qnt#expire",
       "crates/actor/bundle/specs/interface/ask_start_contract.qnt#invariant"
     ],
-    "scope": "送り手つきの askWithStatus が送り手つきの ask と同じ開始をたどり、期限切れの文面に送り手を入れる。"
+    "scope": "\u9001\u308a\u624b\u3064\u304d\u306e askWithStatus \u304c\u9001\u308a\u624b\u3064\u304d\u306e ask \u3068\u540c\u3058\u958b\u59cb\u3092\u305f\u3069\u308a\u3001\u671f\u9650\u5207\u308c\u306e\u6587\u9762\u306b\u9001\u308a\u624b\u3092\u5165\u308c\u308b\u3002"
   },
   "backoff-supervisor": {
     "mbt": [
@@ -204,7 +204,7 @@
       "crates/actor/bundle/specs/interface/backoff_supervisor_contract.qnt#childSendsToParent",
       "crates/actor/bundle/specs/interface/backoff_supervisor_contract.qnt#invariant"
     ],
-    "scope": "子の停止・失敗からの遅延つき再起動、再起動回数の上限、自動リセットと手動リセット、停止中の返信とハンドラ転送、監督戦略の差し替え（stopping・resume・既定停止戦略）、最終停止メッセージでの終了、問い合わせコマンド生成関数、乱数種つきバックオフ遅延、ActorContext::parent による子から親への転送を、BackoffOpts で組んだ監督者の再生と負の対照で照合する。"
+    "scope": "\u5b50\u306e\u505c\u6b62\u30fb\u5931\u6557\u304b\u3089\u306e\u9045\u5ef6\u3064\u304d\u518d\u8d77\u52d5\u3001\u518d\u8d77\u52d5\u56de\u6570\u306e\u4e0a\u9650\u3001\u81ea\u52d5\u30ea\u30bb\u30c3\u30c8\u3068\u624b\u52d5\u30ea\u30bb\u30c3\u30c8\u3001\u505c\u6b62\u4e2d\u306e\u8fd4\u4fe1\u3068\u30cf\u30f3\u30c9\u30e9\u8ee2\u9001\u3001\u76e3\u7763\u6226\u7565\u306e\u5dee\u3057\u66ff\u3048\uff08stopping\u30fbresume\u30fb\u65e2\u5b9a\u505c\u6b62\u6226\u7565\uff09\u3001\u6700\u7d42\u505c\u6b62\u30e1\u30c3\u30bb\u30fc\u30b8\u3067\u306e\u7d42\u4e86\u3001\u554f\u3044\u5408\u308f\u305b\u30b3\u30de\u30f3\u30c9\u751f\u6210\u95a2\u6570\u3001\u4e71\u6570\u7a2e\u3064\u304d\u30d0\u30c3\u30af\u30aa\u30d5\u9045\u5ef6\u3001ActorContext::parent \u306b\u3088\u308b\u5b50\u304b\u3089\u89aa\u3078\u306e\u8ee2\u9001\u3092\u3001BackoffOpts \u3067\u7d44\u3093\u3060\u76e3\u7763\u8005\u306e\u518d\u751f\u3068\u8ca0\u306e\u5bfe\u7167\u3067\u7167\u5408\u3059\u308b\u3002"
   },
   "behavior-test-kit-effect-equality": {
     "pbt": [
@@ -274,7 +274,7 @@
     "lean": [
       "tools/lean/product/CallingThreadLock/Proofs.lean#decide_refines"
     ],
-    "scope": "呼び手がロックを既に保持するか、仕事が残るかを入力に取得・待機・終了を選ぶ。"
+    "scope": "\u547c\u3073\u624b\u304c\u30ed\u30c3\u30af\u3092\u65e2\u306b\u4fdd\u6301\u3059\u308b\u304b\u3001\u4ed5\u4e8b\u304c\u6b8b\u308b\u304b\u3092\u5165\u529b\u306b\u53d6\u5f97\u30fb\u5f85\u6a5f\u30fb\u7d42\u4e86\u3092\u9078\u3076\u3002"
   },
   "circuit-breaker": {
     "mbt": [
@@ -284,7 +284,7 @@
       "crates/actor/bundle/specs/interface/circuit_breaker_contract.qnt#invariant",
       "crates/actor/bundle/specs/interface/circuit_breaker_contract.qnt#step"
     ],
-    "scope": "呼び出しの受付・本体とタイマーの決着の競り合い・未決着の呼び出しの破棄・リセットとバックオフ・リスナーの通知と再入を、Quint の不変条件と実 Rust の再生で照合する。本体と失敗判定の失敗は、`Err` と panic、Future を返す前と後のどの形でも同じ状態になることを再生する。負の対照 circuit-breaker-mutants を退ける。"
+    "scope": "\u547c\u3073\u51fa\u3057\u306e\u53d7\u4ed8\u30fb\u672c\u4f53\u3068\u30bf\u30a4\u30de\u30fc\u306e\u6c7a\u7740\u306e\u7af6\u308a\u5408\u3044\u30fb\u672a\u6c7a\u7740\u306e\u547c\u3073\u51fa\u3057\u306e\u7834\u68c4\u30fb\u30ea\u30bb\u30c3\u30c8\u3068\u30d0\u30c3\u30af\u30aa\u30d5\u30fb\u30ea\u30b9\u30ca\u30fc\u306e\u901a\u77e5\u3068\u518d\u5165\u3092\u3001Quint \u306e\u4e0d\u5909\u6761\u4ef6\u3068\u5b9f Rust \u306e\u518d\u751f\u3067\u7167\u5408\u3059\u308b\u3002\u672c\u4f53\u3068\u5931\u6557\u5224\u5b9a\u306e\u5931\u6557\u306f\u3001`Err` \u3068 panic\u3001Future \u3092\u8fd4\u3059\u524d\u3068\u5f8c\u306e\u3069\u306e\u5f62\u3067\u3082\u540c\u3058\u72b6\u614b\u306b\u306a\u308b\u3053\u3068\u3092\u518d\u751f\u3059\u308b\u3002\u8ca0\u306e\u5bfe\u7167 circuit-breaker-mutants \u3092\u9000\u3051\u308b\u3002"
   },
   "circuit-breaker-backoff": {
     "lean": [
@@ -293,7 +293,7 @@
       "tools/lean/product/CircuitBreaker/Proofs.lean#remaining_refines",
       "tools/lean/product/CircuitBreaker/Proofs.lean#reset_returns_to_configured"
     ],
-    "scope": "指数バックオフの上限での打ち止め、Open の残り時間、Closed に戻ったときの設定値への復帰を示す。"
+    "scope": "\u6307\u6570\u30d0\u30c3\u30af\u30aa\u30d5\u306e\u4e0a\u9650\u3067\u306e\u6253\u3061\u6b62\u3081\u3001Open \u306e\u6b8b\u308a\u6642\u9593\u3001Closed \u306b\u623b\u3063\u305f\u3068\u304d\u306e\u8a2d\u5b9a\u5024\u3078\u306e\u5fa9\u5e30\u3092\u793a\u3059\u3002"
   },
   "circuit-breaker-machine": {
     "lean": [
@@ -308,7 +308,7 @@
     "quint": [
       "crates/actor/bundle/specs/interface/circuit_breaker_contract.qnt#invariant"
     ],
-    "scope": "Closed・Open・HalfOpen の遷移、maxFailures の一致での遮断、HalfOpen の単一プローブ、受け付けた状態での成功・失敗の適用を、.qnt の翻訳への精緻化と不変条件で示す。"
+    "scope": "Closed\u30fbOpen\u30fbHalfOpen \u306e\u9077\u79fb\u3001maxFailures \u306e\u4e00\u81f4\u3067\u306e\u906e\u65ad\u3001HalfOpen \u306e\u5358\u4e00\u30d7\u30ed\u30fc\u30d6\u3001\u53d7\u3051\u4ed8\u3051\u305f\u72b6\u614b\u3067\u306e\u6210\u529f\u30fb\u5931\u6557\u306e\u9069\u7528\u3092\u3001.qnt \u306e\u7ffb\u8a33\u3078\u306e\u7cbe\u7dfb\u5316\u3068\u4e0d\u5909\u6761\u4ef6\u3067\u793a\u3059\u3002"
   },
   "circuit-breaker-registry": {
     "mbt": [
@@ -320,7 +320,7 @@
       "crates/actor/bundle/specs/interface/circuit_breaker_registry_contract.qnt#lookupWithClockSucceeds",
       "crates/actor/bundle/specs/interface/circuit_breaker_registry_contract.qnt#dueResetsRunTogether"
     ],
-    "scope": "同じ ActorSystem の同じ ID は状態とリスナーを共有する。別の ID と別の ActorSystem は状態を独立に保持する。同じ系の時計を進めると、期限に達した ID のリセットが進む。時計が無い間に未登録 ID の取得が失敗しても、時計を設定した後に同じ ID を取得できる。"
+    "scope": "\u540c\u3058 ActorSystem \u306e\u540c\u3058 ID \u306f\u72b6\u614b\u3068\u30ea\u30b9\u30ca\u30fc\u3092\u5171\u6709\u3059\u308b\u3002\u5225\u306e ID \u3068\u5225\u306e ActorSystem \u306f\u72b6\u614b\u3092\u72ec\u7acb\u306b\u4fdd\u6301\u3059\u308b\u3002\u540c\u3058\u7cfb\u306e\u6642\u8a08\u3092\u9032\u3081\u308b\u3068\u3001\u671f\u9650\u306b\u9054\u3057\u305f ID \u306e\u30ea\u30bb\u30c3\u30c8\u304c\u9032\u3080\u3002\u6642\u8a08\u304c\u7121\u3044\u9593\u306b\u672a\u767b\u9332 ID \u306e\u53d6\u5f97\u304c\u5931\u6557\u3057\u3066\u3082\u3001\u6642\u8a08\u3092\u8a2d\u5b9a\u3057\u305f\u5f8c\u306b\u540c\u3058 ID \u3092\u53d6\u5f97\u3067\u304d\u308b\u3002"
   },
   "circuit-breaker-registry-allowlist": {
     "lean": [
@@ -339,7 +339,7 @@
       "crates/actor/bundle/specs/interface/circuit_breaker_registry_contract.qnt#customJudgmentApplies",
       "crates/actor/bundle/specs/interface/circuit_breaker_registry_contract.qnt#deferredAllowedCountsAsSuccess"
     ],
-    "scope": "例外の具体型、完了例外の直近の原因、原因なしを区別する。即時に完了した本体と保留から完了した本体について、元の結果、独自の失敗判定、通知、回路の状態を実際の呼び出しで照合する。"
+    "scope": "\u4f8b\u5916\u306e\u5177\u4f53\u578b\u3001\u5b8c\u4e86\u4f8b\u5916\u306e\u76f4\u8fd1\u306e\u539f\u56e0\u3001\u539f\u56e0\u306a\u3057\u3092\u533a\u5225\u3059\u308b\u3002\u5373\u6642\u306b\u5b8c\u4e86\u3057\u305f\u672c\u4f53\u3068\u4fdd\u7559\u304b\u3089\u5b8c\u4e86\u3057\u305f\u672c\u4f53\u306b\u3064\u3044\u3066\u3001\u5143\u306e\u7d50\u679c\u3001\u72ec\u81ea\u306e\u5931\u6557\u5224\u5b9a\u3001\u901a\u77e5\u3001\u56de\u8def\u306e\u72b6\u614b\u3092\u5b9f\u969b\u306e\u547c\u3073\u51fa\u3057\u3067\u7167\u5408\u3059\u308b\u3002"
   },
   "circuit-breaker-registry-configuration": {
     "lean": [
@@ -354,7 +354,7 @@
       "crates/actor/bundle/specs/interface/circuit_breaker_registry_contract.qnt#resolveSetting",
       "crates/actor/bundle/specs/interface/circuit_breaker_registry_contract.qnt#settings"
     ],
-    "scope": "名前付きの設定値を優先し、省略した項目は default と原典の既定値から順に補う。指定された許可例外の集合は、既定の集合を置き換える。"
+    "scope": "\u540d\u524d\u4ed8\u304d\u306e\u8a2d\u5b9a\u5024\u3092\u512a\u5148\u3057\u3001\u7701\u7565\u3057\u305f\u9805\u76ee\u306f default \u3068\u539f\u5178\u306e\u65e2\u5b9a\u5024\u304b\u3089\u9806\u306b\u88dc\u3046\u3002\u6307\u5b9a\u3055\u308c\u305f\u8a31\u53ef\u4f8b\u5916\u306e\u96c6\u5408\u306f\u3001\u65e2\u5b9a\u306e\u96c6\u5408\u3092\u7f6e\u304d\u63db\u3048\u308b\u3002"
   },
   "circuit-breaker-registry-duration": {
     "lean": [
@@ -371,7 +371,7 @@
       "crates/actor/bundle/specs/interface/circuit_breaker_registry_contract.qnt#inspectDuration",
       "crates/actor/bundle/specs/interface/circuit_breaker_registry_contract.qnt#durationBoundaryHolds"
     ],
-    "scope": "設定の時間をミリ秒の整数部分に切り詰め、Pekko の有限ナノ秒の範囲を超える値を拒む。実経路の再生は取得した Duration 全体と、表現可能な境界の両側の取得結果を照合する。"
+    "scope": "\u8a2d\u5b9a\u306e\u6642\u9593\u3092\u30df\u30ea\u79d2\u306e\u6574\u6570\u90e8\u5206\u306b\u5207\u308a\u8a70\u3081\u3001Pekko \u306e\u6709\u9650\u30ca\u30ce\u79d2\u306e\u7bc4\u56f2\u3092\u8d85\u3048\u308b\u5024\u3092\u62d2\u3080\u3002\u5b9f\u7d4c\u8def\u306e\u518d\u751f\u306f\u53d6\u5f97\u3057\u305f Duration \u5168\u4f53\u3068\u3001\u8868\u73fe\u53ef\u80fd\u306a\u5883\u754c\u306e\u4e21\u5074\u306e\u53d6\u5f97\u7d50\u679c\u3092\u7167\u5408\u3059\u308b\u3002"
   },
   "circuit-breaker-weak-handle": {
     "pbt": [
@@ -512,7 +512,7 @@
       "crates/actor/typed/specs/interface/classic_actor_system_to_typed_contract.qnt#dropView",
       "crates/actor/typed/specs/interface/classic_actor_system_to_typed_contract.qnt#dropClassic"
     ],
-    "scope": "並行呼び出しで同じ型付きアダプタを返し、アダプタの破棄とクラシック系の終了を区別する。"
+    "scope": "\u4e26\u884c\u547c\u3073\u51fa\u3057\u3067\u540c\u3058\u578b\u4ed8\u304d\u30a2\u30c0\u30d7\u30bf\u3092\u8fd4\u3057\u3001\u30a2\u30c0\u30d7\u30bf\u306e\u7834\u68c4\u3068\u30af\u30e9\u30b7\u30c3\u30af\u7cfb\u306e\u7d42\u4e86\u3092\u533a\u5225\u3059\u308b\u3002"
   },
   "config-concat-domain": {
     "lean": [
@@ -671,7 +671,7 @@
   },
   "data-value": {
     "exclude": "pure-dto-accessor",
-    "reason": "入力値を保持する型、値を組み立てるだけのコンストラクタ、定数、列挙値。値を使う判定や状態遷移は各操作の台帳行で扱う。"
+    "reason": "\u5165\u529b\u5024\u3092\u4fdd\u6301\u3059\u308b\u578b\u3001\u5024\u3092\u7d44\u307f\u7acb\u3066\u308b\u3060\u3051\u306e\u30b3\u30f3\u30b9\u30c8\u30e9\u30af\u30bf\u3001\u5b9a\u6570\u3001\u5217\u6319\u5024\u3002\u5024\u3092\u4f7f\u3046\u5224\u5b9a\u3084\u72b6\u614b\u9077\u79fb\u306f\u5404\u64cd\u4f5c\u306e\u53f0\u5e33\u884c\u3067\u6271\u3046\u3002"
   },
   "dead-letter-routing": {
     "mbt": [
@@ -729,7 +729,7 @@
       "crates/actor/bundle/specs/interface/deploy_fallback_contract.qnt#givenRouterLayers",
       "crates/actor/bundle/specs/interface/deploy_fallback_contract.qnt#sectionRouterWins"
     ],
-    "scope": "Props.withDeploy と生成時の節の重ねを、router の種類ごとの規則、dispatcher・mailbox・scope・config の各キーの有無、resizer の object のキーごとの合成まで、実際の Props と ActorSystem で再生し、負の対照で崩れを検出する。"
+    "scope": "Props.withDeploy \u3068\u751f\u6210\u6642\u306e\u7bc0\u306e\u91cd\u306d\u3092\u3001router \u306e\u7a2e\u985e\u3054\u3068\u306e\u898f\u5247\u3001dispatcher\u30fbmailbox\u30fbscope\u30fbconfig \u306e\u5404\u30ad\u30fc\u306e\u6709\u7121\u3001resizer \u306e object \u306e\u30ad\u30fc\u3054\u3068\u306e\u5408\u6210\u307e\u3067\u3001\u5b9f\u969b\u306e Props \u3068 ActorSystem \u3067\u518d\u751f\u3057\u3001\u8ca0\u306e\u5bfe\u7167\u3067\u5d29\u308c\u3092\u691c\u51fa\u3059\u308b\u3002"
   },
   "deploy-setting": {
     "lean": [
@@ -741,14 +741,14 @@
     "quint": [
       "crates/actor/bundle/specs/interface/deploy_fallback_contract.qnt#givenSettingsWin"
     ],
-    "scope": "与えた設定が勝ち、未指定は下に落ちること、両方未指定・結合則・空の名前の未指定化・object のキーごとの合成を証明する。"
+    "scope": "\u4e0e\u3048\u305f\u8a2d\u5b9a\u304c\u52dd\u3061\u3001\u672a\u6307\u5b9a\u306f\u4e0b\u306b\u843d\u3061\u308b\u3053\u3068\u3001\u4e21\u65b9\u672a\u6307\u5b9a\u30fb\u7d50\u5408\u5247\u30fb\u7a7a\u306e\u540d\u524d\u306e\u672a\u6307\u5b9a\u5316\u30fbobject \u306e\u30ad\u30fc\u3054\u3068\u306e\u5408\u6210\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "deployer-look-up": {
     "pbt": [
       "crates/actor/bundle/tests/deployer_property_test.rs#deployer_lookup_agrees_with_a_wildcard_index_fed_the_same_keys",
       "crates/actor/bundle/tests/deployer_property_test.rs#deployer_lookup_by_path_agrees_with_lookup_by_split_elements"
     ],
-    "scope": "生成した登録先に対して、ワイルドカード参照実装と文字列・要素列の検索結果を比較する。"
+    "scope": "\u751f\u6210\u3057\u305f\u767b\u9332\u5148\u306b\u5bfe\u3057\u3066\u3001\u30ef\u30a4\u30eb\u30c9\u30ab\u30fc\u30c9\u53c2\u7167\u5b9f\u88c5\u3068\u6587\u5b57\u5217\u30fb\u8981\u7d20\u5217\u306e\u691c\u7d22\u7d50\u679c\u3092\u6bd4\u8f03\u3059\u308b\u3002"
   },
   "detached-future": {
     "lean": [
@@ -816,7 +816,7 @@
     "quint": [
       "crates/actor/kernel/specs/impl/dispatcher_creation_impl.qnt#invariant"
     ],
-    "scope": "executor の生成中に来た呼び手を、待つ・拒否する（factory の中からの再入）・競争する（待てない host）のどれにするかの判定。Quint の joinCreation への詳細化を Lean で証明し、待てる host と待てない host の両方で本物の LazyDispatcherExecutor を再生する。"
+    "scope": "executor \u306e\u751f\u6210\u4e2d\u306b\u6765\u305f\u547c\u3073\u624b\u3092\u3001\u5f85\u3064\u30fb\u62d2\u5426\u3059\u308b\uff08factory \u306e\u4e2d\u304b\u3089\u306e\u518d\u5165\uff09\u30fb\u7af6\u4e89\u3059\u308b\uff08\u5f85\u3066\u306a\u3044 host\uff09\u306e\u3069\u308c\u306b\u3059\u308b\u304b\u306e\u5224\u5b9a\u3002Quint \u306e joinCreation \u3078\u306e\u8a73\u7d30\u5316\u3092 Lean \u3067\u8a3c\u660e\u3057\u3001\u5f85\u3066\u308b host \u3068\u5f85\u3066\u306a\u3044 host \u306e\u4e21\u65b9\u3067\u672c\u7269\u306e LazyDispatcherExecutor \u3092\u518d\u751f\u3059\u308b\u3002"
   },
   "dispatcher-fallback-executor": {
     "lean": [
@@ -857,7 +857,7 @@
     "quint": [
       "crates/actor/kernel/specs/impl/dispatcher_interceptor_impl.qnt#invariant"
     ],
-    "scope": "スレッドプール dispatcher が interceptor に知らせる、アクターの登録と登録の解除（停止を重ねても 1 回）、メッセージの受け付け（停止中・中断中も数える）、mailbox の中断と再開、中断中は処理しないこと。本物の ActorSystem で Suspend と Resume の系のメッセージと停止を run の順に起こして再生する。executor の停止の知らせは ActorModelSpec の移植（crates/actor/bundle/tests/actor_model_spec.rs）で確かめる。"
+    "scope": "\u30b9\u30ec\u30c3\u30c9\u30d7\u30fc\u30eb dispatcher \u304c interceptor \u306b\u77e5\u3089\u305b\u308b\u3001\u30a2\u30af\u30bf\u30fc\u306e\u767b\u9332\u3068\u767b\u9332\u306e\u89e3\u9664\uff08\u505c\u6b62\u3092\u91cd\u306d\u3066\u3082 1 \u56de\uff09\u3001\u30e1\u30c3\u30bb\u30fc\u30b8\u306e\u53d7\u3051\u4ed8\u3051\uff08\u505c\u6b62\u4e2d\u30fb\u4e2d\u65ad\u4e2d\u3082\u6570\u3048\u308b\uff09\u3001mailbox \u306e\u4e2d\u65ad\u3068\u518d\u958b\u3001\u4e2d\u65ad\u4e2d\u306f\u51e6\u7406\u3057\u306a\u3044\u3053\u3068\u3002\u672c\u7269\u306e ActorSystem \u3067 Suspend \u3068 Resume \u306e\u7cfb\u306e\u30e1\u30c3\u30bb\u30fc\u30b8\u3068\u505c\u6b62\u3092 run \u306e\u9806\u306b\u8d77\u3053\u3057\u3066\u518d\u751f\u3059\u308b\u3002executor \u306e\u505c\u6b62\u306e\u77e5\u3089\u305b\u306f ActorModelSpec \u306e\u79fb\u690d\uff08crates/actor/bundle/tests/actor_model_spec.rs\uff09\u3067\u78ba\u304b\u3081\u308b\u3002"
   },
   "dispatcher-lifecycle": {
     "lean": [
@@ -877,7 +877,7 @@
     "quint": [
       "crates/actor/kernel/specs/impl/dispatcher_lifecycle_impl.qnt#invariant"
     ],
-    "scope": "スレッドプール dispatcher の住人の出入り、停止の予約（UNSCHEDULED・SCHEDULED・RESCHEDULED）、停止の予約の拒否、実行器の作り直し、系の終了。Rust の DispatcherLifecycle の各操作が Quint の遷移を詳細化することを Lean で証明し、本物の LazyDispatcherExecutor と scheduler で再生する。"
+    "scope": "\u30b9\u30ec\u30c3\u30c9\u30d7\u30fc\u30eb dispatcher \u306e\u4f4f\u4eba\u306e\u51fa\u5165\u308a\u3001\u505c\u6b62\u306e\u4e88\u7d04\uff08UNSCHEDULED\u30fbSCHEDULED\u30fbRESCHEDULED\uff09\u3001\u505c\u6b62\u306e\u4e88\u7d04\u306e\u62d2\u5426\u3001\u5b9f\u884c\u5668\u306e\u4f5c\u308a\u76f4\u3057\u3001\u7cfb\u306e\u7d42\u4e86\u3002Rust \u306e DispatcherLifecycle \u306e\u5404\u64cd\u4f5c\u304c Quint \u306e\u9077\u79fb\u3092\u8a73\u7d30\u5316\u3059\u308b\u3053\u3068\u3092 Lean \u3067\u8a3c\u660e\u3057\u3001\u672c\u7269\u306e LazyDispatcherExecutor \u3068 scheduler \u3067\u518d\u751f\u3059\u308b\u3002"
   },
   "dns-nameserver-address": {
     "pbt": [
@@ -1238,7 +1238,7 @@
     "quint": [
       "crates/actor/bundle/specs/interface/event_sink_replacement_contract.qnt#invariant"
     ],
-    "scope": "イベント sink の置き換えと、古い sink の Drop からの読み戻し順を照合する。"
+    "scope": "\u30a4\u30d9\u30f3\u30c8 sink \u306e\u7f6e\u304d\u63db\u3048\u3068\u3001\u53e4\u3044 sink \u306e Drop \u304b\u3089\u306e\u8aad\u307f\u623b\u3057\u9806\u3092\u7167\u5408\u3059\u308b\u3002"
   },
   "execution-host-deadline-timer": {
     "pbt": [
@@ -1253,14 +1253,14 @@
       "crates/actor/bundle/specs/interface/explicit_ask_contract.qnt#askReentrantAction",
       "crates/actor/bundle/specs/interface/explicit_ask_contract.qnt#askPanickingAction"
     ],
-    "scope": "ActorRef の明示的な返信先を作り、期限条件で宛先を選ぶ。factory 内の再入と panic の経路もモデルに含む。"
+    "scope": "ActorRef \u306e\u660e\u793a\u7684\u306a\u8fd4\u4fe1\u5148\u3092\u4f5c\u308a\u3001\u671f\u9650\u6761\u4ef6\u3067\u5b9b\u5148\u3092\u9078\u3076\u3002factory \u5185\u306e\u518d\u5165\u3068 panic \u306e\u7d4c\u8def\u3082\u30e2\u30c7\u30eb\u306b\u542b\u3080\u3002"
   },
   "explicit-ask-selection": {
     "quint": [
       "crates/actor/bundle/specs/interface/explicit_ask_contract.qnt#selectZero",
       "crates/actor/bundle/specs/interface/explicit_ask_contract.qnt#selectPositive"
     ],
-    "scope": "ActorSelection への明示的な ask が、期限に応じて dead letters または一時返信先を factory に渡す。"
+    "scope": "ActorSelection \u3078\u306e\u660e\u793a\u7684\u306a ask \u304c\u3001\u671f\u9650\u306b\u5fdc\u3058\u3066 dead letters \u307e\u305f\u306f\u4e00\u6642\u8fd4\u4fe1\u5148\u3092 factory \u306b\u6e21\u3059\u3002"
   },
   "explicit-ask-sender-ref": {
     "quint": [
@@ -1270,7 +1270,7 @@
       "crates/actor/bundle/specs/interface/explicit_ask_contract.qnt#askSlowFactoryAction",
       "crates/actor/bundle/specs/interface/explicit_ask_contract.qnt#invariant"
     ],
-    "scope": "ActorRef への送り手つきの明示的な ask が、返信先を factory に渡す経路を保ち、factory の後と factory の最中の期限切れ・終了済みの宛先・期限0の失敗の文面に送り手を入れる。"
+    "scope": "ActorRef \u3078\u306e\u9001\u308a\u624b\u3064\u304d\u306e\u660e\u793a\u7684\u306a ask \u304c\u3001\u8fd4\u4fe1\u5148\u3092 factory \u306b\u6e21\u3059\u7d4c\u8def\u3092\u4fdd\u3061\u3001factory \u306e\u5f8c\u3068 factory \u306e\u6700\u4e2d\u306e\u671f\u9650\u5207\u308c\u30fb\u7d42\u4e86\u6e08\u307f\u306e\u5b9b\u5148\u30fb\u671f\u96500\u306e\u5931\u6557\u306e\u6587\u9762\u306b\u9001\u308a\u624b\u3092\u5165\u308c\u308b\u3002"
   },
   "explicit-ask-sender-selection": {
     "quint": [
@@ -1280,7 +1280,7 @@
       "crates/actor/bundle/specs/interface/explicit_ask_contract.qnt#selectSlowFactoryAction",
       "crates/actor/bundle/specs/interface/explicit_ask_contract.qnt#invariant"
     ],
-    "scope": "ActorSelection への送り手つきの明示的な ask が、返信先を factory に渡す経路を保ち、factory の後と factory の最中の期限切れ・期限0の失敗の文面に送り手を入れる。"
+    "scope": "ActorSelection \u3078\u306e\u9001\u308a\u624b\u3064\u304d\u306e\u660e\u793a\u7684\u306a ask \u304c\u3001\u8fd4\u4fe1\u5148\u3092 factory \u306b\u6e21\u3059\u7d4c\u8def\u3092\u4fdd\u3061\u3001factory \u306e\u5f8c\u3068 factory \u306e\u6700\u4e2d\u306e\u671f\u9650\u5207\u308c\u30fb\u671f\u96500\u306e\u5931\u6557\u306e\u6587\u9762\u306b\u9001\u308a\u624b\u3092\u5165\u308c\u308b\u3002"
   },
   "extension-context-identity": {
     "lean": [
@@ -1289,7 +1289,7 @@
     "quint": [
       "crates/actor/bundle/specs/interface/extension_registry_contract.qnt#mayWaitTyped"
     ],
-    "scope": "無期限の待機に入る前に、弱い登録を行う呼び手と生成を始めた側の実行文脈が既知で別であることを確かめる。"
+    "scope": "\u7121\u671f\u9650\u306e\u5f85\u6a5f\u306b\u5165\u308b\u524d\u306b\u3001\u5f31\u3044\u767b\u9332\u3092\u884c\u3046\u547c\u3073\u624b\u3068\u751f\u6210\u3092\u59cb\u3081\u305f\u5074\u306e\u5b9f\u884c\u6587\u8108\u304c\u65e2\u77e5\u3067\u5225\u3067\u3042\u308b\u3053\u3068\u3092\u78ba\u304b\u3081\u308b\u3002"
   },
   "extension-linked-startup": {
     "mbt": [
@@ -1321,7 +1321,7 @@
       "crates/actor/bundle/specs/interface/extension_registry_contract.qnt#joinPreparations",
       "crates/actor/bundle/specs/interface/extension_registry_contract.qnt#joinedRunsFirstPreparations"
     ],
-    "scope": "準備列は拡張の識別子と準備の処理を対で持ち、各拡張の最初の準備だけを選んだ順に残す。then と prepend_to は左の列を前に保ち、後から来た同じ拡張の準備を捨て、別の拡張の準備は順序を保って後ろに足す。"
+    "scope": "\u6e96\u5099\u5217\u306f\u62e1\u5f35\u306e\u8b58\u5225\u5b50\u3068\u6e96\u5099\u306e\u51e6\u7406\u3092\u5bfe\u3067\u6301\u3061\u3001\u5404\u62e1\u5f35\u306e\u6700\u521d\u306e\u6e96\u5099\u3060\u3051\u3092\u9078\u3093\u3060\u9806\u306b\u6b8b\u3059\u3002then \u3068 prepend_to \u306f\u5de6\u306e\u5217\u3092\u524d\u306b\u4fdd\u3061\u3001\u5f8c\u304b\u3089\u6765\u305f\u540c\u3058\u62e1\u5f35\u306e\u6e96\u5099\u3092\u6368\u3066\u3001\u5225\u306e\u62e1\u5f35\u306e\u6e96\u5099\u306f\u9806\u5e8f\u3092\u4fdd\u3063\u3066\u5f8c\u308d\u306b\u8db3\u3059\u3002"
   },
   "extension-reentry": {
     "lean": [
@@ -1333,7 +1333,7 @@
     "quint": [
       "crates/actor/bundle/specs/interface/extension_registry_contract.qnt#reenters"
     ],
-    "scope": "classic 同士と、同じ実行文脈 ID を持つ弱参照同士を再入とする。ID が異なる場合、どちらかの ID が不明な場合、登録 API が異なる場合は再入と判定しない。"
+    "scope": "classic \u540c\u58eb\u3068\u3001\u540c\u3058\u5b9f\u884c\u6587\u8108 ID \u3092\u6301\u3064\u5f31\u53c2\u7167\u540c\u58eb\u3092\u518d\u5165\u3068\u3059\u308b\u3002ID \u304c\u7570\u306a\u308b\u5834\u5408\u3001\u3069\u3061\u3089\u304b\u306e ID \u304c\u4e0d\u660e\u306a\u5834\u5408\u3001\u767b\u9332 API \u304c\u7570\u306a\u308b\u5834\u5408\u306f\u518d\u5165\u3068\u5224\u5b9a\u3057\u306a\u3044\u3002"
   },
   "extension-registration": {
     "mbt": [
@@ -1343,43 +1343,43 @@
       "crates/actor/bundle/specs/interface/extension_registry_contract.qnt#invariant",
       "crates/actor/bundle/specs/interface/extension_registry_contract.qnt#expire"
     ],
-    "scope": "実際の登録 API でファクトリの成功、失敗、巻き戻りを待つ。設定した作成期限が待ち手にだけ適用されることと、後の登録が保持済みの結果を受け取ることを確かめる。"
+    "scope": "\u5b9f\u969b\u306e\u767b\u9332 API \u3067\u30d5\u30a1\u30af\u30c8\u30ea\u306e\u6210\u529f\u3001\u5931\u6557\u3001\u5dfb\u304d\u623b\u308a\u3092\u5f85\u3064\u3002\u8a2d\u5b9a\u3057\u305f\u4f5c\u6210\u671f\u9650\u304c\u5f85\u3061\u624b\u306b\u3060\u3051\u9069\u7528\u3055\u308c\u308b\u3053\u3068\u3068\u3001\u5f8c\u306e\u767b\u9332\u304c\u4fdd\u6301\u6e08\u307f\u306e\u7d50\u679c\u3092\u53d7\u3051\u53d6\u308b\u3053\u3068\u3092\u78ba\u304b\u3081\u308b\u3002"
   },
   "fatal-begin-handling": {
     "lean": [
       "tools/lean/product/FatalDelivery/Proofs.lean#begin_handling_refines"
     ],
-    "scope": "致命的配送の失敗を記録して終了へ移す状態遷移を、Rust 抽出結果と照合する。"
+    "scope": "\u81f4\u547d\u7684\u914d\u9001\u306e\u5931\u6557\u3092\u8a18\u9332\u3057\u3066\u7d42\u4e86\u3078\u79fb\u3059\u72b6\u614b\u9077\u79fb\u3092\u3001Rust \u62bd\u51fa\u7d50\u679c\u3068\u7167\u5408\u3059\u308b\u3002"
   },
   "fatal-begin-shutdown": {
     "lean": [
       "tools/lean/product/FatalDelivery/Proofs.lean#begin_shutdown_refines"
     ],
-    "scope": "致命的配送の失敗を記録して終了へ移す状態遷移を、Rust 抽出結果と照合する。"
+    "scope": "\u81f4\u547d\u7684\u914d\u9001\u306e\u5931\u6557\u3092\u8a18\u9332\u3057\u3066\u7d42\u4e86\u3078\u79fb\u3059\u72b6\u614b\u9077\u79fb\u3092\u3001Rust \u62bd\u51fa\u7d50\u679c\u3068\u7167\u5408\u3059\u308b\u3002"
   },
   "fatal-finish": {
     "lean": [
       "tools/lean/product/FatalDelivery/Proofs.lean#finish_refines"
     ],
-    "scope": "致命的配送の失敗を記録して終了へ移す状態遷移を、Rust 抽出結果と照合する。"
+    "scope": "\u81f4\u547d\u7684\u914d\u9001\u306e\u5931\u6557\u3092\u8a18\u9332\u3057\u3066\u7d42\u4e86\u3078\u79fb\u3059\u72b6\u614b\u9077\u79fb\u3092\u3001Rust \u62bd\u51fa\u7d50\u679c\u3068\u7167\u5408\u3059\u308b\u3002"
   },
   "fatal-is-shutdown-requested": {
     "lean": [
       "tools/lean/product/FatalDelivery/Proofs.lean#is_shutdown_requested_refines"
     ],
-    "scope": "致命的配送の失敗を記録して終了へ移す状態遷移を、Rust 抽出結果と照合する。"
+    "scope": "\u81f4\u547d\u7684\u914d\u9001\u306e\u5931\u6557\u3092\u8a18\u9332\u3057\u3066\u7d42\u4e86\u3078\u79fb\u3059\u72b6\u614b\u9077\u79fb\u3092\u3001Rust \u62bd\u51fa\u7d50\u679c\u3068\u7167\u5408\u3059\u308b\u3002"
   },
   "fatal-record-escape": {
     "lean": [
       "tools/lean/product/FatalDelivery/Proofs.lean#record_escape_refines"
     ],
-    "scope": "致命的配送の失敗を記録して終了へ移す状態遷移を、Rust 抽出結果と照合する。"
+    "scope": "\u81f4\u547d\u7684\u914d\u9001\u306e\u5931\u6557\u3092\u8a18\u9332\u3057\u3066\u7d42\u4e86\u3078\u79fb\u3059\u72b6\u614b\u9077\u79fb\u3092\u3001Rust \u62bd\u51fa\u7d50\u679c\u3068\u7167\u5408\u3059\u308b\u3002"
   },
   "fatal-request-shutdown": {
     "lean": [
       "tools/lean/product/FatalDelivery/Proofs.lean#request_shutdown_refines"
     ],
-    "scope": "致命的配送の失敗を記録して終了へ移す状態遷移を、Rust 抽出結果と照合する。"
+    "scope": "\u81f4\u547d\u7684\u914d\u9001\u306e\u5931\u6557\u3092\u8a18\u9332\u3057\u3066\u7d42\u4e86\u3078\u79fb\u3059\u72b6\u614b\u9077\u79fb\u3092\u3001Rust \u62bd\u51fa\u7d50\u679c\u3068\u7167\u5408\u3059\u308b\u3002"
   },
   "fsm-handle-reentry": {
     "mbt": [
@@ -1421,119 +1421,119 @@
       "tools/lean/product/FsmTransition/Proofs.lean#transition_preserves_invariant",
       "tools/lean/product/FsmTransition/Proofs.lean#terminate_preserves_invariant"
     ],
-    "scope": "FSM の遷移と停止の判定、状態の更新が、仕様の遷移関係を満たし、不変条件を保つ。"
+    "scope": "FSM \u306e\u9077\u79fb\u3068\u505c\u6b62\u306e\u5224\u5b9a\u3001\u72b6\u614b\u306e\u66f4\u65b0\u304c\u3001\u4ed5\u69d8\u306e\u9077\u79fb\u95a2\u4fc2\u3092\u6e80\u305f\u3057\u3001\u4e0d\u5909\u6761\u4ef6\u3092\u4fdd\u3064\u3002"
   },
   "gap-actor-config": {
     "exclude": "baseline-gap",
     "priority": 2,
-    "reason": "設定、参照の解決と名前検証を、既定・上限・無効値を含めて照合する。"
+    "reason": "\u8a2d\u5b9a\u3001\u53c2\u7167\u306e\u89e3\u6c7a\u3068\u540d\u524d\u691c\u8a3c\u3092\u3001\u65e2\u5b9a\u30fb\u4e0a\u9650\u30fb\u7121\u52b9\u5024\u3092\u542b\u3081\u3066\u7167\u5408\u3059\u308b\u3002"
   },
   "gap-actor-domain": {
     "exclude": "baseline-gap",
     "priority": 2,
-    "reason": "Actor の純粋判定を既存の定理と照合し、対応が取れない判定に境界条件の証拠を足す。"
+    "reason": "Actor \u306e\u7d14\u7c8b\u5224\u5b9a\u3092\u65e2\u5b58\u306e\u5b9a\u7406\u3068\u7167\u5408\u3057\u3001\u5bfe\u5fdc\u304c\u53d6\u308c\u306a\u3044\u5224\u5b9a\u306b\u5883\u754c\u6761\u4ef6\u306e\u8a3c\u62e0\u3092\u8db3\u3059\u3002"
   },
   "gap-actor-event": {
     "exclude": "baseline-gap",
     "priority": 2,
-    "reason": "イベント配信、購読・解除、ロガー起動と設定の伝播を公開経路から照合する。"
+    "reason": "\u30a4\u30d9\u30f3\u30c8\u914d\u4fe1\u3001\u8cfc\u8aad\u30fb\u89e3\u9664\u3001\u30ed\u30ac\u30fc\u8d77\u52d5\u3068\u8a2d\u5b9a\u306e\u4f1d\u64ad\u3092\u516c\u958b\u7d4c\u8def\u304b\u3089\u7167\u5408\u3059\u308b\u3002"
   },
   "gap-actor-executor": {
     "exclude": "baseline-gap",
     "priority": 1,
-    "reason": "アクターセル、終了、監督、デスウォッチの順序と、実行中や Drop 時の再入を公開経路で追う。"
+    "reason": "\u30a2\u30af\u30bf\u30fc\u30bb\u30eb\u3001\u7d42\u4e86\u3001\u76e3\u7763\u3001\u30c7\u30b9\u30a6\u30a9\u30c3\u30c1\u306e\u9806\u5e8f\u3068\u3001\u5b9f\u884c\u4e2d\u3084 Drop \u6642\u306e\u518d\u5165\u3092\u516c\u958b\u7d4c\u8def\u3067\u8ffd\u3046\u3002"
   },
   "gap-actor-mailbox": {
     "exclude": "baseline-gap",
     "priority": 1,
-    "reason": "メールボックスの overflow、閉鎖、dispatcher 継承と wake の競合を公開経路で追う。"
+    "reason": "\u30e1\u30fc\u30eb\u30dc\u30c3\u30af\u30b9\u306e overflow\u3001\u9589\u9396\u3001dispatcher \u7d99\u627f\u3068 wake \u306e\u7af6\u5408\u3092\u516c\u958b\u7d4c\u8def\u3067\u8ffd\u3046\u3002"
   },
   "gap-actor-routing": {
     "exclude": "baseline-gap",
     "priority": 2,
-    "reason": "経路選択、未設定、hash 境界と投機配送の選択を照合する。"
+    "reason": "\u7d4c\u8def\u9078\u629e\u3001\u672a\u8a2d\u5b9a\u3001hash \u5883\u754c\u3068\u6295\u6a5f\u914d\u9001\u306e\u9078\u629e\u3092\u7167\u5408\u3059\u308b\u3002"
   },
   "gap-actor-time": {
     "exclude": "baseline-gap",
     "priority": 1,
-    "reason": "ask、FSM、scheduler、タイマの取消と期限処理を、同じ時刻の競合を含めて追う。"
+    "reason": "ask\u3001FSM\u3001scheduler\u3001\u30bf\u30a4\u30de\u306e\u53d6\u6d88\u3068\u671f\u9650\u51e6\u7406\u3092\u3001\u540c\u3058\u6642\u523b\u306e\u7af6\u5408\u3092\u542b\u3081\u3066\u8ffd\u3046\u3002"
   },
   "gap-collections": {
     "exclude": "baseline-gap",
     "priority": 2,
-    "reason": "コレクションと変換の値・境界・例外を独立した参照モデルで照合する。"
+    "reason": "\u30b3\u30ec\u30af\u30b7\u30e7\u30f3\u3068\u5909\u63db\u306e\u5024\u30fb\u5883\u754c\u30fb\u4f8b\u5916\u3092\u72ec\u7acb\u3057\u305f\u53c2\u7167\u30e2\u30c7\u30eb\u3067\u7167\u5408\u3059\u308b\u3002"
   },
   "gap-data-types": {
     "exclude": "baseline-gap",
     "priority": 3,
-    "reason": "値型、定数、イベント表現の意味と検証済み操作との対応を確認し、例外には型ごとの理由を付ける。"
+    "reason": "\u5024\u578b\u3001\u5b9a\u6570\u3001\u30a4\u30d9\u30f3\u30c8\u8868\u73fe\u306e\u610f\u5473\u3068\u691c\u8a3c\u6e08\u307f\u64cd\u4f5c\u3068\u306e\u5bfe\u5fdc\u3092\u78ba\u8a8d\u3057\u3001\u4f8b\u5916\u306b\u306f\u578b\u3054\u3068\u306e\u7406\u7531\u3092\u4ed8\u3051\u308b\u3002"
   },
   "gap-host-sync": {
     "exclude": "baseline-gap",
     "priority": 1,
-    "reason": "host の終了、同期と I/O アダプタの wake、再入、未実行値の Drop を実経路で追う。"
+    "reason": "host \u306e\u7d42\u4e86\u3001\u540c\u671f\u3068 I/O \u30a2\u30c0\u30d7\u30bf\u306e wake\u3001\u518d\u5165\u3001\u672a\u5b9f\u884c\u5024\u306e Drop \u3092\u5b9f\u7d4c\u8def\u3067\u8ffd\u3046\u3002"
   },
   "gap-ports": {
     "exclude": "baseline-gap",
     "priority": 2,
-    "reason": "port の型と契約について、その port を実際に使う host またはアダプタの証拠を対応付ける。"
+    "reason": "port \u306e\u578b\u3068\u5951\u7d04\u306b\u3064\u3044\u3066\u3001\u305d\u306e port \u3092\u5b9f\u969b\u306b\u4f7f\u3046 host \u307e\u305f\u306f\u30a2\u30c0\u30d7\u30bf\u306e\u8a3c\u62e0\u3092\u5bfe\u5fdc\u4ed8\u3051\u308b\u3002"
   },
   "gap-stream-domain": {
     "exclude": "baseline-gap",
     "priority": 2,
-    "reason": "Stream の純粋な判定ごとに定理・Quint の対応を確認し、残る境界を記述する。"
+    "reason": "Stream \u306e\u7d14\u7c8b\u306a\u5224\u5b9a\u3054\u3068\u306b\u5b9a\u7406\u30fbQuint \u306e\u5bfe\u5fdc\u3092\u78ba\u8a8d\u3057\u3001\u6b8b\u308b\u5883\u754c\u3092\u8a18\u8ff0\u3059\u308b\u3002"
   },
   "gap-stream-dsl": {
     "exclude": "baseline-gap",
     "priority": 1,
-    "reason": "各演算子の demand、cancel、完了、エラーが公開グラフを通って伝わるかを追う。"
+    "reason": "\u5404\u6f14\u7b97\u5b50\u306e demand\u3001cancel\u3001\u5b8c\u4e86\u3001\u30a8\u30e9\u30fc\u304c\u516c\u958b\u30b0\u30e9\u30d5\u3092\u901a\u3063\u3066\u4f1d\u308f\u308b\u304b\u3092\u8ffd\u3046\u3002"
   },
   "gap-stream-runtime": {
     "exclude": "baseline-gap",
     "priority": 1,
-    "reason": "Stream の materialize、需要、失敗、終端と非同期境界を公開経路で追う。"
+    "reason": "Stream \u306e materialize\u3001\u9700\u8981\u3001\u5931\u6557\u3001\u7d42\u7aef\u3068\u975e\u540c\u671f\u5883\u754c\u3092\u516c\u958b\u7d4c\u8def\u3067\u8ffd\u3046\u3002"
   },
   "gap-testkit-state": {
     "exclude": "baseline-gap",
     "priority": 2,
-    "reason": "テスト用 API 自体に状態がある。受信キュー、時刻、終了と記録の整合を検証する。"
+    "reason": "\u30c6\u30b9\u30c8\u7528 API \u81ea\u4f53\u306b\u72b6\u614b\u304c\u3042\u308b\u3002\u53d7\u4fe1\u30ad\u30e5\u30fc\u3001\u6642\u523b\u3001\u7d42\u4e86\u3068\u8a18\u9332\u306e\u6574\u5408\u3092\u691c\u8a3c\u3059\u308b\u3002"
   },
   "gap-typed-runtime": {
     "exclude": "baseline-gap",
     "priority": 1,
-    "reason": "Typed のライフサイクル、監督、メッセージ変換、タイマの公開経路を追う。"
+    "reason": "Typed \u306e\u30e9\u30a4\u30d5\u30b5\u30a4\u30af\u30eb\u3001\u76e3\u7763\u3001\u30e1\u30c3\u30bb\u30fc\u30b8\u5909\u63db\u3001\u30bf\u30a4\u30de\u306e\u516c\u958b\u7d4c\u8def\u3092\u8ffd\u3046\u3002"
   },
   "glob": {
     "pbt": [
       "crates/actor/bundle/tests/glob_property_test.rs#glob_agrees_with_reference_on_random_short_inputs",
       "crates/actor/bundle/tests/glob_property_test.rs#glob_without_star_needs_equal_length_and_matching_characters"
     ],
-    "scope": "生成した短いパターンと文字列について、ワイルドカードの一致を参照実装と比較する。"
+    "scope": "\u751f\u6210\u3057\u305f\u77ed\u3044\u30d1\u30bf\u30fc\u30f3\u3068\u6587\u5b57\u5217\u306b\u3064\u3044\u3066\u3001\u30ef\u30a4\u30eb\u30c9\u30ab\u30fc\u30c9\u306e\u4e00\u81f4\u3092\u53c2\u7167\u5b9f\u88c5\u3068\u6bd4\u8f03\u3059\u308b\u3002"
   },
   "hook-failed": {
     "lean": [
       "tools/lean/product/HookOutcomeResolution/Proofs.lean#resolve_is_failed_iff"
     ],
-    "scope": "失敗フラグとフック結果の対応を証明する。"
+    "scope": "\u5931\u6557\u30d5\u30e9\u30b0\u3068\u30d5\u30c3\u30af\u7d50\u679c\u306e\u5bfe\u5fdc\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "hook-outcome": {
     "lean": [
       "tools/lean/product/HookOutcomeResolution/Proofs.lean#resolve_matches_quint_spec"
     ],
-    "scope": "panic・ActorError・DeathPact の優先順位を証明する。"
+    "scope": "panic\u30fbActorError\u30fbDeathPact \u306e\u512a\u5148\u9806\u4f4d\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "immutable-int-map": {
     "pbt": [
       "crates/actor/bundle/tests/immutable_int_map_property_test.rs#random_operations_match_the_btree_model"
     ],
-    "scope": "挿入・削除・検索後の値と要素数を BTreeMap と照合する。"
+    "scope": "\u633f\u5165\u30fb\u524a\u9664\u30fb\u691c\u7d22\u5f8c\u306e\u5024\u3068\u8981\u7d20\u6570\u3092 BTreeMap \u3068\u7167\u5408\u3059\u308b\u3002"
   },
   "kernel-watch-display": {
     "quint": [
       "crates/actor/testkit-typed/specs/interface/watch_with_failure_text_contract.qnt#watchWith",
       "crates/actor/testkit-typed/specs/interface/watch_with_failure_text_contract.qnt#noEnvelope"
     ],
-    "scope": "別の終了メッセージで登録したとき、失敗文に利用者が指定する表現を出す。"
+    "scope": "\u5225\u306e\u7d42\u4e86\u30e1\u30c3\u30bb\u30fc\u30b8\u3067\u767b\u9332\u3057\u305f\u3068\u304d\u3001\u5931\u6557\u6587\u306b\u5229\u7528\u8005\u304c\u6307\u5b9a\u3059\u308b\u8868\u73fe\u3092\u51fa\u3059\u3002"
   },
   "last-messages": {
     "quint": [
@@ -1621,7 +1621,7 @@
       "crates/actor/typed/specs/interface/message_adaption_failure_contract.qnt#failThenTell",
       "crates/actor/typed/specs/interface/message_adaption_failure_contract.qnt#failThroughDroppedRef"
     ],
-    "scope": "メッセージ変換の失敗を MessageAdaptionFailure の signal として behavior の監督へ渡し、既定では停止、扱う behavior では動き続ける。"
+    "scope": "\u30e1\u30c3\u30bb\u30fc\u30b8\u5909\u63db\u306e\u5931\u6557\u3092 MessageAdaptionFailure \u306e signal \u3068\u3057\u3066 behavior \u306e\u76e3\u7763\u3078\u6e21\u3057\u3001\u65e2\u5b9a\u3067\u306f\u505c\u6b62\u3001\u6271\u3046 behavior \u3067\u306f\u52d5\u304d\u7d9a\u3051\u308b\u3002"
   },
   "message-buffer": {
     "mbt": [
@@ -1641,7 +1641,7 @@
       "crates/stream/kernel/specs/interface/actor_ref_source_contract.qnt#handleOwnedOutOfType",
       "crates/stream/kernel/specs/interface/actor_ref_backpressure_source_contract.qnt#handleOwnedOutOfType"
     ],
-    "scope": "単独所有の actor メッセージを型消去した所有値として配送し、下流で Clone を持たない元の型の値を取り出せる。"
+    "scope": "\u5358\u72ec\u6240\u6709\u306e actor \u30e1\u30c3\u30bb\u30fc\u30b8\u3092\u578b\u6d88\u53bb\u3057\u305f\u6240\u6709\u5024\u3068\u3057\u3066\u914d\u9001\u3057\u3001\u4e0b\u6d41\u3067 Clone \u3092\u6301\u305f\u306a\u3044\u5143\u306e\u578b\u306e\u5024\u3092\u53d6\u308a\u51fa\u305b\u308b\u3002"
   },
   "message-queue": {
     "mbt": [
@@ -1675,7 +1675,7 @@
       "crates/stream/kernel/specs/interface/actor_ref_source_contract.qnt#handleSharedOutOfType",
       "crates/stream/kernel/specs/interface/actor_ref_backpressure_source_contract.qnt#handleSharedOutOfType"
     ],
-    "scope": "通常・背圧付きの actorRef Source が共有された型外の値を要求に従って配送し、型を指定せず元の値を借りて読める。"
+    "scope": "\u901a\u5e38\u30fb\u80cc\u5727\u4ed8\u304d\u306e actorRef Source \u304c\u5171\u6709\u3055\u308c\u305f\u578b\u5916\u306e\u5024\u3092\u8981\u6c42\u306b\u5f93\u3063\u3066\u914d\u9001\u3057\u3001\u578b\u3092\u6307\u5b9a\u305b\u305a\u5143\u306e\u5024\u3092\u501f\u308a\u3066\u8aad\u3081\u308b\u3002"
   },
   "metrics-kit-file-descriptor": {
     "mbt": [
@@ -1708,11 +1708,11 @@
   },
   "namespace": {
     "exclude": "reexport-facade",
-    "reason": "モジュール名や再公開の宣言はパスを定める。配下で実行される公開操作は個別の台帳行で扱う。"
+    "reason": "\u30e2\u30b8\u30e5\u30fc\u30eb\u540d\u3084\u518d\u516c\u958b\u306e\u5ba3\u8a00\u306f\u30d1\u30b9\u3092\u5b9a\u3081\u308b\u3002\u914d\u4e0b\u3067\u5b9f\u884c\u3055\u308c\u308b\u516c\u958b\u64cd\u4f5c\u306f\u500b\u5225\u306e\u53f0\u5e33\u884c\u3067\u6271\u3046\u3002"
   },
   "namespace-type": {
     "exclude": "pure-dto-accessor",
-    "reason": "DSL の関連関数をまとめる単位構造体。関数が組み立てるステージは各操作の台帳行で扱う。"
+    "reason": "DSL \u306e\u95a2\u9023\u95a2\u6570\u3092\u307e\u3068\u3081\u308b\u5358\u4f4d\u69cb\u9020\u4f53\u3002\u95a2\u6570\u304c\u7d44\u307f\u7acb\u3066\u308b\u30b9\u30c6\u30fc\u30b8\u306f\u5404\u64cd\u4f5c\u306e\u53f0\u5e33\u884c\u3067\u6271\u3046\u3002"
   },
   "nested-failure": {
     "mbt": [
@@ -1725,13 +1725,13 @@
       "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#select_action_prioritizes_downsize",
       "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#select_action_no_change_when_empty_or_streak"
     ],
-    "scope": "低利用が続いた際の縮小を優先し、性能記録が空の間や低利用中の最適化を抑える。"
+    "scope": "\u4f4e\u5229\u7528\u304c\u7d9a\u3044\u305f\u969b\u306e\u7e2e\u5c0f\u3092\u512a\u5148\u3057\u3001\u6027\u80fd\u8a18\u9332\u304c\u7a7a\u306e\u9593\u3084\u4f4e\u5229\u7528\u4e2d\u306e\u6700\u9069\u5316\u3092\u6291\u3048\u308b\u3002"
   },
   "optimal-resizer-clamp": {
     "lean": [
       "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#clamp_size_within_bounds"
     ],
-    "scope": "サイズ変更後の提案値を設定上の下限と上限の範囲に収める。"
+    "scope": "\u30b5\u30a4\u30ba\u5909\u66f4\u5f8c\u306e\u63d0\u6848\u5024\u3092\u8a2d\u5b9a\u4e0a\u306e\u4e0b\u9650\u3068\u4e0a\u9650\u306e\u7bc4\u56f2\u306b\u53ce\u3081\u308b\u3002"
   },
   "optimal-resizer-default-exploration": {
     "exclude": "pending-issue:#1728",
@@ -1742,25 +1742,25 @@
       "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#should_downsize_refines",
       "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#downsize_delta_never_grows"
     ],
-    "scope": "低利用の経過時間を判定し、縮小でサイズが増えることを防ぐ。"
+    "scope": "\u4f4e\u5229\u7528\u306e\u7d4c\u904e\u6642\u9593\u3092\u5224\u5b9a\u3057\u3001\u7e2e\u5c0f\u3067\u30b5\u30a4\u30ba\u304c\u5897\u3048\u308b\u3053\u3068\u3092\u9632\u3050\u3002"
   },
   "optimal-resizer-explore": {
     "lean": [
       "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#explore_delta_nonzero"
     ],
-    "scope": "探索で選んだ増減の幅がゼロにならない条件を証明する。"
+    "scope": "\u63a2\u7d22\u3067\u9078\u3093\u3060\u5897\u6e1b\u306e\u5e45\u304c\u30bc\u30ed\u306b\u306a\u3089\u306a\u3044\u6761\u4ef6\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "optimal-resizer-message-count": {
     "quint": [
       "crates/actor/bundle/specs/interface/optimal_size_exploring_resizer_contract.qnt#reportFullyUtilized"
     ],
-    "scope": "前回と現在のキュー長および受信件数を使い、処理が進んだときに性能を計測する。"
+    "scope": "\u524d\u56de\u3068\u73fe\u5728\u306e\u30ad\u30e5\u30fc\u9577\u304a\u3088\u3073\u53d7\u4fe1\u4ef6\u6570\u3092\u4f7f\u3044\u3001\u51e6\u7406\u304c\u9032\u3093\u3060\u3068\u304d\u306b\u6027\u80fd\u3092\u8a08\u6e2c\u3059\u308b\u3002"
   },
   "optimal-resizer-optimize": {
     "lean": [
       "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#optimize_movement_refines"
     ],
-    "scope": "現在サイズを最適サイズに向けて半分だけ動かす。"
+    "scope": "\u73fe\u5728\u30b5\u30a4\u30ba\u3092\u6700\u9069\u30b5\u30a4\u30ba\u306b\u5411\u3051\u3066\u534a\u5206\u3060\u3051\u52d5\u304b\u3059\u3002"
   },
   "optimal-resizer-replay": {
     "mbt": [
@@ -1777,7 +1777,7 @@
       "crates/actor/bundle/specs/interface/optimal_size_exploring_resizer_contract.qnt#handleResizeUnderutilized",
       "crates/actor/bundle/specs/interface/optimal_size_exploring_resizer_contract.qnt#withinBounds"
     ],
-    "scope": "回数と routee の利用状況を判断前に記録し、低利用の縮小と性能に基づくサイズ変更を行う公開経路。"
+    "scope": "\u56de\u6570\u3068 routee \u306e\u5229\u7528\u72b6\u6cc1\u3092\u5224\u65ad\u524d\u306b\u8a18\u9332\u3057\u3001\u4f4e\u5229\u7528\u306e\u7e2e\u5c0f\u3068\u6027\u80fd\u306b\u57fa\u3065\u304f\u30b5\u30a4\u30ba\u5909\u66f4\u3092\u884c\u3046\u516c\u958b\u7d4c\u8def\u3002"
   },
   "optimal-resizer-sampling": {
     "lean": [
@@ -1787,7 +1787,7 @@
       "crates/actor/bundle/specs/interface/optimal_size_exploring_resizer_contract.qnt#reportFullyUtilized",
       "crates/actor/bundle/specs/interface/optimal_size_exploring_resizer_contract.qnt#perfLogOnlyAfterConsecutiveFull"
     ],
-    "scope": "連続して全 routee が利用中で、正の処理件数を測れた観測だけを性能ログの候補にする。"
+    "scope": "\u9023\u7d9a\u3057\u3066\u5168 routee \u304c\u5229\u7528\u4e2d\u3067\u3001\u6b63\u306e\u51e6\u7406\u4ef6\u6570\u3092\u6e2c\u308c\u305f\u89b3\u6e2c\u3060\u3051\u3092\u6027\u80fd\u30ed\u30b0\u306e\u5019\u88dc\u306b\u3059\u308b\u3002"
   },
   "optimal-resizer-stop-exploring": {
     "mbt": [
@@ -1801,13 +1801,13 @@
       "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#next_underutilization_streak_preserves_start",
       "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#next_underutilization_streak_monotone_highest"
     ],
-    "scope": "routee が十分に使われたときに連続区間を消し、区間が続く間は開始時刻と最大利用数を保つ。"
+    "scope": "routee \u304c\u5341\u5206\u306b\u4f7f\u308f\u308c\u305f\u3068\u304d\u306b\u9023\u7d9a\u533a\u9593\u3092\u6d88\u3057\u3001\u533a\u9593\u304c\u7d9a\u304f\u9593\u306f\u958b\u59cb\u6642\u523b\u3068\u6700\u5927\u5229\u7528\u6570\u3092\u4fdd\u3064\u3002"
   },
   "optimal-resizer-time": {
     "lean": [
       "tools/lean/product/OptimalSizeExploringResizer/Proofs.lean#is_time_for_resize_refines"
     ],
-    "scope": "前回の判定時刻が空か、判定間隔が過ぎたかを調べる。"
+    "scope": "\u524d\u56de\u306e\u5224\u5b9a\u6642\u523b\u304c\u7a7a\u304b\u3001\u5224\u5b9a\u9593\u9694\u304c\u904e\u304e\u305f\u304b\u3092\u8abf\u3079\u308b\u3002"
   },
   "persistence-adaptor-std-driver": {
     "mbt": [
@@ -2234,7 +2234,7 @@
       "crates/actor/bundle/tests/pretty_duration_property_test.rs#pretty_duration_unit_never_goes_back_as_duration_grows",
       "crates/actor/bundle/tests/pretty_duration_property_test.rs#pretty_duration_displayed_value_round_trips_within_rounding"
     ],
-    "scope": "生成した時間値の表示単位と、丸めを考慮した往復誤差を調べる。"
+    "scope": "\u751f\u6210\u3057\u305f\u6642\u9593\u5024\u306e\u8868\u793a\u5358\u4f4d\u3068\u3001\u4e38\u3081\u3092\u8003\u616e\u3057\u305f\u5f80\u5fa9\u8aa4\u5dee\u3092\u8abf\u3079\u308b\u3002"
   },
   "priority-queue": {
     "mbt": [
@@ -2258,7 +2258,7 @@
       "tools/lean/product/BoundedPushWait/PushTimeoutProofs.lean#zero_is_immediate",
       "tools/lean/product/BoundedPushWait/PushTimeoutProofs.lean#infinite_is_infinite"
     ],
-    "scope": "符号付きナノ秒と Duration の変換、明示の設定・既定・有界容量の優先順位、3 変種の即時判定と ZERO・INFINITE の値を証明する。正の Duration は値を保ったまま有限待機になる。"
+    "scope": "\u7b26\u53f7\u4ed8\u304d\u30ca\u30ce\u79d2\u3068 Duration \u306e\u5909\u63db\u3001\u660e\u793a\u306e\u8a2d\u5b9a\u30fb\u65e2\u5b9a\u30fb\u6709\u754c\u5bb9\u91cf\u306e\u512a\u5148\u9806\u4f4d\u30013 \u5909\u7a2e\u306e\u5373\u6642\u5224\u5b9a\u3068 ZERO\u30fbINFINITE \u306e\u5024\u3092\u8a3c\u660e\u3059\u308b\u3002\u6b63\u306e Duration \u306f\u5024\u3092\u4fdd\u3063\u305f\u307e\u307e\u6709\u9650\u5f85\u6a5f\u306b\u306a\u308b\u3002"
   },
   "raw-lock-take-release": {
     "mbt": [
@@ -2377,7 +2377,7 @@
       "crates/remote/kernel/specs/interface/remote_compression_advertise_contract.qnt#offerHoldsCountedManifests",
       "crates/remote/kernel/specs/interface/remote_compression_advertise_contract.qnt#resendsAreBounded"
     ],
-    "scope": "通常ストリームで受けたクラス名と actor ref を数え、周期ごとに、使われている相手へだけ表を広告する。受領がなければ同じ表を 3 回まで送り直し、それでも受領がなければその版をやめる。"
+    "scope": "\u901a\u5e38\u30b9\u30c8\u30ea\u30fc\u30e0\u3067\u53d7\u3051\u305f\u30af\u30e9\u30b9\u540d\u3068 actor ref \u3092\u6570\u3048\u3001\u5468\u671f\u3054\u3068\u306b\u3001\u4f7f\u308f\u308c\u3066\u3044\u308b\u76f8\u624b\u3078\u3060\u3051\u8868\u3092\u5e83\u544a\u3059\u308b\u3002\u53d7\u9818\u304c\u306a\u3051\u308c\u3070\u540c\u3058\u8868\u3092 3 \u56de\u307e\u3067\u9001\u308a\u76f4\u3057\u3001\u305d\u308c\u3067\u3082\u53d7\u9818\u304c\u306a\u3051\u308c\u3070\u305d\u306e\u7248\u3092\u3084\u3081\u308b\u3002"
   },
   "remote-compression-bucket": {
     "lean": [
@@ -2387,7 +2387,7 @@
     "pbt": [
       "crates/remote/kernel-domain/src/compression_table_test.rs#indices_and_buckets_stay_in_range"
     ],
-    "scope": "Count-Min のハッシュ値を指定した幅内のバケット添字に変換する。"
+    "scope": "Count-Min \u306e\u30cf\u30c3\u30b7\u30e5\u5024\u3092\u6307\u5b9a\u3057\u305f\u5e45\u5185\u306e\u30d0\u30b1\u30c3\u30c8\u6dfb\u5b57\u306b\u5909\u63db\u3059\u308b\u3002"
   },
   "remote-compression-drop": {
     "mbt": [
@@ -2398,7 +2398,7 @@
       "crates/remote/kernel/specs/interface/remote_compression_drop_contract.qnt#peerPutsItsTableInUse",
       "crates/remote/kernel/specs/interface/remote_compression_drop_contract.qnt#tablesBelongToPeer"
     ],
-    "scope": "別の UID のハンドシェイクと隔離で両方向の表を捨て、レーンの再起動では送信の表だけを捨てる。前の世代の確認応答は、いまのピアの広告を確定しない。"
+    "scope": "\u5225\u306e UID \u306e\u30cf\u30f3\u30c9\u30b7\u30a7\u30a4\u30af\u3068\u9694\u96e2\u3067\u4e21\u65b9\u5411\u306e\u8868\u3092\u6368\u3066\u3001\u30ec\u30fc\u30f3\u306e\u518d\u8d77\u52d5\u3067\u306f\u9001\u4fe1\u306e\u8868\u3060\u3051\u3092\u6368\u3066\u308b\u3002\u524d\u306e\u4e16\u4ee3\u306e\u78ba\u8a8d\u5fdc\u7b54\u306f\u3001\u3044\u307e\u306e\u30d4\u30a2\u306e\u5e83\u544a\u3092\u78ba\u5b9a\u3057\u306a\u3044\u3002"
   },
   "remote-compression-inbound-versions": {
     "lean": [
@@ -2416,14 +2416,14 @@
       "crates/remote/kernel/specs/interface/remote_compression_contract.qnt#tableWindow",
       "crates/remote/kernel/specs/interface/remote_compression_contract.qnt#lookupMatchesTable"
     ],
-    "scope": "受信表の版を広告から有効化し、古い 3 版を保持する。受信した版を選び、再送を続けてよいかを判定する。"
+    "scope": "\u53d7\u4fe1\u8868\u306e\u7248\u3092\u5e83\u544a\u304b\u3089\u6709\u52b9\u5316\u3057\u3001\u53e4\u3044 3 \u7248\u3092\u4fdd\u6301\u3059\u308b\u3002\u53d7\u4fe1\u3057\u305f\u7248\u3092\u9078\u3073\u3001\u518d\u9001\u3092\u7d9a\u3051\u3066\u3088\u3044\u304b\u3092\u5224\u5b9a\u3059\u308b\u3002"
   },
   "remote-compression-invert": {
     "pbt": [
       "crates/remote/kernel/tests/compression_table_spec.rs#should_invert",
       "crates/remote/kernel/tests/compression_table_spec.rs#should_not_allow_having_gaps_in_compression_ids"
     ],
-    "scope": "圧縮 ID を添字として逆引きできるように並べ、欠番や重複、範囲外の添字を拒む。"
+    "scope": "\u5727\u7e2e ID \u3092\u6dfb\u5b57\u3068\u3057\u3066\u9006\u5f15\u304d\u3067\u304d\u308b\u3088\u3046\u306b\u4e26\u3079\u3001\u6b20\u756a\u3084\u91cd\u8907\u3001\u7bc4\u56f2\u5916\u306e\u6dfb\u5b57\u3092\u62d2\u3080\u3002"
   },
   "remote-compression-lookup": {
     "lean": [
@@ -2437,7 +2437,7 @@
       "crates/remote/kernel/specs/interface/remote_compression_contract.qnt#failureMatchesQuery",
       "crates/remote/kernel/specs/interface/remote_compression_contract.qnt#currentUidOnly"
     ],
-    "scope": "受信した UID・版・圧縮 ID で受信表を引く。別の UID や保持していない版は Missing、保持している表が割り当てていない ID は Unknown として照会と結んで返す。"
+    "scope": "\u53d7\u4fe1\u3057\u305f UID\u30fb\u7248\u30fb\u5727\u7e2e ID \u3067\u53d7\u4fe1\u8868\u3092\u5f15\u304f\u3002\u5225\u306e UID \u3084\u4fdd\u6301\u3057\u3066\u3044\u306a\u3044\u7248\u306f Missing\u3001\u4fdd\u6301\u3057\u3066\u3044\u308b\u8868\u304c\u5272\u308a\u5f53\u3066\u3066\u3044\u306a\u3044 ID \u306f Unknown \u3068\u3057\u3066\u7167\u4f1a\u3068\u7d50\u3093\u3067\u8fd4\u3059\u3002"
   },
   "remote-compression-runtime": {
     "mbt": [
@@ -2448,7 +2448,7 @@
       "crates/remote/kernel/specs/interface/remote_compression_contract.qnt#outboundSnapshot",
       "crates/remote/kernel/specs/interface/remote_compression_contract.qnt#ackAfterInstall"
     ],
-    "scope": "ピア UID ごとに受信表を広告して版を選ぶ。送信は設置を終えた版と辞書を使い、ピア交代で表を初期化する。"
+    "scope": "\u30d4\u30a2 UID \u3054\u3068\u306b\u53d7\u4fe1\u8868\u3092\u5e83\u544a\u3057\u3066\u7248\u3092\u9078\u3076\u3002\u9001\u4fe1\u306f\u8a2d\u7f6e\u3092\u7d42\u3048\u305f\u7248\u3068\u8f9e\u66f8\u3092\u4f7f\u3044\u3001\u30d4\u30a2\u4ea4\u4ee3\u3067\u8868\u3092\u521d\u671f\u5316\u3059\u308b\u3002"
   },
   "remote-compression-version-cycle": {
     "lean": [
@@ -2460,13 +2460,13 @@
     "quint": [
       "crates/remote/kernel/specs/interface/remote_compression_contract.qnt#cyclicVersions"
     ],
-    "scope": "圧縮表の版を順に進め、127 の次を 0 とする。"
+    "scope": "\u5727\u7e2e\u8868\u306e\u7248\u3092\u9806\u306b\u9032\u3081\u3001127 \u306e\u6b21\u3092 0 \u3068\u3059\u308b\u3002"
   },
   "remote-compression-version-input": {
     "pbt": [
       "crates/remote/kernel-domain/src/compression_table_test.rs#versions_wrap_after_127"
     ],
-    "scope": "すべての 1 バイトの入力について、圧縮表の版 0〜127 を受け付け、無効値を拒む。"
+    "scope": "\u3059\u3079\u3066\u306e 1 \u30d0\u30a4\u30c8\u306e\u5165\u529b\u306b\u3064\u3044\u3066\u3001\u5727\u7e2e\u8868\u306e\u7248 0\u301c127 \u3092\u53d7\u3051\u4ed8\u3051\u3001\u7121\u52b9\u5024\u3092\u62d2\u3080\u3002"
   },
   "remote-compression-wire": {
     "mbt": [
@@ -2477,13 +2477,13 @@
       "crates/remote/kernel/specs/interface/remote_compression_wire_contract.qnt#sentTableIsKnown",
       "crates/remote/kernel/specs/interface/remote_compression_wire_contract.qnt#tableInUseIsInstalled"
     ],
-    "scope": "クラス名と actor ref の圧縮表を制御ストリームで広告し、相手が設置して受領を返し、通常ストリームの封筒で使う。どの到着順でも、受信側は送られたクラス名と actor ref を取り違えも取り落としもしない。"
+    "scope": "\u30af\u30e9\u30b9\u540d\u3068 actor ref \u306e\u5727\u7e2e\u8868\u3092\u5236\u5fa1\u30b9\u30c8\u30ea\u30fc\u30e0\u3067\u5e83\u544a\u3057\u3001\u76f8\u624b\u304c\u8a2d\u7f6e\u3057\u3066\u53d7\u9818\u3092\u8fd4\u3057\u3001\u901a\u5e38\u30b9\u30c8\u30ea\u30fc\u30e0\u306e\u5c01\u7b52\u3067\u4f7f\u3046\u3002\u3069\u306e\u5230\u7740\u9806\u3067\u3082\u3001\u53d7\u4fe1\u5074\u306f\u9001\u3089\u308c\u305f\u30af\u30e9\u30b9\u540d\u3068 actor ref \u3092\u53d6\u308a\u9055\u3048\u3082\u53d6\u308a\u843d\u3068\u3057\u3082\u3057\u306a\u3044\u3002"
   },
   "remote-connection-close": {
     "pbt": [
       "crates/remote/kernel/tests/artery_minimal_connection_test.rs#outbound_drops_an_unencodable_message_and_sends_the_next"
     ],
-    "scope": "段 1B の kernel は RemoteTransportPort::close を呼ばない（接続の終了は段 2）。直列化か符号化に失敗しても接続を閉じないことを、各失敗の場合で close が呼ばれていないことで確かめる。"
+    "scope": "\u6bb5 1B \u306e kernel \u306f RemoteTransportPort::close \u3092\u547c\u3070\u306a\u3044\uff08\u63a5\u7d9a\u306e\u7d42\u4e86\u306f\u6bb5 2\uff09\u3002\u76f4\u5217\u5316\u304b\u7b26\u53f7\u5316\u306b\u5931\u6557\u3057\u3066\u3082\u63a5\u7d9a\u3092\u9589\u3058\u306a\u3044\u3053\u3068\u3092\u3001\u5404\u5931\u6557\u306e\u5834\u5408\u3067 close \u304c\u547c\u3070\u308c\u3066\u3044\u306a\u3044\u3053\u3068\u3067\u78ba\u304b\u3081\u308b\u3002"
   },
   "remote-connection-eof": {
     "mbt": [
@@ -2493,13 +2493,13 @@
       "crates/remote/kernel/specs/interface/remote_framing_contract.qnt#endInput",
       "crates/remote/kernel/specs/interface/remote_framing_contract.qnt#endDrainsCompleteFrames"
     ],
-    "scope": "受信接続で EOF をフレーミングへ渡し、フレーム境界での正常終了と途中での切り詰めを区別する。デコーダの再生では EOF 前に届いた完全なフレームを順に渡す。"
+    "scope": "\u53d7\u4fe1\u63a5\u7d9a\u3067 EOF \u3092\u30d5\u30ec\u30fc\u30df\u30f3\u30b0\u3078\u6e21\u3057\u3001\u30d5\u30ec\u30fc\u30e0\u5883\u754c\u3067\u306e\u6b63\u5e38\u7d42\u4e86\u3068\u9014\u4e2d\u3067\u306e\u5207\u308a\u8a70\u3081\u3092\u533a\u5225\u3059\u308b\u3002\u30c7\u30b3\u30fc\u30c0\u306e\u518d\u751f\u3067\u306f EOF \u524d\u306b\u5c4a\u3044\u305f\u5b8c\u5168\u306a\u30d5\u30ec\u30fc\u30e0\u3092\u9806\u306b\u6e21\u3059\u3002"
   },
   "remote-connection-serialize": {
     "pbt": [
       "crates/remote/kernel/tests/artery_minimal_connection_test.rs#outbound_drops_an_unencodable_message_and_sends_the_next"
     ],
-    "scope": "RemoteSerializerPort::serialize が書いたバイト列を封筒の本体にする。直列化か符号化に失敗したメッセージは 1 通だけ捨てて dropped_messages に数え、次のメッセージを 1 フレームちょうどで送る。"
+    "scope": "RemoteSerializerPort::serialize \u304c\u66f8\u3044\u305f\u30d0\u30a4\u30c8\u5217\u3092\u5c01\u7b52\u306e\u672c\u4f53\u306b\u3059\u308b\u3002\u76f4\u5217\u5316\u304b\u7b26\u53f7\u5316\u306b\u5931\u6557\u3057\u305f\u30e1\u30c3\u30bb\u30fc\u30b8\u306f 1 \u901a\u3060\u3051\u6368\u3066\u3066 dropped_messages \u306b\u6570\u3048\u3001\u6b21\u306e\u30e1\u30c3\u30bb\u30fc\u30b8\u3092 1 \u30d5\u30ec\u30fc\u30e0\u3061\u3087\u3046\u3069\u3067\u9001\u308b\u3002"
   },
   "remote-connection-transfer": {
     "pbt": [
@@ -2507,7 +2507,7 @@
       "crates/remote/kernel/tests/artery_minimal_connection_test.rs#dispatches_the_complete_frame_before_rejecting_the_next_length",
       "crates/remote/kernel/tests/artery_minimal_connection_test.rs#an_undecodable_envelope_is_dropped_and_the_next_frame_is_read"
     ],
-    "scope": "制御ストリームのフレームで両端のハンドシェイクを完了し、実際に届いたシリアライザ ID とマニフェストに従って利用者メッセージを復元する。後続フレームの長さを拒む場合も、先に完成したフレームを処理する。デコードできない 1 通を捨てて dropped に渡し、後続を読む。"
+    "scope": "\u5236\u5fa1\u30b9\u30c8\u30ea\u30fc\u30e0\u306e\u30d5\u30ec\u30fc\u30e0\u3067\u4e21\u7aef\u306e\u30cf\u30f3\u30c9\u30b7\u30a7\u30a4\u30af\u3092\u5b8c\u4e86\u3057\u3001\u5b9f\u969b\u306b\u5c4a\u3044\u305f\u30b7\u30ea\u30a2\u30e9\u30a4\u30b6 ID \u3068\u30de\u30cb\u30d5\u30a7\u30b9\u30c8\u306b\u5f93\u3063\u3066\u5229\u7528\u8005\u30e1\u30c3\u30bb\u30fc\u30b8\u3092\u5fa9\u5143\u3059\u308b\u3002\u5f8c\u7d9a\u30d5\u30ec\u30fc\u30e0\u306e\u9577\u3055\u3092\u62d2\u3080\u5834\u5408\u3082\u3001\u5148\u306b\u5b8c\u6210\u3057\u305f\u30d5\u30ec\u30fc\u30e0\u3092\u51e6\u7406\u3059\u308b\u3002\u30c7\u30b3\u30fc\u30c9\u3067\u304d\u306a\u3044 1 \u901a\u3092\u6368\u3066\u3066 dropped \u306b\u6e21\u3057\u3001\u5f8c\u7d9a\u3092\u8aad\u3080\u3002"
   },
   "remote-control-junction": {
     "mbt": [
@@ -2520,7 +2520,7 @@
       "crates/remote/kernel/specs/interface/remote_control_junction_contract.qnt#outboundEmittedWithinDemand",
       "crates/remote/kernel/specs/interface/remote_control_junction_contract.qnt#laneBoundsHold"
     ],
-    "scope": "InboundControlJunction のサイドチャネル分岐・需要保全・停止時オブザーバ解放、OutboundControlJunction の有界制御メッセージ注入・バックプレッシャ、ActorSelectionQueueDistributor のレーン分配境界を Quint と実経路 MBT で検証する。"
+    "scope": "InboundControlJunction \u306e\u30b5\u30a4\u30c9\u30c1\u30e3\u30cd\u30eb\u5206\u5c90\u30fb\u9700\u8981\u4fdd\u5168\u30fb\u505c\u6b62\u6642\u30aa\u30d6\u30b6\u30fc\u30d0\u89e3\u653e\u3001OutboundControlJunction \u306e\u6709\u754c\u5236\u5fa1\u30e1\u30c3\u30bb\u30fc\u30b8\u6ce8\u5165\u30fb\u30d0\u30c3\u30af\u30d7\u30ec\u30c3\u30b7\u30e3\u3001ActorSelectionQueueDistributor \u306e\u30ec\u30fc\u30f3\u5206\u914d\u5883\u754c\u3092 Quint \u3068\u5b9f\u7d4c\u8def MBT \u3067\u691c\u8a3c\u3059\u308b\u3002"
   },
   "remote-control-manifest": {
     "lean": [
@@ -2530,14 +2530,14 @@
     "pbt": [
       "crates/remote/kernel-domain/src/envelope_header_test.rs#fields_and_required_keys"
     ],
-    "scope": "6 種の制御マニフェストを 1 バイトで往復し、それぞれのメッセージに必要な外側の Protobuf キーを求める。"
+    "scope": "6 \u7a2e\u306e\u5236\u5fa1\u30de\u30cb\u30d5\u30a7\u30b9\u30c8\u3092 1 \u30d0\u30a4\u30c8\u3067\u5f80\u5fa9\u3057\u3001\u305d\u308c\u305e\u308c\u306e\u30e1\u30c3\u30bb\u30fc\u30b8\u306b\u5fc5\u8981\u306a\u5916\u5074\u306e Protobuf \u30ad\u30fc\u3092\u6c42\u3081\u308b\u3002"
   },
   "remote-control-wire-write": {
     "pbt": [
       "crates/remote/kernel/tests/artery_minimal_connection_test.rs#control_messages_match_pekko_wire",
       "crates/remote/kernel/tests/artery_minimal_connection_test.rs#control_messages_require_remote_endpoints"
     ],
-    "scope": "Pekko v2.0.0 の HandshakeReq と HandshakeRsp を、原典のフィールド番号とワイヤ型に対応するバイト列で書く。ホストまたはポートを欠くアドレスを拒む。"
+    "scope": "Pekko v2.0.0 \u306e HandshakeReq \u3068 HandshakeRsp \u3092\u3001\u539f\u5178\u306e\u30d5\u30a3\u30fc\u30eb\u30c9\u756a\u53f7\u3068\u30ef\u30a4\u30e4\u578b\u306b\u5bfe\u5fdc\u3059\u308b\u30d0\u30a4\u30c8\u5217\u3067\u66f8\u304f\u3002\u30db\u30b9\u30c8\u307e\u305f\u306f\u30dd\u30fc\u30c8\u3092\u6b20\u304f\u30a2\u30c9\u30ec\u30b9\u3092\u62d2\u3080\u3002"
   },
   "remote-death-watch": {
     "mbt": [
@@ -2576,7 +2576,7 @@
     "quint": [
       "crates/remote/kernel/specs/interface/remote_envelope_contract.qnt#payloadAdmitted"
     ],
-    "scope": "制御メッセージの必須フィールドを外側とネストしたアドレスで照合する。不足したフィールドや不正な配置を拒む。未知のグループは対応する終端まで読み飛ばし、別のフィールドの終端・閉じないグループ・深さの上限を超えるグループを拒む。"
+    "scope": "\u5236\u5fa1\u30e1\u30c3\u30bb\u30fc\u30b8\u306e\u5fc5\u9808\u30d5\u30a3\u30fc\u30eb\u30c9\u3092\u5916\u5074\u3068\u30cd\u30b9\u30c8\u3057\u305f\u30a2\u30c9\u30ec\u30b9\u3067\u7167\u5408\u3059\u308b\u3002\u4e0d\u8db3\u3057\u305f\u30d5\u30a3\u30fc\u30eb\u30c9\u3084\u4e0d\u6b63\u306a\u914d\u7f6e\u3092\u62d2\u3080\u3002\u672a\u77e5\u306e\u30b0\u30eb\u30fc\u30d7\u306f\u5bfe\u5fdc\u3059\u308b\u7d42\u7aef\u307e\u3067\u8aad\u307f\u98db\u3070\u3057\u3001\u5225\u306e\u30d5\u30a3\u30fc\u30eb\u30c9\u306e\u7d42\u7aef\u30fb\u9589\u3058\u306a\u3044\u30b0\u30eb\u30fc\u30d7\u30fb\u6df1\u3055\u306e\u4e0a\u9650\u3092\u8d85\u3048\u308b\u30b0\u30eb\u30fc\u30d7\u3092\u62d2\u3080\u3002"
   },
   "remote-envelope-decoder": {
     "mbt": [
@@ -2586,7 +2586,7 @@
       "crates/remote/kernel/specs/interface/remote_envelope_contract.qnt#callbackIsExclusive",
       "crates/remote/kernel/specs/interface/remote_envelope_contract.qnt#stoppedBufferReleased"
     ],
-    "scope": "入力バッファをデコードから配送の完了まで保持し、終了や拒否で解放する。配送中は次の入力を保留する。"
+    "scope": "\u5165\u529b\u30d0\u30c3\u30d5\u30a1\u3092\u30c7\u30b3\u30fc\u30c9\u304b\u3089\u914d\u9001\u306e\u5b8c\u4e86\u307e\u3067\u4fdd\u6301\u3057\u3001\u7d42\u4e86\u3084\u62d2\u5426\u3067\u89e3\u653e\u3059\u308b\u3002\u914d\u9001\u4e2d\u306f\u6b21\u306e\u5165\u529b\u3092\u4fdd\u7559\u3059\u308b\u3002"
   },
   "remote-envelope-fixed": {
     "lean": [
@@ -2605,20 +2605,20 @@
       "crates/remote/kernel/specs/interface/remote_envelope_contract.qnt#fixedHeaderAdmitted",
       "crates/remote/kernel/specs/interface/remote_envelope_contract.qnt#fixedHeaderPreserved"
     ],
-    "scope": "固定ヘッダの 28 バイトを往復し、短い入力と未対応の新しい版を拒む。"
+    "scope": "\u56fa\u5b9a\u30d8\u30c3\u30c0\u306e 28 \u30d0\u30a4\u30c8\u3092\u5f80\u5fa9\u3057\u3001\u77ed\u3044\u5165\u529b\u3068\u672a\u5bfe\u5fdc\u306e\u65b0\u3057\u3044\u7248\u3092\u62d2\u3080\u3002"
   },
   "remote-envelope-literals": {
     "pbt": [
       "crates/remote/kernel/tests/envelope_buffer_spec.rs#be_able_to_encode_and_decode_headers_with_mixed_literals_and_payload"
     ],
-    "scope": "圧縮タグとリテラルが混在するヘッダを往復し、メタデータの有無に応じてペイロードの開始位置を返す。"
+    "scope": "\u5727\u7e2e\u30bf\u30b0\u3068\u30ea\u30c6\u30e9\u30eb\u304c\u6df7\u5728\u3059\u308b\u30d8\u30c3\u30c0\u3092\u5f80\u5fa9\u3057\u3001\u30e1\u30bf\u30c7\u30fc\u30bf\u306e\u6709\u7121\u306b\u5fdc\u3058\u3066\u30da\u30a4\u30ed\u30fc\u30c9\u306e\u958b\u59cb\u4f4d\u7f6e\u3092\u8fd4\u3059\u3002"
   },
   "remote-envelope-paths": {
     "pbt": [
       "crates/remote/kernel/tests/artery_minimal_connection_test.rs#a_path_too_long_for_the_frame_drops_only_its_message",
       "crates/remote/kernel/tests/artery_minimal_connection_test.rs#a_user_message_carries_the_paths_of_its_sender_and_recipient"
     ],
-    "scope": "利用者のメッセージを、送信元と宛先のパスとともに封筒で運ぶ。ないパスは空のリテラルとして書き、ないものとして読む。フレームに入らない長さのパスは、そのメッセージだけを捨てる。"
+    "scope": "\u5229\u7528\u8005\u306e\u30e1\u30c3\u30bb\u30fc\u30b8\u3092\u3001\u9001\u4fe1\u5143\u3068\u5b9b\u5148\u306e\u30d1\u30b9\u3068\u3068\u3082\u306b\u5c01\u7b52\u3067\u904b\u3076\u3002\u306a\u3044\u30d1\u30b9\u306f\u7a7a\u306e\u30ea\u30c6\u30e9\u30eb\u3068\u3057\u3066\u66f8\u304d\u3001\u306a\u3044\u3082\u306e\u3068\u3057\u3066\u8aad\u3080\u3002\u30d5\u30ec\u30fc\u30e0\u306b\u5165\u3089\u306a\u3044\u9577\u3055\u306e\u30d1\u30b9\u306f\u3001\u305d\u306e\u30e1\u30c3\u30bb\u30fc\u30b8\u3060\u3051\u3092\u6368\u3066\u308b\u3002"
   },
   "remote-envelope-tags": {
     "lean": [
@@ -2627,7 +2627,7 @@
     "mbt": [
       "remote-envelope"
     ],
-    "scope": "圧縮タグを識別し、付けた圧縮インデックスを復元する。"
+    "scope": "\u5727\u7e2e\u30bf\u30b0\u3092\u8b58\u5225\u3057\u3001\u4ed8\u3051\u305f\u5727\u7e2e\u30a4\u30f3\u30c7\u30c3\u30af\u30b9\u3092\u5fa9\u5143\u3059\u308b\u3002"
   },
   "remote-envelope-words": {
     "lean": [
@@ -2635,7 +2635,7 @@
       "tools/lean/product/RemoteDomain/Proofs.lean#le_word_encode_spec",
       "tools/lean/product/RemoteDomain/Proofs.lean#le_word_decode_spec"
     ],
-    "scope": "32 ビットの語をリトルエンディアンの 4 バイトで往復する。"
+    "scope": "32 \u30d3\u30c3\u30c8\u306e\u8a9e\u3092\u30ea\u30c8\u30eb\u30a8\u30f3\u30c7\u30a3\u30a2\u30f3\u306e 4 \u30d0\u30a4\u30c8\u3067\u5f80\u5fa9\u3059\u308b\u3002"
   },
   "remote-failure-detector-runtime": {
     "mbt": [
@@ -2674,7 +2674,7 @@
     "pbt": [
       "crates/remote/kernel-domain/src/framing_test.rs#connection_header_is_magic_then_stream"
     ],
-    "scope": "PEKK と AKKA の接続ヘッダに、指定のストリームを示す 1 バイトを続けて書く。"
+    "scope": "PEKK \u3068 AKKA \u306e\u63a5\u7d9a\u30d8\u30c3\u30c0\u306b\u3001\u6307\u5b9a\u306e\u30b9\u30c8\u30ea\u30fc\u30e0\u3092\u793a\u3059 1 \u30d0\u30a4\u30c8\u3092\u7d9a\u3051\u3066\u66f8\u304f\u3002"
   },
   "remote-framing-decoder": {
     "mbt": [
@@ -2687,7 +2687,7 @@
       "crates/remote/kernel/specs/interface/remote_framing_contract.qnt#recognizedStream",
       "crates/remote/kernel/specs/interface/remote_framing_contract.qnt#endDrainsCompleteFrames"
     ],
-    "scope": "ヘッダのレーン番号を保持し、完成フレームを渡すときに未知の番号を拒否する。配送中の追加入力を保留し、EOF までに届いた完全なフレームを受信順に渡してから残りを解放する。"
+    "scope": "\u30d8\u30c3\u30c0\u306e\u30ec\u30fc\u30f3\u756a\u53f7\u3092\u4fdd\u6301\u3057\u3001\u5b8c\u6210\u30d5\u30ec\u30fc\u30e0\u3092\u6e21\u3059\u3068\u304d\u306b\u672a\u77e5\u306e\u756a\u53f7\u3092\u62d2\u5426\u3059\u308b\u3002\u914d\u9001\u4e2d\u306e\u8ffd\u52a0\u5165\u529b\u3092\u4fdd\u7559\u3057\u3001EOF \u307e\u3067\u306b\u5c4a\u3044\u305f\u5b8c\u5168\u306a\u30d5\u30ec\u30fc\u30e0\u3092\u53d7\u4fe1\u9806\u306b\u6e21\u3057\u3066\u304b\u3089\u6b8b\u308a\u3092\u89e3\u653e\u3059\u308b\u3002"
   },
   "remote-framing-length": {
     "lean": [
@@ -2700,13 +2700,13 @@
     "quint": [
       "crates/remote/kernel/specs/interface/remote_framing_contract.qnt#boundedFrame"
     ],
-    "scope": "4 バイトの符号付きリトルエンディアン長を読み、負の値と設定上限を超える値を拒む。"
+    "scope": "4 \u30d0\u30a4\u30c8\u306e\u7b26\u53f7\u4ed8\u304d\u30ea\u30c8\u30eb\u30a8\u30f3\u30c7\u30a3\u30a2\u30f3\u9577\u3092\u8aad\u307f\u3001\u8ca0\u306e\u5024\u3068\u8a2d\u5b9a\u4e0a\u9650\u3092\u8d85\u3048\u308b\u5024\u3092\u62d2\u3080\u3002"
   },
   "remote-framing-length-wire": {
     "pbt": [
       "crates/remote/kernel-domain/src/framing_test.rs#frame_header_round_trips"
     ],
-    "scope": "フレーム長を 4 バイトのリトルエンディアンで書き、符号付き長の上限まで往復する。"
+    "scope": "\u30d5\u30ec\u30fc\u30e0\u9577\u3092 4 \u30d0\u30a4\u30c8\u306e\u30ea\u30c8\u30eb\u30a8\u30f3\u30c7\u30a3\u30a2\u30f3\u3067\u66f8\u304d\u3001\u7b26\u53f7\u4ed8\u304d\u9577\u306e\u4e0a\u9650\u307e\u3067\u5f80\u5fa9\u3059\u308b\u3002"
   },
   "remote-framing-magic": {
     "lean": [
@@ -2720,13 +2720,13 @@
     "quint": [
       "crates/remote/kernel/specs/interface/remote_framing_contract.qnt#acceptedConnectionMagic"
     ],
-    "scope": "接続ヘッダには設定した magic だけを受理する。"
+    "scope": "\u63a5\u7d9a\u30d8\u30c3\u30c0\u306b\u306f\u8a2d\u5b9a\u3057\u305f magic \u3060\u3051\u3092\u53d7\u7406\u3059\u308b\u3002"
   },
   "remote-framing-sink": {
     "pbt": [
       "crates/remote/kernel/tests/tcp_framing_spec.rs#parse_frames_from_random_chunks"
     ],
-    "scope": "分割された TCP 入力を処理し、各フレームのストリーム識別子とバイト列を FrameSinkPort に渡す。"
+    "scope": "\u5206\u5272\u3055\u308c\u305f TCP \u5165\u529b\u3092\u51e6\u7406\u3057\u3001\u5404\u30d5\u30ec\u30fc\u30e0\u306e\u30b9\u30c8\u30ea\u30fc\u30e0\u8b58\u5225\u5b50\u3068\u30d0\u30a4\u30c8\u5217\u3092 FrameSinkPort \u306b\u6e21\u3059\u3002"
   },
   "remote-framing-stream-id": {
     "lean": [
@@ -2739,7 +2739,7 @@
     "quint": [
       "crates/remote/kernel/specs/interface/remote_framing_contract.qnt#recognizedStream"
     ],
-    "scope": "3 種のストリーム識別子を所定のバイトで往復し、未定義値を拒む。"
+    "scope": "3 \u7a2e\u306e\u30b9\u30c8\u30ea\u30fc\u30e0\u8b58\u5225\u5b50\u3092\u6240\u5b9a\u306e\u30d0\u30a4\u30c8\u3067\u5f80\u5fa9\u3057\u3001\u672a\u5b9a\u7fa9\u5024\u3092\u62d2\u3080\u3002"
   },
   "remote-framing-stream-limit": {
     "lean": [
@@ -2748,7 +2748,7 @@
     "mbt": [
       "remote-framing"
     ],
-    "scope": "大メッセージ用の上限を Large ストリームにだけ適用する。"
+    "scope": "\u5927\u30e1\u30c3\u30bb\u30fc\u30b8\u7528\u306e\u4e0a\u9650\u3092 Large \u30b9\u30c8\u30ea\u30fc\u30e0\u306b\u3060\u3051\u9069\u7528\u3059\u308b\u3002"
   },
   "remote-handshake-admission": {
     "lean": [
@@ -2768,7 +2768,7 @@
       "crates/remote/kernel/specs/interface/remote_handshake_contract.qnt#retiredUidNeverDelivered",
       "crates/remote/kernel/specs/interface/remote_handshake_contract.qnt#deliveredFromPeer"
     ],
-    "scope": "受信した要求の宛先と送信元を確認する。応答は制御ストリームで受け付け、隔離済み UID でもハンドシェイクを完了・応答しつつ、退役 UID の利用者メッセージ配送は拒む。"
+    "scope": "\u53d7\u4fe1\u3057\u305f\u8981\u6c42\u306e\u5b9b\u5148\u3068\u9001\u4fe1\u5143\u3092\u78ba\u8a8d\u3059\u308b\u3002\u5fdc\u7b54\u306f\u5236\u5fa1\u30b9\u30c8\u30ea\u30fc\u30e0\u3067\u53d7\u3051\u4ed8\u3051\u3001\u9694\u96e2\u6e08\u307f UID \u3067\u3082\u30cf\u30f3\u30c9\u30b7\u30a7\u30a4\u30af\u3092\u5b8c\u4e86\u30fb\u5fdc\u7b54\u3057\u3064\u3064\u3001\u9000\u5f79 UID \u306e\u5229\u7528\u8005\u30e1\u30c3\u30bb\u30fc\u30b8\u914d\u9001\u306f\u62d2\u3080\u3002"
   },
   "remote-handshake-phase": {
     "lean": [
@@ -2788,7 +2788,7 @@
       "crates/remote/kernel/specs/interface/remote_handshake_contract.qnt#deadlineSettlesAtReturn",
       "crates/remote/kernel/specs/interface/remote_handshake_contract.qnt#probedInputWaitsForPull"
     ],
-    "scope": "開始・待機時の期限と再送、初回 pull と登録による段階の遷移を扱う。コールバック中の期限と pull の到着順、probe や割り込み要求の直後に届く通常メッセージの保持を照合する。"
+    "scope": "\u958b\u59cb\u30fb\u5f85\u6a5f\u6642\u306e\u671f\u9650\u3068\u518d\u9001\u3001\u521d\u56de pull \u3068\u767b\u9332\u306b\u3088\u308b\u6bb5\u968e\u306e\u9077\u79fb\u3092\u6271\u3046\u3002\u30b3\u30fc\u30eb\u30d0\u30c3\u30af\u4e2d\u306e\u671f\u9650\u3068 pull \u306e\u5230\u7740\u9806\u3001probe \u3084\u5272\u308a\u8fbc\u307f\u8981\u6c42\u306e\u76f4\u5f8c\u306b\u5c4a\u304f\u901a\u5e38\u30e1\u30c3\u30bb\u30fc\u30b8\u306e\u4fdd\u6301\u3092\u7167\u5408\u3059\u308b\u3002"
   },
   "remote-handshake-runtime": {
     "mbt": [
@@ -2797,7 +2797,7 @@
     "quint": [
       "crates/remote/kernel/specs/interface/remote_handshake_contract.qnt#invariant"
     ],
-    "scope": "初回要求、既知のピアへの応答、遅延完了、再入、タイマーの設定と解除、隔離によって失効した UID からの通常メッセージの破棄を関連付けの実経路で照合する。"
+    "scope": "\u521d\u56de\u8981\u6c42\u3001\u65e2\u77e5\u306e\u30d4\u30a2\u3078\u306e\u5fdc\u7b54\u3001\u9045\u5ef6\u5b8c\u4e86\u3001\u518d\u5165\u3001\u30bf\u30a4\u30de\u30fc\u306e\u8a2d\u5b9a\u3068\u89e3\u9664\u3001\u9694\u96e2\u306b\u3088\u3063\u3066\u5931\u52b9\u3057\u305f UID \u304b\u3089\u306e\u901a\u5e38\u30e1\u30c3\u30bb\u30fc\u30b8\u306e\u7834\u68c4\u3092\u95a2\u9023\u4ed8\u3051\u306e\u5b9f\u7d4c\u8def\u3067\u7167\u5408\u3059\u308b\u3002"
   },
   "remote-handshake-transport-settings": {
     "lean": [
@@ -2811,7 +2811,7 @@
       "crates/remote/kernel/specs/interface/remote_handshake_contract.qnt#livenessInterval",
       "crates/remote/kernel/specs/interface/remote_handshake_contract.qnt#livenessEnabled"
     ],
-    "scope": "転送の設定からレーンごとのハンドシェイクの設定を作る。生存確認の間隔は制御レーンだけに max(quarantine-idle-outbound-after / 10, handshake-retry-interval) を渡し、通常と large のレーンには渡さない。"
+    "scope": "\u8ee2\u9001\u306e\u8a2d\u5b9a\u304b\u3089\u30ec\u30fc\u30f3\u3054\u3068\u306e\u30cf\u30f3\u30c9\u30b7\u30a7\u30a4\u30af\u306e\u8a2d\u5b9a\u3092\u4f5c\u308b\u3002\u751f\u5b58\u78ba\u8a8d\u306e\u9593\u9694\u306f\u5236\u5fa1\u30ec\u30fc\u30f3\u3060\u3051\u306b max(quarantine-idle-outbound-after / 10, handshake-retry-interval) \u3092\u6e21\u3057\u3001\u901a\u5e38\u3068 large \u306e\u30ec\u30fc\u30f3\u306b\u306f\u6e21\u3055\u306a\u3044\u3002"
   },
   "remote-heavy-hitters": {
     "lean": [
@@ -2880,14 +2880,14 @@
     "pbt": [
       "crates/remote/kernel/tests/remote_instruments_spec.rs#combine_and_decompose_key_and_length_multiple_times"
     ],
-    "scope": "識別子 0〜31 と 26 ビットの長さを 1 語に詰めて読み戻す。最上位ビットの立った語と、枠からはみ出す項目は受け付けない。"
+    "scope": "\u8b58\u5225\u5b50 0\u301c31 \u3068 26 \u30d3\u30c3\u30c8\u306e\u9577\u3055\u3092 1 \u8a9e\u306b\u8a70\u3081\u3066\u8aad\u307f\u623b\u3059\u3002\u6700\u4e0a\u4f4d\u30d3\u30c3\u30c8\u306e\u7acb\u3063\u305f\u8a9e\u3068\u3001\u67a0\u304b\u3089\u306f\u307f\u51fa\u3059\u9805\u76ee\u306f\u53d7\u3051\u4ed8\u3051\u306a\u3044\u3002"
   },
   "remote-instrument-hooks": {
     "pbt": [
       "crates/remote/kernel/tests/remote_instruments_mbt_test.rs#every_instrument_hears_of_a_message_even_after_a_failure",
       "crates/remote/kernel/tests/remote_instruments_mbt_test.rs#one_timed_instrument_is_enough_to_time_serialization"
     ],
-    "scope": "送信と受信の知らせは、途中の拡張が失敗しても全部の拡張に届く。1 つでも計時を求めれば直列化を計時する。"
+    "scope": "\u9001\u4fe1\u3068\u53d7\u4fe1\u306e\u77e5\u3089\u305b\u306f\u3001\u9014\u4e2d\u306e\u62e1\u5f35\u304c\u5931\u6557\u3057\u3066\u3082\u5168\u90e8\u306e\u62e1\u5f35\u306b\u5c4a\u304f\u30021 \u3064\u3067\u3082\u8a08\u6642\u3092\u6c42\u3081\u308c\u3070\u76f4\u5217\u5316\u3092\u8a08\u6642\u3059\u308b\u3002"
   },
   "remote-instruments": {
     "mbt": [
@@ -2898,7 +2898,7 @@
       "crates/remote/kernel/specs/interface/remote_instruments_contract.qnt#everyLossIsReported",
       "crates/remote/kernel/specs/interface/remote_instruments_contract.qnt#metadataReachesItsReader"
     ],
-    "scope": "計測用の拡張が書いた付加情報を識別子の順に並べ、受信側の同じ識別子の拡張へ渡す。片側にしかないもの、拡張の失敗、枠に入らない付加情報、壊れた項目は記録して飛ばし、メッセージは届ける。"
+    "scope": "\u8a08\u6e2c\u7528\u306e\u62e1\u5f35\u304c\u66f8\u3044\u305f\u4ed8\u52a0\u60c5\u5831\u3092\u8b58\u5225\u5b50\u306e\u9806\u306b\u4e26\u3079\u3001\u53d7\u4fe1\u5074\u306e\u540c\u3058\u8b58\u5225\u5b50\u306e\u62e1\u5f35\u3078\u6e21\u3059\u3002\u7247\u5074\u306b\u3057\u304b\u306a\u3044\u3082\u306e\u3001\u62e1\u5f35\u306e\u5931\u6557\u3001\u67a0\u306b\u5165\u3089\u306a\u3044\u4ed8\u52a0\u60c5\u5831\u3001\u58ca\u308c\u305f\u9805\u76ee\u306f\u8a18\u9332\u3057\u3066\u98db\u3070\u3057\u3001\u30e1\u30c3\u30bb\u30fc\u30b8\u306f\u5c4a\u3051\u308b\u3002"
   },
   "remote-outbound-size-limit": {
     "lean": [
@@ -2920,7 +2920,7 @@
       "crates/remote/kernel/specs/interface/remote_outbound_framing_contract.qnt#chunkCapacity",
       "crates/remote/kernel/specs/interface/remote_outbound_framing_contract.qnt#rejectedBufferIsFrozen"
     ],
-    "scope": "長さ欄を除く封筒の上限をレーンごとに検査する。受理中は封筒の長さと残量の和が一定で、超過した封筒には後続のチャンクも追加しない。次の封筒は同じ接続で送れる。"
+    "scope": "\u9577\u3055\u6b04\u3092\u9664\u304f\u5c01\u7b52\u306e\u4e0a\u9650\u3092\u30ec\u30fc\u30f3\u3054\u3068\u306b\u691c\u67fb\u3059\u308b\u3002\u53d7\u7406\u4e2d\u306f\u5c01\u7b52\u306e\u9577\u3055\u3068\u6b8b\u91cf\u306e\u548c\u304c\u4e00\u5b9a\u3067\u3001\u8d85\u904e\u3057\u305f\u5c01\u7b52\u306b\u306f\u5f8c\u7d9a\u306e\u30c1\u30e3\u30f3\u30af\u3082\u8ffd\u52a0\u3057\u306a\u3044\u3002\u6b21\u306e\u5c01\u7b52\u306f\u540c\u3058\u63a5\u7d9a\u3067\u9001\u308c\u308b\u3002"
   },
   "remote-protobuf-key-read": {
     "lean": [
@@ -2934,7 +2934,7 @@
       "crates/remote/kernel/specs/interface/remote_envelope_contract.qnt#protobufWord",
       "crates/remote/kernel/specs/interface/remote_envelope_contract.qnt#readableDelimitedLength"
     ],
-    "scope": "タグと長さを下位 32 ビットで読み、フィールド番号 0、負の長さ、残りを超える長さを拒否する。"
+    "scope": "\u30bf\u30b0\u3068\u9577\u3055\u3092\u4e0b\u4f4d 32 \u30d3\u30c3\u30c8\u3067\u8aad\u307f\u3001\u30d5\u30a3\u30fc\u30eb\u30c9\u756a\u53f7 0\u3001\u8ca0\u306e\u9577\u3055\u3001\u6b8b\u308a\u3092\u8d85\u3048\u308b\u9577\u3055\u3092\u62d2\u5426\u3059\u308b\u3002"
   },
   "remote-protobuf-varint": {
     "lean": [
@@ -2946,14 +2946,14 @@
       "crates/remote/kernel-domain/src/envelope_header_test.rs#varint_tenth_byte_keeps_only_the_last_value_bit",
       "crates/remote/kernel-domain/src/envelope_header_test.rs#protobuf_tags_and_lengths_use_32_bits_while_values_keep_64_bits"
     ],
-    "scope": "10 バイト以内で終端した varint の下位 64 ビットを読む。未終端や途中で切れた入力を拒み、成功時は次の位置が入力内で前に進む。"
+    "scope": "10 \u30d0\u30a4\u30c8\u4ee5\u5185\u3067\u7d42\u7aef\u3057\u305f varint \u306e\u4e0b\u4f4d 64 \u30d3\u30c3\u30c8\u3092\u8aad\u3080\u3002\u672a\u7d42\u7aef\u3084\u9014\u4e2d\u3067\u5207\u308c\u305f\u5165\u529b\u3092\u62d2\u307f\u3001\u6210\u529f\u6642\u306f\u6b21\u306e\u4f4d\u7f6e\u304c\u5165\u529b\u5185\u3067\u524d\u306b\u9032\u3080\u3002"
   },
   "remote-protobuf-wire-type": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#wire_type_round_trip",
       "tools/lean/product/RemoteDomain/Proofs.lean#wire_type_from_bits_total"
     ],
-    "scope": "Protobuf が対応するワイヤ型をビット表現に変換し、ビット表現から復元する。"
+    "scope": "Protobuf \u304c\u5bfe\u5fdc\u3059\u308b\u30ef\u30a4\u30e4\u578b\u3092\u30d3\u30c3\u30c8\u8868\u73fe\u306b\u5909\u63db\u3057\u3001\u30d3\u30c3\u30c8\u8868\u73fe\u304b\u3089\u5fa9\u5143\u3059\u308b\u3002"
   },
   "remote-quarantine-admission": {
     "lean": [
@@ -2993,19 +2993,6 @@
     ],
     "scope": "Quarantine state machine, UID quarantine registry, and InboundQuarantineCheck across lanes and association removal."
   },
-  "remote-reliable-delivery": {
-    "mbt": [
-      "remote-reliable-delivery"
-    ],
-    "quint": [
-      "crates/remote/kernel/specs/interface/remote_reliable_delivery_contract.qnt#staleAckIgnored",
-      "crates/remote/kernel/specs/interface/remote_reliable_delivery_contract.qnt#reconnectPreservesBuffer",
-      "crates/remote/kernel/specs/interface/remote_reliable_delivery_contract.qnt#bailoutEnforcesMaxGateDuration",
-      "crates/remote/kernel/specs/interface/remote_reliable_delivery_contract.qnt#bufferWithinCapacity",
-      "crates/remote/kernel/specs/interface/remote_reliable_delivery_contract.qnt#stoppedClearsBuffer"
-    ],
-    "scope": "Sans-IO ReliableDeliverySupervisor gating, reconnect buffer preservation, stale ACK filtering, bailout timeout, and quarantine transitions."
-  },
   "remote-restart-counter": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#restart_window_new_spec",
@@ -3024,7 +3011,7 @@
       "crates/remote/kernel/specs/interface/remote_restart_counter_contract.qnt#allowedMatchesLimit",
       "crates/remote/kernel/specs/interface/remote_restart_counter_contract.qnt#deadlineCoversWindow"
     ],
-    "scope": "RestartCounter のスライディングウィンドウ判定（期限内加算・期限切れ1リセット・上限比較・u32飽和）をドメイン値オブジェクト、Quint、MBT、Lean 4 で検証する。"
+    "scope": "RestartCounter \u306e\u30b9\u30e9\u30a4\u30c7\u30a3\u30f3\u30b0\u30a6\u30a3\u30f3\u30c9\u30a6\u5224\u5b9a\uff08\u671f\u9650\u5185\u52a0\u7b97\u30fb\u671f\u9650\u5207\u308c1\u30ea\u30bb\u30c3\u30c8\u30fb\u4e0a\u9650\u6bd4\u8f03\u30fbu32\u98fd\u548c\uff09\u3092\u30c9\u30e1\u30a4\u30f3\u5024\u30aa\u30d6\u30b8\u30a7\u30af\u30c8\u3001Quint\u3001MBT\u3001Lean 4 \u3067\u691c\u8a3c\u3059\u308b\u3002"
   },
   "remote-rolling-event-log": {
     "pbt": [
@@ -3100,13 +3087,13 @@
       "crates/remote/kernel/specs/interface/remote_tcp_magic_settings_contract.qnt#acceptedSettingsAreLongEnough",
       "crates/remote/kernel/specs/interface/remote_tcp_magic_settings_contract.qnt#rejectionNamesTheFirstShortSetting"
     ],
-    "scope": "tcp-magic の各値を UTF-8 先頭4バイトに切り詰めて設定順に重複なく受理し、空の一覧と4バイトに満たない値を拒否する。"
+    "scope": "tcp-magic \u306e\u5404\u5024\u3092 UTF-8 \u5148\u982d4\u30d0\u30a4\u30c8\u306b\u5207\u308a\u8a70\u3081\u3066\u8a2d\u5b9a\u9806\u306b\u91cd\u8907\u306a\u304f\u53d7\u7406\u3057\u3001\u7a7a\u306e\u4e00\u89a7\u30684\u30d0\u30a4\u30c8\u306b\u6e80\u305f\u306a\u3044\u5024\u3092\u62d2\u5426\u3059\u308b\u3002"
   },
   "remote-testkit": {
     "pbt": [
       "crates/remote/kernel/tests/restart_counter_spec.rs#fake_ports_are_deterministic_and_do_not_requeue_saturated_fixed_delay"
     ],
-    "scope": "fraktor-remote-testkit の決定的な偽クロック・偽タイマ（飽和時に再登録しない固定遅延を含む）・偽トランスポートの振る舞いを検証する。"
+    "scope": "fraktor-remote-testkit \u306e\u6c7a\u5b9a\u7684\u306a\u507d\u30af\u30ed\u30c3\u30af\u30fb\u507d\u30bf\u30a4\u30de\uff08\u98fd\u548c\u6642\u306b\u518d\u767b\u9332\u3057\u306a\u3044\u56fa\u5b9a\u9045\u5ef6\u3092\u542b\u3080\uff09\u30fb\u507d\u30c8\u30e9\u30f3\u30b9\u30dd\u30fc\u30c8\u306e\u632f\u308b\u821e\u3044\u3092\u691c\u8a3c\u3059\u308b\u3002"
   },
   "remote-watcher-domain": {
     "lean": [
@@ -3144,11 +3131,11 @@
       "crates/actor/bundle/specs/interface/resizable_pool_contract.qnt#flagMatchesPendingResize",
       "crates/actor/bundle/specs/interface/resizable_pool_contract.qnt#refusedPoolIsNotCreated"
     ],
-    "scope": "resizer に時機と増減を尋ねる公開経路。通常のメッセージごとの計数、進行中の resize の印、最初の resize の失敗によるプールの拒否を確かめる。"
+    "scope": "resizer \u306b\u6642\u6a5f\u3068\u5897\u6e1b\u3092\u5c0b\u306d\u308b\u516c\u958b\u7d4c\u8def\u3002\u901a\u5e38\u306e\u30e1\u30c3\u30bb\u30fc\u30b8\u3054\u3068\u306e\u8a08\u6570\u3001\u9032\u884c\u4e2d\u306e resize \u306e\u5370\u3001\u6700\u521d\u306e resize \u306e\u5931\u6557\u306b\u3088\u308b\u30d7\u30fc\u30eb\u306e\u62d2\u5426\u3092\u78ba\u304b\u3081\u308b\u3002"
   },
   "resizer-variant-view": {
     "exclude": "pure-dto-accessor",
-    "reason": "既存の resizer の種別を調べ、保持する実体への参照か上下限を返す。ルータの状態更新は別の操作で扱う。"
+    "reason": "\u65e2\u5b58\u306e resizer \u306e\u7a2e\u5225\u3092\u8abf\u3079\u3001\u4fdd\u6301\u3059\u308b\u5b9f\u4f53\u3078\u306e\u53c2\u7167\u304b\u4e0a\u4e0b\u9650\u3092\u8fd4\u3059\u3002\u30eb\u30fc\u30bf\u306e\u72b6\u614b\u66f4\u65b0\u306f\u5225\u306e\u64cd\u4f5c\u3067\u6271\u3046\u3002"
   },
   "resolv-conf-parse-lines": {
     "pbt": [
@@ -3163,7 +3150,7 @@
     "lean": [
       "tools/lean/product/RestartHistory/Proofs.lean#request_permission_refines"
     ],
-    "scope": "再起動回数と再起動窓の関係を Rust 抽出結果で証明する。"
+    "scope": "\u518d\u8d77\u52d5\u56de\u6570\u3068\u518d\u8d77\u52d5\u7a93\u306e\u95a2\u4fc2\u3092 Rust \u62bd\u51fa\u7d50\u679c\u3067\u8a3c\u660e\u3059\u308b\u3002"
   },
   "restart-stash-capacity-setting": {
     "pbt": [
@@ -3182,7 +3169,7 @@
       "crates/actor/bundle/specs/interface/deploy_fallback_contract.qnt#givenRouterLayers",
       "crates/actor/bundle/specs/interface/deploy_fallback_contract.qnt#mismatchedHashingThrows"
     ],
-    "scope": "router の種類の組ごとに、withFallback が下を取る・上を保つ・未設定を補う・hash mapping を取る・拒否するのどれになるかを証明する。"
+    "scope": "router \u306e\u7a2e\u985e\u306e\u7d44\u3054\u3068\u306b\u3001withFallback \u304c\u4e0b\u3092\u53d6\u308b\u30fb\u4e0a\u3092\u4fdd\u3064\u30fb\u672a\u8a2d\u5b9a\u3092\u88dc\u3046\u30fbhash mapping \u3092\u53d6\u308b\u30fb\u62d2\u5426\u3059\u308b\u306e\u3069\u308c\u306b\u306a\u308b\u304b\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "router-pool-size-change": {
     "lean": [
@@ -3259,7 +3246,7 @@
     "quint": [
       "crates/actor/testkit/specs/interface/explicitly_triggered_scheduler_contract.qnt#cancelledHandleHasNoPendingRun"
     ],
-    "scope": "SchedulerSetup を入れたシステムで ActorSystem::scheduler・弱い参照・actor の context が工場の作ったスケジューラを返し、システムごとに別の実体になり、入れないシステムは回転式スケジューラのままであることを照合する。dyn Scheduler から具体の型へ戻せることを使い、差し替えた ManualScheduler の Scheduler としての予約・停止・取消を .qnt と MBT で照合する。"
+    "scope": "SchedulerSetup \u3092\u5165\u308c\u305f\u30b7\u30b9\u30c6\u30e0\u3067 ActorSystem::scheduler\u30fb\u5f31\u3044\u53c2\u7167\u30fbactor \u306e context \u304c\u5de5\u5834\u306e\u4f5c\u3063\u305f\u30b9\u30b1\u30b8\u30e5\u30fc\u30e9\u3092\u8fd4\u3057\u3001\u30b7\u30b9\u30c6\u30e0\u3054\u3068\u306b\u5225\u306e\u5b9f\u4f53\u306b\u306a\u308a\u3001\u5165\u308c\u306a\u3044\u30b7\u30b9\u30c6\u30e0\u306f\u56de\u8ee2\u5f0f\u30b9\u30b1\u30b8\u30e5\u30fc\u30e9\u306e\u307e\u307e\u3067\u3042\u308b\u3053\u3068\u3092\u7167\u5408\u3059\u308b\u3002dyn Scheduler \u304b\u3089\u5177\u4f53\u306e\u578b\u3078\u623b\u305b\u308b\u3053\u3068\u3092\u4f7f\u3044\u3001\u5dee\u3057\u66ff\u3048\u305f ManualScheduler \u306e Scheduler \u3068\u3057\u3066\u306e\u4e88\u7d04\u30fb\u505c\u6b62\u30fb\u53d6\u6d88\u3092 .qnt \u3068 MBT \u3067\u7167\u5408\u3059\u308b\u3002"
   },
   "selection-anchor": {
     "lean": [
@@ -3282,7 +3269,7 @@
     "pbt": [
       "crates/actor/bundle/tests/async_serialize_spec.rs#async_and_sync_operations_round_trip_every_payload"
     ],
-    "scope": "割り当てた二つの型と空・多バイト・長い文字列のペイロードで、非同期の口と同期の口の往復、識別子、名前、manifest を照合する。"
+    "scope": "\u5272\u308a\u5f53\u3066\u305f\u4e8c\u3064\u306e\u578b\u3068\u7a7a\u30fb\u591a\u30d0\u30a4\u30c8\u30fb\u9577\u3044\u6587\u5b57\u5217\u306e\u30da\u30a4\u30ed\u30fc\u30c9\u3067\u3001\u975e\u540c\u671f\u306e\u53e3\u3068\u540c\u671f\u306e\u53e3\u306e\u5f80\u5fa9\u3001\u8b58\u5225\u5b50\u3001\u540d\u524d\u3001manifest \u3092\u7167\u5408\u3059\u308b\u3002"
   },
   "serialization-async-sync-call": {
     "mbt": [
@@ -3291,20 +3278,20 @@
     "quint": [
       "crates/actor/bundle/specs/interface/async_serializer_sync_call_contract.qnt#invariant"
     ],
-    "scope": "公開の SerializationExtension から AsyncDelegatingSerializer の同期の口を呼び、警告の数と向き、future の poll・完了・破棄、待てる構成と待てない構成の結果を照合する。"
+    "scope": "\u516c\u958b\u306e SerializationExtension \u304b\u3089 AsyncDelegatingSerializer \u306e\u540c\u671f\u306e\u53e3\u3092\u547c\u3073\u3001\u8b66\u544a\u306e\u6570\u3068\u5411\u304d\u3001future \u306e poll\u30fb\u5b8c\u4e86\u30fb\u7834\u68c4\u3001\u5f85\u3066\u308b\u69cb\u6210\u3068\u5f85\u3066\u306a\u3044\u69cb\u6210\u306e\u7d50\u679c\u3092\u7167\u5408\u3059\u308b\u3002"
   },
   "serialization-buffer": {
     "pbt": [
       "crates/actor/bundle/tests/byte_buffer_serialization_test.rs#cursor_and_wire_bytes_agree_for_each_byte_order",
       "crates/actor/bundle/tests/byte_buffer_serialization_test.rs#out_of_bounds_operations_do_not_move_the_cursor"
     ],
-    "scope": "符号つきの数値と両方のバイト順について、中身とカーソルを照合する。境界外の読み書きではバッファのエラーの種類とカーソルを確かめる。"
+    "scope": "\u7b26\u53f7\u3064\u304d\u306e\u6570\u5024\u3068\u4e21\u65b9\u306e\u30d0\u30a4\u30c8\u9806\u306b\u3064\u3044\u3066\u3001\u4e2d\u8eab\u3068\u30ab\u30fc\u30bd\u30eb\u3092\u7167\u5408\u3059\u308b\u3002\u5883\u754c\u5916\u306e\u8aad\u307f\u66f8\u304d\u3067\u306f\u30d0\u30c3\u30d5\u30a1\u306e\u30a8\u30e9\u30fc\u306e\u7a2e\u985e\u3068\u30ab\u30fc\u30bd\u30eb\u3092\u78ba\u304b\u3081\u308b\u3002"
   },
   "serialization-byte-arrays": {
     "pbt": [
       "crates/actor/bundle/tests/serialization_contract_test.rs#byte_array_capability_preserves_every_payload"
     ],
-    "scope": "既定の割り当てで、空から 32 バイトまでのペイロードをバッファの口も通して読み書きする。"
+    "scope": "\u65e2\u5b9a\u306e\u5272\u308a\u5f53\u3066\u3067\u3001\u7a7a\u304b\u3089 32 \u30d0\u30a4\u30c8\u307e\u3067\u306e\u30da\u30a4\u30ed\u30fc\u30c9\u3092\u30d0\u30c3\u30d5\u30a1\u306e\u53e3\u3082\u901a\u3057\u3066\u8aad\u307f\u66f8\u304d\u3059\u308b\u3002"
   },
   "serialization-config": {
     "pbt": [
@@ -3313,7 +3300,7 @@
       "crates/actor/bundle/tests/serialization_contract_test.rs#replacing_the_configured_alias_selects_the_programmatic_instance",
       "crates/actor/bundle/tests/serialization_contract_test.rs#string_manifest_and_nested_bytes_follow_the_wire_request"
     ],
-    "scope": "名前つきファクトリと型の直接割り当てを系に渡す。登録表に合わない記述子を拒み、割り当てで選ばれた直列化器と ID から引いた直列化器の一致を確かめる。"
+    "scope": "\u540d\u524d\u3064\u304d\u30d5\u30a1\u30af\u30c8\u30ea\u3068\u578b\u306e\u76f4\u63a5\u5272\u308a\u5f53\u3066\u3092\u7cfb\u306b\u6e21\u3059\u3002\u767b\u9332\u8868\u306b\u5408\u308f\u306a\u3044\u8a18\u8ff0\u5b50\u3092\u62d2\u307f\u3001\u5272\u308a\u5f53\u3066\u3067\u9078\u3070\u308c\u305f\u76f4\u5217\u5316\u5668\u3068 ID \u304b\u3089\u5f15\u3044\u305f\u76f4\u5217\u5316\u5668\u306e\u4e00\u81f4\u3092\u78ba\u304b\u3081\u308b\u3002"
   },
   "serialization-errors-and-null": {
     "pbt": [
@@ -3322,7 +3309,7 @@
       "crates/actor/bundle/tests/primitive_serializers_public_contract_test.rs#wrong_type_tsv_rows_reject_a_foreign_value_and_leave_the_buffer_up_to_the_limit_unchanged",
       "crates/actor/bundle/tests/primitive_serializers_public_contract_test.rs#null_value_tsv_rows_match_the_null_message_given_to_builtin_and_null_serializers"
     ],
-    "scope": "未設定 ID、無効にした割り当て、バッファの容量のエラーを照合する。受信バイト列の長さを変え、ID 0 の読み取りが値の欠如を返すことを確かめる。プリミティブの直列化器に別の型の値を渡し、型の変換の失敗（ClassCast）と引数の失敗（IllegalArgument）を種類で分けられることを確かめる。値の欠如を Long・Int は 0 として書き、String・ByteString は NullPointer、Boolean は IllegalArgument で拒むことを確かめる。"
+    "scope": "\u672a\u8a2d\u5b9a ID\u3001\u7121\u52b9\u306b\u3057\u305f\u5272\u308a\u5f53\u3066\u3001\u30d0\u30c3\u30d5\u30a1\u306e\u5bb9\u91cf\u306e\u30a8\u30e9\u30fc\u3092\u7167\u5408\u3059\u308b\u3002\u53d7\u4fe1\u30d0\u30a4\u30c8\u5217\u306e\u9577\u3055\u3092\u5909\u3048\u3001ID 0 \u306e\u8aad\u307f\u53d6\u308a\u304c\u5024\u306e\u6b20\u5982\u3092\u8fd4\u3059\u3053\u3068\u3092\u78ba\u304b\u3081\u308b\u3002\u30d7\u30ea\u30df\u30c6\u30a3\u30d6\u306e\u76f4\u5217\u5316\u5668\u306b\u5225\u306e\u578b\u306e\u5024\u3092\u6e21\u3057\u3001\u578b\u306e\u5909\u63db\u306e\u5931\u6557\uff08ClassCast\uff09\u3068\u5f15\u6570\u306e\u5931\u6557\uff08IllegalArgument\uff09\u3092\u7a2e\u985e\u3067\u5206\u3051\u3089\u308c\u308b\u3053\u3068\u3092\u78ba\u304b\u3081\u308b\u3002\u5024\u306e\u6b20\u5982\u3092 Long\u30fbInt \u306f 0 \u3068\u3057\u3066\u66f8\u304d\u3001String\u30fbByteString \u306f NullPointer\u3001Boolean \u306f IllegalArgument \u3067\u62d2\u3080\u3053\u3068\u3092\u78ba\u304b\u3081\u308b\u3002"
   },
   "serialization-extension-creation": {
     "mbt": [
@@ -3331,7 +3318,7 @@
     "quint": [
       "crates/actor/bundle/specs/interface/serialization_extension_creation_contract.qnt#invariant"
     ],
-    "scope": "公開の ActorSystem 起動、設定したファクトリ名と直列化器の ID、再入時の失敗、公開後の ID と取得結果を照合する。"
+    "scope": "\u516c\u958b\u306e ActorSystem \u8d77\u52d5\u3001\u8a2d\u5b9a\u3057\u305f\u30d5\u30a1\u30af\u30c8\u30ea\u540d\u3068\u76f4\u5217\u5316\u5668\u306e ID\u3001\u518d\u5165\u6642\u306e\u5931\u6557\u3001\u516c\u958b\u5f8c\u306e ID \u3068\u53d6\u5f97\u7d50\u679c\u3092\u7167\u5408\u3059\u308b\u3002"
   },
   "serialization-id-claim": {
     "lean": [
@@ -3343,7 +3330,7 @@
       "crates/actor/bundle/specs/interface/serialization_extension_creation_contract.qnt#idVerdict",
       "crates/actor/bundle/specs/interface/serialization_extension_creation_contract.qnt#firstOwnerKept"
     ],
-    "scope": "既存の割り当てが空、同じ直列化器、別の直列化器の三つで識別子の判定を照合する。"
+    "scope": "\u65e2\u5b58\u306e\u5272\u308a\u5f53\u3066\u304c\u7a7a\u3001\u540c\u3058\u76f4\u5217\u5316\u5668\u3001\u5225\u306e\u76f4\u5217\u5316\u5668\u306e\u4e09\u3064\u3067\u8b58\u5225\u5b50\u306e\u5224\u5b9a\u3092\u7167\u5408\u3059\u308b\u3002"
   },
   "serialization-identifiers": {
     "pbt": [
@@ -3352,20 +3339,20 @@
       "crates/actor/bundle/tests/serialization_identifiers_test.rs#factories_read_identifiers_from_the_configuration",
       "crates/actor/bundle/tests/byte_buffer_serialization_test.rs#out_of_bounds_operations_do_not_move_the_cursor"
     ],
-    "scope": "serialization-identifiers の設定で組み込みの直列化器の識別子を差し替え、型と識別子のどちらから引いても同じ直列化器が返ること、重なる識別子で起動が止まること、ファクトリが設定の識別子を読めることを確かめる。"
+    "scope": "serialization-identifiers \u306e\u8a2d\u5b9a\u3067\u7d44\u307f\u8fbc\u307f\u306e\u76f4\u5217\u5316\u5668\u306e\u8b58\u5225\u5b50\u3092\u5dee\u3057\u66ff\u3048\u3001\u578b\u3068\u8b58\u5225\u5b50\u306e\u3069\u3061\u3089\u304b\u3089\u5f15\u3044\u3066\u3082\u540c\u3058\u76f4\u5217\u5316\u5668\u304c\u8fd4\u308b\u3053\u3068\u3001\u91cd\u306a\u308b\u8b58\u5225\u5b50\u3067\u8d77\u52d5\u304c\u6b62\u307e\u308b\u3053\u3068\u3001\u30d5\u30a1\u30af\u30c8\u30ea\u304c\u8a2d\u5b9a\u306e\u8b58\u5225\u5b50\u3092\u8aad\u3081\u308b\u3053\u3068\u3092\u78ba\u304b\u3081\u308b\u3002"
   },
   "serialization-message-roundtrip": {
     "pbt": [
       "crates/actor/bundle/tests/serialization_contract_test.rs#string_manifest_and_nested_bytes_follow_the_wire_request",
       "crates/actor/bundle/tests/serialization_contract_test.rs#type_aliases_choose_the_first_registered_manifest_name"
     ],
-    "scope": "全 u8 の文字列 manifest を両方の読み取りの口から渡し、入れ子の逆直列化の結果を照合する。"
+    "scope": "\u5168 u8 \u306e\u6587\u5b57\u5217 manifest \u3092\u4e21\u65b9\u306e\u8aad\u307f\u53d6\u308a\u306e\u53e3\u304b\u3089\u6e21\u3057\u3001\u5165\u308c\u5b50\u306e\u9006\u76f4\u5217\u5316\u306e\u7d50\u679c\u3092\u7167\u5408\u3059\u308b\u3002"
   },
   "serialization-type-names": {
     "pbt": [
       "crates/actor/bundle/tests/serialization_contract_test.rs#type_aliases_choose_the_first_registered_manifest_name"
     ],
-    "scope": "具象型の登録と別名の検索を行い、最初に登録した名前をクラスの manifest として使う。"
+    "scope": "\u5177\u8c61\u578b\u306e\u767b\u9332\u3068\u5225\u540d\u306e\u691c\u7d22\u3092\u884c\u3044\u3001\u6700\u521d\u306b\u767b\u9332\u3057\u305f\u540d\u524d\u3092\u30af\u30e9\u30b9\u306e manifest \u3068\u3057\u3066\u4f7f\u3046\u3002"
   },
   "serialized-suspendable-execution-context": {
     "mbt": [
@@ -3374,7 +3361,7 @@
     "quint": [
       "crates/actor/bundle/specs/interface/serialized_suspendable_execution_context_contract.qnt#invariant"
     ],
-    "scope": "投入順の直列実行、1 回の掃き出しで throughput 件までの実行、一時停止中の手放しと再開時の再投入を、Quint の不変条件と実 Rust の再生で照合する。負の対照 serialized-suspendable-execution-context-mutants を退ける。"
+    "scope": "\u6295\u5165\u9806\u306e\u76f4\u5217\u5b9f\u884c\u30011 \u56de\u306e\u6383\u304d\u51fa\u3057\u3067 throughput \u4ef6\u307e\u3067\u306e\u5b9f\u884c\u3001\u4e00\u6642\u505c\u6b62\u4e2d\u306e\u624b\u653e\u3057\u3068\u518d\u958b\u6642\u306e\u518d\u6295\u5165\u3092\u3001Quint \u306e\u4e0d\u5909\u6761\u4ef6\u3068\u5b9f Rust \u306e\u518d\u751f\u3067\u7167\u5408\u3059\u308b\u3002\u8ca0\u306e\u5bfe\u7167 serialized-suspendable-execution-context-mutants \u3092\u9000\u3051\u308b\u3002"
   },
   "single-consumer-mailbox": {
     "lean": [
@@ -3397,14 +3384,14 @@
       "crates/actor/bundle/tests/frequency_sketch_property_test.rs#random_runs_keep_the_sketch_invariants",
       "crates/actor/bundle/tests/frequency_sketch_property_test.rs#constructors_accept_exactly_the_valid_settings"
     ],
-    "scope": "生成した頻度列と構成について、カウンタの上限、加算とリセット、構成の検証を調べる。"
+    "scope": "\u751f\u6210\u3057\u305f\u983b\u5ea6\u5217\u3068\u69cb\u6210\u306b\u3064\u3044\u3066\u3001\u30ab\u30a6\u30f3\u30bf\u306e\u4e0a\u9650\u3001\u52a0\u7b97\u3068\u30ea\u30bb\u30c3\u30c8\u3001\u69cb\u6210\u306e\u691c\u8a3c\u3092\u8abf\u3079\u308b\u3002"
   },
   "sketch-general": {
     "pbt": [
       "crates/actor/bundle/tests/frequency_sketch_property_test.rs#random_runs_keep_the_sketch_invariants",
       "crates/actor/bundle/tests/frequency_sketch_property_test.rs#constructors_accept_exactly_the_valid_settings"
     ],
-    "scope": "生成した頻度列と構成について、カウンタの上限、加算とリセット、構成の検証を調べる。"
+    "scope": "\u751f\u6210\u3057\u305f\u983b\u5ea6\u5217\u3068\u69cb\u6210\u306b\u3064\u3044\u3066\u3001\u30ab\u30a6\u30f3\u30bf\u306e\u4e0a\u9650\u3001\u52a0\u7b97\u3068\u30ea\u30bb\u30c3\u30c8\u3001\u69cb\u6210\u306e\u691c\u8a3c\u3092\u8abf\u3079\u308b\u3002"
   },
   "smallest-mailbox-routing": {
     "lean": [
@@ -3426,7 +3413,7 @@
     "quint": [
       "crates/actor/bundle/specs/interface/smallest_mailbox_routing_contract.qnt#invariant"
     ],
-    "scope": "閉じた mailbox を suspended より先に読む判定と止まった routee の得点 0、suspended・処理中・数えない深さの得点、2 段の選択（得点 0 の即時の勝ちと最も低い得点）、2 周の後の選び直しの判定を照合する。"
+    "scope": "\u9589\u3058\u305f mailbox \u3092 suspended \u3088\u308a\u5148\u306b\u8aad\u3080\u5224\u5b9a\u3068\u6b62\u307e\u3063\u305f routee \u306e\u5f97\u70b9 0\u3001suspended\u30fb\u51e6\u7406\u4e2d\u30fb\u6570\u3048\u306a\u3044\u6df1\u3055\u306e\u5f97\u70b9\u30012 \u6bb5\u306e\u9078\u629e\uff08\u5f97\u70b9 0 \u306e\u5373\u6642\u306e\u52dd\u3061\u3068\u6700\u3082\u4f4e\u3044\u5f97\u70b9\uff09\u30012 \u5468\u306e\u5f8c\u306e\u9078\u3073\u76f4\u3057\u306e\u5224\u5b9a\u3092\u7167\u5408\u3059\u308b\u3002"
   },
   "spawn-protocol": {
     "mbt": [
@@ -3448,7 +3435,7 @@
       "crates/actor/typed/specs/interface/stash_buffer_contract.qnt#firstInFirstOut",
       "crates/actor/typed/specs/interface/stash_buffer_contract.qnt#processInOrderTest"
     ],
-    "scope": "1、2、3 の順に格納すると for_each のコールバックは [1, 2, 3] の順に呼ばれる。unstash で 1 件を要求すると Behavior が 1 を受け取り、for_each で観測する残りは [2, 3] になる。unstash_all で Behavior が 2、3 の順に受け取り、バッファは空になる。実 ActorSystem で stash_buffer_replays_fifo が照合する。内部の pop_front() を remove(0) に替えた対照でも同じ公開観測を得た（docs/design/srs-ears-gherkin-pilot.md の「StashBuffer の公開観測と対照」）。"
+    "scope": "1\u30012\u30013 \u306e\u9806\u306b\u683c\u7d0d\u3059\u308b\u3068 for_each \u306e\u30b3\u30fc\u30eb\u30d0\u30c3\u30af\u306f [1, 2, 3] \u306e\u9806\u306b\u547c\u3070\u308c\u308b\u3002unstash \u3067 1 \u4ef6\u3092\u8981\u6c42\u3059\u308b\u3068 Behavior \u304c 1 \u3092\u53d7\u3051\u53d6\u308a\u3001for_each \u3067\u89b3\u6e2c\u3059\u308b\u6b8b\u308a\u306f [2, 3] \u306b\u306a\u308b\u3002unstash_all \u3067 Behavior \u304c 2\u30013 \u306e\u9806\u306b\u53d7\u3051\u53d6\u308a\u3001\u30d0\u30c3\u30d5\u30a1\u306f\u7a7a\u306b\u306a\u308b\u3002\u5b9f ActorSystem \u3067 stash_buffer_replays_fifo \u304c\u7167\u5408\u3059\u308b\u3002\u5185\u90e8\u306e pop_front() \u3092 remove(0) \u306b\u66ff\u3048\u305f\u5bfe\u7167\u3067\u3082\u540c\u3058\u516c\u958b\u89b3\u6e2c\u3092\u5f97\u305f\uff08docs/design/srs-ears-gherkin-pilot.md \u306e\u300cStashBuffer \u306e\u516c\u958b\u89b3\u6e2c\u3068\u5bfe\u7167\u300d\uff09\u3002"
   },
   "stash-buffer-lending": {
     "mbt": [
@@ -3459,7 +3446,7 @@
       "crates/actor/typed/specs/interface/stash_buffer_lending_contract.qnt#nestedReadsTest",
       "crates/actor/typed/specs/interface/stash_buffer_lending_contract.qnt#takeLentHeadTest"
     ],
-    "scope": "実 ActorSystem の stash_buffer_lending_replays_the_selected_runs は、[1, 2] の先頭を読む exists の述語から同じバッファを呼ぶ。lendAgainTest では、内側の exists による再読が位置 0 で panic し、配送は 0 件。捕捉して外側が戻ると [1, 2] が順序どおり残り、後続の通常の exists と unstash(1) は正常に動作する（1 を 1 回配送して [2] を残す）。この再読は環境差としてオーナーが承認した（オーナー承認、docs/pekko-differences/128-stash-reentrant-exists-lent-head.yaml、https://github.com/fraktor-io/fraktor-rs/issues/128）。takeLentHeadTest では、内側の unstash(1) が位置 0 で panic し、配送は 0 件。捕捉して外側が戻ると [1, 2] が残り、次の通常の unstash(1) は 1 を 1 回配送して [2] を残す。この取り出しも環境差としてオーナーが承認した（オーナー承認、docs/pekko-differences/2587-stash-take-lent-head.yaml）。どちらも Pekko と一致するケースの件数には含めない。"
+    "scope": "\u5b9f ActorSystem \u306e stash_buffer_lending_replays_the_selected_runs \u306f\u3001[1, 2] \u306e\u5148\u982d\u3092\u8aad\u3080 exists \u306e\u8ff0\u8a9e\u304b\u3089\u540c\u3058\u30d0\u30c3\u30d5\u30a1\u3092\u547c\u3076\u3002lendAgainTest \u3067\u306f\u3001\u5185\u5074\u306e exists \u306b\u3088\u308b\u518d\u8aad\u304c\u4f4d\u7f6e 0 \u3067 panic \u3057\u3001\u914d\u9001\u306f 0 \u4ef6\u3002\u6355\u6349\u3057\u3066\u5916\u5074\u304c\u623b\u308b\u3068 [1, 2] \u304c\u9806\u5e8f\u3069\u304a\u308a\u6b8b\u308a\u3001\u5f8c\u7d9a\u306e\u901a\u5e38\u306e exists \u3068 unstash(1) \u306f\u6b63\u5e38\u306b\u52d5\u4f5c\u3059\u308b\uff081 \u3092 1 \u56de\u914d\u9001\u3057\u3066 [2] \u3092\u6b8b\u3059\uff09\u3002\u3053\u306e\u518d\u8aad\u306f\u74b0\u5883\u5dee\u3068\u3057\u3066\u30aa\u30fc\u30ca\u30fc\u304c\u627f\u8a8d\u3057\u305f\uff08\u30aa\u30fc\u30ca\u30fc\u627f\u8a8d\u3001docs/pekko-differences/128-stash-reentrant-exists-lent-head.yaml\u3001https://github.com/fraktor-io/fraktor-rs/issues/128\uff09\u3002takeLentHeadTest \u3067\u306f\u3001\u5185\u5074\u306e unstash(1) \u304c\u4f4d\u7f6e 0 \u3067 panic \u3057\u3001\u914d\u9001\u306f 0 \u4ef6\u3002\u6355\u6349\u3057\u3066\u5916\u5074\u304c\u623b\u308b\u3068 [1, 2] \u304c\u6b8b\u308a\u3001\u6b21\u306e\u901a\u5e38\u306e unstash(1) \u306f 1 \u3092 1 \u56de\u914d\u9001\u3057\u3066 [2] \u3092\u6b8b\u3059\u3002\u3053\u306e\u53d6\u308a\u51fa\u3057\u3082\u74b0\u5883\u5dee\u3068\u3057\u3066\u30aa\u30fc\u30ca\u30fc\u304c\u627f\u8a8d\u3057\u305f\uff08\u30aa\u30fc\u30ca\u30fc\u627f\u8a8d\u3001docs/pekko-differences/2587-stash-take-lent-head.yaml\uff09\u3002\u3069\u3061\u3089\u3082 Pekko \u3068\u4e00\u81f4\u3059\u308b\u30b1\u30fc\u30b9\u306e\u4ef6\u6570\u306b\u306f\u542b\u3081\u306a\u3044\u3002"
   },
   "stash-buffer-overflow": {
     "mbt": [
@@ -3470,7 +3457,7 @@
       "crates/actor/typed/specs/interface/stash_buffer_contract.qnt#overflowPreservesContents",
       "crates/actor/typed/specs/interface/stash_buffer_contract.qnt#enforceCapacityTest"
     ],
-    "scope": "容量 3 を [1, 2, 3] で埋めると、try_stash(4) は Err(StashOverflowException) を返す。続く for_each の列は [1, 2, 3] のままで、unstash_all は 1、2、3 の順に配送して空にする。実 ActorSystem で stash_buffer_replays_overflow_and_preservation が照合する。内部の満杯判定を空き容量の計算に替えた対照でも同じ公開観測を得た（docs/design/srs-ears-gherkin-pilot.md の「StashBuffer の公開観測と対照」）。"
+    "scope": "\u5bb9\u91cf 3 \u3092 [1, 2, 3] \u3067\u57cb\u3081\u308b\u3068\u3001try_stash(4) \u306f Err(StashOverflowException) \u3092\u8fd4\u3059\u3002\u7d9a\u304f for_each \u306e\u5217\u306f [1, 2, 3] \u306e\u307e\u307e\u3067\u3001unstash_all \u306f 1\u30012\u30013 \u306e\u9806\u306b\u914d\u9001\u3057\u3066\u7a7a\u306b\u3059\u308b\u3002\u5b9f ActorSystem \u3067 stash_buffer_replays_overflow_and_preservation \u304c\u7167\u5408\u3059\u308b\u3002\u5185\u90e8\u306e\u6e80\u676f\u5224\u5b9a\u3092\u7a7a\u304d\u5bb9\u91cf\u306e\u8a08\u7b97\u306b\u66ff\u3048\u305f\u5bfe\u7167\u3067\u3082\u540c\u3058\u516c\u958b\u89b3\u6e2c\u3092\u5f97\u305f\uff08docs/design/srs-ears-gherkin-pilot.md \u306e\u300cStashBuffer \u306e\u516c\u958b\u89b3\u6e2c\u3068\u5bfe\u7167\u300d\uff09\u3002"
   },
   "stash-unstash-failure": {
     "pbt": [
@@ -3599,7 +3586,7 @@
   },
   "stored-value": {
     "exclude": "pure-dto-accessor",
-    "reason": "保存した値をそのまま返す getter。委譲先の getter を含む。値を決めるコンストラクタと状態を更新する操作は個別の台帳行で扱う。"
+    "reason": "\u4fdd\u5b58\u3057\u305f\u5024\u3092\u305d\u306e\u307e\u307e\u8fd4\u3059 getter\u3002\u59d4\u8b72\u5148\u306e getter \u3092\u542b\u3080\u3002\u5024\u3092\u6c7a\u3081\u308b\u30b3\u30f3\u30b9\u30c8\u30e9\u30af\u30bf\u3068\u72b6\u614b\u3092\u66f4\u65b0\u3059\u308b\u64cd\u4f5c\u306f\u500b\u5225\u306e\u53f0\u5e33\u884c\u3067\u6271\u3046\u3002"
   },
   "stream-actor-graph-interpreter-driver": {
     "lean": [
@@ -3628,7 +3615,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/actor_ref_backpressure_source_contract.qnt#invariant"
     ],
-    "scope": "背圧付きソースは保留中の要素を push したときに ack を返す。未応答の次の要素で失敗し、draining の完了は保留中の要素を送った後に通知する。"
+    "scope": "\u80cc\u5727\u4ed8\u304d\u30bd\u30fc\u30b9\u306f\u4fdd\u7559\u4e2d\u306e\u8981\u7d20\u3092 push \u3057\u305f\u3068\u304d\u306b ack \u3092\u8fd4\u3059\u3002\u672a\u5fdc\u7b54\u306e\u6b21\u306e\u8981\u7d20\u3067\u5931\u6557\u3057\u3001draining \u306e\u5b8c\u4e86\u306f\u4fdd\u7559\u4e2d\u306e\u8981\u7d20\u3092\u9001\u3063\u305f\u5f8c\u306b\u901a\u77e5\u3059\u308b\u3002"
   },
   "stream-actor-ref-sink": {
     "lean": [
@@ -3643,7 +3630,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/actor_ref_sink_contract.qnt#invariant"
     ],
-    "scope": "actorRef シンクの背圧付き経路は ack に応じてバッファを進める。通常経路と背圧付き経路の双方で、完了・失敗・異常停止の終端通知を高々一度だけ送る。"
+    "scope": "actorRef \u30b7\u30f3\u30af\u306e\u80cc\u5727\u4ed8\u304d\u7d4c\u8def\u306f ack \u306b\u5fdc\u3058\u3066\u30d0\u30c3\u30d5\u30a1\u3092\u9032\u3081\u308b\u3002\u901a\u5e38\u7d4c\u8def\u3068\u80cc\u5727\u4ed8\u304d\u7d4c\u8def\u306e\u53cc\u65b9\u3067\u3001\u5b8c\u4e86\u30fb\u5931\u6557\u30fb\u7570\u5e38\u505c\u6b62\u306e\u7d42\u7aef\u901a\u77e5\u3092\u9ad8\u3005\u4e00\u5ea6\u3060\u3051\u9001\u308b\u3002"
   },
   "stream-actor-ref-sink-selected-ack": {
     "mbt": [
@@ -3653,7 +3640,7 @@
       "crates/stream/kernel/specs/interface/actor_ref_sink_contract.qnt#targetSendsSelectedAck",
       "crates/stream/kernel/specs/interface/actor_ref_sink_contract.qnt#matchesAcknowledgement"
     ],
-    "scope": "Classic の背圧付き actorRef Sink は、指定した異型 ACK の値が一致したときに配送と完了を進める。指定外の利用者型を無視する範囲はオーナー承認 で承認されている。docs/pekko-differences/78-sink-ack-types.yaml"
+    "scope": "Classic \u306e\u80cc\u5727\u4ed8\u304d actorRef Sink \u306f\u3001\u6307\u5b9a\u3057\u305f\u7570\u578b ACK \u306e\u5024\u304c\u4e00\u81f4\u3057\u305f\u3068\u304d\u306b\u914d\u9001\u3068\u5b8c\u4e86\u3092\u9032\u3081\u308b\u3002\u6307\u5b9a\u5916\u306e\u5229\u7528\u8005\u578b\u3092\u7121\u8996\u3059\u308b\u7bc4\u56f2\u306f\u30aa\u30fc\u30ca\u30fc\u627f\u8a8d \u3067\u627f\u8a8d\u3055\u308c\u3066\u3044\u308b\u3002docs/pekko-differences/78-sink-ack-types.yaml"
   },
   "stream-actor-ref-source": {
     "lean": [
@@ -3670,7 +3657,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/actor_ref_source_contract.qnt#invariant"
     ],
-    "scope": "通常の actorRef ソースは需要、バッファの上限、超過戦略に従って要素を配送する。Backpressure は生成時に拒否する。失敗マッチャーが一致したときは完了マッチャーを呼ばず、draining の完了はバッファを空にしてから通知する。"
+    "scope": "\u901a\u5e38\u306e actorRef \u30bd\u30fc\u30b9\u306f\u9700\u8981\u3001\u30d0\u30c3\u30d5\u30a1\u306e\u4e0a\u9650\u3001\u8d85\u904e\u6226\u7565\u306b\u5f93\u3063\u3066\u8981\u7d20\u3092\u914d\u9001\u3059\u308b\u3002Backpressure \u306f\u751f\u6210\u6642\u306b\u62d2\u5426\u3059\u308b\u3002\u5931\u6557\u30de\u30c3\u30c1\u30e3\u30fc\u304c\u4e00\u81f4\u3057\u305f\u3068\u304d\u306f\u5b8c\u4e86\u30de\u30c3\u30c1\u30e3\u30fc\u3092\u547c\u3070\u305a\u3001draining \u306e\u5b8c\u4e86\u306f\u30d0\u30c3\u30d5\u30a1\u3092\u7a7a\u306b\u3057\u3066\u304b\u3089\u901a\u77e5\u3059\u308b\u3002"
   },
   "stream-all-stages-stopped-test-harness": {
     "exclude": "test-harness",
@@ -3700,7 +3687,7 @@
       "crates/stream/kernel/specs/interface/async_callback_lifecycle_contract.qnt#invariant",
       "crates/stream/kernel/specs/interface/async_callback_map_contract.qnt#invariant"
     ],
-    "scope": "開始前の事象を順に保持して開始時に流し、実行中は届け、handler の失敗でその feedback を失敗させてステージを止め、止まるときは積まれた入力を走らせずに feedback を失敗させ、停止後は handler を呼ばずに invokeWithFeedback を StreamDetachedError で失敗させる。インタプリタの 1 本の入力の列から流す。"
+    "scope": "\u958b\u59cb\u524d\u306e\u4e8b\u8c61\u3092\u9806\u306b\u4fdd\u6301\u3057\u3066\u958b\u59cb\u6642\u306b\u6d41\u3057\u3001\u5b9f\u884c\u4e2d\u306f\u5c4a\u3051\u3001handler \u306e\u5931\u6557\u3067\u305d\u306e feedback \u3092\u5931\u6557\u3055\u305b\u3066\u30b9\u30c6\u30fc\u30b8\u3092\u6b62\u3081\u3001\u6b62\u307e\u308b\u3068\u304d\u306f\u7a4d\u307e\u308c\u305f\u5165\u529b\u3092\u8d70\u3089\u305b\u305a\u306b feedback \u3092\u5931\u6557\u3055\u305b\u3001\u505c\u6b62\u5f8c\u306f handler \u3092\u547c\u3070\u305a\u306b invokeWithFeedback \u3092 StreamDetachedError \u3067\u5931\u6557\u3055\u305b\u308b\u3002\u30a4\u30f3\u30bf\u30d7\u30ea\u30bf\u306e 1 \u672c\u306e\u5165\u529b\u306e\u5217\u304b\u3089\u6d41\u3059\u3002"
   },
   "stream-async-slots": {
     "lean": [
@@ -3720,7 +3707,7 @@
       "tools/lean/product/StreamAsyncSlots/Proofs.lean#decider_answer_is_cached",
       "tools/lean/product/StreamAsyncSlots/Proofs.lean#resolved_cache_needs_no_evaluation"
     ],
-    "scope": "parallelism の検証、保持数の上限、callback の段階ごとの判定、未完了の先頭の行の止め、decider の答えの保持を示す。"
+    "scope": "parallelism \u306e\u691c\u8a3c\u3001\u4fdd\u6301\u6570\u306e\u4e0a\u9650\u3001callback \u306e\u6bb5\u968e\u3054\u3068\u306e\u5224\u5b9a\u3001\u672a\u5b8c\u4e86\u306e\u5148\u982d\u306e\u884c\u306e\u6b62\u3081\u3001decider \u306e\u7b54\u3048\u306e\u4fdd\u6301\u3092\u793a\u3059\u3002"
   },
   "stream-attribute-lookup": {
     "lean": [
@@ -3761,7 +3748,7 @@
       "crates/stream/kernel/specs/interface/bidi_coupled_flow_contract.qnt#coupledAnyFailOrCancelPropagates",
       "crates/stream/kernel/specs/interface/bidi_coupled_flow_contract.qnt#uncoupledChannelsStayIndependent"
     ],
-    "scope": "実グラフで結合終端の BidiFlow と Flow の完了・失敗・キャンセルの伝播を毎段照合する。"
+    "scope": "\u5b9f\u30b0\u30e9\u30d5\u3067\u7d50\u5408\u7d42\u7aef\u306e BidiFlow \u3068 Flow \u306e\u5b8c\u4e86\u30fb\u5931\u6557\u30fb\u30ad\u30e3\u30f3\u30bb\u30eb\u306e\u4f1d\u64ad\u3092\u6bce\u6bb5\u7167\u5408\u3059\u308b\u3002"
   },
   "stream-bidi-identity": {
     "mbt": [
@@ -3775,7 +3762,7 @@
       "tools/lean/product/StreamStage5/Proofs.lean#coupled_bidi_completes_other_channel",
       "tools/lean/product/StreamStage5/Proofs.lean#coupled_bidi_fails_other_channel"
     ],
-    "scope": "独立終端は片方の終端をもう片方へ伝えず、結合終端は完了・失敗を反対側へ伝えることを証明する。"
+    "scope": "\u72ec\u7acb\u7d42\u7aef\u306f\u7247\u65b9\u306e\u7d42\u7aef\u3092\u3082\u3046\u7247\u65b9\u3078\u4f1d\u3048\u305a\u3001\u7d50\u5408\u7d42\u7aef\u306f\u5b8c\u4e86\u30fb\u5931\u6557\u3092\u53cd\u5bfe\u5074\u3078\u4f1d\u3048\u308b\u3053\u3068\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "stream-blueprint-reuse": {
     "lean": [
@@ -3825,7 +3812,7 @@
       "tools/lean/product/StreamDomain/Proofs.lean#buffer_selection_rejects_zero",
       "tools/lean/product/StreamDomain/Proofs.lean#buffer_selection_small_uses_fixed"
     ],
-    "scope": "ゼロ容量の拒否と固定長バッファを選ぶ条件を証明する。"
+    "scope": "\u30bc\u30ed\u5bb9\u91cf\u306e\u62d2\u5426\u3068\u56fa\u5b9a\u9577\u30d0\u30c3\u30d5\u30a1\u3092\u9078\u3076\u6761\u4ef6\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "stream-byte-reader": {
     "exclude": "pending-issue:#79",
@@ -3856,7 +3843,7 @@
     "pbt": [
       "crates/stream/bundle/tests/support/coder_spec_cases.rs#works_for_any_split_in_prefix_plus_suffix"
     ],
-    "scope": "miniz_oxide と libzstd へ委譲する codec のアダプタ。gzip・deflate・zstd の各 Spec で、圧縮した入力を任意の位置で 2 つに分けて伸長しても同じ結果になることを照合する。"
+    "scope": "miniz_oxide \u3068 libzstd \u3078\u59d4\u8b72\u3059\u308b codec \u306e\u30a2\u30c0\u30d7\u30bf\u3002gzip\u30fbdeflate\u30fbzstd \u306e\u5404 Spec \u3067\u3001\u5727\u7e2e\u3057\u305f\u5165\u529b\u3092\u4efb\u610f\u306e\u4f4d\u7f6e\u3067 2 \u3064\u306b\u5206\u3051\u3066\u4f38\u9577\u3057\u3066\u3082\u540c\u3058\u7d50\u679c\u306b\u306a\u308b\u3053\u3068\u3092\u7167\u5408\u3059\u308b\u3002"
   },
   "stream-compression-compressed-output": {
     "lean": [
@@ -3866,7 +3853,7 @@
       "crates/stream/kernel/specs/interface/io_compression_contract.qnt#compressedOutputPushes",
       "crates/stream/kernel/specs/interface/io_compression_contract.qnt#emptyOutputPullsUpstream"
     ],
-    "scope": "圧縮の出力が空なら push せず上流に pull し、空でなければ push する。"
+    "scope": "\u5727\u7e2e\u306e\u51fa\u529b\u304c\u7a7a\u306a\u3089 push \u305b\u305a\u4e0a\u6d41\u306b pull \u3057\u3001\u7a7a\u3067\u306a\u3051\u308c\u3070 push \u3059\u308b\u3002"
   },
   "stream-compression-crc32": {
     "lean": [
@@ -3876,7 +3863,7 @@
       "crates/stream/kernel/specs/interface/io_inflate_contract.qnt#crc32Update",
       "crates/stream/kernel/specs/interface/io_inflate_contract.qnt#crc32Value"
     ],
-    "scope": "gzip の CRC32 を 1 バイトずつ更新し、分けて更新した値と一度に更新した値が一致する。"
+    "scope": "gzip \u306e CRC32 \u3092 1 \u30d0\u30a4\u30c8\u305a\u3064\u66f4\u65b0\u3057\u3001\u5206\u3051\u3066\u66f4\u65b0\u3057\u305f\u5024\u3068\u4e00\u5ea6\u306b\u66f4\u65b0\u3057\u305f\u5024\u304c\u4e00\u81f4\u3059\u308b\u3002"
   },
   "stream-compression-dictionary-shape": {
     "lean": [
@@ -3885,13 +3872,13 @@
     "quint": [
       "crates/stream/kernel/specs/interface/io_compression_contract.qnt#dictionaryShape"
     ],
-    "scope": "zstd の辞書の指定を、全体・level つき・部分指定に分け、offset と length の片方だけの指定を退ける。"
+    "scope": "zstd \u306e\u8f9e\u66f8\u306e\u6307\u5b9a\u3092\u3001\u5168\u4f53\u30fblevel \u3064\u304d\u30fb\u90e8\u5206\u6307\u5b9a\u306b\u5206\u3051\u3001offset \u3068 length \u306e\u7247\u65b9\u3060\u3051\u306e\u6307\u5b9a\u3092\u9000\u3051\u308b\u3002"
   },
   "stream-compression-dictionary-slice": {
     "lean": [
       "tools/lean/product/StreamDomain/Proofs.lean#dictionary_slice_within_iff"
     ],
-    "scope": "辞書の部分指定（offset・length）が辞書の範囲に収まるときだけ受け入れる。"
+    "scope": "\u8f9e\u66f8\u306e\u90e8\u5206\u6307\u5b9a\uff08offset\u30fblength\uff09\u304c\u8f9e\u66f8\u306e\u7bc4\u56f2\u306b\u53ce\u307e\u308b\u3068\u304d\u3060\u3051\u53d7\u3051\u5165\u308c\u308b\u3002"
   },
   "stream-compression-gzip-flags": {
     "lean": [
@@ -3900,7 +3887,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/io_inflate_contract.qnt#gzipFlagSet"
     ],
-    "scope": "gzip ヘッダの FLG のビットから、FEXTRA・FNAME・FCOMMENT・FHCRC の有無を読む。"
+    "scope": "gzip \u30d8\u30c3\u30c0\u306e FLG \u306e\u30d3\u30c3\u30c8\u304b\u3089\u3001FEXTRA\u30fbFNAME\u30fbFCOMMENT\u30fbFHCRC \u306e\u6709\u7121\u3092\u8aad\u3080\u3002"
   },
   "stream-compression-gzip-header-decision": {
     "lean": [
@@ -3913,7 +3900,7 @@
       "crates/stream/kernel/specs/interface/io_inflate_contract.qnt#gzipHeaderDecision",
       "crates/stream/kernel/specs/interface/io_inflate_contract.qnt#corruptHeaderFailsEarly"
     ],
-    "scope": "gzip ヘッダの ID1・ID2 を先に見て gzip でない入力を退け、圧縮方式 8 以外を未対応として退ける。"
+    "scope": "gzip \u30d8\u30c3\u30c0\u306e ID1\u30fbID2 \u3092\u5148\u306b\u898b\u3066 gzip \u3067\u306a\u3044\u5165\u529b\u3092\u9000\u3051\u3001\u5727\u7e2e\u65b9\u5f0f 8 \u4ee5\u5916\u3092\u672a\u5bfe\u5fdc\u3068\u3057\u3066\u9000\u3051\u308b\u3002"
   },
   "stream-compression-gzip-trailer-decision": {
     "lean": [
@@ -3924,14 +3911,14 @@
       "crates/stream/kernel/specs/interface/io_inflate_contract.qnt#gzipTrailerDecision",
       "crates/stream/kernel/specs/interface/io_inflate_contract.qnt#corruptTrailerFails"
     ],
-    "scope": "gzip トレーラの CRC32 と、2^32 を法とした入力長が両方一致するときだけ受け入れ、壊れたトレーラは失敗にする。"
+    "scope": "gzip \u30c8\u30ec\u30fc\u30e9\u306e CRC32 \u3068\u30012^32 \u3092\u6cd5\u3068\u3057\u305f\u5165\u529b\u9577\u304c\u4e21\u65b9\u4e00\u81f4\u3059\u308b\u3068\u304d\u3060\u3051\u53d7\u3051\u5165\u308c\u3001\u58ca\u308c\u305f\u30c8\u30ec\u30fc\u30e9\u306f\u5931\u6557\u306b\u3059\u308b\u3002"
   },
   "stream-compression-parser-input": {
     "quint": [
       "crates/stream/kernel/specs/interface/io_inflate_contract.qnt#inflateChunkLimitAllowsMaterialization",
       "crates/stream/kernel/specs/interface/io_inflate_contract.qnt#deflateDrainsPendingOutput"
     ],
-    "scope": "初期パーサーの作成を実体化まで遅らせ、入力が尽きても inflater の保留出力を最後まで出す。"
+    "scope": "\u521d\u671f\u30d1\u30fc\u30b5\u30fc\u306e\u4f5c\u6210\u3092\u5b9f\u4f53\u5316\u307e\u3067\u9045\u3089\u305b\u3001\u5165\u529b\u304c\u5c3d\u304d\u3066\u3082 inflater \u306e\u4fdd\u7559\u51fa\u529b\u3092\u6700\u5f8c\u307e\u3067\u51fa\u3059\u3002"
   },
   "stream-compression-port": {
     "pbt": [
@@ -3941,7 +3928,7 @@
       "crates/stream/kernel/specs/interface/io_inflate_contract.qnt#inflaterEndedOnceOnStop",
       "crates/stream/kernel/specs/interface/io_zstd_decompression_contract.qnt#zstdContextClosedOnce"
     ],
-    "scope": "圧縮のポート契約。ステージは停止で inflater と zstd の context を一度だけ閉じ、ポートの進み具合で入力の消費と出力を進める。実装を通した伸長は、入力を任意の位置で 2 つに分けても同じ結果を出す。"
+    "scope": "\u5727\u7e2e\u306e\u30dd\u30fc\u30c8\u5951\u7d04\u3002\u30b9\u30c6\u30fc\u30b8\u306f\u505c\u6b62\u3067 inflater \u3068 zstd \u306e context \u3092\u4e00\u5ea6\u3060\u3051\u9589\u3058\u3001\u30dd\u30fc\u30c8\u306e\u9032\u307f\u5177\u5408\u3067\u5165\u529b\u306e\u6d88\u8cbb\u3068\u51fa\u529b\u3092\u9032\u3081\u308b\u3002\u5b9f\u88c5\u3092\u901a\u3057\u305f\u4f38\u9577\u306f\u3001\u5165\u529b\u3092\u4efb\u610f\u306e\u4f4d\u7f6e\u3067 2 \u3064\u306b\u5206\u3051\u3066\u3082\u540c\u3058\u7d50\u679c\u3092\u51fa\u3059\u3002"
   },
   "stream-compression-settings": {
     "lean": [
@@ -3955,7 +3942,7 @@
       "crates/stream/kernel/specs/interface/io_compression_contract.qnt#zstdDecompressionSettingsValid",
       "crates/stream/kernel/specs/interface/io_compression_contract.qnt#dictionaryShape"
     ],
-    "scope": "zstd の圧縮・伸長の設定と辞書の指定を、範囲外の level・windowLog・チャンクの上限と、対にならない offset・length を退けて組み立てる。"
+    "scope": "zstd \u306e\u5727\u7e2e\u30fb\u4f38\u9577\u306e\u8a2d\u5b9a\u3068\u8f9e\u66f8\u306e\u6307\u5b9a\u3092\u3001\u7bc4\u56f2\u5916\u306e level\u30fbwindowLog\u30fb\u30c1\u30e3\u30f3\u30af\u306e\u4e0a\u9650\u3068\u3001\u5bfe\u306b\u306a\u3089\u306a\u3044 offset\u30fblength \u3092\u9000\u3051\u3066\u7d44\u307f\u7acb\u3066\u308b\u3002"
   },
   "stream-compression-stage": {
     "pbt": [
@@ -3969,7 +3956,7 @@
       "crates/stream/kernel/specs/interface/io_zstd_decompression_contract.qnt#zstdContextClosedOnce",
       "crates/stream/kernel/specs/interface/io_inflate_contract.qnt#corruptTrailerFails"
     ],
-    "scope": "圧縮・伸長のステージは、空の出力で上流に pull し、停止で inflater と zstd の context を一度だけ閉じ、gzip の壊れたトレーラと zstd のフレーム途中の終わりを失敗にする。伸長は入力を任意の位置で 2 つに分けても同じ結果を出す。"
+    "scope": "\u5727\u7e2e\u30fb\u4f38\u9577\u306e\u30b9\u30c6\u30fc\u30b8\u306f\u3001\u7a7a\u306e\u51fa\u529b\u3067\u4e0a\u6d41\u306b pull \u3057\u3001\u505c\u6b62\u3067 inflater \u3068 zstd \u306e context \u3092\u4e00\u5ea6\u3060\u3051\u9589\u3058\u3001gzip \u306e\u58ca\u308c\u305f\u30c8\u30ec\u30fc\u30e9\u3068 zstd \u306e\u30d5\u30ec\u30fc\u30e0\u9014\u4e2d\u306e\u7d42\u308f\u308a\u3092\u5931\u6557\u306b\u3059\u308b\u3002\u4f38\u9577\u306f\u5165\u529b\u3092\u4efb\u610f\u306e\u4f4d\u7f6e\u3067 2 \u3064\u306b\u5206\u3051\u3066\u3082\u540c\u3058\u7d50\u679c\u3092\u51fa\u3059\u3002"
   },
   "stream-compression-zstd-finish-decision": {
     "lean": [
@@ -3983,7 +3970,7 @@
       "crates/stream/kernel/specs/interface/io_zstd_decompression_contract.qnt#zstdCompletesOnFrameBoundary",
       "crates/stream/kernel/specs/interface/io_zstd_decompression_contract.qnt#zstdTruncationOnlyInsideFrame"
     ],
-    "scope": "上流が終わったとき、zstd のフレームの境界なら完了、フレームの途中なら途中切れの失敗にする。出力が残る間は完了しない。"
+    "scope": "\u4e0a\u6d41\u304c\u7d42\u308f\u3063\u305f\u3068\u304d\u3001zstd \u306e\u30d5\u30ec\u30fc\u30e0\u306e\u5883\u754c\u306a\u3089\u5b8c\u4e86\u3001\u30d5\u30ec\u30fc\u30e0\u306e\u9014\u4e2d\u306a\u3089\u9014\u4e2d\u5207\u308c\u306e\u5931\u6557\u306b\u3059\u308b\u3002\u51fa\u529b\u304c\u6b8b\u308b\u9593\u306f\u5b8c\u4e86\u3057\u306a\u3044\u3002"
   },
   "stream-compression-zstd-parameter-bounds": {
     "lean": [
@@ -3994,7 +3981,7 @@
       "crates/stream/kernel/specs/interface/io_compression_contract.qnt#zstdDecompressionSettingsValid",
       "crates/stream/kernel/specs/interface/io_compression_contract.qnt#settingsWithinRange"
     ],
-    "scope": "zstd の level・windowLog・伸長の windowLogMax とチャンクの上限を範囲で判定する。windowLog 0 は既定値として受け入れ、チャンクの上限は正でなければならない。"
+    "scope": "zstd \u306e level\u30fbwindowLog\u30fb\u4f38\u9577\u306e windowLogMax \u3068\u30c1\u30e3\u30f3\u30af\u306e\u4e0a\u9650\u3092\u7bc4\u56f2\u3067\u5224\u5b9a\u3059\u308b\u3002windowLog 0 \u306f\u65e2\u5b9a\u5024\u3068\u3057\u3066\u53d7\u3051\u5165\u308c\u3001\u30c1\u30e3\u30f3\u30af\u306e\u4e0a\u9650\u306f\u6b63\u3067\u306a\u3051\u308c\u3070\u306a\u3089\u306a\u3044\u3002"
   },
   "stream-concat-interleave-runtime": {
     "mbt": [
@@ -4019,7 +4006,7 @@
       "tools/lean/product/StreamDomain/Proofs.lean#consume_demand_decrements_positive",
       "tools/lean/product/StreamDomain/Proofs.lean#consume_demand_zero_is_none"
     ],
-    "scope": "需要が正のときだけ 1 減らせることを証明する。"
+    "scope": "\u9700\u8981\u304c\u6b63\u306e\u3068\u304d\u3060\u3051 1 \u6e1b\u3089\u305b\u308b\u3053\u3068\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "stream-converter-input-sink": {
     "lean": [
@@ -4043,7 +4030,7 @@
       "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#blockingTimeoutAfterCopy",
       "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#stoppedStageWakesReader"
     ],
-    "scope": "asInputStream の段は待ち行列に空きが 2 つ以上あるときだけ pull し、読み手は読み切ったチャンクだけを知らせ、close は途中のチャンクを知らせずに捨てて段を完了させ、止まった段は読み手を失敗で起こす。"
+    "scope": "asInputStream \u306e\u6bb5\u306f\u5f85\u3061\u884c\u5217\u306b\u7a7a\u304d\u304c 2 \u3064\u4ee5\u4e0a\u3042\u308b\u3068\u304d\u3060\u3051 pull \u3057\u3001\u8aad\u307f\u624b\u306f\u8aad\u307f\u5207\u3063\u305f\u30c1\u30e3\u30f3\u30af\u3060\u3051\u3092\u77e5\u3089\u305b\u3001close \u306f\u9014\u4e2d\u306e\u30c1\u30e3\u30f3\u30af\u3092\u77e5\u3089\u305b\u305a\u306b\u6368\u3066\u3066\u6bb5\u3092\u5b8c\u4e86\u3055\u305b\u3001\u6b62\u307e\u3063\u305f\u6bb5\u306f\u8aad\u307f\u624b\u3092\u5931\u6557\u3067\u8d77\u3053\u3059\u3002"
   },
   "stream-converter-pull": {
     "lean": [
@@ -4054,13 +4041,13 @@
       "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#queueWithinCapacity",
       "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#atMostOnePullOutstanding"
     ],
-    "scope": "終端印用の空きを確保し、pull が未完了の間は次を要求しない。"
+    "scope": "\u7d42\u7aef\u5370\u7528\u306e\u7a7a\u304d\u3092\u78ba\u4fdd\u3057\u3001pull \u304c\u672a\u5b8c\u4e86\u306e\u9593\u306f\u6b21\u3092\u8981\u6c42\u3057\u306a\u3044\u3002"
   },
   "stream-converter-read-request": {
     "lean": [
       "tools/lean/product/StreamDomain/Proofs.lean#read_request_valid_iff"
     ],
-    "scope": "読み取り範囲が空でない配列の中に入り、オフセットと長さが非負の場合に受け付ける。"
+    "scope": "\u8aad\u307f\u53d6\u308a\u7bc4\u56f2\u304c\u7a7a\u3067\u306a\u3044\u914d\u5217\u306e\u4e2d\u306b\u5165\u308a\u3001\u30aa\u30d5\u30bb\u30c3\u30c8\u3068\u9577\u3055\u304c\u975e\u8ca0\u306e\u5834\u5408\u306b\u53d7\u3051\u4ed8\u3051\u308b\u3002"
   },
   "stream-converter-sink": {
     "quint": [
@@ -4069,7 +4056,7 @@
       "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#resourceStreamsClosedOnce",
       "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#firstIoResultWins"
     ],
-    "scope": "出力ストリームの失敗・停止で一度だけ閉じ、先に確定した I/O 結果を保つ。"
+    "scope": "\u51fa\u529b\u30b9\u30c8\u30ea\u30fc\u30e0\u306e\u5931\u6557\u30fb\u505c\u6b62\u3067\u4e00\u5ea6\u3060\u3051\u9589\u3058\u3001\u5148\u306b\u78ba\u5b9a\u3057\u305f I/O \u7d50\u679c\u3092\u4fdd\u3064\u3002"
   },
   "stream-converter-source": {
     "quint": [
@@ -4079,7 +4066,7 @@
       "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#resourceStreamsClosedOnce",
       "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#firstIoResultWins"
     ],
-    "scope": "入力ストリームの EOF・失敗・キャンセルで一度だけリソースを閉じ、先に確定した I/O 結果を保つ。"
+    "scope": "\u5165\u529b\u30b9\u30c8\u30ea\u30fc\u30e0\u306e EOF\u30fb\u5931\u6557\u30fb\u30ad\u30e3\u30f3\u30bb\u30eb\u3067\u4e00\u5ea6\u3060\u3051\u30ea\u30bd\u30fc\u30b9\u3092\u9589\u3058\u3001\u5148\u306b\u78ba\u5b9a\u3057\u305f I/O \u7d50\u679c\u3092\u4fdd\u3064\u3002"
   },
   "stream-converter-stop": {
     "mbt": [
@@ -4095,7 +4082,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/io_framing_contract.qnt#frameWithinMaximum"
     ],
-    "scope": "区切りを探している間はフレーム長を上限以下に保ち、超えた場合は失敗する。"
+    "scope": "\u533a\u5207\u308a\u3092\u63a2\u3057\u3066\u3044\u308b\u9593\u306f\u30d5\u30ec\u30fc\u30e0\u9577\u3092\u4e0a\u9650\u4ee5\u4e0b\u306b\u4fdd\u3061\u3001\u8d85\u3048\u305f\u5834\u5408\u306f\u5931\u6557\u3059\u308b\u3002"
   },
   "stream-delimiter-runtime": {
     "quint": [
@@ -4104,7 +4091,7 @@
       "crates/stream/kernel/specs/interface/io_framing_contract.qnt#completionLeavesNoTruncatedFrame",
       "crates/stream/kernel/specs/interface/io_framing_contract.qnt#cancelDropsQueuedFrames"
     ],
-    "scope": "区切りでフレームを切り出し、末尾の切り詰め許可と下流キャンセルを反映する。"
+    "scope": "\u533a\u5207\u308a\u3067\u30d5\u30ec\u30fc\u30e0\u3092\u5207\u308a\u51fa\u3057\u3001\u672b\u5c3e\u306e\u5207\u308a\u8a70\u3081\u8a31\u53ef\u3068\u4e0b\u6d41\u30ad\u30e3\u30f3\u30bb\u30eb\u3092\u53cd\u6620\u3059\u308b\u3002"
   },
   "stream-fanin-merge-variants-runtime": {
     "mbt": [
@@ -4133,13 +4120,13 @@
       "crates/stream/kernel/specs/interface/io_file_contract.qnt#stoppedSourceClosedOnce",
       "crates/stream/kernel/specs/interface/io_file_contract.qnt#stoppedSinkClosedOnce"
     ],
-    "scope": "ファイルポートの読み書きの成功・失敗と、終端での一回限りの close を扱う。"
+    "scope": "\u30d5\u30a1\u30a4\u30eb\u30dd\u30fc\u30c8\u306e\u8aad\u307f\u66f8\u304d\u306e\u6210\u529f\u30fb\u5931\u6557\u3068\u3001\u7d42\u7aef\u3067\u306e\u4e00\u56de\u9650\u308a\u306e close \u3092\u6271\u3046\u3002"
   },
   "stream-file-dispatcher": {
     "lean": [
       "tools/lean/product/StreamDomain/Proofs.lean#dispatcher_override_wins"
     ],
-    "scope": "属性に指定した dispatcher を優先し、指定が空の場合は blocking I/O の既定値を使う。"
+    "scope": "\u5c5e\u6027\u306b\u6307\u5b9a\u3057\u305f dispatcher \u3092\u512a\u5148\u3057\u3001\u6307\u5b9a\u304c\u7a7a\u306e\u5834\u5408\u306f blocking I/O \u306e\u65e2\u5b9a\u5024\u3092\u4f7f\u3046\u3002"
   },
   "stream-file-read": {
     "lean": [
@@ -4151,7 +4138,7 @@
       "crates/stream/kernel/specs/interface/io_file_contract.qnt#sourceCompletesAfterAllChunks",
       "crates/stream/kernel/specs/interface/io_file_contract.qnt#readAheadBounded"
     ],
-    "scope": "短い読み取りや空の読み取りで EOF とし、先読みしたデータを下流へ渡してから完了する。"
+    "scope": "\u77ed\u3044\u8aad\u307f\u53d6\u308a\u3084\u7a7a\u306e\u8aad\u307f\u53d6\u308a\u3067 EOF \u3068\u3057\u3001\u5148\u8aad\u307f\u3057\u305f\u30c7\u30fc\u30bf\u3092\u4e0b\u6d41\u3078\u6e21\u3057\u3066\u304b\u3089\u5b8c\u4e86\u3059\u308b\u3002"
   },
   "stream-file-sink": {
     "quint": [
@@ -4161,7 +4148,7 @@
       "crates/stream/kernel/specs/interface/io_file_contract.qnt#sinkSuccessOnlyWithoutPendingWrite",
       "crates/stream/kernel/specs/interface/io_file_contract.qnt#stoppedSinkClosedOnce"
     ],
-    "scope": "ファイル sink は書き込み用に開き、書けたバイト数を報告し、未処理要素が残る間は成功を返さない。"
+    "scope": "\u30d5\u30a1\u30a4\u30eb sink \u306f\u66f8\u304d\u8fbc\u307f\u7528\u306b\u958b\u304d\u3001\u66f8\u3051\u305f\u30d0\u30a4\u30c8\u6570\u3092\u5831\u544a\u3057\u3001\u672a\u51e6\u7406\u8981\u7d20\u304c\u6b8b\u308b\u9593\u306f\u6210\u529f\u3092\u8fd4\u3055\u306a\u3044\u3002"
   },
   "stream-file-source": {
     "quint": [
@@ -4170,7 +4157,7 @@
       "crates/stream/kernel/specs/interface/io_file_contract.qnt#sourceCompletesAfterAllChunks",
       "crates/stream/kernel/specs/interface/io_file_contract.qnt#stoppedSourceClosedOnce"
     ],
-    "scope": "ファイル source は読み取り用に開き、先読みしたデータを下流へ渡し、完了・失敗・キャンセル後に一度だけ閉じる。"
+    "scope": "\u30d5\u30a1\u30a4\u30eb source \u306f\u8aad\u307f\u53d6\u308a\u7528\u306b\u958b\u304d\u3001\u5148\u8aad\u307f\u3057\u305f\u30c7\u30fc\u30bf\u3092\u4e0b\u6d41\u3078\u6e21\u3057\u3001\u5b8c\u4e86\u30fb\u5931\u6557\u30fb\u30ad\u30e3\u30f3\u30bb\u30eb\u5f8c\u306b\u4e00\u5ea6\u3060\u3051\u9589\u3058\u308b\u3002"
   },
   "stream-frame-prefix-encoder": {
     "exclude": "pending-issue:#79",
@@ -4187,7 +4174,7 @@
   },
   "stream-future-test-harness": {
     "exclude": "test-harness",
-    "reason": "試験の中で Future を外から完了させる、または 1 回の wake の後に完了させる道具と、probe が非同期の入力を流し切る入口。実行した stage の公開経路は個別に記録する。"
+    "reason": "\u8a66\u9a13\u306e\u4e2d\u3067 Future \u3092\u5916\u304b\u3089\u5b8c\u4e86\u3055\u305b\u308b\u3001\u307e\u305f\u306f 1 \u56de\u306e wake \u306e\u5f8c\u306b\u5b8c\u4e86\u3055\u305b\u308b\u9053\u5177\u3068\u3001probe \u304c\u975e\u540c\u671f\u306e\u5165\u529b\u3092\u6d41\u3057\u5207\u308b\u5165\u53e3\u3002\u5b9f\u884c\u3057\u305f stage \u306e\u516c\u958b\u7d4c\u8def\u306f\u500b\u5225\u306b\u8a18\u9332\u3059\u308b\u3002"
   },
   "stream-graph-build-status": {
     "mbt": [
@@ -4277,7 +4264,7 @@
       "crates/stream/kernel/specs/interface/io_file_contract.qnt#sinkReportsWrittenBytes",
       "crates/stream/kernel/specs/interface/io_file_contract.qnt#sourceCompletesAfterAllChunks"
     ],
-    "scope": "読み書きで扱ったバイト数と終端結果を返し、I/O の結果は一度だけ確定する。"
+    "scope": "\u8aad\u307f\u66f8\u304d\u3067\u6271\u3063\u305f\u30d0\u30a4\u30c8\u6570\u3068\u7d42\u7aef\u7d50\u679c\u3092\u8fd4\u3057\u3001I/O \u306e\u7d50\u679c\u306f\u4e00\u5ea6\u3060\u3051\u78ba\u5b9a\u3059\u308b\u3002"
   },
   "stream-io-std-blocking-source": {
     "mbt": [
@@ -4338,13 +4325,13 @@
       "crates/stream/kernel/specs/interface/io_framing_contract.qnt#jsonDepthNonNegative",
       "crates/stream/kernel/specs/interface/io_framing_contract.qnt#completionLeavesNoTruncatedFrame"
     ],
-    "scope": "オブジェクトの開閉を数え、不完全なオブジェクトを残したまま完了しない。"
+    "scope": "\u30aa\u30d6\u30b8\u30a7\u30af\u30c8\u306e\u958b\u9589\u3092\u6570\u3048\u3001\u4e0d\u5b8c\u5168\u306a\u30aa\u30d6\u30b8\u30a7\u30af\u30c8\u3092\u6b8b\u3057\u305f\u307e\u307e\u5b8c\u4e86\u3057\u306a\u3044\u3002"
   },
   "stream-json-outer-class": {
     "lean": [
       "tools/lean/product/StreamDomain/Proofs.lean#outer_byte_class_closed"
     ],
-    "scope": "開始印と読み飛ばし可否からオブジェクト開始・読み飛ばし・不正の三つに分類する。"
+    "scope": "\u958b\u59cb\u5370\u3068\u8aad\u307f\u98db\u3070\u3057\u53ef\u5426\u304b\u3089\u30aa\u30d6\u30b8\u30a7\u30af\u30c8\u958b\u59cb\u30fb\u8aad\u307f\u98db\u3070\u3057\u30fb\u4e0d\u6b63\u306e\u4e09\u3064\u306b\u5206\u985e\u3059\u308b\u3002"
   },
   "stream-kill-switch": {
     "lean": [
@@ -4359,7 +4346,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/kill_switch_contract.qnt#invariant"
     ],
-    "scope": "最初の shutdown か abort だけが結果を決め、登録中の流れをロックの外で完了か失敗に導き、結果が決まった後に materialize した流れは開始時に終わる。止まった流れは登録を外し、届いていない知らせは捨てる。"
+    "scope": "\u6700\u521d\u306e shutdown \u304b abort \u3060\u3051\u304c\u7d50\u679c\u3092\u6c7a\u3081\u3001\u767b\u9332\u4e2d\u306e\u6d41\u308c\u3092\u30ed\u30c3\u30af\u306e\u5916\u3067\u5b8c\u4e86\u304b\u5931\u6557\u306b\u5c0e\u304d\u3001\u7d50\u679c\u304c\u6c7a\u307e\u3063\u305f\u5f8c\u306b materialize \u3057\u305f\u6d41\u308c\u306f\u958b\u59cb\u6642\u306b\u7d42\u308f\u308b\u3002\u6b62\u307e\u3063\u305f\u6d41\u308c\u306f\u767b\u9332\u3092\u5916\u3057\u3001\u5c4a\u3044\u3066\u3044\u306a\u3044\u77e5\u3089\u305b\u306f\u6368\u3066\u308b\u3002"
   },
   "stream-lazy-future-unfold": {
     "mbt": [
@@ -4377,7 +4364,7 @@
       "tools/lean/product/StreamDomain/Proofs.lean#length_field_below_minimum_rejected",
       "tools/lean/product/StreamDomain/Proofs.lean#length_field_accept_iff"
     ],
-    "scope": "長さ欄の大きさで最大長と最小チャンクを判定する。計算関数がある場合の負の長さも扱う。"
+    "scope": "\u9577\u3055\u6b04\u306e\u5927\u304d\u3055\u3067\u6700\u5927\u9577\u3068\u6700\u5c0f\u30c1\u30e3\u30f3\u30af\u3092\u5224\u5b9a\u3059\u308b\u3002\u8a08\u7b97\u95a2\u6570\u304c\u3042\u308b\u5834\u5408\u306e\u8ca0\u306e\u9577\u3055\u3082\u6271\u3046\u3002"
   },
   "stream-linear-transform-fold": {
     "mbt": [
@@ -4411,7 +4398,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/async_callback_map_contract.qnt#invariant"
     ],
-    "scope": "mapAsync は入力順に放出し（MBT は放出した値を照合）、mapAsyncUnordered はステージが完了を観測した順に放出し（MBT は各放出が 1 件でその値が最初に完了した要素であることを照合）、保持数を parallelism 以下に保ち、失敗した要素ごとに decider を 1 回だけ問う。"
+    "scope": "mapAsync \u306f\u5165\u529b\u9806\u306b\u653e\u51fa\u3057\uff08MBT \u306f\u653e\u51fa\u3057\u305f\u5024\u3092\u7167\u5408\uff09\u3001mapAsyncUnordered \u306f\u30b9\u30c6\u30fc\u30b8\u304c\u5b8c\u4e86\u3092\u89b3\u6e2c\u3057\u305f\u9806\u306b\u653e\u51fa\u3057\uff08MBT \u306f\u5404\u653e\u51fa\u304c 1 \u4ef6\u3067\u305d\u306e\u5024\u304c\u6700\u521d\u306b\u5b8c\u4e86\u3057\u305f\u8981\u7d20\u3067\u3042\u308b\u3053\u3068\u3092\u7167\u5408\uff09\u3001\u4fdd\u6301\u6570\u3092 parallelism \u4ee5\u4e0b\u306b\u4fdd\u3061\u3001\u5931\u6557\u3057\u305f\u8981\u7d20\u3054\u3068\u306b decider \u3092 1 \u56de\u3060\u3051\u554f\u3046\u3002"
   },
   "stream-map-async-partitioned": {
     "mbt": [
@@ -4435,7 +4422,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/actor_ref_materializer_supervisor_contract.qnt#invariant"
     ],
-    "scope": "実 Supervisor に結び付けた Materializer で、両 actorRef Source と別の系からの登録を、Supervisor の停止の前・途中・後、系の終了、Materializer の停止、同じ名前の作り直しと競わせる。停止を始めた Supervisor への登録は拒否し、途中停止は既存のエラーを返し、先に登録された参照は一度だけ終了する。"
+    "scope": "\u5b9f Supervisor \u306b\u7d50\u3073\u4ed8\u3051\u305f Materializer \u3067\u3001\u4e21 actorRef Source \u3068\u5225\u306e\u7cfb\u304b\u3089\u306e\u767b\u9332\u3092\u3001Supervisor \u306e\u505c\u6b62\u306e\u524d\u30fb\u9014\u4e2d\u30fb\u5f8c\u3001\u7cfb\u306e\u7d42\u4e86\u3001Materializer \u306e\u505c\u6b62\u3001\u540c\u3058\u540d\u524d\u306e\u4f5c\u308a\u76f4\u3057\u3068\u7af6\u308f\u305b\u308b\u3002\u505c\u6b62\u3092\u59cb\u3081\u305f Supervisor \u3078\u306e\u767b\u9332\u306f\u62d2\u5426\u3057\u3001\u9014\u4e2d\u505c\u6b62\u306f\u65e2\u5b58\u306e\u30a8\u30e9\u30fc\u3092\u8fd4\u3057\u3001\u5148\u306b\u767b\u9332\u3055\u308c\u305f\u53c2\u7167\u306f\u4e00\u5ea6\u3060\u3051\u7d42\u4e86\u3059\u308b\u3002"
   },
   "stream-merge-hub": {
     "lean": [
@@ -4486,7 +4473,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/numeric_ack_rounding_contract.qnt#invariant"
     ],
-    "scope": "Classic Sink の数値 ACK は、両側を広い型へ変えて値で比べる。整数は Float・Double へ1回だけ最近接偶数で丸め、f32 は f64 へ値を保って広げ、NaN はどれとも等しくなく ±0 は等しい。"
+    "scope": "Classic Sink \u306e\u6570\u5024 ACK \u306f\u3001\u4e21\u5074\u3092\u5e83\u3044\u578b\u3078\u5909\u3048\u3066\u5024\u3067\u6bd4\u3079\u308b\u3002\u6574\u6570\u306f Float\u30fbDouble \u30781\u56de\u3060\u3051\u6700\u8fd1\u63a5\u5076\u6570\u3067\u4e38\u3081\u3001f32 \u306f f64 \u3078\u5024\u3092\u4fdd\u3063\u3066\u5e83\u3052\u3001NaN \u306f\u3069\u308c\u3068\u3082\u7b49\u3057\u304f\u306a\u304f \u00b10 \u306f\u7b49\u3057\u3044\u3002"
   },
   "stream-operator-builders-pending": {
     "exclude": "pending-issue:#1296",
@@ -4498,7 +4485,7 @@
       "tools/lean/product/StreamStage5/Proofs.lean#or_else_closed_primary_switches_iff_fallback_open",
       "tools/lean/product/StreamStage5/Proofs.lean#or_else_open_primary_remains_selected"
     ],
-    "scope": "一次入力の最初の要素で予備入力を閉じ、一次入力が空で完了したときだけ予備入力へ切り替えることを証明する。"
+    "scope": "\u4e00\u6b21\u5165\u529b\u306e\u6700\u521d\u306e\u8981\u7d20\u3067\u4e88\u5099\u5165\u529b\u3092\u9589\u3058\u3001\u4e00\u6b21\u5165\u529b\u304c\u7a7a\u3067\u5b8c\u4e86\u3057\u305f\u3068\u304d\u3060\u3051\u4e88\u5099\u5165\u529b\u3078\u5207\u308a\u66ff\u3048\u308b\u3053\u3068\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "stream-or-else-runtime": {
     "mbt": [
@@ -4508,7 +4495,7 @@
       "crates/stream/kernel/specs/interface/concat_interleave_orelse_contract.qnt#orElseCancelsSecondaryOnFirstPrimaryPush",
       "crates/stream/kernel/specs/interface/concat_interleave_orelse_contract.qnt#orElsePrimaryFailNeverSwitches"
     ],
-    "scope": "インタープリタ上で OrElse の一次入力の push・完了・失敗と予備入力の取り消しを照合する。"
+    "scope": "\u30a4\u30f3\u30bf\u30fc\u30d7\u30ea\u30bf\u4e0a\u3067 OrElse \u306e\u4e00\u6b21\u5165\u529b\u306e push\u30fb\u5b8c\u4e86\u30fb\u5931\u6557\u3068\u4e88\u5099\u5165\u529b\u306e\u53d6\u308a\u6d88\u3057\u3092\u7167\u5408\u3059\u308b\u3002"
   },
   "stream-parser-recursion": {
     "lean": [
@@ -4518,7 +4505,7 @@
       "crates/stream/kernel/specs/interface/io_framing_contract.qnt#parseLoopBounded",
       "crates/stream/kernel/specs/interface/io_framing_contract.qnt#noNestedParse"
     ],
-    "scope": "出力しない解析を設定上限で止め、再入の pull を現在の解析が戻るまで遅らせる。"
+    "scope": "\u51fa\u529b\u3057\u306a\u3044\u89e3\u6790\u3092\u8a2d\u5b9a\u4e0a\u9650\u3067\u6b62\u3081\u3001\u518d\u5165\u306e pull \u3092\u73fe\u5728\u306e\u89e3\u6790\u304c\u623b\u308b\u307e\u3067\u9045\u3089\u305b\u308b\u3002"
   },
   "stream-partition-hub": {
     "lean": [
@@ -4545,20 +4532,20 @@
       "tools/lean/product/StreamDomain/Proofs.lean#cancel_discards_element_iff_upstream_open",
       "tools/lean/product/StreamDomain/Proofs.lean#cancel_discards_element_iff_cancel_reaches_upstream"
     ],
-    "scope": "取り消しが未取得の要素を捨てるのは、上流がまだ開いていて取り消しが届くときだけであることを、全状態で証明する。"
+    "scope": "\u53d6\u308a\u6d88\u3057\u304c\u672a\u53d6\u5f97\u306e\u8981\u7d20\u3092\u6368\u3066\u308b\u306e\u306f\u3001\u4e0a\u6d41\u304c\u307e\u3060\u958b\u3044\u3066\u3044\u3066\u53d6\u308a\u6d88\u3057\u304c\u5c4a\u304f\u3068\u304d\u3060\u3051\u3067\u3042\u308b\u3053\u3068\u3092\u3001\u5168\u72b6\u614b\u3067\u8a3c\u660e\u3059\u308b\u3002"
   },
   "stream-port-decode-event": {
     "lean": [
       "tools/lean/product/StreamDomain/Proofs.lean#decode_never_push_after_cancel",
       "tools/lean/product/StreamDomain/Proofs.lean#decode_push_before_close"
     ],
-    "scope": "ポート状態の遷移に対する準備完了、キャンセル、終端の条件を証明する。"
+    "scope": "\u30dd\u30fc\u30c8\u72b6\u614b\u306e\u9077\u79fb\u306b\u5bfe\u3059\u308b\u6e96\u5099\u5b8c\u4e86\u3001\u30ad\u30e3\u30f3\u30bb\u30eb\u3001\u7d42\u7aef\u306e\u6761\u4ef6\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "stream-port-fail-out": {
     "lean": [
       "tools/lean/product/StreamDomain/Proofs.lean#fail_sets_out_closed"
     ],
-    "scope": "ポート状態の遷移に対する準備完了、キャンセル、終端の条件を証明する。"
+    "scope": "\u30dd\u30fc\u30c8\u72b6\u614b\u306e\u9077\u79fb\u306b\u5bfe\u3059\u308b\u6e96\u5099\u5b8c\u4e86\u3001\u30ad\u30e3\u30f3\u30bb\u30eb\u3001\u7d42\u7aef\u306e\u6761\u4ef6\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "stream-port-protocol": {
     "mbt": [
@@ -4568,24 +4555,24 @@
     "quint": [
       "crates/stream/kernel/specs/interface/port_protocol_contract.qnt#invariant"
     ],
-    "scope": "インタープリタ上で pull、push、終端、cancel と grab の到達条件を照合する。各ステップで 4 つのフラグから決まる PortPhase を port_state が返す値と照合する。"
+    "scope": "\u30a4\u30f3\u30bf\u30fc\u30d7\u30ea\u30bf\u4e0a\u3067 pull\u3001push\u3001\u7d42\u7aef\u3001cancel \u3068 grab \u306e\u5230\u9054\u6761\u4ef6\u3092\u7167\u5408\u3059\u308b\u3002\u5404\u30b9\u30c6\u30c3\u30d7\u3067 4 \u3064\u306e\u30d5\u30e9\u30b0\u304b\u3089\u6c7a\u307e\u308b PortPhase \u3092 port_state \u304c\u8fd4\u3059\u5024\u3068\u7167\u5408\u3059\u308b\u3002"
   },
   "stream-port-pull-in": {
     "lean": [
       "tools/lean/product/StreamDomain/Proofs.lean#pull_in_requires_open_in_ready"
     ],
-    "scope": "ポート状態の遷移に対する準備完了、キャンセル、終端の条件を証明する。"
+    "scope": "\u30dd\u30fc\u30c8\u72b6\u614b\u306e\u9077\u79fb\u306b\u5bfe\u3059\u308b\u6e96\u5099\u5b8c\u4e86\u3001\u30ad\u30e3\u30f3\u30bb\u30eb\u3001\u7d42\u7aef\u306e\u6761\u4ef6\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "stream-port-push-out": {
     "lean": [
       "tools/lean/product/StreamDomain/Proofs.lean#push_requires_out_ready",
       "tools/lean/product/StreamDomain/Proofs.lean#push_uses_demand_and_enqueues_iff_open"
     ],
-    "scope": "ポート状態の遷移に対する準備完了、キャンセル、終端の条件を証明する。"
+    "scope": "\u30dd\u30fc\u30c8\u72b6\u614b\u306e\u9077\u79fb\u306b\u5bfe\u3059\u308b\u6e96\u5099\u5b8c\u4e86\u3001\u30ad\u30e3\u30f3\u30bb\u30eb\u3001\u7d42\u7aef\u306e\u6761\u4ef6\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "stream-probe-test-harness": {
     "exclude": "test-harness",
-    "reason": "試験用の線形グラフを組み立て、グラフが静止するまで駆動するテストキットの入口。実行した stage の公開経路は個別に記録する。"
+    "reason": "\u8a66\u9a13\u7528\u306e\u7dda\u5f62\u30b0\u30e9\u30d5\u3092\u7d44\u307f\u7acb\u3066\u3001\u30b0\u30e9\u30d5\u304c\u9759\u6b62\u3059\u308b\u307e\u3067\u99c6\u52d5\u3059\u308b\u30c6\u30b9\u30c8\u30ad\u30c3\u30c8\u306e\u5165\u53e3\u3002\u5b9f\u884c\u3057\u305f stage \u306e\u516c\u958b\u7d4c\u8def\u306f\u500b\u5225\u306b\u8a18\u9332\u3059\u308b\u3002"
   },
   "stream-rate-buffer-ops": {
     "mbt": [
@@ -4628,7 +4615,7 @@
       "tools/lean/product/StreamDomain/Proofs.lean#non_positive_request_rejected",
       "tools/lean/product/StreamDomain/Proofs.lean#saturating_demand_bounds"
     ],
-    "scope": "正でない需要の拒否と加算の飽和を証明する。"
+    "scope": "\u6b63\u3067\u306a\u3044\u9700\u8981\u306e\u62d2\u5426\u3068\u52a0\u7b97\u306e\u98fd\u548c\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "stream-scan-async": {
     "mbt": [
@@ -4673,7 +4660,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/stage_actor_ref_contract.qnt#invariant"
     ],
-    "scope": "StageActor の再取得と振る舞いの切り替えは同じ参照を保つ。停止済みの相手を watch した場合も Terminated を一度だけ振る舞いに渡す。lazy の最初の tell がドレインを選び、ドレインは保留中のポートイベントを処理してから次の tell を配送する。終了時に FunctionRef を外す。"
+    "scope": "StageActor \u306e\u518d\u53d6\u5f97\u3068\u632f\u308b\u821e\u3044\u306e\u5207\u308a\u66ff\u3048\u306f\u540c\u3058\u53c2\u7167\u3092\u4fdd\u3064\u3002\u505c\u6b62\u6e08\u307f\u306e\u76f8\u624b\u3092 watch \u3057\u305f\u5834\u5408\u3082 Terminated \u3092\u4e00\u5ea6\u3060\u3051\u632f\u308b\u821e\u3044\u306b\u6e21\u3059\u3002lazy \u306e\u6700\u521d\u306e tell \u304c\u30c9\u30ec\u30a4\u30f3\u3092\u9078\u3073\u3001\u30c9\u30ec\u30a4\u30f3\u306f\u4fdd\u7559\u4e2d\u306e\u30dd\u30fc\u30c8\u30a4\u30d9\u30f3\u30c8\u3092\u51e6\u7406\u3057\u3066\u304b\u3089\u6b21\u306e tell \u3092\u914d\u9001\u3059\u308b\u3002\u7d42\u4e86\u6642\u306b FunctionRef \u3092\u5916\u3059\u3002"
   },
   "stream-stage-error-log": {
     "mbt": [
@@ -4786,7 +4773,7 @@
     "quint": [
       "crates/stream/testkit/specs/interface/test_sink_probe_contract.qnt#invariant"
     ],
-    "scope": "TestSink.Probe の期待が届いた信号を消費して通るか、要素や終端の不一致、時間切れ、toStrict の失敗で AssertionError を出すかを再生する。"
+    "scope": "TestSink.Probe \u306e\u671f\u5f85\u304c\u5c4a\u3044\u305f\u4fe1\u53f7\u3092\u6d88\u8cbb\u3057\u3066\u901a\u308b\u304b\u3001\u8981\u7d20\u3084\u7d42\u7aef\u306e\u4e0d\u4e00\u81f4\u3001\u6642\u9593\u5207\u308c\u3001toStrict \u306e\u5931\u6557\u3067 AssertionError \u3092\u51fa\u3059\u304b\u3092\u518d\u751f\u3059\u308b\u3002"
   },
   "stream-testkit-state-pending": {
     "exclude": "pending-issue:#1267",
@@ -4915,7 +4902,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/virtual_publisher_contract.qnt#invariant"
     ],
-    "scope": "登録順による引き渡しと後続購読者の拒否を照合する。"
+    "scope": "\u767b\u9332\u9806\u306b\u3088\u308b\u5f15\u304d\u6e21\u3057\u3068\u5f8c\u7d9a\u8cfc\u8aad\u8005\u306e\u62d2\u5426\u3092\u7167\u5408\u3059\u308b\u3002"
   },
   "stream-window-limit-ops": {
     "mbt": [
@@ -4931,7 +4918,7 @@
       "tools/lean/product/StreamStage5/Proofs.lean#wire_tap_observer_does_not_control_upstream",
       "tools/lean/product/StreamStage5/Proofs.lean#wire_tap_main_controls_upstream"
     ],
-    "scope": "上流の需要と終端を主経路だけが決め、観測側は上流を制御しないことを証明する。"
+    "scope": "\u4e0a\u6d41\u306e\u9700\u8981\u3068\u7d42\u7aef\u3092\u4e3b\u7d4c\u8def\u3060\u3051\u304c\u6c7a\u3081\u3001\u89b3\u6e2c\u5074\u306f\u4e0a\u6d41\u3092\u5236\u5fa1\u3057\u306a\u3044\u3053\u3068\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "stream-wire-tap-runtime": {
     "mbt": [
@@ -4940,7 +4927,7 @@
     "quint": [
       "crates/stream/kernel/specs/interface/fanout_routing_contract.qnt#wireTapNeverCancelsMainOnTapClose"
     ],
-    "scope": "インタープリタ上で WireTap の観測側のキャンセル後も主経路が流れ続けることを照合する。"
+    "scope": "\u30a4\u30f3\u30bf\u30fc\u30d7\u30ea\u30bf\u4e0a\u3067 WireTap \u306e\u89b3\u6e2c\u5074\u306e\u30ad\u30e3\u30f3\u30bb\u30eb\u5f8c\u3082\u4e3b\u7d4c\u8def\u304c\u6d41\u308c\u7d9a\u3051\u308b\u3053\u3068\u3092\u7167\u5408\u3059\u308b\u3002"
   },
   "stream-zip-unzip-alignment": {
     "mbt": [
@@ -5022,7 +5009,7 @@
     "lean": [
       "tools/lean/product/TerminationSettle/Proofs.lean#decide_refines"
     ],
-    "scope": "駆動中の終了待ち、致命的終了の優先と終了処理の選択を証明する。"
+    "scope": "\u99c6\u52d5\u4e2d\u306e\u7d42\u4e86\u5f85\u3061\u3001\u81f4\u547d\u7684\u7d42\u4e86\u306e\u512a\u5148\u3068\u7d42\u4e86\u51e6\u7406\u306e\u9078\u629e\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "test-fsm-ref-construction": {
     "mbt": [
@@ -5054,7 +5041,7 @@
       "crates/actor/testkit/src/test_kit_extension/test_kit_settings_test.rs#standalone_dilation_preserves_whole_and_half_milliseconds",
       "crates/actor/testkit/src/test_kit_extension/test_kit_settings_test.rs#standalone_waits_use_the_same_factor_as_system_settings"
     ],
-    "scope": "倍率ごとに試験の時間を倍率どおりに伸縮し、actor system の設定と同じ値になることを、複数の倍率と長さで照合する。"
+    "scope": "\u500d\u7387\u3054\u3068\u306b\u8a66\u9a13\u306e\u6642\u9593\u3092\u500d\u7387\u3069\u304a\u308a\u306b\u4f38\u7e2e\u3057\u3001actor system \u306e\u8a2d\u5b9a\u3068\u540c\u3058\u5024\u306b\u306a\u308b\u3053\u3068\u3092\u3001\u8907\u6570\u306e\u500d\u7387\u3068\u9577\u3055\u3067\u7167\u5408\u3059\u308b\u3002"
   },
   "testkit-watch-requests": {
     "mbt": [
@@ -5078,79 +5065,79 @@
     "lean": [
       "tools/lean/product/ReceiveTimeout/Proofs.lean#cancel_task_refines"
     ],
-    "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
+    "scope": "\u8a72\u5f53\u3059\u308b Rust \u30c9\u30e1\u30a4\u30f3\u64cd\u4f5c\u304c\u3001\u53d7\u4fe1\u30bf\u30a4\u30e0\u30a2\u30a6\u30c8\u306e\u8a2d\u5b9a\u30fb\u4e16\u4ee3\u30fb\u671f\u9650\u306e\u30e2\u30c7\u30eb\u3092\u5177\u4f53\u5316\u3059\u308b\u3053\u3068\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "timeout-check": {
     "lean": [
       "tools/lean/product/ReceiveTimeout/Proofs.lean#check_refines"
     ],
-    "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
+    "scope": "\u8a72\u5f53\u3059\u308b Rust \u30c9\u30e1\u30a4\u30f3\u64cd\u4f5c\u304c\u3001\u53d7\u4fe1\u30bf\u30a4\u30e0\u30a2\u30a6\u30c8\u306e\u8a2d\u5b9a\u30fb\u4e16\u4ee3\u30fb\u671f\u9650\u306e\u30e2\u30c7\u30eb\u3092\u5177\u4f53\u5316\u3059\u308b\u3053\u3068\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "timeout-check-zero-timeout": {
     "lean": [
       "tools/lean/product/ReceiveTimeout/Proofs.lean#check_zero_timeout_refines"
     ],
-    "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
+    "scope": "\u8a72\u5f53\u3059\u308b Rust \u30c9\u30e1\u30a4\u30f3\u64cd\u4f5c\u304c\u3001\u53d7\u4fe1\u30bf\u30a4\u30e0\u30a2\u30a6\u30c8\u306e\u8a2d\u5b9a\u30fb\u4e16\u4ee3\u30fb\u671f\u9650\u306e\u30e2\u30c7\u30eb\u3092\u5177\u4f53\u5316\u3059\u308b\u3053\u3068\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "timeout-clear-scheduled": {
     "lean": [
       "tools/lean/product/ReceiveTimeout/Proofs.lean#clear_scheduled_refines"
     ],
-    "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
+    "scope": "\u8a72\u5f53\u3059\u308b Rust \u30c9\u30e1\u30a4\u30f3\u64cd\u4f5c\u304c\u3001\u53d7\u4fe1\u30bf\u30a4\u30e0\u30a2\u30a6\u30c8\u306e\u8a2d\u5b9a\u30fb\u4e16\u4ee3\u30fb\u671f\u9650\u306e\u30e2\u30c7\u30eb\u3092\u5177\u4f53\u5316\u3059\u308b\u3053\u3068\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "timeout-mark-fired": {
     "lean": [
       "tools/lean/product/ReceiveTimeout/Proofs.lean#mark_fired_refines"
     ],
-    "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
+    "scope": "\u8a72\u5f53\u3059\u308b Rust \u30c9\u30e1\u30a4\u30f3\u64cd\u4f5c\u304c\u3001\u53d7\u4fe1\u30bf\u30a4\u30e0\u30a2\u30a6\u30c8\u306e\u8a2d\u5b9a\u30fb\u4e16\u4ee3\u30fb\u671f\u9650\u306e\u30e2\u30c7\u30eb\u3092\u5177\u4f53\u5316\u3059\u308b\u3053\u3068\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "timeout-move-deadline": {
     "lean": [
       "tools/lean/product/ReceiveTimeout/Proofs.lean#move_deadline_preserves_state"
     ],
-    "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
+    "scope": "\u8a72\u5f53\u3059\u308b Rust \u30c9\u30e1\u30a4\u30f3\u64cd\u4f5c\u304c\u3001\u53d7\u4fe1\u30bf\u30a4\u30e0\u30a2\u30a6\u30c8\u306e\u8a2d\u5b9a\u30fb\u4e16\u4ee3\u30fb\u671f\u9650\u306e\u30e2\u30c7\u30eb\u3092\u5177\u4f53\u5316\u3059\u308b\u3053\u3068\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "timeout-needs-schedule": {
     "lean": [
       "tools/lean/product/ReceiveTimeout/Proofs.lean#needs_schedule_refines"
     ],
-    "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
+    "scope": "\u8a72\u5f53\u3059\u308b Rust \u30c9\u30e1\u30a4\u30f3\u64cd\u4f5c\u304c\u3001\u53d7\u4fe1\u30bf\u30a4\u30e0\u30a2\u30a6\u30c8\u306e\u8a2d\u5b9a\u30fb\u4e16\u4ee3\u30fb\u671f\u9650\u306e\u30e2\u30c7\u30eb\u3092\u5177\u4f53\u5316\u3059\u308b\u3053\u3068\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "timeout-new": {
     "lean": [
       "tools/lean/product/ReceiveTimeout/Proofs.lean#new_refines"
     ],
-    "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
+    "scope": "\u8a72\u5f53\u3059\u308b Rust \u30c9\u30e1\u30a4\u30f3\u64cd\u4f5c\u304c\u3001\u53d7\u4fe1\u30bf\u30a4\u30e0\u30a2\u30a6\u30c8\u306e\u8a2d\u5b9a\u30fb\u4e16\u4ee3\u30fb\u671f\u9650\u306e\u30e2\u30c7\u30eb\u3092\u5177\u4f53\u5316\u3059\u308b\u3053\u3068\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "timeout-scheduled": {
     "lean": [
       "tools/lean/product/ReceiveTimeout/Proofs.lean#scheduled_refines"
     ],
-    "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
+    "scope": "\u8a72\u5f53\u3059\u308b Rust \u30c9\u30e1\u30a4\u30f3\u64cd\u4f5c\u304c\u3001\u53d7\u4fe1\u30bf\u30a4\u30e0\u30a2\u30a6\u30c8\u306e\u8a2d\u5b9a\u30fb\u4e16\u4ee3\u30fb\u671f\u9650\u306e\u30e2\u30c7\u30eb\u3092\u5177\u4f53\u5316\u3059\u308b\u3053\u3068\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "timeout-set-receive-timeout": {
     "lean": [
       "tools/lean/product/ReceiveTimeout/Proofs.lean#set_receive_timeout_refines"
     ],
-    "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
+    "scope": "\u8a72\u5f53\u3059\u308b Rust \u30c9\u30e1\u30a4\u30f3\u64cd\u4f5c\u304c\u3001\u53d7\u4fe1\u30bf\u30a4\u30e0\u30a2\u30a6\u30c8\u306e\u8a2d\u5b9a\u30fb\u4e16\u4ee3\u30fb\u671f\u9650\u306e\u30e2\u30c7\u30eb\u3092\u5177\u4f53\u5316\u3059\u308b\u3053\u3068\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "timeout-setting": {
     "lean": [
       "tools/lean/product/ReceiveTimeout/Proofs.lean#setting_refines"
     ],
-    "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
+    "scope": "\u8a72\u5f53\u3059\u308b Rust \u30c9\u30e1\u30a4\u30f3\u64cd\u4f5c\u304c\u3001\u53d7\u4fe1\u30bf\u30a4\u30e0\u30a2\u30a6\u30c8\u306e\u8a2d\u5b9a\u30fb\u4e16\u4ee3\u30fb\u671f\u9650\u306e\u30e2\u30c7\u30eb\u3092\u5177\u4f53\u5316\u3059\u308b\u3053\u3068\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "timeout-version": {
     "lean": [
       "tools/lean/product/ReceiveTimeout/Proofs.lean#version_refines"
     ],
-    "scope": "該当する Rust ドメイン操作が、受信タイムアウトの設定・世代・期限のモデルを具体化することを証明する。"
+    "scope": "\u8a72\u5f53\u3059\u308b Rust \u30c9\u30e1\u30a4\u30f3\u64cd\u4f5c\u304c\u3001\u53d7\u4fe1\u30bf\u30a4\u30e0\u30a2\u30a6\u30c8\u306e\u8a2d\u5b9a\u30fb\u4e16\u4ee3\u30fb\u671f\u9650\u306e\u30e2\u30c7\u30eb\u3092\u5177\u4f53\u5316\u3059\u308b\u3053\u3068\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "token-bucket-init": {
     "pbt": [
       "crates/actor/bundle/tests/token_bucket_property_test.rs#random_parameters_match_the_ideal_bucket"
     ],
-    "scope": "生成した容量・補充周期で初期化してから、数値モデルと待機時間を比較する。"
+    "scope": "\u751f\u6210\u3057\u305f\u5bb9\u91cf\u30fb\u88dc\u5145\u5468\u671f\u3067\u521d\u671f\u5316\u3057\u3066\u304b\u3089\u3001\u6570\u5024\u30e2\u30c7\u30eb\u3068\u5f85\u6a5f\u6642\u9593\u3092\u6bd4\u8f03\u3059\u308b\u3002"
   },
   "token-bucket-offer": {
     "lean": [
@@ -5166,7 +5153,7 @@
     "quint": [
       "crates/actor/bundle/specs/interface/token_bucket_contract.qnt#invariant"
     ],
-    "scope": "容量上限と消費、次の token までの待機、負の cost の拒否を照合する。"
+    "scope": "\u5bb9\u91cf\u4e0a\u9650\u3068\u6d88\u8cbb\u3001\u6b21\u306e token \u307e\u3067\u306e\u5f85\u6a5f\u3001\u8ca0\u306e cost \u306e\u62d2\u5426\u3092\u7167\u5408\u3059\u308b\u3002"
   },
   "tokio-channel": {
     "mbt": [
@@ -5175,7 +5162,7 @@
     "quint": [
       "crates/actor/adaptor-tokio/specs/interface/tokio_channel_contract.qnt#invariant"
     ],
-    "scope": "チャネル初期化時の通知の共有と、投入・FIFO・close・poll の待機・未投入値の Drop を照合する。"
+    "scope": "\u30c1\u30e3\u30cd\u30eb\u521d\u671f\u5316\u6642\u306e\u901a\u77e5\u306e\u5171\u6709\u3068\u3001\u6295\u5165\u30fbFIFO\u30fbclose\u30fbpoll \u306e\u5f85\u6a5f\u30fb\u672a\u6295\u5165\u5024\u306e Drop \u3092\u7167\u5408\u3059\u308b\u3002"
   },
   "tokio-signal": {
     "mbt": [
@@ -5184,7 +5171,7 @@
     "quint": [
       "crates/actor/adaptor-tokio/specs/interface/tokio_signal_contract.qnt#invariant"
     ],
-    "scope": "初期化したシグナルの通知と消費を、登録前後の wake を含むトレースで照合する。"
+    "scope": "\u521d\u671f\u5316\u3057\u305f\u30b7\u30b0\u30ca\u30eb\u306e\u901a\u77e5\u3068\u6d88\u8cbb\u3092\u3001\u767b\u9332\u524d\u5f8c\u306e wake \u3092\u542b\u3080\u30c8\u30ec\u30fc\u30b9\u3067\u7167\u5408\u3059\u308b\u3002"
   },
   "tokio-spawned-system-end": {
     "pbt": [
@@ -5199,7 +5186,7 @@
     "quint": [
       "crates/actor/adaptor-tokio/specs/interface/tokio_spawner_contract.qnt#invariant"
     ],
-    "scope": "指定された runtime handle で生成したタスクの完了、panic、待ち手のキャンセルを照合する。"
+    "scope": "\u6307\u5b9a\u3055\u308c\u305f runtime handle \u3067\u751f\u6210\u3057\u305f\u30bf\u30b9\u30af\u306e\u5b8c\u4e86\u3001panic\u3001\u5f85\u3061\u624b\u306e\u30ad\u30e3\u30f3\u30bb\u30eb\u3092\u7167\u5408\u3059\u308b\u3002"
   },
   "tokio-tick-driver": {
     "mbt": [
@@ -5208,7 +5195,7 @@
     "quint": [
       "crates/actor/adaptor-tokio/specs/interface/tokio_tick_driver_contract.qnt#invariant"
     ],
-    "scope": "tick の開始、close 中の tick、shutdown の待機・再呼び出しを照合する。"
+    "scope": "tick \u306e\u958b\u59cb\u3001close \u4e2d\u306e tick\u3001shutdown \u306e\u5f85\u6a5f\u30fb\u518d\u547c\u3073\u51fa\u3057\u3092\u7167\u5408\u3059\u308b\u3002"
   },
   "typed-actor-ref-ignore": {
     "mbt": [
@@ -5235,7 +5222,7 @@
     "quint": [
       "crates/actor/typed/specs/interface/classic_actor_system_to_typed_contract.qnt#terminateView"
     ],
-    "scope": "型付きアダプタから停止を要求すると、接続先と同じクラシック系の終了が完了する。"
+    "scope": "\u578b\u4ed8\u304d\u30a2\u30c0\u30d7\u30bf\u304b\u3089\u505c\u6b62\u3092\u8981\u6c42\u3059\u308b\u3068\u3001\u63a5\u7d9a\u5148\u3068\u540c\u3058\u30af\u30e9\u30b7\u30c3\u30af\u7cfb\u306e\u7d42\u4e86\u304c\u5b8c\u4e86\u3059\u308b\u3002"
   },
   "typed-ask-pattern": {
     "mbt": [
@@ -5250,7 +5237,7 @@
     "lean": [
       "tools/lean/product/TypedBehaviorStep/Proofs.lean#canonical_step_refines_spec"
     ],
-    "scope": "入力の BehaviorTag から選ぶ正規化の手順が定義と一致することを証明する。"
+    "scope": "\u5165\u529b\u306e BehaviorTag \u304b\u3089\u9078\u3076\u6b63\u898f\u5316\u306e\u624b\u9806\u304c\u5b9a\u7fa9\u3068\u4e00\u81f4\u3059\u308b\u3053\u3068\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "typed-classic-adapter-ops": {
     "mbt": [
@@ -5370,7 +5357,7 @@
   },
   "typed-dropped-probe-test-harness": {
     "exclude": "test-harness",
-    "reason": "Dropped を TestProbe<Dropped> へ購読転送する試験キットの入口。Dropped の発行条件は typed-supervision、値そのものは stored-value・data-value で照合し、この入口は supervision_spec で確かめる。"
+    "reason": "Dropped \u3092 TestProbe<Dropped> \u3078\u8cfc\u8aad\u8ee2\u9001\u3059\u308b\u8a66\u9a13\u30ad\u30c3\u30c8\u306e\u5165\u53e3\u3002Dropped \u306e\u767a\u884c\u6761\u4ef6\u306f typed-supervision\u3001\u5024\u305d\u306e\u3082\u306e\u306f stored-value\u30fbdata-value \u3067\u7167\u5408\u3057\u3001\u3053\u306e\u5165\u53e3\u306f supervision_spec \u3067\u78ba\u304b\u3081\u308b\u3002"
   },
   "typed-event-stream": {
     "mbt": [
@@ -5427,7 +5414,7 @@
       "crates/actor/bundle/specs/interface/extension_registry_contract.qnt#classicDoesNotPrepare",
       "crates/actor/bundle/specs/interface/extension_registry_contract.qnt#joinedRunsFirstPreparations"
     ],
-    "scope": "typed の待ち手は生成の公開通知を待ち、classic の期限を適用しない。準備を選んだ系は、どのホストでもログフィルターの後、設定済みロガー、ライブラリ拡張と user guardian より前に拡張を一度準備し、失敗は作成元へ返し、panic はそのまま抜ける。classic 単独の系は準備しない。準備を重ねるときは先の準備を先に保ち、別の拡張の準備を残し、同じ拡張の準備は1回にする。"
+    "scope": "typed \u306e\u5f85\u3061\u624b\u306f\u751f\u6210\u306e\u516c\u958b\u901a\u77e5\u3092\u5f85\u3061\u3001classic \u306e\u671f\u9650\u3092\u9069\u7528\u3057\u306a\u3044\u3002\u6e96\u5099\u3092\u9078\u3093\u3060\u7cfb\u306f\u3001\u3069\u306e\u30db\u30b9\u30c8\u3067\u3082\u30ed\u30b0\u30d5\u30a3\u30eb\u30bf\u30fc\u306e\u5f8c\u3001\u8a2d\u5b9a\u6e08\u307f\u30ed\u30ac\u30fc\u3001\u30e9\u30a4\u30d6\u30e9\u30ea\u62e1\u5f35\u3068 user guardian \u3088\u308a\u524d\u306b\u62e1\u5f35\u3092\u4e00\u5ea6\u6e96\u5099\u3057\u3001\u5931\u6557\u306f\u4f5c\u6210\u5143\u3078\u8fd4\u3057\u3001panic \u306f\u305d\u306e\u307e\u307e\u629c\u3051\u308b\u3002classic \u5358\u72ec\u306e\u7cfb\u306f\u6e96\u5099\u3057\u306a\u3044\u3002\u6e96\u5099\u3092\u91cd\u306d\u308b\u3068\u304d\u306f\u5148\u306e\u6e96\u5099\u3092\u5148\u306b\u4fdd\u3061\u3001\u5225\u306e\u62e1\u5f35\u306e\u6e96\u5099\u3092\u6b8b\u3057\u3001\u540c\u3058\u62e1\u5f35\u306e\u6e96\u5099\u306f1\u56de\u306b\u3059\u308b\u3002"
   },
   "typed-extensions": {
     "mbt": [
@@ -5461,40 +5448,40 @@
       "tools/lean/product/TypedLogLevel/Proofs.lean#classic_code_round_trip",
       "tools/lean/product/TypedLogLevel/Proofs.lean#from_classic_code_off_is_none"
     ],
-    "scope": "Typed と Classic のログレベル間で、該当操作の順序、変換またはフィルタ条件を証明する。"
+    "scope": "Typed \u3068 Classic \u306e\u30ed\u30b0\u30ec\u30d9\u30eb\u9593\u3067\u3001\u8a72\u5f53\u64cd\u4f5c\u306e\u9806\u5e8f\u3001\u5909\u63db\u307e\u305f\u306f\u30d5\u30a3\u30eb\u30bf\u6761\u4ef6\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "typed-log-is-enabled-for-classic-level-code": {
     "lean": [
       "tools/lean/product/TypedLogLevel/Proofs.lean#off_disables_all_levels",
       "tools/lean/product/TypedLogLevel/Proofs.lean#trace_enabled_iff_debug_stream"
     ],
-    "scope": "Typed と Classic のログレベル間で、該当操作の順序、変換またはフィルタ条件を証明する。"
+    "scope": "Typed \u3068 Classic \u306e\u30ed\u30b0\u30ec\u30d9\u30eb\u9593\u3067\u3001\u8a72\u5f53\u64cd\u4f5c\u306e\u9806\u5e8f\u3001\u5909\u63db\u307e\u305f\u306f\u30d5\u30a3\u30eb\u30bf\u6761\u4ef6\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "typed-log-keeps-cause": {
     "lean": [
       "tools/lean/product/TypedLogLevel/Proofs.lean#keeps_cause_spec"
     ],
-    "scope": "Typed と Classic のログレベル間で、該当操作の順序、変換またはフィルタ条件を証明する。"
+    "scope": "Typed \u3068 Classic \u306e\u30ed\u30b0\u30ec\u30d9\u30eb\u9593\u3067\u3001\u8a72\u5f53\u64cd\u4f5c\u306e\u9806\u5e8f\u3001\u5909\u63db\u307e\u305f\u306f\u30d5\u30a3\u30eb\u30bf\u6761\u4ef6\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "typed-log-matches-filter": {
     "lean": [
       "tools/lean/product/TypedLogLevel/Proofs.lean#matches_filter_none_accepts_all",
       "tools/lean/product/TypedLogLevel/Proofs.lean#matches_filter_exact"
     ],
-    "scope": "Typed と Classic のログレベル間で、該当操作の順序、変換またはフィルタ条件を証明する。"
+    "scope": "Typed \u3068 Classic \u306e\u30ed\u30b0\u30ec\u30d9\u30eb\u9593\u3067\u3001\u8a72\u5f53\u64cd\u4f5c\u306e\u9806\u5e8f\u3001\u5909\u63db\u307e\u305f\u306f\u30d5\u30a3\u30eb\u30bf\u6761\u4ef6\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "typed-log-rank": {
     "lean": [
       "tools/lean/product/TypedLogLevel/Proofs.lean#rank_strict_order"
     ],
-    "scope": "Typed と Classic のログレベル間で、該当操作の順序、変換またはフィルタ条件を証明する。"
+    "scope": "Typed \u3068 Classic \u306e\u30ed\u30b0\u30ec\u30d9\u30eb\u9593\u3067\u3001\u8a72\u5f53\u64cd\u4f5c\u306e\u9806\u5e8f\u3001\u5909\u63db\u307e\u305f\u306f\u30d5\u30a3\u30eb\u30bf\u6761\u4ef6\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "typed-log-to-classic-code": {
     "lean": [
       "tools/lean/product/TypedLogLevel/Proofs.lean#classic_code_round_trip",
       "tools/lean/product/TypedLogLevel/Proofs.lean#trace_has_no_classic_level"
     ],
-    "scope": "Typed と Classic のログレベル間で、該当操作の順序、変換またはフィルタ条件を証明する。"
+    "scope": "Typed \u3068 Classic \u306e\u30ed\u30b0\u30ec\u30d9\u30eb\u9593\u3067\u3001\u8a72\u5f53\u64cd\u4f5c\u306e\u9806\u5e8f\u3001\u5909\u63db\u307e\u305f\u306f\u30d5\u30a3\u30eb\u30bf\u6761\u4ef6\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "typed-manual-time": {
     "mbt": [
@@ -5505,13 +5492,13 @@
       "crates/actor/testkit-typed/specs/interface/manual_time_contract.qnt#pendingRegistersNothing",
       "crates/actor/testkit-typed/specs/interface/manual_time_contract.qnt#singleFiresOnce"
     ],
-    "scope": "ManualTime の time_passes が待っている開始を届けてから時計を進め、expect_no_message_for が進めた後に届く通知を見つけることを、単発・繰り返しのタイマと actor の中からの進行で照合する。"
+    "scope": "ManualTime \u306e time_passes \u304c\u5f85\u3063\u3066\u3044\u308b\u958b\u59cb\u3092\u5c4a\u3051\u3066\u304b\u3089\u6642\u8a08\u3092\u9032\u3081\u3001expect_no_message_for \u304c\u9032\u3081\u305f\u5f8c\u306b\u5c4a\u304f\u901a\u77e5\u3092\u898b\u3064\u3051\u308b\u3053\u3068\u3092\u3001\u5358\u767a\u30fb\u7e70\u308a\u8fd4\u3057\u306e\u30bf\u30a4\u30de\u3068 actor \u306e\u4e2d\u304b\u3089\u306e\u9032\u884c\u3067\u7167\u5408\u3059\u308b\u3002"
   },
   "typed-next-behavior-step": {
     "lean": [
       "tools/lean/product/TypedBehaviorStep/Proofs.lean#next_step_refines_spec"
     ],
-    "scope": "現在の振る舞いを保つ場合と、置き換え・停止・失敗に進む場合の判定を証明する。"
+    "scope": "\u73fe\u5728\u306e\u632f\u308b\u821e\u3044\u3092\u4fdd\u3064\u5834\u5408\u3068\u3001\u7f6e\u304d\u63db\u3048\u30fb\u505c\u6b62\u30fb\u5931\u6557\u306b\u9032\u3080\u5834\u5408\u306e\u5224\u5b9a\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "typed-partial-receive": {
     "pbt": [
@@ -5520,7 +5507,7 @@
       "crates/actor/testkit-typed/tests/receive_partial_spec.rs#interception_must_not_reconstruct_consumed_or_converted_messages",
       "crates/actor/testkit-typed/tests/receive_partial_spec.rs#a_behavior_test_kit_must_see_the_unhandled_behavior_for_a_message_given_back"
     ],
-    "scope": "On a real ActorSystem, Behaviors::empty and each of receive_partial, try_receive_partial, receive_message_partial and try_receive_message_partial—both directly and wrapped by BehaviorInterceptor::around_receive and ReceiveTarget::apply (including built-in supervisors)—publish an UnhandledMessage carrying the very non-Clone message they gave back, and publish nothing for a message they handle. Through BehaviorTestKit, each of the five turns a message it gave back from Behavior::interpret_message into the unhandled behavior via PartialReceive::into_behavior."
+    "scope": "On a real ActorSystem, Behaviors::empty and each of receive_partial, try_receive_partial, receive_message_partial and try_receive_message_partial\u2014both directly and wrapped by BehaviorInterceptor::around_receive and ReceiveTarget::apply (including built-in supervisors)\u2014publish an UnhandledMessage carrying the very non-Clone message they gave back, and publish nothing for a message they handle. Through BehaviorTestKit, each of the five turns a message it gave back from Behavior::interpret_message into the unhandled behavior via PartialReceive::into_behavior."
   },
   "typed-pipe-to-self": {
     "mbt": [
@@ -5557,7 +5544,7 @@
       "tools/lean/product/TypedProps/Proofs.lean#empty_all_dispatchers_nil",
       "tools/lean/product/TypedProps/Proofs.lean#first_dispatcher_matches_head_of_all_dispatchers"
     ],
-    "scope": "列から得た dispatcher 一覧の先頭が、先頭検索で得た dispatcher と一致する。"
+    "scope": "\u5217\u304b\u3089\u5f97\u305f dispatcher \u4e00\u89a7\u306e\u5148\u982d\u304c\u3001\u5148\u982d\u691c\u7d22\u3067\u5f97\u305f dispatcher \u3068\u4e00\u81f4\u3059\u308b\u3002"
   },
   "typed-props-all-mailboxes": {
     "mbt": [
@@ -5573,14 +5560,14 @@
     "lean": [
       "tools/lean/product/TypedProps/Proofs.lean#rust_count_of_empty"
     ],
-    "scope": "入力の種類列が空なら個数をゼロとする。"
+    "scope": "\u5165\u529b\u306e\u7a2e\u985e\u5217\u304c\u7a7a\u306a\u3089\u500b\u6570\u3092\u30bc\u30ed\u3068\u3059\u308b\u3002"
   },
   "typed-props-dispatcher-code": {
     "lean": [
       "tools/lean/product/TypedProps/Proofs.lean#rust_resolve_dispatcher_code_matches_model",
       "tools/lean/product/TypedProps/Proofs.lean#rust_resolve_dispatcher_code_skips_mailbox_head"
     ],
-    "scope": "空や mailbox を含むコード列を読み、最初の dispatcher に対応するコードを返す。"
+    "scope": "\u7a7a\u3084 mailbox \u3092\u542b\u3080\u30b3\u30fc\u30c9\u5217\u3092\u8aad\u307f\u3001\u6700\u521d\u306e dispatcher \u306b\u5bfe\u5fdc\u3059\u308b\u30b3\u30fc\u30c9\u3092\u8fd4\u3059\u3002"
   },
   "typed-props-drop-dispatchers": {
     "lean": [
@@ -5588,13 +5575,13 @@
       "tools/lean/product/TypedProps/Proofs.lean#without_dispatchers_resolves_to_default",
       "tools/lean/product/TypedProps/Proofs.lean#without_dispatchers_preserves_mailboxes"
     ],
-    "scope": "dispatcher をすべて外した後は既定の dispatcher に戻り、mailbox を保つ。"
+    "scope": "dispatcher \u3092\u3059\u3079\u3066\u5916\u3057\u305f\u5f8c\u306f\u65e2\u5b9a\u306e dispatcher \u306b\u623b\u308a\u3001mailbox \u3092\u4fdd\u3064\u3002"
   },
   "typed-props-drop-mailboxes": {
     "lean": [
       "tools/lean/product/TypedProps/Proofs.lean#only_dispatchers_preserves_resolution"
     ],
-    "scope": "dispatcher だけを残しても dispatcher の解決結果を保つ。"
+    "scope": "dispatcher \u3060\u3051\u3092\u6b8b\u3057\u3066\u3082 dispatcher \u306e\u89e3\u6c7a\u7d50\u679c\u3092\u4fdd\u3064\u3002"
   },
   "typed-props-head-dispatcher": {
     "lean": [
@@ -5602,21 +5589,21 @@
       "tools/lean/product/TypedProps/Proofs.lean#prepend_dispatcher_overrides_previous",
       "tools/lean/product/TypedProps/Proofs.lean#empty_resolves_to_default"
     ],
-    "scope": "追加した dispatcher を探索の先頭に置き、先に見つかる設定を選ぶ。空の列では既定値を使う。"
+    "scope": "\u8ffd\u52a0\u3057\u305f dispatcher \u3092\u63a2\u7d22\u306e\u5148\u982d\u306b\u7f6e\u304d\u3001\u5148\u306b\u898b\u3064\u304b\u308b\u8a2d\u5b9a\u3092\u9078\u3076\u3002\u7a7a\u306e\u5217\u3067\u306f\u65e2\u5b9a\u5024\u3092\u4f7f\u3046\u3002"
   },
   "typed-props-head-mailbox": {
     "lean": [
       "tools/lean/product/TypedProps/Proofs.lean#prepend_mailbox_first_wins",
       "tools/lean/product/TypedProps/Proofs.lean#prepend_mailbox_preserves_resolved_dispatcher"
     ],
-    "scope": "追加した mailbox が先に見つかり、既存の dispatcher の選択を保つ。"
+    "scope": "\u8ffd\u52a0\u3057\u305f mailbox \u304c\u5148\u306b\u898b\u3064\u304b\u308a\u3001\u65e2\u5b58\u306e dispatcher \u306e\u9078\u629e\u3092\u4fdd\u3064\u3002"
   },
   "typed-props-scan-index": {
     "lean": [
       "tools/lean/product/TypedProps/Proofs.lean#rust_first_index_of_empty",
       "tools/lean/product/TypedProps/Proofs.lean#rust_first_index_of_head_match"
     ],
-    "scope": "空の列では該当位置がなく、先頭が指定した種類なら位置ゼロを返す。"
+    "scope": "\u7a7a\u306e\u5217\u3067\u306f\u8a72\u5f53\u4f4d\u7f6e\u304c\u306a\u304f\u3001\u5148\u982d\u304c\u6307\u5b9a\u3057\u305f\u7a2e\u985e\u306a\u3089\u4f4d\u7f6e\u30bc\u30ed\u3092\u8fd4\u3059\u3002"
   },
   "typed-pubsub-topic": {
     "mbt": [
@@ -5649,11 +5636,11 @@
       "crates/actor/typed/specs/interface/typed_receive_timeout_contract.qnt#staleTimeout",
       "crates/actor/typed/specs/interface/typed_receive_timeout_contract.qnt#invariant"
     ],
-    "scope": "typed の受信タイムアウトの設定と解除が通知を保持・破棄し、ReceiveTimeout を受けたときに保持している通知を渡すこと、期限と受信の競合で解除・設定し直し・停止が先に並んだときの受け渡しを照合する。"
+    "scope": "typed \u306e\u53d7\u4fe1\u30bf\u30a4\u30e0\u30a2\u30a6\u30c8\u306e\u8a2d\u5b9a\u3068\u89e3\u9664\u304c\u901a\u77e5\u3092\u4fdd\u6301\u30fb\u7834\u68c4\u3057\u3001ReceiveTimeout \u3092\u53d7\u3051\u305f\u3068\u304d\u306b\u4fdd\u6301\u3057\u3066\u3044\u308b\u901a\u77e5\u3092\u6e21\u3059\u3053\u3068\u3001\u671f\u9650\u3068\u53d7\u4fe1\u306e\u7af6\u5408\u3067\u89e3\u9664\u30fb\u8a2d\u5b9a\u3057\u76f4\u3057\u30fb\u505c\u6b62\u304c\u5148\u306b\u4e26\u3093\u3060\u3068\u304d\u306e\u53d7\u3051\u6e21\u3057\u3092\u7167\u5408\u3059\u308b\u3002"
   },
   "typed-receive-timeout-effect-test-harness": {
     "exclude": "test-harness",
-    "reason": "BehaviorTestKit が記録する受信タイムアウトの Effect とその値。記録の経路は behavior_test_kit_receive_timeout_test で確かめ、実際の系の振る舞いは typed-receive-timeout が照合する。"
+    "reason": "BehaviorTestKit \u304c\u8a18\u9332\u3059\u308b\u53d7\u4fe1\u30bf\u30a4\u30e0\u30a2\u30a6\u30c8\u306e Effect \u3068\u305d\u306e\u5024\u3002\u8a18\u9332\u306e\u7d4c\u8def\u306f behavior_test_kit_receive_timeout_test \u3067\u78ba\u304b\u3081\u3001\u5b9f\u969b\u306e\u7cfb\u306e\u632f\u308b\u821e\u3044\u306f typed-receive-timeout \u304c\u7167\u5408\u3059\u308b\u3002"
   },
   "typed-receptionist": {
     "mbt": [
@@ -5667,7 +5654,7 @@
       "crates/actor/typed/specs/interface/local_receptionist_contract.qnt#terminate",
       "crates/actor/typed/specs/interface/local_receptionist_contract.qnt#invariant"
     ],
-    "scope": "実際の系で receptionist を拡張として起動し、登録・解除・検索・購読・登録者の終了の後の一覧、購読者への通知、応答を Quint のトレースと毎段照合する。"
+    "scope": "\u5b9f\u969b\u306e\u7cfb\u3067 receptionist \u3092\u62e1\u5f35\u3068\u3057\u3066\u8d77\u52d5\u3057\u3001\u767b\u9332\u30fb\u89e3\u9664\u30fb\u691c\u7d22\u30fb\u8cfc\u8aad\u30fb\u767b\u9332\u8005\u306e\u7d42\u4e86\u306e\u5f8c\u306e\u4e00\u89a7\u3001\u8cfc\u8aad\u8005\u3078\u306e\u901a\u77e5\u3001\u5fdc\u7b54\u3092 Quint \u306e\u30c8\u30ec\u30fc\u30b9\u3068\u6bce\u6bb5\u7167\u5408\u3059\u308b\u3002"
   },
   "typed-receptionist-membership": {
     "lean": [
@@ -5685,7 +5672,7 @@
       "tools/lean/product/TypedReceptionist/Proofs.lean#other_commands_add_no_watch",
       "tools/lean/product/TypedReceptionist/Proofs.lean#the_last_service_ends_the_service_watch"
     ],
-    "scope": "1 つのキーと actor の組の登録・購読の有無が、登録・解除・購読・役ごとの終了でどう変わり、いつ購読者に知らせるかを証明する。全キーの役を merge で畳んだ結果から、Register・Subscribe が役ごとの watch を張るか、最後のサービスの解除が watch を外すかを決める判定も証明する（キーの走査は Registry の側で、証明の対象外）。"
+    "scope": "1 \u3064\u306e\u30ad\u30fc\u3068 actor \u306e\u7d44\u306e\u767b\u9332\u30fb\u8cfc\u8aad\u306e\u6709\u7121\u304c\u3001\u767b\u9332\u30fb\u89e3\u9664\u30fb\u8cfc\u8aad\u30fb\u5f79\u3054\u3068\u306e\u7d42\u4e86\u3067\u3069\u3046\u5909\u308f\u308a\u3001\u3044\u3064\u8cfc\u8aad\u8005\u306b\u77e5\u3089\u305b\u308b\u304b\u3092\u8a3c\u660e\u3059\u308b\u3002\u5168\u30ad\u30fc\u306e\u5f79\u3092 merge \u3067\u7573\u3093\u3060\u7d50\u679c\u304b\u3089\u3001Register\u30fbSubscribe \u304c\u5f79\u3054\u3068\u306e watch \u3092\u5f35\u308b\u304b\u3001\u6700\u5f8c\u306e\u30b5\u30fc\u30d3\u30b9\u306e\u89e3\u9664\u304c watch \u3092\u5916\u3059\u304b\u3092\u6c7a\u3081\u308b\u5224\u5b9a\u3082\u8a3c\u660e\u3059\u308b\uff08\u30ad\u30fc\u306e\u8d70\u67fb\u306f Registry \u306e\u5074\u3067\u3001\u8a3c\u660e\u306e\u5bfe\u8c61\u5916\uff09\u3002"
   },
   "typed-spawn-props": {
     "mbt": [
@@ -5696,15 +5683,15 @@
       "crates/actor/typed/specs/interface/typed_props_spawn_contract.qnt#spawnAnonymous",
       "crates/actor/typed/specs/interface/typed_props_spawn_contract.qnt#effectsPreserveProps"
     ],
-    "scope": "名前付きと匿名の子を起動したとき、指定した Props が起動効果に残り、子の件数が増える。"
+    "scope": "\u540d\u524d\u4ed8\u304d\u3068\u533f\u540d\u306e\u5b50\u3092\u8d77\u52d5\u3057\u305f\u3068\u304d\u3001\u6307\u5b9a\u3057\u305f Props \u304c\u8d77\u52d5\u52b9\u679c\u306b\u6b8b\u308a\u3001\u5b50\u306e\u4ef6\u6570\u304c\u5897\u3048\u308b\u3002"
   },
   "typed-spawn-props-test-harness": {
     "exclude": "test-harness",
-    "reason": "ActorTestKit の guardian に props つきの spawn を頼む試験キットの入口。DispatcherSelector と MailboxSelector の選択は dispatcher_selector_spec・mailbox_selector_spec などが実際のスレッド名と mailbox の振る舞いで確かめ、spawn に失敗したときの Spawn failed のログと停止した actor は dispatcher_selector_spec で確かめる。"
+    "reason": "ActorTestKit \u306e guardian \u306b props \u3064\u304d\u306e spawn \u3092\u983c\u3080\u8a66\u9a13\u30ad\u30c3\u30c8\u306e\u5165\u53e3\u3002DispatcherSelector \u3068 MailboxSelector \u306e\u9078\u629e\u306f dispatcher_selector_spec\u30fbmailbox_selector_spec \u306a\u3069\u304c\u5b9f\u969b\u306e\u30b9\u30ec\u30c3\u30c9\u540d\u3068 mailbox \u306e\u632f\u308b\u821e\u3044\u3067\u78ba\u304b\u3081\u3001spawn \u306b\u5931\u6557\u3057\u305f\u3068\u304d\u306e Spawn failed \u306e\u30ed\u30b0\u3068\u505c\u6b62\u3057\u305f actor \u306f dispatcher_selector_spec \u3067\u78ba\u304b\u3081\u308b\u3002"
   },
   "typed-spawn-test-constructor": {
     "exclude": "test-harness",
-    "reason": "試験で比較に使う期待効果を指定した Props で組み立てる。実行から採取する効果と Props の参照はモデルと再生で照合する。"
+    "reason": "\u8a66\u9a13\u3067\u6bd4\u8f03\u306b\u4f7f\u3046\u671f\u5f85\u52b9\u679c\u3092\u6307\u5b9a\u3057\u305f Props \u3067\u7d44\u307f\u7acb\u3066\u308b\u3002\u5b9f\u884c\u304b\u3089\u63a1\u53d6\u3059\u308b\u52b9\u679c\u3068 Props \u306e\u53c2\u7167\u306f\u30e2\u30c7\u30eb\u3068\u518d\u751f\u3067\u7167\u5408\u3059\u308b\u3002"
   },
   "typed-stub-system-lifecycle": {
     "quint": [
@@ -5713,7 +5700,7 @@
       "crates/actor/typed/specs/interface/actor_context_system_stub_contract.qnt#closeSystem",
       "crates/actor/typed/specs/interface/actor_context_system_stub_contract.qnt#invariant"
     ],
-    "scope": "スタブ系のローカルアドレスを作り、終了要求と close 後もアドレスを保つ。"
+    "scope": "\u30b9\u30bf\u30d6\u7cfb\u306e\u30ed\u30fc\u30ab\u30eb\u30a2\u30c9\u30ec\u30b9\u3092\u4f5c\u308a\u3001\u7d42\u4e86\u8981\u6c42\u3068 close \u5f8c\u3082\u30a2\u30c9\u30ec\u30b9\u3092\u4fdd\u3064\u3002"
   },
   "typed-supervision": {
     "lean": [
@@ -5736,7 +5723,7 @@
       "crates/actor/typed/specs/interface/typed_supervision_contract.qnt#unownedSupervisorSignalsReachBehavior",
       "crates/actor/typed/specs/interface/typed_supervision_contract.qnt#invariant"
     ],
-    "scope": "Typed の監督（Behaviors.supervise と onFailure の連ね書き）が、起動と稼働中の失敗、型の違うメッセージの失敗、再起動中の stash のあふれで捨てた入力の Dropped、持ち主のいない監督の signal をどう扱うかを、監督の再生と起動の上限の定理で照合する。"
+    "scope": "Typed \u306e\u76e3\u7763\uff08Behaviors.supervise \u3068 onFailure \u306e\u9023\u306d\u66f8\u304d\uff09\u304c\u3001\u8d77\u52d5\u3068\u7a3c\u50cd\u4e2d\u306e\u5931\u6557\u3001\u578b\u306e\u9055\u3046\u30e1\u30c3\u30bb\u30fc\u30b8\u306e\u5931\u6557\u3001\u518d\u8d77\u52d5\u4e2d\u306e stash \u306e\u3042\u3075\u308c\u3067\u6368\u3066\u305f\u5165\u529b\u306e Dropped\u3001\u6301\u3061\u4e3b\u306e\u3044\u306a\u3044\u76e3\u7763\u306e signal \u3092\u3069\u3046\u6271\u3046\u304b\u3092\u3001\u76e3\u7763\u306e\u518d\u751f\u3068\u8d77\u52d5\u306e\u4e0a\u9650\u306e\u5b9a\u7406\u3067\u7167\u5408\u3059\u308b\u3002"
   },
   "typed-system-actor-supervision": {
     "mbt": [
@@ -5745,11 +5732,11 @@
     "quint": [
       "crates/actor/typed/specs/interface/system_actor_supervision_contract.qnt#invariant"
     ],
-    "scope": "system_actor_of で生成した actor の失敗後に、PostStop、終了、停止監督のエラーログ1件、未処理と終了後のメッセージの dead letters を照合する。監督を付けない変異は失敗の段で退ける。"
+    "scope": "system_actor_of \u3067\u751f\u6210\u3057\u305f actor \u306e\u5931\u6557\u5f8c\u306b\u3001PostStop\u3001\u7d42\u4e86\u3001\u505c\u6b62\u76e3\u7763\u306e\u30a8\u30e9\u30fc\u30ed\u30b01\u4ef6\u3001\u672a\u51e6\u7406\u3068\u7d42\u4e86\u5f8c\u306e\u30e1\u30c3\u30bb\u30fc\u30b8\u306e dead letters \u3092\u7167\u5408\u3059\u308b\u3002\u76e3\u7763\u3092\u4ed8\u3051\u306a\u3044\u5909\u7570\u306f\u5931\u6557\u306e\u6bb5\u3067\u9000\u3051\u308b\u3002"
   },
   "typed-system-test-harness": {
     "exclude": "test-harness",
-    "reason": "BehaviorTestKit の内部コンテキスト参照と ActorSystemStub 専用の補助情報。コンテキストから見たアドレスと終了状態はモデルの対応行に記録する。"
+    "reason": "BehaviorTestKit \u306e\u5185\u90e8\u30b3\u30f3\u30c6\u30ad\u30b9\u30c8\u53c2\u7167\u3068 ActorSystemStub \u5c02\u7528\u306e\u88dc\u52a9\u60c5\u5831\u3002\u30b3\u30f3\u30c6\u30ad\u30b9\u30c8\u304b\u3089\u898b\u305f\u30a2\u30c9\u30ec\u30b9\u3068\u7d42\u4e86\u72b6\u614b\u306f\u30e2\u30c7\u30eb\u306e\u5bfe\u5fdc\u884c\u306b\u8a18\u9332\u3059\u308b\u3002"
   },
   "typed-system-view": {
     "quint": [
@@ -5757,7 +5744,7 @@
       "crates/actor/typed/specs/interface/actor_context_system_stub_contract.qnt#spawnChildAndReadSystem",
       "crates/actor/typed/specs/interface/actor_context_system_stub_contract.qnt#invariant"
     ],
-    "scope": "親と子のコンテキストから系のアドレスと終了状態を読み、終了が始まっても系のアドレスを保つ。"
+    "scope": "\u89aa\u3068\u5b50\u306e\u30b3\u30f3\u30c6\u30ad\u30b9\u30c8\u304b\u3089\u7cfb\u306e\u30a2\u30c9\u30ec\u30b9\u3068\u7d42\u4e86\u72b6\u614b\u3092\u8aad\u307f\u3001\u7d42\u4e86\u304c\u59cb\u307e\u3063\u3066\u3082\u7cfb\u306e\u30a2\u30c9\u30ec\u30b9\u3092\u4fdd\u3064\u3002"
   },
   "typed-transform-messages": {
     "mbt": [
@@ -5766,7 +5753,7 @@
     "quint": [
       "crates/actor/typed/specs/interface/typed_behavior_interceptor_contract.qnt#invariant"
     ],
-    "scope": "入力の型による変換と bypass、重複 interceptor の除去を照合する。"
+    "scope": "\u5165\u529b\u306e\u578b\u306b\u3088\u308b\u5909\u63db\u3068 bypass\u3001\u91cd\u8907 interceptor \u306e\u9664\u53bb\u3092\u7167\u5408\u3059\u308b\u3002"
   },
   "typed-unhandled-payload": {
     "quint": [
@@ -5789,7 +5776,7 @@
       "crates/actor/testkit-typed/specs/interface/watch_with_failure_text_contract.qnt#noEnvelope",
       "crates/actor/testkit-typed/specs/interface/watch_with_failure_text_contract.qnt#fromIsRegistered"
     ],
-    "scope": "別の終了メッセージで二度登録したとき、利用者のメッセージの型名または Debug 表現を失敗文に出す。"
+    "scope": "\u5225\u306e\u7d42\u4e86\u30e1\u30c3\u30bb\u30fc\u30b8\u3067\u4e8c\u5ea6\u767b\u9332\u3057\u305f\u3068\u304d\u3001\u5229\u7528\u8005\u306e\u30e1\u30c3\u30bb\u30fc\u30b8\u306e\u578b\u540d\u307e\u305f\u306f Debug \u8868\u73fe\u3092\u5931\u6557\u6587\u306b\u51fa\u3059\u3002"
   },
   "unbounded-queue": {
     "mbt": [
@@ -5803,7 +5790,7 @@
       "tools/lean/product/UtcTimeOfDay/Proofs.lean#from_epoch_millis_refines",
       "tools/lean/product/UtcTimeOfDay/Proofs.lean#from_epoch_millis_neg_bounds"
     ],
-    "scope": "負の epoch millis を含め、日内時刻への分解と値域を証明する。"
+    "scope": "\u8ca0\u306e epoch millis \u3092\u542b\u3081\u3001\u65e5\u5185\u6642\u523b\u3078\u306e\u5206\u89e3\u3068\u5024\u57df\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
   "waiting-run": {
     "lean": [

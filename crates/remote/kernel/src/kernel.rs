@@ -16,7 +16,7 @@
 
 //! Remote kernel modules: artery utilities, framing, envelope, control, control junction,
 //! queue distribution, handshake, quarantine, compression, connection, failure detector,
-//! instruments, reliable delivery.
+//! instruments.
 
 pub mod artery;
 pub mod association;
@@ -35,7 +35,6 @@ pub mod instrument;
 pub mod large_message;
 pub mod quarantine;
 pub mod queue_distribution;
-pub mod reliable_delivery;
 pub mod remote_watcher;
 pub mod serialization;
 pub mod shutdown;

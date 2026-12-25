@@ -968,13 +968,6 @@ pub const fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQu
 pub const fn fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope::from_elements(patterns: Vec<SelectionPathElement>) -> Self	remote-control-junction
 pub const fn fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope::new(enclosed_message: Vec<u8>, serializer_id: i32, patterns: Vec<SelectionPathElement>) -> Self	remote-control-junction
 pub const fn fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::pattern_type_number(&self) -> i32	remote-control-junction
-pub const fn fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::AckedSendBuffer::new(capacity: usize) -> Self	remote-reliable-delivery
-pub const fn fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::DeliveryAck::cumulative(cumulative_ack: u64) -> Self	remote-reliable-delivery
-pub const fn fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliverySend::system(message_id: u64) -> Self	remote-reliable-delivery
-pub const fn fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliverySend::user(message_id: u64) -> Self	remote-reliable-delivery
-pub const fn fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliverySend::with_seq(mut self, seq: u64) -> Self	remote-reliable-delivery
-pub const fn fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliverySend::without_seq(mut self) -> Self	remote-reliable-delivery
-pub const fn fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig::new(resend_buffer_capacity: usize, sys_resend_limit: usize) -> Self	remote-reliable-delivery
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::address(&self) -> &Address	stored-value
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::uid(&self) -> u64	stored-value
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::new(failure_detector: FailureDetectorRegistry<Address, F, D>) -> Self	remote-subscriptions
@@ -2206,10 +2199,6 @@ pub enum fraktor_remote_kernel::kernel::quarantine::association::QuarantineSendO
 pub enum fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundEnvelopeOrigin	data-value
 pub enum fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundPacketKind	data-value
 pub enum fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement	remote-control-junction
-pub enum fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect	remote-reliable-delivery
-pub enum fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent	remote-reliable-delivery
-pub enum fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryPhase	remote-reliable-delivery
-pub enum fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::HopelessAssociationError	remote-reliable-delivery
 pub enum fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent	remote-death-watch-replies
 pub enum fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect	death-watch-heartbeat
 pub enum fraktor_remote_kernel::kernel::shutdown::OutboundStreamState	remote-idle-shutdown
@@ -5425,12 +5414,6 @@ pub fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDis
 pub fn fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope::encode_protobuf(&self) -> Vec<u8>	remote-control-junction
 pub fn fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope::patterns(&self) -> &[SelectionPathElement]	remote-control-junction
 pub fn fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::matcher(&self) -> Option<&str>	remote-control-junction
-pub fn fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::AckedSendBuffer::acknowledge(&mut self, ack: &DeliveryAck) -> Result<(), Box<HopelessAssociationError>>	remote-reliable-delivery
-pub fn fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::AckedSendBuffer::buffer(&mut self, msg: DeliverySend) -> Result<(), Box<HopelessAssociationError>>	remote-reliable-delivery
-pub fn fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::AckedSendBuffer::clear(&mut self)	remote-reliable-delivery
-pub fn fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::AckedSendBuffer::is_empty(&self) -> bool	remote-reliable-delivery
-pub fn fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::handle(&mut self, event: DeliveryEvent) -> Result<Vec<DeliveryEffect>, Box<HopelessAssociationError>>	remote-reliable-delivery
-pub fn fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::new(initial_uid: Option<i32>, refuse_uid: Option<i32>, config: SupervisorConfig) -> Result<(Self, Vec<DeliveryEffect>), Box<HopelessAssociationError>>	remote-reliable-delivery
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::new(address: Address, path: impl Into<String>, uid: u64) -> Self	data-value
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::path(&self) -> &str	stored-value
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::handle_unknown_host(&mut self, address: &Address) -> Vec<DeathWatchEvent>	remote-death-watch
@@ -8574,72 +8557,6 @@ pub fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::Inbound
 pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::ChildName(String)	remote-control-junction
 pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::ChildPattern(String)	remote-control-junction
 pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::Parent	remote-control-junction
-pub fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::AckedSendBuffer::capacity: usize	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::AckedSendBuffer::max_seq: Option<u64>	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::AckedSendBuffer::nacked: Vec<DeliverySend>	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::AckedSendBuffer::non_acked: Vec<DeliverySend>	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::DeliveryAck::cumulative_ack: u64	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::DeliveryAck::nacks: Vec<u64>	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::CancelTooLongIdle	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::CreateWriter(u64, bool)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::ForwardFlushAndStop(u64)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::ForwardResumeReading(u64)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::ForwardStopReading(u64, u64)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::ForwardToWriter(u64, DeliverySend)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::NotifyParentGotIncarnation(i32)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::NotifyParentStoppedReading	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::ReplyIdle	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::ReplyStoppedReading(u64)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::ScheduleSysMsgRedelivery(u64)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::ScheduleTooLongIdle(u64)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::ScheduleUngate(u64)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::SelfStop	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::SendToDeadLetters(DeliverySend)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::StopWriter(u64)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::AckFromReader(i32, DeliveryAck)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::AttemptSysMsgRedelivery	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::FlushAndStop	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::GotIncarnation(i32)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::IsIdle	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::PostStop	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::Reconnect	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::ResumeReading	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::Send(DeliverySend)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::StopReading(u64)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::TooLongIdle	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::Ungate(u64)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::UntaggedAck(DeliveryAck)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::WriterFailed(u64)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::WriterTerminated	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryPhase::Active	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryPhase::FlushWait	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryPhase::Gated { writer_terminated: bool, early_ungate_requested: bool }	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryPhase::Idle	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryPhase::Stopped	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliverySend::is_system: bool	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliverySend::message_id: u64	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliverySend::seq: Option<u64>	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::HopelessAssociationError::DeliveryTimeout	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::HopelessAssociationError::NonMonotonicSeq(u64, Option<u64>)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::HopelessAssociationError::QuarantinedIncarnation(i32)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::HopelessAssociationError::ResendBufferCapacityReached(usize)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::HopelessAssociationError::ResendUnfulfillable	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::HopelessAssociationError::TooLongIdle	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::bailout_at_ms: Option<u64>	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::has_handle: bool	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::max_silence_scheduled: bool	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::phase: DeliveryPhase	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::resend_buffer: AckedSendBuffer	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::seq_counter: u64	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::uid: Option<i32>	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::uid_confirmed: bool	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::writer_id: u64	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig::initial_sys_msg_delivery_timeout_ms: u64	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig::quarantine_silent_system_timeout_ms: u64	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig::resend_buffer_capacity: usize	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig::retry_gate_closed_for_ms: u64	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig::sys_resend_limit: usize	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig::sys_resend_timeout_ms: u64	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::ActorIdentity { correlation_id: String, actor_ref: Option<RemoteActorRefId> }	remote-death-watch-replies
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::DetectedUnreachable { address: Address }	remote-death-watch
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::Quarantine { address: Address, uid: u64 }	remote-death-watch
@@ -9502,9 +9419,6 @@ pub mod fraktor_remote_kernel::kernel::quarantine	data-value
 pub mod fraktor_remote_kernel::kernel::quarantine::association	namespace
 pub mod fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check	namespace
 pub mod fraktor_remote_kernel::kernel::queue_distribution	namespace
-pub mod fraktor_remote_kernel::kernel::reliable_delivery	remote-reliable-delivery
-pub mod fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery	namespace
-pub mod fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor	namespace
 pub mod fraktor_remote_kernel::kernel::remote_watcher	namespace
 pub mod fraktor_remote_kernel::kernel::serialization	data-value
 pub mod fraktor_remote_kernel::kernel::serialization::artery	data-value
@@ -10315,11 +10229,6 @@ pub struct fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::
 pub struct fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::QuarantineOriginPolicy	data-value
 pub struct fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor	remote-control-junction
 pub struct fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope	remote-control-junction
-pub struct fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::AckedSendBuffer	remote-reliable-delivery
-pub struct fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::DeliveryAck	remote-reliable-delivery
-pub struct fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliverySend	remote-reliable-delivery
-pub struct fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor	remote-reliable-delivery
-pub struct fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig	remote-reliable-delivery
 pub struct fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId	data-value
 pub struct fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch<F, D>	remote-death-watch
 pub struct fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher<F, D>	remote-watcher-runtime
