@@ -731,11 +731,22 @@ fn direct_run_rejects_each_broken_protocol() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn direct_run_refusal_matches_quint_spec() {
   for run in ["refusedAfterCloseTest", "refusedTwiceTest", "closedLateTest", "closedBoxTest"] {
-    if let Err(error) = run_test(Replay::default(), refusal_directed(run)) {
+    let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(refusal_directed(run)), Replay::default())
+    } else {
+      run_test(Replay::default(), refusal_directed(run))
+    };
+    if let Err(error) = replay_result {
       panic!("{run}: {error:#}");
     }
   }
-  if let Err(error) = run_test(Replay::default(), refusal_random("replayStep", 50, 40)) {
+  let config = refusal_random("replayStep", 50, 40);
+  let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, Replay::default())
+  } else {
+    run_test(Replay::default(), config)
+  };
+  if let Err(error) = replay_result {
     panic!("replayStep: {error:#}");
   }
 }
@@ -755,7 +766,13 @@ const REFUSAL_CONTROLS: [(&str, &str, Differs); 6] = [
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn direct_run_refusal_rejects_each_broken_protocol() {
   assert_all_rejected(REFUSAL_CONTROLS.map(|(run, step, differs)| {
-    rejected_as_named(run, Replay::default(), Some(step), differs, |replay| run_test(replay, refusal_directed(run)))
+    rejected_as_named(run, Replay::default(), Some(step), differs, |replay| {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(refusal_directed(run)), replay)
+      } else {
+        run_test(replay, refusal_directed(run))
+      }
+    })
   }));
 }
 
@@ -763,11 +780,22 @@ fn direct_run_refusal_rejects_each_broken_protocol() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn direct_run_turn_matches_quint_spec() {
   for run in ["stopsInSecondRunTest", "secondMessageTest", "shutWithABoxTest"] {
-    if let Err(error) = run_test(Replay::default(), turn_directed(run)) {
+    let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(turn_directed(run)), Replay::default())
+    } else {
+      run_test(Replay::default(), turn_directed(run))
+    };
+    if let Err(error) = replay_result {
       panic!("{run}: {error:#}");
     }
   }
-  if let Err(error) = run_test(Replay::default(), turn_random("replayStep", 50, 40)) {
+  let config = turn_random("replayStep", 50, 40);
+  let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, Replay::default())
+  } else {
+    run_test(Replay::default(), config)
+  };
+  if let Err(error) = replay_result {
     panic!("replayStep: {error:#}");
   }
 }
@@ -783,6 +811,12 @@ const TURN_CONTROLS: [(&str, &str, Differs); 2] = [
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn direct_run_turn_rejects_each_broken_protocol() {
   assert_all_rejected(TURN_CONTROLS.map(|(run, step, differs)| {
-    rejected_as_named(run, Replay::default(), Some(step), differs, |replay| run_test(replay, turn_directed(run)))
+    rejected_as_named(run, Replay::default(), Some(step), differs, |replay| {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(turn_directed(run)), replay)
+      } else {
+        run_test(replay, turn_directed(run))
+      }
+    })
   }));
 }
