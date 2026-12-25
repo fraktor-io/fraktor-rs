@@ -371,16 +371,14 @@ fn replay<F: Family>(init: &str) -> Walks {
     max_steps: Some(STEPS),
     seed: SEED.to_owned(),
   };
-  let outcome = {
-    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-      ItfRunner::replay_config(
-        env!("CARGO_MANIFEST_DIR"),
-        &(Config { test_name: format!("child_end_signal {init}"), gen_config }),
-        recorder,
-      )
-    } else {
-      run_test(recorder, Config { test_name: format!("child_end_signal {init}"), gen_config })
-    }
+  let outcome = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(
+      env!("CARGO_MANIFEST_DIR"),
+      &(Config { test_name: format!("child_end_signal {init}"), gen_config }),
+      recorder,
+    )
+  } else {
+    run_test(recorder, Config { test_name: format!("child_end_signal {init}"), gen_config })
   };
   walks.finish(outcome)
 }

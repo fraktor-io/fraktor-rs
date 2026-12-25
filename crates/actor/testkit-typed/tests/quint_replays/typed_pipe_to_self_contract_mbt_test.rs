@@ -422,41 +422,39 @@ impl State<ContractDriver> for Observed {
 
 fn replay(init: &str) -> Walks {
   let (recorder, walks) = Recorder::over(ContractDriver::new());
-  let outcome = {
-    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-      ItfRunner::replay_config(
-        env!("CARGO_MANIFEST_DIR"),
-        &(Config {
-          test_name: format!("typed_pipe_to_self_contract {init}"),
-          gen_config: RunConfig {
-            spec: SPEC.to_string(),
-            main: None,
-            init: Some(init.to_owned()),
-            step: None,
-            max_samples: Some(SAMPLES),
-            max_steps: Some(STEPS),
-            seed: SEED.to_owned(),
-          },
-        }),
-        recorder,
-      )
-    } else {
-      run_test(
-        recorder,
-        Config {
-          test_name: format!("typed_pipe_to_self_contract {init}"),
-          gen_config: RunConfig {
-            spec: SPEC.to_string(),
-            main: None,
-            init: Some(init.to_owned()),
-            step: None,
-            max_samples: Some(SAMPLES),
-            max_steps: Some(STEPS),
-            seed: SEED.to_owned(),
-          },
+  let outcome = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(
+      env!("CARGO_MANIFEST_DIR"),
+      &(Config {
+        test_name: format!("typed_pipe_to_self_contract {init}"),
+        gen_config: RunConfig {
+          spec: SPEC.to_string(),
+          main: None,
+          init: Some(init.to_owned()),
+          step: None,
+          max_samples: Some(SAMPLES),
+          max_steps: Some(STEPS),
+          seed: SEED.to_owned(),
         },
-      )
-    }
+      }),
+      recorder,
+    )
+  } else {
+    run_test(
+      recorder,
+      Config {
+        test_name: format!("typed_pipe_to_self_contract {init}"),
+        gen_config: RunConfig {
+          spec: SPEC.to_string(),
+          main: None,
+          init: Some(init.to_owned()),
+          step: None,
+          max_samples: Some(SAMPLES),
+          max_steps: Some(STEPS),
+          seed: SEED.to_owned(),
+        },
+      },
+    )
   };
   walks.finish(outcome)
 }

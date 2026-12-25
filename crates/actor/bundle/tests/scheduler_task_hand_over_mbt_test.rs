@@ -267,12 +267,10 @@ fn default_task_executor_hand_over_rejects_inline_mutant() {
       seed: SEED.to_owned(),
     },
   };
-  let err = {
-    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, HandOverDriver::new())
-    } else {
-      run_test(HandOverDriver::new(), config)
-    }
+  let err = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, HandOverDriver::new())
+  } else {
+    run_test(HandOverDriver::new(), config)
   }
   .expect_err("real system must reject runsInline mutant");
   let msg = format!("{err:#}");

@@ -676,17 +676,22 @@ fn replay(init: &str, samples: usize) -> Walks {
       seed,
     },
   };
-  let ran = {
-    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
-    } else {
-      run_test(driver, config)
-    }
+  let cache_mode = ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache;
+  let expected_walks = if cache_mode {
+    ItfRunner::verified_trace_count_for_config(env!("CARGO_MANIFEST_DIR"), &config)
+      .unwrap_or_else(|error| panic!("{init}: failed to verify cached trace count: {error:#}"))
+  } else {
+    samples
+  };
+  let ran = if cache_mode {
+    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+  } else {
+    run_test(driver, config)
   };
   let walks = walks.take();
   assert!(!walks.stalled, "{init}: the threads did not come to rest after {}: {:#?}", walks.input, walks.found.last());
   ran.unwrap_or_else(|error| panic!("{init} stopped the replay: {error:#}"));
-  assert_eq!(walks.count, samples, "{init}: quint left walks out");
+  assert_eq!(walks.count, expected_walks, "{init}: quint left walks out");
   walks
 }
 

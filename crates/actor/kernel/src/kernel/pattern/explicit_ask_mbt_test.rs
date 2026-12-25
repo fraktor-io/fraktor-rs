@@ -604,13 +604,12 @@ fn an_explicit_ask_follows_the_runs_of_its_spec_mbt() {
         seed: SEED.to_string(),
       },
     };
-    if let Err(error) = {
-      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, ExplicitAskDriver::default())
-      } else {
-        run_test(ExplicitAskDriver::default(), config)
-      }
-    } {
+    let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, ExplicitAskDriver::default())
+    } else {
+      run_test(ExplicitAskDriver::default(), config)
+    };
+    if let Err(error) = replay_result {
       failures.push(format!("{run}: {error:#}"));
     }
   }

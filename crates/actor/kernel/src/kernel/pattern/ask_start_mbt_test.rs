@@ -357,13 +357,12 @@ fn an_ask_decides_at_once_for_a_terminated_recipient_and_a_zero_timeout_mbt() {
         seed: SEED.to_string(),
       },
     };
-    if let Err(error) = {
-      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, AskStartDriver::default())
-      } else {
-        run_test(AskStartDriver::default(), config)
-      }
-    } {
+    let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, AskStartDriver::default())
+    } else {
+      run_test(AskStartDriver::default(), config)
+    };
+    if let Err(error) = replay_result {
       failures.push(format!("{run}: {error:#}"));
     }
   }

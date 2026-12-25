@@ -214,12 +214,10 @@ fn replay(step: &str) -> (Result, Option<(String, Observed, Observed)>) {
       seed,
     },
   };
-  let verdict = {
-    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, QueueDriver::new(Rc::clone(&watch)))
-    } else {
-      run_test(QueueDriver::new(Rc::clone(&watch)), config)
-    }
+  let verdict = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, QueueDriver::new(Rc::clone(&watch)))
+  } else {
+    run_test(QueueDriver::new(Rc::clone(&watch)), config)
   };
   let difference = watch.borrow_mut().difference.take();
   (verdict, difference)

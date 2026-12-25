@@ -606,13 +606,12 @@ fn a_graceful_stop_follows_each_run_of_its_model() {
         seed: SEED.to_string(),
       },
     };
-    if let Err(error) = {
-      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, StopDriver::new(read))
-      } else {
-        run_test(StopDriver::new(read), config)
-      }
-    } {
+    let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, StopDriver::new(read))
+    } else {
+      run_test(StopDriver::new(read), config)
+    };
+    if let Err(error) = replay_result {
       failures.push(format!("{run} ({read:?}): {error:#}"));
     }
   }

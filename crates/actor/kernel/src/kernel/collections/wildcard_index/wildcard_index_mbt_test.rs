@@ -156,17 +156,12 @@ impl State<IndexDriver> for Observed {
 fn wildcard_index_follows_each_run_of_its_model() {
   let mut failures = Vec::new();
   for run in RUNS {
-    if let Err(error) = {
-      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-        ItfRunner::replay_config(
-          env!("CARGO_MANIFEST_DIR"),
-          &(named_mbt_config(SPEC, run, SEED)),
-          IndexDriver::default(),
-        )
-      } else {
-        run_test(IndexDriver::default(), named_mbt_config(SPEC, run, SEED))
-      }
-    } {
+    let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_mbt_config(SPEC, run, SEED)), IndexDriver::default())
+    } else {
+      run_test(IndexDriver::default(), named_mbt_config(SPEC, run, SEED))
+    };
+    if let Err(error) = replay_result {
       failures.push(format!("{run}: {error:#}"));
     }
   }

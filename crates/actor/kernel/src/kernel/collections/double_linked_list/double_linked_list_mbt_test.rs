@@ -29,6 +29,7 @@ use quint_connect::{
 };
 use serde::Deserialize;
 use std::io;
+use std::path::Path;
 
 use super::super::{DoubleLinkedList, NodeId};
 use crate::kernel::tests::{
@@ -406,18 +407,16 @@ fn double_linked_list_matches_quint_spec() {
     20,
     DoubleLinkedListDriver::default(),
   );
-  {
-    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-      ItfRunner::replay_config(
-        env!("CARGO_MANIFEST_DIR"),
-        &(foreign_handle_trace("fixed")),
-        DoubleLinkedListDriver::default(),
-      )
-    } else {
-      run_test(DoubleLinkedListDriver::default(), foreign_handle_trace("fixed"))
-    }
-  }
-  .expect("a foreign handle names no node");
+  let probe_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_entry(
+      Path::new(env!("CARGO_MANIFEST_DIR")),
+      "double_linked_list_test_impl/fixed__foreignHandleProbe",
+      DoubleLinkedListDriver::default(),
+    )
+  } else {
+    run_test(DoubleLinkedListDriver::default(), foreign_handle_trace("fixed"))
+  };
+  probe_result.expect("a foreign handle names no node");
 }
 
 fn foreign_handle_trace(main: &str) -> Config<RunConfig> {
@@ -445,7 +444,11 @@ fn rust_rejects_a_foreign_handle_lookup() {
     |model, rust| !model.result_ok && rust.result_ok && model.ghost == rust.ghost && model.issue_count == 2,
     |observed| {
       if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(foreign_handle_trace("buggy")), observed)
+        ItfRunner::replay_entry(
+          Path::new(env!("CARGO_MANIFEST_DIR")),
+          "double_linked_list_test_impl/buggy__foreignHandleProbe",
+          observed,
+        )
       } else {
         run_test(observed, foreign_handle_trace("buggy"))
       }

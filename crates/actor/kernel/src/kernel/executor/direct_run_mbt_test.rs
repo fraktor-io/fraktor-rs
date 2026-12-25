@@ -654,30 +654,28 @@ fn direct_run_matches_quint_spec() {
   for run in
     ["refusedTwiceTest", "closedLateTest", "closedBoxTest", "secondMessageTest", "lostBoxTest", "shutWithABoxTest"]
   {
-    if let Err(error) = {
-      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(directed(run)), Replay::default())
-      } else {
-        run_test(Replay::default(), directed(run))
-      }
-    } {
+    let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(directed(run)), Replay::default())
+    } else {
+      run_test(Replay::default(), directed(run))
+    };
+    if let Err(error) = replay_result {
       panic!("{run}: {error:#}");
     }
   }
   let steps = Rc::<RefCell<BTreeSet<String>>>::default();
   for config in [random("replayStep", 300, 40), random("replayMessages", 200, 60)] {
     let step = config.test_name.clone();
-    if let Err(error) = {
-      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-        ItfRunner::replay_config(
-          env!("CARGO_MANIFEST_DIR"),
-          &config,
-          Replay { steps: Rc::clone(&steps), ..Replay::default() },
-        )
-      } else {
-        run_test(Replay { steps: Rc::clone(&steps), ..Replay::default() }, config)
-      }
-    } {
+    let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &config,
+        Replay { steps: Rc::clone(&steps), ..Replay::default() },
+      )
+    } else {
+      run_test(Replay { steps: Rc::clone(&steps), ..Replay::default() }, config)
+    };
+    if let Err(error) = replay_result {
       panic!("{step}: {error:#}");
     }
   }

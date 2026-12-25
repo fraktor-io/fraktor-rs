@@ -349,17 +349,16 @@ fn replay(name: &str, spec: &Path, samples: usize, drive: fn() -> Drive) -> Log 
       seed: SEED.into(),
     },
   };
-  if let Err(error) = {
-    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-      ItfRunner::replay_config(
-        env!("CARGO_MANIFEST_DIR"),
-        &config,
-        AutoReceiveDriver::start(drive, false, Rc::clone(&log)),
-      )
-    } else {
-      run_test(AutoReceiveDriver::start(drive, false, Rc::clone(&log)), config)
-    }
-  } {
+  let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(
+      env!("CARGO_MANIFEST_DIR"),
+      &config,
+      AutoReceiveDriver::start(drive, false, Rc::clone(&log)),
+    )
+  } else {
+    run_test(AutoReceiveDriver::start(drive, false, Rc::clone(&log)), config)
+  };
+  if let Err(error) = replay_result {
     panic!("{name} stopped the replay: {error:#}");
   }
   log.take()

@@ -438,17 +438,16 @@ fn replay(test_name: &str, spec: &str) -> Log {
     max_steps: Some(60),
     seed: "0x2410".to_string(),
   };
-  if let Err(error) = {
-    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-      ItfRunner::replay_config(
-        env!("CARGO_MANIFEST_DIR"),
-        &(Config { test_name: test_name.to_string(), gen_config }),
-        driver,
-      )
-    } else {
-      run_test(driver, Config { test_name: test_name.to_string(), gen_config })
-    }
-  } {
+  let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(
+      env!("CARGO_MANIFEST_DIR"),
+      &(Config { test_name: test_name.to_string(), gen_config }),
+      driver,
+    )
+  } else {
+    run_test(driver, Config { test_name: test_name.to_string(), gen_config })
+  };
+  if let Err(error) = replay_result {
     panic!("{test_name} stopped the replay: {error:#}");
   }
   log.take()

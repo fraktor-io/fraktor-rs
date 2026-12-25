@@ -222,16 +222,14 @@ impl Drop for Mutant {
 // verdict with every state the driver observed, in order.
 fn replay(spec: &path::Path, failing: Failing) -> (Result, Vec<ChildOrderState>) {
   let replayed = Rc::new(RefCell::new(Vec::new()));
-  let result = {
-    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-      ItfRunner::replay_config(
-        env!("CARGO_MANIFEST_DIR"),
-        &(config(spec, failing)),
-        ChildOrderDriver::new(failing, Rc::clone(&replayed)),
-      )
-    } else {
-      run_test(ChildOrderDriver::new(failing, Rc::clone(&replayed)), config(spec, failing))
-    }
+  let result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(
+      env!("CARGO_MANIFEST_DIR"),
+      &(config(spec, failing)),
+      ChildOrderDriver::new(failing, Rc::clone(&replayed)),
+    )
+  } else {
+    run_test(ChildOrderDriver::new(failing, Rc::clone(&replayed)), config(spec, failing))
   };
   let replayed = replayed.take();
   (result, replayed)
