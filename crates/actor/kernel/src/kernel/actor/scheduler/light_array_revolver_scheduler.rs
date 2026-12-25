@@ -270,6 +270,12 @@ impl SchedulerInner {
     queued || self.wheel.with(|wheel| wheel.has_tasks())
   }
 
+  /// Returns whether an uncancelled task waits to be ingested or in the wheel.
+  pub(super) fn has_active_scheduled(&self) -> bool {
+    let queued = self.queue.with(|queue| queue.has_active());
+    queued || self.wheel.with(|wheel| wheel.has_active_tasks())
+  }
+
   /// Takes `step` on the wheel with the [`scheduled_count`](Self::scheduled_count)
   /// and the time read after it.
   pub(super) fn on_wheel_now<R>(&self, step: fn(&Self, &mut WheelState, u64, i64) -> R) -> R {

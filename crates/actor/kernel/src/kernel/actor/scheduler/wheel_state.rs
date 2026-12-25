@@ -262,6 +262,11 @@ impl WheelState {
     self.held > 0
   }
 
+  /// Returns whether at least one uncancelled task waits in a bucket.
+  pub(crate) fn has_active_tasks(&self) -> bool {
+    self.held > 0 && self.wheel.iter().flatten().any(|holder| !holder.is_cancelled())
+  }
+
   /// Drains every wheel bucket followed by `pending`, returning all remaining
   /// task holders in wheel-then-queue order.
   pub(crate) fn clear_all(&mut self, pending: impl Iterator<Item = Arc<TaskHolder>>) -> Vec<Arc<TaskHolder>> {

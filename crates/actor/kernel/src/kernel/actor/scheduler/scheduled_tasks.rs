@@ -19,7 +19,7 @@
 use alloc::collections::VecDeque;
 
 use super::wheel_state::WheelState;
-use super::TaskHolder;
+use super::{Cancellable, TaskHolder};
 use crate::kernel::sync::Arc;
 use fraktor_actor_kernel_domain::actor::tasks_to_file;
 
@@ -55,6 +55,11 @@ impl ScheduledTasks {
 
   pub(crate) fn is_empty(&self) -> bool {
     self.waiting.is_empty()
+  }
+
+  /// Returns whether at least one uncancelled task waits to be filed.
+  pub(crate) fn has_active(&self) -> bool {
+    self.waiting.iter().any(|holder| !holder.is_cancelled())
   }
 
   /// Takes out the tasks scheduled up to the time [`count`](Self::count)

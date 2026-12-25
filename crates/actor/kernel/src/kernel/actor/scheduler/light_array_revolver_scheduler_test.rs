@@ -2006,3 +2006,35 @@ fn driver_failure_when_new_thread_cannot_start_logs_clears_and_closes() {
     ]
   );
 }
+
+#[test]
+fn is_catching_up_ignores_cancelled_tasks_in_queue_and_wheel() {
+  let step = Duration::from_millis(10);
+  let budget = CatchUpTickBudget::new(1).expect("a positive budget");
+  let settings = SchedulerSettings::new(step).with_catch_up_tick_budget(budget);
+  let clock = Arc::new(ManualClock::new(0));
+  let scheduler = LightArrayRevolverScheduler::new(settings, Arc::clone(&clock) as Arc<dyn Clock>);
+  let inline: Arc<dyn TaskExecutor> = Arc::new(InlineTaskExecutor::new());
+
+  let queued = scheduler
+    .schedule_once(step, Arc::new(FnSchedulerTask::new(|| {})), Arc::clone(&inline))
+    .expect("schedule queued task");
+  assert!(scheduler.is_catching_up(), "active queued task with wheel behind clock catches up");
+  assert!(queued.cancel());
+  assert!(!scheduler.is_catching_up(), "cancelled queued task alone does not keep catching up");
+
+  let wheeled = scheduler
+    .schedule_once(step * 10, Arc::new(FnSchedulerTask::new(|| {})), Arc::clone(&inline))
+    .expect("schedule wheeled task");
+  scheduler.fire_due_tasks_in_turn(&|| {});
+  assert!(!scheduler.is_catching_up(), "wheel caught up to clock");
+  clock.advance(step * 3);
+  assert!(scheduler.is_catching_up(), "active task in wheel with clock ahead catches up");
+  assert!(wheeled.cancel());
+  assert!(!scheduler.is_catching_up(), "cancelled task in wheel alone does not keep catching up");
+
+  let _active = scheduler
+    .schedule_once(step * 5, Arc::new(FnSchedulerTask::new(|| {})), inline)
+    .expect("schedule second active task");
+  assert!(scheduler.is_catching_up(), "new active task restores catching up");
+}
