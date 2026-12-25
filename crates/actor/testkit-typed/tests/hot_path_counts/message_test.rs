@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! What a send to a classic actor and its delivery cost.
+
+use std::sync::mpsc;
+
+use fraktor_actor_kernel::kernel::actor::{supervision::ActorError, Actor, ActorContext, Props};
+use fraktor_actor_kernel::kernel::message::Message;
+
+use super::harness::{counted, follow_message, handles, report, sink, steady, Counts, Path};
+
+/// A send and its delivery in every state of the mailbox.
+///
+/// **One or two allocations?** #101 has tables with either number. A send makes
+/// two: the message (`Message::new`) and the node of the queue
+/// (`AtomicList::push`). It was one while the queue had a lock and kept the
+/// envelopes in a buffer. #2319 took the lock away and put each envelope in a
+/// node. The rows with one allocation after #2319 were counted together with
+/// #2387, which kept the envelope inside the message and was closed without a
+/// merge. The amortized 0.2 beside them was the boxed ticket of a run, which is
+/// gone (#2480).
+#[test]
+fn a_send_makes_two_allocations_and_takes_no_lock_of_the_system() {
+  let path = Path::of("child", |rig| {
+    let child = rig.child();
+    move || child.tell(1_u32, child.no_sender())
+  });
+
+  assert_eq!(path.scheduled_send, Counts { allocations: 2, sections: 0, submitted: 0 });
+  // The two locks that find the executor (`DispatcherPool::slots` and
+  // `LazyDispatcherExecutor::state`) are not in the count: they are always spin
+  // locks and do not come from the lock factory of the system.
+  assert_eq!(path.idle_send, Counts { allocations: 2, sections: 0, submitted: 1 });
+  // One section takes the envelope, one finds the queue empty, and one looks
+  // again once the actor is idle.
+  assert_eq!(path.run_of_one, Counts { allocations: 0, sections: 3, submitted: 0 });
+  assert_eq!(path.delivery(), Counts { allocations: 0, sections: 1, submitted: 0 });
+  // The throughput ends the run before it finds the queue empty.
+  assert_eq!(path.full_run, Counts { allocations: 0, sections: 6, submitted: 0 });
+  assert_eq!(path.full_run_with_rest, Counts { allocations: 0, sections: 6, submitted: 1 });
+}
+
+/// The queue in which `system.actor_of` keeps what comes before the start stays
+/// around the real one (`UnstartedQueue`), and the look at the end of a run asks
+/// it too.
+#[test]
+fn a_run_of_a_top_level_actor_takes_two_more_locks_when_it_ends_idle() {
+  let path = Path::of("top_level", |rig| {
+    let actor = rig.system.actor_of(sink());
+    move || actor.tell(1_u32, actor.no_sender())
+  });
+
+  assert_eq!(path.idle_send, Counts { allocations: 2, sections: 0, submitted: 1 });
+  assert_eq!(path.run_of_one, Counts { allocations: 0, sections: 5, submitted: 0 });
+  assert_eq!(path.full_run, Counts { allocations: 0, sections: 8, submitted: 0 });
+  assert_eq!(path.full_run_with_rest, Counts { allocations: 0, sections: 6, submitted: 1 });
+}
+
+#[test]
+fn a_message_that_is_made_before_the_send_leaves_the_send_one_allocation() {
+  let node = counted("ready_message", |rig| {
+    let child = rig.child();
+    steady(|| {
+      let message = Message::new(1_u32);
+      let counts = rig.count(|_| child.tell(message, child.no_sender()));
+      rig.run_all();
+      counts
+    })
+  });
+  assert_eq!(node.allocations, 1, "the node of the queue");
+}
+
+#[test]
+fn the_handles_of_a_message_are_counted() {
+  let message = follow_message(|| Message::new(1_u32));
+  assert_eq!(handles(), 1);
+  let clone = message.clone();
+  assert_eq!(handles(), 2);
+  drop(message);
+  assert_eq!(handles(), 1);
+  drop(clone);
+  assert_eq!(handles(), 0, "the memory of the message is free again");
+}
+
+/// Tells how many handles its message has while it handles it.
+struct Witness {
+  retains: bool,
+  seen: mpsc::Sender<usize>,
+}
+
+impl Actor for Witness {
+  fn retains_message_during_receive(&self) -> bool {
+    self.retains
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    self.seen.send(handles()).map_err(|_| ActorError::message("the test has ended"))
+  }
+}
+
+fn handles_in_receive(retains: bool) -> usize {
+  let (seen, receiver) = mpsc::channel();
+  counted("handles", |rig| {
+    let seen = seen.clone();
+    let props = Props::new(move || Witness { retains, seen: seen.clone() });
+    let witness = rig.inside(|context| context.actor_of_anonymous(props));
+    let counts = rig.count(|_| follow_message(|| witness.tell(1_u32, witness.no_sender())));
+    assert_eq!(handles(), 1, "the queue has the only handle");
+    rig.run_all();
+    assert_eq!(handles(), 0, "nobody keeps a handled message");
+    counts
+  });
+  let answers: Vec<_> = receiver.try_iter().collect();
+  assert_eq!(answers[0], answers[1], "a counting lock changes no handle");
+  answers[0]
+}
+
+/// The cell keeps one clone for a failure and one as the current message
+/// (`ActorCell::receive`, `ActorContext::run_behavior`).
+#[test]
+fn a_delivery_clones_a_message_twice_unless_the_actor_keeps_none() {
+  let (retained, taken) = (handles_in_receive(true), handles_in_receive(false));
+  report("classic: clones of a message in its delivery", &(retained - 1));
+  report("classic: clones of a message in its delivery, if the actor keeps none", &(taken - 1));
+  assert_eq!((retained, taken), (3, 1));
+}
