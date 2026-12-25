@@ -17,10 +17,10 @@ What is translated:
 | `closed_mailbox_routing.qnt` | `expectedLetter` | `expectedLetter` |
 | `closed_mailbox_routing.qnt` | `watchClosed`, `unwatchClosed`, `stopClosed`, `resumeClosed`, `recreateClosed` | `ClosedSystemOutcome`, `routeClosedSystem` |
 | `mailbox_dead_letter_routing.qnt` | `tellAccepted`, `tellOverflow`, `tellOverflowSuppressed`, `tellStopped`, `tellStoppedSuppressed` | `UserPayload`, `EnqueueOutcome`, `routeUserEnqueue` |
-| `dispatcher_direct_run.qnt` | `last`, `waiting`, `table` of one mailbox | `WaitingRun` |
-| `dispatcher_direct_run.qnt` | `start`, `commit` | `WaitingRun.start`, `WaitingRun.committed` |
-| `dispatcher_direct_run.qnt` | `kept`, the number that `enlisted` draws | `WaitingRun.kept`, `WaitingRun.drawn` |
-| `dispatcher_direct_run.qnt` | the number leaves: `claims`, `submits`, `takesBack`, `closesOne`, `stops`, `moveRun` | `WaitingRun.emptied` |
+| `dispatcher_direct_run_impl.qnt` | `last`, `waiting` of one mailbox | `WaitingRun` |
+| `dispatcher_direct_run_impl.qnt` | `start` | `WaitingRun.start` |
+| `dispatcher_direct_run_impl.qnt` | `submitted` | `WaitingRun.drawn`, `WaitingRun.kept` |
+| `dispatcher_direct_run_impl.qnt` | the number leaves: `ranBox`, `refusedTwice`, `closedMailbox`, `shutSystem` | `WaitingRun.emptied` |
 | `empty_ref_routing.qnt` | `PAYLOADS`, `CARRIAGES`, `Sent` | `EmptyRef.Payload`, `EmptyRef.Carriage`, `EmptyRef.Sent` |
 | `empty_ref_routing.qnt` | `Outcome`, `Nothing`, `Answer`, `Dead`, `Suppressed` | `EmptyRef.Outcome` and its constants |
 | `empty_ref_routing.qnt` | `route` without a broken rule (`tell`, `selectNobody`) | `EmptyRef.route` |
@@ -126,8 +126,9 @@ def EnqueueInvariant (closed : Bool) (queueFull : Bool) (payload : UserPayload) 
   else
     out = .accepted
 
-/-- What `dispatcher_direct_run.qnt` keeps of one mailbox: the last number drawn, the number of the
-run that waits in the mailbox (the model writes `0` for none), and whether the actor is in the table. -/
+/-- What `dispatcher_direct_run_impl.qnt` keeps of one mailbox: the last number drawn, and the number
+of the run that waits in the mailbox (the model writes `0` for none). `inTable` tells whether the actor
+is in the table of its system, which is so for every actor of the model. -/
 structure WaitingRun where
   last : Nat
   waiting : Option Nat
@@ -139,13 +140,13 @@ namespace WaitingRun
 /-- `start`: a new mailbox, whose actor is not in the table yet. -/
 def start : WaitingRun := { last := 0, waiting := none, inTable := false }
 
-/-- `commit`: the actor comes into the table. -/
+/-- The actor comes into the table. -/
 def committed (m : WaitingRun) : WaitingRun := { m with inTable := true }
 
-/-- The number that `enlisted` draws for a run that goes to the list. -/
+/-- `submitted`: the next number is drawn. -/
 def drawn (m : WaitingRun) : WaitingRun := { m with last := m.last + 1 }
 
-/-- `kept`: the holder of the scheduled bit leaves its run in the mailbox under the next number.
+/-- `submitted`: the holder of the scheduled bit leaves its run in the mailbox under the next number.
 It cannot while the actor is not in the table. -/
 def kept (m : WaitingRun) : Option WaitingRun :=
   if m.inTable then some { m with last := m.last + 1, waiting := some (m.last + 1) } else none
