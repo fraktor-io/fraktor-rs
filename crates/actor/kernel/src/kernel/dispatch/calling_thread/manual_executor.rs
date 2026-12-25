@@ -38,15 +38,16 @@ use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::mailbox::MailboxRun;
 use crate::kernel::dispatch::mailbox::ReservationTracker;
-use crate::kernel::dispatch::mailbox::RunRef;
+use crate::kernel::dispatch::mailbox::RunName;
 use crate::kernel::dispatch::pool::DispatcherPool;
-use crate::kernel::dispatch::pool::Ticket;
 use crate::kernel::executor::SharedTables;
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::LockCell;
 use crate::kernel::sync::SetOnce;
 use crate::kernel::sync::{Arc, Weak};
+use fraktor_actor_kernel_domain::dispatch::mailbox::RunNumber;
 use fraktor_actor_port::sync::LockFactory;
+use fraktor_actor_port::Runnable;
 use fraktor_actor_port::WakeSignal;
 
 #[cfg(test)]
@@ -64,7 +65,7 @@ mod tests;
 /// terminates, it takes no more work.
 ///
 /// The run of a mailbox with an executor passes the list by (#105): it waits
-/// in its mailbox, and the ticket this hands the executor names it. It comes
+/// in its mailbox, and the executor gets that mailbox (#2480). It comes
 /// into the list only when its actor is not in the table of the system yet,
 /// or once the end of the system has been asked for, so that a caller that
 /// finishes the end finds it there and can run it.
@@ -81,10 +82,10 @@ pub(crate) struct ManualExecutor<C> {
   /// The dead letters of the system, which a message sent to one of its actors
   /// without a sender names as its sender.
   dead_letters: Weak<ActorRef>,
-  /// The executors of the system's dispatchers and how to make a ticket for
-  /// them, when its mailboxes run on pools (#256). Pool-backed mailbox runs
+  /// The executors of the system's dispatchers and the way of their threads
+  /// into the system, when its mailboxes run on pools (#256). Pool-backed mailbox runs
   /// wait directly in their mailboxes and never enter this list.
-  pool: SetOnce<(DispatcherPool, TicketMaker<C>)>,
+  pool: SetOnce<(DispatcherPool, SlotRunner<C>)>,
   /// Runs a run of a calling-thread mailbox on the thread that reserved it,
   /// or hands it back when that thread cannot hold the system's permit
   /// (#259).
@@ -123,10 +124,16 @@ impl<C: MailboxCell> ManualExecutor<C> {
     self.calling_thread.get().is_some()
   }
 
-  /// Runs the tasks on the executors of `pool` from now on, by the tickets
-  /// that `ticket` makes.
-  pub(crate) fn install_pool(&self, pool: DispatcherPool, ticket: TicketMaker<C>) {
-    drop(self.pool.set(Box::new((pool, ticket))));
+  /// Runs the tasks on the executors of `pool` from now on, whose threads come
+  /// into the system through `runner`.
+  pub(crate) fn install_pool(&self, pool: DispatcherPool, runner: SlotRunner<C>) {
+    drop(self.pool.set(Box::new((pool, runner))));
+  }
+
+  /// Returns the way from a thread of an executor into the system, when the
+  /// system has executors.
+  pub(crate) fn slot_runner(&self) -> Option<SlotRunner<C>> {
+    self.pool.get().map(|(_, runner)| Arc::clone(runner))
   }
 
   /// Returns the executors of the system's dispatchers, when it has them.
@@ -216,7 +223,11 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// its mailbox or the system has closed, is no loss, and this returns `true`
   /// for it: `registerForExecution` returns for a closed mailbox without
   /// asking the executor (`Mailbox.scala:255-260`).
-  pub(crate) fn submit(&self, task: ManualTask<C>) -> bool {
+  ///
+  /// `holder` is the mailbox that the caller holds during this call. When the
+  /// task is a run of it, the executor gets the only counted reference that the
+  /// hand-over makes.
+  pub(crate) fn submit_from(&self, task: ManualTask<C>, holder: Option<&Mailbox<C>>) -> bool {
     let task = match (task, self.calling_thread.get()) {
       // A direct receive (`TestActorRef.receive`) has the cell out on this
       // thread; its run is queued, and the direct receive schedules the
@@ -230,7 +241,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
       | (task, _) => task,
     };
     // A task that the list does not take is dropped, and no executor refused it.
-    self.enqueue(task).unwrap_or(true)
+    self.enqueue(task, holder).unwrap_or(true)
   }
 
   /// Puts `envelope` at the end of the list, for a system whose default
@@ -245,10 +256,10 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// Returns the task when the system has terminated, so the caller can send
   /// the envelope to dead letters.
   pub(crate) fn submit_envelope(&self, envelope: Envelope) -> Result<(), ManualTask<C>> {
-    self.enqueue(ManualTask::Envelope(envelope)).map(|_| ())
+    self.enqueue(ManualTask::Envelope(envelope), None).map(|_| ())
   }
 
-  /// Puts `task` at the end of the list as [`submit`](Self::submit) does,
+  /// Puts `task` at the end of the list as [`submit_from`](Self::submit_from) does,
   /// but never runs a calling-thread mailbox on this thread. A run reserved at
   /// the end of another one, also of one that unwinds, goes here: running it
   /// at once would run inside the failure it follows.
@@ -258,7 +269,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// exception handler of the thread
   /// ([`SharedTables::report_uncaught_rejection`]).
   pub(crate) fn submit_queued(&self, task: ManualTask<C>) {
-    if self.enqueue(task).unwrap_or(true) {
+    if self.enqueue(task, None).unwrap_or(true) {
       return;
     }
     if let Some(shared) = self.system_tables() {
@@ -290,30 +301,49 @@ impl<C: MailboxCell> ManualExecutor<C> {
     callbacks: Vec<Box<dyn FnOnce() + Send + 'static>>,
   ) -> Result<bool, ManualTask<C>> {
     let queued = self.queue(ManualTask::TerminationCallbacks(callbacks), None);
-    self.follow_up(queued, None)
+    self.follow_up(queued)
   }
 
-  /// Returns whether the executor of `task` took its ticket, `false` after it
-  /// refused twice.
+  /// Returns whether the executor of `task` took it, `false` after it refused
+  /// twice.
+  ///
+  /// A caller without the mailbox of the run at hand, such as a run that leaves
+  /// messages, makes one more reference here for the case that the executor
+  /// refuses.
   ///
   /// # Errors
   ///
   /// Returns `task` when the list does not take it. The caller drops it, or
   /// sends it elsewhere, outside the lock.
-  fn enqueue(&self, task: ManualTask<C>) -> Result<bool, ManualTask<C>> {
+  fn enqueue(&self, task: ManualTask<C>, holder: Option<&Mailbox<C>>) -> Result<bool, ManualTask<C>> {
     let slot = self.slot_of(&task);
-    match (task, slot) {
-      | (ManualTask::Run(run), Some(slot)) => match Self::keep_in_mailbox(run) {
-        | Ok(named) => Ok(self.dispatch(slot, Some(&named))),
-        | Err(run) => {
-          let queued = self.queue(ManualTask::Run(run), Some(slot));
-          self.follow_up(queued, None)
-        },
+    let (run, slot) = match (task, slot) {
+      | (ManualTask::Run(run), Some(slot)) => (run, slot),
+      | (task, _) => return self.follow_up(self.queue(task, slot)),
+    };
+    match holder.filter(|mailbox| run.is_for(mailbox)) {
+      | Some(mailbox) => self.enqueue_run(run, slot, mailbox),
+      | None => {
+        let mailbox = Arc::clone(run.mailbox());
+        self.enqueue_run(run, slot, &mailbox)
       },
-      | (task, slot) => {
-        let queued = self.queue(task, slot);
-        self.follow_up(queued, None)
+    }
+  }
+
+  /// Leaves `run` in its mailbox and hands the mailbox to the executor of
+  /// `slot` (`Dispatcher.scala:146-171`). `mailbox` is the mailbox of the run,
+  /// which the caller keeps for a refusal. A run that cannot wait in its
+  /// mailbox goes to the list.
+  ///
+  /// # Errors
+  ///
+  /// As for [`enqueue`](Self::enqueue).
+  fn enqueue_run(&self, run: MailboxRun<C>, slot: usize, mailbox: &Mailbox<C>) -> Result<bool, ManualTask<C>> {
+    match Self::keep_in_mailbox(run) {
+      | Ok((handed, number)) => {
+        Ok(self.dispatch(slot, Some((RunName::new(mailbox, number), Mailbox::into_task(handed)))))
       },
+      | Err(run) => self.follow_up(self.queue(ManualTask::Run(run), Some(slot))),
     }
   }
 
@@ -344,19 +374,19 @@ impl<C: MailboxCell> ManualExecutor<C> {
     })
   }
 
-  /// Hands the executor a ticket for the queued task, the run `named` if it
-  /// has a name, or wakes who waits for work to drive.
+  /// Hands the executor a ticket for the queued task, or wakes who waits for
+  /// work to drive.
   ///
   /// Returns `false` when the executor refused the ticket twice, as
-  /// [`submit`](Self::submit) does.
+  /// [`submit_from`](Self::submit_from) does.
   ///
   /// # Errors
   ///
   /// Returns the task that the list has refused. The caller drops it, or sends
   /// it elsewhere.
-  pub(crate) fn follow_up(&self, queued: Queued<C>, named: Option<&RunRef<C>>) -> Result<bool, ManualTask<C>> {
+  pub(crate) fn follow_up(&self, queued: Queued<C>) -> Result<bool, ManualTask<C>> {
     match queued {
-      | Queued::Ticket(slot) => return Ok(self.dispatch(slot, named)),
+      | Queued::Ticket(slot) => return Ok(self.dispatch(slot, None)),
       | Queued::Wake => self.notify(),
       | Queued::Nothing => self.wake_sleepers(),
       | Queued::Refused(task) => return Err(task.into_task()),
@@ -364,31 +394,34 @@ impl<C: MailboxCell> ManualExecutor<C> {
     Ok(true)
   }
 
-  /// Leaves `run` in its mailbox and returns its name for the ticket, or
-  /// hands the run back when its mailbox has already closed.
-  fn keep_in_mailbox(run: MailboxRun<C>) -> Result<RunRef<C>, MailboxRun<C>> {
-    Self::look_again(run.leave_in_mailbox()?)
+  /// Leaves `run` in its mailbox and returns the mailbox, for the executor, and
+  /// the number of the run, or hands the run back when its mailbox has already
+  /// closed.
+  fn keep_in_mailbox(run: MailboxRun<C>) -> Result<(Arc<Mailbox<C>>, RunNumber), MailboxRun<C>> {
+    let (mailbox, number) = run.leave_in_mailbox()?;
+    Self::look_again(mailbox, number)
   }
 
-  /// Looks at the close of the mailbox once more after the run `named` was
-  /// left in its mailbox.
-  fn look_again(named: RunRef<C>) -> Result<RunRef<C>, MailboxRun<C>> {
-    if !named.mailbox_is_closed() {
-      return Ok(named);
+  /// Looks at the close of the mailbox once more after the run `number` was
+  /// left in `mailbox`. When the close has taken the run, the mailbox is
+  /// returned all the same.
+  fn look_again(mailbox: Arc<Mailbox<C>>, number: RunNumber) -> Result<(Arc<Mailbox<C>>, RunNumber), MailboxRun<C>> {
+    if !mailbox.is_closed_after_leave() {
+      return Ok((mailbox, number));
     }
-    match named.claim() {
+    match Mailbox::claim(mailbox, number) {
       | Ok(run) => Err(run),
-      | Err(named) => Ok(named),
+      | Err(mailbox) => Ok((mailbox, number)),
     }
   }
 
-  /// Hands the executor of `slot` a ticket for a task that waits from now on,
-  /// the run `named` if it has a name, and the parked tickets again, as the
-  /// list may have changed. Returns `false` when the executor refused the
-  /// ticket of the task that waits from now on, as [`submit`](Self::submit)
-  /// does.
-  fn dispatch(&self, slot: usize, named: Option<&RunRef<C>>) -> bool {
-    let handed = self.hand_over(slot, named);
+  /// Hands the executor of `slot` the mailbox `handed` with the name of its
+  /// run, or a ticket for other work that waits in the list, and the parked
+  /// tickets again, as the list may have changed. Returns `false` when the
+  /// executor refused what waits from now on, as
+  /// [`submit_from`](Self::submit_from) does.
+  fn dispatch(&self, slot: usize, handed: Option<(RunName<'_, C>, Runnable)>) -> bool {
+    let handed = self.hand_over(slot, handed);
     if handed == Handed::Taken {
       self.hand_parked_tickets_over();
     }
@@ -396,7 +429,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
     handed != Handed::Refused
   }
 
-  /// Hands the executor of `slot` one ticket, as [`dispatch`](Self::dispatch)
+  /// Hands the executor of `slot` one task, as [`dispatch`](Self::dispatch)
   /// does without handing the parked tickets over, and returns what became of
   /// it.
   ///
@@ -406,11 +439,9 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// waits, it is taken back and its mailbox's scheduled bit lowered, so that
   /// a later message can schedule it again, as Pekko's
   /// `Dispatcher.registerForExecution` sets the refused mailbox idle (I15).
-  /// Another ticket of the slot may have run it from the list already,
-  /// though, and then the task left without a ticket is another one. The slot
-  /// then keeps the ticket it is owed, as does a refused ticket that names no
-  /// run and a refusal while the termination drives the list by hand, so that
-  /// every waiting task keeps a ticket and no newer run is taken back (#1564).
+  /// A run that is gone is left alone, and so is a newer one that waits instead
+  /// (#1564). The slot then keeps the ticket it is owed, as it does for a
+  /// refused ticket of the list, so that every task in the list keeps one.
   ///
   /// The refusal is not reported once the ticket has nothing left to run,
   /// because the mailbox of the run `named` or the whole list has closed. In
@@ -421,13 +452,20 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// tickets, and a fatal end closes the mailboxes itself (#2628). This call
   /// asks after the refusal, so a mailbox that closes in between is silent too.
   /// Whoever closes it takes care of what it holds.
-  fn hand_over(&self, slot: usize, named: Option<&RunRef<C>>) -> Handed {
-    let Some((pool, ticket)) = self.pool.get() else {
+  fn hand_over(&self, slot: usize, handed: Option<(RunName<'_, C>, Runnable)>) -> Handed {
+    let Some((pool, runner)) = self.pool.get() else {
       return Handed::Unneeded;
+    };
+    let (named, task) = match handed {
+      | Some((named, mailbox)) => (Some(named), mailbox),
+      | None => {
+        let runner = Arc::clone(runner);
+        (None, Runnable::new(move || runner(slot, None)))
+      },
     };
     let accepted = {
       let mut handing = RecoverHandOver { pool, slot, named, accepted: false, refused: false };
-      handing.accepted = pool.dispatch(slot, ticket(slot, named.cloned()));
+      handing.accepted = pool.dispatch(slot, task);
       handing.refused = !handing.accepted;
       handing.accepted
     };
@@ -439,8 +477,8 @@ impl<C: MailboxCell> ManualExecutor<C> {
     handed
   }
 
-  fn has_closed_for(&self, named: Option<&RunRef<C>>) -> bool {
-    named.is_some_and(RunRef::mailbox_is_closed) || self.tasks.with(|tasks| tasks.is_none())
+  fn has_closed_for(&self, named: Option<RunName<'_, C>>) -> bool {
+    named.is_some_and(|named| named.mailbox().is_closed_after_leave()) || self.tasks.with(|tasks| tasks.is_none())
   }
 
   /// Takes the first runnable task that no pool executor runs.
@@ -606,12 +644,6 @@ impl<C: MailboxCell> ManualExecutor<C> {
     });
   }
 
-  /// Takes back the run `named` whose ticket no executor took, directly from
-  /// its mailbox.
-  fn take_back(named: &RunRef<C>) -> Option<MailboxRun<C>> {
-    named.clone().claim().ok()
-  }
-
   /// Takes the runs of `mailbox` that wait in the list, for a mailbox that
   /// has closed. The caller drops them outside the lock.
   ///
@@ -657,24 +689,23 @@ impl<C: MailboxCell> ManualExecutor<C> {
   }
 }
 
-/// Makes a ticket for the executor of a slot. A ticket that names a run takes
-/// that run out of its mailbox. Without a name, or when somebody else has
-/// taken the run there, it takes the first runnable task of the slot in the
-/// list.
-pub(crate) type TicketMaker<C> = Box<dyn Fn(usize, Option<RunRef<C>>) -> Ticket + Send + Sync>;
+/// Lets a thread of the executor of a slot into the system. It runs the run that
+/// waits in the mailbox it brings. Without a mailbox, or when somebody else has
+/// taken the run there, it runs the first runnable task of the slot in the list.
+pub(crate) type SlotRunner<C> = Arc<dyn Fn(usize, Option<Arc<Mailbox<C>>>) + Send + Sync>;
 
-/// Recovers a ticket when the executor refuses it or unwinds.
+/// Recovers a run when the executor refuses its mailbox or unwinds.
 ///
 /// On a rejection (`refused == true`), taking back the named run calls
-/// `give_up()` to clear `SCHEDULED` so a later message can schedule the
+/// `set_as_idle()` to clear `SCHEDULED` so a later message can schedule the
 /// mailbox again (`Dispatcher.scala:159-165`). When `execute` unwinds with
 /// anything other than a rejection (`refused == false`), the run is taken back
-/// and dropped *without* `set_as_idle()`, leaving the mailbox scheduled just
-/// as Pekko's `Dispatcher.registerForExecution` does (`Dispatcher.scala:146-171`).
+/// and its reservation released *without* `set_as_idle()`, leaving the mailbox
+/// scheduled just as Pekko's `Dispatcher.registerForExecution` does (`Dispatcher.scala:146-171`).
 struct RecoverHandOver<'a, C: MailboxCell> {
   pool: &'a DispatcherPool,
   slot: usize,
-  named: Option<&'a RunRef<C>>,
+  named: Option<RunName<'a, C>>,
   accepted: bool,
   refused: bool,
 }
@@ -684,13 +715,12 @@ impl<C: MailboxCell> Drop for RecoverHandOver<'_, C> {
     if self.accepted {
       return;
     }
-    match self.named.and_then(ManualExecutor::take_back) {
-      | Some(run) => {
+    match self.named.filter(|named| named.claim()) {
+      | Some(named) => {
         if self.refused {
-          run.give_up();
-        } else {
-          drop(run);
+          named.mailbox().set_as_idle();
         }
+        named.mailbox().release_reservation();
       },
       | None => self.pool.park(self.slot),
     }

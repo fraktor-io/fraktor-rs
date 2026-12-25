@@ -31,8 +31,8 @@ mod refused;
 mod reservation_tracker;
 mod routing_startup;
 mod run;
+mod run_name;
 mod run_outcome;
-mod run_ref;
 mod run_report;
 mod status;
 mod waiting_run;
@@ -46,7 +46,7 @@ use crate::kernel::{
   actor::actor_ref::{ActorRef, CreatorKey},
   dispatch::{
     balancing_dispatcher::BalancingTeam,
-    calling_thread::{ManualExecutor, ManualTask},
+    calling_thread::{ManualExecutor, ManualTask, SlotRunner},
     message_queue::{ClassifiedEnvelope, MessageQueue, UnstartedQueue},
     pool::PoolAttachment,
     RunLimits, SystemMessage,
@@ -76,8 +76,8 @@ pub(crate) use refused::Refused;
 pub(crate) use reservation_tracker::ReservationTracker;
 use routing_startup::RoutingStartup;
 pub(crate) use run::MailboxRun;
+pub(crate) use run_name::RunName;
 pub(crate) use run_outcome::RunOutcome;
-pub(crate) use run_ref::RunRef;
 pub(crate) use run_report::RunReport;
 pub(crate) use status::MailboxStatus;
 use waiting_run::WaitingRun;
@@ -124,8 +124,8 @@ mod system_message_list_mbt_test;
 /// the end of a run.
 ///
 /// **The waiting run.** A run of a mailbox with an executor waits in the
-/// mailbox itself, and its ticket names it (#105). Whoever takes it there
-/// owns it. The end of the system looks for these runs in its actor table, so
+/// mailbox itself, and the executor gets that mailbox (#105, #2480). Whoever
+/// takes the run there owns it. The end of the system looks for these runs in its actor table, so
 /// a mailbox outside the table keeps none, and once the end has been asked
 /// for every run waits in the list of the system.
 ///
@@ -165,6 +165,8 @@ pub(crate) struct Mailbox<C> {
   /// system whose dispatchers run on pools, or `None` when the caller
   /// drives the mailbox by hand (#256).
   pool_slot: Option<usize>,
+  /// The way from a thread of that executor into the system.
+  runner: Option<SlotRunner<C>>,
   /// What the mailbox's dispatcher reports to about its actor (#1750).
   pub(crate) observer: DispatcherObserver,
   /// How the mailbox holds the executor of `pool_slot` until it closes.
@@ -249,6 +251,7 @@ impl<C: MailboxCell> Mailbox<C> {
       is_logger_queue: false,
       has_bounded_deque: false,
       pool_slot: None,
+      runner: None,
       observer: DispatcherObserver::default(),
       attachment: None,
       limits,
@@ -886,6 +889,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// The mailbox, run on and attached to the executor `slot` of its system's pools.
   pub(crate) fn with_pool_slot(mut self, slot: Option<usize>) -> Self {
     self.pool_slot = slot;
+    self.runner = self.slot_runner();
     self.attachment = slot.and_then(|slot| self.executor.upgrade().and_then(|executor| executor.pool()?.attach(slot)));
     self
   }
@@ -893,8 +897,13 @@ impl<C: MailboxCell> Mailbox<C> {
   /// The mailbox, on its own executor `slot` of the pools, shut down when it closes (`PinnedDispatcher`).
   pub(crate) fn with_pinned_slot(mut self, slot: usize) -> Self {
     self.pool_slot = Some(slot);
+    self.runner = self.slot_runner();
     self.attachment = Some(PoolAttachment::Pinned { slot });
     self
+  }
+
+  fn slot_runner(&self) -> Option<SlotRunner<C>> {
+    self.executor.upgrade()?.slot_runner()
   }
 
   /// Attaches `actor` to the dispatcher observer before publication (#1750).

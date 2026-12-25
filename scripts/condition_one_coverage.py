@@ -96,17 +96,17 @@ SITES = [
     ),
     Site("runs", KERNEL / "dispatch/mailbox.rs", "fn try_schedule", "MailboxRun::new(Arc::clone(mailbox))"),
     Site(
-        "tickets",
-        KERNEL / "dispatch/mailbox/run_ref.rs",
-        "impl<C> Clone for RunRef<C>",
-        "Self { mailbox: Arc::clone(&self.mailbox), number: self.number }",
+        "kept",
+        KERNEL / "dispatch/calling_thread/manual_executor.rs",
+        "fn enqueue(&self",
+        "let mailbox = Arc::clone(run.mailbox());",
     ),
     Site("upgrades", KERNEL / "dispatch/mailbox/run.rs", "pub(crate) fn executor(&self)", "self.executor.upgrade()"),
     Site("locks", KERNEL / "sync/lock_cell.rs", "pub(crate) fn with<R>", "let mut f = Some(f);"),
 ]
 
-KINDS = ["paths", "mailbox_endpoints", "boundary_endpoints", "routed_endpoints", "runs", "tickets", "upgrades", "locks"]
-CLONES = ["paths", "mailbox_endpoints", "boundary_endpoints", "routed_endpoints", "runs", "tickets"]
+KINDS = ["paths", "mailbox_endpoints", "boundary_endpoints", "routed_endpoints", "runs", "kept", "upgrades", "locks"]
+CLONES = ["paths", "mailbox_endpoints", "boundary_endpoints", "routed_endpoints", "runs", "kept"]
 
 SECTIONS = REPO / "crates/actor/bundle/tests/condition_one_clones_sections.json"
 
@@ -121,30 +121,24 @@ PATH_OF = {
     PREFIX + "s4_two_actors_that_answer_each_other_release_their_handles": "Wins",
     PREFIX + "refused_a_send_to_a_stopped_actor_releases_its_handles": "Refused",
 }
-# What the spec does not model: the kinds of the clones of S1, the ticket of a
-# pool, and the default listener, which queues the refused message's dead
+# What the spec does not model: the kinds of the clones of S1, the next run of
+# a batch on a pool, and the default listener, which queues the refused message's dead
 # letter as another message.
 #
-# Every ticket of a pool is a clone of the mailbox's handle, because the thread
-# that hands it over keeps its own to take a refused run back. A send that wins
-# the reservation therefore makes one clone more than `Wins`. The owner accepted
-# that until #2480 hands the mailbox itself over. In a batch, only a run that
-# leaves messages makes one, for the five messages of its throughput.
+# A send that wins the reservation gives the handle of its run to the executor
+# and borrows the mailbox from the reference it sends to, so it makes the clones
+# of `Wins` (#2480). A run that leaves messages has only the handle that goes to
+# the executor. It keeps one more for a refusal, once for the five messages of
+# its throughput.
 #
 # The event stream hands the listener the dead letter from no sender, the
 # system's dead letters, as Pekko's `EventStream.publish` does (#1810).
 KIND_COUNTS = {
     PREFIX + "s1_queued_messages_hold_only_their_sender": {"paths": 1, "boundary_endpoints": 1},
-    PREFIX + "pooled_a_send_that_wins_the_reservation_releases_its_run_and_its_ticket": {
-        "runs": 1,
-        "tickets": 1,
-        "arc_clones": 4,
-        "upgrades": 1,
-        "atomic_ops": 5,
-    },
-    PREFIX + "pooled_a_run_that_leaves_messages_releases_its_next_ticket": {
+    PREFIX + "pooled_a_send_that_wins_the_reservation_hands_its_mailbox_over": {"runs": 1, "kept": 0},
+    PREFIX + "pooled_a_run_that_leaves_messages_hands_its_mailbox_over_again": {
         "runs": 0,
-        "tickets": Fraction(1, 5),
+        "kept": Fraction(1, 5),
         "arc_clones": 2 + Fraction(1, 5),
         "upgrades": 0,
         "atomic_ops": 2 + Fraction(1, 5),

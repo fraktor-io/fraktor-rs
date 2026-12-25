@@ -24,7 +24,7 @@ mod lazy_dispatcher_executor;
 mod pool_attachment;
 
 pub(crate) use dispatcher_executor_registration::DispatcherExecutorRegistration;
-pub(crate) use dispatcher_pool::{DispatcherPool, Ticket};
+pub(crate) use dispatcher_pool::DispatcherPool;
 pub(crate) use execution_context_executor::ExecutionContextExecutor;
 pub(crate) use lazy_dispatcher_executor::LazyDispatcherExecutor;
 pub(crate) use pool_attachment::PoolAttachment;

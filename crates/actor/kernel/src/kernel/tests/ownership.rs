@@ -274,9 +274,9 @@ fn pooled_system(name: &str, tickets: &HeldTickets) -> ActorSystem {
 }
 
 // The way of a thread pool: every send finds the actor idle, its run waits in
-// the mailbox, and the executor gets a ticket that names the run.
+// the mailbox, and the executor gets that mailbox.
 #[test]
-fn pooled_a_send_that_wins_the_reservation_releases_its_run_and_its_ticket() {
+fn pooled_a_send_that_wins_the_reservation_hands_its_mailbox_over() {
   let n = messages();
   let tickets = HeldTickets::default();
   let mut system = pooled_system("ConditionOnePooled", &tickets);
@@ -297,7 +297,7 @@ fn pooled_a_send_that_wins_the_reservation_releases_its_run_and_its_ticket() {
 // each run that leaves messages reserves the mailbox again and hands the
 // executor one more ticket.
 #[test]
-fn pooled_a_run_that_leaves_messages_releases_its_next_ticket() {
+fn pooled_a_run_that_leaves_messages_hands_its_mailbox_over_again() {
   let n = messages();
   let tickets = HeldTickets::default();
   let mut system = pooled_system("ConditionOnePooledBatch", &tickets);

@@ -386,7 +386,7 @@ fn dropped_bound_mailbox_without_close_still_unregisters_once() {
   );
   let pool = DispatcherPool::with_dispatchers(vec![lazy], None, None, Box::new(|_| {}));
   let manual = Arc::new(ManualExecutor::<ActorCell>::new(0, None, &SpinLockFactory));
-  manual.install_pool(pool, Box::new(|_, _| Runnable::new(|| {})));
+  manual.install_pool(pool, Arc::new(|_, _| {}));
   let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
   let refused: Arc<dyn Fn(Envelope) + Send + Sync> = Arc::new(|_| {});
   let mailbox = Arc::new(
@@ -503,7 +503,7 @@ fn panicking_register_still_finishes_lifecycle_so_later_close_unregisters() {
   );
   let pool = DispatcherPool::with_dispatchers(vec![lazy], None, None, Box::new(|_| {}));
   let manual = Arc::new(ManualExecutor::<ActorCell>::new(0, None, &SpinLockFactory));
-  manual.install_pool(pool, Box::new(|_, _| Runnable::new(|| {})));
+  manual.install_pool(pool, Arc::new(|_, _| {}));
   let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
   let refused: Arc<dyn Fn(Envelope) + Send + Sync> = Arc::new(|_| {});
   let mailbox = Arc::new(

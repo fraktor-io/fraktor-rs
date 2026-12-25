@@ -124,17 +124,13 @@ struct Slots {
   parked: BTreeMap<usize, usize>,
 }
 
-/// A piece of work a pool runs: it takes the permit of the system and runs
-/// one task of the dispatcher it was handed for.
-pub(crate) type Ticket = Runnable;
-
 /// The executors of a system's dispatchers, by slot (#256, stage 5a of #234).
 ///
 /// The system's [`ManualExecutor`](crate::kernel::dispatch::calling_thread::ManualExecutor)
-/// makes the tickets and hands them over here, one for each task. A ticket
-/// names the run of a mailbox, as Pekko hands the mailbox itself to the
-/// executor (`Dispatcher.registerForExecution`, #105), or it runs the first
-/// runnable task of its dispatcher in the system's list.
+/// hands them their work here. That is a mailbox itself, as in Pekko's
+/// `Dispatcher.registerForExecution` (`Dispatcher.scala:146-171`, #2480), or a
+/// ticket that runs the first runnable task of its dispatcher in the system's
+/// list.
 ///
 /// A slot is never given to a second executor: a pinned actor's executor
 /// leaves the table when the actor stops, and the next pinned actor gets a
@@ -380,17 +376,17 @@ impl DispatcherPool {
     }
   }
 
-  /// Hands `ticket` to the executor of `slot`, and tries once more when it
+  /// Hands `task` to the executor of `slot`, and tries once more when it
   /// refuses it, as `Dispatcher.registerForExecution` does. Returns `false`
   /// when it refused both, or `slot` has no executor.
-  pub(crate) fn dispatch(&self, slot: usize, ticket: Ticket) -> bool {
+  pub(crate) fn dispatch(&self, slot: usize, task: Runnable) -> bool {
     let entry = self.slots.with(|slots| slots.executors.get(&slot).map(PoolSlot::share));
     let Some(executor) = entry.as_ref().and_then(PoolSlot::executor) else {
       return false;
     };
     // The retry reads the slot's executor again, as Pekko's reads
     // `executorService` again (`Dispatcher.registerForExecution`).
-    match executor.execute(ticket) {
+    match executor.execute(task) {
       | Ok(()) => true,
       | Err(refused) => match entry.as_ref().and_then(PoolSlot::executor) {
         | Some(again) => again.execute(refused.into_task()).is_ok(),

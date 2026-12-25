@@ -44,6 +44,7 @@ use crate::kernel::sync::atomic_list::ListNode;
 use crate::kernel::sync::Arc;
 use crate::kernel::sync::SpinLockFactory;
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_kernel_domain::dispatch::mailbox::RunNumber;
 
 // The wait of a sender on a full bounded queue, and the replay of
 // specs/bounded_push_wait.qnt (#1223).
@@ -1079,6 +1080,12 @@ impl<C: MailboxCell> Mailbox<C> {
   /// waits in the mailbox, for a replay that compares both with its model.
   pub(crate) fn last_run_for_replay(&self) -> (u64, bool) {
     self.waiting.last()
+  }
+
+  /// Returns the number of the last run that drew one, for a test that takes
+  /// that run back.
+  pub(crate) fn last_number_for_replay(&self) -> RunNumber {
+    self.waiting.last_number()
   }
 
   /// Returns copies of the system messages that wait, in the order they

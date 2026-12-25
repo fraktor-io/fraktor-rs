@@ -191,26 +191,27 @@ fn finish(system: ActorSystem, tasks: &HeldTasks) {
 }
 
 #[test]
-fn the_run_of_an_actor_takes_one_allocation_on_its_way_to_a_pool() {
+fn the_run_of_an_actor_takes_no_allocation_on_its_way_to_a_pool() {
   let tasks = HeldTasks::new();
   let dispatchers =
     Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, Arc::new(tasks.clone()), Throughput::new(5));
   let mut system =
     ActorSystem::with_setup("TaskAllocationPool", Arc::new(ChannelBoundary::new()), setup().with_setup(dispatchers));
 
-  assert_eq!(cost_of_a_hand_over(&mut system, &tasks), 1);
+  // The executor gets the mailbox itself (`Dispatcher.scala:146-171`).
+  assert_eq!(cost_of_a_hand_over(&mut system, &tasks), 0);
   finish(system, &tasks);
 }
 
 #[test]
-fn the_run_of_an_actor_takes_two_allocations_on_its_way_to_an_execution_context() {
+fn the_run_of_an_actor_takes_one_allocation_on_its_way_to_an_execution_context() {
   let tasks = HeldTasks::new();
   let bootstrap = BootstrapSetup::new().with_default_execution_context(Arc::new(tasks.clone()));
   let mut system =
     ActorSystem::with_setup("TaskAllocationContext", Arc::new(ChannelBoundary::new()), setup().with_setup(bootstrap));
 
-  // The run, and the closure an execution context takes instead of a task of the port.
-  assert_eq!(cost_of_a_hand_over(&mut system, &tasks), 2);
+  // The closure an execution context takes instead of a task of the port.
+  assert_eq!(cost_of_a_hand_over(&mut system, &tasks), 1);
   finish(system, &tasks);
 }
 

@@ -37,7 +37,7 @@ mod tests;
 /// here. No lock orders the two sides, and in the one order of all `SeqCst`
 /// accesses at least one of them sees the other.
 ///
-/// The protocol is `specs/dispatcher_direct_run.qnt`.
+/// The protocol is `specs/impl/dispatcher_direct_run_impl.qnt`.
 pub(super) struct WaitingRun(AtomicU64);
 
 impl WaitingRun {

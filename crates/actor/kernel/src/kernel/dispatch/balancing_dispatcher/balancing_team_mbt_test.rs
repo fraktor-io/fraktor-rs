@@ -293,7 +293,7 @@ impl TeamDriver {
     let pool =
       DispatcherPool::with_dispatchers(Vec::new(), None, None, Box::new(|_| panic!("the executor refuses nothing")));
     pool.add(Arc::new(counted));
-    executor.install_pool(pool, Box::new(|_, _| Runnable::new(|| {})));
+    executor.install_pool(pool, Arc::new(|_, _| {}));
     let team =
       Arc::new(BalancingTeam::new(Arc::new(UnboundedQueue::new(&SpinLockFactory)), teamwork, &SpinLockFactory));
     let members = MEMBERS.iter().map(|&number| (number, Self::member(&team, &executor))).collect();

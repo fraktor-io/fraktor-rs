@@ -23,4 +23,9 @@ impl WaitingRun {
     let word = WaitingRunWord::from_raw(self.0.load(Ordering::SeqCst));
     (word.raw() / WaitingRunWord::NUMBER_UNIT, word.is_waiting())
   }
+
+  /// Returns the number of the last run that drew one.
+  pub(crate) fn last_number(&self) -> RunNumber {
+    WaitingRunWord::from_raw(self.0.load(Ordering::SeqCst)).number()
+  }
 }
