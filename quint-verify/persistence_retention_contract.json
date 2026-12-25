@@ -1,5 +1,5 @@
 {
-  "spec": "crates/persistence/kernel/specs/persistence_retention.qnt",
+  "spec": "crates/persistence/kernel/specs/interface/persistence_retention_contract.qnt",
   "main": "persistence_retention",
   "invariant": "invariant",
   "max_steps": 7,

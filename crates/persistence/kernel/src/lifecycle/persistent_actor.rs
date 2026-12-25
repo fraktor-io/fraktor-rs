@@ -52,6 +52,14 @@ struct InFlightWrite {
   records: Vec<JournalRecord>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SnapshotDue {
+  sequence_nr: u64,
+  /// `true` for a periodic retention snapshot; `false` for a post-recovery snapshot
+  /// (`SnapshotWithoutRetention`, `ReplayingEvents.scala:324-329`).
+  with_retention: bool,
+}
+
 const DEFAULT_MAX_OLD_WRITERS: NonZeroUsize = NonZeroUsize::new(10).expect("not zero");
 
 /// Sans-IO event-sourced actor coordinating recovery, stashing, writes, and retention.
@@ -71,8 +79,10 @@ pub struct PersistentActor<M> {
   writer: WriterUuid,
   write_restarts: u32,
   pending_restart: Option<PendingRestart>,
-  /// Sequence number of the snapshot that retention waits for. A later one answers, too.
-  snapshot_due: Option<u64>,
+  /// Sequence number of the snapshot that retention or recovery waits for. A later one answers, too.
+  snapshot_due: Option<SnapshotDue>,
+  /// Count of events replayed during the current recovery (`ReplayingEvents.scala:145, 325`).
+  replayed_events: u64,
   /// Skips a period that ends before the retention of an earlier one did
   /// (`retentionInProgress`, `BehaviorSetup.scala:201-303`).
   retention_in_progress: bool,
@@ -104,6 +114,7 @@ impl<M> PersistentActor<M> {
       write_restarts: 0,
       pending_restart: None,
       snapshot_due: None,
+      replayed_events: 0,
       retention_in_progress: false,
     }
   }
@@ -510,6 +521,7 @@ impl<M> PersistentActor<M> {
     );
     self.in_flight_write = None;
     self.snapshot_due = None;
+    self.replayed_events = 0;
     self.retention_in_progress = false;
     Ok(self.start())
   }
@@ -535,16 +547,17 @@ impl<M> PersistentActor<M> {
     if session_id == 0 || session_id > self.session_id {
       return (Vec::new(), Vec::new());
     }
-    let asked = self.snapshot_due.is_some_and(|due| sequence_nr >= due);
-    if asked {
+    let due = self.snapshot_due.filter(|due| sequence_nr >= due.sequence_nr);
+    if due.is_some() {
       self.snapshot_due = None;
     }
+    let with_retention = due.is_some_and(|entry| entry.with_retention);
     if let Err(err) = result {
-      self.retention_in_progress &= !asked;
+      self.retention_in_progress &= !with_retention;
       return (vec![PersistenceOutcome::SnapshotSaveFailed(err)], Vec::new());
     }
     let saved = vec![PersistenceOutcome::SnapshotSaved { sequence_nr }];
-    if !asked {
+    if !with_retention {
       return (saved, Vec::new());
     }
     let retention = self.config.retention;
@@ -696,6 +709,7 @@ impl<M> PersistentActor<M> {
 
   fn emit_recovered(&mut self, records: Vec<JournalRecord>, outcomes: &mut Vec<PersistenceOutcome<M>>) {
     for record in records {
+      self.replayed_events = self.replayed_events.saturating_add(1);
       if record.sequence_nr > self.last_sequence_nr.value() {
         self.last_sequence_nr = SequenceNr::new(record.sequence_nr);
       }
@@ -714,6 +728,8 @@ impl<M> PersistentActor<M> {
       self.phase = next;
       if next == EffectorPhase::Stopping {
         cmds.push(PersistenceCommand::StopActor);
+      } else if next == EffectorPhase::Ready && self.config.retention.snapshot_after_recovery(self.replayed_events) {
+        self.snapshot_due = Some(SnapshotDue { sequence_nr: position, with_retention: false });
       }
     }
     (
@@ -749,8 +765,8 @@ impl<M> PersistentActor<M> {
           ends_period |= self.config.retention.snapshot_when(seq);
           outcomes.push(PersistenceOutcome::Persisted { sequence_nr: seq, record });
         }
-        if ends_period && self.snapshot_due.is_none() && !self.retention_in_progress {
-          self.snapshot_due = Some(self.last_sequence_nr());
+        if ends_period && !self.retention_in_progress && !self.snapshot_due.is_some_and(|due| due.with_retention) {
+          self.snapshot_due = Some(SnapshotDue { sequence_nr: self.last_sequence_nr(), with_retention: true });
           self.retention_in_progress = true;
         }
         let cmds = self.complete_persist_phase();

@@ -511,8 +511,24 @@ def event_sourcing.retention_criteria.RetentionCriteria.snapshot_when
     then core.num.U64.is_multiple_of sequence_nr number_of_events
     else ok false
 
+/-- [fraktor_persistence_domain::event_sourcing::retention_criteria::{fraktor_persistence_domain::event_sourcing::retention_criteria::RetentionCriteria}::snapshot_after_recovery]:
+    Source: 'crates/persistence/domain/src/event_sourcing/retention_criteria.rs', lines 67:2-72:3
+    Visibility: public -/
+def event_sourcing.retention_criteria.RetentionCriteria.snapshot_after_recovery
+  (self : event_sourcing.retention_criteria.RetentionCriteria)
+  (events_replayed : Std.U64) :
+  Result Bool
+  := do
+  match self with
+  | event_sourcing.retention_criteria.RetentionCriteria.Disabled => ok false
+  | event_sourcing.retention_criteria.RetentionCriteria.SnapshotEvery
+    number_of_events _ _ =>
+    if number_of_events != 0#u64
+    then ok (events_replayed >= number_of_events)
+    else ok false
+
 /-- [fraktor_persistence_domain::event_sourcing::retention_criteria::{fraktor_persistence_domain::event_sourcing::retention_criteria::RetentionCriteria}::delete_upper_sequence_nr]:
-    Source: 'crates/persistence/domain/src/event_sourcing/retention_criteria.rs', lines 67:2-77:3
+    Source: 'crates/persistence/domain/src/event_sourcing/retention_criteria.rs', lines 77:2-87:3
     Visibility: public -/
 def
   event_sourcing.retention_criteria.RetentionCriteria.delete_upper_sequence_nr
@@ -530,7 +546,7 @@ def
     | some kept => ok (core.num.U64.saturating_sub snapshot_sequence_nr kept)
 
 /-- [fraktor_persistence_domain::event_sourcing::retention_criteria::{fraktor_persistence_domain::event_sourcing::retention_criteria::RetentionCriteria}::events_to_delete]:
-    Source: 'crates/persistence/domain/src/event_sourcing/retention_criteria.rs', lines 84:2-95:3
+    Source: 'crates/persistence/domain/src/event_sourcing/retention_criteria.rs', lines 94:2-105:3
     Visibility: public -/
 def event_sourcing.retention_criteria.RetentionCriteria.events_to_delete
   (self : event_sourcing.retention_criteria.RetentionCriteria)
@@ -552,7 +568,7 @@ def event_sourcing.retention_criteria.RetentionCriteria.events_to_delete
     else ok none
 
 /-- [fraktor_persistence_domain::event_sourcing::retention_criteria::{fraktor_persistence_domain::event_sourcing::retention_criteria::RetentionCriteria}::snapshots_to_delete_after_save]:
-    Source: 'crates/persistence/domain/src/event_sourcing/retention_criteria.rs', lines 104:2-116:3
+    Source: 'crates/persistence/domain/src/event_sourcing/retention_criteria.rs', lines 114:2-126:3
     Visibility: public -/
 def
   event_sourcing.retention_criteria.RetentionCriteria.snapshots_to_delete_after_save
@@ -576,7 +592,7 @@ def
            else ok (some upper)
 
 /-- [fraktor_persistence_domain::event_sourcing::retention_criteria::{fraktor_persistence_domain::event_sourcing::retention_criteria::RetentionCriteria}::snapshots_to_delete_after_events]:
-    Source: 'crates/persistence/domain/src/event_sourcing/retention_criteria.rs', lines 125:2-136:3
+    Source: 'crates/persistence/domain/src/event_sourcing/retention_criteria.rs', lines 135:2-146:3
     Visibility: public -/
 def
   event_sourcing.retention_criteria.RetentionCriteria.snapshots_to_delete_after_events

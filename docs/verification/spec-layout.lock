@@ -338,7 +338,6 @@ crates/persistence/kernel/specs/persistence_journal_replays.qnt
 crates/persistence/kernel/specs/persistence_journal_writes.qnt
 crates/persistence/kernel/specs/persistence_plugins.qnt
 crates/persistence/kernel/specs/persistence_port_future.qnt
-crates/persistence/kernel/specs/persistence_retention.qnt
 crates/persistence/kernel/specs/persistence_write_failure.qnt
 crates/persistence/port/specs/persistence_read_journal_port.qnt
 crates/persistence/port/specs/persistence_snapshot_port.qnt

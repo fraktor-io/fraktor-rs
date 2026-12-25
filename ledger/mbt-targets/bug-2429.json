@@ -1,7 +1,7 @@
 {
   "issue": 2429,
   "behavior": "After a snapshot was saved, retention deletes old events first. Only after that deletion succeeded does it delete snapshots, up to the last deleted event minus one, so that the snapshot that the remaining events start from stays.",
-  "spec": "crates/persistence/kernel/specs/persistence_retention.qnt",
+  "spec": "crates/persistence/kernel/specs/interface/persistence_retention_contract.qnt",
   "module": "persistence_retention",
   "run": "deleteEventsTest",
   "replay": "persistence-retention",

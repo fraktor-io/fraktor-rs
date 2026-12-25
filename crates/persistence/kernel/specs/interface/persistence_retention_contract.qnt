@@ -16,7 +16,7 @@
 // This file has been modified from the Apache Pekko original.
 
 // Retention: when it asks for a snapshot, and the deletion of old events and snapshots after that
-// snapshot was saved (#2429, #2423).
+// snapshot was saved (#2429, #2423, #2495).
 //
 // Pekko v2.0.0 source, persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal:
 //   BehaviorSetup.scala
@@ -31,8 +31,9 @@
 //     1048-1066  deleted events delete the snapshots below the last deleted event
 //     1067-1069  a failed deletion of events deletes no snapshot, and ends retention
 //     1085-1093  the answer to a deletion of snapshots ends retention
-//   ReplayingSnapshot.scala 157-162, ReplayingEvents.scala 215-216, 253-257
-//                an answer to a deletion is ignored during recovery
+//   ReplayingSnapshot.scala 157-162, ReplayingEvents.scala 215-216, 253-257, 324-329
+//                an answer to a deletion is ignored during recovery; a recovery that replayed at
+//                least one period asks for a snapshot without retention deletions
 //   ExternalInteractions.scala
 //     internalDeleteEvents, internalDeleteSnapshots: nothing to delete at or below zero
 //   RetentionCriteriaImpl.scala
@@ -50,7 +51,6 @@
 //     period that ends before the save asks for no second snapshot.
 //   - The store deletes the snapshot of a failed save, and the persistent actor does not know about it
 //     (SnapshotStore.scala:80-84). persistence_failed_snapshot_save.qnt has that deletion.
-//   - Temporary, #2495 fixes it: a long recovery asks for no snapshot (ReplayingEvents.scala:324-329).
 module persistence_retention {
   type Config = { every: int, keep: int, deleteEvents: bool, onlyOne: bool }
 
@@ -64,13 +64,16 @@ module persistence_retention {
     | Save({ seq: int, ok: bool })
     | Delete({ ok: bool })
     | Restart
-    | Recovered
+    | Recovered({ replayed: int })
 
   var lastAction: Action
   var config: Config
   var lastSeq: int
-  // The event at which retention asked for a snapshot that was not saved yet, or 0.
+  // The event at which retention or recovery asked for a snapshot that was not saved yet, or 0.
   var due: int
+  // Whether `due` runs retention deletions on save (true) or is a recovery snapshot without
+  // retention (false, `SnapshotWithoutRetention`, `ReplayingEvents.scala:324-329`).
+  var dueWithRetention: bool
   // Sequence numbers of the snapshots that were saved, whether or not they still exist.
   var saved: Set[int]
   // The newest snapshot that was saved because retention asked for one, or 0.
@@ -112,6 +115,7 @@ module persistence_retention {
     config' = { every: 0, keep: 0, deleteEvents: false, onlyOne: false },
     lastSeq' = 0,
     due' = 0,
+    dueWithRetention' = false,
     saved' = Set(),
     newestAsked' = 0,
     deletionCutShort' = false,
@@ -131,6 +135,7 @@ module persistence_retention {
     config' = { every: every, keep: keep, deleteEvents: deleteEvents, onlyOne: onlyOne },
     lastSeq' = lastSeq,
     due' = due,
+    dueWithRetention' = dueWithRetention,
     saved' = saved,
     newestAsked' = newestAsked,
     deletionCutShort' = deletionCutShort,
@@ -149,8 +154,9 @@ module persistence_retention {
   // when one of them ends a period.
   action persist(seq: int): bool = {
     val endsPeriod = seq / config.every > lastSeq / config.every
-    val asks = endsPeriod and due == 0 and not(inProgress)
+    val asks = endsPeriod and not(dueWithRetention) and not(inProgress)
     val nextDue = if (asks) seq else due
+    val nextWithRetention = if (asks) true else dueWithRetention
     all {
       config.every > 0,
       not(recovering),
@@ -159,6 +165,7 @@ module persistence_retention {
       config' = config,
       lastSeq' = seq,
       due' = nextDue,
+      dueWithRetention' = nextWithRetention,
       saved' = saved,
       newestAsked' = newestAsked,
       deletionCutShort' = deletionCutShort,
@@ -175,10 +182,12 @@ module persistence_retention {
   }
 
   // The save of a snapshot at `seq` ends. It answers retention unless it is older than the snapshot
-  // that retention asked for. Any other snapshot is the application's own.
+  // that retention asked for, or was recommended after recovery (`SnapshotWithoutRetention`).
   action save(seq: int, ok: bool): bool = {
     val asked = due > 0 and seq >= due
+    val runsRetention = asked and dueWithRetention
     val nextDue = if (asked) 0 else due
+    val nextWithRetention = if (asked) false else dueWithRetention
     all {
       seq > 0,
       not(recovering),
@@ -188,17 +197,18 @@ module persistence_retention {
       config' = config,
       lastSeq' = lastSeq,
       due' = nextDue,
+      dueWithRetention' = nextWithRetention,
       saved' = if (ok) saved.union(Set(seq)) else saved,
-      newestAsked' = if (ok and asked) seq else newestAsked,
+      newestAsked' = if (ok and runsRetention) seq else newestAsked,
       deletionCutShort' = deletionCutShort,
-      inProgress' = if (asked) (inProgress and ok and afterSave(config, seq) != []) else inProgress,
+      inProgress' = if (runsRetention) (inProgress and ok and afterSave(config, seq) != []) else inProgress,
       overlapped' = overlapped,
       restarted' = restarted,
       askedInRecovery' = askedInRecovery,
       recovering' = recovering,
       eventsDeletedTo' = eventsDeletedTo,
       snapshots' = if (not(ok)) snapshots else if (config.onlyOne) Set(seq) else snapshots.union(Set(seq)),
-      requests' = if (ok and asked) requests.concat(afterSave(config, seq)) else requests,
+      requests' = if (ok and runsRetention) requests.concat(afterSave(config, seq)) else requests,
       recommended' = (nextDue > 0),
     }
   }
@@ -214,6 +224,7 @@ module persistence_retention {
       config' = config,
       lastSeq' = lastSeq,
       due' = due,
+      dueWithRetention' = dueWithRetention,
       saved' = saved,
       newestAsked' = newestAsked,
       deletionCutShort' = (deletionCutShort or not(ok) or recovering),
@@ -236,6 +247,7 @@ module persistence_retention {
     lastAction' = Restart,
     recovering' = true,
     due' = 0,
+    dueWithRetention' = false,
     inProgress' = false,
     recommended' = false,
     overlapped' = overlapped,
@@ -251,25 +263,40 @@ module persistence_retention {
     requests' = requests,
   }
 
-  action recovered = all {
-    recovering,
-    lastAction' = Recovered,
-    recovering' = false,
-    due' = due,
-    inProgress' = inProgress,
-    overlapped' = overlapped,
-    recommended' = recommended,
-    restarted' = restarted,
-    config' = config,
-    lastSeq' = lastSeq,
-    saved' = saved,
-    newestAsked' = newestAsked,
-    deletionCutShort' = deletionCutShort,
-    askedInRecovery' = askedInRecovery,
-    eventsDeletedTo' = eventsDeletedTo,
-    snapshots' = snapshots,
-    requests' = requests,
+  // Recovery finishes after replaying `replayed` events. When `replayed >= config.every`, Pekko
+  // saves a snapshot with `SnapshotWithoutRetention` (`ReplayingEvents.scala:324-329`).
+  action recoveredWith(replayed: int): bool = {
+    val wantsSnapshot = replayed >= config.every
+    val nextDue = if (wantsSnapshot) lastSeq else 0
+    all {
+      recovering,
+      replayed >= 0,
+      replayed <= lastSeq,
+      lastAction' = Recovered({ replayed: replayed }),
+      recovering' = false,
+      due' = nextDue,
+      dueWithRetention' = false,
+      inProgress' = inProgress,
+      overlapped' = overlapped,
+      recommended' = (nextDue > 0),
+      restarted' = restarted,
+      config' = config,
+      lastSeq' = lastSeq,
+      saved' = saved,
+      newestAsked' = newestAsked,
+      deletionCutShort' = deletionCutShort,
+      askedInRecovery' = askedInRecovery,
+      eventsDeletedTo' = eventsDeletedTo,
+      snapshots' = snapshots,
+      requests' = requests,
+    }
   }
+
+  action recovered = recoveredWith(0)
+
+  // In random exploration, recovery replays a full period whenever no saved snapshot covers it.
+  action recoveredInStep =
+    recoveredWith(if (lastSeq >= config.every and snapshots.forall(s => s <= lastSeq - config.every)) config.every else 0)
 
   action step = any {
     {
@@ -294,7 +321,7 @@ module persistence_retention {
       delete(ok)
     },
     all { not(restarted), restart },
-    recovered,
+    recoveredInStep,
   }
 
   // --- invariants ---
@@ -354,6 +381,15 @@ module persistence_retention {
     | _ => recommended == (due > 0)
   }
 
+  // A recovery that replayed at least `config.every` events recommends a snapshot without retention
+  // (`ReplayingEvents.scala:324-329`); fewer replayed events recommend none.
+  val recoveryPeriodRecommendation = match lastAction {
+    | Recovered(r) =>
+      if (r.replayed >= config.every) (recommended and not(dueWithRetention) and not(inProgress))
+      else not(recommended)
+    | _ => true
+  }
+
   val invariant = and {
     latestStateRecovers,
     remainingEventsReplay,
@@ -366,6 +402,7 @@ module persistence_retention {
     recoveryAsksForNothing,
     restartEndsRetention,
     lastAnswerEndsRetention,
+    recoveryPeriodRecommendation,
   }
 
   // --- runs ---
@@ -538,4 +575,26 @@ module persistence_retention {
     .expect(invariant and recommended and requests == [])
     .then(save(6, true)).then(persist(8))
     .expect(invariant and recommended and requests == [{ kind: "events", bound: 4 }])
+
+  // Recovery that replayed at least one full period recommends a snapshot whose save deletes nothing.
+  run recoveryFullPeriodRecommendsSnapshotNoDeleteTest = init
+    .then(configure(2, 1, true, false))
+    .then(persist(4))
+    .then(restart)
+    .then(recoveredWith(4))
+    .expect(invariant and recommended and requests == [])
+    .then(save(4, true))
+    .expect(invariant and not(recommended) and requests == [] and eventsDeletedTo == 0)
+    .then(persist(6))
+    .expect(invariant and recommended)
+    .then(save(6, true))
+    .expect(invariant and requests == [{ kind: "events", bound: 4 }])
+
+  // Recovery that replayed fewer than one period recommends no snapshot.
+  run recoveryShortReplayRecommendsNoneTest = init
+    .then(configure(2, 1, true, false))
+    .then(persist(2))
+    .then(restart)
+    .then(recoveredWith(1))
+    .expect(invariant and not(recommended) and requests == [])
 }
