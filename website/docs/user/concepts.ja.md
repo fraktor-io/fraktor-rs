@@ -50,9 +50,9 @@
 - `Flow` は上流入力と下流出力の間で要素を変換します。
 - `Sink` は要素を消費し、マテリアライズされた値を返します。
 
-`Source` と `Sink`（必要に応じて 1 つ以上の `Flow` を経由）を接続すると `RunnableGraph` になります。`graph.run(&materializer)` または `source.run_with(&sink, &materializer)` を呼ぶと、実行リソースが割り当てられて処理が始まります。
+`Source` と `Sink`（必要に応じて 1 つ以上の `Flow` を経由）を接続すると `RunnableGraph` になります。`graph.run(&materializer)` または `source.run_with(&sink, &materializer)` を呼ぶと、マテリアライザーの `StreamSupervisor` の下でアクターが起動し、ステージを実行します。スーパーバイザーがない場合、どちらもエラーを返します。`async_boundary()` を使うと、グラフの一部を別のアクターで実行できます。
 
-`Subscriber` は `on_subscribe` で `Subscription` を受け取ります。`Subscription::request(n)` を呼ぶと、追加で最大 `n` 件の要素を受け取れます。この仕組みで配送件数を制限しても、メモリ使用量に上限が付くわけではありません。たとえば `Source::from_vec` を実行すると、最初の要求より前に全要素が出力キューに複製されます。1 件ずつ要求する場合でも、キューには入力の全件が入ります。
+`Subscriber` は `on_subscribe` で `Subscription` を受け取ります。`Subscription::request(n)` を呼ぶと、追加で最大 `n` 件の要素を受け取れます。この仕組みで配送件数を制限しても、メモリ使用量に上限が付くわけではありません。非同期境界は、購読者が要素を要求する前に入力バッファの分だけ先に要求します。
 
 `StreamMaterializer::shutdown` は実行中のストリームを中断し、新たなマテリアライズを拒否します。購読中のサブスクライバーには `AbruptTerminationError` が届くことがあります。すべての要素が必要な場合は、ストリームの完了を待ってからマテリアライザを終了してください。
 

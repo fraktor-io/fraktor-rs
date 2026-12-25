@@ -285,27 +285,33 @@ test_kit.shutdown_test_kit();
 
 ## リアクティブストリームを構築する
 
-`Source::from_vec` を `Sink::as_publisher(false)` に直接接続します。生成されたパブリッシャーは購読者を 1 つだけ受け付け、2 つ目の購読を拒否します。
+ストリームはアクターの上で動きます。`ActorSystem` で `StreamSupervisor` を起動し、`StreamMaterializer` に渡してください。スーパーバイザーがない場合、`run` と `run_with` はエラーを返します。
 
-`Flow` を別にマテリアライズし、得られた変換関数を `examples/examples/stream_quickstart_sample.rs` の `CollectingSubscriber` に渡します。`request(2)` を呼ぶとパブリッシャーが `1` と `2` を配送します。購読側の `on_next` が各値を 10 倍し、`[10, 20]` を保存します。
+`Source::from_vec` を `Flow` 経由で `Sink::as_publisher(false)` に接続します。生成されたパブリッシャーは購読者を 1 つだけ受け付け、2 つ目の購読を拒否します。
+
+`CollectingSubscriber` は `examples/examples/stream_quickstart_sample.rs` にあります。その `request` は、需要を伝える前後に `run_until_idle` でシステムのアクターを実行します。`request(2)` を呼ぶと、ストリームが `10` と `20` を配送します。
 
 ```rust
 use std::sync::Arc;
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_stream_kernel::kernel::{
-  attributes::Attributes,
-  boundary::{Publisher, Subscriber},
+  boundary::Publisher,
   dsl::{Flow, Sink, Source},
   materializer::StreamMaterializer,
+  stage_actor::StreamSupervisor,
 };
 
-let mat = StreamMaterializer::defaults();
-let flow = Flow::from_function(|value: i32| value * 10, "scale-x10");
-let (transform, _label) = flow.materialize_with_attrs(&mat, &Attributes::none())?;
-let subscriber = CollectingSubscriber::new(transform);
-let publisher = Source::from_vec(vec![1_i32, 2, 3, 4]).run_with(&Sink::as_publisher(false), &mat);
-publisher.subscribe(Arc::clone(&subscriber) as Arc<dyn Subscriber<i32>>);
-subscriber.request(2);
-assert_eq!(subscriber.snapshot().0, vec![10, 20]);
+let mut system = ActorSystem::new("quickstart", Arc::new(ChannelBoundary::new()));
+let supervisor = StreamSupervisor::start(&system)?;
+let mat = StreamMaterializer::defaults().with_supervisor(&supervisor);
+
+let source = Source::from_vec(vec![1_i32, 2, 3, 4]).via(Flow::from_function(|value: i32| value * 10));
+let publisher = source.run_with(&Sink::as_publisher(false), &mat)?;
+let subscriber = Arc::new(CollectingSubscriber::default());
+publisher.subscribe(subscriber.clone());
+subscriber.request(2, &mut system);
+println!("{subscriber}"); // items=[10, 20] completed=false error=None
 mat.shutdown();
 ```
 

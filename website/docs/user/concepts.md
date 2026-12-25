@@ -50,9 +50,9 @@ This separation keeps the same kernel code portable across standard-library serv
 - `Flow` transforms elements between an upstream input and a downstream output.
 - `Sink` consumes elements and produces a materialized value.
 
-Connecting a `Source` to a `Sink` (optionally through one or more `Flow` stages) produces a `RunnableGraph`. Calling `graph.run(&materializer)` or `source.run_with(&sink, &materializer)` allocates runtime resources and starts execution.
+Connecting a `Source` to a `Sink` (optionally through one or more `Flow` stages) produces a `RunnableGraph`. Calling `graph.run(&materializer)` or `source.run_with(&sink, &materializer)` starts an actor below the materializer's `StreamSupervisor` that runs the stages. Both calls return an error if the materializer has no supervisor. `async_boundary()` runs a part of the graph on an actor of its own.
 
-A `Subscriber` receives a `Subscription` in `on_subscribe`. Calling `Subscription::request(n)` allows delivery of up to `n` more elements. This limits delivery but does not bound memory use. For example, when you run `Source::from_vec`, it clones every element into the output queue before the first request. The queue can therefore hold the entire input even if the subscriber requests one element at a time.
+A `Subscriber` receives a `Subscription` in `on_subscribe`. Calling `Subscription::request(n)` allows delivery of up to `n` more elements. This limits delivery but does not bound memory use: an asynchronous boundary requests up to its input buffer before the subscriber asks for elements.
 
 `StreamMaterializer::shutdown` aborts active streams and rejects new materializations. An active subscriber can receive `AbruptTerminationError`. If you need all elements, wait for the stream to complete before shutting down the materializer.
 
