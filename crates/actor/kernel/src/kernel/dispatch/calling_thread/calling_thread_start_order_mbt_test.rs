@@ -391,7 +391,7 @@ impl ItfReplayDriver for ReplayDriver {
         let mut watch = self.watch.borrow_mut();
         watch.walks += 1;
         watch.diverged = false;
-        watch.action = step.action_taken().to_owned();
+        watch.action = String::from(step.action_taken());
       },
       | action => {
         self.watch.borrow_mut().action = String::from(action);
@@ -448,7 +448,14 @@ fn replay(spec: String, init: &str) -> Watch {
       seed: String::from(SEED),
     },
   };
-  { if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver) } else { run_test(driver, config) } }.unwrap_or_else(|error| panic!("{init} replay failed: {error:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+    } else {
+      run_test(driver, config)
+    }
+  }
+  .unwrap_or_else(|error| panic!("{init} replay failed: {error:#}"));
   Rc::into_inner(watch).expect("replay done").into_inner()
 }
 

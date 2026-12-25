@@ -561,7 +561,15 @@ fn fatal_run_end_matches_quint_spec() {
   let failures: Vec<_> = [Path::CallerDrive, Path::PoolTicket, Path::SenderThread]
     .into_iter()
     .filter_map(|path| {
-      { if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(walks(path, "step")), RunEndDriver::new(path)) } else { run_test(RunEndDriver::new(path), walks(path, "step")) } }.err().map(|error| format!("{path:?}: {error:#}"))
+      {
+        if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+          ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(walks(path, "step")), RunEndDriver::new(path))
+        } else {
+          run_test(RunEndDriver::new(path), walks(path, "step"))
+        }
+      }
+      .err()
+      .map(|error| format!("{path:?}: {error:#}"))
     })
     .collect();
   assert!(failures.is_empty(), "the system leaves the model: {failures:#?}");
@@ -603,7 +611,11 @@ fn fatal_run_end_rejects_each_mutant() {
   assert_all_rejected(mutants.map(|(path, mutant, differs)| {
     let (name, at) = (format!("{mutant} on {path:?}"), format!("mutant{mutant}"));
     rejected_as_named_with_start(&name, RunEndDriver::new(path), Some(&at), differs, starts_trace, Some(1), |driver| {
-      { if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(walks(path, &format!("stepMutant{mutant}"))), driver) } else { run_test(driver, walks(path, &format!("stepMutant{mutant}"))) } }
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &walks(path, &format!("stepMutant{mutant}")), driver)
+      } else {
+        run_test(driver, walks(path, &format!("stepMutant{mutant}")))
+      }
     })
   }));
 }
