@@ -61,23 +61,21 @@ fn a_limited_recovery_replays_the_first_events_that_still_exist() {
   let registry =
     StdPersistenceBundle::file_plugin_registry(&dir.0, id("journal"), id("snapshot"), id("state")).expect("registry");
   let driver = StdPersistenceBundle::sync_driver_with_timeout(dilated(Duration::from_secs(5)));
+  let supervisor = StdPersistenceBundle::task_supervisor(registry, driver);
   let mut config = PersistenceConfig::new("orders".into());
   config.replay_page_size = 4;
 
   let mut writer = StdPersistenceBundle::persistent_actor::<String>(config.clone(), writer_uuid("writer"));
-  StdPersistenceBundle::recover_actor(&driver, &registry, &config, &mut writer).expect("recover");
-  StdPersistenceBundle::persist_events(&driver, &registry, &config, &mut writer, (1..=10).map(event).collect())
+  StdPersistenceBundle::recover_actor(&supervisor, &config, &mut writer).expect("recover");
+  StdPersistenceBundle::persist_events(&supervisor, &config, &mut writer, (1..=10).map(event).collect())
     .expect("driver")
     .expect("persist");
-  driver
-    .drive_journal(&registry, None, |journal| journal.delete_messages_to_erased("orders", 6))
-    .expect("driver")
-    .expect("delete");
+  supervisor.delete_messages_to(None, "orders", 6).expect("driver").expect("delete");
 
   config.recovery =
     Recovery::Custom { from_snapshot: SnapshotSelectionCriteria::NONE, to_sequence_nr: u64::MAX, replay_max: 3 };
   let mut reader = StdPersistenceBundle::persistent_actor::<String>(config.clone(), writer_uuid("reader"));
-  let outcomes = StdPersistenceBundle::recover_actor(&driver, &registry, &config, &mut reader).expect("recover");
+  let outcomes = StdPersistenceBundle::recover_actor(&supervisor, &config, &mut reader).expect("recover");
   let replayed: Vec<u64> = outcomes
     .iter()
     .filter_map(|outcome| match outcome {

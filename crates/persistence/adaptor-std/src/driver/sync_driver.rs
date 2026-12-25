@@ -69,6 +69,12 @@ impl SyncDriver {
     self
   }
 
+  /// Returns the configured per-operation timeout override, if any.
+  #[must_use]
+  pub const fn timeout(&self) -> Option<Duration> {
+    self.timeout
+  }
+
   /// Returns the cooperative shutdown handle bound to this driver.
   #[must_use]
   pub const fn shutdown_handle(&self) -> &DriverShutdown {

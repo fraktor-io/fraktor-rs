@@ -7,17 +7,18 @@ pub async fn fraktor_actor_kernel::kernel::pattern::retry<T, E, F>(attempt: impl
 pub async fn fraktor_actor_kernel::kernel::pattern::retry_with<T, E, F, W>(mut attempt: impl FnMut() -> Result<F, E>, additional_attempts: usize, mut should_retry: impl FnMut(&Result<T, E>) -> bool, mut wait_before_retry: impl FnMut(NonZeroUsize) -> W) -> Result<T, E> where F: Future<Output = Result<T, E>>, W: Future<Output = ()>	gap-actor-time
 pub async fn fraktor_actor_kernel::kernel::pattern::timeout<F, W>(duration: Duration, wait_for: impl FnOnce(Duration) -> W, value: impl FnOnce() -> F) -> Result<F::Output, TimeoutException> where F: Future, W: Future<Output = ()>	gap-actor-time
 pub async fn fraktor_persistence::TokioPersistenceBundle::dispatch_supervised<R: PersistencePluginRegistry>(supervisor: &mut TokioTaskSupervisor<R>, config: &PersistenceConfig, command: PersistenceCommand) -> Option<TokioTaskReply>	persistence-bundle
-pub async fn fraktor_persistence::TokioPersistenceBundle::persist_events<M, R: PersistencePluginRegistry + ?Sized>(driver: &TokioDriver, registry: &R, config: &PersistenceConfig, actor: &mut PersistentActor<M>, events: Vec<JournalRecord>) -> Result<Result<PersistBatchOutcome<M>, JournalError>, BundleError<M, TokioDriverError>>	persistence-bundle
-pub async fn fraktor_persistence::TokioPersistenceBundle::recover_actor<M, R: PersistencePluginRegistry + ?Sized>(driver: &TokioDriver, registry: &R, config: &PersistenceConfig, actor: &mut PersistentActor<M>) -> Result<Vec<PersistenceOutcome<M>>, BundleError<M, TokioDriverError>>	persistence-bundle
-pub async fn fraktor_persistence::TokioPersistenceBundle::recover_actor_with_replay_log<M, R: PersistencePluginRegistry + ?Sized>(driver: &TokioDriver, registry: &R, config: &PersistenceConfig, actor: &mut PersistentActor<M>, on_replay_issue: impl FnMut(&ReplayFilterIssue)) -> Result<Vec<PersistenceOutcome<M>>, BundleError<M, TokioDriverError>>	persistence-bundle
-pub async fn fraktor_persistence::TokioPersistenceBundle::restart_actor<M, R: PersistencePluginRegistry + ?Sized>(driver: &TokioDriver, registry: &R, config: &PersistenceConfig, actor: &mut PersistentActor<M>, writer: WriterUuid) -> Result<RestartOutcome<M>, BundleError<M, TokioDriverError>>	persistence-bundle
-pub async fn fraktor_persistence::TokioPersistenceBundle::restart_actor_with_replay_log<M, R: PersistencePluginRegistry + ?Sized>(driver: &TokioDriver, registry: &R, config: &PersistenceConfig, actor: &mut PersistentActor<M>, writer: WriterUuid, on_replay_issue: impl FnMut(&ReplayFilterIssue)) -> Result<RestartOutcome<M>, BundleError<M, TokioDriverError>>	persistence-bundle
+pub async fn fraktor_persistence::TokioPersistenceBundle::persist_events<M, R: PersistencePluginRegistry>(supervisor: &mut TokioTaskSupervisor<R>, config: &PersistenceConfig, actor: &mut PersistentActor<M>, events: Vec<JournalRecord>) -> Result<Result<PersistBatchOutcome<M>, JournalError>, BundleError<M, TokioDriverError>>	persistence-bundle
+pub async fn fraktor_persistence::TokioPersistenceBundle::recover_actor<M, R: PersistencePluginRegistry>(supervisor: &mut TokioTaskSupervisor<R>, config: &PersistenceConfig, actor: &mut PersistentActor<M>) -> Result<Vec<PersistenceOutcome<M>>, BundleError<M, TokioDriverError>>	persistence-bundle
+pub async fn fraktor_persistence::TokioPersistenceBundle::recover_actor_with_replay_log<M, R: PersistencePluginRegistry>(supervisor: &mut TokioTaskSupervisor<R>, config: &PersistenceConfig, actor: &mut PersistentActor<M>, on_replay_issue: impl FnMut(&ReplayFilterIssue)) -> Result<Vec<PersistenceOutcome<M>>, BundleError<M, TokioDriverError>>	persistence-bundle
+pub async fn fraktor_persistence::TokioPersistenceBundle::restart_actor<M, R: PersistencePluginRegistry>(supervisor: &mut TokioTaskSupervisor<R>, config: &PersistenceConfig, actor: &mut PersistentActor<M>, writer: WriterUuid) -> Result<RestartOutcome<M>, BundleError<M, TokioDriverError>>	persistence-bundle
+pub async fn fraktor_persistence::TokioPersistenceBundle::restart_actor_with_replay_log<M, R: PersistencePluginRegistry>(supervisor: &mut TokioTaskSupervisor<R>, config: &PersistenceConfig, actor: &mut PersistentActor<M>, writer: WriterUuid, on_replay_issue: impl FnMut(&ReplayFilterIssue)) -> Result<RestartOutcome<M>, BundleError<M, TokioDriverError>>	persistence-bundle
 pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive<F: PortFuture>(&self, operation: F) -> Result<F::Output, TokioDriverError>	persistence-adaptor-tokio-driver
 pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_durable_state_store<R, T, F>(&self, registry: &R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, DurableStateError>, TokioDriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a dyn ErasedDurableStateStore) -> RegistryFuture<'a, Result<T, DurableStateError>>	persistence-adaptor-tokio-registry
 pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_journal<R, T, F>(&self, registry: &R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, JournalError>, TokioDriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a dyn ErasedJournal) -> RegistryFuture<'a, Result<T, JournalError>>	persistence-adaptor-tokio-registry
 pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_read_journal<R, T, F>(&self, registry: &R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, ReadJournalError>, TokioDriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a dyn ErasedReadJournal) -> RegistryFuture<'a, Result<T, ReadJournalError>>	persistence-adaptor-tokio-registry
 pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_snapshot_store<R, T, F>(&self, registry: &R, plugin_id: Option<&PersistencePluginId>, op: F) -> Result<Result<T, SnapshotError>, TokioDriverError> where R: PersistencePluginRegistry + ?Sized, F: for<'a> FnOnce(&'a dyn ErasedSnapshotStore) -> RegistryFuture<'a, Result<T, SnapshotError>>	persistence-adaptor-tokio-registry
 pub async fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::drive_with_timeout<F: PortFuture>(&self, operation: F, timeout: Duration) -> Result<F::Output, TokioDriverError>	persistence-adaptor-tokio-driver
+pub async fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::execute(&mut self, request: TokioPersistenceRequest) -> Option<TokioTaskReply>	persistence-adaptor-tokio-supervisor
 pub async fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::recv_raw(&mut self) -> Option<TokioTaskReply>	persistence-adaptor-tokio-supervisor
 pub async fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::recv_reply(&mut self) -> Option<TokioTaskReply>	persistence-adaptor-tokio-supervisor
 pub async fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::recv_reply_for(&mut self, session_id: u64, request_id: u64) -> Option<TokioTaskReply>	persistence-adaptor-tokio-supervisor
@@ -614,12 +615,17 @@ pub const fn fraktor_edge_port::frame::EdgeFrame::kind(&self) -> EdgeFrameKind	e
 pub const fn fraktor_edge_port::frame::EdgeFrame::new(seq: u32, kind: EdgeFrameKind, payload: Vec<u8>) -> Self	edge-port-dto
 pub const fn fraktor_edge_port::frame::EdgeFrame::seq(&self) -> u32	edge-port-dto
 pub const fn fraktor_persistence_adaptor_std::driver::SyncDriver::shutdown_handle(&self) -> &DriverShutdown	persistence-adaptor-std-driver
+pub const fn fraktor_persistence_adaptor_std::driver::SyncDriver::timeout(&self) -> Option<Duration>	persistence-adaptor-std-driver
 pub const fn fraktor_persistence_adaptor_std::driver::SyncDriver::with_timeout(mut self, timeout: Duration) -> Self	persistence-adaptor-std-driver
+pub const fn fraktor_persistence_adaptor_std::supervisor::StdTaskSupervisor::driver(&self) -> &SyncDriver	persistence-adaptor-std-driver
+pub const fn fraktor_persistence_adaptor_std::supervisor::StdTaskSupervisor::timeouts(&self) -> OperationTimeouts	persistence-adaptor-std-driver
+pub const fn fraktor_persistence_adaptor_std::supervisor::StdTaskSupervisor::with_timeouts(mut self, timeouts: OperationTimeouts) -> Self	persistence-adaptor-std-driver
 pub const fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::shutdown_handle(&self) -> &TokioDriverShutdown	persistence-adaptor-tokio-driver
 pub const fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::timeout(&self) -> Option<Duration>	persistence-adaptor-tokio-driver
 pub const fn fraktor_persistence_adaptor_tokio::driver::TokioDriver::with_timeout(mut self, timeout: Duration) -> Self	persistence-adaptor-tokio-driver
 pub const fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::driver(&self) -> &TokioDriver	persistence-adaptor-tokio-supervisor
 pub const fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::session_id(&self) -> u64	persistence-adaptor-tokio-supervisor
+pub const fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::timeouts(&self) -> OperationTimeouts	persistence-adaptor-tokio-supervisor
 pub const fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::with_timeouts(mut self, timeouts: OperationTimeouts) -> Self	persistence-operation-timeouts
 pub const fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::with_write_response_global_order(mut self, enabled: bool) -> Self	persistence-adaptor-tokio-supervisor
 pub const fn fraktor_persistence_domain::DurableStateRevision::accepts(self, proposed: Self) -> bool	persistence-durable-state-revision
@@ -4775,14 +4781,15 @@ pub fn fraktor_edge_port::EdgeTimerPort::arm(&mut self, deadline_millis: u64)	ed
 pub fn fraktor_edge_port::frame::EdgeFrame::payload(&self) -> &[u8]	edge-port-dto
 pub fn fraktor_persistence::StdPersistenceBundle::durable_state_coordinator(persistence_id: impl Into<String>) -> DurableStateCoordinator	persistence-bundle
 pub fn fraktor_persistence::StdPersistenceBundle::file_plugin_registry(root: impl AsRef<Path>, journal_id: PersistencePluginId, snapshot_id: PersistencePluginId, durable_state_id: PersistencePluginId) -> io::Result<StdPluginRegistry>	persistence-bundle
-pub fn fraktor_persistence::StdPersistenceBundle::persist_events<M, R: PersistencePluginRegistry + ?Sized>(driver: &SyncDriver, registry: &R, config: &PersistenceConfig, actor: &mut PersistentActor<M>, events: Vec<JournalRecord>) -> Result<Result<PersistBatchOutcome<M>, JournalError>, BundleError<M, DriverError>>	persistence-bundle
+pub fn fraktor_persistence::StdPersistenceBundle::persist_events<M, R: PersistencePluginRegistry>(supervisor: &StdTaskSupervisor<R>, config: &PersistenceConfig, actor: &mut PersistentActor<M>, events: Vec<JournalRecord>) -> Result<Result<PersistBatchOutcome<M>, JournalError>, BundleError<M, DriverError>>	persistence-bundle
 pub fn fraktor_persistence::StdPersistenceBundle::persistent_actor<M>(config: PersistenceConfig, writer: WriterUuid) -> PersistentActor<M>	persistence-bundle
-pub fn fraktor_persistence::StdPersistenceBundle::recover_actor<M, R: PersistencePluginRegistry + ?Sized>(driver: &SyncDriver, registry: &R, config: &PersistenceConfig, actor: &mut PersistentActor<M>) -> Result<Vec<PersistenceOutcome<M>>, BundleError<M, DriverError>>	persistence-bundle
-pub fn fraktor_persistence::StdPersistenceBundle::recover_actor_with_replay_log<M, R: PersistencePluginRegistry + ?Sized>(driver: &SyncDriver, registry: &R, config: &PersistenceConfig, actor: &mut PersistentActor<M>, on_replay_issue: impl FnMut(&ReplayFilterIssue)) -> Result<Vec<PersistenceOutcome<M>>, BundleError<M, DriverError>>	persistence-bundle
-pub fn fraktor_persistence::StdPersistenceBundle::restart_actor<M, R: PersistencePluginRegistry + ?Sized>(driver: &SyncDriver, registry: &R, config: &PersistenceConfig, actor: &mut PersistentActor<M>, writer: WriterUuid) -> Result<RestartOutcome<M>, BundleError<M, DriverError>>	persistence-bundle
-pub fn fraktor_persistence::StdPersistenceBundle::restart_actor_with_replay_log<M, R: PersistencePluginRegistry + ?Sized>(driver: &SyncDriver, registry: &R, config: &PersistenceConfig, actor: &mut PersistentActor<M>, writer: WriterUuid, on_replay_issue: impl FnMut(&ReplayFilterIssue)) -> Result<RestartOutcome<M>, BundleError<M, DriverError>>	persistence-bundle
+pub fn fraktor_persistence::StdPersistenceBundle::recover_actor<M, R: PersistencePluginRegistry>(supervisor: &StdTaskSupervisor<R>, config: &PersistenceConfig, actor: &mut PersistentActor<M>) -> Result<Vec<PersistenceOutcome<M>>, BundleError<M, DriverError>>	persistence-bundle
+pub fn fraktor_persistence::StdPersistenceBundle::recover_actor_with_replay_log<M, R: PersistencePluginRegistry>(supervisor: &StdTaskSupervisor<R>, config: &PersistenceConfig, actor: &mut PersistentActor<M>, on_replay_issue: impl FnMut(&ReplayFilterIssue)) -> Result<Vec<PersistenceOutcome<M>>, BundleError<M, DriverError>>	persistence-bundle
+pub fn fraktor_persistence::StdPersistenceBundle::restart_actor<M, R: PersistencePluginRegistry>(supervisor: &StdTaskSupervisor<R>, config: &PersistenceConfig, actor: &mut PersistentActor<M>, writer: WriterUuid) -> Result<RestartOutcome<M>, BundleError<M, DriverError>>	persistence-bundle
+pub fn fraktor_persistence::StdPersistenceBundle::restart_actor_with_replay_log<M, R: PersistencePluginRegistry>(supervisor: &StdTaskSupervisor<R>, config: &PersistenceConfig, actor: &mut PersistentActor<M>, writer: WriterUuid, on_replay_issue: impl FnMut(&ReplayFilterIssue)) -> Result<RestartOutcome<M>, BundleError<M, DriverError>>	persistence-bundle
 pub fn fraktor_persistence::StdPersistenceBundle::sync_driver() -> SyncDriver	persistence-bundle
 pub fn fraktor_persistence::StdPersistenceBundle::sync_driver_with_timeout(timeout: Duration) -> SyncDriver	persistence-bundle
+pub fn fraktor_persistence::StdPersistenceBundle::task_supervisor<R: PersistencePluginRegistry>(registry: R, driver: SyncDriver) -> StdTaskSupervisor<R>	persistence-bundle
 pub fn fraktor_persistence::TokioPersistenceBundle::durable_state_coordinator(persistence_id: impl Into<String>) -> DurableStateCoordinator	persistence-bundle
 pub fn fraktor_persistence::TokioPersistenceBundle::persistent_actor<M>(config: PersistenceConfig, writer: WriterUuid) -> PersistentActor<M>	persistence-bundle
 pub fn fraktor_persistence::TokioPersistenceBundle::plugin_registry() -> TokioPluginRegistry	persistence-bundle
@@ -4817,6 +4824,19 @@ pub fn fraktor_persistence_adaptor_std::storage::FileJournal::root_dir(&self) ->
 pub fn fraktor_persistence_adaptor_std::storage::LocalSnapshotStore::open(root: impl AsRef<Path>) -> io::Result<Self>	persistence-adaptor-std-storage
 pub fn fraktor_persistence_adaptor_std::storage::LocalSnapshotStore::open_with(root: impl AsRef<Path>, max_load_attempts: NonZeroUsize, on_load_failure: impl Fn(&SnapshotLoadFailure<'_>) + Send + Sync + 'static) -> io::Result<Self>	persistence-adaptor-std-storage
 pub fn fraktor_persistence_adaptor_std::storage::LocalSnapshotStore::root_dir(&self) -> &Path	persistence-adaptor-std-storage
+pub fn fraktor_persistence_adaptor_std::supervisor::StdTaskSupervisor::delete_messages_to(&self, plugin_id: Option<&PersistencePluginId>, persistence_id: &str, to_sequence_nr: u64) -> Result<Result<(), JournalError>, DriverError>	persistence-adaptor-std-driver
+pub fn fraktor_persistence_adaptor_std::supervisor::StdTaskSupervisor::delete_object(&self, plugin_id: Option<&PersistencePluginId>, persistence_id: &str, expected_revision: Option<u64>) -> Result<Result<(), DurableStateError>, DriverError>	persistence-adaptor-std-driver
+pub fn fraktor_persistence_adaptor_std::supervisor::StdTaskSupervisor::delete_snapshot(&self, plugin_id: Option<&PersistencePluginId>, persistence_id: &str, sequence_nr: u64, timestamp_millis: Option<u64>) -> Result<Result<(), SnapshotError>, DriverError>	persistence-adaptor-std-driver
+pub fn fraktor_persistence_adaptor_std::supervisor::StdTaskSupervisor::delete_snapshots(&self, plugin_id: Option<&PersistencePluginId>, persistence_id: &str, selection: SnapshotSelection) -> Result<Result<(), SnapshotError>, DriverError>	persistence-adaptor-std-driver
+pub fn fraktor_persistence_adaptor_std::supervisor::StdTaskSupervisor::get_object(&self, plugin_id: Option<&PersistencePluginId>, persistence_id: &str) -> Result<Result<(Option<DurableStateRecord>, u64), DurableStateError>, DriverError>	persistence-adaptor-std-driver
+pub fn fraktor_persistence_adaptor_std::supervisor::StdTaskSupervisor::load_snapshot(&self, plugin_id: Option<&PersistencePluginId>, persistence_id: &str, selection: SnapshotSelection) -> Result<Result<Option<SnapshotRecord>, SnapshotError>, DriverError>	persistence-adaptor-std-driver
+pub fn fraktor_persistence_adaptor_std::supervisor::StdTaskSupervisor::new(registry: R, driver: SyncDriver) -> Self	persistence-adaptor-std-driver
+pub fn fraktor_persistence_adaptor_std::supervisor::StdTaskSupervisor::read_highest_sequence_nr(&self, plugin_id: Option<&PersistencePluginId>, persistence_id: &str, from_sequence_nr: u64) -> Result<Result<u64, JournalError>, DriverError>	persistence-adaptor-std-driver
+pub fn fraktor_persistence_adaptor_std::supervisor::StdTaskSupervisor::registry(&self) -> &R	persistence-adaptor-std-driver
+pub fn fraktor_persistence_adaptor_std::supervisor::StdTaskSupervisor::replay_messages(&self, plugin_id: Option<&PersistencePluginId>, persistence_id: &str, from_sequence_nr: u64, to_sequence_nr: u64, max: u64) -> Result<Result<Vec<JournalRecord>, ReplayFailure>, DriverError>	persistence-adaptor-std-driver
+pub fn fraktor_persistence_adaptor_std::supervisor::StdTaskSupervisor::save_snapshot(&self, plugin_id: Option<&PersistencePluginId>, snapshot: SnapshotRecord) -> Result<Result<(), SnapshotError>, DriverError>	persistence-adaptor-std-driver
+pub fn fraktor_persistence_adaptor_std::supervisor::StdTaskSupervisor::upsert_object(&self, plugin_id: Option<&PersistencePluginId>, record: DurableStateRecord) -> Result<Result<(), DurableStateError>, DriverError>	persistence-adaptor-std-driver
+pub fn fraktor_persistence_adaptor_std::supervisor::StdTaskSupervisor::write_messages(&self, plugin_id: Option<&PersistencePluginId>, batches: Vec<JournalWriteBatch>) -> Result<WriteResult, DriverError>	persistence-adaptor-std-driver
 pub fn fraktor_persistence_adaptor_tokio::TokioPluginRegistry::new() -> Self	persistence-adaptor-tokio-registry
 pub fn fraktor_persistence_adaptor_tokio::TokioPluginRegistry::register_durable_state_store(&mut self, id: PersistencePluginId, store: impl DurableStateStorePort)	persistence-adaptor-tokio-registry
 pub fn fraktor_persistence_adaptor_tokio::TokioPluginRegistry::register_journal(&mut self, id: PersistencePluginId, journal: impl JournalPort)	persistence-adaptor-tokio-registry
@@ -4836,6 +4856,7 @@ pub fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::accep
 pub fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::cancel(&self, request_id: u64) -> bool	persistence-adaptor-tokio-supervisor
 pub fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::in_flight_count(&self) -> usize	persistence-adaptor-tokio-supervisor
 pub fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::new(registry: R, driver: TokioDriver) -> Self	persistence-adaptor-tokio-supervisor
+pub fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::registry(&self) -> &R	persistence-adaptor-tokio-supervisor
 pub fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::restart(&mut self) -> u64	persistence-adaptor-tokio-supervisor
 pub fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::spawn_request(&mut self, request: TokioPersistenceRequest) -> (u64, u64)	persistence-adaptor-tokio-supervisor
 pub fn fraktor_persistence_adaptor_tokio::supervisor::TokioTaskSupervisor::spawn_request_with_timeout(&mut self, request: TokioPersistenceRequest, timeout: Duration) -> (u64, u64)	persistence-adaptor-tokio-supervisor
@@ -8007,6 +8028,7 @@ pub fraktor_persistence::BundleError::RestartPending(PendingRestart)	data-value
 pub fraktor_persistence::BundleError::Stopped	data-value
 pub fraktor_persistence::PersistBatchOutcome::commands: Vec<PersistenceCommand>	persistence-bundle
 pub fraktor_persistence::PersistBatchOutcome::outcomes: Vec<PersistenceOutcome<M>>	persistence-bundle
+pub fraktor_persistence_adaptor_std::driver::DriverError::Panicked	persistence-adaptor-std-driver
 pub fraktor_persistence_adaptor_std::driver::DriverError::Shutdown	persistence-adaptor-std-driver
 pub fraktor_persistence_adaptor_std::driver::DriverError::TimedOut	persistence-adaptor-std-driver
 pub fraktor_persistence_adaptor_std::storage::SnapshotLoadFailure::error: &'a io::Error	persistence-adaptor-std-storage
@@ -9347,6 +9369,7 @@ pub mod fraktor_edge_kernel::wire	namespace
 pub mod fraktor_edge_port::frame	edge-port-dto
 pub mod fraktor_persistence_adaptor_std::driver	persistence-adaptor-std-driver
 pub mod fraktor_persistence_adaptor_std::storage	persistence-adaptor-std-storage
+pub mod fraktor_persistence_adaptor_std::supervisor	persistence-adaptor-std-driver
 pub mod fraktor_persistence_adaptor_tokio::driver	persistence-adaptor-tokio-driver
 pub mod fraktor_persistence_adaptor_tokio::supervisor	persistence-adaptor-tokio-supervisor
 pub mod fraktor_persistence_domain::at_least_once_delivery	namespace
@@ -10033,6 +10056,7 @@ pub struct fraktor_persistence_adaptor_std::storage::FileDurableStateStore	persi
 pub struct fraktor_persistence_adaptor_std::storage::FileJournal	persistence-adaptor-std-storage
 pub struct fraktor_persistence_adaptor_std::storage::LocalSnapshotStore	persistence-adaptor-std-storage
 pub struct fraktor_persistence_adaptor_std::storage::SnapshotLoadFailure<'a>	persistence-adaptor-std-storage
+pub struct fraktor_persistence_adaptor_std::supervisor::StdTaskSupervisor<R: PersistencePluginRegistry>	persistence-adaptor-std-driver
 pub struct fraktor_persistence_adaptor_tokio::TokioPluginRegistry	persistence-adaptor-tokio-registry
 pub struct fraktor_persistence_adaptor_tokio::driver::TokioDriver	persistence-adaptor-tokio-driver
 pub struct fraktor_persistence_adaptor_tokio::driver::TokioDriverShutdown	persistence-adaptor-tokio-driver

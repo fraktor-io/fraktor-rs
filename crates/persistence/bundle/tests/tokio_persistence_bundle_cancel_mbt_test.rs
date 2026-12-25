@@ -14,13 +14,16 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 `quint-connect` MBT replay of `specs/tokio_persistence_bundle_cancel.qnt` over real
-//! `TokioPersistenceBundle::recover_actor`, `TokioPersistenceBundle::persist_events`, and
-//! `PersistentActor`, exercising in-flight future cancellation via `tokio::select!` and
-//! outer `tokio::time::timeout`, with named-divergence negative controls (#946).
+//! 1:1 `quint-connect` MBT replay of `specs/interface/tokio_persistence_bundle_cancel_contract.qnt`
+//! over real `TokioPersistenceBundle::recover_actor`, `TokioPersistenceBundle::persist_events`,
+//! `TokioTaskSupervisor`, and `PersistentActor`, exercising in-flight future cancellation via
+//! `tokio::select!` and outer `tokio::time::timeout`, verifying that two-step store writes keep
+//! running to completion in the store after caller cancellation (#946, #2511), with named-divergence
+//! negative controls.
 
 use std::{
   cell::RefCell,
+  collections::VecDeque,
   fmt,
   future::Future,
   io,
@@ -29,7 +32,7 @@ use std::{
   rc::Rc,
   sync::{
     atomic::{AtomicBool, Ordering},
-    Arc,
+    Arc, Mutex,
   },
   task::{Context, Poll},
   time::Duration,
@@ -37,8 +40,7 @@ use std::{
 
 use fraktor_persistence::{BundleError, StdPersistenceBundle, TokioPersistenceBundle};
 use fraktor_persistence_adaptor_tokio::{
-  driver::{TokioDriver, TokioDriverError},
-  TokioPluginRegistry,
+  driver::TokioDriverError, supervisor::TokioTaskSupervisor, TokioPluginRegistry,
 };
 use fraktor_persistence_domain::{
   effector::EffectorPhase,
@@ -61,6 +63,7 @@ use quint_connect::{
 use serde::{Deserialize, Deserializer};
 use tokio::{
   runtime::{Builder, Runtime},
+  sync::oneshot,
   task::yield_now,
   time::timeout,
 };
@@ -68,7 +71,7 @@ use tokio::{
 mod mbt_support_test;
 mod persistence_bundle_stop_mbt_test;
 
-const SPEC: &str = "specs/tokio_persistence_bundle_cancel.qnt";
+const SPEC: &str = "specs/interface/tokio_persistence_bundle_cancel_contract.qnt";
 const SEED: &str = "0x946c";
 const SAMPLES: usize = 60;
 const STEPS: usize = 12;
@@ -99,13 +102,70 @@ impl<T> Future for ToggleFuture<T> {
   }
 }
 
+struct TwoStepWriteArm {
+  started_tx: Option<oneshot::Sender<()>>,
+  release_rx: oneshot::Receiver<()>,
+  done_tx: Option<oneshot::Sender<()>>,
+}
+
+struct TwoStepWriteFuture {
+  inner: Arc<InMemoryJournal>,
+  batches: Option<Vec<JournalWriteBatch>>,
+  arm: TwoStepWriteArm,
+}
+
+impl Unpin for TwoStepWriteFuture {}
+
+impl Future for TwoStepWriteFuture {
+  type Output = WriteResult;
+
+  fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+    let this = self.get_mut();
+    if let Some(tx) = this.arm.started_tx.take() {
+      tx.send(()).ok();
+    }
+    match Pin::new(&mut this.arm.release_rx).poll(cx) {
+      | Poll::Pending => Poll::Pending,
+      | Poll::Ready(_) => {
+        let batches = this.batches.take().expect("write batches polled once");
+        let out =
+          StdPersistenceBundle::sync_driver().drive(this.inner.write_messages(batches)).expect("in-memory write");
+        if let Some(done) = this.arm.done_tx.take() {
+          done.send(()).ok();
+        }
+        Poll::Ready(out)
+      },
+    }
+  }
+}
+
+enum JournalWriteFuture {
+  Ready(Option<WriteResult>),
+  Pending,
+  TwoStep(TwoStepWriteFuture),
+}
+
+impl Unpin for JournalWriteFuture {}
+
+impl Future for JournalWriteFuture {
+  type Output = WriteResult;
+
+  fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+    match self.get_mut() {
+      | Self::Ready(val) => Poll::Ready(val.take().expect("ready once")),
+      | Self::Pending => Poll::Pending,
+      | Self::TwoStep(fut) => Pin::new(fut).poll(cx),
+    }
+  }
+}
+
 #[derive(Clone, Default)]
 struct FaultFlags {
   stall_snapshot: Arc<AtomicBool>,
   stall_highest: Arc<AtomicBool>,
   stall_replay: Arc<AtomicBool>,
-  stall_write: Arc<AtomicBool>,
   commit_then_stall_write: Arc<AtomicBool>,
+  next_two_step_write: Arc<Mutex<Option<TwoStepWriteArm>>>,
 }
 
 impl FaultFlags {
@@ -113,19 +173,28 @@ impl FaultFlags {
     self.stall_snapshot.store(false, Ordering::SeqCst);
     self.stall_highest.store(false, Ordering::SeqCst);
     self.stall_replay.store(false, Ordering::SeqCst);
-    self.stall_write.store(false, Ordering::SeqCst);
     self.commit_then_stall_write.store(false, Ordering::SeqCst);
+    *self.next_two_step_write.lock().expect("lock") = None;
+  }
+
+  fn arm_two_step_write(&self) -> (oneshot::Receiver<()>, oneshot::Sender<()>, oneshot::Receiver<()>) {
+    let (started_tx, started_rx) = oneshot::channel();
+    let (release_tx, release_rx) = oneshot::channel();
+    let (done_tx, done_rx) = oneshot::channel();
+    *self.next_two_step_write.lock().expect("lock") =
+      Some(TwoStepWriteArm { started_tx: Some(started_tx), release_rx, done_tx: Some(done_tx) });
+    (started_rx, release_tx, done_rx)
   }
 }
 
 struct ControllableJournal {
-  inner: InMemoryJournal,
+  inner: Arc<InMemoryJournal>,
   flags: FaultFlags,
 }
 
 impl ControllableJournal {
-  fn new(flags: FaultFlags) -> Self {
-    Self { inner: InMemoryJournal::new(), flags }
+  fn new(inner: Arc<InMemoryJournal>, flags: FaultFlags) -> Self {
+    Self { inner, flags }
   }
 }
 
@@ -133,17 +202,21 @@ impl JournalPort for ControllableJournal {
   type DeleteFuture<'a> = ToggleFuture<Result<(), JournalError>>;
   type HighestSeqNrFuture<'a> = ToggleFuture<Result<u64, JournalError>>;
   type ReplayFuture<'a> = ToggleFuture<Result<(), JournalError>>;
-  type WriteFuture<'a> = ToggleFuture<WriteResult>;
+  type WriteFuture<'a> = JournalWriteFuture;
 
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
-    if self.flags.stall_write.load(Ordering::SeqCst) {
-      return ToggleFuture::Pending;
+    if let Some(arm) = self.flags.next_two_step_write.lock().expect("lock").take() {
+      return JournalWriteFuture::TwoStep(TwoStepWriteFuture {
+        inner: Arc::clone(&self.inner),
+        batches: Some(batches),
+        arm,
+      });
     }
     let out = StdPersistenceBundle::sync_driver().drive(self.inner.write_messages(batches)).expect("in-memory write");
     if self.flags.commit_then_stall_write.load(Ordering::SeqCst) {
-      return ToggleFuture::Pending;
+      return JournalWriteFuture::Pending;
     }
-    ToggleFuture::Ready(Some(out))
+    JournalWriteFuture::Ready(Some(out))
   }
 
   fn replay_messages<'a>(
@@ -263,16 +336,15 @@ fn writer(number: u64) -> WriterUuid {
 
 /// Restarts the actor as `writer` if there is one, and starts it otherwise.
 async fn recover_or_restart(
-  driver: &TokioDriver,
-  registry: &TokioPluginRegistry,
+  supervisor: &mut TokioTaskSupervisor<TokioPluginRegistry>,
   config: &PersistenceConfig,
   actor: &mut PersistentActor<String>,
   writer: Option<WriterUuid>,
 ) -> Result<Vec<PersistenceOutcome<String>>, BundleError<String, TokioDriverError>> {
   let Some(writer) = writer else {
-    return TokioPersistenceBundle::recover_actor(driver, registry, config, actor).await;
+    return TokioPersistenceBundle::recover_actor(supervisor, config, actor).await;
   };
-  let restarted = TokioPersistenceBundle::restart_actor(driver, registry, config, actor, writer).await?;
+  let restarted = TokioPersistenceBundle::restart_actor(supervisor, config, actor, writer).await?;
   Ok(restarted.expect("a pending restart"))
 }
 
@@ -293,6 +365,8 @@ struct TokioBundleCancelState {
   session_id: i64,
   last_seq_nr: i64,
   journal_high: i64,
+  store_pending_writes: i64,
+  dropped_store_writes: i64,
   write_retries: i64,
   awaiting_backoff: bool,
   late_replies_rejected: i64,
@@ -302,12 +376,12 @@ struct TokioBundleCancelState {
 
 struct TokioBundleCancelMbt {
   runtime: Runtime,
-  driver: TokioDriver,
   config: PersistenceConfig,
   flags: FaultFlags,
-  registry: TokioPluginRegistry,
+  journal: Arc<InMemoryJournal>,
+  supervisor: TokioTaskSupervisor<TokioPluginRegistry>,
   actor: PersistentActor<String>,
-  journal_high: i64,
+  pending_writes: VecDeque<(oneshot::Sender<()>, oneshot::Receiver<()>)>,
   write_retries: i64,
   awaiting_backoff: bool,
   late_replies_rejected: i64,
@@ -323,23 +397,23 @@ impl TokioBundleCancelMbt {
   }
 
   fn build_fresh(runtime: Runtime) -> Self {
-    let driver = TokioPersistenceBundle::tokio_driver_with_timeout(dilated(Duration::from_secs(5)));
     let mut config = PersistenceConfig::new("bundle-cancel".into());
     let backoff = JournalFailureBackoff::new(Duration::from_millis(1), Duration::from_millis(1)).expect("valid delays");
     let backoff = backoff.with_max_restarts(NonZeroU32::new(2).expect("positive"));
     config.journal_failure_policy = JournalFailurePolicy::RestartWithBackoff(backoff);
     config.replay_page_size = 1;
     let flags = FaultFlags::default();
-    let registry = Self::make_registry(flags.clone());
+    let journal = Arc::new(InMemoryJournal::new());
+    let supervisor = Self::make_supervisor(&runtime, Arc::clone(&journal), flags.clone());
     let actor = TokioPersistenceBundle::persistent_actor::<String>(config.clone(), writer(1));
     Self {
       runtime,
-      driver,
       config,
       flags,
-      registry,
+      journal,
+      supervisor,
       actor,
-      journal_high: 0,
+      pending_writes: VecDeque::new(),
       write_retries: 0,
       awaiting_backoff: false,
       late_replies_rejected: 0,
@@ -347,26 +421,40 @@ impl TokioBundleCancelMbt {
     }
   }
 
-  fn make_registry(flags: FaultFlags) -> TokioPluginRegistry {
+  fn make_supervisor(
+    runtime: &Runtime,
+    journal: Arc<InMemoryJournal>,
+    flags: FaultFlags,
+  ) -> TokioTaskSupervisor<TokioPluginRegistry> {
     let j_id = PersistencePluginId::new("tokio.cancel.journal").expect("journal id");
     let s_id = PersistencePluginId::new("tokio.cancel.snapshot").expect("snapshot id");
     let mut registry = TokioPersistenceBundle::plugin_registry();
-    registry.register_journal(j_id.clone(), ControllableJournal::new(flags.clone()));
+    registry.register_journal(j_id.clone(), ControllableJournal::new(journal, flags.clone()));
     registry.set_default_journal(j_id);
     registry.register_snapshot_store(s_id.clone(), ControllableSnapshotStore::new(flags));
     registry.set_default_snapshot_store(s_id);
-    registry
+    let driver = TokioPersistenceBundle::tokio_driver_with_timeout(dilated(Duration::from_secs(5)));
+    let _guard = runtime.enter();
+    TokioPersistenceBundle::task_supervisor(registry, driver)
   }
 
   fn reset(&mut self) {
+    self.pending_writes.clear();
     self.flags = FaultFlags::default();
-    self.registry = Self::make_registry(self.flags.clone());
+    self.journal = Arc::new(InMemoryJournal::new());
+    self.supervisor = Self::make_supervisor(&self.runtime, Arc::clone(&self.journal), self.flags.clone());
     self.actor = TokioPersistenceBundle::persistent_actor::<String>(self.config.clone(), writer(1));
-    self.journal_high = 0;
     self.write_retries = 0;
     self.awaiting_backoff = false;
     self.late_replies_rejected = 0;
     self.rejected_persists = 0;
+  }
+
+  fn read_journal_high(&self) -> i64 {
+    StdPersistenceBundle::sync_driver()
+      .drive(self.journal.read_highest_sequence_nr("bundle-cancel", 0))
+      .expect("driver")
+      .expect("highest") as i64
   }
 
   fn snapshot(&self) -> TokioBundleCancelState {
@@ -374,7 +462,9 @@ impl TokioBundleCancelMbt {
       phase: phase_name(self.actor.phase()).into(),
       session_id: self.actor.session_id() as i64,
       last_seq_nr: self.actor.last_sequence_nr() as i64,
-      journal_high: self.journal_high,
+      journal_high: self.read_journal_high(),
+      store_pending_writes: self.pending_writes.len() as i64,
+      dropped_store_writes: 0,
       write_retries: self.write_retries,
       awaiting_backoff: self.awaiting_backoff,
       late_replies_rejected: self.late_replies_rejected,
@@ -392,10 +482,10 @@ impl TokioBundleCancelMbt {
     self.flags.clear_all();
     let restarts = self.actor.pending_restart().is_some();
     let writer = writer(self.next_writer());
-    let (driver, registry, config, actor) = (&self.driver, &self.registry, &self.config, &mut self.actor);
+    let (supervisor, config, actor) = (&mut self.supervisor, &self.config, &mut self.actor);
     self
       .runtime
-      .block_on(recover_or_restart(driver, registry, config, actor, restarts.then_some(writer)))
+      .block_on(recover_or_restart(supervisor, config, actor, restarts.then_some(writer)))
       .expect("the recovery should succeed");
     self.awaiting_backoff = false;
   }
@@ -410,14 +500,13 @@ impl TokioBundleCancelMbt {
     let old_session = self.actor.session_id();
     let restarts = self.actor.pending_restart().is_some();
     let writer = writer(self.next_writer());
-    let driver = &self.driver;
-    let registry = &self.registry;
+    let supervisor = &mut self.supervisor;
     let config = &self.config;
     let actor = &mut self.actor;
     self.runtime.block_on(async {
       tokio::select! {
         biased;
-        res = recover_or_restart(driver, registry, config, actor, restarts.then_some(writer)) => {
+        res = recover_or_restart(supervisor, config, actor, restarts.then_some(writer)) => {
           panic!("stalled recovery unexpectedly completed: {res:?}");
         }
         () = yield_now() => {}
@@ -425,9 +514,10 @@ impl TokioBundleCancelMbt {
     });
     self.flags.clear_all();
     self.awaiting_backoff = false;
+    let journal_high = self.read_journal_high() as u64;
     let (late_out, late_cmds) = match stage {
       | RecoveryCancelStage::Snapshot => self.actor.on_snapshot_loaded(old_session, Ok(None)),
-      | RecoveryCancelStage::Highest => self.actor.on_highest_sequence_nr(old_session, Ok(self.journal_high as u64)),
+      | RecoveryCancelStage::Highest => self.actor.on_highest_sequence_nr(old_session, Ok(journal_high)),
       | RecoveryCancelStage::Replay => self.actor.on_replay_page(old_session, 1, Ok(Vec::new())),
     };
     if late_out.is_empty() && late_cmds.is_empty() {
@@ -440,8 +530,7 @@ impl TokioBundleCancelMbt {
     let outcome = self
       .runtime
       .block_on(TokioPersistenceBundle::persist_events(
-        &self.driver,
-        &self.registry,
+        &mut self.supervisor,
         &self.config,
         &mut self.actor,
         vec![event_rec(b"ok")],
@@ -449,50 +538,49 @@ impl TokioBundleCancelMbt {
       .expect("driver ok")
       .expect("persist ok");
     assert_eq!(outcome.outcomes.len(), 1);
-    self.journal_high += 1;
     self.write_retries = 0;
   }
 
   fn do_persist_cancel(&mut self, committed: bool) {
     self.flags.clear_all();
+    let old_session = self.actor.session_id();
     if committed {
       self.flags.commit_then_stall_write.store(true, Ordering::SeqCst);
-    } else {
-      self.flags.stall_write.store(true, Ordering::SeqCst);
-    }
-    let old_session = self.actor.session_id();
-    let driver = &self.driver;
-    let registry = &self.registry;
-    let config = &self.config;
-    let actor = &mut self.actor;
-    self.runtime.block_on(async {
-      if committed {
+      let supervisor = &mut self.supervisor;
+      let config = &self.config;
+      let actor = &mut self.actor;
+      self.runtime.block_on(async {
         let elapsed = timeout(
-          dilated(Duration::from_millis(10)),
-          TokioPersistenceBundle::persist_events(driver, registry, config, actor, vec![event_rec(b"cancelled-commit")]),
+          dilated(Duration::from_millis(15)),
+          TokioPersistenceBundle::persist_events(supervisor, config, actor, vec![event_rec(b"cancelled-commit")]),
         )
         .await;
         assert!(elapsed.is_err(), "outer timeout should cancel stalled write");
-      } else {
+      });
+    } else {
+      let (started_rx, release_tx, done_rx) = self.flags.arm_two_step_write();
+      let supervisor = &mut self.supervisor;
+      let config = &self.config;
+      let actor = &mut self.actor;
+      self.runtime.block_on(async {
         tokio::select! {
           biased;
           res = TokioPersistenceBundle::persist_events(
-            driver,
-            registry,
+            supervisor,
             config,
             actor,
             vec![event_rec(b"cancelled-uncommitted")],
           ) => {
             panic!("stalled persist_events unexpectedly completed: {res:?}");
           }
-          () = yield_now() => {}
+          started = started_rx => {
+            started.expect("two-step write must enter the store before caller cancellation");
+          }
         }
-      }
-    });
-    self.flags.clear_all();
-    if committed {
-      self.journal_high += 1;
+      });
+      self.pending_writes.push_back((release_tx, done_rx));
     }
+    self.flags.clear_all();
     if self.actor.phase() == EffectorPhase::Stopping {
       self.write_retries += 1;
       self.awaiting_backoff = true;
@@ -505,13 +593,18 @@ impl TokioBundleCancelMbt {
     }
   }
 
+  fn do_store_finishes_write(&mut self) {
+    let (release_tx, done_rx) = self.pending_writes.pop_front().expect("a pending store write");
+    release_tx.send(()).expect("store write future must stay alive after caller cancellation");
+    self.runtime.block_on(done_rx).expect("store write future must finish committing");
+  }
+
   fn do_persist_while_not_ready_rejected(&mut self) {
     self.flags.clear_all();
     let res = self
       .runtime
       .block_on(TokioPersistenceBundle::persist_events(
-        &self.driver,
-        &self.registry,
+        &mut self.supervisor,
         &self.config,
         &mut self.actor,
         vec![event_rec(b"rejected")],
@@ -538,7 +631,11 @@ impl Driver for TokioBundleCancelMbt {
 
   fn step(&mut self, step: &Step) -> QuintResult {
     match step.action_taken.as_str() {
-      | "init" | "initStrandedPersistCancel" | "initStrandedRecoveryCancel" | "initEagerCommitOnCancel" => self.reset(),
+      | "init"
+      | "initStrandedPersistCancel"
+      | "initStrandedRecoveryCancel"
+      | "initEagerCommitOnCancel"
+      | "initDropsStoreOnCancel" => self.reset(),
       | "recoverComplete" => self.do_recover_complete(),
       | "recoverCancelSnapshot" => self.do_recover_cancel(RecoveryCancelStage::Snapshot),
       | "recoverCancelHighest" => self.do_recover_cancel(RecoveryCancelStage::Highest),
@@ -546,6 +643,7 @@ impl Driver for TokioBundleCancelMbt {
       | "persistOk" => self.do_persist_ok(),
       | "persistCancelUncommitted" => self.do_persist_cancel(false),
       | "persistCancelCommitted" => self.do_persist_cancel(true),
+      | "storeFinishesWrite" => self.do_store_finishes_write(),
       | "persistWhileNotReadyRejected" => self.do_persist_while_not_ready_rejected(),
       | "markTerminated" => self.do_mark_terminated(),
       | unknown => return Err(io::Error::other(format!("unexpected Quint action `{unknown}`")).into()),
@@ -563,6 +661,14 @@ struct Divergence {
 }
 
 fn first_diff(action: &str, model: &TokioBundleCancelState, rust: &TokioBundleCancelState) -> Option<Divergence> {
+  if model.store_pending_writes != rust.store_pending_writes {
+    return Some(Divergence {
+      action: action.into(),
+      field: "storePendingWrites",
+      model: model.store_pending_writes.to_string(),
+      rust: rust.store_pending_writes.to_string(),
+    });
+  }
   if model.last_seq_nr != rust.last_seq_nr {
     return Some(Divergence {
       action: action.into(),
@@ -653,7 +759,11 @@ impl Driver for ObservingDriver {
       let mut obs = self.observation.borrow_mut();
       if matches!(
         step.action_taken.as_str(),
-        "init" | "initStrandedPersistCancel" | "initStrandedRecoveryCancel" | "initEagerCommitOnCancel"
+        "init"
+          | "initStrandedPersistCancel"
+          | "initStrandedRecoveryCancel"
+          | "initEagerCommitOnCancel"
+          | "initDropsStoreOnCancel"
       ) {
         obs.trace_diverged = false;
       }
@@ -759,6 +869,18 @@ fn tokio_persistence_bundle_cancel_rejects_mutants() {
     assert_ne!(
       eager_commit.model, eager_commit.rust,
       "eager-commit mutant model and rust lastSeqNr must differ: {eager_commit:?}"
+    );
+  }
+
+  for drops_store in replay_mutant("drops-store-on-cancel", "initDropsStoreOnCancel") {
+    assert_eq!(
+      drops_store.action, "persistCancelUncommitted",
+      "unexpected action for drops-store mutant: {drops_store:?}"
+    );
+    assert_eq!(
+      (drops_store.field, drops_store.model.as_str(), drops_store.rust.as_str()),
+      ("storePendingWrites", "0", "1"),
+      "drops-store mutant mismatch: {drops_store:?}"
     );
   }
 }

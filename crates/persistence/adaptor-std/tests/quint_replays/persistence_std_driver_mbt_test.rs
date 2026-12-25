@@ -224,6 +224,7 @@ fn observe(route: Route, actions: &[String]) -> Frame {
     | Err(DriverError::Shutdown) => {
       push_frame(&frames, |f| (f.phase, f.notified, f.wake_issued) = ("shutdown".into(), false, false));
     },
+    | Err(DriverError::Panicked) => panic!("driver unexpectedly panicked during MBT replay"),
   }
 
   let batch_steps = actions.iter().filter(|a| a.as_str() == "readBatch").count();
