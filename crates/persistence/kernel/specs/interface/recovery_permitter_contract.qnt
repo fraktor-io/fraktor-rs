@@ -347,6 +347,11 @@ module recovery_permitter_induction {
 
   // Any state. `step` goes on from those that keep `inductive` only, which leaves one queue for
   // each choice of phases. The numbers have no bound.
+  //
+  // The numbers grow with the actors. That loses no case: the contract names no actor outside its
+  // runs, so its actions and invariants treat all actors alike, and every state is one of these with
+  // the actors renamed. The step still takes any actor. An action or an invariant that names an actor
+  // would need this order to go. The order saves the checker the 24 ways to sort the requests.
   action anywhere = {
     nondet phases = limit::ACTORS.setOfMaps(PHASES).oneOf()
     nondet handled = limit::ACTORS.powerset().oneOf()
@@ -357,6 +362,9 @@ module recovery_permitter_induction {
     nondet fourth = Int.oneOf()
     nondet lastRequest = Int.oneOf()
     all {
+      first <= second,
+      second <= third,
+      third <= fourth,
       limit::state' = {
         observed: { phases: phases, handled: handled },
         queue: limit::ACTORS.filter(a => phases.get(a) == "Waiting"),
