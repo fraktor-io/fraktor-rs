@@ -16,7 +16,8 @@
 // This file has been modified from the Apache Pekko original.
 
 // Contract of a classic Eventsourced persistent actor (#2798): in which order commands and handlers
-// run while journal writes are pending.
+// run while journal writes are pending, which deletions reach the journal, and when at-least-once
+// deliveries go out.
 //
 // Pekko v2.0.0 source:
 //   persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala
@@ -24,18 +25,31 @@
 //     280-311    a restart returns the internal stash, then the user stash in front of it
 //     362-367    flushJournalBatch: one write at a time
 //     403-521    persist, persistAsync, deferAsync, defer: queued, or run at once when nothing is pending
+//     536-544    deleteMessages asks the journal, or fails to self beyond lastSequenceNr
 //     582-595    stash() refuses a journal response; unstashAll() goes in front of the internal stash
 //     834-841    after recovery all stashed messages return to the mailbox
 //     855-857    peekApplyHandler: the invocation stays pending while its handler runs
 //     881-922    WriteMessageSuccess, WriteMessageRejected, LoopMessageSuccess, WriteMessagesSuccessful
 //     941-965    processingCommands
 //     972-993    persistingEvents
+//   persistence/src/main/scala/org/apache/pekko/persistence/AtLeastOnceDelivery.scala
+//     249-261    the redelivery timer: started when it is off, and cancelled
+//     272-288    deliver sends at once after recovery
+//     309-317    confirmDelivery; the last one cancels the timer
+//     323-347    redeliverOverdue; send starts the timer
+//     371-377    setDeliverySnapshot replaces the state and leaves the timer as it is
+//     382-384    a restart cancels the timer
+//     406-410    a tick is handled in every state of the actor
 //   persistence/src/test/scala/org/apache/pekko/persistence/
-//     PersistentActorSpec.scala, PersistentActorStashingSpec.scala
+//     PersistentActorSpec.scala, PersistentActorStashingSpec.scala, AtLeastOnceDeliverySpec.scala
 //
 // One action sends a command, or lets the journal answer its oldest write. The mailbox then runs
 // until it is empty, so a write stays pending over the actions between. A restart recovers within
 // the action that caused it, so the messages that recovery stashes are only counted against CAP.
+//
+// A tick moves the clock by a whole redeliver interval, so every unconfirmed delivery is overdue.
+// Because setDeliverySnapshot starts no timer, what it restores after recovery waits for a timer that
+// a deliver starts; see `restoreWaitsForATimerTest`.
 //
 // `processingCommands` pops an invocation without counting it down (961-964). When a persistAsync
 // handler calls persist and its write completes before the next command, the count never returns to
@@ -45,7 +59,8 @@ module persistence_classic_eventsourced {
   type Mode = ProcessingCommands | PersistingEvents
 
   // A command, or the invocation that waits for its event.
-  type Item = { id: int, kind: str, stashing: bool, durable: bool }
+  // `seq` is the sequence number of its event, or the number a deletion reply names.
+  type Item = { id: int, kind: str, stashing: bool, durable: bool, seq: int }
 
   type Message =
     | Command(Item)
@@ -64,25 +79,47 @@ module persistence_classic_eventsourced {
     writing: bool,
     // The writes the journal has not answered, and whether their writer has restarted since.
     writes: List[{ stale: bool, items: List[Item] }],
+    sequenceNr: int,
+    lastSequenceNr: int,
+    // The highest sequence number the journal has been given.
+    stored: int,
+    lastDeliveryId: int,
+    unconfirmed: List[int],
+    redelivering: bool,
     // What the user code saw.
     log: List[int],
     rejected: List[int],
     overflowed: int,
     restarts: int,
+    deleted: List[int],
+    refused: List[int],
+    // What the destination got.
+    delivered: List[int],
     // History for the invariant.
     released: Set[int],
     firstRuns: List[int],
     due: List[int],
     overtaken: bool,
     inlineDefers: Set[int],
+    confirmed: Set[int],
   }
 
-  type Obs = { log: List[int], rejected: List[int], overflowed: int, restarts: int }
+  type Obs = {
+    log: List[int],
+    rejected: List[int],
+    overflowed: int,
+    restarts: int,
+    deleted: List[int],
+    refused: List[int],
+    unconfirmed: List[int],
+    delivered: List[int],
+  }
 
   type Action =
     | Init
     | Send({ id: int, kind: str })
     | AnswerWrite({ accept: bool })
+    | Tick
 
   pure val CAP = 3
   pure val MAX_COMMANDS = 6
@@ -91,9 +128,14 @@ module persistence_classic_eventsourced {
   // What a command logs after its defer call, and the event a nested persist writes.
   pure val AFTER_DEFER = 100
   pure val NESTED = 200
+  // Long.MaxValue, which deletes every message.
+  pure val DELETE_ALL = 999
+  // The one delivery in the snapshot that a restore sets.
+  pure val RESTORED = 50
   pure val KINDS = Set(
     "persist", "persistAsync", "defer", "deferAsync", "stash", "unstashAll",
-    "persistFail", "persistStash", "asyncPersist"
+    "persistFail", "persistStash", "asyncPersist", "deleteLast", "deleteBeyond", "deleteAll",
+    "deliver", "confirm", "restore"
   )
 
   var lastAction: Action
@@ -112,18 +154,28 @@ module persistence_classic_eventsourced {
     journalBatch: [],
     writing: false,
     writes: [],
+    sequenceNr: 0,
+    lastSequenceNr: 0,
+    stored: 0,
+    lastDeliveryId: 0,
+    unconfirmed: [],
+    redelivering: false,
     log: [],
     rejected: [],
     overflowed: 0,
     restarts: 0,
+    deleted: [],
+    refused: [],
+    delivered: [],
     released: Set(),
     firstRuns: [],
     due: [],
     overtaken: false,
     inlineDefers: Set(),
+    confirmed: Set(),
   }
 
-  pure def command(id: int, kind: str): Item = { id: id, kind: kind, stashing: false, durable: false }
+  pure def command(id: int, kind: str): Item = { id: id, kind: kind, stashing: false, durable: false, seq: 0 }
 
   pure def commandsOf(items: List[Item]): List[Message] =
     items.foldl([], (acc, entry) => acc.append(Command(entry)))
@@ -138,15 +190,25 @@ module persistence_classic_eventsourced {
   pure def flush(a: Actor): Actor =
     if (a.writing or a.journalBatch.length() == 0) a
     else if (a.journalBatch.select(entry => entry.durable).length() > 0)
-      { ...a, writing: true, journalBatch: [], writes: a.writes.append({ stale: false, items: a.journalBatch }) }
+      {
+        ...a,
+        writing: true,
+        journalBatch: [],
+        writes: a.writes.append({ stale: false, items: a.journalBatch }),
+        stored: a.sequenceNr,
+      }
     else { ...a, writing: true, journalBatch: [], mailbox: a.mailbox.concat(replies(a.journalBatch, true)) }
 
   // 403-521
   pure def enqueue(a: Actor, entry: Item): Actor = {
-    ...a,
-    pending: a.pending.append(entry),
-    pendingStashing: if (entry.stashing) a.pendingStashing + 1 else a.pendingStashing,
-    journalBatch: a.journalBatch.append(entry),
+    val seq = if (entry.durable) a.sequenceNr + 1 else a.sequenceNr
+    {
+      ...a,
+      sequenceNr: seq,
+      pending: a.pending.append({ ...entry, seq: seq }),
+      pendingStashing: if (entry.stashing) a.pendingStashing + 1 else a.pendingStashing,
+      journalBatch: a.journalBatch.append({ ...entry, seq: seq }),
+    }
   }
 
   pure def deferred(a: Actor, entry: Item): Actor =
@@ -166,6 +228,8 @@ module persistence_classic_eventsourced {
   // 222-235 with ReplyToStrategy
   pure def stashInternally(a: Actor, entry: Item): Actor =
     if (a.internalStash.length() < CAP) { ...a, internalStash: a.internalStash.append(entry) }
+    // The journal, not a client, gets the answer for a deletion reply.
+    else if (isReply(entry)) a
     else { ...a, overflowed: a.overflowed + 1 }
 
   // The commands a run must not overtake: those that unstashAll() returned.
@@ -176,8 +240,58 @@ module persistence_classic_eventsourced {
     due: if (a.due.length() > 0) a.due.tail() else a.due,
   }
 
+  // 536-544. The reply comes behind what the mailbox holds, and is received as a command.
+  pure def delete(a: Actor, upTo: int): Actor = {
+    val allowed = upTo == DELETE_ALL or upTo <= a.lastSequenceNr
+    val reply = { ...command(0, if (allowed) "deleted" else "refused"), seq: upTo }
+    { ...a, mailbox: a.mailbox.append(Command(reply)) }
+  }
+
+  // AtLeastOnceDelivery 272-288
+  pure def deliver(a: Actor): Actor = {
+    val id = a.lastDeliveryId + 1
+    {
+      ...a,
+      lastDeliveryId: id,
+      unconfirmed: a.unconfirmed.append(id),
+      delivered: a.delivered.append(id),
+      redelivering: true,
+    }
+  }
+
+  // AtLeastOnceDelivery 309-317, for the oldest delivery
+  pure def confirm(a: Actor): Actor =
+    if (a.unconfirmed.length() == 0) a
+    else {
+      val left = a.unconfirmed.tail()
+      {
+        ...a,
+        unconfirmed: left,
+        redelivering: a.redelivering and left.length() > 0,
+        confirmed: a.confirmed.union(Set(a.unconfirmed[0])),
+      }
+    }
+
+  // AtLeastOnceDelivery 371-377
+  pure def restore(a: Actor): Actor =
+    { ...a, lastDeliveryId: RESTORED, unconfirmed: [RESTORED], confirmed: Set() }
+
+  // AtLeastOnceDelivery 323-347 and 406-410
+  pure def redeliver(a: Actor): Actor =
+    if (a.redelivering) { ...a, delivered: a.delivered.concat(a.unconfirmed) } else a
+
+  pure def isReply(entry: Item): bool = entry.kind == "deleted" or entry.kind == "refused"
+
   pure def receiveCommand(a: Actor, entry: Item): Actor =
-    if (entry.kind == "persist" or entry.kind == "persistFail" or entry.kind == "persistStash")
+    if (entry.kind == "deleted") { ...a, deleted: a.deleted.append(entry.seq) }
+    else if (entry.kind == "refused") { ...a, refused: a.refused.append(entry.seq) }
+    else if (entry.kind == "deleteLast") delete(a, a.lastSequenceNr)
+    else if (entry.kind == "deleteBeyond") delete(a, a.lastSequenceNr + 1)
+    else if (entry.kind == "deleteAll") delete(a, DELETE_ALL)
+    else if (entry.kind == "deliver") deliver(a)
+    else if (entry.kind == "confirm") confirm(a)
+    else if (entry.kind == "restore") restore(a)
+    else     if (entry.kind == "persist" or entry.kind == "persistFail" or entry.kind == "persistStash")
       enqueue(a, { ...entry, stashing: true, durable: true })
     else if (entry.kind == "persistAsync" or entry.kind == "asyncPersist")
       enqueue(a, { ...entry, stashing: false, durable: true })
@@ -199,7 +313,7 @@ module persistence_classic_eventsourced {
 
   // 941-959
   pure def runCommand(a: Actor, entry: Item): Actor = {
-    val flushed = flush(receiveCommand(recordRun(a, entry), entry))
+    val flushed = flush(receiveCommand(if (isReply(entry)) a else recordRun(a, entry), entry))
     if (flushed.pendingStashing > 0) { ...flushed, mode: PersistingEvents } else unstash(flushed, false)
   }
 
@@ -208,7 +322,7 @@ module persistence_classic_eventsourced {
       // 582-588: stash() fails, and the handler logs that.
       note(a, -entry.id)
     else if (entry.kind == "asyncPersist")
-      enqueue(note(a, entry.id), { id: NESTED + entry.id, kind: "persist", stashing: true, durable: true })
+      enqueue(note(a, entry.id), { ...command(NESTED + entry.id, "persist"), stashing: true, durable: true })
     else note(a, entry.id)
 
   // 961-964 and 979-993
@@ -241,22 +355,34 @@ module persistence_classic_eventsourced {
       journalBatch: [],
       writing: false,
       writes: a.writes.foldl([], (acc, write) => acc.append({ ...write, stale: true })),
-      overflowed: a.overflowed + waiting.length() - kept,
+      // The first incarnation's recovery finds what the journal was given.
+      sequenceNr: a.stored,
+      lastSequenceNr: a.stored,
+      lastDeliveryId: 0,
+      unconfirmed: [],
+      redelivering: false,
+      confirmed: Set(),
+      overflowed: a.overflowed
+        + waiting.slice(kept, waiting.length()).select(entry => not(isReply(entry))).length(),
       restarts: a.restarts + 1,
       due: [],
     }
   }
+
+  // updateLastSequenceNr of 885 and 897; a deferred event carries no number of its own.
+  pure def seen(a: Actor, entry: Item): Actor =
+    if (entry.durable and entry.seq > a.lastSequenceNr) { ...a, lastSequenceNr: entry.seq } else a
 
   pure def handle(a: Actor, message: Message): Actor = match message {
     | Command(entry) => if (a.mode == PersistingEvents) stashInternally(a, entry) else runCommand(a, entry)
     | WriteStarted => flush({ ...a, writing: false })
     | Handled(entry) => {
         val failed = entry.kind == "persistFail"
-        val done = complete(flush(runHandler(a, entry)), failed)
+        val done = complete(flush(runHandler(seen(a, entry), entry)), failed)
         if (failed) restart(done) else done
       }
     | Rejected(entry) => {
-        val done = complete(a, false)
+        val done = complete(seen(a, entry), false)
         { ...done, rejected: done.rejected.append(entry.id) }
       }
   }
@@ -266,7 +392,16 @@ module persistence_classic_eventsourced {
       if (acc.mailbox.length() == 0) acc else handle({ ...acc, mailbox: acc.mailbox.tail() }, acc.mailbox[0]))
 
   pure def observe(a: Actor): Obs =
-    { log: a.log, rejected: a.rejected, overflowed: a.overflowed, restarts: a.restarts }
+    {
+      log: a.log,
+      rejected: a.rejected,
+      overflowed: a.overflowed,
+      restarts: a.restarts,
+      deleted: a.deleted,
+      refused: a.refused,
+      unconfirmed: a.unconfirmed,
+      delivered: a.delivered,
+    }
 
   action init = all {
     lastAction' = Init,
@@ -299,12 +434,24 @@ module persistence_classic_eventsourced {
     }
   }
 
+  action tick = {
+    val after = redeliver(actor)
+    all {
+      actor.delivered.length() < 8,
+      lastAction' = Tick,
+      actor' = after,
+      nextId' = nextId,
+      obs' = observe(after),
+    }
+  }
+
   action step = {
     nondet kind = oneOf(KINDS)
     nondet accept = oneOf(Set(true, false))
     any {
       send(kind),
       answerWrite(accept),
+      tick,
     }
   }
 
@@ -330,6 +477,17 @@ module persistence_classic_eventsourced {
 
   val internalStashIsBounded = actor.internalStash.length() <= CAP
 
+  // The journal is asked to delete all messages, or no more than it was given.
+  val deletionsStayInRange =
+    actor.deleted.indices().forall(i => actor.deleted[i] == DELETE_ALL or actor.deleted[i] <= actor.stored)
+
+  val deletingAllIsNeverRefused = actor.refused.indices().forall(i => actor.refused[i] != DELETE_ALL)
+
+  val confirmedAreForgotten = actor.unconfirmed.indices().forall(i => not(actor.confirmed.contains(actor.unconfirmed[i])))
+
+  // The timer runs only while something waits for a confirmation.
+  val timerNeedsADelivery = actor.redelivering implies actor.unconfirmed.length() > 0
+
   val settled = actor.mailbox.length() == 0
 
   val invariant = all {
@@ -339,6 +497,10 @@ module persistence_classic_eventsourced {
     onlyCommandsAreStashed,
     rejectedHandlersNeverRun,
     internalStashIsBounded,
+    deletionsStayInRange,
+    deletingAllIsNeverRefused,
+    confirmedAreForgotten,
+    timerNeedsADelivery,
     settled,
   }
 
@@ -385,7 +547,7 @@ module persistence_classic_eventsourced {
       .then(send("defer"))
       .then(send("defer"))
       .then(answerWrite(true))
-      .expect(obs == { log: [2, 1, 3, 103, 4, 104], rejected: [], overflowed: 0, restarts: 1 })
+      .expect(obs == { ...observe(START), log: [2, 1, 3, 103, 4, 104], restarts: 1 })
 
   run stashInHandlerIsRefusedTest =
     init
@@ -422,4 +584,76 @@ module persistence_classic_eventsourced {
       .then(send("defer"))
       .then(send("defer"))
       .expect(obs.log == [1, 201, 2, 102])
+
+  // The last number is 0 until the journal answers, so 1 is refused and then allowed.
+  run deleteMessagesTest =
+    init
+      .then(send("persistAsync"))
+      .then(send("deleteBeyond"))
+      .expect(obs.refused == [1])
+      .then(answerWrite(true))
+      .then(send("deleteLast"))
+      .then(send("deleteBeyond"))
+      .then(send("deleteAll"))
+      .expect(obs.deleted == [1, DELETE_ALL] and obs.refused == [1, 2])
+
+  // A deletion waits in the internal stash like any command, and sees the number of the write.
+  run deleteWaitsForPersistTest =
+    init
+      .then(send("persist"))
+      .then(send("deleteLast"))
+      .expect(obs.deleted == [])
+      .then(answerWrite(true))
+      .expect(obs.deleted == [1])
+
+  run deliverUntilConfirmedTest =
+    init
+      .then(send("deliver"))
+      .then(send("deliver"))
+      .then(tick)
+      .expect(obs.delivered == [1, 2, 1, 2])
+      .then(send("confirm"))
+      .then(tick)
+      .expect(obs.delivered == [1, 2, 1, 2, 2])
+      .then(send("confirm"))
+      .then(tick)
+      .expect(obs.delivered == [1, 2, 1, 2, 2] and obs.unconfirmed == [])
+
+  // A tick is handled while the actor persists.
+  run tickWhilePersistingTest =
+    init
+      .then(send("deliver"))
+      .then(send("persist"))
+      .then(tick)
+      .expect(obs.delivered == [1, 1])
+
+  // The timer that an earlier deliver started sends the restored delivery.
+  run restoreWithRunningTimerTest =
+    init
+      .then(send("deliver"))
+      .then(send("restore"))
+      .expect(obs.delivered == [1] and obs.unconfirmed == [RESTORED])
+      .then(tick)
+      .expect(obs.delivered == [1, RESTORED])
+
+  // Without a timer the restored delivery waits until the next deliver starts one.
+  run restoreWaitsForATimerTest =
+    init
+      .then(send("deliver"))
+      .then(send("confirm"))
+      .then(send("restore"))
+      .then(tick)
+      .expect(obs.delivered == [1] and obs.unconfirmed == [RESTORED])
+      .then(send("deliver"))
+      .then(tick)
+      .expect(obs.delivered == [1, 51, RESTORED, 51])
+
+  run restartForgetsDeliveriesTest =
+    init
+      .then(send("deliver"))
+      .then(send("persistFail"))
+      .then(answerWrite(true))
+      .then(tick)
+      .then(send("deleteLast"))
+      .expect(obs.delivered == [1] and obs.unconfirmed == [] and obs.deleted == [1])
 }

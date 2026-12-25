@@ -25,7 +25,10 @@ use std::{
   collections::{BTreeMap, BTreeSet, VecDeque},
   future::{ready, Future, Ready},
   pin::Pin,
-  sync::{Arc, Mutex},
+  sync::{
+    atomic::{AtomicU32, Ordering},
+    Arc, Mutex,
+  },
   task::{Context, Poll, Waker},
   time::Duration,
 };
@@ -33,6 +36,7 @@ use std::{
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{
+    actor_path::ActorPath,
     actor_ref::ActorRef,
     actor_system::ActorSystem,
     error::IllegalStateException,
@@ -47,11 +51,15 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_port::{supervision::FailureCatcher, Clock};
 use fraktor_persistence_kernel::{
   classic::{
-    CommandContext, EventsourcedActor, InternalStashOverflowStrategy, PersistentActorBehavior, RecoveryContext,
-    RecoveryEvent,
+    AtLeastOnceDeliveryConfig, CommandContext, EventsourcedActor, InternalStashOverflowStrategy,
+    PersistentActorBehavior, RecoveryContext, RecoveryEvent,
   },
+  delivery::{DeliverySnapshot, UnconfirmedDelivery},
   extension::{PersistenceSetup, PluginSettings},
-  journal::{AsyncWriteJournal, JournalSettings},
+  journal::{
+    protocol::{DeleteMessagesFailure, DeleteMessagesSuccess},
+    AsyncWriteJournal, JournalSettings,
+  },
 };
 use fraktor_persistence_port::journal::{
   JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult,
@@ -67,6 +75,10 @@ const JOURNAL: &str = "gated-journal";
 const CAP: usize = 3;
 const AFTER_DEFER: i64 = 100;
 const NESTED: i64 = 200;
+const DELETE_ALL: i64 = 999;
+const RESTORED: u64 = 50;
+/// Shorter than every timeout of the journal, so that ticks do not fail an open write.
+const REDELIVER_INTERVAL: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 struct Obs {
@@ -74,14 +86,19 @@ struct Obs {
   rejected: Vec<i64>,
   overflowed: i64,
   restarts: i64,
+  deleted: Vec<i64>,
+  refused: Vec<i64>,
+  unconfirmed: Vec<i64>,
+  delivered: Vec<i64>,
 }
 
-/// No timeout passes while a write stays open.
-struct StillClock;
+/// Moves only when the driver ticks.
+#[derive(Clone, Default)]
+struct HandClock(Arc<AtomicU32>);
 
-impl Clock for StillClock {
+impl Clock for HandClock {
   fn monotonic(&self) -> Duration {
-    Duration::ZERO
+    REDELIVER_INTERVAL * self.0.load(Ordering::SeqCst)
   }
 }
 
@@ -244,17 +261,49 @@ impl Actor for Sender {
   }
 }
 
+/// The destination of the at-least-once deliveries, whose message is the delivery id.
+struct Destination(Arc<Mutex<Obs>>);
+
+impl Actor for Destination {
+  fn receive(&mut self, _: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    self.0.lock().expect("obs").delivered.push(delivery_id(*message.downcast_ref::<u64>().expect("delivery id")));
+    Ok(())
+  }
+}
+
+fn delivery_id(id: u64) -> i64 {
+  i64::try_from(id).expect("a small delivery id")
+}
+
+/// The model's number for a deletion up to `to`.
+fn deletion(to: u64) -> i64 {
+  if to == u64::MAX {
+    DELETE_ALL
+  } else {
+    i64::try_from(to).expect("a small sequence number")
+  }
+}
+
 type Outcome = Result<(), ActorError>;
 
 struct ContractBehavior {
   obs: Arc<Mutex<Obs>>,
   released: Arc<Mutex<BTreeSet<i64>>>,
   overflowed: Message,
+  destination: ActorPath,
 }
 
 impl ContractBehavior {
   fn log(&self, value: i64) {
     self.obs.lock().expect("obs").log.push(value);
+  }
+
+  fn observe_deliveries(&self, ctx: &CommandContext<'_, '_, Self>) {
+    let snapshot = ctx.get_delivery_snapshot().expect("at-least-once delivery is on");
+    let ids: Vec<_> =
+      snapshot.unconfirmed_deliveries.iter().map(|delivery| delivery_id(delivery.delivery_id)).collect();
+    assert_eq!(ctx.number_of_unconfirmed(), ids.len() as u64);
+    self.obs.lock().expect("obs").unconfirmed = ids;
   }
 
   #[expect(clippy::unnecessary_wraps, reason = "persist and defer take a handler that returns a Result")]
@@ -296,11 +345,27 @@ impl PersistentActorBehavior for ContractBehavior {
     InternalStashOverflowStrategy::ReplyTo(self.overflowed.clone())
   }
 
+  fn at_least_once_delivery_config(&self) -> Option<AtLeastOnceDeliveryConfig> {
+    Some(AtLeastOnceDeliveryConfig {
+      redeliver_interval: REDELIVER_INTERVAL,
+      warn_after_number_of_unconfirmed_attempts: 100,
+      ..AtLeastOnceDeliveryConfig::new()
+    })
+  }
+
   fn receive_recover(&mut self, _: &mut RecoveryContext<'_, '_, Self>, _: RecoveryEvent) -> Outcome {
     Ok(())
   }
 
   fn receive_command(&mut self, ctx: &mut CommandContext<'_, '_, Self>, message: Message) -> Outcome {
+    if let Some(done) = message.downcast_ref::<DeleteMessagesSuccess>() {
+      self.obs.lock().expect("obs").deleted.push(deletion(done.to_sequence_nr));
+      return Ok(());
+    }
+    if let Some(failed) = message.downcast_ref::<DeleteMessagesFailure>() {
+      self.obs.lock().expect("obs").refused.push(deletion(failed.to_sequence_nr));
+      return Ok(());
+    }
     let Some(TestCommand { id, kind }) = message.downcast_ref::<TestCommand>().cloned() else {
       return Ok(());
     };
@@ -333,6 +398,44 @@ impl PersistentActorBehavior for ContractBehavior {
         ctx.unstash_all();
         Ok(())
       },
+      | "deleteLast" => {
+        ctx.delete_messages(ctx.last_sequence_nr());
+        Ok(())
+      },
+      | "deleteBeyond" => {
+        ctx.delete_messages(ctx.last_sequence_nr() + 1);
+        Ok(())
+      },
+      | "deleteAll" => {
+        ctx.delete_messages(u64::MAX);
+        Ok(())
+      },
+      | "deliver" => {
+        ctx.deliver(self.destination.clone(), Message::new)?;
+        self.observe_deliveries(ctx);
+        Ok(())
+      },
+      | "confirm" => {
+        let snapshot = ctx.get_delivery_snapshot().expect("at-least-once delivery is on");
+        if let Some(oldest) = snapshot.unconfirmed_deliveries.first() {
+          assert!(ctx.confirm_delivery(oldest.delivery_id), "the first confirmation");
+          assert!(!ctx.confirm_delivery(oldest.delivery_id), "a repeated confirmation");
+        }
+        self.observe_deliveries(ctx);
+        Ok(())
+      },
+      | "restore" => {
+        ctx.set_delivery_snapshot(DeliverySnapshot {
+          current_delivery_id: RESTORED,
+          unconfirmed_deliveries: vec![UnconfirmedDelivery {
+            delivery_id: RESTORED,
+            destination: self.destination.clone(),
+            message: Message::new(RESTORED),
+          }],
+        });
+        self.observe_deliveries(ctx);
+        Ok(())
+      },
       | other => panic!("unknown command {other}"),
     }
   }
@@ -342,7 +445,10 @@ impl PersistentActorBehavior for ContractBehavior {
   }
 
   fn post_restart(&mut self, ctx: &mut ActorContext<'_>, _: &FailureCause) -> Outcome {
-    self.obs.lock().expect("obs").restarts += 1;
+    let mut obs = self.obs.lock().expect("obs");
+    obs.restarts += 1;
+    obs.unconfirmed.clear();
+    drop(obs);
     self.pre_start(ctx)
   }
 }
@@ -352,6 +458,7 @@ struct ContractWorld {
   actor: ActorRef,
   sender: ActorRef,
   journal: GatedJournal,
+  clock: HandClock,
   obs: Arc<Mutex<Obs>>,
 }
 
@@ -369,22 +476,26 @@ impl ContractWorld {
         .with_journal(JournalSettings::new()),
       )
       .with_default_journal(JOURNAL);
+    let clock = HandClock::default();
     let setup =
-      ActorSystemSetup::empty().with_setup(persistence).with_setup(ClockSetup::new(KernelArc::new(StillClock)));
+      ActorSystemSetup::empty().with_setup(persistence).with_setup(ClockSetup::new(KernelArc::new(clock.clone())));
     let boundary = Arc::new(ManualBoundary(ChannelBoundary::new()));
     let mut system = ActorSystem::with_setup("ClassicContract", boundary, setup);
     let obs = Arc::new(Mutex::new(Obs::default()));
     let replies = Arc::clone(&obs);
     let sender = system.actor_of(Props::new(move || Sender(Arc::clone(&replies))));
+    let deliveries = Arc::clone(&obs);
+    let destination = system.actor_of(Props::new(move || Destination(Arc::clone(&deliveries)))).path();
     let seen = Arc::clone(&obs);
     let released = Arc::new(Mutex::new(BTreeSet::new()));
     let actor = system.actor_of(EventsourcedActor::props(move || ContractBehavior {
       obs: Arc::clone(&seen),
       released: Arc::clone(&released),
       overflowed: Message::new(Overflowed),
+      destination: destination.clone(),
     }));
     system.run_until_idle();
-    Self { system, actor, sender, journal, obs }
+    Self { system, actor, sender, journal, clock, obs }
   }
 
   fn send(&mut self, id: i64, kind: &str) {
@@ -394,6 +505,11 @@ impl ContractWorld {
 
   fn answer_write(&mut self, accept: bool) {
     self.journal.answer(accept);
+    self.system.run_until_idle();
+  }
+
+  fn tick(&mut self) {
+    self.clock.0.fetch_add(1, Ordering::SeqCst);
     self.system.run_until_idle();
   }
 
@@ -428,6 +544,7 @@ impl ReplayDriver for ContractDriver {
         self.world().send(pick(step, "id"), &kind);
       },
       | "AnswerWrite" => self.world().answer_write(pick(step, "accept")),
+      | "Tick" => self.world().tick(),
       | other => panic!("unknown action {other}"),
     }
     Ok(())
@@ -530,6 +647,21 @@ fn a_persist_nested_in_a_persist_async_handler_keeps_the_actor_stashing() {
   assert_eq!(world.observed().log, [1, 201, 2, 102]);
 }
 
+/// A recovery without deliveries starts no timer, and neither does the restore
+/// (`AtLeastOnceDelivery.scala:371-377,395-399`). The next deliver does, and its ticks send both.
+#[test]
+fn a_delivery_restored_after_an_idle_recovery_goes_out_with_the_next_timer() {
+  let mut world = world_after(&["restore"]);
+  world.tick();
+  assert_eq!(world.observed().delivered, Vec::<i64>::new());
+  world.send(2, "deliver");
+  assert_eq!(world.observed().delivered, [51]);
+  world.tick();
+  assert_eq!(world.observed().delivered, [51, 50, 51]);
+  world.tick();
+  assert_eq!(world.observed().delivered, [51, 50, 51, 50, 51]);
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn classic_eventsourced_follows_the_model() {
@@ -542,6 +674,13 @@ fn classic_eventsourced_follows_the_model() {
     ("rejectedWriteTest", 5),
     ("overflowTest", 7),
     ("nestedPersistKeepsStashingTest", 6),
+    ("deleteMessagesTest", 7),
+    ("deleteWaitsForPersistTest", 4),
+    ("deliverUntilConfirmedTest", 8),
+    ("tickWhilePersistingTest", 4),
+    ("restoreWithRunningTimerTest", 4),
+    ("restoreWaitsForATimerTest", 7),
+    ("restartForgetsDeliveriesTest", 6),
   ];
   replay_mbt(SPEC, &runs, ContractDriver::default);
 }
@@ -584,8 +723,8 @@ fn classic_eventsourced_rejects_each_broken_model() {
       name: "BugRejectedWriteRunsItsHandler",
       run: "rejectedWriteTest",
       edits: &[(
-        "val done = complete(a, false)",
-        "val done = complete(flush(runHandler(a, entry)), false)",
+        "val done = complete(seen(a, entry), false)",
+        "val done = complete(flush(runHandler(seen(a, entry), entry)), false)",
       )],
       violates: ("rejectedHandlersNeverRun", "answerWrite"),
       diverges: "rejectedWriteTest step 3 AnswerWrite.log: expected [1], got []",
@@ -599,6 +738,46 @@ fn classic_eventsourced_rejects_each_broken_model() {
       )],
       violates: ("internalStashIsBounded", "send"),
       diverges: "overflowTest step 5 Send.overflowed: expected 0, got 1",
+    },
+    Mutant {
+      name: "BugDeletesBeyondTheLastNumber",
+      run: "deleteMessagesTest",
+      edits: &[(
+        "val allowed = upTo == DELETE_ALL or upTo <= a.lastSequenceNr",
+        "val allowed = true",
+      )],
+      violates: ("deletionsStayInRange", "send"),
+      diverges: "deleteMessagesTest step 2 Send.deleted: expected [1], got []",
+    },
+    Mutant {
+      name: "BugRefusesToDeleteAll",
+      run: "deleteMessagesTest",
+      edits: &[(
+        "val allowed = upTo == DELETE_ALL or upTo <= a.lastSequenceNr",
+        "val allowed = upTo <= a.lastSequenceNr",
+      )],
+      violates: ("deletingAllIsNeverRefused", "send"),
+      diverges: "deleteMessagesTest step 6 Send.deleted: expected [1], got [1,999]",
+    },
+    Mutant {
+      name: "BugConfirmKeepsTheDelivery",
+      run: "deliverUntilConfirmedTest",
+      edits: &[(
+        "unconfirmed: left,",
+        "unconfirmed: a.unconfirmed,",
+      )],
+      violates: ("confirmedAreForgotten", "answerWrite"),
+      diverges: "deliverUntilConfirmedTest step 4 Send.unconfirmed: expected [1,2], got [2]",
+    },
+    Mutant {
+      name: "BugLastConfirmKeepsTheTimer",
+      run: "restoreWaitsForATimerTest",
+      edits: &[(
+        "redelivering: a.redelivering and left.length() > 0,",
+        "redelivering: a.redelivering,",
+      )],
+      violates: ("timerNeedsADelivery", "send"),
+      diverges: "restoreWaitsForATimerTest step 4 Tick.delivered: expected [1,50], got [1]",
     },
   ];
   assert_rejects_mutants(SPEC, &mutants, ContractDriver::default);
