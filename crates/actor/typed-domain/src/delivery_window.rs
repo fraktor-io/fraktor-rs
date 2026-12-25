@@ -44,10 +44,15 @@ impl DeliveryWindow {
 
   /// Advertises the first confirmation, then extends demand by half a window,
   /// rounded down, whenever that many slots remain.
+  ///
+  /// For a window of zero, `through < first`, so confirming the first message
+  /// still advertises `confirmed = first > through`, matching Pekko
+  /// `ConsumerControllerImpl.scala:565-574` so the controller fails when
+  /// constructing `Request`.
   #[must_use]
   pub const fn confirm(self, seq: u64, size: u32) -> Self {
     let half = (size / 2) as u64;
-    if seq == self.first && seq <= self.through {
+    if seq == self.first {
       Self { confirmed: seq, through: self.through, first: self.first }
     } else if seq <= self.through && self.through - seq == half {
       Self { confirmed: seq, through: self.through.saturating_add(half), first: self.first }

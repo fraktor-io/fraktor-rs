@@ -237,6 +237,37 @@ theorem window_of_one_keeps_limit (w : DeliveryWindow) (seq : U64) :
   rw [ht]
   split <;> scalar_tac
 
+/-- Pekko v2.0.0 (`ConsumerControllerImpl.scala:565-574`, `ProducerControllerImpl.scala:102-108`):
+with a flow-control window of 0, opening at any positive `first` sets `through = first - 1`,
+and confirming `first` produces `confirmed = first > through`, which violates
+`confirmedSeqNr <= requestUpToSeqNr`. -/
+theorem window_of_zero_exceeds_limit_on_first_confirm (first : U64) (hpos : 0 < first.val) :
+    ∃ w0 w1,
+      DeliveryWindow.open_at first 0#u32 = ok w0 ∧
+      w0.confirm first 0#u32 = ok w1 ∧
+      w1.confirmed = first ∧
+      w1.through.val + 1 = first.val ∧
+      w1.through.val < w1.confirmed.val := by
+  have hsub : (core.num.U64.saturating_sub first 1#u64).val = first.val - 1 := by
+    have hb : first.bv.toNat < 2 ^ UScalarTy.U64.numBits := first.bv.isLt
+    simp only [UScalar.val, core.num.U64.saturating_sub, UScalar.saturating_sub, BitVec.toNat_ofNat]
+    have h1 : (1#u64 : U64).bv.toNat = 1 := by decide
+    rw [h1]
+    exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hb)
+  have hcast0 : (UScalar.cast .U64 0#u32 : U64).val = 0 := by decide
+  have hadd0 : (core.num.U64.saturating_add (core.num.U64.saturating_sub first 1#u64) (UScalar.cast .U64 0#u32)).val = first.val - 1 := by
+    rw [saturating_add_val, hsub, hcast0]
+    scalar_tac
+  refine ⟨⟨0#u64, core.num.U64.saturating_add (core.num.U64.saturating_sub first 1#u64) (UScalar.cast .U64 0#u32), first⟩,
+    ⟨first, core.num.U64.saturating_add (core.num.U64.saturating_sub first 1#u64) (UScalar.cast .U64 0#u32), first⟩, ?_, ?_, rfl, ?_, ?_⟩
+  · unfold DeliveryWindow.open_at
+    simp [lift, bind_ok]
+  · obtain ⟨i, hi, _⟩ := half_window 0#u32
+    unfold DeliveryWindow.confirm
+    simp [hi, lift]
+  · simp [hadd0]; scalar_tac
+  · simp [hadd0]; scalar_tac
+
 private theorem add_of_le (x y : U64) (h : x.val + y.val ≤ U64.max) :
     ∃ s, (x + y : Result U64) = ok s ∧ s.val = x.val + y.val := by
   have hs := U64.add_spec (x := x) (y := y) h

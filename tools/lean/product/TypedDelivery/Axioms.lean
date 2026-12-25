@@ -11,6 +11,7 @@ import TypedDelivery.Proofs
 #print axioms TypedDelivery.Proofs.restarted_half_window_renews_demand
 #print axioms TypedDelivery.Proofs.confirmation_raises_limit_by_half
 #print axioms TypedDelivery.Proofs.window_of_one_keeps_limit
+#print axioms TypedDelivery.Proofs.window_of_zero_exceeds_limit_on_first_confirm
 #print axioms TypedDelivery.Proofs.unrequested_message_is_refused
 #print axioms TypedDelivery.Proofs.exhausted_has_no_demand
 #print axioms TypedDelivery.Proofs.send_asks_again_below_the_limit

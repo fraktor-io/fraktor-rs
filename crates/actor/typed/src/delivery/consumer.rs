@@ -16,10 +16,10 @@
 
 //! In-order delivery and flow control for one producer at a time.
 
-use alloc::{collections::VecDeque, sync::Arc};
+use alloc::{collections::VecDeque, format, sync::Arc};
 use core::time::Duration;
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::{error::IllegalArgumentException, supervision::ActorError};
 use fraktor_actor_typed_domain::{DeliveryArrival, DeliveryWindow};
 
 use super::{
@@ -135,13 +135,13 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
             state.registering = Some(producer);
             state.resending = false;
           },
-          | ConsumerCommand::Sequenced(sequenced) => state.on_sequenced(sequenced),
+          | ConsumerCommand::Sequenced(sequenced) => state.on_sequenced(sequenced)?,
           | ConsumerCommand::Confirm if state.in_flight.is_none() => {
             ctx.log().warn("Received unexpected Confirmed from consumer.");
             return Ok(Behaviors::unhandled());
           },
-          | ConsumerCommand::Confirm => state.confirm(),
-          | ConsumerCommand::Retry => state.on_retry(ctx),
+          | ConsumerCommand::Confirm => state.confirm()?,
+          | ConsumerCommand::Retry => state.on_retry(ctx)?,
           | _ => return Ok(Behaviors::same()),
         }
         Ok(state.behavior())
@@ -163,24 +163,31 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     )
   }
 
-  fn advertise(&self, via_timeout: bool) {
+  fn advertise(&self, via_timeout: bool) -> Result<(), ActorError> {
     if let Some(producer) = &self.producer {
       let window = DeliveryWindow { confirmed: self.confirmed, ..self.window };
+      if window.confirmed > window.through {
+        return Err(ActorError::from(IllegalArgumentException::new(format!(
+          "requirement failed: confirmedSeqNr [{}] should be <= requestUpToSeqNr [{}]",
+          window.confirmed, window.through
+        ))));
+      }
       producer.tell(ProducerController(ProducerCommand::Request {
         registration_id: self.registration_id,
         window,
         via_timeout,
       }));
     }
+    Ok(())
   }
 
-  fn retry_request(&self) {
-    self.advertise(true);
+  fn retry_request(&self) -> Result<(), ActorError> {
+    self.advertise(true)
   }
 
-  fn on_retry(&mut self, ctx: &dyn ActorContext<ConsumerController<T>>) {
+  fn on_retry(&mut self, ctx: &dyn ActorContext<ConsumerController<T>>) -> Result<(), ActorError> {
     if self.in_flight.is_some() {
-      return;
+      return Ok(());
     }
     self.schedule_next_retry();
     if let Some(reg) = &self.registering {
@@ -193,8 +200,9 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
         }));
       }
     } else {
-      self.retry_request();
+      self.retry_request()?;
     }
+    Ok(())
   }
 
   /// A consumer that starts again does not know the delivery in flight any more, so it
@@ -215,7 +223,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
       ctx.watch(&destination);
       self.destination = Some(destination);
     }
-    self.deliver_stashed();
+    self.deliver_stashed()?;
     Ok(())
   }
 
@@ -228,12 +236,12 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     }
   }
 
-  fn on_sequenced(&mut self, sequenced: SequencedMessage<T>) {
+  fn on_sequenced(&mut self, sequenced: SequencedMessage<T>) -> Result<(), ActorError> {
     if self.destination.is_none() {
       if self.stash.len() < self.size as usize {
         self.stash.push_back(Arc::new(sequenced));
       }
-      return;
+      return Ok(());
     }
     if let Some(held) = &self.in_flight {
       let expected_seq_nr = held.seq_nr.saturating_add(self.stash.len() as u64).saturating_add(1);
@@ -241,33 +249,35 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
         if sequenced.first && sequenced.registration_id > self.registration_id {
           self.registration_id = sequenced.registration_id;
         }
-        return;
+        return Ok(());
       }
       if self.stash.len() >= self.size as usize {
-        return;
+        return Ok(());
       }
       self.stash.push_back(Arc::new(sequenced));
-      return;
+      return Ok(());
     }
     let sequenced = Arc::new(sequenced);
     if self.resending {
-      self.handle_resending_sequenced(sequenced);
+      self.handle_resending_sequenced(sequenced)?;
     } else {
-      self.handle_active_sequenced(sequenced);
+      self.handle_active_sequenced(sequenced)?;
     }
+    Ok(())
   }
 
   /// Takes stashed messages until one is in flight or a gap enters `resending`.
-  fn deliver_stashed(&mut self) {
+  fn deliver_stashed(&mut self) -> Result<(), ActorError> {
     while self.in_flight.is_none() && !self.resending {
       if self.destination.is_none() {
-        return;
+        return Ok(());
       }
       let Some(sequenced) = self.stash.pop_front() else {
-        return;
+        return Ok(());
       };
-      self.handle_active_sequenced(sequenced);
+      self.handle_active_sequenced(sequenced)?;
     }
+    Ok(())
   }
 
   fn deliver_now(&mut self, sequenced: Arc<SequencedMessage<T>>) {
@@ -278,13 +288,13 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     }
   }
 
-  fn handle_resending_sequenced(&mut self, sequenced: Arc<SequencedMessage<T>>) {
+  fn handle_resending_sequenced(&mut self, sequenced: Arc<SequencedMessage<T>>) -> Result<(), ActorError> {
     let associated = self.producer.as_ref() == Some(&sequenced.producer_controller);
     let registering = self.registering.is_some();
     match DeliveryArrival::decide(self.received, sequenced.seq_nr, sequenced.first, associated, registering) {
       | DeliveryArrival::Associate => {
         self.resending = false;
-        self.associate(&sequenced);
+        self.associate(&sequenced)?;
         self.deliver_now(sequenced);
       },
       | DeliveryArrival::Next => {
@@ -296,19 +306,20 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
           if sequenced.registration_id > self.registration_id {
             self.registration_id = sequenced.registration_id;
           }
-          self.retry_request();
+          self.retry_request()?;
         }
       },
     }
+    Ok(())
   }
 
-  fn handle_active_sequenced(&mut self, sequenced: Arc<SequencedMessage<T>>) {
+  fn handle_active_sequenced(&mut self, sequenced: Arc<SequencedMessage<T>>) -> Result<(), ActorError> {
     self.reset_retry_timer();
     let associated = self.producer.as_ref() == Some(&sequenced.producer_controller);
     let registering = self.registering.is_some();
     match DeliveryArrival::decide(self.received, sequenced.seq_nr, sequenced.first, associated, registering) {
       | DeliveryArrival::Associate => {
-        self.associate(&sequenced);
+        self.associate(&sequenced)?;
         self.deliver_now(sequenced);
       },
       | DeliveryArrival::Next => {
@@ -329,14 +340,15 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
             if sequenced.registration_id > self.registration_id {
               self.registration_id = sequenced.registration_id;
             }
-            self.retry_request();
+            self.retry_request()?;
           }
         }
       },
     }
+    Ok(())
   }
 
-  fn associate(&mut self, sequenced: &SequencedMessage<T>) {
+  fn associate(&mut self, sequenced: &SequencedMessage<T>) -> Result<(), ActorError> {
     if self.registering.as_ref() == Some(&sequenced.producer_controller) {
       self.registering = None;
     }
@@ -344,21 +356,22 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     self.registration_id = sequenced.registration_id;
     self.window = DeliveryWindow::open_at(sequenced.seq_nr, self.size);
     self.confirmed = 0;
-    self.advertise(false);
+    self.advertise(false)
   }
 
-  fn confirm(&mut self) {
+  fn confirm(&mut self) -> Result<(), ActorError> {
     if let Some(sequenced) = self.in_flight.take() {
       self.confirmed = sequenced.seq_nr;
       let window = self.window.confirm(sequenced.seq_nr, self.size);
       if window != self.window {
         self.window = window;
-        self.advertise(false);
+        self.advertise(false)?;
       } else if sequenced.ack {
         acknowledge(self.producer.as_ref(), self.registration_id, sequenced.seq_nr);
       }
-      self.deliver_stashed();
+      self.deliver_stashed()?;
     }
+    Ok(())
   }
 }
 

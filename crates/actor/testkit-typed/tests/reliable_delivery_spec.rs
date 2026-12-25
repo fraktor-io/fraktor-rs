@@ -29,16 +29,24 @@ use std::{
   collections::BTreeSet,
   fs, io, mem,
   rc::Rc,
-  sync::{Arc, Mutex},
+  sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc, Mutex,
+  },
   time::Duration,
 };
 
+use fraktor_actor_kernel::kernel::actor::{
+  error::IllegalArgumentException,
+  setup::{ActorSystemSetup, ClockSetup},
+};
+use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
   delivery::{Confirmed, ConsumerController, Delivery, MessageWithConfirmation, ProducerController, RequestNext},
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -345,6 +353,103 @@ fn confirm_next(deliveries: &TestProbe<Delivery<u64>>, seq_nr: u64) {
   let delivery = deliveries.receive_message();
   assert_eq!(delivery.seq_nr, seq_nr, "the next delivery");
   delivery.confirm_to.tell(Confirmed);
+}
+
+// ConsumerController.scala:217,239-245 & ProducerControllerImpl.scala:102-108:
+// Window 0 is accepted without panicking; the first message is delivered, and its confirmation
+// fails the consumer controller because Request requires confirmedSeqNr <= requestUpToSeqNr.
+#[test]
+fn a_window_of_zero_delivers_first_message_and_fails_on_confirmation() {
+  let mut kit = ActorTestKit::new("ReliableDeliveryWindowOfZero");
+  let requests = kit.create_test_probe::<RequestNext<u64>>();
+  let deliveries = kit.create_test_probe::<Delivery<u64>>();
+  let watcher = kit.create_test_probe::<()>();
+  let producer = kit.spawn(ProducerController::create("p-1"));
+  let consumer = kit.spawn(ConsumerController::with_window(0));
+  consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+  consumer.tell(ConsumerController::register_to_producer_controller(producer.clone()));
+  producer.tell(ProducerController::start(requests.actor_ref().clone()));
+
+  send_next(&requests, 1);
+  requests.expect_no_message();
+  let delivery = deliveries.receive_message();
+  assert_eq!(delivery.seq_nr, 1, "first delivery with window 0");
+
+  LoggingTestKit::error_cause::<IllegalArgumentException>()
+    .with_message_contains("requirement failed: confirmedSeqNr [1] should be <= requestUpToSeqNr [0]")
+    .expect(kit.system(), || {
+      delivery.confirm_to.tell(Confirmed);
+      watcher.expect_terminated(&consumer);
+    });
+
+  kit.stop(&producer);
+  kit.shutdown_test_kit();
+}
+
+// ConsumerControllerImpl.scala:722-734 & ProducerControllerImpl.scala:102-108:
+// A replacement consumer controller with window 1 delivers unconfirmed messages past its limit,
+// and its next repeated Request fails because confirmedSeqNr > requestUpToSeqNr.
+#[test]
+fn a_replacement_with_window_of_one_fails_repeated_request_past_window() {
+  #[derive(Default)]
+  struct StepClock(AtomicU64);
+
+  impl Clock for StepClock {
+    fn monotonic(&self) -> Duration {
+      Duration::from_nanos(self.0.load(Ordering::Relaxed))
+    }
+  }
+
+  let clock = Arc::new(StepClock::default());
+  let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone()));
+  let mut kit = ActorTestKit::with_setup("ReliableDeliveryWindowOneReplacement", setup);
+  let requests = kit.create_test_probe::<RequestNext<u64>>();
+  let old_deliveries = kit.create_test_probe::<Delivery<u64>>();
+  let new_deliveries = kit.create_test_probe::<Delivery<u64>>();
+  let watcher = kit.create_test_probe::<()>();
+  let producer = kit.spawn(ProducerController::create("p-1"));
+  let old_consumer = kit.spawn(ConsumerController::with_window(4));
+  old_consumer.tell(ConsumerController::start(old_deliveries.actor_ref().clone()));
+  old_consumer.tell(ConsumerController::register_to_producer_controller(producer.clone()));
+  producer.tell(ProducerController::start(requests.actor_ref().clone()));
+
+  // Send two messages and leave both unconfirmed on the old controller.
+  send_next(&requests, 1);
+  let first = old_deliveries.receive_message();
+  assert_eq!(first.seq_nr, 1);
+  send_next(&requests, 2);
+
+  // Replace with a consumer controller whose window is 1.
+  let retry_min = Duration::from_millis(100);
+  let retry_max = Duration::from_millis(500);
+  let new_consumer = kit.spawn(ConsumerController::with_retry_intervals(1, retry_min, retry_max));
+  new_consumer.tell(ConsumerController::start(new_deliveries.actor_ref().clone()));
+  new_consumer.tell(ConsumerController::register_to_producer_controller(producer.clone()));
+
+  confirm_next(&new_deliveries, 1);
+  confirm_next(&new_deliveries, 2);
+
+  // Trigger the repeated Request timer; confirmedSeqNr (2) > requestUpToSeqNr (1).
+  LoggingTestKit::error_cause::<IllegalArgumentException>()
+    .with_message_contains("requirement failed: confirmedSeqNr [2] should be <= requestUpToSeqNr [1]")
+    .expect(kit.system(), || {
+      let tick = Duration::from_millis(10);
+      let mut remaining = Duration::from_millis(200);
+      let classic = kit.system().classic();
+      loop {
+        while let TickOutcome::Advanced = classic.advance_scheduler_tick() {}
+        if remaining.is_zero() {
+          break;
+        }
+        clock.0.fetch_add(tick.as_nanos() as u64, Ordering::Relaxed);
+        remaining = remaining.saturating_sub(tick);
+      }
+      watcher.expect_terminated(&new_consumer);
+    });
+
+  kit.stop(&producer);
+  kit.stop(&old_consumer);
+  kit.shutdown_test_kit();
 }
 
 // ProducerControllerImpl.scala L499-512: the first Request of a window of one or two raises the

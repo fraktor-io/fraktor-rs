@@ -46,11 +46,10 @@ impl<T: Clone + Send + Sync + 'static> ConsumerController<T> {
   ///
   /// The controller requests half of the window, rounded down, whenever that many messages are
   /// left. Use a window of 3 or more. With a window of 1 or 2 the producer is never asked for a
-  /// second message, so the delivery stops after the first one, as in Pekko.
-  ///
-  /// # Panics
-  ///
-  /// Panics if the window is zero.
+  /// second message, so the delivery stops after the first one, as in Pekko. With a window of 0,
+  /// the first message is delivered and its confirmation fails the controller with
+  /// [`IllegalArgumentException`](fraktor_actor_kernel::kernel::actor::error::IllegalArgumentException),
+  /// matching Pekko (`ConsumerController.scala:217,239-245`, `ProducerControllerImpl.scala:102-108`).
   #[must_use]
   pub fn with_window(size: u32) -> Behavior<Self> {
     Self::with_retry_intervals(size, DEFAULT_RESEND_INTERVAL_MIN, DEFAULT_RESEND_INTERVAL_MAX)
@@ -59,9 +58,14 @@ impl<T: Clone + Send + Sync + 'static> ConsumerController<T> {
   /// Creates a controller with a bounded flow-control window and configurable
   /// retry backoff bounds (`resend-interval-min`, `resend-interval-max`).
   ///
+  /// A window of `0` is accepted without panicking; the controller delivers the
+  /// first message and fails on its confirmation with
+  /// [`IllegalArgumentException`](fraktor_actor_kernel::kernel::actor::error::IllegalArgumentException),
+  /// matching Pekko (`ConsumerController.scala:217,239-245`, `ProducerControllerImpl.scala:102-108`).
+  ///
   /// # Panics
   ///
-  /// Panics if `size` is zero, `resend_interval_min` is zero, or
+  /// Panics if `resend_interval_min` is zero or
   /// `resend_interval_max < resend_interval_min`.
   #[must_use]
   pub fn with_retry_intervals(
@@ -69,7 +73,6 @@ impl<T: Clone + Send + Sync + 'static> ConsumerController<T> {
     resend_interval_min: Duration,
     resend_interval_max: Duration,
   ) -> Behavior<Self> {
-    assert!(size > 0, "delivery requires a positive window");
     assert!(!resend_interval_min.is_zero(), "delivery requires a positive resend_interval_min");
     assert!(resend_interval_max >= resend_interval_min, "resend_interval_max must be at least resend_interval_min");
     Behaviors::with_timers(move |timers| {
