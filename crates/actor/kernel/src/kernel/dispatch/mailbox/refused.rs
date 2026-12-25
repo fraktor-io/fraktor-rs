@@ -26,25 +26,17 @@ use crate::kernel::message::Envelope;
 pub(crate) enum Refused {
   /// A single envelope turned away without allocating a vector.
   One(Envelope),
-  /// Multiple envelopes drained from a closed non-closing queue.
-  Many(Vec<Envelope>),
+  /// Envelopes drained from a non-closing queue after `close()` completed,
+  /// preserving logger-queue flushing semantics (#2885).
+  Late(Vec<Envelope>),
 }
 
 impl Refused {
-  /// Wraps `envelopes`, avoiding the vector variant when only one is held.
-  pub(crate) fn from_vec(mut envelopes: Vec<Envelope>) -> Self {
-    if envelopes.len() == 1 {
-      Self::One(envelopes.pop().expect("len is 1"))
-    } else {
-      Self::Many(envelopes)
-    }
-  }
-
   /// Visits every refused envelope in order without allocating for a single one.
   pub(crate) fn for_each(self, mut visit: impl FnMut(Envelope)) {
     match self {
       | Self::One(envelope) => visit(envelope),
-      | Self::Many(envelopes) => {
+      | Self::Late(envelopes) => {
         for envelope in envelopes {
           visit(envelope);
         }

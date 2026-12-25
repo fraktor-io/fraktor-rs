@@ -1037,7 +1037,7 @@ impl super::Refused {
   pub(crate) fn into_one(self) -> Envelope {
     match self {
       | Self::One(envelope) => envelope,
-      | Self::Many(mut envelopes) => {
+      | Self::Late(mut envelopes) => {
         assert_eq!(envelopes.len(), 1, "expected a single refused envelope, got {}", envelopes.len());
         envelopes.pop().expect("len is 1")
       },
@@ -1047,7 +1047,7 @@ impl super::Refused {
   pub(crate) fn into_vec(self) -> Vec<Envelope> {
     match self {
       | Self::One(envelope) => vec![envelope],
-      | Self::Many(envelopes) => envelopes,
+      | Self::Late(envelopes) => envelopes,
     }
   }
 }
@@ -1144,4 +1144,142 @@ impl<C: MailboxCell> Mailbox<C> {
     };
     cell
   }
+}
+
+/// Proves #2885: when a sender passes the open-mailbox check on a `LoggerQueue`
+/// (`closes_on_drain() == false`) and finishes enqueueing after `close()`
+/// completes, `Mailbox::offer` returns `Offer::LateDrained` / `Refused::Late`
+/// and `route_refused_all` flushes the log event through the logger fallback
+/// instead of routing it to dead letters (`LoggerMailbox.scala:52-74`).
+#[test]
+fn late_drained_logger_queue_envelope_flushes_instead_of_dead_letters() {
+  use alloc::string::{String, ToString};
+  use core::any::Any;
+
+  use crate::kernel::actor::logging::{EventSink, Info, LogEvent, LogLevel};
+  use crate::kernel::dispatch::message_queue::LoggerQueue;
+  use crate::kernel::message::Message;
+
+  struct HeldLoggerQueue {
+    inner: LoggerQueue,
+    entered: Mutex<mpsc::Sender<()>>,
+    release: Mutex<mpsc::Receiver<()>>,
+  }
+
+  impl MessageQueue for HeldLoggerQueue {
+    fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> result::Result<(), Envelope> {
+      self.entered.lock().unwrap().send(()).expect("test waits for sender");
+      self.release.lock().unwrap().recv().expect("test releases sender");
+      self.inner.enqueue_classified(envelope)
+    }
+
+    fn dequeue(&self) -> Option<Envelope> {
+      self.inner.dequeue()
+    }
+
+    fn has_messages(&self) -> bool {
+      self.inner.has_messages()
+    }
+
+    fn number_of_messages(&self) -> usize {
+      self.inner.number_of_messages()
+    }
+
+    fn drain(&self) -> Vec<Envelope> {
+      self.inner.drain()
+    }
+
+    fn closes_on_drain(&self) -> bool {
+      self.inner.closes_on_drain()
+    }
+  }
+
+  struct RecordingSink(Arc<Mutex<Vec<String>>>);
+  impl EventSink for RecordingSink {
+    fn publish(&self, event: &dyn LogEvent) {
+      self.0.lock().unwrap().push(event.message().unwrap_or_default().to_string());
+    }
+
+    fn as_any(&self) -> &(dyn Any + Send + Sync) {
+      self
+    }
+  }
+
+  let (entered_tx, entered) = mpsc::channel();
+  let (release, release_rx) = mpsc::channel();
+  let queue = Arc::new(HeldLoggerQueue {
+    inner: LoggerQueue::new(&SpinLockFactory),
+    entered: Mutex::new(entered_tx),
+    release: Mutex::new(release_rx),
+  });
+  assert!(!queue.closes_on_drain(), "LoggerQueue uses closes_on_drain() == false");
+
+  let dead_letters: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+  let dl_recorder = Arc::clone(&dead_letters);
+  let refused_route: Arc<dyn Fn(Envelope) + Send + Sync> = Arc::new(move |env: Envelope| {
+    if let Some(info) = env.message().downcast_ref::<Info>() {
+      dl_recorder.lock().unwrap().push(info.message().unwrap_or_default().to_string());
+    }
+  });
+
+  let flushed: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+  let sink = Arc::new(RecordingSink(Arc::clone(&flushed)));
+  let late_route: Arc<dyn Fn(Vec<Envelope>) + Send + Sync> = Arc::new(move |envelopes: Vec<Envelope>| {
+    LoggerQueue::flush_envelopes(envelopes, Some(LogLevel::Info), Some(sink.as_ref()));
+  });
+
+  let mailbox = Arc::new(
+    Mailbox::<Keeper>::for_actor(queue, RunLimits::new(Throughput::new(1)), Weak::new(), refused_route)
+      .with_logger_queue(true)
+      .with_late_drain_route(late_route),
+  );
+  let root = RootActorPath::new(Address::new("fraktor", "logger-late-test"));
+  let recipient = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+
+  // Start a sender that passes the open-mailbox check and pauses inside `LoggerQueue`.
+  let held_mailbox = Arc::clone(&mailbox);
+  let held_recipient = recipient.clone();
+  let held_sender = thread::spawn(move || {
+    let env = Envelope::new(
+      held_recipient.no_sender(),
+      Message::new(Info::new(String::from("src"), 0, "late-log")),
+      held_recipient.clone(),
+    );
+    let refused = held_mailbox.enqueue(env).expect_err("late enqueue after close must be drained");
+    held_mailbox.route_refused_all(refused, &held_recipient);
+  });
+
+  entered.recv_timeout(dilated(Duration::from_secs(5))).expect("sender reached LoggerQueue");
+
+  // Close the mailbox while the sender is paused inside `enqueue_classified`.
+  let drained = mailbox.close();
+  assert!(drained.messages.is_empty());
+
+  // Release the held sender so its enqueue finishes after close() completed.
+  release.send(()).expect("release held sender");
+  held_sender.join().expect("held sender finished");
+
+  assert_eq!(
+    *flushed.lock().unwrap(),
+    [String::from("late-log")],
+    "LateDrained log event on LoggerQueue must flush via logger fallback"
+  );
+  assert!(
+    dead_letters.lock().unwrap().is_empty(),
+    "LateDrained log event on LoggerQueue must not be routed to dead letters"
+  );
+
+  // A subsequent send after close() takes the Offer::Closed path -> dead letters.
+  let closed_env = Envelope::new(
+    recipient.no_sender(),
+    Message::new(Info::new(String::from("src"), 0, "after-close")),
+    recipient.clone(),
+  );
+  let closed_refused = mailbox.enqueue(closed_env).expect_err("send after close must be refused");
+  mailbox.route_refused_all(closed_refused, &recipient);
+  assert_eq!(
+    *dead_letters.lock().unwrap(),
+    [String::from("after-close")],
+    "Offer::Closed on closed logger mailbox still routes to dead letters"
+  );
 }

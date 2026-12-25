@@ -175,6 +175,7 @@ pub(crate) struct Mailbox<C> {
   executor: Weak<ManualExecutor<C>>,
   reservations: Option<Arc<ReservationTracker>>,
   refused_route: Arc<dyn Fn(Envelope) + Send + Sync>,
+  late_drain_route: Option<Arc<dyn Fn(Vec<Envelope>) + Send + Sync>>,
   refused_system_route: Option<Arc<dyn Fn(SystemMessage, ActorRef) + Send + Sync>>,
   /// Catches what a send to this mailbox throws. It never changes, so a sender
   /// reads it without a lock and without a way back to the system.
@@ -258,6 +259,7 @@ impl<C: MailboxCell> Mailbox<C> {
       executor,
       reservations: None,
       refused_route,
+      late_drain_route: None,
       refused_system_route: None,
       failure_catcher: None,
       unstarted: None,
@@ -377,8 +379,27 @@ impl<C: MailboxCell> Mailbox<C> {
 
   /// Routes every refused envelope in `refused`, attaching `recipient` to each
   /// that does not name its own ([`addressed`](Self::addressed)).
+  ///
+  /// When `refused` carries [`Refused::Late`] envelopes drained from a
+  /// non-closing queue after `close()` completed and a `late_drain_route` is
+  /// installed (for [`LoggerQueue`](super::message_queue::LoggerQueue)), those
+  /// envelopes are flushed through the logger fallback instead of dead letters
+  /// (`LoggerMailbox.scala:52-74`, #2885).
   pub(crate) fn route_refused_all(&self, refused: Refused, recipient: &ActorRef) {
-    refused.for_each(|envelope| self.route_refused(envelope.or_recipient(recipient)));
+    match refused {
+      | Refused::Late(envelopes) => {
+        if let Some(flush) = &self.late_drain_route {
+          if !envelopes.is_empty() {
+            flush(envelopes);
+          }
+        } else {
+          for envelope in envelopes {
+            self.route_refused(envelope.or_recipient(recipient));
+          }
+        }
+      },
+      | other => other.for_each(|envelope| self.route_refused(envelope.or_recipient(recipient))),
+    }
   }
 
   /// Returns `envelope` as the queue takes it when it is sent to `recipient`,
@@ -408,7 +429,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// all the same, and no later sender gets that far. Before the last drain
   /// this does nothing. A second panic of the queue is ignored.
   pub(crate) fn refuse_late(&self, recipient: &ActorRef) {
-    execution_host::ignore_unwind(|| self.route_refused_all(Refused::from_vec(self.take_late()), recipient));
+    execution_host::ignore_unwind(|| self.route_refused_all(Refused::Late(self.take_late()), recipient));
   }
 
   /// Runs the refused system-message route on this (the sender's) thread when
@@ -496,7 +517,7 @@ impl<C: MailboxCell> Mailbox<C> {
     match self.offer_classified_inside_buffering(classified, pointed_before) {
       | Offer::Accepted => Ok(Ok(None)),
       | Offer::Closed(refused) | Offer::Full(refused) => Err(Refused::One(refused)),
-      | Offer::LateDrained(late) => Err(Refused::from_vec(late)),
+      | Offer::LateDrained(late) => Err(Refused::Late(late)),
       | Offer::Repointed(again) => Ok(Err(again)),
     }
   }
@@ -872,6 +893,14 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Marks a logger queue, whose drained messages flush to the event sink on close.
   pub(crate) fn with_logger_queue(mut self, is_logger_queue: bool) -> Self {
     self.is_logger_queue = is_logger_queue;
+    self
+  }
+
+  /// Installs the route for envelopes drained from a non-closing queue after
+  /// `close()` completes (used by `LoggerQueue` to flush late log events
+  /// instead of routing them to dead letters, #2885).
+  pub(crate) fn with_late_drain_route(mut self, route: Arc<dyn Fn(Vec<Envelope>) + Send + Sync>) -> Self {
+    self.late_drain_route = Some(route);
     self
   }
 

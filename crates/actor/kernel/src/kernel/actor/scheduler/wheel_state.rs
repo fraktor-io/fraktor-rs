@@ -41,6 +41,11 @@ pub(crate) struct WheelState {
   total_tick: i64,
   wheel: Vec<VecDeque<Arc<TaskHolder>>>,
   spare_queue: VecDeque<Arc<TaskHolder>>,
+  /// Remaining due tasks restored when `run_tasks` unwinds mid-tick so a
+  /// replacement driver thread executes them (or `clear_all` discards them if
+  /// restart fails), matching Pekko `LightArrayRevolverScheduler.scala:344-363`
+  /// (#2880).
+  pending_due: VecDeque<Arc<TaskHolder>>,
   /// The number of tasks in the buckets, so that an idle driver learns the
   /// wheel is empty without walking every bucket.
   held: usize,
@@ -62,6 +67,7 @@ impl WheelState {
       total_tick: 0,
       wheel,
       spare_queue: VecDeque::new(),
+      pending_due: VecDeque::new(),
       held: 0,
     }
   }
@@ -165,6 +171,29 @@ impl WheelState {
     due
   }
 
+  /// Returns whether unexecuted due tasks from an unwound tick are waiting
+  /// to be resumed.
+  pub(crate) fn has_pending_due(&self) -> bool {
+    !self.pending_due.is_empty()
+  }
+
+  /// Prepends unexecuted due tasks back to `pending_due`, preserving their
+  /// original FIFO order (#2880).
+  pub(crate) fn push_pending_due_front(&mut self, mut remaining: VecDeque<Arc<TaskHolder>>) {
+    if self.pending_due.is_empty() {
+      self.pending_due = remaining;
+    } else {
+      while let Some(holder) = remaining.pop_back() {
+        self.pending_due.push_front(holder);
+      }
+    }
+  }
+
+  /// Takes all preserved due tasks in FIFO order for execution outside the lock.
+  pub(crate) fn take_pending_due(&mut self) -> Vec<Arc<TaskHolder>> {
+    self.pending_due.drain(..).collect()
+  }
+
   /// Moves an empty wheel to the tick that replaying its due buckets one by
   /// one would leave it at, without the replay: with no task in any bucket,
   /// each of those steps only counts a tick. A wheel that holds a task is
@@ -188,6 +217,9 @@ impl WheelState {
   /// behind.
   pub(crate) fn skip_idle_ticks(&mut self, now_nanos: i64) -> Vec<Arc<TaskHolder>> {
     let mut cancelled = Vec::new();
+    if !self.pending_due.is_empty() {
+      return cancelled;
+    }
     let behind = self.ticks_behind(now_nanos);
     let turn = self.wheel.len() as u64;
     if self.has_tasks() && behind < turn {
@@ -247,6 +279,9 @@ impl WheelState {
 
   /// Returns whether stepping up to `now_nanos` would run a task.
   pub(crate) fn has_due_task(&mut self, now_nanos: i64) -> bool {
+    if self.pending_due.iter().any(|holder| !holder.is_cancelled()) {
+      return true;
+    }
     let behind = self.ticks_behind(now_nanos);
     let turn = self.wheel.len() as u64;
     (0..behind.min(turn)).any(|ahead| {
@@ -257,20 +292,21 @@ impl WheelState {
     })
   }
 
-  /// Returns whether a task waits in a bucket, in constant time.
+  /// Returns whether a task waits in a bucket or in `pending_due`, in constant time.
   pub(crate) fn has_tasks(&self) -> bool {
-    self.held > 0
+    self.held > 0 || !self.pending_due.is_empty()
   }
 
-  /// Returns whether at least one uncancelled task waits in a bucket.
+  /// Returns whether at least one uncancelled task waits in a bucket or in `pending_due`.
   pub(crate) fn has_active_tasks(&self) -> bool {
-    self.held > 0 && self.wheel.iter().flatten().any(|holder| !holder.is_cancelled())
+    self.pending_due.iter().any(|holder| !holder.is_cancelled())
+      || (self.held > 0 && self.wheel.iter().flatten().any(|holder| !holder.is_cancelled()))
   }
 
-  /// Drains every wheel bucket followed by `pending`, returning all remaining
-  /// task holders in wheel-then-queue order.
+  /// Drains any preserved due tasks, every wheel bucket, and `pending`,
+  /// returning all remaining task holders in due-then-wheel-then-queue order.
   pub(crate) fn clear_all(&mut self, pending: impl Iterator<Item = Arc<TaskHolder>>) -> Vec<Arc<TaskHolder>> {
-    let mut drained = Vec::new();
+    let mut drained: Vec<Arc<TaskHolder>> = self.pending_due.drain(..).collect();
     for bucket in &mut self.wheel {
       drained.extend(bucket.drain(..));
     }

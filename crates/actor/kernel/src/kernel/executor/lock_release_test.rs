@@ -372,11 +372,13 @@ fn zero_receive_timeout_and_gather_runs_drop_handles_outside_executor_lock() {
       executor.has_orphaned_stopping.store(true, Ordering::Release);
       mem::take(&mut s.orphaned_stopping)
     });
-    let (actors, fn_refs) = executor.drain_tree_for_stop_all(orphaned);
+    let (actors, fn_refs, deferred_strategies, deferred_waits) = executor.drain_tree_for_stop_all(orphaned);
     assert!(actors.contains(&actor), "active tree actor handle must be collected");
     assert!(actors.contains(&orphan), "orphaned stopping actor handle must be collected");
     drop(actors);
     drop(fn_refs);
+    drop(deferred_strategies);
+    drop(deferred_waits);
     assert!(locks.enter().is_some());
   });
 }

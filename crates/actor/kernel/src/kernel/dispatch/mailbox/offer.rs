@@ -110,7 +110,7 @@ impl<C: MailboxCell> Mailbox<C> {
       match self.offer(envelope) {
         | Offer::Accepted => return Ok(()),
         | Offer::Closed(refused) => return Err(Refused::One(refused)),
-        | Offer::LateDrained(late) => return Err(Refused::from_vec(late)),
+        | Offer::LateDrained(late) => return Err(Refused::Late(late)),
         | Offer::Repointed(again) => envelope = again,
         | Offer::Full(refused) => {
           let closed = self.team.as_ref().map_or_else(|| self.status.is_closed(), |team| team.has_ended());
@@ -147,7 +147,7 @@ impl<C: MailboxCell> Mailbox<C> {
       match outcome {
         | Offer::Accepted => return Ok(suspended),
         | Offer::Closed(refused) => return Err(Refused::One(refused)),
-        | Offer::LateDrained(late) => return Err(Refused::from_vec(late)),
+        | Offer::LateDrained(late) => return Err(Refused::Late(late)),
         | Offer::Repointed(again) => envelope = again,
         | Offer::Full(refused) => {
           let closed = mailbox.team.as_ref().map_or_else(|| mailbox.status.is_closed(), |team| team.has_ended());
