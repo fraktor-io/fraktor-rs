@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays `specs/impl/dispatcher_direct_run_impl.qnt` on a real [`Executor`]
-//! whose pool hands every ticket to the replay (#105, #1564, #2446).
+//! whose pool hands every mailbox to the replay (#105, #1564, #2446, #2480).
 //!
 //! Each context of the model is a thread. It makes one call at a time and
 //! stops where the system calls out: in `execute` of the executor and in
@@ -328,6 +328,12 @@ impl System {
     waits.then(|| self.counted(index, last))
   }
 
+  /// The address that the task of the executor has for `mailbox`.
+  fn address(&self, mailbox: &str) -> *const () {
+    let index = MAILBOXES.iter().position(|name| *name == mailbox).expect("one of the two");
+    Arc::as_ptr(&self.mailboxes[index].0).cast()
+  }
+
   fn closes(&self, index: usize) -> Task {
     let (executor, mailbox) = (Arc::clone(&self.executor), Arc::clone(&self.mailboxes[index].0));
     Runnable::new(move || {
@@ -411,6 +417,7 @@ impl Replay {
     context.answer(answer)?;
     self.wait(c)?;
     if let (Some(ticket), Some(named)) = (self.system.tickets.taken(), named) {
+      assert_eq!(ticket.data(), self.system.address(&named.0), "the executor gets the mailbox itself");
       let double = self.boxes.insert(named, ticket);
       assert!(double.is_none(), "two tickets for one run");
     }
@@ -596,7 +603,7 @@ fn place(state: &Observed, c: i64) -> &Place {
 
 type Differs = fn(&Observed, &Observed) -> bool;
 
-const CONTROLS: [(&str, &str, Differs); 9] = [
+const CONTROLS: [(&str, &str, Differs); 10] = [
   ("refusedStaysScheduledTest", "RefuseAgain", |model, real| {
     model.0.mailboxes["a"].scheduled == Some(true) && real.0.mailboxes["a"].scheduled == Some(false)
   }),
@@ -605,6 +612,7 @@ const CONTROLS: [(&str, &str, Differs); 9] = [
   ("noRecheckTest", "Submit", |model, real| waiting(model) == 1 && waiting(real) == 0),
   ("closeKeepsNumberTest", "Close", |model, real| waiting(model) == 1 && waiting(real) == 0),
   ("closeKeepsShareTest", "Close", |model, real| shares(model) == 1 && shares(real) == 0),
+  ("boxRunsNothingTest", "RunBox", |model, real| waiting(model) == 1 && waiting(real) == 0),
   ("boxOwnsRunTest", "Submit", |model, real| waiting(model) == 0 && waiting(real) == 1),
   ("noLookAgainTest", "Finish", |model, real| {
     *place(model, 11) == Place::Idle && matches!(place(real, 11), Place::InExecute { again: false, .. })
