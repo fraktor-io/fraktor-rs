@@ -30,6 +30,7 @@
 use alloc::{boxed::Box, format, vec};
 use core::any::Any;
 
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -164,7 +165,7 @@ impl HandleDriver {
     Ok(answer)
   }
 
-  fn write(&mut self, name: &str, step: &Step, install: bool) -> Result {
+  fn write(&mut self, name: &str, step: &dyn StepView, install: bool) -> Result {
     let (state, data) = (Self::value(pick_value(step, "s")?), Self::value(pick_value(step, "d")?));
     let hooks = (Arc::clone(&state.hook), Arc::clone(&data.hook));
     self.with_user_code(name, &[&hooks.0, &hooks.1], |driver| {
@@ -204,11 +205,11 @@ impl State<HandleDriver> for HandleState {
   }
 }
 
-impl Driver for HandleDriver {
+impl ReplayDriver for HandleDriver {
   type State = HandleState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" => {
         *self = Self::default();
         Ok(())
@@ -236,6 +237,18 @@ impl Driver for HandleDriver {
       },
       | other => Err(io::Error::other(format!("unexpected handle action `{other}`")).into()),
     }
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for HandleDriver {
+  type State = HandleState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

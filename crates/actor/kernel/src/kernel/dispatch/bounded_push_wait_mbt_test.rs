@@ -39,6 +39,7 @@ use core::time::Duration;
 use std::thread;
 
 use fraktor_actor_port::WakeSignal;
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use portable_atomic::{AtomicBool, Ordering};
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer};
@@ -391,16 +392,16 @@ impl State<PushWaitDriver> for PushWaitState {
   }
 }
 
-impl Driver for PushWaitDriver {
+impl ReplayDriver for PushWaitDriver {
   type State = PushWaitState;
 
-  fn config() -> Config {
-    Config { state: &["s"], ..Config::default() }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &["s"], ..Config::default() })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     let who = || pick_value::<String>(step, "who");
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "init" | "step" => {
         let timeout = pick_value::<TimeoutKind>(step, "timeout")?.to_push_timeout();
         *self = Self::with_timeout(timeout);
@@ -449,6 +450,22 @@ impl Driver for PushWaitDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for PushWaitDriver {
+  type State = PushWaitState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 #[test]
@@ -496,7 +513,7 @@ fn bounded_push_wait_rejects_each_mutant() {
         differs: |model: &PushWaitState, rust: &PushWaitState| model.dead != rust.dead,
       },
     ],
-    |step| matches!(step.action_taken.as_str(), "init" | "step"),
+    |step| matches!(step.action_taken(), "init" | "step"),
     PushWaitDriver::default,
   );
 }

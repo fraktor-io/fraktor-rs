@@ -46,6 +46,7 @@ use fraktor_actor_typed::{
   context::{ActorContext, PipedFailure},
   props::Props,
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestException, TestKitSettings};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -346,11 +347,11 @@ impl ContractDriver {
   }
 }
 
-impl Driver for ContractDriver {
+impl ReplayDriver for ContractDriver {
   type State = Observed;
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    let action = step.action_taken();
     if action.starts_with("init") {
       self.run = Some(Run::start(&self.outside));
       return Ok(());
@@ -398,6 +399,18 @@ impl Driver for ContractDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ContractDriver {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<ContractDriver> for Observed {
@@ -409,21 +422,42 @@ impl State<ContractDriver> for Observed {
 
 fn replay(init: &str) -> Walks {
   let (recorder, walks) = Recorder::over(ContractDriver::new());
-  let outcome = run_test(
-    recorder,
-    Config {
-      test_name: format!("typed_pipe_to_self_contract {init}"),
-      gen_config: RunConfig {
-        spec: SPEC.to_string(),
-        main: None,
-        init: Some(init.to_owned()),
-        step: None,
-        max_samples: Some(SAMPLES),
-        max_steps: Some(STEPS),
-        seed: SEED.to_owned(),
-      },
-    },
-  );
+  let outcome = {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &(Config {
+          test_name: format!("typed_pipe_to_self_contract {init}"),
+          gen_config: RunConfig {
+            spec: SPEC.to_string(),
+            main: None,
+            init: Some(init.to_owned()),
+            step: None,
+            max_samples: Some(SAMPLES),
+            max_steps: Some(STEPS),
+            seed: SEED.to_owned(),
+          },
+        }),
+        recorder,
+      )
+    } else {
+      run_test(
+        recorder,
+        Config {
+          test_name: format!("typed_pipe_to_self_contract {init}"),
+          gen_config: RunConfig {
+            spec: SPEC.to_string(),
+            main: None,
+            init: Some(init.to_owned()),
+            step: None,
+            max_samples: Some(SAMPLES),
+            max_steps: Some(STEPS),
+            seed: SEED.to_owned(),
+          },
+        },
+      )
+    }
+  };
   walks.finish(outcome)
 }
 

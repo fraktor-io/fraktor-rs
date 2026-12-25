@@ -49,6 +49,7 @@ use std::{
 
 use fraktor_actor_adaptor_std::thread_pool::{ThreadPoolConfig, ThreadPoolExecutor};
 use fraktor_actor_port::{DispatcherExecutor, Runnable};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -191,16 +192,16 @@ fn gated(
 }
 
 /// The value that the model picked as `name` in this step.
-fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> Result<T> {
-  let picked = step.nondet_picks.get(name).ok_or_else(|| io::Error::other(format!("the step has no pick `{name}`")))?;
+fn pick<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> Result<T> {
+  let picked = step.nondet_pick(name).ok_or_else(|| io::Error::other(format!("the step has no pick `{name}`")))?;
   Ok(T::deserialize(picked.clone())?)
 }
 
 /// Whether `step` is the initial state of a walk. Quint's `--mbt` simulator
 /// occasionally stamps the previous trace's `replayStep` name onto state 0,
 /// while still populating the `start` / `startBroken` `core` pick only on state 0.
-fn is_start(step: &Step) -> bool {
-  step.action_taken.starts_with("start") || pick::<usize>(step, "core").is_ok()
+fn is_start(step: &dyn StepView) -> bool {
+  step.action_taken().starts_with("start") || pick::<usize>(step, "core").is_ok()
 }
 
 /// The pool of a walk, as the picks of the first step describe it.
@@ -214,7 +215,7 @@ struct Setup {
 }
 
 impl Setup {
-  fn of(step: &Step) -> Result<Self> {
+  fn of(step: &dyn StepView) -> Result<Self> {
     let core: usize = pick(step, "core")?;
     let max_pool: usize = pick(step, "maxPool")?;
     let raw_cap: i64 = pick(step, "queueCap")?;
@@ -357,7 +358,7 @@ impl Replay {
   }
 
   /// The running task that the step picks submits the next one.
-  fn submit_from(&mut self, step: &Step) -> Result {
+  fn submit_from(&mut self, step: &dyn StepView) -> Result {
     let next = self.next_task()?;
     self.order(step, Order::Submit(next))?;
     self.record_submit();
@@ -369,7 +370,7 @@ impl Replay {
     Ok(i64::try_from(self.submitted)?)
   }
 
-  fn release(&mut self, step: &Step, order: Order) -> Result {
+  fn release(&mut self, step: &dyn StepView, order: Order) -> Result {
     self.released += 1;
     let is_panic = matches!(order, Order::Panic);
     self.order(step, order)?;
@@ -381,7 +382,7 @@ impl Replay {
     Ok(())
   }
 
-  fn order(&self, step: &Step, order: Order) -> Result {
+  fn order(&self, step: &dyn StepView, order: Order) -> Result {
     let task: i64 = pick(step, "t")?;
     let gate = self.gates.get(&task).ok_or_else(|| io::Error::other(format!("the task {task} does not run")))?;
     Ok(gate.send(order)?)
@@ -454,11 +455,11 @@ impl Replay {
 
   /// Gives the threads the input of a step and returns whether they came to rest
   /// in time.
-  fn apply(&mut self, step: &Step) -> Result<bool> {
+  fn apply(&mut self, step: &dyn StepView) -> Result<bool> {
     if is_start(step) {
       return Ok(self.settle());
     }
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "replaySubmit" => self.submit()?,
       | "replayBurst" => {
         self.submit()?;
@@ -549,7 +550,7 @@ struct Walks {
 
 impl Walks {
   /// Notes the action that comes next. Returns whether to replay it.
-  fn enter(&mut self, step: &Step) -> bool {
+  fn enter(&mut self, step: &dyn StepView) -> bool {
     let starting = is_start(step);
     if starting {
       self.count += 1;
@@ -558,7 +559,7 @@ impl Walks {
       let label = if self.mode.is_empty() { "start" } else { "startBroken" };
       label.clone_into(&mut self.input);
     } else {
-      step.action_taken.trim_start_matches("replay").clone_into(&mut self.input);
+      step.action_taken().trim_start_matches("replay").clone_into(&mut self.input);
     }
     !self.diverged
   }
@@ -621,10 +622,14 @@ impl State<PoolDriver> for Side {
   }
 }
 
-impl Driver for PoolDriver {
+impl ReplayDriver for PoolDriver {
   type State = Side;
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &["shown"], ..DriverConfig::default() })
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
     if !self.walks.borrow_mut().enter(step) {
       return Ok(());
     }
@@ -637,8 +642,20 @@ impl Driver for PoolDriver {
     Ok(())
   }
 
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for PoolDriver {
+  type State = Side;
+
   fn config() -> DriverConfig {
-    DriverConfig { state: &["shown"], ..DriverConfig::default() }
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -659,7 +676,13 @@ fn replay(init: &str, samples: usize) -> Walks {
       seed,
     },
   };
-  let ran = run_test(driver, config);
+  let ran = {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+    } else {
+      run_test(driver, config)
+    }
+  };
   let walks = walks.take();
   assert!(!walks.stalled, "{init}: the threads did not come to rest after {}: {:#?}", walks.input, walks.found.last());
   ran.unwrap_or_else(|error| panic!("{init} stopped the replay: {error:#}"));

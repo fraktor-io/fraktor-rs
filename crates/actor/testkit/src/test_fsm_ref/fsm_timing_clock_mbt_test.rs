@@ -38,6 +38,7 @@ use fraktor_actor_kernel::kernel::actor::{ActorContext, PoisonPill};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::supervision::RunOutcome;
 use fraktor_actor_port::Clock;
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -207,9 +208,9 @@ impl World {
     }
   }
 
-  fn act(&mut self, step: &Step) -> Result {
+  fn act(&mut self, step: &dyn StepView) -> Result {
     let millis = |name| pick(step, name).map(Duration::from_millis);
-    self.failure = match step.action_taken.as_str() {
+    self.failure = match step.action_taken() {
       | "StartTimedPoisonPill" => {
         let (name, delay): (String, _) = (pick(step, "name")?, millis("delayMs")?);
         self.deadline = self.clock.monotonic() + delay;
@@ -251,20 +252,36 @@ impl World {
 #[derive(Default)]
 struct Replay(Option<World>);
 
-impl Driver for Replay {
+impl ReplayDriver for Replay {
   type State = Seen;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["command"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &[], nondet: &["command"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "Init" => self.0 = Some(World::new(DEFAULT_TICK_MS)),
       | "InitWithTick" => self.0 = Some(World::new(pick(step, "tickMs")?)),
       | _ => self.0.as_mut().ok_or_else(|| io::Error::other("a run starts with its init"))?.act(step)?,
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for Replay {
+  type State = Seen;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

@@ -35,6 +35,7 @@ use std::sync::mpsc::{Receiver, Sender};
 
 use core::sync::atomic::{AtomicUsize, Ordering};
 
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -256,13 +257,13 @@ impl State<SwitchDriver> for SwitchState {
   }
 }
 
-impl Driver for SwitchDriver {
+impl ReplayDriver for SwitchDriver {
   type State = SwitchState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" | "initOff" => {
-        let start_on = if step.action_taken == "init" { pick_bool(step, "startOn")? } else { false };
+        let start_on = if step.action_taken() == "init" { pick_bool(step, "startOn")? } else { false };
         self.worker = None;
         let switch = new_switch(start_on);
         self.worker = Some(WorkerHandle::spawn(Arc::clone(&switch)));
@@ -308,6 +309,18 @@ impl Driver for SwitchDriver {
       },
       | other => Err(io::Error::other(format!("unexpected switch action `{other}`")).into()),
     }
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for SwitchDriver {
+  type State = SwitchState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -366,7 +379,7 @@ fn switch_mbt_rejects_each_mutant() {
         differs: |model, rust| model.has_owner != rust.has_owner,
       },
     ],
-    |step| matches!(step.action_taken.as_str(), "init" | "initOff"),
+    |step| matches!(step.action_taken(), "init" | "initOff"),
     SwitchDriver::default,
   );
 }

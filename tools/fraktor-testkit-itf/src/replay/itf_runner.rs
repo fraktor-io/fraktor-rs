@@ -13,6 +13,8 @@ use itf::{Trace, Value};
 use serde::Deserialize;
 use serde_json::{Map, Value as JsonValue};
 
+#[cfg(not(target_arch = "wasm32"))]
+use super::CacheKeyConfig;
 use super::{ItfStep, ReplayDriver, StepView};
 use crate::cache::CacheVerifier;
 
@@ -98,6 +100,23 @@ impl ItfRunner {
   /// the implementation state diverges from the specification state.
   pub fn replay_bytes<D: ReplayDriver>(trace_bytes: &[u8], driver: D) -> Result<()> {
     replay_bytes_counting(trace_bytes, driver).1
+  }
+
+  /// Replays a `quint-connect` config (`RunConfig` or `TestConfig`) against the corresponding
+  /// hash-verified cached ITF manifest entry derived from `config`.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if verification fails, ITF parsing fails, evidence recording fails, or the
+  /// driver state diverges.
+  #[cfg(not(target_arch = "wasm32"))]
+  pub fn replay_config<D: ReplayDriver, C: CacheKeyConfig>(
+    start_dir: impl AsRef<Path>,
+    config: &C,
+    driver: D,
+  ) -> Result<()> {
+    let entry_id = config.cache_entry_id();
+    Self::replay_entry(start_dir.as_ref(), &entry_id, driver)
   }
 }
 

@@ -28,6 +28,7 @@
 use alloc::{format, string::String, vec::Vec};
 use std::{io, sync::mpsc};
 
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -168,11 +169,11 @@ impl EmptyRefRoutingDriver {
   }
 }
 
-impl Driver for EmptyRefRoutingDriver {
+impl ReplayDriver for EmptyRefRoutingDriver {
   type State = EmptyRefRoutingState;
 
-  fn step(&mut self, step: &Step) -> Result<()> {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> Result<()> {
+    let action = step.action_taken();
     let sent = match action {
       | "init" | "initWith" => {
         *self = Self::default();
@@ -200,6 +201,18 @@ impl Driver for EmptyRefRoutingDriver {
     // The dead letters are published at the send, so nothing runs the system.
     self.state = EmptyRefRoutingState { sent, outcome: self.outcome(), last_action: action.into() };
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for EmptyRefRoutingDriver {
+  type State = EmptyRefRoutingState;
+
+  fn step(&mut self, step: &Step) -> Result<()> {
+    ReplayDriver::step(self, step)
   }
 }
 

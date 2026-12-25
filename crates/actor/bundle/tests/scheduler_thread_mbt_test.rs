@@ -70,6 +70,7 @@ use fraktor_actor_kernel::{
 };
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -421,8 +422,8 @@ impl Scene {
 
   /// A broken step of the model makes the input of the correct one whose place it
   /// takes.
-  fn follow(&mut self, step: &Step) {
-    match step.action_taken.as_str() {
+  fn follow(&mut self, step: &dyn StepView) {
+    match step.action_taken() {
       | "taskIsBooked" => self.holder_does(Act::Book { is_due: pick(step, "isDue") }),
       | "bookBugWaitsForTheStart" => self.holder_does(Act::Book { is_due: true }),
       | "taskReturns" | "returnBugLeavesTheThread" => self.task_gets(Order::GoOn(Outcome::Success)),
@@ -514,8 +515,8 @@ struct Replay {
 }
 
 /// The stage in which a step is taken, the step, and what it has picked.
-fn kind_of(stage: &str, step: &Step) -> String {
-  let action = step.action_taken.as_str();
+fn kind_of(stage: &str, step: &dyn StepView) -> String {
+  let action = step.action_taken();
   let picked = match action {
     | "taskIsBooked" => pick::<bool>(step, "isDue").to_string(),
     | "extensionFails" => pick(step, "how"),
@@ -525,15 +526,15 @@ fn kind_of(stage: &str, step: &Step) -> String {
   format!("{stage}: {action} {picked}")
 }
 
-impl Driver for Replay {
+impl ReplayDriver for Replay {
   type State = Compared<Shown>;
 
-  fn config() -> DriverConfig {
-    DriverConfig { state: &["s"], nondet: &[] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &["s"], nondet: &[] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    let starts = step.action_taken == "init";
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let starts = step.action_taken() == "init";
     if starts {
       // The system of the walk before ends first.
       if let Some(scene) = self.scene.take() {
@@ -542,7 +543,7 @@ impl Driver for Replay {
       self.trail.begins();
     }
     let kind = kind_of(self.scene.as_ref().map_or("New", Scene::stage), step);
-    if !self.trail.takes(&step.action_taken, kind) {
+    if !self.trail.takes(step.action_taken(), kind) {
       return Ok(());
     }
     if starts {
@@ -556,6 +557,22 @@ impl Driver for Replay {
       self.trail.gives_up();
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for Replay {
+  type State = Compared<Shown>;
+
+  fn config() -> DriverConfig {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -581,7 +598,14 @@ fn follow_walks(step: &str, count: usize) -> Trail {
       seed: SEED.to_owned(),
     },
   };
-  run_test(replay, config).unwrap_or_else(|error| panic!("{step} was not replayed to its end: {error:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, replay)
+    } else {
+      run_test(replay, config)
+    }
+  }
+  .unwrap_or_else(|error| panic!("{step} was not replayed to its end: {error:#}"));
   trail
 }
 

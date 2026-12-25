@@ -46,6 +46,7 @@ use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::runner::run_test;
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::de::IgnoredAny;
@@ -457,9 +458,9 @@ impl World {
     self.stage.take_in();
   }
 
-  fn step(&self, step: &Step) -> Result {
+  fn step(&self, step: &dyn StepView) -> Result {
     let actor = || pick_i64(step, "actor").map(|actor| actor as usize);
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "SetTimeout" => {
         let delay = Duration::from_millis(pick_i64(step, "delay")? as u64 * TICK);
         self.run(actor()?, Message::new(SetTimeout(ReceiveTimeoutSetting::Finite(delay))), true);
@@ -582,20 +583,36 @@ impl State<BookingDriver> for Observed {
   }
 }
 
-impl Driver for BookingDriver {
+impl ReplayDriver for BookingDriver {
   type State = Observed;
 
-  fn config() -> Config {
-    Config { state: &["s"], nondet: &["last"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &["s"], nondet: &["last"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    if step.action_taken == "Init" {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.action_taken() == "Init" {
       self.0 = None;
       self.0 = Some(World::new());
       return Ok(());
     }
     self.0.as_ref().ok_or_else(|| io::Error::other("the walk starts with `Init`"))?.step(step)
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for BookingDriver {
+  type State = Observed;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -619,8 +636,18 @@ const RUNS: [&str; 13] = [
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn receive_timeout_booking_matches_quint_spec() {
   for run in RUNS {
-    run_test(BookingDriver::default(), named_mbt_config(SPEC, run, SEED))
-      .unwrap_or_else(|error| panic!("{run}: {error:#}"));
+    {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(
+          env!("CARGO_MANIFEST_DIR"),
+          &(named_mbt_config(SPEC, run, SEED)),
+          BookingDriver::default(),
+        )
+      } else {
+        run_test(BookingDriver::default(), named_mbt_config(SPEC, run, SEED))
+      }
+    }
+    .unwrap_or_else(|error| panic!("{run}: {error:#}"));
   }
   run_mbt_with_step("replayStep", SPEC, "replayStep", SEED, 100, 60, BookingDriver::default());
 }

@@ -45,6 +45,7 @@ use fraktor_actor_typed::{
   eventstream::{DeadLetter as TypedDeadLetter, Dropped as TypedDropped},
 };
 use fraktor_testkit::manual_scheduler::ManualScheduler;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestException};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -206,15 +207,15 @@ impl Run {
 #[derive(Default)]
 struct SupervisorSignalOrder(Option<Run>);
 
-impl Driver for SupervisorSignalOrder {
+impl ReplayDriver for SupervisorSignalOrder {
   type State = Observed;
 
-  fn config() -> DriverConfig {
-    DriverConfig { state: &["actor"], ..DriverConfig::default() }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &["actor"], ..DriverConfig::default() })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     if action.starts_with("init") {
       self.0 = Some(Run::start());
       return Ok(());
@@ -231,6 +232,22 @@ impl Driver for SupervisorSignalOrder {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for SupervisorSignalOrder {
+  type State = Observed;
+
+  fn config() -> DriverConfig {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<SupervisorSignalOrder> for Observed {
@@ -243,21 +260,42 @@ impl State<SupervisorSignalOrder> for Observed {
 /// Replays the walks that start with the action `init` of the spec.
 fn replay(init: &str) -> Walks {
   let (recorder, walks) = Recorder::over(SupervisorSignalOrder::default());
-  let outcome = run_test(
-    recorder,
-    Config {
-      test_name: format!("supervisor_signal_order {init}"),
-      gen_config: RunConfig {
-        spec: SPEC.to_string(),
-        main: None,
-        init: Some(init.to_owned()),
-        step: None,
-        max_samples: Some(SAMPLES),
-        max_steps: Some(STEPS),
-        seed: SEED.to_owned(),
-      },
-    },
-  );
+  let outcome = {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &(Config {
+          test_name: format!("supervisor_signal_order {init}"),
+          gen_config: RunConfig {
+            spec: SPEC.to_string(),
+            main: None,
+            init: Some(init.to_owned()),
+            step: None,
+            max_samples: Some(SAMPLES),
+            max_steps: Some(STEPS),
+            seed: SEED.to_owned(),
+          },
+        }),
+        recorder,
+      )
+    } else {
+      run_test(
+        recorder,
+        Config {
+          test_name: format!("supervisor_signal_order {init}"),
+          gen_config: RunConfig {
+            spec: SPEC.to_string(),
+            main: None,
+            init: Some(init.to_owned()),
+            step: None,
+            max_samples: Some(SAMPLES),
+            max_steps: Some(STEPS),
+            seed: SEED.to_owned(),
+          },
+        },
+      )
+    }
+  };
   walks.finish(outcome)
 }
 

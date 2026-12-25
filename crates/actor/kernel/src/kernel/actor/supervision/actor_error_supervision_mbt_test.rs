@@ -29,6 +29,7 @@ use core::{error::Error, fmt};
 
 use fraktor_actor_kernel_domain::supervision::HookOutcomeResolution;
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -219,13 +220,13 @@ impl State<ActorErrorSupervisionDriver> for ActorErrorSupervisionState {
   }
 }
 
-impl Driver for ActorErrorSupervisionDriver {
+impl ReplayDriver for ActorErrorSupervisionDriver {
   type State = ActorErrorSupervisionState;
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     let catcher = UnwindCatcher;
     let active_catcher: Option<&dyn FailureCatcher> = if self.has_catcher { Some(&catcher) } else { None };
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "init" => *self = Self::default(),
       | "toggleCatcher" => {
         self.has_catcher = !self.has_catcher;
@@ -296,6 +297,18 @@ impl Driver for ActorErrorSupervisionDriver {
       },
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ActorErrorSupervisionDriver {
+  type State = ActorErrorSupervisionState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

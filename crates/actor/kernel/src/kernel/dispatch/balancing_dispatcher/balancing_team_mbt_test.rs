@@ -53,6 +53,7 @@ use std::{
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestConfig, RunConfig},
   Config, Driver, Result, State, Step,
@@ -478,16 +479,16 @@ impl State<TeamDriver> for ComparedState {
   }
 }
 
-impl Driver for TeamDriver {
+impl ReplayDriver for TeamDriver {
   type State = ComparedState;
 
-  fn config() -> Config {
-    Config { state: &["s"], ..Config::default() }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &["s"], ..Config::default() })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     let member = || pick_i64(step, "m");
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | start if starts_trace(step) => {
         let (teamwork, kind) =
           (pick_bool(step, "teamwork")?, ExecutorKind::named(&pick_value::<String>(step, "executor")?)?);
@@ -514,10 +515,26 @@ impl Driver for TeamDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
 }
 
-fn starts_trace(step: &Step) -> bool {
-  step.action_taken == "emptyInit" || step.action_taken.starts_with("ready")
+impl Driver for TeamDriver {
+  type State = ComparedState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
+}
+
+fn starts_trace(step: &dyn StepView) -> bool {
+  step.action_taken() == "emptyInit" || step.action_taken().starts_with("ready")
 }
 
 /// Replays the walks of `replayStep` that start with the action `init`.
@@ -542,9 +559,23 @@ fn balancing_team_replays() {
   finishes_within(dilated(DEADLINE), "the replay of balancing_team", || {
     let driver = TeamDriver::default();
     let reached = Arc::clone(&driver.reached);
-    run_test(driver, config("emptyInit")).unwrap_or_else(|error| panic!("emptyInit: {error:#}"));
+    {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(config("emptyInit")), driver)
+      } else {
+        run_test(driver, config("emptyInit"))
+      }
+    }
+    .unwrap_or_else(|error| panic!("emptyInit: {error:#}"));
     let driver = TeamDriver { reached: Arc::clone(&reached), ..TeamDriver::default() };
-    run_test(driver, config("readyInit")).unwrap_or_else(|error| panic!("readyInit: {error:#}"));
+    {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(config("readyInit")), driver)
+      } else {
+        run_test(driver, config("readyInit"))
+      }
+    }
+    .unwrap_or_else(|error| panic!("readyInit: {error:#}"));
 
     for (count, what) in [
       (&reached.woke_another, "woke an idle member for a busy one"),
@@ -598,7 +629,11 @@ fn balancing_team_rejects_each_mutant() {
   finishes_within(dilated(DEADLINE), "the mutants of balancing_team", move || {
     assert_all_rejected(mutants.iter().map(|&(init, at, differs)| {
       rejected_as_named_with_start(init, TeamDriver::default(), at, differs, starts_trace, Some(SAMPLES), |observed| {
-        run_test(observed, config(init))
+        if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+          ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(config(init)), observed)
+        } else {
+          run_test(observed, config(init))
+        }
       })
     }));
   });

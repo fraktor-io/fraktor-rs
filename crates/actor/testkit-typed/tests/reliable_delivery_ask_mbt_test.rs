@@ -24,6 +24,7 @@ use fraktor_actor_typed::{
   actor_ref::ActorRef,
   delivery::{Confirmed, ConsumerController, Delivery, MessageWithConfirmation, ProducerController, RequestNext},
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -253,12 +254,13 @@ struct Replay {
   mismatch: Mismatch,
 }
 
-impl Driver for Replay {
+impl ReplayDriver for Replay {
   type State = Snapshot;
 
-  fn step(&mut self, step: &Step) -> Result {
-    self.action.clone_from(&step.action_taken);
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    self.action.clear();
+    self.action.push_str(step.action_taken());
+    match step.action_taken() {
       | "init" => self.session = Some(Session::register()),
       | "send" => self.session.as_mut().expect("init before send").send(false),
       | "ask" => self.session.as_mut().expect("init before ask").send(true),
@@ -268,6 +270,18 @@ impl Driver for Replay {
       | action => return Err(io::Error::other(format!("unknown delivery action {action}")).into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for Replay {
+  type State = Snapshot;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -299,7 +313,17 @@ fn run_mbt(test_name: &str, spec: &str, step: &str, seed: &str, steps: usize, dr
     max_steps: Some(steps),
     seed: seed.to_owned(),
   };
-  run_test(driver, Config { test_name: test_name.to_owned(), gen_config })
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &(Config { test_name: test_name.to_owned(), gen_config }),
+        driver,
+      )
+    } else {
+      run_test(driver, Config { test_name: test_name.to_owned(), gen_config })
+    }
+  }
 }
 
 fn assert_rejects_mutants(

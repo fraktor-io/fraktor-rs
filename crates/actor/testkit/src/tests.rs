@@ -16,7 +16,8 @@
 
 //! Helpers shared by the tests of the crate.
 
-use quint_connect::{Driver, Result, Step};
+use fraktor_testkit_itf::replay::{ReplayDriver, ReplayMode, StepView};
+use quint_connect::{Driver, Result};
 use serde::de::DeserializeOwned;
 
 mod mbt_support_test;
@@ -30,8 +31,9 @@ pub(crate) use mbt_support_test::{
   Traces,
 };
 
-pub(crate) fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> Result<T> {
-  let value = step.nondet_picks.get(name).ok_or_else(|| io::Error::other(format!("missing nondet pick `{name}`")))?;
+/// Reads the nondeterministic pick `name` of `step`.
+pub(crate) fn pick<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> Result<T> {
+  let value = step.nondet_pick(name).ok_or_else(|| io::Error::other(format!("missing nondet pick `{name}`")))?;
   Ok(T::deserialize(value.clone())?)
 }
 
@@ -45,27 +47,32 @@ pub(crate) struct MbtMutant<S> {
 }
 
 /// Checks that each mutant differs from the implementation as specified.
-pub(crate) fn assert_rejects_mutants<D: Driver + Default>(
+pub(crate) fn assert_rejects_mutants<D>(
   spec: &str,
   seed: &str,
   samples: usize,
   steps: usize,
-  mutants: &[MbtMutant<D::State>],
-) {
+  mutants: &[MbtMutant<<D as Driver>::State>],
+) where
+  D: Driver + ReplayDriver<State = <D as Driver>::State> + Default,
+{
   assert_rejects_mutants_with_start::<D>(spec, (seed, samples, steps), mutants, mbt_support_test::default_trace_start);
 }
 
 /// [`assert_rejects_mutants`] with an explicit trace-start predicate.
-pub(crate) fn assert_rejects_mutants_with_start<D: Driver + Default>(
+pub(crate) fn assert_rejects_mutants_with_start<D>(
   spec: &str,
   (seed, samples, steps): (&str, usize, usize),
-  mutants: &[MbtMutant<D::State>],
-  is_trace_start: fn(&Step) -> bool,
-) {
+  mutants: &[MbtMutant<<D as Driver>::State>],
+  is_trace_start: fn(&dyn StepView) -> bool,
+) where
+  D: Driver + ReplayDriver<State = <D as Driver>::State> + Default,
+{
+  let expected_traces =
+    (ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Live).then_some(samples);
   for &MbtMutant { name, from, to, at, differs } in mutants {
     let mutant = mbt_support_test::Mutant::new(name, spec, from, to);
-    let expectation =
-      mbt_support_test::RejectionExpectation { at: &[at], differs, is_trace_start, expected_traces: Some(samples) };
+    let expectation = mbt_support_test::RejectionExpectation { at: &[at], differs, is_trace_start, expected_traces };
     mbt_support_test::assert_rejected_with_expectation(name, D::default(), expectation, |driver| {
       mbt_support_test::run_mbt(name, mutant.spec(), seed, samples, steps, driver)
     });
@@ -85,12 +92,14 @@ pub(crate) struct RunMutant<S> {
 
 /// Checks that each mutant differs from the implementation as specified, in
 /// its run of the module `main`.
-pub(crate) fn assert_rejects_run_mutants<D: Driver>(
+pub(crate) fn assert_rejects_run_mutants<D>(
   spec: &str,
   main: &str,
-  mutants: &[RunMutant<D::State>],
+  mutants: &[RunMutant<<D as Driver>::State>],
   driver: impl Fn() -> D,
-) {
+) where
+  D: Driver + ReplayDriver<State = <D as Driver>::State>,
+{
   for &RunMutant { name, from, to, run, at, differs } in mutants {
     let expectation = mbt_support_test::RejectionExpectation {
       at: &[at],
@@ -107,6 +116,9 @@ pub(crate) fn assert_rejects_run_mutants<D: Driver>(
 /// Asserts that Quint finds `mutant` breaking the spec's `invariant` at the
 /// action the mutant changes.
 pub(crate) fn assert_invariant_rejects<S>(spec: &str, seed: &str, steps: usize, mutant: &MbtMutant<S>) {
+  if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    return;
+  }
   let model = Mutant::new(mutant.name, spec, mutant.from, mutant.to);
   let trace = Path::new(model.spec()).with_extension("itf.json");
   // Quint exits right after printing, and Node then drops what a full pipe has not taken yet. A

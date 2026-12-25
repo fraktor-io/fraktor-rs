@@ -60,6 +60,7 @@ use fraktor_actor_typed::{
   context::ActorContext,
   eventstream::DeadLetter as TypedDeadLetter,
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestException};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -583,17 +584,29 @@ impl ContextAsk {
   }
 }
 
-impl Driver for ContextAsk {
+impl ReplayDriver for ContextAsk {
   type State = Observed;
 
-  fn step(&mut self, step: &Step) -> Result {
-    self.take(&step.action_taken)?;
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    self.take(step.action_taken())?;
     let run = self.run.as_ref().expect("the step ran");
     if !self.host.is_pooled() {
       settle(&run.system());
     }
     self.observed = Observed { open: run.record.is_open(), ..run.record.lock().observed.clone() };
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ContextAsk {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -618,7 +631,13 @@ fn replay(host: Host, init: &str) -> Walks {
       seed: SEED.to_owned(),
     },
   };
-  let outcome = run_test(recorder, config);
+  let outcome = {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, recorder)
+    } else {
+      run_test(recorder, config)
+    }
+  };
   walks.finish(outcome)
 }
 

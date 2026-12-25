@@ -29,6 +29,7 @@ use alloc::{collections::BTreeSet, format};
 use core::cmp::Ordering;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -354,11 +355,11 @@ impl State<IndexDriver> for IndexState {
   }
 }
 
-impl Driver for IndexDriver {
+impl ReplayDriver for IndexDriver {
   type State = IndexState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" => {
         self.stop();
         *self = Self::start();
@@ -450,6 +451,18 @@ impl Driver for IndexDriver {
       },
       | other => Err(io::Error::other(format!("unexpected index action `{other}`")).into()),
     }
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for IndexDriver {
+  type State = IndexState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

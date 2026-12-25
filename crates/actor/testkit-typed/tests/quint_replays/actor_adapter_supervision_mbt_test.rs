@@ -42,6 +42,7 @@ use fraktor_actor_typed::{
   behavior::{Behaviors, Signal},
   context::ActorContext,
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestException};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -262,11 +263,11 @@ impl State<SupervisionDriver> for Observed {
   }
 }
 
-impl Driver for SupervisionDriver {
+impl ReplayDriver for SupervisionDriver {
   type State = Observed;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "initTyped" | "initIgnoresWatch" | "initRestartsTyped" => {
         self.rig = None;
         self.rig = Some(Rig::new("typed"));
@@ -284,25 +285,58 @@ impl Driver for SupervisionDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for SupervisionDriver {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 fn replay(init: &str) -> Walks {
   let (recorder, walks) = Recorder::over(SupervisionDriver::default());
-  let outcome = run_test(
-    recorder,
-    Config {
-      test_name: format!("actor_adapter_supervision {init}"),
-      gen_config: RunConfig {
-        spec: SPEC.to_string(),
-        main: None,
-        init: Some(init.to_owned()),
-        step: None,
-        max_samples: Some(SAMPLES),
-        max_steps: Some(STEPS),
-        seed: SEED.to_owned(),
-      },
-    },
-  );
+  let outcome = {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &(Config {
+          test_name: format!("actor_adapter_supervision {init}"),
+          gen_config: RunConfig {
+            spec: SPEC.to_string(),
+            main: None,
+            init: Some(init.to_owned()),
+            step: None,
+            max_samples: Some(SAMPLES),
+            max_steps: Some(STEPS),
+            seed: SEED.to_owned(),
+          },
+        }),
+        recorder,
+      )
+    } else {
+      run_test(
+        recorder,
+        Config {
+          test_name: format!("actor_adapter_supervision {init}"),
+          gen_config: RunConfig {
+            spec: SPEC.to_string(),
+            main: None,
+            init: Some(init.to_owned()),
+            step: None,
+            max_samples: Some(SAMPLES),
+            max_steps: Some(STEPS),
+            seed: SEED.to_owned(),
+          },
+        },
+      )
+    }
+  };
   walks.finish(outcome)
 }
 

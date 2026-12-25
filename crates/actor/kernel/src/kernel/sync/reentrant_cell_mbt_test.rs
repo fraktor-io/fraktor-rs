@@ -47,6 +47,7 @@ use std::thread;
 use std::thread_local;
 
 use fraktor_actor_port::{sync::LockFactory, ExecutionHost, WakeSignal};
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -456,11 +457,11 @@ fn doing(at: &At) -> &'static str {
   }
 }
 
-impl Driver for ReentrantLockDriver {
+impl ReplayDriver for ReentrantLockDriver {
   type State = ReentrantLockState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     if action == "init" {
       let reached = Arc::clone(&self.reached);
       *self = Self { reached, ..Self::default() };
@@ -480,6 +481,18 @@ impl Driver for ReentrantLockDriver {
       | action => return Err(mismatch(format!("unexpected action `{action}`")).into()),
     }
     self.count_step(action, &c)
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ReentrantLockDriver {
+  type State = ReentrantLockState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

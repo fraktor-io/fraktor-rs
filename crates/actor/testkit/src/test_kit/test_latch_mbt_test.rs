@@ -34,6 +34,7 @@ use std::sync::Arc;
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -100,11 +101,11 @@ impl State<TestLatchDriver> for TestLatchState {
   }
 }
 
-impl Driver for TestLatchDriver {
+impl ReplayDriver for TestLatchDriver {
   type State = TestLatchState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" => {
         let count = usize::try_from(pick::<i64>(step, "c")?)?;
         self.latch = Some(TestLatch::new(count, TestKitSettings::from_system(&self.system)));
@@ -116,6 +117,18 @@ impl Driver for TestLatchDriver {
       | other => return Err(io::Error::other(format!("unexpected latch action `{other}`")).into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for TestLatchDriver {
+  type State = TestLatchState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

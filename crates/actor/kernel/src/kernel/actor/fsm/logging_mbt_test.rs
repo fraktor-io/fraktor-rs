@@ -22,6 +22,7 @@ use alloc::{
 use core::time::Duration;
 use std::io;
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::runner::run_test;
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::Deserialize;
@@ -160,15 +161,15 @@ struct LoggingDriver {
   world: Option<World>,
 }
 
-impl Driver for LoggingDriver {
+impl ReplayDriver for LoggingDriver {
   type State = LoggingState;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &[], nondet: &["lastAction"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     let settings = match action {
       | "Init" => {
         self.world = None;
@@ -195,6 +196,22 @@ impl Driver for LoggingDriver {
     };
     self.world = Some(World::new(settings.0, settings.1, settings.2));
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for LoggingDriver {
+  type State = LoggingState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -237,7 +254,13 @@ fn fsm_logging_matches_quint_spec() {
     "depthZeroRecordsNothingTest",
   ] {
     let config = named_mbt_config(SPEC, run, SEED);
-    if let Err(error) = run_test(LoggingDriver::default(), config) {
+    if let Err(error) = {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, LoggingDriver::default())
+      } else {
+        run_test(LoggingDriver::default(), config)
+      }
+    } {
       panic!("{run}: {error:#}");
     }
   }

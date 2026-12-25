@@ -36,6 +36,7 @@ use fraktor_actor_typed::{
   context::ActorContext,
   props::DispatcherSelector,
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestKitSettings};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -200,21 +201,21 @@ impl ContextExecutionContext {
 }
 
 /// The dispatcher that a step picked.
-fn picked_dispatcher(step: &Step) -> Result<String> {
-  let value = step.nondet_picks.get("d").ok_or_else(|| io::Error::other("the step picks no dispatcher"))?;
+fn picked_dispatcher(step: &dyn StepView) -> Result<String> {
+  let value = step.nondet_pick("d").ok_or_else(|| io::Error::other("the step picks no dispatcher"))?;
   Ok(String::deserialize(value.clone())?)
 }
 
-impl Driver for ContextExecutionContext {
+impl ReplayDriver for ContextExecutionContext {
   type State = Observed;
 
-  fn config() -> DriverConfig {
-    DriverConfig::default()
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig::default())
   }
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     self.observed = Observed::nothing();
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | init if init.starts_with("init") => {
         if let Some(actor) = self.actor.take() {
           self.kit.stop(&actor);
@@ -228,6 +229,22 @@ impl Driver for ContextExecutionContext {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ContextExecutionContext {
+  type State = Observed;
+
+  fn config() -> DriverConfig {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<ContextExecutionContext> for Observed {
@@ -239,21 +256,42 @@ impl State<ContextExecutionContext> for Observed {
 /// Replays the walks that start with the action `init` of the spec.
 fn replay(init: &str) -> Walks {
   let (recorder, walks) = Recorder::over(ContextExecutionContext::start());
-  let outcome = run_test(
-    recorder,
-    Config {
-      test_name: format!("context_execution_context {init}"),
-      gen_config: RunConfig {
-        spec: SPEC.to_string(),
-        main: None,
-        init: Some(init.to_owned()),
-        step: None,
-        max_samples: Some(SAMPLES),
-        max_steps: Some(STEPS),
-        seed: SEED.to_owned(),
-      },
-    },
-  );
+  let outcome = {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &(Config {
+          test_name: format!("context_execution_context {init}"),
+          gen_config: RunConfig {
+            spec: SPEC.to_string(),
+            main: None,
+            init: Some(init.to_owned()),
+            step: None,
+            max_samples: Some(SAMPLES),
+            max_steps: Some(STEPS),
+            seed: SEED.to_owned(),
+          },
+        }),
+        recorder,
+      )
+    } else {
+      run_test(
+        recorder,
+        Config {
+          test_name: format!("context_execution_context {init}"),
+          gen_config: RunConfig {
+            spec: SPEC.to_string(),
+            main: None,
+            init: Some(init.to_owned()),
+            step: None,
+            max_samples: Some(SAMPLES),
+            max_steps: Some(STEPS),
+            seed: SEED.to_owned(),
+          },
+        },
+      )
+    }
+  };
   walks.finish(outcome)
 }
 

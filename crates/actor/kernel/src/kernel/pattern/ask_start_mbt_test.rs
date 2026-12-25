@@ -28,6 +28,7 @@ use core::any::type_name;
 use core::fmt;
 use core::time::Duration;
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, TestConfig},
   Config, Driver, Result, State, Step,
@@ -283,15 +284,15 @@ struct AskState {
 #[derive(Default)]
 struct AskStartDriver(Option<Fixture>);
 
-impl Driver for AskStartDriver {
+impl ReplayDriver for AskStartDriver {
   type State = AskState;
 
-  fn config() -> Config {
-    Config { state: &["s"], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &["s"], nondet: &["lastAction"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    let kind = match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let kind = match step.action_taken() {
       | "InitLive" => RecipientKind::Live,
       | "InitEmpty" => RecipientKind::Empty,
       | "InitDeadLetters" => RecipientKind::DeadLetters,
@@ -302,6 +303,22 @@ impl Driver for AskStartDriver {
     };
     self.0 = Some(Fixture::start(kind)?);
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for AskStartDriver {
+  type State = AskState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -340,7 +357,13 @@ fn an_ask_decides_at_once_for_a_terminated_recipient_and_a_zero_timeout_mbt() {
         seed: SEED.to_string(),
       },
     };
-    if let Err(error) = run_test(AskStartDriver::default(), config) {
+    if let Err(error) = {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, AskStartDriver::default())
+      } else {
+        run_test(AskStartDriver::default(), config)
+      }
+    } {
       failures.push(format!("{run}: {error:#}"));
     }
   }

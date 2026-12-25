@@ -19,6 +19,7 @@
 
 use alloc::{format, string::ToString};
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, TestConfig},
   Driver, Result, State, Step,
@@ -112,8 +113,8 @@ impl World {
     self.stream.as_ref().expect("the trace owns the stream and its system")
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "RegisterSubscriber" => self.actor.register(),
       | "DropActorBus" => self.actor.bus = None,
       | "StartForwarder" => self.stream().events.start_unhandled_message_forwarder(),
@@ -141,19 +142,35 @@ struct Observation {
 #[derive(Default)]
 struct CleanupDriver(Option<World>);
 
-impl Driver for CleanupDriver {
+impl ReplayDriver for CleanupDriver {
   type State = Observation;
 
-  fn config() -> quint_connect::Config {
-    quint_connect::Config { state: &["observed"], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(quint_connect::Config { state: &["observed"], nondet: &["lastAction"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    if step.action_taken == "Init" {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.action_taken() == "Init" {
       self.0 = Some(World::new());
       return Ok(());
     }
     self.0.as_mut().expect("the trace initializes the world").step(step)
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for CleanupDriver {
+  type State = Observation;
+
+  fn config() -> quint_connect::Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -179,7 +196,14 @@ fn replay(test: &str) {
       seed: SEED.to_string(),
     },
   };
-  run_test(CleanupDriver::default(), config).unwrap();
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, CleanupDriver::default())
+    } else {
+      run_test(CleanupDriver::default(), config)
+    }
+  }
+  .unwrap();
 }
 
 #[test]

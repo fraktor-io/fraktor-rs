@@ -59,6 +59,7 @@ critical-section = { version = "1.2", default-features = false }
 
 [dev-dependencies]
 critical-section = { version = "1.2", features = ["std"] }
+fraktor-testkit-itf = { workspace = true }
 fraktor-testkit-pbt = { workspace = true }
 itf = "0.4.0"
 quint-connect = "0.1.2"

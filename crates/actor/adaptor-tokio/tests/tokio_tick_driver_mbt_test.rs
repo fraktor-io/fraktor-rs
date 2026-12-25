@@ -35,6 +35,7 @@ use std::sync::{
 
 use fraktor_actor_adaptor_tokio::TokioTickDriver;
 use fraktor_actor_port::scheduler::{SchedulerTick, TickOutcome};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -351,11 +352,11 @@ impl State<TickDriverMbt> for SpecSnapshot {
   }
 }
 
-impl Driver for TickDriverMbt {
+impl ReplayDriver for TickDriverMbt {
   type State = SpecSnapshot;
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     action.clone_into(&mut self.log.action.borrow_mut());
     match action {
       | _ if action.starts_with("init") => {
@@ -453,6 +454,18 @@ impl Driver for TickDriverMbt {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for TickDriverMbt {
+  type State = SpecSnapshot;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 fn replay(init: &str, step: &str, max_samples: usize, max_steps: usize) -> (Result<()>, Log) {
@@ -470,7 +483,16 @@ fn replay(init: &str, step: &str, max_samples: usize, max_steps: usize) -> (Resu
       seed: String::from("0x2594"),
     },
   };
-  (run_test(driver, config), log)
+  (
+    {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+      } else {
+        run_test(driver, config)
+      }
+    },
+    log,
+  )
 }
 
 #[test]

@@ -25,6 +25,7 @@ use core::mem;
 use std::rc::Rc;
 use std::sync::Mutex;
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig, TestConfig},
   Config as DriverConfig, Driver, Result as ReplayResult, State, Step,
@@ -315,21 +316,21 @@ struct Replay {
   last_action: String,
 }
 
-fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> T {
-  let value = step.nondet_picks.get(name).unwrap_or_else(|| panic!("{} missing `{name}`", step.action_taken));
+fn pick<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> T {
+  let value = step.nondet_pick(name).unwrap_or_else(|| panic!("{} missing `{name}`", step.action_taken()));
   T::deserialize(value.clone()).expect("decode nondet pick")
 }
 
-impl Driver for Replay {
+impl ReplayDriver for Replay {
   type State = Compared;
 
-  fn config() -> DriverConfig {
-    DriverConfig { state: &["now"], nondet: &["input"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &["now"], nondet: &["input"] })
   }
 
-  fn step(&mut self, step: &Step) -> ReplayResult {
-    self.last_action = step.action_taken.clone();
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> ReplayResult {
+    self.last_action = step.action_taken().to_owned();
+    match step.action_taken() {
       | "Init" => self.scene = Some(Scene::new()),
       | "Enqueue" => {
         let e = pick::<i64>(step, "envelope");
@@ -352,6 +353,22 @@ impl Driver for Replay {
       | other => panic!("unexpected pooled_boundary_delivery action: {other}"),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> ReplayResult<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for Replay {
+  type State = Compared;
+
+  fn config() -> DriverConfig {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> ReplayResult {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -378,7 +395,7 @@ fn replay_named(run: &str) -> Option<(String, String)> {
       seed: SEED.to_owned(),
     },
   };
-  run_test(replay, config).unwrap_or_else(|err| panic!("pooled_boundary_delivery::{run} failed: {err:#}"));
+  { if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, replay) } else { run_test(replay, config) } }.unwrap_or_else(|err| panic!("pooled_boundary_delivery::{run} failed: {err:#}"));
   let diff = trail.0.borrow().clone();
   diff
 }
@@ -408,7 +425,7 @@ fn pooled_boundary_delivery_matches_quint_spec() {
       seed: SEED.to_owned(),
     },
   };
-  run_test(replay, config).unwrap_or_else(|err| panic!("pooled_boundary_delivery walks failed: {err:#}"));
+  { if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, replay) } else { run_test(replay, config) } }.unwrap_or_else(|err| panic!("pooled_boundary_delivery walks failed: {err:#}"));
   assert_eq!(trail.0.borrow().clone(), None, "random walks diverged");
 }
 

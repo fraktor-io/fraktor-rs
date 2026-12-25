@@ -33,6 +33,7 @@ use std::{
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_port::execution_context_id;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver as ItfReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -376,21 +377,21 @@ impl ReplayDriver {
   }
 }
 
-impl Driver for ReplayDriver {
+impl ItfReplayDriver for ReplayDriver {
   type State = Compared;
 
-  fn config() -> DriverConfig {
-    DriverConfig::default()
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig::default())
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" | "initOvertakeDuringStart" => {
         self.real = Some(RealStart::new());
         let mut watch = self.watch.borrow_mut();
         watch.walks += 1;
         watch.diverged = false;
-        watch.action = step.action_taken.clone();
+        watch.action = step.action_taken().to_owned();
       },
       | action => {
         self.watch.borrow_mut().action = String::from(action);
@@ -406,6 +407,22 @@ impl Driver for ReplayDriver {
       },
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ReplayDriver {
+  type State = Compared;
+
+  fn config() -> DriverConfig {
+    <Self as ItfReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ItfReplayDriver::step(self, step)
   }
 }
 
@@ -431,7 +448,7 @@ fn replay(spec: String, init: &str) -> Watch {
       seed: String::from(SEED),
     },
   };
-  run_test(driver, config).unwrap_or_else(|error| panic!("{init} replay failed: {error:#}"));
+  { if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver) } else { run_test(driver, config) } }.unwrap_or_else(|error| panic!("{init} replay failed: {error:#}"));
   Rc::into_inner(watch).expect("replay done").into_inner()
 }
 

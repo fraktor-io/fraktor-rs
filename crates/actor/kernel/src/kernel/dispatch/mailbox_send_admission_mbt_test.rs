@@ -60,6 +60,7 @@ use core::{
 use std::{env, io};
 
 use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{runner::run_test, Config, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer};
 
@@ -464,16 +465,16 @@ impl State<AdmissionDriver> for AdmissionState {
   }
 }
 
-impl Driver for AdmissionDriver {
+impl ReplayDriver for AdmissionDriver {
   type State = AdmissionState;
 
-  fn config() -> Config {
-    Config { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &[], nondet: &["lastAction"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     let who = || pick_value::<String>(step, "s");
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "Init" => {
         let reached = Arc::clone(&self.reached);
         *self = Self { reached, ..Self::new(self.mailbox.has_team()) };
@@ -510,6 +511,22 @@ impl Driver for AdmissionDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for AdmissionDriver {
+  type State = AdmissionState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 #[test]
@@ -531,8 +548,16 @@ fn mailbox_send_admission_mbt() {
       "theEndOfARunReservesForTheRestTest",
     ] {
       for in_a_team in [false, true] {
-        run_test(AdmissionDriver::new(in_a_team), named_mbt_config(SPEC, run, SEED))
-          .unwrap_or_else(|err| panic!("{run}, in a team: {in_a_team}: {err:#}"));
+        let outcome = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+          ItfRunner::replay_config(
+            env!("CARGO_MANIFEST_DIR"),
+            &named_mbt_config(SPEC, run, SEED),
+            AdmissionDriver::new(in_a_team),
+          )
+        } else {
+          run_test(AdmissionDriver::new(in_a_team), named_mbt_config(SPEC, run, SEED))
+        };
+        outcome.unwrap_or_else(|err| panic!("{run}, in a team: {in_a_team}: {err:#}"));
       }
     }
     for in_a_team in [false, true] {
@@ -663,7 +688,11 @@ fn mailbox_send_admission_mbt_rejects_each_mutant() {
     for in_a_team in [false, true] {
       assert_all_rejected(controls.iter().map(|(control, at)| {
         rejected_as_named(control.name, AdmissionDriver::new(in_a_team), Some(*at), control.differs, |driver| {
-          run_test(driver, named_mbt_config(SPEC, control.name, SEED))
+          if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+            ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &named_mbt_config(SPEC, control.name, SEED), driver)
+          } else {
+            run_test(driver, named_mbt_config(SPEC, control.name, SEED))
+          }
         })
       }));
     }
@@ -672,7 +701,7 @@ fn mailbox_send_admission_mbt_rejects_each_mutant() {
       SPEC,
       (SEED, SAMPLES, STEPS),
       &controls,
-      |step| step.action_taken == "Init",
+      |step| step.action_taken() == "Init",
       AdmissionDriver::default,
     );
   });

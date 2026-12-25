@@ -47,6 +47,7 @@ use fraktor_actor_typed::{
   props::Props,
 };
 use fraktor_testkit::fraktorspec::FraktorSpec;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::TestKitSettings;
 use quint_connect::{
   runner::{run_test, Config, RunConfig, TestConfig},
@@ -288,15 +289,15 @@ impl Drop for Run {
 #[derive(Default)]
 struct TasksDriver(Option<Run>);
 
-impl Driver for TasksDriver {
+impl ReplayDriver for TasksDriver {
   type State = Observed;
 
-  fn config() -> DriverConfig {
-    DriverConfig { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &[], nondet: &["lastAction"] })
   }
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    let action = step.action_taken();
     if action == "Init" || action.starts_with("init") {
       self.0 = Some(Run::start());
       return Ok(());
@@ -364,6 +365,22 @@ impl Driver for TasksDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for TasksDriver {
+  type State = Observed;
+
+  fn config() -> DriverConfig {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<TasksDriver> for Observed {
@@ -375,21 +392,42 @@ impl State<TasksDriver> for Observed {
 
 fn replay(init: &str) -> Walks {
   let (recorder, walks) = Recorder::over(TasksDriver::default());
-  let outcome = run_test(
-    recorder,
-    Config {
-      test_name: format!("typed_pipe_to_self_tasks {init}"),
-      gen_config: RunConfig {
-        spec: SPEC.to_string(),
-        main: None,
-        init: Some(init.to_owned()),
-        step: None,
-        max_samples: Some(SAMPLES),
-        max_steps: Some(STEPS),
-        seed: SEED.to_owned(),
-      },
-    },
-  );
+  let outcome = {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &(Config {
+          test_name: format!("typed_pipe_to_self_tasks {init}"),
+          gen_config: RunConfig {
+            spec: SPEC.to_string(),
+            main: None,
+            init: Some(init.to_owned()),
+            step: None,
+            max_samples: Some(SAMPLES),
+            max_steps: Some(STEPS),
+            seed: SEED.to_owned(),
+          },
+        }),
+        recorder,
+      )
+    } else {
+      run_test(
+        recorder,
+        Config {
+          test_name: format!("typed_pipe_to_self_tasks {init}"),
+          gen_config: RunConfig {
+            spec: SPEC.to_string(),
+            main: None,
+            init: Some(init.to_owned()),
+            step: None,
+            max_samples: Some(SAMPLES),
+            max_steps: Some(STEPS),
+            seed: SEED.to_owned(),
+          },
+        },
+      )
+    }
+  };
   walks.finish(outcome)
 }
 
@@ -419,19 +457,38 @@ fn replay_mutant(run: &str) -> Walks {
   let target = impl_dir.join("typed_pipe_to_self_tasks_impl.qnt");
   fs::write(&target, without_expects(&source)).expect("write relaxed impl spec");
   let (recorder, walks) = Recorder::over(TasksDriver::default());
-  let outcome = run_test(
-    recorder,
-    Config {
-      test_name: format!("typed_pipe_to_self_tasks {run}"),
-      gen_config: TestConfig {
-        spec: target.to_str().expect("UTF-8 temp path").to_string(),
-        main: None,
-        test: run.to_string(),
-        max_samples: Some(1),
-        seed: SEED.to_owned(),
-      },
-    },
-  );
+  let outcome = {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &(Config {
+          test_name: format!("typed_pipe_to_self_tasks {run}"),
+          gen_config: TestConfig {
+            spec: target.to_str().expect("UTF-8 temp path").to_string(),
+            main: None,
+            test: run.to_string(),
+            max_samples: Some(1),
+            seed: SEED.to_owned(),
+          },
+        }),
+        recorder,
+      )
+    } else {
+      run_test(
+        recorder,
+        Config {
+          test_name: format!("typed_pipe_to_self_tasks {run}"),
+          gen_config: TestConfig {
+            spec: target.to_str().expect("UTF-8 temp path").to_string(),
+            main: None,
+            test: run.to_string(),
+            max_samples: Some(1),
+            seed: SEED.to_owned(),
+          },
+        },
+      )
+    }
+  };
   walks.finish(outcome)
 }
 

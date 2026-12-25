@@ -32,6 +32,7 @@ use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
 };
 use portable_atomic::{AtomicBool, Ordering};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, RunConfig, TestConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -373,8 +374,8 @@ impl Replay {
     }
   }
 
-  fn act(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn act(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "Asks" => {
         let handle = Arc::clone(&self.handle);
         self.context(CALLER)?.call(Runnable::new(move || drop(handle.lock().unwrap().terminate_and_run())))
@@ -411,21 +412,37 @@ impl Drop for Replay {
   }
 }
 
-impl Driver for Replay {
+impl ReplayDriver for Replay {
   type State = Observed;
 
-  fn config() -> DriverConfig {
-    DriverConfig { state: &[], nondet: &["lastStep"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &[], nondet: &["lastStep"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    self.steps.borrow_mut().insert(step.action_taken.clone());
-    if step.action_taken == "Init" {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    self.steps.borrow_mut().insert(String::from(step.action_taken()));
+    if step.action_taken() == "Init" {
       let (outside, steps) = (Rc::clone(&self.outside), Rc::clone(&self.steps));
       *self = Self::new(outside, steps, pick_value(step, "hook")?);
       return Ok(());
     }
     self.act(step)
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for Replay {
+  type State = Observed;
+
+  fn config() -> DriverConfig {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -474,12 +491,12 @@ fn system_end_waits_matches_quint_spec() {
     "hookWaitsAndReturnsTest",
     "endsBeforeSignalReadyTest",
   ] {
-    if let Err(error) = run_test(Replay::default(), directed(run)) {
+    if let Err(error) = { if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(directed(run)), Replay::default()) } else { run_test(Replay::default(), directed(run)) } } {
       panic!("{run}: {error:#}");
     }
   }
   let steps = Rc::<RefCell<BTreeSet<String>>>::default();
-  if let Err(error) = run_test(Replay::recording(Rc::clone(&steps)), random(200, 30)) {
+  if let Err(error) = { if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(random(200, 30)), Replay::recording(Rc::clone(&steps))) } else { run_test(Replay::recording(Rc::clone(&steps)), random(200, 30)) } } {
     panic!("{error:#}");
   }
   assert_eq!(*steps.borrow(), STEPS.map(String::from).into(), "the random traces take every step of the model");
@@ -503,6 +520,6 @@ const CONTROLS: [(&str, &str, Differs); 3] = [
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn system_end_waits_rejects_each_broken_protocol() {
   assert_all_rejected(CONTROLS.map(|(run, step, differs)| {
-    rejected_as_named(run, Replay::default(), Some(step), differs, |replay| run_test(replay, directed(run)))
+    rejected_as_named(run, Replay::default(), Some(step), differs, |replay| { if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(directed(run)), replay) } else { run_test(replay, directed(run)) } })
   }));
 }

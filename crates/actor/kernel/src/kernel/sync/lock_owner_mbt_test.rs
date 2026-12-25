@@ -41,6 +41,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread;
 
 use fraktor_actor_port::sync::{LockFactory, RawLock};
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -359,12 +360,12 @@ impl State<LockOwnerDriver> for LockOwnerState {
   }
 }
 
-impl Driver for LockOwnerDriver {
+impl ReplayDriver for LockOwnerDriver {
   type State = LockOwnerState;
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     let t = || pick_value::<String>(step, "t");
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "init" => {
         let reached = Arc::clone(&self.reached);
         *self = Self { reached, ..Self::new(self.new_lock) };
@@ -378,6 +379,18 @@ impl Driver for LockOwnerDriver {
       | action => return Err(mismatch(format!("unexpected action `{action}`")).into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for LockOwnerDriver {
+  type State = LockOwnerState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

@@ -46,6 +46,7 @@ use std::{
 
 use fraktor_actor_adaptor_std::thread_pool::{ForkJoinExecutorFactory, ThreadPoolConfig, ThreadPoolExecutor};
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, RunnableVTable};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -395,16 +396,16 @@ impl State<PoolDriver> for Seen {
   }
 }
 
-fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> Result<T> {
-  let value = step.nondet_picks.get(name).ok_or_else(|| missing(&format!("pick `{name}`")))?;
+fn pick<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> Result<T> {
+  let value = step.nondet_pick(name).ok_or_else(|| missing(&format!("pick `{name}`")))?;
   Ok(T::deserialize(value.clone())?)
 }
 
-impl Driver for PoolDriver {
+impl ReplayDriver for PoolDriver {
   type State = Seen;
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     self.log.actions.borrow_mut().insert(action.to_owned());
     action.clone_into(&mut self.log.action.borrow_mut());
     let task = || pick::<i64>(step, "t");
@@ -425,6 +426,18 @@ impl Driver for PoolDriver {
       | other => return Err(io::Error::other(format!("the replay does not know the action `{other}`")).into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for PoolDriver {
+  type State = Seen;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -453,7 +466,16 @@ fn replay(step: &str, make_pool: MakePool) -> (Result<()>, Log) {
       seed: "0x2480".to_owned(),
     },
   };
-  (run_test(driver, config), log)
+  (
+    {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+      } else {
+        run_test(driver, config)
+      }
+    },
+    log,
+  )
 }
 
 #[test]

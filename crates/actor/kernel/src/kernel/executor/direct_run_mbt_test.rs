@@ -39,6 +39,7 @@ use core::{
 
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use portable_atomic::Ordering;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, RunConfig, TestConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -469,13 +470,13 @@ impl Replay {
     }
   }
 
-  fn act(&mut self, step: &Step) -> Result {
+  fn act(&mut self, step: &dyn StepView) -> Result {
     let c = pick_i64(step, "c")?;
     let mailbox = || -> Result<usize> {
       let m: String = pick_value(step, "m")?;
       Ok(MAILBOXES.iter().position(|name| *name == m).ok_or_else(|| missing("such mailbox"))?)
     };
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "Send" => self.send(c, mailbox()?),
       | "Submit" => {
         let (index, run) = self.reserved.remove(&c).ok_or_else(|| missing("such run"))?;
@@ -504,16 +505,16 @@ impl Replay {
   }
 }
 
-impl Driver for Replay {
+impl ReplayDriver for Replay {
   type State = Observed;
 
-  fn config() -> DriverConfig {
-    DriverConfig { state: &[], nondet: &["lastStep"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &[], nondet: &["lastStep"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    self.steps.borrow_mut().insert(step.action_taken.clone());
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    self.steps.borrow_mut().insert(String::from(step.action_taken()));
+    match step.action_taken() {
       | "Init" => *self = Self { steps: Rc::clone(&self.steps), ..Self::default() },
       | "Rest" => {},
       | "Die" => {
@@ -522,6 +523,22 @@ impl Driver for Replay {
       | _ => self.act(step)?,
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for Replay {
+  type State = Observed;
+
+  fn config() -> DriverConfig {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -637,14 +654,14 @@ fn direct_run_matches_quint_spec() {
   for run in
     ["refusedTwiceTest", "closedLateTest", "closedBoxTest", "secondMessageTest", "lostBoxTest", "shutWithABoxTest"]
   {
-    if let Err(error) = run_test(Replay::default(), directed(run)) {
+    if let Err(error) = { if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(directed(run)), Replay::default()) } else { run_test(Replay::default(), directed(run)) } } {
       panic!("{run}: {error:#}");
     }
   }
   let steps = Rc::<RefCell<BTreeSet<String>>>::default();
   for config in [random("replayStep", 300, 40), random("replayMessages", 200, 60)] {
     let step = config.test_name.clone();
-    if let Err(error) = run_test(Replay { steps: Rc::clone(&steps), ..Replay::default() }, config) {
+    if let Err(error) = { if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, Replay { steps: Rc::clone(&steps), ..Replay::default() }) } else { run_test(Replay { steps: Rc::clone(&steps), ..Replay::default() }, config) } } {
       panic!("{step}: {error:#}");
     }
   }
@@ -686,7 +703,7 @@ const CONTROLS: [(&str, &str, Differs); 10] = [
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn direct_run_rejects_each_broken_protocol() {
   assert_all_rejected(CONTROLS.map(|(run, step, differs)| {
-    rejected_as_named(run, Replay::default(), Some(step), differs, |replay| run_test(replay, directed(run)))
+    rejected_as_named(run, Replay::default(), Some(step), differs, |replay| { if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(directed(run)), replay) } else { run_test(replay, directed(run)) } })
   }));
 }
 

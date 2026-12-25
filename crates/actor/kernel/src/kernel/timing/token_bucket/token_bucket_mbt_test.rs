@@ -23,6 +23,7 @@ use core::{
   time::Duration,
 };
 
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -96,11 +97,11 @@ impl State<TokenBucketDriver> for TokenBucketState {
   }
 }
 
-impl Driver for TokenBucketDriver {
+impl ReplayDriver for TokenBucketDriver {
   type State = TokenBucketState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" => {
         let t = pick_i64(step, "t")?;
         self.clock.set(t);
@@ -125,6 +126,18 @@ impl Driver for TokenBucketDriver {
       },
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for TokenBucketDriver {
+  type State = TokenBucketState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

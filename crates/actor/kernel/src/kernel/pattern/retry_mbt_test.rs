@@ -39,6 +39,7 @@ use core::num::NonZeroUsize;
 use core::pin::Pin;
 use core::task::{Context, Poll, Waker};
 
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer};
 
@@ -258,20 +259,36 @@ impl State<RetryDriver> for RetryState {
   }
 }
 
-impl Driver for RetryDriver {
+impl ReplayDriver for RetryDriver {
   type State = RetryState;
 
-  fn config() -> Config {
-    Config { state: &["state"], ..Config::default() }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &["state"], ..Config::default() })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       // Quint 0.32 can label the first frame `step` while retaining the init pick.
       | "init" | "step" => *self = Self::new(usize::try_from(pick_i64(step, "budget")?)?),
       | action => self.apply(action)?,
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for RetryDriver {
+  type State = RetryState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

@@ -49,6 +49,7 @@ use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::Clock;
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -250,11 +251,11 @@ struct Replay {
   played: Rc<RefCell<BTreeSet<String>>>,
 }
 
-impl Driver for Replay {
+impl ReplayDriver for Replay {
   type State = Seen;
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     if action == "init" {
       self.world = Some(World::new());
     } else {
@@ -262,6 +263,18 @@ impl Driver for Replay {
     }
     self.played.borrow_mut().insert(action.into());
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for Replay {
+  type State = Seen;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -272,7 +285,7 @@ impl State<Replay> for Seen {
   }
 }
 
-fn walk<D: Driver>(step: &str, driver: D) -> Result {
+fn walk<D: Driver + ReplayDriver<State = <D as Driver>::State>>(step: &str, driver: D) -> Result {
   let walks = Traces::Walks { main: "fsm_timer_boundaries", step, seed: SEED, samples: SAMPLES, steps: STEPS };
   replay_mbt(SPEC, &[], walks, driver)
 }

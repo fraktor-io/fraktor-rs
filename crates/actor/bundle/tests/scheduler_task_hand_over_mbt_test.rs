@@ -30,6 +30,7 @@ use fraktor_actor_kernel::kernel::actor::scheduler::{FnSchedulerTask, InlineTask
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
@@ -141,11 +142,11 @@ impl State<HandOverDriver> for ModelState {
   }
 }
 
-impl Driver for HandOverDriver {
+impl ReplayDriver for HandOverDriver {
   type State = ModelState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" | "initRunsInline" => {
         self.reset();
         Ok(())
@@ -212,6 +213,18 @@ impl Driver for HandOverDriver {
       | other => Err(IoError::other(format!("unexpected action {other}")).into()),
     }
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for HandOverDriver {
+  type State = ModelState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 #[test]
@@ -229,7 +242,14 @@ fn default_task_executor_hand_over_matches_quint_spec() {
       seed: SEED.to_owned(),
     },
   };
-  run_test(HandOverDriver::new(), config).expect("positive hand-over traces match real system");
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, HandOverDriver::new())
+    } else {
+      run_test(HandOverDriver::new(), config)
+    }
+  }
+  .expect("positive hand-over traces match real system");
 }
 
 #[test]
@@ -247,7 +267,14 @@ fn default_task_executor_hand_over_rejects_inline_mutant() {
       seed: SEED.to_owned(),
     },
   };
-  let err = run_test(HandOverDriver::new(), config).expect_err("real system must reject runsInline mutant");
+  let err = {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, HandOverDriver::new())
+    } else {
+      run_test(HandOverDriver::new(), config)
+    }
+  }
+  .expect_err("real system must reject runsInline mutant");
   let msg = format!("{err:#}");
   assert!(
     msg.contains("fast_completed") || msg.contains("fast_ran_on_dispatcher"),

@@ -42,6 +42,7 @@ use fraktor_actor_typed::{
   behavior::{Behaviors, SupervisorStrategy},
   delivery::{Confirmed, ConsumerController, Delivery, ProducerController, RequestNext},
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -718,12 +719,13 @@ struct RetryDriver {
   mismatch: Mismatch,
 }
 
-impl Driver for RetryDriver {
+impl ReplayDriver for RetryDriver {
   type State = Snapshot;
 
-  fn step(&mut self, step: &Step) -> Result {
-    self.action.clone_from(&step.action_taken);
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    self.action.clear();
+    self.action.push_str(step.action_taken());
+    match step.action_taken() {
       | "init" => self.session = Some(RetrySession::new()),
       | "send" => self.session.as_mut().expect("init").send(false),
       | "sendAndDrop" => self.session.as_mut().expect("init").send(true),
@@ -734,6 +736,18 @@ impl Driver for RetryDriver {
       | other => return Err(io::Error::other(format!("unexpected retry action {other}")).into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for RetryDriver {
+  type State = Snapshot;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -747,7 +761,17 @@ fn run_retry_mbt(spec: &str, seed: &str, max_steps: usize, driver: RetryDriver) 
     max_steps: Some(max_steps),
     seed: seed.to_owned(),
   };
-  run_test(driver, Config { test_name: "typed_delivery_retry".to_owned(), gen_config })
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &(Config { test_name: "typed_delivery_retry".to_owned(), gen_config }),
+        driver,
+      )
+    } else {
+      run_test(driver, Config { test_name: "typed_delivery_retry".to_owned(), gen_config })
+    }
+  }
 }
 
 fn replay_retry_mutant(seed: &str, max_steps: usize, from: &str, to: &str) -> Divergence {

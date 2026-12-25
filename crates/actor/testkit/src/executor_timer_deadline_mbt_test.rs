@@ -69,6 +69,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestConfig, RunConfig},
   Config, Driver, Result as ReplayResult, State, Step,
@@ -397,8 +398,8 @@ impl World {
     self.accepted = [self.scheduled.is_some(), receive];
   }
 
-  fn apply(&mut self, step: &Step) -> ReplayResult {
-    match step.action_taken.as_str() {
+  fn apply(&mut self, step: &dyn StepView) -> ReplayResult {
+    match step.action_taken() {
       | "startWheel" => self.drive_scheduler(),
       | "reservePair" => self.reserve_pair(pick(step, "delay")?),
       | "armRepeat" => {
@@ -523,8 +524,9 @@ impl Walks {
     }
   }
 
-  fn apply(&mut self, step: &Step) -> ReplayResult {
-    self.action.clone_from(&step.action_taken);
+  fn apply(&mut self, step: &dyn StepView) -> ReplayResult {
+    self.action.clear();
+    self.action.push_str(step.action_taken());
     if self.action.starts_with("init") {
       self.end();
       self.started += 1;
@@ -614,15 +616,31 @@ impl State<DeadlineDriver> for Compared {
   }
 }
 
-impl Driver for DeadlineDriver {
+impl ReplayDriver for DeadlineDriver {
   type State = Compared;
 
-  fn step(&mut self, step: &Step) -> ReplayResult {
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config::default())
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> ReplayResult {
     self.0.borrow_mut().apply(step)
   }
 
+  fn observe_state(&self) -> ReplayResult<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for DeadlineDriver {
+  type State = Compared;
+
   fn config() -> Config {
-    Config::default()
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> ReplayResult {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -641,8 +659,14 @@ fn replay(name: &str, spec: &str, (init, step): (&str, &str), samples: usize) ->
       seed: SEED.to_owned(),
     },
   };
-  run_test(DeadlineDriver(Rc::clone(&walks)), config)
-    .unwrap_or_else(|error| panic!("{name} stopped the replay: {error:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, DeadlineDriver(Rc::clone(&walks)))
+    } else {
+      run_test(DeadlineDriver(Rc::clone(&walks)), config)
+    }
+  }
+  .unwrap_or_else(|error| panic!("{name} stopped the replay: {error:#}"));
   walks.borrow_mut().end();
   let walks = walks.take();
   assert_eq!(walks.started, samples, "{name}: every walk is replayed");

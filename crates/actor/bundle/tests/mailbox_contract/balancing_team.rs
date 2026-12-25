@@ -26,6 +26,7 @@ use fraktor_actor_kernel::kernel::{
     Routee,
   },
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayMode};
 use quint_connect::{runner::run_test, Result};
 
 use crate::{
@@ -165,7 +166,13 @@ const ACTIONS: [&str; 7] = ["init", "beginMessage", "sendTo", "returnFrom", "fai
 
 fn replay(stage: BalancingTeam, walks: Walks) -> Outcome {
   let log = SharedLog::default();
-  let replayed = run_test(Replay::new(stage, &log), walks.config());
+  let replayed = {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(walks.config()), Replay::new(stage, &log))
+    } else {
+      run_test(Replay::new(stage, &log), walks.config())
+    }
+  };
   Outcome::new(walks, replayed, &log)
 }
 

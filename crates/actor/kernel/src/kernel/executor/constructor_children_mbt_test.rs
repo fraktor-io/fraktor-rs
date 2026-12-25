@@ -15,6 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 use alloc::{format, vec::Vec};
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 use spin::Mutex;
@@ -211,11 +212,11 @@ impl State<Replay> for ModelState {
   }
 }
 
-impl Driver for Replay {
+impl ReplayDriver for Replay {
   type State = ModelState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" | "step" => {
         *self = Self::new();
         return Ok(());
@@ -236,6 +237,18 @@ impl Driver for Replay {
     }
     self.system.run_until_idle();
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for Replay {
+  type State = ModelState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -292,7 +305,7 @@ fn constructor_children_rejects_each_mutant() {
         differs: |model, rust| model.obs.lifecycle != rust.obs.lifecycle,
       },
     ],
-    |step| matches!(step.action_taken.as_str(), "init" | "step"),
+    |step| matches!(step.action_taken(), "init" | "step"),
     Replay::new,
   );
 }

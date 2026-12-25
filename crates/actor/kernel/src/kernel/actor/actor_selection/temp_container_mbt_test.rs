@@ -53,6 +53,7 @@ use alloc::{
 use core::time::Duration;
 use std::sync::{mpsc, Mutex};
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -250,7 +251,7 @@ impl TempContainerDriver {
     Ok(())
   }
 
-  fn select_name(&mut self, step: &Step, path: impl Fn(&str) -> String) -> Result {
+  fn select_name(&mut self, step: &dyn StepView, path: impl Fn(&str) -> String) -> Result {
     let k = pick_i64(step, "k")?;
     let world = self.world()?;
     let name = world.name_of(k)?;
@@ -271,11 +272,11 @@ impl State<TempContainerDriver> for TempContainerState {
   }
 }
 
-impl Driver for TempContainerDriver {
+impl ReplayDriver for TempContainerDriver {
   type State = TempContainerState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" => {
         self.world = Some(World::new()?);
         Ok(())
@@ -293,6 +294,18 @@ impl Driver for TempContainerDriver {
       | "selectContainer" => self.select_path("/temp"),
       | other => Err(io::Error::other(format!("unexpected temp container action `{other}`")).into()),
     }
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for TempContainerDriver {
+  type State = TempContainerState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -326,7 +339,13 @@ fn rust_rejects_traces_that_reach_an_ended_or_walked_address() {
       TempContainerDriver::default(),
       None,
       |model, rust| model.delivered != rust.delivered || model.registered != rust.registered,
-      |observed| run_test(observed, bug_config(step)),
+      |observed| {
+        if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+          ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(bug_config(step)), observed)
+        } else {
+          run_test(observed, bug_config(step))
+        }
+      },
     )
   }));
 }

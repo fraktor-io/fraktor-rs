@@ -61,6 +61,7 @@
 use alloc::{format, string::String, vec::Vec};
 use std::sync::{mpsc, Mutex};
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -418,11 +419,11 @@ impl State<SelectionIncarnationDriver> for SelectionIncarnationState {
   }
 }
 
-impl Driver for SelectionIncarnationDriver {
+impl ReplayDriver for SelectionIncarnationDriver {
   type State = SelectionIncarnationState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" => {
         self.world = Some(World::new());
         Ok(())
@@ -487,6 +488,18 @@ impl Driver for SelectionIncarnationDriver {
       | other => Err(io::Error::other(format!("unexpected selection incarnation action `{other}`")).into()),
     }
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for SelectionIncarnationDriver {
+  type State = SelectionIncarnationState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 #[test]
@@ -544,7 +557,13 @@ fn rust_rejects_traces_that_deliver_to_a_later_incarnation() {
             || model.identity_none_count != rust.identity_none_count
             || model.dead_letter_count != rust.dead_letter_count
         },
-        |observed| run_test(observed, bug_config(step)),
+        |observed| {
+          if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+            ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(bug_config(step)), observed)
+          } else {
+            run_test(observed, bug_config(step))
+          }
+        },
       )
     }),
   );

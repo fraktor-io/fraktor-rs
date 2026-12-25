@@ -49,6 +49,7 @@ use fraktor_actor_kernel::kernel::dispatch::{
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::manual_scheduler::ManualScheduler;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::runner::run_test;
 use quint_connect::{Driver, Result as QuintResult, State, Step};
 use serde::Deserialize;
@@ -255,19 +256,19 @@ impl State<ShutdownDriver> for Compared<Observed> {
   }
 }
 
-impl Driver for ShutdownDriver {
+impl ReplayDriver for ShutdownDriver {
   type State = Compared<Observed>;
 
-  fn step(&mut self, step: &Step) -> QuintResult {
-    if !self.trail.borrow_mut().begin(&step.action_taken) {
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    if !self.trail.borrow_mut().begin(step.action_taken()) {
       return Ok(());
     }
-    if step.action_taken == "init" {
+    if step.action_taken() == "init" {
       self.bench = Some(Bench::new());
       return Ok(());
     }
     let bench = self.bench.as_mut().ok_or_else(|| io::Error::other("the trace starts with `init`"))?;
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "blockDefault" => bench.block_default(),
       | "unblockDefault" => {
         drop(bench.release.take());
@@ -293,13 +294,35 @@ impl Driver for ShutdownDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ShutdownDriver {
+  type State = Compared<Observed>;
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
 }
 
 /// Replays walks that take the steps of the action `step`.
 fn replay(step: &str) -> (usize, Differences) {
   let trail = Rc::default();
-  run_test(ShutdownDriver::new(Rc::clone(&trail)), walks(MODEL, step, WALKS))
-    .unwrap_or_else(|error| panic!("{error:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &(walks(MODEL, step, WALKS)),
+        ShutdownDriver::new(Rc::clone(&trail)),
+      )
+    } else {
+      run_test(ShutdownDriver::new(Rc::clone(&trail)), walks(MODEL, step, WALKS))
+    }
+  }
+  .unwrap_or_else(|error| panic!("{error:#}"));
   let outcome = trail.borrow().outcome();
   outcome
 }

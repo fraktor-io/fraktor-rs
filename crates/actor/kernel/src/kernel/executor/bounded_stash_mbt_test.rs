@@ -28,6 +28,7 @@ use std::{
   panic::{catch_unwind, AssertUnwindSafe},
 };
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, TestConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -387,16 +388,16 @@ impl State<BoundedStashDriver> for BoundedStashState {
   }
 }
 
-impl Driver for BoundedStashDriver {
+impl ReplayDriver for BoundedStashDriver {
   type State = BoundedStashState;
 
-  fn config() -> DriverConfig {
-    DriverConfig { state: &[], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &[], nondet: &["lastAction"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     *self.last_error.lock() = StashError::None;
-    let action = step.action_taken.as_str();
+    let action = step.action_taken();
     match action {
       | "Init" => *self = Self::default(),
       | "Tell" => self.tell_next(),
@@ -416,6 +417,22 @@ impl Driver for BoundedStashDriver {
       },
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for BoundedStashDriver {
+  type State = BoundedStashState;
+
+  fn config() -> DriverConfig {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -468,7 +485,13 @@ fn bounded_stash_matches_quint_spec() {
     "doubleStashRejectedTest",
     "preRestartUnstashesAllTest",
   ] {
-    if let Err(error) = run_test(BoundedStashDriver::default(), named_run(run)) {
+    if let Err(error) = {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_run(run)), BoundedStashDriver::default())
+      } else {
+        run_test(BoundedStashDriver::default(), named_run(run))
+      }
+    } {
       panic!("{run}: {error:#}");
     }
   }
@@ -494,21 +517,39 @@ fn bounded_stash_rejects_each_mutant() {
       BoundedStashDriver::default(),
       Some("StashNext"),
       |model, rust| model.stashed == [0, 1, 2, 3] && rust.stashed == [0, 1, 2] && rust.handled == [3],
-      |driver| run_test(driver, named_run("bugOffByOneCapacityTest")),
+      |driver| {
+        if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+          ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_run("bugOffByOneCapacityTest")), driver)
+        } else {
+          run_test(driver, named_run("bugOffByOneCapacityTest"))
+        }
+      },
     ),
     rejected_as_named(
       "stop-drops-stash",
       BoundedStashDriver::default(),
       Some("Stop"),
       |model, rust| model.stopped && rust.stopped && model.dead.is_empty() && rust.dead == [0, 1],
-      |driver| run_test(driver, named_run("bugStopDropsStashTest")),
+      |driver| {
+        if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+          ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_run("bugStopDropsStashTest")), driver)
+        } else {
+          run_test(driver, named_run("bugStopDropsStashTest"))
+        }
+      },
     ),
     rejected_as_named(
       "stash-overflow-no-error",
       BoundedStashDriver::default(),
       Some("StashOverflow"),
       |model, rust| model.last_error == StashError::None && rust.last_error == StashError::StashOverflow,
-      |driver| run_test(driver, named_run("bugStashOverflowNoErrorTest")),
+      |driver| {
+        if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+          ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_run("bugStashOverflowNoErrorTest")), driver)
+        } else {
+          run_test(driver, named_run("bugStashOverflowNoErrorTest"))
+        }
+      },
     ),
     rejected_as_named(
       "double-stash-allowed",
@@ -520,7 +561,13 @@ fn bounded_stash_rejects_each_mutant() {
           && model.last_error == StashError::None
           && rust.last_error == StashError::DoubleStash
       },
-      |driver| run_test(driver, named_run("bugDoubleStashAllowedTest")),
+      |driver| {
+        if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+          ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_run("bugDoubleStashAllowedTest")), driver)
+        } else {
+          run_test(driver, named_run("bugDoubleStashAllowedTest"))
+        }
+      },
     ),
     rejected_as_named(
       "pre-restart-skips-unstash",
@@ -529,7 +576,13 @@ fn bounded_stash_rejects_each_mutant() {
       |model, rust| {
         model.stashed.is_empty() && rust.stashed.is_empty() && model.queued_len == 1 && rust.queued_len == 3
       },
-      |driver| run_test(driver, named_run("bugPreRestartSkipsUnstashTest")),
+      |driver| {
+        if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+          ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_run("bugPreRestartSkipsUnstashTest")), driver)
+        } else {
+          run_test(driver, named_run("bugPreRestartSkipsUnstashTest"))
+        }
+      },
     ),
   ]);
 

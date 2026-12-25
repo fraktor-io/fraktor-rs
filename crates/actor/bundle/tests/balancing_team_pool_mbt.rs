@@ -56,6 +56,7 @@ use fraktor_actor_port::{
   executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
 };
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -369,16 +370,20 @@ impl State<PoolDriver> for Side {
   }
 }
 
-fn pick<T: for<'de> Deserialize<'de>>(step: &Step, name: &str) -> Result<T> {
-  let value = step.nondet_picks.get(name).ok_or_else(|| io::Error::other(format!("the step has no `{name}`")))?;
+fn pick<T: for<'de> Deserialize<'de>>(step: &dyn StepView, name: &str) -> Result<T> {
+  let value = step.nondet_pick(name).ok_or_else(|| io::Error::other(format!("the step has no `{name}`")))?;
   Ok(T::deserialize(value.clone())?)
 }
 
-impl Driver for PoolDriver {
+impl ReplayDriver for PoolDriver {
   type State = Side;
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &["s"], ..DriverConfig::default() })
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     let starts = action.ends_with("Init") || MUTANTS.iter().any(|&(init, _)| init == action);
     {
       let mut walks = self.walks.borrow_mut();
@@ -403,8 +408,20 @@ impl Driver for PoolDriver {
     team.settle()
   }
 
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for PoolDriver {
+  type State = Side;
+
   fn config() -> DriverConfig {
-    DriverConfig { state: &["s"], ..DriverConfig::default() }
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -425,7 +442,14 @@ fn replay(init: &str) -> Walks {
       seed,
     },
   };
-  run_test(driver, config).unwrap_or_else(|error| panic!("{init} stopped the replay: {error:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+    } else {
+      run_test(driver, config)
+    }
+  }
+  .unwrap_or_else(|error| panic!("{init} stopped the replay: {error:#}"));
   walks.take()
 }
 

@@ -24,6 +24,7 @@ use std::io;
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_kernel_domain::supervision::RestartHistory;
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config as DriverConfig, Driver, Result as ReplayResult, State, Step};
 use serde::Deserialize;
 
@@ -180,15 +181,15 @@ impl State<ContainerDriver> for ModelState {
   }
 }
 
-impl Driver for ContainerDriver {
+impl ReplayDriver for ContainerDriver {
   type State = ModelState;
 
-  fn config() -> DriverConfig {
-    DriverConfig { state: &["now"], nondet: &[] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &["now"], nondet: &[] })
   }
 
-  fn step(&mut self, step: &Step) -> ReplayResult {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> ReplayResult {
+    match step.action_taken() {
       | "init" => *self = Self::new(),
       | "reserveAny" => {
         let name: String = pick_value(step, "name")?;
@@ -207,7 +208,7 @@ impl Driver for ContainerDriver {
       },
       | "commitNotedAny" | "commitReadyAny" => {
         let name: String = pick_value(step, "name")?;
-        let ready = step.action_taken == "commitReadyAny";
+        let ready = step.action_taken() == "commitReadyAny";
         if let Some(token) = self.reserved.remove(&name) {
           let child = self.handle(&name);
           let record = ChildRecord { child: child.clone(), history: RestartHistory::new(), spawn_strategy: None };
@@ -243,8 +244,11 @@ impl Driver for ContainerDriver {
         if self.hub.state.with(|s| s.is_terminated_final()) {
           self.last_outcome = Outcome::NoOp;
         } else {
-          let wait_reason =
-            if step.action_taken == "beginStopForTermination" { WaitReason::Termination } else { WaitReason::Creation };
+          let wait_reason = if step.action_taken() == "beginStopForTermination" {
+            WaitReason::Termination
+          } else {
+            WaitReason::Creation
+          };
           drop(self.hub.begin_stop_children(wait_reason));
           self.last_outcome = Outcome::Ok;
         }
@@ -300,6 +304,22 @@ impl Driver for ContainerDriver {
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> ReplayResult<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ContainerDriver {
+  type State = ModelState;
+
+  fn config() -> DriverConfig {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> ReplayResult {
+    ReplayDriver::step(self, step)
   }
 }
 

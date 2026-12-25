@@ -41,6 +41,7 @@ use std::io;
 use std::sync::Mutex;
 use std::thread;
 
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -341,19 +342,19 @@ impl State<ShutdownDriver> for ShutdownState {
   }
 }
 
-impl Driver for ShutdownDriver {
+impl ReplayDriver for ShutdownDriver {
   type State = ShutdownState;
 
-  fn config() -> Config {
-    Config { state: &["state"], ..Config::default() }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &["state"], ..Config::default() })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    if step.nondet_picks.get("enabledB").is_some() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.nondet_pick("enabledB").is_some() {
       *self = Self::new(pick_bool(step, "enabledB")?, pick_bool(step, "recoverB")?);
       return Ok(());
     }
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "register" => self.register(pick_i64(step, "id")?),
       | "cancelAcrossThreads" => self.cancel_across_threads(pick_i64(step, "id")?),
       | "start" => self.start(pick_i64(step, "reason")?, pick_i64(step, "from")?),
@@ -363,6 +364,22 @@ impl Driver for ShutdownDriver {
       | action => return Err(io::Error::other(format!("unknown shutdown action: {action}")).into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ShutdownDriver {
+  type State = ShutdownState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

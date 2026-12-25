@@ -34,6 +34,7 @@ critical-section = { version = "1.2", default-features = false }
 
 [dev-dependencies]
 critical-section = { version = "1.2", features = ["std"] }
+fraktor-testkit-itf = { path = "../fraktor-testkit-itf" }
 fraktor-testkit-pbt = { path = "../fraktor-testkit-pbt" }
 itf = "0.4.0"
 kernel-test-host = { path = "../kernel-test-host" }

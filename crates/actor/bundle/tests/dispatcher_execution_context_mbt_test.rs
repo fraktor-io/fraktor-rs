@@ -57,6 +57,7 @@ use fraktor_actor_port::{
   scheduler::TickOutcome, Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
 };
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -684,11 +685,15 @@ fn first_differing_field(expected: &Observed, actual: &Observed) -> Option<&'sta
   None
 }
 
-impl Driver for EcDriver {
+impl ReplayDriver for EcDriver {
   type State = Side;
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig::default())
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     if matches!(
       action,
       "init" | "initBugNoRejectionCause" | "initBugRepeatingUsesDispatcher" | "initBugReportUsesDispatcherId"
@@ -701,8 +706,20 @@ impl Driver for EcDriver {
     harness.step(action)
   }
 
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for EcDriver {
+  type State = Side;
+
   fn config() -> DriverConfig {
-    DriverConfig::default()
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -722,7 +739,14 @@ fn replay(init: &str) -> Walks {
       seed,
     },
   };
-  run_test(driver, config).unwrap_or_else(|error| panic!("{init} stopped the replay: {error:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+    } else {
+      run_test(driver, config)
+    }
+  }
+  .unwrap_or_else(|error| panic!("{init} stopped the replay: {error:#}"));
   walks.take()
 }
 

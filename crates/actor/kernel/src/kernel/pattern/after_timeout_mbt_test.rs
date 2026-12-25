@@ -33,6 +33,7 @@ use core::pin::Pin;
 use core::task::{Context, Poll, Waker};
 use core::time::Duration;
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, TestConfig},
   Config, Driver, Result as MbtResult, State, Step,
@@ -257,19 +258,35 @@ struct RaceState {
 #[derive(Default)]
 struct RaceDriver(Option<Fixture>);
 
+impl ReplayDriver for RaceDriver {
+  type State = RaceState;
+
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &["s"], nondet: &["lastAction"] })
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> MbtResult {
+    if step.action_taken() == "Init" {
+      self.0 = Some(Fixture::default());
+      return Ok(());
+    }
+    self.0.as_mut().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?.step(step.action_taken())
+  }
+
+  fn observe_state(&self) -> MbtResult<Self::State> {
+    State::from_driver(self)
+  }
+}
+
 impl Driver for RaceDriver {
   type State = RaceState;
 
   fn config() -> Config {
-    Config { state: &["s"], nondet: &["lastAction"] }
+    <Self as ReplayDriver>::config().into()
   }
 
   fn step(&mut self, step: &Step) -> MbtResult {
-    if step.action_taken == "Init" {
-      self.0 = Some(Fixture::default());
-      return Ok(());
-    }
-    self.0.as_mut().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?.step(&step.action_taken)
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -294,7 +311,13 @@ fn after_and_timeout_follow_each_run_of_their_model() {
         seed: SEED.to_string(),
       },
     };
-    if let Err(error) = run_test(RaceDriver::default(), config) {
+    if let Err(error) = {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, RaceDriver::default())
+      } else {
+        run_test(RaceDriver::default(), config)
+      }
+    } {
       failures.push(format!("{run}: {error:#}"));
     }
   }

@@ -50,6 +50,7 @@ use fraktor_actor_typed::{
   extension::{Extension, ExtensionId, TypedExtensionsSetup},
   props::Props,
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::TestKitSettings;
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -283,16 +284,28 @@ impl Drop for Startup {
 
 struct Replay(Option<Startup>);
 
-impl Driver for Replay {
+impl ReplayDriver for Replay {
   type State = Observed;
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     if action.starts_with("init") {
       self.0 = Some(Startup::new());
       return Ok(());
     }
     self.0.as_mut().ok_or_else(|| io::Error::other("a walk starts with an init action"))?.step(action)
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for Replay {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -315,7 +328,17 @@ fn replay(init: &str) -> Walks {
     max_steps: Some(STEPS),
     seed: SEED.to_owned(),
   };
-  let outcome = run_test(recorder, Config { test_name: format!("guardian_startup {init}"), gen_config });
+  let outcome = {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &(Config { test_name: format!("guardian_startup {init}"), gen_config }),
+        recorder,
+      )
+    } else {
+      run_test(recorder, Config { test_name: format!("guardian_startup {init}"), gen_config })
+    }
+  };
   walks.finish(outcome)
 }
 

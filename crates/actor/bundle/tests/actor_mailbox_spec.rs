@@ -52,6 +52,7 @@ use fraktor_actor_port::sync::LockFactory;
 
 use fraktor_actor_kernel::kernel::actor::logging::LoggersSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result as QuintResult, State as QuintState, Step as QuintStep,
@@ -718,15 +719,31 @@ struct MailboxSelectionDriver {
   log: Arc<Mutex<ReplayLog>>,
 }
 
+impl ReplayDriver for MailboxSelectionDriver {
+  type State = SelectionState;
+
+  fn config() -> ReplayConfig {
+    ReplayConfig::default()
+  }
+
+  fn step(&mut self, _step: &dyn StepView) -> QuintResult {
+    Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    QuintState::from_driver(self)
+  }
+}
+
 impl Driver for MailboxSelectionDriver {
   type State = SelectionState;
 
   fn config() -> DriverConfig {
-    DriverConfig::default()
+    <Self as ReplayDriver>::config().into()
   }
 
-  fn step(&mut self, _step: &QuintStep) -> QuintResult {
-    Ok(())
+  fn step(&mut self, step: &QuintStep) -> QuintResult {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -773,7 +790,14 @@ fn replay_selection_action(step_action: &str) -> ReplayLog {
       seed: String::from(MAILBOX_SELECTION_SEED),
     },
   };
-  run_test(driver, config).unwrap_or_else(|error| panic!("{step_action} replay failed: {error:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+    } else {
+      run_test(driver, config)
+    }
+  }
+  .unwrap_or_else(|error| panic!("{step_action} replay failed: {error:#}"));
   Arc::try_unwrap(log).expect("replay finished").into_inner().unwrap()
 }
 

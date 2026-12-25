@@ -33,6 +33,7 @@ use core::{result, time::Duration};
 use std::io;
 
 use fraktor_actor_port::Clock;
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -246,11 +247,11 @@ impl State<DeliveryPathsDriver> for DeliveryPathsState {
   }
 }
 
-impl Driver for DeliveryPathsDriver {
+impl ReplayDriver for DeliveryPathsDriver {
   type State = DeliveryPathsState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" => {
         self.fixture = None;
         self.fixture = Some(Fixture::new());
@@ -279,6 +280,18 @@ impl Driver for DeliveryPathsDriver {
       },
       | other => Err(io::Error::other(format!("unexpected delivery path action `{other}`")).into()),
     }
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for DeliveryPathsDriver {
+  type State = DeliveryPathsState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 

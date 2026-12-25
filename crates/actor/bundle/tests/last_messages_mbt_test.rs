@@ -46,6 +46,7 @@ use fraktor_actor_kernel::kernel::{
   event::EventClass,
   message::Message,
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig, TestConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -186,9 +187,9 @@ impl Scene {
     Self { system, _outside: outside, actor, reference, receiver, notes }
   }
 
-  fn take(&mut self, step: &Step) -> Result {
+  fn take(&mut self, step: &dyn StepView) -> Result {
     let nobody = self.system.dead_letters();
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "Start" => {},
       | "Tell" => self.reference.tell(Word, nobody),
       | "Remove" => self.actor.tell(Order::Remove, nobody),
@@ -222,8 +223,8 @@ impl Scene {
   }
 }
 
-fn way_of(step: &Step) -> Result<String> {
-  let way = step.nondet_picks.get("way").expect("a stop has its way");
+fn way_of(step: &dyn StepView) -> Result<String> {
+  let way = step.nondet_pick("way").expect("a stop has its way");
   Ok(String::deserialize(way.clone())?)
 }
 
@@ -277,22 +278,22 @@ struct Replay {
   trail: Rc<RefCell<Trail>>,
 }
 
-impl Driver for Replay {
+impl ReplayDriver for Replay {
   type State = Compared;
 
-  fn config() -> DriverConfig {
-    DriverConfig { state: &["now"], nondet: &["input"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &["now"], nondet: &["input"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    let is_the_start = step.action_taken == "Start";
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let is_the_start = step.action_taken() == "Start";
     let mut trail = self.trail.borrow_mut();
     trail.is_over &= !is_the_start;
     if trail.is_over {
       return Ok(());
     }
-    trail.current = step.action_taken.clone();
-    if step.action_taken == "Stop" {
+    trail.current = step.action_taken().to_owned();
+    if step.action_taken() == "Stop" {
       trail.current = format!("Stop by {}", way_of(step)?);
     }
     let input = trail.current.clone();
@@ -301,6 +302,22 @@ impl Driver for Replay {
       self.scene = Some(Scene::start());
     }
     self.scene.as_mut().expect("a walk begins with its start").take(step)
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for Replay {
+  type State = Compared;
+
+  fn config() -> DriverConfig {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -333,7 +350,13 @@ fn the_actor_follows_every_walk() {
     seed: SEED.to_owned(),
   };
   let config = Config { test_name: "last_messages".to_owned(), gen_config };
-  let trail = follow(|replay| run_test(replay, config));
+  let trail = follow(|replay| {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, replay)
+    } else {
+      run_test(replay, config)
+    }
+  });
   assert_eq!(trail.differences, BTreeSet::new());
   let ways = ["stop", "poisonPill", "kill", "terminate", "reply"].map(|way| format!("Stop by {way}"));
   let inputs: BTreeSet<_> = ["Start", "Tell", "Remove"].map(str::to_owned).into_iter().chain(ways).collect();
@@ -351,7 +374,13 @@ fn each_broken_run_differs_at_its_last_input() {
     seed: SEED.to_owned(),
   };
   let config = Config { test_name: "last_messages bug.*Test".to_owned(), gen_config };
-  let trail = follow(|replay| run_test(replay, config));
+  let trail = follow(|replay| {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, replay)
+    } else {
+      run_test(replay, config)
+    }
+  });
   let whole = "log=postStop,function,returned,referenceStopped,stopped";
   let differences = [
     // The model ends the reference before `postStop`, and the last word is lost.

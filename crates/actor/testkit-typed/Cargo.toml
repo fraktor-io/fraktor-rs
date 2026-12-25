@@ -251,6 +251,7 @@ fraktor-testkit = { workspace = true }
 regex-lite = "=0.1.9"
 
 [dev-dependencies]
+fraktor-testkit-itf = { workspace = true }
 quint-connect = "0.1.2"
 tempfile = "3"
 fraktor-actor-port = { path = "../port" }

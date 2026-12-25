@@ -45,6 +45,7 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
   context::ActorContext,
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestException, TestKitSettings};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -313,11 +314,11 @@ impl Family for Threaded {
 
 struct ChildEnd<F>(Option<F>);
 
-impl<F: Family> Driver for ChildEnd<F> {
+impl<F: Family> ReplayDriver for ChildEnd<F> {
   type State = Observed;
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     if action.starts_with("init") {
       self.0 = Some(F::start(action));
       return Ok(());
@@ -336,6 +337,18 @@ impl<F: Family> Driver for ChildEnd<F> {
       | "ended" => Ok(()),
       | other => Err(io::Error::other(format!("the driver does not know the action `{other}`")).into()),
     }
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl<F: Family> Driver for ChildEnd<F> {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -358,7 +371,17 @@ fn replay<F: Family>(init: &str) -> Walks {
     max_steps: Some(STEPS),
     seed: SEED.to_owned(),
   };
-  let outcome = run_test(recorder, Config { test_name: format!("child_end_signal {init}"), gen_config });
+  let outcome = {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &(Config { test_name: format!("child_end_signal {init}"), gen_config }),
+        recorder,
+      )
+    } else {
+      run_test(recorder, Config { test_name: format!("child_end_signal {init}"), gen_config })
+    }
+  };
   walks.finish(outcome)
 }
 

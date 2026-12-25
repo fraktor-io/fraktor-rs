@@ -73,6 +73,7 @@ use core::{
 
 use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
 
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer};
 
@@ -228,7 +229,7 @@ enum Outside {
   ShutdownPool,
 }
 
-fn pick_outside(step: &Step) -> Result<Outside> {
+fn pick_outside(step: &dyn StepView) -> Result<Outside> {
   #[derive(Deserialize)]
   struct OSystem {
     value: Kind,
@@ -568,12 +569,12 @@ impl State<SchedulingDriver> for SchedulingState {
   }
 }
 
-impl Driver for SchedulingDriver {
+impl ReplayDriver for SchedulingDriver {
   type State = SchedulingState;
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     let who = |name: &str| pick_value::<String>(step, name);
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       // quint labels the initial state of some traces `step`; a `step` later
       // in a trace would reset the driver and fail the next comparison.
       | "init" | "step" => self.reset(),
@@ -700,6 +701,18 @@ impl Driver for SchedulingDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for SchedulingDriver {
+  type State = SchedulingState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 #[test]
@@ -808,7 +821,7 @@ fn mailbox_scheduling_mbt_rejects_each_mutant() {
           differs: |model, rust| model.cell != rust.cell,
         },
       ],
-      |step| matches!(step.action_taken.as_str(), "init" | "step"),
+      |step| matches!(step.action_taken(), "init" | "step"),
       SchedulingDriver::default,
     );
   });

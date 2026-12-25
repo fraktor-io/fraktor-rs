@@ -26,6 +26,7 @@
 use alloc::{format, string::String, vec::Vec};
 use core::mem;
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{runner::run_test, Config, Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -81,7 +82,7 @@ impl Default for IndexDriver {
   }
 }
 
-fn insert(index: &WildcardIndex<i64>, step: &Step) -> Result<(WildcardIndex<i64>, Answer)> {
+fn insert(index: &WildcardIndex<i64>, step: &dyn StepView) -> Result<(WildcardIndex<i64>, Answer)> {
   let elems: Vec<String> = pick_value(step, "elems")?;
   let elems: Vec<&str> = elems.iter().map(String::as_str).collect();
   Ok(match index.insert(&elems, pick_i64(step, "value")?) {
@@ -90,22 +91,22 @@ fn insert(index: &WildcardIndex<i64>, step: &Step) -> Result<(WildcardIndex<i64>
   })
 }
 
-fn find(index: &WildcardIndex<i64>, step: &Step) -> Result<Answer> {
+fn find(index: &WildcardIndex<i64>, step: &dyn StepView) -> Result<Answer> {
   let elems: Vec<String> = pick_value(step, "elems")?;
   let elems: Vec<&str> = elems.iter().map(String::as_str).collect();
   Ok(index.find(&elems).map_or(Answer::NoMatch, |value| Answer::Match(*value)))
 }
 
-impl Driver for IndexDriver {
+impl ReplayDriver for IndexDriver {
   type State = Observed;
 
-  fn config() -> Config {
-    Config { state: &["observed"], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &["observed"], nondet: &["lastAction"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     let taken = self.step + 1;
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "Init" => *self = Self::default(),
       | "Reset" => *self = Self { step: taken, ..Self::default() },
       | "Insert" => {
@@ -126,6 +127,22 @@ impl Driver for IndexDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for IndexDriver {
+  type State = Observed;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<IndexDriver> for Observed {
@@ -139,7 +156,17 @@ impl State<IndexDriver> for Observed {
 fn wildcard_index_follows_each_run_of_its_model() {
   let mut failures = Vec::new();
   for run in RUNS {
-    if let Err(error) = run_test(IndexDriver::default(), named_mbt_config(SPEC, run, SEED)) {
+    if let Err(error) = {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(
+          env!("CARGO_MANIFEST_DIR"),
+          &(named_mbt_config(SPEC, run, SEED)),
+          IndexDriver::default(),
+        )
+      } else {
+        run_test(IndexDriver::default(), named_mbt_config(SPEC, run, SEED))
+      }
+    } {
       failures.push(format!("{run}: {error:#}"));
     }
   }

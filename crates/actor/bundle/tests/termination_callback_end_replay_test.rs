@@ -33,6 +33,7 @@ use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent, LogLevel
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, TestConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -305,15 +306,31 @@ impl PartialEq for Captured {
   }
 }
 
+impl ReplayDriver for SharedDriver {
+  type State = Captured;
+
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &["now"], nondet: &["input"] })
+  }
+
+  fn step(&mut self, _step: &dyn StepView) -> Result {
+    Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
 impl Driver for SharedDriver {
   type State = Captured;
 
   fn config() -> DriverConfig {
-    DriverConfig { state: &["now"], nondet: &["input"] }
+    <Self as ReplayDriver>::config().into()
   }
 
-  fn step(&mut self, _step: &Step) -> Result {
-    Ok(())
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -335,7 +352,7 @@ fn collect_run(run: &str) -> Vec<ModelState> {
       seed: SEED.to_owned(),
     },
   };
-  run_test(SharedDriver(Arc::clone(&shared)), config)
+  { if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache { ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, SharedDriver(Arc::clone(&shared))) } else { run_test(SharedDriver(Arc::clone(&shared)), config) } }
     .unwrap_or_else(|err| panic!("quint-connect trace collection failed: {err:#}"));
   let steps = shared.lock().expect("steps").clone();
   steps

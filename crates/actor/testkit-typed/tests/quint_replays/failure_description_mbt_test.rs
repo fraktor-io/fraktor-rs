@@ -39,6 +39,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_actor_typed::behavior::{Behavior, Behaviors, SupervisorStrategy};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestException};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -163,16 +164,16 @@ impl Descriptions {
 }
 
 /// The text a step picked for `name`.
-fn pick(step: &Step, name: &str) -> Result<String> {
-  let value = step.nondet_picks.get(name).ok_or_else(|| io::Error::other(format!("the step picks no `{name}`")))?;
+fn pick(step: &dyn StepView, name: &str) -> Result<String> {
+  let value = step.nondet_pick(name).ok_or_else(|| io::Error::other(format!("the step picks no `{name}`")))?;
   Ok(String::deserialize(value.clone())?)
 }
 
-impl Driver for Descriptions {
+impl ReplayDriver for Descriptions {
   type State = Observed;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | init if init.starts_with("init") => *self = Self::default(),
       | "startListing" => {
         self.start(ActorSystemSetup::empty().with_setup(FailureDescriptions::empty().with::<Listed>()));
@@ -186,6 +187,18 @@ impl Driver for Descriptions {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for Descriptions {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<Descriptions> for Observed {
@@ -197,21 +210,42 @@ impl State<Descriptions> for Observed {
 /// Replays the walks that start with the action `init` of the spec.
 fn replay(init: &str) -> Walks {
   let (recorder, walks) = Recorder::over(Descriptions::default());
-  let outcome = run_test(
-    recorder,
-    Config {
-      test_name: format!("failure_description {init}"),
-      gen_config: RunConfig {
-        spec: SPEC.to_string(),
-        main: None,
-        init: Some(init.to_owned()),
-        step: None,
-        max_samples: Some(SAMPLES),
-        max_steps: Some(STEPS),
-        seed: SEED.to_owned(),
-      },
-    },
-  );
+  let outcome = {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &(Config {
+          test_name: format!("failure_description {init}"),
+          gen_config: RunConfig {
+            spec: SPEC.to_string(),
+            main: None,
+            init: Some(init.to_owned()),
+            step: None,
+            max_samples: Some(SAMPLES),
+            max_steps: Some(STEPS),
+            seed: SEED.to_owned(),
+          },
+        }),
+        recorder,
+      )
+    } else {
+      run_test(
+        recorder,
+        Config {
+          test_name: format!("failure_description {init}"),
+          gen_config: RunConfig {
+            spec: SPEC.to_string(),
+            main: None,
+            init: Some(init.to_owned()),
+            step: None,
+            max_samples: Some(SAMPLES),
+            max_steps: Some(STEPS),
+            seed: SEED.to_owned(),
+          },
+        },
+      )
+    }
+  };
   walks.finish(outcome)
 }
 

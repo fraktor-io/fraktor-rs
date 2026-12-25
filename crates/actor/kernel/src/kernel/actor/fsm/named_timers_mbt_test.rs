@@ -43,6 +43,7 @@ use core::time::Duration;
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -309,10 +310,10 @@ impl World {
     }
   }
 
-  fn take(&mut self, step: &Step) -> Result {
+  fn take(&mut self, step: &dyn StepView) -> Result {
     self.last.heard.lock().clear();
     self.last.answered.lock().clear();
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "start" => {
         let delay = TICK * pick_value::<u32>(step, "ticks")?;
         self.start(pick_value(step, "name")?, pick_enum(step, "way")?, delay, &pick_enum(step, "carries")?);
@@ -348,15 +349,27 @@ impl State<NamedTimersDriver> for Observed {
   }
 }
 
-impl Driver for NamedTimersDriver {
+impl ReplayDriver for NamedTimersDriver {
   type State = Observed;
 
-  fn step(&mut self, step: &Step) -> Result {
-    if step.action_taken == "init" {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.action_taken() == "init" {
       self.world = Some(World::new());
       return Ok(());
     }
     self.world.as_mut().ok_or_else(|| io::Error::other("no system before init"))?.take(step)
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for NamedTimersDriver {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -426,7 +439,13 @@ fn rejected(step: &str, at: Option<&str>, differs: fn(&Observed, &Observed) -> b
       seed: String::from(SEED),
     },
   };
-  rejected_as_named(step, NamedTimersDriver::default(), at, differs, |observed| run_test(observed, config))
+  rejected_as_named(step, NamedTimersDriver::default(), at, differs, |observed| {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, observed)
+    } else {
+      run_test(observed, config)
+    }
+  })
 }
 
 #[test]

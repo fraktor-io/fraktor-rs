@@ -23,6 +23,7 @@ use alloc::format;
 use alloc::string::ToString;
 use alloc::vec::Vec;
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, TestConfig},
   Config, Driver, Result, State, Step,
@@ -203,21 +204,37 @@ struct WatchStashState {
 #[derive(Default)]
 struct WatchWithStashDriver(Option<Fixture>);
 
-impl Driver for WatchWithStashDriver {
+impl ReplayDriver for WatchWithStashDriver {
   type State = WatchStashState;
 
-  fn config() -> Config {
-    Config { state: &["s"], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &["s"], nondet: &["lastAction"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    if step.action_taken == "Init" {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.action_taken() == "Init" {
       self.0 = None;
       self.0 = Some(Fixture::start());
       return Ok(());
     }
     let fixture = self.0.as_mut().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?;
-    fixture.step(&step.action_taken)
+    fixture.step(step.action_taken())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for WatchWithStashDriver {
+  type State = WatchStashState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -253,7 +270,13 @@ fn run_config(run: &str) -> TestRunner<TestConfig> {
 fn watch_with_termination_message_stashes_and_unstashes_mbt() {
   let mut failures = Vec::new();
   for run in RUNS {
-    if let Err(error) = run_test(WatchWithStashDriver::default(), run_config(run)) {
+    if let Err(error) = {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(run_config(run)), WatchWithStashDriver::default())
+      } else {
+        run_test(WatchWithStashDriver::default(), run_config(run))
+      }
+    } {
       failures.push(format!("{run}: {error:#}"));
     }
   }
@@ -278,10 +301,18 @@ fn watch_with_stash_rejects_raw_terminated_stash_mutants() {
   let manual_control = "bugStashesRawTerminatedUntilUnstashAllTest";
   assert_all_rejected([
     rejected_as_named(auto_control, WatchWithStashDriver::default(), Some("StopTarget"), differs, |observed| {
-      run_test(observed, run_config(auto_control))
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(run_config(auto_control)), observed)
+      } else {
+        run_test(observed, run_config(auto_control))
+      }
     }),
     rejected_as_named(manual_control, WatchWithStashDriver::default(), Some("UnstashAll"), differs, |observed| {
-      run_test(observed, run_config(manual_control))
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(run_config(manual_control)), observed)
+      } else {
+        run_test(observed, run_config(manual_control))
+      }
     }),
   ]);
 }

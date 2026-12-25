@@ -39,6 +39,7 @@ use std::{
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{actor::actor_system::ActorSystem, message::Message};
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -119,7 +120,7 @@ struct Call {
 }
 
 impl Call {
-  fn new(step: &Step) -> Result<Self> {
+  fn new(step: &dyn StepView) -> Result<Self> {
     let mut system = ActorSystem::new("ReceiveWhileMbt", Arc::new(ChannelBoundary::new()));
     let mut probe = TestProbe::new(&mut system);
     let mode = pick(step, "callMode")?;
@@ -218,18 +219,18 @@ impl State<ReceiveWhileDriver> for ReceiveWhileState {
   }
 }
 
-impl Driver for ReceiveWhileDriver {
+impl ReplayDriver for ReceiveWhileDriver {
   type State = ReceiveWhileState;
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     // Only the initial state picks `l`. When a trace ends in a deadlock,
     // quint 0.32 names that state after the step action instead of `init`.
-    if step.nondet_picks.get("l").is_some() {
+    if step.nondet_pick("l").is_some() {
       self.call = None;
       self.call = Some(Call::new(step)?);
       return Ok(());
     }
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "arrive" => {
         let message = pick(step, "m")?;
         self.call()?.arrive(message);
@@ -246,6 +247,18 @@ impl Driver for ReceiveWhileDriver {
       | other => return Err(IoError::other(format!("unexpected receive_while action `{other}`")).into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ReceiveWhileDriver {
+  type State = ReceiveWhileState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -271,7 +284,7 @@ fn rust_rejects_traces_that_take_one_message_past_the_limit() {
     "receive_while_past_limit",
     ReceiveWhileDriver::default(),
     |model, rust| (model.done, &model.picked, model.last) != (rust.done, &rust.picked, rust.last),
-    |step| step.nondet_picks.get("l").is_some(),
+    |step| step.nondet_pick("l").is_some(),
     Some(SAMPLES),
     |observed| run_mbt("receive_while_past_limit", mutant.spec(), SEED, SAMPLES, STEPS, observed),
   );
@@ -290,7 +303,7 @@ fn rust_rejects_fish_leaving_non_matching_message_in_queue() {
       at: "fishMatch",
       differs: |model, rust| model.queue.len() > rust.queue.len(),
     }],
-    |step| step.nondet_picks.get("l").is_some(),
+    |step| step.nondet_pick("l").is_some(),
   );
 }
 
@@ -307,6 +320,6 @@ fn rust_rejects_expect_no_message_leaving_unexpected_message_queued() {
       at: "expectNoMessageFail",
       differs: |model, rust| model.queue.len() == rust.queue.len() + 1,
     }],
-    |step| step.nondet_picks.get("l").is_some(),
+    |step| step.nondet_pick("l").is_some(),
   );
 }

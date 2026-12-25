@@ -68,6 +68,7 @@ use alloc::{collections::BTreeSet, format, vec::Vec};
 
 use spin::Mutex;
 
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
 
@@ -308,8 +309,8 @@ enum Action {
 }
 
 impl Action {
-  fn of(step: &Step) -> Result<Self> {
-    Ok(match step.action_taken.as_str() {
+  fn of(step: &dyn StepView) -> Result<Self> {
+    Ok(match step.action_taken() {
       | "init" => Self::Init,
       | "subscribe" => Self::Subscribe(pick_i64(step, "l")?),
       | "unsubscribe" => Self::Unsubscribe(pick_i64(step, "l")?),
@@ -591,11 +592,23 @@ impl State<FsmTransitionDriver> for FsmTransitionState {
   }
 }
 
+impl ReplayDriver for FsmTransitionDriver {
+  type State = FsmTransitionState;
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    self.apply(Action::of(step)?)
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
 impl Driver for FsmTransitionDriver {
   type State = FsmTransitionState;
 
   fn step(&mut self, step: &Step) -> Result {
-    self.apply(Action::of(step)?)
+    ReplayDriver::step(self, step)
   }
 }
 

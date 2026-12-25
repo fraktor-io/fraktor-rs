@@ -27,6 +27,7 @@ use std::{
   sync::{Arc, Weak},
 };
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as RunnerConfig, TestConfig},
   Config, Driver, Result, State, Step,
@@ -169,17 +170,17 @@ impl State<RegistryDriver> for RegistryState {
   }
 }
 
-impl Driver for RegistryDriver {
+impl ReplayDriver for RegistryDriver {
   type State = RegistryState;
 
-  fn config() -> Config {
-    Config { state: &["state"], nondet: &["operation"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &["state"], nondet: &["operation"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     *self.output.lock() = OutputState::default();
     self.printed.clear();
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "Init" => *self = Self::default(),
       | "RegisterGauge" => {
         let key = MetricKey::from_string(&pick::<String>(step, "key")?);
@@ -207,6 +208,22 @@ impl Driver for RegistryDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for RegistryDriver {
+  type State = RegistryState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 fn replay(run: &str) {
@@ -220,7 +237,14 @@ fn replay(run: &str) {
       seed: SEED.to_owned(),
     },
   };
-  run_test(RegistryDriver::default(), config).expect("the MetricsKit registry follows the model");
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, RegistryDriver::default())
+    } else {
+      run_test(RegistryDriver::default(), config)
+    }
+  }
+  .expect("the MetricsKit registry follows the model");
 }
 
 #[test]

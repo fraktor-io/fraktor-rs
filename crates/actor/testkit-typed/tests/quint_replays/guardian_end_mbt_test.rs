@@ -48,6 +48,7 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
   props::Props,
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::TestException;
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -194,10 +195,10 @@ impl Ending {
     ending
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "tells" => {
-        let message = step.nondet_picks.get("message").ok_or_else(|| io::Error::other("the step picks a message"))?;
+        let message = step.nondet_pick("message").ok_or_else(|| io::Error::other("the step picks a message"))?;
         let message = String::deserialize(message.clone())?;
         self.words += i64::from(message != "stop");
         self.system.tell(Told { message, word: self.words, listener: self.hears.clone() });
@@ -246,15 +247,27 @@ impl Drop for Ending {
 
 struct Replay(Option<Ending>);
 
-impl Driver for Replay {
+impl ReplayDriver for Replay {
   type State = Observed;
 
-  fn step(&mut self, step: &Step) -> Result {
-    if step.action_taken.starts_with("init") {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.action_taken().starts_with("init") {
       self.0 = Some(Ending::new());
       return Ok(());
     }
     self.0.as_mut().ok_or_else(|| io::Error::other("a walk starts with an init action"))?.step(step)
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for Replay {
+  type State = Observed;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -277,7 +290,17 @@ fn replay(init: &str) -> Walks {
     max_steps: Some(STEPS),
     seed: SEED.to_owned(),
   };
-  let outcome = run_test(recorder, Config { test_name: format!("guardian_end {init}"), gen_config });
+  let outcome = {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &(Config { test_name: format!("guardian_end {init}"), gen_config }),
+        recorder,
+      )
+    } else {
+      run_test(recorder, Config { test_name: format!("guardian_end {init}"), gen_config })
+    }
+  };
   walks.finish(outcome)
 }
 

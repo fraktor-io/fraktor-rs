@@ -60,6 +60,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig, TestConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -587,8 +588,8 @@ struct Replay {
   trail: Trail,
 }
 
-fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> T {
-  let value = step.nondet_picks.get(name).unwrap_or_else(|| panic!("{} has no `{name}`", step.action_taken));
+fn pick<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> T {
+  let value = step.nondet_pick(name).unwrap_or_else(|| panic!("{} has no `{name}`", step.action_taken()));
   T::deserialize(value.clone()).expect("a value of the model")
 }
 
@@ -617,31 +618,31 @@ impl Replay {
   }
 }
 
-impl Driver for Replay {
+impl ReplayDriver for Replay {
   type State = Compared;
 
-  fn config() -> DriverConfig {
-    DriverConfig { state: &["now"], nondet: &["input"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig { state: &["now"], nondet: &["input"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    let input = match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let input = match step.action_taken() {
       | "End" => format!("End {}", pick::<String>(step, "way")),
       | "CreateChild" => format!("CreateChild {}", pick::<String>(step, "name")),
       | other => other.to_owned(),
     };
-    if step.action_taken == "Start" {
+    if step.action_taken() == "Start" {
       // The system of the walk before ends, still with its own last input.
       self.scene = None;
     }
     if !self.follows(&input) {
       return Ok(());
     }
-    if step.action_taken == "Start" {
+    if step.action_taken() == "Start" {
       self.start(pick(step, "child"), pick(step, "service"));
     }
     let scene = self.scene.as_mut().expect("a walk begins with its start");
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "Start" | "Idle" => {},
       | "CreateOutside" => scene.create_outside(),
       | "TellGuardian" => scene.tell_guardian(),
@@ -652,6 +653,22 @@ impl Driver for Replay {
       | other => panic!("the model has another input: {other}"),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for Replay {
+  type State = Compared;
+
+  fn config() -> DriverConfig {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -677,7 +694,14 @@ fn follow_walks(host: Host, init: &str, step: &str, samples: usize, max_steps: u
     seed: SEED.to_owned(),
   };
   let config = Config { test_name: format!("custom_guardian {step} ({host:?})"), gen_config };
-  run_test(replay, config).unwrap_or_else(|error| panic!("{step} was not replayed to its end: {error:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, replay)
+    } else {
+      run_test(replay, config)
+    }
+  }
+  .unwrap_or_else(|error| panic!("{step} was not replayed to its end: {error:#}"));
   trail
 }
 
@@ -693,7 +717,14 @@ fn follow_runs(host: Host, runs: &str) -> Trail {
     seed: SEED.to_owned(),
   };
   let config = Config { test_name: format!("custom_guardian {runs} ({host:?})"), gen_config };
-  run_test(replay, config).unwrap_or_else(|error| panic!("{runs} was not replayed to its end: {error:#}"));
+  {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, replay)
+    } else {
+      run_test(replay, config)
+    }
+  }
+  .unwrap_or_else(|error| panic!("{runs} was not replayed to its end: {error:#}"));
   trail
 }
 

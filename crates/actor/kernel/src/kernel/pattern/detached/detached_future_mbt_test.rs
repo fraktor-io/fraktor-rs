@@ -50,6 +50,7 @@ use std::thread_local;
 use fraktor_actor_port::{
   DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
 };
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 use quint_connect::{runner::run_test, Config, Driver, Result, State, Step};
 use serde::Deserialize;
@@ -673,19 +674,35 @@ impl State<DetachedDriver> for Observed {
   }
 }
 
+impl ReplayDriver for DetachedDriver {
+  type State = Observed;
+
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &["s"], nondet: &["lastAction"] })
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    if step.action_taken() == "Init" {
+      self.0 = Some(Walk::start(pick_bool(step, "ownThreads")?, &pick_value::<String>(step, "detour")?)?);
+      return Ok(());
+    }
+    self.0.as_mut().ok_or_else(|| io::Error::other("a walk begins with its start"))?.follow(step.action_taken())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
 impl Driver for DetachedDriver {
   type State = Observed;
 
   fn config() -> Config {
-    Config { state: &["s"], nondet: &["lastAction"] }
+    <Self as ReplayDriver>::config().into()
   }
 
   fn step(&mut self, step: &Step) -> Result {
-    if step.action_taken == "Init" {
-      self.0 = Some(Walk::start(pick_bool(step, "ownThreads")?, &pick_value::<String>(step, "detour")?)?);
-      return Ok(());
-    }
-    self.0.as_mut().ok_or_else(|| io::Error::other("a walk begins with its start"))?.follow(&step.action_taken)
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -718,8 +735,18 @@ fn a_detached_future_follows_the_model() {
       "callbackForWorkThatIsGoneGoesUnheardTest",
       "callbackAfterTheAnswerIsMisuseTest",
     ] {
-      run_test(DetachedDriver::default(), named_mbt_config(SPEC, run, SEED))
-        .unwrap_or_else(|err| panic!("{run}: {err:#}"));
+      {
+        if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+          ItfRunner::replay_config(
+            env!("CARGO_MANIFEST_DIR"),
+            &(named_mbt_config(SPEC, run, SEED)),
+            DetachedDriver::default(),
+          )
+        } else {
+          run_test(DetachedDriver::default(), named_mbt_config(SPEC, run, SEED))
+        }
+      }
+      .unwrap_or_else(|err| panic!("{run}: {err:#}"));
     }
     run_mbt("detached_future", SPEC, None, SEED, SAMPLES, STEPS, DetachedDriver::default());
   });
@@ -789,7 +816,11 @@ fn a_detached_future_leaves_each_broken_model_where_it_differs() {
   finishes_within(dilated(DEADLINE), "the broken modes of detached_future", move || {
     assert_all_rejected(runs.iter().map(|&(run, at, differs)| {
       rejected_as_named(run, DetachedDriver::default(), Some(at), differs, |driver| {
-        run_test(driver, named_mbt_config(SPEC, run, SEED))
+        if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+          ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(named_mbt_config(SPEC, run, SEED)), driver)
+        } else {
+          run_test(driver, named_mbt_config(SPEC, run, SEED))
+        }
       })
     }));
     let bounds = (SEED, SAMPLES, STEPS);

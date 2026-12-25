@@ -51,6 +51,7 @@ use core::task::{Context, Poll, Waker};
 use core::time::Duration;
 
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, TestConfig},
   Config, Driver, Result as MbtResult, State, Step,
@@ -548,15 +549,15 @@ impl StopDriver {
   }
 }
 
-impl Driver for StopDriver {
+impl ReplayDriver for StopDriver {
   type State = StopState;
 
-  fn config() -> Config {
-    Config { state: &["s"], nondet: &["lastAction"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &["s"], nondet: &["lastAction"] })
   }
 
-  fn step(&mut self, step: &Step) -> MbtResult {
-    if step.action_taken == "Init" {
+  fn step(&mut self, step: &dyn StepView) -> MbtResult {
+    if step.action_taken() == "Init" {
       self.fixture = Some(Fixture::new(self.read));
       return Ok(());
     }
@@ -564,7 +565,23 @@ impl Driver for StopDriver {
       .fixture
       .as_mut()
       .ok_or_else(|| IllegalStateException::new("trace has not started".into()))?
-      .step(&step.action_taken)
+      .step(step.action_taken())
+  }
+
+  fn observe_state(&self) -> MbtResult<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for StopDriver {
+  type State = StopState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> MbtResult {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -589,7 +606,13 @@ fn a_graceful_stop_follows_each_run_of_its_model() {
         seed: SEED.to_string(),
       },
     };
-    if let Err(error) = run_test(StopDriver::new(read), config) {
+    if let Err(error) = {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, StopDriver::new(read))
+      } else {
+        run_test(StopDriver::new(read), config)
+      }
+    } {
       failures.push(format!("{run} ({read:?}): {error:#}"));
     }
   }

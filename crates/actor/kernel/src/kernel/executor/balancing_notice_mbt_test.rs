@@ -31,6 +31,7 @@ use core::{
 };
 use std::io;
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config as TestConfig, RunConfig},
   Config, Driver, Result, State, Step,
@@ -238,16 +239,16 @@ impl State<NoticeDriver> for NoticeState {
   }
 }
 
-impl Driver for NoticeDriver {
+impl ReplayDriver for NoticeDriver {
   type State = NoticeState;
 
-  fn config() -> Config {
-    Config { state: &["s"], ..Config::default() }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &["s"], ..Config::default() })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
+  fn step(&mut self, step: &dyn StepView) -> Result {
     let reached = Arc::clone(&self.reached);
-    match step.action_taken.as_str() {
+    match step.action_taken() {
       | "init" => *self = Self::new(reached, pick_bool(step, "shared")?),
       | "startCountsShared" | "startCountsUnstash" => *self = Self::new(reached, true),
       | "startNeverCounts" => *self = Self::new(reached, false),
@@ -295,10 +296,26 @@ impl Driver for NoticeDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
 }
 
-fn starts_trace(step: &Step) -> bool {
-  step.action_taken == "init" || step.action_taken.starts_with("start")
+impl Driver for NoticeDriver {
+  type State = NoticeState;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
+}
+
+fn starts_trace(step: &dyn StepView) -> bool {
+  step.action_taken() == "init" || step.action_taken().starts_with("start")
 }
 
 /// Replays the walks that start with the action `init`.
@@ -323,7 +340,14 @@ fn balancing_notice_replays() {
   finishes_within(dilated(DEADLINE), "the replay of balancing_notice", || {
     let driver = NoticeDriver::default();
     let reached = Arc::clone(&driver.reached);
-    run_test(driver, config("init")).unwrap_or_else(|error| panic!("init: {error:#}"));
+    {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(config("init")), driver)
+      } else {
+        run_test(driver, config("init"))
+      }
+    }
+    .unwrap_or_else(|error| panic!("init: {error:#}"));
     for (count, what) in [
       (&reached.lost, "let another member take the notice"),
       (&reached.lost_after_stash, "let another member take a notice that was stashed"),
@@ -351,7 +375,11 @@ fn balancing_notice_rejects_each_mutant() {
     assert_all_rejected(mutants.map(|(init, at)| {
       let driver = NoticeDriver::default();
       rejected_as_named_with_start(init, driver, Some(at), counts_differ, starts_trace, Some(SAMPLES), |observed| {
-        run_test(observed, config(init))
+        if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+          ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(config(init)), observed)
+        } else {
+          run_test(observed, config(init))
+        }
       })
     }));
   });

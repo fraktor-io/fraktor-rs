@@ -57,6 +57,7 @@
 
 use alloc::{format, string::String};
 
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -361,7 +362,7 @@ impl DeathPactDriver {
     self.world.as_mut().ok_or_else(|| io::Error::other("no system before init").into())
   }
 
-  fn init(&mut self, step: &Step) -> Result {
+  fn init(&mut self, step: &dyn StepView) -> Result {
     let watch_mode: WatchMode = pick_enum(step, "watchMode")?;
     let handler: HandlerMode = pick_enum(step, "handler")?;
     let strategy_kind: Strategy = pick_enum(step, "strategy")?;
@@ -402,11 +403,11 @@ impl State<DeathPactDriver> for DeathPactState {
   }
 }
 
-impl Driver for DeathPactDriver {
+impl ReplayDriver for DeathPactDriver {
   type State = DeathPactState;
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "init" | "initCurrentBug" | "initDefaultRestartsDeathPact" => self.init(step)?,
       | "watchedTerminates" => {
         let world = self.world()?;
@@ -492,6 +493,18 @@ impl Driver for DeathPactDriver {
     }
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for DeathPactDriver {
+  type State = DeathPactState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 // The broken mode `init` must be rejected where `differs(model, rust)` holds:
@@ -514,9 +527,15 @@ fn assert_rust_rejects(init: &str, differs: fn(&DeathPactState, &DeathPactState)
     DeathPactDriver::default(),
     None,
     differs,
-    |step| matches!(step.action_taken.as_str(), "init" | "initCurrentBug" | "initDefaultRestartsDeathPact"),
+    |step| matches!(step.action_taken(), "init" | "initCurrentBug" | "initDefaultRestartsDeathPact"),
     Some(SAMPLES),
-    |observed| run_test(observed, config),
+    |observed| {
+      if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+        ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, observed)
+      } else {
+        run_test(observed, config)
+      }
+    },
   )]);
 }
 

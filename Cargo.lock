@@ -304,6 +304,7 @@ dependencies = [
  "fraktor-actor-kernel",
  "fraktor-actor-port",
  "fraktor-testkit",
+ "fraktor-testkit-itf",
  "fraktor-testkit-pbt",
  "itf",
  "jiff 1.0.3",
@@ -321,6 +322,7 @@ dependencies = [
  "embassy-time",
  "fraktor-actor-kernel",
  "fraktor-actor-port",
+ "fraktor-testkit-itf",
  "portable-atomic",
  "quint-connect",
  "serde",
@@ -331,6 +333,7 @@ name = "fraktor-actor-adaptor-std"
 version = "0.0.0"
 dependencies = [
  "fraktor-actor-port",
+ "fraktor-testkit-itf",
  "getrandom 0.3.4",
  "jiff 1.0.3",
  "libc",
@@ -346,6 +349,7 @@ name = "fraktor-actor-adaptor-tokio"
 version = "0.0.0"
 dependencies = [
  "fraktor-actor-port",
+ "fraktor-testkit-itf",
  "itf",
  "quint-connect",
  "serde",
@@ -369,6 +373,7 @@ dependencies = [
  "critical-section",
  "fraktor-actor-kernel-domain",
  "fraktor-actor-port",
+ "fraktor-testkit-itf",
  "fraktor-testkit-pbt",
  "itf",
  "linkme",
@@ -758,6 +763,7 @@ dependencies = [
  "fraktor-actor-kernel",
  "fraktor-actor-kernel-domain",
  "fraktor-actor-port",
+ "fraktor-testkit-itf",
  "hdrhistogram",
  "libc",
  "quint-connect",
@@ -792,6 +798,7 @@ dependencies = [
  "fraktor-actor-port",
  "fraktor-actor-typed",
  "fraktor-testkit",
+ "fraktor-testkit-itf",
  "quint-connect",
  "regex-lite",
  "serde",

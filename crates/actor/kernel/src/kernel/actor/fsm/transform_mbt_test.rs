@@ -26,6 +26,7 @@
 
 use alloc::format;
 
+use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
 use portable_atomic::{AtomicI64, Ordering};
 use quint_connect::{Driver, Result, State, Step};
 use serde::Deserialize;
@@ -128,8 +129,8 @@ enum Action {
 }
 
 impl Action {
-  fn of(step: &Step) -> Result<Self> {
-    Ok(match step.action_taken.as_str() {
+  fn of(step: &dyn StepView) -> Result<Self> {
+    Ok(match step.action_taken() {
       | "init" => Self::Init,
       | "sendGo" => Self::SendGo,
       | "sendOther" => Self::SendOther,
@@ -181,12 +182,24 @@ impl State<FsmTransformDriver> for FsmTransformState {
   }
 }
 
+impl ReplayDriver for FsmTransformDriver {
+  type State = FsmTransformState;
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    self.apply(Action::of(step)?);
+    Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
 impl Driver for FsmTransformDriver {
   type State = FsmTransformState;
 
   fn step(&mut self, step: &Step) -> Result {
-    self.apply(Action::of(step)?);
-    Ok(())
+    ReplayDriver::step(self, step)
   }
 }
 

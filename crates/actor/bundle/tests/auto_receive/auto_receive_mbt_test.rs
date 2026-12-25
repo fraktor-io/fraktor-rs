@@ -29,6 +29,7 @@ use std::{env, fs, io, process};
 use fraktor_actor_kernel::kernel::actor::supervision::Directive::{Restart, Stop};
 use fraktor_actor_kernel::kernel::actor::{Kill, PoisonPill};
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::runner::{run_test, Config, RunConfig};
 use quint_connect::{Driver, Result, State, Step};
 use serde::de::DeserializeOwned;
@@ -203,8 +204,8 @@ fn who(reference: &Ref) -> &'static str {
   }
 }
 
-fn pick<T: DeserializeOwned>(step: &Step, name: &str) -> Result<T> {
-  let value = step.nondet_picks.get(name).ok_or_else(|| io::Error::other(format!("missing nondet pick `{name}`")))?;
+fn pick<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> Result<T> {
+  let value = step.nondet_pick(name).ok_or_else(|| io::Error::other(format!("missing nondet pick `{name}`")))?;
   Ok(T::deserialize(value.clone())?)
 }
 
@@ -251,8 +252,8 @@ impl AutoReceiveDriver {
 
   /// Gives the subject the messages of an action, behind the commands that they
   /// need.
-  fn give(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn give(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "tell" => self.scene.tell(self.message(pick(step, "message")?)),
       | "watch" => {
         self.watch(pick(step, "notice")?);
@@ -279,11 +280,11 @@ impl AutoReceiveDriver {
   }
 }
 
-impl Driver for AutoReceiveDriver {
+impl ReplayDriver for AutoReceiveDriver {
   type State = Shown;
 
-  fn step(&mut self, step: &Step) -> Result {
-    let action = step.action_taken.as_str();
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
     let mut log = self.log.borrow_mut();
     log.actions.insert(action.into());
     log.action = action.into();
@@ -313,6 +314,18 @@ impl Driver for AutoReceiveDriver {
     });
     Ok(())
   }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for AutoReceiveDriver {
+  type State = Shown;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
 }
 
 impl State<AutoReceiveDriver> for Shown {
@@ -336,7 +349,17 @@ fn replay(name: &str, spec: &Path, samples: usize, drive: fn() -> Drive) -> Log 
       seed: SEED.into(),
     },
   };
-  if let Err(error) = run_test(AutoReceiveDriver::start(drive, false, Rc::clone(&log)), config) {
+  if let Err(error) = {
+    if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+      ItfRunner::replay_config(
+        env!("CARGO_MANIFEST_DIR"),
+        &config,
+        AutoReceiveDriver::start(drive, false, Rc::clone(&log)),
+      )
+    } else {
+      run_test(AutoReceiveDriver::start(drive, false, Rc::clone(&log)), config)
+    }
+  } {
     panic!("{name} stopped the replay: {error:#}");
   }
   log.take()

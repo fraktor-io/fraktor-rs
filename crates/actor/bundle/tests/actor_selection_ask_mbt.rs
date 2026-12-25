@@ -62,6 +62,7 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::pattern::{AskError, AskFuture};
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_testkit::{test_actors::echo_actor_props, test_kit::TestProbe, test_kit_extension::TestTimeFactor};
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{quint_test, runner, Config, Driver, Result, State, Step};
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
@@ -301,28 +302,28 @@ impl SelectionAskDriver {
   }
 }
 
-fn argument<T: DeserializeOwned>(step: &Step, name: &str) -> Result<T> {
-  let value = step.nondet_picks.get(name).ok_or_else(|| io::Error::other(format!("missing trace argument {name}")))?;
+fn argument<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> Result<T> {
+  let value = step.nondet_pick(name).ok_or_else(|| io::Error::other(format!("missing trace argument {name}")))?;
   Ok(T::deserialize(value.clone())?)
 }
 
-fn trace_timeout(step: &Step) -> Result<Timeout> {
+fn trace_timeout(step: &dyn StepView) -> Result<Timeout> {
   Ok(Timeout::new(Duration::from_secs(argument(step, "seconds")?)))
 }
 
-fn trace_timeout_millis(step: &Step) -> Result<Timeout> {
+fn trace_timeout_millis(step: &dyn StepView) -> Result<Timeout> {
   Ok(Timeout::new(Duration::from_millis(argument(step, "millis")?)))
 }
 
-impl Driver for SelectionAskDriver {
+impl ReplayDriver for SelectionAskDriver {
   type State = Observation;
 
-  fn config() -> Config {
-    Config { state: &["observed"], nondet: &["command"] }
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(Config { state: &["observed"], nondet: &["command"] })
   }
 
-  fn step(&mut self, step: &Step) -> Result {
-    match step.action_taken.as_str() {
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    match step.action_taken() {
       | "Init" | "AdvanceClock" => {
         let _: u64 = argument(step, "seconds")?;
       },
@@ -344,6 +345,22 @@ impl Driver for SelectionAskDriver {
       | other => return Err(io::Error::other(format!("unknown trace command {other}")).into()),
     }
     Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for SelectionAskDriver {
+  type State = Observation;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
   }
 }
 
@@ -545,20 +562,36 @@ impl PartialEq for Watched {
   }
 }
 
+impl ReplayDriver for WatchedDriver {
+  type State = Watched;
+
+  fn config() -> ReplayConfig {
+    <SelectionAskDriver as ReplayDriver>::config()
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let starts_trace = step.action_taken() == "Init";
+    let should_run = self.watch.borrow_mut().begin_step(step.action_taken(), starts_trace);
+    if should_run {
+      ReplayDriver::step(&mut self.driver, step)?;
+    }
+    Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    State::from_driver(self)
+  }
+}
+
 impl Driver for WatchedDriver {
   type State = Watched;
 
   fn config() -> Config {
-    SelectionAskDriver::config()
+    <Self as ReplayDriver>::config().into()
   }
 
   fn step(&mut self, step: &Step) -> Result {
-    let starts_trace = step.action_taken == "Init";
-    let should_run = self.watch.borrow_mut().begin_step(&step.action_taken, starts_trace);
-    if should_run {
-      self.driver.step(step)?;
-    }
-    Ok(())
+    ReplayDriver::step(self, step)
   }
 }
 
