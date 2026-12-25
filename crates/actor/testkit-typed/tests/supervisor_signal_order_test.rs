@@ -25,7 +25,10 @@ use std::{
   any::{Any, TypeId},
   convert::Infallible,
   mem,
-  sync::{Arc, Mutex},
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, Mutex,
+  },
   time::Duration,
 };
 
@@ -50,9 +53,7 @@ use fraktor_actor_typed::{
   timer::TimerScheduler,
 };
 use fraktor_testkit_typed::{
-  actor_test_kit::ActorTestKit,
-  behavior_test_kit::{stubbed::StubbedActorContext, BehaviorTestKit},
-  ManualTime, TestException,
+  actor_test_kit::ActorTestKit, behavior_test_kit::stubbed::StubbedActorContext, ManualTime, TestException,
 };
 
 const BACKOFF: Duration = Duration::from_millis(100);
@@ -339,39 +340,63 @@ impl ActorContext<&'static str> for SignalCaptureContext {
   }
 }
 
-// `Supervision.scala:256-277`: while `restartingInProgress` is active, only
-// `Terminated` of waiting children is consumed; all other signals (including
-// `PostStop` and `PreRestart`) are stashed rather than forwarded to `target`.
+// `Supervision.scala:256-277,407-416`: while `restartingInProgress` is active,
+// only `Terminated` of waiting children is consumed; all other signals
+// (including `PostStop` and `PreRestart`) are stashed rather than forwarded to
+// `target`, and then unstashed to the restarted behavior in FIFO order once
+// `ScheduledRestart` completes the restart.
 #[test]
 fn post_stop_and_pre_restart_are_stashed_while_restart_is_in_progress() {
   let signals = Log::default();
   let observed = Arc::clone(&signals);
-  let inner = Behaviors::try_receive_with_signal(
-    |_ctx, message: &'static str| {
-      if message == "fail" {
-        return Err(ActorError::from(TestException::new("boom")));
-      }
-      Ok(Behaviors::same())
-    },
-    move |_ctx, signal| {
-      match signal {
-        | Signal::PreRestart => observed.lock().expect("log").push("pre_restart"),
-        | Signal::PostStop => observed.lock().expect("log").push("post_stop"),
-        | _ => {},
-      }
-      Ok(Behaviors::same())
-    },
-  );
-  let mut kit = BehaviorTestKit::new(Behaviors::supervise(inner).on_failure::<TestException>(backoff()));
+  let generation = Arc::new(AtomicUsize::new(0));
+  let inner = Behaviors::setup(move |_ctx| {
+    let gen = generation.fetch_add(1, Ordering::SeqCst) + 1;
+    let observed = Arc::clone(&observed);
+    Behaviors::try_receive_with_signal(
+      |_ctx, message: &'static str| {
+        if message == "fail" {
+          return Err(ActorError::from(TestException::new("boom")));
+        }
+        Ok(Behaviors::same())
+      },
+      move |_ctx, signal| {
+        match (gen, signal) {
+          | (1, Signal::PreRestart) => observed.lock().expect("log").push("gen1:pre_restart"),
+          | (1, Signal::PostStop) => observed.lock().expect("log").push("gen1:post_stop"),
+          | (2, Signal::PreRestart) => observed.lock().expect("log").push("gen2:pre_restart"),
+          | (2, Signal::PostStop) => observed.lock().expect("log").push("gen2:post_stop"),
+          | _ => {},
+        }
+        Ok(Behaviors::same())
+      },
+    )
+  });
+  let mut ctx = SignalCaptureContext::new("stashed-signals-restart");
+  let behavior = Behaviors::supervise(inner).on_failure::<TestException>(backoff()).start(&mut ctx).expect("start");
 
-  kit.run("fail");
-  assert_eq!(taken(&signals), ["pre_restart"]);
+  let next =
+    behavior.interpret_message(&mut ctx, "fail").expect("backoff restart should stash and schedule").into_behavior();
+  let behavior = next.canonicalize(&behavior, &mut ctx).expect("canonicalize after fail");
+  assert_eq!(taken(&signals), ["gen1:pre_restart"]);
+  let scheduled = ctx.scheduled_restart.take().expect("ScheduledRestart must be scheduled");
 
-  kit.signal(&Signal::PostStop);
-  kit.signal(&Signal::PreRestart);
+  let next = behavior.interpret_signal(&mut ctx, &Signal::PostStop).expect("stash PostStop");
+  let behavior = next.canonicalize(&behavior, &mut ctx).expect("canonicalize after PostStop");
+  let next = behavior.interpret_signal(&mut ctx, &Signal::PreRestart).expect("stash PreRestart");
+  let behavior = next.canonicalize(&behavior, &mut ctx).expect("canonicalize after PreRestart");
   assert!(
     taken(&signals).is_empty(),
     "PostStop and PreRestart must be stashed during restartingInProgress instead of forwarded to target"
+  );
+
+  let restarted =
+    behavior.interpret_supervisor_signal(&mut ctx, scheduled).expect("ScheduledRestart completes the restart");
+  drop(restarted.canonicalize(&behavior, &mut ctx).expect("canonicalize after restart"));
+  assert_eq!(
+    taken(&signals),
+    ["gen2:post_stop", "gen2:pre_restart"],
+    "restarted behavior must receive deferred PostStop followed by PreRestart exactly once"
   );
 }
 

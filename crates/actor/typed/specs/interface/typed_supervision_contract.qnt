@@ -44,6 +44,9 @@ module typed_supervision {
   var lastVia: str           // "" | "ActorError" | "Panic"
   var unownedSignalsDelivered: int // supervisor timer signals no supervisor owned, delivered to the behavior as signals
   var unownedSignalsReceived: int // supervisor timer signals no supervisor owned, received by the supervisor while the behavior runs
+  var deferredSignalsStashed: int // non-waiting-child signals (e.g. PostStop, PreRestart) stashed during restartingInProgress
+  var deferredSignalsDelivered: int // deferred signals unstashed and delivered to the restarted behavior
+  var unexpectedOwnRestartFailed: bool // own ScheduledRestart arrived with no restart in progress and failed with IllegalStateException
   var lastInputBypassed: bool // the failed message was of another type than the supervisor's, delivered past `around_receive`
   var lastAction: str
 
@@ -83,6 +86,15 @@ module typed_supervision {
   // (`Supervision.scala:322,348-351`, `restart_supervisor.rs:522-532`).
   pure def setupUnstashSignalsPreRestart: bool = true
 
+  // While `restartingInProgress` is active, non-waiting-child signals
+  // (including `PostStop` and `PreRestart`) are stashed rather than forwarded
+  // immediately to the target behavior (`Supervision.scala:256-274`).
+  pure def deferredSignalsStashedDuringRestart: bool = true
+
+  // Receiving own `ScheduledRestart` when no restart is in progress fails with
+  // `IllegalStateException` (`Supervision.scala:236-237`).
+  pure def unexpectedOwnRestartFails: bool = true
+
   action initWith(strat: str, target: str, maxR: int, stopCh: bool, catcher: bool): bool = all {
     strategy' = strat,
     targetErr' = target,
@@ -109,6 +121,9 @@ module typed_supervision {
     lastInputBypassed' = false,
     unownedSignalsDelivered' = 0,
     unownedSignalsReceived' = 0,
+    deferredSignalsStashed' = 0,
+    deferredSignalsDelivered' = 0,
+    unexpectedOwnRestartFailed' = false,
     lastAction' = "init",
   }
 
@@ -149,6 +164,9 @@ module typed_supervision {
     lastInputBypassed' = lastInputBypassed,
     unownedSignalsDelivered' = unownedSignalsDelivered,
     unownedSignalsReceived' = unownedSignalsReceived,
+    deferredSignalsStashed' = deferredSignalsStashed,
+    deferredSignalsDelivered' = deferredSignalsDelivered,
+    unexpectedOwnRestartFailed' = unexpectedOwnRestartFailed,
   }
 
   action spawnChild: bool = all {
@@ -180,6 +198,9 @@ module typed_supervision {
     lastInputBypassed' = lastInputBypassed,
     unownedSignalsDelivered' = unownedSignalsDelivered,
     unownedSignalsReceived' = unownedSignalsReceived,
+    deferredSignalsStashed' = deferredSignalsStashed,
+    deferredSignalsDelivered' = deferredSignalsDelivered,
+    unexpectedOwnRestartFailed' = unexpectedOwnRestartFailed,
   }
 
   action armTimer: bool = all {
@@ -211,6 +232,9 @@ module typed_supervision {
     lastInputBypassed' = lastInputBypassed,
     unownedSignalsDelivered' = unownedSignalsDelivered,
     unownedSignalsReceived' = unownedSignalsReceived,
+    deferredSignalsStashed' = deferredSignalsStashed,
+    deferredSignalsDelivered' = deferredSignalsDelivered,
+    unexpectedOwnRestartFailed' = unexpectedOwnRestartFailed,
   }
 
   action expireWindow: bool = all {
@@ -243,6 +267,9 @@ module typed_supervision {
     lastInputBypassed' = lastInputBypassed,
     unownedSignalsDelivered' = unownedSignalsDelivered,
     unownedSignalsReceived' = unownedSignalsReceived,
+    deferredSignalsStashed' = deferredSignalsStashed,
+    deferredSignalsDelivered' = deferredSignalsDelivered,
+    unexpectedOwnRestartFailed' = unexpectedOwnRestartFailed,
   }
 
   action resetBackoffCount: bool = all {
@@ -275,6 +302,9 @@ module typed_supervision {
     lastInputBypassed' = lastInputBypassed,
     unownedSignalsDelivered' = unownedSignalsDelivered,
     unownedSignalsReceived' = unownedSignalsReceived,
+    deferredSignalsStashed' = deferredSignalsStashed,
+    deferredSignalsDelivered' = deferredSignalsDelivered,
+    unexpectedOwnRestartFailed' = unexpectedOwnRestartFailed,
   }
 
   action failOnStart(err: str, via: str): bool = {
@@ -297,6 +327,9 @@ module typed_supervision {
       lastInputBypassed' = false,
       unownedSignalsDelivered' = unownedSignalsDelivered,
       unownedSignalsReceived' = unownedSignalsReceived,
+      deferredSignalsStashed' = deferredSignalsStashed,
+      deferredSignalsDelivered' = deferredSignalsDelivered,
+      unexpectedOwnRestartFailed' = unexpectedOwnRestartFailed,
       timersActive' = false,
       if (shouldPropagate) all {
         phase' = "Stopped",
@@ -397,6 +430,9 @@ module typed_supervision {
       lastInputBypassed' = bypassed,
       unownedSignalsDelivered' = unownedSignalsDelivered,
       unownedSignalsReceived' = unownedSignalsReceived,
+      deferredSignalsStashed' = deferredSignalsStashed,
+      deferredSignalsDelivered' = deferredSignalsDelivered,
+      unexpectedOwnRestartFailed' = unexpectedOwnRestartFailed,
       if (not(matched)) all {
         phase' = "Stopped",
         escalated' = true,
@@ -550,6 +586,9 @@ module typed_supervision {
       lastInputBypassed' = false,
       unownedSignalsDelivered' = unownedSignalsDelivered,
       unownedSignalsReceived' = unownedSignalsReceived,
+      deferredSignalsStashed' = deferredSignalsStashed,
+      deferredSignalsDelivered' = deferredSignalsDelivered,
+      unexpectedOwnRestartFailed' = unexpectedOwnRestartFailed,
       timersActive' = false,
       windowActive' = true,
       activeChildren' = activeChildren,
@@ -620,6 +659,63 @@ module typed_supervision {
     lastInputBypassed' = lastInputBypassed,
     unownedSignalsDelivered' = unownedSignalsDelivered,
     unownedSignalsReceived' = unownedSignalsReceived,
+    deferredSignalsStashed' = deferredSignalsStashed,
+    deferredSignalsDelivered' = deferredSignalsDelivered,
+    unexpectedOwnRestartFailed' = unexpectedOwnRestartFailed,
+  }
+
+  // While `restartingInProgress` is active, any signal other than `Terminated`
+  // of a waiting child (including `PostStop` and `PreRestart`) is stashed or
+  // dropped on overflow (`Supervision.scala:256-274`).
+  action receiveDeferredSignalWhileRestarting: bool = all {
+    phase == "WaitingRestart",
+    if (deferredSignalsStashedDuringRestart) {
+      if (stashLen < StashCap) all {
+        stashLen' = stashLen + 1,
+        deferredSignalsStashed' = deferredSignalsStashed + 1,
+        deferredSignalsDelivered' = deferredSignalsDelivered,
+        droppedCount' = droppedCount,
+        droppedWithInput' = droppedWithInput,
+        lastAction' = "stashDeferredSignal",
+      } else all {
+        stashLen' = stashLen,
+        deferredSignalsStashed' = deferredSignalsStashed,
+        deferredSignalsDelivered' = deferredSignalsDelivered,
+        droppedCount' = droppedCount + 1,
+        droppedWithInput' = if (droppedCarriesInput) droppedWithInput + 1 else droppedWithInput,
+        lastAction' = "dropOverflowDeferredSignal",
+      }
+    } else all {
+      stashLen' = stashLen,
+      deferredSignalsStashed' = deferredSignalsStashed,
+      deferredSignalsDelivered' = deferredSignalsDelivered + 1,
+      droppedCount' = droppedCount,
+      droppedWithInput' = droppedWithInput,
+      lastAction' = "deferredSignalForwardedEarly",
+    },
+    strategy' = strategy,
+    targetErr' = targetErr,
+    maxRestarts' = maxRestarts,
+    stopChildren' = stopChildren,
+    catcherEnabled' = catcherEnabled,
+    phase' = phase,
+    restartCount' = restartCount,
+    windowActive' = windowActive,
+    activeChildren' = activeChildren,
+    waitingChildren' = waitingChildren,
+    gotScheduledRestart' = gotScheduledRestart,
+    timersActive' = timersActive,
+    preRestartCount' = preRestartCount,
+    escalated' = escalated,
+    childFailedSent' = childFailedSent,
+    parentErrorLogged' = parentErrorLogged,
+    errorLogCount' = errorLogCount,
+    lastErrType' = lastErrType,
+    lastVia' = lastVia,
+    lastInputBypassed' = lastInputBypassed,
+    unownedSignalsDelivered' = unownedSignalsDelivered,
+    unownedSignalsReceived' = unownedSignalsReceived,
+    unexpectedOwnRestartFailed' = unexpectedOwnRestartFailed,
   }
 
   action childTerminated: bool = all {
@@ -631,6 +727,9 @@ module typed_supervision {
       waitingChildren' = rem,
       phase' = if (ready) "Running" else "WaitingRestart",
       stashLen' = if (ready) 0 else stashLen,
+      deferredSignalsStashed' = if (ready) 0 else deferredSignalsStashed,
+      deferredSignalsDelivered' =
+        if (ready) deferredSignalsDelivered + deferredSignalsStashed else deferredSignalsDelivered,
       timersActive' = false,
       lastAction' = if (ready) "childTerminatedRestartComplete" else "childTerminated",
     },
@@ -655,6 +754,7 @@ module typed_supervision {
     lastInputBypassed' = lastInputBypassed,
     unownedSignalsDelivered' = unownedSignalsDelivered,
     unownedSignalsReceived' = unownedSignalsReceived,
+    unexpectedOwnRestartFailed' = unexpectedOwnRestartFailed,
   }
 
   action scheduledRestartFired: bool = all {
@@ -666,6 +766,9 @@ module typed_supervision {
       gotScheduledRestart' = true,
       phase' = if (ready) "Running" else "WaitingRestart",
       stashLen' = if (ready) 0 else stashLen,
+      deferredSignalsStashed' = if (ready) 0 else deferredSignalsStashed,
+      deferredSignalsDelivered' =
+        if (ready) deferredSignalsDelivered + deferredSignalsStashed else deferredSignalsDelivered,
       timersActive' = false,
       lastAction' = if (ready) "scheduledRestartComplete" else "scheduledRestartWaitingChildren",
     },
@@ -690,6 +793,55 @@ module typed_supervision {
     lastInputBypassed' = lastInputBypassed,
     unownedSignalsDelivered' = unownedSignalsDelivered,
     unownedSignalsReceived' = unownedSignalsReceived,
+    unexpectedOwnRestartFailed' = unexpectedOwnRestartFailed,
+  }
+
+  // Own `ScheduledRestart` arrives when no restart is in progress
+  // (`Supervision.scala:236-237`): fails with `IllegalStateException`.
+  action unexpectedOwnScheduledRestart: bool = all {
+    phase == "Running",
+    strategy == "Backoff",
+    gotScheduledRestart,
+    if (unexpectedOwnRestartFails) all {
+      phase' = "Stopped",
+      escalated' = true,
+      childFailedSent' = true,
+      parentErrorLogged' = true,
+      errorLogCount' = errorLogCount + 1,
+      timersActive' = false,
+      unexpectedOwnRestartFailed' = true,
+      lastAction' = "unexpectedOwnScheduledRestartFailed",
+    } else all {
+      phase' = phase,
+      escalated' = escalated,
+      childFailedSent' = childFailedSent,
+      parentErrorLogged' = parentErrorLogged,
+      errorLogCount' = errorLogCount,
+      timersActive' = timersActive,
+      unexpectedOwnRestartFailed' = false,
+      lastAction' = "unexpectedOwnScheduledRestartIgnored",
+    },
+    strategy' = strategy,
+    targetErr' = targetErr,
+    maxRestarts' = maxRestarts,
+    stopChildren' = stopChildren,
+    catcherEnabled' = catcherEnabled,
+    restartCount' = restartCount,
+    windowActive' = windowActive,
+    activeChildren' = activeChildren,
+    waitingChildren' = waitingChildren,
+    gotScheduledRestart' = gotScheduledRestart,
+    stashLen' = stashLen,
+    droppedCount' = droppedCount,
+    droppedWithInput' = droppedWithInput,
+    preRestartCount' = preRestartCount,
+    lastErrType' = lastErrType,
+    lastVia' = lastVia,
+    lastInputBypassed' = lastInputBypassed,
+    unownedSignalsDelivered' = unownedSignalsDelivered,
+    unownedSignalsReceived' = unownedSignalsReceived,
+    deferredSignalsStashed' = deferredSignalsStashed,
+    deferredSignalsDelivered' = deferredSignalsDelivered,
   }
 
   // The setup of a backoff restart fails. The restart starts the behavior
@@ -710,6 +862,8 @@ module typed_supervision {
       lastInputBypassed' = false,
       unownedSignalsDelivered' = unownedSignalsDelivered,
       unownedSignalsReceived' = unownedSignalsReceived,
+      deferredSignalsDelivered' = deferredSignalsDelivered,
+      unexpectedOwnRestartFailed' = unexpectedOwnRestartFailed,
       timersActive' = false,
       if (not(matched)) all {
         phase' = "Stopped",
@@ -720,6 +874,7 @@ module typed_supervision {
         restartCount' = restartCount,
         gotScheduledRestart' = true,
         stashLen' = 0,
+        deferredSignalsStashed' = 0,
         lastAction' = "scheduledRestartSetupMismatch",
       } else if (limitReached) all {
         phase' = "Failed",
@@ -730,6 +885,7 @@ module typed_supervision {
         restartCount' = restartCount,
         gotScheduledRestart' = true,
         stashLen' = 0,
+        deferredSignalsStashed' = 0,
         lastAction' = "scheduledRestartSetupLimitFailed",
       } else all {
         phase' = "WaitingRestart",
@@ -740,6 +896,7 @@ module typed_supervision {
         restartCount' = restartCount + 1,
         gotScheduledRestart' = false,
         stashLen' = stashLen,
+        deferredSignalsStashed' = deferredSignalsStashed,
         lastAction' = "scheduledRestartSetupRetry",
       },
       strategy' = strategy,
@@ -785,6 +942,8 @@ module typed_supervision {
       lastInputBypassed' = false,
       unownedSignalsDelivered' = unownedSignalsDelivered,
       unownedSignalsReceived' = unownedSignalsReceived,
+      deferredSignalsDelivered' = deferredSignalsDelivered,
+      unexpectedOwnRestartFailed' = unexpectedOwnRestartFailed,
       timersActive' = false,
       if (not(matched)) all {
         phase' = "Stopped",
@@ -795,6 +954,7 @@ module typed_supervision {
         restartCount' = restartCount,
         gotScheduledRestart' = true,
         stashLen' = 0,
+        deferredSignalsStashed' = 0,
         preRestartCount' = preRestartCount,
         lastAction' = "scheduledRestartSetupMismatch",
       } else if (limitReached) all {
@@ -806,6 +966,7 @@ module typed_supervision {
         restartCount' = restartCount,
         gotScheduledRestart' = true,
         stashLen' = 0,
+        deferredSignalsStashed' = 0,
         preRestartCount' = preRestartCount,
         lastAction' = "scheduledRestartSetupLimitFailed",
       } else all {
@@ -817,6 +978,7 @@ module typed_supervision {
         restartCount' = restartCount + 1,
         gotScheduledRestart' = false,
         stashLen' = stashLen,
+        deferredSignalsStashed' = deferredSignalsStashed,
         preRestartCount' = preRestartCount + (if (setupUnstashSignalsPreRestart) 1 else 0),
         lastAction' = "scheduledRestartSetupUnstashRetry",
       },
@@ -868,6 +1030,9 @@ module typed_supervision {
     lastInputBypassed' = lastInputBypassed,
     unownedSignalsDelivered' = unownedSignalsDelivered,
     unownedSignalsReceived' = unownedSignalsReceived,
+    deferredSignalsStashed' = deferredSignalsStashed,
+    deferredSignalsDelivered' = deferredSignalsDelivered,
+    unexpectedOwnRestartFailed' = unexpectedOwnRestartFailed,
     lastAction' = lastAction,
   }
 
@@ -879,6 +1044,17 @@ module typed_supervision {
     scheduledRestartSetupUnstashFailedOk,
     scheduledRestartSetupUnstashFailedPreRestartFails,
     scheduledRestartFired,
+    idleAfterTerminal,
+  }
+
+  action initRestartSignals: bool = initWith("Backoff", "ErrA", 2, false, true)
+
+  action stepRestartSignals: bool = any {
+    startOk,
+    failOnMessageErrA,
+    receiveDeferredSignalWhileRestarting,
+    scheduledRestartFired,
+    unexpectedOwnScheduledRestart,
     idleAfterTerminal,
   }
 
@@ -916,6 +1092,9 @@ module typed_supervision {
     lastErrType' = lastErrType,
     lastVia' = lastVia,
     lastInputBypassed' = lastInputBypassed,
+    deferredSignalsStashed' = deferredSignalsStashed,
+    deferredSignalsDelivered' = deferredSignalsDelivered,
+    unexpectedOwnRestartFailed' = unexpectedOwnRestartFailed,
     lastAction' = if (phase == "Running") "unownedSignalDelivered" else "unownedSignalWhileRestarting",
   }
 
@@ -941,8 +1120,10 @@ module typed_supervision {
     failOnMessageWithFailingRestart(chainErr, chainVia, chainSetupErr, chainSetupFailures),
     unownedSupervisorSignal,
     receiveWhileRestarting,
+    receiveDeferredSignalWhileRestarting,
     childTerminated,
     scheduledRestartFired,
+    unexpectedOwnScheduledRestart,
     nondet err = oneOf(Set("ErrA", "ErrB"))
     nondet via = oneOf(Set("ActorError", "Panic"))
     scheduledRestartSetupFailed(err, via),
@@ -1017,6 +1198,17 @@ module typed_supervision {
     (lastAction == "scheduledRestartSetupUnstashRetry" and setupUnstashSignalsPreRestart) implies
       (preRestartCount >= 1)
 
+  val deferredSignalsWaitForRestart: bool =
+    (phase == "WaitingRestart") implies (lastAction != "deferredSignalForwardedEarly")
+
+  val deferredSignalsBoundedByStash: bool =
+    deferredSignalsStashed >= 0 and deferredSignalsStashed <= stashLen
+
+  val unexpectedOwnRestartAlwaysFails: bool =
+    lastAction != "unexpectedOwnScheduledRestartIgnored" and
+      ((lastAction == "unexpectedOwnScheduledRestartFailed") implies
+        (phase == "Stopped" and unexpectedOwnRestartFailed and escalated))
+
   val invariant: bool = all {
     childFailedSentUnlessStartStopped,
     typeMismatchAlwaysEscalates,
@@ -1032,6 +1224,9 @@ module typed_supervision {
     firstStartFailureCountsItself,
     unlimitedChainSetupFailurePropagates,
     setupUnstashDeliversPreRestart,
+    deferredSignalsWaitForRestart,
+    deferredSignalsBoundedByStash,
+    unexpectedOwnRestartAlwaysFails,
   }
 
   // Deterministic MBT fixture runs
@@ -1176,4 +1371,36 @@ module typed_supervision {
       .then(scheduledRestartSetupUnstashFailedPreRestartFails)
       .then(scheduledRestartFired)
       .expect(phase == "Running" and restartCount == 2 and preRestartCount == 2 and errorLogCount == 3 and invariant)
+
+  run deferredSignalsStashedAndDeliveredAfterRestartTest =
+    initRestartSignals
+      .then(startOk)
+      .then(failOnMessageErrA)
+      .then(receiveDeferredSignalWhileRestarting)
+      .then(receiveDeferredSignalWhileRestarting)
+      .then(receiveDeferredSignalWhileRestarting)
+      .then(scheduledRestartFired)
+      .expect(
+        phase == "Running" and
+        stashLen == 0 and
+        deferredSignalsStashed == 0 and
+        deferredSignalsDelivered == 2 and
+        droppedCount == 1 and
+        droppedWithInput == 1 and
+        invariant
+      )
+
+  run unexpectedOwnScheduledRestartFailsTest =
+    initRestartSignals
+      .then(startOk)
+      .then(failOnMessageErrA)
+      .then(scheduledRestartFired)
+      .then(unexpectedOwnScheduledRestart)
+      .expect(
+        phase == "Stopped" and
+        unexpectedOwnRestartFailed and
+        escalated and
+        childFailedSent and
+        invariant
+      )
 }

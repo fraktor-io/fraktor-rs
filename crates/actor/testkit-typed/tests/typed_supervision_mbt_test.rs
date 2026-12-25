@@ -21,10 +21,13 @@
 //! by `Behaviors::supervise(..).on_failure` and once by the chained
 //! `Behavior::on_failure` and `Behavior::on_failure_any` (#1397).
 
-use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use std::{
+  any,
+  any::{Any, TypeId},
   cell::RefCell,
   collections::{BTreeMap, VecDeque},
+  convert,
+  convert::Infallible,
   error::Error,
   fmt, fs, io,
   panic::panic_any,
@@ -39,7 +42,9 @@ use std::{
 
 use fraktor_actor_kernel::kernel::{
   actor::{
+    error::IllegalStateException,
     scheduler::{Cancellable, TaskExecutor},
+    setup::{ActorSystemSetup, ClockSetup},
     supervision::{ActorError, FailureCause},
   },
   message::Message,
@@ -51,10 +56,13 @@ use fraktor_actor_typed::{
   behavior::{
     Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal, SupervisorStrategy, Terminated,
   },
-  context::ActorContext,
-  internal::supervision::SupervisorSignal,
+  context,
+  context::{ActorContext, AskRequest, ChildBehavior, ErasedMessageAdapter, PipeToSelfRequest, ScheduleOncePayload},
+  internal::{context::erased, supervision::SupervisorSignal, timer::TimerSchedulerImpl},
+  logging,
   logging::{ActorLogger, LogLevel},
   props::Props,
+  timer::TimerScheduler,
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{
@@ -65,24 +73,7 @@ use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result as QuintResult, State, Step,
 };
-use serde::Deserialize;
-
-use fraktor_actor_typed::context;
-use fraktor_actor_typed::context::AskRequest;
-use fraktor_actor_typed::context::ChildBehavior;
-use fraktor_actor_typed::context::ErasedMessageAdapter;
-use fraktor_actor_typed::context::PipeToSelfRequest;
-use fraktor_actor_typed::context::ScheduleOncePayload;
-use fraktor_actor_typed::internal::context::erased;
-use fraktor_actor_typed::internal::timer::TimerSchedulerImpl;
-use fraktor_actor_typed::logging;
-use fraktor_actor_typed::timer::TimerScheduler;
-use serde::de;
-use std::any;
-use std::any::Any;
-use std::any::TypeId;
-use std::convert;
-use std::convert::Infallible;
+use serde::{de, Deserialize};
 #[derive(Debug)]
 struct ErrA;
 
@@ -337,7 +328,9 @@ impl ActorContext<Cmd> for ReplayContext {
 
   fn publish_dropped(&mut self, message: Message, reason: &str) {
     self.dropped_count += 1;
-    if reason == "Stash is full in [RestartSupervisor]" && message.payload_type_name().contains("Cmd") {
+    if reason == "Stash is full in [RestartSupervisor]"
+      && (message.payload_type_name().contains("Cmd") || message.payload_type_name().contains("Signal"))
+    {
       self.dropped_with_input += 1;
     }
   }
@@ -1648,7 +1641,8 @@ fn typed_supervision_rejects_dropped_without_input_mutant() {
 
 #[test]
 fn typed_supervision_rejects_bypassed_message_unsupervised_mutant() {
-  // The mutant lets a failure on a message of another type stop the actor; the real supervisor restarts it.
+  // The mutant lets a failure on a message of another type stop the actor; the real supervisor
+  // restarts it.
   rejects(
     include_str!("typed_supervision_bypassed_message_unsupervised_traces.json"),
     2,
@@ -2109,4 +2103,373 @@ fn typed_supervision_rejects_missing_setup_unstash_pre_restart() {
     divergence.model_pre_restart_count + 1,
     "runtime delivers PreRestart to retained behavior while mutant omits it: {divergence:?}"
   );
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RestartSignalsObservation {
+  phase: String,
+  restart_count: i64,
+  stash_len: i64,
+  dropped_count: i64,
+  dropped_with_input: i64,
+  deferred_signals_stashed: i64,
+  deferred_signals_delivered: i64,
+  unexpected_own_restart_failed: bool,
+  escalated: bool,
+  last_action: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(from = "RestartSignalsObservation")]
+struct RestartSignalsSnapshot {
+  state: RestartSignalsObservation,
+  runtime: Option<(String, RestartSignalsMismatch)>,
+}
+
+type RestartSignalsMismatch = Rc<RefCell<Option<RestartSignalsDivergence>>>;
+
+#[derive(Debug, PartialEq, Eq)]
+struct RestartSignalsDivergence {
+  action: String,
+  model: RestartSignalsObservation,
+  actual: RestartSignalsObservation,
+}
+
+impl From<RestartSignalsObservation> for RestartSignalsSnapshot {
+  fn from(state: RestartSignalsObservation) -> Self {
+    Self { state, runtime: None }
+  }
+}
+
+impl PartialEq for RestartSignalsSnapshot {
+  fn eq(&self, other: &Self) -> bool {
+    if self.state == other.state {
+      return true;
+    }
+    let (model, actual) = if self.runtime.is_some() { (other, self) } else { (self, other) };
+    if let Some((action, mismatch)) = &actual.runtime {
+      mismatch.borrow_mut().get_or_insert(RestartSignalsDivergence {
+        action: action.clone(),
+        model: model.state.clone(),
+        actual: actual.state.clone(),
+      });
+    }
+    false
+  }
+}
+
+struct RestartSignalsSession {
+  behavior: Behavior<Cmd>,
+  ctx: ReplayContext,
+  phase: String,
+  restart_count: i64,
+  stash_len: i64,
+  deferred_signals_stashed: i64,
+  deferred_signals_delivered: Arc<AtomicUsize>,
+  expect_failure_pre_restart: Arc<AtomicBool>,
+  deferred_sent_count: usize,
+  last_own_scheduled_restart: Option<SupervisorSignal>,
+  unexpected_own_restart_failed: bool,
+  escalated: bool,
+  last_action: String,
+}
+
+impl RestartSignalsSession {
+  fn new() -> Self {
+    let timers_active = Arc::new(AtomicBool::new(false));
+    let deferred_signals_delivered = Arc::new(AtomicUsize::new(0));
+    let expect_failure_pre_restart = Arc::new(AtomicBool::new(false));
+    let delivered_c = Arc::clone(&deferred_signals_delivered);
+    let expect_c = Arc::clone(&expect_failure_pre_restart);
+
+    let inner = Behaviors::setup(move |_ctx| {
+      let delivered_sig = Arc::clone(&delivered_c);
+      let expect_sig = Arc::clone(&expect_c);
+      Behaviors::try_receive_with_signal(
+        |_ctx: &mut dyn ActorContext<Cmd>, msg: Cmd| match msg {
+          | Cmd::FailA => Err(ActorError::from(ErrA)),
+          | _ => Ok(Behaviors::same()),
+        },
+        move |_ctx: &mut dyn ActorContext<Cmd>, sig: &Signal| {
+          match sig {
+            | Signal::PostStop => {
+              delivered_sig.fetch_add(1, Ordering::SeqCst);
+            },
+            | Signal::PreRestart => {
+              if !expect_sig.swap(false, Ordering::SeqCst) {
+                delivered_sig.fetch_add(1, Ordering::SeqCst);
+              }
+            },
+            | _ => {},
+          }
+          Ok(Behaviors::same())
+        },
+      )
+    });
+
+    let strategy = SupervisorStrategy::restart_with_backoff(Duration::from_millis(10), Duration::from_millis(100), 0.0)
+      .with_max_restarts(2)
+      .with_stop_children(false)
+      .with_stash_capacity(2);
+    let behavior = Behaviors::supervise(inner).on_failure::<ErrA>(strategy);
+
+    Self {
+      behavior,
+      ctx: ReplayContext::new(timers_active),
+      phase: "Starting".to_owned(),
+      restart_count: 0,
+      stash_len: 0,
+      deferred_signals_stashed: 0,
+      deferred_signals_delivered,
+      expect_failure_pre_restart,
+      deferred_sent_count: 0,
+      last_own_scheduled_restart: None,
+      unexpected_own_restart_failed: false,
+      escalated: false,
+      last_action: "init".to_owned(),
+    }
+  }
+
+  fn start_ok(&mut self) {
+    let started = self.behavior.clone().start(&mut self.ctx).expect("startOk must succeed");
+    self.behavior = started.validate_as_initial();
+    self.phase = "Running".to_owned();
+    self.last_action = "startOk".to_owned();
+  }
+
+  fn fail_on_message_err_a(&mut self) {
+    if self.restart_count < 2 {
+      self.expect_failure_pre_restart.store(true, Ordering::SeqCst);
+    }
+    let next =
+      self.behavior.interpret_message(&mut self.ctx, Cmd::FailA).expect("backoff handles ErrA").into_behavior();
+    self.behavior = next.canonicalize(&self.behavior, &mut self.ctx).expect("canonicalize after fail");
+    if !self.behavior.is_alive() {
+      self.phase = "Failed".to_owned();
+      self.last_action = "failBackoffLimitFailed".to_owned();
+    } else {
+      self.restart_count += 1;
+      self.phase = "WaitingRestart".to_owned();
+      self.last_action = "failPrepareRestart".to_owned();
+    }
+  }
+
+  fn receive_deferred_signal_while_restarting(&mut self) {
+    let signal = if self.deferred_sent_count.is_multiple_of(2) { Signal::PostStop } else { Signal::PreRestart };
+    self.deferred_sent_count += 1;
+    let before_dropped = self.ctx.dropped_count;
+    let next = self.behavior.interpret_signal(&mut self.ctx, &signal).expect("stash deferred signal");
+    self.behavior = next.canonicalize(&self.behavior, &mut self.ctx).expect("canonicalize after deferred signal");
+    if self.ctx.dropped_count > before_dropped {
+      self.last_action = "dropOverflowDeferredSignal".to_owned();
+    } else {
+      self.stash_len += 1;
+      self.deferred_signals_stashed += 1;
+      self.last_action = "stashDeferredSignal".to_owned();
+    }
+  }
+
+  fn scheduled_restart_fired(&mut self) {
+    let sig = self.ctx.scheduled_restart.take().expect("scheduled_restart must be pending");
+    self.last_own_scheduled_restart = Some(sig);
+    let next = self.behavior.interpret_supervisor_signal(&mut self.ctx, sig).expect("scheduledRestartFired");
+    self.behavior = next.canonicalize(&self.behavior, &mut self.ctx).expect("canonicalize after restart");
+    self.stash_len = 0;
+    self.deferred_signals_stashed = 0;
+    self.phase = "Running".to_owned();
+    self.last_action = "scheduledRestartComplete".to_owned();
+  }
+
+  fn unexpected_own_scheduled_restart(&mut self) {
+    let sig = self.last_own_scheduled_restart.expect("own ScheduledRestart captured from prior restart");
+    match self.behavior.interpret_supervisor_signal(&mut self.ctx, sig) {
+      | Err(error) => {
+        assert!(error.is::<IllegalStateException>(), "expected IllegalStateException, got {error:?}");
+        assert!(
+          error.to_string().contains("Unexpected ScheduledRestart when restart not in progress"),
+          "unexpected error message: {error}"
+        );
+        self.phase = "Stopped".to_owned();
+        self.escalated = true;
+        self.unexpected_own_restart_failed = true;
+        self.last_action = "unexpectedOwnScheduledRestartFailed".to_owned();
+      },
+      | Ok(next) => {
+        self.behavior = next.canonicalize(&self.behavior, &mut self.ctx).expect("canonicalize after ignored signal");
+        self.unexpected_own_restart_failed = false;
+        self.last_action = "unexpectedOwnScheduledRestartIgnored".to_owned();
+      },
+    }
+  }
+
+  fn observe(&self) -> RestartSignalsObservation {
+    RestartSignalsObservation {
+      phase: self.phase.clone(),
+      restart_count: self.restart_count,
+      stash_len: self.stash_len,
+      dropped_count: self.ctx.dropped_count as i64,
+      dropped_with_input: self.ctx.dropped_with_input as i64,
+      deferred_signals_stashed: self.deferred_signals_stashed,
+      deferred_signals_delivered: self.deferred_signals_delivered.load(Ordering::SeqCst) as i64,
+      unexpected_own_restart_failed: self.unexpected_own_restart_failed,
+      escalated: self.escalated,
+      last_action: self.last_action.clone(),
+    }
+  }
+}
+
+#[derive(Default)]
+struct RestartSignalsDriver {
+  session: Option<RestartSignalsSession>,
+  action: String,
+  mismatch: RestartSignalsMismatch,
+}
+
+impl State<RestartSignalsDriver> for RestartSignalsSnapshot {
+  fn from_driver(driver: &RestartSignalsDriver) -> QuintResult<Self> {
+    let session = driver.session.as_ref().expect("init before state");
+    Ok(Self { state: session.observe(), runtime: Some((driver.action.clone(), Rc::clone(&driver.mismatch))) })
+  }
+}
+
+impl ReplayDriver for RestartSignalsDriver {
+  type State = RestartSignalsSnapshot;
+
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    self.action.clear();
+    self.action.push_str(step.action_taken());
+    match step.action_taken() {
+      | "initRestartSignals" => self.session = Some(RestartSignalsSession::new()),
+      | "startOk" => self.session.as_mut().expect("init").start_ok(),
+      | "failOnMessageErrA" => self.session.as_mut().expect("init").fail_on_message_err_a(),
+      | "receiveDeferredSignalWhileRestarting" => {
+        self.session.as_mut().expect("init").receive_deferred_signal_while_restarting();
+      },
+      | "scheduledRestartFired" => self.session.as_mut().expect("init").scheduled_restart_fired(),
+      | "unexpectedOwnScheduledRestart" => self.session.as_mut().expect("init").unexpected_own_scheduled_restart(),
+      | "idleAfterTerminal" => {},
+      | other => return Err(io::Error::other(format!("unexpected restart-signals action {other}")).into()),
+    }
+    Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for RestartSignalsDriver {
+  type State = RestartSignalsSnapshot;
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
+}
+
+fn run_restart_signals_mbt(
+  spec: &str,
+  seed: &str,
+  max_samples: usize,
+  max_steps: usize,
+  driver: RestartSignalsDriver,
+) -> QuintResult {
+  let gen_config = RunConfig {
+    spec: spec.to_owned(),
+    main: Some("typed_supervision".to_owned()),
+    init: Some("initRestartSignals".to_owned()),
+    step: Some("stepRestartSignals".to_owned()),
+    max_samples: Some(max_samples),
+    max_steps: Some(max_steps),
+    seed: seed.to_owned(),
+  };
+  if spec == SUPERVISION_SPEC && ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(
+      env!("CARGO_MANIFEST_DIR"),
+      &(Config { test_name: "typed_supervision_restart_signals".to_owned(), gen_config }),
+      driver,
+    )
+  } else {
+    run_test(driver, Config { test_name: "typed_supervision_restart_signals".to_owned(), gen_config })
+  }
+}
+
+fn replay_restart_signals_mutant(
+  seed: &str,
+  max_samples: usize,
+  max_steps: usize,
+  from: &str,
+  to: &str,
+) -> RestartSignalsDivergence {
+  let source = fs::read_to_string(SUPERVISION_SPEC).expect("read typed_supervision_contract.qnt");
+  assert!(source.contains(from), "mutant target `{from}` not found in {SUPERVISION_SPEC}");
+  let temp = tempfile::Builder::new().suffix(".qnt").tempfile().expect("create temp spec");
+  let path = temp.path().to_string_lossy().into_owned();
+  fs::write(&path, source.replace(from, to)).expect("write supervision mutant");
+  let driver = RestartSignalsDriver::default();
+  let mismatch = Rc::clone(&driver.mismatch);
+  let error =
+    run_restart_signals_mbt(&path, seed, max_samples, max_steps, driver).expect_err("mutant must diverge from runtime");
+  assert_eq!(
+    error.to_string(),
+    "State invariant failed",
+    "mutant `{from}` -> `{to}` must fail state invariant: {error:#}"
+  );
+  let recorded = mismatch.borrow_mut().take();
+  recorded.expect("mutant must record a concrete state divergence")
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn typed_supervision_restart_signals_matches_quint() {
+  run_restart_signals_mbt(SUPERVISION_SPEC, "0x2818", 12, 8, RestartSignalsDriver::default())
+    .expect("restart signals lifecycle matches typed_supervision_contract.qnt");
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn typed_supervision_rejects_early_deferred_signal_delivery() {
+  let divergence = replay_restart_signals_mutant(
+    "0x2818",
+    12,
+    8,
+    "pure def deferredSignalsStashedDuringRestart: bool = true",
+    "pure def deferredSignalsStashedDuringRestart: bool = false",
+  );
+  assert_eq!(
+    divergence.action, "receiveDeferredSignalWhileRestarting",
+    "deferred-signal mutant must diverge on receiveDeferredSignalWhileRestarting: {divergence:?}"
+  );
+  assert_eq!(
+    divergence.actual.deferred_signals_stashed,
+    divergence.model.deferred_signals_stashed + 1,
+    "runtime stashes deferred signals while mutant forwards them early: {divergence:?}"
+  );
+  assert_eq!(
+    divergence.actual.deferred_signals_delivered + 1,
+    divergence.model.deferred_signals_delivered,
+    "runtime delays delivery until restart completes while mutant delivers immediately: {divergence:?}"
+  );
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn typed_supervision_rejects_ignored_unexpected_own_scheduled_restart() {
+  let divergence = replay_restart_signals_mutant(
+    "0x2818",
+    12,
+    8,
+    "pure def unexpectedOwnRestartFails: bool = true",
+    "pure def unexpectedOwnRestartFails: bool = false",
+  );
+  assert_eq!(
+    divergence.action, "unexpectedOwnScheduledRestart",
+    "unexpected-own-restart mutant must diverge on unexpectedOwnScheduledRestart: {divergence:?}"
+  );
+  assert!(
+    divergence.actual.unexpected_own_restart_failed && !divergence.model.unexpected_own_restart_failed,
+    "runtime fails with IllegalStateException while mutant ignores unexpected own ScheduledRestart: {divergence:?}"
+  );
+  assert_eq!(divergence.actual.phase, "Stopped");
+  assert_eq!(divergence.model.phase, "Running");
 }
