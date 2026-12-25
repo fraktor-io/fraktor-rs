@@ -489,11 +489,14 @@ fn injected_wheel_accepts_a_dispatcher_timeout_beyond_the_configured_range() {
   assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
-fn injected_wheel_system(clock: Arc<dyn Clock>) -> (ActorSystem, Arc<LightArrayRevolverScheduler>) {
-  let wheel = Arc::new(LightArrayRevolverScheduler::new(SchedulerSettings::new(TICK), clock));
+fn injected_wheel_system(clock: Arc<dyn Clock>, hand_driven: bool) -> (ActorSystem, Arc<LightArrayRevolverScheduler>) {
+  let wheel = Arc::new(LightArrayRevolverScheduler::new(SchedulerSettings::new(TICK), Arc::clone(&clock)));
   let injected = Arc::clone(&wheel);
-  let setup = ActorSystemSetup::empty()
+  let mut setup = ActorSystemSetup::empty()
     .with_setup(SchedulerSetup::new(move |_, _, _| Arc::clone(&injected) as Arc<dyn Scheduler>));
+  if hand_driven {
+    setup = setup.with_setup(ClockSetup::new(clock));
+  }
   let system = ActorSystem::with_setup("InjectedWheel", Arc::new(ChannelBoundary::new()), setup);
   assert!(Arc::ptr_eq(&system.scheduler(), &(Arc::clone(&wheel) as Arc<dyn Scheduler>)));
   (system, wheel)
@@ -515,7 +518,7 @@ fn scheduled_signal(system: &ActorSystem) -> mpsc::Receiver<()> {
 #[test]
 fn injected_wheel_runs_on_manual_ticks_and_mailbox_drains() {
   let clock = Arc::new(ManualClock::new(Duration::ZERO));
-  let (mut system, wheel) = injected_wheel_system(clock.clone());
+  let (mut system, wheel) = injected_wheel_system(clock.clone(), true);
   let first = scheduled_signal(&system);
   drain_ticks_at_current_time(&system);
   assert!(first.try_recv().is_err());
@@ -534,7 +537,7 @@ fn injected_wheel_runs_on_manual_ticks_and_mailbox_drains() {
 
 #[test]
 fn injected_wheel_runs_in_the_background_without_manual_ticks() {
-  let (mut system, wheel) = injected_wheel_system(Arc::new(SystemClock::new()));
+  let (mut system, wheel) = injected_wheel_system(Arc::new(SystemClock::new()), false);
   let fired = scheduled_signal(&system).recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(2)));
   system.terminate_and_run();
   assert!(wheel.is_closed());
