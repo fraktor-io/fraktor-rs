@@ -15,6 +15,7 @@ use core::{
 
 use fraktor_config_domain::{
   literal::{BoolWord, NumberShape},
+  merge::ValueKind,
   text::NestingBudget,
   units::{DurationUnit, MemorySize},
 };
@@ -24,7 +25,7 @@ use crate::{
   parse::parse_hocon_object,
   resolve::{resolve_object, ResolveOptions},
   unit_query::{to_bytes, to_duration, to_duration_in, to_duration_nanos, to_memory_size},
-  value::{indexed_values, parse_lookup_segments, render_path_segments, ConfigObject, ConfigValue, Origin},
+  value::{indexed_values, parse_lookup_segments, render_path_segments, ConfigObject, ConfigValue, Origin, Unresolved},
 };
 
 /// Parsed configuration tree exposing typed path-based reads (HOCON analogue: `Config`).
@@ -229,17 +230,20 @@ impl Config {
     self.read_list(path, to_double)
   }
 
-  /// Reads `path` as a list of [`Duration`]s, converting each element as [`Self::get_duration`] does.
+  /// Reads `path` as a list of [`Duration`]s, converting each element as [`Self::get_duration`]
+  /// does.
   pub fn get_duration_list(&self, path: &str) -> Result<Vec<Duration>, ConfigError> {
     self.read_list(path, to_duration)
   }
 
-  /// Reads `path` as a list of `u64` byte counts, converting each element as [`Self::get_bytes`] does.
+  /// Reads `path` as a list of `u64` byte counts, converting each element as [`Self::get_bytes`]
+  /// does.
   pub fn get_bytes_list(&self, path: &str) -> Result<Vec<u64>, ConfigError> {
     self.read_list(path, to_bytes)
   }
 
-  /// Reads `path` as a list of [`MemorySize`]s, converting each element as [`Self::get_memory_size`] does.
+  /// Reads `path` as a list of [`MemorySize`]s, converting each element as
+  /// [`Self::get_memory_size`] does.
   pub fn get_memory_size_list(&self, path: &str) -> Result<Vec<MemorySize>, ConfigError> {
     self.read_list(path, to_memory_size)
   }
@@ -279,25 +283,7 @@ impl Config {
 
   fn lookup_value(&self, path_str: &str) -> Result<&ConfigValue, ConfigError> {
     let segs = parse_lookup_segments(path_str)?;
-    let mut cur = &self.root;
-    for (idx, seg) in segs[..segs.len().saturating_sub(1)].iter().enumerate() {
-      match cur.get(seg) {
-        | Some(ConfigValue::Object(child)) => cur = child,
-        | Some(ConfigValue::Unresolved(_)) => return Err(ConfigError::NotResolved { path: path_str.to_string() }),
-        | Some(ConfigValue::Null(_)) | None => return Err(ConfigError::Missing { path: path_str.to_string() }),
-        | Some(other) => {
-          let prefix = render_path_segments(&segs[..=idx]);
-          return Err(wrong_type(&prefix, "object", other.type_name()));
-        },
-      }
-    }
-    let found = cur
-      .get(segs.last().map_or("", String::as_str))
-      .ok_or_else(|| ConfigError::Missing { path: path_str.to_string() })?;
-    if matches!(found, ConfigValue::Unresolved(_)) {
-      return Err(ConfigError::NotResolved { path: path_str.to_string() });
-    }
-    Ok(found)
+    lookup_in_object(&self.root, &segs, 0, path_str)
   }
 
   fn lookup_non_null(&self, path_str: &str) -> Result<&ConfigValue, ConfigError> {
@@ -383,6 +369,71 @@ fn to_object(path: &str, value: &ConfigValue) -> Result<ConfigObject, ConfigErro
 
 fn wrong_type(path: &str, expected: &'static str, actual: &'static str) -> ConfigError {
   ConfigError::WrongType { path: path.to_string(), expected, actual }
+}
+
+fn lookup_in_object<'a>(
+  obj: &'a ConfigObject,
+  segs: &[String],
+  offset: usize,
+  full_path: &str,
+) -> Result<&'a ConfigValue, ConfigError> {
+  let Some(seg) = segs.get(offset) else {
+    return Err(ConfigError::Missing { path: full_path.to_string() });
+  };
+  let Some(entry) = obj.get(seg) else {
+    return Err(ConfigError::Missing { path: full_path.to_string() });
+  };
+  if offset + 1 == segs.len() {
+    if matches!(entry, ConfigValue::Unresolved(_)) {
+      return Err(ConfigError::NotResolved { path: full_path.to_string() });
+    }
+    return Ok(entry);
+  }
+  match entry {
+    | ConfigValue::Object(child) => lookup_in_object(child, segs, offset + 1, full_path),
+    | ConfigValue::Unresolved(Unresolved::DelayedMerge(layers, _)) => {
+      lookup_in_delayed_merge(layers, segs, offset + 1, full_path)
+    },
+    | ConfigValue::Unresolved(_) => Err(ConfigError::NotResolved { path: full_path.to_string() }),
+    | ConfigValue::Null(_) => Err(ConfigError::Missing { path: full_path.to_string() }),
+    | other => Err(wrong_type(&render_path_segments(&segs[..=offset]), "object", other.type_name())),
+  }
+}
+
+fn lookup_in_delayed_merge<'a>(
+  layers: &'a [ConfigValue],
+  segs: &[String],
+  offset: usize,
+  full_path: &str,
+) -> Result<&'a ConfigValue, ConfigError> {
+  for layer in layers {
+    match layer {
+      | ConfigValue::Object(obj) => match lookup_in_object(obj, segs, offset, full_path) {
+        | Ok(found) => {
+          if found.value_kind() == ValueKind::Object && obj.value_kind() != ValueKind::ClosedObject {
+            return Err(ConfigError::NotResolved { path: full_path.to_string() });
+          }
+          return Ok(found);
+        },
+        | Err(ConfigError::Missing { .. }) => {
+          if obj.value_kind() == ValueKind::ClosedObject {
+            return Err(ConfigError::Missing { path: full_path.to_string() });
+          }
+        },
+        | Err(err) => return Err(err),
+      },
+      | ConfigValue::Unresolved(Unresolved::DelayedMerge(sub_layers, _)) => {
+        match lookup_in_delayed_merge(sub_layers, segs, offset, full_path) {
+          | Err(ConfigError::Missing { .. }) => {},
+          | other => return other,
+        }
+      },
+      | ConfigValue::Unresolved(_) => return Err(ConfigError::NotResolved { path: full_path.to_string() }),
+      | ConfigValue::Null(_) => return Err(ConfigError::Missing { path: full_path.to_string() }),
+      | other => return Err(wrong_type(&render_path_segments(&segs[..offset]), "object", other.type_name())),
+    }
+  }
+  Err(ConfigError::Missing { path: full_path.to_string() })
 }
 
 fn bad_value(path: &str, reason: &str) -> ConfigError {

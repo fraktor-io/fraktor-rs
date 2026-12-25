@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_config_domain
 
 /-- [fraktor_config_domain::merge::merge_decision::MergeDecision]
-    Source: 'crates/config/domain/src/merge/merge_decision.rs', lines 9:0-20:1
+    Source: 'crates/config/domain/src/merge/merge_decision.rs', lines 9:0-22:1
     Visibility: public -/
 @[discriminant isize]
 inductive merge.merge_decision.MergeDecision where
@@ -30,9 +30,10 @@ inductive merge.merge_decision.MergeDecision where
 | CloseWinner : merge.merge_decision.MergeDecision
 | TakeFallback : merge.merge_decision.MergeDecision
 | MergeObjects : merge.merge_decision.MergeDecision
+| DelayMerge : merge.merge_decision.MergeDecision
 
 /-- [fraktor_config_domain::merge::value_kind::ValueKind]
-    Source: 'crates/config/domain/src/merge/value_kind.rs', lines 7:0-18:1
+    Source: 'crates/config/domain/src/merge/value_kind.rs', lines 7:0-20:1
     Visibility: public -/
 @[discriminant isize]
 inductive merge.value_kind.ValueKind where
@@ -41,5 +42,6 @@ inductive merge.value_kind.ValueKind where
 | List : merge.value_kind.ValueKind
 | Object : merge.value_kind.ValueKind
 | ClosedObject : merge.value_kind.ValueKind
+| Unresolved : merge.value_kind.ValueKind
 
 end fraktor_config_domain

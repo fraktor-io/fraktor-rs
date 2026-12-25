@@ -4650,8 +4650,8 @@
       "max_samples": 30,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "602da27447e6c94b770c3bb4412507df64ac519d757fba30f191d9023bc9a569",
-      "itf_json_hash": "7106a68a942d0294466e24f91d5619ed098694a07612a6a33d48e1746b529323"
+      "qnt_closure_hash": "d039bae273cf089cecb55553491713148404c39c8c0c441e08f9ebd70a7fb1d3",
+      "itf_json_hash": "7e317770d31cfe6edbc33885fbf748a460514a60eecef698cc4d7e54ade2ec97"
     },
     "config_resolution_contract/initOptionalMissingFails": {
       "spec": "crates/config/kernel/specs/interface/config_resolution_contract.qnt",
@@ -4659,11 +4659,23 @@
       "kind": "run",
       "init": "initOptionalMissingFails",
       "seed": "0x2879",
-      "max_samples": 20,
+      "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "602da27447e6c94b770c3bb4412507df64ac519d757fba30f191d9023bc9a569",
-      "itf_json_hash": "552f9b3c3b4fd10e3e4a073fb38668f32bad63175b16aac53b223c0f4622426d"
+      "qnt_closure_hash": "d039bae273cf089cecb55553491713148404c39c8c0c441e08f9ebd70a7fb1d3",
+      "itf_json_hash": "1105ecc68b49ac53cef8d0177176c394b3d85e22163f74682b321e2f7334c76a"
+    },
+    "config_resolution_contract/initReverseMergeOrder": {
+      "spec": "crates/config/kernel/specs/interface/config_resolution_contract.qnt",
+      "trace": "itf-cache/traces/config_resolution_contract/initReverseMergeOrder.itf.json",
+      "kind": "run",
+      "init": "initReverseMergeOrder",
+      "seed": "0x2879",
+      "max_samples": 40,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "d039bae273cf089cecb55553491713148404c39c8c0c441e08f9ebd70a7fb1d3",
+      "itf_json_hash": "545ca0a36d01c713fd262ab4e90c8b6941de267273a644927a857bc7e6e49ae1"
     },
     "config_resolution_contract/initSkipCycleCheck": {
       "spec": "crates/config/kernel/specs/interface/config_resolution_contract.qnt",
@@ -4671,11 +4683,11 @@
       "kind": "run",
       "init": "initSkipCycleCheck",
       "seed": "0x2879",
-      "max_samples": 20,
+      "max_samples": 40,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "602da27447e6c94b770c3bb4412507df64ac519d757fba30f191d9023bc9a569",
-      "itf_json_hash": "b66efe18e66e515f3074b7d6c94de11083900d39ebeaf7a3d7d88aef5ce57c0e"
+      "qnt_closure_hash": "d039bae273cf089cecb55553491713148404c39c8c0c441e08f9ebd70a7fb1d3",
+      "itf_json_hash": "c77fbafdbc8a469d44d66bda8cbae991bbcab65821f7484b5825484a007e1653"
     },
     "constructor_children_contract/constructor_children_reject-first-child": {
       "spec": "crates/actor/bundle/specs/interface/constructor_children_contract.qnt",

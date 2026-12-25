@@ -26,6 +26,12 @@ requirements:
     description: If substitutions form a cycle or exceed the visit-stack capacity, then the visit stack rejects the push without mutating the stack, and popping after a successful push restores the prior stack.
     status: forward-draft
     sources: [HOCON.md#substitutions@v1.4.9]
+  - id: SRS-CRES-006
+    parent: SRS-CRES-000
+    title: Delayed merge
+    description: When a substitution appears in a merge stack or concatenation, the resolver defers merging and concatenation until substitutions resolve in definition order.
+    status: forward-draft
+    sources: [HOCON.md#duplicate-keys-and-object-merging@v1.4.9, HOCON.md#value-concatenation@v1.4.9, ConfigTest.scala::test09DelayedMerge@v1.4.9]
   - id: SRS-CRES-009
     parent: SRS-CRES-000
     title: Expansion budget

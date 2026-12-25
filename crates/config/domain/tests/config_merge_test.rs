@@ -4,24 +4,45 @@
 
 use fraktor_config_domain::merge::{MergeDecision, ValueKind};
 
-const KINDS: [ValueKind; 5] =
-  [ValueKind::Absent, ValueKind::Scalar, ValueKind::List, ValueKind::Object, ValueKind::ClosedObject];
+const KINDS: [ValueKind; 6] = [
+  ValueKind::Absent,
+  ValueKind::Scalar,
+  ValueKind::List,
+  ValueKind::Object,
+  ValueKind::ClosedObject,
+  ValueKind::Unresolved,
+];
 
 #[test]
 fn merge_decision_table_matches_hocon_rules() {
-  use MergeDecision::{CloseWinner, KeepAbsent, KeepWinner, MergeObjects, TakeFallback};
+  use MergeDecision::{CloseWinner, DelayMerge, KeepAbsent, KeepWinner, MergeObjects, TakeFallback};
   let expected = [
-    [KeepAbsent, TakeFallback, TakeFallback, TakeFallback, TakeFallback],
-    [KeepWinner, KeepWinner, KeepWinner, KeepWinner, KeepWinner],
-    [KeepWinner, KeepWinner, KeepWinner, KeepWinner, KeepWinner],
-    [KeepWinner, CloseWinner, CloseWinner, MergeObjects, MergeObjects],
-    [KeepWinner, KeepWinner, KeepWinner, KeepWinner, KeepWinner],
+    [KeepAbsent, TakeFallback, TakeFallback, TakeFallback, TakeFallback, TakeFallback],
+    [KeepWinner, KeepWinner, KeepWinner, KeepWinner, KeepWinner, KeepWinner],
+    [KeepWinner, KeepWinner, KeepWinner, KeepWinner, KeepWinner, KeepWinner],
+    [KeepWinner, CloseWinner, CloseWinner, MergeObjects, MergeObjects, DelayMerge],
+    [KeepWinner, KeepWinner, KeepWinner, KeepWinner, KeepWinner, KeepWinner],
+    [KeepWinner, DelayMerge, DelayMerge, DelayMerge, DelayMerge, DelayMerge],
   ];
   for (winner, row) in KINDS.into_iter().zip(expected) {
     for (fallback, decision) in KINDS.into_iter().zip(row) {
       assert_eq!(MergeDecision::decide(winner, fallback), decision, "{winner:?} with fallback {fallback:?}");
     }
   }
+}
+
+#[test]
+fn unresolved_winner_and_open_object_over_unresolved_delay_merge() {
+  for fallback in KINDS {
+    if fallback == ValueKind::Absent {
+      assert_eq!(MergeDecision::decide(ValueKind::Unresolved, fallback), MergeDecision::KeepWinner);
+    } else {
+      assert_eq!(MergeDecision::decide(ValueKind::Unresolved, fallback), MergeDecision::DelayMerge);
+      assert_eq!(MergeDecision::DelayMerge.result_kind(ValueKind::Unresolved, fallback), ValueKind::Unresolved);
+    }
+  }
+  assert_eq!(MergeDecision::decide(ValueKind::Object, ValueKind::Unresolved), MergeDecision::DelayMerge);
+  assert_eq!(MergeDecision::decide(ValueKind::ClosedObject, ValueKind::Unresolved), MergeDecision::KeepWinner);
 }
 
 #[test]

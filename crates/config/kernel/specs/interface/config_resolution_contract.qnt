@@ -2,14 +2,17 @@
 // spec-kind: interface
 //
 // Contract for lazy HOCON `${path}` and `${?path}` substitution resolution with
-// cycle detection and expansion budgets (#1013, Slice CFG-10).
+// cycle detection, merge stacks, and expansion budgets (#1013 CFG-10, #1014 CFG-11).
 //
 // Behavioral reference: Lightbend `config` v1.4.9 (Apache-2.0, #974 exception):
 // - `HOCON.md#substitutions`: required `${path}` fails when absent; optional
 //   `${?path}` removes its field when absent; cycles without optional links fail.
+// - `HOCON.md#duplicate-keys-and-object-merging`: merge stacks resolve in
+//   definition order with the winning (last-defined) layer evaluated first.
 // - `ConfigSubstitutionTest.scala`: `resolveMissingThrows`, `chainSubstitutions`,
 //   `throwOnCycles`, `throwOnOptionalReferenceToNonOptionalCycle`,
 //   `optionalLinkCyclesActLikeUndefined`.
+// - `ConfigTest.scala`: `mergeOverrideObjectAndSubstitution`, `mergeHidesCycles`.
 // - `docs/design/config-hocon-architecture.md` §5.3 and §5.6: bounded expansion
 //   budget and total resolved-or-error outcome (`noPartialSuccess`).
 //
@@ -22,6 +25,7 @@ module config_resolution {
   var rule: str
   var kind: str -> str
   var target: str -> str
+  var fbKind: str -> str
   var budgetLimit: int
   var phase: str
   var errKind: str
@@ -43,50 +47,89 @@ module config_resolution {
   pure def hasRequiredCycle(ks: str -> str, ts: str -> str): bool =
     inReqCycle("a", ks, ts) or inReqCycle("b", ks, ts) or inReqCycle("c", ks, ts)
 
-  // Follow any edge (req or opt) one hop.
-  pure def anyNext(k: str, ks: str -> str, ts: str -> str): str =
-    if (k.in(KEYS) and (ks.get(k) == "req" or ks.get(k) == "opt")) ts.get(k) else ""
+  pure def reqNextRev(k: str, ks: str -> str, ts: str -> str, fbs: str -> str): str =
+    if (k.in(KEYS) and fbs.get(k) != "lit" and ks.get(k) == "req") ts.get(k) else ""
 
-  // Outcome of resolving a single key `k` in a 3-key graph (no required cycles):
-  // returns "val", "absent", "unresolved", or "cycle".
-  pure def evalKey(k: str, ks: str -> str, ts: str -> str): str = {
-    if (not(k.in(KEYS)) or ks.get(k) == "absent") {
+  pure def inReqCycleRev(start: str, ks: str -> str, ts: str -> str, fbs: str -> str): bool = {
+    val n1 = reqNextRev(start, ks, ts, fbs)
+    val n2 = reqNextRev(n1, ks, ts, fbs)
+    val n3 = reqNextRev(n2, ks, ts, fbs)
+    n1 == start or n2 == start or n3 == start
+  }
+
+  pure def hasRequiredCycleRev(ks: str -> str, ts: str -> str, fbs: str -> str): bool =
+    inReqCycleRev("a", ks, ts, fbs) or inReqCycleRev("b", ks, ts, fbs) or inReqCycleRev("c", ks, ts, fbs)
+
+  pure def fallbackRes(k: str, fbs: str -> str): str =
+    if (fbs.get(k) == "lit") "fb" else "absent"
+
+  pure def omitOrUnres(opt: bool, k: str, fbs: str -> str): str =
+    if (opt) fallbackRes(k, fbs) else "unresolved"
+
+  // Outcome of resolving a single key `k` in a 3-key graph with optional literal fallbacks:
+  // returns "top", "fb", "absent", "unresolved", or "cycle".
+  pure def evalKey(k: str, ks: str -> str, ts: str -> str, fbs: str -> str, r: str): str = {
+    if (not(k.in(KEYS))) {
       "absent"
+    } else if (r == "reverseMergeOrder" and fbs.get(k) == "lit") {
+      "fb"
+    } else if (ks.get(k) == "absent") {
+      fallbackRes(k, fbs)
     } else if (ks.get(k) == "lit") {
-      "val"
+      "top"
     } else {
       val k1 = ts.get(k)
       val opt0 = ks.get(k) == "opt"
       if (k1 == k) {
-        if (opt0) "absent" else "cycle"
-      } else if (not(k1.in(KEYS)) or ks.get(k1) == "absent") {
-        if (opt0) "absent" else "unresolved"
+        if (opt0) fallbackRes(k, fbs) else "cycle"
+      } else if (not(k1.in(KEYS))) {
+        omitOrUnres(opt0, k, fbs)
+      } else if (r == "reverseMergeOrder" and fbs.get(k1) == "lit") {
+        "top"
       } else if (ks.get(k1) == "lit") {
-        "val"
+        "top"
+      } else if (ks.get(k1) == "absent") {
+        if (fbs.get(k1) == "lit") "top" else omitOrUnres(opt0, k, fbs)
       } else {
         val k2 = ts.get(k1)
         val opt1 = ks.get(k1) == "opt"
         if (k2 == k) {
-          if (opt0 or opt1) "absent" else "cycle"
+          if (opt1 and fbs.get(k1) == "lit") "top"
+          else if (opt0) fallbackRes(k, fbs)
+          else if (opt1) "unresolved"
+          else "cycle"
         } else if (k2 == k1) {
-          if (opt1) (if (opt0) "absent" else "unresolved") else "cycle"
-        } else if (not(k2.in(KEYS)) or ks.get(k2) == "absent") {
-          if (opt0 or opt1) (if (opt1 and not(opt0)) "unresolved" else "absent") else "unresolved"
+          if (opt1) (if (fbs.get(k1) == "lit") "top" else omitOrUnres(opt0, k, fbs)) else "cycle"
+        } else if (not(k2.in(KEYS))) {
+          if (opt1) (if (fbs.get(k1) == "lit") "top" else omitOrUnres(opt0, k, fbs)) else "unresolved"
+        } else if (r == "reverseMergeOrder" and fbs.get(k2) == "lit") {
+          "top"
         } else if (ks.get(k2) == "lit") {
-          "val"
+          "top"
+        } else if (ks.get(k2) == "absent") {
+          if (fbs.get(k2) == "lit") "top"
+          else if (opt1) (if (fbs.get(k1) == "lit") "top" else omitOrUnres(opt0, k, fbs))
+          else "unresolved"
         } else {
           val k3 = ts.get(k2)
           val opt2 = ks.get(k2) == "opt"
           if (k3 == k) {
-            if (opt0 or opt1 or opt2) "absent" else "cycle"
+            if (opt2 and fbs.get(k2) == "lit") "top"
+            else if (opt1 and fbs.get(k1) == "lit") "top"
+            else if (opt0) fallbackRes(k, fbs)
+            else if (opt1 or opt2) "unresolved"
+            else "cycle"
           } else if (k3 == k1) {
-            if (opt1 or opt2) (if (opt0) "absent" else "unresolved") else "cycle"
+            if (opt2 and fbs.get(k2) == "lit") "top"
+            else if (opt1 and fbs.get(k1) == "lit") "top"
+            else if (opt1 or opt2) omitOrUnres(opt0, k, fbs)
+            else "cycle"
           } else if (k3 == k2) {
-            if (opt2) (if (opt0) "absent" else "unresolved") else "cycle"
-          } else if (not(k3.in(KEYS)) or ks.get(k3) == "absent") {
-            if (opt2) (if (opt0) "absent" else "unresolved") else "unresolved"
-          } else if (ks.get(k3) == "lit") {
-            "val"
+            if (opt2) (if (fbs.get(k2) == "lit") "top" else if (opt1 and fbs.get(k1) == "lit") "top" else if (opt1) omitOrUnres(opt0, k, fbs) else "unresolved") else "cycle"
+          } else if (not(k3.in(KEYS))) {
+            if (opt2) (if (fbs.get(k2) == "lit") "top" else if (opt1 and fbs.get(k1) == "lit") "top" else if (opt1) omitOrUnres(opt0, k, fbs) else "unresolved") else "unresolved"
+          } else if (ks.get(k3) == "lit" or fbs.get(k3) == "lit") {
+            "top"
           } else {
             "absent"
           }
@@ -123,6 +166,7 @@ module config_resolution {
     rule' = r,
     kind' = Map("a" -> "absent", "b" -> "absent", "c" -> "absent"),
     target' = Map("a" -> "", "b" -> "", "c" -> ""),
+    fbKind' = Map("a" -> "absent", "b" -> "absent", "c" -> "absent"),
     budgetLimit' = 4,
     phase' = "edit",
     errKind' = "none",
@@ -135,12 +179,15 @@ module config_resolution {
   action initSkipCycleCheck = initWith("skipCycleCheck")
   // Mutant 2: fails resolution on missing optional substitutions instead of omitting them.
   action initOptionalMissingFails = initWith("optionalMissingFails")
+  // Mutant 3: evaluates fallback layer before top layer in merge stacks.
+  action initReverseMergeOrder = initWith("reverseMergeOrder")
 
   action setLit(k: str): bool = all {
     phase == "edit",
     k.in(KEYS),
     kind' = kind.set(k, "lit"),
     target' = target.set(k, ""),
+    fbKind' = fbKind,
     rule' = rule,
     budgetLimit' = budgetLimit,
     phase' = phase,
@@ -155,6 +202,7 @@ module config_resolution {
     t.in(TARGETS),
     kind' = kind.set(k, "req"),
     target' = target.set(k, t),
+    fbKind' = fbKind,
     rule' = rule,
     budgetLimit' = budgetLimit,
     phase' = phase,
@@ -169,6 +217,21 @@ module config_resolution {
     t.in(TARGETS),
     kind' = kind.set(k, "opt"),
     target' = target.set(k, t),
+    fbKind' = fbKind,
+    rule' = rule,
+    budgetLimit' = budgetLimit,
+    phase' = phase,
+    errKind' = errKind,
+    resolvedKeys' = resolvedKeys,
+    stepsUsed' = stepsUsed,
+  }
+
+  action setFallbackLit(k: str): bool = all {
+    phase == "edit",
+    k.in(KEYS),
+    fbKind' = fbKind.set(k, "lit"),
+    kind' = kind,
+    target' = target,
     rule' = rule,
     budgetLimit' = budgetLimit,
     phase' = phase,
@@ -184,6 +247,7 @@ module config_resolution {
     rule' = rule,
     kind' = kind,
     target' = target,
+    fbKind' = fbKind,
     phase' = phase,
     errKind' = errKind,
     resolvedKeys' = resolvedKeys,
@@ -191,16 +255,18 @@ module config_resolution {
   }
 
   action runResolve: bool = {
-    val ra = evalKey("a", kind, target)
-    val rb = evalKey("b", kind, target)
-    val rc = evalKey("c", kind, target)
+    val ra = evalKey("a", kind, target, fbKind, rule)
+    val rb = evalKey("b", kind, target, fbKind, rule)
+    val rc = evalKey("c", kind, target, fbKind, rule)
     val cost = totalCost(kind, target)
-    val hasCyc = hasRequiredCycle(kind, target)
+    val hasCyc =
+      if (rule == "reverseMergeOrder") hasRequiredCycleRev(kind, target, fbKind)
+      else hasRequiredCycle(kind, target)
     val hasUnres = ra == "unresolved" or rb == "unresolved" or rc == "unresolved"
     val hasOptMissing =
-      (kind.get("a") == "opt" and ra == "absent")
-        or (kind.get("b") == "opt" and rb == "absent")
-        or (kind.get("c") == "opt" and rc == "absent")
+      (kind.get("a") == "opt" and (ra == "absent" or ra == "fb"))
+        or (kind.get("b") == "opt" and (rb == "absent" or rb == "fb"))
+        or (kind.get("c") == "opt" and (rc == "absent" or rc == "fb"))
     val overBudget = cost > budgetLimit
     val nextErr =
       if (hasCyc) {
@@ -219,6 +285,7 @@ module config_resolution {
       rule' = rule,
       kind' = kind,
       target' = target,
+      fbKind' = fbKind,
       budgetLimit' = budgetLimit,
       stepsUsed' = if (overBudget) budgetLimit else cost,
       phase' = if (nextErr == "none") "resolved" else "error",
@@ -232,6 +299,7 @@ module config_resolution {
     rule' = rule,
     kind' = kind,
     target' = target,
+    fbKind' = fbKind,
     budgetLimit' = budgetLimit,
     phase' = phase,
     errKind' = errKind,
@@ -248,6 +316,8 @@ module config_resolution {
     nondet k = oneOf(KEYS)
     nondet t = oneOf(TARGETS)
     setOpt(k, t),
+    nondet k = oneOf(KEYS)
+    setFallbackLit(k),
     nondet limit = oneOf(Set(1, 2, 4))
     setBudget(limit),
     runResolve,
@@ -255,7 +325,9 @@ module config_resolution {
   }
 
   val noPartialSuccess: bool =
-    (phase == "resolved" implies (errKind == "none" and KEYS.forall(k => resolvedKeys.get(k) == "val" or resolvedKeys.get(k) == "absent")))
+    (phase == "resolved" implies (errKind == "none" and KEYS.forall(k =>
+      resolvedKeys.get(k) == "top" or resolvedKeys.get(k) == "fb" or resolvedKeys.get(k) == "absent"
+    )))
       and (phase == "error" implies (errKind != "none" and KEYS.forall(k => resolvedKeys.get(k) == "absent")))
 
   val cycleIffGraphCycle: bool =
@@ -264,19 +336,27 @@ module config_resolution {
 
   val optionalMissingRemoves: bool =
     (phase == "resolved" implies KEYS.forall(k =>
-      (kind.get(k) == "opt" and evalKey(k, kind, target) == "absent") implies resolvedKeys.get(k) == "absent"
+      (kind.get(k) == "opt" and evalKey(k, kind, target, fbKind, "hocon") == "absent") implies resolvedKeys.get(k) == "absent"
     ))
       and ((phase == "error" and errKind == "unresolved") implies (
-        evalKey("a", kind, target) == "unresolved"
-          or evalKey("b", kind, target) == "unresolved"
-          or evalKey("c", kind, target) == "unresolved"
+        evalKey("a", kind, target, fbKind, "hocon") == "unresolved"
+          or evalKey("b", kind, target, fbKind, "hocon") == "unresolved"
+          or evalKey("c", kind, target, fbKind, "hocon") == "unresolved"
       ))
+
+  val mergeStackOrder: bool =
+    phase == "resolved" implies KEYS.forall(k =>
+      (kind.get(k) == "lit" implies resolvedKeys.get(k) == "top")
+        and ((kind.get(k) == "absent" and fbKind.get(k) == "lit") implies resolvedKeys.get(k) == "fb")
+        and ((kind.get(k) == "opt" and fbKind.get(k) == "lit" and evalKey(k, kind, target, fbKind, "hocon") == "fb")
+          implies resolvedKeys.get(k) == "fb")
+    )
 
   val budgetBound: bool =
     stepsUsed >= 0 and stepsUsed <= budgetLimit
 
   val invariant: bool =
-    noPartialSuccess and cycleIffGraphCycle and optionalMissingRemoves and budgetBound
+    noPartialSuccess and cycleIffGraphCycle and optionalMissingRemoves and mergeStackOrder and budgetBound
 
   run resolvedChainTest =
     init
@@ -284,14 +364,23 @@ module config_resolution {
       .then(setReq("b", "c"))
       .then(setReq("a", "b"))
       .then(runResolve)
-      .expect(phase == "resolved" and resolvedKeys.get("a") == "val" and resolvedKeys.get("b") == "val" and resolvedKeys.get("c") == "val")
+      .expect(phase == "resolved" and resolvedKeys.get("a") == "top" and resolvedKeys.get("b") == "top" and resolvedKeys.get("c") == "top")
 
   run optionalMissingRemovesTest =
     init
       .then(setOpt("a", "m"))
       .then(setLit("b"))
       .then(runResolve)
-      .expect(phase == "resolved" and resolvedKeys.get("a") == "absent" and resolvedKeys.get("b") == "val")
+      .expect(phase == "resolved" and resolvedKeys.get("a") == "absent" and resolvedKeys.get("b") == "top")
+
+  run mergeStackOrderTest =
+    init
+      .then(setFallbackLit("a"))
+      .then(setLit("a"))
+      .then(setFallbackLit("b"))
+      .then(setOpt("b", "m"))
+      .then(runResolve)
+      .expect(phase == "resolved" and resolvedKeys.get("a") == "top" and resolvedKeys.get("b") == "fb")
 
   run requiredCycleDetectedTest =
     init

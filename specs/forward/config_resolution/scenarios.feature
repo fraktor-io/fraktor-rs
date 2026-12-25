@@ -26,3 +26,9 @@ Feature: HOCON substitution cycle detection, lookup verdicts, and expansion budg
     Given a parsed HOCON Config containing required substitutions, optional substitutions, cycles, or independent values
     When Config::resolve or typed getters are invoked
     Then required missing substitutions fail naming the path, optional missing substitutions remove their field or array element, required cycles fail with their chain, expansion budgets hold, and unrelated values remain readable before resolution
+
+  @SCN-CRES-005 @EARS-CRES-006 @EARS-CRES-007 @status:forward-draft
+  Scenario: Resolve substitutions inside merge stacks and concatenations in definition order
+    Given a parsed HOCON Config with delayed merge stacks and string, list, or object concatenations containing required or optional substitutions
+    When Config::resolve or partial getters are invoked
+    Then merge stacks resolve in definition order with winning layers first, concatenations preserve whitespace and optional-missing rules, and known non-object fields remain readable before resolution

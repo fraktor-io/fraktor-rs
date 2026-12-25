@@ -38,3 +38,9 @@ requirements:
     text: While a Config is unresolved, getters shall return values whose paths involve no substitution and shall fail with NotResolved when touching an unresolved substitution.
     status: forward-draft
     sources: [PublicApiTest.scala::canUseSomeValuesWithoutResolving@v1.4.9]
+  - id: EARS-CRES-007
+    parent: SRS-CRES-006
+    pattern: event_driven
+    text: When a merge stack or concatenation contains substitutions, the resolver shall evaluate the layers in definition order with the winning layer first and preserve optional-missing behavior.
+    status: forward-draft
+    sources: [HOCON.md#duplicate-keys-and-object-merging@v1.4.9, HOCON.md#value-concatenation@v1.4.9, ConfigTest.scala::test09DelayedMerge@v1.4.9]

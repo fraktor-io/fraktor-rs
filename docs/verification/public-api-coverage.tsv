@@ -8229,6 +8229,7 @@ pub fraktor_config_domain::literal::NumberShape::Integer(usize)	config-literal-d
 pub fraktor_config_domain::literal::NumberShape::Invalid	config-literal-domain
 pub fraktor_config_domain::literal::NumberShape::NoNumber	config-literal-domain
 pub fraktor_config_domain::merge::MergeDecision::CloseWinner	config-merge-domain
+pub fraktor_config_domain::merge::MergeDecision::DelayMerge	config-merge-domain
 pub fraktor_config_domain::merge::MergeDecision::KeepAbsent	config-merge-domain
 pub fraktor_config_domain::merge::MergeDecision::KeepWinner	config-merge-domain
 pub fraktor_config_domain::merge::MergeDecision::MergeObjects	config-merge-domain
@@ -8238,6 +8239,7 @@ pub fraktor_config_domain::merge::ValueKind::ClosedObject	config-merge-domain
 pub fraktor_config_domain::merge::ValueKind::List	config-merge-domain
 pub fraktor_config_domain::merge::ValueKind::Object	config-merge-domain
 pub fraktor_config_domain::merge::ValueKind::Scalar	config-merge-domain
+pub fraktor_config_domain::merge::ValueKind::Unresolved	config-merge-domain
 pub fraktor_config_domain::resolve::ExpansionError::BytesExceeded	config-resolve-domain
 pub fraktor_config_domain::resolve::ExpansionError::Exhausted	config-resolve-domain
 pub fraktor_config_domain::resolve::ExpansionError::StepsExceeded	config-resolve-domain

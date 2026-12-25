@@ -1,10 +1,10 @@
 -- SPDX-License-Identifier: Apache-2.0
 import ConfigMerge.Funs
 
-/-! Formal proofs for `fraktor-config-domain::merge` (`ValueKind`, `MergeDecision`, #1011).
+/-! Formal proofs for `fraktor-config-domain::merge` (`ValueKind`, `MergeDecision`, #1011, #1014).
 
-Covers the 7 resolved-value theorems of `ConfigMerge` per `docs/design/config-forward-specs.md`
-(`unresolved_winner_delays` lands in CFG-11 when unresolved merge stacks are introduced). -/
+Covers all 8 theorems of `ConfigMerge` per `docs/design/config-forward-specs.md`, including
+`unresolved_winner_delays` for delayed merge stacks (#1014). -/
 
 open Aeneas Aeneas.Std Result
 
@@ -28,6 +28,13 @@ theorem non_object_hides_fallback (winner fallback : ValueKind) :
     (winner = .Scalar ∨ winner = .List) →
       MergeDecision.decide winner fallback = ok .KeepWinner := by
   cases winner <;> cases fallback <;> simp [MergeDecision.decide]
+
+/-- An unresolved receiver with any present fallback delays the merge, and an open object over
+    an unresolved fallback also delays the merge. -/
+theorem unresolved_winner_delays (fallback : ValueKind) :
+    (fallback ≠ .Absent → MergeDecision.decide .Unresolved fallback = ok .DelayMerge) ∧
+    MergeDecision.decide .Object .Unresolved = ok .DelayMerge := by
+  cases fallback <;> simp [MergeDecision.decide]
 
 /-- An absent receiver takes any present fallback and stays absent when the fallback is also
     absent. -/

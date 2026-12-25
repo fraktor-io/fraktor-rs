@@ -11,7 +11,8 @@
   "role": "positive",
   "negative_controls": [
     "config-resolution-skip-cycle-check",
-    "config-resolution-optional-missing-fails"
+    "config-resolution-optional-missing-fails",
+    "config-resolution-reverse-merge-order"
   ],
   "test": "config_resolution_mbt_test::config_resolution_matches_quint_spec"
 }

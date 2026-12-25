@@ -111,24 +111,16 @@ impl ConfigValue {
   /// fallback, and an object that hides a non-object fallback ignores any subsequent fallbacks.
   /// A merge whose outcome depends on an unresolved side is kept for resolution.
   pub fn with_fallback(&self, fallback: &Self) -> Self {
-    if self.delays_merge_with(fallback) {
-      return delay_merge(self.clone(), fallback.clone());
-    }
     match MergeDecision::decide(self.value_kind(), fallback.value_kind()) {
       | MergeDecision::MergeObjects => match (self, fallback) {
         | (Self::Object(winner), Self::Object(fb)) => Self::Object(winner.with_fallback(fb)),
         | _ => self.clone(),
       },
+      | MergeDecision::DelayMerge => delay_merge(self.clone(), fallback.clone()),
       | MergeDecision::CloseWinner => self.with_ignores_fallbacks(),
       | MergeDecision::KeepWinner | MergeDecision::KeepAbsent => self.clone(),
       | MergeDecision::TakeFallback => fallback.clone(),
     }
-  }
-
-  /// Returns `true` when merging with `fallback` must wait until one of the two is resolved.
-  pub(crate) fn delays_merge_with(&self, fallback: &Self) -> bool {
-    matches!(self, Self::Unresolved(_))
-      || (self.value_kind() == ValueKind::Object && matches!(fallback, Self::Unresolved(_)))
   }
 
   pub(crate) fn value_kind(&self) -> ValueKind {
@@ -138,10 +130,10 @@ impl ConfigValue {
       | Self::Int(_, _)
       | Self::BigInt(_, _)
       | Self::Double(_, _)
-      | Self::String(_, _)
-      | Self::Unresolved(_) => ValueKind::Scalar,
+      | Self::String(_, _) => ValueKind::Scalar,
       | Self::List(_, _) => ValueKind::List,
       | Self::Object(obj) => obj.value_kind(),
+      | Self::Unresolved(_) => ValueKind::Unresolved,
     }
   }
 

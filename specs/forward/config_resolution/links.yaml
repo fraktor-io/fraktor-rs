@@ -8,7 +8,7 @@ upstream:
 quint:
   specs:
     - spec: crates/config/kernel/specs/interface/config_resolution_contract.qnt
-      model_internal: [init, initWith, initSkipCycleCheck, initOptionalMissingFails, step, setLit, setReq, setOpt, setBudget, runResolve, idle]
+      model_internal: [init, initWith, initSkipCycleCheck, initOptionalMissingFails, initReverseMergeOrder, step, setLit, setReq, setOpt, setFallbackLit, setBudget, runResolve, idle]
 scenarios:
   SCN-CRES-001:
     quint_runs: [optionalMissingRemovesTest]
@@ -37,6 +37,14 @@ scenarios:
     mbt_replays: [mbt-replays/config-resolution.json]
     rust_tests: [crates/config/kernel/tests/config_resolve_test.rs::resolve_scalars_paths_objects_chains_and_forward_references, crates/config/kernel/tests/config_resolve_test.rs::unresolved_value_equality_not_resolved_error_and_partial_reads]
     upstream_sources: [HOCON.md#substitutions@v1.4.9, PublicApiTest.scala::canUseSomeValuesWithoutResolving@v1.4.9]
+  SCN-CRES-005:
+    quint_runs: [mergeStackOrderTest]
+    quint_invariants: [mergeStackOrder]
+    mbt_replays: [mbt-replays/config-resolution.json]
+    rust_tests: [crates/config/kernel/tests/config_merge_stack_test.rs::string_concatenation_with_substitutions_and_type_errors, crates/config/kernel/tests/config_merge_stack_test.rs::list_and_object_concatenations_including_nested_delayed_merges, crates/config/kernel/tests/config_merge_stack_test.rs::optional_substitutions_inside_concatenations, crates/config/kernel/tests/config_merge_stack_test.rs::object_and_list_substitution_concatenation_whitespace_rules, crates/config/kernel/tests/config_merge_stack_test.rs::avoid_delayed_merge_object_resolve_problems_1_through_6, crates/config/kernel/tests/config_merge_stack_test.rs::delayed_merge_partial_reads_and_embrace_resolution, crates/config/kernel/tests/config_merge_stack_test.rs::merge_stacks_with_substitutions_and_cycle_visibility, crates/config/kernel/tests/config_merge_stack_test.rs::multi_layer_substitution_stacks_unresolved_arrays_and_delayed_merge]
+    lean_theorems: [fraktor_config_domain.unresolved_winner_delays]
+    fuzz_targets: [config_resolve]
+    upstream_sources: [HOCON.md#duplicate-keys-and-object-merging@v1.4.9, HOCON.md#value-concatenation@v1.4.9, ConfigTest.scala::test09DelayedMerge@v1.4.9]
 negative_control_runs:
   - run: initSkipCycleCheck
     breaks: [cycleIffGraphCycle]
@@ -44,3 +52,6 @@ negative_control_runs:
   - run: initOptionalMissingFails
     breaks: [optionalMissingRemoves]
     ears: [EARS-CRES-002]
+  - run: initReverseMergeOrder
+    breaks: [mergeStackOrder]
+    ears: [EARS-CRES-007]
