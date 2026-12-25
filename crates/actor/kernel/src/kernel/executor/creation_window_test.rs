@@ -623,8 +623,7 @@ fn a_parent_that_stops_takes_a_child_with_it_that_has_not_started_yet() {
 /// A routee that a refused pool leaves behind goes on
 /// (`routing/RoutedActorCell.scala:114-130`), and `/user` waits neither for it nor for
 /// what it creates. The routee may be left at any moment while it creates a
-/// child, also between the choice of the child's branch and its place in the
-/// routee (#2651).
+/// child (#2651).
 #[test]
 fn a_system_ends_when_an_actor_is_left_behind_while_it_creates_a_child() {
   type Create = fn(&Executor, &ActorRef);
@@ -649,7 +648,7 @@ fn ends_after_leaving_the_creator(create: fn(&Executor, &ActorRef), moment: usiz
   let executor = pooled_executor("LeftCreator", &Arc::new(ChannelBoundary::new()), &pool, locks);
   let parent = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap();
   while pool.run_next() {}
-  let (system, left, mut moments_before) = (Arc::downgrade(&executor), parent.clone(), moment);
+  let (left, mut moments_before) = (parent.clone(), moment);
   *rival.lock().unwrap() = Some(Box::new(move || {
     if !left.children_hub().is_some_and(|hub| hub.has_child_name("late")) {
       return false;
@@ -658,8 +657,7 @@ fn ends_after_leaving_the_creator(create: fn(&Executor, &ActorRef), moment: usiz
       moments_before -= 1;
       return false;
     }
-    let system = system.upgrade().expect("the creator runs its system");
-    system.leave_running_without_parent(&left);
+    SharedTables::leave_running_without_parent(&left);
     true
   }));
 
