@@ -7,8 +7,11 @@
 //! thread makes the change and then looks for a sleeper. One of them must see
 //! what the other did, or the caller sleeps on a signal that nobody raises.
 //! No lock that both take guards the changes here, so only the one order of
-//! all `SeqCst` accesses and fences gives that. A drive of the end, and the
-//! context whose work it finds and leaves the end to, meet in the same way.
+//! all `SeqCst` accesses and fences gives that. Whoever tells the system to end
+//! and then counts the live work, and a context that gives its place in that
+//! count back and then asks for the end, meet in the same way. The kernel
+//! leaves no work of the end to such a context any more (#2446), but it keeps
+//! the four accesses in the one order (`hand-over-order` of tools/syn-check).
 //!
 //! The count of the live work, the flags beside it and the place where the
 //! callers sleep are the kernel's own, and loom sees their atomics
@@ -143,22 +146,25 @@ pub fn the_end_closes_without_a_completion_beside_the_last_work() {
   assert!(!system.reservations.try_acquire(), "no work comes after the end");
 }
 
-/// A run is over and gives its place in the count back. Then it settles, if
-/// the attention asks for that.
-pub fn a_run_ends_beside_a_drive() {
-  a_place_is_given_back_beside_a_drive(|system| system.attention.needs_settle());
+/// A run is over and gives its place in the count back. Then it asks whether
+/// the system has been told to end.
+pub fn a_run_ends_beside_the_request_to_end() {
+  a_place_is_given_back_beside_the_request_to_end(|system| system.attention.is_end_raised());
 }
 
 /// A sender that has lost the bit of a mailbox gives its place in the count
-/// back, and then looks for an end that is left alone.
-pub fn a_sender_gives_its_place_back_beside_a_drive() {
-  a_place_is_given_back_beside_a_drive(|system| system.reservations.end_is_left_alone());
+/// back. Then it asks whether no work is left in a system that has been told
+/// to end.
+pub fn a_sender_gives_its_place_back_beside_the_request_to_end() {
+  a_place_is_given_back_beside_the_request_to_end(|system| {
+    system.reservations.live() == 0 && system.attention.is_end_raised()
+  });
 }
 
 /// A context gives its place in the count back, and then looks with `finds`
-/// for the end. A drive of the end begins meanwhile, and leaves the end to
-/// whoever it finds in the count.
-fn a_place_is_given_back_beside_a_drive(finds: fn(&System) -> bool) {
+/// for the end. Another one tells the system to end meanwhile, and then counts
+/// the live work. One of them must see what the other did.
+fn a_place_is_given_back_beside_the_request_to_end(finds: fn(&System) -> bool) {
   let system = System::with_work(1);
   let context = {
     let system = system.clone();
@@ -169,10 +175,10 @@ fn a_place_is_given_back_beside_a_drive(finds: fn(&System) -> bool) {
   };
 
   system.attention.raise_end();
-  let leaves = system.reservations.live() > 0;
+  let counted = system.reservations.live() > 0;
 
   let found = context.join().expect("the context");
-  assert!(!leaves || found, "the drive leaves the end to a context that does not find it");
+  assert!(!counted || found, "the end counts a context that does not find the end");
 }
 
 /// What the threads of a model share of a system.
@@ -192,7 +198,7 @@ impl System {
     }
     assert_eq!(reservations.live(), pieces);
     assert!(!attention.has_sleepers());
-    assert!(!attention.needs_settle(), "nobody has asked for the end");
+    assert!(!attention.is_end_raised(), "nobody has asked for the end");
     Self { reservations, attention }
   }
 

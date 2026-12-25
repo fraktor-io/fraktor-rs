@@ -34,9 +34,13 @@ const THE_END_CLOSES_WITHOUT_A_COMPLETION_BESIDE_THE_LAST_WORK: Model = (
   Some(4),
   end_waits::the_end_closes_without_a_completion_beside_the_last_work,
 );
-const A_RUN_ENDS_BESIDE_A_DRIVE: Model = ("a_run_ends_beside_a_drive", None, end_waits::a_run_ends_beside_a_drive);
-const A_SENDER_GIVES_ITS_PLACE_BACK_BESIDE_A_DRIVE: Model =
-  ("a_sender_gives_its_place_back_beside_a_drive", None, end_waits::a_sender_gives_its_place_back_beside_a_drive);
+const A_RUN_ENDS_BESIDE_THE_REQUEST_TO_END: Model =
+  ("a_run_ends_beside_the_request_to_end", None, end_waits::a_run_ends_beside_the_request_to_end);
+const A_SENDER_GIVES_ITS_PLACE_BACK_BESIDE_THE_REQUEST_TO_END: Model = (
+  "a_sender_gives_its_place_back_beside_the_request_to_end",
+  None,
+  end_waits::a_sender_gives_its_place_back_beside_the_request_to_end,
+);
 
 /// Returns the message of the failure that loom finds in `model` without the
 /// orders that `left_out` names.
@@ -78,18 +82,18 @@ fn loom_finds_the_caller_that_nobody_wakes_without_the_fences() {
 }
 
 #[test]
-fn whoever_gives_its_place_back_finds_the_end_that_a_drive_leaves_to_it() {
-  for model in [A_RUN_ENDS_BESIDE_A_DRIVE, A_SENDER_GIVES_ITS_PLACE_BACK_BESIDE_A_DRIVE] {
+fn whoever_gives_its_place_back_finds_the_end_that_has_counted_it() {
+  for model in [A_RUN_ENDS_BESIDE_THE_REQUEST_TO_END, A_SENDER_GIVES_ITS_PLACE_BACK_BESIDE_THE_REQUEST_TO_END] {
     assert_eq!(failure_of(model, LeftOut::Nothing), None, "{}", model.0);
   }
 }
 
 #[test]
-fn loom_finds_the_end_that_is_left_to_nobody_without_one_order_of_all_seq_cst_accesses() {
-  for model in [A_RUN_ENDS_BESIDE_A_DRIVE, A_SENDER_GIVES_ITS_PLACE_BACK_BESIDE_A_DRIVE] {
+fn loom_finds_the_context_that_misses_the_end_without_one_order_of_all_seq_cst_accesses() {
+  for model in [A_RUN_ENDS_BESIDE_THE_REQUEST_TO_END, A_SENDER_GIVES_ITS_PLACE_BACK_BESIDE_THE_REQUEST_TO_END] {
     let failure = failure_of(model, LeftOut::TotalOrder);
 
     let message = failure.expect("loom finds the order in which neither side sees the other");
-    assert!(message.contains("the drive leaves the end to a context that does not find it"), "{}: {message}", model.0);
+    assert!(message.contains("the end counts a context that does not find the end"), "{}: {message}", model.0);
   }
 }
