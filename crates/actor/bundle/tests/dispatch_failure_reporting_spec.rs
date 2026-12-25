@@ -1139,3 +1139,121 @@ fn issue2652_attached_pool_router_with_rejected_head_does_not_route_held_or_late
     "no held or later message may reach a routee of an attached router whose head was rejected"
   );
 }
+
+// #2651: when a pool router started via `context.actor_of` has its head
+// rejected while its routees run on another dispatcher:
+// 1. `RoutedActorCell.start` has already started the routees before
+//    `super.start()` throws (`RoutedActorCell.scala:114-130`), and nothing
+//    stops them, so they keep running without a registered parent.
+// 2. `RepointableActorRef.initialize` sent `Supervise` to the parent before
+//    `point` (`RepointableActorRef.scala:100-101`); because the router name
+//    was freed, the parent publishes `Error` `"received Supervise from
+//    unregistered child ..., this will not end well"`
+//    (`ActorCell.scala:712-727`).
+#[test]
+fn issue2651_refused_pool_router_keeps_routees_running_and_parent_publishes_unregistered_child_error() {
+  struct RouteeProbe {
+    started: Arc<AtomicUsize>,
+    stopped: Arc<AtomicUsize>,
+    self_refs: Arc<Mutex<Vec<ActorRef>>>,
+    received: Arc<AtomicUsize>,
+  }
+  impl Actor for RouteeProbe {
+    fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+      self.started.fetch_add(1, Ordering::SeqCst);
+      self.self_refs.lock().unwrap().push(context.self_ref());
+      Ok(())
+    }
+    fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      self.received.fetch_add(1, Ordering::SeqCst);
+      Ok(())
+    }
+    fn post_stop(&mut self) -> Result<(), ActorError> {
+      self.stopped.fetch_add(1, Ordering::SeqCst);
+      Ok(())
+    }
+  }
+
+  struct PoolParent {
+    started: Arc<AtomicUsize>,
+    stopped: Arc<AtomicUsize>,
+    self_refs: Arc<Mutex<Vec<ActorRef>>>,
+    received: Arc<AtomicUsize>,
+    done: Arc<AtomicBool>,
+  }
+  impl Actor for PoolParent {
+    fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      let (started, stopped, self_refs, received) =
+        (Arc::clone(&self.started), Arc::clone(&self.stopped), Arc::clone(&self.self_refs), Arc::clone(&self.received));
+      let router_props = Props::new(move || RouteeProbe {
+        started: Arc::clone(&started),
+        stopped: Arc::clone(&stopped),
+        self_refs: Arc::clone(&self_refs),
+        received: Arc::clone(&received),
+      })
+      .with_dispatcher(DEFAULT_DISPATCHER_ID)
+      .with_router(RouterConfig::new(PoolKind::RoundRobin, 1).with_router_dispatcher(REJECTING_DISPATCHER));
+      let result = context.actor_of(router_props, "refused-pool");
+      assert!(matches!(result, Err(ActorCreationError::Configuration(_))));
+      assert!(context.child("refused-pool").is_none());
+      self.done.store(true, Ordering::SeqCst);
+      Ok(())
+    }
+  }
+
+  let rejecting = Rejecting::default();
+  rejecting.set(true);
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
+    .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
+  let mut system = pooled_system(dispatchers, Directive::Restart);
+
+  let all_errors: Arc<Mutex<Vec<(String, String)>>> = Arc::new(Mutex::new(Vec::new()));
+  let err_sink = Arc::clone(&all_errors);
+  let subscriber = system.function_ref("issue2651-error-sub", move |_, message: Message| {
+    if let Some(error) = message.downcast_ref::<Error>() {
+      err_sink.lock().unwrap().push((error.log_source().to_owned(), error.message().unwrap_or_default().to_owned()));
+    }
+  });
+  subscribe(&system.event_stream(), &subscriber);
+
+  let started = Arc::new(AtomicUsize::new(0));
+  let stopped = Arc::new(AtomicUsize::new(0));
+  let self_refs = Arc::new(Mutex::new(Vec::new()));
+  let received = Arc::new(AtomicUsize::new(0));
+  let done = Arc::new(AtomicBool::new(false));
+  let parent = system.actor_of(Props::new({
+    let (started, stopped, self_refs, received, done) =
+      (Arc::clone(&started), Arc::clone(&stopped), Arc::clone(&self_refs), Arc::clone(&received), Arc::clone(&done));
+    move || PoolParent {
+      started: Arc::clone(&started),
+      stopped: Arc::clone(&stopped),
+      self_refs: Arc::clone(&self_refs),
+      received: Arc::clone(&received),
+      done: Arc::clone(&done),
+    }
+  }));
+
+  parent.tell("spawn", system.dead_letters());
+  assert!(wait_until(|| done.load(Ordering::SeqCst)), "parent must finish spawn attempt");
+  let expected_prefix = "received Supervise from unregistered child ";
+  let expected_suffix = ", this will not end well";
+  let parent_source = parent.path().to_string();
+  assert!(
+    wait_until(|| {
+      all_errors
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|(src, msg)| src == &parent_source && msg.starts_with(expected_prefix) && msg.ends_with(expected_suffix))
+    }),
+    "parent must publish Error for unregistered child Supervise: {:?}",
+    all_errors.lock().unwrap()
+  );
+  assert!(wait_until(|| started.load(Ordering::SeqCst) == 1), "routee must have started before super.start() failed");
+  let routee = self_refs.lock().unwrap().first().cloned().expect("routee ref");
+  routee.tell("ping", system.dead_letters());
+  assert!(wait_until(|| received.load(Ordering::SeqCst) == 1), "routee must keep running without a registered parent");
+  assert_eq!(stopped.load(Ordering::SeqCst), 0, "nothing stops the routee of a refused router");
+  rejecting.set(false);
+}

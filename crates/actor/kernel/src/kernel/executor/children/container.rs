@@ -246,6 +246,19 @@ impl ChildrenState {
     false
   }
 
+  /// Promotes a reserved child or confirms an already-visible child with the
+  /// same identity (`ActorCell.scala:714`, `Children.scala:169-179`). Returns
+  /// `false` when `child` is unregistered or replaced by another UID (#2651).
+  pub(super) fn init_or_has_child(&mut self, child: &ActorRef) -> bool {
+    if self.init_child(child) {
+      return true;
+    }
+    matches!(
+      self.by_name.get(child.path().name()),
+      Some(ChildStats::Child(record)) if record.child.key() == child.key()
+    )
+  }
+
   /// Inserts a visible child directly without a prior reservation (used only
   /// for built-in system startup actors).
   pub(super) fn insert_direct(&mut self, record: ChildRecord) -> Option<ChildStats> {

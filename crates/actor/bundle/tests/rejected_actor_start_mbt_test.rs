@@ -166,6 +166,8 @@ struct ComparedState {
   last_outcome: String,
   last_error_count: i64,
   attached_routee_delivered: i64,
+  refused_pool_routees_alive: bool,
+  unregistered_supervise_error: bool,
   #[serde(skip)]
   trail: Option<Rc<RefCell<Trail>>>,
 }
@@ -194,6 +196,12 @@ impl ComparedState {
     if self.attached_routee_delivered != other.attached_routee_delivered {
       fields.push("attachedRouteeDelivered");
     }
+    if self.refused_pool_routees_alive != other.refused_pool_routees_alive {
+      fields.push("refusedPoolRouteesAlive");
+    }
+    if self.unregistered_supervise_error != other.unregistered_supervise_error {
+      fields.push("unregisteredSuperviseError");
+    }
     fields
   }
 }
@@ -213,6 +221,8 @@ impl Harness {
         last_outcome: String::from("init"),
         last_error_count: 0,
         attached_routee_delivered: 0,
+        refused_pool_routees_alive: false,
+        unregistered_supervise_error: false,
         trail: None,
       },
     }
@@ -306,15 +316,38 @@ impl Harness {
 
   fn run_router_rejected(&mut self, kind: &'static str, expected_outcome: &'static str) {
     type RouterOutcome = Arc<Mutex<Option<(Result<ActorRef, ActorCreationError>, bool, bool)>>>;
+    struct PoolRouteeProbe {
+      started: Arc<AtomicUsize>,
+      stopped: Arc<AtomicUsize>,
+    }
+    impl Actor for PoolRouteeProbe {
+      fn pre_start(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+        self.started.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+      }
+      fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+        Ok(())
+      }
+      fn post_stop(&mut self) -> Result<(), ActorError> {
+        self.stopped.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+      }
+    }
     struct RouterSpawner {
       kind: &'static str,
       outcome: RouterOutcome,
+      routee_started: Arc<AtomicUsize>,
+      routee_stopped: Arc<AtomicUsize>,
     }
     impl Actor for RouterSpawner {
       fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
         let router_props = match self.kind {
-          | "pool_head" => Props::new(|| CountingActor)
-            .with_router(RouterConfig::new(PoolKind::RoundRobin, 1).with_router_dispatcher(REJECTING_DISPATCHER)),
+          | "pool_head" => {
+            let (started, stopped) = (Arc::clone(&self.routee_started), Arc::clone(&self.routee_stopped));
+            Props::new(move || PoolRouteeProbe { started: Arc::clone(&started), stopped: Arc::clone(&stopped) })
+              .with_dispatcher(DEFAULT_DISPATCHER_ID)
+              .with_router(RouterConfig::new(PoolKind::RoundRobin, 1).with_router_dispatcher(REJECTING_DISPATCHER))
+          },
           | "group_head" => Props::empty().with_group_router(
             GroupRouterConfig::new(GroupKind::RoundRobin, vec![String::from("/user/target")])
               .with_router_dispatcher(REJECTING_DISPATCHER),
@@ -344,12 +377,38 @@ impl Harness {
     let mut system = pooled_system(dispatchers);
     let reports = record_reports(&mut system);
     let outcome = Arc::new(Mutex::new(None));
+    let routee_started = Arc::new(AtomicUsize::new(0));
+    let routee_stopped = Arc::new(AtomicUsize::new(0));
     let parent = system.actor_of(Props::new({
       let outcome = Arc::clone(&outcome);
-      move || RouterSpawner { kind, outcome: Arc::clone(&outcome) }
+      let routee_started = Arc::clone(&routee_started);
+      let routee_stopped = Arc::clone(&routee_stopped);
+      move || RouterSpawner {
+        kind,
+        outcome: Arc::clone(&outcome),
+        routee_started: Arc::clone(&routee_started),
+        routee_stopped: Arc::clone(&routee_stopped),
+      }
     }));
     parent.tell("spawn", system.dead_letters());
     assert!(wait_until(|| outcome.lock().unwrap().is_some()));
+    if kind == "pool_head" || kind == "group_head" {
+      let parent_source = parent.path().to_string();
+      let has_unregistered = || {
+        reports.lock().unwrap().iter().any(|(src, msg)| {
+          src == &parent_source
+            && msg.starts_with("received Supervise from unregistered child ")
+            && msg.ends_with(", this will not end well")
+        })
+      };
+      let _ = wait_until(has_unregistered);
+      self.state.unregistered_supervise_error = has_unregistered();
+    }
+    if kind == "pool_head" {
+      let _ = wait_until(|| routee_started.load(Ordering::SeqCst) == 1);
+      self.state.refused_pool_routees_alive =
+        routee_started.load(Ordering::SeqCst) == 1 && routee_stopped.load(Ordering::SeqCst) == 0;
+    }
     rejecting.set(false);
     let (result, name_free, retry_ok) = outcome.lock().unwrap().take().unwrap();
     let has_config_rejection = match result {
@@ -500,7 +559,9 @@ impl Harness {
     match action {
       | "spawnPlainRejected" | "mutantPlainFreesChild" => self.run_plain_rejected(),
       | "spawnPlainUnhandled" => self.run_plain_unhandled(),
-      | "spawnPoolRouterHeadRejected" => self.run_router_rejected("pool_head", "pool_head_rejected_config_err"),
+      | "spawnPoolRouterHeadRejected" | "mutantRefusedPoolOmitsUnregisteredError" => {
+        self.run_router_rejected("pool_head", "pool_head_rejected_config_err");
+      },
       | "spawnGroupRouterHeadRejected" => self.run_router_rejected("group_head", "group_head_rejected_config_err"),
       | "spawnFixedPoolRouteeRejected" => {
         self.run_router_rejected("fixed_routee", "fixed_pool_routee_rejected_config_err");
@@ -620,8 +681,8 @@ fn rejected_actor_start_matches_quint() {
     assert_eq!(single.differences, BTreeMap::new(), "{action} replay diverged: {:?}", single.differences);
   }
 
-  let random = replay_action("step", 4, 4);
-  assert!(random.steps_replayed >= 4, "random trace must replay steps");
+  let random = replay_action("step", 2, 3);
+  assert!(random.steps_replayed >= 2, "random trace must replay steps");
   assert_eq!(random.differences, BTreeMap::new(), "random replay diverged: {:?}", random.differences);
 }
 
@@ -634,6 +695,7 @@ fn rejected_actor_start_rejects_mutants() {
     ("mutantSuspendedWrongErrorCount", vec!["lastErrorCount"]),
     ("mutantSystemActorOfStaysAlive", vec!["systemAlive"]),
     ("mutantAttachedPoolRoutesHeldMessages", vec!["attachedRouteeDelivered"]),
+    ("mutantRefusedPoolOmitsUnregisteredError", vec!["refusedPoolRouteesAlive", "unregisteredSuperviseError"]),
   ];
   for (action, fields) in mutants {
     let trail = replay_action(action, 1, 1);

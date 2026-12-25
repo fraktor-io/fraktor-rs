@@ -3565,6 +3565,17 @@ impl SharedTables {
   /// `orphaned_stopping` (`ActorRefProvider.scala:752-762`,
   /// `dungeon/Children.scala:322-335`).
   pub(super) fn abort_rejected_router_head(&self, head: &ActorRef, parent: Option<&ActorRef>) {
+    self.abort_rejected_router_head_inner(head, parent, true);
+  }
+
+  /// Releases a router head whose `super.start()` was rejected while leaving
+  /// its already-started routees running without a registered parent
+  /// (`RoutedActorCell.scala:114-130`, #2651).
+  pub(super) fn abort_rejected_router_head_keeping_routees(&self, head: &ActorRef, parent: Option<&ActorRef>) {
+    self.abort_rejected_router_head_inner(head, parent, false);
+  }
+
+  fn abort_rejected_router_head_inner(&self, head: &ActorRef, parent: Option<&ActorRef>, stop_started_children: bool) {
     if !self.is_local(head) {
       return;
     }
@@ -3576,7 +3587,7 @@ impl SharedTables {
     }
     // Keep `active_in_branch` decrement and `orphaned_stopping` pruning
     // unwind-safe once `claim_inactive` succeeds.
-    let active_guard = ActiveBranchGuard { shared: self, branch: node.branch(), key: head.key() };
+    let active_guard = ActiveBranchGuard { shared: self, branch: node.claim_branch_release(), key: head.key() };
     let Some(mailbox) = head.mailbox_endpoint() else {
       drop(active_guard);
       self.check_guardian_branch_progress();
@@ -3597,6 +3608,14 @@ impl SharedTables {
       .or_else(|| parent.cloned())
       .unwrap_or_else(|| self.user_guardian().clone());
     self.child_ended_under(&parent, head);
+    // `RepointableActorRef.initialize` sends `Supervise` to the parent before
+    // `point` (`RepointableActorRef.scala:100-101`). When `queue_create`
+    // elided that message for an open parent without debug-lifecycle, deliver
+    // it now that the child has been unregistered so the parent publishes
+    // `received Supervise from unregistered child ...` (`ActorCell.scala:712-727`, #2651).
+    if parent.mailbox_endpoint().is_some() && !self.is_debug_lifecycle() && !parent.mailbox_is_closed() {
+      self.send_system(&parent, SystemMessage::Supervise { child: head.clone() });
+    }
     if let Some(mut cell) = drain.cell.take() {
       self.unwatch_watched_actors(&mut cell);
       #[cfg(feature = "test-support")]
@@ -3605,7 +3624,11 @@ impl SharedTables {
       }
     }
     let (children, leftover_fn_refs) = node.children().clear_on_terminate();
-    self.teardown_leftover_children(children, leftover_fn_refs);
+    if stop_started_children {
+      self.teardown_leftover_children(children, leftover_fn_refs);
+    } else {
+      self.detach_leftover_children_without_stopping(children, leftover_fn_refs);
+    }
     for message in drain.system.into_iter().filter(|message| !matches!(message, SystemMessage::Create)) {
       self.route_drained_system_message(message, head.clone());
     }
@@ -3614,6 +3637,47 @@ impl SharedTables {
     self.run_termination_callbacks(head);
     drop(active_guard);
     self.check_guardian_branch_progress();
+  }
+
+  /// Tracks started children of a refused router head in `orphaned_stopping`
+  /// without stopping them, matching Pekko `RoutedActorCell.scala:114-130`
+  /// (#2651). Releases their guardian branch count so graceful guardian
+  /// termination does not stall while `stop_all` still closes them on shutdown.
+  fn detach_leftover_children_without_stopping(&self, children: Vec<ActorRef>, fn_refs: Vec<ActorRef>) {
+    let mut started = Vec::new();
+    let mut unstarted = Vec::new();
+    for child in children {
+      if !self.is_local(&child) {
+        continue;
+      }
+      if Self::has_started(&child) {
+        started.push(child);
+      } else {
+        unstarted.push(child);
+      }
+    }
+    if !started.is_empty() || !unstarted.is_empty() {
+      self.inner.with(|s| {
+        for child in started.iter().chain(unstarted.iter()) {
+          s.orphaned_stopping.insert(child.key(), child.downgrade());
+        }
+        self.has_orphaned_stopping.store(true, Ordering::Release);
+      });
+    }
+    for reference in &fn_refs {
+      self.stop_function_ref(reference);
+    }
+    for child in &unstarted {
+      self.abort_unstarted_child(child);
+    }
+    for child in &started {
+      if let Some(child_node) = child.actor_node() {
+        child_node.mark_detached_unparented();
+        if let Some(branch) = child_node.claim_branch_release() {
+          self.branch_hub(branch).dec_active();
+        }
+      }
+    }
   }
 
   /// Releases a child that never starts: its parent has stopped, or its start
@@ -3633,7 +3697,7 @@ impl SharedTables {
     }
     // Keep `active_in_branch` decrement and `orphaned_stopping` pruning
     // unwind-safe once `claim_inactive` succeeds.
-    let active_guard = ActiveBranchGuard { shared: self, branch: node.branch(), key: child.key() };
+    let active_guard = ActiveBranchGuard { shared: self, branch: node.claim_branch_release(), key: child.key() };
     if let Some(pool) = node.take_deferred_pool() {
       pool.abandon();
     }
@@ -3737,8 +3801,11 @@ impl SharedTables {
   fn finalize_actor_node(&self, target: &ActorRef) {
     if let Some(node) = self.is_local(target).then(|| target.actor_node()).flatten() {
       let (leftover_children, leftover_fn_refs) = node.children().clear_on_terminate();
-      let active_guard =
-        node.claim_inactive().then(|| ActiveBranchGuard { shared: self, branch: node.branch(), key: target.key() });
+      let active_guard = node.claim_inactive().then(|| ActiveBranchGuard {
+        shared: self,
+        branch: node.claim_branch_release(),
+        key: target.key(),
+      });
       if let Some(pool) = node.take_deferred_pool() {
         pool.abandon();
       }
