@@ -18,7 +18,9 @@
 //! references for a real actor system (#2803).
 
 use std::{
-  collections::BTreeMap,
+  cell::RefCell,
+  collections::{BTreeMap, BTreeSet},
+  rc::Rc,
   sync::{Arc, Mutex},
 };
 
@@ -29,10 +31,16 @@ use fraktor_actor_kernel::kernel::{
   serialization::{Serialization, SerializationExtension},
 };
 use fraktor_remote_kernel::kernel::{control::ProtoWriter, serialization::MiscMessageSerializer};
-use quint_connect::runner::{run_test, Config, RunConfig};
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Driver, Result as ReplayResult, State, Step,
+};
+use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::support::{drive, is_cache_mode, replay_cached, start_system, Picks, Replayed};
+use crate::support::{
+  drive, is_cache_mode, replay_cached, start_system, ComparedState, Log, Picks, ReplayDriver, Replayed,
+};
 
 const USER: &str = "pekko://serializers@127.0.0.1:25520/user/";
 
@@ -167,6 +175,81 @@ impl Replayed for Harness {
   }
 }
 
+/// What the walks of a mutant showed.
+#[derive(Debug, Default)]
+struct Walks {
+  replayed: usize,
+  /// Whether the current walk has parted from the code, so that the rest of it says nothing more.
+  has_diverged: bool,
+  /// Where the walks first parted from the code: the action, and the values that differ after it.
+  divergences: BTreeSet<(String, BTreeSet<String>)>,
+}
+
+/// Replays every walk, even after one has diverged. `run_test` stops at the first difference it is told
+/// of, and it reads the walks in the order of the file system.
+struct EveryWalk {
+  driver: ReplayDriver<Harness>,
+  log: Log,
+  walks: Rc<RefCell<Walks>>,
+}
+
+impl EveryWalk {
+  fn new(init: &str) -> (Self, Rc<RefCell<Walks>>) {
+    let (driver, log) = drive(init, Harness::new());
+    let walks = Rc::default();
+    (Self { driver, log, walks: Rc::clone(&walks) }, walks)
+  }
+}
+
+impl Driver for EveryWalk {
+  type State = NotedState;
+
+  fn step(&mut self, step: &Step) -> ReplayResult {
+    let mut walks = self.walks.borrow_mut();
+    if step.action_taken.starts_with("init") {
+      walks.replayed += 1;
+      walks.has_diverged = false;
+    }
+    if walks.has_diverged {
+      return Ok(());
+    }
+    Driver::step(&mut self.driver, step)
+  }
+}
+
+/// A state that notes a difference instead of reporting it.
+#[derive(Debug, Deserialize)]
+#[serde(from = "Value")]
+struct NotedState {
+  state: ComparedState,
+  notes: Option<(Log, Rc<RefCell<Walks>>)>,
+}
+
+impl From<Value> for NotedState {
+  fn from(state: Value) -> Self {
+    Self { state: state.into(), notes: None }
+  }
+}
+
+impl State<EveryWalk> for NotedState {
+  fn from_driver(driver: &EveryWalk) -> ReplayResult<Self> {
+    let notes = Some((driver.log.clone(), Rc::clone(&driver.walks)));
+    Ok(Self { state: ComparedState::from_driver(&driver.driver)?, notes })
+  }
+}
+
+impl PartialEq for NotedState {
+  fn eq(&self, other: &Self) -> bool {
+    let (log, walks) = self.notes.as_ref().or(other.notes.as_ref()).expect("one side is the code under test");
+    let mut walks = walks.borrow_mut();
+    if !walks.has_diverged && self.state != other.state {
+      walks.has_diverged = true;
+      walks.divergences.insert((log.action.borrow().clone(), log.differing.borrow().clone()));
+    }
+    true
+  }
+}
+
 /// Half the slots show only after five steps in one order, which takes more walks to meet.
 fn config(init: &str) -> Config<RunConfig> {
   Config {
@@ -195,8 +278,9 @@ fn remote_actor_ref_resolve_cache_matches_quint_spec() {
   assert_eq!(log.assert_followed(outcome), ["init", "letAge", "resolve", "start", "stop"].map(str::to_owned).into());
 }
 
-/// Every walk below breaks one rule. Only a resolution shows which actor a path leads to, so the replay
-/// must stop at one, on the actor it led to.
+/// Every walk below breaks one rule. Only a resolution shows which actor a path leads to, so each walk
+/// that parts from the code must do so at one, on the actor it led to. A random walk need not meet the
+/// broken rule, but one of them must.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_actor_ref_resolve_cache_rejects_each_mutant() {
@@ -209,9 +293,21 @@ fn remote_actor_ref_resolve_cache_rejects_each_mutant() {
     "initKeepsNobody",
     "initKeepsTheTemporary",
   ] {
-    let (driver, log) = drive(init, Harness::new());
-    let entry_id = format!("remote_actor_ref_resolve_cache_contract/{init}");
-    let outcome = if is_cache_mode() { replay_cached(driver, &entry_id) } else { run_test(driver, config(init)) };
-    log.assert_rejected(outcome, &["resolve"], &["resolved"]);
+    if is_cache_mode() {
+      let (driver, log) = drive(init, Harness::new());
+      let outcome = replay_cached(driver, &format!("remote_actor_ref_resolve_cache_contract/{init}"));
+      log.assert_rejected(outcome, &["resolve"], &["resolved"]);
+      continue;
+    }
+    let config = config(init);
+    let samples = config.gen_config.max_samples;
+    let (driver, walks) = EveryWalk::new(init);
+    if let Err(error) = run_test(driver, config) {
+      panic!("`{init}` stopped the replay: {error:#}");
+    }
+    let walks = walks.take();
+    assert_eq!(Some(walks.replayed), samples, "`{init}`: every generated walk is replayed");
+    let at_a_resolution = ("resolve".to_owned(), BTreeSet::from(["resolved".to_owned()]));
+    assert_eq!(walks.divergences, BTreeSet::from([at_a_resolution]), "`{init}`");
   }
 }

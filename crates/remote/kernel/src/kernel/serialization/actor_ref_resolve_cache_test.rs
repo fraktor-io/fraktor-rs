@@ -14,53 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use fraktor_actor_kernel::kernel::actor::{actor_path::ActorPath, actor_ref::ActorRef};
-use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload};
-
 use super::ActorRefResolveCache;
-
-/// The actor kernel links only with a host. No test of this crate's library starts a system.
-struct NoHost;
-
-impl ExecutionHost for NoHost {
-  fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
-    body();
-    Ok(())
-  }
-
-  fn resume(&self, _payload: PanicPayload) -> ! {
-    panic!("nothing was caught")
-  }
-
-  fn context_id(&self) -> Option<usize> {
-    None
-  }
-
-  fn random_u64(&self) -> u64 {
-    0
-  }
-}
-
-define_execution_host!(NoHost);
-
-fn remote(path: &str) -> ActorRef {
-  ActorRef::for_remote_path(ActorPath::from_string(path).expect("a path with a host"))
-}
-
-/// Every reference to a remote path is equal, so no caller sees whether it was kept.
-#[test]
-fn a_remote_reference_is_kept_unless_it_is_temporary() {
-  for (path, is_kept) in [
-    ("pekko://peer@10.0.0.2:2552/user/worker#77", true),
-    ("pekko://peer@10.0.0.2:2552/", true),
-    ("pekko://peer@10.0.0.2:2552/user/temp", true),
-    ("pekko://peer@10.0.0.2:2552/temporary", true),
-    ("pekko://peer@10.0.0.2:2552/temp", false),
-    ("pekko://peer@10.0.0.2:2552/temp/$a", false),
-  ] {
-    assert_eq!(ActorRefResolveCache::keeps(&remote(path)), is_kept, "{path}");
-  }
-}
 
 /// The values follow from the arithmetic of `org/apache/pekko/util/Unsafe.java:111-150` on signed 64-bit numbers.
 #[test]

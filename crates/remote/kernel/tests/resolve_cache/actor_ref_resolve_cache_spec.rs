@@ -90,6 +90,34 @@ fn a_text_that_is_no_path_leads_to_dead_letters() {
   }
 }
 
+/// Every reference to a remote path is equal, so whether one was kept shows only in what it drives out.
+/// Each path below belongs in the slot before the one of `PATH`, where `taken` is already. A path that is
+/// kept therefore moves on to the slot of `PATH` and evicts that, which was not used for 600 lookups.
+#[test]
+fn a_remote_reference_is_kept_unless_it_is_temporary() {
+  let taken = "pekko://peer@10.0.0.2:3106/user/other";
+  for (path, is_kept) in [
+    ("pekko://peer@10.0.0.2:3892/user/worker#77", true),
+    ("pekko://peer@10.0.0.2:5490/", true),
+    ("pekko://peer@10.0.0.2:2753/user/temp", true),
+    ("pekko://peer@10.0.0.2:4492/temporary", true),
+    ("pekko://peer@10.0.0.2:5051/temp", false),
+    ("pekko://peer@10.0.0.2:3729/temp/$a", false),
+  ] {
+    let mut fixture = Fixture::new();
+    let first = start(&mut fixture);
+    assert_eq!(read(&fixture.serialization, PATH), first, "{path}");
+    assert!(!read(&fixture.serialization, taken).is_local(), "{path}");
+    let second = replace(&mut fixture, &first);
+    for _ in 0..600 {
+      assert!(read(&fixture.serialization, &format!("{PATH}-nobody")).is_empty_local(), "{path}");
+    }
+    assert!(!read(&fixture.serialization, path).is_local(), "{path}");
+    let expected = if is_kept { second } else { first };
+    assert_eq!(read(&fixture.serialization, PATH), expected, "{path}");
+  }
+}
+
 /// Pekko keeps one cache per system, not one per serializer.
 #[test]
 fn the_serializers_of_a_system_share_what_they_resolved() {
