@@ -594,6 +594,13 @@ impl SelectionInput {
     if let Some(kind) = mailbox_kind(&self.default_kind) {
       settings.set_mailbox_kind(DEFAULT, kind);
     }
+    // Every dispatcher falls back to the default one (`Dispatchers.scala:218-231`), so a
+    // default that contradicts itself would also refuse the actors of the system.
+    settings.set_dispatcher_mailbox_kind(INTERNAL_DISPATCHER_ID, MailboxKind::Unbounded);
+    settings.set_dispatcher_mailbox_requirement(
+      INTERNAL_DISPATCHER_ID,
+      MailboxRequirement::Semantics(MailboxSemantics::Unbounded),
+    );
     if let Some(kind) = mailbox_kind(&self.default_dispatcher_kind) {
       settings.set_dispatcher_mailbox_kind(DEFAULT_DISPATCHER_ID, kind);
     }
