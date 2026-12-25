@@ -14,8 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `actor_adapter_supervision.qnt` against a real typed parent
+//! Replays `actor_adapter_supervision_contract.qnt` against a real typed parent
 //! supervising typed and classic children without `SupervisionRegistry`.
+//!
+//! The walks run twice: `Host::Driven` runs the system on the test's thread until
+//! it is idle, and `Host::Threads` leaves the actors to the threads of a
+//! dispatcher.
 
 use std::{
   collections::BTreeSet,
@@ -23,17 +27,22 @@ use std::{
   result::Result as StdResult,
   sync::{
     atomic::{AtomicUsize, Ordering},
+    mpsc::{channel, Receiver, Sender},
     Arc, Mutex,
   },
   time::Duration,
 };
 
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef as ClassicActorRef,
+    setup::ActorSystemSetup,
     supervision::{ActorError, FailureCause},
     Actor as ClassicActor, ActorContext as ClassicActorContext, Props as ClassicProps,
   },
+  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  executor::ShardBoundary,
   message::Message,
 };
 use fraktor_actor_typed::{
@@ -43,7 +52,7 @@ use fraktor_actor_typed::{
   context::ActorContext,
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestException};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestException, TestKitSettings};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -71,7 +80,7 @@ enum ParentCmd {
   FailChild,
   FailChildWithError,
   StopChild,
-  Sync(ActorRef<()>),
+  Sync(Sender<()>),
 }
 
 enum TypedChildCmd {
@@ -87,9 +96,32 @@ enum ClassicChildCmd {
   Stop,
 }
 
+/// What runs the actors of a walk.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Host {
+  /// The thread of the test, until nothing is left to run.
+  #[default]
+  Driven,
+  /// The threads of the default dispatcher.
+  Threads,
+}
+
+impl Host {
+  fn setup(self) -> ActorSystemSetup {
+    let setup = ActorSystemSetup::empty();
+    if self == Self::Driven {
+      return setup;
+    }
+    let threads = ChannelBoundary::new().default_dispatcher_executor_factory().expect("the boundary has threads");
+    let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5));
+    setup.with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers)
+  }
+}
+
 struct ClassicWorker {
   restarts: Arc<AtomicUsize>,
   alive: Arc<AtomicUsize>,
+  answered: Sender<()>,
 }
 
 impl ClassicActor for ClassicWorker {
@@ -105,6 +137,7 @@ impl ClassicActor for ClassicWorker {
   ) -> StdResult<(), ActorError> {
     self.restarts.fetch_add(1, Ordering::AcqRel);
     self.alive.store(1, Ordering::Release);
+    self.answered.send(()).unwrap_or_default();
     Ok(())
   }
 
@@ -134,7 +167,19 @@ enum ChildHandle {
   Classic(ClassicActorRef),
 }
 
+impl ChildHandle {
+  fn classic(&self) -> ClassicActorRef {
+    match self {
+      | Self::Typed(child) => child.classic_ref().expect("a local actor"),
+      | Self::Classic(child) => child.clone(),
+    }
+  }
+}
+
 struct Rig {
+  host: Host,
+  /// Gets a message when the child has restarted or terminated.
+  answered: Receiver<()>,
   kit: ActorTestKit,
   parent: ActorRef<ParentCmd>,
   restarts: Arc<AtomicUsize>,
@@ -143,8 +188,11 @@ struct Rig {
 }
 
 impl Rig {
-  fn new(kind: &str) -> Self {
-    let kit = ActorTestKit::new("ActorAdapterSupervisionMbt");
+  fn new(host: Host, kind: &str) -> Self {
+    let kit = ActorTestKit::with_setup("ActorAdapterSupervisionMbt", host.setup());
+    let (answer, answered) = channel();
+    let (started, starting) = channel();
+    let restarted = answer.clone();
     let restarts = Arc::new(AtomicUsize::new(0));
     let alive = Arc::new(AtomicUsize::new(1));
     let heard = Arc::new(Mutex::new(Vec::new()));
@@ -173,14 +221,17 @@ impl Rig {
       } else {
         let restarts_flag = Arc::clone(&parent_restarts);
         let alive_flag = Arc::clone(&parent_alive);
+        let restarted = restarted.clone();
         let props = ClassicProps::new(move || ClassicWorker {
           restarts: Arc::clone(&restarts_flag),
           alive: Arc::clone(&alive_flag),
+          answered: restarted.clone(),
         });
         let classic_ref = ctx.actor_of(props).expect("kernel actor context supports classic children");
         ChildHandle::Classic(classic_ref)
       };
 
+      started.send(child.classic()).expect("the rig waits for the child");
       let heard_sig = Arc::clone(&parent_heard);
       Behaviors::receive_with_signal(
         move |ctx: &mut dyn ActorContext<ParentCmd>, cmd: ParentCmd| {
@@ -215,7 +266,7 @@ impl Rig {
               | ChildHandle::Typed(r) => r.tell(TypedChildCmd::Stop),
               | ChildHandle::Classic(r) => r.tell(Message::new(ClassicChildCmd::Stop), r.no_sender()),
             },
-            | ParentCmd::Sync(reply) => reply.tell(()),
+            | ParentCmd::Sync(reply) => reply.send(()).unwrap_or_default(),
           }
           Behaviors::same()
         },
@@ -230,22 +281,63 @@ impl Rig {
       )
     }));
 
-    let mut rig = Self { kit, parent, restarts, alive, heard };
+    if host == Host::Driven {
+      kit.system().classic().downgrade().run_until_idle();
+    }
+    let child = starting.recv_timeout(dilated(WAIT)).expect("the parent starts its child");
+    let (watching, watched) = channel();
+    kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
+      let target = child.clone();
+      ctx.to_classic(|classic| {
+        classic.watch(&target);
+      });
+      watching.send(()).expect("the rig waits for the watcher");
+      let answer = answer.clone();
+      Behaviors::receive_with_signal(
+        |_ctx, ()| Behaviors::same(),
+        move |_ctx, signal| {
+          if signal.terminated().is_some() {
+            answer.send(()).unwrap_or_default();
+          }
+          Behaviors::same()
+        },
+      )
+    }));
+    if host == Host::Driven {
+      kit.system().classic().downgrade().run_until_idle();
+    }
+    watched.recv_timeout(dilated(WAIT)).expect("the watcher watches the child");
+
+    let mut rig = Self { host, answered, kit, parent, restarts, alive, heard };
     rig.settle();
     rig
   }
 
   fn send(&mut self, cmd: ParentCmd) {
+    let child_answers = !matches!(cmd, ParentCmd::Watch | ParentCmd::Unwatch);
     self.parent.tell(cmd);
+    if self.host == Host::Driven {
+      self.kit.system_mut().run_until_idle();
+    }
+    if child_answers {
+      self.answered.recv_timeout(dilated(WAIT)).expect("the child restarts or terminates");
+    }
     self.settle();
   }
 
+  /// Waits until the parent has handled what it was sent. The notice of the
+  /// child's end reaches the parent before the watcher, but as a system message
+  /// that tells the parent its `Terminated`, which may be behind the first
+  /// `Sync`. It is before the second one.
   fn settle(&mut self) {
-    self.kit.system_mut().run_until_idle();
-    let probe = self.kit.create_test_probe::<()>();
-    self.parent.tell(ParentCmd::Sync(probe.actor_ref().clone()));
-    probe.expect_message_within(WAIT, ());
-    self.kit.system_mut().run_until_idle();
+    let (reply, replied) = channel();
+    for _ in 0..2 {
+      self.parent.tell(ParentCmd::Sync(reply.clone()));
+      if self.host == Host::Driven {
+        self.kit.system_mut().run_until_idle();
+      }
+      replied.recv_timeout(dilated(WAIT)).expect("the parent handles its messages");
+    }
   }
 
   fn snapshot(&self) -> Observed {
@@ -265,6 +357,7 @@ impl Drop for Rig {
 
 #[derive(Default)]
 struct SupervisionDriver {
+  host: Host,
   rig: Option<Rig>,
 }
 
@@ -282,11 +375,11 @@ impl ReplayDriver for SupervisionDriver {
     match step.action_taken() {
       | "initTyped" | "initIgnoresWatch" | "initRestartsTyped" => {
         self.rig = None;
-        self.rig = Some(Rig::new("typed"));
+        self.rig = Some(Rig::new(self.host, "typed"));
       },
       | "initClassic" | "initStopsClassic" | "initEscalatesError" => {
         self.rig = None;
-        self.rig = Some(Rig::new("classic"));
+        self.rig = Some(Rig::new(self.host, "classic"));
       },
       | "watch" => self.rig.as_mut().expect("initialized").send(ParentCmd::Watch),
       | "unwatch" => self.rig.as_mut().expect("initialized").send(ParentCmd::Unwatch),
@@ -312,13 +405,17 @@ impl Driver for SupervisionDriver {
   }
 }
 
-fn replay(init: &str) -> Walks {
-  let (recorder, walks) = Recorder::over(SupervisionDriver::default());
+fn dilated(duration: Duration) -> Duration {
+  TestKitSettings::new().dilated(duration)
+}
+
+fn replay(host: Host, init: &str) -> Walks {
+  let (recorder, walks) = Recorder::over(SupervisionDriver { host, rig: None });
   let outcome = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
     ItfRunner::replay_config(
       env!("CARGO_MANIFEST_DIR"),
       &(Config {
-        test_name: format!("actor_adapter_supervision {init}"),
+        test_name: format!("actor_adapter_supervision {init} {host:?}"),
         gen_config: RunConfig {
           spec: SPEC.to_string(),
           main: None,
@@ -335,7 +432,7 @@ fn replay(init: &str) -> Walks {
     run_test(
       recorder,
       Config {
-        test_name: format!("actor_adapter_supervision {init}"),
+        test_name: format!("actor_adapter_supervision {init} {host:?}"),
         gen_config: RunConfig {
           spec: SPEC.to_string(),
           main: None,
@@ -354,8 +451,18 @@ fn replay(init: &str) -> Walks {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn actor_adapter_supervision_matches_quint_spec() {
+  matches_quint_spec(Host::Driven);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn actor_adapter_supervision_matches_quint_spec_on_threads() {
+  matches_quint_spec(Host::Threads);
+}
+
+fn matches_quint_spec(host: Host) {
   for init in ["initTyped", "initClassic"] {
-    let walks = replay(init);
+    let walks = replay(host, init);
     assert!(walks.divergences.is_empty(), "`{init}`: parent diverged at {:?}", walks.divergences);
     let mut expected = BTreeSet::from([init, "watch", "unwatch", "failChild", "stopChild", "idle"].map(str::to_owned));
     if init == "initClassic" {
@@ -368,24 +475,16 @@ fn actor_adapter_supervision_matches_quint_spec() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn actor_adapter_supervision_rejects_each_mutant() {
-  let ignores_watch = replay("initIgnoresWatch");
+  let ignores_watch = replay(Host::Driven, "initIgnoresWatch");
   assert_eq!(
     ignores_watch.divergences,
     BTreeSet::from([(String::from("failChild"), vec![String::from("heard")])]),
     "`initIgnoresWatch` must diverge on failChild.heard when unwatched",
   );
 
-  let restarts_typed = replay("initRestartsTyped");
-  assert_eq!(
-    restarts_typed.divergences,
-    BTreeSet::from([
-      (String::from("failChild"), vec![String::from("childAlive"), String::from("restarts")]),
-      (String::from("failChild"), vec![String::from("childAlive"), String::from("heard"), String::from("restarts")],),
-    ]),
-    "`initRestartsTyped` must diverge on failChild.childAlive/restarts (and heard when watched)",
-  );
+  rejects_restarts_typed(Host::Driven);
 
-  let stops_classic = replay("initStopsClassic");
+  let stops_classic = replay(Host::Driven, "initStopsClassic");
   assert_eq!(
     stops_classic.divergences,
     BTreeSet::from([
@@ -395,7 +494,31 @@ fn actor_adapter_supervision_rejects_each_mutant() {
     "`initStopsClassic` must diverge on failChild.childAlive/restarts (and heard when watched)",
   );
 
-  let escalates_error = replay("initEscalatesError");
+  rejects_escalates_error(Host::Driven);
+}
+
+/// One broken rule for each kind of child.
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn actor_adapter_supervision_rejects_mutants_on_threads() {
+  rejects_restarts_typed(Host::Threads);
+  rejects_escalates_error(Host::Threads);
+}
+
+fn rejects_restarts_typed(host: Host) {
+  let restarts_typed = replay(host, "initRestartsTyped");
+  assert_eq!(
+    restarts_typed.divergences,
+    BTreeSet::from([
+      (String::from("failChild"), vec![String::from("childAlive"), String::from("restarts")]),
+      (String::from("failChild"), vec![String::from("childAlive"), String::from("heard"), String::from("restarts")],),
+    ]),
+    "`initRestartsTyped` must diverge on failChild.childAlive/restarts (and heard when watched)",
+  );
+}
+
+fn rejects_escalates_error(host: Host) {
+  let escalates_error = replay(host, "initEscalatesError");
   assert_eq!(
     escalates_error.divergences,
     BTreeSet::from([(String::from("failChildWithError"), vec![String::from("childAlive"), String::from("restarts")])]),
