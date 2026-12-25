@@ -300,7 +300,7 @@ fn dispatch_on_target(target: &ActorRef, fallback: Option<&Weak<SharedTables>>, 
   let tables = target.system_tables().or_else(|| fallback.and_then(Weak::upgrade));
   match tables {
     | Some(tables) => {
-      let executor = tables.default_task_executor();
+      let executor = tables.execution_context();
       ignore_unwind(|| executor.execute(Box::new(job)));
     },
     | None => ignore_unwind(job),

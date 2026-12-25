@@ -316,7 +316,7 @@ fn pipe_to_unwraps_status_success_and_forwards_status_failure() {
   before_success.pipe_to(recipient.clone());
   let sender = ask_sender.take();
   sender.tell(Status::success("piped-before"), sender.clone());
-  let received = sink.take();
+  let received = sink.take_within(Duration::from_secs(1));
   assert_eq!(received.len(), 1);
   assert_eq!(received[0].downcast_ref::<&str>(), Some(&"piped-before"));
 
@@ -325,7 +325,7 @@ fn pipe_to_unwraps_status_success_and_forwards_status_failure() {
   sender.tell(Status::success("piped-after"), sender.clone());
   assert!(after_success.is_completed());
   after_success.pipe_to(recipient.clone());
-  let received = sink.take();
+  let received = sink.take_within(Duration::from_secs(1));
   assert_eq!(received.len(), 1);
   assert_eq!(received[0].downcast_ref::<&str>(), Some(&"piped-after"));
 
@@ -333,7 +333,7 @@ fn pipe_to_unwraps_status_success_and_forwards_status_failure() {
   before_failure.pipe_to(recipient.clone());
   let sender = ask_sender.take();
   sender.tell(Status::failure(TestFailure("piped-boom-before")), sender.clone());
-  let received = sink.take();
+  let received = sink.take_within(Duration::from_secs(1));
   assert_eq!(received.len(), 1);
   let status = received[0].downcast_ref::<Status>().expect("pipe_to must forward Status::failure as Status");
   assert!(status.is_failure());
@@ -347,7 +347,7 @@ fn pipe_to_unwraps_status_success_and_forwards_status_failure() {
   sender.tell(Status::failure(TestFailure("piped-boom-after")), sender.clone());
   assert!(after_failure.is_completed());
   after_failure.pipe_to(recipient);
-  let received = sink.take();
+  let received = sink.take_within(Duration::from_secs(1));
   assert_eq!(received.len(), 1);
   let status = received[0].downcast_ref::<Status>().expect("pipe_to must forward Status::failure as Status");
   assert!(status.is_failure());
@@ -521,7 +521,7 @@ fn pipe_to_sends_only_the_reply_when_the_deadline_passes_after_it() {
   let sender = ask_sender.take();
   sender.tell("reply", sender.clone());
 
-  let received = sink.take();
+  let received = sink.take_within(Duration::from_secs(1));
   assert_eq!(received.len(), 1);
   assert_eq!(received[0].downcast_ref::<&str>(), Some(&"reply"));
   assert!(sink.take_within(Duration::from_millis(1500)).is_empty(), "the deadline after the reply pipes nothing");
