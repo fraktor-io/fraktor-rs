@@ -28,6 +28,10 @@ import PersistenceDomain
 #print axioms PersistenceDomain.Proofs.stopped_is_terminal
 #print axioms PersistenceDomain.Proofs.stop_request_is_kept
 #print axioms PersistenceDomain.Proofs.command_gate_spec
+#print axioms PersistenceDomain.Proofs.command_with_backlog_gate_spec
+#print axioms PersistenceDomain.Proofs.command_with_backlog_unbounded_never_overflows
+#print axioms PersistenceDomain.Proofs.stash_overflow_strategy_spec
+#print axioms PersistenceDomain.Proofs.classic_stash_capacity_spec
 #print axioms PersistenceDomain.Proofs.response_deliver_spec
 #print axioms PersistenceDomain.Proofs.response_order_starts_at_one
 #print axioms PersistenceDomain.Proofs.replay_session_new_spec

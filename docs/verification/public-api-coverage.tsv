@@ -632,8 +632,12 @@ pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolic
 pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::new(redeliver_interval: u64, burst_limit: u64, warn_after_attempts: u64) -> Self	data-value
 pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::warns_at(self, attempt: u64) -> bool	persistence-redelivery
 pub const fn fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy::within_burst(self, redelivered: u64) -> bool	persistence-redelivery
+pub const fn fraktor_persistence_domain::effector::EffectorPhase::classic_stash_capacity(limit: i64) -> Option<u64>	persistence-stash-capacity
 pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_command(self, stashed: u64, stash_capacity: u64) -> CommandDecision	persistence-effector-phase
+pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_command_with_backlog(self, stashed: u64, stash_capacity: Option<u64>) -> CommandDecision	persistence-recovery-and-journal
 pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_event(self, event: EffectorEvent) -> Option<Self>	persistence-effector-phase
+pub const fn fraktor_persistence_domain::effector::EffectorPhase::on_stash_overflow(self, strategy: StashOverflowStrategy) -> Self	persistence-stash-capacity
+pub const fn fraktor_persistence_domain::effector::StashOverflowStrategy::stops_actor(self) -> bool	persistence-stash-capacity
 pub const fn fraktor_persistence_domain::event_sourcing::Recovery::from_snapshot(self) -> SnapshotSelectionCriteria	persistence-recovery
 pub const fn fraktor_persistence_domain::event_sourcing::Recovery::replay_max(self) -> u64	persistence-recovery
 pub const fn fraktor_persistence_domain::event_sourcing::Recovery::snapshot_criteria(self) -> SnapshotSelectionCriteria	persistence-recovery
@@ -2089,6 +2093,7 @@ pub enum fraktor_persistence_domain::PersistenceMode	data-value
 pub enum fraktor_persistence_domain::effector::CommandDecision	data-value
 pub enum fraktor_persistence_domain::effector::EffectorEvent	data-value
 pub enum fraktor_persistence_domain::effector::EffectorPhase	data-value
+pub enum fraktor_persistence_domain::effector::StashOverflowStrategy	persistence-stash-capacity
 pub enum fraktor_persistence_domain::event_sourcing::Recovery	data-value
 pub enum fraktor_persistence_domain::event_sourcing::RetentionCriteria	data-value
 pub enum fraktor_persistence_domain::journal_failure::JournalFailurePolicy	data-value
@@ -2102,7 +2107,6 @@ pub enum fraktor_persistence_kernel::journal::protocol::WriteResponse	persistenc
 pub enum fraktor_persistence_kernel::lifecycle::PersistenceCommand	data-value
 pub enum fraktor_persistence_kernel::lifecycle::PersistenceOutcome<M>	data-value
 pub enum fraktor_persistence_kernel::lifecycle::RestartError	data-value
-pub enum fraktor_persistence_kernel::lifecycle::StashOverflowStrategy	persistence-stash-capacity
 pub enum fraktor_persistence_kernel::replay::ReplayFilterMode	data-value
 pub enum fraktor_persistence_port::durable_state::DurableStateError	data-value
 pub enum fraktor_persistence_port::journal::JournalError	data-value
@@ -8021,6 +8025,9 @@ pub fraktor_persistence_domain::effector::EffectorPhase::Ready	data-value
 pub fraktor_persistence_domain::effector::EffectorPhase::Recovering { stop_requested: bool }	data-value
 pub fraktor_persistence_domain::effector::EffectorPhase::Stopped	data-value
 pub fraktor_persistence_domain::effector::EffectorPhase::Stopping	data-value
+pub fraktor_persistence_domain::effector::StashOverflowStrategy::Discard	persistence-stash-capacity
+pub fraktor_persistence_domain::effector::StashOverflowStrategy::Fail	persistence-stash-capacity
+pub fraktor_persistence_domain::effector::StashOverflowStrategy::Reply	persistence-stash-capacity
 pub fraktor_persistence_domain::event_sourcing::Recovery::Custom { from_snapshot: SnapshotSelectionCriteria, to_sequence_nr: u64, replay_max: u64 }	data-value
 pub fraktor_persistence_domain::event_sourcing::Recovery::Default	data-value
 pub fraktor_persistence_domain::event_sourcing::Recovery::None	data-value
@@ -8143,9 +8150,6 @@ pub fraktor_persistence_kernel::lifecycle::PersistenceOutcome::StashOverflow(M)	
 pub fraktor_persistence_kernel::lifecycle::PersistenceOutcome::Stopped	data-value
 pub fraktor_persistence_kernel::lifecycle::RestartError::NotPending	data-value
 pub fraktor_persistence_kernel::lifecycle::RestartError::SameWriter	data-value
-pub fraktor_persistence_kernel::lifecycle::StashOverflowStrategy::Discard	persistence-stash-capacity
-pub fraktor_persistence_kernel::lifecycle::StashOverflowStrategy::Fail	persistence-stash-capacity
-pub fraktor_persistence_kernel::lifecycle::StashOverflowStrategy::Reply	persistence-stash-capacity
 pub fraktor_persistence_kernel::replay::ReplayFailure::cause: JournalError	persistence-port-future
 pub fraktor_persistence_kernel::replay::ReplayFailure::prefix: Vec<JournalRecord>	persistence-port-future
 pub fraktor_persistence_kernel::replay::ReplayFilterMode::Fail	data-value
