@@ -27,6 +27,7 @@ use fraktor_actor_typed::{
 };
 
 use super::harness::{counted, follow_message, handles, report, Counts, Path, Rig};
+use super::message_test::sender_handles;
 
 fn spawn(rig: &Rig, behavior: Behavior<u32>) -> ActorRef<u32> {
   rig.inside(|context| context.spawn_anonymous(behavior, &Props::empty()))
@@ -51,6 +52,16 @@ fn a_typed_message_takes_the_allocations_and_locks_of_a_classic_one() {
   let stages =
     |path: &Path| [path.idle_send, path.scheduled_send, path.run_of_one, path.full_run, path.full_run_with_rest];
   assert_eq!(stages(&typed), stages(&classic));
+}
+
+#[test]
+fn a_typed_message_takes_no_handle_of_the_dead_letters() {
+  counted("typed_senders", |rig| {
+    let child = spawn(rig, Behaviors::receive_message(|_| Behaviors::same()));
+    let dead_letters = rig.system.dead_letters();
+    assert_eq!(sender_handles(rig, &dead_letters, || child.tell(1)), 0);
+    Counts::default()
+  });
 }
 
 /// `ActorAdapter` keeps no message for `pre_restart` or a stash, so its cell makes

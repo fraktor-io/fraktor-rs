@@ -57,6 +57,7 @@ const REPEATS: usize = 100;
 
 thread_local! {
   static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+  static BYTES: Cell<usize> = const { Cell::new(0) };
   static SECTIONS: Cell<usize> = const { Cell::new(0) };
   /// Whether the next allocation is the one to follow.
   static FOLLOW_NEXT: Cell<bool> = const { Cell::new(false) };
@@ -71,6 +72,7 @@ struct CountingAllocator;
 unsafe impl GlobalAlloc for CountingAllocator {
   unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
     ALLOCATIONS.set(ALLOCATIONS.get() + 1);
+    BYTES.set(BYTES.get() + layout.size());
     // SAFETY: the caller's layout is passed on as given.
     let address = unsafe { System.alloc(layout) };
     if FOLLOW_NEXT.replace(false) {
@@ -115,6 +117,26 @@ pub(crate) fn handles() -> usize {
   // thread and only this thread has the message. It starts with an atomic of
   // the size and alignment of a pointer.
   unsafe { &*address.cast::<AtomicUsize>() }.load(Ordering::Relaxed)
+}
+
+/// Returns how many bytes `work` allocates on this thread.
+pub(crate) fn allocated_bytes(work: impl FnOnce()) -> usize {
+  let before = BYTES.get();
+  work();
+  BYTES.get() - before
+}
+
+/// Returns how many handles of the actor of `reference` there are.
+///
+/// As for [`handles`], the kernel has no function that tells. A reference is one
+/// `Arc`. `the_handles_of_a_reference_are_counted` fails if that ever changes.
+pub(crate) fn references(reference: &ActorRef) -> usize {
+  const { assert!(size_of::<ActorRef>() == size_of::<*const AtomicUsize>(), "a reference is one pointer") };
+  assert!(!reference.is_no_sender(), "nobody has no handle");
+  // SAFETY: the reference is one pointer to the allocation of an `Arc`, which it
+  // keeps alive and which starts with an atomic of the size and alignment of a
+  // pointer.
+  unsafe { &**ptr::from_ref(reference).cast::<*const AtomicUsize>() }.load(Ordering::Relaxed)
 }
 
 /// Passes every call on to a lock of the kernel and counts the sections it runs.
@@ -203,7 +225,7 @@ impl DispatcherExecutorFactory for HeldRuns {
 }
 
 /// What some work did on this thread.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Counts {
   /// Heap allocations.
   pub(crate) allocations: usize,
