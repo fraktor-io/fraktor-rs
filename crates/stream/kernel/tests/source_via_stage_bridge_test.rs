@@ -596,3 +596,90 @@ fn pre_start_failure_still_delivers_on_subscribe_before_on_error() {
   let signals = run(&mut system, Source::from_vec(vec![1]).via_stage(PreStartFailFlow), &mat, 1);
   assert_eq!(*signals.lock().expect("signals"), vec![Signal::Subscribe, Signal::Error("preStart boom".into())]);
 }
+
+/// Counts what the bridge does with its subscription.
+#[derive(Default)]
+struct CountedSubscription {
+  requested: AtomicUsize,
+  cancelled: AtomicUsize,
+}
+
+impl Subscription for CountedSubscription {
+  fn request(&self, _n: i64) {
+    self.requested.fetch_add(1, Ordering::SeqCst);
+  }
+
+  fn cancel(&self) {
+    self.cancelled.fetch_add(1, Ordering::SeqCst);
+  }
+}
+
+/// Keeps its subscriber, so that a test subscribes it when it wants to.
+#[derive(Default)]
+struct LatePublisher(Mutex<Option<Arc<dyn Subscriber<i32>>>>);
+
+impl LatePublisher {
+  fn hand_out(&self, subscription: &Arc<CountedSubscription>) {
+    let subscriber = self.0.lock().expect("subscriber").clone().expect("the bridge subscribed");
+    subscriber.on_subscribe(subscription.clone());
+  }
+}
+
+impl Publisher<i32> for LatePublisher {
+  fn subscribe(&self, subscriber: Arc<dyn Subscriber<i32>>) {
+    *self.0.lock().expect("subscriber") = Some(subscriber);
+  }
+}
+
+#[derive(Clone)]
+struct FailsInPreStart;
+
+impl TypedFlowStage for FailsInPreStart {
+  type In = i32;
+  type Out = i32;
+}
+
+impl FlowStage for FailsInPreStart {
+  type Mat = NotUsed;
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_conn: usize,
+    out_conn: usize,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let (mut logic, mat) = LogStage::<i32>::new("late").create_logic_and_materialized_value(in_conn, out_conn, cx)?;
+    logic.set_pre_start(|_| Err(StreamError::from_error(TestException)));
+    Ok((logic, mat))
+  }
+}
+
+/// A subscription that arrives after the stage has stopped is cancelled
+/// (`BatchingActorInputBoundary.receiveSubscribe`, `ActorGraphInterpreter.scala:285-292`).
+#[test]
+fn a_subscription_after_the_end_of_the_stage_is_cancelled() {
+  let (mut system, mat) = setup("SourceViaStageBridge-late");
+  let publisher = Arc::new(LatePublisher::default());
+  let signals = run(&mut system, Source::from_publisher(publisher.clone()).via_stage(FailsInPreStart), &mat, 1);
+  assert_eq!(*signals.lock().expect("signals"), vec![Signal::Subscribe, Signal::Error("Boom!".into())]);
+  let subscription = Arc::new(CountedSubscription::default());
+  publisher.hand_out(&subscription);
+  wait_until(&mut system, || subscription.cancelled.load(Ordering::SeqCst) > 0);
+  assert_eq!(subscription.cancelled.load(Ordering::SeqCst), 1, "the upstream must not stay subscribed");
+  assert_eq!(subscription.requested.load(Ordering::SeqCst), 0);
+}
+
+/// Reactive Streams rule 2.5 (`ActorGraphInterpreter.scala:293-294`).
+#[test]
+fn a_second_subscription_is_cancelled_and_the_first_one_stays() {
+  let (mut system, mat) = setup("SourceViaStageBridge-twice");
+  let (recorder, _signals) = Recorder::new(1);
+  let (first, second) = (Arc::new(CountedSubscription::default()), Arc::new(CountedSubscription::default()));
+  let publisher = Arc::new(LatePublisher::default());
+  let () = Source::from_publisher(publisher.clone()).log("twice").run_with(&Sink::from_subscriber(recorder), &mat);
+  publisher.hand_out(&first);
+  publisher.hand_out(&second);
+  wait_until(&mut system, || second.cancelled.load(Ordering::SeqCst) > 0 && first.requested.load(Ordering::SeqCst) > 0);
+  assert_eq!((first.requested.load(Ordering::SeqCst), first.cancelled.load(Ordering::SeqCst)), (1, 0));
+  assert_eq!((second.requested.load(Ordering::SeqCst), second.cancelled.load(Ordering::SeqCst)), (0, 1));
+}

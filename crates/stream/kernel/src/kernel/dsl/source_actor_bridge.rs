@@ -18,7 +18,7 @@
 //! (`ActorGraphInterpreter.scala:691`, #2605).
 
 use alloc::{boxed::Box, vec};
-use core::any::type_name;
+use core::{any::type_name, mem};
 
 use crate::{
   async_time::StageTimerRegistry,
@@ -38,7 +38,7 @@ use crate::{
 };
 
 enum UpEvent<T> {
-  Subscribe(Arc<dyn Subscription>),
+  Subscribed,
   Next(T),
   Complete,
   Error(StreamError),
@@ -50,10 +50,42 @@ enum DownEvent {
   Violate(StreamError),
 }
 
+/// The one subscription to upstream (`BatchingActorInputBoundary`, `ActorGraphInterpreter.scala:153-328`).
 struct UpState {
   sub: Option<Arc<dyn Subscription>>,
+  /// The stage has seen `sub`. It asks for elements only after that.
+  opened: bool,
   pending_request: u64,
-  cancelled: bool,
+  /// Upstream ended, or the stage needs it no longer.
+  closed: bool,
+}
+
+impl UpState {
+  const fn new() -> Self {
+    Self { sub: None, opened: false, pending_request: 0, closed: false }
+  }
+
+  /// Keeps the first subscription of a running stage. Gives any other one back, which must be
+  /// cancelled (`receiveSubscribe`, `ActorGraphInterpreter.scala:285-295`).
+  fn offer(&mut self, subscription: Arc<dyn Subscription>) -> Option<Arc<dyn Subscription>> {
+    if self.closed || self.sub.is_some() {
+      return Some(subscription);
+    }
+    self.sub = Some(subscription);
+    None
+  }
+
+  fn close(&mut self) -> Option<Arc<dyn Subscription>> {
+    self.closed = true;
+    self.sub.take()
+  }
+}
+
+/// Cancels the subscription and refuses every later one.
+fn cancel_upstream(state: &LockCell<UpState>) {
+  if let Some(sub) = state.with(UpState::close) {
+    sub.cancel();
+  }
 }
 
 struct DownState<T> {
@@ -66,12 +98,11 @@ struct ActorUpOut(Arc<LockCell<UpState>>);
 impl OutHandler for ActorUpOut {
   fn on_pull(&mut self, _cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let sub = self.0.with(|s| {
-      if let Some(sub) = &s.sub {
-        Some(Arc::clone(sub))
-      } else {
-        s.pending_request = s.pending_request.saturating_add(1);
-        None
+      if s.opened {
+        return s.sub.clone();
       }
+      s.pending_request = s.pending_request.saturating_add(1);
+      None
     });
     if let Some(sub) = sub {
       sub.request(1);
@@ -84,13 +115,7 @@ impl OutHandler for ActorUpOut {
     _cx: &mut StageContext<'_>,
     _cause: Option<StreamError>,
   ) -> Result<(), StreamError> {
-    let sub = self.0.with(|s| {
-      s.cancelled = true;
-      s.sub.take()
-    });
-    if let Some(sub) = sub {
-      sub.cancel();
-    }
+    cancel_upstream(&self.0);
     Ok(())
   }
 }
@@ -128,23 +153,30 @@ impl<T: Send + 'static> InHandler for ActorDownIn<T> {
   }
 }
 
-struct ActorUpSubscriber<T>(AsyncCallback<UpEvent<T>>);
+struct ActorUpSubscriber<T> {
+  state: Arc<LockCell<UpState>>,
+  events: AsyncCallback<UpEvent<T>>,
+}
 
 impl<T: Send + 'static> Subscriber<T> for ActorUpSubscriber<T> {
   fn on_subscribe(&self, subscription: Arc<dyn Subscription>) {
-    self.0.invoke(UpEvent::Subscribe(subscription));
+    // A stopped stage hears no event, so the subscription does not travel in one.
+    match self.state.with(|s| s.offer(subscription)) {
+      | Some(refused) => refused.cancel(),
+      | None => self.events.invoke(UpEvent::Subscribed),
+    }
   }
 
   fn on_next(&self, element: T) {
-    self.0.invoke(UpEvent::Next(element));
+    self.events.invoke(UpEvent::Next(element));
   }
 
   fn on_error(&self, error: StreamError) {
-    self.0.invoke(UpEvent::Error(error));
+    self.events.invoke(UpEvent::Error(error));
   }
 
   fn on_complete(&self) {
-    self.0.invoke(UpEvent::Complete);
+    self.events.invoke(UpEvent::Complete);
   }
 }
 
@@ -177,36 +209,20 @@ where
   T: Send + 'static,
   S: TypedFlowStage<In = T, Out = T> + 'static,
 {
-  let up_state = Arc::new(LockCell::new(UpState { sub: None, pending_request: 0, cancelled: false }));
+  let up_state = Arc::new(LockCell::new(UpState::new()));
   let mut up_stage = StageLogic::new(vec![], vec![0]);
   up_stage.set_label("source-bridge");
   up_stage.set_out_handler(0, Box::new(ActorUpOut(Arc::clone(&up_state))));
   let up_stop = Arc::clone(&up_state);
-  up_stage.set_post_stop(move || {
-    if let Some(sub) = up_stop.with(|s| {
-      s.cancelled = true;
-      s.sub.take()
-    }) {
-      sub.cancel();
-    }
-  });
+  up_stage.set_post_stop(move || cancel_upstream(&up_stop));
   let up_cb_state = Arc::clone(&up_state);
   let up_cb = up_stage.async_callback(move |cx, event: UpEvent<T>| match event {
-    | UpEvent::Subscribe(sub) => {
-      let (cancel, demand, prev) = up_cb_state.with(|s| {
-        if s.cancelled || cx.is_closed_out(OutletId::new(0)) {
-          (true, 0, None)
-        } else {
-          let prev = s.sub.replace(Arc::clone(&sub));
-          let pending = s.pending_request;
-          s.pending_request = 0;
-          (false, pending, prev)
-        }
+    | UpEvent::Subscribed => {
+      let (sub, demand) = up_cb_state.with(|s| {
+        s.opened = true;
+        (s.sub.clone(), mem::take(&mut s.pending_request))
       });
-      drop(prev);
-      if cancel {
-        sub.cancel();
-      } else if demand > 0 {
+      if let Some(sub) = sub.filter(|_| demand > 0) {
         sub.request(i64::try_from(demand).unwrap_or(i64::MAX));
       }
       Ok(())
@@ -216,23 +232,18 @@ where
         return Ok(());
       }
       if let Err(error) = cx.push(OutletId::new(0), elem) {
-        if let Some(sub) = up_cb_state.with(|s| {
-          s.cancelled = true;
-          s.sub.take()
-        }) {
-          sub.cancel();
-        }
+        cancel_upstream(&up_cb_state);
         cx.fail(OutletId::new(0), StreamError::from_protocol(error));
       }
       Ok(())
     },
     | UpEvent::Complete => {
-      drop(up_cb_state.with(|s| s.sub.take()));
+      drop(up_cb_state.with(UpState::close));
       cx.complete(OutletId::new(0));
       Ok(())
     },
     | UpEvent::Error(error) => {
-      drop(up_cb_state.with(|s| s.sub.take()));
+      drop(up_cb_state.with(UpState::close));
       cx.fail(OutletId::new(0), error);
       Ok(())
     },
@@ -296,7 +307,7 @@ where
     }
     return Ok(());
   }
-  let up_sub: Box<dyn Subscriber<T>> = Box::new(ActorUpSubscriber(up_cb));
+  let up_sub: Box<dyn Subscriber<T>> = Box::new(ActorUpSubscriber { state: up_state, events: up_cb });
   upstream.subscribe(Arc::from(up_sub));
   Ok(())
 }
