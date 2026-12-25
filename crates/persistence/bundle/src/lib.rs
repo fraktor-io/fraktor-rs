@@ -14,8 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! User-facing persistence bundle wiring `std` and `tokio` adaptors into the persistence kernel
-//! with zero upstream re-exports (#886, #946).
+//! User-facing persistence bundle wiring `std` and `tokio` storage plugins into
+//! [`PersistenceSetup`](fraktor_persistence_kernel::extension::PersistenceSetup) (#886, #2587, #2799).
 
 #![cfg_attr(not(feature = "std"), no_std)]
 #![deny(
@@ -31,23 +31,7 @@
 )]
 
 #[cfg(feature = "std")]
-mod bundle_error;
-#[cfg(feature = "std")]
-mod persist_batch_outcome;
-#[cfg(feature = "std")]
-mod restart_outcome;
-#[cfg(feature = "std")]
-mod std_persistence_bundle;
-#[cfg(feature = "tokio")]
-mod tokio_persistence_bundle;
+mod persistence_bundle;
 
 #[cfg(feature = "std")]
-pub use bundle_error::BundleError;
-#[cfg(feature = "std")]
-pub use persist_batch_outcome::PersistBatchOutcome;
-#[cfg(feature = "std")]
-pub use restart_outcome::RestartOutcome;
-#[cfg(feature = "std")]
-pub use std_persistence_bundle::StdPersistenceBundle;
-#[cfg(feature = "tokio")]
-pub use tokio_persistence_bundle::TokioPersistenceBundle;
+pub use persistence_bundle::PersistenceBundle;

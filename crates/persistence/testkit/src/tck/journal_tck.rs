@@ -18,19 +18,12 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use fraktor_persistence_kernel::resolve_journal;
 use fraktor_persistence_port::{
   journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
-  PersistencePluginId,
+  registry::ErasedJournal,
 };
 
-use crate::{
-  memory::InMemoryPluginRegistry,
-  tck::{
-    driver::{drive_mode, plugin_id},
-    TckMode,
-  },
-};
+use crate::tck::{driver::drive_mode, TckMode};
 
 /// The lowest and the highest sequence number of a replay, and its limit.
 type Window = (u64, u64, u64);
@@ -39,28 +32,22 @@ const ALL: Window = (1, u64::MAX, u64::MAX);
 
 enum JournalTarget<J> {
   Direct(J),
-  Registry { registry: Box<InMemoryPluginRegistry>, id: PersistencePluginId },
+  Erased(Box<dyn ErasedJournal>),
 }
 
 impl<J: JournalPort> JournalTarget<J> {
   fn new(mode: TckMode, journal: J) -> Self {
-    if !mode.uses_registry() {
-      return Self::Direct(journal);
+    if mode.uses_erased() {
+      Self::Erased(Box::new(journal))
+    } else {
+      Self::Direct(journal)
     }
-    let id = plugin_id("tck.journal");
-    let mut registry = Box::new(InMemoryPluginRegistry::new());
-    registry.register_journal(id.clone(), journal);
-    registry.set_default_journal(id.clone());
-    Self::Registry { registry, id }
   }
 
   fn write(&self, mode: TckMode, batches: Vec<JournalWriteBatch>) -> WriteResult {
     match self {
       | Self::Direct(j) => drive_mode(mode, j.write_messages(batches)),
-      | Self::Registry { registry, id } => {
-        let erased = resolve_journal(registry.as_ref(), Some(id)).expect("registered journal");
-        drive_mode(mode, erased.write_messages_erased(batches))
-      },
+      | Self::Erased(erased) => drive_mode(mode, erased.write_messages_erased(batches)),
     }
   }
 
@@ -73,10 +60,7 @@ impl<J: JournalPort> JournalTarget<J> {
   ) -> Result<(), JournalError> {
     match self {
       | Self::Direct(j) => drive_mode(mode, j.replay_messages(pid, from, to, max, callback)),
-      | Self::Registry { registry, id } => {
-        let erased = resolve_journal(registry.as_ref(), Some(id)).expect("registered journal");
-        drive_mode(mode, erased.replay_messages_erased(pid, from, to, max, callback))
-      },
+      | Self::Erased(erased) => drive_mode(mode, erased.replay_messages_erased(pid, from, to, max, callback)),
     }
   }
 
@@ -113,30 +97,21 @@ impl<J: JournalPort> JournalTarget<J> {
   fn delete_to(&self, mode: TckMode, pid: &str, to_seq: u64) -> Result<(), JournalError> {
     match self {
       | Self::Direct(j) => drive_mode(mode, j.delete_messages_to(pid, to_seq)),
-      | Self::Registry { registry, id } => {
-        let erased = resolve_journal(registry.as_ref(), Some(id)).expect("registered journal");
-        drive_mode(mode, erased.delete_messages_to_erased(pid, to_seq))
-      },
+      | Self::Erased(erased) => drive_mode(mode, erased.delete_messages_to_erased(pid, to_seq)),
     }
   }
 
   fn read_highest(&self, mode: TckMode, pid: &str, from_seq: u64) -> Result<u64, JournalError> {
     match self {
       | Self::Direct(j) => drive_mode(mode, j.read_highest_sequence_nr(pid, from_seq)),
-      | Self::Registry { registry, id } => {
-        let erased = resolve_journal(registry.as_ref(), Some(id)).expect("registered journal");
-        drive_mode(mode, erased.read_highest_sequence_nr_erased(pid, from_seq))
-      },
+      | Self::Erased(erased) => drive_mode(mode, erased.read_highest_sequence_nr_erased(pid, from_seq)),
     }
   }
 
   fn drop_unpolled_write(&self, batches: Vec<JournalWriteBatch>) {
     match self {
       | Self::Direct(j) => drop(j.write_messages(batches)),
-      | Self::Registry { registry, id } => {
-        let erased = resolve_journal(registry.as_ref(), Some(id)).expect("registered journal");
-        drop(erased.write_messages_erased(batches));
-      },
+      | Self::Erased(erased) => drop(erased.write_messages_erased(batches)),
     }
   }
 }

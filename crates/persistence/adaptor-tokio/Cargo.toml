@@ -7,7 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "Tokio asynchronous persistence future driver, supervised task dispatcher, and plugin registry for fraktor-rs"
+description = "Tokio runtime context adapters for persistence journal and snapshot store plugins in fraktor-rs"
 keywords = ["actor", "persistence", "adaptor", "tokio", "async"]
 categories = ["concurrency", "asynchronous"]
 publish = false
@@ -19,13 +19,12 @@ workspace = true
 [dependencies]
 fraktor-persistence-kernel.workspace = true
 fraktor-persistence-port.workspace = true
-tokio = { version = "1", default-features = false, features = ["macros", "rt", "sync", "time"] }
+tokio = { version = "1", default-features = false, features = ["rt"] }
 
 [dev-dependencies]
-fraktor-persistence-domain.workspace = true
+fraktor-actor.workspace = true
+fraktor-actor-adaptor-std.workspace = true
+fraktor-actor-kernel.workspace = true
 fraktor-persistence-testkit.workspace = true
-fraktor-testkit-itf.workspace = true
-quint-connect = "0.1.2"
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-tokio = { version = "1", default-features = false, features = ["macros", "rt", "rt-multi-thread", "sync", "test-util", "time"] }
+fraktor-testkit.workspace = true
+tokio = { version = "1", default-features = false, features = ["macros", "rt", "rt-multi-thread", "sync", "time"] }

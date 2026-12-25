@@ -1,9 +1,0 @@
-{
-  "spec": "crates/persistence/bundle/specs/interface/persistence_operation_timeouts_contract.qnt",
-  "main": "persistence_operation_timeouts",
-  "invariant": "invariant",
-  "max_steps": 5,
-  "timeout_sec": 45,
-  "full_max_steps": 7,
-  "full_timeout_sec": 180
-}

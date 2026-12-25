@@ -14,8 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Tokio asynchronous persistence future driver, supervised task dispatcher, and plugin registry
-//! for `fraktor-rs` persistence (#886, #946).
+//! Tokio runtime context adapters for [`JournalPort`](fraktor_persistence_port::journal::JournalPort)
+//! and [`SnapshotStorePort`](fraktor_persistence_port::snapshot::SnapshotStorePort) plugins running
+//! as actors under [`Persistence`](fraktor_persistence_kernel::extension::Persistence) (#2587, #2799).
 
 #![deny(
   missing_docs,
@@ -29,8 +30,10 @@
   clippy::needless_doctest_main
 )]
 
-pub mod driver;
-pub mod supervisor;
-mod tokio_plugin_registry;
+mod tokio_journal;
+mod tokio_port_future;
+mod tokio_snapshot_store;
 
-pub use tokio_plugin_registry::TokioPluginRegistry;
+pub use tokio_journal::TokioJournal;
+pub use tokio_port_future::TokioPortFuture;
+pub use tokio_snapshot_store::TokioSnapshotStore;

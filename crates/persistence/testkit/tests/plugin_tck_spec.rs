@@ -17,7 +17,7 @@
 //! Plugin TCK, third-party wrapper, registry, fault-injection, wake gate, and time dilation specs.
 
 use std::{
-  future::{ready, Future, Ready},
+  future::Future,
   panic::{catch_unwind, AssertUnwindSafe},
   pin::{pin, Pin},
   sync::{
@@ -33,16 +33,13 @@ use fraktor_persistence_kernel::drive;
 use fraktor_persistence_port::{
   durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
   journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult},
-  read_journal::{ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
-  PersistencePluginId, PersistencePluginRegistry, PortFuture,
+  PortFuture,
 };
 use fraktor_persistence_testkit::{
   dilated,
   fault::{DurableStateFault, JournalFault, SnapshotFault, WakeGate},
-  memory::{
-    InMemoryDurableStateStore, InMemoryJournal, InMemoryPluginRegistry, InMemorySnapshotStore, PendingPortFuture,
-  },
+  memory::{InMemoryDurableStateStore, InMemoryJournal, InMemorySnapshotStore, PendingPortFuture},
   tck::{DurableStateStoreTck, JournalTck, SnapshotStoreTck, TckMode},
   test_time_factor,
 };
@@ -79,26 +76,6 @@ impl JournalPort for ThirdPartyJournal {
   }
   fn read_highest_sequence_nr<'a>(&'a self, pid: &'a str, from: u64) -> Self::HighestSeqNrFuture<'a> {
     self.0.read_highest_sequence_nr(pid, from)
-  }
-}
-
-struct StubReadJournal;
-impl ReadJournalPort for StubReadJournal {
-  type IdsFuture<'a> = Ready<Result<Vec<String>, ReadJournalError>>;
-  type EventsByIdFuture<'a> = Ready<Result<Vec<ReadJournalEnvelope>, ReadJournalError>>;
-  type EventsByTagFuture<'a> = Ready<Result<Vec<ReadJournalEnvelope>, ReadJournalError>>;
-  type ChangesFuture<'a> = Ready<Result<Vec<ReadJournalChange>, ReadJournalError>>;
-  fn persistence_ids<'a>(&'a self, _: Option<&'a str>, _: usize) -> Self::IdsFuture<'a> {
-    ready(Ok(Vec::new()))
-  }
-  fn events_by_persistence_id<'a>(&'a self, _: &'a str, _: u64, _: u64, _: usize) -> Self::EventsByIdFuture<'a> {
-    ready(Ok(Vec::new()))
-  }
-  fn events_by_tag<'a>(&'a self, _: &'a str, _: &'a ReadJournalOffset, _: usize) -> Self::EventsByTagFuture<'a> {
-    ready(Ok(Vec::new()))
-  }
-  fn durable_state_changes<'a>(&'a self, _: &'a str, _: &'a ReadJournalOffset, _: usize) -> Self::ChangesFuture<'a> {
-    ready(Ok(Vec::new()))
   }
 }
 
@@ -145,8 +122,8 @@ fn replay_hands_over_events_before_its_failure_across_all_modes() {
     journal.inject_fault(JournalFault::ReplayFailAfter { prefix_len: 2, cause: JournalError::IoFailure("io".into()) });
     let cause = JournalTck::verify_replay_failure(journal, mode, "p1", &rows[..2]);
     assert_eq!(cause, JournalError::IoFailure("io".into()));
-    assert_eq!(mode.uses_registry(), matches!(mode, TckMode::RegistrySync | TckMode::RegistryAsync));
-    assert_eq!(mode.uses_async_await(), matches!(mode, TckMode::DirectAsync | TckMode::RegistryAsync));
+    assert_eq!(mode.uses_erased(), matches!(mode, TckMode::ErasedSync | TckMode::ErasedAsync));
+    assert_eq!(mode.uses_async_await(), matches!(mode, TckMode::DirectAsync | TckMode::ErasedAsync));
   }
 }
 
@@ -165,37 +142,12 @@ fn in_memory_journal_delete_messages_to_removes_rows_and_preserves_highest() {
 }
 
 #[test]
-fn registry_fault_injection_wake_gate_and_time_dilation_behave_deterministically() {
+fn fault_injection_wake_gate_and_time_dilation_behave_deterministically() {
   assert!(test_time_factor() >= 1.0);
   for ms in [0u64, 10, 250] {
     let base = Duration::from_millis(ms);
     assert!(dilated(base) >= base);
   }
-  let mut reg = InMemoryPluginRegistry::new();
-  let (jid, sid, did, rid) = (
-    PersistencePluginId::new("m.j").unwrap(),
-    PersistencePluginId::new("m.s").unwrap(),
-    PersistencePluginId::new("m.d").unwrap(),
-    PersistencePluginId::new("m.r").unwrap(),
-  );
-  reg.register_journal(jid.clone(), InMemoryJournal::new());
-  reg.register_snapshot_store(sid.clone(), InMemorySnapshotStore::new());
-  reg.register_durable_state_store(did.clone(), InMemoryDurableStateStore::new());
-  reg.register_read_journal(rid.clone(), StubReadJournal);
-  reg.set_default_journal(jid.clone());
-  reg.set_default_snapshot_store(sid.clone());
-  reg.set_default_durable_state_store(did.clone());
-  reg.set_default_read_journal(rid.clone());
-  assert_eq!(
-    (
-      reg.default_journal_id(),
-      reg.default_snapshot_store_id(),
-      reg.default_durable_state_store_id(),
-      reg.default_read_journal_id()
-    ),
-    (Some(&jid), Some(&sid), Some(&did), Some(&rid))
-  );
-  assert!(reg.read_journal(&rid).is_some());
 
   let snaps = InMemorySnapshotStore::new();
   snaps.set_pending_polls(0);

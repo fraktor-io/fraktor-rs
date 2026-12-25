@@ -491,16 +491,15 @@ name = "fraktor-persistence"
 version = "0.0.0"
 dependencies = [
  "fraktor-actor",
+ "fraktor-actor-adaptor-std",
+ "fraktor-actor-kernel",
  "fraktor-persistence-adaptor-std",
  "fraktor-persistence-adaptor-tokio",
  "fraktor-persistence-domain",
  "fraktor-persistence-kernel",
  "fraktor-persistence-port",
  "fraktor-persistence-testkit",
- "fraktor-testkit-itf",
- "quint-connect",
- "serde",
- "serde_json",
+ "fraktor-testkit",
  "tokio",
 ]
 
@@ -508,10 +507,14 @@ dependencies = [
 name = "fraktor-persistence-adaptor-std"
 version = "0.0.0"
 dependencies = [
+ "fraktor-actor",
+ "fraktor-actor-adaptor-std",
+ "fraktor-actor-kernel",
  "fraktor-persistence-domain",
  "fraktor-persistence-kernel",
  "fraktor-persistence-port",
  "fraktor-persistence-testkit",
+ "fraktor-testkit",
  "fraktor-testkit-itf",
  "quint-connect",
  "serde",
@@ -522,14 +525,13 @@ dependencies = [
 name = "fraktor-persistence-adaptor-tokio"
 version = "0.0.0"
 dependencies = [
- "fraktor-persistence-domain",
+ "fraktor-actor",
+ "fraktor-actor-adaptor-std",
+ "fraktor-actor-kernel",
  "fraktor-persistence-kernel",
  "fraktor-persistence-port",
  "fraktor-persistence-testkit",
- "fraktor-testkit-itf",
- "quint-connect",
- "serde",
- "serde_json",
+ "fraktor-testkit",
  "tokio",
 ]
 

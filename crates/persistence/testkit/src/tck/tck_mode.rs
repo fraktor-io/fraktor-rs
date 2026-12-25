@@ -23,28 +23,28 @@ pub enum TckMode {
   DirectSync,
   /// Direct GAT future call awaited inside an `async` consumer.
   DirectAsync,
-  /// `PersistencePluginRegistry` erased view driven through `fraktor_persistence_kernel::drive`.
-  RegistrySync,
-  /// `PersistencePluginRegistry` erased view awaited inside an `async` consumer.
-  RegistryAsync,
+  /// Type-erased port view driven through `fraktor_persistence_kernel::drive`.
+  ErasedSync,
+  /// Type-erased port view awaited inside an `async` consumer.
+  ErasedAsync,
 }
 
 impl TckMode {
-  /// Returns all four execution modes covering direct/registry and sync/async paths.
+  /// Returns all four execution modes covering direct/erased and sync/async paths.
   #[must_use]
   pub const fn all() -> [Self; 4] {
-    [Self::DirectSync, Self::DirectAsync, Self::RegistrySync, Self::RegistryAsync]
+    [Self::DirectSync, Self::DirectAsync, Self::ErasedSync, Self::ErasedAsync]
   }
 
-  /// Returns `true` when this mode resolves the plugin via `PersistencePluginRegistry`.
+  /// Returns `true` when this mode dispatches through the type-erased port view.
   #[must_use]
-  pub const fn uses_registry(self) -> bool {
-    matches!(self, Self::RegistrySync | Self::RegistryAsync)
+  pub const fn uses_erased(self) -> bool {
+    matches!(self, Self::ErasedSync | Self::ErasedAsync)
   }
 
   /// Returns `true` when this mode awaits the port future inside an `async` block.
   #[must_use]
   pub const fn uses_async_await(self) -> bool {
-    matches!(self, Self::DirectAsync | Self::RegistryAsync)
+    matches!(self, Self::DirectAsync | Self::ErasedAsync)
   }
 }

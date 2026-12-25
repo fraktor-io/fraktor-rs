@@ -156,7 +156,6 @@ crates/actor/bundle/specs/interface/watch_with_registration_contract.qnt
 crates/actor/bundle/specs/interface/watch_with_stash_contract.qnt
 crates/actor/bundle/specs/interface/wildcard_index_contract.qnt
 crates/persistence/bundle/specs/interface/persistence_journal_plugin_contract.qnt
-crates/persistence/bundle/specs/interface/persistence_operation_timeouts_contract.qnt
 crates/persistence/bundle/specs/interface/persistence_plugin_lookup_contract.qnt
 crates/stream/bundle/specs/interface/broadcast_hub_contract.qnt
 crates/stream/bundle/specs/interface/merge_hub_contract.qnt

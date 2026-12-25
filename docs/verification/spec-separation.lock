@@ -290,11 +290,6 @@ crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt  # moved from 
 crates/edge/kernel/specs/interface/edge_gateway_proxy_contract.qnt  # moved from crates/edge/kernel/specs/edge_gateway_proxy.qnt
 crates/edge/kernel/specs/interface/edge_gateway_session_contract.qnt  # moved from crates/edge/kernel/specs/edge_gateway_session.qnt
 crates/edge/kernel/specs/interface/edge_session_contract.qnt  # moved from crates/edge/kernel/specs/edge_session.qnt
-crates/persistence/adaptor-tokio/specs/interface/persistence_failed_snapshot_save_contract.qnt  # moved from crates/persistence/adaptor-tokio/specs/persistence_failed_snapshot_save.qnt
-crates/persistence/adaptor-tokio/specs/interface/persistence_supervised_overlap_contract.qnt  # moved from crates/persistence/adaptor-tokio/specs/persistence_supervised_overlap.qnt
-crates/persistence/adaptor-tokio/specs/interface/persistence_supervised_runtime_stop_contract.qnt  # moved from crates/persistence/adaptor-tokio/specs/persistence_supervised_runtime_stop.qnt
-crates/persistence/adaptor-tokio/specs/interface/persistence_tokio_driver_contract.qnt  # moved from crates/persistence/adaptor-tokio/specs/persistence_tokio_driver.qnt
-crates/persistence/bundle/specs/interface/persistence_operation_timeouts_contract.qnt  # moved from crates/persistence/bundle/specs/persistence_operation_timeouts.qnt
 crates/persistence/bundle/specs/interface/persistence_plugin_lookup_contract.qnt  # moved from crates/persistence/bundle/specs/persistence_plugin_lookup_contract.qnt
 crates/persistence/domain/specs/interface/persistence_effector_contract.qnt  # moved from crates/persistence/domain/specs/persistence_effector.qnt
 crates/persistence/kernel/specs/impl/event_adapters_impl.qnt  # moved from crates/persistence/kernel/specs/event_adapters.qnt

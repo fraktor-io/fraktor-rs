@@ -22,6 +22,7 @@ mod journal_tck;
 mod snapshot_store_tck;
 mod tck_mode;
 
+pub use driver::drive_port_future;
 pub use durable_state_store_tck::DurableStateStoreTck;
 pub use journal_tck::JournalTck;
 pub use snapshot_store_tck::SnapshotStoreTck;

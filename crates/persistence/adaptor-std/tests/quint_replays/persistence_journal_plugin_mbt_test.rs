@@ -34,12 +34,12 @@ use std::{
   time::Duration,
 };
 
-use fraktor_persistence_adaptor_std::{driver::SyncDriver, storage::FileJournal};
+use fraktor_persistence_adaptor_std::storage::FileJournal;
 use fraktor_persistence_port::{
   journal::{JournalError, JournalRecord, JournalWriteBatch},
   registry::{ErasedJournal, RegistryFuture},
 };
-use fraktor_persistence_testkit::{dilated, memory::InMemoryJournal};
+use fraktor_persistence_testkit::{dilated, memory::InMemoryJournal, tck::drive_port_future};
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
@@ -152,7 +152,7 @@ fn name_of(owner: u64) -> String {
 /// A journal that one caller after the other uses.
 struct Walk {
   opened: Opened,
-  driver: SyncDriver,
+  timeout: Duration,
   written: Vec<JournalRecord>,
   answers: Answers,
   /// What each replay has heard, by its place in `answers`.
@@ -161,20 +161,25 @@ struct Walk {
 
 impl Walk {
   fn start(open: fn() -> Opened) -> Self {
-    let driver = SyncDriver::new().with_timeout(dilated(Duration::from_secs(5)));
-    Self { opened: open(), driver, written: Vec::new(), answers: Answers::default(), heard: Vec::new() }
+    Self {
+      opened: open(),
+      timeout: dilated(Duration::from_secs(5)),
+      written: Vec::new(),
+      answers: Answers::default(),
+      heard: Vec::new(),
+    }
   }
 
   /// The answer to a call, or `None` when it does not come.
   fn answer<T: 'static>(&self, call: RegistryFuture<'_, Result<T, JournalError>>) -> Option<Result<T, JournalError>> {
-    self.driver.drive(call).ok()
+    drive_port_future(call, self.timeout)
   }
 
   /// The highest sequence number that an actor starts with.
   fn recovered(&self, owner: u64) -> u64 {
     let name = name_of(owner);
     let asked = self.opened.journal.read_highest_sequence_nr_erased(&name, 0);
-    self.driver.drive(asked).expect("an answer").expect("the highest sequence number")
+    drive_port_future(asked, self.timeout).expect("an answer").expect("the highest sequence number")
   }
 
   /// The next event of a request that began with event `write`.

@@ -1810,89 +1810,26 @@
     "scope": "\u524d\u56de\u306e\u5224\u5b9a\u6642\u523b\u304c\u7a7a\u304b\u3001\u5224\u5b9a\u9593\u9694\u304c\u904e\u304e\u305f\u304b\u3092\u8abf\u3079\u308b\u3002"
   },
   "persistence-adaptor-std-driver": {
-    "mbt": [
-      "persistence-std-driver"
-    ],
     "pbt": [
-      "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#sync_driver_handles_immediate_wake_before_wait_coalesced_timeout_shutdown_and_no_poll_after_done",
       "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#blocking_port_future_isolates_io_off_caller_thread_and_panics_if_polled_after_done"
     ],
-    "quint": [
-      "crates/persistence/adaptor-std/specs/interface/persistence_std_driver_contract.qnt#invariant"
-    ],
-    "scope": "Verify SyncDriver, DriverShutdown, DriverError, and BlockingPortFuture via Quint model checking, real-path MBT replays, wake/timeout/shutdown tests, and worker-isolation tests."
-  },
-  "persistence-adaptor-std-driver-immediate": {
-    "pbt": [
-      "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#sync_driver_handles_immediate_wake_before_wait_coalesced_timeout_shutdown_and_no_poll_after_done"
-    ],
-    "scope": "Verify SyncDriver::drive_immediate polls ready futures synchronously once and returns None for pending futures without blocking."
-  },
-  "persistence-adaptor-std-registry": {
-    "pbt": [
-      "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#sync_driver_covers_direct_and_registry_paths_and_missing_plugin_errors"
-    ],
-    "scope": "Verify StdPluginRegistry registration, default selection (journal, snapshot, durable-state, read-journal), with_file_plugins wiring, and SyncDriver registry dispatch helpers."
+    "scope": "Verify BlockingPortFuture worker isolation and poll-after-completion guard."
   },
   "persistence-adaptor-std-storage": {
     "pbt": [
       "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#file_plugins_pass_full_plugin_tck_in_isolated_temp_dirs",
+      "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#file_journal_and_local_snapshot_store_run_via_persistence_extension",
       "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_prefix",
-      "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#sync_driver_covers_direct_and_registry_paths_and_missing_plugin_errors",
       "crates/persistence/adaptor-std/src/storage/local_snapshot_store_test.rs#load_tries_as_many_snapshots_as_the_store_was_opened_with"
     ],
-    "scope": "Verify FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, crash/truncation recovery, root-ownership guards, damaged snapshots, and direct/registry operations."
-  },
-  "persistence-adaptor-tokio-driver": {
-    "mbt": [
-      "persistence-tokio-driver"
-    ],
-    "pbt": [
-      "crates/persistence/adaptor-tokio/tests/plugin_tck_and_supervision_spec.rs#tokio_driver_awaits_direct_gat_futures_as_send_and_dispatches_registry_plugins",
-      "crates/persistence/adaptor-tokio/tests/plugin_tck_and_supervision_spec.rs#async_mock_plugins_pass_full_plugin_tck_and_replay_failure_prefix"
-    ],
-    "quint": [
-      "crates/persistence/adaptor-tokio/specs/interface/persistence_tokio_driver_contract.qnt#invariant"
-    ],
-    "scope": "Verify TokioDriver, TokioDriverShutdown, and TokioDriverError via Quint model checking, real-path quint-connect MBT replays, direct GAT future Send awaits, and Plugin TCK runs."
-  },
-  "persistence-adaptor-tokio-registry": {
-    "pbt": [
-      "crates/persistence/adaptor-tokio/tests/plugin_tck_and_supervision_spec.rs#tokio_driver_awaits_direct_gat_futures_as_send_and_dispatches_registry_plugins"
-    ],
-    "scope": "Verify TokioPluginRegistry registration, default selection (journal, snapshot, durable-state, read-journal), and TokioDriver registry dispatch helpers."
-  },
-  "persistence-adaptor-tokio-supervisor": {
-    "mbt": [
-      "persistence-failed-snapshot-save",
-      "persistence-supervised-runtime-stop",
-      "persistence-supervised-overlap",
-      "persistence-tokio-driver"
-    ],
-    "pbt": [
-      "crates/persistence/adaptor-tokio/tests/runtime_stop/runtime_stop_test.rs#a_stopped_runtime_ends_the_calls_that_wait_for_the_store",
-      "crates/persistence/adaptor-tokio/tests/plugin_tck_and_supervision_spec.rs#tokio_task_supervisor_proves_single_terminal_result_and_fences_stale_replies"
-    ],
-    "quint": [
-      "crates/persistence/adaptor-tokio/specs/interface/persistence_failed_snapshot_save_contract.qnt#invariant",
-      "crates/persistence/adaptor-tokio/specs/interface/persistence_supervised_runtime_stop_contract.qnt#invariant",
-      "crates/persistence/adaptor-tokio/specs/interface/persistence_supervised_overlap_contract.qnt#invariant",
-      "crates/persistence/adaptor-tokio/specs/interface/persistence_tokio_driver_contract.qnt#invariant"
-    ],
-    "scope": "Verify TokioTaskSupervisor, TokioPersistenceRequest, TokioPersistenceResponse, and TokioTaskReply via Quint model checking, quint-connect MBT replays, and supervised cancellation/panic/timeout/shutdown/restart/runtime-stop tests."
+    "scope": "Verify FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, Persistence extension actor wiring, crash/truncation recovery, root-ownership guards, and damaged snapshots."
   },
   "persistence-bundle": {
-    "mbt": [
-      "persistence-bundle-stop"
-    ],
     "pbt": [
-      "crates/persistence/bundle/tests/persistence_bundle_spec.rs#std_persistence_bundle_wires_file_plugins_actor_recovery_and_durable_state",
-      "crates/persistence/bundle/tests/persistence_bundle_spec.rs#tokio_persistence_bundle_wires_std_file_and_tokio_async_plugins_end_to_end"
+      "crates/persistence/bundle/tests/persistence_bundle_spec.rs#file_persistence_setup_persists_replays_and_snapshots_across_restart",
+      "crates/persistence/bundle/tests/persistence_bundle_spec.rs#tokio_plugin_builders_wire_into_persistence_setup"
     ],
-    "quint": [
-      "crates/persistence/bundle/specs/interface/persistence_bundle_stop_contract.qnt#invariant"
-    ],
-    "scope": "Verify StdPersistenceBundle and TokioPersistenceBundle end-to-end wiring of fraktor-persistence-kernel with std file plugins and tokio async plugins, and what both return when an actor stops."
+    "scope": "Verify PersistenceBundle wires FileJournal, LocalSnapshotStore, and Tokio-backed plugins into PersistenceSetup for actor-based persistence."
   },
   "persistence-delivery-window": {
     "lean": [
@@ -1996,19 +1933,6 @@
       "crates/persistence/domain/specs/interface/persistence_effector_contract.qnt#invariant"
     ],
     "scope": "Decide whether the persisted, ephemeral and deferred modes write the journal and retain writes, in the persistence domain value object and Lean 4."
-  },
-  "persistence-operation-timeouts": {
-    "mbt": [
-      "persistence-operation-timeouts"
-    ],
-    "pbt": [
-      "crates/persistence/bundle/tests/operation_timeouts/tokio_limits_test.rs#a_recovery_stops_the_actor_after_the_default_limit_of_the_silent_call",
-      "crates/persistence/bundle/tests/operation_timeouts/tokio_limits_test.rs#every_supervised_call_has_the_default_limit_of_its_kind"
-    ],
-    "quint": [
-      "crates/persistence/bundle/specs/interface/persistence_operation_timeouts_contract.qnt#invariant"
-    ],
-    "scope": "Every kind of storage call through the Tokio supervisor ends after its own limit, with Pekko's values by default and without a limit only where the configuration or Pekko sets none."
   },
   "persistence-plugin-registry": {
     "mbt": [
@@ -2168,7 +2092,7 @@
     "pbt": [
       "crates/persistence/testkit/tests/plugin_tck_spec.rs#in_memory_plugins_pass_full_tck_across_immediate_and_deferred_answers",
       "crates/persistence/testkit/tests/plugin_tck_spec.rs#replay_hands_over_events_before_its_failure_across_all_modes",
-      "crates/persistence/testkit/tests/plugin_tck_spec.rs#registry_fault_injection_wake_gate_and_time_dilation_behave_deterministically"
+      "crates/persistence/testkit/tests/plugin_tck_spec.rs#fault_injection_wake_gate_and_time_dilation_behave_deterministically"
     ],
     "scope": "Verify fraktor-persistence-testkit in-memory plugins, deterministic pending futures and wake gates, fault injection, plugin registry, time dilation, and reusable Plugin TCK suites across direct/registry and sync/async routes."
   },
@@ -6018,5 +5942,11 @@
       "crates/remote/kernel/specs/interface/remote_envelope_buffer_pool_contract.qnt#sendingReuses"
     ],
     "scope": "Acquiring, filling, outgrowing and releasing envelope buffers, and an OutboundConnection that shares the pool and gives its buffer back after a sent and after a refused message, replayed with the allocations counted, with negative controls naming the action and the fields that differ."
+  },
+  "persistence-adaptor-tokio-plugin": {
+    "pbt": [
+      "crates/persistence/adaptor-tokio/tests/tokio_persistence_plugin_spec.rs#tokio_journal_and_snapshot_store_run_as_persistence_extension_actors"
+    ],
+    "scope": "Verify TokioPortFuture, TokioJournal, and TokioSnapshotStore enter the Tokio runtime handle on creation, polling, and drop when running inside Persistence extension actors."
   }
 }

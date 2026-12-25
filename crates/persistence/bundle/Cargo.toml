@@ -7,7 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "Persistence bundle for fraktor-rs wiring std and Tokio adaptors into the persistence kernel"
+description = "Persistence bundle for fraktor-rs wiring std and Tokio adaptors into the Persistence extension"
 keywords = ["actor", "persistence", "event-sourcing", "tokio", "fraktor"]
 categories = ["concurrency", "asynchronous"]
 publish = false
@@ -20,7 +20,7 @@ workspace = true
 [features]
 default = ["std"]
 std = ["dep:fraktor-persistence-adaptor-std"]
-tokio = ["std", "dep:fraktor-persistence-adaptor-tokio"]
+tokio = ["std", "dep:fraktor-persistence-adaptor-tokio", "dep:tokio"]
 
 [dependencies]
 fraktor-persistence-adaptor-std = { workspace = true, optional = true }
@@ -28,42 +28,17 @@ fraktor-persistence-adaptor-tokio = { workspace = true, optional = true }
 fraktor-persistence-domain = { workspace = true }
 fraktor-persistence-kernel = { workspace = true }
 fraktor-persistence-port = { workspace = true }
+tokio = { version = "1", default-features = false, features = ["rt"], optional = true }
 
 [dev-dependencies]
 fraktor-actor = { workspace = true }
+fraktor-actor-adaptor-std = { workspace = true }
+fraktor-actor-kernel = { workspace = true }
 fraktor-persistence-testkit = { workspace = true }
-fraktor-testkit-itf = { workspace = true }
-quint-connect = "0.1.2"
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-tokio = { version = "1", default-features = false, features = ["macros", "rt", "rt-multi-thread", "sync", "test-util", "time"] }
-
-[[test]]
-name = "operation_timeouts"
-path = "tests/operation_timeouts/main.rs"
-required-features = ["tokio"]
+fraktor-testkit = { workspace = true }
+tokio = { version = "1", default-features = false, features = ["macros", "rt", "rt-multi-thread", "time"] }
 
 [[test]]
 name = "persistence_bundle_spec"
 path = "tests/persistence_bundle_spec.rs"
 required-features = ["std"]
-
-[[test]]
-name = "snapshot_failure_robustness_spec"
-path = "tests/snapshot_failure_robustness_spec.rs"
-required-features = ["tokio"]
-
-[[test]]
-name = "snapshot_retention_spec"
-path = "tests/snapshot_retention_spec.rs"
-required-features = ["std"]
-
-[[test]]
-name = "replay_max_spec"
-path = "tests/replay_max_spec.rs"
-required-features = ["std"]
-
-[[test]]
-name = "tokio_persistence_bundle_cancel_mbt_test"
-path = "tests/tokio_persistence_bundle_cancel_mbt_test.rs"
-required-features = ["tokio"]

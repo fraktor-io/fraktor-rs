@@ -49,11 +49,11 @@ use fraktor_persistence_port::{
   durable_state::{DurableStateRecord, DurableStateStorePort},
   journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, WriterUuid},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
-  PersistencePluginId, PortFuture,
+  PortFuture,
 };
 use fraktor_persistence_testkit::{
   fault::{JournalFault, SnapshotFault, WakeGate},
-  memory::{InMemoryDurableStateStore, InMemoryJournal, InMemoryPluginRegistry, InMemorySnapshotStore},
+  memory::{InMemoryDurableStateStore, InMemoryJournal, InMemorySnapshotStore},
 };
 
 #[derive(Default)]
@@ -361,22 +361,16 @@ fn fault_injection_event_adapter_and_retention_work_end_to_end() {
 
 #[test]
 fn durable_state_coordinator_and_at_least_once_delivery_work_with_in_memory_stores() {
-  let mut reg = InMemoryPluginRegistry::new();
-  let sid = PersistencePluginId::new("mem.state").unwrap();
-  reg.register_durable_state_store(sid.clone(), InMemoryDurableStateStore::new().with_pending_polls(1));
-  reg.set_default_durable_state_store(sid);
+  let state_store = InMemoryDurableStateStore::new().with_pending_polls(1);
   let mut coord = DurableStateCoordinator::new("cart-1".into());
   let (sig, waker) = waker_pair();
   let wait = || {
     assert!(sig.0.swap(0, Ordering::AcqRel) >= 1);
     Ok::<(), ()>(())
   };
-  assert_eq!(
-    coord.execute_get_via_registry(&reg, None, &waker, wait),
-    DurableStateOutcome::Loaded { record: None, revision: 0 }
-  );
+  assert_eq!(coord.execute_get(&state_store, &waker, wait), DurableStateOutcome::Loaded { record: None, revision: 0 });
   assert!(matches!(
-    coord.execute_upsert_via_registry(&reg, None, ds_rec("cart-1", 1, "checkout"), &waker, wait),
+    coord.execute_upsert(&state_store, ds_rec("cart-1", 1, "checkout"), &waker, wait),
     DurableStateOutcome::Upserted { revision: 1, .. }
   ));
 

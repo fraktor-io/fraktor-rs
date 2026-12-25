@@ -22,11 +22,14 @@ use std::{
   time::Duration,
 };
 
-use fraktor_persistence_port::durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort};
-use fraktor_persistence_testkit::dilated;
+use fraktor_persistence_port::{
+  durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
+  PortFuture,
+};
+use fraktor_persistence_testkit::{dilated, tck::drive_port_future};
 
 use super::FileDurableStateStore;
-use crate::{driver::SyncDriver, storage::atomic_io::sync_dir};
+use crate::storage::atomic_io::sync_dir;
 
 static NEXT_TEST_DIR_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -51,8 +54,16 @@ impl Drop for TempDir {
   }
 }
 
-fn driver() -> SyncDriver {
-  SyncDriver::new().with_timeout(dilated(Duration::from_secs(5)))
+struct TestDriver(Duration);
+
+impl TestDriver {
+  fn drive<F: PortFuture>(&self, future: F) -> Result<F::Output, ()> {
+    drive_port_future(future, self.0).ok_or(())
+  }
+}
+
+fn driver() -> TestDriver {
+  TestDriver(dilated(Duration::from_secs(5)))
 }
 
 fn record(pid: &str, rev: u64) -> DurableStateRecord {

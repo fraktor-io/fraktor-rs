@@ -14,19 +14,21 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Plugin TCK conformance, crash recovery, registry wiring, and synchronous driver tests (#945).
+//! Plugin TCK conformance, crash recovery, and `Persistence` extension wiring tests for
+//! file-backed storage plugins (#945, #2587, #2799).
 
 use std::{
   env,
   fs::{self, OpenOptions},
-  future::{pending, ready, Future, Ready},
+  future::Future,
   io::Write,
+  num::NonZeroUsize,
   panic::{catch_unwind, AssertUnwindSafe},
   path::{Path, PathBuf},
   pin::Pin,
   process,
   sync::{
-    atomic::{AtomicU64, AtomicUsize, Ordering},
+    atomic::{AtomicU64, Ordering},
     Arc,
   },
   task::{Context, Poll, Waker},
@@ -34,25 +36,32 @@ use std::{
   time::Duration,
 };
 
-use fraktor_persistence_adaptor_std::{
-  driver::{DriverError, DriverShutdown, SyncDriver},
-  storage::{FileDurableStateStore, FileJournal, LocalSnapshotStore},
-  StdPluginRegistry,
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
+  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  message::Message,
 };
-use fraktor_persistence_kernel::replay::collect_replay;
+use fraktor_persistence_adaptor_std::storage::{FileDurableStateStore, FileJournal, LocalSnapshotStore};
+use fraktor_persistence_kernel::{
+  adapter::PersistentRepr,
+  extension::{Persistence, PersistenceSetup},
+  journal::protocol::{AtomicWrite, PersistentEnvelope, ReplayMessages, ReplayResponse, WriteMessages, WriteResponse},
+  replay::collect_replay,
+  snapshot::protocol::{LoadSnapshot, LoadSnapshotResult, SaveSnapshot, SaveSnapshotSuccess, SnapshotMetadata},
+};
 use fraktor_persistence_port::{
   durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
   journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch},
-  read_journal::{ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort},
-  snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
-  PersistencePluginId, PersistencePluginRegistry,
+  snapshot::{SnapshotRecord, SnapshotSelection, SnapshotStorePort},
+  PortFuture,
 };
 use fraktor_persistence_testkit::{
   dilated,
-  fault::WakeGate,
-  memory::InMemoryJournal,
-  tck::{DurableStateStoreTck, JournalTck, SnapshotStoreTck, TckMode},
+  tck::{drive_port_future, DurableStateStoreTck, JournalTck, SnapshotStoreTck, TckMode},
 };
+use fraktor_testkit::test_kit::TestProbe;
 
 static NEXT_DIR_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -77,8 +86,12 @@ impl Drop for TempDir {
   }
 }
 
-fn plugin_id(raw: &str) -> PersistencePluginId {
-  PersistencePluginId::new(raw).expect("valid plugin id")
+struct TestDriver(Duration);
+
+impl TestDriver {
+  fn drive<F: PortFuture>(&self, future: F) -> Result<F::Output, ()> {
+    drive_port_future(future, self.0).ok_or(())
+  }
 }
 
 fn journal_rec(pid: &str, seq: u64, writer: &str, deleted: bool) -> JournalRecord {
@@ -145,223 +158,95 @@ fn file_plugins_pass_full_plugin_tck_in_isolated_temp_dirs() {
   }
 }
 
-struct StubReadJournal;
-
-impl ReadJournalPort for StubReadJournal {
-  type ChangesFuture<'a> = Ready<Result<Vec<ReadJournalChange>, ReadJournalError>>;
-  type EventsByIdFuture<'a> = Ready<Result<Vec<ReadJournalEnvelope>, ReadJournalError>>;
-  type EventsByTagFuture<'a> = Ready<Result<Vec<ReadJournalEnvelope>, ReadJournalError>>;
-  type IdsFuture<'a> = Ready<Result<Vec<String>, ReadJournalError>>;
-
-  fn persistence_ids<'a>(&'a self, _: Option<&'a str>, _: usize) -> Self::IdsFuture<'a> {
-    ready(Ok(Vec::new()))
-  }
-
-  fn events_by_persistence_id<'a>(&'a self, _: &'a str, _: u64, _: u64, _: usize) -> Self::EventsByIdFuture<'a> {
-    ready(Ok(Vec::new()))
-  }
-
-  fn events_by_tag<'a>(&'a self, _: &'a str, _: &'a ReadJournalOffset, _: usize) -> Self::EventsByTagFuture<'a> {
-    ready(Ok(Vec::new()))
-  }
-
-  fn durable_state_changes<'a>(&'a self, _: &'a str, _: &'a ReadJournalOffset, _: usize) -> Self::ChangesFuture<'a> {
-    ready(Ok(Vec::new()))
-  }
-}
-
 #[test]
-fn sync_driver_covers_direct_and_registry_paths_and_missing_plugin_errors() {
-  let root = TempDir::new("registry-all");
-  let (j_id, s_id, d_id, rj_id, missing) = (
-    plugin_id("std.journal"),
-    plugin_id("std.snapshot"),
-    plugin_id("std.durable"),
-    plugin_id("std.read-journal"),
-    plugin_id("std.missing"),
-  );
-  let driver = SyncDriver::new().with_timeout(dilated(Duration::from_secs(5)));
+fn file_journal_and_local_snapshot_store_run_via_persistence_extension() {
+  let root = TempDir::new("persistence-ext");
+  let journal_dir = root.path().join("journal");
+  let snapshot_dir = root.path().join("snapshots");
 
-  let mut reg =
-    StdPluginRegistry::with_file_plugins(root.path(), j_id.clone(), s_id.clone(), d_id.clone()).expect("open registry");
-  assert_eq!(
-    (reg.default_journal_id(), reg.default_snapshot_store_id(), reg.default_durable_state_store_id()),
-    (Some(&j_id), Some(&s_id), Some(&d_id))
-  );
-  assert_eq!(reg.default_read_journal_id(), None);
-  assert!(reg.read_journal(&missing).is_none());
-  reg.register_read_journal(rj_id.clone(), StubReadJournal);
-  reg.set_default_read_journal(rj_id.clone());
-  assert_eq!(reg.default_read_journal_id(), Some(&rj_id));
-  assert!(reg.read_journal(&rj_id).is_some());
+  let persistence_setup = PersistenceSetup::new()
+    .with_plugin("std.file-journal", FileJournal::plugin_settings(&journal_dir))
+    .with_default_journal("std.file-journal")
+    .with_plugin("std.local-snapshot", LocalSnapshotStore::plugin_settings(&snapshot_dir))
+    .with_default_snapshot_store("std.local-snapshot");
 
-  for (pid, seq) in [("orders", 1u64), ("ledger", 1)] {
-    let batch = JournalWriteBatch::new(pid.into(), vec![journal_rec(pid, seq, "w1", false)]).expect("batch");
-    assert_eq!(
-      driver.drive_journal(&reg, None, |j| j.write_messages_erased(vec![batch])).expect("driver").expect("write"),
-      vec![Ok(())]
+  let threads = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5)))
+    .with_setup(persistence_setup);
+  let mut system = ActorSystem::with_setup("StdFilePlugins", Arc::new(ChannelBoundary::new()), setup);
+
+  let persistence = Persistence::get(&system.downgrade()).expect("persistence extension");
+  let journal_actor = persistence.journal_for("").expect("default file journal actor");
+  let snapshot_actor = persistence.snapshot_store_for("").expect("default local snapshot store actor");
+
+  let mut probe = TestProbe::new(&mut system);
+
+  for (idx, entity_id) in ["orders-1", "orders-2"].into_iter().enumerate() {
+    let seq = (idx + 1) as u64;
+    let repr = PersistentRepr {
+      persistence_id: String::from(entity_id),
+      sequence_nr: seq,
+      writer_uuid: String::from("w1"),
+      timestamp_millis: 0,
+      manifest: String::new(),
+      tags: Vec::new(),
+      deleted: false,
+      payload: Message::new(format!("order-created-{seq}")),
+      sender: None,
+    };
+    let batch = AtomicWrite::new(vec![Arc::new(repr)]).expect("non-empty batch");
+    journal_actor.tell(
+      WriteMessages {
+        messages: vec![PersistentEnvelope::Atomic(batch)],
+        persistent_actor: probe.ref_handle(),
+        actor_instance_id: seq as i32,
+        bypass_circuit_breaker: false,
+      },
+      probe.ref_handle(),
     );
-    assert_eq!(
-      driver
-        .drive_journal(&reg, Some(&j_id), |j| j.read_highest_sequence_nr_erased(pid, 0))
-        .expect("driver")
-        .expect("high"),
-      seq
+    assert!(matches!(probe.expect_msg_type::<WriteResponse>(), WriteResponse::WriteMessagesSuccessful));
+    assert!(matches!(probe.expect_msg_type::<WriteResponse>(), WriteResponse::WriteMessageSuccess { .. }));
+
+    journal_actor.tell(
+      ReplayMessages {
+        from_sequence_nr: 1,
+        to_sequence_nr: u64::MAX,
+        max: u64::MAX,
+        persistence_id: String::from(entity_id),
+        persistent_actor: probe.ref_handle(),
+      },
+      probe.ref_handle(),
     );
-    let journal = reg.journal(&j_id).expect("registered journal");
-    assert_eq!(driver.drive(collect_replay(journal, pid, 1, seq, 5)).expect("driver").expect("replay").len(), 1);
-    driver.drive_journal(&reg, None, |j| j.delete_messages_to_erased(pid, seq)).expect("driver").expect("delete");
+    assert!(matches!(probe.expect_msg_type::<ReplayResponse>(), ReplayResponse::ReplayedMessage(_)));
+    assert!(matches!(
+      probe.expect_msg_type::<ReplayResponse>(),
+      ReplayResponse::RecoverySuccess { highest_sequence_nr } if highest_sequence_nr == seq
+    ));
 
-    let snap = snap_rec(pid, seq, 100);
-    driver.drive_snapshot_store(&reg, None, |s| s.save_snapshot_erased(snap.clone())).expect("driver").expect("save");
-    assert_eq!(
-      driver
-        .drive_snapshot_store(&reg, Some(&s_id), |s| s.load_snapshot_erased(pid, SnapshotSelection::latest()))
-        .expect("driver")
-        .expect("load"),
-      Some(snap)
+    snapshot_actor.tell(
+      SaveSnapshot {
+        metadata: SnapshotMetadata { persistence_id: String::from(entity_id), sequence_nr: seq, timestamp_millis: 200 },
+        snapshot: Message::new(format!("snap-state-{seq}")),
+      },
+      probe.ref_handle(),
     );
-    driver
-      .drive_snapshot_store(&reg, None, |s| s.delete_snapshot_erased(pid, seq, Some(100)))
-      .expect("driver")
-      .expect("del");
+    assert_eq!(probe.expect_msg_type::<SaveSnapshotSuccess>().metadata.sequence_nr, seq);
 
-    let st = state_rec(pid, seq, "v1");
-    driver
-      .drive_durable_state_store(&reg, None, |s| s.upsert_object_erased(st.clone()))
-      .expect("driver")
-      .expect("upsert");
-    assert_eq!(
-      driver.drive_durable_state_store(&reg, Some(&d_id), |s| s.get_object_erased(pid)).expect("driver").expect("get"),
-      (Some(st), seq)
+    snapshot_actor.tell(
+      LoadSnapshot {
+        persistence_id: String::from(entity_id),
+        criteria: SnapshotSelection::latest(),
+        to_sequence_nr: u64::MAX,
+      },
+      probe.ref_handle(),
     );
-    driver
-      .drive_durable_state_store(&reg, None, |s| s.delete_object_erased(pid, Some(seq + 1)))
-      .expect("driver")
-      .expect("delete");
+    let loaded = probe.expect_msg_type::<LoadSnapshotResult>();
+    assert_eq!(loaded.snapshot.expect("saved snapshot").metadata.sequence_nr, seq);
   }
 
-  assert!(matches!(
-    driver.drive_journal(&reg, Some(&missing), |j| j.write_messages_erased(Vec::new())).expect("driver"),
-    Err(JournalError::Unavailable(_))
-  ));
-  assert!(matches!(
-    driver
-      .drive_snapshot_store(&reg, Some(&missing), |s| s.load_snapshot_erased("o", SnapshotSelection::latest()))
-      .expect("driver"),
-    Err(SnapshotError::Unavailable(_))
-  ));
-  assert!(matches!(
-    driver.drive_durable_state_store(&reg, Some(&missing), |s| s.get_object_erased("o")).expect("driver"),
-    Err(DurableStateError::Unavailable(_))
-  ));
-
-  let direct = TempDir::new("direct-all");
-  let journal = FileJournal::open(direct.path().join("j")).expect("open j");
-  let snaps = LocalSnapshotStore::open(direct.path().join("s")).expect("open s");
-  let states = FileDurableStateStore::open(direct.path().join("d")).expect("open d");
-  assert_eq!(
-    (journal.root_dir(), snaps.root_dir(), states.root_dir()),
-    (
-      fs::canonicalize(direct.path().join("j")).expect("canonical j").as_path(),
-      fs::canonicalize(direct.path().join("s")).expect("canonical s").as_path(),
-      fs::canonicalize(direct.path().join("d")).expect("canonical d").as_path(),
-    )
-  );
-  let b = JournalWriteBatch::new("e".into(), vec![journal_rec("e", 1, "w", false)]).expect("batch");
-  driver.drive(journal.write_messages(vec![b])).expect("driver").expect("write");
-  assert_eq!(driver.drive(journal.read_highest_sequence_nr("e", 0)).expect("driver").expect("high"), 1);
-  assert_eq!(driver.drive(collect_replay(&journal, "e", 1, 1, 5)).expect("driver").expect("replay").len(), 1);
-  driver.drive(snaps.save_snapshot(snap_rec("e", 1, 10))).expect("driver").expect("save");
-  assert!(driver
-    .drive(snaps.load_snapshot("e", SnapshotSelection::latest()))
-    .expect("driver")
-    .expect("load")
-    .is_some());
-  driver.drive(states.upsert_object(state_rec("e", 1, "t"))).expect("driver").expect("upsert");
-  assert_eq!(driver.drive(states.get_object("e")).expect("driver").expect("get").1, 1);
-}
-
-struct WakeBeforeWaitFuture {
-  remaining_pending: usize,
-  wakes_per_pending: usize,
-  polls: Arc<AtomicUsize>,
-  completed: bool,
-}
-
-impl Future for WakeBeforeWaitFuture {
-  type Output = usize;
-
-  fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-    let this = self.get_mut();
-    assert!(!this.completed, "polled after completion");
-    let count = this.polls.fetch_add(1, Ordering::SeqCst) + 1;
-    if this.remaining_pending > 0 {
-      this.remaining_pending -= 1;
-      for _ in 0..this.wakes_per_pending {
-        cx.waker().wake_by_ref();
-      }
-      return Poll::Pending;
-    }
-    this.completed = true;
-    Poll::Ready(count)
-  }
-}
-
-struct SelfWakingForever;
-
-impl Future for SelfWakingForever {
-  type Output = ();
-
-  fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
-    cx.waker().wake_by_ref();
-    Poll::Pending
-  }
-}
-
-#[test]
-fn sync_driver_handles_immediate_wake_before_wait_coalesced_timeout_shutdown_and_no_poll_after_done() {
-  for val in [0usize, 1, 42, usize::MAX] {
-    assert_eq!(SyncDriver::drive_immediate(ready(val)), Some(val));
-    assert_eq!(SyncDriver::drive_immediate(pending::<usize>()), None);
-  }
-
-  let driver = SyncDriver::new().with_timeout(dilated(Duration::from_secs(5)));
-  for (remaining_pending, wakes_per_pending) in [(0usize, 0usize), (1, 1), (2, 4), (3, 2)] {
-    let polls = Arc::new(AtomicUsize::new(0));
-    let total = driver
-      .drive(WakeBeforeWaitFuture { remaining_pending, wakes_per_pending, polls: Arc::clone(&polls), completed: false })
-      .expect("coalesced wake-before-wait completes");
-    assert_eq!((total, polls.load(Ordering::SeqCst)), (remaining_pending + 1, remaining_pending + 1));
-  }
-
-  assert_eq!(
-    driver.drive_with_timeout(pending::<()>(), dilated(Duration::from_millis(15))),
-    Err(DriverError::TimedOut)
-  );
-  assert_eq!(
-    driver.drive_with_timeout(SelfWakingForever, dilated(Duration::from_millis(15))),
-    Err(DriverError::TimedOut)
-  );
-
-  let shutdown = DriverShutdown::new();
-  let shutdown_driver = SyncDriver::new().with_shutdown(shutdown.clone());
-  assert!(!shutdown_driver.shutdown_handle().is_triggered());
-
-  let gate = WakeGate::new();
-  let journal = InMemoryJournal::new();
-  journal.arm_gate(gate.clone());
-  let trigger = shutdown.clone();
-  let releaser = thread::spawn(move || {
-    while !gate.is_parked() {
-      thread::sleep(dilated(Duration::from_millis(2)));
-    }
-    trigger.trigger();
-  });
-  assert_eq!(shutdown_driver.drive(journal.read_highest_sequence_nr("orders", 0)), Err(DriverError::Shutdown));
-  releaser.join().expect("join shutdown trigger");
-  assert!(shutdown.is_triggered());
-  assert_eq!(shutdown_driver.drive(ready(1u8)), Err(DriverError::Shutdown));
+  system.terminate();
 }
 
 #[test]
@@ -394,7 +279,7 @@ fn blocking_port_future_isolates_io_off_caller_thread_and_panics_if_polled_after
 #[test]
 fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_prefix() {
   let dir = TempDir::new("crash-recovery");
-  let driver = SyncDriver::new().with_timeout(dilated(Duration::from_secs(5)));
+  let driver = TestDriver(dilated(Duration::from_secs(5)));
 
   let (r1, r2a, r2b, r3) = (
     journal_rec("orders", 1, "wA", false),

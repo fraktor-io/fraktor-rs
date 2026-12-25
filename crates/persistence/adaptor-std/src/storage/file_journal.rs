@@ -24,6 +24,8 @@ use std::{
   sync::{Arc, Mutex},
 };
 
+use fraktor_actor_kernel::kernel::actor::extension::ExtensionError;
+use fraktor_persistence_kernel::{extension::PluginSettings, journal::AsyncWriteJournal};
 use fraktor_persistence_port::journal::{
   JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult,
 };
@@ -143,6 +145,25 @@ impl FileJournal {
   #[must_use]
   pub fn root_dir(&self) -> &Path {
     self.core.root()
+  }
+
+  /// Builds [`PluginSettings`] that start an [`AsyncWriteJournal`] actor backed by a
+  /// [`FileJournal`] rooted at `root` (#2587, #2799).
+  ///
+  /// # Panics
+  ///
+  /// The actor factory panics if reopening `root` fails after the initial open succeeded during
+  /// plugin creation.
+  #[must_use]
+  pub fn plugin_settings(root: impl Into<PathBuf>) -> PluginSettings {
+    let root = root.into();
+    PluginSettings::new(move |_, _| {
+      drop(Self::open(&root).map_err(|err| ExtensionError::new("IoError", err.to_string()))?);
+      let path = root.clone();
+      Ok(AsyncWriteJournal::props(move || {
+        Self::open(&path).expect("file journal root verified during plugin creation")
+      }))
+    })
   }
 }
 
