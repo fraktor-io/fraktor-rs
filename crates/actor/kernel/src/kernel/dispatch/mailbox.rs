@@ -145,7 +145,7 @@ pub(crate) struct Mailbox<C> {
   pub(crate) ctd_lock: super::calling_thread::CallingThreadLock,
   /// Calling-thread context currently running `resume` gather + status transition,
   /// or `usize::MAX` when idle (`CallingThreadDispatcher.scala:209-218`).
-  resume_owner: AtomicUsize,
+  pub(super) resume_owner: AtomicUsize,
   /// Count of calling-thread senders currently inside `offer_classified` +
   /// `is_suspended` observation.
   calling_enqueues: AtomicUsize,
@@ -798,9 +798,7 @@ impl<C: MailboxCell> Mailbox<C> {
     // messages before this starting thread runs them
     // (`RepointableActorRef.scala:224-250`, `CallingThreadDispatcher.scala:183-191`,
     // `:279-306`, #2908).
-    let _start_guard = mailbox
-      .runs_on_calling_thread()
-      .then(|| ResumeGatherGuard::enter(&mailbox.resume_owner, mailbox.queue.calling_context_key()));
+    let _start_guard = mailbox.hold_calling_start();
     if mailbox.point() {
       let start = UnstartOnUnwind(&mailbox.started);
       if !Self::attach(mailbox) {
@@ -809,6 +807,15 @@ impl<C: MailboxCell> Mailbox<C> {
       mem::forget(start);
     }
     true
+  }
+
+  /// Keeps the sends of other threads to a calling-thread mailbox waiting while
+  /// the caller points and attaches it (`RepointableActorRef.scala:224-250`).
+  /// Other mailboxes need no guard.
+  pub(crate) fn hold_calling_start(&self) -> Option<ResumeGatherGuard<'_>> {
+    self
+      .runs_on_calling_thread()
+      .then(|| ResumeGatherGuard::enter(&self.resume_owner, self.queue.calling_context_key()))
   }
 
   // Pekko makes the actor's cell, and with it `Create`, only now too, and then
@@ -1026,22 +1033,28 @@ impl Drop for CallingEnqueueGuard<'_> {
 }
 
 /// Announces that `owner` is gathering suspended or starting queues in
-/// `Mailbox::resume` / `Mailbox::point_and_enqueue_create`, restoring the
-/// previous owner on return or unwind.
-struct ResumeGatherGuard<'a> {
+/// `Mailbox::resume` / `Mailbox::point_and_enqueue_create`, giving the slot up
+/// on return or unwind unless an outer guard of the same owner still holds it.
+pub(crate) struct ResumeGatherGuard<'a> {
   slot: &'a AtomicUsize,
-  previous: usize,
+  owner: usize,
+  is_nested: bool,
 }
 
 impl<'a> ResumeGatherGuard<'a> {
   fn enter(slot: &'a AtomicUsize, owner: usize) -> Self {
-    let previous = slot.swap(owner, Ordering::SeqCst);
-    Self { slot, previous }
+    let is_nested = slot.swap(owner, Ordering::SeqCst) == owner;
+    Self { slot, owner, is_nested }
   }
 }
 
 impl Drop for ResumeGatherGuard<'_> {
   fn drop(&mut self) {
-    self.slot.store(self.previous, Ordering::SeqCst);
+    // A run handed to another context may resume the actor while the starting
+    // context still holds the slot. Clear only an own entry, so that no guard
+    // brings back an owner that has already left.
+    if !self.is_nested {
+      self.slot.compare_exchange(self.owner, usize::MAX, Ordering::SeqCst, Ordering::SeqCst).ok();
+    }
   }
 }
