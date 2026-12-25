@@ -46,6 +46,10 @@ use crate::kernel::{
   sync::{Arc, LockCell},
 };
 
+#[cfg(test)]
+#[path = "actor_graph_interpreter_test.rs"]
+mod tests;
+
 type StopCleanup = Box<dyn FnOnce() + Send>;
 
 struct ActiveTurnGuard(Arc<AtomicUsize>);
@@ -249,9 +253,11 @@ impl ActorGraphInterpreter {
     self.aborted_shells
   }
 
-  /// Registers a subfused shell before initialization (`ActorGraphInterpreter.scala:980-984`).
+  /// Registers a subfused shell before initialization (`ActorGraphInterpreter.scala:980-984`). It is
+  /// newer than every shell that already waits, also than those the actor has not taken over yet.
   pub fn register_shell(&mut self, shell: GraphInterpreterShell) {
     if !self.actor_stopped {
+      self.absorb_shared_new_shells();
       self.new_shells.push(shell);
       let queued = self.short_circuit_buffer.with(|buf| {
         buf.push_back(ShortCircuitEvent::Resume);
