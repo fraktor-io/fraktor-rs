@@ -25,16 +25,21 @@ use alloc::{
   vec::Vec,
 };
 
+use fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex;
 use fraktor_remote_kernel_domain::association_state::{OutboundMessageKind, OutboundSendDecision};
 
 use super::{LargeMessageError, StreamLaneDecision};
+
+#[cfg(test)]
+#[path = "large_message_router_test.rs"]
+mod tests;
 
 /// Routes typed outbound envelopes `M` across control (`streamId = 1`), ordinary (`streamId = 2`),
 /// and large-message (`streamId = 3`) lanes with independent frame budgets and non-starving queues.
 #[derive(Debug, Clone)]
 pub struct LargeMessageRouter<M> {
-  priority_destinations: Vec<String>,
-  large_destinations: Vec<String>,
+  priority_destinations: WildcardIndex<()>,
+  large_destinations: WildcardIndex<()>,
   large_channel_enabled: bool,
   outbound_lanes: usize,
   maximum_frame_size: usize,
@@ -70,8 +75,8 @@ impl<M> LargeMessageRouter<M> {
   #[must_use]
   pub fn with_defaults() -> Self {
     Self {
-      priority_destinations: Vec::new(),
-      large_destinations: Vec::new(),
+      priority_destinations: WildcardIndex::new(),
+      large_destinations: WildcardIndex::new(),
       large_channel_enabled: true,
       outbound_lanes: 1,
       maximum_frame_size: Self::DEFAULT_MAX_FRAME_SIZE,
@@ -87,7 +92,8 @@ impl<M> LargeMessageRouter<M> {
   ///
   /// # Errors
   ///
-  /// Returns an error when `outbound_lanes == 0` or either frame size is below 32 KiB.
+  /// Returns an error when `outbound_lanes == 0`, either frame size is below 32 KiB, or a segment of a
+  /// destination other than `**` itself ends with `**`.
   pub fn new(
     large_destinations: Vec<String>,
     outbound_lanes: usize,
@@ -104,12 +110,13 @@ impl<M> LargeMessageRouter<M> {
         return Err(Box::new(LargeMessageError::FrameSizeTooSmall { setting, size, min_size: Self::MIN_FRAME_SIZE }));
       }
     }
+    let large_destinations = destination_index(&large_destinations)?;
     let mut ordinary_queues = Vec::with_capacity(outbound_lanes);
     for _ in 0..outbound_lanes {
       ordinary_queues.push(VecDeque::new());
     }
     Ok(Self {
-      priority_destinations: Vec::new(),
+      priority_destinations: WildcardIndex::new(),
       large_destinations,
       large_channel_enabled: true,
       outbound_lanes,
@@ -123,12 +130,20 @@ impl<M> LargeMessageRouter<M> {
   }
 
   /// Configures priority message destination patterns routed onto the control stream
-  /// (`Association.scala:486-488`).
-  #[must_use]
-  pub fn with_priority_destinations(mut self, priority_destinations: Vec<String>) -> Self {
-    self.priority_destinations = priority_destinations;
+  /// (`Association.scala:486-488`). A pattern matches segment by segment, like the large-message
+  /// destinations.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`LargeMessageError::InvalidDestination`] when a segment other than `**` itself ends with
+  /// `**`.
+  pub fn with_priority_destinations(
+    mut self,
+    priority_destinations: Vec<String>,
+  ) -> Result<Self, Box<LargeMessageError>> {
+    self.priority_destinations = destination_index(&priority_destinations)?;
     self.cached_queue_index.clear();
-    self
+    Ok(self)
   }
 
   /// Enables or disables the dedicated large-message stream (`ArteryTransport.largeMessageChannelEnabled`).
@@ -153,16 +168,18 @@ impl<M> LargeMessageRouter<M> {
 
   /// Evaluates [`OutboundSendDecision`] for `kind` and `is_quarantined` using this router's
   /// priority destinations, large-message channel policy, and configured ordinary lane count.
+  /// `lane_hash` selects the ordinary lane: the hash of the selection elements for an actor selection,
+  /// the UID of the recipient path otherwise (`Association.scala:441-447,498-503`).
   #[must_use]
   pub fn evaluate_route(
     &self,
     kind: OutboundMessageKind,
     is_quarantined: bool,
     path: &str,
-    path_uid: u64,
+    lane_hash: u64,
   ) -> OutboundSendDecision {
-    let is_priority = matches_any(&self.priority_destinations, path);
-    let is_large = matches_any(&self.large_destinations, path);
+    let is_priority = matches_destination(&self.priority_destinations, path);
+    let is_large = matches_destination(&self.large_destinations, path);
     OutboundSendDecision::evaluate(
       kind,
       is_quarantined,
@@ -170,7 +187,7 @@ impl<M> LargeMessageRouter<M> {
       self.large_channel_enabled,
       is_large,
       self.outbound_lanes,
-      path_uid,
+      lane_hash,
     )
   }
 
@@ -179,8 +196,8 @@ impl<M> LargeMessageRouter<M> {
     let queue_index = if let Some(&cached) = self.cached_queue_index.get(path) {
       cached
     } else {
-      let is_priority = matches_any(&self.priority_destinations, path);
-      let is_large = matches_any(&self.large_destinations, path);
+      let is_priority = matches_destination(&self.priority_destinations, path);
+      let is_large = matches_destination(&self.large_destinations, path);
       let computed = match OutboundSendDecision::evaluate(
         OutboundMessageKind::UserMessage,
         false,
@@ -313,6 +330,18 @@ impl<M> LargeMessageRouter<M> {
   }
 }
 
-fn matches_any(patterns: &[String], path: &str) -> bool {
-  patterns.iter().any(|p| p.strip_suffix('*').map_or_else(|| path == p, |prefix| path.starts_with(prefix)))
+/// Segments of an absolute path, without the empty one before the first `/`
+/// (`ArterySettings.scala:74-78`).
+fn path_segments(path: &str) -> Vec<&str> {
+  path.trim_end_matches('/').split('/').skip(1).collect()
+}
+
+fn destination_index(patterns: &[String]) -> Result<WildcardIndex<()>, Box<LargeMessageError>> {
+  patterns.iter().try_fold(WildcardIndex::new(), |index, pattern| {
+    index.insert(&path_segments(pattern), ()).map_err(|error| Box::new(LargeMessageError::InvalidDestination(error)))
+  })
+}
+
+fn matches_destination(destinations: &WildcardIndex<()>, path: &str) -> bool {
+  !destinations.is_empty() && destinations.find(&path_segments(path)).is_some()
 }

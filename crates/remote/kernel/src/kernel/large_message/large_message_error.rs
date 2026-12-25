@@ -18,6 +18,8 @@
 
 use core::{error::Error, fmt};
 
+use fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndexError;
+
 /// Validation or budget error raised by large-message stream routing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LargeMessageError {
@@ -35,6 +37,8 @@ pub enum LargeMessageError {
     /// Provided lane count.
     outbound_lanes: usize,
   },
+  /// A destination pattern is not a valid wildcard path (`WildcardIndex.scala:30-39`).
+  InvalidDestination(WildcardIndexError),
   /// Payload exceeds the configured frame budget of its routed stream.
   FrameExceedsBudget {
     /// Artery stream identifier (`2` ordinary, `3` large).
@@ -51,6 +55,7 @@ impl fmt::Display for LargeMessageError {
     match self {
       | Self::FrameSizeTooSmall { setting, size, min_size } => write!(f, "{setting} ({size}) < {min_size}"),
       | Self::InvalidLaneCount { outbound_lanes } => write!(f, "outbound_lanes ({outbound_lanes}) < 1"),
+      | Self::InvalidDestination(error) => write!(f, "invalid destination pattern: {error}"),
       | Self::FrameExceedsBudget { stream_id, payload_len, max_frame_size } => {
         write!(f, "stream {stream_id}: {payload_len} > {max_frame_size}")
       },

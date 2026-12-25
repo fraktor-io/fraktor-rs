@@ -41,7 +41,8 @@ use crate::kernel::{
   flush::flush_on_shutdown::{FlushOnShutdownCoordinator, FlushShutdownState},
   handshake::HandshakeSettings,
   large_message::{LargeMessageError, LargeMessageRouter},
-  system_message::delivery::SystemMessageDelivery,
+  queue_distribution::ActorSelectionQueueDistributor,
+  system_message::delivery::{SendRefusal, SystemMessageDelivery},
 };
 
 #[cfg(test)]
@@ -231,23 +232,34 @@ impl<M> RemoteAssociation<M> {
 
   /// Routes an outbound envelope `message` using the pure [`OutboundSendDecision`] policy
   /// (`Association.scala:398-508`), enforcing quarantine gating/piercing, reliable
-  /// [`SystemMessageDelivery`] for system messages, unified [`OutboundControlJunction`] for
-  /// control-stream messages, and stream frame budgets for ordinary/large lanes.
+  /// [`SystemMessageDelivery`] for system messages, and stream frame budgets for every lane.
+  ///
+  /// Only a [`ControlMessage`](OutboundMessageKind::ControlMessage) enters the small side channel of the
+  /// [`OutboundControlJunction`] (`sendControl`, `Association.scala:333-347`). The other messages of the
+  /// control stream wait in the normal control queue of the router (`Association.scala:434-491`).
   ///
   /// Returns [`RoutedSendOutcome::Refused`] when the message is dropped because the active peer
   /// UID is quarantined and the kind does not pierce quarantine (or when `SystemMessageDelivery`
-  /// refuses a system message due to quarantine/queue overflow). A control-stream message comes
-  /// back with the action of the control junction, so the caller can emit it or report its drop.
+  /// refuses a system message due to quarantine/queue overflow). The refusal gives the message and the
+  /// reason back, and a message of the side channel comes back with the action of the control junction,
+  /// so the caller can emit it or report its drop.
   ///
   /// # Errors
   ///
   /// Returns [`LargeMessageError::FrameExceedsBudget`] when `payload_len` exceeds the target
   /// stream's frame budget.
   pub fn send_routed(&mut self, send: RoutedSend<'_, M>) -> Result<RoutedSendOutcome<M>, Box<LargeMessageError>> {
-    let RoutedSend { kind, path, path_uid, payload_len, message } = send;
-    let route = self.router.evaluate_route(kind, self.is_quarantined(), path, path_uid);
+    let RoutedSend { kind, path, path_uid, selection, payload_len, message } = send;
+    let lane_hash = if kind == OutboundMessageKind::ActorSelectionOrdinary {
+      u64::from(
+        ActorSelectionQueueDistributor::path_hash_from_elements(selection).cast_unsigned() & i32::MAX.cast_unsigned(),
+      )
+    } else {
+      path_uid
+    };
+    let route = self.router.evaluate_route(kind, self.is_quarantined(), path, lane_hash);
     let OutboundSendDecision::Route { queue_index, .. } = route else {
-      return Ok(RoutedSendOutcome::Refused);
+      return Ok(RoutedSendOutcome::Refused { reason: SendRefusal::Quarantined, message });
     };
     let decision = self.router.decision_for_queue_index(queue_index);
     if payload_len > decision.max_frame_size() {
@@ -260,17 +272,17 @@ impl<M> RemoteAssociation<M> {
     if kind == OutboundMessageKind::SystemMessage {
       match self.system_delivery.send(message) {
         | Ok(()) => return Ok(RoutedSendOutcome::Queued(decision)),
-        | Err(_) => {
+        | Err((reason, message)) => {
           if self.system_delivery.peer_quarantined() {
             if let Some(uid) = self.incarnation.peer_uid() {
               self.quarantined.insert(uid);
             }
           }
-          return Ok(RoutedSendOutcome::Refused);
+          return Ok(RoutedSendOutcome::Refused { reason, message });
         },
       }
     }
-    if queue_index == LargeMessageRouter::<M>::CONTROL_QUEUE_INDEX {
+    if kind == OutboundMessageKind::ControlMessage {
       let action = self.outbound_control.send_control_message(message);
       return Ok(RoutedSendOutcome::Control { decision, action });
     }
@@ -292,12 +304,11 @@ impl<M> RemoteAssociation<M> {
     !self.flush_coordinator.initiate_shutdown(&[(uid, expected_acks)]).is_empty()
   }
 
-  /// Records a `FlushAck` for this association's active peer UID.
-  pub fn on_flush_ack(&mut self) -> FlushShutdownState {
-    match self.incarnation.peer_uid() {
-      | Some(uid) => self.flush_coordinator.on_flush_ack(uid),
-      | None => self.flush_coordinator.state(),
-    }
+  /// Records an `ActorSystemTerminatingAck` sent by the peer with `from_uid`. The flush keeps waiting
+  /// for the UID it started with, even if another incarnation of the peer has completed a handshake
+  /// since; an ack from any other UID changes nothing (`FlushOnShutdown.scala:67-101`).
+  pub fn on_flush_ack(&mut self, from_uid: u64) -> FlushShutdownState {
+    self.flush_coordinator.on_flush_ack(from_uid)
   }
 
   /// Signals that the flush-on-shutdown timeout elapsed.
