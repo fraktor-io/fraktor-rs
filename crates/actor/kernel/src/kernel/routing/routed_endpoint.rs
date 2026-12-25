@@ -352,7 +352,12 @@ impl RoutedEndpoint {
   }
 
   /// Routes a normal message, including one buffered before the head started.
+  ///
+  /// The routees see the dead letters of the pool as the sender of a message
+  /// without one, as `RoutedActorCell.sendMessage` routes `envelope.sender`
+  /// (`RoutedActorCell.scala:145-150`).
   pub(crate) fn route_message(&self, message: Message, sender: ActorRef) {
+    let sender = sender.or_dead_letters(|| self.dead_letters.clone());
     let (target, unwrapped, forward_empty_to_dead_letters) = self.current().select_delivery(message);
     Router::deliver(target, unwrapped, sender, &self.dead_letters, forward_empty_to_dead_letters);
   }

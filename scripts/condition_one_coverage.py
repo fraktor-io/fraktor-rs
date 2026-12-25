@@ -22,7 +22,8 @@ llvm tools come from the active toolchain's `llvm-tools` component.
 The bounds come from crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt
 (#1158): crates/actor/bundle/tests/condition_one_clones_sections.json, written
 by scripts/condition_one_clones_sections.py from the spec's sections, holds the
-clones and walks back of one message of each path (Queued, Wins, Refused). A
+clones and walks back of one message of each path (Queued, Wins, Refused, and
+the same for a message without a sender). A
 test of a path must measure the spec's clones (`arc_clones`), walks back
 (`upgrades`) and both together (`atomic_ops`). The fixture also holds each
 mutant of scripts/quint_condition_one_mutants.py; with every test measured,
@@ -57,7 +58,12 @@ class Site:
 
 
 SITES = [
-    Site("paths", KERNEL / "actor/actor_ref/actor_ref_impl.rs", "impl Clone for ActorRef", "path: self.path.clone()"),
+    Site(
+        "references",
+        KERNEL / "actor/actor_ref/actor_ref_impl.rs",
+        "impl Clone for ActorRef",
+        "Self::from_core(Arc::clone(core))",
+    ),
     Site(
         "mailbox_endpoints",
         KERNEL / "actor/actor_ref/endpoint.rs",
@@ -105,8 +111,17 @@ SITES = [
     Site("locks", KERNEL / "sync/lock_cell.rs", "pub(crate) fn with<R>", "let mut f = Some(f);"),
 ]
 
-KINDS = ["paths", "mailbox_endpoints", "boundary_endpoints", "routed_endpoints", "runs", "kept", "upgrades", "locks"]
-CLONES = ["paths", "mailbox_endpoints", "boundary_endpoints", "routed_endpoints", "runs", "kept"]
+KINDS = [
+    "references",
+    "mailbox_endpoints",
+    "boundary_endpoints",
+    "routed_endpoints",
+    "runs",
+    "kept",
+    "upgrades",
+    "locks",
+]
+CLONES = ["references", "mailbox_endpoints", "boundary_endpoints", "routed_endpoints", "runs", "kept"]
 
 SECTIONS = REPO / "crates/actor/bundle/tests/condition_one_clones_sections.json"
 
@@ -120,6 +135,9 @@ PATH_OF = {
     PREFIX + "testkit_a_send_that_wins_the_reservation_releases_its_run": "Wins",
     PREFIX + "s4_two_actors_that_answer_each_other_release_their_handles": "Wins",
     PREFIX + "refused_a_send_to_a_stopped_actor_releases_its_handles": "Refused",
+    PREFIX + "s1_queued_messages_from_nobody_hold_no_handle": "QueuedFromNobody",
+    PREFIX + "testkit_a_send_from_nobody_that_wins_the_reservation_releases_its_run": "WinsFromNobody",
+    PREFIX + "refused_a_send_from_nobody_to_a_stopped_actor_releases_its_handles": "RefusedFromNobody",
 }
 # What the spec does not model: the kinds of the clones of S1, the next run of
 # a batch on a pool, and the default listener, which queues the refused message's dead
@@ -134,20 +152,18 @@ PATH_OF = {
 # The event stream hands the listener the dead letter from no sender, the
 # system's dead letters, as Pekko's `EventStream.publish` does (#1810).
 KIND_COUNTS = {
-    PREFIX + "s1_queued_messages_hold_only_their_sender": {"paths": 1, "boundary_endpoints": 1},
+    PREFIX + "s1_queued_messages_hold_only_their_sender": {"references": 1},
     PREFIX + "pooled_a_send_that_wins_the_reservation_hands_its_mailbox_over": {"runs": 1, "kept": 0},
     PREFIX + "pooled_a_run_that_leaves_messages_hands_its_mailbox_over_again": {
         "runs": 0,
         "kept": Fraction(1, 5),
-        "arc_clones": 2 + Fraction(1, 5),
+        "arc_clones": 1 + Fraction(1, 5),
         "upgrades": 0,
-        "atomic_ops": 2 + Fraction(1, 5),
+        "atomic_ops": 1 + Fraction(1, 5),
     },
     PREFIX + "refused_with_the_default_listener_queues_its_dead_letters": {
-        "paths": 4,
-        "mailbox_endpoints": 2,
-        "boundary_endpoints": 2,
-        "arc_clones": 8,
+        "references": 3,
+        "arc_clones": 3,
     },
 }
 TESTS = list(dict.fromkeys([*PATH_OF, *KIND_COUNTS]))

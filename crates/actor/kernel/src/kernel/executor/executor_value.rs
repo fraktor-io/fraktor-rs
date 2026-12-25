@@ -4640,7 +4640,8 @@ impl SharedTables {
   /// `timer_msg` is the envelope of the timer that brought `message`. The log
   /// then names the actor itself as the sender, but the envelope stays the
   /// current message, and an `Identify` is answered to its sender
-  /// (`Timers.scala:55-56`).
+  /// (`Timers.scala:55-56`). A message without a sender names the dead letters
+  /// here, as every envelope of Pekko does.
   fn auto_receive_message(
     &self,
     cell: &mut ActorCell,
@@ -4649,6 +4650,7 @@ impl SharedTables {
     timer_msg: Option<Message>,
     sender: ActorRef,
   ) -> Option<(HookOutcome, Option<DeathPactException>, FailedMessage)> {
+    let sender = sender.or_dead_letters(|| self.dead_letters());
     let from_itself = timer_msg.is_some().then(|| cell.self_ref());
     self.publish_auto_receive(cell, &message, from_itself.as_ref().unwrap_or(&sender));
     if message.is::<Terminated>() {

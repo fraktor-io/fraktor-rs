@@ -16,6 +16,8 @@
 
 //! Actor reference handle types.
 
+mod actor_ref_core;
+mod actor_ref_identity;
 mod actor_ref_impl;
 mod actor_uid;
 mod creator_key;
@@ -26,8 +28,9 @@ mod tree_access;
 mod uid_selector;
 mod weak_actor_ref;
 
-use crate::kernel::actor::actor_path::ActorPath;
-use crate::kernel::executor::ExecutorId;
+use crate::kernel::sync::Arc;
+pub(crate) use actor_ref_core::ActorRefCore;
+pub(crate) use actor_ref_identity::ActorRefIdentity;
 pub(crate) use actor_ref_impl::next_actor_id;
 pub(crate) use actor_ref_impl::next_actor_ref;
 pub(crate) use actor_ref_impl::next_actor_uid;
@@ -56,13 +59,11 @@ pub use weak_actor_ref::WeakActorRef;
 /// and incarnation UID for unresolved remote references created with
 /// [`ActorRef::for_remote_path`]; the endpoint never takes part in comparing
 /// two handles.
+///
+/// A handle is one pointer, and its clones share what it points to. The handle
+/// that [`ActorRef::no_sender`] returns points to nothing, as the `null` of
+/// Pekko's `Actor.noSender` does, so a message without a sender counts no
+/// reference.
 pub struct ActorRef {
-  id: u64,
-  generation: u32,
-  uid: ActorUid,
-  path: ActorPath,
-  endpoint: Endpoint,
-  owner_executor: Option<ExecutorId>,
-  detached: bool,
-  kind: ActorRefKind,
+  core: Option<Arc<ActorRefCore>>,
 }

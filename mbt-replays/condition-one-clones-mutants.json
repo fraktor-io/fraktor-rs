@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt",
+  "source": "crates/actor/kernel/src/kernel/tests/condition_one_clones_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::tests::condition_one_clones_mbt_test::condition_one_clones_rejects_each_mutant"
+}

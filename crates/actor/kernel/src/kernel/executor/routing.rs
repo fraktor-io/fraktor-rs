@@ -625,7 +625,8 @@ impl SharedTables {
       }
     });
     let head_props = Self::head_failing_with_queue(head_props, &mailbox);
-    let head_ref = ActorRef::for_routed(self.spawn_actor_id(&path), path, Arc::clone(&routed));
+    let head_ref =
+      ActorRef::for_routed(self.spawn_actor_id(&path), path, Arc::clone(&routed)).with_kind(ActorRefKind::RouterHead);
     let parent_for_cleanup = parent.clone();
     let head_ref_for_abort = head_ref.clone();
     let head_mailbox = Arc::clone(&mailbox);

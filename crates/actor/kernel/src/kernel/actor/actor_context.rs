@@ -114,7 +114,8 @@ impl<'a> ActorContext<'a> {
     Self { self_ref, sender, shared, stack, local, current_message, delivery_mdc: None, death_pact: None }
   }
 
-  /// Ends the context and gives back the sender it was lent together with any
+  /// Ends the context and gives back the sender it was lent, as the message
+  /// carried it, together with any
   /// [`DeathPactException`] recorded by [`unhandled`](Self::unhandled).
   pub(crate) fn into_outcome_parts(self) -> (ActorRef, Option<DeathPactException>) {
     (self.sender, self.death_pact)
@@ -152,9 +153,14 @@ impl<'a> ActorContext<'a> {
     self.shared.actor_selection_from_string(self.self_ref, path)
   }
 
-  /// Returns a handle to the actor that sent the message being handled.
+  /// Returns a handle to the actor that sent the message being handled, or the
+  /// dead letters of the system when nobody did.
+  ///
+  /// Mirrors `ActorCell.sender` (`ActorCell.scala:615-619`). A message that was
+  /// sent without a sender takes the dead letters handle here, and not at the
+  /// send as Pekko's `Envelope.apply` does.
   pub fn sender(&self) -> ActorRef {
-    self.sender.clone()
+    self.sender.clone().or_dead_letters(|| self.dead_letters())
   }
 
   /// Sends a message to `target`, naming this actor as the sender.
@@ -447,7 +453,7 @@ impl<'a> ActorContext<'a> {
       .into_iter()
       .map(|(_, envelope)| {
         let (_, message, sender) = envelope.into_parts();
-        (message, sender)
+        (message, sender.or_dead_letters(|| self.dead_letters()))
       })
       .collect()
   }
@@ -494,7 +500,7 @@ impl<'a> ActorContext<'a> {
     if !stash_capacity.allows(self.local.stash.len()) {
       return Err(StashOverflowException::new(stash_capacity.bound().unwrap_or(0)));
     }
-    let sender = self.sender();
+    let sender = self.sender.clone();
     self.local.stash.push((delivery, Envelope::without_recipient(message, sender)));
     Ok(())
   }

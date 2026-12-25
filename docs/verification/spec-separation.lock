@@ -174,7 +174,6 @@ crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt  # moved from crates/a
 crates/actor/kernel/specs/impl/calling_thread_dispatch_impl.qnt  # moved from crates/actor/bundle/specs/calling_thread_dispatch.qnt
 crates/actor/kernel/specs/impl/child_announcement_impl.qnt  # moved from crates/actor/bundle/specs/child_announcement.qnt
 crates/actor/kernel/specs/impl/child_order_impl.qnt  # moved from crates/actor/bundle/specs/child_order.qnt
-crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt  # moved from crates/actor/bundle/specs/condition_one_clones.qnt
 crates/actor/kernel/specs/impl/death_watch_delivery_impl.qnt  # moved from crates/actor/bundle/specs/death_watch_delivery.qnt
 crates/actor/kernel/specs/impl/death_watch_impl.qnt  # moved from crates/actor/bundle/specs/death_watch.qnt
 crates/actor/kernel/specs/impl/detached_future_impl.qnt  # moved from crates/actor/bundle/specs/detached_future.qnt

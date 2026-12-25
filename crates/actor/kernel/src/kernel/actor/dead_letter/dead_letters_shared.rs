@@ -181,6 +181,9 @@ impl DeadLettersShared {
   /// a suppressed payload as a [`SuppressedDeadLetter`] naming the dead
   /// letters handle as the reference that processed it, and any other
   /// payload as a [`DeadLetter`] naming the actor it was addressed to.
+  ///
+  /// This and the other entries of the rules name `dead_letters` for a message
+  /// without a sender (`ActorRef.scala:661, 684, 695, 714`).
   pub(crate) fn route_undeliverable(
     &self,
     message: Message,
@@ -188,6 +191,7 @@ impl DeadLettersShared {
     recipient: ActorRef,
     dead_letters: &ActorRef,
   ) {
+    let sender = sender.or_dead_letters(|| dead_letters.clone());
     // The mailbox of dead letters tells the dead letters handle a
     // `DeadLetter`, whose selection the handle unwraps (`Mailboxes.scala:71`,
     // `ActorRef.scala:705-714`).
@@ -237,6 +241,7 @@ impl DeadLettersShared {
   /// suppressed payloads as a `SuppressedDeadLetter`, the rest as a
   /// `DeadLetter`, both naming the dead letters handle as the recipient.
   pub(crate) fn route_at_dead_letters(&self, message: Message, sender: ActorRef, dead_letters: &ActorRef) {
+    let sender = sender.or_dead_letters(|| dead_letters.clone());
     if let Some(dead) = message.downcast_ref::<DeadLetter>() {
       let dead = dead.clone();
       if self.special_handle_at_dead_letters(dead.message(), dead.sender().clone(), dead_letters) {
@@ -291,6 +296,7 @@ impl DeadLettersShared {
   /// `Identify` for an unresolved path is answered with
   /// `ActorIdentity(_, None)` from the dead letters handle instead.
   pub(crate) fn route_unresolved(&self, message: Message, sender: ActorRef, empty: ActorRef, dead_letters: &ActorRef) {
+    let sender = sender.or_dead_letters(|| dead_letters.clone());
     let route = EmptyReferenceRoute::decide(false, SelectionCarriage::Selected, self.payload_class(&message));
     self.take_empty_route(route, message, sender, empty, dead_letters);
   }
@@ -304,6 +310,7 @@ impl DeadLettersShared {
   /// published when it is an `Identify`, a selection or a suppressed payload.
   /// Each event names `empty` as the recipient.
   pub(crate) fn route_at_empty(&self, message: Message, sender: ActorRef, empty: ActorRef, dead_letters: &ActorRef) {
+    let sender = sender.or_dead_letters(|| dead_letters.clone());
     let dead = message.downcast_ref::<DeadLetter>().map(|dead| (dead.message().clone(), dead.sender().clone()));
     let in_dead_letter = dead.is_some();
     let (message, sender) = dead.unwrap_or((message, sender));

@@ -38,13 +38,6 @@ use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::sync::Arc;
 use fraktor_actor_kernel_domain::actor::Address;
 
-impl ActorPath {
-  /// Returns how many paths share this path's node.
-  pub(crate) fn strong_count(&self) -> usize {
-    Arc::strong_count(&self.node)
-  }
-}
-
 fn root() -> ActorPath {
   ActorPath::from_root(RootActorPath::new(Address::new("pekko", "mysys")))
 }

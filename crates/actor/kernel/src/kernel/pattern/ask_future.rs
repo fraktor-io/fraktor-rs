@@ -254,7 +254,7 @@ impl ActorRef {
   pub fn ask_with_sender<M: Any + Send + Sync>(&self, message: M, timeout: Timeout, sender: &ActorRef) -> AskFuture {
     let message = Message::new(message);
     let message_type = message.payload_type_name();
-    self.ask_question(timeout, message_type, Some(sender), |_| message)
+    self.ask_question(timeout, message_type, sender.as_sender(), |_| message)
   }
 
   /// Asks with the question `build` makes from the address the reply goes
@@ -279,9 +279,9 @@ impl ActorRef {
     build: impl FnOnce(ActorRef) -> Message,
   ) -> AskFuture {
     match self.ask_start(timeout) {
-      | AskStart::RecipientTerminated => return self.ask_terminated(build(self.no_sender()), sender),
+      | AskStart::RecipientTerminated => return self.ask_terminated(build(self.asked_dead_letters()), sender),
       | AskStart::NonPositiveTimeout => {
-        let message = build(self.no_sender());
+        let message = build(self.asked_dead_letters());
         let cause = NonPositiveAskTimeoutError::new(self, message.payload_type_name(), sender);
         return AskFuture::new(AskHandle::not_sent(Arc::new(cause)));
       },
@@ -323,10 +323,10 @@ impl ActorRef {
     let (handle, reply_to) = match self.ask_start(timeout) {
       | AskStart::RecipientTerminated => {
         let cause = AskTimeoutException::new(format!("Recipient[{self}] had already been terminated."));
-        (AskHandle::recipient_terminated(cause), Some(self.no_sender()))
+        (AskHandle::recipient_terminated(cause), Some(self.asked_dead_letters()))
       },
       | AskStart::NonPositiveTimeout => {
-        (AskHandle::not_sent(Arc::new(NonPositiveAskTimeoutError::typed(self))), Some(self.no_sender()))
+        (AskHandle::not_sent(Arc::new(NonPositiveAskTimeoutError::typed(self))), Some(self.asked_dead_letters()))
       },
       | AskStart::Send => {
         let prefix = self.path().name().replace('/', "_");
@@ -342,6 +342,12 @@ impl ActorRef {
       send(question);
     }
     AskFuture::new(handle)
+  }
+
+  /// The reply address of a question whose ask has already failed: the dead
+  /// letters of the recipient's system, or nobody when it leads to none.
+  fn asked_dead_letters(&self) -> ActorRef {
+    self.provider_dead_letters().unwrap_or_else(|| self.no_sender())
   }
 
   /// How an ask to this recipient with `timeout` starts.
@@ -410,7 +416,7 @@ impl ActorSelection {
   pub fn ask_with_sender<M: Any + Send + Sync>(&self, message: M, timeout: Timeout, sender: &ActorRef) -> AskFuture {
     let message = Message::new(message);
     let message_type = message.payload_type_name();
-    self.ask_question(timeout, message_type, Some(sender), |_| message)
+    self.ask_question(timeout, message_type, sender.as_sender(), |_| message)
   }
 
   /// Asks this selection with the question `build` makes from the address
@@ -434,7 +440,7 @@ impl ActorSelection {
     build: impl FnOnce(ActorRef) -> Message,
   ) -> AskFuture {
     if timeout.duration().is_zero() {
-      let message = build(self.anchor().no_sender());
+      let message = build(self.anchor().asked_dead_letters());
       let cause = NonPositiveAskTimeoutError::new(self, message.payload_type_name(), sender);
       return AskFuture::new(AskHandle::not_sent(Arc::new(cause)));
     }

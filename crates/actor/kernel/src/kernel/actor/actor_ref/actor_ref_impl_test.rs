@@ -154,22 +154,10 @@ impl ActorRef {
     Arc::strong_count(self.mailbox_endpoint().unwrap_or_else(|| panic!("{self:?} has no mailbox")))
   }
 
-  /// Returns how many handles share this handle's path.
-  pub(crate) fn path_strong_count(&self) -> usize {
-    self.path.strong_count()
-  }
-
-  /// Returns how many strong handles this handle's endpoint has, whatever
-  /// its kind.
-  pub(crate) fn endpoint_strong_count(&self) -> usize {
-    match &self.endpoint {
-      | Endpoint::Mailbox(mailbox) => Arc::strong_count(mailbox),
-      | Endpoint::Boundary(boundary) => Arc::strong_count(boundary),
-      | Endpoint::GatedBoundary(gated) => Arc::strong_count(gated),
-      | Endpoint::RoutedBoundary(routed) => Arc::strong_count(routed),
-      | Endpoint::DeadLetters(dead_letters) => Arc::strong_count(dead_letters),
-      | Endpoint::Routed(routed) => Arc::strong_count(routed),
-    }
+  /// Returns how many handles share what this handle names, for a test that
+  /// counts what a send clones.
+  pub(crate) fn handle_strong_count(&self) -> usize {
+    self.core.as_ref().map_or(0, Arc::strong_count)
   }
 }
 
@@ -189,6 +177,32 @@ fn a_weak_handle_does_not_keep_the_actor_alive() {
   let weak = original.downgrade();
   drop(original);
   assert!(weak.upgrade().is_none(), "no handle to the actor is left");
+}
+
+#[test]
+fn a_weak_handle_does_not_count_an_equal_handle_made_on_its_own() {
+  let original = reference(5, 0, "twin");
+  let twin = reference(5, 0, "twin");
+  let weak = original.downgrade();
+  assert!(twin == original, "both handles name the same actor");
+  drop(original);
+  assert!(weak.upgrade().is_none(), "the twin shares nothing with the weak handle");
+}
+
+#[test]
+#[should_panic(expected = "a handle changes only before anything shares it")]
+fn a_handle_with_a_clone_refuses_a_change() {
+  let original = reference(6, 0, "shared");
+  let _clone = original.clone();
+  drop(original.with_kind(ActorRefKind::Child));
+}
+
+#[test]
+#[should_panic(expected = "a handle changes only before anything shares it")]
+fn a_handle_with_a_weak_handle_refuses_a_change() {
+  let original = reference(6, 0, "watched");
+  let _weak = original.downgrade();
+  drop(original.with_kind(ActorRefKind::Child));
 }
 
 fn reference_at(id: u64, system: &str, elements: &[&str], uid: i32) -> ActorRef {

@@ -196,7 +196,7 @@ impl DeadLetterListener {
   }
 
   fn is_real(&self, reference: &ActorRef) -> bool {
-    reference != &self.dead_letters && !reference.is_dead_letters()
+    !reference.is_no_sender() && reference != &self.dead_letters && !reference.is_dead_letters()
   }
 }
 
