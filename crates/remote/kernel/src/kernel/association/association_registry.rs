@@ -345,8 +345,11 @@ impl<M> AssociationRegistry<M> {
   }
 
   /// Routes the outbound message `send` to `remote` through the unified [`RemoteAssociation`]
-  /// (enforcing quarantine gating/piercing, [`SystemMessageDelivery`] for system messages,
-  /// [`OutboundControlJunction`] for control messages, and multi-lane routing/budgets).
+  /// (enforcing quarantine gating/piercing,
+  /// [`SystemMessageDelivery`](crate::kernel::system_message::delivery::SystemMessageDelivery) for
+  /// system messages,
+  /// [`OutboundControlJunction`](crate::kernel::control_junction::OutboundControlJunction) for
+  /// control messages, and multi-lane routing/budgets).
   ///
   /// # Errors
   ///
