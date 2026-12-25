@@ -1,0 +1,13 @@
+{
+  "spec": "crates/persistence/kernel/specs/interface/at_least_once_delivery_lifecycle_contract.qnt",
+  "source": "crates/persistence/kernel/tests/quint_replays/at_least_once_delivery_lifecycle_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-persistence-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence kernel MBT",
+  "test": "at_least_once_delivery_lifecycle_mbt_test::at_least_once_delivery_lifecycle_rejects_each_broken_model"
+}
