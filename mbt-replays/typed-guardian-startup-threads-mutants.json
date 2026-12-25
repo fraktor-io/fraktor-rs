@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/typed/specs/interface/guardian_startup_contract.qnt",
+  "source": "crates/actor/testkit-typed/tests/quint_replays/guardian_startup_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit-typed",
+  "target": "quint_replays",
+  "test": "guardian_startup_mbt_test::guardian_startup_rejects_each_mutant_on_threads",
+  "job": "quint",
+  "step": "Typed actor MBT"
+}
