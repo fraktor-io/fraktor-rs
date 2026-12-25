@@ -128,7 +128,7 @@ impl ThreadPoolConfig {
   /// Panics when `fixed-pool-size` is 0, which the pool behind Pekko's dispatchers
   /// refuses too when it is made.
   pub(super) fn with_settings(mut self, settings: &ExecutorSettings) -> Self {
-    if matches!(settings.executor, Some(ExecutorKind::Default | ExecutorKind::ForkJoin)) {
+    if matches!(settings.executor, Some(ExecutorKind::Default | ExecutorKind::ForkJoin | ExecutorKind::AffinityPool)) {
       return self;
     }
     if let Some(core) = settings.resolve_core_pool_size(scaled_pool_size) {

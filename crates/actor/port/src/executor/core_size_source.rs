@@ -38,7 +38,7 @@ impl CoreSizeSource {
   /// name, and `has_bounds` says whether one of the `core-pool-size` keys is set.
   pub(super) const fn select(kind: Option<ExecutorKind>, fixed: Option<FixedPoolSize>, has_bounds: bool) -> Self {
     let named = match kind {
-      | Some(ExecutorKind::Default | ExecutorKind::ForkJoin) => return Self::Factory,
+      | Some(ExecutorKind::Default | ExecutorKind::ForkJoin | ExecutorKind::AffinityPool) => return Self::Factory,
       | Some(ExecutorKind::ThreadPool) => true,
       | None => false,
     };

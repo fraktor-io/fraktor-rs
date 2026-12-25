@@ -3485,6 +3485,12 @@
     ],
     "scope": "Each unstash adds one layer to the failure of the message it hands out, and a supervisor and the actor adapter each look below one. The restart_stash replay names what the parent sees: the failure, or the layer of an inner unstash. The tests of unstash_failure_test.rs hand out by unstash_all and by try_unstash_all, one and two unstashes deep, and reach the failure below that layer through cause and source."
   },
+  "std-affinity-pool": {
+    "mbt": [
+      "std-affinity-pool"
+    ],
+    "scope": "AffinityPoolExecutor pins tasks deterministically to per-worker bounded queues via QueueSelector (defaulting to FairDistributionHashCache), rejects on overflow or after shutdown, drains queued tasks on graceful shutdown, and replaces panicking workers on the same queue. The std-affinity-pool MBT replays these transitions against a real two-worker pool and rejects all five broken mutant models."
+  },
   "std-condvar-factories": {
     "mbt": [
       "std-condvar-factories"

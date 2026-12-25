@@ -26,4 +26,6 @@ pub enum ExecutorKind {
   ForkJoin,
   /// Mirrors `executor = "thread-pool-executor"`.
   ThreadPool,
+  /// Mirrors `executor = "affinity-pool-executor"` (`AbstractDispatcher.scala:423-424`).
+  AffinityPool,
 }

@@ -39,6 +39,17 @@ pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::shutdown_timeout(&se
 pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::tick_duration(&self) -> Duration	embassy-profile
 pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::ticks_per_wheel(&self) -> u32	embassy-profile
 pub const fn fraktor_actor_adaptor_embassy::EmbassyTimeClock::new() -> Self	embassy-time-clock
+pub const fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolConfig::fair_work_distribution_threshold(self) -> usize	std-affinity-pool
+pub const fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolConfig::idle_cpu_level(self) -> u8	std-affinity-pool
+pub const fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolConfig::new(parallelism: NonZeroUsize) -> Self	std-affinity-pool
+pub const fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolConfig::parallelism(self) -> NonZeroUsize	std-affinity-pool
+pub const fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolConfig::task_queue_size(self) -> NonZeroUsize	std-affinity-pool
+pub const fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolConfig::with_fair_work_distribution_threshold(mut self, threshold: usize) -> Self	std-affinity-pool
+pub const fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolConfig::with_idle_cpu_level(mut self, idle_cpu_level: u8) -> Self	std-affinity-pool
+pub const fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolConfig::with_task_queue_size(mut self, task_queue_size: NonZeroUsize) -> Self	std-affinity-pool
+pub const fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolExecutorFactory::config(&self) -> AffinityPoolConfig	std-affinity-pool
+pub const fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolExecutorFactory::new(config: AffinityPoolConfig) -> Self	std-affinity-pool
+pub const fn fraktor_actor_adaptor_std::affinity_pool::FairDistributionHashCache::threshold(&self) -> usize	std-affinity-pool
 pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinConfig::keep_alive_time(self) -> Duration	std-fork-join-executor
 pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinConfig::new(parallelism: NonZeroUsize) -> Self	std-fork-join-executor
 pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinConfig::parallelism(self) -> NonZeroUsize	std-fork-join-executor
@@ -431,7 +442,9 @@ pub const fn fraktor_actor_port::executor::ExecutorSettings::with_core_pool_size
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_core_pool_size_max(mut self, max: usize) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_core_pool_size_min(mut self, min: usize) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_executor(mut self, executor: ExecutorKind) -> Self	data-value
+pub const fn fraktor_actor_port::executor::ExecutorSettings::with_fair_work_distribution_threshold(mut self, threshold: usize) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_fixed_pool_size(mut self, size: FixedPoolSize) -> Self	data-value
+pub const fn fraktor_actor_port::executor::ExecutorSettings::with_idle_cpu_level(mut self, level: u8) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_keep_alive_time(mut self, keep_alive_time: Duration) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_max_pool_size_factor(mut self, factor: f64) -> Self	data-value
 pub const fn fraktor_actor_port::executor::ExecutorSettings::with_max_pool_size_max(mut self, max: usize) -> Self	data-value
@@ -2433,6 +2446,17 @@ pub fn fraktor_actor_adaptor_std::RevolverSchedulerDriver::close(&self)	gap-host
 pub fn fraktor_actor_adaptor_std::RevolverSchedulerDriver::start<S: SchedulerTick + 'static>(scheduler: StdArc<S>) -> Self	gap-host-sync
 pub fn fraktor_actor_adaptor_std::SenderThreadTrampoline::new() -> Self	gap-host-sync
 pub fn fraktor_actor_adaptor_std::SystemClock::new() -> Self	gap-host-sync
+pub fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolConfig::default_scaled() -> Self	std-affinity-pool
+pub fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolConfig::with_settings(mut self, settings: &ExecutorSettings) -> Self	std-affinity-pool
+pub fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolExecutor::await_termination(&self, timeout: Duration) -> bool	std-affinity-pool
+pub fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolExecutor::is_shutdown(&self) -> bool	std-affinity-pool
+pub fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolExecutor::is_terminated(&self) -> bool	std-affinity-pool
+pub fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolExecutor::new(name: &str, config: AffinityPoolConfig) -> Self	std-affinity-pool
+pub fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolExecutor::shutdown_now(&self)	std-affinity-pool
+pub fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolExecutor::with_queue_selector(name: &str, config: AffinityPoolConfig, queue_selector: Arc<dyn QueueSelector>) -> Self	std-affinity-pool
+pub fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolExecutorFactory::default_affinity_pool() -> Self	std-affinity-pool
+pub fn fraktor_actor_adaptor_std::affinity_pool::FairDistributionHashCache::new(threshold: usize) -> Self	std-affinity-pool
+pub fn fraktor_actor_adaptor_std::affinity_pool::QueueSelector::select_queue(&self, task: &Runnable, queues: usize) -> usize	std-affinity-pool
 pub fn fraktor_actor_adaptor_std::condvar::CondvarQueueCondition::new() -> Self	std-condvar-queue-condition
 pub fn fraktor_actor_adaptor_std::condvar::CondvarSignal::new() -> Self	std-condvar-signal
 pub fn fraktor_actor_adaptor_std::dns::SystemHostDnsConfiguration::new() -> Result<Self, UnsupportedHostDnsPlatformError>	gap-host-sync
@@ -4136,6 +4160,7 @@ pub fn fraktor_actor_port::dns::resolv_conf::ResolvConf::search(&self) -> &[Stri
 pub fn fraktor_actor_port::dns::resolv_conf::ResolvConfParser::parse_lines<'a, I: IntoIterator<Item = &'a str>>(lines: I) -> Result<ResolvConf, ResolvConfParseError>	resolv-conf-parse-lines
 pub fn fraktor_actor_port::execution_context_id() -> Option<usize>	gap-ports
 pub fn fraktor_actor_port::execution_host() -> &'static dyn ExecutionHost	gap-ports
+pub fn fraktor_actor_port::executor::ExecutorSettings::resolve_affinity_task_queue_size(&self) -> Option<NonZeroUsize>	data-value
 pub fn fraktor_actor_port::executor::ExecutorSettings::resolve_core_pool_size(&self, scaled: impl FnOnce(usize, f64, usize) -> usize) -> Option<usize>	std-thread-pool-factory
 pub fn fraktor_actor_port::executor::ExecutorSettings::resolve_max_pool_size(&self, scaled: impl FnOnce(usize, f64, usize) -> usize) -> Option<usize>	std-thread-pool-factory
 pub fn fraktor_actor_port::executor::ExecutorSettings::resolve_parallelism(&self, scaled: impl FnOnce(usize, f64, usize) -> usize) -> Option<NonZeroUsize>	dispatcher-fallback-executor
@@ -7976,6 +8001,7 @@ pub fraktor_actor_port::dns::NameserverAddressError::InvalidPort	gap-ports
 pub fraktor_actor_port::dns::NameserverAddressError::Unparseable	gap-ports
 pub fraktor_actor_port::dns::NameserverAddressError::UnsupportedHost	gap-ports
 pub fraktor_actor_port::dns::resolv_conf::ResolvConfParseError::InvalidNdots	data-value
+pub fraktor_actor_port::executor::ExecutorKind::AffinityPool	data-value
 pub fraktor_actor_port::executor::ExecutorKind::Default	data-value
 pub fraktor_actor_port::executor::ExecutorKind::ForkJoin	data-value
 pub fraktor_actor_port::executor::ExecutorKind::ThreadPool	data-value
@@ -7985,7 +8011,9 @@ pub fraktor_actor_port::executor::ExecutorSettings::core_pool_size_factor: Optio
 pub fraktor_actor_port::executor::ExecutorSettings::core_pool_size_max: Option<usize>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::core_pool_size_min: Option<usize>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::executor: Option<ExecutorKind>	data-value
+pub fraktor_actor_port::executor::ExecutorSettings::fair_work_distribution_threshold: Option<usize>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::fixed_pool_size: Option<FixedPoolSize>	data-value
+pub fraktor_actor_port::executor::ExecutorSettings::idle_cpu_level: Option<u8>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::keep_alive_time: Option<Duration>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::max_pool_size_factor: Option<f64>	data-value
 pub fraktor_actor_port::executor::ExecutorSettings::max_pool_size_max: Option<usize>	data-value
@@ -9383,6 +9411,7 @@ pub macro fraktor_actor_kernel::library_extension!	gap-data-types
 pub macro fraktor_actor_kernel::wasm_library_extensions!	extension-linked-startup
 pub macro fraktor_actor_port::define_execution_host!	gap-ports
 pub mod fraktor_actor::adaptor	namespace
+pub mod fraktor_actor_adaptor_std::affinity_pool	std-affinity-pool
 pub mod fraktor_actor_adaptor_std::condvar	namespace
 pub mod fraktor_actor_adaptor_std::dns	namespace
 pub mod fraktor_actor_adaptor_std::id	namespace
@@ -9740,6 +9769,10 @@ pub struct fraktor_actor_adaptor_std::StdProcessExit	coordinated-shutdown-proces
 pub struct fraktor_actor_adaptor_std::StdThreadSpawner	thread-names
 pub struct fraktor_actor_adaptor_std::SystemClock	gap-host-sync
 pub struct fraktor_actor_adaptor_std::UnwindCatcher	gap-host-sync
+pub struct fraktor_actor_adaptor_std::affinity_pool::AffinityPoolConfig	std-affinity-pool
+pub struct fraktor_actor_adaptor_std::affinity_pool::AffinityPoolExecutor	std-affinity-pool
+pub struct fraktor_actor_adaptor_std::affinity_pool::AffinityPoolExecutorFactory	std-affinity-pool
+pub struct fraktor_actor_adaptor_std::affinity_pool::FairDistributionHashCache	std-affinity-pool
 pub struct fraktor_actor_adaptor_std::condvar::CondvarQueueCondition	std-condvar-queue-condition
 pub struct fraktor_actor_adaptor_std::condvar::CondvarQueueConditionFactory	std-condvar-factories
 pub struct fraktor_actor_adaptor_std::condvar::CondvarSignal	std-condvar-signal
@@ -10909,6 +10942,7 @@ pub struct fraktor_testkit_typed::logging_test_kit::LoggingEvent	gap-testkit-sta
 pub struct fraktor_testkit_typed::logging_test_kit::LoggingTestKit	gap-testkit-state
 pub struct fraktor_testkit_typed::test_probe::TestProbe<M: 'static>	gap-testkit-state
 pub trait fraktor_actor_adaptor_embassy::EmbassyHost: Send + Sync	embassy-host-signal
+pub trait fraktor_actor_adaptor_std::affinity_pool::QueueSelector: Send + Sync	std-affinity-pool
 pub trait fraktor_actor_adaptor_wasm::Host: Send + Sync	wasm-browser-host-signal
 pub trait fraktor_actor_kernel::kernel::actor::Actor: Send	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::ClassicActorSystemProvider	gap-actor-executor
