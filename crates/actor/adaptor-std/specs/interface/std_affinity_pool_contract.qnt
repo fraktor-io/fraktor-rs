@@ -12,15 +12,16 @@
 //   `task-queue-size` (`AffinityPool.scala:102,144`).
 // - `AffinityPool.scala:204-208,380-396,423-462`: `execute(command)` routes
 //   deterministically via `QueueSelector` (`FairDistributionHashCache`) to one
-//   worker's bounded queue; rejects (`ThrowOnOverflowRejectionHandler`,
-//   `AffinityPool.scala:405-410`) when `poolState >= ShuttingDown` or when the
-//   selected queue is full.
+//   worker's bounded queue; delegates to `RejectionHandler`
+//   (`ThrowOnOverflowRejectionHandler`, `AffinityPool.scala:405-410`) when
+//   `poolState >= ShuttingDown` or when the selected queue is full.
 // - `AffinityPool.scala:244-253,291-293`: `shutdown()` transitions to
 //   `ShuttingDown`, rejects new tasks, drains already queued tasks, and
-//   transitions to `Terminated` once all workers exit.
+//   transitions to `Terminated` once all workers exit normally.
 // - `AffinityPool.scala:188-202`: an abrupt worker exit (panic) during
 //   `Running` spawns a replacement worker on the same queue; during
-//   `ShuttingDown` or later, no replacement worker is spawned.
+//   `ShuttingDown`, no replacement is spawned and `!abruptTermination` at
+//   `:194` keeps the pool in `ShuttingDown` until `shutdownNow()`.
 module std_affinity_pool_rules {
   type PoolState =
     | Running
@@ -29,7 +30,7 @@ module std_affinity_pool_rules {
     | Terminated
 
   pure val NUM_WORKERS: int = 2
-  pure val QUEUE_CAP: int = 2
+  pure val QUEUE_CAP: int = 1
 
   /// Whether `execute` accepts a task into a worker queue of length `queueLen`
   /// (`AffinityPool.scala:206`).
@@ -45,9 +46,12 @@ module std_affinity_pool_rules {
   pure def isShutdownState(poolState: PoolState): bool =
     poolState == ShutDown or poolState == Terminated
 
-  /// Next pool state when a worker exits (`AffinityPool.scala:188-202`).
+  /// Next pool state when a worker exits (`AffinityPool.scala:192-197`).
+  /// Only a non-abrupt exit of the last worker transitions `ShuttingDown` to
+  /// `Terminated`; an abrupt exit during `ShuttingDown` leaves the pool in
+  /// `ShuttingDown` until `shutdownNow()`.
   pure def nextPoolStateOnExit(poolState: PoolState, remainingLive: int, abrupt: bool): PoolState =
-    if (abrupt and poolState == Running)
+    if (abrupt)
       poolState
     else if (remainingLive == 0 and poolState != Running)
       Terminated

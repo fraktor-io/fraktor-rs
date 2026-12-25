@@ -107,7 +107,7 @@ impl QueueSelector for FairDistributionHashCache {
     if let Some(&existing) = cache.get(&key) {
       return existing % queues;
     }
-    if cache.len() >= self.threshold {
+    if cache.len() > self.threshold {
       return (Self::improve(hash) as usize) % queues;
     }
     let index = cache.len() % queues;

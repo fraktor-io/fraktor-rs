@@ -17,26 +17,48 @@
 //! Factory for [`AffinityPoolExecutor`](super::AffinityPoolExecutor).
 
 use alloc::boxed::Box;
+use std::{fmt, sync::Arc};
 
 use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory};
 
-use super::{affinity_pool_config::AffinityPoolConfig, affinity_pool_executor::AffinityPoolExecutor};
+use super::{
+  affinity_pool_config::AffinityPoolConfig, affinity_pool_executor::AffinityPoolExecutor,
+  fair_distribution_hash_cache::FairDistributionHashCache, queue_selector::QueueSelector,
+  rejection_handler::RejectionHandler, throw_on_overflow_rejection_handler::ThrowOnOverflowRejectionHandler,
+};
 use crate::thread_pool::{ThreadPoolConfig, ThreadPoolExecutor};
 
-/// Makes an [`AffinityPoolExecutor`] with a given [`AffinityPoolConfig`].
+type QueueSelectorFactoryFn = Arc<dyn Fn() -> Arc<dyn QueueSelector> + Send + Sync>;
+type RejectionHandlerFactoryFn = Arc<dyn Fn() -> Arc<dyn RejectionHandler> + Send + Sync>;
+
+/// Makes an [`AffinityPoolExecutor`] with a given [`AffinityPoolConfig`] and
+/// optional custom queue-selector and rejection-handler factories.
 ///
 /// Mirrors Pekko v2.0.0's `AffinityPoolConfigurator`
-/// (`AffinityPool.scala:315-366`).
-#[derive(Clone, Copy, Debug)]
+/// (`AffinityPool.scala:315-366`, `reference.conf:427,442`).
+#[derive(Clone)]
 pub struct AffinityPoolExecutorFactory {
   config: AffinityPoolConfig,
+  queue_selector_factory: Option<QueueSelectorFactoryFn>,
+  rejection_handler_factory: Option<RejectionHandlerFactoryFn>,
+}
+
+impl fmt::Debug for AffinityPoolExecutorFactory {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.debug_struct("AffinityPoolExecutorFactory")
+      .field("config", &self.config)
+      .field("custom_queue_selector", &self.queue_selector_factory.is_some())
+      .field("custom_rejection_handler", &self.rejection_handler_factory.is_some())
+      .finish()
+  }
 }
 
 impl AffinityPoolExecutorFactory {
-  /// Creates a factory using `config`.
+  /// Creates a factory using `config` with Pekko's default
+  /// [`FairDistributionHashCache`] and [`ThrowOnOverflowRejectionHandler`].
   #[must_use]
   pub const fn new(config: AffinityPoolConfig) -> Self {
-    Self { config }
+    Self { config, queue_selector_factory: None, rejection_handler_factory: None }
   }
 
   /// Creates a factory sized by Pekko v2.0.0's `affinity-pool-executor`
@@ -46,20 +68,54 @@ impl AffinityPoolExecutorFactory {
     Self::new(AffinityPoolConfig::default_scaled())
   }
 
+  /// Configures a custom [`QueueSelector`] factory (`queue-selector`,
+  /// `reference.conf:442`, `AffinityPool.scala:326-336`).
+  #[must_use]
+  pub fn with_queue_selector_factory<F>(mut self, factory: F) -> Self
+  where
+    F: Fn() -> Arc<dyn QueueSelector> + Send + Sync + 'static,
+  {
+    self.queue_selector_factory = Some(Arc::new(factory));
+    self
+  }
+
+  /// Configures a custom [`RejectionHandler`] factory (`rejection-handler`,
+  /// `reference.conf:427`, `AffinityPool.scala:338-347`).
+  #[must_use]
+  pub fn with_rejection_handler_factory<F>(mut self, factory: F) -> Self
+  where
+    F: Fn() -> Arc<dyn RejectionHandler> + Send + Sync + 'static,
+  {
+    self.rejection_handler_factory = Some(Arc::new(factory));
+    self
+  }
+
   /// Returns the factory's base [`AffinityPoolConfig`].
   #[must_use]
   pub const fn config(&self) -> AffinityPoolConfig {
     self.config
   }
+
+  fn build(&self, name: &str, config: AffinityPoolConfig) -> AffinityPoolExecutor {
+    let selector = match &self.queue_selector_factory {
+      | Some(factory) => factory(),
+      | None => Arc::new(FairDistributionHashCache::new(config.fair_work_distribution_threshold())),
+    };
+    let handler = match &self.rejection_handler_factory {
+      | Some(factory) => factory(),
+      | None => Arc::new(ThrowOnOverflowRejectionHandler::new()),
+    };
+    AffinityPoolExecutor::with_handlers(name, config, selector, handler)
+  }
 }
 
 impl DispatcherExecutorFactory for AffinityPoolExecutorFactory {
   fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
-    Box::new(AffinityPoolExecutor::new(name, self.config))
+    Box::new(self.build(name, self.config))
   }
 
   fn create_with_settings(&self, name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
-    Box::new(AffinityPoolExecutor::new(name, self.config.with_settings(settings)))
+    Box::new(self.build(name, self.config.with_settings(settings)))
   }
 
   fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {

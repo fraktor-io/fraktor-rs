@@ -26,6 +26,8 @@ mod fair_distribution_hash_cache;
 mod idle_strategy;
 mod pool_state;
 mod queue_selector;
+mod rejection_handler;
+mod throw_on_overflow_rejection_handler;
 mod worker_queue;
 
 pub use affinity_pool_config::AffinityPoolConfig;
@@ -33,3 +35,5 @@ pub use affinity_pool_executor::AffinityPoolExecutor;
 pub use affinity_pool_executor_factory::AffinityPoolExecutorFactory;
 pub use fair_distribution_hash_cache::FairDistributionHashCache;
 pub use queue_selector::QueueSelector;
+pub use rejection_handler::RejectionHandler;
+pub use throw_on_overflow_rejection_handler::ThrowOnOverflowRejectionHandler;
