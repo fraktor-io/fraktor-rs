@@ -332,21 +332,28 @@ impl dyn ExtensionRegistry {
       .map_or_else(|| Err(ExtensionError::not_registered()), Self::result::<E>)
   }
 
-  pub(super) fn get_or_publish_coordinated_shutdown(
+  pub(super) fn try_get_or_publish_coordinated_shutdown(
     &self,
     create: impl FnOnce() -> CoordinatedShutdown,
-  ) -> Option<Arc<CoordinatedShutdown>> {
+  ) -> Result<Arc<CoordinatedShutdown>, ExtensionError> {
     // Each candidate initializes only its own tasks. Publishing a ready
     // coordinator lets terminate race with registration without bypassing
     // coordinated shutdown or waiting for another caller.
     let key = ExtensionKey::of(&CoordinatedShutdownId);
     match self.get(&key) {
       | Some(ExtensionEntry::Created(extension)) => {
-        Some(extension.downcast::<CoordinatedShutdown>().expect("the registry stores the type the id created"))
+        Ok(extension.downcast::<CoordinatedShutdown>().expect("the registry stores the type the id created"))
       },
-      | Some(ExtensionEntry::Failed(_)) => None,
-      | Some(ExtensionEntry::Creating { .. }) | None => self.record::<CoordinatedShutdownId>(&key, Ok(create())).ok(),
+      | Some(ExtensionEntry::Failed(error)) => Err(error),
+      | Some(ExtensionEntry::Creating { .. }) | None => self.record::<CoordinatedShutdownId>(&key, Ok(create())),
     }
+  }
+
+  pub(super) fn get_or_publish_coordinated_shutdown(
+    &self,
+    create: impl FnOnce() -> CoordinatedShutdown,
+  ) -> Option<Arc<CoordinatedShutdown>> {
+    self.try_get_or_publish_coordinated_shutdown(create).ok()
   }
 
   fn record<E: ExtensionId>(
@@ -473,7 +480,15 @@ impl ActorSystem {
   }
 
   pub(super) fn coordinated_shutdown(&self) -> Option<Arc<CoordinatedShutdown>> {
-    self.extensions.registry()?.get_or_publish_coordinated_shutdown(|| CoordinatedShutdownId::create(self))
+    self.try_coordinated_shutdown().ok()
+  }
+
+  pub(crate) fn try_coordinated_shutdown(&self) -> Result<Arc<CoordinatedShutdown>, ExtensionError> {
+    self
+      .extensions
+      .registry()
+      .ok_or_else(ExtensionError::system_gone)?
+      .try_get_or_publish_coordinated_shutdown(|| CoordinatedShutdownId::create(self))
   }
 
   /// Gets or installs the typed adapter for this system.

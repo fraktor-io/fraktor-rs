@@ -20,9 +20,12 @@
 use alloc::sync::Arc;
 use core::convert::Infallible;
 
-use fraktor_actor_kernel::kernel::actor::{
-  actor_path::{ActorPath, RootActorPath},
-  actor_system::WeakActorSystem,
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_path::{ActorPath, RootActorPath},
+    actor_system::{coordinated_shutdown::CoordinatedShutdown, WeakActorSystem},
+  },
+  sync::Arc as KernelArc,
 };
 use fraktor_actor_kernel_domain::actor::Address;
 
@@ -80,5 +83,9 @@ impl ActorSystemView for KernelActorSystemView {
 
   fn as_typed_system(&self) -> Option<Arc<ActorSystem<Infallible>>> {
     TypedExtensionRegistry::try_for_weak(&self.system).ok()?.typed_system()
+  }
+
+  fn coordinated_shutdown(&self) -> Option<KernelArc<CoordinatedShutdown>> {
+    self.system.coordinated_shutdown()
   }
 }
