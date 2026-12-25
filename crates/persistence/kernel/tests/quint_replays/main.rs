@@ -18,6 +18,7 @@
 
 mod all_routes;
 mod all_routes_test;
+mod classic_eventsourced_mbt_test;
 mod compare_test;
 mod event_adapters_mbt_test;
 mod journal_actor;
