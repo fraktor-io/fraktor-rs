@@ -347,10 +347,14 @@ fn calling_thread_start_matches_quint_spec() {
 fn calling_thread_start_rejects_create_only_mutant() {
   let spec = NegativeControlSpec::prepare("start", SPEC, BOUNDARY_SPEC);
   let watch = replay(spec.path_str(), "initCreateOnly");
-  let first = watch.found.first().expect("the real starter handles what the mutant leaves behind");
-  assert_eq!(first.action, "otherRunsCreate");
-  assert!(first.model.starter_done && first.real.starter_done, "both starters go on: {first:#?}");
-  assert!(first.model.waiting > 0, "the mutant leaves messages behind: {first:#?}");
-  assert_eq!(first.real.waiting, 0, "the real starter leaves nothing behind: {first:#?}");
-  assert_eq!(first.real.handled_by_starter, first.model.waiting, "it has handled them itself: {first:#?}");
+  assert!(!watch.found.is_empty(), "the real starter handles what the mutant leaves behind");
+  for found in &watch.found {
+    let left = found.model.waiting;
+    assert_eq!(found.action, "otherRunsCreate", "{found:#?}");
+    assert!(found.model.starter_done, "both starters go on: {found:#?}");
+    assert!(left > 0, "the mutant leaves messages behind: {found:#?}");
+    let handled_by_starter = found.model.handled_by_starter + left;
+    let real = Observed { waiting: 0, handled_by_starter, ..found.model.clone() };
+    assert_eq!(found.real, real, "the real starter has handled them itself, and nothing else differs");
+  }
 }

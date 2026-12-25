@@ -22,7 +22,7 @@
 
 mod support {
   mod replay_trail;
-  pub(super) use replay_trail::{walks, Compared, Differences, Fields, Trail};
+  pub(super) use replay_trail::{differences_after, walks, Compared, Differences, Fields, Trail};
 }
 
 use std::cell::RefCell;
@@ -53,7 +53,7 @@ use quint_connect::runner::run_test;
 use quint_connect::{Driver, Result as QuintResult, State, Step};
 use serde::Deserialize;
 
-use support::{walks, Compared, Differences, Fields, Trail};
+use support::{differences_after, walks, Compared, Differences, Fields, Trail};
 
 const MODEL: (&str, &str, &str) =
   ("specs/interface/coordinated_shutdown_dispatcher_contract.qnt", "coordinated_shutdown_dispatcher", "0x2608");
@@ -316,14 +316,17 @@ fn coordinated_shutdown_dispatcher_matches_quint_spec() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn coordinated_shutdown_dispatcher_rejects_default_dispatcher_mutant() {
   let mutants = [
-    ("stepMutantWorkWaitsForDefault", "mutantWorkWaitsForDefault", &["workOn"][..]),
-    ("stepMutantWorkOnDefault", "mutantWorkOnDefault", &["workOn"][..]),
-    ("stepMutantTimeoutWaitsForDefault", "mutantTimeoutWaitsForDefault", &["nextPhaseOn"][..]),
-    ("stepMutantCallbacksOnInternal", "mutantCallbacksOnInternal", &["callbacksOn"][..]),
+    ("stepMutantWorkWaitsForDefault", "mutantWorkWaitsForDefault", &[("workOn", "Nowhere", "OnInternal")][..]),
+    ("stepMutantWorkOnDefault", "mutantWorkOnDefault", &[("workOn", "OnDefault", "OnInternal")][..]),
+    (
+      "stepMutantTimeoutWaitsForDefault",
+      "mutantTimeoutWaitsForDefault",
+      &[("nextPhaseOn", "Nowhere", "OnInternal")][..],
+    ),
+    ("stepMutantCallbacksOnInternal", "mutantCallbacksOnInternal", &[("callbacksOn", "OnInternal", "OnDefault")][..]),
   ];
-  for (step, action, fields) in mutants {
+  for (step, action, found) in mutants {
     let (_, differences) = replay(step);
-    let expected = Differences::from([(action.to_string(), fields.iter().copied().collect())]);
-    assert_eq!(differences, expected, "{step} differs after `{action}` in {fields:?}");
+    assert_eq!(differences, differences_after(action, found), "{step} differs after `{action}`");
   }
 }

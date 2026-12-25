@@ -29,8 +29,19 @@ pub trait Fields {
   fn fields(&self) -> Vec<(&'static str, String)>;
 }
 
+/// A field that differs, with its value in the model and its value in the system.
+pub type Difference = (&'static str, String, String);
+
 /// The first difference of each trace: the action it came after, and the fields.
-pub type Differences = BTreeMap<String, BTreeSet<&'static str>>;
+pub type Differences = BTreeMap<String, BTreeSet<Difference>>;
+
+/// The differences of a broken model whose traces all leave the system after
+/// `action`, each in one of `found`: a field, its value in the model, and its
+/// value in the system.
+pub fn differences_after(action: &str, found: &[(&'static str, &str, &str)]) -> Differences {
+  let found = found.iter().map(|(field, model, system)| (*field, model.to_string(), system.to_string()));
+  Differences::from([(action.to_string(), found.collect())])
+}
 
 /// The steps that a replay has taken, and where they differ from the model.
 #[derive(Debug, Default)]
@@ -69,7 +80,7 @@ impl Trail {
     let action = self.trace.last().cloned().unwrap_or_default();
     for ((field, expected), (_, found)) in differing {
       eprintln!("after {:?}: `{field}` is {expected} in the model and {found} in the system", self.trace);
-      self.differences.entry(action.clone()).or_default().insert(field);
+      self.differences.entry(action.clone()).or_default().insert((field, expected, found));
     }
   }
 }

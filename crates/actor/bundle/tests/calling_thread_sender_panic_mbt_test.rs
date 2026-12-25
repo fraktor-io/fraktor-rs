@@ -24,7 +24,7 @@ mod support {
   mod no_catcher_boundary;
   mod replay_trail;
   pub(super) use no_catcher_boundary::NoCatcherBoundary;
-  pub(super) use replay_trail::{walks, Compared, Differences, Fields, Trail};
+  pub(super) use replay_trail::{differences_after, walks, Compared, Differences, Fields, Trail};
 }
 
 use std::cell::RefCell;
@@ -50,7 +50,7 @@ use quint_connect::runner::run_test;
 use quint_connect::{Driver, Result as QuintResult, State, Step};
 use serde::Deserialize;
 
-use support::{walks, Compared, Differences, Fields, NoCatcherBoundary, Trail};
+use support::{differences_after, walks, Compared, Differences, Fields, NoCatcherBoundary, Trail};
 
 const MODEL: (&str, &str, &str) =
   ("specs/interface/calling_thread_sender_panic_contract.qnt", "calling_thread_sender_panic", "0x2658");
@@ -244,13 +244,16 @@ fn calling_thread_sender_panic_matches_quint_spec() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn calling_thread_sender_panic_rejects_system_closing_mutant() {
   let mutants = [
-    ("stepMutantExternalPanicClosesSystem", "mutantExternalPanicClosesSystem", &["systemOpen"][..]),
-    ("stepMutantPanicKeepsLock", "mutantPanicKeepsLock", &["lockHeld"][..]),
-    ("stepMutantSystemRunPanicLeavesSystemOpen", "mutantSystemRunPanicLeavesSystemOpen", &["systemOpen"][..]),
+    ("stepMutantExternalPanicClosesSystem", "mutantExternalPanicClosesSystem", &[("systemOpen", "false", "true")][..]),
+    ("stepMutantPanicKeepsLock", "mutantPanicKeepsLock", &[("lockHeld", "true", "false")][..]),
+    (
+      "stepMutantSystemRunPanicLeavesSystemOpen",
+      "mutantSystemRunPanicLeavesSystemOpen",
+      &[("systemOpen", "true", "false")][..],
+    ),
   ];
-  for (step, action, fields) in mutants {
+  for (step, action, found) in mutants {
     let (_, differences) = replay(step);
-    let expected = Differences::from([(action.to_string(), fields.iter().copied().collect())]);
-    assert_eq!(differences, expected, "{step} differs after `{action}` in {fields:?}");
+    assert_eq!(differences, differences_after(action, found), "{step} differs after `{action}`");
   }
 }
