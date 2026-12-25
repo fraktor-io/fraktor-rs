@@ -471,6 +471,8 @@ fn timeout_dispatches_pipe_to_on_dispatcher_instead_of_scheduler_thread() {
   observer.run_until_idle();
   assert_eq!(seen.lock().unwrap().len(), 1);
   assert!(is_timed_out_failure(&seen.lock().unwrap()[0]));
+  // Nobody runs the held dispatcher any more, and the drop would wait for it.
+  drop(observer.terminate_and_run());
 }
 
 #[test]

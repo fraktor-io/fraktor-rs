@@ -33,6 +33,7 @@ use serde::Deserialize;
 use spin::Mutex;
 
 use super::super::MessageDispatcherInterceptor;
+use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings;
 use crate::kernel::{
   actor::{
     actor_path::ActorPath,
@@ -552,6 +553,12 @@ fn divergence_close_before_register(states: &[State]) -> Option<Divergence> {
   None
 }
 
+/// The drop of a system waits no longer than this for the runs that the held
+/// dispatcher never starts.
+fn short_close() -> CoordinatedShutdownSettings {
+  CoordinatedShutdownSettings::defaults().with_close_actor_system_timeout(Duration::from_millis(50))
+}
+
 fn divergence(states: &[State]) -> Option<Divergence> {
   if states.iter().any(|s| s.action == "dropMailbox") {
     return divergence_drop_unclosed_mailbox(states);
@@ -577,6 +584,7 @@ fn divergence(states: &[State]) -> Option<Divergence> {
   let setup = ActorSystemSetup::empty()
     .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignals)))
     .with_setup(dispatchers)
+    .with_setup(short_close())
     .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]));
   let mut system = Some(ActorSystem::with_setup("DispatcherInterceptorMBT", Arc::new(ChannelBoundary::new()), setup));
   held.run_until_idle(system.as_mut().expect("system"));
@@ -846,6 +854,7 @@ fn system_drop_unregisters_actor_once() {
   let setup = ActorSystemSetup::empty()
     .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignals)))
     .with_setup(dispatchers)
+    .with_setup(short_close())
     .with_setup(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]));
   let mut system = ActorSystem::with_setup("SystemDropMBT", Arc::new(ChannelBoundary::new()), setup);
   held.run_until_idle(&mut system);
