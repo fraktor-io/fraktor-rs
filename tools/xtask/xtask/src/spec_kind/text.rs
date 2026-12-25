@@ -6,6 +6,10 @@ use std::collections::BTreeSet;
 
 use crate::goal_complete_gate::approval::is_calendar_day_str;
 
+#[cfg(test)]
+#[path = "text_test.rs"]
+mod tests;
+
 const DEFINITIONS: [&str; 13] = [
   "pure ",
   "val ",
@@ -281,10 +285,15 @@ impl QuintText {
     if !self.modules.iter().any(Module::is_rules) {
       return Err("has no module `<x>_rules` without state whose `contractHolds` uses what it is given".into());
     }
-    let holds = |term: &str| term.starts_with("contractHolds(") && term.ends_with(')');
     let checked = registered.is_some_and(|registered| {
-      let named = self.module(&registered.main).and_then(|main| main.predicate("contractKept")).is_some_and(holds);
-      self.registered_terms(registered).into_iter().any(|term| holds(term) || (named && term == "contractKept"))
+      let named = self
+        .module(&registered.main)
+        .and_then(|main| main.predicate("contractKept"))
+        .is_some_and(is_contract_holds_call);
+      self
+        .registered_terms(registered)
+        .into_iter()
+        .any(|term| is_contract_holds_call(term) || (named && term == "contractKept"))
     });
     checked.then_some(()).ok_or_else(|| "its registered invariant does not join `contractHolds(...)`".into())
   }
@@ -356,6 +365,34 @@ impl QuintText {
     }
     names
   }
+}
+
+/// Whether `term` is a single `contractHolds(...)` call whose closing `)` matching the opening `(`
+/// terminates the entire term (rejecting disjunctions such as `contractHolds(c) or not(false)`).
+fn is_contract_holds_call(term: &str) -> bool {
+  let Some(mut rest) = term.trim().strip_prefix("contractHolds(") else {
+    return false;
+  };
+  let mut depth = 1usize;
+  while let Some(character) = rest.chars().next() {
+    if character == '"' {
+      let len = quoted_string_len(rest);
+      rest = &rest[len..];
+      continue;
+    }
+    match character {
+      | '(' => depth += 1,
+      | ')' => {
+        depth -= 1;
+        if depth == 0 {
+          return rest[1..].is_empty();
+        }
+      },
+      | _ => {},
+    }
+    rest = &rest[character.len_utf8()..];
+  }
+  false
 }
 
 /// Whether the words of a replay contain a state variable, by its own name or in snake case.

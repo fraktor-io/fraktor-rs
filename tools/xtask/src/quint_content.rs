@@ -31,6 +31,7 @@ pub enum Token {
 pub struct CanonicalSpec {
   pub tokens:  String,
   pub imports: Vec<CanonicalSpec>,
+  pub modules: Vec<String>,
 }
 
 /// Classification result for one PR diff.
@@ -291,6 +292,51 @@ fn basename(path: &str) -> &str {
   path.rsplit('/').next().unwrap_or(path)
 }
 
+fn file_stem(path: &str) -> &str {
+  let name = basename(path);
+  name.strip_suffix(".qnt").unwrap_or(name)
+}
+
+fn strip_kind_suffix(stem: &str) -> &str {
+  for suffix in ["_contract", "_boundary", "_impl"] {
+    if let Some(stripped) = stem.strip_suffix(suffix) {
+      return stripped;
+    }
+  }
+  stem
+}
+
+fn extract_module_names(tokens: &[Token]) -> Vec<String> {
+  let mut modules = Vec::new();
+  let mut depth = 0usize;
+  let mut idx = 0;
+  while idx < tokens.len() {
+    match &tokens[idx] {
+      | Token::Symbol(sym) if sym == "{" => {
+        depth += 1;
+        idx += 1;
+      },
+      | Token::Symbol(sym) if sym == "}" => {
+        depth = depth.saturating_sub(1);
+        idx += 1;
+      },
+      | Token::Ident(kw) if depth == 0 && kw == "module" => {
+        if let (Some(Token::Ident(name)), Some(Token::Symbol(open))) = (tokens.get(idx + 1), tokens.get(idx + 2)) {
+          if open == "{" {
+            modules.push(name.clone());
+            depth += 1;
+            idx += 3;
+            continue;
+          }
+        }
+        idx += 1;
+      },
+      | _ => idx += 1,
+    }
+  }
+  modules
+}
+
 /// Memoized canonicalization cache for one tree.
 #[derive(Default)]
 pub struct CanonicalCache {
@@ -368,7 +414,8 @@ impl CanonicalCache {
         }
       }
 
-      Ok((CanonicalSpec { tokens: canonical_tokens, imports: resolved_imports }, transitive))
+      let modules = extract_module_names(&tokens);
+      Ok((CanonicalSpec { tokens: canonical_tokens, imports: resolved_imports, modules }, transitive))
     })();
 
     visiting.remove(path);
@@ -433,24 +480,65 @@ fn insert_registration(
   Ok(())
 }
 
+/// Mirrors `scripts/quint-check-specs.sh::main_module` (`$base -> $stripped -> single ->
+/// reg_main`).
+fn effective_sim_module<'a>(
+  spec_path: &'a str,
+  modules: &'a [String],
+  reg_entry: Option<&'a (String, Value)>,
+) -> Option<&'a str> {
+  let base = file_stem(spec_path);
+  if modules.iter().any(|m| m == base) {
+    return Some(base);
+  }
+  let stripped = strip_kind_suffix(base);
+  if stripped != base && modules.iter().any(|m| m == stripped) {
+    return Some(stripped);
+  }
+  if modules.len() == 1 {
+    return Some(modules[0].as_str());
+  }
+  let expected_reg = format!("quint-verify/{base}.json");
+  if let Some((reg_path, reg_val)) = reg_entry {
+    if reg_path == &expected_reg {
+      if let Some(reg_main) = reg_val.get("main").and_then(Value::as_str).filter(|m| !m.is_empty()) {
+        if modules.iter().any(|m| m == reg_main) {
+          return Some(reg_main);
+        }
+      }
+    }
+  }
+  None
+}
+
 fn registration_matches_for_path(
   base_path: &str,
-  base_reg_val: Option<&Value>,
+  base_reg_entry: Option<&(String, Value)>,
   head_path: &str,
-  head_reg_val: Option<&Value>,
+  head_reg_entry: Option<&(String, Value)>,
+  modules: &[String],
 ) -> bool {
+  let base_reg_val = base_reg_entry.map(|(_, v)| v);
+  let head_reg_val = head_reg_entry.map(|(_, v)| v);
   if base_reg_val != head_reg_val {
     return false;
   }
-  // When a registered spec is renamed (filename stem changes) and its registration omits `main`,
-  // Quint resolves the default main module from the filename stem, so the effective main changes.
-  // Fail closed to full verification unless an explicit non-empty `main` is pinned.
+  // When a spec is renamed (filename stem changes):
+  // 1. Registered specs omitting `main` change Quint's default main module.
+  // 2. Crate specs whose effective simulation module in `scripts/quint-check-specs.sh::main_module`
+  //    (`$base -> $stripped -> single -> reg_main`) changes or becomes unresolved must still run
+  //    full verification even when Apalache `main` is pinned (#2851).
   if basename(base_path) != basename(head_path) {
     if let Some(reg) = head_reg_val {
       let has_explicit_main = reg.get("main").and_then(Value::as_str).is_some_and(|m| !m.is_empty());
       if !has_explicit_main {
         return false;
       }
+    }
+    let base_sim = effective_sim_module(base_path, modules, base_reg_entry);
+    let head_sim = effective_sim_module(head_path, modules, head_reg_entry);
+    if base_sim.is_none() || base_sim != head_sim {
+      return false;
     }
   }
   true
@@ -585,8 +673,14 @@ pub fn select_specs(
             if let Some(renamed_candidates) = by_sig.get(&head_sig) {
               found_content = true;
               for base_path in renamed_candidates {
-                let base_reg_val = base_regs_map.by_spec.get(base_path).map(|(_, v)| v);
-                if registration_matches_for_path(base_path, base_reg_val, spec_path, head_reg_val) {
+                let base_reg_entry = base_regs_map.by_spec.get(base_path);
+                if registration_matches_for_path(
+                  base_path,
+                  base_reg_entry,
+                  spec_path,
+                  head_reg_entry,
+                  &head_sig.modules,
+                ) {
                   found_content_and_reg = true;
                   break;
                 }

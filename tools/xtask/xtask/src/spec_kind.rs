@@ -5,6 +5,7 @@
 //! `spec-kind-domain` (docs/design/spec-kind.md).
 
 mod layout;
+mod layout_diff;
 mod list;
 mod text;
 
@@ -243,7 +244,8 @@ fn workspace(root: &Path, product_crates: &[WorkspaceCrate]) -> Result<Workspace
     members.insert(directory.strip_prefix(&metadata.workspace_root).map(Path::to_path_buf).unwrap_or_default());
     let lib = package.targets.iter().find(|target| target.kind.iter().any(|kind| kind == "lib" || kind == "rlib"));
     let Some(lib) = lib else { continue };
-    // `fraktor-testkit-itf` is the dual-mode ITF replay harness (like `quint-connect`), not a subject crate.
+    // `fraktor-testkit-itf` is the dual-mode ITF replay harness (like `quint-connect`), not a
+    // subject crate.
     if package.name == "fraktor-testkit-itf" {
       continue;
     }

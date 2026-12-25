@@ -221,7 +221,7 @@ fn check_registration_changes(
   let mut modified = semantic_changes(expected_rec, head_rec);
   if modified.contains(&"spec") {
     if let (Some(base_spec), Some(head_spec)) = (previous.spec.as_deref(), head_rec.spec.as_deref()) {
-      if qnt_moves.is_pure_spec_move(base_spec, head_spec)? {
+      if qnt_moves.is_pure_spec_move(base_spec, head_spec, head_rec.generator.as_deref())? {
         modified.retain(|&field| field != "spec");
       }
     }

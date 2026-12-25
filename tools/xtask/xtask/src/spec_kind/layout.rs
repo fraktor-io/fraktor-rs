@@ -11,11 +11,8 @@ use std::{
 
 use spec_kind_domain::{Declared, Kind};
 
-use super::text::without_comments;
-use crate::{
-  mbt_replay_policy::git_diff::{git_cmd, git_show, resolve_base},
-  workspace_crates::WorkspaceCrate,
-};
+use super::layout_diff::{BaseBlobs, LayoutTouchChecker};
+use crate::{mbt_replay_policy::git_diff::resolve_base, workspace_crates::WorkspaceCrate};
 
 pub const LOCK_PATH: &str = "docs/verification/spec-layout.lock";
 const LOCK_EPOCH_PREFIX: &str = "# spec-layout-epoch:";
@@ -67,53 +64,6 @@ fn bundle_impl_stems(root: &Path, crate_dir: &str) -> BTreeSet<String> {
   let src_dir = root.join(crate_dir).join("src");
   let mut stems = BTreeSet::new();
   collect_leaf_rs_stems(&src_dir, &mut stems);
-  add_group_bundle_stem(crate_dir, &mut stems);
-  stems
-}
-
-/// Collects real implementation leaf module stems under `<crate_dir>/src/**` at `base_rev` via
-/// `git ls-tree -r --name-only`.
-fn base_bundle_impl_stems(root: &Path, base_rev: &str, crate_dir: &str) -> BTreeSet<String> {
-  let src_prefix = format!("{crate_dir}/src");
-  let Ok(output) = git_cmd(root, &["ls-tree", "-r", "--name-only", base_rev, "--", &src_prefix]) else {
-    return BTreeSet::new();
-  };
-  if !output.status.success() {
-    return BTreeSet::new();
-  }
-  let text = String::from_utf8_lossy(&output.stdout);
-  let strip = format!("{src_prefix}/");
-  let mut subdirs_by_parent: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-  let mut rs_by_parent: BTreeMap<String, Vec<String>> = BTreeMap::new();
-  for line in text.lines() {
-    let Some(rel) = line.trim().strip_prefix(&strip) else {
-      continue;
-    };
-    let segs: Vec<&str> = rel.split('/').collect();
-    for i in 0..segs.len().saturating_sub(1) {
-      let parent = segs[..i].join("/");
-      subdirs_by_parent.entry(parent).or_default().insert(segs[i].to_owned());
-    }
-    if let Some((last, prefix)) = segs.split_last() {
-      if let Some(stem) = last.strip_suffix(".rs") {
-        let parent = prefix.join("/");
-        rs_by_parent.entry(parent).or_default().push(stem.to_owned());
-      }
-    }
-  }
-  let mut stems = BTreeSet::new();
-  for (parent, rs_stems) in rs_by_parent {
-    let subdirs = subdirs_by_parent.get(&parent);
-    for stem in rs_stems {
-      if matches!(stem.as_str(), "lib" | "mod" | "tests")
-        || stem.ends_with("_test")
-        || subdirs.is_some_and(|dirs| dirs.contains(&stem))
-      {
-        continue;
-      }
-      stems.insert(stem);
-    }
-  }
   add_group_bundle_stem(crate_dir, &mut stems);
   stems
 }
@@ -178,9 +128,8 @@ pub fn check_spec_layout(
 
   // 1. Subdirectory under `specs/` must match `// spec-kind:`.
   let want_dir = expected_subdir(kind);
-  let (subdir, file_name) = match rel.split_once('/') {
-    | Some((dir, name)) if !name.contains('/') => (Some(dir), name),
-    | Some(_) => (None, rel.rsplit('/').next().unwrap_or(rel)),
+  let (subdir, file_name) = match rel.rsplit_once('/') {
+    | Some((dir, name)) => (Some(dir), name),
     | None => (None, rel),
   };
   if subdir != Some(want_dir) {
@@ -281,48 +230,40 @@ pub fn check_spec_layout(
   out
 }
 
-fn parse_lock(text: &str) -> BTreeSet<String> {
-  text.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#')).map(str::to_owned).collect()
+fn parse_lock(text: &str, label: &str) -> (BTreeSet<String>, Vec<String>) {
+  let mut rows = BTreeSet::new();
+  let mut errors = Vec::new();
+  let mut previous: Option<&str> = None;
+
+  for (idx, raw_line) in text.lines().enumerate() {
+    let line_no = idx + 1;
+    let line = raw_line.trim();
+    if line.is_empty() || line.starts_with('#') {
+      continue;
+    }
+    if rows.contains(line) {
+      errors.push(format!(
+        "[LAYOUT_LOCK_INVALID] {label}:{line_no}: duplicate row `{line}`\n  fix: remove duplicate rows and keep \
+         {LOCK_PATH} sorted"
+      ));
+      continue;
+    }
+    if let Some(prev) = previous {
+      if line < prev {
+        errors.push(format!(
+          "[LAYOUT_LOCK_INVALID] {label}:{line_no}: unsorted row `{line}` appears after `{prev}`\n  fix: sort rows \
+           lexicographically in {LOCK_PATH}"
+        ));
+      }
+    }
+    previous = Some(line);
+    rows.insert(line.to_owned());
+  }
+  (rows, errors)
 }
 
 fn parse_lock_epoch(text: &str) -> u32 {
   text.lines().find_map(|line| line.trim().strip_prefix(LOCK_EPOCH_PREFIX)?.trim().parse::<u32>().ok()).unwrap_or(1)
-}
-
-/// Normalizes only the quoted path literal in `from "..."` / `from '...'` on `import`/`export`
-/// lines while preserving module names, aliases, and parameters so semantic import edits still
-/// trigger `SPEC_LAYOUT_TOUCHED`.
-fn normalize_import_path(line: &str) -> String {
-  if !(line.starts_with("import ") || line.starts_with("export ")) {
-    return line.to_owned();
-  }
-  let Some(from_idx) = line.rfind(" from ") else {
-    return line.to_owned();
-  };
-  let after_from = &line[from_idx + " from ".len()..];
-  let trimmed_after = after_from.trim_start();
-  let Some(quote) = trimmed_after.chars().next().filter(|&c| c == '"' || c == '\'') else {
-    return line.to_owned();
-  };
-  let rest = &trimmed_after[1..];
-  let Some(end_quote) = rest.find(quote) else {
-    return line.to_owned();
-  };
-  let suffix = &rest[end_quote + 1..];
-  format!("{} from \"<path>\"{suffix}", &line[..from_idx])
-}
-
-/// Canonicalizes a `.qnt` file for `SPEC_LAYOUT_TOUCHED` comparison: ignores comments, blank lines,
-/// and `import`/`export ... from "<path>"` path strings, while preserving every other token
-/// including imported module names, aliases, and parameters.
-fn normalized_for_layout_touch(text: &str) -> String {
-  without_comments(text)
-    .lines()
-    .map(str::trim)
-    .filter(|line| !line.is_empty())
-    .map(normalize_import_path)
-    .collect::<Vec<_>>()
-    .join("\n")
 }
 
 /// Evaluates layout rules across all specs, enforcing the ratchet lockfile when present or when
@@ -336,9 +277,16 @@ pub fn evaluate_layout(
 ) -> Result<Vec<String>, String> {
   let lock_file = root.join(LOCK_PATH);
   let has_lock = lock_file.is_file();
-  let base_rev = resolve_base(root, None, false).unwrap_or(None);
-  let base_lock_text = base_rev.as_deref().and_then(|rev| git_show(root, rev, LOCK_PATH).ok().flatten());
-  let base_lock = base_lock_text.as_deref().map(parse_lock);
+  let base_rev = resolve_base(root, None, false).map_err(|err| format!("[SPEC_KIND_INPUT] base commit: {err}"))?;
+  let mut base_blobs = match base_rev.as_deref() {
+    | Some(rev) => Some(BaseBlobs::new(root, rev).map_err(|err| format!("[SPEC_KIND_INPUT] base tree: {err}"))?),
+    | None => None,
+  };
+  let base_lock_text = match base_blobs.as_mut() {
+    | Some(blobs) => blobs.read_blob(LOCK_PATH).map_err(|err| format!("[SPEC_KIND_INPUT] {LOCK_PATH}: {err}"))?,
+    | None => None,
+  };
+  let base_lock = base_lock_text.as_deref().map(|text| parse_lock(text, LOCK_PATH).0);
   let base_epoch = base_lock_text.as_deref().map(parse_lock_epoch).unwrap_or(0);
 
   if !force_check && !has_lock && base_lock.is_none() {
@@ -355,13 +303,15 @@ pub fn evaluate_layout(
 
   let (here_lock, here_epoch) = if has_lock {
     let text = fs::read_to_string(&lock_file).map_err(|err| format!("[SPEC_KIND_INPUT] {LOCK_PATH}: {err}"))?;
-    (parse_lock(&text), parse_lock_epoch(&text))
+    let (rows, lock_errors) = parse_lock(&text, LOCK_PATH);
+    errors.extend(lock_errors);
+    (rows, parse_lock_epoch(&text))
   } else {
     (BTreeSet::new(), 0)
   };
 
   let in_ci = env::var("GITHUB_ACTIONS").as_deref() == Ok("true");
-  let emit_warning = |code: &str, msg: &str| {
+  let emit_summary_warning = |code: &str, msg: &str| {
     eprintln!("warning[{code}]: {msg}");
     if in_ci {
       println!("::warning title=spec-layout::{msg}");
@@ -369,7 +319,7 @@ pub fn evaluate_layout(
   };
 
   if has_lock && here_lock.is_empty() {
-    emit_warning(
+    emit_summary_warning(
       "empty-spec-layout-lock",
       &format!("{LOCK_PATH} has 0 entries left; delete it and remove the layout ratchet from `xtask spec-kind`"),
     );
@@ -387,16 +337,18 @@ pub fn evaluate_layout(
   if let Some(ref base_rows) = base_lock {
     for row in here_lock.difference(base_rows) {
       if epoch_upgrade {
-        if let Some(rev) = base_rev.as_deref() {
-          let existed_in_base = git_show(root, rev, row).ok().flatten().is_some();
+        if let Some(ref blobs) = base_blobs {
+          let existed_in_base = blobs.has_path(row);
           let matched_in_base = row
             .rsplit_once("/specs/")
             .filter(|(crate_dir, _)| crate_dir.ends_with("/bundle"))
             .is_some_and(|(crate_dir, rel)| {
               let file_name = rel.rsplit('/').next().unwrap_or(rel);
-              let stems = base_bundle_stems_cache
-                .entry(crate_dir.to_owned())
-                .or_insert_with(|| base_bundle_impl_stems(root, rev, crate_dir));
+              let stems = base_bundle_stems_cache.entry(crate_dir.to_owned()).or_insert_with(|| {
+                let mut stems = blobs.bundle_impl_stems(crate_dir);
+                add_group_bundle_stem(crate_dir, &mut stems);
+                stems
+              });
               spec_matches_bundle_src(file_name, stems)
             });
           if existed_in_base && !matched_in_base {
@@ -441,19 +393,13 @@ pub fn evaluate_layout(
     }
   }
 
+  let mut touch_checker = LayoutTouchChecker::default();
   let mut grandfathered_count = 0usize;
   for (path, found) in &findings_by_spec {
     let codes: Vec<&str> = found.iter().map(|f| f.code).collect();
     if here_lock.contains(*path) {
-      let modified = match base_rev.as_deref() {
-        | Some(rev) => {
-          let base_blob = git_show(root, rev, path).ok().flatten();
-          let current = fs::read_to_string(root.join(path)).ok();
-          match (base_blob, current) {
-            | (Some(before), Some(now)) => normalized_for_layout_touch(&before) != normalized_for_layout_touch(&now),
-            | _ => false,
-          }
-        },
+      let modified = match base_blobs.as_mut() {
+        | Some(blobs) => touch_checker.is_modified(root, blobs, path)?,
         | None => false,
       };
       if modified {
@@ -464,7 +410,7 @@ pub fn evaluate_layout(
         ));
       } else {
         grandfathered_count += 1;
-        emit_warning("spec-layout", &format!("{path}: {}", codes.join(", ")));
+        eprintln!("warning[spec-layout]: {path}: {}", codes.join(", "));
       }
     } else {
       for finding in found {
@@ -474,7 +420,10 @@ pub fn evaluate_layout(
   }
 
   if grandfathered_count > 0 {
-    emit_warning("spec-layout", &format!("grandfathered non-conforming specs: {grandfathered_count}, see {LOCK_PATH}"));
+    emit_summary_warning(
+      "spec-layout",
+      &format!("grandfathered non-conforming specs: {grandfathered_count}, see {LOCK_PATH}"),
+    );
   }
 
   Ok(errors)
