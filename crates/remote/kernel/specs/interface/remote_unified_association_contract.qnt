@@ -3,7 +3,10 @@
 //   - Association.scala:140-520 (unified Association queues, quarantine piercing, lane selection)
 //   - ArteryTransport.scala:158-163,203-209,784-800 (quarantined UIDs persist across incarnations; UID collision emits Quarantined)
 //   - TcpFraming.scala:41-131 (single TcpFramingDecoder frame boundary)
-//   - FlushOnShutdown.scala:43-101 (flush-on-shutdown lifecycle)
+//   - Association.scala:523-546 (the termination hint goes to every queue in use; none when quarantined)
+//
+// The queues in use are the control queue, the large-message queue, and one ordinary queue per lane.
+// The association of the model has two lanes, and its streams are running.
 
 module remote_unified_association {
   type UnifiedState = {
@@ -18,7 +21,10 @@ module remote_unified_association {
     largeQueued: int,
     ordinaryQueued: int,
     droppedQuarantined: int,
-    flushState: str,
+    // The queues that the last termination hint went to: so many acknowledgements will come.
+    hintedQueues: int,
+    // The hints that wait in the control queue.
+    controlHints: int,
     framedDelivered: int
   }
 
@@ -33,8 +39,7 @@ module remote_unified_association {
     | SendControlPierce
     | SendActorSelectionPierce
     | FrameRoundTrip
-    | InitiateFlush
-    | CompleteFlushAck
+    | SendTerminationHint
 
   var s: UnifiedState
   var quarantinedUids: Set[int]
@@ -53,7 +58,8 @@ module remote_unified_association {
       largeQueued: 0,
       ordinaryQueued: 0,
       droppedQuarantined: 0,
-      flushState: "idle",
+      hintedQueues: 0,
+      controlHints: 0,
       framedDelivered: 0
     },
     quarantinedUids' = Set(),
@@ -132,19 +138,18 @@ module remote_unified_association {
     lastAction' = FrameRoundTrip,
   }
 
-  action initiateFlush: bool = all {
-    s.peer1 > 0,
-    s.flushState == "idle",
-    s' = { ...s, flushState: "flushing" },
+  // Works before the handshake, too.
+  action sendTerminationHint: bool = all {
+    if (s.quarantined1) {
+      s' = { ...s, hintedQueues: 0 }
+    } else {
+      s' = {
+        ...s, hintedQueues: 4, controlHints: s.controlHints + 1,
+        largeQueued: s.largeQueued + 1, ordinaryQueued: s.ordinaryQueued + 2,
+      }
+    },
     quarantinedUids' = quarantinedUids,
-    lastAction' = InitiateFlush,
-  }
-
-  action completeFlushAck: bool = all {
-    s.flushState == "flushing",
-    s' = { ...s, flushState: "completed" },
-    quarantinedUids' = quarantinedUids,
-    lastAction' = CompleteFlushAck,
+    lastAction' = SendTerminationHint,
   }
 
   action step = any {
@@ -157,8 +162,7 @@ module remote_unified_association {
     sendControlPierce,
     sendActorSelectionPierce,
     frameRoundTrip,
-    initiateFlush,
-    completeFlushAck,
+    sendTerminationHint,
   }
 
   val uidOwnershipExclusive = s.peer1 == 0 or s.peer2 == 0 or s.peer1 != s.peer2
@@ -173,14 +177,16 @@ module remote_unified_association {
       and s.ordinaryQueued >= 0
       and s.droppedQuarantined >= 0
       and s.framedDelivered >= 0
-  val validFlushState = s.flushState == "idle" or s.flushState == "flushing" or s.flushState == "completed"
+  val hintGoesToAllQueuesOrNone = s.hintedQueues == 0 or s.hintedQueues == 4
+  val quarantineTakesNoHint = (lastAction == SendTerminationHint and s.quarantined1) implies s.hintedQueues == 0
 
   val invariant =
     uidOwnershipExclusive
       and incarnationsPositive
       and quarantineMatchesSet
       and nonNegativeCounters
-      and validFlushState
+      and hintGoesToAllQueuesOrNone
+      and quarantineTakesNoHint
 
   run uidCollisionQuarantineAndMultiStreamTest =
     init
@@ -193,8 +199,7 @@ module remote_unified_association {
       .then(sendControlPierce)
       .then(sendActorSelectionPierce)
       .then(frameRoundTrip)
-      .then(initiateFlush)
-      .then(completeFlushAck)
+      .then(sendTerminationHint)
 
   run newIncarnationClearsQuarantineGateTest =
     init
@@ -215,12 +220,12 @@ module remote_unified_association {
       .then(handshakePeer1(10))
       .then(sendUserOrdinary)
 
-  // The ack comes from the incarnation that was flushed, not from the one that is active now
-  // (FlushOnShutdown.scala:67-101).
-  run flushAckFromFlushedUidAfterNewIncarnationTest =
+  run terminationHintFollowsTheQuarantineTest =
     init
+      .then(sendTerminationHint)
       .then(handshakePeer1(10))
-      .then(initiateFlush)
+      .then(quarantinePeer1)
+      .then(sendTerminationHint)
       .then(handshakePeer1(20))
-      .then(completeFlushAck)
+      .then(sendTerminationHint)
 }

@@ -19,20 +19,27 @@
 
 use fraktor_remote_kernel::kernel::flush::{DuplicateFlushStage, FlushItem};
 
+/// The upstream test has 3 lanes.
 #[test]
 fn duplicate_flush_messages() {
-  let mut stage = DuplicateFlushStage::new(3);
-  stage.push(FlushItem::Flush { lane: 0 });
-  stage.push(FlushItem::Message { lane: 0, payload: b"msg1".to_vec() });
+  for lanes in [1, 3, 5] {
+    let mut stage = DuplicateFlushStage::new(lanes);
+    stage.push(FlushItem::Flush { lane: 0 });
+    stage.push(FlushItem::Message { lane: 0, payload: b"msg1".to_vec() });
 
-  assert_eq!(stage.pull(), Some(FlushItem::Flush { lane: 0 }));
-  assert_eq!(stage.pull(), Some(FlushItem::Flush { lane: 1 }));
-  assert_eq!(stage.pull(), Some(FlushItem::Flush { lane: 2 }));
-  assert_eq!(stage.pull(), Some(FlushItem::Message { lane: 0, payload: b"msg1".to_vec() }));
+    assert_eq!(flushes(&mut stage, lanes), every_lane(lanes));
+    assert_eq!(stage.pull(), Some(FlushItem::Message { lane: 0, payload: b"msg1".to_vec() }));
 
-  stage.push(FlushItem::Flush { lane: 0 });
-  assert_eq!(stage.pull(), Some(FlushItem::Flush { lane: 0 }));
-  assert_eq!(stage.pull(), Some(FlushItem::Flush { lane: 1 }));
-  assert_eq!(stage.pull(), Some(FlushItem::Flush { lane: 2 }));
-  assert_eq!(stage.pull(), None);
+    stage.push(FlushItem::Flush { lane: 0 });
+    assert_eq!(flushes(&mut stage, lanes), every_lane(lanes));
+    assert_eq!(stage.pull(), None);
+  }
+}
+
+fn flushes(stage: &mut DuplicateFlushStage, lanes: usize) -> Vec<Option<FlushItem>> {
+  (0..lanes).map(|_| stage.pull()).collect()
+}
+
+fn every_lane(lanes: usize) -> Vec<Option<FlushItem>> {
+  (0..lanes).map(|lane| Some(FlushItem::Flush { lane })).collect()
 }

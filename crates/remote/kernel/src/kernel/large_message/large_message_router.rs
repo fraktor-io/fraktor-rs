@@ -24,6 +24,7 @@ use alloc::{
   vec,
   vec::Vec,
 };
+use core::iter;
 
 use fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex;
 use fraktor_remote_kernel_domain::association_state::{OutboundMessageKind, OutboundSendDecision};
@@ -271,6 +272,22 @@ impl<M> LargeMessageRouter<M> {
       | idx => self.ordinary_queues[idx - Self::ORDINARY_QUEUE_INDEX].push_back(message),
     }
     Ok(decision)
+  }
+
+  /// Puts a copy of `message` into the control queue, the large-message queue when that channel is
+  /// enabled, and the queue of every ordinary lane. Returns the number of queues.
+  pub(crate) fn enqueue_to_all(&mut self, message: &M) -> u32
+  where
+    M: Clone,
+  {
+    let large = self.large_channel_enabled.then_some(&mut self.large_queue);
+    let queues = iter::once(&mut self.control_queue).chain(large).chain(&mut self.ordinary_queues);
+    let mut sent = 0;
+    for queue in queues {
+      queue.push_back(message.clone());
+      sent += 1;
+    }
+    sent
   }
 
   /// Builds a [`StreamLaneDecision`] for a previously computed `queue_index`.

@@ -25910,7 +25910,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "The port runs against FlushOnShutdownCoordinator, which no production code constructs, so it does not show that a terminating system flushes its remote messages. Not counted as ported until it runs through the real path (#453)."
+    reason: "The port runs the FlushOnShutdown actor on two associations and carries their messages itself, so it does not show that a terminating system flushes its remote messages. Not counted as ported until it runs through the real path (#453)."
   needs:
     testkit: ['expect-msg', 'test-probe']
     premise_flags: []
@@ -25926,15 +25926,15 @@ nodes:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/flush_on_shutdown_spec.rs
     tests_not_counted:
-    - test: remote_flush_and_large_stream_replay
-      kind: auxiliary
-      reason: 'Quint MBT positive trace replay against FlushOnShutdownCoordinator and LargeMessageRouter (#443).'
-    - test: remote_flush_and_large_stream_rejects_mutants
-      kind: auxiliary
-      reason: 'Quint MBT negative control mutant divergence assertions against FlushOnShutdownCoordinator and LargeMessageRouter (#443).'
     - test: flush_messages_enqueued_before_shutdown
       kind: deferred
-      reason: "#453: FlushOnShutdownSpec.scala:29-60 sends between two systems over the real transport; this test drives FlushOnShutdownCoordinator, which no production code constructs."
+      reason: "#453: FlushOnShutdownSpec.scala:29-60 sends between two systems over the real transport; this test carries the messages between two associations itself."
+    - test: a_quarantined_association_is_not_waited_for
+      kind: auxiliary
+      reason: 'The hint skips a quarantined association (Association.scala:530-546), so the flush does not wait for it (#2802).'
+    - test: a_flush_needs_an_association
+      kind: auxiliary
+      reason: 'FlushOnShutdown.props requires an association (FlushOnShutdown.scala:32, #2802).'
   goal: null
 - id: remote/src/test/scala/org/apache/pekko/remote/classic/transport/GenericTransportSpec.scala
   name: remote:GenericTransportSpec

@@ -486,8 +486,6 @@ mbt-replays/remote-envelope-mutants.json
 mbt-replays/remote-envelope.json
 mbt-replays/remote-failure-detector-mutants.json
 mbt-replays/remote-failure-detector.json
-mbt-replays/remote-flush-and-large-stream-mutants.json
-mbt-replays/remote-flush-and-large-stream.json
 mbt-replays/remote-framing-mutants.json
 mbt-replays/remote-framing.json
 mbt-replays/remote-handshake-mutants.json

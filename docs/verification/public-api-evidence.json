@@ -2350,9 +2350,9 @@
     "quint": [
       "crates/remote/kernel/specs/interface/remote_unified_association_contract.qnt#uidOwnershipExclusive",
       "crates/remote/kernel/specs/interface/remote_unified_association_contract.qnt#quarantineMatchesSet",
-      "crates/remote/kernel/specs/interface/remote_unified_association_contract.qnt#validFlushState"
+      "crates/remote/kernel/specs/interface/remote_unified_association_contract.qnt#quarantineTakesNoHint"
     ],
-    "scope": "Outbound stream and lane selection, quarantine gating and piercing, UID-collision notices, and flush lifecycle of one Artery Association, verified with Lean 4 proofs of the pure routing decision, and Quint invariants of the unified association contract (#2801)."
+    "scope": "Outbound stream and lane selection, quarantine gating and piercing, UID-collision notices, and the termination hint of one Artery Association, verified with Lean 4 proofs of the pure routing decision, and Quint invariants of the unified association contract (#2801)."
   },
   "remote-bundle": {
     "mbt": [
@@ -2656,6 +2656,19 @@
     ],
     "scope": "PhiAccrualSettings builders: the failure detector replay builds its settings through every builder, and the case-grid tests pin the exact FailureDetectorError of each reject branch, last-write-wins updates, and commuting builders."
   },
+  "remote-owed-acks": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#owed_acks_after_ack_none_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#owed_acks_after_ack_some"
+    ],
+    "mbt": [
+      "remote-flush-on-shutdown"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_flush_on_shutdown_contract.qnt#flushedMeansAcknowledged"
+    ],
+    "scope": "Each acknowledgement takes one from what a system owes, and the last one ends the wait for the system."
+  },
   "remote-large-message-stream": {
     "mbt": [
       "remote-large-message-stream"
@@ -2665,6 +2678,27 @@
       "crates/remote/kernel/specs/interface/remote_large_message_stream_contract.qnt#everythingAcceptedFits"
     ],
     "scope": "The path of the recipient selects the ordinary or the large-message stream, and a message is accepted only when it fits the frame of its stream, with negative controls for a choice by size, a missed wildcard, and a shared limit."
+  },
+  "remote-flush-on-shutdown": {
+    "mbt": [
+      "remote-flush-on-shutdown"
+    ],
+    "pbt": [
+      "crates/remote/kernel/tests/flush_on_shutdown_spec.rs#flush_messages_enqueued_before_shutdown"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_flush_on_shutdown_contract.qnt#doneFollowsTheActor",
+      "crates/remote/kernel/specs/interface/remote_flush_on_shutdown_contract.qnt#flushedMeansAcknowledged",
+      "crates/remote/kernel/specs/interface/remote_flush_on_shutdown_contract.qnt#neverLongerThanTheTimeout",
+      "crates/remote/kernel/specs/interface/remote_flush_on_shutdown_contract.qnt#failsOnlyWithTheHint"
+    ],
+    "scope": "The FlushOnShutdown actor hints every association, counts the acknowledgements of each peer, and ends at the last one, at the timeout of the scheduler, or when it is stopped. Its completion has an outcome exactly when the actor is gone. Replayed on a hand-driven system and on one that runs on threads."
+  },
+  "remote-duplicate-flush": {
+    "pbt": [
+      "crates/remote/kernel/tests/duplicate_flush_spec.rs#duplicate_flush_messages"
+    ],
+    "scope": "DuplicateFlushStage passes a Flush to every lane in order, and a message to its own lane only."
   },
   "remote-framing-connection-header": {
     "pbt": [
@@ -6066,17 +6100,5 @@
       "crates/remote/kernel/tests/message_serializer/message_container_serializer_spec.rs#serialize_and_deserialize_actor_selection_message"
     ],
     "scope": "The elements of a received ActorSelectionMessage and its fan-out flag. The kernel's unit tests in received_selection_test.rs cover how an actor resumes such a selection."
-  },
-  "remote-flush-and-large-stream": {
-    "mbt": [
-      "remote-flush-and-large-stream"
-    ],
-    "quint": [
-      "crates/remote/kernel/specs/interface/remote_flush_and_large_stream_contract.qnt#flushSentAtMostOnce",
-      "crates/remote/kernel/specs/interface/remote_flush_and_large_stream_contract.qnt#completedDrainsAll",
-      "crates/remote/kernel/specs/interface/remote_flush_and_large_stream_contract.qnt#ordinaryRespectsBudget",
-      "crates/remote/kernel/specs/interface/remote_flush_and_large_stream_contract.qnt#largeRespectsBudget"
-    ],
-    "scope": "Verify Artery Flush/FlushAck deduplication, shutdown draining, DuplicateFlush lane fanout, and streamId=3 large-message frame budget isolation via Quint and 1:1 MBT (#443)."
   }
 }

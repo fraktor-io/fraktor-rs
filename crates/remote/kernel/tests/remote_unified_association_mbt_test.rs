@@ -33,7 +33,6 @@ use fraktor_remote_kernel::kernel::{
   association::{AssociationRegistry, HandshakeInboundOutcome, RoutedSend, RoutedSendOutcome},
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
   control_junction::OutboundControlAction,
-  flush::flush_on_shutdown::FlushShutdownState,
   framing::TcpFramingDecoder,
   handshake::{HandshakeSettings, HandshakeTransportSettings},
   large_message::LargeMessageRouter,
@@ -70,7 +69,8 @@ struct UnifiedObservation {
   large_queued: i64,
   ordinary_queued: i64,
   dropped_quarantined: i64,
-  flush_state: String,
+  hinted_queues: i64,
+  control_hints: i64,
   framed_delivered: i64,
 }
 
@@ -169,7 +169,7 @@ struct UnifiedDriver {
   quarantined_notices: i64,
   dropped_quarantined: i64,
   framed_delivered: i64,
-  flushed_uid: Option<u64>,
+  hinted_queues: i64,
   tick: u64,
 }
 
@@ -194,7 +194,7 @@ impl Default for UnifiedDriver {
       quarantined_notices: 0,
       dropped_quarantined: 0,
       framed_delivered: 0,
-      flushed_uid: None,
+      hinted_queues: 0,
       tick: 1,
     }
   }
@@ -326,15 +326,9 @@ impl ReplayDriver for UnifiedDriver {
         assert_eq!((delivered, sink.0), (1, 1));
         self.framed_delivered += delivered as i64;
       },
-      | "InitiateFlush" => {
+      | "SendTerminationHint" => {
         let assoc = self.registry.association_mut(self.assoc1).expect("assoc1");
-        assert!(assoc.initiate_flush(1));
-        self.flushed_uid = assoc.peer_uid();
-      },
-      | "CompleteFlushAck" => {
-        let assoc = self.registry.association_mut(self.assoc1).expect("assoc1");
-        let from_uid = self.flushed_uid.expect("a flush is running");
-        assert_eq!(assoc.on_flush_ack(from_uid), FlushShutdownState::Completed);
+        self.hinted_queues = i64::from(assoc.send_termination_hint(&b"hint".to_vec()));
       },
       | other => panic!("unknown action {other}"),
     }
@@ -344,12 +338,6 @@ impl ReplayDriver for UnifiedDriver {
   fn observe_state(&self) -> QuintResult<Self::State> {
     let a1 = self.registry.association(self.assoc1).expect("assoc1");
     let a2 = self.registry.association(self.assoc2).expect("assoc2");
-    let flush_state = match a1.flush_state() {
-      | FlushShutdownState::Idle => "idle",
-      | FlushShutdownState::Flushing => "flushing",
-      | FlushShutdownState::Completed => "completed",
-      | FlushShutdownState::TimedOut => "timed_out",
-    };
     Ok(UnifiedObservation {
       inc1: i64::from(a1.incarnation()),
       inc2: i64::from(a2.incarnation()),
@@ -362,7 +350,8 @@ impl ReplayDriver for UnifiedDriver {
       large_queued: i64::try_from(a1.router().pending_large()).expect("i64"),
       ordinary_queued: i64::try_from(a1.router().pending_ordinary()).expect("i64"),
       dropped_quarantined: self.dropped_quarantined,
-      flush_state: flush_state.to_owned(),
+      hinted_queues: self.hinted_queues,
+      control_hints: i64::try_from(a1.router().pending_control()).expect("i64"),
       framed_delivered: self.framed_delivered,
     })
   }
@@ -559,10 +548,10 @@ fn system_messages_route_through_system_delivery_and_quarantine_gates_registry_s
 fn remote_unified_association_replays_positive_runs() {
   let path = Path::new(SPEC);
   for (run, expected_steps) in [
-    ("uidCollisionQuarantineAndMultiStreamTest", 12),
+    ("uidCollisionQuarantineAndMultiStreamTest", 11),
     ("newIncarnationClearsQuarantineGateTest", 7),
     ("quarantinedUidPersistsAcrossIncarnationTest", 8),
-    ("flushAckFromFlushedUidAfterNewIncarnationTest", 5),
+    ("terminationHintFollowsTheQuarantineTest", 7),
   ] {
     assert_eq!(replay_run(path, run), Ok(expected_steps), "{run}");
   }
@@ -590,10 +579,17 @@ fn remote_unified_association_rejects_mutants() {
       "s' = { ...s, droppedQuarantined: s.droppedQuarantined + 1 },",
       "uidCollisionQuarantineAndMultiStreamTest step 7 SendControlPierce.controlQueued: expected 0, got 1",
     ),
+    (
+      "quarantined_takes_the_hint",
+      "    if (s.quarantined1) {\n      s' = { ...s, hintedQueues: 0 }",
+      "    if (false) {\n      s' = { ...s, hintedQueues: 0 }",
+      "terminationHintFollowsTheQuarantineTest step 4 SendTerminationHint.controlHints: expected 2, got 1",
+    ),
   ];
   for (name, find, replace, expected_divergence) in mutants {
     let path = write_mutant_spec(name, find, replace);
-    let actual = replay_run(&path, "uidCollisionQuarantineAndMultiStreamTest");
+    let run = expected_divergence.split(' ').next().expect("the run of the divergence");
+    let actual = replay_run(&path, run);
     drop(fs::remove_file(&path));
     assert_eq!(actual, Err(expected_divergence.to_owned()), "mutant {name}");
   }

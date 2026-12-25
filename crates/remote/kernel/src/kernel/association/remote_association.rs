@@ -38,7 +38,6 @@ use super::{OutboundDispatch, RoutedSend, RoutedSendOutcome};
 use crate::kernel::{
   control::{HandshakeReq, UniqueAddress},
   control_junction::{InboundControlJunction, OutboundControlAction, OutboundControlJunction},
-  flush::flush_on_shutdown::{FlushOnShutdownCoordinator, FlushShutdownState},
   handshake::HandshakeSettings,
   large_message::{LargeMessageError, LargeMessageRouter},
   queue_distribution::ActorSelectionQueueDistributor,
@@ -62,9 +61,8 @@ const DEFAULT_SYS_MSG_GIVE_UP_AGE: u32 = 10;
 ///
 /// Composes the shared incarnation/quarantine state ([`AssociationIncarnation`]), multi-stream
 /// outbound routing ([`LargeMessageRouter`]), control-stream junctions
-/// ([`OutboundControlJunction`], [`InboundControlJunction`]), reliable system-message delivery
-/// ([`SystemMessageDelivery`]), and flush-on-shutdown coordination
-/// ([`FlushOnShutdownCoordinator`]).
+/// ([`OutboundControlJunction`], [`InboundControlJunction`]), and reliable system-message delivery
+/// ([`SystemMessageDelivery`]).
 #[derive(Debug)]
 pub struct RemoteAssociation<M> {
   id: u32,
@@ -79,7 +77,6 @@ pub struct RemoteAssociation<M> {
   outbound_control: OutboundControlJunction<M>,
   inbound_control: InboundControlJunction,
   system_delivery: SystemMessageDelivery<M>,
-  flush_coordinator: FlushOnShutdownCoordinator,
   last_used_nanos: u64,
   retry_deadline_nanos: Option<u64>,
   timeout_deadline_nanos: Option<u64>,
@@ -105,7 +102,6 @@ impl<M> RemoteAssociation<M> {
         DEFAULT_SYS_MSG_QUEUE_CAPACITY,
         DEFAULT_SYS_MSG_GIVE_UP_AGE,
       ),
-      flush_coordinator: FlushOnShutdownCoordinator::new(),
       last_used_nanos: now_nanos,
       retry_deadline_nanos: None,
       timeout_deadline_nanos: None,
@@ -296,30 +292,22 @@ impl<M> RemoteAssociation<M> {
     self.outbound_control.send_control_message(message)
   }
 
-  /// Initiates flush-on-shutdown for this association's active peer UID (`FlushOnShutdown.scala:43-101`).
-  pub fn initiate_flush(&mut self, expected_acks: u32) -> bool {
-    let Some(uid) = self.incarnation.peer_uid() else {
-      return false;
-    };
-    !self.flush_coordinator.initiate_shutdown(&[(uid, expected_acks)]).is_empty()
-  }
-
-  /// Records an `ActorSystemTerminatingAck` sent by the peer with `from_uid`. The flush keeps waiting
-  /// for the UID it started with, even if another incarnation of the peer has completed a handshake
-  /// since; an ack from any other UID changes nothing (`FlushOnShutdown.scala:67-101`).
-  pub fn on_flush_ack(&mut self, from_uid: u64) -> FlushShutdownState {
-    self.flush_coordinator.on_flush_ack(from_uid)
-  }
-
-  /// Signals that the flush-on-shutdown timeout elapsed.
-  pub fn on_flush_timeout(&mut self) -> FlushShutdownState {
-    self.flush_coordinator.on_timeout()
-  }
-
-  /// Current flush-on-shutdown lifecycle state.
+  /// The peer with the UID of its last completed handshake (`AssociationState.uniqueRemoteAddress`).
   #[must_use]
-  pub const fn flush_state(&self) -> FlushShutdownState {
-    self.flush_coordinator.state()
+  pub fn unique_remote_address(&self) -> Option<UniqueAddress> {
+    self.incarnation.peer_uid().map(|uid| UniqueAddress::new(self.remote.clone(), uid))
+  }
+
+  /// Puts `hint` into every queue in use behind the messages that wait there, and returns the
+  /// number of queues. The peer acknowledges the hint of each queue (`Association.scala:523-546`). A quarantined association gets none.
+  pub fn send_termination_hint(&mut self, hint: &M) -> u32
+  where
+    M: Clone,
+  {
+    if self.is_quarantined() {
+      return 0;
+    }
+    self.router.enqueue_to_all(hint)
   }
 
   pub(super) fn apply_handshake_uid(&mut self, uid: u64, now_nanos: u64) -> (IncarnationTransition, Vec<M>) {
