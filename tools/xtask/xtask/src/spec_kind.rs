@@ -202,7 +202,11 @@ fn specs(root: &Path) -> Result<(BTreeMap<String, Spec>, Vec<String>), String> {
   for path in git_paths(root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.qnt"])? {
     let parts: Vec<&str> = path.split('/').collect();
     let in_specs = is_in_specs_dir(&parts);
-    if parts[0] != "crates" && !(parts[0] == "tools" && parts.len() >= 4 && parts[2] == "specs" && in_specs) {
+    let is_tool_spec = parts[0] == "tools"
+      && in_specs
+      && ((parts.len() >= 4 && parts[2] == "specs")
+        || (parts.len() >= 5 && parts[1] == "xtask" && parts[3] == "specs"));
+    if parts[0] != "crates" && !is_tool_spec {
       continue;
     }
     let text = match fs::read_to_string(root.join(&path)) {

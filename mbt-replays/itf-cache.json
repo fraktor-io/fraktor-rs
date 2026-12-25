@@ -1,0 +1,28 @@
+{
+  "spec": "tools/xtask/itf-cache-domain/specs/impl/itf_cache_impl.qnt",
+  "source": "tools/xtask/tests/itf_cache_mbt.rs",
+  "layer": "domain",
+  "target_crate": "itf-cache-domain",
+  "target_files": [
+    "tools/xtask/itf-cache-domain/src/lib.rs",
+    "tools/xtask/xtask/src/itf_cache/domain.rs",
+    "tools/xtask/xtask/src/itf_cache/verify.rs"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "itf_cache_mbt",
+  "test": "replays_itf_cache_traces",
+  "job": "quint",
+  "step": "ITF cache domain MBT",
+  "negative_controls": [
+    "itf-cache-accept-qnt-drift-negative",
+    "itf-cache-accept-trace-tamper-negative",
+    "itf-cache-accept-empty-states-negative",
+    "itf-cache-accept-kind-mismatch-negative",
+    "itf-cache-accept-missing-symbol-negative",
+    "itf-cache-accept-uncovered-target-negative",
+    "itf-cache-accept-orphaned-entry-negative",
+    "itf-cache-skip-schema-before-io-negative"
+  ]
+}

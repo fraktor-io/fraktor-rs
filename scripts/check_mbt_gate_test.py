@@ -301,6 +301,21 @@ class MbtGateTests(unittest.TestCase):
     def test_09_stray_qnt_location(self) -> None:
         write_text(self.root, "docs/design/specs/stray.qnt", "module stray {\n  action init = true\n}\n")
         self.assert_fails_with("STRAY_QNT_LOCATION", "docs/design/specs/stray.qnt")
+        write_text(
+            self.root,
+            "tools/xtask/itf-cache-domain/specs/interface/sample_contract.qnt",
+            "module sample_rules {\n  pure val ok = true\n}\n",
+        )
+        write_text(
+            self.root,
+            "tools/xtask/itf-cache-domain/specs/impl/sample_impl.qnt",
+            'module sample_impl {\n  import sample_rules.* from "../interface/sample_contract"\n  action init = true\n}\n',
+        )
+        violations = gate.check_repository(self.root)
+        self.assertFalse(
+            any(v.code == "STRAY_QNT_LOCATION" and v.path.startswith("tools/xtask/itf-cache-domain/specs/") for v in violations),
+            violations,
+        )
 
     def test_10_no_production_crate_import_and_target_crate_mismatch(self) -> None:
         write_text(

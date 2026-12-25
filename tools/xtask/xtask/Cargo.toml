@@ -18,6 +18,7 @@ crate-boundary-domain = { path = "../crate-boundary-domain" }
 domain-primitives-domain = { path = "../domain-primitives-domain" }
 forward-trace-domain = { path = "../forward-trace-domain" }
 issue-labeler-domain = { path = "../issue-labeler-domain" }
+itf-cache-domain = { path = "../itf-cache-domain" }
 lean-layer1 = { path = "../lean-layer1" }
 lean-layer1-domain = { path = "../lean-layer1-domain" }
 shlex = "2"

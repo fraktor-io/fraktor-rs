@@ -1,0 +1,17 @@
+{
+  "issue": 2887,
+  "behavior": "ITF trace cache verification enforces schema-before-IO validation, dual SHA-256 closure and trace integrity, ITF JSON structural and trace-kind/symbol validity, and fail-closed 1:1 coverage between quint MBT replay targets and itf-cache/manifest.json.",
+  "spec": "tools/xtask/itf-cache-domain/specs/impl/itf_cache_impl.qnt",
+  "module": "itf_cache_impl",
+  "run": "fullLifecycleTest",
+  "replay": "itf-cache",
+  "evidence": {
+    "operation": "Replay all six named Quint runs and 25 randomized traces through itf_cache_domain verdict functions and verify real CLI parity on fullLifecycleTest via xtask itf-cache verify.",
+    "observation": "Every positive replay matches both domain verdicts and real xtask CLI exit codes. All eight negative controls stop at their exact diverging step, event, and verdict fields.",
+    "pending": {
+      "reach": "The CI job for fullLifecycleTest has not run on the PR yet.",
+      "quint": "The CI job that verifies itf_cache_impl.qnt has not run on the PR yet.",
+      "rust": "The CI job for itf_cache_mbt has not run on the PR yet."
+    }
+  }
+}

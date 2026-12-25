@@ -1,0 +1,19 @@
+-- SPDX-License-Identifier: Apache-2.0
+import ItfCache
+
+#print axioms itf_cache_domain.schema_version_valid_iff
+#print axioms itf_cache_domain.schema_verdict_valid_iff
+#print axioms itf_cache_domain.schema_rejects_test_with_mbt
+#print axioms itf_cache_domain.closure_verdict_ok_iff
+#print axioms itf_cache_domain.trace_structure_valid_iff
+#print axioms itf_cache_domain.trace_rejects_empty_states
+#print axioms itf_cache_domain.trace_rejects_missing_symbol
+#print axioms itf_cache_domain.trace_rejects_test_mbt_meta
+#print axioms itf_cache_domain.entry_verdict_schema_first
+#print axioms itf_cache_domain.entry_verdict_pass_iff
+#print axioms itf_cache_domain.coverage_not_required
+#print axioms itf_cache_domain.coverage_fails_closed_on_unreadable
+#print axioms itf_cache_domain.coverage_fails_closed_on_zero_targets
+#print axioms itf_cache_domain.coverage_one_to_one_iff
+#print axioms itf_cache_domain.coverage_rejects_uncovered_or_orphaned
+#print axioms itf_cache_domain.manifest_gate_pass_iff
