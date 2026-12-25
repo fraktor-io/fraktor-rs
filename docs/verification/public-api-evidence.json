@@ -2083,7 +2083,7 @@
       "persistence-replay-filter"
     ],
     "quint": [
-      "crates/persistence/kernel/specs/persistence_replay_filter.qnt#invariant"
+      "crates/persistence/kernel/specs/interface/persistence_replay_filter_contract.qnt#invariant"
     ],
     "scope": "ReplayFilter handles replaced writers and sequence numbers that go back as Pekko does in the repair, warn, and fail modes, keeps every event of a correct history, and reports every event it drops."
   },

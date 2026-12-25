@@ -20,7 +20,7 @@ extern crate std;
 
 use std::vec::Vec;
 
-use super::{ReplaySession, ResponseOrder};
+use super::{ReplayFilterBounds, ReplayFilterConfigError, ReplaySession, ResponseOrder};
 
 #[test]
 fn a_response_waits_for_all_earlier_ones_and_comes_once() {
@@ -117,4 +117,17 @@ fn responses_are_delivered_by_their_numbers_whatever_comes_first() {
     }
     assert_eq!(delivered, [1, 2, 3, 4, 5], "response {first} came first");
   }
+}
+
+#[test]
+fn replay_filter_bounds_refuses_zero_and_accepts_positive_values() {
+  assert_eq!(ReplayFilterBounds::new(0, 10), Err(ReplayFilterConfigError::ZeroWindowSize));
+  assert_eq!(ReplayFilterBounds::new(0, 0), Err(ReplayFilterConfigError::ZeroWindowSize));
+  assert_eq!(ReplayFilterBounds::new(10, 0), Err(ReplayFilterConfigError::ZeroMaxOldWriters));
+  assert_eq!(std::format!("{}", ReplayFilterConfigError::ZeroWindowSize), "windowSize must be > 0");
+  assert_eq!(std::format!("{}", ReplayFilterConfigError::ZeroMaxOldWriters), "maxOldWriters must be > 0");
+
+  let unit = ReplayFilterBounds::new(1, 1).expect("1 is valid");
+  assert_eq!((unit.window_size(), unit.max_old_writers()), (1, 1));
+  assert_eq!((ReplayFilterBounds::DEFAULT.window_size(), ReplayFilterBounds::DEFAULT.max_old_writers()), (100, 10));
 }

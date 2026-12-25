@@ -124,6 +124,22 @@ inductive event_sourcing.retention_criteria.RetentionCriteria where
 structure event_sourcing.sequence_nr.SequenceNr where
   raw : Std.U64
 
+/-- [fraktor_persistence_domain::journal::replay_filter_bounds::ReplayFilterBounds]
+    Source: 'crates/persistence/domain/src/journal/replay_filter_bounds.rs', lines 23:0-26:1
+    Visibility: public -/
+structure journal.replay_filter_bounds.ReplayFilterBounds where
+  window_size : Std.U64
+  max_old_writers : Std.U64
+
+/-- [fraktor_persistence_domain::journal::replay_filter_config_error::ReplayFilterConfigError]
+    Source: 'crates/persistence/domain/src/journal/replay_filter_config_error.rs', lines 24:0-29:1
+    Visibility: public -/
+@[discriminant isize]
+inductive journal.replay_filter_config_error.ReplayFilterConfigError where
+| ZeroWindowSize : journal.replay_filter_config_error.ReplayFilterConfigError
+| ZeroMaxOldWriters :
+  journal.replay_filter_config_error.ReplayFilterConfigError
+
 /-- [fraktor_persistence_domain::journal::replay_session::ReplaySession]
     Source: 'crates/persistence/domain/src/journal/replay_session.rs', lines 24:0-29:1
     Visibility: public -/

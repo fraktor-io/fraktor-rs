@@ -20,8 +20,12 @@
 #[path = "journal_test.rs"]
 mod tests;
 
+mod replay_filter_bounds;
+mod replay_filter_config_error;
 mod replay_session;
 mod response_order;
 
+pub use replay_filter_bounds::ReplayFilterBounds;
+pub use replay_filter_config_error::ReplayFilterConfigError;
 pub use replay_session::ReplaySession;
 pub use response_order::ResponseOrder;

@@ -17,7 +17,9 @@
 //! Sliding-window writer filter preserving Apache Pekko v2.0.0 `ReplayFilter` semantics.
 
 use alloc::{collections::VecDeque, vec, vec::Vec};
+use core::num::NonZeroUsize;
 
+use fraktor_persistence_domain::journal::{ReplayFilterBounds, ReplayFilterConfigError};
 use fraktor_persistence_port::journal::{JournalError, JournalRecord};
 
 use super::{Admission, ReplayFilterMode, WriterHistory};
@@ -40,13 +42,41 @@ pub struct ReplayFilter {
 
 impl ReplayFilter {
   /// Creates a new filter with the given policy, buffer window, and old-writer history bound.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ReplayFilterConfigError::ZeroWindowSize`] when `window_size == 0` or
+  /// [`ReplayFilterConfigError::ZeroMaxOldWriters`] when `max_old_writers == 0`
+  /// (`ReplayFilter.scala:40-41`).
+  pub fn new(
+    mode: ReplayFilterMode,
+    window_size: usize,
+    max_old_writers: usize,
+  ) -> Result<Self, ReplayFilterConfigError> {
+    let bounds = ReplayFilterBounds::new(
+      u64::try_from(window_size).unwrap_or(u64::MAX),
+      u64::try_from(max_old_writers).unwrap_or(u64::MAX),
+    )?;
+    let window = usize::try_from(bounds.window_size()).unwrap_or(window_size);
+    let max_old = usize::try_from(bounds.max_old_writers()).unwrap_or(max_old_writers);
+    Ok(Self {
+      mode,
+      window_size: window,
+      buffer: VecDeque::new(),
+      history: WriterHistory::new(max_old),
+      warnings: 0,
+      failed: false,
+    })
+  }
+
+  /// Creates a new filter from already-validated positive bounds.
   #[must_use]
-  pub fn new(mode: ReplayFilterMode, window_size: usize, max_old_writers: usize) -> Self {
+  pub const fn from_non_zero(mode: ReplayFilterMode, window_size: NonZeroUsize, max_old_writers: NonZeroUsize) -> Self {
     Self {
       mode,
-      window_size: window_size.max(1),
+      window_size: window_size.get(),
       buffer: VecDeque::new(),
-      history: WriterHistory::new(max_old_writers.max(1)),
+      history: WriterHistory::new(max_old_writers.get()),
       warnings: 0,
       failed: false,
     }

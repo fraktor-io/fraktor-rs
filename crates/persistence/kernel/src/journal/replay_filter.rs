@@ -35,6 +35,8 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc,
 };
 
+use fraktor_persistence_domain::journal::ReplayFilterBounds;
+
 use super::{
   protocol::{ReplayControl, ReplayResponse},
   ReplayFilterSettings,
@@ -61,8 +63,13 @@ pub(super) struct ReplayFilter {
 impl ReplayFilter {
   /// Returns the recipe of a filter in front of `persistent_actor`.
   pub(super) fn props(persistent_actor: ActorRef, settings: ReplayFilterSettings) -> Result<Props, ActorError> {
-    require(settings.window_size() > 0, "windowSize must be > 0")?;
-    require(settings.max_old_writers() > 0, "maxOldWriters must be > 0")?;
+    ReplayFilterBounds::new(
+      u64::try_from(settings.window_size()).unwrap_or(u64::MAX),
+      u64::try_from(settings.max_old_writers()).unwrap_or(u64::MAX),
+    )
+    .map_err(|err| {
+      ActorError::from(ExtensionError::new("IllegalArgumentException", format!("requirement failed: {err}")))
+    })?;
     require(settings.mode() != ReplayFilterMode::Off, "mode must not be Disabled")?;
     Ok(Props::diagnostic(move |log| Self {
       persistent_actor: persistent_actor.clone(),

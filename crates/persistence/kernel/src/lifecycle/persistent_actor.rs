@@ -17,7 +17,7 @@
 //! Sans-IO persistent actor lifecycle state machine.
 
 use alloc::{collections::VecDeque, vec, vec::Vec};
-use core::num::NonZeroU64;
+use core::num::{NonZeroU64, NonZeroUsize};
 
 use fraktor_persistence_domain::{
   effector::{CommandDecision, EffectorEvent, EffectorPhase},
@@ -52,6 +52,8 @@ struct InFlightWrite {
   records: Vec<JournalRecord>,
 }
 
+const DEFAULT_MAX_OLD_WRITERS: NonZeroUsize = NonZeroUsize::new(10).expect("not zero");
+
 /// Sans-IO event-sourced actor coordinating recovery, stashing, writes, and retention.
 pub struct PersistentActor<M> {
   config: PersistenceConfig,
@@ -83,7 +85,8 @@ impl<M> PersistentActor<M> {
   /// time. A reused value lets a later recovery apply a late record of the earlier incarnation.
   #[must_use]
   pub fn new(config: PersistenceConfig, writer: WriterUuid) -> Self {
-    let filter = ReplayFilter::new(config.replay_filter_mode, config.replay_window_size, 10);
+    let filter =
+      ReplayFilter::from_non_zero(config.replay_filter_mode, config.replay_window_size, DEFAULT_MAX_OLD_WRITERS);
     Self {
       config,
       phase: EffectorPhase::INITIAL,
@@ -500,7 +503,11 @@ impl<M> PersistentActor<M> {
     self.journal_highest = 0;
     self.pager = None;
     self.active_recovery_batch_id = None;
-    self.filter = ReplayFilter::new(self.config.replay_filter_mode, self.config.replay_window_size, 10);
+    self.filter = ReplayFilter::from_non_zero(
+      self.config.replay_filter_mode,
+      self.config.replay_window_size,
+      DEFAULT_MAX_OLD_WRITERS,
+    );
     self.in_flight_write = None;
     self.snapshot_due = None;
     self.retention_in_progress = false;

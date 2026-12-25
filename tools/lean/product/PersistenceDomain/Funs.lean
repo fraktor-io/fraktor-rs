@@ -642,6 +642,51 @@ def
     else ok false
   else ok false
 
+/-- [fraktor_persistence_domain::journal::replay_filter_bounds::{fraktor_persistence_domain::journal::replay_filter_bounds::ReplayFilterBounds}::DEFAULT]
+    Source: 'crates/persistence/domain/src/journal/replay_filter_bounds.rs', lines 30:2-30:75
+    Visibility: public -/
+@[global_simps, irreducible]
+def journal.replay_filter_bounds.ReplayFilterBounds.DEFAULT
+  : journal.replay_filter_bounds.ReplayFilterBounds :=
+  { window_size := 100#u64, max_old_writers := 10#u64 }
+
+/-- [fraktor_persistence_domain::journal::replay_filter_bounds::{fraktor_persistence_domain::journal::replay_filter_bounds::ReplayFilterBounds}::new]:
+    Source: 'crates/persistence/domain/src/journal/replay_filter_bounds.rs', lines 39:2-47:3
+    Visibility: public -/
+def journal.replay_filter_bounds.ReplayFilterBounds.new
+  (window_size : Std.U64) (max_old_writers : Std.U64) :
+  Result (core.result.Result journal.replay_filter_bounds.ReplayFilterBounds
+    journal.replay_filter_config_error.ReplayFilterConfigError)
+  := do
+  if window_size = 0#u64
+  then
+    ok (core.result.Result.Err
+      journal.replay_filter_config_error.ReplayFilterConfigError.ZeroWindowSize)
+  else
+    if max_old_writers = 0#u64
+    then
+      ok (core.result.Result.Err
+        journal.replay_filter_config_error.ReplayFilterConfigError.ZeroMaxOldWriters)
+    else ok (core.result.Result.Ok { window_size, max_old_writers })
+
+/-- [fraktor_persistence_domain::journal::replay_filter_bounds::{fraktor_persistence_domain::journal::replay_filter_bounds::ReplayFilterBounds}::window_size]:
+    Source: 'crates/persistence/domain/src/journal/replay_filter_bounds.rs', lines 51:2-53:3
+    Visibility: public -/
+def journal.replay_filter_bounds.ReplayFilterBounds.impl.window_size
+  (self : journal.replay_filter_bounds.ReplayFilterBounds) :
+  Result Std.U64
+  := do
+  ok self.window_size
+
+/-- [fraktor_persistence_domain::journal::replay_filter_bounds::{fraktor_persistence_domain::journal::replay_filter_bounds::ReplayFilterBounds}::max_old_writers]:
+    Source: 'crates/persistence/domain/src/journal/replay_filter_bounds.rs', lines 57:2-59:3
+    Visibility: public -/
+def journal.replay_filter_bounds.ReplayFilterBounds.impl.max_old_writers
+  (self : journal.replay_filter_bounds.ReplayFilterBounds) :
+  Result Std.U64
+  := do
+  ok self.max_old_writers
+
 /-- [fraktor_persistence_domain::journal::replay_session::{fraktor_persistence_domain::journal::replay_session::ReplaySession}::new]:
     Source: 'crates/persistence/domain/src/journal/replay_session.rs', lines 35:2-42:3
     Visibility: public -/

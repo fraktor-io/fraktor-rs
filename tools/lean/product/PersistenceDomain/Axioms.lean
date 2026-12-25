@@ -39,3 +39,5 @@ import PersistenceDomain
 #print axioms PersistenceDomain.Proofs.replay_complete_batch_spec
 #print axioms PersistenceDomain.Proofs.replay_acknowledge_spec
 #print axioms PersistenceDomain.Proofs.replay_acknowledged_once
+#print axioms PersistenceDomain.Proofs.replay_filter_bounds_spec
+#print axioms PersistenceDomain.Proofs.replay_filter_bounds_default_valid
