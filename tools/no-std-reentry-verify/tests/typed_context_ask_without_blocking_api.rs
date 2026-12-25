@@ -489,9 +489,13 @@ fn status_failure_reaches_map_response_before_timeout_without_blocking_api() {
       Behaviors::same()
     })
   });
-  let mut system = TypedActorSystem::with_setup(guardian, "ask-status-failure", Arc::new(LocalBoundary), ActorSystemSetup::empty());
   let clock = Arc::new(HandClock::default());
-  system.classic().set_clock(Arc::<HandClock>::clone(&clock));
+  let mut system = TypedActorSystem::with_setup(
+    guardian,
+    "ask-status-failure",
+    Arc::new(LocalBoundary),
+    ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::<HandClock>::clone(&clock))),
+  );
   system.tell(String::from("ask"));
   system.run_until_idle();
 
@@ -525,10 +529,13 @@ fn reply_before_timeout_completes_reply_ref_after_asker_stops_without_blocking_a
     );
     Behaviors::ignore()
   });
-  let mut system =
-    TypedActorSystem::with_setup(guardian, "ask-stopped-asker", Arc::new(LocalBoundary), ActorSystemSetup::empty());
   let clock = Arc::new(HandClock::default());
-  system.classic().set_clock(Arc::<HandClock>::clone(&clock));
+  let mut system = TypedActorSystem::with_setup(
+    guardian,
+    "ask-stopped-asker",
+    Arc::new(LocalBoundary),
+    ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::<HandClock>::clone(&clock))),
+  );
   let dead = dead_letters_of(&system);
   system.run_until_idle();
 
@@ -623,10 +630,13 @@ fn completed_ask_reply_ref_has_no_strong_reference_cycle_without_blocking_api() 
       Behaviors::same()
     })
   });
-  let mut system =
-    TypedActorSystem::with_setup(guardian, "ask-reply-no-cycle", Arc::new(LocalBoundary), ActorSystemSetup::empty());
   let clock = Arc::new(HandClock::default());
-  system.classic().set_clock(Arc::<HandClock>::clone(&clock));
+  let mut system = TypedActorSystem::with_setup(
+    guardian,
+    "ask-reply-no-cycle",
+    Arc::new(LocalBoundary),
+    ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::<HandClock>::clone(&clock))),
+  );
   system.tell(String::from("ask"));
   system.run_until_idle();
   assert_eq!(*seen.lock(), vec!["reply: answer"]);
