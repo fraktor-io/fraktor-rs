@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/calling_thread_queue_overflow_impl.qnt",
+  "source": "crates/actor/kernel/src/kernel/dispatch/calling_thread/per_thread_queue_overflow_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "calling-thread-queue-overflow-mutants"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "test": "kernel_crate::kernel::dispatch::calling_thread::per_thread_queue::tests::per_thread_queue_overflow_mbt_test::calling_thread_queue_overflow_matches_quint_spec",
+  "job": "quint",
+  "step": "quint-connect MBT"
+}

@@ -19,6 +19,7 @@
 
 mod calling_thread_start_order_mbt_test;
 mod per_thread_queue_mbt_test;
+mod per_thread_queue_overflow_mbt_test;
 mod start_mbt_test;
 
 use alloc::{boxed::Box, string::String, sync::Arc as AllocArc, vec::Vec};
