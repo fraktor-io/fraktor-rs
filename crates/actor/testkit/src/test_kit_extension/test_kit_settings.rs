@@ -52,8 +52,13 @@ pub struct TestKitSettings {
 
 impl TestKitSettings {
   /// Returns the settings for the given actor system, with the time factor
-  /// that `FRAKTOR_TEST_TIME_FACTOR` names (clamped to at least 1.0; 1.0 when
-  /// unset or invalid).
+  /// that `FRAKTOR_TEST_TIME_FACTOR` names, or `1.0` when the variable is
+  /// unset.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `FRAKTOR_TEST_TIME_FACTOR` is set to a value that is not a
+  /// finite, strictly positive number.
   pub fn from_system(_system: &ActorSystem) -> Self {
     Self::with_time_factor(TestTimeFactor::from_env())
   }

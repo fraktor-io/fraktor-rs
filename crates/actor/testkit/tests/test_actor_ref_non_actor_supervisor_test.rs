@@ -130,3 +130,115 @@ fn non_actor_supervisor_logs_error_ignores_failure_and_notifies_function_ref_on_
 
   spec.terminate();
 }
+
+struct SpawningParent {
+  child_slot: Arc<Mutex<Option<ActorRef>>>,
+}
+
+impl Actor for SpawningParent {
+  fn pre_start(&mut self, ctx: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    let grandchild =
+      ctx.actor_of(Props::empty(), "grandchild").expect("spawn grandchild under unparented TestActorRef");
+    *self.child_slot.lock().expect("child slot lock") = Some(grandchild);
+    Ok(())
+  }
+
+  fn receive(&mut self, _ctx: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+#[test]
+fn unparented_test_actor_and_descendants_clean_up_on_system_terminate_without_stall_or_leak() {
+  let mut spec = FraktorSpec::new("TestActorRefNonActorShutdown");
+  let func_supervisor = spec.system_mut().function_ref("fn-supervisor", |_: Option<&ActorRef>, _: Message| {});
+  let dead_letters = spec.system().dead_letters();
+
+  let fn_grandchild_slot: Arc<Mutex<Option<ActorRef>>> = Arc::new(Mutex::new(None));
+  let dl_grandchild_slot: Arc<Mutex<Option<ActorRef>>> = Arc::new(Mutex::new(None));
+
+  let fn_child = TestActorRef::from_props_with_supervisor_and_name(
+    spec.system_mut(),
+    Props::new({
+      let slot = Arc::clone(&fn_grandchild_slot);
+      move || SpawningParent { child_slot: Arc::clone(&slot) }
+    }),
+    &func_supervisor,
+    "unstopped-under-fn",
+  )
+  .expect("start under FunctionRef");
+
+  let dl_child = TestActorRef::from_props_with_supervisor_and_name(
+    spec.system_mut(),
+    Props::new({
+      let slot = Arc::clone(&dl_grandchild_slot);
+      move || SpawningParent { child_slot: Arc::clone(&slot) }
+    }),
+    &dead_letters,
+    "unstopped-under-dead-letters",
+  )
+  .expect("start under dead_letters");
+
+  spec.system_mut().run_until_idle();
+
+  let weak_fn_child = fn_child.actor_ref().downgrade();
+  let weak_dl_child = dl_child.actor_ref().downgrade();
+  let weak_fn_grandchild = fn_grandchild_slot.lock().expect("slot").take().expect("fn grandchild").downgrade();
+  let weak_dl_grandchild = dl_grandchild_slot.lock().expect("slot").take().expect("dl grandchild").downgrade();
+
+  // Leave both unparented TestActorRefs and their grandchildren running across
+  // graceful system termination: terminate() must not stall and stop_all must
+  // tear down every mailbox without leaking Arc cycles.
+  drop(fn_child);
+  drop(dl_child);
+  drop(func_supervisor);
+  drop(dead_letters);
+  spec.terminate();
+
+  assert!(weak_fn_child.upgrade().is_none(), "unparented TestActorRef under FunctionRef must not leak");
+  assert!(weak_dl_child.upgrade().is_none(), "unparented TestActorRef under dead_letters must not leak");
+  assert!(weak_fn_grandchild.upgrade().is_none(), "grandchild under FunctionRef TestActorRef must not leak");
+  assert!(weak_dl_grandchild.upgrade().is_none(), "grandchild under dead_letters TestActorRef must not leak");
+}
+
+#[test]
+fn function_ref_supervisor_that_also_watches_child_receives_terminated_once() {
+  let mut spec = FraktorSpec::new("TestActorRefWatchedFnSupervisor");
+  let owner = spec.system_mut().actor_of(Props::empty());
+  spec.system_mut().run_until_idle();
+
+  let terminated: Arc<Mutex<Vec<ActorRef>>> = Arc::new(Mutex::new(Vec::new()));
+  let terminated_writer = Arc::clone(&terminated);
+  let func_ref = spec
+    .system()
+    .downgrade()
+    .try_add_function_ref(&owner, "watched-fn-supervisor", move |_: Option<&ActorRef>, msg: Message| {
+      if let Some(t) = msg.downcast_ref::<Terminated>() {
+        terminated_writer.lock().expect("terminated lock").push(t.target().clone());
+      }
+    })
+    .expect("register function ref under live owner");
+  let supervisor_ref = func_ref.as_actor_ref();
+
+  let child = TestActorRef::from_props_with_supervisor_and_name(
+    spec.system_mut(),
+    Props::empty(),
+    &supervisor_ref,
+    "watched-child",
+  )
+  .expect("start child under FunctionRef");
+  let child_ref = child.actor_ref();
+  spec.system_mut().function_ref_watch(&func_ref, &child_ref);
+  spec.system_mut().run_until_idle();
+
+  spec.system_mut().stop(&child_ref);
+  spec.system_mut().run_until_idle();
+
+  assert_eq!(
+    *terminated.lock().expect("terminated lock"),
+    vec![child_ref],
+    "FunctionRef supervisor that also watches its TestActorRef child must receive Terminated exactly once"
+  );
+
+  spec.terminate();
+}

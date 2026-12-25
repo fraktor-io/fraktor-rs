@@ -3681,6 +3681,15 @@ impl SharedTables {
     }
   }
 
+  /// Records `actor` in `orphaned_stopping` while `SharedTables::inner` is
+  /// already held, so `gather_runs` and `stop_all` still discover it and its
+  /// descendants even when no parent `ChildrenHub` holds it.
+  #[cfg(feature = "test-support")]
+  pub(super) fn record_orphaned_stopping_in(&self, state: &mut ExecutorState, actor: &ActorRef) {
+    state.orphaned_stopping.insert(actor.key(), actor.downgrade());
+    self.has_orphaned_stopping.store(true, Ordering::Release);
+  }
+
   /// Removes `key` from `orphaned_stopping`, dropping the weak handle outside
   /// `SharedTables::inner`.
   fn prune_orphaned_stopping(&self, key: ActorKey) {

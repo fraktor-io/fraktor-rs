@@ -589,3 +589,57 @@ fn late_status_success_preserves_payload_in_dead_letter_without_blocking_api() {
 
   assert_eq!(*dead_statuses.lock(), vec!["late-status-payload"]);
 }
+
+// The reply FunctionRef handler must hold only a WeakActorRef to itself and
+// AskPromise must release reply_to on completion so no reference keeps the
+// reply reference alive once callers drop it.
+#[test]
+fn completed_ask_reply_ref_has_no_strong_reference_cycle_without_blocking_api() {
+  let reply_slot: Arc<Mutex<Option<ActorRef<String>>>> = Arc::new(Mutex::new(None));
+  let reply_for_asker = Arc::clone(&reply_slot);
+  let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+  let seen_for_asker = Arc::clone(&seen);
+  let guardian = Behaviors::setup(move |ctx: &mut dyn ActorContext<String>| {
+    let target = ctx.spawn(responder(), "target");
+    let (reply_slot, seen) = (Arc::clone(&reply_for_asker), Arc::clone(&seen_for_asker));
+    Behaviors::receive(move |ctx: &mut dyn ActorContext<String>, msg: String| {
+      if msg == "ask" {
+        let slot = Arc::clone(&reply_slot);
+        ctx.ask(
+          &target,
+          TIMEOUT,
+          move |reply_to| {
+            slot.lock().replace(reply_to.clone());
+            Question { reply_to }
+          },
+          |result| match result {
+            | Ok(reply) => format!("reply: {reply}"),
+            | Err(error) => format!("failed: {error}"),
+          },
+        );
+      } else {
+        seen.lock().push(msg);
+      }
+      Behaviors::same()
+    })
+  });
+  let mut system =
+    TypedActorSystem::with_setup(guardian, "ask-reply-no-cycle", Arc::new(LocalBoundary), ActorSystemSetup::empty());
+  let clock = Arc::new(HandClock::default());
+  system.classic().set_clock(Arc::<HandClock>::clone(&clock));
+  system.tell(String::from("ask"));
+  system.run_until_idle();
+  assert_eq!(*seen.lock(), vec!["reply: answer"]);
+
+  let weak_reply = {
+    let reply_to = reply_slot.lock().take().expect("asker recorded reply_to");
+    let classic = reply_to.classic_ref().expect("kernel reply ref");
+    classic.downgrade()
+  };
+
+  assert!(
+    weak_reply.upgrade().is_none(),
+    "completed ask reply FunctionRef must be freed once callers drop it (no handler self-cycle)"
+  );
+  system.terminate();
+}
