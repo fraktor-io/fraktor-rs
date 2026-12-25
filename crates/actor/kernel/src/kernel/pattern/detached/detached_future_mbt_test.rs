@@ -57,6 +57,7 @@ use serde::Deserialize;
 
 use super::DetachedFuture;
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::logging::{LoggerSpec, LoggersSetup};
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::supervision::ActorError;
@@ -395,7 +396,7 @@ impl Waiter {
 /// One walk: the work, its host, and the one that waits for it.
 struct Walk {
   /// Goes first with the walk. A poll that the end of the system still runs then ends at
-  /// once.
+  /// once, see [`Walk::drop`].
   ends: mpsc::Sender<End>,
   system: Option<ActorSystem>,
   /// The dispatcher of the work.
@@ -423,8 +424,12 @@ impl Walk {
         dispatchers = dispatchers.with_executor(id, Arc::new(Pooled(Arc::clone(tasks))), Throughput::new(5));
       }
     }
-    let setup =
-      ActorSystemSetup::empty().with_setup(DispatcherPrerequisites::new(Arc::new(Signals))).with_setup(dispatchers);
+    // The walk keeps the tasks of the internal dispatcher, so a logger that is an
+    // actor would never say that it is ready.
+    let setup = ActorSystemSetup::empty()
+      .with_setup(DispatcherPrerequisites::new(Arc::new(Signals)))
+      .with_setup(LoggersSetup::defaults().with_loggers(Vec::from([LoggerSpec::standard_out_logger()])))
+      .with_setup(dispatchers);
     let mut system = ActorSystem::with_setup("DetachedFutureReplay", Arc::new(ChannelBoundary::new()), setup);
     let tasks: Vec<Tasks> = threads.iter().chain([&dispatcher]).cloned().collect();
     let context = dispatcher_of_an_actor(&mut system, &tasks)?;
@@ -594,6 +599,20 @@ impl Walk {
     let at_threads = self.dispatcher.count() + self.threads.as_ref().map_or(0, |threads| threads.count());
     let tables = self.system.as_ref().and_then(|system| system.downgrade().boundary_gate()?.system_tables());
     at_threads + usize::from(tables.is_some_and(|tables| tables.has_internal_tasks()))
+  }
+}
+
+impl Drop for Walk {
+  /// Ends the system before it goes. Its guardians stop on the threads that the walk
+  /// holds, and the drop of the system waits for them.
+  fn drop(&mut self) {
+    // A poll that still runs ends at once when nobody can end it any more.
+    drop(mem::replace(&mut self.ends, mpsc::channel().0));
+    if let Some(mut system) = self.system.take() {
+      let dispatchers: Vec<Tasks> = self.threads.iter().chain([&self.dispatcher]).cloned().collect();
+      drop(system.terminate());
+      run_system(&mut system, &dispatchers);
+    }
   }
 }
 
