@@ -26,7 +26,7 @@ use std::{
   process,
   rc::Rc,
   sync::{
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     mpsc::{self, Receiver, Sender},
     Arc, Mutex,
   },
@@ -104,11 +104,13 @@ type HookSlot = Arc<Mutex<Option<(Sender<LoadEvent>, Receiver<()>)>>>;
 struct InFlightLoad {
   events_rx: Receiver<LoadEvent>,
   resume_tx: Option<Sender<()>>,
+  abandoned: Arc<AtomicBool>,
   handle: Option<JoinHandle<()>>,
 }
 
 impl InFlightLoad {
   fn abort(&mut self) {
+    self.abandoned.store(true, Ordering::Release);
     self.resume_tx.take();
     if let Some(handle) = self.handle.take() {
       drop(handle.join());
@@ -354,13 +356,24 @@ impl LocalSnapshotStoreLoadMbt {
     let (resume_tx, resume_rx) = mpsc::channel();
     *self.hook_slot.lock().expect("hook slot") = Some((events_tx.clone(), resume_rx));
     let store = Arc::clone(self.store());
+    let abandoned = Arc::new(AtomicBool::new(false));
+    let worker_abandoned = Arc::clone(&abandoned);
     let handle = thread::spawn(move || {
-      let res = drive_port_future(store.load_snapshot(TARGET_PID, SnapshotSelection::latest()), io_timeout())
-        .expect("load_snapshot completed");
+      // The failure hook pauses this load between model steps, so an elapsed wait is no verdict here:
+      // the replay thread times each step from the moment it starts or resumes the load.
+      let mut load = store.load_snapshot(TARGET_PID, SnapshotSelection::latest());
+      let res = loop {
+        if let Some(res) = drive_port_future(&mut load, io_timeout()) {
+          break res;
+        }
+        if worker_abandoned.load(Ordering::Acquire) {
+          return;
+        }
+      };
       let mapped = res.map(|opt| opt.map(|rec| rec.sequence_nr)).map_err(|err| err.to_string());
       drop(events_tx.send(LoadEvent::Completed(mapped)));
     });
-    self.in_flight = Some(InFlightLoad { events_rx, resume_tx: Some(resume_tx), handle: Some(handle) });
+    self.in_flight = Some(InFlightLoad { events_rx, resume_tx: Some(resume_tx), abandoned, handle: Some(handle) });
   }
 
   fn attempt_next(&mut self) {
