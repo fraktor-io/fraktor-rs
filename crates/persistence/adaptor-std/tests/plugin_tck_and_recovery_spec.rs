@@ -49,7 +49,7 @@ use fraktor_actor_port::{
 use fraktor_persistence_adaptor_std::storage::{FileDurableStateStore, FileJournal, LocalSnapshotStore};
 use fraktor_persistence_kernel::{
   adapter::PersistentRepr,
-  extension::{Persistence, PersistenceDispatchers, PersistenceSetup},
+  extension::{Persistence, PersistenceDispatchers, PersistenceSetup, PluginLookupError},
   journal::protocol::{AtomicWrite, PersistentEnvelope, ReplayMessages, ReplayResponse, WriteMessages, WriteResponse},
   replay::collect_replay,
   snapshot::protocol::{LoadSnapshot, LoadSnapshotResult, SaveSnapshot, SaveSnapshotSuccess, SnapshotMetadata},
@@ -503,7 +503,10 @@ fn file_plugins_do_not_start_without_the_persistence_dispatchers() {
   let journal = persistence.journal_for("std.file-journal").expect_err("no dispatcher for the journal");
   let snapshots = persistence.snapshot_store_for("std.local-snapshot").expect_err("no dispatcher for the store");
   for error in [journal, snapshots] {
-    assert_eq!(error.cause_name(), "ConfigurationException");
+    assert!(
+      matches!(&error, PluginLookupError::Extension(cause) if cause.cause_name() == "ConfigurationException"),
+      "{error:?}"
+    );
   }
 }
 
@@ -535,9 +538,9 @@ fn file_plugin_settings_hold_root_lock_without_reopen_and_reject_locked_roots() 
   let persistence = Persistence::get(&system.downgrade()).expect("persistence extension");
 
   let j_err = persistence.journal_for("").expect_err("locked journal root must fail plugin startup");
-  assert_eq!(j_err.cause_name(), "IoError");
+  assert!(matches!(&j_err, PluginLookupError::Extension(cause) if cause.cause_name() == "IoError"), "{j_err:?}");
   let s_err = persistence.snapshot_store_for("").expect_err("locked snapshot root must fail plugin startup");
-  assert_eq!(s_err.cause_name(), "IoError");
+  assert!(matches!(&s_err, PluginLookupError::Extension(cause) if cause.cause_name() == "IoError"), "{s_err:?}");
 
   drop((held_journal, held_snapshot));
 
