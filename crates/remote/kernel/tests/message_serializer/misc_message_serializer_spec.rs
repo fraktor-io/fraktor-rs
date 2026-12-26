@@ -16,10 +16,9 @@
 
 //! Ports `remote/src/test/scala/org/apache/pekko/remote/serialization/MiscMessageSerializerSpec.scala`.
 //!
-//! Left out are the messages that the workspace does not have or that other issues bring: the
-//! `TestException`s, `TimeoutException`, `AskTimeoutException` and `Done` (#2933), `Optional`, `NotUsed`,
-//! the classic heartbeats, `RemoteScope`, and `RemoteRouterConfig`. `Config` is in
-//! `daemon_msg_create/config_spec.rs`.
+//! Left out are the messages that the workspace does not have or that other issues bring: `Optional`,
+//! `NotUsed`, the classic heartbeats, `RemoteScope`, and `RemoteRouterConfig`. `Config` is in
+//! `daemon_msg_create/config_spec.rs`, and the exceptions are in `throwable_support_spec.rs`.
 
 use std::time::Duration;
 
@@ -33,6 +32,7 @@ use fraktor_actor_kernel::kernel::{
   pattern::{ErrorMessage, StatusReply, StatusReplyAck},
   routing::router_config::{FromConfig, PoolKind, RouterConfig},
   serialization::{SerializationErrorKind, SerializerWithStringManifest},
+  Done,
 };
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
@@ -100,7 +100,8 @@ fn messages_without_content() {
   assert_eq!(round_trip(&fixture, "P", PoisonPill), PoisonPill);
   assert_eq!(round_trip(&fixture, "K", Kill), Kill);
   assert_eq!(round_trip(&fixture, "LS", Scope::Local), Scope::Local);
-  for message in [Message::new(PoisonPill), Message::new(Kill), Message::new(Scope::Local)] {
+  assert_eq!(round_trip(&fixture, "DONE", Done), Done);
+  for message in [Message::new(PoisonPill), Message::new(Kill), Message::new(Scope::Local), Message::new(Done)] {
     assert!(fixture.serialize(NAME, &message).message().is_empty());
   }
 }
@@ -316,7 +317,7 @@ fn reject_invalid_manifest() {
 fn reject_deserialization_with_invalid_manifest() {
   let fixture = Fixture::new();
   for manifest in
-    ["INVALID", "A", "B", "D", "E", "G", "AD", "UD", "DR", "RORP", "ROSGP", "ROTCP", "S", "SM", "SE", "AIEX"]
+    ["INVALID", "A", "B", "D", "E", "F", "G", "AD", "UD", "DR", "RORP", "ROSGP", "ROTCP", "S", "SM", "SE", "AIEX"]
   {
     let read = fixture.serialization.deserialize(&[], MiscMessageSerializer::DEFAULT_ID, manifest);
     assert_eq!(read.expect_err("refused").kind(), SerializationErrorKind::NotSerializable, "{manifest}");

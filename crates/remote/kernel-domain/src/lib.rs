@@ -37,6 +37,7 @@ mod resolved_reference;
 mod restart_window;
 pub mod settings;
 pub mod system_message;
+pub mod throwable;
 pub mod timer;
 
 pub use path_hash::PathHash;
