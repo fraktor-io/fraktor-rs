@@ -171,6 +171,8 @@ pub(crate) struct EngineRecord {
   /// The extra wraps of a close produce no bytes.
   pub(crate) silent: bool,
   pub(crate) plaintext_wraps: usize,
+  /// Plaintext came to an engine that had closed its outbound side.
+  pub(crate) plaintext_after_close: bool,
   /// Wraps that answer `Ok` and `NeedWrap` before the one that closes the outbound side.
   pub(crate) extra_close_wraps: usize,
   pub(crate) close_wraps: usize,
@@ -205,6 +207,7 @@ impl TlsEnginePort for ScriptedEngine {
       return Err(PortIoError::new(IoErrorKind::Other, "the engine is broken"));
     }
     record.plaintext_wraps += usize::from(!source.is_empty());
+    record.plaintext_after_close |= !source.is_empty() && record.outbound_done;
     let answers_the_peer = record.inbound_done && record.handshake == Some(TlsHandshakeStatus::NeedWrap);
     let closing = record.close_outbound_calls > 0 || answers_the_peer;
     record.close_wraps += usize::from(closing);
