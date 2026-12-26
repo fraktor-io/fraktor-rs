@@ -24,7 +24,7 @@ use core::mem::take;
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_kernel_domain::tls::{TlsDrainState, TlsFlushStep, TlsFlushWrap};
-use fraktor_stream_port::tls::{TlsEnginePort, TlsEngineResult, TlsEngineStatus, TlsHandshakeStatus};
+use fraktor_stream_port::tls::{TlsEnginePort, TlsEngineResult, TlsEngineStatus, TlsHandshakeStatus, TlsSession};
 use fraktor_stream_port::PortIoError;
 
 use super::{TlsClosing, TlsInbound};
@@ -33,6 +33,7 @@ use crate::kernel::{
   io::port_call,
   shape::{InletId, OutletId},
   stage::{callback::AsyncCallback, StageContext},
+  sync::Arc,
 };
 
 pub(super) const PLAIN_IN: InletId = InletId::new(0);
@@ -43,6 +44,9 @@ pub(super) const PLAIN_OUT: OutletId = OutletId::new(1);
 /// (`MaxInlineEngineProgressAttempts`, `TlsGraphStage.scala:512-522`).
 pub(super) const MAX_INLINE_REENTRIES: usize = 1 << 10;
 const USER_INPUT_QUEUE_SIZE: usize = 64;
+
+/// Decides whether a finished handshake becomes a session (`verifySession: SSLSession => Try[Unit]`).
+pub(super) type VerifySession = dyn Fn(&TlsSession) -> Result<(), StreamError> + Send + Sync;
 
 /// Phase of the TLS session (`TlsGraphStage.scala:178-237`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,6 +82,7 @@ pub(super) struct TlsStageCore {
   pub(super) truncation_pending: bool,
   pub(super) reentries: usize,
   codec: Option<Box<dyn TlsEnginePort>>,
+  verify_session: Arc<VerifySession>,
   outbound_closed: bool,
   unread: Vec<u8>,
   turn: Option<AsyncCallback<()>>,
@@ -86,7 +91,7 @@ pub(super) struct TlsStageCore {
 }
 
 impl TlsStageCore {
-  pub(super) const fn new(closing: TlsClosing) -> Self {
+  pub(super) const fn new(closing: TlsClosing, verify_session: Arc<VerifySession>) -> Self {
     Self {
       closing,
       phase: TlsPhase::Bidirectional,
@@ -98,6 +103,7 @@ impl TlsStageCore {
       truncation_pending: false,
       reentries: 0,
       codec: None,
+      verify_session,
       outbound_closed: false,
       unread: Vec::new(),
       turn: None,
@@ -267,6 +273,56 @@ impl TlsStageCore {
     self.accepted.clear();
     self.truncation_pending = false;
     cx.fail_stage(error);
+  }
+
+  /// Fails the plaintext output after an engine failure, and still sends the alert that tells the peer why
+  /// (`failTls(ex, closeTransport = false)`, `TlsGraphStage.scala:387-393`, `719-745`).
+  fn fail_with_alert(&mut self, cx: &mut StageContext<'_>, error: StreamError) {
+    if self.stopped {
+      return;
+    }
+    self.stopped = true;
+    self.accepted.clear();
+    self.truncation_pending = false;
+    self.close_outbound();
+    let mut alert = Vec::new();
+    let sent = self.codec.as_mut().is_some_and(|codec| port_call(|| codec.wrap(&[], &mut alert)).is_ok());
+    if sent && !alert.is_empty() && !cx.is_closed_out(CIPHER_OUT) {
+      if let Err(refused) = cx.emit(CIPHER_OUT, ByteString::from_array(&alert, 0, alert.len())) {
+        return cx.fail_stage(StreamError::from_protocol(refused));
+      }
+    }
+    for inlet in [PLAIN_IN, CIPHER_IN] {
+      if !cx.is_closed_in(inlet) {
+        cx.cancel(inlet, None);
+      }
+    }
+    if !cx.is_closed_out(CIPHER_OUT) {
+      cx.complete(CIPHER_OUT);
+    }
+    if !cx.is_closed_out(PLAIN_OUT) {
+      cx.fail(PLAIN_OUT, error);
+    }
+    cx.set_keep_going(false);
+  }
+
+  /// Asks about the session, and allows plaintext when it is accepted (`handshakeFinished`,
+  /// `TlsGraphStage.scala:591-611`). Returns `false` when the stage has failed instead.
+  fn handshake_finished(&mut self, cx: &mut StageContext<'_>) -> bool {
+    let session = self.codec.as_ref().and_then(|codec| codec.session());
+    let verified = session
+      .ok_or_else(|| StreamError::from_message("the TLS engine finished its handshake without a session"))
+      .and_then(|session| StreamError::catching(|| (self.verify_session)(&session)).and_then(|verdict| verdict));
+    match verified {
+      | Ok(()) => {
+        self.session_established = true;
+        true
+      },
+      | Err(error) => {
+        self.fail(cx, error);
+        false
+      },
+    }
   }
 
   /// Returns the codec and the transport buffers once (`postStop`, `TlsGraphStage.scala:791-793`).
@@ -454,13 +510,13 @@ impl TlsStageCore {
   }
 
   /// An engine that fails while the session closes ends the session (`TlsGraphStage.scala:246-254`). Any
-  /// other failure fails the stage.
+  /// other failure fails the stage behind the alert of the engine.
   fn on_engine_error(&mut self, cx: &mut StageContext<'_>, error: StreamError) {
     let closing = matches!(self.phase, TlsPhase::FlushingOutbound | TlsPhase::AwaitingClose);
     if closing && error.downcast_ref::<PortIoError>().is_some() {
       self.enter_completed(cx);
     } else {
-      self.fail(cx, error);
+      self.fail_with_alert(cx, error);
     }
   }
 
@@ -494,12 +550,11 @@ impl TlsStageCore {
           return false;
         }
         self.on_transport_pull(cx);
-        progressed
+        progressed && !self.stopped
       },
       | (TlsEngineStatus::Ok, TlsHandshakeStatus::Finished) => {
         self.flush_to_user(cx, plaintext);
-        self.session_established = true;
-        progressed
+        self.handshake_finished(cx) && progressed
       },
       | (TlsEngineStatus::Ok | TlsEngineStatus::BufferUnderflow, _) => {
         self.flush_to_user(cx, plaintext);
@@ -537,7 +592,9 @@ impl TlsStageCore {
     };
     if result.handshake_status == TlsHandshakeStatus::Finished {
       self.reentries = 0;
-      self.session_established = true;
+      if !self.handshake_finished(cx) {
+        return None;
+      }
     }
     if !cipher.is_empty() && !cx.is_closed_out(CIPHER_OUT) {
       let element = ByteString::from_array(&cipher, 0, cipher.len());

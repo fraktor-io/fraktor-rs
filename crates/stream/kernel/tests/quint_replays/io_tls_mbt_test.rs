@@ -33,7 +33,7 @@ use fraktor_stream_kernel::kernel::{
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
 };
 use fraktor_stream_port::{
-  tls::{TlsEnginePort, TlsEngineResult, TlsEngineStatus, TlsHandshakeStatus},
+  tls::{TlsEnginePort, TlsEngineResult, TlsEngineStatus, TlsHandshakeStatus, TlsSession},
   IoErrorKind, PortIoError,
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
@@ -47,13 +47,13 @@ use crate::mbt_support_test::{
 const SPEC: &str = "specs/impl/io_tls_impl.qnt";
 const CACHE: &str = "io_tls_impl";
 
-const IN: InletId = InletId::new(0);
-const OUT: OutletId = OutletId::new(0);
+pub(crate) const IN: InletId = InletId::new(0);
+pub(crate) const OUT: OutletId = OutletId::new(0);
 const PLAIN_SOURCE: usize = 0;
-const CIPHER_SOURCE: usize = 1;
-const TLS: usize = 2;
-const CIPHER_SINK: usize = 3;
-const PLAIN_SINK: usize = 4;
+pub(crate) const CIPHER_SOURCE: usize = 1;
+pub(crate) const TLS: usize = 2;
+pub(crate) const CIPHER_SINK: usize = 3;
+pub(crate) const PLAIN_SINK: usize = 4;
 /// `MaxInlineEngineProgressAttempts` (`TlsGraphStage.scala:1263`).
 const MAX_INLINE_REENTRIES: usize = 1 << 10;
 /// `MAX_REENTRIES` of the spec.
@@ -134,22 +134,22 @@ const ENGINE_MUTANTS: &[(&str, &str)] = &[
 /// What the peer, the user and the engine see of the stage.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
-struct Seen {
-  wrapped: usize,
-  plaintext: usize,
-  outbound_done: bool,
-  inbound_done: bool,
-  close_inbound_calls: u8,
-  truncation_reported: bool,
-  transport_in_cancelled: bool,
-  stage_closed: bool,
-  failed: bool,
-  buffer_releases: usize,
-  close_wraps: usize,
+pub(crate) struct Seen {
+  pub(crate) wrapped: usize,
+  pub(crate) plaintext: usize,
+  pub(crate) outbound_done: bool,
+  pub(crate) inbound_done: bool,
+  pub(crate) close_inbound_calls: u8,
+  pub(crate) truncation_reported: bool,
+  pub(crate) transport_in_cancelled: bool,
+  pub(crate) stage_closed: bool,
+  pub(crate) failed: bool,
+  pub(crate) buffer_releases: usize,
+  pub(crate) close_wraps: usize,
 }
 
 #[derive(Clone, Copy)]
-enum Unwrap {
+pub(crate) enum Unwrap {
   Finished,
   NeedWrap,
   Plaintext(TlsEngineStatus, TlsHandshakeStatus),
@@ -159,24 +159,26 @@ enum Unwrap {
 }
 
 #[derive(Default)]
-struct EngineRecord {
-  next_unwrap: Option<Unwrap>,
-  wrap_limit: Option<usize>,
-  wrap_finishes: bool,
-  handshake: Option<TlsHandshakeStatus>,
+pub(crate) struct EngineRecord {
+  pub(crate) next_unwrap: Option<Unwrap>,
+  pub(crate) wrap_limit: Option<usize>,
+  pub(crate) wrap_finishes: bool,
+  pub(crate) handshake: Option<TlsHandshakeStatus>,
   /// Every later wrap and unwrap fails.
-  broken: bool,
+  pub(crate) broken: bool,
+  /// Every later unwrap fails, as with a certificate that is not trusted.
+  pub(crate) refuses_records: bool,
   /// The extra wraps of a close produce no bytes.
-  silent: bool,
-  plaintext_wraps: usize,
+  pub(crate) silent: bool,
+  pub(crate) plaintext_wraps: usize,
   /// Wraps that answer `Ok` and `NeedWrap` before the one that closes the outbound side.
-  extra_close_wraps: usize,
-  close_wraps: usize,
-  close_outbound_calls: usize,
-  outbound_done: bool,
-  inbound_done: bool,
-  close_inbound_calls: u8,
-  drops: usize,
+  pub(crate) extra_close_wraps: usize,
+  pub(crate) close_wraps: usize,
+  pub(crate) close_outbound_calls: usize,
+  pub(crate) outbound_done: bool,
+  pub(crate) inbound_done: bool,
+  pub(crate) close_inbound_calls: u8,
+  pub(crate) drops: usize,
 }
 
 struct ScriptedEngine {
@@ -228,6 +230,9 @@ impl TlsEnginePort for ScriptedEngine {
     if record.broken {
       return Err(PortIoError::new(IoErrorKind::Other, "the engine is broken"));
     }
+    if record.refuses_records {
+      return Err(PortIoError::new(IoErrorKind::Other, "certificate_unknown"));
+    }
     let before = destination.len();
     let script = record.next_unwrap.expect("an unwrap the harness did not script");
     let (status, handshake) = match script {
@@ -258,6 +263,10 @@ impl TlsEnginePort for ScriptedEngine {
 
   fn handshake_status(&self) -> TlsHandshakeStatus {
     self.record.lock().expect("probe").handshake.unwrap_or(TlsHandshakeStatus::NotHandshaking)
+  }
+
+  fn session(&self) -> Option<TlsSession> {
+    Some(TlsSession { protocol: String::from("TLSv1.3"), cipher_suite: String::new(), peer_certificates: vec![] })
   }
 
   fn close_inbound(&mut self) -> Result<(), PortIoError> {
@@ -294,11 +303,13 @@ impl Drop for ScriptedEngine {
 }
 
 #[derive(Default)]
-struct ProbeRecord {
-  plaintext: Vec<TlsInbound>,
-  ciphertext: usize,
-  failed: bool,
-  hold: bool,
+pub(crate) struct ProbeRecord {
+  pub(crate) plaintext: Vec<TlsInbound>,
+  pub(crate) ciphertext: usize,
+  pub(crate) completed: bool,
+  pub(crate) failed: bool,
+  pub(crate) failure: Option<StreamError>,
+  pub(crate) hold: bool,
 }
 
 struct ProbeSource {
@@ -334,8 +345,15 @@ impl<T: Send + 'static> InHandler for ProbeSink<T> {
     }
   }
 
-  fn on_upstream_failure(&mut self, _: &mut StageContext<'_>, _: StreamError) -> Result<(), StreamError> {
-    self.record.lock().expect("probe").failed = true;
+  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.record.lock().expect("probe").completed = true;
+    cx.complete_stage();
+    Ok(())
+  }
+
+  fn on_upstream_failure(&mut self, _: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
+    let mut record = self.record.lock().expect("probe");
+    (record.failed, record.failure) = (true, Some(error));
     Ok(())
   }
 }
@@ -353,22 +371,30 @@ fn sink<T: Send + 'static>(conn: usize, record: &Arc<Mutex<ProbeRecord>>, keep: 
   logic
 }
 
-struct Harness {
-  graph: GraphInterpreter,
-  closing: TlsClosing,
-  engine: Arc<Mutex<EngineRecord>>,
-  cipher: Arc<Mutex<ProbeRecord>>,
-  plain: Arc<Mutex<ProbeRecord>>,
-  transport_in_cancelled: Arc<Mutex<bool>>,
+pub(crate) struct Harness {
+  pub(crate) graph: GraphInterpreter,
+  pub(crate) closing: TlsClosing,
+  pub(crate) engine: Arc<Mutex<EngineRecord>>,
+  pub(crate) cipher: Arc<Mutex<ProbeRecord>>,
+  pub(crate) plain: Arc<Mutex<ProbeRecord>>,
+  pub(crate) transport_in_cancelled: Arc<Mutex<bool>>,
 }
 
 impl Harness {
-  fn new(closing: TlsClosing) -> Self {
+  pub(crate) fn new(closing: TlsClosing) -> Self {
+    Self::with_verifier(closing, |_| Ok(()))
+  }
+
+  pub(crate) fn with_verifier(
+    closing: TlsClosing,
+    verify: impl Fn(&TlsSession) -> Result<(), StreamError> + Send + Sync + 'static,
+  ) -> Self {
     let engine = Arc::new(Mutex::new(EngineRecord::default()));
     let factory_record = engine.clone();
     let stage = TlsStage::new(closing, move || {
       Ok(Box::new(ScriptedEngine { record: factory_record.clone() }) as Box<dyn TlsEnginePort>)
-    });
+    })
+    .with_verify_session(verify);
     let attributes = Attributes::none();
     let env = MaterializationEnv::empty();
     let (tls, _) = stage
@@ -398,7 +424,7 @@ impl Harness {
   }
 
   /// A stage whose handshake has finished.
-  fn established(closing: TlsClosing) -> Self {
+  pub(crate) fn established(closing: TlsClosing) -> Self {
     let mut harness = Self::new(closing);
     harness.receive(Unwrap::Finished);
     harness
@@ -412,23 +438,23 @@ impl Harness {
     *self = Self::new(modes[cancel | complete << 1]);
   }
 
-  fn on_probe(&mut self, stage: usize, signal: impl FnOnce(&mut StageContext<'_>)) {
+  pub(crate) fn on_probe(&mut self, stage: usize, signal: impl FnOnce(&mut StageContext<'_>)) {
     self.graph.with_stage_context(stage, signal).expect("a running probe");
     self.graph.execute(EVENTS);
   }
 
   /// Runs the queued turn of the stage, if there is one: a transition without a signal from outside.
-  fn turn(&mut self) {
+  pub(crate) fn turn(&mut self) {
     self.graph.run_async_inputs(1, EVENTS);
   }
 
   /// Runs the stage until it waits for a signal.
-  fn rest(&mut self) {
+  pub(crate) fn rest(&mut self) {
     while self.graph.run_async_inputs(1, EVENTS) > 0 {}
   }
 
   /// Sends one record to the stage, which must have asked for it.
-  fn receive(&mut self, unwrap: Unwrap) {
+  pub(crate) fn receive(&mut self, unwrap: Unwrap) {
     self.engine.lock().expect("probe").next_unwrap = Some(unwrap);
     let len = if matches!(unwrap, Unwrap::Partial(_)) { 2 } else { 1 };
     self.on_probe(CIPHER_SOURCE, |cx| {
@@ -448,16 +474,16 @@ impl Harness {
     self.graph.with_stage_context(CIPHER_SOURCE, |cx| cx.is_available_out(OUT)) == Some(true)
   }
 
-  fn push_plaintext(&mut self, bytes: &[u8]) {
+  pub(crate) fn push_plaintext(&mut self, bytes: &[u8]) {
     let bytes = ByteString::from_array(bytes, 0, bytes.len());
     self.on_probe(PLAIN_SOURCE, |cx| cx.push(OUT, bytes).expect("the stage asks for plaintext"));
   }
 
-  fn complete(&mut self, source: usize) {
+  pub(crate) fn complete(&mut self, source: usize) {
     self.on_probe(source, |cx| cx.complete(OUT));
   }
 
-  fn cancel(&mut self, sink: usize) {
+  pub(crate) fn cancel(&mut self, sink: usize) {
     self.on_probe(sink, |cx| cx.cancel(IN, None));
   }
 
@@ -522,7 +548,7 @@ impl Harness {
     }
   }
 
-  fn seen(&self) -> Seen {
+  pub(crate) fn seen(&self) -> Seen {
     let engine = self.engine.lock().expect("probe");
     let plain = self.plain.lock().expect("probe");
     Seen {
@@ -622,7 +648,7 @@ fn io_tls_rejects_the_cached_mutants() {
   assert_rejects_cached_run_mutants(CACHE, ENGINE_MUTANTS, TlsDriver::default);
 }
 
-const CLOSINGS: [TlsClosing; 4] =
+pub(crate) const CLOSINGS: [TlsClosing; 4] =
   [TlsClosing::EagerClose, TlsClosing::IgnoreCancel, TlsClosing::IgnoreComplete, TlsClosing::IgnoreBoth];
 const PEER_CLOSES: Unwrap = Unwrap::CloseNotify(TlsHandshakeStatus::NotHandshaking);
 
