@@ -32,6 +32,7 @@ use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
 
 use super::{
   fork_join_config::ForkJoinConfig,
+  fork_join_decision::calls_for_worker,
   fork_join_state::ForkJoinState,
   pool_gate::PoolGate,
   task_queues::{Queued, TaskQueues},
@@ -205,7 +206,7 @@ impl DispatcherExecutor for ForkJoinExecutor {
   fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
     let origin = self.shared.current_slot();
     let queued = self.shared.queues.push(origin, task, &self.shared.gate).map_err(RejectedExecution::new)?;
-    if queued.view.calls_for_worker(queued.waiting) {
+    if calls_for_worker(&queued.view, queued.waiting) {
       return self.shared.summon(origin, &queued);
     }
     Ok(())
@@ -216,7 +217,7 @@ impl DispatcherExecutor for ForkJoinExecutor {
   /// not claimed its task yet is active; one inside
   /// [`blocking`](super::blocking) is not.
   fn is_at_full_throttle(&self) -> bool {
-    self.shared.gate.view().is_full()
+    self.shared.gate.view().full
   }
 
   fn shutdown(&self) {
@@ -242,7 +243,7 @@ impl Shared {
       name: name.to_owned(),
       keep_alive_time: config.keep_alive_time(),
       queues: TaskQueues::new(parallelism, config.task_peeking_mode()),
-      gate: PoolGate::new(state.view()),
+      gate: PoolGate::new(&state.view()),
       state: Mutex::new(state),
       available: Condvar::new(),
       started: AtomicU64::new(0),
@@ -255,7 +256,7 @@ impl Shared {
 
   /// Shows `state` at the gate and releases its lock.
   fn settle(&self, state: MutexGuard<'_, ForkJoinState>) {
-    self.gate.publish(state.view());
+    self.gate.publish(&state.view());
   }
 
   /// Counts the tasks that wait, and says so at the gate beforehand.
@@ -408,7 +409,7 @@ impl Shared {
       }
       self.queues.end_streak(slot);
       state.fall_asleep(slot);
-      self.gate.publish(state.view());
+      self.gate.publish(&state.view());
       let (guard, waited) = self
         .available
         .wait_timeout_while(state, self.keep_alive_time, |state| state.keeps_sleeping())

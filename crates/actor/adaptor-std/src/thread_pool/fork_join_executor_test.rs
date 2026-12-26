@@ -345,12 +345,12 @@ fn a_worker_that_wakes_only_to_find_nothing_does_not_fill_the_pool() {
       thread::yield_now();
     }
   };
-  wait_for(&|| pool.shared.gate.view().counts().asleep == 1);
+  wait_for(&|| pool.shared.gate.view().asleep == 1);
 
   // The look of the woken worker stops at this queue.
   let queue = pool.shared.queues.queue(None).lock();
   pool.shutdown();
-  wait_for(&|| pool.shared.gate.view().is_looking());
+  wait_for(&|| pool.shared.gate.view().looking);
 
   assert!(!pool.is_at_full_throttle(), "the worker has no task");
   drop(queue);

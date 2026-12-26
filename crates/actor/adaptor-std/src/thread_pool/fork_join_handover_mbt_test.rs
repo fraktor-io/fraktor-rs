@@ -47,7 +47,7 @@ use serde::{de::DeserializeOwned, Deserialize};
 use super::{ForkJoinConfig, ForkJoinExecutor, WAIT};
 use crate::{
   tests::dilated,
-  thread_pool::{blocking, pool_gate::WorkerCounts},
+  thread_pool::{blocking, fork_join_decision::PoolView},
 };
 
 const SPEC: &str = "specs/impl/std_fork_join_handover_impl.qnt";
@@ -268,7 +268,7 @@ impl Scene {
   /// The number of the next task. A refused one leaves its number to the next.
   fn next_task(&mut self) -> i64 {
     let task = self.next;
-    if !self.pool.shared.gate.view().is_closed() {
+    if !self.pool.shared.gate.view().closed {
       self.next += 1;
     }
     self.awaited += 1;
@@ -346,7 +346,7 @@ impl Scene {
   /// Whether every worker runs a callback that has reported, sleeps for good, or has no thread.
   fn rests(&self) -> bool {
     let state = self.pool.shared.lock();
-    let WorkerCounts { asleep, signalled, starting, unspawned } = state.view().counts();
+    let PoolView { asleep, signalled, starting, unspawned, .. } = state.view();
     let spawned = if state.is_surplus() { WORKERS } else { state.effective_limit() - unspawned };
     self.awaited == 0
       && (signalled, starting) == (0, 0)
@@ -369,7 +369,7 @@ impl Scene {
     let pool = Arc::clone(&self.pool);
     let busy = pool.shared.queues.queue(None).lock();
     self.end(task, Command::End);
-    self.wait_until(|scene| scene.pool.shared.gate.view().is_looking());
+    self.wait_until(|scene| scene.pool.shared.gate.view().looking);
     give_way();
     self.fork_behind_the_lock(peer);
     drop(busy);
@@ -479,8 +479,8 @@ impl State<Scene> for Observed {
   fn from_driver(scene: &Scene) -> QuintResult<Self> {
     let callback = |held: &Held| Callback { blocked: held.blocked, lane: scene.waiting(Some(held.slot)) };
     let is_idle = |slot: &usize| scene.callbacks.values().all(|held| held.slot != *slot);
-    let view = scene.pool.shared.gate.view();
-    let WorkerCounts { asleep, signalled, starting, unspawned } = view.counts();
+    let PoolView { asleep, signalled, starting, unspawned, looking, closed, surplus, .. } =
+      scene.pool.shared.gate.view();
     Ok(Self {
       callbacks: scene.callbacks.iter().map(|(task, held)| (*task, callback(held))).collect(),
       outside: scene.waiting(None),
@@ -490,9 +490,9 @@ impl State<Scene> for Observed {
         signalled,
         starting,
         unspawned,
-        looking: view.is_looking(),
-        closed: view.is_closed(),
-        surplus: view.is_surplus(),
+        looking,
+        closed,
+        surplus,
         full: scene.pool.is_at_full_throttle(),
       },
       refused: scene.refused,
@@ -502,7 +502,7 @@ impl State<Scene> for Observed {
 }
 
 /// Replays walks of the model that take `step`, and returns its first difference from the pool.
-fn replay(step: &str, samples: usize, steps: usize) -> Result<(), Difference> {
+fn replay(step: &str, samples: usize, steps: usize) -> Result<(), Box<Difference>> {
   let watch = Rc::new(RefCell::new(Watch::default()));
   let config = Config {
     test_name: step.to_owned(),
@@ -524,7 +524,7 @@ fn replay(step: &str, samples: usize, steps: usize) -> Result<(), Difference> {
   let difference = watch.borrow_mut().difference.take();
   match (verdict, difference) {
     | (Ok(()), None) => Ok(()),
-    | (Err(_), Some(difference)) => Err(difference),
+    | (Err(_), Some(difference)) => Err(Box::new(difference)),
     | (verdict, _) => panic!("{step}: the replay stopped without a difference: {verdict:?}"),
   }
 }
@@ -544,14 +544,14 @@ fn fork_join_handover_matches_quint_spec() {
 fn fork_join_handover_rejects_lost_wakeups() {
   // A worker that sleeps without a look leaves the task that has just arrived. The real one runs it.
   let Difference { action, model, real } =
-    replay("mutantSleepStep", 15, 10).expect_err("a worker sleeps beside a task");
+    *replay("mutantSleepStep", 15, 10).expect_err("a worker sleeps beside a task");
   assert_eq!(action, "mutantSleepWithoutLook");
   assert_eq!((model.outside, real.outside), (1, 0));
   assert_eq!((model.gate.asleep, real.gate.asleep), (1, 0));
   assert_eq!((model.callbacks.len(), real.callbacks.len()), (1, 2));
 
   // A callback that has read the gate before the look calls nobody. The real one reads the note of the look.
-  let Difference { action, model, real } = replay("mutantGateStep", 15, 10).expect_err("a submission calls nobody");
+  let Difference { action, model, real } = *replay("mutantGateStep", 15, 10).expect_err("a submission calls nobody");
   assert_eq!(action, "mutantReadGateBeforePush");
   let lanes = |seen: &Observed| seen.callbacks.values().map(|callback| callback.lane).sum::<usize>();
   assert_eq!((lanes(&model), lanes(&real)), (1, 0));
@@ -560,7 +560,7 @@ fn fork_join_handover_rejects_lost_wakeups() {
 
   // A worker that answers the one signal for two queues and hands nothing on leaves a task. The real one calls
   // the next worker for it.
-  let Difference { action, model, real } = replay("mutantHandOnStep", 15, 10).expect_err("a worker hands nothing on");
+  let Difference { action, model, real } = *replay("mutantHandOnStep", 15, 10).expect_err("a worker hands nothing on");
   assert_eq!(action, "mutantDropHandOn");
   assert_eq!((lanes(&model), lanes(&real)), (1, 0));
   assert_eq!((model.gate.asleep + model.gate.unspawned, real.gate.asleep + real.gate.unspawned), (1, 0));

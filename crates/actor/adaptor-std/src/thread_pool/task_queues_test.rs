@@ -19,25 +19,33 @@ use std::sync::mpsc::{channel, Sender};
 use fraktor_actor_port::{executor::TaskPeekingMode, Runnable};
 
 use super::{
-  super::pool_gate::{PoolGate, PoolView, WorkerCounts},
+  super::{fork_join_decision::PoolView, pool_gate::PoolGate},
   TaskQueues,
 };
 
 const OUTSIDE: Option<usize> = None;
 
-fn open_view() -> PoolView {
-  PoolView::new(&WorkerCounts { asleep: 0, signalled: 0, starting: 0, unspawned: 0 })
-}
+/// A pool that takes tasks and whose workers are all busy.
+const OPEN: PoolView = PoolView {
+  asleep: 0,
+  signalled: 0,
+  starting: 0,
+  unspawned: 0,
+  looking: false,
+  closed: false,
+  surplus: false,
+  full: true,
+};
 
 fn push(queues: &TaskQueues, origin: Option<usize>, name: &'static str, ran: &Sender<&'static str>) -> u64 {
   let ran = ran.clone();
   let task = Runnable::new(move || ran.send(name).unwrap());
-  queues.push(origin, task, &PoolGate::new(open_view())).unwrap_or_else(|_| panic!("the gate is open")).stamp
+  queues.push(origin, task, &PoolGate::new(&OPEN)).unwrap_or_else(|_| panic!("the gate is open")).stamp
 }
 
 /// The names of the tasks that the worker `slot` claims until none is left.
 fn claims(queues: &TaskQueues, slot: usize, ran: impl Iterator<Item = &'static str>) -> Vec<&'static str> {
-  let gate = PoolGate::new(open_view());
+  let gate = PoolGate::new(&OPEN);
   while let Some(task) = queues.claim(slot, &gate) {
     task.run();
   }
@@ -109,12 +117,12 @@ fn a_withdrawn_task_comes_back_and_leaves_the_others() {
 fn a_closed_gate_hands_the_task_back_and_a_surplus_worker_claims_nothing() {
   let queues = TaskQueues::new(1, TaskPeekingMode::Fifo);
   let (sent, received) = channel();
-  let closed = PoolGate::new(open_view().closed(true));
+  let closed = PoolGate::new(&PoolView { closed: true, ..OPEN });
   let refused = queues.push(OUTSIDE, Runnable::new(|| {}), &closed);
   assert!(refused.is_err());
   assert_eq!(queues.queue(OUTSIDE).lock().len(), 0);
 
   push(&queues, Some(0), "own", &sent);
-  assert!(queues.claim(0, &PoolGate::new(open_view().surplus(true))).is_none());
+  assert!(queues.claim(0, &PoolGate::new(&PoolView { surplus: true, ..OPEN })).is_none());
   assert_eq!(claims(&queues, 0, received.try_iter()), ["own"]);
 }
