@@ -16,8 +16,6 @@
 
 //! Graceful stop of a consumer controller with `DeliverThenStop` (#433).
 
-use std::rc::Rc;
-
 use fraktor_actor_typed::delivery::{ConsumerController, Delivery};
 use fraktor_testkit_itf::replay::ReplayDriver;
 use quint_connect::{
@@ -29,7 +27,7 @@ use serde::Deserialize;
 use super::{
   reliable_delivery_path::{settings, DeliveryPath},
   reliable_delivery_walk::{
-    cached, divergence, mutant_copy, replay_cached, replay_cached_mutant, Divergence, Snapshot, Walk, WalkDriver,
+    cached, divergences, mutant_copy, replay_cached, replay_cached_mutant, Divergence, Snapshot, Walk, WalkDriver,
   },
 };
 
@@ -180,11 +178,10 @@ fn assert_rejects_mutants(
   run_mbt(copy.path().to_str().expect("a UTF-8 path"), step, driver)
 }
 
-fn mutant(step: &str, name: &str, from: &str, to: &str) -> Divergence<Observation> {
-  let driver = WalkDriver::default();
-  let mismatch = Rc::clone(&driver.mismatch);
+fn mutant(step: &str, name: &str, from: &str, to: &str) -> Vec<Divergence<Observation>> {
+  let (driver, judge) = WalkDriver::judging();
   let replayed = assert_rejects_mutants(SPEC, step, name, from, to, driver);
-  divergence(replayed, &mismatch)
+  divergences(replayed, &judge)
 }
 
 #[test]
@@ -199,29 +196,35 @@ fn graceful_stop_matches_quint() {
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_a_stop_that_leaves_the_stash() {
-  let divergence =
-    mutant("laterStopStep", "stop_leaves_the_stash", "val ends = stopping and seq == sent", "val ends = stopping");
-  assert_eq!(divergence.action, "confirm");
-  assert!(divergence.model.stopped && !divergence.actual.stopped, "the controller delivers the rest: {divergence:?}");
-  assert_eq!(divergence.actual.delivered, divergence.actual.confirmed + 1);
+  for divergence in
+    mutant("laterStopStep", "stop_leaves_the_stash", "val ends = stopping and seq == sent", "val ends = stopping")
+  {
+    assert_eq!(divergence.action, "confirm");
+    assert!(divergence.model.stopped && !divergence.actual.stopped, "the controller delivers the rest: {divergence:?}");
+    assert_eq!(divergence.actual.delivered, divergence.actual.confirmed + 1);
+  }
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_a_stop_without_the_final_acknowledgement() {
-  let divergence =
-    mutant("laterStopStep", "stop_without_the_final_ack", "if (ends) [confirmed, seq]", "if (ends) [confirmed]");
-  assert_eq!(divergence.action, "confirm");
-  let last = divergence.actual.confirmed;
-  assert_eq!((divergence.model.acks, divergence.actual.acks), (vec![last - 1], vec![last - 1, last]));
+  for divergence in
+    mutant("laterStopStep", "stop_without_the_final_ack", "if (ends) [confirmed, seq]", "if (ends) [confirmed]")
+  {
+    assert_eq!(divergence.action, "confirm");
+    let last = divergence.actual.confirmed;
+    assert_eq!((divergence.model.acks, divergence.actual.acks), (vec![last - 1], vec![last - 1, last]));
+  }
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_a_stop_that_ignores_held_messages() {
-  let divergence =
-    mutant("step", "stop_ignores_held_messages", "val drained = sent == confirmed", "val drained = true");
-  assert_eq!(divergence.action, "deliverThenStop");
-  assert!(divergence.model.stopped && !divergence.actual.stopped, "the controller holds a message: {divergence:?}");
-  assert!(divergence.actual.sent > divergence.actual.confirmed);
+  for divergence in
+    mutant("step", "stop_ignores_held_messages", "val drained = sent == confirmed", "val drained = true")
+  {
+    assert_eq!(divergence.action, "deliverThenStop");
+    assert!(divergence.model.stopped && !divergence.actual.stopped, "the controller holds a message: {divergence:?}");
+    assert!(divergence.actual.sent > divergence.actual.confirmed);
+  }
 }
