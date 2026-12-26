@@ -662,11 +662,7 @@ impl SharedTables {
       endpoint.abandon_holding();
       let routees = head_ref.children();
       self.abort_rejected_router_head(&head_ref, parent_ref);
-      // A system that was ended by force runs nobody any more, so a stop would reach no routee. The
-      // head has just left them to the end of the system. If that has begun, it may have missed them.
-      if self.is_terminated() {
-        self.cleanup_tables_and_boundary(false);
-      }
+      // If the system has ended by force, the routees are closed by now, or its end closes them.
       for routee in routees.iter().filter(|routee| !routee.mailbox_is_closed()) {
         self.stop(routee);
       }

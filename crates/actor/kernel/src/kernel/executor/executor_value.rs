@@ -2917,9 +2917,36 @@ impl SharedTables {
   /// that did not (`RoutedActorCell.scala:114-130`). Every other parent stops its
   /// children (`dungeon/FaultHandling.scala:188`, `dungeon/Children.scala:132-146`).
   fn leave_children_of_refused_head(&self, children: Vec<ActorRef>, fn_refs: Vec<ActorRef>) {
+    let left: Vec<_> = children.iter().filter(|child| self.is_local(child)).cloned().collect();
     for child in self.release_leftover_children(children, &fn_refs) {
       Self::leave_running_without_parent(&child);
     }
+    // An end of the system closes the routes before it takes `orphaned_stopping`. So it either
+    // finds the children that were recorded above, or is seen here (#3052).
+    if self.is_terminated() {
+      self.close_left_behind_end(&left);
+    }
+  }
+
+  /// Closes `left` and what is below them, as the end of the system does with every actor it
+  /// finds. That end may have passed before they were recorded. It runs nobody any more, so a
+  /// stop would not reach them.
+  ///
+  /// Everything else is the business of that end, which may still go on: an actor has one
+  /// closer, whoever takes it out of its node first.
+  fn close_left_behind_end(&self, left: &[ActorRef]) {
+    let (actors, fn_refs, deferred) = Self::drain_trees(left.to_vec(), &self.dead_letters);
+    let mut watches = WatchesOnUnwind::new(self, Vec::new(), &fn_refs);
+    let open_mailboxes = RestOnUnwind::mailboxes(&actors);
+    left.iter().for_each(|child| self.prune_orphaned_stopping(child.key()));
+    Self::close_function_refs_for_stop_all(&fn_refs);
+    let dropped_watchers = watches.take_from_functions();
+    let held = Self::close_actor_mailboxes_for_stop_all(open_mailboxes);
+    drop(dropped_watchers);
+    watches.release_non_cell_watches();
+    drop(watches);
+    drop(held);
+    drop(deferred);
   }
 
   /// Records `children` in `orphaned_stopping` before any callback runs, stops
@@ -4983,7 +5010,7 @@ impl SharedTables {
     self.stop(self.user_guardian());
   }
 
-  pub(super) fn cleanup_tables_and_boundary(&self, route_undelivered: bool) {
+  fn cleanup_tables_and_boundary(&self, route_undelivered: bool) {
     self.routes_closed.store(true, Ordering::SeqCst);
     execution_host::settle_unwind(
       || self.end_reply_deadlines_at_termination(),
@@ -5040,15 +5067,23 @@ impl SharedTables {
     &self,
     orphaned: BTreeMap<ActorKey, WeakActorRef>,
   ) -> (Vec<ActorRef>, Vec<ActorRef>, Vec<DeferredDrops>) {
+    let mut roots = vec![self.root_guardian.clone(), self.user_guardian().clone(), self.system_guardian.clone()];
+    for weak in orphaned.into_values() {
+      if let Some(actor) = weak.upgrade() {
+        roots.push(actor);
+      }
+    }
+    Self::drain_trees(roots, &self.dead_letters)
+  }
+
+  /// Takes the actors and function references out of the trees below `stack`.
+  fn drain_trees(
+    mut stack: Vec<ActorRef>,
+    dead_letters: &ActorRef,
+  ) -> (Vec<ActorRef>, Vec<ActorRef>, Vec<DeferredDrops>) {
     let mut actors = Vec::new();
     let mut fn_refs = Vec::new();
     let mut deferred = Vec::new();
-    let mut stack = vec![self.root_guardian.clone(), self.user_guardian().clone(), self.system_guardian.clone()];
-    for weak in orphaned.into_values() {
-      if let Some(actor) = weak.upgrade() {
-        stack.push(actor);
-      }
-    }
     while let Some(current) = stack.pop() {
       if let Some(node) = current.actor_node() {
         if node.claim_inactive() {
@@ -5059,7 +5094,7 @@ impl SharedTables {
         let (children, refs, drops) = hub.clear_on_terminate();
         stack.extend(children);
         // The dead letters stay open: they take what the rest of the end drops.
-        fn_refs.extend(refs.into_iter().filter(|reference| reference != self.dead_letters.as_ref()));
+        fn_refs.extend(refs.into_iter().filter(|reference| reference != dead_letters));
         deferred.push(drops);
       }
     }
