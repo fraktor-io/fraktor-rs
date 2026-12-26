@@ -14,14 +14,19 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use std::sync::mpsc::{channel, Sender};
+use std::{
+  sync::mpsc::{channel, Sender},
+  thread,
+  time::Duration,
+};
 
 use fraktor_actor_port::{executor::TaskPeekingMode, Runnable};
 
 use super::{
   super::{fork_join_decision::PoolView, pool_gate::PoolGate},
-  TaskQueues,
+  TaskQueues, NO_TASK,
 };
+use crate::tests::dilated;
 
 const OUTSIDE: Option<usize> = None;
 
@@ -125,4 +130,28 @@ fn a_closed_gate_hands_the_task_back_and_a_surplus_worker_claims_nothing() {
   push(&queues, Some(0), "own", &sent);
   assert!(queues.claim(0, &PoolGate::new(&PoolView { surplus: true, ..OPEN })).is_none());
   assert_eq!(claims(&queues, 0, received.try_iter()), ["own"]);
+}
+
+#[test]
+fn a_worker_whose_choice_was_taken_does_not_run_a_younger_task_before_an_older_one() {
+  let queues = TaskQueues::new(2, TaskPeekingMode::Fifo);
+  let (sent, received) = channel();
+  push(&queues, Some(1), "taken by another", &sent);
+  let outside = push(&queues, OUTSIDE, "outside", &sent);
+  let younger = sent.clone();
+  let younger = Runnable::new(move || younger.send("younger").unwrap());
+
+  thread::scope(|scope| {
+    let mut lane = queues.queue(Some(1)).lock();
+    let worker = scope.spawn(|| queues.claim(0, &PoolGate::new(&OPEN)).map(Runnable::run));
+    // The worker chooses the lane and then waits for its lock.
+    thread::sleep(dilated(Duration::from_millis(100)));
+    lane.pop_oldest(NO_TASK).expect("the oldest task waits").run();
+    lane.push(outside + 1, younger);
+    drop(lane);
+    worker.join().unwrap().expect("two tasks wait");
+  });
+
+  assert_eq!(received.try_iter().collect::<Vec<_>>(), ["taken by another", "outside"]);
+  assert_eq!(claims(&queues, 0, received.try_iter()), ["younger"]);
 }

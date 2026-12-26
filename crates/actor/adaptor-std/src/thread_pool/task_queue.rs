@@ -76,8 +76,9 @@ impl LockedQueue<'_> {
     self.publish_oldest();
   }
 
-  pub(super) fn pop_oldest(&mut self) -> Option<Task> {
-    let ticket = self.tickets.pop_front();
+  /// Takes the first task, unless it is younger than `latest`.
+  pub(super) fn pop_oldest(&mut self, latest: u64) -> Option<Task> {
+    let ticket = self.tickets.pop_front_if(|ticket| ticket.stamp <= latest);
     self.publish_oldest();
     ticket.map(|ticket| ticket.task)
   }

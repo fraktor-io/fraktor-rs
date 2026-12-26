@@ -168,13 +168,16 @@ impl TaskQueues {
       // looks for it.
       let foreign = if prefers_local(tasks, usize::MAX, streak) { None } else { self.oldest_foreign(slot) };
       let local = prefers_local(tasks, usize::from(foreign.is_some()), streak);
-      let (peer, queue) = if local { (None, &own.queue) } else { foreign? };
+      let (latest, peer, queue) = if local { (NO_TASK, None, &own.queue) } else { foreign? };
       let mut queue = queue.lock();
       if gate.view().surplus {
         return None;
       }
       let newest = local && self.peeking_mode == TaskPeekingMode::Lifo;
-      let task = if newest { queue.pop_newest() } else { queue.pop_oldest() };
+      // Another worker may have taken the chosen task meanwhile. A younger one
+      // stays here, because an older one may wait elsewhere, and the worker
+      // chooses again. After this lock it reads the hint that belongs to it.
+      let task = if newest { queue.pop_newest() } else { queue.pop_oldest(latest) };
       drop(queue);
       if task.is_some() {
         own.streak.store(next_streak(streak, local), Ordering::Relaxed);
@@ -186,10 +189,10 @@ impl TaskQueues {
     }
   }
 
-  /// The queue that starts with the oldest task outside the lane of `slot`,
-  /// and the slot it belongs to. Workers whose tasks are equally old take
+  /// The queue that starts with the oldest task outside the lane of `slot`, the
+  /// stamp of that task, and the slot the queue belongs to. Workers whose tasks are equally old take
   /// turns, so that none of them waits for good.
-  fn oldest_foreign(&self, slot: usize) -> Option<(Option<usize>, &TaskQueue)> {
+  fn oldest_foreign(&self, slot: usize) -> Option<(u64, Option<usize>, &TaskQueue)> {
     let served = self.lanes.lane(slot).served.load(Ordering::Relaxed);
     let peers = self.lanes.iter().enumerate().filter(|(peer, _)| *peer != slot);
     let peers = peers.map(|(peer, lane)| (lane.queue.oldest(), Some(peer), &lane.queue));
@@ -197,6 +200,6 @@ impl TaskQueues {
     let queues = iter::once(outside).chain(peers);
     let (stamp, peer, queue) =
       queues.min_by_key(|(stamp, peer, _)| (*stamp, peer.map(|peer| turn_of(peer, served))))?;
-    (stamp != NO_TASK).then_some((peer, queue))
+    (stamp != NO_TASK).then_some((stamp, peer, queue))
   }
 }
