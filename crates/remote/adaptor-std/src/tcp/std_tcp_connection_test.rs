@@ -14,8 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use std::io::Read;
+use std::io::{ErrorKind, Read};
 use std::net::{TcpListener, TcpStream};
+use std::time::Duration;
 
 use fraktor_remote_port::tls::{TlsEngine, TlsError, TlsSession};
 use fraktor_remote_port::RemoteTransportPort;
@@ -58,11 +59,18 @@ impl TlsEngine for ClosingEngine {
   }
 }
 
+/// `duration` times `FRAKTOR_TEST_TIME_FACTOR`, so that a slow host gets more time.
+fn dilated(duration: Duration) -> Duration {
+  let factor = std::env::var("FRAKTOR_TEST_TIME_FACTOR").ok().and_then(|value| value.parse::<f64>().ok());
+  duration.mul_f64(factor.filter(|factor| factor.is_finite() && *factor > 0.0).unwrap_or(1.0))
+}
+
 /// A connection that announces its end with `record`, and the socket of its peer.
 fn connection_closing_with(record: Vec<u8>) -> (StdTcpConnection, TcpStream) {
   let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
   let stream = TcpStream::connect(listener.local_addr().expect("address")).expect("connect");
   let (peer, _) = listener.accept().expect("accept");
+  peer.set_read_timeout(Some(dilated(Duration::from_secs(5)))).expect("timeout");
   let engine = Box::new(ClosingEngine { record, closed: false });
   let connection =
     StdTcpConnection::from_tls(stream, &TcpBindConfig::new("127.0.0.1", 0), engine, Vec::new()).expect("connection");
@@ -89,6 +97,7 @@ fn close_resets_the_connection_when_the_peer_takes_only_a_part_of_close_notify()
   connection.close();
 
   let mut received = Vec::new();
-  let end = peer.read_to_end(&mut received);
-  assert!(end.is_err(), "the peer saw an ordinary end after {} bytes of the record", received.len());
+  // The kind tells the reset from a read that ran into its timeout.
+  let end = peer.read_to_end(&mut received).map_err(|error| error.kind());
+  assert_eq!(end, Err(ErrorKind::ConnectionReset), "after {} bytes of the record", received.len());
 }
