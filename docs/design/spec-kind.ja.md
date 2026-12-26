@@ -687,7 +687,7 @@ module task_slot_impl {
 | `no_row_excuses`、`broken_header_fails` | ほかの版、壊れた版、重複した版は、行があってもなくても通らない |
 | `legacy_row_iff` | 行が認められるのは、仕様があり、base にファイルがあるならその行もあるときと、純粋な移動の行であるときに限る |
 
-定理は `tools/xtask/specs/boundary/qnt_spec_lint_version_boundary.qnt` を訳したもので、この仕様自身も `0.2.0` に従う。`tools/xtask/tests/qnt_spec_lint_version_mbt.rs` が、同じ関数に対して quint-connect で再生する。その場で作ったトレースと ITF キャッシュの両方を使う。負の対照はどれも規則を 1 つ壊し、再生が食い違う手順を名指しする。
+定理は `tools/xtask/specs/boundary/qnt_spec_lint_version_boundary.qnt` を訳したもので、この仕様自身も `0.2.0` に従う。`tools/xtask/tests/qnt_spec_lint_version_mbt.rs` が、quint-connect で再生する。その場で作ったトレースと ITF キャッシュの両方を使う。手順ごとに、仕様、一覧、base のコミットを git のリポジトリに書き、`xtask qnt-spec-lint` を実行して、出力から答えを読む。負の対照はどれも規則を 1 つ壊し、再生が食い違う手順を名指しする。
 
 | 負の対照 | 誤って通すもの |
 |---|---|
@@ -697,4 +697,4 @@ module task_slot_impl {
 | `accept_added_row_diverges` | base にない行 |
 | `accept_edited_move_diverges` | 移すときに変更した仕様の行 |
 
-9.2 節と 9.3 節の規則は文面を読むので、試験だけで確かめる。`tools/xtask/xtask/src/qnt_spec_lint_test.rs` に規則ごとの違反があり、`tools/xtask/tests/qnt_spec_lint.rs` がコマンドを動かす。行の事実（base のコミット、バイト列、注記）の集め方も、モデルにはせず、そこで試験する。
+9.2 節と 9.3 節の規則は文面を読むので、試験だけで確かめる。`tools/xtask/xtask/src/qnt_spec_lint_test.rs` に規則ごとの違反があり、`tools/xtask/tests/qnt_spec_lint.rs` がそれらについてコマンドを動かす。

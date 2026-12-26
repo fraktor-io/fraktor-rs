@@ -686,7 +686,7 @@ The parser of the version and the decisions of section 9.1 are in `spec-kind-dom
 | `no_row_excuses`, `broken_header_fails` | Any other version, a malformed one and a duplicate one fail with a row and without |
 | `legacy_row_iff` | A row stands exactly when its spec is there and the base, once it has the file, has the row, or the row stands for a pure move |
 
-The theorems translate `tools/xtask/specs/boundary/qnt_spec_lint_version_boundary.qnt`, a `0.2.0` spec itself. `tools/xtask/tests/qnt_spec_lint_version_mbt.rs` replays it with quint-connect against the same functions, live and from the ITF cache. Each negative control breaks one rule and names the step where the replay departs:
+The theorems translate `tools/xtask/specs/boundary/qnt_spec_lint_version_boundary.qnt`, a `0.2.0` spec itself. `tools/xtask/tests/qnt_spec_lint_version_mbt.rs` replays it with quint-connect, live and from the ITF cache. At each step it writes the spec, the lockfile and the base commit to a git repository, runs `xtask qnt-spec-lint` on it, and reads the answer from what the command prints. Each negative control breaks one rule and names the step where the replay departs:
 
 | Negative control | What it accepts |
 |---|---|
@@ -696,4 +696,4 @@ The theorems translate `tools/xtask/specs/boundary/qnt_spec_lint_version_boundar
 | `accept_added_row_diverges` | a row that the base does not have |
 | `accept_edited_move_diverges` | the row of a spec that changed while it moved |
 
-The rules of sections 9.2 and 9.3 read text, so they are tested only: `tools/xtask/xtask/src/qnt_spec_lint_test.rs` has a violation of each, and `tools/xtask/tests/qnt_spec_lint.rs` runs the command. How the command collects the facts of a row (the base commit, the bytes, the note) is tested there too, not modelled.
+The rules of sections 9.2 and 9.3 read text, so they are tested only: `tools/xtask/xtask/src/qnt_spec_lint_test.rs` has a violation of each, and `tools/xtask/tests/qnt_spec_lint.rs` runs the command on them.
