@@ -38,15 +38,53 @@ For the foundational semantics-first rule and ownership model summary, see [port
 - Do not exclude upstream `null` handling (passing, returning, or rejecting `null`) as JVM-specific. Map `null` to `Option::None` and port tests verifying the same behavior for `None` (rejection, empty handling, or default value).
   - Source: Owner (2026-12-06).
 
-### 3.3 Mapping Exceptions to `panic` or `Result`
+### 3.3 Mapping Exceptions to Types, `Result`, or `panic!`
 
-- Map **unrecoverable exceptions** thrown upstream (precondition violations / bugs: `IllegalArgumentException`, `IllegalStateException`, `require` failures, `NullPointerException`, unreachable states) to Rust `panic` (`assert!`, `panic!`, `unreachable!`).
-- Map **recoverable failures** (external causes, input errors, `Future` failures, `Either::Left`, returned failure values) and **synchronous exceptions caused by external state** (such as `IllegalStateException` from `scheduleOnce` on a shut-down scheduler, mapped to `ScheduleError::SchedulerShutDown`) to `Result::Err`.
-- Do not exclude upstream "throws exception" cases as JVM-specific; port them as `#[should_panic]` or `Err` assertions, or document why the type system makes the state unrepresentable (such as `Option` or unsigned integers).
-  - Source: Owner (2026-12-06, 2026-12-07 on #1646), `j5ik2o/ai-tools` error-handling guidelines.
+Choose the Rust form by the cause of the failure and the place where it is raised, never by the name of the upstream exception class.
 
+| Layer | Failure | Rust form |
+|---|---|---|
+| 1 | A precondition that the compiler can check | A type (`NonZero*`, a validated domain value type) or `const { assert!(...) }` |
+| 2 | Invalid input, invalid runtime state, or a protocol violation, including the equivalents of `IllegalArgumentException`, `IllegalStateException`, and `require` failures | `Result::Err`, always |
+| 3 | A broken internal invariant of fraktor itself, which is a bug in fraktor | `panic!`, `assert!`, or `debug_assert!` |
+
+**Layer 1: preconditions that the compiler can check**
+
+- Make the invalid value unrepresentable first. Take a `NonZeroUsize` instead of checking `size > 0` at run time, and check a relation between constants or type layouts with `const { assert!(...) }`.
+
+**Layer 2: failures inside the contract**
+
+- Always return `Result::Err`. Never downgrade such a failure to `panic!` or `assert!`, even when only a mistake of the caller can cause it.
+- **Public APIs, configuration, and construction** (such as `BufferFactory`, `MergeHub`, `ThrottleStage`, and `FlushOnShutdown`): return `Result<_, DomainError>` for every check that a type cannot replace. An actor can call a builder from `receive` or `Behaviors.setup`. A `no_std` host cannot catch a panic there, so the panic would stop the whole device instead of one actor.
+- **Actor runs**: return `Err(ActorError)` that holds the typed failure value. A Classic `Restart` decision, a Typed `on_failure`, and `ChildFailed` then see the same kind of failure as in Pekko.
+- **Stream stage callbacks**: call `fail_stage(StreamError)` with a typed error, or return the `StreamError` where the callback returns a `Result`.
+- `Future` failures, `Either::Left`, and synchronous exceptions caused by external state belong here too. For example, the `IllegalStateException` from `scheduleOnce` on a shut-down scheduler maps to `ScheduleError::SchedulerShutDown`.
+
+**Layer 3: defects outside the contract**
+
+- Use `panic!`, `assert!`, or `debug_assert!` only when all three conditions hold:
+  1. The failure is a violation of an internal invariant of fraktor, and the code cannot recover from it.
+  2. No external input, valid or invalid, can reach it.
+  3. It never corrupts state silently: the check stops the code before the broken state is used.
+- `debug_assert!` is absent from release builds. Use it only when a release build also stays memory-safe and well-defined without the check, and a test, a loom model, or an MBT replay checks the same condition.
+- Do not use `unreachable!`; the workspace sets `clippy::unreachable = "deny"`. Change the type so that the branch disappears, or use `panic!` with a message that names the broken invariant.
+
+**Patterns to follow and to avoid**
+
+| Avoid | Follow |
+|---|---|
+| `assert!(size > 0)` in a public constructor | A `NonZeroUsize` parameter, or `Err` with a domain error |
+| `StreamError::from_message("IllegalArgumentException: ...")` | `StreamError::from_error(error)` with a typed domain error |
+| `ExtensionError::new("IllegalArgumentException", ...)` | A variant of a domain error `enum` |
+| `panic!` on a protocol violation in `receive` or in a behavior | `Err(ActorError::custom(error))`, or `?` on a typed error |
+| `panic!` in a stage callback | `cx.fail_stage(StreamError::from_error(error))` |
+
+**Tests and typed message adapters**
+
+- Do not exclude upstream "throws exception" cases as JVM-specific. Port them as tests that match the `Err` value, or document why the type system makes the state unrepresentable (such as `Option` or unsigned integers). Do not port an `IllegalArgumentException`, `IllegalStateException`, or `require` case as `#[should_panic]`.
 - The `no_std` execution host cannot catch a typed message adapter's panic, so it cannot send `MessageAdaptionFailure` for that panic.
   To let supervision handle a recoverable conversion failure, return a message that represents the failure and have the behavior return `Err`.
+  - Source: Owner (2026-12-06, 2026-12-07 on #1646; replaced by the three layers on 2026-12-26, #3040).
 
 ### 3.4 `Option` and `Result` at Public API Boundaries
 
