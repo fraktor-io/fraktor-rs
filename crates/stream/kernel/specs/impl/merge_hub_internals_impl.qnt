@@ -35,7 +35,7 @@
 // `fault` names a broken version. `init` has none. Each run whose name starts with `bug` plays one and
 // says which promise it breaks.
 module merge_hub_internals_defs {
-  import merge_hub_rules.* from "../../../bundle/specs/interface/merge_hub_contract"
+  import merge_hub_rules.* from "../interface/merge_hub_contract"
 
   pure val Names = Set("a", "b", "c")
   pure val MaxGiven = 4
@@ -311,7 +311,7 @@ module merge_hub_internals_defs {
 }
 
 module merge_hub_internals {
-  import merge_hub_rules.* from "../../../bundle/specs/interface/merge_hub_contract"
+  import merge_hub_rules.* from "../interface/merge_hub_contract"
   import merge_hub_internals_defs.*
 
   var lastAction: LastAction
@@ -566,7 +566,7 @@ module merge_hub_internals {
 // The model without its runs or replay-only projection (`shown`/`lastAction`). Apalache otherwise
 // inlines `show(y)` across every transition, multiplying the AST size without changing the state space.
 module merge_hub_internals_verify {
-  import merge_hub_rules as contract from "../../../bundle/specs/interface/merge_hub_contract"
+  import merge_hub_rules as contract from "../interface/merge_hub_contract"
   import merge_hub_internals_defs.*
 
   var system: System

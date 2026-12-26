@@ -52,7 +52,7 @@
 // `fault` names a broken version. `init` has none. Each run whose name starts with `bug` plays one and
 // says which promise it breaks.
 module broadcast_hub_internals {
-  import broadcast_hub_rules.* from "../../../bundle/specs/interface/broadcast_hub_contract"
+  import broadcast_hub_rules.* from "../interface/broadcast_hub_contract"
 
   pure val Names = Set(0, 1, 2)
   pure val MaxElements = 4

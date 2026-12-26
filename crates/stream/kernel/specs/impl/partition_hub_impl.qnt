@@ -43,7 +43,7 @@
 // `fault` names a broken version. `init` has none. Each run whose name starts with `bug` plays one and
 // says which promise it breaks.
 module partition_hub_impl {
-  import partition_hub_rules as contract from "../../../bundle/specs/interface/partition_hub_contract"
+  import partition_hub_rules as contract from "../interface/partition_hub_contract"
 
   pure val Names = Set(0, 1, 2)
   pure val InOrder = [0, 1, 2]
