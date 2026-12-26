@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, format, vec::Vec};
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, actor_system::WeakActorSystem, error::ActorInitializationError},
+  actor::{actor_ref::ActorRef, actor_system::WeakActorSystem},
   dispatch::{Failure, RestartCause, SystemMessage},
   message::Message,
   serialization::{
@@ -32,15 +32,16 @@ use fraktor_actor_kernel_domain::actor::Address;
 
 use super::{
   actor_ref_format::ActorRefFormat, actor_ref_resolve_caches::ActorRefResolveCaches, payload_support::PayloadSupport,
-  wire_fields::WireFields, ThrowableNotSerializableException,
+  throwable::ThrowableSupport, wire_fields::WireFields,
 };
 use crate::kernel::control::{ControlPayload, ProtoWriter};
 
 /// Wire serializer of the messages by which actor cells drive each other (`serializer id = 22`).
 ///
 /// Mirrors `org.apache.pekko.remote.serialization.SystemMessageSerializer`. A cause crosses the wire
-/// as a [`ThrowableNotSerializableException`] unless it is one of the exceptions that
-/// [`MiscMessageSerializer`](super::MiscMessageSerializer) writes.
+/// as a [`ThrowableNotSerializableException`](super::ThrowableNotSerializableException) unless the
+/// [`ThrowableTypeRegistry`](super::throwable::ThrowableTypeRegistry) knows its type and a serializer is
+/// bound to it.
 #[derive(Clone)]
 pub struct SystemMessageSerializer {
   system: WeakActorSystem,
@@ -82,6 +83,10 @@ impl SystemMessageSerializer {
     ActorRefFormat::new(&self.system, self.default_address.as_ref(), self.resolve_caches.as_deref())
   }
 
+  fn throwables(&self) -> ThrowableSupport<'_> {
+    ThrowableSupport::new(&self.system)
+  }
+
   fn encode(&self, message: &SystemMessage) -> Result<Vec<u8>, SerializationError> {
     let mut writer = ProtoWriter::new();
     match message {
@@ -116,7 +121,7 @@ impl SystemMessageSerializer {
         data.bytes::<1>(&self.actor_refs().encode(failure.child()));
         data.varint::<2>(i64::from(*uid) as u64);
         writer.varint::<1>(Self::FAILED);
-        writer.bytes::<3>(&self.encode_failure(failure)?);
+        writer.bytes::<3>(&self.throwables().enclose_failure(failure)?);
         writer.bytes::<6>(&data.finish());
       },
       | SystemMessage::DeathWatchNotification { actor, existence_confirmed, address_terminated } => {
@@ -140,28 +145,10 @@ impl SystemMessageSerializer {
 
   /// Writes the cause of a restart or a resume. A resume without one carries Pekko's `null`.
   fn encode_cause(&self, cause: Option<&RestartCause>) -> Result<Vec<u8>, SerializationError> {
-    let message = match cause {
-      | None => NullSerializer::null_message(),
-      | Some(cause) => {
-        let replaced = cause.with_ref(|cause: &ThrowableNotSerializableException| Message::new(cause.clone()));
-        let initialization = cause.with_ref(|cause: &ActorInitializationError| Message::new(cause.clone()));
-        Self::known(replaced.ok().flatten(), initialization.ok().flatten())
-          .unwrap_or_else(|| PayloadSupport::replacement(cause.message().unwrap_or_default(), cause.cause_name()))
-      },
-    };
-    PayloadSupport::new(&self.system).encode(&message)
-  }
-
-  fn encode_failure(&self, failure: &Failure) -> Result<Vec<u8>, SerializationError> {
-    let replaced = failure.with_cause_ref(|cause: &ThrowableNotSerializableException| Message::new(cause.clone()));
-    let initialization = failure.with_cause_ref(|cause: &ActorInitializationError| Message::new(cause.clone()));
-    let message = Self::known(replaced.ok().flatten(), initialization.ok().flatten())
-      .unwrap_or_else(|| PayloadSupport::replacement(failure.message().unwrap_or_default(), failure.cause_name()));
-    PayloadSupport::new(&self.system).encode(&message)
-  }
-
-  fn known(replaced: Option<Message>, initialization: Option<Message>) -> Option<Message> {
-    replaced.or(initialization)
+    match cause {
+      | None => PayloadSupport::new(&self.system).encode(&NullSerializer::null_message()),
+      | Some(cause) => self.throwables().enclose_restart(cause),
+    }
   }
 
   fn decode(&self, bytes: &[u8], cx: &mut DeserializeContext<'_>) -> Result<SystemMessage, SerializationError> {
@@ -174,10 +161,10 @@ impl SystemMessageSerializer {
       },
       | Self::CREATE => Ok(SystemMessage::Create),
       | Self::RECREATE => {
-        Ok(SystemMessage::Recreate { cause: RestartCause::new(PayloadSupport::decode_error(&cause, cx)?) })
+        Ok(SystemMessage::Recreate { cause: RestartCause::new(self.throwables().decode_error(&cause, cx)?) })
       },
       | Self::SUSPEND => Ok(SystemMessage::Suspend),
-      | Self::RESUME => Self::decode_resume(&cause, cx),
+      | Self::RESUME => self.decode_resume(&cause, cx),
       | Self::TERMINATE => Ok(SystemMessage::Terminate),
       | Self::SUPERVISE => {
         let data = payload.nested(5);
@@ -196,7 +183,7 @@ impl SystemMessageSerializer {
         let data = payload.nested(6);
         let uid = WireFields::new("FailedData", &data).int(2, "uid")?;
         let child = self.actor_refs().decode(&data.nested(1))?;
-        let failure = Box::new(Failure::new(child, PayloadSupport::decode_error(&cause, cx)?));
+        let failure = Box::new(Failure::new(child, self.throwables().decode_error(&cause, cx)?));
         Ok(SystemMessage::Failed { failure, uid })
       },
       | Self::DEATH_WATCH_NOTIFICATION => {
@@ -213,13 +200,14 @@ impl SystemMessageSerializer {
   }
 
   fn decode_resume(
+    &self,
     cause: &ControlPayload<'_>,
     cx: &mut DeserializeContext<'_>,
   ) -> Result<SystemMessage, SerializationError> {
     if WireFields::new("Payload", cause).int(2, "serializerId")? == SerializerId::NULL.value() {
       return Ok(SystemMessage::Resume { cause: None });
     }
-    Ok(SystemMessage::Resume { cause: Some(RestartCause::new(PayloadSupport::decode_error(cause, cx)?)) })
+    Ok(SystemMessage::Resume { cause: Some(RestartCause::new(self.throwables().decode_error(cause, cx)?)) })
   }
 
   fn decode_watch(&self, payload: &ControlPayload<'_>) -> Result<(ActorRef, ActorRef), SerializationError> {

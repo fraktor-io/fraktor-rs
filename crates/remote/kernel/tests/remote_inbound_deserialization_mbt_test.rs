@@ -49,6 +49,7 @@ use serde_json::{to_value, Value};
 mod message_serializer {
   mod protobuf_replay;
   mod replay;
+  mod throwable_replay;
 }
 
 mod resolve_cache {
@@ -57,13 +58,19 @@ mod resolve_cache {
 }
 
 mod support {
+  mod bound_error;
+  mod failure_setup;
   mod quint_replay;
   mod serializing_system;
+  mod unbound_error;
 
+  pub(super) use bound_error::BoundError;
+  pub(super) use failure_setup::failure_setup;
   pub(super) use quint_replay::{
     drive, is_cache_mode, replay_cached, ComparedState, Log, Picks, ReplayDriver, Replayed,
   };
   pub(super) use serializing_system::{start_system, start_system_with};
+  pub(super) use unbound_error::UnboundError;
 }
 
 const PEER: u64 = 1;

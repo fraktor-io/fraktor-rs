@@ -16,22 +16,19 @@
 
 //! Encloses a message of any type in a message of the remote serializers.
 
-use alloc::{
-  format,
-  string::{String, ToString},
-  vec::Vec,
-};
-use core::error::Error;
+use alloc::{format, vec::Vec};
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::WeakActorSystem, error::ActorInitializationError, supervision::ActorError},
+  actor::actor_system::WeakActorSystem,
   message::Message,
   serialization::{
-    DeserializeContext, SerializationError, SerializationErrorKind, SerializationExtension, SerializerId, Serializers,
+    DeserializeContext, Serialization, SerializationError, SerializationErrorKind, SerializationExtension,
+    SerializerId, Serializers,
   },
+  sync::Arc,
 };
 
-use super::{wire_fields::WireFields, SerializedMessage, ThrowableNotSerializableException};
+use super::{wire_fields::WireFields, SerializedMessage};
 use crate::kernel::control::{ControlPayload, ProtoWriter};
 
 /// Writes and reads `ContainerFormats.Payload` (`WrappedPayloadSupport.scala:34-117`).
@@ -44,14 +41,18 @@ impl<'a> PayloadSupport<'a> {
     Self { system }
   }
 
-  /// Serializes `message` with the serializer that is bound to it.
-  pub(super) fn serialize(&self, message: &Message) -> Result<SerializedMessage, SerializationError> {
-    let serialization = self.system.extension(&SerializationExtension).map_err(|error| {
+  pub(super) fn serialization(&self) -> Result<Arc<Serialization>, SerializationError> {
+    self.system.extension(&SerializationExtension).map_err(|error| {
       SerializationError::new(
         SerializationErrorKind::IllegalState,
         format!("SerializationExtension unavailable: {error}"),
       )
-    })?;
+    })
+  }
+
+  /// Serializes `message` with the serializer that is bound to it.
+  pub(super) fn serialize(&self, message: &Message) -> Result<SerializedMessage, SerializationError> {
+    let serialization = self.serialization()?;
     let serializer = serialization.find_serializer_for(message)?;
     let bytes = serializer.to_binary(message)?;
     let manifest = Serializers::manifest_for(serializer.as_ref(), message, serialization.types())?;
@@ -69,30 +70,6 @@ impl<'a> PayloadSupport<'a> {
     Ok(writer.finish())
   }
 
-  /// Writes a failure whose type is named `class_name`.
-  ///
-  /// A failure without a serializer crosses the wire as a [`ThrowableNotSerializableException`]
-  /// (`WrappedPayloadSupport.scala:60-85`).
-  pub(super) fn encode_error(
-    &self,
-    error: &(dyn Error + 'static),
-    class_name: &str,
-  ) -> Result<Vec<u8>, SerializationError> {
-    self.encode(&Self::known_exception(error).unwrap_or_else(|| Self::replacement(error.to_string(), class_name)))
-  }
-
-  /// Returns the message for a failure of which only the text and the name of the type are known.
-  pub(super) fn replacement(text: impl Into<String>, class_name: &str) -> Message {
-    Message::new(ThrowableNotSerializableException::new(text, class_name))
-  }
-
-  fn known_exception(error: &(dyn Error + 'static)) -> Option<Message> {
-    if let Some(exception) = error.downcast_ref::<ThrowableNotSerializableException>() {
-      return Some(Message::new(exception.clone()));
-    }
-    error.downcast_ref::<ActorInitializationError>().map(|exception| Message::new(exception.clone()))
-  }
-
   /// Reads the enclosed message with the serializer that its identifier names.
   pub(super) fn decode(
     payload: &ControlPayload<'_>,
@@ -105,21 +82,10 @@ impl<'a> PayloadSupport<'a> {
     cx.deserialize_nested(enclosed, id, &manifest)
   }
 
-  /// Reads an enclosed failure.
-  pub(super) fn decode_error(
-    payload: &ControlPayload<'_>,
-    cx: &mut DeserializeContext<'_>,
-  ) -> Result<ActorError, SerializationError> {
-    let message = Self::decode(payload, cx)?;
-    if let Some(exception) = message.downcast_ref::<ThrowableNotSerializableException>() {
-      return Ok(ActorError::custom(exception.clone()));
-    }
-    if let Some(exception) = message.downcast_ref::<ActorInitializationError>() {
-      return Ok(ActorError::custom(exception.clone()));
-    }
-    Err(SerializationError::new(
-      SerializationErrorKind::ClassCast,
-      format!("class [{}] cannot be cast to class [java.lang.Throwable]", message.payload_type_name()),
-    ))
+  /// Checks the fields that a payload must have, without reading what it encloses.
+  pub(super) fn check(payload: &ControlPayload<'_>) -> Result<(), SerializationError> {
+    let fields = WireFields::new("Payload", payload);
+    fields.bytes(1, "enclosedMessage")?;
+    fields.int(2, "serializerId").map(drop)
   }
 }

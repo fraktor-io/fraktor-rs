@@ -32,6 +32,7 @@ pub mod remote_deployment;
 mod router_format;
 mod serialized_message;
 mod system_message_serializer;
+pub mod throwable;
 mod throwable_not_serializable_exception;
 mod wire_fields;
 

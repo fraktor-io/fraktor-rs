@@ -15,13 +15,12 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Ports `remote/src/test/scala/org/apache/pekko/remote/serialization/NestedPayloadDepthSpec.scala`.
-//!
-//! The innermost message is a `Kill` instead of `Done` (#2933).
 
 use fraktor_actor_kernel::kernel::{
-  actor::{Kill, Status},
+  actor::Status,
   message::Message,
   serialization::{SerializationError, SerializationErrorKind},
+  Done,
 };
 use fraktor_remote_kernel::kernel::{
   control::ProtoWriter,
@@ -32,7 +31,7 @@ use crate::{assert_replaced, Fixture, TestError};
 
 fn nested_option(depth: usize) -> SerializedMessage {
   let id = MiscMessageSerializer::DEFAULT_ID;
-  (0..depth).fold(SerializedMessage::new(Vec::new(), id, String::from("K")), |inner, _| {
+  (0..depth).fold(SerializedMessage::new(Vec::new(), id, String::from("DONE")), |inner, _| {
     let mut payload = ProtoWriter::new();
     payload.bytes::<1>(inner.message());
     payload.varint::<2>(16);
@@ -54,7 +53,7 @@ fn assert_depth(message: &Message, depth: usize) {
     let inner = message.downcast_ref::<Option<Message>>().expect("an option").clone();
     message = inner.expect("a value");
   }
-  assert!(message.is::<Kill>());
+  assert!(message.is::<Done>());
 }
 
 /// Lines 67-70. The bound itself is `NestedDeserialization.scala:51-61`.
