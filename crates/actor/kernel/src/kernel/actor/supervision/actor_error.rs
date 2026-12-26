@@ -310,15 +310,17 @@ impl ActorError {
   }
 
   /// Moves the underlying shared `Arc` directly into [`ErrorCause::Shared`]
-  /// without allocating or locking. A failure with a cause keeps it.
+  /// without allocating or locking. A failure with a cause keeps it, and the
+  /// cause that the value has of its own comes before the one it was given.
   pub(crate) fn into_error_cause(self) -> ErrorCause {
     if let Some(caused) = self.value.as_ref().downcast_ref::<CausedValue>() {
       let thrown = Self { value: Arc::clone(&caused.value), vtable: self.vtable }.into_error_cause();
-      ErrorCause::Caused { thrown: Arc::new(thrown), below: caused.below.clone() }
+      thrown.with_below(Some(caused.below.clone()))
     } else if let Some(holder) = self.value.as_ref().downcast_ref::<PanicPayloadHolder>() {
       holder.cause.clone()
     } else {
-      ErrorCause::Shared(self.value)
+      let below = ErrorCause::own_cause(self.value.as_ref());
+      ErrorCause::Shared(self.value).with_below(below)
     }
   }
 }

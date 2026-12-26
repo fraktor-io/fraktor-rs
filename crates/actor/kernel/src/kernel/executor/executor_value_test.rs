@@ -3430,6 +3430,7 @@ mod stage4a {
   use core::time::Duration;
   use std::format;
   use std::panic as std_panic;
+  use std::panic::panic_any;
   use std::string::String;
   use std::string::ToString;
   use std::sync::atomic::AtomicUsize;
@@ -5630,6 +5631,95 @@ mod stage4a {
       let actor = self.names_actor.then(|| context.self_ref());
       let cause = Some(ActorError::message("below"));
       Err(ActorInitializationError::from_parts(actor, String::from("late"), cause).into())
+    }
+  }
+
+  /// How [`FailingHook`] ends the hook that fails.
+  #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+  enum HookFailureForm {
+    Returned,
+    Panicked,
+  }
+
+  /// Fails `pre_start` when `at_start`, and otherwise its first message and then
+  /// `post_restart`, with an initialization failure that has causes of its own.
+  struct FailingHook {
+    at_start: bool,
+    form: HookFailureForm,
+  }
+
+  impl FailingHook {
+    fn fail(&self) -> Result<(), ActorError> {
+      let nested =
+        ActorInitializationError::from_parts(None, String::from("nested"), Some(ActorError::message("inner")));
+      let error = ActorInitializationError::from_parts(None, String::from("hook"), Some(nested.into()));
+      match self.form {
+        | HookFailureForm::Returned => Err(error.into()),
+        | HookFailureForm::Panicked => panic_any(error),
+      }
+    }
+  }
+
+  impl Actor for FailingHook {
+    fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      Err(ActorError::message("first"))
+    }
+
+    fn pre_start(&mut self, _context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+      if self.at_start {
+        self.fail()
+      } else {
+        Ok(())
+      }
+    }
+
+    fn post_restart(&mut self, _context: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
+      self.fail()
+    }
+  }
+
+  /// `ActorCell.scala:695-700` and `dungeon/FaultHandling.scala:301`: the wrapper
+  /// of a failed creation or restart has the thrown exception as its cause, with
+  /// the causes of that exception below it.
+  #[test]
+  fn a_failed_hook_keeps_the_causes_of_its_initialization_failure() {
+    for at_start in [true, false] {
+      for form in [HookFailureForm::Returned, HookFailureForm::Panicked] {
+        let mut system = with_catcher("FailedHookCauses");
+        let decided = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&decided);
+        let strategy = SupervisorStrategy::one_for_one(5).with_decider(move |_: &ActorRef, cause: &FailureCause| {
+          if cause.kind() == FailureKind::MessageHandling {
+            return Directive::Restart;
+          }
+          let thrown = cause.cause().expect("the wrapper has the thrown failure as its cause");
+          let mut causes = vec![thrown.message().map(String::from)];
+          let mut below = thrown.cause();
+          while let Some(cause) = below {
+            causes.push(cause.message().map(String::from));
+            below = cause.cause();
+          }
+          seen.lock().unwrap().push((cause.kind(), thrown.is::<ActorInitializationError>(), causes));
+          Directive::Stop
+        });
+        let parent = system.actor_of(Node::new("parent", &new_log()).supervising_with(strategy).props());
+        system.run_until_idle();
+        let child = system
+          .executor_for_test()
+          .spawn_named_child(&parent, Props::new(move || FailingHook { at_start, form }), "child")
+          .unwrap();
+        system.run_until_idle();
+        if !at_start {
+          child.tell("fail", child.no_sender());
+          system.run_until_idle();
+        }
+
+        let kind = if at_start { FailureKind::Initialization } else { FailureKind::PostRestart };
+        // The kernel has no text for the value of a panic that its host does not describe.
+        let hook = (form == HookFailureForm::Returned).then_some("hook");
+        let causes = [hook, Some("nested"), Some("inner")].map(|text| text.map(String::from)).to_vec();
+        assert_eq!(*decided.lock().unwrap(), [(kind, true, causes)], "at_start: {at_start}, form: {form:?}");
+      }
     }
   }
 

@@ -25,6 +25,7 @@ use core::{
 use fraktor_actor_port::sync::LockFactory;
 
 use crate::kernel::{
+  actor::error::ActorInitializationError,
   actor::supervision::{ActorError, CauseReadBusy, FailureCause},
   sync::{Arc, LockCell, SpinLockFactory},
 };
@@ -105,11 +106,28 @@ impl ErrorCause {
       | Ok(text) => Self::Shared(Arc::from(Box::new(*text) as Box<dyn Any + Send + Sync>)),
       | Err(payload) => {
         let type_id = payload.as_ref().type_id();
-        Self::Captured {
+        let below = Self::own_cause(payload.as_ref());
+        let captured = Self::Captured {
           type_id,
           slot: Arc::new(LockCell::new(SpinLockFactory.new_lock(), "ErrorCause::slot", Some(payload))),
-        }
+        };
+        captured.with_below(below)
       },
+    }
+  }
+
+  /// Returns the cause that `value` has of its own, which is the `getCause` of an
+  /// `ActorInitializationException` (`Actor.scala:198-199`).
+  pub(crate) fn own_cause(value: &dyn Any) -> Option<FailureCause> {
+    let cause = value.downcast_ref::<ActorInitializationError>()?.cause()?;
+    Some(FailureCause::from_actor_error(cause.clone()))
+  }
+
+  /// Returns this value raised around `below`, unless it has a cause already.
+  pub(crate) fn with_below(self, below: Option<FailureCause>) -> Self {
+    match (self, below) {
+      | (thrown @ Self::Caused { .. }, _) | (thrown, None) => thrown,
+      | (thrown, Some(below)) => Self::Caused { thrown: Arc::new(thrown), below },
     }
   }
 
