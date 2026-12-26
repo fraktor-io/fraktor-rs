@@ -26,7 +26,7 @@ use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_id, ActorRef, SystemRoute};
 use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
-use crate::kernel::actor::error::ActorKilledException;
+use crate::kernel::actor::error::ActorKilledError;
 use crate::kernel::actor::Status;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::executor::{ShardBoundary, SharedTables};
@@ -47,7 +47,7 @@ impl ReplySink for TailChoppingSink {
     let message = match outcome {
       | ReplyOutcome::Reply(message) => message,
       | ReplyOutcome::TimedOut(cause) => Message::new(Status::failure(cause)),
-      | ReplyOutcome::Stopped => Message::new(Status::failure(ActorKilledException::new("Stopped"))),
+      | ReplyOutcome::Stopped => Message::new(Status::failure(ActorKilledError::new("Stopped"))),
     };
     let request = self.request.with(Option::take);
     let mut watchers = Some(watchers);

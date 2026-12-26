@@ -35,7 +35,7 @@ use crate::kernel::actor::actor_system::configuration::FatalErrorSettings;
 use crate::kernel::actor::actor_system::configuration::LoggingSettings;
 use crate::kernel::actor::actor_system::extensions::ExtensionAccess;
 use crate::kernel::actor::actor_system::weak_actor_system::WeakActorSystem;
-use crate::kernel::actor::actor_system::InvalidActorSystemNameException;
+use crate::kernel::actor::actor_system::InvalidActorSystemNameError;
 use crate::kernel::actor::actor_system::SystemParts;
 use crate::kernel::actor::actor_system::SystemPlatform;
 use crate::kernel::actor::dead_letter::AllDeadLetters;
@@ -101,7 +101,7 @@ impl ActorSystem {
   ///
   /// # Panics
   ///
-  /// Panics with the message of [`InvalidActorSystemNameException`] when
+  /// Panics with the message of [`InvalidActorSystemNameError`] when
   /// `name` is not made of word characters, as `ActorSystem(name)` throws
   /// (`ActorSystem.scala:837-840`). Every other constructor checks the name
   /// in the same way; [`try_new`](Self::try_new) returns the error instead.
@@ -127,10 +127,10 @@ impl ActorSystem {
   ///
   /// # Errors
   ///
-  /// Returns [`InvalidActorSystemNameException`] when `name` is not made of
+  /// Returns [`InvalidActorSystemNameError`] when `name` is not made of
   /// word characters. No system is created then.
-  pub fn try_new(name: &str, boundary: Arc<dyn ShardBoundary>) -> Result<Self, InvalidActorSystemNameException> {
-    InvalidActorSystemNameException::check(name)?;
+  pub fn try_new(name: &str, boundary: Arc<dyn ShardBoundary>) -> Result<Self, InvalidActorSystemNameError> {
+    InvalidActorSystemNameError::check(name)?;
     Ok(Self::new(name, boundary))
   }
 
@@ -218,7 +218,7 @@ impl ActorSystem {
     guardian: Option<Props>,
     failure_catcher: Option<Arc<dyn FailureCatcher>>,
   ) -> Result<Self, ConfigurationError> {
-    if let Err(error) = InvalidActorSystemNameException::check(name) {
+    if let Err(error) = InvalidActorSystemNameError::check(name) {
       panic!("{error}");
     }
     let fatal_error_settings = setup.get::<FatalErrorSettings>().copied().unwrap_or_default();

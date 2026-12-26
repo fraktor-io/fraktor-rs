@@ -105,7 +105,7 @@
 //   count.
 // - Cases 1 to 3: the original's `ActorSystem(name)` throws
 //   `IllegalArgumentException`; the port calls `ActorSystem::try_new`, which
-//   returns `InvalidActorSystemNameException` with the original's message.
+//   returns `InvalidActorSystemNameError` with the original's message.
 //   Case 2 is ScalaCheck's `forAll` over arbitrary strings; the port draws
 //   1000 names from `SplitMix64` with a fixed seed, mixing ASCII word
 //   characters, punctuation, whitespace, control characters and characters
@@ -159,10 +159,10 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::{
-  ActorSystem, InvalidActorSystemNameException, RejectedExecutionError,
+  ActorSystem, InvalidActorSystemNameError, RejectedExecutionError,
 };
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
-use fraktor_actor_kernel::kernel::actor::error::UnsupportedOperationException;
+use fraktor_actor_kernel::kernel::actor::error::UnsupportedOperationError;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, Setup};
 use fraktor_actor_kernel::kernel::actor::supervision::{Directive, GuardianSupervisorStrategy, SupervisorStrategy};
 use fraktor_actor_kernel::kernel::actor::Actor;
@@ -839,7 +839,7 @@ fn assert_name_rejected(name: &str) {
       panic!("the invalid name {name:?} was accepted");
     },
     | Err(error) => {
-      let _: &InvalidActorSystemNameException = &error;
+      let _: &InvalidActorSystemNameError = &error;
       assert_eq!(error.name(), name);
       assert_eq!(error.to_string(), format!("invalid ActorSystem name [{name}{INVALID_NAME_TAIL}"));
     },
@@ -936,10 +936,10 @@ fn does_not_allow_top_level_actor_creation_with_custom_guardian() {
 
   let unnamed = system.try_actor_of(Props::empty(), None).expect_err("an unnamed top-level actor is refused");
   assert!(matches!(unnamed, ActorCreationError::UnsupportedOperation(_)), "{unnamed:?}");
-  assert!(unnamed.is::<UnsupportedOperationException>());
+  assert!(unnamed.is::<UnsupportedOperationError>());
   let named = system.actor_of_named(Props::empty(), "empty").expect_err("a named top-level actor is refused");
   assert!(matches!(named, ActorCreationError::UnsupportedOperation(_)), "{named:?}");
-  assert!(named.is::<UnsupportedOperationException>());
+  assert!(named.is::<UnsupportedOperationError>());
 
   system.terminate();
   system.run_until_idle();

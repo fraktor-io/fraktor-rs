@@ -20,7 +20,7 @@ actor-typed の計画（`docs/design/actor-typed-plan.md` §2 の面 2・20、§
 - **systemActorOf**：`ActorSystem::system_actor_of(props, name)` と `WeakActorSystem::system_actor_of(props, name)` を足す。`/system` の下に名前つきの子を作り、`ActorCreationError` で拒否を返す（§3）。
 - **guardian を与える構築子**：`ActorSystem::with_guardian(name, boundary, setup, guardian: Props)` を足す。原典では `ActorSystemImpl` の引数 `guardianProps` に当たり、`private[pekko]` である。typed が別の crate から使うので、fraktor では `pub` にする（運用判断、2026-12-05）。既存のシグネチャは変えない（§4）。
 - **guardian を与えた系の `/user`** は、組み込みの擬似の guardian ではなく、与えた Props で作る本物の cell にする。`/user` の handle の識別子は変えない（§4.2）。
-- **外からのトップレベルの生成の拒否**：`ActorCreationError` に変種 `UnsupportedOperation(UnsupportedOperationException)` を足す。原典の `UnsupportedOperationException` に一対一に対応する（運用判断の案 A、2026-12-05）。網羅の match を直す（§4.4）。
+- **外からのトップレベルの生成の拒否**：`ActorCreationError` に変種 `UnsupportedOperation(UnsupportedOperationError)` を足す。原典の `UnsupportedOperationException` に一対一に対応する（運用判断の案 A、2026-12-05）。網羅の match を直す（§4.4）。
 - **#267 の問い1（実行の場所を渡す口）の実装は #256 に回す**（§2）。
 - **#267 の問い2（guardian を読む口）**：`ActorSystem::guardian()` と `system_guardian()` を、原典の `ExtendedActorSystem.guardian`・`systemGuardian`（`ActorSystem.scala:764`、`:769`）に当たる口として #734 の PR で足す。guardian の dispatcher を読む口は原典に公開のものが無いので足さず、#256 で決める（§2）。
 
@@ -134,7 +134,7 @@ MBT：`system_termination.qnt` の `systemChild` は、`/system` の子の終わ
 
 ### 4.4 外からの生成の拒否
 
-- `ActorCreationError` に `UnsupportedOperation(UnsupportedOperationException)` を足す。`UnsupportedOperationException` は kernel の `actor` に新しく置く。
+- `ActorCreationError` に `UnsupportedOperation(UnsupportedOperationError)` を足す。`UnsupportedOperationError` は kernel の `actor` に新しく置く。
 - 文言は原典の classic の文言にする。名前つきは `cannot create top-level actor [<name>] from the outside on ActorSystem with custom user guardian`、名前なしは `cannot create top-level actor from the outside on ActorSystem with custom user guardian`。
 - 原典は guardian の Props のクラス名で typed の guardian かを見分け、typed の文言を出す（`isTypedGuardian`）。fraktor の typed の crate はまだ無いので、**typed の文言は typed の系を作る PR で決める**。そのときの案は、typed の構築子が kernel に「typed の guardian である」ことを渡す口を足すことである。今は classic の文言だけを持つ。
 - 名前の検査と拒否の順：原典は `guardianProps` を見てから `attachChild` を呼ぶので、名前の検査より先に拒む。fraktor も、名前を検査する前に拒む。原典の `actorOf(props, null)` は `[null]` を含む文言で拒むので、`actor_of_named(props, None)` も同じ文言で拒む。

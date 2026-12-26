@@ -29,7 +29,7 @@
 // `handleChildTerminated` hook. Every case below calls those production
 // operations; none of them reproduces the supervision semantics inside the
 // test. Until the production `ActorContext::actor_of`, `watch`, `stop`, the
-// `InvalidActorNameException` type, the `Props::with_dispatcher` name record,
+// `InvalidActorNameError` type, the `Props::with_dispatcher` name record,
 // and the per-parent `supervisor_strategy` hook exist, the file does not
 // compile. That compile error is the intended red for this node.
 //
@@ -66,7 +66,7 @@ use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::ImplicitSender;
 
 use core::any;
-use fraktor_actor_kernel::kernel::actor::error::InvalidActorNameException;
+use fraktor_actor_kernel::kernel::actor::error::InvalidActorNameError;
 use fraktor_actor_kernel::kernel::actor::supervision;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::Terminated;
@@ -290,7 +290,7 @@ impl Actor for RejectDuplicateChildName {
     };
     context.stop(&kid);
     let result = match context.actor_of(empty_props(), "foo") {
-      | Err(error) if error.is::<InvalidActorNameException>() => String::from("green"),
+      | Err(error) if error.is::<InvalidActorNameError>() => String::from("green"),
       | Err(error) => format!("unexpected error: {error}"),
       | Ok(_) => String::from("red"),
     };

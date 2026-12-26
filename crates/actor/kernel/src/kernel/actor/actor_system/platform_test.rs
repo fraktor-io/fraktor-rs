@@ -23,7 +23,7 @@ use core::error::Error;
 use core::time::Duration;
 
 use crate::kernel::actor::actor_system::ActorSystem;
-use crate::kernel::actor::error::UnsupportedOperationException;
+use crate::kernel::actor::error::UnsupportedOperationError;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::Arc;
@@ -137,6 +137,6 @@ fn a_platform_without_threads_refuses_every_start() {
 
   let refused = system.thread_factory().new_thread(Box::new(|| panic!("the task runs"))).start().unwrap_err();
 
-  let cause = refused.source().and_then(|cause| cause.downcast_ref::<UnsupportedOperationException>());
+  let cause = refused.source().and_then(|cause| cause.downcast_ref::<UnsupportedOperationError>());
   assert!(cause.is_some(), "{refused:?}");
 }

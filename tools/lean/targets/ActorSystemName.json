@@ -1,6 +1,6 @@
 {
   "rust_paths": [
-    "crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs"
+    "crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_error.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -10,7 +10,7 @@
   "axioms_file": "product/ActorSystemName/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel",
-    "start_from": "crate::kernel::actor::actor_system::invalid_actor_system_name_exception::InvalidActorSystemNameException::check",
+    "start_from": "crate::kernel::actor::actor_system::invalid_actor_system_name_error::InvalidActorSystemNameError::check",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

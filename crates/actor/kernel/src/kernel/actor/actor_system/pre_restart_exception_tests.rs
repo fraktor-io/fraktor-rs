@@ -38,7 +38,7 @@ use std::sync::Mutex;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
-use crate::kernel::actor::error::ActorKilledException;
+use crate::kernel::actor::error::ActorKilledError;
 use crate::kernel::actor::error::IllegalStateException;
 use crate::kernel::actor::logging::EventSink;
 use crate::kernel::actor::logging::LogEvent;
@@ -319,8 +319,8 @@ fn child_terminated_hook_refusal_reports_illegal_state_exception_as_cause_type()
 }
 
 #[test]
-fn actor_killed_exception_preserves_message_and_display() {
-  let error = ActorKilledException::new("Kill");
+fn actor_killed_error_preserves_message_and_display() {
+  let error = ActorKilledError::new("Kill");
   assert_eq!(error.message(), "Kill");
   assert_eq!(error.to_string(), "Kill");
 }

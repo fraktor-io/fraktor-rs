@@ -20,7 +20,7 @@ This document answers the three questions in #267 and defines the shape and beha
 - **`systemActorOf`.** Add `ActorSystem::system_actor_of(props, name)` and `WeakActorSystem::system_actor_of(props, name)`. They create a named child under `/system` and return rejections as `ActorCreationError` (§3).
 - **Constructor accepting a guardian.** Add `ActorSystem::with_guardian(name, boundary, setup, guardian: Props)`. This corresponds to `guardianProps` on upstream `ActorSystemImpl`, which is `private[pekko]`. Because `typed` calls it from another crate, fraktor exposes it as `pub` (operational decision, 2026-12-05). Existing signatures remain unchanged (§4).
 - **`/user` in a custom-guardian system.** Make `/user` a real cell built from the provided `Props` rather than the built-in pseudo-guardian. Keep the `/user` handle identifier unchanged (§4.2).
-- **Rejecting external top-level creation.** Add `UnsupportedOperation(UnsupportedOperationException)` to `ActorCreationError`, mapping 1:1 to upstream `UnsupportedOperationException` (operational decision Option A, 2026-12-05). Update exhaustive matches (§4.4).
+- **Rejecting external top-level creation.** Add `UnsupportedOperation(UnsupportedOperationError)` to `ActorCreationError`, mapping 1:1 to upstream `UnsupportedOperationException` (operational decision Option A, 2026-12-05). Update exhaustive matches (§4.4).
 - **Defer #267 question 1 (passing an execution context) to #256** (§2).
 - **#267 question 2 (reading guardians).** Add `ActorSystem::guardian()` and `system_guardian()` in the #734 PR to match upstream `ExtendedActorSystem.guardian` and `systemGuardian` (`ActorSystem.scala:764`, `:769`). Do not add an API to read the guardian's dispatcher because upstream has no public API for it; decide that in #256 (§2).
 
@@ -134,7 +134,7 @@ Store the `/user` handle in the executor's `SharedTables` as a write-once `spin:
 
 ### 4.4 Rejecting external creation
 
-- Add `UnsupportedOperation(UnsupportedOperationException)` to `ActorCreationError`. Place the new `UnsupportedOperationException` type under kernel `actor`.
+- Add `UnsupportedOperation(UnsupportedOperationError)` to `ActorCreationError`. Place the new `UnsupportedOperationError` type under kernel `actor`.
 - Use upstream's classic error messages: `cannot create top-level actor [<name>] from the outside on ActorSystem with custom user guardian` for named calls, and `cannot create top-level actor from the outside on ActorSystem with custom user guardian` for unnamed calls.
 - Upstream checks the guardian `Props` class name to detect a typed guardian and emit the typed message (`isTypedGuardian`). Because fraktor has no typed crate yet, **decide the typed message in the PR that builds the typed system**. One option is an entry point for the typed constructor to tell the kernel that the guardian is typed. For now, keep only the classic message.
 - Order relative to name validation: upstream checks `guardianProps` before calling `attachChild`, rejecting before validating the name. Fraktor also rejects before name validation. Because upstream `actorOf(props, null)` rejects with `[null]` in the message, `actor_of_named(props, None)` rejects with the same message.

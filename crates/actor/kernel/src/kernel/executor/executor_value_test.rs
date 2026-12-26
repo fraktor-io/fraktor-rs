@@ -28,7 +28,7 @@ use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::dispatch_settings::{
   MailboxKind, MailboxSemantics, DEFAULT_BOUNDED_MAILBOX_CAPACITY, DEFAULT_MAILBOX_ID,
 };
-use crate::kernel::actor::error::{ActorCreationError, InvalidActorNameException, StashOverflowError};
+use crate::kernel::actor::error::{ActorCreationError, InvalidActorNameError, StashOverflowError};
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use crate::kernel::actor::setup::ClockSetup;
 use crate::kernel::actor::supervision::FailureCause;
@@ -618,7 +618,7 @@ fn a_gather_piped_twice_answers_only_the_first_sender() {
 // ScatterGatherFirstCompleted pipes that failure to the asker (#772).
 #[test]
 fn stopping_a_gather_reply_address_fails_the_ask_as_stopped_once() {
-  use crate::kernel::actor::error::ActorKilledException;
+  use crate::kernel::actor::error::ActorKilledError;
   use crate::kernel::actor::Status;
   use crate::kernel::dispatch::SystemMessage;
   use crate::kernel::routing::{scatter_gather::ScatterGatherReply, scatter_gather::ScatterGatherRequest};
@@ -646,7 +646,7 @@ fn stopping_a_gather_reply_address_fails_the_ask_as_stopped_once() {
   let replies = mem::take(&mut *replies.lock().unwrap());
   assert_eq!(replies.len(), 1, "the asker is answered once");
   let cause = replies[0].downcast_ref::<Status>().and_then(Status::cause).expect("the ask fails");
-  assert_eq!(cause.downcast_ref::<ActorKilledException>().map(ActorKilledException::message), Some("Stopped"));
+  assert_eq!(cause.downcast_ref::<ActorKilledError>().map(ActorKilledError::message), Some("Stopped"));
 }
 
 mod initialization_restart_window {
@@ -3284,7 +3284,7 @@ mod stage4a {
   use crate::kernel::actor::dead_letter::DeadLetter;
   use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
   use crate::kernel::actor::error::ActorCreationError;
-  use crate::kernel::actor::error::InvalidActorNameException;
+  use crate::kernel::actor::error::InvalidActorNameError;
   use crate::kernel::actor::supervision::Directive;
   use crate::kernel::actor::supervision::RestartLimit;
   use crate::kernel::actor::supervision::RestartWindow;
@@ -6387,7 +6387,7 @@ mod stage4a {
     assert_eq!(count(&log, "g:respawn x refused"), 1, "{log:?}");
     assert_eq!(
       *family.refusals.lock().unwrap(),
-      [ActorCreationError::InvalidName(InvalidActorNameException::name_taken("x"))],
+      [ActorCreationError::InvalidName(InvalidActorNameError::name_taken("x"))],
       "`x` was refused for another reason than its name being held"
     );
     assert_g_did_not_wait_for_x(&family, &log);
@@ -8536,11 +8536,11 @@ mod actor_creation_configuration {
     let invalid = Props::empty().with_dispatcher("");
     assert_eq!(
       system.actor_of_named(invalid.clone(), ""),
-      Err(ActorCreationError::InvalidName(InvalidActorNameException::empty_name())),
+      Err(ActorCreationError::InvalidName(InvalidActorNameError::empty_name())),
     );
     assert_eq!(
       weak.try_spawn_child(&parent, invalid.clone(), Some("occupied"), SupervisorStrategy::default_strategy()),
-      Err(ActorCreationError::InvalidName(InvalidActorNameException::name_taken("occupied"))),
+      Err(ActorCreationError::InvalidName(InvalidActorNameError::name_taken("occupied"))),
     );
     system.run_until_idle();
     system.stop(&existing);
@@ -8566,7 +8566,7 @@ mod actor_creation_configuration {
         .expect_err("stopped parent must refuse child creation");
       assert_eq!(error, ActorCreationError::IllegalState(IllegalStateException::terminating()));
       assert!(error.is::<IllegalStateException>());
-      assert!(!error.is::<InvalidActorNameException>());
+      assert!(!error.is::<InvalidActorNameError>());
       assert!(!error.is::<ConfigurationError>());
       assert_eq!(error.to_string(), "cannot create children while terminating or terminated");
     }
@@ -8759,11 +8759,11 @@ mod actor_creation_configuration {
     let router = router_with_dispatcher(Some(""));
     assert_eq!(
       system.actor_of_named(router.clone(), ""),
-      Err(ActorCreationError::InvalidName(InvalidActorNameException::empty_name())),
+      Err(ActorCreationError::InvalidName(InvalidActorNameError::empty_name())),
     );
     assert_eq!(
       system.actor_of_named(router.clone(), "occupied"),
-      Err(ActorCreationError::InvalidName(InvalidActorNameException::name_taken("occupied"))),
+      Err(ActorCreationError::InvalidName(InvalidActorNameError::name_taken("occupied"))),
     );
     system.terminate_and_run();
     assert_eq!(
@@ -9403,7 +9403,7 @@ mod stage4c2_tests {
     let successes = outcomes.iter().filter(|r| r.is_ok()).count();
     let name_taken = outcomes.iter().filter(|r| matches!(r, Err(ActorCreationError::InvalidName(_)))).count();
     assert_eq!(successes, 1, "exactly one concurrent spawn must win the child name: {outcomes:?}");
-    assert_eq!(name_taken, 3, "every losing spawn must fail with InvalidActorNameException: {outcomes:?}");
+    assert_eq!(name_taken, 3, "every losing spawn must fail with InvalidActorNameError: {outcomes:?}");
     assert_eq!(parent.children().len(), 1);
   }
 

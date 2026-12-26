@@ -34,7 +34,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dead_letter::SuppressedDeadLetter;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
-use fraktor_actor_kernel::kernel::actor::error::UnsupportedOperationException;
+use fraktor_actor_kernel::kernel::actor::error::UnsupportedOperationError;
 use fraktor_actor_kernel::kernel::actor::extension::{Extension, ExtensionError, ExtensionId, ExtensionPreparation};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::test_support::ActorHandle;
@@ -177,7 +177,7 @@ fn every_outside_top_level_creation_is_refused_before_the_name_check() {
     "cannot create top-level actor [child] from the outside on ActorSystem with custom user guardian"
   );
   let null = system.actor_of_named(Props::empty(), None).expect_err("refused before the null name");
-  assert!(null.is::<UnsupportedOperationException>(), "{null:?}");
+  assert!(null.is::<UnsupportedOperationError>(), "{null:?}");
   assert_eq!(
     null.to_string(),
     "cannot create top-level actor [null] from the outside on ActorSystem with custom user guardian"

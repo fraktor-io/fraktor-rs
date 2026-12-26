@@ -2965,7 +2965,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::terminate
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::terminate_and_run(&mut self) -> TerminationFuture	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::thread_factory(&self) -> Arc<dyn ThreadFactory>	thread-names
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_actor_of(&mut self, props: Props, name: Option<&str>) -> Result<ActorRef, ActorCreationError>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_new(name: &str, boundary: Arc<dyn ShardBoundary>) -> Result<Self, InvalidActorSystemNameException>	actor-system-name
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_new(name: &str, boundary: Arc<dyn ShardBoundary>) -> Result<Self, InvalidActorSystemNameError>	actor-system-name
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_run_one(&mut self) -> Option<bool>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_with_guardian_init(name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup, guardian: Props, after_library_extensions: impl FnOnce(&mut Self) -> Result<(), ExtensionError>) -> Result<Self, ExtensionError>	typed-extensions
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_with_setup(name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Result<Self, ConfigurationError>	startup-dispatcher-refusal
@@ -2982,7 +2982,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::with_setu
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::without_failure_catcher(name: &str, boundary: Arc<dyn ShardBoundary>) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::DriveControl::new(work: Arc<S>) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::DriveControl::request_shutdown(&self)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::InvalidActorSystemNameException::name(&self) -> &str	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::InvalidActorSystemNameError::name(&self) -> &str	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::RejectedExecutionError::actor_system_already_terminated() -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::RejectedExecutionError::execution_rejected() -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::assert_initialized(&self)	typed-system-view
@@ -3154,7 +3154,7 @@ pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxDefinition
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxDefinition::new(mailbox_capacity: Option<CapacityLimit>, stash_capacity: Option<CapacityLimit>) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind::semantics(&self) -> MailboxSemantics	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::error::ActorCreationError::is<T: Any>(&self) -> bool	data-value
-pub fn fraktor_actor_kernel::kernel::actor::error::ActorKilledException::message(&self) -> &str	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::error::ActorKilledError::message(&self) -> &str	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::error::ConfigurationError::new(message: String) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::ConfigurationError::with_cause_ref<T: 'static, R>(&self, f: impl FnOnce(&T) -> R) -> Result<Option<R>, CauseReadBusy>	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::error::ConfigurationError::with_source(message: String, source: ConfigurationError) -> Self	data-value
@@ -3164,18 +3164,18 @@ pub fn fraktor_actor_kernel::kernel::actor::error::IllegalArgumentException::new
 pub fn fraktor_actor_kernel::kernel::actor::error::IllegalStateException::is<T: Any>(&self) -> bool	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::IllegalStateException::new(message: String) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::IllegalStateException::terminating() -> Self	data-value
-pub fn fraktor_actor_kernel::kernel::actor::error::InvalidActorNameException::empty_name() -> Self	data-value
-pub fn fraktor_actor_kernel::kernel::actor::error::InvalidActorNameException::invalid_name(message: String) -> Self	data-value
-pub fn fraktor_actor_kernel::kernel::actor::error::InvalidActorNameException::is<T: Any>(&self) -> bool	data-value
-pub fn fraktor_actor_kernel::kernel::actor::error::InvalidActorNameException::name_taken(name: &str) -> Self	data-value
-pub fn fraktor_actor_kernel::kernel::actor::error::InvalidActorNameException::null_name() -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::actor::error::InvalidActorNameError::empty_name() -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::actor::error::InvalidActorNameError::invalid_name(message: String) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::actor::error::InvalidActorNameError::is<T: Any>(&self) -> bool	data-value
+pub fn fraktor_actor_kernel::kernel::actor::error::InvalidActorNameError::name_taken(name: &str) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::actor::error::InvalidActorNameError::null_name() -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::InvalidMessageError::message(&self) -> &str	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::error::InvalidMessageError::null_message() -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::StashOverflowError::message(&self) -> &str	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::error::StashOverflowError::new(capacity: usize) -> Self	data-value
-pub fn fraktor_actor_kernel::kernel::actor::error::UnsupportedOperationException::is<T: Any>(&self) -> bool	data-value
-pub fn fraktor_actor_kernel::kernel::actor::error::UnsupportedOperationException::new(message: String) -> Self	data-value
-pub fn fraktor_actor_kernel::kernel::actor::error::UnsupportedOperationException::outside_top_level(name: Option<&str>) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::actor::error::UnsupportedOperationError::is<T: Any>(&self) -> bool	data-value
+pub fn fraktor_actor_kernel::kernel::actor::error::UnsupportedOperationError::new(message: String) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::actor::error::UnsupportedOperationError::outside_top_level(name: Option<&str>) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionError::cause_name(&self) -> &'static str	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionError::message(&self) -> &str	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::extension::ExtensionError::new(cause_name: &'static str, message: impl Into<String>) -> Self	gap-actor-executor
@@ -7895,7 +7895,7 @@ pub fraktor_actor_kernel::kernel::actor::deploy::Deploy::scope: DeploySetting<Sc
 pub fraktor_actor_kernel::kernel::actor::deploy::Deploy::section: DeploymentSection	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::Deploy::tags: BTreeSet<String>	data-value
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::Index(WildcardIndexError)	gap-actor-config
-pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::InvalidName(InvalidActorNameException)	gap-actor-config
+pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::InvalidName(InvalidActorNameError)	data-value
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::InvalidResizer { reason: String }	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::ResizerInitialization { reason: String }	gap-actor-config
 pub fraktor_actor_kernel::kernel::actor::deploy::DeployError::RouterInstantiation { selection: String, key: String, cause: ActorError }	data-value
@@ -8009,9 +8009,9 @@ pub fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::Immedia
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::Infinite	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::error::ActorCreationError::Configuration(ConfigurationError)	data-value
 pub fraktor_actor_kernel::kernel::actor::error::ActorCreationError::IllegalState(IllegalStateException)	data-value
-pub fraktor_actor_kernel::kernel::actor::error::ActorCreationError::InvalidName(InvalidActorNameException)	data-value
+pub fraktor_actor_kernel::kernel::actor::error::ActorCreationError::InvalidName(InvalidActorNameError)	data-value
 pub fraktor_actor_kernel::kernel::actor::error::ActorCreationError::RejectedExecution(RejectedExecutionError)	data-value
-pub fraktor_actor_kernel::kernel::actor::error::ActorCreationError::UnsupportedOperation(UnsupportedOperationException)	data-value
+pub fraktor_actor_kernel::kernel::actor::error::ActorCreationError::UnsupportedOperation(UnsupportedOperationError)	data-value
 pub fraktor_actor_kernel::kernel::actor::fsm::CurrentState::fsm: ActorRef	data-value
 pub fraktor_actor_kernel::kernel::actor::fsm::CurrentState::state: S	data-value
 pub fraktor_actor_kernel::kernel::actor::fsm::FsmStopReason::Failure(Message)	data-value
@@ -10482,7 +10482,7 @@ pub struct fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneFutur
 pub struct fraktor_actor_kernel::kernel::actor::actor_selection::SelectChildPattern	data-value
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::DriveControl<S>	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::actor_system::InvalidActorSystemNameException	gap-actor-executor
+pub struct fraktor_actor_kernel::kernel::actor::actor_system::InvalidActorSystemNameError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::RejectedExecutionError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings	data-value
@@ -10522,14 +10522,14 @@ pub struct fraktor_actor_kernel::kernel::actor::deploy::ResizerSection	gap-actor
 pub struct fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxDefinition	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::error::ActorInitializationError	data-value
-pub struct fraktor_actor_kernel::kernel::actor::error::ActorKilledException	data-value
+pub struct fraktor_actor_kernel::kernel::actor::error::ActorKilledError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::ConfigurationError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::IllegalArgumentException	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::IllegalStateException	data-value
-pub struct fraktor_actor_kernel::kernel::actor::error::InvalidActorNameException	data-value
+pub struct fraktor_actor_kernel::kernel::actor::error::InvalidActorNameError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::InvalidMessageError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::StashOverflowError	data-value
-pub struct fraktor_actor_kernel::kernel::actor::error::UnsupportedOperationException	data-value
+pub struct fraktor_actor_kernel::kernel::actor::error::UnsupportedOperationError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::extension::ExtensionCreationTimeout	extension-registration
 pub struct fraktor_actor_kernel::kernel::actor::extension::ExtensionError	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::extension::ExtensionPreparation	typed-extension-initialization

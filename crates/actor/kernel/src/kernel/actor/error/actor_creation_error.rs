@@ -21,8 +21,8 @@ use core::fmt;
 
 use super::ConfigurationError;
 use super::IllegalStateException;
-use super::InvalidActorNameException;
-use super::UnsupportedOperationException;
+use super::InvalidActorNameError;
+use super::UnsupportedOperationError;
 use crate::kernel::actor::actor_system::RejectedExecutionError;
 use core::error;
 
@@ -40,14 +40,14 @@ use core::error;
 #[derive(Clone, PartialEq, Eq)]
 pub enum ActorCreationError {
   /// The name failed the name checks.
-  InvalidName(InvalidActorNameException),
+  InvalidName(InvalidActorNameError),
   /// The parent or the system is terminating or terminated.
   IllegalState(IllegalStateException),
   /// The configuration failed verification.
   Configuration(ConfigurationError),
   /// The system was created with a guardian of its own, which alone creates
   /// the top-level actors.
-  UnsupportedOperation(UnsupportedOperationException),
+  UnsupportedOperation(UnsupportedOperationError),
   /// The dispatcher's executor rejected scheduling the new actor twice
   /// (`Dispatcher.scala:146-171`, `actor/dungeon/Dispatch.scala:130-134`).
   RejectedExecution(RejectedExecutionError),
@@ -58,7 +58,7 @@ impl ActorCreationError {
   ///
   /// Mirrors Pekko's `e match { case _: T => ... }` for the one error a
   /// combined creation entry returns: a caller that previously narrowed a
-  /// concrete `InvalidActorNameException` or `IllegalStateException` through
+  /// concrete `InvalidActorNameError` or `IllegalStateException` through
   /// its `is` keeps the same expression on the combined error. The check looks
   /// inside the variant, so a configuration refusal is not mistaken for a name
   /// or state refusal, and the name and state refusals are not mistaken for
@@ -110,8 +110,8 @@ impl error::Error for ActorCreationError {
   }
 }
 
-impl From<InvalidActorNameException> for ActorCreationError {
-  fn from(error: InvalidActorNameException) -> Self {
+impl From<InvalidActorNameError> for ActorCreationError {
+  fn from(error: InvalidActorNameError) -> Self {
     ActorCreationError::InvalidName(error)
   }
 }
@@ -128,8 +128,8 @@ impl From<ConfigurationError> for ActorCreationError {
   }
 }
 
-impl From<UnsupportedOperationException> for ActorCreationError {
-  fn from(error: UnsupportedOperationException) -> Self {
+impl From<UnsupportedOperationError> for ActorCreationError {
+  fn from(error: UnsupportedOperationError) -> Self {
     ActorCreationError::UnsupportedOperation(error)
   }
 }

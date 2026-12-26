@@ -22,7 +22,7 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::actor_name_arg::ActorNameArg;
 use crate::kernel::actor::actor_system::actor_system_value::ActorSystem;
 use crate::kernel::actor::error::ActorCreationError;
-use crate::kernel::actor::error::InvalidActorNameException;
+use crate::kernel::actor::error::InvalidActorNameError;
 use crate::kernel::actor::extension::ExtensionError;
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::Props;
@@ -46,7 +46,7 @@ impl ActorSystem {
   /// [`actor_of`](Self::actor_of), [`actor_of_named`](Self::actor_of_named),
   /// and [`try_actor_of`](Self::try_actor_of) refuse a top-level actor
   /// created from outside with
-  /// [`UnsupportedOperationException`](crate::kernel::actor::error::UnsupportedOperationException).
+  /// [`UnsupportedOperationError`](crate::kernel::actor::error::UnsupportedOperationError).
   /// The system ends once the guardian has stopped, whether it stopped
   /// itself, failed (the root guardian stops it on any failure), or was
   /// stopped by [`terminate`](Self::terminate). The
@@ -129,7 +129,7 @@ impl ActorSystem {
   ) -> Result<ActorRef, ActorCreationError> {
     match name.into_option() {
       | Some(name) => Executor::lend(&self.executor, |executor| executor.try_spawn_system_actor(props, name)),
-      | None => Err(InvalidActorNameException::null_name().into()),
+      | None => Err(InvalidActorNameError::null_name().into()),
     }
   }
 }

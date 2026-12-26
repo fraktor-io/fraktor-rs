@@ -48,7 +48,7 @@ mod tests;
 ///   [`cause`](Self::cause), and [`original_cause`](Self::original_cause).
 /// - `ActorKilledException` and `DeathPactException` are causes of kind
 ///   [`FailureKind::Killed`] and [`FailureKind::DeathPact`] whose value is the
-///   port's [`ActorKilledException`](crate::kernel::actor::error::ActorKilledException)
+///   port's [`ActorKilledError`](crate::kernel::actor::error::ActorKilledError)
 ///   and [`DeathPactException`](super::DeathPactException).
 ///
 /// A clone shares the value, as Pekko passes one `Throwable` along an

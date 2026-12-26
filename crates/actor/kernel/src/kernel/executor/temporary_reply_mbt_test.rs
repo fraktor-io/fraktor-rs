@@ -31,7 +31,7 @@ use spin::Mutex;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::dead_letter::DeadLetter;
-use crate::kernel::actor::error::ActorKilledException;
+use crate::kernel::actor::error::ActorKilledError;
 use crate::kernel::actor::error::IllegalStateException;
 use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::actor::Actor;
@@ -163,7 +163,7 @@ fn shared_of(system: &ActorSystem) -> Result<Arc<SharedTables>> {
 }
 
 fn is_stopped(cause: &(dyn error::Error + Send + Sync + 'static)) -> bool {
-  cause.downcast_ref::<ActorKilledException>().is_some_and(|stopped| stopped.message() == "Stopped")
+  cause.downcast_ref::<ActorKilledError>().is_some_and(|stopped| stopped.message() == "Stopped")
 }
 
 fn is_reply_failure(cause: &(dyn error::Error + Send + Sync + 'static)) -> bool {

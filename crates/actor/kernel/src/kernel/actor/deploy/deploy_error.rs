@@ -19,7 +19,7 @@
 use alloc::string::String;
 use core::fmt;
 
-use crate::kernel::actor::error::InvalidActorNameException;
+use crate::kernel::actor::error::InvalidActorNameError;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::collections::wildcard_index::WildcardIndexError;
 
@@ -33,7 +33,7 @@ pub enum DeployError {
   /// A path element failed validation, or was empty.
   ///
   /// Mirrors the `InvalidActorNameException` of `Deployer.deploy`.
-  InvalidName(InvalidActorNameException),
+  InvalidName(InvalidActorNameError),
   /// The wildcard index refused the pattern.
   ///
   /// Mirrors the `IllegalArgumentException` the original's index

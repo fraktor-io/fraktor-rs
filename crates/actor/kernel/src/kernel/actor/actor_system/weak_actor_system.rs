@@ -54,7 +54,7 @@ use fraktor_actor_port::supervision::RunOutcome;
 use fraktor_actor_port::Clock;
 
 use crate::kernel::actor::actor_path::ActorPath;
-use crate::kernel::actor::error::InvalidActorNameException;
+use crate::kernel::actor::error::InvalidActorNameError;
 use crate::kernel::event::{EventStream, EventStreamBusWeak};
 #[cfg(feature = "test-support")]
 use crate::kernel::sync;
@@ -182,7 +182,7 @@ impl WeakActorSystem {
   /// named request goes through the same registry as
   /// [`ActorSystem::actor_of`](crate::kernel::actor::actor_system::ActorSystem) and a
   /// name a live child uses is refused with
-  /// [`InvalidActorNameException`](crate::kernel::actor::error::InvalidActorNameException).
+  /// [`InvalidActorNameError`](crate::kernel::actor::error::InvalidActorNameError).
   ///
   /// For an actor parent, `strategy` follows the precedence documented on
   /// [`ActorContext::actor_of_with_strategy`](crate::kernel::actor::ActorContext::actor_of_with_strategy).
@@ -261,7 +261,7 @@ impl WeakActorSystem {
   ) -> Result<ActorRef, ActorCreationError> {
     match name.into_option() {
       | Some(name) => Executor::lend(&self.upgrade(), |executor| executor.try_spawn_system_actor(props, name)),
-      | None => Err(InvalidActorNameException::null_name().into()),
+      | None => Err(InvalidActorNameError::null_name().into()),
     }
   }
 

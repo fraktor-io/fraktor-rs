@@ -1,8 +1,8 @@
 {
   "name": "ActorSystemName",
   "rust": {
-    "file": "crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs",
-    "type": "fraktor_actor_kernel::kernel::actor::actor_system::InvalidActorSystemNameException"
+    "file": "crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_error.rs",
+    "type": "fraktor_actor_kernel::kernel::actor::actor_system::InvalidActorSystemNameError"
   },
   "constraint": "Non-empty ASCII string starting with [a-zA-Z0-9] followed by zero or more characters in [a-zA-Z0-9-_] (matching Pekko ActorSystemImpl name validation).",
   "lean_predicate": {

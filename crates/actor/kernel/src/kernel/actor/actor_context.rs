@@ -621,7 +621,7 @@ impl<'a> ActorContext<'a> {
   /// strategy that this actor reports through
   /// `Actor::supervisor_strategy`. A name that a live child of this actor
   /// already uses is refused with
-  /// [`InvalidActorNameException`](crate::kernel::actor::error::InvalidActorNameException), and a name is
+  /// [`InvalidActorNameError`](crate::kernel::actor::error::InvalidActorNameError), and a name is
   /// reusable once the child that held it has stopped and this actor has
   /// learned of it. Once the name checks pass, the recipe's dispatcher and
   /// mailbox are verified against the system configuration; a refusal leaves
