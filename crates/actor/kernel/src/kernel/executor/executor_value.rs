@@ -4877,7 +4877,17 @@ impl SharedTables {
 
   fn cleanup_tables_and_boundary(&self, route_undelivered: bool) {
     self.routes_closed.store(true, Ordering::SeqCst);
-    self.end_reply_deadlines_at_termination();
+    execution_host::settle_unwind(
+      || self.end_reply_deadlines_at_termination(),
+      || execution_host::ignore_unwind(|| self.close_tables_and_boundary(route_undelivered)),
+    );
+    self.close_tables_and_boundary(route_undelivered);
+  }
+
+  /// Closes what the routes led to. Once the tree is drained nothing finds its
+  /// actors again, so what still has to close is guarded before the first step
+  /// that drops what the user gave (#101).
+  fn close_tables_and_boundary(&self, route_undelivered: bool) {
     let (nc_watching, orphaned, teams) = self.inner.with(|s| {
       let nc_watching = mem::take(&mut s.non_cell_watching);
       let orphaned = mem::take(&mut s.orphaned_stopping);
@@ -4886,9 +4896,12 @@ impl SharedTables {
       (nc_watching, orphaned, teams)
     });
     let (actors, fn_refs, deferred) = self.drain_tree_for_stop_all(orphaned);
+    let mut open_teams = RestOnUnwind::new(&teams, |(team, ..)| drop(team.end()));
+    let open_mailboxes = RestOnUnwind::mailboxes(&actors);
     let (fn_watching, dropped_watchers) = self.close_function_refs_for_stop_all(&fn_refs);
-    let held = Self::close_actor_mailboxes_for_stop_all(&actors);
-    let shared: Vec<_> = teams.iter().map(|(team, ..)| team.end()).collect();
+    let held = Self::close_actor_mailboxes_for_stop_all(open_mailboxes);
+    let shared: Vec<_> = open_teams.rest.by_ref().map(|(team, ..)| team.end()).collect();
+    drop(open_teams);
     let (undelivered, tasks) = self.close_queued_tasks();
     drop(fn_refs);
     drop(dropped_watchers);
@@ -4934,7 +4947,8 @@ impl SharedTables {
       if let Some(hub) = current.children_hub() {
         let (children, refs, drops) = hub.clear_on_terminate();
         stack.extend(children);
-        fn_refs.extend(refs);
+        // The dead letters stay open: they take what the rest of the end drops.
+        fn_refs.extend(refs.into_iter().filter(|reference| reference != self.dead_letters.as_ref()));
         deferred.push(drops);
       }
     }
@@ -4944,10 +4958,9 @@ impl SharedTables {
   fn close_function_refs_for_stop_all(&self, fn_refs: &[ActorRef]) -> ClosedFunctionWatches {
     let mut fn_watching = Vec::new();
     let mut dropped_watchers = Vec::new();
-    for reference in fn_refs.iter().filter(|reference| *reference != self.dead_letters.as_ref()) {
-      if let Some(boundary) = reference.boundary() {
-        boundary.close();
-      }
+    let mut open = RestOnUnwind::new(fn_refs, Self::close_function_ref_for_stop_all);
+    for reference in open.rest.by_ref() {
+      Self::close_function_ref_for_stop_all(reference);
       if let Some(fn_state) = reference.function_ref_state() {
         if let Some((watching, outside_watching, watched_by)) = fn_state.take_on_stop() {
           for watchee in outside_watching.into_iter().chain(watching) {
@@ -4960,15 +4973,14 @@ impl SharedTables {
     (fn_watching, dropped_watchers)
   }
 
-  /// Closes the mailboxes of `actors`, each of them even when the close of one
-  /// unwinds: an open mailbox keeps the system through its executor link (#101).
-  fn close_actor_mailboxes_for_stop_all(actors: &[ActorRef]) -> Vec<CloseDrain<ActorCell>> {
-    let mut held = Vec::with_capacity(actors.len());
-    let mut rest = CloseRestOnUnwind(actors.iter());
-    for actor in rest.0.by_ref() {
-      held.extend(Self::close_actor_mailbox_for_stop_all(actor));
+  fn close_function_ref_for_stop_all(reference: &ActorRef) {
+    if let Some(boundary) = reference.boundary() {
+      boundary.close();
     }
-    held
+  }
+
+  fn close_actor_mailboxes_for_stop_all(mut open: RestOnUnwind<'_, ActorRef>) -> Vec<CloseDrain<ActorCell>> {
+    open.rest.by_ref().filter_map(Self::close_actor_mailbox_for_stop_all).collect()
   }
 
   fn close_actor_mailbox_for_stop_all(actor: &ActorRef) -> Option<CloseDrain<ActorCell>> {
@@ -6694,14 +6706,30 @@ impl Drop for ForceReleaseOnDrop<'_> {
   }
 }
 
-/// Closes the mailboxes that a stop of all actors has left when the close of
-/// one unwinds. On a normal end none is left.
-struct CloseRestOnUnwind<'a>(slice::Iter<'a, ActorRef>);
+/// Finishes the items that a stop of all actors has left when one step
+/// unwinds: an open mailbox keeps the system through its executor link (#101).
+/// On a normal end none is left.
+struct RestOnUnwind<'a, T> {
+  rest: slice::Iter<'a, T>,
+  finish: fn(&T),
+}
 
-impl Drop for CloseRestOnUnwind<'_> {
+impl<'a, T> RestOnUnwind<'a, T> {
+  fn new(items: &'a [T], finish: fn(&T)) -> Self {
+    Self { rest: items.iter(), finish }
+  }
+}
+
+impl<'a> RestOnUnwind<'a, ActorRef> {
+  fn mailboxes(actors: &'a [ActorRef]) -> Self {
+    Self::new(actors, |actor| drop(SharedTables::close_actor_mailbox_for_stop_all(actor)))
+  }
+}
+
+impl<T> Drop for RestOnUnwind<'_, T> {
   fn drop(&mut self) {
-    for actor in self.0.by_ref() {
-      execution_host::ignore_unwind(|| drop(SharedTables::close_actor_mailbox_for_stop_all(actor)));
+    for item in self.rest.by_ref() {
+      execution_host::ignore_unwind(|| (self.finish)(item));
     }
   }
 }

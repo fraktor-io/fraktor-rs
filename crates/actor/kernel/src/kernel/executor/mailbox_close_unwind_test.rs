@@ -26,9 +26,10 @@ use core::time::Duration;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::string::String;
 
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 
-use super::SharedTables;
+use super::pooled_ticket_test::{pooled_executor_with_clock, HeldPool};
+use super::{Executor, Props, RestOnUnwind, SharedTables};
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::scheduler::WeakScheduler;
@@ -42,8 +43,10 @@ use crate::kernel::dispatch::{MessageDispatcherInterceptor, RunLimits, Throughpu
 use crate::kernel::executor::ActorCell;
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::{Arc, SpinLockFactory, Weak};
+use crate::kernel::tests::ChannelBoundary;
 
 const DRAIN_FAILURE: &str = "the queue fails to drain";
+const CAPTURE_FAILURE: &str = "the capture fails to drop";
 const UNREGISTER_FAILURE: &str = "the interceptor fails to unregister";
 
 /// An executor that runs nothing.
@@ -200,7 +203,81 @@ fn a_panicking_queue_does_not_keep_the_system_in_a_closed_mailbox() {
 fn the_end_of_the_system_closes_the_mailboxes_after_one_that_panics() {
   let mailboxes: Vec<_> = (0..3).map(|_| Arc::new(mailbox_of(Arc::new(PanickingDrain), Weak::new()))).collect();
   let actors: Vec<_> = (1..).zip(&mailboxes).map(|(id, mailbox)| actor_of(id, mailbox)).collect();
-  let failure = panic_of(|| drop(SharedTables::close_actor_mailboxes_for_stop_all(&actors)));
+  let failure = panic_of(|| drop(SharedTables::close_actor_mailboxes_for_stop_all(RestOnUnwind::mailboxes(&actors))));
   assert_eq!(failure, DRAIN_FAILURE);
   assert!(mailboxes.iter().all(|mailbox| mailbox.is_closed()), "each mailbox closes, or it keeps its link");
+}
+
+/// What a function of the user captures, whose drop panics.
+struct PanickingCapture;
+
+impl Drop for PanickingCapture {
+  fn drop(&mut self) {
+    panic!("{CAPTURE_FAILURE}");
+  }
+}
+
+struct StoppedClock;
+
+impl Clock for StoppedClock {
+  fn monotonic(&self) -> Duration {
+    Duration::from_secs(10)
+  }
+}
+
+/// A system on a pool with actors whose mailboxes are linked to its executor.
+struct RunningSystem {
+  pool: HeldPool,
+  executor: Arc<Executor>,
+  actors: Vec<ActorRef>,
+}
+
+impl RunningSystem {
+  fn new(name: &str) -> Self {
+    let pool = HeldPool::default();
+    let boundary = Arc::new(ChannelBoundary::new());
+    let executor =
+      pooled_executor_with_clock(name, &boundary, &pool, Arc::new(SpinLockFactory), Arc::new(StoppedClock));
+    let actors = (0..3).map(|_| executor.try_spawn_user(Props::empty(), None).expect("an actor")).collect();
+    while pool.run_next() {}
+    Self { pool, executor, actors }
+  }
+
+  /// Forces the end, which panics with the user's code, and looks at what the
+  /// actors, whose references are retained, still hold.
+  fn assert_is_released(self) {
+    let Self { pool, executor, actors } = self;
+    assert_eq!(panic_of(|| executor.force_release()), CAPTURE_FAILURE);
+    assert!(actors.iter().all(ActorRef::mailbox_is_closed), "each mailbox closes, or it keeps its link");
+    let tables = executor.self_shared();
+    drop(executor);
+    pool.tasks.lock().unwrap().clear();
+    assert!(tables.upgrade().is_none(), "a retained actor must not hold the ended system");
+  }
+}
+
+#[test]
+fn a_panicking_function_reference_does_not_keep_the_mailboxes_open_at_a_forced_end() {
+  let system = RunningSystem::new("FunctionCloseUnwind");
+  let (capture, released) = (PanickingCapture, Arc::new(()));
+  let (retained, still_retained) = (Arc::clone(&released), Arc::downgrade(&released));
+  drop(released);
+  let parent = &system.actors[0];
+  let _panicking = system.executor.add_function_ref(parent, move |_, _| {
+    let _capture = &capture;
+  });
+  let _quiet = system.executor.add_function_ref(parent, move |_, _| {
+    let _retained = &retained;
+  });
+  system.assert_is_released();
+  assert!(still_retained.upgrade().is_none(), "the function reference after the one that panics closes too");
+}
+
+#[test]
+fn a_panicking_reply_deadline_does_not_keep_the_mailboxes_open_at_a_forced_end() {
+  let system = RunningSystem::new("DeadlineUnwind");
+  let capture = PanickingCapture;
+  let armed = system.executor.arm_scatter_gather_timeout(Duration::from_secs(5), Box::new(move || drop(capture)));
+  assert!(armed.is_ok(), "the deadline is armed");
+  system.assert_is_released();
 }
