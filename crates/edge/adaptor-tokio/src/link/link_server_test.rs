@@ -15,13 +15,20 @@ use fraktor_edge_port::{
   frame::{EdgeFrame, EdgeFrameKind},
   EdgeCodecPort, EdgeLinkError, EdgeLinkPort,
 };
+use rcgen::generate_simple_self_signed;
+use rustls::{
+  crypto::ring,
+  pki_types::{PrivateKeyDer, ServerName},
+  ClientConfig, RootCertStore, ServerConfig,
+};
 use tokio::{
   io::{AsyncReadExt, AsyncWriteExt},
   net::{TcpListener, TcpSocket, TcpStream},
   sync::Semaphore,
   task::{yield_now, JoinHandle},
-  time::{advance, pause, resume, Instant},
+  time::{advance, pause, resume, timeout, Instant},
 };
+use tokio_rustls::{TlsAcceptor, TlsConnector};
 
 use super::{
   super::probe_test::Probe, connect_timeout, greet_with_tls, send, Greeted, LinkEvent, LinkServer, OutboundQueue,
@@ -203,6 +210,56 @@ async fn a_new_connection_ends_the_last_writes_of_the_old_one() {
   assert_eq!(session.open(link), []);
   connection.await.expect("the old connection ends although its device does not read");
   assert!(session.is_connected());
+  probe.stop().await;
+}
+
+/// The close notification does not fit the socket buffers, because the device does not read.
+#[tokio::test]
+async fn a_tls_connection_that_cannot_say_goodbye_is_reset_after_the_connect_timeout() {
+  let mut probe = Probe::start("tls-goodbye");
+  #[expect(deprecated, reason = "ring crypto provider avoids CMake/aws-lc-sys builds in test fixtures")]
+  let provider = Arc::new(ring::default_provider());
+  let identity = generate_simple_self_signed(["localhost".to_owned()]).expect("certificate");
+  let certificate = identity.cert.der().clone();
+  let key = PrivateKeyDer::try_from(identity.key_pair.serialize_der()).expect("key");
+  let gateway_config = ServerConfig::builder_with_provider(Arc::clone(&provider))
+    .with_safe_default_protocol_versions()
+    .expect("versions")
+    .with_no_client_auth()
+    .with_single_cert(vec![certificate.clone()], key)
+    .expect("gateway config");
+  let mut roots = RootCertStore::empty();
+  roots.add(certificate).expect("root");
+  let device_config = ClientConfig::builder_with_provider(provider)
+    .with_safe_default_protocol_versions()
+    .expect("versions")
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+  let (device, gateway) = connected().await;
+  let device = async {
+    let name = ServerName::try_from("localhost").expect("name");
+    let mut device = TlsConnector::from(Arc::new(device_config)).connect(name, device).await.expect("connect");
+    device.write_all(&encoded(&handshake())).await.expect("write");
+    device.flush().await.expect("flush");
+    device
+  };
+  let acceptor = TlsAcceptor::from(Arc::new(gateway_config));
+  let greeted = greet_with_tls(gateway, Some(acceptor), LARGE, Arc::new(Semaphore::new(1)), None);
+  let (_device, greeted) = tokio::join!(device, greeted);
+  let serving = greeted.expect("a greeting").serve(LARGE, Arc::new(probe.waker()), probe.system_end());
+  let connection = tokio::spawn(serving);
+  let mut link = opened(&mut probe).await;
+  fill(&mut link);
+  // The task runs only while this one waits. It writes until the buffers of the sockets are full.
+  for _ in 0..1000 {
+    yield_now().await;
+  }
+  link.close();
+  yield_now().await;
+  assert!(!connection.is_finished(), "the device has not read the queue");
+
+  pause();
+  timeout(connect_timeout(LARGE) * 2, connection).await.expect("the wait is bounded").expect("the connection ends");
   probe.stop().await;
 }
 
