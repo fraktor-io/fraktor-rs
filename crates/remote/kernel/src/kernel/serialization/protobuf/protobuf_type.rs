@@ -85,9 +85,13 @@ impl ProtobufType {
     (self.has)(message)
   }
 
-  /// Names the type and its parents for bindings and manifests.
+  /// Names the type for bindings and manifests.
   pub(super) fn register_in(&self, types: &mut SerializableTypes) {
     (self.register)(types, &self.name);
+  }
+
+  /// Declares the parents of the type. A parent that no one has named by now is an abstract type.
+  pub(super) fn declare_parents_in(&self, types: &mut SerializableTypes) {
     for parent in &self.parents {
       if types.by_name(parent).is_none() {
         types.register_abstract(parent);

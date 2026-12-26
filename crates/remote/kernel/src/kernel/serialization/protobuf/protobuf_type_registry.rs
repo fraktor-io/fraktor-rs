@@ -34,6 +34,9 @@ use super::protobuf_type::ProtobufType;
 /// gives the registry to the setup of its actor system. A type that is registered can be written. It
 /// can be read only when it is allowed: by `serialization-bindings`, or by
 /// `pekko.serialization.protobuf.allowed-classes`, with its own name or with that of a direct parent.
+/// The kernel reads no configuration file: `ProtobufTypeRegistryConfigExt::from_config` in the
+/// `fraktor-remote` crate starts a registry with the configured list, and
+/// [`with_allowed_classes`](Self::with_allowed_classes) sets the list in the program.
 ///
 /// ```
 /// use core::str::Utf8Error;
@@ -131,6 +134,10 @@ impl ProtobufTypeRegistry {
     let bound = Self::BOUND_CLASSES.map(|name| types.register_abstract(name));
     for registered in &self.types {
       registered.register_in(types);
+    }
+    // A parent may be a message type that is registered after its subclass.
+    for registered in &self.types {
+      registered.declare_parents_in(types);
     }
     bound.into()
   }
