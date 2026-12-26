@@ -29,7 +29,7 @@
 // one recovery permit (`max_concurrent_recoveries = 1`), `snapshot_every = 2`, `keep_n_snapshots = 1`.
 module persistence_typed_four_phase_contract {
   type Action =
-    | Init({ optionalSnap: bool, backoff: bool, seeded: int, deleteEvents: bool })
+    | Init({ optionalSnap: bool, backoff: bool, seeded: int, deleteEvents: bool, teardownFails: bool, firstBehavior: str })
     | Start({ id: int })
     | SnapLoadOk({ id: int })
     | SnapLoadFail({ id: int })
@@ -69,6 +69,14 @@ module persistence_typed_four_phase_contract {
   // The length of the state that the snapshot predicate saw last.
   var predicateLen: List[int]
   var signals: List[str]
+  // Whether the handlers of `PreRestart` and `PostStop` fail.
+  var teardownFails: bool
+  // What a completed recovery ends in: a behavior that is "Alive", "Stopped" or "Failed".
+  var firstBehavior: str
+  // Whether the current incarnation has completed its recovery.
+  var reachedRunning: List[bool]
+  // The teardown signal whose handler failed last in the current incarnation, and what became of its error.
+  var teardown: List[str]
 
   pure def setAt(xs: List[a], i: int, v: a): List[a] = xs.replaceAt(i, v)
   pure def other(id: int): int = if (id == 0) 1 else 0
@@ -77,14 +85,24 @@ module persistence_typed_four_phase_contract {
     p == "WaitPermit" or p == "LoadSnap" or p == "Replay" or p == "Persisting" or p == "StoringSnap"
       or p == "HeldSnap" or p == "BackingOff"
 
+  // The handler of a teardown signal fails. During recovery the error is caught and logged
+  // (`RequestingRecoveryPermit.scala:69-75`, `ReplayingSnapshot.scala:88-102`, `ReplayingEvents.scala:122-129`).
+  // Once `Running` has begun it leaves the behavior (`Running.scala:287-294`). A backoff restart sends
+  // `PreRestart`, a stop `PostStop`.
+  pure def failedTeardown(fails: bool, nextPhase: str, running: bool): str =
+    if (not(fails)) "None"
+    else if (nextPhase == "BackingOff") { if (running) "PreRestartPropagated" else "PreRestartCaught" }
+    else if (nextPhase == "Stopped") { if (running) "PostStopPropagated" else "PostStopCaught" }
+    else "None"
+
   pure def grantIfWaiting(phases: List[str], freedId: int): { phases: List[str], holder: int } = {
     val peer = other(freedId)
     if (phases[peer] == "WaitPermit") { phases: setAt(phases, peer, "LoadSnap"), holder: peer }
     else { phases: phases, holder: -1 }
   }
 
-  action initWith(opt: bool, bo: bool, seedCount: int, delEv: bool): bool = all {
-    lastAction' = Init({ optionalSnap: opt, backoff: bo, seeded: seedCount, deleteEvents: delEv }),
+  action initTeardown(opt: bool, bo: bool, seedCount: int, delEv: bool, fails: bool, first: str): bool = all {
+    lastAction' = Init({ optionalSnap: opt, backoff: bo, seeded: seedCount, deleteEvents: delEv, teardownFails: fails, firstBehavior: first }),
     optionalSnap' = opt,
     backoff' = bo,
     seeded' = seedCount,
@@ -98,17 +116,23 @@ module persistence_typed_four_phase_contract {
     postRecSnap' = [false, false],
     loadedSnap' = [0, 0], deletedSnapsTo' = [0, 0], signalLen' = [0, 0], predicateLen' = [0, 0],
     signals' = [],
+    teardownFails' = fails, firstBehavior' = first, reachedRunning' = [false, false], teardown' = ["None", "None"],
   }
+
+  action initWith(opt: bool, bo: bool, seedCount: int, delEv: bool): bool =
+    initTeardown(opt, bo, seedCount, delEv, false, "Alive")
 
   action init = {
     nondet opt = oneOf(Set(false, true))
     nondet bo = oneOf(Set(false, true))
     nondet seedCount = oneOf(Set(0, 2))
     nondet delEv = oneOf(Set(false, true))
+    nondet fails = oneOf(Set(false, true))
+    nondet first = oneOf(Set("Alive", "Stopped", "Failed"))
     // `snapshot-is-optional=true` cannot be combined with `delete-events-on-snapshot=true`.
     all {
       not(opt and delEv),
-      initWith(opt, bo, seedCount, delEv),
+      initTeardown(opt, bo, seedCount, delEv, fails, first),
     }
   }
 
@@ -122,6 +146,7 @@ module persistence_typed_four_phase_contract {
     stateLen' = stateLen, snapSeq' = snapSeq, deletedEventsTo' = deletedEventsTo,
     stashedCount' = stashedCount, postRecSnap' = postRecSnap,
     loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, predicateLen' = predicateLen, signals' = signals,
+    teardownFails' = teardownFails, firstBehavior' = firstBehavior, reachedRunning' = reachedRunning, teardown' = teardown,
   }
 
   action snapLoadOk(id: int): bool = all {
@@ -135,6 +160,7 @@ module persistence_typed_four_phase_contract {
     stashedCount' = stashedCount, postRecSnap' = postRecSnap,
     loadedSnap' = setAt(loadedSnap, id, snapSeq[id]),
     deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, predicateLen' = predicateLen, signals' = signals,
+    teardownFails' = teardownFails, firstBehavior' = firstBehavior, reachedRunning' = reachedRunning, teardown' = teardown,
   }
 
   action snapLoadFail(id: int): bool = {
@@ -154,6 +180,8 @@ module persistence_typed_four_phase_contract {
       loadedSnap' = if (optionalSnap) setAt(loadedSnap, id, 0) else loadedSnap,
       deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, predicateLen' = predicateLen,
       signals' = if (optionalSnap) signals else signals.append("RecoveryFailed"),
+      teardownFails' = teardownFails, firstBehavior' = firstBehavior, reachedRunning' = reachedRunning,
+      teardown' = setAt(teardown, id, failedTeardown(teardownFails, nextPhase, false)),
     }
   }
 
@@ -163,7 +191,8 @@ module persistence_typed_four_phase_contract {
     // Only the events after the loaded snapshot are replayed (`ReplayingEvents.scala:324-329`).
     val replayed = newLen - loadedSnap[id]
     val triggerPostSnap = replayed >= SNAP_EVERY
-    val myPhase = if (triggerPostSnap) "StoringSnap" else "Running"
+    // The first behavior takes over after the snapshot. One that has ended stops the actor.
+    val myPhase = if (triggerPostSnap) "StoringSnap" else if (firstBehavior == "Alive") "Running" else "Stopped"
     val released = grantIfWaiting(setAt(phase, id, myPhase), id)
     all {
       ENTITIES.contains(id),
@@ -179,6 +208,8 @@ module persistence_typed_four_phase_contract {
       postRecSnap' = setAt(postRecSnap, id, triggerPostSnap),
       loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, predicateLen' = predicateLen,
       signals' = signals.append("RecoveryCompleted"),
+      teardownFails' = teardownFails, firstBehavior' = firstBehavior, reachedRunning' = setAt(reachedRunning, id, true),
+      teardown' = setAt(teardown, id, failedTeardown(teardownFails, myPhase, true)),
     }
   }
 
@@ -197,6 +228,8 @@ module persistence_typed_four_phase_contract {
       postRecSnap' = postRecSnap,
       loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, predicateLen' = predicateLen,
       signals' = signals.append("RecoveryFailed"),
+      teardownFails' = teardownFails, firstBehavior' = firstBehavior, reachedRunning' = reachedRunning,
+      teardown' = setAt(teardown, id, failedTeardown(teardownFails, nextPhase, false)),
     }
   }
 
@@ -214,6 +247,8 @@ module persistence_typed_four_phase_contract {
       postRecSnap' = postRecSnap,
       loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, predicateLen' = predicateLen,
       signals' = signals.append("TerminatedDeathPact"),
+      teardownFails' = teardownFails, firstBehavior' = firstBehavior, reachedRunning' = reachedRunning,
+      teardown' = setAt(teardown, id, failedTeardown(teardownFails, "Stopped", false)),
     }
   }
 
@@ -243,6 +278,7 @@ module persistence_typed_four_phase_contract {
     loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen,
     predicateLen' = if (asksPredicate(id, kind)) setAt(predicateLen, id, predicateSees(id, kind)) else predicateLen,
     signals' = signals,
+    teardownFails' = teardownFails, firstBehavior' = firstBehavior, reachedRunning' = reachedRunning, teardown' = teardown,
   }
 
   // Until the write succeeds, a signal handler sees the state before it (`Running.scala:731-734,878-889`).
@@ -258,6 +294,7 @@ module persistence_typed_four_phase_contract {
     postRecSnap' = postRecSnap,
     loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = setAt(signalLen, id, stateLen[id]), predicateLen' = predicateLen,
     signals' = signals,
+    teardownFails' = teardownFails, firstBehavior' = firstBehavior, reachedRunning' = reachedRunning, teardown' = teardown,
   }
 
   action writeOk(id: int): bool = {
@@ -277,6 +314,7 @@ module persistence_typed_four_phase_contract {
       postRecSnap' = setAt(postRecSnap, id, false),
       loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, predicateLen' = predicateLen,
       signals' = signals,
+      teardownFails' = teardownFails, firstBehavior' = firstBehavior, reachedRunning' = reachedRunning, teardown' = teardown,
     }
   }
 
@@ -294,6 +332,8 @@ module persistence_typed_four_phase_contract {
       postRecSnap' = postRecSnap,
       loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, predicateLen' = predicateLen,
       signals' = signals.append("JournalPersistFailed"),
+      teardownFails' = teardownFails, firstBehavior' = firstBehavior, reachedRunning' = reachedRunning,
+      teardown' = setAt(teardown, id, failedTeardown(teardownFails, nextPhase, true)),
     }
   }
 
@@ -309,6 +349,8 @@ module persistence_typed_four_phase_contract {
     postRecSnap' = postRecSnap,
     loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, predicateLen' = predicateLen,
     signals' = signals.append("JournalPersistRejected"),
+    teardownFails' = teardownFails, firstBehavior' = firstBehavior, reachedRunning' = reachedRunning,
+    teardown' = setAt(teardown, id, failedTeardown(teardownFails, "Stopped", true)),
   }
 
   // The end of the range that retention deletes after a snapshot at `seq`. The snapshot after a
@@ -332,12 +374,13 @@ module persistence_typed_four_phase_contract {
     val seq = stateLen[id]
     val isPost = postRecSnap[id]
     val delUpper = if (deleteEvents) keptFrom(isPost, seq) else 0
+    val nextPhase = if (isPost and firstBehavior != "Alive") "Stopped" else "Running"
     all {
       ENTITIES.contains(id),
       phase[id] == "StoringSnap",
       lastAction' = SnapSaveOk({ id: id }),
       optionalSnap' = optionalSnap, backoff' = backoff, seeded' = seeded, deleteEvents' = deleteEvents,
-      phase' = setAt(phase, id, "Running"),
+      phase' = setAt(phase, id, nextPhase),
       permitHolder' = permitHolder,
       stateLen' = stateLen,
       snapSeq' = setAt(snapSeq, id, seq),
@@ -348,6 +391,8 @@ module persistence_typed_four_phase_contract {
       deletedSnapsTo' = setAt(deletedSnapsTo, id, snapshotsDeletedTo(deletedSnapsTo[id], deleteEvents, keptFrom(isPost, seq))),
       signalLen' = signalLen, predicateLen' = predicateLen,
       signals' = afterSnapshotSaved(signals, deleteEvents, keptFrom(isPost, seq)),
+      teardownFails' = teardownFails, firstBehavior' = firstBehavior, reachedRunning' = reachedRunning,
+      teardown' = setAt(teardown, id, failedTeardown(teardownFails, nextPhase, true)),
     }
   }
 
@@ -374,6 +419,7 @@ module persistence_typed_four_phase_contract {
       deletedSnapsTo' = setAt(deletedSnapsTo, id, snapshotsDeletedTo(deletedSnapsTo[id], deleteEvents, keptFrom(isPost, seq))),
       signalLen' = signalLen, predicateLen' = predicateLen,
       signals' = afterSnapshotSaved(signals, deleteEvents, keptFrom(isPost, seq)),
+      teardownFails' = teardownFails, firstBehavior' = firstBehavior, reachedRunning' = reachedRunning, teardown' = teardown,
     }
   }
 
@@ -387,6 +433,8 @@ module persistence_typed_four_phase_contract {
     stateLen' = stateLen, snapSeq' = snapSeq, deletedEventsTo' = deletedEventsTo,
     stashedCount' = stashedCount, postRecSnap' = postRecSnap,
     loadedSnap' = loadedSnap, deletedSnapsTo' = deletedSnapsTo, signalLen' = signalLen, predicateLen' = predicateLen, signals' = signals,
+    teardownFails' = teardownFails, firstBehavior' = firstBehavior,
+    reachedRunning' = setAt(reachedRunning, id, false), teardown' = setAt(teardown, id, "None"),
   }
 
   action step = {
@@ -459,6 +507,17 @@ module persistence_typed_four_phase_contract {
     lastAction == SendCmd({ id: id, kind: "AddBatch" }) implies predicateLen[id] == stateLen[id],
   })
 
+  // The error of a failing teardown handler is caught exactly until the recovery is complete, also
+  // when the first behavior has already ended.
+  val teardownErrorFollowsRecovery = ENTITIES.forall(id => and {
+    Set("PreRestartCaught", "PostStopCaught").contains(teardown[id]) implies not(reachedRunning[id]),
+    Set("PreRestartPropagated", "PostStopPropagated").contains(teardown[id]) implies reachedRunning[id],
+  })
+
+  // Every teardown runs the failing handler.
+  val teardownHandlerRuns = ENTITIES.forall(id =>
+    teardownFails and Set("Stopped", "BackingOff").contains(phase[id]) implies teardown[id] != "None")
+
   val invariant = all {
     permitBound,
     permitHolderMatches,
@@ -472,6 +531,8 @@ module persistence_typed_four_phase_contract {
     failedSignalHolds,
     signalSeesCommitted,
     predicateSeesItsState,
+    teardownErrorFollowsRecovery,
+    teardownHandlerRuns,
   }
 
   // --- Named traces for `quint test` and `quint-connect` MBT ---
@@ -558,4 +619,37 @@ module persistence_typed_four_phase_contract {
     .then(snapLoadOk(1))
     .then(recoveryTerminated(1)).expect(invariant and phase == ["Stopped", "Stopped"] and permitHolder == -1
       and signals == ["RecoveryFailed", "TerminatedDeathPact"])
+
+  run recoveryTeardownErrorIsCaughtTest = initTeardown(false, true, 0, false, true, "Alive")
+    .then(startEntity(0)).then(startEntity(1))
+    .then(snapLoadFail(0)).expect(phase == ["BackingOff", "LoadSnap"] and teardown[0] == "PreRestartCaught")
+    .then(snapLoadOk(1))
+    .then(recoveryTerminated(1)).expect(phase[1] == "Stopped" and teardown[1] == "PostStopCaught")
+    .then(backoffElapsed(0)).then(snapLoadOk(0)).expect(teardown[0] == "None")
+    .then(recoveryTimeout(0)).expect(invariant and phase[0] == "BackingOff" and teardown[0] == "PreRestartCaught")
+
+  run recoveryStopTeardownErrorIsCaughtTest = initTeardown(false, false, 0, false, true, "Alive")
+    .then(startEntity(0)).then(startEntity(1))
+    .then(snapLoadFail(0)).then(snapLoadOk(1)).then(recoveryTimeout(1))
+    .expect(invariant and phase == ["Stopped", "Stopped"] and teardown == ["PostStopCaught", "PostStopCaught"])
+
+  run runningTeardownErrorPropagatesTest = initTeardown(false, true, 0, false, true, "Alive")
+    .then(startEntity(0)).then(snapLoadOk(0)).then(replayOk(0))
+    .then(sendCmd(0, "Add")).then(writeFail(0))
+    .expect(phase[0] == "BackingOff" and teardown[0] == "PreRestartPropagated")
+    .then(backoffElapsed(0)).then(snapLoadOk(0)).then(replayOk(0))
+    .then(sendCmd(0, "Add")).then(writeReject(0))
+    .expect(invariant and phase[0] == "Stopped" and teardown[0] == "PostStopPropagated")
+
+  run firstStoppedTeardownErrorPropagatesTest = initTeardown(false, false, 2, false, true, "Stopped")
+    .then(startEntity(1)).then(startEntity(0)).then(snapLoadOk(1))
+    .then(replayOk(1)).expect(phase == ["LoadSnap", "Stopped"] and teardown[1] == "PostStopPropagated")
+    .then(snapLoadOk(0)).then(replayOk(0)).expect(phase[0] == "StoringSnap" and teardown[0] == "None")
+    .then(snapSaveOk(0)).expect(invariant and phase[0] == "Stopped" and teardown[0] == "PostStopPropagated")
+
+  run firstFailedTeardownErrorPropagatesTest = initTeardown(false, true, 2, false, true, "Failed")
+    .then(startEntity(1)).then(startEntity(0)).then(snapLoadOk(1))
+    .then(replayOk(1)).expect(phase == ["LoadSnap", "Stopped"] and teardown[1] == "PostStopPropagated")
+    .then(snapLoadOk(0)).then(replayOk(0)).then(snapSaveOk(0))
+    .expect(invariant and phase[0] == "Stopped" and teardown[0] == "PostStopPropagated")
 }

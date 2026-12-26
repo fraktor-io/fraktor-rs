@@ -19,6 +19,7 @@
 //! `/system/recoveryPermitter`, `AsyncWriteJournal`, `SnapshotStore`, and `ManualTime`.
 
 use std::{
+  any::TypeId,
   collections::VecDeque,
   error::Error,
   fmt,
@@ -34,11 +35,19 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::{actor::supervision::ActorError, message::Message};
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_ref::ActorRef as ClassicActorRef,
+    logging::{Error as ErrorEvent, LogEvent},
+    supervision::ActorError,
+  },
+  event::EventClass,
+  message::Message,
+};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   adapter::typed::TypedActorRefOps,
-  behavior::{Behaviors, Signal, SupervisorStrategy},
+  behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
   context::ActorContext,
 };
 use fraktor_persistence_domain::event_sourcing::{Recovery, RetentionCriteria};
@@ -309,6 +318,55 @@ impl fmt::Display for SignalHandlerFailed {
 
 impl Error for SignalHandlerFailed {}
 
+/// The failure of the `PreRestart` and `PostStop` handlers of an entity.
+#[derive(Debug)]
+struct TeardownHandlerFailed {
+  signal: &'static str,
+  id: usize,
+}
+
+impl fmt::Display for TeardownHandlerFailed {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(f, "the {} handler of {} failed", self.signal, PIDS[self.id])
+  }
+}
+
+impl Error for TeardownHandlerFailed {}
+
+/// What became of the errors of the failing teardown handlers, for each entity in the order of the log.
+type TeardownLog = Arc<Mutex<[Vec<String>; 2]>>;
+
+/// Notes a logged error of a teardown handler. The effector logs a caught error as text. An error that
+/// left the behavior is logged by the supervisor or by the actor cell, with the error as the cause.
+fn note_teardown_error(log: &TeardownLog, event: &ErrorEvent) {
+  let propagated = event.cause_type_id() == Some(TypeId::of::<TeardownHandlerFailed>());
+  let message = event.message().unwrap_or_default();
+  if !propagated && !message.starts_with("Error while processing signal") {
+    return;
+  }
+  let text = if propagated { event.cause_message().unwrap_or_default() } else { message };
+  let result = if propagated { "Propagated" } else { "Caught" };
+  for signal in ["PreRestart", "PostStop"] {
+    for id in 0..PIDS.len() {
+      if text.contains(&TeardownHandlerFailed { signal, id }.to_string()) {
+        log.lock().expect("teardown")[id].push(format!("{signal}{result}"));
+      }
+    }
+  }
+}
+
+/// The first behavior of a recovered aggregate that has already ended.
+fn ended_first_behavior(first: &str) -> Behavior<Cmd> {
+  match first {
+    | "Stopped" => Behaviors::stopped(),
+    | "Failed" => Behaviors::supervise(Behaviors::try_setup(|_: &mut dyn ActorContext<Cmd>| {
+      Err(ActorError::message("the first behavior failed"))
+    }))
+    .on_failure_any(SupervisorStrategy::stop()),
+    | other => panic!("unknown first behavior {other}"),
+  }
+}
+
 impl SnapshotAdapter<State> for CsvAdapter {
   fn adapt_to_journal(&self, state: &State) -> Message {
     self.0.store(state.0.len(), Ordering::SeqCst);
@@ -354,6 +412,10 @@ struct Observed {
   signal_len: [usize; 2],
   predicate_len: [usize; 2],
   signals: Vec<String>,
+  teardown_fails: bool,
+  first_behavior: String,
+  reached_running: [bool; 2],
+  teardown: [String; 2],
 }
 
 struct FourPhaseWorld {
@@ -381,6 +443,9 @@ struct FourPhaseWorld {
   callback_due: [Arc<AtomicBool>; 2],
   fail_snapshot_signal: [Arc<AtomicBool>; 2],
   signals: Arc<Mutex<Vec<String>>>,
+  teardown_fails: bool,
+  first_behavior: String,
+  teardown: TeardownLog,
   next_val: u64,
 }
 
@@ -409,6 +474,9 @@ impl FourPhaseWorld {
       callback_due: [Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false))],
       fail_snapshot_signal: [Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false))],
       signals: Arc::new(Mutex::new(Vec::new())),
+      teardown_fails: false,
+      first_behavior: String::new(),
+      teardown: TeardownLog::default(),
       next_val: 1,
     }
   }
@@ -472,6 +540,20 @@ impl FourPhaseWorld {
     self.snaps.save_gate.set_hold(true);
     self.time = Some(time);
     self.kit = Some(kit);
+    self.listen_to_teardown_errors();
+  }
+
+  /// Notes the errors of the teardown handlers that the system logs.
+  fn listen_to_teardown_errors(&self) {
+    let system = self.kit.as_ref().expect("kit").system().classic().downgrade();
+    let log = Arc::clone(&self.teardown);
+    let listener = system.function_ref("teardown-errors", move |_: Option<&ClassicActorRef>, message: Message| {
+      if let Some(event) = message.downcast_ref::<ErrorEvent>() {
+        note_teardown_error(&log, event);
+      }
+    });
+    let system = self.kit.as_ref().expect("kit").system().classic();
+    system.event_stream().subscribe(Some(listener), EventClass::of::<ErrorEvent>());
   }
 
   fn spawn_entity(&mut self, id: usize) {
@@ -487,6 +569,7 @@ impl FourPhaseWorld {
     let predicate_len = Arc::clone(&self.predicate_len[id]);
     let sigs = Arc::clone(&self.signals);
     let fail_snapshot_signal = Arc::clone(&self.fail_snapshot_signal[id]);
+    let teardown_fails = self.teardown_fails;
     let mut cfg = EventSourcedEffectorConfig::new(
       PIDS[id],
       || State(Vec::new(), PhantomData),
@@ -511,6 +594,12 @@ impl FourPhaseWorld {
       | EffectorSignal::Actor(Signal::Terminated(_)) => {
         sigs.lock().expect("sigs").push("TerminatedDeathPact".into());
         Ok(false)
+      },
+      | EffectorSignal::Actor(Signal::PreRestart) if teardown_fails => {
+        Err(TeardownHandlerFailed { signal: "PreRestart", id }.into())
+      },
+      | EffectorSignal::Actor(Signal::PostStop) if teardown_fails => {
+        Err(TeardownHandlerFailed { signal: "PostStop", id }.into())
       },
       | EffectorSignal::Persistence(es) => {
         let name = match es {
@@ -539,12 +628,16 @@ impl FourPhaseWorld {
     let st_len = Arc::clone(&self.state_len[id]);
     let reads = Arc::clone(&self.handled_reads[id]);
     let callback_due = Arc::clone(&self.callback_due[id]);
+    let first_behavior = self.first_behavior.clone();
     let inner = EventSourcedEffector::behavior(cfg, move |_, state: &State, eff| {
       rec_flag.fetch_add(1, Ordering::SeqCst);
       st_len.store(state.0.len(), Ordering::SeqCst);
       let st_len = Arc::clone(&st_len);
       let reads = Arc::clone(&reads);
       callback_due.store(false, Ordering::SeqCst);
+      if first_behavior != "Alive" {
+        return Ok(ended_first_behavior(&first_behavior));
+      }
       let callback_due = Arc::clone(&callback_due);
       Ok(Behaviors::try_receive(move |ctx: &mut dyn ActorContext<Cmd>, cmd: Cmd| match cmd {
         | Cmd::Add(v) | Cmd::AddBatch(v) => {
@@ -638,6 +731,8 @@ impl ItfReplayDriver for FourPhaseWorld {
         let bo = pick::<bool>(step, "backoff");
         let seeded = pick::<usize>(step, "seeded");
         let del = pick::<bool>(step, "deleteEvents");
+        self.teardown_fails = pick::<bool>(step, "teardownFails");
+        self.first_behavior = pick::<String>(step, "firstBehavior");
         self.setup_world(opt, bo, seeded, del);
       },
       | "Start" => self.spawn_entity(pick::<usize>(step, "id")),
@@ -740,6 +835,7 @@ impl ItfReplayDriver for FourPhaseWorld {
         let id = pick::<usize>(step, "id");
         self.backing_off[id] = false;
         self.recovered_once[id].store(0, Ordering::SeqCst);
+        self.teardown.lock().expect("teardown")[id].clear();
         self.time.as_ref().expect("time").time_passes(BACKOFF_DELAY + Duration::from_secs(1));
         run_until_idle(self.kit.as_ref().expect("kit"));
       },
@@ -793,6 +889,13 @@ impl ItfReplayDriver for FourPhaseWorld {
       signal_len: [0, 1].map(|i| self.signal_len[i].load(Ordering::SeqCst)),
       deleted_snaps_to: *self.snaps.deleted_to.lock().expect("deleted"),
       signals: self.signals.lock().expect("sigs").clone(),
+      teardown_fails: self.teardown_fails,
+      first_behavior: self.first_behavior.clone(),
+      reached_running: [0, 1].map(|i| self.recovered_once[i].load(Ordering::SeqCst) > 0),
+      teardown: self.teardown.lock().expect("teardown").each_ref().map(|errors| match errors.as_slice() {
+        | [] => "None".into(),
+        | errors => errors.join("+"),
+      }),
     })
   }
 }
@@ -833,6 +936,11 @@ fn four_phase_replays_all_runs() {
     ("backoffPreservesStashAndRejectStopsTest", 12),
     ("recoveryTimeoutReturnsPermitTest", 4),
     ("recoveryTimeoutAndSignalDeathPactTest", 6),
+    ("recoveryTeardownErrorIsCaughtTest", 9),
+    ("recoveryStopTeardownErrorIsCaughtTest", 6),
+    ("runningTeardownErrorPropagatesTest", 11),
+    ("firstStoppedTeardownErrorPropagatesTest", 8),
+    ("firstFailedTeardownErrorPropagatesTest", 8),
   ];
   replay_mbt(SPEC, &runs, FourPhaseWorld::new);
 }
@@ -922,6 +1030,36 @@ fn four_phase_rejects_broken_traces() {
       edits: &[("phase' = setAt(phase, id, \"HeldSnap\"),", "phase' = setAt(phase, id, \"Running\"),")],
       violates: ("failedSignalHolds", "snapSignalFail"),
       diverges: "failedSnapshotSignalHoldsEffectsTest step 9 SnapSignalFail.phase: expected [\"Running\",\"NotStarted\"], got [\"HeldSnap\",\"NotStarted\"]",
+    },
+    Mutant {
+      name: "BugCatchesTeardownErrorOfEndedFirstBehavior",
+      run: "firstStoppedTeardownErrorPropagatesTest",
+      edits: &[(
+        "failedTeardown(teardownFails, myPhase, true)",
+        "failedTeardown(teardownFails, myPhase, false)",
+      )],
+      violates: ("teardownErrorFollowsRecovery", "replayOk"),
+      diverges: "firstStoppedTeardownErrorPropagatesTest step 4 ReplayOk.teardown: expected [\"None\",\"PostStopCaught\"], got [\"None\",\"PostStopPropagated\"]",
+    },
+    Mutant {
+      name: "BugCatchesTeardownErrorInRunning",
+      run: "runningTeardownErrorPropagatesTest",
+      edits: &[(
+        "JournalPersistFailed\"),\n      teardownFails' = teardownFails, firstBehavior' = firstBehavior, reachedRunning' = reachedRunning,\n      teardown' = setAt(teardown, id, failedTeardown(teardownFails, nextPhase, true)",
+        "JournalPersistFailed\"),\n      teardownFails' = teardownFails, firstBehavior' = firstBehavior, reachedRunning' = reachedRunning,\n      teardown' = setAt(teardown, id, failedTeardown(teardownFails, nextPhase, false)",
+      )],
+      violates: ("teardownErrorFollowsRecovery", "writeFail"),
+      diverges: "runningTeardownErrorPropagatesTest step 5 WriteFail.teardown: expected [\"PreRestartCaught\",\"None\"], got [\"PreRestartPropagated\",\"None\"]",
+    },
+    Mutant {
+      name: "BugPropagatesTeardownErrorInRecovery",
+      run: "recoveryTeardownErrorIsCaughtTest",
+      edits: &[(
+        "failedTeardown(teardownFails, \"Stopped\", false)",
+        "failedTeardown(teardownFails, \"Stopped\", true)",
+      )],
+      violates: ("teardownErrorFollowsRecovery", "recoveryTerminated"),
+      diverges: "recoveryTeardownErrorIsCaughtTest step 5 RecoveryTerminated.teardown: expected [\"PreRestartCaught\",\"PostStopPropagated\"], got [\"PreRestartCaught\",\"PostStopCaught\"]",
     },
   ];
   assert_rejects_mutants(SPEC, &mutants, FourPhaseWorld::new);
