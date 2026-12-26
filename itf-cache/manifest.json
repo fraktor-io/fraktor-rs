@@ -32008,8 +32008,8 @@
       "max_samples": 1,
       "max_steps": 8,
       "mbt": true,
-      "qnt_closure_hash": "051abdadd3814bedfbfc5af49fdc8170f932c6ffda77cdfb4b5dff88b8cb9adc",
-      "itf_json_hash": "3bf4fa7abb4b5b9771de0986e257f2feba2ec5baf8224fbb5d9dad0bd97cb828"
+      "qnt_closure_hash": "056e335c03d40292cf595a554440d402d0f433db2accfd03fd5243977ee7035e",
+      "itf_json_hash": "35143c9b4c8974b6c976f18aa6d022f99ce27763a7c2a3825b1e64e51179af87"
     },
     "unbounded_queue_impl/aLookFindsWhatMovesMeanwhileTest": {
       "spec": "crates/actor/kernel/specs/impl/unbounded_queue_impl.qnt",
