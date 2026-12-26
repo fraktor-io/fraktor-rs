@@ -18,7 +18,7 @@
 
 use std::{fmt, sync::Arc};
 
-use fraktor_remote_port::tls::{RemoteTlsEnginePort, TlsEngine, TlsError};
+use fraktor_remote_port::tls::{RemoteTlsEnginePort, TlsError, TlsRecordProcessor};
 use tokio::{
   io::{AsyncReadExt, AsyncWriteExt},
   net::TcpStream,
@@ -28,14 +28,14 @@ use super::TokioTcpConnection;
 use crate::{TokioBindConfig, TokioTransportError};
 
 /// A connection whose handshake has not succeeded. It becomes a [`TokioTcpConnection`] only when both the
-/// engine and the engine provider accept the peer, so no byte of a refused peer is ever read as a frame.
+/// record processor and the engine provider accept the peer, so no byte of a refused peer is ever read as a frame.
 ///
 /// A listener hands it out before the handshake, so that a slow peer does not hold up the next one.
 #[must_use = "the connection is not usable before `complete`"]
 pub struct TokioTlsHandshake {
   stream: TcpStream,
   config: TokioBindConfig,
-  engine: Box<dyn TlsEngine>,
+  processor: Box<dyn TlsRecordProcessor>,
   engines: Arc<dyn RemoteTlsEnginePort>,
   hostname: String,
   is_client: bool,
@@ -49,8 +49,8 @@ impl TokioTlsHandshake {
     config: &TokioBindConfig,
     engines: &Arc<dyn RemoteTlsEnginePort>,
   ) -> Result<Self, TokioTransportError> {
-    let engine = engines.create_client_engine(hostname, port).map_err(TokioTransportError::Tls)?;
-    Ok(Self::with_engine(stream, hostname, config, engines, engine, true))
+    let processor = engines.create_client_processor(hostname, port).map_err(TokioTransportError::Tls)?;
+    Ok(Self::with_processor(stream, hostname, config, engines, processor, true))
   }
 
   pub(super) fn server(
@@ -60,20 +60,20 @@ impl TokioTlsHandshake {
     config: &TokioBindConfig,
     engines: &Arc<dyn RemoteTlsEnginePort>,
   ) -> Result<Self, TokioTransportError> {
-    let engine = engines.create_server_engine(hostname, port).map_err(TokioTransportError::Tls)?;
-    Ok(Self::with_engine(stream, hostname, config, engines, engine, false))
+    let processor = engines.create_server_processor(hostname, port).map_err(TokioTransportError::Tls)?;
+    Ok(Self::with_processor(stream, hostname, config, engines, processor, false))
   }
 
-  fn with_engine(
+  fn with_processor(
     stream: TcpStream,
     hostname: &str,
     config: &TokioBindConfig,
     engines: &Arc<dyn RemoteTlsEnginePort>,
-    engine: Box<dyn TlsEngine>,
+    processor: Box<dyn TlsRecordProcessor>,
     is_client: bool,
   ) -> Self {
     let (config, hostname) = (config.clone(), hostname.to_owned());
-    Self { stream, config, engine, engines: Arc::clone(engines), hostname, is_client }
+    Self { stream, config, processor, engines: Arc::clone(engines), hostname, is_client }
   }
 
   /// Runs the handshake and asks the engine provider about the session. A refusal closes the
@@ -87,14 +87,14 @@ impl TokioTlsHandshake {
   /// when the socket fails.
   pub async fn complete(mut self) -> Result<TokioTcpConnection, TokioTransportError> {
     let early = self.run().await?;
-    TokioTcpConnection::from_tls(self.stream, &self.config, self.engine, early)
+    TokioTcpConnection::from_tls(self.stream, &self.config, self.processor, early)
   }
 
   /// Returns the plaintext that came along with the end of the handshake.
   async fn run(&mut self) -> Result<Vec<u8>, TokioTransportError> {
     let (mut early, mut buffer) = (Vec::new(), [0_u8; 4096]);
     loop {
-      if let Some(session) = self.engine.session() {
+      if let Some(session) = self.processor.session() {
         // The provider answers before the last flight goes out, so a client that refuses the session
         // never completes the handshake of the server.
         let verdict = if self.is_client {
@@ -111,7 +111,7 @@ impl TokioTlsHandshake {
       if count == 0 {
         return Err(TokioTransportError::Tls(TlsError::HandshakeInterrupted));
       }
-      if let Err(error) = self.engine.receive(&buffer[..count], &mut early) {
+      if let Err(error) = self.processor.receive(&buffer[..count], &mut early) {
         // The alert tells the peer why. The refusal counts, whether or not the alert arrives.
         drop(self.flush().await);
         return Err(TokioTransportError::Tls(error));
@@ -121,7 +121,7 @@ impl TokioTlsHandshake {
 
   async fn flush(&mut self) -> Result<(), TokioTransportError> {
     let mut ciphertext = Vec::new();
-    self.engine.take_ciphertext(&mut ciphertext).map_err(TokioTransportError::Tls)?;
+    self.processor.take_ciphertext(&mut ciphertext).map_err(TokioTransportError::Tls)?;
     self.stream.write_all(&ciphertext).await.map_err(|error| TokioTransportError::Io(error.to_string()))
   }
 }

@@ -18,26 +18,26 @@
 
 use alloc::boxed::Box;
 
-use super::{TlsEngine, TlsError, TlsSession};
+use super::{TlsError, TlsRecordProcessor, TlsSession};
 
-/// Creates the TLS engine of each connection, and has the last word on its session.
+/// Creates the TLS record processor of each connection, and has the last word on its session.
 ///
-/// The engine checks the certificate of the peer during the handshake. The provider is asked after a
+/// The record processor checks the certificate of the peer during the handshake. The provider is asked after a
 /// handshake that succeeded, and before a byte of the peer reaches the remote kernel.
 pub trait RemoteTlsEnginePort: Send + Sync {
-  /// The engine of an inbound connection to `hostname` and `port`, where the transport is bound.
+  /// The record processor of an inbound connection to `hostname` and `port`, where the transport is bound.
   ///
   /// # Errors
   ///
-  /// Returns the reason why there is no engine.
-  fn create_server_engine(&self, hostname: &str, port: u16) -> Result<Box<dyn TlsEngine>, TlsError>;
+  /// Returns the reason why there is no record processor.
+  fn create_server_processor(&self, hostname: &str, port: u16) -> Result<Box<dyn TlsRecordProcessor>, TlsError>;
 
-  /// The engine of an outbound connection to `hostname` and `port` of the peer.
+  /// The record processor of an outbound connection to `hostname` and `port` of the peer.
   ///
   /// # Errors
   ///
-  /// Returns the reason why there is no engine.
-  fn create_client_engine(&self, hostname: &str, port: u16) -> Result<Box<dyn TlsEngine>, TlsError>;
+  /// Returns the reason why there is no record processor.
+  fn create_client_processor(&self, hostname: &str, port: u16) -> Result<Box<dyn TlsRecordProcessor>, TlsError>;
 
   /// Verifies the session of an outbound connection to `hostname`.
   ///

@@ -14,15 +14,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! TLS of the `tls-tcp` transport: the provider of the engines, the engine that a transport drives, and
+//! TLS of the `tls-tcp` transport: the provider of the engines, the record processor that a transport drives, and
 //! what the provider sees of a session (`SSLEngineProvider.scala`).
 
 mod remote_tls_engine_port;
-mod tls_engine;
 mod tls_error;
+mod tls_record_processor;
 mod tls_session;
 
 pub use remote_tls_engine_port::RemoteTlsEnginePort;
-pub use tls_engine::TlsEngine;
 pub use tls_error::TlsError;
+pub use tls_record_processor::TlsRecordProcessor;
 pub use tls_session::TlsSession;

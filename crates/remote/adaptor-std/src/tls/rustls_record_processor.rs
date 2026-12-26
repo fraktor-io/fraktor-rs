@@ -14,21 +14,21 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! One TLS connection of `rustls` as the engine of a transport.
+//! One TLS connection of `rustls` as the record processor of a transport.
 
 use std::io::{Read, Write};
 
-use fraktor_remote_port::tls::{TlsEngine, TlsError, TlsSession};
+use fraktor_remote_port::tls::{TlsError, TlsRecordProcessor, TlsSession};
 use rustls::Connection;
 
 /// A `rustls` connection, which holds no more than what the transport has not taken yet.
 #[derive(Debug)]
-pub(super) struct RustlsEngine {
+pub(super) struct RustlsRecordProcessor {
   connection: Connection,
   inbound_done: bool,
 }
 
-impl RustlsEngine {
+impl RustlsRecordProcessor {
   pub(super) fn new(mut connection: Connection) -> Self {
     // The transport takes the ciphertext after every call, and a frame may exceed the default limit.
     connection.set_buffer_limit(None);
@@ -37,10 +37,10 @@ impl RustlsEngine {
 }
 
 fn failed(reason: impl ToString) -> TlsError {
-  TlsError::Engine(reason.to_string())
+  TlsError::Failed(reason.to_string())
 }
 
-impl TlsEngine for RustlsEngine {
+impl TlsRecordProcessor for RustlsRecordProcessor {
   fn receive(&mut self, mut ciphertext: &[u8], plaintext: &mut Vec<u8>) -> Result<(), TlsError> {
     while !ciphertext.is_empty() {
       if self.connection.read_tls(&mut ciphertext).map_err(failed)? == 0 {

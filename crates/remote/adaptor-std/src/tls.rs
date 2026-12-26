@@ -17,8 +17,8 @@
 //! TLS of the `tls-tcp` transport: the engines of `rustls` and the handshake over a `std` socket
 //! (Pekko `remote/artery/tcp/SSLEngineProvider.scala`, `ArteryTcpTransport.scala:122-150,247-265`).
 
-mod rustls_engine;
 mod rustls_engine_provider;
+mod rustls_record_processor;
 mod std_tls_handshake;
 
 pub use rustls_engine_provider::RustlsEngineProvider;

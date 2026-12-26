@@ -24,7 +24,7 @@ use std::mem;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use fraktor_remote_port::tls::{RemoteTlsEnginePort, TlsEngine};
+use fraktor_remote_port::tls::{RemoteTlsEnginePort, TlsRecordProcessor};
 use fraktor_remote_port::{FrameDecodeError, FrameDecoderPort, FrameSinkPort, RemoteTransportPort};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -40,13 +40,13 @@ mod tests;
 const DRAINED_READS: usize = 16;
 
 /// Real `tokio::net::TcpStream` implementing [`RemoteTransportPort`] and driving a
-/// [`FrameDecoderPort`] for Artery TCP framing. With an engine, everything on the socket is TLS.
+/// [`FrameDecoderPort`] for Artery TCP framing. With a record processor, everything on the socket is TLS.
 pub struct TokioTcpConnection {
   stream: Option<TcpStream>,
   config: TokioBindConfig,
-  /// Bytes for the socket, encrypted already when there is an engine.
+  /// Bytes for the socket, encrypted already when there is a record processor.
   outbound: Vec<u8>,
-  tls: Option<Box<dyn TlsEngine>>,
+  tls: Option<Box<dyn TlsRecordProcessor>>,
   /// Plaintext that has been decrypted, and not been read.
   plaintext: Vec<u8>,
 }
@@ -70,7 +70,7 @@ impl TokioTcpConnection {
   ///
   /// # Errors
   /// Returns [`TokioTransportError::Io`] when the connection fails, and [`TokioTransportError::Tls`]
-  /// when `engines` creates no engine.
+  /// when `engines` creates no record processor.
   pub async fn connect_tls(
     addr: SocketAddr,
     hostname: &str,
@@ -84,10 +84,10 @@ impl TokioTcpConnection {
   pub(super) fn from_tls(
     stream: TcpStream,
     config: &TokioBindConfig,
-    engine: Box<dyn TlsEngine>,
+    processor: Box<dyn TlsRecordProcessor>,
     plaintext: Vec<u8>,
   ) -> Result<Self, TokioTransportError> {
-    Ok(Self { tls: Some(engine), plaintext, ..Self::from_stream(stream, config)? })
+    Ok(Self { tls: Some(processor), plaintext, ..Self::from_stream(stream, config)? })
   }
 
   pub(crate) fn from_stream(stream: TcpStream, config: &TokioBindConfig) -> Result<Self, TokioTransportError> {
@@ -123,9 +123,9 @@ impl TokioTcpConnection {
   /// # Errors
   /// Returns [`TokioTransportError::Closed`] if already closed, or [`TokioTransportError::Io`] on error.
   pub async fn shutdown_write(&mut self) -> Result<(), TokioTransportError> {
-    if let Some(engine) = &mut self.tls {
-      engine.close_outbound();
-      engine.take_ciphertext(&mut self.outbound).map_err(TokioTransportError::Tls)?;
+    if let Some(processor) = &mut self.tls {
+      processor.close_outbound();
+      processor.take_ciphertext(&mut self.outbound).map_err(TokioTransportError::Tls)?;
     }
     self.flush_outbound().await?;
     let stream = self.stream.as_mut().ok_or(TokioTransportError::Closed)?;
@@ -170,17 +170,17 @@ impl TokioTcpConnection {
       if !self.plaintext.is_empty() {
         return Ok(Some(Cow::Owned(mem::take(&mut self.plaintext))));
       }
-      if self.tls.as_ref().is_some_and(|engine| engine.is_inbound_done()) {
+      if self.tls.as_ref().is_some_and(|processor| processor.is_inbound_done()) {
         return Ok(None);
       }
       let count = self.read_chunk(buf).await?;
       if count == 0 {
         return Ok(None);
       }
-      let Some(engine) = &mut self.tls else { return Ok(Some(Cow::Borrowed(&buf[..count]))) };
-      let received = engine.receive(&buf[..count], &mut self.plaintext);
-      // The answer of the engine: an alert, or the reply to a key update.
-      let answered = engine.take_ciphertext(&mut self.outbound);
+      let Some(processor) = &mut self.tls else { return Ok(Some(Cow::Borrowed(&buf[..count]))) };
+      let received = processor.receive(&buf[..count], &mut self.plaintext);
+      // The answer of the record processor: an alert, or the reply to a key update.
+      let answered = processor.take_ciphertext(&mut self.outbound);
       if let Err(error) = received.and(answered) {
         drop(self.flush_outbound().await);
         return self.fail(TokioTransportError::Tls(error));
@@ -248,11 +248,11 @@ impl RemoteTransportPort for TokioTcpConnection {
     if self.stream.is_none() {
       return;
     }
-    let Some(engine) = &mut self.tls else {
+    let Some(processor) = &mut self.tls else {
       self.outbound.extend_from_slice(bytes);
       return;
     };
-    if engine.send(bytes).and_then(|()| engine.take_ciphertext(&mut self.outbound)).is_err() {
+    if processor.send(bytes).and_then(|()| processor.take_ciphertext(&mut self.outbound)).is_err() {
       self.abort();
     }
   }
@@ -262,9 +262,9 @@ impl RemoteTransportPort for TokioTcpConnection {
   /// When the socket takes only a part of the announcement, the connection is reset, which also discards
   /// what the peer has not received yet.
   fn close(&mut self) {
-    if let (Some(engine), Some(stream), true) = (&mut self.tls, &self.stream, self.outbound.is_empty()) {
-      engine.close_outbound();
-      if engine.take_ciphertext(&mut self.outbound).is_ok() {
+    if let (Some(processor), Some(stream), true) = (&mut self.tls, &self.stream, self.outbound.is_empty()) {
+      processor.close_outbound();
+      if processor.take_ciphertext(&mut self.outbound).is_ok() {
         let written = write_available(stream, &self.outbound);
         if written > 0 && written < self.outbound.len() {
           return self.reset();

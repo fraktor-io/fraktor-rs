@@ -5889,16 +5889,16 @@ pub fn fraktor_remote_port::RemoteTimerPort::schedule_once(&mut self, key: Timer
 pub fn fraktor_remote_port::RemoteTimerPort::schedule_with_fixed_delay(&mut self, key: TimerKey, interval: Duration)	remote-handshake-runtime
 pub fn fraktor_remote_port::RemoteTransportPort::close(&mut self)	remote-connection-close
 pub fn fraktor_remote_port::RemoteTransportPort::write(&mut self, bytes: &[u8])	remote-connection-transfer
-pub fn fraktor_remote_port::tls::RemoteTlsEnginePort::create_client_engine(&self, hostname: &str, port: u16) -> Result<Box<dyn TlsEngine>, TlsError>	remote-tls-session
-pub fn fraktor_remote_port::tls::RemoteTlsEnginePort::create_server_engine(&self, hostname: &str, port: u16) -> Result<Box<dyn TlsEngine>, TlsError>	remote-tls-session
+pub fn fraktor_remote_port::tls::RemoteTlsEnginePort::create_client_processor(&self, hostname: &str, port: u16) -> Result<Box<dyn TlsRecordProcessor>, TlsError>	remote-tls-session
+pub fn fraktor_remote_port::tls::RemoteTlsEnginePort::create_server_processor(&self, hostname: &str, port: u16) -> Result<Box<dyn TlsRecordProcessor>, TlsError>	remote-tls-session
 pub fn fraktor_remote_port::tls::RemoteTlsEnginePort::verify_client_session(&self, hostname: &str, session: &TlsSession) -> Result<(), TlsError>	remote-tls-session
 pub fn fraktor_remote_port::tls::RemoteTlsEnginePort::verify_server_session(&self, hostname: &str, session: &TlsSession) -> Result<(), TlsError>	remote-tls-session
-pub fn fraktor_remote_port::tls::TlsEngine::close_outbound(&mut self)	remote-tls-session
-pub fn fraktor_remote_port::tls::TlsEngine::is_inbound_done(&self) -> bool	remote-tls-session
-pub fn fraktor_remote_port::tls::TlsEngine::receive(&mut self, ciphertext: &[u8], plaintext: &mut Vec<u8>) -> Result<(), TlsError>	remote-tls-session
-pub fn fraktor_remote_port::tls::TlsEngine::send(&mut self, plaintext: &[u8]) -> Result<(), TlsError>	remote-tls-session
-pub fn fraktor_remote_port::tls::TlsEngine::session(&self) -> Option<TlsSession>	remote-tls-session
-pub fn fraktor_remote_port::tls::TlsEngine::take_ciphertext(&mut self, ciphertext: &mut Vec<u8>) -> Result<(), TlsError>	remote-tls-session
+pub fn fraktor_remote_port::tls::TlsRecordProcessor::close_outbound(&mut self)	remote-tls-session
+pub fn fraktor_remote_port::tls::TlsRecordProcessor::is_inbound_done(&self) -> bool	remote-tls-session
+pub fn fraktor_remote_port::tls::TlsRecordProcessor::receive(&mut self, ciphertext: &[u8], plaintext: &mut Vec<u8>) -> Result<(), TlsError>	remote-tls-session
+pub fn fraktor_remote_port::tls::TlsRecordProcessor::send(&mut self, plaintext: &[u8]) -> Result<(), TlsError>	remote-tls-session
+pub fn fraktor_remote_port::tls::TlsRecordProcessor::session(&self) -> Option<TlsSession>	remote-tls-session
+pub fn fraktor_remote_port::tls::TlsRecordProcessor::take_ciphertext(&mut self, ciphertext: &mut Vec<u8>) -> Result<(), TlsError>	remote-tls-session
 pub fn fraktor_remote_port::tls::TlsSession::peer_certificates(&self) -> &[Vec<u8>]	stored-value
 pub fn fraktor_remote_testkit::FakeClock::advance(&self, delta: Duration)	remote-testkit
 pub fn fraktor_remote_testkit::FakeClock::advance_nanos(&self, delta_nanos: u64)	remote-testkit
@@ -9219,7 +9219,7 @@ pub fraktor_remote_port::TimerKey::HandshakeTimeout	data-value
 pub fraktor_remote_port::TimerKey::InjectHandshake	data-value
 pub fraktor_remote_port::TimerKey::LivenessProbe	data-value
 pub fraktor_remote_port::TimerKey::SamplingTick	data-value
-pub fraktor_remote_port::tls::TlsError::Engine(String)	remote-tls-session
+pub fraktor_remote_port::tls::TlsError::Failed(String)	remote-tls-session
 pub fraktor_remote_port::tls::TlsError::HandshakeInterrupted	remote-tls-session
 pub fraktor_remote_port::tls::TlsError::SessionRefused(String)	remote-tls-session
 pub fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder::Ordered	stream-map-async-partitioned
@@ -11473,7 +11473,7 @@ pub trait fraktor_remote_port::RemoteSerializerPort<M>	remote-connection-transfe
 pub trait fraktor_remote_port::RemoteTimerPort	remote-handshake-runtime
 pub trait fraktor_remote_port::RemoteTransportPort	remote-connection-transfer
 pub trait fraktor_remote_port::tls::RemoteTlsEnginePort: Send + Sync	remote-tls-session
-pub trait fraktor_remote_port::tls::TlsEngine: Send	remote-tls-session
+pub trait fraktor_remote_port::tls::TlsRecordProcessor: Send	remote-tls-session
 pub trait fraktor_stream::MaterializerSettingsConfigExt: Sized	stream-stage-error-log
 pub trait fraktor_stream_kernel::async_time::TimerHandler: Send	gap-stream-runtime
 pub trait fraktor_stream_kernel::kernel::attributes::Attribute: Debug + Send + Sync + 'static	gap-stream-runtime
