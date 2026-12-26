@@ -338,7 +338,7 @@ impl ActorSelection {
 
 置き場所は、設計レビューの M6 と論点 7 の推奨どおりに分ける。本体は CI が毎回検査する場所に置き、負の対照は設計の側に置く。
 
-- 本体：`crates/actor/bundle/specs/interface/dead_letter_listener_contract.qnt`。1 つのモジュールにし、`invariant` を不変条件の積として定義し、名前が `*Test` で終わる run を持たせる（run を持たない本体だけのファイルは CI の検査が「defines no run」で落とすためである）。CI の検査は `scripts/quint-check-specs.sh` であり、`docs/design/specs/` はその対象の外である。
+- 本体：`crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt`。1 つのモジュールにし、`invariant` を不変条件の積として定義し、名前が `*Test` で終わる run を持たせる（run を持たない本体だけのファイルは CI の検査が「defines no run」で落とすためである）。CI の検査は `scripts/quint-check-specs.sh` であり、`docs/design/specs/` はその対象の外である。
 - 負の対照：`docs/design/specs/dead_letter_listener_test.qnt`。bug のモジュールごとに、`.expect(not(<不変条件>))` を持つ run を書き、`quint test --main=<bug のモジュール> --match=<run 名> docs/design/specs/dead_letter_listener_test.qnt` で流す。`quint verify` は Apalache が要り、CI にも入れない方針（`docs/design/quint-in-ci.md`）なので使わない。seed は run の定義では固定できず、要る場合は CLI の `--seed` で渡して結果に記録する（再レビューの低 5）。第 2 段の完了報告に、流した結果を添える。
 
 本体の中身は次のとおりである。
@@ -399,7 +399,7 @@ impl ActorSelection {
 4. **ログの型名（§2.3）。** `i32` でよい。期待値は `core::any::type_name::<i32>()` で組み、取り出しは `Message` の中の非公開の `Payload` trait で行う（レビューの論点 4 の推奨）。
 5. **ConsistencySpec（§1）。** オーナー決定（2026-11-26）でこの issue から外し、[#235](https://github.com/fraktor-io/fraktor-rs/issues/235) へ分けた。未移植のままであり、除外ではない。
 6. **ActorSelection（§2.5）。** この issue に含める。`tell` は選択の封筒を送り、解決は配送のときに行う。解決の対象はセルと function ref の両方である（レビューの論点 6 の推奨）。
-7. **Quint（§5）。** リスナーの一時停止に限る。本体は `crates/actor/bundle/specs/interface/dead_letter_listener_contract.qnt` に 1 モジュールで置き、負の対照は `docs/design/specs/` に置く（レビューの論点 7 の推奨）。
+7. **Quint（§5）。** リスナーの一時停止に限る。本体は `crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt` に 1 モジュールで置き、負の対照は `docs/design/specs/` に置く（レビューの論点 7 の推奨）。
 8. **作らないもの（§2.3、§2.5）。** ActorSelection のワイルドカードと `Identify` は作らない。リスナーの終了中の抑制は未移植とし、設定の値だけを持つ（レビューの論点 8 の推奨）。
 
 ## 9. 設計レビュー（PR #230、HEAD c5a102e）への回答
@@ -416,7 +416,7 @@ impl ActorSelection {
 | M3（棚上げとキューの残りの宛先） | 直した。転送を `DeadLetter` に包む形に変え、経路 2 の規則を「宛先を保ったまま publish する」に直した |
 | M4（`AllDeadLetters` の同名の trait） | 直した。trait を置かず、印の型と見る側の列挙型 `AnyDeadLetter` にした（論点 1 の推奨） |
 | M5（`EventFilter` に Info と前方一致が無い） | 直した。testkit への追加と、Info を event sink へも出す経路を §2.3 と §7 に書いた |
-| M6（Quint の置き場所） | 直した。本体を `crates/actor/bundle/specs/interface/dead_letter_listener_contract.qnt` の 1 モジュールにし、`invariant` と `*Test` の run を持たせ、負の対照と流すコマンドを §5 に書いた |
+| M6（Quint の置き場所） | 直した。本体を `crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt` の 1 モジュールにし、`invariant` と `*Test` の run を持たせ、負の対照と流すコマンドを §5 に書いた |
 | M7（期間 0 の行と L5 の食い違い） | 直した。§6 を「1 刻み以上進んだ後の最初の 1 件が再開になる」に直し、Quint の run も合わせた |
 | M8（ConsistencySpec の形の変更） | オーナー決定（2026-11-26）で、この issue から外して #235 へ分けた（§1）。 |
 | L1（期間の表示） | 直した。文面を `[2.000 s]` とし、`%.4g` 相当の整形を足すことを §2.3 に書いた |

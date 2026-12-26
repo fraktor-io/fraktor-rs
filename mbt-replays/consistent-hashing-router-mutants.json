@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/consistent_hashing_router_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/consistent_hashing_router_contract.qnt",
   "source": "crates/actor/bundle/tests/consistent_hashing_router_mbt_test.rs",
   "package": "fraktor-actor",
   "target": "consistent_hashing_router_mbt_test",

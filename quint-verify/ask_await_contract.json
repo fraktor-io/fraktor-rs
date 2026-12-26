@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/ask_await_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/ask_await_contract.qnt",
   "main": "ask_await",
   "invariant": "invariant",
   "max_steps": 5,

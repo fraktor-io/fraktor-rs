@@ -1,6 +1,6 @@
 """Regenerates crates/actor/bundle/tests/child_terminated_siblings_traces.json (#709).
 
-Spec: crates/actor/bundle/specs/interface/child_terminated_siblings_contract.qnt, runs
+Spec: crates/actor/kernel/specs/interface/child_terminated_siblings_contract.qnt, runs
 runningSiblingTest and queuedSiblingTest, with seed 0x709 and the quint pinned
 in package-lock.json. The fixture maps each run to its states, keeping only the
 fields its replay in crates/actor/bundle/tests/child_terminated_siblings_test.rs
@@ -24,7 +24,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SPEC = "crates/actor/bundle/specs/interface/child_terminated_siblings_contract.qnt"
+SPEC = "crates/actor/kernel/specs/interface/child_terminated_siblings_contract.qnt"
 FIXTURE = ROOT / "crates/actor/bundle/tests/child_terminated_siblings_traces.json"
 SEED = "0x709"
 FIELDS = ("input", "target", "calls")

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/boundary/classic_pipe_to_example_boundary.qnt",
+  "spec": "crates/actor/kernel/specs/boundary/classic_pipe_to_example_boundary.qnt",
   "source": "examples/tests/classic_pipe_to_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-examples",

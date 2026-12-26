@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/interface/boundary_close_contract.qnt` (#635) via `quint-connect`
+//! Replays `../kernel/specs/interface/boundary_close_contract.qnt` (#635) via `quint-connect`
 //! against a real `ActorSystem` whose shard boundary's `close` panics or returns.
 
 use core::time::Duration;
@@ -41,7 +41,7 @@ use quint_connect::{
 };
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
-const SPEC: &str = "specs/interface/boundary_close_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/boundary_close_contract.qnt";
 const SEED: &str = "0x635";
 
 struct CloseFailingBoundary {

@@ -150,7 +150,7 @@ MBT：`system_termination.qnt` の `systemChild` は、`/system` の子の終わ
 
 ### 4.6 MBT
 
-モデルは `crates/actor/bundle/specs/interface/custom_guardian_contract.qnt` である。`system_termination.qnt` は既定の系の終了の段（hook、`/system` の段、失敗の順）を細かく表していて、guardian を与えた系の入力を足すと model が二重になるので、別にした。
+モデルは `crates/actor/kernel/specs/interface/custom_guardian_contract.qnt` である。`system_termination.qnt` は既定の系の終了の段（hook、`/system` の段、失敗の順）を細かく表していて、guardian を与えた系の入力を足すと model が二重になるので、別にした。
 
 - 入力：外からの生成、guardian へのメッセージ、guardian を処理中のままにするメッセージ、その間に作る子、そのメッセージからの戻りか失敗、guardian が自分で止まる、`PoisonPill`、guardian の失敗、`terminate`、そして `/system` と root それぞれへの停止・`PoisonPill`・`Kill`。
 - 不変条件：外からの生成はいつも拒まれる。guardian が頼んだ子はすべて作られる。系の終わりは guardian の終わりと同時で、処理中の guardian のほかには何も待たない。guardian が動き続ける間に止まる子は無い。post stop の順は、`/user` が先に終わるなら子、guardian、`/system` の actor で、`/system` が先に終わるなら `/system` の actor、子、guardian である。root が失敗していなければ、終了は完了する。

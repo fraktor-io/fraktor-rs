@@ -42,7 +42,7 @@ No compatibility shim accepts the legacy schema. Every `mbt-replays/<id>.json` f
 
 ```json
 {
-  "spec": "crates/actor/bundle/specs/interface/bounded_stash_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/bounded_stash_contract.qnt",
   "source": "crates/actor/bundle/tests/bounded_stash_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

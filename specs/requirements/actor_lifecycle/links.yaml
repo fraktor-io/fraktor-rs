@@ -4,15 +4,15 @@ domain: actor_lifecycle
 domain_code: LC
 quint:
   specs:
-  - spec: crates/actor/bundle/specs/interface/actor_system_name_contract.qnt
+  - spec: crates/actor/kernel/specs/interface/actor_system_name_contract.qnt
     invariant_root: invariant
     step_action: step
-  - spec: crates/actor/bundle/specs/interface/actor_system_scope_termination_contract.qnt
+  - spec: crates/actor/kernel/specs/interface/actor_system_scope_termination_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - idle
-  - spec: crates/actor/bundle/specs/interface/actor_system_lifecycle_status_contract.qnt
+  - spec: crates/actor/kernel/specs/interface/actor_system_lifecycle_status_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
@@ -44,67 +44,67 @@ quint:
     model_internal:
     - init
     - step
-  - spec: crates/actor/bundle/specs/interface/actor_system_close_contract.qnt
+  - spec: crates/actor/kernel/specs/interface/actor_system_close_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
-  - spec: crates/actor/bundle/specs/interface/custom_guardian_contract.qnt
-    invariant_root: invariant
-    step_action: step
-    model_internal:
-    - init
-    - step
-    - idle
-  - spec: crates/actor/bundle/specs/interface/coordinated_shutdown_dag_contract.qnt
+  - spec: crates/actor/kernel/specs/interface/custom_guardian_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
     - idle
-  - spec: crates/actor/bundle/specs/interface/coordinated_shutdown_tasks_contract.qnt
-    invariant_root: invariant
-    step_action: step
-    model_internal:
-    - init
-    - step
-  - spec: crates/actor/bundle/specs/interface/coordinated_shutdown_system_contract.qnt
+  - spec: crates/actor/kernel/specs/interface/coordinated_shutdown_dag_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
     - idle
-  - spec: crates/actor/bundle/specs/interface/coordinated_shutdown_duplicate_drop_contract.qnt
+  - spec: crates/actor/kernel/specs/interface/coordinated_shutdown_tasks_contract.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal:
+    - init
+    - step
+  - spec: crates/actor/kernel/specs/interface/coordinated_shutdown_system_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
     - idle
-  - spec: crates/actor/bundle/specs/interface/coordinated_shutdown_watcher_contract.qnt
+  - spec: crates/actor/kernel/specs/interface/coordinated_shutdown_duplicate_drop_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
     - idle
-  - spec: crates/actor/bundle/specs/interface/constructor_children_contract.qnt
+  - spec: crates/actor/kernel/specs/interface/coordinated_shutdown_watcher_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
     - idle
-  - spec: crates/actor/bundle/specs/interface/child_name_reservation_contract.qnt
+  - spec: crates/actor/kernel/specs/interface/constructor_children_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
-  - spec: crates/actor/bundle/specs/interface/child_terminated_siblings_contract.qnt
+    - idle
+  - spec: crates/actor/kernel/specs/interface/child_name_reservation_contract.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal:
+    - init
+    - step
+  - spec: crates/actor/kernel/specs/interface/child_terminated_siblings_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
@@ -2078,13 +2078,13 @@ source_cases:
   case: log dead letters
   other_domain:
     domain: event_stream
-    spec: crates/actor/bundle/specs/interface/dead_letter_listener_contract.qnt
+    spec: crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt
     reason: Dead-letter logging is owned by the event_stream domain (dead_letter_listener.qnt).
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala
   case: log dead letters sent without sender reference
   other_domain:
     domain: event_stream
-    spec: crates/actor/bundle/specs/interface/dead_letter_listener_contract.qnt
+    spec: crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt
     reason: Dead-letter logging without sender reference is owned by the event_stream domain (dead_letter_listener.qnt).
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala
   case: run termination callbacks in order

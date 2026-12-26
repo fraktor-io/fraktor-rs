@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/coordinated_shutdown_tasks_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/coordinated_shutdown_tasks_contract.qnt",
   "source": "crates/actor/kernel/src/kernel/actor/actor_system/coordinated_shutdown/coordinated_shutdown_mbt_test.rs",
   "manifest": "tools/kernel-source-tests/Cargo.toml",
   "target": "kernel_source_tests",

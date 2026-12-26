@@ -1,7 +1,7 @@
 {
   "issue": 2413,
   "behavior": "A cell does with each message what Pekko does. The receive timeout is cancelled before anything else is seen of the message, and the parent decides on a failure before it is scheduled again. The message of a watch_with reaches receive even when it is a Kill or a PoisonPill. A Terminated that a timer brings, also a timer of an FSM, needs a queued notice, and the log names the actor itself as the sender of what a timer brings. The envelope of the timer stays the current message for an auto-received one, so stash and pre_restart get the envelope.",
-  "spec": "crates/actor/bundle/specs/interface/auto_receive_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/auto_receive_contract.qnt",
   "module": "auto_receive",
   "run": "watchWithKillIsAMessageTest",
   "replay": "auto-receive"

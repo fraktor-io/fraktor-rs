@@ -1,7 +1,7 @@
 {
   "issue": 1299,
   "behavior": "dead letters への ask は、問いを送ったうえで、期限を待たずに AskTimeoutException で失敗する",
-  "spec": "crates/actor/bundle/specs/interface/ask_start_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/ask_start_contract.qnt",
   "module": "ask_start",
   "run": "deadLettersFailAtOnceTest",
   "replay": "ask-start",

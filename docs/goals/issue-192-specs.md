@@ -36,7 +36,7 @@ Pekko v2.0.0 の `actor-tests` の3つの Spec（ProviderSelectionSpec、ActorWi
 - 本体：`crates/actor/bundle/src/kernel/actor/` の `provider_selection.rs`（`ProviderSelection::from_setting`）、`dispatch_settings.rs`（`CapacityLimit`、`DispatchSettings`、`MailboxDefinition`）、`stash_overflow_exception.rs`、`function_ref.rs`（`FunctionRef` newtype）。あわせて `ActorContext::try_stash`、`Props::with_mailbox`、`ActorSystem` と `ActorContext` の function ref の watch 系メソッドを足した。DeadLetter の観測手段は、当初この issue で新設したが、main へ先に入った #191 の DeadLetter 移植に合わせてそちらを使う形へ改めた（型と dead letters ハンドルの経路は #191 のものを使い、この issue の発行箇所は #191 の `publish_dead_letter` にそろえた。閉じた FunctionRef の境界だけは、原典の `deadLetterMessageHandler` のとおり包まずに生のまま dead letters ハンドルへ渡し、recipient は deadLetters 自身になる）
 - 移植テスト：`provider_selection_spec.rs`（4件）、`actor_with_bounded_stash_spec.rs`（5件）、`function_ref_spec.rs`（8件）
 - 原典の外のテスト：`provider_selection_property_test.rs`（任意文字列とモデルの照合）、`bounded_stash_property_test.rs`（VecDeque の参照モデルとの照合）、`function_ref_model_test.rs`（登録表モデルとの照合）、本体の単体テスト3件
-- Quint：`crates/actor/bundle/specs/interface/bounded_stash_contract.qnt`、`crates/actor/bundle/specs/interface/function_ref_contract.qnt`（ProviderSelection には書かない。設計の判断）
+- Quint：`crates/actor/kernel/specs/interface/bounded_stash_contract.qnt`、`crates/actor/bundle/specs/interface/function_ref_contract.qnt`（ProviderSelection には書かない。設計の判断）
 - 台帳：3ノードを green にした。FunctionRefSpec は E3 の除外1件を含む
 
 ## 進め方

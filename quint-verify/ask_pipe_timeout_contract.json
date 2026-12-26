@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/ask_pipe_timeout_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/ask_pipe_timeout_contract.qnt",
   "main": "ask_pipe_timeout",
   "invariant": "invariant",
   "max_steps": 6,

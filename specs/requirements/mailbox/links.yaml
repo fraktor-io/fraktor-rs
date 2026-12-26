@@ -7,7 +7,7 @@ quint:
   specs:
     - spec: crates/actor/kernel/specs/boundary/single_consumer_mailbox_boundary.qnt
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/interface/closed_mailbox_routing_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/closed_mailbox_routing_contract.qnt
       model_internal: [init, step]
     - spec: crates/actor/bundle/specs/interface/mailbox_dead_letter_routing_contract.qnt
       model_internal: [init, step]
@@ -17,11 +17,11 @@ quint:
       model_internal: [init, initWith, step]
     - spec: crates/actor/bundle/specs/interface/mailbox_selection_contract.qnt
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/interface/control_aware_mailbox_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/control_aware_mailbox_contract.qnt
       model_internal: [init, initWith, step]
-    - spec: crates/actor/bundle/specs/interface/bounded_blocking_queue_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/bounded_blocking_queue_contract.qnt
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/interface/bounded_blocking_queue_iterator_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/bounded_blocking_queue_iterator_contract.qnt
       model_internal: [init, step]
     - spec: crates/actor/kernel/specs/impl/bounded_push_wait_impl.qnt
       model_internal: [init, initWith, step]

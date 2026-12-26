@@ -2,7 +2,7 @@
   "issue": 1759,
   "tracking_issue": 1759,
   "behavior": "非同期の直列化器の同期の呼び出しは警告を 1 回出し、blocking-api のある構成では future の完了まで待ち、無い構成では 1 回だけ poll して終わっていなければ IllegalState で失敗し future を捨てる。",
-  "spec": "crates/actor/bundle/specs/interface/async_serializer_sync_call_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/async_serializer_sync_call_contract.qnt",
   "module": "async_serializer_sync_call",
   "run": "waitPendingTest",
   "replay": "async-serializer-sync-call",

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the runs of `crates/actor/bundle/specs/interface/circuit_breaker_contract.qnt`
+//! Replays the runs of `crates/actor/kernel/specs/interface/circuit_breaker_contract.qnt`
 //! (#1775) against the public `CircuitBreaker`: each action of a run is taken
 //! on a real breaker whose timers run on a stepped scheduler, and the breaker
 //! observed after it is compared with the model's state. Every observed value

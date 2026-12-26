@@ -2,7 +2,7 @@
   "issue": 444,
   "tracking_issue": 884,
   "behavior": "閉じた子への止めの送り直しを、抑制された dead letter として流す",
-  "spec": "crates/actor/bundle/specs/interface/closed_mailbox_routing_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/closed_mailbox_routing_contract.qnt",
   "module": "closed_mailbox_routing",
   "run": "closedChildTest",
   "replay": "closed-mailbox-watch"

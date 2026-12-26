@@ -9,7 +9,7 @@
   "job": "check",
   "step": "cargo test",
   "generator": "scripts/quint_run_fixtures.py",
-  "spec": "crates/actor/bundle/specs/interface/actor_timers_cadence_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/actor_timers_cadence_contract.qnt",
   "test": "actor_timers_cadence_rejects_each_mutant",
   "fixture": "crates/actor/bundle/tests/actor_timers_cadence_BugCancelAllKeepsOne_traces.json"
 }

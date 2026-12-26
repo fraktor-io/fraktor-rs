@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `specs/interface/coordinated_shutdown_watcher_contract.qnt` (#2097)
+//! Replays the named runs of `../kernel/specs/interface/coordinated_shutdown_watcher_contract.qnt` (#2097)
 //! against real `ActorSystem` and `CoordinatedShutdown` instances.
 //! The replay drains the dispatcher after stopping the actor, opening a
 //! phase or releasing the phase gate. It observes completion at the phase

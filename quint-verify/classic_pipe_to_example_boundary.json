@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/boundary/classic_pipe_to_example_boundary.qnt",
+  "spec": "crates/actor/kernel/specs/boundary/classic_pipe_to_example_boundary.qnt",
   "main": "classic_pipe_to_example",
   "invariant": "invariant",
   "max_steps": 11,

@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the named runs and negative-control mutant of
-//! `specs/interface/coordinated_shutdown_duplicate_drop_contract.qnt` on a real `ActorSystem`
+//! `../kernel/specs/interface/coordinated_shutdown_duplicate_drop_contract.qnt` on a real `ActorSystem`
 //! (#867).
 
 use std::collections::BTreeMap;

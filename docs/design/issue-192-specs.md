@@ -142,7 +142,7 @@ File layout and contents:
 | `crates/actor/bundle/src/kernel/actor/dead_letter.rs` (added in #191; not created here) | Reuse #191's `DeadLetter` value type directly (§2.3; updated in re-review 2 Medium 2 to match actual code) |
 | `crates/actor/bundle/tests/actor_with_bounded_stash_spec.rs` | 5 upstream cases |
 | `crates/actor/bundle/tests/bounded_stash_property_test.rs` | PBT / model check (§3; outside upstream, excluded from ledger counts) |
-| `crates/actor/bundle/specs/interface/bounded_stash_contract.qnt` | Quint spec (§4) |
+| `crates/actor/kernel/specs/interface/bounded_stash_contract.qnt` | Quint spec (§4) |
 
 Capacity types make zero unrepresentable (review M1). Upstream `Stash.scala:185` treats `capacity <= 0` as **unlimited** (default `stash-capacity` is `-1`), and `LinkedBlockingDeque(0)` throws on mailbox capacity 0. The earlier design treating capacity 0 as a boundary is withdrawn.
 
@@ -369,7 +369,7 @@ Add PBT (model check) in `crates/actor/bundle/tests/function_ref_model_test.rs` 
 
 Stash is a state machine tracking count, capacity, queued count, and message locations (stashed, queued, dead-lettered, handled). B3 (oldest dropped on overflow) and B4 (every message reaches dead letters once on stop) are multi-step trace properties, and off-by-one boundary bugs can slip past fixed cases.
 
-- File: `crates/actor/bundle/specs/interface/bounded_stash_contract.qnt` (single file, single module, picked up by CI's `scripts/quint-check-specs.sh` matching `crates/*/specs/*.qnt`, following `TokenBucket`).
+- File: `crates/actor/kernel/specs/interface/bounded_stash_contract.qnt` (single file, single module, picked up by CI's `scripts/quint-check-specs.sh` matching `crates/*/specs/*.qnt`, following `TokenBucket`).
 - State: `stashed: List[int]` (message IDs, oldest first), `queued: List[int]` (mailbox queue, oldest first), `dead: List[int]` (emission order), `handled: List[int]`; config as `pure val` (stash and mailbox capacity pairs, using `Unlimited` and small `Limited` instances, never 0; M1).
 - Transitions: `tell` (enqueues up to mailbox limit so non-empty queues can form; M3), `stashNext`, `unstashAll`, `stop`, `handleOne` (moves head of queue to handled). Define `init` and `step` explicitly as `any { init, tell, stashNext, unstashAll, stop, handleOne }` so CI `quint run` can take steps even after `stop` (following `token_bucket`).
 - Invariants: `stashWithinCapacity` (B1), `noLossNoDuplication` (every ID appears in exactly one of stashed, queued, dead, or handled), `deadLettersAreOldestOnOverflow` (B3: dropped set is oldest and emitted newest-victim-first), combined as `val invariant`.

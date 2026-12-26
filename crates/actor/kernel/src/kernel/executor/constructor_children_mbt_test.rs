@@ -257,7 +257,7 @@ impl Driver for Replay {
 fn replays_constructor_children() {
   run_mbt(
     "constructor_children",
-    "../../crates/actor/bundle/specs/interface/constructor_children_contract.qnt",
+    "../../crates/actor/kernel/specs/interface/constructor_children_contract.qnt",
     None,
     "0x487",
     64,
@@ -275,7 +275,7 @@ type Mutant = TraceMutant<'static, ModelState>;
 fn constructor_children_rejects_each_mutant() {
   assert_rejects_mutants_with_start(
     "constructor_children",
-    "../../crates/actor/bundle/specs/interface/constructor_children_contract.qnt",
+    "../../crates/actor/kernel/specs/interface/constructor_children_contract.qnt",
     ("0x487", 64, 8),
     &[
       // The parent's constructor cannot create its first child. Every start

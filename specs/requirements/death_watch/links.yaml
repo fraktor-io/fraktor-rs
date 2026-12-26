@@ -378,7 +378,7 @@ source_cases:
     case: fail a monitor which does not handle Terminated()
     other_domain:
       domain: death_pact_supervision
-      spec: crates/actor/bundle/specs/interface/death_pact_supervision_contract.qnt
+      spec: crates/actor/kernel/specs/interface/death_pact_supervision_contract.qnt
       reason: DeathPactException from an unhandled Terminated and supervision Stop are owned by death_pact_supervision.qnt
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala
     case: be able to watch a child with the same name after the old died

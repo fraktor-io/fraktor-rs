@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/interface/consistent_hashing_router_contract.qnt."""
+"""The fixture of crates/actor/kernel/specs/interface/consistent_hashing_router_contract.qnt."""
 
 from __future__ import annotations
 

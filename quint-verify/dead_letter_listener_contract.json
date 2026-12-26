@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/dead_letter_listener_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt",
   "main": "dead_letter_listener",
   "invariant": "invariant",
   "max_steps": 5,

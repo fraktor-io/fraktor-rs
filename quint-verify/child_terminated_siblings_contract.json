@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/child_terminated_siblings_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/child_terminated_siblings_contract.qnt",
   "main": "child_terminated_siblings",
   "invariant": "invariant",
   "max_steps": 5,

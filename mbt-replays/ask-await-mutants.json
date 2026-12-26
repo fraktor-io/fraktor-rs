@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/ask_await_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/ask_await_contract.qnt",
   "source": "crates/actor/kernel/src/kernel/pattern/ask_await_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/interface/bounded_blocking_queue_iterator_contract.qnt (#1953).
+"""The fixture of crates/actor/kernel/specs/interface/bounded_blocking_queue_iterator_contract.qnt (#1953).
 
 The runs the replay takes are the positive runs: the `bug*Test` runs show a
 defect through a `bug` argument the replay has no call for. Each mutant takes

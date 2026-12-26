@@ -10,7 +10,7 @@ domain: classic_graceful_stop_example
 domain_code: CGS
 quint:
   specs:
-  - spec: crates/actor/bundle/specs/boundary/classic_graceful_stop_example_boundary.qnt
+  - spec: crates/actor/kernel/specs/boundary/classic_graceful_stop_example_boundary.qnt
     model_internal:
     - step
     - handleCoordinator

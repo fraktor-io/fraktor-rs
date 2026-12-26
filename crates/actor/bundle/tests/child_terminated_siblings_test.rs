@@ -25,7 +25,7 @@
 // queued, does not matter. Design: docs/design/issue-709-child-terminated-siblings.md.
 //
 // The last two tests replay the runs of
-// crates/actor/bundle/specs/interface/child_terminated_siblings_contract.qnt from the fixture
+// crates/actor/kernel/specs/interface/child_terminated_siblings_contract.qnt from the fixture
 // child_terminated_siblings_traces.json, which
 // scripts/child_terminated_siblings_traces.py writes.
 

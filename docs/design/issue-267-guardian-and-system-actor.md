@@ -150,7 +150,7 @@ Store the `/user` handle in the executor's `SharedTables` as a write-once `spin:
 
 ### 4.6 MBT
 
-The model is `crates/actor/bundle/specs/interface/custom_guardian_contract.qnt`. `system_termination.qnt` models the default system's shutdown stages (hooks, `/system` stage, failure ordering) in detail, and adding custom-guardian inputs there would duplicate the model.
+The model is `crates/actor/kernel/specs/interface/custom_guardian_contract.qnt`. `system_termination.qnt` models the default system's shutdown stages (hooks, `/system` stage, failure ordering) in detail, and adding custom-guardian inputs there would duplicate the model.
 
 - Inputs: external creation, message to guardian, a message that keeps the guardian busy, the children it creates meanwhile, its return from that message or its failure in it, guardian self-stop, `PoisonPill`, guardian failure, `terminate`, and a stop, a `PoisonPill` or a `Kill` for `/system` and for root.
 - Invariants: external creation is always rejected; the guardian gets every child it asks for; system termination coincides with guardian termination and waits for nothing but a busy guardian; no child stops while the guardian goes on; `post_stop` order is child, guardian, `/system` actor when `/user` ends first, and `/system` actor, child, guardian when `/system` does; the termination completes unless root has failed.

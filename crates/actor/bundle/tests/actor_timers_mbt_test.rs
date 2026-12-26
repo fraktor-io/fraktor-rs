@@ -14,8 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// Replays the runs of `specs/interface/actor_timers_contract.qnt` (#1540) and
-// `specs/interface/actor_timers_cadence_contract.qnt` (#1115) from the fixtures
+// Replays the runs of `../kernel/specs/interface/actor_timers_contract.qnt` (#1540) and
+// `../kernel/specs/interface/actor_timers_cadence_contract.qnt` (#1115) from the fixtures
 // `actor_timers_traces.json` and `actor_timers_cadence_traces.json` (written by
 // scripts/quint_run_fixtures.py) on a real `ActorSystem` with a clock the test
 // moves. The cadence spec's runs use the actions below that start repeating

@@ -5,12 +5,12 @@ domain: stash
 domain_code: STASH
 quint:
   specs:
-    - spec: crates/actor/bundle/specs/interface/bounded_stash_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/bounded_stash_contract.qnt
       invariant_root: invariant
       # 空の stash に対する unstashAll も MBT は再生する。
       step_action: replayStep
       model_internal: [init]
-    - spec: crates/actor/bundle/specs/interface/classic_stash_protocol_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/classic_stash_protocol_contract.qnt
       invariant_root: invariant
       step_action: step
       model_internal: [init, quiesce]

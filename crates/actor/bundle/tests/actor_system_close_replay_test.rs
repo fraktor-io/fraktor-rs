@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// #849: replays `specs/interface/actor_system_close_contract.qnt` traces (written by
+// #849: replays `../kernel/specs/interface/actor_system_close_contract.qnt` traces (written by
 // scripts/actor_system_close_traces.py). A termination hook in the system
 // branch does not answer before `terminate()` returns. `close()` is called
 // on a system with no wait driver attached, and another thread answers for

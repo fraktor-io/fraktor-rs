@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/classic_stash_protocol_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/classic_stash_protocol_contract.qnt",
   "main": "classic_stash_protocol",
   "invariant": "invariant",
   "max_steps": 9,

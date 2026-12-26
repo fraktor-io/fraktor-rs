@@ -2,7 +2,7 @@
   "issue": 165,
   "tracking_issue": 165,
   "behavior": "ActorPath::from_string validates the # fragment of the last path element as a signed 32-bit integer UID and rejects non-numeric UIDs such as #f.",
-  "spec": "crates/actor/bundle/specs/interface/actor_address_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/actor_address_contract.qnt",
   "module": "actor_address",
   "run": "actorPathUidTest",
   "replay": "actor-address",

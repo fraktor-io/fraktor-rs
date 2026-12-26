@@ -1,7 +1,7 @@
 {
   "issue": 1300,
   "behavior": "ゼロの timeout の ask は、生きている宛先に問いを送らず、原典の文面の引数の誤り（NonPositiveAskTimeoutError）で失敗する",
-  "spec": "crates/actor/bundle/specs/interface/ask_start_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/ask_start_contract.qnt",
   "module": "ask_start",
   "run": "zeroTimeoutIsNotSentTest",
   "replay": "ask-start",

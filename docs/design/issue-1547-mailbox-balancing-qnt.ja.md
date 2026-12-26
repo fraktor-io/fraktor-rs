@@ -11,7 +11,7 @@
 
 `#1547` の方針に従い、状態空間を小さく保ち 1:1 MBT を組みやすくするため 2 本の新規 `.qnt` に分離した：
 
-1. **`crates/actor/bundle/specs/interface/control_aware_mailbox_contract.qnt`**（`quint-verify/control_aware_mailbox_contract.json`）
+1. **`crates/actor/kernel/specs/interface/control_aware_mailbox_contract.qnt`**（`quint-verify/control_aware_mailbox_contract.json`）
    - `controlQueue` と `normalQueue` の 2 本のキューを持ち、有界モード（`CAP = 3`）では Pekko `BoundedControlAwareMailbox.MessageQueue`（L973–1040）と同じく 2 キュー合計サイズで容量制限し、満杯超過は `deadLetters` へ送る。
    - `dequeue` は `controlQueue` が空でない限り必ず `controlQueue` 先頭を取り出し、空のときのみ `normalQueue` 先頭を取り出す。
    - 不変条件：`sizeWithinCapacity`・`controlPriorityRespected`・`controlFifoPreserved`・`normalFifoPreserved`・`noMessageLostOrDuplicated`。

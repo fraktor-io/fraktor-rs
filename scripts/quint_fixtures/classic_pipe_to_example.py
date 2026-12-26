@@ -3,7 +3,7 @@
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
-    spec="crates/actor/bundle/specs/boundary/classic_pipe_to_example_boundary.qnt",
+    spec="crates/actor/kernel/specs/boundary/classic_pipe_to_example_boundary.qnt",
     out="examples/tests/fixtures/classic_pipe_to_example_traces.json",
     runs=("repliesTest", "capacityTest", "refillTest", "restartTest"),
     fields=("event", "pending"),

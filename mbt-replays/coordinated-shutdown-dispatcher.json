@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/coordinated_shutdown_dispatcher_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/coordinated_shutdown_dispatcher_contract.qnt",
   "source": "crates/actor/bundle/tests/coordinated_shutdown_dispatcher_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

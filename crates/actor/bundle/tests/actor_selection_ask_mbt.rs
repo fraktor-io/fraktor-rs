@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// Replays the named runs of `specs/interface/actor_selection_ask_contract.qnt` on a real
+// Replays the named runs of `../kernel/specs/interface/actor_selection_ask_contract.qnt` on a real
 // selection ask and `resolve_one` (the quint job). The negative control
 // (#1160) replays the run of each of four mutants of the spec, without the
 // runs' expectations: the second ask reuses the first one's sender, a clock
@@ -637,7 +637,7 @@ struct Mutant {
   differs: fn(&Observation, &Observation) -> bool,
 }
 
-const SPEC: &str = "specs/interface/actor_selection_ask_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/actor_selection_ask_contract.qnt";
 
 const MUTANTS: [Mutant; 4] = [
   // Both asks report the same sender.

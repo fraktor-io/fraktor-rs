@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/interface/auto_receive_contract.qnt` on the subject of the scenes.
+//! Replays `../kernel/specs/interface/auto_receive_contract.qnt` on the subject of the scenes.
 //!
 //! An action gives the subject its messages, and `turn` runs one of them. What
 //! that message showed has to be the steps of the model.
@@ -37,7 +37,7 @@ use serde::Deserialize;
 
 use crate::scene::{identify, Drive, HeldTasks, Scene, CANCEL, DECIDE, SCHEDULE};
 
-const SPEC: &str = "specs/interface/auto_receive_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/auto_receive_contract.qnt";
 const SEED: &str = "0x2413";
 const SAMPLES: usize = 1_000;
 const MUTANT_SAMPLES: usize = 300;

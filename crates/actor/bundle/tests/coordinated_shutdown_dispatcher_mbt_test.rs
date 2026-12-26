@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/interface/coordinated_shutdown_dispatcher_contract.qnt`
+//! Replays `../kernel/specs/interface/coordinated_shutdown_dispatcher_contract.qnt`
 //! against a real `ActorSystem` whose default dispatcher has one thread (#2608).
 //!
 //! The tasks of two phases and the termination callback tell the thread they ran
@@ -56,8 +56,11 @@ use serde::Deserialize;
 
 use support::{differences_after, walks, Compared, Differences, Fields, Trail};
 
-const MODEL: (&str, &str, &str) =
-  ("specs/interface/coordinated_shutdown_dispatcher_contract.qnt", "coordinated_shutdown_dispatcher", "0x2608");
+const MODEL: (&str, &str, &str) = (
+  "../kernel/specs/interface/coordinated_shutdown_dispatcher_contract.qnt",
+  "coordinated_shutdown_dispatcher",
+  "0x2608",
+);
 /// The random walks of a replay, and the steps of each.
 const WALKS: (usize, usize) = (30, 8);
 const SYSTEM_NAME: &str = "ShutdownDispatcherMbt";

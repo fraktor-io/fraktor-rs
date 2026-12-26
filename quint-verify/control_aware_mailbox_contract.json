@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/control_aware_mailbox_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/control_aware_mailbox_contract.qnt",
   "main": "control_aware_mailbox",
   "invariant": "invariant",
   "max_steps": 6,

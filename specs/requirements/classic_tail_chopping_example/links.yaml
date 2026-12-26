@@ -3,7 +3,7 @@ domain: classic_tail_chopping_example
 domain_code: CTC
 quint:
   specs:
-  - spec: crates/actor/bundle/specs/boundary/classic_tail_chopping_example_boundary.qnt
+  - spec: crates/actor/kernel/specs/boundary/classic_tail_chopping_example_boundary.qnt
     model_internal:
     - step
 pekko:

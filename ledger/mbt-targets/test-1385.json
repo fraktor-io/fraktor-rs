@@ -2,7 +2,7 @@
   "issue": 1385,
   "tracking_issue": 1385,
   "behavior": "BoundedBlockingQueue の put・take は原典どおり、満杯・空のあいだ notFull・notEmpty で待ち、起こされたら大きさを確かめ直してから入れる・取る。take・poll は notFull を、put・offer は notEmpty を通知し、clear は notFull の待ち手を全員起こす。通知は先に待った者から届き、一度眠った待ち手が、待っている変化の後も眠り続けることは無い",
-  "spec": "crates/actor/bundle/specs/interface/bounded_blocking_queue_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/bounded_blocking_queue_contract.qnt",
   "module": "bounded_blocking_queue",
   "run": "putBlocksUntilTakeTest",
   "replay": "bounded-blocking-queue",

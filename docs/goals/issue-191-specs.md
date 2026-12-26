@@ -44,13 +44,13 @@ Because `DeadLetterListener` counting involves state transitions, it was specifi
 
 | Spec | Modeled elements | Invariants |
 |:---|:---|:---|
-| `crates/actor/bundle/specs/interface/dead_letter_listener_contract.qnt` | Mode (`Logging`/`Suspended`), count, time, deadline, limit, and suspension duration (initialized as state variables via `initWith` because `const` triggers QNT500 in CI) | `countIsUnsuppressedSeen` (L1), `noLogWhileSuspended` (L2), `suspendAtLimit` (L3), `resumeResetsCount` (L4), `deadlineIsStrict` (L5) |
+| `crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt` | Mode (`Logging`/`Suspended`), count, time, deadline, limit, and suspension duration (initialized as state variables via `initWith` because `const` triggers QNT500 in CI) | `countIsUnsuppressedSeen` (L1), `noLogWhileSuspended` (L2), `suspendAtLimit` (L3), `resumeResetsCount` (L4), `deadlineIsStrict` (L5) |
 
 Check results (quint 0.32.0 via `scripts/quint-check-specs.sh`):
 
 | Command | Result |
 |:---|:---|
-| `quint typecheck crates/actor/bundle/specs/interface/dead_letter_listener_contract.qnt` | Passed |
+| `quint typecheck crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt` | Passed |
 | `quint test` (`limit4Test`, `limit1Test`, `limit2shortTest`, `unlimitedTest`) | 4 passed |
 | `quint run --invariant=invariant --max-steps=20 --max-samples=10000` | No violation found |
 

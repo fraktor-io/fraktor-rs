@@ -19,7 +19,7 @@ quint:
       model_internal: [init, step, take]
     - spec: crates/actor/kernel/specs/impl/event_stream_unsubscriber_impl.qnt
       model_internal: [init, step, postWatchesImmediatelyBug, drainOwnedOnlyBug]
-    - spec: crates/actor/bundle/specs/interface/actor_event_bus_order_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/actor_event_bus_order_contract.qnt
       model_internal: [init, step]
     - spec: crates/actor/kernel/specs/impl/actor_event_bus_swap_impl.qnt
       model_internal:
@@ -36,7 +36,7 @@ quint:
       model_internal: [init, step]
     - spec: crates/actor/kernel/specs/impl/event_bus_cleanup_impl.qnt
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/interface/dead_letter_listener_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/dead_letter_listener_contract.qnt
       model_internal: [init, step]
     - spec: crates/actor/testkit/specs/interface/dead_letter_warning_subscription_contract.qnt
       model_internal: [init, step]

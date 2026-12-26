@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `specs/interface/ask_deadline_delivery_contract.qnt` (#1501) against
+//! Replays the named runs of `../kernel/specs/interface/ask_deadline_delivery_contract.qnt` (#1501) against
 //! a real `ActorSystem` and the standard library's real-time ask deadline
 //! timer.
 //!

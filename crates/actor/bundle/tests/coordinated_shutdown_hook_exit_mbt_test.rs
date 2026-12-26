@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the `runningShutdownHook = true` runs of
-//! `specs/interface/coordinated_shutdown_system_contract.qnt` in an isolated integration-test
+//! `../kernel/specs/interface/coordinated_shutdown_system_contract.qnt` in an isolated integration-test
 //! binary (#549), comparing every field of the spec's `system` record after
 //! every step.
 //!
