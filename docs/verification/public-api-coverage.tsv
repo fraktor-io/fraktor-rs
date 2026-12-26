@@ -4891,6 +4891,7 @@ pub fn fraktor_config_domain::resolve::LayerWindow::reads_layers(self) -> bool	c
 pub fn fraktor_config_domain::resolve::LayerWindow::select(is_container: bool, path_windowed: bool, below: StackWindow) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::OpenWindow::new(path: u32, definition: u32) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::OpenWindow::reentered(windows: &[Self], opened: Self) -> Option<usize>	config-resolve-domain
+pub fn fraktor_config_domain::resolve::ReadScope::at_value(self, cycle_broken: bool) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::ReadScope::in_concatenation(self) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::ReadScope::in_container(self) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::ReadScope::in_target(self) -> Self	config-resolve-domain

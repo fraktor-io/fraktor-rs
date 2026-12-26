@@ -354,6 +354,32 @@ fn a_value_read_counts_unless_it_settles_the_reference() {
 }
 
 #[test]
+fn a_value_from_a_broken_cycle_settles_no_mere_reference() {
+  let outside = ReadScope::outside();
+  let target = outside.in_window(1, WindowAlias::Alias).in_target();
+  for (scope, settled) in [
+    // Mere substitutions alone lead from the target to the reference.
+    (target, false),
+    (target.in_target(), false),
+    (target.in_window(2, WindowAlias::Alias), false),
+    // A container or a concatenation of the target, or a definition that is no alias, reads the value.
+    (target.in_container(), true),
+    (target.in_container().in_window(2, WindowAlias::Alias), true),
+    (target.in_concatenation(), true),
+    (target.in_window(2, WindowAlias::Separate), true),
+    // The next target is a mere substitution again.
+    (target.in_concatenation().in_window(2, WindowAlias::Alias).in_target(), false),
+    (outside, false),
+  ] {
+    let broken = scope.at_value(true);
+    assert_eq!([2, 3].map(|index| broken.settles(index)), [settled; 2], "scope={scope:?}");
+    assert_eq!(scope.at_value(false), scope);
+    // What a target inside this scope reads is judged as before.
+    assert_eq!(broken.in_target(), scope.in_target());
+  }
+}
+
+#[test]
 fn a_window_is_an_alias_only_while_mere_unhidden_substitutions_lead_to_it() {
   for (is_substitution, is_hidden) in [(false, false), (false, true), (true, false), (true, true)] {
     let decide = |outer| WindowAlias::decide(is_substitution, is_hidden, outer);

@@ -309,7 +309,7 @@ impl Resolver<'_> {
         let broke_here = self.cycle_broken;
         self.cycle_broken = prev_cycle_broken || broke_here;
         let window_reads = self.window_reads;
-        self.window_reads = prev_window_reads.merged(window_reads, self.read_scope);
+        self.window_reads = prev_window_reads.merged(window_reads, self.read_scope.at_value(broke_here));
         let popped = self.visit_stack.pop();
         debug_assert_eq!(popped, Some(target_id));
         match result {
@@ -352,7 +352,7 @@ impl Resolver<'_> {
   /// `found` a value there.
   fn note_window_read(&mut self, index: usize, found: bool) {
     self.window_reads = if found {
-      self.window_reads.with_value_read(index, self.read_scope)
+      self.window_reads.with_value_read(index, self.read_scope.at_value(self.cycle_broken))
     } else {
       self.window_reads.with_read(index, false)
     };

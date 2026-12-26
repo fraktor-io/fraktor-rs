@@ -71,11 +71,12 @@ structure resolve.open_window.OpenWindow where
   definition : Std.U32
 
 /-- [fraktor_config_domain::resolve::read_scope::ReadScope]
-    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 15:0-20:1
+    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 19:0-26:1
     Visibility: public -/
 structure resolve.read_scope.ReadScope where
   settled_from : Option Std.Usize
   alias_from : Option Std.Usize
+  is_reference : Bool
 
 /-- [fraktor_config_domain::resolve::window_alias::WindowAlias]
     Source: 'crates/config/domain/src/resolve/window_alias.rs', lines 7:0-12:1

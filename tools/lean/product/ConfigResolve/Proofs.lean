@@ -1115,7 +1115,9 @@ private theorem alias_from_spec (steps : List Step) :
     | target => simpa [enter, ReadScope.in_target, KeepsValue] using ⟨hsome, hnone⟩
     | window index definition =>
       cases definition with
-      | Separate => simp [enter, ReadScope.in_window, KeepsValue]
+      | Separate =>
+        cases href : scope.is_reference <;>
+          simp [enter, ReadScope.in_window, WindowAlias.is_alias, KeepsValue, href]
       | Alias =>
         cases halias : scope.alias_from with
         | none =>
@@ -1123,18 +1125,23 @@ private theorem alias_from_spec (steps : List Step) :
           have hout : ∀ i, ¬ OutermostWithValue steps i := by
             intro i hi
             simp [(hsome i).2 hi] at halias
-          simp [enter, ReadScope.in_window, KeepsValue, halias, hno, hout]
+          cases href : scope.is_reference <;>
+            simp [enter, ReadScope.in_window, WindowAlias.is_alias, KeepsValue, halias, href, hno,
+              hout]
         | some first =>
           have hyes : ¬ ∀ i, ¬ HasValueOfField steps i := by
             intro h
             simp [hnone.2 h] at halias
           rw [halias] at hsome
-          simp only [enter, ReadScope.in_window, halias, WP.spec_ok, KeepsValue]
-          refine ⟨fun i => ?_, ?_⟩
-          · rw [hsome i]
-            simp [hyes]
-          · simp only [reduceCtorEq, false_iff]
-            exact fun h => h index (Or.inr rfl)
+          cases href : scope.is_reference
+          all_goals
+            simp only [enter, ReadScope.in_window, WindowAlias.is_alias, halias, href, bind_ok,
+              Bool.false_eq_true, ↓reduceIte, WP.spec_ok, KeepsValue]
+            refine ⟨fun i => ?_, ?_⟩
+            · rw [hsome i]
+              simp [hyes]
+            · simp only [reduceCtorEq, false_iff]
+              exact fun h => h index (Or.inr rfl)
 
 /-- A value that a target reads in a window settles its reference exactly when the target has the
     value of the outermost field that leads to it by mere substitutions, and the window is not outside
@@ -1197,8 +1204,9 @@ theorem part_is_settled_iff_target_or_container (steps : List Step) (index : Std
       rw [hr]
       simp [ReadScope.settles]
     | window opened definition =>
-      cases definition <;> cases halias : scope.alias_from <;>
-        simp only [scopeAfter, enter, ReadScope.in_window, halias, bind_ok] <;>
+      cases definition <;> cases halias : scope.alias_from <;> cases href : scope.is_reference <;>
+        simp only [scopeAfter, enter, ReadScope.in_window, WindowAlias.is_alias, halias, href,
+          bind_ok, Bool.false_eq_true, ↓reduceIte] <;>
         refine WP.spec_mono (ih hrest _) ?_ <;>
         intro r hr <;>
         rw [hr] <;>
@@ -1206,6 +1214,85 @@ theorem part_is_settled_iff_target_or_container (steps : List Step) (index : Std
 
 /-- Whether a value from the window at `index` settles the reference at hand. -/
 def Settled (scope : ReadScope) (index : Std.Usize) : Prop := ReadScope.settles scope index = ok true
+
+private theorem reference_spec (steps : List Step) (hsteps : Step.target ∉ steps) :
+    ∀ scope : ReadScope,
+      scopeAfter scope steps ⦃ r =>
+        r.is_reference = true ↔
+          scope.is_reference = true ∧ ∀ step ∈ steps, KeepsValue step ⦄ := by
+  induction steps with
+  | nil => intro scope; simp [scopeAfter]
+  | cons step rest ih =>
+    intro scope
+    have hrest : Step.target ∉ rest := fun h => hsteps (List.mem_cons_of_mem _ h)
+    cases step with
+    | target => simp at hsteps
+    | container =>
+      simp only [scopeAfter, enter, ReadScope.in_container, bind_ok]
+      refine WP.spec_mono (ih hrest _) ?_
+      intro r hr
+      rw [hr]
+      simp [KeepsValue]
+    | concatenation =>
+      simp only [scopeAfter, enter, ReadScope.in_concatenation, bind_ok]
+      refine WP.spec_mono (ih hrest _) ?_
+      intro r hr
+      rw [hr]
+      simp [KeepsValue]
+    | window opened definition =>
+      cases definition <;> cases halias : scope.alias_from <;> cases href : scope.is_reference <;>
+        simp only [scopeAfter, enter, ReadScope.in_window, WindowAlias.is_alias, halias, href,
+          bind_ok, Bool.false_eq_true, ↓reduceIte] <;>
+        refine WP.spec_mono (ih hrest _) ?_ <;>
+        intro r hr <;>
+        rw [hr] <;>
+        simp [KeepsValue]
+
+/-- `outer` lead from the root to a target, and `inner` from there to a reference. A value from a
+    window settles that reference as the two theorems above say, except when the value was found by
+    breaking a cycle and nothing but mere substitutions lie between the target and the reference. The
+    target then has the final value of the field, to which the references that were left out can still
+    add.
+    Source: Lightbend config v1.4.9 `HOCON.md:847-853` (a substitution has the final value of its
+    path, and an optional reference that closes a cycle is missing) and `HOCON.md:883-890`. -/
+theorem value_after_broken_cycle_settles_iff_no_mere_reference (outer inner : List Step)
+    (index : Std.Usize) (cycle_broken : Bool) (hinner : Step.target ∉ inner) :
+    (do let start ← ReadScope.outside
+        let target ← scopeAfter start (outer ++ [.target])
+        let reference ← scopeAfter target inner
+        let value ← ReadScope.at_value reference cycle_broken
+        ReadScope.settles value index) ⦃ r =>
+      r = true ↔
+        (Step.container ∈ inner ∨
+          ∃ first, OutermostWithValue outer first ∧ first.val ≤ index.val) ∧
+          ¬ (cycle_broken = true ∧ ∀ step ∈ inner, KeepsValue step) ⦄ := by
+  obtain ⟨before, hbefore, -⟩ := spec_result (alias_from_spec outer)
+  obtain ⟨settled, hsettled, hsettledspec⟩ :=
+    spec_result (target_is_settled_iff_a_field_has_its_value outer index)
+  simp only [ReadScope.outside, bind_ok] at hbefore
+  simp only [ReadScope.outside, bind_ok, scope_after_snoc, hbefore, enter, ReadScope.in_target]
+    at hsettled ⊢
+  obtain ⟨reference, hreference, href⟩ := spec_result (reference_spec inner hinner
+    { settled_from := before.alias_from, alias_from := before.alias_from, is_reference := true })
+  obtain ⟨part, hpart, hpartspec⟩ := spec_result (part_is_settled_iff_target_or_container inner index
+    hinner
+    { settled_from := before.alias_from, alias_from := before.alias_from, is_reference := true })
+  simp only [hreference, bind_ok] at hpart ⊢
+  rw [hsettled, ok.injEq, hsettledspec] at hpartspec
+  simp only [true_and] at href
+  cases cycle_broken with
+  | false => simpa [ReadScope.at_value, hpart] using hpartspec
+  | true =>
+    cases h : reference.is_reference with
+    | false =>
+      rw [h] at href
+      simp only [Bool.false_eq_true, false_iff] at href
+      simpa [ReadScope.at_value, h, hpart, href] using hpartspec
+    | true =>
+      have hkeeps := href.1 h
+      simp only [ReadScope.at_value, h, ↓reduceIte, bind_ok, ReadScope.settles, WP.spec_ok,
+        Bool.false_eq_true, true_and, false_iff]
+      exact fun hall => hall.2 hkeeps
 
 /-- A later window is inside an earlier one, so when a value from the earlier one settles a reference,
     one from the later one does so as well. The outermost look of a target therefore decides for all.

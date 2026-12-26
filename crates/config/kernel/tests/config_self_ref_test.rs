@@ -695,6 +695,33 @@ fn an_alias_between_a_container_and_an_earlier_value_gets_the_final_value() {
   }
 }
 
+// `HOCON.md` lines 847-853: a mere `${b}` has the final value of `b`. The lower object of `b` lacks `x`
+// while `a` is resolved for `b`, because `${?a}` closes the cycle there, so that object is not yet the
+// value of `a` (PR #2984 review).
+#[test]
+fn an_alias_does_not_keep_a_lower_object_that_a_broken_cycle_left_incomplete() {
+  for (hocon, expected) in [
+    ("a=${b}\nb={x=${?a}}\nb=${?a}", r#"{"a":{},"b":{}}"#),
+    // The root reaches `b` first, or more aliases lead to it.
+    ("b={x=${?z}}\nb=${?z}\nz=${b}", r#"{"b":{},"z":{}}"#),
+    ("a=${c}\nc=${b}\nb={x=${?a}}\nb=${?a}", r#"{"a":{},"b":{},"c":{}}"#),
+    ("a=${b}\nb={x=${?a}}\nb=${?c}\nc=${?a}", r#"{"a":{},"b":{},"c":{}}"#),
+    // The lower object has another field, or stands behind an empty one or a substitution.
+    ("a=${b}\nb={x=${?a}, y=1}\nb=${?a}", r#"{"a":{"y":1},"b":{"y":1}}"#),
+    ("a=${b}\nb={x=${?a}}\nb={}\nb=${?a}", r#"{"a":{},"b":{}}"#),
+    ("a=${b}\nb=${c}\nb=${?a}\nc={x=${?a}}", r#"{"a":{},"b":{},"c":{}}"#),
+    // The fields of another object.
+    ("o={a=${o.b}, b={x=${?o.a}}}\no.b=${?o.a}", r#"{"o":{"a":{},"b":{}}}"#),
+    // `b` is a concatenation, so it keeps the value that it got from the earlier `a`.
+    ("a=[0]\na=${b}\na=${a}\nb=${a}[2]", r#"{"a":[0,2],"b":[0,2]}"#),
+    ("a={0=1}\na=${b}\nb=${a}[2]", r#"{"a":[1,2],"b":[1,2]}"#),
+    ("a={0=1, y=${?b}}\na=${b}\nb=${a}[2]", r#"{"a":[1,2],"b":[1,2]}"#),
+  ] {
+    let resolved = Config::parse_str(hocon).expect("parse").resolve().map(|config| config.root().to_string());
+    assert_eq!(resolved.as_deref(), Ok(expected), "hocon=`{hocon}`");
+  }
+}
+
 // `HOCON.md` lines 847-848: a substitution has the final value of its path. The merge stack of `z` has
 // nothing to do with `a` and `b`, so a reference inside it reads their completed values (PR #2984
 // review).
