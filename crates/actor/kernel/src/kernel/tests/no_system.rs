@@ -16,7 +16,7 @@
 
 //! A way into a system that runs nothing.
 
-use crate::kernel::dispatch::mailbox::MailboxRun;
+use crate::kernel::dispatch::mailbox::{HandledRun, MailboxRun};
 use crate::kernel::dispatch::pool::{ExecutorLink, SlotRunner};
 use crate::kernel::sync::Arc;
 
@@ -27,8 +27,13 @@ pub(crate) struct NoSystem;
 impl<C> SlotRunner<C> for NoSystem {
   fn run_ticket(&self, _slot: usize) {}
 
-  fn run_mailbox(&self, run: MailboxRun<C>, _link: &ExecutorLink<C>) {
+  fn run_mailbox(&self, run: MailboxRun<C>) -> Option<HandledRun<C>> {
     drop(run);
+    None
+  }
+
+  fn follow_up(&self, _again: Option<MailboxRun<C>>, _link: &ExecutorLink<C>) {
+    panic!("no run is handled")
   }
 
   fn hold(&self) -> Option<Arc<dyn SlotRunner<C>>> {

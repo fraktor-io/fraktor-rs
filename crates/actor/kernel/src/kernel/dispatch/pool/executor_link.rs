@@ -18,12 +18,12 @@
 
 use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
 
-use crate::kernel::dispatch::mailbox::{Mailbox, MailboxCell, MailboxRun, ReservationTracker};
+use crate::kernel::dispatch::mailbox::{HandledRun, Mailbox, MailboxCell, MailboxRun, ReservationTracker};
 use crate::kernel::dispatch::pool::SlotRunner;
 use crate::kernel::sync::{Arc, Weak};
 
 /// The executor of a mailbox and the way of its threads into the system, which
-/// the mailbox keeps from its first hand-over until it closes (#101).
+/// the mailbox keeps from its first hand-over on (#101).
 ///
 /// Pekko's `registerForExecution` reads the executor of the dispatcher in a
 /// volatile field and hands it the mailbox (`Dispatcher.scala:62-65`,
@@ -35,8 +35,12 @@ use crate::kernel::sync::{Arc, Weak};
 /// It holds the system, which holds the mailbox. The close of the mailbox gives
 /// it up, as `detach` ends the use of a dispatcher
 /// (`AbstractDispatcher.scala:201-206`), and no later hand-over brings it back.
-/// The mailbox may close, or run elsewhere, while a thread hands it over or runs
-/// it. So each of them has a reference of its own meanwhile.
+///
+/// The mailbox may close while a thread hands it over or runs it. So a thread
+/// that hands it over has a reference of its own meanwhile, and a thread that
+/// runs it has taken the mailbox's one out of its slot (#2480). The thread puts it
+/// back at the end of the run, unless the run unwinds or a system refuses it after
+/// its end. The link then goes with the run, and the next hand-over makes another.
 pub(crate) struct ExecutorLink<C> {
   executor: Arc<dyn DispatcherExecutor>,
   runner: Arc<dyn SlotRunner<C>>,
@@ -79,9 +83,16 @@ impl<C: MailboxCell> ExecutorLink<C> {
     is_taken
   }
 
-  /// Runs `run` on this thread of the executor.
-  pub(crate) fn run(&self, run: MailboxRun<C>) {
-    self.runner.run_mailbox(run, self);
+  /// Handles the messages of `run` on this thread of the executor. Returns
+  /// `None` when the system has ended.
+  pub(crate) fn run(&self, run: MailboxRun<C>) -> Option<HandledRun<C>> {
+    self.runner.run_mailbox(run)
+  }
+
+  /// Does what comes after a run on this thread of the executor. `again` is the
+  /// run that the mailbox has reserved, because messages are left.
+  pub(crate) fn follow_up(&self, again: Option<MailboxRun<C>>) {
+    self.runner.follow_up(again, self);
   }
 
   /// Hands the refused mailbox to the executor that its dispatcher has now, as

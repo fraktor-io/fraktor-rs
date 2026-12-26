@@ -13,6 +13,9 @@
 //
 // A mailbox keeps a link to its executor from its first hand-over until it
 // closes (#101). The link is "old" once the dispatcher has another executor.
+// A thread that runs the mailbox takes the link out of it, which counts no
+// reference, and puts it back before the mailbox becomes idle (#2480). A mailbox
+// that has closed meanwhile does not take the link back, and the thread drops it.
 //
 // The rules count contexts by sums and not by the sizes of filtered sets. The
 // solver of `quint verify` compares all pairs of elements for the size of a set.
@@ -65,7 +68,8 @@ module dispatcher_direct_run_steps {
     // Mailboxes whose box the executor lost. They stay scheduled without a run,
     // as Pekko's do: only a run or a second rejection clears the bit.
     lost: str -> bool,
-    // What each mailbox keeps of its executor: "none", "now" or "old".
+    // What each mailbox keeps of its executor: "none", "now" or "old". It is
+    // "none" as well while a thread runs the mailbox and has its link in `asked`.
     link: str -> str,
     shares: int,
     alive: bool,
@@ -73,7 +77,8 @@ module dispatcher_direct_run_steps {
     pc: int -> str,
     at: int -> str,
     no: int -> int,
-    // The executor that each context hands its mailbox to, as in `link`.
+    // The executor that each context hands its mailbox to, as in `link`. For a
+    // thread that runs a mailbox it is the link of that mailbox itself.
     asked: int -> str,
     sends: int,
     refusals: int,
@@ -185,6 +190,12 @@ module dispatcher_direct_run_steps {
     not(t.closed.get(m)) or (t.waiting.get(m) == 0 and t.link.get(m) == "none")
   )
 
+  // Whoever reserves an idle mailbox hands it over through its link. So one that
+  // has been handed over before gets the link back before it becomes idle (#2480).
+  pure def idleMailboxHasItsLink(t: State): bool = MAILBOXES.forall(m =>
+    t.closed.get(m) or t.sched.get(m) or t.last.get(m) == 0 or t.link.get(m) != "none"
+  )
+
   pure def closeIsAnnounced(t: State): bool =
     t.open or MAILBOXES.forall(m => t.closed.get(m))
 
@@ -275,6 +286,8 @@ module dispatcher_direct_run_steps {
     }
   }
 
+  // The link moves from the mailbox to the thread, which needs it for the run and
+  // for the next hand-over.
   pure def ranBox(t: State, w: int, r: Ref): State = {
     val m = r._1
     val u = { ...t, boxes: t.boxes.exclude(Set(r)) }
@@ -286,14 +299,21 @@ module dispatcher_direct_run_steps {
       at: u.at.set(w, m),
       no: u.no.set(w, n),
       asked: u.asked.set(w, u.link.get(m)),
+      link: u.link.set(m, "none"),
     }, w, "running")
   }
 
-  // The thread hands the mailbox over again to the executor that it came from.
+  // The thread puts the link back before it clears the bit. In the mode
+  // "idleBeforeLinkBack" it clears the bit first, and the mailbox is as a sender
+  // then finds it: idle, and without its link.
+  //
+  // When messages are left, the thread hands the mailbox over again to the
+  // executor that it came from.
   pure def finished(t: State, w: int): State = {
     val m = t.at.get(w)
     val left = if (t.msgs.get(m) > 0) t.msgs.get(m) - 1 else 0
-    val u = { ...t, msgs: t.msgs.set(m, left) }
+    val back = if (t.closed.get(m) or t.mode == "idleBeforeLinkBack") t.link else t.link.set(m, t.asked.get(w))
+    val u = { ...t, msgs: t.msgs.set(m, left), link: back }
     if (left > 0 and not(u.closed.get(m)) and u.open and u.mode != "noLookAgain") {
       val n = u.last.get(m) + 1
       goto({ ...u, last: u.last.set(m, n), waiting: u.waiting.set(m, n), no: u.no.set(w, n) }, w, "hand")
@@ -302,12 +322,11 @@ module dispatcher_direct_run_steps {
     }
   }
 
+  // The mailbox closes in its own run and has no link to give up. The thread drops
+  // the one that it has when the run is over.
   pure def stoppedInRun(t: State, w: int): State = {
     val m = t.at.get(w)
-    done({
-      ...t,
-      closed: t.closed.set(m, true), msgs: t.msgs.set(m, 0), link: t.link.set(m, "none"), shares: t.shares - 1,
-    }, w)
+    done({ ...t, closed: t.closed.set(m, true), msgs: t.msgs.set(m, 0), shares: t.shares - 1 }, w)
   }
 
   pure def closedMailbox(t: State, m: str): State = {
@@ -322,13 +341,15 @@ module dispatcher_direct_run_steps {
     }
   }
 
+  // The forced end also closes a mailbox that a thread runs. That thread keeps the
+  // message that it handles and the link that it has taken until its run is over.
   pure def shutSystem(t: State): State = {
     val dropped = bit(t.waiting.get("a") != 0) + bit(t.waiting.get("b") != 0)
     {
       ...t,
       open: t.mode == "silentClose",
       closed: MAILBOXES.mapBy(_ => true),
-      msgs: MAILBOXES.mapBy(_ => 0),
+      msgs: MAILBOXES.mapBy(m => runningOn(t, m)),
       waiting: MAILBOXES.mapBy(_ => 0),
       link: unlinked,
       shares: t.shares - dropped,
@@ -368,8 +389,6 @@ module dispatcher_direct_run_steps {
   pure def mayRefuse(t: State, c: int): bool =
     t.refusals < t.scope.refusals or not(t.alive) or t.asked.get(c) == "old"
 
-  pure def noneRuns(t: State): bool = CTX.forall(c => t.pc.get(c) != "running")
-
   // The steps from the state `t`. `go` moves the variables of a file to the next
   // state. This group sends and hands over, and ends the system.
   action stepOfSender(t: State, go: State => bool): bool = any {
@@ -384,7 +403,7 @@ module dispatcher_direct_run_steps {
     nondet c = oneOf(CTX)
     all { mayAccept(t, c), go(accepted(t, c)) },
     nondet c = oneOf(CALLERS)
-    all { t.scope.shut, free(t, c, CALLERS), t.open, noneRuns(t), go(shutSystem(t)) },
+    all { t.scope.shut, free(t, c, CALLERS), t.open, go(shutSystem(t)) },
     all { t.scope.dies, t.alive, go(died(t)) },
   }
 
@@ -437,6 +456,7 @@ module dispatcher_direct_run_steps {
     refusalTakesItsOwn(t),
     noStrandedMessage(t),
     closedKeepsNothing(t),
+    idleMailboxHasItsLink(t),
     closeIsAnnounced(t),
     quietMeansNothingLeft(t),
   }
@@ -468,11 +488,16 @@ module dispatcher_direct_run_steps {
       or (t.boxes.forall(r => r._1 != m) and CTX.forall(c => not(handing(t, c, m))))
   )
 
-  // A thread that runs a mailbox, and a sender that is refused, find the link.
-  // The thread needs it at the end of its run, to hand the mailbox over again.
+  // A thread that gets a mailbox from the executor, and a sender that is refused,
+  // find the link.
   pure def handedMailboxIsLinked(t: State): bool = MAILBOXES.forall(m =>
     t.closed.get(m) or t.link.get(m) != "none"
-      or (t.boxes.forall(r => r._1 != m) and CTX.forall(c => not(handing(t, c, m) or isAt(t, c, m, "running"))))
+      or (t.boxes.forall(r => r._1 != m) and CTX.forall(c => not(handing(t, c, m))))
+  )
+
+  // The link of a mailbox that a thread runs is with that thread alone.
+  pure def runHasTheLink(t: State): bool = CTX.forall(c =>
+    t.pc.get(c) == "running" implies (t.asked.get(c) != "none" and t.link.get(t.at.get(c)) == "none")
   )
 
   pure def holdsRun(t: State, c: int): bool = t.pc.get(c) == "won" or t.pc.get(c) == "running"
@@ -501,6 +526,7 @@ module dispatcher_direct_run_steps {
     numbersAreTheLast(t),
     handedRunWaits(t),
     handedMailboxIsLinked(t),
+    runHasTheLink(t),
   }
 
   // Any state that keeps the rules, as the start of a step. The rules are assumed
@@ -708,7 +734,6 @@ module dispatcher_direct_run_replay {
   action rShut(c: int): bool = all {
     free(s, c, CALLERS),
     s.open,
-    CTX.forall(d => s.pc.get(d) != "running"),
     takeStep(shutSystem(s), Shut({ c: c })),
   }
   action rReplace: bool = all {
@@ -823,6 +848,11 @@ module dispatcher_direct_run_replay {
     .expect(invariant and quiet(s) and s.shares == 0)
   run noLookAgainTest = secondMessageSeq("noLookAgain").expect(not(noStrandedMessage(s)))
 
+  // The thread clears the bit before it puts the link back, so a sender in between
+  // reserves a mailbox that knows no executor.
+  run idleBeforeLinkBackTest = begin("idleBeforeLinkBack").then(handsOver(1, "a")).then(rRunBox(11, ("a", 1)))
+    .then(rFinish(11)).expect(not(s.sched.get("a")) and not(idleMailboxHasItsLink(s)))
+
   // The executor is lost with a box. The box gives up its run and its share, and
   // the mailbox stays scheduled, so a later message reserves nothing.
   action lostBoxSeq(mode: str): bool =
@@ -845,4 +875,9 @@ module dispatcher_direct_run_replay {
     begin(mode).then(handsOver(1, "a")).then(rShut(1))
   run shutWithABoxTest = shutWithABoxSeq("none").then(rRunBox(11, ("a", 1))).expect(invariant and quiet(s) and s.shares == 0)
   run silentCloseTest = shutWithABoxSeq("silentClose").expect(not(s.open) == false)
+
+  // The forced end meets a mailbox whose link is with the thread that runs it.
+  run shutInRunTest = begin("none").then(handsOver(1, "a")).then(rRunBox(11, ("a", 1))).then(rShut(1))
+    .expect(invariant and s.asked.get(11) == "now" and s.shares == 1)
+    .then(rFinish(11)).expect(invariant and quiet(s) and s.shares == 0)
 }

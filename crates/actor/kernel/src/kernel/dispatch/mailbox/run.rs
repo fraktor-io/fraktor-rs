@@ -25,6 +25,7 @@ use fraktor_actor_port::Runnable;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::mailbox::AcquireCell;
+use crate::kernel::dispatch::mailbox::HandledRun;
 use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::mailbox::RunOutcome;
@@ -155,8 +156,43 @@ impl<C: MailboxCell> MailboxRun<C> {
   /// they do in the `finally` of Pekko's `Mailbox.run`, and a run won in step 5
   /// goes to the dispatcher. The panic goes on to the caller.
   pub(crate) fn run(self, env: &mut C::Env<'_>, budget: Option<Throughput>) -> RunReport<C> {
+    let delivered = self.handle_messages(env, budget, |delivered| delivered);
+    self.mailbox.set_as_idle();
+    let outcome = if self.mailbox.reserve() { RunOutcome::Again(self) } else { RunOutcome::Idle };
+    RunReport { outcome, delivered }
+  }
+
+  /// Does steps 1 to 3 of [`run`](Self::run) for a thread that got the mailbox
+  /// from its executor, and leaves the mailbox scheduled. The thread does the
+  /// rest once it has left the system ([`leave_idle`](Self::leave_idle)).
+  ///
+  /// `has_follow_up` tells whether the system has work that comes after the run.
+  /// It is asked before step 3, so that the run ends as after a panic of the
+  /// actor when it unwinds.
+  pub(crate) fn handle(self, env: &mut C::Env<'_>, has_follow_up: impl FnOnce() -> bool) -> HandledRun<C> {
+    let has_follow_up = self.handle_messages(env, None, |_| has_follow_up());
+    HandledRun { run: self, has_follow_up }
+  }
+
+  /// Does steps 4 and 5 of [`run`](Self::run) for a thread that has left the
+  /// system. Returns the run when it won the bit again, because messages are
+  /// left.
+  ///
+  /// When the user's queue unwinds here, the system is told to end, as it is for
+  /// a panic inside it.
+  pub(crate) fn leave_idle(self) -> Option<Self> {
+    let mut leaving = EndSystemOnUnwind(Some(self));
+    let is_left = leaving.0.as_ref().is_some_and(|run| {
+      run.mailbox.set_as_idle();
+      run.mailbox.reserve()
+    });
+    leaving.0.take().filter(|_| is_left)
+  }
+
+  /// Does steps 1 to 3 of [`run`](Self::run), and asks `last` with the count of
+  /// the normal messages at the end of step 2.
+  fn handle_messages<R>(&self, env: &mut C::Env<'_>, budget: Option<Throughput>, last: impl FnOnce(usize) -> R) -> R {
     let mailbox = &*self.mailbox;
-    let mut delivered = 0;
     match mailbox.acquire_cell_for_run() {
       | AcquireCell::Acquired(cell) => {
         let mut guard = RunGuard { mailbox: &self.mailbox, cell: ManuallyDrop::new(cell), finished: false };
@@ -167,15 +203,13 @@ impl<C: MailboxCell> MailboxRun<C> {
         {
           mailbox.queue.gather_other_threads();
         }
-        delivered = mailbox.process_mailbox(&mut guard.cell, env, budget);
+        let result = last(mailbox.process_mailbox(&mut guard.cell, env, budget));
         guard.finished = true;
+        result
       },
-      | AcquireCell::Closed => {},
+      | AcquireCell::Closed => last(0),
       | AcquireCell::Occupied => panic!("two runs of one mailbox at once (invariant I1)"),
     }
-    mailbox.set_as_idle();
-    let outcome = if mailbox.reserve() { RunOutcome::Again(self) } else { RunOutcome::Idle };
-    RunReport { outcome, delivered }
   }
 }
 
@@ -236,9 +270,10 @@ impl<C: MailboxCell> Mailbox<C> {
     self.executor.upgrade()
   }
 
-  /// Returns what the mailbox keeps of its executor, for one hand-over or one
-  /// run, or `None` before the first hand-over and once the mailbox has closed.
-  /// Only the holder of the scheduled bit asks.
+  /// Returns what the mailbox keeps of its executor, for one hand-over, or
+  /// `None` before the first hand-over and once the mailbox has closed. Only the
+  /// holder of the scheduled bit asks. A run on a thread of the executor has the
+  /// link out until its mailbox becomes idle.
   pub(crate) fn link(&self) -> Option<Arc<ExecutorLink<C>>> {
     let AcquireCell::Acquired(kept) = self.link.acquire() else {
       return None;
@@ -292,9 +327,30 @@ impl<C> Drop for MailboxRun<C> {
   }
 }
 
+// Tells the system to end when the user's queue unwinds in a thread that has left
+// the system, as the thread's uncaught exception handler does in Pekko for a
+// fatal error (`ActorSystem.scala:875-898`).
+struct EndSystemOnUnwind<C: MailboxCell>(Option<MailboxRun<C>>);
+
+impl<C: MailboxCell> Drop for EndSystemOnUnwind<C> {
+  fn drop(&mut self) {
+    let Some(run) = self.0.take() else { return };
+    let system = run.mailbox.executor().and_then(|executor| executor.system_tables());
+    // The run ends before the end is asked for, as after a panic of the actor.
+    drop(run);
+    if let Some(system) = system {
+      system.end_for_escaped_panic();
+    }
+  }
+}
+
 // Ends the run when the actor panics out of it, as the `finally` of Pekko's
 // `Mailbox.run` does, so that the next run does not find the slot empty and
 // panic with I1, and the bit does not stay set.
+//
+// On a thread of an executor the link of the mailbox is out as well, and goes
+// with the thread. The next hand-over learns the executor again, as the first
+// one did.
 struct RunGuard<'a, C: MailboxCell> {
   mailbox: &'a Arc<Mailbox<C>>,
   cell: ManuallyDrop<Box<C>>,

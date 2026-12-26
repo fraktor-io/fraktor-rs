@@ -16,7 +16,7 @@
 
 //! The way of the threads of the executors into a system.
 
-use crate::kernel::dispatch::mailbox::MailboxRun;
+use crate::kernel::dispatch::mailbox::{HandledRun, MailboxRun};
 use crate::kernel::dispatch::pool::{ExecutorLink, SlotRunner};
 use crate::kernel::executor::{ActorCell, Executor};
 use crate::kernel::sync::{arc_dyn, Arc, Weak};
@@ -38,9 +38,14 @@ impl SlotRunner<ActorCell> for SlotEntrance {
     }
   }
 
-  fn run_mailbox(&self, run: MailboxRun<ActorCell>, link: &ExecutorLink<ActorCell>) {
+  fn run_mailbox(&self, run: MailboxRun<ActorCell>) -> Option<HandledRun<ActorCell>> {
+    let system = self.0.upgrade()?;
+    Executor::lend(&system, |system| system.run_handed_mailbox(run))
+  }
+
+  fn follow_up(&self, again: Option<MailboxRun<ActorCell>>, link: &ExecutorLink<ActorCell>) {
     if let Some(system) = self.0.upgrade() {
-      Executor::lend(&system, |system| system.run_handed_mailbox(run, link));
+      Executor::lend(&system, |system| system.follow_handed_run(again, link));
     }
   }
 
@@ -59,8 +64,12 @@ impl SlotRunner<ActorCell> for HeldEntrance {
     Executor::lend(&self.0, |system| system.run_ticket(slot));
   }
 
-  fn run_mailbox(&self, run: MailboxRun<ActorCell>, link: &ExecutorLink<ActorCell>) {
-    Executor::lend(&self.0, |system| system.run_handed_mailbox(run, link));
+  fn run_mailbox(&self, run: MailboxRun<ActorCell>) -> Option<HandledRun<ActorCell>> {
+    Executor::lend(&self.0, |system| system.run_handed_mailbox(run))
+  }
+
+  fn follow_up(&self, again: Option<MailboxRun<ActorCell>>, link: &ExecutorLink<ActorCell>) {
+    Executor::lend(&self.0, |system| system.follow_handed_run(again, link));
   }
 
   fn hold(&self) -> Option<Arc<dyn SlotRunner<ActorCell>>> {

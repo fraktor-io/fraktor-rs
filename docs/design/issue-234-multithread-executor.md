@@ -1604,7 +1604,7 @@ decrements match the baseline 4-for-4 and are omitted from comparison).
 | Delivered, sender wins scheduling (recipient idle: S4 ping-pong, testkit external 1-msg + `run_one`) | 2 | 0 | 1 | 1 | 3 | 4 |
 | Delivered through a pool, sender wins scheduling | 2 | 0 | 1 (moves into the executor) | 0 (the mailbox knows its executor) | 3 | 3 |
 | End-of-run re-reservation (`RunOutcome::Again`), driven by hand | — | — | 0 (moves `MailboxRun`) | 0 (driver holds `ManualExecutor`) | 0 | 0 |
-| End-of-run re-reservation (`RunOutcome::Again`) on a pool | — | — | 0 (moves `MailboxRun` into the executor) | 0 (the thread has the `ExecutorLink`) | 0 | 0 |
+| End-of-run re-reservation (`MailboxRun::leave_idle`) on a pool | — | — | 0 (moves `MailboxRun` into the executor) | 0 (the mailbox knows its executor) | 0 | 0 |
 | Rejected (closed or bounded full) | 2 | 2 (`Envelope` forwarded to executor needs recipient) | 0 | 1 | 4 | 5 |
 
 Effect of driving mode: counts depend on whether the sender wins scheduling, not on `run_until_idle` vs `run_one`. In a
@@ -1622,10 +1622,12 @@ Verdict:
 
 - Delivered paths satisfy Condition 1: at most 3 `Arc` clones (matching §3.4 "totaling 3") and at
   most 4 atomic ops (within current 4)
-- A send that wins scheduling through a pool keeps 1-1 (it clones the mailbox `Arc` once for the reservation) and 1-2 (4
-  atomic ops, see the numbers since #101 below). It makes 4 `Arc` clones, one more than the 3 of the other delivered paths:
-  two are handles of the `ExecutorLink`. Until #2480 it made 4 clones and 5 atomic ops. The handle of the `MailboxRun` moves into the executor as the mailbox itself, as in Pekko (`Dispatcher.scala:146-171`). A
-  refused task gives its run up itself
+- A send that wins scheduling through a pool satisfies Condition 1 as well: 3 `Arc` clones and 3 atomic ops (see the
+  numbers since #101 below). The clones are the sender's handle, the mailbox `Arc` once for the reservation, and the
+  `ExecutorLink` once for the hand-over. The thread that runs the mailbox takes the mailbox's own `ExecutorLink` out of its
+  slot and puts it back before the mailbox becomes idle, which counts nothing. #2480 brought the path there in two steps,
+  from 4 clones and 5 atomic ops to 4 and 4, and then to 3 and 3. The handle of the `MailboxRun` moves into the executor as
+  the mailbox itself, as in Pekko (`Dispatcher.scala:146-171`). A refused task gives its run up itself
 - Rejected paths do not satisfy Condition 1: 4 `Arc` clones (cloning recipient handle clones mailbox `Arc` per message,
   violating 1-1) and 5 atomic ops (exceeding current 4 by 1, violating 1-2). Reason: keeping dead-letter delivery timing
   identical to today (11.11.1) attaches the recipient and forwards to the executor, which requires `upgrade` on the `Weak`
@@ -1654,7 +1656,7 @@ handle without a core. The table above keeps the counts that Stage 3 was approve
 |:---|:---|:---|:---|
 | Delivered, sender does not win scheduling | 1 | 0 | 0 |
 | Delivered, sender wins scheduling, driven by hand | 2 | 1 | 1 |
-| Delivered, sender wins scheduling through a pool | 4 (2 for the `ExecutorLink`) | 3 (2 for the `ExecutorLink`) | 0 |
+| Delivered, sender wins scheduling through a pool | 3 (1 for the `ExecutorLink`) | 2 (1 for the `ExecutorLink`) | 0 |
 | One more message of a batch through a pool, at throughput 5 | 1.2 (0.2 for the `ExecutorLink`) | 0.2 | 0 |
 | Rejected, published on the sender's thread | 2 | 2 | 0 |
 
@@ -1667,7 +1669,7 @@ in production code (#985), Rust verifies via 2 mechanisms while Quint maintains 
 
 - Confine clone sites: keep `Arc<Mailbox<ActorCell>>` private inside `Endpoint`, `MailboxRun`, and
   `ActorEntry`; permit clones only in manual `Endpoint::clone` (1 line per variant), in `Mailbox::try_schedule`
-  (1 scheduling site), and of the `ExecutorLink` in `Mailbox::link` (each hand-over by a sender, and each run). The first hand-over to a pool makes one more, once in the life of a mailbox. Creation clones (into map and `ActorRef`) happen outside the
+  (1 scheduling site), of the `ExecutorLink` in `Mailbox::link` (each hand-over), and in `Mailbox::enter_slot` (only when a timer is due or a ticket is parked at the end of a run). The first hand-over to a pool makes one more, once in the life of a mailbox. Creation clones (into map and `ActorRef`) happen outside the
   send/receive window
 - The counts are those of the sites listed here, not of every atomic operation. They leave out what a ticket holds besides
   the mailbox (the `Weak` handle of the system, which the worker upgrades, and the handles of the slot and of its
@@ -1675,7 +1677,7 @@ in production code (#985), Rust verifies via 2 mechanisms while Quint maintains 
 - Rust (per-message counts): `scripts/condition_one_coverage.py` runs kernel tests (`kernel/tests/ownership.rs`) built with
   `-C instrument-coverage` at N = 1,000 and N = 2,000 and divides the execution-count delta by 1,000 (setup/teardown cancels
   out). Counts (a) the clone of the core in `ActorRef::clone` (1 `Arc`), (b)
-  `Endpoint::clone` (split by `Mailbox`, `Boundary` variants, `Routed`; only a change to a shared handle makes one), (c) `MailboxRun` clone on scheduling, (d) `ExecutorLink` clone in `Mailbox::link` (#101), and (e) back-reference `upgrade` (`Mailbox::executor`). Lock acquisitions
+  `Endpoint::clone` (split by `Mailbox`, `Boundary` variants, `Routed`; only a change to a shared handle makes one), (c) `MailboxRun` clone on scheduling, (d) `ExecutorLink` clone in `Mailbox::link` and `Mailbox::enter_slot` (#101, #2480), and (e) back-reference `upgrade` (`Mailbox::executor`). Lock acquisitions
   (`LockCell::with`) are reported for visibility only, not gated. Run in CI job `condition-one-coverage` against the
   table above, capturing temporary clones too
 - Rust (retained refs): the same test checks `strong_count` after send, inside `receive`, and at idle to verify queued

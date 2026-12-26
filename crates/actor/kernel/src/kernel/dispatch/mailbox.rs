@@ -24,6 +24,7 @@ mod close_drain;
 mod dispatcher_observer;
 mod execution;
 mod final_drain;
+mod handled_run;
 mod next;
 mod offer;
 mod processing_guard;
@@ -67,6 +68,7 @@ pub(crate) use cell_slot::CellSlot;
 pub(crate) use close_drain::CloseDrain;
 use dispatcher_observer::DispatcherObserver;
 pub(crate) use final_drain::FinalDrain;
+pub(crate) use handled_run::HandledRun;
 pub(crate) use next::Next;
 use offer::Offer;
 use processing_guard::ProcessingGuard;
@@ -167,8 +169,11 @@ pub(crate) struct Mailbox<C> {
   /// drives the mailbox by hand (#256).
   pool_slot: Option<usize>,
   /// That executor and the way of its threads into the system, from the first
-  /// hand-over until the mailbox closes. Only the holder of the scheduled bit
-  /// reads or replaces it, and a close empties it for good without waiting.
+  /// hand-over on. Only the holder of the scheduled bit reads or replaces it, and a
+  /// close empties it for good without waiting. A run on a thread of the executor
+  /// has it out, as it has the actor, and puts it back before the mailbox becomes
+  /// idle. A run that unwinds, or that a system refuses after its end, does not put
+  /// it back, and the next hand-over learns the executor again.
   link: CellSlot<Arc<ExecutorLink<C>>>,
   /// What the mailbox's dispatcher reports to about its actor (#1750).
   pub(crate) observer: DispatcherObserver,

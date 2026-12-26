@@ -542,6 +542,12 @@ impl<C: MailboxCell> ManualExecutor<C> {
     }
   }
 
+  /// Returns whether a ticket that found nothing it could run waits to be handed
+  /// over again.
+  pub(crate) fn has_parked_tickets(&self) -> bool {
+    self.pool().is_some_and(DispatcherPool::has_parked)
+  }
+
   /// Hands the tickets that found nothing they could run to their
   /// executors again, one at a time in this loop and only for a slot that
   /// now has a runnable task (#256). A ticket stays kept until it is handed over, so

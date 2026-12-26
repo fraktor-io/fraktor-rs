@@ -11,7 +11,7 @@
       "live": 0
     },
     "Pooled": {
-      "clones": 4,
+      "clones": 3,
       "upgrades": 0,
       "live": 0
     },
@@ -31,7 +31,7 @@
       "live": 0
     },
     "PooledFromNobody": {
-      "clones": 3,
+      "clones": 2,
       "upgrades": 0,
       "live": 0
     },
@@ -56,7 +56,7 @@
           "live": 0
         },
         "Pooled": {
-          "clones": 4,
+          "clones": 3,
           "upgrades": 0,
           "live": 0
         },
@@ -76,7 +76,7 @@
           "live": 0
         },
         "PooledFromNobody": {
-          "clones": 3,
+          "clones": 2,
           "upgrades": 0,
           "live": 0
         },
@@ -101,7 +101,7 @@
           "live": 0
         },
         "Pooled": {
-          "clones": 4,
+          "clones": 3,
           "upgrades": 0,
           "live": 0
         },
@@ -121,7 +121,7 @@
           "live": 0
         },
         "PooledFromNobody": {
-          "clones": 3,
+          "clones": 2,
           "upgrades": 0,
           "live": 0
         },
@@ -146,7 +146,7 @@
           "live": 0
         },
         "Pooled": {
-          "clones": 4,
+          "clones": 3,
           "upgrades": 0,
           "live": 0
         },
@@ -166,7 +166,7 @@
           "live": 0
         },
         "PooledFromNobody": {
-          "clones": 3,
+          "clones": 2,
           "upgrades": 0,
           "live": 0
         },
@@ -191,7 +191,7 @@
           "live": 0
         },
         "Pooled": {
-          "clones": 4,
+          "clones": 3,
           "upgrades": 1,
           "live": 0
         },
@@ -211,8 +211,53 @@
           "live": 0
         },
         "PooledFromNobody": {
-          "clones": 3,
+          "clones": 2,
           "upgrades": 1,
+          "live": 0
+        },
+        "RefusedFromNobody": {
+          "clones": 2,
+          "upgrades": 0,
+          "live": 0
+        }
+      }
+    },
+    "pooled-run-clones-the-link": {
+      "breaks": "the thread that runs the mailbox clones its link to the executor (#2480)",
+      "paths": {
+        "Queued": {
+          "clones": 1,
+          "upgrades": 0,
+          "live": 0
+        },
+        "Wins": {
+          "clones": 2,
+          "upgrades": 1,
+          "live": 0
+        },
+        "Pooled": {
+          "clones": 4,
+          "upgrades": 0,
+          "live": 0
+        },
+        "Refused": {
+          "clones": 2,
+          "upgrades": 0,
+          "live": 0
+        },
+        "QueuedFromNobody": {
+          "clones": 0,
+          "upgrades": 0,
+          "live": 0
+        },
+        "WinsFromNobody": {
+          "clones": 1,
+          "upgrades": 1,
+          "live": 0
+        },
+        "PooledFromNobody": {
+          "clones": 3,
+          "upgrades": 0,
           "live": 0
         },
         "RefusedFromNobody": {
@@ -236,7 +281,7 @@
           "live": 0
         },
         "Pooled": {
-          "clones": 4,
+          "clones": 3,
           "upgrades": 0,
           "live": 0
         },
@@ -256,7 +301,7 @@
           "live": 0
         },
         "PooledFromNobody": {
-          "clones": 4,
+          "clones": 3,
           "upgrades": 0,
           "live": 0
         },

@@ -140,6 +140,7 @@ use crate::kernel::dispatch::calling_thread::Turn;
 #[cfg(feature = "test-support")]
 use crate::kernel::dispatch::mailbox::AcquireCell;
 use crate::kernel::dispatch::mailbox::CloseDrain;
+use crate::kernel::dispatch::mailbox::HandledRun;
 use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::mailbox::MailboxRun;
@@ -1768,14 +1769,8 @@ impl SharedTables {
   /// answers for the time that was read. `latest` is asked only when a timer
   /// may be due by that time.
   pub(super) fn fire_timers_due_by(&self, latest: &dyn Fn(Duration) -> Option<Duration>) {
-    if self.timer_floor.is_empty() {
-      return;
-    }
-    let Some(now) = self.now_opt() else {
-      return;
-    };
     let may_be_due = |moment: &Duration| self.timer_floor.may_be_due(*moment);
-    let Some(latest) = Some(now).filter(may_be_due).and_then(latest).filter(may_be_due) else {
+    let Some(latest) = self.moment_of_due_timer().and_then(latest).filter(may_be_due) else {
       return;
     };
     loop {
@@ -1797,6 +1792,14 @@ impl SharedTables {
         },
       }
     }
+  }
+
+  /// Reads the time, and returns it when a timer may be due by then.
+  fn moment_of_due_timer(&self) -> Option<Duration> {
+    if self.timer_floor.is_empty() {
+      return None;
+    }
+    self.now_opt().filter(|now| self.timer_floor.may_be_due(*now))
   }
 
   /// Reports what a termination callback that panicked under `catcher`
@@ -4448,26 +4451,50 @@ impl SharedTables {
     report.delivered > 0
   }
 
-  /// Runs `run`, whose mailbox a thread got from its executor
-  /// (`Mailbox.scala:262-272`). When messages are left, the same reference to
-  /// the mailbox goes back to the executor through `link`.
-  pub(super) fn run_handed_mailbox(&self, run: MailboxRun<ActorCell>, link: &ExecutorLink<ActorCell>) {
+  /// Handles the messages of `run`, whose mailbox a thread got from its executor
+  /// (`Mailbox.scala:262-272`), and leaves the mailbox scheduled. The thread
+  /// makes it idle once it has left the system.
+  ///
+  /// What the end of a run owes the system comes after that, in
+  /// [`follow_handed_run`](Self::follow_handed_run). Most runs owe nothing, so
+  /// the thread hears here whether this one does.
+  pub(super) fn run_handed_mailbox(&self, run: MailboxRun<ActorCell>) -> Option<HandledRun<ActorCell>> {
     if self.is_terminated() {
-      return;
+      return None;
     }
     self.fire_due_timers();
     // The run ends before an unwind requests the end, as in `run_task`.
     let fatal = FatalTerminateOnUnwind::new(self);
     let mut env = self;
-    let report = run.run(&mut env, None);
-    if let MailboxOutcome::Again(again) = report.outcome {
-      if !link.hand_over(again) {
-        self.report_uncaught_rejection();
-      }
+    // Asked while the mailbox is still scheduled, which loses no wake-up. The end of
+    // a run makes no parked ticket runnable: only a busy recipient holds the tasks
+    // of the list back, and `finish_turn` and `notify` hand the tickets over
+    // themselves. The share of the run wakes who waits for it as it goes
+    // (`ReservationTracker::release`). A timer that comes due from here on waits for
+    // the next change of the system, like one that comes due after the run.
+    let has_follow_up = || self.moment_of_due_timer().is_some() || self.manual.has_parked_tickets();
+    let handled = run.handle(&mut env, has_follow_up);
+    fatal.disarm();
+    Some(handled)
+  }
+
+  /// Does what comes after a run on a thread of an executor, now that the mailbox
+  /// is idle. When messages are left, the same reference to the mailbox goes
+  /// back to the executor through `link`, in `again`.
+  pub(super) fn follow_handed_run(&self, again: Option<MailboxRun<ActorCell>>, link: &ExecutorLink<ActorCell>) {
+    let fatal = FatalTerminateOnUnwind::new(self);
+    if again.is_some_and(|again| !link.hand_over(again)) {
+      self.report_uncaught_rejection();
     }
     self.finish_run();
     fatal.disarm();
     self.manual.hand_parked_tickets_over();
+  }
+
+  /// Ends the system for a panic that escapes a run on a thread that has left
+  /// the system already.
+  pub(crate) fn end_for_escaped_panic(&self) {
+    drop(FatalTerminateOnUnwind::new(self));
   }
 
   /// Returns how long one sleep for an arrival may last. Several callers may

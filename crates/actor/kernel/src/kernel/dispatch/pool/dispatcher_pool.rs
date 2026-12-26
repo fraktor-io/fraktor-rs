@@ -296,10 +296,15 @@ impl DispatcherPool {
     });
   }
 
+  /// Returns whether a slot keeps a ticket.
+  pub(crate) fn has_parked(&self) -> bool {
+    self.parked_total.load(Ordering::Acquire) != 0
+  }
+
   /// Returns each slot that keeps a ticket together with its parked count,
   /// without walking the slots when none does.
   pub(crate) fn parked_counts(&self) -> Vec<(usize, usize)> {
-    if self.parked_total.load(Ordering::Acquire) == 0 {
+    if !self.has_parked() {
       return Vec::new();
     }
     self.slots.with(|slots| slots.parked.iter().map(|(&slot, &count)| (slot, count)).collect())

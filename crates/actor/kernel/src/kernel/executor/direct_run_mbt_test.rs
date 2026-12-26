@@ -101,7 +101,8 @@ struct SeenMailbox {
   scheduled: Option<bool>,
   waiting: i64,
   messages: i64,
-  /// Whether the mailbox keeps its executor.
+  /// Whether the link to its executor is in the mailbox. A thread that runs the
+  /// mailbox has it out (#2480).
   linked: bool,
 }
 
@@ -717,6 +718,7 @@ fn direct_run_matches_quint_spec() {
     "lostBoxTest",
     "staleExecutorTest",
     "shutWithABoxTest",
+    "shutInRunTest",
   ] {
     let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
       ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(directed(run)), Replay::default())
@@ -774,9 +776,16 @@ fn keeps_link_after_close(model: &Observed, real: &Observed) -> bool {
   model.0.mailboxes["a"].linked && !real.0.mailboxes["a"].linked
 }
 
+/// The model shows an idle mailbox whose link is still with the thread. The
+/// kernel has put it back by then.
+fn is_idle_without_link(model: &Observed, real: &Observed) -> bool {
+  let (model, real) = (&model.0.mailboxes["a"], &real.0.mailboxes["a"]);
+  (model.scheduled, model.linked) == (Some(false), false) && (real.scheduled, real.linked) == (Some(false), true)
+}
+
 type Differs = fn(&Observed, &Observed) -> bool;
 
-const CONTROLS: [(&str, &str, Differs); 12] = [
+const CONTROLS: [(&str, &str, Differs); 13] = [
   ("refusedStaysScheduledTest", "RefuseAgain", |model, real| {
     model.0.mailboxes["a"].scheduled == Some(true) && real.0.mailboxes["a"].scheduled == Some(false)
   }),
@@ -787,6 +796,7 @@ const CONTROLS: [(&str, &str, Differs); 12] = [
   ("closeKeepsShareTest", "Close", |model, real| shares(model) == 1 && shares(real) == 0),
   ("closeKeepsLinkTest", "Close", keeps_link_after_close),
   ("boxRunsNothingTest", "RunBox", |model, real| waiting(model) == 1 && waiting(real) == 0),
+  ("idleBeforeLinkBackTest", "Finish", is_idle_without_link),
   ("lostBoxKeepsRunTest", "Die", keeps_run_of_lost_box),
   ("staleGivesUpTest", "Refuse", gives_up_on_stale_executor),
   ("noLookAgainTest", "Finish", |model, real| {
@@ -884,8 +894,9 @@ fn direct_run_turn_matches_quint_spec() {
   }
 }
 
-const TURN_CONTROLS: [(&str, &str, Differs); 2] = [
+const TURN_CONTROLS: [(&str, &str, Differs); 3] = [
   ("boxRunsNothingTest", "RunBox", |model, real| waiting(model) == 1 && waiting(real) == 0),
+  ("idleBeforeLinkBackTest", "Finish", is_idle_without_link),
   ("noLookAgainTest", "Finish", |model, real| {
     *place(model, 11) == Place::Idle && matches!(place(real, 11), Place::InExecute { again: false, .. })
   }),

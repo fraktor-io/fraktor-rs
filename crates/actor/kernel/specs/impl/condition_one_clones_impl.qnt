@@ -1,4 +1,7 @@
+// SPDX-License-Identifier: Apache-2.0
 // spec-kind: impl
+// spec-version: 0.2.0
+//
 // Condition 1 of the ownership model: the handle clones of one message
 // (docs/design/issue-234-multithread-executor.md section 11.11.7, #985).
 //
@@ -17,219 +20,291 @@
 // the contract of the message's sender says so.
 //
 // The Rust side reads the same numbers from the execution counts of the
-// clone sites (scripts/condition_one_coverage.py); this spec keeps the
+// clone sites (scripts/condition_one_coverage.py). This spec keeps the
 // bound as a property of the path, including the clones that a step makes
 // and releases before any test could read a strong count.
-module condition_one_clones {
+//
+// Pekko: no counterpart.
+module condition_one_clones_impl {
   import message_sender_rules as contract from "../interface/message_sender_contract"
 
+  // fraktor-added: a step that does nothing, from which the others are made.
+  pure val NOTHING: Step = { clones: 0, upgrades: 0, releases: 0 }
+
+  // fraktor-added: a walk from the mailbox back to its dispatcher.
+  pure val WALK_BACK: Step = { ...NOTHING, upgrades: 1 }
+
+  // fraktor-added: the way of a message through the kernel.
   // Queued: the mailbox already has a run (S1 after the first send, S3).
   // Wins: the send reserves the run (testkit, S4).
   // Pooled: the send reserves the run and hands the mailbox to the executor that
   // the mailbox knows (#101). Nothing walks back to the dispatcher. The sender
-  // and the thread that runs the mailbox each hold the link to that executor
-  // while they use it, because the mailbox may close meanwhile. The run holds
-  // its handle of the link until it is over. Pekko counts no reference here
-  // (`dispatch/Dispatcher.scala:146-171`).
+  // holds a link to that executor of its own while it uses it, because the
+  // mailbox may close meanwhile. The thread that runs the mailbox takes the
+  // mailbox's own link out of its slot and puts it back, which counts nothing
+  // (#2480). Pekko counts no reference here (`dispatch/Dispatcher.scala:146-171`).
   // Refused: the mailbox is closed; the sender's thread routes the message
   // to dead letters with the recipient's handle (#286).
   type Path = Queued | Wins | Pooled | Refused
 
+  // fraktor-added: what one step of a section does.
   type Step = { clones: int, upgrades: int, releases: int }
 
-  pure def clone(n: int): Step = { clones: n, upgrades: 0, releases: 0 }
-  pure val walkBack: Step = { clones: 0, upgrades: 1, releases: 0 }
-  pure def release(n: int): Step = { clones: 0, upgrades: 0, releases: n }
+  // fraktor-added: the section under way. `taken` of its steps are done, and
+  // `clones`, `upgrades` and `live` count what they did. `sections` counts the
+  // sections before it, and `seen` is the state of the contract.
+  type State = {
+    path: Path,
+    taken: int,
+    clones: int,
+    upgrades: int,
+    live: int,
+    sections: int,
+    seen: contract::Contract,
+  }
 
-  // The handles that an envelope holds.
+  // fraktor-added: the one state variable.
+  var state: State
+
+  // fraktor-added: a step that clones `n` handles.
+  pure def clone(n: int): Step = { ...NOTHING, clones: n }
+
+  // fraktor-added: a step that drops `n` handles.
+  pure def release(n: int): Step = { ...NOTHING, releases: n }
+
+  // fraktor-added: the handles that an envelope holds.
   pure def held(origin: contract::Origin): int = if (origin == contract::Nobody) 0 else 1
 
-  // The dead letter of a refused message names a sender, so the route clones
-  // the handle of the dead letters when the envelope has none.
+  // fraktor-added: the steps of a section. The dead letter of a refused message
+  // names a sender, so the route clones the handle of the dead letters when the
+  // envelope has none.
   pure def steps(path: Path, origin: contract::Origin): List[Step] = match path {
     | Queued => [clone(held(origin)), release(held(origin))]
-    | Wins => [clone(held(origin)), clone(1), walkBack, release(held(origin)), release(1)]
+    | Wins => [clone(held(origin)), clone(1), WALK_BACK, release(held(origin)), release(1)]
     | Pooled => [
         clone(held(origin)), clone(1), clone(1), release(1),
-        clone(1), release(held(origin)), release(1), release(1),
+        release(held(origin)), release(1),
       ]
     | Refused => [clone(held(origin)), clone(1), clone(1 - held(origin)), release(2)]
   }
 
-  // The step that hands the message, and with it the sender, to its reader.
+  // fraktor-added: the step that hands the message, and with it the sender, to
+  // its reader.
   pure def reading(path: Path): int = match path {
     | Queued => 1
     | Wins => 3
-    | Pooled => 5
+    | Pooled => 4
     | Refused => 2
   }
 
-  // Whom the reader finds: the handle of the envelope, or the dead letters.
+  // fraktor-added: the steps that a run of the mailbox takes. The sending call
+  // takes those before them, and all of them for a refused message.
+  pure def deliverySteps(path: Path): int = match path {
+    | Queued => 1
+    | Wins => 2
+    | Pooled => 2
+    | Refused => 0
+  }
+
+  // fraktor-added: whom the reader finds, which is the handle of the envelope,
+  // or the dead letters.
   pure def found(origin: contract::Origin): contract::Named =
     if (held(origin) == 1) contract::TheAsker else contract::DeadLetters
 
+  // fraktor-added: the clones that section 11.11.7 allows on a path.
   pure def cloneBound(path: Path, origin: contract::Origin): int = {
     val nobody = origin == contract::Nobody
     match path {
       | Queued => if (nobody) 0 else 1
       | Wins => if (nobody) 1 else 2
-      | Pooled => if (nobody) 3 else 4
+      | Pooled => if (nobody) 2 else 3
       | Refused => 2
     }
   }
 
+  // fraktor-added: the atomic increments that section 11.11.7 allows on a path.
   pure def atomicBound(path: Path, origin: contract::Origin): int = {
     val nobody = origin == contract::Nobody
     match path {
       | Queued => if (nobody) 0 else 1
       | Wins => if (nobody) 2 else 3
-      | Pooled => if (nobody) 3 else 4
+      | Pooled => if (nobody) 2 else 3
       | Refused => 2
     }
   }
 
-  var path: Path
-  var pc: int
-  var clones: int
-  var upgrades: int
-  var live: int
-  var sections: int
-  var seen: contract::Contract
-
-  val origin = seen.origin
-  val last = steps(path, origin).length()
-
-  action begin(p: Path, from: contract::Origin): bool = all {
-    path' = p,
-    pc' = 0,
-    clones' = 0,
-    upgrades' = 0,
-    live' = 0,
-    seen' = contract::sent(contract::fresh, from),
-  }
-
-  action init = {
-    nondet p = Set(Queued, Wins, Pooled, Refused).oneOf()
-    nondet from = Set(contract::Nobody, contract::Asker).oneOf()
-    all { begin(p, from), sections' = 0 }
-  }
-
-  action nextSection = {
-    nondet p = Set(Queued, Wins, Pooled, Refused).oneOf()
-    nondet from = Set(contract::Nobody, contract::Asker).oneOf()
-    all { pc == last, begin(p, from), sections' = sections + 1 }
-  }
-
-  action advance = {
-    val taken = steps(path, origin)[pc]
-    all {
-      pc < last,
-      path' = path,
-      pc' = pc + 1,
-      clones' = clones + taken.clones,
-      upgrades' = upgrades + taken.upgrades,
-      live' = live + taken.clones - taken.releases,
-      sections' = sections,
-      seen' = if (pc == reading(path)) contract::read(seen, found(origin)) else seen,
-    }
-  }
-
-  action step = any { advance, nextSection }
-
-  // The first sections of the broken walks below.
-  action initQueuedFromNobody = all { begin(Queued, contract::Nobody), sections' = 0 }
-  action initQueued = all { begin(Queued, contract::Asker), sections' = 0 }
-  action initWins = all { begin(Wins, contract::Asker), sections' = 0 }
-  action initPooled = all { begin(Pooled, contract::Asker), sections' = 0 }
-
-  // The calls of the kernel, each of which takes several steps at once
-  // (#1158). A send takes every step before the delivery. A delivery (a run of
-  // the mailbox) drops the envelope, and also the run when the send reserved
-  // one. A refused send ends its section inside the sending call. A test reads
-  // strong counts only between calls, so the replay of these actions compares
-  // `live` after each call, while `clones` and `upgrades` also count what a
-  // call makes and drops before it returns.
-  pure def deliverySteps(p: Path): int = match p {
-    | Queued => 1
-    | Wins => 2
-    | Pooled => 4
-    | Refused => 0
-  }
-
-  val sent = last - deliverySteps(path)
-
-  pure def between(all_steps: List[Step], first: int, end: int): Step =
-    all_steps.slice(first, end).foldl(
-      { clones: 0, upgrades: 0, releases: 0 },
+  // fraktor-added: what `more` and the steps from `first` up to `end` do together.
+  pure def between(listed: List[Step], first: int, end: int, more: Step): Step =
+    listed.slice(first, end).foldl(
+      more,
       (acc, s) => { clones: acc.clones + s.clones, upgrades: acc.upgrades + s.upgrades, releases: acc.releases + s.releases }
     )
 
-  // Takes the steps up to `target`, and `more` that a broken kernel would take.
-  action takeTo(target: int, more: Step): bool = {
-    val taken = between(steps(path, origin), pc, target)
-    all {
-      pc < target,
-      path' = path,
-      pc' = target,
-      clones' = clones + taken.clones + more.clones,
-      upgrades' = upgrades + taken.upgrades + more.upgrades,
-      live' = live + taken.clones - taken.releases + more.clones - more.releases,
-      sections' = sections,
-      seen' = if (pc <= reading(path) and reading(path) < target) contract::read(seen, found(origin)) else seen,
-    }
-  }
-
-  action send = all { pc == 0, takeTo(sent, clone(0)) }
-
-  action deliver = all { pc == sent, takeTo(last, clone(0)) }
-
-  action call = any { send, deliver, nextSection }
-
-  invariant contractKept = contract::contractHolds(seen)
-
-  val withinTheTable = clones <= cloneBound(path, origin) and clones + upgrades <= atomicBound(path, origin)
-  val releasedAtTheEnd = pc == last implies live == 0
-  val neverNegative = live >= 0
-
-  val invariant = and { contractKept, withinTheTable, releasedAtTheEnd, neverNegative }
-
-  pure def totals(p: Path, from: contract::Origin): (int, int, int) = {
-    val sum = between(steps(p, from), 0, steps(p, from).length())
+  // fraktor-added: the clones, the walks back, and the handles left of a section.
+  pure def totals(path: Path, origin: contract::Origin): (int, int, int) = {
+    val listed = steps(path, origin)
+    val sum = between(listed, 0, listed.length(), NOTHING)
     (sum.clones, sum.upgrades, sum.clones - sum.releases)
   }
 
-  run tableRowsTest = all {
+  // fraktor-added: the state before the first step of a section.
+  pure def begun(path: Path, origin: contract::Origin, sections: int): State = {
+    path: path,
+    taken: 0,
+    clones: 0,
+    upgrades: 0,
+    live: 0,
+    sections: sections,
+    seen: contract::sent(contract::fresh, origin),
+  }
+
+  // fraktor-added: how many steps the section under way has.
+  pure def stepCount(s: State): int = steps(s.path, s.seen.origin).length()
+
+  // fraktor-added: how many of them the sending call takes.
+  pure def sentAt(s: State): int = stepCount(s) - deliverySteps(s.path)
+
+  // fraktor-added: the state once the steps before `target` are done, which do
+  // `sum` together.
+  pure def advanced(s: State, target: int, sum: Step): State = {
+    val reads = s.taken <= reading(s.path) and reading(s.path) < target
+    {
+      ...s,
+      taken: target,
+      clones: s.clones + sum.clones,
+      upgrades: s.upgrades + sum.upgrades,
+      live: s.live + sum.clones - sum.releases,
+      seen: if (reads) contract::read(s.seen, found(s.seen.origin)) else s.seen,
+    }
+  }
+
+  // fraktor-added: the first section, on any path and from anyone.
+  action init: bool = {
+    nondet p = Set(Queued, Wins, Pooled, Refused).oneOf()
+    nondet from = Set(contract::Nobody, contract::Asker).oneOf()
+    state' = begun(p, from, 0)
+  }
+
+  // fraktor-added: the next section, once every step of this one is done.
+  action nextSection: bool = {
+    nondet p = Set(Queued, Wins, Pooled, Refused).oneOf()
+    nondet from = Set(contract::Nobody, contract::Asker).oneOf()
+    all {
+      state.taken == stepCount(state),
+      state' = begun(p, from, state.sections + 1),
+    }
+  }
+
+  // fraktor-added: one step of the section. It takes the step by its index,
+  // because a slice between bounds of the state is costly for `quint verify`.
+  action advance: bool = all {
+    state.taken < stepCount(state),
+    state' = advanced(state, state.taken + 1, steps(state.path, state.seen.origin)[state.taken]),
+  }
+
+  // fraktor-added: next-state relation of the model.
+  action step: bool = any { advance, nextSection }
+
+  // fraktor-added: a call of the kernel, which takes several steps at once
+  // (#1158). A test reads strong counts only between calls, so the replay of the
+  // calls compares `live` after each of them, while `clones` and `upgrades` also
+  // count what a call makes and drops before it returns. `more` is what a broken
+  // kernel does besides.
+  action takeTo(target: int, more: Step): bool = all {
+    state.taken < target,
+    state' = advanced(state, target, between(steps(state.path, state.seen.origin), state.taken, target, more)),
+  }
+
+  // fraktor-added: the send, which takes every step before the delivery. A
+  // refused send ends its section here.
+  action send: bool = all { state.taken == 0, takeTo(sentAt(state), NOTHING) }
+
+  // fraktor-added: a run of the mailbox. It drops the envelope, and also the run
+  // when the send reserved one.
+  action deliver: bool = all { state.taken == sentAt(state), takeTo(stepCount(state), NOTHING) }
+
+  // fraktor-added: next-state relation of the calls, for the replay.
+  action call: bool = any { send, deliver, nextSection }
+
+  // fraktor-added: first section of a negative control.
+  action initQueuedFromNobody: bool = state' = begun(Queued, contract::Nobody, 0)
+
+  // fraktor-added: first section of a negative control.
+  action initQueued: bool = state' = begun(Queued, contract::Asker, 0)
+
+  // fraktor-added: first section of a negative control.
+  action initWins: bool = state' = begun(Wins, contract::Asker, 0)
+
+  // fraktor-added: first section of a negative control.
+  action initPooled: bool = state' = begun(Pooled, contract::Asker, 0)
+
+  // fraktor-added: negative control, the kernel before #101. The envelope of a
+  // message without a sender holds the dead letters.
+  action mutantSendHoldsTheDeadLetters: bool = all { state.taken == 0, takeTo(sentAt(state), clone(1)) }
+
+  // fraktor-added: negative control, the queued envelope also holds its recipient.
+  action mutantSendHoldsTheRecipient: bool = all { state.taken == 0, takeTo(sentAt(state), clone(1)) }
+
+  // fraktor-added: negative control, the run that a winning send reserved is
+  // never dropped.
+  action mutantDeliverKeepsTheRun: bool = all {
+    state.taken == sentAt(state),
+    takeTo(stepCount(state), { ...NOTHING, releases: -1 }),
+  }
+
+  // fraktor-added: the calls of the kernel that never drops the run.
+  action mutantCall: bool = any { send, mutantDeliverKeepsTheRun }
+
+  // fraktor-added: the table of section 11.11.7.
+  val withinTheTable: bool = and {
+    state.clones <= cloneBound(state.path, state.seen.origin),
+    state.clones + state.upgrades <= atomicBound(state.path, state.seen.origin),
+  }
+
+  // fraktor-added: no clone outlives its section.
+  val releasedAtTheEnd: bool = state.taken == stepCount(state) implies state.live == 0
+
+  // fraktor-added: no clone is released twice.
+  val neverNegative: bool = state.live >= 0
+
+  // fraktor-added: what holds in every section.
+  val invariant: bool = and {
+    contract::contractHolds(state.seen),
+    withinTheTable,
+    releasedAtTheEnd,
+    neverNegative,
+  }
+
+  // fraktor-added: the rows of the table.
+  run tableRowsTest = init.then(all {
     assert(totals(Queued, contract::Asker) == (1, 0, 0)),
     assert(totals(Queued, contract::Nobody) == (0, 0, 0)),
     assert(totals(Wins, contract::Asker) == (2, 1, 0)),
     assert(totals(Wins, contract::Nobody) == (1, 1, 0)),
-    assert(totals(Pooled, contract::Asker) == (4, 0, 0)),
-    assert(totals(Pooled, contract::Nobody) == (3, 0, 0)),
+    assert(totals(Pooled, contract::Asker) == (3, 0, 0)),
+    assert(totals(Pooled, contract::Nobody) == (2, 0, 0)),
     assert(totals(Refused, contract::Asker) == (2, 0, 0)),
     assert(totals(Refused, contract::Nobody) == (2, 0, 0)),
-  }
+    state' = state,
+  })
 
-  run winsSectionTest =
-    all { begin(Wins, contract::Asker), sections' = 0 }
-      .then(5.reps(_ => advance))
-      .then(all { assert(invariant), assert(clones == 2), assert(upgrades == 1), assert(live == 0), nextSection })
-      .expect(invariant)
-}
+  // fraktor-added: a send that wins the reservation.
+  run winsSectionTest = initWins
+    .then(5.reps(_ => advance))
+    .expect(invariant and state.clones == 2 and state.upgrades == 1 and state.live == 0)
+    .then(nextSection)
+    .expect(invariant)
 
-// Broken kernels. Each walk takes the broken call, which the replay has to
-// refuse.
-module condition_one_clones_mutants {
-  import condition_one_clones.*
+  // fraktor-added: a send through a pool, at the bound of condition 1.
+  run pooledSectionTest = initPooled
+    .then(6.reps(_ => advance))
+    .expect(invariant and state.clones == 3 and state.upgrades == 0 and state.live == 0)
+    .then(nextSection)
+    .expect(invariant)
 
-  // The kernel before #101: the envelope of a message without a sender holds
-  // the dead letters.
-  action mutantSendHoldsTheDeadLetters = all { pc == 0, takeTo(sent, clone(1)) }
+  // fraktor-added: the negative controls break the invariant.
+  run mutantRecipientTest = initQueued.then(mutantSendHoldsTheRecipient).expect(not(withinTheTable))
 
-  // The queued envelope also holds its recipient.
-  action mutantSendHoldsTheRecipient = all { pc == 0, takeTo(sent, clone(1)) }
-
-  // The run that a winning send reserved is never dropped.
-  action mutantDeliverKeepsTheRun = all { pc == sent, takeTo(last, { clones: 0, upgrades: 0, releases: -1 }) }
-
-  action callKeepingTheRun = any { send, mutantDeliverKeepsTheRun }
+  // fraktor-added: the negative controls break the invariant.
+  run mutantRunTest = initPooled.then(send).then(mutantDeliverKeepsTheRun).expect(not(releasedAtTheEnd))
 }
