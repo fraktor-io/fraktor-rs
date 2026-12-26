@@ -307,6 +307,43 @@ fn allow_deserialization_of_classes_that_are_bound_to_the_serializer() {
   assert!(fixture.read_empty("MaliciousMessage").expect("a bound class").is::<MaliciousMessage>());
 }
 
+/// A system whose settings bind the parent of `MyMessageV3` to `alias`, with `allowed` as the allow list.
+fn rebound(alias: &str, allowed: &[&str]) -> Fixture {
+  let settings = SerializationSettings::default().with_binding(ProtobufTypeRegistry::GENERATED_MESSAGE, alias);
+  let registry = registry().with_allowed_classes(allowed.iter().copied());
+  Fixture::of(start_system_with(ActorSystemSetup::empty().with_setup(registry).with_setup(settings)))
+}
+
+/// The setting `none` removes a binding of `reference.conf` (`Serialization.scala:462-466`), so only the
+/// allow list still admits the class (`ProtobufSerializer.scala:179-208`).
+#[test]
+fn the_setting_none_removes_the_default_binding() {
+  let fixture = rebound("none", &[]);
+  let message = Message::new(my_message());
+  let error = fixture.serialization.find_serializer_for(&message).map(|bound| bound.class_name().to_owned());
+  assert_eq!(error.expect_err("no serializer is bound").kind(), SerializationErrorKind::NotSerializable);
+  let refusal = fixture.refusal(MY_MESSAGE_V3);
+  assert_eq!(refusal.kind(), SerializationErrorKind::IllegalArgument);
+  assert!(refusal.message().contains("allow list"), "{refusal}");
+
+  let legacy_reader = rebound("none", &[MY_MESSAGE_V3]);
+  assert!(legacy_reader.serialization.find_serializer_for(&message).is_err());
+  assert!(legacy_reader.read_empty(MY_MESSAGE_V3).expect("a listed class").is::<MyMessageV3>());
+}
+
+/// A setting replaces the binding of `reference.conf` for the same class. Protobuf then reads the class
+/// only when it is listed (`ProtobufSerializer.scala:190-192`).
+#[test]
+fn a_setting_replaces_the_default_binding() {
+  let fixture = rebound("bytes", &[]);
+  let bound = fixture.serialization.find_serializer_for(&Message::new(my_message())).expect("a bound serializer");
+  assert_eq!(bound.identifier(), SerializerId::BYTES);
+  assert!(fixture.refusal(MY_MESSAGE_V3).message().contains("allow list"));
+
+  let legacy_reader = rebound("bytes", &[ProtobufTypeRegistry::GENERATED_MESSAGE]);
+  assert!(legacy_reader.read_empty(MY_MESSAGE_V3).expect("a listed parent").is::<MyMessageV3>());
+}
+
 /// The first name of a type is its manifest, and a name that is given again has the new type.
 #[test]
 fn a_type_is_written_with_its_first_name() {
