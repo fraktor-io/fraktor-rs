@@ -27,9 +27,14 @@ use std::time::Duration;
 
 use fraktor_remote_port::tls::{RemoteTlsEnginePort, TlsEngine};
 use fraktor_remote_port::{FrameDecodeError, FrameDecoderPort, FrameSinkPort, RemoteTransportPort};
+use socket2::SockRef;
 
 use crate::tcp::{TcpBindConfig, TcpTransportError};
 use crate::tls::{read_some, StdTlsHandshake};
+
+#[cfg(test)]
+#[path = "std_tcp_connection_test.rs"]
+mod tests;
 
 /// How often `close` reads at most, so that a peer that goes on sending cannot hold it up.
 const DRAINED_READS: usize = 16;
@@ -190,6 +195,39 @@ impl StdTcpConnection {
       drop(s.shutdown(Shutdown::Both));
     }
   }
+
+  /// Resets the connection: the peer gets an error instead of an end after half a record.
+  fn reset(&mut self) {
+    if let Some(stream) = self.stream.take() {
+      // Without `shutdown`, which would end the stream in the ordinary way. A socket that refuses the
+      // option has failed already.
+      drop(SockRef::from(&stream).set_linger(Some(Duration::ZERO)));
+    }
+  }
+}
+
+/// Sends `close_notify` over a nonblocking `stream`. Returns `false` when only a part of it went out.
+fn announce_end(tls: &mut dyn TlsEngine, stream: &mut TcpStream) -> bool {
+  tls.close_outbound();
+  let mut announcement = Vec::new();
+  if tls.take_ciphertext(&mut announcement).is_err() {
+    return true;
+  }
+  let written = write_available(stream, &announcement);
+  written == 0 || written == announcement.len()
+}
+
+/// Writes what a nonblocking `stream` takes of `bytes`, and returns how much that was.
+fn write_available(stream: &mut TcpStream, bytes: &[u8]) -> usize {
+  let mut written = 0;
+  while written < bytes.len() {
+    match stream.write(&bytes[written..]) {
+      | Ok(count) if count > 0 => written += count,
+      | Err(error) if error.kind() == ErrorKind::Interrupted => {},
+      | _ => break,
+    }
+  }
+  written
 }
 
 fn write_ciphertext(engine: &mut dyn TlsEngine, stream: &mut TcpStream) -> Result<(), TcpTransportError> {
@@ -223,12 +261,14 @@ impl RemoteTransportPort for StdTcpConnection {
   }
 
   /// Announces the end to a TLS peer with `close_notify`, and closes the socket. It never waits for the
-  /// peer: a peer that has stopped reading gets no announcement.
+  /// peer: a peer that has stopped reading gets no announcement. When the socket takes only a part of the
+  /// announcement, the connection is reset, which also discards what the peer has not received yet.
   fn close(&mut self) {
     if let (Some(engine), Some(stream)) = (&mut self.tls, &mut self.stream) {
       if stream.set_nonblocking(true).is_ok() {
-        engine.close_outbound();
-        drop(write_ciphertext(engine.as_mut(), stream));
+        if !announce_end(engine.as_mut(), stream) {
+          return self.reset();
+        }
         // A socket that closes with unread input resets the connection, and the peer could lose frames.
         // The session tickets of a TLSv1.3 server are such input.
         let mut unread = [0_u8; 4096];
