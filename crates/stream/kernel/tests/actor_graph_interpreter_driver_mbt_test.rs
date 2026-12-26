@@ -14,15 +14,19 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 real-path MBT replay of `actor_graph_interpreter_driver.qnt` and end-to-end
-//! auto-progress tests for `ActorGraphInterpreter` hosted via `StreamMaterializer` (#122).
+//! Real-path MBT replay of `specs/interface/actor_graph_interpreter_driver_contract.qnt` and
+//! end-to-end auto-progress tests for `ActorGraphInterpreter` hosted via `StreamMaterializer` (#122).
 
 extern crate fraktor_actor;
 
+mod quint_replays {
+  #[allow(dead_code, reason = "the replay targets share the helpers and this one uses only a part of them")]
+  mod mbt_support_test;
+  pub(super) use mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant};
+}
+
 mod support {
-  mod stream_mbt;
   mod test_time;
-  pub(super) use stream_mbt::{load, mismatch};
   pub(super) use test_time::TestTime;
 }
 
@@ -73,19 +77,160 @@ use fraktor_stream_kernel::{
     traversal::NotUsed,
   },
 };
-use serde::Deserialize;
-use support::{load, mismatch, TestTime};
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
+use quint_connect::{Config, Driver, Result as QuintResult, State as ReplayedState, Step};
+use quint_replays::{assert_rejects_mutants, replay_mbt, Mutant};
+use serde::{Deserialize, Serialize};
+use support::TestTime;
 
 const TIMER_KEY: TimerKey = TimerKey::new(1);
 const TIMER_DELAY: Duration = Duration::from_millis(20);
+/// A timer of the replay: far enough that the real scheduler does not tick between two turns.
+const REPLAY_TIMER_DELAY: Duration = Duration::from_millis(200);
 /// A timer scheduled before the driver starts: far enough that the real scheduler never ticks it.
 const SEEDED_TIMER_DELAY: Duration = Duration::from_secs(3600);
 const WAIT: Duration = Duration::from_secs(3);
 const IN0: InletId = InletId::new(0);
 const OUT0: OutletId = OutletId::new(0);
 
+const SPEC: &str = "specs/interface/actor_graph_interpreter_driver_contract.qnt";
+
+const RUNS: &[(&str, usize)] = &[
+  ("afterDelayTest", 3),
+  ("missingClockTest", 2),
+  ("ownershipRefusedTest", 2),
+  ("asyncInputPostedTest", 3),
+  ("asyncCallbackAutoProgressTest", 6),
+  ("stageTimerAutoFireTest", 6),
+  ("cancelPostedTest", 3),
+  ("boundaryDemandAndCancelTest", 5),
+  ("eachInputHasTheFullLimitTest", 8),
+  ("timerSyncLimitResumeTest", 9),
+  ("cancelQueuedPullTest", 9),
+  ("cancelAsyncPullTest", 9),
+  ("cancelBehindSourceTest", 11),
+  ("cancelBehindSourceWithTimerTest", 13),
+  ("dueTimerTicksTest", 6),
+  ("timerDueBehindInputsTest", 11),
+  ("dueTimerBeforeBacklogTest", 11),
+  ("shortCircuitTimerOnResumeTest", 13),
+  ("abruptShutdownAbortsLiveGraphTest", 4),
+];
+
+const MUTANTS: &[Mutant<'_>] = &[
+  Mutant {
+    name: "UnownedAdmissionMutant",
+    run: "ownershipRefusedTest",
+    edits: &[("val hosted = hasClock and ownsIsland", "val hosted = hasClock")],
+    violates: ("admissionFailed", "ownershipRefused"),
+    diverges: "ownershipRefusedTest step 1 OwnershipRefused.driverState: expected \"PendingCancel\", got \"Refused\"",
+  },
+  Mutant {
+    name: "ClocklessAdmissionMutant",
+    run: "missingClockTest",
+    edits: &[("val hosted = hasClock and ownsIsland", "val hosted = ownsIsland")],
+    violates: ("admissionFailed", "missingClock"),
+    diverges: "missingClockTest step 1 MissingClock.driverState: expected \"PendingCancel\", got \"Refused\"",
+  },
+  Mutant {
+    name: "EarlyCancelMutant",
+    run: "afterDelayTest",
+    edits: &[(
+      "\"PendingCancel\" else \"Refused\" }",
+      "\"PendingCancel\" else \"Refused\", boundaryCancelled: hosted }",
+    )],
+    violates: ("delayPending", "startAfterDelay"),
+    diverges: "afterDelayTest step 1 StartAfterDelay.boundaryCancelled: expected true, got false",
+  },
+  Mutant {
+    name: "LeakedTimerMutant",
+    run: "abruptShutdownAbortsLiveGraphTest",
+    edits: &[("aborted: true }", "aborted: true, timerArmed: state.timerArmed }")],
+    violates: ("stoppedClearsDriverState", "abortDriver"),
+    diverges: "abruptShutdownAbortsLiveGraphTest step 3 AbortDriver.timerArmed: expected true, got false",
+  },
+  Mutant {
+    name: "LiveCompletionMutant",
+    run: "asyncCallbackAutoProgressTest",
+    edits: &[("observed(stopped(state))", "observed({ ...stopped(state), driverState: \"Running\" })")],
+    violates: ("completionStopsActor", "completeGraph"),
+    diverges: "asyncCallbackAutoProgressTest step 5 CompleteGraph.driverState: expected \"Running\", got \"Stopped\"",
+  },
+  Mutant {
+    name: "LostAsyncWakeMutant",
+    run: "asyncInputPostedTest",
+    edits: &[("val posted = state.mailbox.append(AsyncInput)", "val posted = state.mailbox")],
+    violates: ("noLostAsyncWake", "enqueueAsyncInput"),
+    diverges: "asyncInputPostedTest step 2 EnqueueAsyncInput.wakeScheduled: expected false, got true",
+  },
+  Mutant {
+    name: "DroppedCancelMutant",
+    run: "cancelPostedTest",
+    edits: &[("val sent = state.mailbox.append(Cancel)", "val sent = state.mailbox")],
+    violates: ("cancelKeepsItsTurn", "boundaryCancel"),
+    diverges: "cancelPostedTest step 2 BoundaryCancel.wakeScheduled: expected false, got true",
+  },
+  Mutant {
+    name: "LostTimerCancelWakeMutant",
+    run: "cancelQueuedPullTest",
+    edits: &[(
+      "| TimerTick => finishTurn(fireDueTimer(fresh))",
+      "| TimerTick => finishTurn(fireDueTimer({ ...fresh, mailbox: fresh.mailbox.select(m => m != Cancel) }))",
+    )],
+    violates: ("cancelKeepsItsTurn", "takeTurn"),
+    diverges: "cancelQueuedPullTest step 8 TakeTurn.currentLimit: expected 1, got 0",
+  },
+  Mutant {
+    name: "StaleCancelledPullMutant",
+    run: "cancelQueuedPullTest",
+    edits: &[("{ ...stopped(s), boundaryDemand: 0,", "{ ...stopped(s), port: s.port, boundaryDemand: 0,")],
+    violates: ("stoppedClearsDriverState", "takeTurn"),
+    diverges: "cancelQueuedPullTest step 8 TakeTurn.pendingEvents: expected 1, got 0",
+  },
+  Mutant {
+    name: "StarvedTimerOnResumeMutant",
+    run: "dueTimerTicksTest",
+    edits: &[("val ticks = s.timerDue and not(waits(s, TimerTick))", "val ticks = false")],
+    violates: ("dueTimerHasATurn", "takeTurn"),
+    diverges: "dueTimerTicksTest step 5 TakeTurn.wakeScheduled: expected false, got true",
+  },
+  Mutant {
+    name: "StarvedTimerBehindShortCircuitMutant",
+    run: "dueTimerBeforeBacklogTest",
+    edits: &[(
+      "val timersFirst = s.resumeFireTimers and s.timerDue",
+      "val timersFirst = s.resumeFireTimers and s.timerDue and s.shortCircuit < 2",
+    )],
+    violates: ("noStarvedTimerOnResume", "takeTurn"),
+    diverges: "dueTimerBeforeBacklogTest step 10 TakeTurn.shortCircuit: expected 1, got 2",
+  },
+  Mutant {
+    name: "SkippedBacklogAfterTimerMutant",
+    run: "dueTimerBeforeBacklogTest",
+    edits: &[(
+      "val drained = least(fired.currentLimit, s.shortCircuit)",
+      "val drained = if (timersFirst) 0 else least(fired.currentLimit, s.shortCircuit)",
+    )],
+    violates: ("waitingWorkSpendsTheLimit", "takeTurn"),
+    diverges: "dueTimerBeforeBacklogTest step 10 TakeTurn.currentLimit: expected 1, got 0",
+  },
+  Mutant {
+    name: "UnderchargedAsyncBudgetMutant",
+    run: "eachInputHasTheFullLimitTest",
+    edits: &[("val left = s.currentLimit - 1", "val left = s.currentLimit")],
+    violates: ("turnChargesAll", "takeTurn"),
+    diverges: "eachInputHasTheFullLimitTest step 5 TakeTurn.currentLimit: expected 1, got 0",
+  },
+  Mutant {
+    name: "UnderchargedTimerBudgetMutant",
+    run: "stageTimerAutoFireTest",
+    edits: &[("val leftByTimer = s.currentLimit - 1", "val leftByTimer = s.currentLimit")],
+    violates: ("turnChargesAll", "takeTurn"),
+    diverges: "stageTimerAutoFireTest step 4 TakeTurn.currentLimit: expected 2, got 1",
+  },
+];
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
-#[serde(rename_all = "camelCase")]
 enum Action {
   Init,
   EnqueueShortCircuit,
@@ -95,19 +240,18 @@ enum Action {
   MissingClock,
   OwnershipRefused,
   EnqueueAsyncInput,
-  DeliverAsyncWake,
   ScheduleStageTimer,
   ClockAdvanceDue,
-  DeliverTimerTick,
   BoundaryRequest,
   BoundaryCancel,
-  HandleResume,
+  TakeTurn,
   CompleteGraph,
   AbortDriver,
 }
 
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+/// What the replay sees of the actor, its mailbox and the graph.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct State {
   driver_state: String,
   async_pending: usize,
@@ -118,15 +262,11 @@ struct State {
   boundary_cancelled: bool,
   current_limit: u32,
   pending_events: usize,
-  resume_pending: bool,
   delivered_count: usize,
   timer_fires: usize,
   aborted: bool,
   post_stop_count: usize,
-  last_action: String,
   short_circuit: usize,
-  resume_fire_timers: bool,
-  starved_due_timer: bool,
 }
 
 #[derive(Default)]
@@ -388,15 +528,11 @@ struct Harness {
   bnd: Arc<ActorOutputBoundary<i32>>,
   m: Arc<Metrics>,
   enqueued_async: usize,
-  wake_scheduled: bool,
   current_limit: u32,
-  resume_pending: bool,
   delayed: Option<(ActorSystem, StreamMaterializer, ActorRef)>,
   short_circuit: usize,
   backlog: Backlog,
   seeded_timer: bool,
-  fire_timers: bool,
-  starved: bool,
 }
 
 impl Harness {
@@ -408,15 +544,11 @@ impl Harness {
       bnd: ActorOutputBoundary::new(),
       m: Arc::default(),
       enqueued_async: 0,
-      wake_scheduled: false,
       current_limit: SYNC_LIMIT,
-      resume_pending: false,
       delayed: None,
       short_circuit: 0,
       backlog: Backlog::default(),
       seeded_timer: false,
-      fire_timers: true,
-      starved: false,
     }
   }
 
@@ -438,21 +570,10 @@ impl Harness {
 
   /// Takes one interpreter turn and charges what it observably ran: callbacks, timer handlers and
   /// stage events (`GraphInterpreterShell::drive_step`).
-  fn observed_turn(&mut self, reset_budget: bool) {
+  fn observed_turn(&mut self) {
     let before = self.observed_work();
-    let stepped = self.mailbox.step();
-    let spent = (self.observed_work() - before) as u32;
-    // Project the hook's notification once. A pending callback alone does not
-    // imply a second wake after the mailbox has already delivered the first.
-    if stepped {
-      let posted = self.m.cancel_posted.swap(false, SeqCst);
-      self.wake_scheduled =
-        reset_budget && posted && self.m.cancel_callbacks.load(SeqCst) == 0 && self.mailbox.pending();
-    }
-    if stepped && (reset_budget || !self.resume_pending) {
-      self.current_limit = SYNC_LIMIT.saturating_sub(spent);
-      self.resume_pending = self.mailbox.pending();
-    }
+    assert!(self.mailbox.step(), "a message waits for the actor");
+    self.current_limit = SYNC_LIMIT - (self.observed_work() - before) as u32;
   }
 
   fn start_after_delay(&mut self) {
@@ -520,7 +641,6 @@ impl Harness {
           self.live = Some((sys, mat, aref, timers, cb, sub));
           self.step_seeded();
           self.observe_backlog();
-          self.fire_timers = !self.resume_pending;
         }
       },
       | Action::EnqueueShortCircuit => self.short_circuit += 1,
@@ -539,54 +659,26 @@ impl Harness {
           if action == Action::EnqueueAsyncInput {
             l.4.invoke(Some(42));
             self.enqueued_async += 1;
-            self.wake_scheduled = self.mailbox.pending();
           } else {
-            l.3.stage_timers(0).schedule_once(TIMER_KEY, TIMER_DELAY);
+            l.3.stage_timers(0).schedule_once(TIMER_KEY, REPLAY_TIMER_DELAY);
             self.run();
           }
         } else {
           self.seeded_timer = action == Action::ScheduleStageTimer;
         }
       },
-      | Action::DeliverAsyncWake => {
-        let was_pending = self.resume_pending;
-        self.observed_turn(false);
-        if self.resume_pending && !was_pending {
-          self.fire_timers = true;
-        }
-      },
-      | Action::HandleResume if self.short_circuit > 0 => {
-        let (fire, due) = (self.fire_timers, self.timer_due());
+      | Action::TakeTurn if self.short_circuit > 0 => {
         self.step_seeded();
         self.observe_backlog();
-        self.fire_timers = !self.resume_pending || !fire;
-        self.starved = fire && due && self.timer_due();
       },
-      | Action::HandleResume => {
-        let (fire, due) = (self.fire_timers, self.timer_due());
-        self.observed_turn(true);
-        self.fire_timers = !self.resume_pending || !fire;
-        self.starved = fire && due && self.timer_due();
-      },
+      | Action::TakeTurn => self.observed_turn(),
       | Action::ClockAdvanceDue => {
         let now = self.m.clock_nanos.load(SeqCst) as i64;
         let deadline = self.live.as_ref().and_then(|l| l.3.next_deadline()).expect("an armed timer");
         self.m.clock_nanos.fetch_add(deadline.wrapping_sub(now) as u64, SeqCst);
-      },
-      | Action::DeliverTimerTick => {
-        let deadline = Instant::now() + TestTime::dilated(WAIT);
-        while !self.mailbox.pending() && Instant::now() < deadline {
-          if let Some(l) = self.live.as_mut() {
-            l.0.run_until_idle();
-          }
-          if !self.mailbox.pending() {
-            thread::sleep(TestTime::dilated(Duration::from_millis(2)));
-          }
-        }
-        let was_pending = self.resume_pending;
-        self.observed_turn(false);
-        if self.resume_pending && !was_pending {
-          self.fire_timers = false;
+        // Only the scheduler wakes an actor at rest. A turn before it sends the tick itself.
+        if let Some(l) = self.live.as_mut().filter(|_| !self.mailbox.pending()) {
+          self.mailbox.await_run(&mut l.0);
         }
       },
       | Action::CompleteGraph | Action::AbortDriver => {
@@ -601,12 +693,9 @@ impl Harness {
           }
         }
         self.run();
-        self.wake_scheduled = false;
-        self.resume_pending = false;
-        (self.short_circuit, self.fire_timers) = (0, true);
+        self.short_circuit = 0;
       },
     }
-    let name = format!("{action:?}");
     let driver_state = match (&self.live, &self.delayed) {
       | (_, Some((_, _, actor))) if actor.is_terminated() => "Stopped",
       | (_, Some(_)) => "PendingCancel",
@@ -627,22 +716,18 @@ impl Harness {
     State {
       driver_state: String::from(driver_state),
       async_pending,
-      wake_scheduled: self.wake_scheduled,
+      wake_scheduled: self.mailbox.pending(),
       timer_armed: self.live.as_ref().map_or(self.seeded_timer, |l| l.3.queued() > 0),
       timer_due: self.timer_due(),
       boundary_demand: demand as usize,
       boundary_cancelled: cancelled,
       current_limit: self.current_limit,
       pending_events,
-      resume_pending: self.resume_pending,
       delivered_count: self.m.delivered.load(SeqCst),
       timer_fires: self.m.timer_fires.load(SeqCst),
       aborted,
       post_stop_count: self.m.post_stop.load(SeqCst),
-      last_action: format!("{}{}", name[..1].to_ascii_lowercase(), &name[1..]),
       short_circuit: self.short_circuit,
-      resume_fire_timers: self.fire_timers,
-      starved_due_timer: self.starved,
     }
   }
 
@@ -652,7 +737,9 @@ impl Harness {
   }
 
   fn observe_backlog(&mut self) {
-    (self.short_circuit, self.current_limit, self.resume_pending) = *self.backlog.lock().unwrap();
+    let resume_pending;
+    (self.short_circuit, self.current_limit, resume_pending) = *self.backlog.lock().unwrap();
+    assert_eq!(resume_pending, self.short_circuit > 0, "a Resume is on its way exactly while a backlog waits");
   }
 
   /// Takes exactly one interpreter turn, so a self-sent `Resume` stays queued for the next one.
@@ -693,6 +780,60 @@ impl Drop for Harness {
       }
     }
   }
+}
+
+#[derive(Default)]
+struct RuntimeDriver {
+  harness: Option<Harness>,
+  observed: Option<State>,
+}
+
+impl ReplayDriver for RuntimeDriver {
+  type State = State;
+
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &["state"], nondet: &["lastAction"] }
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    let action = Action::deserialize(serde_json::Value::from(step.action_taken()))?;
+    self.observed = Some(self.harness.get_or_insert_with(Harness::new).apply(action));
+    Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.observed.clone().expect("state observed after every step"))
+  }
+}
+
+impl ReplayedState<RuntimeDriver> for State {
+  fn from_driver(driver: &RuntimeDriver) -> QuintResult<Self> {
+    driver.observe_state()
+  }
+}
+
+impl Driver for RuntimeDriver {
+  type State = State;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
+}
+
+#[test]
+#[ignore = "MBT replay: requires quint CLI"]
+fn actor_graph_interpreter_driver_runs_replay() {
+  replay_mbt(SPEC, RUNS, RuntimeDriver::default);
+}
+
+#[test]
+#[ignore = "MBT negative control: requires quint CLI"]
+fn actor_graph_interpreter_driver_rejects_mutants() {
+  assert_rejects_mutants(SPEC, MUTANTS, RuntimeDriver::default);
 }
 
 /// A shell that costs exactly one interpreter event: the sink cancels when it starts, and the
@@ -828,133 +969,6 @@ fn cancellation_waits_for_earlier_source_work() {
     assert_eq!(m.delivered.load(SeqCst), 1);
     assert!(driver.is_terminated());
   }
-}
-
-#[test]
-fn actor_graph_interpreter_driver_rejects_stale_cancelled_pull_mutant() {
-  let traces = load::<Action, State>(include_str!("actor_graph_interpreter_driver_stale_cancelled_pull_traces.json"));
-  let mut h = Harness::new();
-  let diff = mismatch(&traces["cancelQueuedPullTest"], |a| h.apply(a)).expect("mutant must diverge");
-  assert_eq!(diff.action, Action::HandleResume);
-  assert_eq!((diff.actual.pending_events, diff.expected.pending_events), (0, 1));
-  assert_eq!(diff.actual.current_limit, 0);
-  assert_eq!(diff.actual.driver_state, "Stopped");
-  assert_eq!(diff.actual.post_stop_count, 1);
-}
-
-#[test]
-fn actor_graph_interpreter_driver_rejects_lost_timer_cancel_wake_mutant() {
-  let traces = load::<Action, State>(include_str!("actor_graph_interpreter_driver_lost_timer_cancel_wake_traces.json"));
-  let mut h = Harness::new();
-  let diff = mismatch(&traces["cancelBehindSourceWithTimerTest"], |a| h.apply(a)).expect("mutant must diverge");
-  assert_eq!((diff.step, diff.action), (10, Action::HandleResume));
-  assert!(diff.actual.wake_scheduled && !diff.expected.wake_scheduled);
-  assert!(diff.actual.resume_pending && diff.expected.resume_pending);
-  assert_eq!((diff.actual.current_limit, diff.actual.async_pending, diff.actual.pending_events), (0, 1, 0));
-  assert_eq!(h.m.cancel_callbacks.load(SeqCst), 0);
-}
-
-#[test]
-fn actor_graph_interpreter_driver_rejects_dropped_cancel_mutant() {
-  let traces = load::<Action, State>(include_str!("actor_graph_interpreter_driver_dropped_cancel_traces.json"));
-  let mut h = Harness::new();
-  let diff = mismatch(&traces["cancelBehindSourceTest"], |a| h.apply(a)).expect("mutant must diverge");
-  assert_eq!((diff.step, diff.action), (8, Action::HandleResume));
-  assert_eq!((diff.actual.resume_pending, diff.expected.resume_pending), (true, false));
-  assert_eq!((diff.actual.async_pending, diff.actual.pending_events, diff.actual.current_limit), (0, 0, 0));
-  assert_eq!(h.m.cancel_callbacks.load(SeqCst), 0);
-  assert_eq!(h.m.cancel_events.load(SeqCst), 0);
-  let wake = h.apply(Action::DeliverAsyncWake);
-  assert!(wake.resume_pending && h.mailbox.pending());
-  assert_eq!(wake.current_limit, 0);
-  assert_eq!(h.apply(Action::HandleResume).driver_state, "Stopped");
-  assert_eq!(h.m.cancel_callbacks.load(SeqCst), 1);
-  assert_eq!(h.m.cancel_events.load(SeqCst), 1);
-}
-
-#[test]
-fn actor_graph_interpreter_driver_runs_replay() {
-  for (run, rows) in load::<Action, State>(include_str!("actor_graph_interpreter_driver_traces.json")) {
-    let mut h = Harness::new();
-    assert_eq!(mismatch(&rows, |a| h.apply(a)), None, "{run}");
-  }
-}
-
-#[test]
-fn actor_graph_interpreter_driver_rejects_lost_wake_mutant() {
-  let traces = load::<Action, State>(include_str!("actor_graph_interpreter_driver_lost_async_wake_traces.json"));
-  let mut h = Harness::new();
-  let diff = mismatch(&traces["asyncCallbackAutoProgressTest"], |a| h.apply(a)).expect("mutant must diverge");
-  assert_eq!(diff.step, 3);
-  assert_eq!(diff.action, Action::EnqueueAsyncInput);
-  assert!(diff.actual.wake_scheduled && !diff.expected.wake_scheduled);
-  assert!(h.mailbox.pending(), "the observed wake is a mailbox run queued for the interpreter actor");
-  assert!(h.mailbox.step() && !h.mailbox.pending(), "taking that turn consumes the wake");
-}
-
-#[test]
-fn actor_graph_interpreter_driver_rejects_starved_timer_on_resume_mutant() {
-  let traces = load::<Action, State>(include_str!("actor_graph_interpreter_driver_starve_timer_on_resume_traces.json"));
-  let mut h = Harness::new();
-  let diff = mismatch(&traces["timerDueFiresOnResumeTest"], |a| h.apply(a)).expect("mutant must diverge");
-  assert_eq!(diff.step, 8);
-  assert_eq!(diff.action, Action::HandleResume);
-  assert_eq!((diff.actual.current_limit, diff.expected.current_limit), (0, 1));
-  assert_eq!((diff.actual.timer_fires, diff.expected.timer_fires), (1, 0));
-  assert!(!diff.actual.timer_due && diff.expected.timer_due);
-  assert!(!diff.actual.timer_armed && diff.expected.timer_armed);
-}
-
-#[test]
-fn actor_graph_interpreter_driver_rejects_starved_timer_behind_short_circuit_mutant() {
-  let traces =
-    load::<Action, State>(include_str!("actor_graph_interpreter_driver_starve_timer_behind_short_circuit_traces.json"));
-  let mut h = Harness::new();
-  let diff = mismatch(&traces["shortCircuitTimerOnResumeTest"], |a| h.apply(a)).expect("mutant must diverge");
-  assert_eq!(diff.action, Action::HandleResume);
-  assert_eq!((diff.actual.timer_fires, diff.expected.timer_fires), (1, 0));
-  assert!(!diff.actual.starved_due_timer && diff.expected.starved_due_timer);
-  assert_eq!((diff.actual.short_circuit, diff.expected.short_circuit), (2, 1));
-}
-
-#[test]
-fn actor_graph_interpreter_driver_rejects_skipped_backlog_after_timer_mutant() {
-  let traces =
-    load::<Action, State>(include_str!("actor_graph_interpreter_driver_skip_backlog_after_timer_traces.json"));
-  let mut h = Harness::new();
-  let diff = mismatch(&traces["shortCircuitTimerOnResumeTest"], |a| h.apply(a)).expect("mutant must diverge");
-  assert_eq!(diff.action, Action::HandleResume);
-  assert_eq!((diff.actual.timer_fires, diff.expected.timer_fires), (1, 1));
-  assert_eq!((diff.actual.short_circuit, diff.expected.short_circuit), (2, 3));
-  assert_eq!((diff.actual.current_limit, diff.expected.current_limit), (0, 0));
-}
-
-#[test]
-fn actor_graph_interpreter_driver_rejects_undercharged_async_budget_mutant() {
-  let traces =
-    load::<Action, State>(include_str!("actor_graph_interpreter_driver_undercharged_async_budget_traces.json"));
-  let mut h = Harness::new();
-  let diff = mismatch(&traces["syncLimitResumeTest"], |a| h.apply(a)).expect("mutant must diverge");
-  assert_eq!(diff.step, 5);
-  assert_eq!(diff.action, Action::DeliverAsyncWake);
-  assert_eq!((diff.actual.current_limit, diff.expected.current_limit), (0, 1));
-  assert_eq!((diff.actual.resume_pending, diff.expected.resume_pending), (true, false));
-  assert_eq!(diff.actual.async_pending, 1);
-  assert!(h.mailbox.pending(), "exhausted async turn must queue a Resume message in the actor mailbox");
-}
-
-#[test]
-fn actor_graph_interpreter_driver_rejects_undercharged_timer_budget_mutant() {
-  let traces =
-    load::<Action, State>(include_str!("actor_graph_interpreter_driver_undercharged_timer_budget_traces.json"));
-  let mut h = Harness::new();
-  let diff = mismatch(&traces["timerSyncLimitResumeTest"], |a| h.apply(a)).expect("mutant must diverge");
-  assert_eq!(diff.step, 6);
-  assert_eq!(diff.action, Action::DeliverTimerTick);
-  assert_eq!((diff.actual.current_limit, diff.expected.current_limit), (0, 1));
-  assert_eq!(diff.actual.pending_events, 1);
-  assert_eq!((diff.actual.resume_pending, diff.expected.resume_pending), (true, false));
-  assert!(h.mailbox.pending(), "exhausted timer turn must queue a Resume message in the actor mailbox");
 }
 
 #[test]
@@ -1747,52 +1761,4 @@ fn stopping_timed_closed_releases_repeating_timer() {
   gi.finish();
   assert_eq!(m.post_stop.load(SeqCst), 1);
   assert!(!reg.has_handler(0) && reg.queued() == 0);
-}
-
-#[test]
-fn actor_graph_interpreter_driver_rejects_early_cancel_mutant() {
-  let traces = load::<Action, State>(include_str!("actor_graph_interpreter_driver_early_cancel_traces.json"));
-  let mut h = Harness::new();
-  let diff = mismatch(&traces["afterDelayTest"], |a| h.apply(a)).expect("mutant must diverge");
-  assert_eq!(diff.action, Action::StartAfterDelay);
-  assert!(!diff.actual.boundary_cancelled && diff.expected.boundary_cancelled);
-}
-
-#[test]
-fn actor_graph_interpreter_driver_rejects_live_completion_mutant() {
-  let traces = load::<Action, State>(include_str!("actor_graph_interpreter_driver_live_completion_traces.json"));
-  let mut h = Harness::new();
-  let diff = mismatch(&traces["asyncCallbackAutoProgressTest"], |a| h.apply(a)).expect("mutant must diverge");
-  assert_eq!(diff.action, Action::CompleteGraph);
-  assert_eq!(diff.actual.driver_state, "Stopped");
-  assert_eq!(diff.expected.driver_state, "Running");
-}
-
-#[test]
-fn actor_graph_interpreter_driver_rejects_leaked_timer_mutant() {
-  let traces = load::<Action, State>(include_str!("actor_graph_interpreter_driver_leaked_timer_traces.json"));
-  let mut h = Harness::new();
-  let diff = mismatch(&traces["abruptShutdownAbortsLiveGraphTest"], |a| h.apply(a)).expect("mutant must diverge");
-  assert_eq!(diff.action, Action::AbortDriver);
-  assert!(!diff.actual.timer_armed && diff.expected.timer_armed);
-}
-
-#[test]
-fn actor_graph_interpreter_driver_rejects_clockless_admission_mutant() {
-  let traces = load::<Action, State>(include_str!("actor_graph_interpreter_driver_clockless_admission_traces.json"));
-  let mut h = Harness::new();
-  let diff = mismatch(&traces["missingClockTest"], |a| h.apply(a)).expect("mutant must diverge");
-  assert_eq!(diff.action, Action::MissingClock);
-  assert_eq!(diff.actual.driver_state, "Refused");
-  assert_eq!(diff.expected.driver_state, "PendingCancel");
-}
-
-#[test]
-fn actor_graph_interpreter_driver_rejects_unowned_admission_mutant() {
-  let traces = load::<Action, State>(include_str!("actor_graph_interpreter_driver_unowned_admission_traces.json"));
-  let mut h = Harness::new();
-  let diff = mismatch(&traces["ownershipRefusedTest"], |a| h.apply(a)).expect("mutant must diverge");
-  assert_eq!(diff.action, Action::OwnershipRefused);
-  assert_eq!(diff.actual.driver_state, "Refused");
-  assert_eq!(diff.expected.driver_state, "PendingCancel");
 }

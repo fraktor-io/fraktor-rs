@@ -4,12 +4,10 @@
   "layer": "runtime",
   "target_crate": "fraktor-stream-kernel",
   "role": "negative",
-  "mode": "fixture",
-  "fixture": "crates/stream/kernel/tests/actor_graph_interpreter_driver_lost_async_wake_traces.json",
-  "generator": "scripts/quint_run_fixtures.py",
+  "mode": "quint-connect",
   "package": "fraktor-stream-kernel",
   "target": "actor_graph_interpreter_driver_mbt_test",
-  "job": "check",
-  "step": "cargo test",
-  "test": "actor_graph_interpreter_driver_rejects_lost_wake_mutant"
+  "job": "quint",
+  "step": "Stream kernel MBT",
+  "test": "actor_graph_interpreter_driver_rejects_mutants"
 }

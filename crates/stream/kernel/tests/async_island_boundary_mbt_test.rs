@@ -19,8 +19,10 @@
 extern crate fraktor_actor;
 
 mod quint_replays {
+  #[allow(dead_code, reason = "the replay targets share the helpers and this one uses only a part of them")]
   mod boundary_stages;
   mod drive;
+  #[allow(dead_code, reason = "the replay targets share the helpers and this one uses only a part of them")]
   mod hosted_island;
   mod step_executor;
 
