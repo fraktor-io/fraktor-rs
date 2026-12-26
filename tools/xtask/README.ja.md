@@ -126,7 +126,7 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 - バージョン 0.2.x の仕様では、`// Pekko <commit> <path>:<line>` と `// spec:` の行だけを引用とみなします。それより古い仕様では、`*Spec.scala` を挙げるコメントをすべて引用とみなします。この場合、行番号の並びは、コンマか `and` の後で次のコメント行に続けられます。`by 0.2.x` の列は、0.2.x の仕様が引用する `*Spec` の数です。引用はモデルの出どころを示すもので、モデルの正しさは示しません。
 - `/src/` を含むパスは、台帳のパスと一致する必要があります。短いパスは、同じ名前のファイルのうち、名前の手前のディレクトリが最も多く一致するものを指します。同数なら、同じ仕様が完全なパスで挙げるものを指します。それでも決まらない引用と台帳にない引用は、何もカバーせず、最後に一覧にします。
 - Pekko のチェックアウトがあれば、引用した行にかかるテストケースも数え、残りを一覧にします。チェックアウトは `--pekko-root`、`PEKKO_ORIGINAL_ROOT`、`<root>/pekko` の順に探します。`tools/pekko-source/pekko-baseline.env` のコミットである必要がありますが、コマンドは確認しません。行のない引用はどのケースもカバーせず、広い範囲の引用は範囲内のケースをすべてカバーします。`xtask ledger-scala-cases` が読めないファイルのケースは数えず、そのファイル数を報告します。
-- パスがどの `*Spec` を指すか、テストケースがどの行で終わるか、引用がケースに届くかは、`check-domain::pekko_spec_decisions` が判定します。この規則は `tools/lean/tooling/QntCoverage/PekkoSpecs.lean` で証明しています。そのためのコメント・パス・行の読み取りは `check-domain::pekko_spec_coverage` にあり、`check-domain/tests/pekko_spec_coverage.rs` でテストしますが、証明はしていません。判定と割合には、証明済みの `check-domain::qnt_coverage` を使います。`xtask/tests/qnt_coverage_pekko_specs.rs` がコマンドを実行します。
+- パスがどの `*Spec` を指すか、テストケースがどの行で終わるか、引用がケースに届くかは、`check-domain::pekko_spec_decisions` が判定します。この規則は `tools/lean/tooling/QntCoverage/PekkoSpecs.lean` で証明しています。そのためのコメント・パス・行の読み取りは `check-domain::pekko_spec_coverage` にあり、`check-domain/tests/pekko_spec_coverage.rs` でテストしますが、証明はしていません。判定と割合には、証明済みの `check-domain::qnt_coverage` を使います。`xtask/tests/trace_evidence/qnt_coverage_pekko_specs.rs` がコマンドを実行します。
 
 ## 高速ゲート並列ランナー
 
