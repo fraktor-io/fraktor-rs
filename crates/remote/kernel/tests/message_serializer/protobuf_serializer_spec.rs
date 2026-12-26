@@ -322,3 +322,18 @@ fn a_type_is_written_with_its_first_name() {
   assert!(fixture.read_empty("Alias").expect("an allowed name").is::<AnotherMessage>());
   assert!(fixture.refusal("First").message().contains("allow list"));
 }
+
+/// A class may come before its superclass, which is a message of its own.
+#[test]
+fn a_type_may_be_registered_before_its_concrete_parent() {
+  let registry = ProtobufTypeRegistry::default()
+    .with_type("Child", &["Parent"], empty(), |_| Ok::<_, Infallible>(AnotherMessage2))
+    .with_type("Parent", &[], empty(), |_| Ok::<_, Infallible>(AnotherMessage))
+    .with_allowed_classes(["Parent"]);
+  let fixture = Fixture::of(start_system_with(ActorSystemSetup::empty().with_setup(registry)));
+  assert!(fixture.read_empty("Child").expect("allowed by its parent").is::<AnotherMessage2>());
+  assert!(fixture.read_empty("Parent").expect("an allowed class").is::<AnotherMessage>());
+  let types = fixture.serialization.types();
+  let [child, parent] = ["Child", "Parent"].map(|name| types.by_name(name).expect("a registered class"));
+  assert!(types.is_assignable_from(parent, child));
+}
