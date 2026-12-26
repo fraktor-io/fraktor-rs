@@ -60,6 +60,16 @@ module dispatcher_direct_run_turn_impl {
     .then(applyState(ranBox(s, 11, ("a", 1)))).then(applyState(finished(s, 11))).then(applyState(accepted(s, 11)))
     .then(applyState(ranBox(s, 12, ("a", 2)))).expect(keptByEachStep and s.pc.get(12) == "running")
     .then(applyState(stoppedInRun(s, 12))).expect(keptByEachStep and quiet(s) and s.shares == 0)
+
+  // Why the proof starts from no run in an open mailbox without a link. The end
+  // of such a run would hand over a mailbox that knows no executor.
+  run runWithoutLinkIsNoStartTest = {
+    val taken = ranBox(accepted(submitted(sent(sent(start("none", ALL), 1, "a"), 2, "a"), 1), 1), 11, ("a", 1))
+    val unlinkedRun = { ...taken, link: unlinked }
+    observedAt(taken).expect(keptByEachStep)
+      .then(observedAt(unlinkedRun)).expect(invariant and not(helpersKept(s)))
+      .then(applyState(finished(s, 11))).expect(s.pc.get(11) == "hand" and not(handedMailboxIsLinked(s)))
+  }
 }
 
 // Each step of `stepOfRun` from any state that keeps `keptByEachStep` leads to a
