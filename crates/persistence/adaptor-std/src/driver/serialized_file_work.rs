@@ -83,6 +83,23 @@ impl TaskExecutor for SweepContext {
   }
 }
 
+/// Marks the sweep of this thread as refused until it is dropped, also when the sweep unwinds.
+struct RefusedScope {
+  outer: bool,
+}
+
+impl RefusedScope {
+  fn enter() -> Self {
+    Self { outer: SWEEP_REFUSED.replace(true) }
+  }
+}
+
+impl Drop for RefusedScope {
+  fn drop(&mut self) {
+    SWEEP_REFUSED.set(self.outer);
+  }
+}
+
 struct Sweep(Option<Task>);
 
 impl Sweep {
@@ -96,9 +113,8 @@ impl Sweep {
 impl Drop for Sweep {
   fn drop(&mut self) {
     if let Some(sweep) = self.0.take() {
-      let outer = SWEEP_REFUSED.replace(true);
+      let _refused = RefusedScope::enter();
       sweep();
-      SWEEP_REFUSED.set(outer);
     }
   }
 }
