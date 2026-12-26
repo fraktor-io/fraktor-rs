@@ -5107,6 +5107,7 @@ pub fn fraktor_config_kernel::Config::has_path(&self, path: &str) -> Result<bool
 pub fn fraktor_config_kernel::Config::has_path_or_null(&self, path: &str) -> Result<bool, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::is_resolved(&self) -> bool	config-kernel-resolve
 pub fn fraktor_config_kernel::Config::parse_str(input: &str) -> Result<Self, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::parse_str_ignoring_includes(input: &str) -> Result<Self, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::parse_str_with_budget(input: &str, budget: NestingBudget) -> Result<Self, ConfigError>	config-kernel-json
 pub fn fraktor_config_kernel::Config::resolve(&self) -> Result<Self, ConfigError>	config-kernel-resolve
 pub fn fraktor_config_kernel::Config::resolve_with(&self, options: ResolveOptions) -> Result<Self, ConfigError>	config-kernel-resolve
@@ -5151,8 +5152,9 @@ pub fn fraktor_config_kernel::value::ConfigValue::parse_str_with_budget(input: &
 pub fn fraktor_config_kernel::value::ConfigValue::render_json(&self) -> String	config-kernel-json
 pub fn fraktor_config_kernel::value::ConfigValue::type_name(&self) -> &'static str	stored-value
 pub fn fraktor_config_kernel::value::ConfigValue::with_fallback(&self, fallback: &Self) -> Self	config-kernel-json
-pub fn fraktor_config_kernel::value::FiniteF64::get(self) -> f64	stored-value
+pub fn fraktor_config_kernel::value::FiniteF64::get(&self) -> f64	stored-value
 pub fn fraktor_config_kernel::value::FiniteF64::new(value: f64) -> Option<Self>	config-kernel-json
+pub fn fraktor_config_kernel::value::FiniteF64::source_text(&self) -> Option<&str>	stored-value
 pub fn fraktor_config_kernel::value::Origin::description(&self) -> &str	stored-value
 pub fn fraktor_config_kernel::value::Origin::line(&self) -> usize	stored-value
 pub fn fraktor_config_kernel::value::Origin::new(description: &str, line: usize) -> Self	data-value
