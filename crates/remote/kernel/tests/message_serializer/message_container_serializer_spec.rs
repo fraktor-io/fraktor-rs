@@ -16,7 +16,7 @@
 
 //! Ports `remote/src/test/scala/org/apache/pekko/remote/serialization/MessageContainerSerializerSpec.scala`.
 //!
-//! Its `DaemonMsgCreate` case (lines 50-55) belongs to #2931.
+//! Its `DaemonMsgCreate` case (lines 50-55) is in `daemon_msg_create/constructor_arguments_spec.rs`.
 
 use fraktor_actor_kernel::kernel::{
   actor::{

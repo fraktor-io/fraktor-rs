@@ -102,6 +102,8 @@ pub(super) const SUITES: &[Suite] = &[
       "-p",
       "fraktor-remote-kernel",
       "--test",
+      "daemon_msg_create_serializer_spec",
+      "--test",
       "flush_on_shutdown_spec",
       "--test",
       "large_messages_stream_spec",

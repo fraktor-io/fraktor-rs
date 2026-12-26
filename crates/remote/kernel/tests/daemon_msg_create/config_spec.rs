@@ -1,0 +1,119 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Ports the `Config` cases of `MiscMessageSerializerSpec.scala`: the section of a deployment crosses the
+//! wire as the JSON of `ConfigRenderOptions.concise` (`MiscMessageSerializer.scala:177-179, 553-556`).
+
+use std::time::Duration;
+
+use fraktor_actor_kernel::kernel::{
+  actor::deploy::{
+    DeploymentSection, NumberOfInstances, OptimalSizeExploringResizerSection, ResizerSection, RouterSelection,
+  },
+  message::Message,
+  serialization::{SerializationError, SerializationErrorKind, SerializerId},
+};
+use fraktor_actor_kernel_domain::actor::DeploySetting::Given;
+use fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteDeploymentAllowList;
+
+use crate::{factories, Node};
+
+const MISC: SerializerId = SerializerId::new(16);
+
+fn node() -> Node {
+  Node::new(factories(&[]), RemoteDeploymentAllowList::disabled())
+}
+
+fn write(node: &Node, section: &DeploymentSection) -> Result<String, SerializationError> {
+  let message = Message::new(section.clone());
+  let bound = node.serialization.find_serializer_for(&message)?;
+  assert_eq!(bound.identifier(), MISC);
+  assert_eq!(bound.as_string_manifest().expect("a manifest").manifest(&message), "CF");
+  bound.to_binary(&message).map(|bytes| String::from_utf8(bytes).expect("text"))
+}
+
+fn read(node: &Node, json: &str) -> Result<DeploymentSection, SerializationError> {
+  let read = node.serialization.deserialize(json.as_bytes(), MISC, "CF")?;
+  Ok(read.downcast_ref::<DeploymentSection>().expect("a section").clone())
+}
+
+#[test]
+fn daemon_msg_create_config_has_every_key() {
+  let node = node();
+  let mut section = DeploymentSection {
+    router: Given(RouterSelection::from_setting("round-robin-pool")),
+    nr_of_instances: Given(NumberOfInstances::Value(-3)),
+    within: Given(Duration::from_nanos(1_500_000_001)),
+    virtual_nodes_factor: Given(10),
+    dispatcher: Given(String::from("a \"quoted\" \u{1F600}\n name")),
+    mailbox: Given(String::new()),
+    resizer: Given(ResizerSection::default()),
+    optimal_size_exploring_resizer: Given(OptimalSizeExploringResizerSection::default()),
+    pool_dispatcher_given: true,
+    routees_paths: Given(vec![String::from("/user/a"), String::from("/user/b")]),
+    tail_chopping_interval: Given(Duration::from_millis(10)),
+    ..DeploymentSection::empty()
+  };
+  section.settings.insert(String::from("custom.key"), String::from("value"));
+  let written = write(&node, &section).expect("a section");
+  assert_eq!(read(&node, &written).expect("the same section"), section);
+}
+
+#[test]
+fn daemon_msg_create_config_of_an_empty_section() {
+  let node = node();
+  assert_eq!(write(&node, &DeploymentSection::empty()).expect("a section"), "{}");
+  for json in ["", "{}", " { } "] {
+    assert_eq!(read(&node, json).expect("a section"), DeploymentSection::empty());
+  }
+}
+
+/// What a Pekko node renders: numbers without quotes, durations as written.
+#[test]
+fn daemon_msg_create_config_of_a_pekko_node() {
+  let node = node();
+  let json = r#"{"a":1,"b":{"c":[true,null]},"nr-of-instances":5,"resizer":{"enabled":"on"},"within":"5 seconds"}"#;
+  let section = read(&node, json).expect("a section");
+  assert_eq!(section.nr_of_instances, Given(NumberOfInstances::Value(5)));
+  assert_eq!(section.within, Given(Duration::from_secs(5)));
+  assert_eq!(section.resizer.given().map(|resizer| resizer.enabled.clone()), Some(Given(true)));
+  let settings = [("a", "1"), ("b.c", "[true,null]")].map(|(key, value)| (key.to_owned(), value.to_owned()));
+  assert_eq!(section.settings, settings.into());
+}
+
+#[test]
+fn daemon_msg_create_config_that_is_malformed_is_refused() {
+  let node = node();
+  let deep = format!("{}1{}", "{\"a\":".repeat(5000), "}".repeat(5000));
+  for json in ["{", "[]", "1", "{\"a\":1", "{\"a\":}", "{\"a\" 1}", "{} {}", "{\"within\":\"soon\"}", "\"\\u12", &deep]
+  {
+    let error = read(&node, json).expect_err("malformed");
+    assert_eq!(error.kind(), SerializationErrorKind::NotSerializable);
+  }
+}
+
+/// Neither side drops the settings of a dispatcher that it cannot carry.
+#[test]
+fn daemon_msg_create_config_with_a_pool_dispatcher_is_refused() {
+  let node = node();
+  let error = read(&node, r#"{"pool-dispatcher":{"type":"Dispatcher"}}"#).expect_err("settings of a dispatcher");
+  assert!(error.to_string().contains("pool-dispatcher"), "{error}");
+  let mut section = DeploymentSection::empty();
+  section.settings.insert(String::from("a"), String::from("1"));
+  section.settings.insert(String::from("a.b"), String::from("2"));
+  let error = write(&node, &section).expect_err("a value and an object under one key");
+  assert!(error.to_string().contains("key [a]"), "{error}");
+}

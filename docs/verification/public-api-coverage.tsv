@@ -1138,6 +1138,14 @@ pub const fn fraktor_remote_kernel::kernel::serialization::artery::SystemMessage
 pub const fn fraktor_remote_kernel::kernel::serialization::artery::SystemMessageDeliveryNack::from(&self) -> &UniqueAddress	stored-value
 pub const fn fraktor_remote_kernel::kernel::serialization::artery::SystemMessageDeliveryNack::new(seq_no: u64, from: UniqueAddress) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::serialization::artery::SystemMessageDeliveryNack::seq_no(&self) -> u64	stored-value
+pub const fn fraktor_remote_kernel::kernel::serialization::remote_deployment::ActorFactoryRegistry::new() -> Self	remote-daemon-msg-create
+pub const fn fraktor_remote_kernel::kernel::serialization::remote_deployment::DaemonMsgCreate::deploy(&self) -> &Deploy	remote-daemon-msg-create
+pub const fn fraktor_remote_kernel::kernel::serialization::remote_deployment::DaemonMsgCreate::props(&self) -> &RemoteProps	remote-daemon-msg-create
+pub const fn fraktor_remote_kernel::kernel::serialization::remote_deployment::DaemonMsgCreate::supervisor(&self) -> &ActorRef	remote-daemon-msg-create
+pub const fn fraktor_remote_kernel::kernel::serialization::remote_deployment::DaemonMsgCreateSerializer::new(system: WeakActorSystem, identifier: SerializerId, default_address: Option<Address>, factories: ActorFactoryRegistry, allow_list: RemoteDeploymentAllowList) -> Self	remote-daemon-msg-create
+pub const fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteDeploymentAllowList::disabled() -> Self	remote-daemon-msg-create
+pub const fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteDeploymentAllowList::is_enabled(&self) -> bool	remote-daemon-msg-create
+pub const fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteProps::props(&self) -> &Props	remote-daemon-msg-create
 pub const fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::new() -> Self	remote-idle-shutdown
 pub const fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::phase(&self) -> TransportShutdownPhase	remote-idle-shutdown
 pub const fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::streams_timeout_armed(&self) -> bool	remote-idle-shutdown
@@ -1304,6 +1312,8 @@ pub const fn fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::w
 pub const fn fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::admits_inbound(self, slot_occupied: bool) -> bool	remote-quarantine-admission
 pub const fn fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision::evaluate(address_matches: bool, local_uid: u64, target_uid: u64) -> Self	remote-quarantine-admission
 pub const fn fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision::should_publish(self) -> bool	remote-quarantine-admission
+pub const fn fraktor_remote_kernel_domain::remote_deployment::ArgumentLayout::of(args: usize, manifests: usize, serializer_ids: usize, has_manifest: usize) -> Self	remote-daemon-msg-create
+pub const fn fraktor_remote_kernel_domain::remote_deployment::DeploymentAdmission::decide(is_registered: bool, is_allow_list_enabled: bool, is_listed: bool) -> Self	remote-daemon-msg-create
 pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_reachable(&self) -> bool	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_unreachable(&self) -> bool	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::emits_address_terminated(&self) -> bool	remote-watcher-domain
@@ -2095,6 +2105,8 @@ pub const fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufSerial
 pub const fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufSerializer::NAME: &'static str	data-value
 pub const fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufTypeRegistry::DEFAULT_ALLOWED_CLASSES: [&'static str; 4]	remote-protobuf-serializer
 pub const fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufTypeRegistry::GENERATED_MESSAGE: &'static str	data-value
+pub const fraktor_remote_kernel::kernel::serialization::remote_deployment::DaemonMsgCreateSerializer::DEFAULT_ID: SerializerId	remote-daemon-msg-create
+pub const fraktor_remote_kernel::kernel::serialization::remote_deployment::DaemonMsgCreateSerializer::NAME: &'static str	remote-daemon-msg-create
 pub const fraktor_remote_kernel_domain::PathHash::EMPTY: Self	data-value
 pub const fraktor_remote_kernel_domain::association_state::AssociationIncarnation::INITIAL_INCARNATION: u32	remote-association-state
 pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision::CONTROL_QUEUE_INDEX: usize	remote-unified-association
@@ -2451,6 +2463,7 @@ pub enum fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::In
 pub enum fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement	remote-control-junction
 pub enum fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent	remote-death-watch-replies
 pub enum fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect	death-watch-heartbeat
+pub enum fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteDeploymentError	remote-daemon-msg-create
 pub enum fraktor_remote_kernel::kernel::shutdown::OutboundStreamState	remote-idle-shutdown
 pub enum fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase	remote-idle-shutdown
 pub enum fraktor_remote_kernel::kernel::system_message::delivery::DeliveryDecision	remote-system-message-runtime
@@ -2480,6 +2493,8 @@ pub enum fraktor_remote_kernel_domain::handshake::InputDisposition	remote-handsh
 pub enum fraktor_remote_kernel_domain::instrument_metadata::EntryMatch	data-value
 pub enum fraktor_remote_kernel_domain::quarantine::QuarantineStreamState	data-value
 pub enum fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision	data-value
+pub enum fraktor_remote_kernel_domain::remote_deployment::ArgumentLayout	remote-daemon-msg-create
+pub enum fraktor_remote_kernel_domain::remote_deployment::DeploymentAdmission	remote-daemon-msg-create
 pub enum fraktor_remote_kernel_domain::remote_watcher::NodeReachability	remote-watcher-domain
 pub enum fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision	remote-watcher-domain
 pub enum fraktor_remote_kernel_domain::settings::SettingBound	remote-setting-bound
@@ -5969,6 +5984,7 @@ pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::s
 pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::with_config(limits: CompressionLimits, default_address: Address) -> SerializationSetup	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::with_default_address(default_address: Address) -> SerializationSetup	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::with_limits(limits: CompressionLimits) -> SerializationSetup	remote-connection-transfer
+pub fn fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup::with_remote_deployment(limits: CompressionLimits, default_address: Option<Address>, factories: ActorFactoryRegistry, allow_list: RemoteDeploymentAllowList) -> SerializationSetup	remote-daemon-msg-create
 pub fn fraktor_remote_kernel::kernel::serialization::MessageSerializer::deserialize(&self, message: &SerializedMessage) -> Result<Message, SerializationError>	remote-message-serializer
 pub fn fraktor_remote_kernel::kernel::serialization::MessageSerializer::new(system: WeakActorSystem, maximum_payload: usize) -> Self	remote-message-serializer
 pub fn fraktor_remote_kernel::kernel::serialization::MessageSerializer::serialize(&self, message: &Message) -> Result<SerializedMessage, SerializationError>	remote-message-serializer
@@ -5997,6 +6013,18 @@ pub fn fraktor_remote_kernel::kernel::serialization::artery::SystemMessageDelive
 pub fn fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufSerializer::new(system: WeakActorSystem, identifier: SerializerId, registry: ProtobufTypeRegistry) -> Self	remote-protobuf-serializer
 pub fn fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufTypeRegistry::with_allowed_classes<'a>(mut self, names: impl IntoIterator<Item = &'a str>) -> Self	remote-protobuf-serializer
 pub fn fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufTypeRegistry::with_type<T, W, P>(mut self, name: &str, parents: &[& str], write: impl Fn(&T) -> Result<Vec<u8>, W> + Send + Sync + 'static, parse: impl Fn(&[u8]) -> Result<T, P> + Send + Sync + 'static) -> Self where T: Any + Send + Sync, W: fmt::Display, P: fmt::Display	remote-protobuf-serializer
+pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::ActorFactoryRegistry::is_registered(&self, class_name: &str) -> bool	remote-daemon-msg-create
+pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::ActorFactoryRegistry::props(&self, class_name: &str, args: Vec<Message>) -> Result<RemoteProps, RemoteDeploymentError>	remote-daemon-msg-create
+pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::ActorFactoryRegistry::register(&mut self, class_name: impl Into<String>, factory: impl Fn(&[Message]) -> Option<Props> + Send + Sync + 'static) -> Result<(), RemoteDeploymentError>	remote-daemon-msg-create
+pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::DaemonMsgCreate::new(props: RemoteProps, deploy: Deploy, path: impl Into<String>, supervisor: ActorRef) -> Self	remote-daemon-msg-create
+pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::DaemonMsgCreate::path(&self) -> &str	remote-daemon-msg-create
+pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteDeploymentAllowList::allowed_class_names(&self) -> BTreeSet<String>	remote-daemon-msg-create
+pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteDeploymentAllowList::enabled(allowed_class_names: impl IntoIterator<Item = impl Into<String>>) -> Self	remote-daemon-msg-create
+pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteDeploymentAllowList::is_allowed(&self, class_name: &str) -> bool	remote-daemon-msg-create
+pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteProps::args(&self) -> &[Message]	remote-daemon-msg-create
+pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteProps::class_name(&self) -> &str	remote-daemon-msg-create
+pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteProps::with_deploy(mut self, deploy: &Deploy) -> Self	remote-daemon-msg-create
+pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteProps::with_tags(mut self, tags: BTreeSet<String>) -> Self	remote-daemon-msg-create
 pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::on_association_stream_completed(&mut self, peer_uid: u64, queue_index: u8)	remote-idle-shutdown
 pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::on_flush_finished(&mut self, timeout_scheduled: bool)	remote-idle-shutdown
 pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::on_stream_completed(&mut self, stream_id: u8)	remote-idle-shutdown
@@ -9310,6 +9338,11 @@ pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::ScheduleExpect
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::SendHeartbeat { address: Address }	death-watch-heartbeat
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::SendUnwatch { watchee: RemoteActorRefId }	remote-subscriptions
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::SendWatch { watchee: RemoteActorRefId }	remote-subscriptions
+pub fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteDeploymentError::AlreadyRegistered { class_name: String }	remote-daemon-msg-create
+pub fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteDeploymentError::NotAllowed { class_name: String, allowed_class_names: BTreeSet<String> }	remote-daemon-msg-create
+pub fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteDeploymentError::NotRegistered { class_name: String }	remote-daemon-msg-create
+pub fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteDeploymentError::UnevenArguments { expected: usize, field: &'static str, count: usize }	remote-daemon-msg-create
+pub fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteDeploymentError::UnsuitableArguments { class_name: String, count: usize }	remote-daemon-msg-create
 pub fraktor_remote_kernel::kernel::shutdown::OutboundStreamState::Active	remote-idle-shutdown
 pub fraktor_remote_kernel::kernel::shutdown::OutboundStreamState::Removed	remote-idle-shutdown
 pub fraktor_remote_kernel::kernel::shutdown::OutboundStreamState::StoppedIdle	remote-idle-shutdown
@@ -9430,6 +9463,12 @@ pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Idle	data-v
 pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Removed	data-value
 pub fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision::Ignore	data-value
 pub fraktor_remote_kernel_domain::quarantine::QuarantinedNoticeDecision::Publish	data-value
+pub fraktor_remote_kernel_domain::remote_deployment::ArgumentLayout::ClassNames	remote-daemon-msg-create
+pub fraktor_remote_kernel_domain::remote_deployment::ArgumentLayout::SerializerIds	remote-daemon-msg-create
+pub fraktor_remote_kernel_domain::remote_deployment::ArgumentLayout::Uneven	remote-daemon-msg-create
+pub fraktor_remote_kernel_domain::remote_deployment::DeploymentAdmission::Admitted	remote-daemon-msg-create
+pub fraktor_remote_kernel_domain::remote_deployment::DeploymentAdmission::NotAllowed	remote-daemon-msg-create
+pub fraktor_remote_kernel_domain::remote_deployment::DeploymentAdmission::NotRegistered	remote-daemon-msg-create
 pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Reachable	remote-watcher-domain
 pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Unreachable	remote-watcher-domain
 pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::AlreadyUnreachable	remote-watcher-domain
@@ -10218,6 +10257,7 @@ pub mod fraktor_remote_kernel::kernel::remote_watcher	namespace
 pub mod fraktor_remote_kernel::kernel::serialization	data-value
 pub mod fraktor_remote_kernel::kernel::serialization::artery	data-value
 pub mod fraktor_remote_kernel::kernel::serialization::protobuf	namespace
+pub mod fraktor_remote_kernel::kernel::serialization::remote_deployment	remote-daemon-msg-create
 pub mod fraktor_remote_kernel::kernel::shutdown	namespace
 pub mod fraktor_remote_kernel::kernel::system_message	namespace
 pub mod fraktor_remote_kernel::kernel::system_message::acker	namespace
@@ -10232,6 +10272,7 @@ pub mod fraktor_remote_kernel_domain::framing	namespace
 pub mod fraktor_remote_kernel_domain::handshake	namespace
 pub mod fraktor_remote_kernel_domain::instrument_metadata	data-value
 pub mod fraktor_remote_kernel_domain::quarantine	namespace
+pub mod fraktor_remote_kernel_domain::remote_deployment	remote-daemon-msg-create
 pub mod fraktor_remote_kernel_domain::remote_watcher	namespace
 pub mod fraktor_remote_kernel_domain::settings	namespace
 pub mod fraktor_remote_kernel_domain::system_message	namespace
@@ -11107,6 +11148,11 @@ pub struct fraktor_remote_kernel::kernel::serialization::artery::SystemMessageDe
 pub struct fraktor_remote_kernel::kernel::serialization::artery::SystemMessageDeliveryNack	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufSerializer	remote-protobuf-serializer
 pub struct fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufTypeRegistry	remote-protobuf-serializer
+pub struct fraktor_remote_kernel::kernel::serialization::remote_deployment::ActorFactoryRegistry	remote-daemon-msg-create
+pub struct fraktor_remote_kernel::kernel::serialization::remote_deployment::DaemonMsgCreate	remote-daemon-msg-create
+pub struct fraktor_remote_kernel::kernel::serialization::remote_deployment::DaemonMsgCreateSerializer	remote-daemon-msg-create
+pub struct fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteDeploymentAllowList	remote-daemon-msg-create
+pub struct fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteProps	remote-daemon-msg-create
 pub struct fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown	remote-idle-shutdown
 pub struct fraktor_remote_kernel::kernel::shutdown::IdleShutdownSettings	remote-idle-shutdown
 pub struct fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation	remote-idle-shutdown

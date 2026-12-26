@@ -18,7 +18,8 @@
 //!
 //! Left out are the messages that the workspace does not have or that other issues bring: the
 //! `TestException`s, `TimeoutException`, `AskTimeoutException` and `Done` (#2933), `Optional`, `NotUsed`,
-//! the classic heartbeats, `RemoteScope`, `RemoteRouterConfig`, and `Config`.
+//! the classic heartbeats, `RemoteScope`, and `RemoteRouterConfig`. `Config` is in
+//! `daemon_msg_create/config_spec.rs`.
 
 use std::time::Duration;
 
