@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/logging_filter_marker_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/logging_filter_marker_contract.qnt",
   "main": "logging_filter_marker",
   "invariant": "invariant",
   "max_steps": 6,

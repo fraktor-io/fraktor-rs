@@ -617,7 +617,7 @@ impl Driver for FsmTransitionDriver {
 fn fsm_transition_matches_quint_spec() {
   run_mbt(
     "fsm_transition_matches_quint_spec",
-    "../../crates/actor/bundle/specs/interface/fsm_transition_contract.qnt",
+    "../../crates/actor/kernel/specs/interface/fsm_transition_contract.qnt",
     None,
     "0x194",
     // 50 traces of 20 steps never resubscribe a listener whose notice was
@@ -737,7 +737,7 @@ type Mutant = TraceMutant<'static, FsmTransitionState>;
 fn fsm_transition_rejects_each_mutant() {
   assert_rejects_mutants(
     "fsm_transition_matches_quint_spec",
-    "../../crates/actor/bundle/specs/interface/fsm_transition_contract.qnt",
+    "../../crates/actor/kernel/specs/interface/fsm_transition_contract.qnt",
     None,
     ("0x194", 200, 30),
     &[

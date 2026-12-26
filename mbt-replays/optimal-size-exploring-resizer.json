@@ -18,7 +18,7 @@
   "job": "check",
   "step": "cargo test",
   "generator": "scripts/quint_run_fixtures.py",
-  "spec": "crates/actor/bundle/specs/interface/optimal_size_exploring_resizer_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/optimal_size_exploring_resizer_contract.qnt",
   "test": "optimal_size_exploring_resizer_replays_the_runs",
   "fixture": "crates/actor/bundle/tests/optimal_size_exploring_resizer_traces.json",
   "excluded_runs": {

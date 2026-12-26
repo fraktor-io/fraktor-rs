@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `crates/actor/bundle/specs/interface/default_pinned_dispatcher_contract.qnt`
+//! 1:1 MBT replay of `crates/actor/kernel/specs/interface/default_pinned_dispatcher_contract.qnt`
 //! against `ActorSystem`, `Dispatchers`, `DispatcherPool`, and `DeadLetterListener`
 //! (#1566).
 

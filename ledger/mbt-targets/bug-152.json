@@ -1,7 +1,7 @@
 {
   "issue": 152,
   "behavior": "Requests from another execution context arriving during classic extension creation (register_extension_with, register_typed_extension_with, register_extension, extension, has_extension) wait on the in-progress latch and receive the created instance or kept failure (including on creator panic unwind). Same-context re-entry returns ExtensionInProgress or the configured fail_on_creation_access error immediately without deadlocking.",
-  "spec": "crates/actor/bundle/specs/interface/extension_registry_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/extension_registry_contract.qnt",
   "module": "extension_registry",
   "run": "weakAgainstClassicTest",
   "replay": "extension-registry",

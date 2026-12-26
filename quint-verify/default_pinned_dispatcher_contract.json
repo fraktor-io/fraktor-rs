@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/default_pinned_dispatcher_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/default_pinned_dispatcher_contract.qnt",
   "main": "default_pinned_dispatcher",
   "invariant": "invariant",
   "max_steps": 5,

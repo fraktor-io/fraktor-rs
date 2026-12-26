@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/event_stream_subchannel_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/event_stream_subchannel_contract.qnt",
   "main": "event_stream_subchannel",
   "invariant": "invariant",
   "max_steps": 5,

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/actor/bundle/specs/interface/message_buffer_contract.qnt` against the kernel
+//! Replays `crates/actor/kernel/specs/interface/message_buffer_contract.qnt` against the kernel
 //! `MessageBuffer` and `MessageBufferMap` and compares every observable after
 //! each step. All runs but the last follow Pekko v2.0.0's
 //! `MessageBufferSpec.scala:28-177`.

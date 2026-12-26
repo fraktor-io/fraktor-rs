@@ -1,6 +1,6 @@
 /-
 The logger-initialization verdict, translated from the Quint model
-`crates/actor/bundle/specs/interface/event_stream_subscriptions_contract.qnt` (#1925), which is checked by
+`crates/actor/kernel/specs/interface/event_stream_subscriptions_contract.qnt` (#1925), which is checked by
 Quint Verify and replayed against the Rust code by
 `crates/actor/kernel/src/kernel/event/event_stream_subscriptions_mbt_test.rs`.
 The model names the lines of Pekko v2.0.0

@@ -50,7 +50,7 @@ use crate::kernel::tests::named_mbt_config;
 use crate::kernel::tests::ChannelBoundary;
 use crate::kernel::tests::RunMutant;
 
-const SPEC: &str = "../../crates/actor/bundle/specs/interface/fsm_logging_contract.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/interface/fsm_logging_contract.qnt";
 const SEED: &str = "0x2474";
 
 type Entries = Vec<(i32, i32, String)>;

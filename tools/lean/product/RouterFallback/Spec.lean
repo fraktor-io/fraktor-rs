@@ -1,5 +1,5 @@
 /-! The kind-by-kind rule of `RouterConfig.withFallback`, translated from `verdict` in
-`crates/actor/bundle/specs/interface/deploy_fallback_contract.qnt` (#1358). The `.qnt` names the Pekko v2.0.0 lines:
+`crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt` (#1358). The `.qnt` names the Pekko v2.0.0 lines:
 `RouterConfig.scala:94, 114-133, 373`, `Balancing.scala:151-165` and
 `ConsistentHashing.scala:357-361, 427-431`. -/
 

@@ -64,7 +64,7 @@ use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 use fraktor_actor_port::WakeSignal;
 
-const SPEC: &str = "../../crates/actor/bundle/specs/interface/explicit_ask_contract.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/interface/explicit_ask_contract.qnt";
 const SEED: &str = "0x1776";
 const RUNS: [&str; 22] = [
   "refRepliedTest",

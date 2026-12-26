@@ -20,7 +20,7 @@ REPLAYS = mbt_registry.REPLAYS_FILE
 TARGETS = mbt_registry.TARGETS_FILE
 RECEIVE_SPEC = "crates/actor/bundle/specs/interface/terminate_from_receive_contract.qnt"
 SYSTEM_SPEC = "crates/actor/bundle/specs/system_termination.qnt"
-FATAL_SPEC = "crates/actor/bundle/specs/interface/death_watch_debug_contract.qnt"
+FATAL_SPEC = "crates/actor/kernel/specs/interface/death_watch_debug_contract.qnt"
 
 SYNTHETIC_REPLAYS = {
     SYSTEM_SPEC: {

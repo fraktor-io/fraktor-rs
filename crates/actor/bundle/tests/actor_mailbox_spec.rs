@@ -64,7 +64,7 @@ const UNBOUNDED_DEQUE: &str = "pekko.actor.mailbox.unbounded-deque-based";
 const BOUNDED_DEQUE: &str = "pekko.actor.mailbox.bounded-deque-based";
 const BOUNDED_CONTROL: &str = "pekko.actor.mailbox.bounded-control-aware-queue-based";
 const UNBOUNDED_CONTROL: &str = "pekko.actor.mailbox.unbounded-control-aware-queue-based";
-const MAILBOX_SELECTION_SPEC: &str = "specs/interface/mailbox_selection_contract.qnt";
+const MAILBOX_SELECTION_SPEC: &str = "../kernel/specs/interface/mailbox_selection_contract.qnt";
 const MAILBOX_SELECTION_SEED: &str = "0x696";
 const MAILBOX_SELECTION_CASES: usize = 32;
 

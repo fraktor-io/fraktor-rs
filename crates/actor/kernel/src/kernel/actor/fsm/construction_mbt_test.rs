@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! #1209, #1426, #2761: replays `crates/actor/bundle/specs/interface/fsm_construction_contract.qnt`
+//! #1209, #1426, #2761: replays `crates/actor/kernel/specs/interface/fsm_construction_contract.qnt`
 //! and `fsm_failed_initialize_timers.qnt` on the constructor of a machine in a
 //! real system, via `quint-connect`.
 //!
@@ -56,7 +56,7 @@ use crate::kernel::tests::{
   ChannelBoundary, RunMutant,
 };
 
-const SPEC: &str = "../../crates/actor/bundle/specs/interface/fsm_construction_contract.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/interface/fsm_construction_contract.qnt";
 const SEED: &str = "0x1209";
 const SAMPLES: usize = 300;
 const STEPS: usize = 14;
@@ -553,7 +553,7 @@ fn fsm_construction_rejects_each_mutant() {
 }
 
 const FAILED_INITIALIZE_TIMERS: &str =
-  "../../crates/actor/bundle/specs/interface/fsm_failed_initialize_timers_contract.qnt";
+  "../../crates/actor/kernel/specs/interface/fsm_failed_initialize_timers_contract.qnt";
 
 /// What the replay of `fsm_failed_initialize_timers.qnt` compares.
 #[derive(Debug, PartialEq, Eq, Deserialize)]

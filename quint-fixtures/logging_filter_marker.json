@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/logging_filter_marker_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/logging_filter_marker_contract.qnt",
   "out": "crates/actor/bundle/tests/logging_filter_marker_traces.json",
   "fields": ["created", "accepts", "acceptsWithMarker", "published"],
   "projection": {"bigint": "integer"},

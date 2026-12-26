@@ -4,7 +4,7 @@ import DispatcherResolution.Spec
 /-! Proofs about `DispatcherSelection::{resolve_for_actor, resolve_for_user_guardian}` and
 `DispatcherLookupVerdict::{is_builtin, resolve_inherited_ref, verify}`
 (`crates/actor/kernel-domain/src/dispatch/`, Issue #1511), against the Spec
-translated from `crates/actor/bundle/specs/interface/dispatcher_inheritance_contract.qnt`:
+translated from `crates/actor/kernel/specs/interface/dispatcher_inheritance_contract.qnt`:
 
 | `dispatcher_inheritance.qnt`         | theorem                                        |
 |--------------------------------------|------------------------------------------------|

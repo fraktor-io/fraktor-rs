@@ -380,7 +380,7 @@ Stash is a state machine tracking count, capacity, queued count, and message loc
 
 The `FunctionRef` registry is a state machine whose watch relationships evolve across creation, removal, and parent termination. F2/F4 ("`Terminated` delivered exactly once") are trace properties where double cleanup across removal and parent stop can slip past fixed cases.
 
-- File: `crates/actor/bundle/specs/interface/function_ref_contract.qnt` (single file, single module).
+- File: `crates/actor/kernel/specs/interface/function_ref_contract.qnt` (single file, single module).
 - State: `registered: Set[int]` (`FunctionRef` IDs), `parentOf: int -> int` (parent-child tree for cascading ancestor stop; M8), `deliveryWatchers: Set[(int, int)]` (delivery registrations, cleared on notification), `watching: Set[(int, int)]` (`FunctionRef`'s own watching set, separate from delivery registrations, cleared only on `unwatch` or self-stop; M4), `terminatedSent: Set[(int, int)]` (delivered `Terminated` pairs). Watchers include both `FunctionRef` IDs and a sentinel for external probes.
 - Transitions: `addRef(parent)`, `removeRef(ref)`, `stopParent(parent)` (cascades to children and their `FunctionRef`s), `stopRef(ref)` (self-stop clearing `watching`), `watch(watcher, ref)`, `unwatch(watcher, ref)`. Define `init` and `step` like bounded stash.
 - Invariants: `terminatedExactlyOnce` (at most one `Terminated` per pair), `terminatedOnlyAfterEnd` (notified target is unregistered), `noForwardAfterRemoval` (zero forwards to unregistered IDs via ghost counter), `watchSurvivesUntilUnwatchOrSelfStop` (F3), combined as `val invariant`.

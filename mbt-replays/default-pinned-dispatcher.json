@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/default_pinned_dispatcher_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/default_pinned_dispatcher_contract.qnt",
   "source": "crates/actor/bundle/tests/default_pinned_dispatcher_mbt_test.rs",
   "package": "fraktor-actor",
   "target": "default_pinned_dispatcher_mbt_test",

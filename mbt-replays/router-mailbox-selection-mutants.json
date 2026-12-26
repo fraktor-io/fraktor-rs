@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/router_mailbox_selection_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/router_mailbox_selection_contract.qnt",
   "source": "crates/actor/kernel/src/kernel/executor/router_mailbox_selection_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

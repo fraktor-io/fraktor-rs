@@ -1,7 +1,7 @@
 {
   "issue": 578,
   "behavior": "A termination callback that panics under the system's FailureCatcher does not cut the stop short and never reaches the caller that drove it; the dispatcher reports it as an Error, as Pekko's Future.andThen hands a throwing callback to reportFailure (ActorSystem.scala:1335-1363, AbstractDispatcher.scala:220-224)",
-  "spec": "crates/actor/bundle/specs/interface/function_ref_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/function_ref_contract.qnt",
   "module": "function_ref",
   "run": "aFailedCallbackIsReportedAndTheStopFinishesTest",
   "replay": "function-ref-callback-failure",

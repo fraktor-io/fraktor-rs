@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/interface/named_execution_context_contract.qnt (#1750)."""
+"""The fixture of crates/actor/kernel/specs/interface/named_execution_context_contract.qnt (#1750)."""
 
 from __future__ import annotations
 

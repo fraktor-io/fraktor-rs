@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// Replays the runs of `specs/interface/hot_swap_contract.qnt` (#1539) from the fixture
+// Replays the runs of `../kernel/specs/interface/hot_swap_contract.qnt` (#1539) from the fixture
 // `hot_swap_traces.json` (written by scripts/quint_run_fixtures.py) on a real
 // actor under the user guardian.
 //

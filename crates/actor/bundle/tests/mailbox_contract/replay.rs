@@ -257,9 +257,9 @@ pub(crate) struct Walks {
 impl Walks {
   pub(crate) fn config(self) -> TestRun<RunConfig> {
     let spec = if self.spec.ends_with("_contract") {
-      format!("specs/interface/{}.qnt", self.spec)
+      format!("../kernel/specs/interface/{}.qnt", self.spec)
     } else {
-      format!("specs/interface/{}_contract.qnt", self.spec)
+      format!("../kernel/specs/interface/{}_contract.qnt", self.spec)
     };
     TestRun {
       test_name: format!("{} by {}", self.spec, self.step),

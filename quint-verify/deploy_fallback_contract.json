@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/deploy_fallback_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt",
   "main": "deploy_fallback",
   "invariant": "invariant",
   "max_steps": 5,

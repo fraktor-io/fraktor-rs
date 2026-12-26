@@ -21,7 +21,7 @@ use super::{EnvelopePayloadClass, MailboxStatusWord};
 /// The routing decision for a user envelope rejected by a full or closed mailbox.
 ///
 /// Translates the pure routing rules of
-/// `crates/actor/bundle/specs/interface/mailbox_dead_letter_routing_contract.qnt` and
+/// `crates/actor/kernel/specs/interface/mailbox_dead_letter_routing_contract.qnt` and
 /// `DeadLettersShared::route_undeliverable`:
 /// - `DeadLetter` payloads are dropped to break dead-letter cycles.
 /// - `SuppressedDeadLetter` payloads are wrapped once in a plain `DeadLetter`.

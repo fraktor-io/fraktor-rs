@@ -408,5 +408,5 @@ source_cases:
     case: log DeathWatch events if requested
     other_domain:
       domain: death_watch_debug
-      spec: crates/actor/bundle/specs/interface/death_watch_debug_contract.qnt
+      spec: crates/actor/kernel/specs/interface/death_watch_debug_contract.qnt
       reason: Logging of death watch under debug.lifecycle is owned by death_watch_debug.qnt

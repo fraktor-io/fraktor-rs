@@ -25,7 +25,7 @@ This table records exact expectations when matching public Rust paths against Ap
 
 When another call registers the same ID while registration via weak reference is in progress, a host without a wait signal returns `ExtensionInProgress`. On a host with a wait signal, it waits even if both execution context IDs are anonymous; if the factory itself reenters in that case, it cannot recognize the creator's context and returns on classic's creation timeout (Pekko typed waits without timeout). See [actor_system_extensions.rs:182](../../crates/actor/kernel/src/kernel/actor/actor_system/extensions.rs#L182), [ActorSystem.scala:1208–1219](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala#L1208-L1219), and [ExtensionsImpl.scala:132–137](https://github.com/apache/pekko/blob/v2.0.0/actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ExtensionsImpl.scala#L132-L137).
 
-`noWaitSignalTest`, `anonymousRegistrationTest`, and `timedOutRegistrationTest` replay through the real registration API, checking creation outcome and waiter timeout independently. See [extension_registry.qnt](../../crates/actor/bundle/specs/interface/extension_registry_contract.qnt).
+`noWaitSignalTest`, `anonymousRegistrationTest`, and `timedOutRegistrationTest` replay through the real registration API, checking creation outcome and waiter timeout independently. See [extension_registry.qnt](../../crates/actor/kernel/specs/interface/extension_registry_contract.qnt).
 
 ## `StashBuffer::clear` Empties the Buffer Even While an Element Is Lent
 

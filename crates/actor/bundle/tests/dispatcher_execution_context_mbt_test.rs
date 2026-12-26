@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/actor/bundle/specs/interface/dispatcher_execution_context_contract.qnt` walks
+//! Replays `crates/actor/kernel/specs/interface/dispatcher_execution_context_contract.qnt` walks
 //! against a real [`ActorSystem`] and its [`ActorSystem::execution_context`]
 //! via `quint-connect` (#1913, #2595).
 
@@ -66,7 +66,7 @@ use serde::Deserialize;
 #[cfg(feature = "tokio")]
 use tokio::runtime::{Builder, Handle};
 
-const SPEC: &str = "specs/interface/dispatcher_execution_context_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/dispatcher_execution_context_contract.qnt";
 const SEED: &str = "0x2595";
 const SAMPLES: usize = 40;
 const STEPS: usize = 8;

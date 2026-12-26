@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/guardian_strategy_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/guardian_strategy_contract.qnt",
   "main": "guardian_strategy",
   "invariant": "invariant",
   "max_steps": 6,

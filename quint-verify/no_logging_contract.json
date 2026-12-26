@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/no_logging_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/no_logging_contract.qnt",
   "main": "no_logging",
   "invariant": "invariant",
   "max_steps": 6,

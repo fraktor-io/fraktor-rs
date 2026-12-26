@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! #36, #2486: replays `crates/actor/bundle/specs/interface/fsm_named_timers_contract.qnt` traces
+//! #36, #2486: replays `crates/actor/kernel/specs/interface/fsm_named_timers_contract.qnt` traces
 //! on a machine in a real system, via `quint-connect`.
 //!
 //! The state function does what the driver asks with the view of its machine: it
@@ -69,7 +69,7 @@ use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::supervision::RunOutcome;
 use fraktor_actor_port::Clock;
 
-const SPEC: &str = "../../crates/actor/bundle/specs/interface/fsm_named_timers_contract.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/interface/fsm_named_timers_contract.qnt";
 const SEED: &str = "0x2440";
 const SAMPLES: usize = 200;
 const STEPS: usize = 40;

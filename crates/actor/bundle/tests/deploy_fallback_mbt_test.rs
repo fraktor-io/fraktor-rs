@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// #1358: replays the runs of `specs/interface/deploy_fallback_contract.qnt` (written by
+// #1358: replays the runs of `../kernel/specs/interface/deploy_fallback_contract.qnt` (written by
 // scripts/quint_run_fixtures.py) on a real recipe and real systems. Each
 // `withRouter` and `withDeploy` is applied to one `Props`, whose `deploy()` must
 // be the model's props after the step; each `spawnAt` creates the recipe at that

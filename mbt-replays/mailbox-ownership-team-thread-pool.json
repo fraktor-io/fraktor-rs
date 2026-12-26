@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/mailbox_ownership_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/mailbox_ownership_contract.qnt",
   "source": "crates/actor/bundle/tests/mailbox_contract/balancing_team.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",

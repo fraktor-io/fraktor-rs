@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/message_buffer_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/message_buffer_contract.qnt",
   "main": "message_buffer",
   "invariant": "invariant",
   "max_steps": 4,

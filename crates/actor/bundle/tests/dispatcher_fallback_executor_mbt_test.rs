@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! #1753, #1754, #88: replays `crates/actor/bundle/specs/interface/dispatcher_fallback_executor_contract.qnt`
+//! #1753, #1754, #88: replays `crates/actor/kernel/specs/interface/dispatcher_fallback_executor_contract.qnt`
 //! traces on a real [`ActorSystem`] with a tracking [`DispatcherExecutorFactory`],
 //! observing lazy fallback pool allocation, slot reuse, thread names, own
 //! parallelism and throughput precedence over defaults, and rejection of

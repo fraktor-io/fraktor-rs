@@ -1,7 +1,7 @@
 {
   "issue": 1515,
   "behavior": "autoreceive と lifecycle の debug を有効にした系で、アクターが出す Debug を、その場で呼ばれる購読者が受けて panic しても、publish の場で捨てる（原典 ActorCell.publish）。アクターは Identify に答え続けて止まり、失敗は系を駆動する呼び手へ巻き戻らない",
-  "spec": "crates/actor/bundle/specs/interface/debug_subscriber_failure_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/debug_subscriber_failure_contract.qnt",
   "module": "debug_subscriber_failure",
   "run": "failingSubscriberIsDroppedTest",
   "replay": "debug-subscriber-failure",

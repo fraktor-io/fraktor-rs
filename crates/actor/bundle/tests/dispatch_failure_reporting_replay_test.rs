@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// #1386: replays `specs/interface/dispatch_failure_reporting_contract.qnt` traces (written by
+// #1386: replays `../kernel/specs/interface/dispatch_failure_reporting_contract.qnt` traces (written by
 // scripts/quint_fixtures/dispatch_failure_reporting.py) against the real
 // `DispatchFailureReporting`. Each context of the spec is a thread of its
 // own. `report` starts a report on a context that is not inside its

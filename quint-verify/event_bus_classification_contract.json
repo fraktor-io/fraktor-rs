@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/event_bus_classification_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/event_bus_classification_contract.qnt",
   "main": "event_bus_classification",
   "invariant": "invariant",
   "max_steps": 5,

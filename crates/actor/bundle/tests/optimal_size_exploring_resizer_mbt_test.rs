@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `specs/interface/optimal_size_exploring_resizer_contract.qnt` (#1693)
+//! Replays the named runs of `../kernel/specs/interface/optimal_size_exploring_resizer_contract.qnt` (#1693)
 //! against a real `ActorSystem` + `RoundRobinPool` + `DefaultOptimalSizeExploringResizer`.
 
 use core::time::Duration;

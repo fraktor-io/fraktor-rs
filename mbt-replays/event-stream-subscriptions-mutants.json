@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/event_stream_subscriptions_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/event_stream_subscriptions_contract.qnt",
   "source": "crates/actor/kernel/src/kernel/event/event_stream_subscriptions_mbt_test.rs",
   "manifest": "tools/kernel-source-tests/Cargo.toml",
   "target": "kernel_source_tests",

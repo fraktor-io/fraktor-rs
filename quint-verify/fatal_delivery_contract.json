@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/fatal_delivery_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/fatal_delivery_contract.qnt",
   "main": "fatal_delivery",
   "invariant": "invariant",
   "max_steps": 5,

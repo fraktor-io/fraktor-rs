@@ -1,7 +1,7 @@
 {
   "issue": 1720,
   "behavior": "function reference へ noSender から送ると、関数は送り手を None で受ける（原典の FunctionRef.! が null の送り手をそのまま渡す）。止まった function reference へ noSender から送った dead letter は、系の dead letters を送り手にする（原典の DeadLetterActorRef.! が null を deadLetters に置き換える）",
-  "spec": "crates/actor/bundle/specs/interface/function_ref_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/function_ref_contract.qnt",
   "module": "function_ref",
   "run": "noSenderReachesTheFunctionAsNoneTest",
   "replay": "function-ref-no-sender",

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/actor/bundle/specs/interface/fsm_timing_contract.qnt` on a machine in a real
+//! Replays `crates/actor/kernel/specs/interface/fsm_timing_contract.qnt` on a machine in a real
 //! system with `quint-connect`: random walks of `step`, and the runs of
 //! `fsm_timing_replay` that a walk seldom takes. The runs with a clock are in
 //! `fsm_timing_clock_mbt_test.rs`.
@@ -76,7 +76,7 @@ use super::held_scheduler_test::{HeldScheduler, Reservation};
 use super::traced_system_test::{Threads, TracedSystem};
 use crate::tests::{assert_rejected_at, assert_rejects_run_mutants, pick, replay_mbt, RunMutant, Traces};
 
-const SPEC: &str = "../bundle/specs/interface/fsm_timing_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/fsm_timing_contract.qnt";
 const RUNS: &str = "fsm_timing_replay";
 const WALKS: Traces<'static> =
   Traces::Walks { main: "fsm_timing", step: "step", seed: "0x198", samples: 200, steps: 25 };

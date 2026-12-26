@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays random walks of `crates/actor/bundle/specs/interface/fsm_timer_cadence_contract.qnt` on
+//! Replays random walks of `crates/actor/kernel/specs/interface/fsm_timer_cadence_contract.qnt` on
 //! a [`TestFsmRef`] with `quint-connect`. The timer is on the wheel of the
 //! system, and the replay moves its clock.
 //!
@@ -45,7 +45,7 @@ use super::traced_system_test::{ManualClock, TracedSystem};
 use crate::test_fsm_ref::TestFsmRef;
 use crate::tests::{assert_rejected_at, replay_mbt, Traces};
 
-const SPEC: &str = "../bundle/specs/interface/fsm_timer_cadence_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/fsm_timer_cadence_contract.qnt";
 const WALKS: Traces<'static> =
   Traces::Walks { main: "fsm_timer_cadence", step: "step", seed: "0x553", samples: 100, steps: 10 };
 const NAME: &str = "T";

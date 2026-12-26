@@ -57,7 +57,7 @@ Pekko v2.0.0 の `actor-tests` の FSMTimingSpec と ActorRefSpec を Rust へ�
 
 ## 原典と違う振る舞い
 
-今回の照合では、新しいずれは見つからなかった。移植の後に見つかったずれは、それぞれの issue（#313、#356、#357、#361、#362、#369 など）で原典どおりに直してあり、MBT は `crates/actor/bundle/specs/interface/fsm_timing_contract.qnt` と `crates/actor/testkit/src/test_fsm_ref/fsm_timing_mbt_test.rs` にある。
+今回の照合では、新しいずれは見つからなかった。移植の後に見つかったずれは、それぞれの issue（#313、#356、#357、#361、#362、#369 など）で原典どおりに直してあり、MBT は `crates/actor/kernel/specs/interface/fsm_timing_contract.qnt` と `crates/actor/testkit/src/test_fsm_ref/fsm_timing_mbt_test.rs` にある。
 
 ## 時間の扱い
 

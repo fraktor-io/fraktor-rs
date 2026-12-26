@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/optimal_resizer_stop_exploring_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/optimal_resizer_stop_exploring_contract.qnt",
   "main": "optimal_resizer_stop_exploring",
   "invariant": "invariant",
   "max_steps": 6,
