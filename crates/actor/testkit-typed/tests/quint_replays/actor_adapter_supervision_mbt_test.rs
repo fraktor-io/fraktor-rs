@@ -52,7 +52,7 @@ use fraktor_actor_typed::{
   context::ActorContext,
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestException, TestKitSettings};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestError, TestKitSettings};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -148,7 +148,7 @@ impl ClassicActor for ClassicWorker {
 
   fn receive(&mut self, context: &mut ClassicActorContext<'_>, message: Message) -> StdResult<(), ActorError> {
     match message.downcast_ref::<ClassicChildCmd>().copied() {
-      | Some(ClassicChildCmd::Fail) => Err(ActorError::custom(TestException::new("classic child boom"))),
+      | Some(ClassicChildCmd::Fail) => Err(ActorError::custom(TestError::new("classic child boom"))),
       | Some(ClassicChildCmd::FailWithError) => {
         context.actor_of(AssertionErrorSource::props(), "source")?;
         Ok(())
@@ -207,7 +207,7 @@ impl Rig {
         let alive_flag = Arc::clone(&parent_alive);
         let child_ref = ctx.spawn_anonymous(Behaviors::receive_with_signal(
           |_ctx, msg: TypedChildCmd| match msg {
-            | TypedChildCmd::Fail => panic!("{}", TestException::new("typed child boom")),
+            | TypedChildCmd::Fail => panic!("{}", TestError::new("typed child boom")),
             | TypedChildCmd::Stop => Behaviors::stopped(),
           },
           move |_ctx, signal| {

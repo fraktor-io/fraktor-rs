@@ -34,7 +34,7 @@
 //! context has a log (#1336).
 //!
 //! The failure cases expect the failure's error through `LoggingTestKit`
-//! (#1395); the `ActorTestKit`'s system gives the error of a `TestException`
+//! (#1395); the `ActorTestKit`'s system gives the error of a `TestError`
 //! panic its text (#1796), and a supervisor names itself and that text, as
 //! Pekko's `AbstractSupervisor.log` does.
 
@@ -53,7 +53,7 @@ use fraktor_actor_typed::{
   stash::StashBuffer,
 };
 use fraktor_testkit_typed::{
-  actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestException, TestKitSettings,
+  actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestError, TestKitSettings,
 };
 
 #[derive(Clone, Debug)]
@@ -408,7 +408,7 @@ fn unstashing_must_work_with_supervised_initial_behaviors_same() {
         PartialReceive::Handled(Behaviors::same())
       }
     }))
-    .on_failure::<TestException>(SupervisorStrategy::stop()),
+    .on_failure::<TestError>(SupervisorStrategy::stop()),
   );
 
   actor.tell(String::from("unstash"));
@@ -447,7 +447,7 @@ fn unstashing_must_work_with_supervised_intermediate_behaviors_same() {
         })
       })
     }))
-    .on_failure::<TestException>(SupervisorStrategy::stop()),
+    .on_failure::<TestError>(SupervisorStrategy::stop()),
   );
 
   actor.tell(String::from("unstash"));
@@ -593,7 +593,7 @@ fn unstashing_counted(stash: StashBuffer<String>, probe: ActorRef<String>, n: us
       },
       | "stash-fail" => {
         probe.tell(format!("stash-fail-{n}"));
-        panic_any(TestException::new("unstash-fail"))
+        panic_any(TestError::new("unstash-fail"))
       },
       | "get-current" => {
         probe.tell(format!("current-{n}"));
@@ -670,7 +670,7 @@ fn test_post_stop(kit: &ActorTestKit, probe: &TestProbe<String>, actor: &ActorRe
   actor.tell(String::from("stash"));
   actor.tell(String::from("stash-fail"));
   actor.tell(String::from("stash"));
-  LoggingTestKit::error_cause::<TestException>().with_message_contains("unstash-fail").expect(kit.system(), || {
+  LoggingTestKit::error_cause::<TestError>().with_message_contains("unstash-fail").expect(kit.system(), || {
     actor.tell(String::from("unstash"));
     probe.expect_message(String::from("unstashing-0"));
     probe.expect_message(String::from("unstashing-1"));
@@ -693,7 +693,7 @@ fn unstashing_must_signal_post_stop_to_the_latest_unstashed_behavior_on_failure_
   let probe = kit.create_test_probe::<String>();
   let actor = kit.spawn(
     Behaviors::supervise(stashing_behavior(probe.actor_ref().clone(), false))
-      .on_failure::<TestException>(SupervisorStrategy::stop()),
+      .on_failure::<TestError>(SupervisorStrategy::stop()),
   );
   test_post_stop(&kit, &probe, &actor);
 }
@@ -704,7 +704,7 @@ fn test_pre_restart(kit: &ActorTestKit, probe: &TestProbe<String>, actor: &Actor
   actor.tell(String::from("stash"));
   actor.tell(String::from("stash-fail"));
   actor.tell(String::from("stash"));
-  LoggingTestKit::error_cause::<TestException>()
+  LoggingTestKit::error_cause::<TestError>()
     .with_message_regex("Supervisor RestartSupervisor saw failure.*: unstash-fail")
     .expect(kit.system(), || {
       actor.tell(String::from("unstash"));
@@ -730,7 +730,7 @@ fn unstashing_must_signal_pre_restart_to_the_latest_unstashed_behavior_on_failur
   let probe = kit.create_test_probe::<String>();
   let actor = kit.spawn(
     Behaviors::supervise(stashing_behavior(probe.actor_ref().clone(), false))
-      .on_failure::<TestException>(SupervisorStrategy::restart()),
+      .on_failure::<TestError>(SupervisorStrategy::restart()),
   );
 
   test_pre_restart(&kit, &probe, &actor);
@@ -745,7 +745,7 @@ fn unstashing_must_signal_pre_restart_to_the_latest_unstashed_behavior_on_failur
   let probe = kit.create_test_probe::<String>();
   let actor = kit.spawn(
     Behaviors::supervise(stashing_behavior(probe.actor_ref().clone(), true))
-      .on_failure::<TestException>(SupervisorStrategy::restart()),
+      .on_failure::<TestError>(SupervisorStrategy::restart()),
   );
 
   test_pre_restart(&kit, &probe, &actor);
@@ -761,7 +761,7 @@ fn unstashing_must_signal_pre_restart_to_the_latest_unstashed_behavior_on_failur
   let kit = ActorTestKit::new("StashSpec");
   let probe = kit.create_test_probe::<String>();
   let actor = kit.spawn(
-    Behaviors::supervise(stashing_behavior(probe.actor_ref().clone(), false)).on_failure::<TestException>(backoff()),
+    Behaviors::supervise(stashing_behavior(probe.actor_ref().clone(), false)).on_failure::<TestError>(backoff()),
   );
 
   test_pre_restart(&kit, &probe, &actor);
@@ -774,9 +774,8 @@ fn unstashing_must_signal_pre_restart_to_the_latest_unstashed_behavior_on_failur
 ) {
   let kit = ActorTestKit::new("StashSpec");
   let probe = kit.create_test_probe::<String>();
-  let actor = kit.spawn(
-    Behaviors::supervise(stashing_behavior(probe.actor_ref().clone(), true)).on_failure::<TestException>(backoff()),
-  );
+  let actor = kit
+    .spawn(Behaviors::supervise(stashing_behavior(probe.actor_ref().clone(), true)).on_failure::<TestError>(backoff()));
 
   test_pre_restart(&kit, &probe, &actor);
 }
@@ -787,13 +786,13 @@ fn unstashing_must_handle_resume_correctly_on_failure_unstashing() {
   let probe = kit.create_test_probe::<String>();
   let actor = kit.spawn(
     Behaviors::supervise(stashing_behavior(probe.actor_ref().clone(), false))
-      .on_failure::<TestException>(SupervisorStrategy::resume()),
+      .on_failure::<TestError>(SupervisorStrategy::resume()),
   );
 
   for message in ["stash", "stash", "stash-fail", "stash", "stash", "stash", "stash-fail", "stash"] {
     actor.tell(String::from(message));
   }
-  LoggingTestKit::error_cause::<TestException>()
+  LoggingTestKit::error_cause::<TestError>()
     .with_message_contains("Supervisor ResumeSupervisor saw failure: unstash-fail")
     .expect(kit.system(), || {
       actor.tell(String::from("unstash"));

@@ -43,12 +43,12 @@ macro_rules! test_error {
   };
 }
 
-test_error!(TestException);
+test_error!(TestError);
 test_error!(IndexOutOfBoundsException);
 test_error!(IllegalStateException);
 
 fn throw_at(at: i32) -> MapStage<i32, i32> {
-  MapStage::try_new(move |a: i32| if a == at { Err(TestException("ex")) } else { Ok(a) })
+  MapStage::try_new(move |a: i32| if a == at { Err(TestError("ex")) } else { Ok(a) })
 }
 
 fn ops(stages: Vec<Arc<dyn FlowStage<Mat = NotUsed>>>) -> Vec<Arc<dyn FlowStage<Mat = NotUsed>>> {
@@ -78,7 +78,7 @@ fn failed_stream_if_handler_is_not_for_such_exception_type() {
     ]),
   );
   probe.request_next(1).request(1);
-  assert!(probe.expect_error().downcast_ref::<TestException>().is_some());
+  assert!(probe.expect_error().downcast_ref::<TestError>().is_some());
 }
 
 #[test]

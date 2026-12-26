@@ -23,7 +23,7 @@ use core::any::Any;
 use super::RestartCause;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::actor::error::ActorInitializationException;
+use crate::kernel::actor::error::ActorInitializationError;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::supervision::CauseReadBusy;
 use crate::kernel::actor::supervision::ErrorCause;
@@ -76,11 +76,8 @@ impl Failure {
   /// it from another system (`SystemMessage.scala:274`).
   pub fn new(child: ActorRef, cause: ActorError) -> Self {
     let cause_type = cause.cause_type();
-    let kind = if cause.is::<ActorInitializationException>() {
-      FailureKind::Initialization
-    } else {
-      FailureKind::MessageHandling
-    };
+    let kind =
+      if cause.is::<ActorInitializationError>() { FailureKind::Initialization } else { FailureKind::MessageHandling };
     Self {
       child,
       original_actor: None,

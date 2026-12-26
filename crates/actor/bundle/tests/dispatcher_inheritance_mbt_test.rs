@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::deploy::{Deployer, DeploymentSection, DISPATCHER_SAME_AS_PARENT};
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
-use fraktor_actor_kernel::kernel::actor::error::ConfigurationException;
+use fraktor_actor_kernel::kernel::actor::error::ConfigurationError;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::Actor;
@@ -170,10 +170,10 @@ fn dispatcher_id_to_tag(id: &str) -> &'static str {
   }
 }
 
-/// Extracts the actually rejected dispatcher id from a `ConfigurationException`
+/// Extracts the actually rejected dispatcher id from a `ConfigurationError`
 /// message (`Dispatcher [<id>] not configured ...`) instead of copying inputs.
 fn extract_rejected_dispatcher_tag(error: &ActorCreationError) -> String {
-  assert!(error.is::<ConfigurationException>(), "expected ConfigurationException, got {error:?}");
+  assert!(error.is::<ConfigurationError>(), "expected ConfigurationError, got {error:?}");
   let text = error.to_string();
   let after =
     text.strip_prefix("Dispatcher [").unwrap_or_else(|| panic!("expected 'Dispatcher [<id>] ...', got {text:?}"));

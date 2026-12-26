@@ -44,7 +44,7 @@ use fraktor_actor_typed::{
   context::{ActorContext, PipedFailure},
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestException, TestKitSettings};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestError, TestKitSettings};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -141,7 +141,7 @@ impl SharedObserved {
           | Command::Pipe(number, gate) => {
             let future = async move {
               if poll_fn(|context| gate.poll(context)).await == End::Panic {
-                panic_any(TestException::new("the future panics"));
+                panic_any(TestError::new("the future panics"));
               }
               Ok::<i64, ()>(number)
             };
@@ -166,7 +166,7 @@ impl SharedObserved {
         },
       )
     })
-    .on_failure::<TestException>(SupervisorStrategy::restart())
+    .on_failure::<TestError>(SupervisorStrategy::restart())
   }
 }
 

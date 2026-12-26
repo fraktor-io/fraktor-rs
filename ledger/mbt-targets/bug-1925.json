@@ -1,6 +1,6 @@
 {
   "issue": 1925,
-  "behavior": "start_default_loggers は、原典の addLogger と同じくロガーごとに InitializeLogger を ask して logger-startup-timeout まで返事を待つ。返事が無ければ原典の文面の Warning を publish し、返事が LoggerInitialized でなければ LoggerInitializationError を原因に持つ ConfigurationException を返し、loggers とログの水準を更新しない",
+  "behavior": "start_default_loggers は、原典の addLogger と同じくロガーごとに InitializeLogger を ask して logger-startup-timeout まで返事を待つ。返事が無ければ原典の文面の Warning を publish し、返事が LoggerInitialized でなければ LoggerInitializationError を原因に持つ ConfigurationError を返し、loggers とログの水準を更新しない",
   "spec": "crates/actor/kernel/specs/interface/event_stream_subscriptions_contract.qnt",
   "module": "event_stream_subscriptions",
   "run": "silentLoggerIsNotStartedTest",

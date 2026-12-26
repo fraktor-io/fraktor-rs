@@ -29,7 +29,7 @@ use fraktor_actor_kernel::kernel::{
     actor_ref::ActorRef,
     actor_system::WeakActorSystem,
     deploy::{DefaultResizer, Scope},
-    error::ActorInitializationException,
+    error::ActorInitializationError,
     supervision::ActorError,
     ActorIdentity, Identify, Kill, PoisonPill, Status,
   },
@@ -138,7 +138,7 @@ impl MiscMessageSerializer {
     if let Some(reply) = message.downcast_ref::<StatusReply>() {
       return Some(Self::status_reply_manifest(reply));
     }
-    if message.is::<ActorInitializationException>() {
+    if message.is::<ActorInitializationError>() {
       return Some(Self::ACTOR_INITIALIZATION_EXCEPTION);
     }
     if message.is::<ThrowableNotSerializableException>() {
@@ -220,7 +220,7 @@ impl MiscMessageSerializer {
     if let Some(reply) = message.downcast_ref::<StatusReply>() {
       return Some(self.encode_status_reply(reply));
     }
-    if let Some(exception) = message.downcast_ref::<ActorInitializationException>() {
+    if let Some(exception) = message.downcast_ref::<ActorInitializationError>() {
       return Some(self.encode_initialization_exception(exception));
     }
     if let Some(exception) = message.downcast_ref::<ThrowableNotSerializableException>() {
@@ -298,7 +298,7 @@ impl MiscMessageSerializer {
   /// Writes the message alone: the exception of this workspace names neither the actor nor a cause.
   fn encode_initialization_exception(
     &self,
-    exception: &ActorInitializationException,
+    exception: &ActorInitializationError,
   ) -> Result<Vec<u8>, SerializationError> {
     let mut writer = ProtoWriter::new();
     writer.bytes::<2>(exception.to_string().as_bytes());
@@ -424,13 +424,13 @@ impl MiscMessageSerializer {
     payload: &ControlPayload<'_>,
     cx: &mut DeserializeContext<'_>,
     replaced: impl FnOnce(ThrowableNotSerializableException) -> T,
-    initialization: impl FnOnce(ActorInitializationException) -> T,
+    initialization: impl FnOnce(ActorInitializationError) -> T,
   ) -> Result<Message, SerializationError> {
     let error: ActorError = PayloadSupport::decode_error(payload, cx)?;
     if let Some(exception) = error.downcast_ref::<ThrowableNotSerializableException>() {
       return Ok(Message::new(replaced(exception.clone())));
     }
-    match error.downcast_ref::<ActorInitializationException>() {
+    match error.downcast_ref::<ActorInitializationError>() {
       | Some(exception) => Ok(Message::new(initialization(exception.clone()))),
       | None => Err(WireFields::new("Payload", payload).invalid("the enclosed failure has an unknown type")),
     }
@@ -449,7 +449,7 @@ impl MiscMessageSerializer {
       },
       | None => None,
     };
-    Ok(Message::new(ActorInitializationException::new(own.unwrap_or(text))))
+    Ok(Message::new(ActorInitializationError::new(own.unwrap_or(text))))
   }
 
   fn decode_address(bytes: &[u8]) -> Result<Message, SerializationError> {

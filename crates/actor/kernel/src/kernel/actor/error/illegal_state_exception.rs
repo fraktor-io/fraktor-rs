@@ -31,7 +31,7 @@ use core::fmt;
 /// The state refusal is kept apart from the name checks
 /// ([`InvalidActorNameException`](super::InvalidActorNameException)) and the
 /// configuration checks
-/// ([`ConfigurationException`](super::ConfigurationException)), as in Pekko.
+/// ([`ConfigurationError`](super::ConfigurationError)), as in Pekko.
 #[derive(Clone, PartialEq, Eq)]
 pub struct IllegalStateException {
   cause: String,

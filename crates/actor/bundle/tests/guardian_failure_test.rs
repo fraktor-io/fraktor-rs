@@ -68,7 +68,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
 use fraktor_actor_kernel::kernel::actor::dead_letter::SuppressedDeadLetter;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
-use fraktor_actor_kernel::kernel::actor::error::ConfigurationException;
+use fraktor_actor_kernel::kernel::actor::error::ConfigurationError;
 use fraktor_actor_kernel::kernel::actor::error::IllegalStateException;
 use fraktor_actor_kernel::kernel::actor::error::InvalidActorNameException;
 use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent, LogLevel};
@@ -359,7 +359,7 @@ fn a_top_level_actor_is_refused_while_the_user_guardian_is_going_down() {
       assert_eq!(error, ActorCreationError::IllegalState(IllegalStateException::terminating()));
       assert!(error.is::<IllegalStateException>());
       assert!(!error.is::<InvalidActorNameException>());
-      assert!(!error.is::<ConfigurationException>());
+      assert!(!error.is::<ConfigurationError>());
       assert_eq!(error.to_string(), "cannot create children while terminating or terminated");
     },
   }

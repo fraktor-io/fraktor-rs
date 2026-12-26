@@ -47,7 +47,7 @@ use fraktor_actor_typed::{
 };
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit_typed::{
-  actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestException, TestKitSettings,
+  actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestError, TestKitSettings,
 };
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(3);
@@ -247,7 +247,7 @@ impl Actor for LegacyActor {
       let reply_classic = ping.respond_to.to_classic().expect("reply ref classic handle");
       match self {
         | Self::Success => reply_classic.tell("pong".to_owned(), context.self_ref()),
-        | Self::Failure => reply_classic.tell(Status::failure(TestException::new("not good!")), context.self_ref()),
+        | Self::Failure => reply_classic.tell(Status::failure(TestError::new("not good!")), context.self_ref()),
       }
     }
     Ok(())
@@ -279,7 +279,7 @@ fn transform_a_replied_status_failure_to_a_failed_future() {
   let answer = AskPattern::ask(&typed_legacy, wait, scheduler.as_ref(), |respond_to| Ping { respond_to });
   match answer.try_await_result(wait).expect_err("Status::Failure must fail future") {
     | AskError::Failed(error) => {
-      assert_eq!(error.downcast_ref::<TestException>().expect("TestException").to_string(), "not good!");
+      assert_eq!(error.downcast_ref::<TestError>().expect("TestError").to_string(), "not good!");
     },
     | other => panic!("expected AskError::Failed, got {other:?}"),
   }
@@ -358,11 +358,11 @@ fn ask_with_status_fails_future_for_a_fail_response_with_text() {
 // "askWithStatus pattern" must "fail future for a fail response with custom exception" (AskSpec.scala:294-301).
 #[test]
 fn ask_with_status_fails_future_for_a_fail_response_with_custom_exception() {
-  match ask_status_reply("AskSpec-status-custom-error", StatusReply::error(TestException::new("boom")))
+  match ask_status_reply("AskSpec-status-custom-error", StatusReply::error(TestError::new("boom")))
     .expect_err("must fail")
   {
     | StatusAskError::Reply(error) => {
-      assert_eq!(error.downcast_ref::<TestException>().expect("TestException").to_string(), "boom");
+      assert_eq!(error.downcast_ref::<TestError>().expect("TestError").to_string(), "boom");
     },
     | other => panic!("expected StatusAskError::Reply, got {other:?}"),
   }

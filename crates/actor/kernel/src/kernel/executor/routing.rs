@@ -44,7 +44,7 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_ref::ActorRefKind;
 use crate::kernel::actor::deploy::GroupKind;
 use crate::kernel::actor::error::ActorCreationError;
-use crate::kernel::actor::error::ConfigurationException;
+use crate::kernel::actor::error::ConfigurationError;
 use crate::kernel::actor::scheduler::{ScheduleError, TaskExecutor};
 use crate::kernel::actor::supervision::SupervisorStrategy;
 use crate::kernel::actor::ActorContext;
@@ -426,10 +426,10 @@ impl SharedTables {
     head: Option<&str>,
     routee: Option<&str>,
     mailbox: &str,
-  ) -> ConfigurationException {
-    ConfigurationException::with_source(
+  ) -> ConfigurationError {
+    ConfigurationError::with_source(
       Self::router_problem(path, head, routee, mailbox),
-      ConfigurationException::new(format!(
+      ConfigurationError::new(format!(
         "Configuration missing for router [{path}] in 'pekko.actor.deployment' section."
       )),
     )
@@ -561,7 +561,7 @@ impl SharedTables {
         | Err(routee) => {
           drop(mailbox.close());
           let problem = Self::router_queue_problem(&path, &props);
-          return Err(ConfigurationException::with_source(problem, routee).into());
+          return Err(ConfigurationError::with_source(problem, routee).into());
         },
       }
     };
@@ -660,7 +660,7 @@ impl SharedTables {
   }
 
   /// Frees the name of a synchronously started router whose initial routees or head
-  /// failed to start, before returning the `ConfigurationException`
+  /// failed to start, before returning the `ConfigurationError`
   /// to the caller (`Children.scala:335-337`, `ActorRefProvider.scala:745-762`).
   fn free_failed_router_name(&self, parent: Option<&ActorRef>, head: &ActorRef) {
     let parent = parent.unwrap_or_else(|| self.user_guardian());
@@ -700,7 +700,7 @@ impl SharedTables {
     head_dispatcher: &str,
     routee_props: &Props,
     count: usize,
-  ) -> Result<Vec<PreparedRoutee>, ConfigurationException> {
+  ) -> Result<Vec<PreparedRoutee>, ConfigurationError> {
     let routees = (0_u64..).take(count).map(|number| {
       let path = head_path.child(ChildNames::child_name(number));
       let deployed =

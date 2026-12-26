@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The exception a test can throw.
+//! The error a test can raise.
 
 use std::{error, fmt};
 
@@ -24,26 +24,26 @@ use std::{error, fmt};
 /// Mirrors `org.apache.pekko.actor.testkit.typed.TestException`, a
 /// `RuntimeException` without a stack trace.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TestException {
+pub struct TestError {
   message: String,
 }
 
-impl TestException {
-  /// Creates the exception with `message`.
+impl TestError {
+  /// Creates the error with `message`.
   pub fn new(message: impl Into<String>) -> Self {
     Self { message: message.into() }
   }
 
-  /// Returns the message of the exception.
+  /// Returns the message of the error.
   pub fn message(&self) -> &str {
     &self.message
   }
 }
 
-impl fmt::Display for TestException {
+impl fmt::Display for TestError {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.write_str(&self.message)
   }
 }
 
-impl error::Error for TestException {}
+impl error::Error for TestError {}

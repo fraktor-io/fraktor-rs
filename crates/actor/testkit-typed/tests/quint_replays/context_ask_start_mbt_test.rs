@@ -61,7 +61,7 @@ use fraktor_actor_typed::{
   eventstream::DeadLetter as TypedDeadLetter,
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestException};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestError};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -196,7 +196,7 @@ impl SharedRecord {
             let request = requests.lock().expect("no panic holds the requests").recv();
             match request.expect("the walk ends every request function") {
               | Request::Sent => ToRecipient::Question(reply_to),
-              | Request::Failed => panic_any(TestException::new("cannot make the request")),
+              | Request::Failed => panic_any(TestError::new("cannot make the request")),
             }
           };
           ctx.ask(&recipient, timeout, request, outcome);
@@ -205,7 +205,7 @@ impl SharedRecord {
       }
       Behaviors::same()
     });
-    Behaviors::supervise(asker).on_failure::<TestException>(SupervisorStrategy::resume())
+    Behaviors::supervise(asker).on_failure::<TestError>(SupervisorStrategy::resume())
   }
 
   /// Records the questions among the dead letters of `kit`, on the thread that
@@ -248,7 +248,7 @@ fn outcome(result: StdResult<u32, Arc<dyn Error + Send + Sync>>) -> ToAsker {
   let (kind, reason) = match &result {
     | Ok(_) => ("reply", "reply"),
     | Err(failure) => {
-      if failure.is::<TestException>() {
+      if failure.is::<TestError>() {
         ("statusFailure", "statusFailure")
       } else {
         let kind = if failure.is::<TimeoutException>() {
@@ -416,7 +416,7 @@ impl Run {
       .ok_or_else(|| io::Error::other("no request function got a reply address"))?
       .classic_ref()
       .ok_or_else(|| io::Error::other("reply address has no kernel reference"))?;
-    classic.tell(Message::new(Status::failure(TestException::new("recipient failure"))), classic.no_sender());
+    classic.tell(Message::new(Status::failure(TestError::new("recipient failure"))), classic.no_sender());
     if self.host.is_pooled() {
       self.wait_without_driving(self.patience, || !self.record.is_open());
       if self.waits {

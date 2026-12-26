@@ -31,7 +31,7 @@ use fraktor_actor_port::{
 
 use crate::kernel::actor::actor_system::configuration::check_max_delay;
 use crate::kernel::actor::deploy::classify_dispatcher_ref;
-use crate::kernel::actor::error::ConfigurationException;
+use crate::kernel::actor::error::ConfigurationError;
 use crate::kernel::actor::setup::Setup;
 use crate::kernel::dispatch::pool::DispatcherExecutorRegistration;
 use crate::kernel::dispatch::DispatcherConfig;
@@ -155,7 +155,7 @@ impl Dispatchers {
   /// The executor of `id` must be registered first with
   /// [`with_executor`](Self::with_executor). A system whose setup gives an
   /// interceptor to any other dispatcher, a pinned one included, fails to
-  /// start with a [`ConfigurationException`].
+  /// start with a [`ConfigurationError`].
   #[must_use]
   pub fn with_interceptor(mut self, id: &str, interceptor: Arc<dyn MessageDispatcherInterceptor>) -> Self {
     match self.executors.iter_mut().find(|registration| registration.id == id && !registration.pinned) {
@@ -165,9 +165,9 @@ impl Dispatchers {
     self
   }
 
-  pub(crate) fn validate_interceptors(&self) -> Result<(), ConfigurationException> {
+  pub(crate) fn validate_interceptors(&self) -> Result<(), ConfigurationError> {
     match self.unintercepted.first() {
-      | Some(id) => Err(ConfigurationException::new(format!(
+      | Some(id) => Err(ConfigurationError::new(format!(
         "Dispatcher [{id}] has no thread pool executor registered before its interceptor"
       ))),
       | None => Ok(()),
@@ -343,11 +343,10 @@ impl Dispatchers {
     self
   }
 
-  pub(crate) fn validate_shutdown_timeouts(&self, tick_duration: Duration) -> Result<(), ConfigurationException> {
+  pub(crate) fn validate_shutdown_timeouts(&self, tick_duration: Duration) -> Result<(), ConfigurationError> {
     self.shutdown_timeouts.iter().try_for_each(|(id, timeout)| {
-      check_max_delay(tick_duration, *timeout).map_err(|error| {
-        ConfigurationException::new(format!("Dispatcher [{id}] has an invalid shutdown-timeout: {error}"))
-      })
+      check_max_delay(tick_duration, *timeout)
+        .map_err(|error| ConfigurationError::new(format!("Dispatcher [{id}] has an invalid shutdown-timeout: {error}")))
     })
   }
 

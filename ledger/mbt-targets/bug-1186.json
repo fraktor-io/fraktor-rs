@@ -7,7 +7,7 @@
   "replay": "router-mailbox-selection",
   "evidence": {
     "operation": "routee の path（/router/*）に未登録の dispatcher を指す節、または queue factory が投げる mailbox を指す節を置き、Pool を作る。routee 0 件の Pool を作って AdjustPoolSize(1) で routee を足す",
-    "observation": "Pool の生成は ConfigurationException で拒まれ、名前 router は空いたまま。足す routee が拒まれると head が失敗して止まる",
+    "observation": "Pool の生成は ConfigurationError で拒まれ、名前 router は空いたまま。足す routee が拒まれると head が失敗して止まる",
     "reach": {
       "fixture_key": "fixed",
       "detail": "router_mailboxes_match_the_quint_trace を fixed の fixture で再生し、Pool の生成の拒否と AdjustPoolSize で足す routee の拒否を含む各段の状態がモデルと一致した",

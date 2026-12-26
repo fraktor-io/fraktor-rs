@@ -353,8 +353,7 @@ mod supervised_actor {
     behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
   };
   use fraktor_testkit_typed::{
-    actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestException,
-    TestKitSettings,
+    actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestError, TestKitSettings,
   };
 
   macro_rules! exception {
@@ -935,7 +934,7 @@ mod supervised_actor {
         // child2 stops slowly, so the restarts cannot use up the limit before
         // the test clears throw_from_setup.
         ctx.spawn(target_behavior(child2.clone(), 0, true), "child2");
-        return Err(ActorError::from(TestException::new("exc from setup")));
+        return Err(ActorError::from(TestError::new("exc from setup")));
       }
       Ok(target_behavior(parent.clone(), 0, false))
     })
@@ -954,9 +953,9 @@ mod supervised_actor {
       child2_probe.actor_ref().clone(),
       Arc::clone(&throw_from_setup),
     ))
-    .on_failure::<TestException>(strategy);
+    .on_failure::<TestError>(strategy);
 
-    LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || {
+    LoggingTestKit::error_cause::<TestError>().expect(kit.system(), || {
       let actor = kit.spawn(behavior);
       child1_probe.expect_message(post_stop());
       throw_from_setup.store(false, Ordering::SeqCst);
@@ -1005,7 +1004,7 @@ mod supervised_actor {
       parent_probe.expect_message(pre_restart());
     });
 
-    LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || {
+    LoggingTestKit::error_cause::<TestError>().expect(kit.system(), || {
       child1_probe.expect_message(post_stop());
       child1_probe.expect_message(post_stop());
       throw_from_setup.store(false, Ordering::SeqCst);
@@ -1123,8 +1122,7 @@ mod backoff {
     internal::supervision::SupervisorSignal,
   };
   use fraktor_testkit_typed::{
-    actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestException,
-    TestKitSettings,
+    actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestError, TestKitSettings,
   };
 
   /// The name the kernel gives the failure of an actor's creation.
@@ -1369,7 +1367,7 @@ mod backoff {
     let started_ref = started.actor_ref().clone();
     let behavior = Behaviors::supervise(Behaviors::try_setup(move |_ctx| {
       if already_started.load(Ordering::SeqCst) {
-        return Err(ActorError::from(TestException::new("failure to restart")));
+        return Err(ActorError::from(TestError::new("failure to restart")));
       }
       already_started.store(true, Ordering::SeqCst);
       started_ref.tell(Event::Started);
@@ -1382,7 +1380,7 @@ mod backoff {
     let actor = kit.spawn(behavior);
 
     LoggingTestKit::error_cause::<Exc1>().expect(kit.system(), || {
-      LoggingTestKit::error_cause::<TestException>().with_occurrences(2).expect(kit.system(), || {
+      LoggingTestKit::error_cause::<TestError>().with_occurrences(2).expect(kit.system(), || {
         started.expect_message(Event::Started);
         actor.tell(throw(Exc1));
         probe.expect_terminated_within(&actor, Duration::from_secs(3));
@@ -1503,12 +1501,12 @@ mod backoff {
       let count = fail_counter.fetch_add(1, Ordering::SeqCst);
       if count < fail_count {
         probe.tell(Event::StartFailed);
-        return Err(ActorError::from(TestException::new(format!("construction {count} failed"))));
+        return Err(ActorError::from(TestError::new(format!("construction {count} failed"))));
       }
       probe.tell(Event::Started);
       Ok(Behaviors::empty())
     }))
-    .on_failure::<TestException>(strategy)
+    .on_failure::<TestError>(strategy)
   }
 
   /// `FailingUnhandledTestSetup`: the factory always fails with a failure the
@@ -1517,7 +1515,7 @@ mod backoff {
     let probe = probe.actor_ref().clone();
     Behaviors::supervise(Behaviors::try_setup(move |_ctx| {
       probe.tell(Event::StartFailed);
-      Err(ActorError::from(TestException::new("construction failed")))
+      Err(ActorError::from(TestError::new("construction failed")))
     }))
     .on_failure::<IllegalArgumentException>(strategy)
   }
@@ -1547,7 +1545,7 @@ mod backoff {
     let kit = ActorTestKit::new("SupervisionSpec");
     let probe = kit.create_test_probe::<Event>();
     let behavior = failing_deferred(&probe, 1, SupervisorStrategy::resume());
-    LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || {
+    LoggingTestKit::error_cause::<TestError>().expect(kit.system(), || {
       LoggingTestKit::error_cause_named(ACTOR_INITIALIZATION_EXCEPTION).expect(kit.system(), || {
         kit.spawn(behavior);
       });
@@ -1569,7 +1567,7 @@ mod backoff {
       1,
       SupervisorStrategy::restart_with_backoff(dilated(Duration::from_millis(100)), Duration::from_secs(1), 0.0).into(),
     );
-    LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || {
+    LoggingTestKit::error_cause::<TestError>().expect(kit.system(), || {
       kit.spawn(behavior);
 
       probe.expect_message(Event::StartFailed);
@@ -1600,7 +1598,7 @@ mod backoff {
     let probe = kit.create_test_probe::<Event>();
     let behavior =
       failing_deferred(&probe, 1, SupervisorStrategy::restart().with_limit(3, dilated(Duration::from_secs(1))).into());
-    LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || {
+    LoggingTestKit::error_cause::<TestError>().expect(kit.system(), || {
       kit.spawn(behavior);
 
       probe.expect_message(Event::StartFailed);
@@ -1615,7 +1613,7 @@ mod backoff {
     let behavior =
       failing_deferred(&probe, 20, SupervisorStrategy::restart().with_limit(2, dilated(Duration::from_secs(1))).into());
     LoggingTestKit::error_cause_named(ACTOR_INITIALIZATION_EXCEPTION).expect(kit.system(), || {
-      LoggingTestKit::error_cause::<TestException>().with_occurrences(2).expect(kit.system(), || {
+      LoggingTestKit::error_cause::<TestError>().with_occurrences(2).expect(kit.system(), || {
         kit.spawn(behavior);
 
         // The initial setup, then two restarts before the supervisor gives up.
@@ -1650,7 +1648,7 @@ mod backoff {
     let behavior = Behaviors::supervise(Behaviors::try_setup(move |_ctx| {
       monitor.tell(Event::Started);
       if fail_counter.fetch_add(1, Ordering::SeqCst) < 1 {
-        return Err(ActorError::from(TestException::new("simulated exc from constructor")));
+        return Err(ActorError::from(TestError::new("simulated exc from constructor")));
       }
       Ok(target_behavior(monitor.clone(), 0, Arc::new(AtomicUsize::new(0))))
     }))
@@ -1720,7 +1718,7 @@ mod backoff {
       let name = format!("child-{}", child_names.fetch_add(1, Ordering::SeqCst));
       ctx.spawn(target_behavior(monitor.clone(), 0, Arc::clone(&slow_stops)), &name);
       if fail_counter.fetch_add(1, Ordering::SeqCst) < 2 {
-        return Err(ActorError::from(TestException::new("simulated exc from constructor")));
+        return Err(ActorError::from(TestError::new("simulated exc from constructor")));
       }
       let monitor = monitor.clone();
       Ok(Behaviors::receive_message(move |cmd: Command| {
@@ -1812,7 +1810,7 @@ mod nesting {
     logging::LogLevel,
   };
   use fraktor_testkit_typed::{
-    actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, TestException, TestKitSettings,
+    actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, TestError, TestKitSettings,
   };
 
   #[derive(Debug)]
@@ -1871,7 +1869,7 @@ mod nesting {
   }
 
   fn boom() -> ActorError {
-    ActorError::from(TestException::new("boom indeed"))
+    ActorError::from(TestError::new("boom indeed"))
   }
 
   /// `SupervisionSpec.targetBehavior`, with the commands these cases send.
@@ -1907,7 +1905,7 @@ mod nesting {
         started.tell(Event::Started);
         Behaviors::empty::<String>()
       }))
-      .on_failure::<TestException>(restart_with_limit())
+      .on_failure::<TestError>(restart_with_limit())
     }))
     .on_failure_any(restart_with_limit());
 
@@ -1924,7 +1922,7 @@ mod nesting {
       started.tell(Event::Started);
       Behaviors::empty::<String>()
     }))
-    .on_failure::<TestException>(restart_with_limit())
+    .on_failure::<TestError>(restart_with_limit())
     .on_failure_any(restart_with_limit());
 
     kit.spawn(behavior);
@@ -1957,29 +1955,29 @@ mod nesting {
             Behaviors::supervise(
               Behaviors::supervise(
                 Behaviors::supervise(boom_or_pong(switched.clone()))
-                  .on_failure::<TestException>(SupervisorStrategy::resume()),
+                  .on_failure::<TestError>(SupervisorStrategy::resume()),
               )
-              .on_failure::<TestException>(SupervisorStrategy::restart_with_backoff(
+              .on_failure::<TestError>(SupervisorStrategy::restart_with_backoff(
                 Duration::from_secs(1),
                 Duration::from_secs(10),
                 23.0,
               )),
             )
-            .on_failure::<TestException>(SupervisorStrategy::restart().with_limit(23, Duration::from_secs(10))),
+            .on_failure::<TestError>(SupervisorStrategy::restart().with_limit(23, Duration::from_secs(10))),
           )
           .on_failure::<IllegalArgumentException>(SupervisorStrategy::restart()),
         )
-        .on_failure::<TestException>(SupervisorStrategy::restart()),
+        .on_failure::<TestError>(SupervisorStrategy::restart()),
       ),
       | _ => Ok(Behaviors::unhandled()),
     }))
-    .on_failure::<TestException>(SupervisorStrategy::stop());
+    .on_failure::<TestError>(SupervisorStrategy::stop());
 
     let actor = kit.spawn(behavior);
     actor.tell(String::from("switch"));
     actor.tell(String::from("ping"));
     probe.expect_message(String::from("pong"));
-    LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || {
+    LoggingTestKit::error_cause::<TestError>().expect(kit.system(), || {
       // The innermost supervisor resumes; the replaced ones would have stopped
       // or restarted the actor.
       actor.tell(String::from("boom"));
@@ -2018,24 +2016,24 @@ mod nesting {
             Behaviors::supervise(Behaviors::intercept(
               || WhateverInterceptor,
               Behaviors::supervise(boom_or_pong(switched.clone()))
-                .on_failure::<TestException>(SupervisorStrategy::resume()),
+                .on_failure::<TestError>(SupervisorStrategy::resume()),
             ))
             .on_failure::<IllegalArgumentException>(
               SupervisorStrategy::restart().with_limit(23, Duration::from_secs(10)),
             )
           }))
-          .on_failure::<TestException>(SupervisorStrategy::restart()),
+          .on_failure::<TestError>(SupervisorStrategy::restart()),
         )
       },
       | _ => Ok(Behaviors::unhandled()),
     }))
-    .on_failure::<TestException>(SupervisorStrategy::stop());
+    .on_failure::<TestError>(SupervisorStrategy::stop());
 
     let actor = kit.spawn(behavior);
     actor.tell(String::from("switch"));
     actor.tell(String::from("ping"));
     pong.expect_message(String::from("pong"));
-    LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || {
+    LoggingTestKit::error_cause::<TestError>().expect(kit.system(), || {
       actor.tell(String::from("boom"));
     });
     actor.tell(String::from("ping"));
@@ -2076,7 +2074,7 @@ mod nesting {
           },
           | _ => Ok(Behaviors::unhandled()),
         }))
-        .on_failure::<TestException>(SupervisorStrategy::resume())
+        .on_failure::<TestError>(SupervisorStrategy::resume())
       }
     }))
     .on_failure_any(SupervisorStrategy::restart_with_backoff(
@@ -2089,7 +2087,7 @@ mod nesting {
     probe.expect_message(String::from("started 1"));
     actor.tell(String::from("ping"));
     probe.expect_message(String::from("pong 1"));
-    LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || {
+    LoggingTestKit::error_cause::<TestError>().expect(kit.system(), || {
       actor.tell(String::from("boom"));
       probe.expect_message(String::from("crashing 1"));
       actor.tell(String::from("ping"));
@@ -2102,7 +2100,7 @@ mod nesting {
     probe.expect_message(String::from("pong 2"));
     actor.tell(String::from("ping"));
     probe.expect_message(String::from("pong 2"));
-    LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || {
+    LoggingTestKit::error_cause::<TestError>().expect(kit.system(), || {
       // The resuming supervisor has replaced the backoff one.
       actor.tell(String::from("boom"));
       probe.expect_message(String::from("crashing 2"));
@@ -2278,7 +2276,7 @@ mod nesting {
     let counter = Behaviors::setup(move |_| {
       Behavior::from_extensible(Arc::new(ExtensibleCounter { count: AtomicUsize::new(0), reply_to: reply_to.clone() }))
     });
-    let actor = kit.spawn(Behaviors::supervise(counter).on_failure::<TestException>(SupervisorStrategy::restart()));
+    let actor = kit.spawn(Behaviors::supervise(counter).on_failure::<TestError>(SupervisorStrategy::restart()));
 
     actor.tell(CounterCommand::Increment);
     actor.tell(CounterCommand::Read);
@@ -2357,7 +2355,7 @@ mod nesting {
         Behaviors::receive_with_signal(
           move |ctx, msg: String| {
             if msg == "future-boom" {
-              let future = future::ready(Err::<String, _>(TestException::new("thrown in adapter")));
+              let future = future::ready(Err::<String, _>(TestError::new("thrown in adapter")));
               ctx.pipe_to_self(future, |result| match result {
                 | Ok(msg) => msg,
                 | Err(PipedFailure::Failed(exception)) => panic_any(exception),
@@ -2376,7 +2374,7 @@ mod nesting {
           },
         )
       }))
-      .on_failure::<TestException>(SupervisorStrategy::restart()),
+      .on_failure::<TestError>(SupervisorStrategy::restart()),
     );
 
     probe.expect_message(String::from("Starting"));
@@ -2399,7 +2397,7 @@ mod nesting {
           adapter.tell(String::from("throw-test-exception"));
           Ok(Behaviors::same())
         },
-        | "throw-test-exception" => Err(ActorError::from(TestException::new("boom"))),
+        | "throw-test-exception" => Err(ActorError::from(TestError::new("boom"))),
         | _ => Ok(Behaviors::unhandled()),
       },
       move |_ctx, signal| {
@@ -2423,7 +2421,7 @@ mod nesting {
   #[test]
   fn a_supervised_actor_must_apply_the_right_nested_supervision() {
     adapted_message_failure(|behavior| {
-      Behaviors::supervise(Behaviors::supervise(behavior).on_failure::<TestException>(SupervisorStrategy::stop()))
+      Behaviors::supervise(Behaviors::supervise(behavior).on_failure::<TestError>(SupervisorStrategy::stop()))
         .on_failure_any(SupervisorStrategy::restart())
     });
   }
@@ -2432,7 +2430,7 @@ mod nesting {
   fn a_supervised_actor_must_apply_the_right_flatten_supervision() {
     adapted_message_failure(|behavior| {
       Behaviors::supervise(behavior)
-        .on_failure::<TestException>(SupervisorStrategy::stop())
+        .on_failure::<TestError>(SupervisorStrategy::stop())
         .on_failure_any(SupervisorStrategy::restart())
     });
   }
@@ -2484,15 +2482,15 @@ mod nesting {
         }
         Behaviors::try_receive_message(|msg: String| {
           if msg == "boom" {
-            return Err(ActorError::from(TestException::new("boom")));
+            return Err(ActorError::from(TestError::new("boom")));
           }
           Ok(Behaviors::unhandled())
         })
       }))
-      .on_failure::<TestException>(strategy),
+      .on_failure::<TestError>(strategy),
     );
 
-    LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || {
+    LoggingTestKit::error_cause::<TestError>().expect(kit.system(), || {
       actor.tell(String::from("boom"));
     });
     kit.create_test_probe::<()>().expect_terminated_within(&actor, Duration::from_secs(3));

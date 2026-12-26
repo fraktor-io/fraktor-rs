@@ -48,7 +48,7 @@ use crate::kernel::timing::timeout::Timeout;
 use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
-    error::{ActorCreationError, ConfigurationException},
+    error::{ActorCreationError, ConfigurationError},
     logging::{
       std_out::StandardOutLogger, Debug, InitializeLogger, LogLevel, LoggerInitializationError, LoggerInitialized,
       LoggerSpec, LoggersSetup, Warning,
@@ -94,13 +94,13 @@ impl EventStream {
   ///
   /// # Errors
   ///
-  /// Returns the [`ConfigurationException`] Pekko's `startDefaultLoggers`
+  /// Returns the [`ConfigurationError`] Pekko's `startDefaultLoggers`
   /// throws (`event/Logging.scala:179-184`), with the
   /// [`LoggerInitializationError`] as its cause, when a logger does not
   /// answer `LoggerInitialized`. The loggers started before it stay
   /// subscribed, and the saved loggers, the level and the standard out
   /// logger are left as they were.
-  pub fn start_default_loggers(&self, loggers: &[ActorRef], level: LogLevel) -> Result<(), ConfigurationException> {
+  pub fn start_default_loggers(&self, loggers: &[ActorRef], level: LogLevel) -> Result<(), ConfigurationError> {
     // The standard out logger named among `loggers` is not started as a
     // logger: it keeps the channels it has and only escapes the unsubscribe
     // below (`event/Logging.scala:135-136・173-175`).
@@ -126,7 +126,7 @@ impl EventStream {
     &self,
     loggers_setup: &LoggersSetup,
     level: LogLevel,
-  ) -> Result<(), ConfigurationException> {
+  ) -> Result<(), ConfigurationError> {
     let default_fallback = [LoggerSpec::default_logger()];
     let configured =
       if loggers_setup.loggers().is_empty() { default_fallback.as_slice() } else { loggers_setup.loggers() };
@@ -150,18 +150,14 @@ impl EventStream {
           execution_host::write_standard_err(&detail);
           let message = format!("Could not start logger due to [{detail}]");
           let wrapped = match error {
-            | ActorCreationError::Configuration(inner) => ConfigurationException::with_source(message, inner),
-            | ActorCreationError::InvalidName(inner) => {
-              ConfigurationException::with_thrown(message, shared_cause(inner))
-            },
-            | ActorCreationError::IllegalState(inner) => {
-              ConfigurationException::with_thrown(message, shared_cause(inner))
-            },
+            | ActorCreationError::Configuration(inner) => ConfigurationError::with_source(message, inner),
+            | ActorCreationError::InvalidName(inner) => ConfigurationError::with_thrown(message, shared_cause(inner)),
+            | ActorCreationError::IllegalState(inner) => ConfigurationError::with_thrown(message, shared_cause(inner)),
             | ActorCreationError::UnsupportedOperation(inner) => {
-              ConfigurationException::with_thrown(message, shared_cause(inner))
+              ConfigurationError::with_thrown(message, shared_cause(inner))
             },
             | ActorCreationError::RejectedExecution(inner) => {
-              ConfigurationException::with_thrown(message, shared_cause(inner))
+              ConfigurationError::with_thrown(message, shared_cause(inner))
             },
           };
           return Err(wrapped);
@@ -292,7 +288,7 @@ impl EventStream {
 
   /// Asks `logger` to initialize and subscribes it to `level` and every more
   /// severe level, as Pekko's `addLogger` does (`event/Logging.scala:216-243`).
-  fn add_logger(&self, logger: &ActorRef, level: LogLevel) -> Result<(), (String, ConfigurationException)> {
+  fn add_logger(&self, logger: &ActorRef, level: LogLevel) -> Result<(), (String, ConfigurationError)> {
     let timeout = self.setup.with(|setup| setup.logger_startup_timeout);
     let path = logger.path();
     let name = path.name();
@@ -325,7 +321,7 @@ impl EventStream {
           | Err(Some(failure)) => failure,
           | _ => String::from("[TIMEOUT]"),
         };
-        let error = ConfigurationException::new(format!("Could not start logger due to [{failure}]"));
+        let error = ConfigurationError::new(format!("Could not start logger due to [{failure}]"));
         return Err((failure, error));
       },
     }
@@ -589,16 +585,16 @@ fn finite_duration(duration: Duration) -> String {
   }
 }
 
-/// Builds the stderr detail line and `ConfigurationException` wrapping a
+/// Builds the stderr detail line and `ConfigurationError` wrapping a
 /// `LoggerInitializationError` when `name` did not answer
 /// `LoggerInitialized` (`event/Logging.scala:183-185, 236-238`).
-fn logger_init_failure(name: &str, sent: &str) -> (String, ConfigurationException) {
+fn logger_init_failure(name: &str, sent: &str) -> (String, ConfigurationError) {
   let failure = LoggerInitializationError::new(format!(
     "Logger {name} did not respond with LoggerInitialized, sent instead {sent}"
   ));
   let detail = format!("{}: {failure}", LoggerInitializationError::PEKKO_CLASS_NAME);
   let message = format!("Could not start logger due to [{detail}]");
-  (detail, ConfigurationException::with_thrown(message, shared_cause(failure)))
+  (detail, ConfigurationError::with_thrown(message, shared_cause(failure)))
 }
 
 fn shared_cause<T: Any + Send + Sync>(value: T) -> ErrorCause {

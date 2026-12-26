@@ -29,22 +29,22 @@ use core::{error, fmt};
 /// which the default decider answers with `Stop`. The cause is the one given to
 /// [`ActorError::with_cause`](crate::kernel::actor::supervision::ActorError::with_cause).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ActorInitializationException {
+pub struct ActorInitializationError {
   message: String,
 }
 
-impl ActorInitializationException {
-  /// Creates the exception with `message`.
+impl ActorInitializationError {
+  /// Creates the error with `message`.
   #[must_use]
   pub const fn new(message: String) -> Self {
     Self { message }
   }
 }
 
-impl fmt::Display for ActorInitializationException {
+impl fmt::Display for ActorInitializationError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(&self.message)
   }
 }
 
-impl error::Error for ActorInitializationException {}
+impl error::Error for ActorInitializationError {}

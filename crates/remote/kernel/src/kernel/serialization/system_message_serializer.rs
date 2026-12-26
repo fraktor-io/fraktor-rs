@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, format, vec::Vec};
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, actor_system::WeakActorSystem, error::ActorInitializationException},
+  actor::{actor_ref::ActorRef, actor_system::WeakActorSystem, error::ActorInitializationError},
   dispatch::{Failure, RestartCause, SystemMessage},
   message::Message,
   serialization::{
@@ -144,7 +144,7 @@ impl SystemMessageSerializer {
       | None => NullSerializer::null_message(),
       | Some(cause) => {
         let replaced = cause.with_ref(|cause: &ThrowableNotSerializableException| Message::new(cause.clone()));
-        let initialization = cause.with_ref(|cause: &ActorInitializationException| Message::new(cause.clone()));
+        let initialization = cause.with_ref(|cause: &ActorInitializationError| Message::new(cause.clone()));
         Self::known(replaced.ok().flatten(), initialization.ok().flatten())
           .unwrap_or_else(|| PayloadSupport::replacement(cause.message().unwrap_or_default(), cause.cause_name()))
       },
@@ -154,7 +154,7 @@ impl SystemMessageSerializer {
 
   fn encode_failure(&self, failure: &Failure) -> Result<Vec<u8>, SerializationError> {
     let replaced = failure.with_cause_ref(|cause: &ThrowableNotSerializableException| Message::new(cause.clone()));
-    let initialization = failure.with_cause_ref(|cause: &ActorInitializationException| Message::new(cause.clone()));
+    let initialization = failure.with_cause_ref(|cause: &ActorInitializationError| Message::new(cause.clone()));
     let message = Self::known(replaced.ok().flatten(), initialization.ok().flatten())
       .unwrap_or_else(|| PayloadSupport::replacement(failure.message().unwrap_or_default(), failure.cause_name()));
     PayloadSupport::new(&self.system).encode(&message)

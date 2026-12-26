@@ -17,7 +17,7 @@
 //! The entries of an actor system that look up its dispatchers.
 
 use crate::kernel::actor::actor_system::actor_system_value::ActorSystem;
-use crate::kernel::actor::error::ConfigurationException;
+use crate::kernel::actor::error::ConfigurationError;
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::dispatch::{MessageDispatcher, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID};
 use crate::kernel::executor::Executor;
@@ -56,10 +56,10 @@ impl ActorSystem {
   ///
   /// # Errors
   ///
-  /// Returns a [`ConfigurationException`] when no dispatcher of the system
+  /// Returns a [`ConfigurationError`] when no dispatcher of the system
   /// has the id, or an alias leads nowhere.
-  pub fn lookup_dispatcher(&self, id: &str) -> Result<MessageDispatcher, ConfigurationException> {
-    Executor::lend(&self.executor, |executor| executor.lookup_dispatcher(id)).map_err(ConfigurationException::new)
+  pub fn lookup_dispatcher(&self, id: &str) -> Result<MessageDispatcher, ConfigurationError> {
+    Executor::lend(&self.executor, |executor| executor.lookup_dispatcher(id)).map_err(ConfigurationError::new)
   }
 
   /// Returns the execution context of the dispatcher `id` names, following
@@ -79,11 +79,11 @@ impl ActorSystem {
   ///
   /// # Errors
   ///
-  /// Returns a [`ConfigurationException`] when no dispatcher of the system
+  /// Returns a [`ConfigurationError`] when no dispatcher of the system
   /// has the id, an alias leads nowhere, or the dispatcher has no executor to
   /// run tasks on.
-  pub fn dispatcher_execution_context(&self, id: &str) -> Result<Arc<dyn TaskExecutor>, ConfigurationException> {
-    Executor::lend(&self.executor, |executor| executor.execution_context_of(id)).map_err(ConfigurationException::new)
+  pub fn dispatcher_execution_context(&self, id: &str) -> Result<Arc<dyn TaskExecutor>, ConfigurationError> {
+    Executor::lend(&self.executor, |executor| executor.execution_context_of(id)).map_err(ConfigurationError::new)
   }
 
   /// Runs every mailbox and every envelope a caller drives by hand until none

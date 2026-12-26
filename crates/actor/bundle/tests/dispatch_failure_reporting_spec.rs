@@ -44,7 +44,7 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::{
-  configuration::LoggingSettings, ActorSystem, RejectedExecutionException,
+  configuration::LoggingSettings, ActorSystem, RejectedExecutionError,
 };
 use fraktor_actor_kernel::kernel::actor::deploy::{DefaultResizer, GroupKind};
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
@@ -854,8 +854,8 @@ fn issue2483_unhandled_context_actor_of_rejection_fails_parent_to_supervisor() {
 }
 
 // #2483 AC3: a router (pool or group) started with `context.actor_of` on a
-// rejecting executor returns `ConfigurationException` with
-// `RejectedExecutionException` as its cause, and the name is free again.
+// rejecting executor returns `ConfigurationError` with
+// `RejectedExecutionError` as its cause, and the name is free again.
 #[test]
 fn issue2483_router_context_actor_of_returns_configuration_error_with_rejection_cause_and_frees_name() {
   type RouterSpawnOutcome = Arc<Mutex<Option<(Result<ActorRef, ActorCreationError>, bool, bool)>>>;
@@ -905,11 +905,11 @@ fn issue2483_router_context_actor_of_returns_configuration_error_with_rejection_
 
     let (result, name_free, retry_ok) = outcome.lock().unwrap().take().unwrap();
     let Err(ActorCreationError::Configuration(config_err)) = result else {
-      panic!("{kind}: expected ConfigurationException, got: {result:?}");
+      panic!("{kind}: expected ConfigurationError, got: {result:?}");
     };
     let has_rejection_cause =
-      config_err.with_cause_ref::<RejectedExecutionException, _>(|_| ()).expect("cause lock free").is_some();
-    assert!(has_rejection_cause, "{kind}: ConfigurationException must carry RejectedExecutionException as cause");
+      config_err.with_cause_ref::<RejectedExecutionError, _>(|_| ()).expect("cause lock free").is_some();
+    assert!(has_rejection_cause, "{kind}: ConfigurationError must carry RejectedExecutionError as cause");
     assert!(name_free, "{kind}: router name must be free after rejected start");
     assert!(retry_ok, "{kind}: retrying with the freed router name must succeed");
   }
@@ -918,7 +918,7 @@ fn issue2483_router_context_actor_of_returns_configuration_error_with_rejection_
 // #2483 AC3: a pool router whose router dispatcher accepts while its routee
 // dispatcher rejects (both fixed-size and resizable initial resize, Pekko
 // `Resizer.scala:294-299,312-319`) rolls back cleanly, returns
-// `ConfigurationException` with `RejectedExecutionException` as cause, and
+// `ConfigurationError` with `RejectedExecutionError` as cause, and
 // frees the router name.
 #[test]
 fn issue2483_pool_router_with_accepting_head_and_rejecting_routee_returns_configuration_error_and_frees_name() {
@@ -971,11 +971,11 @@ fn issue2483_pool_router_with_accepting_head_and_rejecting_routee_returns_config
 
     let (result, name_free, retry_ok) = outcome.lock().unwrap().take().unwrap();
     let Err(ActorCreationError::Configuration(config_err)) = result else {
-      panic!("{label}: expected ConfigurationException, got: {result:?}");
+      panic!("{label}: expected ConfigurationError, got: {result:?}");
     };
     let has_rejection_cause =
-      config_err.with_cause_ref::<RejectedExecutionException, _>(|_| ()).expect("cause lock free").is_some();
-    assert!(has_rejection_cause, "{label}: ConfigurationException must carry RejectedExecutionException as cause");
+      config_err.with_cause_ref::<RejectedExecutionError, _>(|_| ()).expect("cause lock free").is_some();
+    assert!(has_rejection_cause, "{label}: ConfigurationError must carry RejectedExecutionError as cause");
     assert!(name_free, "{label}: router name must be free after rejected routee start");
     assert!(retry_ok, "{label}: retrying with the freed router name must succeed");
   }

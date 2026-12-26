@@ -44,7 +44,7 @@ use fraktor_actor_typed::{
   stash::StashBuffer,
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestException};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestError};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -152,7 +152,7 @@ impl SharedRecord {
         record.behavior(1, stash)
       }
     })
-    .on_failure::<TestException>(strategy)
+    .on_failure::<TestError>(strategy)
   }
 
   /// The behavior `number` of one start; 0 is the one that takes the messages
@@ -191,7 +191,7 @@ impl SharedRecord {
       | "work" => Ok(Behaviors::same()),
       | "become" => Ok(self.behavior(number + 1, stash.clone())),
       | "stop" => Ok(Behaviors::stopped()),
-      | "fail" => Err(ActorError::from(TestException::new("fail"))),
+      | "fail" => Err(ActorError::from(TestError::new("fail"))),
       | "nested" | "deep" => {
         let kind = if input.kind == "deep" { "nested" } else { "fail" };
         stash.stash(Input { id: input.id, kind });

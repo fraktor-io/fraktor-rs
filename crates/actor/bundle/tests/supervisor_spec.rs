@@ -48,7 +48,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
-use fraktor_actor_kernel::kernel::actor::error::ConfigurationException;
+use fraktor_actor_kernel::kernel::actor::error::ConfigurationError;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{
   Directive, FailureCause, FailureKind, RestartLimit, RestartWindow, SupervisorStrategy,
@@ -1082,7 +1082,7 @@ fn round_robin_pool_1() -> RouterConfig {
 }
 
 // Original: `system.actorOf(props); watch(ref); expectTerminated(ref)` inside
-// `EventFilter[ActorInitializationException](occurrences = 1).intercept`.
+// `EventFilter[ActorInitializationError](occurrences = 1).intercept`.
 fn expect_top_level_initialization_failure(failing: impl FnOnce(&ActorRef) -> Props) {
   let mut spec = error_mailbox_spec();
   let filter = EventFilter::typed("ActorInitializationException").with_occurrences(1);
@@ -1096,13 +1096,13 @@ fn expect_top_level_initialization_failure(failing: impl FnOnce(&ActorRef) -> Pr
 }
 
 // Original: the body of the two child cases inside
-// `EventFilter[ConfigurationException](occurrences = 1).intercept`. The top
+// `EventFilter[ConfigurationError](occurrences = 1).intercept`. The top
 // creator makes `middle`, whose `actorOf` of `failing` throws, and the top's
 // decider hands the thrown value to the test actor.
 fn expect_child_configuration_failure(failing: impl FnOnce(&ActorRef) -> Props) {
   let mut spec = error_mailbox_spec();
   let sender = ImplicitSender::self_actor_ref(&spec);
-  let filter = EventFilter::of::<ConfigurationException>().with_occurrences(1);
+  let filter = EventFilter::of::<ConfigurationError>().with_occurrences(1);
   spec.intercept(&filter, |spec| {
     let test_actor = spec.test_actor();
     let top = spec.system_mut().actor_of(creator(&test_actor, false));
@@ -1112,14 +1112,10 @@ fn expect_child_configuration_failure(failing: impl FnOnce(&ActorRef) -> Props) 
     // Original: `expectMsgPF(hint = "ConfigurationException") {
     //   case (_, _, ex: ConfigurationException) => ex.getCause should ===(failure) }`
     let (_, ex): (ActorRef, FailureCause) = spec.expect_msg_type();
-    let cause = ex.with_ref::<ConfigurationException, _>(|ex| {
+    let cause = ex.with_ref::<ConfigurationError, _>(|ex| {
       ex.with_cause_ref::<DeliberateFailure, _>(|cause| *cause == FAILURE).expect("the cause is readable")
     });
-    assert_eq!(
-      cause.expect("the failure is readable"),
-      Some(Some(true)),
-      "ConfigurationException with `failure` as cause"
-    );
+    assert_eq!(cause.expect("the failure is readable"), Some(Some(true)), "ConfigurationError with `failure` as cause");
   });
   spec.terminate();
 }

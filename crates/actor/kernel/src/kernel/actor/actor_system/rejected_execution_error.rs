@@ -30,11 +30,11 @@ use core::fmt;
 /// `WeakActorSystem::register_on_termination`, so a caller can react to the
 /// refusal without unwinding.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct RejectedExecutionException {
+pub struct RejectedExecutionError {
   message: &'static str,
 }
 
-impl RejectedExecutionException {
+impl RejectedExecutionError {
   /// Creates the error for a system that has already terminated or has
   /// begun running its termination callbacks.
   pub fn actor_system_already_terminated() -> Self {
@@ -48,10 +48,10 @@ impl RejectedExecutionException {
   }
 }
 
-impl fmt::Display for RejectedExecutionException {
+impl fmt::Display for RejectedExecutionError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(self.message)
   }
 }
 
-impl error::Error for RejectedExecutionException {}
+impl error::Error for RejectedExecutionError {}

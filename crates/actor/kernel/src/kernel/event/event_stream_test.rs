@@ -72,7 +72,7 @@ mod event_stream_subscriptions_mbt_test;
 mod event_stream_unsubscribe_order_mbt_test;
 mod event_stream_unsubscriber_mbt_test;
 
-use crate::kernel::actor::error::ConfigurationException;
+use crate::kernel::actor::error::ConfigurationError;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::Status;
 use core::slice;
@@ -682,7 +682,7 @@ fn not_started(name: &str, response: &str) -> String {
 /// Pekko's `addLogger` waits `pekko.logger-startup-timeout` for the answer,
 /// publishes the Warning when none comes and takes `[TIMEOUT]` as the answer,
 /// which is not `LoggerInitialized`, so `startDefaultLoggers` fails with a
-/// `ConfigurationException` and keeps its loggers and level
+/// `ConfigurationError` and keeps its loggers and level
 /// (event/Logging.scala:123-185, 216-243) (#1925).
 #[test]
 fn start_default_loggers_fails_on_a_logger_that_does_not_answer() {
@@ -977,7 +977,7 @@ fn start_default_loggers_fails_on_status_failure_without_warning() {
   impl Actor for StatusFailureLogger {
     fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
       if message.is::<InitializeLogger>() {
-        context.tell(&context.sender(), Status::failure(ConfigurationException::new(String::from("boom"))));
+        context.tell(&context.sender(), Status::failure(ConfigurationError::new(String::from("boom"))));
       };
       Ok(())
     }

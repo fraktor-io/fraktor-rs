@@ -100,7 +100,7 @@ fn yield_the_first_error() {
     &Attributes::none(),
   );
   probe.expect_request();
-  probe.send_error(StreamError::from_error(TestException("ex")));
+  probe.send_error(StreamError::from_error(TestError("ex")));
   assert_eq!(outcome_of(&outcome), Some(Err(String::from("ex"))));
 }
 
@@ -116,4 +116,4 @@ fn not_cause_subsequent_stages_to_be_failed_if_throws() {
   assert_eq!(outcome_of(&outcome), Some(Ok(())));
 }
 
-test_error!(TestException);
+test_error!(TestError);

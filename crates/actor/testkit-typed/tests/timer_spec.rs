@@ -35,7 +35,7 @@ use fraktor_actor_typed::{
   timer::TimerScheduler,
 };
 use fraktor_testkit_typed::{
-  actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestException,
+  actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestError,
 };
 
 use crate::support::{SchedulerClock, SCHEDULER_TICK};
@@ -102,7 +102,7 @@ fn target(
         monitor.tell(Event::Cancelled);
         Behaviors::same()
       },
-      | Command::Throw => panic_any(TestException::new("simulated exc")),
+      | Command::Throw => panic_any(TestError::new("simulated exc")),
     },
     move |_context, signal| {
       match signal {
@@ -227,7 +227,7 @@ fn check_restart_discards_old_ticks(name: &str, start_tick: impl Fn() -> i32 + S
     timer.start_timer_with_fixed_delay("T", Command::Tick(start_tick()), INTERVAL);
     target(monitor.clone(), timer, 1, INTERVAL)
   });
-  let actor = kit.spawn(Behaviors::supervise(behavior).on_failure::<TestException>(SupervisorStrategy::restart()));
+  let actor = kit.spawn(Behaviors::supervise(behavior).on_failure::<TestError>(SupervisorStrategy::restart()));
   SchedulerClock::run_until_idle(&kit);
 
   expect_after(&clock, &kit, &probe, INTERVAL, Event::Tock(1));
@@ -236,7 +236,7 @@ fn check_restart_discards_old_ticks(name: &str, start_tick: impl Fn() -> i32 + S
     expect_after(&clock, &kit, &probe, INTERVAL, Event::Tock(2));
   }
 
-  LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || {
+  LoggingTestKit::error_cause::<TestError>().expect(kit.system(), || {
     // Put the due tick behind the failing command, as Pekko does with a latch.
     actor.tell(Command::Throw);
     clock.elapse_and_run(&kit, INTERVAL);
@@ -274,7 +274,7 @@ fn a_timer_must_cancel_timers_when_stopped_from_exception() {
     target(monitor.clone(), timer, 1, interval)
   }));
 
-  LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || {
+  LoggingTestKit::error_cause::<TestError>().expect(kit.system(), || {
     actor.tell(Command::Throw);
     probe.expect_message(Event::GotPostStop(false));
   });
@@ -415,8 +415,8 @@ fn check_timer_message_dropped(
     | _ => Behaviors::unhandled(),
   });
 
-  LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || {
-    let actor = kit.spawn(Behaviors::supervise(behavior).on_failure::<TestException>(SupervisorStrategy::restart()));
+  LoggingTestKit::error_cause::<TestError>().expect(kit.system(), || {
+    let actor = kit.spawn(Behaviors::supervise(behavior).on_failure::<TestError>(SupervisorStrategy::restart()));
     send(&kit, &actor, Command::Tick(-1));
     for &tick in ticks_before_failure {
       probe.expect_message(Event::Tock(tick));
@@ -444,7 +444,7 @@ fn discards_timer_msg_on_restart() {
             monitor.tell(Event::Tock(0));
             // An inline timer reaches the mailbox before the handler unwinds.
             timer.start_single_timer("Tick(1)", Command::Tick(1), Duration::ZERO);
-            panic_any(TestException::new("boom"));
+            panic_any(TestError::new("boom"));
           },
           | _ => Behaviors::unhandled(),
         })
@@ -462,7 +462,7 @@ fn discards_timer_msg_when_with_timers_block_throws() {
     |_| {
       Behaviors::with_timers(|timer: TimerScheduler<Command>| {
         timer.start_single_timer("Tick(0)", Command::Tick(0), Duration::ZERO);
-        panic_any(TestException::new("boom"));
+        panic_any(TestError::new("boom"));
       })
     },
     &[-1],

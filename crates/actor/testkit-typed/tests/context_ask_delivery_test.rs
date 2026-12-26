@@ -45,7 +45,7 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, SupervisorStrategy},
   context::ActorContext,
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe, ManualTime, TestException};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe, ManualTime, TestError};
 
 /// Longer than any of these tests, so that only a reply ends the ask.
 const TIMEOUT: Duration = Duration::from_secs(60);
@@ -213,13 +213,13 @@ fn the_outcome_reaches_an_asker_that_restarted_meanwhile() {
     Behaviors::receive(move |ctx: &mut dyn ActorContext<String>, message: String| {
       match message.as_str() {
         | "ask" => ctx.ask(&target, TIMEOUT, |reply_to| reply_to, outcome),
-        | "fail" => panic_any(TestException::new("restart")),
+        | "fail" => panic_any(TestError::new("restart")),
         | _ => report.tell(message),
       }
       Behaviors::same()
     })
   });
-  let asker = kit.spawn(Behaviors::supervise(behavior).on_failure::<TestException>(SupervisorStrategy::restart()));
+  let asker = kit.spawn(Behaviors::supervise(behavior).on_failure::<TestError>(SupervisorStrategy::restart()));
   handled.expect_message("started".to_owned());
   asker.tell("ask".to_owned());
   let reply_to = asked.receive_message();

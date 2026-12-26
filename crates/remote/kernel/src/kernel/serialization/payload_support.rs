@@ -24,7 +24,7 @@ use alloc::{
 use core::error::Error;
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::WeakActorSystem, error::ActorInitializationException, supervision::ActorError},
+  actor::{actor_system::WeakActorSystem, error::ActorInitializationError, supervision::ActorError},
   message::Message,
   serialization::{
     DeserializeContext, SerializationError, SerializationErrorKind, SerializationExtension, SerializerId, Serializers,
@@ -90,7 +90,7 @@ impl<'a> PayloadSupport<'a> {
     if let Some(exception) = error.downcast_ref::<ThrowableNotSerializableException>() {
       return Some(Message::new(exception.clone()));
     }
-    error.downcast_ref::<ActorInitializationException>().map(|exception| Message::new(exception.clone()))
+    error.downcast_ref::<ActorInitializationError>().map(|exception| Message::new(exception.clone()))
   }
 
   /// Reads the enclosed message with the serializer that its identifier names.
@@ -114,7 +114,7 @@ impl<'a> PayloadSupport<'a> {
     if let Some(exception) = message.downcast_ref::<ThrowableNotSerializableException>() {
       return Ok(ActorError::custom(exception.clone()));
     }
-    if let Some(exception) = message.downcast_ref::<ActorInitializationException>() {
+    if let Some(exception) = message.downcast_ref::<ActorInitializationError>() {
       return Ok(ActorError::custom(exception.clone()));
     }
     Err(SerializationError::new(

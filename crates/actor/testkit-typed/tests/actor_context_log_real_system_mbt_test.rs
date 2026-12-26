@@ -38,7 +38,7 @@ use fraktor_actor_typed::{
   logging::{LogLevel as TypedLogLevel, TraceLogEvent},
   props::{ActorTags, Props},
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestException};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestError};
 use serde::Deserialize;
 
 type PublishedEntry = (u8, String, String, bool, String, bool);
@@ -76,8 +76,7 @@ fn log_actor() -> Behavior<Command> {
           Behaviors::same()
         },
         | Command::Log { level, marker, has_cause, ack } => {
-          let cause =
-            if has_cause { Some(FailureCause::from(ActorError::from(TestException::new("boom")))) } else { None };
+          let cause = if has_cause { Some(FailureCause::from(ActorError::from(TestError::new("boom")))) } else { None };
           ctx.log().log(level, "mbt-log", cause, marker.as_deref());
           ack.tell("ok".to_owned());
           Behaviors::same()

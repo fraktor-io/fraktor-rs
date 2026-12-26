@@ -40,7 +40,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_typed::behavior::{Behavior, Behaviors, SupervisorStrategy};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestException};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestError};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -74,9 +74,7 @@ struct Handled;
 fn panic_with(kind: &str) -> io::Result<(fn(), &'static str, &'static str)> {
   Ok(match kind {
     | "text" => (|| panic_any("text"), "text", type_name::<&str>()),
-    | "testException" => {
-      (|| panic_any(TestException::new("test exception")), "test exception", type_name::<TestException>())
-    },
+    | "testException" => (|| panic_any(TestError::new("test exception")), "test exception", type_name::<TestError>()),
     | "boxedError" => (
       || panic_any(Box::<dyn StdError + Send + Sync>::from("boxed error")),
       "boxed error",

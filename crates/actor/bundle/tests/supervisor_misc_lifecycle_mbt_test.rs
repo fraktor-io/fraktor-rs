@@ -41,7 +41,7 @@ use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
-use fraktor_actor_kernel::kernel::actor::error::ConfigurationException;
+use fraktor_actor_kernel::kernel::actor::error::ConfigurationError;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::Directive;
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
@@ -650,7 +650,7 @@ impl Harness {
   fn run_pre_creation_top_level(&mut self, router: bool) {
     let filters = [
       EventFilter::typed("ActorInitializationException").with_occurrences(1),
-      EventFilter::of::<ConfigurationException>().with_occurrences(0),
+      EventFilter::of::<ConfigurationError>().with_occurrences(0),
     ];
     self.pre_creation_spec.filter_events(&filters, |spec| {
       let test_actor = spec.test_actor();
@@ -665,7 +665,7 @@ impl Harness {
 
   fn run_pre_creation_child(&mut self, router: bool) {
     let sender = ImplicitSender::self_actor_ref(&self.pre_creation_spec);
-    let filter = EventFilter::of::<ConfigurationException>().with_occurrences(1);
+    let filter = EventFilter::of::<ConfigurationError>().with_occurrences(1);
     self.pre_creation_spec.intercept(&filter, |spec| {
       let test_actor = spec.test_actor();
       let top = spec.system_mut().actor_of(creator_props(&test_actor, false, false));
@@ -674,7 +674,7 @@ impl Harness {
       middle.tell(creator_props(&test_actor, true, router), sender.clone());
       let (_, ex): (ActorRef, FailureCause) = spec.expect_msg_type();
       let matched = ex
-        .with_ref::<ConfigurationException, _>(|cfg| {
+        .with_ref::<ConfigurationError, _>(|cfg| {
           cfg.with_cause_ref::<DeliberateFailure, _>(|c| *c == FAILURE).ok().flatten()
         })
         .ok()

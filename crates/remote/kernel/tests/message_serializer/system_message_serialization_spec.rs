@@ -19,7 +19,7 @@
 //! `Create(Some(exc))` (lines 76-98) has no counterpart: `SystemMessage::Create` carries no failure.
 
 use fraktor_actor_kernel::kernel::{
-  actor::{error::ActorInitializationException, supervision::ActorError},
+  actor::{error::ActorInitializationError, supervision::ActorError},
   dispatch::{Failure, RestartCause, SystemMessage},
   message::Message,
   serialization::SerializationErrorKind,
@@ -29,7 +29,7 @@ use fraktor_remote_kernel::kernel::{
   serialization::{SystemMessageSerializer, ThrowableNotSerializableException},
 };
 
-use crate::{assert_replaced, Fixture, TestException};
+use crate::{assert_replaced, Fixture, TestError};
 
 const NAME: &str = SystemMessageSerializer::NAME;
 
@@ -52,12 +52,12 @@ fn serialize_and_deserialize_each_system_message() {
   assert!(matches!(round_trip(&fixture, SystemMessage::Create), SystemMessage::Create));
   assert!(matches!(round_trip(&fixture, SystemMessage::Suspend), SystemMessage::Suspend));
   assert!(matches!(round_trip(&fixture, SystemMessage::Terminate), SystemMessage::Terminate));
-  let cause = RestartCause::new(ActorError::custom(TestException("test2")));
+  let cause = RestartCause::new(ActorError::custom(TestError("test2")));
   let SystemMessage::Recreate { cause } = round_trip(&fixture, SystemMessage::Recreate { cause }) else {
     panic!("not a Recreate")
   };
   assert_cause(&cause, "test2");
-  let cause = Some(RestartCause::new(ActorError::custom(TestException("test3"))));
+  let cause = Some(RestartCause::new(ActorError::custom(TestError("test3"))));
   let SystemMessage::Resume { cause: Some(cause) } = round_trip(&fixture, SystemMessage::Resume { cause }) else {
     panic!("not a Resume with a cause")
   };
@@ -111,16 +111,16 @@ fn round_trip_failure(fixture: &mut Fixture, cause: ActorError, uid: i32) -> Box
 /// Lines 100-110, with an exception that has a serializer here.
 #[test]
 fn serialize_and_deserialize_failed() {
-  let exception = ActorInitializationException::new(String::from("test7"));
+  let exception = ActorInitializationError::new(String::from("test7"));
   let failure = round_trip_failure(&mut Fixture::new(), ActorError::custom(exception.clone()), -1);
-  let text = failure.with_cause_ref(|cause: &ActorInitializationException| cause.to_string());
+  let text = failure.with_cause_ref(|cause: &ActorInitializationError| cause.to_string());
   assert_eq!(text, Ok(Some(exception.to_string())));
 }
 
 /// Lines 112-122.
 #[test]
 fn serialize_and_deserialize_failed_when_the_exception_is_not_serializable() {
-  let failure = round_trip_failure(&mut Fixture::new(), ActorError::custom(TestException("test8")), 1234);
+  let failure = round_trip_failure(&mut Fixture::new(), ActorError::custom(TestError("test8")), 1234);
   let known = failure.with_cause_ref(|cause: &ThrowableNotSerializableException| assert_replaced(cause, "test8"));
   assert_eq!(known, Ok(Some(())));
 }

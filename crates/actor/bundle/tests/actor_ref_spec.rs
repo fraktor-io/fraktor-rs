@@ -40,7 +40,7 @@
 // test, and re-raises the panic, so the `Create` capture, the error log, the
 // supervisor's stop, and the `Terminated` are the same as for a plain panic.
 // The panic text of the original's `contextStack` message is the test-side
-// constant. The original's `intercept[ActorInitializationException]` log
+// constant. The original's `intercept[ActorInitializationError]` log
 // counts are kept. Reusing the failed actor's name tests the port's cleanup.
 //
 // Cases 6 and 7 build the inner actor from the test body and hand its
@@ -849,7 +849,7 @@ fn inserts_its_path_in_an_actor_initialization_exception() {
   // match: the cause text itself has to name the failed path.
   spec.system().event_stream().subscribe(Some(test_actor), EventClass::of::<Error>());
   // The original wraps the case in
-  // `EventFilter[ActorInitializationException](occurrences = 1, pattern = "/user/failingActor:")`
+  // `EventFilter[ActorInitializationError](occurrences = 1, pattern = "/user/failingActor:")`
   // (design section 1.3, case 2): exactly one error on the failing path, and
   // any other kind of error on the same subscription is not part of that count.
   let filter = EventFilter::typed("ActorInitializationException").pattern("/user/failingActor:").with_occurrences(1);

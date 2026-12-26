@@ -42,7 +42,7 @@ pub trait Resizer: Any + Send + Sync {
   /// # Errors
   ///
   /// An error for the initial resize, or for a message held until the pool
-  /// started, refuses the pool with a `ConfigurationException`. An error for a
+  /// started, refuses the pool with a `ConfigurationError`. An error for a
   /// message the head buffered fails the head. An error for any later message
   /// reaches the code that sends it, as the original's exception does
   /// (`routing/Resizer.scala:302-309`): `tell` raises it as a panic that
@@ -62,7 +62,7 @@ pub trait Resizer: Any + Send + Sync {
   /// # Errors
   ///
   /// An error in the initial resize refuses the pool with a
-  /// `ConfigurationException`; an error in a later resize fails the router
+  /// `ConfigurationError`; an error in a later resize fails the router
   /// head, whose supervisor decides. Either way the resize has ended.
   fn resize(&self, current_routees: &[Routee]) -> Result<i32, ActorError>;
 

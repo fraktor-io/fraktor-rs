@@ -34,7 +34,7 @@ use crate::{
   },
   system_driver::SystemDriver,
   test_kit_settings::TestKitSettings,
-  TestException,
+  TestError,
 };
 
 /// The message regex of [`LoggingTestKit::dead_letters`].
@@ -53,8 +53,8 @@ impl LoggingTestKit {
   pub fn empty() -> Self {
     let mut hierarchy = CauseHierarchy::with_builtin();
     // `TestException extends RuntimeException with NoStackTrace`.
-    hierarchy.declare_subclass(type_name::<TestException>(), "RuntimeException");
-    hierarchy.declare_subclass(type_name::<TestException>(), "NoStackTrace");
+    hierarchy.declare_subclass(type_name::<TestError>(), "RuntimeException");
+    hierarchy.declare_subclass(type_name::<TestError>(), "NoStackTrace");
     Self {
       occurrences: 1,
       log_level: None,
@@ -64,7 +64,7 @@ impl LoggingTestKit {
       message_regex: None,
       cause: None,
       hierarchy,
-      typed_causes: vec![(TypeId::of::<TestException>(), type_name::<TestException>())],
+      typed_causes: vec![(TypeId::of::<TestError>(), type_name::<TestError>())],
       mdc: BTreeMap::new(),
       check_excess: true,
       custom: None,

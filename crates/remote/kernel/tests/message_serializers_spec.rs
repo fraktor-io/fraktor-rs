@@ -60,15 +60,15 @@ impl Actor for EmptyActor {
 
 /// A failure that no serializer knows.
 #[derive(Debug)]
-struct TestException(&'static str);
+struct TestError(&'static str);
 
-impl Display for TestException {
+impl Display for TestError {
   fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
     formatter.write_str(self.0)
   }
 }
 
-impl Error for TestException {}
+impl Error for TestError {}
 
 struct Fixture {
   system: ActorSystem,
@@ -118,5 +118,5 @@ impl Drop for Fixture {
 /// A failure without a serializer arrives as the text and the class name of the original.
 fn assert_replaced(cause: &ThrowableNotSerializableException, text: &str) {
   assert_eq!(cause.original_message(), text);
-  assert!(cause.original_class_name().ends_with("TestException"), "{}", cause.original_class_name());
+  assert!(cause.original_class_name().ends_with("TestError"), "{}", cause.original_class_name());
 }

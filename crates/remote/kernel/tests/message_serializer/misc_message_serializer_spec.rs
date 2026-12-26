@@ -26,7 +26,7 @@ use std::time::Duration;
 use fraktor_actor_kernel::kernel::{
   actor::{
     deploy::{DefaultResizer, Scope},
-    error::ActorInitializationException,
+    error::ActorInitializationError,
     ActorIdentity, Identify, Kill, PoisonPill, Status,
   },
   message::Message,
@@ -40,7 +40,7 @@ use fraktor_remote_kernel::kernel::{
   serialization::{MiscMessageSerializer, ThrowableNotSerializableException},
 };
 
-use crate::{assert_replaced, Fixture, TestException};
+use crate::{assert_replaced, Fixture, TestError};
 
 const NAME: &str = MiscMessageSerializer::NAME;
 
@@ -110,8 +110,8 @@ fn status_and_status_reply() {
   let fixture = Fixture::new();
   let success = round_trip(&fixture, "D", Status::success(String::from("value")));
   assert_eq!(success.value().and_then(text), Some("value"));
-  let failure = round_trip(&fixture, "E", Status::failure(ActorInitializationException::new(String::from("late"))));
-  assert!(failure.cause().expect("a cause").is::<ActorInitializationException>());
+  let failure = round_trip(&fixture, "E", Status::failure(ActorInitializationError::new(String::from("late"))));
+  assert!(failure.cause().expect("a cause").is::<ActorInitializationError>());
 
   let reply = |manifest: &str, reply: StatusReply| read_back(&fixture, manifest, &Message::new(reply));
   let value =
@@ -122,7 +122,7 @@ fn status_and_status_reply() {
   let refused = reply("SM", StatusReply::error_message("boho!"));
   let error = refused.downcast_ref::<StatusReply>().and_then(StatusReply::get_error).expect("an error");
   assert_eq!(error.downcast_ref::<ErrorMessage>().expect("a text").message(), "boho!");
-  let failed = reply("SE", StatusReply::error(TestException("boho!")));
+  let failed = reply("SE", StatusReply::error(TestError("boho!")));
   let error = failed.downcast_ref::<StatusReply>().and_then(StatusReply::get_error).expect("an error");
   assert_replaced(error.downcast_ref::<ThrowableNotSerializableException>().expect("the replacement"), "boho!");
 }
@@ -147,7 +147,7 @@ fn addresses() {
 #[test]
 fn resolve_serializer_for_actor_initialization_exception() {
   let fixture = Fixture::new();
-  let message = Message::new(ActorInitializationException::new(String::from("test")));
+  let message = Message::new(ActorInitializationError::new(String::from("test")));
   let bound = fixture.serialization.find_serializer_for(&message).expect("a bound serializer");
   assert_eq!(bound.class_name(), NAME);
 }
@@ -156,7 +156,7 @@ fn resolve_serializer_for_actor_initialization_exception() {
 #[test]
 fn serialize_and_deserialize_actor_initialization_exception() {
   let mut fixture = Fixture::new();
-  let exception = ActorInitializationException::new(String::from("test"));
+  let exception = ActorInitializationError::new(String::from("test"));
   assert_eq!(round_trip(&fixture, "AIEX", exception.clone()).to_string(), exception.to_string());
 
   // Pekko puts the path of the actor in front of the text, and the actor into field 1.
@@ -171,7 +171,7 @@ fn serialize_and_deserialize_actor_initialization_exception() {
   writer.bytes::<3>(&cause.finish());
   let read = fixture.serialization.deserialize(&writer.finish(), MiscMessageSerializer::DEFAULT_ID, "AIEX");
   let read = read.expect("the form that Pekko writes");
-  let read = read.downcast_ref::<ActorInitializationException>().expect("the exception");
+  let read = read.downcast_ref::<ActorInitializationError>().expect("the exception");
   assert_eq!(read.to_string(), exception.to_string());
 }
 
@@ -190,7 +190,7 @@ fn serialize_and_deserialize_throwable_not_serializable_exception() {
 #[test]
 fn serialize_and_deserialize_status_failure_with_unknown_exception() {
   let fixture = Fixture::new();
-  let failure = round_trip(&fixture, "E", Status::failure(TestException("test")));
+  let failure = round_trip(&fixture, "E", Status::failure(TestError("test")));
   let cause = failure.cause().expect("a cause").downcast_ref::<ThrowableNotSerializableException>();
   assert_replaced(cause.expect("the replacement"), "test");
 }

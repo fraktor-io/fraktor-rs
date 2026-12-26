@@ -28,7 +28,7 @@ use fraktor_remote_kernel::kernel::{
   serialization::{MiscMessageSerializer, SerializedMessage, ThrowableNotSerializableException},
 };
 
-use crate::{assert_replaced, Fixture, TestException};
+use crate::{assert_replaced, Fixture, TestError};
 
 fn nested_option(depth: usize) -> SerializedMessage {
   let id = MiscMessageSerializer::DEFAULT_ID;
@@ -101,7 +101,7 @@ fn not_leak_depth_between_messages() {
 #[test]
 fn still_deserialize_ordinary_wrapped_messages() {
   let fixture = Fixture::new();
-  let read = fixture.round_trip(MiscMessageSerializer::NAME, &Message::new(Status::failure(TestException("boom"))));
+  let read = fixture.round_trip(MiscMessageSerializer::NAME, &Message::new(Status::failure(TestError("boom"))));
   let status = read.downcast_ref::<Status>().expect("a status");
   let cause = status.cause().expect("a failure").downcast_ref::<ThrowableNotSerializableException>();
   assert_replaced(cause.expect("the replacement"), "boom");

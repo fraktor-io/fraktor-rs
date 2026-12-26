@@ -19,11 +19,11 @@
 use core::any::{Any, TypeId};
 use core::fmt;
 
-use super::ConfigurationException;
+use super::ConfigurationError;
 use super::IllegalStateException;
 use super::InvalidActorNameException;
 use super::UnsupportedOperationException;
-use crate::kernel::actor::actor_system::RejectedExecutionException;
+use crate::kernel::actor::actor_system::RejectedExecutionError;
 use core::error;
 
 /// The ways starting an actor can be refused, as one error.
@@ -44,13 +44,13 @@ pub enum ActorCreationError {
   /// The parent or the system is terminating or terminated.
   IllegalState(IllegalStateException),
   /// The configuration failed verification.
-  Configuration(ConfigurationException),
+  Configuration(ConfigurationError),
   /// The system was created with a guardian of its own, which alone creates
   /// the top-level actors.
   UnsupportedOperation(UnsupportedOperationException),
   /// The dispatcher's executor rejected scheduling the new actor twice
   /// (`Dispatcher.scala:146-171`, `actor/dungeon/Dispatch.scala:130-134`).
-  RejectedExecution(RejectedExecutionException),
+  RejectedExecution(RejectedExecutionError),
 }
 
 impl ActorCreationError {
@@ -67,9 +67,9 @@ impl ActorCreationError {
     match self {
       | ActorCreationError::InvalidName(error) => error.is::<T>(),
       | ActorCreationError::IllegalState(error) => error.is::<T>(),
-      | ActorCreationError::Configuration(_) => TypeId::of::<T>() == TypeId::of::<ConfigurationException>(),
+      | ActorCreationError::Configuration(_) => TypeId::of::<T>() == TypeId::of::<ConfigurationError>(),
       | ActorCreationError::UnsupportedOperation(error) => error.is::<T>(),
-      | ActorCreationError::RejectedExecution(_) => TypeId::of::<T>() == TypeId::of::<RejectedExecutionException>(),
+      | ActorCreationError::RejectedExecution(_) => TypeId::of::<T>() == TypeId::of::<RejectedExecutionError>(),
     }
   }
 }
@@ -122,8 +122,8 @@ impl From<IllegalStateException> for ActorCreationError {
   }
 }
 
-impl From<ConfigurationException> for ActorCreationError {
-  fn from(error: ConfigurationException) -> Self {
+impl From<ConfigurationError> for ActorCreationError {
+  fn from(error: ConfigurationError) -> Self {
     ActorCreationError::Configuration(error)
   }
 }
@@ -134,8 +134,8 @@ impl From<UnsupportedOperationException> for ActorCreationError {
   }
 }
 
-impl From<RejectedExecutionException> for ActorCreationError {
-  fn from(error: RejectedExecutionException) -> Self {
+impl From<RejectedExecutionError> for ActorCreationError {
+  fn from(error: RejectedExecutionError) -> Self {
     ActorCreationError::RejectedExecution(error)
   }
 }

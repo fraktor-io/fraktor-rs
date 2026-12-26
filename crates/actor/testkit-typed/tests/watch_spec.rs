@@ -44,7 +44,7 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, ChildFailed, DeathPactException, Signal, SupervisorStrategy, Terminated},
 };
 use fraktor_testkit_typed::{
-  actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestException,
+  actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestError,
 };
 
 const SYSTEM_NAME: &str = "WatchSpec";
@@ -267,16 +267,16 @@ fn spawn_parent_watching_child(
 }
 
 fn child_failure_kit() -> ActorTestKit {
-  let descriptions = FailureDescriptions::empty().with::<Arc<TestException>>();
+  let descriptions = FailureDescriptions::empty().with::<Arc<TestError>>();
   ActorTestKit::with_setup(SYSTEM_NAME, ActorSystemSetup::empty().with_setup(descriptions))
 }
 
-fn assert_child_failed_boom(observation: ChildFailureObservation, expected: &Arc<TestException>) {
+fn assert_child_failed_boom(observation: ChildFailureObservation, expected: &Arc<TestError>) {
   match observation {
     | ChildFailureObservation::ChildHasFailed(failed) => {
       let cause = failed.cause();
       assert_eq!(cause.message(), Some("boom"));
-      assert_eq!(cause.with_ref::<Arc<TestException>, _>(|actual| Arc::ptr_eq(actual, expected)).unwrap(), Some(true));
+      assert_eq!(cause.with_ref::<Arc<TestError>, _>(|actual| Arc::ptr_eq(actual, expected)).unwrap(), Some(true));
     },
     | ChildFailureObservation::HasTerminated(terminated) => {
       panic!("expected ChildFailed, got plain Terminated({terminated:?})")
@@ -289,11 +289,11 @@ fn assert_child_failed_boom(observation: ChildFailureObservation, expected: &Arc
 fn notify_a_parent_of_child_termination_because_of_failure() {
   let kit = child_failure_kit();
   let probe = kit.create_test_probe::<ChildFailureObservation>();
-  let expected = Arc::new(TestException::new("boom"));
+  let expected = Arc::new(TestError::new("boom"));
   let thrown = Arc::clone(&expected);
   let child = Behaviors::receive::<String, _>(move |_, _| panic_any(Arc::clone(&thrown)));
   let parent = spawn_parent_watching_child(&kit, "supervised-child-parent", child, probe.actor_ref().clone());
-  LoggingTestKit::error_cause::<Arc<TestException>>().expect(kit.system(), || parent.tell(String::from("boom")));
+  LoggingTestKit::error_cause::<Arc<TestError>>().expect(kit.system(), || parent.tell(String::from("boom")));
   assert_child_failed_boom(probe.receive_message(), &expected);
 }
 
@@ -302,14 +302,14 @@ fn notify_a_parent_of_child_termination_because_of_failure() {
 fn notify_a_parent_of_child_termination_because_of_failure_with_a_supervisor() {
   let kit = child_failure_kit();
   let probe = kit.create_test_probe::<ChildFailureObservation>();
-  let expected = Arc::new(TestException::new("boom"));
+  let expected = Arc::new(TestError::new("boom"));
   let thrown = Arc::clone(&expected);
   let child = Behaviors::supervise(Behaviors::receive::<String, _>(move |_, _| {
     panic_any(Arc::clone(&thrown));
   }))
   .on_failure_any(SupervisorStrategy::stop());
   let parent = spawn_parent_watching_child(&kit, "parent", child, probe.actor_ref().clone());
-  LoggingTestKit::error_cause::<Arc<TestException>>().expect(kit.system(), || parent.tell(String::from("boom")));
+  LoggingTestKit::error_cause::<Arc<TestError>>().expect(kit.system(), || parent.tell(String::from("boom")));
   assert_child_failed_boom(probe.receive_message(), &expected);
 }
 
@@ -323,7 +323,7 @@ fn fail_the_actor_itself_with_death_pact_if_it_does_not_accept_terminated() {
     Behaviors::setup::<String, _>(move |context| {
       let middle_management = context.spawn(
         Behaviors::setup::<String, _>(|context| {
-          let joe = context.spawn(Behaviors::receive::<String, _>(|_, _| panic_any(TestException::new("boom"))), "joe");
+          let joe = context.spawn(Behaviors::receive::<String, _>(|_, _| panic_any(TestError::new("boom"))), "joe");
           context.watch(&joe);
           Behaviors::receive(move |_, message: String| {
             joe.tell(message);
@@ -350,7 +350,7 @@ fn fail_the_actor_itself_with_death_pact_if_it_does_not_accept_terminated() {
     }),
     "grosso-bosso",
   );
-  LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || {
+  LoggingTestKit::error_cause::<TestError>().expect(kit.system(), || {
     LoggingTestKit::error_cause::<DeathPactException>()
       .expect(kit.system(), || grosso_bosso.tell(String::from("boom")));
   });

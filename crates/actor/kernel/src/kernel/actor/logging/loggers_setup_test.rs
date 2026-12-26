@@ -228,7 +228,7 @@ fn try_with_setup_returns_error_when_loggers_dispatcher_is_missing() {
 
   assert!(failure.to_string().contains("Could not start logger due to"), "unexpected failure message: {failure}");
   let cause = error::Error::source(&failure)
-    .expect("ConfigurationException must preserve the inner verify_configuration error as source");
+    .expect("ConfigurationError must preserve the inner verify_configuration error as source");
   assert!(
     cause.to_string().contains("Dispatcher [missing-logger-dispatcher] not configured"),
     "unexpected source cause: {cause}",

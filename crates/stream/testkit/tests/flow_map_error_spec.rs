@@ -42,11 +42,11 @@ macro_rules! test_error {
   };
 }
 
-test_error!(TestException);
+test_error!(TestError);
 test_error!(IndexOutOfBoundsException);
 
 fn throw_at(at: i32) -> Arc<dyn FlowStage<Mat = NotUsed>> {
-  Arc::new(MapStage::try_new(move |a: i32| if a == at { Err(TestException("ex")) } else { Ok(a) }))
+  Arc::new(MapStage::try_new(move |a: i32| if a == at { Err(TestError("ex")) } else { Ok(a) }))
 }
 
 fn boom() -> StreamError {
@@ -80,7 +80,7 @@ fn pass_through_the_original_exception_if_partial_function_does_not_handle_it() 
   let mut probe =
     LinearStreamProbe::<i32, i32>::from_elements((1..=3).collect(), vec![throw_at(2), Arc::new(map_error)]);
   probe.request_next(1).request(1);
-  assert!(probe.expect_error().downcast_ref::<TestException>().is_some());
+  assert!(probe.expect_error().downcast_ref::<TestError>().is_some());
 }
 
 #[test]

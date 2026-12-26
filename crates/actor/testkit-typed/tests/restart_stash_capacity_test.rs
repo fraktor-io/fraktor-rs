@@ -25,7 +25,7 @@ use fraktor_actor_typed::{
   actor_system::RestartStashCapacity,
   behavior::{BackoffSupervisorStrategy, Behaviors, SupervisorStrategy},
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestException};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestError};
 
 const BACKOFF: Duration = Duration::from_millis(100);
 
@@ -39,12 +39,12 @@ fn handled(setup: ActorSystemSetup, strategy: BackoffSupervisorStrategy, sent: u
   let actor = kit.spawn(
     Behaviors::try_receive_message(move |message: usize| {
       if message == 0 {
-        return Err(ActorError::from(TestException::new("fail")));
+        return Err(ActorError::from(TestError::new("fail")));
       }
       seen_ref.tell(message);
       Ok(Behaviors::same())
     })
-    .on_failure::<TestException>(SupervisorStrategy::from(strategy)),
+    .on_failure::<TestError>(SupervisorStrategy::from(strategy)),
   );
   for message in 0..=sent {
     actor.tell(message);

@@ -53,7 +53,7 @@ use fraktor_actor_typed::{
   timer::TimerScheduler,
 };
 use fraktor_testkit_typed::{
-  actor_test_kit::ActorTestKit, behavior_test_kit::stubbed::StubbedActorContext, ManualTime, TestException,
+  actor_test_kit::ActorTestKit, behavior_test_kit::stubbed::StubbedActorContext, ManualTime, TestError,
 };
 
 const BACKOFF: Duration = Duration::from_millis(100);
@@ -88,12 +88,12 @@ fn logging(log: &Log, strategy: BackoffSupervisorStrategy, timeout: Option<Durat
         drop(ctx.schedule_once(AHEAD, &own, word));
       }
       if message == "fail" {
-        return Err(ActorError::from(TestException::new("fail")));
+        return Err(ActorError::from(TestError::new("fail")));
       }
       Ok(Behaviors::same())
     })
   })
-  .on_failure::<TestException>(strategy)
+  .on_failure::<TestError>(strategy)
 }
 
 struct Run {
@@ -356,7 +356,7 @@ fn post_stop_and_pre_restart_are_stashed_while_restart_is_in_progress() {
     Behaviors::try_receive_with_signal(
       |_ctx, message: &'static str| {
         if message == "fail" {
-          return Err(ActorError::from(TestException::new("boom")));
+          return Err(ActorError::from(TestError::new("boom")));
         }
         Ok(Behaviors::same())
       },
@@ -373,7 +373,7 @@ fn post_stop_and_pre_restart_are_stashed_while_restart_is_in_progress() {
     )
   });
   let mut ctx = SignalCaptureContext::new("stashed-signals-restart");
-  let behavior = Behaviors::supervise(inner).on_failure::<TestException>(backoff()).start(&mut ctx).expect("start");
+  let behavior = Behaviors::supervise(inner).on_failure::<TestError>(backoff()).start(&mut ctx).expect("start");
 
   let next =
     behavior.interpret_message(&mut ctx, "fail").expect("backoff restart should stash and schedule").into_behavior();
@@ -406,12 +406,12 @@ fn post_stop_and_pre_restart_are_stashed_while_restart_is_in_progress() {
 fn unexpected_scheduled_restart_when_not_restarting_fails_with_illegal_state() {
   let inner = Behaviors::try_receive_message(|message: &'static str| {
     if message == "fail" {
-      return Err(ActorError::from(TestException::new("boom")));
+      return Err(ActorError::from(TestError::new("boom")));
     }
     Ok(Behaviors::same())
   });
   let mut ctx = SignalCaptureContext::new("unexpected-scheduled-restart");
-  let behavior = Behaviors::supervise(inner).on_failure::<TestException>(backoff()).start(&mut ctx).expect("start");
+  let behavior = Behaviors::supervise(inner).on_failure::<TestError>(backoff()).start(&mut ctx).expect("start");
 
   let next =
     behavior.interpret_message(&mut ctx, "fail").expect("backoff restart should stash and schedule").into_behavior();

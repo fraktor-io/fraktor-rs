@@ -37,15 +37,15 @@ use fraktor_testkit::test_kit::TestProbe;
 const ASK_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Debug)]
-struct TestException(&'static str);
+struct TestError(&'static str);
 
-impl fmt::Display for TestException {
+impl fmt::Display for TestError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(self.0)
   }
 }
 
-impl Error for TestException {}
+impl Error for TestError {}
 
 // successReplyThrowsExceptionWhenGetErrorIsCalled
 #[test]
@@ -73,13 +73,13 @@ fn text_error_reply_returns_error_message_on_value_access() {
 // failedReplyThrowsOriginalExceptionWhenGetValueIsCalled
 #[test]
 fn typed_error_reply_returns_original_error_on_value_access() {
-  let reply = StatusReply::error(TestException("boho"));
+  let reply = StatusReply::error(TestError("boho"));
 
   assert!(reply.is_error());
   assert!(!reply.is_success());
   assert_eq!(reply.get_error().expect("error reply").to_string(), "boho");
   let error = reply.get_value().expect_err("value access must fail");
-  assert_eq!(error.downcast_ref::<TestException>().expect("original error").to_string(), "boho");
+  assert_eq!(error.downcast_ref::<TestError>().expect("original error").to_string(), "boho");
 }
 
 // askWithStatusSuccessReturnsValue
@@ -103,11 +103,11 @@ fn ask_with_status_returns_text_error_message() {
 // askWithStatusErrorReturnsOriginalException
 #[test]
 fn ask_with_status_returns_original_error() {
-  let error = ask_probe(StatusReply::error(TestException("boho"))).expect_err("typed reply must fail the ask");
+  let error = ask_probe(StatusReply::error(TestError("boho"))).expect_err("typed reply must fail the ask");
   let StatusAskError::Reply(error) = error else {
     panic!("expected a reply error, got {error:?}");
   };
-  assert_eq!(error.downcast_ref::<TestException>().expect("original error").to_string(), "boho");
+  assert_eq!(error.downcast_ref::<TestError>().expect("original error").to_string(), "boho");
 }
 
 fn ask_probe(reply: StatusReply) -> Result<Message, StatusAskError> {

@@ -480,20 +480,20 @@ fn actor_context_ask_must_unwrap_error_with_custom_exception_status_reply_messag
   struct Pong;
 
   #[derive(Debug, PartialEq, Eq)]
-  struct TestException(&'static str);
+  struct TestError(&'static str);
 
-  impl fmt::Display for TestException {
+  impl fmt::Display for TestError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
       formatter.write_str(self.0)
     }
   }
 
-  impl Error for TestException {}
+  impl Error for TestError {}
 
   #[derive(Clone, Debug)]
   enum ProbeMsg {
     Ping(Ping),
-    ErrorReport { is_test_exception: bool, message: String },
+    ErrorReport { is_test_error: bool, message: String },
   }
 
   let kit = ActorTestKit::new("ActorContextAskSpec");
@@ -514,7 +514,7 @@ fn actor_context_ask_must_unwrap_error_with_custom_exception_status_reply_messag
     let reply_probe = probe_ref.clone();
     Behaviors::receive_message(move |ex: Arc<dyn Error + Send + Sync>| {
       reply_probe.tell(ProbeMsg::ErrorReport {
-        is_test_exception: ex.downcast_ref::<TestException>().is_some(),
+        is_test_error: ex.downcast_ref::<TestError>().is_some(),
         message: ex.to_string(),
       });
       Behaviors::same()
@@ -525,10 +525,10 @@ fn actor_context_ask_must_unwrap_error_with_custom_exception_status_reply_messag
     | ProbeMsg::Ping(ping) => ping.reply_to,
     | other => panic!("expected Ping, got {other:?}"),
   };
-  reply_to.tell(StatusReply::error(TestException("boho")));
+  reply_to.tell(StatusReply::error(TestError("boho")));
   match probe.receive_message() {
-    | ProbeMsg::ErrorReport { is_test_exception, message } => {
-      assert!(is_test_exception, "expected TestException error type");
+    | ProbeMsg::ErrorReport { is_test_error, message } => {
+      assert!(is_test_error, "expected TestError error type");
       assert_eq!(message, "boho");
     },
     | other => panic!("expected ErrorReport, got {other:?}"),

@@ -64,15 +64,15 @@ use core::future;
 const ASK_TIMEOUT: Duration = Duration::from_secs(3);
 
 #[derive(Debug, PartialEq)]
-struct TestException(&'static str);
+struct TestError(&'static str);
 
-impl fmt::Display for TestException {
+impl fmt::Display for TestError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(self.0)
   }
 }
 
-impl Error for TestException {}
+impl Error for TestError {}
 
 // Stands in for the original's `new RuntimeException()`, whose message is `null`.
 #[derive(Debug)]
@@ -99,10 +99,10 @@ fn assert_text_error(reply: &StatusReply, message: &str) {
   assert!(error.downcast_ref::<ErrorMessage>().is_some(), "the error is an ErrorMessage");
 }
 
-fn assert_kept_test_exception(reply: &StatusReply) {
+fn assert_kept_test_error(reply: &StatusReply) {
   assert!(reply.is_error());
   // `reply.getError should ===(TestException("boo"))`
-  assert_eq!(reply.get_error().expect("failed reply").downcast_ref::<TestException>(), Some(&TestException("boo")));
+  assert_eq!(reply.get_error().expect("failed reply").downcast_ref::<TestError>(), Some(&TestError("boo")));
 }
 
 // pattern match success
@@ -145,12 +145,12 @@ fn text_error_reply_carries_a_concrete_error_message() {
 // pattern match error with exception
 #[test]
 fn typed_error_reply_carries_the_original_exception() {
-  let reply = StatusReply::error(TestException("boho!"));
+  let reply = StatusReply::error(TestError("boho!"));
 
   assert!(reply.is_error());
   assert!(!reply.is_success());
   let error = StatusReply::match_reply(Some(&reply)).expect("present reply").expect_err("failed reply");
-  assert_eq!(error.downcast_ref::<TestException>().expect("original error").to_string(), "boho!");
+  assert_eq!(error.downcast_ref::<TestError>().expect("original error").to_string(), "boho!");
 }
 
 // include exception type in toString for non text-error
@@ -165,8 +165,8 @@ fn typed_error_reply_carries_the_original_exception() {
 // its message, so the type name can come only from the reply.
 #[test]
 fn include_exception_type_in_to_string_for_non_text_error() {
-  let rendered = format!("{:?}", StatusReply::error(UnnamedTestException("boho!")));
-  assert!(rendered.contains("UnnamedTestException"), "rendered [{rendered}]");
+  let rendered = format!("{:?}", StatusReply::error(UnnamedTestError("boho!")));
+  assert!(rendered.contains("UnnamedTestError"), "rendered [{rendered}]");
   assert!(rendered.contains("boho!"), "rendered [{rendered}]");
 
   // A text error is rendered as its text, as Pekko's `Error(<message>)`.
@@ -175,21 +175,21 @@ fn include_exception_type_in_to_string_for_non_text_error() {
 }
 
 // An error whose `Debug` and `Display` print only the message, not the type.
-struct UnnamedTestException(&'static str);
+struct UnnamedTestError(&'static str);
 
-impl fmt::Debug for UnnamedTestException {
+impl fmt::Debug for UnnamedTestError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(self.0)
   }
 }
 
-impl fmt::Display for UnnamedTestException {
+impl fmt::Display for UnnamedTestError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(self.0)
   }
 }
 
-impl Error for UnnamedTestException {}
+impl Error for UnnamedTestError {}
 
 // flatten a Future[StatusReply]
 #[test]
@@ -207,11 +207,11 @@ fn flatten_status_future_unwraps_value_ack_and_both_error_kinds() {
   assert_eq!(text_error.downcast_ref::<ErrorMessage>().expect("text error").to_string(), "boo");
 
   let typed_error =
-    poll_ready(StatusReply::flatten_status_future(future::ready(Ok(StatusReply::error(TestException("boo"))))))
+    poll_ready(StatusReply::flatten_status_future(future::ready(Ok(StatusReply::error(TestError("boo"))))))
       .expect_err("flattened typed error");
-  assert_eq!(typed_error.downcast_ref::<TestException>().expect("original error").to_string(), "boo");
+  assert_eq!(typed_error.downcast_ref::<TestError>().expect("original error").to_string(), "boo");
 
-  let delivery_error: Arc<dyn Error + Send + Sync> = Arc::new(TestException("delivery failed"));
+  let delivery_error: Arc<dyn Error + Send + Sync> = Arc::new(TestError("delivery failed"));
   let error = poll_ready(StatusReply::flatten_status_future(future::ready(Err(Arc::clone(&delivery_error)))))
     .expect_err("the future failed before returning a reply");
   assert!(Arc::ptr_eq(&error, &delivery_error));
@@ -239,38 +239,38 @@ fn ask_with_status_unwraps_text_error() {
 // askWithStatus unwrap Error with exception
 #[test]
 fn ask_with_status_unwraps_original_exception() {
-  let error = ask_probe(StatusReply::error(TestException("boho"))).expect_err("typed reply must fail the ask");
+  let error = ask_probe(StatusReply::error(TestError("boho"))).expect_err("typed reply must fail the ask");
   let StatusAskError::Reply(error) = error else {
     panic!("expected a reply error, got {error:?}");
   };
-  assert_eq!(error.downcast_ref::<TestException>().expect("original error").to_string(), "boho");
+  assert_eq!(error.downcast_ref::<TestError>().expect("original error").to_string(), "boho");
 }
 
 // create from Try success
 #[test]
 fn create_from_try_success() {
-  let reply = StatusReply::from_result(Ok::<_, TestException>("woho"));
+  let reply = StatusReply::from_result(Ok::<_, TestError>("woho"));
   assert_success_woho(&reply);
 }
 
 // create from Try failure with message
 #[test]
 fn create_from_try_failure_with_message() {
-  let reply = StatusReply::from_result(Err::<&'static str, _>(TestException("boo")));
+  let reply = StatusReply::from_result(Err::<&'static str, _>(TestError("boo")));
   assert_text_error(&reply, "boo");
 }
 
 // create from Try failure keeping exception
 #[test]
 fn create_from_try_failure_keeping_exception() {
-  let reply = StatusReply::from_result_keep_error(Err::<&'static str, _>(TestException("boo")));
-  assert_kept_test_exception(&reply);
+  let reply = StatusReply::from_result_keep_error(Err::<&'static str, _>(TestError("boo")));
+  assert_kept_test_error(&reply);
 }
 
 // create from Try success via fromTryKeepException
 #[test]
 fn create_from_try_success_via_from_try_keep_exception() {
-  let reply = StatusReply::from_result_keep_error(Ok::<_, TestException>("woho"));
+  let reply = StatusReply::from_result_keep_error(Ok::<_, TestError>("woho"));
   assert_success_woho(&reply);
 }
 
@@ -285,7 +285,7 @@ fn create_from_try_failure_with_null_message() {
 // create from Callable success
 #[test]
 fn create_from_callable_success() {
-  let callable = || -> Result<&'static str, TestException> { Ok("woho") };
+  let callable = || -> Result<&'static str, TestError> { Ok("woho") };
   let reply = StatusReply::from_result(callable());
   assert_success_woho(&reply);
 }
@@ -293,7 +293,7 @@ fn create_from_callable_success() {
 // create from Callable failure with message
 #[test]
 fn create_from_callable_failure_with_message() {
-  let callable = || -> Result<&'static str, TestException> { Err(TestException("boo")) };
+  let callable = || -> Result<&'static str, TestError> { Err(TestError("boo")) };
   let reply = StatusReply::from_result(callable());
   assert_text_error(&reply, "boo");
 }
@@ -301,7 +301,7 @@ fn create_from_callable_failure_with_message() {
 // create from CallableKeepException success
 #[test]
 fn create_from_callable_keep_exception_success() {
-  let callable = || -> Result<&'static str, TestException> { Ok("woho") };
+  let callable = || -> Result<&'static str, TestError> { Ok("woho") };
   let reply = StatusReply::from_result_keep_error(callable());
   assert_success_woho(&reply);
 }
@@ -309,9 +309,9 @@ fn create_from_callable_keep_exception_success() {
 // create from CallableKeepException failure keeping exception
 #[test]
 fn create_from_callable_keep_exception_failure_keeping_exception() {
-  let callable = || -> Result<&'static str, TestException> { Err(TestException("boo")) };
+  let callable = || -> Result<&'static str, TestError> { Err(TestError("boo")) };
   let reply = StatusReply::from_result_keep_error(callable());
-  assert_kept_test_exception(&reply);
+  assert_kept_test_error(&reply);
 }
 
 // create from Callable failure with null message

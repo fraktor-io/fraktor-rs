@@ -168,15 +168,15 @@ impl Publisher<i32> for CountingPublisher {
 }
 
 #[derive(Debug)]
-struct TestException;
+struct TestError;
 
-impl fmt::Display for TestException {
+impl fmt::Display for TestError {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.write_str("Boom!")
   }
 }
 
-impl error::Error for TestException {}
+impl error::Error for TestError {}
 
 fn setup(name: &str) -> (ActorSystem, StreamMaterializer) {
   let (system, supervisor) = TestSystem::start(name);
@@ -253,7 +253,7 @@ fn delivers_elements_while_a_synchronous_upstream_keeps_emitting() {
 #[test]
 fn subscribes_downstream_before_an_immediate_upstream_failure() {
   let (mut system, mat) = setup("SourceViaStageBridge-2");
-  let signals = run(&mut system, Source::failed(StreamError::from_error(TestException)).log("bridge"), &mat, 1);
+  let signals = run(&mut system, Source::failed(StreamError::from_error(TestError)).log("bridge"), &mat, 1);
   assert_eq!(*signals.lock().expect("signals"), vec![Signal::Subscribe, Signal::Error("Boom!".into())]);
 }
 
@@ -330,7 +330,7 @@ fn delays_upstream_cancellation_until_the_timer_fires() {
 #[test]
 fn releases_subscribers_on_completion_and_failure() {
   let (mut system, mat) = setup("BridgeRelease");
-  for source in [Source::single(1), Source::failed(StreamError::from_error(TestException))] {
+  for source in [Source::single(1), Source::failed(StreamError::from_error(TestError))] {
     let (recorder, _) = Recorder::new(i64::MAX);
     let weak = Arc::downgrade(&recorder);
     source.log("bridge").run_with(&Sink::from_subscriber(recorder), &mat).expect("materialized");
@@ -399,7 +399,7 @@ fn resumes_after_a_panicking_display_in_fallible_extract() {
     }
   }
   let (mut system, mat) = setup("BridgeDisplay");
-  let stage = LogStage::try_with_extract("bridge", |v: &i32| Ok::<_, TestException>(Value(*v)));
+  let stage = LogStage::try_with_extract("bridge", |v: &i32| Ok::<_, TestError>(Value(*v)));
   let source = Source::from_vec(vec![1, 2])
     .via_stage(stage)
     .with_attributes(Attributes::supervision_strategy(SupervisionDecider::resuming()));
@@ -615,7 +615,7 @@ impl FlowStage for FailsInPreStart {
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, NotUsed), StreamError> {
     let (mut logic, mat) = LogStage::<i32>::new("late").create_logic_and_materialized_value(in_conn, out_conn, cx)?;
-    logic.set_pre_start(|_| Err(StreamError::from_error(TestException)));
+    logic.set_pre_start(|_| Err(StreamError::from_error(TestError)));
     Ok((logic, mat))
   }
 }

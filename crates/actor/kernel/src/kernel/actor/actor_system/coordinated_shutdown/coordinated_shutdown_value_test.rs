@@ -846,7 +846,7 @@ fn first_extension_access_after_termination_cleans_up_system_hook_immediately() 
   assert_eq!(hooks.count(), 0);
 
   let co = system.register_extension(&CoordinatedShutdownId).expect("extension created after termination");
-  assert_eq!(hooks.count(), 0, "system hook must be removed via RejectedExecutionException fallback");
+  assert_eq!(hooks.count(), 0, "system hook must be removed via RejectedExecutionError fallback");
   assert!(co.shutdown_reason().is_none());
 }
 

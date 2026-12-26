@@ -401,7 +401,7 @@ fn a_failed_guardian_install_closes_the_already_started_scheduler_thread() {
 /// `Dispatchers.scala:136, 149-189` and `ActorSystem.scala:1029`: both
 /// `internal-dispatcher` and `default-dispatcher` are looked up during system
 /// construction; a broken alias fails `try_with_setup` with
-/// `ConfigurationException` and panics in `with_setup`.
+/// `ConfigurationError` and panics in `with_setup`.
 #[test]
 fn try_with_setup_fails_when_internal_or_default_dispatcher_alias_is_unknown() {
   for id in [INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID] {

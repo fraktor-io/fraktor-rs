@@ -170,7 +170,7 @@ fn be_invoked_once_on_downstream_cancellation_with_no_more_elements_needed() {
 fn be_invoked_once_on_downstream_cancellation_on_failure() {
   let calls: Calls = Arc::new(Mutex::new(Vec::new()));
   let (sink, outcome) = ignore_sink::<i32>();
-  let boom = MapStage::try_new(|x: i32| if x == 5 { Err(TestException("Boom!")) } else { Ok(x) });
+  let boom = MapStage::try_new(|x: i32| if x == 5 { Err(TestError("Boom!")) } else { Ok(x) });
   let _probe = LinearStreamProbe::<i32, i32>::scripted_to_sink(
     (1..=10).map(Ok).collect(),
     vec![do_on_cancel(&calls), Arc::new(boom)],
@@ -183,4 +183,4 @@ fn be_invoked_once_on_downstream_cancellation_on_failure() {
   assert!(!calls[0].1, "failure cancellation is not normal");
 }
 
-test_error!(TestException);
+test_error!(TestError);

@@ -37,7 +37,7 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, SupervisorStrategy},
   context::ActorContext,
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestException};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestError};
 
 const BACKOFF: Duration = Duration::from_millis(100);
 
@@ -69,9 +69,9 @@ impl Run {
       if starts.fetch_add(1, Ordering::SeqCst) > 0 {
         return restarted.clone();
       }
-      Behaviors::try_receive_message(|_: Fail| Err(ActorError::from(TestException::new("fail"))))
+      Behaviors::try_receive_message(|_: Fail| Err(ActorError::from(TestError::new("fail"))))
     });
-    let actor = self.kit.spawn(Behaviors::supervise(behavior).on_failure::<TestException>(strategy));
+    let actor = self.kit.spawn(Behaviors::supervise(behavior).on_failure::<TestError>(strategy));
     actor.tell(Fail);
     self.time.time_passes(Duration::ZERO);
     actor

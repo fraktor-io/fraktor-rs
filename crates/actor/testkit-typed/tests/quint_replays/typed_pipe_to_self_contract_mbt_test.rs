@@ -47,7 +47,7 @@ use fraktor_actor_typed::{
   props::Props,
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestException, TestKitSettings};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestError, TestKitSettings};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result as QuintResult, State, Step,
@@ -90,10 +90,10 @@ enum Outcome {
 }
 
 impl Outcome {
-  fn result(self) -> Result<&'static str, TestException> {
+  fn result(self) -> Result<&'static str, TestError> {
     match self {
       | Self::Ok => Ok("ok"),
-      | Self::Ko => Err(TestException::new("ko")),
+      | Self::Ko => Err(TestError::new("ko")),
       | Self::MapFails => Ok("map-fails"),
     }
   }
@@ -136,7 +136,7 @@ impl PendingSource {
 struct PendingFuture(PendingSource);
 
 impl Future for PendingFuture {
-  type Output = Result<&'static str, TestException>;
+  type Output = Result<&'static str, TestError>;
 
   fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Self::Output> {
     let mut slot = self.0 .0.lock().expect("source lock");
@@ -191,7 +191,7 @@ impl Shared {
 
 fn map_result(
   shared: Arc<Shared>,
-) -> impl FnOnce(Result<&'static str, PipedFailure<TestException>>) -> Cmd + Send + 'static {
+) -> impl FnOnce(Result<&'static str, PipedFailure<TestError>>) -> Cmd + Send + 'static {
   let expected_prefix = format!("{SYSTEM}-{PINNED_DISPATCHER}-");
   move |result| {
     let current = thread::current().name().unwrap_or_default().to_owned();
@@ -203,7 +203,7 @@ fn map_result(
       }
     }
     match result {
-      | Ok("map-fails") => panic_any(TestException::new("map fails")),
+      | Ok("map-fails") => panic_any(TestError::new("map fails")),
       | Ok(label) => Cmd::Mapped(label),
       | Err(_) => Cmd::Mapped("ko"),
     }
@@ -257,7 +257,7 @@ fn actor_behavior(shared: Arc<Shared>) -> Behavior<Cmd> {
       },
     )
   })
-  .on_failure::<TestException>(SupervisorStrategy::restart())
+  .on_failure::<TestError>(SupervisorStrategy::restart())
 }
 
 fn wait_until(mut cond: impl FnMut() -> bool, what: &str) {

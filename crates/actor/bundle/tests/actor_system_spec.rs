@@ -159,7 +159,7 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::{
-  ActorSystem, InvalidActorSystemNameException, RejectedExecutionException,
+  ActorSystem, InvalidActorSystemNameException, RejectedExecutionError,
 };
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::error::UnsupportedOperationException;
@@ -423,7 +423,7 @@ fn rejects_termination_callback_when_already_terminated() {
 
   let ran = Arc::new(AtomicBool::new(false));
   let flag = Arc::clone(&ran);
-  let result: Result<(), RejectedExecutionException> = system.register_on_termination(move || {
+  let result: Result<(), RejectedExecutionError> = system.register_on_termination(move || {
     flag.store(true, Ordering::SeqCst);
   });
 

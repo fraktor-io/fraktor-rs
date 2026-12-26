@@ -25,7 +25,7 @@ use fraktor_actor_typed::actor_ref::ActorRef;
 use fraktor_actor_typed::adapter::typed::TypedActorContextOps;
 use fraktor_actor_typed::behavior::{Behavior, Behaviors};
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
-use fraktor_testkit_typed::TestException;
+use fraktor_testkit_typed::TestError;
 
 /// `Protocol` (`TypedSupervisingClassicSpec.scala:29-30`).
 enum Protocol {
@@ -67,7 +67,7 @@ impl Actor for ClassicActor {
 
   fn receive(&mut self, _context: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.downcast_ref::<&'static str>() == Some(&"throw") {
-      return Err(ActorError::from(TestException::new("oh dear")));
+      return Err(ActorError::from(TestError::new("oh dear")));
     }
     Ok(())
   }

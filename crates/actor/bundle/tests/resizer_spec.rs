@@ -490,7 +490,7 @@ impl Resizer for ThrowingResizer {
 
 // The original's `preSuperStart` asks the resizer inside the `try` of
 // `ActorRefProvider.scala:745-762`, so a resizer that throws refuses the
-// router as `ConfigurationException`.
+// router as `ConfigurationError`.
 #[test]
 fn a_pool_whose_resizer_throws_in_the_initial_resize_is_refused() {
   let mut system = system();
@@ -622,7 +622,7 @@ impl Actor for ThrowingAfterHoldParent {
       .actor_of(Props::new(|| TestActor).with_router(pool), "router")
       .expect_err("throwing while draining held messages refuses the pool");
     let ActorCreationError::Configuration(error) = error else {
-      panic!("expected ConfigurationException, got {error:?}");
+      panic!("expected ConfigurationError, got {error:?}");
     };
     let cause = error.with_cause_ref::<&'static str, _>(|message| *message).expect("cause is readable");
     assert_eq!(cause, Some("is_time_for_resize failed while draining held messages"));

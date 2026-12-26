@@ -30,7 +30,7 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
   context::ActorContext,
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestException};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestError};
 
 /// Spawns and watches `child`, sends it one message, and reports how it ended.
 fn parent(child: Behavior<()>, seen: ActorRef<&'static str>) -> Behavior<()> {
@@ -51,7 +51,7 @@ fn parent(child: Behavior<()>, seen: ActorRef<&'static str>) -> Behavior<()> {
 }
 
 fn failure() -> ActorError {
-  ActorError::from(TestException::new("fails"))
+  ActorError::from(TestError::new("fails"))
 }
 
 fn ending_of(name: &str, child: Behavior<()>) -> &'static str {
@@ -66,7 +66,7 @@ fn ending_of(name: &str, child: Behavior<()>) -> &'static str {
 #[test]
 fn a_child_that_its_supervisor_stops_after_a_failed_start_has_terminated() {
   let failing = Behaviors::try_setup(|_ctx| Err(failure()));
-  let child = failing.on_failure::<TestException>(SupervisorStrategy::stop());
+  let child = failing.on_failure::<TestError>(SupervisorStrategy::stop());
   assert_eq!(ending_of("start-failure-stop", child), "terminated");
 }
 
@@ -79,6 +79,6 @@ fn a_child_that_fails_to_start_past_its_supervisor_has_failed() {
 #[test]
 fn a_running_child_that_its_supervisor_stops_has_failed() {
   let failing = Behaviors::try_receive(|_ctx, _message: ()| Err(failure()));
-  let child = failing.on_failure::<TestException>(SupervisorStrategy::stop());
+  let child = failing.on_failure::<TestError>(SupervisorStrategy::stop());
   assert_eq!(ending_of("running-failure-stop", child), "child-failed");
 }
