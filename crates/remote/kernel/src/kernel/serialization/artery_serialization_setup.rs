@@ -47,14 +47,18 @@ use super::{
     ClassManifestCompressionAdvertisementAck, Flush, FlushAck, Quarantined, SystemMessageDeliveryAck,
     SystemMessageDeliveryEnvelope, SystemMessageDeliveryNack,
   },
+  protobuf::{ProtobufSerializer, ProtobufTypeRegistry},
   ArteryMessageSerializer, CompressionLimits, MessageContainerSerializer, MiscMessageSerializer,
   SystemMessageSerializer, ThrowableNotSerializableException,
 };
 use crate::kernel::control::{HandshakeReq, HandshakeRsp, UniqueAddress};
 
 /// Builds a [`SerializationSetup`] that installs the serializers of remoting: the one of the Artery
-/// control messages, and those of system messages, selections, and the small messages of the actor
-/// module.
+/// control messages, and those of system messages, selections, the small messages of the actor
+/// module, and Protobuf messages.
+///
+/// The types of the Protobuf messages come from the [`ProtobufTypeRegistry`] in the setup of the actor
+/// system.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ArterySerializationSetup;
 
@@ -91,6 +95,9 @@ impl ArterySerializationSetup {
       let container_id = id(cx, MessageContainerSerializer::NAME, MessageContainerSerializer::DEFAULT_ID);
       let misc_id = id(cx, MiscMessageSerializer::NAME, MiscMessageSerializer::DEFAULT_ID);
       let system_id = id(cx, SystemMessageSerializer::NAME, SystemMessageSerializer::DEFAULT_ID);
+      let protobuf_id = id(cx, ProtobufSerializer::NAME, ProtobufSerializer::DEFAULT_ID);
+      let registry = cx.system().setup().get::<ProtobufTypeRegistry>().cloned().unwrap_or_default();
+      let protobuf_types = registry.register_in(cx.types());
       let caches = cx
         .system()
         .register_extension(&ActorRefResolveCachesId::new(default_address.clone()))
@@ -102,6 +109,7 @@ impl ArterySerializationSetup {
       }
       let containers = MessageContainerSerializer::new(system.clone(), container_id);
       let misc = MiscMessageSerializer::new(system.clone(), misc_id, default_address.clone());
+      let protobuf = ProtobufSerializer::new(system.clone(), protobuf_id, registry);
       let system_messages = SystemMessageSerializer::new(system, system_id, default_address.clone());
       vec![
         SerializerDetails::new(
@@ -120,6 +128,7 @@ impl ArterySerializationSetup {
           Self::shared(system_messages.with_resolve_caches(caches)),
           Self::register_system_types(cx),
         ),
+        SerializerDetails::new("proto", Self::shared(protobuf), protobuf_types),
       ]
     })
   }
