@@ -172,12 +172,12 @@ fn handles_in_receive(retains: bool) -> usize {
   answers[0]
 }
 
-/// The cell keeps one clone for a failure and one as the current message
-/// (`ActorCell::receive`, `ActorContext::run_behavior`).
+/// The current message of the context is the one clone. `stash` puts it aside,
+/// and a failure leaves it for `pre_restart` (`ActorCell::receive`).
 #[test]
-fn a_delivery_clones_a_message_twice_unless_the_actor_keeps_none() {
+fn a_delivery_clones_a_message_once_unless_the_actor_keeps_none() {
   let (retained, taken) = (handles_in_receive(true), handles_in_receive(false));
   report("classic: clones of a message in its delivery", &(retained - 1));
   report("classic: clones of a message in its delivery, if the actor keeps none", &(taken - 1));
-  assert_eq!((retained, taken), (3, 1));
+  assert_eq!((retained, taken), (2, 1));
 }

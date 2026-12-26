@@ -100,9 +100,10 @@ impl<'a> ActorContext<'a> {
     Self::with_current_message(self_ref, sender, shared, stack, local, None)
   }
 
-  /// Creates a context with an already-active current message, used for
-  /// `pre_restart` and `post_stop_with_context` so `stash()` can put aside the
-  /// message whose handling failed (`ActorCell.scala:578`, `Stash.scala:181-189`).
+  /// Creates a context with an already-active current message, which `stash()`
+  /// puts aside: the message that a delivery handles, and in `pre_restart` and
+  /// `post_stop_with_context` the one whose handling failed
+  /// (`ActorCell.scala:572,578`, `Stash.scala:181-189`).
   pub(crate) fn with_current_message(
     self_ref: &'a ActorRef,
     sender: ActorRef,
@@ -115,10 +116,10 @@ impl<'a> ActorContext<'a> {
   }
 
   /// Ends the context and gives back the sender it was lent, as the message
-  /// carried it, together with any
-  /// [`DeathPactException`] recorded by [`unhandled`](Self::unhandled).
-  pub(crate) fn into_outcome_parts(self) -> (ActorRef, Option<DeathPactException>) {
-    (self.sender, self.death_pact)
+  /// carried it, together with any [`DeathPactException`] recorded by
+  /// [`unhandled`](Self::unhandled) and the current message it was lent.
+  pub(crate) fn into_outcome_parts(self) -> (ActorRef, Option<DeathPactException>, Option<(Message, u64)>) {
+    (self.sender, self.death_pact, self.current_message)
   }
 
   /// Returns a handle to the actor that is handling the message.
@@ -345,20 +346,10 @@ impl<'a> ActorContext<'a> {
   /// the same stack through this context, and the stack it leaves behind is the
   /// one Pekko holds after the same calls.
   ///
-  /// `current` is what `stash` puts aside when that is not `message` itself.
-  pub(crate) fn run_behavior(
-    &mut self,
-    initial: &mut dyn Actor,
-    message: Message,
-    current: Option<Message>,
-    delivery: u64,
-  ) -> Result<(), ActorError> {
-    if initial.retains_message_during_receive() {
-      let current = current.unwrap_or_else(|| message.clone());
-      self.current_message = Some((current, delivery));
-    }
+  /// The current message stays in the context, whose owner takes it back for
+  /// the record of a failure.
+  pub(crate) fn run_behavior(&mut self, initial: &mut dyn Actor, message: Message) -> Result<(), ActorError> {
     if let Err(error) = initial.enter_delivery(self, &message, DeliveryToken::new()) {
-      self.current_message = None;
       self.delivery_mdc = None;
       return Err(error);
     }
@@ -374,7 +365,6 @@ impl<'a> ActorContext<'a> {
       | Running::Receive => initial.receive(self, message),
     };
     drop(restore);
-    self.current_message = None;
     self.delivery_mdc = None;
     result
   }

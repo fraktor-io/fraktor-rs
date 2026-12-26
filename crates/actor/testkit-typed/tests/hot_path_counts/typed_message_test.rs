@@ -65,7 +65,7 @@ fn a_typed_message_takes_no_handle_of_the_dead_letters() {
 }
 
 /// `ActorAdapter` keeps no message for `pre_restart` or a stash, so its cell makes
-/// none of the two clones a classic actor pays for.
+/// not the clone that a classic actor pays for.
 #[test]
 fn a_typed_delivery_clones_no_message() {
   let (seen, receiver) = mpsc::channel();

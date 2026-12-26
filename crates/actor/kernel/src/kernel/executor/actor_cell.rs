@@ -257,6 +257,10 @@ pub(crate) struct ActorCell {
   /// Per-actor mutable state lent to `ActorContext` (DeathWatch, stash,
   /// capacities, and deferred stop-and-reply messages).
   pub(crate) local: CellLocalState,
+  /// How many messages were handed to this actor so far. Only the run that
+  /// holds the cell counts, and a restart goes on with the number, so an entry
+  /// that the stash keeps over a restart never has the number of a later one.
+  deliveries: u64,
   /// System messages set aside while suspended or waiting for children.
   pub(crate) system_stash: VecDeque<SystemMessage>,
   /// The child whose failure this actor's recorded failure answers for, or
@@ -298,6 +302,7 @@ impl ActorCell {
       failed_message: None,
       creation_failure,
       local: CellLocalState::new(setup.capacities),
+      deliveries: 0,
       system_stash: VecDeque::new(),
       perpetrator: None,
       activity,
@@ -495,14 +500,25 @@ impl ActorCell {
     Ok(())
   }
 
+  /// Returns a number that tells one delivery to this actor apart from every
+  /// other one to it, which is all that `stash` compares
+  /// (`Stash.scala:183-186` compares the envelope with the last one put aside).
+  pub(crate) fn next_delivery(&mut self) -> u64 {
+    self.deliveries += 1;
+    self.deliveries
+  }
+
   /// Hands one message from `sender` to the current behaviour, under
-  /// `catcher` when there is one, and returns how it ended with the record a
-  /// failure leaves, which holds a copy of the message for `pre_restart` when
-  /// the actor asks for one. The delivery's frame covers asking the actor too,
-  /// so the actor reads as running while it answers.
+  /// `catcher` when there is one. The delivery's frame covers asking the actor
+  /// whether to keep a copy too, so the actor reads as running while it answers.
   ///
-  /// `current` is the current message when it is not `message` itself: what
-  /// `stash` puts aside and `pre_restart` gets (Pekko's `currentMessage`).
+  /// Returns `None` when nothing is left to do, and otherwise how the handling
+  /// ended, with the record that a failure leaves. The context holds the one
+  /// copy that both `stash` and `pre_restart` are served from, as both read
+  /// Pekko's `currentMessage` (`Stash.scala:182`, `FaultHandling.scala:101`),
+  /// and hands it to the record at the end.
+  ///
+  /// `current` is the current message when it is not `message` itself.
   ///
   /// The context borrows the cell's own handle and behaviour stack, so the
   /// delivery copies neither, and a failure or panic that unwinds out of it
@@ -514,29 +530,31 @@ impl ActorCell {
     current: Option<Message>,
     sender: ActorRef,
     catcher: Option<&dyn FailureCatcher>,
-  ) -> (HookOutcome, Option<DeathPactException>, FailedMessage) {
+  ) -> Option<(HookOutcome, Option<DeathPactException>, FailedMessage)> {
+    let delivery = self.next_delivery();
     let Self { behavior, stack, self_ref, local, activity, .. } = self;
-    let _frame = CellFrame::enter(&**activity);
-    let retained_from = current.as_ref().unwrap_or(&message);
-    let message_type = retained_from.payload_type_name();
-    let retained = Self::retains_message(behavior.as_deref()).then(|| retained_from.clone());
-    let delivery = shared.next_delivery_id();
-    let mut context = ActorContext::new(self_ref, sender, shared, stack, local);
-    let outcome = match behavior.as_mut() {
-      | Some(behavior) => {
-        let mut message = Some((message, current));
-        run_actor_hook(catcher, false, || match message.take() {
-          | Some((message, current)) => context.run_behavior(behavior.as_mut(), message, current, delivery),
-          | None => Ok(()),
-        })
-      },
-      | None => HookOutcome::Completed,
-    };
-    if let Some(behavior) = behavior.as_mut() {
-      behavior.leave_delivery(DeliveryToken::new());
+    let frame = CellFrame::enter(&**activity);
+    let behavior = behavior.as_deref_mut()?;
+    let retains = behavior.retains_message_during_receive();
+    let moved_type = if retains { "" } else { current.as_ref().unwrap_or(&message).payload_type_name() };
+    let kept = retains.then(|| (current.unwrap_or_else(|| message.clone()), delivery));
+    let mut context = ActorContext::with_current_message(self_ref, sender, shared, stack, local, kept);
+    let mut message = Some(message);
+    let outcome = run_actor_hook(catcher, false, || match message.take() {
+      | Some(message) => context.run_behavior(behavior, message),
+      | None => Ok(()),
+    });
+    behavior.leave_delivery(DeliveryToken::new());
+    let (sender, death_pact, kept) = context.into_outcome_parts();
+    // The copy may be the last one, and what the user drops with it runs after
+    // the frame.
+    drop(frame);
+    if matches!(outcome, HookOutcome::Completed) {
+      return None;
     }
-    let (sender, death_pact) = context.into_outcome_parts();
-    (outcome, death_pact, FailedMessage { sender, message: retained, delivery, message_type, is_child_failure: false })
+    let message = kept.map(|(message, _)| message);
+    let message_type = message.as_ref().map_or(moved_type, Message::payload_type_name);
+    Some((outcome, death_pact, FailedMessage { sender, message, delivery, message_type, is_child_failure: false }))
   }
 
   /// Runs `pre_restart` on the current behaviour.
@@ -658,12 +676,6 @@ impl ActorCell {
   /// Returns the sender of the retained system failure, if there is one.
   pub(crate) fn failed_envelope_child(&self) -> Option<ActorRef> {
     self.failed_message.as_ref().filter(|failed| failed.is_child_failure).map(|failed| failed.sender.clone())
-  }
-
-  /// Returns whether the cell's current actor asks the kernel to retain a
-  /// clone of the message while `receive` runs.
-  fn retains_message(behavior: Option<&dyn Actor>) -> bool {
-    behavior.is_none_or(|behavior| behavior.retains_message_during_receive())
   }
 
   /// Returns the message whose handling failed, which `pre_restart` receives
