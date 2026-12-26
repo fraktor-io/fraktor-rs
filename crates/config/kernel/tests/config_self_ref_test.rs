@@ -155,6 +155,34 @@ fn aliases_of_any_value_show_the_final_value_of_their_target() {
   ]);
 }
 
+// A value that was found while a field showed only its earlier definitions is not the value of the
+// document, so an alias of a child path waits for the final value of the child.
+#[test]
+fn aliases_of_a_child_path_show_the_final_value_of_the_child() {
+  assert_outcomes(&[
+    ("a=${b.x}\nb=${c}\nc.x=0\nc=${a}\nc.x=1", r#"{"a":1,"b":{"x":1},"c":{"x":1}}"#),
+    ("a=${b.x}\nb=${c} {z=2}\nc.x=0\nc=${a}\nc.x=1", r#"{"a":1,"b":{"x":1,"z":2},"c":{"x":1}}"#),
+    ("a=${b.x}\nb=${d}\nd=${c}\nc.x=0\nc=${a}\nc.x=1", r#"{"a":1,"b":{"x":1},"c":{"x":1},"d":{"x":1}}"#),
+    ("a=${b.x}\nb=${d}\nd.x=${c}\nc=0\nc=${a}\nc=1", r#"{"a":1,"b":{"x":1},"c":1,"d":{"x":1}}"#),
+    ("a=${b.x.y}\nb.x=${c}\nc.y=0\nc=${a}\nc.y=1", r#"{"a":1,"b":{"x":{"y":1}},"c":{"y":1}}"#),
+    ("a=[${b.x}]\nb=${c}\nc.x=0\nc=${a}\nc.x=1", r#"{"a":[1],"b":{"x":1},"c":{"x":1}}"#),
+    ("a=[{k=${b.x}}]\nb=${c}\nc.x=0\nc=${a}\nc.x=1", r#"{"a":[{"k":1}],"b":{"x":1},"c":{"x":1}}"#),
+    ("a=[${b}]\nb=[${?c}]\nc.x=[${?a}]\nc=${a}\nc.y=1", r#"{"a":[[{"x":[]}]],"b":[{"x":[]}],"c":{"y":1}}"#),
+  ]);
+}
+
+// The search for a parent that leads back ends when two parents refer to children of each other.
+#[test]
+fn parents_that_refer_to_children_of_each_other_resolve() {
+  assert_outcomes(&[
+    (
+      "a=${b.x}\nb=${?c.p} {x=1}\nc=${?b.q} {w=1}\nd=0\nd=${a}\na=${?d}\na=${b.x}",
+      r#"{"a":1,"b":{"x":1},"c":{"w":1},"d":1}"#,
+    ),
+    ("a=0\na=${d}\nd=${b.x}\nb=${?c.p} {x=${?a}}\nc=${?b.q} {w=1}", r#"{"a":0,"b":{"x":0},"c":{"w":1},"d":0}"#),
+  ]);
+}
+
 // Each link needs several evaluations, but it is one substitution of the 64 that the default options allow.
 #[test]
 fn container_chains_within_the_substitution_depth_resolve() {

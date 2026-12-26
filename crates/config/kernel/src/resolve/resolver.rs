@@ -44,6 +44,15 @@ enum Selection<'a> {
   Kept,
 }
 
+/// Substitution in a definition, with the scope that it is looked up in.
+#[derive(Debug, Clone, Copy)]
+struct Reference<'a> {
+  target: &'a ConfigPath,
+  scope: u32,
+  /// Tells that a list or an object is around the substitution.
+  nested: bool,
+}
+
 struct Resolver<'a> {
   root: &'a ConfigObject,
   options: ResolveOptions,
@@ -630,20 +639,13 @@ impl<'a> Resolver<'a> {
   /// has it as well, and does not look backward a second time from its own side.
   fn define_targets(&mut self, stack: &Stack<'a>, seen: &mut Vec<u32>) {
     for index in 0..stack.layers.len() {
-      let Layer::Written { value: value @ ConfigValue::Unresolved(definition), scope } = &stack.layers[index] else {
-        continue;
-      };
-      let scope = self.scopes.below(stack, index, *scope, false);
-      let parts = match definition {
-        | Unresolved::Concatenation(parts, _) => parts.iter().map(ConcatPart::value).collect(),
-        | _ => vec![*value],
-      };
-      for part in parts {
-        if let ConfigValue::Unresolved(Unresolved::Substitution { path, .. }) = part {
-          if scope != ScopeTable::DOCUMENT {
-            self.define_target(stack, path, scope, seen);
-          }
+      for reference in self.references(stack, index) {
+        if reference.scope != ScopeTable::DOCUMENT {
+          self.define_target(stack, &reference, seen);
         }
+      }
+      if !matches!(&stack.layers[index], Layer::Written { value: ConfigValue::Unresolved(_), .. }) {
+        continue;
       }
       if !matches!(self.layer_node(stack, index, LookupMode::Value), Ok(Node::Omitted | Node::Object(_))) {
         return;
@@ -651,7 +653,22 @@ impl<'a> Resolver<'a> {
     }
   }
 
-  fn define_target(&mut self, stack: &Stack<'a>, target: &ConfigPath, scope: u32, seen: &mut Vec<u32>) {
+  /// Returns the substitutions in the definition at `index`, also the ones inside lists. The fields of
+  /// an object have definitions of their own, so an object outside a list adds nothing.
+  fn references(&mut self, stack: &Stack<'a>, index: usize) -> Vec<Reference<'a>> {
+    let mut found = Vec::new();
+    if let Layer::Written { value, scope } = &stack.layers[index] {
+      let scope = match value {
+        | ConfigValue::Unresolved(_) => self.scopes.below(stack, index, *scope, false),
+        | _ => *scope,
+      };
+      collect_references(value, scope, false, &mut found);
+    }
+    found
+  }
+
+  fn define_target(&mut self, stack: &Stack<'a>, reference: &Reference<'a>, seen: &mut Vec<u32>) {
+    let Reference { target, scope, nested } = *reference;
     let Ok((Selection::Field(field), looks_back)) = self.locate(target, scope) else {
       return;
     };
@@ -660,12 +677,12 @@ impl<'a> Resolver<'a> {
     }
     seen.push(field.id);
     if looks_back {
-      if *target == stack.path {
+      if !nested && *target == stack.path {
         self.define_targets(&field, seen);
       }
       return;
     }
-    if self.leads_back(&field, &mut Vec::new()) {
+    if self.reference_leads_back(target, scope, &mut Vec::new()) || self.contents_lead_back(&field) {
       return;
     }
     let Ok((Selection::Field(document), _)) = self.locate(target, ScopeTable::DOCUMENT) else {
@@ -696,11 +713,14 @@ impl<'a> Resolver<'a> {
 
   /// Returns `true` when mere substitutions lead from `field` to a field that shows only its earlier
   /// definitions. Such a field has the final value of its target, which it finds by looking forward.
-  fn leads_back(&mut self, field: &Stack<'a>, seen: &mut Vec<u32>) -> bool {
-    if seen.contains(&field.id) {
+  fn leads_back(&mut self, field: &Stack<'a>, seen: &mut Vec<(u32, bool)>) -> bool {
+    if let [Layer::Copied(inner)] = field.layers.as_slice() {
+      return self.leads_back(inner, seen);
+    }
+    if seen.contains(&(field.id, false)) {
       return false;
     }
-    seen.push(field.id);
+    seen.push((field.id, false));
     for index in 0..field.layers.len() {
       let Layer::Written { value: ConfigValue::Unresolved(Unresolved::Substitution { path, .. }), scope } =
         &field.layers[index]
@@ -708,16 +728,69 @@ impl<'a> Resolver<'a> {
         continue;
       };
       let scope = self.scopes.below(field, index, *scope, false);
-      match self.locate(path, scope) {
-        | Ok((_, true)) => return true,
-        | Ok((Selection::Field(next), false)) if self.leads_back(&next, seen) => return true,
-        | _ => {},
+      if self.reference_leads_back(path, scope, seen) {
+        return true;
       }
       if !matches!(self.layer_node(field, index, LookupMode::Value), Ok(Node::Omitted | Node::Object(_))) {
         return false;
       }
     }
     false
+  }
+
+  /// Returns `true` when the lookup of `path` ends at, or passes through, a field that shows only its
+  /// earlier definitions.
+  fn reference_leads_back(&mut self, path: &ConfigPath, scope: u32, seen: &mut Vec<(u32, bool)>) -> bool {
+    match self.locate(path, scope) {
+      | Ok((_, true)) => return true,
+      | Ok((Selection::Field(next), false)) if self.leads_back(&next, seen) => return true,
+      | _ => {},
+    }
+    (1..path.len()).any(|length| {
+      let Ok(parent) = ConfigPath::from_segments(path.segments()[..length].to_vec()) else {
+        return false;
+      };
+      matches!(self.locate(&parent, scope), Ok((Selection::Field(field), false)) if self.parent_leads_back(&field, seen))
+    })
+  }
+
+  /// Returns `true` when a list or an object in the definitions of `field` contains an alias that leads
+  /// back. A substitution that looks backward itself keeps the value it has there.
+  fn contents_lead_back(&mut self, field: &Stack<'a>) -> bool {
+    (0..field.layers.len()).any(|index| {
+      self.references(field, index).into_iter().filter(|reference| reference.nested).any(|reference| {
+        matches!(self.locate(reference.target, reference.scope), Ok((_, false)))
+          && self.reference_leads_back(reference.target, reference.scope, &mut Vec::new())
+      })
+    })
+  }
+
+  /// Like [`Self::leads_back`], for a field whose children are looked up. A concatenation gives them the
+  /// children of its parts, so its substitutions count as well. The flag in `seen` marks such a visit.
+  fn parent_leads_back(&mut self, parent: &Stack<'a>, seen: &mut Vec<(u32, bool)>) -> bool {
+    if let [Layer::Copied(inner)] = parent.layers.as_slice() {
+      return self.parent_leads_back(inner, seen);
+    }
+    if seen.contains(&(parent.id, true)) {
+      return false;
+    }
+    seen.push((parent.id, true));
+    for index in 0..parent.layers.len() {
+      let Layer::Written { value: ConfigValue::Unresolved(Unresolved::Concatenation(parts, _)), scope } =
+        &parent.layers[index]
+      else {
+        continue;
+      };
+      let scope = self.scopes.below(parent, index, *scope, false);
+      for part in parts {
+        if let ConfigValue::Unresolved(Unresolved::Substitution { path, .. }) = part.value() {
+          if self.reference_leads_back(path, scope, seen) {
+            return true;
+          }
+        }
+      }
+    }
+    self.leads_back(parent, seen)
   }
 
   fn written_field(
@@ -782,6 +855,30 @@ impl<'a> Resolver<'a> {
       };
       ConfigError::ExpansionExceeded { limit }.into()
     })
+  }
+}
+
+/// Adds the substitutions in `value` to `found`.
+fn collect_references<'a>(value: &'a ConfigValue, scope: u32, nested: bool, found: &mut Vec<Reference<'a>>) {
+  let children: Vec<&'a ConfigValue> = match value {
+    | ConfigValue::Unresolved(Unresolved::Substitution { path, .. }) => {
+      found.push(Reference { target: path, scope, nested });
+      return;
+    },
+    | ConfigValue::Unresolved(Unresolved::Concatenation(parts, _)) => {
+      for part in parts {
+        collect_references(part.value(), scope, nested, found);
+      }
+      return;
+    },
+    // No path names a field inside a list, so all definitions in there have the scope of the list.
+    | ConfigValue::Unresolved(Unresolved::DelayedMerge(layers, _)) => layers.iter().collect(),
+    | ConfigValue::List(items, _) => items.iter().collect(),
+    | ConfigValue::Object(object) if nested => object.entries().values().collect(),
+    | _ => return,
+  };
+  for child in children {
+    collect_references(child, scope, true, found);
   }
 }
 
