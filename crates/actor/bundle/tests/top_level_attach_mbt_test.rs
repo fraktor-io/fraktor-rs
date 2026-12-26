@@ -42,7 +42,7 @@ use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver as ItfReplayDriver, ReplayMode, StepView};
 use quint_connect::{
-  runner::{run_test, Config as TestRunner, RunConfig},
+  runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result as QuintResult, State, Step,
 };
 use serde::Deserialize;
@@ -391,7 +391,7 @@ impl State<ReplayDriver> for ComparedState {
 fn replay(step: &str, samples: usize, steps: usize) -> Trail {
   let driver = ReplayDriver::default();
   let trail = Rc::clone(&driver.trail);
-  let config = TestRunner {
+  let config = Config {
     test_name: format!("top_level_attach {step}"),
     gen_config: RunConfig {
       spec: String::from(SPEC),
