@@ -16,15 +16,15 @@
 
 //! Producer state while a producer and a consumer controller are connected.
 
-use alloc::{collections::VecDeque, format};
+use alloc::collections::VecDeque;
 
-use fraktor_actor_kernel::kernel::actor::{error::IllegalStateException, supervision::ActorError};
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed_domain::DeliveryDemand;
 
 use super::{
-  enforce_local, serialization, ChunkedMessage, ConsumerCommand, ConsumerController, MessageOrChunk,
-  MessageWithConfirmation, ProducerCommand, ProducerConnection, ProducerController, RemainingChunks, RequestNext,
-  SequencedMessage, SharedList,
+  enforce_local, serialization, ChunkedMessage, ConsumerCommand, ConsumerController, DeliveryStateError,
+  MessageOrChunk, MessageWithConfirmation, ProducerCommand, ProducerConnection, ProducerController, RemainingChunks,
+  RequestNext, SequencedMessage, SharedList,
 };
 use crate::{
   actor_ref::ActorRef,
@@ -194,10 +194,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     reply_to: Option<ActorRef<u64>>,
   ) -> Result<(), ActorError> {
     if !self.remaining.is_empty() {
-      return Err(ActorError::from(IllegalStateException::new(format!(
-        "Received unexpected message before sending remaining [{}] chunks.",
-        self.remaining.len()
-      ))));
+      return Err(ActorError::from(DeliveryStateError::ChunksRemaining { remaining: self.remaining.len() }));
     }
     if self.demand.send().is_none() {
       return Err(self.without_demand().into());
@@ -278,13 +275,12 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     );
   }
 
-  fn without_demand(&self) -> IllegalStateException {
-    IllegalStateException::new(format!(
-      "Unexpected Msg when no demand, requested {}, requestedSeqNr {}, currentSeqNr {}",
-      self.demand.requested,
-      self.demand.through,
-      self.demand.sent + 1
-    ))
+  fn without_demand(&self) -> DeliveryStateError {
+    DeliveryStateError::NoDemand {
+      requested: self.demand.requested,
+      through: self.demand.through,
+      current: self.demand.sent + 1,
+    }
   }
 
   fn resend_first(&self) {

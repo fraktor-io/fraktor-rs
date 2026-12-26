@@ -14,7 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use alloc::{boxed::Box, string::ToString, sync::Arc, vec::Vec};
+use alloc::{
+  boxed::Box,
+  string::{String, ToString},
+  sync::Arc,
+  vec::Vec,
+};
 use core::{
   any::{Any, TypeId},
   convert::Infallible,
@@ -22,12 +27,9 @@ use core::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::{
-  error::IllegalStateException,
-  scheduler::{Cancellable, TaskExecutor},
-};
+use fraktor_actor_kernel::kernel::actor::scheduler::{Cancellable, TaskExecutor};
 
-use super::ComposedStoppingBehavior;
+use super::{ComposedStoppingBehavior, ComposedStoppingError};
 use crate::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal},
@@ -134,27 +136,29 @@ impl ActorContext<u32> for NoopContext {
 }
 
 #[test]
-fn receive_and_receive_any_fail_with_illegal_state_while_stopping() {
+fn receive_and_receive_any_fail_with_a_typed_error_while_stopping() {
   let guard = ComposedStoppingBehavior::new(Behaviors::empty::<u32>(), None);
   let mut ctx = NoopContext;
 
   let err = guard.receive(&mut ctx, 42).expect_err("stopping behavior must reject messages");
-  assert!(err.is::<IllegalStateException>(), "expected IllegalStateException, got {err:?}");
+  assert_eq!(err.downcast_ref(), Some(&ComposedStoppingError::MessageWhileStopping));
   assert!(err.to_string().contains("Stopping, should never receive a message"));
 
   let err = guard.receive_any(&mut ctx, Box::new(42u32)).expect_err("stopping behavior must reject erased messages");
-  assert!(err.is::<IllegalStateException>(), "expected IllegalStateException, got {err:?}");
+  assert_eq!(err.downcast_ref(), Some(&ComposedStoppingError::MessageWhileStopping));
   assert!(err.to_string().contains("Stopping, should never receive a message"));
 }
 
 #[test]
-fn non_post_stop_signal_fails_with_illegal_argument_message() {
+fn non_post_stop_signal_fails_with_a_typed_error() {
   let guard = ComposedStoppingBehavior::new(Behaviors::empty::<u32>(), None);
   let mut ctx = NoopContext;
 
   let err = guard
     .receive_signal(&mut ctx, &Signal::PreRestart)
     .expect_err("ComposedStoppingBehavior must reject non-PostStop signals");
+  let unexpected = ComposedStoppingError::UnexpectedSignal { signal: String::from("PreRestart") };
+  assert_eq!(err.downcast_ref(), Some(&unexpected));
   assert!(
     err.to_string().contains("The ComposedStoppingBehavior should only ever receive a PostStop signal"),
     "unexpected error message: {err}"

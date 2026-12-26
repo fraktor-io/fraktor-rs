@@ -39,7 +39,6 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_path::ActorPath,
     actor_ref::ActorRef as ClassicActorRef,
-    error::IllegalArgumentException,
     setup::{ActorSystemSetup, ClockSetup},
     supervision::ActorError,
   },
@@ -52,7 +51,10 @@ use fraktor_actor_typed::{
   adapter::classic::ClassicActorRefOps,
   behavior::{Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal, SupervisorStrategy},
   context::ActorContext,
-  delivery::{Confirmed, ConsumerController, Delivery, MessageWithConfirmation, ProducerController, RequestNext},
+  delivery::{
+    Confirmed, ConsumerController, Delivery, DeliveryArgumentError, MessageWithConfirmation, ProducerController,
+    RequestNext,
+  },
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{
@@ -1157,7 +1159,7 @@ fn supervised_consumer_restart_with_same_actor_ref_resumes_delivery() {
   let producer = kit.spawn(ProducerController::with_resend_first_interval("p", RESEND_FIRST));
   let consumer = kit.spawn(
     Behaviors::supervise(ConsumerController::<u64>::with_retry_intervals(4, RETRY_MIN, RETRY_MAX))
-      .on_failure::<IllegalArgumentException>(SupervisorStrategy::restart()),
+      .on_failure::<DeliveryArgumentError>(SupervisorStrategy::restart()),
   );
   producer.tell(ProducerController::start(requests.actor_ref().clone()));
   consumer.tell(ConsumerController::register_to_producer_controller(producer.clone()));
@@ -1175,7 +1177,7 @@ fn supervised_consumer_restart_with_same_actor_ref_resumes_delivery() {
   // Trigger supervised restart on the same ConsumerController ActorRef.
   let remote_dest: ActorRef<Delivery<u64>> =
     ClassicActorRef::for_remote_path(ActorPath::from_string(REMOTE).expect("valid remote path")).to_typed();
-  LoggingTestKit::error_cause::<IllegalArgumentException>().with_message_contains("should be local.").expect(
+  LoggingTestKit::error_cause::<DeliveryArgumentError>().with_message_contains("should be local.").expect(
     kit.system(),
     || {
       consumer.tell(ConsumerController::start(remote_dest));

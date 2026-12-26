@@ -16,15 +16,16 @@
 
 //! In-order delivery and flow control for one producer at a time.
 
-use alloc::{collections::VecDeque, format, sync::Arc};
+use alloc::{collections::VecDeque, sync::Arc};
 use core::{mem, time::Duration};
 
-use fraktor_actor_kernel::kernel::actor::{error::IllegalArgumentException, supervision::ActorError};
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed_domain::{ChunkCollection, DeliveryArrival, DeliveryStash, DeliveryWindow};
 
 use super::{
   enforce_local, serialization, CollectedChunks, Confirmed, ConsumerCommand, ConsumerController,
-  ConsumerControllerSettings, Delivery, MessageOrChunk, ProducerCommand, ProducerController, SequencedMessage,
+  ConsumerControllerSettings, Delivery, DeliveryArgumentError, MessageOrChunk, ProducerCommand, ProducerController,
+  SequencedMessage,
 };
 use crate::{
   actor_ref::ActorRef,
@@ -172,10 +173,10 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     if let Some(producer) = &self.producer {
       let window = DeliveryWindow { confirmed: self.confirmed, ..self.window };
       if !window.is_request_valid() {
-        return Err(ActorError::from(IllegalArgumentException::new(format!(
-          "requirement failed: confirmedSeqNr [{}] should be <= requestUpToSeqNr [{}]",
-          window.confirmed, window.through
-        ))));
+        return Err(ActorError::from(DeliveryArgumentError::ConfirmedBeyondRequest {
+          confirmed: window.confirmed,
+          through: window.through,
+        }));
       }
       producer.tell(ProducerController(ProducerCommand::Request {
         registration_id: self.registration_id,

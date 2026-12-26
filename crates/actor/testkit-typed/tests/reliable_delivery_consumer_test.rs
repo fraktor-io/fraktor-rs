@@ -22,14 +22,15 @@ use std::sync::{
   Arc,
 };
 
-use fraktor_actor_kernel::kernel::actor::{
-  actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef, error::IllegalArgumentException,
-};
+use fraktor_actor_kernel::kernel::actor::{actor_path::ActorPath, actor_ref::ActorRef as ClassicActorRef};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   adapter::classic::ClassicActorRefOps,
   behavior::{Behavior, Behaviors, SupervisorStrategy},
-  delivery::{Confirmed, ConsumerController, ConsumerControllerSettings, Delivery, ProducerController, RequestNext},
+  delivery::{
+    Confirmed, ConsumerController, ConsumerControllerSettings, Delivery, DeliveryArgumentError, ProducerController,
+    RequestNext,
+  },
   receptionist::{Listing, Receptionist, ServiceKey},
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe};
@@ -281,7 +282,7 @@ fn remote<T: Send + Sync + 'static>() -> ActorRef<T> {
 }
 
 fn fails_as_remote<T: 'static>(pair: &Pair, controller: &ActorRef<T>, start: impl FnOnce()) {
-  LoggingTestKit::error_cause::<IllegalArgumentException>()
+  LoggingTestKit::error_cause::<DeliveryArgumentError>()
     .with_message_contains(format!("Consumer [Actor[{REMOTE}]] should be local."))
     .expect(pair.kit.system(), || {
       start();
@@ -332,21 +333,21 @@ fn a_producer_on_another_node_may_start_first_as_in_pekko() {
 }
 
 // ConsumerControllerImpl.scala:228-231, #2614: a supervisor selecting
-// IllegalArgumentException catches the remote-consumer failure.
+// DeliveryArgumentError catches the remote-consumer failure.
 #[test]
-fn supervisor_strategy_for_illegal_argument_exception_restarts_delivery_controller() {
-  let mut kit = ActorTestKit::new("ReliableDeliverySuperviseIllegalArgument");
+fn supervisor_strategy_for_delivery_argument_error_restarts_delivery_controller() {
+  let mut kit = ActorTestKit::new("ReliableDeliverySuperviseArgumentError");
   let requests = kit.create_test_probe();
   let deliveries = kit.create_test_probe();
   let producer = kit.spawn(ProducerController::<u64>::create("p"));
   producer.tell(ProducerController::start(requests.actor_ref().clone()));
   let consumer = kit.spawn(
     Behaviors::supervise(ConsumerController::<u64>::with_window(20))
-      .on_failure::<IllegalArgumentException>(SupervisorStrategy::restart()),
+      .on_failure::<DeliveryArgumentError>(SupervisorStrategy::restart()),
   );
   consumer.tell(ConsumerController::register_to_producer_controller(producer.clone()));
 
-  LoggingTestKit::error_cause::<IllegalArgumentException>()
+  LoggingTestKit::error_cause::<DeliveryArgumentError>()
     .with_message_contains(format!("Consumer [Actor[{REMOTE}]] should be local."))
     .expect(kit.system(), || {
       consumer.tell(ConsumerController::start(remote()));

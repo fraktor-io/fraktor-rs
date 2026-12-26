@@ -19,7 +19,7 @@
 use std::sync::Arc;
 
 use fraktor_actor_kernel::kernel::{
-  actor::{error::IllegalStateException, setup::ActorSystemSetup},
+  actor::setup::ActorSystemSetup,
   message::Message,
   serialization::{
     setup::{SerializationSetup, SerializerDetails},
@@ -27,7 +27,8 @@ use fraktor_actor_kernel::kernel::{
   },
 };
 use fraktor_actor_typed::delivery::{
-  Confirmed, ConsumerController, Delivery, ProducerController, ProducerControllerSettings, RequestNext,
+  Confirmed, ConsumerController, Delivery, DeliveryStateError, ProducerController, ProducerControllerSettings,
+  RequestNext,
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit};
 
@@ -56,7 +57,7 @@ fn a_chunk_holds_as_many_bytes_as_the_setting_allows() {
 fn a_message_before_the_remaining_chunks_fails_the_producer_controller() {
   let path = letters("ReliableDeliveryMessageBetweenChunks", 20);
   let request = path.demand().expect("a request");
-  LoggingTestKit::error_cause::<IllegalStateException>()
+  LoggingTestKit::error_cause::<DeliveryStateError>()
     .with_message_contains("Received unexpected message before sending remaining [2] chunks.")
     .expect(path.kit.system(), || {
       request.send_next_to.tell("abc".to_owned());

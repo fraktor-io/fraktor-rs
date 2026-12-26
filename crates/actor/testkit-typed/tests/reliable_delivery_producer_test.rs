@@ -16,11 +16,14 @@
 
 //! What a producer controller does with a message it did not request.
 
-use fraktor_actor_kernel::kernel::actor::error::IllegalStateException;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors, SupervisorStrategy},
-  delivery::{Confirmed, ConsumerController, Delivery, MessageWithConfirmation, ProducerController, RequestNext},
+  behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
+  context::ActorContext,
+  delivery::{
+    Confirmed, ConsumerController, Delivery, DeliveryArgumentError, DeliveryStateError, MessageWithConfirmation,
+    ProducerController, RequestNext,
+  },
   eventstream::UnhandledMessage,
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe};
@@ -50,9 +53,13 @@ impl Pair {
   /// Leaves the request for the fourth message open.
   fn with_open_request(name: &str, controller: Behavior<ProducerController<u64>>) -> Self {
     let kit = ActorTestKit::new(name);
+    let producer = kit.spawn(controller);
+    Self::connect(kit, producer)
+  }
+
+  fn connect(kit: ActorTestKit, producer: ActorRef<ProducerController<u64>>) -> Self {
     let requests = kit.create_test_probe::<RequestNext<u64>>();
     let deliveries = kit.create_test_probe();
-    let producer = kit.spawn(controller);
     producer.tell(ProducerController::start(requests.actor_ref().clone()));
     let consumer = kit.spawn(ConsumerController::with_window(4));
     consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
@@ -65,7 +72,7 @@ impl Pair {
   }
 
   fn fails(&self, send: impl FnOnce()) {
-    LoggingTestKit::error_cause::<IllegalStateException>()
+    LoggingTestKit::error_cause::<DeliveryStateError>()
       .with_message_contains("Unexpected Msg when no demand, requested false, requestedSeqNr 4, currentSeqNr 5")
       .expect(self.kit.system(), || {
         send();
@@ -119,10 +126,11 @@ fn two_answers_to_the_last_request_fail_the_producer_controller() {
 // sent to the references of the previous incarnation is unhandled and does not fail it.
 #[test]
 fn a_restarted_producer_controller_leaves_messages_unhandled_until_it_is_connected() {
-  let controller = Behaviors::supervise(ProducerController::create("p")).on_failure_any(SupervisorStrategy::restart());
+  let controller = Behaviors::supervise(ProducerController::create("p"))
+    .on_failure::<DeliveryStateError>(SupervisorStrategy::restart());
   let pair = Pair::new("ReliableDeliveryRestartedProducer", controller);
   let unhandled = pair.kit.create_unhandled_message_probe();
-  LoggingTestKit::error_cause::<IllegalStateException>().expect(pair.kit.system(), || {
+  LoggingTestKit::error_cause::<DeliveryStateError>().expect(pair.kit.system(), || {
     pair.last.send_next_to.tell(50);
     pair.last.send_next_to.tell(60);
     assert_eq!(described(&unhandled.receive_message()), "ProducerController(Send(60))");
@@ -135,6 +143,39 @@ fn a_restarted_producer_controller_leaves_messages_unhandled_until_it_is_connect
   let consumer = pair.kit.spawn(ConsumerController::with_window(4));
   consumer.tell(ConsumerController::register_to_producer_controller(pair.producer.clone()));
   assert_eq!(pair.requests.receive_message().current_seq_nr, 1, "the restarted controller starts again");
+}
+
+// ProducerControllerImpl.scala:449-455, 346-349 and Supervision.scala:67-70: a supervisor for the
+// argument errors does not select the state error, so the parent sees it as the cause of `ChildFailed`
+// (ActorAdapter.scala:236-267).
+#[test]
+fn the_parent_sees_the_state_error_that_a_supervisor_for_argument_errors_does_not_select() {
+  let kit = ActorTestKit::new("ReliableDeliveryStateErrorOfChild");
+  let children = kit.create_test_probe::<ActorRef<ProducerController<u64>>>();
+  let causes = kit.create_test_probe::<Option<DeliveryStateError>>();
+  let (child_to, cause_to) = (children.actor_ref().clone(), causes.actor_ref().clone());
+  kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
+    let controller = Behaviors::supervise(ProducerController::create("p"))
+      .on_failure::<DeliveryArgumentError>(SupervisorStrategy::restart());
+    let child = ctx.spawn_anonymous(controller);
+    ctx.watch(&child);
+    child_to.tell(child);
+    let cause_to = cause_to.clone();
+    Behaviors::receive_signal(move |_ctx, signal| {
+      if let Signal::ChildFailed(failed) = signal {
+        cause_to.tell(failed.cause().with_ref(DeliveryStateError::clone).expect("no other reader of the cause"));
+      }
+      Behaviors::same()
+    })
+  }));
+  let pair = Pair::connect(kit, children.receive_message());
+  pair.last.send_next_to.tell(40);
+  pair.requests.expect_no_message();
+
+  pair.last.send_next_to.tell(50);
+
+  let expected = DeliveryStateError::NoDemand { requested: false, through: 4, current: 5 };
+  assert_eq!(causes.receive_message(), Some(expected));
 }
 
 fn described(unhandled: &UnhandledMessage) -> String {
@@ -155,7 +196,7 @@ fn a_message_within_the_limit_that_was_not_requested_fails_the_producer_controll
   let request = requests.receive_message();
   request.send_next_to.tell(10);
   requests.expect_no_message();
-  LoggingTestKit::error_cause::<IllegalStateException>()
+  LoggingTestKit::error_cause::<DeliveryStateError>()
     .with_message_contains("requested false, requestedSeqNr 2, currentSeqNr 2")
     .expect(kit.system(), || {
       request.send_next_to.tell(20);

@@ -23,6 +23,7 @@
 mod adapter;
 mod adapter_state;
 mod composed_stopping_behavior;
+mod composed_stopping_error;
 mod context_adapter;
 mod type_mismatch_message;
 

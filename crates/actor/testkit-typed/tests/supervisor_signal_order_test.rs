@@ -26,7 +26,7 @@ use std::{
   convert::Infallible,
   mem,
   sync::{
-    atomic::{AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc, Mutex,
   },
   time::Duration,
@@ -36,7 +36,6 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef as ClassicActorRef,
     dead_letter::SuppressedDeadLetter,
-    error::IllegalStateException,
     scheduler::{Cancellable, TaskExecutor},
     supervision::{ActorError, FailureCause},
   },
@@ -45,9 +44,15 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  behavior::{BackoffSupervisorStrategy, Behavior, Behaviors, Signal, SupervisorStrategy},
+  behavior::{
+    BackoffSupervisorStrategy, Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal,
+    SupervisorStrategy,
+  },
   context::{ActorContext, AskRequest, ChildBehavior, ErasedMessageAdapter, PipeToSelfRequest, ScheduleOncePayload},
-  internal::supervision::SupervisorSignal,
+  internal::{
+    context::erased::RewrapBehaviorFn,
+    supervision::{RestartSupervisorError, SupervisorSignal},
+  },
   logging::{ActorLogger, LogLevel},
   props::Props,
   timer::TimerScheduler,
@@ -401,9 +406,9 @@ fn post_stop_and_pre_restart_are_stashed_while_restart_is_in_progress() {
 }
 
 // `Supervision.scala:236-237`: receiving own `ScheduledRestart` when no restart
-// is in progress fails with `IllegalStateException`.
+// is in progress fails with `RestartSupervisorError`.
 #[test]
-fn unexpected_scheduled_restart_when_not_restarting_fails_with_illegal_state() {
+fn unexpected_scheduled_restart_when_not_restarting_fails_with_a_typed_error() {
   let inner = Behaviors::try_receive_message(|message: &'static str| {
     if message == "fail" {
       return Err(ActorError::from(TestError::new("boom")));
@@ -425,9 +430,72 @@ fn unexpected_scheduled_restart_when_not_restarting_fails_with_illegal_state() {
   let error = behavior
     .interpret_supervisor_signal(&mut ctx, scheduled)
     .expect_err("second ScheduledRestart while not restarting must fail");
-  assert!(error.is::<IllegalStateException>(), "expected IllegalStateException, got {error:?}");
+  assert!(error.is::<RestartSupervisorError>(), "expected RestartSupervisorError, got {error:?}");
   assert!(
     error.to_string().contains("Unexpected ScheduledRestart when restart not in progress"),
     "unexpected error message: {error}"
   );
+}
+
+/// Has the scheduler send the first signal of the inner supervisor a second time.
+struct RepeatFirstSignal(AtomicBool);
+
+impl BehaviorInterceptor<&'static str> for RepeatFirstSignal {
+  fn around_receive(
+    &self,
+    ctx: &mut dyn ActorContext<&'static str>,
+    message: &'static str,
+    target: &ReceiveTarget<'_, &'static str>,
+  ) -> Result<PartialReceive<&'static str>, ActorError> {
+    target.apply(ctx, message)
+  }
+
+  fn around_supervisor_signal(
+    &self,
+    ctx: &mut dyn ActorContext<&'static str>,
+    signal: SupervisorSignal,
+    target: &Behavior<&'static str>,
+    _rewrap: Option<RewrapBehaviorFn<'_, &'static str>>,
+  ) -> Result<Behavior<&'static str>, ActorError> {
+    if !self.0.swap(true, Ordering::Relaxed) {
+      drop(ctx.schedule_supervisor_signal(BACKOFF, signal));
+    }
+    target.interpret_supervisor_signal(ctx, signal)
+  }
+}
+
+// `Supervision.scala:237-238`, `ActorAdapter.scala:236-267`: the supervisor of a running actor fails,
+// and the parent sees why.
+#[test]
+fn the_parent_sees_the_typed_error_of_an_unexpected_scheduled_restart() {
+  let kit = ActorTestKit::with_setup("unexpected-restart-of-child", ManualTime::config());
+  let time = ManualTime::from_system(kit.system());
+  let log = Log::default();
+  let causes = kit.create_test_probe::<Option<RestartSupervisorError>>();
+  let cause_to = causes.actor_ref().clone();
+  let child_log = Arc::clone(&log);
+  kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
+    let supervised = logging(&child_log, SupervisorStrategy::restart_with_backoff(BACKOFF, BACKOFF, 0.0), None);
+    let child = ctx.spawn_anonymous(Behaviors::intercept(|| RepeatFirstSignal(AtomicBool::new(false)), supervised));
+    ctx.watch(&child);
+    child.tell("fail");
+    let cause_to = cause_to.clone();
+    Behaviors::receive_signal(move |_ctx, signal| {
+      if let Signal::ChildFailed(failed) = signal {
+        cause_to.tell(failed.cause().with_ref(RestartSupervisorError::clone).expect("no other reader of the cause"));
+      }
+      Behaviors::same()
+    })
+  }));
+  time.time_passes(Duration::ZERO);
+  assert_eq!(taken(&log), ["started", "fail"]);
+  time.time_passes(BACKOFF);
+  time.time_passes(Duration::ZERO);
+  assert_eq!(taken(&log), ["started"], "the first signal ends the backoff");
+  causes.expect_no_message();
+
+  time.time_passes(BACKOFF);
+  time.time_passes(Duration::ZERO);
+
+  assert_eq!(causes.receive_message(), Some(RestartSupervisorError::UnexpectedScheduledRestart));
 }

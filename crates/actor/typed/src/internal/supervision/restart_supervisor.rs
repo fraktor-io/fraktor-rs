@@ -17,7 +17,7 @@
 //! `BehaviorInterceptor` implementing `SupervisorStrategy::restart` and
 //! `SupervisorStrategy::restart_with_backoff`.
 
-use alloc::{boxed::Box, collections::VecDeque, string::String, vec::Vec};
+use alloc::{boxed::Box, collections::VecDeque, vec::Vec};
 use core::{
   any::{Any, TypeId},
   convert::Infallible,
@@ -25,10 +25,7 @@ use core::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::{
-  error::IllegalStateException,
-  supervision::{ActorError, FailureCause},
-};
+use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
 use spin::Mutex;
 
 use crate::{
@@ -38,7 +35,7 @@ use crate::{
     PreStartTarget, ReceiveTarget, RestartSupervisorStrategy, Signal, SignalTarget,
   },
   context::{ActorContext, EffectorScope},
-  internal::supervision::{FailureMatcher, StashedInput, SupervisorDecision, SupervisorSignal},
+  internal::supervision::{FailureMatcher, RestartSupervisorError, StashedInput, SupervisorDecision, SupervisorSignal},
   logging::LogLevel,
 };
 
@@ -730,9 +727,7 @@ impl<T: Send + 'static> BehaviorInterceptor<T> for RestartSupervisor<T> {
         match ready {
           | Some(true) => self.restart_completed(ctx, false),
           | Some(false) => Ok(Behaviors::same()),
-          | None => Err(ActorError::from(IllegalStateException::new(String::from(
-            "Unexpected ScheduledRestart when restart not in progress",
-          )))),
+          | None => Err(ActorError::from(RestartSupervisorError::UnexpectedScheduledRestart)),
         }
       },
       | SupervisorSignal::ResetRestartCount { current, owner_id } if owner_id == self.owner_id => {

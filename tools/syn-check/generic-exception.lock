@@ -16,11 +16,6 @@ crates/actor/kernel/src/kernel/routing/tail_chopping/routees.rs 2
 crates/actor/kernel/src/kernel/serialization/serialization_builder.rs 2
 crates/actor/kernel/src/kernel/serialization/serialization_extension.rs 1
 crates/actor/kernel/src/kernel/serialization/serializer_registry.rs 1
-crates/actor/typed/src/delivery.rs 1
-crates/actor/typed/src/delivery/consumer.rs 1
-crates/actor/typed/src/delivery/producer.rs 2
-crates/actor/typed/src/internal/adapter/actor/composed_stopping_behavior.rs 2
-crates/actor/typed/src/internal/supervision/restart_supervisor.rs 1
 crates/remote/kernel/src/kernel/flush/flush_on_shutdown.rs 1
 crates/stream/kernel/src/async_time/retry_flow_coordinator.rs 1
 crates/stream/kernel/src/kernel/actor_interop/actor_ref_backpressure_sink.rs 1

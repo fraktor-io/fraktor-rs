@@ -16,11 +16,12 @@
 
 //! Stopping guard installed by `ActorAdapter::next` when a behavior stops.
 
-use alloc::{boxed::Box, format, string::String, sync::Arc};
+use alloc::{boxed::Box, format, sync::Arc};
 use core::any::Any;
 
-use fraktor_actor_kernel::kernel::actor::{error::IllegalStateException, supervision::ActorError};
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 
+use super::composed_stopping_error::ComposedStoppingError;
 use crate::{
   behavior::{Behavior, Behaviors, ExtensibleBehavior, Signal},
   context::ActorContext,
@@ -36,11 +37,9 @@ mod tests;
 /// completes.
 ///
 /// Mirrors `org.apache.pekko.actor.typed.internal.adapter.ComposedStoppingBehavior`
-/// (`ActorAdapter.scala:344-366`): receiving any message fails with
-/// `IllegalStateException`, receiving any signal other than `PostStop` fails
-/// with an `IllegalArgumentException`-equivalent error, and receiving
-/// `PostStop` forwards the signal to the previous non-deferred behavior before
-/// running the optional stop callback.
+/// (`ActorAdapter.scala:344-366`): any message and any signal other than
+/// `PostStop` fail with [`ComposedStoppingError`]. `PostStop` goes to the
+/// previous non-deferred behavior before the optional stop callback runs.
 pub(crate) struct ComposedStoppingBehavior<T: 'static> {
   last_behavior: Behavior<T>,
   stop_callback: Option<PostStopCallback>,
@@ -54,7 +53,7 @@ impl<T: 'static> ComposedStoppingBehavior<T> {
 
 impl<T: Send + 'static> ExtensibleBehavior<T> for ComposedStoppingBehavior<T> {
   fn receive(&self, _ctx: &mut dyn ActorContext<T>, _message: T) -> Result<Behavior<T>, ActorError> {
-    Err(ActorError::from(IllegalStateException::new(String::from("Stopping, should never receive a message"))))
+    Err(ActorError::from(ComposedStoppingError::MessageWhileStopping))
   }
 
   fn receive_any(
@@ -62,14 +61,12 @@ impl<T: Send + 'static> ExtensibleBehavior<T> for ComposedStoppingBehavior<T> {
     _ctx: &mut dyn ActorContext<T>,
     _message: Box<dyn Any + Send>,
   ) -> Result<Behavior<T>, ActorError> {
-    Err(ActorError::from(IllegalStateException::new(String::from("Stopping, should never receive a message"))))
+    Err(ActorError::from(ComposedStoppingError::MessageWhileStopping))
   }
 
   fn receive_signal(&self, ctx: &mut dyn ActorContext<T>, signal: &Signal) -> Result<Behavior<T>, ActorError> {
     if !matches!(signal, Signal::PostStop) {
-      return Err(ActorError::message(format!(
-        "The ComposedStoppingBehavior should only ever receive a PostStop signal, but received {signal:?}"
-      )));
+      return Err(ActorError::from(ComposedStoppingError::UnexpectedSignal { signal: format!("{signal:?}") }));
     }
     if !self.last_behavior.is_deferred() {
       drop(self.last_behavior.interpret_signal(ctx, &Signal::PostStop)?);

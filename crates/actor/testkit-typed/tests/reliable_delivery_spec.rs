@@ -47,15 +47,15 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::{
-  error::IllegalArgumentException,
-  setup::{ActorSystemSetup, ClockSetup},
-};
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
-  delivery::{Confirmed, ConsumerController, Delivery, MessageWithConfirmation, ProducerController, RequestNext},
+  delivery::{
+    Confirmed, ConsumerController, Delivery, DeliveryArgumentError, MessageWithConfirmation, ProducerController,
+    RequestNext,
+  },
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe};
@@ -389,7 +389,7 @@ fn a_window_of_zero_delivers_first_message_and_fails_on_confirmation() {
   let delivery = deliveries.receive_message();
   assert_eq!(delivery.seq_nr, 1, "first delivery with window 0");
 
-  LoggingTestKit::error_cause::<IllegalArgumentException>()
+  LoggingTestKit::error_cause::<DeliveryArgumentError>()
     .with_message_contains("requirement failed: confirmedSeqNr [1] should be <= requestUpToSeqNr [0]")
     .expect(kit.system(), || {
       delivery.confirm_to.tell(Confirmed);
@@ -444,7 +444,7 @@ fn a_replacement_with_window_of_one_fails_repeated_request_past_window() {
   confirm_next(&new_deliveries, 2);
 
   // Trigger the repeated Request timer; confirmedSeqNr (2) > requestUpToSeqNr (1).
-  LoggingTestKit::error_cause::<IllegalArgumentException>()
+  LoggingTestKit::error_cause::<DeliveryArgumentError>()
     .with_message_contains("requirement failed: confirmedSeqNr [2] should be <= requestUpToSeqNr [1]")
     .expect(kit.system(), || {
       let tick = Duration::from_millis(10);
