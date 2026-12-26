@@ -309,6 +309,8 @@ dependencies = [
  "fraktor-actor-port",
  "fraktor-remote-kernel-domain",
  "fraktor-remote-port",
+ "fraktor-stream-kernel",
+ "fraktor-stream-port",
 ]
 
 [[package]]
