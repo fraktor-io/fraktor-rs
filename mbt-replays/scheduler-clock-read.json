@@ -9,6 +9,7 @@
     "scheduler-clock-read-call-files-unseen",
     "scheduler-clock-read-call-only-queues",
     "scheduler-clock-read-files-behind",
+    "scheduler-clock-read-files-next-tick",
     "scheduler-clock-read-leaves-unseen",
     "scheduler-clock-read-sleeps-long",
     "scheduler-clock-read-steps-beside"
