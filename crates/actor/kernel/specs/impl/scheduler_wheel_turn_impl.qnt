@@ -84,10 +84,10 @@ module scheduler_wheel_turn_impl {
 
   // fraktor-added: the step that has the turn: its thread, the task that runs, what the step answers in the end, and
   // whether another step was turned away. The other tasks that are `Taken` come after the one that runs.
-  type Turn = Free | HeldBy({ thread: int, runs: int, sleeps: bool, turnedAway: bool })
+  type Holder = { thread: int, runs: int, sleeps: bool, turnedAway: bool }
 
-  // fraktor-added: which overdue tasks a step takes: those of the earliest tick, or as a negative control does.
-  type Overdue = EarliestTick | TickFiledFirst | AllTicks
+  // fraktor-added: whether a step has the turn.
+  type Turn = Free | HeldBy(Holder)
 
   // fraktor-added: one record.
   type State = {
@@ -156,112 +156,114 @@ module scheduler_wheel_turn_impl {
     })
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/ExplicitlyTriggeredScheduler.scala:90
+  pure def precedes(s: State, id: int, other: int, byDue: bool): bool =
+    if (byDue and dueOf(s, id) != dueOf(s, other)) dueOf(s, id) < dueOf(s, other)
+    else if (placeOf(s, id) != placeOf(s, other)) placeOf(s, id) < placeOf(s, other)
+    else id < other
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/ExplicitlyTriggeredScheduler.scala:90
   pure def firstOf(s: State, ids: Set[int], byDue: bool): int =
     1.to(MAX_TASKS).fold(0, (first, id) =>
-      if (not(ids.contains(id))) first
-      else if (first == 0) id
-      else if (byDue and dueOf(s, id) != dueOf(s, first)) (if (dueOf(s, id) < dueOf(s, first)) id else first)
-      else if (placeOf(s, id) < placeOf(s, first)) id
-      else first)
+      if (ids.contains(id) and ids.forall(other => other == id or precedes(s, id, other, byDue))) id else first)
+
+  // fraktor-added: the queued tasks up to number `last`, but none that is booked.
+  pure def delayed(s: State, last: int): Set[int] =
+    1.to(MAX_TASKS).filter(id => id <= last and (match s.tasks.get(id) {
+      | Delayed(_) => true
+      | _ => false
+    }))
+
+  // fraktor-added: a task after `SchedulerInner::file_queue` at the time `at`, which files those up to number `last`.
+  pure def filedTask(s: State, at: int, last: int, id: int): Task =
+    match s.tasks.get(id) {
+      | Delayed(delay) =>
+        if (id <= last) Waits({ due: at + delay, place: s.filings * MAX_TASKS + id }) else Delayed(delay)
+      | _ => s.tasks.get(id)
+    }
+
+  // fraktor-added: the number of filings after one that files the tasks up to number `last`.
+  pure def filingsAfter(s: State, last: int): int = if (delayed(s, last) != Set()) s.filings + 1 else s.filings
 
   // fraktor-added: `SchedulerInner::file_queue` at the time `at`: files the tasks up to number `last`, but none that is
   // booked. An empty wheel first passes over the ticks up to `at`.
   pure def filed(s: State, at: int, last: int): State = {
-    val delayed = 1.to(MAX_TASKS).filter(id => id <= last and (match s.tasks.get(id) {
-      | Delayed(_) => true
-      | _ => false
-    }))
     val booked = 1.to(MAX_TASKS).exists(id => id <= last and s.tasks.get(id) == Booked)
     {
       ...s,
-      wheel: if (waiting(s) == Set() and (delayed != Set() or booked)) maxOf(s.wheel, at + 1) else s.wheel,
-      filings: if (delayed != Set()) s.filings + 1 else s.filings,
-      tasks: s.tasks.keys().mapBy(id => match s.tasks.get(id) {
-        | Delayed(delay) =>
-          if (id <= last) Waits({ due: at + delay, place: s.filings * MAX_TASKS + id }) else Delayed(delay)
-        | _ => s.tasks.get(id)
-      }),
+      wheel:
+        if (waiting(s) == Set() and (delayed(s, last) != Set() or booked)) maxOf(s.wheel, at + 1) else s.wheel,
+      filings: filingsAfter(s, last),
+      tasks: 1.to(MAX_TASKS).mapBy(id => filedTask(s, at, last, id)),
     }
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:344-355
-  pure def beginsNext(s: State, id: int, others: Set[int]): State =
-    { ...s, told: contract::begins(s.told, dueOf(s, id), others.map(other => dueOf(s, other))) }
+  pure def toldBegin(s: State, id: int, others: Set[int]): contract::Contract =
+    contract::begins(s.told, dueOf(s, id), others.map(other => dueOf(s, other)))
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/ExplicitlyTriggeredScheduler.scala:84-91
+  pure def ofEarliestTick(s: State, overdue: Set[int]): Set[int] =
+    overdue.filter(id => overdue.forall(other => dueOf(s, id) <= dueOf(s, other)))
+
+  // fraktor-added: for a negative control, the overdue tasks of the tick that was filed first.
+  pure def ofTickFiledFirst(s: State, overdue: Set[int]): Set[int] = {
+    val first = firstOf(s, overdue, false)
+    overdue.filter(id => dueOf(s, id) == dueOf(s, first))
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:331-363
-  pure def takes(s: State, t: int, which: Overdue): State = {
+  pure def takes(s: State, t: int, which: Set[int] => Set[int]): State = {
     val overdue = waiting(s).filter(id => dueOf(s, id) < s.wheel)
     val sleeps = overdue == Set() and s.wheel > s.now
-    val booked = 1.to(MAX_TASKS).filter(id => s.tasks.get(id) == Booked)
     val due =
-      if (sleeps) booked
-      else if (overdue != Set()) overdue.filter(id => match which {
-        | EarliestTick => dueOf(s, id) == dueOf(s, firstOf(s, overdue, true))
-        | TickFiledFirst => dueOf(s, id) == dueOf(s, firstOf(s, overdue, false))
-        | AllTicks => true
-      })
+      if (sleeps) 1.to(MAX_TASKS).filter(id => s.tasks.get(id) == Booked)
+      else if (overdue != Set()) which(overdue)
       else waiting(s).filter(id => dueOf(s, id) == s.wheel)
     val first = firstOf(s, due, true)
-    val intake = if (sleeps) filed(s, s.now, MAX_TASKS) else s
-    val after = {
-      ...intake,
+    {
+      ...s,
       wheel: if (sleeps or overdue != Set()) s.wheel else s.wheel + 1,
-      tasks: intake.tasks.keys().mapBy(id =>
-        if (due.contains(id)) Taken({ due: dueOf(s, id), place: placeOf(s, id) }) else intake.tasks.get(id)),
-    }
-    if (due == Set()) {
-      ...after,
-      answers: s.answers.set(t, if (sleeps) Sleeps else Advanced),
-      told: contract::answers(s.told, sleeps),
-    } else {
-      ...beginsNext(after, first, due.union(waiting(s))),
-      turn: HeldBy({ thread: t, runs: first, sleeps: sleeps, turnedAway: false }),
+      filings: if (sleeps) filingsAfter(s, MAX_TASKS) else s.filings,
+      tasks: 1.to(MAX_TASKS).mapBy(id =>
+        if (due.contains(id)) Taken({ due: dueOf(s, id), place: placeOf(s, id) })
+        else if (sleeps) filedTask(s, s.now, MAX_TASKS, id)
+        else s.tasks.get(id)),
+      turn: if (due == Set()) Free else HeldBy({ thread: t, runs: first, sleeps: sleeps, turnedAway: false }),
+      answers: s.answers.setBy(t, old => if (due != Set()) old else if (sleeps) Sleeps else Advanced),
+      told: if (due == Set()) contract::answers(s.told, sleeps) else toldBegin(s, first, due.union(waiting(s))),
     }
   }
 
   // fraktor-added: the task that runs has ended. `goesOn`: the step answers for a drive that it turned away.
-  pure def finished(s: State, goesOn: bool): State =
-    match s.turn {
-      | Free => s
-      | HeldBy(h) => {
-          val after = {
-            ...s,
-            tasks: s.tasks.set(h.runs, Ran),
-            ran: s.ran.union(Set(h.runs)),
-            told: contract::ends(s.told),
-          }
-          val left = taken(after)
-          val following = firstOf(after, left, true)
-          if (left != Set()) {
-            ...beginsNext(after, following, left),
-            turn: HeldBy({ ...h, runs: following }),
-          } else {
-            val sleeps = h.sleeps and not(goesOn and h.turnedAway)
-            {
-              ...after,
-              turn: Free,
-              answers: s.answers.set(h.thread, if (sleeps) Sleeps else Advanced),
-              told: contract::answers(after.told, sleeps),
-            }
-          }
-        }
+  pure def finished(s: State, h: Holder, goesOn: bool): State = {
+    val after = {
+      ...s,
+      tasks: 1.to(MAX_TASKS).mapBy(id => if (id == h.runs) Ran else s.tasks.get(id)),
+      ran: s.ran.union(Set(h.runs)),
+      told: contract::ends(s.told),
     }
+    val left = taken(after)
+    val following = firstOf(after, left, true)
+    val sleeps = h.sleeps and not(goesOn and h.turnedAway)
+    {
+      ...after,
+      turn: if (left != Set()) HeldBy({ ...h, runs: following }) else Free,
+      answers: s.answers.setBy(h.thread, old => if (left != Set()) old else if (sleeps) Sleeps else Advanced),
+      told: if (left != Set()) toldBegin(after, following, left) else contract::answers(after.told, sleeps),
+    }
+  }
 
   // fraktor-added: the step unwinds in the task that runs, and `dueAgain` gives the due tick of each task after it.
-  pure def unwound(s: State, dueAgain: int => int): State =
-    match s.turn {
-      | Free => s
-      | HeldBy(h) => {
-          ...s,
-          turn: Free,
-          ran: s.ran.union(Set(h.runs)),
-          tasks: s.tasks.keys().mapBy(id => match s.tasks.get(id) {
-            | Taken(w) => if (id == h.runs) Ran else Waits({ due: dueAgain(w.due), place: w.place })
-            | _ => s.tasks.get(id)
-          }),
-          told: contract::unwinds(s.told),
-        }
-    }
+  pure def unwound(s: State, h: Holder, dueAgain: int => int): State = {
+    ...s,
+    turn: Free,
+    ran: s.ran.union(Set(h.runs)),
+    tasks: 1.to(MAX_TASKS).mapBy(id => match s.tasks.get(id) {
+      | Taken(w) => if (id == h.runs) Ran else Waits({ due: dueAgain(w.due), place: w.place })
+      | _ => s.tasks.get(id)
+    }),
+    told: contract::unwinds(s.told),
+  }
 
   // fraktor-added: a call queues a task and reads the clock.
   pure def pushed(s: State, task: Task): State =
@@ -297,7 +299,10 @@ module scheduler_wheel_turn_impl {
     waiting(s).forall(id => dueOf(s, id) < s.wheel implies dueOf(s, id) <= s.now)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:344-355
-  pure def eachTaskRunsOnceIn(s: State): bool = s.ran == 1.to(MAX_TASKS).filter(id => s.tasks.get(id) == Ran)
+  pure def eachTaskRunsOnceIn(s: State): bool = and {
+    s.ran.forall(id => id.in(1.to(MAX_TASKS))),
+    1.to(MAX_TASKS).forall(id => s.ran.contains(id) == (s.tasks.get(id) == Ran)),
+  }
 
   // fraktor-added: the ranges that `anywhere` chooses from. A task has a state of its own once it is scheduled, and
   // each filing gave a place to a task that is not queued any more.
@@ -306,12 +311,12 @@ module scheduler_wheel_turn_impl {
     s.wheel >= 1,
     s.scheduled.in(0.to(MAX_TASKS)),
     s.filings.in(1.to(MAX_TASKS + 1)),
-    s.filings - 1 <= 1.to(MAX_TASKS).filter(id => match s.tasks.get(id) {
-      | Waits(_) => true
-      | Taken(_) => true
-      | Ran => true
-      | _ => false
-    }).size(),
+    s.filings - 1 <= 1.to(MAX_TASKS).fold(0, (count, id) => match s.tasks.get(id) {
+      | Waits(_) => count + 1
+      | Taken(_) => count + 1
+      | Ran => count + 1
+      | _ => count
+    }),
     1.to(MAX_TASKS).forall(id => (id > s.scheduled) == (s.tasks.get(id) == Unscheduled)),
     1.to(MAX_TASKS).forall(id => match s.calls.get(id) {
       | Holds(at) => id <= s.scheduled and at.in(0.to(s.now))
@@ -325,9 +330,9 @@ module scheduler_wheel_turn_impl {
     }),
   }
 
-  // fraktor-added: all that holds in every state, so that a single step from any such state keeps it.
+  // fraktor-added: all that holds in every state beside the contract, so that a single step from any such state keeps
+  // both. `composed` chooses only states that keep the contract.
   pure def inductive(s: State): bool = and {
-    contract::contractHolds(s.told),
     inRange(s),
     oneContextRunsIn(s),
     aStepRunsOneTickIn(s),
@@ -339,56 +344,91 @@ module scheduler_wheel_turn_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:267
   action start: bool = state' = initial
 
-  // fraktor-added: any state that keeps the invariant, reachable or not. No action reads `answers`.
-  action anywhere: bool = {
+  // fraktor-added: what `anywhere` chooses. `stage` is 0: delayed, 1: booked, 2: waits, 3: taken, 4: ran.
+  type Choice = {
+    clock: int,
+    position: int,
+    count: int,
+    filings: int,
+    stage: int -> int,
+    delay: int -> int,
+    due: int -> int,
+    place: int -> int,
+    holds: Set[int],
+    readAt: int -> int,
+    batchDue: int,
+    holder: Holder,
+  }
+
+  // fraktor-added: the state of a choice. No action depends on `answers`.
+  pure def composed(c: Choice): State = {
     val ids = 1.to(MAX_TASKS)
-    nondet clock = 0.to(MAX_NOW).oneOf()
-    nondet position = 1.to(MAX_NOW + 1).oneOf()
-    nondet count = 0.to(MAX_TASKS).oneOf()
-    nondet filed = 1.to(MAX_TASKS + 1).oneOf()
-    // 0: delayed, 1: booked, 2: waits, 3: taken, 4: ran.
-    nondet stage = ids.setOfMaps(0.to(4)).oneOf()
-    nondet delay = ids.setOfMaps(DELAYS).oneOf()
-    nondet due = ids.setOfMaps(0.to(MAX_NOW + 2)).oneOf()
-    nondet place = ids.setOfMaps(1.to(MAX_PLACE)).oneOf()
-    nondet holds = ids.powerset().oneOf()
-    nondet readAt = ids.setOfMaps(0.to(MAX_NOW)).oneOf()
-    nondet batchDue = 0.to(MAX_NOW).oneOf()
-    nondet thread = THREADS.oneOf()
-    nondet runs = ids.oneOf()
-    nondet sleeps = Set(false, true).oneOf()
-    nondet away = Set(false, true).oneOf()
-    val steps = ids.exists(id => id <= count and stage.get(id) == 3)
-    val s: State = {
-      now: clock,
-      wheel: position,
-      scheduled: count,
-      filings: filed,
+    val steps = ids.exists(id => id <= c.count and c.stage.get(id) == 3)
+    {
+      now: c.clock,
+      wheel: c.position,
+      scheduled: c.count,
+      filings: c.filings,
       tasks: ids.mapBy(id =>
-        if (id > count) Unscheduled
-        else if (stage.get(id) == 0) Delayed(delay.get(id))
-        else if (stage.get(id) == 1) Booked
-        else if (stage.get(id) == 2) Waits({ due: due.get(id), place: place.get(id) })
-        else if (stage.get(id) == 3) Taken({ due: batchDue, place: place.get(id) })
+        if (id > c.count) Unscheduled
+        else if (c.stage.get(id) == 0) Delayed(c.delay.get(id))
+        else if (c.stage.get(id) == 1) Booked
+        else if (c.stage.get(id) == 2) Waits({ due: c.due.get(id), place: c.place.get(id) })
+        else if (c.stage.get(id) == 3) Taken({ due: c.batchDue, place: c.place.get(id) })
         else Ran),
       calls: ids.mapBy(id =>
-        if (id <= count and (stage.get(id) == 0 or holds.contains(id))) Holds(readAt.get(id)) else NoCall),
-      turn: if (steps) HeldBy({ thread: thread, runs: runs, sleeps: sleeps, turnedAway: away }) else Free,
+        if (id <= c.count and (c.stage.get(id) == 0 or c.holds.contains(id))) Holds(c.readAt.get(id)) else NoCall),
+      turn: if (steps) HeldBy(c.holder) else Free,
       answers: THREADS.mapBy(_ => NoAnswer),
-      ran: ids.filter(id => id <= count and stage.get(id) == 4),
+      ran: ids.filter(id => id <= c.count and c.stage.get(id) == 4),
       told: {
         running: steps,
-        turnedAway: steps and away,
+        turnedAway: steps and c.holder.turnedAway,
         overlapped: false,
         unordered: false,
         forgotten: false,
       },
     }
+  }
+
+  // fraktor-added: any state that keeps the invariant, reachable or not. The numbers are chosen without a bound, since
+  // `inRange` bounds each one that the state holds.
+  action anywhere: bool = {
+    val ids = 1.to(MAX_TASKS)
+    nondet clock = Int.oneOf()
+    nondet position = Int.oneOf()
+    nondet count = Int.oneOf()
+    nondet filings = Int.oneOf()
+    nondet stage = ids.setOfMaps(0.to(4)).oneOf()
+    nondet delay = ids.setOfMaps(DELAYS).oneOf()
+    nondet due = ids.setOfMaps(Int).oneOf()
+    nondet place = ids.setOfMaps(Int).oneOf()
+    nondet holds = ids.powerset().oneOf()
+    nondet readAt = ids.setOfMaps(Int).oneOf()
+    nondet batchDue = Int.oneOf()
+    nondet thread = THREADS.oneOf()
+    nondet runs = ids.oneOf()
+    nondet sleeps = Set(false, true).oneOf()
+    nondet away = Set(false, true).oneOf()
+    val s = composed({
+      clock: clock,
+      position: position,
+      count: count,
+      filings: filings,
+      stage: stage,
+      delay: delay,
+      due: due,
+      place: place,
+      holds: holds,
+      readAt: readAt,
+      batchDue: batchDue,
+      holder: { thread: thread, runs: runs, sleeps: sleeps, turnedAway: away },
+    })
     all { inductive(s), state' = s }
   }
 
-  // fraktor-added: the states that the induction starts from.
-  action init: bool = any { start, anywhere }
+  // fraktor-added: the states that the induction starts from. `initial` is one of them (`theStartIsAChoiceTest`).
+  action init: bool = anywhere
 
   // fraktor-added: the clock moves on.
   action elapse: bool = all { state.now < MAX_NOW, state' = { ...state, now: state.now + 1 } }
@@ -418,9 +458,9 @@ module scheduler_wheel_turn_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:331-369
   action take(t: int): bool = all {
     isIdle(state, t),
-    state' = match state.turn {
-      | Free => takes(state, t, EarliestTick)
-      | HeldBy(h) => {
+    match state.turn {
+      | Free => state' = takes(state, t, overdue => ofEarliestTick(state, overdue))
+      | HeldBy(h) => state' = {
           ...state,
           turn: HeldBy({ ...h, turnedAway: true }),
           answers: state.answers.set(t, Sleeps),
@@ -430,7 +470,11 @@ module scheduler_wheel_turn_impl {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:344-363
-  action finish: bool = all { state.turn != Free, state' = finished(state, true) }
+  action finish: bool =
+    match state.turn {
+      | Free => all { false, state' = state }
+      | HeldBy(h) => state' = finished(state, h, true)
+    }
 
   // fraktor-added: the task that runs steps the wheel over a tick at which no task is due.
   action driveInside: bool = all {
@@ -441,7 +485,11 @@ module scheduler_wheel_turn_impl {
   }
 
   // fraktor-added: the step ends in a panic, and gives the turn and the tasks after the running one back.
-  action unwind: bool = all { state.turn != Free, state' = unwound(state, due => due) }
+  action unwind: bool =
+    match state.turn {
+      | Free => all { false, state' = state }
+      | HeldBy(h) => state' = unwound(state, h, due => due)
+    }
 
   // fraktor-added: next-state relation of the model.
   action step: bool = {
@@ -453,7 +501,7 @@ module scheduler_wheel_turn_impl {
 
   // fraktor-added: negative control, a step runs the tasks of the next tick beside the step that has the turn (#3067).
   action bugStepsBeside(t: int): bool = {
-    val beside = takes({ ...state, turn: Free }, t, EarliestTick)
+    val beside = takes({ ...state, turn: Free }, t, overdue => ofEarliestTick(state, overdue))
     all {
       isIdle(state, t),
       state.turn != Free,
@@ -472,36 +520,46 @@ module scheduler_wheel_turn_impl {
   }
 
   // fraktor-added: negative control, a step that sleeps does not go on for the drive that it turned away.
-  action bugForgets: bool = all {
+  action bugForgets: bool =
     match state.turn {
-      | Free => false
-      | HeldBy(h) => h.turnedAway and h.sleeps and taken(state).size() == 1
-    },
-    state' = finished(state, false),
-  }
+      | Free => all { false, state' = state }
+      | HeldBy(h) => all {
+          h.turnedAway and h.sleeps and taken(state).size() == 1,
+          state' = finished(state, h, false),
+        }
+    }
 
   // fraktor-added: negative control, a step runs the overdue tasks of the tick that was filed first.
-  action bugRunsInFilingOrder(t: int): bool = all {
-    state.turn == Free,
-    takes(state, t, TickFiledFirst).turn != takes(state, t, EarliestTick).turn,
-    state' = takes(state, t, TickFiledFirst),
+  action bugRunsInFilingOrder(t: int): bool = {
+    val broken = takes(state, t, overdue => ofTickFiledFirst(state, overdue))
+    all {
+      state.turn == Free,
+      broken.turn != takes(state, t, overdue => ofEarliestTick(state, overdue)).turn,
+      state' = broken,
+    }
   }
 
   // fraktor-added: negative control, a step runs the overdue tasks of all ticks, so that no deadline in between comes
   // before the later ones.
-  action bugRunsAllTicks(t: int): bool = all {
-    state.turn == Free,
-    takes(state, t, AllTicks).tasks != takes(state, t, EarliestTick).tasks,
-    state' = takes(state, t, AllTicks),
+  action bugRunsAllTicks(t: int): bool = {
+    val broken = takes(state, t, overdue => overdue)
+    all {
+      state.turn == Free,
+      broken.tasks != takes(state, t, overdue => ofEarliestTick(state, overdue)).tasks,
+      state' = broken,
+    }
   }
 
   // fraktor-added: negative control, the rest of a step that unwinds counts as due at the last tick, however far the
   // wheel has moved since the step took it.
-  action bugRestoresAtTheLastTick: bool = all {
-    state.turn != Free,
-    taken(state).size() > 1,
-    state' = unwound(state, _ => state.wheel - 1),
-  }
+  action bugRestoresAtTheLastTick: bool =
+    match state.turn {
+      | Free => all { false, state' = state }
+      | HeldBy(h) => all {
+          taken(state).size() > 1,
+          state' = unwound(state, h, _ => state.wheel - 1),
+        }
+    }
 
   // fraktor-added: the walks of `bugStepsBeside`.
   action mutantStepStepsBeside: bool = {
@@ -589,6 +647,22 @@ module scheduler_wheel_turn_impl {
     .then(take(2)).expect(state.ran == Set() and state.wheel == 2 and state.answers.get(2) == Sleeps and invariant)
     .then(finish).expect(state.ran == Set(1) and state.answers.get(1) == Advanced and invariant)
     .then(take(1)).then(finish).expect(state.ran == Set(1, 2) and invariant)
+
+  // fraktor-added: the induction starts from `initial` too, so it holds for every walk of a replay.
+  run theStartIsAChoiceTest = start.expect(invariant and state == composed({
+    clock: 0,
+    position: 1,
+    count: 0,
+    filings: 1,
+    stage: 1.to(MAX_TASKS).mapBy(_ => 0),
+    delay: 1.to(MAX_TASKS).mapBy(_ => 1),
+    due: 1.to(MAX_TASKS).mapBy(_ => 0),
+    place: 1.to(MAX_TASKS).mapBy(_ => 1),
+    holds: Set(),
+    readAt: 1.to(MAX_TASKS).mapBy(_ => 0),
+    batchDue: 0,
+    holder: { thread: 1, runs: 1, sleeps: false, turnedAway: false },
+  }))
 
   // fraktor-added: a step that sleeps goes on for the drive that it turned away.
   run aStepGoesOnForADriveThatItTurnedAwayTest = start
