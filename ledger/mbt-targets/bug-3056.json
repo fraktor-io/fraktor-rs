@@ -1,0 +1,18 @@
+{
+  "issue": 3056,
+  "behavior": "When the resizer of a pool made by context.actor_of fails on a message held during the start, the caller gets a ConfigurationException and the name is free, and the head that has started goes on without a registered parent",
+  "spec": "crates/actor/kernel/specs/interface/rejected_actor_start_contract.qnt",
+  "module": "rejected_actor_start_contract",
+  "run": "poolRefusedOnHeldMessageKeepsHeadTest",
+  "replay": "rejected-actor-start",
+  "evidence": {
+    "operation": "Create a pool whose resizer sends the pool a message in the initial resize and fails when that message is routed, and ask the head for its routees after the refusal",
+    "observation": "The caller gets a ConfigurationException with the failure of the resizer as its cause, the name is free, and the head and its routee answer",
+    "pending": {
+      "quint": "Locally, quint test passes poolRefusedOnHeldMessageKeepsHeadTest and the mutant run. The CI Apalache job URL is filled in after merge.",
+      "reach": "Locally, rejected_actor_start_matches_quint passes in cache mode. The CI job URL is filled in after merge.",
+      "rust": "Locally, rejected_actor_start_rejects_mutants names the step, action and field of mutantHeldMessageFailureStopsHead. The CI job URL is filled in after merge.",
+      "before_fix": "Without the fix the replay diverges at spawnPoolResizerFailsOnHeldMessage (startedHeadRunning)."
+    }
+  }
+}

@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Real-path `quint-connect` MBT replay of
-//! `crates/actor/kernel/specs/interface/rejected_actor_start_contract.qnt` (#2483, #3010, #3031, #3039).
+//! `crates/actor/kernel/specs/interface/rejected_actor_start_contract.qnt` (#2483, #3010, #3031, #3039, #3056).
 
 use std::{
   cell::RefCell,
@@ -36,8 +36,9 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::{
   actor::{
+    actor_path::ActorPath,
     actor_ref::ActorRef,
-    actor_system::{configuration::LoggingSettings, ActorSystem, RejectedExecutionException},
+    actor_system::{configuration::LoggingSettings, ActorSystem, RejectedExecutionException, WeakActorSystem},
     dead_letter::DeadLetter,
     deploy::{DefaultResizer, GroupKind},
     error::ActorCreationError,
@@ -50,6 +51,7 @@ use fraktor_actor_kernel::kernel::{
   event::EventClass,
   message::Message,
   routing::{
+    management::{GetRoutees, Routees},
     router_config::{GroupRouterConfig, PoolKind, RouterConfig},
     Resizer, Routee,
   },
@@ -261,6 +263,36 @@ impl Resizer for FirstTimeFailing {
   }
 }
 
+/// Sends its pool a message in the initial resize, and fails when the pool routes it.
+struct FailsOnHeldMessage {
+  system: WeakActorSystem,
+  path: ActorPath,
+  head: Arc<Mutex<Option<ActorRef>>>,
+}
+
+impl Resizer for FailsOnHeldMessage {
+  fn is_time_for_resize(&self, message_counter: u64) -> Result<bool, ActorError> {
+    if message_counter == 0 {
+      Ok(true)
+    } else {
+      Err(ActorError::custom(RESIZER_FAILED))
+    }
+  }
+
+  fn resize(&self, _current_routees: &[Routee]) -> Result<i32, ActorError> {
+    let head = self.system.resolve_actor_ref(&self.path);
+    head.tell("held", head.no_sender());
+    *self.head.lock().unwrap() = Some(head);
+    Ok(0)
+  }
+}
+
+/// Returns whether `head` still answers `GetRoutees`.
+fn head_answers(head: &ActorRef) -> bool {
+  let ask = head.ask(GetRoutees);
+  ask.try_await_result(TestTimeFactor::from_env().dilated(WAIT_LIMIT)).is_ok_and(|reply| reply.is::<Routees>())
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ComparedState {
@@ -274,6 +306,7 @@ struct ComparedState {
   refused_pool_routees_alive: bool,
   unregistered_supervise_error: bool,
   refused_child_released: bool,
+  started_head_running: bool,
   #[serde(skip)]
   trail: Option<Rc<RefCell<Trail>>>,
 }
@@ -311,6 +344,9 @@ impl ComparedState {
     if self.refused_child_released != other.refused_child_released {
       fields.push("refusedChildReleased");
     }
+    if self.started_head_running != other.started_head_running {
+      fields.push("startedHeadRunning");
+    }
     fields
   }
 }
@@ -333,6 +369,7 @@ impl Harness {
         refused_pool_routees_alive: false,
         unregistered_supervise_error: false,
         refused_child_released: false,
+        started_head_running: false,
         trail: None,
       },
     }
@@ -529,6 +566,12 @@ impl Harness {
     self.run_failing_router("failing_resizer", "pool_resizer_failed_config_err", dispatchers, || {});
   }
 
+  fn run_pool_resizer_fails_on_held_message(&mut self) {
+    let dispatchers =
+      Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5));
+    self.run_failing_router("failing_on_held", "pool_held_message_failed_config_err", dispatchers, || {});
+  }
+
   /// Creates a router of `kind` whose head or routee is on the failing dispatcher
   /// of `dispatchers`, or whose resizer fails. `recover` ends the failure once it has
   /// been seen.
@@ -566,6 +609,7 @@ impl Harness {
       kind: &'static str,
       outcome: RouterOutcome,
       first_started: FirstStarted,
+      started_head: Arc<Mutex<Option<ActorRef>>>,
     }
     impl Actor for RouterSpawner {
       fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
@@ -589,6 +633,13 @@ impl Harness {
           ),
           | "failing_resizer" => {
             probe.with_router(RouterConfig::new(PoolKind::RoundRobin, 1).with_resizer(InitialResizer(None)))
+          },
+          | "failing_on_held" => {
+            probe.with_router(RouterConfig::new(PoolKind::RoundRobin, 1).with_resizer(FailsOnHeldMessage {
+              system: context.system(),
+              path: context.self_ref().path().with_child("router"),
+              head: Arc::clone(&self.started_head),
+            }))
           },
           | "group_head" => Props::empty().with_group_router(
             GroupRouterConfig::new(GroupKind::RoundRobin, vec![String::from("/user/target")])
@@ -614,10 +665,17 @@ impl Harness {
     let reports = record_reports(&mut system);
     let outcome = Arc::new(Mutex::new(None));
     let first_started = FirstStarted::default();
+    let started_head = Arc::new(Mutex::new(None));
     let parent = system.actor_of(Props::new({
       let outcome = Arc::clone(&outcome);
       let first_started = Arc::clone(&first_started);
-      move || RouterSpawner { kind, outcome: Arc::clone(&outcome), first_started: Arc::clone(&first_started) }
+      let started_head = Arc::clone(&started_head);
+      move || RouterSpawner {
+        kind,
+        outcome: Arc::clone(&outcome),
+        first_started: Arc::clone(&first_started),
+        started_head: Arc::clone(&started_head),
+      }
     }));
     parent.tell("spawn", system.dead_letters());
     assert!(wait_until(|| outcome.lock().unwrap().is_some()));
@@ -634,10 +692,17 @@ impl Harness {
       self.state.unregistered_supervise_error = has_unregistered();
     }
     recover();
-    if matches!(kind, "pool_head" | "fixed_later_routee" | "resizable_later_routee" | "failing_resizer") {
+    if matches!(
+      kind,
+      "pool_head" | "fixed_later_routee" | "resizable_later_routee" | "failing_resizer" | "failing_on_held"
+    ) {
       assert!(wait_until(|| first_started.lock().unwrap().is_some()), "{kind}: a routee has started");
       let routee = first_started.lock().unwrap().clone().expect("a routee has started");
       self.state.refused_pool_routees_alive = answers(&routee, &system);
+    }
+    let head = started_head.lock().unwrap().take();
+    if let Some(head) = head {
+      self.state.started_head_running = head_answers(&head);
     }
     // The name is taken again only after the parent has handled `Supervise`: a
     // name in use counts as registered (`dungeon/Children.scala:169-179`).
@@ -653,7 +718,7 @@ impl Harness {
         let text = err.with_cause_ref::<&'static str, _>(|text| *text).expect("cause lock");
         if expected_outcome.contains("unmakeable") {
           text == Some(NO_THREADS)
-        } else if expected_outcome.contains("resizer_failed") {
+        } else if matches!(kind, "failing_resizer" | "failing_on_held") {
           text == Some(RESIZER_FAILED)
         } else {
           refused.is_some()
@@ -917,6 +982,9 @@ impl Harness {
         self.run_router_rejected_after(1, "resizable_later_routee", "resizable_pool_later_routee_rejected_config_err");
       },
       | "spawnPoolResizerFails" | "mutantPartlyStartedPoolStopsRoutees" => self.run_pool_resizer_fails(),
+      | "spawnPoolResizerFailsOnHeldMessage" | "mutantHeldMessageFailureStopsHead" => {
+        self.run_pool_resizer_fails_on_held_message();
+      },
       | "stayTerminated" => {},
       | other => panic!("unexpected Quint action: {other}"),
     }
@@ -1055,6 +1123,7 @@ fn rejected_actor_start_matches_quint() {
     "spawnFixedPoolLaterRouteeRejected",
     "spawnResizablePoolLaterRouteeRejected",
     "spawnPoolResizerFails",
+    "spawnPoolResizerFailsOnHeldMessage",
   ] {
     let single = replay_action(action, 1, 1);
     assert_eq!(single.steps_replayed, 1, "{action} must replay 1 step");
@@ -1083,6 +1152,7 @@ fn rejected_actor_start_rejects_mutants() {
     ("mutantUnmakeablePoolHeadCreated", vec!["routerNameFree", "lastOutcome", "unregisteredSuperviseError"]),
     ("mutantSystemActorOfUnmakeableStaysAlive", vec!["systemAlive"]),
     ("mutantPartlyStartedPoolStopsRoutees", vec!["refusedPoolRouteesAlive"]),
+    ("mutantHeldMessageFailureStopsHead", vec!["startedHeadRunning"]),
   ];
   for (action, fields) in mutants {
     let trail = replay_action(action, 1, 1);

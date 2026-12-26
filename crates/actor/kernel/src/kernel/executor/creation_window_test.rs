@@ -32,6 +32,7 @@ use crate::kernel::actor::test_support::ActorHandle;
 use crate::kernel::dispatch::{Dispatchers, MessageDispatcherInterceptor, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::event::{EventClass, EventStreamBus};
 use crate::kernel::executor::dispatcher_execution_context::DISPATCHER_LOG_SOURCE;
+use crate::kernel::routing::management::AdjustPoolSize;
 use crate::kernel::routing::router_config::{GroupRouterConfig, PoolKind, RouterConfig};
 use crate::kernel::routing::{Resizer, Routee};
 use crate::kernel::tests::{Rival, RivalLocks, StdLockFactory};
@@ -995,5 +996,54 @@ fn an_attached_pool_whose_start_fails_fails_its_parent_and_never_starts() {
     while pool.run_next() {}
     assert!(executor.is_terminated(), "{what}: the system does not wait for the pool");
     assert!(mailbox.is_closed(), "{what}: the end of the system closes the pool");
+  }
+}
+
+/// `replaceWith` swaps the started cell in although a message it hands over throws
+/// (`RepointableActorRef.scala:129-131, 224-250`). `context.actorOf` wraps the failure and
+/// frees the name (`ActorRefProvider.scala:752-762`, `dungeon/Children.scala:330-338`), and
+/// nobody stops the head, which goes on until somebody does or the system ends (#3056).
+#[test]
+fn a_pool_that_fails_on_a_message_held_during_its_start_leaves_its_head_running() {
+  for is_stopped in [true, false] {
+    let pool = HeldPool::default();
+    let locks = Arc::new(StdLockFactory);
+    let executor = pooled_executor("HeadGoesOn", &Arc::new(ChannelBoundary::new()), &pool, locks);
+    let (_bus, letters) = collect_dead_letters(&executor);
+    let parent = executor.try_spawn_user(Props::empty(), Some("parent")).unwrap();
+    while pool.run_next() {}
+    let started = Arc::new(Mutex::new(Vec::new()));
+    let (notes, taken) = (Arc::clone(&started), Arc::new(AtomicUsize::new(0)));
+    let count = Arc::clone(&taken);
+    let routee = Props::new(move || Survivor { started: Arc::clone(&notes), taken: Arc::clone(&count) });
+    let resizer = FailingResizer { at: FailsAt::HeldMessage, parent: parent.clone() };
+    let config = RouterConfig::new(PoolKind::RoundRobin, 1).with_resizer(resizer);
+
+    let refusal = executor.spawn_named_child(&parent, routee.with_router(config), "pool");
+
+    assert!(matches!(refusal, Err(ActorCreationError::Configuration(_))), "{refusal:?}");
+    assert!(parent.child_by_name("pool").is_none(), "the name is free");
+    while pool.run_next() {}
+    let first = started.lock().unwrap()[0].clone();
+    let head = first.actor_node().and_then(|node| node.parent().upgrade()).expect("the head of the routee");
+    head.tell(AdjustPoolSize::new(1), head.no_sender());
+    while pool.run_next() {}
+    assert_eq!(started.lock().unwrap().len(), 2, "the head takes messages and makes a routee");
+    assert_eq!(taken.load(Ordering::SeqCst), 0, "the message that threw is not routed");
+    assert_eq!(texts_of(&letters, &head), Vec::<String>::new(), "nothing goes to dead letters");
+    assert!(executor.spawn_named_child(&parent, Props::empty(), "pool").is_ok(), "the name can be taken again");
+
+    if is_stopped {
+      executor.stop(&head);
+      while pool.run_next() {}
+      assert!(head.mailbox_is_closed(), "somebody who has the head can stop it");
+      assert!(started.lock().unwrap().iter().all(ActorRef::mailbox_is_closed), "its routees end with it");
+      assert!(!executor.has_orphaned_stopping.load(Ordering::Acquire), "nothing remembers the head");
+      assert!(!parent.mailbox_is_closed(), "the parent does not care");
+    }
+    executor.begin_termination();
+    while pool.run_next() {}
+    assert!(executor.is_terminated(), "the system does not wait for the head");
+    assert!(head.mailbox_is_closed(), "the end of the system closes the head");
   }
 }
