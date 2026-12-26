@@ -1,0 +1,16 @@
+{
+  "spec": "crates/remote/kernel/specs/interface/remote_stream_connection_contract.qnt",
+  "source": "crates/remote/bundle/tests/remote_stream/replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "remote-stream-connection-mutants"
+  ],
+  "package": "fraktor-remote",
+  "target": "remote_tls_spec",
+  "test": "remote_stream::replay::remote_stream_connection_matches_quint_spec",
+  "job": "quint",
+  "step": "Remote bundle MBT"
+}
