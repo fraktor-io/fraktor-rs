@@ -316,6 +316,13 @@ inductive framing.stream_id.StreamId where
 structure framing.tcp_magic.TcpMagic where
   word : Std.U32
 
+/-- [fraktor_remote_kernel_domain::framing::tls_record_part::TlsRecordPart]
+    Source: 'crates/remote/kernel-domain/src/framing/tls_record_part.rs', lines 21:0-24:1
+    Visibility: public -/
+structure framing.tls_record_part.TlsRecordPart where
+  taken : Std.Usize
+  left : Std.Usize
+
 /-- [fraktor_remote_kernel_domain::handshake::callback_action::CallbackAction]
     Source: 'crates/remote/kernel-domain/src/handshake/callback_action.rs', lines 21:0-28:1
     Visibility: public -/
