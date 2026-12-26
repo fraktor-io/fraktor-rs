@@ -156,14 +156,18 @@ fn label(declared: Declared) -> &'static str {
   }
 }
 
-/// The `// spec-kind:` line before the first `module`, and what is wrong with it.
-fn header(text: &str) -> (Declared, String) {
-  let values: Vec<&str> = text
+/// What the lines before the first `module` say after `prefix`.
+fn header_values<'a>(text: &'a str, prefix: &'a str) -> impl Iterator<Item = &'a str> {
+  text
     .lines()
     .take_while(|line| !line.trim_start().starts_with("module "))
-    .filter_map(|line| line.trim().strip_prefix("// spec-kind:"))
+    .filter_map(move |line| line.trim().strip_prefix(prefix))
     .map(str::trim)
-    .collect();
+}
+
+/// The `// spec-kind:` line before the first `module`, and what is wrong with it.
+fn header(text: &str) -> (Declared, String) {
+  let values: Vec<&str> = header_values(text, "// spec-kind:").collect();
   match values.as_slice() {
     | [] => (Declared::Undeclared, "has no `// spec-kind:` line before its first `module`".into()),
     | ["interface"] => (Declared::Kind(Kind::Interface), String::new()),
@@ -394,7 +398,7 @@ fn replay_findings(claim: Kind, replays: &[Replay]) -> Vec<Finding> {
 
 /// Whether the spec follows the rules of `0.2.x`, which allow no second state variable.
 fn has_one_state_record(text: &str) -> bool {
-  text.lines().any(|line| line.starts_with("// spec-version: 0.2."))
+  header_values(text, "// spec-version:").any(|version| version.starts_with("0.2."))
 }
 
 /// The contract file that each `impl` spec keeps, or why it keeps none.

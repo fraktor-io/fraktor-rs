@@ -351,7 +351,8 @@ impl QuintText {
     let main = registered.and_then(|registered| self.module(&registered.main));
     let record = main.filter(|main| main.starting("var ").any(|variable| variable == "state: State"));
     let record = record.and_then(|main| main.body("type ", "State")).unwrap_or_default();
-    let fields = record.trim_matches(['{', '}']).split(',').filter_map(|field| field.split_once(':'));
+    let record = record.strip_prefix('{').and_then(|record| record.strip_suffix('}')).unwrap_or_default();
+    let fields = split_outside_brackets(record, &[","]).into_iter().filter_map(|field| field.split_once(':'));
     let mut seen = fields.filter(|(_, of)| of.trim() == "contract::Contract").map(|(name, _)| name.trim());
     let (Some(seen), None) = (seen.next(), seen.next()) else {
       return Err("its registered main module has no `var state: State` with one field of `contract::Contract`".into());

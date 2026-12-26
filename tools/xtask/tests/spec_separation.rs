@@ -39,6 +39,25 @@ module door {
 }
 "#;
 
+/// A `0.2.x` model, which keeps the state of its contract in a field of its one state record
+/// (#3000).
+const RECORD_TEXT: &str = r#"// spec-kind: impl
+// spec-version: 0.2.0
+module door {
+  import door_rules as contract from "./door_rules"
+
+  type State = { isOpen: bool, seen: contract::Contract }
+
+  var state: State
+
+  action init = state' = { isOpen: false, seen: contract::fresh }
+  action step = state' = { isOpen: true, seen: contract::open(state.seen) }
+
+  val openedOnce = state.seen.opened <= 1
+  val invariant = and { contract::contractHolds(state.seen, not(state.isOpen)), openedOnce }
+}
+"#;
+
 const API: &str = "crates/lib-a/specs/bell.qnt";
 const API_TEXT: &str = r#"// spec-kind: interface
 // Pekko v2.0.0, Mailbox.scala:219-240.
@@ -217,22 +236,7 @@ fn a_model_that_is_not_tied_says_which_piece_is_missing() {
 /// A `0.2.x` spec keeps the state of its contract in a field of its one state record (#3000).
 #[test]
 fn a_model_with_one_state_record_keeps_its_contract_in_a_field() {
-  let record = r#"// spec-kind: impl
-// spec-version: 0.2.0
-module door {
-  import door_rules as contract from "./door_rules"
-
-  type State = { isOpen: bool, seen: contract::Contract }
-
-  var state: State
-
-  action init = state' = { isOpen: false, seen: contract::fresh }
-  action step = state' = { isOpen: true, seen: contract::open(state.seen) }
-
-  val openedOnce = state.seen.opened <= 1
-  val invariant = and { contract::contractHolds(state.seen, not(state.isOpen)), openedOnce }
-}
-"#;
+  let record = RECORD_TEXT;
   assert_eq!(tie(record, RULES_TEXT, "door", "invariant"), Vec::<String>::new());
 
   let no_field = "its registered main module has no `var state: State` with one field of `contract::Contract`";
@@ -253,6 +257,51 @@ module door {
   for (name, old, new, detail) in forms {
     let above = format!("[NO_CONTRACT_ABOVE] {MODEL}: {detail}");
     assert_eq!(tie(&replaced(record, old, new), RULES_TEXT, "door", "invariant").first(), Some(&above), "{name}");
+  }
+}
+
+/// Only a trimmed line before the first `module` says the version, as with `// spec-kind:`.
+#[test]
+fn only_the_header_says_that_a_model_has_one_state_record() {
+  let version = "// spec-version: 0.2.0\n";
+  let indented = replaced(RECORD_TEXT, version, &format!("  {version}"));
+  assert_eq!(tie(&indented, RULES_TEXT, "door", "invariant"), Vec::<String>::new());
+
+  let old_form = "has no single module with a `var <seen>: contract::Contract` beside its own state";
+  let above = format!("[NO_CONTRACT_ABOVE] {MODEL}: {old_form}");
+  let without = replaced(RECORD_TEXT, version, "");
+  for late in
+    [format!("{without}{version}"), replaced(&without, "module door {\n", &format!("module door {{\n{version}"))]
+  {
+    assert_eq!(tie(&late, RULES_TEXT, "door", "invariant").first(), Some(&above), "{late}");
+  }
+  let old_model = format!("{MODEL_TEXT}{version}");
+  assert_eq!(tie(&old_model, RULES_TEXT, "door", "invariant"), Vec::<String>::new());
+}
+
+/// A field of a record inside `State` is no field of `State`.
+#[test]
+fn a_contract_inside_a_nested_record_is_no_field_of_the_state() {
+  let field = "seen: contract::Contract }";
+  for (name, fields) in [
+    ("beside the field", "last: { at: int, old: contract::Contract, by: int }, seen: contract::Contract }"),
+    ("last in the record", "seen: contract::Contract, last: { at: int, old: contract::Contract }}"),
+    ("in a tuple", "seen: contract::Contract, last: (int, { at: int, old: contract::Contract, by: int }), }"),
+  ] {
+    assert_eq!(
+      tie(&replaced(RECORD_TEXT, field, fields), RULES_TEXT, "door", "invariant"),
+      Vec::<String>::new(),
+      "{name}"
+    );
+  }
+
+  let no_field = "its registered main module has no `var state: State` with one field of `contract::Contract`";
+  let above = format!("[NO_CONTRACT_ABOVE] {MODEL}: {no_field}");
+  for fields in
+    ["last: { at: int, seen: contract::Contract, by: int } }", "last: { at: int, seen: contract::Contract }}"]
+  {
+    let nested = replaced(RECORD_TEXT, field, fields);
+    assert_eq!(tie(&nested, RULES_TEXT, "door", "invariant").first(), Some(&above), "{fields}");
   }
 }
 
