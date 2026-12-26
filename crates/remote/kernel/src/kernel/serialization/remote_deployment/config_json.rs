@@ -34,26 +34,16 @@ pub(super) enum ConfigJson {
 }
 
 impl ConfigJson {
-  /// Nothing nested deeper than this is read or written: a peer cannot make the reader recurse further, and
+  /// Nothing nested deeper than this is read or written: a peer cannot make this side recurse further, and
   /// what this side writes it can read.
   const MAX_DEPTH: usize = 32;
-
-  /// Reads one value, or says why `text` is none.
-  pub(super) fn parse(text: &str) -> Result<Self, String> {
-    let mut reader = Reader { rest: text };
-    let value = reader.value(0)?;
-    reader.skip_whitespace();
-    if reader.rest.is_empty() {
-      Ok(value)
-    } else {
-      Err(reader.unexpected())
-    }
-  }
 
   /// Reads the JSON string at the start of `text`, and gives what follows it as well.
   pub(super) fn parse_leading_text(text: &str) -> Result<(String, &str), String> {
     let mut reader = Reader { rest: text };
-    reader.expect('"')?;
+    if reader.character()? != '"' {
+      return Err(String::from("expected a quoted string"));
+    }
     Ok((reader.text()?, reader.rest))
   }
 
@@ -64,7 +54,7 @@ impl ConfigJson {
       && text.parse::<f64>().is_ok()
   }
 
-  fn check_depth(depth: usize) -> Result<(), String> {
+  pub(super) fn check_depth(depth: usize) -> Result<(), String> {
     if depth > Self::MAX_DEPTH {
       return Err(format!("nested deeper than [{}]", Self::MAX_DEPTH));
     }
@@ -180,95 +170,6 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
-  fn unexpected(&self) -> String {
-    match self.rest.chars().next() {
-      | Some(character) => format!("unexpected character [{}]", character.escape_debug()),
-      | None => String::from("unexpected end of input"),
-    }
-  }
-
-  fn skip_whitespace(&mut self) {
-    self.rest = self.rest.trim_start_matches([' ', '\t', '\r', '\n']);
-  }
-
-  /// Takes `token` when it comes next, after any whitespace.
-  fn takes(&mut self, token: char) -> bool {
-    self.skip_whitespace();
-    let rest = self.rest.strip_prefix(token);
-    self.rest = rest.unwrap_or(self.rest);
-    rest.is_some()
-  }
-
-  fn expect(&mut self, token: char) -> Result<(), String> {
-    if self.takes(token) {
-      Ok(())
-    } else {
-      Err(self.unexpected())
-    }
-  }
-
-  fn value(&mut self, depth: usize) -> Result<ConfigJson, String> {
-    ConfigJson::check_depth(depth)?;
-    if self.takes('{') {
-      return self.object(depth);
-    }
-    if self.takes('[') {
-      return self.list(depth);
-    }
-    if self.takes('"') {
-      return self.text().map(ConfigJson::Text);
-    }
-    self.literal()
-  }
-
-  fn object(&mut self, depth: usize) -> Result<ConfigJson, String> {
-    let mut fields = BTreeMap::new();
-    if self.takes('}') {
-      return Ok(ConfigJson::Object(fields));
-    }
-    loop {
-      self.expect('"')?;
-      let key = self.text()?;
-      self.expect(':')?;
-      let value = self.value(depth + 1)?;
-      if fields.contains_key(&key) {
-        return Err(format!("duplicate key [{key}]"));
-      }
-      fields.insert(key, value);
-      if !self.takes(',') {
-        self.expect('}')?;
-        return Ok(ConfigJson::Object(fields));
-      }
-    }
-  }
-
-  fn list(&mut self, depth: usize) -> Result<ConfigJson, String> {
-    let mut items = Vec::new();
-    if self.takes(']') {
-      return Ok(ConfigJson::List(items));
-    }
-    loop {
-      items.push(self.value(depth + 1)?);
-      if !self.takes(',') {
-        self.expect(']')?;
-        return Ok(ConfigJson::List(items));
-      }
-    }
-  }
-
-  fn literal(&mut self) -> Result<ConfigJson, String> {
-    let end = self.rest.find([',', '}', ']', ' ', '\t', '\r', '\n']).unwrap_or(self.rest.len());
-    let (word, rest) = self.rest.split_at(end);
-    let value = match word {
-      | "null" => ConfigJson::Null,
-      | "true" | "false" => ConfigJson::Literal(String::from(word)),
-      | _ if ConfigJson::is_number(word) => ConfigJson::Literal(String::from(word)),
-      | _ => return Err(self.unexpected()),
-    };
-    self.rest = rest;
-    Ok(value)
-  }
-
   /// Reads a string whose opening quote is taken.
   fn text(&mut self) -> Result<String, String> {
     let mut text = String::new();
@@ -284,7 +185,7 @@ impl Reader<'_> {
 
   fn character(&mut self) -> Result<char, String> {
     let mut characters = self.rest.chars();
-    let character = characters.next().ok_or_else(|| self.unexpected())?;
+    let character = characters.next().ok_or_else(|| String::from("unexpected end of input"))?;
     self.rest = characters.as_str();
     Ok(character)
   }

@@ -291,7 +291,8 @@ class CrateDependenciesTest(unittest.TestCase):
         )
         self.assertEqual(violations(metadata), [])
         kernel["dependencies"].extend(
-            {"name": name, "kind": None} for name in ("fraktor-stream-kernel", "fraktor-stream-port")
+            {"name": name, "kind": None}
+            for name in ("fraktor-stream-kernel", "fraktor-stream-port", "fraktor-config-kernel")
         )
         metadata["packages"].extend(
             [
