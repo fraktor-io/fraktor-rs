@@ -78,7 +78,17 @@ REMOTE_ALLOWED = {
     REMOTE_ADAPTOR_STD: {REMOTE_PORT},
     REMOTE_ADAPTOR_TOKIO: {REMOTE_PORT},
     REMOTE_KERNEL_DOMAIN: set(),
-    REMOTE_KERNEL: {REMOTE_PORT, REMOTE_KERNEL_DOMAIN, PORT, KERNEL, KERNEL_DOMAIN, STREAM_KERNEL, STREAM_PORT},
+    # The parser reads a `Config` that arrives in a message (`WireConfig.scala`).
+    REMOTE_KERNEL: {
+        REMOTE_PORT,
+        REMOTE_KERNEL_DOMAIN,
+        PORT,
+        KERNEL,
+        KERNEL_DOMAIN,
+        STREAM_KERNEL,
+        STREAM_PORT,
+        CONFIG_KERNEL,
+    },
     REMOTE_BUNDLE: {
         REMOTE_PORT,
         REMOTE_KERNEL,

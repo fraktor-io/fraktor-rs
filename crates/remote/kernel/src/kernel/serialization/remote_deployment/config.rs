@@ -16,12 +16,19 @@
 
 //! A configuration that crosses the wire.
 
-use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
+use alloc::{
+  collections::BTreeMap,
+  format,
+  string::{String, ToString},
+  vec::Vec,
+};
 
 use fraktor_actor_kernel::kernel::{
   actor::deploy::DeploymentValue,
   serialization::{SerializationError, SerializationErrorKind},
 };
+
+use fraktor_config_kernel::{value::ConfigValue, Config as Hocon};
 
 use super::config_json::ConfigJson;
 
@@ -56,14 +63,44 @@ impl Config {
     Ok(ConfigJson::Object(json).render().into_bytes())
   }
 
+  /// Reads HOCON, in which every `include` is an empty object (`WireConfig.scala:61-82`): a peer cannot make
+  /// this node read a file or ask a server.
   pub(in crate::kernel::serialization) fn decode(bytes: &[u8]) -> Result<Self, SerializationError> {
     if bytes.is_empty() {
       return Ok(Self::default());
     }
-    match ConfigJson::parse(&String::from_utf8_lossy(bytes)).map_err(|reason| Self::malformed(&reason))? {
-      | ConfigJson::Object(fields) => Ok(Self::new(ConfigJson::into_values(fields))),
-      | _ => Err(Self::malformed("the root is no object")),
-    }
+    let hocon = Hocon::parse_str_ignoring_includes(&String::from_utf8_lossy(bytes))
+      .map_err(|error| Self::malformed(&error.to_string()))?;
+    Self::read_fields(hocon.root().entries(), 0).map(Self::new).map_err(|reason| Self::malformed(&reason))
+  }
+
+  /// `depth` counts the objects and lists around `fields`.
+  fn read_fields(
+    fields: &BTreeMap<String, ConfigValue>,
+    depth: usize,
+  ) -> Result<BTreeMap<String, DeploymentValue>, String> {
+    fields.iter().map(|(key, value)| Ok((key.clone(), Self::read_value(value, depth + 1)?))).collect()
+  }
+
+  fn read_value(value: &ConfigValue, depth: usize) -> Result<DeploymentValue, String> {
+    ConfigJson::check_depth(depth)?;
+    Ok(match value {
+      | ConfigValue::Null(_) => DeploymentValue::Null,
+      | ConfigValue::Bool(flag, _) => DeploymentValue::Boolean(*flag),
+      | ConfigValue::Int(number, _) => DeploymentValue::Number(number.to_string()),
+      | ConfigValue::BigInt(number, _) => DeploymentValue::Number(number.to_string()),
+      | ConfigValue::Double(number, _) => {
+        DeploymentValue::Number(number.source_text().map_or_else(|| number.to_string(), String::from))
+      },
+      | ConfigValue::String(text, _) => DeploymentValue::Text(text.clone()),
+      | ConfigValue::List(items, _) => {
+        DeploymentValue::List(items.iter().map(|item| Self::read_value(item, depth + 1)).collect::<Result<_, _>>()?)
+      },
+      | ConfigValue::Object(object) => DeploymentValue::Object(Self::read_fields(object.entries(), depth)?),
+      | ConfigValue::Unresolved(unresolved) => {
+        return Err(format!("{}: a substitution is not resolved", unresolved.origin()));
+      },
+    })
   }
 
   pub(super) fn malformed(reason: &str) -> SerializationError {
