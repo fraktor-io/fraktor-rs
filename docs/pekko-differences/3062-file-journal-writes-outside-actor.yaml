@@ -1,0 +1,7 @@
+category: Temporary (to follow Pekko)
+topic: Writes of the file journal outside the journal actor
+pekko_source: '`persistence/src/main/scala/org/apache/pekko/persistence/journal/leveldb/LeveldbStore.scala:86-90`'
+current_behavior: In Pekko v2.0.0, the LevelDB journal writes inside the journal actor, on the thread that runs the actor, so no dispatcher can refuse a write. In fraktor, `FileJournal` (`crates/persistence/adaptor-std/src/storage/file_journal.rs`) hands each write and delete to a line of its own on the plugin dispatcher. The line runs them in order on a second thread of that pinned dispatcher, and a write fails when the dispatcher refuses it.
+issue: '#3062'
+resolution_plan: Run the writes and deletes of `FileJournal` inside the journal actor, and remove the line of writes and the write half of `persistence_file_store_refused_contract.qnt` (#3062).
+status: open

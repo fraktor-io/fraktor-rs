@@ -17340,7 +17340,7 @@
       "max_samples": 20,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "14f3e45f7759060a761f82a4fd489e319d10b984104bb6bb1eafc7cf31676a8d",
+      "qnt_closure_hash": "0224138956f81c80d170ef9959c999c5094de53cc0a9765f87e29eb7d8775e74",
       "itf_json_hash": "6d1ef1de2a4d7aaba54c588540ab75dd8b4fe67bcf579d11d0772f2ea8e349de"
     },
     "persistence_file_store_refused_contract/lostWritesStep": {
@@ -17353,7 +17353,7 @@
       "max_samples": 20,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "14f3e45f7759060a761f82a4fd489e319d10b984104bb6bb1eafc7cf31676a8d",
+      "qnt_closure_hash": "0224138956f81c80d170ef9959c999c5094de53cc0a9765f87e29eb7d8775e74",
       "itf_json_hash": "447e2bb5aa6ddff20d69089406535ac71fced040946fd410e6705d31c13c4985"
     },
     "persistence_file_store_refused_contract/step": {
@@ -17366,7 +17366,7 @@
       "max_samples": 20,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "14f3e45f7759060a761f82a4fd489e319d10b984104bb6bb1eafc7cf31676a8d",
+      "qnt_closure_hash": "0224138956f81c80d170ef9959c999c5094de53cc0a9765f87e29eb7d8775e74",
       "itf_json_hash": "fa6ada2798b65d35f70150bb53c781f5d3f1c72598b97558a385787ad8c78e59"
     },
     "persistence_journal_plugin_contract/deletionBugIgnoresTheOwner": {
