@@ -653,3 +653,109 @@ module persistence_typed_four_phase_contract {
     .then(snapLoadOk(0)).then(replayOk(0)).then(snapSaveOk(0))
     .expect(invariant and phase[0] == "Stopped" and teardown[0] == "PostStopPropagated")
 }
+
+// Proves `invariant` for runs of any length: it holds at the start, and one step from any state that
+// keeps `inductive` keeps it. `quint verify` checks this module, and the replays use the contract above.
+module persistence_typed_four_phase_induction {
+  import persistence_typed_four_phase_contract as effector
+
+  pure val PHASES = Set("NotStarted", "WaitPermit", "LoadSnap", "Replay", "Running", "Persisting", "StoringSnap",
+    "HeldSnap", "BackingOff", "Stopped")
+  pure val TEARDOWNS = Set("None", "PreRestartCaught", "PostStopCaught", "PreRestartPropagated", "PostStopPropagated")
+
+  // The trace has started in any state, and has not taken its step.
+  var isAnywhere: bool
+
+  // The free start covers every state that keeps this, so the ranges below are checked as well.
+  val inRange = all {
+    Set(0, 2).contains(effector::seeded),
+    Set("Alive", "Stopped", "Failed").contains(effector::firstBehavior),
+    Set(-1, 0, 1).contains(effector::permitHolder),
+    effector::ENTITIES.forall(id => and {
+      PHASES.contains(effector::phase[id]),
+      TEARDOWNS.contains(effector::teardown[id]),
+      effector::stashedCount[id] >= 0,
+      effector::stashedCount[id] <= effector::MAX_STASH,
+    }),
+  }
+
+  // A snapshot never holds more events than the state.
+  val snapshotWithinState = effector::ENTITIES.forall(id =>
+    0 <= effector::snapSeq[id] and effector::snapSeq[id] <= effector::stateLen[id])
+
+  // The phase tells whether the recovery of the incarnation is complete, until the incarnation ends.
+  val runningFollowsPhase = effector::ENTITIES.forall(id => and {
+    Set("NotStarted", "WaitPermit", "LoadSnap", "Replay").contains(effector::phase[id])
+      implies not(effector::reachedRunning[id]),
+    Set("Running", "Persisting", "StoringSnap", "HeldSnap").contains(effector::phase[id])
+      implies effector::reachedRunning[id],
+  })
+
+  val inductive = all { inRange, snapshotWithinState, runningFollowsPhase, effector::invariant }
+
+  // Any state. `step` goes on from those that keep `inductive` only. The lengths and sequence numbers
+  // have no bound. `lastAction`, `signals`, `signalLen` and `predicateLen` have one value each: no
+  // action decides by them, and the invariants read the last two only right after the step that sets them.
+  action anywhere = {
+    nondet opt = oneOf(Set(false, true))
+    nondet bo = oneOf(Set(false, true))
+    nondet seedCount = oneOf(Set(0, 2))
+    nondet delEv = oneOf(Set(false, true))
+    nondet fails = oneOf(Set(false, true))
+    nondet first = oneOf(Set("Alive", "Stopped", "Failed"))
+    nondet holder = oneOf(Set(-1, 0, 1))
+    nondet phase0 = PHASES.oneOf()
+    nondet phase1 = PHASES.oneOf()
+    nondet teardown0 = TEARDOWNS.oneOf()
+    nondet teardown1 = TEARDOWNS.oneOf()
+    nondet reached0 = oneOf(Set(false, true))
+    nondet reached1 = oneOf(Set(false, true))
+    nondet post0 = oneOf(Set(false, true))
+    nondet post1 = oneOf(Set(false, true))
+    nondet stashed0 = 0.to(effector::MAX_STASH).oneOf()
+    nondet stashed1 = 0.to(effector::MAX_STASH).oneOf()
+    nondet len0 = Int.oneOf()
+    nondet len1 = Int.oneOf()
+    nondet snap0 = Int.oneOf()
+    nondet snap1 = Int.oneOf()
+    nondet loaded0 = Int.oneOf()
+    nondet loaded1 = Int.oneOf()
+    nondet events0 = Int.oneOf()
+    nondet events1 = Int.oneOf()
+    nondet snaps0 = Int.oneOf()
+    nondet snaps1 = Int.oneOf()
+    all {
+      effector::lastAction' = effector::Init({ optionalSnap: opt, backoff: bo, seeded: seedCount, deleteEvents: delEv, teardownFails: fails, firstBehavior: first }),
+      effector::optionalSnap' = opt,
+      effector::backoff' = bo,
+      effector::seeded' = seedCount,
+      effector::deleteEvents' = delEv,
+      effector::teardownFails' = fails,
+      effector::firstBehavior' = first,
+      effector::permitHolder' = holder,
+      effector::phase' = [phase0, phase1],
+      effector::teardown' = [teardown0, teardown1],
+      effector::reachedRunning' = [reached0, reached1],
+      effector::postRecSnap' = [post0, post1],
+      effector::stashedCount' = [stashed0, stashed1],
+      effector::stateLen' = [len0, len1],
+      effector::snapSeq' = [snap0, snap1],
+      effector::loadedSnap' = [loaded0, loaded1],
+      effector::deletedEventsTo' = [events0, events1],
+      effector::deletedSnapsTo' = [snaps0, snaps1],
+      effector::signalLen' = [0, 0],
+      effector::predicateLen' = [0, 0],
+      effector::signals' = [],
+    }
+  }
+
+  action init = any {
+    all { isAnywhere' = false, effector::init },
+    all { isAnywhere' = true, anywhere },
+  }
+
+  action step = all { isAnywhere, inductive, isAnywhere' = false, effector::step }
+
+  // `isAnywhere or inductive`. The checker takes the parts of a `forall` one by one, which is quicker.
+  val invariant = (if (isAnywhere) Set() else Set(true)).forall(_ => inductive)
+}
