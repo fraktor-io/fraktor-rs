@@ -609,8 +609,8 @@ change.
 The count stays, so every run of a system still changes its word.
 
 **[#2480](https://github.com/fraktor-io/fraktor-rs/issues/2480) is done after step 6.** Pekko hands the
-mailbox itself to the executor. Here the executor gets a ticket that names a mailbox and the number of
-its run (`2480-executor-ticket.yaml`). This work keeps ticket and number. #2480 removes both, and with
+mailbox itself to the executor. Before #2480 the executor got a ticket that named a mailbox and the number of
+its run. This work keeps ticket and number. #2480 removes both, and with
 them the one clone of the mailbox handle that a message to an idle actor makes too much. The owner had
 accepted that clone on the condition that the next change removes it. On 2026-12-24 the owner decided
 that it may stay until #2480 comes after step 6.
@@ -626,6 +626,8 @@ The reason for the order is that four rules need ticket and number today, and th
 
 To do #2480 first was rejected. It would have to give these rules another form, and steps 5 and 6 would
 delete that form again.
+
+Ticket and number are gone since 2026-12-26 ([#105](issue-105-direct-hand-over.md)).
 
 Whether the count can go too is the last part of #2480. The JVM can wait for the end of an executor
 (`dispatch/ThreadPoolBuilder.scala:292`). The trait for executors here has only `shutdown`
@@ -790,7 +792,6 @@ This is what happens to the entries of `docs/pekko-differences/` that this work 
 | `2598-typed-extension-reentry.yaml`, `2480-runnable-one-run.yaml`, `2399-process-ends-with-main.yaml` | stay as they are |
 | `item-2226-terminate-progress.yaml` | stays. What it says about internal tasks, about the list of the pool and about the answers of hooks changes with steps 5 and 6 |
 | `635.yaml` | stays. What it says about deliveries that wait at the boundary goes away with the follow-up (section 8.2) |
-| `2480-executor-ticket.yaml` | a temporary entry. It goes away with #2480 (section 4.9), and not with this work |
 | `1925.yaml` | stays. Step 3 adds the case of a mixed system on a host that cannot wait (section 4.5) |
 
 ## 7. Verification

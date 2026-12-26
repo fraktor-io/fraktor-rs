@@ -30,7 +30,7 @@ Pekko v2.0.0 のテストを正とする規約の要約です。型の写し方�
 - **Pekko のソースファイルごとのモジュール（#1077）**：Pekko の 1 つのソースファイルから 2 つ以上の公開型を移植するときは、それらの型を、そのファイル名を snake case にしたサブモジュールの末端に置く（例：`FSM.scala` の型は `fsm.rs` を入口にした `fsm/` の下に置く）。公開型を 1 つだけ移植するソースファイルは、パッケージのモジュールの末端に置く。置き方はそのファイルの最初の型を移植するときに決める。これで、パッケージは `tools/syn-check` の `package-cohesion` の上限に収まる（[tools/syn-check/README.md](../../tools/syn-check/README.md#package-cohesion-と-cohesionlock)）。
 - **所有権モデル（accepted）**：
   - 既定は executor の単独所有＋ハンドル型。`ActorRef` の等しさとハッシュは id と世代で決まる。複数スレッドの dispatcher では配送ごとの登録表ロックを避けるため送り先に `Arc<Mailbox>` を持ってよい（上限はセルアクター 1 件につき 1 個、スケジュール予約ごとに 1 回だけクローンし、処理メッセージごとにはクローンしない）。`Context` は保持させず処理時に `&mut` で貸し出す。
-  - `Arc` / `Rc` は共有せざるを得ない場所（制御プレーン、スレッド境界の送信端、`Weak` 戻り辺）に限る。`Rc` はシャード内のみ。メールボックスから dispatcher・system・dead letters への戻り辺は `Weak` または ID を使い、クローズ時にキューを dead letters へ吐き出して `Envelope` 送信元との循環を切り、終了試験で解放（`Weak::upgrade().is_none()`）を確かめる。
+  - `Arc` / `Rc` は共有せざるを得ない場所（制御プレーン、スレッド境界の送信端、`Weak` 戻り辺）に限る。`Rc` はシャード内のみ。メールボックスから dispatcher・system・dead letters への戻り辺は `Weak` または ID を使い（承認済みの例外は 1 つ：プールで動くメールボックスは、閉じるまで `ExecutorLink` で自分の実行器とシステムを強く持つ。2026-12-26、#101）、クローズ時にキューを dead letters へ吐き出して `Envelope` 送信元との循環を切り、終了試験で解放（`Weak::upgrade().is_none()`）を確かめる。
   - 親子・DeathWatch・購読は、共有ポインタではなく所有テーブル／登録表で表す。
 
 ## Spec 移植の基準

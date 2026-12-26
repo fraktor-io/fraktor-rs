@@ -25,30 +25,37 @@ run is the executor's own.
 
 ## The protocol
 
-A waiting run is a number in its mailbox. Whoever takes the number with one
-compare-and-swap owns the run and its reservation. The executor gets the mailbox
-itself, as in Pekko, and no number
-([#2480](https://github.com/fraktor-io/fraktor-rs/issues/2480)). Holding the
-mailbox does not mean owning the run.
+The run of a mailbox waits in the mailbox itself, and the executor gets that
+mailbox, as in Pekko
+([#2480](https://github.com/fraktor-io/fraktor-rs/issues/2480)). The task that
+the executor has owns the run. Whoever has the task runs it, or gives the run up
+together with its share of the live work when the task is dropped. Only a close
+takes the run earlier. Each of them takes it with one atomic step, so one of them
+gets it.
 
-- **Numbers.** Each mailbox has one sequence. Only the holder of the scheduled
-  bit draws from it. A mailbox and a number name one run and never a second one.
-- **A sender** that wins the scheduled bit leaves the number in the mailbox. It
-  then reads the closed flag. If the mailbox has closed, it takes its own number
-  back and gives the run up. Otherwise it hands the executor the mailbox.
-- **A thread of the executor** takes the run that waits in its mailbox, whichever
-  it is. A mailbox has one waiting run at most. When none waits there, the thread
-  runs the first entry of the list that belongs to its dispatcher.
-- **A mailbox refused twice** becomes idle, as in Pekko. The sender takes back
-  only the run it left, which it knows by the number, because a newer run may
-  wait by then. It does this through the reference that it sends to, as Pekko
-  calls `mbox.setAsIdle()`. The run gives its own handle to the executor. A
-  message to an idle actor therefore costs 3 clones and 4 atomic operations, as
-  condition 1 of [the ownership model](issue-234-multithread-executor.md)
-  demands. A run that leaves messages has no other reference, so it clones one
-  before the hand-over, once for each run.
-- **A close** sets the closed flag, takes the number, and then takes the entries
-  of the mailbox out of the list.
+- **No numbers.** A mailbox stays scheduled from the hand-over of a run until the
+  run is over, so no second run can wait there to be told apart from the first.
+- **A sender** that wins the scheduled bit leaves the run in the mailbox. It then
+  reads the closed flag. If the mailbox has closed, it takes the run back and
+  gives it up. Otherwise it hands the executor the mailbox.
+- **A mailbox knows its executor.** The first hand-over asks the pool for the
+  executor and keeps the answer in the mailbox (`ExecutorLink`,
+  [#101](https://github.com/fraktor-io/fraktor-rs/issues/101)). Later ones take no
+  lock of the pool, as `registerForExecution` only reads the field
+  `executorService` (`Dispatcher.scala:62-65`, `:146-154`).
+- **A refused mailbox** asks the pool once more, as Pekko reads `executorService`
+  again (`Dispatcher.scala:153-158`). It gets another executor when the dispatcher
+  has replaced the one that the mailbox knew, and keeps the new one.
+- **A mailbox refused twice** becomes idle, as in Pekko. The refused task gives
+  its run up first. If the mailbox became idle first, a sender could leave a newer
+  run there, and the task would take that one. A message to an idle actor costs
+  no clone of the mailbox beside the one for the run, and neither does a run that
+  leaves messages: its handle goes to the executor again.
+- **A thread of the executor** takes the run that waits in its mailbox. When a
+  close has taken it, the thread does nothing.
+- **A close** sets the closed flag, takes the waiting run, takes the entries of the
+  mailbox out of the list, and gives up the link to the executor for good. A
+  hand-over that comes later cannot put the link back.
 - **The end of the system** moves no runs
   ([#2446](https://github.com/fraktor-io/fraktor-rs/issues/2446)). The guardians
   have mailboxes of their own, and their runs reach the executor as every other
@@ -60,8 +67,25 @@ mailbox does not mean owning the run.
 The list stays for systems that are driven by hand, for the calling-thread
 dispatcher, and for work of no mailbox.
 
-`WaitingRun` holds the number, whether the run waits, and whether the actor is in
-the table in one atomic word. `WaitingRunWord` in the kernel domain crate has the
+### Who holds whom
+
+The link holds the executor and the system strongly. So an attached mailbox keeps
+its system, and the system keeps the mailbox in its actor table. The owner
+approved this cycle on 2026-12-26 (#101), as an exception to condition 2 of
+[the ownership model](issue-234-multithread-executor.md). In Pekko a mailbox
+refers to its dispatcher in the same way until `detach`
+(`AbstractDispatcher.scala:201-206`). The close of the mailbox ends the cycle, and
+the end of a system closes all its mailboxes. A thread that hands a mailbox over
+or runs it has a reference to the link of its own meanwhile, because the mailbox
+may close in between.
+
+Reading the link takes it out of its slot (`CellSlot`), clones it, and puts it
+back. That is one load, two compare-and-swaps, and one count, all on words that
+belong to this mailbox. A load alone would not do: the close could free the link
+between the load and the clone.
+
+`WaitingRun` holds whether the run waits and whether the actor is in the table in
+one atomic word. `WaitingRunWord` in the kernel domain crate has the
 transitions of that word.
 
 ## Memory order
@@ -71,8 +95,8 @@ word of the other.
 
 | Side | First | Then |
 | --- | --- | --- |
-| Sender | leaves its number | reads the closed flag |
-| Close | sets the closed flag | takes the number |
+| Sender | leaves its run | reads the closed flag |
+| Close | sets the closed flag | takes the run |
 
 All of these accesses are `SeqCst`, so at least one side sees the other. With
 `Release` and `Acquire` both could read the old value, and a run would stay
@@ -97,8 +121,10 @@ different actors, or between an actor and the system's own work, do:
 3. The rule that a restarting child of the user guardian runs before other runs
    (`prioritize_run`) holds for systems that are driven by hand.
 4. If an executor drops a mailbox without a word and goes on, that actor waits
-   until its next stop or the end, as in Pekko. Before, a later ticket would have
-   picked the run up.
+   until the end, as in Pekko: its mailbox stays scheduled, and only a run clears
+   that. The lost run no longer counts as live work, so `terminate_and_run` and
+   the drop of the system do not wait for it. The owner approved this on
+   2026-12-26 (#101).
 
 With more than one worker, none of the orders in points 1 to 3 was fixed before.
 
@@ -117,16 +143,21 @@ code of Pekko that it follows.
 | Step of the model | Code |
 | --- | --- |
 | `sent` | `Mailbox::try_schedule` by a sender |
-| `submitted` | `ManualExecutor::keep_in_mailbox`, `look_again`, and `Mailbox::into_task` |
-| `accepted` | `ManualExecutor::dispatch` |
-| `refusedOnce`, `refusedTwice` | `DispatcherPool::dispatch`, `RecoverHandOver` |
-| `ranBox` | `Mailbox::claim_waiting` in `SharedTables::run_ticket` |
-| `finished` | the end of a run, and `ManualExecutor::submit_queued` |
+| `submitted` | `MailboxRun::hand_over`, `ManualExecutor::link`, and `MailboxRun::into_task` |
+| `accepted` | `ExecutorLink::hand_over` |
+| `refusedOnce`, `refusedTwice` | `ExecutorLink::hand_over_again` |
+| `replaced` | `LazyDispatcherExecutor`, whose `shutdown-timeout` has passed |
+| `died` | the drop of the tasks that an executor holds (`Mailbox::give_run_up`) |
+| `ranBox` | `Mailbox::enter_slot` and `SharedTables::run_handed_mailbox` |
+| `finished` | the end of a run, and `ExecutorLink::hand_over` |
 | `closedMailbox`, `stoppedInRun` | `Mailbox::close` |
 | `shutSystem` | `Executor::force_release` |
 
-`last` and `waiting` of the model are two parts of `WaitingRunWord`. The third
-part, whether the actor is in the table, is not in the model. All its actors are.
+`waiting` of the model is one part of `WaitingRunWord`. The other part, whether the
+actor is in the table, is not in the model. All its actors are. The model gives
+each hand-over a number, which the kernel does not have, so that it can tell
+whether a refused sender takes the run of somebody else. `link` of the model tells
+whether the mailbox knows an executor, and whether that one has been replaced.
 
 ### What the replay sees of each step
 
@@ -151,15 +182,20 @@ at the step that breaks.
 | `refusedStaysScheduled` | `oneRunPerMailbox` |
 | `refusedKeepsNumber` | `numberHasABox`, `sharesBalanced` |
 | `refusedLeaves` | `quietMeansNothingLeft` |
-| `noRecheck`, `closeKeepsNumber` | `closedKeepsNothing` |
+| `noRecheck`, `closeKeepsNumber`, `closeKeepsLink` | `closedKeepsNothing` |
 | `closeKeepsShare` | `sharesBalanced` |
 | `boxRunsNothing` | `numberHasABox`, `quietMeansNothingLeft` |
-| `boxOwnsRun` | `oneRunPerMailbox` |
+| `lostBoxKeepsRun` | `numberHasABox`, `quietMeansNothingLeft` |
+| `staleGivesUp` | `noStrandedMessage` |
 | `noLookAgain` | `noStrandedMessage` |
 | `silentClose` | `closeIsAnnounced` |
 
-`refusalByMailbox` breaks `refusalTakesItsOwn`. It needs a newer run in the
-mailbox of a refused sender, so it runs on the model alone.
+`idleBeforeGivingUpViolatesContractTest` breaks `refusalTakesItsOwn`. It needs a
+newer run in the mailbox of a refused sender, so it runs on the model alone.
+
+loom tries every order in which a mailbox closes while a sender hands it over
+([`close_during_hand_over.rs`](../../tools/kernel-loom-tests/src/close_during_hand_over.rs)).
+A closed mailbox keeps neither a run nor its executor in any of them.
 
 ### Bounds
 
