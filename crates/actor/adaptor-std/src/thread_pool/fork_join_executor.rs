@@ -33,6 +33,8 @@ use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
 use super::{
   fork_join_config::ForkJoinConfig,
   fork_join_state::ForkJoinState,
+  pool_gate::PoolGate,
+  task_queues::{Queued, TaskQueues},
   worker_loop::{run_tasks, Task},
 };
 
@@ -138,7 +140,7 @@ where
 ///
 /// Plays the part of the `fork-join-executor` of Pekko's default and internal
 /// dispatchers with `task-peeking-mode = "FIFO"` (`reference.conf:388-400`,
-/// `476-490`, `643-653`). A task submitted from outside the pool waits in a
+/// `476-490`, `641-651`). A task submitted from outside the pool waits in a
 /// queue all workers share. Every queue is first in, first out, and every
 /// task can run on every worker:
 ///
@@ -149,6 +151,10 @@ where
 /// - A submission wakes a sleeping worker, also when it comes from a callback that goes on to wait
 ///   for it. It wakes none when as many woken workers are still on their way as tasks wait.
 ///
+/// Every queue has a lock of its own. While all workers are busy, tasks are
+/// submitted and claimed under these locks alone. The pool's lock is for the
+/// workers that sleep, start, end, block, or panic.
+///
 /// Threads are named, replaced after a panic, and ended by
 /// [`shutdown`](DispatcherExecutor::shutdown) or the drop of the pool as those
 /// of a [`ThreadPoolExecutor`](super::ThreadPoolExecutor) are. The replacement
@@ -157,10 +163,15 @@ pub struct ForkJoinExecutor {
   shared: Arc<Shared>,
 }
 
+/// The lock of `state` may be held while one of a queue is taken, and never the
+/// other way round. Whoever changes `state` shows it at the `gate` before the
+/// lock is released.
 struct Shared {
   id: u64,
   name: String,
   keep_alive_time: Duration,
+  queues: TaskQueues,
+  gate: PoolGate,
   state: Mutex<ForkJoinState>,
   available: Condvar,
   started: AtomicU64,
@@ -186,34 +197,16 @@ impl ForkJoinExecutor {
   /// Panics when `name` contains a NUL byte, which a thread's name cannot hold.
   pub fn with_config(name: &str, config: ForkJoinConfig) -> Self {
     assert!(!name.contains('\0'), "the name of a fork-join pool cannot contain a NUL byte: {name:?}");
-    Self {
-      shared: Arc::new(Shared {
-        id: NEXT_POOL.fetch_add(1, Ordering::Relaxed),
-        name: name.to_owned(),
-        keep_alive_time: config.keep_alive_time(),
-        state: Mutex::new(ForkJoinState::with_limits(
-          config.parallelism().get(),
-          config.max_pool_size().get(),
-          config.minimum_runnable(),
-          config.task_peeking_mode(),
-        )),
-        available: Condvar::new(),
-        started: AtomicU64::new(0),
-      }),
-    }
+    Self { shared: Arc::new(Shared::new(name, &config)) }
   }
 }
 
 impl DispatcherExecutor for ForkJoinExecutor {
-  /// The lock stays held while a lazy worker thread starts, matching
-  /// [`ThreadPoolExecutor`](super::ThreadPoolExecutor): if the OS refuses the
-  /// thread and no worker is live, the submitted task is rejected without
-  /// stranding concurrent submissions.
   fn execute(&self, task: Task) -> Result<(), RejectedExecution> {
     let origin = self.shared.current_slot();
-    let wakes = self.shared.lock().submit(origin, task, |slot| Shared::start_thread(&self.shared, slot))?;
-    if wakes {
-      self.shared.available.notify_one();
+    let queued = self.shared.queues.push(origin, task, &self.shared.gate).map_err(RejectedExecution::new)?;
+    if queued.view.calls_for_worker(queued.waiting) {
+      return self.shared.summon(origin, &queued);
     }
     Ok(())
   }
@@ -223,11 +216,13 @@ impl DispatcherExecutor for ForkJoinExecutor {
   /// not claimed its task yet is active; one inside
   /// [`blocking`](super::blocking) is not.
   fn is_at_full_throttle(&self) -> bool {
-    self.shared.lock().is_at_full_throttle()
+    self.shared.gate.view().is_full()
   }
 
   fn shutdown(&self) {
-    self.shared.lock().shut_down();
+    let mut state = self.shared.lock();
+    state.shut_down();
+    self.shared.settle(state);
     self.shared.available.notify_all();
   }
 }
@@ -239,8 +234,63 @@ impl Drop for ForkJoinExecutor {
 }
 
 impl Shared {
+  fn new(name: &str, config: &ForkJoinConfig) -> Self {
+    let parallelism = config.parallelism().get();
+    let state = ForkJoinState::with_limits(parallelism, config.max_pool_size().get(), config.minimum_runnable());
+    Self {
+      id: NEXT_POOL.fetch_add(1, Ordering::Relaxed),
+      name: name.to_owned(),
+      keep_alive_time: config.keep_alive_time(),
+      queues: TaskQueues::new(parallelism, config.task_peeking_mode()),
+      gate: PoolGate::new(state.view()),
+      state: Mutex::new(state),
+      available: Condvar::new(),
+      started: AtomicU64::new(0),
+    }
+  }
+
   fn lock(&self) -> MutexGuard<'_, ForkJoinState> {
     self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+  }
+
+  /// Shows `state` at the gate and releases its lock.
+  fn settle(&self, state: MutexGuard<'_, ForkJoinState>) {
+    self.gate.publish(state.view());
+  }
+
+  /// Counts the tasks that wait, and says so at the gate beforehand.
+  ///
+  /// A submission reads the gate inside the lock of its queue. If it comes
+  /// before this look, the look counts its task. If it comes after, it finds
+  /// the note at the gate, or what the look led to, and waits for the pool's
+  /// lock. No task falls between the two.
+  ///
+  /// A signal and a starting thread each promise a look to the submissions
+  /// that count on them. So a look follows whenever a worker answers one.
+  fn look(&self, state: &ForkJoinState) -> usize {
+    self.gate.note_look();
+    self.queues.waiting(state.slots_with_tasks())
+  }
+
+  /// Finds a worker for the task that was just queued.
+  ///
+  /// The lock stays held while a lazy worker thread starts, matching
+  /// [`ThreadPoolExecutor`](super::ThreadPoolExecutor): if the OS refuses the
+  /// thread and no worker is live, the task is taken back and handed to the
+  /// caller, and no other submission is stranded.
+  fn summon(self: &Arc<Self>, origin: Option<usize>, queued: &Queued) -> Result<(), RejectedExecution> {
+    let mut state = self.lock();
+    let queue = self.queues.queue(origin);
+    let waiting = queue.lock().len();
+    let summoned = state.summon(waiting, |slot| Self::start_thread(self, slot));
+    let refused = summoned.as_ref().err().and_then(|_| queue.lock().withdraw(queued.stamp));
+    self.settle(state);
+    match (summoned, refused) {
+      | (Err(error), Some(task)) => return Err(RejectedExecution::new(task).with_cause(Box::new(error))),
+      | (Ok(true), _) => self.available.notify_one(),
+      | _ => {},
+    }
+    Ok(())
   }
 
   /// The slot of the current thread, when it works for this pool. A thread
@@ -257,13 +307,13 @@ impl Shared {
     let worker = Arc::clone(shared);
     let work = move || {
       let registration = Cell::new(Some(WorkerRegistration::enter(&worker, slot)));
-      let take = || {
-        let task = worker.take(slot);
+      let or_end = |task: Option<Task>| {
         if task.is_none() {
           registration.set(None);
         }
         task
       };
+      let take = || or_end(worker.take(slot));
       let replace = || {
         registration.set(None);
         let replaced = worker.replace_after_panic(slot);
@@ -272,20 +322,25 @@ impl Shared {
         }
         replaced
       };
-      run_tasks(take(), take, replace);
+      run_tasks(or_end(worker.take_first(slot)), take, replace);
     };
     thread::Builder::new().name(format!("{}-{number}", shared.name)).spawn(work).map(drop)
   }
 
   fn enter_blocking(self: &Arc<Self>, slot: usize) {
-    let wakes = self.lock().enter_blocking(slot, |new_slot| Self::start_thread(self, new_slot));
+    let mut state = self.lock();
+    let waiting = self.look(&state);
+    let wakes = state.enter_blocking(slot, waiting, |new_slot| Self::start_thread(self, new_slot));
+    self.settle(state);
     if wakes {
       self.available.notify_one();
     }
   }
 
   fn exit_blocking(&self, slot: usize) {
-    let wakes = self.lock().exit_blocking(slot);
+    let mut state = self.lock();
+    let wakes = state.exit_blocking(slot);
+    self.settle(state);
     if wakes {
       self.available.notify_all();
     }
@@ -295,57 +350,72 @@ impl Shared {
   /// workers, or retires `slot` immediately when the pool has surplus workers.
   /// Returns `true` when this panicked thread should exit `run_tasks`.
   fn replace_after_panic(self: &Arc<Self>, slot: usize) -> bool {
-    let (stop, wakes) = self.lock().replace(slot, |slot| Self::start_thread(self, slot));
+    let mut state = self.lock();
+    let waiting = self.look(&state);
+    let (stop, wakes) = state.replace(slot, waiting, |slot| Self::start_thread(self, slot));
+    self.settle(state);
     if wakes {
       self.available.notify_one();
     }
     stop
   }
 
-  /// Waits for the next task of the worker `slot`. Returns `None` once the
-  /// pool is shut down, has surplus workers above `effective_limit`, or the
-  /// worker stays idle past `keep_alive_time` with no task waiting.
-  fn take(&self, slot: usize) -> Option<Task> {
+  /// Takes the first task of the thread that has just started for `slot`.
+  fn take_first(self: &Arc<Self>, slot: usize) -> Option<Task> {
     let mut state = self.lock();
     state.arrive(slot);
+    self.take_or_sleep(state, slot)
+  }
+
+  /// Takes the next task of the worker `slot`. Without one it waits, and
+  /// returns `None` once the pool is shut down, has surplus workers above
+  /// `effective_limit`, or the worker stays idle past `keep_alive_time` with no
+  /// task waiting.
+  fn take(self: &Arc<Self>, slot: usize) -> Option<Task> {
+    self.queues.claim(slot, &self.gate).or_else(|| self.take_or_sleep(self.lock(), slot))
+  }
+
+  fn take_or_sleep(self: &Arc<Self>, mut state: MutexGuard<'_, ForkJoinState>, slot: usize) -> Option<Task> {
+    let mut idled = false;
     loop {
-      if state.is_surplus() {
-        let wakes = state.retire_surplus(slot);
-        drop(state);
+      let waiting = self.look(&state);
+      let surplus = state.is_surplus();
+      let task = if surplus || waiting == 0 { None } else { self.queues.claim(slot, &self.gate) };
+      if surplus || task.is_some() {
+        if surplus {
+          state.leave(slot, waiting);
+        } else {
+          state.go_on(slot);
+        }
+        // The submissions counted on this worker, and each only for its own
+        // queue. What it leaves behind needs another one.
+        let left = waiting - usize::from(task.is_some());
+        let wakes = state.summon(left, |slot| Self::start_thread(self, slot)).unwrap_or(false);
+        self.settle(state);
         if wakes {
           self.available.notify_one();
         }
+        return task;
+      }
+      if waiting > 0 {
+        // Workers that hold no pool lock were faster.
+        continue;
+      }
+      if idled || state.is_shutdown() {
+        state.leave(slot, waiting);
+        self.settle(state);
         return None;
       }
-      if let Some(task) = state.claim(slot) {
-        return Some(task);
-      }
-      if state.is_shutdown() {
-        state.leave(slot);
-        return None;
-      }
+      self.queues.end_streak(slot);
       state.fall_asleep(slot);
+      self.gate.publish(state.view());
       let (guard, waited) = self
         .available
         .wait_timeout_while(state, self.keep_alive_time, |state| state.keeps_sleeping())
         .unwrap_or_else(|poisoned| poisoned.into_inner());
       state = guard;
       state.wake_up();
-      if state.is_surplus() {
-        let wakes = state.retire_surplus(slot);
-        drop(state);
-        if wakes {
-          self.available.notify_one();
-        }
-        return None;
-      }
-      if let Some(task) = state.claim(slot) {
-        return Some(task);
-      }
-      if state.is_shutdown() || waited.timed_out() {
-        state.leave(slot);
-        return None;
-      }
+      idled = waited.timed_out();
     }
   }
 }

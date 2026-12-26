@@ -19,9 +19,8 @@ use std::{
   num::NonZeroUsize,
   panic,
   sync::{
-    atomic::AtomicU64,
     mpsc::{channel, Receiver, Sender},
-    Arc, Condvar, Mutex,
+    Arc, Mutex,
   },
   thread,
   time::{Duration, Instant},
@@ -29,7 +28,7 @@ use std::{
 
 use fraktor_actor_port::{executor::TaskPeekingMode, DispatcherExecutor, Runnable};
 
-use super::{ForkJoinConfig, ForkJoinExecutor, ForkJoinState, Shared};
+use super::{ForkJoinConfig, ForkJoinExecutor, Shared};
 use crate::{tests::dilated, thread_pool::blocking};
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -289,19 +288,15 @@ fn every_task_of_concurrent_bursts_runs_once() {
 
 #[test]
 fn a_replacement_started_after_the_shutdown_runs_what_waits_and_ends() {
-  let shared = Arc::new(Shared {
-    id: u64::MAX,
-    name: "late".to_owned(),
-    keep_alive_time: Duration::from_secs(60),
-    state: Mutex::new(ForkJoinState::with_limits(1, 0x7fff, 1, TaskPeekingMode::Fifo)),
-    available: Condvar::new(),
-    started: AtomicU64::new(0),
-  });
+  let shared = Arc::new(Shared::new("late", &ForkJoinConfig::new(NonZeroUsize::MIN)));
   let (sent, received) = channel();
-  shared.lock().submit(Some(0), Runnable::new(move || sent.send(thread_name()).unwrap()), |_| Ok(())).unwrap();
+  let task = Runnable::new(move || sent.send(thread_name()).unwrap());
+  shared.lock().go_on(0);
+  assert!(shared.queues.push(Some(0), task, &shared.gate).is_ok());
 
-  assert!(shared.lock().needs_workers());
-  shared.lock().shut_down();
+  let mut state = shared.lock();
+  state.shut_down();
+  shared.settle(state);
   Shared::start_thread(&shared, 0).unwrap();
 
   assert_eq!(next(&received), "late-1");
@@ -311,7 +306,7 @@ fn a_replacement_started_after_the_shutdown_runs_what_waits_and_ends() {
     assert!(Instant::now() < deadline, "the replacement does not end");
     thread::yield_now();
   }
-  assert!(!shared.lock().needs_workers());
+  assert_eq!(shared.queues.queue(Some(0)).lock().len(), 0);
 }
 
 #[test]
@@ -331,6 +326,32 @@ fn a_pool_with_a_free_thread_is_not_at_full_throttle() {
     thread::yield_now();
   }
   drop(two);
+}
+
+/// A worker that looks for a task is on its way to one or to sleep. The pool's
+/// lock hides which. The gate is read without that lock, so it must not say more.
+#[test]
+fn a_worker_that_wakes_only_to_find_nothing_does_not_fill_the_pool() {
+  let pool = pool(1);
+  let (sent, received) = channel();
+  submit(&pool, move || sent.send(()).unwrap());
+  next(&received);
+  let deadline = Instant::now() + dilated(WAIT);
+  let wait_for = |reached: &dyn Fn() -> bool| {
+    while !reached() {
+      assert!(Instant::now() < deadline, "the worker does not get there");
+      thread::yield_now();
+    }
+  };
+  wait_for(&|| pool.shared.gate.view().counts().asleep == 1);
+
+  // The look of the woken worker stops at this queue.
+  let queue = pool.shared.queues.queue(None).lock();
+  pool.shutdown();
+  wait_for(&|| pool.shared.gate.view().is_looking());
+
+  assert!(!pool.is_at_full_throttle(), "the worker has no task");
+  drop(queue);
 }
 
 #[test]
