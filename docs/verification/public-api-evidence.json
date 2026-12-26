@@ -6095,6 +6095,22 @@
     ],
     "scope": "How the output of an asynchronous boundary is flushed: nothing, one OnNext, or one batch, with a flush before a full buffer takes the next element."
   },
+  "stream-retry-flow": {
+    "lean": [
+      "tools/lean/product/StreamStage6/Proofs.lean#retry_no_never_exceeds_max_retries"
+    ],
+    "mbt": [
+      "stream-retry-flow"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/retry_flow_contract.qnt#retriesHold",
+      "crates/stream/kernel/specs/interface/retry_flow_contract.qnt#oneAtATime",
+      "crates/stream/kernel/specs/interface/retry_flow_contract.qnt#oneResultForEachElement",
+      "crates/stream/kernel/specs/interface/retry_flow_contract.qnt#completionWaitsForTheResult",
+      "crates/stream/kernel/specs/interface/retry_flow_contract.qnt#retriesWait"
+    ],
+    "scope": "The retry coordinator has one element in progress, gives one result for each element, retries it after the backoff and at most max_retries times, and completes after the result. An answer of the inner flow during the wait fails the stage when the timer fires (#2790)."
+  },
   "persistence-classic-eventsourced": {
     "mbt": [
       "persistence-classic-eventsourced"
