@@ -63,6 +63,7 @@ module create_failure_boundary {
     | CreateNamesItself | CreateNamesAnother
     | ReceiveNamesItself | ReceiveNamesAnother
     | ChildEnds
+    | Rests
 
   // fraktor-added: the one state variable.
   var state: State
@@ -140,9 +141,17 @@ module create_failure_boundary {
     lastAction' = ChildEnds,
   }
 
+  // fraktor-added: an actor that has ended does nothing more, so that no state is without a next one.
+  action rests: bool = all {
+    state.cell == Ended,
+    state' = state,
+    lastAction' = Rests,
+  }
+
   // fraktor-added: next-state relation of the model.
   action step: bool = any {
     start, startFails, createNamesItself, createNamesAnother, receiveNamesItself, receiveNamesAnother, childEnds,
+    rests,
   }
 
   // fraktor-added: negative control, a waiting actor drops the failure that `Create` carries.
