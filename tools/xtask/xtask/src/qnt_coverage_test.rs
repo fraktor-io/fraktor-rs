@@ -813,6 +813,8 @@ fn arguments_are_checked() {
     (&["--path"][..], "usage: xtask qnt-coverage"),
     (&["--jsn"][..], "unknown option `--jsn`"),
     (&["a", "b"][..], "unexpected argument `b`"),
+    (&["--pekko-specs", "--pekko-root"][..], "usage: xtask qnt-coverage"),
+    (&["--pekko-root", "pekko"][..], "`--pekko-root` needs `--pekko-specs`"),
   ] {
     let error = parse(args).expect_err("an error");
     assert!(error.starts_with(message), "{error}");

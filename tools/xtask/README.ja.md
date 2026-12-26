@@ -119,6 +119,15 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 - 型は、宣言したモジュールで区別します。同じ名前の型が 2 つあれば別々に数え、報告では型の前にモジュール名を付けます（`rules::Phase::Open`）。アクションは名前だけで示し、2 つのアクション型が同じ名前を持つときは型を前に付けます（`rules::Action::Fire`）。`any { .. }` が選択肢に挙げるアクションは、2 つのモジュールが同じ名前を挙げるときにモジュール名を前に付けます（`left::fire`）。`mbt::actionTaken` にはモジュール名がないため、どのモジュールのアクションかはマニフェストの `main` で決めます。そのモジュールが同じ名前のアクションを複数挙げるとき、または実行したモジュールが分からないときは、候補をすべて発火済みと数えます。
 - 判定は `check-domain::qnt_coverage` にあります。対象は、ミュータントの名前、数える変種、アクションの取得元、割合です。`tools/lean/tooling/QntCoverage.lean` で証明し、`check-domain/tests/qnt_coverage.rs` でテストします。
 
+### Pekko の `*Spec` のカバレッジ
+
+- `xtask qnt-coverage --pekko-specs [--pekko-root <dir>] [--json] [--path <spec-or-dir>] [root]`: Pekko v2.0.0 の `*Spec.scala` テストのうち、`// spec-kind: interface` の仕様が引用しているものを、移植先のクレート・Pekko のモジュール・ワークスペースごとに報告し、どの仕様も引用していないものを一覧にします（#3006）。ゲートではないため、数値にかかわらず 0 で終わり、引数・台帳・パスを読めないときだけ 1 で終わります。
+- 対象の `*Spec` は、`ledger/nodes.yaml` の `kind: test` のノードです。`do_not_port` のものは専用の列に出し、割合には含めません。`--path` が絞るのは引用する側の仕様で、`*Spec` の一覧は絞りません。
+- バージョン 0.2.x の仕様では、`// Pekko <commit> <path>:<line>` と `// spec:` の行だけを引用とみなします。それより古い仕様では、`*Spec.scala` を挙げるコメントをすべて引用とみなします。`by 0.2.x` の列は、0.2.x の仕様が引用する `*Spec` の数です。引用はモデルの出どころを示すもので、モデルの正しさは示しません。
+- `/src/` を含むパスは、台帳のパスと一致する必要があります。短いパスは、同じ名前のファイルのうち、名前の手前のディレクトリが最も多く一致するものを指します。同数なら、同じ仕様が完全なパスで挙げるものを指します。それでも決まらない引用と台帳にない引用は、何もカバーせず、最後に一覧にします。
+- Pekko のチェックアウトがあれば、引用した行にかかるテストケースも数え、残りを一覧にします。チェックアウトは `--pekko-root`、`PEKKO_ORIGINAL_ROOT`、`<root>/pekko` の順に探します。`tools/pekko-source/pekko-baseline.env` のコミットである必要がありますが、コマンドは確認しません。行のない引用はどのケースもカバーせず、広い範囲の引用は範囲内のケースをすべてカバーします。`xtask ledger-scala-cases` が読めないファイルのケースは数えず、そのファイル数を報告します。
+- 引用・パス・ケースの規則は `check-domain::pekko_spec_coverage` にあり、`check-domain/tests/pekko_spec_coverage.rs` でテストします。Lean では証明していません。判定と割合には、証明済みの `check-domain::qnt_coverage` を使います。`xtask/tests/qnt_coverage_pekko_specs.rs` がコマンドを実行します。
+
 ## 高速ゲート並列ランナー
 
 - `xtask light-check [--plan] --skipped FILE [--root DIR]`: `scripts/check_pr.sh` の既定の実行です（#2363）。変更したパスを読み、変更したパッケージごとの整形・clippy・選んだ試験を、軽いゲートと構造検査に並べて流します。省いた検査は、それを流す CI のジョブを付けて 1 行ずつ FILE に書き足します。`--plan` はコマンドを出すだけで流しません。検査が落ちると 1、変更を読めないと 2 で終わります。判定は `xtask-domain::light_check` にあり、`tests/light_check_mbt.rs` が `specs/light_check.qnt` の全ての場合を再生します。
