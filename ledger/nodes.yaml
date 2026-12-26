@@ -25620,6 +25620,9 @@ nodes:
     - test: refuse_each_time_out_of_its_bounds_with_the_text_of_pekko
       kind: auxiliary
       reason: '#2802: covers ArterySettings.scala:163-287, which no upstream test covers.'
+    - test: refuse_a_compression_table_size_that_no_table_can_have
+      kind: auxiliary
+      reason: '#451: covers TopHeavyHitters.scala:37-40, which no upstream test covers.'
     - test: accept_the_values_at_the_edge_of_their_bounds
       kind: auxiliary
       reason: '#2802: covers ArterySettings.scala:153-245, which no upstream test covers.'
