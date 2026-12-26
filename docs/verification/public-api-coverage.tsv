@@ -1358,6 +1358,7 @@ pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::is_at_most(sel
 pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::new(raw: u64) -> Self	data-value
 pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::next(self) -> Option<Self>	remote-system-message-domain
 pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::raw(self) -> u64	stored-value
+pub const fn fraktor_remote_kernel_domain::throwable::ThrowableVerdict::of(class: ReceivedClass, cause: ReceivedCause) -> Self	remote-throwable-verdict
 pub const fn fraktor_remote_kernel_domain::timer::FiringVerdict::of(active: Option<u64>, fired: u64, repeating: bool) -> Self	remote-firing-verdict
 pub const fn fraktor_remote_port::tls::TlsSession::new(protocol: String, cipher_suite: String, peer_certificates: Vec<Vec<u8>>) -> Self	remote-tls-session
 pub const fn fraktor_remote_testkit::FakeTimer::new(clock: FakeClock) -> Self	remote-testkit
@@ -2508,6 +2509,9 @@ pub enum fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision	remot
 pub enum fraktor_remote_kernel_domain::settings::SettingBound	remote-setting-bound
 pub enum fraktor_remote_kernel_domain::system_message::DeliveryPhase	remote-system-message-domain
 pub enum fraktor_remote_kernel_domain::system_message::ReplyKind	data-value
+pub enum fraktor_remote_kernel_domain::throwable::ReceivedCause	remote-throwable-verdict
+pub enum fraktor_remote_kernel_domain::throwable::ReceivedClass	remote-throwable-verdict
+pub enum fraktor_remote_kernel_domain::throwable::ThrowableVerdict	remote-throwable-verdict
 pub enum fraktor_remote_kernel_domain::timer::FiringVerdict	remote-firing-verdict
 pub enum fraktor_remote_port::FrameDecodeError	remote-framing-sink
 pub enum fraktor_remote_port::TimerKey	data-value
@@ -6036,6 +6040,8 @@ pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemotePr
 pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteProps::class_name(&self) -> &str	remote-daemon-msg-create
 pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteProps::with_deploy(mut self, deploy: &Deploy) -> Self	remote-daemon-msg-create
 pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteProps::with_tags(mut self, tags: BTreeSet<String>) -> Self	remote-daemon-msg-create
+pub fn fraktor_remote_kernel::kernel::serialization::throwable::ThrowableTypeRegistry::with_caused_type<T: Error + Clone + Send + Sync + 'static>(self, name: &str, parents: &[& str], from_text: fn(String) -> T, from_text_and_cause: fn(String, ActorError) -> T) -> Self	remote-throwable
+pub fn fraktor_remote_kernel::kernel::serialization::throwable::ThrowableTypeRegistry::with_type<T: Error + Clone + Send + Sync + 'static>(self, name: &str, parents: &[& str], from_text: fn(String) -> T) -> Self	remote-throwable
 pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::on_association_stream_completed(&mut self, peer_uid: u64, queue_index: u8)	remote-idle-shutdown
 pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::on_flush_finished(&mut self, timeout_scheduled: bool)	remote-idle-shutdown
 pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::on_stream_completed(&mut self, stream_id: u8)	remote-idle-shutdown
@@ -9502,6 +9508,16 @@ pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Open	remote-sys
 pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Stopped	remote-system-message-domain
 pub fraktor_remote_kernel_domain::system_message::ReplyKind::Ack	data-value
 pub fraktor_remote_kernel_domain::system_message::ReplyKind::Nack	data-value
+pub fraktor_remote_kernel_domain::throwable::ReceivedCause::Absent	remote-throwable-verdict
+pub fraktor_remote_kernel_domain::throwable::ReceivedCause::Failure	remote-throwable-verdict
+pub fraktor_remote_kernel_domain::throwable::ReceivedCause::Unreadable	remote-throwable-verdict
+pub fraktor_remote_kernel_domain::throwable::ReceivedClass::Bound { takes_text: bool, takes_cause: bool }	remote-throwable-verdict
+pub fraktor_remote_kernel_domain::throwable::ReceivedClass::Unbound	remote-throwable-verdict
+pub fraktor_remote_kernel_domain::throwable::ReceivedClass::Unknown	remote-throwable-verdict
+pub fraktor_remote_kernel_domain::throwable::ThrowableVerdict::Rebuilt	remote-throwable-verdict
+pub fraktor_remote_kernel_domain::throwable::ThrowableVerdict::RebuiltWithCause	remote-throwable-verdict
+pub fraktor_remote_kernel_domain::throwable::ThrowableVerdict::ReplacedUnderItsName	remote-throwable-verdict
+pub fraktor_remote_kernel_domain::throwable::ThrowableVerdict::ReplacedUnderNoName	remote-throwable-verdict
 pub fraktor_remote_kernel_domain::timer::FiringVerdict::Last	data-value
 pub fraktor_remote_kernel_domain::timer::FiringVerdict::Repeats	data-value
 pub fraktor_remote_kernel_domain::timer::FiringVerdict::Stale	data-value
@@ -10277,6 +10293,7 @@ pub mod fraktor_remote_kernel::kernel::serialization	data-value
 pub mod fraktor_remote_kernel::kernel::serialization::artery	data-value
 pub mod fraktor_remote_kernel::kernel::serialization::protobuf	namespace
 pub mod fraktor_remote_kernel::kernel::serialization::remote_deployment	remote-daemon-msg-create
+pub mod fraktor_remote_kernel::kernel::serialization::throwable	namespace
 pub mod fraktor_remote_kernel::kernel::shutdown	namespace
 pub mod fraktor_remote_kernel::kernel::system_message	namespace
 pub mod fraktor_remote_kernel::kernel::system_message::acker	namespace
@@ -10295,6 +10312,7 @@ pub mod fraktor_remote_kernel_domain::remote_deployment	remote-daemon-msg-create
 pub mod fraktor_remote_kernel_domain::remote_watcher	namespace
 pub mod fraktor_remote_kernel_domain::settings	namespace
 pub mod fraktor_remote_kernel_domain::system_message	namespace
+pub mod fraktor_remote_kernel_domain::throwable	namespace
 pub mod fraktor_remote_kernel_domain::timer	namespace
 pub mod fraktor_remote_port::tls	namespace
 pub mod fraktor_stream::dsl	namespace
@@ -10460,6 +10478,7 @@ pub struct fraktor_actor_adaptor_wasm::HostBoundary	wasm-browser-host-adapter
 pub struct fraktor_actor_adaptor_wasm::HostTaskSpawner	wasm-browser-host-adapter
 pub struct fraktor_actor_adaptor_wasm::HostWakeSignal	wasm-browser-host-signal
 pub struct fraktor_actor_adaptor_wasm::WasmExecutionHost	wasm-browser-host-adapter
+pub struct fraktor_actor_kernel::kernel::Done	remote-throwable
 pub struct fraktor_actor_kernel::kernel::actor::ActorContext<'a>	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::ActorIdentity	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::Dropped	gap-actor-executor
@@ -11173,6 +11192,7 @@ pub struct fraktor_remote_kernel::kernel::serialization::remote_deployment::Daem
 pub struct fraktor_remote_kernel::kernel::serialization::remote_deployment::DaemonMsgCreateSerializer	remote-daemon-msg-create
 pub struct fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteDeploymentAllowList	remote-daemon-msg-create
 pub struct fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteProps	remote-daemon-msg-create
+pub struct fraktor_remote_kernel::kernel::serialization::throwable::ThrowableTypeRegistry	remote-throwable
 pub struct fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown	remote-idle-shutdown
 pub struct fraktor_remote_kernel::kernel::shutdown::IdleShutdownSettings	remote-idle-shutdown
 pub struct fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation	remote-idle-shutdown
