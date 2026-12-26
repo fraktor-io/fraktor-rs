@@ -24,7 +24,7 @@ use core::time::Duration;
 
 use portable_atomic::Ordering;
 
-use super::TickDriver;
+use super::TickContext;
 use crate::kernel::actor::scheduler::light_array_revolver_scheduler::SchedulerInner;
 use crate::kernel::actor::scheduler::LightArrayRevolverScheduler;
 use fraktor_actor_port::scheduler::TickOutcome;
@@ -75,7 +75,8 @@ impl LightArrayRevolverScheduler {
   }
 
   /// Runs the due tasks of one drive turn of the system, stepping at most
-  /// the `SchedulerSettings::catch_up_tick_budget` ticks (#1710).
+  /// the `SchedulerSettings::catch_up_tick_budget` ticks (#1710). A tick that the
+  /// wheel has passed counts as well when overdue tasks wait for it.
   ///
   /// Without a budget the turn is all of
   /// [`fire_due_tasks`](Self::fire_due_tasks), through any tick the clock
@@ -90,9 +91,9 @@ impl LightArrayRevolverScheduler {
       return self.fire_due_tasks(before_tick);
     };
     if self.skip_idle_ticks() {
-      let turn = budget.turn(self.ticks_behind());
+      let turn = budget.turn(self.steps_behind());
       if self.step_ticks(turn.ticks(), before_tick) && !turn.more_remains() {
-        self.inner.take_in_queue(TickDriver::Manual);
+        self.inner.take_in_queue();
       }
     }
   }
@@ -126,9 +127,25 @@ impl LightArrayRevolverScheduler {
     self.inner.wheel.with(|wheel| wheel.moment_before_due_tick(now))
   }
 
+  /// Returns whether a task has come due that waits for the caller to drive the
+  /// system. While another thread runs the tasks of a step, that thread goes on with
+  /// the next ones, so the caller need not ([`WheelState::turns_away`]).
+  ///
+  /// [`WheelState::turns_away`]: crate::kernel::actor::scheduler::wheel_state::WheelState::turns_away
+  pub(crate) fn needs_drive(&self) -> bool {
+    self.has_due_work() && !self.is_stepped_elsewhere()
+  }
+
+  /// Returns whether another thread runs the tasks of a step. It then looks at the
+  /// wheel again for the caller.
+  fn is_stepped_elsewhere(&self) -> bool {
+    let caller = TickContext::of_caller();
+    self.inner.wheel.with(|wheel| wheel.turns_away(caller))
+  }
+
   /// Returns whether a task has come due that waits for the next drive of the
   /// system. The thread of a wheel that has one runs its tasks without a drive.
-  pub(crate) fn needs_drive(&self) -> bool {
+  pub(crate) fn has_due_work(&self) -> bool {
     self.inner.moved_by_hand()
       && !self.is_closed()
       && self.inner.has_scheduled()
@@ -140,27 +157,38 @@ impl LightArrayRevolverScheduler {
 
   /// Returns whether a budgeted turn left due work behind: the scheduler has
   /// a catch-up budget, no thread moves its wheel, it is open, holds an uncancelled task, and its wheel is
-  /// behind its clock. Without a budget it is always `false`, so the driver of
+  /// behind its clock or holds overdue tasks, and is not stepped by another thread. Without a budget it is always `false`, so the driver of
   /// a system without one behaves as before (#1710).
   pub(crate) fn is_catching_up(&self) -> bool {
     self.inner.catch_up_tick_budget.is_some()
       && !self.drives_itself()
       && !self.is_closed()
       && self.inner.has_active_scheduled()
-      && self.ticks_behind() > 0
+      && self.steps_behind() > 0
+      && !self.is_stepped_elsewhere()
   }
 
-  fn ticks_behind(&self) -> u64 {
-    self.inner.on_wheel_now(|_, wheel, now_nanos| wheel.ticks_behind(now_nanos))
+  fn steps_behind(&self) -> u64 {
+    self.inner.on_wheel_now(|_, wheel, now_nanos| wheel.steps_behind(now_nanos))
   }
 
   /// Returns how long the driver of the system may wait before it steps the
-  /// wheel again, or `None` when the wheel needs no step of it.
+  /// wheel again, or `None` when the wheel needs no step of it. An overdue task does
+  /// not wait for the next tick. While another thread steps the wheel, the driver
+  /// looks again after a tick.
   pub(crate) fn time_until_next_tick(&self) -> Option<Duration> {
     if self.drives_itself() || self.is_closed() || !self.inner.has_scheduled() {
       return None;
     }
-    let sleep_nanos = self.inner.on_wheel_now(|_, wheel, now_nanos| wheel.sleep_time_nanos(now_nanos));
+    if self.is_stepped_elsewhere() {
+      return Some(self.tick_duration());
+    }
+    let sleep_nanos = self.inner.on_wheel_now(|_, wheel, now_nanos| {
+      if wheel.has_pending_due() {
+        return 0;
+      }
+      wheel.sleep_time_nanos(now_nanos)
+    });
     Some(Duration::from_nanos(sleep_nanos.max(0).unsigned_abs()))
   }
 }

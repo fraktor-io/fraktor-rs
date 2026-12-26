@@ -1,8 +1,8 @@
 {
   "issue": 2276,
-  "behavior": "時計を読んでから車輪のロックを取るまでに止まった予約の呼び出しが、古い時刻で予約を車輪に入れても、車輪が通り過ぎた tick に当たる予約は次の tick に入れる。だから予約は車輪がもう一周するまで待たされない",
+  "behavior": "A call of `schedule_once` held between its clock read and the wheel lock files its task from an old time. When the wheel has passed the tick of the task, the next step runs the task, though the clock stands, as Pekko's scheduler of tests does. The task does not wait for a turn of the wheel or for the next tick",
   "spec": "crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt",
-  "module": "scheduler_clock_read",
-  "run": "aTaskTheWheelPassedRunsAtTheNextTickTest",
+  "module": "scheduler_clock_read_impl",
+  "run": "anOverdueTaskRunsInTheNextStepTest",
   "replay": "scheduler-clock-read"
 }

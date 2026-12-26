@@ -32,10 +32,11 @@ fn a_due_time_inside_a_tick_is_rounded_up() {
 }
 
 #[test]
-fn a_task_due_at_a_passed_tick_goes_into_the_next_bucket() {
-  assert_eq!(slot(0, 10, 10), (0, 10));
-  assert_eq!(slot(0, 10, 11), (0, 11));
-  assert_eq!(slot(0, 10, 51), (0, 19));
+fn a_tick_that_the_wheel_has_passed_lies_behind_it() {
+  let is_passed = |wheel_tick| WheelSlot::for_task(0, TICK, 10, wheel_tick, MASK).is_passed();
+  assert_eq!((slot(0, 10, 10), is_passed(10)), ((0, 10), false));
+  assert_eq!((slot(0, 10, 11), is_passed(11)), ((-1, 10), true));
+  assert_eq!((slot(0, 10, 51), is_passed(51)), ((-41, 10), true));
 }
 
 #[test]
@@ -47,16 +48,16 @@ fn a_delay_longer_than_a_turn_of_the_wheel_keeps_its_ticks() {
 fn the_offset_holds_when_the_tick_wraps_around() {
   let elapsed = (i64::from(i32::MAX) - 1) * TICK;
   assert_eq!(slot(elapsed, 10, i32::MAX - 1), (10, 6 + 2));
-  assert_eq!(slot(elapsed, 1, i32::MIN), (0, 0));
+  assert_eq!(slot(elapsed, 1, i32::MIN), (-1, 31));
 }
 
-/// The offset of the first task out of reach wraps around, and the wheel would
-/// run that task in its next tick.
+/// The offset of the first task out of reach wraps around, and the task would
+/// count as overdue.
 #[test]
 fn a_slot_reaches_as_far_as_its_offset_counts() {
   let far = i64::from(i32::MAX) - 1;
   assert!(WheelSlot::reaches(far as u64, 1));
   assert_eq!(slot((far - 1) * TICK + 1, 1, 0).0, i32::MAX);
   assert!(!WheelSlot::reaches(far as u64 + 1, 1));
-  assert_eq!(slot(far * TICK + 1, 1, 0).0, 0);
+  assert_eq!(slot(far * TICK + 1, 1, 0).0, i32::MIN);
 }

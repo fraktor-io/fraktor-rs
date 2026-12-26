@@ -1762,7 +1762,7 @@ impl SharedTables {
   /// is replaced in between, which moves the deadlines, the time is read
   /// again.
   pub(super) fn fire_due_timers(&self) {
-    self.fire_timers_due_by(&|now| (self.manual.pool().is_some() || !self.scheduler.needs_drive()).then_some(now));
+    self.fire_timers_due_by(&|now| (self.manual.pool().is_some() || !self.scheduler.has_due_work()).then_some(now));
   }
 
   /// [`fire_due_timers`](Self::fire_due_timers), but up to the moment `latest`

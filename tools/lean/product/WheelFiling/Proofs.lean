@@ -1,17 +1,26 @@
 import WheelFiling.Funs
 
 /-! Proofs of the decisions of the scheduler on a time read before the wheel lock (#2276): those of a
-step and of a call, `WheelSlot::for_task` and `WheelSlot::reaches`, and that of a
-scheduling call alone (`SchedulerInner::file_queue`), `tasks_to_file`
+step and of a call, `WheelSlot::for_task`, `WheelSlot::is_passed` and `WheelSlot::reaches`, and that
+of a scheduling call alone (`SchedulerInner::file_queue`), `tasks_to_file`
 (`crates/actor/kernel-domain/src/actor/`), extracted by Aeneas into `WheelFiling.Funs`, against
 the rules of `crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt`:
 
-| `scheduler_clock_read.qnt` | theorem |
+| `scheduler_clock_read_impl.qnt` | theorem |
 |---|---|
-| `nothingPassed` | `never_behind_the_wheel` |
+| `aThreadPassesNoTask` | `passed_exactly_behind_the_wheel` |
+| `neverEarly` (an overdue task) | `an_overdue_task_has_come_due` |
 | `neverEarly` (the slot of a task) | `never_early` |
 | `neverEarly` (the tasks a call may file) | `files_exactly_the_noted_tasks` |
 | `filedWithinDelay` | `no_extra_turn`, `waits_at_most_the_delay_and_a_tick` |
+
+`WheelTurn` decides which context may run the tasks of a step
+(`crates/actor/kernel/specs/impl/scheduler_wheel_turn_impl.qnt`):
+
+| `scheduler_wheel_turn_impl.qnt` | theorem |
+|---|---|
+| `oneContextRuns` | `a_free_turn_admits_everybody`, `a_taken_turn_admits_its_holder_alone` |
+| `contractHolds` | `turning_away_lasts_until_the_turn_ends`, `turning_away_is_noted_exactly_on_a_held_turn`, `nobody_waits_for_a_free_turn` |
 
 `idle_ticks` has no model of its own. Counting ticks at once has to leave the wheel as stepping
 through them does (`WheelState::advance_bucket`), so its theorems compare it with those steps:
@@ -25,10 +34,11 @@ to a tick (`due_tick_covers`, `due_tick_tight`). The wrapped difference of the d
 wheel's tick is their true difference while that fits in an `i32`. A wheel that is `B` ticks behind
 has `elapsed < (W + B) * tick`, so the difference is at most the delay and `B`. `reaches` keeps that
 in an `i32` (`reaches_while_the_offset_fits`), and only a pause of 2 ^ 31 ticks could break it on the
-other side. Clamping the difference at zero never moves a task before the wheel, and moves it only
-later, so it is never early. Where the clamp acts the task is in the bucket stepped next; elsewhere
-only the rounding is added. Only a scheduling call on a wheel moved by hand meets the clamp: a step
-reads the clock again when the wheel has moved (#3044).
+other side. The offset is that difference, as in Pekko's `checkQueue`
+(`LightArrayRevolverScheduler.scala:291-302`). It is negative exactly when the wheel has passed the
+due tick, and then the due time has come, because the wheel is at most one tick ahead of the clock.
+Only a scheduling call on a wheel moved by hand meets that: a step reads the clock again when the
+wheel has moved (#3044). The task then waits in no bucket, and the next step runs it (#3067).
 -/
 
 namespace WheelFiling.Spec
@@ -95,17 +105,22 @@ theorem wrapped_difference (F W : Int) (hlo : -2 ^ 31 ≤ F - W) (hhi : F - W < 
   rw [Int.sub_bmod_bmod, Int.bmod_sub_bmod]
   exact Int.bmod_eq_of_le (by scalar_tac) (by scalar_tac)
 
+private theorem i32_bmod (x : Std.I32) : Int.bmod x.val (2 ^ 32) = x.val := by
+  have hlo : -2 ^ 31 ≤ x.val := by scalar_tac
+  have hhi : x.val < 2 ^ 31 := by scalar_tac
+  exact Int.bmod_eq_of_le (by scalar_tac) (by scalar_tac)
+
 private theorem bucket_of_eq (tick : Std.I32) (m : Std.Usize) :
     actor.wheel_slot.WheelSlot.bucket_of tick m = ok (IScalar.hcast .Usize tick &&& m) := by
   unfold actor.wheel_slot.WheelSlot.bucket_of
   simp only [lift, bind_ok]
 
 /- Informal: every step of the computation fits: the due time is below 2 ^ 95 in 128 bits. The
-offset is the wrapped difference, clamped at zero, and the bucket is where the wheel's own
-wrapping counter points after that many steps. -/
+offset is the wrapped difference, and the bucket is where the wheel's own wrapping counter points
+after that many steps. -/
 theorem for_task_spec (e t : Std.I64) (d w : Std.I32) (m : Std.Usize) (ht : 0 < t.val) :
     actor.wheel_slot.WheelSlot.for_task e t d w m ⦃ s =>
-      s.offset.val = max 0 (Int.bmod (Int.bmod (dueTick e t d) (2 ^ 32) - w.val) (2 ^ 32)) ∧
+      s.offset.val = Int.bmod (Int.bmod (dueTick e t d) (2 ^ 32) - w.val) (2 ^ 32) ∧
       actor.wheel_slot.WheelSlot.bucket_of (core.num.I32.wrapping_add w s.offset) m
         = ok s.bucket ⦄ := by
   have ht' : t.val ≤ 2 ^ 63 := by scalar_tac
@@ -127,22 +142,21 @@ theorem for_task_spec (e t : Std.I64) (d w : Std.I32) (m : Std.Usize) (ht : 0 < 
   have hahead : (core.num.I32.wrapping_sub (IScalar.cast .I32 i5) w).val =
       Int.bmod (Int.bmod (dueTick e t d) (2 ^ 32) - w.val) (2 ^ 32) := by
     simp [core.num.I32.wrapping_sub_val_eq, IScalar.cast_val_eq, hF]
-  by_cases hneg : core.num.I32.wrapping_sub (IScalar.cast .I32 i5) w < 0#i32
-  · simp only [hneg, ↓reduceIte, bind_ok, bucket_of_eq, WP.spec_ok, and_true]
-    rw [← hahead]
-    scalar_tac
-  · simp only [hneg, ↓reduceIte, bind_ok, bucket_of_eq, WP.spec_ok, and_true]
-    rw [← hahead]
-    scalar_tac
+  have hback : core.num.I32.wrapping_add w (core.num.I32.wrapping_sub (IScalar.cast .I32 i5) w)
+      = IScalar.cast .I32 i5 := by
+    apply IScalar.eq_of_val_eq
+    rw [core.num.I32.wrapping_add_val_eq, core.num.I32.wrapping_sub_val_eq, Int.add_bmod_bmod,
+      show w.val + ((IScalar.cast .I32 i5).val - w.val) = (IScalar.cast .I32 i5).val by ring]
+    exact i32_bmod _
+  simp only [bucket_of_eq, WP.spec_ok, hback, and_true, bind_ok]
+  exact hahead
 
-/- Informal: the clamp. This holds for every time, tick counter and mask. -/
-theorem never_behind_the_wheel (e t : Std.I64) (d w : Std.I32) (m : Std.Usize)
-    (ht : 0 < t.val) :
-    actor.wheel_slot.WheelSlot.for_task e t d w m ⦃ s => 0 ≤ s.offset.val ⦄ := by
-  apply WP.spec_mono (for_task_spec e t d w m ht)
-  rintro s ⟨h, -⟩
-  rw [h]
-  exact Int.le_max_left ..
+/- Informal: `is_passed` reads the sign of the offset, for every slot. -/
+theorem is_passed_iff_the_offset_is_negative (s : Slot) :
+    actor.wheel_slot.WheelSlot.is_passed s ⦃ r => r = true ↔ s.offset.val < 0 ⦄ := by
+  unfold actor.wheel_slot.WheelSlot.is_passed
+  simp only [WP.spec_ok, decide_eq_true_eq]
+  scalar_tac
 
 /- Informal: the longest delay and the ticks behind have to fit in an `i32` together. Their
 difference in 64 bits is exact and not negative. -/
@@ -177,13 +191,38 @@ structure Filing (e t : Std.I64) (d w : Std.I32) (W B : Int) : Prop where
 theorem for_task_offset {e t : Std.I64} {d w : Std.I32} {W B : Int} (m : Std.Usize)
     (h : Filing e t d w W B) :
     actor.wheel_slot.WheelSlot.for_task e t d w m ⦃ s =>
-      s.offset.val = max 0 (dueTick e t d - W) ⦄ := by
+      s.offset.val = dueTick e t d - W ⦄ := by
   apply WP.spec_mono (for_task_spec e t d w m h.tick_pos)
   rintro s ⟨hs, -⟩
   have hle := due_tick_within_delay e t d (W + B) h.tick_pos
     (Int.add_nonneg h.tick_nonneg h.behind_nonneg) (Int.le_of_lt h.delay_pos) h.ahead
   have hreach := h.reaches
   rw [hs, h.counter, wrapped_difference _ _ h.pause (by scalar_tac)]
+
+/- Informal: the slot counts as passed exactly when the wheel has stepped the due tick. Every other
+task goes to a tick that is still to come. -/
+theorem passed_exactly_behind_the_wheel {e t : Std.I64} {d w : Std.I32} {W B : Int}
+    (m : Std.Usize) (h : Filing e t d w W B) :
+    (do let s ← actor.wheel_slot.WheelSlot.for_task e t d w m
+        actor.wheel_slot.WheelSlot.is_passed s) ⦃ r => r = true ↔ dueTick e t d < W ⦄ := by
+  apply WP.spec_bind (for_task_offset m h)
+  intro s hs
+  apply WP.spec_mono (is_passed_iff_the_offset_is_negative s)
+  intro r hr
+  rw [hr, hs]
+  constructor <;> intro hlt <;> scalar_tac
+
+/- Informal: `now` is the time when the task is filed, and the wheel is at most one tick ahead of
+it. A tick that the wheel has passed is then no later than `now`, and the due time is no later than
+its tick. So the next step may run the task at once. -/
+theorem an_overdue_task_has_come_due (e t d W now : Int) (ht : 0 < t)
+    (hcaught : W * t ≤ now + t) (hpassed : dueTick e t d < W) :
+    e + d * t ≤ now := by
+  have hdue := due_tick_covers e t d ht
+  have hle : dueTick e t d * t ≤ (W - 1) * t :=
+    Int.mul_le_mul_of_nonneg_right (by scalar_tac) (Int.le_of_lt ht)
+  have hsub : (W - 1) * t = W * t - t := by ring
+  scalar_tac
 
 /- Informal: a task with a due time of its own (`WheelDue`) is filed with that time in place of the
 time read, and without a delay. `WheelDue::after` keeps its tick below `W + 2 ^ 31`, so the wrapped
@@ -195,12 +234,11 @@ theorem due_time_keeps_its_tick {e t : Std.I64} {d w : Std.I32} {W : Int} (m : S
       W + s.offset.val = dueTick e t d ∧ e.val + d.val * t.val ≤ (W + s.offset.val) * t.val ⦄ := by
   apply WP.spec_mono (for_task_spec e t d w m ht)
   rintro s ⟨hs, -⟩
-  rw [hw, wrapped_difference _ _ (by scalar_tac) hhi, Int.max_eq_right hlo] at hs
+  rw [hw, wrapped_difference _ _ (by scalar_tac) hhi] at hs
   have htick : W + s.offset.val = dueTick e t d := by scalar_tac
   exact ⟨htick, htick ▸ due_tick_covers e t d ht⟩
 
-/- Informal: the wheel steps the task at tick `W + offset`, which is the due tick or later, so not
-before the time read plus the delay. -/
+/- Informal: `W + offset` is the due tick, so it is not before the time read plus the delay. -/
 theorem never_early {e t : Std.I64} {d w : Std.I32} {W B : Int} (m : Std.Usize)
     (h : Filing e t d w W B) :
     actor.wheel_slot.WheelSlot.for_task e t d w m ⦃ s =>
@@ -211,12 +249,12 @@ theorem never_early {e t : Std.I64} {d w : Std.I32} {W B : Int} (m : Std.Usize)
   apply Int.mul_le_mul_of_nonneg_right _ (Int.le_of_lt h.tick_pos)
   scalar_tac
 
-/- Informal: either the clamp acted, and the wheel steps the task next, or only the rounding is
+/- Informal: either the wheel steps the task next or has passed its tick, or only the rounding is
 added. It never waits for another turn of the wheel. -/
 theorem no_extra_turn {e t : Std.I64} {d w : Std.I32} {W B : Int} (m : Std.Usize)
     (h : Filing e t d w W B) :
     actor.wheel_slot.WheelSlot.for_task e t d w m ⦃ s =>
-      s.offset.val = 0 ∨
+      s.offset.val ≤ 0 ∨
       (W + s.offset.val) * t.val < e.val + d.val * t.val + t.val ⦄ := by
   apply WP.spec_mono (for_task_offset m h)
   intro s hs
@@ -240,8 +278,9 @@ theorem waits_at_most_the_delay_and_a_tick {e t : Std.I64} {d w : Std.I32} {W B 
       (W + s.offset.val) * t.val < now + d.val * t.val + t.val ⦄ := by
   apply WP.spec_mono (no_extra_turn m h)
   rintro s (hs | hs)
-  · rw [hs, Int.add_zero]
-    have := Int.mul_pos h.delay_pos h.tick_pos
+  · have := Int.mul_pos h.delay_pos h.tick_pos
+    have : (W + s.offset.val) * t.val ≤ W * t.val :=
+      Int.mul_le_mul_of_nonneg_right (by scalar_tac) (Int.le_of_lt h.tick_pos)
     scalar_tac
   · scalar_tac
 
@@ -253,6 +292,66 @@ theorem bucket_is_where_the_wheel_arrives (e t : Std.I64) (d w : Std.I32) (m : S
       actor.wheel_slot.WheelSlot.bucket_of (core.num.I32.wrapping_add w s.offset) m
         = ok s.bucket ⦄ :=
   WP.spec_mono (for_task_spec e t d w m ht) fun _ h => h.2
+
+/- Informal: nobody has the free turn, and no context was turned away from it. -/
+theorem a_free_turn_admits_everybody (context : Std.Usize) :
+    (do let turn ← actor.wheel_turn.WheelTurn.free
+        let isFree ← actor.wheel_turn.WheelTurn.is_free turn
+        let admits ← actor.wheel_turn.WheelTurn.admits turn context
+        let goesOn ← actor.wheel_turn.WheelTurn.goes_on turn
+        ok (isFree, admits, goesOn)) = ok (true, true, false) := by
+  simp [actor.wheel_turn.WheelTurn.free, actor.wheel_turn.WheelTurn.is_free,
+    actor.wheel_turn.WheelTurn.admits, actor.wheel_turn.WheelTurn.goes_on]
+
+/- Informal: whatever the turn was before, one context alone may step once it has the turn, and it
+may step again inside its own task. -/
+theorem a_taken_turn_admits_its_holder_alone (turn : actor.wheel_turn.WheelTurn)
+    (holder context : Std.Usize) :
+    (do let taken ← actor.wheel_turn.WheelTurn.taken_by turn holder
+        let isFree ← actor.wheel_turn.WheelTurn.is_free taken
+        let admits ← actor.wheel_turn.WheelTurn.admits taken context
+        ok (isFree, admits)) ⦃ r => r.1 = false ∧ (r.2 = true ↔ context = holder) ⦄ := by
+  simp [actor.wheel_turn.WheelTurn.taken_by, actor.wheel_turn.WheelTurn.is_free,
+    actor.wheel_turn.WheelTurn.admits, WP.spec_ok]
+  exact eq_comm
+
+/- Informal: the holder of a turn learns that it turned a context away, also after a step inside
+its own task, and turning away does not change who has the turn. -/
+theorem turning_away_lasts_until_the_turn_ends (turn : actor.wheel_turn.WheelTurn)
+    (holder context : Std.Usize) (hheld : turn.holder = some holder) :
+    (do let after ← actor.wheel_turn.WheelTurn.after_turning_away turn
+        let admits ← actor.wheel_turn.WheelTurn.admits after context
+        let nested ← actor.wheel_turn.WheelTurn.taken_by after holder
+        let goesOn ← actor.wheel_turn.WheelTurn.goes_on nested
+        ok (admits, goesOn)) ⦃ r => (r.1 = true ↔ context = holder) ∧ r.2 = true ⦄ := by
+  simp [actor.wheel_turn.WheelTurn.after_turning_away, actor.wheel_turn.WheelTurn.admits,
+    actor.wheel_turn.WheelTurn.taken_by, actor.wheel_turn.WheelTurn.goes_on, hheld, WP.spec_ok]
+  exact eq_comm
+
+/- Informal: whatever the turn was before, a context that is turned away is noted exactly when some
+context has the turn. A free turn has nobody who could go on, and it stays free. -/
+theorem turning_away_is_noted_exactly_on_a_held_turn (turn : actor.wheel_turn.WheelTurn) :
+    (do let after ← actor.wheel_turn.WheelTurn.after_turning_away turn
+        let isFree ← actor.wheel_turn.WheelTurn.is_free after
+        let goesOn ← actor.wheel_turn.WheelTurn.goes_on after
+        ok (after.holder, isFree, goesOn)) ⦃ r =>
+      r.1 = turn.holder ∧ (r.2.1 = true ↔ turn.holder = none) ∧
+        (r.2.2 = true ↔ turn.holder ≠ none) ⦄ := by
+  cases h : turn.holder <;>
+    simp [actor.wheel_turn.WheelTurn.after_turning_away, actor.wheel_turn.WheelTurn.is_free,
+      actor.wheel_turn.WheelTurn.goes_on, h, WP.spec_ok]
+
+/- Informal: every function that makes a turn keeps the rule that a free turn has turned nobody
+away, whatever turn it starts from. -/
+theorem nobody_waits_for_a_free_turn (turn : actor.wheel_turn.WheelTurn) (context : Std.Usize) :
+    actor.wheel_turn.WheelTurn.free ⦃ t => t.holder = none ∧ t.turned_away = false ⦄ ∧
+    actor.wheel_turn.WheelTurn.taken_by turn context ⦃ t =>
+      t.holder = none → t.turned_away = false ⦄ ∧
+    actor.wheel_turn.WheelTurn.after_turning_away turn ⦃ t =>
+      t.holder = none → t.turned_away = false ⦄ := by
+  cases h : turn.holder <;>
+    simp [actor.wheel_turn.WheelTurn.free, actor.wheel_turn.WheelTurn.taken_by,
+      actor.wheel_turn.WheelTurn.after_turning_away, h, WP.spec_ok]
 
 /- Informal: masking never exceeds the mask, so the bucket is in the wheel. -/
 theorem bucket_within_the_wheel (tick : Std.I32) (m : Std.Usize) :
