@@ -273,6 +273,20 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
+    step:   "ITF cache mutant guard MBT",
+    args:   &[
+      "--locked",
+      "--manifest-path",
+      "tools/xtask/Cargo.toml",
+      "-p",
+      "workflow-verify",
+      "--test",
+      "itf_cache_mutant_guard_mbt",
+    ],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(1),
     step:   "Spec layout domain MBT",
     args:   &[
       "--locked",
