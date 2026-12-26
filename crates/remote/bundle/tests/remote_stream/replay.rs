@@ -197,6 +197,10 @@ impl Harness {
     self.connections += 1;
   }
 
+  fn on_current(&self, act: impl FnOnce(&mut Current)) {
+    act(self.current.borrow_mut().as_mut().expect("a connection"));
+  }
+
   fn connect(&mut self, transport: &str, role: &str) {
     let flows = if transport == "Tls" { &self.flows.tls } else { &self.flows.plain };
     let (connection, peer) = self.open(flows, transport, role);
@@ -224,40 +228,38 @@ impl Replayed for Harness {
       | "init" => {
         self.current.replace(None);
         self.connections = 0;
-        return;
       },
-      | "connect" => return self.connect(&pick(picks, "transport"), &pick(picks, "role")),
-      | "refuseSession" | "mutantTakeRefusedSession" => return self.refuse_session(&pick(picks, "role")),
-      | "refuseConnection" => return self.refuse_connection(&pick(picks, "transport")),
-      | "mutantCompleteUnopened" => return self.refuse_connection("Plain"),
-      | _ => {},
-    }
-    let mut current = self.current.borrow_mut();
-    let current = current.as_mut().expect("a connection");
-    match action {
-      | "send" => assert!(current.connection.input.offer(b"s"), "the connection cancels its input"),
-      | "receive" | "mutantLoseMessage" => current.peer().send(b"r"),
+      | "connect" => self.connect(&pick(picks, "transport"), &pick(picks, "role")),
+      | "refuseSession" | "mutantTakeRefusedSession" => self.refuse_session(&pick(picks, "role")),
+      | "refuseConnection" => self.refuse_connection(&pick(picks, "transport")),
+      | "mutantCompleteUnopened" => self.refuse_connection("Plain"),
+      | "send" => self.on_current(|current| {
+        assert!(current.connection.input.offer(b"s"), "the connection cancels its input");
+      }),
+      | "receive" | "mutantLoseMessage" => self.on_current(|current| current.peer().send(b"r")),
       | "finish" | "mutantCloseOnFinish" | "mutantHalfCloseInbound" | "mutantShowTlsFinish" => {
-        current.connection.input.complete();
-        current.input_ended = true;
+        self.on_current(|current| {
+          current.connection.input.complete();
+          current.input_ended = true;
+        });
       },
-      | "failInput" | "mutantFailAsEnd" => {
+      | "failInput" | "mutantFailAsEnd" => self.on_current(|current| {
         current.connection.input.fail("failure of the walk");
         current.input_ended = true;
-      },
-      | "cancel" | "mutantCloseOnCancel" => {
+      }),
+      | "cancel" | "mutantCloseOnCancel" => self.on_current(|current| {
         current.connection.output.cancel();
         current.output_cancelled = true;
-      },
-      | "peerFinish" | "mutantCloseOnPeerEnd" => {
+      }),
+      | "peerFinish" | "mutantCloseOnPeerEnd" => self.on_current(|current| {
         current.peer().finish();
         current.peer_ended = true;
-      },
-      | "peerReset" | "mutantResetAsEnd" => {
+      }),
+      | "peerReset" | "mutantResetAsEnd" => self.on_current(|current| {
         let peer = current.peer.take().expect("a peer");
         current.received_before_reset = peer.len() - current.greeting;
         peer.reset();
-      },
+      }),
       | other => panic!("the driver does not know the action `{other}`"),
     }
   }

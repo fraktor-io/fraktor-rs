@@ -52,10 +52,15 @@ use super::bad_record::BadRecord;
 pub(crate) type Engines = Arc<dyn RemoteTlsEnginePort>;
 pub(crate) type Frame = (u8, Vec<u8>);
 
+/// Scales `duration` by `FRAKTOR_TEST_TIME_FACTOR`.
+pub(crate) fn dilated(duration: Duration) -> Duration {
+  let factor = env::var("FRAKTOR_TEST_TIME_FACTOR").ok().and_then(|text| text.parse::<f64>().ok());
+  duration.mul_f64(factor.filter(|factor| factor.is_finite() && *factor >= 1.0).unwrap_or(1.0))
+}
+
 /// Waits this long for a peer that has to answer.
 pub(crate) fn patience() -> Duration {
-  let factor = env::var("FRAKTOR_TEST_TIME_FACTOR").ok().and_then(|text| text.parse::<f64>().ok());
-  Duration::from_secs(10).mul_f64(factor.filter(|factor| factor.is_finite() && *factor >= 1.0).unwrap_or(1.0))
+  dilated(Duration::from_secs(10))
 }
 
 pub(crate) fn tls_settings() -> ArterySettings {

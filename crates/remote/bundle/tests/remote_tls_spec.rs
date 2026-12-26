@@ -27,7 +27,7 @@ mod remote_tls {
   pub(super) use certificates::{Certificates, Identity};
   pub(super) use quint_replay::{drive, drive_broken_watched, is_cache_mode, replay_cached, Picks, Replayed, Watch};
   pub(super) use replay::stacks;
-  pub(super) use session::{frame, patience, tls_settings, Attempt, Connector, Engines, Refusal};
+  pub(super) use session::{dilated, frame, patience, tls_settings, Attempt, Connector, Engines, Refusal};
 }
 
 /// The same transport with its connections as streams, with and without TLS.
