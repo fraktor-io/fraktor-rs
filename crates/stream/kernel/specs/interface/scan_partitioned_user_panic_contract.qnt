@@ -26,14 +26,15 @@
 //   panic while polling the future is that future's failure.
 // - Downstream always has demand; backpressure waits are covered by `async_callback_map.qnt`.
 module scan_partitioned_user_panic_contract {
+  // The place of one element in the stage, as the `mapAsync` user-panic contract defines it.
+  import map_async_user_panic.Slot from "./map_async_user_panic_contract"
+
   // Stage mode: "scan" for ScanAsync, "partitioned" for MapAsyncPartitioned(2) with distinct keys.
   type Action =
     | Init({ mode: str, stops: bool })
     | Push({ how: str })
     | Wake({ id: int, how: str })
     | Finish
-
-  type Slot = { id: int, state: str }
 
   pure val ELEMENTS = 4
 
