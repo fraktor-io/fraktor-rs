@@ -356,53 +356,45 @@ fn a_worker_that_wakes_only_to_find_nothing_does_not_fill_the_pool() {
   drop(queue);
 }
 
-/// Two callbacks submit a task each, and two workers are free. The worker called
-/// for the first task goes through the queues when the second one arrives behind
-/// it. Both are equally old, so it takes the second, which it has not counted.
+/// The workers 0 and 1 submit a task each, and two more are free. The worker 2,
+/// called for the first task, goes through the queues when the second one arrives
+/// behind it. Both are equally old, so it takes the second, which it has not
+/// counted. The test takes the steps of these three workers itself, so the second
+/// task always arrives behind the count. Only the worker 3 has a thread.
 #[test]
 fn a_task_that_arrives_behind_a_look_does_not_take_the_worker_of_another_one() {
-  let pool = pool(4);
+  let shared = Arc::new(Shared::new("late", &ForkJoinConfig::new(NonZeroUsize::new(4).unwrap())));
   let (sent, received) = channel();
-  let submitter = |name: &'static str| {
-    let (go, told) = channel::<()>();
-    let (release, held) = channel::<()>();
-    let (inner, sent) = (Arc::clone(&pool), sent.clone());
-    let (ready, runs) = channel();
-    submit(&pool, move || {
-      ready.send(()).unwrap();
-      next(&told);
-      // Neither the task nor its submitter lets its worker go before the test ends.
-      submit(&inner, move || {
-        sent.send(name).unwrap();
-        told.recv().unwrap_or(());
-      });
-      held.recv().unwrap_or(());
-    });
-    next(&runs);
-    (go, release)
+  let submit = |slot: usize, name: &'static str| {
+    let sent = sent.clone();
+    let queued = shared.queues.push(Some(slot), Runnable::new(move || sent.send(name).unwrap()), &shared.gate);
+    queued.unwrap_or_else(|_| panic!("the pool takes tasks"))
   };
-  let (late, _late_held) = submitter("late");
-  let (counted, _counted_held) = submitter("counted");
-  let deadline = Instant::now() + dilated(WAIT);
-  let wait_for = |reached: &dyn Fn() -> bool| {
-    while !reached() {
-      assert!(Instant::now() < deadline, "the workers do not get there");
-      thread::yield_now();
+  let mut state = shared.lock();
+  for slot in [0, 1, 2] {
+    assert!(!state.summon(1, |_| Ok(())).unwrap(), "nobody sleeps");
+    if slot < 2 {
+      state.arrive(slot);
+      state.go_on(slot);
     }
-  };
+  }
+  shared.settle(state);
 
-  // The look stops at this queue, behind the lanes of both callbacks.
-  let outside = pool.shared.queues.queue(None).lock();
-  counted.send(()).unwrap();
-  wait_for(&|| pool.shared.gate.view().looking);
-  thread::sleep(dilated(Duration::from_millis(5)));
-  late.send(()).unwrap();
-  wait_for(&|| pool.shared.queues.queue(Some(0)).lock().len() == 1);
-  drop(outside);
+  let counted = submit(1, "counted");
+  assert!(!counted.view.looking);
+  let mut state = shared.lock();
+  state.arrive(2);
+  assert_eq!(shared.look(&state), 1, "the look counts the first task");
+  let late = submit(0, "late");
+  assert!(late.view.looking, "the second task arrives behind the look");
+  shared.queues.claim(2, &shared.gate).expect("a task waits").run();
+  assert_eq!(next(&received), "late");
+  state.go_on(2);
+  shared.settle(state);
 
-  let mut ran = [next(&received), next(&received)];
-  ran.sort_unstable();
-  assert_eq!(ran, ["counted", "late"]);
+  shared.summon(Some(0), &late).unwrap_or_else(|_| panic!("the pool takes tasks"));
+
+  assert_eq!(next(&received), "counted");
 }
 
 #[test]
