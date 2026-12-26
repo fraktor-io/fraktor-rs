@@ -16,6 +16,7 @@
 
 //! Per-actor metadata and children hub attached directly to an actor's mailbox.
 
+use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
 use alloc::string::String;
 
@@ -27,7 +28,7 @@ use crate::kernel::actor::actor_ref::WeakActorRef;
 use crate::kernel::actor::logging::ActorLogClass;
 use crate::kernel::actor::supervision::ActorKind;
 use crate::kernel::executor::cell::CellActivity;
-use crate::kernel::executor::routing::DeferredPool;
+use crate::kernel::executor::routing::PoolPlan;
 use crate::kernel::sync::{Arc, LockCell};
 
 /// Per-actor state attached once to a `Mailbox<ActorCell>` when the actor is
@@ -61,7 +62,7 @@ pub(crate) struct ActorNode {
   /// run, or could not make its executor. One that its parent starts later stays
   /// unstarted for ever (`RepointableActorRef.scala:129-131`).
   start_refused: AtomicBool,
-  deferred_pool: LockCell<Option<DeferredPool>>,
+  deferred_pool: LockCell<Option<Box<PoolPlan>>>,
   children: Arc<ChildrenHub>,
 }
 
@@ -77,7 +78,7 @@ impl ActorNode {
     is_dead_letter_listener: bool,
     parent: WeakActorRef,
     activity: Arc<CellActivity>,
-    deferred_pool: Option<DeferredPool>,
+    deferred_pool: Option<Box<PoolPlan>>,
     child_names_after: usize,
   ) -> Self {
     let children = Arc::new(ChildrenHub::new_after(locks, child_names_after));
@@ -195,29 +196,7 @@ impl ActorNode {
   }
 
   /// Takes any pending deferred pool out of this node, outside every other lock.
-  pub(in super::super) fn take_deferred_pool(&self) -> Option<DeferredPool> {
+  pub(in super::super) fn take_deferred_pool(&self) -> Option<Box<PoolPlan>> {
     self.deferred_pool.with(Option::take)
-  }
-
-  /// Takes a `DeferredPool::Retry` out of this node if present.
-  pub(in super::super) fn take_retry_pool(&self) -> Option<DeferredPool> {
-    self.deferred_pool.with(|slot| match slot {
-      | Some(DeferredPool::Retry(_)) => slot.take(),
-      | _ => None,
-    })
-  }
-
-  /// Stores `pool` in this node, abandoning any displaced pool outside the lock.
-  /// If the node is already inactive, the pool is abandoned instead of retained.
-  pub(in super::super) fn replace_deferred_pool(&self, pool: DeferredPool) {
-    let displaced = self.deferred_pool.with(|slot| slot.replace(pool));
-    if let Some(previous) = displaced {
-      previous.abandon();
-    }
-    if !self.is_active() {
-      if let Some(stranded) = self.take_deferred_pool() {
-        stranded.abandon();
-      }
-    }
   }
 }

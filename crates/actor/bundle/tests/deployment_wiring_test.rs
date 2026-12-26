@@ -290,14 +290,20 @@ fn a_pool_started_from_outside_its_parent_is_deployed_by_its_routees_paths() {
   assert_eq!(burst(&mut system, &head, &received), ["first", "second"]);
 }
 
+// `attachChild` returns the handle, and `RoutedActorCell.start` makes the routees when the
+// parent handles `Supervise`. The refused routee fails the parent, and the pool keeps its
+// name without ever starting (`RepointableActorRef.scala:112-135`, #3039).
 #[test]
-fn a_pool_started_from_outside_its_parent_is_refused_before_it_is_registered() {
+fn a_pool_started_from_outside_whose_routee_is_refused_never_starts() {
   let mut system = system(&[("/parent/pool/*", section("absent", ""))]);
   let parent = system.actor_of_named(recorder().0, "parent").unwrap();
-  let (props, _) = recorder();
-  let error = spawn_outside(&system, &parent, props.clone().with_router(pool(1))).unwrap_err();
-  assert!(matches!(error, ActorCreationError::Configuration(_)), "{error}");
-  assert!(spawn_outside(&system, &parent, props).is_ok(), "the refused pool left its name taken");
+  let (props, received) = recorder();
+  let head = spawn_outside(&system, &parent, props.with_router(pool(1))).expect("the handle returns at once");
+  head.tell("first", system.dead_letters());
+  system.run_until_idle();
+  assert!(!system.is_actor_terminated(&head), "the pool stays unstarted");
+  assert!(!system.is_actor_terminated(&parent), "the parent has restarted");
+  assert!(received.lock().unwrap().is_empty(), "nobody takes what the pool is sent");
 }
 
 // `ConsistentHashingPool.withFallback` and `ConsistentHashingGroup.withFallback`

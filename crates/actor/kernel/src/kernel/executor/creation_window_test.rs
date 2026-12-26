@@ -771,38 +771,6 @@ fn only_a_refused_router_head_leaves_a_child_whose_start_was_refused() {
   }
 }
 
-/// A pool whose start failed starts its routees again in the run of its head, which
-/// has a routee under watch when it goes idle (`routing/RoutedActorCell.scala:58-62`,
-/// `:114-130`): the head stops with the last of them.
-#[test]
-fn a_head_that_retried_its_start_and_is_idle_hears_of_the_end_of_its_routees() {
-  let pool = HeldPool::default();
-  let locks = Arc::new(StdLockFactory);
-  let executor = pooled_executor("RetriedPool", &Arc::new(ChannelBoundary::new()), &pool, locks);
-  let strategy = SupervisorStrategy::default_strategy().with_decider(|_, _| Directive::Restart);
-  let user = executor.user_guardian().clone();
-  let parent = executor.try_spawn_child_from_weak(&user, Props::empty(), Some("parent"), strategy.clone()).unwrap();
-  while pool.run_next() {}
-  let props = Props::empty().with_router(RouterConfig::new(PoolKind::RoundRobin, 2));
-  let head = executor.try_spawn_child_from_weak(&parent, props, Some("pool"), strategy).unwrap();
-  // The first routee is refused in the run of the parent, so the start fails.
-  pool.next.lock().unwrap().extend([Handling::Refuse, Handling::Refuse]);
-  while pool.run_next() {}
-
-  let mailbox = executor.mailbox_of(&head).expect("the head goes on");
-  assert!(pool.next.lock().unwrap().is_empty(), "the pool has refused the routee");
-  assert!(mailbox.queued_system_messages().is_empty(), "nothing waits in the idle head");
-  let routees = head.children_hub().expect("the head has children").children();
-  assert_eq!(routees.len(), 2, "the retry has started the routees");
-
-  for routee in &routees {
-    assert!(!head.mailbox_is_closed(), "the head goes on while it has a routee");
-    executor.stop(routee);
-    while pool.run_next() {}
-  }
-  assert!(head.mailbox_is_closed(), "the head has heard of the end of every routee");
-}
-
 /// Notes itself when it starts, and every message it takes.
 struct Survivor {
   started: Arc<Mutex<Vec<ActorRef>>>,
@@ -825,6 +793,7 @@ impl Actor for Survivor {
 #[derive(Clone, Copy, PartialEq)]
 enum FailsAt {
   TimeCheck,
+  /// It sends its pool a message first.
   Resize,
   /// It asks for one more routee, which the executor refuses.
   AddedRoutee,
@@ -847,13 +816,15 @@ impl Resizer for FailingResizer {
 
   fn resize(&self, _current_routees: &[Routee]) -> Result<i32, ActorError> {
     match self.at {
-      | FailsAt::Resize => return Err(ActorError::message("the resizer fails (expected)")),
       | FailsAt::AddedRoutee => return Ok(1),
-      | FailsAt::HeldMessage => {
+      | FailsAt::Resize | FailsAt::HeldMessage => {
         let pool = self.parent.child_by_name("pool").expect("the pool has its name while it starts");
         pool.tell("held", pool.no_sender());
       },
       | FailsAt::TimeCheck => {},
+    }
+    if self.at == FailsAt::Resize {
+      return Err(ActorError::message("the resizer fails (expected)"));
     }
     Ok(0)
   }
@@ -944,4 +915,85 @@ fn a_top_level_pool_that_fails_partway_through_its_start_sends_its_routee_no_sto
   let waiting = mailbox.queued_system_messages();
   assert!(!waiting.iter().any(|message| matches!(message, SystemMessage::Terminate)), "nobody stops it: {waiting:?}");
   assert!(!mailbox.has_messages(), "nobody sends it `PoisonPill`");
+}
+
+/// Notes what it fails with, and keeps its children over a restart.
+struct KeepsChildren(Arc<Mutex<Vec<Option<String>>>>);
+
+impl Actor for KeepsChildren {
+  fn receive(&mut self, _context: &mut ActorContext, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  fn pre_restart(
+    &mut self,
+    _context: &mut ActorContext,
+    reason: &FailureCause,
+    _message: Option<&Message>,
+  ) -> Result<(), ActorError> {
+    self.0.lock().unwrap().push(reason.message().map(String::from));
+    Ok(())
+  }
+}
+
+/// `point` calls `cell.start()` outside its `try` (`RepointableActorRef.scala:112-135`), so
+/// the parent that handles `Supervise` fails with what `RoutedActorCell.start` throws
+/// (`ActorCell.scala:541-544, 730-733`), whichever part of the start it is. The pool stays
+/// an `UnstartedCell`: it keeps its name and what it is sent, and nothing starts it again,
+/// also when the parent restarts (#3039).
+#[test]
+fn an_attached_pool_whose_start_fails_fails_its_parent_and_never_starts() {
+  use Handling::{Keep, Refuse};
+  let rejected = RejectedExecutionException::execution_rejected().to_string();
+  let rejected = rejected.as_str();
+  let resizer = "the resizer fails (expected)";
+  let failures = [
+    ("the first routee", 1, None, vec![Keep, Refuse, Refuse], rejected, 2),
+    ("a later routee", 2, None, vec![Keep, Keep, Refuse, Refuse], rejected, 2),
+    ("the time check of the resizer", 1, Some(FailsAt::TimeCheck), vec![], resizer, 2),
+    ("the resize", 1, Some(FailsAt::Resize), vec![], resizer, 3),
+    ("a routee that the resizer adds", 1, Some(FailsAt::AddedRoutee), vec![Keep, Keep, Refuse, Refuse], rejected, 2),
+  ];
+  for (what, size, fails_at, tickets, reason, kept) in failures {
+    let pool = HeldPool::default();
+    let locks = Arc::new(StdLockFactory);
+    let executor = pooled_executor("NeverStarts", &Arc::new(ChannelBoundary::new()), &pool, locks);
+    let (_bus, letters) = collect_dead_letters(&executor);
+    let strategy = SupervisorStrategy::default_strategy().with_decider(|_, _| Directive::Restart);
+    let failed_with = Arc::new(Mutex::new(Vec::new()));
+    let notes = Arc::clone(&failed_with);
+    let above = executor.user_guardian().clone();
+    let props = Props::new(move || KeepsChildren(Arc::clone(&notes)));
+    let parent = executor.try_spawn_child_from_weak(&above, props, Some("parent"), strategy.clone()).unwrap();
+    while pool.run_next() {}
+    let taken = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&taken);
+    let routee = Props::new(move || Counter(Arc::clone(&count)));
+    let config = RouterConfig::new(PoolKind::RoundRobin, size);
+    let config = match fails_at {
+      | Some(at) => config.with_resizer(FailingResizer { at, parent: parent.clone() }),
+      | None => config,
+    };
+    pool.next.lock().unwrap().extend(tickets);
+
+    let head = executor.try_spawn_child_from_weak(&parent, routee.with_router(config), Some("pool"), strategy).unwrap();
+    head.tell("before the start", head.no_sender());
+    while pool.run_next() {}
+    head.tell("after the start", head.no_sender());
+    while pool.run_next() {}
+
+    assert!(pool.next.lock().unwrap().is_empty(), "{what}: the executor has refused what it had to");
+    assert_eq!(*failed_with.lock().unwrap(), [Some(String::from(reason))], "{what}: the parent fails once");
+    let mailbox = executor.mailbox_of(&head).expect("the head has its mailbox");
+    assert!(!mailbox.is_started() && !mailbox.is_closed(), "{what}: the head stays unstarted");
+    assert_eq!(parent.child_by_name("pool").as_ref(), Some(&head), "{what}: the pool keeps its name");
+    assert_eq!(mailbox.number_of_messages(), kept, "{what}: the pool keeps what it was sent");
+    assert_eq!(texts_of(&letters, &head), Vec::<String>::new(), "{what}: nothing goes to dead letters");
+    assert_eq!(taken.load(Ordering::SeqCst), 0, "{what}: no routee takes a message");
+
+    executor.begin_termination();
+    while pool.run_next() {}
+    assert!(executor.is_terminated(), "{what}: the system does not wait for the pool");
+    assert!(mailbox.is_closed(), "{what}: the end of the system closes the pool");
+  }
 }

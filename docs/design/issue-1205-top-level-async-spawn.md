@@ -70,7 +70,7 @@ The panic payload from `create_queue` is stored on the cell (`ActorCell::fail_cr
 
 ### 4.3.1 Starting a router head
 
-Before startup, a router head buffers normal messages in its mailbox (`buffer_until_idle` on `RoutedEndpoint`, matching upstream `UnstartedCell`). Previously, buffering ended on the next send while the head was idle. In upstream, once `replaceWith` finishes draining buffered messages, subsequent sends route directly (`RepointableActorRef.scala:224-250`). Because top-level routers now start on the guardian's turn, if nothing is buffered at point time, routing switches immediately to direct mode (`Mailbox::open_routing_if_empty`). If messages are buffered, switching waits until the head drains them as before.
+Before startup, a router head buffers normal messages in its mailbox (`buffer_until_idle` on `RoutedEndpoint`, matching upstream `UnstartedCell`). Previously, buffering ended on the next send while the head was idle. In upstream, once `replaceWith` finishes draining buffered messages, subsequent sends route directly (`RepointableActorRef.scala:224-250`). Because top-level routers now start on the guardian's turn, if nothing is buffered at point time, routing switches immediately to direct mode (`ActorRef::open_routing_if_empty_after`). If messages are buffered, switching waits until the head drains them as before.
 
 ### 4.4 Turn Pool routee rejection into a guardian failure (Stage 2)
 

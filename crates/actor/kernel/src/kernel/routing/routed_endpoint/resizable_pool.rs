@@ -35,7 +35,6 @@ pub(crate) struct ResizablePool {
   resizer: Arc<dyn Resizer>,
   resize_in_progress: AtomicBool,
   resize_counter: SharedU64,
-  initial_resize_pending: AtomicBool,
 }
 
 impl ResizablePool {
@@ -45,28 +44,12 @@ impl ResizablePool {
   /// Mirrors `ResizablePoolCell.preSuperStart`, which asks the resizer
   /// when the pool starts (`routing/Resizer.scala:295-300`).
   pub(crate) fn new(resizer: Arc<dyn Resizer>) -> Self {
-    Self {
-      resizer,
-      resize_in_progress: AtomicBool::new(false),
-      resize_counter: SharedU64::new(1),
-      initial_resize_pending: AtomicBool::new(true),
-    }
+    Self { resizer, resize_in_progress: AtomicBool::new(false), resize_counter: SharedU64::new(1) }
   }
 
   /// Returns the resizer.
   pub(crate) fn resizer(&self) -> &dyn Resizer {
     &*self.resizer
-  }
-
-  /// Claims, once, the right to run the initial resize (`resize(initial = true)`).
-  pub(crate) fn take_initial_resize(&self) -> bool {
-    self.initial_resize_pending.swap(false, Ordering::AcqRel)
-  }
-
-  /// Re-arms the initial resize when a deferred pool creation is retried
-  /// after a failed start.
-  pub(crate) fn reset_initial_resize(&self) {
-    self.initial_resize_pending.store(true, Ordering::Release);
   }
 
   /// Takes the next counter for a message that is not a management message

@@ -27,7 +27,6 @@ use core::any::type_name;
 
 use super::super::{
   executor_value::{SharedTables, CONFIGURATION_CAUSE},
-  routing::DeferredPool,
   ActorCell,
 };
 use super::start_failure::StartFailure;
@@ -70,8 +69,7 @@ impl SharedTables {
       return;
     }
     let started = self.point_child(child);
-    let is_refused = matches!(&started, Err(StartFailure::Rejected(_) | StartFailure::Thrown(_)));
-    if is_refused && child.mailbox_endpoint().is_some_and(|mailbox| !mailbox.is_started()) {
+    if started.is_err() && child.mailbox_endpoint().is_some_and(|mailbox| !mailbox.is_started()) {
       if let Some(node) = child.actor_node() {
         node.mark_start_refused();
       }
@@ -95,7 +93,6 @@ impl SharedTables {
         self.handle_invoke_failure(cell, mailbox, failure, &[]);
       },
       | Err(StartFailure::Configuration(error)) => {
-        self.abort_unstarted_child(child);
         let message = error.to_string();
         let failure = Failure {
           child: parent,
@@ -155,44 +152,16 @@ impl SharedTables {
     };
     if let Some(failure) = mailbox.refuse_late_on_unwind(child, build) {
       Self::hold_creation_failure(mailbox, Some(failure));
-      if let Some(pool) = pool {
-        pool.abandon();
-      }
+      drop(pool);
       child.clear_routed_routees();
       if !Mailbox::point_and_enqueue_create(mailbox) {
         return Err(StartFailure::Rejected(RejectedExecutionException::execution_rejected()));
       }
       return Ok(());
     }
-    let mut pending_pool = None;
-    match pool {
-      | Some(DeferredPool::Prepared(pool, retry)) => {
-        // A routee that the initial resize cannot create fails the head's
-        // creation, as a queue that throws does. Keep the plan so a parent's
-        // `Restart` retries pool initialization once the failed attempt's
-        // children have stopped.
-        match self.start_pool_routees_holding(child, pool) {
-          | Ok((endpoint, _)) => pending_pool = Some(endpoint),
-          | Err(error) => {
-            Self::hold_creation_failure(mailbox, Some(Box::new(error)));
-            child.clear_routed_routees();
-            node.replace_deferred_pool(DeferredPool::Retry(retry));
-            if !Mailbox::point_and_enqueue_create(mailbox) {
-              return Err(StartFailure::Rejected(RejectedExecutionException::execution_rejected()));
-            }
-            return Ok(());
-          },
-        }
-      },
-      | Some(DeferredPool::OnSupervise(plan)) => match self.start_planned_pool_holding(child, *plan) {
-        | Ok((endpoint, _)) => pending_pool = Some(endpoint),
-        | Err(error) => return Err(StartFailure::Configuration(error)),
-      },
-      | Some(DeferredPool::Retry(plan)) => {
-        node.replace_deferred_pool(DeferredPool::Retry(plan));
-      },
-      | None => {},
-    }
+    // `cell.start()` is outside the `try` of `point`. When it throws, the child stays
+    // unstarted and nobody starts it again (`RepointableActorRef.scala:112-135`, #3039).
+    let pending_pool = pool.map(|plan| self.start_planned_pool(child, *plan)).transpose()?;
     let attached = catch_unwind(|| child.open_routing_if_empty_after(|| Mailbox::point_and_enqueue_create(mailbox)));
     if !matches!(attached, Ok(true)) {
       if let Some(endpoint) = &pending_pool {

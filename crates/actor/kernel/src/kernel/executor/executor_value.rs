@@ -55,7 +55,6 @@ use super::{
   executor_id::ExecutorId,
   function_ref::FunctionWatchOutcome,
   internal_task_executor::{DeferredCompletionGuard, InternalTaskExecutor},
-  routing::DeferredPool,
   settle_attention::SettleAttention,
   timer_floor::TimerFloor,
   timing::{
@@ -2771,9 +2770,7 @@ impl SharedTables {
       drop(active_guard);
       return;
     };
-    if let Some(pool) = node.take_deferred_pool() {
-      pool.abandon();
-    }
+    drop(node.take_deferred_pool());
     head.clear_routed_routees();
     self.close_and_stop_function_refs_of(head);
     let mut drain = mailbox.close();
@@ -2830,9 +2827,7 @@ impl SharedTables {
     }
     // Keep `orphaned_stopping` pruning unwind-safe once `claim_inactive` succeeds.
     let active_guard = OrphanedStoppingGuard { shared: self, key: child.key() };
-    if let Some(pool) = node.take_deferred_pool() {
-      pool.abandon();
-    }
+    drop(node.take_deferred_pool());
     let mut drain = mailbox.close();
     let parent = drain.cell.as_ref().and_then(|cell| cell.parent()).unwrap_or_else(|| self.user_guardian().clone());
     let removed = if self.owns(&parent) { parent.children_hub().and_then(|hub| hub.remove_child(child)) } else { None };
@@ -2964,9 +2959,7 @@ impl SharedTables {
     if let Some(node) = self.is_local(target).then(|| target.actor_node()).flatten() {
       let (leftover_children, leftover_fn_refs, deferred) = node.children().clear_on_terminate();
       let active_guard = node.claim_inactive().then(|| OrphanedStoppingGuard { shared: self, key: target.key() });
-      if let Some(pool) = node.take_deferred_pool() {
-        pool.abandon();
-      }
+      drop(node.take_deferred_pool());
       if active_guard.is_none() {
         self.prune_orphaned_stopping(target.key());
       }
@@ -4981,9 +4974,7 @@ impl SharedTables {
 
   fn close_actor_mailbox_for_stop_all(actor: &ActorRef) -> Option<CloseDrain<ActorCell>> {
     let drain = actor.mailbox_endpoint().map(|mailbox| mailbox.close());
-    if let Some(pool) = actor.actor_node().and_then(|node| node.take_deferred_pool()) {
-      pool.abandon();
-    }
+    drop(actor.actor_node().and_then(|node| node.take_deferred_pool()));
     drain
   }
 
@@ -5276,7 +5267,11 @@ impl SharedTables {
   /// Fails `cell` with the panic that its handling of a system message raised
   /// (`ActorCell.scala:541-544`).
   pub(super) fn fail_with_panic(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, payload: PanicPayload) {
-    let (cause_type, message) = execution_host::describe_panic_payload(payload.as_ref());
+    // A resizer may return its error instead of raising it.
+    let (cause_type, message) = match payload.downcast_ref::<ActorError>() {
+      | Some(error) => (error.cause_type(), error.text()),
+      | None => execution_host::describe_panic_payload(payload.as_ref()),
+    };
     let failure = Failure {
       child: cell.self_ref(),
       kind: FailureKind::MessageHandling,
@@ -5786,22 +5781,6 @@ impl SharedTables {
   /// Runs the start of `cell` whose children of the failed attempt have gone.
   fn finish_create(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>) {
     let self_ref = cell.self_ref();
-    let retry = self_ref.actor_node().and_then(|node| node.take_retry_pool());
-    if let Some(DeferredPool::Retry(plan)) = retry {
-      if let Some(resizable) = plan.endpoint.resizable() {
-        resizable.reset_initial_resize();
-      }
-      let retry_plan = plan.clone();
-      if let Err(error) = self.start_planned_pool(&self_ref, *plan) {
-        cell.fail_creation(Box::new(error));
-        self_ref.clear_routed_routees();
-        if let Some(node) = self_ref.actor_node() {
-          node.replace_deferred_pool(DeferredPool::Retry(retry_plan));
-        }
-      } else {
-        self_ref.open_routing_if_empty();
-      }
-    }
     cell.take_start_failure();
     mailbox.resume();
     cell.set_perpetrator(None);

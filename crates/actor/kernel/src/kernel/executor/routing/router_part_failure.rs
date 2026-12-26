@@ -26,8 +26,10 @@ use alloc::boxed::Box;
 
 use fraktor_actor_port::PanicPayload;
 
+use crate::kernel::actor::actor_system::RejectedExecutionException;
 use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::execution_host::catch_unwind;
+use crate::kernel::executor::spawn::StartFailure;
 
 /// Why the head or a routee of a router could not be created.
 pub(super) enum RouterPartFailure {
@@ -52,6 +54,22 @@ impl RouterPartFailure {
       | Ok(Err(ActorCreationError::RejectedExecution(rejected))) => Err(Self::Thrown(Box::new(rejected))),
       | Ok(Err(error)) => Err(Self::Refused(error)),
       | Err(payload) => Err(Self::Thrown(payload)),
+    }
+  }
+}
+
+/// `RoutedActorCell.start` throws the failure of a routee or of the resizer as it is, and
+/// nothing wraps it on its way to the parent (`RepointableActorRef.scala:112-135`,
+/// `ActorCell.scala:541-544`).
+impl From<RouterPartFailure> for StartFailure {
+  fn from(failure: RouterPartFailure) -> Self {
+    match failure {
+      | RouterPartFailure::Thrown(payload) => match payload.downcast::<RejectedExecutionException>() {
+        | Ok(rejected) => Self::Rejected(*rejected),
+        | Err(payload) => Self::Thrown(payload),
+      },
+      | RouterPartFailure::Refused(ActorCreationError::Configuration(error)) => Self::Configuration(error),
+      | RouterPartFailure::Refused(other) => Self::Thrown(Box::new(other)),
     }
   }
 }

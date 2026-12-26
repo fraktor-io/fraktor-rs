@@ -34,7 +34,7 @@ use super::{
   children::{ActorNode, ChildRecord, ChildrenState, ReserveError, ReservedName},
   dispatcher_mailbox::{BuiltMailbox, MailboxPlan},
   executor_value::{SharedTables, TERMINATED_MESSAGE},
-  routing::DeferredPool,
+  routing::PoolPlan,
   ActorCell,
 };
 #[cfg(feature = "test-support")]
@@ -58,6 +58,8 @@ mod supervise;
 mod system_actor;
 #[cfg(feature = "test-support")]
 mod test_actor;
+
+pub(super) use start_failure::StartFailure;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum SpawnOrigin {
@@ -94,7 +96,7 @@ pub(super) struct NewActor {
   props: Props,
   mailbox: BuiltMailbox,
   /// The first routees of a pool whose head its parent starts later.
-  pool: Option<DeferredPool>,
+  pool: Option<Box<PoolPlan>>,
   /// How many initial unnamed children (pool routees) were pre-named before
   /// the head was installed.
   child_names_after: usize,
@@ -125,7 +127,7 @@ impl NewActor {
   }
 
   /// Gives the head of a pool what its parent creates the first routees from.
-  pub(super) fn with_pool(mut self, pool: Option<DeferredPool>) -> Self {
+  pub(super) fn with_pool(mut self, pool: Option<Box<PoolPlan>>) -> Self {
     self.pool = pool;
     self
   }
@@ -509,7 +511,7 @@ impl SharedTables {
     creator: &ActorRef,
     props: Props,
     (setup, mailbox): BuiltMailbox,
-    deferred_pool: Option<DeferredPool>,
+    deferred_pool: Option<Box<PoolPlan>>,
     child_names_after: usize,
     is_dead_letter_listener: bool,
     #[cfg(feature = "test-support")] strategy: &SupervisorStrategy,
@@ -671,9 +673,7 @@ impl SharedTables {
       | None => name.mark_used(),
       | Some((error, record)) => {
         drop(mailbox.close());
-        if let Some(pool) = node.take_deferred_pool() {
-          pool.abandon();
-        }
+        drop(node.take_deferred_pool());
         drop(record);
         drop(name);
         return Err(error.into());

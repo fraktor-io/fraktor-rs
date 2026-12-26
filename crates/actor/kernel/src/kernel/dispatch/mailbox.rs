@@ -693,17 +693,6 @@ impl<C: MailboxCell> Mailbox<C> {
     true
   }
 
-  /// Lets a router head that was pointed with nothing buffered route
-  /// directly from now on, as Pekko's `RepointableActorRef` swaps in the
-  /// routed cell once `replaceWith` finds the unstarted queue empty
-  /// (`RepointableActorRef.scala:224-250`). A head that holds messages keeps
-  /// buffering until it has routed them.
-  pub(crate) fn open_routing_if_empty(&self, buffering: &AtomicBool) {
-    if let Some(enqueues) = self.prepare_routing_open(buffering) {
-      self.finish_routing_open(buffering, enqueues);
-    }
-  }
-
   /// Snapshots whether the startup queue is empty before `point_and_enqueue_create`
   /// runs, while keeping `buffering` set until [`finish_routing_open`](Self::finish_routing_open).
   pub(crate) fn prepare_routing_open(&self, buffering: &AtomicBool) -> Option<u64> {
@@ -715,7 +704,9 @@ impl<C: MailboxCell> Mailbox<C> {
   }
 
   /// Clears `buffering` after startup succeeds, unless a normal message arrived
-  /// or the mailbox closed since `enqueues` was recorded.
+  /// or the mailbox closed since `enqueues` was recorded. The head then routes directly,
+  /// as Pekko's `RepointableActorRef` swaps in the routed cell once `replaceWith` finds
+  /// the unstarted queue empty (`RepointableActorRef.scala:224-250`).
   pub(crate) fn finish_routing_open(&self, buffering: &AtomicBool, enqueues: u64) {
     if self.is_closed() {
       return;

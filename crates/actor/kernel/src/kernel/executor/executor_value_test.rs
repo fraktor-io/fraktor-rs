@@ -11016,7 +11016,7 @@ fn force_release_closes_descendants_of_orphaned_stopping_routee() {
 }
 
 #[test]
-fn deferred_pool_failure_and_stop_releases_mailbox_endpoint_and_resources() {
+fn a_pool_whose_start_failed_is_released_with_the_system() {
   use crate::kernel::actor::supervision::ActorError;
   use crate::kernel::routing::router_config::{PoolKind, RouterConfig};
   use crate::kernel::routing::{Resizer, Routee};
@@ -11038,19 +11038,9 @@ fn deferred_pool_failure_and_stop_releases_mailbox_endpoint_and_resources() {
     }
   }
 
-  let executor = catching_executor("DeferredPoolStopRelease");
-  let user_guardian = executor.user_guardian();
-  let stopping_parent = executor
-    .try_spawn_child_from_weak(
-      user_guardian,
-      Props::empty(),
-      Some("parent"),
-      SupervisorStrategy::one_for_one(0).with_decider(|_, _| Directive::Stop),
-    )
-    .expect("parent");
+  let executor = catching_executor("FailedPoolRelease");
+  let parent = executor.try_spawn_user(Props::empty(), Some("parent")).expect("parent");
   executor.run_until_idle();
-  let baseline_active = executor.user_branch_active_count();
-
   let resizer_called = Arc::new(AtomicBool::new(false));
   let resizer_resource = Arc::new(());
   let weak_resizer_resource = Arc::downgrade(&resizer_resource);
@@ -11072,52 +11062,21 @@ fn deferred_pool_failure_and_stop_releases_mailbox_endpoint_and_resources() {
   );
 
   let head = executor
-    .try_spawn_child_from_weak(
-      &stopping_parent,
-      pool_props,
-      Some("failing-pool"),
-      SupervisorStrategy::default_strategy(),
-    )
+    .try_spawn_child_from_weak(&parent, pool_props, Some("failing-pool"), SupervisorStrategy::default_strategy())
     .expect("deferred pool head");
   let weak_head_mailbox = head.mailbox_weak();
 
   executor.run_until_idle();
 
-  assert!(resizer_called.load(Ordering::Acquire), "initial resize must run and fail to populate DeferredPool::Retry");
-  assert!(head.mailbox_is_closed(), "supervision Stop must terminate the failed router head");
-  assert!(
-    head.actor_node().is_some_and(|node| !node.is_active()),
-    "normal termination must finalize the failed router head's ActorNode"
-  );
-  assert!(
-    stopping_parent.children_hub().is_some_and(|hub| !hub.has_child_name("failing-pool")),
-    "parent must remove the stopped router head from its ChildrenHub"
-  );
-  assert_eq!(
-    executor.user_branch_active_count(),
-    baseline_active,
-    "stopping the failed router head must restore active branch count"
-  );
+  assert!(resizer_called.load(Ordering::Acquire), "the initial resize has failed the start");
+  assert!(!head.mailbox_is_closed(), "the pool stays unstarted while the system runs");
 
-  // Advance `stopping_parent` past the retained `Failed` currentMessage
-  // while keeping both `stopping_parent` and `executor` alive: normal
-  // finalization (not `stop_all`) must have broken the
-  // `Mailbox -> ActorNode -> DeferredPool::Retry -> PoolPlan.endpoint -> Mailbox` cycle.
-  stopping_parent.tell("clear-failed-message", executor.dead_letters());
-  executor.run_until_idle();
-  drop(head);
-  assert!(
-    weak_head_mailbox.upgrade().is_none(),
-    "failed-and-stopped deferred pool head must release its mailbox without a DeferredPool cycle"
-  );
-  assert!(
-    weak_resizer_resource.upgrade().is_none(),
-    "failed-and-stopped deferred pool must release resizer resources held by RoutedEndpoint"
-  );
-  assert!(
-    weak_routee_resource.upgrade().is_none(),
-    "failed-and-stopped deferred pool must release routee Props resources held by PoolPlan"
-  );
+  // Nothing holds the unstarted pool once the system has ended.
+  executor.force_release();
+  drop((head, parent));
+  assert!(weak_head_mailbox.upgrade().is_none(), "the mailbox of the head is released");
+  assert!(weak_resizer_resource.upgrade().is_none(), "the resizer is released");
+  assert!(weak_routee_resource.upgrade().is_none(), "the props of the routees are released");
 }
 
 fn queued_default_pool_system(name: &str, pool: &pooled_ticket_test::HeldPool) -> ActorSystem {

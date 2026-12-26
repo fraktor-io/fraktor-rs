@@ -190,12 +190,6 @@ impl RoutedEndpoint {
     self.router.with(|router| Arc::clone(router))
   }
 
-  /// Routes directly from now on when the head holds nothing it buffered
-  /// before it was pointed.
-  pub(crate) fn open_routing_if_empty(&self) {
-    self.head_mailbox.open_routing_if_empty(&self.buffer_until_idle);
-  }
-
   /// Snapshots an empty startup queue before pointing the head while keeping
   /// direct routing closed.
   pub(crate) fn prepare_routing_open(&self) -> Option<u64> {

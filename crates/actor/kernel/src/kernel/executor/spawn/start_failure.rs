@@ -31,7 +31,7 @@ use crate::kernel::actor::error::ConfigurationException;
 pub(in super::super) enum StartFailure {
   /// The dispatcher's executor refused the child's first run.
   Rejected(RejectedExecutionException),
-  /// A routee of an attached pool was refused, before the head started.
+  /// The configuration of a routee of an attached pool was refused.
   Configuration(ConfigurationException),
   /// Starting the child, or routing what it held, threw this payload.
   Thrown(PanicPayload),
