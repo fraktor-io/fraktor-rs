@@ -152,7 +152,7 @@ module actor_liveness_impl {
     guardianClosed' = false,
     guardianTold' = false,
     guardianLive' = true,
-    seen' = contract::fresh,
+    seen' = contract::FRESH,
   }
 
   // A message arrives. A closed mailbox refuses it.

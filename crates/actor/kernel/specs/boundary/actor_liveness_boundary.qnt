@@ -11,6 +11,13 @@
 // Differences: a forced end of the system closes a mailbox while code of its actor runs. The actor
 // then lives until that code returns. Pekko has no such end (#102).
 module actor_liveness_rules {
+  // fraktor-added: nobody has asked yet.
+  pure val UNASKED: Answers =
+    { saidEnded: false, endedWhileItCanAct: false, liveWhenOver: false, endTakenBack: false }
+
+  // fraktor-added: nobody has asked about either reference yet.
+  pure val FRESH: Contract = { actor: UNASKED, guardian: UNASKED }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
   type Life = {
     // Its mailbox is open, or code of it runs.
@@ -29,13 +36,6 @@ module actor_liveness_rules {
 
   // fraktor-added: the actor that is asked about, and the guardian `/user` above it.
   type Contract = { actor: Answers, guardian: Answers }
-
-  // fraktor-added: nobody has asked yet.
-  pure val unasked: Answers =
-    { saidEnded: false, endedWhileItCanAct: false, liveWhenOver: false, endTakenBack: false }
-
-  // fraktor-added: nobody has asked about either reference yet.
-  pure val fresh: Contract = { actor: unasked, guardian: unasked }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:71
   pure def asked(before: Answers, life: Life, live: bool): Answers = {
