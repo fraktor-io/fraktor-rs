@@ -64,7 +64,7 @@ use crate::kernel::{
       BlockingBoundedQueue, BoundedControlAwareQueue, BoundedQueue, ControlAwareQueue, LoggerQueue, MessageQueue,
       UnboundedQueue, UnstartedQueue,
     },
-    pool::{DispatcherPool, ExecutionContextExecutor, LazyDispatcherExecutor},
+    pool::{DispatcherPool, ExecutionContextExecutor, LazyDispatcherExecutor, LazyDispatcherPrerequisites},
     DispatcherKind, Dispatchers, MessageDispatcher, MessageDispatcherInterceptor, RunLimits, Throughput,
     DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
   },
@@ -165,7 +165,7 @@ impl SharedTables {
       .and_then(|registration| registration.interceptor.clone());
     let mut bootstrap_executor = None;
     if let Some(context) = context {
-      let executor = Arc::new(ExecutionContextExecutor::new(Arc::clone(context)));
+      let executor = Arc::new(ExecutionContextExecutor::new(Arc::clone(context), &*self.locks));
       bootstrap_executor = Some(Arc::clone(&executor));
       let factory: Box<dyn DispatcherExecutorFactory> = Box::new((*executor).clone());
       dispatchers = dispatchers.with_executor(&default, Arc::from(factory), Throughput::new(DEFAULT_THROUGHPUT));
@@ -375,7 +375,8 @@ impl SharedTables {
           return Err(format!("Dispatcher [{id}] has no executor to run tasks on"));
         };
         let name = format!("{}-{terminal}", self.root.root().address().system());
-        let dispatcher = LazyDispatcherExecutor::pinned(name, factory, shutdown_timeout, self.active_scheduler_weak());
+        let dispatcher =
+          LazyDispatcherExecutor::pinned(name, factory, shutdown_timeout, self.lazy_dispatcher_prerequisites());
         Ok(Some(self.dispatcher_execution_context.on_pinned(dispatcher)))
       },
       | ExecutionContextTarget::NoExecutor => Err(format!("Dispatcher [{id}] has no executor to run tasks on")),
@@ -422,6 +423,11 @@ impl SharedTables {
     }
   }
 
+  /// What the system gives a thread pool dispatcher.
+  fn lazy_dispatcher_prerequisites(&self) -> LazyDispatcherPrerequisites<'_> {
+    LazyDispatcherPrerequisites { scheduler: self.active_scheduler_weak(), locks: &*self.locks }
+  }
+
   /// Makes the pool that hands registered dispatchers the system's tasks
   /// (#256). Each dispatcher names its threads `<system name>-<dispatcher id>`
   /// as Pekko's `MonitorableThreadFactory` does.
@@ -451,12 +457,12 @@ impl SharedTables {
                 factory: &Arc<dyn DispatcherExecutorFactory>,
                 settings: Option<ExecutorSettings>,
                 interceptor: Option<Arc<dyn MessageDispatcherInterceptor>>| {
-      let (name, timeout, sched) =
-        (format!("{system}-{id}"), dispatchers.shutdown_timeout_of(id), self.active_scheduler_weak());
+      let (name, timeout, prerequisites) =
+        (format!("{system}-{id}"), dispatchers.shutdown_timeout_of(id), self.lazy_dispatcher_prerequisites());
       if settings.is_some() {
-        LazyDispatcherExecutor::with_settings(name, Arc::clone(factory), settings, timeout, sched, interceptor)
+        LazyDispatcherExecutor::with_settings(name, Arc::clone(factory), settings, timeout, prerequisites, interceptor)
       } else {
-        LazyDispatcherExecutor::intercepted(name, Arc::clone(factory), timeout, sched, interceptor)
+        LazyDispatcherExecutor::intercepted(name, Arc::clone(factory), timeout, prerequisites, interceptor)
       }
     };
     let mut executors: Vec<Arc<LazyDispatcherExecutor>> = Vec::new();
@@ -539,13 +545,13 @@ impl SharedTables {
     let pinned_default = pinned.get(default_id.as_str()).map(|factory| {
       let name = format!("{system}-{default_id}");
       let timeout = dispatchers.shutdown_timeout_of(&default_id);
-      LazyDispatcherExecutor::pinned(name, Arc::clone(factory), timeout, self.active_scheduler_weak())
+      LazyDispatcherExecutor::pinned(name, Arc::clone(factory), timeout, self.lazy_dispatcher_prerequisites())
     });
     let pinned_internal = if internal_slot.is_none() && internal_id != default_id {
       pinned.get(internal_id.as_str()).map(|factory| {
         let name = format!("{system}-{internal_id}");
         let timeout = dispatchers.shutdown_timeout_of(&internal_id);
-        LazyDispatcherExecutor::pinned(name, Arc::clone(factory), timeout, self.active_scheduler_weak())
+        LazyDispatcherExecutor::pinned(name, Arc::clone(factory), timeout, self.lazy_dispatcher_prerequisites())
       })
     } else {
       None
@@ -559,7 +565,7 @@ impl SharedTables {
         });
       }
     });
-    let pool = DispatcherPool::with_dispatchers(executors, default_slot, pinned_default, rejected)
+    let pool = DispatcherPool::with_dispatchers(executors, default_slot, pinned_default, rejected, &*self.locks)
       .with_internal_dispatcher(internal_slot, pinned_internal);
     Some((pool, instances, pinned, default_fallback))
   }
@@ -850,7 +856,7 @@ impl SharedTables {
       factory,
       executor_settings,
       shutdown_timeout,
-      self.active_scheduler_weak(),
+      self.lazy_dispatcher_prerequisites(),
       None,
     );
     let slot = pool.add_dispatcher(dispatcher);

@@ -32,10 +32,10 @@ use fraktor_actor_port::{
 };
 use portable_atomic::{AtomicBool, Ordering};
 
+use super::LazyDispatcherPrerequisites;
 use crate::kernel::actor::scheduler::{InlineTaskExecutor, SchedulerTask, TaskExecutor, WeakScheduler};
 use crate::kernel::dispatch::MessageDispatcherInterceptor;
-use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
-use fraktor_actor_port::sync::LockFactory;
+use crate::kernel::sync::{Arc, LockCell, Weak};
 
 #[cfg(test)]
 #[path = "lazy_dispatcher_executor_test.rs"]
@@ -123,15 +123,15 @@ pub(crate) struct LazyDispatcherExecutor {
 impl LazyDispatcherExecutor {
   /// A dispatcher whose executors `factory` makes with threads named after
   /// `name`, which shuts its executor down `shutdown_timeout` after its last
-  /// inhabitant left, as `scheduler` counts it. No executor exists until an
+  /// inhabitant left, as the scheduler of the system counts it. No executor exists until an
   /// inhabitant asks for one.
   pub(crate) fn new(
     name: String,
     factory: Arc<dyn DispatcherExecutorFactory>,
     shutdown_timeout: Duration,
-    scheduler: WeakScheduler,
+    prerequisites: LazyDispatcherPrerequisites<'_>,
   ) -> Arc<Self> {
-    Self::build(name, factory, false, None, shutdown_timeout, scheduler, None)
+    Self::build(name, factory, false, None, shutdown_timeout, prerequisites, None)
   }
 
   /// A pinned dispatcher whose single-thread executors `factory.create_pinned`
@@ -141,9 +141,9 @@ impl LazyDispatcherExecutor {
     name: String,
     factory: Arc<dyn DispatcherExecutorFactory>,
     shutdown_timeout: Duration,
-    scheduler: WeakScheduler,
+    prerequisites: LazyDispatcherPrerequisites<'_>,
   ) -> Arc<Self> {
-    Self::build(name, factory, true, None, shutdown_timeout, scheduler, None)
+    Self::build(name, factory, true, None, shutdown_timeout, prerequisites, None)
   }
 
   /// A dispatcher as [`new`](Self::new) makes it, which reports what it does
@@ -152,10 +152,10 @@ impl LazyDispatcherExecutor {
     name: String,
     factory: Arc<dyn DispatcherExecutorFactory>,
     shutdown_timeout: Duration,
-    scheduler: WeakScheduler,
+    prerequisites: LazyDispatcherPrerequisites<'_>,
     interceptor: Option<Arc<dyn MessageDispatcherInterceptor>>,
   ) -> Arc<Self> {
-    Self::build(name, factory, false, None, shutdown_timeout, scheduler, interceptor)
+    Self::build(name, factory, false, None, shutdown_timeout, prerequisites, interceptor)
   }
 
   /// A dispatcher whose executors `factory` makes with optional
@@ -165,10 +165,10 @@ impl LazyDispatcherExecutor {
     factory: Arc<dyn DispatcherExecutorFactory>,
     executor_settings: Option<ExecutorSettings>,
     shutdown_timeout: Duration,
-    scheduler: WeakScheduler,
+    prerequisites: LazyDispatcherPrerequisites<'_>,
     interceptor: Option<Arc<dyn MessageDispatcherInterceptor>>,
   ) -> Arc<Self> {
-    Self::build(name, factory, false, executor_settings, shutdown_timeout, scheduler, interceptor)
+    Self::build(name, factory, false, executor_settings, shutdown_timeout, prerequisites, interceptor)
   }
 
   fn build(
@@ -177,9 +177,10 @@ impl LazyDispatcherExecutor {
     pinned: bool,
     executor_settings: Option<ExecutorSettings>,
     shutdown_timeout: Duration,
-    scheduler: WeakScheduler,
+    prerequisites: LazyDispatcherPrerequisites<'_>,
     interceptor: Option<Arc<dyn MessageDispatcherInterceptor>>,
   ) -> Arc<Self> {
+    let LazyDispatcherPrerequisites { scheduler, locks } = prerequisites;
     Arc::new_cyclic(|this| Self {
       name,
       factory,
@@ -189,7 +190,7 @@ impl LazyDispatcherExecutor {
       scheduler,
       interceptor,
       state: LockCell::new(
-        SpinLockFactory.new_lock(),
+        locks.new_lock(),
         "LazyDispatcherExecutor::state",
         LazyState {
           executor: None,

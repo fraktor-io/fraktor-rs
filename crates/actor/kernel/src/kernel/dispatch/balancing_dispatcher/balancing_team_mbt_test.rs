@@ -291,8 +291,13 @@ impl TeamDriver {
     let threads = Arc::new(AtomicUsize::new(0));
     let counted = CountedThreads { kind, active: Arc::clone(&active), threads: Arc::clone(&threads) };
     let executor = Arc::new(ManualExecutor::new(70, None, &SpinLockFactory));
-    let pool =
-      DispatcherPool::with_dispatchers(Vec::new(), None, None, Box::new(|_| panic!("the executor refuses nothing")));
+    let pool = DispatcherPool::with_dispatchers(
+      Vec::new(),
+      None,
+      None,
+      Box::new(|_| panic!("the executor refuses nothing")),
+      &SpinLockFactory,
+    );
     pool.add(Arc::new(counted));
     executor.install_pool(pool, Arc::new(|_, _| {}));
     let team =

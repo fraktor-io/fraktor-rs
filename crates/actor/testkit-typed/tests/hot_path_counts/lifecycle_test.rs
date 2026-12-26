@@ -16,7 +16,13 @@
 
 //! What the creation and the end of a classic actor cost.
 
-use super::harness::{counted, report, sink, steady, Counts};
+use super::harness::{counted, report, sink, steady, Counts, POOL_SECTIONS_OF_A_HAND_OVER};
+
+/// The sections of the pool that make a mailbox an inhabitant of its dispatcher:
+/// one of `DispatcherPool::slots` and one of `LazyDispatcherExecutor::state`.
+const POOL_SECTIONS_OF_AN_ATTACH: usize = 2;
+/// The section of `LazyDispatcherExecutor::state` in which a mailbox leaves.
+const POOL_SECTIONS_OF_A_DETACH: usize = 1;
 
 /// Counts what the creation of `count` children, or their end, costs with
 /// everything that follows from it.
@@ -47,8 +53,10 @@ fn the_life_of_a_child_keeps_to_its_counts() {
   let [spawn, stop] = [false, true].map(|stops| children(3, stops) - children(2, stops));
   report("spawn of a child", &spawn);
   report("stop of a child", &stop);
-  assert_eq!(spawn, Counts { allocations: 18, sections: 6, submitted: 1 });
-  assert_eq!(stop, Counts { allocations: 2, sections: 9, submitted: 1 });
+  let pool = POOL_SECTIONS_OF_AN_ATTACH + POOL_SECTIONS_OF_A_HAND_OVER;
+  assert_eq!(spawn, Counts { allocations: 18, sections: 6 + pool, submitted: 1 });
+  let pool = POOL_SECTIONS_OF_A_DETACH + POOL_SECTIONS_OF_A_HAND_OVER;
+  assert_eq!(stop, Counts { allocations: 2, sections: 9 + pool, submitted: 1 });
 }
 
 /// `/user` creates and stops such an actor in runs of its own.
@@ -77,6 +85,8 @@ fn the_life_of_a_top_level_actor_keeps_to_its_counts() {
   });
   report("spawn of a top-level actor", &spawn);
   report("stop of a top-level actor", &stop);
-  assert_eq!(spawn, Counts { allocations: 28, sections: 18, submitted: 2 });
-  assert_eq!(stop, Counts { allocations: 4, sections: 16, submitted: 3 });
+  let pool = POOL_SECTIONS_OF_AN_ATTACH + 2 * POOL_SECTIONS_OF_A_HAND_OVER;
+  assert_eq!(spawn, Counts { allocations: 28, sections: 18 + pool, submitted: 2 });
+  let pool = POOL_SECTIONS_OF_A_DETACH + 3 * POOL_SECTIONS_OF_A_HAND_OVER;
+  assert_eq!(stop, Counts { allocations: 4, sections: 16 + pool, submitted: 3 });
 }

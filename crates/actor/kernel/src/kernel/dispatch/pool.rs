@@ -21,10 +21,12 @@ mod dispatcher_executor_registration;
 mod dispatcher_pool;
 mod execution_context_executor;
 mod lazy_dispatcher_executor;
+mod lazy_dispatcher_prerequisites;
 mod pool_attachment;
 
 pub(crate) use dispatcher_executor_registration::DispatcherExecutorRegistration;
 pub(crate) use dispatcher_pool::DispatcherPool;
 pub(crate) use execution_context_executor::ExecutionContextExecutor;
 pub(crate) use lazy_dispatcher_executor::LazyDispatcherExecutor;
+pub(crate) use lazy_dispatcher_prerequisites::LazyDispatcherPrerequisites;
 pub(crate) use pool_attachment::PoolAttachment;

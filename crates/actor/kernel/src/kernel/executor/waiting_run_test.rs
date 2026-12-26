@@ -168,7 +168,7 @@ impl HandOver {
   fn on(executor: Arc<dyn DispatcherExecutor>, rejected: Box<dyn Fn(bool) + Send + Sync>) -> Self {
     let attention = Arc::new(SettleAttention::new());
     let manual = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
-    let pool = DispatcherPool::new(vec![executor], None, rejected);
+    let pool = DispatcherPool::new(vec![executor], None, rejected, &SpinLockFactory);
     manual.install_pool(pool, Arc::new(|_, _| {}));
     let reservations = Arc::new(ReservationTracker::new(&SpinLockFactory, attention));
     let mailbox = Mailbox::for_actor(

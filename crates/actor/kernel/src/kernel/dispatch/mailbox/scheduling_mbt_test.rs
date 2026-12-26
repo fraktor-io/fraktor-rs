@@ -324,6 +324,7 @@ impl Pool {
       boxed::Box::new(move |report| {
         counted.fetch_add(i64::from(report), Ordering::Relaxed);
       }),
+      &SpinLockFactory,
     );
     let taken = Arc::new(AtomicI64::new(0));
     let takes = Arc::clone(&taken);

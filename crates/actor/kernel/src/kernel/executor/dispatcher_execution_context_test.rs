@@ -38,7 +38,10 @@ use crate::kernel::{
     logging::{EventSink, LogEvent, LogLevel},
     scheduler::{TaskExecutor, WeakScheduler},
   },
-  dispatch::{pool::LazyDispatcherExecutor, DEFAULT_SHUTDOWN_TIMEOUT},
+  dispatch::{
+    pool::{LazyDispatcherExecutor, LazyDispatcherPrerequisites},
+    DEFAULT_SHUTDOWN_TIMEOUT,
+  },
   execution_host::catch_unwind,
   sync::{Arc, LockCell, SpinLockFactory, Weak},
 };
@@ -143,6 +146,7 @@ fn context_with_sink(
     slot,
     factory,
     WeakScheduler::wheel(Weak::new()),
+    Arc::new(SpinLockFactory),
   ));
   (ctx, sink)
 }
@@ -306,7 +310,7 @@ fn context_holds_the_installed_default_dispatcher_after_its_system_is_gone() {
     String::from("sys-default"),
     factory,
     DEFAULT_SHUTDOWN_TIMEOUT,
-    WeakScheduler::wheel(Weak::new()),
+    LazyDispatcherPrerequisites { scheduler: WeakScheduler::wheel(Weak::new()), locks: &SpinLockFactory },
   );
   let weak = Arc::downgrade(&dispatcher);
   ctx.install_default(dispatcher);
@@ -343,7 +347,7 @@ fn an_accepted_task_dropped_without_running_releases_its_dispatcher() {
     String::from("sys-default"),
     factory,
     DEFAULT_SHUTDOWN_TIMEOUT,
-    WeakScheduler::wheel(Weak::new()),
+    LazyDispatcherPrerequisites { scheduler: WeakScheduler::wheel(Weak::new()), locks: &SpinLockFactory },
   );
   let weak = Arc::downgrade(&dispatcher);
   ctx.install_default(dispatcher);
@@ -382,7 +386,7 @@ fn pinned_context_uses_create_pinned_and_shuts_down_without_arc_cycles() {
     String::from("sys-pinned"),
     Arc::clone(&factory),
     DEFAULT_SHUTDOWN_TIMEOUT,
-    WeakScheduler::wheel(Weak::new()),
+    LazyDispatcherPrerequisites { scheduler: WeakScheduler::wheel(Weak::new()), locks: &SpinLockFactory },
   );
   let weak_lazy = Arc::downgrade(&lazy);
   let pinned_ctx = Arc::new(root.on_pinned(lazy));
@@ -418,7 +422,7 @@ fn pinned_context_survives_shutdown_during_create_pinned_without_panicking() {
     String::from("sys-pinned"),
     Arc::clone(&factory),
     DEFAULT_SHUTDOWN_TIMEOUT,
-    WeakScheduler::wheel(Weak::new()),
+    LazyDispatcherPrerequisites { scheduler: WeakScheduler::wheel(Weak::new()), locks: &SpinLockFactory },
   );
   let weak_lazy = Arc::downgrade(&lazy);
   let pinned_ctx = Arc::new(root.on_pinned(lazy));
@@ -456,7 +460,7 @@ fn dropping_pinned_context_keeps_executor_alive_until_accepted_task_finishes() {
     String::from("sys-pinned"),
     Arc::clone(&factory),
     DEFAULT_SHUTDOWN_TIMEOUT,
-    WeakScheduler::wheel(Weak::new()),
+    LazyDispatcherPrerequisites { scheduler: WeakScheduler::wheel(Weak::new()), locks: &SpinLockFactory },
   );
   let weak_lazy = Arc::downgrade(&lazy);
   let pinned_ctx = Arc::new(root.on_pinned(lazy));

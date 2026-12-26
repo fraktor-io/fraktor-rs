@@ -743,6 +743,7 @@ impl Executor {
       Arc::clone(&event_sink),
       boundary.default_dispatcher_executor_factory(),
       dispatcher_scheduler,
+      Arc::clone(&locks),
     ));
     let dispatcher_task_executor =
       Arc::new(DispatcherTaskExecutor::new(Arc::clone(&dispatcher_execution_context), Arc::clone(&event_sink)));

@@ -26,7 +26,7 @@ use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::execution_context_executor::ExecutionContextExecutor;
 use super::{LazyDispatcherExecutor, PoolAttachment};
-use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
+use crate::kernel::sync::{Arc, LockCell};
 use fraktor_actor_port::sync::LockFactory;
 
 #[cfg(test)]
@@ -175,12 +175,14 @@ impl DispatcherPool {
   /// executor when work first comes and shuts it down when idle (#1513).
   /// The system holds an inhabitant of the shared `default_slot` until
   /// [`shutdown`](Self::shutdown). The work of a pinned default that belongs
-  /// to no mailbox runs on the dispatcher `pinned_default`.
+  /// to no mailbox runs on the dispatcher `pinned_default`. `locks` makes the
+  /// locks of the pool.
   pub(crate) fn with_dispatchers(
     dispatchers: Vec<Arc<LazyDispatcherExecutor>>,
     default_slot: Option<usize>,
     pinned_default: Option<Arc<LazyDispatcherExecutor>>,
     rejected: Box<dyn Fn(bool) + Send + Sync>,
+    locks: &dyn LockFactory,
   ) -> Self {
     let mut slots: Vec<PoolSlot> = dispatchers.into_iter().map(PoolSlot::Lazy).collect();
     let default_slot = default_slot.or_else(|| {
@@ -188,10 +190,15 @@ impl DispatcherPool {
       slots.push(PoolSlot::Lazy(pinned_default?));
       Some(slot)
     });
-    Self::from_slots(slots, default_slot, rejected)
+    Self::from_slots(slots, default_slot, rejected, locks)
   }
 
-  fn from_slots(slots: Vec<PoolSlot>, default_slot: Option<usize>, rejected: Box<dyn Fn(bool) + Send + Sync>) -> Self {
+  fn from_slots(
+    slots: Vec<PoolSlot>,
+    default_slot: Option<usize>,
+    rejected: Box<dyn Fn(bool) + Send + Sync>,
+    locks: &dyn LockFactory,
+  ) -> Self {
     let system_attached = match default_slot.and_then(|slot| slots.get(slot)) {
       | Some(PoolSlot::Lazy(dispatcher)) => {
         dispatcher.attach();
@@ -202,18 +209,14 @@ impl DispatcherPool {
     let next_slot = AtomicUsize::new(slots.len());
     let slots = Slots { executors: slots.into_iter().enumerate().collect(), parked: BTreeMap::new() };
     Self {
-      slots: LockCell::new(SpinLockFactory.new_lock(), "DispatcherPool::slots", slots),
+      slots: LockCell::new(locks.new_lock(), "DispatcherPool::slots", slots),
       next_slot,
       parked_total: AtomicUsize::new(0),
-      reporting: LockCell::new(SpinLockFactory.new_lock(), "DispatcherPool::reporting", Vec::new()),
+      reporting: LockCell::new(locks.new_lock(), "DispatcherPool::reporting", Vec::new()),
       default_slot,
       internal_slot: None,
       system_attached: AtomicBool::new(system_attached),
-      default_execution_context: LockCell::new(
-        SpinLockFactory.new_lock(),
-        "DispatcherPool::default_execution_context",
-        None,
-      ),
+      default_execution_context: LockCell::new(locks.new_lock(), "DispatcherPool::default_execution_context", None),
       rejected,
     }
   }

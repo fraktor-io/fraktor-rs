@@ -52,7 +52,7 @@ use crate::kernel::dispatch::{
   calling_thread::ManualExecutor,
   mailbox::Mailbox,
   message_queue::UnboundedQueue,
-  pool::{DispatcherPool, LazyDispatcherExecutor},
+  pool::{DispatcherPool, LazyDispatcherExecutor, LazyDispatcherPrerequisites},
   DispatcherPrerequisites, Dispatchers, RunLimits, SystemMessage, Throughput, DEFAULT_DISPATCHER_ID,
 };
 use crate::kernel::executor::ActorCell;
@@ -381,10 +381,10 @@ fn dropped_bound_mailbox_without_close_still_unregisters_once() {
     TEST_DISPATCHER.into(),
     Arc::new(ThreadPerTaskFactory),
     Duration::from_secs(1),
-    WeakScheduler::wheel(Weak::new()),
+    LazyDispatcherPrerequisites { scheduler: WeakScheduler::wheel(Weak::new()), locks: &SpinLockFactory },
     Some(Arc::clone(&interceptor) as Arc<dyn MessageDispatcherInterceptor>),
   );
-  let pool = DispatcherPool::with_dispatchers(vec![lazy], None, None, Box::new(|_| {}));
+  let pool = DispatcherPool::with_dispatchers(vec![lazy], None, None, Box::new(|_| {}), &SpinLockFactory);
   let manual = Arc::new(ManualExecutor::<ActorCell>::new(0, None, &SpinLockFactory));
   manual.install_pool(pool, Arc::new(|_, _| {}));
   let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
@@ -498,10 +498,10 @@ fn panicking_register_still_finishes_lifecycle_so_later_close_unregisters() {
     TEST_DISPATCHER.into(),
     Arc::new(ThreadPerTaskFactory),
     Duration::from_secs(1),
-    WeakScheduler::wheel(Weak::new()),
+    LazyDispatcherPrerequisites { scheduler: WeakScheduler::wheel(Weak::new()), locks: &SpinLockFactory },
     Some(Arc::clone(&interceptor) as Arc<dyn MessageDispatcherInterceptor>),
   );
-  let pool = DispatcherPool::with_dispatchers(vec![lazy], None, None, Box::new(|_| {}));
+  let pool = DispatcherPool::with_dispatchers(vec![lazy], None, None, Box::new(|_| {}), &SpinLockFactory);
   let manual = Arc::new(ManualExecutor::<ActorCell>::new(0, None, &SpinLockFactory));
   manual.install_pool(pool, Arc::new(|_, _| {}));
   let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
