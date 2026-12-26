@@ -15,10 +15,11 @@
   "test": "persistence_replay_budget_mbt_test::recovery_replays_all_runs",
   "fidelity": {
     "operations": [
-      "start",
-      "on_highest_sequence_nr",
-      "on_replay_page",
-      "ack_replay_batch"
+      "next_read",
+      "accept_page",
+      "ack_batch",
+      "push",
+      "flush"
     ],
     "comparators": [
       "compare"

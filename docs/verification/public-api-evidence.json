@@ -2024,16 +2024,10 @@
       "tools/lean/product/JournalFailureRestart/Proofs.lean#restart_has_next_attempt_and_delay",
       "tools/lean/product/JournalFailureRestart/Proofs.lean#attempts_stay_within_limit"
     ],
-    "mbt": [
-      "persistence-write-failure"
-    ],
     "pbt": [
       "crates/persistence/domain/src/journal_failure_test.rs#backoff_delays_double_between_the_minimum_and_the_maximum"
     ],
-    "quint": [
-      "crates/persistence/kernel/specs/interface/persistence_write_failure_contract.qnt#invariant"
-    ],
-    "scope": "JournalFailurePolicy restarts only with a backoff, without a stop request, and below the maximum number of restarts. The delays of JournalFailureBackoff double from the minimum, never fall, stay within the bounds, and reach every maximum. The replay compares the attempt and the delay after each step."
+    "scope": "JournalFailurePolicy restarts only with a backoff, without a stop request, and below the maximum number of restarts. The delays of JournalFailureBackoff double from the minimum, never fall, stay within the bounds, and reach every maximum."
   },
   "persistence-journal-port": {
     "mbt": [
@@ -2061,13 +2055,12 @@
     "scope": "Decide whether the persisted, ephemeral and deferred modes write the journal and retain writes, in the persistence domain value object and Lean 4."
   },
   "persistence-plugin-registry": {
-    "mbt": [
-      "persistence-recovery-and-journal"
+    "pbt": [
+      "crates/persistence/port/tests/port_contract.rs#plugin_id_trims_preserves_case_and_validates",
+      "crates/persistence/port/tests/port_contract.rs#minimal_registry_defaults_return_none_without_overrides",
+      "crates/persistence/kernel/tests/persistence_kernel_test.rs#gat_dispatch_and_plugin_registry_resolution_work"
     ],
-    "quint": [
-      "crates/persistence/kernel/specs/interface/persistence_recovery_and_journal_contract.qnt#invariant"
-    ],
-    "scope": "Plugin identifier validation and default ID selection integrated with fraktor-persistence-kernel (#942); each storage lookup has separate replay coverage."
+    "scope": "Plugin identifier validation, absent default ids, and the lookup of a journal or snapshot store by its id or by the default id; each storage lookup has separate replay coverage."
   },
   "persistence-port-batch-selection": {
     "pbt": [
@@ -2102,16 +2095,32 @@
     ],
     "scope": "Derive the snapshot criteria and replay bounds of Recovery::Default, Recovery::None and Recovery::Custom in the persistence domain value object and Lean 4."
   },
-  "persistence-recovery-and-journal": {
+  "persistence-replay-paging": {
     "mbt": [
-      "persistence-recovery-and-journal",
       "persistence-replay-budget"
     ],
     "quint": [
-      "crates/persistence/kernel/specs/interface/persistence_recovery_and_journal_contract.qnt#invariant",
       "crates/persistence/kernel/specs/interface/persistence_replay_budget_contract.qnt#invariant"
     ],
-    "scope": "Verify PersistentActor recovery (snapshot offer, empty-journal skip, paged replay with writer filter, same-page failure), stale/late reply rejection, timeouts, pending stop deferral, write rejection vs uncertain failure, retention criteria, and per-ID write coordination."
+    "scope": "ReplayPager asks for one range of sequence numbers after the other with the rest of the limit, waits for the acknowledgement of each batch, and ends at the limit, at the highest number, or at the first failure."
+  },
+  "persistence-write-coordination": {
+    "pbt": [
+      "crates/persistence/kernel/tests/persistence_kernel_test.rs#write_coordinator_keeps_a_failure_of_the_call_apart_from_a_rejection"
+    ],
+    "scope": "WriteCoordinator sends one write per persistence id at a time, and tells a failure of the whole call from the rejection of one batch."
+  },
+  "persistence-operation-timeouts": {
+    "pbt": [
+      "crates/persistence/kernel/tests/persistence_kernel_test.rs#operation_timeouts_limit_each_operation"
+    ],
+    "scope": "OperationTimeouts has a default limit for each storage operation, and uniform gives every operation the same one."
+  },
+  "persistence-persistent-repr": {
+    "pbt": [
+      "crates/persistence/kernel/tests/persistence_kernel_test.rs#persistent_repr_keeps_string_manifest_serializer_separate_from_adapter_manifest"
+    ],
+    "scope": "PersistentRepr keeps the manifest of the serializer apart from the manifest of the event adapter in both directions."
   },
   "persistence-recovery-permitter": {
     "mbt": [
@@ -2137,12 +2146,6 @@
     ],
     "scope": "ReplayFilter handles replaced writers and sequence numbers that go back as Pekko does in the repair, warn, and fail modes, keeps every event of a correct history, and reports every event it drops."
   },
-  "persistence-replay-warnings": {
-    "pbt": [
-      "crates/persistence/kernel/tests/persistence_kernel_test.rs#recovery_discards_every_sequence_number_that_goes_back_and_counts_it"
-    ],
-    "scope": "After a recovery that repaired one replayed page, PersistentActor::replay_warnings returns the number of records that the replay filter discarded."
-  },
   "persistence-retention": {
     "lean": [
       "tools/lean/product/PersistenceDomain/Proofs.lean#snapshot_every_rejects_zero",
@@ -2154,15 +2157,6 @@
       "tools/lean/product/PersistenceDomain/Proofs.lean#snapshots_after_events_spec"
     ],
     "scope": "Decide automatic snapshots, the event deletion bound of snapshot-count retention, never beyond the saved snapshot, and the snapshot deletion bounds after a save and after an event deletion, in the persistence domain value object and Lean 4."
-  },
-  "persistence-retention-deletions": {
-    "mbt": [
-      "persistence-retention"
-    ],
-    "quint": [
-      "crates/persistence/kernel/specs/interface/persistence_retention_contract.qnt#invariant"
-    ],
-    "scope": "PersistentActor deletes old events after a snapshot was saved, and old snapshots only after that deletion succeeded, so that every remaining event keeps the snapshot it is replayed on."
   },
   "persistence-sequence-nr": {
     "lean": [
@@ -2197,13 +2191,16 @@
     "scope": "Clean-room interface model and real-path quint-connect MBT replay (with negative-control mutants) verify SnapshotStore actor load/save/delete protocol, None-criteria bypass, circuit breaker protection, failed-save cleanup, receivePluginInternal forwarding, publish-plugin-commands, NoSnapshotStore fallback, and snapshot-is-optional recovery fallback, backed by the ported OptionalSnapshotStoreSpec and SnapshotStore tests."
   },
   "persistence-stash-capacity": {
-    "mbt": [
-      "persistence-stash-capacity"
+    "lean": [
+      "tools/lean/product/PersistenceDomain/Proofs.lean#command_with_backlog_gate_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#command_with_backlog_unbounded_never_overflows",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#stash_overflow_strategy_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#classic_stash_capacity_spec"
     ],
-    "quint": [
-      "crates/persistence/kernel/specs/interface/persistence_stash_capacity_contract.qnt#invariant"
+    "pbt": [
+      "crates/persistence/kernel/tests/persistence_kernel_test.rs#persistence_config_has_the_stash_defaults_of_pekko"
     ],
-    "scope": "Classic unbounded default and failing bounded overflow alongside typed 4096 default and non-zero bounds for PersistentActor stash capacity (#2515, #2516)."
+    "scope": "Classic unbounded default and failing bounded overflow alongside the typed default of 4096 in PersistenceConfig, and the admission and overflow decisions of the persistence domain in Lean 4 (#2515, #2516)."
   },
   "persistence-state-and-delivery": {
     "mbt": [
@@ -2250,15 +2247,6 @@
       "crates/persistence/typed/tests/effector/event_sourced_effector_spec.rs#should_refuse_a_blank_persistence_id"
     ],
     "scope": "Configure persistence id, writer id, clock, shared journal/snapshot plugins, event/snapshot adapters, snapshot_when, retention criteria, taggers, recovery bounds, onPersistFailure backoff, and signal handlers."
-  },
-  "persistence-write-failure": {
-    "mbt": [
-      "persistence-write-failure"
-    ],
-    "quint": [
-      "crates/persistence/kernel/specs/interface/persistence_write_failure_contract.qnt#invariant"
-    ],
-    "scope": "After an uncertain write, PersistentActor stops by default or waits for a restart as a new writer. It hands over stashed commands only when it stops. A late record of an earlier writer does not remove confirmed events, as long as replay has seen that writer before."
   },
   "pool-drain": {
     "lean": [

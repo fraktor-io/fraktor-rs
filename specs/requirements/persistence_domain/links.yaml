@@ -72,8 +72,6 @@ scenarios:
     rust_tests:
     - crates/persistence/domain/src/event_sourcing_test.rs::custom_recovery_limits_the_snapshot_to_the_replay_bound
     - crates/persistence/domain/src/event_sourcing_test.rs::default_recovery_is_unbounded_and_none_recovery_replays_nothing
-    - crates/persistence/kernel/tests/persistence_kernel_test.rs::custom_recovery_forwards_full_snapshot_selection_bounds
-    - crates/persistence/kernel/tests/persistence_kernel_test.rs::recovery_none_reads_highest_sequence_nr_including_after_backoff
     pekko_sources:
     - persistence/src/main/scala/org/apache/pekko/persistence/PersistentActor.scala:103-112
     - persistence/src/main/scala/org/apache/pekko/persistence/snapshot/SnapshotStore.scala:55
@@ -87,7 +85,6 @@ scenarios:
     quint_excluded_reason: Pure value judgment proved in Lean 4 (tools/lean/product/PersistenceDomain/Proofs.lean events_to_delete_never_beyond_snapshot, events_deleted_only_on_request).
     rust_tests:
     - crates/persistence/domain/src/event_sourcing_test.rs::events_are_deleted_only_on_request_and_never_beyond_the_snapshot
-    - crates/persistence/kernel/tests/persistence_kernel_test.rs::snapshot_saved_after_session_bump_still_emits_retention_deletes
     pekko_sources:
     - persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/Running.scala:925-935
   SCN-PDM-005:

@@ -1,9 +1,0 @@
-category: Temporary (goes when an actor of the `ActorSystem` runs the `PersistentActor`)
-topic: Stop of a `PersistentActor` that a persistence bundle drives
-pekko_source: '`persistence/src/main/scala/org/apache/pekko/persistence/Eventsourced.scala:309-313,716-727,806-819,901-908`'
-current_behavior: In Pekko v2.0.0, a persistent actor stops itself after a failed recovery, a recovery that takes too long, or a failed write. A watcher is told, and later messages become dead letters. In fraktor, `StdPersistenceBundle` and `TokioPersistenceBundle` return the failure to the caller, who stops the actor or waits. An interrupted call returns `BundleError::Interrupted` with the outcomes and commands. After an error of the storage, a write returns the outcomes and commands, and a recovery returns `Ok` whose last outcome is the failure, without the command to stop. A later call to recover or to persist does nothing and returns `BundleError::Stopped` or `BundleError::RestartPending`.
-issue: '#2587'
-resolution_plan: >-
-  Delete this entry when an actor of an `ActorSystem` runs the `PersistentActor` and stops itself. #2587
-  runs the plugins as actors on a dispatcher of the system. #947 and #948 add the actors that keep a state.
-status: open

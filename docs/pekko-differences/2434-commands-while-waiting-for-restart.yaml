@@ -1,7 +1,0 @@
-category: Temporary
-topic: Commands and recovery failures of a `PersistentActor` with `JournalFailurePolicy::RestartWithBackoff`
-pekko_source: '`actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:286-289`, `persistence-typed/src/main/scala/org/apache/pekko/persistence/typed/internal/ReplayingEvents.scala:291`'
-current_behavior: While the typed actor of Pekko v2.0.0 waits for a restart, it stashes commands. The backoff also covers a failed recovery. In fraktor, `PersistentActor` returns a command as `CommandDiscarded` while it waits, and a failed recovery always stops it.
-issue: '#2434'
-resolution_plan: 'Add a phase that waits for the restart, stash the commands in it, restart after a failed recovery, and delete this entry.'
-status: open

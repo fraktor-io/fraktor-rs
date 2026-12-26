@@ -1,9 +1,0 @@
-{
-  "spec": "crates/persistence/kernel/specs/interface/persistence_write_failure_contract.qnt",
-  "main": "persistence_write_failure",
-  "invariant": "invariant",
-  "max_steps": 4,
-  "timeout_sec": 45,
-  "full_max_steps": 5,
-  "full_timeout_sec": 48
-}

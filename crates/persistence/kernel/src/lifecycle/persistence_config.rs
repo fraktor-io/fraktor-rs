@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Configuration for a [`crate::lifecycle::PersistentActor`].
+//! Configuration of a persistent actor.
 
 use alloc::string::String;
 use core::num::{NonZeroU64, NonZeroUsize};

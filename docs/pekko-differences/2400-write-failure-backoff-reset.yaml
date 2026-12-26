@@ -1,9 +1,0 @@
-category: Temporary (goes when an actor of the `ActorSystem` runs the `PersistentActor`)
-topic: Reset of the restart count of `JournalFailurePolicy::RestartWithBackoff`
-pekko_source: '`actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/Supervision.scala:243-250,403`'
-current_behavior: Pekko v2.0.0 resets the restart count after the actor ran for `resetBackoffAfter` without a failure. In fraktor, a successful write resets it, because the kernel cannot measure time.
-issue: '#2587'
-resolution_plan: >-
-  An `ActorSystem` has a scheduler. When an actor of the system runs the `PersistentActor` (#2587, #947,
-  #948), reset the count after `resetBackoffAfter` without a failure as Pekko does, and delete this entry.
-status: open

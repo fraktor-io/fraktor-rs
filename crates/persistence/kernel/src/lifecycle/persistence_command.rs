@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Owned sans-IO commands emitted by [`crate::lifecycle::PersistentActor`].
+//! Owned sans-IO storage and supervision commands of a persistent actor.
 
 use alloc::{string::String, vec::Vec};
 use core::time::Duration;
@@ -81,10 +81,6 @@ pub enum PersistenceCommand {
     record: SnapshotRecord,
   },
   /// Delete older snapshots matching `selection` for retention enforcement.
-  ///
-  /// Report the result to
-  /// [`PersistentActor::on_snapshots_deleted`](super::PersistentActor::on_snapshots_deleted), so that
-  /// retention can ask for the next snapshot.
   DeleteSnapshots {
     /// Active session identifier.
     session_id: u64,
@@ -94,10 +90,6 @@ pub enum PersistenceCommand {
     selection: SnapshotSelection,
   },
   /// Delete journal messages up to and including `to_sequence_nr` for retention enforcement.
-  ///
-  /// Report the result to
-  /// [`PersistentActor::on_messages_deleted`](super::PersistentActor::on_messages_deleted), which
-  /// deletes the older snapshots next.
   DeleteMessages {
     /// Active session identifier.
     session_id: u64,
@@ -106,7 +98,7 @@ pub enum PersistenceCommand {
     /// Inclusive upper sequence number to delete.
     to_sequence_nr: u64,
   },
-  /// Call [`crate::lifecycle::PersistentActor::restart`] after `delay`, following an uncertain write failure.
+  /// Restart the persistent actor after `delay`, following an uncertain write failure.
   ScheduleBackoff {
     /// 1-based retry attempt number.
     attempt: u32,
@@ -114,7 +106,5 @@ pub enum PersistenceCommand {
     delay: Duration,
   },
   /// Stop the persistent actor.
-  ///
-  /// Take the commands it still holds with [`crate::lifecycle::PersistentActor::take_unhandled`].
   StopActor,
 }

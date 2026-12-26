@@ -14,19 +14,13 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Sans-IO persistent actor lifecycle, commands, outcomes, and multi-entity write coordination.
+//! Persistent actor configuration, storage commands, and multi-entity write coordination.
 
 mod persistence_command;
 mod persistence_config;
-mod persistence_outcome;
-mod persistent_actor;
-mod restart_error;
 mod write_coordinator;
 mod write_decisions;
 
 pub use persistence_command::PersistenceCommand;
 pub use persistence_config::PersistenceConfig;
-pub use persistence_outcome::PersistenceOutcome;
-pub use persistent_actor::PersistentActor;
-pub use restart_error::RestartError;
 pub use write_coordinator::WriteCoordinator;

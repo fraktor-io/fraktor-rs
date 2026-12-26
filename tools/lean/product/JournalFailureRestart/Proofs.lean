@@ -1,17 +1,17 @@
 /-
 Proofs about `JournalFailurePolicy` and `JournalFailureBackoff`
-(`crates/persistence/domain/src/journal_failure/`, #2400), against the Spec translated from
-`crates/persistence/kernel/specs/interface/persistence_write_failure_contract.qnt`:
+(`crates/persistence/domain/src/journal_failure/`, #2400), against the rules of Apache Pekko v2.0.0 in
+`Spec.lean`, which cites the source lines:
 
-| `persistence_write_failure.qnt` | theorem                                                    |
-|---------------------------------|------------------------------------------------------------|
-| `mayRestart(a)`                 | `restarts_iff_may_restart`                                 |
-| `nextDelay(a)`                  | `delay_refines`                                            |
-| `afterFailure(a)`               | `restart_has_next_attempt_and_delay`                       |
-| `defaultStops`                  | `stop_policy_never_restarts`                               |
-| `restartsWithinLimit`           | `attempts_stay_within_limit`                               |
-| `delayWithinBounds`             | `delay_within_bounds`                                      |
-| `delayReachesMaximum`           | `delay_is_maximum_once_doubling_passes_it`, `delay_reaches_maximum` |
+| rule                                    | theorem                              |
+|-----------------------------------------|--------------------------------------|
+| `Spec.MayRestart`                       | `restarts_iff_may_restart`           |
+| `Spec.nextDelay`                        | `delay_refines`                      |
+| the next attempt and its delay          | `restart_has_next_attempt_and_delay` |
+| the default policy stops                | `stop_policy_never_restarts`         |
+| the attempts stay within the limit      | `attempts_stay_within_limit`         |
+| the delay stays within its bounds       | `delay_within_bounds`                |
+| the delay reaches the maximum           | `delay_is_maximum_once_doubling_passes_it`, `delay_reaches_maximum` |
 
 `new_accepts_only_ordered_positive_delays` proves the precondition `Valid` for every backoff that
 `new` returns. `with_max_restarts` changes neither delay. It is not extracted, because Aeneas has no
@@ -243,7 +243,7 @@ private theorem backoff_next_restart (b : JournalFailureBackoff) (hb : Valid b) 
       step with hdelay as ⟨d, hd⟩
       simpa [hsome, hd, hlt] using hattempt
 
-/-- The actor restarts exactly when Quint lets it restart. -/
+/-- The actor restarts exactly when `Spec.MayRestart` lets it restart. -/
 theorem restarts_iff_may_restart (policy : JournalFailurePolicy)
     (hp : ∀ b, policy = .RestartWithBackoff b → Valid b) (restarts : U32) (stopRequested : Bool) :
     JournalFailurePolicy.next_restart policy restarts stopRequested ⦃ r =>
