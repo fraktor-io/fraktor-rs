@@ -161,7 +161,8 @@ DEV_ONLY = {
     KERNEL_TESTS: {KERNEL_TEST_HOST, TESTKIT_ITF, TESTKIT_PBT},
     REMOTE_KERNEL: {REMOTE_TESTKIT, TESTKIT_ITF},
     # The test of the configured allow list starts an actor system with the serializers of remoting.
-    REMOTE_BUNDLE: {KERNEL},
+    # The replay of the TLS contract runs on both adaptors, which only the bundle sees.
+    REMOTE_BUNDLE: {KERNEL, TESTKIT_ITF},
 }
 # The only external crates these packages may take outside their tests (#1900).
 EXTERNAL_ALLOWED = {

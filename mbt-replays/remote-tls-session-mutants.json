@@ -1,0 +1,13 @@
+{
+  "spec": "crates/remote/adaptor-std/specs/interface/remote_tls_session_contract.qnt",
+  "source": "crates/remote/bundle/tests/remote_tls/replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-adaptor-std",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-remote",
+  "target": "remote_tls_spec",
+  "test": "remote_tls::replay::remote_tls_session_rejects_each_mutant",
+  "job": "quint",
+  "step": "Remote bundle MBT"
+}

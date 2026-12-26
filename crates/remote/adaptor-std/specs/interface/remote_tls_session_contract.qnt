@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
+// spec-version: 0.2.0
+//
+// One TLS session of the `tls-tcp` transport: who refuses it, when the engine provider is asked, and
+// which frames get through.
+//
+// Both sides ask for a certificate (`require-mutual-authentication = on`), the protocol is TLSv1.3, and
+// the client checks the name in the certificate (`hostname-verification = on`). In TLSv1.3 the client
+// has finished its handshake before the server looks at its certificate, so a client whose
+// certificate is refused was asked about the session all the same.
+//
+// Left out: a connection that ends during the handshake, and the bytes of the handshake itself.
+//
+// Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
+// impl: remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:122-150, stream/src/main/scala/org/apache/pekko/stream/impl/io/TLSActor.scala:525-538
+// spec: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TlsTcpSpec.scala:118-270
+// Differences: none.
+module remote_tls_session_contract {
+  // fraktor-added: bound of the connections in one run of the model.
+  pure val MAX_CONNECTIONS = 4
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TlsTcpSpec.scala:172-213
+  type ServerCertificate = TrustedServer | UntrustedServer | WrongName
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ConfigSSLEngineProvider.scala:167-168
+  type ClientCertificate = TrustedClient | UntrustedClient | NoCertificate
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/SSLEngineProvider.scala:30-42
+  type Verdict = Accepts | Refuses
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TLSActor.scala:525-538
+  type Outcome =
+    | Idle
+    | Open
+    | ClientRefusedCertificate
+    | ClientRefusedSession
+    | ServerRefusedCertificate
+    | ServerRefusedSession
+    | Ended
+
+  // fraktor-added: what the two sides bring to a handshake.
+  type Offer = { server: ServerCertificate, client: ClientCertificate, clientVerdict: Verdict, serverVerdict: Verdict }
+
+  // fraktor-added: what the transport, the engine provider and the receiver of the frames can see.
+  type State = { outcome: Outcome, clientAsked: bool, serverAsked: bool, delivered: int, connections: int }
+
+  // fraktor-added: the one state variable.
+  var state: State
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:88-112
+  pure val initial: State = { outcome: Idle, clientAsked: false, serverAsked: false, delivered: 0, connections: 0 }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TLSActor.scala:525-538
+  pure def outcomeOf(offer: Offer): Outcome =
+    if (offer.server != TrustedServer) ClientRefusedCertificate
+    else if (offer.clientVerdict == Refuses) ClientRefusedSession
+    else if (offer.client != TrustedClient) ServerRefusedCertificate
+    else if (offer.serverVerdict == Refuses) ServerRefusedSession
+    else Open
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:134-150
+  pure def connected(s: State, offer: Offer): State = {
+    val outcome = outcomeOf(offer)
+    {
+      outcome: outcome,
+      clientAsked: outcome != ClientRefusedCertificate,
+      serverAsked: outcome == Open or outcome == ServerRefusedSession,
+      delivered: 0,
+      connections: s.connections + 1,
+    }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:88-112
+  action init: bool = state' = initial
+
+  // fraktor-added: a handshake of the model or of a mutant; `change` is what the mutant does to its result.
+  action handshake(change: (Offer, State) => State): bool = {
+    nondet server = Set(TrustedServer, UntrustedServer, WrongName).oneOf()
+    nondet client = Set(TrustedClient, UntrustedClient, NoCertificate).oneOf()
+    nondet clientVerdict = Set(Accepts, Refuses).oneOf()
+    nondet serverVerdict = Set(Accepts, Refuses).oneOf()
+    val offer = { server: server, client: client, clientVerdict: clientVerdict, serverVerdict: serverVerdict }
+    all {
+      state.outcome != Open,
+      state.connections < MAX_CONNECTIONS,
+      state' = change(offer, connected(state, offer)),
+    }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:134-150
+  action connect: bool = handshake((offer, after) => after)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TlsTcpSpec.scala:139-142
+  action deliver: bool = all {
+    state.outcome == Open,
+    state.delivered < 2,
+    state' = { ...state, delivered: state.delivered + 1 },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TLSActor.scala:341-347
+  action end: bool = all { state.outcome == Open, state' = { ...state, outcome: Ended } }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TlsTcpSpec.scala:202-233
+  action reconnect: bool = {
+    val offer = { server: TrustedServer, client: TrustedClient, clientVerdict: Accepts, serverVerdict: Accepts }
+    all {
+      state.outcome != Open,
+      state.connections < MAX_CONNECTIONS,
+      state' = connected(state, offer),
+    }
+  }
+
+  // fraktor-added: next-state relation of the model. A random draw rarely opens a session, so `reconnect` does.
+  action step: bool = any { connect, reconnect, deliver, end }
+
+  // fraktor-added: negative control, a client that takes any certificate of the server.
+  action mutantTrustAnyServer: bool = handshake((offer, after) =>
+    if (offer.server != TrustedServer) { ...after, outcome: Open, clientAsked: true, serverAsked: true } else after)
+
+  // fraktor-added: negative control, a server that does not ask the client for a certificate.
+  action mutantTakeAnonymousClient: bool = handshake((offer, after) =>
+    if (after.outcome == ServerRefusedCertificate) { ...after, outcome: Open, serverAsked: true } else after)
+
+  // fraktor-added: negative control, a refusal of the engine provider that nobody reads.
+  action mutantIgnoreVerdict: bool = handshake((offer, after) =>
+    if (after.outcome == ClientRefusedSession) { ...after, outcome: Open, serverAsked: true }
+    else if (after.outcome == ServerRefusedSession) { ...after, outcome: Open }
+    else after)
+
+  // fraktor-added: negative control, a session that is verified before its certificate is trusted.
+  action mutantAskTooEarly: bool = handshake((offer, after) => { ...after, clientAsked: true, serverAsked: true })
+
+  // fraktor-added: negative control, frames that are lost when the session ends.
+  action mutantLoseFrames: bool = all {
+    state.outcome == Open,
+    state.delivered > 0,
+    state' = { ...state, outcome: Ended, delivered: 0 },
+  }
+
+  // fraktor-added: the walks of `mutantTrustAnyServer`.
+  action mutantStepTrustAnyServer: bool = any { reconnect, end, mutantTrustAnyServer }
+
+  // fraktor-added: the walks of `mutantTakeAnonymousClient`.
+  action mutantStepTakeAnonymousClient: bool = any { reconnect, end, mutantTakeAnonymousClient }
+
+  // fraktor-added: the walks of `mutantIgnoreVerdict`.
+  action mutantStepIgnoreVerdict: bool = any { reconnect, end, mutantIgnoreVerdict }
+
+  // fraktor-added: the walks of `mutantAskTooEarly`.
+  action mutantStepAskTooEarly: bool = any { reconnect, end, mutantAskTooEarly }
+
+  // fraktor-added: the walks of `mutantLoseFrames`.
+  action mutantStepLoseFrames: bool = any { reconnect, deliver, mutantLoseFrames }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TLSActor.scala:529-537
+  val framesNeedAnOpenSession: bool = state.delivered > 0 implies (state.outcome == Open or state.outcome == Ended)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/SSLEngineProvider.scala:30-42
+  val openSessionsWereVerified: bool =
+    (state.outcome == Open or state.outcome == Ended) implies (state.clientAsked and state.serverAsked)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/SSLEngineProvider.scala:30-35
+  val refusedCertificatesAreNotVerified: bool = and {
+    state.outcome == ClientRefusedCertificate implies not(state.clientAsked or state.serverAsked),
+    state.outcome == ServerRefusedCertificate implies not(state.serverAsked),
+    state.outcome == ClientRefusedSession implies not(state.serverAsked),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:134-150
+  val invariant: bool = and {
+    framesNeedAnOpenSession,
+    openSessionsWereVerified,
+    refusedCertificatesAreNotVerified,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TlsTcpSpec.scala:139-142
+  run deliverMessagesTest = init
+    .then(reconnect).then(deliver).then(deliver)
+    .expect(state.outcome == Open and state.delivered == 2 and invariant)
+    .then(end).expect(state.outcome == Ended and state.delivered == 2 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TlsTcpSpec.scala:172-200
+  run wrongNameTest = {
+    val offer = { server: WrongName, client: TrustedClient, clientVerdict: Accepts, serverVerdict: Accepts }
+    init.then(state' = connected(state, offer))
+      .expect(state.outcome == ClientRefusedCertificate and not(state.clientAsked) and invariant)
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ConfigSSLEngineProvider.scala:167-168
+  run clientWithoutCertificateTest = {
+    val offer = { server: TrustedServer, client: NoCertificate, clientVerdict: Accepts, serverVerdict: Accepts }
+    init.then(state' = connected(state, offer))
+      .expect(state.outcome == ServerRefusedCertificate and state.clientAsked and not(state.serverAsked) and invariant)
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TLSActor.scala:535-536
+  run refusedSessionTest = {
+    val offer = { server: TrustedServer, client: TrustedClient, clientVerdict: Refuses, serverVerdict: Accepts }
+    init.then(state' = connected(state, offer))
+      .expect(state.outcome == ClientRefusedSession and not(state.serverAsked) and invariant)
+      .then(reconnect).expect(state.outcome == Open and invariant)
+  }
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantAskTooEarlyTest = {
+    val offer = { server: UntrustedServer, client: TrustedClient, clientVerdict: Accepts, serverVerdict: Accepts }
+    init.then(state' = { ...connected(state, offer), clientAsked: true }).expect(not(invariant))
+  }
+}

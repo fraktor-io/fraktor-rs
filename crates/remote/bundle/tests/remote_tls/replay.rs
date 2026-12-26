@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Replay of `crates/remote/adaptor-std/specs/interface/remote_tls_session_contract.qnt` on both adaptors (#2802).
+
+use std::sync::{Arc, Mutex};
+
+use fraktor_remote::{StdRemoteBundle, TokioRemoteBundle};
+use fraktor_remote_adaptor_std::tls::RustlsEngineProvider;
+use fraktor_remote_port::tls::{TlsError, TlsSession};
+use quint_connect::runner::{run_test, Config, RunConfig};
+use rustls::version::TLS13;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use super::{
+  certificates::Certificates,
+  quint_replay::{drive, is_cache_mode, replay_cached, Picks, Replayed},
+  session::{frame, tls_settings, Attempt, Connector, Engines, Refusal, Session, Stack},
+};
+
+/// A value of a sum type without fields.
+#[derive(Deserialize)]
+struct Variant {
+  tag: String,
+}
+
+impl Variant {
+  fn pick(picks: &Picks<'_>, name: &str) -> String {
+    picks.get::<Self>(name).tag
+  }
+}
+
+/// What the transport asked the engine provider.
+#[derive(Default)]
+struct Asked {
+  client: bool,
+  server: bool,
+}
+
+/// Both adaptors, configured by the bundle for `tls-tcp`.
+pub(crate) fn stacks() -> [Stack; 2] {
+  let settings = tls_settings();
+  [
+    Stack::Std(StdRemoteBundle::bind_config("127.0.0.1", 0, &settings)),
+    Stack::Tokio(TokioRemoteBundle::bind_config("127.0.0.1", 0, &settings)),
+  ]
+}
+
+struct Harness {
+  certificates: Certificates,
+  connector: Connector,
+  asked: Arc<Mutex<Asked>>,
+  outcome: &'static str,
+  session: Option<Session>,
+  delivered: usize,
+  connections: usize,
+}
+
+impl Harness {
+  fn new(stack: Stack) -> Self {
+    Self {
+      certificates: Certificates::new(),
+      connector: Connector::new(stack),
+      asked: Arc::default(),
+      outcome: "Idle",
+      session: None,
+      delivered: 0,
+      connections: 0,
+    }
+  }
+
+  fn verifier(
+    &self,
+    verdict: &str,
+    mark: impl Fn(&mut Asked) + Send + Sync + 'static,
+  ) -> impl Fn(&str, &TlsSession) -> Result<(), TlsError> + Send + Sync + 'static {
+    let (asked, accepts) = (Arc::clone(&self.asked), verdict == "Accepts");
+    move |_, _| {
+      mark(&mut asked.lock().expect("asked"));
+      if accepts {
+        Ok(())
+      } else {
+        Err(TlsError::SessionRefused("verdict of the walk".to_owned()))
+      }
+    }
+  }
+
+  fn connect(&mut self, server: &str, client: &str, client_verdict: &str, server_verdict: &str) {
+    let certificates = &self.certificates;
+    let server = match server {
+      | "TrustedServer" => &certificates.server,
+      | "UntrustedServer" => &certificates.stranger,
+      | "WrongName" => &certificates.other_name,
+      | other => panic!("unknown server certificate `{other}`"),
+    };
+    let client = match client {
+      | "TrustedClient" => Some(&certificates.client),
+      | "UntrustedClient" => Some(&certificates.stranger),
+      | "NoCertificate" => None,
+      | other => panic!("unknown client certificate `{other}`"),
+    };
+    *self.asked.lock().expect("asked") = Asked::default();
+    let engines: Engines = Arc::new(
+      RustlsEngineProvider::new(certificates.server_config(server, &TLS13), certificates.client_config(client, &TLS13))
+        .with_client_verifier(self.verifier(client_verdict, |asked| asked.client = true))
+        .with_server_verifier(self.verifier(server_verdict, |asked| asked.server = true)),
+    );
+    let Attempt { client, server, session } = self.connector.connect(Arc::clone(&engines), &engines);
+    self.outcome = match (&client, &server) {
+      | (Ok(()), Ok(())) => "Open",
+      | (Err(Refusal::Tls(TlsError::Engine(_))), Err(_)) => "ClientRefusedCertificate",
+      | (Err(Refusal::Tls(TlsError::SessionRefused(_))), Err(_)) => "ClientRefusedSession",
+      | (Ok(()), Err(Refusal::Tls(TlsError::Engine(_)))) => "ServerRefusedCertificate",
+      | (Ok(()), Err(Refusal::Tls(TlsError::SessionRefused(_)))) => "ServerRefusedSession",
+      | other => panic!("no outcome of the spec: {other:?}"),
+    };
+    self.session = session;
+    self.delivered = 0;
+    self.connections += 1;
+  }
+
+  fn deliver(&mut self) {
+    let session = self.session.as_mut().expect("an open session");
+    let body = format!("frame {}", self.delivered).into_bytes();
+    if self.delivered == 0 {
+      session.write(b"PEKK\x02");
+    }
+    session.write(&frame(&body));
+    assert_eq!(session.next_frame(), (2, body));
+    self.delivered += 1;
+  }
+}
+
+impl Replayed for Harness {
+  fn apply(&mut self, action: &str, picks: &Picks<'_>) {
+    match action {
+      | "init" => {
+        (self.outcome, self.session, self.delivered, self.connections) = ("Idle", None, 0, 0);
+        *self.asked.lock().expect("asked") = Asked::default();
+      },
+      | "reconnect" => self.connect("TrustedServer", "TrustedClient", "Accepts", "Accepts"),
+      | "deliver" => self.deliver(),
+      | "end" | "mutantLoseFrames" => {
+        // The frames that the receiver got, counted when it saw the end.
+        self.delivered = self.session.take().expect("an open session").close().expect("a clean end");
+        self.outcome = "Ended";
+      },
+      // The mutants change the state after a handshake that is the one of `connect`.
+      | "connect"
+      | "mutantTrustAnyServer"
+      | "mutantTakeAnonymousClient"
+      | "mutantIgnoreVerdict"
+      | "mutantAskTooEarly" => {
+        let pick = |name| Variant::pick(picks, name);
+        self.connect(&pick("server"), &pick("client"), &pick("clientVerdict"), &pick("serverVerdict"));
+      },
+      | other => panic!("the driver does not know the action `{other}`"),
+    }
+  }
+
+  fn observe(&self) -> Value {
+    let asked = self.asked.lock().expect("asked");
+    json!({ "state": {
+      "outcome": { "tag": self.outcome, "value": null },
+      "clientAsked": asked.client,
+      "serverAsked": asked.server,
+      "delivered": self.delivered,
+      "connections": self.connections,
+    } })
+  }
+}
+
+fn config(step: &str) -> Config<RunConfig> {
+  Config {
+    test_name: format!("remote_tls_session {step}"),
+    gen_config: RunConfig {
+      spec: "../adaptor-std/specs/interface/remote_tls_session_contract.qnt".into(),
+      main: None,
+      init: Some("init".to_owned()),
+      step: Some(step.to_owned()),
+      max_samples: Some(60),
+      max_steps: Some(12),
+      seed: "0x2802".to_owned(),
+    },
+  }
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn remote_tls_session_matches_quint_spec() {
+  for stack in stacks() {
+    let (driver, log) = drive("step", Harness::new(stack));
+    let outcome = if is_cache_mode() {
+      replay_cached(driver, "remote_tls_session_contract/step")
+    } else {
+      run_test(driver, config("step"))
+    };
+    let actions = log.assert_followed(outcome);
+    assert_eq!(actions, ["connect", "deliver", "end", "init", "reconnect"].map(str::to_owned).into());
+  }
+}
+
+/// Every walk below breaks one rule. The replay must stop at the action that breaks it, and only on
+/// what the rule governs.
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn remote_tls_session_rejects_each_mutant() {
+  let session = &["state.outcome", "state.clientAsked", "state.serverAsked"];
+  for (step, action, governed) in [
+    ("mutantStepTrustAnyServer", "mutantTrustAnyServer", session.as_slice()),
+    ("mutantStepTakeAnonymousClient", "mutantTakeAnonymousClient", &["state.outcome", "state.serverAsked"]),
+    ("mutantStepIgnoreVerdict", "mutantIgnoreVerdict", &["state.outcome", "state.serverAsked"]),
+    ("mutantStepAskTooEarly", "mutantAskTooEarly", &["state.clientAsked", "state.serverAsked"]),
+    ("mutantStepLoseFrames", "mutantLoseFrames", &["state.delivered"]),
+  ] {
+    for stack in stacks() {
+      let (driver, log) = drive(step, Harness::new(stack));
+      let entry_id = format!("remote_tls_session_contract/{step}");
+      let outcome = if is_cache_mode() { replay_cached(driver, &entry_id) } else { run_test(driver, config(step)) };
+      log.assert_rejected(outcome, &[action], governed);
+    }
+  }
+}

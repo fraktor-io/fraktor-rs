@@ -303,10 +303,13 @@ class CrateDependenciesTest(unittest.TestCase):
                     ("fraktor-remote-adaptor-tokio", None),
                     ("fraktor-actor", None),
                     ("fraktor-stream", None),
+                    ("fraktor-testkit-itf", "dev"),
                 ),
             ]
         )
         self.assertEqual(violations(metadata), [])
+        metadata["packages"][-1]["dependencies"][-1]["kind"] = None
+        self.assertEqual(violations(metadata), ["fraktor-remote depends on fraktor-testkit-itf (normal)"])
 
     def test_remote_forbidden_edges_fail_in_every_kind(self) -> None:
         edges = (
