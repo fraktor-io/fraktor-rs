@@ -7,26 +7,14 @@
 //! slot that keeps the executor, the word of the waiting run, and the status
 //! ([`WATCHED`]). No lock orders the two sides.
 
-use alloc::boxed::Box;
-use alloc::vec::Vec;
 use core::mem;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
 use loom::thread;
-use spin::Mutex;
 
-use crate::kernel::dispatch::{
-  calling_thread::ManualExecutor,
-  mailbox::{Mailbox, MailboxCell, MailboxRun, Next, ReservationTracker, RunOutcome},
-  message_queue::UnboundedQueue,
-  pool::{DispatcherPool, ExecutorLink, SlotRunner},
-  RunLimits, SystemMessage, Throughput,
-};
-use crate::kernel::executor::SettleAttention;
-use crate::kernel::message::Envelope;
+use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::sync::Arc;
-use crate::loom_lock_factory::LoomLockFactory;
+use crate::linked_mailbox::{Held, Idler, LinkedMailbox};
 use crate::numbered_envelope::numbered;
 
 /// The files whose atomics loom sees in this model.
@@ -56,58 +44,6 @@ pub fn seen(met: Met) -> usize {
   SEEN[met as usize].load(Ordering::Relaxed)
 }
 
-/// An actor that ignores its messages.
-struct Idler;
-
-impl MailboxCell for Idler {
-  type Env<'a> = ();
-
-  fn invoke(&mut self, _env: &mut (), _mailbox: &Mailbox<Self>, _envelope: Envelope) -> Next {
-    Next::Continue
-  }
-
-  fn system_invoke(&mut self, _env: &mut (), _mailbox: &Mailbox<Self>, _message: SystemMessage) {
-    unreachable!("no model sends a system message")
-  }
-}
-
-/// An executor that keeps what it takes until the model runs it.
-#[derive(Default)]
-struct Held(Mutex<Vec<Runnable>>);
-
-impl Held {
-  fn run_all(&self) {
-    let tasks = mem::take(&mut *self.0.lock());
-    tasks.into_iter().for_each(Runnable::run);
-  }
-}
-
-impl DispatcherExecutor for Held {
-  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
-    self.0.lock().push(task);
-    Ok(())
-  }
-
-  fn shutdown(&self) {}
-}
-
-/// The way into a system that runs the mailbox at once.
-struct Entrance;
-
-impl SlotRunner<Idler> for Entrance {
-  fn run_ticket(&self, _slot: usize) {}
-
-  fn run_mailbox(&self, run: MailboxRun<Idler>, link: &ExecutorLink<Idler>) {
-    if let RunOutcome::Again(again) = run.run(&mut (), None).outcome {
-      assert!(link.hand_over(again), "the executor takes everything");
-    }
-  }
-
-  fn hold(&self) -> Option<Arc<dyn SlotRunner<Idler>>> {
-    Some(Arc::new(Self))
-  }
-}
-
 /// A mailbox that has been handed over once closes while a sender hands it over
 /// again and the executor runs it.
 pub fn a_mailbox_closes_while_it_is_handed_over_and_runs() {
@@ -126,26 +62,7 @@ pub fn a_mailbox_closes_while_it_is_handed_over() {
 /// Whichever comes first, the closed mailbox keeps neither a run nor its
 /// executor, and every run gives its share back.
 fn a_mailbox_closes_during(hand_over: fn(&Arc<Mailbox<Idler>>, &Held) -> Met) {
-  let executor = Arc::new(Held::default());
-  let manual = Arc::new(ManualExecutor::new(0, None, &LoomLockFactory));
-  let pool = DispatcherPool::with_dispatchers(Vec::new(), None, None, Box::new(|_| {}), &LoomLockFactory);
-  let slot = pool.add(Arc::clone(&executor) as Arc<dyn DispatcherExecutor>);
-  manual.install_pool(pool, Arc::new(Entrance));
-  let reservations = Arc::new(ReservationTracker::new(&LoomLockFactory, Arc::new(SettleAttention::new())));
-  let mailbox = Mailbox::for_actor(
-    Arc::new(UnboundedQueue::new(&LoomLockFactory)),
-    RunLimits::new(Throughput::new(1)),
-    Arc::downgrade(&manual),
-    Arc::new(|_refused: Envelope| {}),
-  )
-  .with_reservations(Arc::clone(&reservations))
-  .with_pinned_slot(slot);
-  mailbox.put_back_cell(Box::new(Idler));
-  mailbox.enter_table();
-  let mailbox = Arc::new(mailbox);
-  assert_eq!(send(&mailbox, &executor), Met::AfterTheHandOver);
-  executor.run_all();
-  assert_eq!(Arc::strong_count(&executor), 3, "the model, the pool and the mailbox have the executor");
+  let LinkedMailbox { mailbox, executor, reservations, _manual } = LinkedMailbox::new();
 
   let sender = {
     let (mailbox, executor) = (Arc::clone(&mailbox), Arc::clone(&executor));
@@ -174,10 +91,9 @@ fn send(mailbox: &Arc<Mailbox<Idler>>, executor: &Held) -> Met {
     return Met::BeforeTheRun;
   };
   assert!(run.hand_over(), "the executor takes everything");
-  let is_taken = !executor.0.lock().is_empty();
-  if is_taken {
-    Met::AfterTheHandOver
-  } else {
+  if executor.is_empty() {
     Met::DuringTheHandOver
+  } else {
+    Met::AfterTheHandOver
   }
 }

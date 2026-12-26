@@ -22,7 +22,7 @@ from pathlib import Path
 
 SPEC = Path("crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt")
 CONTRACT = Path("crates/actor/kernel/specs/interface/message_sender_contract.qnt")
-MAIN = "condition_one_clones"
+MAIN = "condition_one_clones_impl"
 QUINT = "./node_modules/.bin/quint"
 SEED = "0x1"
 
@@ -39,14 +39,19 @@ MUTANTS = {
         "the queued envelope also holds its recipient, and keeps it",
     ),
     "second-walk-back": (
-        "| Wins => [clone(held(origin)), clone(1), walkBack, release(held(origin)), release(1)]",
-        "| Wins => [clone(held(origin)), clone(1), { ...walkBack, upgrades: 2 }, release(held(origin)), release(1)]",
+        "| Wins => [clone(held(origin)), clone(1), WALK_BACK, release(held(origin)), release(1)]",
+        "| Wins => [clone(held(origin)), clone(1), { ...NOTHING, upgrades: 2 }, release(held(origin)), release(1)]",
         "the winning send walks back to the dispatcher twice",
     ),
     "pooled-walk-back": (
         "clone(held(origin)), clone(1), clone(1), release(1),",
         "clone(held(origin)), clone(1), { ...clone(1), upgrades: 1 }, release(1),",
         "the send to a pool walks back to the dispatcher for its executor (#101)",
+    ),
+    "pooled-run-clones-the-link": (
+        "        release(held(origin)), release(1),\n",
+        "        clone(1), release(held(origin)), release(1), release(1),\n",
+        "the thread that runs the mailbox clones its link to the executor (#2480)",
     ),
     "eager-dead-letters": (
         "pure def held(origin: contract::Origin): int = if (origin == contract::Nobody) 0 else 1",
@@ -63,9 +68,7 @@ def broken_copy(work: Path, text: str, replacement: str) -> Path:
     shutil.copy(CONTRACT, interface)
     copy = work / "impl" / SPEC.name
     copy.parent.mkdir(exist_ok=True)
-    copy.write_text(
-        SPEC.read_text().replace(text, replacement).replace("invariant contractKept =", "val contractKept =")
-    )
+    copy.write_text(SPEC.read_text().replace(text, replacement))
     return copy
 
 

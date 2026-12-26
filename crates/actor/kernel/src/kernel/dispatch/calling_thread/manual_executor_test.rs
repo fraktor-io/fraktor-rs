@@ -22,7 +22,7 @@ use core::mem;
 use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
 
 use crate::kernel::dispatch::calling_thread::{ManualExecutor, ManualTask};
-use crate::kernel::dispatch::mailbox::{Mailbox, MailboxCell, MailboxRun, Next};
+use crate::kernel::dispatch::mailbox::{HandledRun, Mailbox, MailboxCell, MailboxRun, Next};
 use crate::kernel::dispatch::message_queue::UnboundedQueue;
 use crate::kernel::dispatch::pool::{DispatcherPool, ExecutorLink, SlotRunner};
 use crate::kernel::dispatch::{RunLimits, SystemMessage, Throughput};
@@ -110,8 +110,13 @@ struct Claims(Arc<spin::Mutex<Vec<MailboxRun<Probe>>>>);
 impl SlotRunner<Probe> for Claims {
   fn run_ticket(&self, _slot: usize) {}
 
-  fn run_mailbox(&self, run: MailboxRun<Probe>, _link: &ExecutorLink<Probe>) {
+  fn run_mailbox(&self, run: MailboxRun<Probe>) -> Option<HandledRun<Probe>> {
     self.0.lock().push(run);
+    None
+  }
+
+  fn follow_up(&self, _again: Option<MailboxRun<Probe>>, _link: &ExecutorLink<Probe>) {
+    panic!("no run is handled")
   }
 
   fn hold(&self) -> Option<Arc<dyn SlotRunner<Probe>>> {
@@ -206,8 +211,7 @@ fn a_mailbox_that_knows_its_executor_does_not_ask_the_pool() {
   let bench = Bench::new();
   let mailbox = bench.mailbox();
   submit(&mailbox);
-  bench.run_held();
-  bench.claimed.lock().clear();
+  bench.executor.0.lock().clear();
   bench.manual.pool().expect("the pool is installed").remove(0);
 
   submit(&mailbox);
@@ -222,8 +226,7 @@ fn a_closed_mailbox_keeps_neither_its_executor_nor_its_system() {
   let bench = Bench::new();
   let mailbox = bench.mailbox();
   submit(&mailbox);
-  bench.run_held();
-  bench.claimed.lock().clear();
+  bench.executor.0.lock().clear();
   let (executor, system) = (Arc::downgrade(&bench.executor), Arc::downgrade(&bench.claimed));
   bench.manual.pool().expect("the pool is installed").remove(0);
   assert_eq!((executor.strong_count(), system.strong_count()), (2, 3), "the mailbox keeps one of each");
@@ -236,6 +239,24 @@ fn a_closed_mailbox_keeps_neither_its_executor_nor_its_system() {
   drop(bench);
   assert!(executor.upgrade().is_none() && system.upgrade().is_none(), "the mailbox outlives both");
   assert_eq!((Arc::strong_count(&mailbox), Arc::weak_count(&mailbox)), (1, 0));
+}
+
+/// A run that the system refuses, because it has ended, leaves the mailbox with
+/// neither its executor nor its system. The next hand-over learns both again.
+#[test]
+fn a_run_that_the_system_refuses_gives_the_executor_up() {
+  let bench = Bench::new();
+  let mailbox = bench.mailbox();
+  let holders = || (Arc::strong_count(&bench.executor), Arc::strong_count(&bench.claimed));
+  let unlinked = holders();
+  submit(&mailbox);
+  assert_eq!(holders(), (unlinked.0 + 1, unlinked.1 + 1), "the mailbox keeps one of each");
+
+  bench.run_held();
+
+  assert_eq!(holders(), unlinked);
+  submit(&mailbox);
+  assert_eq!(bench.held(), 1);
 }
 
 /// A run of a mailbox outside the table does not wait in the mailbox, where

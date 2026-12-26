@@ -31,11 +31,11 @@
 //! - `sections`, the sections finished before the current one: the section
 //!   messages the actor received, plus the ones sent to it once stopped.
 //!
-//! `pc`, `clones`, `upgrades` and `seen` are not compared. `pc` counts the
+//! `taken`, `clones`, `upgrades` and `seen` are not compared. `taken` counts the
 //! spec's steps inside a call. `clones` and `upgrades` also count the clones
 //! and walks back a call makes and drops before it returns, which no strong
 //! count read between calls can see, such as the sender's handle of the link to
-//! the executor. The run takes its own after the send. `scripts/condition_one_coverage.py` counts
+//! the executor. `scripts/condition_one_coverage.py` counts
 //! those per message from an instrumented run; comparing them per step is
 //! #1291. `seen` is the contract of the message's sender, which
 //! `message_sender_contract.qnt` replays through the public API.
@@ -80,6 +80,7 @@ use crate::kernel::{
 };
 
 const SPEC: &str = "../../crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt";
+const MAIN: &str = "condition_one_clones_impl";
 const SEED: &str = "0x985";
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
@@ -305,14 +306,34 @@ struct Log {
   differences: Vec<Difference>,
 }
 
+/// A state of the model.
+#[derive(Deserialize)]
+struct Model {
+  state: Section,
+}
+
+/// The fields of a state that the replay compares.
+#[derive(Deserialize)]
+struct Section {
+  path: ModelPath,
+  live: usize,
+  sections: usize,
+}
+
 #[derive(Debug, Deserialize)]
+#[serde(from = "Model")]
 struct Observed {
   path: ModelPath,
   live: usize,
   sections: usize,
   /// Set in what the kernel shows, not in a state of the model.
-  #[serde(skip)]
   log: Option<Rc<RefCell<Log>>>,
+}
+
+impl From<Model> for Observed {
+  fn from(Model { state }: Model) -> Self {
+    Self { path: state.path, live: state.live, sections: state.sections, log: None }
+  }
 }
 
 impl Observed {
@@ -411,15 +432,15 @@ impl State<ClonesDriver> for Observed {
   }
 }
 
-/// Plays walks of `main` from `init` by `step` on the kernel.
-fn replay(main: &str, init: &str, step: &str, samples: usize, steps: usize) -> Log {
+/// Plays walks of the model from `init` by `step` on the kernel.
+fn replay(init: &str, step: &str, samples: usize, steps: usize) -> Log {
   let driver = ClonesDriver::default();
   let log = Rc::clone(&driver.log);
   let config = Config {
     test_name: format!("condition_one_clones {init} {step}"),
     gen_config: RunConfig {
       spec: SPEC.into(),
-      main: Some(main.into()),
+      main: Some(MAIN.into()),
       init: Some(init.into()),
       step: Some(step.into()),
       max_samples: Some(samples),
@@ -439,7 +460,7 @@ fn replay(main: &str, init: &str, step: &str, samples: usize, steps: usize) -> L
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn condition_one_clones_match_quint_spec() {
-  let log = replay("condition_one_clones", "init", "call", 100, 20);
+  let log = replay("init", "call", 100, 20);
   assert_eq!(log.differences, Vec::<Difference>::new());
   let actions = ["init", "send", "deliver", "nextSection"];
   assert_eq!(log.actions, actions.map(String::from).into(), "the walks take every action");
@@ -451,11 +472,11 @@ fn condition_one_clones_rejects_each_mutant() {
   for (init, step, action, model, kernel) in [
     ("initQueuedFromNobody", "mutantSendHoldsTheDeadLetters", "mutantSendHoldsTheDeadLetters", "1", "0"),
     ("initQueued", "mutantSendHoldsTheRecipient", "mutantSendHoldsTheRecipient", "2", "1"),
-    ("initWins", "callKeepingTheRun", "mutantDeliverKeepsTheRun", "1", "0"),
-    ("initPooled", "callKeepingTheRun", "mutantDeliverKeepsTheRun", "1", "0"),
+    ("initWins", "mutantCall", "mutantDeliverKeepsTheRun", "1", "0"),
+    ("initPooled", "mutantCall", "mutantDeliverKeepsTheRun", "1", "0"),
   ] {
     let steps = if step == action { 1 } else { 2 };
-    let log = replay("condition_one_clones_mutants", init, step, 1, steps);
+    let log = replay(init, step, 1, steps);
     let expected = (action.to_string(), "live", model.to_string(), kernel.to_string());
     assert_eq!(log.differences, [expected], "{step}: the action, the field, and both counts");
   }

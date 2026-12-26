@@ -82,7 +82,7 @@ use crate::kernel::{
   actor::actor_ref::next_actor_ref,
   dispatch::{
     calling_thread::{ManualExecutor, ManualTask},
-    mailbox::{AcquireCell, Mailbox, MailboxCell, MailboxRun, MailboxStatus, Next},
+    mailbox::{AcquireCell, HandledRun, Mailbox, MailboxCell, MailboxRun, MailboxStatus, Next},
     message_queue::UnboundedQueue,
     pool::{DispatcherPool, ExecutorLink, SlotRunner},
     RunLimits, SystemMessage, Throughput,
@@ -309,9 +309,14 @@ struct Takes(Arc<AtomicI64>);
 impl SlotRunner<Probe> for Takes {
   fn run_ticket(&self, _slot: usize) {}
 
-  fn run_mailbox(&self, run: MailboxRun<Probe>, _link: &ExecutorLink<Probe>) {
+  fn run_mailbox(&self, run: MailboxRun<Probe>) -> Option<HandledRun<Probe>> {
     self.0.fetch_add(1, Ordering::Relaxed);
     drop(run);
+    None
+  }
+
+  fn follow_up(&self, _again: Option<MailboxRun<Probe>>, _link: &ExecutorLink<Probe>) {
+    panic!("no run is handled")
   }
 
   fn hold(&self) -> Option<Arc<dyn SlotRunner<Probe>>> {

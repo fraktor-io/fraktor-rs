@@ -18,6 +18,8 @@
 
 use fraktor_actor_port::{Runnable, RunnableVTable};
 
+use crate::kernel::dispatch::mailbox::AcquireCell;
+use crate::kernel::dispatch::mailbox::HandledRun;
 use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::sync::Arc;
@@ -70,14 +72,42 @@ impl<C: MailboxCell> Mailbox<C> {
     unsafe { Runnable::from_raw(data, &Self::TASK) }.with_affinity_key(data as usize)
   }
 
-  /// Runs the mailbox in its system, on a thread of its executor. Does nothing
-  /// once the mailbox has closed. The thread keeps its own reference to the
-  /// link, because the mailbox may close in this run, or run elsewhere after it.
+  /// Runs the mailbox in its system, on a thread of its executor
+  /// (`Mailbox.scala:262-272`). Does nothing once the mailbox has closed.
+  ///
+  /// The link holds the system, so the thread needs one while it uses the
+  /// system. It takes the mailbox's own out of its slot, as a run takes the
+  /// actor, and counts no reference. A close meanwhile finds the slot empty, and
+  /// the thread drops the link at the end.
+  ///
+  /// Whoever reserves the idle mailbox needs the link there. So the link goes back
+  /// first, and from then on this thread uses the system only through a
+  /// reference of its own. It needs one when messages are left, for the next
+  /// hand-over, or when the system has work that comes after the run.
+  ///
+  /// The link does not go back after a run that unwinds, nor after one that the
+  /// system refuses because it has ended. A later hand-over learns the executor
+  /// again, as the first one did.
   fn enter_slot(mailbox: Arc<Self>) {
-    let link = mailbox.link();
-    if let Some((run, link)) = Self::claim_waiting(mailbox).zip(link) {
-      link.run(run);
+    let Some(run) = Self::claim_waiting(mailbox) else { return };
+    let link = match run.mailbox().link.acquire() {
+      | AcquireCell::Acquired(link) => link,
+      | AcquireCell::Closed => return,
+      | AcquireCell::Occupied => panic!("somebody else has the link of a scheduled mailbox (invariant I2)"),
+    };
+    let Some(HandledRun { run, has_follow_up }) = link.run(run) else { return };
+    let own = has_follow_up.then(|| {
+      // Rare: a timer is due, or a ticket waits to be handed over again.
+      Arc::clone(&link)
+    });
+    // A mailbox that has closed does not take the link back. It may be the last
+    // reference to the system, so it goes when the run is over.
+    let unkept = run.mailbox().link.release(link);
+    let again = run.leave_idle();
+    if let Some(own) = own.or_else(|| again.as_ref()?.mailbox().link()) {
+      own.follow_up(again);
     }
+    drop(unkept);
   }
 }
 

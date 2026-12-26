@@ -16,7 +16,7 @@
 
 //! The way of the threads of the executors into a system.
 
-use crate::kernel::dispatch::mailbox::MailboxRun;
+use crate::kernel::dispatch::mailbox::{HandledRun, MailboxRun};
 use crate::kernel::dispatch::pool::ExecutorLink;
 use crate::kernel::sync::Arc;
 
@@ -26,9 +26,16 @@ pub(crate) trait SlotRunner<C>: Send + Sync {
   /// system.
   fn run_ticket(&self, slot: usize);
 
-  /// Runs `run`, whose mailbox the thread got from its executor. The mailbox
-  /// kept `link`, which hands it over again when messages are left.
-  fn run_mailbox(&self, run: MailboxRun<C>, link: &ExecutorLink<C>);
+  /// Handles the messages of `run`, whose mailbox the thread got from its
+  /// executor, and leaves the mailbox scheduled. Returns `None` when the system
+  /// has ended, which drops the run. The mailbox then gives its [`ExecutorLink`]
+  /// up as well, as it does for a run that unwinds.
+  fn run_mailbox(&self, run: MailboxRun<C>) -> Option<HandledRun<C>>;
+
+  /// Does what comes after a run, once its mailbox is idle: hands `again`, the
+  /// next run of the mailbox, to the executor through `link`, and then does the
+  /// work that the system has left for the end of a run.
+  fn follow_up(&self, again: Option<MailboxRun<C>>, link: &ExecutorLink<C>);
 
   /// Returns a way that keeps the system, for a mailbox attached to it, or
   /// `None` once the system is gone.

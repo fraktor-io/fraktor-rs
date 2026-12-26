@@ -17,7 +17,8 @@
 //! A mailbox whose close unwinds out of the user's code still leaves its
 //! dispatcher, as the `finally` of `MessageDispatcher.detach` does
 //! (`AbstractDispatcher.scala:201-206`), and gives up the system it kept with
-//! its executor (#101).
+//! its executor (#101). A run that a close meets gives it up at its end (#2480),
+//! and what comes after a run leaves no reference to the system behind.
 
 use alloc::boxed::Box;
 use alloc::vec;
@@ -25,29 +26,39 @@ use alloc::vec::Vec;
 use core::time::Duration;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::string::String;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Mutex;
+use std::thread::{self, JoinHandle};
 
+use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use super::pooled_ticket_test::{pooled_executor_with_clock, HeldPool};
-use super::{Executor, FunctionRef, Props, RestOnUnwind, SharedTables};
+use super::pooled_ticket_test::{pooled_executor_with_clock, Counter, Handling, HeldPool};
+use super::{ControlledClock, Executor, FunctionRef, Props, RestOnUnwind, SharedTables};
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
+use crate::kernel::actor::receive_timeout::{ReceiveTimeout, ReceiveTimeoutSetting};
 use crate::kernel::actor::scheduler::WeakScheduler;
+use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::actor::{Actor, ActorContext};
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
-use crate::kernel::dispatch::mailbox::{Mailbox, MailboxRun};
-use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, UnboundedQueue};
+use crate::kernel::dispatch::mailbox::{HandledRun, Mailbox, MailboxRun};
+use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue};
 use crate::kernel::dispatch::pool::{
   DispatcherPool, ExecutorLink, LazyDispatcherExecutor, LazyDispatcherPrerequisites, SlotRunner,
 };
 use crate::kernel::dispatch::{MessageDispatcherInterceptor, RunLimits, Throughput};
 use crate::kernel::executor::ActorCell;
-use crate::kernel::message::Envelope;
+use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory, Weak};
-use crate::kernel::tests::ChannelBoundary;
+use crate::kernel::tests::{dilated, ChannelBoundary};
 
 const DRAIN_FAILURE: &str = "the queue fails to drain";
 const CAPTURE_FAILURE: &str = "the capture fails to drop";
 const UNREGISTER_FAILURE: &str = "the interceptor fails to unregister";
+const LOOK_FAILURE: &str = "the queue fails to look for messages";
 
 /// An executor that runs nothing.
 struct IdleExecutor;
@@ -80,8 +91,13 @@ struct Entrance {
 impl SlotRunner<ActorCell> for Entrance {
   fn run_ticket(&self, _slot: usize) {}
 
-  fn run_mailbox(&self, run: MailboxRun<ActorCell>, _link: &ExecutorLink<ActorCell>) {
+  fn run_mailbox(&self, run: MailboxRun<ActorCell>) -> Option<HandledRun<ActorCell>> {
     drop(run);
+    None
+  }
+
+  fn follow_up(&self, _again: Option<MailboxRun<ActorCell>>, _link: &ExecutorLink<ActorCell>) {
+    panic!("no run is handled")
   }
 
   fn hold(&self) -> Option<Arc<dyn SlotRunner<ActorCell>>> {
@@ -234,13 +250,36 @@ struct RunningSystem {
 
 impl RunningSystem {
   fn new(name: &str) -> Self {
+    Self::with_clock(name, Arc::new(StoppedClock))
+  }
+
+  fn with_clock(name: &str, clock: Arc<dyn Clock>) -> Self {
     let pool = HeldPool::default();
     let boundary = Arc::new(ChannelBoundary::new());
-    let executor =
-      pooled_executor_with_clock(name, &boundary, &pool, Arc::new(SpinLockFactory), Arc::new(StoppedClock));
+    let executor = pooled_executor_with_clock(name, &boundary, &pool, Arc::new(SpinLockFactory), clock);
     let actors = (0..3).map(|_| executor.try_spawn_user(Props::empty(), None).expect("an actor")).collect();
     while pool.run_next() {}
     Self { pool, executor, actors }
+  }
+
+  /// Starts an actor of `props` and lets it have its first run, which puts the
+  /// link back into its mailbox.
+  fn start(&mut self, props: Props) -> Started {
+    let actor = self.executor.try_spawn_user(props, None).expect("an actor");
+    while self.pool.run_next() {}
+    let mailbox = self.executor.mailbox_of(&actor).expect("the actor lives");
+    let link = Arc::downgrade(&mailbox.link().expect("the first run has put the link back"));
+    self.actors.push(actor.clone());
+    Started { actor, mailbox, link }
+  }
+
+  /// The same with a queue that tells `call` of each [`Moment`].
+  fn start_on(&mut self, call: impl Fn(Moment) + Send + Sync + 'static, props: Props) -> Started {
+    let queues = CallingQueues(Arc::new(call));
+    let mut settings = DispatchSettings::new();
+    settings.set_mailbox_kind("calling", MailboxKind::Custom(Arc::new(queues), MailboxSemantics::Unbounded));
+    self.executor.set_dispatch_settings(settings);
+    self.start(props.with_mailbox("calling"))
   }
 
   /// Forces the end, which panics with the user's code, and looks at what the
@@ -315,4 +354,274 @@ fn a_panicking_function_reference_does_not_keep_its_watches_at_a_forced_end() {
   system.assert_is_released();
   assert!(!is_watched_by(&panicking), "the reference that panics lets its target go");
   assert!(!is_watched_by(&quiet), "the reference after it lets its target go");
+}
+
+/// An actor that rests after its first run.
+struct Started {
+  actor: ActorRef,
+  mailbox: Arc<Mailbox<ActorCell>>,
+  /// The link that the first run has put back into the mailbox.
+  link: Weak<ExecutorLink<ActorCell>>,
+}
+
+/// When a [`CallingQueue`] calls the test.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Moment {
+  /// A run has found no message left.
+  Empty,
+  /// Somebody asks whether there are messages, as a run does once its mailbox is
+  /// idle.
+  Asked,
+}
+
+type Call = Arc<dyn Fn(Moment) + Send + Sync>;
+
+/// A queue of the user that calls the test, as code from outside the kernel.
+struct CallingQueue {
+  queue: UnboundedQueue,
+  call: Call,
+}
+
+impl MessageQueue for CallingQueue {
+  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
+    self.queue.enqueue_classified(envelope)
+  }
+
+  fn dequeue(&self) -> Option<Envelope> {
+    let next = self.queue.dequeue();
+    if next.is_none() {
+      (self.call)(Moment::Empty);
+    }
+    next
+  }
+
+  fn has_messages(&self) -> bool {
+    (self.call)(Moment::Asked);
+    self.queue.has_messages()
+  }
+
+  fn number_of_messages(&self) -> usize {
+    self.queue.number_of_messages()
+  }
+
+  fn drain(&self) -> Vec<Envelope> {
+    self.queue.drain()
+  }
+}
+
+struct CallingQueues(Call);
+
+impl MessageQueueFactory for CallingQueues {
+  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+    Arc::new(CallingQueue { queue: UnboundedQueue::new(locks), call: Arc::clone(&self.0) })
+  }
+}
+
+/// How long a test waits for the other thread.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// Stops in each message until the test lets it go on.
+struct Stops {
+  entered: Sender<()>,
+  go_on: Arc<Mutex<Receiver<()>>>,
+}
+
+impl Actor for Stops {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    self.entered.send(()).expect("the test waits for the message");
+    self.go_on.lock().unwrap().recv_timeout(dilated(PATIENCE)).expect("the test lets the actor go on");
+    Ok(())
+  }
+}
+
+/// A system on a pool with a thread that has stopped in the middle of a run.
+struct StoppedRun {
+  system: RunningSystem,
+  mailbox: Arc<Mailbox<ActorCell>>,
+  /// The link that the mailbox had before the run.
+  link: Weak<ExecutorLink<ActorCell>>,
+  go_on: Sender<()>,
+  thread: JoinHandle<()>,
+}
+
+impl StoppedRun {
+  fn new(name: &str) -> Self {
+    let mut system = RunningSystem::new(name);
+    let (entered, has_entered) = channel();
+    let (go_on, may_go_on) = channel();
+    let may_go_on = Arc::new(Mutex::new(may_go_on));
+    let props = Props::new(move || Stops { entered: entered.clone(), go_on: Arc::clone(&may_go_on) });
+    let Started { actor, mailbox, link } = system.start(props);
+    actor.tell("message", actor.no_sender());
+    let pool = system.pool.clone();
+    let thread = thread::spawn(move || assert!(pool.run_next(), "the message hands the mailbox over"));
+    has_entered.recv_timeout(dilated(PATIENCE)).expect("the actor gets the message");
+    Self { system, mailbox, link, go_on, thread }
+  }
+}
+
+fn end_of(thread: JoinHandle<()>, go_on: &Sender<()>) {
+  go_on.send(()).expect("the actor waits");
+  thread.join().expect("the run ends");
+}
+
+#[test]
+fn a_run_takes_the_link_out_of_its_mailbox_and_puts_it_back() {
+  let StoppedRun { system: _system, mailbox, link, go_on, thread } = StoppedRun::new("LinkInRun");
+  assert!(mailbox.link().is_none(), "the thread has taken the link");
+  assert_eq!(Weak::strong_count(&link), 1, "the thread makes no reference of its own");
+  end_of(thread, &go_on);
+  let kept = mailbox.link().expect("the link is back");
+  assert!(Weak::ptr_eq(&Arc::downgrade(&kept), &link), "the next hand-over finds the same link");
+  drop(kept);
+  assert_eq!(Weak::strong_count(&link), 1, "a clone of the link leaked");
+}
+
+#[test]
+fn a_close_in_the_middle_of_a_run_gives_the_link_up_when_the_run_ends() {
+  let StoppedRun { system: _system, mailbox, link, go_on, thread } = StoppedRun::new("CloseInRun");
+  drop(mailbox.close());
+  assert_eq!(Weak::strong_count(&link), 1, "the thread still uses the link");
+  end_of(thread, &go_on);
+  assert!(mailbox.link().is_none(), "a closed mailbox does not take the link back");
+  assert!(link.upgrade().is_none(), "the end of the run gives the link up");
+}
+
+#[test]
+fn a_panicking_forced_end_in_the_middle_of_a_run_lets_the_system_go_with_the_run() {
+  let StoppedRun { system, mailbox: _mailbox, link, go_on, thread } = StoppedRun::new("ForcedEndInRun");
+  let RunningSystem { pool, executor, actors } = system;
+  for _ in 0..2 {
+    let capture = PanickingCapture;
+    let registered = Executor::register_on_termination(&executor, move || drop(capture));
+    assert!(registered.is_ok(), "the callback is registered");
+  }
+  assert_eq!(panic_of(|| executor.force_release()), CAPTURE_FAILURE);
+  assert!(actors.iter().all(ActorRef::mailbox_is_closed), "each mailbox closes, or it keeps its link");
+  let tables = executor.self_shared();
+  drop(executor);
+  pool.tasks.lock().unwrap().clear();
+  assert!(tables.upgrade().is_some(), "the thread still uses the system");
+  end_of(thread, &go_on);
+  assert!(link.upgrade().is_none(), "the end of the run gives the link up");
+  assert!(tables.upgrade().is_none(), "the end of the run lets the ended system go");
+}
+
+/// Arms the test's call with each message, so that it comes at the end of that run.
+struct Arms(Arc<AtomicBool>);
+
+impl Actor for Arms {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    self.0.store(true, Ordering::SeqCst);
+    Ok(())
+  }
+}
+
+/// A run asks the queue once more after it has made its mailbox idle
+/// (`Mailbox.scala:262-272`). What escapes there reaches the thread of the
+/// executor, which ends the system for it (`ActorSystem.scala:875-898`). The run
+/// itself is over by then.
+#[test]
+fn a_queue_that_panics_after_a_run_ends_the_system() {
+  let mut system = RunningSystem::new("QueueUnwindsAfterRun");
+  let fails = Arc::new(AtomicBool::new(false));
+  let armed = Arc::clone(&fails);
+  let call = move |moment| {
+    assert!(moment != Moment::Asked || !fails.swap(false, Ordering::SeqCst), "{LOOK_FAILURE}");
+  };
+  let Started { actor, mailbox, link } = system.start_on(call, Props::new(move || Arms(Arc::clone(&armed))));
+  let RunningSystem { pool, executor, .. } = &system;
+  actor.tell("message", actor.no_sender());
+
+  let escaped = panic_of(|| {
+    pool.run_next();
+  });
+
+  assert_eq!(escaped, LOOK_FAILURE);
+  let kept = mailbox.link().expect("the run has put the link back before it asks the queue");
+  assert!(Weak::ptr_eq(&Arc::downgrade(&kept), &link), "the mailbox has the same link");
+  drop(kept);
+  assert_eq!(Weak::strong_count(&link), 1, "a clone of the link leaked");
+  while pool.run_next() {
+    executor.run_until_idle();
+  }
+  assert!(executor.is_terminated(), "the panic ends the system");
+  assert_eq!(executor.reservations.live(), 0, "the run has given its share up");
+  assert!(link.upgrade().is_none(), "the closed mailbox keeps no link");
+}
+
+/// Counts its receive timeouts, and arms the test's call with each other message.
+struct TimesOut {
+  after: Duration,
+  timeouts: Arc<AtomicUsize>,
+  armed: Arc<AtomicBool>,
+}
+
+impl Actor for TimesOut {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    context.set_receive_timeout(ReceiveTimeoutSetting::Finite(self.after));
+    Ok(())
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.is::<ReceiveTimeout>() {
+      self.timeouts.fetch_add(1, Ordering::SeqCst);
+    } else {
+      self.armed.store(true, Ordering::SeqCst);
+    }
+    Ok(())
+  }
+}
+
+/// A timer that comes due while the run ends is fired by the thread of that run,
+/// which has a reference of its own to the system for it.
+#[test]
+fn a_receive_timeout_that_comes_due_at_the_end_of_a_run_fires_in_the_same_task() {
+  const TIMEOUT: Duration = Duration::from_secs(1);
+  let clock = Arc::new(ControlledClock(Mutex::new(Duration::from_secs(10))));
+  let mut system = RunningSystem::with_clock("TimeoutAfterRun", Arc::clone(&clock) as Arc<dyn Clock>);
+  let (timeouts, passes) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(false)));
+  let (counted, armed) = (Arc::clone(&timeouts), Arc::clone(&passes));
+  let call = move |moment| {
+    if moment == Moment::Empty && passes.swap(false, Ordering::SeqCst) {
+      *clock.0.lock().unwrap() += TIMEOUT * 2;
+    }
+  };
+  let props =
+    Props::new(move || TimesOut { after: TIMEOUT, timeouts: Arc::clone(&counted), armed: Arc::clone(&armed) });
+  let Started { actor, mailbox: _mailbox, link } = system.start_on(call, props);
+  let pool = &system.pool;
+  actor.tell("message", actor.no_sender());
+
+  assert!(pool.run_next(), "the message hands the mailbox over");
+
+  assert_eq!((timeouts.load(Ordering::SeqCst), pool.held()), (0, 1), "the timeout hands the mailbox over again");
+  assert_eq!(Weak::strong_count(&link), 1, "the thread has given its own reference up");
+  assert!(pool.run_next(), "the timeout has a run of its own");
+  assert_eq!((timeouts.load(Ordering::SeqCst), pool.held()), (1, 0));
+  assert_eq!(Weak::strong_count(&link), 1, "a clone of the link leaked");
+}
+
+/// A slot keeps a ticket that its executor has refused twice. The end of a run is
+/// a change of the system after which the ticket is handed over again.
+#[test]
+fn a_parked_ticket_is_handed_over_at_the_end_of_a_run() {
+  let mut system = RunningSystem::new("ParkedAfterRun");
+  let received = Arc::new(AtomicUsize::new(0));
+  let counted = Arc::clone(&received);
+  let Started { actor, mailbox: _mailbox, link } = system.start(Props::new(move || Counter(Arc::clone(&counted))));
+  let RunningSystem { pool, executor, .. } = &system;
+  pool.next.lock().unwrap().extend([Handling::Refuse, Handling::Refuse]);
+  let listed = Envelope::new(actor.clone(), Message::new("listed"), actor.no_sender());
+  assert!(executor.deliver_on_pool(listed).is_none(), "the list takes the envelope");
+  assert_eq!((executor.manual.has_parked_tickets(), pool.held()), (true, 0), "the pool has refused the ticket twice");
+  actor.tell("message", actor.no_sender());
+
+  assert!(pool.run_next(), "the message hands the mailbox over");
+
+  assert_eq!((received.load(Ordering::SeqCst), pool.held()), (1, 1), "the end of the run hands the ticket over");
+  assert!(!executor.manual.has_parked_tickets());
+  assert_eq!(Weak::strong_count(&link), 1, "the thread has given its own reference up");
+  while pool.run_next() {}
+  assert_eq!(received.load(Ordering::SeqCst), 2, "the ticket delivers the envelope");
 }

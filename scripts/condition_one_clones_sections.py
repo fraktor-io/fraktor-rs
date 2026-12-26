@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Writes the clones and walks back of each path of condition_one_clones.qnt (#1158).
+"""Writes the clones and walks back of each path of condition_one_clones_impl.qnt (#1158).
 
 `quint run` with a fixed seed walks sections of every path of
 crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt, one step of a section at a
@@ -70,7 +70,7 @@ def sections(spec: Path) -> dict[str, dict[str, int]]:
             check=True,
             stdout=subprocess.DEVNULL,
         )
-        states = json.loads(trace.read_text())["states"]
+        states = [state["state"] for state in json.loads(trace.read_text())["states"]]
     found: dict[str, dict[str, int]] = {}
     for before, after in zip(states, states[1:]):
         if number(after["sections"]) <= number(before["sections"]):

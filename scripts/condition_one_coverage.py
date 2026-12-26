@@ -102,6 +102,7 @@ SITES = [
     ),
     Site("runs", KERNEL / "dispatch/mailbox.rs", "fn try_schedule", "MailboxRun::new(Arc::clone(mailbox))"),
     Site("links", KERNEL / "dispatch/mailbox/run.rs", "pub(crate) fn link(&self)", "let link = Arc::clone(&kept);"),
+    Site("links", KERNEL / "dispatch/mailbox/execution/task.rs", "fn enter_slot(", "Arc::clone(&link)"),
     Site("upgrades", KERNEL / "dispatch/mailbox/run.rs", "pub(crate) fn executor(&self)", "self.executor.upgrade()"),
     Site("locks", KERNEL / "sync/lock_cell.rs", "pub(crate) fn with<R>", "let mut f = Some(f);"),
 ]
@@ -140,14 +141,15 @@ PATH_OF = {
 # letter as another message.
 #
 # A run on a pool that leaves messages hands the same handle of the mailbox over
-# again (#2480). It takes the link to its executor once, for the five messages of
-# its throughput (#101). On `Pooled`, the sender and the run each take the link.
+# again (#2480). It clones the link to its executor for that, once for the five
+# messages of its throughput (#101). On `Pooled` only the sender clones the link.
+# The thread that runs the mailbox takes it out of the mailbox and puts it back.
 #
 # The event stream hands the listener the dead letter from no sender, the
 # system's dead letters, as Pekko's `EventStream.publish` does (#1810).
 KIND_COUNTS = {
     PREFIX + "s1_queued_messages_hold_only_their_sender": {"references": 1},
-    PREFIX + "pooled_a_send_that_wins_the_reservation_hands_its_mailbox_over": {"runs": 1, "links": 2},
+    PREFIX + "pooled_a_send_that_wins_the_reservation_hands_its_mailbox_over": {"runs": 1, "links": 1},
     PREFIX + "pooled_a_run_that_leaves_messages_hands_its_mailbox_over_again": {
         "runs": 0,
         "links": Fraction(1, 5),

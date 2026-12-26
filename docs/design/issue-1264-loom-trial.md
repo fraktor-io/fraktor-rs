@@ -23,6 +23,7 @@
 | `src/end_waits.rs`、`tests/end_waits_loom.rs`（#2480） | 系の終わりを眠って待つ呼び手と、それを起こす側のやり取り。終わりを進める側と、仕事を終える側のやり取り。筋書き 6 つと試験 5 件 |
 | `src/default_queue.rs`、`src/wake_up.rs`、`tests/unlocked_send_loom.rs`（#95） | 既定のキューの送信・取り出し・件数・閉じる処理と、送信と実行の終わりの起床のやり取り。筋書き 7 つと試験 9 件 |
 | `src/close_during_hand_over.rs`、`tests/close_during_hand_over_loom.rs`（#101） | メールボックスが閉じるのと、知っている実行器へ送り手が渡すのとのやり取り。閉じたメールボックスには、実行も実行器も残らない。筋書き 2 つと試験 2 件 |
+| `src/linked_mailbox.rs`（#2480） | 上の筋書きが使う、実行器を知っているメールボックス |
 
 実行は次のとおり。`--cfg loom` を付けないと試験は空になる。
 

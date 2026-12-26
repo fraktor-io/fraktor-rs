@@ -75,11 +75,24 @@ approved this cycle on 2026-12-26 (#101), as an exception to condition 2 of
 [the ownership model](issue-234-multithread-executor.md). In Pekko a mailbox
 refers to its dispatcher in the same way until `detach`
 (`AbstractDispatcher.scala:201-206`). The close of the mailbox ends the cycle, and
-the end of a system closes all its mailboxes. A thread that hands a mailbox over
-or runs it has a reference to the link of its own meanwhile, because the mailbox
-may close in between.
+the end of a system closes all its mailboxes. The mailbox may close while a
+thread hands it over or runs it. So a thread that hands it over has a reference
+to the link of its own meanwhile. A thread that runs it takes the mailbox's own
+link out of its slot, and puts it back before the mailbox becomes idle, which
+counts nothing ([#2480](https://github.com/fraktor-io/fraktor-rs/issues/2480)). The
+order matters. Whoever wins the scheduled bit next hands the mailbox over, and
+has to find the link there.
 
-Reading the link takes it out of its slot (`CellSlot`), clones it, and puts it
+In three cases the link does not come back, and the thread drops it:
+
+- The mailbox has closed during the run.
+- The run has unwound.
+- The system has ended, so it refuses the run.
+
+An open mailbox then asks the pool for its executor at the next hand-over, as at
+the first one.
+
+A hand-over takes the link out of its slot (`CellSlot`), clones it, and puts it
 back. That is one load, two compare-and-swaps, and one count, all on words that
 belong to this mailbox. A load alone would not do: the close could free the link
 between the load and the clone.
@@ -148,8 +161,8 @@ code of Pekko that it follows.
 | `refusedOnce`, `refusedTwice` | `ExecutorLink::hand_over_again` |
 | `replaced` | `LazyDispatcherExecutor`, whose `shutdown-timeout` has passed |
 | `died` | the drop of the tasks that an executor holds (`Mailbox::give_run_up`) |
-| `ranBox` | `Mailbox::enter_slot` and `SharedTables::run_handed_mailbox` |
-| `finished` | the end of a run, and `ExecutorLink::hand_over` |
+| `ranBox` | `Mailbox::enter_slot`, which takes the link out, and `SharedTables::run_handed_mailbox` |
+| `finished` | the return of the link, then `MailboxRun::leave_idle` and `ExecutorLink::hand_over` |
 | `closedMailbox`, `stoppedInRun` | `Mailbox::close` |
 | `shutSystem` | `Executor::force_release` |
 
@@ -158,6 +171,8 @@ actor is in the table, is not in the model. All its actors are. The model gives
 each hand-over a number, which the kernel does not have, so that it can tell
 whether a refused sender takes the run of somebody else. `link` of the model tells
 whether the mailbox knows an executor, and whether that one has been replaced.
+While a thread runs the mailbox, the link is in `asked` of that thread. The end of
+the system may come during a run. The thread then drops the link, as after a close.
 
 ### What the replay sees of each step
 
@@ -184,6 +199,7 @@ at the step that breaks.
 | `refusedLeaves` | `quietMeansNothingLeft` |
 | `noRecheck`, `closeKeepsNumber`, `closeKeepsLink` | `closedKeepsNothing` |
 | `closeKeepsShare` | `sharesBalanced` |
+| `idleBeforeLinkBack` | `idleMailboxHasItsLink` |
 | `boxRunsNothing` | `numberHasABox`, `quietMeansNothingLeft` |
 | `lostBoxKeepsRun` | `numberHasABox`, `quietMeansNothingLeft` |
 | `staleGivesUp` | `noStrandedMessage` |
