@@ -44,6 +44,7 @@ mod remote_serializer_port;
 mod remote_timer_port;
 mod remote_transport_port;
 mod timer_key;
+pub mod tls;
 
 pub use frame_decode_error::FrameDecodeError;
 pub use frame_decoder_port::FrameDecoderPort;
