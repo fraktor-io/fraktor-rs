@@ -64,6 +64,7 @@ use fraktor_persistence_port::{
 mod context_operations_test;
 mod delivery_defaults_test;
 mod stash_overflow_default_test;
+mod typed_failures_test;
 
 const JOURNAL: &str = "spec-journal";
 

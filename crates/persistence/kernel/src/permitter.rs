@@ -18,10 +18,12 @@
 
 mod recovery_permit_granted;
 mod recovery_permitter;
+mod recovery_permitter_error;
 mod request_recovery_permit;
 mod return_recovery_permit;
 
 pub use recovery_permit_granted::RecoveryPermitGranted;
 pub use recovery_permitter::RecoveryPermitter;
+pub use recovery_permitter_error::RecoveryPermitterError;
 pub use request_recovery_permit::RequestRecoveryPermit;
 pub use return_recovery_permit::ReturnRecoveryPermit;

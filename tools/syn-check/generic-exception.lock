@@ -21,15 +21,6 @@ crates/actor/typed/src/delivery/consumer.rs 1
 crates/actor/typed/src/delivery/producer.rs 2
 crates/actor/typed/src/internal/adapter/actor/composed_stopping_behavior.rs 2
 crates/actor/typed/src/internal/supervision/restart_supervisor.rs 1
-crates/persistence/kernel/src/adapter/event_adapter_settings.rs 1
-crates/persistence/kernel/src/classic/command_context.rs 1
-crates/persistence/kernel/src/classic/eventsourced_actor.rs 8
-crates/persistence/kernel/src/classic/runtime_state.rs 7
-crates/persistence/kernel/src/extension/persistence_value.rs 1
-crates/persistence/kernel/src/journal/async_write_journal.rs 1
-crates/persistence/kernel/src/journal/replay_filter.rs 3
-crates/persistence/kernel/src/journal/write_request/stored.rs 1
-crates/persistence/kernel/src/permitter/recovery_permitter.rs 1
 crates/remote/kernel/src/kernel/flush/flush_on_shutdown.rs 1
 crates/stream/kernel/src/async_time/retry_flow_coordinator.rs 1
 crates/stream/kernel/src/kernel/actor_interop/actor_ref_backpressure_sink.rs 1

@@ -48,7 +48,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_persistence_kernel::{
   adapter::{EventAdapter, EventAdapterSettings, EventAdapters, ReadEventAdapter, WriteEventAdapter},
-  extension::{Persistence, PersistenceSetup, PluginSettings},
+  extension::{Persistence, PersistenceSetup, PluginLookupError, PluginSettings},
 };
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, ReplayMode, StepView};
@@ -218,12 +218,15 @@ impl Walk {
   }
 
   fn look_up(&mut self, kind: &str, id: String) {
-    let found = Persistence::get(&self.spec.system().downgrade()).and_then(|persistence| match kind {
-      | "extension" => Ok((-1, 0)),
-      | "adapters" => persistence.adapters_for(&id).map(|adapters| (-1, number_of(&adapters))),
-      | "journal" => persistence.journal_for(&id).map(|journal| (self.place_of(journal), 0)),
-      | _ => persistence.snapshot_store_for(&id).map(|store| (self.place_of(store), 0)),
-    });
+    let found =
+      Persistence::get(&self.spec.system().downgrade()).map_err(PluginLookupError::from).and_then(|persistence| {
+        match kind {
+          | "extension" => Ok((-1, 0)),
+          | "adapters" => persistence.adapters_for(&id).map(|adapters| (-1, number_of(&adapters))),
+          | "journal" => persistence.journal_for(&id).map(|journal| (self.place_of(journal), 0)),
+          | _ => persistence.snapshot_store_for(&id).map(|store| (self.place_of(store), 0)),
+        }
+      });
     let (how, (plugin, adapters)) = found.map_or(("failed", (-1, 0)), |found| ("done", found));
     self.shown.lookups.push(Lookup { kind: kind.into(), id, how: how.into(), plugin, adapters });
   }

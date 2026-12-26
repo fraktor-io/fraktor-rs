@@ -25,10 +25,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_ref::ActorRef, error::IllegalStateException, extension::ExtensionError, setup::ActorSystemSetup,
-    supervision::ActorError,
-  },
+  actor::{actor_ref::ActorRef, extension::ExtensionError, setup::ActorSystemSetup, supervision::ActorError},
   event::EventClass,
   message::Message,
   pattern::circuit_breaker::{CircuitBreakerOpenError, CircuitBreakerSettings},
@@ -47,11 +44,11 @@ use fraktor_persistence_kernel::{
       AtomicWrite, DeleteMessagesFailure, DeleteMessagesSuccess, DeleteMessagesTo, NonPersistentRepr,
       PersistentEnvelope, WriteMessages, WriteResponse,
     },
-    AsyncWriteJournal, JournalSettings,
+    AsyncWriteJournal, AsyncWriteJournalError, JournalSettings,
   },
 };
 use fraktor_persistence_port::journal::JournalError;
-use fraktor_testkit::fraktorspec::FraktorSpec;
+use fraktor_testkit::{fraktorspec::FraktorSpec, test_kit_extension::TestTimeFactor};
 
 use crate::controlled_journal::{repr_of, write_of, ControlledJournal};
 
@@ -192,8 +189,22 @@ fn a_wrong_number_of_results_fails_the_write() {
   let WriteResponse::WriteMessagesFailed { cause, write_count: 2 } = spec.spec.expect_msg_type() else {
     panic!("the write fails");
   };
-  assert!(cause.is::<IllegalStateException>(), "{cause}");
+  let expected = AsyncWriteJournalError::InvalidNumberOfResults { expected: 2, actual: 1 };
+  assert_eq!(cause.downcast_ref(), Some(&expected), "{cause}");
   assert!(cause.to_string().contains("Expected [2], but got [1]"), "{cause}");
+}
+
+/// `AsyncWriteJournal.scala:77`.
+#[test]
+fn a_journal_without_a_replay_batch_size_does_not_start() {
+  let settings = JournalSettings::new().with_replay_batch_size(0);
+  let setup = PersistenceSetup::new().with_plugin(JOURNAL, noted(&CreatedPaths::default()).with_journal(settings));
+  let mut spec = Spec::with(ControlledJournal::new(), setup);
+  let journal = spec.journal();
+  let kit = spec.spec.test_kit_mut();
+  kit.watch(&journal);
+  let max = TestTimeFactor::from_env().dilated(Duration::from_secs(3));
+  assert_eq!(kit.expect_msg_terminated(max).target(), &journal);
 }
 
 #[test]

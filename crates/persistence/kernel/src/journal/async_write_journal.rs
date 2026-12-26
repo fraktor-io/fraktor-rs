@@ -16,7 +16,7 @@
 
 //! The actor of a journal.
 
-use alloc::{boxed::Box, format, vec::Vec};
+use alloc::{boxed::Box, vec::Vec};
 use core::future::ready;
 
 use fraktor_actor_kernel::kernel::{
@@ -43,7 +43,7 @@ use super::{
   replay::{EventReader, Replays},
   resequencer::Resequencer,
   write_request::{atomic_writes, prepare, store, Responses, Stored},
-  JournalSettings,
+  AsyncWriteJournalError, JournalSettings,
 };
 use crate::{adapter::EventAdapters, extension::Persistence};
 
@@ -123,7 +123,7 @@ impl AsyncWriteJournal {
   fn start_with_context(
     context: &mut ActorContext<'_>,
     create: impl FnOnce(&mut ActorContext<'_>) -> Result<(Arc<dyn ErasedJournal>, ReceivePluginInternal), ExtensionError>,
-  ) -> Result<Self, ExtensionError> {
+  ) -> Result<Self, ActorError> {
     let system = context.system();
     let persistence = Persistence::get(&system)?;
     let plugin = persistence.plugin_of(&context.self_ref())?;
@@ -136,10 +136,8 @@ impl AsyncWriteJournal {
     let resequencer = context.actor_of_anonymous(Props::new(Resequencer::new));
     let serialization = system.extension(&SerializationExtension)?;
     let published_commands = if persistence.publishes_plugin_commands() { context.event_stream() } else { None };
-    let batch_size = settings.replay_batch_size();
-    if batch_size == 0 {
-      let message = format!("requirement failed: replay-batch-size must be greater than 0, but was [{batch_size}]");
-      return Err(ExtensionError::new("IllegalArgumentException", message));
+    if settings.replay_batch_size() == 0 {
+      return Err(AsyncWriteJournalError::ZeroReplayBatchSize.into());
     }
     system.register_dead_letter_suppression::<ReplayResponse>();
     system.register_dead_letter_suppression::<ReplayBatchResponse>();
@@ -237,14 +235,14 @@ impl AsyncWriteJournal {
 }
 
 /// A journal, or why it could not start.
-struct StartedJournal(Result<AsyncWriteJournal, Option<ExtensionError>>);
+struct StartedJournal(Result<AsyncWriteJournal, Option<ActorError>>);
 
 impl Actor for StartedJournal {
   /// Fails the start as an exception in the constructor of a Pekko journal does.
   fn pre_start(&mut self, _: &mut ActorContext<'_>) -> Result<(), ActorError> {
     match &mut self.0 {
       | Ok(_) => Ok(()),
-      | Err(failure) => failure.take().map_or(Ok(()), |failure| Err(failure.into())),
+      | Err(failure) => failure.take().map_or(Ok(()), Err),
     }
   }
 

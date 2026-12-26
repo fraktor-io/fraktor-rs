@@ -17,17 +17,17 @@
 //! Command-handling context passed to [`PersistentActorBehavior::receive_command`](super::PersistentActorBehavior::receive_command)
 //! and persist/defer callbacks.
 
-use alloc::{boxed::Box, string::ToString, vec::Vec};
+use alloc::{boxed::Box, vec::Vec};
 
 use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_path::ActorPath, actor_ref::ActorRef, error::IllegalStateException, supervision::ActorError, ActorContext,
-  },
+  actor::{actor_path::ActorPath, actor_ref::ActorRef, supervision::ActorError, ActorContext},
   message::Message,
 };
 use fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria;
 
-use super::{pending_handler_invocation::PersistCallback, runtime_state::RuntimeState, PersistentActorBehavior};
+use super::{
+  pending_handler_invocation::PersistCallback, runtime_state::RuntimeState, EventsourcedError, PersistentActorBehavior,
+};
 use crate::delivery::{DeliveryError, DeliverySnapshot};
 
 /// Mutable context for a classic persistent actor while handling commands or persist callbacks.
@@ -222,7 +222,7 @@ impl<'a, 'ctx, B: PersistentActorBehavior> CommandContext<'a, 'ctx, B> {
   ///
   /// # Errors
   ///
-  /// Returns an [`IllegalStateException`] while a journal response is handled, as inside a persist
+  /// Returns [`EventsourcedError::StashInPersistCallback`] while a journal response is handled, as inside a persist
   /// or defer callback that the journal answered (`Eventsourced.scala:582-588`), and a
   /// [`StashOverflowError`](fraktor_actor_kernel::kernel::actor::error::StashOverflowError)
   /// if the user stash is at capacity.
@@ -232,10 +232,7 @@ impl<'a, 'ctx, B: PersistentActorBehavior> CommandContext<'a, 'ctx, B> {
   /// Panics if the same message is stashed twice.
   pub fn stash(&mut self) -> Result<(), ActorError> {
     if self.state.handling_journal_response {
-      return Err(
-        IllegalStateException::new("Do not call stash inside of persist callback or during recovery.".to_string())
-          .into(),
-      );
+      return Err(EventsourcedError::StashInPersistCallback.into());
     }
     Ok(self.actor_ctx.try_stash()?)
   }

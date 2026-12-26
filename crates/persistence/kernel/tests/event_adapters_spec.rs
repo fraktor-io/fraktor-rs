@@ -33,7 +33,7 @@ use fraktor_actor_kernel::kernel::{
   serialization::{setup::SerializationSetup, SerializationExtension},
 };
 use fraktor_persistence_kernel::adapter::{
-  EventAdapter, EventAdapterSettings, EventAdapters, ReadEventAdapter, WriteEventAdapter,
+  EventAdapter, EventAdapterSettings, EventAdapters, EventAdaptersError, ReadEventAdapter, WriteEventAdapter,
 };
 
 const MARKER: &str = "org.apache.pekko.persistence.journal.EventMarkerInterface";
@@ -149,7 +149,7 @@ fn adapters(system: &ActorSystem, settings: &EventAdapterSettings) -> EventAdapt
   EventAdapters::new(&system.downgrade(), settings).expect("the settings are complete")
 }
 
-fn failure(system: &ActorSystem, settings: &EventAdapterSettings) -> ExtensionError {
+fn failure(system: &ActorSystem, settings: &EventAdapterSettings) -> EventAdaptersError {
   EventAdapters::new(&system.downgrade(), settings).expect_err("the settings are not complete")
 }
 
@@ -191,9 +191,9 @@ fn the_most_specific_adapter_is_picked() {
 fn a_binding_to_an_undefined_adapter_fails_with_a_useful_message() {
   let settings = EventAdapterSettings::new().with_binding("java.lang.Integer", ["undefined-adapter"]);
   let error = failure(&system(), &settings);
-  assert_eq!(error.cause_name(), "IllegalArgumentException");
+  assert!(matches!(&error, EventAdaptersError::UndefinedAdapter { adapter, .. } if adapter == "undefined-adapter"));
   let expected = "java.lang.Integer was bound to undefined event-adapter: undefined-adapter";
-  assert!(error.message().contains(expected), "{}", error.message());
+  assert!(error.to_string().contains(expected), "{error}");
 }
 
 // EventAdapters must: allow implementing only the read-side (ReadEventAdapter)
@@ -263,7 +263,7 @@ fn an_event_without_a_registered_type_is_not_adapted() {
 fn a_binding_to_an_unknown_type_fails() {
   let settings = inmem_config().with_binding("example.Unknown", ["example"]);
   let error = failure(&system(), &settings);
-  assert_eq!((error.cause_name(), error.message()), ("ClassNotFoundException", "example.Unknown"));
+  assert_eq!(error, ExtensionError::new("ClassNotFoundException", "example.Unknown").into());
 }
 
 #[test]
@@ -284,7 +284,7 @@ fn every_adapter_is_created_once_with_the_table_even_when_nothing_is_bound_to_it
 fn an_adapter_that_cannot_be_created_fails_the_table() {
   let settings = inmem_config().with_adapter("broken", |_| Err(ExtensionError::new("TestException", "no adapter")));
   let error = failure(&system(), &settings);
-  assert_eq!((error.cause_name(), error.message()), ("TestException", "no adapter"));
+  assert_eq!(error, ExtensionError::new("TestException", "no adapter").into());
 }
 
 #[test]

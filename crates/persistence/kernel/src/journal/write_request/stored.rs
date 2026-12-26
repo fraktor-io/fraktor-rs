@@ -16,10 +16,12 @@
 
 //! What came of the atomic writes of one request.
 
-use alloc::{format, vec::Vec};
+use alloc::vec::Vec;
 
-use fraktor_actor_kernel::kernel::actor::{error::IllegalStateException, supervision::ActorError};
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_persistence_port::journal::JournalError;
+
+use crate::journal::AsyncWriteJournalError;
 
 /// The outcome of a write that did not fail as a whole.
 pub(in crate::journal) struct Stored {
@@ -51,10 +53,7 @@ impl Stored {
       return Ok(serialized);
     }
     if decisions.len() != sent {
-      let got = decisions.len();
-      let message =
-        format!("asyncWriteMessages returned invalid number of results. Expected [{sent}], but got [{got}]");
-      return Err(IllegalStateException::new(message).into());
+      return Err(AsyncWriteJournalError::InvalidNumberOfResults { expected: sent, actual: decisions.len() }.into());
     }
     let sent = serialized.iter_mut().filter(|result| result.is_ok());
     for (result, decision) in sent.zip(decisions) {

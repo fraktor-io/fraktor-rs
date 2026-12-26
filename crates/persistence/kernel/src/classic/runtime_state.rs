@@ -31,13 +31,8 @@ use core::{
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_path::ActorPath,
-    actor_ref::ActorRef,
-    dead_letter::DeadLetter,
-    error::{IllegalStateException, StashOverflowError},
-    scheduler::Cancellable,
-    supervision::ActorError,
-    ActorContext,
+    actor_path::ActorPath, actor_ref::ActorRef, dead_letter::DeadLetter, error::StashOverflowError,
+    scheduler::Cancellable, supervision::ActorError, ActorContext,
   },
   message::Message,
   sync::Arc,
@@ -51,7 +46,8 @@ use fraktor_persistence_port::snapshot::SnapshotSelection;
 
 use super::{
   pending_handler_invocation::{PendingHandlerInvocation, PersistCallback},
-  AtLeastOnceDeliveryConfig, InternalStashOverflowStrategy, PersistentActorBehavior, UnconfirmedWarning,
+  AtLeastOnceDeliveryConfig, EventsourcedError, InternalStashOverflowStrategy, PersistentActorBehavior,
+  UnconfirmedWarning,
 };
 use crate::{
   adapter::PersistentRepr,
@@ -153,7 +149,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
 
   pub(super) fn next_sequence_nr(&mut self) -> Result<u64, ActorError> {
     let Some(next) = self.sequence_nr.checked_add(1) else {
-      return Err(IllegalStateException::new("sequence number overflow".to_string()).into());
+      return Err(EventsourcedError::SequenceNrOverflow.into());
     };
     self.sequence_nr = next;
     Ok(next)
@@ -180,13 +176,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     handler: PersistCallback<B>,
   ) -> Result<(), ActorError> {
     if !self.mode.can_persist() {
-      return Err(
-        IllegalStateException::new(
-          "Cannot persist during replay. Events can be persisted when receiving RecoveryCompleted or later."
-            .to_string(),
-        )
-        .into(),
-      );
+      return Err(EventsourcedError::PersistDuringReplay.into());
     }
     let seq_nr = self.next_sequence_nr()?;
     self.push_invocation(stashing, handler);
@@ -201,8 +191,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       payload: event,
       sender,
     });
-    let atomic = AtomicWrite::new(vec![repr])
-      .map_err(|err| IllegalStateException::new(format!("failed to create AtomicWrite: {err}")))?;
+    let atomic = AtomicWrite::new(vec![repr])?;
     self.event_batch.push(PersistentEnvelope::Atomic(atomic));
     Ok(())
   }
@@ -215,13 +204,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     handlers: Vec<PersistCallback<B>>,
   ) -> Result<(), ActorError> {
     if !self.mode.can_persist() {
-      return Err(
-        IllegalStateException::new(
-          "Cannot persist during replay. Events can be persisted when receiving RecoveryCompleted or later."
-            .to_string(),
-        )
-        .into(),
-      );
+      return Err(EventsourcedError::PersistDuringReplay.into());
     }
     if events.is_empty() {
       return Ok(());
@@ -243,8 +226,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
         sender: sender.clone(),
       }));
     }
-    let atomic = AtomicWrite::new(reprs)
-      .map_err(|err| IllegalStateException::new(format!("failed to create AtomicWrite: {err}")))?;
+    let atomic = AtomicWrite::new(reprs)?;
     self.event_batch.push(PersistentEnvelope::Atomic(atomic));
     Ok(())
   }
@@ -259,12 +241,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
     handler: PersistCallback<B>,
   ) -> Result<Option<(PersistCallback<B>, Message)>, ActorError> {
     if !self.mode.can_persist() {
-      return Err(
-        IllegalStateException::new(
-          "Cannot defer during replay. Events can be deferred when receiving RecoveryCompleted or later.".to_string(),
-        )
-        .into(),
-      );
+      return Err(EventsourcedError::DeferDuringReplay.into());
     }
     if self.pending_invocations.is_empty() {
       return Ok(Some((handler, event)));
@@ -308,11 +285,9 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       }
     } else {
       let self_ref = context.self_ref();
-      let cause = IllegalStateException::new(format!(
-        "toSequenceNr [{to_sequence_nr}] must be less than or equal to lastSequenceNr [{}]",
-        self.last_sequence_nr
-      ))
-      .into();
+      let cause =
+        EventsourcedError::DeleteBeyondLastSequenceNr { to_sequence_nr, last_sequence_nr: self.last_sequence_nr }
+          .into();
       self_ref.tell(DeleteMessagesFailure { cause, to_sequence_nr }, self_ref.no_sender());
     }
   }

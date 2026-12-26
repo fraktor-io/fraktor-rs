@@ -44,7 +44,9 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_persistence_kernel::{
   adapter::{EventAdapter, EventAdapterSettings, ReadEventAdapter},
-  extension::{Persistence, PersistenceDispatchers, PersistenceExtension, PersistenceSetup, PluginSettings},
+  extension::{
+    Persistence, PersistenceDispatchers, PersistenceExtension, PersistenceSetup, PluginLookupError, PluginSettings,
+  },
 };
 use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec, test_kit_extension::TestTimeFactor};
 
@@ -103,8 +105,8 @@ fn persistence(system: &ActorSystem) -> Arc<Persistence> {
   Persistence::get(&system.downgrade()).expect("the extension")
 }
 
-fn failure<T>(result: Result<T, ExtensionError>) -> String {
-  result.map_or_else(|error| error.message().to_owned(), |_| "no failure".to_owned())
+fn failure<T>(result: Result<T, PluginLookupError>) -> String {
+  result.map_or_else(|error| error.to_string(), |_| "no failure".to_owned())
 }
 
 /// Calls `start` in the turn in which an actor of `system` starts.
@@ -152,7 +154,7 @@ fn an_actor_starts_a_plugin_in_its_own_turn_on_the_only_thread() {
   let mut system = on_one_thread(PersistenceSetup::new().with_plugin(PLUGIN, started));
   let (answer, answered) = channel();
   in_a_turn(&mut system, move |context| {
-    let journal = Persistence::get(&context.system()).and_then(|persistence| persistence.journal_for(PLUGIN));
+    let journal = Persistence::get(&context.system()).expect("the extension").journal_for(PLUGIN);
     answer.send(journal.expect("the journal")).expect("the test waits");
   });
   let journal = arrives(&answered, "the actor gets the journal");
@@ -190,7 +192,10 @@ fn an_auto_start_that_fails_fails_the_extension_for_good() {
   let system = on_one_thread(PersistenceSetup::new().with_auto_start_journals(["unknown"]));
   for _ in 0..2 {
     let extension = Persistence::get(&system.downgrade());
-    assert_eq!(failure(extension), "Journal plugin [unknown] configuration doesn't exist.");
+    assert_eq!(
+      failure(extension.map_err(Into::into)),
+      "PluginLookupError: Journal plugin [unknown] configuration doesn't exist."
+    );
   }
 }
 
@@ -235,7 +240,7 @@ fn an_actor_that_could_not_start_is_tried_again() {
   });
   let system = on_one_thread(PersistenceSetup::new().with_plugin(PLUGIN, plugin));
   let persistence = persistence(&system);
-  assert_eq!(failure(persistence.journal_for(PLUGIN)), "not yet");
+  assert_eq!(failure(persistence.journal_for(PLUGIN)), "TestException: not yet");
   let journal = persistence.journal_for(PLUGIN).expect("the second try");
   assert_eq!(persistence.journal_for(PLUGIN).expect("the same journal"), journal);
   assert_eq!(count.load(Ordering::Relaxed), 2);
@@ -252,8 +257,8 @@ fn a_failure_of_the_event_adapters_is_kept() {
     });
   let system = on_one_thread(PersistenceSetup::new().with_plugin(PLUGIN, idle().with_event_adapters(adapters)));
   let persistence = persistence(&system);
-  assert_eq!(failure(persistence.adapters_for(PLUGIN)), "not yet");
-  assert_eq!(failure(persistence.journal_for(PLUGIN)), "not yet");
+  assert_eq!(failure(persistence.adapters_for(PLUGIN)), "TestException: not yet");
+  assert_eq!(failure(persistence.journal_for(PLUGIN)), "TestException: not yet");
   assert_eq!(count.load(Ordering::Relaxed), 1);
 }
 

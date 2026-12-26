@@ -228,7 +228,7 @@ fn a_started_runtime_only_plugin_is_refused_without_its_runtime_config() {
   ];
   for (plugin_type, path, error) in refused {
     let error = error.expect("the system configuration does not have the path");
-    assert_eq!(error.message(), format!("{plugin_type} plugin [{path}] configuration doesn't exist."));
+    assert_eq!(error.to_string(), format!("{plugin_type} plugin [{path}] configuration doesn't exist."));
   }
 
   // The refused lookups leave the started plugins in place.
@@ -247,7 +247,7 @@ fn runtime_plugin_config_cannot_supply_missing_default_journal_path() {
     let runtime = PluginSettings::new(|_, _| Ok(Props::new(|| TagActor("runtime"))));
     let err =
       persistence.journal_for_with_config("", Some(&runtime)).expect_err("default path missing from system config");
-    assert!(err.message().contains(&format!("[{missing}]")), "unexpected error: {}", err.message());
+    assert!(err.to_string().contains(&format!("[{missing}]")), "unexpected error: {err}");
   }
 }
 

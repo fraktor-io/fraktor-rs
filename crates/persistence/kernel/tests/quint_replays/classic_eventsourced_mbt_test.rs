@@ -51,7 +51,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_port::{supervision::FailureCatcher, Clock};
 use fraktor_persistence_kernel::{
   classic::{
-    AtLeastOnceDeliveryConfig, CommandContext, EventsourcedActor, InternalStashOverflowStrategy,
+    AtLeastOnceDeliveryConfig, CommandContext, EventsourcedActor, EventsourcedError, InternalStashOverflowStrategy,
     PersistentActorBehavior, RecoveryContext, RecoveryEvent,
   },
   delivery::{DeliverySnapshot, UnconfirmedDelivery},
@@ -320,7 +320,8 @@ impl ContractBehavior {
   #[expect(clippy::unnecessary_wraps, reason = "persist and defer take a handler that returns a Result")]
   fn stash_in_handler(&mut self, ctx: &mut CommandContext<'_, '_, Self>, event: Message) -> Outcome {
     let id = *event.downcast_ref::<i64>().expect("event");
-    let refused = ctx.stash().is_err_and(|error| error.is::<IllegalStateException>());
+    let refused =
+      ctx.stash().is_err_and(|error| error.downcast_ref() == Some(&EventsourcedError::StashInPersistCallback));
     self.log(if refused { -id } else { id });
     Ok(())
   }

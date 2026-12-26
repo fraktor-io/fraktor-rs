@@ -37,7 +37,7 @@ use fraktor_persistence_domain::slice::{PersistenceIdHash, SliceRanges, NUMBER_O
 
 use super::{
   lazy_value::LazyValue, plugin_holder::PluginHolder, plugin_holder_extension_id::PluginHolderExtensionId,
-  PersistenceExtension, PersistenceSettings, PersistenceSetup, PluginSettings, SliceRangeError,
+  PersistenceExtension, PersistenceSettings, PersistenceSetup, PluginLookupError, PluginSettings, SliceRangeError,
 };
 use crate::{
   adapter::EventAdapters, classic::InternalStashOverflowStrategy, journal::JournalSettings,
@@ -198,7 +198,7 @@ impl Persistence {
   /// # Panics
   ///
   /// Panics when the system is gone.
-  pub fn adapters_for(&self, journal_plugin_id: &str) -> Result<Arc<EventAdapters>, ExtensionError> {
+  pub fn adapters_for(&self, journal_plugin_id: &str) -> Result<Arc<EventAdapters>, PluginLookupError> {
     self.adapters_for_with_config(journal_plugin_id, None)
   }
 
@@ -216,7 +216,7 @@ impl Persistence {
     &self,
     journal_plugin_id: &str,
     journal_plugin_config: Option<&PluginSettings>,
-  ) -> Result<Arc<EventAdapters>, ExtensionError> {
+  ) -> Result<Arc<EventAdapters>, PluginLookupError> {
     let config_path = self.journal_path(journal_plugin_id)?;
     Ok(self.holder_for_with_config(config_path, "Journal", journal_plugin_config)?.adapters())
   }
@@ -235,7 +235,7 @@ impl Persistence {
   ///
   /// Panics when the system is gone.
   #[doc(hidden)]
-  pub fn journal_for(&self, journal_plugin_id: &str) -> Result<ActorRef, ExtensionError> {
+  pub fn journal_for(&self, journal_plugin_id: &str) -> Result<ActorRef, PluginLookupError> {
     self.journal_for_with_config(journal_plugin_id, None)
   }
 
@@ -253,7 +253,7 @@ impl Persistence {
     &self,
     journal_plugin_id: &str,
     journal_plugin_config: Option<&PluginSettings>,
-  ) -> Result<ActorRef, ExtensionError> {
+  ) -> Result<ActorRef, PluginLookupError> {
     let config_path = self.journal_path(journal_plugin_id)?;
     self.actor_for_with_config(config_path, "Journal", journal_plugin_config)
   }
@@ -271,7 +271,7 @@ impl Persistence {
   ///
   /// Panics when the system is gone.
   #[doc(hidden)]
-  pub fn snapshot_store_for(&self, snapshot_plugin_id: &str) -> Result<ActorRef, ExtensionError> {
+  pub fn snapshot_store_for(&self, snapshot_plugin_id: &str) -> Result<ActorRef, PluginLookupError> {
     self.snapshot_store_for_with_config(snapshot_plugin_id, None)
   }
 
@@ -289,7 +289,7 @@ impl Persistence {
     &self,
     snapshot_plugin_id: &str,
     snapshot_plugin_config: Option<&PluginSettings>,
-  ) -> Result<ActorRef, ExtensionError> {
+  ) -> Result<ActorRef, PluginLookupError> {
     if !snapshot_plugin_id.is_empty() {
       return self.actor_for_with_config(snapshot_plugin_id, "Snapshot store", snapshot_plugin_config);
     }
@@ -307,7 +307,7 @@ impl Persistence {
   ///
   /// Fails when the journal is not configured.
   #[doc(hidden)]
-  pub fn journal_settings_for(&self, journal_plugin_id: &str) -> Result<JournalSettings, ExtensionError> {
+  pub fn journal_settings_for(&self, journal_plugin_id: &str) -> Result<JournalSettings, PluginLookupError> {
     self.journal_settings_for_with_config(journal_plugin_id, None)
   }
 
@@ -321,7 +321,7 @@ impl Persistence {
     &self,
     journal_plugin_id: &str,
     journal_plugin_config: Option<&PluginSettings>,
-  ) -> Result<JournalSettings, ExtensionError> {
+  ) -> Result<JournalSettings, PluginLookupError> {
     let config_path = self.journal_path(journal_plugin_id)?;
     Ok(self.holder_for_with_config(config_path, "Journal", journal_plugin_config)?.settings().journal().clone())
   }
@@ -336,7 +336,10 @@ impl Persistence {
   ///
   /// Fails when the snapshot store is not configured.
   #[doc(hidden)]
-  pub fn snapshot_store_settings_for(&self, snapshot_plugin_id: &str) -> Result<SnapshotStoreSettings, ExtensionError> {
+  pub fn snapshot_store_settings_for(
+    &self,
+    snapshot_plugin_id: &str,
+  ) -> Result<SnapshotStoreSettings, PluginLookupError> {
     self.snapshot_store_settings_for_with_config(snapshot_plugin_id, None)
   }
 
@@ -350,7 +353,7 @@ impl Persistence {
     &self,
     snapshot_plugin_id: &str,
     snapshot_plugin_config: Option<&PluginSettings>,
-  ) -> Result<SnapshotStoreSettings, ExtensionError> {
+  ) -> Result<SnapshotStoreSettings, PluginLookupError> {
     if !snapshot_plugin_id.is_empty() {
       return Ok(
         self
@@ -373,18 +376,18 @@ impl Persistence {
   /// Returns `journal_plugin_id`, or the default journal in place of an empty
   /// one. Only who needs the default has to configure it, and the default path
   /// must exist in the system's setup (`Persistence.scala:230-236`).
-  fn journal_path<'a>(&'a self, journal_plugin_id: &'a str) -> Result<&'a str, ExtensionError> {
+  fn journal_path<'a>(&'a self, journal_plugin_id: &'a str) -> Result<&'a str, PluginLookupError> {
     if !journal_plugin_id.is_empty() {
       return Ok(journal_plugin_id);
     }
     if self.setup.journal.is_empty() {
-      return Err(illegal_argument("Default journal plugin is not configured, see 'reference.conf'".to_owned()));
+      return Err(PluginLookupError::DefaultJournalNotConfigured);
     }
     self.plugin(&self.setup.journal, "Journal")?;
     Ok(&self.setup.journal)
   }
 
-  fn find_default_snapshot_store(&self) -> Result<String, ExtensionError> {
+  fn find_default_snapshot_store(&self) -> Result<String, PluginLookupError> {
     let configured = &self.setup.snapshot_store;
     if configured.is_empty() {
       self.log(LogLevel::Warning, NO_DEFAULT_SNAPSHOT_STORE, &[]);
@@ -394,27 +397,28 @@ impl Persistence {
     Ok(configured.clone())
   }
 
-  fn plugin(&self, config_path: &str, plugin_type: &str) -> Result<&PluginSettings, ExtensionError> {
+  fn plugin(&self, config_path: &str, plugin_type: &'static str) -> Result<&PluginSettings, PluginLookupError> {
     self
       .setup
       .plugins
       .get(config_path)
-      .ok_or_else(|| illegal_argument(format!("{plugin_type} plugin [{config_path}] configuration doesn't exist.")))
+      .ok_or_else(|| PluginLookupError::ConfigurationNotFound { plugin_type, config_path: config_path.to_owned() })
   }
 
   fn actor_for_with_config(
     &self,
     config_path: &str,
-    plugin_type: &str,
+    plugin_type: &'static str,
     additional_config: Option<&PluginSettings>,
-  ) -> Result<ActorRef, ExtensionError> {
+  ) -> Result<ActorRef, PluginLookupError> {
     self.start(&*self.holder_for_with_config(config_path, plugin_type, additional_config)?, config_path)
   }
 
-  fn start(&self, holder: &PluginHolder, config_path: &str) -> Result<ActorRef, ExtensionError> {
-    holder.actor(&self.system, config_path, |factory| {
+  fn start(&self, holder: &PluginHolder, config_path: &str) -> Result<ActorRef, PluginLookupError> {
+    let actor = holder.actor(&self.system, config_path, |factory| {
       self.log(LogLevel::Debug, "Create plugin: {} {}", &[config_path, factory]);
-    })
+    })?;
+    Ok(actor)
   }
 
   pub(crate) const fn publishes_plugin_commands(&self) -> bool {
@@ -430,25 +434,25 @@ impl Persistence {
   /// starts, and one that cannot be created fails every plugin behind it.
   /// Pekko walks more than four paths in the order of a hash table. Here the
   /// order is always that of the lookups.
-  pub(crate) fn plugin_of(&self, actor: &ActorRef) -> Result<Arc<PluginHolder>, ExtensionError> {
+  pub(crate) fn plugin_of(&self, actor: &ActorRef) -> Result<Arc<PluginHolder>, PluginLookupError> {
     for id in self.with_looked_up(|ids| ids.clone()) {
       let holder = self.holder(&id)?;
       if self.start(&holder, id.config_path())? == *actor {
         return Ok(holder);
       }
     }
-    Err(illegal_argument(format!("Unknown plugin actor {actor}")))
+    Err(PluginLookupError::UnknownPluginActor { actor: actor.to_string() })
   }
 
   fn holder_for_with_config(
     &self,
     config_path: &str,
-    plugin_type: &str,
+    plugin_type: &'static str,
     additional_config: Option<&PluginSettings>,
-  ) -> Result<Arc<PluginHolder>, ExtensionError> {
+  ) -> Result<Arc<PluginHolder>, PluginLookupError> {
     let settings = additional_config
       .or_else(|| self.setup.plugins.get(config_path))
-      .ok_or_else(|| illegal_argument(format!("{plugin_type} plugin [{config_path}] configuration doesn't exist.")))?;
+      .ok_or_else(|| PluginLookupError::ConfigurationNotFound { plugin_type, config_path: config_path.to_owned() })?;
     let id = self.with_looked_up(|ids| {
       let known = ids.iter().find(|id| id.config_path() == config_path).cloned();
       known.unwrap_or_else(|| {
@@ -457,7 +461,7 @@ impl Persistence {
         id
       })
     });
-    self.holder(&id)
+    Ok(self.holder(&id)?)
   }
 
   fn holder(&self, id: &PluginHolderExtensionId) -> Result<Arc<PluginHolder>, ExtensionError> {
@@ -475,10 +479,6 @@ impl Persistence {
       log.log(level, template, args);
     }
   }
-}
-
-fn illegal_argument(message: String) -> ExtensionError {
-  ExtensionError::new("IllegalArgumentException", message)
 }
 
 fn publisher(system: &WeakActorSystem) -> Option<LogPublisher> {

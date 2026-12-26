@@ -17,17 +17,21 @@
 //! The actor that runs a journal plugin, and the messages it takes.
 
 mod async_write_journal;
+mod async_write_journal_error;
 pub(crate) mod call;
 mod journal_settings;
 #[doc(hidden)]
 pub mod protocol;
 mod replay;
 mod replay_filter;
+mod replay_filter_error;
 mod replay_filter_settings;
 mod replay_forwarder;
 mod resequencer;
 mod write_request;
 
 pub use async_write_journal::AsyncWriteJournal;
+pub use async_write_journal_error::AsyncWriteJournalError;
 pub use journal_settings::JournalSettings;
+pub use replay_filter_error::ReplayFilterError;
 pub use replay_filter_settings::ReplayFilterSettings;

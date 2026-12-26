@@ -36,10 +36,14 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_persistence_kernel::{
-  classic::{CommandContext, EventsourcedActor, PersistentActorBehavior, RecoveryContext, RecoveryEvent},
+  classic::{
+    CommandContext, EventsourcedActor, EventsourcedError, PersistentActorBehavior, RecoveryContext, RecoveryEvent,
+  },
   extension::{Persistence, PersistenceSetup, PluginSettings},
   journal::{AsyncWriteJournal, JournalSettings},
-  permitter::{RecoveryPermitGranted, RequestRecoveryPermit, ReturnRecoveryPermit},
+  permitter::{
+    RecoveryPermitGranted, RecoveryPermitter, RecoveryPermitterError, RequestRecoveryPermit, ReturnRecoveryPermit,
+  },
 };
 use fraktor_persistence_port::journal::{JournalError, JournalPort, JournalWriteBatch, RecoveryCallback, WriteResult};
 use fraktor_testkit::{fraktorspec::FraktorSpec, test_kit::TestProbe, test_kit_extension::TestTimeFactor};
@@ -425,4 +429,39 @@ fn persistence_creates_recovery_permitter_with_default_limit_50() {
 
   permitter.tell(ReturnRecoveryPermit, probes[0].ref_handle());
   probes[50].expect_msg_type::<RecoveryPermitGranted>();
+}
+
+/// Starts `child` below a supervisor that tells `probe` the child and its failures.
+fn supervised(spec: &mut FraktorSpec, child: Props, probe: &mut TestProbe) -> ActorRef {
+  let target = probe.ref_handle();
+  spec.system_mut().actor_of(Props::new(move || RestartOnceSupervisor { child: child.clone(), probe: target.clone() }));
+  probe.expect_msg_type::<ActorRef>()
+}
+
+fn typed<E: Clone + 'static>(cause: &FailureCause) -> Option<E> {
+  cause.with_ref::<E, _>(E::clone).expect("nobody else reads the cause")
+}
+
+// Not in the specification of Pekko: `RecoveryPermitter.scala:81`.
+#[test]
+fn a_permit_returned_without_a_grant_fails_the_permitter_with_a_typed_error() {
+  let mut spec = spec_with_limit(1);
+  let mut probe = TestProbe::new(spec.system_mut());
+  let permitter = supervised(&mut spec, RecoveryPermitter::props(1), &mut probe);
+  permitter.tell(ReturnRecoveryPermit, probe.ref_handle());
+  let Supervised(cause) = probe.expect_msg_type::<Supervised>();
+  let expected = RecoveryPermitterError::NegativePermits { returned_by: probe.ref_handle().to_string() };
+  assert_eq!(typed(&cause), Some(expected));
+}
+
+// Not in the specification of Pekko: `Eventsourced.scala:265`.
+#[test]
+fn an_actor_without_a_persistence_id_fails_its_start_with_a_typed_error() {
+  let mut spec = spec_with_limit(1);
+  let mut probe = TestProbe::new(spec.system_mut());
+  let child = test_props(" ", &probe, false);
+  let actor = supervised(&mut spec, child, &mut probe);
+  let Supervised(cause) = probe.expect_msg_type::<Supervised>();
+  let cause = cause.cause().expect("the cause of the failed start");
+  assert_eq!(typed(cause), Some(EventsourcedError::EmptyPersistenceId { actor: actor.to_string() }));
 }

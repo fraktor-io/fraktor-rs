@@ -16,12 +16,11 @@
 
 //! System actor that bounds concurrent recoveries (`RecoveryPermitter.scala:46-97`).
 
-use alloc::{collections::VecDeque, format};
+use alloc::{collections::VecDeque, format, string::ToString};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
-    error::IllegalStateException,
     logging::{LogLevel, LogPublisher},
     supervision::ActorError,
     Actor, ActorContext, DiagnosticActorLogging, Props, Terminated,
@@ -29,7 +28,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 
-use super::{RecoveryPermitGranted, RequestRecoveryPermit, ReturnRecoveryPermit};
+use super::{RecoveryPermitGranted, RecoveryPermitterError, RequestRecoveryPermit, ReturnRecoveryPermit};
 
 /// Protects the journal and its data store from being overloaded by limiting the number
 /// of recoveries that can be in progress at the same time (`RecoveryPermitter.scala:46-97`).
@@ -75,7 +74,7 @@ impl RecoveryPermitter {
   fn on_return_recovery_permit(&mut self, context: &mut ActorContext<'_>, actor: &ActorRef) -> Result<(), ActorError> {
     drop(context.unwatch(actor));
     if self.used_permits == 0 {
-      return Err(IllegalStateException::new(format!("permits must not be negative (returned by: {actor})")).into());
+      return Err(RecoveryPermitterError::NegativePermits { returned_by: actor.to_string() }.into());
     }
     self.used_permits -= 1;
     if let Some(next) = self.pending_buffer.pop_front() {
