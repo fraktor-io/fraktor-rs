@@ -8,6 +8,8 @@
 mod measure;
 mod model;
 mod report;
+mod scope;
+mod shape;
 mod source;
 mod trace;
 
@@ -23,7 +25,7 @@ use measure::Observed;
 use model::Model;
 use report::{SpecReport, WorkspaceReport};
 use source::SpecSource;
-use trace::SpecTraces;
+use trace::{SpecTraces, TracePath};
 
 #[cfg(test)]
 #[path = "qnt_coverage_test.rs"]
@@ -145,15 +147,15 @@ fn measure_all(
 struct TraceFile<'a> {
   spec:  usize,
   model: &'a Model<'a>,
-  trace: &'a str,
+  trace: &'a TracePath,
 }
 
 /// Reads the trace files on several threads and returns what they show, by the index of the spec.
-fn observe_all(root: &Path, files: &[TraceFile<'_>]) -> Result<BTreeMap<usize, Observed>, String> {
+fn observe_all<'a>(root: &Path, files: &[TraceFile<'a>]) -> Result<BTreeMap<usize, Observed<'a>>, String> {
   let readers = thread::available_parallelism().map_or(1, usize::from).min(MAX_READERS);
   let next = AtomicUsize::new(0);
   let work = || {
-    let mut seen: BTreeMap<usize, Observed> = BTreeMap::new();
+    let mut seen: BTreeMap<usize, Observed<'a>> = BTreeMap::new();
     while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
       seen.entry(file.spec).or_default().read(root, file.trace, file.model)?;
     }
@@ -161,7 +163,7 @@ fn observe_all(root: &Path, files: &[TraceFile<'_>]) -> Result<BTreeMap<usize, O
   };
   thread::scope(|scope| {
     let handles: Vec<_> = (0..readers).map(|_| scope.spawn(work)).collect();
-    let mut all: BTreeMap<usize, Observed> = BTreeMap::new();
+    let mut all: BTreeMap<usize, Observed<'a>> = BTreeMap::new();
     for handle in handles {
       for (spec, seen) in handle.join().map_err(|_| "a trace reader panicked".to_owned())?? {
         all.entry(spec).or_default().merge(seen);

@@ -115,6 +115,8 @@ This boundary is enforced by `tools/xtask/xtask-domain/Cargo.toml` (zero depende
 - `xtask qnt-coverage [--json] [--path <spec-or-dir>] [root]`: reports which state variants and actions declared in the `.qnt` specs never occur in the cached traces of `itf-cache/`, per spec, per crate and for the workspace (#3006). It runs neither `quint` nor Apalache and is no gate: it exits 0 whatever the numbers are, and 1 when the cache cannot be read.
 - State variants are the variants of the sum types that the state variables can hold. Actions are the variants of the type of `lastAction` (or `action`, `lastEvent`, `event`); without such a variable they are the actions that the `any { .. }` blocks offer, compared with `mbt::actionTaken` (`action_source` in the JSON). A spec without a trace has no percentage and does not count in the totals.
 - Traces of mutants are skipped. The manifest has no field for them, so a trace is a mutant when its ID, `main`, `init`, `step` or `test` has `bug`, `mutant` or `broken` as a whole word. A mutant with another name counts as a correct trace, and variants that only a mutant can reach show as misses unless their own name has such a word.
+- A type is told by the module that declares it. Two types with one name count apart, and the report then puts the module before the type (`rules::Phase::Open`).
+- `check-domain::qnt_coverage` holds the decisions: the mutant names, which variants count, the source of the actions and the percentage. `tools/lean/tooling/QntCoverage.lean` proves them, and `check-domain/tests/qnt_coverage.rs` tests them.
 
 ## Fast-Gate Parallel Runner
 

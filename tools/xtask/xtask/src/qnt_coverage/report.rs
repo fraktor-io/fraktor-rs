@@ -6,6 +6,7 @@ use std::{
   fmt::Write,
 };
 
+use check_domain::qnt_coverage::{coverage_tenths, names_mutant, variant_verdict, VariantVerdict};
 use serde::Serialize;
 
 /// Where the actions of a spec were read from.
@@ -25,15 +26,32 @@ pub(super) struct Coverage {
 }
 
 impl Coverage {
-  pub(super) fn new<T: Ord>(declared: &BTreeSet<T>, seen: &BTreeSet<T>, label: impl Fn(&T) -> String) -> Self {
-    Self { declared: declared.len(), missed: declared.difference(seen).map(label).collect() }
+  /// Compares the declared variants or actions with the seen ones. `name` tells the mutants.
+  pub(super) fn new<T: Ord>(
+    declared: &BTreeSet<T>,
+    seen: &BTreeSet<T>,
+    name: impl Fn(&T) -> String,
+    label: impl Fn(&T) -> String,
+  ) -> Self {
+    let mut coverage = Self::default();
+    for item in declared {
+      match variant_verdict(names_mutant(name(item).as_bytes()), seen.contains(item)) {
+        | VariantVerdict::Excluded => {},
+        | VariantVerdict::Reached => coverage.declared += 1,
+        | VariantVerdict::Missed => {
+          coverage.declared += 1;
+          coverage.missed.push(label(item));
+        },
+      }
+    }
+    coverage
   }
 }
 
-/// Percentage with one decimal, rounded down so that 100.0 means that nothing is missed.
-fn percent(hit: usize, declared: usize) -> Option<f64> {
-  let per_mille = u32::try_from((hit * 1000).checked_div(declared)?).ok()?;
-  Some(f64::from(per_mille) / 10.0)
+/// Percentage with one decimal, or none when there is nothing to measure.
+fn percent(measured: bool, hit: usize, declared: usize) -> Option<f64> {
+  let count = |count: usize| u64::try_from(count).ok();
+  coverage_tenths(measured, count(hit)?, count(declared)?).map(|tenths| f64::from(tenths) / 10.0)
 }
 
 #[derive(Debug)]
@@ -100,8 +118,9 @@ impl Rollup {
       self.actions_declared += spec.actions.declared;
       self.actions_fired += spec.actions.declared - spec.actions.missed.len();
     }
-    self.state_coverage_pct = percent(self.state_variants_reached, self.state_variants_declared);
-    self.action_coverage_pct = percent(self.actions_fired, self.actions_declared);
+    let measured = self.specs_with_traces > 0;
+    self.state_coverage_pct = percent(measured, self.state_variants_reached, self.state_variants_declared);
+    self.action_coverage_pct = percent(measured, self.actions_fired, self.actions_declared);
   }
 }
 
@@ -139,18 +158,18 @@ impl From<SpecReport> for SpecRow {
     let owning_crate = spec.owning_crate().to_owned();
     let reached = spec.states.declared - spec.states.missed.len();
     let fired = spec.actions.declared - spec.actions.missed.len();
-    let measured = |pct: Option<f64>| pct.filter(|_| spec.trace_count > 0);
+    let measured = spec.trace_count > 0;
     Self {
       owning_crate,
       trace_count: spec.trace_count,
       mutant_trace_count: spec.mutant_count,
       state_variants_declared: spec.states.declared,
       state_variants_reached: reached,
-      state_coverage_pct: measured(percent(reached, spec.states.declared)),
+      state_coverage_pct: percent(measured, reached, spec.states.declared),
       action_source: spec.action_source,
       actions_declared: spec.actions.declared,
       actions_fired: fired,
-      action_coverage_pct: measured(percent(fired, spec.actions.declared)),
+      action_coverage_pct: percent(measured, fired, spec.actions.declared),
       spec_path: spec.spec_path,
       unreached_state_variants: spec.states.missed,
       unfired_actions: spec.actions.missed,

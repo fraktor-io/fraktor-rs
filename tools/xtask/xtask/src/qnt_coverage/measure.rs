@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Compares the declared variants of one spec with those its traces show.
 
-use std::{collections::BTreeSet, path::Path};
+use std::{
+  collections::{BTreeMap, BTreeSet},
+  path::Path,
+};
 
-use serde_json::Value;
+use check_domain::qnt_coverage::{action_origin, ActionOrigin};
 
 use super::{
-  model::{Model, Variant},
+  model::{Model, VarId},
   report::{ActionSource, Coverage, SpecReport},
-  trace::{read_states, SpecTraces},
+  shape::Variant,
+  trace::{read_states, SpecTraces, TracePath},
 };
 
 /// The variable that `quint run --mbt` adds to name the action it took.
@@ -16,13 +20,13 @@ const ACTION_TAKEN: &str = "mbt::actionTaken";
 
 /// What the traces of one spec show.
 #[derive(Default)]
-pub(super) struct Observed {
-  vars:     BTreeSet<String>,
+pub(super) struct Observed<'a> {
+  vars:     BTreeSet<VarId<'a>>,
   variants: BTreeSet<Variant>,
   taken:    BTreeSet<String>,
 }
 
-impl Observed {
+impl<'a> Observed<'a> {
   pub(super) fn merge(&mut self, other: Self) {
     self.vars.extend(other.vars);
     self.variants.extend(other.variants);
@@ -30,25 +34,23 @@ impl Observed {
   }
 
   /// Adds every state of one cached trace file.
-  pub(super) fn read(&mut self, root: &Path, trace: &str, model: &Model<'_>) -> Result<(), String> {
-    for state in read_states(root, trace)? {
+  pub(super) fn read(&mut self, root: &Path, trace: &TracePath, model: &Model<'a>) -> Result<(), String> {
+    let mut known: BTreeMap<String, Vec<VarId<'a>>> = BTreeMap::new();
+    for state in read_states(root, &trace.path)? {
       for (name, value) in &state {
-        self.add(model, name, value);
+        if name == ACTION_TAKEN {
+          self.taken.insert(unqualified(value.as_str().unwrap_or_default()).to_owned());
+        } else if !name.starts_with("mbt::") && !name.starts_with('#') {
+          if !known.contains_key(name) {
+            let vars = model.vars_named(trace.main.as_deref(), name);
+            self.vars.extend(vars.iter().copied());
+            known.insert(name.clone(), vars);
+          }
+          known[name].iter().for_each(|var| model.observe(var, value, &mut self.variants));
+        }
       }
     }
     Ok(())
-  }
-
-  fn add(&mut self, model: &Model<'_>, name: &str, value: &Value) {
-    if name == ACTION_TAKEN {
-      self.taken.insert(unqualified(value.as_str().unwrap_or_default()).to_owned());
-    } else if !name.starts_with("mbt::") && !name.starts_with('#') {
-      let var = unqualified(name);
-      if !self.vars.contains(var) {
-        self.vars.insert(var.to_owned());
-      }
-      model.observe(var, value, &mut self.variants);
-    }
   }
 }
 
@@ -57,11 +59,11 @@ fn unqualified(name: &str) -> &str {
   name.rsplit("::").next().unwrap_or(name)
 }
 
-pub(super) fn report(
+pub(super) fn report<'a>(
   path: &str,
   traces: &SpecTraces,
-  model: Result<&Model<'_>, &String>,
-  observed: &Observed,
+  model: Result<&Model<'a>, &String>,
+  observed: &Observed<'a>,
 ) -> SpecReport {
   let mut report = SpecReport::new(path, traces.positive.len(), traces.mutant_count);
   let model = match model {
@@ -72,13 +74,20 @@ pub(super) fn report(
     },
   };
   let states = model.state_variants(&observed.vars);
-  report.states = Coverage::new(&states, &observed.variants, |(ty, variant)| format!("{ty}::{variant}"));
-  if let Some(name) = model.action_type {
-    report.action_source = Some(ActionSource::Variable);
-    report.actions = Coverage::new(&model.variants_of(name), &observed.variants, |(_, variant)| variant.clone());
-  } else if !observed.taken.is_empty() && !model.step_actions.is_empty() {
-    report.action_source = Some(ActionSource::ActionTaken);
-    report.actions = Coverage::new(&model.step_actions, &observed.taken, Clone::clone);
+  let name = |variant: &Variant| variant.name.clone();
+  report.states = Coverage::new(&states, &observed.variants, name, |variant| model.label(variant, &states));
+  let origin =
+    action_origin(!model.action_variants.is_empty(), !observed.taken.is_empty(), !model.step_actions.is_empty());
+  match origin {
+    | ActionOrigin::Variable => {
+      report.action_source = Some(ActionSource::Variable);
+      report.actions = Coverage::new(&model.action_variants, &observed.variants, name, name);
+    },
+    | ActionOrigin::ActionTaken => {
+      report.action_source = Some(ActionSource::ActionTaken);
+      report.actions = Coverage::new(&model.step_actions, &observed.taken, String::clone, String::clone);
+    },
+    | ActionOrigin::Unknown => {},
   }
   report
 }

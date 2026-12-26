@@ -4,7 +4,7 @@ use std::{fs, path::Path};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
-use super::{parse_args, report::WorkspaceReport, scan, trace::is_mutant_name};
+use super::{parse_args, report::WorkspaceReport, scan};
 
 const SPEC: &str = "crates/demo/kernel/specs/impl/door_impl.qnt";
 
@@ -145,16 +145,6 @@ fn a_variant_only_in_a_mutant_trace_is_not_reached() {
   assert_eq!(spec.unfired_actions, ["Lock"]);
 }
 
-#[test]
-fn a_mutant_is_told_by_whole_words() {
-  for name in ["mutant/KeepRef", "init_mutantSharedStep", "init__brokenStep", "stepBugLooksAtNewest", "CapMutant"] {
-    assert!(is_mutant_name(name), "{name}");
-  }
-  for name in ["startLoggersPublishesDebugTest", "infoLevelDoesNotPublishDebugTest", "init", "debugStep"] {
-    assert!(!is_mutant_name(name), "{name}");
-  }
-}
-
 /// Without an action variable, the actions that `any` offers are compared with `mbt::actionTaken`.
 #[test]
 fn a_dead_step_action_is_named_without_an_action_variable() {
@@ -191,6 +181,76 @@ fn types_and_variables_of_an_import_count_when_a_trace_shows_them() {
   assert_eq!(report.specs[1].state_coverage_pct, None, "the imported spec has no trace of its own");
   let totals = serde_json::to_value(&report.workspace).expect("JSON");
   assert_eq!((&totals["specs"], &totals["specs_with_traces"]), (&json!(2), &json!(1)));
+}
+
+/// `Setting` is generic itself, and its payload sits behind two aliases.
+#[test]
+fn an_alias_keeps_its_type_argument() {
+  let text = r"
+module door {
+  type Phase = Closed | Open
+  type Mode = Quiet | Loud
+  type Setting[a] = Inherited | Supplied(a)
+  type Box[a] = { value: a }
+  type Pair[a, b] = (Box[a], Set[Box[Setting[b]]])
+  var phase: Box[Phase]
+  var pair: Pair[int, Mode]
+}
+";
+  let mut fixture = Fixture::new(SPEC, text);
+  let supplied = json!({ "value": { "tag": "Supplied", "value": variant("Loud") } });
+  let pair = json!({ "#tup": [{ "value": { "#bigint": "1" } }, { "#set": [supplied] }] });
+  let state = json!({ "phase": { "value": variant("Closed") }, "pair": pair });
+  fixture.trace("door_impl/init", SPEC, &json!({ "states": [state] }));
+  let spec = fixture.scan().specs.remove(0);
+  assert_eq!(spec.unreached_state_variants, ["Mode::Quiet", "Phase::Open", "Setting::Inherited"]);
+  assert_eq!((spec.state_variants_declared, spec.state_variants_reached), (6, 3));
+}
+
+/// A local type and an imported type share a name. Each variable is read with its own type.
+#[test]
+fn equal_names_in_two_modules_stay_apart() {
+  let main = r#"
+module door {
+  import rules as r from "../interface/rules_contract"
+  type Phase = Closed | Open
+  var phase: Phase
+  var other: r::Phase
+}
+"#;
+  let rules = "module rules { type Phase = Waiting | Done | Closed var phase: Phase }";
+  let mut fixture = Fixture::new(SPEC, main);
+  fixture.write("crates/demo/kernel/specs/interface/rules_contract.qnt", rules);
+  let state = |imported: &str| json!({ "phase": variant("Open"), "other": variant("Done"), "door::rules::phase": variant(imported) });
+  fixture.trace("door_impl/init", SPEC, &json!({ "states": [state("Waiting")] }));
+  let spec = fixture.scan().specs.remove(0);
+  assert_eq!(spec.unreached_state_variants, ["door::Phase::Closed", "rules::Phase::Closed"]);
+  assert_eq!((spec.state_variants_declared, spec.state_variants_reached), (5, 3));
+}
+
+/// Two modules of one file, an open import, a re-export and an instance with constants.
+#[test]
+fn a_name_means_what_the_clauses_of_its_module_say() {
+  let main = r#"
+module rules { type Phase = Closed | Open }
+module steps { import base(N = max(1, 2)).* from "../interface/base_contract" export base.* }
+module door {
+  import steps.*
+  import rules as r
+  var phase: Phase
+  var ruled: r::Phase
+}
+module other { type Phase = Left | Right var phase: Phase }
+"#;
+  let base = "module base { const N: int type Phase = Waiting | Done var held: Phase }";
+  let mut fixture = Fixture::new(SPEC, main);
+  fixture.write("crates/demo/kernel/specs/interface/base_contract.qnt", base);
+  let state = json!({ "phase": variant("Waiting"), "ruled": variant("Open"), "held": variant("Done") });
+  fixture.trace("door_impl/init", SPEC, &json!({ "states": [state] }));
+  fixture.entries["door_impl/init"]["main"] = json!("door");
+  let spec = fixture.scan().specs.remove(0);
+  assert_eq!(spec.unreached_state_variants, ["rules::Phase::Closed", "other::Phase::Left", "other::Phase::Right"]);
+  assert_eq!((spec.state_variants_declared, spec.state_variants_reached), (6, 3));
 }
 
 #[test]
