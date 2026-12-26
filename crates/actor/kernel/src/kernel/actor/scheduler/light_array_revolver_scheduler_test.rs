@@ -67,10 +67,10 @@ mod scheduler_worker_mbt_test;
 // Replays specs/scheduler_catch_up.qnt traces on the scheduler (#1710).
 mod scheduler_catch_up_mbt_test;
 
-// A thread paused between its clock read and the wheel lock (#2276).
+// A thread paused between its clock read and the wheel lock (#2276, #3020).
 mod stale_clock_read_test;
 
-// Replays specs/scheduler_clock_read.qnt traces on the scheduler (#2276).
+// Replays scheduler_clock_read_impl.qnt traces on the scheduler (#2276, #3020).
 mod scheduler_clock_read_mbt_test;
 
 // The wheel of a system that is driven by hand.

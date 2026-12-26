@@ -1,0 +1,8 @@
+{
+  "issue": 3020,
+  "behavior": "A step of the scheduler reads the clock and then empties the whole queue before it sleeps, as Pekko's nextTick does. A task scheduled after the read is filed too, and its delay counts from the time read",
+  "spec": "crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt",
+  "module": "scheduler_clock_read",
+  "run": "aTaskScheduledAfterTheReadIsFiledTest",
+  "replay": "scheduler-clock-read-leaves-unseen"
+}

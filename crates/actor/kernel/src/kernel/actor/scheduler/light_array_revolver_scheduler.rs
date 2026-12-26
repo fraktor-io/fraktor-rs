@@ -116,7 +116,7 @@ pub(super) struct SchedulerInner {
   stopped: AtomicBool,
   pub(super) queue: LockCell<ScheduledTasks>,
   /// [`ScheduledTasks::count`], stored under the queue's lock and read
-  /// without it on every step.
+  /// without it by a call that files its own task.
   scheduled_count: AtomicU64,
   pub(super) wheel: LockCell<WheelState>,
   /// The wheel is the one of an actor system, which moves it where no thread
@@ -169,7 +169,7 @@ impl SchedulerInner {
     self.failure_catcher.with(|catcher| catcher.clone())
   }
 
-  fn clock_nanos(&self) -> i64 {
+  pub(super) fn clock_nanos(&self) -> i64 {
     self.clock.sample_nanos()
   }
 
@@ -266,12 +266,13 @@ impl SchedulerInner {
   /// Returns how many tasks were scheduled so far.
   ///
   /// The clock may be code from outside the scheduler, so it is read before
-  /// the wheel lock is taken, and another thread may schedule tasks or move
-  /// the wheel in between. A step that files tasks notes this count before it
-  /// reads the clock and files only the tasks counted: the delay of a later
-  /// task would start in the past (#2276). A count that is out of date only
-  /// leaves a task in the queue for the next step.
-  fn scheduled_count(&self) -> u64 {
+  /// the wheel lock is taken, and another thread may schedule tasks in between.
+  /// A call on a wheel that is moved by hand notes this count before it reads
+  /// the clock and files only the tasks counted, as the delay of each task
+  /// starts at its own call (`ExplicitlyTriggeredScheduler.scala:114`). The call
+  /// of a later task files that one. A step needs no count: it takes the whole
+  /// queue in at the time it read (`LightArrayRevolverScheduler.scala:332-337`).
+  pub(super) fn scheduled_count(&self) -> u64 {
     self.scheduled_count.load(Ordering::Acquire)
   }
 
@@ -295,19 +296,20 @@ impl SchedulerInner {
     queued || self.wheel.with(|wheel| wheel.has_active_tasks())
   }
 
-  /// Takes `step` on the wheel with the [`scheduled_count`](Self::scheduled_count)
-  /// and the time read after it.
-  pub(super) fn on_wheel_now<R>(&self, step: fn(&Self, &mut WheelState, u64, i64) -> R) -> R {
-    let scheduled = self.scheduled_count();
+  /// Reads the clock and then takes `step` on the wheel with that time.
+  pub(super) fn on_wheel_now<R>(&self, step: fn(&Self, &mut WheelState, i64) -> R) -> R {
     let now_nanos = self.clock_nanos();
-    self.wheel.with(|wheel| step(self, wheel, scheduled, now_nanos))
+    self.wheel.with(|wheel| step(self, wheel, now_nanos))
   }
 
+  /// Takes one step, as `nextTick` does
+  /// (`LightArrayRevolverScheduler.scala:331-369`): reads the clock, and either
+  /// runs the tick that is due or takes in all that is queued by then. So the
+  /// delay of a task scheduled after the clock was read counts from that read.
   fn next_tick(&self, driver: TickDriver) -> TickOutcome {
     if self.is_closed() {
       return TickOutcome::Stopped;
     }
-    let scheduled = self.scheduled_count();
     let platform_clock = matches!(driver, TickDriver::PlatformClock);
     let now_nanos = if platform_clock {
       if !self.has_scheduled() {
@@ -326,7 +328,7 @@ impl SchedulerInner {
       }
       let sleep_time = wheel.sleep_time_nanos(now_nanos);
       if sleep_time > 0 {
-        let immediate = self.queue.with(|queue| wheel.ingest_queue(queue.take_up_to(scheduled), now_nanos));
+        let immediate = self.queue.with(|queue| wheel.ingest_queue(queue.take_all(), now_nanos));
         (Some(sleep_time), immediate)
       } else {
         (None, wheel.advance_bucket())
@@ -352,11 +354,11 @@ impl SchedulerInner {
     if self.is_closed() {
       return;
     }
-    let immediate = self.on_wheel_now(|inner, wheel, scheduled, now_nanos| {
+    let immediate = self.on_wheel_now(|inner, wheel, now_nanos| {
       if wheel.has_pending_due() {
         wheel.take_pending_due()
       } else if wheel.sleep_time_nanos(now_nanos) > 0 {
-        inner.queue.with(|queue| wheel.ingest_queue(queue.take_up_to(scheduled), now_nanos))
+        inner.queue.with(|queue| wheel.ingest_queue(queue.take_all(), now_nanos))
       } else {
         Vec::new()
       }

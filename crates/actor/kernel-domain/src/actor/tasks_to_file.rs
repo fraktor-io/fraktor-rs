@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! How many queued tasks a scheduler step may file (#2276).
+//! How many queued tasks a scheduling call may file (#2276).
 
 #[cfg(test)]
 #[path = "tasks_to_file_test.rs"]
@@ -24,8 +24,8 @@ mod tests;
 /// scheduled by the time `noted` tasks had been, when `scheduled` have been
 /// scheduled by now.
 ///
-/// A step notes the count before it reads the clock. The delay of a task
-/// scheduled later would start in the past, so the step leaves that task in
+/// A call notes the count before it reads the clock. The delay of a task
+/// scheduled later would start in the past, so the call leaves that task in
 /// the queue. Both counts wrap around, and their difference does not.
 #[must_use]
 pub const fn tasks_to_file(scheduled: u64, noted: u64, waiting: usize) -> usize {

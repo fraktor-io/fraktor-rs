@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! #2276: replays `crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt` traces
+//! #2276, #3020: replays `crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt` traces
 //! on a real [`LightArrayRevolverScheduler`](super::super::LightArrayRevolverScheduler),
 //! via `quint-connect`.
 //!
@@ -26,8 +26,8 @@
 //! tasks, the tasks that ran with the time they ran at, and how long the step
 //! sleeps. Every step is observed when it happens.
 //!
-//! The controls replay the spec's broken steps. The scheduler leaves a task
-//! scheduled after the read in the queue (`queued`), runs a task the wheel
+//! The controls replay the spec's broken steps. A step files a task
+//! scheduled after its read too (`queued`), runs a task the wheel
 //! passed at the next tick (`fired`), and sleeps at most one tick (`slept`). A
 //! call files its own task, and leaves one scheduled after its read (`queued`).
 
@@ -205,7 +205,7 @@ impl ReplayDriver for ClockReadDriver {
         world.hold(pick_i64(step, "t")?, |scheduler| Some(scheduler.next_tick()));
         Ok(())
       },
-      | "lockStep" | "bugFilesUnseen" | "bugFilesBehind" | "bugSleepsLong" | "fileCall" | "bugCallOnlyQueues"
+      | "lockStep" | "bugLeavesUnseen" | "bugFilesBehind" | "bugSleepsLong" | "fileCall" | "bugCallOnlyQueues"
       | "bugCallFilesUnseen" => world.release(pick_i64(step, "t")?),
       | other => Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
@@ -255,8 +255,8 @@ fn rejects(step: &str, at: &str, differs: fn(&ClockReadState, &ClockReadState) -
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
-fn rust_rejects_traces_that_file_a_task_scheduled_after_the_read() {
-  rejects("stepBugFilesUnseen", "bugFilesUnseen", |model, rust| model.queued < rust.queued);
+fn rust_rejects_traces_that_leave_a_task_scheduled_after_the_read() {
+  rejects("stepBugLeavesUnseen", "bugLeavesUnseen", |model, rust| model.queued > rust.queued);
 }
 
 #[test]

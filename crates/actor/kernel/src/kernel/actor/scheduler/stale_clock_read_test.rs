@@ -17,6 +17,10 @@
 //! #2276: a thread that is paused between its clock read and the wheel lock
 //! comes back with a stale time. The clock here pauses a thread's read, so the
 //! tests force that order without waiting on real time.
+//!
+//! #3020: such a step files the whole queue at the time it read, also a task
+//! that was scheduled after the read, as Pekko's `nextTick` does
+//! (`LightArrayRevolverScheduler.scala:332-337`, `checkQueue` 285-305).
 
 use alloc::vec::Vec;
 use core::time::Duration;
@@ -204,8 +208,8 @@ impl Fixture {
 }
 
 #[test]
-fn a_stale_clock_read_neither_hastens_nor_delays_a_task_scheduled_after_it() {
-  let cases = [(50, false), (50, true), (100, true), (500, true)];
+fn a_task_scheduled_after_the_clock_read_counts_its_delay_from_the_read() {
+  let cases = [(50, false), (50, true), (90, true), (100, true), (500, true)];
   let waits: Vec<Duration> = cases
     .iter()
     .map(|&(stale_by, other_thread_steps)| {
@@ -217,10 +221,13 @@ fn a_stale_clock_read_neither_hastens_nor_delays_a_task_scheduled_after_it() {
       }
       let fired = fixture.schedule(DELAY);
       paused.finish();
+      assert_eq!(fixture.queued(), 0, "the step empties the queue before it sleeps");
       fixture.time_to_fire(&fired)
     })
     .collect();
-  assert_eq!(waits, [DELAY; 4], "for a time stale by {cases:?} (ms, whether another thread stepped the wheel)");
+  // Where the wheel has passed the due tick, the task runs at the next one.
+  let expected = [TICK * 5, TICK * 5, TICK, TICK, TICK];
+  assert_eq!(waits, expected, "for a time stale by {cases:?} (ms, whether another thread stepped the wheel)");
 }
 
 #[test]
@@ -257,7 +264,7 @@ fn a_stale_clock_read_waits_at_most_one_tick_for_the_next() {
 }
 
 #[test]
-fn a_budgeted_turn_with_a_stale_clock_read_leaves_a_later_task_in_the_queue() {
+fn a_budgeted_turn_with_a_stale_clock_read_files_a_later_task() {
   let budget = CatchUpTickBudget::new(1).expect("a positive budget");
   let fixture = Fixture::new(SchedulerSettings::new(TICK).with_catch_up_tick_budget(budget));
   fixture.schedule(Duration::from_secs(5));
@@ -269,8 +276,8 @@ fn a_budgeted_turn_with_a_stale_clock_read_leaves_a_later_task_in_the_queue() {
   fixture.clock.advance(TICK * 5);
   let fired = fixture.schedule(DELAY);
   paused.finish();
-  assert_eq!(fixture.queued(), 1, "the turn was held in its last clock read");
-  assert_eq!(fixture.time_to_fire(&fired), DELAY);
+  assert_eq!(fixture.queued(), 0, "the turn was held in its last clock read");
+  assert_eq!(fixture.time_to_fire(&fired), DELAY - TICK * 5);
 }
 
 #[test]
@@ -287,7 +294,7 @@ fn a_delay_longer_than_a_turn_of_the_wheel_survives_a_stale_clock_read() {
   paused.finish();
   let first = fixture.time_to_fire(&before);
   assert_eq!(first, TICK * 30, "the task scheduled before the read counts from the read");
-  assert_eq!(first + fixture.time_to_fire(&after), long, "the task scheduled after the read counts from then");
+  assert!(after.load(Ordering::SeqCst), "the task scheduled after the read counts from the read too");
 }
 
 /// Starts one thread, which the clock holds in its first read.
@@ -337,7 +344,7 @@ impl WakeSignalFactory for RaisedOnlySignals {
 }
 
 #[test]
-fn the_background_driver_files_the_task_it_left_without_sleeping() {
+fn the_background_driver_files_a_task_scheduled_after_its_clock_read() {
   let fixture = Fixture::new(SchedulerSettings::new(TICK));
   let (pause, held) = pause(0);
   let held_thread = HeldThread { clock: Arc::clone(&fixture.clock), pause: StdMutex::new(Some(pause)) };
@@ -352,12 +359,12 @@ fn the_background_driver_files_the_task_it_left_without_sleeping() {
   let fired = fixture.schedule(DELAY);
   held.resume();
 
-  // The held step leaves the task. Scheduling it raised the signal, so the
-  // first wait ends at once and the driver steps again before the second.
   next_wait();
+  assert_eq!(fixture.queued(), 0, "the held step filed the task before its first wait");
+  // Scheduling the task raised the signal, so the first wait ends at once and
+  // the driver steps up to the clock before the second.
   next_wait();
-  assert_eq!(fixture.queued(), 0, "the driver filed the task");
-  for (elapsed, due) in [(DELAY - TICK, false), (TICK, true)] {
+  for (elapsed, due) in [(DELAY - TICK * 6, false), (TICK, true)] {
     fixture.clock.advance(elapsed);
     fixture.scheduler.inner.wake_driver();
     next_wait();

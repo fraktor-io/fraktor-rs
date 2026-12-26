@@ -30,9 +30,10 @@ mod tests;
 /// The tasks scheduled and not yet filed into the wheel, in the order they
 /// were scheduled.
 ///
-/// It counts every task it takes in. A thread notes the count before it reads
-/// the clock, and later files only the tasks counted by then: a task scheduled
-/// after the clock was read would start its delay in the past (#2276).
+/// A step of the wheel takes all of them (`LightArrayRevolverScheduler.scala:285-305`).
+/// A call that files its own task counts from its own time
+/// (`ExplicitlyTriggeredScheduler.scala:114`). So it notes the count of all tasks
+/// scheduled before it reads the clock, and leaves the tasks of later calls.
 pub(crate) struct ScheduledTasks {
   waiting: VecDeque<Arc<TaskHolder>>,
   count: u64,
@@ -62,12 +63,6 @@ impl ScheduledTasks {
     self.waiting.iter().any(|holder| !holder.is_cancelled())
   }
 
-  /// Takes out the tasks scheduled up to the time [`count`](Self::count)
-  /// answered `count`, and leaves the later ones.
-  pub(crate) fn take_up_to(&mut self, count: u64) -> impl Iterator<Item = Arc<TaskHolder>> + '_ {
-    self.waiting.drain(..tasks_to_file(self.count, count, self.waiting.len()))
-  }
-
   /// Files the tasks scheduled up to the time [`count`](Self::count) answered
   /// `count` into `wheel`. Those it does not take ([`WheelState::file`]) keep
   /// their place before the later ones.
@@ -77,6 +72,7 @@ impl ScheduledTasks {
     self.waiting.append(&mut later);
   }
 
+  /// Takes out every task, in the order they were scheduled.
   pub(crate) fn take_all(&mut self) -> impl Iterator<Item = Arc<TaskHolder>> + '_ {
     self.waiting.drain(..)
   }
