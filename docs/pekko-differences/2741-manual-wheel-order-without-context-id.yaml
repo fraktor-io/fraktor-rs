@@ -1,0 +1,27 @@
+category: Temporary (goes when every host names its callers)
+topic: Two contexts step a wheel that no thread moves, on a host that does not name its callers
+pekko_source: >-
+  Pekko v2.0.0 `actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:267` (one
+  `timerThread` steps the wheel) and 331-369 (`nextTick` runs the tasks of a tick before it steps on);
+  `testkit/src/main/scala/org/apache/pekko/testkit/ExplicitlyTriggeredScheduler.scala:84-91`, 93-108 (a drive
+  by hand runs the tasks that are due in the order of their times)
+current_behavior: >-
+  A step of a wheel that no thread moves holds a turn until the tasks it took out have run (`WheelTurn` in
+  `crates/actor/kernel-domain/src/actor/wheel_turn.rs`). A step of another context is turned away, and the
+  holder goes on for it. So on a host that names its callers the tasks run one after another in the order of
+  their times since #3067.
+  When `ExecutionHost::context_id` returns `None`, as with the `NoopExecutionHost` of a bundle without std,
+  `TickContext::of_caller` gives every caller the same value. The default host for embassy on a target that is
+  not ARM also names all callers alike. There the turn takes another context for its holder and turns nobody
+  away, so two contexts that step one wheel at the same time can run the tasks of successive ticks in either
+  order. If such callers were turned away instead, a task that drives the wheel it runs on would be, too.
+  One context that steps the wheel alone runs the tasks in order on every host. An overdue task runs in the
+  next step on every host, in the order of its due tick.
+  `docs/pekko-differences/1282.yaml` and `docs/pekko-differences/2535-no-std-logging-guard-reentry.yaml` record
+  the same constraint for `Switch` and for the loggers of `EventStream`.
+issue: '#2741'
+resolution_plan: >-
+  #2741 examines whether `ExecutionHost::context_id` can return a `usize` instead of an `Option<usize>` on
+  every target. Then no caller is without a name, the turn tells two contexts apart, and this entry is
+  deleted.
+status: open
