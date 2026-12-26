@@ -9,8 +9,10 @@
 all-features = true
 
 [licenses]
-# Owner-approved SPDX allow-list (6 licenses):
-# Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, Unicode-3.0, MPL-2.0.
+# Owner-approved SPDX allow-list (7 licenses):
+# Apache-2.0, MIT, BSD-2-Clause, BSD-3-Clause, Unicode-3.0, MPL-2.0, ISC.
+# ISC was approved by the project owner on 2026-12-23 for `rustls` / `rustls-webpki`
+# / `ring` (docs/design/cluster-port-plan.md §9).
 # GPL / LGPL / AGPL standalone licenses are intentionally excluded.
 # Dual-licensed crates such as `MIT OR Apache-2.0 OR LGPL-2.1-or-later` pass
 # because an allowed branch (`MIT` or `Apache-2.0`) satisfies the expression.
@@ -23,6 +25,7 @@ allow = [
     # MPL-2.0 はファイル単位のコピーレフトで、改変しない依存として使う限り
     # 自分たちのコードに及ばない（docs/guides/porting-and-design.md 9 節）。
     "MPL-2.0",
+    "ISC",
 ]
 confidence-threshold = 0.8
 # Check `[dev-dependencies]` as well so GPL-only test/bench crates are rejected.

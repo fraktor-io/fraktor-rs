@@ -77,7 +77,9 @@ class DenyTomlPolicyTest(unittest.TestCase):
     def test_allow_list_excludes_gpl_family_and_includes_mpl(self) -> None:
         config = tomllib.loads(DENY_TOML.read_text(encoding="utf-8"))
         allow = config["licenses"]["allow"]
-        self.assertEqual(set(allow), {"Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "Unicode-3.0", "MPL-2.0"})
+        self.assertEqual(
+            set(allow), {"Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "Unicode-3.0", "MPL-2.0", "ISC"}
+        )
         gpl_entries = [item for item in allow if "GPL" in item.upper()]
         self.assertEqual(gpl_entries, [], f"GPL family must not be allowed: {gpl_entries}")
 
