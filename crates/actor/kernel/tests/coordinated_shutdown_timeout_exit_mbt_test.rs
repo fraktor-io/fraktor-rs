@@ -38,11 +38,12 @@ use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::{
 use fraktor_actor_kernel::kernel::actor::actor_system::{
   configuration::ShutdownHooksSettings, termination::TerminationFuture, ActorSystem,
 };
-use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_port::shutdown_hook::{ShutdownHookError, ShutdownHookId, ShutdownHooks};
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
+use fraktor_actor_port::Clock;
 use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload, ProcessExit};
 use serde::Deserialize;
 
@@ -243,6 +244,14 @@ impl ThreadSpawner for InlineThreads {
   }
 }
 
+struct StandingClock;
+
+impl Clock for StandingClock {
+  fn monotonic(&self) -> Duration {
+    Duration::ZERO
+  }
+}
+
 struct ReplayBoundary {
   queue: Mutex<VecDeque<Envelope>>,
   hooks: Arc<ReplayShutdownHooks>,
@@ -308,7 +317,11 @@ fn replay(steps: &[Step]) -> Result<(), Difference> {
   let exit = Arc::new(OrderedProcessExit::default());
   let boundary =
     ReplayBoundary { queue: Mutex::new(VecDeque::new()), hooks: Arc::clone(&hooks), exit: Arc::clone(&exit) };
-  let setup = ActorSystemSetup::empty().with_setup(settings.clone()).with_setup(hooks_settings);
+  // The threads run inline: with a `ClockSetup` the scheduler starts none.
+  let setup = ActorSystemSetup::empty()
+    .with_setup(ClockSetup::new(Arc::new(StandingClock)))
+    .with_setup(settings.clone())
+    .with_setup(hooks_settings);
   let mut system = ActorSystem::with_setup("timeoutExitReplay", Arc::new(boundary), setup);
   assert!(exit.when_terminated.set(system.when_terminated()).is_ok());
   let co = system.register_extension(&CoordinatedShutdownId).unwrap();

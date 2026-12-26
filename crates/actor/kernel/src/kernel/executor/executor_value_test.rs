@@ -1113,6 +1113,10 @@ mod death_watch_delivery_order {
     fn close(&self) {
       self.channel.close();
     }
+
+    fn monotonic_time(&self) -> Option<Duration> {
+      self.channel.monotonic_time()
+    }
   }
 
   #[cfg(feature = "test-support")]
@@ -2312,6 +2316,9 @@ mod stage3 {
   use crate::kernel::actor::actor_system::configuration::LoggingSettings;
   use crate::kernel::actor::logging::LogLevel;
   use crate::kernel::actor::logging::LoggersSetup;
+  use crate::kernel::actor::scheduler::{
+    AlreadyCancelled, Cancellable, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
+  };
   use crate::kernel::actor::setup;
   use crate::kernel::actor::supervision;
   use crate::kernel::actor::supervision::ActorError;
@@ -3167,6 +3174,44 @@ mod stage3 {
     }
   }
 
+  // Accepts every task and runs none.
+  struct IdleScheduler;
+
+  impl Scheduler for IdleScheduler {
+    fn schedule_once(
+      &self,
+      _delay: Duration,
+      _task: Arc<dyn SchedulerTask>,
+      _executor: Arc<dyn TaskExecutor>,
+    ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+      Ok(Arc::new(AlreadyCancelled))
+    }
+
+    fn schedule_with_fixed_delay(
+      &self,
+      _initial_delay: Duration,
+      _delay: Duration,
+      _task: Arc<dyn SchedulerTask>,
+      _executor: Arc<dyn TaskExecutor>,
+    ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+      Ok(Arc::new(AlreadyCancelled))
+    }
+
+    fn schedule_at_fixed_rate(
+      &self,
+      _initial_delay: Duration,
+      _interval: Duration,
+      _task: Arc<dyn SchedulerTask>,
+      _executor: Arc<dyn TaskExecutor>,
+    ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+      Ok(Arc::new(AlreadyCancelled))
+    }
+
+    fn max_frequency(&self) -> f64 {
+      1.0
+    }
+  }
+
   // A boundary that hands out a wake signal but no clock.
   struct WithoutClock(ChannelBoundary);
 
@@ -3215,7 +3260,10 @@ mod stage3 {
 
   #[test]
   fn without_a_clock_a_signal_for_work_already_done_does_not_end_the_wait() {
-    let mut system = ActorSystem::new("WaitWithoutClock", Arc::new(WithoutClock(ChannelBoundary::new())));
+    // A scheduler of its own lets a system start while its executor has no clock.
+    let setup = setup::ActorSystemSetup::empty()
+      .with_setup(setup::SchedulerSetup::new(|_, _, _| Arc::new(IdleScheduler) as Arc<dyn Scheduler>));
+    let mut system = ActorSystem::with_setup("WaitWithoutClock", Arc::new(WithoutClock(ChannelBoundary::new())), setup);
     let actor = system.actor_of(Props::new(|| Sink));
     actor.tell(1_u32, system.dead_letters());
     system.run_until_idle();

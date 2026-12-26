@@ -83,6 +83,10 @@ impl ShardBoundary for SlowBoundary {
   fn close(&self) {
     self.inner.close();
   }
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    self.inner.monotonic_time()
+  }
 }
 
 struct GreetThenBurst {

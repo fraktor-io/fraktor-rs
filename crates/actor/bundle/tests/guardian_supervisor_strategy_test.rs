@@ -33,6 +33,12 @@
 // Every system is built on a boundary that supplies the standard failure
 // catcher, so a panic is a failure the executor decides.
 
+mod support {
+  mod idle_scheduler;
+
+  pub(super) use idle_scheduler::IdleScheduler;
+}
+
 use core::any::Any;
 use core::time::Duration;
 
@@ -65,6 +71,7 @@ use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_port::supervision::FailureCatcher;
 use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use support::IdleScheduler;
 
 use fraktor_actor_kernel::kernel::actor::supervision;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -168,6 +175,19 @@ where
 {
   let setup = ActorSystemSetup::empty().with_setup(GuardianSupervisorStrategy::new(create));
   ActorSystem::with_setup(SYSTEM_NAME, boundary, setup)
+}
+
+/// A system that starts with a scheduler of its own, and whose executor has no
+/// clock for a restart window.
+fn system_without_clock<F>(boundary: Arc<dyn ShardBoundary>, create: F) -> ActorSystem
+where
+  F: Fn() -> SupervisorStrategy + Send + Sync + 'static,
+{
+  ActorSystem::with_setup(
+    SYSTEM_NAME,
+    boundary,
+    IdleScheduler::setup().with_setup(GuardianSupervisorStrategy::new(create)),
+  )
 }
 
 fn system_with_clock<F>(boundary: Arc<dyn ShardBoundary>, create: F, clock: Arc<dyn Clock>) -> ActorSystem
@@ -278,7 +298,7 @@ fn a_windowed_user_guardian_strategy_without_a_clock_refuses_the_top_level_actor
   let log = new_log();
   let boundary = Arc::new(ClocklessBoundary { transport: ChannelBoundary::new() });
   // Building the system must not panic.
-  let mut system = system_with(boundary, windowed_strategy);
+  let mut system = system_without_clock(boundary, windowed_strategy);
 
   let started = catch_unwind(AssertUnwindSafe(|| system.try_actor_of(member("a", &log), Some("a"))));
   match started {
@@ -307,7 +327,7 @@ fn a_windowed_user_guardian_strategy_with_a_clock_setup_takes_the_top_level_acto
 #[test]
 fn weak_child_creation_under_a_windowed_user_guardian_requires_a_clock() {
   let boundary = Arc::new(ClocklessBoundary { transport: ChannelBoundary::new() });
-  let system = system_with(boundary, windowed_strategy);
+  let system = system_without_clock(boundary, windowed_strategy);
   let guardian = user_guardian(&system);
   let weak = system.downgrade();
   let spawn = || weak.try_spawn_child(&guardian, Props::empty(), Some("child"), SupervisorStrategy::default_strategy());
@@ -329,7 +349,7 @@ fn weak_child_creation_under_a_windowed_user_guardian_requires_a_clock() {
 #[test]
 fn test_actor_creation_under_a_windowed_user_guardian_requires_a_clock() {
   let boundary = Arc::new(ClocklessBoundary { transport: ChannelBoundary::new() });
-  let system = system_with(boundary, windowed_strategy);
+  let system = system_without_clock(boundary, windowed_strategy);
   let weak = system.downgrade();
   let handle = ActorHandle::new();
   let spawn = || weak.try_spawn_test_actor(None, Props::empty(), Some("child"), handle.clone());

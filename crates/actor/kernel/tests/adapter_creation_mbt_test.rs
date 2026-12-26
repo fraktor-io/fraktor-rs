@@ -30,6 +30,8 @@ mod support {
   pub(super) use first_difference::{Difference, WatchedDriver};
 }
 
+use std::sync::LazyLock;
+use std::time::Instant;
 use std::{
   cell::{Cell, RefCell},
   collections::{BTreeMap, BTreeSet, VecDeque},
@@ -222,6 +224,11 @@ impl ShardBoundary for Queue {
 
   fn close(&self) {
     self.0.lock().unwrap().0 = true;
+  }
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
+    Some(STARTED.elapsed())
   }
 }
 

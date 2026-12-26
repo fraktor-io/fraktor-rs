@@ -54,6 +54,7 @@ use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory, Weak};
 #[cfg(feature = "blocking-api")]
 use crate::kernel::tests::dilated;
+use crate::kernel::tests::RunningClock;
 use alloc::collections::VecDeque;
 use core::future;
 use fraktor_actor_port::shutdown_hook::{ShutdownHookError, ShutdownHookId, ShutdownHooks};
@@ -65,7 +66,6 @@ use std::panic;
 use std::sync::mpsc;
 use std::sync::MutexGuard;
 use std::thread;
-#[cfg(feature = "blocking-api")]
 use std::time::Instant;
 
 use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownId;
@@ -224,7 +224,7 @@ fn shutdown_with_executor(
   let scheduler: Arc<dyn Scheduler> = Arc::clone(scheduler) as Arc<dyn Scheduler>;
   let boundary: Arc<dyn ShardBoundary> = Arc::new(NoOpBoundary);
   let platform = SystemPlatform::read(&Arc::downgrade(&boundary), "test");
-  let system = ActorSystem::new("test", boundary).downgrade();
+  let system = ActorSystem::with_setup("test", boundary, RunningClock::setup()).downgrade();
   (CoordinatedShutdown::new(settings, scheduler, executor, log, system, platform, &SpinLockFactory), lines)
 }
 
@@ -497,7 +497,7 @@ fn a_panic_while_driving_leaves_the_run_drivable() {
   });
   let boundary: Arc<dyn ShardBoundary> = Arc::new(NoOpBoundary);
   let platform = SystemPlatform::read(&Arc::downgrade(&boundary), "test");
-  let system = ActorSystem::new("test", boundary).downgrade();
+  let system = ActorSystem::with_setup("test", boundary, RunningClock::setup()).downgrade();
   let shutdown = CoordinatedShutdown::new(
     settings(true, true, Duration::from_millis(200)),
     Arc::clone(&scheduler) as Arc<dyn Scheduler>,
@@ -611,7 +611,7 @@ fn a_timeout_that_fires_while_a_task_is_polled_wins_over_its_end() {
 /// `context_id = None` (#1229).
 #[test]
 fn termination_watcher_wake_runs_next_phase_outside_executor_permit() {
-  struct QueueBoundary(Mutex<VecDeque<Envelope>>);
+  struct QueueBoundary(Mutex<VecDeque<Envelope>>, Instant);
 
   impl ShardBoundary for QueueBoundary {
     fn post(&self, envelope: Envelope) {
@@ -633,6 +633,10 @@ fn termination_watcher_wake_runs_next_phase_outside_executor_permit() {
     fn close(&self) {
       self.0.lock().unwrap().clear();
     }
+
+    fn monotonic_time(&self) -> Option<Duration> {
+      Some(self.1.elapsed())
+    }
   }
 
   struct Idle;
@@ -643,8 +647,10 @@ fn termination_watcher_wake_runs_next_phase_outside_executor_permit() {
     }
   }
 
-  let mut system =
-    ActorSystem::new("CoordinatedShutdownNoReenterPermit", Arc::new(QueueBoundary(Mutex::new(VecDeque::new()))));
+  let mut system = ActorSystem::new(
+    "CoordinatedShutdownNoReenterPermit",
+    Arc::new(QueueBoundary(Mutex::new(VecDeque::new()), Instant::now())),
+  );
   let co = system.register_extension(&CoordinatedShutdownId).expect("the extension is created");
   let actor = system.actor_of(Props::new(|| Idle));
   system.run_until_idle();
@@ -744,7 +750,7 @@ impl ShutdownHooks for RecordingShutdownHooks {
   }
 }
 
-struct HooksBoundary(Arc<dyn ShutdownHooks>);
+struct HooksBoundary(Arc<dyn ShutdownHooks>, Instant);
 
 impl ShardBoundary for HooksBoundary {
   fn shutdown_hooks(&self) -> Option<Arc<dyn ShutdownHooks>> {
@@ -766,6 +772,10 @@ impl ShardBoundary for HooksBoundary {
   }
 
   fn close(&self) {}
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    Some(self.1.elapsed())
+  }
 }
 
 #[test]
@@ -780,9 +790,10 @@ fn add_cancellable_jvm_shutdown_hook_handles_missing_registry_started_run_and_sh
   let lines: LogLines = Arc::new(Mutex::new(Vec::new()));
   let recorded = Arc::clone(&lines);
   let log: ShutdownLog = Arc::new(move |level, message| recorded.lock().unwrap().push((level, message)));
-  let hooks_boundary: Arc<dyn ShardBoundary> = Arc::new(HooksBoundary(Arc::clone(&hooks) as Arc<dyn ShutdownHooks>));
+  let hooks_boundary: Arc<dyn ShardBoundary> =
+    Arc::new(HooksBoundary(Arc::clone(&hooks) as Arc<dyn ShutdownHooks>, Instant::now()));
   let platform = SystemPlatform::read(&Arc::downgrade(&hooks_boundary), "hook-test");
-  let system = ActorSystem::new("hook-test", Arc::new(NoOpBoundary)).downgrade();
+  let system = ActorSystem::with_setup("hook-test", Arc::new(NoOpBoundary), RunningClock::setup()).downgrade();
   let shutdown = CoordinatedShutdown::new(
     settings(true, true, Duration::from_secs(1)),
     Arc::clone(&scheduler) as Arc<dyn Scheduler>,
@@ -837,7 +848,7 @@ fn first_extension_access_after_termination_cleans_up_system_hook_immediately() 
     .with_setup(ShutdownHooksSettings::new(true));
   let mut system = ActorSystem::with_setup(
     "post-term-first-access",
-    Arc::new(HooksBoundary(Arc::clone(&hooks) as Arc<dyn ShutdownHooks>)),
+    Arc::new(HooksBoundary(Arc::clone(&hooks) as Arc<dyn ShutdownHooks>, Instant::now())),
     setup,
   );
   system.terminate();
@@ -854,8 +865,10 @@ fn first_extension_access_after_termination_cleans_up_system_hook_immediately() 
 fn unexecuted_drop_and_callback_reentrancy_leave_no_leaks_or_deadlocks() {
   let _hook_guard = RunningJvmHookGuard::cleared();
   let reentrant = Arc::new(RecordingShutdownHooks::new());
-  let mut system =
-    ActorSystem::new("reentrant-hooks", Arc::new(HooksBoundary(Arc::clone(&reentrant) as Arc<dyn ShutdownHooks>)));
+  let mut system = ActorSystem::new(
+    "reentrant-hooks",
+    Arc::new(HooksBoundary(Arc::clone(&reentrant) as Arc<dyn ShutdownHooks>, Instant::now())),
+  );
   let co = system.register_extension(&CoordinatedShutdownId).expect("extension created");
   *reentrant.reenter_target.lock().unwrap() = Some(Arc::downgrade(&co));
   let handle = co.add_cancellable_jvm_shutdown_hook(|| {});
@@ -865,8 +878,10 @@ fn unexecuted_drop_and_callback_reentrancy_leave_no_leaks_or_deadlocks() {
   // Extension is released while the registry still retains an unexecuted user hook.
   let recording = Arc::new(RecordingShutdownHooks::new());
   let weak_co = {
-    let mut sys2 =
-      ActorSystem::new("drop-hooks", Arc::new(HooksBoundary(Arc::clone(&recording) as Arc<dyn ShutdownHooks>)));
+    let mut sys2 = ActorSystem::new(
+      "drop-hooks",
+      Arc::new(HooksBoundary(Arc::clone(&recording) as Arc<dyn ShutdownHooks>, Instant::now())),
+    );
     let co2 = sys2.register_extension(&CoordinatedShutdownId).expect("extension created");
     co2.add_jvm_shutdown_hook(|| {});
     assert_eq!(recording.count(), 2);
@@ -885,8 +900,10 @@ fn unexecuted_drop_and_callback_reentrancy_leave_no_leaks_or_deadlocks() {
 fn explicit_callback_discard_drops_unexecuted_hook_without_leaking() {
   let _hook_guard = RunningJvmHookGuard::cleared();
   let recording = Arc::new(RecordingShutdownHooks::new());
-  let mut system =
-    ActorSystem::new("discard-hooks", Arc::new(HooksBoundary(Arc::clone(&recording) as Arc<dyn ShutdownHooks>)));
+  let mut system = ActorSystem::new(
+    "discard-hooks",
+    Arc::new(HooksBoundary(Arc::clone(&recording) as Arc<dyn ShutdownHooks>, Instant::now())),
+  );
   let co = system.register_extension(&CoordinatedShutdownId).expect("extension created");
   let handle = co.add_cancellable_jvm_shutdown_hook(|| {});
   assert_eq!(recording.count(), 2);
@@ -949,7 +966,7 @@ fn discarded_duplicate_extension_candidate_cancels_its_system_hook() {
   let hooks = Arc::new(RacingHooks::new());
   let system = Arc::new(ActorSystem::new(
     "duplicate-candidate",
-    Arc::new(HooksBoundary(Arc::clone(&hooks) as Arc<dyn ShutdownHooks>)),
+    Arc::new(HooksBoundary(Arc::clone(&hooks) as Arc<dyn ShutdownHooks>, Instant::now())),
   ));
   *hooks.race_system.lock().unwrap() = Some(Arc::clone(&system));
 
@@ -1118,7 +1135,7 @@ fn run_timeout_exit_case(
   );
   let settings = CoordinatedShutdownSettings::try_from(config).unwrap();
   let platform = SystemPlatform::read(&Arc::downgrade(&boundary), name);
-  let mut system = ActorSystem::new(name, boundary);
+  let mut system = ActorSystem::with_setup(name, boundary, RunningClock::setup());
   let scheduler = Arc::new(TestScheduler::default());
   let (lines, log) = recorded_log();
   let co = CoordinatedShutdown::new(
@@ -1148,7 +1165,7 @@ fn a_run_started_by_the_system_hook_terminates_without_exiting_the_process() {
     run_by_shutdown_hook: true,
     ..CoordinatedShutdownConfig::default()
   };
-  let setup = ActorSystemSetup::empty()
+  let setup = RunningClock::setup()
     .with_setup(CoordinatedShutdownSettings::try_from(config).unwrap())
     .with_setup(ShutdownHooksSettings::new(true));
   let mut system = ActorSystem::with_setup(
@@ -1172,7 +1189,7 @@ fn run_with_active_hook(name: &str, config: CoordinatedShutdownConfig) -> (bool,
   let mut system = ActorSystem::with_setup(
     name,
     Arc::new(ExitRecordingBoundary::new(Arc::clone(&exit_recorder) as Arc<dyn ProcessExit>)),
-    ActorSystemSetup::empty().with_setup(settings),
+    RunningClock::setup().with_setup(settings),
   );
   let co = system.register_extension(&CoordinatedShutdownId).unwrap();
   let result = co.run(UnknownReason);

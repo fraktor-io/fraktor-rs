@@ -31,6 +31,8 @@ use fraktor_actor_kernel::kernel::pattern::circuit_breaker::{
 };
 use fraktor_actor_port::Clock;
 
+use super::idle_scheduler::IdleScheduler;
+
 struct ManualBoundary(ChannelBoundary);
 
 impl ShardBoundary for ManualBoundary {
@@ -78,10 +80,13 @@ impl System {
 
   pub(crate) fn new_with_clock(name: &'static str, config: CircuitBreakersConfig, clock_installed: bool) -> Self {
     let clock = Arc::new(ReplayClock::default());
-    let mut setup = ActorSystemSetup::empty().with_setup(config.clone());
-    if clock_installed {
-      setup = setup.with_setup(ClockSetup::new(clock.clone()));
+    // Only a scheduler of its own lets a system start without a clock for the breaker.
+    let setup = if clock_installed {
+      ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone()))
+    } else {
+      IdleScheduler::setup()
     }
+    .with_setup(config.clone());
     let system = ActorSystem::with_setup(name, Arc::new(ManualBoundary(ChannelBoundary::new())), setup);
     Self { name, config, system, clock }
   }

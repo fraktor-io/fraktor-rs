@@ -21,6 +21,7 @@ mod mbt_support_test;
 mod no_system;
 mod ownership;
 mod rival_locks;
+mod running_clock;
 mod section_locks;
 mod sender_thread_trampoline;
 mod std_lock_factory;
@@ -42,6 +43,7 @@ pub(crate) use mbt_support_test::{
 };
 pub(crate) use no_system::NoSystem;
 pub(crate) use rival_locks::{Rival, RivalLocks};
+pub(crate) use running_clock::RunningClock;
 pub(crate) use section_locks::{at_every_place, step_by_step, SectionLocks, Steps};
 pub(crate) use sender_thread_trampoline::SenderThreadTrampoline;
 pub(crate) use std_lock_factory::StdLockFactory;

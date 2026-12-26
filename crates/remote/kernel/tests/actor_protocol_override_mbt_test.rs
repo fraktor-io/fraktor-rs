@@ -28,7 +28,9 @@ use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::panic::{self, catch_unwind, AssertUnwindSafe};
 use std::slice;
+use std::sync::LazyLock;
 use std::time::Duration;
+use std::time::Instant;
 
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -174,6 +176,11 @@ impl ShardBoundary for NoOpTestBoundary {
   }
 
   fn close(&self) {}
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
+    Some(STARTED.elapsed())
+  }
 }
 
 fn system_protocol_for(override_protocol: Option<ActorProtocol>) -> String {

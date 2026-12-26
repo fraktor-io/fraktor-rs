@@ -46,7 +46,7 @@ use crate::kernel::{
     dispatch_settings::DispatchSettings,
     extension::{Extension, ExtensionError, ExtensionId, ExtensionStartup},
     scheduler::{FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler},
-    setup::{ActorProtocol, ActorSystemSetup, BootstrapSetup, SchedulerSetup},
+    setup::{ActorProtocol, ActorSystemSetup, BootstrapSetup, ClockSetup, SchedulerSetup},
     Actor, ActorError, Props,
   },
   dispatch::{DispatcherPrerequisites, Dispatchers, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
@@ -256,6 +256,112 @@ fn a_refused_scheduler_thread_fails_the_start_and_leaves_no_system() {
 #[should_panic(expected = "unable to start the thread of the scheduler: no thread is left")]
 fn a_refused_scheduler_thread_panics_out_of_a_constructor_without_a_result() {
   ActorSystem::new("refused", Arc::new(ExhaustedBoundary::new()));
+}
+
+/// A boundary that tells no time but offers threads, and notes who asks for one.
+struct ClocklessBoundary {
+  channel: ChannelBoundary,
+  threads: Arc<RefusedThreads>,
+}
+
+impl ClocklessBoundary {
+  fn new() -> Self {
+    Self { channel: ChannelBoundary::new(), threads: Arc::default() }
+  }
+}
+
+impl ShardBoundary for ClocklessBoundary {
+  fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
+    Some(Arc::<RefusedThreads>::clone(&self.threads))
+  }
+
+  fn post(&self, envelope: Envelope) {
+    self.channel.post(envelope);
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    self.channel.poll()
+  }
+
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.channel.poll_within(max)
+  }
+
+  fn has_pending(&self) -> bool {
+    self.channel.has_pending()
+  }
+
+  fn close(&self) {
+    self.channel.close();
+  }
+}
+
+const MISSING_CLOCK: &str = "unable to create the actor system: it has no monotonic clock";
+
+/// No system of Pekko is without a clock: the scheduler, which is made first
+/// (`ActorSystem.scala:996`), reads `System.nanoTime` or the override of a
+/// subclass (`LightArrayRevolverScheduler.scala:103, 218`).
+#[test]
+fn a_system_without_a_clock_is_refused_and_leaves_nothing_behind() {
+  let boundary = Arc::new(ClocklessBoundary::new());
+
+  let failure =
+    ActorSystem::try_with_setup("clockless", Arc::<ClocklessBoundary>::clone(&boundary), ActorSystemSetup::empty())
+      .expect_err("the system has no clock");
+
+  assert!(failure.to_string().starts_with(MISSING_CLOCK), "the error does not name the clock: {failure}");
+  assert!(boundary.threads.0.lock().is_empty(), "the refused start asks for a thread");
+  assert_eq!(Arc::strong_count(&boundary), 1, "the refused start leaves something behind");
+}
+
+#[test]
+fn every_constructor_with_a_result_returns_the_missing_clock() {
+  let boundary = || Arc::new(ClocklessBoundary::new());
+
+  let extensions = ActorSystem::with_extensions("clockless", boundary(), ExtensionStartup::new())
+    .expect_err("the system has no clock");
+  assert!(extensions.message().starts_with(MISSING_CLOCK), "{extensions}");
+  let mut is_initialized = false;
+  let guardian =
+    ActorSystem::try_with_guardian_init("clockless", boundary(), ActorSystemSetup::empty(), Props::empty(), |_| {
+      is_initialized = true;
+      Ok(())
+    })
+    .expect_err("the system has no clock");
+  assert!(guardian.message().starts_with(MISSING_CLOCK), "{guardian}");
+  assert!(!is_initialized, "the refused start goes on to the extensions");
+}
+
+#[test]
+#[should_panic(expected = "unable to create the actor system: it has no monotonic clock")]
+fn a_missing_clock_panics_out_of_a_constructor_without_a_result() {
+  ActorSystem::new("clockless", Arc::new(ClocklessBoundary::new()));
+}
+
+struct StandingClock;
+
+impl Clock for StandingClock {
+  fn monotonic(&self) -> Duration {
+    Duration::ZERO
+  }
+}
+
+#[test]
+fn a_clock_from_the_boundary_or_a_setup_is_enough() {
+  let channel: Arc<dyn ShardBoundary> = Arc::new(ChannelBoundary::new());
+  let from_boundary = ActorSystem::try_with_setup("clock", channel, ActorSystemSetup::empty());
+  assert!(from_boundary.is_ok(), "the clock of the boundary is not enough");
+
+  let clock = ActorSystemSetup::empty().with_setup(ClockSetup::new(Arc::new(StandingClock)));
+  let from_clock_setup = ActorSystem::try_with_setup("clock", Arc::new(ClocklessBoundary::new()), clock);
+  assert!(from_clock_setup.is_ok(), "a ClockSetup is not enough");
+
+  let scheduler = ActorSystemSetup::empty().with_setup(SchedulerSetup::new(|_, _, _| {
+    Arc::new(LightArrayRevolverScheduler::new(SchedulerSettings::new(TICK), Arc::new(StandingClock)))
+      as Arc<dyn Scheduler>
+  }));
+  let from_scheduler_setup = ActorSystem::try_with_setup("clock", Arc::new(ClocklessBoundary::new()), scheduler);
+  assert!(from_scheduler_setup.is_ok(), "a SchedulerSetup is not enough");
 }
 
 struct RecordingSpawner {

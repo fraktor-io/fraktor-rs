@@ -48,7 +48,8 @@ impl ExtensionId for RegisteredHereId {
 
 library_extension!(RegisteredHereId);
 
-/// The boundary of a single-shard system on a board.
+/// The boundary of a single-shard system on a board. Its clock stands still,
+/// because this binary is only linked: a real board reads a timer here.
 struct LocalBoundary;
 
 impl ShardBoundary for LocalBoundary {
@@ -67,6 +68,10 @@ impl ShardBoundary for LocalBoundary {
   }
 
   fn close(&self) {}
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    Some(Duration::ZERO)
+  }
 }
 
 #[entry]

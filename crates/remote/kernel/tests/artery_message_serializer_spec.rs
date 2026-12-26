@@ -18,6 +18,8 @@
 //! scala`.
 
 use core::fmt::Debug;
+use std::sync::LazyLock;
+use std::time::Instant;
 use std::{
   collections::{hash_map::RandomState, VecDeque},
   hash::{BuildHasher, Hasher},
@@ -110,6 +112,11 @@ impl ShardBoundary for TestBoundary {
 
   fn is_closed(&self) -> bool {
     self.queue.lock().expect("boundary lock").0
+  }
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
+    Some(STARTED.elapsed())
   }
 }
 

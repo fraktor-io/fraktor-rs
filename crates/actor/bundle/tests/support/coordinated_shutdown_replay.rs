@@ -305,6 +305,10 @@ impl ShardBoundary for ReplayBoundary {
   fn close(&self) {
     self.inner.close();
   }
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    self.inner.monotonic_time()
+  }
 }
 
 fn reason_of(co: &CoordinatedShutdown) -> ModelReason {

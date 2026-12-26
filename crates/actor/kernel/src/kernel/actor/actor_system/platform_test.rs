@@ -27,6 +27,7 @@ use crate::kernel::actor::error::UnsupportedOperationError;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::Arc;
+use crate::kernel::tests::RunningClock;
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
 
 /// A boundary whose platform time the test sets.
@@ -101,16 +102,16 @@ fn uptime_counts_whole_seconds_from_the_start_of_the_system() {
 }
 
 #[test]
-fn uptime_stays_zero_without_platform_time() {
+fn uptime_stays_zero_when_the_boundary_has_no_time() {
   let boundary = Arc::new(PlatformBoundary::new(None));
-  let system = ActorSystem::new("uptime", boundary);
+  let system = ActorSystem::with_setup("uptime", boundary, RunningClock::setup());
   assert_eq!(system.uptime(), 0);
 }
 
 #[test]
 fn the_threads_of_a_system_have_its_name() {
   let (boundary, threads) = PlatformBoundary::with_threads(None);
-  let system = ActorSystem::new("threads", boundary);
+  let system = ActorSystem::with_setup("threads", boundary, RunningClock::setup());
 
   for _ in 0..2 {
     system.thread_factory().new_thread(Box::new(|| {})).start().expect("a thread starts");
@@ -133,7 +134,7 @@ fn the_scheduler_of_a_system_has_the_first_thread() {
 
 #[test]
 fn a_platform_without_threads_refuses_every_start() {
-  let system = ActorSystem::new("no-threads", Arc::new(PlatformBoundary::new(None)));
+  let system = ActorSystem::with_setup("no-threads", Arc::new(PlatformBoundary::new(None)), RunningClock::setup());
 
   let refused = system.thread_factory().new_thread(Box::new(|| panic!("the task runs"))).start().unwrap_err();
 

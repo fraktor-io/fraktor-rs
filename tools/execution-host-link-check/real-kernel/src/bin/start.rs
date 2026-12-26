@@ -4,6 +4,8 @@
 //! on a host this binary defines (#950). It prints the name of the system it
 //! started as `start.system`, which check.py reads.
 
+use std::sync::LazyLock;
+use std::time::Instant;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -75,6 +77,11 @@ impl ShardBoundary for QueueBoundary {
 
   fn close(&self) {
     self.closed.store(true, Ordering::SeqCst);
+  }
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
+    Some(STARTED.elapsed())
   }
 }
 

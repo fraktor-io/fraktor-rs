@@ -54,4 +54,8 @@ impl ShardBoundary for NoCatcherBoundary {
   fn close(&self) {
     self.0.close();
   }
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    self.0.monotonic_time()
+  }
 }

@@ -319,7 +319,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/fsm/timeout.rs:28` | `FsmTimeout` | VO (no decision) | Keep in kernel | — | — | — | Time enum without decision logic. Consuming logic is embedded in FSM runtime (`fsm.rs`). Move together in the Wave that extracts the decision |
 | `crates/actor/kernel/src/kernel/actor/fsm/named_timers.rs:46` | `TimerWatcher`, `NamedTimer`, `NamedTimers` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/fsm/state_timer.rs:34` | `StateTimer` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
-| `crates/actor/kernel/src/kernel/actor/fsm/timer_port.rs:32` | `TimerRefusal`, `TimerPort` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
+| `crates/actor/kernel/src/kernel/actor/fsm/timer_port.rs:32` | `TimerPort` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/actor/fsm/timer_mark.rs:23` | `FsmTimerMode`, `FsmTimerMark` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |
 | `crates/actor/kernel/src/kernel/actor/fsm/transform_helper.rs:33` | `FsmTransformHelper` | Runtime mechanism | Keep in kernel | — | — | — | Holds closures |
 | `crates/actor/kernel/src/kernel/actor/fsm/make_transition.rs:39` | `TerminationHandler`, `StateEntry` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, holds closures |

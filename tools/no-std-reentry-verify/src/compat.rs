@@ -58,6 +58,10 @@ impl ShardBoundary for OldBoundary {
   }
 
   fn close(&self) {}
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    Some(Duration::ZERO)
+  }
 }
 
 /// A user's own trait with a method of the same name, implemented for the

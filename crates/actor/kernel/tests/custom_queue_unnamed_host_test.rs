@@ -32,6 +32,7 @@ use std::io;
 use std::marker;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::LazyLock;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -102,6 +103,11 @@ impl ShardBoundary for QueueBoundary {
   }
 
   fn close(&self) {}
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
+    Some(STARTED.elapsed())
+  }
 }
 
 const IN_CHILD: &str = "FRAKTOR_CUSTOM_QUEUE_UNNAMED_HOST_CHILD";

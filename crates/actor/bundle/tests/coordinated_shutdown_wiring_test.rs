@@ -1232,6 +1232,10 @@ impl ShardBoundary for RecordingExitBoundary {
   fn close(&self) {
     self.inner.close();
   }
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    self.inner.monotonic_time()
+  }
 }
 
 fn run_with_exit_recorder<R: Reason + 'static>(

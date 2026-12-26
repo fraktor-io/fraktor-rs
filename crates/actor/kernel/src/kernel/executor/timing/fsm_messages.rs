@@ -19,8 +19,8 @@
 use core::time::Duration;
 
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::actor::fsm::{FsmTimerMode, TimerPort, TimerRefusal};
-use crate::kernel::actor::scheduler::Cancellable;
+use crate::kernel::actor::fsm::{FsmTimerMode, TimerPort};
+use crate::kernel::actor::scheduler::{Cancellable, ScheduleError};
 use crate::kernel::executor::executor_value::SharedTables;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
@@ -34,9 +34,7 @@ impl SharedTables {
   /// Has the system's scheduler send `message` from `sender` to `machine` after
   /// `delay`, and again after each `delay` when `mode` repeats it.
   ///
-  /// It is sent on the dispatcher of the actor (`FSM.scala:139`, `902`). The
-  /// wheel of a system without a monotonic clock never moves, so the timer is
-  /// refused there (`docs/pekko-differences/390-no-clock-timer.yaml`).
+  /// It is sent on the dispatcher of the actor (`FSM.scala:139`, `902`).
   pub(crate) fn schedule_fsm_message(
     &self,
     machine: &ActorRef,
@@ -44,13 +42,10 @@ impl SharedTables {
     sender: ActorRef,
     delay: Duration,
     mode: FsmTimerMode,
-  ) -> Result<Arc<dyn Cancellable>, TimerRefusal> {
-    if self.custom_scheduler.is_none() && self.now_opt().is_none() {
-      return Err(TimerRefusal::NoClock);
-    }
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
     let scheduler = self.scheduler();
     let (receiver, dispatcher) = (machine.clone(), self.task_executor_of(machine));
-    let scheduled = match mode {
+    match mode {
       | FsmTimerMode::Single => scheduler.schedule_once_message(delay, receiver, message, sender, dispatcher),
       | FsmTimerMode::FixedDelay => {
         scheduler.schedule_with_fixed_delay_message(delay, delay, receiver, message, sender, dispatcher)
@@ -58,7 +53,6 @@ impl SharedTables {
       | FsmTimerMode::FixedRate => {
         scheduler.schedule_at_fixed_rate_message(delay, delay, receiver, message, sender, dispatcher)
       },
-    };
-    scheduled.map_err(TimerRefusal::Scheduler)
+    }
   }
 }
