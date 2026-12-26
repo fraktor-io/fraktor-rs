@@ -140,7 +140,7 @@ fn parse_stash_overflow_strategy(raw: &str) -> Result<InternalStashOverflowStrat
     | "throw-overflow-error" => Ok(InternalStashOverflowStrategy::ThrowOverflowException),
     | "discard-to-dead-letter" => Ok(InternalStashOverflowStrategy::DiscardToDeadLetter),
     | other => Err(PersistenceConfigError::InvalidSetting {
-      path:   "fraktor.persistence.internal-stash-overflow-strategy".to_string(),
+      path: "fraktor.persistence.internal-stash-overflow-strategy".to_string(),
       reason: format!("unknown stash overflow strategy [{other}]"),
     }),
   }

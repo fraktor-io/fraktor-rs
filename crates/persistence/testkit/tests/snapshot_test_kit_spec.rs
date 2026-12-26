@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2019-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Port of Apache Pekko v2.0.0
+//! `persistence-testkit/src/test/scala/org/apache/pekko/persistence/testkit/scaladsl/
+//! CommonSnapshotTests.scala` exercising the actor-backed [`SnapshotTestKit`].
+
+use std::{
+  panic::{catch_unwind, AssertUnwindSafe},
+  sync::Arc,
+  time::Duration,
+};
+
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_ref::ActorRef, setup::ActorSystemSetup, supervision::ActorError},
+  message::Message,
+};
+use fraktor_persistence_kernel::{
+  classic::{CommandContext, EventsourcedActor, PersistentActorBehavior, RecoveryContext, RecoveryEvent},
+  snapshot::protocol::{SaveSnapshotFailure, SaveSnapshotSuccess},
+};
+use fraktor_persistence_testkit::{
+  dilated,
+  kit::{
+    PersistenceTestKitPlugin, PersistenceTestKitSettings, ProcessingPolicy, ProcessingResult, SnapshotMeta,
+    SnapshotOperation, SnapshotTestKit, TestKitError,
+  },
+};
+use fraktor_testkit::{fraktorspec::FraktorSpec, test_kit::TestProbe};
+
+struct SaveSnap(String);
+
+struct SnapshotActor {
+  pid: String,
+  state: String,
+  reply_to: Option<ActorRef>,
+}
+
+impl PersistentActorBehavior for SnapshotActor {
+  fn persistence_id(&self) -> &str {
+    &self.pid
+  }
+
+  fn receive_recover(
+    &mut self,
+    _ctx: &mut RecoveryContext<'_, '_, Self>,
+    event: RecoveryEvent,
+  ) -> Result<(), ActorError> {
+    match event {
+      | RecoveryEvent::SnapshotOffer(selected) => {
+        if let Some(text) = selected.snapshot.downcast_ref::<String>() {
+          self.state = text.clone();
+        }
+      },
+      | RecoveryEvent::RecoveryCompleted => {
+        if let Some(target) = &self.reply_to {
+          target.tell(format!("recovered:{}", self.state), target.no_sender());
+        }
+      },
+      | RecoveryEvent::Event(_) => {},
+    }
+    Ok(())
+  }
+
+  fn receive_command(&mut self, ctx: &mut CommandContext<'_, '_, Self>, message: Message) -> Result<(), ActorError> {
+    if let Some(SaveSnap(val)) = message.downcast_ref::<SaveSnap>() {
+      self.state = val.clone();
+      ctx.save_snapshot(Message::new(val.clone()));
+    } else if let Some(success) = message.downcast_ref::<SaveSnapshotSuccess>() {
+      if let Some(target) = &self.reply_to {
+        target.tell(success.clone(), ctx.self_ref());
+      }
+    } else if let Some(failure) = message.downcast_ref::<SaveSnapshotFailure>() {
+      if let Some(target) = &self.reply_to {
+        target.tell(failure.clone(), ctx.self_ref());
+      }
+    }
+    Ok(())
+  }
+}
+
+fn spec_with_snapshot_kit(name: &str) -> (FraktorSpec, SnapshotTestKit) {
+  let setup = PersistenceTestKitPlugin::persistence_setup();
+  let spec = FraktorSpec::with_setup(name, ActorSystemSetup::empty().with_setup(setup));
+  let settings = PersistenceTestKitSettings::new().with_assert_timeout(Duration::from_millis(300));
+  let kit = SnapshotTestKit::with_settings(spec.system(), settings).expect("snapshot testkit");
+  (spec, kit)
+}
+
+fn spawn_actor(spec: &mut FraktorSpec, pid: &str, reply_to: Option<ActorRef>) -> ActorRef {
+  let pid = pid.to_owned();
+  spec.system_mut().actor_of(EventsourcedActor::props(move || SnapshotActor {
+    pid: pid.clone(),
+    state: String::new(),
+    reply_to: reply_to.clone(),
+  }))
+}
+
+#[test]
+fn snapshot_expect_next_type_and_nothing_persisted() {
+  let (mut spec, mut kit) = spec_with_snapshot_kit("SnapshotExpectNext");
+  let pid = "snap-pid-1";
+  let actor = spawn_actor(&mut spec, pid, None);
+
+  kit.expect_nothing_persisted_with_timeout(pid, Duration::from_millis(80));
+  actor.tell(SaveSnap("s1".into()), spec.test_actor());
+  assert_eq!(kit.expect_next_persisted(pid, "s1".to_string()), "s1");
+
+  // Wrong expectation fails without advancing cursor.
+  actor.tell(SaveSnap("s2".into()), spec.test_actor());
+  assert!(catch_unwind(AssertUnwindSafe(|| {
+    kit.expect_next_persisted_with_timeout(pid, "wrong".to_string(), Duration::from_millis(80));
+  }))
+  .is_err());
+  assert_eq!(kit.expect_next_persisted_type::<String>(pid), "s2");
+  kit.expect_nothing_persisted_with_timeout(pid, Duration::from_millis(80));
+}
+
+#[test]
+fn snapshot_fail_next_persisted_stacks_and_notifies_actor() {
+  let (mut spec, mut kit) = spec_with_snapshot_kit("SnapshotFailPersisted");
+  let pid = "snap-fail-1";
+  let mut probe = TestProbe::new(spec.system_mut());
+
+  kit.fail_next_persisted_with(TestKitError::custom("snap-err-1"));
+  kit.fail_next_persisted_with(TestKitError::custom("snap-err-2"));
+
+  let actor = spawn_actor(&mut spec, pid, Some(probe.ref_handle()));
+  assert_eq!(probe.expect_msg_type::<String>(), "recovered:");
+
+  actor.tell(SaveSnap("s1".into()), spec.test_actor());
+  let f1 = probe.expect_msg_type::<SaveSnapshotFailure>();
+  assert!(f1.cause.to_string().contains("snap-err-2"));
+
+  actor.tell(SaveSnap("s2".into()), spec.test_actor());
+  let f2 = probe.expect_msg_type::<SaveSnapshotFailure>();
+  assert!(f2.cause.to_string().contains("snap-err-1"));
+
+  actor.tell(SaveSnap("s3".into()), spec.test_actor());
+  let _ok = probe.expect_msg_type::<SaveSnapshotSuccess>();
+  assert_eq!(kit.expect_next_persisted(pid, "s3".to_string()), "s3");
+}
+
+#[test]
+fn snapshot_persist_for_recovery_fail_read_and_custom_policy() {
+  struct AllowOnly777;
+  impl ProcessingPolicy<SnapshotOperation> for AllowOnly777 {
+    fn try_process(&self, _persistence_id: &str, op: &SnapshotOperation) -> ProcessingResult {
+      match op {
+        | SnapshotOperation::WriteSnapshot { snapshot, .. } => {
+          if snapshot.downcast_ref::<String>().is_some_and(|s| s == "777") {
+            ProcessingResult::Success
+          } else {
+            ProcessingResult::StorageFailure(TestKitError::custom("ONLY_777"))
+          }
+        },
+        | _ => ProcessingResult::Success,
+      }
+    }
+  }
+
+  let (mut spec, mut kit) = spec_with_snapshot_kit("SnapshotRecoveryPolicy");
+  let pid = "snap-rec-1";
+  kit.persist_for_recovery(pid, vec![(SnapshotMeta::new(5, 1000), Message::new("preloaded".to_string()))]);
+  assert_eq!(kit.persisted_in_storage(pid).len(), 1);
+
+  let mut probe = TestProbe::new(spec.system_mut());
+  let _recovered = spawn_actor(&mut spec, pid, Some(probe.ref_handle()));
+  assert_eq!(probe.expect_msg_type::<String>(), "recovered:preloaded");
+
+  // Failing next read terminates recovering actor.
+  kit.fail_next_read_for(pid);
+  let failing = spawn_actor(&mut spec, pid, Some(probe.ref_handle()));
+  probe.watch(&failing);
+  assert_eq!(probe.expect_msg_terminated_within(dilated(Duration::from_secs(3))).target(), &failing);
+
+  // Custom policy rejects non-"777" and accepts "777".
+  kit.with_policy(Arc::new(AllowOnly777));
+  let pol_pid = "snap-pol-1";
+  let actor = spawn_actor(&mut spec, pol_pid, Some(probe.ref_handle()));
+  assert_eq!(probe.expect_msg_type::<String>(), "recovered:");
+
+  actor.tell(SaveSnap("nope".into()), spec.test_actor());
+  let fail = probe.expect_msg_type::<SaveSnapshotFailure>();
+  assert!(fail.cause.to_string().contains("ONLY_777"));
+
+  actor.tell(SaveSnap("777".into()), spec.test_actor());
+  let _ok = probe.expect_msg_type::<SaveSnapshotSuccess>();
+  assert_eq!(kit.expect_next_persisted(pol_pid, "777".to_string()), "777");
+  kit.reset_policy();
+  kit.clear_by_persistence_id(pol_pid);
+  assert!(kit.persisted_in_storage(pol_pid).is_empty());
+}

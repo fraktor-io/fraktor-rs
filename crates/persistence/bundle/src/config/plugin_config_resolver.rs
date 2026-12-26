@@ -168,7 +168,8 @@ impl PluginConfigResolver {
     create: F,
   ) -> Result<PluginSettings, PersistenceConfigError>
   where
-    F: Fn(&PluginSettings, &str) -> Result<Props, ExtensionError> + Send + Sync + 'static, {
+    F: Fn(&PluginSettings, &str) -> Result<Props, ExtensionError> + Send + Sync + 'static,
+  {
     let section = Self::resolve_journal_section(system_config, plugin_path, runtime_config)?;
     let (dispatcher, journal) = Self::journal_settings_from_section(&section)?;
     Ok(PluginSettings::new(create).with_dispatcher(&dispatcher).with_journal(journal))
@@ -187,7 +188,8 @@ impl PluginConfigResolver {
     create: F,
   ) -> Result<PluginSettings, PersistenceConfigError>
   where
-    F: Fn(&PluginSettings, &str) -> Result<Props, ExtensionError> + Send + Sync + 'static, {
+    F: Fn(&PluginSettings, &str) -> Result<Props, ExtensionError> + Send + Sync + 'static,
+  {
     let section = Self::resolve_snapshot_store_section(system_config, plugin_path, runtime_config)?;
     let (dispatcher, snapshot_store) = Self::snapshot_store_settings_from_section(&section)?;
     Ok(PluginSettings::new(create).with_dispatcher(&dispatcher).with_snapshot_store(snapshot_store))
@@ -241,7 +243,7 @@ fn read_replay_filter(section: &Config) -> Result<ReplayFilterSettings, Persiste
     | "off" => ReplayFilterMode::Off,
     | other => {
       return Err(PersistenceConfigError::InvalidSetting {
-        path:   "replay-filter.mode".to_string(),
+        path: "replay-filter.mode".to_string(),
         reason: format!("unknown replay filter mode [{other}]"),
       });
     },
@@ -261,7 +263,7 @@ fn read_replay_filter(section: &Config) -> Result<ReplayFilterSettings, Persiste
 fn read_non_negative_u32(config: &Config, path: &str) -> Result<u32, PersistenceConfigError> {
   let raw = config.get_long(path)?;
   u32::try_from(raw).map_err(|_| PersistenceConfigError::InvalidSetting {
-    path:   path.to_string(),
+    path: path.to_string(),
     reason: format!("must be a non-negative 32-bit integer, got {raw}"),
   })
 }
@@ -269,7 +271,7 @@ fn read_non_negative_u32(config: &Config, path: &str) -> Result<u32, Persistence
 pub(super) fn read_non_negative_usize(config: &Config, path: &str) -> Result<usize, PersistenceConfigError> {
   let raw = config.get_long(path)?;
   usize::try_from(raw).map_err(|_| PersistenceConfigError::InvalidSetting {
-    path:   path.to_string(),
+    path: path.to_string(),
     reason: format!("must be a non-negative integer, got {raw}"),
   })
 }
@@ -277,7 +279,7 @@ pub(super) fn read_non_negative_usize(config: &Config, path: &str) -> Result<usi
 pub(super) fn read_non_negative_u64(config: &Config, path: &str) -> Result<u64, PersistenceConfigError> {
   let raw = config.get_long(path)?;
   u64::try_from(raw).map_err(|_| PersistenceConfigError::InvalidSetting {
-    path:   path.to_string(),
+    path: path.to_string(),
     reason: format!("must be a non-negative integer, got {raw}"),
   })
 }

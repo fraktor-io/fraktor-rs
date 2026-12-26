@@ -111,22 +111,22 @@ fn hocon_configured_plugins_wire_into_actor_system_and_preserve_explicit_setup_p
   let mut probe = TestProbe::new(&mut system);
 
   let repr = PersistentRepr {
-    persistence_id:   "hocon-entity-1".into(),
-    sequence_nr:      1,
-    writer_uuid:      "w1".into(),
+    persistence_id: "hocon-entity-1".into(),
+    sequence_nr: 1,
+    writer_uuid: "w1".into(),
     timestamp_millis: 0,
-    manifest:         String::new(),
-    tags:             Vec::new(),
-    deleted:          false,
-    payload:          Message::new("event-1".to_string()),
-    sender:           None,
+    manifest: String::new(),
+    tags: Vec::new(),
+    deleted: false,
+    payload: Message::new("event-1".to_string()),
+    sender: None,
   };
   let batch = AtomicWrite::new(vec![Arc::new(repr)]).expect("atomic write");
   journal.tell(
     WriteMessages {
-      messages:               vec![PersistentEnvelope::Atomic(batch)],
-      persistent_actor:       probe.ref_handle(),
-      actor_instance_id:      1,
+      messages: vec![PersistentEnvelope::Atomic(batch)],
+      persistent_actor: probe.ref_handle(),
+      actor_instance_id: 1,
       bypass_circuit_breaker: false,
     },
     probe.ref_handle(),
@@ -137,25 +137,22 @@ fn hocon_configured_plugins_wire_into_actor_system_and_preserve_explicit_setup_p
   journal.tell(
     ReplayMessages {
       from_sequence_nr: 1,
-      to_sequence_nr:   u64::MAX,
-      max:              u64::MAX,
-      persistence_id:   "hocon-entity-1".into(),
+      to_sequence_nr: u64::MAX,
+      max: u64::MAX,
+      persistence_id: "hocon-entity-1".into(),
       persistent_actor: probe.ref_handle(),
     },
     probe.ref_handle(),
   );
   assert!(matches!(probe.expect_msg_type::<ReplayResponse>(), ReplayResponse::ReplayedMessage(_)));
-  assert!(matches!(probe.expect_msg_type::<ReplayResponse>(), ReplayResponse::RecoverySuccess {
-    highest_sequence_nr: 1,
-  }));
+  assert!(matches!(
+    probe.expect_msg_type::<ReplayResponse>(),
+    ReplayResponse::RecoverySuccess { highest_sequence_nr: 1 }
+  ));
 
   snapshot_store.tell(
     SaveSnapshot {
-      metadata: SnapshotMetadata {
-        persistence_id:   "hocon-entity-1".into(),
-        sequence_nr:      1,
-        timestamp_millis: 5,
-      },
+      metadata: SnapshotMetadata { persistence_id: "hocon-entity-1".into(), sequence_nr: 1, timestamp_millis: 5 },
       snapshot: Message::new("snap-1".to_string()),
     },
     probe.ref_handle(),
@@ -165,7 +162,7 @@ fn hocon_configured_plugins_wire_into_actor_system_and_preserve_explicit_setup_p
   snapshot_store.tell(
     LoadSnapshot {
       persistence_id: "hocon-entity-1".into(),
-      criteria:       SnapshotSelection::latest(),
+      criteria: SnapshotSelection::latest(),
       to_sequence_nr: u64::MAX,
     },
     probe.ref_handle(),
