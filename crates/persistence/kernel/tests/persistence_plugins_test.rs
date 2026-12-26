@@ -39,12 +39,12 @@ use fraktor_actor_kernel::kernel::{
     actor_system::ActorSystem, extension::ExtensionError, setup::ActorSystemSetup, supervision::ActorError, Actor,
     ActorContext, Props,
   },
-  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  dispatch::{DispatcherConfig, DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   message::Message,
 };
 use fraktor_persistence_kernel::{
   adapter::{EventAdapter, EventAdapterSettings, ReadEventAdapter},
-  extension::{Persistence, PersistenceExtension, PersistenceSetup, PluginSettings},
+  extension::{Persistence, PersistenceDispatchers, PersistenceExtension, PersistenceSetup, PluginSettings},
 };
 use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec, test_kit_extension::TestTimeFactor};
 
@@ -275,4 +275,24 @@ fn a_plugin_runs_on_the_dispatcher_of_its_settings() {
   persistence(&system).journal_for(PLUGIN).expect("the journal");
   let thread = arrives(&asked, "the journal starts").expect("a named thread");
   assert!(thread.starts_with("Plugins-plugin-dispatcher-"), "{thread}");
+}
+
+/// `reference.conf:74-95`: one pinned dispatcher and two pools, which an application may define itself.
+#[test]
+fn the_default_dispatchers_are_defined_unless_the_application_defines_them() {
+  let ids = [
+    "pekko.persistence.dispatchers.default-plugin-dispatcher",
+    "pekko.persistence.dispatchers.default-replay-dispatcher",
+    "pekko.persistence.dispatchers.default-stream-dispatcher",
+  ];
+  let kinds = |dispatchers: &Dispatchers| ids.map(|id| dispatchers.kind_of(id));
+
+  assert_eq!(kinds(&Dispatchers::with_defaults()), [None; 3]);
+  let defined = PersistenceDispatchers::define_in(Dispatchers::with_defaults());
+  let pool = Some(DispatcherKind::ForkJoin);
+  assert_eq!(kinds(&defined), [Some(DispatcherKind::Pinned), pool, pool]);
+
+  let own = |kind| ids.map(|id| DispatcherConfig { id: id.to_string(), kind }).to_vec();
+  let configured = Dispatchers::new(own(DispatcherKind::CallingThread));
+  assert_eq!(PersistenceDispatchers::define_in(configured.clone()), configured);
 }

@@ -1971,6 +1971,9 @@ pub const fraktor_persistence_domain::event_sourcing::SequenceNr::ZERO: Self	dat
 pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::LATEST: Self	persistence-snapshot-selection
 pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::NONE: Self	persistence-snapshot-selection
 pub const fraktor_persistence_domain::journal::ReplayFilterBounds::DEFAULT: Self	data-value
+pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID: &'static str	persistence-plugins
+pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID: &'static str	persistence-plugins
+pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID: &'static str	persistence-plugins
 pub const fraktor_persistence_kernel::lifecycle::PersistenceConfig::DEFAULT_REPLAY_WINDOW_SIZE: NonZeroUsize	data-value
 pub const fraktor_persistence_kernel::lifecycle::PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY: NonZeroU64	persistence-stash-capacity
 pub const fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool::DEFAULT_BUFFERS: usize	data-value
@@ -5213,6 +5216,7 @@ pub fn fraktor_persistence_kernel::extension::Persistence::journal_settings_for(
 pub fn fraktor_persistence_kernel::extension::Persistence::recovery_permitter(&self) -> ActorRef	persistence-recovery-permitter
 pub fn fraktor_persistence_kernel::extension::Persistence::snapshot_store_for(&self, snapshot_plugin_id: &str) -> Result<ActorRef, ExtensionError>	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::Persistence::snapshot_store_settings_for(&self, snapshot_plugin_id: &str) -> Result<SnapshotStoreSettings, ExtensionError>	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::PersistenceDispatchers::define_in(dispatchers: Dispatchers) -> Dispatchers	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::new() -> Self	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_auto_start_journals<'a>(mut self, config_paths: impl IntoIterator<Item = &'a str>) -> Self	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_auto_start_snapshot_stores<'a>(mut self, config_paths: impl IntoIterator<Item = &'a str>) -> Self	persistence-plugins
@@ -5220,6 +5224,7 @@ pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_default_jou
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_default_snapshot_store(mut self, config_path: &str) -> Self	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_plugin(mut self, config_path: &str, settings: PluginSettings) -> Self	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PluginSettings::new<F>(create: F) -> Self where F: Fn(&Self, &str) -> Result<Props, ExtensionError> + Send + Sync + 'static	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::PluginSettings::new_with_system<F>(create: F) -> Self where F: Fn(&WeakActorSystem, &Self, &str) -> Result<Props, ExtensionError> + Send + Sync + 'static	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PluginSettings::with_dispatcher(mut self, dispatcher: &str) -> Self	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PluginSettings::with_event_adapters(mut self, event_adapters: EventAdapterSettings) -> Self	persistence-plugins
 pub fn fraktor_persistence_kernel::journal::AsyncWriteJournal::props<J: JournalPort>(create: impl Fn() -> J + Send + Sync + 'static) -> Props	persistence-journal-actor
@@ -10576,6 +10581,7 @@ pub struct fraktor_persistence_kernel::delivery::UnconfirmedDelivery<D, M>	data-
 pub struct fraktor_persistence_kernel::durable_state::DurableStateChange	data-value
 pub struct fraktor_persistence_kernel::durable_state::DurableStateCoordinator	persistence-state-and-delivery
 pub struct fraktor_persistence_kernel::extension::Persistence	persistence-plugins
+pub struct fraktor_persistence_kernel::extension::PersistenceDispatchers	persistence-plugins
 pub struct fraktor_persistence_kernel::extension::PersistenceExtension	persistence-plugins
 pub struct fraktor_persistence_kernel::extension::PersistenceSetup	persistence-plugins
 pub struct fraktor_persistence_kernel::extension::PluginSettings	persistence-plugins

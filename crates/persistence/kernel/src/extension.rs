@@ -17,6 +17,7 @@
 //! The extension that finds the persistence plugins of an actor system.
 
 mod lazy_value;
+mod persistence_dispatchers;
 mod persistence_extension;
 mod persistence_setup;
 mod persistence_value;
@@ -24,6 +25,7 @@ mod plugin_holder;
 mod plugin_holder_extension_id;
 mod plugin_settings;
 
+pub use persistence_dispatchers::PersistenceDispatchers;
 pub use persistence_extension::PersistenceExtension;
 pub use persistence_setup::PersistenceSetup;
 pub use persistence_value::Persistence;
