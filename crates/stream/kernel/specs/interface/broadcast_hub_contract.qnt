@@ -7,8 +7,10 @@
 // - HubSpec.scala is stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala.
 // - stream-dynamic.md is docs/src/main/paradox/stream/stream-dynamic.md.
 //
-// What another model imports: the module `broadcast_hub_rules`, and nothing else.
+// What another model imports: the module `broadcast_hub_rules`, and `stream_hub_types` for the types that
+// the hubs share.
 //
+//   import stream_hub_types.* from "./partition_hub_contract"
 //   import broadcast_hub_rules.* from "./broadcast_hub_contract"
 //
 // 1. Carry one more variable, `var s: Contract`, which starts as `start(..)` with the two settings.
@@ -94,18 +96,12 @@
 
 // The contract as pure functions. This is the module to import.
 module broadcast_hub_rules {
-  type Signal = NotAsked | Asked | Cancelled
-
-  // `Stopped` is an end by completion or by failure, because the stream of the hub was stopped.
-  type End = Open | Completed | Failed | Stopped
-
-  // The consumer `who` got `element` after `place` others. Consumers and elements are numbered from
-  // zero, in the order in which they come to the hub.
-  type Delivery = { who: int, place: int, element: int }
+  import stream_hub_types.* from "./partition_hub_contract"
 
   // What can be seen from outside.
   type Observation = {
     producer: Signal,
+    // Consumers are numbered from zero, in the order in which they come to the hub.
     received: Set[Delivery],
     // Consumers whose stream has ended.
     completed: Set[int],
@@ -314,6 +310,7 @@ module broadcast_hub_rules {
 
 // The simplest system that keeps the contract: it hears at once how far each consumer is.
 module broadcast_hub_contract {
+  import stream_hub_types.* from "./partition_hub_contract"
   import broadcast_hub_rules.*
 
   pure val Consumers = Set(0, 1, 2)
