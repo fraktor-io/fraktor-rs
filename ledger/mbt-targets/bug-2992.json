@@ -1,0 +1,18 @@
+{
+  "issue": 2992,
+  "behavior": "When the execution context that was given to the system runs its tasks on the stack of the caller, a message to an idle actor runs on its sender, also while another thread is inside an actor",
+  "spec": "crates/actor/kernel/specs/interface/given_execution_context_contract.qnt",
+  "module": "given_execution_context",
+  "run": "aBlockedActorHoldsUpNoOtherCallerTest",
+  "replay": "given-execution-context",
+  "evidence": {
+    "operation": "Give the system a context that runs each task on the stack of its caller, hold one thread inside an actor, and send to an idle actor from another thread",
+    "observation": "The idle actor runs on the thread that sends before tell returns, and what an actor sends from inside runs after it on the same thread",
+    "pending": {
+      "quint": "Locally, quint test passes the 3 runs of the contract and the 3 runs of its broken versions. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "reach": "Locally, given_execution_context_matches_quint_spec passes live and from the cache. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "rust": "The negative control given_execution_context_rejects_each_mutant (given-execution-context-mutants) names the action, the caller and the place where the model and the kernel have that caller. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "before_fix": "On the old executor the replay differs at the action tell in the field inside.first (model b, kernel nobody), and no walk of the shared loop breaks the contract"
+    }
+  }
+}

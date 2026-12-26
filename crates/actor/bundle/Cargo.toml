@@ -319,6 +319,10 @@ name = "frequency_list_mbt_test"
 path = "tests/frequency_list_mbt_test.rs"
 
 [[test]]
+name = "given_execution_context_mbt_test"
+path = "tests/given_execution_context_mbt_test.rs"
+
+[[test]]
 name = "given_execution_context_test"
 path = "tests/given_execution_context_test.rs"
 
