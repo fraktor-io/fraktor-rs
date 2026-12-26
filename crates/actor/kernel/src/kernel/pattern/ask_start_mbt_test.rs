@@ -351,7 +351,7 @@ fn an_ask_decides_at_once_for_a_terminated_recipient_and_a_zero_timeout_mbt() {
       test_name: run.to_string(),
       gen_config: TestConfig {
         spec: SPEC.to_string(),
-        main: None,
+        main: Some("ask_start".to_string()),
         test: run.to_string(),
         max_samples: Some(1),
         seed: SEED.to_string(),

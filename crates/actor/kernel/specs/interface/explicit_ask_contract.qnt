@@ -57,11 +57,9 @@
 // timer's run still wins; the ask_await.qnt runs have that window, as this
 // replay uses the real timer (#140).
 module explicit_ask {
-  type Asker = NoSender | Named
-  type Recipient = Live | Stopped | Unsupported
+  import ask_types.* from "./ask_start_contract"
+
   type Address = NotBuilt | DeadLettersAddress | TempAddress
-  type Outcome = NotAsked | Pending | Replied | RepliedInFactory | Failed | RecipientTerminated | NotSent | TimedOut
-    | TimedOutUnnamed | Refused | FactoryPanicked | NoReplyRecipient | UnsupportedRecipient
   type Action = InitLive | InitUnsupported | Stop | TerminateSystem | NameSender | AskZero | AskPositive | AskReentrant | AskReentrantLate | AskSlowFactory | AskPanicking | SelectZero
     | SelectPositive | SelectSlowFactory | Reply | ReplyFailure | Expire
   type AskState = {
@@ -277,7 +275,38 @@ module explicit_ask {
     transition({ ...s, outcome: Refused, builtFor: TempAddress, factoryCalls: s.factoryCalls + 1 }, SelectPositive),
   }
 
+  // The recipients of these asks. An empty reference and dead letters take the
+  // branch of a stopped actor, which ask_start checks for each of the three.
+  pure def asks(recipient: Recipient): bool =
+    match recipient {
+      | Live => true
+      | Stopped => true
+      | Empty => false
+      | DeadLetters => false
+      | Unsupported => true
+    }
+
+  // An explicit ask reaches every outcome.
+  pure def reaches(outcome: Outcome): bool =
+    match outcome {
+      | NotAsked => true
+      | Pending => true
+      | Replied => true
+      | RepliedInFactory => true
+      | Failed => true
+      | RecipientTerminated => true
+      | NotSent => true
+      | TimedOut => true
+      | TimedOutUnnamed => true
+      | Refused => true
+      | FactoryPanicked => true
+      | NoReplyRecipient => true
+      | UnsupportedRecipient => true
+    }
+
   val invariant: bool = all {
+    asks(s.recipient),
+    reaches(s.outcome),
     s.factoryCalls <= 1,
     (s.factoryCalls == 1) == (s.outcome != NotAsked and s.outcome != Refused and s.outcome != NoReplyRecipient),
     s.outcome == NoReplyRecipient
