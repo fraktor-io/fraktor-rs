@@ -29,6 +29,7 @@ use fraktor_actor_kernel::kernel::{
   executor::ShardBoundary,
 };
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_testkit_typed::ManualTime;
 
 /// The number of tasks that wait or run. A task that sends a message counts until the run of the
 /// receiver counts too, so 0 means that nothing is left to do.
@@ -70,12 +71,13 @@ impl Threads {
     Self { pending: Arc::default(), factory }
   }
 
-  /// The setup of a system whose dispatchers use these threads.
+  /// The setup of a system whose dispatchers use these threads, and whose timers fire only when
+  /// `ManualTime` moves.
   pub(super) fn setup(&self) -> ActorSystemSetup {
     let dispatchers = Dispatchers::with_defaults()
       .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(self.clone()), Throughput::new(5))
       .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(self.clone()), Throughput::new(5));
-    ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers)
+    ManualTime::config().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers)
   }
 
   /// Waits until the actors have nothing left to do. Runs none of them.
