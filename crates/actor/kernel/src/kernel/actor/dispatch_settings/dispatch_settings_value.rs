@@ -16,10 +16,12 @@
 
 //! Dispatcher and mailbox definitions and aliases, as typed values.
 
-use alloc::borrow::Cow;
-use alloc::collections::BTreeMap;
-use alloc::string::{String, ToString};
-use alloc::vec::Vec;
+use alloc::{
+  borrow::Cow,
+  collections::BTreeMap,
+  string::{String, ToString},
+  vec::Vec,
+};
 
 use fraktor_actor_port::executor::ExecutorSettings;
 
@@ -27,8 +29,10 @@ use super::{
   mailbox_limits::MailboxLimits, CapacityLimit, DispatchResolutionError, MailboxDefinition, MailboxKind,
   MailboxRequirement, MailboxSemantics, PushTimeout,
 };
-use crate::kernel::actor::setup::Setup;
-use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
+use crate::kernel::{
+  actor::setup::Setup,
+  dispatch::{DEFAULT_BLOCKING_IO_DISPATCHER_ID, DEFAULT_DISPATCHER_ID},
+};
 
 #[cfg(test)]
 #[path = "dispatch_settings_value_test.rs"]
@@ -53,6 +57,9 @@ const BOUNDED_CONTROL_AWARE: &str = "pekko.actor.mailbox.bounded-control-aware-q
 const LOGGER_QUEUE: &str = "pekko.actor.mailbox.logger-queue";
 const TYPED_DEFAULT_MAILBOX: &str = "pekko.actor.typed.default-mailbox";
 const STREAM_DEFAULT_MAILBOX: &str = "pekko.stream.materializer.mailbox";
+/// Stream's `reference.conf:35`: `pekko.stream.materializer.blocking-io-dispatcher`
+/// aliases `pekko.actor.default-blocking-io-dispatcher` by default.
+const STREAM_BLOCKING_IO_DISPATCHER: &str = "pekko.stream.materializer.blocking-io-dispatcher";
 
 static BUILTIN_MAILBOX_KINDS: &[(&str, MailboxKind)] = &[
   ("unbounded", MailboxKind::Unbounded),
@@ -259,11 +266,10 @@ impl DispatchSettings {
   /// `Mailboxes.getMailboxType` does (`Dispatchers.scala:225-232`,
   /// `Mailboxes.scala:168-192,227-237,272-278`):
   ///
-  /// - `hasMailboxType` is true when either `name` or the default dispatcher
-  ///   sets `mailbox-type` (via `Dispatchers.config` fallback).
-  /// - When `hasMailboxType` is true, `lookup(name)` reads `Mailboxes.config(name)`,
-  ///   which falls back to `default-mailbox` (`defaultMailboxConfig`), not
-  ///   `defaultDispatcherConfig`.
+  /// - `hasMailboxType` is true when either `name` or the default dispatcher sets `mailbox-type`
+  ///   (via `Dispatchers.config` fallback).
+  /// - When `hasMailboxType` is true, `lookup(name)` reads `Mailboxes.config(name)`, which falls
+  ///   back to `default-mailbox` (`defaultMailboxConfig`), not `defaultDispatcherConfig`.
   pub(crate) fn dispatcher_mailbox_kind(&self, name: &str, capacity: CapacityLimit) -> Option<Cow<'_, MailboxKind>> {
     if let Some(kind) = self.dispatcher_mailbox_kinds.get(name) {
       return Some(Cow::Borrowed(kind));
@@ -471,7 +477,14 @@ impl DispatchSettings {
       if let Some(definition) = self.dispatchers.get(current) {
         return Ok(Some((current, Some(*definition))));
       }
-      let Some(target) = self.dispatcher_aliases.get(current) else {
+      let Some(target) = self.dispatcher_aliases.get(current).map(String::as_str).or_else(|| {
+        (current == STREAM_BLOCKING_IO_DISPATCHER
+          && !fallback_exists(current)
+          && (fallback_exists(DEFAULT_BLOCKING_IO_DISPATCHER_ID)
+            || self.dispatchers.contains_key(DEFAULT_BLOCKING_IO_DISPATCHER_ID)
+            || self.dispatcher_aliases.contains_key(DEFAULT_BLOCKING_IO_DISPATCHER_ID)))
+        .then_some(DEFAULT_BLOCKING_IO_DISPATCHER_ID)
+      }) else {
         if current == name {
           return Ok(None);
         }
@@ -483,11 +496,11 @@ impl DispatchSettings {
       if followed.len() >= MAX_ALIAS_DEPTH {
         return Err(DispatchResolutionError::AliasTooDeep { name: String::from(name) });
       }
-      if target == name || followed.contains(&target.as_str()) {
+      if target == name || followed.contains(&target) {
         return Err(DispatchResolutionError::AliasCycle { name: String::from(name) });
       }
-      followed.push(target.as_str());
-      current = target.as_str();
+      followed.push(target);
+      current = target;
     }
   }
 
@@ -538,18 +551,14 @@ impl DispatchSettings {
   /// `Props.dispatcher` / `Props.mailbox` normalization
   /// (`Props.scala:159-171`):
   ///
-  /// - An omitted or empty mailbox is `NoMailboxGiven`. An explicitly
-  ///   named mailbox sets the mailbox capacity from [`Self::resolve_mailbox`]
-  ///   (`Unlimited` when unset).
-  /// - With no mailbox named, a named dispatcher sets the mailbox
-  ///   capacity as `dispatcher -> default-mailbox -> Unlimited`. An
-  ///   omitted dispatcher is `NoDispatcherGiven`, so the mailbox
-  ///   capacity comes from `default-mailbox -> Unlimited` and never from
-  ///   the default dispatcher.
-  /// - The stash capacity reads the normalized dispatcher, so an omitted
-  ///   dispatcher reads `DEFAULT_DISPATCHER_ID`. An explicit custom
-  ///   mailbox falls back as `mailbox -> dispatcher -> default-mailbox ->
-  ///   Unlimited`; otherwise `dispatcher -> default-mailbox -> Unlimited`.
+  /// - An omitted or empty mailbox is `NoMailboxGiven`. An explicitly named mailbox sets the
+  ///   mailbox capacity from [`Self::resolve_mailbox`] (`Unlimited` when unset).
+  /// - With no mailbox named, a named dispatcher sets the mailbox capacity as `dispatcher ->
+  ///   default-mailbox -> Unlimited`. An omitted dispatcher is `NoDispatcherGiven`, so the mailbox
+  ///   capacity comes from `default-mailbox -> Unlimited` and never from the default dispatcher.
+  /// - The stash capacity reads the normalized dispatcher, so an omitted dispatcher reads
+  ///   `DEFAULT_DISPATCHER_ID`. An explicit custom mailbox falls back as `mailbox -> dispatcher ->
+  ///   default-mailbox -> Unlimited`; otherwise `dispatcher -> default-mailbox -> Unlimited`.
   ///
   /// An empty dispatcher name follows this port's contract, not the
   /// original's: a registered `""` definition or alias counts as a named
@@ -608,9 +617,9 @@ impl DispatchSettings {
     let stash_capacity = stash_of(own).or(stash_of(runs_on)).or(stash_of(default_mailbox));
     let is_bounded_capacity = explicit.is_some_and(|name| Self::bounded_capacity(name).is_some());
     Ok(MailboxLimits {
-      capacity: capacity.unwrap_or(CapacityLimit::Unlimited),
+      capacity:       capacity.unwrap_or(CapacityLimit::Unlimited),
       stash_capacity: stash_capacity.unwrap_or(CapacityLimit::Unlimited),
-      push_timeout: PushTimeout::resolve(push_timeout, timeout_of(default_mailbox), is_bounded_capacity),
+      push_timeout:   PushTimeout::resolve(push_timeout, timeout_of(default_mailbox), is_bounded_capacity),
     })
   }
 

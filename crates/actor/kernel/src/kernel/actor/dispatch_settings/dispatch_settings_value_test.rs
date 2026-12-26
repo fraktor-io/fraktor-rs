@@ -19,17 +19,17 @@
 //! Mirrors the capacity resolution Pekko's `Mailboxes` performs,
 //! including the alias chains of `ActorWithBoundedStashSpec`.
 
-use core::num::NonZeroUsize;
-
-use super::super::{
-  CapacityLimit, DispatchResolutionError, MailboxDefinition, MailboxKind, MailboxRequirement, MailboxSemantics,
-  PushTimeout,
-};
-use super::{DispatchSettings, DEFAULT_MAILBOX_ID};
-use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
-
 use alloc::{format, string::String};
-use core::time::Duration;
+use core::{num::NonZeroUsize, time::Duration};
+
+use super::{
+  super::{
+    CapacityLimit, DispatchResolutionError, MailboxDefinition, MailboxKind, MailboxRequirement, MailboxSemantics,
+    PushTimeout,
+  },
+  DispatchSettings, DEFAULT_MAILBOX_ID,
+};
+use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
 fn limited(bound: usize) -> CapacityLimit {
   CapacityLimit::Limited(NonZeroUsize::new(bound).expect("a positive bound"))
 }
@@ -434,8 +434,8 @@ fn bounded_default_mailbox_override_controls_mailbox_capacity_per_get_mailbox_ty
     .define_dispatcher("d_no_cap", MailboxDefinition::new(None, None))
     .define_mailbox(DEFAULT_MAILBOX_ID, MailboxDefinition::bounded(30, 40));
 
-  // Explicit default-mailbox uses default-mailbox's mailbox_capacity (does not inherit dispatcher's 10)
-  // while stash_capacity still prefers dispatcher (20 over 40).
+  // Explicit default-mailbox uses default-mailbox's mailbox_capacity (does not inherit dispatcher's
+  // 10) while stash_capacity still prefers dispatcher (20 over 40).
   assert_eq!(settings.resolve_capacities(Some("d"), Some(DEFAULT_MAILBOX_ID)), Ok((limited(30), limited(20))));
   // Omitted / empty mailbox uses dispatcher's mailbox_capacity (10).
   assert_eq!(settings.resolve_capacities(Some("d"), None), Ok((limited(10), limited(20))));
@@ -528,6 +528,31 @@ fn the_stream_materializer_mailbox_is_a_builtin_single_consumer_unbounded_mailbo
   let overridden_kind = overridden.mailbox_kind(id).expect("overridden stream materializer mailbox");
   assert!(matches!(overridden_kind, MailboxKind::Unbounded));
   assert!(overridden_kind.semantics().satisfies(&MailboxRequirement::MultipleConsumer));
+}
+
+// stream's `reference.conf:35` aliases `pekko.stream.materializer.blocking-io-dispatcher`
+// to `pekko.actor.default-blocking-io-dispatcher` unless overridden.
+#[test]
+fn the_stream_blocking_io_dispatcher_aliases_default_blocking_io_by_default() {
+  let settings = DispatchSettings::new();
+  let id = "pekko.stream.materializer.blocking-io-dispatcher";
+  let default_blocking = "pekko.actor.default-blocking-io-dispatcher";
+  assert_eq!(settings.resolve_dispatcher(id), Ok(None));
+  assert_eq!(
+    settings.resolve_dispatcher_with_fallback(id, |target| target == default_blocking),
+    Ok(Some((default_blocking, None)))
+  );
+
+  let mut aliased = DispatchSettings::new();
+  aliased.alias_dispatcher(id, "custom-io");
+  assert_eq!(
+    aliased.resolve_dispatcher_with_fallback(id, |target| target == "custom-io"),
+    Ok(Some(("custom-io", None)))
+  );
+
+  let mut defined = DispatchSettings::new();
+  defined.define_dispatcher(id, MailboxDefinition::bounded(4, 8));
+  assert_eq!(defined.resolve_dispatcher(id), Ok(Some(MailboxDefinition::bounded(4, 8))));
 }
 
 #[test]
