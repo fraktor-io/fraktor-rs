@@ -320,12 +320,6 @@
         {
           "engine": "lint",
           "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/actor/kernel/src/kernel/serialization/serialization_value.rs",
-          "message": "docs for function returning `Result` missing `# Errors` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_errors_doc",
           "file": "crates/actor/kernel/src/kernel/serialization/serializer.rs",
           "message": "docs for function returning `Result` missing `# Errors` section"
         },
