@@ -727,6 +727,10 @@ pub const fn fraktor_persistence_domain::journal_failure::JournalFailureBackoff:
 pub const fn fraktor_persistence_domain::journal_failure::JournalFailureBackoff::next_restart(self, restarts: u32) -> Option<PendingRestart>	persistence-failure-backoff
 pub const fn fraktor_persistence_domain::journal_failure::JournalFailureBackoff::with_max_restarts(mut self, max_restarts: NonZeroU32) -> Self	persistence-failure-backoff
 pub const fn fraktor_persistence_domain::journal_failure::JournalFailurePolicy::next_restart(self, restarts: u32, stop_requested: bool) -> Option<PendingRestart>	persistence-failure-backoff
+pub const fn fraktor_persistence_domain::slice::PersistenceIdHash::slice(self) -> usize	persistence-slice-domain
+pub const fn fraktor_persistence_domain::slice::PersistenceIdHash::with_unit(self, unit: u16) -> Self	persistence-slice-domain
+pub const fn fraktor_persistence_domain::slice::SliceRanges::bounds(self, index: usize) -> Option<(usize, usize)>	persistence-slice-domain
+pub const fn fraktor_persistence_domain::slice::SliceRanges::new(number_of_ranges: usize) -> Option<Self>	persistence-slice-domain
 pub const fn fraktor_persistence_kernel::OperationTimeout::limit(self) -> Option<Duration>	persistence-operation-timeouts
 pub const fn fraktor_persistence_kernel::OperationTimeouts::uniform(timeout: OperationTimeout) -> Self	persistence-operation-timeouts
 pub const fn fraktor_persistence_kernel::classic::AtLeastOnceDeliveryConfig::new() -> Self	data-value
@@ -2018,6 +2022,8 @@ pub const fraktor_persistence_domain::event_sourcing::SequenceNr::ZERO: Self	dat
 pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::LATEST: Self	persistence-snapshot-selection
 pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::NONE: Self	persistence-snapshot-selection
 pub const fraktor_persistence_domain::journal::ReplayFilterBounds::DEFAULT: Self	data-value
+pub const fraktor_persistence_domain::slice::NUMBER_OF_SLICES: usize	persistence-slice-domain
+pub const fraktor_persistence_domain::slice::PersistenceIdHash::EMPTY: Self	persistence-slice-domain
 pub const fraktor_persistence_kernel::extension::Persistence::NUMBER_OF_SLICES: usize	persistence-slice-and-runtime-config
 pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID: &'static str	persistence-plugins
 pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID: &'static str	persistence-plugins
@@ -5438,6 +5444,7 @@ pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_delete_wi
 pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_n_deletes_for_with(&self, persistence_id: &str, n: usize, cause: TestKitError)	persistence-actor-testkit
 pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_n_deletes_with(&self, n: usize, cause: TestKitError)	persistence-actor-testkit
 pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_n_ops(&self, n: usize)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_n_ops_cond_with(&self, cond: impl Fn(&str, &JournalOperation) -> bool + Send + Sync + 'static, n: usize, cause: TestKitError)	persistence-actor-testkit
 pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_n_ops_with(&self, n: usize, cause: TestKitError)	persistence-actor-testkit
 pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_n_persisted_for_with(&self, persistence_id: &str, n: usize, cause: TestKitError)	persistence-actor-testkit
 pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_n_persisted_with(&self, n: usize, cause: TestKitError)	persistence-actor-testkit
@@ -5455,6 +5462,7 @@ pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::persisted_in_storag
 pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::receive_persisted<T>(&mut self, persistence_id: &str, count: usize) -> Vec<T> where T: Clone + Send + Sync + 'static	persistence-actor-testkit
 pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::receive_persisted_with_timeout<T>(&mut self, persistence_id: &str, count: usize, max: Duration) -> Vec<T> where T: Clone + Send + Sync + 'static	persistence-actor-testkit
 pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::reject_next_n_ops(&self, n: usize)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::reject_next_n_ops_cond_with(&self, cond: impl Fn(&str, &JournalOperation) -> bool + Send + Sync + 'static, n: usize, cause: TestKitError)	persistence-actor-testkit
 pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::reject_next_n_ops_with(&self, n: usize, cause: TestKitError)	persistence-actor-testkit
 pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::reject_next_n_persisted_for_with(&self, persistence_id: &str, n: usize, cause: TestKitError)	persistence-actor-testkit
 pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::reject_next_n_persisted_with(&self, n: usize, cause: TestKitError)	persistence-actor-testkit
@@ -5480,6 +5488,7 @@ pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::fail_next_delete(&self
 pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::fail_next_delete_with(&self, cause: TestKitError)	persistence-actor-testkit
 pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::fail_next_n_deletes_with(&self, n: usize, cause: TestKitError)	persistence-actor-testkit
 pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::fail_next_n_ops(&self, n: usize)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::fail_next_n_ops_cond_with(&self, cond: impl Fn(&str, &SnapshotOperation) -> bool + Send + Sync + 'static, n: usize, cause: TestKitError)	persistence-actor-testkit
 pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::fail_next_n_ops_with(&self, n: usize, cause: TestKitError)	persistence-actor-testkit
 pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::fail_next_n_persisted_for_with(&self, persistence_id: &str, n: usize, cause: TestKitError)	persistence-actor-testkit
 pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::fail_next_n_persisted_with(&self, n: usize, cause: TestKitError)	persistence-actor-testkit
@@ -10087,6 +10096,7 @@ pub mod fraktor_persistence_domain::effector	namespace
 pub mod fraktor_persistence_domain::event_sourcing	namespace
 pub mod fraktor_persistence_domain::journal	persistence-journal-domain
 pub mod fraktor_persistence_domain::journal_failure	namespace
+pub mod fraktor_persistence_domain::slice	namespace
 pub mod fraktor_persistence_kernel::adapter	namespace
 pub mod fraktor_persistence_kernel::classic	namespace
 pub mod fraktor_persistence_kernel::delivery	namespace
@@ -10807,6 +10817,8 @@ pub struct fraktor_persistence_domain::journal::ReplaySession	persistence-journa
 pub struct fraktor_persistence_domain::journal::ResponseOrder	persistence-journal-domain
 pub struct fraktor_persistence_domain::journal_failure::JournalFailureBackoff	persistence-failure-backoff
 pub struct fraktor_persistence_domain::journal_failure::PendingRestart	data-value
+pub struct fraktor_persistence_domain::slice::PersistenceIdHash	persistence-slice-domain
+pub struct fraktor_persistence_domain::slice::SliceRanges	persistence-slice-domain
 pub struct fraktor_persistence_kernel::OperationTimeouts	persistence-operation-timeouts
 pub struct fraktor_persistence_kernel::adapter::EventAdapter	persistence-event-adapters
 pub struct fraktor_persistence_kernel::adapter::EventAdapterSettings	persistence-event-adapters

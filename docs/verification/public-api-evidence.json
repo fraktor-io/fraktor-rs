@@ -6463,6 +6463,9 @@
     "scope": "Verify deterministic Persistence sliceForPersistenceId/sliceRanges (1024 slices), PersistenceSettings, RuntimePluginConfig first-lookup semantics, and context-aware plugin actor props."
   },
   "persistence-actor-testkit": {
+    "mbt": [
+      "persistence-processing-policy"
+    ],
     "pbt": [
       "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#expect_next_persisted_type_and_receive_persisted_in_order",
       "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#reject_next_persisted_stacks_and_keeps_actor_alive",
@@ -6472,8 +6475,28 @@
       "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#clear_operations_and_multiple_journals_are_isolated",
       "crates/persistence/testkit/tests/snapshot_test_kit_spec.rs#snapshot_expect_next_type_and_nothing_persisted",
       "crates/persistence/testkit/tests/snapshot_test_kit_spec.rs#snapshot_fail_next_persisted_stacks_and_notifies_actor",
-      "crates/persistence/testkit/tests/snapshot_test_kit_spec.rs#snapshot_persist_for_recovery_fail_read_and_custom_policy"
+      "crates/persistence/testkit/tests/snapshot_test_kit_spec.rs#snapshot_persist_for_recovery_fail_read_and_custom_policy",
+      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#a_policy_for_no_operation_hides_the_earlier_policy",
+      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#a_deletion_does_not_move_the_position_of_the_next_expected_event"
     ],
-    "scope": "Verify actor-backed PersistenceTestKit and SnapshotTestKit plugins, expectation cursors, recovery preloading, clear modes, and stackable rejection/failure processing policies."
+    "quint": [
+      "crates/persistence/testkit/specs/interface/persistence_processing_policy_contract.qnt#countsHold",
+      "crates/persistence/testkit/specs/interface/persistence_processing_policy_contract.qnt#previousIsBack",
+      "crates/persistence/testkit/specs/interface/persistence_processing_policy_contract.qnt#usedUpIsNotActive"
+    ],
+    "scope": "Verify actor-backed PersistenceTestKit and SnapshotTestKit plugins, expectation cursors, recovery preloading, clear modes, and stackable rejection/failure processing policies. The replay runs the counted policies, their restoration, and policies set by another thread during a write on the journal and on the snapshot store."
+  },
+  "persistence-slice-domain": {
+    "lean": [
+      "tools/lean/product/PersistenceDomain/Proofs.lean#persistence_id_hash_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#persistence_id_slice_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#slice_ranges_new_spec",
+      "tools/lean/product/PersistenceDomain/Proofs.lean#slice_ranges_bounds_spec"
+    ],
+    "pbt": [
+      "crates/persistence/domain/src/slice_test.rs#the_slices_of_pekko",
+      "crates/persistence/domain/src/slice_test.rs#only_divisors_split_the_slices"
+    ],
+    "scope": "The slice of a persistence id for every hash, and the slices of every accepted number of ranges."
   }
 }

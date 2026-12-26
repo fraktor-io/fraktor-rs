@@ -1,0 +1,16 @@
+{
+  "spec": "crates/persistence/testkit/specs/interface/persistence_processing_policy_contract.qnt",
+  "source": "crates/persistence/adaptor-std/tests/quint_replays/processing_policy_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-testkit",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "persistence-processing-policy-mutants"
+  ],
+  "package": "fraktor-persistence-adaptor-std",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence std driver MBT",
+  "test": "processing_policy_mbt_test::testkit_storages_ask_their_policies_like_the_contract"
+}
