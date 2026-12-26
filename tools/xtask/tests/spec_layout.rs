@@ -125,6 +125,30 @@ fn conforming_specs_pass_layout_check_cleanly() {
   assert!(stderr.is_empty(), "expected no warnings or errors, got:\n{stderr}");
 }
 
+/// `_rules.qnt` is a name for a `boundary` spec, and for no other kind (#3000).
+#[test]
+fn a_file_of_rules_lies_well_under_boundary_alone() {
+  let root = fresh_workspace();
+  let model = CONFORMING_IMPL.replace("../boundary/mailbox_boundary", "../boundary/mailbox_rules");
+  write(&root, "crates/actor/kernel/specs/boundary/mailbox_rules.qnt", CONFORMING_BOUNDARY);
+  write(&root, "crates/actor/kernel/specs/impl/scheduler_impl.qnt", &model);
+  write(
+    &root,
+    "quint-verify/scheduler_impl.json",
+    r#"{"spec": "crates/actor/kernel/specs/impl/scheduler_impl.qnt", "main": "scheduler_impl", "invariant": "invariant"}"#,
+  );
+  let good = run_spec_kind(&root, &["--check-layout"], false);
+  let api = "crates/actor/kernel/specs/interface/actor_system_rules.qnt";
+  write(&root, api, CONFORMING_INTERFACE);
+  let bad = run_spec_kind(&root, &["--check-layout"], false);
+  fs::remove_dir_all(&root).unwrap();
+  let stderr = String::from_utf8_lossy(&good.stderr);
+  assert_eq!(good.status.code(), Some(0), "stderr:\n{stderr}");
+  let stderr = String::from_utf8_lossy(&bad.stderr);
+  assert_eq!(bad.status.code(), Some(1), "stderr:\n{stderr}");
+  assert!(stderr.contains(&format!("[SPEC_LAYOUT_FILENAME] {api}:")), "stderr:\n{stderr}");
+}
+
 #[test]
 fn rejects_wrong_subdir_filename_and_owning_crate() {
   let root = fresh_workspace();

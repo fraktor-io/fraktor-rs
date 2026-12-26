@@ -214,6 +214,48 @@ fn a_model_that_is_not_tied_says_which_piece_is_missing() {
   }
 }
 
+/// A `0.2.x` spec keeps the state of its contract in a field of its one state record (#3000).
+#[test]
+fn a_model_with_one_state_record_keeps_its_contract_in_a_field() {
+  let record = r#"// spec-kind: impl
+// spec-version: 0.2.0
+module door {
+  import door_rules as contract from "./door_rules"
+
+  type State = { isOpen: bool, seen: contract::Contract }
+
+  var state: State
+
+  action init = state' = { isOpen: false, seen: contract::fresh }
+  action step = state' = { isOpen: true, seen: contract::open(state.seen) }
+
+  val openedOnce = state.seen.opened <= 1
+  val invariant = and { contract::contractHolds(state.seen, not(state.isOpen)), openedOnce }
+}
+"#;
+  assert_eq!(tie(record, RULES_TEXT, "door", "invariant"), Vec::<String>::new());
+
+  let no_field = "its registered main module has no `var state: State` with one field of `contract::Contract`";
+  let no_term = "its registered invariant does not join `contract::contractHolds(state.seen)`";
+  let forms = [
+    ("a field of another type", "seen: contract::Contract }", "seen: int }", no_field),
+    ("two contracts", "seen: contract::Contract }", "seen: contract::Contract, old: contract::Contract }", no_field),
+    ("another variable", "var state: State", "var other: State", no_field),
+    ("another field", "Holds(state.seen", "Holds(state.isOpen", no_term),
+    ("joined with or", ", not(state.isOpen)), openedOnce", ", not(state.isOpen)) or openedOnce", no_term),
+    (
+      "a model from before 0.2",
+      "// spec-version: 0.2.0",
+      "// spec-version: 0.1.0",
+      "has no single module with a `var <seen>: contract::Contract` beside its own state",
+    ),
+  ];
+  for (name, old, new, detail) in forms {
+    let above = format!("[NO_CONTRACT_ABOVE] {MODEL}: {detail}");
+    assert_eq!(tie(&replaced(record, old, new), RULES_TEXT, "door", "invariant").first(), Some(&above), "{name}");
+  }
+}
+
 #[test]
 fn a_contract_that_promises_nothing_ties_no_model() {
   let holds = "c.closed <= c.opened and (quiet implies c.opened == c.closed)";
