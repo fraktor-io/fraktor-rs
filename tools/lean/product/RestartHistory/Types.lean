@@ -168,6 +168,23 @@ inductive actor.selection_anchor.SelectionAnchor where
 | LookupRoot : actor.selection_anchor.SelectionAnchor
 | DeadLetters : actor.selection_anchor.SelectionAnchor
 
+/-- [fraktor_actor_kernel_domain::actor::setting_shadowing::SettingShadowing]
+    Source: 'crates/actor/kernel-domain/src/actor/setting_shadowing.rs', lines 32:0-39:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor.setting_shadowing.SettingShadowing where
+| Visible : actor.setting_shadowing.SettingShadowing
+| Merged : actor.setting_shadowing.SettingShadowing
+| Hidden : actor.setting_shadowing.SettingShadowing
+
+/-- [fraktor_actor_kernel_domain::actor::setting_shape::SettingShape]
+    Source: 'crates/actor/kernel-domain/src/actor/setting_shape.rs', lines 22:0-27:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor.setting_shape.SettingShape where
+| Value : actor.setting_shape.SettingShape
+| Object : actor.setting_shape.SettingShape
+
 /-- [fraktor_actor_kernel_domain::actor::shutdown_hook_policy::ShutdownHookPolicy]
     Source: 'crates/actor/kernel-domain/src/actor/shutdown_hook_policy.rs', lines 30:0-30:30
     Visibility: public -/

@@ -24,7 +24,7 @@ use alloc::{
 };
 use core::str::Chars;
 
-use fraktor_actor_kernel_domain::actor::DeploySetting;
+use fraktor_actor_kernel_domain::actor::{DeploySetting, SettingShadowing, SettingShape};
 
 use super::deployment_value::DeploymentValue;
 
@@ -45,6 +45,13 @@ enum Node {
 }
 
 impl Node {
+  const fn shape(&self) -> SettingShape {
+    match self {
+      | Self::Value(..) => SettingShape::Value,
+      | Self::Object(_) => SettingShape::Object,
+    }
+  }
+
   fn with_fallback(self, fallback: Self) -> Self {
     match (self, fallback) {
       | (Self::Object(preferred), Self::Object(fallback)) => Self::Object(preferred.with_fallback(fallback)),
@@ -122,11 +129,11 @@ impl SettingTree {
     let Some((key, rest)) = path.split_first() else {
       return false;
     };
-    match self.nodes.get(*key) {
-      | None => false,
-      | Some(Node::Value(..)) => true,
-      | Some(Node::Object(_)) if rest.is_empty() => !is_object,
-      | Some(Node::Object(object)) => object.hides(rest, is_object),
+    let node = self.nodes.get(*key);
+    match SettingShadowing::decide(node.map(Node::shape), SettingShape::on_path(rest.is_empty(), is_object)) {
+      | SettingShadowing::Visible => false,
+      | SettingShadowing::Hidden => true,
+      | SettingShadowing::Merged => matches!(node, Some(Node::Object(object)) if object.hides(rest, is_object)),
     }
   }
 
@@ -135,17 +142,19 @@ impl SettingTree {
     let Some((key, rest)) = path.split_first() else {
       return;
     };
-    let is_hidden = match self.nodes.get_mut(*key) {
-      | None => false,
-      | Some(Node::Value(..)) => true,
-      | Some(Node::Object(_)) if rest.is_empty() => !is_object,
-      | Some(Node::Object(object)) => {
-        object.yield_to(rest, is_object);
-        false
-      },
+    let Some(node) = self.nodes.get_mut(*key) else {
+      return;
     };
-    if is_hidden {
-      self.nodes.remove(*key);
+    match SettingShadowing::decide(Some(SettingShape::on_path(rest.is_empty(), is_object)), node.shape()) {
+      | SettingShadowing::Visible => {},
+      | SettingShadowing::Hidden => {
+        self.nodes.remove(*key);
+      },
+      | SettingShadowing::Merged => {
+        if let Node::Object(object) = node {
+          object.yield_to(rest, is_object);
+        }
+      },
     }
   }
 

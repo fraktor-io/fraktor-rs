@@ -1,4 +1,5 @@
 import DeploySetting.Proofs
+import DeploySetting.ShadowingProofs
 
 #print axioms DeploySetting.Proofs.with_fallback_refines
 #print axioms DeploySetting.Proofs.given_setting_wins
@@ -12,3 +13,12 @@ import DeploySetting.Proofs
 #print axioms DeploySetting.Proofs.refutes_mutant_empty_name_overrides
 #print axioms DeploySetting.Proofs.with_fallback_nested_refines
 #print axioms DeploySetting.Proofs.refutes_mutant_whole_object
+#print axioms DeploySetting.ShadowingProofs.on_path_refines
+#print axioms DeploySetting.ShadowingProofs.visible_iff_not_held
+#print axioms DeploySetting.ShadowingProofs.merged_iff_both_objects
+#print axioms DeploySetting.ShadowingProofs.hidden_iff_held_and_not_both_objects
+#print axioms DeploySetting.ShadowingProofs.hides_cons
+#print axioms DeploySetting.ShadowingProofs.not_hides_nil
+#print axioms DeploySetting.ShadowingProofs.walk_hides_iff
+#print axioms DeploySetting.ShadowingProofs.merged_symm
+#print axioms DeploySetting.ShadowingProofs.refutes_mutant_same_path_only

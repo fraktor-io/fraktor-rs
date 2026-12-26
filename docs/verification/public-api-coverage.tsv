@@ -266,6 +266,8 @@ pub const fn fraktor_actor_kernel_domain::actor::DeploySetting::given_or<'a>(&'a
 pub const fn fraktor_actor_kernel_domain::actor::SelectionAnchor::for_address_match(is_local_address: bool) -> Self	selection-anchor
 pub const fn fraktor_actor_kernel_domain::actor::SelectionAnchor::for_relative(has_elements: bool, head_is_empty: bool) -> Self	selection-anchor
 pub const fn fraktor_actor_kernel_domain::actor::SelectionAnchor::for_unparseable() -> Self	selection-anchor
+pub const fn fraktor_actor_kernel_domain::actor::SettingShadowing::decide(preferred: Option<SettingShape>, fallback: SettingShape) -> Self	deploy-setting-shadowing
+pub const fn fraktor_actor_kernel_domain::actor::SettingShape::on_path(is_last_key: bool, is_object: bool) -> Self	deploy-setting-shadowing
 pub const fn fraktor_actor_kernel_domain::actor::ShutdownHookPolicy::should_admit_user_hook(shutdown_started: bool, has_shutdown_hooks: bool) -> bool	coordinated-shutdown-hook-policy
 pub const fn fraktor_actor_kernel_domain::actor::ShutdownHookPolicy::should_cleanup_system_hook(running_jvm_hook: bool, has_system_hook: bool) -> bool	coordinated-shutdown-hook-policy
 pub const fn fraktor_actor_kernel_domain::actor::ShutdownHookPolicy::should_register_system_hook(jvm_shutdown_hooks: bool, run_by_shutdown_hook: bool) -> bool	coordinated-shutdown-hook-policy
@@ -2260,6 +2262,8 @@ pub enum fraktor_actor_kernel::kernel::text::version::VersionParseError	gap-coll
 pub enum fraktor_actor_kernel::kernel::timing::pretty_duration::PrettyDurationInput	gap-actor-time
 pub enum fraktor_actor_kernel_domain::actor::DeploySetting<T>	deploy-setting
 pub enum fraktor_actor_kernel_domain::actor::SelectionAnchor	selection-anchor
+pub enum fraktor_actor_kernel_domain::actor::SettingShadowing	deploy-setting-shadowing
+pub enum fraktor_actor_kernel_domain::actor::SettingShape	deploy-setting-shadowing
 pub enum fraktor_actor_kernel_domain::actor::SystemTerminateDecision	coordinated-shutdown-process-exit
 pub enum fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerAction	bubble-walker
 pub enum fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerState	bubble-walker
@@ -8185,6 +8189,11 @@ pub fraktor_actor_kernel_domain::actor::DeploySetting::NotGiven	data-value
 pub fraktor_actor_kernel_domain::actor::SelectionAnchor::DeadLetters	selection-anchor
 pub fraktor_actor_kernel_domain::actor::SelectionAnchor::LookupRoot	selection-anchor
 pub fraktor_actor_kernel_domain::actor::SelectionAnchor::RootGuardian	selection-anchor
+pub fraktor_actor_kernel_domain::actor::SettingShadowing::Hidden	deploy-setting-shadowing
+pub fraktor_actor_kernel_domain::actor::SettingShadowing::Merged	deploy-setting-shadowing
+pub fraktor_actor_kernel_domain::actor::SettingShadowing::Visible	deploy-setting-shadowing
+pub fraktor_actor_kernel_domain::actor::SettingShape::Object	deploy-setting-shadowing
+pub fraktor_actor_kernel_domain::actor::SettingShape::Value	deploy-setting-shadowing
 pub fraktor_actor_kernel_domain::actor::SystemTerminateDecision::DoNothing	coordinated-shutdown-process-exit
 pub fraktor_actor_kernel_domain::actor::SystemTerminateDecision::ExitImmediately	coordinated-shutdown-process-exit
 pub fraktor_actor_kernel_domain::actor::SystemTerminateDecision::TerminateAndExit	coordinated-shutdown-process-exit
