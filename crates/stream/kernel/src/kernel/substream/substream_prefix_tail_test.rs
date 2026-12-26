@@ -17,23 +17,6 @@
 //! Step-by-step Quint trace replay and negative-control tests for [`PrefixAndTailStage`] and
 //! [`FlatMapPrefixStage`] through the real [`GraphInterpreter`].
 extern crate fraktor_actor;
-use super::{
-  prefix_and_tail::{FlatMapPrefixStage, PrefixAndTailStage},
-  sink::SubSink,
-  source::{SubSource, SubSourcePhase},
-};
-use crate::{
-  async_time::{ManualClock, SharedClock, StageTimerRegistry, TimerKey},
-  kernel::{
-    attributes::{Attributes, CancellationStrategyAttribute},
-    error::{AbruptStageTerminationError, NeverMaterializedError, NoMoreElementsNeededError, StreamError},
-    interpreter::{Connection, GraphInterpreter},
-    operators::{basic_sources_sinks::SinkValue, FlowStage, SinkStage, SourceStage},
-    shape::{InletId, OutletId},
-    stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
-  },
-};
-use serde::Deserialize;
 use std::{
   boxed::Box,
   collections::BTreeMap,
@@ -43,6 +26,37 @@ use std::{
   time::Duration,
   vec,
   vec::Vec,
+};
+
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    actor_system::ActorSystem,
+    logging::{LogEvent, Warning},
+    supervision::ActorError,
+    Actor, ActorContext, Props,
+  },
+  event::EventClass,
+  message::Message,
+};
+use serde::Deserialize;
+
+use super::{
+  prefix_and_tail::{FlatMapPrefixStage, PrefixAndTailStage},
+  sink::SubSink,
+  source::{SubSource, SubSourcePhase},
+};
+use crate::{
+  async_time::{ManualClock, SharedClock, StageTimerRegistry, TimerKey},
+  kernel::{
+    attributes::{Attributes, CancellationStrategyAttribute, SubscriptionTimeoutAttribute, SubscriptionTimeoutMode},
+    error::{AbruptStageTerminationError, NeverMaterializedError, NoMoreElementsNeededError, StreamError},
+    interpreter::{Connection, GraphInterpreter},
+    operators::{basic_sources_sinks::SinkValue, FlowStage, SinkStage, SourceStage},
+    shape::{InletId, OutletId},
+    stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+    stage_actor::StreamSupervisor,
+  },
 };
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
@@ -490,4 +504,107 @@ fn early_downstream_cancel_follows_the_inherited_cancellation_strategy() {
   assert_eq!(upstream_cause(&mut Harness::flat_map_prefix(PREFIX_N, false, Ok(()))), None);
   let mut failing = Harness::flat_map_prefix_with(PREFIX_N, false, Ok(()), fail_stage);
   assert_eq!(upstream_cause(&mut failing), Some(true));
+}
+
+struct WarningCollector(Arc<Mutex<Vec<String>>>);
+
+impl Actor for WarningCollector {
+  fn receive(&mut self, _ctx: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(warning) = message.downcast_ref::<Warning>() {
+      if let Some(text) = warning.message() {
+        self.0.lock().expect("warnings").push(String::from(text));
+      }
+    }
+    Ok(())
+  }
+}
+
+fn supervised_prefix_and_tail(
+  name: &str,
+  n: usize,
+  mode: SubscriptionTimeoutMode,
+  timeout_ms: u64,
+) -> (ActorSystem, Arc<Mutex<Vec<String>>>, Harness) {
+  let mut system = ActorSystem::new(name, Arc::new(ChannelBoundary::new()));
+  let warnings: Arc<Mutex<Vec<String>>> = Arc::default();
+  let sink = warnings.clone();
+  let listener = system.actor_of(Props::new(move || WarningCollector(sink.clone())));
+  assert!(system.event_stream().subscribe(Some(listener), EventClass::of::<Warning>()));
+  let supervisor = StreamSupervisor::start(&system).expect("supervisor");
+  system.run_until_idle();
+
+  let clock = Arc::new(ManualClock::new(Duration::ZERO));
+  let registry = StageTimerRegistry::new(SharedClock::new(clock.clone()));
+  let attrs = Attributes::defaults().and_attribute(SubscriptionTimeoutAttribute::new(mode, timeout_ms));
+  let stage = PrefixAndTailStage::<u8>::new(n).build_stage_logic(1, 0, 1, &registry, &attrs).expect("stage");
+  let down = Shared::default();
+  let up = Shared::default();
+  let mut upstream = StageLogic::new(vec![], vec![0]);
+  upstream.set_out_handler(0, Box::new(Probe(up.clone())));
+  let connections = vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))];
+  let mut graph =
+    GraphInterpreter::new(vec![upstream, stage, sink_probe(&down, 1, true)], connections).with_supervisor(supervisor);
+  graph.init();
+  graph.execute(100);
+  let harness =
+    Harness { graph, kind: Kind::PrefixAndTail { registry, clock, down }, up, offered: 0, tail: None, aborted: false };
+  (system, warnings, harness)
+}
+
+#[test]
+fn prefix_and_tail_warn_mode_logs_warning_and_leaves_tail_open() {
+  let (mut system, warnings, mut harness) =
+    supervised_prefix_and_tail("PrefixAndTailWarn", PREFIX_N, SubscriptionTimeoutMode::Warn, 300);
+
+  harness.drive("pushPrefixElement");
+  harness.drive("pushPrefixElement");
+  harness.drive("tailSubscriptionTimeoutCancel");
+  system.run_until_idle();
+
+  let logged = warnings.lock().expect("warnings").clone();
+  assert_eq!(
+    logged,
+    vec![String::from("Substream subscription timeout triggered after 300 milliseconds in prefixAndTail(2).")]
+  );
+  assert!(!harness.graph.stage(1).is_finalized(), "Warn mode must leave the stage open");
+
+  // Tail remains open and can still be materialized and receive subsequent elements.
+  harness.drive("tailSubscribeAndPull");
+  harness.drive("reentrantCallbackAfterMaterialize");
+  assert_eq!(harness.tail.as_ref().unwrap().log.lock().unwrap().pushed, vec![3]);
+}
+
+#[test]
+fn prefix_and_tail_noop_and_cancel_modes_emit_no_warning_log() {
+  let (mut system_noop, warnings_noop, mut noop) =
+    supervised_prefix_and_tail("PrefixAndTailNoop", PREFIX_N, SubscriptionTimeoutMode::Noop, 300);
+  noop.drive("pushPrefixElement");
+  noop.drive("pushPrefixElement");
+  noop.drive("tailSubscriptionTimeoutCancel");
+  system_noop.run_until_idle();
+  assert!(warnings_noop.lock().expect("warnings").is_empty());
+  assert!(!noop.graph.stage(1).is_finalized());
+
+  let (mut system_cancel, warnings_cancel, mut cancel) =
+    supervised_prefix_and_tail("PrefixAndTailCancel", PREFIX_N, SubscriptionTimeoutMode::Cancel, 300);
+  cancel.drive("pushPrefixElement");
+  cancel.drive("pushPrefixElement");
+  cancel.drive("tailSubscriptionTimeoutCancel");
+  system_cancel.run_until_idle();
+  assert!(warnings_cancel.lock().expect("warnings").is_empty());
+  assert!(cancel.graph.stage(1).is_finalized());
+}
+
+#[test]
+fn prefix_and_tail_warn_mode_emits_no_warning_when_tail_subscribes_before_timeout() {
+  let (mut system, warnings, mut harness) =
+    supervised_prefix_and_tail("PrefixAndTailWarnSubscribed", PREFIX_N, SubscriptionTimeoutMode::Warn, 300);
+
+  harness.drive("pushPrefixElement");
+  harness.drive("pushPrefixElement");
+  harness.drive("tailSubscribeAndPull");
+  harness.drive("tailSubscriptionTimeoutCancel");
+  system.run_until_idle();
+
+  assert!(warnings.lock().expect("warnings").is_empty());
 }
