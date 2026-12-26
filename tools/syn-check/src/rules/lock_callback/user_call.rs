@@ -1,6 +1,6 @@
 use syn::{BinOp, Expr, ExprBinary, ExprCall, ExprMethodCall, Member};
 
-use super::fn_context::FnContext;
+use super::fn_context::{FnContext, OWNED_RUNNABLE};
 
 /// The methods that clone the element type.
 use core::iter;
@@ -87,6 +87,50 @@ pub(super) fn passed_param(argument: &Expr, cx: &FnContext<'_>) -> Option<String
   };
   let name = path.path.get_ident()?.to_string();
   cx.is_closure_param(&name).then_some(name)
+}
+
+/// The operand of `task.run()`.
+pub(super) fn run_receiver(call: &ExprMethodCall) -> Option<&Expr> {
+  (call.method == "run" && call.args.is_empty()).then_some(&*call.receiver)
+}
+
+/// The operand of `Runnable::run(task)`, whose path names the type.
+pub(super) fn runnable_run_operand(call: &ExprCall) -> Option<&Expr> {
+  let Expr::Path(path) = strip_parens(&call.func) else {
+    return None;
+  };
+  let mut last = path.path.segments.iter().rev();
+  let names_run = last.next().is_some_and(|segment| segment.ident == "run")
+    && last.next().is_some_and(|segment| segment.ident == "Runnable");
+  if names_run { call.args.first() } else { None }
+}
+
+/// The operand of `drop(task)`, with or without a `mem::` path.
+pub(super) fn drop_operand(call: &ExprCall) -> Option<&Expr> {
+  let Expr::Path(path) = strip_parens(&call.func) else {
+    return None;
+  };
+  if path.path.segments.last()?.ident == "drop" { call.args.first() } else { None }
+}
+
+/// The name of the parameter that `operand` is.
+pub(super) fn param_name(operand: &Expr, cx: &FnContext<'_>) -> Option<String> {
+  let Expr::Path(path) = strip_parens(operand) else {
+    return None;
+  };
+  let name = path.path.get_ident()?.to_string();
+  cx.fn_params().iter().any(|(param, _)| param == &name).then_some(name)
+}
+
+/// Whether `operand` is a parameter or a field whose declared type owns a
+/// `Runnable`. A local binding is neither: no value is followed (#1982).
+pub(super) fn is_declared_runnable(operand: &Expr, cx: &FnContext<'_>) -> bool {
+  match strip_parens(operand) {
+    | field @ Expr::Field(_) => field_uses_on_the_way(field)
+      .first()
+      .is_some_and(|field| cx.field_holds_bound(field, OWNED_RUNNABLE) == Some(true)),
+    | other => param_name(other, cx).is_some_and(|name| cx.param_has_bound(&name, OWNED_RUNNABLE)),
+  }
 }
 
 /// A field read on the way to a place. `on_self` when it is read right on

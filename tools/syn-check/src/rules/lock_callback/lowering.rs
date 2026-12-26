@@ -83,13 +83,7 @@ pub(super) fn section_drop_judge(
   let hidden: BTreeSet<String> = cx.generics().keys().cloned().collect();
   let mut ref_cache = RefAliasCache::default();
   let is_reference = is_reference_type(param_ty, scope, &hidden, cx, &mut ref_cache);
-  let ty: Vec<TyNode> = parts(param_ty, scope, &[], &hidden, cx, &mut aliases, &mut names)
-    .into_iter()
-    .filter_map(|part| match part {
-      | Part::Node(node) => Some(node),
-      | Part::Param(_) => None,
-    })
-    .collect();
+  let ty = nodes(param_ty, scope, &hidden, cx, &mut aliases, &mut names);
   let check = SectionCheck {
     param_name: names.id(param_name),
     is_reference,
@@ -355,19 +349,34 @@ fn place(expr: &Expr, self_struct: Option<Name>, names: &mut Names) -> Place {
 }
 
 /// The subterms of a declared type that can make it hold foreign code: every
-/// trait object, every trait bound, every `Runnable`, and every path of one
-/// segment outside a trait object (`F` in `Vec<F>`). A same-file alias brings
-/// the subterms of the type it stands for, with each of its type parameters
-/// replaced by the subterms of the argument in its place (`Slot<F>` with `type
-/// Slot<T> = Option<T>` brings `F`, not `T`). A type parameter of the struct
-/// that declares the field hides an alias of the same name.
+/// trait object, every trait bound, and every path of one segment outside a
+/// trait object (`F` in `Vec<F>`). A same-file alias brings the subterms of the
+/// type it stands for, with each of its type parameters replaced by the
+/// subterms of the argument in its place (`Slot<F>` with
+/// `type Slot<T> = Option<T>` brings `F`, not `T`). A type parameter of the
+/// struct that declares the field hides an alias of the same name.
 fn type_nodes(ty: &Type, owner: &str, cx: &FnContext<'_>, aliases: &mut AliasParts, names: &mut Names) -> Vec<TyNode> {
   let hidden: BTreeSet<String> = cx.struct_params(owner).into_iter().collect();
   let scope = cx.struct_scope(owner);
-  parts(ty, scope, &[], &hidden, cx, aliases, names)
+  nodes(ty, scope, &hidden, cx, aliases, names)
+}
+
+/// The subterms of `ty`, written in `scope` where `hidden` names type
+/// parameters. A `Runnable` is an `FnOnce()` whose type is erased, so one that
+/// the type owns counts as a closure (#2617). One behind a reference does not.
+fn nodes(
+  ty: &Type,
+  scope: &ResolveScope,
+  hidden: &BTreeSet<String>,
+  cx: &FnContext<'_>,
+  aliases: &mut AliasParts,
+  names: &mut Names,
+) -> Vec<TyNode> {
+  parts(ty, scope, &[], hidden, cx, aliases, names)
     .into_iter()
     .filter_map(|part| match part {
       | Part::Node(node) => Some(node),
+      | Part::Runnable => cx.owns_runnable(ty, scope, hidden).then_some(TyNode::Bound(Trait::FnOnce)),
       | Part::Param(_) => None,
     })
     .collect()
@@ -377,6 +386,8 @@ fn type_nodes(ty: &Type, owner: &str, cx: &FnContext<'_>, aliases: &mut AliasPar
 #[derive(Clone, Copy)]
 enum Part {
   Node(TyNode),
+  /// A `Runnable`, owned or behind a reference.
+  Runnable,
   /// The `index`-th type parameter of the alias being expanded.
   Param(usize),
 }
@@ -402,6 +413,7 @@ fn push_unique(parts: &mut Vec<Part>, part: Part) {
 fn same_part(a: Part, b: Part) -> bool {
   match (a, b) {
     | (Part::Param(a), Part::Param(b)) => a == b,
+    | (Part::Runnable, Part::Runnable) => true,
     | (Part::Node(TyNode::TraitObject), Part::Node(TyNode::TraitObject))
     | (Part::Node(TyNode::Other), Part::Node(TyNode::Other)) => true,
     | (Part::Node(TyNode::Ident(a)), Part::Node(TyNode::Ident(b))) => a == b,
@@ -563,10 +575,8 @@ fn parts(
           }
           return;
         }
-        // A `Runnable` is an `FnOnce()` whose type is erased, so its `Drop` is
-        // as foreign as that of a closure.
         if !is_hidden && names_runnable(&path.path) {
-          self.push(Part::Node(TyNode::Bound(Trait::FnOnce)));
+          self.push(Part::Runnable);
         }
         if self.in_trait_object == 0
           && let Some(ident) = path.path.get_ident()

@@ -95,17 +95,11 @@ impl<'a> FnContext<'a> {
     self.param_traits.get(name).is_some_and(|traits| traits.contains(trait_name))
   }
 
-  /// Whether `name` is a parameter that owns a `Runnable`, by itself or in a
-  /// container.
-  pub(super) fn param_owns_runnable(&self, name: &str) -> bool {
-    self.fn_params.iter().any(|(param, ty)| param == name && self.type_owns_runnable(ty))
-  }
-
-  /// Whether a value of type `ty`, written in the function, owns a `Runnable`,
-  /// by itself or in a container.
-  pub(super) fn type_owns_runnable(&self, ty: &Type) -> bool {
-    !matches!(ty, Type::Reference(_))
-      && carried_traits(ty, &self.scope, &self.by_param, self.facts, 0).contains(RUNNABLE)
+  /// Whether `ty`, written in `scope` where `hidden` names type parameters, owns
+  /// a `Runnable`: by itself or in a container, but not behind a reference.
+  pub(super) fn owns_runnable(&self, ty: &Type, scope: &ResolveScope, hidden: &BTreeSet<String>) -> bool {
+    let by_param = hidden.iter().map(|param| (param.clone(), BTreeSet::new())).collect();
+    carried_traits(ty, scope, &by_param, self.facts, 0).contains(OWNED_RUNNABLE)
   }
 
   /// Whether the return type holds a generic bounded by `trait_name` by value.
@@ -305,14 +299,15 @@ fn unwrap_wrapper_struct_name(ty: &Type, scope: &ResolveScope, facts: &FileFacts
   }
 }
 
-/// The port's one-shot task (`fraktor_actor_port::Runnable`), a closure whose
-/// type is erased (#2617). [`carried_traits`] lists it beside the trait bounds.
-pub(super) const RUNNABLE: &str = "Runnable";
+/// What [`carried_traits`] lists for a type that owns a `Runnable`
+/// (`fraktor_actor_port::Runnable`), a closure whose type is erased (#2617). The
+/// `=` keeps it apart from a bound on a trait of the same name.
+pub(super) const OWNED_RUNNABLE: &str = "=Runnable";
 
-/// Whether `path` names [`RUNNABLE`]. The file seldom declares it, so its name
-/// decides, as for the containers and the guards.
+/// Whether `path` names a `Runnable`. The file seldom declares it, so the last
+/// segment decides.
 pub(super) fn names_runnable(path: &Path) -> bool {
-  path.segments.last().is_some_and(|segment| segment.ident == RUNNABLE)
+  path.segments.last().is_some_and(|segment| segment.ident == "Runnable")
 }
 
 /// The containers whose `clone` and comparisons run those of their elements.
@@ -342,6 +337,8 @@ const BY_VALUE_CONTAINERS: [&str; 16] = [
 /// or in a [`BY_VALUE_CONTAINERS`] type. A same-file alias stands for its type,
 /// each of its type parameters carrying what the argument in its place carries
 /// (`Items<M>` with `type Items<T> = VecDeque<T>` carries the bounds of `M`).
+/// A `Runnable` held by value brings [`OWNED_RUNNABLE`]; one behind a reference
+/// does not, since dropping the reference runs nothing.
 fn carried_traits(
   ty: &Type,
   scope: &ResolveScope,
@@ -384,7 +381,7 @@ fn carried_traits(
         return carried_traits(&alias.ty, &alias.scope, &in_alias, facts, depth + 1);
       }
       if names_runnable(&path.path) {
-        return BTreeSet::from([RUNNABLE.to_string()]);
+        return BTreeSet::from([OWNED_RUNNABLE.to_string()]);
       }
       if !BY_VALUE_CONTAINERS.contains(&last.ident.to_string().as_str()) {
         return BTreeSet::new();
@@ -402,19 +399,18 @@ fn carried_traits(
         .flatten()
         .collect()
     },
-    | Type::Reference(reference) => carried_traits(&reference.elem, scope, by_param, facts, depth),
+    | Type::Reference(reference) => {
+      let mut carried = carried_traits(&reference.elem, scope, by_param, facts, depth);
+      carried.remove(OWNED_RUNNABLE);
+      carried
+    },
     | Type::Slice(slice) => carried_traits(&slice.elem, scope, by_param, facts, depth),
     | Type::Array(array) => carried_traits(&array.elem, scope, by_param, facts, depth),
     | Type::Paren(paren) => carried_traits(&paren.elem, scope, by_param, facts, depth),
     | Type::Group(group) => carried_traits(&group.elem, scope, by_param, facts, depth),
-    // The names say nothing about which element of a tuple is the `Runnable`,
-    // so a tuple does not count as one.
-    | Type::Tuple(tuple) => tuple
-      .elems
-      .iter()
-      .flat_map(|elem| carried_traits(elem, scope, by_param, facts, depth))
-      .filter(|name| name != RUNNABLE)
-      .collect(),
+    | Type::Tuple(tuple) => {
+      tuple.elems.iter().flat_map(|elem| carried_traits(elem, scope, by_param, facts, depth)).collect()
+    },
     | _ => BTreeSet::new(),
   }
 }
