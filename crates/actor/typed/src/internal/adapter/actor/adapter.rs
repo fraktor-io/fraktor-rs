@@ -456,9 +456,16 @@ impl<T: Send + 'static> ActorAdapter<T> {
     }
   }
 
+  /// Forgets the behaviors a failed unstash left behind. Nearly every input finds
+  /// none, so it asks first instead of dropping what is not there.
+  #[inline]
   fn clear_behavior_on_failure(&mut self) {
-    self.state.on_failure = None;
-    self.state.nested_on_failure.clear();
+    if self.state.on_failure.is_some() {
+      self.state.on_failure = None;
+    }
+    if !self.state.nested_on_failure.is_empty() {
+      self.state.nested_on_failure.clear();
+    }
   }
 
   /// Moves on to the behavior a failed unstash left behind.
