@@ -28168,6 +28168,7 @@ nodes:
       kind: auxiliary
       reason: 'SystemMessageSerializer.scala:100-153, messages that lack their data (#2803).'
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala
   name: remote:TcpFramingSpec
   kind: test
