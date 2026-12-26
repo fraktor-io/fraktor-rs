@@ -110,11 +110,6 @@ pub(super) struct RuntimeState<B: PersistentActorBehavior> {
 impl<B: PersistentActorBehavior> RuntimeState<B> {
   pub(super) fn new(behavior: &B) -> Self {
     let instance_id = INSTANCE_ID_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let delivery = behavior.at_least_once_delivery_config().map(|config| IntegratedDelivery {
-      state: AtLeastOnceDelivery::new(config.max_unconfirmed_messages, config.redelivery_policy()),
-      config,
-      timer: None,
-    });
     Self {
       persistence_id: behavior.persistence_id().to_string(),
       instance_id,
@@ -139,8 +134,17 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       recovery_timer: None,
       event_seen_in_interval: false,
       holding_recovery_permit: false,
-      delivery,
+      delivery: None,
     }
+  }
+
+  /// Enables at-least-once delivery with `config`, or leaves it disabled without one.
+  pub(super) fn configure_delivery(&mut self, config: Option<AtLeastOnceDeliveryConfig>) {
+    self.delivery = config.map(|config| IntegratedDelivery {
+      state: AtLeastOnceDelivery::new(config.max_unconfirmed_messages, config.redelivery_policy()),
+      config,
+      timer: None,
+    });
   }
 
   pub(super) fn now_wall_clock_millis() -> u64 {

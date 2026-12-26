@@ -69,9 +69,14 @@ pub trait PersistentActorBehavior: Send + 'static + Sized {
     None
   }
 
-  /// Enables integrated at-least-once delivery when returning `Some(config)`
-  /// (`AtLeastOnceDelivery.scala`).
-  fn at_least_once_delivery_config(&self) -> Option<AtLeastOnceDeliveryConfig> {
+  /// Enables integrated at-least-once delivery when returning `Some(config)`. `None` leaves it
+  /// disabled.
+  ///
+  /// `defaults` holds the settings of the actor system (`at-least-once-delivery.*`). Return
+  /// `Some(defaults)` to use them, or replace single fields to override them for this actor, as in
+  /// `Some(AtLeastOnceDeliveryConfig { max_unconfirmed_messages: 10, ..defaults })`
+  /// (`AtLeastOnceDelivery.scala:181-241`). Called each time the actor starts or restarts.
+  fn at_least_once_delivery_config(&self, _defaults: AtLeastOnceDeliveryConfig) -> Option<AtLeastOnceDeliveryConfig> {
     None
   }
 

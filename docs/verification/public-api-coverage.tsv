@@ -5238,7 +5238,7 @@ pub fn fraktor_persistence_kernel::classic::CommandContext::set_delivery_snapsho
 pub fn fraktor_persistence_kernel::classic::CommandContext::stash(&mut self) -> Result<(), ActorError>	persistence-classic-eventsourced
 pub fn fraktor_persistence_kernel::classic::CommandContext::unstash_all(&mut self)	persistence-classic-eventsourced
 pub fn fraktor_persistence_kernel::classic::EventsourcedActor::props(factory: impl Fn() -> B + Send + Sync + 'static) -> Props	persistence-classic-eventsourced
-pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::at_least_once_delivery_config(&self) -> Option<AtLeastOnceDeliveryConfig>	persistence-classic-eventsourced
+pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::at_least_once_delivery_config(&self, _defaults: AtLeastOnceDeliveryConfig) -> Option<AtLeastOnceDeliveryConfig>	persistence-classic-eventsourced
 pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::internal_stash_capacity(&self) -> Option<usize>	persistence-classic-eventsourced
 pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::internal_stash_overflow_strategy(&self) -> Option<InternalStashOverflowStrategy>	persistence-classic-eventsourced
 pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::journal_plugin_id(&self) -> &str	persistence-classic-context-operations

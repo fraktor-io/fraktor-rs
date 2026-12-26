@@ -23,7 +23,7 @@ use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
+  actor::{actor_path::ActorPath, actor_system::ActorSystem, setup::ActorSystemSetup, supervision::ActorError},
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   message::Message,
 };
@@ -31,6 +31,11 @@ use fraktor_config_kernel::Config;
 use fraktor_persistence::config::{PersistenceSetupConfigExt, PersistenceSetupOverrides, PluginConfigResolver};
 use fraktor_persistence_kernel::{
   adapter::PersistentRepr,
+  classic::{
+    AtLeastOnceDeliveryConfig, CommandContext, EventsourcedActor, PersistentActorBehavior, RecoveryContext,
+    RecoveryEvent,
+  },
+  delivery::DeliveryError,
   extension::{Persistence, PersistenceSetup},
   journal::{
     protocol::{AtomicWrite, PersistentEnvelope, ReplayMessages, ReplayResponse, WriteMessages, WriteResponse},
@@ -197,6 +202,71 @@ fn runtime_hocon_config_overrides_system_plugin_section() {
       persistence.journal_settings_for_with_config("rt.journal", Some(&runtime_settings)).expect("resolved");
     assert_eq!(resolved.replay_batch_size(), 500);
     assert_eq!(resolved.recovery_event_timeout(), Duration::from_secs(expected));
+    system.terminate();
+  }
+}
+
+struct DeliveringActor {
+  own_maximum: Option<u64>,
+  destination: ActorPath,
+}
+
+impl PersistentActorBehavior for DeliveringActor {
+  fn persistence_id(&self) -> &str {
+    "hocon-delivery"
+  }
+
+  fn at_least_once_delivery_config(&self, defaults: AtLeastOnceDeliveryConfig) -> Option<AtLeastOnceDeliveryConfig> {
+    let max_unconfirmed_messages = self.own_maximum.unwrap_or(defaults.max_unconfirmed_messages);
+    Some(AtLeastOnceDeliveryConfig { max_unconfirmed_messages, ..defaults })
+  }
+
+  fn receive_recover(&mut self, _: &mut RecoveryContext<'_, '_, Self>, _: RecoveryEvent) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  /// Delivers until the maximum refuses a message, and answers with that maximum.
+  fn receive_command(&mut self, ctx: &mut CommandContext<'_, '_, Self>, _: Message) -> Result<(), ActorError> {
+    for _ in 0..10 {
+      if let Err(DeliveryError::MaxUnconfirmedExceeded { max_unconfirmed }) =
+        ctx.deliver(self.destination.clone(), Message::new)
+      {
+        ctx.sender().tell((max_unconfirmed, ctx.number_of_unconfirmed()), ctx.self_ref());
+        return Ok(());
+      }
+    }
+    ctx.sender().tell((u64::MAX, ctx.number_of_unconfirmed()), ctx.self_ref());
+    Ok(())
+  }
+}
+
+/// `AtLeastOnceDelivery.scala:228-241`: the configuration gives the default, the actor may override it.
+#[test]
+fn hocon_delivery_settings_reach_a_persistent_actor_that_does_not_override_them() {
+  let hocon = Config::parse_str(
+    r#"
+    fraktor.persistence {
+      journal.plugin = "hocon.journal"
+      at-least-once-delivery.max-unconfirmed-messages = 2
+    }
+    hocon.journal {}
+    "#,
+  )
+  .expect("parse hocon");
+  for (own_maximum, expected) in [(None, 2_u64), (Some(4), 4)] {
+    let journal = PluginConfigResolver::journal_plugin_settings(&hocon, "hocon.journal", None, |_, _| {
+      Ok(AsyncWriteJournal::props(InMemoryJournal::new))
+    })
+    .expect("journal plugin settings");
+    let overrides = PersistenceSetupOverrides::new().with_plugin("hocon.journal", journal);
+    let setup = PersistenceSetup::from_config_with_overrides(&hocon, &overrides).expect("build setup");
+    let mut system = system_with_persistence("HoconDelivery", setup);
+    let mut probe = TestProbe::new(&mut system);
+    let destination = TestProbe::new(&mut system).ref_handle().path();
+    let actor = system
+      .actor_of(EventsourcedActor::props(move || DeliveringActor { own_maximum, destination: destination.clone() }));
+    actor.tell("fill".to_string(), probe.ref_handle());
+    assert_eq!(probe.expect_msg_type::<(u64, u64)>(), (expected, expected));
     system.terminate();
   }
 }
