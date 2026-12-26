@@ -19,17 +19,27 @@
 use fraktor_actor_kernel::kernel::sync::SpinLockFactory;
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_remote_kernel_domain::framing::StreamId;
+use fraktor_stream_kernel::kernel::{
+  error::StreamError,
+  flow_control::{KillSwitch, SharedKillSwitch},
+};
 
 use super::OutboundRun;
 use crate::kernel::{
-  artery::send_queue::{SendQueueBuffer, SendQueueHandle},
+  artery::{
+    outbound::OutboundStopError,
+    send_queue::{SendQueueBuffer, SendQueueHandle},
+  },
   sync::LockCell,
 };
 
 /// Where the messages of a stream go.
-pub(super) enum LaneQueue<T> {
+pub(crate) enum LaneQueue<T> {
   /// To a queue that the stream gets when it has started (`QueueWrapperImpl`).
   Waiting(SendQueueBuffer<T>),
+  /// To the same queue, while the one caller with the [`LaneClaim`](super::LaneClaim) starts the stream
+  /// (`onlyOnce`, `Association.scala:107-112`).
+  Starting(SendQueueBuffer<T>),
   /// To an empty queue. The first message starts the stream (`LazyQueueWrapper`).
   Lazy(SendQueueBuffer<T>),
   /// To the running stream.
@@ -41,15 +51,15 @@ pub(super) enum LaneQueue<T> {
 }
 
 /// One outbound stream.
-pub(super) struct OutboundLane<T> {
-  pub(super) stream: StreamId,
-  pub(super) capacity: usize,
-  pub(super) queue: LockCell<LaneQueue<T>>,
-  pub(super) run: LockCell<Option<OutboundRun>>,
+pub(crate) struct OutboundLane<T> {
+  pub(crate) stream: StreamId,
+  pub(crate) capacity: usize,
+  pub(crate) queue: LockCell<LaneQueue<T>>,
+  pub(crate) run: LockCell<Option<OutboundRun>>,
 }
 
 impl<T> OutboundLane<T> {
-  pub(super) fn new(stream: StreamId, capacity: usize, is_enabled: bool) -> Self {
+  pub(crate) fn new(stream: StreamId, capacity: usize, is_enabled: bool) -> Self {
     let queue = if is_enabled { LaneQueue::Waiting(SendQueueBuffer::new(capacity)) } else { LaneQueue::Disabled };
     Self {
       stream,
@@ -57,5 +67,18 @@ impl<T> OutboundLane<T> {
       queue: LockCell::new(SpinLockFactory.new_lock(), queue),
       run: LockCell::new(SpinLockFactory.new_lock(), None),
     }
+  }
+
+  /// Aborts the run through its kill switch. Returns whether there was one to abort.
+  pub(crate) fn stop(&self, reason: OutboundStopError) -> bool {
+    let kill_switch: Option<SharedKillSwitch> = self.run.with(|run| {
+      let run = run.as_mut()?;
+      let kill_switch = run.kill_switch.take()?;
+      run.stopping = Some(reason);
+      Some(kill_switch)
+    });
+    let Some(kill_switch) = kill_switch else { return false };
+    kill_switch.abort(StreamError::from_error(reason));
+    true
   }
 }
