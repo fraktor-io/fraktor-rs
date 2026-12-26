@@ -54,11 +54,18 @@ impl TokioEdgeLink {
     Arc::ptr_eq(&self.waker, waker)
   }
 
-  /// Starts a turn that takes at most one full inbound queue, so that a fast device cannot keep the
-  /// actor from its other messages.
+  /// Starts a turn that takes only the frames that have arrived. The device cannot have sent them in
+  /// answer to a message that leaves during the turn, and a fast device cannot keep the actor from its
+  /// other messages.
   pub(crate) fn start_turn(&mut self) {
+    // A frame that arrives after this wakes the actor again, whether the turn takes it or not.
     self.waker.rearm();
-    self.turn = self.inbound.max_capacity();
+    self.turn = self.inbound.len();
+  }
+
+  fn end_connection(&mut self) -> EdgeLinkError {
+    self.outbound = None;
+    EdgeLinkError::Closed
   }
 }
 
@@ -69,17 +76,20 @@ impl EdgeLinkPort for TokioEdgeLink {
 
   fn try_recv_frame(&mut self) -> Result<Option<EdgeFrame>, EdgeLinkError> {
     if self.turn == 0 {
-      self.waker.wake();
+      // Nothing arrives after the end, so the end must be looked at first.
+      let ended = self.inbound.is_closed();
+      if !self.inbound.is_empty() {
+        self.waker.wake();
+      } else if ended {
+        return Err(self.end_connection());
+      }
       return Ok(None);
     }
     self.turn -= 1;
     match self.inbound.try_recv() {
       | Ok(frame) => Ok(Some(frame)),
       | Err(TryRecvError::Empty) => Ok(None),
-      | Err(TryRecvError::Disconnected) => {
-        self.outbound = None;
-        Err(EdgeLinkError::Closed)
-      },
+      | Err(TryRecvError::Disconnected) => Err(self.end_connection()),
     }
   }
 
