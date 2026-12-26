@@ -5380,6 +5380,7 @@ pub fn fraktor_persistence_typed::JournalFailureError::snapshot_recovery(persist
 pub fn fraktor_persistence_typed::RecoveryTimedOutError::message(&self) -> &str	persistence-typed-effector
 pub fn fraktor_persistence_typed::SnapshotAdapter::adapt_from_journal(&self, payload: &Message) -> Result<S, ActorError>	persistence-typed-effector-config
 pub fn fraktor_persistence_typed::SnapshotAdapter::adapt_to_journal(&self, state: &S) -> Message	persistence-typed-effector-config
+pub fn fraktor_remote::ProtobufTypeRegistryConfigExt::from_config(config: &Config) -> Result<Self, ConfigError>	remote-protobuf-allow-list-config
 pub fn fraktor_remote::StdRemoteBundle::association_registry<M>(local: UniqueAddress, settings: HandshakeSettings, config: &TcpBindConfig) -> AssociationRegistry<M>	remote-bundle
 pub fn fraktor_remote::StdRemoteBundle::bind(config: &TcpBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<StdTcpListener, TcpTransportError>	remote-bundle
 pub fn fraktor_remote::StdRemoteBundle::bind_config(canonical_host: impl Into<String>, canonical_port: u16, settings: &ArterySettings) -> TcpBindConfig	remote-bundle
@@ -11404,6 +11405,7 @@ pub trait fraktor_persistence_port::registry::ErasedSnapshotStore: Send + Sync +
 pub trait fraktor_persistence_port::snapshot::SnapshotStorePort: Send + Sync + 'static	persistence-snapshot-port
 pub trait fraktor_persistence_typed::EventAdapter<E>: Send + Sync + 'static	persistence-typed-effector-config
 pub trait fraktor_persistence_typed::SnapshotAdapter<S>: Send + Sync + 'static	persistence-typed-effector-config
+pub trait fraktor_remote::ProtobufTypeRegistryConfigExt: Sized	remote-protobuf-allow-list-config
 pub trait fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruCachePolicy<K, V>	remote-artery-lru-bounded-cache
 pub trait fraktor_remote_kernel::kernel::compress::SketchHashable	remote-heavy-hitters
 pub trait fraktor_remote_kernel::kernel::connection::ReplyRoute<O>	remote-connection-transfer
