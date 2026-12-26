@@ -291,11 +291,9 @@ fn prod_and_test_scopes_are_separated_by_attributes_and_paths() {
   assert_eq!(metric_for(&mixed.functions, "unit_test").scope, Scope::Test);
   assert_eq!(metric_for(&mixed.functions, "helper").scope, Scope::Test);
 
-  for test_path in [
-    "crates/actor/bundle/src/sample_test.rs",
-    "crates/actor/bundle/tests/integration.rs",
-    "examples/examples/demo.rs",
-  ] {
+  for test_path in
+    ["crates/actor/bundle/src/sample_test.rs", "crates/actor/bundle/tests/integration.rs", "examples/examples/demo.rs"]
+  {
     let m = analyze_source(Path::new(test_path), "pub fn f() { if true {} }");
     assert_eq!(metric_for(&m.functions, "f").scope, Scope::Test, "expected test scope for {test_path}");
   }
