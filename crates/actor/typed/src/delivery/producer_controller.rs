@@ -85,7 +85,7 @@ impl<T: Clone + Send + Sync + 'static> ProducerController<T> {
   ///
   /// The producer must run on this node. When a connected controller is started again with one on
   /// another node, it fails with
-  /// [`IllegalArgumentException`](fraktor_actor_kernel::kernel::actor::error::IllegalArgumentException).
+  /// [`DeliveryArgumentError`](super::DeliveryArgumentError).
   #[must_use]
   pub const fn start(producer: ActorRef<RequestNext<T>>) -> Self {
     Self(ProducerCommand::Start(producer))

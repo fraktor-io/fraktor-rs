@@ -34,6 +34,13 @@ const DEFAULT_RESEND_INTERVAL_MAX: Duration = Duration::from_secs(30);
 pub struct ConsumerControllerSettings {
   /// Number of messages in flight between the two controllers. The consumer
   /// controller requests more when half of the window has been used.
+  ///
+  /// Use a window of 3 or more. A window of 1 or 2 never asks the producer for a second message.
+  /// A window of 0 is accepted: the first message is delivered, and its confirmation fails the
+  /// controller with
+  /// [`DeliveryArgumentError::ConfirmedBeyondRequest`](super::DeliveryArgumentError::ConfirmedBeyondRequest),
+  /// because the confirmed sequence is past the requested one (`ConsumerController.scala:217,239-245`,
+  /// `ProducerControllerImpl.scala:102-108`).
   pub flow_control_window: u32,
   /// Shortest interval between two retries of a request.
   pub resend_interval_min: Duration,

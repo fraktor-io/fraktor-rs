@@ -44,7 +44,7 @@ impl<T: Clone + Send + Sync + 'static> ConsumerController<T> {
   /// left. Use a window of 3 or more. With a window of 1 or 2 the producer is never asked for a
   /// second message, so the delivery stops after the first one, as in Pekko. With a window of 0,
   /// the first message is delivered and its confirmation fails the controller with
-  /// [`IllegalArgumentException`](fraktor_actor_kernel::kernel::actor::error::IllegalArgumentException),
+  /// [`DeliveryArgumentError`](super::DeliveryArgumentError),
   /// matching Pekko (`ConsumerController.scala:217,239-245`, `ProducerControllerImpl.scala:102-108`).
   #[must_use]
   pub fn with_window(size: u32) -> Behavior<Self> {
@@ -56,7 +56,7 @@ impl<T: Clone + Send + Sync + 'static> ConsumerController<T> {
   ///
   /// A window of `0` is accepted without panicking; the controller delivers the
   /// first message and fails on its confirmation with
-  /// [`IllegalArgumentException`](fraktor_actor_kernel::kernel::actor::error::IllegalArgumentException),
+  /// [`DeliveryArgumentError`](super::DeliveryArgumentError),
   /// matching Pekko (`ConsumerController.scala:217,239-245`, `ProducerControllerImpl.scala:102-108`).
   ///
   /// # Panics
@@ -132,7 +132,7 @@ impl<T: Clone + Send + Sync + 'static> ConsumerController<T> {
   /// does not send that message again, also when this controller stops.
   ///
   /// The destination must run on this node. Otherwise the controller fails with
-  /// [`IllegalArgumentException`](fraktor_actor_kernel::kernel::actor::error::IllegalArgumentException).
+  /// [`DeliveryArgumentError`](super::DeliveryArgumentError).
   #[must_use]
   pub const fn start(consumer: ActorRef<Delivery<T>>) -> Self {
     Self(ConsumerCommand::Start(consumer))
