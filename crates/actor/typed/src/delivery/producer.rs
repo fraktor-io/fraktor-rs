@@ -210,14 +210,14 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
   }
 
   fn resend_from(&mut self, from_seq_nr: u64) {
-    for (seq_nr, message, ack) in &self.unconfirmed {
-      if *seq_nr >= from_seq_nr {
-        self.consumer.tell(self.sequenced(*seq_nr, message.clone(), *ack));
-      }
-    }
     if from_seq_nr == 0 {
       if let Some((head_seq_nr, ..)) = self.unconfirmed.front() {
         self.first_seq_nr = *head_seq_nr;
+      }
+    }
+    for (seq_nr, message, ack) in &self.unconfirmed {
+      if *seq_nr >= from_seq_nr {
+        self.consumer.tell(self.sequenced(*seq_nr, message.clone(), *ack));
       }
     }
   }

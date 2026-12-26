@@ -37,6 +37,7 @@ extern crate alloc;
 
 mod delivery_arrival;
 mod delivery_demand;
+mod delivery_stash;
 mod delivery_window;
 
 pub mod behavior;
@@ -46,4 +47,5 @@ pub mod routing;
 
 pub use delivery_arrival::DeliveryArrival;
 pub use delivery_demand::DeliveryDemand;
+pub use delivery_stash::DeliveryStash;
 pub use delivery_window::DeliveryWindow;
