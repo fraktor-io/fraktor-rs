@@ -10,7 +10,7 @@ current_behavior: >-
   scheduler and the users of ActorSystem::thread_factory share that counter, but each executor still
   counts its own threads from 1. The form of the name, <name>-<n>, is the same. The counter is a usize
   where Pekko has a Long (docs/pekko-differences/2399-thread-name-and-number.yaml).
-issue: '#2399'
+issue: '#3051'
 resolution_plan: >-
-  #2399 lets the executors of a system count their threads together.
+  #3051 lets the executors of a system count their threads together.
 status: open

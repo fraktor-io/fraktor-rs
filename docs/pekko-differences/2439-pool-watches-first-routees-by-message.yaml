@@ -7,24 +7,26 @@ pekko_source: >-
 current_behavior: >-
   In Pekko, RoutedActorCell.start makes the first routees and watches them on the
   router's own cell before the router's actor is scheduled, so the cell writes its
-  own watching table. In fraktor, a pool is installed before its first routees
-  are made, and it may already run (try_spawn_router and start_held_pool_routees in
-  routing.rs). The thread that makes the routees therefore sends the router a Watch
-  system message for each of them, and the router registers the watch in its own
-  run. If a routee ends before that message is sent, the router's Terminated has
-  existenceConfirmed = false, where it is true in Pekko. The router removes the
-  routee in both cases and does not read the field. If the start of a top-level pool
-  is refused after it has made routees, as when its resizer panics, the queue of the
-  unstarted router still holds these messages, and dropping the router answers each of
-  them from the dead letters. A suppressed Terminated dead letter with
-  existenceConfirmed = false then appears for each routee, which Pekko does not publish,
-  because its cell has watched before the start. A pool that starts at once can also be
-  found by its name before its routees exist, and nothing holds what is sent to it until
-  then. Such a message goes to the dead letters. In Pekko the routees exist before
-  makeChild lets others find the router. No counted case observes these differences.
-issue: '#2439'
+  own watching table. In fraktor, the start of a pool makes its first routees before
+  it schedules the head, too, but it queues a Watch system message for each of them
+  at the head (start_held_pool_routees and queue_head_watch in routing.rs). The head
+  registers the watch in its first run. If a routee has ended by then, the router's
+  Terminated has existenceConfirmed = false. In Pekko the routee gets the Watch
+  before the router is scheduled. The router removes the routee in both cases and
+  does not read the field. If the start of a pool is refused after it has made
+  routees, as when its resizer panics, the queue of the unstarted head still holds
+  these messages, and the close of its mailbox answers each of them from the dead
+  letters. A suppressed Terminated dead letter with existenceConfirmed = false then
+  appears for each routee, which Pekko does not publish, because its cell has watched
+  before the start. A pool that starts at once is also installed below its parent
+  before its routees exist (try_spawn_router), so it can be found by its name then.
+  Messages are held from the moment its routees start (hold_until_started). One that
+  arrives between the two finds a router without routees and goes to the dead letters,
+  and a management message lets the head run before its start. In Pekko the routees
+  exist before makeChild lets others find the router. No counted case observes these
+  differences.
+issue: '#3052'
 resolution_plan: >-
-  Make and watch the first routees before the router can be found and starts, as
-  RoutedActorCell.start does, once #2439 gives the router the cell that Pekko uses
-  before the start.
+  Make and watch the first routees on the cell of the router before the router can be
+  found and starts, as RoutedActorCell.start does. #3052 tracks this.
 status: open
