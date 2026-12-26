@@ -36,15 +36,16 @@ use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
   flow_control::{KillSwitch, KillSwitches, SharedKillSwitch, UniqueKillSwitch},
-  graph_ops::{junction::Merge, GraphDsl, GraphStage, StageRef, TypedFlow},
+  graph_ops::{junction::Merge, BidiFlow, GraphDsl, GraphStage, StageRef, TypedFlow},
   operators::{recover::RecoverStage, sink::OnCompleteSink, FlowStage},
   shape::{FlowShape, Inlet, InletId, Outlet, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   traversal::NotUsed,
 };
-use fraktor_stream_testkit::testkit::graph::InterpreterTestEvent;
-use fraktor_stream_testkit::testkit::graph::{GraphSeqSink, GraphSinkProbe, GraphSourceProbe};
-use fraktor_stream_testkit::testkit::LinearStreamProbe;
+use fraktor_stream_testkit::testkit::{
+  graph::{GraphSeqSink, GraphSinkProbe, GraphSourceProbe, InterpreterTestEvent},
+  LinearStreamProbe,
+};
 
 const LIMIT: usize = 10_000;
 
@@ -521,10 +522,133 @@ fn shared_kill_switch_must_allow_using_multiple_kill_switch_in_one_graph() {
   assert!(*completed.lock().unwrap());
 }
 
-// Upstream `FlowKillSwitchSpec.scala:309-316` is `pending`; this asserts `KillSwitch.scala:292,297`.
+// Upstream `FlowKillSwitchSpec.scala:309-316` is `pending`; this asserts
+// `KillSwitch.scala:292,297`.
 #[test]
 fn shared_kill_switch_names_itself_and_the_flows_it_hands_out() {
   let switch = KillSwitches::shared("mySwitchName");
   assert_eq!(switch.to_string(), "KillSwitch(mySwitchName)");
   assert_eq!(switch.flow::<i32>().to_string(), "SharedKillSwitchFlow(switch: mySwitchName)");
+  assert_eq!(switch.flow_bidi::<i32, String>().to_string(), "SharedKillSwitchBidi(switch: mySwitchName)");
+}
+
+// --- A Bidi KillSwitch (`KillSwitches.singleBidi` / `SharedKillSwitch.flowBidi`) must ---
+
+#[test]
+fn single_bidi_kill_switch_must_stop_both_directions_and_isolate_independent_materializations() {
+  let blueprint = BidiFlow::from_stage(KillSwitches::single_bidi::<i32, String>());
+  let events: Arc<Mutex<Vec<InterpreterTestEvent>>> = Arc::new(Mutex::new(Vec::new()));
+
+  let mut b = GraphDsl::new();
+  let src_a1 = b.add(GraphSourceProbe::<i32>::new("src_a1", events.clone()));
+  let snk_a1 = b.add(GraphSinkProbe::<i32>::new("snk_a1", events.clone()));
+  let src_a2 = b.add(GraphSourceProbe::<String>::new("src_a2", events.clone()));
+  let snk_a2 = b.add(GraphSinkProbe::<String>::new("snk_a2", events.clone()));
+  let (bidi_a, sw_a) = blueprint.add_to(&mut b).unwrap();
+  b.connect(src_a1, bidi_a.top().inlet()).unwrap();
+  b.connect(bidi_a.top().outlet(), snk_a1).unwrap();
+  b.connect(src_a2, bidi_a.bottom().inlet()).unwrap();
+  b.connect(bidi_a.bottom().outlet(), snk_a2).unwrap();
+
+  let src_b1 = b.add(GraphSourceProbe::<i32>::new("src_b1", events.clone()));
+  let snk_b1 = b.add(GraphSinkProbe::<i32>::new("snk_b1", events.clone()));
+  let src_b2 = b.add(GraphSourceProbe::<String>::new("src_b2", events.clone()));
+  let snk_b2 = b.add(GraphSinkProbe::<String>::new("snk_b2", events.clone()));
+  let (bidi_b, sw_b) = blueprint.add_to(&mut b).unwrap();
+  b.connect(src_b1, bidi_b.top().inlet()).unwrap();
+  b.connect(bidi_b.top().outlet(), snk_b1).unwrap();
+  b.connect(src_b2, bidi_b.bottom().inlet()).unwrap();
+  b.connect(bidi_b.bottom().outlet(), snk_b2).unwrap();
+
+  let both = b.combine(sw_a, sw_b, |a, b| (a, b)).unwrap();
+  let (mut interpreter, (switch_a, switch_b)) =
+    b.build(both).unwrap().materialize(&MaterializationEnv::empty()).unwrap();
+  interpreter.init();
+  interpreter.execute(LIMIT);
+
+  // Shutting down switch_a closes both directions of bidi_a while leaving bidi_b running.
+  switch_a.shutdown();
+  interpreter.run_async_inputs(usize::MAX, LIMIT);
+
+  {
+    let log = events.lock().unwrap();
+    assert!(log.contains(&InterpreterTestEvent::OnComplete("snk_a1".into())));
+    assert!(log.contains(&InterpreterTestEvent::OnComplete("snk_a2".into())));
+    assert!(log.iter().any(|e| matches!(e, InterpreterTestEvent::Cancel(label, _) if label == "src_a1")));
+    assert!(log.iter().any(|e| matches!(e, InterpreterTestEvent::Cancel(label, _) if label == "src_a2")));
+    assert!(!log.contains(&InterpreterTestEvent::OnComplete("snk_b1".into())));
+    assert!(!log.contains(&InterpreterTestEvent::OnComplete("snk_b2".into())));
+  }
+
+  // bidi_b still forwards elements on both channels and then fails both on abort.
+  interpreter.with_stage_context(snk_b1.stage(), |cx| cx.pull(InletId::new(0)).unwrap());
+  interpreter.execute(LIMIT);
+  interpreter.with_stage_context(src_b1.stage(), |cx| cx.push(OutletId::new(0), 42_i32).unwrap());
+  interpreter.execute(LIMIT);
+  assert!(events.lock().unwrap().contains(&InterpreterTestEvent::OnNext("snk_b1".into(), "42".into())));
+
+  switch_b.abort(te("BidiAbort"));
+  interpreter.run_async_inputs(usize::MAX, LIMIT);
+  {
+    let log = events.lock().unwrap();
+    assert!(log.iter().any(
+      |e| matches!(e, InterpreterTestEvent::OnError(label, msg) if label == "snk_b1" && msg.contains("BidiAbort"))
+    ));
+    assert!(log.iter().any(
+      |e| matches!(e, InterpreterTestEvent::OnError(label, msg) if label == "snk_b2" && msg.contains("BidiAbort"))
+    ));
+  }
+}
+
+#[test]
+fn shared_kill_switch_flow_bidi_must_abort_both_directions_together_with_flow() {
+  let switch = KillSwitches::shared("shared-bidi");
+  let events: Arc<Mutex<Vec<InterpreterTestEvent>>> = Arc::new(Mutex::new(Vec::new()));
+
+  let mut b = GraphDsl::new();
+  let src1 = b.add(GraphSourceProbe::<i32>::new("src1", events.clone()));
+  let snk1 = b.add(GraphSinkProbe::<i32>::new("snk1", events.clone()));
+  let src2 = b.add(GraphSourceProbe::<String>::new("src2", events.clone()));
+  let snk2 = b.add(GraphSinkProbe::<String>::new("snk2", events.clone()));
+  let (bidi, mat_bidi) = b.add_mat(switch.flow_bidi::<i32, String>());
+  b.connect(src1, bidi.top().inlet()).unwrap();
+  b.connect(bidi.top().outlet(), snk1).unwrap();
+  b.connect(src2, bidi.bottom().inlet()).unwrap();
+  b.connect(bidi.bottom().outlet(), snk2).unwrap();
+
+  let src3 = b.add(GraphSourceProbe::<i32>::new("src3", events.clone()));
+  let snk3 = b.add(GraphSinkProbe::<i32>::new("snk3", events.clone()));
+  let (flow, mat_flow) = b.add_mat::<TypedFlow<_>>(TypedFlow::new(switch.flow::<i32>()));
+  b.connect(src3, flow.inlet()).unwrap();
+  b.connect(flow.outlet(), snk3).unwrap();
+
+  let both = b.combine(mat_bidi, mat_flow, |left, right| (left, right)).unwrap();
+  let (mut interpreter, (sw1, sw2)) = b.build(both).unwrap().materialize(&MaterializationEnv::empty()).unwrap();
+  interpreter.init();
+  interpreter.execute(LIMIT);
+  assert_eq!(sw1, switch);
+  assert_eq!(sw2, switch);
+
+  // Downstream cancelling channel 1 of the bidi only cancels src1, leaving channel 2 alive.
+  interpreter.with_stage_context(snk1.stage(), |cx| cx.cancel(InletId::new(0), None));
+  interpreter.execute(LIMIT);
+  {
+    let log = events.lock().unwrap();
+    assert!(log.iter().any(|e| matches!(e, InterpreterTestEvent::Cancel(label, _) if label == "src1")));
+    assert!(!log.iter().any(|e| matches!(e, InterpreterTestEvent::Cancel(label, _) if label == "src2")));
+  }
+
+  // Aborting the shared switch fails channel 2 and the flow simultaneously.
+  switch.abort(te("SharedBidiAbort"));
+  interpreter.run_async_inputs(usize::MAX, LIMIT);
+  {
+    let log = events.lock().unwrap();
+    assert!(log.iter().any(
+      |e| matches!(e, InterpreterTestEvent::OnError(label, msg) if label == "snk2" && msg.contains("SharedBidiAbort"))
+    ));
+    assert!(log.iter().any(
+      |e| matches!(e, InterpreterTestEvent::OnError(label, msg) if label == "snk3" && msg.contains("SharedBidiAbort"))
+    ));
+  }
+  assert_eq!(switch.termination_signal().listener_count(), 0);
 }
