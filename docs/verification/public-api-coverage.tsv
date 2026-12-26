@@ -276,8 +276,15 @@ pub const fn fraktor_actor_kernel_domain::actor::SystemTerminateDecision::should
 pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::bucket(&self) -> usize	stored-value
 pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::bucket_of(tick: i32, wheel_mask: usize) -> usize	scheduler-clock-read
 pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::for_task(elapsed_nanos: i64, tick_nanos: i64, delay_ticks: i32, wheel_tick: i32, wheel_mask: usize) -> Self	scheduler-clock-read
+pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::is_passed(&self) -> bool	scheduler-clock-read
 pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::offset(&self) -> i32	stored-value
 pub const fn fraktor_actor_kernel_domain::actor::WheelSlot::reaches(behind: u64, delay_ticks: i32) -> bool	scheduler-clock-read
+pub const fn fraktor_actor_kernel_domain::actor::WheelTurn::admits(&self, context: usize) -> bool	scheduler-wheel-turn
+pub const fn fraktor_actor_kernel_domain::actor::WheelTurn::after_turning_away(self) -> Self	scheduler-wheel-turn
+pub const fn fraktor_actor_kernel_domain::actor::WheelTurn::free() -> Self	scheduler-wheel-turn
+pub const fn fraktor_actor_kernel_domain::actor::WheelTurn::goes_on(&self) -> bool	scheduler-wheel-turn
+pub const fn fraktor_actor_kernel_domain::actor::WheelTurn::is_free(&self) -> bool	scheduler-wheel-turn
+pub const fn fraktor_actor_kernel_domain::actor::WheelTurn::taken_by(self, context: usize) -> Self	scheduler-wheel-turn
 pub const fn fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerState::is_walking(self) -> bool	bubble-walker
 pub const fn fraktor_actor_kernel_domain::actor::actor_ref_provider::BubbleWalkerState::receive(self, kind: ClosedSystemMessageKind) -> (Self, BubbleWalkerAction)	bubble-walker
 pub const fn fraktor_actor_kernel_domain::actor::actor_ref_provider::SystemGuardianPhase::transition(self, event: SystemGuardianEvent) -> (Self, SystemGuardianAction)	system-guardian-hooks
@@ -10758,6 +10765,7 @@ pub struct fraktor_actor_kernel_domain::actor::CatchUpTickBudget	scheduler-catch
 pub struct fraktor_actor_kernel_domain::actor::CatchUpTurn	scheduler-catch-up-budget
 pub struct fraktor_actor_kernel_domain::actor::ShutdownHookPolicy	coordinated-shutdown-hook-policy
 pub struct fraktor_actor_kernel_domain::actor::WheelSlot	scheduler-clock-read
+pub struct fraktor_actor_kernel_domain::actor::WheelTurn	scheduler-wheel-turn
 pub struct fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy	gap-actor-domain
 pub struct fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle	dispatcher-lifecycle
 pub struct fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord	mailbox-routing

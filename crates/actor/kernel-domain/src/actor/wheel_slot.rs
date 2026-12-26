@@ -24,8 +24,9 @@ mod tests;
 /// wheel steps before it reaches the task.
 ///
 /// A scheduling call on a wheel moved by hand reads the clock before it takes
-/// the wheel's lock. The wheel may have passed the due tick by then. The task
-/// then goes into the bucket the wheel steps next (#3044).
+/// the wheel's lock. The wheel may have passed the due tick by then
+/// ([`is_passed`](Self::is_passed)). Such a task has no bucket to wait in, because
+/// the wheel comes to its bucket a turn too late (#3067).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WheelSlot {
   offset: i32,
@@ -36,7 +37,7 @@ impl WheelSlot {
   /// Returns the slot of a task that is due `delay_ticks` ticks after
   /// `elapsed_nanos`, the time read from the clock, counted from the start of
   /// the wheel. The due time is rounded up to a whole tick, as Pekko's
-  /// `checkQueue` does.
+  /// `checkQueue` does (`LightArrayRevolverScheduler.scala:291-300`).
   ///
   /// `wheel_tick` is the tick the wheel steps next. It wraps around, and so
   /// does the due tick, so their difference holds while it fits in an `i32`.
@@ -56,9 +57,7 @@ impl WheelSlot {
     let tick = tick_nanos as i128;
     let due_nanos = elapsed_nanos as i128 + delay_ticks as i128 * tick;
     let due_tick = ((due_nanos + tick - 1) / tick) as i32;
-    let ahead = due_tick.wrapping_sub(wheel_tick);
-    let offset = if ahead < 0 { 0 } else { ahead };
-    Self { offset, bucket: Self::bucket_of(wheel_tick.wrapping_add(offset), wheel_mask) }
+    Self { offset: due_tick.wrapping_sub(wheel_tick), bucket: Self::bucket_of(due_tick, wheel_mask) }
   }
 
   /// Returns the bucket the wheel steps at `tick`.
@@ -78,8 +77,14 @@ impl WheelSlot {
     behind <= (i32::MAX as i64 - delay_ticks as i64) as u64
   }
 
-  /// Returns how many ticks the wheel steps before the tick that runs the
-  /// task.
+  /// Returns whether the wheel has stepped the tick that the task is due at.
+  #[must_use]
+  pub const fn is_passed(&self) -> bool {
+    self.offset < 0
+  }
+
+  /// Returns how many ticks the wheel steps before the tick that the task is due
+  /// at. It is negative when the wheel has passed that tick.
   #[must_use]
   pub const fn offset(&self) -> i32 {
     self.offset

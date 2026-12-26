@@ -18,11 +18,13 @@
 
 mod hand_drive;
 mod scheduler_clock;
+mod taken_tasks;
 mod tick_context;
 mod tick_driver;
 mod wheel_due;
 
 pub(crate) use scheduler_clock::SchedulerClock;
+pub(crate) use taken_tasks::TakenTasks;
 pub(crate) use tick_context::TickContext;
 pub(crate) use tick_driver::TickDriver;
 pub(crate) use wheel_due::WheelDue;

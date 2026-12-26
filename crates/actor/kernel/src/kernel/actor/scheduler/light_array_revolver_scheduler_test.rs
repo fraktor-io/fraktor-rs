@@ -76,6 +76,12 @@ mod scheduler_clock_read_mbt_test;
 // The wheel of a system that is driven by hand.
 mod hand_moved_wheel_test;
 
+// Two drives of a wheel that no thread moves, and its overdue tasks.
+mod hand_drive_order_test;
+
+// Replays scheduler_wheel_turn_impl.qnt traces on the scheduler (#3067).
+mod scheduler_wheel_turn_mbt_test;
+
 impl super::SchedulerInner {
   pub(super) fn set_failure_catcher(&self, catcher: Option<Arc<dyn FailureCatcher>>) {
     let replaced = self.failure_catcher.with(|slot| mem::replace(slot, catcher));

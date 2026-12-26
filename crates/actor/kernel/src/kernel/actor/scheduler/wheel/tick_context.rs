@@ -32,9 +32,15 @@ impl TickContext {
     Self(AtomicUsize::new(NO_CONTEXT))
   }
 
+  /// Returns the value that names the context of the caller. A platform that
+  /// cannot tell its threads apart has one value for all of them.
+  pub(crate) fn of_caller() -> usize {
+    context_id().unwrap_or(NO_CONTEXT)
+  }
+
   /// Notes that the caller begins a tick.
   pub(crate) fn enter(&self) {
-    self.0.store(context_id().unwrap_or(NO_CONTEXT), Ordering::Release);
+    self.0.store(Self::of_caller(), Ordering::Release);
   }
 
   /// Notes that the tick has ended.

@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/scheduler_wheel_turn_impl.qnt",
+  "source": "crates/actor/kernel/src/kernel/actor/scheduler/scheduler_wheel_turn_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::actor::scheduler::light_array_revolver_scheduler::tests::scheduler_wheel_turn_mbt_test::rust_rejects_traces_that_run_overdue_tasks_in_the_order_of_their_calls"
+}

@@ -3412,14 +3412,15 @@
     ],
     "lean": [
       "tools/lean/product/WheelFiling/Proofs.lean#never_early",
-      "tools/lean/product/WheelFiling/Proofs.lean#never_behind_the_wheel",
+      "tools/lean/product/WheelFiling/Proofs.lean#passed_exactly_behind_the_wheel",
+      "tools/lean/product/WheelFiling/Proofs.lean#an_overdue_task_has_come_due",
       "tools/lean/product/WheelFiling/Proofs.lean#no_extra_turn",
       "tools/lean/product/WheelFiling/Proofs.lean#waits_at_most_the_delay_and_a_tick",
       "tools/lean/product/WheelFiling/Proofs.lean#bucket_is_where_the_wheel_arrives",
       "tools/lean/product/WheelFiling/Proofs.lean#files_exactly_the_noted_tasks",
       "tools/lean/product/WheelFiling/Proofs.lean#reaches_while_the_offset_fits"
     ],
-    "scope": "The decisions of a scheduler step between its clock read and the wheel (#2276, #3020, #3044): the step files the whole queue at the time it read, and reads the clock again when another thread has moved the wheel. A drive leaves a wheel that has a thread alone. On a system that is driven by hand a scheduling call files the tasks scheduled up to its read, also into a wheel that is behind the clock. Replayed on a real LightArrayRevolverScheduler with two real threads, with negative controls for a drive that steps the wheel beside its thread, a step that leaves a task scheduled after its read in the queue, a call that files its task behind the wheel, a step that sleeps from a time read before the wheel moved, a call that leaves its task to the next drive and a call that files a task scheduled after its read."
+    "scope": "The decisions of a scheduler step between its clock read and the wheel (#2276, #3020, #3044, #3067): the step files the whole queue at the time it read, and reads the clock again when another thread has moved the wheel. A drive leaves a wheel that has a thread alone. On a system that is driven by hand a scheduling call files the tasks scheduled up to its read, also into a wheel that is behind the clock, and the next step runs a task whose tick the wheel has passed, though the clock stands. Replayed on a real LightArrayRevolverScheduler with two real threads, with negative controls for a drive that steps the wheel beside its thread, a step that leaves a task scheduled after its read in the queue, a call that files its task behind the wheel, a call that moves an overdue task to the next tick, a step that sleeps from a time read before the wheel moved, a call that leaves its task to the next drive and a call that files a task scheduled after its read."
   },
   "scheduler-setup-injection": {
     "mbt": [
@@ -3434,6 +3435,17 @@
       "crates/actor/testkit/specs/interface/explicitly_triggered_scheduler_contract.qnt#cancelledHandleHasNoPendingRun"
     ],
     "scope": "SchedulerSetup \u3092\u5165\u308c\u305f\u30b7\u30b9\u30c6\u30e0\u3067 ActorSystem::scheduler\u30fb\u5f31\u3044\u53c2\u7167\u30fbactor \u306e context \u304c\u5de5\u5834\u306e\u4f5c\u3063\u305f\u30b9\u30b1\u30b8\u30e5\u30fc\u30e9\u3092\u8fd4\u3057\u3001\u30b7\u30b9\u30c6\u30e0\u3054\u3068\u306b\u5225\u306e\u5b9f\u4f53\u306b\u306a\u308a\u3001\u5165\u308c\u306a\u3044\u30b7\u30b9\u30c6\u30e0\u306f\u56de\u8ee2\u5f0f\u30b9\u30b1\u30b8\u30e5\u30fc\u30e9\u306e\u307e\u307e\u3067\u3042\u308b\u3053\u3068\u3092\u7167\u5408\u3059\u308b\u3002dyn Scheduler \u304b\u3089\u5177\u4f53\u306e\u578b\u3078\u623b\u305b\u308b\u3053\u3068\u3092\u4f7f\u3044\u3001\u5dee\u3057\u66ff\u3048\u305f ManualScheduler \u306e Scheduler \u3068\u3057\u3066\u306e\u4e88\u7d04\u30fb\u505c\u6b62\u30fb\u53d6\u6d88\u3092 .qnt \u3068 MBT \u3067\u7167\u5408\u3059\u308b\u3002"
+  },
+  "scheduler-wheel-turn": {
+    "mbt": [
+      "scheduler-wheel-turn"
+    ],
+    "lean": [
+      "tools/lean/product/WheelFiling/Proofs.lean#a_free_turn_admits_everybody",
+      "tools/lean/product/WheelFiling/Proofs.lean#a_taken_turn_admits_its_holder_alone",
+      "tools/lean/product/WheelFiling/Proofs.lean#turning_away_lasts_until_the_turn_ends"
+    ],
+    "scope": "The turn of a wheel that no thread moves (#3067): the step that takes tasks out holds the turn until they have run. A step on another thread is turned away and never blocks, and the holder then goes on for it, so the tasks run one after another in the order of their times, also overdue ones. Replayed on a real LightArrayRevolverScheduler with two threads that step it, with negative controls for a step that runs a task beside another step, a step that forgets a drive it turned away and a step that runs overdue tasks in the order of their calls."
   },
   "selection-anchor": {
     "lean": [

@@ -18,7 +18,6 @@
 //! Apache Pekko's `LightArrayRevolverScheduler`.
 
 use alloc::boxed::Box;
-use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::any::type_name;
@@ -30,7 +29,7 @@ use portable_atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use spin::Once;
 
 use super::scheduled_tasks::ScheduledTasks;
-use super::wheel::{SchedulerClock, TickContext, TickDriver, WheelDue};
+use super::wheel::{SchedulerClock, TakenTasks, TickContext, TickDriver, WheelDue};
 use super::wheel_state::WheelState;
 use super::{
   round_up, AtomicCancellable, Cancellable, NotCancellable, RepeatControl, ScheduleError, Scheduler, SchedulerLogEvent,
@@ -73,24 +72,6 @@ impl Drop for DriverTick<'_> {
     self.inner.in_tick.store(false, Ordering::SeqCst);
     if let Some(done) = self.inner.tick_done.get() {
       done.notify();
-    }
-  }
-}
-
-/// Restores unexecuted due tasks to [`WheelState`] if `run_tasks` unwinds
-/// mid-tick (for example when `report_failure_with_cause` or a `TaskHolder`
-/// destructor panics), so a replacement driver thread executes them or
-/// `clear_all` discards them if restart fails (#2880).
-struct RestoreRemainingTasks<'a> {
-  wheel: &'a LockCell<WheelState>,
-  remaining: VecDeque<Arc<TaskHolder>>,
-}
-
-impl Drop for RestoreRemainingTasks<'_> {
-  fn drop(&mut self) {
-    if !self.remaining.is_empty() {
-      let remaining = mem::take(&mut self.remaining);
-      self.wheel.with(|wheel| wheel.push_pending_due_front(remaining));
     }
   }
 }
@@ -327,7 +308,9 @@ impl SchedulerInner {
   /// delay of a task scheduled after the clock was read counts from that read.
   ///
   /// A wheel that has a thread is left to that thread (267): a step by hand
-  /// changes nothing there.
+  /// changes nothing there. While the tasks of a step run on one thread, a step on
+  /// another thread changes nothing either. The first one then answers `Advanced`, so
+  /// that its driver goes on for the other (#3067).
   fn next_tick(&self, driver: TickDriver) -> TickOutcome {
     if self.is_closed() {
       return TickOutcome::Stopped;
@@ -340,76 +323,97 @@ impl SchedulerInner {
       return TickOutcome::Sleep(self.tick_duration);
     }
     let read = || if platform_clock { self.clock.base_now().as_nanos() as i64 } else { self.clock_nanos() };
-    let (sleep_nanos, tasks_to_run) =
-      self.on_wheel_at(read, platform_clock, |inner, wheel, platform_clock, now_nanos| {
-        if wheel.has_pending_due() {
-          return (None, wheel.take_pending_due());
-        }
-        if platform_clock {
-          wheel.skip_empty_ticks(now_nanos);
-        }
-        let sleep_time = wheel.sleep_time_nanos(now_nanos);
-        if sleep_time > 0 {
-          let immediate = inner.queue.with(|queue| wheel.ingest_queue(queue.take_all(), now_nanos));
-          (Some(sleep_time), immediate)
-        } else {
-          (None, wheel.advance_bucket())
-        }
-      });
-
-    self.run_tasks(driver, tasks_to_run);
+    let caller = TickContext::of_caller();
+    let step = self.on_wheel_at(read, (platform_clock, caller), |inner, wheel, (platform_clock, caller), now_nanos| {
+      if wheel.turns_away(caller) {
+        return None;
+      }
+      let (sleep_nanos, tasks) = inner.take_tick(wheel, platform_clock, now_nanos);
+      let ends_turn = !tasks.is_empty() && wheel.begin_turn(caller);
+      Some((sleep_nanos, tasks, ends_turn))
+    });
+    let Some((sleep_nanos, tasks, ends_turn)) = step else {
+      return TickOutcome::Sleep(self.tick_duration);
+    };
+    let goes_on = self.run_tasks(tasks, ends_turn);
 
     if self.is_closed() {
       return TickOutcome::Stopped;
     }
 
     match sleep_nanos {
-      | Some(nanos) => TickOutcome::Sleep(Duration::from_nanos(nanos.unsigned_abs())),
-      | None => TickOutcome::Advanced,
+      | Some(nanos) if !goes_on => TickOutcome::Sleep(Duration::from_nanos(nanos.unsigned_abs())),
+      | _ => TickOutcome::Advanced,
+    }
+  }
+
+  /// Takes the tasks of the next step out of the wheel, and returns them with the time
+  /// to sleep, unless the step advanced.
+  fn take_tick(
+    &self,
+    wheel: &mut WheelState,
+    platform_clock: bool,
+    now_nanos: i64,
+  ) -> (Option<i64>, Vec<Arc<TaskHolder>>) {
+    if wheel.has_pending_due() {
+      return (None, wheel.take_pending_due());
+    }
+    if platform_clock {
+      wheel.skip_empty_ticks(now_nanos);
+    }
+    let sleep_time = wheel.sleep_time_nanos(now_nanos);
+    if sleep_time > 0 {
+      let immediate = self.queue.with(|queue| wheel.ingest_queue(queue.take_all(), now_nanos));
+      (Some(sleep_time), immediate)
+    } else {
+      (None, wheel.advance_bucket())
     }
   }
 
   /// The step of `next_tick` that sleeps, without the step that advances:
   /// once the wheel has caught up with the clock, takes the queue in and
-  /// runs the tasks due at once. A wheel behind the clock is left as it is.
-  pub(super) fn take_in_queue(&self, driver: TickDriver) {
+  /// runs the tasks due at once. A wheel behind the clock is left as it is, and so
+  /// is one that another thread steps.
+  pub(super) fn take_in_queue(&self) {
     if self.is_closed() {
       return;
     }
-    let immediate = self.on_wheel_now(|inner, wheel, now_nanos| {
-      if wheel.has_pending_due() {
-        wheel.take_pending_due()
-      } else if wheel.sleep_time_nanos(now_nanos) > 0 {
-        inner.queue.with(|queue| wheel.ingest_queue(queue.take_all(), now_nanos))
-      } else {
-        Vec::new()
-      }
-    });
-    self.run_tasks(driver, immediate);
+    let (immediate, ends_turn) = self.on_wheel_at(
+      || self.clock_nanos(),
+      TickContext::of_caller(),
+      |inner, wheel, caller, now_nanos| {
+        if wheel.turns_away(caller) || (!wheel.has_pending_due() && wheel.sleep_time_nanos(now_nanos) <= 0) {
+          return (Vec::new(), false);
+        }
+        let (_, tasks) = inner.take_tick(wheel, false, now_nanos);
+        let ends_turn = !tasks.is_empty() && wheel.begin_turn(caller);
+        (tasks, ends_turn)
+      },
+    );
+    // A tick that came due meanwhile is left to the next turn of the driver
+    // (`is_catching_up`).
+    self.run_tasks(immediate, ends_turn);
   }
 
-  /// Runs `tasks_to_run` through each task's executor outside the wheel lock.
+  /// Runs `tasks_to_run` through each task's executor outside the wheel lock, and
+  /// returns whether the step has to go on for another context ([`TakenTasks::run`]).
   ///
   /// Matches `LightArrayRevolverScheduler.TaskHolder.executeTask`
   /// (`LightArrayRevolverScheduler.scala:403-413`) and `executeBucket`
   /// (`LightArrayRevolverScheduler.scala:344-363`): each `execute` failure is
   /// reported to its own executor's `report_failure_with_cause`. When a
   /// failure escapes `execute_task_with_catcher` or a `TaskHolder` destructor
-  /// panics on a background driver, [`RestoreRemainingTasks`] returns any
+  /// panics on a background driver, [`TakenTasks`] returns any
   /// unexecuted remaining tasks to scheduler-owned state before unwinding so
   /// the replacement driver thread still executes them (or `discard_all`
   /// discards them if restart fails) (`LightArrayRevolverScheduler.scala:307-363`,
   /// #2723, #2880).
-  fn run_tasks(&self, _driver: TickDriver, tasks_to_run: Vec<Arc<TaskHolder>>) {
+  fn run_tasks(&self, tasks_to_run: Vec<Arc<TaskHolder>>, ends_turn: bool) -> bool {
     if tasks_to_run.is_empty() {
-      return;
+      return false;
     }
-    let catcher = self.failure_catcher();
-    let mut guard = RestoreRemainingTasks { wheel: &self.wheel, remaining: VecDeque::from(tasks_to_run) };
-    while let Some(holder) = guard.remaining.pop_front() {
-      holder.execute_task_with_catcher(catcher.as_ref());
-      drop(holder);
-    }
+    let taken = TakenTasks::new(&self.wheel, tasks_to_run, ends_turn);
+    taken.run(self.failure_catcher().as_ref())
   }
 
   /// Stops the scheduler, waits up to `shutdown_timeout` for the background
