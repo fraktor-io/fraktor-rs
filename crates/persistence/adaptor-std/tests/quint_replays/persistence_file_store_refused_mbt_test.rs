@@ -14,8 +14,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/impl/persistence_file_store_refused_impl.qnt` on a [`FileJournal`] whose tasks
-//! go to the real dispatchers of an [`ActorSystem`], with executors that can refuse them (#3011).
+//! Replays `specs/impl/persistence_file_store_refused_impl.qnt` on a [`FileJournal`] whose
+//! replays go to the real replay dispatcher of an [`ActorSystem`], with an executor that can refuse them
+//! and keep them waiting (#3011, #3062).
 
 use std::{
   env, fs,
@@ -23,7 +24,7 @@ use std::{
   io,
   num::NonZeroUsize,
   path::PathBuf,
-  pin::Pin,
+  pin::{pin, Pin},
   process,
   sync::{
     atomic::{AtomicU64, Ordering},
@@ -46,8 +47,8 @@ use fraktor_persistence_adaptor_std::storage::FileJournal;
 use fraktor_persistence_kernel::extension::PersistenceDispatchers;
 use fraktor_persistence_port::journal::{JournalPort, JournalRecord, JournalWriteBatch};
 use fraktor_persistence_testkit::dilated;
-use fraktor_testkit_itf::replay::{ReplayDriver, StepView};
-use quint_connect::{Driver, Result as QuintResult, State, Step};
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
+use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{run_mbt, Walks};
@@ -60,13 +61,12 @@ static NEXT_DIR: AtomicU64 = AtomicU64::new(1);
 #[derive(Default)]
 struct Threads {
   refusing: bool,
-  plugin_busy: bool,
-  /// Tasks that a dispatcher of persistence has taken and not ended.
-  plugin_tasks: usize,
-  replay_tasks: usize,
+  busy: bool,
+  /// Tasks that the dispatcher has taken and not ended.
+  tasks: usize,
 }
 
-/// What the replay does to the executors of the persistence dispatchers.
+/// What the test does to the executor of the replay dispatcher.
 #[derive(Default)]
 struct Control {
   threads: Mutex<Threads>,
@@ -84,13 +84,13 @@ impl Control {
     let threads = self.threads.lock().expect("threads");
     let limit = dilated(Duration::from_secs(20));
     let (threads, wait) = self.changed.wait_timeout_while(threads, limit, holds).expect("threads");
-    assert!(!wait.timed_out(), "the dispatchers come to rest");
+    assert!(!wait.timed_out(), "the dispatcher comes to rest");
     threads
   }
 
   /// Waits until every task that can run has ended.
   fn rest(&self) {
-    drop(self.wait_while(|threads| threads.replay_tasks > 0 || (threads.plugin_tasks > 0 && !threads.plugin_busy)));
+    drop(self.wait_while(|threads| threads.tasks > 0 && !threads.busy));
   }
 }
 
@@ -101,10 +101,8 @@ struct RefusingFactory {
 
 impl RefusingFactory {
   fn wrap(&self, name: &str, pool: Box<dyn DispatcherExecutor>) -> Box<dyn DispatcherExecutor> {
-    let is_for = |id: &str| name.starts_with(&format!("{SYSTEM}-{id}"));
-    let replays = is_for(PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID);
-    if replays || is_for(PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID) {
-      Box::new(RefusingExecutor { pool, control: Arc::clone(&self.control), replays })
+    if name.starts_with(&format!("{SYSTEM}-{}", PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID)) {
+      Box::new(RefusingExecutor { pool, control: Arc::clone(&self.control) })
     } else {
       pool
     }
@@ -128,16 +126,12 @@ impl DispatcherExecutorFactory for RefusingFactory {
 struct RefusingExecutor {
   pool: Box<dyn DispatcherExecutor>,
   control: Arc<Control>,
-  replays: bool,
 }
 
 impl DispatcherExecutor for RefusingExecutor {
   fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
-    let replays = self.replays;
     let taken = self.control.change(|threads| {
-      if !threads.refusing {
-        *(if replays { &mut threads.replay_tasks } else { &mut threads.plugin_tasks }) += 1;
-      }
+      threads.tasks += usize::from(!threads.refusing);
       !threads.refusing
     });
     if !taken {
@@ -145,11 +139,9 @@ impl DispatcherExecutor for RefusingExecutor {
     }
     let control = Arc::clone(&self.control);
     self.pool.execute(Runnable::new(move || {
-      if !replays {
-        drop(control.wait_while(|threads| threads.plugin_busy));
-      }
+      drop(control.wait_while(|threads| threads.busy));
       task.run();
-      control.change(|threads| *(if replays { &mut threads.replay_tasks } else { &mut threads.plugin_tasks }) -= 1);
+      control.change(|threads| threads.tasks -= 1);
     }))
   }
 
@@ -166,50 +158,32 @@ impl Drop for TempDir {
   }
 }
 
-/// Calls of one kind, each `true` when it succeeded.
-#[derive(Default)]
-struct Calls {
-  open: Vec<Pin<Box<dyn Future<Output = bool>>>>,
-  done: i64,
-  failed: i64,
-}
-
-impl Calls {
-  /// Takes the answers that are there.
-  fn collect(&mut self) {
-    let mut cx = Context::from_waker(Waker::noop());
-    let (done, failed) = (&mut self.done, &mut self.failed);
-    self.open.retain_mut(|call| match call.as_mut().poll(&mut cx) {
-      | Poll::Pending => true,
-      | Poll::Ready(succeeded) => {
-        *(if succeeded { &mut *done } else { &mut *failed }) += 1;
-        false
-      },
-    });
-  }
-
-  fn pending(&self) -> i64 {
-    self.open.len() as i64
+/// Takes the answer of `call` if it is there.
+fn answer(call: Pin<&mut (impl Future<Output = bool> + ?Sized)>) -> Option<bool> {
+  match call.poll(&mut Context::from_waker(Waker::noop())) {
+    | Poll::Pending => None,
+    | Poll::Ready(succeeded) => Some(succeeded),
   }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RefusedState {
   refusing: bool,
-  thread_busy: bool,
-  pending_writes: i64,
+  threads_busy: bool,
+  pending_changes: i64,
+  failed_changes: i64,
   writes_done: i64,
-  writes_failed: i64,
+  deletes_done: i64,
   pending_replays: i64,
+  failed_replays: i64,
   replays_done: i64,
-  replays_failed: i64,
 }
 
 struct Scene {
   journal: Arc<FileJournal>,
-  writes: Calls,
-  replays: Calls,
+  open_replays: Vec<Pin<Box<dyn Future<Output = bool>>>>,
+  answers: RefusedState,
   sequence_nr: u64,
   control: Arc<Control>,
   _system: ActorSystem,
@@ -228,17 +202,14 @@ impl Scene {
       .with_setup(std_dispatcher_prerequisites())
       .with_setup(PersistenceDispatchers::define_in(dispatchers));
     let system = ActorSystem::with_setup(SYSTEM, Arc::new(ChannelBoundary::new()), setup);
-    let dispatcher = |id| system.dispatcher_execution_context(id).expect("a persistence dispatcher");
-    let journal = FileJournal::open(
-      &dir.0,
-      dispatcher(PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID),
-      dispatcher(PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID),
-    )
-    .expect("open the journal");
+    let replay_dispatcher = system
+      .dispatcher_execution_context(PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID)
+      .expect("the replay dispatcher");
+    let journal = FileJournal::open(&dir.0, replay_dispatcher).expect("open the journal");
     Self {
       journal: Arc::new(journal),
-      writes: Calls::default(),
-      replays: Calls::default(),
+      open_replays: Vec::new(),
+      answers: RefusedState::default(),
       sequence_nr: 0,
       control,
       _system: system,
@@ -261,32 +232,58 @@ impl Scene {
       deleted: false,
     };
     let batch = JournalWriteBatch::new("p1".into(), vec![record]).expect("batch");
-    let journal = Arc::clone(&self.journal);
-    self.writes.open.push(Box::pin(async move { journal.write_messages(vec![batch]).await.is_ok() }));
+    let written = answer(pin!(async { self.journal.write_messages(vec![batch]).await.is_ok() }));
+    self.change_ended(written, |answers| &mut answers.writes_done);
+  }
+
+  fn delete(&mut self) {
+    let deleted = answer(pin!(async { self.journal.delete_messages_to("p1", self.sequence_nr).await.is_ok() }));
+    self.change_ended(deleted, |answers| &mut answers.deletes_done);
+  }
+
+  /// Counts a write or a delete by the answer that it has when its call returns. Nothing polls it again, so
+  /// one that a dispatcher runs stays without an answer.
+  fn change_ended(&mut self, answer: Option<bool>, done: impl FnOnce(&mut RefusedState) -> &mut i64) {
+    let answers = &mut self.answers;
+    *match answer {
+      | None => &mut answers.pending_changes,
+      | Some(false) => &mut answers.failed_changes,
+      | Some(true) => done(answers),
+    } += 1;
   }
 
   fn replay(&mut self) {
     let journal = Arc::clone(&self.journal);
-    self.replays.open.push(Box::pin(async move {
+    self.open_replays.push(Box::pin(async move {
       journal.replay_messages("p1", 1, u64::MAX, u64::MAX, Box::new(|_| Ok(()))).await.is_ok()
     }));
   }
 
-  /// Starts the new call, waits until the dispatchers rest, and takes the answers.
+  fn collect_replays(&mut self) {
+    let answers = &mut self.answers;
+    self.open_replays.retain_mut(|call| {
+      let answer = answer(call.as_mut());
+      match answer {
+        | None => {},
+        | Some(false) => answers.failed_replays += 1,
+        | Some(true) => answers.replays_done += 1,
+      }
+      answer.is_none()
+    });
+    answers.pending_replays = self.open_replays.len() as i64;
+  }
+
+  /// Starts the new replay, waits until the dispatcher rests, and takes the answers.
   fn settle(&mut self) {
-    for calls in [&mut self.writes, &mut self.replays] {
-      calls.collect();
-    }
+    self.collect_replays();
     self.control.rest();
-    for calls in [&mut self.writes, &mut self.replays] {
-      calls.collect();
-    }
+    self.collect_replays();
   }
 }
 
 impl Drop for Scene {
   fn drop(&mut self) {
-    self.control.change(|threads| threads.plugin_busy = false);
+    self.control.change(|threads| threads.busy = false);
   }
 }
 
@@ -298,10 +295,11 @@ impl ReplayDriver for Scene {
       | "init" => *self = Self::new(),
       | "refuseTasks" => self.control.change(|threads| threads.refusing = true),
       | "acceptTasks" => self.control.change(|threads| threads.refusing = false),
-      | "occupyThread" => self.control.change(|threads| threads.plugin_busy = true),
-      | "freeThread" | "freeThreadLost" => self.control.change(|threads| threads.plugin_busy = false),
-      | "writeEvents" | "writeEventsLost" => self.write(),
-      | "replayEvents" | "replayEventsLost" => self.replay(),
+      | "occupyThreads" => self.control.change(|threads| threads.busy = true),
+      | "freeThreads" => self.control.change(|threads| threads.busy = false),
+      | "writeEvents" | "mutantHandsWriteOff" => self.write(),
+      | "deleteEvents" | "mutantHandsDeleteOff" => self.delete(),
+      | "replayEvents" | "mutantLosesReplay" => self.replay(),
       | unknown => return Err(io::Error::other(format!("unexpected Quint action `{unknown}`")).into()),
     }
     self.settle();
@@ -310,16 +308,11 @@ impl ReplayDriver for Scene {
 
   fn observe_state(&self) -> QuintResult<Self::State> {
     let threads = self.control.threads.lock().expect("threads");
-    Ok(RefusedState {
-      refusing: threads.refusing,
-      thread_busy: threads.plugin_busy,
-      pending_writes: self.writes.pending(),
-      writes_done: self.writes.done,
-      writes_failed: self.writes.failed,
-      pending_replays: self.replays.pending(),
-      replays_done: self.replays.done,
-      replays_failed: self.replays.failed,
-    })
+    Ok(RefusedState { refusing: threads.refusing, threads_busy: threads.busy, ..self.answers.clone() })
+  }
+
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &["state"], ..ReplayConfig::default() }
   }
 }
 
@@ -335,6 +328,10 @@ impl Driver for Scene {
   fn step(&mut self, step: &Step) -> QuintResult {
     ReplayDriver::step(self, step)
   }
+
+  fn config() -> Config {
+    Config { state: &["state"], ..Config::default() }
+  }
 }
 
 fn walks(step: &str) -> Walks<'_> {
@@ -348,15 +345,27 @@ fn persistence_file_store_refused_matches_quint_spec() {
   assert!(states > 20, "replayed only {states} states");
 }
 
+/// Whether `divergence` is at `place`, the action and its field, and the journal counts one answer more there
+/// than the broken model.
+fn has_one_more(divergence: &str, place: &str) -> bool {
+  let counts =
+    divergence.split_once(&format!(" {place}: expected ")).and_then(|(_, counts)| counts.split_once(", got "));
+  counts.is_some_and(|(model, journal)| {
+    model.parse::<i64>().is_ok_and(|model| journal.parse::<i64>().is_ok_and(|journal| journal == model + 1))
+  })
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn persistence_file_store_refused_rejects_mutants() {
-  let lost_write = run_mbt(SPEC, &walks("lostWritesStep"), Scene::new()).expect_err("a write is lost");
+  let handed_off = run_mbt(SPEC, &walks("mutantWriteStep"), Scene::new()).expect_err("a write is handed off");
   assert!(
-    (lost_write.contains(" writeEventsLost.pendingWrites: expected 1, got 0"))
-      || (lost_write.contains(" freeThreadLost.pendingWrites: expected ") && lost_write.ends_with(", got 0")),
-    "{lost_write}"
+    handed_off.ends_with(" mutantHandsWriteOff.failedChanges: expected 1, got 0")
+      || handed_off.ends_with(" mutantHandsWriteOff.pendingChanges: expected 1, got 0"),
+    "{handed_off}"
   );
-  let lost_replay = run_mbt(SPEC, &walks("lostReplaysStep"), Scene::new()).expect_err("a replay is lost");
-  assert!(lost_replay.ends_with(" replayEventsLost.pendingReplays: expected 1, got 0"), "{lost_replay}");
+  let handed_off = run_mbt(SPEC, &walks("mutantDeleteStep"), Scene::new()).expect_err("a delete is handed off");
+  assert!(has_one_more(&handed_off, "mutantHandsDeleteOff.deletesDone"), "{handed_off}");
+  let lost_replay = run_mbt(SPEC, &walks("mutantReplayStep"), Scene::new()).expect_err("a replay is lost");
+  assert!(has_one_more(&lost_replay, "mutantLosesReplay.failedReplays"), "{lost_replay}");
 }

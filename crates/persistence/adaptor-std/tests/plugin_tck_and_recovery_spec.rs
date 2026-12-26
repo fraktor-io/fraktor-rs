@@ -141,7 +141,7 @@ fn file_plugins_pass_full_plugin_tck_in_isolated_temp_dirs() {
     let mut dirs = Vec::new();
     JournalTck::run_mode(mode, || {
       let dir = TempDir::new("journal-tck");
-      let store = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("open file journal");
+      let store = FileJournal::open(dir.path(), file_dispatcher()).expect("open file journal");
       dirs.push(dir);
       store
     });
@@ -402,8 +402,8 @@ fn file_plugins_run_on_the_persistence_dispatchers_that_end_with_the_system() {
   assert!(matches!(probe.expect_msg_type::<WriteResponse>(), WriteResponse::WriteMessageSuccess { .. }));
   assert_eq!(
     count_of(PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID),
-    3,
-    "and one for the writes of the journal"
+    2,
+    "the write ran inside the journal actor"
   );
 
   assert_eq!(sorted(&log.ended), Vec::<String>::new());
@@ -513,8 +513,7 @@ fn file_plugin_settings_hold_root_lock_without_reopen_and_reject_locked_roots() 
   let journal_dir = root.path().join("journal");
   let snapshot_dir = root.path().join("snapshots");
 
-  let held_journal =
-    FileJournal::open(&journal_dir, file_dispatcher(), file_dispatcher()).expect("hold journal root lock");
+  let held_journal = FileJournal::open(&journal_dir, file_dispatcher()).expect("hold journal root lock");
   let held_snapshot = LocalSnapshotStore::open(&snapshot_dir, file_dispatcher()).expect("hold snapshot root lock");
 
   let persistence_setup = PersistenceSetup::new()
@@ -545,9 +544,8 @@ fn file_plugin_settings_hold_root_lock_without_reopen_and_reject_locked_roots() 
   let _journal_actor = persistence.journal_for("").expect("journal starts after root lock is released");
   let _snapshot_actor = persistence.snapshot_store_for("").expect("snapshot store starts after root lock is released");
 
-  let competing_j = FileJournal::open(&journal_dir, file_dispatcher(), file_dispatcher())
-    .err()
-    .expect("running journal actor must keep root lock");
+  let competing_j =
+    FileJournal::open(&journal_dir, file_dispatcher()).err().expect("running journal actor must keep root lock");
   assert_eq!(competing_j.kind(), ErrorKind::WouldBlock);
   let competing_s = LocalSnapshotStore::open(&snapshot_dir, file_dispatcher())
     .err()
@@ -559,8 +557,7 @@ fn file_plugin_settings_hold_root_lock_without_reopen_and_reject_locked_roots() 
   drive_port_future(term, dilated(Duration::from_secs(5))).expect("system terminated");
   drop(system);
 
-  FileJournal::open(&journal_dir, file_dispatcher(), file_dispatcher())
-    .expect("journal root lock released after system termination");
+  FileJournal::open(&journal_dir, file_dispatcher()).expect("journal root lock released after system termination");
   LocalSnapshotStore::open(&snapshot_dir, file_dispatcher())
     .expect("snapshot root lock released after system termination");
 }
@@ -568,7 +565,7 @@ fn file_plugin_settings_hold_root_lock_without_reopen_and_reject_locked_roots() 
 #[test]
 fn blocking_port_future_isolates_io_off_caller_thread_and_panics_if_polled_after_done() {
   let dir = TempDir::new("blocking-isolation");
-  let journal = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("open journal");
+  let journal = FileJournal::open(dir.path(), file_dispatcher()).expect("open journal");
   for pid in ["orders", "accounts"] {
     let mut fut = journal.read_highest_sequence_nr(pid, 0);
     let mut pinned = Pin::new(&mut fut);
@@ -605,7 +602,7 @@ fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_pr
   );
   let journal_dir = dir.path().join("journal");
   {
-    let journal = FileJournal::open(&journal_dir, file_dispatcher(), file_dispatcher()).expect("open journal");
+    let journal = FileJournal::open(&journal_dir, file_dispatcher()).expect("open journal");
     let b1 = JournalWriteBatch::new("orders".into(), vec![r1.clone(), r2a.clone()]).expect("b1");
     let b2 = JournalWriteBatch::new("orders".into(), vec![r2b.clone(), r3.clone()]).expect("b2");
     driver.drive(journal.write_messages(vec![b1, b2])).expect("driver").expect("write");
@@ -620,7 +617,7 @@ fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_pr
   drop(handle);
 
   {
-    let recovered = FileJournal::open(&journal_dir, file_dispatcher(), file_dispatcher()).expect("recover journal");
+    let recovered = FileJournal::open(&journal_dir, file_dispatcher()).expect("recover journal");
     assert!(!tmp_file.exists(), "leftover .tmp must be removed on open");
     assert_eq!(driver.drive(recovered.read_highest_sequence_nr("orders", 0)).expect("driver").expect("high"), 3);
     let rows = driver.drive(collect_replay(&recovered, "orders", 1, 3, 10)).expect("driver").expect("replay");
@@ -628,7 +625,7 @@ fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_pr
     driver.drive(recovered.delete_messages_to("orders", 2)).expect("driver").expect("delete");
   }
   {
-    let reopened = FileJournal::open(&journal_dir, file_dispatcher(), file_dispatcher()).expect("reopen after delete");
+    let reopened = FileJournal::open(&journal_dir, file_dispatcher()).expect("reopen after delete");
     assert_eq!(driver.drive(reopened.read_highest_sequence_nr("orders", 0)).expect("driver").expect("high"), 3);
     let rows = driver.drive(collect_replay(&reopened, "orders", 1, 3, 10)).expect("driver").expect("replay");
     assert_eq!(rows, vec![r3.clone()]);
@@ -636,7 +633,7 @@ fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_pr
 
   for mode in TckMode::all() {
     let corrupt_dir = TempDir::new("corrupt-prefix");
-    let journal = FileJournal::open(corrupt_dir.path(), file_dispatcher(), file_dispatcher()).expect("open");
+    let journal = FileJournal::open(corrupt_dir.path(), file_dispatcher()).expect("open");
     let b1 = JournalWriteBatch::new("orders".into(), vec![r1.clone(), r2a.clone()]).expect("b1");
     let b2 = JournalWriteBatch::new("orders".into(), vec![r2b.clone(), r3.clone()]).expect("b2");
     driver.drive(journal.write_messages(vec![b1])).expect("driver").expect("write b1");

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Lazy blocking-I/O future that runs file storage work on a dispatcher of the actor system.
+//! Lazy blocking-I/O future that runs file storage work on a dispatcher of the actor system, or in place.
 
 use std::{
   any::Any,
@@ -81,6 +81,11 @@ impl<T> Slot<T> {
   }
 }
 
+/// Runs `action`. Its panic fails the future, as an exception fails the `Future` of a Pekko plugin.
+fn run_caught<T>(action: Action<T>, on_failure: FailureHandler<T>) -> T {
+  panic::catch_unwind(AssertUnwindSafe(action)).unwrap_or_else(|payload| on_failure(panic_message(payload)))
+}
+
 /// The work of one future on its way through the dispatcher. A dispatcher that cannot run it drops
 /// it, which completes the future with a failure, as `Future(...)` fails when its dispatcher refuses it
 /// (`Dispatcher.scala:103-118`).
@@ -92,11 +97,7 @@ struct Job<T> {
 impl<T> Job<T> {
   fn run(mut self) {
     if let Some((action, on_failure)) = self.work.take() {
-      let output = match panic::catch_unwind(AssertUnwindSafe(action)) {
-        | Ok(value) => value,
-        | Err(payload) => on_failure(panic_message(payload)),
-      };
-      self.slot.complete(output);
+      self.slot.complete(run_caught(action, on_failure));
     }
   }
 }
@@ -111,6 +112,7 @@ impl<T> Drop for Job<T> {
 
 enum FuturePhase<T> {
   Idle { executor: Arc<dyn TaskExecutor>, action: Action<T>, on_failure: FailureHandler<T> },
+  InPlace { action: Action<T>, on_failure: FailureHandler<T> },
   InFlight(Arc<Slot<T>>),
   Completed,
 }
@@ -119,8 +121,9 @@ enum FuturePhase<T> {
 ///
 /// Constructing the future performs no disk I/O. Its first poll hands the work to the dispatcher that
 /// the plugin runs its file work on, as `Future(...)(streamDispatcher)` does in Pekko
-/// (`LocalSnapshotStore.scala:64-72`), so the polling thread never executes blocking filesystem
-/// syscalls itself. Polling after completion panics.
+/// (`LocalSnapshotStore.scala:64-72`). A write or a delete of
+/// [`FileJournal`](crate::storage::FileJournal) runs in the first poll itself, on the thread of the journal
+/// actor, as in `LeveldbStore.scala:86-151`. Polling after completion panics.
 pub struct BlockingPortFuture<T> {
   phase: FuturePhase<T>,
 }
@@ -132,6 +135,14 @@ impl<T: Send + 'static> BlockingPortFuture<T> {
     on_failure: impl FnOnce(String) -> T + Send + 'static,
   ) -> Self {
     Self { phase: FuturePhase::Idle { executor, action: Box::new(action), on_failure: Box::new(on_failure) } }
+  }
+
+  /// Runs `action` in the first poll, on the polling thread, which returns its result.
+  pub(crate) fn in_place(
+    action: impl FnOnce() -> T + Send + 'static,
+    on_failure: impl FnOnce(String) -> T + Send + 'static,
+  ) -> Self {
+    Self { phase: FuturePhase::InPlace { action: Box::new(action), on_failure: Box::new(on_failure) } }
   }
 }
 
@@ -160,6 +171,7 @@ impl<T: Send + 'static> Future for BlockingPortFuture<T> {
         panic::catch_unwind(AssertUnwindSafe(|| executor.execute(Box::new(move || job.run())))).ok();
         Poll::Pending
       },
+      | FuturePhase::InPlace { action, on_failure } => Poll::Ready(run_caught(action, on_failure)),
       | FuturePhase::InFlight(slot) => {
         let output = slot.poll_result(cx.waker());
         if output.is_none() {
