@@ -176,18 +176,17 @@ impl<O: Send + 'static, I: Send + 'static> ErasedInterceptorBehavior<O> for Inte
     }
   }
 
-  fn receive(&self, ctx: &mut dyn ActorContext<O>, message: O) -> Result<PartialReceive<O>, ActorError> {
+  fn receive_in_place(&self, ctx: &mut dyn ActorContext<O>, slot: &mut Option<O>) -> Result<Behavior<O>, ActorError> {
     let rewrap = |nested: &Behavior<I>| self.rewrap_boxed(nested);
-    match self.interceptor.around_receive(ctx, message, &ReceiveTarget::new(&self.nested, Some(&rewrap)))? {
-      | PartialReceive::Handled(result) => Ok(PartialReceive::Handled(self.deduplicate(result, ctx)?)),
-      | PartialReceive::Unhandled(declined) => {
-        if TypeId::of::<O>() == TypeId::of::<I>() {
-          Ok(PartialReceive::Unhandled(cast_same_type(declined)))
-        } else {
-          Ok(PartialReceive::Handled(Behavior::unhandled()))
-        }
-      },
+    let target = ReceiveTarget::new(&self.nested, Some(&rewrap));
+    let mut declined = None;
+    let result = self.interceptor.around_receive_in_place(ctx, slot, &target, &mut declined)?;
+    if let Some(declined) = declined {
+      *slot = (TypeId::of::<O>() == TypeId::of::<I>()).then(|| cast_same_type(declined));
+      return Ok(Behavior::unhandled());
     }
+    *slot = None;
+    self.deduplicate(result, ctx)
   }
 
   fn receive_any(
@@ -207,7 +206,9 @@ impl<O: Send + 'static, I: Send + 'static> ErasedInterceptorBehavior<O> for Inte
         } else {
           *message.downcast::<O>().expect("message type matched O")
         };
-        self.receive(ctx, typed_message)
+        let mut slot = Some(typed_message);
+        let next = self.receive_in_place(ctx, &mut slot)?;
+        Ok(PartialReceive::from_slot(next, slot))
       },
       | _ => {
         let rewrap = |nested: &Behavior<I>| self.rewrap_boxed(nested);

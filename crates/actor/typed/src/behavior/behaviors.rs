@@ -264,9 +264,7 @@ impl Behaviors {
     T: 'static,
     F: Fn(&mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
   {
-    Self::try_receive_partial(move |ctx: &mut dyn ActorContext<T>, message: T| {
-      on_message(ctx, message).map(PartialReceive::Handled)
-    })
+    Behavior::receive(ReceiveBehavior::total(on_message, None))
   }
 
   /// Returns a behavior that hands each message, with the context, to
@@ -300,9 +298,7 @@ impl Behaviors {
     F: Fn(&mut dyn ActorContext<T>, T) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
     G: Fn(&mut dyn ActorContext<T>, &Signal) -> Result<Behavior<T>, ActorError> + Send + Sync + 'static,
   {
-    let on_message =
-      move |ctx: &mut dyn ActorContext<T>, message: T| on_message(ctx, message).map(PartialReceive::Handled);
-    Behavior::receive(ReceiveBehavior::new(Box::new(on_message), Some(Box::new(on_signal))))
+    Behavior::receive(ReceiveBehavior::total(on_message, Some(Box::new(on_signal))))
   }
 
   /// Returns a behavior that reacts to signals only: it keeps itself for
@@ -401,7 +397,7 @@ impl Behaviors {
     T: 'static,
     F: Fn(&mut dyn ActorContext<T>, T) -> Result<PartialReceive<T>, ActorError> + Send + Sync + 'static,
   {
-    Behavior::receive(ReceiveBehavior::new(Box::new(on_message), None))
+    Behavior::receive(ReceiveBehavior::partial(on_message))
   }
 
   /// Returns a behavior that hands each message to `on_message`, and leaves a

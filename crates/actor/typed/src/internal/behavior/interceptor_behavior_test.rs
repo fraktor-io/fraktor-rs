@@ -180,13 +180,13 @@ fn deduplicate_skips_erased_context_view_for_same_unhandled_stopped_and_receive(
   let behavior = InterceptorBehavior::new(interceptor, nested);
   let mut ctx = CountingContext::new();
 
-  let same = behavior.receive(&mut ctx, 1).expect("same succeeds").into_behavior();
+  let same = behavior.receive_in_place(&mut ctx, &mut Some(1)).expect("same succeeds");
   assert!(same.is_same());
-  let unhandled = behavior.receive(&mut ctx, 2).expect("unhandled succeeds").into_behavior();
+  let unhandled = behavior.receive_in_place(&mut ctx, &mut Some(2)).expect("unhandled succeeds");
   assert!(unhandled.is_unhandled());
-  let stopped = behavior.receive(&mut ctx, 3).expect("stopped succeeds").into_behavior();
+  let stopped = behavior.receive_in_place(&mut ctx, &mut Some(3)).expect("stopped succeeds");
   assert!(!stopped.is_alive());
-  let next = behavior.receive(&mut ctx, 4).expect("transition succeeds").into_behavior();
+  let next = behavior.receive_in_place(&mut ctx, &mut Some(4)).expect("transition succeeds");
   assert!(next.is_alive());
   assert!(!next.is_same());
 
@@ -217,10 +217,10 @@ fn homogeneous_deduplicate_still_starts_and_deduplicates_deferred_results() {
   let behavior = InterceptorBehavior::new(interceptor, nested);
   let mut ctx = CountingContext::new();
 
-  let started_same = behavior.receive(&mut ctx, 1).expect("deferred same succeeds").into_behavior();
+  let started_same = behavior.receive_in_place(&mut ctx, &mut Some(1)).expect("deferred same succeeds");
   assert!(started_same.is_same());
 
-  let deduplicated = behavior.receive(&mut ctx, 2).expect("deferred duplicate succeeds").into_behavior();
+  let deduplicated = behavior.receive_in_place(&mut ctx, &mut Some(2)).expect("deferred duplicate succeeds");
   assert!(deduplicated.is_alive());
   // Sending a message through the deduplicated behavior should invoke the interceptor only once.
   let before = seen.load(Ordering::Relaxed);

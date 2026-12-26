@@ -103,6 +103,24 @@ pub trait BehaviorInterceptor<O: Send + 'static, I: Send + 'static = O>: Any + S
     target: &ReceiveTarget<'_, I>,
   ) -> Result<PartialReceive<I>, ActorError>;
 
+  /// Intercepts the message in `slot` as [`Self::around_receive`] does, and puts
+  /// a message that the intercepted behavior gives back into `declined`.
+  ///
+  /// Not for applications. An interceptor of this crate that only passes the
+  /// message on leaves it in the slot, as each call that takes it by value
+  /// copies it.
+  #[doc(hidden)]
+  fn around_receive_in_place(
+    &self,
+    ctx: &mut dyn ActorContext<O>,
+    slot: &mut Option<O>,
+    target: &ReceiveTarget<'_, I>,
+    declined: &mut Option<I>,
+  ) -> Result<Behavior<I>, ActorError> {
+    let message = slot.take().expect("an interceptor is handed a message");
+    Ok(self.around_receive(ctx, message, target)?.into_behavior_returning(declined))
+  }
+
   /// Intercepts a signal.
   ///
   /// Mirrors `aroundSignal`. The default passes the signal on.

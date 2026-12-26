@@ -61,16 +61,28 @@ impl<'a, T: Send + 'static> ReceiveTarget<'a, T> {
   ///
   /// Panics when `ctx` does not provide an erased context view.
   pub fn apply<O: 'static>(&self, ctx: &mut dyn ActorContext<O>, message: T) -> Result<PartialReceive<T>, ActorError> {
+    let mut slot = Some(message);
+    let next = self.apply_in_place(ctx, &mut slot)?;
+    Ok(PartialReceive::from_slot(next, slot))
+  }
+
+  /// Lets the intercepted behavior handle the message in `slot`, as
+  /// [`Self::apply`] does. A message that the behavior declines is in `slot`
+  /// again.
+  pub(crate) fn apply_in_place<O: 'static>(
+    &self,
+    ctx: &mut dyn ActorContext<O>,
+    slot: &mut Option<T>,
+  ) -> Result<Behavior<T>, ActorError> {
     if let Some(erased) = ctx.as_erased_context() {
       let mut view =
         ErasedContextView::<T>::with_nested(erased, self.nested, self.rewrap, TypeId::of::<O>() != TypeId::of::<T>());
-      return self.nested.interpret_message(&mut view, message);
+      return self.nested.interpret_message_in_place(&mut view, slot);
     }
     if TypeId::of::<O>() == TypeId::of::<T>() {
       let nested = (self.nested as &dyn Any).downcast_ref::<Behavior<O>>().expect("O equals T");
-      let message_o: O = cast_same_type(message);
-      let next = nested.interpret_message(ctx, message_o)?;
-      return Ok(cast_same_type(next));
+      let slot = (slot as &mut dyn Any).downcast_mut::<Option<O>>().expect("O equals T");
+      return Ok(cast_same_type(nested.interpret_message_in_place(ctx, slot)?));
     }
     panic!("ActorContext must support erased context view for heterogeneous interception");
   }
