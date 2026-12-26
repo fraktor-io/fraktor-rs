@@ -186,7 +186,8 @@ impl Outbound {
   /// one had taken.
   fn send_until_connected(&self, stream: StreamId) -> TcpStream {
     let started = Instant::now();
-    for number in 0_u32.. {
+    let mut number = 0_u32;
+    loop {
       if let Some(connection) = self.try_accept() {
         return connection;
       }
@@ -194,9 +195,9 @@ impl Outbound {
       if let Err((error, _)) = self.streams.offer(stream, number.to_le_bytes().to_vec()) {
         assert_ne!(error, OutboundOfferError::Removed);
       }
+      number += 1;
       thread::sleep(dilated(Duration::from_millis(1)));
     }
-    unreachable!("the numbers do not end")
   }
 }
 

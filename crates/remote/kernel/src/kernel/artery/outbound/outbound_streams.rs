@@ -35,7 +35,7 @@ use fraktor_remote_port::RemoteClockPort;
 use fraktor_stream_kernel::kernel::{
   dsl::{Flow, Source},
   error::{AbruptTerminationError, StreamError},
-  flow_control::{KillSwitch, KillSwitches, SharedKillSwitch},
+  flow_control::KillSwitches,
   graph_ops::GraphFragment,
   materializer::StreamMaterializer,
   operators::sink::SinkCompletion,
@@ -44,8 +44,9 @@ use fraktor_stream_kernel::kernel::{
 };
 
 use super::{
-  LaneQueue, OutboundLane, OutboundListener, OutboundOfferError, OutboundRun, OutboundStopError, OutboundTransport,
-  TransportKillSwitch, TransportShutdownError,
+  lane::{LaneClaim, LaneQueue, OutboundLane, OutboundRun},
+  OutboundListener, OutboundOfferError, OutboundStopError, OutboundTransport, TransportKillSwitch,
+  TransportShutdownError,
 };
 use crate::kernel::{
   artery::send_queue::{SendQueueBuffer, SendQueueError, SendQueueHandle, SendQueueStage},
@@ -62,7 +63,7 @@ type Encoder<T> = dyn Fn(StreamId) -> Flow<T, ByteString, NotUsed> + Send + Sync
 /// What happens to a message that is offered to a lane.
 enum Offered<T> {
   Done(Result<(), (OutboundOfferError, T)>),
-  /// The message waits, and the stream has to start.
+  /// The message waits, and the caller has the claim to start the stream.
   Starts,
   ToRunning(SendQueueHandle<T>, T),
 }
@@ -130,7 +131,8 @@ impl<T: Send + 'static> OutboundStreams<T> {
     })
   }
 
-  /// Starts the streams, the control stream first (`associate`, `Association.scala:766-781`).
+  /// Starts the streams, the control stream first (`associate`, `Association.scala:766-781`). A stream that
+  /// another caller starts, or that has run before, is left alone.
   ///
   /// # Errors
   ///
@@ -141,14 +143,10 @@ impl<T: Send + 'static> OutboundStreams<T> {
     if lanes > 1 {
       return Err(StreamError::from_message(format!("outbound-lanes = {lanes} is not supported, only 1 is")));
     }
-    self.lanes.iter().filter(|lane| lane.queue.with(|queue| matches!(queue, LaneQueue::Waiting(_)))).try_for_each(
-      |lane| {
-        if self.transport_switch.is_shutdown() {
-          return Err(StreamError::from_error(TransportShutdownError));
-        }
-        self.start(lane)
-      },
-    )
+    // All claims come before the first start, so that no other caller overtakes the control stream.
+    let claims = self.lanes.iter().map(|lane| LaneClaim::waiting(lane, &self.transport_switch));
+    let claims: Vec<_> = claims.collect::<Result<_, _>>().map_err(StreamError::from_error)?;
+    claims.into_iter().flatten().try_for_each(|mut claim| self.start(&mut claim))
   }
 
   /// Adds `message` to the queue of `stream`. It starts a stream that has ended.
@@ -158,19 +156,20 @@ impl<T: Send + 'static> OutboundStreams<T> {
   /// Returns `message` with the reason when the stream does not take it.
   pub fn offer(&self, stream: StreamId, message: T) -> Result<(), (OutboundOfferError, T)> {
     let lane = self.lane(stream);
-    let is_shutdown = self.transport_switch.is_shutdown();
     let offered = lane.queue.with(|queue| match queue {
       | LaneQueue::Disabled => Offered::Done(Err((OutboundOfferError::Disabled, message))),
       | LaneQueue::Removed => Offered::Done(Err((OutboundOfferError::Removed, message))),
       | LaneQueue::Running(running) => Offered::ToRunning(running.clone(), message),
-      | LaneQueue::Waiting(buffer) => {
+      | LaneQueue::Waiting(buffer) | LaneQueue::Starting(buffer) => {
         Offered::Done(buffer.offer(message).map_err(|message| (OutboundOfferError::Full, message)))
       },
-      | LaneQueue::Lazy(_) if is_shutdown => Offered::Done(Err((OutboundOfferError::ShuttingDown, message))),
+      | LaneQueue::Lazy(_) if self.transport_switch.is_shutdown() => {
+        Offered::Done(Err((OutboundOfferError::ShuttingDown, message)))
+      },
       | LaneQueue::Lazy(buffer) => match buffer.offer(message) {
         | Err(message) => Offered::Done(Err((OutboundOfferError::Full, message))),
         | Ok(()) => {
-          *queue = LaneQueue::Waiting(replace(buffer, SendQueueBuffer::new(0)));
+          *queue = LaneQueue::Starting(replace(buffer, SendQueueBuffer::new(0)));
           Offered::Starts
         },
       },
@@ -182,8 +181,9 @@ impl<T: Send + 'static> OutboundStreams<T> {
         | _ => (OutboundOfferError::Stopped, message),
       }),
       | Offered::Starts => {
-        if let Err(cause) = self.start(lane) {
-          self.discard_unstarted(lane, &cause);
+        let mut claim = LaneClaim::restarted(lane);
+        if let Err(cause) = self.start(&mut claim) {
+          self.discard_unstarted(claim, &cause);
         }
         Ok(())
       },
@@ -197,7 +197,9 @@ impl<T: Send + 'static> OutboundStreams<T> {
   /// acknowledgements to wait for.
   pub fn send_to_running(&self, excludes_control: bool, mut make: impl FnMut() -> T) -> u32 {
     let lanes = self.lanes.iter().filter(|lane| !(excludes_control && lane.stream == StreamId::Control));
-    let takes = |queue: &mut LaneQueue<T>| matches!(queue, LaneQueue::Waiting(_) | LaneQueue::Running(_));
+    let takes = |queue: &mut LaneQueue<T>| {
+      matches!(queue, LaneQueue::Waiting(_) | LaneQueue::Starting(_) | LaneQueue::Running(_))
+    };
     let mut sent = 0;
     for lane in lanes.filter(|lane| lane.queue.with(takes)) {
       // Pekko counts a message that a full queue refuses, too.
@@ -215,13 +217,13 @@ impl<T: Send + 'static> OutboundStreams<T> {
     if stream == StreamId::Control {
       return self.transport.stop_idle_control();
     }
-    self.stop(self.lane(stream), OutboundStopError::Idle)
+    self.lane(stream).stop(OutboundStopError::Idle)
   }
 
   /// Stops every stream to a quarantined peer (`abortQuarantined`, `Association.scala:663-677`).
   pub fn stop_quarantined(&self) {
     for lane in &self.lanes {
-      self.stop(lane, OutboundStopError::Quarantined);
+      lane.stop(OutboundStopError::Quarantined);
     }
   }
 
@@ -257,8 +259,10 @@ impl<T: Send + 'static> OutboundStreams<T> {
     }
   }
 
-  /// Runs the stream of `lane` and gives it the queue that waits (`runOutboundControlStream` and the others).
-  fn start(&self, lane: &OutboundLane<T>) -> Result<(), StreamError> {
+  /// Runs the stream of a claimed lane and gives it the queue that waits (`runOutboundControlStream` and the
+  /// others). It fails when the shutdown has begun after the claim.
+  fn start(&self, claim: &mut LaneClaim<'_, T>) -> Result<(), StreamError> {
+    let lane = claim.lane;
     let stream = lane.stream;
     let (name, materializer) = match stream {
       | StreamId::Control => ("outboundControlStreamKillSwitch", &self.control_materializer),
@@ -272,60 +276,46 @@ impl<T: Send + 'static> OutboundStreams<T> {
         listener.dropped(stream, pending);
       }
     });
-    let (running, completed) = Source::from_graph(GraphFragment::from_stage(queue))
+    let blueprint = Source::from_graph(GraphFragment::from_stage(queue))
       .via_stage(kill_switch.flow())
       .via_stage(self.transport_switch.switch().flow())
       .via((self.encoder)(stream))
-      .to_mat(self.transport.sink(stream), Keep::both)
-      .run(materializer)?;
+      .to_mat(self.transport.sink(stream), Keep::both);
+    if self.transport_switch.is_shutdown() {
+      return Err(StreamError::from_error(TransportShutdownError));
+    }
+    let (running, completed) = blueprint.run(materializer)?;
     let run = OutboundRun { kill_switch: Some(kill_switch), completed: completed.clone(), stopping: None };
     let previous = lane.run.with(|slot| slot.replace(run));
     drop(previous);
-    let taken = lane.queue.with(|queue| match replace(queue, LaneQueue::Running(running.clone())) {
-      | LaneQueue::Waiting(buffer) => running.inject(buffer),
-      | other => {
-        *queue = other;
-        Ok(())
-      },
-    });
-    match taken {
+    match claim.run(&running) {
       | Ok(()) => running.wake(),
       | Err(buffer) => self.discard(stream, LaneQueue::Waiting(buffer)),
     }
     self.hear_end(stream, completed);
     // The association may have been removed while the stream started.
     if lane.queue.with(|queue| matches!(queue, LaneQueue::Removed)) {
-      self.stop(lane, OutboundStopError::Quarantined);
+      lane.stop(OutboundStopError::Quarantined);
     }
     Ok(())
   }
 
   /// Hands the messages of `queue` to the listener.
   fn discard(&self, stream: StreamId, queue: LaneQueue<T>) {
-    if let LaneQueue::Waiting(mut buffer) | LaneQueue::Lazy(mut buffer) = queue {
+    if let LaneQueue::Waiting(mut buffer) | LaneQueue::Starting(mut buffer) | LaneQueue::Lazy(mut buffer) = queue {
       if !buffer.is_empty() {
         self.listener.dropped(stream, buffer.drain_all());
       }
     }
   }
 
-  /// The materializer refused the stream of `lane`, so the next message tries again.
-  fn discard_unstarted(&self, lane: &OutboundLane<T>, cause: &StreamError) {
-    self.make_lazy(lane);
-    self.listener.restarts(lane.stream, Some(cause));
-  }
-
-  /// Aborts the run of `lane` through its kill switch.
-  fn stop(&self, lane: &OutboundLane<T>, reason: OutboundStopError) -> bool {
-    let kill_switch: Option<SharedKillSwitch> = lane.run.with(|run| {
-      let run = run.as_mut()?;
-      let kill_switch = run.kill_switch.take()?;
-      run.stopping = Some(reason);
-      Some(kill_switch)
-    });
-    let Some(kill_switch) = kill_switch else { return false };
-    kill_switch.abort(StreamError::from_error(reason));
-    true
+  /// The claimed stream did not start. The next message tries again, unless the transport shuts down.
+  fn discard_unstarted(&self, mut claim: LaneClaim<'_, T>, cause: &StreamError) {
+    claim.forgo();
+    self.make_lazy(claim.lane);
+    if cause.downcast_ref::<TransportShutdownError>().is_none() {
+      self.listener.restarts(claim.lane.stream, Some(cause));
+    }
   }
 
   fn hear_end(&self, stream: StreamId, completed: SinkCompletion) {

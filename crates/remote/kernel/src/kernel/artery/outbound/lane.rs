@@ -14,17 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! One run of an outbound stream (`OutboundStreamMatValues`, `Association.scala:130-133`).
+//! One outbound stream: its queue, its run, and the right to start it.
 
-use fraktor_stream_kernel::kernel::{flow_control::SharedKillSwitch, operators::sink::SinkCompletion};
+mod lane_claim;
+mod outbound_lane;
+mod outbound_run;
 
-use super::OutboundStopError;
-
-/// What a materialization of an outbound stream leaves behind.
-pub(super) struct OutboundRun {
-  /// `None` once it was used.
-  pub(super) kill_switch: Option<SharedKillSwitch>,
-  pub(super) completed: SinkCompletion,
-  /// Why the association stopped the run.
-  pub(super) stopping: Option<OutboundStopError>,
-}
+pub(super) use lane_claim::LaneClaim;
+pub(super) use outbound_lane::{LaneQueue, OutboundLane};
+pub(super) use outbound_run::OutboundRun;
