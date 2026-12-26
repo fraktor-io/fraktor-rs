@@ -48,12 +48,16 @@ struct Version {
 }
 
 impl Version {
-  /// Every `// spec-version:` line of the file counts, so a second one cannot hide.
+  /// Every `// spec-version:` line of the file counts, so a second one cannot hide. The value is
+  /// all that stands behind the one separating space, blanks included.
   fn read(text: &str) -> Self {
     let values: Vec<(usize, &str)> = text
       .lines()
       .enumerate()
-      .filter_map(|(index, line)| Some((index + 1, line.trim().strip_prefix(VERSION)?.trim())))
+      .filter_map(|(index, line)| {
+        let rest = line.trim_start().strip_prefix(VERSION)?;
+        Some((index + 1, rest.strip_prefix(' ').unwrap_or(rest)))
+      })
       .collect();
     match values.as_slice() {
       | [] => Self { header: VersionHeader::Omitted, line: 1, error: None },

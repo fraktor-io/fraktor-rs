@@ -167,7 +167,6 @@ fn the_first_three_lines_are_fixed() {
   rejects(API, &[(&format!("{license}{kind}{version}"), &swapped)], "header-order", "line 2 is not the kind");
   rejects(API, &[(&format!("{license}{kind}{version}"), &swapped)], "header-order", "line 3 is not the version");
   rejects(API, &[(version, "//\n// spec-version: 0.2.0\n")], "header-order", "line 3 is not the version");
-  rejects(API, &[(version, "// spec-version:  0.2.0\n")], "header-order", "line 3 is not the version");
   rejects(API, &[(kind, "//\n")], "header-order", "has no `// spec-kind:` line");
   rejects(API, &[(kind, "// spec-kind: contract\n")], "header-order", "unknown kind `contract`");
   rejects(API, &[(kind, "// spec-kind: interface\n// spec-kind: interface\n")], "header-order", "more than one");
@@ -189,6 +188,10 @@ fn a_new_spec_is_of_version_0_2() {
     ("// spec-version: 0.02.0\n", "begins with 0"),
     ("// spec-version: 0.2.4294967296\n", "does not fit 32 bits"),
     ("// spec-version: 0.2.0-rc1\n", "something else than digits and dots"),
+    ("// spec-version:  0.2.0\n", "something else than digits and dots"),
+    ("// spec-version: 0.2.0 \n", "something else than digits and dots"),
+    ("// spec-version: 0.1.9 \n", "something else than digits and dots"),
+    ("// spec-version: 0.2.0\n  // spec-version: 0.2.0 \n", "a second `// spec-version:` line"),
     ("// spec-version: 0.2.0\n// spec-version: 0.2.0\n", "a second `// spec-version:` line"),
     ("// spec-version: 0.2.0\n// spec-version: 0.1.0\n", "a second `// spec-version:` line"),
   ] {
@@ -197,6 +200,18 @@ fn a_new_spec_is_of_version_0_2() {
   let late = format!("{}// spec-version: 0.1.0\n", template(API));
   rejects_text(API, &late, "spec-version", "a second `// spec-version:` line");
   accepts(API, &template(API).replace("0.2.0", "0.2.17"));
+}
+
+/// A blank is no part of a version, so a row does not let such a line pass as an older spec.
+#[test]
+fn a_row_does_not_excuse_a_blank_in_the_version() {
+  for value in ["0.1.9 ", " 0.1.9", "0.1.9\t", "0.2.0 "] {
+    let text = template(API).replace("// spec-version: 0.2.0\n", &format!("// spec-version: {value}\n"));
+    let mut found = Findings::new(API);
+    check_text(API, &text, true, COMMIT, &mut found);
+    let found: Vec<_> = found.finish().into_iter().map(|one| (one.line, one.rule)).collect();
+    assert_eq!(found, [(3, "spec-version")], "{value:?}");
+  }
 }
 
 #[test]

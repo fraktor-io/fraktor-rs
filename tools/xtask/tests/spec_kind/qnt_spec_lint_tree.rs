@@ -10,8 +10,6 @@ use std::{
   sync::atomic::{AtomicU64, Ordering},
 };
 
-use workflow_verify::xtask_cli;
-
 const LOCK: &str = "docs/verification/spec-version-legacy.lock";
 const VERSION: &str = "// spec-version:";
 /// A spec that passes the rules of `0.2.x`: the one that is replayed.
@@ -63,9 +61,11 @@ impl Report {
 
 /// The repository of one replay, which goes with it.
 pub struct Tree {
-  root:  PathBuf,
+  root:    PathBuf,
+  /// Starts the `xtask` command.
+  command: fn() -> Command,
   /// The base commit for each list of rows, or for no lockfile.
-  bases: BTreeMap<Option<Vec<&'static str>>, String>,
+  bases:   BTreeMap<Option<Vec<&'static str>>, String>,
 }
 
 impl Drop for Tree {
@@ -77,9 +77,9 @@ impl Drop for Tree {
 }
 
 impl Tree {
-  pub fn new() -> Self {
+  pub fn new(command: fn() -> Command) -> Self {
     let name = format!("qnt-spec-lint-mbt-{}-{}", id(), TREES.fetch_add(1, Ordering::Relaxed));
-    let tree = Self { root: env::temp_dir().join(name), bases: BTreeMap::new() };
+    let tree = Self { root: env::temp_dir().join(name), command, bases: BTreeMap::new() };
     fs::create_dir_all(&tree.root).unwrap();
     tree.put("Cargo.toml", Some("[workspace]\nresolver = \"2\"\n"));
     let baseline = "PEKKO_BASELINE_TAG=v2.0.0\nPEKKO_BASELINE_COMMIT=9fbd2283b1cf701c90a1223bf621942c191db61f\n";
@@ -136,7 +136,7 @@ impl Tree {
 
   /// Runs the command on the tree as it is, against `base`.
   fn lint(&self, base: &str) -> Report {
-    let mut command = xtask_cli();
+    let mut command = (self.command)();
     command.args(["qnt-spec-lint"]).arg(&self.root).env("MBT_BASE_SHA", base);
     for name in ["GITHUB_ACTIONS", "GITHUB_EVENT_NAME", "GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"] {
       command.env_remove(name);
@@ -247,11 +247,8 @@ fn version_after<'a>(message: &'a str, before: &str) -> Option<&'a str> {
 fn header_answer(report: &Report, text: &str) -> HeaderAnswer {
   let answer =
     |fault, version: Option<&str>, gate| HeaderAnswer { fault, version: version.unwrap_or("0.0.0").to_owned(), gate };
-  // The command trims the version before it reads it, and then compares the whole line 3 with what
-  // it read. So a blank behind the version is refused here and not by the parser.
-  if report.error(&format!("{SPEC_PATH}:3: error[qnt-spec-lint/header-order")) == Some("line 3 is not the version") {
-    return answer("UnexpectedByte", None, "Malformed");
-  }
+  // The spec keeps every other rule, so a second error is a fault of the command.
+  assert!(report.errors.len() <= 1, "{}", report.shown);
   let found = |rule: &str| {
     let at = format!(": error[qnt-spec-lint/{rule}");
     report.errors.iter().find(|(place, _)| place.ends_with(&at)).map(|(_, message)| message.as_str())
