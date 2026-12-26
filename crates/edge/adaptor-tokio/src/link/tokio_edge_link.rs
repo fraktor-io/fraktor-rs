@@ -44,6 +44,16 @@ impl TokioEdgeLink {
     Self { outbound: Some(outbound), inbound, closed: Some(closed), waker, turn: 0 }
   }
 
+  /// Returns the wake-up of this link, which no other link shares.
+  pub(crate) fn waker(&self) -> Arc<LinkWaker> {
+    Arc::clone(&self.waker)
+  }
+
+  /// Tells whether `waker` belongs to this link.
+  pub(crate) fn is_woken_by(&self, waker: &Arc<LinkWaker>) -> bool {
+    Arc::ptr_eq(&self.waker, waker)
+  }
+
   /// Starts a turn that takes at most one full inbound queue, so that a fast device cannot keep the
   /// actor from its other messages.
   pub(crate) fn start_turn(&mut self) {

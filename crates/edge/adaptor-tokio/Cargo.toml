@@ -24,6 +24,7 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["tls12"
 
 [dev-dependencies]
 fraktor-actor = { workspace = true, features = ["tokio"] }
+fraktor-actor-port.workspace = true
 fraktor-testkit-itf = { workspace = true }
 quint-connect = "0.1.2"
 rcgen = { version = "0.13", default-features = false, features = ["crypto", "ring"] }

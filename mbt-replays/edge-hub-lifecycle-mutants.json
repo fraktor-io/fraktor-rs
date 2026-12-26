@@ -1,0 +1,13 @@
+{
+  "spec": "crates/edge/adaptor-tokio/specs/interface/edge_hub_lifecycle_contract.qnt",
+  "source": "crates/edge/adaptor-tokio/tests/tcp_gateway/hub_lifecycle_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-edge-adaptor-tokio",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-edge-adaptor-tokio",
+  "target": "tcp_gateway",
+  "test": "hub_lifecycle_mbt_test::hub_lifecycle_rejects_each_mutant",
+  "job": "quint",
+  "step": "Edge TCP gateway MBT"
+}

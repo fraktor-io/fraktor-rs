@@ -103,3 +103,68 @@ async fn a_message_does_not_answer_an_ask_that_still_waits_to_be_sent() {
     host.shutdown().await;
   }
 }
+
+#[tokio::test]
+async fn a_late_answer_does_not_go_to_the_next_ask() {
+  for (mut host, mut device) in connected("late-answer", EdgeOfflinePolicy::DropNewest, 8).await {
+    host.ask_in_vain(message(ASKED, 1)).await;
+    let second = host.ask(message(ASKED, 2));
+    assert_eq!(device.next_message().await, [0, 0, 0, ASKED, 1]);
+    assert_eq!(device.next_message().await, [0, 0, 0, ASKED, 2]);
+
+    device.send(EdgeFrameKind::Data, &[0, 0, 0, ASKED, 10]).await;
+    device.send(EdgeFrameKind::Data, &[0, 0, 0, ASKED, 20]).await;
+    assert_eq!(second.await, message(ASKED, 20), "the first answer belongs to the ask that has timed out");
+    assert_eq!(host.dead_letter().await, message(ASKED, 10));
+    assert_eq!(host.settle().await, (0, 0), "the receiver gets neither answer");
+    host.shutdown().await;
+  }
+}
+
+#[tokio::test]
+async fn an_ask_that_times_out_before_it_is_sent_still_gets_its_own_answer() {
+  for (mut host, mut device) in connected("late-send", EdgeOfflinePolicy::DropNewest, 0).await {
+    host.ask_in_vain(message(ASKED, 1)).await;
+    let second = host.ask(message(ASKED, 2));
+    device.send(EdgeFrameKind::CreditGrant, &[0, 2]).await;
+    assert_eq!(device.next_message().await, [0, 0, 0, ASKED, 1]);
+    assert_eq!(device.next_message().await, [0, 0, 0, ASKED, 2]);
+
+    device.send(EdgeFrameKind::Data, &[0, 0, 0, ASKED, 10]).await;
+    device.send(EdgeFrameKind::Data, &[0, 0, 0, ASKED, 20]).await;
+    assert_eq!(second.await, message(ASKED, 20));
+    assert_eq!(host.dead_letter().await, message(ASKED, 10));
+    host.shutdown().await;
+  }
+}
+
+#[tokio::test]
+async fn a_new_connection_owes_no_answer_to_an_ask_that_has_timed_out() {
+  for (host, mut device) in connected("lost-answer", EdgeOfflinePolicy::DropNewest, 8).await {
+    host.ask_in_vain(message(ASKED, 1)).await;
+    assert_eq!(device.next_message().await, [0, 0, 0, ASKED, 1]);
+
+    // The device has restarted, so it knows nothing of the first ask.
+    let mut device = RawDevice::new(host.raw_connection().await);
+    device.greet(8).await;
+    let second = host.ask(message(ASKED, 2));
+    assert_eq!(device.next_message().await, [0, 0, 0, ASKED, 2]);
+    device.send(EdgeFrameKind::Data, &[0, 0, 0, ASKED, 20]).await;
+    assert_eq!(second.await, message(ASKED, 20));
+    host.shutdown().await;
+  }
+}
+
+#[tokio::test]
+async fn an_ask_that_outlives_its_connection_can_be_answered_over_the_next_one() {
+  for (host, mut device) in connected("flap", EdgeOfflinePolicy::DropNewest, 8).await {
+    let reply = host.ask(message(ASKED, 1));
+    assert_eq!(device.next_message().await, [0, 0, 0, ASKED, 1]);
+
+    let mut device = RawDevice::new(host.raw_connection().await);
+    device.greet(8).await;
+    device.send(EdgeFrameKind::Data, &[0, 0, 0, ASKED, 10]).await;
+    assert_eq!(reply.await, message(ASKED, 10));
+    host.shutdown().await;
+  }
+}

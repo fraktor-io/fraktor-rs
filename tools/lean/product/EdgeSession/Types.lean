@@ -78,6 +78,13 @@ inductive offline.edge_outbound_decision.EdgeOutboundDecision where
 | EvictOldest : offline.edge_outbound_decision.EdgeOutboundDecision
 | DropNewest : offline.edge_outbound_decision.EdgeOutboundDecision
 
+/-- [fraktor_edge_domain::sequence::edge_ask_sequence::EdgeAskSequence]
+    Source: 'crates/edge/domain/src/sequence/edge_ask_sequence.rs', lines 17:0-21:1
+    Visibility: public -/
+structure sequence.edge_ask_sequence.EdgeAskSequence where
+  accepted : Std.U64
+  first_of_connection : Std.U64
+
 /-- [fraktor_edge_domain::sequence::edge_sequence::EdgeSequence]
     Source: 'crates/edge/domain/src/sequence/edge_sequence.rs', lines 10:0-10:29
     Visibility: public -/

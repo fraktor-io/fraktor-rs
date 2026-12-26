@@ -5,9 +5,10 @@ import EdgeSession.Spec
 /-! Proofs of `fraktor-edge-domain` (`crates/edge/domain/src/`, #2065), extracted by
 Aeneas into `EdgeSession.Funs`, against `EdgeSession.Spec` translated from
 `crates/edge/kernel/specs/interface/edge_session_contract.qnt`,
-`crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt`, and
+`crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt`,
 `crates/edge/kernel/specs/interface/edge_gateway_proxy_contract.qnt`, which shares the credit, queue, and
-deduplication rules:
+deduplication rules, and
+`crates/edge/adaptor-tokio/specs/interface/edge_ask_replies_contract.qnt`:
 
 | `.qnt` | theorem |
 |---|---|
@@ -26,6 +27,11 @@ deduplication rules:
 | `refusalMatchesFront`, `payloadWithinLimit` | `frame_limit_refuses_iff_oversized` |
 | `onlyWholeFramesTaken` | `frame_limit_completes_iff_whole` |
 | `waitingBufferBounded` | `frame_limit_waits_below_limit` |
+| `init`, `accepted`, `leftQueue` of `edge_ask_replies.qnt` (`EdgeAskSequence::new`, `accept`, `sent`) | `ask_sequence_new_spec`, `ask_sequence_accept_spec`, `ask_sequence_sent_refines` |
+| `evictedNumber` | `ask_sequence_evicted_refines`, `ask_sequence_evicts_the_head_of_the_queue` |
+| `expectsAnswer`, `connection` (`expects_answer`, `begin_connection`) | `ask_sequence_expects_answer_refines`, `ask_sequence_begin_connection_spec` |
+| `answeredBy` | `answered_ask_is_the_oldest_candidate`, `no_ask_is_answered_iff_no_candidate` |
+| `everyAnswerReachesItsAsk` | `timeouts_do_not_move_an_answer`, `ended_asks_of_earlier_connections_get_no_answer` |
 | `redeliverData` | `inbound_sequence_rejects_redelivery`, `inbound_sequence_accept_spec` |
 
 The specs leave sequence wrap-around out, so `sequence_successor_is_newer`,
@@ -38,7 +44,7 @@ namespace EdgeSession.Proofs
 open Aeneas Aeneas.Std Result fraktor_edge_domain
 open edge_credit_budget edge_profile edge_reconnect_backoff
 open offline.edge_offline_policy offline.edge_outbound_decision
-open sequence.edge_sequence sequence.edge_inbound_sequence
+open sequence.edge_sequence sequence.edge_inbound_sequence sequence.edge_ask_sequence
 open session.edge_session_state session.edge_session_event session.edge_session_error
 open session.edge_session_transition
 open wire.edge_frame_limit wire.edge_payload_progress
@@ -421,6 +427,219 @@ theorem inbound_sequence_rejects_redelivery (candidate : EdgeSequence) :
     have := hr.1.mp (by simpa using htrue) candidate rfl
     exact sequence_newer_is_irreflexive candidate this
   exact ⟨hfalse, hr.2.2 hfalse⟩
+
+private theorem u64_saturating_sub_val (x y : U64) :
+    (core.num.U64.saturating_sub x y).val = x.val - y.val := by
+  simp only [core.num.U64.saturating_sub, UScalar.saturating_sub, UScalar.val, BitVec.toNat_ofNat]
+  have hmax : Max.max 0 (x.bv.toNat - y.bv.toNat) = x.bv.toNat - y.bv.toNat :=
+    Nat.max_eq_right (Nat.zero_le _)
+  rw [hmax]
+  exact Nat.mod_eq_of_lt (by scalar_tac)
+
+private theorem u64_saturating_add_val (x y : U64) :
+    (core.num.U64.saturating_add x y).val = min U64.max (x.val + y.val) := by
+  have hm : UScalar.max UScalarTy.U64 = U64.max := by simp [U64.max_eq]
+  have hb : U64.max < 2 ^ 64 := by simp [U64.max_eq]
+  simp only [UScalar.val, core.num.U64.saturating_add, UScalar.saturating_add, BitVec.toNat_ofNat]
+  rw [hm]
+  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.min_le_left _ _) hb)
+
+/- Informal outline: both fields are the literal zero. -/
+/-- `EdgeAskSequence::new` starts with no accepted message, before the first connection. -/
+theorem ask_sequence_new_spec :
+    EdgeAskSequence.new ⦃ s => s.accepted.val = 0 ∧ s.first_of_connection.val = 0 ⦄ := by
+  unfold EdgeAskSequence.new
+  simp [WP.spec_ok]
+
+/- Informal outline: `accept` returns the old count and adds one to it, which saturates at the largest
+   `u64`. -/
+/-- `EdgeAskSequence::accept` gives a message the number of messages accepted before it, for every
+count. The count stops at `u64::MAX`. -/
+theorem ask_sequence_accept_spec (s : EdgeAskSequence) :
+    EdgeAskSequence.accept s ⦃ r =>
+      r.1 = s.accepted ∧
+      r.2.accepted.val = min U64.max (s.accepted.val + 1) ∧
+      r.2.first_of_connection = s.first_of_connection ⦄ := by
+  unfold EdgeAskSequence.accept
+  simp only [lift, bind_ok, WP.spec_ok]
+  exact ⟨trivial, by simpa using u64_saturating_add_val s.accepted 1#u64, trivial⟩
+
+/- Informal outline: `begin_connection` stores its argument in one of the two fields. -/
+/-- `EdgeAskSequence::begin_connection` moves the first number of the connection only. -/
+theorem ask_sequence_begin_connection_spec (s : EdgeAskSequence) (sent : U64) :
+    EdgeAskSequence.begin_connection s sent ⦃ r =>
+      r.first_of_connection = sent ∧ r.accepted = s.accepted ⦄ := by
+  unfold EdgeAskSequence.begin_connection
+  simp [WP.spec_ok]
+
+/- Informal outline: the saturating difference of two `u64` is the integer difference cut off at zero. -/
+/-- `EdgeAskSequence::sent` is `leftQueue`, also for a queue longer than what was accepted. -/
+theorem ask_sequence_sent_refines (s : EdgeAskSequence) (queued : U64) :
+    EdgeAskSequence.sent s queued ⦃ r =>
+      (r.val : Int) = leftQueue s.accepted.val queued.val ⦄ := by
+  unfold EdgeAskSequence.sent leftQueue
+  simp only [WP.spec_ok]
+  have h := u64_saturating_sub_val s.accepted queued
+  scalar_tac
+
+/- Informal outline: `evicted` is one less than `sent`, and `none` when that would be below zero. -/
+/-- `EdgeAskSequence::evicted` is `evictedNumber`, with `none` in place of -1. -/
+theorem ask_sequence_evicted_refines (s : EdgeAskSequence) (queued : U64) :
+    EdgeAskSequence.evicted s queued ⦃ r =>
+      (r.elim (-1) (fun n => (n.val : Int))) = evictedNumber s.accepted.val queued.val ⦄ := by
+  unfold EdgeAskSequence.evicted
+  refine WP.spec_bind (ask_sequence_sent_refines s queued) ?_
+  intro sent hsent
+  unfold evictedNumber
+  rw [← hsent]
+  split_ifs with hzero
+  · simp [WP.spec_ok, hzero]
+  · have hpos : 1 ≤ sent.val := by scalar_tac
+    refine WP.spec_bind (U64.sub_spec hpos) ?_
+    intro i hi
+    simp only [WP.spec_ok, Option.elim_some]
+    scalar_tac
+
+/- Informal outline: with `queued < accepted`, the queue before the eviction starts at
+   `accepted - queued - 1`, which is `evictedNumber`, and goes on with the queue after it. -/
+/-- The evicted message is the head of the queue, and the rest of the queue stays: before the
+eviction the queue held one message more than the `queued` that it holds now. There is no evicted
+message exactly when all accepted messages wait. -/
+theorem ask_sequence_evicts_the_head_of_the_queue (s : EdgeAskSequence) (queued : U64) :
+    EdgeAskSequence.evicted s queued ⦃ r =>
+      (r = none ↔ s.accepted.val ≤ queued.val) ∧
+      ∀ n, r = some n →
+        waitingNumbers s.accepted.val (queued.val + 1) =
+          n.val :: waitingNumbers s.accepted.val queued.val ⦄ := by
+  apply WP.spec_mono (ask_sequence_evicted_refines s queued)
+  intro r hr
+  unfold evictedNumber leftQueue at hr
+  cases r with
+  | none =>
+    simp only [Option.elim_none] at hr
+    exact ⟨by simp only [true_iff]; scalar_tac, by simp⟩
+  | some n =>
+    simp only [Option.elim_some] at hr
+    refine ⟨by simp only [reduceCtorEq, false_iff]; scalar_tac, ?_⟩
+    rintro m hm
+    obtain rfl : n = m := by simpa using hm
+    unfold waitingNumbers
+    have hhead : s.accepted.val - (queued.val + 1) = n.val := by scalar_tac
+    have htail : s.accepted.val - queued.val = n.val + 1 := by scalar_tac
+    rw [hhead, htail, List.range'_succ]
+
+/- Informal outline: the branches of `expects_answer` test the two parts of `ExpectsAnswer`. -/
+/-- `EdgeAskSequence::expects_answer` is `expectsAnswer`, for all numbers. -/
+theorem ask_sequence_expects_answer_refines (s : EdgeAskSequence) (number sent : U64) (ended : Bool) :
+    EdgeAskSequence.expects_answer s number sent ended ⦃ r =>
+      r = true ↔ ExpectsAnswer number.val sent.val ended s.first_of_connection.val ⦄ := by
+  unfold EdgeAskSequence.expects_answer ExpectsAnswer
+  split_ifs with hsent hended <;> simp only [WP.spec_ok]
+  · simp only [hended, decide_eq_true_eq]
+    constructor
+    · intro h
+      exact ⟨by scalar_tac, Or.inr (by scalar_tac)⟩
+    · rintro ⟨_, h | h⟩
+      · simp at h
+      · scalar_tac
+  · simp only [true_iff]
+    exact ⟨by scalar_tac, Or.inl (by simpa using hended)⟩
+  · simp only [Bool.false_eq_true, false_iff, not_and]
+    intro h
+    exact absurd h (by scalar_tac)
+
+private theorem is_candidate_iff (s : EdgeAskSequence) (actor : Int) (sent : U64) (slot : AskSlot) :
+    isCandidate s actor sent slot = true ↔
+      slot.target = actor ∧
+        ExpectsAnswer slot.number.val sent.val slot.ended s.first_of_connection.val := by
+  have h := ask_sequence_expects_answer_refines s slot.number sent slot.ended
+  unfold isCandidate
+  simp only [decide_eq_true_eq]
+  refine and_congr_right fun _ => ⟨fun htrue => ?_, fun hexpects => ?_⟩
+  · obtain ⟨r, hr, hiff⟩ := WP.spec_exists (WP.spec_and htrue h)
+    exact hiff.mp hr
+  · exact WP.spec_mono h fun r hiff => hiff.mpr hexpects
+
+/- Informal outline: `find?` returns the first candidate. Every other one comes later in a list that
+   is ordered by number, so its number is not lower. -/
+/-- The answered ask is `oldest(candidates(actor))`: a message of the actor reaches a sent ask of that
+actor, and no sent ask of the actor that still has its place is older. -/
+theorem answered_ask_is_the_oldest_candidate (s : EdgeAskSequence) (actor : Int) (sent : U64)
+    (slots : List AskSlot) (hsorted : slots.Pairwise (fun a b => a.number.val ≤ b.number.val))
+    (found : AskSlot) (hfound : answeredBy s actor sent slots = some found) :
+    found ∈ slots ∧ found.target = actor ∧
+      ExpectsAnswer found.number.val sent.val found.ended s.first_of_connection.val ∧
+      ∀ other ∈ slots, other.target = actor →
+        ExpectsAnswer other.number.val sent.val other.ended s.first_of_connection.val →
+        found.number.val ≤ other.number.val := by
+  unfold answeredBy at hfound
+  obtain ⟨hcandidate, before, after, rfl, hbefore⟩ := List.find?_eq_some_iff_append.mp hfound
+  obtain ⟨htarget, hexpects⟩ := (is_candidate_iff s actor sent found).mp hcandidate
+  refine ⟨by simp, htarget, hexpects, ?_⟩
+  intro other hother hactor hother_expects
+  have hother_candidate := (is_candidate_iff s actor sent other).mpr ⟨hactor, hother_expects⟩
+  rcases List.mem_append.mp hother with hin | hin
+  · have := hbefore other hin
+    simp [hother_candidate] at this
+  · rcases List.mem_cons.mp hin with rfl | hlater
+    · exact Nat.le_refl _
+    · have htail := (List.pairwise_append.mp hsorted).2.1
+      exact (List.pairwise_cons.mp htail).1 other hlater
+
+/- Informal outline: `find?` returns nothing exactly when no element is a candidate. -/
+/-- A message goes to the receiver exactly when no sent ask of its actor has a place. -/
+theorem no_ask_is_answered_iff_no_candidate (s : EdgeAskSequence) (actor : Int) (sent : U64)
+    (slots : List AskSlot) :
+    answeredBy s actor sent slots = none ↔
+      ∀ slot ∈ slots, slot.target = actor →
+        ¬ ExpectsAnswer slot.number.val sent.val slot.ended s.first_of_connection.val := by
+  unfold answeredBy
+  rw [List.find?_eq_none]
+  constructor
+  · intro h slot hslot htarget hexpects
+    exact h slot hslot ((is_candidate_iff s actor sent slot).mpr ⟨htarget, hexpects⟩)
+  · intro h slot hslot hcandidate
+    obtain ⟨htarget, hexpects⟩ := (is_candidate_iff s actor sent slot).mp hcandidate
+    exact h slot hslot htarget hexpects
+
+/- Informal outline: for an ask of the current connection, `ExpectsAnswer` is `number < sent` whether
+   it has ended or not. So both lists have their first candidate at the same place. -/
+/-- Timeouts do not move an answer to another ask: whichever asks of the current connection have
+ended, the message answers the ask with the same number. -/
+theorem timeouts_do_not_move_an_answer (s : EdgeAskSequence) (actor : Int) (sent : U64)
+    (slots : List AskSlot) (ends : AskSlot → Bool)
+    (hcurrent : ∀ slot ∈ slots, s.first_of_connection.val ≤ slot.number.val) :
+    (answeredBy s actor sent (slots.map fun slot => { slot with ended := ends slot })).map
+        AskSlot.number =
+      (answeredBy s actor sent slots).map AskSlot.number := by
+  unfold answeredBy
+  rw [List.find?_map, Option.map_map]
+  have hsame : ∀ slot ∈ slots,
+      (isCandidate s actor sent ∘ fun slot => { slot with ended := ends slot }) slot =
+        isCandidate s actor sent slot := by
+    intro slot hslot
+    have hnumber : (s.first_of_connection.val : Int) ≤ slot.number.val := by
+      exact_mod_cast hcurrent slot hslot
+    rw [Bool.eq_iff_iff, Function.comp_apply, is_candidate_iff, is_candidate_iff]
+    simp [ExpectsAnswer, hnumber]
+  rw [List.find?_congr hsame]
+  rfl
+
+/- Informal outline: an ended ask below the first number of the connection fails both alternatives of
+   `ExpectsAnswer`. -/
+/-- After a new connection, an ask that was sent before it and has ended takes no answer, so a device
+that has lost it does not shift the answers of the later asks. -/
+theorem ended_asks_of_earlier_connections_get_no_answer (s : EdgeAskSequence) (actor : Int)
+    (sent before : U64) (slots : List AskSlot) (found : AskSlot) :
+    EdgeAskSequence.begin_connection s before ⦃ s' =>
+      answeredBy s' actor sent slots = some found →
+        found.ended = false ∨ before.val ≤ found.number.val ⦄ := by
+  apply WP.spec_mono (ask_sequence_begin_connection_spec s before)
+  rintro s' ⟨hfirst, _⟩ hfound
+  have hcandidate := List.find?_some hfound
+  obtain ⟨_, _, hplace⟩ := (is_candidate_iff s' actor sent found).mp hcandidate
+  rw [hfirst] at hplace
+  exact hplace.imp id (fun h => by exact_mod_cast h)
 
 /- Informal outline: `new` stores its argument in the only field. -/
 /-- `EdgeFrameLimit::new` keeps the largest payload size. -/

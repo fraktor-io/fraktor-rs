@@ -17,6 +17,7 @@ use fraktor_actor_kernel::kernel::{
   },
   event::EventClass,
   message::Message,
+  pattern::AskError,
   timing::timeout::Timeout,
 };
 use fraktor_edge_adaptor_tokio::{
@@ -119,6 +120,13 @@ impl Host {
   pub(crate) fn ask(&self, message: EdgeMessage) -> impl Future<Output = EdgeMessage> {
     let reply = self.gateway.ask_with_timeout(message, ask_timeout());
     async { reply.await.expect("a reply").downcast_ref::<EdgeMessage>().expect("an edge message").clone() }
+  }
+
+  /// Asks the device, and returns once nobody waits for the reply any more.
+  pub(crate) async fn ask_in_vain(&self, message: EdgeMessage) {
+    let reply = self.gateway.ask_with_timeout(message, Timeout::new(dilated(Duration::from_millis(20))));
+    let failure = within_deadline("the ask to time out", reply).await.expect_err("the device does not answer in time");
+    assert!(matches!(failure, AskError::AskTimedOut(_)), "the ask timed out, but failed with {failure:?}");
   }
 
   pub(crate) fn tell(&self, message: EdgeMessage) {
