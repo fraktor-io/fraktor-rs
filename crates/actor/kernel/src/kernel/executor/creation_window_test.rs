@@ -739,3 +739,65 @@ fn an_actor_thrown_away_unstarted_sends_no_create_to_dead_letters() {
   assert!(!executor.has_entry(&child), "the stopping parent throws the child away");
   assert_eq!(texts_of(&letters, &child), ["Suspend", "a normal message"]);
 }
+
+/// A plain child whose start was refused is a child like any other: the end of its
+/// parent stops it (`dungeon/FaultHandling.scala:188`, `dungeon/Children.scala:132-146`).
+/// Only a refused router head leaves such a routee as it is
+/// (`routing/RoutedActorCell.scala:114-130`).
+#[test]
+fn only_a_refused_router_head_leaves_a_child_whose_start_was_refused() {
+  type End = fn(&Executor, &ActorRef);
+  let ends: [(&str, End, bool); 2] = [
+    ("an ordinary parent", |executor, parent| executor.finalize_actor_node(parent), true),
+    ("a refused head", |executor, parent| executor.abort_rejected_router_head(parent, None), false),
+  ];
+  for (who, end, is_stopped) in ends {
+    let pool = HeldPool::default();
+    let locks = Arc::new(StdLockFactory);
+    let executor = pooled_executor("RefusedChild", &Arc::new(ChannelBoundary::new()), &pool, locks);
+    let parent = executor.try_spawn_user(Props::empty(), Some("parent")).unwrap();
+    while pool.run_next() {}
+    pool.next.lock().unwrap().extend([Handling::Refuse, Handling::Refuse]);
+    let refusal = executor.spawn_named_child(&parent, Props::empty(), "child");
+    assert!(matches!(refusal, Err(ActorCreationError::RejectedExecution(_))), "{who}: {refusal:?}");
+    let child = parent.child_by_name("child").expect("the child stays under its parent");
+
+    end(&executor, &parent);
+    while pool.run_next() {}
+
+    assert_eq!(child.mailbox_is_closed(), is_stopped, "{who}");
+    executor.force_release();
+  }
+}
+
+/// A pool whose start failed starts its routees again in the run of its head, which
+/// has a routee under watch when it goes idle (`routing/RoutedActorCell.scala:58-62`,
+/// `:114-130`): the head stops with the last of them.
+#[test]
+fn a_head_that_retried_its_start_and_is_idle_hears_of_the_end_of_its_routees() {
+  let pool = HeldPool::default();
+  let locks = Arc::new(StdLockFactory);
+  let executor = pooled_executor("RetriedPool", &Arc::new(ChannelBoundary::new()), &pool, locks);
+  let strategy = SupervisorStrategy::default_strategy().with_decider(|_, _| Directive::Restart);
+  let user = executor.user_guardian().clone();
+  let parent = executor.try_spawn_child_from_weak(&user, Props::empty(), Some("parent"), strategy.clone()).unwrap();
+  while pool.run_next() {}
+  let props = Props::empty().with_router(RouterConfig::new(PoolKind::RoundRobin, 2));
+  let head = executor.try_spawn_child_from_weak(&parent, props, Some("pool"), strategy).unwrap();
+  // The first routee is refused in the run of the parent, so the start fails.
+  pool.next.lock().unwrap().extend([Handling::Refuse, Handling::Refuse]);
+  while pool.run_next() {}
+
+  let mailbox = executor.mailbox_of(&head).expect("the head goes on");
+  assert!(pool.next.lock().unwrap().is_empty(), "the pool has refused the routee");
+  assert!(mailbox.queued_system_messages().is_empty(), "nothing waits in the idle head");
+  let routees = head.children_hub().expect("the head has children").children();
+  assert_eq!(routees.len(), 2, "the retry has started the routees");
+
+  for routee in &routees {
+    assert!(!head.mailbox_is_closed(), "the head goes on while it has a routee");
+    executor.stop(routee);
+    while pool.run_next() {}
+  }
+  assert!(head.mailbox_is_closed(), "the head has heard of the end of every routee");
+}

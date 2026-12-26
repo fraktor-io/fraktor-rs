@@ -6,7 +6,7 @@ pekko_source: >-
 current_behavior: >-
   Both refuse the router with a ConfigurationException when a later routee or the resizer fails. Pekko
   only wraps the failure and does not stop the routees that it has already started, so they go on running.
-  In fraktor `abandon_initial_routees` (`crates/actor/kernel/src/kernel/executor/routing.rs:957-966`)
+  In fraktor `abandon_initial_routees` (`crates/actor/kernel/src/kernel/executor/routing.rs:961-971`)
   sends each of them a PoisonPill, so they stop.
 issue: '#3031'
 resolution_plan: >-
