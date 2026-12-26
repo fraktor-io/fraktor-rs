@@ -136,18 +136,63 @@ module typed_delivery_only_flow_control {
 
   action step = any { send, lose, confirm, retry, replace }
 
+  // What the state variables, except `asked`, keep between two steps.
+  pure def isConsistent(
+    d: Demand, start: int, mark: bool, last: int, waiting: int, done: int, through: int, held: List[int]
+  ): bool = and {
+    d.open iff d.sent < d.limit,
+    d.limit <= d.sent + 1 + WINDOW,
+    last <= d.sent,
+    waiting == 0 or waiting == last,
+    done <= last,
+    start <= d.sent + 1,
+    held.length() <= WINDOW,
+    waiting == 0 implies held == [],
+    // The rest is what the induction below needs besides.
+    0 <= done,
+    1 <= start,
+    last == 0 or start <= last,
+    waiting == 0 implies done == last,
+    mark implies (waiting > 0 and through == waiting + WINDOW - 1),
+    held.indices().forall(i => and {
+      last < held[i],
+      held[i] <= d.sent,
+      i > 0 implies held[i - 1] < held[i],
+    }),
+  }
+
   val invariant = and {
-    demand.open iff demand.sent < demand.limit,
-    demand.limit <= demand.sent + 1 + WINDOW,
-    received <= demand.sent,
-    delivered == 0 or delivered == received,
-    confirmed <= received,
-    first <= demand.sent + 1,
-    stash.length() <= WINDOW,
-    delivered == 0 implies stash == [],
+    isConsistent(demand, first, marked, received, delivered, confirmed, window, stash),
     // A connected consumer controller that asks again always gets another message.
     asked.length() > 0 and asked[0].viaTimeout implies demand.open,
   }
+
+  // Any state that keeps the invariant. No action reads `asked`, so it is left empty.
+  action anyConsistentState = {
+    nondet sent = Int.oneOf()
+    nondet limit = Int.oneOf()
+    nondet open = Bool.oneOf()
+    nondet start = Int.oneOf()
+    nondet mark = Bool.oneOf()
+    nondet last = Int.oneOf()
+    nondet waiting = Int.oneOf()
+    nondet done = Int.oneOf()
+    nondet through = Int.oneOf()
+    nondet one = Int.oneOf()
+    nondet two = Int.oneOf()
+    nondet three = Int.oneOf()
+    nondet four = Int.oneOf()
+    nondet count = 0.to(WINDOW).oneOf()
+    val d = { sent: sent, limit: limit, open: open }
+    val held = [one, two, three, four].slice(0, count)
+    all {
+      isConsistent(d, start, mark, last, waiting, done, through, held),
+      demand' = d, first' = start, marked' = mark, received' = last, delivered' = waiting,
+      confirmed' = done, window' = through, stash' = held, asked' = [],
+    }
+  }
+
+  run startIsConsistentTest = init.expect(invariant)
 
   // ConsumerControllerSpec.scala:673-705
   run acceptLostMessageTest = init
@@ -172,4 +217,14 @@ module typed_delivery_only_flow_control {
     .then(replace).then(lose)
     .then(send).expect(delivered == 3 and not(marked) and window == 6)
     .then(confirm).expect(asked == [] and invariant)
+}
+
+// `quint verify` proves the invariant by induction: one step from every state that keeps it, together
+// with `startIsConsistentTest`, covers walks of every length.
+module typed_delivery_only_flow_control_induction {
+  import typed_delivery_only_flow_control as flow
+
+  action init = flow::anyConsistentState
+  action step = flow::step
+  val invariant = flow::invariant
 }
