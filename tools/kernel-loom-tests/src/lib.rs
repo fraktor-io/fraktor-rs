@@ -15,10 +15,10 @@
 
 extern crate alloc;
 // The kernel's source names `portable_atomic`, and finds `atomics` there.
-#[cfg(loom)]
-extern crate self as portable_atomic;
 #[cfg(not(loom))]
 extern crate plain_portable_atomic as portable_atomic;
+#[cfg(loom)]
+extern crate self as portable_atomic;
 #[cfg(loom)]
 extern crate std;
 
@@ -36,6 +36,8 @@ pub mod atomics;
 pub mod bounded_wait;
 #[cfg(loom)]
 pub mod cell_frame;
+#[cfg(loom)]
+pub mod close_during_hand_over;
 #[cfg(loom)]
 pub mod default_queue;
 #[cfg(loom)]
