@@ -12,7 +12,11 @@
   "negative_controls": [
     "typed-delivery-retry-gap-resend",
     "typed-delivery-retry-late-confirm",
-    "typed-delivery-retry-timer"
+    "typed-delivery-retry-timer",
+    "typed-delivery-retry-missing-full-resend",
+    "typed-delivery-retry-entered-resending",
+    "typed-delivery-retry-endless-resending",
+    "typed-delivery-retry-kept-stash"
   ],
   "test": "reliable_delivery_retry_test::delivery_retry_matches_quint",
   "target_files": [
