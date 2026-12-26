@@ -18,6 +18,7 @@
 //! adaptors, with the refusals of `ConfigSSLEngineProvider.scala:139-181` beside them.
 
 mod remote_tls {
+  mod bad_record;
   mod certificates;
   mod quint_replay;
   mod replay;

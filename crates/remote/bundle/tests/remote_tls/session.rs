@@ -47,6 +47,8 @@ use fraktor_remote_port::{
 };
 use tokio::{runtime::Runtime, task, time::timeout};
 
+use super::bad_record::BadRecord;
+
 pub(crate) type Engines = Arc<dyn RemoteTlsEnginePort>;
 pub(crate) type Frame = (u8, Vec<u8>);
 
@@ -128,10 +130,65 @@ pub(crate) struct Session {
   client: Client,
   runtime: Arc<Runtime>,
   frames: Receiver<Frame>,
-  reader: JoinHandle<Result<usize, Refusal>>,
+  reader: JoinHandle<FirstRead>,
+  bad_record: BadRecord,
+}
+
+/// How the first read of the server ended.
+enum FirstRead {
+  Ended(Result<usize, Refusal>),
+  /// The caller dropped the future while the alert for a bad record waited for the peer.
+  Cancelled(Box<TokioTcpConnection>),
+}
+
+impl FirstRead {
+  fn ended(self) -> Result<usize, Refusal> {
+    match self {
+      | Self::Ended(end) => end,
+      | Self::Cancelled(connection) => panic!("no record was bad: {connection:?}"),
+    }
+  }
+}
+
+/// A session after a bad record. The server has not been told yet, and the client still does not read.
+pub(crate) struct FailedSession {
+  _client: Client,
+  runtime: Arc<Runtime>,
+  first_read: FirstRead,
+}
+
+impl FailedSession {
+  /// What the server gets when it reads again, or `None` when that read waits. The `std` adaptor cannot
+  /// cancel a read, so there it is the end of the only read.
+  pub(crate) fn read_again(self) -> Option<Result<usize, Refusal>> {
+    let mut server = match self.first_read {
+      | FirstRead::Ended(end) => return Some(end),
+      | FirstRead::Cancelled(server) => server,
+    };
+    let (sender, frames) = channel();
+    let end = self.runtime.block_on(async {
+      let mut decoder = TokioRemoteBundle::frame_decoder(server.config());
+      let mut sink = FrameSender(sender);
+      timeout(patience(), server.read_frames_into(&mut decoder, &mut sink)).await
+    });
+    assert!(frames.try_recv().is_err(), "a failed session delivers nothing");
+    end.ok().map(|end| end.map_err(Refusal::from))
+  }
 }
 
 impl Session {
+  /// Sends a record that the server cannot decrypt, and never takes its alert.
+  pub(crate) fn fail_during_alert(mut self) -> FailedSession {
+    self.bad_record.arm();
+    self.write(&frame(b"bad"));
+    let first_read = self.reader.join().expect("reader");
+    assert!(self.frames.try_recv().is_err(), "a bad record delivers nothing");
+    if matches!(self.client, Client::Tokio(_)) {
+      assert!(matches!(first_read, FirstRead::Cancelled(_)), "the alert was not held up");
+    }
+    FailedSession { _client: self.client, runtime: self.runtime, first_read }
+  }
+
   pub(crate) fn write(&mut self, bytes: &[u8]) {
     match &mut self.client {
       | Client::Std(client) => client.write(bytes),
@@ -155,7 +212,7 @@ impl Session {
         client.close();
       },
     }
-    self.reader.join().expect("reader")
+    self.reader.join().expect("reader").ended()
   }
 
   /// Ends the output of the client.
@@ -164,7 +221,7 @@ impl Session {
       | Client::Std(client) => client.shutdown_write().expect("shutdown"),
       | Client::Tokio(client) => self.runtime.block_on(client.shutdown_write()).expect("shutdown"),
     }
-    self.reader.join().expect("reader")
+    self.reader.join().expect("reader").ended()
   }
 }
 
@@ -311,7 +368,8 @@ impl Connector {
     &self,
     client: Result<Client, Refusal>,
     server: Result<S, Refusal>,
-    read: impl FnOnce(S, FrameSender) -> Result<usize, Refusal> + Send + 'static,
+    bad_record: BadRecord,
+    read: impl FnOnce(S, FrameSender) -> FirstRead + Send + 'static,
   ) -> Attempt
   where
     S: Send + 'static,
@@ -329,7 +387,7 @@ impl Connector {
     };
     let (sender, frames) = channel();
     let reader = thread::spawn(move || read(server, FrameSender(sender)));
-    let session = Session { client, runtime: Arc::clone(&self.runtime), frames, reader };
+    let session = Session { client, runtime: Arc::clone(&self.runtime), frames, reader, bad_record };
     Attempt { client: Ok(()), server: Ok(()), session: Some(session) }
   }
 
@@ -359,12 +417,14 @@ impl Connector {
     client_engines: &Engines,
   ) -> Attempt {
     let address = listener.local_addr();
+    let bad_record = BadRecord::default();
+    let client_engines = bad_record.between(client_engines);
     let server = thread::spawn(move || {
       let handshake = listener.accept_tls(&server_engines)?;
       handshake.set_read_timeout(Some(patience()))?;
       handshake.complete()
     });
-    let client = StdTcpConnection::connect_tls(address, "localhost", config, client_engines).and_then(|handshake| {
+    let client = StdTcpConnection::connect_tls(address, "localhost", config, &client_engines).and_then(|handshake| {
       handshake.set_read_timeout(Some(patience()))?;
       handshake.complete()
     });
@@ -372,9 +432,10 @@ impl Connector {
     self.attempt(
       client.map(Client::Std).map_err(Refusal::from),
       server.map_err(Refusal::from),
+      bad_record,
       |mut server, mut sink| {
         let mut decoder = StdRemoteBundle::frame_decoder(server.config());
-        server.read_frames_into(&mut decoder, &mut sink).map_err(Refusal::from)
+        FirstRead::Ended(server.read_frames_into(&mut decoder, &mut sink).map_err(Refusal::from))
       },
     )
   }
@@ -386,22 +447,32 @@ impl Connector {
     server_engines: Engines,
     client_engines: &Engines,
   ) -> Attempt {
+    let bad_record = BadRecord::default();
+    let (client_engines, server_engines) = (bad_record.between(client_engines), bad_record.between(&server_engines));
     let (client, server) = self.runtime.block_on(async {
       let address = listener.local_addr();
       let server = tokio::spawn(async move { listener.accept_tls(&server_engines).await?.complete().await });
-      let client =
-        async { TokioTcpConnection::connect_tls(address, "localhost", config, client_engines).await?.complete().await };
+      let client = async {
+        TokioTcpConnection::connect_tls(address, "localhost", config, &client_engines).await?.complete().await
+      };
       let client = timeout(patience(), client).await.expect("the client ends its handshake");
       (client, timeout(patience(), server).await.expect("the server ends its handshake").expect("server"))
     });
-    let runtime = Arc::clone(&self.runtime);
+    let (runtime, alert) = (Arc::clone(&self.runtime), bad_record.clone());
     let read = move |mut server: TokioTcpConnection, mut sink| {
       runtime.block_on(async {
         let mut decoder = TokioRemoteBundle::frame_decoder(server.config());
-        let read = server.read_frames_into(&mut decoder, &mut sink);
-        timeout(patience(), read).await.expect("the client closes").map_err(Refusal::from)
+        let end = tokio::select! {
+          biased;
+          end = timeout(patience(), server.read_frames_into(&mut decoder, &mut sink)) => Some(end),
+          () = alert.is_answered() => None,
+        };
+        match end {
+          | Some(end) => FirstRead::Ended(end.expect("the client closes").map_err(Refusal::from)),
+          | None => FirstRead::Cancelled(Box::new(server)),
+        }
       })
     };
-    self.attempt(client.map(Client::Tokio).map_err(Refusal::from), server.map_err(Refusal::from), read)
+    self.attempt(client.map(Client::Tokio).map_err(Refusal::from), server.map_err(Refusal::from), bad_record, read)
   }
 }
