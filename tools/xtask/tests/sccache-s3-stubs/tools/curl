@@ -1,0 +1,5 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Stand-in curl for tests/sccache_s3_action.rs.
+echo "curl" >> "$CALLS"
+[ "$MOCK_ENDPOINT" = up ]

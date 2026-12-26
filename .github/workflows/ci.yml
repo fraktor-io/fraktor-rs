@@ -24,6 +24,12 @@ on:
     - cron: '17 0,6,9,12,15,18,21 * * *'
     - cron: '17 3 * * *'
   workflow_call:
+    # The shared sccache of check-lints and kernel-no-std. Empty in a fork's run.
+    secrets:
+      SCCACHE_S3_ACCESS_KEY_ID:
+        required: false
+      SCCACHE_S3_SECRET_ACCESS_KEY:
+        required: false
     outputs:
       check-result:
         description: Outcome of the last required CI step
@@ -419,6 +425,15 @@ jobs:
       # never cleans, inflating the archive to ~1.8 GB (~448s download on fraktor-pr) while
       # freshly built clippy-public-docs as RUSTC_WRAPPER still busts Cargo fingerprints.
       # Fast gates and check:aislop run in the fast-gates job beside this one (#2704).
+      # Pilot of the shared sccache on the LAN of the self-hosted runners. Without
+      # secrets, the binary or the endpoint it changes nothing. clippy-public-docs
+      # calls sccache for the dependencies; sccache does not cache clippy-driver.
+      - &sccache_s3
+        id: sccache
+        uses: ./.github/actions/sccache-s3
+        with:
+          access-key-id: ${{ secrets.SCCACHE_S3_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.SCCACHE_S3_SECRET_ACCESS_KEY }}
       - name: actor Cargo dependency directions (#930)
         id: Dependencies
         run: |
@@ -611,6 +626,16 @@ jobs:
             git fetch --no-tags --depth=1 origin "$BASE_SHA"
           fi
           uv run python3 scripts/pub_api_diff.py --base "$BASE_SHA" --head HEAD --summary "$GITHUB_STEP_SUMMARY"
+      - &sccache_stats
+        name: sccache statistics
+        if: ${{ always() && steps.sccache.outputs.enabled == 'true' }}
+        shell: bash
+        run: |
+          {
+            echo '```text'
+            timeout 10 sccache --show-stats
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" || true
       - *check_timeout
       - name: Record lints evidence
         id: receipt
@@ -1704,6 +1729,8 @@ jobs:
             tools/execution-host-link-check/deadline
             tools/execution-host-link-check/real-kernel
             tools/embedded-link-check
+      # After rust-cache, whose key hashes RUSTC_WRAPPER and CARGO_INCREMENTAL.
+      - *sccache_s3
       - name: kernel unit tests without std (#964)
         id: kernel_no_std_tests
         if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' }}
@@ -1764,6 +1791,8 @@ jobs:
         if: ${{ !cancelled() && needs.pr-ci-jobs.outputs.condition-one-coverage != 'false' }}
         timeout-minutes: 10
         env:
+          # The measured binary is compiled here, as in scripts/check_pr.sh.
+          RUSTC_WRAPPER: ''
           RUSTFLAGS: -C instrument-coverage
           CARGO_TARGET_DIR: target/kernel-coverage
         run: |
@@ -1780,6 +1809,7 @@ jobs:
         env:
           COVERAGE_BINARY: ${{ steps.coverage_build.outputs.binary }}
         run: python3 scripts/condition_one_coverage.py --binary "$COVERAGE_BINARY" --out "$RUNNER_TEMP/kernel-coverage-profiles/condition-one"
+      - *sccache_stats
       # Fail closed if any selected short check was skipped, cancelled, missing, or failed (#2187).
       - name: Verify selected short checks completed
         id: verify_short_checks

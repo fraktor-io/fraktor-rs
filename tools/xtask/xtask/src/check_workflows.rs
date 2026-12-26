@@ -45,6 +45,7 @@ mod publisher_queue;
 mod python_debt;
 mod quint_job;
 mod quint_net;
+mod sccache;
 mod structural;
 mod syn_scan;
 
@@ -388,6 +389,7 @@ fn validate(needs: Option<Value>) -> Check {
   }
   crate::workflow_route::check()?;
   issue_readers(&ci, &caller)?;
+  sccache::check(&ci, &caller)?;
   let selector = &ci["jobs"]["pr-ci-jobs"];
   let steps = selector["steps"].as_array().ok_or("missing CI selector steps")?;
   if selector["timeout-minutes"] != SELECTOR_TIMEOUT_MINUTES

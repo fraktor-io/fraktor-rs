@@ -2585,6 +2585,67 @@ fn check_lints_rejects_remote_rust_cache() {
 }
 
 #[test]
+fn the_sccache_pilot_stays_in_two_jobs_with_named_optional_secrets() {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let root = copy_workflow_repo(&repo);
+  let read = |name: &str| -> serde_json::Value {
+    pr_signal_yaml::parse(&fs::read(root.path().join(".github/workflows").join(name)).unwrap()).unwrap()
+  };
+  let (ci, caller) = (read("ci.yml"), read("main-pr-ci.yml"));
+  let steps = |doc: &serde_json::Value, job: &str| -> Vec<serde_json::Value> {
+    doc["jobs"][job]["steps"].as_array().unwrap().clone()
+  };
+  let at = |steps: &[serde_json::Value]| steps.iter().position(|step| step["id"] == "sccache").unwrap();
+  let rejected = |ci: &serde_json::Value, caller: &serde_json::Value, reason: &str| {
+    for (name, doc) in [("ci.yml", ci), ("main-pr-ci.yml", caller)] {
+      fs::write(root.path().join(".github/workflows").join(name), doc.to_string()).unwrap();
+    }
+    let output =
+      Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && stderr.contains(reason), "expected {reason:?}, got: {stderr}");
+  };
+
+  let mut other_job = ci.clone();
+  let mut lints = steps(&ci, "check-lints");
+  let start = lints[at(&lints)].clone();
+  other_job["jobs"]["check-tools"]["steps"].as_array_mut().unwrap().push(start);
+  rejected(&other_job, &caller, "job check-tools is not in the sccache pilot");
+
+  let mut literal = ci.clone();
+  let index = at(&lints);
+  literal["jobs"]["check-lints"]["steps"][index]["with"]["access-key-id"] = serde_json::json!("literal");
+  rejected(&literal, &caller, "job check-lints: the ./.github/actions/sccache-s3 step changed");
+
+  let mut late = ci.clone();
+  let start = lints.remove(index);
+  let clippy = lints.iter().position(|step| step["id"] == "Clippy").unwrap();
+  lints.insert(clippy, start);
+  late["jobs"]["check-lints"]["steps"] = serde_json::json!(lints);
+  rejected(&late, &caller, "job check-lints: ./.github/actions/sccache-s3 must come before the first Cargo command");
+
+  let mut early = ci.clone();
+  let mut kernel = steps(&ci, "kernel-no-std");
+  let index = at(&kernel);
+  kernel.swap(index - 1, index);
+  early["jobs"]["kernel-no-std"]["steps"] = serde_json::json!(kernel);
+  rejected(&early, &caller, "job kernel-no-std: ./.github/actions/sccache-s3 must come after Swatinem/rust-cache");
+
+  let mut silent = ci.clone();
+  let kernel = silent["jobs"]["kernel-no-std"]["steps"].as_array_mut().unwrap();
+  kernel.retain(|step| step["name"] != "sccache statistics");
+  rejected(&silent, &caller, "job kernel-no-std must print sccache --show-stats without failing");
+
+  let mut required = ci.clone();
+  required["on"]["workflow_call"]["secrets"]["SCCACHE_S3_ACCESS_KEY_ID"]["required"] = serde_json::json!(true);
+  rejected(&required, &caller, "workflow_call must declare SCCACHE_S3_ACCESS_KEY_ID with required: false");
+
+  let mut unpassed = caller.clone();
+  unpassed["jobs"]["ci"]["secrets"].as_object_mut().unwrap().remove("SCCACHE_S3_SECRET_ACCESS_KEY");
+  rejected(&ci, &unpassed, "main-pr-ci.yml: job ci must pass SCCACHE_S3_SECRET_ACCESS_KEY");
+}
+
+#[test]
 fn workflow_selection_uses_real_git_and_cli() {
   let root = tempdir().unwrap();
   let output = Command::new("bash")

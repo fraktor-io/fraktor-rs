@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Shared sccache on S3
+description: Compile through the shared sccache of the self-hosted runners, or leave the build as it is when the cache cannot be used.
+inputs:
+  access-key-id:
+    description: S3 access key, empty when the run has no secrets (a fork pull request)
+    default: ''
+  secret-access-key:
+    description: S3 secret key, empty when the run has no secrets (a fork pull request)
+    default: ''
+outputs:
+  enabled:
+    description: Whether RUSTC_WRAPPER is set to sccache (true or false)
+    value: ${{ steps.start.outputs.enabled }}
+runs:
+  using: composite
+  steps:
+    # The credentials reach only this step and the server it starts. Later steps
+    # get RUSTC_WRAPPER alone and talk to that server. The server therefore must
+    # not stop when idle: a new one would have no credentials and use the disk.
+    # Every way out is exit 0, because a missing cache must not fail a build.
+    - name: Start sccache or keep the plain build
+      id: start
+      shell: bash
+      env:
+        AWS_ACCESS_KEY_ID: ${{ inputs.access-key-id }}
+        AWS_SECRET_ACCESS_KEY: ${{ inputs.secret-access-key }}
+        SCCACHE_ENDPOINT: http://10.0.1.30:9000
+        SCCACHE_BUCKET: fraktor-sccache
+        SCCACHE_S3_KEY_PREFIX: fraktor-rs/
+        SCCACHE_REGION: us-east-1
+        SCCACHE_S3_USE_SSL: 'false'
+        SCCACHE_IDLE_TIMEOUT: '0'
+        CARGO_INCREMENTAL: '0'
+      run: |
+        plain_build() {
+          echo "::notice::sccache is off, the build runs without it: $1"
+          echo 'enabled=false' >> "$GITHUB_OUTPUT"
+          exit 0
+        }
+
+        # The endpoint is on the LAN of the self-hosted runners.
+        [[ "${RUNNER_ENVIRONMENT:-}" == self-hosted ]] || plain_build 'not a self-hosted runner'
+        [[ -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" ]] || plain_build 'no S3 credentials in this run'
+        command -v sccache > /dev/null || plain_build 'no sccache on this runner'
+        curl --silent --fail --output /dev/null --connect-timeout 2 --max-time 5 \
+          "$SCCACHE_ENDPOINT/minio/health/live" || plain_build 'the S3 endpoint does not answer'
+        # The server reads the bucket when it starts, so wrong credentials end here too.
+        if ! timeout 30 sccache --start-server > /dev/null 2>&1; then
+          timeout 10 sccache --stop-server > /dev/null 2>&1 || true
+          plain_build 'the sccache server did not start'
+        fi
+        {
+          echo 'RUSTC_WRAPPER=sccache'
+          echo 'CARGO_INCREMENTAL=0'
+          echo 'SCCACHE_IDLE_TIMEOUT=0'
+          # A lost server makes the client compile by itself instead of failing.
+          echo 'SCCACHE_IGNORE_SERVER_IO_ERROR=1'
+        } >> "$GITHUB_ENV"
+        echo 'enabled=true' >> "$GITHUB_OUTPUT"
+        echo 'sccache is on'
