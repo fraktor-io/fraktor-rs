@@ -12,6 +12,9 @@ use std::{
 
 use serde_json::json;
 
+#[path = "trace_evidence/qnt_coverage_pekko_specs.rs"]
+mod qnt_coverage_pekko_specs;
+
 const XTASK: &str = env!("CARGO_BIN_EXE_xtask");
 const SHIM: &str = env!("CARGO_BIN_EXE_quint-shim");
 
