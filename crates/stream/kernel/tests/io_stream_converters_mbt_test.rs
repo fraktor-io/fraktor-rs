@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! SCN-SSC-004 of io_stream_converters.qnt. `io_stream_converters_input_mbt_test.rs` replays the
-//! asInputStream adapter; asOutputStream is tracked in #1209.
+//! asInputStream adapter, and `quint_replays/output_stream_source_mbt_test.rs` asOutputStream.
 
 extern crate fraktor_actor;
 
