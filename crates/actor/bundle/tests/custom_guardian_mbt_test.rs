@@ -24,8 +24,9 @@
 //!
 //! After an input the replay waits until somebody has seen that it has been carried
 //! out, and then it compares. A listener in another system watches `/system` and `/`.
-//! An end that begins while the guardian is busy shows when `/system` stops. If it
-//! does not reach `/system`, it shows together with the end of the work.
+//! An end that begins while the guardian is busy shows when `/system` has stopped and
+//! `/` has begun to. If it does not reach `/system`, it shows together with the end of
+//! the work.
 //!
 //! The negative controls replay the broken steps of the model. Each expected
 //! difference names the input that it follows and what the system shows then.
@@ -50,14 +51,19 @@ use fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
-    actor_system::{configuration::LoggingSettings, termination::TerminationFuture, ActorSystem},
+    actor_system::{
+      configuration::{DebugSettings, LoggingSettings},
+      termination::TerminationFuture,
+      ActorSystem,
+    },
     error::ActorCreationError,
-    logging::LogLevel,
+    logging::{Debug as DebugEvent, LogEvent, LogLevel},
     setup::ActorSystemSetup,
     supervision::ActorError,
     Actor, ActorContext, Kill, PoisonPill, Props, Terminated,
   },
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  event::EventClass,
   message::Message,
 };
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
@@ -89,6 +95,8 @@ struct Facts {
   children: Vec<&'static str>,
   denied: usize,
   system_stopped: bool,
+  /// Whether `/` takes no message any more.
+  root_stopping: bool,
   root_stopped: bool,
   stops: Vec<&'static str>,
 }
@@ -230,7 +238,9 @@ impl Host {
         let threads = ThreadPoolExecutorFactory::new(NonZeroUsize::new(2).expect("two threads"));
         let dispatchers =
           Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, Arc::new(threads), Throughput::new(5));
-        setup.with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers)
+        // `/` says that it stops only with this setting.
+        let lifecycle = DebugSettings::defaults().with_lifecycle(true);
+        setup.with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers).with_setup(lifecycle)
       },
     }
   }
@@ -286,6 +296,8 @@ enum Held {
   Nothing,
   /// The notice that `/system` has stopped, until some time after that of `/`.
   SystemNotice,
+  /// `/` at its first watcher, until some time after `/system` has stopped.
+  Root,
 }
 
 /// The system of one walk.
@@ -342,13 +354,14 @@ impl Scene {
     scene
   }
 
-  /// Watches `/system` and `/` from another system, which it returns.
+  /// Watches `/system` and `/` from another system, which it returns. The listener also
+  /// hears what `/` publishes about its life.
   fn listen(system: &mut ActorSystem, notes: &Arc<Notes>, held: Held) -> ActorSystem {
     let mut outside = ActorSystem::new("outside", Arc::new(ChannelBoundary::new()));
     let (notes, guardian) = (Arc::clone(notes), system.system_guardian());
     let root = system.resolve_actor_ref(&guardian.path().parent());
     let listener = outside.function_ref("listener", {
-      let guardian = guardian.clone();
+      let (guardian, root_path) = (guardian.clone(), root.path().to_string());
       let hold_until = move |notes: &Notes, seen: fn(&Facts) -> bool| {
         assert!(notes.wait_for(seen, limit()), "nothing else waits for what is held");
         sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(20)));
@@ -363,9 +376,18 @@ impl Scene {
             hold_until(&notes, |facts| facts.root_stopped);
           }
           notes.note(|facts| facts.system_stopped = true);
+        } else if let Some(event) = message.downcast_ref::<DebugEvent>().filter(|event| event.log_source() == root_path)
+        {
+          let text = event.message().map(ToString::to_string).unwrap_or_default();
+          if text == "stopping" {
+            notes.note(|facts| facts.root_stopping = true);
+          } else if matches!(held, Held::Root) && text.starts_with("now watched by") {
+            hold_until(&notes, |facts| facts.system_stopped);
+          }
         }
       }
     });
+    system.event_stream().subscribe(Some(listener.clone()), EventClass::of::<DebugEvent>());
     system.watch(&listener, &guardian);
     system.watch(&listener, &root);
     outside
@@ -450,7 +472,8 @@ impl Scene {
     let system = self.system.system_guardian();
     let root = self.system.resolve_actor_ref(&nobody.path().parent());
     let was_root_stopped = self.root_stopped();
-    // `/` stops when `/system` has, and then a `Kill` does nothing any more.
+    // `/` has begun to stop when an end that reached `/system` has settled, and then a
+    // `Kill` does nothing any more.
     self.root_failed |= way == "killRoot" && !self.notes.facts.lock().expect("facts").system_stopped;
     match way {
       | "terminate" => drop(self.system.terminate()),
@@ -473,7 +496,7 @@ impl Scene {
       self.order_is_open = ROOT_WAYS.contains(&way);
       self.settle_end();
     } else if !USER_WAYS.contains(&way) {
-      self.settle(|facts| facts.system_stopped);
+      self.settle(|facts| facts.system_stopped && facts.root_stopping);
     }
   }
 
@@ -806,6 +829,23 @@ fn an_end_is_observed_only_after_both_notices() {
     assert_eq!(observed.ended, way != "killRoot", "{way}: the end completes unless `/` has failed");
     trail.assert_differences(&BTreeSet::new());
   }
+}
+
+/// `/` stops by a message to itself, which it sends when it learns that `/system` has
+/// stopped (`dungeon/DeathWatch.scala:108-112`, `ActorRefProvider.scala:327`). A `Kill`
+/// that is sent before may overtake it, and then `/` fails (#3008).
+#[test]
+fn a_kill_follows_only_when_the_root_has_begun_to_stop() {
+  let trail = Trail::default();
+  let mut scene = Scene::start(Host::Threads, false, false, Held::Root, trail.clone());
+  scene.start_work();
+  scene.end("poisonSystem");
+  scene.end("killRoot");
+  scene.finish_work(false);
+  let observed = scene.observe();
+  assert!(observed.root_stopped, "`/` stops with the guardian");
+  assert!(observed.ended, "the `Kill` came before `/` had begun to stop");
+  trail.assert_differences(&BTreeSet::new());
 }
 
 /// What the system shows after the input of each broken step.
