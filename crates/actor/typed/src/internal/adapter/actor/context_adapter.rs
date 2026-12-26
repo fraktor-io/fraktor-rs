@@ -83,15 +83,12 @@ fn tell_erased(target: &ClassicActorRef, message: Box<dyn Any + Send>) {
 ///
 /// Mirrors `ActorContextAdapter`. It borrows the kernel's context for the
 /// one delivery the actor is handling, and answers with the behavior the
-/// actor runs at the start of that delivery. It also borrows the actor's
-/// slot for the behavior a failed unstash leaves behind.
+/// actor runs at the start of that delivery. All that lasts longer than the
+/// delivery is in the [`ActorAdapterState`] of the actor.
 pub(crate) struct ActorContextAdapter<'a, 'k, T: 'static> {
   classic: &'a mut ClassicActorContext<'k>,
   current: &'a Behavior<T>,
-  on_failure: &'a mut Option<Behavior<T>>,
   state: &'a mut ActorAdapterState<T>,
-  logger: &'a mut OnceCell<KernelActorLogger>,
-  system: OnceCell<KernelActorSystemView>,
 }
 
 impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
@@ -140,18 +137,13 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
     });
   }
 
-  /// Wraps `classic` for an actor that runs `current`, keeps the behavior of a
-  /// failed unstash in `on_failure`, owns the registered message adapters, and
-  /// borrows the slot of the actor's logger, which is made the first time
-  /// the behavior asks for it.
+  /// Joins `classic` to what the actor that runs `current` keeps in `state`.
   pub(crate) fn new(
     classic: &'a mut ClassicActorContext<'k>,
     current: &'a Behavior<T>,
-    on_failure: &'a mut Option<Behavior<T>>,
     state: &'a mut ActorAdapterState<T>,
-    logger: &'a mut OnceCell<KernelActorLogger>,
   ) -> Self {
-    Self { classic, current, on_failure, state, logger, system: OnceCell::new() }
+    Self { classic, current, state }
   }
 
   /// `cause` as the failure that the function of an ask gets.
@@ -160,9 +152,10 @@ impl<'a, 'k, T: Send + 'static> ActorContextAdapter<'a, 'k, T> {
     Arc::from(cause)
   }
 
-  /// Lazily initializes and returns the actor system view for this delivery.
+  /// Returns the actor's view of the system, which is made once.
   fn system_view(&self) -> &dyn ActorSystemView {
     self
+      .state
       .system
       .get_or_init(|| KernelActorSystemView::new(self.classic.self_ref().path().root().clone(), self.classic.system()))
   }
@@ -347,18 +340,18 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
   /// Mirrors `ActorContextImpl.log`, whose `loggingContext` makes the logger
   /// the first time it is asked for.
   fn log(&self) -> &dyn ActorLogger {
-    self.logger.get_or_init(|| KernelActorLogger::from_classic(self.classic))
+    self.state.logger.get_or_init(|| KernelActorLogger::from_classic(self.classic))
   }
 
   /// Mirrors `ActorContextImpl.setLoggerName`, which makes the logger first
   /// when no one has asked for it yet.
   fn set_logger_name(&mut self, name: &str) {
-    match self.logger.get_mut() {
+    match self.state.logger.get_mut() {
       | Some(logger) => logger.set_logger_name(name),
       | None => {
         let mut logger = KernelActorLogger::from_classic(self.classic);
         logger.set_logger_name(name);
-        *self.logger = OnceCell::from(logger);
+        self.state.logger = OnceCell::from(logger);
       },
     }
   }
@@ -380,21 +373,21 @@ impl<T: Send + 'static> ActorContext<T> for ActorContextAdapter<'_, '_, T> {
   }
 
   fn keep_behavior_on_failure(&mut self, behavior: &Behavior<T>) -> bool {
-    if self.on_failure.is_some() {
+    if self.state.on_failure.is_some() {
       return false;
     }
-    *self.on_failure = Some(behavior.clone());
+    self.state.on_failure = Some(behavior.clone());
     true
   }
 
   fn forget_behavior_on_failure(&mut self) {
-    *self.on_failure = None;
+    self.state.on_failure = None;
     self.state.nested_on_failure.clear();
   }
 
   fn take_behavior_on_failure(&mut self) -> Option<Behavior<T>> {
     self.state.nested_on_failure.clear();
-    self.on_failure.take()
+    self.state.on_failure.take()
   }
 
   fn effector_scope(&mut self) -> Option<&mut EffectorScope> {
@@ -791,7 +784,7 @@ impl<T: Send + 'static> ErasedActorContext for ActorContextAdapter<'_, '_, T> {
       .position(|(depth, b)| *depth == expected_depth && (**b).type_id() == expected_type)?;
     let (_, matched) = self.state.nested_on_failure.swap_remove(index);
     self.state.nested_on_failure.clear();
-    *self.on_failure = None;
+    self.state.on_failure = None;
     Some(matched)
   }
 

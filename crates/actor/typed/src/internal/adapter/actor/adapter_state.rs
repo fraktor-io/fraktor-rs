@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, sync::Arc, vec::Vec};
 use core::{
   any::{Any, TypeId},
-  marker::PhantomData,
+  cell::OnceCell,
   mem,
 };
 
@@ -34,8 +34,10 @@ use spin::Mutex;
 
 use crate::{
   actor_ref::ActorRef,
+  behavior::Behavior,
   context::{EffectorScope, ErasedMessageAdapter},
   internal::{
+    adapter::{logger::KernelActorLogger, KernelActorSystemView},
     supervision::{ChildFailureDecision, TypedActorFailedError},
     timer::{
       actor::{ActorTimers, ActorTimersHandle},
@@ -44,15 +46,24 @@ use crate::{
   },
 };
 
-/// The registered message adapters, their shared reference, the timers, and
-/// the child failure records of one typed actor incarnation.
+/// The type of a message, and what turns one into the payload that its message
+/// adapter takes.
+pub(crate) type MessageAdapterExtractor = (TypeId, fn(Message) -> Result<Box<dyn Any + Send>, Message>);
+
+/// What the typed context of one actor incarnation keeps between its inputs:
+/// the logger, the system view, the registered message adapters, their shared
+/// reference, the timers, the behavior a failed unstash leaves behind, and the
+/// child failure records.
 ///
 /// Mirrors the state Pekko's `ActorContextImpl` keeps for an actor:
 /// `messageAdapters`, `_messageAdapterRef` and the lazily made `timer`
 /// (`ActorContextImpl.scala:109-126`), and the per-incarnation `failures` map
 /// that `ActorAdapter` records for watched children (`ActorAdapter.scala:83,272-277`).
-pub(crate) type MessageAdapterExtractor = (TypeId, fn(Message) -> Result<Box<dyn Any + Send>, Message>);
-
+///
+/// Pekko's actor makes its `ActorContextAdapter` when it is first asked for and
+/// keeps it (`ActorAdapter.scala:71-77`). The kernel lends a new classic context
+/// for each input, which a kept value cannot borrow. So what Pekko's adapter
+/// keeps is here, and an `ActorContextAdapter` only joins it to that loan.
 pub(crate) struct ActorAdapterState<T: 'static> {
   pub(crate) message_adapters: Vec<(TypeId, ErasedMessageAdapter<Box<dyn Any + Send>>)>,
   pub(crate) message_adapter_extractors: Vec<MessageAdapterExtractor>,
@@ -64,7 +75,13 @@ pub(crate) struct ActorAdapterState<T: 'static> {
   pub(crate) child_failures: Arc<Mutex<Vec<(ClassicActorRef, FailureCause)>>>,
   pub(crate) nested_on_failure: Vec<(usize, Box<dyn Any + Send>)>,
   pub(crate) effector_scope: EffectorScope,
-  _message: PhantomData<fn(T)>,
+  /// The behavior a failed unstash leaves behind, until the actor moves on.
+  pub(crate) on_failure: Option<Behavior<T>>,
+  /// Made the first time the behavior asks for it.
+  pub(crate) logger: OnceCell<KernelActorLogger>,
+  /// Made the first time the behavior asks for it, so not before the system is
+  /// ready (`ActorAdapter.scala:71-72`).
+  pub(crate) system: OnceCell<KernelActorSystemView>,
 }
 
 impl<T: 'static> ActorAdapterState<T> {
@@ -79,7 +96,9 @@ impl<T: 'static> ActorAdapterState<T> {
       child_failures: Arc::new(Mutex::new(Vec::new())),
       nested_on_failure: Vec::new(),
       effector_scope: EffectorScope::default(),
-      _message: PhantomData,
+      on_failure: None,
+      logger: OnceCell::new(),
+      system: OnceCell::new(),
     }
   }
 
