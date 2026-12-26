@@ -212,6 +212,63 @@ fn daemon_msg_create_config_reads_fields_from_the_values_as_written() {
   assert_eq!(write(&node, &section).expect("the changed Config"), changed);
 }
 
+/// A field that is set after reading counts, also when the value that was read is of another type: an object
+/// for a field with one value, or `null` and one value for a field with an object.
+#[test]
+fn daemon_msg_create_config_takes_a_changed_field_over_a_value_of_another_type() {
+  type Change = fn(&mut DeploymentSection);
+  let node = node();
+  let changes: [(&str, Change, &str); 9] = [
+    (
+      r#"{"custom":1,"dispatcher":{"name":"worker"}}"#,
+      |section| section.dispatcher = Given(String::from("new-dispatcher")),
+      r#"{"custom":1,"dispatcher":"new-dispatcher"}"#,
+    ),
+    (
+      r#"{"dispatcher":null}"#,
+      |section| section.dispatcher = Given(String::from("new-dispatcher")),
+      r#"{"dispatcher":"new-dispatcher"}"#,
+    ),
+    (
+      r#"{"nr-of-instances":{}}"#,
+      |section| section.nr_of_instances = Given(NumberOfInstances::Value(3)),
+      r#"{"nr-of-instances":3}"#,
+    ),
+    (
+      r#"{"routees":{"custom":1,"paths":{"a":"/user/a"}}}"#,
+      |section| section.routees_paths = Given(vec![String::from("/user/b")]),
+      r#"{"routees":{"custom":1,"paths":["/user/b"]}}"#,
+    ),
+    (
+      r#"{"resizer":null}"#,
+      |section| section.resizer = Given(ResizerSection { lower_bound: Given(2), ..ResizerSection::empty() }),
+      r#"{"resizer":{"lower-bound":2}}"#,
+    ),
+    (
+      r#"{"resizer":{"custom":1,"lower-bound":{"a":1}}}"#,
+      |section| section.resizer = Given(ResizerSection { lower_bound: Given(2), ..ResizerSection::empty() }),
+      r#"{"resizer":{"custom":1,"lower-bound":2}}"#,
+    ),
+    (
+      r#"{"optimal-size-exploring-resizer":"off"}"#,
+      |section| section.optimal_size_exploring_resizer = Given(OptimalSizeExploringResizerSection::empty()),
+      r#"{"optimal-size-exploring-resizer":{}}"#,
+    ),
+    (
+      r#"{"tail-chopping-router":[1]}"#,
+      |section| section.tail_chopping_interval = Given(Duration::from_nanos(5)),
+      r#"{"tail-chopping-router":{"interval":"5ns"}}"#,
+    ),
+    (r#"{"pool-dispatcher":7}"#, |section| section.pool_dispatcher_given = true, r#"{"pool-dispatcher":{}}"#),
+  ];
+  for (json, change, changed) in changes {
+    let mut section = read(&node, json).expect("a section");
+    change(&mut section);
+    let written = write(&node, &section).unwrap_or_else(|error| panic!("{json}: {error}"));
+    assert_eq!(written, changed, "{json}");
+  }
+}
+
 /// `Config.withFallback` takes the preferred value with its spelling, never the spelling of the other one.
 #[test]
 fn daemon_msg_create_config_of_the_preferred_section_keeps_its_spelling() {
