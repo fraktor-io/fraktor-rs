@@ -6227,8 +6227,16 @@
     "scope": "The internal model covers which adapter EventAdapters finds for an event of a declared or undeclared type, and what an adapter with both halves, one half, or several readers does to it. InmemEventAdaptersSpec and the failures of incomplete settings are in crates/persistence/kernel/tests/event_adapters_spec.rs."
   },
   "setup-default-dispatchers": {
+    "lean": [
+      "tools/lean/product/DispatcherResolution/Proofs.lean#keeps_module_executor_refines",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#merged_kind_refines",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#first_given_refines"
+    ],
     "pbt": [
       "crates/actor/kernel/src/kernel/dispatch/dispatchers_test.rs#each_setting_comes_from_the_first_table_that_gives_it"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/module_dispatchers_contract.qnt#invariant"
     ],
     "scope": "A system adds the dispatchers that its setups bring along to its own table. The test goes through every pair of 192 definitions of the application and 192 of a module, and checks that the kind, the least and the greatest parallelism, and the shutdown timeout each come from the application when it gives them, and from the module otherwise."
   },
