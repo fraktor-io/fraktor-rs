@@ -151,6 +151,7 @@ pub(crate) enum VerificationIssue {
   UncoveredTarget { spec: String },
   OrphanedEntry { entry_id: String, spec: String },
   MutantMatchesBaseline { entry_id: String, baseline_entry_id: String, trace: String },
+  UnverifiableBaseline { entry_id: String, baseline_entry_id: String, detail: String },
 }
 
 impl fmt::Display for VerificationIssue {
@@ -225,6 +226,10 @@ impl fmt::Display for VerificationIssue {
            (raw hash or semantic states); regenerate from a mutated spec with `--mutant-spec` or `--mutant-edits`"
         )
       },
+      | Self::UnverifiableBaseline { entry_id, baseline_entry_id, detail } => write!(
+        f,
+        "[UNVERIFIABLE_BASELINE] {entry_id}: cannot compare with baseline entry `{baseline_entry_id}`: {detail}"
+      ),
     }
   }
 }
@@ -303,30 +308,34 @@ fn canonicalize_json_value(value: &Value) -> Value {
 
 /// Compute a deterministic SHA-256 over the canonicalized `states` arrays of an ITF JSON trace or
 /// `fraktor-itf-bundle-v1` bundle, ignoring `#meta` timestamps/descriptions (#2957).
-pub(crate) fn compute_trace_states_fingerprint(bytes: &[u8]) -> Option<String> {
-  let parsed: Value = serde_json::from_slice(bytes).ok()?;
-  let traces = extract_trace_values(&parsed).ok()?;
+///
+/// Fails when the document has no states to compare.
+pub(crate) fn compute_trace_states_fingerprint(bytes: &[u8]) -> Result<String, String> {
+  let parsed: Value = serde_json::from_slice(bytes).map_err(|err| format!("parse ITF JSON: {err}"))?;
+  let traces = extract_trace_values(&parsed)?;
   if traces.is_empty() {
-    return None;
+    return Err("ITF bundle has zero traces".to_owned());
   }
   let mut state_lists = Vec::with_capacity(traces.len());
   for trace in traces {
-    let states = trace.as_object()?.get("states")?;
-    if !states.is_array() {
-      return None;
+    match trace.get("states") {
+      | Some(states @ Value::Array(items)) if !items.is_empty() => state_lists.push(canonicalize_json_value(states)),
+      | _ => return Err("ITF trace has a missing or empty `states` array".to_owned()),
     }
-    state_lists.push(canonicalize_json_value(states));
   }
-  let canonical = serde_json::to_vec(&Value::Array(state_lists)).ok()?;
+  let canonical = serde_json::to_vec(&Value::Array(state_lists)).map_err(|err| format!("serialize states: {err}"))?;
   let mut hasher = Sha256::new();
   hasher.update(STATES_FINGERPRINT_DOMAIN_TAG);
   hasher.update(&canonical);
-  Some(encode_lower_hex(&hasher.finalize()))
+  Ok(encode_lower_hex(&hasher.finalize()))
 }
 
 /// Guard a mutant negative-control entry against matching any sibling non-mutant baseline entry for
 /// the same `spec`, either by raw `itf_json_hash` or by canonical semantic `states` payload
 /// (#2957).
+///
+/// A mutant or sibling trace without a fingerprint is an issue of its own, because divergence is
+/// then not shown.
 pub(crate) fn check_mutant_baseline_divergence<F>(
   entry_id: &str,
   entry: &ManifestEntry,
@@ -335,38 +344,61 @@ pub(crate) fn check_mutant_baseline_divergence<F>(
   mut sibling_states_fingerprint: F,
 ) -> Option<VerificationIssue>
 where
-  F: FnMut(&str, &ManifestEntry) -> Option<String>, {
+  F: FnMut(&str, &ManifestEntry) -> Result<String, String>, {
   if !is_mutant_entry_id(entry_id) {
     return None;
   }
-  let mut mutant_fp: Option<Option<String>> = None;
+  let mut mutant_fp: Option<Result<String, String>> = None;
   for (sibling_id, sibling) in &manifest.entries {
     if sibling_id == entry_id || is_mutant_entry_id(sibling_id) || sibling.spec != entry.spec {
       continue;
     }
-    let raw_match = entry.itf_json_hash == sibling.itf_json_hash;
-    let semantic_match = if raw_match {
+    let matches_baseline_trace = if entry.itf_json_hash == sibling.itf_json_hash {
       true
     } else {
-      let m_fp = mutant_fp.get_or_insert_with(|| compute_trace_states_fingerprint(mutant_trace_bytes));
-      match (m_fp.as_ref(), sibling_states_fingerprint(sibling_id, sibling)) {
-        | (Some(left), Some(right)) => left == &right,
-        | _ => false,
+      let mutant = match mutant_fp.get_or_insert_with(|| compute_trace_states_fingerprint(mutant_trace_bytes)) {
+        | Ok(fingerprint) => fingerprint,
+        | Err(detail) => {
+          return Some(VerificationIssue::InvalidTraceJson {
+            entry_id: entry_id.to_owned(),
+            trace:    entry.trace.clone(),
+            detail:   detail.clone(),
+          });
+        },
+      };
+      match sibling_states_fingerprint(sibling_id, sibling) {
+        | Ok(baseline) => *mutant == baseline,
+        | Err(detail) => {
+          return Some(VerificationIssue::UnverifiableBaseline {
+            entry_id: entry_id.to_owned(),
+            baseline_entry_id: sibling_id.clone(),
+            detail,
+          });
+        },
       }
     };
-    let verdict = mutant_divergence_verdict(MutantDivergenceFacts {
-      is_mutant_entry:        true,
-      matches_baseline_trace: raw_match || semantic_match,
-    });
-    if verdict == MutantDivergenceVerdict::MatchesBaseline {
-      return Some(VerificationIssue::MutantMatchesBaseline {
-        entry_id:          entry_id.to_owned(),
-        baseline_entry_id: sibling_id.clone(),
-        trace:             entry.trace.clone(),
-      });
+    if let Some(issue) = mutant_match_issue(entry_id, entry, sibling_id, matches_baseline_trace) {
+      return Some(issue);
     }
   }
   None
+}
+
+/// Report mutant entry `entry_id` when its trace matches the baseline entry `baseline_entry_id`.
+pub(crate) fn mutant_match_issue(
+  entry_id: &str,
+  entry: &ManifestEntry,
+  baseline_entry_id: &str,
+  matches_baseline_trace: bool,
+) -> Option<VerificationIssue> {
+  let facts = MutantDivergenceFacts { is_mutant_entry: is_mutant_entry_id(entry_id), matches_baseline_trace };
+  (mutant_divergence_verdict(facts) == MutantDivergenceVerdict::MatchesBaseline).then(|| {
+    VerificationIssue::MutantMatchesBaseline {
+      entry_id:          entry_id.to_owned(),
+      baseline_entry_id: baseline_entry_id.to_owned(),
+      trace:             entry.trace.clone(),
+    }
+  })
 }
 
 /// Returns true iff `digest` is a 64-character lowercase hexadecimal SHA-256 string.
@@ -997,6 +1029,7 @@ pub(crate) fn verify_manifest(
                 observations
                   .get(sib_id)
                   .and_then(|obs| obs.trace_bytes.as_deref())
+                  .ok_or_else(|| "trace does not exist".to_owned())
                   .and_then(compute_trace_states_fingerprint)
               }) {
                 issues.push(issue);
