@@ -21,6 +21,7 @@
 //! head calls behind the watches of its routees and before its parent files it
 //! (`RoutedActorCell.scala:114-130`). The other steps go on meanwhile. The routees and the
 //! subject run on the calling thread. The watcher does not, so it runs only when a step lets it.
+//! `takeEnd` stops its run where its mailbox is about to get the notice of the end.
 //!
 //! The pool has an actor system of its own. A step can end that by force while the pool
 //! starts, which is how a parent can refuse a pool that it has asked for (#102).
@@ -44,20 +45,25 @@ use fraktor_actor_kernel::kernel::{
       configuration::DebugSettings, coordinated_shutdown::CoordinatedShutdownSettings, ActorSystem, WeakActorSystem,
     },
     dead_letter::{DeadLetter, SuppressedDeadLetter},
+    dispatch_settings::{DispatchSettings, MailboxDefinition, MailboxKind, MailboxSemantics},
     error::ActorCreationError,
     logging::{Debug as DebugEvent, LogEvent, LogLevel},
     setup::ActorSystemSetup,
     supervision::ActorError,
     Actor, ActorContext, PoisonPill, Props, Terminated,
   },
-  dispatch::{DispatcherConfig, DispatcherKind, Dispatchers},
+  dispatch::{
+    message_queue::{ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue},
+    DispatcherConfig, DispatcherKind, Dispatchers,
+  },
   event::EventClass,
-  message::Message,
+  message::{Envelope, Message},
   routing::{
     router_config::{PoolKind, RouterConfig},
     Resizer, Routee,
   },
 };
+use fraktor_actor_port::sync::LockFactory;
 use fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
@@ -71,6 +77,7 @@ const SEED: &str = "0x3052";
 const SAMPLES: usize = 30;
 const STEPS: usize = 14;
 const ROUTEES: usize = 2;
+const WATCHER_MAILBOX: &str = "held-notice";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "tag")]
@@ -264,6 +271,72 @@ impl Actor for Watcher {
   }
 }
 
+/// Says that the mailbox of the watcher is about to get a notice, and holds it back.
+struct Hold {
+  entered: mpsc::Sender<()>,
+  may_go_on: mpsc::Receiver<()>,
+}
+
+/// The hold for the next notice, if a step asks for one.
+type NextHold = Arc<Mutex<Option<Hold>>>;
+
+struct HoldingQueue {
+  inner: UnboundedQueue,
+  hold: NextHold,
+}
+
+impl MessageQueue for HoldingQueue {
+  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> result::Result<(), Envelope> {
+    let hold = self.hold.lock().unwrap().take();
+    if let Some(hold) = hold {
+      hold.entered.send(()).unwrap();
+      hold.may_go_on.recv().unwrap();
+    }
+    self.inner.enqueue_classified(envelope)
+  }
+
+  fn enqueue_first(&self, envelopes: Vec<Envelope>) -> result::Result<(), Vec<Envelope>> {
+    self.inner.enqueue_first(envelopes)
+  }
+
+  fn dequeue(&self) -> Option<Envelope> {
+    self.inner.dequeue()
+  }
+
+  fn has_messages(&self) -> bool {
+    self.inner.has_messages()
+  }
+
+  fn number_of_messages(&self) -> usize {
+    self.inner.number_of_messages()
+  }
+
+  fn drain(&self) -> Vec<Envelope> {
+    self.inner.drain()
+  }
+}
+
+struct HoldingFactory(NextHold);
+
+impl MessageQueueFactory for HoldingFactory {
+  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+    Arc::new(HoldingQueue { inner: UnboundedQueue::new(locks), hold: Arc::clone(&self.0) })
+  }
+}
+
+/// A run of the watcher that waits in front of its mailbox, on a thread of its own.
+struct Handover {
+  go_on: mpsc::Sender<()>,
+  runner: thread::JoinHandle<()>,
+}
+
+impl Handover {
+  fn end(self) {
+    self.go_on.send(()).unwrap();
+    self.runner.join().unwrap();
+  }
+}
+
 struct Idle;
 
 impl Actor for Idle {
@@ -284,11 +357,17 @@ fn unwatch_directly(system: &WeakActorSystem, watcher: &ActorRef, subject: &Acto
   Answer::Taken
 }
 
-fn new_system(name: &str) -> ActorSystem {
+fn new_system(name: &str, hold: &NextHold) -> ActorSystem {
+  let mut settings = DispatchSettings::new();
+  let mailbox = MailboxKind::Custom(Arc::new(HoldingFactory(Arc::clone(hold))), MailboxSemantics::Unbounded);
+  settings
+    .define_mailbox(WATCHER_MAILBOX, MailboxDefinition::new(None, None))
+    .set_mailbox_kind(WATCHER_MAILBOX, mailbox);
   let calling_thread =
     DispatcherConfig { id: CALLING_THREAD_DISPATCHER_ID.to_string(), kind: DispatcherKind::CallingThread };
   let setup = ActorSystemSetup::empty()
     .and(DebugSettings::defaults().with_lifecycle(true))
+    .with_setup(settings)
     .with_setup(Dispatchers::with_defaults().with_config_if_absent(calling_thread))
     // A system that cannot end, because a pool starts in it, is ended by force after this time.
     .with_setup(CoordinatedShutdownSettings::defaults().with_close_actor_system_timeout(Duration::from_millis(1)));
@@ -346,6 +425,8 @@ struct Scene {
   subject: ActorRef,
   routees: Vec<ActorRef>,
   start: Option<Start>,
+  hold: NextHold,
+  handover: Option<Handover>,
   pool: PoolPhase,
   early_sent: bool,
 }
@@ -353,7 +434,8 @@ struct Scene {
 impl Scene {
   fn new() -> Self {
     let reports = SharedReports::default();
-    let (mut system, mut pools) = (new_system("PoolCellWatch"), new_system("PoolCellWatchPools"));
+    let hold = NextHold::default();
+    let (mut system, mut pools) = (new_system("PoolCellWatch", &hold), new_system("PoolCellWatchPools", &hold));
     record_events(&mut system, &pools, &reports);
     let on_caller = |props: Props| props.with_dispatcher(CALLING_THREAD_DISPATCHER_ID);
     // A step ends the system while the parent makes the pool. On the calling thread that end would
@@ -368,7 +450,7 @@ impl Scene {
         Watcher(Arc::clone(&reports))
       }
     });
-    let watcher = system.actor_of_named(watcher, "watcher").unwrap();
+    let watcher = system.actor_of_named(watcher.with_mailbox(WATCHER_MAILBOX), "watcher").unwrap();
     system.run_until_idle();
     Self {
       system,
@@ -379,6 +461,8 @@ impl Scene {
       subject,
       routees: Vec::new(),
       start: None,
+      hold,
+      handover: None,
       pool: PoolPhase::NoPool,
       early_sent: false,
     }
@@ -456,6 +540,26 @@ impl Scene {
     self.answered(answer);
   }
 
+  /// Lets the watcher run until its mailbox is about to get the notice.
+  fn take_end(&mut self) {
+    let (entered, has_entered) = mpsc::channel();
+    let (go_on, may_go_on) = mpsc::channel();
+    *self.hold.lock().unwrap() = Some(Hold { entered, may_go_on });
+    let (system, hold) = (self.system.downgrade(), Arc::clone(&self.hold));
+    let runner = thread::spawn(move || {
+      system.run_until_idle();
+      // A hold that is left has seen no notice, and the step fails instead of waiting for ever.
+      drop(hold.lock().unwrap().take());
+    });
+    has_entered.recv().expect("the watcher hands the notice to its mailbox");
+    self.handover = Some(Handover { go_on, runner });
+  }
+
+  fn finish_handover(&mut self) {
+    self.handover.take().expect("a notice is on its way").end();
+    self.run();
+  }
+
   fn answered(&self, answer: Answer) {
     self.reports.lock().unwrap().answer = Some(answer);
   }
@@ -477,7 +581,10 @@ impl Scene {
       | "refuseStart" | "mutantRefusalAnswersWatches" => self.end_start(false),
       | "refuseFiling" | "mutantRefusedFilingLeavesNotices" => self.refuse_filing(),
       | "watchDirectly" | "mutantTestRefWatchByMessage" | "mutantConflictFailsWatcher" => self.at_rest(watch_directly),
-      | "unwatchDirectly" | "mutantTestRefUnwatchByMessage" => self.at_rest(unwatch_directly),
+      | "unwatchDirectly"
+      | "mutantTestRefUnwatchByMessage"
+      | "unwatchBesideHandover"
+      | "mutantHandoverUnwatchIsLost" => self.at_rest(unwatch_directly),
       | "watchInRun" | "mutantRunWatchIsLost" => self.command(WatcherCommand::WatchDirectly(self.subject.clone())),
       | "unwatchInRun" => self.command(WatcherCommand::UnwatchDirectly(self.subject.clone())),
       | "watchBesideRun" => self.beside_run(watch_directly),
@@ -485,6 +592,8 @@ impl Scene {
       | "watchWithMessage" => self.command(WatcherCommand::WatchWithMessage(self.subject.clone())),
       | "endSubject" => self.end(&self.subject),
       | "runWatcher" => self.run(),
+      | "takeEnd" => self.take_end(),
+      | "finishHandover" => self.finish_handover(),
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
     Ok(())
@@ -518,8 +627,11 @@ impl Scene {
 }
 
 impl Drop for Scene {
-  /// Lets a start that still waits end, so that its thread does not outlive the walk.
+  /// Lets a start or a run that still waits end, so that its thread does not outlive the walk.
   fn drop(&mut self) {
+    if let Some(handover) = self.handover.take() {
+      handover.end();
+    }
     if let Some(start) = self.start.take() {
       start.end(true);
     }
@@ -675,7 +787,10 @@ fn replay(step: &str) -> Walks {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn pool_cell_watch_matches_quint() {
-  let walks = replay("step");
+  let mut walks = replay("step");
+  let handovers = replay("handoverStep");
+  walks.found.extend(handovers.found);
+  walks.compared.extend(handovers.compared);
   assert!(walks.found.is_empty(), "the system diverged from the model: {:#?}", walks.found.first());
   for action in [
     "startPool",
@@ -693,13 +808,30 @@ fn pool_cell_watch_matches_quint() {
     "watchWithMessage",
     "endSubject",
     "runWatcher",
+    "takeEnd",
+    "unwatchBesideHandover",
+    "finishHandover",
   ] {
     assert!(walks.compared.contains(action), "no walk reached `{action}`: {:?}", walks.compared);
   }
 }
 
+/// The interleaving of `unwatchBesideHandover` alone, on the same system as the replay.
+#[test]
+fn an_unwatch_beside_the_handover_of_a_notice_takes_it_back() {
+  for (watch, untouched) in [("watchDirectly", LastNotice::Confirmed), ("watchWithMessage", LastNotice::OwnMessage)] {
+    for (unwatch, expected) in [(None, untouched), (Some("unwatchBesideHandover"), LastNotice::NoNotice)] {
+      let mut scene = Scene::new();
+      for action in [watch, "endSubject", "takeEnd"].into_iter().chain(unwatch).chain(["finishHandover"]) {
+        scene.play(action).unwrap();
+      }
+      assert_eq!(scene.observe().notice, expected, "{watch}, then {unwatch:?}");
+    }
+  }
+}
+
 /// The broken step relation, and the action and the field where the system leaves it.
-const MUTANTS: [(&str, (&str, &str)); 11] = [
+const MUTANTS: [(&str, (&str, &str)); 12] = [
   ("mutantQueueWatchAfterInstallStep", ("mutantQueueWatchAfterInstall", "routeeWatched")),
   ("mutantPublishBeforeRouteesStep", ("mutantPublishBeforeRoutees", "found")),
   ("mutantRefusalAnswersWatchesStep", ("mutantRefusalAnswersWatches", "strayNotices")),
@@ -711,6 +843,7 @@ const MUTANTS: [(&str, (&str, &str)); 11] = [
   ("mutantTestRefUnwatchByMessageStep", ("mutantTestRefUnwatchByMessage", "subjectWatched")),
   ("mutantRunWatchIsLostStep", ("mutantRunWatchIsLost", "subjectWatched")),
   ("mutantBesideRunUnwatchIsLostStep", ("mutantBesideRunUnwatchIsLost", "subjectWatched")),
+  ("mutantHandoverUnwatchIsLostStep", ("finishHandover", "notice")),
 ];
 
 #[test]
