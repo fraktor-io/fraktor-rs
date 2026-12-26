@@ -306,4 +306,12 @@ module flow_with_context_supervision_contract {
     .then(receiverAsks).then(senderGives(BROKEN))
     .then(senderCompletes).expect(state.receiver == Receiving and invariant)
     .then(receiverAsks).expect(state.receiver == GotCompletion and state.got.length() == 1 and invariant)
+
+  // Pekko keeps the failed iterator (`currentIterator`), so `hasNext` holds back the completion, and
+  // nobody asks again, because the demand of the receiver has reached the sender.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/fusing/MapConcat.scala:70-82
+  run brokenExpansionHoldsBackTheCompletionTest = start(MapConcat, Resume)
+    .then(receiverAsks).then(senderGives(BROKEN)).then(receiverAsks).expect(state.asked and invariant)
+    .then(senderCompletes)
+    .expect(state.receiver == Receiving and state.wanted and state.got.length() == 1 and invariant)
 }

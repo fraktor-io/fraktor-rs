@@ -21,6 +21,8 @@
 
 extern crate fraktor_actor;
 
+use std::time::Duration;
+
 use fraktor_stream_kernel::{
   async_time::FlowWithContext,
   kernel::{attributes::Attributes, error::StreamError, supervision::SupervisionDecider},
@@ -154,4 +156,23 @@ fn map_concat_leaves_a_failed_expansion_for_the_next_element() {
   let mut stopped = supervised(flow(), SupervisionDecider::stopping(), &[1]);
   let error: StreamError = stopped.expect_next((1, "one")).expect_error();
   assert!(error.to_string().contains("boom"), "{error}");
+}
+
+/// Pekko keeps the failed iterator, so `onUpstreamFinish` finds a value in it and does not complete,
+/// and the demand that met the failure has gone to upstream (`MapConcat.scala:70-82`).
+#[test]
+fn map_concat_does_not_complete_while_the_failed_expansion_has_a_value() {
+  for decider in [SupervisionDecider::resuming, SupervisionDecider::restarting] {
+    let flow = Pairs::identity().map_concat(|x| (x..x + 3).map(boom)).as_flow();
+    let mut probe = AsyncTimeProbe::<(i32, &str), (i32, &str)>::manual_via(
+      16,
+      &flow.add_attributes(Attributes::supervision_strategy(decider())),
+    );
+    probe.request(1);
+    probe.send_next((1, "one")).expect_next((1, "one"));
+    probe.request(1);
+    probe.send_complete();
+    let signal = probe.next_signal_within(Duration::ZERO);
+    assert!(signal.is_none(), "neither an element nor the completion arrives: {signal:?}");
+  }
 }
