@@ -32578,6 +32578,12 @@ nodes:
     - test: a_cloned_shared_kill_switch_stops_its_flow
       kind: auxiliary
       reason: "共有 switch の複製でフローを停止する補助試験（#77）。実体化の戻り値として共有 switch を取得する原典のケースは shared_kill_switch_must_provide_flows_that_materialize_to_its_owner_kill_switch で数える。"
+    - test: single_bidi_kill_switch_must_stop_both_directions_and_isolate_independent_materializations
+      kind: auxiliary
+      reason: "原典の実装 KillSwitches.singleBidi（KillSwitch.scala:62）の両方向の停止と、実体化ごとの独立を確かめる自前の試験（#2790）。FlowKillSwitchSpec.scala に singleBidi のケースは無いため、件数に含めない。"
+    - test: shared_kill_switch_flow_bidi_must_abort_both_directions_together_with_flow
+      kind: auxiliary
+      reason: "fraktor が足した SharedKillSwitch::flow_bidi が、flow と一緒に両方向を失敗させることを確かめる自前の試験（#2790）。原典 v2.0.0 の SharedKillSwitch には flow だけがあり（KillSwitch.scala の SharedKillSwitch）、FlowKillSwitchSpec.scala にも Bidi のケースは無いため、件数に含めない。"
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowLimitSpec.scala
   name: stream-tests:FlowLimitSpec
