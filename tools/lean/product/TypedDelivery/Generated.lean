@@ -21,38 +21,90 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_typed_domain
 
 /-- [fraktor_actor_typed_domain::delivery_arrival::DeliveryArrival]
-    Source: 'crates/actor/typed-domain/src/delivery_arrival.rs', lines 21:0-29:1
+    Source: 'crates/actor/typed-domain/src/delivery_arrival.rs', lines 22:0-45:1
     Visibility: public -/
 @[discriminant isize]
 inductive delivery_arrival.DeliveryArrival where
 | Associate : delivery_arrival.DeliveryArrival
+| ResendAll : delivery_arrival.DeliveryArrival
 | Next : delivery_arrival.DeliveryArrival
+| Gap : delivery_arrival.DeliveryArrival
+| RetryRequest : delivery_arrival.DeliveryArrival
 | Discard : delivery_arrival.DeliveryArrival
 
 /-- [fraktor_actor_typed_domain::delivery_arrival::{fraktor_actor_typed_domain::delivery_arrival::DeliveryArrival}::decide]:
-    Source: 'crates/actor/typed-domain/src/delivery_arrival.rs', lines 39:2-53:3
+    Source: 'crates/actor/typed-domain/src/delivery_arrival.rs', lines 53:2-80:3
     Visibility: public -/
 def delivery_arrival.DeliveryArrival.decide
   (received : Std.U64) (seq : Std.U64) (first : Bool) (associated : Bool)
-  (registering : Bool) :
+  (registering : Bool) (resending : Bool) :
   Result delivery_arrival.DeliveryArrival
   := do
   if associated
   then
-    if registering
-    then ok delivery_arrival.DeliveryArrival.Discard
-    else
-      if seq > received
-      then
-        let i ← seq - received
-        if i = 1#u64
-        then ok delivery_arrival.DeliveryArrival.Next
+    if received = 0#u64
+    then
+      if first
+      then ok delivery_arrival.DeliveryArrival.Associate
+      else
+        if received = 0#u64
+        then ok delivery_arrival.DeliveryArrival.ResendAll
         else ok delivery_arrival.DeliveryArrival.Discard
-      else ok delivery_arrival.DeliveryArrival.Discard
+    else
+      if registering
+      then ok delivery_arrival.DeliveryArrival.Discard
+      else
+        if seq > received
+        then
+          let i ← seq - received
+          if i = 1#u64
+          then ok delivery_arrival.DeliveryArrival.Next
+          else
+            if resending
+            then
+              if first
+              then ok delivery_arrival.DeliveryArrival.RetryRequest
+              else ok delivery_arrival.DeliveryArrival.Discard
+            else
+              if seq > received
+              then
+                if i > 1#u64
+                then ok delivery_arrival.DeliveryArrival.Gap
+                else
+                  if first
+                  then ok delivery_arrival.DeliveryArrival.RetryRequest
+                  else ok delivery_arrival.DeliveryArrival.Discard
+              else
+                if first
+                then ok delivery_arrival.DeliveryArrival.RetryRequest
+                else ok delivery_arrival.DeliveryArrival.Discard
+        else
+          if resending
+          then
+            if first
+            then ok delivery_arrival.DeliveryArrival.RetryRequest
+            else ok delivery_arrival.DeliveryArrival.Discard
+          else
+            if seq > received
+            then
+              let i ← seq - received
+              if i > 1#u64
+              then ok delivery_arrival.DeliveryArrival.Gap
+              else
+                if first
+                then ok delivery_arrival.DeliveryArrival.RetryRequest
+                else ok delivery_arrival.DeliveryArrival.Discard
+            else
+              if first
+              then ok delivery_arrival.DeliveryArrival.RetryRequest
+              else ok delivery_arrival.DeliveryArrival.Discard
   else
     if first
     then ok delivery_arrival.DeliveryArrival.Associate
-    else ok delivery_arrival.DeliveryArrival.Discard
+    else
+      if received = 0#u64
+      then ok delivery_arrival.DeliveryArrival.ResendAll
+      else ok delivery_arrival.DeliveryArrival.Discard
 
 /-- [fraktor_actor_typed_domain::delivery_demand::DeliveryDemand]
     Source: 'crates/actor/typed-domain/src/delivery_demand.rs', lines 22:0-31:1
@@ -111,6 +163,39 @@ def delivery_demand.DeliveryDemand.request
         ok { acknowledged with through, requested := (i > 1#u64) }
       else ok { acknowledged with through, requested := false }
   else ok acknowledged
+
+/-- [fraktor_actor_typed_domain::delivery_stash::DeliveryStash]
+    Source: 'crates/actor/typed-domain/src/delivery_stash.rs', lines 23:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive delivery_stash.DeliveryStash where
+| Duplicate : delivery_stash.DeliveryStash
+| DropFull : delivery_stash.DeliveryStash
+| Stash : delivery_stash.DeliveryStash
+
+/-- [fraktor_actor_typed_domain::delivery_stash::{fraktor_actor_typed_domain::delivery_stash::DeliveryStash}::decide]:
+    Source: 'crates/actor/typed-domain/src/delivery_stash.rs', lines 38:2-47:3
+    Visibility: public -/
+def delivery_stash.DeliveryStash.decide
+  (held_seq : Std.U64) (stash_len : Std.U32) (window_size : Std.U32)
+  (seq : Std.U64) (same_producer : Bool) :
+  Result delivery_stash.DeliveryStash
+  := do
+  let i ← lift (UScalar.cast .U64 stash_len)
+  let i1 ← lift (core.num.U64.saturating_add held_seq i)
+  let expected ← lift (core.num.U64.saturating_add i1 1#u64)
+  if same_producer
+  then
+    if seq < expected
+    then ok delivery_stash.DeliveryStash.Duplicate
+    else
+      if stash_len >= window_size
+      then ok delivery_stash.DeliveryStash.DropFull
+      else ok delivery_stash.DeliveryStash.Stash
+  else
+    if stash_len >= window_size
+    then ok delivery_stash.DeliveryStash.DropFull
+    else ok delivery_stash.DeliveryStash.Stash
 
 /-- [fraktor_actor_typed_domain::delivery_window::DeliveryWindow]
     Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 22:0-30:1

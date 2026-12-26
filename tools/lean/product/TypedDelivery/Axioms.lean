@@ -21,5 +21,12 @@ import TypedDelivery.Proofs
 #print axioms TypedDelivery.Proofs.acknowledgement_keeps_demand
 #print axioms TypedDelivery.Proofs.request_opens_iff_room_for_two
 #print axioms TypedDelivery.Proofs.arrival_associates_iff
+#print axioms TypedDelivery.Proofs.arrival_resends_all_iff
 #print axioms TypedDelivery.Proofs.arrival_is_next_iff
+#print axioms TypedDelivery.Proofs.arrival_is_gap_iff
+#print axioms TypedDelivery.Proofs.arrival_retries_request_iff
 #print axioms TypedDelivery.Proofs.arrival_discards_otherwise
+#print axioms TypedDelivery.Proofs.stash_duplicate_iff
+#print axioms TypedDelivery.Proofs.stash_drop_full_iff
+#print axioms TypedDelivery.Proofs.stash_queues_iff
+#print axioms TypedDelivery.Proofs.stash_zero_window_never_stashes
