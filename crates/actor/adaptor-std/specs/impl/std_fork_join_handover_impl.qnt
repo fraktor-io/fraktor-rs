@@ -243,18 +243,23 @@ module std_fork_join_handover_impl {
   pure def isFull(s: State): bool =
     spawned(s) - count(s, Starting) - count(s, Blocked) - asleep(s) >= s.parallelism
 
-  // fraktor-added: `ForkJoinState::view`.
+  // fraktor-added: `ForkJoinState::view`. It counts each phase once, since the rule for the gate compares two views.
+  // `viewIsMadeOfItsPartsTest` ties it to `asleep`, `unspawned`, `hasSurplus` and `isFull`.
   pure def viewOf(s: State): Gate = {
-    val free = limit(s) - spawned(s)
+    val starting = count(s, Starting)
+    val inside = count(s, Blocked)
+    val sleeping = count(s, Asleep) - s.signalled
+    val threads = WORKERS.size() - count(s, Gone)
+    val free = (if (inside > 0) s.parallelism + 1 else s.parallelism) - threads
     {
-      asleep: asleep(s),
+      asleep: sleeping,
       signalled: s.signalled,
-      starting: count(s, Starting),
+      starting: starting,
       unspawned: if (free < 0) 0 else free,
       looking: false,
       closed: s.closed,
       surplus: free < 0,
-      full: isFull(s),
+      full: threads - starting - inside - sleeping >= s.parallelism,
     }
   }
 
@@ -736,10 +741,13 @@ module std_fork_join_handover_impl {
   // submissions of each kind from outside on their way. The check takes one step from here. So its answer holds
   // for walks of any length within these numbers, races included. The numbers of the tasks are fixed, because no
   // rule but the order of the claims depends on them. While a look is under way the counts at the gate are those
-  // of now, since every submission calls then and nobody reads them. Few random choices keep the rules, so a
-  // random walk begins with `start` when its choice does not.
+  // of now, since every submission calls then and nobody reads them.
+  //
+  // It is the only branch, and `start` is not one: the model checker would merge the two states, and then no
+  // longer know the tasks as constants. `everyStartKeepsTheRulesTest` covers the states of `start`. A choice that
+  // breaks a rule by itself stands for the nearest one that keeps it, so that a random walk finds a beginning.
+  // The choices that depend on others come last, because the simulator tries those again first.
   action init: bool = {
-    nondet parallelism = Set(2, 3).oneOf()
     nondet lifo = Set(false, true).oneOf()
     nondet closed = Set(false, true).oneOf()
     nondet tickets = ANY_TICKETS.powerset().oneOf()
@@ -749,31 +757,36 @@ module std_fork_join_handover_impl {
     nondet streaks = WORKERS.setOfMaps(0.to(contract::LOCAL_CLAIM_CAP)).oneOf()
     nondet passes = WORKERS.setOfMaps(0.to(contract::LOCAL_CLAIM_CAP)).oneOf()
     nondet turns = WORKERS.setOfMaps(0.to(4)).oneOf()
-    nondet signalled = 0.to(4).oneOf()
-    nondet outsideCalls = 0.to(2).oneOf()
-    nondet outsideRecounts = 0.to(2).oneOf()
     nondet looker = 0.to(4).oneOf()
     nondet errand = Set(Take, Expire, Replace, Block).oneOf()
     nondet unvisited = WORKERS.powerset().oneOf()
     nondet outside = Set(false, true).oneOf()
-    nondet seen = 0.to(10).oneOf()
+    nondet parallelism = Set(2, 3).oneOf()
+    nondet signalled = 0.to(4).oneOf()
+    nondet outsideCalls = 0.to(2).oneOf()
+    nondet outsideRecounts = 0.to(2).oneOf()
     nondet full = Set(false, true).oneOf()
+    nondet seen = 0.to(10).oneOf()
     val workers = WORKERS.mapBy(w => {
       val phase = if (w == looker) Looking else phases.get(w)
+      val runs = Set(Running, Blocked, Entering).contains(phase) or (w == looker and errand == Block)
       {
         phase: phase,
         task: 10 + w,
-        mayHoldTasks: not(emptied.contains(w)) or tickets.exists(t => t.lane == w),
+        mayHoldTasks: runs or not(emptied.contains(w)) or tickets.exists(t => t.lane == w),
         call: if (phase == Running or phase == Blocked) calls.get(w) else NoCall,
         streak: streaks.get(w),
         passedOver: if (passes.get(w) < streaks.get(w)) passes.get(w) else streaks.get(w),
-        served: turns.get(w),
+        served: if (turns.get(w) == w) 0 else turns.get(w),
       }
     })
     val lanes = unvisited.filter(w => workers.get(w).mayHoldTasks)
+    val sleepers = WORKERS.fold(0, (sum, w) => if (workers.get(w).phase == Asleep) sum + 1 else sum)
     val chosen = {
-      parallelism: parallelism, lifo: lifo, expires: false, workers: workers,
-      tickets: tickets, clock: 4, outsideCalls: outsideCalls, outsideRecounts: outsideRecounts, signalled: signalled,
+      parallelism: if (WORKERS.exists(w => workers.get(w).phase == Gone)) parallelism else 3,
+      lifo: lifo, expires: false, workers: workers,
+      tickets: tickets, clock: 4, outsideCalls: outsideCalls, outsideRecounts: outsideRecounts,
+      signalled: if (signalled < sleepers) signalled else sleepers,
       look: { worker: looker, errand: errand, lanes: lanes, outside: outside and lanes == Set(), seen: seen },
       gate: {
         asleep: 0, signalled: 0, starting: 0, unspawned: 0,
@@ -783,12 +796,12 @@ module std_fork_join_handover_impl {
       seen: { ...contract::initial, open: tickets.map(t => t.task) },
     }
     val view = viewOf(chosen)
-    val arrangement =
-      { ...chosen, gate: { ...view, looking: looker != 0, full: if (looker == 0) view.full else full } }
-    any {
-      all { rulesKept(arrangement), state' = arrangement },
-      start,
+    val mayBeFull = fullIsTrue({ ...chosen, gate: { ...view, full: true } })
+    val arrangement = {
+      ...chosen,
+      gate: { ...view, looking: looker != 0, full: if (looker == 0) view.full else full and mayBeFull },
     }
+    all { rulesKept(arrangement), state' = arrangement }
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/ForkJoinExecutorConfigurator.scala:50-58
@@ -1386,7 +1399,27 @@ module std_fork_join_handover_impl {
     state.placesKnown or state.tickets.forall(t => state.tickets.forall(o => o.stamp != t.stamp or o.lane == t.lane)),
   }
 
-  // fraktor-added: every pool that a replay starts with keeps the rules.
+  // fraktor-added: the gate shows what the rules and the summons count one by one.
+  run viewIsMadeOfItsPartsTest = init.expect(viewOf(state) == {
+    asleep: asleep(state),
+    signalled: state.signalled,
+    starting: count(state, Starting),
+    unspawned: unspawned(state),
+    looking: false,
+    closed: state.closed,
+    surplus: hasSurplus(state),
+    full: isFull(state),
+  })
+
+  // fraktor-added: each of the pools that `start` chooses from keeps the contract and the rules.
+  run everyStartKeepsTheRulesTest = start.expect(
+    tuples(Set(2, 3), Set(false, true), Set(false, true)).forall(((parallelism, lifo, expires)) => {
+      val pool = { ...poolOf(parallelism, 0, 0, 0, false, lifo), expires: expires }
+      contract::contractHolds(pool.seen, sightOf(pool)) and rulesKept(pool)
+    })
+  )
+
+  // fraktor-added: the first submission to such a pool keeps them as well.
   run startKeepsTheRulesTest = start.expect(replayInvariant).then(submitAtRest).expect(replayInvariant)
 
   // fraktor-added: the task arrives after the search. Its submitter calls nobody, and the look finds it.
