@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Hash-verified in-process `FRAKTOR_MBT_MODE=cache` ITF replayer for `spec_layout_mbt.rs`
-//! (self-contained within `tools/xtask` so `pr_readiness` trusted tar-extract stays intact, #2846).
+//! Hash-verified in-process `FRAKTOR_MBT_MODE=cache` ITF replayer for `spec_layout_mbt.rs` and
+//! `qnt_spec_lint_version_mbt.rs` (self-contained within `tools/xtask` so `pr_readiness` trusted tar-extract stays intact, #2846).
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -117,7 +117,12 @@ where
       break;
     }
     for (step_idx, state) in states.iter().enumerate() {
-      let Some(event) = state.get("event") else {
+      // A spec of `spec-version: 0.2.x` has `lastAction` and one record `state` (#3000).
+      let (event, state) = match state.get("lastAction") {
+        | Some(action) => (Some(action), state.get("state").unwrap_or(state)),
+        | None => (state.get("event"), state),
+      };
+      let Some(event) = event else {
         result = Err(format!("step {step_idx} missing `event`"));
         break 'outer;
       };

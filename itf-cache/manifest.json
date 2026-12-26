@@ -21907,6 +21907,63 @@
       "qnt_closure_hash": "ceca9db43f1853bb64b68d0cb7aef611ba3e9690cdd06fd51a9c4b8bd4fe2fcb",
       "itf_json_hash": "7a608034bb928e7267c6ea12a6c647dede74fb481e4e4c49d54228471971ef33"
     },
+    "qnt_spec_lint_version_boundary/faultsTest": {
+      "spec": "tools/xtask/specs/boundary/qnt_spec_lint_version_boundary.qnt",
+      "trace": "itf-cache/traces/qnt_spec_lint_version_boundary/faultsTest.itf.json",
+      "kind": "test",
+      "main": "qnt_spec_lint_version_boundary",
+      "test": "faultsTest",
+      "seed": "0x3000",
+      "max_samples": 1,
+      "qnt_closure_hash": "b636875ff66fe962a91ed1e7ee2590731de9590d3c65af51a4e0d9b7744aacd1",
+      "itf_json_hash": "e76e3808cc0090f17b8a475df1644b68c1a781d6b8907dbbe626a9c9662fa644"
+    },
+    "qnt_spec_lint_version_boundary/gateTest": {
+      "spec": "tools/xtask/specs/boundary/qnt_spec_lint_version_boundary.qnt",
+      "trace": "itf-cache/traces/qnt_spec_lint_version_boundary/gateTest.itf.json",
+      "kind": "test",
+      "main": "qnt_spec_lint_version_boundary",
+      "test": "gateTest",
+      "seed": "0x3000",
+      "max_samples": 1,
+      "qnt_closure_hash": "b636875ff66fe962a91ed1e7ee2590731de9590d3c65af51a4e0d9b7744aacd1",
+      "itf_json_hash": "eb693cec2422cc6915c7de609e96d6970ee544bd49a95fe8fc79da0346046f26"
+    },
+    "qnt_spec_lint_version_boundary/init": {
+      "spec": "tools/xtask/specs/boundary/qnt_spec_lint_version_boundary.qnt",
+      "trace": "itf-cache/traces/qnt_spec_lint_version_boundary/init.itf.json",
+      "kind": "run",
+      "main": "qnt_spec_lint_version_boundary",
+      "init": "init",
+      "seed": "0x3000",
+      "max_samples": 40,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "b636875ff66fe962a91ed1e7ee2590731de9590d3c65af51a4e0d9b7744aacd1",
+      "itf_json_hash": "c83dfdc9ee7146da80f27baae36fc67fa4a25234ef010bf746d93b369bfabdbd"
+    },
+    "qnt_spec_lint_version_boundary/moveTest": {
+      "spec": "tools/xtask/specs/boundary/qnt_spec_lint_version_boundary.qnt",
+      "trace": "itf-cache/traces/qnt_spec_lint_version_boundary/moveTest.itf.json",
+      "kind": "test",
+      "main": "qnt_spec_lint_version_boundary",
+      "test": "moveTest",
+      "seed": "0x3000",
+      "max_samples": 1,
+      "qnt_closure_hash": "b636875ff66fe962a91ed1e7ee2590731de9590d3c65af51a4e0d9b7744aacd1",
+      "itf_json_hash": "c58d5210f1f067a8a4b9e7c99cab089c5b9e42915e45f43021a4ed4c1437b875"
+    },
+    "qnt_spec_lint_version_boundary/rowTest": {
+      "spec": "tools/xtask/specs/boundary/qnt_spec_lint_version_boundary.qnt",
+      "trace": "itf-cache/traces/qnt_spec_lint_version_boundary/rowTest.itf.json",
+      "kind": "test",
+      "main": "qnt_spec_lint_version_boundary",
+      "test": "rowTest",
+      "seed": "0x3000",
+      "max_samples": 1,
+      "qnt_closure_hash": "b636875ff66fe962a91ed1e7ee2590731de9590d3c65af51a4e0d9b7744aacd1",
+      "itf_json_hash": "8af94c4ade5f3db62fe4a65221072443c59af22bbba044f47f5ad2716483c368"
+    },
     "quint_pr_checks/docsOnlyTest": {
       "spec": "tools/xtask/specs/quint_pr_checks.qnt",
       "trace": "itf-cache/traces/quint_pr_checks/docsOnlyTest.itf.json",
