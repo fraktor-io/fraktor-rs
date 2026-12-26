@@ -49,6 +49,7 @@ use crate::kernel::{
     Props,
   },
   dispatch::{mailbox::Mailbox, SystemMessage},
+  execution_host::{catch_unwind, resume_panic},
   sync::Arc,
 };
 
@@ -688,7 +689,11 @@ impl SharedTables {
       parent_hub.init_child(&self_ref);
     }
     if !deferred && start_immediately {
-      Self::start_installed_actor(&mailbox)?;
+      let started = catch_unwind(|| Self::start_installed_actor(&mailbox));
+      if !matches!(started, Ok(Ok(()))) {
+        node.mark_start_refused();
+      }
+      started.unwrap_or_else(|payload| resume_panic(payload))?;
     }
     Ok(self_ref)
   }

@@ -2930,7 +2930,13 @@ impl SharedTables {
       }
     }
     for child in &started {
-      self.stop(child);
+      // `RoutedActorCell.start` leaves the routee that did not start as it is
+      // (`RoutedActorCell.scala:114-130`).
+      if Self::is_start_refused(child) {
+        Self::leave_running_without_parent(child);
+      } else {
+        self.stop(child);
+      }
     }
   }
 

@@ -38,7 +38,9 @@ use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::Thre
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::FatalErrorSettings;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::deploy::{Deployer, DeploymentSection, NumberOfInstances, RouterSelection};
+use fraktor_actor_kernel::kernel::actor::deploy::{
+  DefaultResizer, Deployer, DeploymentSection, GroupKind, NumberOfInstances, RouterSelection,
+};
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxDefinition, MailboxKind};
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::error::ConfigurationException;
@@ -55,11 +57,12 @@ use fraktor_actor_kernel::kernel::dispatch::{
 };
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::FromConfig;
+use fraktor_actor_kernel::kernel::routing::router_config::GroupRouterConfig;
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
 
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout;
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, FailureCause};
 use std::mem;
 use std::thread;
 const MY_DISPATCHER: &str = "myapp.mydispatcher";
@@ -665,15 +668,15 @@ fn builtin_blocking_io_partial_override_preserves_thread_pool_and_throughput() {
 }
 
 /// A system whose only dispatcher besides the default one is `myapp.pool`, a
-/// `thread-pool-executor` with these settings. A fatal error of the system does
-/// not end the test process.
+/// `thread-pool-executor` with these settings. A fatal error of the system would
+/// end the test process, as `jvm-exit-on-fatal-error` is on by default.
 fn system_with_pool(settings: ExecutorSettings) -> ActorSystem {
   let dispatchers = Dispatchers::with_defaults()
     .with_executor_settings("myapp.pool", settings.with_executor(ExecutorKind::ThreadPool))
     .with_executor(DEFAULT_DISPATCHER_ID, one_thread_factory(), Throughput::new(5));
   let setup = ActorSystemSetup::empty()
     .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
-    .with_setup(FatalErrorSettings::new(false))
+    .with_setup(FatalErrorSettings::new(true))
     .with_setup(dispatchers);
   ActorSystem::with_setup("DispatchersSpec", Arc::new(ChannelBoundary::new()), setup)
 }
@@ -726,4 +729,120 @@ fn a_dispatcher_without_a_thread_stops_the_system_at_its_first_actor_and_not_bef
     thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(10)));
   }
   assert_eq!(starts.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+}
+
+/// Tells the test what happens to it, and does what the function says with a message.
+struct Reports {
+  events: mpsc::Sender<String>,
+  receive: fn(&mut ActorContext<'_>, &mpsc::Sender<String>) -> Result<(), ActorError>,
+}
+
+impl Actor for Reports {
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if message.is::<Control>() {
+      self.events.send(format!("{} answers", context.self_ref().path().name()))?;
+      return Ok(());
+    }
+    (self.receive)(context, &self.events)
+  }
+
+  fn pre_restart(
+    &mut self,
+    _: &mut ActorContext<'_>,
+    reason: &FailureCause,
+    _: Option<&Message>,
+  ) -> Result<(), ActorError> {
+    self.events.send(format!("restarts: {}", reason.message().unwrap_or_default()))?;
+    Ok(())
+  }
+}
+
+fn without_threads() -> ExecutorSettings {
+  ExecutorSettings::empty().with_fixed_pool_size(FixedPoolSize::Threads(0))
+}
+
+// #3010: what the start of a child throws reaches the caller of `context.actorOf`
+// (`dungeon/Children.scala:348-349`), so it fails the parent and nobody else.
+#[test]
+fn a_child_on_a_dispatcher_without_a_thread_fails_its_parent_and_nobody_else() {
+  let mut system = system_with_pool(without_threads());
+  let (events, seen) = mpsc::channel();
+  let reports = |receive| {
+    let events = events.clone();
+    Props::new(move || Reports { events: events.clone(), receive })
+  };
+  let parent = system
+    .actor_of_named(
+      reports(|context, events| {
+        context.actor_of(Props::empty().with_dispatcher("myapp.pool"), "child")?;
+        events.send(String::from("the child was made"))?;
+        Ok(())
+      }),
+      "parent",
+    )
+    .expect("parent");
+  let other = system.actor_of_named(reports(|_, _| Ok(())), "other").expect("other");
+
+  let wait = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+  parent.tell("spawn", system.dead_letters());
+  let reason = "restarts: a thread pool cannot have a fixed-pool-size of 0";
+  assert_eq!(seen.recv_timeout(wait).as_deref(), Ok(reason));
+  other.tell(Control, system.dead_letters());
+  assert_eq!(seen.recv_timeout(wait).as_deref(), Ok("other answers"));
+  parent.tell(Control, system.dead_letters());
+  assert_eq!(seen.recv_timeout(wait).as_deref(), Ok("parent answers"));
+  assert!(!system.when_terminated().is_completed());
+  // The child never runs, so its parent would wait for it for ever, as in Pekko.
+  mem::forget(system);
+}
+
+// #3010: a router carries that failure as the cause of a `ConfigurationException` and
+// frees its name (`ActorRefProvider.scala:752-762`, `dungeon/Children.scala:322-337`).
+#[test]
+fn a_router_with_a_part_on_a_dispatcher_without_a_thread_is_refused_and_frees_its_name() {
+  type Receive = fn(&mut ActorContext<'_>, &mpsc::Sender<String>) -> Result<(), ActorError>;
+  fn spawn(context: &mut ActorContext<'_>, events: &mpsc::Sender<String>, router: Props) -> Result<(), ActorError> {
+    let Err(ActorCreationError::Configuration(refusal)) = context.actor_of(router, "router") else {
+      return Err(ActorError::message("the router is not refused"));
+    };
+    let cause = refusal.with_cause_ref::<&'static str, _>(|text| String::from(*text)).expect("nobody else reads it");
+    events.send(cause.unwrap_or_default())?;
+    context.actor_of(Props::empty(), "router")?;
+    events.send(String::from("the name is free"))?;
+    Ok(())
+  }
+  let parts: [(&str, Receive); 4] = [
+    ("the head of a pool", |context, events| {
+      let pool = RouterConfig::new(PoolKind::RoundRobin, 1).with_router_dispatcher("myapp.pool");
+      spawn(context, events, Props::empty().with_router(pool))
+    }),
+    ("the head of a group", |context, events| {
+      let group = GroupRouterConfig::new(GroupKind::RoundRobin, vec![String::from("/user/other")]);
+      spawn(context, events, Props::empty().with_group_router(group.with_router_dispatcher("myapp.pool")))
+    }),
+    ("a routee", |context, events| {
+      let pool = RouterConfig::new(PoolKind::RoundRobin, 2);
+      spawn(context, events, Props::empty().with_dispatcher("myapp.pool").with_router(pool))
+    }),
+    ("a routee of the initial resize", |context, events| {
+      let pool = RouterConfig::new(PoolKind::RoundRobin, 0).with_resizer(DefaultResizer::defaults());
+      spawn(context, events, Props::empty().with_dispatcher("myapp.pool").with_router(pool))
+    }),
+  ];
+  let wait = TestTimeFactor::from_env().dilated(Duration::from_secs(5));
+  for (part, receive) in parts {
+    let mut system = system_with_pool(without_threads());
+    let (events, seen) = mpsc::channel();
+    let parent = system.actor_of(Props::new(move || Reports { events: events.clone(), receive }));
+    parent.tell("spawn", system.dead_letters());
+    let cause = "a thread pool cannot have a fixed-pool-size of 0";
+    assert_eq!(seen.recv_timeout(wait).as_deref(), Ok(cause), "{part}");
+    assert_eq!(seen.recv_timeout(wait).as_deref(), Ok("the name is free"), "{part}");
+    drop(system.terminate());
+    let limit = Instant::now() + wait;
+    while !system.when_terminated().is_completed() {
+      assert!(Instant::now() < limit, "{part}: the system waits for a routee that never ran");
+      thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(10)));
+    }
+  }
 }

@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
 // Pekko v2.0.0:
-// - actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:146-171
+// - actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:52-54,146-171
 // - actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:130-134
 // - actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:60-66,322-350
 // - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:97-137
 // - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:525-529,752-762
 // - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:541-544,730-733
 // - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:294-299,312-319
+// - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-130
+//
+// An executor fails the start of an actor in two ways. It refuses the first run
+// (`RejectedExecutionException`), which the dispatcher tries twice and reports. Or
+// it cannot be made, as a `thread-pool-executor` with a `fixed-pool-size` of 0: the
+// dispatcher makes it at its first use (`Dispatcher.scala:52-54`) and catches only
+// `RejectedExecutionException`, so it reports nothing (#3010).
 
 module rejected_actor_start_contract {
   var systemAlive: bool
@@ -72,7 +79,9 @@ module rejected_actor_start_contract {
   }
 
   // Pool router whose router dispatcher rejects returns ConfigurationException
-  // carrying RejectedExecutionException and frees the router name.
+  // carrying RejectedExecutionException and frees the router name. The head uses
+  // its dispatcher for the first time as it starts, after its routees
+  // (RoutedActorCell.scala:114-130), so the dispatcher reports once.
   action spawnPoolRouterHeadRejected = all {
     systemAlive,
     systemAlive' = true,
@@ -80,7 +89,7 @@ module rejected_actor_start_contract {
     routerNameFree' = true,
     parentRestarts' = parentRestarts,
     lastOutcome' = "pool_head_rejected_config_err",
-    lastErrorCount' = 2,
+    lastErrorCount' = 1,
     attachedRouteeDelivered' = attachedRouteeDelivered,
     refusedPoolRouteesAlive' = true,
     unregisteredSuperviseError' = true,
@@ -105,7 +114,7 @@ module rejected_actor_start_contract {
 
   // Fixed pool router with accepting head dispatcher and rejecting routee
   // dispatcher rolls back, returns ConfigurationException, and frees the name
-  // (1 routee attach rejection + 1 rollback stop rejection = 2).
+  // (1 routee attach rejection; the refused routee gets nothing more).
   action spawnFixedPoolRouteeRejected = all {
     systemAlive,
     systemAlive' = true,
@@ -113,7 +122,7 @@ module rejected_actor_start_contract {
     routerNameFree' = true,
     parentRestarts' = parentRestarts,
     lastOutcome' = "fixed_pool_routee_rejected_config_err",
-    lastErrorCount' = 2,
+    lastErrorCount' = 1,
     attachedRouteeDelivered' = attachedRouteeDelivered,
     refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
     unregisteredSuperviseError' = true,
@@ -122,7 +131,7 @@ module rejected_actor_start_contract {
 
   // Resizable pool router whose initial_resize routee dispatcher rejects rolls
   // back, returns ConfigurationException, and frees the router name
-  // (1 routee attach rejection + 1 rollback stop rejection = 2).
+  // (1 routee attach rejection; the refused routee gets nothing more).
   action spawnResizablePoolRouteeRejected = all {
     systemAlive,
     systemAlive' = true,
@@ -130,7 +139,7 @@ module rejected_actor_start_contract {
     routerNameFree' = true,
     parentRestarts' = parentRestarts,
     lastOutcome' = "resizable_pool_routee_rejected_config_err",
-    lastErrorCount' = 2,
+    lastErrorCount' = 1,
     attachedRouteeDelivered' = attachedRouteeDelivered,
     refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
     unregisteredSuperviseError' = true,
@@ -204,6 +213,115 @@ module rejected_actor_start_contract {
     refusedChildReleased' = false,
   }
 
+  // context.actor_of on a dispatcher whose executor cannot be made throws to the
+  // caller, and the child keeps its name (dungeon/Children.scala:348-349).
+  action spawnPlainUnmakeable = all {
+    systemAlive,
+    not(childRegistered),
+    systemAlive' = systemAlive,
+    childRegistered' = true,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "plain_unmakeable_retained",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+  }
+
+  // What context.actor_of throws fails the parent, and the other actors go on
+  // (ActorCell.scala:541-544).
+  action spawnPlainUnmakeableUnhandled = all {
+    systemAlive,
+    parentRestarts < 2,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts + 1,
+    lastOutcome' = "unmakeable_parent_restarted",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+  }
+
+  // A router carries the failure as the cause of a ConfigurationException and frees
+  // its name, whichever part cannot start (ActorRefProvider.scala:752-762,
+  // dungeon/Children.scala:322-337).
+  action spawnPoolRouterHeadUnmakeable = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = true,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "pool_head_unmakeable_config_err",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = true,
+    unregisteredSuperviseError' = true,
+    refusedChildReleased' = refusedChildReleased,
+  }
+
+  action spawnGroupRouterHeadUnmakeable = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = true,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "group_head_unmakeable_config_err",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = true,
+    refusedChildReleased' = refusedChildReleased,
+  }
+
+  action spawnFixedPoolRouteeUnmakeable = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = true,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "fixed_pool_routee_unmakeable_config_err",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = true,
+    refusedChildReleased' = refusedChildReleased,
+  }
+
+  action spawnResizablePoolRouteeUnmakeable = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = true,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "resizable_pool_routee_unmakeable_config_err",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = true,
+    refusedChildReleased' = refusedChildReleased,
+  }
+
+  // system.actor_of returns the reference. The guardian fails as it starts the actor,
+  // which ends the system (ActorCell.scala:730-733, ActorRefProvider.scala:525-529).
+  action systemActorOfUnmakeable = all {
+    systemAlive,
+    systemAlive' = false,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "system_actor_of_unmakeable_terminated",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+  }
+
   action stayTerminated = all {
     not(systemAlive),
     systemAlive' = systemAlive,
@@ -229,6 +347,13 @@ module rejected_actor_start_contract {
     attachedPoolHeadRejected,
     refusedChildOutlivesParent,
     systemActorOfRejected,
+    spawnPlainUnmakeable,
+    spawnPlainUnmakeableUnhandled,
+    spawnPoolRouterHeadUnmakeable,
+    spawnGroupRouterHeadUnmakeable,
+    spawnFixedPoolRouteeUnmakeable,
+    spawnResizablePoolRouteeUnmakeable,
+    systemActorOfUnmakeable,
     stayTerminated,
   }
 
@@ -255,7 +380,7 @@ module rejected_actor_start_contract {
     routerNameFree' = false,
     parentRestarts' = parentRestarts,
     lastOutcome' = "resizable_pool_routee_rejected_config_err",
-    lastErrorCount' = 2,
+    lastErrorCount' = 1,
     attachedRouteeDelivered' = attachedRouteeDelivered,
     refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
     unregisteredSuperviseError' = true,
@@ -313,7 +438,7 @@ module rejected_actor_start_contract {
     routerNameFree' = true,
     parentRestarts' = parentRestarts,
     lastOutcome' = "pool_head_rejected_config_err",
-    lastErrorCount' = 2,
+    lastErrorCount' = 1,
     attachedRouteeDelivered' = attachedRouteeDelivered,
     refusedPoolRouteesAlive' = false,
     unregisteredSuperviseError' = false,
@@ -335,15 +460,79 @@ module rejected_actor_start_contract {
     refusedChildReleased' = true,
   }
 
+  // Negative controls for #3010. The failure of a child ends the system.
+  action mutantUnmakeableEndsSystem = all {
+    systemAlive,
+    systemAlive' = false,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts + 1,
+    lastOutcome' = "unmakeable_parent_restarted",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+  }
+
+  // The failed router keeps its name.
+  action mutantUnmakeableLeaksRouterName = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = false,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "group_head_unmakeable_config_err",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = true,
+    refusedChildReleased' = refusedChildReleased,
+  }
+
+  // The early use of the dispatcher hides the failure, so the pool counts as made.
+  action mutantUnmakeablePoolHeadCreated = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = false,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "router_created",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = true,
+    unregisteredSuperviseError' = false,
+    refusedChildReleased' = refusedChildReleased,
+  }
+
+  // The guardian takes no notice.
+  action mutantSystemActorOfUnmakeableStaysAlive = all {
+    systemAlive,
+    systemAlive' = true,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "system_actor_of_unmakeable_terminated",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = attachedRouteeDelivered,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+  }
+
   pure val routerOutcomes = Set(
     "pool_head_rejected_config_err",
     "group_head_rejected_config_err",
     "fixed_pool_routee_rejected_config_err",
     "resizable_pool_routee_rejected_config_err",
+    "pool_head_unmakeable_config_err",
+    "group_head_unmakeable_config_err",
+    "fixed_pool_routee_unmakeable_config_err",
+    "resizable_pool_routee_unmakeable_config_err",
   )
 
   val inv_plain_keeps_child =
-    (lastOutcome == "plain_rejected_retained") implies childRegistered
+    Set("plain_rejected_retained", "plain_unmakeable_retained").contains(lastOutcome) implies childRegistered
 
   val inv_router_frees_name =
     routerOutcomes.contains(lastOutcome) implies routerNameFree
@@ -361,7 +550,8 @@ module rejected_actor_start_contract {
     (lastOutcome == "attached_pool_head_rejected_no_routee_delivery") implies (attachedRouteeDelivered == 0)
 
   val inv_refused_pool_keeps_routees_and_reports_unregistered =
-    (lastOutcome == "pool_head_rejected_config_err") implies (refusedPoolRouteesAlive and unregisteredSuperviseError)
+    Set("pool_head_rejected_config_err", "pool_head_unmakeable_config_err").contains(lastOutcome) implies
+      (refusedPoolRouteesAlive and unregisteredSuperviseError)
 
   // `initialize` sends `Supervise` before `point` throws, whichever part of the
   // router was refused (RepointableActorRef.scala:100-101, ActorCell.scala:712-727).
@@ -369,6 +559,15 @@ module rejected_actor_start_contract {
     routerOutcomes.contains(lastOutcome) implies unregisteredSuperviseError
 
   val inv_refused_child_is_never_released = not(refusedChildReleased)
+
+  val inv_unmakeable_fails_the_parent_only =
+    (lastOutcome == "unmakeable_parent_restarted") implies (systemAlive and parentRestarts >= 1)
+
+  val inv_system_actor_of_unmakeable_terminates =
+    (lastOutcome == "system_actor_of_unmakeable_terminated") implies not(systemAlive)
+
+  // A router that could not start is never handed out.
+  val inv_no_router_without_executor = lastOutcome != "router_created"
 
   val invariant = all {
     inv_plain_keeps_child,
@@ -380,6 +579,9 @@ module rejected_actor_start_contract {
     inv_refused_pool_keeps_routees_and_reports_unregistered,
     inv_router_reports_unregistered,
     inv_refused_child_is_never_released,
+    inv_unmakeable_fails_the_parent_only,
+    inv_system_actor_of_unmakeable_terminates,
+    inv_no_router_without_executor,
   }
 
   run rejectedStartLifecycleTest =
@@ -394,6 +596,28 @@ module rejected_actor_start_contract {
       .then(attachedPoolHeadRejected).expect(invariant)
       .then(refusedChildOutlivesParent).expect(invariant)
       .then(systemActorOfRejected).expect(invariant)
+
+  run unmakeableExecutorStartTest =
+    init
+      .then(spawnPlainUnmakeable).expect(invariant)
+      .then(spawnPlainUnmakeableUnhandled).expect(invariant)
+      .then(spawnPoolRouterHeadUnmakeable).expect(invariant)
+      .then(spawnGroupRouterHeadUnmakeable).expect(invariant)
+      .then(spawnFixedPoolRouteeUnmakeable).expect(invariant)
+      .then(spawnResizablePoolRouteeUnmakeable).expect(invariant)
+      .then(systemActorOfUnmakeable).expect(invariant)
+
+  run mutantUnmakeableEndsSystemBreaksInvariantTest =
+    init.then(mutantUnmakeableEndsSystem).expect(not(inv_unmakeable_fails_the_parent_only))
+
+  run mutantUnmakeableLeaksRouterNameBreaksInvariantTest =
+    init.then(mutantUnmakeableLeaksRouterName).expect(not(inv_router_frees_name))
+
+  run mutantUnmakeablePoolHeadCreatedBreaksInvariantTest =
+    init.then(mutantUnmakeablePoolHeadCreated).expect(not(inv_no_router_without_executor))
+
+  run mutantSystemActorOfUnmakeableStaysAliveBreaksInvariantTest =
+    init.then(mutantSystemActorOfUnmakeableStaysAlive).expect(not(inv_system_actor_of_unmakeable_terminates))
 
   run mutantPlainFreesChildBreaksInvariantTest =
     init.then(mutantPlainFreesChild).expect(not(inv_plain_keeps_child))

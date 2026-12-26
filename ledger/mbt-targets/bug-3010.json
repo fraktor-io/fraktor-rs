@@ -1,0 +1,18 @@
+{
+  "issue": 3010,
+  "behavior": "An executor that cannot be made fails only the actor that starts the new one: the parent for a child, the user guardian for a top-level actor, and a ConfigurationException that frees the name for a router",
+  "spec": "crates/actor/kernel/specs/interface/rejected_actor_start_contract.qnt",
+  "module": "rejected_actor_start_contract",
+  "run": "unmakeableExecutorStartTest",
+  "replay": "rejected-actor-start",
+  "evidence": {
+    "operation": "Start a child, a pool or group router (head or routee), and a top-level actor on a thread-pool-executor with a fixed-pool-size of 0",
+    "observation": "The child keeps its name and fails its parent while an unrelated actor answers; each router is refused with the failure as its cause and frees its name; the top-level actor ends the system without a process exit",
+    "pending": {
+      "quint": "Locally, quint test passes unmakeableExecutorStartTest and the four new mutant runs. The CI Apalache job URL is filled in after merge.",
+      "reach": "Locally, rejected_actor_start_matches_quint passes in live mode. The CI job URL is filled in after merge.",
+      "rust": "Locally, rejected_actor_start_rejects_mutants names the step, action and fields of each mutant. The CI job URL is filled in after merge.",
+      "before_fix": "Without the fix the replay diverges at spawnPoolRouterHeadRejected (lastErrorCount), and the new router test in dispatchers_spec gets a created pool router instead of a refusal."
+    }
+  }
+}
