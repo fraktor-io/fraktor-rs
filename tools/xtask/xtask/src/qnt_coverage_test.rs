@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::{fs, path::Path};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::{parse_args, report::WorkspaceReport, scan};
@@ -549,6 +549,101 @@ fn a_name_beside_a_field_still_names_its_action() {
   }
 }
 
+/// The shape of `auto_receive_contract.qnt`: `tickWith` binds a value with the name of the action
+/// that calls it.
+#[test]
+fn a_local_value_with_the_name_of_an_action_is_not_that_action() {
+  let text = r"
+module door {
+  type Slot = Empty | Holds(int)
+  var cell: { mailbox: List[int], timer: int }
+  action gives(mailbox: List[int]): bool = cell' = { ...cell, mailbox: mailbox }
+  action tickWith(message: int, waiting: Slot): bool = {
+    val tick = { message: if (message == 1) 2 else 3, sender: 0 }
+    val behind = match waiting { | Holds(notice) => [notice] | Empty => [] }
+    gives([tick].concat(behind))
+  }
+  action tick = {
+    nondet message = Set(1, 2).oneOf()
+    tickWith(message, Empty)
+  }
+  action rest = cell' = cell
+  action step = any { tick, rest }
+}
+";
+  let mut fixture = Fixture::new(SPEC, text);
+  fixture.trace("door_impl/init", SPEC, &taken(&["init", "rest"]));
+  let spec = fixture.scan().specs.remove(0);
+  assert_eq!(spec.unfired_actions, ["tick"]);
+  assert_eq!((spec.actions_declared, spec.actions_fired), (2, 1));
+}
+
+/// Each step binds `a`, and only the names outside the scope of the binding are the action `a`.
+#[test]
+fn a_local_name_hides_an_action_only_in_its_scope() {
+  let steps: [(&str, &[&str]); 21] = [
+    // `val`, `nondet` and the name of a `def` hold up to the end of the expression around them.
+    ("any { { val a = 1 all { a > 0, b } }, c }", &["b", "c"]),
+    ("any { { val a = 1 all { a > 0, b } }, a }", &["a", "b"]),
+    ("any { { val a = 1; [a].concat(l) b }, c }", &["b", "c"]),
+    ("any { { pure val a = 1 [a].size() > 0 and b }, c }", &["b", "c"]),
+    ("any { { val (a, d) = t all { a > d, b } }, c }", &["b", "c"]),
+    ("any { { nondet a = Set(1, 2).oneOf() all { a > 0, b } }, a }", &["a", "b"]),
+    ("any { { pure def a(n: int): int = n all { a(1) > 0, 1.a() > 0, b } }, a }", &["a", "b"]),
+    ("any { if (x) { val a = 1 all { a > 0, b } } else a, c }", &["a", "b", "c"]),
+    ("any { if (x) val a = 1 all { a > 0, b } else a, c }", &["a", "b", "c"]),
+    // A name that the value of another binding binds ends with that value.
+    ("any { { val m = val a = 1 a + 1 all { m > 0, a } }, c }", &["a", "c"]),
+    ("any { { val m = { val a = 1 a + 1 } all { m > 0, a } }, c }", &["a", "c"]),
+    // The parameters of a `def` hold in its value.
+    ("any { { def f(a: int, d: int): int = a + d all { f(1, 2) > 0, a } }, c }", &["a", "c"]),
+    ("any { { def f(a) = if (a > 0) a else 1 any { a, d } }, c }", &["a", "c", "d"]),
+    // The type of a parameter binds nothing.
+    ("any { { def f(m: a => (int, a)): int = 1 all { a, b } }, c }", &["a", "c"]),
+    // Lambdas, and the patterns of a `match`.
+    ("any { all { l.forall(a => a > 0), b }, a }", &["a", "b"]),
+    ("any { all { l.foldl(0, (d, a) => a + d), b }, d }", &["b", "d"]),
+    ("any { all { l.map(((a, d)) => a + d), b }, d }", &["b", "d"]),
+    ("any { { def f = a => a + 1 all { f(1) > 0, a } }, c }", &["a", "c"]),
+    ("any { all { l.forall((_) => a), b }, c }", &["a", "c"]),
+    ("any { match m { | One(a) => all { a > 0, b } | _ => a }, c }", &["a", "b", "c"]),
+    // A qualified name is no local one, and `r` is no action here.
+    ("any { { val a = 1 all { r::a, b } }, c }", &["b", "c"]),
+  ];
+  for (step, expected) in steps {
+    assert_eq!(offered(&["a", "b", "c", "d"], step), expected, "{step}");
+  }
+}
+
+#[test]
+fn a_parameter_with_the_name_of_an_action_is_not_that_action() {
+  let steps: [(&str, &[&str]); 4] = [
+    ("any { turns(1), c } action turns(a: int): bool = any { all { a > 0, b } }", &["b", "c"]),
+    ("any { turns(1, 2), a } action turns(d, a) = any { all { a > d, b } }", &["a", "b"]),
+    ("any { turns(f), c } action turns(m: a => (int, a)): bool = any { all { a, b } }", &["a", "c"]),
+    ("any { turns(1), others } action turns(a: int): bool = any { b } action others = any { a }", &["a", "b"]),
+  ];
+  for (step, expected) in steps {
+    assert_eq!(offered(&["a", "b", "c", "d"], step), expected, "{step}");
+  }
+}
+
+/// `r::push` is the action of the instance, also where a local value is called `push`.
+#[test]
+fn a_qualified_action_stays_an_action_beside_a_local_name() {
+  let main = r#"
+module door {
+  import rules as r from "../interface/rules_contract"
+  action step = any { { val push = 1 r::push(push) }, r::lock }
+}
+"#;
+  let rules = "module rules { var n: int action push(m: int): bool = n' = m action lock = n' = 0 }";
+  let mut fixture = Fixture::new(SPEC, main);
+  fixture.write("crates/demo/kernel/specs/interface/rules_contract.qnt", rules);
+  fixture.trace("door_impl/init", SPEC, &taken(&["init"]));
+  assert_eq!(fixture.scan().specs[0].unfired_actions, ["lock", "push"]);
+}
+
 /// The same holds when the block is the body of an action that the step names.
 #[test]
 fn the_block_of_a_called_action_replaces_a_name_too() {
@@ -656,6 +751,7 @@ fn a_definition_of_the_module_ends_the_action_before_it() {
       "any { hold, push, pull }",
       "{ val limit = n + 1 any { hold, push, pull } }",
       "val limit = n + 1 any { hold, push, pull }",
+      "val limit = n + 1; any { hold, push, pull }",
       "nondet limit = Set(1, 2).oneOf() pure val more = -limit { any { hold, push, pull } }",
       "pure def more(limit: int): int = if (limit > 1) limit else 1 val m = more(n) any { hold, push, pull }",
       "val limit = match n { | 1 => 2 | _ => 3 } any { hold, push, pull }",

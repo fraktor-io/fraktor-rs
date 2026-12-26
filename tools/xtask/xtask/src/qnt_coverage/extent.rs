@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Where the body of an action ends when a `val` or `def` follows it.
+//! Where an expression ends that no bracket or comma closes: the body of an action before a `val`
+//! or `def`, and the value of a local binding before the expression that uses it.
 
 use crate::qnt_imports::Token;
 
@@ -9,22 +10,28 @@ use crate::qnt_imports::Token;
 /// brackets does not tell such a `val` from one of the module. The body ends at the first `val` or
 /// `def` that follows a complete expression.
 pub(super) fn action_extent(tokens: &[Token]) -> usize {
-  let mut scan = Scan { tokens, at: 0, expects: true, owed: 0, subjects: 0 };
+  let mut scan = Scan::new(tokens);
   scan.skip_header();
   while let Some(token) = tokens.get(scan.at) {
-    match token {
-      | Token::Ident(name) if is_binding(name) => {
-        if scan.is_complete() {
-          break;
-        }
-        scan.start_expression();
-        scan.owed += 1;
-        scan.skip_header();
-      },
-      | Token::Ident(name) => scan.word(name),
-      | Token::Symbol(symbol) => scan.symbol(symbol),
-      | Token::Number(_) | Token::StringLit(_) => scan.operand(),
+    if scan.is_complete() && matches!(token, Token::Ident(name) if is_binding(name)) {
+      break;
     }
+    scan.step(token);
+  }
+  scan.at.min(tokens.len())
+}
+
+/// The number of tokens in the value of a local binding, the tokens after its `=`.
+///
+/// In `val x = 1 any { .. }` the value ends where the next expression starts beside it. A body that
+/// starts with a bracket, `val x = y [x]`, reads as an index and counts as a part of the value.
+pub(super) fn value_extent(tokens: &[Token]) -> usize {
+  let mut scan = Scan::new(tokens);
+  while let Some(token) = tokens.get(scan.at) {
+    if ends_item(token) || scan.is_complete() && scan.starts_expression(token) {
+      break;
+    }
+    scan.step(token);
   }
   scan.at.min(tokens.len())
 }
@@ -40,9 +47,35 @@ struct Scan<'a> {
   subjects: usize,
 }
 
-impl Scan<'_> {
+impl<'a> Scan<'a> {
+  fn new(tokens: &'a [Token]) -> Self {
+    Self { tokens, at: 0, expects: true, owed: 0, subjects: 0 }
+  }
+
   fn is_complete(&self) -> bool {
     !self.expects && self.owed == 0
+  }
+
+  /// Whether `token` cannot continue the complete expression before it.
+  fn starts_expression(&self, token: &Token) -> bool {
+    match token {
+      | Token::Ident(name) => !is_infix(name),
+      | Token::Symbol(symbol) => symbol == "{" && self.subjects == 0,
+      | Token::Number(_) | Token::StringLit(_) => true,
+    }
+  }
+
+  fn step(&mut self, token: &Token) {
+    match token {
+      | Token::Ident(name) if is_binding(name) => {
+        self.start_expression();
+        self.owed += 1;
+        self.skip_header();
+      },
+      | Token::Ident(name) => self.word(name),
+      | Token::Symbol(symbol) => self.symbol(symbol),
+      | Token::Number(_) | Token::StringLit(_) => self.operand(),
+    }
   }
 
   /// Two expressions stand side by side only when the second one is the body of a binding.
@@ -61,7 +94,7 @@ impl Scan<'_> {
 
   fn word(&mut self, name: &str) {
     match name {
-      | "and" | "or" | "iff" | "implies" | "else" => {
+      | _ if is_infix(name) => {
         self.expects = true;
         self.at += 1;
       },
@@ -100,8 +133,8 @@ impl Scan<'_> {
         self.skip_group();
         self.expects = false;
       },
-      // `x'` is an operand like `x`.
-      | "'" => self.at += 1,
+      // `x'` is an operand like `x`, and `val x = 1;` binds like `val x = 1`.
+      | "'" | ";" => self.at += 1,
       | _ => {
         self.expects = true;
         self.at += 1;
@@ -133,6 +166,16 @@ impl Scan<'_> {
   }
 }
 
-fn is_binding(name: &str) -> bool {
+/// Whether the token ends the bracket or the item around the expression.
+fn ends_item(token: &Token) -> bool {
+  matches!(token, Token::Symbol(symbol) if matches!(symbol.as_str(), "}" | ")" | "]" | "," | "|"))
+}
+
+/// Whether the word joins the expression before it with the one after it.
+fn is_infix(name: &str) -> bool {
+  matches!(name, "and" | "or" | "iff" | "implies" | "else")
+}
+
+pub(super) fn is_binding(name: &str) -> bool {
   matches!(name, "pure" | "val" | "def" | "nondet")
 }
