@@ -1616,12 +1616,15 @@ then calling `run_one` finds the recipient idle every time and costs 4 atomic op
 On a pool, end-of-run re-reservation moves the mailbox handle into the executor again. A refusal gives the task back, so no
 clone is kept for it (#2480), and a message of a long batch costs 2 clones and 2 atomic ops.
 
+The two rows for a pool leave out the handles of the `ExecutorLink`. The numbers since #101 below count them.
+
 Verdict:
 
 - Delivered paths satisfy Condition 1: at most 3 `Arc` clones (matching §3.4 "totaling 3") and at
   most 4 atomic ops (within current 4)
-- A send that wins scheduling through a pool satisfies it too. Until #2480 it made 4 `Arc` clones and 5 atomic ops. Now it
-  makes 3 of each, and the handle of the `MailboxRun` moves into the executor as the mailbox itself, as in Pekko (`Dispatcher.scala:146-171`). A
+- A send that wins scheduling through a pool keeps 1-1 (it clones the mailbox `Arc` once for the reservation) and 1-2 (4
+  atomic ops, see the numbers since #101 below). It makes 4 `Arc` clones, one more than the 3 of the other delivered paths:
+  two are handles of the `ExecutorLink`. Until #2480 it made 4 clones and 5 atomic ops. The handle of the `MailboxRun` moves into the executor as the mailbox itself, as in Pekko (`Dispatcher.scala:146-171`). A
   refused task gives its run up itself
 - Rejected paths do not satisfy Condition 1: 4 `Arc` clones (cloning recipient handle clones mailbox `Arc` per message,
   violating 1-1) and 5 atomic ops (exceeding current 4 by 1, violating 1-2). Reason: keeping dead-letter delivery timing
@@ -1651,7 +1654,8 @@ handle without a core. The table above keeps the counts that Stage 3 was approve
 |:---|:---|:---|:---|
 | Delivered, sender does not win scheduling | 1 | 0 | 0 |
 | Delivered, sender wins scheduling, driven by hand | 2 | 1 | 1 |
-| Delivered, sender wins scheduling through a pool | 2 | 1 | 0 |
+| Delivered, sender wins scheduling through a pool | 4 (2 for the `ExecutorLink`) | 3 (2 for the `ExecutorLink`) | 0 |
+| One more message of a batch through a pool, at throughput 5 | 1.2 (0.2 for the `ExecutorLink`) | 0.2 | 0 |
 | Rejected, published on the sender's thread | 2 | 2 | 0 |
 
 A rejected message clones its recipient for the `DeadLetter`. When it has no sender, it clones the dead letters too, which
@@ -1662,25 +1666,24 @@ built-in clone counter, and reading `strong_count` misses temporary clones dropp
 in production code (#985), Rust verifies via 2 mechanisms while Quint maintains the table upper bounds:
 
 - Confine clone sites: keep `Arc<Mailbox<ActorCell>>` private inside `Endpoint`, `MailboxRun`, and
-  `ActorEntry`; permit clones only in manual `Endpoint::clone` (1 line per variant), and in `Mailbox::try_schedule`
-  (1 scheduling site). The first hand-over to a pool makes one more, once in the life of a mailbox. Creation clones (into map and `ActorRef`) happen outside the
+  `ActorEntry`; permit clones only in manual `Endpoint::clone` (1 line per variant), in `Mailbox::try_schedule`
+  (1 scheduling site), and of the `ExecutorLink` in `Mailbox::link` (each hand-over by a sender, and each run). The first hand-over to a pool makes one more, once in the life of a mailbox. Creation clones (into map and `ActorRef`) happen outside the
   send/receive window
 - The counts are those of the sites listed here, not of every atomic operation. They leave out what a ticket holds besides
   the mailbox (the `Weak` handle of the system, which the worker upgrades, and the handles of the slot and of its
-  executor), the handle of the `ExecutorLink` that each hand-over to a pool and each run there takes (a count that belongs
-  to one mailbox, #101), and the mailbox handle of a run on the calling-thread dispatcher (`run_on_calling_thread`)
+  executor) and the mailbox handle of a run on the calling-thread dispatcher (`run_on_calling_thread`)
 - Rust (per-message counts): `scripts/condition_one_coverage.py` runs kernel tests (`kernel/tests/ownership.rs`) built with
   `-C instrument-coverage` at N = 1,000 and N = 2,000 and divides the execution-count delta by 1,000 (setup/teardown cancels
   out). Counts (a) the clone of the core in `ActorRef::clone` (1 `Arc`), (b)
-  `Endpoint::clone` (split by `Mailbox`, `Boundary` variants, `Routed`; only a change to a shared handle makes one), (c) `MailboxRun` clone on scheduling, and (d) back-reference `upgrade` (`Mailbox::executor`). Lock acquisitions
+  `Endpoint::clone` (split by `Mailbox`, `Boundary` variants, `Routed`; only a change to a shared handle makes one), (c) `MailboxRun` clone on scheduling, (d) `ExecutorLink` clone in `Mailbox::link` (#101), and (e) back-reference `upgrade` (`Mailbox::executor`). Lock acquisitions
   (`LockCell::with`) are reported for visibility only, not gated. Run in CI job `condition-one-coverage` against the
   table above, capturing temporary clones too
 - Rust (retained refs): the same test checks `strong_count` after send, inside `receive`, and at idle to verify queued
   envelopes carry no recipient, an active run holds 1 mailbox ref, and no clones leak
 - Quint: `crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt` models per-path steps (lose scheduling, win scheduling,
-  rejected) for a message with a sender and without one, and the table bounds (`withinTheTable`, `releasedAtTheEnd`).
-  `scripts/quint_condition_one_mutants.py` confirms 4 mutations (extra temp clone, retained recipient, double back-ref
-  `upgrade`, dead letters held for a missing sender) produce counterexamples in CI `quint` specs;
+  win scheduling on a pool, rejected) for a message with a sender and without one, and the table bounds (`withinTheTable`, `releasedAtTheEnd`).
+  `scripts/quint_condition_one_mutants.py` confirms 5 mutations (extra temp clone, retained recipient, double back-ref
+  `upgrade`, back-ref `upgrade` on a pool, dead letters held for a missing sender) produce counterexamples in CI `quint` specs;
   the model checks table bounds while the Rust coverage test ties them to code
 - Test rows cover S1 (batch external send + `run_until_idle`), S3 (self-send + `run_one`), testkit (1 external send per
   `run_one`), S4 (2-actor ping-pong), a pool (1 external send per task of the executor), a batch through a pool (N external
@@ -5571,8 +5574,8 @@ By W1, a waiting thread holds nothing, so no cycle can form in the wait-for grap
 
 | Upstream | Shape in 5a-2 |
 |:---|:---|
-| `Dispatcher.registerForExecution` (`Dispatcher.scala:146-172`) | When `Mailbox::hand_over` receives `ManualTask::Run`, if the mailbox's dispatcher has an executor, hand it to `DispatcherExecutor::execute` instead of pushing onto `ManualExecutor`'s queue. Since #101 the mailbox keeps the executor and the system (`ExecutorLink`), and only a refusal asks the dispatcher again. The task holds a `Weak` reference to the system gate, waits for and acquires the permit, and runs one turn via the existing `run_task`. If rejected, retry once; if rejected again, call `set_as_idle`, publish `Error` (`"registerForExecution was rejected twice!"`) to the event stream, and drop the run (returning the reservation count as well) |
-| `MailboxRun`'s `Again` | Goes through `ManualExecutor::submit` as today and returns to the same executor via the branch above |
+| `Dispatcher.registerForExecution` (`Dispatcher.scala:146-172`) | `MailboxRun::hand_over` gives the mailbox to `DispatcherExecutor::execute` when its dispatcher has an executor, and to the queue of `ManualExecutor` otherwise. Since #101 the mailbox keeps the executor and the system (`ExecutorLink`), and only a refusal asks the dispatcher again. The task holds a `Weak` reference to the system gate, waits for and acquires the permit, and runs one turn via the existing `run_task`. If rejected, retry once; if rejected again, call `set_as_idle`, publish `Error` (`"registerForExecution was rejected twice!"`) to the event stream, and drop the run (returning the reservation count as well) |
+| `MailboxRun`'s `Again` | On a pool, `ExecutorLink::hand_over` gives it to the executor again (#101). Otherwise it goes through `ManualExecutor::submit_queued` |
 | `Dispatchers.registerConfigurator` (`Dispatchers.scala`) | Register per-id executor construction (fixed count, the 3 values of `scaled_pool_size`, or Pinned), throughput, and deadline via methods on `Dispatchers`. Do not add fields to `DispatcherConfig` (11.14.4) |
 | `BootstrapSetup.defaultExecutionContext` | Used as the default dispatcher's executor |
 | `MonitorableThreadFactory` naming | Pass `<system-name>-<dispatcher-id>` to `ThreadPoolExecutor::new` |

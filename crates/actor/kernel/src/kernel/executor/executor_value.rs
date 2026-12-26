@@ -2962,7 +2962,7 @@ impl SharedTables {
 
   /// Hands over an idle actor of the balancing team of `mailbox`, when the
   /// team has a message left that `mailbox` does not take. Returns `false`
-  /// when the executor refused that run twice ([`Mailbox::hand_over`]).
+  /// when the executor refused that run twice ([`MailboxRun::hand_over`]).
   fn wake_teammate(mailbox: &Mailbox<ActorCell>) -> bool {
     mailbox.reserve_teammate().is_none_or(MailboxRun::hand_over)
   }
