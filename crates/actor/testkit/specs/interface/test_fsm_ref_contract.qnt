@@ -51,7 +51,9 @@
 // fix: the caller decides from the snapshot at once and the move waits in
 // the mailbox.
 module test_fsm_ref {
-  type Row = { gen: int, repeat: bool, eid: int }
+  // One row of the table of named timers, as the FSM timing contract defines it.
+  import fsm_timing.TimerRow from "../../../kernel/specs/interface/fsm_timing_contract"
+
   type NamedMark = { name: str, gen: int, eid: int }
   type StateMark = { gen: int, sid: int }
   // A `set_state` waiting in the mailbox, with the caller's decision on
@@ -90,7 +92,7 @@ module test_fsm_ref {
   // The machine.
   var state: int
   var data: int
-  var timers: str -> Row
+  var timers: str -> TimerRow
   var generation: int
   var stActive: bool
   // Reservations still eligible to issue a live mark, not the physical index.
@@ -144,7 +146,7 @@ module test_fsm_ref {
   pure def moveTo(curState: int, curData: int, target: int, nextData: int): (int, int) =
     if (States.contains(target)) (target, nextData) else (curState, curData)
 
-  pure def without(table: str -> Row, name: str): str -> Row =
+  pure def without(table: str -> TimerRow, name: str): str -> TimerRow =
     table.keys().exclude(Set(name)).mapBy(k => table.get(k))
 
   action initAt(start: int): bool = all {
