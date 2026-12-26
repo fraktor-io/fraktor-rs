@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::path::Path;
 
+use exception_type_name_domain::{Verdict, judge};
 use syn::{
   Attribute, Ident, Item,
   ext::IdentExt,
@@ -12,7 +13,6 @@ use crate::{
 };
 
 pub(crate) const ID: &str = "exception-type-name";
-const SUFFIX: &str = "Exception";
 
 /// Warns on each production `struct`, `enum`, and `type` under `crates/` whose name ends in `Exception` (#3038).
 pub(crate) struct ExceptionTypeName;
@@ -54,7 +54,8 @@ impl<'ast> Visit<'ast> for Checker<'_> {
     }
     if let Some((ident, kind)) = checked_name(item) {
       let name = ident.unraw().to_string();
-      if let Some(stem) = name.strip_suffix(SUFFIX) {
+      if let Verdict::Rename { stem_len } = judge(name.as_bytes()) {
+        let stem = &name[..stem_len];
         self.sink.report_with_help(
           ident.span().start().into(),
           format!("`{name}` ({kind}) has a Scala-style name; rename to {stem}Error (#3038)"),
