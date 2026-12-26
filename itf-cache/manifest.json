@@ -21125,7 +21125,7 @@
       "test": "adjacentDeadlinesTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "58ca1297e0ed0cc5cc6daa71f89b801cfe796b34ac9f0c536e0a8fffba50b376"
     },
     "receive_timeout_booking_impl/adjacentDeadlinesTest_next-look-a-tick-late": {
@@ -21135,7 +21135,7 @@
       "test": "adjacentDeadlinesTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "92a90a602439d580ba932efa912b3dab99561d3b91ee9bc1e80accf1e4b09d03"
     },
     "receive_timeout_booking_impl/earlierDeadlineTest": {
@@ -21145,7 +21145,7 @@
       "test": "earlierDeadlineTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "c8f83e73a668631cc0095918008d948999087b9e0f72107e8d52f93f9210b632"
     },
     "receive_timeout_booking_impl/earlierDeadlineTest_later-look-covers": {
@@ -21155,7 +21155,7 @@
       "test": "earlierDeadlineTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "53369e996ebf153910f08c71e7386f1dd7d25ec006673b6c86c814358ad2ddda"
     },
     "receive_timeout_booking_impl/earlierDeadlineWhileBookingAgainTest": {
@@ -21165,7 +21165,7 @@
       "test": "earlierDeadlineWhileBookingAgainTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "350e5743261f6f290e766a5880beb5d2495a7d0f485d98609333259238420f76"
     },
     "receive_timeout_booking_impl/earlierDeadlineWhileBookingAgainTest_late-task-wins": {
@@ -21175,7 +21175,7 @@
       "test": "earlierDeadlineWhileBookingAgainTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "f5caa060ed05d5d02a7ba559d75edcac404e2beb4c0a01b4db96f4c79b618467"
     },
     "receive_timeout_booking_impl/earlyLookTest": {
@@ -21185,7 +21185,7 @@
       "test": "earlyLookTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "a0845f0811de37ba2662425ac4215bebf08af6eeb7d8b117c6e0738885e433a7"
     },
     "receive_timeout_booking_impl/earlyLookTest_early-look-sends": {
@@ -21195,7 +21195,7 @@
       "test": "earlyLookTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "8bf82dacacad19031ac1904519277e09656151930aae716c63a6f93df7207c09"
     },
     "receive_timeout_booking_impl/idleActorTest": {
@@ -21205,7 +21205,7 @@
       "test": "idleActorTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "582c62d12b56815f3493812a404450809cedbb41c42dcf563ad52408dd751cde"
     },
     "receive_timeout_booking_impl/idleActorTest_no-booking": {
@@ -21215,7 +21215,7 @@
       "test": "idleActorTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "0699e668773c388ae75c659fbe35369f5264919a10955c684801912414b8778c"
     },
     "receive_timeout_booking_impl/idleActorTest_no-hand-over": {
@@ -21225,7 +21225,7 @@
       "test": "idleActorTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "17f76a6bd00acc2b1135b993448da57071486b18fa837c56fdd2493e47bda122"
     },
     "receive_timeout_booking_impl/init": {
@@ -21237,7 +21237,7 @@
       "max_samples": 5,
       "max_steps": 15,
       "mbt": true,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "5ac0e3b3c38aeea9776483d63b0cae8f55ed0f2d2180d047a911c4eb62cd0433"
     },
     "receive_timeout_booking_impl/laterDeadlineTest": {
@@ -21247,7 +21247,7 @@
       "test": "laterDeadlineTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "c07ed9cd458d76de362fc54eb2d8f58764f6ca18c436eaf81c37b371a6967ffd"
     },
     "receive_timeout_booking_impl/laterDeadlineTest_no-next-look": {
@@ -21257,7 +21257,7 @@
       "test": "laterDeadlineTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "dcf3aa309c16684ec5161893af08ad28abce57e941556665b345e3e049031a15"
     },
     "receive_timeout_booking_impl/otherRunTest": {
@@ -21267,7 +21267,7 @@
       "test": "otherRunTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "dfae429f9125300da3ccf3b9e53bcf8759002b2517597aabcd31cba22ae9728c"
     },
     "receive_timeout_booking_impl/replacedTaskComesTest": {
@@ -21277,7 +21277,7 @@
       "test": "replacedTaskComesTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "7deebf60401d603e4e136a2126acd09dc51463b8302c773b86b617c366422a18"
     },
     "receive_timeout_booking_impl/replacedTaskComesTest_replaced-task-looks": {
@@ -21287,7 +21287,7 @@
       "test": "replacedTaskComesTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "aa0e6b81da39c7080b2c14a5ea5eac0b1125e8314d40b22a6360ce75e117a3f7"
     },
     "receive_timeout_booking_impl/replayStep": {
@@ -21300,7 +21300,7 @@
       "max_samples": 10,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "b18ac4a0dc87ee93633f617b0502773358a1aebad2a7d1e7ac0ffef1fcece206"
     },
     "receive_timeout_booking_impl/stoppedActorLeavesItsLookTest": {
@@ -21310,7 +21310,7 @@
       "test": "stoppedActorLeavesItsLookTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "3a026b638d1f3accff77b8ee1bac554d8303ec4b84821298280006282593ac3e"
     },
     "receive_timeout_booking_impl/stoppedActorTest": {
@@ -21320,7 +21320,7 @@
       "test": "stoppedActorTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "8a28857cd20a9b1f6ded95e5fae4a879281b30a66bc721f5400358281b485a99"
     },
     "receive_timeout_booking_impl/stoppedActorTest_sends-to-a-stopped-actor": {
@@ -21330,7 +21330,7 @@
       "test": "stoppedActorTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "0766e64c28e2fb488a0a27982a597de79085bcbcffa60b305d7db8c83e68aedd"
     },
     "receive_timeout_booking_impl/stoppedAfterHandOverTest": {
@@ -21340,7 +21340,7 @@
       "test": "stoppedAfterHandOverTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "342b2615c30b4523fb135d828f5499aa4eb3eab921f31bf8d8672d39661ef20b"
     },
     "receive_timeout_booking_impl/stoppedAfterHandOverTest_stop-books-nothing": {
@@ -21350,7 +21350,7 @@
       "test": "stoppedAfterHandOverTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "52947e9fc5d5875f182caf195f5494b74e1aea14b1977d0dd91501ab5c63641a"
     },
     "receive_timeout_booking_impl/stoppedAfterHandOverTest_stopped-actor-gets-the-send": {
@@ -21360,7 +21360,7 @@
       "test": "stoppedAfterHandOverTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "9686e1c649dd5ec8d01db458a9fbbcc609b312cfb05f760ce8c086d7dbbd9db9"
     },
     "receive_timeout_booking_impl/turnedOffAfterHandOverTest": {
@@ -21370,7 +21370,7 @@
       "test": "turnedOffAfterHandOverTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "8785099c4db7495c925af9b1b595cef08b6620b784cfbca26b2f93ac1c123967"
     },
     "receive_timeout_booking_impl/turnedOffAfterHandOverTest_turn-off-takes-the-send-back": {
@@ -21380,7 +21380,7 @@
       "test": "turnedOffAfterHandOverTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "bda8cdb09e86763559fee7bb2927c804b8a624030295c6f10b6f1a7ca409c9d0"
     },
     "receive_timeout_booking_impl/waitingSendTest": {
@@ -21390,7 +21390,7 @@
       "test": "waitingSendTest",
       "seed": "0x24",
       "max_samples": 1,
-      "qnt_closure_hash": "6ea7bde81435f2f84ff9e956da80b0fd15aa136d69b0869e4d672f35e8592b47",
+      "qnt_closure_hash": "f4a76a45ab8f5f98a00f80c30f616388625d485072ca55a684e28405965fe087",
       "itf_json_hash": "c07ed9cd458d76de362fc54eb2d8f58764f6ca18c436eaf81c37b371a6967ffd"
     },
     "receive_timeout_calling_thread_impl/init": {
