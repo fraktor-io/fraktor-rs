@@ -101,12 +101,6 @@ SITES = [
         "Self::Routed(Arc::clone(routed))",
     ),
     Site("runs", KERNEL / "dispatch/mailbox.rs", "fn try_schedule", "MailboxRun::new(Arc::clone(mailbox))"),
-    Site(
-        "kept",
-        KERNEL / "dispatch/calling_thread/manual_executor.rs",
-        "fn enqueue(&self",
-        "let mailbox = Arc::clone(run.mailbox());",
-    ),
     Site("upgrades", KERNEL / "dispatch/mailbox/run.rs", "pub(crate) fn executor(&self)", "self.executor.upgrade()"),
     Site("locks", KERNEL / "sync/lock_cell.rs", "pub(crate) fn with<R>", "let mut f = Some(f);"),
 ]
@@ -117,11 +111,10 @@ KINDS = [
     "boundary_endpoints",
     "routed_endpoints",
     "runs",
-    "kept",
     "upgrades",
     "locks",
 ]
-CLONES = ["references", "mailbox_endpoints", "boundary_endpoints", "routed_endpoints", "runs", "kept"]
+CLONES = ["references", "mailbox_endpoints", "boundary_endpoints", "routed_endpoints", "runs"]
 
 SECTIONS = REPO / "crates/actor/bundle/tests/condition_one_clones_sections.json"
 
@@ -143,23 +136,21 @@ PATH_OF = {
 # a batch on a pool, and the default listener, which queues the refused message's dead
 # letter as another message.
 #
-# A send that wins the reservation gives the handle of its run to the executor
-# and borrows the mailbox from the reference it sends to, so it makes the clones
-# of `Wins` (#2480). A run that leaves messages has only the handle that goes to
-# the executor. It keeps one more for a refusal, once for the five messages of
-# its throughput.
+# On a pool, a send that wins the reservation gives the handle of its run to the
+# executor (#2480), and the mailbox knows that executor, so nothing walks back to
+# the system (#101). It makes the clones of `Wins` without the walk. A run that
+# leaves messages hands the same handle over again.
 #
 # The event stream hands the listener the dead letter from no sender, the
 # system's dead letters, as Pekko's `EventStream.publish` does (#1810).
 KIND_COUNTS = {
     PREFIX + "s1_queued_messages_hold_only_their_sender": {"references": 1},
-    PREFIX + "pooled_a_send_that_wins_the_reservation_hands_its_mailbox_over": {"runs": 1, "kept": 0},
+    PREFIX + "pooled_a_send_that_wins_the_reservation_hands_its_mailbox_over": {"runs": 1, "upgrades": 0},
     PREFIX + "pooled_a_run_that_leaves_messages_hands_its_mailbox_over_again": {
         "runs": 0,
-        "kept": Fraction(1, 5),
-        "arc_clones": 1 + Fraction(1, 5),
+        "arc_clones": 1,
         "upgrades": 0,
-        "atomic_ops": 1 + Fraction(1, 5),
+        "atomic_ops": 1,
     },
     PREFIX + "refused_with_the_default_listener_queues_its_dead_letters": {"references": 3, "arc_clones": 3},
 }
