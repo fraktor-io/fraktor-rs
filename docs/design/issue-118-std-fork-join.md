@@ -112,11 +112,28 @@ every other submission. Tasks carry their place in the order of all
 submissions. The foreign work of a worker is what waits in the outside queue
 and in the queues of the other workers, and the oldest of it comes first.
 
-All queues and the count of sleeping workers are behind one mutex. Storing a
-task and choosing whom to wake is one critical section, and so is finding no
-task and going to sleep. A wakeup cannot fall between the two. The notification
-itself goes out after the lock is released.
-A lock per queue can follow if a measurement shows that the mutex is the limit.
+Each queue has a mutex of its own. One more, the pool's lock, is for the workers
+that sleep, start, end, or block. A submission stores its task under the lock of
+the queue, and there it also reads the gate. The gate is one atomic word that
+shows what the last section under the pool's lock left behind. If no worker is
+free, the submission is done. Otherwise it takes the pool's lock and calls one.
+
+A worker that finds no task takes the pool's lock and looks: it notes that at
+the gate, and then counts the tasks of every queue under the lock of that queue.
+It sleeps only if it has counted none. So it counts a new task, or the
+submission of that task finds the note and waits for the pool's lock. No wakeup
+falls between the two. The notification itself goes out after the pool's lock is
+released.
+
+A worker that looks takes one task and calls another worker if it has counted
+more. The one it takes may be a task that it has not counted, when two workers
+submit at the same time. It then calls one too few. For that reason a submission
+that has found the note counts the tasks of all queues, and not only its own.
+
+Tasks from outside have a place in the order of all submissions. What a callback
+submits counts as submitted right after the latest task from outside, so the
+tasks of two workers may be equally old. Another worker then serves the two in
+turn.
 
 Three pure functions in
 [`fork_join_decision.rs`](../../crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs)
@@ -158,8 +175,9 @@ latest with the claim after the streak. One claim runs one mailbox, for at most
 | 8 | 9th | 40 |
 | 16 | 17th | 80 |
 
-A larger cap would have to pay for the longer wait. It has nothing to pay with
-here: the worker already holds the mutex when it looks at the foreign queues.
+A larger cap would have to pay for the longer wait. What it could save is the
+look at the other queues, which a worker takes only once its streak is at the
+cap. That cost has not been measured, so the cap stays at three.
 The cap applies only while foreign work waits. Two actors that talk to each
 other on one worker stay there for as long as nothing else does.
 
