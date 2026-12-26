@@ -129,11 +129,11 @@ crate の中だけの型は `InboxRef<T>`（`TestInboxImpl` が渡す `FunctionR
 
 2本目は `StashBuffer` と `StashBufferSpec` の13件である。
 
-- **置き場所。** `fraktor-actor-typed` の `stash` モジュールに、`StashBuffer<T>` と `StashOverflowException` を置いた。`Behaviors::with_stash` も足した。
+- **置き場所。** `fraktor-actor-typed` の `stash` モジュールに、`StashBuffer<T>` と `StashOverflowError` を置いた。`Behaviors::with_stash` も足した。
 - **共有と再入。** 原典の試験は、unstash の途中の behavior から同じ buffer に `stash` と `clear` を呼ぶ（3件）。そのため buffer は複製できるハンドル（`Arc` と spin の `Mutex`）にした。メッセージを読むか変えるときだけロックを取り、behavior を解釈している間はロックも借用も持たない。メッセージを読むときは、buffer のロックの中でそのメッセージを取り出して貸し出し、ロックを外してから `Clone`・`PartialEq`・利用者の関数を呼び、もう一度ロックを取って戻す（#1312）。どのロックの下でも利用者のコードを呼ばず、`T: Send` だけで buffer が `Send` と `Sync` になる。`Arc<T>` で共有すると `T: Sync` が要り、メッセージごとのロックの下で呼ぶと同じメッセージへの再入で止まる。貸し出し中の同じメッセージをもう一度読むと、止まる代わりに位置を名指した理由つきで panic する。これは原典との差として `docs/pekko-differences.md` に「環境の違い」で載せた（どれも `stash_buffer_lock_test.rs`）。貸し出しの状態は `crates/actor/typed/specs/interface/stash_buffer_lending_contract.qnt` に書き、clear か取り出し以外でメッセージを失わないことを不変条件にした。Rust の再生 `stash_buffer_lending_mbt_test` は `lend(i)` の段を `exists` の中で再帰して再生し、貸し出し中の先頭を消してから断る壊した版を退ける。取り出す件数は呼んだ時点の `min(n, size)` で固め、1件ごとに空かどうかを見直す（原典の `take(math.min(numberOfMessages, size))` と `hasNext = nonEmpty`）。原典が `finally` で「unstash の途中の behavior」を戻すところは、drop で戻す。
 - **context を引数に取る。** 原典の `StashBuffer` は作るときに context を持つが、Rust では behavior が借りる context と寿命が重なる。そこで `unstash` と `unstash_all` が context を引数に取る。
 - **`ActorContext` に足した口。** `current_behavior`（`same` で始めた unstash が続ける behavior）、`on_unhandled`、`send_to_dead_letters`（behavior が止まったときの残り）。stub の context は、現在の behavior、unhandled の記録、dead letters の inbox を持つ。`StubbedActorContext::new(name)` で作った context は behavior を動かしていないので、`current_behavior` を聞くと panic する（原典の試験が渡す「呼ばれない provider」と同じ）。
-- **原典が例外を投げるところ。** 溢れは classic の kernel の stash の前例に合わせ、`try_stash` が `StashOverflowException` を返し、`stash` はその文面で panic する。原典の文面（`Couldn't add [..] because stash with capacity [..] is full`）を使う。空の `head` は `None` を返す（原典は `NoSuchElementException`）。`unhandled` で始める unstash は原典の文面で panic する。
+- **原典が例外を投げるところ。** 溢れは classic の kernel の stash の前例に合わせ、`try_stash` が `StashOverflowError` を返し、`stash` はその文面で panic する。原典の文面（`Couldn't add [..] because stash with capacity [..] is full`）を使う。空の `head` は `None` を返す（原典は `NoSuchElementException`）。`unhandled` で始める unstash は原典の文面で panic する。
 - **`T: Clone` を求めるところ。** unstash は unhandled になったメッセージを `on_unhandled` に渡すので、解釈に渡す前に複製する。`head` は所有した値を返すので複製する。`for_each`、`exists`、`contains` は貸し出したメッセージを読むので、複製は要らない。
 - **まだ写さないもの。** 原典は unstash の途中の例外を `UnstashException` で包み、監督がどの behavior で失敗したかを知る。監督の束 T4 で足す。`Signal` を stash した場合の分岐も、typed の `T` が `Signal` になりえないので写していない。
 

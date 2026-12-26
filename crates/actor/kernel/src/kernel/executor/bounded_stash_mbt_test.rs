@@ -46,7 +46,7 @@ use crate::kernel::actor::dispatch_settings::DispatchSettings;
 use crate::kernel::actor::dispatch_settings::MailboxDefinition;
 use crate::kernel::actor::dispatch_settings::MailboxKind;
 use crate::kernel::actor::dispatch_settings::PushTimeout;
-use crate::kernel::actor::error::StashOverflowException;
+use crate::kernel::actor::error::StashOverflowError;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::supervision::FailureKind;
 use crate::kernel::dispatch::Failure;
@@ -113,7 +113,7 @@ impl Actor for ControlledStasher {
     match self.mode.load(Ordering::SeqCst) {
       | MODE_STASH => {
         if let Err(error) = context.try_stash() {
-          assert_eq!(error, StashOverflowException::new(STASH_CAP));
+          assert_eq!(error, StashOverflowError::new(STASH_CAP));
           *self.last_error.lock() = StashError::StashOverflow;
           self.handled.lock().push(message_id(&message));
         } else if message.is::<Terminated>() {

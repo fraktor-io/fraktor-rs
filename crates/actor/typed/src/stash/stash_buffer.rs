@@ -26,7 +26,7 @@ use spin::{Mutex, MutexGuard};
 use crate::{
   behavior::{Behavior, PartialReceive},
   context::ActorContext,
-  stash::{EffectorUnstash, StashOverflowException, UnstashException},
+  stash::{EffectorUnstash, StashOverflowError, UnstashException},
 };
 
 /// The messages of a buffer and the unstash it is in.
@@ -96,7 +96,7 @@ impl<T: 'static> StashBuffer<T> {
   ///
   /// # Panics
   ///
-  /// Panics with the message of [`StashOverflowException`] when the buffer is
+  /// Panics with the message of [`StashOverflowError`] when the buffer is
   /// full, as Pekko throws it; the buffer stays as it was.
   pub fn stash(&self, message: T) -> &Self {
     if let Err(overflow) = self.try_stash(message) {
@@ -110,12 +110,12 @@ impl<T: 'static> StashBuffer<T> {
   ///
   /// # Errors
   ///
-  /// Returns [`StashOverflowException`] when the buffer is full; the buffer
+  /// Returns [`StashOverflowError`] when the buffer is full; the buffer
   /// stays as it was.
-  pub fn try_stash(&self, message: T) -> Result<(), StashOverflowException> {
+  pub fn try_stash(&self, message: T) -> Result<(), StashOverflowError> {
     let mut state = self.lock();
     if state.messages.len() == state.capacity {
-      return Err(StashOverflowException::new::<T>(state.capacity));
+      return Err(StashOverflowError::new::<T>(state.capacity));
     }
     let key = state.next_key;
     state.next_key += 1;

@@ -28,11 +28,11 @@ use core::fmt;
 /// returns it, and [`StashBuffer::stash`](crate::stash::StashBuffer::stash)
 /// panics with its message.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StashOverflowException {
+pub struct StashOverflowError {
   message: String,
 }
 
-impl StashOverflowException {
+impl StashOverflowError {
   /// Creates the failure of adding a message of type `M` to a buffer whose
   /// capacity is `capacity`.
   pub fn new<M>(capacity: usize) -> Self {
@@ -55,10 +55,10 @@ impl StashOverflowException {
   }
 }
 
-impl fmt::Display for StashOverflowException {
+impl fmt::Display for StashOverflowError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(&self.message)
   }
 }
 
-impl error::Error for StashOverflowException {}
+impl error::Error for StashOverflowError {}

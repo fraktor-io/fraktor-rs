@@ -23,7 +23,7 @@ use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
   context::ActorContext,
-  stash::{StashBuffer, StashOverflowException},
+  stash::{StashBuffer, StashOverflowError},
 };
 use fraktor_testkit_typed::behavior_test_kit::{stubbed::StubbedActorContext, TestInbox};
 
@@ -94,7 +94,7 @@ fn a_stash_buffer_must_enforce_capacity() {
   buffer.stash(text("m1"));
   buffer.stash(text("m2"));
   buffer.stash(text("m3"));
-  let overflow = StashOverflowException::new::<String>(3);
+  let overflow = StashOverflowError::new::<String>(3);
   let thrown = panic::catch_unwind(AssertUnwindSafe(|| {
     buffer.stash(text("m4"));
   }))

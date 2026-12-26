@@ -31,7 +31,7 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ActorSystemTerminateReason;
 use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownId;
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
-use fraktor_actor_kernel::kernel::actor::error::InvalidMessageException;
+use fraktor_actor_kernel::kernel::actor::error::InvalidMessageError;
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
@@ -260,7 +260,7 @@ fn is_able_to_run_futures() {
 fn does_not_allow_null_messages() {
   let sys = new_system("null-messages", Behaviors::empty::<String>());
   let error = sys.try_tell(None).expect_err("a None message is refused");
-  assert_eq!(error, InvalidMessageException::null_message());
+  assert_eq!(error, InvalidMessageError::null_message());
   assert_eq!(error.to_string(), "[null] is not an allowed message");
   let _termination = sys.terminate();
   sys.classic().downgrade().run_until_idle();

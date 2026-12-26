@@ -28,7 +28,7 @@ use crate::kernel::actor::actor_selection::ActorSelection;
 use crate::kernel::actor::actor_system::configuration::DebugSettings;
 use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::error::ActorCreationError;
-use crate::kernel::actor::error::StashOverflowException;
+use crate::kernel::actor::error::StashOverflowError;
 use crate::kernel::actor::fsm::{FsmTimerMode, TimerPort, TimerRefusal};
 use crate::kernel::actor::logging::{ActorLogClass, Mdc};
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
@@ -392,7 +392,7 @@ impl<'a> ActorContext<'a> {
   /// definitions in the system's
   /// [`DispatchSettings`](crate::kernel::actor::dispatch_settings::DispatchSettings): when a
   /// capacity is set and the stash is full, `stash` panics with
-  /// [`StashOverflowException`], as Pekko's throw reaches the supervisor;
+  /// [`StashOverflowError`], as Pekko's throw reaches the supervisor;
   /// [`try_stash`](Self::try_stash) answers with the error instead.
   ///
   /// # Panics
@@ -461,7 +461,7 @@ impl<'a> ActorContext<'a> {
   }
 
   /// Puts the message being handled aside, as [`stash`](Self::stash)
-  /// does, answering with [`StashOverflowException`] when the stash is
+  /// does, answering with [`StashOverflowError`] when the stash is
   /// already at the capacity the actor's definitions set.
   ///
   /// Mirrors catching Pekko's `StashOverflowException` around `stash()`:
@@ -474,13 +474,13 @@ impl<'a> ActorContext<'a> {
   ///
   /// # Errors
   ///
-  /// Returns [`StashOverflowException`] when the stash is at capacity.
+  /// Returns [`StashOverflowError`] when the stash is at capacity.
   ///
   /// # Panics
   ///
   /// Panics outside the handling of a message, and on a double stash,
   /// as [`stash`](Self::stash) documents.
-  pub fn try_stash(&mut self) -> Result<(), StashOverflowException> {
+  pub fn try_stash(&mut self) -> Result<(), StashOverflowError> {
     let (message, delivery) = self.current_message.clone().expect("Can't stash outside of message handling");
     assert!(
       self.local.stash.last().is_none_or(|(last, _)| *last != delivery),
@@ -488,7 +488,7 @@ impl<'a> ActorContext<'a> {
     );
     let (_, stash_capacity) = self.local.capacities;
     if !stash_capacity.allows(self.local.stash.len()) {
-      return Err(StashOverflowException::new(stash_capacity.bound().unwrap_or(0)));
+      return Err(StashOverflowError::new(stash_capacity.bound().unwrap_or(0)));
     }
     let sender = self.sender.clone();
     self.local.stash.push((delivery, Envelope::without_recipient(message, sender)));

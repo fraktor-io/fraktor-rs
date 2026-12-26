@@ -28,7 +28,7 @@ use crate::{
     adapter::guardian::{GuardianStart, GuardianStopInterceptor},
     supervision::StashedInput,
   },
-  stash::{StashBuffer, StashOverflowException},
+  stash::{StashBuffer, StashOverflowError},
 };
 
 /// Holds back the messages for the guardian, and the behavior the user gave
@@ -61,7 +61,7 @@ impl<T: Send + 'static> GuardianStartupBehavior<T> {
   fn hold_back(&self, input: StashedInput<T>) -> Result<Behavior<T>, ActorError> {
     match self.early.try_stash(input) {
       | Ok(()) => Ok(Behaviors::same()),
-      | Err(_) => Err(ActorError::from(StashOverflowException::with_message(
+      | Err(_) => Err(ActorError::from(StashOverflowError::with_message(
         "Guardian Behavior did not receive start and buffer is full.",
       ))),
     }

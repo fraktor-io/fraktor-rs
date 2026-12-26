@@ -34,7 +34,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
-use fraktor_actor_kernel::kernel::actor::error::InvalidMessageException;
+use fraktor_actor_kernel::kernel::actor::error::InvalidMessageError;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_actor_typed::{
@@ -887,7 +887,7 @@ fn an_actor_context_must_not_allow_null_messages() {
     let kit = decoration.test_kit();
     let actor: ActorRef<String> = kit.spawn(decoration.decorate(Behaviors::empty()));
     let error = actor.try_tell(None).expect_err("a None message is refused");
-    assert_eq!(error, InvalidMessageException::null_message());
+    assert_eq!(error, InvalidMessageError::null_message());
     assert_eq!(error.to_string(), "[null] is not an allowed message");
   }
 }

@@ -34,7 +34,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::Coo
 use fraktor_actor_kernel::kernel::actor::actor_system::termination::TerminationFuture;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem as ClassicActorSystem;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
-use fraktor_actor_kernel::kernel::actor::error::InvalidMessageException;
+use fraktor_actor_kernel::kernel::actor::error::InvalidMessageError;
 use fraktor_actor_kernel::kernel::actor::extension::ExtensionError;
 use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
@@ -258,9 +258,9 @@ impl<T: Send + 'static> ActorSystem<T> {
   ///
   /// # Errors
   ///
-  /// Returns [`InvalidMessageException::null_message`] when `message` is
+  /// Returns [`InvalidMessageError::null_message`] when `message` is
   /// `None`, and sends nothing.
-  pub fn try_tell(&self, message: Option<T>) -> Result<(), InvalidMessageException> {
+  pub fn try_tell(&self, message: Option<T>) -> Result<(), InvalidMessageError> {
     self.guardian.try_tell(message)
   }
 

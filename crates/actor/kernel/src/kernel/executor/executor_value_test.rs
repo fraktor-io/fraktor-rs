@@ -28,7 +28,7 @@ use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::dispatch_settings::{
   MailboxKind, MailboxSemantics, DEFAULT_BOUNDED_MAILBOX_CAPACITY, DEFAULT_MAILBOX_ID,
 };
-use crate::kernel::actor::error::{ActorCreationError, InvalidActorNameException, StashOverflowException};
+use crate::kernel::actor::error::{ActorCreationError, InvalidActorNameException, StashOverflowError};
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use crate::kernel::actor::setup::ClockSetup;
 use crate::kernel::actor::supervision::FailureCause;
@@ -235,7 +235,7 @@ impl SharedTables {
     delivery: u64,
     message: Message,
     sender: ActorRef,
-  ) -> Result<(), StashOverflowException> {
+  ) -> Result<(), StashOverflowError> {
     self
       .mailbox_of(&owner)
       .and_then(|mailbox| {
@@ -246,7 +246,7 @@ impl SharedTables {
             "Can't stash the same message more than once"
           );
           if !stash_capacity.allows(cell.stash().len()) {
-            return Err(StashOverflowException::new(stash_capacity.bound().unwrap_or(0)));
+            return Err(StashOverflowError::new(stash_capacity.bound().unwrap_or(0)));
           }
           cell.stash_mut().push((delivery, Envelope::without_recipient(message, sender)));
           Ok(())

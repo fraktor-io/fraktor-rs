@@ -29,11 +29,11 @@ use core::fmt;
 /// through the `None` a caller passes where Pekko receives `null`, and
 /// returns it so a caller can react to it without unwinding.
 #[derive(Clone, PartialEq, Eq)]
-pub struct InvalidMessageException {
+pub struct InvalidMessageError {
   message: String,
 }
 
-impl InvalidMessageException {
+impl InvalidMessageError {
   /// Creates the error for a null message.
   ///
   /// Mirrors the `InvalidMessageException("[null] is not an allowed
@@ -51,16 +51,16 @@ impl InvalidMessageException {
   }
 }
 
-impl fmt::Display for InvalidMessageException {
+impl fmt::Display for InvalidMessageError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(&self.message)
   }
 }
 
-impl fmt::Debug for InvalidMessageException {
+impl fmt::Debug for InvalidMessageError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    formatter.debug_tuple("InvalidMessageException").field(&self.message).finish()
+    formatter.debug_tuple("InvalidMessageError").field(&self.message).finish()
   }
 }
 
-impl error::Error for InvalidMessageException {}
+impl error::Error for InvalidMessageError {}

@@ -34,11 +34,11 @@ use core::fmt;
 /// [`ActorContext::stash`](crate::kernel::actor::ActorContext::stash)
 /// panics with it, as an uncaught throw reaches the supervisor in Pekko.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct StashOverflowException {
+pub struct StashOverflowError {
   message: String,
 }
 
-impl StashOverflowException {
+impl StashOverflowError {
   /// Creates the exception for a stash whose capacity is `capacity`.
   pub fn new(capacity: usize) -> Self {
     Self { message: format!("stash capacity ({capacity}) exceeded") }
@@ -50,10 +50,10 @@ impl StashOverflowException {
   }
 }
 
-impl fmt::Display for StashOverflowException {
+impl fmt::Display for StashOverflowError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(&self.message)
   }
 }
 
-impl error::Error for StashOverflowException {}
+impl error::Error for StashOverflowError {}

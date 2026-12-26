@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors},
   context::ActorContext,
-  stash::{StashBuffer, StashOverflowException},
+  stash::{StashBuffer, StashOverflowError},
 };
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 use serde::Deserialize;
@@ -75,7 +75,7 @@ fn stash(buffer: &StashBuffer<u32>, script: &Mutex<Script>) {
     script.next_id += 1;
     script.next_id
   };
-  let result: Result<(), StashOverflowException> = buffer.try_stash(id);
+  let result: Result<(), StashOverflowError> = buffer.try_stash(id);
   if result.is_err() {
     script.lock().expect("script").overflows += 1;
   }
