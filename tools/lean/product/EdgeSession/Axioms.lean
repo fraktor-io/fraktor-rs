@@ -28,6 +28,17 @@ import EdgeSession
 #print axioms EdgeSession.Proofs.sequence_newer_is_asymmetric
 #print axioms EdgeSession.Proofs.inbound_sequence_accept_spec
 #print axioms EdgeSession.Proofs.inbound_sequence_rejects_redelivery
+#print axioms EdgeSession.Proofs.ask_sequence_new_spec
+#print axioms EdgeSession.Proofs.ask_sequence_accept_spec
+#print axioms EdgeSession.Proofs.ask_sequence_begin_connection_spec
+#print axioms EdgeSession.Proofs.ask_sequence_sent_refines
+#print axioms EdgeSession.Proofs.ask_sequence_evicted_refines
+#print axioms EdgeSession.Proofs.ask_sequence_evicts_the_head_of_the_queue
+#print axioms EdgeSession.Proofs.ask_sequence_expects_answer_refines
+#print axioms EdgeSession.Proofs.answered_ask_is_the_oldest_candidate
+#print axioms EdgeSession.Proofs.no_ask_is_answered_iff_no_candidate
+#print axioms EdgeSession.Proofs.timeouts_do_not_move_an_answer
+#print axioms EdgeSession.Proofs.ended_asks_of_earlier_connections_get_no_answer
 #print axioms EdgeSession.Proofs.frame_limit_new_spec
 #print axioms EdgeSession.Proofs.frame_limit_progress_refines
 #print axioms EdgeSession.Proofs.frame_limit_refuses_iff_oversized

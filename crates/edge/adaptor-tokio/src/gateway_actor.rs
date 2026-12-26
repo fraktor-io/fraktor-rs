@@ -44,18 +44,23 @@ impl GatewayActor {
     }
     // A message can answer only what was sent before it arrived.
     let sent = self.pending_asks.sent(self.session.queued_messages());
-    let delivered = match event {
+    let (delivered, offered) = match event {
       | LinkEvent::Opened(mut link, _offer) => {
         link.start_turn();
-        self.session.open(link)
+        let offered = link.waker();
+        (self.session.open(link), Some(offered))
       },
-      | LinkEvent::Ready => self.session.exchange(),
+      | LinkEvent::Ready => (self.session.exchange(), None),
     };
     for message in delivered {
       match self.pending_asks.take_answered(message.target(), sent) {
         | Some(waiter) => waiter.tell(message, context.self_ref()),
         | None => self.gateway.receiver.tell(message, context.self_ref()),
       }
+    }
+    // The messages above came over the earlier connection.
+    if offered.is_some_and(|offered| self.session.link_mut().is_some_and(|link| link.is_woken_by(&offered))) {
+      self.pending_asks.begin_connection(sent);
     }
   }
 

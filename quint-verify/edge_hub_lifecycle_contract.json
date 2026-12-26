@@ -1,0 +1,9 @@
+{
+  "spec": "crates/edge/adaptor-tokio/specs/interface/edge_hub_lifecycle_contract.qnt",
+  "main": "edge_hub_lifecycle",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 60,
+  "full_max_steps": 10,
+  "full_timeout_sec": 600
+}

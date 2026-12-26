@@ -4,7 +4,7 @@
 
 use fraktor_edge_domain::{
   offline::{EdgeOfflinePolicy, EdgeOutboundDecision},
-  sequence::{EdgeInboundSequence, EdgeSequence},
+  sequence::{EdgeAskSequence, EdgeInboundSequence, EdgeSequence},
   session::{EdgeSessionError, EdgeSessionEvent, EdgeSessionState, EdgeSessionTransition},
   EdgeCreditBudget, EdgeProfile, EdgeReconnectBackoff,
 };
@@ -148,6 +148,34 @@ fn inbound_sequence_accepts_each_frame_once_and_in_order() {
   }
   assert!(inbound.accept(EdgeSequence::new(9)));
   assert_eq!(inbound.last(), Some(EdgeSequence::new(9)));
+}
+
+#[test]
+fn ask_sequence_tells_which_messages_have_left_the_queue() {
+  let mut sequence = EdgeAskSequence::new();
+  assert_eq!(sequence, EdgeAskSequence::default());
+  assert_eq!((sequence.sent(0), sequence.sent(u64::MAX)), (0, 0));
+  assert_eq!(sequence.evicted(0), None);
+
+  assert_eq!([sequence.accept(), sequence.accept(), sequence.accept()], [0, 1, 2]);
+  assert_eq!([0, 1, 3, 4, u64::MAX].map(|queued| sequence.sent(queued)), [3, 2, 0, 0, 0]);
+  assert_eq!([0, 2, 3, 4].map(|queued| sequence.evicted(queued)), [Some(2), Some(0), None, None]);
+}
+
+#[test]
+fn an_ended_ask_keeps_its_place_until_the_next_connection() {
+  let mut sequence = EdgeAskSequence::new();
+  for ended in [false, true] {
+    assert!(sequence.expects_answer(0, 1, ended));
+    assert!(!sequence.expects_answer(1, 1, ended), "the device has not got this ask");
+    assert!(sequence.expects_answer(u64::MAX - 1, u64::MAX, ended));
+    assert!(!sequence.expects_answer(u64::MAX, u64::MAX, ended));
+  }
+
+  sequence.begin_connection(2);
+  assert!(sequence.expects_answer(1, 3, false), "a running ask can be answered over the next connection");
+  assert!(!sequence.expects_answer(1, 3, true));
+  assert!(sequence.expects_answer(2, 3, true), "this ask went out over the current connection");
 }
 
 #[test]

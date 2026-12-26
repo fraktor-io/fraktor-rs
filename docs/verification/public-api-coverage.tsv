@@ -603,6 +603,12 @@ pub const fn fraktor_edge_domain::EdgeReconnectBackoff::new(min_millis: u32, max
 pub const fn fraktor_edge_domain::EdgeReconnectBackoff::reset(&mut self)	edge-reconnect-backoff
 pub const fn fraktor_edge_domain::offline::EdgeOfflinePolicy::decide(self, state: EdgeSessionState, credits: EdgeCreditBudget, queued: u16, capacity: u16) -> EdgeOutboundDecision	edge-offline-policy
 pub const fn fraktor_edge_domain::offline::EdgeOfflinePolicy::decide_offline(self, queued: u16, capacity: u16) -> EdgeOutboundDecision	edge-offline-policy
+pub const fn fraktor_edge_domain::sequence::EdgeAskSequence::accept(&mut self) -> u64	edge-ask-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeAskSequence::begin_connection(&mut self, sent: u64)	edge-ask-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeAskSequence::evicted(&self, queued: u64) -> Option<u64>	edge-ask-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeAskSequence::expects_answer(&self, number: u64, sent: u64, ended: bool) -> bool	edge-ask-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeAskSequence::new() -> Self	edge-ask-sequence
+pub const fn fraktor_edge_domain::sequence::EdgeAskSequence::sent(&self, queued: u64) -> u64	edge-ask-sequence
 pub const fn fraktor_edge_domain::sequence::EdgeInboundSequence::accept(&mut self, candidate: EdgeSequence) -> bool	edge-sequence
 pub const fn fraktor_edge_domain::sequence::EdgeInboundSequence::admits(&self, candidate: EdgeSequence) -> bool	edge-sequence
 pub const fn fraktor_edge_domain::sequence::EdgeInboundSequence::last(&self) -> Option<EdgeSequence>	edge-sequence
@@ -10505,6 +10511,7 @@ pub struct fraktor_edge_adaptor_tokio::hub::TokioEdgeHub	edge-tokio-hub
 pub struct fraktor_edge_domain::EdgeCreditBudget	edge-credit-budget
 pub struct fraktor_edge_domain::EdgeProfile	edge-profile-dto
 pub struct fraktor_edge_domain::EdgeReconnectBackoff	edge-reconnect-backoff
+pub struct fraktor_edge_domain::sequence::EdgeAskSequence	edge-ask-sequence
 pub struct fraktor_edge_domain::sequence::EdgeInboundSequence	edge-sequence
 pub struct fraktor_edge_domain::sequence::EdgeSequence	edge-sequence
 pub struct fraktor_edge_domain::session::EdgeSessionTransition	edge-session-domain

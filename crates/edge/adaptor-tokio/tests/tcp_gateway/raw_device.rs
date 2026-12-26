@@ -57,6 +57,11 @@ impl RawDevice {
     assert_eq!(answer, Some(EdgeFrameKind::HandshakeAck), "the gateway accepts the device");
   }
 
+  /// Waits for the answer to a greeting, and tells whether the gateway accepts the device.
+  pub(crate) async fn is_acknowledged(&mut self) -> bool {
+    self.next().await.is_some_and(|frame| frame.kind() == EdgeFrameKind::HandshakeAck)
+  }
+
   /// Greets the gateway without credit, sends `messages`, and ends the sending side, all at once.
   pub(crate) async fn greet_and_leave(&mut self, messages: &[[u8; 5]]) {
     let greeting = EdgeFrame::new(FIRST, EdgeFrameKind::Handshake, vec![0, 8, 0, 0]);

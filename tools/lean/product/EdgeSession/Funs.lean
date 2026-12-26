@@ -301,6 +301,68 @@ def offline.edge_offline_policy.EdgeOfflinePolicy.decide
     offline.edge_offline_policy.EdgeOfflinePolicy.decide_offline self queued
       capacity
 
+/-- [fraktor_edge_domain::sequence::edge_ask_sequence::{fraktor_edge_domain::sequence::edge_ask_sequence::EdgeAskSequence}::new]:
+    Source: 'crates/edge/domain/src/sequence/edge_ask_sequence.rs', lines 26:2-28:3
+    Visibility: public -/
+def sequence.edge_ask_sequence.EdgeAskSequence.new
+  : Result sequence.edge_ask_sequence.EdgeAskSequence := do
+  ok { accepted := 0#u64, first_of_connection := 0#u64 }
+
+/-- [fraktor_edge_domain::sequence::edge_ask_sequence::{fraktor_edge_domain::sequence::edge_ask_sequence::EdgeAskSequence}::accept]:
+    Source: 'crates/edge/domain/src/sequence/edge_ask_sequence.rs', lines 31:2-35:3
+    Visibility: public -/
+def sequence.edge_ask_sequence.EdgeAskSequence.accept
+  (self : sequence.edge_ask_sequence.EdgeAskSequence) :
+  Result (Std.U64 × sequence.edge_ask_sequence.EdgeAskSequence)
+  := do
+  let i ← lift (core.num.U64.saturating_add self.accepted 1#u64)
+  ok (self.accepted, { self with accepted := i })
+
+/-- [fraktor_edge_domain::sequence::edge_ask_sequence::{fraktor_edge_domain::sequence::edge_ask_sequence::EdgeAskSequence}::sent]:
+    Source: 'crates/edge/domain/src/sequence/edge_ask_sequence.rs', lines 40:2-42:3
+    Visibility: public -/
+def sequence.edge_ask_sequence.EdgeAskSequence.sent
+  (self : sequence.edge_ask_sequence.EdgeAskSequence) (queued : Std.U64) :
+  Result Std.U64
+  := do
+  ok (core.num.U64.saturating_sub self.accepted queued)
+
+/-- [fraktor_edge_domain::sequence::edge_ask_sequence::{fraktor_edge_domain::sequence::edge_ask_sequence::EdgeAskSequence}::evicted]:
+    Source: 'crates/edge/domain/src/sequence/edge_ask_sequence.rs', lines 47:2-54:3
+    Visibility: public -/
+def sequence.edge_ask_sequence.EdgeAskSequence.evicted
+  (self : sequence.edge_ask_sequence.EdgeAskSequence) (queued : Std.U64) :
+  Result (Option Std.U64)
+  := do
+  let sent ← sequence.edge_ask_sequence.EdgeAskSequence.sent self queued
+  if sent = 0#u64
+  then ok none
+  else let i ← sent - 1#u64
+       ok (some i)
+
+/-- [fraktor_edge_domain::sequence::edge_ask_sequence::{fraktor_edge_domain::sequence::edge_ask_sequence::EdgeAskSequence}::begin_connection]:
+    Source: 'crates/edge/domain/src/sequence/edge_ask_sequence.rs', lines 57:2-59:3
+    Visibility: public -/
+def sequence.edge_ask_sequence.EdgeAskSequence.begin_connection
+  (self : sequence.edge_ask_sequence.EdgeAskSequence) (sent : Std.U64) :
+  Result sequence.edge_ask_sequence.EdgeAskSequence
+  := do
+  ok { self with first_of_connection := sent }
+
+/-- [fraktor_edge_domain::sequence::edge_ask_sequence::{fraktor_edge_domain::sequence::edge_ask_sequence::EdgeAskSequence}::expects_answer]:
+    Source: 'crates/edge/domain/src/sequence/edge_ask_sequence.rs', lines 64:2-66:3
+    Visibility: public -/
+def sequence.edge_ask_sequence.EdgeAskSequence.expects_answer
+  (self : sequence.edge_ask_sequence.EdgeAskSequence) (number : Std.U64)
+  (sent : Std.U64) (ended : Bool) :
+  Result Bool
+  := do
+  if number < sent
+  then if ended
+       then ok (number >= self.first_of_connection)
+       else ok true
+  else ok false
+
 /-- [fraktor_edge_domain::sequence::edge_inbound_sequence::{fraktor_edge_domain::sequence::edge_inbound_sequence::EdgeInboundSequence}::new]:
     Source: 'crates/edge/domain/src/sequence/edge_inbound_sequence.rs', lines 18:2-20:3
     Visibility: public -/

@@ -8,7 +8,7 @@ open fraktor_edge_domain
 open edge_credit_budget edge_reconnect_backoff
 open session.edge_session_state session.edge_session_event session.edge_session_error
 open offline.edge_offline_policy offline.edge_outbound_decision
-open sequence.edge_sequence sequence.edge_inbound_sequence
+open sequence.edge_sequence sequence.edge_inbound_sequence sequence.edge_ask_sequence
 open wire.edge_payload_progress
 
 /-- Credit budget invariant: available credits never exceed the configured capacity. -/
@@ -27,6 +27,40 @@ def forwardDistance (newer older : EdgeSequence) : Nat :=
 /-- `newer` lies ahead of `older` by less than half the circle. -/
 def Newer (newer older : EdgeSequence) : Prop :=
   0 < forwardDistance newer older ∧ forwardDistance newer older < 2 ^ 31
+
+/-- `leftQueue` of `edge_ask_replies_contract.qnt`: how many messages have left the queue. -/
+def leftQueue (allAccepted inQueue : Int) : Int := max 0 (allAccepted - inQueue)
+
+/-- `evictedNumber` of `edge_ask_replies_contract.qnt`, where -1 stands for no message. -/
+def evictedNumber (allAccepted inQueue : Int) : Int := leftQueue allAccepted inQueue - 1
+
+/-- `expectsAnswer` of `edge_ask_replies_contract.qnt`. -/
+def ExpectsAnswer (number sent : Int) (ended : Bool) (first : Int) : Prop :=
+  number < sent ∧ (ended = false ∨ first ≤ number)
+
+/-- The queue as a list: the `inQueue` messages accepted last, the oldest one first. -/
+def waitingNumbers (allAccepted inQueue : Nat) : List Nat :=
+  List.range' (allAccepted - inQueue) inQueue
+
+/-- An entry of `asks` in `edge_ask_replies_contract.qnt` that is `waiting`. -/
+structure AskSlot where
+  number : Aeneas.Std.U64
+  target : Int
+  ended : Bool
+
+/-- Whether the extracted `EdgeAskSequence::expects_answer` lets `slot` get an answer of `actor`, as in
+`candidates` of `edge_ask_replies_contract.qnt`. -/
+noncomputable def isCandidate (s : EdgeAskSequence) (actor : Int) (sent : Aeneas.Std.U64)
+    (slot : AskSlot) : Bool :=
+  open Classical in
+  decide (slot.target = actor ∧
+    Aeneas.Std.WP.spec (EdgeAskSequence.expects_answer s slot.number sent slot.ended) (· = true))
+
+/-- `answeredBy` of `edge_ask_replies_contract.qnt` as `PendingAsks::take_answered` finds it: the first
+candidate among the asks, which are kept in the order in which they were accepted. -/
+noncomputable def answeredBy (s : EdgeAskSequence) (actor : Int) (sent : Aeneas.Std.U64)
+    (slots : List AskSlot) : Option AskSlot :=
+  slots.find? (isCandidate s actor sent)
 
 /-- Decision table of `tellActive` and `tellOffline` for one message. -/
 def decideSpec (policy : EdgeOfflinePolicy) (state : EdgeSessionState)

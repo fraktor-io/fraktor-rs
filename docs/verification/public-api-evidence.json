@@ -1147,6 +1147,28 @@
     ],
     "scope": "The reconnect delay doubles from its minimum, never exceeds its maximum, and returns to the minimum."
   },
+  "edge-ask-sequence": {
+    "lean": [
+      "tools/lean/product/EdgeSession/Proofs.lean#ask_sequence_new_spec",
+      "tools/lean/product/EdgeSession/Proofs.lean#ask_sequence_accept_spec",
+      "tools/lean/product/EdgeSession/Proofs.lean#ask_sequence_begin_connection_spec",
+      "tools/lean/product/EdgeSession/Proofs.lean#ask_sequence_sent_refines",
+      "tools/lean/product/EdgeSession/Proofs.lean#ask_sequence_evicted_refines",
+      "tools/lean/product/EdgeSession/Proofs.lean#ask_sequence_evicts_the_head_of_the_queue",
+      "tools/lean/product/EdgeSession/Proofs.lean#ask_sequence_expects_answer_refines",
+      "tools/lean/product/EdgeSession/Proofs.lean#answered_ask_is_the_oldest_candidate",
+      "tools/lean/product/EdgeSession/Proofs.lean#no_ask_is_answered_iff_no_candidate",
+      "tools/lean/product/EdgeSession/Proofs.lean#timeouts_do_not_move_an_answer",
+      "tools/lean/product/EdgeSession/Proofs.lean#ended_asks_of_earlier_connections_get_no_answer"
+    ],
+    "mbt": [
+      "edge-ask-replies"
+    ],
+    "quint": [
+      "crates/edge/adaptor-tokio/specs/interface/edge_ask_replies_contract.qnt#invariant"
+    ],
+    "scope": "Numbers of accepted messages, how many of them have left the queue, which one was evicted, and which ask the next message of the device answers, including asks that have timed out."
+  },
   "edge-sequence": {
     "lean": [
       "tools/lean/product/EdgeSession/Proofs.lean#sequence_is_newer_than_spec",
@@ -1185,22 +1207,30 @@
   },
   "edge-tokio-gateway": {
     "mbt": [
-      "edge-tcp-gateway-session"
+      "edge-tcp-gateway-session",
+      "edge-ask-replies"
     ],
     "quint": [
-      "crates/edge/kernel/specs/interface/edge_gateway_session_contract.qnt#invariant"
+      "crates/edge/kernel/specs/interface/edge_gateway_session_contract.qnt#invariant",
+      "crates/edge/adaptor-tokio/specs/interface/edge_ask_replies_contract.qnt#invariant"
     ],
-    "scope": "The actor of TokioEdgeGateway carries messages between actors and one edge device over real TCP or rustls TLS connections, supports bidirectional tell and ask, ends the connection of a device that breaks the protocol, lets a device come back while its earlier connection remains, keeps waiting messages for the next connection, and reports lost and unsent messages as dead letters, replayed against the session spec with negative controls."
+    "scope": "The actor of TokioEdgeGateway carries messages between actors and one edge device over real TCP or rustls TLS connections, supports bidirectional tell and ask, ends the connection of a device that breaks the protocol, lets a device come back while its earlier connection remains, keeps waiting messages for the next connection, and reports lost and unsent messages as dead letters, replayed against the session spec with negative controls. Each answer reaches the ask that it answers, also after a timeout."
   },
   "edge-tokio-hub": {
     "mbt": [
-      "edge-tcp-gateway-session"
+      "edge-tcp-gateway-session",
+      "edge-ask-replies",
+      "edge-hub-lifecycle"
     ],
     "pbt": [
       "crates/edge/adaptor-tokio/tests/tcp_gateway/tls_and_hub_test.rs#multi_device_hub_interoperates_raw_tcp_and_tls_clients_concurrently",
       "crates/edge/adaptor-tokio/tests/tcp_gateway/tls_and_hub_test.rs#multi_device_hub_buffers_offline_and_recovers_on_flap_and_reconnect"
     ],
-    "scope": "TokioEdgeHub terminates raw TCP and rustls TLS listeners concurrently, authenticates peers into per-device proxy actors supporting bidirectional tell and ask, enforces credit and offline buffer limits across disconnect and flap, and supports configurable KeepProxy and StopProxy DeathWatch semantics."
+    "quint": [
+      "crates/edge/adaptor-tokio/specs/interface/edge_ask_replies_contract.qnt#invariant",
+      "crates/edge/adaptor-tokio/specs/interface/edge_hub_lifecycle_contract.qnt#invariant"
+    ],
+    "scope": "TokioEdgeHub terminates raw TCP and rustls TLS listeners concurrently, authenticates peers into per-device proxy actors supporting bidirectional tell and ask, enforces credit and offline buffer limits across disconnect and flap, and supports configurable KeepProxy and StopProxy DeathWatch semantics. Each answer reaches the ask that it answers, also after a timeout, and a device that returns while its proxy stops gets the next proxy."
   },
   "edge-waiting-connections": {
     "lean": [
