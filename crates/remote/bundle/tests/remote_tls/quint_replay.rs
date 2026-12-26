@@ -17,8 +17,11 @@
 use std::{
   cell::{Cell, RefCell},
   collections::BTreeSet,
+  fmt::{Debug, Formatter, Result as FmtResult},
   path::Path,
   rc::Rc,
+  thread,
+  time::{Duration, Instant},
 };
 
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver as ItfReplayDriver, ReplayMode, StepView};
@@ -33,6 +36,30 @@ pub(crate) trait Replayed {
 
   /// The variables of the spec that the code shows, by name. Others are not compared.
   fn observe(&self) -> Value;
+
+  /// For code whose effects arrive on other threads: observes it again and again.
+  fn watch(&self) -> Option<Watch> {
+    None
+  }
+}
+
+/// Observes the code under test until it shows what the spec expects.
+#[derive(Clone)]
+pub(crate) struct Watch {
+  observe: Rc<dyn Fn() -> Value>,
+  patience: Duration,
+}
+
+impl Watch {
+  pub(crate) fn new(observe: impl Fn() -> Value + 'static, patience: Duration) -> Self {
+    Self { observe: Rc::new(observe), patience }
+  }
+}
+
+impl Debug for Watch {
+  fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+    f.debug_struct("Watch").field("patience", &self.patience).finish_non_exhaustive()
+  }
 }
 
 /// The values a step picked.
@@ -54,6 +81,9 @@ pub(crate) struct Log {
   walk: String,
   /// The walks break a rule, so the replay notes where each of them parts and goes on with the next one.
   breaks_a_rule: bool,
+  /// The action that breaks the rule and what it governs, for code that is watched.
+  mutant: Option<(String, Vec<String>)>,
+  watch: Option<Watch>,
   /// How many walks have begun.
   walks: Rc<Cell<usize>>,
   /// The current walk has parted from the code. What comes after that says nothing.
@@ -116,8 +146,7 @@ impl PartialEq for ComparedState {
     if log.has_parted.get() {
       return true;
     }
-    let mut differing = BTreeSet::new();
-    collect_differing("", &observed.state, &model.state, &mut differing);
+    let differing = log.compare(&observed.state, &model.state);
     let agrees = differing.is_empty();
     if log.breaks_a_rule && !agrees {
       log.has_parted.set(true);
@@ -148,7 +177,8 @@ impl<T: Replayed> ItfReplayDriver for ReplayDriver<T> {
   }
 
   fn observe_state(&self) -> ReplayResult<Self::State> {
-    Ok(ComparedState { state: self.target.observe(), log: Some(self.log.clone()) })
+    let log = Log { watch: self.target.watch(), ..self.log.clone() };
+    Ok(ComparedState { state: self.target.observe(), log: Some(log) })
   }
 }
 
@@ -190,7 +220,50 @@ pub(crate) fn drive_broken<T: Replayed>(walk: &str, target: T) -> (ReplayDriver<
   (ReplayDriver { target, log: log.clone() }, log)
 }
 
+/// Like [`drive_broken`], for code that is watched. Its state settles after `action`, on all but `governed`.
+pub(crate) fn drive_broken_watched<T: Replayed>(
+  walk: &str,
+  target: T,
+  action: &str,
+  governed: &[&str],
+) -> (ReplayDriver<T>, Log) {
+  let mutant = Some((action.to_owned(), governed.iter().map(ToString::to_string).collect()));
+  let log = Log { walk: walk.to_owned(), breaks_a_rule: true, mutant, ..Log::default() };
+  (ReplayDriver { target, log: log.clone() }, log)
+}
+
+fn is_below(path: &str, governed: &[impl AsRef<str>]) -> bool {
+  let rest = |name: &str| path.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
+  governed.iter().any(|name| rest(name.as_ref()))
+}
+
 impl Log {
+  /// The paths on which the code differs from the spec. Code that is watched gets time to agree. After an action
+  /// that breaks a rule it gets time to do what it does, because the spec expects something else.
+  fn compare(&self, observed: &Value, expected: &Value) -> BTreeSet<String> {
+    let differing = |observed: &Value| {
+      let mut differing = BTreeSet::new();
+      collect_differing("", observed, expected, &mut differing);
+      differing
+    };
+    let Some(watch) = &self.watch else { return differing(observed) };
+    let governed = self.mutant.as_ref().filter(|(action, _)| *action == *self.action.borrow()).map(|(_, paths)| paths);
+    let started = Instant::now();
+    loop {
+      let differing = differing(&with_integers((watch.observe)()));
+      let is_settled = match governed {
+        | None => differing.is_empty(),
+        | Some(governed) => {
+          started.elapsed() > watch.patience / 50 && differing.iter().all(|path| is_below(path, governed))
+        },
+      };
+      if is_settled || started.elapsed() > watch.patience {
+        return differing;
+      }
+      thread::sleep(Duration::from_millis(1));
+    }
+  }
+
   /// The code must have followed the walks. Returns the actions they took.
   pub(crate) fn assert_followed(self, outcome: ReplayResult<()>) -> BTreeSet<String> {
     if let Err(error) = outcome {
@@ -209,13 +282,10 @@ impl Log {
     assert_eq!(self.walks.get(), walks, "`{walk}` was not played to its end");
     let divergences = self.divergences.borrow();
     assert!(!divergences.is_empty(), "`{walk}` agrees with the implementation");
-    let below = |path: &str| {
-      governed.iter().any(|name| path.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')))
-    };
     for (number, action, differing) in divergences.iter() {
       assert!(actions.contains(&action.as_str()), "walk {number} of `{walk}` parts at `{action}` on {differing:?}");
       assert!(
-        differing.iter().all(|path| below(path)),
+        differing.iter().all(|path| is_below(path, governed)),
         "walk {number} of `{walk}` parts at `{action}` on {differing:?}"
       );
     }

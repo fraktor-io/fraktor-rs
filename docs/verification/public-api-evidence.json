@@ -2462,6 +2462,18 @@
     ],
     "scope": "User-facing fraktor-remote bundle wiring ArterySettings with std and Tokio transport adaptors without upstream re-exports."
   },
+  "remote-stream-connection": {
+    "mbt": [
+      "remote-stream-connection"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_stream_connection_contract.qnt#completedOutputsHaveACause",
+      "crates/remote/kernel/specs/interface/remote_stream_connection_contract.qnt#failuresAreNoEnds",
+      "crates/remote/kernel/specs/interface/remote_stream_connection_contract.qnt#plainEndsAreShown",
+      "crates/remote/kernel/specs/interface/remote_stream_connection_contract.qnt#tlsEndsWithThePeer"
+    ],
+    "scope": "Connections of the tcp and tls-tcp transports as streams: the connection ports, the connectors and accepted connections of the std and the Tokio adaptor, their bytes through TcpConnectionStage and TlsStage, and the verdict of the engine provider on a session. A walk opens, half-closes, cancels, fails, resets and refuses connections in both roles over loopback sockets on a multi-threaded actor system, with a negative control for each rule. The loopback cases of remote_tls_spec add large payloads, records in single bytes, TLSv1.2, alerts, late connections, and a stopped runtime."
+  },
   "remote-tls-session": {
     "mbt": [
       "remote-tls-session"
