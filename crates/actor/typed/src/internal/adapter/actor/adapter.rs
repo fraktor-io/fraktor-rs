@@ -19,7 +19,6 @@
 use alloc::{boxed::Box, format, sync::Arc};
 use core::{
   any::{Any, TypeId},
-  cell::OnceCell,
   convert::Infallible,
 };
 
@@ -86,10 +85,8 @@ use crate::{
 /// `ActorAdapter.aroundReceive` (`ActorAdapter.scala:119-121`).
 pub(crate) struct ActorAdapter<T: 'static> {
   behavior: Behavior<T>,
-  on_failure: Option<Behavior<T>>,
   post_stop_callback: Option<Arc<dyn Fn() + Send + Sync>>,
   state: ActorAdapterState<T>,
-  logger: OnceCell<KernelActorLogger>,
   classic_message: Option<fn(&Message) -> Option<T>>,
   rethrow_typed_failure: bool,
 }
@@ -113,10 +110,8 @@ impl<T: Send + 'static> ActorAdapter<T> {
   ) -> Props {
     Props::with_context(move |_classic: &mut ClassicActorContext<'_>| Self {
       behavior: make_behavior(),
-      on_failure: None,
       post_stop_callback: None,
       state: ActorAdapterState::new(),
-      logger: OnceCell::new(),
       classic_message,
       rethrow_typed_failure,
     })
@@ -211,8 +206,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
     slot: &mut Option<T>,
   ) -> Result<(), ActorError> {
     let next = {
-      let mut context =
-        ActorContextAdapter::new(classic, &self.behavior, &mut self.on_failure, &mut self.state, &mut self.logger);
+      let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
       self.behavior.interpret_message_in_place(&mut context, slot)?
     };
     self.next(classic, next, || {
@@ -234,8 +228,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
     message: Box<dyn Any + Send>,
   ) -> Result<(), ActorError> {
     let interpreted = {
-      let mut context =
-        ActorContextAdapter::new(classic, &self.behavior, &mut self.on_failure, &mut self.state, &mut self.logger);
+      let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
       self.behavior.interpret_any_message_partial(&mut context, message)?
     };
     match interpreted {
@@ -271,8 +264,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
   ) -> Result<(), ActorError> {
     let mismatch = TypeMismatchMessage::new(message.clone());
     let interpreted = {
-      let mut context =
-        ActorContextAdapter::new(classic, &self.behavior, &mut self.on_failure, &mut self.state, &mut self.logger);
+      let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
       self.behavior.interpret_any_message_partial(&mut context, Box::new(mismatch))?
     };
     match interpreted {
@@ -354,8 +346,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
 
   fn interpret_signal(&mut self, classic: &mut ClassicActorContext<'_>, signal: &Signal) -> Result<(), ActorError> {
     let next = {
-      let mut context =
-        ActorContextAdapter::new(classic, &self.behavior, &mut self.on_failure, &mut self.state, &mut self.logger);
+      let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
       self.behavior.interpret_signal(&mut context, signal)?
     };
     self.next(classic, next, || None)
@@ -375,8 +366,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
     signal: SupervisorSignal,
   ) -> Result<(), ActorError> {
     let next = {
-      let mut context =
-        ActorContextAdapter::new(classic, &self.behavior, &mut self.on_failure, &mut self.state, &mut self.logger);
+      let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
       self.behavior.interpret_supervisor_signal(&mut context, signal)?
     };
     self.next(classic, next, || None)
@@ -430,8 +420,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
       },
       | NextBehaviorStep::Resolve => {
         let resolved = {
-          let mut context =
-            ActorContextAdapter::new(classic, &self.behavior, &mut self.on_failure, &mut self.state, &mut self.logger);
+          let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
           next.canonicalize(&self.behavior, &mut context)?
         };
         self.behavior = resolved;
@@ -453,7 +442,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
   }
 
   fn clear_behavior_on_failure(&mut self) {
-    self.on_failure = None;
+    self.state.on_failure = None;
     self.state.nested_on_failure.clear();
   }
 
@@ -462,7 +451,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
   /// Mirrors `ActorAdapter.handleUnstashException`.
   fn install_behavior_on_failure(&mut self) {
     self.state.nested_on_failure.clear();
-    if let Some(failed) = self.on_failure.take() {
+    if let Some(failed) = self.state.on_failure.take() {
       self.behavior = failed;
     }
   }
@@ -497,8 +486,7 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
   fn pre_start(&mut self, classic: &mut ClassicActorContext<'_>) -> Result<(), ActorError> {
     if self.behavior.is_alive() {
       let started = {
-        let mut context =
-          ActorContextAdapter::new(classic, &self.behavior, &mut self.on_failure, &mut self.state, &mut self.logger);
+        let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
         self.behavior.clone().start(&mut context)?
       };
       self.behavior = started.validate_as_initial();
@@ -534,7 +522,7 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
       // Mirrors `ActorAdapter.handleMessage` (`ActorAdapter.scala:136`), which
       // asks the timers with `ctx.log` before the behavior sees a `TimerMsg`
       // and drops one they no longer stand for.
-      let log = self.logger.get_or_init(|| KernelActorLogger::from_classic(classic));
+      let log = self.state.logger.get_or_init(|| KernelActorLogger::from_classic(classic));
       let payload = match self.state.timers.as_ref() {
         | Some(timers) => timers.intercept(log, timer),
         | None => {
@@ -631,8 +619,7 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
     self.cancel_timers();
     self.install_behavior_on_failure();
     let result = {
-      let mut context =
-        ActorContextAdapter::new(classic, &self.behavior, &mut self.on_failure, &mut self.state, &mut self.logger);
+      let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
       self.behavior.interpret_signal(&mut context, &Signal::PreRestart)
     };
     self.behavior = Behaviors::stopped();
@@ -643,8 +630,7 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
     self.cancel_timers();
     self.install_behavior_on_failure();
     let result = if !self.behavior.is_deferred() {
-      let mut context =
-        ActorContextAdapter::new(classic, &self.behavior, &mut self.on_failure, &mut self.state, &mut self.logger);
+      let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
       self.behavior.interpret_signal(&mut context, &Signal::PostStop)
     } else {
       Ok(Behaviors::stopped())

@@ -64,6 +64,24 @@ fn a_typed_message_takes_no_handle_of_the_dead_letters() {
   });
 }
 
+/// Pekko's actor keeps its `ActorContextAdapter`, and that keeps the system
+/// (`ActorAdapter.scala:71-77`). A view that every delivery made again would copy
+/// the path of the actor's root each time.
+#[test]
+fn a_typed_actor_makes_its_view_of_the_system_once() {
+  let typed = Path::of("typed_system_view", |rig| {
+    let child = spawn(
+      rig,
+      Behaviors::receive(|context, _| {
+        assert!(!context.system().name().is_empty());
+        Behaviors::same()
+      }),
+    );
+    move || child.tell(1)
+  });
+  assert_eq!(typed.delivery().allocations, 0);
+}
+
 /// `ActorAdapter` keeps no message for `pre_restart` or a stash, so its cell makes
 /// not the clone that a classic actor pays for.
 #[test]
