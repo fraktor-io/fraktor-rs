@@ -2727,6 +2727,7 @@ pub fn fraktor_actor_kernel::kernel::actor::Props::with_dispatcher(mut self, nam
 pub fn fraktor_actor_kernel::kernel::actor::Props::with_from_config(mut self, from_config: FromConfig) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Props::with_group_router(mut self, router: GroupRouterConfig) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Props::with_mailbox(mut self, name: &str) -> Self	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::Props::with_replaced_deploy(mut self, deploy: &Deploy) -> Self	remote-daemon-msg-create
 pub fn fraktor_actor_kernel::kernel::actor::Props::with_router(mut self, router: RouterConfig) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Props::with_tags(mut self, tags: BTreeSet<String>) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::ProviderSelection::fqcn(&self) -> &str	gap-actor-executor
