@@ -241,6 +241,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "rejected_actor_start_mbt_test",
       "--test",
+      "top_level_attach_mbt_test",
+      "--test",
       "restart_stash_overflow_mbt_test",
       "--test",
       "panicking_watcher_termination_mbt_test",

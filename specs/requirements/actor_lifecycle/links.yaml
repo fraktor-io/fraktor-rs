@@ -316,6 +316,7 @@ scenarios:
     - top_level_attach_contract::systemQueueFailureReturnsTheHandleTest
     - top_level_attach_contract::systemQueueFailureFailsInitializationTest
     - top_level_attach_contract::systemRouteeRefusalFailsTheGuardianTest
+    - top_level_attach_contract::shutdownLeavesARefusedPoolItsMessagesTest
     quint_invariants:
     - top_level_attach_contract::queueFailureFailsInitialization
     - top_level_attach_contract::routeeRefusalFailsTheGuardian
@@ -1453,6 +1454,15 @@ negative_control_runs:
     - top_level_attach_contract::queueBuiltInTheGuardianTurn
     mbt_replays:
     - mbt-replays/top-level-attach-build-at-attach.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-965
+  top_level_attach_contract::releaseHeldViolatesInvariantTest:
+    ears_ids:
+    - EARS-LC-007
+    breaks:
+    - top_level_attach_contract::routeeRefusalFailsTheGuardian
+    mbt_replays:
+    - mbt-replays/top-level-attach-release-held.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:944-965
   actor_system_close_contract::bugCloseDoesNotDriveTest:

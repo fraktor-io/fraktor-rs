@@ -899,11 +899,6 @@ mbt-replays/tools-check-skip-on-non-product.json
 mbt-replays/tools-check-skip-on-schedule.json
 mbt-replays/tools-check-skip-on-unavailable.json
 mbt-replays/tools-check.json
-mbt-replays/top-level-attach-build-at-attach.json
-mbt-replays/top-level-attach-refuse-pool.json
-mbt-replays/top-level-attach-refuse-queue.json
-mbt-replays/top-level-attach-refuse-system-queue.json
-mbt-replays/top-level-attach.json
 mbt-replays/trace-read-accept-unused.json
 mbt-replays/trace-read-forwards-mutant.json
 mbt-replays/trace-read-forwards.json

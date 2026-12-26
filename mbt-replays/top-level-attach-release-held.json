@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/top_level_attach_contract.qnt",
+  "source": "crates/actor/bundle/tests/top_level_attach_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "top_level_attach_mbt_test",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "test": "top_level_attach_rejects_a_released_pool"
+}

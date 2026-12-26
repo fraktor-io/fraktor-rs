@@ -11,8 +11,7 @@
     "rust": {
       "target": "bug-1291",
       "replay": "top-level-attach-refuse-system-queue",
-      "fixture_key": "systemQueueFailureReturnsTheHandleTest",
-      "detail": "refuse_system_queue の変異では attachSystemWith(true) で ref が返らない（修正前の同期の拒否）。実装は ref を返すので再生が退けた"
+      "detail": "mutantRefusesSystemQueue では ref が返らない（修正前の同期の拒否）。実装は ref を返すので再生が退けた"
     },
     "pending": {
       "reach": "CI の check ジョブで top_level_attach_replays_its_runs を通した記録を、PR の CI の後に足す",
