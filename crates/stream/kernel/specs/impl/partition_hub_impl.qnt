@@ -42,9 +42,14 @@
 //
 // `fault` names a broken version. `init` has none. Each run whose name starts with `bug` plays one and
 // says which promise it breaks.
-module partition_hub_impl {
+
+// The messages and the state of the model. They are a module of their own because of the order in which
+// Quint 0.35.0 flattens modules: by the depth of their imports. The module that names the rules `contract`
+// has to come after `partition_hub_contract`, which imports the same rules without a name. At the same
+// depth it can come first, and `quint compile` and `quint verify` then fail with QNT404.
+module partition_hub_impl_defs {
   import stream_hub_types.* from "../interface/partition_hub_contract"
-  import partition_hub_rules as contract from "../interface/partition_hub_contract"
+  import partition_hub_rules.* from "../interface/partition_hub_contract"
 
   pure val Names = Set(0, 1, 2)
   pure val InOrder = [0, 1, 2]
@@ -90,7 +95,7 @@ module partition_hub_impl {
   }
 
   type System = {
-    s: contract::Contract, hub: Hub, readers: int -> Reader,
+    s: Contract, hub: Hub, readers: int -> Reader,
     // Whom the partitioner chooses for each element.
     choices: List[int],
     fault: str,
@@ -109,6 +114,12 @@ module partition_hub_impl {
   type LastAction =
       Began({ name: str, who: int, count: int })
     | Taken({ name: str, who: int, count: int })
+}
+
+module partition_hub_impl {
+  import stream_hub_types.* from "../interface/partition_hub_contract"
+  import partition_hub_rules as contract from "../interface/partition_hub_contract"
+  import partition_hub_impl_defs.*
 
   var lastAction: LastAction
   var system: System
