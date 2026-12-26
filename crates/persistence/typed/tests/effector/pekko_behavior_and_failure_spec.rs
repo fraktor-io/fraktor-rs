@@ -22,6 +22,7 @@ use std::{
   error::Error,
   fmt::{self, Display, Formatter},
   marker::PhantomData,
+  mem,
   sync::{
     atomic::{AtomicUsize, Ordering},
     Arc, Mutex,
@@ -586,6 +587,64 @@ fn should_not_adapt_wrong_event_when_event_handler_panics_before_persisting() {
   assert!(journal.rows.lock().expect("rows").is_empty());
   let classic = actor.to_classic().expect("classic");
   assert!(kit.system().classic().is_actor_terminated(&classic));
+}
+
+/// `Running.scala:548-550,620,634-636`: a batch takes the manifest of each event before the event
+/// handler sees it, and a single event after the event handler and the adapter.
+#[test]
+fn should_take_manifest_before_event_handler_only_in_a_batch() {
+  struct NotingAdapter(Arc<Mutex<Vec<String>>>);
+
+  impl EventAdapter<Event> for NotingAdapter {
+    fn adapt_to_journal(&self, event: &Event) -> Message {
+      self.0.lock().expect("calls").push(format!("adapt:{}", event.0));
+      IdAdapter.adapt_to_journal(event)
+    }
+
+    fn manifest(&self, event: &Event) -> String {
+      self.0.lock().expect("calls").push(format!("manifest:{}", event.0));
+      IdAdapter.manifest(event)
+    }
+
+    fn adapt_from_journal(&self, payload: &Message, manifest: &str) -> Result<Vec<Event>, ActorError> {
+      IdAdapter.adapt_from_journal(payload, manifest)
+    }
+  }
+
+  let (journal, snaps) = (MemJournal::default(), MemSnapshotStore::default());
+  let kit =
+    build_kit("ManifestOrder", &journal, &snaps, JournalSettings::new(), SnapshotStoreSettings::new(), 10, false);
+  let calls = Arc::new(Mutex::new(Vec::new()));
+  let applied = Arc::clone(&calls);
+  let cfg = EventSourcedEffectorConfig::new(
+    "manifest-order",
+    || State(Vec::new(), PhantomData),
+    move |mut state: State, event: &Event| {
+      applied.lock().expect("calls").push(format!("apply:{}", event.0));
+      state.0.push(event.0);
+      state
+    },
+    NotingAdapter(Arc::clone(&calls)),
+  );
+  let actor = kit.spawn(EventSourcedEffector::behavior(cfg, |_, _, effector| {
+    Ok(Behaviors::try_receive(move |ctx: &mut dyn ActorContext<Vec<u64>>, ids: Vec<u64>| {
+      let mut events: Vec<_> = ids.into_iter().map(|id| Event(id, PhantomData)).collect();
+      if events.len() == 1 {
+        effector.persist_event(ctx, events.remove(0), |_, _| Ok(Behaviors::same()))
+      } else {
+        effector.persist_events(ctx, events, |_, _| Ok(Behaviors::same()))
+      }
+    }))
+  }));
+  run_until_idle(&kit);
+
+  actor.tell(vec![1]);
+  run_until_idle(&kit);
+  assert_eq!(mem::take(&mut *calls.lock().expect("calls")), ["apply:1", "adapt:1", "manifest:1"]);
+
+  actor.tell(vec![2, 3]);
+  run_until_idle(&kit);
+  assert_eq!(*calls.lock().expect("calls"), ["manifest:2", "apply:2", "adapt:2", "manifest:3", "apply:3", "adapt:3"]);
 }
 
 /// `EventSourcedBehaviorRecoverySignalSpec.scala:130-149`:
