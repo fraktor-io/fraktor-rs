@@ -20,7 +20,7 @@ the rules of `crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt`:
 | `scheduler_wheel_turn_impl.qnt` | theorem |
 |---|---|
 | `oneContextRuns` | `a_free_turn_admits_everybody`, `a_taken_turn_admits_its_holder_alone` |
-| `contractHolds` | `turning_away_lasts_until_the_turn_ends` |
+| `contractHolds` | `turning_away_lasts_until_the_turn_ends`, `turning_away_is_noted_exactly_on_a_held_turn`, `nobody_waits_for_a_free_turn` |
 
 `idle_ticks` has no model of its own. Counting ticks at once has to leave the wheel as stepping
 through them does (`WheelState::advance_bucket`), so its theorems compare it with those steps:
@@ -327,6 +327,31 @@ theorem turning_away_lasts_until_the_turn_ends (turn : actor.wheel_turn.WheelTur
   simp [actor.wheel_turn.WheelTurn.after_turning_away, actor.wheel_turn.WheelTurn.admits,
     actor.wheel_turn.WheelTurn.taken_by, actor.wheel_turn.WheelTurn.goes_on, hheld, WP.spec_ok]
   exact eq_comm
+
+/- Informal: whatever the turn was before, a context that is turned away is noted exactly when some
+context has the turn. A free turn has nobody who could go on, and it stays free. -/
+theorem turning_away_is_noted_exactly_on_a_held_turn (turn : actor.wheel_turn.WheelTurn) :
+    (do let after ← actor.wheel_turn.WheelTurn.after_turning_away turn
+        let isFree ← actor.wheel_turn.WheelTurn.is_free after
+        let goesOn ← actor.wheel_turn.WheelTurn.goes_on after
+        ok (after.holder, isFree, goesOn)) ⦃ r =>
+      r.1 = turn.holder ∧ (r.2.1 = true ↔ turn.holder = none) ∧
+        (r.2.2 = true ↔ turn.holder ≠ none) ⦄ := by
+  cases h : turn.holder <;>
+    simp [actor.wheel_turn.WheelTurn.after_turning_away, actor.wheel_turn.WheelTurn.is_free,
+      actor.wheel_turn.WheelTurn.goes_on, h, WP.spec_ok]
+
+/- Informal: every function that makes a turn keeps the rule that a free turn has turned nobody
+away, whatever turn it starts from. -/
+theorem nobody_waits_for_a_free_turn (turn : actor.wheel_turn.WheelTurn) (context : Std.Usize) :
+    actor.wheel_turn.WheelTurn.free ⦃ t => t.holder = none ∧ t.turned_away = false ⦄ ∧
+    actor.wheel_turn.WheelTurn.taken_by turn context ⦃ t =>
+      t.holder = none → t.turned_away = false ⦄ ∧
+    actor.wheel_turn.WheelTurn.after_turning_away turn ⦃ t =>
+      t.holder = none → t.turned_away = false ⦄ := by
+  cases h : turn.holder <;>
+    simp [actor.wheel_turn.WheelTurn.free, actor.wheel_turn.WheelTurn.taken_by,
+      actor.wheel_turn.WheelTurn.after_turning_away, h, WP.spec_ok]
 
 /- Informal: masking never exceeds the mask, so the bucket is in the wheel. -/
 theorem bucket_within_the_wheel (tick : Std.I32) (m : Std.Usize) :
