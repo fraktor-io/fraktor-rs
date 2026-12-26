@@ -20,6 +20,36 @@ set_option maxRecDepth 2048
 
 namespace fraktor_remote_kernel_domain
 
+/-- [fraktor_remote_kernel_domain::allow_list::class_standing::ClassStanding]
+    Source: 'crates/remote/kernel-domain/src/allow_list/class_standing.rs', lines 22:0-29:1
+    Visibility: public -/
+structure allow_list.class_standing.ClassStanding where
+  is_listed : Bool
+  has_listed_parent : Bool
+  is_bound : Bool
+
+/-- [fraktor_remote_kernel_domain::allow_list::manifest_class::ManifestClass]
+    Source: 'crates/remote/kernel-domain/src/allow_list/manifest_class.rs', lines 24:0-31:1
+    Visibility: public -/
+@[discriminant isize]
+inductive allow_list.manifest_class.ManifestClass where
+| Absent : allow_list.manifest_class.ManifestClass
+| Unknown : allow_list.manifest_class.ManifestClass
+| Known :
+  allow_list.class_standing.ClassStanding →
+  allow_list.manifest_class.ManifestClass
+
+/-- [fraktor_remote_kernel_domain::allow_list::parse_verdict::ParseVerdict]
+    Source: 'crates/remote/kernel-domain/src/allow_list/parse_verdict.rs', lines 24:0-35:1
+    Visibility: public -/
+@[discriminant isize]
+inductive allow_list.parse_verdict.ParseVerdict where
+| NoManifest : allow_list.parse_verdict.ParseVerdict
+| UnknownClass : allow_list.parse_verdict.ParseVerdict
+| NotAllowed : allow_list.parse_verdict.ParseVerdict
+| NoParser : allow_list.parse_verdict.ParseVerdict
+| Parses : allow_list.parse_verdict.ParseVerdict
+
 /-- [fraktor_remote_kernel_domain::association_state::association_incarnation::AssociationIncarnation]
     Source: 'crates/remote/kernel-domain/src/association_state/association_incarnation.rs', lines 33:0-36:1
     Visibility: public -/

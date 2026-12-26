@@ -149,3 +149,9 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.hit_sampler_on_tick_spec
 #print axioms RemoteDomain.Proofs.hit_sampler_record_message_disabled
 #print axioms RemoteDomain.Proofs.hit_sampler_record_message_spec
+#print axioms RemoteDomain.Proofs.class_standing_is_allowed_iff
+#print axioms RemoteDomain.Proofs.parse_verdict_parses_iff
+#print axioms RemoteDomain.Proofs.parse_verdict_not_allowed_iff
+#print axioms RemoteDomain.Proofs.parse_verdict_no_parser_iff
+#print axioms RemoteDomain.Proofs.parse_verdict_no_manifest_iff
+#print axioms RemoteDomain.Proofs.parse_verdict_unknown_class_iff

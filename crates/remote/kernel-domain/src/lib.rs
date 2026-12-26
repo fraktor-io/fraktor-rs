@@ -21,6 +21,7 @@
 
 #![no_std]
 
+pub mod allow_list;
 pub mod association_state;
 pub mod compression_table;
 pub mod envelope_header;
