@@ -458,12 +458,6 @@
         {
           "engine": "lint",
           "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/actor/typed/src/actor_system.rs",
-          "message": "docs for function returning `Result` missing `# Errors` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_errors_doc",
           "file": "crates/actor/typed/src/extension/id.rs",
           "message": "docs for function returning `Result` missing `# Errors` section"
         },
