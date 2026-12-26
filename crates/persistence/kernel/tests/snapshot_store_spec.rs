@@ -14,8 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Port of Pekko v2.0.0 `OptionalSnapshotStoreSpec.scala`, `SnapshotStore.scala:45-160`,
-//! and `snapshot-is-optional` (`reference.conf:190-207`).
+//! Port of Pekko v2.0.0 `OptionalSnapshotStoreSpec.scala` and `SnapshotStore.scala:45-160`.
 
 use std::{
   future::{ready, Ready},
@@ -31,7 +30,6 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_persistence_kernel::{
   extension::{Persistence, PersistenceSetup, PluginSettings},
-  lifecycle::{PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor},
   snapshot::{
     protocol::{
       delete_many::{DeleteSnapshots, DeleteSnapshotsFailure},
@@ -41,10 +39,7 @@ use fraktor_persistence_kernel::{
     SnapshotStore, SnapshotStoreSettings,
   },
 };
-use fraktor_persistence_port::{
-  journal::WriterUuid,
-  snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
-};
+use fraktor_persistence_port::snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort};
 use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec, test_kit::TestProbe};
 
 const SNAPSHOT_STORE: &str = "test.snapshot-store";
@@ -284,34 +279,4 @@ fn snapshot_store_handles_operations_cleanup_and_circuit_breaker() {
     open_err.cause
   );
   assert_eq!(backend.load_calls(), calls_before);
-}
-
-// snapshot-is-optional = true falls back to event replay on snapshot load failure
-#[test]
-fn snapshot_is_optional_falls_back_to_event_replay_on_load_failure() {
-  let writer = WriterUuid::new("writer-1").expect("writer");
-
-  let mut strict_config = PersistenceConfig::new("strict-1".into());
-  strict_config.snapshot_is_optional = false;
-  let mut strict: PersistentActor<()> = PersistentActor::new(strict_config, writer.clone());
-  let (_, start_cmds) = strict.start();
-  let session_id = match start_cmds.first() {
-    | Some(PersistenceCommand::LoadSnapshot { session_id, .. }) => *session_id,
-    | other => panic!("expected LoadSnapshot, got {other:?}"),
-  };
-  let (outcomes, commands) = strict.on_snapshot_loaded(session_id, Err(SnapshotError::Unavailable("corrupt".into())));
-  assert!(matches!(outcomes.as_slice(), [PersistenceOutcome::SnapshotLoadFailed(_)]));
-  assert!(matches!(commands.as_slice(), [PersistenceCommand::StopActor]));
-
-  let mut optional_config = PersistenceConfig::new("optional-1".into());
-  optional_config.snapshot_is_optional = true;
-  let mut optional: PersistentActor<()> = PersistentActor::new(optional_config, writer);
-  let (_, start_cmds) = optional.start();
-  let session_id = match start_cmds.first() {
-    | Some(PersistenceCommand::LoadSnapshot { session_id, .. }) => *session_id,
-    | other => panic!("expected LoadSnapshot, got {other:?}"),
-  };
-  let (outcomes, commands) = optional.on_snapshot_loaded(session_id, Err(SnapshotError::Unavailable("corrupt".into())));
-  assert!(outcomes.is_empty());
-  assert!(matches!(commands.as_slice(), [PersistenceCommand::ReadHighestSequenceNr { .. }]));
 }

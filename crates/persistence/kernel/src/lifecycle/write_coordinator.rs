@@ -102,7 +102,7 @@ impl WriteCoordinator {
   /// batches were dispatched, releasing per-ID serialization locks.
   ///
   /// Each result answers a write of that one batch, so a failure of the whole call stays apart from
-  /// a rejection of the batch. Pass it to [`crate::lifecycle::PersistentActor::on_write_result`].
+  /// a rejection of the batch.
   #[must_use]
   pub fn complete(&mut self, result: WriteResult) -> Vec<(String, u64, WriteResult)> {
     let dispatched = mem::take(&mut self.dispatched);

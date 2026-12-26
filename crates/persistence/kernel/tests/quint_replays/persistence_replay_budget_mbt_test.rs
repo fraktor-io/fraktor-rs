@@ -14,14 +14,13 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replay of `persistence_replay_budget_contract.qnt` over the recovery of `PersistentActor` (#2424, #2570).
+//! Replay of `persistence_replay_budget_contract.qnt` over `ReplayPager` and `ReplayFilter` (#2424, #2570).
 
-use fraktor_persistence_domain::event_sourcing::{Recovery, SnapshotSelectionCriteria};
-use fraktor_persistence_kernel::lifecycle::{
-  PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor,
+use fraktor_persistence_kernel::{
+  lifecycle::{PersistenceCommand, PersistenceConfig},
+  replay::{ReplayFailure, ReplayFilter, ReplayFilterMode, ReplayPager},
 };
-use fraktor_persistence_kernel::replay::ReplayFailure;
-use fraktor_persistence_port::journal::{JournalError, JournalRecord, WriterUuid};
+use fraktor_persistence_port::journal::{JournalError, JournalRecord};
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
@@ -31,6 +30,8 @@ use crate::mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant};
 const SPEC: &str = "specs/interface/persistence_replay_budget_contract.qnt";
 const LIVE: u64 = 3;
 const BATCH: u64 = 2;
+const SESSION: u64 = 1;
+const REPLAY: u64 = 1;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -42,9 +43,9 @@ struct Observation {
 }
 
 struct Replaying {
-  actor: PersistentActor<String>,
+  pager: ReplayPager,
+  filter: ReplayFilter,
   events: Vec<JournalRecord>,
-  requested: PersistenceCommand,
 }
 
 #[derive(Default)]
@@ -70,26 +71,21 @@ fn event(sequence_nr: u64) -> JournalRecord {
 
 impl Recovering {
   fn start(&mut self, deleted: u64, limit: u64) {
-    let mut config = PersistenceConfig::new("p-1".into());
-    config.replay_page_size = BATCH;
-    config.recovery =
-      Recovery::Custom { from_snapshot: SnapshotSelectionCriteria::NONE, to_sequence_nr: u64::MAX, replay_max: limit };
-    let mut actor = PersistentActor::new(config, WriterUuid::new("writer").expect("not empty"));
-    actor.start();
-    let session = actor.session_id();
     let highest = deleted + LIVE;
-    let (outcomes, mut commands) = actor.on_highest_sequence_nr(session, Ok(highest));
-    self.observed = Observation { status: "replaying".into(), ..Observation::default() };
-    self.observe(outcomes);
-    let requested = commands.pop();
-    assert!(commands.is_empty(), "{commands:?}");
-    self.request(actor, (deleted + 1..=highest).map(event).collect(), requested);
+    let pager = ReplayPager::new("p-1".into(), SESSION, REPLAY, 1, highest, limit, BATCH);
+    let window = PersistenceConfig::DEFAULT_REPLAY_WINDOW_SIZE.get();
+    let filter = ReplayFilter::new(ReplayFilterMode::RepairByDiscardOld, window, 10).expect("positive bounds");
+    self.observed = Observation::default();
+    self.replaying = Some(Replaying { pager, filter, events: (deleted + 1..=highest).map(event).collect() });
+    self.observe();
   }
 
   fn read_batch(&mut self, fails: bool) {
-    let Replaying { mut actor, events, requested } = self.replaying.take().expect("a requested batch");
-    let PersistenceCommand::ReplayPage { batch_id, from_sequence_nr, to_sequence_nr, max, .. } = requested else {
-      panic!("expected the request of a batch, got {requested:?}");
+    let Replaying { pager, filter, events } = self.replaying.as_mut().expect("a replay");
+    let Some(PersistenceCommand::ReplayPage { session_id, batch_id, from_sequence_nr, to_sequence_nr, max, .. }) =
+      pager.next_read()
+    else {
+      panic!("expected the request of a batch");
     };
     let in_batch = events.iter().filter(|event| (from_sequence_nr..=to_sequence_nr).contains(&event.sequence_nr));
     let batch: Vec<_> = in_batch.take(max as usize).cloned().collect();
@@ -98,36 +94,37 @@ impl Recovering {
     } else {
       Ok(batch)
     };
-    let session = actor.session_id();
-    let (outcomes, _) = actor.on_replay_page(session, batch_id, result);
-    let next = actor.ack_replay_batch(session, batch_id);
-    self.observe(outcomes);
-    self.request(actor, events, next);
+    let accepted = pager.accept_page(session_id, batch_id, result).expect("the requested batch");
+    let failed = accepted.is_err();
+    for record in accepted.unwrap_or_else(|failure| failure.prefix) {
+      let released = filter.push(record).expect("one writer in order");
+      self.observed.recovered.extend(released.iter().map(|record| record.sequence_nr));
+    }
+    if pager.is_closed() {
+      self.observed.recovered.extend(filter.flush().iter().map(|record| record.sequence_nr));
+    } else {
+      assert!(pager.ack_batch(session_id, batch_id), "an open replay waits for the acknowledgement");
+    }
+    self.observe();
+    if failed {
+      self.observed.status = "failed".into();
+    }
   }
 
   fn delete_between_batches(&mut self, to: u64) {
-    let replaying = self.replaying.as_mut().expect("a replaying actor");
+    let replaying = self.replaying.as_mut().expect("a replay");
     replaying.events.retain(|event| event.sequence_nr > to);
+    self.observe();
   }
 
-  /// Keeps the request for the next batch, if there is one.
-  fn request(&mut self, actor: PersistentActor<String>, events: Vec<JournalRecord>, next: Option<PersistenceCommand>) {
-    (self.observed.next_read, self.observed.remaining) = match &next {
-      | Some(PersistenceCommand::ReplayPage { from_sequence_nr, max, .. }) => (*from_sequence_nr as i64, *max),
+  /// Reads the next request, the rest of the limit, and the end of the replay from the pager.
+  fn observe(&mut self) {
+    let pager = &self.replaying.as_ref().expect("a replay").pager;
+    (self.observed.next_read, self.observed.remaining) = match pager.next_read() {
+      | Some(PersistenceCommand::ReplayPage { from_sequence_nr, max, .. }) => (from_sequence_nr as i64, max),
       | _ => (-1, 0),
     };
-    self.replaying = next.map(|requested| Replaying { actor, events, requested });
-  }
-
-  fn observe(&mut self, outcomes: Vec<PersistenceOutcome<String>>) {
-    for outcome in outcomes {
-      match outcome {
-        | PersistenceOutcome::RecoveredEvent(record) => self.observed.recovered.push(record.sequence_nr),
-        | PersistenceOutcome::RecoveryCompleted { .. } => self.observed.status = "completed".into(),
-        | PersistenceOutcome::RecoveryFailed(_) => self.observed.status = "failed".into(),
-        | other => panic!("unexpected outcome {other:?}"),
-      }
-    }
+    self.observed.status = if pager.is_closed() { "completed" } else { "replaying" }.into();
   }
 }
 

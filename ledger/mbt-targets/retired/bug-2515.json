@@ -1,0 +1,1 @@
+"#3013 removed the host-driven PersistentActor that persistence_stash_capacity_contract.qnt replayed, and PersistenceConfig keeps the default of 4096 and the non-zero type (persistence_config_has_the_stash_defaults_of_pekko)."

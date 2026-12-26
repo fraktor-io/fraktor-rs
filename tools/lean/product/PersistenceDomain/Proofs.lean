@@ -459,9 +459,7 @@ theorem command_gate_spec (p : EffectorPhase) (n c : U64) :
       (d = CommandDecision.Discard ↔ StopPending p) ⦄ := by
   cases p <;> simp only [EffectorPhase.on_command, StopPending] <;> (try split_ifs) <;> simp_all
 
-/- Classic FIFO command admission (`persistence_recovery_and_journal_contract.qnt`: `stashCommand`,
-`readyNeverJumpsStash`; `persistence_stash_capacity_contract.qnt`: `arrive`, `unboundedNeverOverflows`,
-`onlyFullStashOverflows`; `Eventsourced.scala:280-313`, `Stash.scala:148-186`):
+/- Classic FIFO command admission (`Eventsourced.scala:280-313`, `Stash.scala:148-186`):
 - `Handle` iff `Ready` with an empty stash (`n = 0`);
 - `Discard` iff a stop is pending (`StopPending p`);
 - `Stash` iff `Ready` with a non-empty stash or actively recovering/persisting, and either unbounded
@@ -546,15 +544,13 @@ theorem command_with_backlog_gate_spec (p : EffectorPhase) (n : U64) (cap : Opti
   | Stopped =>
     simp [EffectorPhase.on_command_with_backlog, StopPending]
 
-/- An unbounded stash (`cap = none`) never overflows in any phase, even at `u64::MAX`
-(`persistence_stash_capacity_contract.qnt`: `unboundedNeverOverflows`). -/
+/- An unbounded stash (`cap = none`) never overflows in any phase, even at `u64::MAX` (`Stash.scala:148-186`). -/
 theorem command_with_backlog_unbounded_never_overflows (p : EffectorPhase) (n : U64) :
     EffectorPhase.on_command_with_backlog p n none ⦃ d => d ≠ CommandDecision.Overflow ⦄ := by
   cases p <;> simp only [EffectorPhase.on_command_with_backlog] <;> (try split_ifs) <;> simp
 
 /- Only `StashOverflowStrategy::Fail` stops the actor on overflow; `Discard` and `Reply` preserve
-the current phase (`persistence_stash_capacity_contract.qnt`: `classicOverflowStopsActor`,
-`Eventsourced.scala:222-235`, `persistence/src/main/resources/reference.conf:20-23`). -/
+the current phase (`Eventsourced.scala:222-235`, `persistence/src/main/resources/reference.conf:20-23`). -/
 theorem stash_overflow_strategy_spec (p : EffectorPhase) (s : StashOverflowStrategy) :
     StashOverflowStrategy.stops_actor s ⦃ stops => stops = true ↔ s = StashOverflowStrategy.Fail ⦄ ∧
     EffectorPhase.on_stash_overflow p s ⦃ p' =>
@@ -565,7 +561,7 @@ theorem stash_overflow_strategy_spec (p : EffectorPhase) (s : StashOverflowStrat
 
 /- Classic `stash-capacity` interprets every non-positive `i64` (`I64.min..=0`) as unbounded (`none`)
 and every positive `i64` (`1..=I64.max`) as an exact positive `u64` bound
-(`persistence_stash_capacity_contract.qnt`: `chooseClassic`, `zeroIsRefused`, `Stash.scala:148-186`). -/
+(`Stash.scala:148-186`). -/
 theorem classic_stash_capacity_spec (limit : I64) :
     EffectorPhase.classic_stash_capacity limit ⦃ r =>
       (r = none ↔ limit.val ≤ 0) ∧

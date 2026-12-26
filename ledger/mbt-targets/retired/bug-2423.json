@@ -1,0 +1,1 @@
+"#3013 removed the host-driven PersistentActor that persistence_retention_contract.qnt replayed, and the retention contract of the typed effector covers deletions after a snapshot (persistence_typed_four_phase_contract.qnt, retentionSnapshotAndDeleteTest)."

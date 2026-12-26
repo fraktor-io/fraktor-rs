@@ -274,8 +274,9 @@ fn plugin_id_trims_preserves_case_and_validates() {
   assert_eq!(a, PersistencePluginId::new("store.A").expect("valid"));
   assert_ne!(a, PersistencePluginId::new("store.a").expect("valid"));
   assert_eq!((a.as_str(), a.as_ref(), a.to_string().as_str()), ("store.A", "store.A", "store.A"));
-  assert!(PersistencePluginId::new("").is_none() && PersistencePluginId::new("   ").is_none());
-  assert!(PersistencePluginId::new("bad plugin").is_none() && PersistencePluginId::new("bad\x00id").is_none());
+  for refused in ["", "   ", "bad plugin", "bad\x00id"] {
+    assert_eq!(PersistencePluginId::new(refused), None, "{refused:?}");
+  }
 }
 
 #[test]
@@ -424,10 +425,14 @@ fn selection_and_errors_match_specifications() {
 fn minimal_registry_defaults_return_none_without_overrides() {
   let id = PersistencePluginId::new("fraktor.persistence.inmem").expect("valid");
   let reg: Box<dyn PersistencePluginRegistry> = Box::new(MinimalRegistry);
-  assert_eq!(reg.default_journal_id(), None);
-  assert_eq!(reg.default_snapshot_store_id(), None);
-  assert_eq!(reg.default_durable_state_store_id(), None);
-  assert_eq!(reg.default_read_journal_id(), None);
+  for default_id in [
+    reg.default_journal_id(),
+    reg.default_snapshot_store_id(),
+    reg.default_durable_state_store_id(),
+    reg.default_read_journal_id(),
+  ] {
+    assert_eq!(default_id, None);
+  }
   assert!(reg.journal(&id).is_none());
   assert!(reg.snapshot_store(&id).is_none());
   assert!(reg.durable_state_store(&id).is_none());
