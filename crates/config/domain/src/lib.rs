@@ -8,6 +8,7 @@
 #![no_std]
 
 pub mod concat;
+pub mod include;
 pub mod literal;
 pub mod merge;
 pub mod resolve;
