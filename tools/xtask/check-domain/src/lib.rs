@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #![no_std]
+
+extern crate alloc;
+
 mod attempt;
 pub use attempt::Attempt;
 mod commit_sha;
@@ -59,4 +62,5 @@ pub mod merge_group_gate;
 pub mod merge_group_split;
 pub mod replay_control;
 pub mod bench_report;
+pub mod pekko_spec_coverage;
 pub mod qnt_coverage;

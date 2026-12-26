@@ -49,7 +49,7 @@ impl Coverage {
 }
 
 /// Percentage with one decimal, or none when there is nothing to measure.
-fn percent(measured: bool, hit: usize, declared: usize) -> Option<f64> {
+pub(super) fn percent(measured: bool, hit: usize, declared: usize) -> Option<f64> {
   let count = |count: usize| u64::try_from(count).ok();
   coverage_tenths(measured, count(hit)?, count(declared)?).map(|tenths| f64::from(tenths) / 10.0)
 }
