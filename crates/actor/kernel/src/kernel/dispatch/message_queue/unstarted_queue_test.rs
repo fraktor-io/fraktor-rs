@@ -20,7 +20,7 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::{cell::RefCell, hint, time::Duration};
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::{mpsc, Mutex};
 use std::thread;
 
@@ -36,7 +36,7 @@ use crate::kernel::execution_host::describe_panic_payload;
 use crate::kernel::executor::NoOpBoundary;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory};
-use crate::kernel::tests::{dilated, finishes_within};
+use crate::kernel::tests::{dilated, finishes_within, SectionLocks};
 use fraktor_actor_kernel_domain::actor::Address;
 
 impl UnstartedQueue {
@@ -679,4 +679,33 @@ fn unstarted_classify_panic_reports_failed_send_error_on_event_stream() {
   );
   drop(recorded);
   drop(system.terminate());
+}
+
+/// A look asks the real queue alone once that has taken over, as Pekko's
+/// `underlying` is the real cell then (`RepointableActorRef.scala:70`,
+/// `:247-249`). Before #2945 it took two locks of the start for good.
+#[test]
+fn a_look_after_the_takeover_takes_no_lock_of_the_start() {
+  fn real() -> Arc<dyn MessageQueue> {
+    Arc::new(UnboundedQueue::new(&SpinLockFactory))
+  }
+  let queues: [(&str, fn(&SectionLocks) -> UnstartedQueue); 4] = [
+    ("a host that can block", |locks| UnstartedQueue::new(Box::new(real), locks)),
+    ("a host that cannot block", |locks| UnstartedQueue::new(Box::new(real), locks).without_blocking_host()),
+    ("a balancing team", |locks| UnstartedQueue::shared(real(), locks)),
+    ("a factory that throws", |locks| UnstartedQueue::new(Box::new(|| resume_unwind(Box::new("throws"))), locks)),
+  ];
+  for (name, queue) in queues {
+    let locks = SectionLocks::default();
+    let queue = queue(&locks);
+    let look = || (queue.has_messages(), queue.has_own_messages(), queue.number_of_messages());
+    assert!(queue.enqueue(envelope(1)).is_ok(), "{name}: the queue keeps a message");
+    assert_eq!(look(), (true, true, 1), "{name}: before the takeover");
+    drop(queue.build_and_move(|| false, || false, |real, kept| real.enqueue_classified(kept), |_| {}, |_| {}));
+    let sections = locks.count();
+    assert_eq!(look(), (true, true, 1), "{name}: after the takeover");
+    assert_eq!(queue.dequeue().as_ref().map(number), Some(1), "{name}: the real queue has the message");
+    assert_eq!(look(), (false, false, 0), "{name}: with nothing left");
+    assert_eq!(locks.count(), sections, "{name}: the locks of the start");
+  }
 }

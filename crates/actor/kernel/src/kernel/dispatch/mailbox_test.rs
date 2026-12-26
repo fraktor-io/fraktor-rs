@@ -68,6 +68,10 @@ mod system_send_from_queue_test;
 // built, and the replay of specs/unstarted_queue.qnt (#95).
 mod unstarted_queue_mbt_test;
 
+// The takeover of that queue, after which a look asks nobody else, and the replay
+// of specs/impl/unstarted_queue_takeover_impl.qnt (#2945).
+mod unstarted_queue_takeover_mbt_test;
+
 // A cell that keeps the numbers of the messages it handled.
 use crate::kernel::dispatch::message_queue::BoundedQueue;
 use crate::kernel::dispatch::message_queue::ClassifiedEnvelope;

@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/unstarted_queue_takeover_impl.qnt",
+  "main": "unstarted_queue_takeover_impl",
+  "invariant": "invariant",
+  "max_steps": 4,
+  "timeout_sec": 60,
+  "full_max_steps": 6,
+  "full_timeout_sec": 120
+}
