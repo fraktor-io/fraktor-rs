@@ -48,6 +48,21 @@ name = "fraktor-actor-port"
 version = "0.2.0"
 
 [[package]]
+name = "fraktor-actor-typed"
+version = "0.0.0"
+dependencies = [
+ "fraktor-actor-kernel",
+ "fraktor-actor-kernel-domain",
+ "fraktor-actor-port",
+ "fraktor-actor-typed-domain",
+ "spin",
+]
+
+[[package]]
+name = "fraktor-actor-typed-domain"
+version = "0.0.0"
+
+[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -191,6 +206,7 @@ dependencies = [
  "fraktor-actor-adaptor-wasm",
  "fraktor-actor-kernel",
  "fraktor-actor-port",
+ "fraktor-actor-typed",
  "serde_json",
 ]
 

@@ -192,7 +192,7 @@ On each host turn (scheduled via `MessageChannel` / `setTimeout`), the host call
   - A spike measured that every limit was at most one scheduler tick (10 ms by default), because `next_async_wait()` includes `time_until_next_tick()`. A public `next_timer_delay` would have returned the same value, so it would not reduce wakeups either.
   - The port's `Send` bound on the wait future is met without `unsafe`: the wait holds only a numeric token, and the JavaScript host keeps the `setTimeout` handle under that token.
 - **D2 = B.** `fire_due_tasks()` is unchanged.
-- **D3 = A.** The crate is `tools/wasm-browser-prototype`, outside the root workspace. It has no runtime dependency beyond the actor kernel and port.
+- **D3 = A.** The crate is `tools/wasm-browser-prototype`, outside the root workspace. It has no runtime dependency beyond the actor crates (the typed crate since #3109).
 
 ### 7.2 Mapping From Section 5
 

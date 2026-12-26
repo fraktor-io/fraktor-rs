@@ -22,6 +22,7 @@ use fraktor_actor_kernel::kernel::{
 };
 
 use crate::{
+  ask::{AskCounts, AskDemo},
   lock::lock,
   ping::{Pinger, Ponger, StartPings},
   Entry, Host, HostBoundary, HostWakeSignal, InstanceSlot, Pumped,
@@ -106,16 +107,29 @@ struct Demo {
   delay: Duration,
   pongs: Arc<AtomicU32>,
   elapsed: Arc<Mutex<Vec<Duration>>>,
+  asks: AskDemo,
 }
 
-/// A generation's results: pongs, ticks, and ticks delivered before their delay.
-type Results = (u32, u32, u32);
+/// A generation's results.
+#[derive(Clone, Copy)]
+struct Results {
+  pongs: u32,
+  ticks: u32,
+  /// Ticks delivered before their delay.
+  early_ticks: u32,
+  asks: AskCounts,
+}
 
 impl Demo {
   fn results(&self) -> Results {
     let elapsed = lock(&self.elapsed);
     let early = elapsed.iter().filter(|waited| **waited < self.delay).count() as u32;
-    (self.pongs.load(Ordering::Acquire), elapsed.len() as u32, early)
+    Results {
+      pongs: self.pongs.load(Ordering::Acquire),
+      ticks: elapsed.len() as u32,
+      early_ticks: early,
+      asks: self.asks.counts(),
+    }
   }
 }
 
@@ -145,7 +159,8 @@ pub extern "C" fn create(generation: u32, delay_ms: u32) -> u32 {
   let ponger = system.actor_of(Props::new(|| Ponger));
   let actor_elapsed = Arc::clone(&elapsed);
   let ticker = system.actor_of(Props::new(move || Ticker { delay, elapsed: Arc::clone(&actor_elapsed) }));
-  let demo = Demo { pinger, ponger, ticker, delay, pongs, elapsed };
+  let asks = AskDemo::new(&mut system);
+  let demo = Demo { pinger, ponger, ticker, delay, pongs, elapsed, asks };
   u32::from(lock(&SLOT).create(generation, system, signal, host, demo).is_ok())
 }
 
@@ -163,19 +178,38 @@ pub extern "C" fn arm_tick(generation: u32) -> u32 {
   status(lock(&SLOT).with(generation, |demo| demo.ticker.tell(ArmTick, demo.ticker.no_sender())))
 }
 
+/// Asks an actor of `generation` that never replies, with a deadline of `timeout_ms`.
+#[no_mangle]
+pub extern "C" fn ask_silent(generation: u32, timeout_ms: u32) -> u32 {
+  let timeout = Duration::from_millis(u64::from(timeout_ms));
+  status(lock(&SLOT).with(generation, |demo| demo.asks.ask_silent(now(), timeout)))
+}
+
+/// Asks an actor of `generation` that replies at once, with a deadline of `timeout_ms`.
+#[no_mangle]
+pub extern "C" fn ask_answering(generation: u32, timeout_ms: u32) -> u32 {
+  let timeout = Duration::from_millis(u64::from(timeout_ms));
+  status(lock(&SLOT).with(generation, |demo| demo.asks.ask_answering(now(), timeout)))
+}
+
 /// Asks `generation` to terminate.
 #[no_mangle]
 pub extern "C" fn request_stop(generation: u32) -> u32 {
   status(lock(&SLOT).request_stop(generation))
 }
 
-/// Runs at most one turn of `generation`. Returns 0 while it runs, and 1 once
+/// Runs at most one turn of `generation`, then observes its asks. Returns 0 while it runs, and 1 once
 /// it has terminated and its results are recorded.
 #[no_mangle]
 pub extern "C" fn pump(generation: u32) -> u32 {
   let pumped = lock(&SLOT).pump(generation);
   match pumped {
-    | Entry::Accepted(Pumped::Pending) => 0,
+    | Entry::Accepted(Pumped::Pending) => {
+      if let Some(demo) = lock(&SLOT).payload(generation) {
+        demo.asks.observe(now());
+      }
+      0
+    },
     | Entry::Accepted(Pumped::Terminated(demo)) => {
       lock(&FINISHED).push((generation, demo.results()));
       1
@@ -209,17 +243,47 @@ fn results(generation: u32) -> Option<Results> {
 /// The pongs the pinger of `generation` has received.
 #[no_mangle]
 pub extern "C" fn pongs(generation: u32) -> u32 {
-  results(generation).map_or(UNKNOWN, |results| results.0)
+  results(generation).map_or(UNKNOWN, |results| results.pongs)
 }
 
 /// The ticks `generation` has delivered.
 #[no_mangle]
 pub extern "C" fn ticks(generation: u32) -> u32 {
-  results(generation).map_or(UNKNOWN, |results| results.1)
+  results(generation).map_or(UNKNOWN, |results| results.ticks)
 }
 
 /// The ticks `generation` delivered before their delay.
 #[no_mangle]
 pub extern "C" fn early_ticks(generation: u32) -> u32 {
-  results(generation).map_or(UNKNOWN, |results| results.2)
+  results(generation).map_or(UNKNOWN, |results| results.early_ticks)
+}
+
+/// The asks of `generation` that completed with the expected reply.
+#[no_mangle]
+pub extern "C" fn ask_replies(generation: u32) -> u32 {
+  results(generation).map_or(UNKNOWN, |results| results.asks.replies)
+}
+
+/// The answered asks of `generation` whose scheduled timeout was cancelled.
+#[no_mangle]
+pub extern "C" fn ask_cancelled_timeouts(generation: u32) -> u32 {
+  results(generation).map_or(UNKNOWN, |results| results.asks.cancelled_timeouts)
+}
+
+/// The asks of `generation` that completed with their timeout error.
+#[no_mangle]
+pub extern "C" fn ask_timeouts(generation: u32) -> u32 {
+  results(generation).map_or(UNKNOWN, |results| results.asks.timeouts)
+}
+
+/// The asks of `generation` that timed out before their deadline.
+#[no_mangle]
+pub extern "C" fn early_ask_timeouts(generation: u32) -> u32 {
+  results(generation).map_or(UNKNOWN, |results| results.asks.early_timeouts)
+}
+
+/// The asks of `generation` that completed in any other way.
+#[no_mangle]
+pub extern "C" fn ask_failures(generation: u32) -> u32 {
+  results(generation).map_or(UNKNOWN, |results| results.asks.failures)
 }

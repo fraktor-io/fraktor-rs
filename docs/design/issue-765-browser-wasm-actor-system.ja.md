@@ -192,7 +192,7 @@
   - スパイクで測ると、期限はどれもスケジューラの 1 ティック（既定 10 ms）以下だった。`next_async_wait()` が `time_until_next_tick()` を含むためである。公開の `next_timer_delay` も同じ値を返すので、起床回数は減らない。
   - 待ちの future に課される `Send` 境界は `unsafe` なしで満たせる。待ちは数値のトークンだけを持ち、`setTimeout` のハンドルは JavaScript のホストがそのトークンの下に持つ。
 - **D2 = B。** `fire_due_tasks()` は変えない。
-- **D3 = A。** クレートはルートのワークスペース外の `tools/wasm-browser-prototype` に置く。actor の kernel と port 以外に実行時の依存はない。
+- **D3 = A。** クレートはルートのワークスペース外の `tools/wasm-browser-prototype` に置く。actor のクレート以外に実行時の依存はない（typed のクレートは #3109 から）。
 
 ### 7.2 5 章との対応
 
