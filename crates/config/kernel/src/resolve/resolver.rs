@@ -672,7 +672,7 @@ impl<'a> Resolver<'a> {
       return;
     };
     if let Ok(slot @ ResolvedSlot::Value(_)) = self.resolve_stack(&field) {
-      if !self.agrees_with_final_fields(&document, &slot) {
+      if !self.agrees_with_final_fields(&field) {
         return;
       }
       if self.memo.define(EvaluationKey::Stack(document.id), &field, slot) {
@@ -681,29 +681,67 @@ impl<'a> Resolver<'a> {
     }
   }
 
-  /// Returns `true` when `slot` shows the final value of every field inside `document` that has one.
+  /// Returns `true` when every field that gave `source` its value showed its final value, if it has
+  /// one.
   ///
-  /// A field can get its final value after a restricted evaluation of the object around it. The object
-  /// then finds its own value later, from the final values of its fields.
-  fn agrees_with_final_fields(&mut self, document: &Stack<'a>, slot: &ResolvedSlot) -> bool {
-    let [Layer::Written { value: ConfigValue::Object(written), scope }] = document.layers.as_slice() else {
-      return true;
-    };
-    let ResolvedSlot::Value(ConfigValue::Object(object)) = slot else {
-      return true;
-    };
-    written.entries().iter().all(|(key, value)| {
-      let Ok(field) = self.written_field(document, key, value, *scope) else {
-        return true;
-      };
-      let shown = object.get(key).cloned().map_or(ResolvedSlot::Omitted, ResolvedSlot::Value);
-      match (self.final_slot(&field), &shown) {
-        | (None, _) => self.agrees_with_final_fields(&field, &shown),
-        | (Some(ResolvedSlot::Omitted), ResolvedSlot::Omitted) => true,
-        | (Some(ResolvedSlot::Value(own)), ResolvedSlot::Value(shown)) => own == *shown,
-        | _ => false,
+  /// A field can get its final value after a restricted evaluation of an object around it, and
+  /// aliases of that object show the earlier value as well. They then find their own value later,
+  /// from the final values of the fields. The elements of a list keep the value that their one
+  /// evaluation found.
+  fn agrees_with_final_fields(&mut self, source: &Stack<'a>) -> bool {
+    let mut seen = Vec::new();
+    let mut open = vec![Rc::clone(source)];
+    while let Some(stack) = open.pop() {
+      if let [Layer::Copied(inner)] = stack.layers.as_slice() {
+        open.push(Rc::clone(inner));
+        continue;
       }
-    })
+      if seen.contains(&stack.id) {
+        continue;
+      }
+      seen.push(stack.id);
+      if let Some(last) = self.final_slot(&stack) {
+        if self.memo.completed_slot(stack.id).is_some_and(|shown| shown != last) {
+          return false;
+        }
+        continue;
+      }
+      for index in 0..stack.layers.len() {
+        self.sources_of_layer(&stack, index, &mut open);
+      }
+    }
+    true
+  }
+
+  /// Adds the fields and the substitution targets that the layer at `index` takes its value from.
+  fn sources_of_layer(&mut self, stack: &Stack<'a>, index: usize, sources: &mut Vec<Stack<'a>>) {
+    let (value, scope) = match &stack.layers[index] {
+      | Layer::Written { value, scope } => (*value, *scope),
+      | Layer::Copied(inner) => return sources.push(Rc::clone(inner)),
+      | Layer::Resolved { .. } => return,
+    };
+    let (parts, field_scope) = match value {
+      | ConfigValue::Unresolved(Unresolved::Concatenation(parts, _)) => {
+        (parts.iter().map(ConcatPart::value).collect(), self.scopes.below(stack, index, scope, true))
+      },
+      | _ => (vec![value], scope),
+    };
+    for part in parts {
+      match part {
+        | ConfigValue::Object(object) => {
+          for (key, value) in object.entries() {
+            sources.extend(self.written_field(stack, key, value, field_scope));
+          }
+        },
+        | ConfigValue::Unresolved(Unresolved::Substitution { path, .. }) => {
+          let scope = self.scopes.below(stack, index, scope, false);
+          if let Ok((Selection::Field(target), _)) = self.locate(path, scope) {
+            sources.push(target);
+          }
+        },
+        | _ => {},
+      }
+    }
   }
 
   /// Returns `true` when mere substitutions lead from `field` to a field that shows only its earlier

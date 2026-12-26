@@ -5,7 +5,7 @@
 use crate::value::ConfigValue;
 
 /// Final result for one field.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum ResolvedSlot {
   Value(ConfigValue),
   Omitted,

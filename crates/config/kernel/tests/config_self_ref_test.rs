@@ -118,6 +118,27 @@ fn completed_fields_keep_their_value_inside_a_restricted_ancestor() {
   ]);
 }
 
+// `a` is only an alias of `b`. The value that `a` shows while `b.x` is evaluated is not its final
+// value.
+#[test]
+fn aliases_of_an_object_show_the_final_values_of_its_fields() {
+  assert_outcomes(&[
+    ("a=${b}\nb.x=1\nb.x=${c}\nc=1\nc=${a}", r#"{"a":{"x":{"x":1}},"b":{"x":{"x":1}},"c":{"x":{"x":1}}}"#),
+    (
+      "a=${d}\nd=${b}\nb.x=1\nb.x=${c}\nc=1\nc=${a}",
+      r#"{"a":{"x":{"x":1}},"b":{"x":{"x":1}},"c":{"x":{"x":1}},"d":{"x":{"x":1}}}"#,
+    ),
+    (
+      "a={z=0}\na=${b}\nb.x=1\nb.x=${c}\nc=1\nc=${a}",
+      r#"{"a":{"x":{"z":0},"z":0},"b":{"x":{"z":0}},"c":{"x":{"z":0},"z":0}}"#,
+    ),
+    (
+      "a=${b} {z=0}\nb.x=1\nb.x=${c}\nc=1\nc=${a}",
+      r#"{"a":{"x":{"x":1,"z":0},"z":0},"b":{"x":{"x":1,"z":0}},"c":{"x":{"x":1,"z":0},"z":0}}"#,
+    ),
+  ]);
+}
+
 // Each link needs several evaluations, but it is one substitution of the 64 that the default options allow.
 #[test]
 fn container_chains_within_the_substitution_depth_resolve() {
