@@ -2392,6 +2392,7 @@ pub enum fraktor_actor_typed_domain::receptionist::ReceptionistAction	data-value
 pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-router
 pub enum fraktor_config_domain::concat::ConcatDecision	config-concat-domain
 pub enum fraktor_config_domain::concat::ConcatKind	config-concat-domain
+pub enum fraktor_config_domain::include::UrlVerdict	config-include-domain
 pub enum fraktor_config_domain::literal::BoolWord	config-literal-domain
 pub enum fraktor_config_domain::literal::EscapeDecoding	config-literal-domain
 pub enum fraktor_config_domain::literal::FieldSeparator	config-literal-domain
@@ -5065,6 +5066,7 @@ pub fn fraktor_config_domain::concat::ConcatDecision::decide(left: ConcatKind, r
 pub fn fraktor_config_domain::concat::ConcatDecision::keeps_whitespace(self) -> bool	config-concat-domain
 pub fn fraktor_config_domain::concat::IndexKey::parse(key: &[u8]) -> Option<Self>	config-concat-domain
 pub fn fraktor_config_domain::concat::IndexKey::value(self) -> u64	config-concat-domain
+pub fn fraktor_config_domain::include::UrlRule::judge(input: &[u8]) -> UrlVerdict	config-include-domain
 pub fn fraktor_config_domain::literal::BoolWord::as_bool(self) -> Option<bool>	config-literal-domain
 pub fn fraktor_config_domain::literal::BoolWord::parse(input: &[u8]) -> Self	config-literal-domain
 pub fn fraktor_config_domain::literal::EscapeDecoding::combine_surrogate_pair(high: u16, low: u16) -> Option<u32>	config-literal-domain
@@ -8755,6 +8757,9 @@ pub fraktor_config_domain::concat::ConcatKind::IndexedObject	config-concat-domai
 pub fraktor_config_domain::concat::ConcatKind::List	config-concat-domain
 pub fraktor_config_domain::concat::ConcatKind::Object	config-concat-domain
 pub fraktor_config_domain::concat::ConcatKind::Simple	config-concat-domain
+pub fraktor_config_domain::include::UrlVerdict::Accepted	config-include-domain
+pub fraktor_config_domain::include::UrlVerdict::AcceptedIfIpv6 { start: usize, end: usize }	config-include-domain
+pub fraktor_config_domain::include::UrlVerdict::Refused	config-include-domain
 pub fraktor_config_domain::literal::BoolWord::False	config-literal-domain
 pub fraktor_config_domain::literal::BoolWord::None	config-literal-domain
 pub fraktor_config_domain::literal::BoolWord::True	config-literal-domain
@@ -10390,6 +10395,7 @@ pub mod fraktor_actor_typed_domain::eventstream	namespace
 pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
 pub mod fraktor_config_domain::concat	namespace
+pub mod fraktor_config_domain::include	namespace
 pub mod fraktor_config_domain::literal	namespace
 pub mod fraktor_config_domain::merge	namespace
 pub mod fraktor_config_domain::resolve	namespace
@@ -11090,6 +11096,7 @@ pub struct fraktor_actor_typed_domain::receptionist::ReceptionistTransition	data
 pub struct fraktor_actor_typed_domain::receptionist::Registry<K, A, S, U>	data-value
 pub struct fraktor_actor_typed_domain::routing::RoundRobinCursor	typed-pool-router
 pub struct fraktor_config_domain::concat::IndexKey	config-concat-domain
+pub struct fraktor_config_domain::include::UrlRule	config-include-domain
 pub struct fraktor_config_domain::literal::UnquotedRule	config-literal-domain
 pub struct fraktor_config_domain::resolve::ExpansionBudget	config-resolve-domain
 pub struct fraktor_config_domain::resolve::VisitStack	config-resolve-domain

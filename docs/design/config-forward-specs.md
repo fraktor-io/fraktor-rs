@@ -226,7 +226,7 @@ Proofs live in `tools/lean/<src_dir>/<Name>/Proofs.lean`. No `sorry`, `admit`, o
 | `ConfigMerge` | `decide_total`, `object_object_merges`, `non_object_hides_fallback`, `unresolved_winner_delays`, `absent_takes_fallback`, `fallback_assoc_on_kinds`, `resolved_non_object_idempotent`, `list_never_merges` |
 | `ConfigResolve` | `push_rejects_iff_member`, `push_depth_le_capacity`, `pop_push_id`, `optional_missing_not_error`, `required_missing_not_value`, `window_excludes_current`, `window_strictly_below`, `expansion_bytes_le_max`, `expansion_steps_le_max`, `expansion_exhaust_sticky` |
 | `ConfigEnv` | `mangle_requires_prefix`, `mangle_triple_to_underscore`, `mangle_double_to_dash`, `mangle_single_to_dot`, `mangle_len_le_input`, `mangle_deterministic`, `probe_stops_at_first_gap`, `probe_count_eq_gap_index` |
-| `ConfigInclude` | `accepted_never_above_root`, `parent_escape_rejected_default`, `absolute_rejected_default`, `opt_in_accepts_valid`, `include_depth_le_max`, `include_bytes_le_max`, `include_enter_leave_id` |
+| `ConfigInclude` | `accepted_never_above_root`, `parent_escape_rejected_default`, `absolute_rejected_default`, `opt_in_accepts_valid`, `include_depth_le_max`, `include_bytes_le_max`, `include_enter_leave_id`, `url_judge_meets_spec`, `port_taken_iff` |
 
 `tools/xtask` targets in the tooling sub-issues follow the same rule.
 

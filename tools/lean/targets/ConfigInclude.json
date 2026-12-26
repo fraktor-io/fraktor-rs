@@ -1,0 +1,26 @@
+{
+  "rust_paths": [
+    "crates/config/domain/src/include/authority_rule.rs",
+    "crates/config/domain/src/include/byte_scan.rs",
+    "crates/config/domain/src/include/url_rule.rs",
+    "crates/config/domain/src/include/url_verdict.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/ConfigInclude.lean",
+    "tools/lean/product/ConfigInclude/*"
+  ],
+  "axioms_file": "product/ConfigInclude/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/config/domain",
+    "start_from": "crate::include::url_rule::UrlRule::judge",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "ConfigInclude.llbc",
+    "aeneas_flags": ["-loops-to-rec", "-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/product/ConfigInclude/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/product/ConfigInclude/Funs.lean"}
+    ]
+  }
+}

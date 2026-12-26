@@ -85,10 +85,11 @@ crates/config/domain/src/
   merge/       merge_decision.rs, value_kind.rs
   resolve/     visit_stack.rs, resolve_verdict.rs, stack_window.rs, expansion_budget.rs
   env/         force_key_mangling.rs, mangle_error.rs, list_index_probe.rs
-  include/     include_budget.rs, include_path_policy.rs, path_verdict.rs, include_error.rs
+  include/     include_budget.rs, include_path_policy.rs, path_verdict.rs, include_error.rs,
+               url_rule.rs, authority_rule.rs, byte_scan.rs, url_verdict.rs
 ```
 
-The largest directory holds 7 leaves (`literal/`), and no prefix repeats more than 3 times (`include_`).
+The largest directory holds 8 leaves (`include/`), and no prefix repeats more than 3 times (`include_`).
 
 ### 3.3 Value objects and proof targets
 
@@ -116,6 +117,7 @@ The largest directory holds 7 leaves (`literal/`), and no prefix repeats more th
 | `ListIndexProbe` | Drives the `${NAME[]}` probe of `NAME_0`, `NAME_1`, ... and stops at the first missing index (`HOCON.md` "List values from environment variables") | `ConfigEnv` | The probe stops at the first gap. The collected count equals the gap index. |
 | `IncludePathPolicy`, `PathVerdict` | Lexical policy for `include file(...)` targets: rejects absolute paths and paths whose `..` segments climb above the base root, unless the caller opts in | `ConfigInclude` | An accepted path never normalizes above the root. Absolute paths are rejected by default. With the opt-in, every syntactically valid path is accepted. |
 | `IncludeBudget` | Bounds include depth and total included bytes | `ConfigInclude` | Depth and bytes never exceed their maxima. Entering then leaving restores depth. |
+| `UrlRule`, `UrlVerdict` | Decides whether the text of `include url(...)` is a URL to `java.net.URL`: known protocol, archive of `jar:`, well-formed host brackets and port. The bytes of a bracketed address go back to the caller, which parses them with `core::net::Ipv6Addr` | `ConfigInclude` | Total for every byte string. The verdict equals a specification on lists. |
 
 ## 4. `fraktor-config-port`
 
