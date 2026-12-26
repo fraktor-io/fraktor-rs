@@ -7,6 +7,7 @@
 
 mod actions;
 mod alternatives;
+mod extent;
 mod measure;
 mod model;
 mod report;

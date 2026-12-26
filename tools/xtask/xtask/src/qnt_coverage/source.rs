@@ -3,7 +3,10 @@
 
 use std::collections::BTreeMap;
 
-use super::alternatives::{action_body, Part};
+use super::{
+  alternatives::{action_body, Part},
+  extent::action_extent,
+};
 use crate::qnt_imports::{extract_direct_imports, lex_quint, parse_import_export, Token};
 
 /// A Quint type as far as it says where sum-type values sit inside a state.
@@ -150,14 +153,15 @@ impl SpecSource {
   fn action_decl(&mut self, cursor: &mut Cursor<'_>) -> Option<()> {
     let name = cursor.ident()?;
     let body = &cursor.tokens[cursor.at..];
-    let end = body.iter().position(starts_declaration).unwrap_or(body.len());
+    let next = body.iter().position(starts_declaration).unwrap_or(body.len());
+    let end = action_extent(&body[..next]);
     self.modules.last_mut()?.actions.insert(name, action_body(&body[..end]));
     cursor.at += end;
     Some(())
   }
 }
 
-/// `val` and `def` are left out, because they also occur inside the body of an action.
+/// `val` and `def` are left to [`action_extent`], because the body of an action may have its own.
 fn starts_declaration(token: &Token) -> bool {
   let keywords = ["action", "run", "var", "type", "temporal", "const", "assume", "module", "import", "export"];
   keywords.iter().any(|keyword| is_ident(token, keyword))

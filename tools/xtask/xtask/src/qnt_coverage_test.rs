@@ -589,6 +589,33 @@ module right { action fire = true action step = any { fire } }
   assert_eq!((spec.actions_declared, spec.actions_fired), (3, 2));
 }
 
+/// The shape of `source_stage_attributes_contract.qnt`: `val` and `def` of the module follow the
+/// step. The body of an action may bind names itself, in its block or without one.
+#[test]
+fn a_definition_of_the_module_ends_the_action_before_it() {
+  let step = |text: &str| offered(&["hold", "push", "pull"], text);
+  let expected = ["hold", "pull", "push"];
+  for definition in [
+    "val invariant = any { all { n == 1, n > 0 }, all { n == 2 } }",
+    "pure val limits = any { true, false }",
+    "def allows(limit: int): bool = any { n < limit, n == 0 }",
+    "pure def allows(limit: int): bool = any { limit > 1, limit == 0 }",
+  ] {
+    for body in [
+      "any { hold, push, pull }",
+      "{ val limit = n + 1 any { hold, push, pull } }",
+      "val limit = n + 1 any { hold, push, pull }",
+      "nondet limit = Set(1, 2).oneOf() pure val more = -limit { any { hold, push, pull } }",
+      "pure def more(limit: int): int = if (limit > 1) limit else 1 val m = more(n) any { hold, push, pull }",
+      "val limit = match n { | 1 => 2 | _ => 3 } any { hold, push, pull }",
+      "val limit = val m = n m + 1 any { hold, push, pull }",
+      "if (n == 1) any { hold, push } else any { pull, push }",
+    ] {
+      assert_eq!(step(&format!("{body} {definition}")), expected, "{body} {definition}");
+    }
+  }
+}
+
 /// The block of `jump` clears its name and sets none, so Quint 0.35.0 records an empty string.
 #[test]
 fn a_block_without_a_named_action_offers_nothing() {
