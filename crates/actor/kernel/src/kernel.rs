@@ -20,6 +20,7 @@ pub mod actor;
 pub mod bytes;
 pub mod collections;
 
+mod done;
 mod draw_count;
 mod execution_host;
 #[cfg(not(target_has_atomic = "64"))]
@@ -40,3 +41,5 @@ pub mod serialization;
 pub mod sync;
 pub mod text;
 pub mod timing;
+
+pub use done::Done;
