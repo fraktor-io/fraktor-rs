@@ -15,5 +15,10 @@ pub trait Rule {
     true
   }
 
+  /// Whether findings are warnings, which every run prints but which do not fail it.
+  fn warn_only(&self) -> bool {
+    false
+  }
+
   fn check(&self, file: &SourceFile, cx: &CheckContext<'_>, sink: &mut Sink);
 }

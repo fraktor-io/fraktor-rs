@@ -72,6 +72,7 @@ JSON の出力は次の形である。
 | `package-cohesion` | なし（#920） | ディレクトリの直下に 21 個以上の末端モジュールを置くことと、同じディレクトリで同じファイル名の接頭辞（いずれかの `_` より前の部分。`coordinated_shutdown_x` は `coordinated` と `coordinated_shutdown` の両方に数える）を持つ末端モジュールを 6 個以上置くこと。`foo_*` が 1 つでもあれば、頭の `foo.rs` も（末端モジュールでも、`foo/` を持つモジュールのルートでも）`foo_` の組に数える。上限を超えたまま残す行は `tools/syn-check/cohesion.lock` に固定する。試験と、クレートのルート（パッケージの `src/lib.rs`・`src/main.rs`・`build.rs`）と、同名のディレクトリを持つモジュールのルートと `mod.rs` は数えない | 変わらない | 下の「package-cohesion と cohesion.lock」 |
 | `no-compat-shim` | なし（#1078） | `#[deprecated]`、移した型と同じ名前で生成引数の無い `pub type A = <path>::A;`、glob の `pub use`。全ファイルが対象 | 変わらない | [notes/no-compat-shim.md](notes/no-compat-shim.md) |
 | `hand-over-order` | なし（#105） | 待っている実行をロック無しで受け渡す両側（`waiting_run.rs` の全体、`status.rs` の `is_closed_seq_cst` と `become_closed`、`settle_attention.rs` の `raise_end` と `is_end_raised`）と、終わりを頼む側と仕事を終えた側が読み合う数（`reservation_tracker.rs` の `release` と `live`）で、`SeqCst` より弱い順序を使うこと。対象のファイルか関数が無くなったことも違反にする | 変わらない | [notes/hand-over-order.md](notes/hand-over-order.md) |
+| `exception-type-name` | なし（#3038） | `crates/*/src/**` で `Exception` で終わる名前の `struct`・`enum`・`type` を定義すること。`<Stem>Error` に改名する。`#[cfg(test)]` のアイテムと試験のファイルは対象外。警告だけを出し、終了コードは変えない。残りの件数と 1 件ごとの行を毎回 stderr に出し、`GITHUB_ACTIONS=true` なら `::warning` も出す | 変わらない | [notes/exception-type-name.md](notes/exception-type-name.md) |
 
 `lock-callback` は #1287 から既定で有効で、違反は既定の `syn checker` の段で落ちる。経緯は [notes/lock-callback.md](notes/lock-callback.md) にある。
 
