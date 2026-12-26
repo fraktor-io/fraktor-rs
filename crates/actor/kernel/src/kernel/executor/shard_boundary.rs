@@ -42,7 +42,9 @@ pub trait ShardBoundary: Send + Sync {
   /// No system starts without a clock. A system on a boundary that returns
   /// `None` when the system is created needs a
   /// [`ClockSetup`](crate::kernel::actor::setup::ClockSetup) or a
-  /// [`SchedulerSetup`](crate::kernel::actor::setup::SchedulerSetup).
+  /// [`SchedulerSetup`](crate::kernel::actor::setup::SchedulerSetup). A boundary
+  /// that has returned `Some` must keep returning `Some` for as long as a system
+  /// uses it.
   ///
   /// When this returns `Some`, the value is a platform monotonic clock: it
   /// increases monotonically and advances with real time, never going back

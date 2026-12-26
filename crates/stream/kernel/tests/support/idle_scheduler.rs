@@ -9,6 +9,7 @@
 // at the repository root.
 //
 // This file has been modified from the Apache Pekko original.
+
 //! A scheduler that lets a system start although no other clock is there.
 
 use core::time::Duration;

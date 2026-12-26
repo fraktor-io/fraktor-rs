@@ -4,12 +4,10 @@
 //! on a host this binary defines (#950). It prints the name of the system it
 //! started as `start.system`, which check.py reads.
 
-use std::sync::LazyLock;
-use std::time::Instant;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
