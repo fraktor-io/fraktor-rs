@@ -2823,17 +2823,17 @@ def resolved_reference.ResolvedReference.is_cacheable
     Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 40:2-42:3
     Visibility: public -/
 def restart_window.RestartWindow.new
-  (max_restarts : Std.U32) (timeout_nanos : Std.U64) (now_nanos : Std.U64) :
+  (max_restarts : Std.I32) (timeout_nanos : Std.U64) (now_nanos : Std.U64) :
   Result restart_window.RestartWindow
   := do
   let i ← lift (core.num.U64.saturating_add now_nanos timeout_nanos)
-  ok { max_restarts, timeout_nanos, count := 0#u32, deadline_nanos := i }
+  ok { max_restarts, timeout_nanos, count := 0#i32, deadline_nanos := i }
 
 /-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::max_restarts]:
     Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 46:2-48:3
     Visibility: public -/
 def restart_window.RestartWindow.impl.max_restarts
-  (self : restart_window.RestartWindow) : Result Std.U32 := do
+  (self : restart_window.RestartWindow) : Result Std.I32 := do
   ok self.max_restarts
 
 /-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::timeout_nanos]:
@@ -2847,7 +2847,7 @@ def restart_window.RestartWindow.impl.timeout_nanos
     Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 58:2-60:3
     Visibility: public -/
 def restart_window.RestartWindow.impl.count
-  (self : restart_window.RestartWindow) : Result Std.U32 := do
+  (self : restart_window.RestartWindow) : Result Std.I32 := do
   ok self.count
 
 /-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::deadline_nanos]:
@@ -2868,12 +2868,12 @@ def restart_window.RestartWindow.record_restart
     if now_nanos < self.deadline_nanos
     then
       do
-      let i ← lift (core.num.U32.saturating_add self.count 1#u32)
+      let i ← lift (core.num.I32.wrapping_add self.count 1#i32)
       ok (i, self.deadline_nanos)
     else
       do
       let i ← lift (core.num.U64.saturating_add now_nanos self.timeout_nanos)
-      ok (1#u32, i)
+      ok (1#i32, i)
   ok ({ self with count, deadline_nanos }, count <= self.max_restarts)
 
 /-- [fraktor_remote_kernel_domain::settings::setting_bound::{fraktor_remote_kernel_domain::settings::setting_bound::SettingBound}::admits]:

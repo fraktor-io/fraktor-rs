@@ -27773,9 +27773,6 @@ nodes:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/restart_counter_spec.rs
     tests_not_counted:
-    - test: domain_window_saturates_count_at_u32_max
-      kind: auxiliary
-      reason: 'Domain value object saturation boundary test for RestartWindow (#550).'
     - test: fake_ports_are_deterministic_and_do_not_requeue_saturated_fixed_delay
       kind: auxiliary
       reason: 'Deterministic fake clock, timer saturation, and transport tests for fraktor-remote-testkit (#550).'

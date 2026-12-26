@@ -1,7 +1,0 @@
-category: 環境の違い（整数オーバーフロー時の飽和 vs 折り返し）
-topic: '`RestartCounter` の再起動回数カウンタが上限値に達した後の加算'
-pekko_source: '`remote/src/main/scala/org/apache/pekko/remote/artery/RestartCounter.scala:53,58`（`Int` の `s.count + 1` が `Int.MaxValue + 1` で負値へ折り返し、`newState.count <= maxRestarts` が再び `true` になる）'
-current_behavior: 'fraktor の `RestartWindow`（`crates/remote/kernel-domain/src/restart_window.rs`）は再起動回数を `u32` で保持し、`now_nanos < deadline_nanos` のときに `self.count.saturating_add(1)` で飽和加算する。そのため `u32::MAX` 到達後も負値へ折り返さず、`max_restarts < u32::MAX` の間は `allowed == false` のまま拒否を保つ（`RemoteDomain.Proofs.restart_window_saturating_overflow_stays_denied` で証明済み）。原典の `RestartCounterSpec` 全 3 ケースはいずれもオーバーフロー領域を観測しない。'
-issue: '#550'
-resolution_plan: 直さない（環境の違い）
-status: —

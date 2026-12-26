@@ -5,7 +5,6 @@ module remote_restart_counter {
   // Initial state: `State(0, now + restartTimeout)` (:35). On `restart()` (:48-61): if `now < deadline`
   // (`deadline.hasTimeLeft()`, :52), increment `count` and keep `deadline` (:53); else reset to
   // `State(1, now + restartTimeout)` (:55). Returns `newState.count <= maxRestarts` (:58).
-  // Counter overflow difference (#550): Pekko's `Int` wraps; Rust's `u32` saturates at `u32::MAX`.
   var maxRestarts: int
   var timeout: int
   var now: int

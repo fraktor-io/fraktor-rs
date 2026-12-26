@@ -103,7 +103,7 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.restart_window_within_deadline_increments
 #print axioms RemoteDomain.Proofs.restart_window_expired_resets_to_one
 #print axioms RemoteDomain.Proofs.restart_window_allowed_matches_limit
-#print axioms RemoteDomain.Proofs.restart_window_saturating_overflow_stays_denied
+#print axioms RemoteDomain.Proofs.restart_window_wraps_and_allows_after_int_max
 #print axioms RemoteDomain.Proofs.quarantined_notice_publishes_iff_exact_target
 #print axioms RemoteDomain.Proofs.quarantined_notice_ignores_mismatch
 #print axioms RemoteDomain.Proofs.quarantined_notice_should_publish_spec

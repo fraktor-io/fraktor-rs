@@ -408,9 +408,9 @@ inductive resolved_reference.ResolvedReference where
     Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 29:0-34:1
     Visibility: public -/
 structure restart_window.RestartWindow where
-  max_restarts : Std.U32
+  max_restarts : Std.I32
   timeout_nanos : Std.U64
-  count : Std.U32
+  count : Std.I32
   deadline_nanos : Std.U64
 
 /-- [fraktor_remote_kernel_domain::settings::setting_bound::SettingBound]

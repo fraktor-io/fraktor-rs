@@ -3137,7 +3137,7 @@
       "tools/lean/product/RemoteDomain/Proofs.lean#restart_window_within_deadline_increments",
       "tools/lean/product/RemoteDomain/Proofs.lean#restart_window_expired_resets_to_one",
       "tools/lean/product/RemoteDomain/Proofs.lean#restart_window_allowed_matches_limit",
-      "tools/lean/product/RemoteDomain/Proofs.lean#restart_window_saturating_overflow_stays_denied"
+      "tools/lean/product/RemoteDomain/Proofs.lean#restart_window_wraps_and_allows_after_int_max"
     ],
     "mbt": [
       "remote-restart-counter"
@@ -3149,7 +3149,7 @@
       "crates/remote/kernel/specs/interface/remote_restart_counter_contract.qnt#allowedMatchesLimit",
       "crates/remote/kernel/specs/interface/remote_restart_counter_contract.qnt#deadlineCoversWindow"
     ],
-    "scope": "RestartCounter \u306e\u30b9\u30e9\u30a4\u30c7\u30a3\u30f3\u30b0\u30a6\u30a3\u30f3\u30c9\u30a6\u5224\u5b9a\uff08\u671f\u9650\u5185\u52a0\u7b97\u30fb\u671f\u9650\u5207\u308c1\u30ea\u30bb\u30c3\u30c8\u30fb\u4e0a\u9650\u6bd4\u8f03\u30fbu32\u98fd\u548c\uff09\u3092\u30c9\u30e1\u30a4\u30f3\u5024\u30aa\u30d6\u30b8\u30a7\u30af\u30c8\u3001Quint\u3001MBT\u3001Lean 4 \u3067\u691c\u8a3c\u3059\u308b\u3002"
+    "scope": "RestartCounter \u306e\u30b9\u30e9\u30a4\u30c7\u30a3\u30f3\u30b0\u30a6\u30a3\u30f3\u30c9\u30a6\u5224\u5b9a\uff08\u671f\u9650\u5185\u52a0\u7b97\u30fb\u671f\u9650\u5207\u308c1\u30ea\u30bb\u30c3\u30c8\u30fb\u4e0a\u9650\u6bd4\u8f03\u30fbi32 wrap\uff09\u3092\u30c9\u30e1\u30a4\u30f3\u5024\u30aa\u30d6\u30b8\u30a7\u30af\u30c8\u3001Quint\u3001MBT\u3001Lean 4 \u3067\u691c\u8a3c\u3059\u308b\u3002"
   },
   "remote-rolling-event-log": {
     "pbt": [
