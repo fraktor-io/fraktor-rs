@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/interface/persistence_file_store_refused_contract.qnt` on a [`FileJournal`] whose tasks
+//! Replays `specs/impl/persistence_file_store_refused_impl.qnt` on a [`FileJournal`] whose tasks
 //! go to the real dispatchers of an [`ActorSystem`], with executors that can refuse them (#3011).
 
 use std::{
@@ -52,7 +52,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::mbt_support_test::{run_mbt, Walks};
 
-const SPEC: &str = "specs/interface/persistence_file_store_refused_contract.qnt";
+const SPEC: &str = "specs/impl/persistence_file_store_refused_impl.qnt";
 const SYSTEM: &str = "RefusedFileIo";
 
 static NEXT_DIR: AtomicU64 = AtomicU64::new(1);

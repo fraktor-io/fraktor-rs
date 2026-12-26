@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// spec-kind: interface
+// spec-kind: impl
 //
 // Licensed to the Apache Software Foundation (ASF) under one or more
 // license agreements; and to You under the Apache License, version 2.0:
@@ -15,8 +15,9 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// Public-API contract of a `FileJournal` whose dispatchers refuse its file work, grounded in Apache
-// Pekko v2.0.0:
+// How a `FileJournal` hands its file work to its dispatchers, and what becomes of the work that they
+// refuse. Its writes go through a line of their own (`SerializedFileWork`), its replays go to the replay
+// dispatcher one by one. Apache Pekko v2.0.0:
 // - `actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:103-118`
 //   (a dispatcher whose executor rejects a task twice logs that and throws; `Future.apply` of the Scala
 //   library turns the throw into a failed `Future`)
@@ -27,12 +28,14 @@
 // - `persistence/src/main/scala/org/apache/pekko/persistence/journal/leveldb/LeveldbRecovery.scala:36-45`
 //   (journal replays run on the replay dispatcher)
 //
-// No counterpart in Pekko: the write half of this spec, which is every rule about waiting and refused
-// writes. Pekko writes inside the journal actor (`LeveldbStore.scala:86-90`), so no dispatcher can refuse
-// a write there. fraktor runs the writes of `FileJournal` in a line of their own on the plugin dispatcher.
-// That is a temporary difference (#3062, `docs/pekko-differences/3062-file-journal-writes-outside-actor.yaml`),
-// not a change that this spec wants to keep. Until it is gone, the spec states what a caller sees when the
-// dispatcher refuses the line. The replay half follows Pekko, and nothing in it differs on purpose.
+// No counterpart in Pekko: the line of writes, which is every rule about waiting and refused writes. Pekko
+// writes inside the journal actor (`LeveldbStore.scala:86-90`), so no dispatcher can refuse a write there.
+// The line is a temporary difference (#3062,
+// `docs/pekko-differences/3062-file-journal-writes-outside-actor.yaml`) and goes with it. The replay half
+// follows Pekko, and nothing in it differs on purpose.
+//
+// The line is no part of the contract that this model keeps
+// (`../boundary/persistence_file_store_refused_boundary.qnt`): every call gets its answer.
 //
 // A write waits only while the thread of the plugin dispatcher is busy. The first of the waiting writes
 // already has its place on that thread, and each write after it goes to the dispatcher once the one before
@@ -40,6 +43,8 @@
 // every new call at once. No call is left without an answer, and the journal works again as soon as the
 // dispatcher takes tasks again.
 module persistence_file_store_refused {
+  import persistence_file_store_refused_rules as contract from "../boundary/persistence_file_store_refused_boundary"
+
   // The dispatchers refuse every new task.
   var refusing: bool
   // The thread of the plugin dispatcher is busy with something else.
@@ -52,6 +57,8 @@ module persistence_file_store_refused {
   var pendingReplays: int
   var replaysDone: int
   var replaysFailed: int
+  // What the callers have seen of their answers.
+  var seen: contract::Contract
 
   val MAX_CALLS = 6
 
@@ -64,6 +71,7 @@ module persistence_file_store_refused {
     pendingReplays' = 0,
     replaysDone' = 0,
     replaysFailed' = 0,
+    seen' = contract::fresh,
   }
 
   action keepWrites = all {
@@ -84,6 +92,7 @@ module persistence_file_store_refused {
     threadBusy' = threadBusy,
     keepWrites,
     keepReplays,
+    seen' = seen,
   }
 
   action refuseTasks = switchTo(true)
@@ -95,46 +104,57 @@ module persistence_file_store_refused {
     refusing' = refusing,
     keepWrites,
     keepReplays,
+    seen' = seen,
   }
 
-  // `losesTasks`: a refused task leaves its call, and the later ones, without an answer.
+  // `losesTasks`: a refused task leaves its call, and the later ones, without an answer. Such a broken
+  // version does not tell the contract: `quint run` would stop at the broken contract, before the replay
+  // can refuse the step. The two invariants at the end name it here.
   action writeWith(losesTasks: bool): bool = {
     val behindOthers = pendingWrites > 0
     val refused = not(behindOthers) and refusing
     val waits = behindOthers or (threadBusy and not(refused)) or (refused and losesTasks)
+    val open = if (waits) pendingWrites + 1 else pendingWrites
     all {
       pendingWrites + writesDone + writesFailed < MAX_CALLS,
       refusing' = refusing,
       threadBusy' = threadBusy,
-      pendingWrites' = if (waits) pendingWrites + 1 else pendingWrites,
+      pendingWrites' = open,
       writesDone' = if (waits or refused) writesDone else writesDone + 1,
       writesFailed' = if (refused and not(waits)) writesFailed + 1 else writesFailed,
       keepReplays,
+      seen' = if (losesTasks) seen else contract::rests(seen, open, threadBusy),
     }
   }
 
   action freeThreadWith(losesTasks: bool): bool = {
     val first = if (pendingWrites > 0) 1 else 0
     val others = pendingWrites - first
+    val open = if (refusing and losesTasks) others else 0
     all {
       threadBusy,
       threadBusy' = false,
       refusing' = refusing,
-      pendingWrites' = if (refusing and losesTasks) others else 0,
+      pendingWrites' = open,
       writesDone' = writesDone + first + (if (refusing) 0 else others),
       writesFailed' = if (refusing and not(losesTasks)) writesFailed + others else writesFailed,
       keepReplays,
+      seen' = if (losesTasks) seen else contract::rests(seen, open, false),
     }
   }
 
-  action replayWith(losesTasks: bool): bool = all {
-    pendingReplays + replaysDone + replaysFailed < MAX_CALLS,
-    refusing' = refusing,
-    threadBusy' = threadBusy,
-    pendingReplays' = if (refusing and losesTasks) pendingReplays + 1 else pendingReplays,
-    replaysDone' = if (refusing) replaysDone else replaysDone + 1,
-    replaysFailed' = if (refusing and not(losesTasks)) replaysFailed + 1 else replaysFailed,
-    keepWrites,
+  action replayWith(losesTasks: bool): bool = {
+    val open = if (refusing and losesTasks) pendingReplays + 1 else pendingReplays
+    all {
+      pendingReplays + replaysDone + replaysFailed < MAX_CALLS,
+      refusing' = refusing,
+      threadBusy' = threadBusy,
+      pendingReplays' = open,
+      replaysDone' = if (refusing) replaysDone else replaysDone + 1,
+      replaysFailed' = if (refusing and not(losesTasks)) replaysFailed + 1 else replaysFailed,
+      keepWrites,
+      seen' = if (losesTasks) seen else contract::rests(seen, open, false),
+    }
   }
 
   action writeEvents = writeWith(false)
@@ -174,9 +194,10 @@ module persistence_file_store_refused {
     replayEventsLost,
   }
 
+  invariant contractKept = contract::contractHolds(seen)
   val writesWaitOnlyForABusyThread = pendingWrites > 0 implies threadBusy
   val replaysAlwaysAnswer = pendingReplays == 0
-  val invariant = writesWaitOnlyForABusyThread and replaysAlwaysAnswer
+  val invariant = all { contractKept, writesWaitOnlyForABusyThread, replaysAlwaysAnswer }
 
   run aRefusedCallFailsAndTheNextOneRunsTest =
     init
