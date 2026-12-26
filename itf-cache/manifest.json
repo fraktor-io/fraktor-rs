@@ -32650,30 +32650,17 @@
       "qnt_closure_hash": "dc272c03ee926ab5f0e524cf460c83e0d7a30ee02a7a8494e8f1bd1490ac6186",
       "itf_json_hash": "bf15e875839cd286803fef49dd0969757d7f9cac9f73ddf558426639ca9dae6b"
     },
-    "typed_delivery_chunked_contract/init": {
-      "spec": "crates/actor/typed/specs/interface/typed_delivery_chunked_contract.qnt",
-      "trace": "itf-cache/traces/typed_delivery_chunked_contract/init.itf.json",
-      "kind": "run",
-      "main": "typed_delivery_chunked_contract",
-      "step": "step",
-      "seed": "0x433",
-      "max_samples": 12,
-      "max_steps": 24,
-      "mbt": true,
-      "qnt_closure_hash": "d1137349828ca4210884b1ff318a583a2de7586de1163482d2abfc602a19b37d",
-      "itf_json_hash": "97e779f780d361fb611ccd8dfe55a1046f9be5aa062724c50c4c6969c6a7ac83"
-    },
     "typed_delivery_chunked_contract/mutant/chunks_past_the_limit": {
       "spec": "crates/actor/typed/specs/interface/typed_delivery_chunked_contract.qnt",
       "trace": "itf-cache/traces/typed_delivery_chunked_contract/mutant/chunks_past_the_limit.itf.json",
       "kind": "run",
       "main": "typed_delivery_chunked_contract",
-      "step": "step",
+      "step": "walk",
       "seed": "0x433",
       "max_samples": 12,
       "max_steps": 24,
       "mbt": true,
-      "qnt_closure_hash": "d1137349828ca4210884b1ff318a583a2de7586de1163482d2abfc602a19b37d",
+      "qnt_closure_hash": "3362bf2ee4f8e19944941b9cccf838a3fafd203d23da040351b4e7471ca0cf45",
       "itf_json_hash": "4dc9fd40f7bd646d2d722d52d6a066ed3ae61cce82cfdf7b8d7a3a6d75617b1c"
     },
     "typed_delivery_chunked_contract/mutant/earlier_chunks_kept": {
@@ -32686,7 +32673,7 @@
       "max_samples": 12,
       "max_steps": 24,
       "mbt": true,
-      "qnt_closure_hash": "d1137349828ca4210884b1ff318a583a2de7586de1163482d2abfc602a19b37d",
+      "qnt_closure_hash": "3362bf2ee4f8e19944941b9cccf838a3fafd203d23da040351b4e7471ca0cf45",
       "itf_json_hash": "d145dce16eed983927d577803443bbc0775ece500ac1fcccc498d86f0ee8a47b"
     },
     "typed_delivery_chunked_contract/mutant/mark_of_the_last_chunk": {
@@ -32694,12 +32681,12 @@
       "trace": "itf-cache/traces/typed_delivery_chunked_contract/mutant/mark_of_the_last_chunk.itf.json",
       "kind": "run",
       "main": "typed_delivery_chunked_contract",
-      "step": "step",
+      "step": "walk",
       "seed": "0x433",
       "max_samples": 12,
       "max_steps": 24,
       "mbt": true,
-      "qnt_closure_hash": "d1137349828ca4210884b1ff318a583a2de7586de1163482d2abfc602a19b37d",
+      "qnt_closure_hash": "3362bf2ee4f8e19944941b9cccf838a3fafd203d23da040351b4e7471ca0cf45",
       "itf_json_hash": "48c4802185380b04952192ef064c2949f51fd61ae3dbf69cf48382c994c48336"
     },
     "typed_delivery_chunked_contract/mutant/no_request_while_collecting": {
@@ -32707,12 +32694,12 @@
       "trace": "itf-cache/traces/typed_delivery_chunked_contract/mutant/no_request_while_collecting.itf.json",
       "kind": "run",
       "main": "typed_delivery_chunked_contract",
-      "step": "step",
+      "step": "walk",
       "seed": "0x433",
       "max_samples": 12,
       "max_steps": 24,
       "mbt": true,
-      "qnt_closure_hash": "d1137349828ca4210884b1ff318a583a2de7586de1163482d2abfc602a19b37d",
+      "qnt_closure_hash": "3362bf2ee4f8e19944941b9cccf838a3fafd203d23da040351b4e7471ca0cf45",
       "itf_json_hash": "3daa873698ea09f18f4ba30c42f46d87fc6ac6e4920d7805055e8140ca1ed3b2"
     },
     "typed_delivery_chunked_contract/restartStep": {
@@ -32725,8 +32712,21 @@
       "max_samples": 12,
       "max_steps": 24,
       "mbt": true,
-      "qnt_closure_hash": "d1137349828ca4210884b1ff318a583a2de7586de1163482d2abfc602a19b37d",
+      "qnt_closure_hash": "3362bf2ee4f8e19944941b9cccf838a3fafd203d23da040351b4e7471ca0cf45",
       "itf_json_hash": "f72153b490396a5814b4d7b08a9ccb81e530320fca69c32663ccb23984e22f0f"
+    },
+    "typed_delivery_chunked_contract/walk": {
+      "spec": "crates/actor/typed/specs/interface/typed_delivery_chunked_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_chunked_contract/walk.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_chunked_contract",
+      "step": "walk",
+      "seed": "0x433",
+      "max_samples": 12,
+      "max_steps": 24,
+      "mbt": true,
+      "qnt_closure_hash": "3362bf2ee4f8e19944941b9cccf838a3fafd203d23da040351b4e7471ca0cf45",
+      "itf_json_hash": "97e779f780d361fb611ccd8dfe55a1046f9be5aa062724c50c4c6969c6a7ac83"
     },
     "typed_delivery_graceful_stop_contract/init": {
       "spec": "crates/actor/typed/specs/interface/typed_delivery_graceful_stop_contract.qnt",
