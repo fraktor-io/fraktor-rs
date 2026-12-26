@@ -149,6 +149,7 @@ GATE_INPUTS = {
         "scripts/check_workflows*.py",
         "scripts/ci_quint_parts.py",
         "scripts/merge_*.py",
+        "scripts/guardian_delivery_traces.py",
         "scripts/quint_fixture_checks*.py",
         "scripts/quint_run_fixtures.py",
         "scripts/quint_fixtures/*",
