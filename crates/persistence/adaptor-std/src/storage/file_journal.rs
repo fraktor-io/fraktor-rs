@@ -161,16 +161,26 @@ impl FileJournal {
   /// `root` cannot be opened or locked—and the opened handle is shared with the plugin actor
   /// across starts and restarts without releasing the root lock or reopening.
   ///
-  /// The actor and the writes run on [`PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID`], the
-  /// replays on [`PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID`], as the file journal of Pekko
-  /// has it (`reference.conf:299-301`). The setup of the system must define both, for example through
+  /// The actor and the writes run on [`PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID`], or on the
+  /// dispatcher that [`PluginSettings::with_dispatcher`] names, and the replays on
+  /// [`PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID`], as the file journal of Pekko has it
+  /// (`reference.conf:299-301`). The setup of the system must define them, for example through
   /// [`PersistenceDispatchers::define_in`].
   #[must_use]
   pub fn plugin_settings(root: impl Into<PathBuf>) -> PluginSettings {
+    Self::plugin_settings_with(root, PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID)
+  }
+
+  /// Builds the settings that [`plugin_settings`](Self::plugin_settings) does, with the replays on the
+  /// dispatcher called `replay_dispatcher`, as the `replay-dispatcher` of a plugin's configuration names it
+  /// (`LeveldbRecovery.scala:33-34`).
+  #[must_use]
+  pub fn plugin_settings_with(root: impl Into<PathBuf>, replay_dispatcher: &str) -> PluginSettings {
     let root = root.into();
-    PluginSettings::new_with_system(move |system, _, _| {
-      let plugin_dispatcher = dispatcher_of(system, PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID)?;
-      let replay_dispatcher = dispatcher_of(system, PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID)?;
+    let replay_dispatcher = replay_dispatcher.to_owned();
+    PluginSettings::new_with_system(move |system, settings, _| {
+      let plugin_dispatcher = dispatcher_of(system, settings.dispatcher())?;
+      let replay_dispatcher = dispatcher_of(system, &replay_dispatcher)?;
       let journal = Self::open(&root, plugin_dispatcher, replay_dispatcher)
         .map_err(|err| ExtensionError::new("IoError", err.to_string()))?;
       Ok(AsyncWriteJournal::props(move || journal.share()))

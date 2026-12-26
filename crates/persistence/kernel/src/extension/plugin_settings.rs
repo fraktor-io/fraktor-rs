@@ -94,6 +94,12 @@ impl PluginSettings {
     self
   }
 
+  /// Returns the id of the dispatcher that the plugin runs on.
+  #[must_use]
+  pub fn dispatcher(&self) -> &str {
+    &self.dispatcher
+  }
+
   /// Uses `event_adapters` for the events of a journal.
   #[must_use]
   pub fn with_event_adapters(mut self, event_adapters: EventAdapterSettings) -> Self {
