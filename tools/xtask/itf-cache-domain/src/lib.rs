@@ -473,9 +473,65 @@ pub fn is_safe_rel_path(path: &str) -> bool {
 /// Does not match in-spec mutant actions or runs declared inside the unmutated `.qnt` file
 /// (e.g. `<spec>/stepMutant*`, `<spec>/mutant*Step`, `<spec>/*MutantTest`).
 pub fn is_mutant_entry_id(entry_id: &str) -> bool {
-  entry_id
-    .split('/')
-    .any(|segment| segment == "mutant" || segment == "invariant_mutant" || segment.contains("_rejects_each_mutant_"))
+  is_mutant_entry_bytes(entry_id.as_bytes())
+}
+
+const SEPARATOR: u8 = b'/';
+const MUTANT_SEGMENT: &[u8] = b"mutant";
+const INVARIANT_MUTANT_SEGMENT: &[u8] = b"invariant_mutant";
+const REJECTS_EACH_MUTANT: &[u8] = b"_rejects_each_mutant_";
+
+/// [`is_mutant_entry_id`] on the UTF-8 bytes of the entry ID. This is the form that Aeneas extracts
+/// and `tools/lean/tooling/ItfCache/MutantEntry.lean` proves.
+///
+/// `_rejects_each_mutant_` holds no `/`, so it lies within one segment wherever it occurs.
+pub fn is_mutant_entry_bytes(entry_id: &[u8]) -> bool {
+  let mut segment_start = true;
+  let mut at = 0;
+  while at < entry_id.len() {
+    if marks_mutant_at(entry_id, at, segment_start) {
+      return true;
+    }
+    segment_start = entry_id[at] == SEPARATOR;
+    at += 1;
+  }
+  false
+}
+
+/// Whether a mark of a mutant entry begins at offset `at`. The two segment names count only where a
+/// segment starts.
+fn marks_mutant_at(entry_id: &[u8], at: usize, segment_start: bool) -> bool {
+  if matches_at(entry_id, at, REJECTS_EACH_MUTANT) {
+    return true;
+  }
+  if !segment_start {
+    return false;
+  }
+  is_segment_at(entry_id, at, MUTANT_SEGMENT) || is_segment_at(entry_id, at, INVARIANT_MUTANT_SEGMENT)
+}
+
+/// Whether `word` occurs in `bytes` at offset `at`.
+fn matches_at(bytes: &[u8], at: usize, word: &[u8]) -> bool {
+  if at > bytes.len() || bytes.len() - at < word.len() {
+    return false;
+  }
+  let mut i = 0;
+  while i < word.len() {
+    if bytes[at + i] != word[i] {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+/// Whether the segment that starts at offset `at` is exactly `word`.
+fn is_segment_at(bytes: &[u8], at: usize, word: &[u8]) -> bool {
+  if !matches_at(bytes, at, word) {
+    return false;
+  }
+  let end = at + word.len();
+  end == bytes.len() || bytes[end] == SEPARATOR
 }
 
 /// Evaluates whether `xtask itf-cache generate` may regenerate an entry, must skip it, or must
@@ -746,6 +802,46 @@ mod tests {
     assert!(!is_mutant_entry_id("calling_thread_sender_panic_contract/stepMutantExternalPanicClosesSystem"));
     assert!(!is_mutant_entry_id("panicking_watcher_termination_contract/mutantCatcherLeavesActorInTable"));
     assert!(!is_mutant_entry_id("quint_pr_checks/ignoreInvalidPathMutantTest"));
+  }
+
+  /// The rule as the documentation of `is_mutant_entry_id` states it, on the segments of the
+  /// `&str`.
+  fn has_mutant_segment(entry_id: &str) -> bool {
+    entry_id
+      .split('/')
+      .any(|segment| segment == "mutant" || segment == "invariant_mutant" || segment.contains("_rejects_each_mutant_"))
+  }
+
+  #[test]
+  fn mutant_entry_scan_agrees_with_the_segments_of_the_str() {
+    let words = ["mutant", "invariant_mutant", "_rejects_each_mutant_"];
+    let around = ["", "/", "//", "x", "x/", "/x", "_", "é", "é/", "/é", "mutant", "mutant/", "/mutant"];
+    let mut marked = 0;
+    let mut unmarked = 0;
+    for word in words {
+      let pieces = [word, &word[1..], &word[..word.len() - 1], ""];
+      for piece in pieces {
+        for before in around {
+          for after in around {
+            let mut buffer = [0_u8; 64];
+            let mut len = 0;
+            for part in [before, piece, after] {
+              buffer[len..len + part.len()].copy_from_slice(part.as_bytes());
+              len += part.len();
+            }
+            let entry_id = core::str::from_utf8(&buffer[..len]).expect("parts are UTF-8");
+            let expected = has_mutant_segment(entry_id);
+            assert_eq!(is_mutant_entry_id(entry_id), expected, "{entry_id:?}");
+            if expected {
+              marked += 1;
+            } else {
+              unmarked += 1;
+            }
+          }
+        }
+      }
+    }
+    assert!(marked > 100 && unmarked > 100, "both answers occur: {marked} marked, {unmarked} unmarked");
   }
 
   #[test]

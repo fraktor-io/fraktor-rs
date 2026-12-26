@@ -256,8 +256,142 @@ def manifest_gate_verdict
           CoverageVerdict.UncoveredAndOrphaned)
   else ok ManifestVerdict.InvalidSchemaVersion
 
+/-- [itf_cache_domain::SEPARATOR]
+    Source: 'itf-cache-domain/src/lib.rs', lines 479:0-479:27 -/
+@[global_simps, irreducible] def SEPARATOR : Std.U8 := 47#u8
+
+/-- [itf_cache_domain::MUTANT_SEGMENT]
+    Source: 'itf-cache-domain/src/lib.rs', lines 480:0-480:40 -/
+@[global_simps, irreducible]
+def MUTANT_SEGMENT : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 6#usize [ 109#u8, 117#u8, 116#u8, 97#u8, 110#u8, 116#u8 ])
+
+/-- [itf_cache_domain::INVARIANT_MUTANT_SEGMENT]
+    Source: 'itf-cache-domain/src/lib.rs', lines 481:0-481:60 -/
+@[global_simps, irreducible]
+def INVARIANT_MUTANT_SEGMENT : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 16#usize [
+      105#u8, 110#u8, 118#u8, 97#u8, 114#u8, 105#u8, 97#u8, 110#u8, 116#u8,
+      95#u8, 109#u8, 117#u8, 116#u8, 97#u8, 110#u8, 116#u8
+      ])
+
+/-- [itf_cache_domain::REJECTS_EACH_MUTANT]
+    Source: 'itf-cache-domain/src/lib.rs', lines 482:0-482:60 -/
+@[global_simps, irreducible]
+def REJECTS_EACH_MUTANT : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 21#usize [
+      95#u8, 114#u8, 101#u8, 106#u8, 101#u8, 99#u8, 116#u8, 115#u8, 95#u8,
+      101#u8, 97#u8, 99#u8, 104#u8, 95#u8, 109#u8, 117#u8, 116#u8, 97#u8,
+      110#u8, 116#u8, 95#u8
+      ])
+
+/-- [itf_cache_domain::matches_at]: loop 0:
+    Source: 'itf-cache-domain/src/lib.rs', lines 519:2-526:1 -/
+@[rust_loop]
+def matches_at_loop
+  (bytes : Slice Std.U8) («at» : Std.Usize) (word : Slice Std.U8)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  let i1 := Slice.len word
+  if i < i1
+  then
+    let i2 ← «at» + i
+    let i3 ← Slice.index_usize bytes i2
+    let i4 ← Slice.index_usize word i
+    if i3 != i4
+    then ok false
+    else let i5 ← i + 1#usize
+         matches_at_loop bytes «at» word i5
+  else ok true
+partial_fixpoint
+
+/-- [itf_cache_domain::matches_at]:
+    Source: 'itf-cache-domain/src/lib.rs', lines 514:0-526:1 -/
+def matches_at
+  (bytes : Slice Std.U8) («at» : Std.Usize) (word : Slice Std.U8) :
+  Result Bool
+  := do
+  let i := Slice.len bytes
+  if «at» > i
+  then ok false
+  else
+    let i1 := Slice.len bytes
+    let i2 ← i1 - «at»
+    let i3 := Slice.len word
+    if i2 < i3
+    then ok false
+    else matches_at_loop bytes «at» word 0#usize
+
+/-- [itf_cache_domain::is_segment_at]:
+    Source: 'itf-cache-domain/src/lib.rs', lines 529:0-535:1 -/
+def is_segment_at
+  (bytes : Slice Std.U8) («at» : Std.Usize) (word : Slice Std.U8) :
+  Result Bool
+  := do
+  let b ← matches_at bytes «at» word
+  if b
+  then
+    let i := Slice.len word
+    let «end» ← «at» + i
+    let i1 := Slice.len bytes
+    if «end» = i1
+    then ok true
+    else let i2 ← Slice.index_usize bytes «end»
+         ok (i2 = SEPARATOR)
+  else ok false
+
+/-- [itf_cache_domain::marks_mutant_at]:
+    Source: 'itf-cache-domain/src/lib.rs', lines 503:0-511:1 -/
+def marks_mutant_at
+  (entry_id : Slice Std.U8) («at» : Std.Usize) (segment_start : Bool) :
+  Result Bool
+  := do
+  let b ← matches_at entry_id «at» REJECTS_EACH_MUTANT
+  if b
+  then ok true
+  else
+    if segment_start
+    then
+      let b1 ← is_segment_at entry_id «at» MUTANT_SEGMENT
+      if b1
+      then ok true
+      else is_segment_at entry_id «at» INVARIANT_MUTANT_SEGMENT
+    else ok false
+
+/-- [itf_cache_domain::is_mutant_entry_bytes]: loop 0:
+    Source: 'itf-cache-domain/src/lib.rs', lines 491:2-499:1
+    Visibility: public -/
+@[rust_loop]
+def is_mutant_entry_bytes_loop
+  (entry_id : Slice Std.U8) (segment_start : Bool) («at» : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len entry_id
+  if «at» < i
+  then
+    let b ← marks_mutant_at entry_id «at» segment_start
+    if b
+    then ok true
+    else
+      let i1 ← Slice.index_usize entry_id «at»
+      let at1 ← «at» + 1#usize
+      is_mutant_entry_bytes_loop entry_id (i1 = SEPARATOR) at1
+  else ok false
+partial_fixpoint
+
+/-- [itf_cache_domain::is_mutant_entry_bytes]:
+    Source: 'itf-cache-domain/src/lib.rs', lines 488:0-499:1
+    Visibility: public -/
+@[reducible]
+def is_mutant_entry_bytes (entry_id : Slice Std.U8) : Result Bool := do
+  is_mutant_entry_bytes_loop entry_id true 0#usize
+
 /-- [itf_cache_domain::mutant_generate_verdict]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 484:0-507:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 540:0-563:1
     Visibility: public -/
 def mutant_generate_verdict
   (facts : MutantGenerateFacts) : Result MutantGenerateVerdict := do
@@ -305,7 +439,7 @@ def mutant_generate_verdict
       else ok MutantGenerateVerdict.GenerateBaseline
 
 /-- [itf_cache_domain::mutant_divergence_verdict]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 511:0-517:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 567:0-573:1
     Visibility: public -/
 def mutant_divergence_verdict
   (facts : MutantDivergenceFacts) : Result MutantDivergenceVerdict := do

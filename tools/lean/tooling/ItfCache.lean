@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import ItfCache.Funs
+import ItfCache.MutantEntry
 
 /-!
 Full-domain Lean 4 proofs for `tools/xtask/itf-cache-domain` (#2879, #2887).
