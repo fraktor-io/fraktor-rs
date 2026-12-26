@@ -16,10 +16,14 @@
 
 //! What the serializers ask of a failure type without knowing it.
 
+use alloc::vec::Vec;
 use core::error::Error;
 
 use fraktor_actor_kernel::kernel::{
-  actor::{supervision::ActorError, Status},
+  actor::{
+    supervision::{ActorError, StackTraceElement},
+    Status,
+  },
   dispatch::{Failure, RestartCause},
   message::Message,
   pattern::StatusReply,
@@ -40,6 +44,9 @@ pub(super) trait ThrowableClass: Send + Sync {
 
   fn view<'a>(&self, message: &'a Message) -> Option<&'a (dyn Error + 'static)>;
 
+  /// Returns the frames of a failure, none for a type that keeps none.
+  fn stack_trace<'a>(&self, message: &'a Message) -> &'a [StackTraceElement];
+
   fn of_error(&self, error: &(dyn Error + 'static)) -> Option<Message>;
 
   fn of_restart(&self, cause: &RestartCause) -> Option<Message>;
@@ -56,9 +63,9 @@ pub(super) trait ThrowableClass: Send + Sync {
 
   fn takes_cause(&self) -> bool;
 
-  /// Calls the constructor that takes the text alone, if there is one.
-  fn rebuild(&self, text: &str) -> Option<Message>;
+  /// Calls the constructor that takes the text alone, if there is one, and sets the frames.
+  fn rebuild(&self, text: &str, stack_trace: Vec<StackTraceElement>) -> Option<Message>;
 
-  /// Calls the constructor that takes the text and the cause, if there is one.
-  fn rebuild_with_cause(&self, text: &str, cause: ActorError) -> Option<Message>;
+  /// Calls the constructor that takes the text and the cause, if there is one, and sets the frames.
+  fn rebuild_with_cause(&self, text: &str, cause: ActorError, stack_trace: Vec<StackTraceElement>) -> Option<Message>;
 }

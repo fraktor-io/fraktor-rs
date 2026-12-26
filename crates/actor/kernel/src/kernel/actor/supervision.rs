@@ -35,8 +35,10 @@ mod hook_outcome;
 mod into_callback_result;
 mod restart_limit;
 mod restart_window;
+mod stack_trace_element;
 mod supervision_context;
 mod supervisor_strategy;
+mod throwable;
 
 pub use actor_error::ActorError;
 pub use actor_kind::ActorKind;
@@ -54,5 +56,7 @@ pub(crate) use hook_outcome::{run_actor_hook, HookOutcome};
 pub use into_callback_result::IntoCallbackResult;
 pub use restart_limit::RestartLimit;
 pub use restart_window::RestartWindow;
+pub use stack_trace_element::StackTraceElement;
 pub use supervision_context::SupervisionContext;
 pub use supervisor_strategy::SupervisorStrategy;
+pub use throwable::Throwable;

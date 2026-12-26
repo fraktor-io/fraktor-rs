@@ -20,7 +20,10 @@
 use std::{error::Error, io, mem::replace, sync::Arc};
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::ActorSystem, supervision::ActorError},
+  actor::{
+    actor_system::ActorSystem,
+    supervision::{ActorError, StackTraceElement, Throwable},
+  },
   message::Message,
   routing::TimeoutException,
   serialization::{Serialization, SerializationErrorKind, SerializationExtension, Serializers},
@@ -91,8 +94,9 @@ fn class_in_spec(name: &str) -> Value {
   })
 }
 
-fn throwable_frame(class: &Value, cause: &Value, defect: &str) -> Value {
-  json!({ "tag": "ThrowableFrame", "value": { "class": class, "cause": cause, "defect": tagged(defect) } })
+fn throwable_frame(class: &Value, cause: &Value, defect: &str, trace: &str) -> Value {
+  let frame = json!({ "class": class, "cause": cause, "defect": tagged(defect), "trace": tagged(trace) });
+  json!({ "tag": "ThrowableFrame", "value": frame })
 }
 
 /// `ContainerFormats.Payload`, whose serializer is this one unless it is left out.
@@ -122,13 +126,13 @@ fn cause_payload(cause: &Variant, has_serializer: bool) -> Option<Vec<u8>> {
     | "NoCause" | "CausedByNoFailure" => Some(payload(&[], "K", has_serializer)),
     | "CausedByUnreadable" => Some(payload(&[], "INVALID", has_serializer)),
     | "CausedBy" if cause.class_name() == REPLACEMENT => Some(payload(&replacement_bytes(), "TNSEX", has_serializer)),
-    | "CausedBy" => Some(payload(&failure_bytes(cause.class_name(), None, "Intact"), "F", has_serializer)),
+    | "CausedBy" => Some(payload(&failure_bytes(cause.class_name(), None, "Intact", "PeerTrace"), "F", has_serializer)),
     | other => panic!("the spec has no cause `{other}`"),
   }
 }
 
-/// `ContainerFormats.Throwable` as a peer writes it, with one element of a stack trace.
-fn failure_bytes(class: &str, cause: Option<&[u8]>, defect: &str) -> Vec<u8> {
+/// The one element of the stack trace that a peer writes.
+fn element_bytes(defect: &str) -> Vec<u8> {
   let mut element = ProtoWriter::new();
   for write in [ProtoWriter::bytes::<1>, ProtoWriter::bytes::<2>, ProtoWriter::bytes::<3>] {
     write(&mut element, b"peer");
@@ -136,6 +140,20 @@ fn failure_bytes(class: &str, cause: Option<&[u8]>, defect: &str) -> Vec<u8> {
   if defect != "WithoutLineNumber" {
     element.varint::<4>(7);
   }
+  element.finish()
+}
+
+/// What the spec calls the frames of a failure that has been read.
+fn trace_of(error: &impl Throwable) -> &'static str {
+  if error.stack_trace().is_empty() {
+    return "NoTrace";
+  }
+  assert_eq!(error.stack_trace(), [StackTraceElement::new("peer", "peer", Some("peer".to_owned()), 7)]);
+  "PeerTrace"
+}
+
+/// `ContainerFormats.Throwable` as a peer writes it.
+fn failure_bytes(class: &str, cause: Option<&[u8]>, defect: &str, trace: &str) -> Vec<u8> {
   let mut writer = ProtoWriter::new();
   if defect != "WithoutClassName" {
     writer.bytes::<1>(class.as_bytes());
@@ -144,7 +162,9 @@ fn failure_bytes(class: &str, cause: Option<&[u8]>, defect: &str) -> Vec<u8> {
   if let Some(cause) = cause {
     writer.bytes::<3>(cause);
   }
-  writer.bytes::<4>(&element.finish());
+  if trace == "PeerTrace" {
+    writer.bytes::<4>(&element_bytes(defect));
+  }
   writer.finish()
 }
 
@@ -155,7 +175,7 @@ fn cause_of(class: &str) -> ActorError {
     | BoundError::NAME => BoundError::new(text).into(),
     | TIMEOUT => TimeoutException::new(text).into(),
     | REPLACEMENT => ThrowableNotSerializableException::new(text, STRANGER).into(),
-    | UnboundError::NAME => UnboundError(text).into(),
+    | UnboundError::NAME => UnboundError::new(text).into(),
     // The registry does not have the errors of the standard library.
     | STRANGER => io::Error::other(text).into(),
     | other => panic!("no error stands for `{other}`"),
@@ -177,10 +197,10 @@ fn class_of(error: &(dyn Error + 'static)) -> Value {
   })
 }
 
-fn rebuilt(error: &(dyn Error + 'static)) -> Value {
+fn rebuilt(error: &(impl Throwable + 'static)) -> Value {
   let cause =
     error.source().map_or_else(|| tagged("NoCause"), |cause| json!({ "tag": "CausedBy", "value": class_of(cause) }));
-  json!({ "tag": "Rebuilt", "value": { "class": class_of(error), "cause": cause } })
+  json!({ "tag": "Rebuilt", "value": { "class": class_of(error), "cause": cause, "trace": tagged(trace_of(error)) } })
 }
 
 /// What the spec calls a message that has been read.
@@ -219,7 +239,14 @@ fn written_wire(manifest: &str, bytes: &[u8]) -> Value {
     | Some("F") => json!({ "tag": "CausedBy", "value": class_in_spec(&text_of(&enclosed, 1).expect("a class name")) }),
     | Some(other) => panic!("no cause of the spec has the manifest `{other}`"),
   };
-  throwable_frame(&class_in_spec(&text_of(&frame, 1).expect("a class name")), &cause, "Intact")
+  let trace = match frame.bytes(4).expect("well-formed bytes") {
+    | None => "NoTrace",
+    | Some(element) => {
+      assert_eq!(element, element_bytes("Intact"));
+      "PeerTrace"
+    },
+  };
+  throwable_frame(&class_in_spec(&text_of(&frame, 1).expect("a class name")), &cause, "Intact", trace)
 }
 
 fn text_of(message: &ControlPayload<'_>, field: u32) -> Option<String> {
@@ -235,6 +262,8 @@ struct Harness {
   wire: Value,
   read: Value,
   outcome: Value,
+  /// The message that was read last.
+  message: Option<Message>,
   calls: usize,
 }
 
@@ -243,11 +272,12 @@ impl Harness {
     let system = start_system_with(failure_setup());
     let serialization = system.extension(&SerializationExtension).expect("the serialization extension");
     let (wire, read, outcome) = (tagged("Empty"), tagged("Empty"), tagged("Idle"));
-    Self { system, serialization, frame: None, wire, read, outcome, calls: 0 }
+    Self { system, serialization, frame: None, wire, read, outcome, message: None, calls: 0 }
   }
 
   fn restart(&mut self) {
     self.frame = None;
+    self.message = None;
     (self.wire, self.read, self.outcome) = (tagged("Empty"), tagged("Empty"), tagged("Idle"));
     self.calls = 0;
   }
@@ -273,10 +303,16 @@ impl Harness {
     self.write(&message);
   }
 
-  fn arrive(&mut self, class: &str, cause: &Variant, defect: &str) {
+  fn arrive(&mut self, class: &str, cause: &Variant, defect: &str, trace: &str) {
     let enclosed = cause_payload(cause, defect != "WithoutSerializer");
-    let bytes = failure_bytes(class_name(class), enclosed.as_deref(), defect);
-    self.send(throwable_frame(&tagged(class), &cause.json(), defect), "F".to_owned(), bytes);
+    let bytes = failure_bytes(class_name(class), enclosed.as_deref(), defect, trace);
+    self.send(throwable_frame(&tagged(class), &cause.json(), defect, trace), "F".to_owned(), bytes);
+  }
+
+  /// Writes the failure that was read last.
+  fn resend(&mut self) {
+    let message = self.message.take().expect("the spec has read a failure");
+    self.write(&message);
   }
 
   fn send(&mut self, wire: Value, manifest: String, bytes: Vec<u8>) {
@@ -289,7 +325,11 @@ impl Harness {
   fn read(&mut self) {
     let (manifest, bytes) = self.frame.take().expect("the spec has a frame");
     self.outcome = match self.serialization.deserialize(&bytes, MiscMessageSerializer::DEFAULT_ID, &manifest) {
-      | Ok(message) => outcome_of(&message),
+      | Ok(message) => {
+        let outcome = outcome_of(&message);
+        self.message = Some(message);
+        outcome
+      },
       | Err(error) => {
         assert_eq!(error.kind(), SerializationErrorKind::NotSerializable, "{error:?}");
         tagged("Refused")
@@ -308,7 +348,8 @@ impl Replayed for Harness {
       | "writeDone" => self.write(&Message::new(Done)),
       | "write" => self.write_failure(&tag("ownClass"), &picks.get("ownCause")),
       | "mutantWriteKeepsCause" => self.write_failure("TestException", &picks.get("ownCause")),
-      | "arrive" => self.arrive(&tag("c"), &picks.get("cause"), &tag("defect")),
+      | "arrive" => self.arrive(&tag("c"), &picks.get("cause"), &tag("defect"), &tag("trace")),
+      | "resend" | "mutantResendDropsTrace" => self.resend(),
       | "read" => self.read(),
       | mutant if mutant.starts_with("mutantRead") => self.read(),
       | other => panic!("the driver does not know the action `{other}`"),
@@ -351,7 +392,7 @@ fn remote_throwable_matches_quint_spec() {
     run_test(driver, config("step"))
   };
   let actions = log.assert_followed(outcome);
-  assert_eq!(actions, ["init", "arrive", "read", "write", "writeDone"].map(str::to_owned).into());
+  assert_eq!(actions, ["init", "arrive", "read", "resend", "write", "writeDone"].map(str::to_owned).into());
 }
 
 /// Every walk below breaks one rule. The replay must stop at the action that breaks it, and only on
@@ -366,6 +407,8 @@ fn remote_throwable_rejects_each_mutant() {
     ("mutantStepReadDropsCause", "mutantReadDropsCause", "state.outcome"),
     ("mutantStepReadFailsWithCause", "mutantReadFailsWithCause", "state.outcome"),
     ("mutantStepReadReplacesMalformed", "mutantReadReplacesMalformed", "state.outcome"),
+    ("mutantStepReadDropsTrace", "mutantReadDropsTrace", "state.outcome"),
+    ("mutantStepResendDropsTrace", "mutantResendDropsTrace", "state.wire"),
     ("mutantStepWriteKeepsCause", "mutantWriteKeepsCause", "state.wire"),
   ] {
     let (driver, log) = drive(step, Harness::new());

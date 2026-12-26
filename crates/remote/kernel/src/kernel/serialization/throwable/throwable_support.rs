@@ -21,7 +21,11 @@ use alloc::{format, string::ToString, vec::Vec};
 use core::error::Error;
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::WeakActorSystem, supervision::ActorError, Status},
+  actor::{
+    actor_system::WeakActorSystem,
+    supervision::{ActorError, StackTraceElement},
+    Status,
+  },
   dispatch::{Failure, RestartCause},
   message::Message,
   pattern::StatusReply,
@@ -64,17 +68,36 @@ impl<'a> ThrowableSupport<'a> {
     message: &Message,
   ) -> Option<Result<Vec<u8>, SerializationError>> {
     let class = self.registry.class_of(message)?;
-    class.view(message).map(|error| self.encode_as(class.name(), error))
+    class.view(message).map(|error| self.encode_as(class.name(), error, class.stack_trace(message)))
   }
 
-  fn encode_as(&self, class_name: &str, error: &(dyn Error + 'static)) -> Result<Vec<u8>, SerializationError> {
+  fn encode_as(
+    &self,
+    class_name: &str,
+    error: &(dyn Error + 'static),
+    stack_trace: &[StackTraceElement],
+  ) -> Result<Vec<u8>, SerializationError> {
     let mut writer = ProtoWriter::new();
     writer.bytes::<1>(class_name.as_bytes());
     writer.bytes::<2>(error.to_string().as_bytes());
     if let Some(cause) = error.source() {
       writer.bytes::<3>(&self.enclose(cause, None)?);
     }
+    for element in stack_trace {
+      writer.bytes::<4>(&Self::encode_stack_trace_element(element));
+    }
     Ok(writer.finish())
+  }
+
+  /// Writes one frame, with an empty text for a file that is not known (`ThrowableSupport.scala:58-66`).
+  fn encode_stack_trace_element(element: &StackTraceElement) -> Vec<u8> {
+    let mut writer = ProtoWriter::new();
+    writer.bytes::<1>(element.class_name().as_bytes());
+    writer.bytes::<2>(element.method_name().as_bytes());
+    writer.bytes::<3>(element.file_name().unwrap_or_default().as_bytes());
+    // Protobuf extends the sign of an `int32` to 64 bits.
+    writer.varint::<4>(i64::from(element.line_number()) as u64);
+    writer.finish()
   }
 
   /// Writes the payload of a failure, whose Rust type is named `type_name` if that is known.
@@ -148,9 +171,8 @@ impl<'a> ThrowableSupport<'a> {
     if has_cause {
       PayloadSupport::check(&enclosed)?;
     }
-    for element in fields.repeated_bytes(4)? {
-      Self::check_stack_trace_element(element)?;
-    }
+    let stack_trace: Vec<StackTraceElement> =
+      fields.repeated_bytes(4)?.into_iter().map(Self::decode_stack_trace_element).collect::<Result<_, _>>()?;
 
     let class = self.registry.by_name(&class_name);
     let standing = self.standing(class)?;
@@ -162,10 +184,10 @@ impl<'a> ThrowableSupport<'a> {
       | Some(Ok(_)) => ReceivedCause::Failure,
     };
     let rebuilt = match ThrowableVerdict::of(standing, arrived) {
-      | ThrowableVerdict::Rebuilt => class.and_then(|class| class.rebuild(&text)),
-      | ThrowableVerdict::RebuiltWithCause => {
-        class.zip(cause.and_then(Result::ok)).and_then(|(class, cause)| class.rebuild_with_cause(&text, cause))
-      },
+      | ThrowableVerdict::Rebuilt => class.and_then(|class| class.rebuild(&text, stack_trace)),
+      | ThrowableVerdict::RebuiltWithCause => class
+        .zip(cause.and_then(Result::ok))
+        .and_then(|(class, cause)| class.rebuild_with_cause(&text, cause, stack_trace)),
       | ThrowableVerdict::ReplacedUnderItsName => None,
       | ThrowableVerdict::ReplacedUnderNoName => Some(Self::replacement(&text, Self::NO_NAME)),
     };
@@ -188,13 +210,15 @@ impl<'a> ThrowableSupport<'a> {
     })
   }
 
-  fn check_stack_trace_element(bytes: &[u8]) -> Result<(), SerializationError> {
+  /// Reads one frame, in which an empty text stands for a file that is not known
+  /// (`ThrowableSupport.scala:112-124`).
+  fn decode_stack_trace_element(bytes: &[u8]) -> Result<StackTraceElement, SerializationError> {
     let element = ControlPayload::Message(bytes);
     let fields = WireFields::new("StackTraceElement", &element);
-    for (number, name) in [(1, "className"), (2, "methodName"), (3, "fileName")] {
-      fields.bytes(number, name)?;
-    }
-    fields.int(4, "lineNumber").map(drop)
+    let class_name = fields.text(1, "className")?;
+    let method_name = fields.text(2, "methodName")?;
+    let file_name = Some(fields.text(3, "fileName")?).filter(|name| !name.is_empty());
+    Ok(StackTraceElement::new(class_name, method_name, file_name, fields.int(4, "lineNumber")?))
   }
 
   /// Reads an enclosed failure.

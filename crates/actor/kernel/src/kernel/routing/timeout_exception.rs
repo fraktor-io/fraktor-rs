@@ -14,19 +14,23 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use alloc::string::String;
+use alloc::{string::String, vec::Vec};
 use core::{error::Error, fmt};
+
+use crate::kernel::actor::supervision::{StackTraceElement, Throwable};
 
 /// Failure returned immediately when a scatter-gather router has no routees.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TimeoutException {
   message: String,
+  /// The frames of the sender, when the failure came from another system.
+  stack_trace: Vec<StackTraceElement>,
 }
 
 impl TimeoutException {
   /// Creates the error with `message`.
   pub fn new(message: impl Into<String>) -> Self {
-    Self { message: message.into() }
+    Self { message: message.into(), stack_trace: Vec::new() }
   }
 
   /// Returns the detail of the timeout.
@@ -42,3 +46,13 @@ impl fmt::Display for TimeoutException {
 }
 
 impl Error for TimeoutException {}
+
+impl Throwable for TimeoutException {
+  fn stack_trace(&self) -> &[StackTraceElement] {
+    &self.stack_trace
+  }
+
+  fn set_stack_trace(&mut self, stack_trace: Vec<StackTraceElement>) {
+    self.stack_trace = stack_trace;
+  }
+}

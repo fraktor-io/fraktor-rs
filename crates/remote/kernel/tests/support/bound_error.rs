@@ -21,24 +21,25 @@ use std::{
   fmt::{Display, Formatter, Result as FmtResult},
 };
 
-use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, StackTraceElement, Throwable};
 
 /// A failure with constructors for a text alone and for a text and a cause.
 #[derive(Debug, Clone)]
 pub(crate) struct BoundError {
   text: String,
   cause: Option<ActorError>,
+  stack_trace: Vec<StackTraceElement>,
 }
 
 impl BoundError {
   pub(crate) const NAME: &'static str = "org.apache.pekko.remote.serialization.MiscMessageSerializerSpec$TestException";
 
   pub(crate) fn new(text: String) -> Self {
-    Self { text, cause: None }
+    Self { text, cause: None, stack_trace: Vec::new() }
   }
 
   pub(crate) fn caused(text: String, cause: ActorError) -> Self {
-    Self { text, cause: Some(cause) }
+    Self { text, cause: Some(cause), stack_trace: Vec::new() }
   }
 }
 
@@ -51,5 +52,15 @@ impl Display for BoundError {
 impl Error for BoundError {
   fn source(&self) -> Option<&(dyn Error + 'static)> {
     self.cause.as_ref().and_then(ActorError::as_error).map(|cause| cause as &(dyn Error + 'static))
+  }
+}
+
+impl Throwable for BoundError {
+  fn stack_trace(&self) -> &[StackTraceElement] {
+    &self.stack_trace
+  }
+
+  fn set_stack_trace(&mut self, stack_trace: Vec<StackTraceElement>) {
+    self.stack_trace = stack_trace;
   }
 }

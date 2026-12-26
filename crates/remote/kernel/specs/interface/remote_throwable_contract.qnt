@@ -9,12 +9,24 @@
 // itself, which has neither constructor, one that only the disabled Java serializer takes, and one that
 // the receiver does not have. The texts are left out: a replay checks them.
 //
-// Left out: a cause below the bound on nesting, which is one more cause that cannot be read.
+// Left out: a cause below the bound on nesting, which is one more cause that cannot be read, and the
+// frames of a cause, which are written and read by the same code.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: remote/src/main/scala/org/apache/pekko/remote/serialization/ThrowableSupport.scala:36-124, remote/src/main/scala/org/apache/pekko/remote/serialization/MiscMessageSerializer.scala:67-71, remote/src/main/scala/org/apache/pekko/remote/serialization/WrappedPayloadSupport.scala:60-115, remote/src/main/protobuf/ContainerFormats.proto:59-93
 // spec: remote/src/test/scala/org/apache/pekko/remote/serialization/MiscMessageSerializerSpec.scala:52-107, remote/src/test/scala/org/apache/pekko/remote/serialization/MiscMessageSerializerSpec.scala:121, remote/src/test/scala/org/apache/pekko/remote/serialization/MiscMessageSerializerSpec.scala:187-207
-// Differences: none.
+// Differences: how the class of a failure is found, and a failure that is made here has no stack trace.
+//
+// CAUTION (2026-12-27, #2933): Pekko loads the class that a failure names and calls its constructor by
+// reflection (`ThrowableSupport.scala:65-114`). Rust has no reflection, so a program registers each class
+// with its constructors in `ThrowableTypeRegistry`. A class that is not registered is an unknown one
+// (`Stranger`) and becomes a `ThrowableNotSerializableException`, as a class that Pekko cannot load does.
+//
+// CAUTION (2026-12-27, #2933): Pekko writes the stack trace that the JVM records in every exception
+// (`ThrowableSupport.scala:44-52`). Rust, `no_std` above all, records none, so a failure that is made here is
+// written without frames (`write`). The frames that arrive are kept and are written again (`resend`).
+//
+// Both are recorded in `docs/pekko-differences/2933-remote-failure-types.yaml`.
 module remote_throwable_contract {
   // fraktor-added: bound of the calls in one run of the model.
   pure val MAX_CALLS = 6
@@ -31,8 +43,11 @@ module remote_throwable_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/protobuf/ContainerFormats.proto:69-93
   type Defect = Intact | WithoutClassName | WithoutSerializer | WithoutLineNumber
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/protobuf/ContainerFormats.proto:73-93
+  type Trace = NoTrace | PeerTrace
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/protobuf/ContainerFormats.proto:69-74
-  type Frame = { class: Class, cause: Cause, defect: Defect }
+  type Frame = { class: Class, cause: Cause, defect: Defect, trace: Trace }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/serialization/MiscMessageSerializer.scala:326-332
   type Wire = Empty | DoneFrame | ThrowableFrame(Frame)
@@ -44,7 +59,7 @@ module remote_throwable_contract {
   type Outcome =
     | Idle
     | ReadDone
-    | Rebuilt({ class: Class, cause: Cause })
+    | Rebuilt({ class: Class, cause: Cause, trace: Trace })
     | Replaced(Name)
     | Refused
 
@@ -77,8 +92,15 @@ module remote_throwable_contract {
     }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/serialization/ThrowableSupport.scala:36-56
-  pure def written(c: Class, cause: Cause): Wire =
-    ThrowableFrame({ class: c, cause: enclosed(cause), defect: Intact })
+  pure def written(c: Class, cause: Cause, trace: Trace): Wire =
+    ThrowableFrame({ class: c, cause: enclosed(cause), defect: Intact, trace: trace })
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/serialization/ThrowableSupport.scala:36-56
+  pure def resentFrom(outcome: Outcome): Wire =
+    match outcome {
+      | Rebuilt(failure) => written(failure.class, failure.cause, failure.trace)
+      | _ => Empty
+    }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/serialization/ThrowableSupport.scala:72-110
   pure def replacedBy(c: Class): Outcome =
@@ -94,9 +116,9 @@ module remote_throwable_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/serialization/ThrowableSupport.scala:72-110
   pure def rebuiltFrom(frame: Frame): Outcome =
     if (not(isBound(frame.class))) replacedBy(frame.class)
-    else if (frame.cause == NoCause and takesText(frame.class)) Rebuilt({ class: frame.class, cause: NoCause })
+    else if (frame.cause == NoCause and takesText(frame.class)) Rebuilt({ class: frame.class, cause: NoCause, trace: frame.trace })
     else if (causeIsRead(frame.cause) and takesCause(frame.class))
-      Rebuilt({ class: frame.class, cause: enclosed(frame.cause) })
+      Rebuilt({ class: frame.class, cause: enclosed(frame.cause), trace: frame.trace })
     else replacedBy(frame.class)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/serialization/ThrowableSupport.scala:68-70
@@ -118,6 +140,13 @@ module remote_throwable_contract {
       | _ => false
     }
 
+  // fraktor-added: the frames of the failure on its way.
+  pure def traceOf(wire: Wire): Trace =
+    match wire {
+      | ThrowableFrame(frame) => frame.trace
+      | _ => NoTrace
+    }
+
   // fraktor-added: the bytes that are put on the way.
   pure def sent(s: State, wire: Wire): State = { ...s, wire: wire, outcome: Idle, calls: s.calls + 1 }
 
@@ -132,14 +161,23 @@ module remote_throwable_contract {
     state.calls < MAX_CALLS,
     state.wire == Empty,
     cause == NoCause or takesCause(c),
-    state' = sent(state, written(c, cause)),
+    state' = sent(state, written(c, cause, NoTrace)),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/serialization/ThrowableSupport.scala:44-66
+  action resend: bool = all {
+    state.calls < MAX_CALLS,
+    state.wire == Empty,
+    resentFrom(state.outcome) != Empty,
+    state' = sent(state, resentFrom(state.outcome)),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/protobuf/ContainerFormats.proto:69-93
-  action arrive(c: Class, cause: Cause, defect: Defect): bool = all {
+  action arrive(c: Class, cause: Cause, defect: Defect, trace: Trace): bool = all {
     state.calls < MAX_CALLS,
     state.wire == Empty,
-    state' = sent(state, ThrowableFrame({ class: c, cause: cause, defect: defect })),
+    defect == WithoutLineNumber implies trace == PeerTrace,
+    state' = sent(state, ThrowableFrame({ class: c, cause: cause, defect: defect, trace: trace })),
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/serialization/MiscMessageSerializer.scala:433-439
@@ -156,7 +194,8 @@ module remote_throwable_contract {
     nondet c = CLASSES.oneOf()
     nondet cause = CLASSES.map(k => CausedBy(k)).union(Set(NoCause, CausedByNoFailure, CausedByUnreadable)).oneOf()
     nondet defect = Set(Intact, WithoutClassName, WithoutSerializer, WithoutLineNumber).oneOf()
-    any { writeDone, write(ownClass, ownCause), arrive(c, cause, defect), read }
+    nondet trace = Set(NoTrace, PeerTrace).oneOf()
+    any { writeDone, write(ownClass, ownCause), arrive(c, cause, defect, trace), resend, read }
   }
 
   // fraktor-added: negative control, a reader that fails for a class it does not have.
@@ -170,7 +209,7 @@ module remote_throwable_contract {
   action mutantReadBuildsUnbound: bool = all {
     state.calls < MAX_CALLS,
     carries(state, f => f.defect == Intact and f.class == IllegalStateException and f.cause == NoCause),
-    state' = readAs(state, Rebuilt({ class: IllegalStateException, cause: NoCause })),
+    state' = readAs(state, Rebuilt({ class: IllegalStateException, cause: NoCause, trace: traceOf(state.wire) })),
   }
 
   // fraktor-added: negative control, a replacement that names a class without a serializer.
@@ -184,7 +223,7 @@ module remote_throwable_contract {
   action mutantReadDropsCause: bool = all {
     state.calls < MAX_CALLS,
     carries(state, f => f.defect == Intact and f.class == TimeoutException and f.cause != NoCause),
-    state' = readAs(state, Rebuilt({ class: TimeoutException, cause: NoCause })),
+    state' = readAs(state, Rebuilt({ class: TimeoutException, cause: NoCause, trace: traceOf(state.wire) })),
   }
 
   // fraktor-added: negative control, a reader that fails when the cause does.
@@ -206,7 +245,22 @@ module remote_throwable_contract {
     state.calls < MAX_CALLS,
     state.wire == Empty,
     enclosed(cause) != cause,
-    state' = sent(state, ThrowableFrame({ class: TestException, cause: cause, defect: Intact })),
+    state' = sent(state, ThrowableFrame({ class: TestException, cause: cause, defect: Intact, trace: NoTrace })),
+  }
+
+  // fraktor-added: negative control, a reader that leaves out the frames.
+  action mutantReadDropsTrace: bool = all {
+    state.calls < MAX_CALLS,
+    carries(state, f => f.defect == Intact and f.class == TimeoutException and f.cause == NoCause and f.trace == PeerTrace),
+    state' = readAs(state, Rebuilt({ class: TimeoutException, cause: NoCause, trace: NoTrace })),
+  }
+
+  // fraktor-added: negative control, a writer that leaves out the frames that arrived.
+  action mutantResendDropsTrace: bool = all {
+    state.calls < MAX_CALLS,
+    state.wire == Empty,
+    state.outcome == Rebuilt({ class: TimeoutException, cause: NoCause, trace: PeerTrace }),
+    state' = sent(state, written(TimeoutException, NoCause, NoTrace)),
   }
 
   // fraktor-added: the walks of `mutantReadRefusesStrangers`.
@@ -214,7 +268,8 @@ module remote_throwable_contract {
     nondet c = CLASSES.oneOf()
     nondet cause = Set(NoCause, CausedBy(TestException), CausedByNoFailure, CausedByUnreadable).oneOf()
     nondet defect = Set(Intact, WithoutSerializer, WithoutLineNumber).oneOf()
-    any { arrive(c, cause, defect), read, mutantReadRefusesStrangers }
+    nondet trace = Set(NoTrace, PeerTrace).oneOf()
+    any { arrive(c, cause, defect, trace), read, mutantReadRefusesStrangers }
   }
 
   // fraktor-added: the walks of `mutantReadBuildsUnbound`.
@@ -222,7 +277,8 @@ module remote_throwable_contract {
     nondet c = CLASSES.oneOf()
     nondet cause = Set(NoCause, CausedBy(TestException), CausedByNoFailure, CausedByUnreadable).oneOf()
     nondet defect = Set(Intact, WithoutSerializer, WithoutLineNumber).oneOf()
-    any { arrive(c, cause, defect), read, mutantReadBuildsUnbound }
+    nondet trace = Set(NoTrace, PeerTrace).oneOf()
+    any { arrive(c, cause, defect, trace), read, mutantReadBuildsUnbound }
   }
 
   // fraktor-added: the walks of `mutantReadNamesUnbound`.
@@ -230,7 +286,8 @@ module remote_throwable_contract {
     nondet c = CLASSES.oneOf()
     nondet cause = Set(NoCause, CausedBy(TestException), CausedByNoFailure, CausedByUnreadable).oneOf()
     nondet defect = Set(Intact, WithoutSerializer, WithoutLineNumber).oneOf()
-    any { arrive(c, cause, defect), read, mutantReadNamesUnbound }
+    nondet trace = Set(NoTrace, PeerTrace).oneOf()
+    any { arrive(c, cause, defect, trace), read, mutantReadNamesUnbound }
   }
 
   // fraktor-added: the walks of `mutantReadDropsCause`.
@@ -238,7 +295,8 @@ module remote_throwable_contract {
     nondet c = CLASSES.oneOf()
     nondet cause = Set(NoCause, CausedBy(TestException), CausedByNoFailure, CausedByUnreadable).oneOf()
     nondet defect = Set(Intact, WithoutSerializer, WithoutLineNumber).oneOf()
-    any { arrive(c, cause, defect), read, mutantReadDropsCause }
+    nondet trace = Set(NoTrace, PeerTrace).oneOf()
+    any { arrive(c, cause, defect, trace), read, mutantReadDropsCause }
   }
 
   // fraktor-added: the walks of `mutantReadFailsWithCause`.
@@ -246,7 +304,8 @@ module remote_throwable_contract {
     nondet c = CLASSES.oneOf()
     nondet cause = Set(NoCause, CausedBy(TestException), CausedByNoFailure, CausedByUnreadable).oneOf()
     nondet defect = Set(Intact, WithoutSerializer, WithoutLineNumber).oneOf()
-    any { arrive(c, cause, defect), read, mutantReadFailsWithCause }
+    nondet trace = Set(NoTrace, PeerTrace).oneOf()
+    any { arrive(c, cause, defect, trace), read, mutantReadFailsWithCause }
   }
 
   // fraktor-added: the walks of `mutantReadReplacesMalformed`.
@@ -254,7 +313,22 @@ module remote_throwable_contract {
     nondet c = CLASSES.oneOf()
     nondet cause = Set(NoCause, CausedBy(TestException), CausedByNoFailure, CausedByUnreadable).oneOf()
     nondet defect = Set(Intact, WithoutSerializer, WithoutLineNumber).oneOf()
-    any { arrive(c, cause, defect), read, mutantReadReplacesMalformed }
+    nondet trace = Set(NoTrace, PeerTrace).oneOf()
+    any { arrive(c, cause, defect, trace), read, mutantReadReplacesMalformed }
+  }
+
+  // fraktor-added: the walks of `mutantReadDropsTrace`.
+  action mutantStepReadDropsTrace: bool = {
+    nondet c = Set(TestException, TimeoutException).oneOf()
+    nondet trace = Set(NoTrace, PeerTrace).oneOf()
+    any { arrive(c, NoCause, Intact, trace), read, mutantReadDropsTrace }
+  }
+
+  // fraktor-added: the walks of `mutantResendDropsTrace`.
+  action mutantStepResendDropsTrace: bool = {
+    nondet c = Set(TestException, TimeoutException).oneOf()
+    nondet trace = Set(NoTrace, PeerTrace).oneOf()
+    any { arrive(c, NoCause, Intact, trace), read, mutantResendDropsTrace }
   }
 
   // fraktor-added: the walks of `mutantWriteKeepsCause`.
@@ -285,6 +359,13 @@ module remote_throwable_contract {
       | _ => true
     }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/serialization/ThrowableSupport.scala:112-124
+  val noStackTraceIsLost: bool =
+    match state.outcome {
+      | Rebuilt(failure) => carries({ ...state, wire: state.read }, f => f.trace == failure.trace)
+      | _ => true
+    }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/serialization/ThrowableSupport.scala:80-88
   val replacementsHideUnboundClasses: bool =
     match state.outcome {
@@ -297,6 +378,7 @@ module remote_throwable_contract {
     onlyBoundClassesAreRebuilt,
     onlyMalformedBytesAreRefused,
     noCauseIsLost,
+    noStackTraceIsLost,
     replacementsHideUnboundClasses,
   }
 
@@ -308,53 +390,65 @@ module remote_throwable_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/test/scala/org/apache/pekko/remote/serialization/MiscMessageSerializerSpec.scala:100-104
   run failuresKeepTheirTypeTest = init
     .then(write(TestException, NoCause)).then(read)
-    .expect(state.outcome == Rebuilt({ class: TestException, cause: NoCause }) and invariant)
+    .expect(state.outcome == Rebuilt({ class: TestException, cause: NoCause, trace: NoTrace }) and invariant)
     .then(write(TestException, CausedBy(TestException))).then(read)
-    .expect(state.outcome == Rebuilt({ class: TestException, cause: CausedBy(TestException) }) and invariant)
+    .expect(state.outcome == Rebuilt({ class: TestException, cause: CausedBy(TestException), trace: NoTrace }) and invariant)
     .then(write(TimeoutException, NoCause)).then(read)
-    .expect(state.outcome == Rebuilt({ class: TimeoutException, cause: NoCause }) and invariant)
+    .expect(state.outcome == Rebuilt({ class: TimeoutException, cause: NoCause, trace: NoTrace }) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/test/scala/org/apache/pekko/remote/serialization/MiscMessageSerializerSpec.scala:260-271
   run causeWithoutSerializerIsReplacedTest = init
     .then(write(TestException, CausedBy(IllegalStateException))).then(read)
-    .expect(state.outcome == Rebuilt({ class: TestException, cause: CausedBy(Replacement) }) and invariant)
+    .expect(state.outcome == Rebuilt({ class: TestException, cause: CausedBy(Replacement), trace: NoTrace }) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/serialization/ThrowableSupport.scala:72-110
   run failuresAreReplacedTest = init
-    .then(arrive(Stranger, NoCause, Intact)).then(read)
+    .then(arrive(Stranger, NoCause, Intact, PeerTrace)).then(read)
     .expect(state.outcome == Replaced(NameOf(Stranger)) and invariant)
-    .then(arrive(IllegalStateException, NoCause, Intact)).then(read)
+    .then(arrive(IllegalStateException, NoCause, Intact, PeerTrace)).then(read)
     .expect(state.outcome == Replaced(UnknownName) and invariant)
-    .then(arrive(TimeoutException, CausedBy(TestException), Intact)).then(read)
+    .then(arrive(TimeoutException, CausedBy(TestException), Intact, PeerTrace)).then(read)
     .expect(state.outcome == Replaced(NameOf(TimeoutException)) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/serialization/ThrowableSupport.scala:91-109
   run unreadableCauseIsNoErrorTest = init
-    .then(arrive(TestException, CausedByNoFailure, Intact)).then(read)
+    .then(arrive(TestException, CausedByNoFailure, Intact, PeerTrace)).then(read)
     .expect(state.outcome == Replaced(NameOf(TestException)) and invariant)
-    .then(arrive(TestException, CausedByUnreadable, Intact)).then(read)
+    .then(arrive(TestException, CausedByUnreadable, Intact, PeerTrace)).then(read)
     .expect(state.outcome == Replaced(NameOf(TestException)) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/serialization/ThrowableSupport.scala:68-70
   run malformedBytesAreRefusedTest = init
-    .then(arrive(TestException, NoCause, WithoutClassName)).then(read).expect(state.outcome == Refused and invariant)
-    .then(arrive(Stranger, NoCause, WithoutLineNumber)).then(read).expect(state.outcome == Refused and invariant)
+    .then(arrive(TestException, NoCause, WithoutClassName, NoTrace)).then(read).expect(state.outcome == Refused and invariant)
+    .then(arrive(Stranger, NoCause, WithoutLineNumber, PeerTrace)).then(read).expect(state.outcome == Refused and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/serialization/ThrowableSupport.scala:44-124
+  run receivedStackTraceIsSentAgainTest = init
+    .then(arrive(TestException, CausedBy(TimeoutException), Intact, PeerTrace)).then(read)
+    .expect(state.outcome == Rebuilt({ class: TestException, cause: CausedBy(TimeoutException), trace: PeerTrace }) and invariant)
+    .then(resend)
+    .expect(state.wire == written(TestException, CausedBy(TimeoutException), PeerTrace) and invariant)
+    .then(read)
+    .expect(state.outcome == Rebuilt({ class: TestException, cause: CausedBy(TimeoutException), trace: PeerTrace }) and invariant)
 
   // fraktor-added: the negative control breaks the invariant.
-  run mutantReadRefusesStrangersTest = init.then(arrive(Stranger, NoCause, Intact)).then(mutantReadRefusesStrangers).expect(not(invariant))
+  run mutantReadRefusesStrangersTest = init.then(arrive(Stranger, NoCause, Intact, PeerTrace)).then(mutantReadRefusesStrangers).expect(not(invariant))
 
   // fraktor-added: the negative control breaks the invariant.
-  run mutantReadBuildsUnboundTest = init.then(arrive(IllegalStateException, NoCause, Intact)).then(mutantReadBuildsUnbound).expect(not(invariant))
+  run mutantReadBuildsUnboundTest = init.then(arrive(IllegalStateException, NoCause, Intact, PeerTrace)).then(mutantReadBuildsUnbound).expect(not(invariant))
 
   // fraktor-added: the negative control breaks the invariant.
-  run mutantReadNamesUnboundTest = init.then(arrive(IllegalStateException, NoCause, Intact)).then(mutantReadNamesUnbound).expect(not(invariant))
+  run mutantReadNamesUnboundTest = init.then(arrive(IllegalStateException, NoCause, Intact, PeerTrace)).then(mutantReadNamesUnbound).expect(not(invariant))
 
   // fraktor-added: the negative control breaks the invariant.
-  run mutantReadDropsCauseTest = init.then(arrive(TimeoutException, CausedBy(TestException), Intact)).then(mutantReadDropsCause).expect(not(invariant))
+  run mutantReadDropsCauseTest = init.then(arrive(TimeoutException, CausedBy(TestException), Intact, PeerTrace)).then(mutantReadDropsCause).expect(not(invariant))
 
   // fraktor-added: the negative control breaks the invariant.
-  run mutantReadFailsWithCauseTest = init.then(arrive(TestException, CausedByUnreadable, Intact)).then(mutantReadFailsWithCause).expect(not(invariant))
+  run mutantReadFailsWithCauseTest = init.then(arrive(TestException, CausedByUnreadable, Intact, PeerTrace)).then(mutantReadFailsWithCause).expect(not(invariant))
 
   // fraktor-added: the negative control breaks the invariant.
-  run mutantReadReplacesMalformedTest = init.then(arrive(TestException, NoCause, WithoutLineNumber)).then(mutantReadReplacesMalformed).expect(not(invariant))
+  run mutantReadReplacesMalformedTest = init.then(arrive(TestException, NoCause, WithoutLineNumber, PeerTrace)).then(mutantReadReplacesMalformed).expect(not(invariant))
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantReadDropsTraceTest = init.then(arrive(TimeoutException, NoCause, Intact, PeerTrace)).then(mutantReadDropsTrace).expect(not(invariant))
 }

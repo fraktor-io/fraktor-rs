@@ -25,7 +25,7 @@ use super::{BoundError, UnboundError};
 pub(crate) fn failure_setup() -> ActorSystemSetup {
   let registry = ThrowableTypeRegistry::default()
     .with_caused_type(BoundError::NAME, &[], BoundError::new, BoundError::caused)
-    .with_type(UnboundError::NAME, &[], UnboundError);
+    .with_type(UnboundError::NAME, &[], UnboundError::new);
   let bindings = SerializationSettings::default().with_binding(BoundError::NAME, "pekko-misc");
   ActorSystemSetup::empty().with_setup(registry).with_setup(bindings)
 }

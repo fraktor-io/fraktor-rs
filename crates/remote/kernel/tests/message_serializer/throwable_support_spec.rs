@@ -20,12 +20,15 @@
 use std::error::Error;
 
 use fraktor_actor_kernel::kernel::{
-  actor::{supervision::ActorError, Kill, Status},
+  actor::{
+    supervision::{ActorError, StackTraceElement, Throwable},
+    Kill, Status,
+  },
   dispatch::{RestartCause, SystemMessage},
   message::Message,
   pattern::StatusReply,
   routing::{AskTimeoutException, TimeoutException},
-  serialization::{SerializationError, SerializationErrorKind},
+  serialization::{SerializationError, SerializationErrorKind, SerializerId},
 };
 use fraktor_remote_kernel::kernel::{
   control::ProtoWriter,
@@ -108,7 +111,7 @@ fn assert_malformed(fixture: &Fixture, bytes: &[u8]) {
   assert_eq!(read(fixture, bytes).expect_err("malformed").kind(), SerializationErrorKind::NotSerializable);
 }
 
-/// Lines 100-101. No Rust error has a stack trace.
+/// Lines 100-101. An error of this system has no stack trace.
 #[test]
 fn test_exception() {
   let read = round_trip(BoundError::new("err".to_owned()));
@@ -172,6 +175,106 @@ fn a_restart_keeps_the_type_of_its_cause() {
   assert_eq!(cause.with_ref(|error: &BoundError| error.to_string()), Ok(Some("err".to_owned())));
 }
 
+/// A failure with the elements of a stack trace, the last of which is of a native method.
+fn traced_frame(class_name: &str, cause: Option<&[u8]>, top_line: i64) -> Vec<u8> {
+  let mut top = ProtoWriter::new();
+  top.bytes::<1>(b"com.example.Shop");
+  top.bytes::<2>(b"order");
+  top.bytes::<3>(b"Shop.scala");
+  top.varint::<4>(top_line as u64);
+  let mut bytes = frame(class_name, cause, None);
+  for element in [top.finish(), stack_trace_element(0)] {
+    let mut writer = ProtoWriter::new();
+    writer.bytes::<4>(&element);
+    bytes.extend(writer.finish());
+  }
+  bytes
+}
+
+/// `ThrowableSupport.scala:44-63, 112-124`: the elements that arrive are set on the failure, on its cause
+/// too, and are written when the failure is sent again.
+#[test]
+fn a_received_stack_trace_is_sent_again() {
+  let fixture = fixture();
+  let resent = |serializer: &str, id: SerializerId, manifest: &str, bytes: &[u8]| {
+    let message = fixture.serialization.deserialize(bytes, id, manifest).expect("a failure");
+    fixture.serialize(serializer, &message).message().to_vec()
+  };
+  let caused = traced_frame(BoundError::NAME, Some(&payload(&traced_frame(TIMEOUT, None, 7), "F")), 42);
+  for bytes in [
+    traced_frame(TIMEOUT, None, 42),
+    traced_frame("org.apache.pekko.pattern.AskTimeoutException", None, 42),
+    traced_frame(BoundError::NAME, None, 42),
+    caused.clone(),
+  ] {
+    assert_eq!(resent(NAME, MiscMessageSerializer::DEFAULT_ID, "F", &bytes), bytes);
+  }
+
+  // The messages that enclose a failure: `Status.Failure`, an error of a `StatusReply` and `Recreate`.
+  let error = || BoundError::new("err".to_owned());
+  let restart = SystemMessage::Recreate { cause: RestartCause::new(ActorError::from(error())) };
+  for (serializer, message) in [
+    (NAME, Message::new(Status::failure(error()))),
+    (NAME, Message::new(StatusReply::error(error()))),
+    (SystemMessageSerializer::NAME, Message::new(restart)),
+  ] {
+    let written = fixture.serialize(serializer, &message);
+    let plain = payload(&frame(BoundError::NAME, None, None), "F");
+    let bytes = with_enclosed(written.message(), &plain, &payload(&caused, "F"));
+    assert_eq!(resent(serializer, written.serializer_id(), written.manifest(), &bytes), bytes);
+  }
+}
+
+/// `ThrowableSupport.scala:112-124`: the four fields of an element, and no file for an empty text.
+#[test]
+fn a_rebuilt_failure_has_the_elements_that_arrived() {
+  let cause = payload(&traced_frame(TIMEOUT, None, -1), "F");
+  let message = read(&fixture(), &traced_frame(BoundError::NAME, Some(&cause), 42)).expect("a failure");
+  let error = message.downcast_ref::<BoundError>().expect("the type is kept");
+  let shop = |line| StackTraceElement::new("com.example.Shop", "order", Some("Shop.scala".to_owned()), line);
+  let native = StackTraceElement::new("com.example.Peer", "receive", None, -2);
+  assert_eq!(error.stack_trace(), [shop(42), native.clone()]);
+  let cause = error.source().and_then(<dyn Error>::downcast_ref::<TimeoutException>).expect("the cause");
+  assert_eq!(cause.stack_trace(), [shop(-1), native]);
+
+  let [top, last] = error.stack_trace() else { panic!("two elements") };
+  assert_eq!((top.class_name(), top.method_name()), ("com.example.Shop", "order"));
+  assert_eq!((top.file_name(), top.line_number()), (Some("Shop.scala"), 42));
+  assert_eq!((last.file_name(), last.line_number()), (None, -2));
+  // The text of the failure stays the one of the sender, and its `Debug` shows the elements.
+  assert_eq!(error.to_string(), "err");
+  assert!(format!("{error:?}").contains("Shop.scala"));
+}
+
+/// The line that a stack trace shows for an element.
+#[test]
+fn an_element_is_shown_with_its_place() {
+  let shown =
+    |file: Option<&str>, line| StackTraceElement::new("Shop", "order", file.map(str::to_owned), line).to_string();
+  assert_eq!(shown(Some("Shop.scala"), 42), "Shop.order(Shop.scala:42)");
+  assert_eq!(shown(Some("Shop.scala"), -1), "Shop.order(Shop.scala)");
+  assert_eq!(shown(None, 42), "Shop.order(Unknown Source)");
+  assert_eq!(shown(None, -2), "Shop.order(Native Method)");
+}
+
+/// Replaces the payload `plain` that ends `bytes` with `traced`, and the length before it, if there is one.
+fn with_enclosed(bytes: &[u8], plain: &[u8], traced: &[u8]) -> Vec<u8> {
+  let start = bytes.len() - plain.len();
+  assert_eq!(&bytes[start..], plain);
+  if start == 0 {
+    return traced.to_vec();
+  }
+  let mut length = ProtoWriter::new();
+  length.bytes::<1>(plain);
+  let length = length.finish().len() - plain.len() - 1;
+  let key = bytes[start - length - 1];
+  let mut writer = ProtoWriter::new();
+  writer.bytes::<1>(traced);
+  let mut enclosed = writer.finish();
+  enclosed[0] = key;
+  [&bytes[..start - length - 1], &enclosed].concat()
+}
+
 /// Line 111, and `WrappedPayloadSupport.scala:69-82`.
 #[test]
 fn a_cause_without_a_serializer_is_replaced() {
@@ -182,7 +285,7 @@ fn a_cause_without_a_serializer_is_replaced() {
     let cause = read.downcast_ref::<BoundError>().expect("the type is kept").source().expect("a cause");
     cause.downcast_ref::<ThrowableNotSerializableException>().expect("the replacement").clone()
   };
-  let named = send(ActorError::from(UnboundError("exc".to_owned())));
+  let named = send(ActorError::from(UnboundError::new("exc".to_owned())));
   assert_eq!((named.original_message(), named.original_class_name()), ("exc", UnboundError::NAME));
   let stranger = send(ActorError::from(TestError("exc")));
   assert_eq!((stranger.original_message(), stranger.original_class_name()), ("exc", "java.lang.Throwable"));
@@ -261,6 +364,7 @@ fn a_chain_of_causes_ends_at_the_nesting_bound() {
 /// `reference.conf:112`: without a binding a failure has no serializer, although its class is registered.
 #[test]
 fn registration_is_no_binding() {
-  let error = fixture().serialization.serialize(&Message::new(UnboundError("err".to_owned()))).expect_err("unbound");
+  let error =
+    fixture().serialization.serialize(&Message::new(UnboundError::new("err".to_owned()))).expect_err("unbound");
   assert_eq!(error.kind(), SerializationErrorKind::NotSerializable);
 }
