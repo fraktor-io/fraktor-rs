@@ -1,0 +1,32 @@
+-- SPDX-License-Identifier: Apache-2.0
+import QntCoverage
+
+#print axioms QntCoverage.Proofs.lower_lt
+#print axioms QntCoverage.Proofs.pack_snoc
+#print axioms QntCoverage.Proofs.push_ge
+#print axioms QntCoverage.Proofs.pack_pos
+#print axioms QntCoverage.Proofs.pack_one
+#print axioms QntCoverage.Proofs.pack_peel
+#print axioms QntCoverage.Proofs.code_pos
+#print axioms QntCoverage.Proofs.pack_code
+#print axioms QntCoverage.Proofs.packed_marker
+#print axioms QntCoverage.Proofs.scan_words
+#print axioms QntCoverage.Proofs.scan_name
+#print axioms QntCoverage.Proofs.is_upper_eq
+#print axioms QntCoverage.Proofs.is_lower_or_digit_eq
+#print axioms QntCoverage.Proofs.upper_excludes
+#print axioms QntCoverage.Proofs.joins_eq
+#print axioms QntCoverage.Proofs.is_marker_eq
+#print axioms QntCoverage.Proofs.with_letter_spec
+#print axioms QntCoverage.Proofs.loop_scans
+#print axioms QntCoverage.Proofs.names_mutant_iff
+#print axioms QntCoverage.Proofs.documented_names
+#print axioms QntCoverage.Proofs.excluded_iff
+#print axioms QntCoverage.Proofs.reached_iff
+#print axioms QntCoverage.Proofs.missed_iff
+#print axioms QntCoverage.Proofs.variable_iff
+#print axioms QntCoverage.Proofs.action_taken_iff
+#print axioms QntCoverage.Proofs.unknown_iff
+#print axioms QntCoverage.Proofs.no_percentage
+#print axioms QntCoverage.Proofs.percentage_floor
+#print axioms QntCoverage.Proofs.full_iff

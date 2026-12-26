@@ -3,30 +3,67 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::qnt_imports::{extract_direct_imports, lex_quint, Token};
+use crate::qnt_imports::{extract_direct_imports, lex_quint, parse_import_export, Token};
 
 /// A Quint type as far as it says where sum-type values sit inside a state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Ty {
-  Named { name: String, args: Vec<Ty> },
+  /// `path` is `[X, T]` for `X::T`.
+  Named {
+    path: Vec<String>,
+    args: Vec<Ty>,
+  },
   Record(BTreeMap<String, Ty>),
   Map(Box<Ty>, Box<Ty>),
   Tuple(Vec<Ty>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum TypeDecl {
+pub(super) struct TypeDecl {
+  /// `a` of `type Box[a] = ..`.
+  pub(super) params: Vec<String>,
+  pub(super) body:   TypeBody,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum TypeBody {
   Alias(Ty),
   /// Variant names with the type of their payload.
   Sum(BTreeMap<String, Option<Ty>>),
 }
 
+/// The names that a clause brings into scope without a qualifier.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Opened {
+  Nothing,
+  All,
+  One(String),
+}
+
+/// An `import` or `export` clause of a module.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Import {
+  /// The file of `from "..."`; without it the module is in the same file.
+  pub(super) file:     Option<String>,
+  pub(super) module:   String,
+  pub(super) alias:    Option<String>,
+  pub(super) opened:   Opened,
+  pub(super) exported: bool,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Module {
+  pub(super) name:    String,
+  pub(super) imports: Vec<Import>,
+  pub(super) types:   BTreeMap<String, TypeDecl>,
+  pub(super) vars:    BTreeMap<String, Ty>,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct SpecSource {
+  /// The files that the clauses of all modules name.
   pub(super) imports:      Vec<String>,
-  pub(super) types:        BTreeMap<String, TypeDecl>,
-  /// A file with several modules may declare one variable name with several types.
-  pub(super) vars:         BTreeMap<String, Vec<Ty>>,
+  pub(super) modules:      Vec<Module>,
   pub(super) actions:      BTreeSet<String>,
   /// The identifiers of each alternative of each `any { .. }`, with the action that holds it.
   pub(super) alternatives: Vec<Alternative>,
@@ -47,6 +84,8 @@ impl SpecSource {
     while let Some(token) = cursor.next() {
       let Token::Ident(keyword) = token else { continue };
       let parsed = match keyword.as_str() {
+        | "module" => source.module_decl(&mut cursor),
+        | "import" | "export" => source.import_decl(path, &mut cursor),
         | "type" => source.type_decl(&mut cursor),
         | "var" => source.var_decl(&mut cursor),
         | "action" => source.action_decl(&mut cursor),
@@ -57,22 +96,50 @@ impl SpecSource {
     Ok(source)
   }
 
+  fn module_decl(&mut self, cursor: &mut Cursor<'_>) -> Option<()> {
+    let name = cursor.ident()?;
+    self.modules.push(Module { name, ..Module::default() });
+    Some(())
+  }
+
+  /// Reads the clause whose keyword the cursor has just passed.
+  fn import_decl(&mut self, path: &str, cursor: &mut Cursor<'_>) -> Option<()> {
+    let start = cursor.at - 1;
+    let (end, found) = parse_import_export(path, cursor.tokens, start)?;
+    let exported = is_ident(&cursor.tokens[start], "export");
+    let module = cursor.ident()?;
+    cursor.skip_parentheses();
+    let opened = if !cursor.eat(".") {
+      Opened::Nothing
+    } else if cursor.eat("*") {
+      Opened::All
+    } else {
+      Opened::One(cursor.ident()?)
+    };
+    let has_alias = cursor.tokens.get(cursor.at).is_some_and(|token| is_ident(token, "as"));
+    let alias = if has_alias { cursor.tokens.get(cursor.at + 1).and_then(ident_of) } else { None };
+    cursor.at = end;
+    let file = found.map(|(_, file)| file);
+    self.modules.last_mut()?.imports.push(Import { file, module, alias, opened, exported });
+    Some(())
+  }
+
   fn type_decl(&mut self, cursor: &mut Cursor<'_>) -> Option<()> {
     let name = cursor.ident()?;
+    let mut params = Vec::new();
     if cursor.eat("[") {
-      cursor.list("]")?;
+      while !cursor.eat("]") {
+        params.push(cursor.ident()?);
+        if !cursor.eat(",") && !cursor.peeks("]") {
+          return None;
+        }
+      }
     }
     if !cursor.eat("=") {
       return Some(());
     }
-    let decl = cursor.type_body()?;
-    match (self.types.get_mut(&name), decl) {
-      | (Some(TypeDecl::Sum(known)), TypeDecl::Sum(more)) => known.extend(more),
-      | (Some(_), _) => {},
-      | (None, decl) => {
-        self.types.insert(name, decl);
-      },
-    }
+    let body = cursor.type_body()?;
+    self.modules.last_mut()?.types.insert(name, TypeDecl { params, body });
     Some(())
   }
 
@@ -82,10 +149,7 @@ impl SpecSource {
       return None;
     }
     let ty = cursor.ty()?;
-    let known = self.vars.entry(name).or_default();
-    if !known.contains(&ty) {
-      known.push(ty);
-    }
+    self.modules.last_mut()?.vars.insert(name, ty);
     Some(())
   }
 
@@ -136,6 +200,13 @@ fn is_ident(token: &Token, name: &str) -> bool {
   matches!(token, Token::Ident(ident) if ident == name)
 }
 
+fn ident_of(token: &Token) -> Option<String> {
+  match token {
+    | Token::Ident(name) => Some(name.clone()),
+    | _ => None,
+  }
+}
+
 fn is_symbol(token: &Token, name: &str) -> bool {
   matches!(token, Token::Symbol(symbol) if symbol == name)
 }
@@ -163,23 +234,30 @@ impl<'a> Cursor<'a> {
   }
 
   fn ident(&mut self) -> Option<String> {
-    match self.next()? {
-      | Token::Ident(name) => Some(name.clone()),
-      | _ => None,
-    }
+    ident_of(self.next()?)
   }
 
-  /// A name without the module that qualifies it.
-  fn unqualified(&mut self) -> Option<String> {
-    let mut name = self.ident()?;
+  /// A name after the instances that qualify it.
+  fn path(&mut self) -> Option<Vec<String>> {
+    let mut path = vec![self.ident()?];
     while self.eat("::") {
-      name = self.ident()?;
+      path.push(self.ident()?);
     }
-    Some(name)
+    Some(path)
+  }
+
+  /// Skips `(N = 3)`, the constants of an instance.
+  fn skip_parentheses(&mut self) {
+    let mut depth = 0usize;
+    while self.peeks("(") || depth > 0 {
+      depth += usize::from(self.peeks("("));
+      depth -= usize::from(self.peeks(")"));
+      self.at += 1;
+    }
   }
 
   /// The right side of `type X =`: a sum when it has a `|` or a payload, otherwise an alias.
-  fn type_body(&mut self) -> Option<TypeDecl> {
+  fn type_body(&mut self) -> Option<TypeBody> {
     let start = self.at;
     let mut is_sum = self.eat("|");
     if matches!(self.tokens.get(self.at), Some(Token::Ident(_))) {
@@ -194,11 +272,11 @@ impl<'a> Cursor<'a> {
         }
       }
       if is_sum {
-        return Some(TypeDecl::Sum(variants));
+        return Some(TypeBody::Sum(variants));
       }
     }
     self.at = start;
-    self.ty().map(TypeDecl::Alias)
+    self.ty().map(TypeBody::Alias)
   }
 
   fn ty(&mut self) -> Option<Ty> {
@@ -207,9 +285,9 @@ impl<'a> Cursor<'a> {
     } else if self.eat("(") {
       tuple(self.list(")")?)
     } else {
-      let name = self.unqualified()?;
+      let path = self.path()?;
       let args = if self.eat("[") { self.list("]")? } else { Vec::new() };
-      Ty::Named { name, args }
+      Ty::Named { path, args }
     };
     if self.eat("->") {
       return Some(Ty::Map(Box::new(from), Box::new(self.ty()?)));

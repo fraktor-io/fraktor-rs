@@ -1,0 +1,23 @@
+{
+  "rust_paths": [
+    "tools/xtask/check-domain/src/qnt_coverage.rs"
+  ],
+  "src_dir": "tooling",
+  "lean_paths": [
+    "tools/lean/tooling/QntCoverage.lean",
+    "tools/lean/tooling/QntCoverage/*"
+  ],
+  "axioms_file": "tooling/QntCoverage/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/check-domain",
+    "start_from": "crate::qnt_coverage::names_mutant,crate::qnt_coverage::variant_verdict,crate::qnt_coverage::action_origin,crate::qnt_coverage::coverage_tenths",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "QntCoverage.llbc",
+    "aeneas_flags": ["-all-computable", "-loops-to-rec", "-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/QntCoverage/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/QntCoverage/Funs.lean"}
+    ]
+  }
+}

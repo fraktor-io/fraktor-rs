@@ -3,11 +3,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use check_domain::qnt_coverage::names_mutant;
 use serde_json::Value;
 
 use super::{
-  source::{Alternative, SpecSource, Ty, TypeDecl},
-  trace::is_mutant_name,
+  scope::{ModuleId, Scopes},
+  shape::{Expansion, Shape, TypeId, Variant},
+  source::{Alternative, SpecSource},
   Sources,
 };
 
@@ -15,201 +17,107 @@ use super::{
 /// wins.
 const ACTION_VARS: [&str; 4] = ["lastAction", "action", "lastEvent", "event"];
 
-/// A chain of aliases longer than this is a cycle, which Quint rejects.
-const MAX_ALIASES: usize = 16;
-
-/// A variant of a sum type, as `(type, variant)`.
-pub(super) type Variant = (String, String);
+/// A state variable by the module that declares it.
+pub(super) type VarId<'a> = (ModuleId, &'a str);
 
 pub(super) struct Model<'a> {
-  own:                     &'a SpecSource,
-  types:                   BTreeMap<&'a str, &'a TypeDecl>,
-  vars:                    BTreeMap<&'a str, &'a [Ty]>,
-  pub(super) action_type:  Option<&'a str>,
+  scopes: Scopes<'a>,
+  vars: BTreeMap<VarId<'a>, Shape>,
+  action_types: BTreeSet<TypeId>,
+  /// The variants of the types whose values name the last action.
+  pub(super) action_variants: BTreeSet<Variant>,
   /// Actions that `any { .. }` offers, for models without a variable that names the last action.
   pub(super) step_actions: BTreeSet<String>,
 }
 
 impl<'a> Model<'a> {
-  pub(super) fn new(path: &str, sources: &'a Sources) -> Result<Self, String> {
-    let mut closure = Vec::new();
-    collect_closure(path, sources, &mut BTreeSet::new(), &mut closure)?;
-    let own = *closure.first().ok_or_else(|| format!("`{path}` is no known spec"))?;
-    let mut model =
-      Self { own, types: BTreeMap::new(), vars: BTreeMap::new(), action_type: None, step_actions: BTreeSet::new() };
-    for source in &closure {
-      for (name, decl) in &source.types {
-        model.types.entry(name).or_insert(decl);
-      }
-      for (name, tys) in &source.vars {
-        model.vars.entry(name).or_insert(tys);
+  pub(super) fn new(path: &'a str, sources: &'a Sources) -> Result<Self, String> {
+    let mut files = Vec::new();
+    collect_closure(path, sources, &mut BTreeSet::new(), &mut files)?;
+    let scopes = Scopes::new(&files);
+    let mut vars = BTreeMap::new();
+    for id in scopes.ids() {
+      for (name, ty) in &scopes.module(id).vars {
+        vars.insert((id, name.as_str()), Expansion::of(&scopes, id, ty));
       }
     }
-    model.action_type = model.find_action_type();
-    model.step_actions = step_actions(&closure);
-    Ok(model)
+    let actions = action_shapes(&vars, scopes.own);
+    let action_variants: BTreeSet<Variant> = actions.into_iter().flat_map(Shape::variants).collect();
+    let action_types = action_variants.iter().map(|variant| variant.ty.clone()).collect();
+    let closure: Vec<_> = files.iter().map(|(_, source)| *source).collect();
+    Ok(Self { scopes, vars, action_types, action_variants, step_actions: step_actions(&closure) })
+  }
+
+  /// The variables that a trace of the module `main` calls `name`.
+  pub(super) fn vars_named(&self, main: Option<&str>, name: &str) -> Vec<VarId<'a>> {
+    let modules = self.scopes.vars_named(main, name);
+    let var = name.rsplit("::").next().unwrap_or(name);
+    let declared = |id| self.scopes.module(id).vars.get_key_value(var).map(|(var, _)| (id, var.as_str()));
+    modules.into_iter().filter_map(declared).collect()
   }
 
   /// The variants that the state variables of this spec can hold. An imported variable counts only
   /// when a trace shows it, because an import may bring modules that the spec never runs.
-  pub(super) fn state_variants(&self, seen_vars: &BTreeSet<String>) -> BTreeSet<Variant> {
+  pub(super) fn state_variants(&self, seen_vars: &BTreeSet<VarId<'a>>) -> BTreeSet<Variant> {
     let mut reached = BTreeSet::new();
-    for (name, tys) in &self.vars {
-      if self.own.vars.contains_key(*name) || seen_vars.contains(*name) {
-        tys.iter().for_each(|ty| self.reach(ty, &mut reached));
+    for (var, shape) in &self.vars {
+      if var.0 < self.scopes.own || seen_vars.contains(var) {
+        shape.reach(&self.action_types, &mut reached);
       }
     }
-    reached.into_iter().flat_map(|name| self.variants_of(name)).collect()
-  }
-
-  /// The variants of a sum type, without those named as mutants: only the skipped traces hold them.
-  pub(super) fn variants_of(&self, name: &str) -> BTreeSet<Variant> {
-    match self.types.get(name) {
-      | Some(TypeDecl::Sum(variants)) => {
-        let correct = variants.keys().filter(|variant| !is_mutant_name(variant));
-        correct.map(|variant| (name.to_owned(), variant.clone())).collect()
-      },
-      | _ => BTreeSet::new(),
-    }
+    reached
   }
 
   /// Records every variant that the value of the variable `var` shows.
-  pub(super) fn observe(&self, var: &str, value: &Value, seen: &mut BTreeSet<Variant>) {
-    for ty in self.vars.get(var).copied().unwrap_or_default() {
-      self.walk(ty, value, seen);
+  pub(super) fn observe(&self, var: &VarId<'a>, value: &Value, seen: &mut BTreeSet<Variant>) {
+    if let Some(shape) = self.vars.get(var) {
+      shape.walk(value, &self.action_types, seen);
     }
   }
 
-  fn find_action_type(&self) -> Option<&'a str> {
-    let tys = || self.vars.values().flat_map(|tys| tys.iter());
-    ACTION_VARS.iter().find_map(|wanted| {
-      let from_vars = self.vars.get(wanted).into_iter().flat_map(|tys| tys.iter());
-      let from_records = tys().filter_map(|ty| match self.record_of(ty) {
-        | Some(fields) => fields.get(*wanted),
-        | None => None,
-      });
-      from_vars.chain(from_records).find_map(|ty| self.sum_of(ty)).map(|(name, _)| name)
-    })
-  }
-
-  fn record_of(&self, ty: &'a Ty) -> Option<&'a BTreeMap<String, Ty>> {
-    match self.resolve(ty)? {
-      | Ty::Record(fields) => Some(fields),
-      | _ => None,
-    }
-  }
-
-  fn sum_of(&self, ty: &'a Ty) -> Option<(&'a str, &'a BTreeMap<String, Option<Ty>>)> {
-    let Ty::Named { name, .. } = self.resolve(ty)? else { return None };
-    match self.types.get(name.as_str()) {
-      | Some(TypeDecl::Sum(variants)) => Some((name, variants)),
-      | _ => None,
-    }
-  }
-
-  /// Follows aliases to a structural type, a sum type or a name without a declaration.
-  fn resolve(&self, mut ty: &'a Ty) -> Option<&'a Ty> {
-    for _ in 0..MAX_ALIASES {
-      match ty {
-        | Ty::Named { name, .. } => match self.types.get(name.as_str()) {
-          | Some(TypeDecl::Alias(target)) => ty = target,
-          | _ => return Some(ty),
-        },
-        | _ => return Some(ty),
-      }
-    }
-    None
-  }
-
-  /// The sum types inside `ty`. The action type and its payloads are inputs, not state.
-  fn reach(&self, ty: &'a Ty, reached: &mut BTreeSet<&'a str>) {
-    match self.resolve(ty) {
-      | Some(Ty::Record(fields)) => fields.values().for_each(|ty| self.reach(ty, reached)),
-      | Some(Ty::Tuple(items)) => items.iter().for_each(|ty| self.reach(ty, reached)),
-      | Some(Ty::Map(key, value)) => {
-        self.reach(key, reached);
-        self.reach(value, reached);
-      },
-      | Some(found @ Ty::Named { args, .. }) => {
-        args.iter().for_each(|ty| self.reach(ty, reached));
-        let Some((name, variants)) = self.sum_of(found) else { return };
-        if Some(name) != self.action_type && reached.insert(name) {
-          variants.values().flatten().for_each(|ty| self.reach(ty, reached));
-        }
-      },
-      | None => {},
-    }
-  }
-
-  fn walk(&self, ty: &'a Ty, value: &Value, seen: &mut BTreeSet<Variant>) {
-    match self.resolve(ty) {
-      | Some(Ty::Record(fields)) => {
-        for (name, ty) in fields {
-          value.get(name).into_iter().for_each(|value| self.walk(ty, value, seen));
-        }
-      },
-      | Some(Ty::Tuple(tys)) => {
-        for (ty, value) in tys.iter().zip(items(value.get("#tup").unwrap_or(value))) {
-          self.walk(ty, value, seen);
-        }
-      },
-      | Some(Ty::Map(key_ty, value_ty)) => {
-        for pair in items(value.get("#map").unwrap_or(value)) {
-          if let [key, value] = items(pair) {
-            self.walk(key_ty, key, seen);
-            self.walk(value_ty, value, seen);
-          }
-        }
-      },
-      | Some(found @ Ty::Named { args, .. }) => match self.sum_of(found) {
-        | Some(sum) => self.walk_sum(sum, args, value, seen),
-        // `Set[..]` and `List[..]`: every item has the type of the argument.
-        | None => {
-          for value in args.first().into_iter().flat_map(|_| items(value.get("#set").unwrap_or(value))) {
-            args.iter().for_each(|ty| self.walk(ty, value, seen));
-          }
-        },
-      },
-      | None => {},
-    }
-  }
-
-  fn walk_sum(
-    &self,
-    (name, variants): (&'a str, &'a BTreeMap<String, Option<Ty>>),
-    args: &'a [Ty],
-    value: &Value,
-    seen: &mut BTreeSet<Variant>,
-  ) {
-    let Some(tag) = value.get("tag").unwrap_or(value).as_str() else { return };
-    let Some(payload_ty) = variants.get(tag) else { return };
-    seen.insert((name.to_owned(), tag.to_owned()));
-    if Some(name) == self.action_type {
-      return;
-    }
-    if let Some(payload) = value.get("value") {
-      // A generic payload is typed by an argument, so each argument is tried as well.
-      payload_ty.iter().chain(args).for_each(|ty| self.walk(ty, payload, seen));
-    }
+  /// `Type::Variant`, after the module when `among` has variants of another type with that name.
+  pub(super) fn label(&self, variant: &Variant, among: &BTreeSet<Variant>) -> String {
+    let (module, name) = &variant.ty;
+    let shared = among.iter().any(|other| other.ty.1 == *name && other.ty.0 != *module);
+    let prefix = if shared { format!("{}::", self.scopes.module(*module).name) } else { String::new() };
+    format!("{prefix}{name}::{}", variant.name)
   }
 }
 
-fn items(value: &Value) -> &[Value] {
-  value.as_array().map_or(&[], Vec::as_slice)
+/// The sum types of the variables, or else the record fields, that name the last action. The spec
+/// goes before its imports, and all its modules count, because each may run on its own.
+fn action_shapes<'s>(vars: &'s BTreeMap<VarId<'_>, Shape>, own: usize) -> Vec<&'s Shape> {
+  let first = |found: Vec<(ModuleId, &'s Shape)>| -> Vec<&'s Shape> {
+    let sums: Vec<_> = found.into_iter().filter(|(_, shape)| matches!(shape, Shape::Sum { .. })).collect();
+    let end = sums.iter().take_while(|(id, _)| *id < own).count().max(1).min(sums.len());
+    sums[..end].iter().map(|(_, shape)| *shape).collect()
+  };
+  let fields = |wanted: &str| {
+    let records = vars.iter().filter_map(|((id, _), shape)| match shape {
+      | Shape::Record(fields) => fields.get(wanted).map(|shape| (*id, shape)),
+      | _ => None,
+    });
+    first(records.collect())
+  };
+  let mut found = ACTION_VARS.iter().flat_map(|wanted| {
+    let named = vars.iter().filter(|((_, name), _)| name == wanted).map(|((id, _), shape)| (*id, shape));
+    [first(named.collect()), fields(wanted)]
+  });
+  found.find(|shapes| !shapes.is_empty()).unwrap_or_default()
 }
 
 /// The spec first, then everything it imports, each once.
 fn collect_closure<'a>(
-  path: &str,
+  path: &'a str,
   sources: &'a Sources,
   visited: &mut BTreeSet<String>,
-  closure: &mut Vec<&'a SpecSource>,
+  closure: &mut Vec<(&'a str, &'a SpecSource)>,
 ) -> Result<(), String> {
   if !visited.insert(path.to_owned()) {
     return Ok(());
   }
   let source = sources.get(path).ok_or_else(|| format!("missing `{path}`"))?.as_ref().map_err(Clone::clone)?;
-  closure.push(source);
+  closure.push((path, source));
   source.imports.iter().try_for_each(|import| collect_closure(import, sources, visited, closure))
 }
 
@@ -223,8 +131,8 @@ fn step_actions(closure: &[&SpecSource]) -> BTreeSet<String> {
   let all = || closure.iter().flat_map(|source| &source.alternatives);
   let groups: BTreeSet<&String> = all().filter(|found| head(found).is_some()).map(|found| &found.owner).collect();
   let offered = |source: &&SpecSource| -> BTreeSet<String> {
-    let correct = source.alternatives.iter().filter(|alternative| !is_mutant_name(&alternative.owner));
-    correct.filter_map(head).filter(|name| !is_mutant_name(name) && !groups.contains(name)).collect()
+    let correct = source.alternatives.iter().filter(|alternative| !names_mutant(alternative.owner.as_bytes()));
+    correct.filter_map(head).filter(|name| !names_mutant(name.as_bytes()) && !groups.contains(name)).collect()
   };
   let Some((own, imports)) = closure.split_first() else { return BTreeSet::new() };
   let own = offered(own);

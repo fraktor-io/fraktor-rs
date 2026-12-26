@@ -59,3 +59,4 @@ pub mod merge_group_gate;
 pub mod merge_group_split;
 pub mod replay_control;
 pub mod bench_report;
+pub mod qnt_coverage;

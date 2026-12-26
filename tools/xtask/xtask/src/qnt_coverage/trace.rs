@@ -3,6 +3,7 @@
 
 use std::{collections::BTreeMap, fs, path::Path};
 
+use check_domain::qnt_coverage::names_mutant;
 use serde::Deserialize;
 use serde_json::{Map, Value};
 
@@ -27,14 +28,21 @@ impl Entry {
   fn is_mutant(&self, id: &str) -> bool {
     let id = id.split_once('/').map_or(id, |(_, rest)| rest);
     let names = [&self.main, &self.init, &self.step, &self.test];
-    is_mutant_name(id) || names.into_iter().flatten().any(|name| is_mutant_name(name))
+    names.into_iter().flatten().map(String::as_str).chain([id]).any(|name| names_mutant(name.as_bytes()))
   }
+}
+
+/// A cached trace file with the module that ran, when the manifest names it.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct TracePath {
+  pub(super) path: String,
+  pub(super) main: Option<String>,
 }
 
 /// The trace files of one spec. One file may hold several traces.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct SpecTraces {
-  pub(super) positive:     Vec<String>,
+  pub(super) positive:     Vec<TracePath>,
   pub(super) mutant_count: usize,
 }
 
@@ -64,7 +72,7 @@ pub(super) fn read_manifest(root: &Path) -> Result<BTreeMap<String, SpecTraces>,
     if mutant {
       traces.mutant_count += 1;
     } else {
-      traces.positive.push(entry.trace);
+      traces.positive.push(TracePath { path: entry.trace, main: entry.main });
     }
   }
   Ok(specs)
@@ -80,24 +88,4 @@ pub(super) fn read_states(root: &Path, trace: &str) -> Result<Vec<State>, String
     return Err(format!("`{trace}` holds no state"));
   }
   Ok(states)
-}
-
-/// Whether a name has `bug`, `mutant` or `broken` as a whole word of its camel or snake case.
-///
-/// The manifest has no field for mutants, so the names are all there is. `Debug` is one word and
-/// does not match. A mutant without such a word, as `initForgetsToWakeUp`, is taken for a correct
-/// trace.
-pub(super) fn is_mutant_name(name: &str) -> bool {
-  let mut words = vec![String::new()];
-  let mut after_lower = false;
-  for c in name.chars() {
-    if !c.is_ascii_alphanumeric() || (c.is_ascii_uppercase() && after_lower) {
-      words.push(String::new());
-    }
-    if c.is_ascii_alphanumeric() {
-      words.last_mut().into_iter().for_each(|word| word.push(c.to_ascii_lowercase()));
-    }
-    after_lower = c.is_ascii_lowercase() || c.is_ascii_digit();
-  }
-  words.iter().any(|word| matches!(word.as_str(), "bug" | "mutant" | "broken"))
 }
