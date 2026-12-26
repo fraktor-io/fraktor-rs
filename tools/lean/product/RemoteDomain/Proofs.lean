@@ -60,6 +60,8 @@ specifications under `crates/remote/kernel/specs/`:
 | `entry_match_decide_spec` | `remote_instruments.qnt` | `receive`, `metadataReachesItsReader` |
 | `owed_acks_after_ack_none_iff`, `owed_acks_after_ack_some` | `remote_flush_on_shutdown_contract.qnt` | `ack`, `flushedMeansAcknowledged` |
 | `firing_verdict_stale_iff`, `firing_verdict_last_iff`, `firing_verdict_repeats_iff` | `remote_timer_contract.qnt` | `handle`, `noScheduleRunsAfterItWasGivenUp`, `singleShotTimerFreesItsKey` |
+| `class_standing_is_allowed_iff` | `remote_protobuf_serializer_contract.qnt` | `isAllowed` |
+| `parse_verdict_parses_iff`, `parse_verdict_not_allowed_iff`, `parse_verdict_no_parser_iff`, `parse_verdict_no_manifest_iff`, `parse_verdict_unknown_class_iff` | `remote_protobuf_serializer_contract.qnt` | `readWith`, `readNamed`, `parsersReadOnlyAllowedClasses`, `onlyStrangersAreRefused` |
 | `setting_bound_admits_iff` | none (`ArterySettings.scala:49-296`) | the checks of the settings have no state |
 | `path_hash_us_ascii_spec`, `path_hash_with_spec`, `path_hash_with_injective`, `path_hash_with_separates_ascii`, `path_hash_matches_java` | none (`Unsafe.java:111-145`) | the hash of a path has no state between two lookups |
 | `hit_sampler_mask_for_rate_spec`, `hit_sampler_mask_boundaries`, `hit_sampler_rate_per_second_spec`, `hit_sampler_should_record_disabled`, `hit_sampler_should_record_unmasked`, `hit_sampler_on_tick_spec`, `hit_sampler_record_message_disabled`, `hit_sampler_record_message_spec` | `remote_compression_sampling_contract.qnt` (`Codecs.scala:396-400,491,580-595`) | `maskForRate`, `recordMessage`, `tick`, `disabledNeverRecords` |
@@ -2707,5 +2709,72 @@ theorem hit_sampler_record_message_disabled (s : HitSampler) :
   cases h : r.2 with
   | false => rfl
   | true => exact Bool.noConfusion (hrec h)
+
+/-- The grounds of `isInAllowList` and `isInAllowListClassName` (`ProtobufSerializer.scala:194-216`): the
+name of the class, the name of a direct parent, or a binding to the serializer. -/
+def Permitted (standing : allow_list.class_standing.ClassStanding) : Prop :=
+  standing.is_listed = true ∨ standing.has_listed_parent = true ∨ standing.is_bound = true
+
+/- Informal: a class is allowed exactly when one of the three grounds holds
+(`ProtobufSerializer.scala:194-216`). -/
+theorem class_standing_is_allowed_iff (standing : allow_list.class_standing.ClassStanding) :
+    ∃ allowed : Bool, allow_list.class_standing.ClassStanding.is_allowed standing = ok allowed
+      ∧ (allowed = true ↔ Permitted standing) := by
+  obtain ⟨listed, parent, bound⟩ := standing
+  unfold allow_list.class_standing.ClassStanding.is_allowed Permitted
+  cases listed <;> cases parent <;> cases bound <;> simp
+
+/- Informal: bytes reach a parser exactly when the manifest names an allowed class that has one
+(`ProtobufSerializer.scala:132-146,168-177`). So every other manifest is refused. -/
+theorem parse_verdict_parses_iff (named : allow_list.manifest_class.ManifestClass) (has_parser : Bool) :
+    allow_list.parse_verdict.ParseVerdict.of named has_parser = ok .Parses ↔
+      ∃ standing, named = .Known standing ∧ Permitted standing ∧ has_parser = true := by
+  rcases named with _ | _ | ⟨listed, parent, bound⟩
+  · simp [allow_list.parse_verdict.ParseVerdict.of]
+  · simp [allow_list.parse_verdict.ParseVerdict.of]
+  · cases listed <;> cases parent <;> cases bound <;> cases has_parser <;>
+      simp [allow_list.parse_verdict.ParseVerdict.of,
+        allow_list.class_standing.ClassStanding.is_allowed, Permitted]
+
+/- Informal: the allow list refuses exactly the classes without a ground, whether they have a parser or
+not (`ProtobufSerializer.scala:139,168-177`). -/
+theorem parse_verdict_not_allowed_iff (named : allow_list.manifest_class.ManifestClass) (has_parser : Bool) :
+    allow_list.parse_verdict.ParseVerdict.of named has_parser = ok .NotAllowed ↔
+      ∃ standing, named = .Known standing ∧ ¬ Permitted standing := by
+  rcases named with _ | _ | ⟨listed, parent, bound⟩
+  · simp [allow_list.parse_verdict.ParseVerdict.of]
+  · simp [allow_list.parse_verdict.ParseVerdict.of]
+  · cases listed <;> cases parent <;> cases bound <;> cases has_parser <;>
+      simp [allow_list.parse_verdict.ParseVerdict.of,
+        allow_list.class_standing.ClassStanding.is_allowed, Permitted]
+
+/- Informal: a missing parser shows only for an allowed class (`ProtobufSerializer.scala:139-140`). -/
+theorem parse_verdict_no_parser_iff (named : allow_list.manifest_class.ManifestClass) (has_parser : Bool) :
+    allow_list.parse_verdict.ParseVerdict.of named has_parser = ok .NoParser ↔
+      ∃ standing, named = .Known standing ∧ Permitted standing ∧ has_parser = false := by
+  rcases named with _ | _ | ⟨listed, parent, bound⟩
+  · simp [allow_list.parse_verdict.ParseVerdict.of]
+  · simp [allow_list.parse_verdict.ParseVerdict.of]
+  · cases listed <;> cases parent <;> cases bound <;> cases has_parser <;>
+      simp [allow_list.parse_verdict.ParseVerdict.of,
+        allow_list.class_standing.ClassStanding.is_allowed, Permitted]
+
+/- Informal: exactly a message without a manifest needs one (`ProtobufSerializer.scala:148-149`). -/
+theorem parse_verdict_no_manifest_iff (named : allow_list.manifest_class.ManifestClass) (has_parser : Bool) :
+    allow_list.parse_verdict.ParseVerdict.of named has_parser = ok .NoManifest ↔ named = .Absent := by
+  rcases named with _ | _ | ⟨listed, parent, bound⟩
+  · simp [allow_list.parse_verdict.ParseVerdict.of]
+  · simp [allow_list.parse_verdict.ParseVerdict.of]
+  · cases listed <;> cases parent <;> cases bound <;> cases has_parser <;>
+      simp [allow_list.parse_verdict.ParseVerdict.of, allow_list.class_standing.ClassStanding.is_allowed]
+
+/- Informal: exactly a name without a class is not found (`Serialization.scala:232-235`). -/
+theorem parse_verdict_unknown_class_iff (named : allow_list.manifest_class.ManifestClass) (has_parser : Bool) :
+    allow_list.parse_verdict.ParseVerdict.of named has_parser = ok .UnknownClass ↔ named = .Unknown := by
+  rcases named with _ | _ | ⟨listed, parent, bound⟩
+  · simp [allow_list.parse_verdict.ParseVerdict.of]
+  · simp [allow_list.parse_verdict.ParseVerdict.of]
+  · cases listed <;> cases parent <;> cases bound <;> cases has_parser <;>
+      simp [allow_list.parse_verdict.ParseVerdict.of, allow_list.class_standing.ClassStanding.is_allowed]
 
 end RemoteDomain.Proofs

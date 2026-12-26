@@ -21,6 +21,38 @@ set_option maxRecDepth 2048
 
 namespace fraktor_remote_kernel_domain
 
+/-- [fraktor_remote_kernel_domain::allow_list::class_standing::{fraktor_remote_kernel_domain::allow_list::class_standing::ClassStanding}::is_allowed]:
+    Source: 'crates/remote/kernel-domain/src/allow_list/class_standing.rs', lines 34:2-36:3
+    Visibility: public -/
+def allow_list.class_standing.ClassStanding.is_allowed
+  (self : allow_list.class_standing.ClassStanding) : Result Bool := do
+  if self.is_listed
+  then ok true
+  else if self.has_listed_parent
+       then ok true
+       else ok self.is_bound
+
+/-- [fraktor_remote_kernel_domain::allow_list::parse_verdict::{fraktor_remote_kernel_domain::allow_list::parse_verdict::ParseVerdict}::of]:
+    Source: 'crates/remote/kernel-domain/src/allow_list/parse_verdict.rs', lines 42:2-56:3
+    Visibility: public -/
+def allow_list.parse_verdict.ParseVerdict.of
+  («class» : allow_list.manifest_class.ManifestClass) (has_parser : Bool) :
+  Result allow_list.parse_verdict.ParseVerdict
+  := do
+  match «class» with
+  | allow_list.manifest_class.ManifestClass.Absent =>
+    ok allow_list.parse_verdict.ParseVerdict.NoManifest
+  | allow_list.manifest_class.ManifestClass.Unknown =>
+    ok allow_list.parse_verdict.ParseVerdict.UnknownClass
+  | allow_list.manifest_class.ManifestClass.Known standing =>
+    let b ← allow_list.class_standing.ClassStanding.is_allowed standing
+    if b
+    then
+      if has_parser
+      then ok allow_list.parse_verdict.ParseVerdict.Parses
+      else ok allow_list.parse_verdict.ParseVerdict.NoParser
+    else ok allow_list.parse_verdict.ParseVerdict.NotAllowed
+
 /-- [fraktor_remote_kernel_domain::association_state::association_incarnation::{fraktor_remote_kernel_domain::association_state::association_incarnation::AssociationIncarnation}::INITIAL_INCARNATION]
     Source: 'crates/remote/kernel-domain/src/association_state/association_incarnation.rs', lines 40:2-40:41
     Visibility: public -/
