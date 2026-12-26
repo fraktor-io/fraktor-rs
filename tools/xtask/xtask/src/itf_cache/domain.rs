@@ -10,8 +10,9 @@ use std::{
 use itf_cache_domain::{
   closure_verdict, coverage_verdict, entry_verdict, is_mutant_entry_id as domain_is_mutant_entry_id,
   is_safe_rel_path as domain_is_safe_rel_path, is_valid_sha256_hex as domain_is_valid_sha256_hex,
-  mutant_divergence_verdict, schema_verdict, ClosureObservation, ClosureVerdict, CoverageFacts, CoverageVerdict,
-  EntryVerdict, MutantDivergenceFacts, MutantDivergenceVerdict, SchemaFacts, SchemaVerdict, TraceKind as DomainKind,
+  mutant_divergence_verdict, mutant_edit_list_verdict, mutant_edit_verdict, schema_verdict, ClosureObservation,
+  ClosureVerdict, CoverageFacts, CoverageVerdict, EntryVerdict, MutantDivergenceFacts, MutantDivergenceVerdict,
+  MutantEditFacts, MutantEditListVerdict, MutantEditVerdict, SchemaFacts, SchemaVerdict, TraceKind as DomainKind,
   TraceStructureFacts, TraceStructureVerdict,
 };
 use serde::{Deserialize, Serialize};
@@ -239,53 +240,59 @@ pub(crate) fn is_mutant_entry_id(entry_id: &str) -> bool {
   domain_is_mutant_entry_id(entry_id)
 }
 
-/// Apply `edits` in order to a cloned copy of `closure`, failing closed on empty edits, no-op
-/// edits, unsafe/out-of-closure paths, missing or ambiguous matches, or an unchanged result
-/// (#2957).
+/// Apply `edits` in order to a cloned copy of `closure`. `mutant_edit_verdict` decides about each
+/// edit on the text that the edits before it left, and `mutant_edit_list_verdict` about the whole
+/// list (#2957).
 pub(crate) fn apply_mutant_edits(
   root_spec: &str,
   closure: &BTreeMap<String, Vec<u8>>,
   edits: &[MutantEdit],
 ) -> Result<BTreeMap<String, Vec<u8>>, String> {
-  if edits.is_empty() {
-    return Err("mutant edits list must contain at least one edit".to_owned());
-  }
   let mut mutated = closure.clone();
   for (idx, edit) in edits.iter().enumerate() {
-    if edit.find.is_empty() {
-      return Err(format!("mutant edit #{idx} has an empty `find` string"));
-    }
-    if edit.find == edit.replace {
-      return Err(format!("mutant edit #{idx} is a no-op (`find` equals `replace`)"));
-    }
     let target_path = edit.file.as_deref().unwrap_or(root_spec);
-    if !is_safe_rel_path(target_path) || !target_path.ends_with(".qnt") {
-      return Err(format!("mutant edit #{idx} targets unsafe or non-.qnt path `{target_path}`"));
-    }
-    let raw = mutated
-      .get(target_path)
-      .ok_or_else(|| format!("mutant edit #{idx} targets `{target_path}`, which is not in `{root_spec}` closure"))?;
-    let text = std::str::from_utf8(raw)
-      .map_err(|err| format!("mutant edit #{idx} target `{target_path}` is not valid UTF-8: {err}"))?;
+    let decoded = mutated.get(target_path).map(|raw| std::str::from_utf8(raw));
+    let text = decoded.and_then(Result::ok).unwrap_or_default();
     let match_count = text.matches(&edit.find).count();
-    if match_count == 0 {
-      return Err(format!("mutant edit #{idx} did not match in `{target_path}`"));
-    }
-    if match_count > 1 {
-      return Err(format!(
-        "mutant edit #{idx} matched {match_count} times in `{target_path}` (must match exactly once)"
-      ));
-    }
-    let replaced = text.replacen(&edit.find, &edit.replace, 1);
-    mutated.insert(target_path.to_owned(), replaced.into_bytes());
+    let verdict = mutant_edit_verdict(MutantEditFacts {
+      find_is_empty:       edit.find.is_empty(),
+      replace_equals_find: edit.find == edit.replace,
+      target_path_valid:   is_safe_rel_path(target_path) && target_path.ends_with(".qnt"),
+      target_in_closure:   decoded.is_some(),
+      target_is_utf8:      matches!(decoded, Some(Ok(_))),
+      match_count:         u32::try_from(match_count).unwrap_or(u32::MAX),
+    });
+    let objection = match verdict {
+      | MutantEditVerdict::Apply => {
+        let replaced = text.replacen(&edit.find, &edit.replace, 1);
+        mutated.insert(target_path.to_owned(), replaced.into_bytes());
+        continue;
+      },
+      | MutantEditVerdict::EmptyFind => "has an empty `find` string".to_owned(),
+      | MutantEditVerdict::NoOpReplacement => "is a no-op (`find` equals `replace`)".to_owned(),
+      | MutantEditVerdict::InvalidTargetPath => format!("targets unsafe or non-.qnt path `{target_path}`"),
+      | MutantEditVerdict::TargetOutsideClosure => {
+        format!("targets `{target_path}`, which is not in `{root_spec}` closure")
+      },
+      | MutantEditVerdict::TargetNotUtf8 => {
+        let detail = decoded.and_then(Result::err).map(|err| err.to_string()).unwrap_or_default();
+        format!("target `{target_path}` is not valid UTF-8: {detail}")
+      },
+      | MutantEditVerdict::NoMatch => format!("did not match in `{target_path}`"),
+      | MutantEditVerdict::AmbiguousMatch => {
+        format!("matched {match_count} times in `{target_path}` (must match exactly once)")
+      },
+    };
+    return Err(format!("mutant edit #{idx} {objection}"));
   }
-  if mutated == *closure {
-    return Err(format!(
+  match mutant_edit_list_verdict(!edits.is_empty(), mutated != *closure) {
+    | MutantEditListVerdict::Accept => Ok(mutated),
+    | MutantEditListVerdict::NoEdits => Err("mutant edits list must contain at least one edit".to_owned()),
+    | MutantEditListVerdict::ClosureUnchanged => Err(format!(
       "[MUTANT_SPEC_UNCHANGED] applying {} mutant edit(s) left `{root_spec}` closure unchanged",
       edits.len()
-    ));
+    )),
   }
-  Ok(mutated)
 }
 
 fn canonicalize_json_value(value: &Value) -> Value {
@@ -333,8 +340,8 @@ pub(crate) fn compute_trace_states_fingerprint(bytes: &[u8]) -> Result<String, S
 /// Fingerprint the states of a baseline trace after checking its bytes against the `itf_json_hash`
 /// that the manifest records for it (#2957).
 ///
-/// An edited or stale file no longer shows the states of the baseline, so a mutant that differs from
-/// it proves nothing.
+/// An edited or stale file no longer shows the states of the baseline, so a mutant that differs
+/// from it proves nothing.
 pub(crate) fn compute_baseline_states_fingerprint(bytes: &[u8], itf_json_hash: &str) -> Result<String, String> {
   let actual = compute_sha256_hex(bytes);
   if actual != itf_json_hash {

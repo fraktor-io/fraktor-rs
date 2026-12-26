@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace itf_cache_domain
 
 /-- [itf_cache_domain::TraceKind]
-    Source: 'itf-cache-domain/src/lib.rs', lines 29:0-34:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 30:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive TraceKind where
@@ -29,7 +29,7 @@ inductive TraceKind where
 | Test : TraceKind
 
 /-- [itf_cache_domain::SchemaFacts]
-    Source: 'itf-cache-domain/src/lib.rs', lines 38:0-59:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 39:0-60:1
     Visibility: public -/
 structure SchemaFacts where
   entry_id_valid : Bool
@@ -44,7 +44,7 @@ structure SchemaFacts where
   itf_hash_valid : Bool
 
 /-- [itf_cache_domain::SchemaVerdict]
-    Source: 'itf-cache-domain/src/lib.rs', lines 63:0-84:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 64:0-85:1
     Visibility: public -/
 @[discriminant isize]
 inductive SchemaVerdict where
@@ -60,7 +60,7 @@ inductive SchemaVerdict where
 | InvalidItfHash : SchemaVerdict
 
 /-- [itf_cache_domain::ClosureObservation]
-    Source: 'itf-cache-domain/src/lib.rs', lines 88:0-103:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 89:0-104:1
     Visibility: public -/
 @[discriminant isize]
 inductive ClosureObservation where
@@ -73,7 +73,7 @@ inductive ClosureObservation where
 | Unreadable : ClosureObservation
 
 /-- [itf_cache_domain::ClosureVerdict]
-    Source: 'itf-cache-domain/src/lib.rs', lines 107:0-122:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 108:0-123:1
     Visibility: public -/
 @[discriminant isize]
 inductive ClosureVerdict where
@@ -86,7 +86,7 @@ inductive ClosureVerdict where
 | UnreadableQnt : ClosureVerdict
 
 /-- [itf_cache_domain::TraceStructureFacts]
-    Source: 'itf-cache-domain/src/lib.rs', lines 126:0-147:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 127:0-148:1
     Visibility: public -/
 structure TraceStructureFacts where
   trace_present : Bool
@@ -100,7 +100,7 @@ structure TraceStructureFacts where
   symbol_present_in_qnt : Bool
 
 /-- [itf_cache_domain::TraceStructureVerdict]
-    Source: 'itf-cache-domain/src/lib.rs', lines 151:0-169:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 152:0-170:1
     Visibility: public -/
 @[discriminant isize]
 inductive TraceStructureVerdict where
@@ -114,7 +114,7 @@ inductive TraceStructureVerdict where
 | MissingSpecSymbol : TraceStructureVerdict
 
 /-- [itf_cache_domain::EntryVerdict]
-    Source: 'itf-cache-domain/src/lib.rs', lines 173:0-186:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 174:0-187:1
     Visibility: public -/
 @[discriminant isize]
 inductive EntryVerdict where
@@ -123,7 +123,7 @@ inductive EntryVerdict where
 | Failed : ClosureVerdict → TraceStructureVerdict → EntryVerdict
 
 /-- [itf_cache_domain::CoverageFacts]
-    Source: 'itf-cache-domain/src/lib.rs', lines 191:0-201:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 192:0-202:1
     Visibility: public -/
 structure CoverageFacts where
   replays_readable : Bool
@@ -132,7 +132,7 @@ structure CoverageFacts where
   orphaned_entries : Std.U32
 
 /-- [itf_cache_domain::CoverageVerdict]
-    Source: 'itf-cache-domain/src/lib.rs', lines 205:0-220:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 206:0-221:1
     Visibility: public -/
 @[discriminant isize]
 inductive CoverageVerdict where
@@ -145,7 +145,7 @@ inductive CoverageVerdict where
 | UncoveredAndOrphaned : CoverageVerdict
 
 /-- [itf_cache_domain::ManifestVerdict]
-    Source: 'itf-cache-domain/src/lib.rs', lines 224:0-233:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 225:0-234:1
     Visibility: public -/
 @[discriminant isize]
 inductive ManifestVerdict where
@@ -155,7 +155,7 @@ inductive ManifestVerdict where
 | CoverageFailed : CoverageVerdict → ManifestVerdict
 
 /-- [itf_cache_domain::MutantGenerateFacts]
-    Source: 'itf-cache-domain/src/lib.rs', lines 238:0-251:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 239:0-252:1
     Visibility: public -/
 structure MutantGenerateFacts where
   is_mutant_entry : Bool
@@ -165,7 +165,7 @@ structure MutantGenerateFacts where
   selected_by_entry_id : Bool
 
 /-- [itf_cache_domain::MutantGenerateVerdict]
-    Source: 'itf-cache-domain/src/lib.rs', lines 255:0-272:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 256:0-273:1
     Visibility: public -/
 @[discriminant isize]
 inductive MutantGenerateVerdict where
@@ -179,18 +179,52 @@ inductive MutantGenerateVerdict where
 | CannotSkipExplicitMutant : MutantGenerateVerdict
 
 /-- [itf_cache_domain::MutantDivergenceFacts]
-    Source: 'itf-cache-domain/src/lib.rs', lines 277:0-283:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 278:0-284:1
     Visibility: public -/
 structure MutantDivergenceFacts where
   is_mutant_entry : Bool
   matches_baseline_trace : Bool
 
 /-- [itf_cache_domain::MutantDivergenceVerdict]
-    Source: 'itf-cache-domain/src/lib.rs', lines 287:0-292:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 288:0-293:1
     Visibility: public -/
 @[discriminant isize]
 inductive MutantDivergenceVerdict where
 | Ok : MutantDivergenceVerdict
 | MatchesBaseline : MutantDivergenceVerdict
+
+/-- [itf_cache_domain::MutantEditFacts]
+    Source: 'itf-cache-domain/src/lib.rs', lines 297:0-310:1
+    Visibility: public -/
+structure MutantEditFacts where
+  find_is_empty : Bool
+  replace_equals_find : Bool
+  target_path_valid : Bool
+  target_in_closure : Bool
+  target_is_utf8 : Bool
+  match_count : Std.U32
+
+/-- [itf_cache_domain::MutantEditVerdict]
+    Source: 'itf-cache-domain/src/lib.rs', lines 314:0-331:1
+    Visibility: public -/
+@[discriminant isize]
+inductive MutantEditVerdict where
+| Apply : MutantEditVerdict
+| EmptyFind : MutantEditVerdict
+| NoOpReplacement : MutantEditVerdict
+| InvalidTargetPath : MutantEditVerdict
+| TargetOutsideClosure : MutantEditVerdict
+| TargetNotUtf8 : MutantEditVerdict
+| NoMatch : MutantEditVerdict
+| AmbiguousMatch : MutantEditVerdict
+
+/-- [itf_cache_domain::MutantEditListVerdict]
+    Source: 'itf-cache-domain/src/lib.rs', lines 335:0-342:1
+    Visibility: public -/
+@[discriminant isize]
+inductive MutantEditListVerdict where
+| Accept : MutantEditListVerdict
+| NoEdits : MutantEditListVerdict
+| ClosureUnchanged : MutantEditListVerdict
 
 end itf_cache_domain

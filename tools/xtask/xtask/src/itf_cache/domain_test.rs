@@ -507,6 +507,47 @@ fn apply_mutant_edits_validates_target_uniqueness_and_non_triviality() {
 }
 
 #[test]
+fn apply_mutant_edits_names_the_first_objection() {
+  let root = "crates/demo/specs/model.qnt";
+  let mut closure = sample_closure("module m { pure val X = 1 action init = true action step = true }", None);
+  closure.insert("crates/demo/specs/binary.qnt".to_owned(), vec![0xff]);
+  let edit = |find: &str, replace: &str, file: Option<&str>| MutantEdit {
+    find:    find.to_owned(),
+    replace: replace.to_owned(),
+    file:    file.map(str::to_owned),
+  };
+  let refusal = |edits: &[MutantEdit]| apply_mutant_edits(root, &closure, edits).expect_err("refuse the edits");
+
+  assert_eq!(refusal(&[]), "mutant edits list must contain at least one edit");
+  // Each edit also has the objections of the edits after it, as far as they can occur together.
+  let cases = [
+    (edit("", "", Some("../escape.qnt")), "has an empty `find` string"),
+    (edit("absent", "absent", Some("../escape.qnt")), "is a no-op (`find` equals `replace`)"),
+    (edit("absent", "x", Some("../escape.qnt")), "targets unsafe or non-.qnt path `../escape.qnt`"),
+    (edit("absent", "x", Some("crates/demo/README.md")), "targets unsafe or non-.qnt path `crates/demo/README.md`"),
+    (
+      edit("absent", "x", Some("other.qnt")),
+      "targets `other.qnt`, which is not in `crates/demo/specs/model.qnt` closure",
+    ),
+    (
+      edit("absent", "x", Some("crates/demo/specs/binary.qnt")),
+      "target `crates/demo/specs/binary.qnt` is not valid UTF-8: invalid utf-8 sequence of 1 bytes from index 0",
+    ),
+    (edit("absent", "x", None), "did not match in `crates/demo/specs/model.qnt`"),
+    (edit("action", "x", None), "matched 2 times in `crates/demo/specs/model.qnt` (must match exactly once)"),
+  ];
+  for (refused, objection) in cases {
+    // The first edit applies, so the number in the message is that of the refused edit.
+    let edits = [edit("X = 1", "X = 9", None), refused];
+    assert_eq!(refusal(&edits), format!("mutant edit #1 {objection}"));
+  }
+  assert_eq!(
+    refusal(&[edit("X = 1", "X = 9", None), edit("X = 9", "X = 1", None)]),
+    "[MUTANT_SPEC_UNCHANGED] applying 2 mutant edit(s) left `crates/demo/specs/model.qnt` closure unchanged"
+  );
+}
+
+#[test]
 fn verify_manifest_catches_mutant_matching_baseline_by_hash_or_semantic_states() {
   let closure = sample_closure("module m { action init = true action step = true run smokeTest = init }", None);
   let baseline_trace = VALID_TEST_TRACE;

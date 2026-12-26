@@ -1,5 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
 import ItfCache.Funs
+import ItfCache.MutantEdit
 import ItfCache.MutantEntry
 
 /-!
