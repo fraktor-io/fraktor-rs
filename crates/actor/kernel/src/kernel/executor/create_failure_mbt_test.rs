@@ -200,7 +200,7 @@ impl CreateFailure {
   fn apply(&mut self, action: &str) -> Result {
     let (child, parent) = (self.child.clone(), self.parent.clone());
     match action {
-      | "Start" => {},
+      | "Start" | "Rests" => {},
       | "StartFails" => {
         self.raised += 1;
         self.fails.store(true, Ordering::SeqCst);
