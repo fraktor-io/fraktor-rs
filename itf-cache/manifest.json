@@ -4810,6 +4810,58 @@
       "qnt_closure_hash": "d039bae273cf089cecb55553491713148404c39c8c0c441e08f9ebd70a7fb1d3",
       "itf_json_hash": "c77fbafdbc8a469d44d66bda8cbae991bbcab65821f7484b5825484a007e1653"
     },
+    "config_self_reference_boundary/init": {
+      "spec": "crates/config/kernel/specs/boundary/config_self_reference_boundary.qnt",
+      "trace": "itf-cache/traces/config_self_reference_boundary/init.itf.json",
+      "kind": "run",
+      "main": "config_self_reference",
+      "init": "init",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "max_steps": 200,
+      "mbt": true,
+      "qnt_closure_hash": "a88832d405af01bd9be4723000b48a3567b90e5fdd2e531310dd65896f368c7f",
+      "itf_json_hash": "a4b5a8672d110789b4a6b98f3b8887dc29d53ee1b9e275ab2d0d7ec02ccfeb5e"
+    },
+    "config_self_reference_boundary/initGlobalCommit": {
+      "spec": "crates/config/kernel/specs/boundary/config_self_reference_boundary.qnt",
+      "trace": "itf-cache/traces/config_self_reference_boundary/initGlobalCommit.itf.json",
+      "kind": "run",
+      "main": "config_self_reference",
+      "init": "initGlobalCommit",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "max_steps": 200,
+      "mbt": true,
+      "qnt_closure_hash": "a88832d405af01bd9be4723000b48a3567b90e5fdd2e531310dd65896f368c7f",
+      "itf_json_hash": "c7a8c64aaf7843829e98aa86eef998238249cc5a371a9a97f0c2b50e0d6e3c66"
+    },
+    "config_self_reference_boundary/initOptionalCycleFails": {
+      "spec": "crates/config/kernel/specs/boundary/config_self_reference_boundary.qnt",
+      "trace": "itf-cache/traces/config_self_reference_boundary/initOptionalCycleFails.itf.json",
+      "kind": "run",
+      "main": "config_self_reference",
+      "init": "initOptionalCycleFails",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "max_steps": 200,
+      "mbt": true,
+      "qnt_closure_hash": "a88832d405af01bd9be4723000b48a3567b90e5fdd2e531310dd65896f368c7f",
+      "itf_json_hash": "79ccc93082bd3d27dfbd1e4eef5dc77a005718e15b7dfa3186b06160b5ce82cd"
+    },
+    "config_self_reference_boundary/initSeesItself": {
+      "spec": "crates/config/kernel/specs/boundary/config_self_reference_boundary.qnt",
+      "trace": "itf-cache/traces/config_self_reference_boundary/initSeesItself.itf.json",
+      "kind": "run",
+      "main": "config_self_reference",
+      "init": "initSeesItself",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "max_steps": 200,
+      "mbt": true,
+      "qnt_closure_hash": "a88832d405af01bd9be4723000b48a3567b90e5fdd2e531310dd65896f368c7f",
+      "itf_json_hash": "1c15ba845e90a89ad23ab17b50b38ed240c7687171076613259d66fffe67aec3"
+    },
     "constructor_children_contract/constructor_children_reject-first-child": {
       "spec": "crates/actor/kernel/specs/interface/constructor_children_contract.qnt",
       "trace": "itf-cache/traces/constructor_children_contract/constructor_children_reject-first-child.itf.json",

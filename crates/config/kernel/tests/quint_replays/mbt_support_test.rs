@@ -15,7 +15,14 @@ use std::{
 use fraktor_config_kernel::value::ConfigValue;
 
 const SEED: &str = "0x2879";
-const MAX_STEPS: usize = 8;
+
+/// A Quint spec of this crate and how its traces are generated.
+pub(crate) struct QuintSpec {
+  /// Path below the crate directory. The file stem names the directory of the cached traces.
+  pub(crate) path: &'static str,
+  pub(crate) main: &'static str,
+  pub(crate) max_steps: usize,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MbtMode {
@@ -34,16 +41,16 @@ impl MbtMode {
   }
 }
 
-/// Loads dual-mode (`live` / `cache`) Quint ITF traces for `spec_crate_rel` starting at `init` and
+/// Loads dual-mode (`live` / `cache`) Quint ITF traces for `spec` starting at `init` and
 /// passes them to `replay`.
 pub(crate) fn run_mbt<R>(
-  spec_crate_rel: &str,
+  spec: &QuintSpec,
   init: &str,
   samples: usize,
   test_name: &str,
   replay: impl FnOnce(&[ConfigValue]) -> R,
 ) -> R {
-  let traces = load_traces(spec_crate_rel, init, samples, test_name);
+  let traces = load_traces(spec, init, samples, test_name);
   replay(&traces)
 }
 
@@ -78,6 +85,50 @@ pub(crate) fn field_bigint(obj: &ConfigValue, key: &str) -> u64 {
     },
     | Some(ConfigValue::Int(n, _)) => u64::try_from(*n).expect("non-negative int"),
     | other => panic!("expected integer field `{key}`, got {other:?}"),
+  }
+}
+
+pub(crate) fn field<'a>(obj: &'a ConfigValue, key: &str) -> &'a ConfigValue {
+  let ConfigValue::Object(map) = obj else {
+    panic!("expected object with `{key}`");
+  };
+  map.get(key).unwrap_or_else(|| panic!("missing field `{key}`"))
+}
+
+pub(crate) fn field_bool(obj: &ConfigValue, key: &str) -> bool {
+  match field(obj, key) {
+    | ConfigValue::Bool(value, _) => *value,
+    | other => panic!("expected boolean field `{key}`, got {other:?}"),
+  }
+}
+
+pub(crate) fn field_list<'a>(obj: &'a ConfigValue, key: &str) -> &'a [ConfigValue] {
+  match field(obj, key) {
+    | ConfigValue::List(items, _) => items,
+    | other => panic!("expected list field `{key}`, got {other:?}"),
+  }
+}
+
+/// Returns the entries of a Quint map with string keys.
+pub(crate) fn field_map<'a>(obj: &'a ConfigValue, key: &str) -> BTreeMap<&'a str, &'a ConfigValue> {
+  let entry = |pair: &'a ConfigValue| match pair {
+    | ConfigValue::List(kv, _) => match kv.as_slice() {
+      | [ConfigValue::String(name, _), value] => (name.as_str(), value),
+      | other => panic!("expected a pair with a string key in `{key}`, got {other:?}"),
+    },
+    | other => panic!("expected a pair in `{key}`, got {other:?}"),
+  };
+  field_list(field(obj, key), "#map").iter().map(entry).collect()
+}
+
+/// Reads a Quint integer.
+pub(crate) fn integer(value: &ConfigValue) -> i64 {
+  match value {
+    | ConfigValue::Int(n, _) => *n,
+    | other => match field(other, "#bigint") {
+      | ConfigValue::String(digits, _) => digits.parse().expect("parse #bigint"),
+      | digits => panic!("expected `#bigint` string, got {digits:?}"),
+    },
   }
 }
 
@@ -138,12 +189,13 @@ fn record_cache_evidence(spec_rel: &str, test_name: &str, steps: usize) {
   file.write_all(line.as_bytes()).expect("write evidence line");
 }
 
-fn load_traces(spec_crate_rel: &str, init: &str, samples: usize, test_name: &str) -> Vec<ConfigValue> {
+fn load_traces(spec: &QuintSpec, init: &str, samples: usize, test_name: &str) -> Vec<ConfigValue> {
   let root = repo_root();
-  let spec_rel = spec_repo_rel(spec_crate_rel);
+  let spec_rel = spec_repo_rel(spec.path);
   match MbtMode::from_env() {
     | MbtMode::Cache => {
-      let cache_path = root.join(format!("itf-cache/traces/config_resolution_contract/{init}.itf.json"));
+      let stem = Path::new(spec.path).file_stem().and_then(|stem| stem.to_str()).expect("spec file stem");
+      let cache_path = root.join(format!("itf-cache/traces/{stem}/{init}.itf.json"));
       let raw = fs::read_to_string(&cache_path)
         .unwrap_or_else(|e| panic!("read cached ITF trace {}: {e}", cache_path.display()));
       let parsed = ConfigValue::parse_str(&raw).expect("parse cached ITF JSON");
@@ -152,12 +204,12 @@ fn load_traces(spec_crate_rel: &str, init: &str, samples: usize, test_name: &str
       record_cache_evidence(&spec_rel, test_name, steps);
       traces
     },
-    | MbtMode::Live => run_quint_live(&root, &spec_rel, init, samples),
+    | MbtMode::Live => run_quint_live(&root, spec, &spec_rel, init, samples),
   }
 }
 
-fn run_quint_live(root: &Path, spec_rel: &str, init: &str, samples: usize) -> Vec<ConfigValue> {
-  let tmp_dir = env::temp_dir().join(format!("fraktor-cfg10-mbt-{}-{init}", std::process::id()));
+fn run_quint_live(root: &Path, spec: &QuintSpec, spec_rel: &str, init: &str, samples: usize) -> Vec<ConfigValue> {
+  let tmp_dir = env::temp_dir().join(format!("fraktor-{}-mbt-{}-{init}", spec.main, std::process::id()));
   if tmp_dir.exists() {
     fs::remove_dir_all(&tmp_dir).expect("clean temp dir");
   }
@@ -169,12 +221,12 @@ fn run_quint_live(root: &Path, spec_rel: &str, init: &str, samples: usize) -> Ve
     .args([
       "run",
       "--mbt",
-      "--main=config_resolution",
+      &format!("--main={}", spec.main),
       &format!("--init={init}"),
       "--step=step",
       &format!("--seed={SEED}"),
       &format!("--max-samples={samples}"),
-      &format!("--max-steps={MAX_STEPS}"),
+      &format!("--max-steps={}", spec.max_steps),
       &format!("--n-traces={samples}"),
       &format!("--out-itf={}", out_pattern.display()),
       spec_rel,

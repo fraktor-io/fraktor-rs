@@ -9,6 +9,8 @@ quint:
   specs:
     - spec: crates/config/kernel/specs/interface/config_resolution_contract.qnt
       model_internal: [init, initWith, initSkipCycleCheck, initOptionalMissingFails, initReverseMergeOrder, step, setLit, setReq, setOpt, setFallbackLit, setBudget, runResolve, idle]
+    - spec: crates/config/kernel/specs/boundary/config_self_reference_boundary.qnt
+      model_internal: [init, initWith, initGlobalCommit, initSeesItself, initOptionalCycleFails, step, resolveStep, checkedStep, choose, beginField, finishDocument, failDocument, advance, readLayer, lookUp, useValue, unwindCycle, completeField, keepDocument, keepTables, decideNothing, stay, stop]
 scenarios:
   SCN-CRES-001:
     quint_runs: [optionalMissingRemovesTest]
@@ -45,6 +47,14 @@ scenarios:
     lean_theorems: [fraktor_config_domain.unresolved_winner_delays]
     fuzz_targets: [config_resolve]
     upstream_sources: [HOCON.md#duplicate-keys-and-object-merging@v1.4.9, HOCON.md#value-concatenation@v1.4.9, ConfigTest.scala::test09DelayedMerge@v1.4.9]
+  SCN-CRES-006:
+    quint_runs: [listCycleTest, nestedMergeTest, childPathTest, optionalSelfTest, optionalPairTest, optionalInMergeTest, exchangeTest, requiredSelfTest, requiredPairTest, missingTargetTest, hiddenCycleTest, globalCommitBreaksNestedMergeTest, globalCommitChangesListCycleTest, seesItselfFailsExchangeTest]
+    quint_invariants: [contractKept, selfRefReadsBelow, noRepeatedEvaluation, scopesNarrow, aliasesAgree]
+    mbt_replays: [mbt-replays/config-self-reference.json]
+    rust_tests: [crates/config/domain/tests/config_resolve_test.rs::stack_window_shows_only_the_layers_below_the_current_one, crates/config/domain/tests/config_resolve_test.rs::lookup_restrictions_only_narrow, crates/config/domain/tests/config_resolve_test.rs::memo_scope_keeps_restricted_results_out_of_the_document, crates/config/domain/tests/config_resolve_test.rs::cycle_verdict_omits_only_optional_links_of_the_cycle, crates/config/kernel/tests/config_self_ref_test.rs::alias_of_a_field_whose_cycle_passes_through_a_list, crates/config/kernel/tests/config_self_ref_test.rs::nested_delayed_merges_do_not_leak_a_partial_alias, crates/config/kernel/tests/config_self_ref_test.rs::child_path_through_a_substitution_keeps_the_parent_restriction, crates/config/kernel/tests/config_self_ref_test.rs::optional_cycles_count_as_missing_values, crates/config/kernel/tests/config_self_ref_test.rs::self_references_look_back, crates/config/kernel/tests/config_self_ref_test.rs::required_self_references_without_an_earlier_value_are_cycles, crates/config/kernel/tests/config_self_ref_test.rs::long_self_reference_chains_fail_with_a_limit]
+    lean_theorems: [fraktor_config_domain.window_strictly_below, fraktor_config_domain.window_excludes_current, fraktor_config_domain.window_empty_iff_nothing_below, fraktor_config_domain.narrows_iff_shows_less, fraktor_config_domain.narrowing_well_founded, fraktor_config_domain.restriction_covers, fraktor_config_domain.document_iff_unrestricted_and_finished, fraktor_config_domain.unfinished_is_not_retained, fraktor_config_domain.cycle_omitted_iff_optional_link]
+    fuzz_targets: [config_resolve]
+    upstream_sources: [HOCON.md#self-referential-substitutions@v1.4.9, ConfigSubstitutionTest.scala::substSelfReference@v1.4.9]
 negative_control_runs:
   - run: initSkipCycleCheck
     breaks: [cycleIffGraphCycle]
@@ -55,3 +65,12 @@ negative_control_runs:
   - run: initReverseMergeOrder
     breaks: [mergeStackOrder]
     ears: [EARS-CRES-007]
+  - run: initGlobalCommit
+    breaks: [contractKept]
+    ears: [EARS-CRES-008]
+  - run: initSeesItself
+    breaks: [selfRefReadsBelow]
+    ears: [EARS-CRES-008]
+  - run: initOptionalCycleFails
+    breaks: []
+    ears: [EARS-CRES-004]

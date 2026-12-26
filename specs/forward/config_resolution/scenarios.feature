@@ -32,3 +32,9 @@ Feature: HOCON substitution cycle detection, lookup verdicts, and expansion budg
     Given a parsed HOCON Config with delayed merge stacks and string, list, or object concatenations containing required or optional substitutions
     When Config::resolve or partial getters are invoked
     Then merge stacks resolve in definition order with winning layers first, concatenations preserve whitespace and optional-missing rules, and known non-object fields remain readable before resolution
+
+  @SCN-CRES-006 @EARS-CRES-008 @status:forward-draft
+  Scenario: Resolve self-referential substitutions against layers strictly below the current definition
+    Given a parsed HOCON Config whose substitutions lead back to their own field in a merge stack
+    When Config::resolve evaluates the stack
+    Then each self-reference reads the definitions strictly below its own layer, aliases of one field have the same value, and a cycle without an earlier definition is missing for an optional substitution and an error otherwise

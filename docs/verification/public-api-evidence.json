@@ -579,12 +579,24 @@
       "tools/lean/product/ConfigResolve/Proofs.lean#required_missing_not_value",
       "tools/lean/product/ConfigResolve/Proofs.lean#expansion_bytes_le_max",
       "tools/lean/product/ConfigResolve/Proofs.lean#expansion_steps_le_max",
-      "tools/lean/product/ConfigResolve/Proofs.lean#expansion_exhaust_sticky"
+      "tools/lean/product/ConfigResolve/Proofs.lean#expansion_exhaust_sticky",
+      "tools/lean/product/ConfigResolve/Proofs.lean#window_strictly_below",
+      "tools/lean/product/ConfigResolve/Proofs.lean#window_excludes_current",
+      "tools/lean/product/ConfigResolve/Proofs.lean#window_empty_iff_nothing_below",
+      "tools/lean/product/ConfigResolve/Proofs.lean#narrows_iff_shows_less",
+      "tools/lean/product/ConfigResolve/Proofs.lean#narrowing_well_founded",
+      "tools/lean/product/ConfigResolve/Proofs.lean#restriction_covers",
+      "tools/lean/product/ConfigResolve/Proofs.lean#document_iff_unrestricted_and_finished",
+      "tools/lean/product/ConfigResolve/Proofs.lean#unfinished_is_not_retained",
+      "tools/lean/product/ConfigResolve/Proofs.lean#cycle_omitted_iff_optional_link"
     ],
     "mbt": [
-      "config-resolution"
+      "config-resolution",
+      "config-self-reference"
     ],
     "quint": [
+      "crates/config/kernel/specs/boundary/config_self_reference_boundary.qnt#selfRefReadsBelow",
+      "crates/config/kernel/specs/boundary/config_self_reference_boundary.qnt#contractKept",
       "crates/config/kernel/specs/interface/config_resolution_contract.qnt#noPartialSuccess",
       "crates/config/kernel/specs/interface/config_resolution_contract.qnt#cycleIffGraphCycle",
       "crates/config/kernel/specs/interface/config_resolution_contract.qnt#optionalMissingRemoves",

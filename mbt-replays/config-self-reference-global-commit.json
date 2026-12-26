@@ -1,0 +1,13 @@
+{
+  "spec": "crates/config/kernel/specs/boundary/config_self_reference_boundary.qnt",
+  "source": "crates/config/kernel/tests/quint_replays/config_self_reference_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-config-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-config-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Config kernel MBT",
+  "role": "negative",
+  "test": "config_self_reference_mbt_test::config_self_reference_rejects_global_commit"
+}
