@@ -2413,6 +2413,84 @@ def tls.tls_flush_wrap.TlsFlushWrap.judge
       else ok tls.tls_flush_wrap.TlsFlushWrap.Stuck
     else ok tls.tls_flush_wrap.TlsFlushWrap.Continue
 
+/-- [fraktor_stream_kernel_domain::tls::tls_phase::{fraktor_stream_kernel_domain::tls::tls_phase::TlsPhase}::owes_flush]:
+    Source: 'crates/stream/kernel-domain/src/tls/tls_phase.rs', lines 45:2-55:3
+    Visibility: public -/
+def tls.tls_phase.TlsPhase.owes_flush
+  (self : tls.tls_phase.TlsPhase) (close_owed : Bool) : Result Bool := do
+  match self with
+  | tls.tls_phase.TlsPhase.Bidirectional => ok false
+  | tls.tls_phase.TlsPhase.FlushingOutbound => ok true
+  | tls.tls_phase.TlsPhase.AwaitingClose => ok false
+  | tls.tls_phase.TlsPhase.OutboundClosed => ok close_owed
+  | tls.tls_phase.TlsPhase.InboundClosed => ok false
+  | tls.tls_phase.TlsPhase.TransportOutputCancelled => ok false
+  | tls.tls_phase.TlsPhase.Completed => ok false
+
+/-- [fraktor_stream_kernel_domain::tls::tls_phase::{fraktor_stream_kernel_domain::tls::tls_phase::TlsPhase}::reads_records]:
+    Source: 'crates/stream/kernel-domain/src/tls/tls_phase.rs', lines 62:2-69:3
+    Visibility: public -/
+def tls.tls_phase.TlsPhase.reads_records
+  (self : tls.tls_phase.TlsPhase) (close_owed : Bool) (transport_demand : Bool)
+  (plaintext_taken : Bool) :
+  Result Bool
+  := do
+  match self with
+  | tls.tls_phase.TlsPhase.Bidirectional => ok plaintext_taken
+  | tls.tls_phase.TlsPhase.FlushingOutbound => ok false
+  | tls.tls_phase.TlsPhase.AwaitingClose => ok true
+  | tls.tls_phase.TlsPhase.OutboundClosed =>
+    if plaintext_taken
+    then if transport_demand
+         then ok true
+         else ok (¬ close_owed)
+    else ok false
+  | tls.tls_phase.TlsPhase.InboundClosed => ok plaintext_taken
+  | tls.tls_phase.TlsPhase.TransportOutputCancelled => ok plaintext_taken
+  | tls.tls_phase.TlsPhase.Completed => ok plaintext_taken
+
+/-- [fraktor_stream_kernel_domain::tls::tls_transport_input::{fraktor_stream_kernel_domain::tls::tls_transport_input::TlsTransportInput}::needs_bytes]:
+    Source: 'crates/stream/kernel-domain/src/tls/tls_transport_input.rs', lines 34:2-36:3
+    Visibility: public -/
+def tls.tls_transport_input.TlsTransportInput.needs_bytes
+  (self : tls.tls_transport_input.TlsTransportInput) : Result Bool := do
+  if self.holds_bytes
+  then ok self.incomplete
+  else ok true
+
+/-- [fraktor_stream_kernel_domain::tls::tls_transport_input::{fraktor_stream_kernel_domain::tls::tls_transport_input::TlsTransportInput}::is_depleted]:
+    Source: 'crates/stream/kernel-domain/src/tls/tls_transport_input.rs', lines 40:2-42:3
+    Visibility: public -/
+def tls.tls_transport_input.TlsTransportInput.is_depleted
+  (self : tls.tls_transport_input.TlsTransportInput) : Result Bool := do
+  if self.ended
+  then tls.tls_transport_input.TlsTransportInput.needs_bytes self
+  else ok false
+
+/-- [fraktor_stream_kernel_domain::tls::tls_phase::{fraktor_stream_kernel_domain::tls::tls_phase::TlsPhase}::ends_inbound]:
+    Source: 'crates/stream/kernel-domain/src/tls/tls_phase.rs', lines 74:2-80:3
+    Visibility: public -/
+def tls.tls_phase.TlsPhase.ends_inbound
+  (self : tls.tls_phase.TlsPhase)
+  (input : tls.tls_transport_input.TlsTransportInput) (drains_accepted : Bool)
+  :
+  Result Bool
+  := do
+  match self with
+  | tls.tls_phase.TlsPhase.Bidirectional =>
+    tls.tls_transport_input.TlsTransportInput.is_depleted input
+  | tls.tls_phase.TlsPhase.FlushingOutbound => ok false
+  | tls.tls_phase.TlsPhase.AwaitingClose => ok false
+  | tls.tls_phase.TlsPhase.OutboundClosed =>
+    tls.tls_transport_input.TlsTransportInput.is_depleted input
+  | tls.tls_phase.TlsPhase.InboundClosed =>
+    let b ← tls.tls_transport_input.TlsTransportInput.is_depleted input
+    if b
+    then ok (¬ drains_accepted)
+    else ok false
+  | tls.tls_phase.TlsPhase.TransportOutputCancelled => ok false
+  | tls.tls_phase.TlsPhase.Completed => ok false
+
 /-- [fraktor_stream_kernel_domain::traversal::island_cursor::{fraktor_stream_kernel_domain::traversal::island_cursor::IslandCursor}::new]:
     Source: 'crates/stream/kernel-domain/src/traversal/island_cursor.rs', lines 33:2-35:3
     Visibility: public -/

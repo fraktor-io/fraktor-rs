@@ -20,6 +20,9 @@
 // `close_notify` of the peer, the report of a truncation, the bound of the unwraps that ask for a wrap, and
 // the release of the engine.
 //
+// `init` takes any live state of the shape `shaped`, and `inductive` asks one step to keep the shape and the
+// rules. So `quint verify` with one step covers runs of every length. Each run begins at the real `start`.
+//
 // Each action of the engine is one `TlsEngineStatus` with one `TlsHandshakeStatus`, and the stage chooses
 // what follows. A mutant records the action that it plays, so the replay sends the stage the same signal.
 //
@@ -66,6 +69,8 @@ module io_tls_impl {
     userInDepleted: bool,
     userOutCancelled: bool,
     transportInFinished: bool,
+    // The stage holds a complete record that it has not read.
+    held: bool,
     // The stage has cancelled the transport input.
     transportInCancelled: bool,
     transportOutCancelled: bool,
@@ -94,6 +99,9 @@ module io_tls_impl {
     | UserOutCancel
     | DrainFinished
     | DeliverWhileOutboundClosed
+    | HoldRecord
+    | RecordNeedsWrap
+    | ReadHeldRecord
     | EndInboundBeforeFlush
     | FlushCloseNotify
     | FlushNeedsWrap
@@ -141,6 +149,7 @@ module io_tls_impl {
     userInDepleted: false,
     userOutCancelled: false,
     transportInFinished: false,
+    held: false,
     transportInCancelled: false,
     transportOutCancelled: false,
     truncationPending: false,
@@ -184,6 +193,10 @@ module io_tls_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:256-261
   pure def owesCloseNotify(s: State): bool = s.phase == OutboundClosed and s.outboundDone
 
+  // A record that the stage holds keeps the end of the transport input waiting, so the flush goes first.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:1063-1066
+  pure def flushesNext(s: State): bool = owesCloseNotify(s) and (not(s.transportInFinished) or s.held)
+
   // `peerGone`: nothing more is to come from the peer, or the engine cannot read it.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:771-779
   pure def letGo(s: State, peerGone: bool): State = {
@@ -226,7 +239,7 @@ module io_tls_impl {
   // The first signal may be ignored or wait for a drain. The second one closes what is still open.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:359-373
   pure def userCancelled(s: State): State = {
-    val cancelled = { ...s, userOutCancelled: true }
+    val cancelled = { ...s, userOutCancelled: true, held: false }
     val after =
       if (s.phase == Bidirectional and (s.ignoreCancel or draining(cancelled))) { ...cancelled, phase: InboundClosed }
       else if (s.phase == AwaitingClose) { if (s.transportOutCancelled) completed(cancelled) else cancelled }
@@ -237,7 +250,7 @@ module io_tls_impl {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:447-466
   pure def flushed(s: State): State = {
-    val sent = { ...lastWrap(s), seen: contract::sendsClose(s.seen) }
+    val sent = { ...lastWrap(s), held: false, seen: contract::sendsClose(s.seen) }
     if (s.inboundDone or s.transportInFinished) completed(sent) else { ...sent, phase: AwaitingClose }
   }
 
@@ -276,8 +289,122 @@ module io_tls_impl {
     truncationPending: shouldReportInboundTruncation(s.sessionEstablished, s.inboundDone, s.userOutCancelled),
   }
 
+  // The live states of a phase: each field that the phase decides gets the one value that it can have, and the
+  // others stay as they are. A state has the shape when this changes nothing.
+  // fraktor-added: the induction hypothesis of `inductive`.
+  pure def shapedByPhase(s: State): State = {
+    val open = {
+      ...s, outboundDone: false, inboundDone: false, closeInboundCalls: 0, userOutCancelled: false,
+      transportInCancelled: false, transportOutCancelled: false, truncationPending: false,
+      truncationReported: false, owesWrap: false, closeWraps: 0, seen: contract::initial,
+    }
+    match s.phase {
+      | Bidirectional => { ...open, held: s.held or s.transportInFinished }
+      | OutboundClosed => {
+          ...open, userInDepleted: true, accepted: 0,
+          outboundDone: not(s.ignoreComplete), owesWrap: not(s.ignoreComplete),
+          closeWraps: if (s.ignoreComplete) 0 else s.closeWraps,
+          held: s.held or (s.ignoreComplete and s.transportInFinished),
+        }
+      | InboundClosed => {
+          ...open, userOutCancelled: true, held: false,
+          sessionEstablished: s.sessionEstablished or not(s.ignoreCancel),
+          transportInFinished: s.transportInFinished and not(s.ignoreCancel),
+          inboundDone: s.inboundDone and not(s.ignoreCancel) and not(s.transportInFinished),
+        }
+      | FlushingOutbound => {
+          // The end of the plaintext input, a cancel that is not ignored, or the end of the transport input.
+          val closed = s.outboundDone and (s.userInDepleted
+            or (if (s.userOutCancelled) not(s.ignoreCancel) else s.transportInFinished and s.sessionEstablished))
+          {
+            ...s, outboundDone: closed, inboundDone: s.inboundDone or not(closed), owesWrap: true, held: false,
+            transportInCancelled: false, transportOutCancelled: false, truncationPending: false,
+            truncationReported: s.truncationReported and s.transportInFinished,
+            closeInboundCalls: if (s.transportInFinished) s.closeInboundCalls else 0,
+            seen: contract::initial,
+          }
+        }
+      | AwaitingClose => {
+          ...open, outboundDone: true, transportInFinished: false, held: false, accepted: 0,
+          userInDepleted: s.userInDepleted or s.ignoreCancel or not(s.userOutCancelled),
+          userOutCancelled: s.userOutCancelled, closeWraps: s.closeWraps,
+          transportOutCancelled: s.transportOutCancelled and not(s.userOutCancelled),
+          seen: contract::sendsClose(contract::initial),
+        }
+      | TransportOutputCancelled => {
+          ...s, transportOutCancelled: true, truncationPending: false, transportInCancelled: false,
+          seen: { ...contract::initial, sentClose: s.seen.sentClose },
+        }
+      | Completed => {
+          ...s,
+          outboundDone: s.outboundDone and (s.transportOutCancelled
+            or not(s.ignoreCancel and s.userOutCancelled and not(s.userInDepleted))),
+          owesWrap: s.owesWrap and s.transportOutCancelled,
+          truncationPending: s.truncationPending and s.transportOutCancelled,
+          seen: { ...contract::initial, sentClose: s.seen.sentClose },
+        }
+    }
+  }
+
+  // Before the handshake the stage accepts no plaintext, holds no record and hears of no end.
+  // fraktor-added: the induction hypothesis of `inductive`.
+  pure def shaped(s: State): State = {
+    val t = shapedByPhase(s)
+    val established = t.sessionEstablished
+    val reported = established and (t.truncationReported or t.closeInboundCalls > 0)
+    {
+      ...t, stageClosed: false, failed: false, bufferReleases: 0,
+      accepted: if (established and not(t.outboundDone)) t.accepted else 0,
+      transportInFinished: t.transportInFinished and established,
+      held: t.held and established,
+      truncationPending: t.truncationPending and established,
+      truncationReported: reported,
+      closeInboundCalls: if (reported) t.closeInboundCalls else 0,
+    }
+  }
+
+  // Any live state of the shape. No guard and no rule reads `wrapped` and `plaintext`, so they begin at zero.
+  // fraktor-added: the start of the induction step.
+  action init: bool = {
+    nondet phase = Set(Bidirectional, FlushingOutbound, AwaitingClose, OutboundClosed, InboundClosed,
+      TransportOutputCancelled, Completed).oneOf()
+    nondet ignoreCancel = Bool.oneOf()
+    nondet ignoreComplete = Bool.oneOf()
+    nondet sessionEstablished = Bool.oneOf()
+    nondet accepted = 0.to(MAX_ACCEPTED).oneOf()
+    nondet outboundDone = Bool.oneOf()
+    nondet inboundDone = Bool.oneOf()
+    nondet closeInboundCalls = 0.to(1).oneOf()
+    nondet userInDepleted = Bool.oneOf()
+    nondet userOutCancelled = Bool.oneOf()
+    nondet transportInFinished = Bool.oneOf()
+    nondet held = Bool.oneOf()
+    nondet transportInCancelled = Bool.oneOf()
+    nondet transportOutCancelled = Bool.oneOf()
+    nondet truncationPending = Bool.oneOf()
+    nondet truncationReported = Bool.oneOf()
+    nondet reentries = 0.to(MAX_REENTRIES).oneOf()
+    nondet owesWrap = Bool.oneOf()
+    nondet closeWraps = 0.to(1).oneOf()
+    nondet sentClose = Bool.oneOf()
+    all {
+      state' = shaped({
+        phase: phase, ignoreCancel: ignoreCancel, ignoreComplete: ignoreComplete,
+        sessionEstablished: sessionEstablished, accepted: accepted, wrapped: 0, plaintext: 0,
+        outboundDone: outboundDone, inboundDone: inboundDone, closeInboundCalls: closeInboundCalls,
+        userInDepleted: userInDepleted, userOutCancelled: userOutCancelled,
+        transportInFinished: transportInFinished, held: held, transportInCancelled: transportInCancelled,
+        transportOutCancelled: transportOutCancelled, truncationPending: truncationPending,
+        truncationReported: truncationReported, stageClosed: false, failed: false, reentries: reentries,
+        bufferReleases: 0, owesWrap: owesWrap, closeWraps: closeWraps,
+        seen: { ...contract::initial, sentClose: sentClose },
+      }),
+      lastAction' = Init,
+    }
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:109-124
-  action init: bool = all { state' = initial, lastAction' = Init }
+  action start: bool = all { state' = initial, lastAction' = Init }
 
   // The closing mode is fixed when the stage is created.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/SslTlsOptions.scala:94-159
@@ -350,6 +477,7 @@ module io_tls_impl {
   action userOutCancel: bool = all {
     not(state.stageClosed),
     not(state.userOutCancelled),
+    not(state.held and state.transportInFinished),
     Set(Bidirectional, OutboundClosed, AwaitingClose).contains(state.phase),
     state' = userCancelled(state),
     lastAction' = UserOutCancel,
@@ -369,11 +497,51 @@ module io_tls_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:256-257
   action deliverWhileOutboundClosed: bool = all {
     not(state.stageClosed),
+    not(state.held),
     not(state.transportInFinished),
     not(state.inboundDone),
     state.phase == OutboundClosed,
     state' = delivered(state),
     lastAction' = DeliverWhileOutboundClosed,
+  }
+
+  // The transport brings two records and the plaintext output takes one of them.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:301-303
+  action holdRecord: bool = all {
+    not(state.stageClosed),
+    state.sessionEstablished,
+    not(state.transportInFinished),
+    not(state.inboundDone),
+    not(state.held),
+    state.phase == Bidirectional or state.phase == OutboundClosed,
+    state' = { ...delivered(state), held: true },
+    lastAction' = HoldRecord,
+  }
+
+  // The engine leaves a record unread until its own `close_notify` is wrapped.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:512-522
+  action recordNeedsWrap: bool = all {
+    not(state.stageClosed),
+    state.sessionEstablished,
+    not(state.transportInFinished),
+    not(state.held),
+    owesCloseNotify(state),
+    state' = { ...state, held: true },
+    lastAction' = RecordNeedsWrap,
+  }
+
+  // The plaintext output asks again. An end of the transport input that has waited for the record follows it.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:350-358
+  action readHeldRecord: bool = all {
+    not(state.stageClosed),
+    state.held,
+    not(state.transportInFinished) or state.accepted == 0,
+    state.phase == Bidirectional or (state.phase == OutboundClosed and not(owesCloseNotify(state))),
+    state' = {
+      val read = { ...delivered(state), held: false }
+      if (state.transportInFinished) truncated(read) else read
+    },
+    lastAction' = ReadHeldRecord,
   }
 
   // The transport input ended while the engine owed its `close_notify`: the truncation comes before the flush.
@@ -382,6 +550,7 @@ module io_tls_impl {
     not(state.stageClosed),
     owesCloseNotify(state),
     state.transportInFinished,
+    not(state.held),
     state' = truncated(state),
     lastAction' = EndInboundBeforeFlush,
   }
@@ -389,7 +558,7 @@ module io_tls_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:246-261
   action flushCloseNotify: bool = all {
     not(state.stageClosed),
-    state.phase == FlushingOutbound or (owesCloseNotify(state) and not(state.transportInFinished)),
+    state.phase == FlushingOutbound or flushesNext(state),
     state' = flushed(state),
     lastAction' = FlushCloseNotify,
   }
@@ -399,7 +568,7 @@ module io_tls_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:457-461
   action flushNeedsWrap: bool = all {
     not(state.stageClosed),
-    state.phase == FlushingOutbound or (owesCloseNotify(state) and not(state.transportInFinished)),
+    state.phase == FlushingOutbound or flushesNext(state),
     state.closeWraps == 0,
     state' = { ...state, closeWraps: state.closeWraps + 1 },
     lastAction' = FlushNeedsWrap,
@@ -409,7 +578,7 @@ module io_tls_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:457-459
   action flushStuck: bool = all {
     not(state.stageClosed),
-    state.phase == FlushingOutbound or (owesCloseNotify(state) and not(state.transportInFinished)),
+    state.phase == FlushingOutbound or flushesNext(state),
     state.closeWraps == 0,
     state' = failed({ ...state, closeWraps: state.closeWraps + 1 }),
     lastAction' = FlushStuck,
@@ -418,7 +587,7 @@ module io_tls_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:246-261
   action engineBreaksInFlush: bool = all {
     not(state.stageClosed),
-    state.phase == FlushingOutbound or (owesCloseNotify(state) and not(state.transportInFinished)),
+    state.phase == FlushingOutbound or flushesNext(state),
     state' = letGo({ ...state, owesWrap: false }, true),
     lastAction' = EngineBreaksInFlush,
   }
@@ -426,6 +595,7 @@ module io_tls_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:540-544
   action peerCloseNotify: bool = all {
     not(state.stageClosed),
+    not(state.held),
     not(state.inboundDone),
     not(state.transportInFinished),
     Set(Bidirectional, InboundClosed, OutboundClosed, AwaitingClose).contains(state.phase),
@@ -437,6 +607,7 @@ module io_tls_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala:969-980
   action peerCloseNeedsWrap: bool = all {
     not(state.stageClosed),
+    not(state.held),
     not(state.inboundDone),
     not(state.transportInFinished),
     state.phase == Bidirectional,
@@ -463,7 +634,7 @@ module io_tls_impl {
   }
 
   // It ends the wait for the peer, a drain goes on (`TlsGraphStage.scala:426-427`), and a `close_notify` that
-  // the engine owes is flushed first.
+  // the engine owes is flushed first. A held record is read before the end counts.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:350-358
   action transportInFinish: bool = all {
     not(state.stageClosed),
@@ -476,7 +647,7 @@ module io_tls_impl {
       state.phase == AwaitingClose,
     },
     state' = if (state.phase == AwaitingClose) completed({ ...state, transportInFinished: true })
-      else if (state.phase == InboundClosed or owesCloseNotify(state)) { ...state, transportInFinished: true }
+      else if (state.held or state.phase == InboundClosed or owesCloseNotify(state)) { ...state, transportInFinished: true }
       else truncated(state),
     lastAction' = TransportInFinish,
   }
@@ -540,6 +711,7 @@ module io_tls_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:512-522
   action unwrapNeedsWrap: bool = all {
     not(state.stageClosed),
+    not(state.held),
     not(state.transportInFinished),
     not(state.inboundDone),
     state.phase == Bidirectional or state.phase == InboundClosed,
@@ -550,6 +722,7 @@ module io_tls_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:679-685
   action flushToUser: bool = all {
     not(state.stageClosed),
+    not(state.held),
     not(state.transportInFinished),
     not(state.inboundDone),
     state.phase == Bidirectional or state.phase == InboundClosed,
@@ -562,6 +735,7 @@ module io_tls_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:535-537
   action partialOk: bool = all {
     not(state.stageClosed),
+    not(state.held),
     not(state.transportInFinished),
     state.phase == Bidirectional,
     state' = delivered(state),
@@ -572,6 +746,7 @@ module io_tls_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:546-548
   action partialUnderflow: bool = all {
     not(state.stageClosed),
+    not(state.held),
     not(state.transportInFinished),
     state.phase == Bidirectional,
     state' = { ...state, reentries: 0 },
@@ -581,6 +756,7 @@ module io_tls_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:546-547
   action underflowWithPlaintext: bool = all {
     not(state.stageClosed),
+    not(state.held),
     not(state.transportInFinished),
     state.phase == Bidirectional,
     state' = delivered(state),
@@ -590,6 +766,7 @@ module io_tls_impl {
   // fraktor-added: an engine writes to a growing vector, so an overflow is a defect of the engine and fails the stage.
   action bufferOverflow: bool = all {
     not(state.stageClosed),
+    not(state.held),
     not(state.transportInFinished),
     state.phase == Bidirectional,
     state' = failed(state),
@@ -599,6 +776,7 @@ module io_tls_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:529-537
   action needUnwrap: bool = all {
     not(state.stageClosed),
+    not(state.held),
     not(state.transportInFinished),
     state.phase == Bidirectional,
     state' = delivered(state),
@@ -608,6 +786,7 @@ module io_tls_impl {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:587-589
   action needTask: bool = all {
     not(state.stageClosed),
+    not(state.held),
     not(state.transportInFinished),
     state.phase == Bidirectional,
     state' = delivered(state),
@@ -626,6 +805,9 @@ module io_tls_impl {
     userOutCancel,
     drainFinished,
     deliverWhileOutboundClosed,
+    holdRecord,
+    recordNeedsWrap,
+    readHeldRecord,
     endInboundBeforeFlush,
     flushCloseNotify,
     flushNeedsWrap,
@@ -840,6 +1022,16 @@ module io_tls_impl {
     lastAction' = TransportInFinish,
   }
 
+  // fraktor-added: negative control, the end of the transport input is a truncation although a record is held.
+  action mutantTruncationBeforeAHeldRecord: bool = all {
+    not(state.stageClosed),
+    owesCloseNotify(state),
+    state.transportInFinished,
+    state.held,
+    state' = truncated(state),
+    lastAction' = EndInboundBeforeFlush,
+  }
+
   // fraktor-added: negative control, a cancel of the transport output ends the wait for the peer.
   action mutantTransportCancelEndsWait: bool = all {
     not(state.stageClosed),
@@ -908,6 +1100,11 @@ module io_tls_impl {
   val closeInboundAttemptReportsTruncation: bool =
     state.closeInboundCalls == 0 or state.truncationReported
 
+  // A held record is read or discarded before the stage closes the inbound side.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:350-358
+  val truncationComesAfterTheRecords: bool =
+    state.phase == FlushingOutbound implies not(state.held)
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:791-823
   val buffersReleasedOnce: bool =
     state.bufferReleases <= 1 and (state.stageClosed implies state.bufferReleases == 1)
@@ -931,20 +1128,33 @@ module io_tls_impl {
     truncationOnlyForEstablishedSession,
     noCompletionWithPendingTruncation,
     closeInboundAttemptReportsTruncation,
+    truncationComesAfterTheRecords,
     buffersReleasedOnce,
     reentriesBounded,
     state.closeInboundCalls <= 1,
   }
 
+  // fraktor-added: one step from any live state of the shape keeps the rules and the shape. A closed stage takes
+  // no step.
+  val inductive: bool = and {
+    contract::contractHolds(state.seen),
+    invariant,
+    state.stageClosed or shaped(state) == state,
+  }
+
+  // fraktor-added: the real start has the shape, so the induction reaches every run.
+  run startHasTheShapeTest = start
+    .expect(inductive and shaped(initial) == initial)
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:341-348
-  run peerCloseCompletesTheStageTest = init
+  run peerCloseCompletesTheStageTest = start
     .then(handshakeFinished)
     .then(peerCloseNotify)
     .then(completeStage)
     .expect(state.stageClosed and not(state.failed) and not(state.outboundDone) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala:969-980
-  run peerCloseNeedsWrapFlushesFirstTest = init
+  run peerCloseNeedsWrapFlushesFirstTest = start
     .then(handshakeFinished)
     .then(peerCloseNeedsWrap)
     .then(flushCloseNotify)
@@ -952,7 +1162,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:447-466
-  run peerCloseNeedsTwoWrapsTest = init
+  run peerCloseNeedsTwoWrapsTest = start
     .then(handshakeFinished)
     .then(peerCloseNeedsWrap)
     .then(flushNeedsWrap)
@@ -961,7 +1171,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and state.closeWraps == 2 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:447-466
-  run cancelNeedsTwoWrapsTest = init
+  run cancelNeedsTwoWrapsTest = start
     .then(handshakeFinished)
     .then(userOutCancel)
     .then(flushNeedsWrap)
@@ -972,7 +1182,7 @@ module io_tls_impl {
 
   // The half-close still delivers between the two wraps.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:256-261
-  run userFinishNeedsTwoWrapsTest = init
+  run userFinishNeedsTwoWrapsTest = start
     .then(handshakeFinished)
     .then(userInFinish)
     .then(closeOutboundOnUserFinish)
@@ -983,14 +1193,14 @@ module io_tls_impl {
     .expect(state.phase == AwaitingClose and state.plaintext == 1 and state.closeWraps == 2 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:457-459
-  run flushStuckTest = init
+  run flushStuckTest = start
     .then(handshakeFinished)
     .then(peerCloseNeedsWrap)
     .then(flushStuck)
     .expect(state.stageClosed and state.failed and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala:935-946
-  run peerCloseWithAcceptedPlaintextTest = init
+  run peerCloseWithAcceptedPlaintextTest = start
     .then(handshakeFinished)
     .then(userPush)
     .then(peerCloseNotify)
@@ -998,7 +1208,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and state.wrapped == 0 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:540-544
-  run peerCloseEndsAnIgnoredCancelTest = init
+  run peerCloseEndsAnIgnoredCancelTest = start
     .then(selectIgnoreCancel)
     .then(handshakeFinished)
     .then(userOutCancel)
@@ -1007,7 +1217,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:359-373
-  run cancelAfterIgnoredCompleteClosesOutboundTest = init
+  run cancelAfterIgnoredCompleteClosesOutboundTest = start
     .then(selectIgnoreComplete)
     .then(handshakeFinished)
     .then(userInFinish)
@@ -1019,7 +1229,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and state.outboundDone and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/SslTlsOptions.scala:148-159
-  run cancelAfterIgnoredCompleteWithIgnoreBothTest = init
+  run cancelAfterIgnoredCompleteWithIgnoreBothTest = start
     .then(selectIgnoreCancel)
     .then(selectIgnoreComplete)
     .then(handshakeFinished)
@@ -1032,7 +1242,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and state.outboundDone and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala:396-407
-  run cancelAfterClosedOutboundWaitsTest = init
+  run cancelAfterClosedOutboundWaitsTest = start
     .then(handshakeFinished)
     .then(userInFinish)
     .then(closeOutboundOnUserFinish)
@@ -1044,7 +1254,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:447-476
-  run cancelWaitsForThePeerTest = init
+  run cancelWaitsForThePeerTest = start
     .then(handshakeFinished)
     .then(userOutCancel)
     .then(flushCloseNotify)
@@ -1052,7 +1262,7 @@ module io_tls_impl {
     .expect(state.phase == AwaitingClose and not(state.transportInCancelled) and state.plaintext == 0 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:447-476
-  run cancelCompletesOnThePeerCloseTest = init
+  run cancelCompletesOnThePeerCloseTest = start
     .then(handshakeFinished)
     .then(userOutCancel)
     .then(flushCloseNotify)
@@ -1061,7 +1271,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:333-334
-  run cancelCompletesOnTheTransportEndTest = init
+  run cancelCompletesOnTheTransportEndTest = start
     .then(handshakeFinished)
     .then(userOutCancel)
     .then(flushCloseNotify)
@@ -1070,7 +1280,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and state.closeInboundCalls == 0 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala:427-436
-  run cancelCompletesOnTheTransportCancelTest = init
+  run cancelCompletesOnTheTransportCancelTest = start
     .then(handshakeFinished)
     .then(userOutCancel)
     .then(flushCloseNotify)
@@ -1080,7 +1290,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and not(state.truncationReported) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:253-254
-  run cancelCompletesOnABrokenEngineTest = init
+  run cancelCompletesOnABrokenEngineTest = start
     .then(handshakeFinished)
     .then(userOutCancel)
     .then(flushCloseNotify)
@@ -1089,7 +1299,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:248
-  run cancelCompletesOnABrokenFlushTest = init
+  run cancelCompletesOnABrokenFlushTest = start
     .then(handshakeFinished)
     .then(userOutCancel)
     .then(engineBreaksInFlush)
@@ -1097,7 +1307,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageCancellationSpec.scala:317-321
-  run peerCloseDuringTheDrainTest = init
+  run peerCloseDuringTheDrainTest = start
     .then(handshakeFinished)
     .then(userPush)
     .then(userOutCancel)
@@ -1109,7 +1319,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and state.wrapped == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala:835-847
-  run transportEofDuringTheDrainTest = init
+  run transportEofDuringTheDrainTest = start
     .then(handshakeFinished)
     .then(userPush)
     .then(userOutCancel)
@@ -1121,7 +1331,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and state.wrapped == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala:570-586
-  run eagerCloseDrainsAcceptedPlaintextTest = init
+  run eagerCloseDrainsAcceptedPlaintextTest = start
     .then(handshakeFinished)
     .then(userPush)
     .then(userPush)
@@ -1135,7 +1345,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and state.wrapped == 2 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:360-362
-  run ignoreCancelKeepsSendingTest = init
+  run ignoreCancelKeepsSendingTest = start
     .then(selectIgnoreCancel)
     .then(handshakeFinished)
     .then(userOutCancel)
@@ -1144,7 +1354,7 @@ module io_tls_impl {
     .expect(not(state.outboundDone) and state.wrapped == 1 and state.phase == InboundClosed and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsSpec.scala:582-609
-  run transportEofFirstTest = init
+  run transportEofFirstTest = start
     .then(handshakeFinished)
     .then(transportInFinish)
     .then(flushCloseNotify)
@@ -1152,7 +1362,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and state.truncationReported and state.closeInboundCalls == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:333-334
-  run transportEofAfterLocalCloseTest = init
+  run transportEofAfterLocalCloseTest = start
     .then(handshakeFinished)
     .then(userInFinish)
     .then(closeOutboundOnUserFinish)
@@ -1162,7 +1372,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and not(state.truncationReported) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:350-358
-  run transportEofBeforeFlushTest = init
+  run transportEofBeforeFlushTest = start
     .then(handshakeFinished)
     .then(userInFinish)
     .then(closeOutboundOnUserFinish)
@@ -1173,7 +1383,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and state.truncationReported and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:256-261
-  run userFinishDiscardsBehindTheFlushTest = init
+  run userFinishDiscardsBehindTheFlushTest = start
     .then(handshakeFinished)
     .then(userInFinish)
     .then(closeOutboundOnUserFinish)
@@ -1183,7 +1393,7 @@ module io_tls_impl {
     .expect(state.phase == AwaitingClose and state.plaintext == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:402-404
-  run ignoreCompleteKeepsDeliveringTest = init
+  run ignoreCompleteKeepsDeliveringTest = start
     .then(selectIgnoreComplete)
     .then(handshakeFinished)
     .then(userInFinish)
@@ -1196,7 +1406,7 @@ module io_tls_impl {
     .expect(state.stageClosed and state.plaintext == 2 and state.truncationReported and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:341-348
-  run peerCloseBeforeFlushTest = init
+  run peerCloseBeforeFlushTest = start
     .then(handshakeFinished)
     .then(userInFinish)
     .then(closeOutboundOnUserFinish)
@@ -1206,7 +1416,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and state.seen.sentClose and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:368-372
-  run userCancelBeforeFlushTest = init
+  run userCancelBeforeFlushTest = start
     .then(handshakeFinished)
     .then(userInFinish)
     .then(closeOutboundOnUserFinish)
@@ -1216,7 +1426,7 @@ module io_tls_impl {
     .expect(state.phase == AwaitingClose and state.plaintext == 0 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:256-261
-  run brokenFlushAfterUserFinishTest = init
+  run brokenFlushAfterUserFinishTest = start
     .then(handshakeFinished)
     .then(userInFinish)
     .then(closeOutboundOnUserFinish)
@@ -1225,7 +1435,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and not(state.truncationReported) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala:396-407
-  run transportCancelBehindTheFlushWaitsTest = init
+  run transportCancelBehindTheFlushWaitsTest = start
     .then(handshakeFinished)
     .then(userInFinish)
     .then(closeOutboundOnUserFinish)
@@ -1236,7 +1446,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and not(state.truncationReported) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala:411-424
-  run transportCancelBeforeFlushTest = init
+  run transportCancelBeforeFlushTest = start
     .then(handshakeFinished)
     .then(userInFinish)
     .then(closeOutboundOnUserFinish)
@@ -1247,7 +1457,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and state.truncationReported and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala:427-436
-  run bothCancelsBehindTheFlushTest = init
+  run bothCancelsBehindTheFlushTest = start
     .then(handshakeFinished)
     .then(userInFinish)
     .then(closeOutboundOnUserFinish)
@@ -1258,7 +1468,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and not(state.truncationReported) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:398-408
-  run userFinishClosesOutboundTest = init
+  run userFinishClosesOutboundTest = start
     .then(handshakeFinished)
     .then(userPush)
     .then(wrapAccepted)
@@ -1270,7 +1480,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and state.outboundDone and state.inboundDone and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:402-404
-  run ignoreCompleteKeepsOutboundTest = init
+  run ignoreCompleteKeepsOutboundTest = start
     .then(selectIgnoreComplete)
     .then(handshakeFinished)
     .then(userInFinish)
@@ -1278,7 +1488,7 @@ module io_tls_impl {
     .expect(not(state.outboundDone) and state.phase == OutboundClosed and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:341-348
-  run ignoreCompletePeerCloseAfterUserFinishTest = init
+  run ignoreCompletePeerCloseAfterUserFinishTest = start
     .then(selectIgnoreComplete)
     .then(handshakeFinished)
     .then(userInFinish)
@@ -1288,7 +1498,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and not(state.outboundDone) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala:276-289
-  run transportCancelReportsTruncationTest = init
+  run transportCancelReportsTruncationTest = start
     .then(handshakeFinished)
     .then(transportOutCancel)
     .then(runTransportOutputCancelled)
@@ -1301,7 +1511,7 @@ module io_tls_impl {
       and not(transportOutputCancellationReady(false, true, true, false, false)) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala:265-274
-  run transportCancelBeforeHandshakeTest = init
+  run transportCancelBeforeHandshakeTest = start
     .then(transportOutCancel)
     .then(runTransportOutputCancelled)
     .then(completeStage)
@@ -1313,7 +1523,7 @@ module io_tls_impl {
       and not(hasCompleteTlsRecord(4, 3, 23, 0, 64)) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:398-408
-  run ignoreCancelThenUserFinishClosesOutboundTest = init
+  run ignoreCancelThenUserFinishClosesOutboundTest = start
     .then(selectIgnoreCancel)
     .then(handshakeFinished)
     .then(userOutCancel)
@@ -1325,7 +1535,7 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and state.outboundDone and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsTransportOutputCancelSpec.scala:291-302
-  run cancelWhileTruncationPendingTest = init
+  run cancelWhileTruncationPendingTest = start
     .then(handshakeFinished)
     .then(transportOutCancel)
     .then(runTransportOutputCancelled)
@@ -1334,14 +1544,14 @@ module io_tls_impl {
     .expect(state.stageClosed and not(state.failed) and not(state.truncationReported) and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:512-522
-  run unwrapReentryBoundTest = init
+  run unwrapReentryBoundTest = start
     .then(unwrapNeedsWrap)
     .then(unwrapNeedsWrap)
     .then(unwrapNeedsWrap)
     .expect(state.failed and state.bufferReleases == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:679-680
-  run unwrapReentryResetTest = init
+  run unwrapReentryResetTest = start
     .then(unwrapNeedsWrap)
     .then(flushToUser)
     .then(unwrapNeedsWrap)
@@ -1349,7 +1559,7 @@ module io_tls_impl {
     .expect(not(state.failed) and state.reentries == 0 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:679-685
-  run unwrapResetAfterCancelTest = init
+  run unwrapResetAfterCancelTest = start
     .then(selectIgnoreCancel)
     .then(handshakeFinished)
     .then(userOutCancel)
@@ -1358,57 +1568,112 @@ module io_tls_impl {
     .expect(state.phase == InboundClosed and state.reentries == 0 and state.plaintext == 0 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:535-537
-  run partialOkTest = init
+  run partialOkTest = start
     .then(partialOk)
     .expect(state.plaintext == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:546-548
-  run partialUnderflowTest = init
+  run partialUnderflowTest = start
     .then(unwrapNeedsWrap)
     .then(partialUnderflow)
     .expect(state.plaintext == 0 and state.reentries == 0 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:546-547
-  run underflowWithPlaintextTest = init
+  run underflowWithPlaintextTest = start
     .then(underflowWithPlaintext)
     .expect(state.plaintext == 1 and invariant)
 
   // fraktor-added: an overflow is a defect of the engine.
-  run bufferOverflowTest = init
+  run bufferOverflowTest = start
     .then(handshakeFinished)
     .then(userPush)
     .then(bufferOverflow)
     .expect(state.failed and state.accepted == 0 and state.stageClosed and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:529-537
-  run needUnwrapTest = init
+  run needUnwrapTest = start
     .then(unwrapNeedsWrap)
     .then(needUnwrap)
     .expect(not(state.sessionEstablished) and state.reentries == 0 and state.plaintext == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:587-589
-  run needTaskTest = init
+  run needTaskTest = start
     .then(unwrapNeedsWrap)
     .then(needTask)
     .expect(not(state.sessionEstablished) and state.reentries == 0 and state.plaintext == 1 and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/scaladsl/TLS.scala:94-95
-  run engineSelectionTest = init
+  run engineSelectionTest = start
     .then(failTls)
     .expect(state.failed
       and configuredEngineSource(true, false) == FromProperty
       and configuredEngineSource(true, true) == FromSettings
       and configuredEngineSource(false, false) == FromSettings and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:350-358
+  run transportEofWaitsForAHeldRecordTest = start
+    .then(handshakeFinished)
+    .then(holdRecord)
+    .then(transportInFinish)
+    .then(readHeldRecord)
+    .then(flushCloseNotify)
+    .then(completeStage)
+    .expect(state.stageClosed and state.plaintext == 2 and state.truncationReported and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:350-358
+  run transportEofWaitsForAHeldRecordInTheHalfCloseTest = start
+    .then(selectIgnoreComplete)
+    .then(handshakeFinished)
+    .then(userInFinish)
+    .then(closeOutboundOnUserFinish)
+    .then(holdRecord)
+    .then(transportInFinish)
+    .then(readHeldRecord)
+    .then(flushCloseNotify)
+    .then(completeStage)
+    .expect(state.stageClosed and state.plaintext == 2 and state.truncationReported and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:250-261
+  run flushDiscardsAHeldRecordTest = start
+    .then(handshakeFinished)
+    .then(userInFinish)
+    .then(closeOutboundOnUserFinish)
+    .then(holdRecord)
+    .then(transportInFinish)
+    .then(flushCloseNotify)
+    .then(completeStage)
+    .expect(state.stageClosed and state.plaintext == 1 and not(state.truncationReported) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:512-522
+  run flushGoesBeforeARecordTheEngineLeavesTest = start
+    .then(handshakeFinished)
+    .then(userInFinish)
+    .then(closeOutboundOnUserFinish)
+    .then(recordNeedsWrap)
+    .then(transportInFinish)
+    .then(flushCloseNotify)
+    .then(completeStage)
+    .expect(state.stageClosed and state.plaintext == 0 and not(state.truncationReported) and invariant)
+
+  // fraktor-added: the negative control breaks `truncationComesAfterTheRecords`.
+  run mutantTruncationBeforeAHeldRecordTest = start
+    .then(handshakeFinished)
+    .then(userInFinish)
+    .then(closeOutboundOnUserFinish)
+    .then(recordNeedsWrap)
+    .then(transportInFinish)
+    .then(mutantTruncationBeforeAHeldRecord)
+    .expect(not(truncationComesAfterTheRecords) and not(invariant))
+
   // fraktor-added: the negative control breaks `peerCloseEndsTheSession`.
-  run mutantPeerCloseGoesOnTest = init
+  run mutantPeerCloseGoesOnTest = start
     .then(handshakeFinished)
     .then(mutantPeerCloseGoesOn)
     .then(userInFinish)
     .expect(not(peerCloseEndsTheSession) and not(invariant))
 
   // fraktor-added: the negative control breaks `cancelClosesTheOutboundSide`.
-  run mutantCancelAfterCompleteIgnoredTest = init
+  run mutantCancelAfterCompleteIgnoredTest = start
     .then(selectIgnoreComplete)
     .then(handshakeFinished)
     .then(userInFinish)
@@ -1417,21 +1682,21 @@ module io_tls_impl {
     .expect(not(cancelClosesTheOutboundSide) and not(invariant))
 
   // fraktor-added: the negative control breaks `closeRecordsFlushedBeforeCompletion`.
-  run mutantCompleteBetweenWrapsTest = init
+  run mutantCompleteBetweenWrapsTest = start
     .then(handshakeFinished)
     .then(peerCloseNeedsWrap)
     .then(mutantCompleteBetweenWraps)
     .expect(not(closeRecordsFlushedBeforeCompletion) and not(invariant))
 
   // fraktor-added: the negative control breaks `cancelWaitsForThePeer`.
-  run mutantLeaveAfterFlushTest = init
+  run mutantLeaveAfterFlushTest = start
     .then(handshakeFinished)
     .then(userOutCancel)
     .then(mutantLeaveAfterFlush)
     .expect(not(cancelWaitsForThePeer) and not(invariant))
 
   // fraktor-added: the negative control breaks `waitTellsTheUserNothing`.
-  run mutantHalfCloseAfterFlushTest = init
+  run mutantHalfCloseAfterFlushTest = start
     .then(handshakeFinished)
     .then(userInFinish)
     .then(closeOutboundOnUserFinish)
@@ -1440,7 +1705,7 @@ module io_tls_impl {
     .expect(not(waitTellsTheUserNothing) and not(invariant))
 
   // fraktor-added: the negative control breaks `waitTellsTheUserNothing`.
-  run mutantTruncationAfterFlushTest = init
+  run mutantTruncationAfterFlushTest = start
     .then(handshakeFinished)
     .then(userInFinish)
     .then(closeOutboundOnUserFinish)
@@ -1449,7 +1714,7 @@ module io_tls_impl {
     .expect(not(waitTellsTheUserNothing) and not(invariant))
 
   // fraktor-added: the negative control breaks no invariant, only the replay.
-  run mutantTransportCancelEndsWaitTest = init
+  run mutantTransportCancelEndsWaitTest = start
     .then(handshakeFinished)
     .then(userInFinish)
     .then(closeOutboundOnUserFinish)
@@ -1459,48 +1724,48 @@ module io_tls_impl {
     .expect(state.phase == Completed and state.truncationPending)
 
   // fraktor-added: the negative control breaks no invariant, only the replay.
-  run mutantCompleteBeforeFlushTest = init
+  run mutantCompleteBeforeFlushTest = start
     .then(handshakeFinished)
     .then(mutantCompleteBeforeFlush)
     .expect(state.phase == Completed and not(state.outboundDone))
 
   // fraktor-added: the negative control breaks `closeInboundAttemptReportsTruncation`.
-  run mutantCloseInboundAfterPeerTest = init
+  run mutantCloseInboundAfterPeerTest = start
     .then(handshakeFinished)
     .then(peerCloseNotify)
     .then(mutantCloseInboundAfterPeer)
     .expect(not(closeInboundAttemptReportsTruncation) and not(invariant))
 
   // fraktor-added: the negative control breaks `acceptedPlaintextDrainedBeforeClose`.
-  run mutantCancelDropsAcceptedTest = init
+  run mutantCancelDropsAcceptedTest = start
     .then(handshakeFinished)
     .then(userPush)
     .then(mutantCancelDropsAccepted)
     .expect(not(acceptedPlaintextDrainedBeforeClose) and not(invariant))
 
   // fraktor-added: the negative control breaks `ignoreCancelKeepsOutboundOpen`.
-  run mutantIgnoreCancelClosesTest = init
+  run mutantIgnoreCancelClosesTest = start
     .then(selectIgnoreCancel)
     .then(handshakeFinished)
     .then(mutantIgnoreCancelCloses)
     .expect(not(ignoreCancelKeepsOutboundOpen) and not(invariant))
 
   // fraktor-added: the negative control breaks `ignoreCompleteKeepsOutboundOpen`.
-  run mutantIgnoreCompleteClosesTest = init
+  run mutantIgnoreCompleteClosesTest = start
     .then(selectIgnoreComplete)
     .then(userInFinish)
     .then(mutantIgnoreCompleteCloses)
     .expect(not(ignoreCompleteKeepsOutboundOpen) and not(invariant))
 
   // fraktor-added: the negative control breaks `truncationOnlyForEstablishedSession`.
-  run mutantTruncationBeforeHandshakeTest = init
+  run mutantTruncationBeforeHandshakeTest = start
     .then(transportOutCancel)
     .then(mutantTruncationBeforeHandshake)
     .then(deliverTruncation)
     .expect(not(truncationOnlyForEstablishedSession) and not(invariant))
 
   // fraktor-added: the negative control breaks `noCompletionWithPendingTruncation`.
-  run mutantCompleteWithPendingTruncationTest = init
+  run mutantCompleteWithPendingTruncationTest = start
     .then(handshakeFinished)
     .then(transportOutCancel)
     .then(runTransportOutputCancelled)
@@ -1508,38 +1773,38 @@ module io_tls_impl {
     .expect(not(noCompletionWithPendingTruncation) and not(invariant))
 
   // fraktor-added: the negative control breaks `buffersReleasedOnce`.
-  run mutantReleaseTwiceTest = init
+  run mutantReleaseTwiceTest = start
     .then(failTls)
     .then(mutantReleaseTwice)
     .expect(not(buffersReleasedOnce) and not(invariant))
 
   // fraktor-added: the negative control breaks `reentriesBounded`.
-  run mutantUnboundedReentryTest = init
+  run mutantUnboundedReentryTest = start
     .then(unwrapNeedsWrap)
     .then(unwrapNeedsWrap)
     .then(mutantUnboundedReentry)
     .expect(not(reentriesBounded) and not(invariant))
 
   // fraktor-added: the negative control breaks no invariant, only the replay.
-  run mutantUnderflowGoesOnTest = init
+  run mutantUnderflowGoesOnTest = start
     .then(unwrapNeedsWrap)
     .then(mutantUnderflowGoesOn)
     .expect(not(state.stageClosed))
 
   // fraktor-added: the negative control breaks no invariant, only the replay.
-  run mutantUnderflowDropsPlaintextTest = init
+  run mutantUnderflowDropsPlaintextTest = start
     .then(mutantUnderflowDropsPlaintext)
     .expect(not(state.stageClosed))
 
   // fraktor-added: the negative control breaks no invariant, only the replay.
-  run mutantOverflowGoesOnTest = init
+  run mutantOverflowGoesOnTest = start
     .then(handshakeFinished)
     .then(userPush)
     .then(mutantOverflowGoesOn)
     .expect(not(state.stageClosed))
 
   // fraktor-added: the negative control breaks no invariant, only the replay.
-  run mutantNeedUnwrapEstablishesTest = init
+  run mutantNeedUnwrapEstablishesTest = start
     .then(unwrapNeedsWrap)
     .then(mutantNeedUnwrapEstablishes)
     .then(userPush)
@@ -1547,7 +1812,7 @@ module io_tls_impl {
     .expect(not(state.stageClosed))
 
   // fraktor-added: the negative control breaks no invariant, only the replay.
-  run mutantNeedTaskEstablishesTest = init
+  run mutantNeedTaskEstablishesTest = start
     .then(unwrapNeedsWrap)
     .then(mutantNeedTaskEstablishes)
     .then(userPush)
@@ -1555,7 +1820,7 @@ module io_tls_impl {
     .expect(not(state.stageClosed))
 
   // fraktor-added: the negative control breaks no invariant, only the replay.
-  run mutantPeerCloseFlushesAgainTest = init
+  run mutantPeerCloseFlushesAgainTest = start
     .then(handshakeFinished)
     .then(userInFinish)
     .then(closeOutboundOnUserFinish)

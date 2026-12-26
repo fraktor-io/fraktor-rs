@@ -19,6 +19,8 @@
 mod tls_drain_state;
 mod tls_flush_step;
 mod tls_flush_wrap;
+mod tls_phase;
+mod tls_transport_input;
 
 #[cfg(test)]
 #[path = "tls_test.rs"]
@@ -27,3 +29,5 @@ mod tests;
 pub use tls_drain_state::TlsDrainState;
 pub use tls_flush_step::TlsFlushStep;
 pub use tls_flush_wrap::TlsFlushWrap;
+pub use tls_phase::TlsPhase;
+pub use tls_transport_input::TlsTransportInput;

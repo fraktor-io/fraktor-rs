@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{TlsDrainState, TlsFlushStep, TlsFlushWrap};
+use super::{TlsDrainState, TlsFlushStep, TlsFlushWrap, TlsPhase, TlsTransportInput};
 
 const DRAINING: TlsDrainState =
   TlsDrainState { output_cancelled: true, cancel_ignored: false, session_established: true, plaintext_waits: true };
@@ -48,4 +48,41 @@ fn only_a_closed_wrap_ends_the_flush() {
   assert_eq!(TlsFlushWrap::judge(false, true, true, true), TlsFlushWrap::Continue);
   assert_eq!(TlsFlushWrap::judge(false, true, false, false), TlsFlushWrap::Continue);
   assert_eq!(TlsFlushWrap::judge(false, true, false, true), TlsFlushWrap::Stuck);
+}
+
+const PHASES: [TlsPhase; 7] = [
+  TlsPhase::Bidirectional,
+  TlsPhase::FlushingOutbound,
+  TlsPhase::AwaitingClose,
+  TlsPhase::OutboundClosed,
+  TlsPhase::InboundClosed,
+  TlsPhase::TransportOutputCancelled,
+  TlsPhase::Completed,
+];
+
+#[test]
+fn only_a_flush_or_a_closed_outbound_side_with_a_close_notify_owes_a_flush() {
+  assert_eq!(PHASES.map(|phase| phase.owes_flush(true)), [false, true, false, true, false, false, false]);
+  assert_eq!(PHASES.map(|phase| phase.owes_flush(false)), [false, true, false, false, false, false, false]);
+}
+
+#[test]
+fn records_wait_for_demand_except_behind_the_flush() {
+  let reads = |owed, transport, plaintext| PHASES.map(|phase| phase.reads_records(owed, transport, plaintext));
+  assert_eq!(reads(false, false, true), [true, false, true, true, true, true, true]);
+  assert_eq!(reads(true, false, true), [true, false, true, false, true, true, true]);
+  assert_eq!(reads(true, true, true), [true, false, true, true, true, true, true]);
+  assert_eq!(reads(true, true, false), [false, false, true, false, false, false, false]);
+}
+
+#[test]
+fn a_complete_record_keeps_the_end_of_the_transport_input_waiting() {
+  let input = |holds_bytes, incomplete| TlsTransportInput { ended: true, holds_bytes, incomplete };
+  let ends = |input, drains| PHASES.map(|phase| phase.ends_inbound(input, drains));
+  for depleted in [input(false, false), input(true, true)] {
+    assert_eq!(ends(depleted, false), [true, false, false, true, true, false, false]);
+    assert_eq!(ends(depleted, true), [true, false, false, true, false, false, false]);
+    assert_eq!(ends(TlsTransportInput { ended: false, ..depleted }, false), [false; 7]);
+  }
+  assert_eq!(ends(input(true, false), false), [false; 7]);
 }

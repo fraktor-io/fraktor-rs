@@ -105,6 +105,12 @@ Proofs about `fraktor-stream-kernel-domain` (#1884) against the Stage 1A Quint s
 | `tls_flush_wrap_awaits_close_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `flushed` / `flushCloseNotify`, `waitsBehindItsOwnClose` |
 | `tls_flush_wrap_goes_on_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `flushNeedsWrap`, `closeRecordsFlushedBeforeCompletion` |
 | `tls_flush_wrap_stuck_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `flushStuck`, `closeRecordsFlushedBeforeCompletion` |
+| `tls_owes_flush_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `owesCloseNotify` / `flushCloseNotify`, `closeRecordsFlushedBeforeCompletion` |
+| `tls_reads_records_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `deliverWhileOutboundClosed`・`readHeldRecord`・`discardPlaintext`, `waitTellsTheUserNothing` |
+| `tls_transport_input_needs_bytes_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `holdRecord`・`readHeldRecord`, `truncationComesAfterTheRecords` |
+| `tls_transport_input_depleted_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `transportInFinish`・`endInboundBeforeFlush`, `truncationComesAfterTheRecords` |
+| `tls_ends_inbound_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `transportInFinish`・`endInboundBeforeFlush`, `truncationComesAfterTheRecords` |
+| `tls_complete_record_keeps_inbound_open` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `transportInFinish`・`recordNeedsWrap`, `truncationComesAfterTheRecords` |
 -/
 import StreamDomain.Types
 import StreamDomain.Funs
@@ -1759,5 +1765,67 @@ theorem tls_flush_wrap_stuck_iff (cl ib pr nw : Bool) :
       (cl = false ∧ pr = false ∧ nw = true) := by
   unfold tls.tls_flush_wrap.TlsFlushWrap.judge
   cases cl <;> cases ib <;> cases pr <;> cases nw <;> simp
+
+/- Informal: the next turn flushes exactly in the flush itself or behind a completed plaintext input whose
+`close_notify` the engine still owes (`TlsGraphStage.scala:246-248`, `256-261`). -/
+theorem tls_owes_flush_iff (p : tls.tls_phase.TlsPhase) (owed : Bool) :
+    tls.tls_phase.TlsPhase.owes_flush p owed = ok true ↔
+      (p = .FlushingOutbound ∨ (p = .OutboundClosed ∧ owed = true)) := by
+  unfold tls.tls_phase.TlsPhase.owes_flush
+  cases p <;> cases owed <;> simp
+
+/- Informal: records are read without demand only while the stage waits for the peer. Otherwise the plaintext
+has to be taken, no flush may run, and a `close_notify` that the engine owes needs demand of the transport
+(`TlsGraphStage.scala:301-307`, `330-331`). -/
+theorem tls_reads_records_iff (p : tls.tls_phase.TlsPhase) (owed dm tk : Bool) :
+    tls.tls_phase.TlsPhase.reads_records p owed dm tk = ok true ↔
+      (p = .AwaitingClose ∨
+        (p ≠ .FlushingOutbound ∧ tk = true ∧ (p = .OutboundClosed → owed = true → dm = true))) := by
+  unfold tls.tls_phase.TlsPhase.reads_records
+  cases p <;> cases owed <;> cases dm <;> cases tk <;> simp
+
+/- Informal: only more bytes help exactly when nothing is held or the held record is incomplete
+(`TlsGraphStage.scala:336-339`, `1060`). -/
+theorem tls_transport_input_needs_bytes_iff (i : tls.tls_transport_input.TlsTransportInput) :
+    tls.tls_transport_input.TlsTransportInput.needs_bytes i = ok true ↔
+      (i.holds_bytes = false ∨ i.incomplete = true) := by
+  obtain ⟨e, h, c⟩ := i
+  unfold tls.tls_transport_input.TlsTransportInput.needs_bytes
+  cases h <;> cases c <;> simp
+
+/- Informal: the transport input is depleted exactly when it has ended and holds no complete record
+(`TlsGraphStage.scala:1063-1066`). -/
+theorem tls_transport_input_depleted_iff (i : tls.tls_transport_input.TlsTransportInput) :
+    tls.tls_transport_input.TlsTransportInput.is_depleted i = ok true ↔
+      (i.ended = true ∧ (i.holds_bytes = false ∨ i.incomplete = true)) := by
+  obtain ⟨e, h, c⟩ := i
+  unfold tls.tls_transport_input.TlsTransportInput.is_depleted
+    tls.tls_transport_input.TlsTransportInput.needs_bytes
+  cases e <;> cases h <;> cases c <;> simp
+
+/- Informal: a depleted transport input closes the inbound side exactly in the three phases that still read for
+the user, and a drain of accepted plaintext goes first (`TlsGraphStage.scala:350-358`, `426-427`). -/
+theorem tls_ends_inbound_iff (p : tls.tls_phase.TlsPhase)
+    (i : tls.tls_transport_input.TlsTransportInput) (dr : Bool) :
+    tls.tls_phase.TlsPhase.ends_inbound p i dr = ok true ↔
+      ((i.ended = true ∧ (i.holds_bytes = false ∨ i.incomplete = true)) ∧
+        (p = .Bidirectional ∨ p = .OutboundClosed ∨ (p = .InboundClosed ∧ dr = false))) := by
+  obtain ⟨e, h, c⟩ := i
+  unfold tls.tls_phase.TlsPhase.ends_inbound tls.tls_transport_input.TlsTransportInput.is_depleted
+    tls.tls_transport_input.TlsTransportInput.needs_bytes
+  cases p <;> cases e <;> cases h <;> cases c <;> cases dr <;> simp
+
+/- Informal: while a complete record is held, no phase closes the inbound side, so no truncation comes before
+that record (`TlsGraphStage.scala:350-351`, `512-522`). -/
+theorem tls_complete_record_keeps_inbound_open (p : tls.tls_phase.TlsPhase)
+    (i : tls.tls_transport_input.TlsTransportInput) (dr : Bool)
+    (held : i.holds_bytes = true) (complete : i.incomplete = false) :
+    tls.tls_phase.TlsPhase.ends_inbound p i dr = ok false := by
+  obtain ⟨e, h, c⟩ := i
+  simp only at held complete
+  subst held complete
+  unfold tls.tls_phase.TlsPhase.ends_inbound tls.tls_transport_input.TlsTransportInput.is_depleted
+    tls.tls_transport_input.TlsTransportInput.needs_bytes
+  cases p <;> cases e <;> cases dr <;> simp
 
 end StreamDomain.Proofs
