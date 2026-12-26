@@ -462,7 +462,6 @@ crates/stream/bundle/specs/interface/merge_hub_contract.qnt
 crates/stream/bundle/specs/interface/partition_hub_contract.qnt
 crates/stream/kernel/specs/impl/broadcast_hub_internals_impl.qnt
 crates/stream/kernel/specs/impl/graph_interpreter_abort_impl.qnt
-crates/stream/kernel/specs/impl/io_tls_impl.qnt
 crates/stream/kernel/specs/impl/merge_hub_internals_impl.qnt
 crates/stream/kernel/specs/impl/partition_hub_impl.qnt
 crates/stream/kernel/specs/impl/substream_lifecycle_impl.qnt
