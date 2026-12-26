@@ -69,4 +69,18 @@ impl DeliveryDemand {
       self
     }
   }
+
+  /// The limit of a consumer request that does not support resending. When the
+  /// request leaves no room after the next message, every message since
+  /// `confirmed` was probably lost, and the window starts at the next message
+  /// instead (`ProducerControllerImpl.scala:486-491`).
+  #[must_use]
+  pub const fn limit_without_resend(self, confirmed: u64, through: u64) -> u64 {
+    let next = self.sent.saturating_add(1);
+    if through <= next {
+      next.saturating_add(through.saturating_sub(confirmed))
+    } else {
+      through
+    }
+  }
 }

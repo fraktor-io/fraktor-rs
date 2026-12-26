@@ -78,4 +78,29 @@ impl DeliveryArrival {
       Self::Discard
     }
   }
+
+  /// Decides for a consumer that uses flow control and never asks for a resend
+  /// (`only-flow-control`). Any message of another producer associates, and a
+  /// message after a gap is delivered as the next one
+  /// (`ConsumerControllerImpl.scala:310-345, 376`).
+  #[must_use]
+  pub const fn decide_without_resend(
+    received: u64,
+    seq: u64,
+    first: bool,
+    associated: bool,
+    registering: bool,
+  ) -> Self {
+    if !associated || received == 0 {
+      Self::Associate
+    } else if registering {
+      Self::Discard
+    } else if seq > received {
+      Self::Next
+    } else if first {
+      Self::RetryRequest
+    } else {
+      Self::Discard
+    }
+  }
 }

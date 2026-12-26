@@ -30,3 +30,10 @@ import TypedDelivery.Proofs
 #print axioms TypedDelivery.Proofs.stash_drop_full_iff
 #print axioms TypedDelivery.Proofs.stash_queues_iff
 #print axioms TypedDelivery.Proofs.stash_zero_window_never_stashes
+#print axioms TypedDelivery.Proofs.flow_arrival_matches_pekko
+#print axioms TypedDelivery.Proofs.flow_arrival_never_resends
+#print axioms TypedDelivery.Proofs.flow_limit_restarts_after_lost_messages
+#print axioms TypedDelivery.Proofs.flow_limit_leaves_room
+#print axioms TypedDelivery.Proofs.drained_iff
+#print axioms TypedDelivery.Proofs.flow_window_opens_at_message
+#print axioms TypedDelivery.Proofs.flow_retry_requests_half_window

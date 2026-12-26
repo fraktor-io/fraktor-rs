@@ -15,7 +15,12 @@ confirmation and never changes the demand.
 
 `DeliveryArrival.decide` is the choice of `arrive` in
 `crates/actor/typed/specs/impl/typed_delivery_producer_change_impl.qnt` for one message
-while no delivery is in flight. -/
+while no delivery is in flight.
+
+The `flow_` theorems cover `only-flow-control`. They state what
+`crates/actor/typed/specs/interface/typed_delivery_only_flow_control_contract.qnt`
+does in `arrive`, `request` and `retry`. `drained_iff` is `drained` of
+`crates/actor/typed/specs/interface/typed_delivery_graceful_stop_contract.qnt`. -/
 namespace TypedDelivery.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_actor_typed_domain.delivery_window
@@ -599,5 +604,120 @@ theorem stash_zero_window_never_stashes (held_seq : U64) (stash_len : U32)
   have hq := (stash_queues_iff held_seq stash_len 0#u32 seq same_producer).mp h
   have hlt := hq.2
   scalar_tac
+
+/-- What Pekko v2.0.0 does with a message in the active state under `only-flow-control`
+(`ConsumerControllerImpl.scala:111-112, 310-345, 376`): a changed producer associates without
+a first message, a consumer that registers to another producer discards, every later message is
+delivered, and a duplicate renews the request only when it is marked as first. -/
+private def expectedFlowArrival (received seq : U64) (first associated registering : Bool) :
+    DeliveryArrival :=
+  if associated = false ∨ received.val = 0 then .Associate
+  else if registering = false ∧ received.val < seq.val then .Next
+  else if registering = false ∧ seq.val ≤ received.val ∧ first = true then .RetryRequest
+  else .Discard
+
+/-- The arrival without resending, for every input. -/
+theorem flow_arrival_matches_pekko (received seq : U64) (first associated registering : Bool) :
+    DeliveryArrival.decide_without_resend received seq first associated registering =
+      ok (expectedFlowArrival received seq first associated registering) := by
+  unfold DeliveryArrival.decide_without_resend expectedFlowArrival
+  cases associated
+  · simp
+  · by_cases hr0 : received = 0#u64
+    · subst hr0
+      simp
+    · have hrv0 : received.val ≠ 0 := fun h => hr0 (UScalar.eq_of_val_eq (by simpa using h))
+      cases registering
+      · by_cases hlt : received.val < seq.val
+        · simp [hr0, hrv0, hlt]
+        · have hle : seq.val ≤ received.val := by scalar_tac
+          cases first <;> simp [hr0, hrv0, hlt, hle]
+      · simp [hr0, hrv0]
+
+/-- Pekko v2.0.0 (`ConsumerControllerImpl.scala:326-336`): `only-flow-control` never asks for a
+resend, for any input. -/
+theorem flow_arrival_never_resends (received seq : U64) (first associated registering : Bool) :
+    DeliveryArrival.decide_without_resend received seq first associated registering ≠ ok .ResendAll ∧
+      DeliveryArrival.decide_without_resend received seq first associated registering ≠ ok .Gap := by
+  rw [flow_arrival_matches_pekko]
+  unfold expectedFlowArrival
+  constructor <;> split_ifs <;> simp
+
+private theorem saturating_sub_val (x y : U64) :
+    (core.num.U64.saturating_sub x y).val = x.val - y.val := by
+  have hb : x.bv.toNat < 2 ^ UScalarTy.U64.numBits := x.bv.isLt
+  simp only [UScalar.val, core.num.U64.saturating_sub, UScalar.saturating_sub, BitVec.toNat_ofNat]
+  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hb)
+
+/-- Pekko v2.0.0 (`ProducerControllerImpl.scala:486-491`): the limit of a request that does not
+support resending. `sent + 1` is `currentSeqNr`; sums stop at `U64.max`. -/
+theorem flow_limit_restarts_after_lost_messages (d : DeliveryDemand) (confirmed through : U64) :
+    ∃ l, d.limit_without_resend confirmed through = ok l ∧
+      l.val =
+        if through.val ≤ min (d.sent.val + 1) U64.max then
+          min (min (d.sent.val + 1) U64.max + (through.val - confirmed.val)) U64.max
+        else through.val := by
+  have hn : (core.num.U64.saturating_add d.sent 1#u64).val = min (d.sent.val + 1) U64.max := by
+    rw [saturating_add_val]
+    rfl
+  unfold DeliveryDemand.limit_without_resend
+  by_cases h : through.val ≤ min (d.sent.val + 1) U64.max
+  · refine ⟨core.num.U64.saturating_add (core.num.U64.saturating_add d.sent 1#u64)
+      (core.num.U64.saturating_sub through confirmed), ?_, ?_⟩
+    · simp [lift, UScalar.le_equiv, hn, h]
+    · rw [saturating_add_val, saturating_sub_val, hn]
+      simp only [h, ↓reduceIte]
+  · exact ⟨through, by simp [lift, UScalar.le_equiv, hn, h], by simp only [h, ↓reduceIte]⟩
+
+/-- The producer can always send again after such a request, as long as the sequence numbers are not
+used up: the limit is above the last sent message. -/
+theorem flow_limit_leaves_room (d : DeliveryDemand) (confirmed through : U64) :
+    ∃ l, d.limit_without_resend confirmed through = ok l ∧
+      (d.sent.val < l.val ↔ d.sent.val < U64.max) := by
+  obtain ⟨l, hl, hv⟩ := flow_limit_restarts_after_lost_messages d confirmed through
+  refine ⟨l, hl, ?_⟩
+  rw [hv]
+  split_ifs <;> scalar_tac
+
+/-- Pekko v2.0.0 (`ConsumerControllerImpl.scala:594, 703`): a stop takes effect exactly when the
+stash is empty and the last received message is confirmed. -/
+theorem drained_iff (stash_len : U32) (received confirmed : U64) :
+    ∃ b, DeliveryStash.is_drained stash_len received confirmed = ok b ∧
+      (b = true ↔ stash_len.val = 0 ∧ received.val = confirmed.val) := by
+  unfold DeliveryStash.is_drained
+  by_cases h : stash_len = 0#u32
+  · subst h
+    exact ⟨decide (received = confirmed), by simp, by simp [UScalar.eq_equiv]⟩
+  · have hv : stash_len.val ≠ 0 := fun e => h (UScalar.eq_of_val_eq (by simpa using e))
+    exact ⟨false, by simp [h], by simp [hv]⟩
+
+/-- Pekko v2.0.0 (`ConsumerControllerImpl.scala:376-391`): the association requests
+`seqNr - 1 + flowControlWindow` with nothing confirmed. Only a message marked as first is
+remembered, because only its confirmation is advertised at once (`:565-575`). -/
+theorem flow_window_opens_at_message (seq : U64) (size : U32) (first : Bool) :
+    ∃ w, DeliveryWindow.open_without_resend seq size first = ok w ∧ w.confirmed.val = 0 ∧
+      w.through.val = min (seq.val - 1 + size.val) U64.max ∧
+      w.first.val = if first = true then seq.val else 0 := by
+  have ht : (core.num.U64.saturating_add (core.num.U64.saturating_sub seq 1#u64)
+      (UScalar.cast .U64 size)).val = min (seq.val - 1 + size.val) U64.max := by
+    rw [saturating_add_val, saturating_sub_val, cast_u32_to_u64_val]
+    rfl
+  unfold DeliveryWindow.open_without_resend DeliveryWindow.open_at
+  cases first
+  · exact ⟨⟨0#u64, core.num.U64.saturating_add (core.num.U64.saturating_sub seq 1#u64) (UScalar.cast .U64 size), 0#u64⟩,
+      by simp [lift, bind_ok], rfl, ht, rfl⟩
+  · exact ⟨⟨0#u64, core.num.U64.saturating_add (core.num.U64.saturating_sub seq 1#u64) (UScalar.cast .U64 size), seq⟩,
+      by simp [lift, bind_ok], rfl, ht, rfl⟩
+
+/-- Pekko v2.0.0 (`ConsumerControllerImpl.scala:726`): the retried request reaches
+`receivedSeqNr + flowControlWindow / 2` and keeps the confirmation, for every window size. -/
+theorem flow_retry_requests_half_window (w : DeliveryWindow) (received : U64) (size : U32) :
+    ∃ w', w.retry_without_resend received size = ok w' ∧ w'.confirmed = w.confirmed ∧
+      w'.first = w.first ∧ w'.through.val = min (received.val + size.val / 2) U64.max := by
+  obtain ⟨i, hi, hh⟩ := half_window size
+  unfold DeliveryWindow.retry_without_resend
+  refine ⟨{ w with through := core.num.U64.saturating_add received (UScalar.cast .U64 i) },
+    by simp [hi, lift], rfl, rfl, ?_⟩
+  rw [saturating_add_val, hh]
 
 end TypedDelivery.Proofs
