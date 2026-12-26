@@ -377,9 +377,15 @@ impl<T: 'static> Behavior<T> {
   /// on a reference to the message. A message by value is copied by every call it
   /// is passed through, so it stays in the slot until the handler takes it.
   ///
+  /// Pekko starts every result (`Behavior.scala:317-322`), and `Behavior.start`
+  /// hands back one that is neither deferred nor intercepted
+  /// (`Behavior.scala:208-221`). Such a result is returned here without the call,
+  /// which would copy it twice more.
+  ///
   /// # Errors
   ///
   /// Returns [`ActorError`] as [`Self::interpret_message`] does.
+  #[inline]
   pub(crate) fn interpret_message_in_place(
     &self,
     ctx: &mut dyn ActorContext<T>,
@@ -394,8 +400,11 @@ impl<T: 'static> Behavior<T> {
         return self.interpret(ctx, Input::Message(message));
       },
     };
-    // `unhandled` starts as itself, also after a message was given back.
-    next.start(ctx)
+    if next.needs_start() {
+      next.start(ctx)
+    } else {
+      Ok(next)
+    }
   }
 
   /// Lets this behavior handle `signal`, and returns the next behavior.
