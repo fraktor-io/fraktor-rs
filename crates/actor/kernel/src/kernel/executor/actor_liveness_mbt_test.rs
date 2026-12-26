@@ -14,8 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Model-based tests that replay `specs/actor_liveness.qnt` traces against a
-//! real [`Executor`] via `quint-connect` (#2455).
+//! Model-based tests that replay `specs/impl/actor_liveness_impl.qnt` traces
+//! against a real [`Executor`] via `quint-connect` (#2455, #2574).
 //!
 //! A worker thread runs the actor. It stops at each place of the model and
 //! tells the driver where it is, and the driver asks about the actor from its
@@ -29,7 +29,10 @@
 //! | `stopped` | stopped where the end of the actor counts the messages left over |
 //! | `told` | stopped in a termination callback |
 //! | `cutsOff` | `stop_all` of a system marked as fatal, on the driver's thread |
-//! | `live` | [`SharedTables::is_live`] |
+//! | `guardianEnds` | `stop` of the built-in `/user`, and a run of the system until it is idle |
+//! | `live`, `guardianLive` | [`SharedTables::is_live`] of the actor and of `/user` |
+//! | `guardianClosed` | the mailbox of `/user` |
+//! | `guardianTold` | a termination callback got `/user` |
 //! | `found` | [`SharedTables::resolve_actor_ref`] answers the actor for its path |
 
 use alloc::{
@@ -41,6 +44,7 @@ use alloc::{
 };
 use core::cell::{Cell, RefCell};
 use core::result;
+use core::sync::atomic::{AtomicBool, Ordering};
 use core::time::Duration;
 use std::io;
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -97,8 +101,12 @@ const OVER: &str = "over";
 const PATIENCE: Duration = Duration::from_secs(10);
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct LivenessState {
   actor: ActorState,
+  guardian_closed: bool,
+  guardian_told: bool,
+  guardian_live: bool,
 }
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
@@ -268,6 +276,7 @@ struct LivenessDriver {
   parent: ActorRef,
   actor: ActorRef,
   mailbox: Arc<Mailbox<ActorCell>>,
+  guardian_told: Arc<AtomicBool>,
   at: &'static str,
 }
 
@@ -314,10 +323,14 @@ impl LivenessDriver {
       .expect("the parent is created");
     executor.run_until_idle();
     let actor = child_rx.recv().expect("the child is created");
-    let asked_key = actor.key();
+    let guardian_told = Arc::new(AtomicBool::new(false));
+    let (asked_key, guardian_key) = (actor.key(), executor.user_guardian().key());
+    let told = Arc::clone(&guardian_told);
     executor.on_termination(move |ended| {
       if ended.key() == asked_key {
         stop_at(TOLD);
+      } else if ended.key() == guardian_key {
+        told.store(true, Ordering::SeqCst);
       }
     });
     // Hold parent inside `receive` on its own thread so DeathWatchNotification
@@ -343,6 +356,7 @@ impl LivenessDriver {
       parent,
       actor,
       mailbox,
+      guardian_told,
       at: PARKED,
     }
   }
@@ -358,6 +372,12 @@ impl LivenessDriver {
         .map_err(|error| mismatch(format!("the parent worker did not finish: {error}")))?;
     }
     Ok(())
+  }
+
+  /// Stops `/user`, which first stops the parent, and lets the system run.
+  fn guardian_ends(&self) {
+    self.executor.stop(self.executor.user_guardian());
+    self.executor.run_until_idle();
   }
 
   /// Lets the run go on to its next place.
@@ -380,6 +400,7 @@ impl LivenessDriver {
 impl State<LivenessDriver> for LivenessState {
   fn from_driver(driver: &LivenessDriver) -> Result<Self> {
     let (executor, actor) = (&driver.executor, &driver.actor);
+    let guardian = executor.user_guardian();
     Ok(Self {
       actor: ActorState {
         at: driver.place().to_string(),
@@ -390,6 +411,9 @@ impl State<LivenessDriver> for LivenessState {
         live: (driver.question)(executor, actor),
         found: executor.resolve_actor_ref(&actor.path()) == *actor,
       },
+      guardian_closed: guardian.mailbox_is_closed(),
+      guardian_told: driver.guardian_told.load(Ordering::SeqCst),
+      guardian_live: (driver.question)(executor, guardian),
     })
   }
 }
@@ -409,6 +433,7 @@ impl ReplayDriver for LivenessDriver {
       | "asksToStop" => self.executor.stop(&self.actor),
       | "cutsOff" => self.executor.force_release(),
       | "parentRemoves" => self.parent_removes()?,
+      | "guardianEnds" => self.guardian_ends(),
       | "startsRun" | "takes" | "findsNothing" | "receiveReturns" | "postStopReturns" | "closes" | "leaves" => {
         self.go_on()?;
       },
@@ -442,7 +467,7 @@ fn actor_liveness_mbt() {
 
   // The traces are random; the replay counts only when it took each step at
   // each place and to each place that the model knows.
-  let wanted: [(&str, &[(&str, &str)]); 11] = [
+  let wanted: [(&str, &[(&str, &str)]); 12] = [
     ("sends", &[(PARKED, PARKED), (BETWEEN, BETWEEN), (MESSAGE, MESSAGE), (HOOK, HOOK), (STOPPED, STOPPED)]),
     ("asksToStop", &[(PARKED, PARKED), (BETWEEN, BETWEEN), (MESSAGE, MESSAGE)]),
     ("startsRun", &[(PARKED, BETWEEN), (PARKED, HOOK)]),
@@ -453,6 +478,7 @@ fn actor_liveness_mbt() {
     ("closes", &[(STOPPED, TOLD), (STOPPED, OVER)]),
     ("leaves", &[(TOLD, OVER)]),
     ("parentRemoves", &[(OVER, OVER)]),
+    ("guardianEnds", &[(OVER, OVER)]),
     ("cutsOff", &[(PARKED, OVER), (BETWEEN, BETWEEN), (MESSAGE, MESSAGE), (HOOK, HOOK), (STOPPED, STOPPED)]),
   ];
   let reached = reached.borrow();
@@ -561,8 +587,8 @@ fn actor_liveness_mbt_rejects_each_mutant() {
       (
         Mutant {
           name: "a-forced-end-keeps-the-table",
-          from: "              inTable: false, heldByParent: false }),",
-          to: "              inTable: true, heldByParent: false }),",
+          from: "inTable: false, heldByParent: false }",
+          to: "inTable: true, heldByParent: false }",
           differs: |model, rust| model.actor.in_table && !rust.actor.in_table,
         },
         "cutsOff",
@@ -571,11 +597,31 @@ fn actor_liveness_mbt_rejects_each_mutant() {
       (
         Mutant {
           name: "lookup-asks-for-a-live-actor",
-          from: "found: after.heldByParent,",
-          to: "found: after.inTable and answer,",
+          from: "found: after.heldByParent }",
+          to: "found: after.inTable and answer }",
           differs: |model, rust| !model.actor.found && rust.actor.found && rust.actor.held_by_parent,
         },
         "closes",
+      ),
+      // The answer before #2574: a guardian that runs has ended.
+      (
+        Mutant {
+          name: "a-running-guardian-has-ended",
+          from: "guardianLive' = true,",
+          to: "guardianLive' = false,",
+          differs: |model, rust| !model.guardian_live && rust.guardian_live && !rust.guardian_closed,
+        },
+        "init",
+      ),
+      // A guardian lives on after others were told of its end.
+      (
+        Mutant {
+          name: "a-guardian-outlives-its-end",
+          from: "asks(actor, actor.live, true, true, false),",
+          to: "asks(actor, actor.live, true, true, true),",
+          differs: |model, rust| model.guardian_live && !rust.guardian_live && rust.guardian_told,
+        },
+        "guardianEnds",
       ),
     ],
     driver,
@@ -592,6 +638,11 @@ fn has_an_open_mailbox(shared: &SharedTables, actor: &ActorRef) -> bool {
   shared.mailbox_of(actor).is_some_and(|mailbox| !mailbox.is_closed())
 }
 
+/// The question before #2574, which knew no guardian.
+fn is_live_unless_a_guardian(shared: &SharedTables, actor: &ActorRef) -> bool {
+  !shared.is_guardian(actor) && shared.is_live(actor)
+}
+
 fn is_in_the_table_or_a_frame(shared: &SharedTables, actor: &ActorRef) -> bool {
   shared.has_entry(actor) || shared.is_running(actor)
 }
@@ -604,10 +655,13 @@ fn actor_liveness_mbt_rejects_each_broken_question() {
   type Differs = fn(&LivenessState, &LivenessState) -> bool;
   let calls_a_live_actor_ended: Differs = |model, rust| model.actor.live && !rust.actor.live;
   let calls_an_ended_actor_live: Differs = |model, rust| !model.actor.live && rust.actor.live;
-  let broken: [(&str, Question, Option<&str>, Differs); 3] = [
+  let calls_a_running_guardian_ended: Differs =
+    |model, rust| model.guardian_live && !rust.guardian_live && !rust.guardian_closed;
+  let broken: [(&str, Question, Option<&str>, Differs); 4] = [
     ("in-its-mailbox-or-a-frame", is_in_its_mailbox_or_a_frame, None, calls_a_live_actor_ended),
     ("an-open-mailbox", has_an_open_mailbox, Some("cutsOff"), calls_a_live_actor_ended),
     ("in-the-table-or-a-frame", is_in_the_table_or_a_frame, Some("closes"), calls_an_ended_actor_live),
+    ("no-guardian", is_live_unless_a_guardian, Some("init"), calls_a_running_guardian_ended),
   ];
   assert_all_rejected(broken.into_iter().map(|(name, question, at, differs)| {
     rejected_as_named(name, LivenessDriver::new(question, Reached::default()), at, differs, |observed| {

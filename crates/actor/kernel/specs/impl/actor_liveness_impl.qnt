@@ -27,6 +27,12 @@
 //     the watchers are told. So the actor lives in `postStop`, and whoever is
 //     told of the end finds that it has ended.
 //   dispatch/AbstractDispatcher.scala:279-284, `unregister`: the close itself.
+//   actor/ActorRefProvider.scala:545-606 (`rootGuardian`, `guardian`,
+//     `systemGuardian`): a guardian is a `LocalActorRef` like any other, so the
+//     same question is asked of it (#2574).
+//   actor/dungeon/FaultHandling.scala:180-212, `terminate`: an actor with
+//     children stops them first, and ends only after the last of them has gone.
+//     So `/user` ends after its parent has removed the actor (`guardianEnds`).
 //
 // Changed on purpose, with the reason:
 //   - The state has the place of the actor (`at`), and the answer does not look
@@ -41,8 +47,14 @@
 //     so its actor lives until the frame returns, although its mailbox is
 //     closed (#102). It is one step here. In the code the table goes first, and
 //     a run between two messages may take one more until its mailbox closes.
+//   - `guardianEnds` is one step: `/user` closes its mailbox and then tells of
+//     its end, as `closes` and `leaves` do for the actor, and nobody asks in
+//     between. A forced end closes the mailbox of `/user` and tells nobody.
 //   - The table of the executor (`inTable`) has no counterpart in the question.
 //     It is in the state because an actor stays in it for a while after its end.
+//
+// What an asker may be told is the contract in
+// `../boundary/actor_liveness_boundary.qnt`.
 //
 // Outside of this model: `RepointableActorRef.isTerminated` answers `false` for
 // an actor that is not attached yet (actor/RepointableActorRef.scala:258-260).
@@ -57,6 +69,8 @@
 //       frame in a `Drop`, so it leaves by the step of one that returns.
 //   (3) callback re-entry: a termination callback runs in `told`, and may ask.
 module actor_liveness {
+  import actor_liveness_rules as contract from "../boundary/actor_liveness_boundary"
+
   type Actor = {
     at: str,
     // A message waits in the queue, and the actor has been asked to stop.
@@ -67,11 +81,9 @@ module actor_liveness {
     // The parent still holds this child's name until it handles
     // `DeathWatchNotification` (`dungeon/FaultHandling.scala:327-328`, #2607).
     heldByParent: bool,
-    // What another thread is told now, whether the path leads it to the actor,
-    // and whether one was told `ended` before.
+    // What another thread is told now, and whether the path leads it to the actor.
     live: bool,
     found: bool,
-    saidEnded: bool,
   }
 
   // In its mailbox. No run has it.
@@ -89,23 +101,42 @@ module actor_liveness {
   pure val Over = "over"
 
   var actor: Actor
-  // Guardian liveness (#2574, ActorRefProvider.scala:545-605): a built-in
-  // guardian lives until its termination is told or the system is cut off.
+  // The built-in `/user` above the actor (#2574, ActorRefProvider.scala:565-591):
+  // whether its mailbox has closed, whether its end has been told, and what
+  // another thread is told now.
+  var guardianClosed: bool
   var guardianTold: bool
   var guardianLive: bool
+  // What the askers have heard until now.
+  var seen: contract::Contract
 
   pure def runsAFrame(a: Actor): bool = Set(Message, Hook).contains(a.at)
 
   // The question.
   pure def isLive(a: Actor): bool = (a.inTable and not(a.mailboxClosed)) or runsAFrame(a)
 
-  // The question is answered by `answer`. A path lookup walks the parent's
-  // children container (`ActorRefProvider.scala:636-655`, `Children.scala:230-245`).
-  action answers(after: Actor, answer: bool): bool = all {
-    actor' = { ...after, live: answer, found: after.heldByParent, saidEnded: actor.saidEnded or not(answer) },
-    guardianTold' = guardianTold,
-    guardianLive' = guardianLive,
+  // Another thread asks about the actor and about `/user`, and gets `answer` and
+  // `guardianAnswer`. A path lookup walks the parent's children container
+  // (`ActorRefProvider.scala:636-655`, `Children.scala:230-245`).
+  action asks(after: Actor, answer: bool, closed: bool, isTold: bool, guardianAnswer: bool): bool = all {
+    actor' = { ...after, live: answer, found: after.heldByParent },
+    guardianClosed' = closed,
+    guardianTold' = isTold,
+    guardianLive' = guardianAnswer,
+    seen' = {
+      actor: contract::asked(
+        seen.actor,
+        { canAct: not(after.mailboxClosed) or runsAFrame(after), over: Set(Told, Over).contains(after.at) },
+        answer
+      ),
+      guardian: contract::asked(seen.guardian, { canAct: not(closed), over: isTold }, guardianAnswer),
+    },
   }
+
+  // The question about the actor is answered by `answer`. Nothing happens to
+  // `/user`.
+  action answers(after: Actor, answer: bool): bool =
+    asks(after, answer, guardianClosed, guardianTold, guardianLive)
 
   // Another thread asks after each step.
   action becomes(after: Actor): bool = answers(after, isLive(after))
@@ -113,10 +144,12 @@ module actor_liveness {
   action init = all {
     actor' = {
       at: Parked, queued: false, stopping: false, mailboxClosed: false, inTable: true, heldByParent: true,
-      live: true, found: true, saidEnded: false,
+      live: true, found: true,
     },
+    guardianClosed' = false,
     guardianTold' = false,
     guardianLive' = true,
+    seen' = contract::fresh,
   }
 
   // A message arrives. A closed mailbox refuses it.
@@ -191,10 +224,23 @@ module actor_liveness {
   }
 
   // A failure that must not be survived ends the system under the actor.
-  action cutsOff = all {
-    not(actor.mailboxClosed),
-    becomes({ ...actor, at: if (actor.at == Parked) Over else actor.at, queued: false, mailboxClosed: true,
-              inTable: false, heldByParent: false }),
+  // `/user` ends with it, and nobody is told.
+  action cutsOff = {
+    val after = { ...actor, at: if (actor.at == Parked) Over else actor.at, queued: false, mailboxClosed: true,
+                  inTable: false, heldByParent: false }
+    all {
+      not(actor.mailboxClosed),
+      asks(after, isLive(after), true, guardianTold, false),
+    }
+  }
+
+  // `/user` is asked to stop. Its children have gone, so it ends, and whoever
+  // watches it is told (#2574).
+  action guardianEnds = all {
+    actor.at == Over,
+    not(actor.heldByParent),
+    not(guardianClosed),
+    asks(actor, actor.live, true, true, false),
   }
 
   action step = any {
@@ -208,6 +254,7 @@ module actor_liveness {
     closes,
     leaves,
     parentRemoves,
+    guardianEnds,
     cutsOff,
   }
 
@@ -224,6 +271,7 @@ module actor_liveness {
     closes,
     leaves,
     parentRemoves,
+    guardianEnds,
   }
 
   // An actor that has not closed its mailbox lives, whatever it does now, and
@@ -240,18 +288,29 @@ module actor_liveness {
   val whoIsToldFindsItEnded = Set(Told, Over).contains(actor.at) implies not(actor.live)
 
   // An actor that has ended does not come back.
-  val anEndIsFinal = actor.saidEnded implies not(actor.live)
+  val anEndIsFinal = seen.actor.saidEnded implies not(actor.live)
 
-  // A guardian lives while running and ends once its termination is told (#2574).
-  val guardianLivenessMatchesTold = guardianLive == not(guardianTold)
+  // `/user` lives until its mailbox closes, and whoever is told of its end finds
+  // that it has ended (#2574).
+  val guardianLivesUntilItsMailboxCloses = guardianLive == not(guardianClosed)
+  val guardianLivenessMatchesTold = guardianTold implies not(guardianLive)
+
+  // `/user` does not end before its children have gone.
+  val guardianEndsLast = guardianClosed implies actor.mailboxClosed
+
+  // The askers are told what the contract promises.
+  invariant contractKept = contract::contractHolds(seen)
 
   val invariant = all {
+    contractKept,
     anOpenMailboxMeansLive,
     lookupMatchesParentContainer,
     codeRunsInALiveActor,
     whoIsToldFindsItEnded,
     anEndIsFinal,
+    guardianLivesUntilItsMailboxCloses,
     guardianLivenessMatchesTold,
+    guardianEndsLast,
   }
 
   // An actor in the middle of a run: it has received one message, and the run
@@ -264,7 +323,7 @@ module actor_liveness {
   run anActorLivesBetweenTwoMessagesTest =
     betweenTwoMessages
       .then(all { assert(actor.at == Between and actor.live), findsNothing })
-      .expect(actor.at == Parked and actor.live and not(actor.saidEnded) and invariant)
+      .expect(actor.at == Parked and actor.live and not(seen.actor.saidEnded) and invariant)
 
   // The actor lives in `postStop` and after it, until its mailbox closes.
   // Its path still finds it until the parent handles its termination (#2607).
@@ -388,10 +447,11 @@ module actor_liveness {
       queued: false,
       live: false,
       found: false,
-      saidEnded: true,
     },
+    guardianClosed' = guardianClosed,
     guardianTold' = guardianTold,
     guardianLive' = guardianLive,
+    seen' = seen,
   }
 
   run bugLookupAsksForLiveActorTest =
@@ -402,29 +462,49 @@ module actor_liveness {
       .then(closesBugLookupNeedsLive)
       .expect(actor.heldByParent and not(actor.found) and not(lookupMatchesParentContainer) and not(invariant))
 
-  // #2574: a guardian lives while the system runs and becomes terminated once
-  // its end is told (`ActorRefProvider.scala:545-605`).
-  action guardianEnds = all {
-    not(guardianTold),
-    actor' = actor,
-    guardianTold' = true,
-    guardianLive' = false,
-  }
-
-  action bugGuardianCalledEndedWhileRunning = all {
-    not(guardianTold),
-    actor' = actor,
-    guardianTold' = false,
-    guardianLive' = false,
-  }
+  // `/user` ends after the actor has gone, and whoever asks then is told so.
+  action endsTheActor =
+    init
+      .then(asksToStop)
+      .then(startsRun)
+      .then(postStopReturns)
+      .then(closes)
+      .then(leaves)
+      .then(parentRemoves)
 
   run guardianLivesUntilItEndsTest =
-    init
+    endsTheActor
       .then(all { assert(guardianLive and not(guardianTold) and invariant), guardianEnds })
-      .expect(not(guardianLive) and guardianTold and invariant)
+      .expect(not(guardianLive) and guardianClosed and guardianTold and invariant)
+
+  // The end of the system takes `/user` along, and nobody is told.
+  run guardianIsCutOffWithTheSystemTest =
+    init
+      .then(cutsOff)
+      .expect(not(guardianLive) and guardianClosed and not(guardianTold) and invariant)
+
+  // Negative controls of #2574.
+
+  // The defect: a guardian that runs is called ended.
+  action bugGuardianCalledEndedWhileRunning = all {
+    not(guardianClosed),
+    asks(actor, actor.live, guardianClosed, guardianTold, false),
+  }
+
+  // A guardian that has ended is called live.
+  action bugGuardianOutlivesItsEnd = all {
+    actor.at == Over,
+    not(guardianClosed),
+    asks(actor, actor.live, true, true, true),
+  }
 
   run bugGuardianCalledEndedWhileRunningTest =
     init
       .then(bugGuardianCalledEndedWhileRunning)
-      .expect(not(guardianTold) and not(guardianLive) and not(guardianLivenessMatchesTold) and not(invariant))
+      .expect(not(guardianLivesUntilItsMailboxCloses) and not(contractKept) and not(invariant))
+
+  run bugGuardianOutlivesItsEndTest =
+    endsTheActor
+      .then(bugGuardianOutlivesItsEnd)
+      .expect(not(guardianLivenessMatchesTold) and not(contractKept) and not(invariant))
 }
