@@ -356,7 +356,9 @@ impl Scene {
     let (mut system, mut pools) = (new_system("PoolCellWatch"), new_system("PoolCellWatchPools"));
     record_events(&mut system, &pools, &reports);
     let on_caller = |props: Props| props.with_dispatcher(CALLING_THREAD_DISPATCHER_ID);
-    let parent = pools.actor_of_named(on_caller(Props::new(|| Parent)), "parent").unwrap();
+    // A step ends the system while the parent makes the pool. On the calling thread that end would
+    // wait for the turn of the parent (`CallingThreadDispatcher.scala:310-333`), which waits for the step.
+    let parent = pools.actor_of_named(Props::new(|| Parent), "parent").unwrap();
     pools.run_until_idle();
     let subject = system.actor_of_named(on_caller(Props::new(|| Idle)), "subject").unwrap();
     let watcher = Props::new({
@@ -394,8 +396,9 @@ impl Scene {
     let resizer = HeldStart { entered, succeeds: Mutex::new(may_go_on) };
     let config = RouterConfig::new(PoolKind::RoundRobin, ROUTEES).with_resizer(resizer);
     let pool = routee.with_dispatcher(CALLING_THREAD_DISPATCHER_ID).with_router(config);
-    let (parent, no_sender) = (self.parent.clone(), self.system.dead_letters());
-    let runner = thread::spawn(move || parent.tell(CreatePool { pool, created }, no_sender));
+    self.parent.tell(CreatePool { pool, created }, self.system.dead_letters());
+    let pools = self.pools.as_ref().expect("the system of the pool runs").downgrade();
+    let runner = thread::spawn(move || assert!(pools.run_one(), "the parent takes the command"));
     self.routees = has_entered.recv().expect("the initial resize begins");
     self.start = Some(Start { succeeds, created: has_created, runner });
     self.pool = PoolPhase::Starting;

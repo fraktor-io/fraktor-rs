@@ -656,12 +656,17 @@ impl SharedTables {
       self.abort_rejected_router_head(&head_ref, parent_ref);
       return Err((head_ref, failure));
     }
-    // The system was ended by force meanwhile, and the parent with it (#102). So nobody but
-    // this call stops the routees that still run.
+    // The parent has ended meanwhile, or the whole system by force (#102). So nobody but this
+    // call ends the routees that still run.
     if let Err(error) = self.publish_actor(head, strategy, origin, false) {
       endpoint.abandon_holding();
       let routees = head_ref.children();
       self.abort_rejected_router_head(&head_ref, parent_ref);
+      // A system that was ended by force runs nobody any more, so a stop would reach no routee. The
+      // head has just left them to the end of the system. If that has begun, it may have missed them.
+      if self.is_terminated() {
+        self.cleanup_tables_and_boundary(false);
+      }
       for routee in routees.iter().filter(|routee| !routee.mailbox_is_closed()) {
         self.stop(routee);
       }

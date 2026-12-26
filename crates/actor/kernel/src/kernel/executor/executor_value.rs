@@ -4983,7 +4983,7 @@ impl SharedTables {
     self.stop(self.user_guardian());
   }
 
-  fn cleanup_tables_and_boundary(&self, route_undelivered: bool) {
+  pub(super) fn cleanup_tables_and_boundary(&self, route_undelivered: bool) {
     self.routes_closed.store(true, Ordering::SeqCst);
     execution_host::settle_unwind(
       || self.end_reply_deadlines_at_termination(),
