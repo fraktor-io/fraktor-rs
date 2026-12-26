@@ -93,3 +93,11 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.zstd_finish_truncated_iff
 #print axioms StreamDomain.Proofs.zstd_output_pending_iff
 #print axioms StreamDomain.Proofs.compressed_output_push_iff
+#print axioms StreamDomain.Proofs.tls_drains_accepted_iff
+#print axioms StreamDomain.Proofs.tls_flush_completes_iff
+#print axioms StreamDomain.Proofs.tls_flush_wraps_iff
+#print axioms StreamDomain.Proofs.tls_flush_waits_iff
+#print axioms StreamDomain.Proofs.tls_flush_wrap_completes_iff
+#print axioms StreamDomain.Proofs.tls_flush_wrap_awaits_close_iff
+#print axioms StreamDomain.Proofs.tls_flush_wrap_goes_on_iff
+#print axioms StreamDomain.Proofs.tls_flush_wrap_stuck_iff

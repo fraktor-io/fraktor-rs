@@ -452,6 +452,34 @@ inductive supervision.supervision_outcome.SupervisionOutcome where
 | ResetAndPull : supervision.supervision_outcome.SupervisionOutcome
 | FailStage : supervision.supervision_outcome.SupervisionOutcome
 
+/-- [fraktor_stream_kernel_domain::tls::tls_drain_state::TlsDrainState]
+    Source: 'crates/stream/kernel-domain/src/tls/tls_drain_state.rs', lines 22:0-31:1
+    Visibility: public -/
+structure tls.tls_drain_state.TlsDrainState where
+  output_cancelled : Bool
+  cancel_ignored : Bool
+  session_established : Bool
+  plaintext_waits : Bool
+
+/-- [fraktor_stream_kernel_domain::tls::tls_flush_step::TlsFlushStep]
+    Source: 'crates/stream/kernel-domain/src/tls/tls_flush_step.rs', lines 22:0-29:1
+    Visibility: public -/
+@[discriminant isize]
+inductive tls.tls_flush_step.TlsFlushStep where
+| Complete : tls.tls_flush_step.TlsFlushStep
+| Wrap : tls.tls_flush_step.TlsFlushStep
+| Wait : tls.tls_flush_step.TlsFlushStep
+
+/-- [fraktor_stream_kernel_domain::tls::tls_flush_wrap::TlsFlushWrap]
+    Source: 'crates/stream/kernel-domain/src/tls/tls_flush_wrap.rs', lines 22:0-31:1
+    Visibility: public -/
+@[discriminant isize]
+inductive tls.tls_flush_wrap.TlsFlushWrap where
+| Complete : tls.tls_flush_wrap.TlsFlushWrap
+| AwaitClose : tls.tls_flush_wrap.TlsFlushWrap
+| Continue : tls.tls_flush_wrap.TlsFlushWrap
+| Stuck : tls.tls_flush_wrap.TlsFlushWrap
+
 /-- [fraktor_stream_kernel_domain::traversal::island_cursor::IslandCursor]
     Source: 'crates/stream/kernel-domain/src/traversal/island_cursor.rs', lines 21:0-28:1
     Visibility: public -/

@@ -2358,6 +2358,61 @@ def supervision.supervision_outcome.SupervisionOutcome.resolve
   | supervision.supervision_directive.SupervisionDirective.Restart =>
     ok supervision.supervision_outcome.SupervisionOutcome.ResetAndPull
 
+/-- [fraktor_stream_kernel_domain::tls::tls_drain_state::{fraktor_stream_kernel_domain::tls::tls_drain_state::TlsDrainState}::drains_accepted]:
+    Source: 'crates/stream/kernel-domain/src/tls/tls_drain_state.rs', lines 37:2-39:3
+    Visibility: public -/
+def tls.tls_drain_state.TlsDrainState.drains_accepted
+  (self : tls.tls_drain_state.TlsDrainState) : Result Bool := do
+  if self.output_cancelled
+  then
+    if self.cancel_ignored
+    then ok false
+    else if self.session_established
+         then ok self.plaintext_waits
+         else ok false
+  else ok false
+
+/-- [fraktor_stream_kernel_domain::tls::tls_flush_step::{fraktor_stream_kernel_domain::tls::tls_flush_step::TlsFlushStep}::next]:
+    Source: 'crates/stream/kernel-domain/src/tls/tls_flush_step.rs', lines 34:2-42:3
+    Visibility: public -/
+def tls.tls_flush_step.TlsFlushStep.next
+  (outbound_done : Bool) (output_closed : Bool) (needs_wrap : Bool)
+  (output_demand : Bool) :
+  Result tls.tls_flush_step.TlsFlushStep
+  := do
+  if outbound_done
+  then ok tls.tls_flush_step.TlsFlushStep.Complete
+  else
+    if output_closed
+    then ok tls.tls_flush_step.TlsFlushStep.Complete
+    else
+      if needs_wrap
+      then
+        if output_demand
+        then ok tls.tls_flush_step.TlsFlushStep.Wrap
+        else ok tls.tls_flush_step.TlsFlushStep.Wait
+      else ok tls.tls_flush_step.TlsFlushStep.Wait
+
+/-- [fraktor_stream_kernel_domain::tls::tls_flush_wrap::{fraktor_stream_kernel_domain::tls::tls_flush_wrap::TlsFlushWrap}::judge]:
+    Source: 'crates/stream/kernel-domain/src/tls/tls_flush_wrap.rs', lines 37:2-49:3
+    Visibility: public -/
+def tls.tls_flush_wrap.TlsFlushWrap.judge
+  (closed : Bool) (inbound_done : Bool) (produced : Bool) (needs_wrap : Bool) :
+  Result tls.tls_flush_wrap.TlsFlushWrap
+  := do
+  if closed
+  then
+    if inbound_done
+    then ok tls.tls_flush_wrap.TlsFlushWrap.Complete
+    else ok tls.tls_flush_wrap.TlsFlushWrap.AwaitClose
+  else
+    if needs_wrap
+    then
+      if produced
+      then ok tls.tls_flush_wrap.TlsFlushWrap.Continue
+      else ok tls.tls_flush_wrap.TlsFlushWrap.Stuck
+    else ok tls.tls_flush_wrap.TlsFlushWrap.Continue
+
 /-- [fraktor_stream_kernel_domain::traversal::island_cursor::{fraktor_stream_kernel_domain::traversal::island_cursor::IslandCursor}::new]:
     Source: 'crates/stream/kernel-domain/src/traversal/island_cursor.rs', lines 33:2-35:3
     Visibility: public -/

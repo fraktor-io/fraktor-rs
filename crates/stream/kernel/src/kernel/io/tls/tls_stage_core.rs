@@ -23,6 +23,7 @@ use alloc::{boxed::Box, collections::VecDeque, vec::Vec};
 use core::mem::take;
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
+use fraktor_stream_kernel_domain::tls::{TlsDrainState, TlsFlushStep, TlsFlushWrap};
 use fraktor_stream_port::tls::{TlsEnginePort, TlsEngineResult, TlsEngineStatus, TlsHandshakeStatus};
 use fraktor_stream_port::PortIoError;
 
@@ -60,6 +61,7 @@ enum TlsTransition {
   DrainFinished,
   CloseOnUserFinish,
   FlushCloseNotify,
+  EndFlush,
   DecideTruncation,
   DeliverTruncation,
   CompleteStage,
@@ -204,7 +206,7 @@ impl TlsStageCore {
     if port_call(|| codec.close_inbound()).is_err() && !self.user_out_cancelled {
       self.emit_user(cx, TlsInbound::SessionTruncated);
     }
-    if self.outbound_closed {
+    if self.outbound_closed && !self.needs_wrap() {
       self.enter_completed(cx);
     } else {
       self.close_outbound();
@@ -222,7 +224,7 @@ impl TlsStageCore {
       | TlsPhase::Bidirectional if self.closing.ignore_cancel() || self.drains_accepted() => {
         self.phase = TlsPhase::InboundClosed;
       },
-      | TlsPhase::OutboundClosed if self.outbound_closed => self.phase = TlsPhase::AwaitingClose,
+      | TlsPhase::OutboundClosed if self.outbound_closed && !self.needs_wrap() => self.phase = TlsPhase::AwaitingClose,
       | TlsPhase::Bidirectional | TlsPhase::OutboundClosed => {
         self.close_outbound();
         self.phase = TlsPhase::FlushingOutbound;
@@ -248,9 +250,10 @@ impl TlsStageCore {
   }
 
   /// Sends the handshake data the codec still owes once the transport output has demand.
+  ///
+  /// A flush takes that demand in its own turn, which judges the result of the wrap.
   pub(super) fn on_transport_pull(&mut self, cx: &mut StageContext<'_>) {
-    let needs_wrap = self.codec.as_ref().is_some_and(|codec| codec.handshake_status() == TlsHandshakeStatus::NeedWrap);
-    if needs_wrap && !self.stopped {
+    if self.needs_wrap() && !self.stopped && self.phase != TlsPhase::FlushingOutbound {
       self.wrap_into_transport(cx, &[]);
     }
   }
@@ -277,15 +280,25 @@ impl TlsStageCore {
   fn next_transition(&self, cx: &StageContext<'_>) -> Option<TlsTransition> {
     match self.phase {
       | TlsPhase::Bidirectional | TlsPhase::InboundClosed => self.next_outbound_transition(cx),
-      | TlsPhase::FlushingOutbound => {
-        (cx.is_available_out(CIPHER_OUT) || cx.is_closed_out(CIPHER_OUT)).then_some(TlsTransition::FlushCloseNotify)
-      },
+      | TlsPhase::FlushingOutbound => self.next_flush_transition(cx),
       | TlsPhase::AwaitingClose | TlsPhase::OutboundClosed => None,
       | TlsPhase::TransportOutputCancelled => Some(TlsTransition::DecideTruncation),
       | TlsPhase::Completed if self.truncation_pending => {
         (!self.user_out_cancelled && cx.is_available_out(PLAIN_OUT)).then_some(TlsTransition::DeliverTruncation)
       },
       | TlsPhase::Completed => Some(TlsTransition::CompleteStage),
+    }
+  }
+
+  /// A flush wraps on demand until the engine has closed its outbound side (`outboundHalfClosedReady`,
+  /// `outboundHalfClosedCompleted`, `TlsGraphStage.scala:312-316`).
+  fn next_flush_transition(&self, cx: &StageContext<'_>) -> Option<TlsTransition> {
+    let outbound_done = self.codec.as_ref().is_some_and(|codec| codec.is_outbound_done());
+    let output_closed = cx.is_closed_out(CIPHER_OUT);
+    match TlsFlushStep::next(outbound_done, output_closed, self.needs_wrap(), cx.is_available_out(CIPHER_OUT)) {
+      | TlsFlushStep::Complete => Some(TlsTransition::EndFlush),
+      | TlsFlushStep::Wrap => Some(TlsTransition::FlushCloseNotify),
+      | TlsFlushStep::Wait => None,
     }
   }
 
@@ -312,10 +325,8 @@ impl TlsStageCore {
         self.phase = TlsPhase::FlushingOutbound;
       },
       | TlsTransition::CloseOnUserFinish => self.close_on_user_finish(cx),
-      | TlsTransition::FlushCloseNotify => {
-        self.flush_close_notify(cx);
-        return self.await_close(cx);
-      },
+      | TlsTransition::FlushCloseNotify => return self.flush_outbound(cx),
+      | TlsTransition::EndFlush => self.enter_completed(cx),
       | TlsTransition::DecideTruncation => {
         let inbound_done = self.codec.as_ref().is_some_and(|codec| codec.is_inbound_done());
         self.truncation_pending = self.session_established && !inbound_done && !self.user_out_cancelled;
@@ -358,22 +369,42 @@ impl TlsStageCore {
     }
     if !self.closing.ignore_complete() {
       self.close_outbound();
-      self.flush_close_notify(cx);
+      if !cx.is_closed_out(CIPHER_OUT) {
+        self.wrap_into_transport(cx, &[]);
+      }
     }
     self.phase = TlsPhase::OutboundClosed;
   }
 
-  /// The outbound side is flushed: waits for the peer's `close_notify` unless the inbound side is done or
-  /// the transport has ended (`doWrap`, `TlsGraphStage.scala:463-466`; `awaitingCloseCompleted`,
-  /// `TlsGraphStage.scala:333-334`).
+  /// Runs one wrap of the flush; only `CLOSED` ends it (`doWrap`, `TlsGraphStage.scala:447-476`).
+  fn flush_outbound(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let Some(result) = self.wrap_into_transport(cx, &[]) else {
+      return Ok(());
+    };
+    if self.stopped {
+      return Ok(());
+    }
+    if result.status == TlsEngineStatus::BufferUnderflow {
+      self.fail(cx, StreamError::from_message("unexpected status BUFFER_UNDERFLOW in wrap"));
+      return Ok(());
+    }
+    let closed = result.status == TlsEngineStatus::Closed;
+    let inbound_done = self.codec.as_ref().is_some_and(|codec| codec.is_inbound_done());
+    let needs_wrap = result.handshake_status == TlsHandshakeStatus::NeedWrap;
+    match TlsFlushWrap::judge(closed, inbound_done, result.bytes_produced > 0, needs_wrap) {
+      | TlsFlushWrap::Complete => self.enter_completed(cx),
+      | TlsFlushWrap::AwaitClose => return self.await_close(cx),
+      | TlsFlushWrap::Continue => {},
+      | TlsFlushWrap::Stuck => {
+        self.fail(cx, StreamError::from_message("the TLS engine needs another wrap without producing output"));
+      },
+    }
+    Ok(())
+  }
+
+  /// The outbound side is closed: waits for the peer's `close_notify` unless the transport has ended
+  /// (`TlsGraphStage.scala:463-466`; `awaitingCloseCompleted`, `TlsGraphStage.scala:333-334`).
   fn await_close(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    if self.stopped || self.phase == TlsPhase::Completed {
-      return Ok(());
-    }
-    if cx.is_closed_out(CIPHER_OUT) || self.codec.as_ref().is_some_and(|codec| codec.is_inbound_done()) {
-      self.enter_completed(cx);
-      return Ok(());
-    }
     self.phase = TlsPhase::AwaitingClose;
     self.pump_inbound(cx)?;
     if self.phase == TlsPhase::AwaitingClose && cx.is_closed_in(CIPHER_IN) {
@@ -385,7 +416,18 @@ impl TlsStageCore {
   /// Whether accepted plaintext is wrapped before the cancelled plaintext output closes the outbound side
   /// (`drainingAcceptedUserInput`, `TlsGraphStage.scala:429-434`).
   fn drains_accepted(&self) -> bool {
-    self.user_out_cancelled && !self.closing.ignore_cancel() && self.session_established && !self.accepted.is_empty()
+    TlsDrainState {
+      output_cancelled: self.user_out_cancelled,
+      cancel_ignored: self.closing.ignore_cancel(),
+      session_established: self.session_established,
+      plaintext_waits: !self.accepted.is_empty(),
+    }
+    .drains_accepted()
+  }
+
+  /// Whether the engine has bytes for the peer (`engineNeedsWrapReady`, `TlsGraphStage.scala:277-278`).
+  fn needs_wrap(&self) -> bool {
+    self.codec.as_ref().is_some_and(|codec| codec.handshake_status() == TlsHandshakeStatus::NeedWrap)
   }
 
   /// The peer's `close_notify` ends the inbound side and completes the stage, after a flush when the engine
@@ -506,13 +548,10 @@ impl TlsStageCore {
     Some(result)
   }
 
-  fn flush_close_notify(&mut self, cx: &mut StageContext<'_>) {
-    if !cx.is_closed_out(CIPHER_OUT) {
-      self.wrap_into_transport(cx, &[]);
-    }
-  }
-
   fn close_outbound(&mut self) {
+    if self.outbound_closed {
+      return;
+    }
     if let Some(codec) = self.codec.as_mut() {
       codec.close_outbound();
     }

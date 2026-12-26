@@ -65,6 +65,9 @@ const EVENTS: usize = 10_000;
 const RUNS: &[(&str, usize)] = &[
   ("peerCloseCompletesTheStageTest", 4),
   ("peerCloseNeedsWrapFlushesFirstTest", 5),
+  ("peerCloseNeedsTwoWrapsTest", 6),
+  ("cancelNeedsTwoWrapsTest", 7),
+  ("flushStuckTest", 4),
   ("peerCloseWithAcceptedPlaintextTest", 5),
   ("peerCloseEndsAnIgnoredCancelTest", 6),
   ("cancelAfterIgnoredCompleteClosesOutboundTest", 9),
@@ -105,6 +108,7 @@ const RUNS: &[(&str, usize)] = &[
 const BUG_RUNS: &[(&str, &str)] = &[
   ("mutantPeerCloseGoesOnTest", "step 2 PeerCloseNotify.transportInCancelled: expected false, got true"),
   ("mutantCancelAfterCompleteIgnoredTest", "step 5 UserOutCancel.outboundDone: expected false, got true"),
+  ("mutantCompleteBetweenWrapsTest", "step 3 FlushNeedsWrap.transportInCancelled: expected true, got false"),
   ("mutantLeaveAfterFlushTest", "step 3 FlushCloseNotify.transportInCancelled: expected true, got false"),
   ("mutantCompleteBeforeFlushTest", "step 2 TransportInFinish.outboundDone: expected false, got true"),
   ("mutantCloseInboundAfterPeerTest", "step 3 CompleteStage.closeInboundCalls: expected 1, got 0"),
@@ -141,6 +145,7 @@ struct Seen {
   stage_closed: bool,
   failed: bool,
   buffer_releases: usize,
+  close_wraps: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -161,8 +166,14 @@ struct EngineRecord {
   handshake: Option<TlsHandshakeStatus>,
   /// Every later wrap and unwrap fails.
   broken: bool,
+  /// The extra wraps of a close produce no bytes.
+  silent: bool,
   plaintext_wraps: usize,
+  /// Wraps that answer `Ok` and `NeedWrap` before the one that closes the outbound side.
+  extra_close_wraps: usize,
+  close_wraps: usize,
   close_outbound_calls: usize,
+  outbound_done: bool,
   inbound_done: bool,
   close_inbound_calls: u8,
   drops: usize,
@@ -192,9 +203,20 @@ impl TlsEnginePort for ScriptedEngine {
       return Err(PortIoError::new(IoErrorKind::Other, "the engine is broken"));
     }
     record.plaintext_wraps += usize::from(!source.is_empty());
+    let answers_the_peer = record.inbound_done && record.handshake == Some(TlsHandshakeStatus::NeedWrap);
+    let closing = record.close_outbound_calls > 0 || answers_the_peer;
+    record.close_wraps += usize::from(closing);
+    if closing && record.extra_close_wraps > 0 {
+      record.extra_close_wraps -= 1;
+      record.handshake = Some(TlsHandshakeStatus::NeedWrap);
+      let produced = usize::from(!record.silent);
+      destination.extend_from_slice(&b"c"[..produced]);
+      return Ok(engine_result(TlsEngineStatus::Ok, TlsHandshakeStatus::NeedWrap, 0, produced));
+    }
     record.handshake = None;
+    record.outbound_done = closing;
     destination.push(b'c');
-    let status = if record.close_outbound_calls > 0 { TlsEngineStatus::Closed } else { TlsEngineStatus::Ok };
+    let status = if closing { TlsEngineStatus::Closed } else { TlsEngineStatus::Ok };
     let consumed = source.len().min(record.wrap_limit.unwrap_or(usize::MAX));
     let handshake =
       if record.wrap_finishes { TlsHandshakeStatus::Finished } else { TlsHandshakeStatus::NotHandshaking };
@@ -249,7 +271,11 @@ impl TlsEnginePort for ScriptedEngine {
   }
 
   fn close_outbound(&mut self) {
-    self.record.lock().expect("probe").close_outbound_calls += 1;
+    let mut record = self.record.lock().expect("probe");
+    record.close_outbound_calls += 1;
+    if !record.outbound_done {
+      record.handshake = Some(TlsHandshakeStatus::NeedWrap);
+    }
   }
 
   fn is_inbound_done(&self) -> bool {
@@ -257,7 +283,7 @@ impl TlsEnginePort for ScriptedEngine {
   }
 
   fn is_outbound_done(&self) -> bool {
-    self.record.lock().expect("probe").close_outbound_calls > 0
+    self.record.lock().expect("probe").outbound_done
   }
 }
 
@@ -270,6 +296,7 @@ impl Drop for ScriptedEngine {
 #[derive(Default)]
 struct ProbeRecord {
   plaintext: Vec<TlsInbound>,
+  ciphertext: usize,
   failed: bool,
   hold: bool,
 }
@@ -355,7 +382,7 @@ impl Harness {
         source(0, &Arc::default()),
         source(1, &transport_in_cancelled),
         tls,
-        sink::<ByteString>(2, &cipher, |_, _| {}),
+        sink::<ByteString>(2, &cipher, |record, _| record.ciphertext += 1),
         sink::<TlsInbound>(3, &plain, |record, element| record.plaintext.push(element)),
       ],
       vec![
@@ -463,6 +490,18 @@ impl Harness {
         self.engine.lock().expect("probe").broken = true;
         self.turn();
       },
+      | "FlushNeedsWrap" => {
+        self.engine.lock().expect("probe").extra_close_wraps = 1;
+        self.turn();
+      },
+      | "FlushStuck" => {
+        {
+          let mut engine = self.engine.lock().expect("probe");
+          engine.extra_close_wraps = 1;
+          engine.silent = true;
+        }
+        self.turn();
+      },
       | "UnwrapNeedsWrap" => self.receive_need_wrap(),
       | "UserPush" => self.push_plaintext(b"x"),
       | "UserInFinish" => self.complete(PLAIN_SOURCE),
@@ -497,6 +536,7 @@ impl Harness {
       stage_closed: self.graph.stage(TLS).is_finalized(),
       failed: plain.failed || self.cipher.lock().expect("probe").failed,
       buffer_releases: engine.drops,
+      close_wraps: engine.close_wraps,
     }
   }
 
@@ -597,6 +637,70 @@ fn close_notify_of_the_peer_completes_the_stage() {
     assert_eq!((seen.stage_closed, seen.failed, seen.truncation_reported), (true, false, false), "{closing:?}");
     assert!(seen.transport_in_cancelled, "{closing:?}");
   }
+}
+
+/// Each wrap waits for demand, and only `CLOSED` ends the flush (`outboundHalfClosedReady`, `doWrap`,
+/// `TlsGraphStage.scala:315-319`, `447-466`).
+#[test]
+fn close_notify_of_the_peer_waits_for_every_wrap_the_engine_needs() {
+  for closing in CLOSINGS {
+    let mut harness = Harness::established(closing);
+    harness.engine.lock().expect("probe").extra_close_wraps = 1;
+    harness.cipher.lock().expect("probe").hold = true;
+    harness.receive(Unwrap::CloseNotify(TlsHandshakeStatus::NeedWrap));
+    harness.rest();
+    assert_eq!(harness.engine.lock().expect("probe").close_wraps, 1, "{closing:?}");
+    assert!(harness.waits_for_the_peer(), "{closing:?}: {:?}", harness.seen());
+    harness.on_probe(CIPHER_SINK, |cx| cx.pull(IN).expect("a pull"));
+    harness.rest();
+    let seen = harness.seen();
+    assert_eq!((seen.stage_closed, seen.failed), (true, false), "{closing:?}");
+    assert_eq!(harness.engine.lock().expect("probe").close_wraps, 2, "{closing:?}");
+    assert_eq!(harness.cipher.lock().expect("probe").ciphertext, 2, "{closing:?}");
+  }
+}
+
+/// The other ways into the flush: a cancel, the end of the transport input, and either of them behind the end
+/// of the plaintext input (`TlsGraphStage.scala:341-373`).
+#[test]
+fn every_flush_waits_for_every_wrap_the_engine_needs() {
+  for (finish_first, signal) in [(false, PLAIN_SINK), (true, PLAIN_SINK), (false, CIPHER_SOURCE), (true, CIPHER_SOURCE)]
+  {
+    let mut harness = Harness::established(TlsClosing::EagerClose);
+    harness.engine.lock().expect("probe").extra_close_wraps = 1;
+    harness.cipher.lock().expect("probe").hold = true;
+    if finish_first {
+      harness.complete(PLAIN_SOURCE);
+      harness.rest();
+    }
+    let ends = signal == CIPHER_SOURCE;
+    if ends {
+      harness.complete(CIPHER_SOURCE);
+    } else {
+      harness.cancel(PLAIN_SINK);
+    }
+    harness.rest();
+    assert!(!harness.seen().stage_closed, "{finish_first} {signal}");
+    harness.on_probe(CIPHER_SINK, |cx| cx.pull(IN).expect("a pull"));
+    harness.rest();
+    assert_eq!(harness.cipher.lock().expect("probe").ciphertext, 2, "{finish_first} {signal}");
+    assert_eq!((harness.seen().stage_closed, harness.seen().failed), (ends, false), "{finish_first} {signal}");
+  }
+}
+
+/// `SSLEngine trying to loop NEED_WRAP without producing output` (`TlsGraphStage.scala:457-459`).
+#[test]
+fn flush_without_output_that_needs_another_wrap_fails_the_stage() {
+  let mut harness = Harness::established(TlsClosing::EagerClose);
+  {
+    let mut engine = harness.engine.lock().expect("probe");
+    engine.extra_close_wraps = 1;
+    engine.silent = true;
+  }
+  harness.receive(Unwrap::CloseNotify(TlsHandshakeStatus::NeedWrap));
+  harness.rest();
+  let seen = harness.seen();
+  assert_eq!((seen.stage_closed, seen.failed, seen.buffer_releases), (true, true, 1));
 }
 
 /// The second signal closes the outbound side in every mode that kept it open (`TlsGraphStage.scala:359-373`,
