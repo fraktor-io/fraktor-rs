@@ -18,14 +18,16 @@
 
 use alloc::{string::String, vec::Vec};
 
+use fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity;
+
 use super::{CompressionTable, PeerCompression};
 use crate::kernel::{artery::artery_settings::HeavyHitterSketch, compress::HitCounter};
 
 /// The tables of one kind that an association shares with its peer, and which entries the peer uses.
 pub(super) struct CountedCompression {
   pub(super) tables: PeerCompression<String>,
-  /// Maximum table entries (`0` disables counting and advertisements).
-  max_entries: u32,
+  /// The checked table size (`0` disables counting and advertisements).
+  capacity: HeavyHitterCapacity,
   /// Configured frequency sketch implementation.
   sketch: HeavyHitterSketch,
   /// Created by the first hit or lookup, so a silent peer is offered no table.
@@ -33,28 +35,23 @@ pub(super) struct CountedCompression {
 }
 
 impl CountedCompression {
-  pub(super) const fn new(peer_uid: u64, max_entries: u32, sketch: HeavyHitterSketch) -> Self {
-    Self { tables: PeerCompression::new(peer_uid), max_entries, sketch, hits: None }
+  pub(super) const fn new(peer_uid: u64, capacity: HeavyHitterCapacity, sketch: HeavyHitterSketch) -> Self {
+    Self { tables: PeerCompression::new(peer_uid), capacity, sketch, hits: None }
   }
 
   /// A frame of the ordinary stream carried `entry`. The empty string keeps the peer in use without
-  /// being counted. Does nothing when the table is disabled (`max_entries == 0`).
+  /// being counted. Does nothing when the table is disabled.
   pub(super) fn hit(&mut self, entry: &str) {
-    if self.max_entries == 0 {
+    if self.capacity.is_disabled() {
       return;
     }
-    if self.hits.is_none() {
-      self.hits = HitCounter::new(self.max_entries, self.sketch).ok();
-    }
-    if let Some(hits) = &mut self.hits {
-      hits.hit(entry);
-    }
+    self.hits.get_or_insert_with(|| HitCounter::new(self.capacity, self.sketch)).hit(entry);
   }
 
   /// The advertisement timer fired: the table on offer again, or a new one of the entries counted
   /// most (`runNextTableAdvertisement`). `may_offer` is whether a new table may start.
   pub(super) fn next_advertisement(&mut self, may_offer: bool) -> Option<CompressionTable<String>> {
-    if self.max_entries == 0 {
+    if self.capacity.is_disabled() {
       return None;
     }
     if self.tables.inbound().versions().is_advertising() {

@@ -218,12 +218,19 @@ impl ControlCodec {
   /// # Errors
   ///
   /// [`EnvelopeError::InvalidControlPayload`] when a required field is missing, the version is not
-  /// a table version, or the table has more entries than [`CompressionLimits::DEFAULT_MAX_ENTRIES`].
-  pub fn decode_compression(envelope: &InboundEnvelope) -> Result<Option<CompressionMessage>, EnvelopeError> {
+  /// a table version, or the table has more entries than `limits` allow for its kind.
+  pub fn decode_compression(
+    envelope: &InboundEnvelope,
+    limits: CompressionLimits,
+  ) -> Result<Option<CompressionMessage>, EnvelopeError> {
     let payload = envelope.payload();
     let message = match Self::manifest_of(envelope) {
-      | Some(ControlManifest::ActorRefAdvertisement) => Self::decode_advertisement(TableKind::ActorRef, payload)?,
-      | Some(ControlManifest::ManifestAdvertisement) => Self::decode_advertisement(TableKind::Manifest, payload)?,
+      | Some(ControlManifest::ActorRefAdvertisement) => {
+        Self::decode_advertisement(TableKind::ActorRef, payload, limits.max_actor_ref_entries())?
+      },
+      | Some(ControlManifest::ManifestAdvertisement) => {
+        Self::decode_advertisement(TableKind::Manifest, payload, limits.max_class_manifest_entries())?
+      },
       | Some(ControlManifest::ActorRefAdvertisementAck) => Self::decode_ack(TableKind::ActorRef, payload)?,
       | Some(ControlManifest::ManifestAdvertisementAck) => Self::decode_ack(TableKind::Manifest, payload)?,
       | _ => return Ok(None),
@@ -231,13 +238,14 @@ impl ControlCodec {
     Ok(Some(message))
   }
 
-  fn decode_advertisement(kind: TableKind, payload: &[u8]) -> Result<CompressionMessage, EnvelopeError> {
-    let (from, origin_uid, version, entries) = ArteryMessageSerializer::decode_compression_advertisement(
-      payload,
-      CompressionLimits::DEFAULT_MAX_ENTRIES,
-      |text| String::from(text),
-    )
-    .map_err(|_| EnvelopeError::InvalidControlPayload)?;
+  fn decode_advertisement(
+    kind: TableKind,
+    payload: &[u8],
+    max_entries: usize,
+  ) -> Result<CompressionMessage, EnvelopeError> {
+    let (from, origin_uid, version, entries) =
+      ArteryMessageSerializer::decode_compression_advertisement(payload, max_entries, |text| String::from(text))
+        .map_err(|_| EnvelopeError::InvalidControlPayload)?;
     let table = CompressionTable::new(origin_uid, Self::table_version(version)?, entries);
     Ok(CompressionMessage::Advertisement { kind, from, table })
   }

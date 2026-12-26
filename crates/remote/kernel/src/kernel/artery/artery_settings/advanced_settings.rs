@@ -43,7 +43,8 @@ impl AdvancedSettings {
   /// Checks `values` (`ArterySettings.scala:121-245,283-287`). A frame size above `Int.MaxValue`
   /// becomes `Int.MaxValue`. The `aeron` section has its checks in
   /// [`ArterySettings::from_values`](super::ArterySettings::from_values), because no other
-  /// transport than `aeron-udp` reads it to start.
+  /// transport than `aeron-udp` reads it to start. The sizes of the compression tables are checked
+  /// here too, while Pekko refuses them when it creates the tables (`TopHeavyHitters.scala:37-40`).
   ///
   /// # Errors
   ///
@@ -56,6 +57,8 @@ impl AdvancedSettings {
     first_refusal(&time_checks(&values))?;
     first_refusal(&frame_checks(&values))?;
     first_refusal(&[above_zero(values.tcp.connection_timeout, "connection-timeout must be more than zero")])?;
+    values.compression.actor_refs.capacity()?;
+    values.compression.manifests.capacity()?;
     Ok(Self { values, tcp_magic_values })
   }
 

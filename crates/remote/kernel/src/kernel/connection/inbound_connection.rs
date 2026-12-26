@@ -187,7 +187,7 @@ impl<S> InboundConnection<S> {
       return Ok(());
     } else if let Some(quarantined) = ControlCodec::decode_quarantined(envelope)? {
       InboundMessage::Quarantined(quarantined)
-    } else if let Some(message) = ControlCodec::decode_compression(envelope)? {
+    } else if let Some(message) = ControlCodec::decode_compression(envelope, association.compression_limits())? {
       InboundMessage::Compression(message)
     } else {
       return Ok(());

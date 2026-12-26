@@ -19,9 +19,11 @@
 
 use alloc::string::String;
 
-use fraktor_remote_kernel_domain::compression_table::{HeavyHitterCapacity, HitSampler};
+use fraktor_remote_kernel_domain::compression_table::HitSampler;
 
-use super::{counted_compression::CountedCompression, CompressionMessage, PeerCompression, TableKind};
+use super::{
+  counted_compression::CountedCompression, CompressionMessage, CompressionSettings, PeerCompression, TableKind,
+};
 use crate::kernel::{
   artery::artery_settings::CompressionValues,
   control::UniqueAddress,
@@ -34,36 +36,27 @@ use crate::kernel::{
 /// Actor refs are kept as the paths the envelope header carries (`HeaderRef::Literal`); resolving a
 /// path to an `ActorRef` belongs to the layer that knows the actor system.
 pub struct AssociationCompression {
-  settings: CompressionValues,
+  settings: CompressionSettings,
   sampler: HitSampler,
   actor_refs: CountedCompression,
   manifests: CountedCompression,
 }
 
 impl AssociationCompression {
-  pub(crate) const fn new(peer_uid: u64, settings: CompressionValues, now_nanos: u64) -> Self {
-    let actor_refs_max = Self::table_limit(settings.actor_refs.max);
-    let manifests_max = Self::table_limit(settings.manifests.max);
+  pub(crate) const fn new(peer_uid: u64, settings: CompressionSettings, now_nanos: u64) -> Self {
+    let sketch = settings.values().frequency_sketch;
     Self {
       settings,
       sampler: HitSampler::new(now_nanos),
-      actor_refs: CountedCompression::new(peer_uid, actor_refs_max, settings.frequency_sketch),
-      manifests: CountedCompression::new(peer_uid, manifests_max, settings.frequency_sketch),
-    }
-  }
-
-  const fn table_limit(max: Option<usize>) -> u32 {
-    match max {
-      | None | Some(0) => 0,
-      | Some(value) if value > HeavyHitterCapacity::MAX_SUPPORTED as usize => HeavyHitterCapacity::MAX_SUPPORTED,
-      | Some(value) => value as u32,
+      actor_refs: CountedCompression::new(peer_uid, settings.actor_refs(), sketch),
+      manifests: CountedCompression::new(peer_uid, settings.manifests(), sketch),
     }
   }
 
   /// The configured compression settings for this association.
   #[must_use]
   pub const fn settings(&self) -> &CompressionValues {
-    &self.settings
+    self.settings.values()
   }
 
   /// The adaptive hit-sampling state for incoming ordinary-stream frames.
@@ -124,7 +117,7 @@ impl AssociationCompression {
   /// Advances the adaptive hit sampler for one ordinary-stream frame at `now_nanos` and returns
   /// whether hits for this frame should be recorded (`Codecs.scala:421,491,580-595`).
   pub(crate) const fn should_sample_message(&mut self, now_nanos: u64) -> bool {
-    let (next, record) = self.sampler.record_message(now_nanos, self.settings.enabled());
+    let (next, record) = self.sampler.record_message(now_nanos, self.settings.values().enabled());
     self.sampler = next;
     record
   }

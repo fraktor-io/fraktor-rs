@@ -29,8 +29,9 @@ pub struct HeavyHitterCapacity {
 }
 
 impl HeavyHitterCapacity {
-  /// Maximum supported `max` value (`2^30`) so `adjusted_max * 2` never overflows `u32`.
-  pub const MAX_SUPPORTED: u32 = 1 << 30;
+  /// Maximum supported `max` value (`2^16`): a table id has 16 bits in the envelope header
+  /// (`TagValueMask`, `EnvelopeBufferPool.scala:97`), so no message can name a later entry.
+  pub const MAX_SUPPORTED: u32 = 1 << 16;
 
   /// Validates `max`: must be `0` (disabled) or a power of two at most [`Self::MAX_SUPPORTED`].
   #[must_use]

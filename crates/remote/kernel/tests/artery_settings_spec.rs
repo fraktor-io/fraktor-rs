@@ -231,6 +231,23 @@ fn refuse_each_time_out_of_its_bounds_with_the_text_of_pekko() {
   }
 }
 
+#[test]
+fn refuse_a_compression_table_size_that_no_table_can_have() {
+  let not_a_power = "Maximum numbers of heavy hitters should be in form of 2^k for any natural k";
+  let too_large = "compression max [131072] must be at most [65536]";
+  let cases: [(Change, Option<&str>); 6] = [
+    (|v| v.compression.actor_refs.max = Some(300), Some(not_a_power)),
+    (|v| v.compression.manifests.max = Some(usize::MAX), Some(not_a_power)),
+    (|v| v.compression.actor_refs.max = Some(1 << 17), Some(too_large)),
+    (|v| v.compression.manifests.max = Some(1 << 17), Some(too_large)),
+    (|v| (v.compression.actor_refs.max, v.compression.manifests.max) = (Some(1 << 16), Some(1)), None),
+    (|v| (v.compression.actor_refs.max, v.compression.manifests.max) = (Some(0), None), None),
+  ];
+  for (change, text) in cases {
+    assert_eq!(refusal(change).as_deref(), text);
+  }
+}
+
 const QUARANTINE_NOT_LATER: &str = "quarantine-idle-outbound-after must be greater than stop-idle-outbound-after";
 
 #[test]

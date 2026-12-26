@@ -22,6 +22,8 @@ use alloc::{
 };
 use core::{error::Error, fmt};
 
+use fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity;
+
 /// Why Artery refuses its settings. The text is the one of Pekko.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InvalidArterySetting {
@@ -43,6 +45,14 @@ impl InvalidArterySetting {
   pub(super) fn unknown_transport(name: &str) -> Self {
     let name = name.to_lowercase();
     Self { reason: format!("Unknown transport [{name}], possible values: \"aeron-udp\", \"tcp\", or \"tls-tcp\"") }
+  }
+
+  pub(super) fn compression_max(max: usize) -> Self {
+    if max.is_power_of_two() {
+      let largest = HeavyHitterCapacity::MAX_SUPPORTED;
+      return Self { reason: format!("compression max [{max}] must be at most [{largest}]") };
+    }
+    Self::new("Maximum numbers of heavy hitters should be in form of 2^k for any natural k")
   }
 
   pub(super) fn unknown_frequency_sketch(name: &str) -> Self {

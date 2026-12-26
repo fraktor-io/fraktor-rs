@@ -18,6 +18,10 @@
 
 use core::time::Duration;
 
+use fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity;
+
+use super::InvalidArterySetting;
+
 /// `compression.actor-refs` or `compression.manifests`, with the defaults of `reference.conf`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AdvertisementValues {
@@ -32,6 +36,13 @@ impl AdvertisementValues {
   #[must_use]
   pub const fn enabled(&self) -> bool {
     matches!(self.max, Some(1..))
+  }
+
+  /// The checked size of the table, `0` when it is off (`TopHeavyHitters.scala:37-40`).
+  pub(crate) fn capacity(&self) -> Result<HeavyHitterCapacity, InvalidArterySetting> {
+    let max = self.max.unwrap_or(0);
+    let capacity = u32::try_from(max).ok().and_then(HeavyHitterCapacity::new);
+    capacity.ok_or_else(|| InvalidArterySetting::compression_max(max))
   }
 }
 

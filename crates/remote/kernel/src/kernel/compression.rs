@@ -18,6 +18,7 @@
 
 mod association_compression;
 mod compression_message;
+mod compression_settings;
 mod compression_table;
 mod counted_compression;
 mod decompression_table;
@@ -29,6 +30,7 @@ mod unknown_compression_id;
 
 pub use association_compression::AssociationCompression;
 pub use compression_message::CompressionMessage;
+pub(crate) use compression_settings::CompressionSettings;
 pub use compression_table::CompressionTable;
 pub use decompression_table::DecompressionTable;
 pub use inbound_compression::InboundCompression;

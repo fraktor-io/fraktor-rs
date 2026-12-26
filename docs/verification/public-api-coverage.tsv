@@ -5534,7 +5534,7 @@ pub fn fraktor_remote_kernel::kernel::connection::OutboundConnection::with_limit
 pub fn fraktor_remote_kernel::kernel::connection::ReplyRoute::send(&mut self, outlet: &mut O, reply: HandshakeReply)	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::connection::ReplyRoute::send_compression(&mut self, outlet: &mut O, message: &CompressionMessage)	remote-compression-wire
 pub fn fraktor_remote_kernel::kernel::control::ControlCodec::decode(envelope: &InboundEnvelope) -> Result<Option<HandshakeMessage>, EnvelopeError>	remote-connection-transfer
-pub fn fraktor_remote_kernel::kernel::control::ControlCodec::decode_compression(envelope: &InboundEnvelope) -> Result<Option<CompressionMessage>, EnvelopeError>	remote-compression-wire
+pub fn fraktor_remote_kernel::kernel::control::ControlCodec::decode_compression(envelope: &InboundEnvelope, limits: CompressionLimits) -> Result<Option<CompressionMessage>, EnvelopeError>	remote-compression-wire
 pub fn fraktor_remote_kernel::kernel::control::ControlCodec::decode_quarantined(envelope: &InboundEnvelope) -> Result<Option<Quarantined>, EnvelopeError>	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::control::ControlCodec::encode(message: &HandshakeMessage, origin_uid: u64) -> Result<Vec<u8>, EnvelopeError>	remote-control-wire-write
 pub fn fraktor_remote_kernel::kernel::control::ControlCodec::encode_compression(message: &CompressionMessage, origin_uid: u64) -> Result<Vec<u8>, EnvelopeError>	remote-compression-wire
@@ -5650,7 +5650,7 @@ pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::receive_hand
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::receive_timer(&mut self, signal: &RemoteTimerSignal) -> Result<(), ScheduleError>	remote-timer
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::restart_lane(&mut self)	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::take_advertisement(&mut self) -> Option<CompressionMessage>	remote-compression-sampling
-pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::with_compression_settings(local: UniqueAddress, remote: Address, settings: HandshakeSettings, compression_settings: CompressionValues, state: AssociationState, outlet: O, timers: T, clock: C) -> Self	remote-compression-sampling
+pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::with_compression_settings(local: UniqueAddress, remote: Address, settings: HandshakeSettings, compression_settings: CompressionValues, state: AssociationState, outlet: O, timers: T, clock: C) -> Result<Self, InvalidArterySetting>	remote-compression-sampling
 pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::is_known_origin(&self, origin_uid: u64) -> bool	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::retire_peer(&mut self)	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::ControlSender::send_compression(&mut self, message: &CompressionMessage)	remote-compression-wire
