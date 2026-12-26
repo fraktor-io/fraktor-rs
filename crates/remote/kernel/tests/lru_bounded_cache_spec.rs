@@ -17,6 +17,8 @@
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/LruBoundedCacheSpec.scala`
 //! (Pekko v2.0.0) onto `LruBoundedCache`.
 
+extern crate fraktor_remote_testkit;
+
 use fraktor_remote_kernel::kernel::artery::lru_bounded_cache::{LruBoundedCache, LruCachePolicy};
 
 fn fast_hash(input: &str) -> i32 {

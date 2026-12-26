@@ -17,6 +17,8 @@
 //! Ports `remote/src/test/scala/org/apache/pekko/remote/serialization/ArteryMessageSerializerSpec.
 //! scala`.
 
+extern crate fraktor_remote_testkit;
+
 use core::fmt::Debug;
 use std::{
   collections::{hash_map::RandomState, VecDeque},

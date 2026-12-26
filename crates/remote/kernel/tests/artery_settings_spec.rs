@@ -18,6 +18,8 @@
 //! (Pekko v2.0.0) onto `ArterySettings`, with the defaults of `reference.conf:780-1186` and the
 //! `requiring` checks of `ArterySettings.scala` beside it.
 
+extern crate fraktor_remote_testkit;
+
 use core::time::Duration;
 
 use fraktor_remote_kernel::kernel::{
@@ -30,6 +32,7 @@ use fraktor_remote_kernel::kernel::{
   shutdown::IdleShutdownSettings,
 };
 use fraktor_remote_kernel_domain::framing::TcpMagic;
+use fraktor_stream_kernel::kernel::{attributes::DispatcherAttribute, materializer::MaterializerSettings};
 
 fn magic(value: &str) -> TcpMagic {
   let bytes = value.as_bytes();
@@ -405,6 +408,25 @@ fn hand_the_settings_to_the_stages() {
   let changed = AdvancedSettings::new(values).expect("valid settings").idle_shutdown();
   let expected = idle.and_then(|idle| idle.with_stop_quarantined_after_idle(Duration::from_secs(7)));
   assert_eq!(Some(changed), expected.map(|idle| idle.with_connection_timeout(Duration::from_secs(9))));
+}
+
+/// `ArterySettings.scala:145-151`
+#[test]
+fn run_the_streams_with_the_materializer_section() {
+  let dispatchers = |settings: &AdvancedSettings| {
+    [settings.materializer_attributes(), settings.control_stream_materializer_attributes()]
+      .map(|attributes| attributes.get::<DispatcherAttribute>().expect("a dispatcher").dispatcher().to_owned())
+  };
+  let defaults = AdvancedSettings::default();
+  assert_eq!(defaults.values().materializer, MaterializerSettings::defaults());
+  assert_eq!(dispatchers(&defaults), ["pekko.remote.default-remote-dispatcher", "pekko.actor.internal-dispatcher"]);
+
+  let values = AdvancedValues {
+    dispatcher: "messages".to_owned(),
+    control_stream_dispatcher: "control".to_owned(),
+    ..AdvancedValues::default()
+  };
+  assert_eq!(dispatchers(&AdvancedSettings::new(values).expect("valid settings")), ["messages", "control"]);
 }
 
 #[test]

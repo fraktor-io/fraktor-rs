@@ -17,6 +17,8 @@
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/compress/OutboundCompressionSpec.scala`
 //! (Pekko v2.0.0); actor references are their serialized paths.
 
+extern crate fraktor_remote_testkit;
+
 use fraktor_remote_kernel::kernel::compression::CompressionTable;
 use fraktor_remote_kernel_domain::compression_table::TableVersion;
 

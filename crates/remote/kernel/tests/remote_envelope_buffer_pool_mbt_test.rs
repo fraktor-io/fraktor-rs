@@ -20,6 +20,8 @@
 //! The allocator of this test binary counts the buffers that are allocated and freed, so the replay
 //! sees what the pool keeps without asking the pool.
 
+extern crate fraktor_remote_testkit;
+
 mod support {
   mod quint_replay;
 

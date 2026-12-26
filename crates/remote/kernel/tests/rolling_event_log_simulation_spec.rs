@@ -17,6 +17,8 @@
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/RollingEventLogSimulationSpec.scala`
 //! (Pekko v2.0.0, #443).
 
+extern crate fraktor_remote_testkit;
+
 use fraktor_remote_kernel::kernel::event_log::RollingEventLog;
 
 struct Writer {

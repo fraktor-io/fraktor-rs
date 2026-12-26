@@ -17,6 +17,8 @@
 //! Port of `OutboundControlJunctionSpec.scala` (Pekko v2.0.0, 1 case) plus 1:1 MBT replay and
 //! negative controls for `remote_control_junction.qnt`.
 
+extern crate fraktor_remote_testkit;
+
 mod support {
   mod remote_mbt;
 

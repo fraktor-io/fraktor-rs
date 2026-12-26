@@ -17,6 +17,8 @@
 //! Port of `RemoteInstrumentsSerializationSpec.scala` (Pekko v2.0.0). A recipient that records what
 //! the instruments read stands in for the test probe.
 
+extern crate fraktor_remote_testkit;
+
 use std::{
   mem,
   sync::{Arc, Mutex},

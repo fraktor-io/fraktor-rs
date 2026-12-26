@@ -19,6 +19,8 @@
 //!
 //! Time is a virtual clock passed into the sans-IO association, so no test waits on real time.
 
+extern crate fraktor_remote_testkit;
+
 mod support {
   mod remote_mbt;
 

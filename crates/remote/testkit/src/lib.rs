@@ -31,6 +31,9 @@
   clippy::needless_doctest_main
 )]
 
+// The linked boundary symbols of a test that builds streams or actors.
+extern crate fraktor_testkit as _;
+
 mod fake_clock;
 mod fake_timer;
 mod fake_transport;

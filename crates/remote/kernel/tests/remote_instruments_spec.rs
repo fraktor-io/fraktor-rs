@@ -17,6 +17,8 @@
 //! Port of `RemoteInstrumentsSpec.scala` (Pekko v2.0.0). Upstream draws keys and lengths at random;
 //! here every key is combined with every length up to 1024.
 
+extern crate fraktor_remote_testkit;
+
 use fraktor_remote_kernel_domain::instrument_metadata::{InstrumentId, MetadataEntry};
 
 const MAX_LENGTH: u32 = 1024;

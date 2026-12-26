@@ -18,6 +18,8 @@
 //! control-stream bytes only, through `OutboundConnection` and `InboundConnection`, and then
 //! exchange a user message.
 
+extern crate fraktor_remote_testkit;
+
 use std::{
   borrow::Cow,
   cell::{Cell, RefCell},

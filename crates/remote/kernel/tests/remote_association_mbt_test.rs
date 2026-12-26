@@ -17,6 +17,8 @@
 //! 1:1 Quint MBT runtime replay and negative controls for `remote_association.qnt` (#442)
 //! driving the real `AssociationRegistry`.
 
+extern crate fraktor_remote_testkit;
+
 use std::collections::BTreeMap;
 
 use fraktor_actor_kernel_domain::actor::Address;

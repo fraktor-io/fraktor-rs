@@ -17,6 +17,8 @@
 //! `FlushOnShutdownSpec.scala` (Pekko v2.0.0) on the [`FlushOnShutdown`] actor and two real associations.
 //! The transport between the two systems is missing (#453), so the test carries the messages.
 
+extern crate fraktor_remote_testkit;
+
 mod support {
   mod quint_replay;
   mod test_host;

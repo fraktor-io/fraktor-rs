@@ -18,6 +18,8 @@
 //! (13 cases, Pekko v2.0.0), `CountMinSketch` tests, and 1:1 MBT replay of
 //! `remote_heavy_hitters.qnt` (#451).
 
+extern crate fraktor_remote_testkit;
+
 mod support {
   mod remote_mbt;
   pub(super) use remote_mbt::{call, load, mismatch};
