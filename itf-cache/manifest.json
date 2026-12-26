@@ -17330,6 +17330,45 @@
       "qnt_closure_hash": "957b8dd747b533f42554584ffc8147ba5095ef43af6d53ff06bc925d4c7600cb",
       "itf_json_hash": "5ed3b04652fe0b59721e44fa97a1730a25723c3e72dd4bb8ade76defe7b611b6"
     },
+    "persistence_file_store_refused_contract/lostReplaysStep": {
+      "spec": "crates/persistence/adaptor-std/specs/interface/persistence_file_store_refused_contract.qnt",
+      "trace": "itf-cache/traces/persistence_file_store_refused_contract/lostReplaysStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "lostReplaysStep",
+      "seed": "0x739",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "14f3e45f7759060a761f82a4fd489e319d10b984104bb6bb1eafc7cf31676a8d",
+      "itf_json_hash": "6d1ef1de2a4d7aaba54c588540ab75dd8b4fe67bcf579d11d0772f2ea8e349de"
+    },
+    "persistence_file_store_refused_contract/lostWritesStep": {
+      "spec": "crates/persistence/adaptor-std/specs/interface/persistence_file_store_refused_contract.qnt",
+      "trace": "itf-cache/traces/persistence_file_store_refused_contract/lostWritesStep.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "lostWritesStep",
+      "seed": "0x739",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "14f3e45f7759060a761f82a4fd489e319d10b984104bb6bb1eafc7cf31676a8d",
+      "itf_json_hash": "447e2bb5aa6ddff20d69089406535ac71fced040946fd410e6705d31c13c4985"
+    },
+    "persistence_file_store_refused_contract/step": {
+      "spec": "crates/persistence/adaptor-std/specs/interface/persistence_file_store_refused_contract.qnt",
+      "trace": "itf-cache/traces/persistence_file_store_refused_contract/step.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x739",
+      "max_samples": 20,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "14f3e45f7759060a761f82a4fd489e319d10b984104bb6bb1eafc7cf31676a8d",
+      "itf_json_hash": "fa6ada2798b65d35f70150bb53c781f5d3f1c72598b97558a385787ad8c78e59"
+    },
     "persistence_journal_plugin_contract/deletionBugIgnoresTheOwner": {
       "spec": "crates/persistence/bundle/specs/interface/persistence_journal_plugin_contract.qnt",
       "trace": "itf-cache/traces/persistence_journal_plugin_contract/deletionBugIgnoresTheOwner.itf.json",

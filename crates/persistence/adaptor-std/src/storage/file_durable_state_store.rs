@@ -31,7 +31,7 @@ use fraktor_persistence_domain::DurableStateRevision;
 use fraktor_persistence_port::durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort};
 
 use crate::{
-  driver::{BlockingPortFuture, SerialTaskExecutor},
+  driver::{BlockingPortFuture, SerializedFileWork},
   storage::atomic_io::{
     atomic_write_file, cleanup_temp_files, decode_single_frame, encode_entity_key, encode_frame, invalid, sync_dir,
     write_bytes, write_str, Cursor, RootLock,
@@ -80,7 +80,7 @@ impl FileDurableStateStore {
     cleanup_temp_files(canonical)?;
     sync_dir(canonical)?;
     let core = FileDurableStateCore { root_lock, pending_dir_sync: AtomicBool::new(false) };
-    Ok(Self { core: Arc::new(core), calls: Arc::new(SerialTaskExecutor::new(dispatcher)) })
+    Ok(Self { core: Arc::new(core), calls: Arc::new(SerializedFileWork::new(dispatcher)) })
   }
 
   /// Returns the canonical root directory backing this durable state store.

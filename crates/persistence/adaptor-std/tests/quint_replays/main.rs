@@ -19,4 +19,5 @@
 mod local_snapshot_store_load_mbt_test;
 mod mbt_support_test;
 mod persistence_file_store_parallel_mbt_test;
+mod persistence_file_store_refused_mbt_test;
 mod persistence_journal_plugin_mbt_test;

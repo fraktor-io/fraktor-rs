@@ -26,7 +26,7 @@ use fraktor_persistence_testkit::{
 };
 
 use super::{BlockingPortFuture, DROPPED_BY_DISPATCHER};
-use crate::driver::SerialTaskExecutor;
+use crate::driver::SerializedFileWork;
 
 #[test]
 fn cancellation_does_not_wait_for_a_stuck_task_when_future_holds_last_executor() {
@@ -51,7 +51,7 @@ fn cancellation_does_not_wait_for_a_stuck_task_when_future_holds_last_executor()
 
 #[test]
 fn panicking_task_completes_with_error_and_keeps_the_line_going() {
-  let executor: Arc<dyn TaskExecutor> = Arc::new(SerialTaskExecutor::new(file_dispatcher()));
+  let executor: Arc<dyn TaskExecutor> = Arc::new(SerializedFileWork::new(file_dispatcher()));
   let timeout = dilated(Duration::from_secs(2));
 
   let panicking =
@@ -64,19 +64,20 @@ fn panicking_task_completes_with_error_and_keeps_the_line_going() {
   assert_eq!(second, Ok(7));
 }
 
-/// A dispatcher that has no thread for its tasks.
+/// Refuses its tasks as a dispatcher of an actor system does: it drops them, then panics.
 struct Refusing;
 
 impl TaskExecutor for Refusing {
   fn execute(&self, task: Box<dyn FnOnce() + Send>) {
     drop(task);
+    panic!("the task was rejected twice");
   }
 }
 
 #[test]
 fn a_task_that_the_dispatcher_drops_fails_its_future() {
   let refusing: Arc<dyn TaskExecutor> = Arc::new(Refusing);
-  let in_line: Arc<dyn TaskExecutor> = Arc::new(SerialTaskExecutor::new(Arc::clone(&refusing)));
+  let in_line: Arc<dyn TaskExecutor> = Arc::new(SerializedFileWork::new(Arc::clone(&refusing)));
   for executor in [refusing, Arc::clone(&in_line), in_line] {
     let refused = BlockingPortFuture::new(executor, || Ok::<usize, String>(7), Err);
     let outcome = drive_port_future(refused, dilated(Duration::from_secs(2)));
