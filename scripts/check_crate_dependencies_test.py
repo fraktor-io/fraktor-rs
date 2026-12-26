@@ -68,8 +68,10 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
                 ("fraktor-edge-kernel", None),
                 ("fraktor-actor-kernel", None),
                 ("fraktor-actor", "dev"),
+                ("futures-util", None),
                 ("tokio", None),
                 ("tokio-rustls", None),
+                ("tokio-tungstenite", None),
                 ("rustls", None),
             ),
             package(
