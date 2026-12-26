@@ -6,14 +6,18 @@
 // and async-island isolation for blocking I/O stream stages.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:28,143,145,147,174,176, stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:833, stream/src/main/scala/org/apache/pekko/stream/impl/io/FileOutputStage.scala:48, stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSource.scala:49, stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamGraphStage.scala:39, stream/src/main/resources/reference.conf:35, actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:121,172-182,191-194
+// impl: stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:28, stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:143, stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:145, stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:147, stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:174, stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:176, stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:833, stream/src/main/scala/org/apache/pekko/stream/impl/io/FileOutputStage.scala:48, stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSource.scala:49, stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamGraphStage.scala:39, stream/src/main/resources/reference.conf:35, actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:121, actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:172-182, actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:191-194
 // spec: stream-tests/src/test/scala/org/apache/pekko/stream/io/FileSourceSpec.scala:278-303, stream-tests/src/test/scala/org/apache/pekko/stream/io/FileSinkSpec.scala:169-207, stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSourceSpec.scala:144-168
 // Differences: none.
 module blocking_io_dispatcher_contract {
   // fraktor-added: maximum runs executed in one trace.
   pure val MAX_RUNS = 6
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:143,145,147,174,176
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:143
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:145
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:147
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:174
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:176
   type Operator = NoOperator | FileSource | FileSink | InputStreamSource | OutputStreamSink | UnfoldResourceAsync
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:833
@@ -74,7 +78,12 @@ module blocking_io_dispatcher_contract {
       | CustomIo => CustomIoPool
     }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:28,143,145,147,174,176
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:28
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:143
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:145
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:147
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:174
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:176
   pure def afterDefaultRun(s: State, op: Operator): State = {
     ...s,
     operator: op,
@@ -116,7 +125,9 @@ module blocking_io_dispatcher_contract {
     lastAction' = Init,
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:121,172-182,191-194
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:121
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:172-182
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:191-194
   // The alias is part of the settings a system starts with, and the first lookup caches it, so no run precedes it.
   action setCustomAlias: bool = all {
     state.aliasTarget == BuiltinBlockingIo,
@@ -125,7 +136,11 @@ module blocking_io_dispatcher_contract {
     lastAction' = SetCustomAlias,
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:143,145,147,174,176
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:143
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:145
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:147
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:174
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:176
   action runDefault(op: Operator): bool = all {
     op != NoOperator,
     state.runs < MAX_RUNS,
@@ -216,7 +231,12 @@ module blocking_io_dispatcher_contract {
   val blockingReadStillEmits: bool =
     state.blockedRead implies state.emittedWhileBlocked
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:28,143,145,147,174,176
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:28
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:143
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:145
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:147
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:174
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:176
   val invariant: bool = and {
     ioDispatcherUsesResolvedPool,
     overrideUsesDefaultPool,
@@ -245,7 +265,8 @@ module blocking_io_dispatcher_contract {
     .then(runOverridden(InputStreamSource))
     .expect(state.pool == DefaultPool and invariant)
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:147,174
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:147
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:174
   run outputStreamAndUnfoldResourceDefaultTest = init
     .then(runDefault(OutputStreamSink))
     .expect(state.pool == BlockingIoPool and state.isAsync and invariant)

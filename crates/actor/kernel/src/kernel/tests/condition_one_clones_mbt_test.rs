@@ -388,14 +388,14 @@ impl ReplayDriver for ClonesDriver {
       let mut log = self.log.borrow_mut();
       log.actions.insert(action.into());
       log.action = action.into();
-      log.differs &= !action.starts_with("init");
+      log.differs &= !(action.starts_with("init") || action.starts_with("mutantInit"));
     }
     match action {
       | "init" => self.begin(pick(step, "p")?, pick(step, "from")?),
-      | "initQueuedFromNobody" => self.begin(ModelPath::Queued, Origin::Nobody),
-      | "initQueued" => self.begin(ModelPath::Queued, Origin::Asker),
-      | "initWins" => self.begin(ModelPath::Wins, Origin::Asker),
-      | "initPooled" => self.begin(ModelPath::Pooled, Origin::Asker),
+      | "mutantInitQueuedFromNobody" => self.begin(ModelPath::Queued, Origin::Nobody),
+      | "mutantInitQueued" => self.begin(ModelPath::Queued, Origin::Asker),
+      | "mutantInitWins" => self.begin(ModelPath::Wins, Origin::Asker),
+      | "mutantInitPooled" => self.begin(ModelPath::Pooled, Origin::Asker),
       | "nextSection" => {
         let (path, origin) = (pick(step, "p")?, pick(step, "from")?);
         self.scene().begin(path, origin);
@@ -470,10 +470,10 @@ fn condition_one_clones_match_quint_spec() {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn condition_one_clones_rejects_each_mutant() {
   for (init, step, action, model, kernel) in [
-    ("initQueuedFromNobody", "mutantSendHoldsTheDeadLetters", "mutantSendHoldsTheDeadLetters", "1", "0"),
-    ("initQueued", "mutantSendHoldsTheRecipient", "mutantSendHoldsTheRecipient", "2", "1"),
-    ("initWins", "mutantCall", "mutantDeliverKeepsTheRun", "1", "0"),
-    ("initPooled", "mutantCall", "mutantDeliverKeepsTheRun", "1", "0"),
+    ("mutantInitQueuedFromNobody", "mutantSendHoldsTheDeadLetters", "mutantSendHoldsTheDeadLetters", "1", "0"),
+    ("mutantInitQueued", "mutantSendHoldsTheRecipient", "mutantSendHoldsTheRecipient", "2", "1"),
+    ("mutantInitWins", "mutantCall", "mutantDeliverKeepsTheRun", "1", "0"),
+    ("mutantInitPooled", "mutantCall", "mutantDeliverKeepsTheRun", "1", "0"),
   ] {
     let steps = if step == action { 1 } else { 2 };
     let log = replay(init, step, 1, steps);

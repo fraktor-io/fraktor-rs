@@ -227,16 +227,16 @@ module condition_one_clones_impl {
   action call: bool = any { send, deliver, nextSection }
 
   // fraktor-added: first section of a negative control.
-  action initQueuedFromNobody: bool = state' = begun(Queued, contract::Nobody, 0)
+  action mutantInitQueuedFromNobody: bool = state' = begun(Queued, contract::Nobody, 0)
 
   // fraktor-added: first section of a negative control.
-  action initQueued: bool = state' = begun(Queued, contract::Asker, 0)
+  action mutantInitQueued: bool = state' = begun(Queued, contract::Asker, 0)
 
   // fraktor-added: first section of a negative control.
-  action initWins: bool = state' = begun(Wins, contract::Asker, 0)
+  action mutantInitWins: bool = state' = begun(Wins, contract::Asker, 0)
 
   // fraktor-added: first section of a negative control.
-  action initPooled: bool = state' = begun(Pooled, contract::Asker, 0)
+  action mutantInitPooled: bool = state' = begun(Pooled, contract::Asker, 0)
 
   // fraktor-added: negative control, the kernel before #101. The envelope of a
   // message without a sender holds the dead letters.
@@ -289,22 +289,22 @@ module condition_one_clones_impl {
   })
 
   // fraktor-added: a send that wins the reservation.
-  run winsSectionTest = initWins
+  run winsSectionTest = mutantInitWins
     .then(5.reps(_ => advance))
     .expect(invariant and state.clones == 2 and state.upgrades == 1 and state.live == 0)
     .then(nextSection)
     .expect(invariant)
 
   // fraktor-added: a send through a pool, at the bound of condition 1.
-  run pooledSectionTest = initPooled
+  run pooledSectionTest = mutantInitPooled
     .then(6.reps(_ => advance))
     .expect(invariant and state.clones == 3 and state.upgrades == 0 and state.live == 0)
     .then(nextSection)
     .expect(invariant)
 
   // fraktor-added: the negative controls break the invariant.
-  run mutantRecipientTest = initQueued.then(mutantSendHoldsTheRecipient).expect(not(withinTheTable))
+  run mutantRecipientTest = mutantInitQueued.then(mutantSendHoldsTheRecipient).expect(not(withinTheTable))
 
   // fraktor-added: the negative controls break the invariant.
-  run mutantRunTest = initPooled.then(send).then(mutantDeliverKeepsTheRun).expect(not(releasedAtTheEnd))
+  run mutantRunTest = mutantInitPooled.then(send).then(mutantDeliverKeepsTheRun).expect(not(releasedAtTheEnd))
 }

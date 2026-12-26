@@ -13,6 +13,10 @@ module remote_daemon_msg_create_contract {
   // fraktor-added: bound of the length of one repeated field.
   pure val MAX_LENGTH = 2
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/serialization/DaemonMsgCreateSerializer.scala:192-215
+  pure val NO_PROPS: Props =
+    { actorClass: Unlisted, args: 0, manifests: 0, serializerIds: 0, hasManifest: 0 }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/test/scala/org/apache/pekko/remote/classic/RemoteDeploymentAllowListSpec.scala:138-141
   type ActorClass = Listed | Unlisted | NotOnClasspath | ListedNotOnClasspath
 
@@ -27,10 +31,6 @@ module remote_daemon_msg_create_contract {
 
   // fraktor-added: the one state variable.
   var state: State
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/serialization/DaemonMsgCreateSerializer.scala:192-215
-  pure val NO_PROPS: Props =
-    { actorClass: Unlisted, args: 0, manifests: 0, serializerIds: 0, hasManifest: 0 }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/resources/reference.conf:268-278
   pure val initial: State = { allowListEnabled: false, received: NO_PROPS, outcome: Waiting, argumentsRead: 0 }
