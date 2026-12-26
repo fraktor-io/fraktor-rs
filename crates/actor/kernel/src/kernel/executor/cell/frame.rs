@@ -14,6 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use core::marker::PhantomData;
 use core::ops::Deref;
 
 use super::activity::CellActivity;
@@ -22,15 +23,20 @@ use super::activity::CellActivity;
 /// in its [`CellActivity`] from [`enter`](Self::enter) until the guard is
 /// dropped, unwinding included. A delivery borrows the record from its cell.
 /// A hook takes the whole cell as `&mut`, so its guard shares the record.
-pub(in super::super) struct CellFrame<A: Deref<Target = CellActivity>> {
+///
+/// Only the run that has the cell makes a frame, and it drops the frame before
+/// it gives the cell back: the count has one writer. The guard cannot go to
+/// another thread.
+pub(crate) struct CellFrame<A: Deref<Target = CellActivity>> {
   activity: A,
   previous_context: usize,
+  stays_on_its_thread: PhantomData<*const ()>,
 }
 
 impl<A: Deref<Target = CellActivity>> CellFrame<A> {
-  pub(in super::super) fn enter(activity: A) -> Self {
+  pub(crate) fn enter(activity: A) -> Self {
     let previous_context = activity.enter_frame();
-    Self { activity, previous_context }
+    Self { activity, previous_context, stays_on_its_thread: PhantomData }
   }
 }
 

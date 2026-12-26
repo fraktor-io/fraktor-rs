@@ -26,14 +26,22 @@ use crate::kernel::execution_host;
 /// Pekko keeps `receiveTimeoutData` in the `ActorCell` itself, so
 /// `ActorCell.invoke` reaches no shared table for an actor that never set a
 /// receive timeout (`ReceiveTimeout.scala:34`, `ActorCell.scala:568-584`).
-pub(in super::super) struct CellActivity {
+///
+/// **One writer.** `frames` and `runner_context` are written by the run that
+/// has the cell, and by nobody else: a [`CellFrame`](super::CellFrame) is made
+/// from the cell, stays on its thread and ends before the run gives the cell
+/// back. A plain load and store therefore lose no update. The hand-over of the
+/// cell orders the last store of one run before the first load of the next, so
+/// the loads of the writer are `Relaxed`. Its stores are `Release` for the
+/// contexts that only look, whose loads are `Acquire`.
+pub(crate) struct CellActivity {
   receive_timeout_set: AtomicBool,
   frames: AtomicUsize,
   runner_context: AtomicUsize,
 }
 
 impl CellActivity {
-  pub(in super::super) const fn new() -> Self {
+  pub(crate) const fn new() -> Self {
     Self {
       receive_timeout_set: AtomicBool::new(false),
       frames: AtomicUsize::new(0),
@@ -53,26 +61,29 @@ impl CellActivity {
     self.receive_timeout_set.load(Ordering::Acquire)
   }
 
-  pub(in super::super) fn enter_frame(&self) -> usize {
+  /// Counts one more frame of the context that runs the cell, and returns what
+  /// [`exit_frame`](Self::exit_frame) puts back. Only that context calls either.
+  pub(super) fn enter_frame(&self) -> usize {
     let encoded = execution_host::context_id().map_or(0, |id| id.saturating_add(1));
-    let previous = self.runner_context.swap(encoded, Ordering::AcqRel);
-    self.frames.fetch_add(1, Ordering::AcqRel);
+    let previous = self.runner_context.load(Ordering::Relaxed);
+    self.runner_context.store(encoded, Ordering::Release);
+    self.frames.store(self.frames.load(Ordering::Relaxed) + 1, Ordering::Release);
     previous
   }
 
-  pub(in super::super) fn exit_frame(&self, previous: usize) {
-    self.frames.fetch_sub(1, Ordering::AcqRel);
+  pub(super) fn exit_frame(&self, previous: usize) {
+    self.frames.store(self.frames.load(Ordering::Relaxed) - 1, Ordering::Release);
     self.runner_context.store(previous, Ordering::Release);
   }
 
   /// Returns whether a message delivery or a lifecycle hook of the actor is
   /// running.
-  pub(in super::super) fn runs_frame(&self) -> bool {
+  pub(crate) fn runs_frame(&self) -> bool {
     self.frames.load(Ordering::Acquire) > 0
   }
 
   /// Returns whether `context` currently runs a frame on this actor's cell.
-  pub(in super::super) fn runs_on(&self, context: Option<usize>) -> bool {
+  pub(crate) fn runs_on(&self, context: Option<usize>) -> bool {
     if self.frames.load(Ordering::Acquire) == 0 {
       return false;
     }

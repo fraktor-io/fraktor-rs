@@ -19,7 +19,7 @@
 mod actor_cell;
 mod arrival_notice;
 mod boundary_gate;
-mod cell;
+pub(crate) mod cell;
 mod child_names;
 pub(crate) mod children;
 mod dead_letters;
