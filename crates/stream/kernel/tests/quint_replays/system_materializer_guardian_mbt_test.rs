@@ -229,7 +229,7 @@ fn waits_for_guardian<T: Send>(internal: &GatedExecutor, create: impl FnOnce() -
     let caller = scope.spawn(create);
     let deadline = Instant::now() + dilated(Duration::from_millis(50));
     while !caller.is_finished() && Instant::now() < deadline {
-      thread::sleep(Duration::from_millis(1));
+      thread::sleep(dilated(Duration::from_millis(1)));
     }
     let waited = !caller.is_finished();
     internal.release();
