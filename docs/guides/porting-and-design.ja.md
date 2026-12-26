@@ -38,15 +38,53 @@
 - 原典の `null` の扱い（`null` を渡す・返す・拒否する）は JVM 固有として除外しない。`Option::None` に対応させ、`None` の場面で原典と同じ振る舞い（拒否・空扱い・既定値）を試験として移す。
   - 出どころ：オーナー（2026-12-06「null判定は、OptionのNoneに置換え可能だろが」）
 
-### 3.3 例外は `panic` か `Result` に対応させる
+### 3.3 例外は型・`Result`・`panic!` のどれかに対応させる
 
-- 原典が投げる**回復不能な例外**（前提条件違反＝バグ：`IllegalArgumentException`・`IllegalStateException`・`require` 失敗・`NullPointerException`・到達不可）は Rust の `panic`（`assert!`・`panic!`・`unreachable!`）に対応させる。
-- **回復可能な失敗**（外部要因・入力エラー・`Future` の失敗・`Either` の `Left`・戻り値で返す失敗）と**外部状態に起因する同期例外**（停止済みスケジューラの `scheduleOnce` が投げる `IllegalStateException` を `ScheduleError::SchedulerShutDown` に写す場合など）は `Result` の `Err` に対応させる。
-- 原典の「例外を投げることを確かめる」ケースは JVM 固有として除外せず、`#[should_panic]` または `Err` を検証する試験として移すか、型で起こり得ないこと（`Option`・符号なし型など）の根拠を付けて扱う。
-  - 出どころ：オーナー（2026-12-06、2026-12-07 #1646）、`j5ik2o/ai-tools` error-handling guidelines
+Rust での形は、失敗の原因と、失敗が起きる場所で決める。原典の例外クラスの名前では決めない。
 
+| 層 | 失敗 | Rust での形 |
+|---|---|---|
+| 1 | コンパイラが検査できる前提条件 | 型（`NonZero*`、検証済みのドメイン値型）または `const { assert!(...) }` |
+| 2 | 不正な入力、不正な実行時状態、プロトコル違反。`IllegalArgumentException`・`IllegalStateException`・`require` 失敗に当たるものを含む | 常に `Result::Err` |
+| 3 | fraktor 自身の内部不変条件の破れ（fraktor のバグ） | `panic!`・`assert!`・`debug_assert!` |
+
+**第 1 層：コンパイラが検査できる前提条件**
+
+- まず、不正な値を型で表せないようにする。実行時に `size > 0` を検査する代わりに `NonZeroUsize` を受け取る。定数どうしの関係や型のレイアウトは `const { assert!(...) }` で検査する。
+
+**第 2 層：契約の範囲内の失敗**
+
+- 常に `Result::Err` を返す。呼び出し側の誤りでしか起きない失敗でも、`panic!` や `assert!` に格下げしない。
+- **公開 API・設定・構築**（`BufferFactory`・`MergeHub`・`ThrottleStage`・`FlushOnShutdown` など）：型で置き換えられない検査は、すべて `Result<_, DomainError>` で返す。アクターは `receive` や `Behaviors.setup` からビルダーを呼べる。`no_std` のホストはそこで起きた panic を捕捉できないため、アクター 1 つではなくデバイス全体が止まる。
+- **アクターの実行中**：型付きの失敗値を持つ `Err(ActorError)` を返す。これで Classic の `Restart` の判断、Typed の `on_failure`、`ChildFailed` に、Pekko と同じ種類の失敗が届く。
+- **ストリームのステージのコールバック**：型付きのエラーで `fail_stage(StreamError)` を呼ぶ。コールバックが `Result` を返す場合は、その `StreamError` を返す。
+- `Future` の失敗、`Either::Left`、外部状態に起因する同期例外もこの層に入る。たとえば、停止済みスケジューラの `scheduleOnce` が投げる `IllegalStateException` は `ScheduleError::SchedulerShutDown` に写す。
+
+**第 3 層：契約の範囲外の欠陥**
+
+- `panic!`・`assert!`・`debug_assert!` は、次の 3 条件をすべて満たすときだけ使う。
+  1. fraktor の内部不変条件の違反であり、コードが回復できない。
+  2. 正しい入力でも不正な入力でも、外部からの入力では到達しない。
+  3. 状態を黙って壊さない。壊れた状態が使われる前に、検査がコードを止める。
+- `debug_assert!` はリリースビルドに残らない。検査がなくてもリリースビルドがメモリ安全で動作が定まっていて、かつ同じ条件を試験・loom モデル・MBT の再生のどれかが確かめている場合に限って使う。
+- `unreachable!` は使わない。ワークスペースは `clippy::unreachable = "deny"` を設定している。型を変えて分岐そのものをなくすか、破れた不変条件を名指しするメッセージを付けて `panic!` を使う。
+
+**従う書き方と避ける書き方**
+
+| 避ける | 従う |
+|---|---|
+| 公開コンストラクタでの `assert!(size > 0)` | `NonZeroUsize` の引数、またはドメインエラーの `Err` |
+| `StreamError::from_message("IllegalArgumentException: ...")` | 型付きのドメインエラーを渡す `StreamError::from_error(error)` |
+| `ExtensionError::new("IllegalArgumentException", ...)` | ドメインエラーの `enum` のバリアント |
+| `receive` や振る舞いの中で、プロトコル違反に対して起こす `panic!` | `Err(ActorError::custom(error))`、または型付きのエラーに対する `?` |
+| ステージのコールバックの中の `panic!` | `cx.fail_stage(StreamError::from_error(error))` |
+
+**試験と typed のメッセージアダプター**
+
+- 原典の「例外を投げることを確かめる」ケースは JVM 固有として除外しない。`Err` の値を照合する試験として移すか、型で起こり得ないこと（`Option`・符号なし整数など）の根拠を文書に残す。`IllegalArgumentException`・`IllegalStateException`・`require` のケースを `#[should_panic]` として移さない。
 - `no_std` の実行ホストは typed のメッセージアダプターで起きた panic を捕捉できないため、その panic を `MessageAdaptionFailure` として通知できない。
   回復可能な変換エラーを監督に委ねるには、アダプターで失敗を表すメッセージを返し、それを受け取った振る舞いで `Err` を返す。
+  - 出どころ：オーナー（2026-12-06、2026-12-07 #1646。2026-12-26 に #3040 で 3 層へ改定）
 
 ### 3.4 公開 API 境界の `Option` / `Result`
 
