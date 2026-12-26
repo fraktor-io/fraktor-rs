@@ -1,0 +1,96 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Self-referential substitution tests for the scoped resolver (#1015).
+
+use fraktor_config_kernel::{Config, ConfigError};
+
+/// Renders the whole resolved document, or the kind of the failure.
+fn outcome(hocon: &str) -> String {
+  match Config::parse_str(hocon).expect("parse").resolve() {
+    | Ok(config) => config.root().to_string(),
+    | Err(ConfigError::Cycle { .. }) => "cycle".to_string(),
+    | Err(ConfigError::UnresolvedSubstitution { path, .. }) => format!("unresolved {path}"),
+    | Err(other) => panic!("hocon=`{hocon}`: {other:?}"),
+  }
+}
+
+fn assert_outcomes(cases: &[(&str, &str)]) {
+  let wrong: Vec<String> = cases
+    .iter()
+    .map(|(hocon, expected)| (hocon, expected, outcome(hocon)))
+    .filter(|(_, expected, actual)| *expected != actual)
+    .map(|(hocon, expected, actual)| format!("`{hocon}`\n  expected {expected}\n  actual   {actual}"))
+    .collect();
+  assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+// Counterexample 1 of the abandoned global-cache design.
+#[test]
+fn alias_of_a_field_whose_cycle_passes_through_a_list() {
+  assert_outcomes(&[("a=${b}\nb=1\nb=${a}\nb=${c}\nc=[${b}]", r#"{"a":[1],"b":[1],"c":[1]}"#)]);
+}
+
+// Counterexample 2: the partial value of `a` inside the merge of `b` is not the value of `a`.
+#[test]
+fn nested_delayed_merges_do_not_leak_a_partial_alias() {
+  assert_outcomes(&[("a=${b}\nb.x=${?c}\nb.x=${?c}\nb=${?a}\nc=${?b}\nc={}", r#"{"a":{"x":{}},"b":{"x":{}},"c":{}}"#)]);
+}
+
+// Counterexample 3: `${p}` inside `p.b` keeps seeing the definition of `p` below `${c}`.
+#[test]
+fn child_path_through_a_substitution_keeps_the_parent_restriction() {
+  assert_outcomes(&[(
+    "a=${p.b}\np.b=1\np=${c}\nc={b=[${p}]}",
+    r#"{"a":[{"b":1}],"c":{"b":[{"b":1}]},"p":{"b":[{"b":1}]}}"#,
+  )]);
+}
+
+// Counterexample 4: optional cycles unwind to a missing value.
+#[test]
+fn optional_cycles_count_as_missing_values() {
+  assert_outcomes(&[
+    ("a=${?a}", "{}"),
+    ("a=${?b}\nb=${?a}", "{}"),
+    ("a=1\na=${?a}", r#"{"a":1}"#),
+    ("o={a={x=${?o.a}, y=1}}", r#"{"o":{"a":{"y":1}}}"#),
+    ("a={l=[${?a}, 2]}", r#"{"a":{"l":[2]}}"#),
+    (
+      "o.x={p=1}\no.x=${?o.x} {q=[${?o.x.p}]}\nl=[${?o.x}, ${?m}]",
+      r#"{"l":[{"p":1,"q":[1]}],"o":{"x":{"p":1,"q":[1]}}}"#,
+    ),
+    ("a={x=1}\na={x=${?a}}", r#"{"a":{"x":1}}"#),
+  ]);
+}
+
+// HOCON.md "Self-Referential Substitutions": a self reference reads the earlier definitions.
+#[test]
+fn self_references_look_back() {
+  assert_outcomes(&[
+    ("p=x\np=${p}y\np=${p}z", r#"{"p":"xyz"}"#),
+    ("l=[1]\nl=${l} [2]\nl=${l} [3]", r#"{"l":[1,2,3]}"#),
+    ("a={b=1}\na=${a} {c=2}", r#"{"a":{"b":1,"c":2}}"#),
+    ("a=1\nb=2\na=${b}\nb=${a}", r#"{"a":1,"b":1}"#),
+    ("bar={foo=42, baz=${bar.foo}}\nbar={foo=43}", r#"{"bar":{"baz":43,"foo":43}}"#),
+  ]);
+}
+
+#[test]
+fn required_self_references_without_an_earlier_value_are_cycles() {
+  assert_outcomes(&[
+    ("a=${a}", "cycle"),
+    ("a=${a}b", "cycle"),
+    ("a=${b}\nb=${a}", "cycle"),
+    ("a={b=${a}}", "cycle"),
+    ("a=${?b}\nb=${m}", "unresolved m"),
+  ]);
+}
+
+// The native recursion is bounded, so a long chain of self references fails instead of overflowing.
+#[test]
+fn long_self_reference_chains_fail_with_a_limit() {
+  let chain = |links: usize| format!("a=x\n{}", "a=${a}y\n".repeat(links));
+  let short = Config::parse_str(&chain(100)).expect("parse").resolve().expect("within the limit");
+  assert_eq!(short.get_string("a").expect("string"), format!("x{}", "y".repeat(100)));
+  let long = Config::parse_str(&chain(400)).expect("parse").resolve();
+  assert!(matches!(long, Err(ConfigError::ExpansionExceeded { limit: 144 })), "{long:?}");
+}

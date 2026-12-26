@@ -1,609 +1,771 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Lazy memoized substitution resolver backed by `fraktor-config-domain::resolve`.
+//! Lazy substitution resolver whose results are retained per lookup scope.
+//!
+//! `HOCON.md` "Self-Referential Substitutions": substitutions look forward to the final value, a cycle
+//! is broken by looking backward in the merge stack, and a substitution occurrence has one value. A
+//! definition is therefore evaluated together with a scope, which names the fields that show only
+//! their earlier definitions. The same definition in the same scope is a cycle, and a result is
+//! retained for its own scope only.
 
-use alloc::{
-  collections::BTreeMap,
-  string::{String, ToString},
-  vec,
-  vec::Vec,
-};
+use alloc::{boxed::Box, collections::BTreeMap, rc::Rc, string::String, vec, vec::Vec};
+use core::ptr;
 
-use fraktor_config_domain::{
-  concat::{ConcatDecision, ConcatKind, IndexKey},
-  merge::ValueKind,
-  resolve::{ExpansionBudget, ExpansionError, ResolveVerdict, VisitError, VisitStack},
-};
+use fraktor_config_domain::resolve::{CycleVerdict, ExpansionBudget, ExpansionError, ResolveVerdict};
 
 use crate::{
   config_error::ConfigError,
-  resolve::ResolveOptions,
-  value::{indexed_values, ConcatPart, ConfigObject, ConfigPath, ConfigValue, Origin, Unresolved},
+  resolve::{
+    active_evaluations::ActiveEvaluations, concatenation::concatenate, evaluation_key::EvaluationKey, halt::Halt,
+    layer::Layer, layer_stack::LayerStack, lazy_object::LazyObject, lookup_mode::LookupMode, memo_tables::MemoTables,
+    node::Node, resolved_slot::ResolvedSlot, retained::Retained, scope_table::ScopeTable, ResolveOptions,
+  },
+  value::{ConcatPart, ConfigObject, ConfigPath, ConfigValue, Origin, Unresolved},
 };
 
-#[derive(Debug, Clone)]
-enum ResolvedSlot {
-  Value(ConfigValue),
-  Omitted,
-}
-
-#[derive(Debug, Clone)]
-enum ExtractOutcome {
-  Found(ConfigValue),
-  MissingInObject,
-  HiddenByNonObject,
-}
+type Stack<'a> = Rc<LayerStack<'a>>;
 
 pub(crate) fn resolve_object(root: &ConfigObject, options: ResolveOptions) -> Result<ConfigObject, ConfigError> {
   let mut resolver = Resolver {
     root,
     options,
-    visit_stack: VisitStack::new(options.max_depth()),
+    active: ActiveEvaluations::new(options.max_depth()),
     budget: ExpansionBudget::new(options.max_bytes(), options.max_steps()),
-    path_ids: BTreeMap::new(),
-    id_paths: Vec::new(),
-    memo: BTreeMap::new(),
+    scopes: ScopeTable::new(),
+    memo: MemoTables::default(),
   };
-  let mut prefix = Vec::new();
-  resolver.resolve_entries(root, &mut prefix, true)
+  resolver.resolve_root().map_err(ConfigError::from)
+}
+
+/// Outcome of looking up one key in a merge stack.
+enum Selection<'a> {
+  Field(Stack<'a>),
+  Missing,
+  Kept,
 }
 
 struct Resolver<'a> {
   root: &'a ConfigObject,
   options: ResolveOptions,
-  visit_stack: VisitStack,
+  active: ActiveEvaluations,
   budget: ExpansionBudget,
-  path_ids: BTreeMap<ConfigPath, u32>,
-  id_paths: Vec<ConfigPath>,
-  memo: BTreeMap<ConfigPath, ResolvedSlot>,
+  scopes: ScopeTable<'a>,
+  memo: MemoTables<'a>,
 }
 
-impl Resolver<'_> {
-  fn resolve_entries(
-    &mut self,
-    obj: &ConfigObject,
-    prefix: &mut Vec<String>,
-    use_memo: bool,
-  ) -> Result<ConfigObject, ConfigError> {
+impl<'a> Resolver<'a> {
+  fn resolve_root(&mut self) -> Result<ConfigObject, Halt> {
+    let mut fields = Vec::new();
+    for (key, value) in self.root.entries() {
+      let path = ConfigPath::from_segments(vec![key.clone()])?;
+      fields.push((key, self.scopes.written(path, true, value, ScopeTable::DOCUMENT)));
+    }
+    // A field that looks backward gives its substitution target a value, so it goes before the fields
+    // that only read that target.
+    for (_, stack) in &fields {
+      self.resolve_backward_fields(stack)?;
+    }
     let mut out = BTreeMap::new();
-    for (key, value) in obj.entries() {
-      prefix.push(key.clone());
-      let path = ConfigPath::from_segments(prefix.clone())?;
-      let slot = if use_memo {
-        if let Some(cached) = self.memo.get(&path).cloned() {
-          cached
-        } else {
-          self.resolve_entry_value(&path, value, prefix, true)?
-        }
-      } else {
-        self.resolve_entry_value(&path, value, prefix, false)?
-      };
-      prefix.pop();
-      if let ResolvedSlot::Value(resolved) = slot {
-        out.insert(key.clone(), resolved);
+    for (key, stack) in &fields {
+      if let ResolvedSlot::Value(value) = self.resolve_stack(stack)? {
+        out.insert((*key).clone(), value);
       }
     }
-    Ok(obj.with_entries(out))
+    Ok(self.root.with_entries(out))
   }
 
-  fn resolve_entry_value(
-    &mut self,
-    path: &ConfigPath,
-    value: &ConfigValue,
-    prefix: &mut Vec<String>,
-    use_memo: bool,
-  ) -> Result<ResolvedSlot, ConfigError> {
-    match value {
-      | ConfigValue::Object(child) => {
-        let resolved_child = self.resolve_entries(child, prefix, use_memo)?;
-        Ok(ResolvedSlot::Value(ConfigValue::Object(resolved_child)))
+  fn resolve_backward_fields(&mut self, stack: &Stack<'a>) -> Result<(), Halt> {
+    match stack.layers.as_slice() {
+      | [Layer::Written { value: ConfigValue::Object(object), scope }] => {
+        for (key, value) in object.entries() {
+          let field = self.written_field(stack, key, value, *scope)?;
+          self.resolve_backward_fields(&field)?;
+        }
       },
-      | _ => self.resolve_field(path, value, use_memo),
+      | layers if layers.len() > 1 => {
+        self.resolve_stack(stack)?;
+      },
+      | _ => {},
+    }
+    Ok(())
+  }
+
+  /// Evaluates every field of `stack` that is not hidden.
+  fn resolve_stack(&mut self, stack: &Stack<'a>) -> Result<ResolvedSlot, Halt> {
+    match stack.layers.as_slice() {
+      | [Layer::Copied(inner)] => {
+        let slot = self.resolve_stack(inner)?;
+        return Ok(match slot {
+          | ResolvedSlot::Value(ConfigValue::Object(object)) => {
+            ResolvedSlot::Value(ConfigValue::Object(object.reopened()))
+          },
+          | other => other,
+        });
+      },
+      | [Layer::Written { value, scope }] if !stack.addressable && !matches!(value, ConfigValue::Object(_)) => {
+        let node = self.definition_node(stack, 0, value, *scope, LookupMode::Value)?;
+        return self.finish(node);
+      },
+      | [Layer::Resolved { value, .. }] => return Ok(ResolvedSlot::Value(value.as_ref().clone())),
+      | _ => {},
+    }
+    let key = EvaluationKey::Stack(stack.id);
+    let known = self.memo.completed(key).is_some();
+    let result = self.evaluate(key, &stack.path, stack.restricted, |resolver| {
+      let node = resolver.stack_node(stack, LookupMode::Value)?;
+      Ok(Retained::Slot(resolver.finish(node)?))
+    })?;
+    if !known && !stack.restricted && stack.layers.len() > 1 && self.memo.completed(key).is_some() {
+      self.define_targets(stack, &mut Vec::new());
+    }
+    match result {
+      | Retained::Slot(slot) => Ok(slot),
+      | Retained::Node(node) => self.finish(node),
     }
   }
 
-  fn resolve_field(
-    &mut self,
-    path: &ConfigPath,
-    value: &ConfigValue,
-    use_memo: bool,
-  ) -> Result<ResolvedSlot, ConfigError> {
-    if value.is_resolved() {
-      return Ok(ResolvedSlot::Value(value.clone()));
-    }
-    let node_id = self.intern_path(path);
-    self.push_node(node_id)?;
-    let result = self.eval_value(path, value, use_memo);
-    let popped = self.visit_stack.pop();
-    debug_assert_eq!(popped, Some(node_id));
-    let slot = result?;
-    if use_memo && should_memoize(&slot) {
-      self.memo.insert(path.clone(), slot.clone());
-    }
-    Ok(slot)
-  }
-
-  fn eval_value(
-    &mut self,
-    current_path: &ConfigPath,
-    value: &ConfigValue,
-    use_memo: bool,
-  ) -> Result<ResolvedSlot, ConfigError> {
-    self.consume_budget(0, 1)?;
-    match value {
-      | ConfigValue::Null(_)
-      | ConfigValue::Bool(_, _)
-      | ConfigValue::Int(_, _)
-      | ConfigValue::BigInt(_, _)
-      | ConfigValue::Double(_, _)
-      | ConfigValue::String(_, _) => Ok(ResolvedSlot::Value(value.clone())),
-      | ConfigValue::List(items, origin) => self.eval_list(current_path, items, origin),
-      | ConfigValue::Object(obj) => {
-        let mut prefix = current_path.segments().to_vec();
-        let resolved = self.resolve_entries(obj, &mut prefix, use_memo)?;
+  fn finish(&mut self, node: Node<'a>) -> Result<ResolvedSlot, Halt> {
+    match node {
+      | Node::Omitted => Ok(ResolvedSlot::Omitted),
+      | Node::Value(value) | Node::Kept(value) => Ok(ResolvedSlot::Value(value)),
+      | Node::Object(object) => {
+        let mut entries = BTreeMap::new();
+        for (key, field) in &object.fields {
+          if let ResolvedSlot::Value(value) = self.resolve_stack(field)? {
+            entries.insert(key.clone(), value);
+          }
+        }
+        let resolved = ConfigObject::from_parts(entries, object.origin, object.closed);
         Ok(ResolvedSlot::Value(ConfigValue::Object(resolved)))
       },
-      | ConfigValue::Unresolved(unresolved) => self.eval_unresolved(current_path, unresolved),
     }
   }
 
-  fn eval_list(
+  /// Runs one evaluation, unless its result is known, and retains the result in its scope.
+  fn evaluate(
     &mut self,
-    current_path: &ConfigPath,
-    items: &[ConfigValue],
-    origin: &Origin,
-  ) -> Result<ResolvedSlot, ConfigError> {
-    let mut out = Vec::with_capacity(items.len());
-    for item in items {
-      if let ResolvedSlot::Value(v) = self.eval_value(current_path, item, false)? {
-        out.push(v);
-      }
+    key: EvaluationKey,
+    path: &ConfigPath,
+    restricted: bool,
+    run: impl FnOnce(&mut Self) -> Result<Retained<'a>, Halt>,
+  ) -> Result<Retained<'a>, Halt> {
+    if let Some(result) = self.memo.completed(key) {
+      return Ok(result.clone());
     }
-    Ok(ResolvedSlot::Value(ConfigValue::List(out, origin.clone())))
-  }
-
-  fn eval_unresolved(
-    &mut self,
-    current_path: &ConfigPath,
-    unresolved: &Unresolved,
-  ) -> Result<ResolvedSlot, ConfigError> {
-    match unresolved {
-      | Unresolved::Substitution { path, optional, origin } => self.eval_substitution(path, *optional, origin),
-      | Unresolved::Concatenation(parts, origin) => self.eval_concat(current_path, parts, origin),
-      | Unresolved::DelayedMerge(layers, origin) => self.eval_delayed_merge(current_path, layers, origin),
+    if let Some((head, result)) = self.memo.pending(key) {
+      let result = result.clone();
+      self.active.depend_on(head);
+      return Ok(result);
     }
-  }
-
-  fn eval_substitution(
-    &mut self,
-    target_path: &ConfigPath,
-    optional: bool,
-    origin: &Origin,
-  ) -> Result<ResolvedSlot, ConfigError> {
-    if let Some(cached) = self.memo.get(target_path).cloned() {
-      return self.finish_substitution(cached, target_path, optional, origin);
-    }
-    let raw_target = self.lookup_raw_target(target_path, origin)?;
-    let tree_present = raw_target.is_some();
-    match ResolveVerdict::decide(optional, tree_present, false, false) {
-      | ResolveVerdict::OmitOptional => Ok(ResolvedSlot::Omitted),
-      | ResolveVerdict::ErrorUnresolved => self.unresolved_or_err(target_path, optional, origin),
-      | ResolveVerdict::UseEnvFallback => self.unresolved_or_err(target_path, optional, origin),
-      | ResolveVerdict::UseTreeValue => {
-        let Some(raw_val) = raw_target else {
-          return self.unresolved_or_err(target_path, optional, origin);
-        };
-        let target_id = self.intern_path(target_path);
-        match self.visit_stack.push(target_id) {
-          | Ok(()) => {},
-          | Err(VisitError::Cycle) => {
-            if optional {
-              return Ok(ResolvedSlot::Omitted);
-            }
-            return Err(ConfigError::Cycle { chain: self.build_cycle_chain(target_id) });
-          },
-          | Err(VisitError::DepthExceeded) => {
-            return Err(ConfigError::ExpansionExceeded { limit: self.visit_stack.capacity() as u64 });
-          },
-        }
-        let result = self.eval_value(target_path, &raw_val, true);
-        let popped = self.visit_stack.pop();
-        debug_assert_eq!(popped, Some(target_id));
-        match result {
-          | Ok(slot) => {
-            if should_memoize(&slot) {
-              self.memo.insert(target_path.clone(), slot.clone());
-            }
-            self.finish_substitution(slot, target_path, optional, origin)
-          },
-          | Err(ConfigError::Cycle { chain }) if optional && self.caller_in_chain(&chain) => Ok(ResolvedSlot::Omitted),
-          | Err(err) => Err(err),
-        }
+    self.active.enter(key, path)?;
+    let own = self.active.innermost();
+    let mark = self.memo.mark();
+    let outcome = run(self);
+    let head = self.active.leave();
+    match outcome {
+      | Ok(result) => Ok(self.memo.retain(key, result, restricted, head, own, mark)),
+      | Err(halt) => {
+        self.memo.roll_back(mark);
+        Err(halt)
       },
     }
   }
 
-  fn finish_substitution(
-    &mut self,
-    slot: ResolvedSlot,
-    target_path: &ConfigPath,
-    optional: bool,
-    origin: &Origin,
-  ) -> Result<ResolvedSlot, ConfigError> {
-    match slot {
-      | ResolvedSlot::Omitted => match ResolveVerdict::decide(optional, false, false, false) {
-        | ResolveVerdict::OmitOptional => Ok(ResolvedSlot::Omitted),
-        | _ => self.unresolved_or_err(target_path, optional, origin),
-      },
-      | ResolvedSlot::Value(v) => {
-        self.consume_budget(estimate_bytes(&v), 0)?;
-        Ok(ResolvedSlot::Value(match v {
-          | ConfigValue::Object(obj) => ConfigValue::Object(obj.reopened()),
-          | other => other,
-        }))
-      },
+  /// Merges the layers of `stack` as far as the keys of the merged object.
+  fn stack_node(&mut self, stack: &Stack<'a>, mode: LookupMode) -> Result<Node<'a>, Halt> {
+    if let Some(Retained::Slot(slot)) = self.memo.completed(EvaluationKey::Stack(stack.id)).cloned() {
+      return match slot {
+        | ResolvedSlot::Omitted => Ok(Node::Omitted),
+        | ResolvedSlot::Value(value) => self.resolved_node(stack, value),
+      };
     }
-  }
-
-  fn unresolved_or_err(
-    &self,
-    target_path: &ConfigPath,
-    optional: bool,
-    origin: &Origin,
-  ) -> Result<ResolvedSlot, ConfigError> {
-    if self.options.allow_unresolved() {
-      Ok(ResolvedSlot::Value(ConfigValue::Unresolved(Unresolved::Substitution {
-        path: target_path.clone(),
-        optional,
-        origin: origin.clone(),
-      })))
-    } else {
-      Err(ConfigError::UnresolvedSubstitution { origin: origin.clone(), path: target_path.render() })
-    }
-  }
-
-  fn lookup_raw_target(
-    &mut self,
-    target_path: &ConfigPath,
-    origin: &Origin,
-  ) -> Result<Option<ConfigValue>, ConfigError> {
-    let mut seen_subs = Vec::new();
-    self.lookup_raw_with_seen(target_path, origin, &mut seen_subs)
-  }
-
-  fn lookup_raw_with_seen(
-    &mut self,
-    target_path: &ConfigPath,
-    origin: &Origin,
-    seen_subs: &mut Vec<ConfigPath>,
-  ) -> Result<Option<ConfigValue>, ConfigError> {
-    let segs = target_path.segments();
-    let Some(first) = segs.first() else {
-      return Ok(None);
-    };
-    let Some(entry) = self.root.get(first).cloned() else {
-      return Ok(None);
-    };
-    if segs.len() == 1 {
-      return Ok(Some(entry));
-    }
-    match self.extract_path(&entry, &segs[1..], origin, seen_subs)? {
-      | ExtractOutcome::Found(val) => Ok(Some(val)),
-      | ExtractOutcome::MissingInObject | ExtractOutcome::HiddenByNonObject => Ok(None),
-    }
-  }
-
-  fn extract_path(
-    &mut self,
-    value: &ConfigValue,
-    segs: &[String],
-    origin: &Origin,
-    seen_subs: &mut Vec<ConfigPath>,
-  ) -> Result<ExtractOutcome, ConfigError> {
-    self.consume_budget(0, 1)?;
-    if segs.is_empty() {
-      return Ok(ExtractOutcome::Found(value.clone()));
-    }
-    match value {
-      | ConfigValue::Object(obj) => match obj.get(&segs[0]) {
-        | Some(child) => self.extract_path(child, &segs[1..], origin, seen_subs),
-        | None => {
-          if obj.value_kind() == ValueKind::ClosedObject {
-            Ok(ExtractOutcome::HiddenByNonObject)
-          } else {
-            Ok(ExtractOutcome::MissingInObject)
-          }
-        },
-      },
-      | ConfigValue::Unresolved(Unresolved::DelayedMerge(layers, _)) => {
-        self.extract_from_layers(layers, segs, origin, seen_subs)
-      },
-      | ConfigValue::Unresolved(Unresolved::Concatenation(parts, _)) => {
-        if parts.iter().any(|p| !matches!(p.value(), ConfigValue::Object(_) | ConfigValue::Unresolved(_))) {
-          return Ok(ExtractOutcome::HiddenByNonObject);
-        }
-        let rev_layers: Vec<ConfigValue> = parts.iter().rev().map(|p| p.value().clone()).collect();
-        self.extract_from_layers(&rev_layers, segs, origin, seen_subs)
-      },
-      | ConfigValue::Unresolved(Unresolved::Substitution { path: sub_path, optional: sub_opt, origin: sub_origin }) => {
-        self.extract_from_substitution(sub_path, *sub_opt, sub_origin, segs, origin, seen_subs)
-      },
-      | _ => Ok(ExtractOutcome::HiddenByNonObject),
-    }
-  }
-
-  fn extract_from_layers(
-    &mut self,
-    layers: &[ConfigValue],
-    segs: &[String],
-    origin: &Origin,
-    seen_subs: &mut Vec<ConfigPath>,
-  ) -> Result<ExtractOutcome, ConfigError> {
-    let mut acc: Option<ConfigValue> = None;
-    for layer in layers {
-      match self.extract_path(layer, segs, origin, seen_subs)? {
-        | ExtractOutcome::Found(val) => {
-          let merged = match acc {
-            | Some(top) => top.with_fallback(&val),
-            | None => val,
-          };
-          if !matches!(merged.value_kind(), ValueKind::Object | ValueKind::Unresolved) {
-            return Ok(ExtractOutcome::Found(merged));
-          }
-          acc = Some(merged);
-          if matches!(layer, ConfigValue::Object(o) if o.value_kind() == ValueKind::ClosedObject) {
-            return Ok(acc.map_or(ExtractOutcome::MissingInObject, ExtractOutcome::Found));
-          }
-        },
-        | ExtractOutcome::MissingInObject => {},
-        | ExtractOutcome::HiddenByNonObject => {
-          return Ok(match acc {
-            | Some(top) => ExtractOutcome::Found(top.with_ignores_fallbacks()),
-            | None => ExtractOutcome::HiddenByNonObject,
+    let mut merged: Option<Box<LazyObject<'a>>> = None;
+    for index in 0..stack.layers.len() {
+      match self.layer_node(stack, index, mode)? {
+        | Node::Omitted => {},
+        | Node::Value(value) => {
+          return Ok(match merged {
+            | Some(object) => Node::Object(Box::new(LazyObject { closed: true, ..*object })),
+            | None => Node::Value(value),
           });
         },
+        | Node::Kept(value) => return self.keep_layers(stack, index, merged, value).map(Node::Kept),
+        | Node::Object(object) => {
+          let next = match merged {
+            | Some(above) => self.merge_objects(stack, above, *object),
+            | None => object,
+          };
+          if next.closed {
+            return Ok(Node::Object(next));
+          }
+          merged = Some(next);
+        },
       }
     }
-    Ok(acc.map_or(ExtractOutcome::MissingInObject, ExtractOutcome::Found))
+    Ok(merged.map_or(Node::Omitted, Node::Object))
   }
 
-  fn extract_from_substitution(
+  fn merge_objects(
     &mut self,
-    sub_path: &ConfigPath,
-    sub_opt: bool,
-    sub_origin: &Origin,
-    segs: &[String],
-    origin: &Origin,
-    seen_subs: &mut Vec<ConfigPath>,
-  ) -> Result<ExtractOutcome, ConfigError> {
-    if seen_subs.contains(sub_path) {
-      if sub_opt {
-        return Ok(ExtractOutcome::MissingInObject);
+    stack: &Stack<'a>,
+    above: Box<LazyObject<'a>>,
+    below: LazyObject<'a>,
+  ) -> Box<LazyObject<'a>> {
+    if above.closed {
+      return above;
+    }
+    let mut fields = above.fields;
+    for (key, field) in below.fields {
+      let merged = match fields.remove(&key) {
+        | Some(upper) => {
+          let layers = upper.layers.iter().chain(&field.layers).cloned().collect();
+          self.scopes.stack(upper.path.clone(), stack.addressable, layers)
+        },
+        | None => field,
+      };
+      fields.insert(key, merged);
+    }
+    Box::new(LazyObject { fields, origin: above.origin, closed: below.closed })
+  }
+
+  /// Keeps a merge that waits for a missing substitution. The first element wins.
+  fn keep_layers(
+    &mut self,
+    stack: &Stack<'a>,
+    index: usize,
+    merged: Option<Box<LazyObject<'a>>>,
+    kept: ConfigValue,
+  ) -> Result<ConfigValue, Halt> {
+    if stack.layers.len() == 1 {
+      return Ok(kept);
+    }
+    let origin = match stack.layers.first() {
+      | Some(Layer::Written { value, .. }) => value.origin().clone(),
+      | _ => kept.origin().clone(),
+    };
+    let mut layers = Vec::new();
+    if let Some(object) = merged {
+      if let ResolvedSlot::Value(value) = self.finish(Node::Object(object))? {
+        layers.push(value);
       }
-      return Err(ConfigError::Cycle { chain: build_seen_cycle_chain(seen_subs, sub_path) });
     }
-    if seen_subs.len() >= self.options.max_depth() {
-      return Err(ConfigError::ExpansionExceeded { limit: self.options.max_depth() as u64 });
+    layers.push(kept);
+    for layer in &stack.layers[index + 1..] {
+      match layer {
+        | Layer::Written { value, .. } => layers.push((*value).clone()),
+        | Layer::Resolved { value, .. } => layers.push(value.as_ref().clone()),
+        | Layer::Copied(inner) => {
+          if let ResolvedSlot::Value(value) = self.resolve_stack(inner)? {
+            layers.push(value);
+          }
+        },
+      }
     }
-    seen_subs.push(sub_path.clone());
-    let sub_target = self.lookup_raw_with_seen(sub_path, sub_origin, seen_subs);
-    let popped = seen_subs.pop();
-    debug_assert_eq!(popped.as_ref(), Some(sub_path));
-    match sub_target? {
-      | None => {
-        if sub_opt {
-          Ok(ExtractOutcome::MissingInObject)
-        } else if self.options.allow_unresolved() {
-          let mut combined = sub_path.segments().to_vec();
-          combined.extend_from_slice(segs);
-          let combined_path = ConfigPath::from_segments(combined)?;
-          Ok(ExtractOutcome::Found(ConfigValue::Unresolved(Unresolved::Substitution {
-            path: combined_path,
-            optional: false,
-            origin: sub_origin.clone(),
-          })))
-        } else {
-          Err(ConfigError::UnresolvedSubstitution { origin: sub_origin.clone(), path: sub_path.render() })
-        }
+    Ok(ConfigValue::Unresolved(Unresolved::DelayedMerge(layers, origin)))
+  }
+
+  fn layer_node(&mut self, stack: &Stack<'a>, index: usize, mode: LookupMode) -> Result<Node<'a>, Halt> {
+    let (value, scope) = match &stack.layers[index] {
+      | Layer::Copied(inner) => {
+        let node = self.stack_node(inner, mode)?;
+        return Ok(self.copied_node(stack, node));
       },
-      | Some(raw_sub) => {
-        let reopened = match raw_sub {
-          | ConfigValue::Object(obj) => ConfigValue::Object(obj.reopened()),
+      | Layer::Resolved { value, .. } => return self.resolved_node(stack, value.as_ref().clone()),
+      | Layer::Written { value, scope } => (*value, *scope),
+    };
+    self.definition_node(stack, index, value, scope, mode)
+  }
+
+  fn definition_node(
+    &mut self,
+    stack: &Stack<'a>,
+    index: usize,
+    value: &'a ConfigValue,
+    scope: u32,
+    mode: LookupMode,
+  ) -> Result<Node<'a>, Halt> {
+    self.consume(0, 1)?;
+    let inner = match value {
+      | ConfigValue::Object(object) => return self.written_object(stack, object, scope).map(Node::Object),
+      | ConfigValue::List(_, origin) if mode == LookupMode::Path => {
+        return Ok(Node::Value(ConfigValue::List(Vec::new(), origin.clone())));
+      },
+      | ConfigValue::List(..) => scope,
+      | ConfigValue::Unresolved(_) => self.scopes.below(stack, index, scope, false),
+      | _ => return Ok(Node::Value(value.clone())),
+    };
+    let key = EvaluationKey::Definition { occurrence: ptr::from_ref(value) as usize, scope: inner, mode };
+    let restricted = inner != ScopeTable::DOCUMENT;
+    let result = self.evaluate(key, &stack.path, restricted, |resolver| {
+      let node = match value {
+        | ConfigValue::Unresolved(Unresolved::Concatenation(parts, origin)) => {
+          let fields = resolver.scopes.below(stack, index, scope, true);
+          resolver.concatenation(stack, parts, origin, [inner, fields], mode)?
+        },
+        | _ => resolver.expression(stack, value, inner, mode)?,
+      };
+      Ok(Retained::Node(node))
+    })?;
+    match result {
+      | Retained::Node(node) => Ok(node),
+      | Retained::Slot(slot) => self.copied_value(stack, slot),
+    }
+  }
+
+  fn expression(
+    &mut self,
+    stack: &Stack<'a>,
+    value: &'a ConfigValue,
+    scope: u32,
+    mode: LookupMode,
+  ) -> Result<Node<'a>, Halt> {
+    match value {
+      | ConfigValue::Object(object) => self.written_object(stack, object, scope).map(Node::Object),
+      | ConfigValue::List(items, origin) => {
+        let mut out = Vec::with_capacity(items.len());
+        for item in items {
+          let item = self.scopes.written(stack.path.clone(), false, item, scope);
+          if let ResolvedSlot::Value(value) = self.resolve_stack(&item)? {
+            out.push(value);
+          }
+        }
+        Ok(Node::Value(ConfigValue::List(out, origin.clone())))
+      },
+      | ConfigValue::Unresolved(Unresolved::Substitution { path, optional, origin }) => {
+        self.substitution(stack, path, *optional, origin, scope, mode)
+      },
+      | _ => Ok(Node::Value(value.clone())),
+    }
+  }
+
+  fn concatenation(
+    &mut self,
+    stack: &Stack<'a>,
+    parts: &'a [ConcatPart],
+    origin: &Origin,
+    [scope, field_scope]: [u32; 2],
+    mode: LookupMode,
+  ) -> Result<Node<'a>, Halt> {
+    let mut nodes = Vec::with_capacity(parts.len());
+    for part in parts {
+      let scope = if matches!(part.value(), ConfigValue::Object(_)) { field_scope } else { scope };
+      nodes.push(self.expression(stack, part.value(), scope, mode)?);
+    }
+    self.join_parts(stack, parts, origin, nodes)
+  }
+
+  /// Joins the evaluated parts of a concatenation. Objects stay lazy when nothing else is among them.
+  fn join_parts(
+    &mut self,
+    stack: &Stack<'a>,
+    parts: &'a [ConcatPart],
+    origin: &Origin,
+    nodes: Vec<Node<'a>>,
+  ) -> Result<Node<'a>, Halt> {
+    if nodes.iter().any(|node| matches!(node, Node::Kept(_))) {
+      let mut kept = Vec::with_capacity(parts.len());
+      for (part, node) in parts.iter().zip(nodes) {
+        kept.push(match self.finish(node)? {
+          | ResolvedSlot::Value(value) => ConcatPart::new(part.gap().into(), value),
+          | ResolvedSlot::Omitted => part.clone(),
+        });
+      }
+      return Ok(Node::Kept(ConfigValue::Unresolved(Unresolved::Concatenation(kept, origin.clone()))));
+    }
+    if nodes.iter().all(|node| matches!(node, Node::Omitted | Node::Object(_))) {
+      let mut merged: Option<Box<LazyObject<'a>>> = None;
+      for node in nodes.iter().rev() {
+        if let Node::Object(object) = node {
+          merged = Some(match merged {
+            | Some(right) => self.merge_objects(stack, right, object.as_ref().clone()),
+            | None => object.clone(),
+          });
+        }
+      }
+      if let Some(object) = merged {
+        return Ok(Node::Object(object));
+      }
+    }
+    let mut values = Vec::with_capacity(parts.len());
+    for (part, node) in parts.iter().zip(nodes) {
+      values.push((
+        part.gap(),
+        match self.finish(node)? {
+          | ResolvedSlot::Value(value) => Some(value),
+          | ResolvedSlot::Omitted => None,
+        },
+      ));
+    }
+    match concatenate(&stack.path, values, origin)? {
+      | None => Ok(Node::Omitted),
+      | Some(ConfigValue::Object(object)) => self.resolved_node(stack, ConfigValue::Object(object)),
+      | Some(value) => {
+        self.consume(estimate_bytes(&value), 0)?;
+        Ok(Node::Value(value))
+      },
+    }
+  }
+
+  fn substitution(
+    &mut self,
+    stack: &Stack<'a>,
+    target: &ConfigPath,
+    optional: bool,
+    origin: &Origin,
+    scope: u32,
+    mode: LookupMode,
+  ) -> Result<Node<'a>, Halt> {
+    self.consume(0, 1)?;
+    let own = self.active.innermost();
+    let mark = self.memo.mark();
+    let outcome = self.follow(stack, target, scope, mode);
+    match outcome {
+      | Ok(Node::Omitted) => {
+        if ResolveVerdict::decide(optional, false, false, false) == ResolveVerdict::OmitOptional {
+          return Ok(Node::Omitted);
+        }
+        if let Some(head) = self.exhausted_field(target, scope) {
+          return Err(self.active.cycle(head, target));
+        }
+        self.missing(target, origin)
+      },
+      | Ok(node) => Ok(node),
+      | Err(Halt::Cycle { head, .. }) if CycleVerdict::decide(optional, head, own) == CycleVerdict::Omit => {
+        self.memo.roll_back(mark);
+        self.active.depend_on(head);
+        Ok(Node::Omitted)
+      },
+      | Err(halt) => Err(halt),
+    }
+  }
+
+  fn missing(&self, target: &ConfigPath, origin: &Origin) -> Result<Node<'a>, Halt> {
+    if self.options.allow_unresolved() {
+      return Ok(Node::Kept(ConfigValue::Unresolved(Unresolved::Substitution {
+        path: target.clone(),
+        optional: false,
+        origin: origin.clone(),
+      })));
+    }
+    Err(ConfigError::UnresolvedSubstitution { origin: origin.clone(), path: target.render() }.into())
+  }
+
+  /// Returns the active evaluation that hides the later definitions of `target`.
+  fn exhausted_field(&mut self, target: &ConfigPath, scope: u32) -> Option<usize> {
+    let (visible, rest) = self.scopes.restriction_for(target.segments(), scope)?;
+    if rest.is_empty() {
+      self.active.index_of(&visible.path)
+    } else {
+      None
+    }
+  }
+
+  /// Finds the merge stack of `target`. The flag tells that a restriction answered the lookup.
+  fn locate(&mut self, target: &ConfigPath, scope: u32) -> Result<(Selection<'a>, bool), Halt> {
+    let segments = target.segments();
+    let restricted = self.scopes.restriction_for(segments, scope);
+    let looks_back = restricted.is_some();
+    let (mut stack, rest) = match restricted {
+      | Some(found) => found,
+      | None => {
+        if let Some(field) = self.final_field(segments)? {
+          return Ok((Selection::Field(field), false));
+        }
+        let Some(value) = self.root.get(&segments[0]) else {
+          return Ok((Selection::Missing, false));
+        };
+        let path = ConfigPath::from_segments(vec![segments[0].clone()])?;
+        (self.scopes.written(path, true, value, scope), &segments[1..])
+      },
+    };
+    for segment in rest {
+      match self.select(&stack, segment)? {
+        | Selection::Field(field) => stack = field,
+        | other => return Ok((other, looks_back)),
+      }
+    }
+    Ok((Selection::Field(stack), looks_back))
+  }
+
+  /// Returns the field that `segments` name when it has its final value already. The final value holds
+  /// in every scope, because a substitution looks backward only where a cycle leaves no final value.
+  fn final_field(&mut self, segments: &[String]) -> Result<Option<Stack<'a>>, Halt> {
+    let Some(value) = self.root.get(&segments[0]) else {
+      return Ok(None);
+    };
+    let path = ConfigPath::from_segments(vec![segments[0].clone()])?;
+    let mut stack = self.scopes.written(path, true, value, ScopeTable::DOCUMENT);
+    for segment in &segments[1..] {
+      let [Layer::Written { value: ConfigValue::Object(object), scope }] = stack.layers.as_slice() else {
+        break;
+      };
+      if self.memo.completed(EvaluationKey::Stack(stack.id)).is_some() {
+        break;
+      }
+      let Some(value) = object.get(segment) else {
+        return Ok(None);
+      };
+      stack = self.written_field(&stack, segment, value, *scope)?;
+    }
+    if self.memo.completed(EvaluationKey::Stack(stack.id)).is_none() {
+      return Ok(None);
+    }
+    for segment in &segments[stack.path.len()..] {
+      match self.select(&stack, segment)? {
+        | Selection::Field(field) => stack = field,
+        | _ => return Ok(None),
+      }
+    }
+    Ok(Some(stack))
+  }
+
+  /// Evaluates the target of a substitution in the definition of `stack`.
+  fn follow(&mut self, stack: &Stack<'a>, target: &ConfigPath, scope: u32, mode: LookupMode) -> Result<Node<'a>, Halt> {
+    let (selection, looks_back) = self.locate(target, scope)?;
+    let field = match selection {
+      | Selection::Field(field) => field,
+      | Selection::Missing => return Ok(Node::Omitted),
+      | Selection::Kept => {
+        return Ok(Node::Kept(ConfigValue::Unresolved(Unresolved::Substitution {
+          path: target.clone(),
+          optional: false,
+          origin: self.root.origin().clone(),
+        })));
+      },
+    };
+    if looks_back && stack.addressable && *target == stack.path {
+      // A field that refers to itself merges the definitions below in its own place, so a later
+      // definition can still hide their fields.
+      return self.stack_node(&field, mode);
+    }
+    if mode == LookupMode::Path {
+      let node = self.stack_node(&field, mode)?;
+      return Ok(self.copied_node(stack, node));
+    }
+    let slot = self.resolve_stack(&field)?;
+    self.copied_value(stack, slot)
+  }
+
+  /// Copies a final value to the field of `stack`, where it merges with the definitions below.
+  fn copied_value(&mut self, stack: &Stack<'a>, slot: ResolvedSlot) -> Result<Node<'a>, Halt> {
+    match slot {
+      | ResolvedSlot::Omitted => Ok(Node::Omitted),
+      | ResolvedSlot::Value(value) => {
+        self.consume(estimate_bytes(&value), 0)?;
+        let value = match value {
+          | ConfigValue::Object(object) => ConfigValue::Object(object.reopened()),
           | other => other,
         };
-        seen_subs.push(sub_path.clone());
-        let outcome = self.extract_path(&reopened, segs, origin, seen_subs);
-        let popped = seen_subs.pop();
-        debug_assert_eq!(popped.as_ref(), Some(sub_path));
-        outcome
+        self.resolved_node(stack, value)
       },
     }
   }
 
-  fn eval_concat(
-    &mut self,
-    current_path: &ConfigPath,
-    parts: &[ConcatPart],
-    origin: &Origin,
-  ) -> Result<ResolvedSlot, ConfigError> {
-    let mut slots = Vec::with_capacity(parts.len());
-    for part in parts {
-      slots.push((part, self.eval_value(current_path, part.value(), false)?));
+  /// Looks up `key` and stops at the first layer that hides the ones below it.
+  fn select(&mut self, stack: &Stack<'a>, key: &str) -> Result<Selection<'a>, Halt> {
+    if let [Layer::Copied(inner)] = stack.layers.as_slice() {
+      return self.select(inner, key);
     }
-    if slots.iter().any(|(_, slot)| matches!(slot, ResolvedSlot::Value(v) if !v.is_resolved())) {
-      let kept = slots.into_iter().map(|(part, slot)| match slot {
-        | ResolvedSlot::Value(value) => ConcatPart::new(part.gap().to_string(), value),
-        | ResolvedSlot::Omitted => part.clone(),
-      });
-      return Ok(ResolvedSlot::Value(ConfigValue::Unresolved(Unresolved::Concatenation(
-        kept.collect(),
-        origin.clone(),
-      ))));
+    if let Some(Retained::Slot(ResolvedSlot::Value(ConfigValue::Object(object)))) =
+      self.memo.completed(EvaluationKey::Stack(stack.id))
+    {
+      let Some(value) = object.get(key).cloned() else {
+        return Ok(Selection::Missing);
+      };
+      let path = field_path(stack, key)?;
+      return Ok(Selection::Field(self.scopes.resolved(path, stack.addressable, value)));
     }
-    let mut acc: Option<ConfigValue> = None;
-    let mut gap = String::new();
-    for (part, slot) in slots {
-      gap.push_str(part.gap());
-      let ResolvedSlot::Value(next) = slot else {
+    let mut found: Option<Stack<'a>> = None;
+    for index in 0..stack.layers.len() {
+      let (field, closed) = match &stack.layers[index] {
+        | Layer::Written { value: ConfigValue::Object(object), scope } => {
+          self.consume(0, 1)?;
+          let field = match object.get(key) {
+            | Some(value) => Some(self.written_field(stack, key, value, *scope)?),
+            | None => None,
+          };
+          (field, object.ignores_fallbacks())
+        },
+        | _ => match self.layer_node(stack, index, LookupMode::Path)? {
+          | Node::Omitted => (None, false),
+          | Node::Value(_) => (None, true),
+          | Node::Kept(_) if found.is_none() => return Ok(Selection::Kept),
+          | Node::Kept(_) => (None, true),
+          | Node::Object(object) => (object.fields.get(key).cloned(), object.closed),
+        },
+      };
+      if let Some(field) = field {
+        let merged = match found {
+          | Some(upper) => {
+            let layers = upper.layers.iter().chain(&field.layers).cloned().collect();
+            self.scopes.stack(upper.path.clone(), upper.addressable, layers)
+          },
+          | None => field,
+        };
+        if merged.layers.last().is_some_and(Layer::hides_layers_below) {
+          return Ok(Selection::Field(merged));
+        }
+        found = Some(merged);
+      }
+      if closed {
+        break;
+      }
+    }
+    Ok(found.map_or(Selection::Missing, Selection::Field))
+  }
+
+  /// Retains the values that a completed field gives to the targets of its substitutions.
+  ///
+  /// `a = ${b}` means that `a` has the value of `b`. When `a` looked backward to find that value, `b`
+  /// has it as well, and does not look backward a second time from its own side.
+  fn define_targets(&mut self, stack: &Stack<'a>, seen: &mut Vec<u32>) {
+    for index in 0..stack.layers.len() {
+      let Layer::Written { value: value @ ConfigValue::Unresolved(definition), scope } = &stack.layers[index] else {
         continue;
       };
-      acc = Some(match acc {
-        | Some(left) => self.concat_resolved(current_path, left, &gap, next)?,
-        | None => self.join_gap(&gap, next, true)?,
-      });
-      gap.clear();
-    }
-    match acc {
-      | Some(value) => self.join_gap(&gap, value, false).map(ResolvedSlot::Value),
-      | None if gap.is_empty() => Ok(ResolvedSlot::Omitted),
-      | None => Ok(ResolvedSlot::Value(ConfigValue::String(gap, origin.clone()))),
-    }
-  }
-
-  /// Joins the whitespace next to an omitted substitution, which stands for an empty string beside
-  /// a simple value and for an empty list or object beside a list or object.
-  fn join_gap(&mut self, gap: &str, value: ConfigValue, leading: bool) -> Result<ConfigValue, ConfigError> {
-    if gap.is_empty() || matches!(value, ConfigValue::List(..) | ConfigValue::Object(_)) {
-      return Ok(value);
-    }
-    let text = value_to_concat_string(&value);
-    let joined = if leading { [gap, &text].concat() } else { [&text, gap].concat() };
-    self.consume_budget(joined.len() as u64, 0)?;
-    Ok(ConfigValue::String(joined, value.origin().clone()))
-  }
-
-  fn concat_resolved(
-    &mut self,
-    current_path: &ConfigPath,
-    left: ConfigValue,
-    gap: &str,
-    right: ConfigValue,
-  ) -> Result<ConfigValue, ConfigError> {
-    let left_kind = resolved_concat_kind(&left, &right);
-    let right_kind = resolved_concat_kind(&right, &left);
-    match (ConcatDecision::decide(left_kind, right_kind), left, right) {
-      | (ConcatDecision::JoinStrings, l, r) => {
-        let origin = l.origin().clone();
-        let mut text = value_to_concat_string(&l);
-        text.push_str(gap);
-        text.push_str(&value_to_concat_string(&r));
-        self.consume_budget(text.len() as u64, 0)?;
-        Ok(ConfigValue::String(text, origin))
-      },
-      | (ConcatDecision::AppendLists, ConfigValue::List(mut a, origin), ConfigValue::List(b, _)) => {
-        a.extend(b);
-        Ok(ConfigValue::List(a, origin))
-      },
-      | (ConcatDecision::AppendLists, ConfigValue::List(mut a, origin), ConfigValue::Object(b)) => {
-        a.extend(indexed_values(b.entries().iter().map(|(k, v)| (k.as_str(), v.clone()))));
-        Ok(ConfigValue::List(a, origin))
-      },
-      | (ConcatDecision::AppendLists, ConfigValue::Object(a), ConfigValue::List(b, _)) => {
-        let mut items = indexed_values(a.entries().iter().map(|(k, v)| (k.as_str(), v.clone())));
-        items.extend(b);
-        Ok(ConfigValue::List(items, a.origin().clone()))
-      },
-      | (ConcatDecision::MergeObjects, ConfigValue::Object(a), ConfigValue::Object(b)) => {
-        Ok(ConfigValue::Object(b.with_fallback(&a)))
-      },
-      | _ => Err(ConfigError::WrongType {
-        path: current_path.render(),
-        expected: concat_kind_label(left_kind),
-        actual: concat_kind_label(right_kind),
-      }),
+      let scope = self.scopes.below(stack, index, *scope, false);
+      let parts = match definition {
+        | Unresolved::Concatenation(parts, _) => parts.iter().map(ConcatPart::value).collect(),
+        | _ => vec![*value],
+      };
+      for part in parts {
+        if let ConfigValue::Unresolved(Unresolved::Substitution { path, .. }) = part {
+          if scope != ScopeTable::DOCUMENT {
+            self.define_target(stack, path, scope, seen);
+          }
+        }
+      }
+      if !matches!(self.layer_node(stack, index, LookupMode::Value), Ok(Node::Omitted | Node::Object(_))) {
+        return;
+      }
     }
   }
 
-  fn eval_delayed_merge(
-    &mut self,
-    current_path: &ConfigPath,
-    layers: &[ConfigValue],
-    origin: &Origin,
-  ) -> Result<ResolvedSlot, ConfigError> {
-    let mut winner: Option<ConfigValue> = None;
-    for (index, layer) in layers.iter().enumerate() {
-      let ResolvedSlot::Value(value) = self.eval_value(current_path, layer, false)? else {
+  fn define_target(&mut self, stack: &Stack<'a>, target: &ConfigPath, scope: u32, seen: &mut Vec<u32>) {
+    let Ok((Selection::Field(field), looks_back)) = self.locate(target, scope) else {
+      return;
+    };
+    if seen.contains(&field.id) {
+      return;
+    }
+    seen.push(field.id);
+    if looks_back {
+      if *target == stack.path {
+        self.define_targets(&field, seen);
+      }
+      return;
+    }
+    if self.leads_back(&field, &mut Vec::new()) {
+      return;
+    }
+    let Ok((Selection::Field(document), _)) = self.locate(target, ScopeTable::DOCUMENT) else {
+      return;
+    };
+    if let Ok(slot @ ResolvedSlot::Value(_)) = self.resolve_stack(&field) {
+      self.memo.define(EvaluationKey::Stack(document.id), slot);
+      self.define_targets(&field, seen);
+    }
+  }
+
+  /// Returns `true` when mere substitutions lead from `field` to a field that shows only its earlier
+  /// definitions. Such a field has the final value of its target, which it finds by looking forward.
+  fn leads_back(&mut self, field: &Stack<'a>, seen: &mut Vec<u32>) -> bool {
+    if seen.contains(&field.id) {
+      return false;
+    }
+    seen.push(field.id);
+    for index in 0..field.layers.len() {
+      let Layer::Written { value: ConfigValue::Unresolved(Unresolved::Substitution { path, .. }), scope } =
+        &field.layers[index]
+      else {
         continue;
       };
-      if matches!(value, ConfigValue::Unresolved(_)) {
-        let mut kept: Vec<ConfigValue> = winner.into_iter().collect();
-        kept.push(value);
-        kept.extend_from_slice(&layers[index + 1..]);
-        return Ok(ResolvedSlot::Value(ConfigValue::Unresolved(Unresolved::DelayedMerge(kept, origin.clone()))));
+      let scope = self.scopes.below(field, index, *scope, false);
+      match self.locate(path, scope) {
+        | Ok((_, true)) => return true,
+        | Ok((Selection::Field(next), false)) if self.leads_back(&next, seen) => return true,
+        | _ => {},
       }
-      let merged = match winner {
-        | Some(top) => top.with_fallback(&value),
-        | None => value,
-      };
-      if merged.value_kind() != ValueKind::Object {
-        return Ok(ResolvedSlot::Value(merged));
+      if !matches!(self.layer_node(field, index, LookupMode::Value), Ok(Node::Omitted | Node::Object(_))) {
+        return false;
       }
-      winner = Some(merged);
     }
-    Ok(winner.map_or(ResolvedSlot::Omitted, ResolvedSlot::Value))
+    false
   }
 
-  fn intern_path(&mut self, path: &ConfigPath) -> u32 {
-    if let Some(&id) = self.path_ids.get(path) {
-      return id;
+  fn written_field(
+    &mut self,
+    stack: &Stack<'a>,
+    key: &str,
+    value: &'a ConfigValue,
+    scope: u32,
+  ) -> Result<Stack<'a>, Halt> {
+    let path = field_path(stack, key)?;
+    Ok(self.scopes.written(path, stack.addressable, value, scope))
+  }
+
+  fn written_object(
+    &mut self,
+    stack: &Stack<'a>,
+    object: &'a ConfigObject,
+    scope: u32,
+  ) -> Result<Box<LazyObject<'a>>, Halt> {
+    let mut fields = BTreeMap::new();
+    for (key, value) in object.entries() {
+      fields.insert(key.clone(), self.written_field(stack, key, value, scope)?);
     }
-    let id = u32::try_from(self.id_paths.len()).unwrap_or(u32::MAX);
-    self.id_paths.push(path.clone());
-    self.path_ids.insert(path.clone(), id);
-    id
+    Ok(Box::new(LazyObject { fields, origin: object.origin().clone(), closed: object.ignores_fallbacks() }))
   }
 
-  fn push_node(&mut self, node_id: u32) -> Result<(), ConfigError> {
-    self.visit_stack.push(node_id).map_err(|err| match err {
-      | VisitError::Cycle => ConfigError::Cycle { chain: self.build_cycle_chain(node_id) },
-      | VisitError::DepthExceeded => ConfigError::ExpansionExceeded { limit: self.visit_stack.capacity() as u64 },
-    })
-  }
-
-  fn build_cycle_chain(&self, repeated: u32) -> Vec<String> {
-    let active = self.visit_stack.as_slice();
-    let start = active.iter().position(|&id| id == repeated).unwrap_or(0);
-    let mut chain: Vec<String> =
-      active[start..].iter().filter_map(|&id| self.id_paths.get(id as usize).map(ConfigPath::render)).collect();
-    if let Some(end_path) = self.id_paths.get(repeated as usize) {
-      chain.push(end_path.render());
-    }
-    chain
-  }
-
-  fn caller_in_chain(&self, chain: &[String]) -> bool {
-    let Some(&caller_id) = self.visit_stack.as_slice().last() else {
-      return false;
-    };
-    let Some(caller_path) = self.id_paths.get(caller_id as usize) else {
-      return false;
-    };
-    let rendered = caller_path.render();
-    chain.iter().any(|item| item == &rendered)
-  }
-
-  fn consume_budget(&mut self, bytes: u64, steps: u64) -> Result<(), ConfigError> {
-    self.budget.consume(bytes, steps).map_err(|err| match err {
-      | ExpansionError::BytesExceeded | ExpansionError::Exhausted => {
-        ConfigError::ExpansionExceeded { limit: self.budget.max_bytes() }
+  fn resolved_node(&mut self, stack: &Stack<'a>, value: ConfigValue) -> Result<Node<'a>, Halt> {
+    match value {
+      | ConfigValue::Object(object) => {
+        let mut fields = BTreeMap::new();
+        for (key, value) in object.entries() {
+          let path = field_path(stack, key)?;
+          fields.insert(key.clone(), self.scopes.resolved(path, stack.addressable, value.clone()));
+        }
+        let (origin, closed) = (object.origin().clone(), object.ignores_fallbacks());
+        Ok(Node::Object(Box::new(LazyObject { fields, origin, closed })))
       },
-      | ExpansionError::StepsExceeded => ConfigError::ExpansionExceeded { limit: self.budget.max_steps() },
+      | ConfigValue::Unresolved(_) => Ok(Node::Kept(value)),
+      | _ => Ok(Node::Value(value)),
+    }
+  }
+
+  /// Copies the keys of an object to the field of `stack`. Their definitions stay unevaluated.
+  fn copied_node(&mut self, stack: &Stack<'a>, node: Node<'a>) -> Node<'a> {
+    let Node::Object(object) = node else {
+      return node;
+    };
+    let mut fields = BTreeMap::new();
+    for (key, field) in object.fields {
+      let path = field_path(stack, &key).unwrap_or_else(|_| field.path.clone());
+      let copy = self.scopes.stack(path, stack.addressable, vec![Layer::Copied(field)]);
+      fields.insert(key, copy);
+    }
+    Node::Object(Box::new(LazyObject { fields, origin: object.origin, closed: false }))
+  }
+
+  fn consume(&mut self, bytes: u64, steps: u64) -> Result<(), Halt> {
+    self.budget.consume(bytes, steps).map_err(|err| {
+      let limit = match err {
+        | ExpansionError::BytesExceeded | ExpansionError::Exhausted => self.budget.max_bytes(),
+        | ExpansionError::StepsExceeded => self.budget.max_steps(),
+      };
+      ConfigError::ExpansionExceeded { limit }.into()
     })
   }
 }
 
-fn build_seen_cycle_chain(seen: &[ConfigPath], repeated: &ConfigPath) -> Vec<String> {
-  let start = seen.iter().position(|p| p == repeated).unwrap_or(0);
-  let mut chain: Vec<String> = seen[start..].iter().map(ConfigPath::render).collect();
-  chain.push(repeated.render());
-  chain
-}
-
-fn should_memoize(slot: &ResolvedSlot) -> bool {
-  match slot {
-    | ResolvedSlot::Omitted => true,
-    | ResolvedSlot::Value(v) => v.is_resolved(),
+/// Returns the path of a field. No path names a field inside a list, so it keeps the path of the list.
+fn field_path(stack: &LayerStack<'_>, key: &str) -> Result<ConfigPath, ConfigError> {
+  if !stack.addressable {
+    return Ok(stack.path.clone());
   }
+  let mut segments: Vec<String> = stack.path.segments().to_vec();
+  segments.push(key.into());
+  ConfigPath::from_segments(segments)
 }
 
 fn estimate_bytes(value: &ConfigValue) -> u64 {
@@ -628,38 +790,4 @@ fn estimate_bytes(value: &ConfigValue) -> u64 {
     }
   }
   total
-}
-
-fn resolved_concat_kind(value: &ConfigValue, other: &ConfigValue) -> ConcatKind {
-  match value {
-    | ConfigValue::List(..) => ConcatKind::List,
-    | ConfigValue::Object(obj)
-      if matches!(other, ConfigValue::List(..))
-        && obj.entries().keys().any(|k| IndexKey::parse(k.as_bytes()).is_some()) =>
-    {
-      ConcatKind::IndexedObject
-    },
-    | ConfigValue::Object(_) => ConcatKind::Object,
-    | _ => ConcatKind::Simple,
-  }
-}
-
-fn value_to_concat_string(value: &ConfigValue) -> String {
-  match value {
-    | ConfigValue::String(s, _) => s.clone(),
-    | ConfigValue::Null(_) => "null".to_string(),
-    | ConfigValue::Bool(b, _) => if *b { "true" } else { "false" }.to_string(),
-    | ConfigValue::Int(n, _) => n.to_string(),
-    | ConfigValue::BigInt(n, _) => n.as_str().to_string(),
-    | ConfigValue::Double(d, _) => d.format_json(),
-    | _ => String::new(),
-  }
-}
-
-fn concat_kind_label(kind: ConcatKind) -> &'static str {
-  match kind {
-    | ConcatKind::Simple => "string",
-    | ConcatKind::List => "list",
-    | ConcatKind::Object | ConcatKind::IndexedObject => "object",
-  }
 }

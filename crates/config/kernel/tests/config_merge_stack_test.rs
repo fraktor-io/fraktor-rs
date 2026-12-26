@@ -189,11 +189,12 @@ fn avoid_delayed_merge_object_resolve_problems_1_through_6() {
   assert_eq!(p3.get_int("a.y").unwrap(), 1);
   assert_eq!(p3.get_int("b.y").unwrap(), 1);
 
-  // Problem 4: top substitution object overrides key and references merged path
+  // Problem 4: the reference inside the merged object looks back to the definition below. HOCON.md
+  // v1.4.9 "Self-Referential Substitutions" excludes the fields that override the one being resolved.
   let p4 = resolve("a = { x = 1 }\na = ${b}\nb = { x = 2, y = ${a.x} }");
   assert_eq!(p4.get_int("a.x").unwrap(), 2);
-  assert_eq!(p4.get_int("a.y").unwrap(), 2);
-  assert_eq!(p4.get_int("b.y").unwrap(), 2);
+  assert_eq!(p4.get_int("a.y").unwrap(), 1);
+  assert_eq!(p4.get_int("b.y").unwrap(), 1);
 
   // Problem 5: deeply nested delayed merge object cross-reference
   let p5 = resolve("a = { n = { x = 10 } }\na = ${b}\nb = { n = { y = ${a.n.x} } }");

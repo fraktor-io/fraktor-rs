@@ -183,7 +183,7 @@ One `Config` type serves both resolved and unresolved trees. A getter fails with
 
 - `with_fallback` follows `MergeDecision`. Unresolved winners produce `DelayedMerge`, so a later `resolve()` sees the whole stack (`HOCON.md` "Duplicate keys and object merging", "Config object merging and file merging").
 - `resolve(options)` is lazy and memoized per node. It keeps a `VisitStack` of nodes in progress and an `ExpansionBudget`.
-- A self-referential field (`path = ${path}":/bin"`) is resolved against `StackWindow`, the part of the merge stack below its own definition. `a += b` desugars to `a = ${?a} [b]` (`HOCON.md` "Self-Referential Substitutions", "The `+=` field separator").
+- A self-referential field (`path = ${path}":/bin"`) is resolved against `StackWindow`, the part of the merge stack below its own definition. A lookup under such a restriction keeps its result for that restriction only. Only an unrestricted, finished result reaches the memo table of the document (`MemoScope`, #1015). `a += b` desugars to `a = ${?a} [b]` (`HOCON.md` "Self-Referential Substitutions", "The `+=` field separator").
 - A substitution missing from the tree falls back to the environment through `EnvProvider` when `ResolveOptions::use_env_fallback` is set. A value present in the tree, including `null`, blocks the fallback (`HOCON.md` "Substitution fallback to environment variables").
 - `ResolveOptions::allow_unresolved` leaves unresolvable substitutions in place instead of failing.
 - Include processing relativizes the included object's substitutions to the include location, as `HOCON.md` "Include semantics: substitution" requires.

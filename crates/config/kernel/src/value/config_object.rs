@@ -43,6 +43,10 @@ impl ConfigObject {
     }
   }
 
+  pub(crate) fn ignores_fallbacks(&self) -> bool {
+    self.ignores_fallbacks
+  }
+
   /// Drops the marks left by values that were hidden where this object was defined, so that a copy
   /// of it merges with the fallbacks of the place it is copied to.
   pub(crate) fn reopened(self) -> Self {
