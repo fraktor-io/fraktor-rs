@@ -8,47 +8,34 @@ use spin::Mutex;
 type Task = Runnable;
 
 struct State {
-  tasks: VecDeque<Task>,
-  current: Option<Runnable>,
+  current: Option<Task>,
+  tagged: (usize, Runnable),
 }
 
-pub struct Queue {
+pub struct Job {
+  task: Runnable,
   state: Mutex<State>,
   cell: LockCell<VecDeque<Runnable>>,
 }
 
-impl Queue {
+impl Job {
   pub fn run_argument(&self, task: Runnable) {
     let _state = self.state.lock();
     task.run();
   }
 
-  pub fn run_taken(&self) {
-    let mut state = self.state.lock();
-    if let Some(task) = state.tasks.pop_front() {
-      task.run();
-    }
+  pub fn run_by_path(&self, task: Runnable) {
+    let _state = self.state.lock();
+    Runnable::run(task);
   }
 
-  pub fn run_under_a_temporary_guard(&self) {
-    while let Some(task) = self.state.lock().tasks.pop_front() {
-      task.run();
-    }
+  pub fn run_field(self, gate: Mutex<()>) {
+    let _gate = gate.lock();
+    self.task.run();
   }
 
-  pub fn run_the_drained(&self) {
-    let mut state = self.state.lock();
-    for task in state.tasks.drain(..) {
-      task.run();
-    }
-  }
-
-  pub fn run_in_a_section(&self) {
-    self.cell.with(|tasks| {
-      if let Some(task) = tasks.pop_front() {
-        task.run();
-      }
-    });
+  pub fn run_in_a_section(&self, task: Task) {
+    self.cell.with(move |_tasks| task.run());
   }
 
   pub fn drop_argument(&self, task: Runnable) {
@@ -56,37 +43,14 @@ impl Queue {
     drop(task);
   }
 
-  pub fn drop_taken(&self) {
-    let mut state = self.state.lock();
-    match state.current.take() {
-      | Some(task) => mem::drop(task),
-      | None => {},
-    }
-  }
-
-  pub fn drop_a_new_one(&self) {
+  pub fn drop_a_container(&self, tasks: Vec<Option<Runnable>>) {
     let _state = self.state.lock();
-    let task = Runnable::new(|| {});
-    drop(task);
+    mem::drop(tasks);
   }
 
-  pub fn discard(&self) {
-    self.state.lock().tasks.pop_front();
-  }
-
-  pub fn discard_with_a_wildcard(&self) {
-    let mut state = self.state.lock();
-    let _ = state.current.take();
-  }
-
-  pub fn clear(&self) {
-    let mut state = self.state.lock();
-    state.tasks.clear();
-  }
-
-  pub fn replace(&self, task: Runnable) {
-    let mut state = self.state.lock();
-    state.current = Some(task);
+  pub fn drop_field(self, gate: Mutex<()>) {
+    let _gate = gate.lock();
+    drop(self.task);
   }
 
   pub fn drop_in_a_section(&self, task: Runnable) {
@@ -97,6 +61,16 @@ impl Queue {
         drop(task);
       }
     });
+  }
+
+  pub fn replace(&self, task: Runnable) {
+    let mut state = self.state.lock();
+    state.current = Some(task);
+  }
+
+  pub fn replace_in_a_tuple(&self, task: Runnable) {
+    let mut state = self.state.lock();
+    state.tagged = (1, task);
   }
 
   pub fn drop_on_one_path_of_a_section(&self, task: Runnable) {

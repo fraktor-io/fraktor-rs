@@ -1,13 +1,11 @@
-mod runnable;
-
 use std::collections::{BTreeMap, BTreeSet};
 
-use syn::{Block, Expr, ExprCall, ExprLet, ExprMethodCall, Local, Pat, Stmt, spanned::Spanned};
+use syn::{Block, Expr, ExprCall, ExprMethodCall, Local, Pat, Stmt, spanned::Spanned};
 
 use syn_check_judge::replaced_drop::{BindingKind, LOCK_CALLBACK};
 
 use super::{
-  fn_context::FnContext,
+  fn_context::{FnContext, OWNED_RUNNABLE},
   lowering::{self, ScopeBinding},
   section_drop,
   user_call::{self, FieldUse},
@@ -33,6 +31,10 @@ pub(super) const STORING_METHODS: [&str; 7] =
 /// The calls that only unwrap the result of taking a lock, so that
 /// `mutex.lock().unwrap()` still yields the guard.
 const UNWRAPPERS: [&str; 5] = ["unwrap", "expect", "unwrap_or", "unwrap_or_else", "unwrap_or_default"];
+
+/// What a report says about running and about dropping a `Runnable` (#2617).
+const RUNNABLE_RUN: &str = "`Runnable::run`";
+const RUNNABLE_DROP: &str = "`Runnable` の `Drop`（ガードの外で落とす）";
 
 /// The methods that return a mutable borrow of their receiver's contents.
 const BORROWING_METHODS: [&str; 12] = [
@@ -83,9 +85,6 @@ struct Binding {
   /// Function parameter whose owned closure value this binding carries
   /// (`let boxed = Box::new(callback);` maps `boxed` to `callback`).
   origin_param: Option<String>,
-  /// Whether the value is a `Runnable` or holds some, or, for a guard or a
-  /// borrow, whether the place it leads to does (#2617).
-  runnable: bool,
 }
 
 impl<'c, 's> Scan<'c, 's> {
@@ -99,16 +98,15 @@ impl<'c, 's> Scan<'c, 's> {
       let held = locked || self.bindings[outer..].iter().any(Binding::holds_guard);
       match stmt {
         | Stmt::Local(local) => self.local(local, held),
-        | Stmt::Expr(expr, semi) => {
-          if let Some((call, dropped)) = dropped_name(expr) {
-            self.report_dropped_runnable(call, held);
+        | Stmt::Expr(expr, _) => {
+          if let Some(dropped) = dropped_name(expr) {
+            if let Expr::Call(call) = expr {
+              self.report_runnable_call(call, held);
+            }
             self.release(outer, &dropped);
             continue;
           }
-          let made = self.expr(expr, held);
-          if semi.is_some() {
-            self.report_discarded_runnable(expr, held || made);
-          }
+          self.expr(expr, held);
           self.relock(outer, expr);
         },
         | Stmt::Item(_) | Stmt::Macro(_) => {},
@@ -123,11 +121,7 @@ impl<'c, 's> Scan<'c, 's> {
       self.shadow(&local.pat);
       return;
     };
-    let made = self.expr(&init.expr, held);
-    // `let _ = name;` reads the place and drops nothing.
-    if matches!(local.pat, Pat::Wild(_)) && !matches!(init.expr.as_ref(), Expr::Path(_)) {
-      self.report_discarded_runnable(&init.expr, held || made);
-    }
+    self.expr(&init.expr, held);
     if let Some((_, diverge)) = &init.diverge {
       self.expr(diverge, held);
     }
@@ -143,11 +137,10 @@ impl<'c, 's> Scan<'c, 's> {
       BindingKind::ClosureLiteral
     } else if let Some(fields) = self.borrowed_place(&init.expr) {
       let name = bound_name(&local.pat);
-      let runnable = self.binds_runnable(&local.pat, &init.expr, BindingKind::SectionPlace);
       if name.is_none() {
         self.shadow(&local.pat);
       }
-      self.bindings.push(Binding { name, kind: BindingKind::SectionPlace, fields, origin_param: None, runnable });
+      self.bindings.push(Binding { name, kind: BindingKind::SectionPlace, fields, origin_param: None });
       return;
     } else {
       BindingKind::Value
@@ -157,7 +150,6 @@ impl<'c, 's> Scan<'c, 's> {
     } else {
       None
     };
-    let runnable = self.binds_runnable(&local.pat, &init.expr, kind);
     let name = bound_name(&local.pat);
     if name.is_none() {
       self.shadow(&local.pat);
@@ -168,7 +160,7 @@ impl<'c, 's> Scan<'c, 's> {
       Vec::new()
     };
     if name.is_some() || kind != BindingKind::Value {
-      self.bindings.push(Binding { name, kind, fields, origin_param, runnable });
+      self.bindings.push(Binding { name, kind, fields, origin_param });
     }
   }
 
@@ -214,7 +206,7 @@ impl<'c, 's> Scan<'c, 's> {
         | _ => return None,
       };
     };
-    let binding = self.binding(&root)?;
+    let binding = self.bindings.iter().rev().find(|binding| binding.name.as_deref() == Some(root.as_str()))?;
     matches!(binding.kind, BindingKind::Guard | BindingKind::BorrowedGuard | BindingKind::SectionPlace).then(|| {
       let mut fields = binding.fields.clone();
       fields.extend(user_call::field_uses_on_the_way(borrowed));
@@ -231,20 +223,14 @@ impl<'c, 's> Scan<'c, 's> {
         kind: BindingKind::Value,
         fields: Vec::new(),
         origin_param: None,
-        runnable: false,
       });
     }
-  }
-
-  /// The binding that `name` refers to, innermost first.
-  fn binding(&self, name: &str) -> Option<&Binding> {
-    self.bindings.iter().rev().find(|binding| binding.name.as_deref() == Some(name))
   }
 
   /// Resolves the originating function parameter for `name` in the current
   /// lexical scope without rebuilding a map on every `let`.
   fn resolve_origin(&self, name: &str) -> Option<String> {
-    if let Some(binding) = self.binding(name) {
+    if let Some(binding) = self.bindings.iter().rev().find(|binding| binding.name.as_deref() == Some(name)) {
       return binding.origin_param.clone();
     }
     self.cx.fn_params().iter().any(|(param, _)| param == name).then(|| name.to_string())
@@ -388,7 +374,12 @@ impl<'c, 's> Scan<'c, 's> {
 
   /// Whether `name` refers to a closure literal bound by a `let` in scope.
   fn is_closure_literal(&self, name: &str) -> bool {
-    self.binding(name).is_some_and(|binding| binding.kind == BindingKind::ClosureLiteral)
+    self
+      .bindings
+      .iter()
+      .rev()
+      .find(|binding| binding.name.as_deref() == Some(name))
+      .is_some_and(|binding| binding.kind == BindingKind::ClosureLiteral)
   }
 
   /// Scans `expr` with a guard alive when `locked`. Returns whether a guard
@@ -408,9 +399,8 @@ impl<'c, 's> Scan<'c, 's> {
       | Expr::If(expr_if) => {
         let made = self.expr(&expr_if.cond, locked);
         let mark = self.bindings.len();
-        for expr_let in lets(&expr_if.cond) {
-          let owned = self.owns_runnable(&expr_let.expr);
-          self.shadow_matched(&expr_let.pat, owned);
+        for pat in let_patterns(&expr_if.cond) {
+          self.shadow(pat);
         }
         self.block(&expr_if.then_branch, locked || (made && has_let(&expr_if.cond)));
         self.bindings.truncate(mark);
@@ -421,10 +411,9 @@ impl<'c, 's> Scan<'c, 's> {
       },
       | Expr::Match(expr_match) => {
         let made = self.expr(&expr_match.expr, locked);
-        let owned = self.owns_runnable(&expr_match.expr);
         for arm in &expr_match.arms {
           let mark = self.bindings.len();
-          self.shadow_matched(&arm.pat, owned);
+          self.shadow(&arm.pat);
           if let Some((_, guard)) = &arm.guard {
             self.expr(guard, locked || made);
           }
@@ -436,9 +425,8 @@ impl<'c, 's> Scan<'c, 's> {
       | Expr::While(expr_while) => {
         let made = self.expr(&expr_while.cond, locked);
         let mark = self.bindings.len();
-        for expr_let in lets(&expr_while.cond) {
-          let owned = self.owns_runnable(&expr_let.expr);
-          self.shadow_matched(&expr_let.pat, owned);
+        for pat in let_patterns(&expr_while.cond) {
+          self.shadow(pat);
         }
         self.block(&expr_while.body, locked || (made && has_let(&expr_while.cond)));
         self.bindings.truncate(mark);
@@ -447,8 +435,7 @@ impl<'c, 's> Scan<'c, 's> {
       | Expr::ForLoop(for_loop) => {
         let made = self.expr(&for_loop.expr, locked);
         let mark = self.bindings.len();
-        let owned = self.owns_runnable(&for_loop.expr);
-        self.shadow_matched(&for_loop.pat, owned);
+        self.shadow(&for_loop.pat);
         self.block(&for_loop.body, locked || made);
         self.bindings.truncate(mark);
         false
@@ -526,7 +513,9 @@ impl<'c, 's> Scan<'c, 's> {
       receiver | self.sequence(call.args.iter(), locked || receiver)
     };
     let made = receiver | made;
-    self.report_runnable_method(call, locked || made);
+    if let Some(task) = user_call::run_receiver(call).filter(|task| self.is_runnable(task)) {
+      self.report_runnable(task, call.method.span(), RUNNABLE_RUN, locked || made);
+    }
     if locked || made {
       self.report_with(call.method.span(), user_call::method(call, self.cx));
       if !STORING_METHODS.contains(&call.method.to_string().as_str()) {
@@ -543,7 +532,6 @@ impl<'c, 's> Scan<'c, 's> {
   /// the receiver, and its body runs inside the section.
   fn section(&mut self, call: &ExprMethodCall, locked: bool) -> bool {
     let fields = user_call::field_uses_on_the_way(&call.receiver);
-    let holds_runnable = self.place_holds_runnable(&call.receiver);
     let mut made = false;
     for argument in &call.args {
       let Expr::Closure(closure) = user_call::strip_parens(argument) else {
@@ -561,7 +549,6 @@ impl<'c, 's> Scan<'c, 's> {
           kind: BindingKind::SectionPlace,
           fields: fields.clone(),
           origin_param: None,
-          runnable: holds_runnable,
         });
       }
       let outer_reported = mem::take(&mut self.section_reported);
@@ -573,7 +560,7 @@ impl<'c, 's> Scan<'c, 's> {
       for name in
         section_drop::check_section(&call.receiver, closure, &fields, &visible_origins, &reported_here, self.cx)
       {
-        let kind = if self.cx.param_owns_runnable(&name) { "仕事（`Runnable`）" } else { "クロージャ" };
+        let kind = if self.cx.param_has_bound(&name, OWNED_RUNNABLE) { "`Runnable`" } else { "クロージャ" };
         let what =
           format!("`with` の区間へ値で持ち込んだ{kind} `{name}` の `Drop`（持たせない道では区間の外へ返して落とす）");
         self.report_with(call.method.span(), Some(what));
@@ -585,7 +572,7 @@ impl<'c, 's> Scan<'c, 's> {
   fn call(&mut self, call: &ExprCall, locked: bool) -> bool {
     let made = self.expr(&call.func, locked);
     let made = made | self.sequence(call.args.iter(), locked || made);
-    self.report_dropped_runnable(call, locked || made);
+    self.report_runnable_call(call, locked || made);
     if (locked || made) && !callee_name(call).is_some_and(|name| self.is_closure_literal(&name)) {
       if self.sections > 0
         && let Some(name) = user_call::called_param(call, self.cx).filter(|name| !self.shadows(name))
@@ -597,6 +584,37 @@ impl<'c, 's> Scan<'c, 's> {
       self.report_call_in_section(call);
     }
     made || self.is_guard_call(call)
+  }
+
+  /// Reports `Runnable::run(task)`, and `drop(task)` of a parameter or a field
+  /// that owns a `Runnable`.
+  fn report_runnable_call(&mut self, call: &ExprCall, locked: bool) {
+    if let Some(task) = user_call::runnable_run_operand(call) {
+      self.report_runnable(task, call.func.span(), RUNNABLE_RUN, locked);
+    } else if let Some(task) = user_call::drop_operand(call).filter(|task| self.is_runnable(task)) {
+      self.report_runnable(task, call.func.span(), RUNNABLE_DROP, locked);
+    }
+  }
+
+  /// Whether `operand` is declared to own a `Runnable`, as a parameter that no
+  /// binding hides or as a field.
+  fn is_runnable(&self, operand: &Expr) -> bool {
+    user_call::is_declared_runnable(operand, self.cx)
+      && !user_call::param_name(operand, self.cx).is_some_and(|name| self.shadows(&name))
+  }
+
+  /// Reports `what` done to `task` under a guard or in a `with` section, and
+  /// keeps `section_drop` from reporting the same parameter once more.
+  fn report_runnable(&mut self, task: &Expr, span: proc_macro2::Span, what: &str, locked: bool) {
+    if !locked && self.sections == 0 {
+      return;
+    }
+    if self.sections > 0
+      && let Some(name) = user_call::param_name(task, self.cx).filter(|name| !self.shadows(name))
+    {
+      self.section_reported.insert(name);
+    }
+    self.report_with(span, Some(what.to_string()));
   }
 
   fn report_closure_arguments<'e>(&mut self, arguments: impl Iterator<Item = &'e Expr>) {
@@ -768,15 +786,12 @@ fn bound_name(pat: &Pat) -> Option<String> {
     | Pat::Ident(ident) => Some(ident.ident.to_string()),
     | Pat::Type(typed) => bound_name(&typed.pat),
     | Pat::TupleStruct(tuple) if tuple.elems.len() == 1 => bound_name(&tuple.elems[0]),
-    // The leading `|` of a `match` arm makes an or-pattern of one case.
-    | Pat::Or(or) if or.cases.len() == 1 => bound_name(&or.cases[0]),
     | _ => None,
   }
 }
 
-/// The call and the name in a `drop(name)` statement, with or without a `mem::`
-/// path.
-fn dropped_name(expr: &Expr) -> Option<(&ExprCall, String)> {
+/// The name in a `drop(name)` statement, with or without a `mem::` path.
+fn dropped_name(expr: &Expr) -> Option<String> {
   let Expr::Call(call) = expr else {
     return None;
   };
@@ -789,7 +804,7 @@ fn dropped_name(expr: &Expr) -> Option<(&ExprCall, String)> {
   let Expr::Path(argument) = &call.args[0] else {
     return None;
   };
-  argument.path.get_ident().map(|name| (call, name.to_string()))
+  argument.path.get_ident().map(ToString::to_string)
 }
 
 /// Every name `pat` binds.
@@ -806,16 +821,16 @@ fn pattern_names(pat: &Pat) -> Vec<String> {
   finder.0
 }
 
-/// The `let`s in an `if` or `while` condition.
-fn lets(cond: &Expr) -> Vec<&ExprLet> {
+/// The patterns of the `let`s in an `if` or `while` condition.
+fn let_patterns(cond: &Expr) -> Vec<&Pat> {
   match cond {
-    | Expr::Let(expr_let) => vec![expr_let],
+    | Expr::Let(expr_let) => vec![&*expr_let.pat],
     | Expr::Binary(binary) => {
-      let mut found = lets(&binary.left);
-      found.extend(lets(&binary.right));
-      found
+      let mut patterns = let_patterns(&binary.left);
+      patterns.extend(let_patterns(&binary.right));
+      patterns
     },
-    | Expr::Paren(paren) => lets(&paren.expr),
+    | Expr::Paren(paren) => let_patterns(&paren.expr),
     | _ => Vec::new(),
   }
 }
