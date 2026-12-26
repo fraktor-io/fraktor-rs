@@ -27,6 +27,7 @@ pub use base::Base;
 mod row_verdict;
 pub use row_verdict::RowVerdict;
 pub mod layout;
+pub mod version;
 
 /// A library crate under `crates/` is public API; a tool or the examples is not.
 pub fn package_surface(class: Package) -> Surface {
