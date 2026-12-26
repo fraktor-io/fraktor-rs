@@ -1,0 +1,14 @@
+category: 一時的（原典どおりに戻す）
+topic: The routees that a pool router has already started when a later part of its start fails
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-130 and
+  actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:752-762
+current_behavior: >-
+  Both refuse the router with a ConfigurationException when a later routee or the resizer fails. Pekko
+  only wraps the failure and does not stop the routees that it has already started, so they go on running.
+  In fraktor `abandon_initial_routees` (`crates/actor/kernel/src/kernel/executor/routing.rs:957-966`)
+  sends each of them a PoisonPill, so they stop.
+issue: '#3031'
+resolution_plan: >-
+  #3031 leaves the routees that have started running without a parent, as RoutedActorCell.start does.
+status: open
