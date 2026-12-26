@@ -498,44 +498,14 @@ impl<T: Send + 'static> ActorAdapter<T> {
       Signal::Terminated(Terminated::new(&actor_ref))
     }
   }
-}
 
-impl<T: Send + 'static> Actor for ActorAdapter<T> {
-  fn retains_message_during_receive(&self) -> bool {
-    false
-  }
-
-  fn pre_start(&mut self, classic: &mut ClassicActorContext<'_>) -> Result<(), ActorError> {
-    if self.behavior.is_alive() {
-      let started = {
-        let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
-        self.behavior.clone().start(&mut context)?
-      };
-      self.behavior = started.validate_as_initial();
-      self.clear_behavior_on_failure();
-    }
-    if !self.behavior.is_alive() {
-      // Unlike `next`, a start does not hand a failed behavior's cause to the
-      // parent (`ActorAdapter.scala:303-311`): the parent sees `Terminated`.
-      if let Some(callback) = self.behavior.post_stop_callback() {
-        // Runs once, after `forget`, instead of when `PostStop` is interpreted.
-        self.post_stop_callback = Some(callback);
-        self.behavior = Behaviors::stopped();
-      }
-      classic.stop(&classic.self_ref());
-    }
-    Ok(())
-  }
-
-  /// Handles `message`.
+  /// Handles every input of `receive` that is not a typed message.
   ///
-  /// Mirrors `ActorAdapter.aroundReceive`. A typed message is tried first:
-  /// every other kind of input is a type of its own, so the order in which
-  /// the kinds are tried does not change which branch takes an input.
-  fn receive(&mut self, classic: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    if let Some(carried) = message.downcast_ref::<CarriedMessage<T>>() {
-      self.handle_carried(classic, &mut carried.take())?;
-    } else if let Some(terminated) = message.downcast_ref::<ClassicTerminated>() {
+  /// It is not inlined there, because each typed message would then set up a
+  /// stack frame that has room for the variables of all these branches.
+  #[inline(never)]
+  fn receive_other(&mut self, classic: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(terminated) = message.downcast_ref::<ClassicTerminated>() {
       let signal = self.terminated(terminated);
       self.handle_signal(classic, &signal)?;
     } else if let Some(signal) = message.downcast_ref::<SupervisorSignal>() {
@@ -624,6 +594,46 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
       }
     }
     Ok(())
+  }
+}
+
+impl<T: Send + 'static> Actor for ActorAdapter<T> {
+  fn retains_message_during_receive(&self) -> bool {
+    false
+  }
+
+  fn pre_start(&mut self, classic: &mut ClassicActorContext<'_>) -> Result<(), ActorError> {
+    if self.behavior.is_alive() {
+      let started = {
+        let mut context = ActorContextAdapter::new(classic, &self.behavior, &mut self.state);
+        self.behavior.clone().start(&mut context)?
+      };
+      self.behavior = started.validate_as_initial();
+      self.clear_behavior_on_failure();
+    }
+    if !self.behavior.is_alive() {
+      // Unlike `next`, a start does not hand a failed behavior's cause to the
+      // parent (`ActorAdapter.scala:303-311`): the parent sees `Terminated`.
+      if let Some(callback) = self.behavior.post_stop_callback() {
+        // Runs once, after `forget`, instead of when `PostStop` is interpreted.
+        self.post_stop_callback = Some(callback);
+        self.behavior = Behaviors::stopped();
+      }
+      classic.stop(&classic.self_ref());
+    }
+    Ok(())
+  }
+
+  /// Handles `message`.
+  ///
+  /// Mirrors `ActorAdapter.aroundReceive`. A typed message is tried first:
+  /// every other kind of input is a type of its own, so the order in which
+  /// the kinds are tried does not change which branch takes an input.
+  fn receive(&mut self, classic: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(carried) = message.downcast_ref::<CarriedMessage<T>>() {
+      return self.handle_carried(classic, &mut carried.take());
+    }
+    self.receive_other(classic, message)
   }
 
   /// Sends `PreRestart` to the behavior, and leaves the children alone.
