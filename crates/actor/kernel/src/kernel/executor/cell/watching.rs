@@ -16,6 +16,7 @@
 
 //! The actors that one actor watches, behind a lock of their own.
 
+use alloc::boxed::Box;
 use alloc::collections::btree_map::Entry;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
@@ -26,7 +27,7 @@ use fraktor_actor_port::sync::LockFactory;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::executor::{TerminatedNotice, WatchKey};
 use crate::kernel::message::Message;
-use crate::kernel::sync::LockCell;
+use crate::kernel::sync::{LockCell, SetOnce};
 
 /// A watched actor, with the message of its own that `watch_with` registered.
 type Watched = (ActorRef, Option<Message>);
@@ -56,27 +57,39 @@ pub(crate) enum Registration {
 /// own, and the node of the actor finds them while a run has the cell. Only the cell owns
 /// them: otherwise two actors that watch each other would keep each other alive.
 ///
+/// The tables and their lock exist from the first watch on. An actor that never watched
+/// pays for neither: Pekko has no lock here, and two empty collections cost it nothing.
+///
 /// What a method takes out is dropped by its caller, outside the lock.
 pub(crate) struct Watching {
-  tables: LockCell<WatchTables>,
+  tables: SetOnce<LockCell<WatchTables>>,
 }
 
 impl Watching {
-  pub(crate) fn new(locks: &dyn LockFactory) -> Self {
-    Self { tables: LockCell::new(locks.new_lock(), "Watching::tables", WatchTables::default()) }
+  pub(crate) const fn new() -> Self {
+    Self { tables: SetOnce::new() }
+  }
+
+  /// Returns the tables, which the first caller makes. Of two that come at the same time
+  /// one drops its own, still empty.
+  fn tables_or_new(&self, locks: &dyn LockFactory) -> &LockCell<WatchTables> {
+    self.tables.get().unwrap_or_else(|| {
+      let tables = Box::new(LockCell::new(locks.new_lock(), "Watching::tables", WatchTables::default()));
+      self.tables.set(tables).unwrap_or_else(|_| self.tables.get().expect("a slot that refuses a value has one"))
+    })
   }
 
   /// Returns whether the actor watches `key`.
   pub(crate) fn contains(&self, key: &WatchKey) -> bool {
-    self.tables.with(|tables| tables.watching.contains_key(key))
+    self.tables.get().is_some_and(|tables| tables.with(|tables| tables.watching.contains_key(key)))
   }
 
   /// Watches `watchee`, with `message` in place of its `Terminated` if there is one. A
   /// watch that is there already stays as it is.
-  pub(crate) fn register(&self, watchee: &ActorRef, message: Option<Message>) -> Registration {
+  pub(crate) fn register(&self, locks: &dyn LockFactory, watchee: &ActorRef, message: Option<Message>) -> Registration {
     let key = watchee.watch_key();
     let mut watched = Some((watchee.clone(), message));
-    self.tables.with(|tables| match tables.watching.entry(key) {
+    self.tables_or_new(locks).with(|tables| match tables.watching.entry(key) {
       | Entry::Vacant(slot) => {
         if let Some(watched) = watched.take() {
           slot.insert(watched);
@@ -89,19 +102,20 @@ impl Watching {
 
   /// Takes the watch of `key` out.
   pub(crate) fn remove(&self, key: &WatchKey) -> Option<Watched> {
-    self.tables.with(|tables| tables.watching.remove(key))
+    self.tables.get()?.with(|tables| tables.watching.remove(key))
   }
 
   /// Takes every watch out.
   pub(crate) fn take_all(&self) -> Vec<Watched> {
-    self.tables.with(|tables| mem::take(&mut tables.watching)).into_values().collect()
+    let watching = self.tables.get().map(|tables| tables.with(|tables| mem::take(&mut tables.watching)));
+    watching.unwrap_or_default().into_values().collect()
   }
 
   /// Moves the watch of `key` to the notices that are not taken yet, in one step. So an
   /// `unwatch` on another thread finds the one or the other. Keeps the first notice, and
   /// returns the watched actor with a message of its own that is not needed.
   pub(crate) fn begin_termination(&self, key: WatchKey) -> Option<Watched> {
-    self.tables.with(|tables| {
+    self.tables.get()?.with(|tables| {
       let mut watched = tables.watching.remove(&key)?;
       tables.terminated_queued.entry(key).or_insert_with(|| TerminatedNotice::Uncounted(watched.1.take()));
       Some(watched)
@@ -110,12 +124,16 @@ impl Watching {
 
   /// Takes the watch of `key` and its notice out in one step.
   pub(crate) fn cancel(&self, key: &WatchKey) -> (Option<Watched>, Option<TerminatedNotice>) {
-    self.tables.with(|tables| (tables.watching.remove(key), tables.terminated_queued.remove(key)))
+    let taken = self
+      .tables
+      .get()
+      .map(|tables| tables.with(|tables| (tables.watching.remove(key), tables.terminated_queued.remove(key))));
+    taken.unwrap_or_default()
   }
 
   /// Keeps a notice for `key`, if there is none, without counting it as queued.
-  pub(crate) fn retain_uncounted(&self, key: WatchKey) {
-    self.tables.with(|tables| {
+  pub(crate) fn retain_uncounted(&self, locks: &dyn LockFactory, key: WatchKey) {
+    self.tables_or_new(locks).with(|tables| {
       tables.terminated_queued.entry(key).or_insert(TerminatedNotice::Uncounted(None));
     });
   }
@@ -123,16 +141,19 @@ impl Watching {
   /// Counts the notice of `key` as queued, and returns whether it does so only now.
   /// Does nothing when an `unwatch` has taken the notice back meanwhile.
   pub(crate) fn confirm_queued(&self, key: &WatchKey) -> bool {
-    self.tables.with(|tables| tables.terminated_queued.get_mut(key).is_some_and(TerminatedNotice::count))
+    self.tables.get().is_some_and(|tables| {
+      tables.with(|tables| tables.terminated_queued.get_mut(key).is_some_and(TerminatedNotice::count))
+    })
   }
 
   /// Takes the first value of `key` and its delivery state.
   pub(crate) fn take_terminated(&self, key: &WatchKey) -> Option<TerminatedNotice> {
-    self.tables.with(|tables| tables.terminated_queued.remove(key))
+    self.tables.get()?.with(|tables| tables.terminated_queued.remove(key))
   }
 
   /// Takes every termination record for accounting and disposal.
   pub(crate) fn take_terminated_notices(&self) -> BTreeMap<WatchKey, TerminatedNotice> {
-    self.tables.with(|tables| mem::take(&mut tables.terminated_queued))
+    let notices = self.tables.get().map(|tables| tables.with(|tables| mem::take(&mut tables.terminated_queued)));
+    notices.unwrap_or_default()
   }
 }

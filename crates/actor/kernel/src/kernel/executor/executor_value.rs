@@ -45,7 +45,7 @@ use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::{
   boundary_gate::BoundaryGate,
-  cell::{AllForOneChildren, CellFrame, CreationFailure, Registration, SupervisionSends, Watching},
+  cell::{AllForOneChildren, CellActivity, CellFrame, CreationFailure, Registration, SupervisionSends, Watching},
   children::{ActorNode, ChildRecord, ChildrenHub, DeferredDrops, WaitReason},
   dispatcher_execution_context::{DispatcherExecutionContext, DISPATCHER_LOG_SOURCE},
   dispatcher_mailbox::{
@@ -2126,7 +2126,10 @@ impl SharedTables {
       stack.extend(orphaned);
     }
     while let Some(actor) = stack.pop() {
-      if actor.actor_node().is_some_and(|node| node.is_active() && node.activity().runs_on(context)) {
+      if actor
+        .actor_node()
+        .is_some_and(|node| node.is_active() && node.activity().is_some_and(|activity| activity.runs_on(context)))
+      {
         return true;
       }
       if let Some(hub) = actor.children_hub() {
@@ -2659,7 +2662,10 @@ impl SharedTables {
   /// check).
   #[cfg(feature = "test-support")]
   pub(super) fn is_running_actor(&self, target: &ActorRef) -> bool {
-    self.is_local(target) && target.actor_node().is_some_and(|node| node.is_active() && node.activity().runs_frame())
+    self.is_local(target)
+      && target
+        .actor_node()
+        .is_some_and(|node| node.is_active() && node.activity().is_some_and(|activity| activity.runs_frame()))
   }
 
   /// Handles a system message in the run of `cell` (Pekko's
@@ -3123,7 +3129,8 @@ impl SharedTables {
     if watcher == watchee {
       return Ok(());
     }
-    let registration = watching.map(|watching| watching.register(watchee, notice.map(WatchNotice::message)));
+    let registration =
+      watching.map(|watching| watching.register(&*self.locks, watchee, notice.map(WatchNotice::message)));
     if let Some(Registration::Known(previous)) = registration {
       return WatchNotice::check_watching_same(watcher, watchee, previous.as_ref(), notice);
     }
@@ -3156,17 +3163,17 @@ impl SharedTables {
   ///
   /// Returns the error of [`register_watch`](Self::register_watch).
   pub(crate) fn watch_directly(&self, watcher: &ActorRef, watchee: &ActorRef) -> Result<(), IllegalStateException> {
-    self.register_watch(Self::watching_of(watcher).as_deref(), watcher, watchee, None)
+    self.register_watch(Self::activity_of(watcher).as_deref().map(CellActivity::watching), watcher, watchee, None)
   }
 
   /// Calls [`remove_watch`](Self::remove_watch) on the thread of the caller, whether a run
   /// has the cell of `watcher` or not (`TestActorRef.scala:151`, `RoutedActorCell.scala:82-89`).
   pub(crate) fn unwatch_directly(&self, watcher: &ActorRef, watchee: &ActorRef) {
-    self.remove_watch(Self::watching_of(watcher).as_deref(), watcher, watchee);
+    self.remove_watch(Self::activity_of(watcher).as_deref().map(CellActivity::watching), watcher, watchee);
   }
 
-  fn watching_of(actor: &ActorRef) -> Option<Arc<Watching>> {
-    actor.actor_node().and_then(|node| node.watching())
+  fn activity_of(actor: &ActorRef) -> Option<Arc<CellActivity>> {
+    actor.actor_node().and_then(|node| node.activity())
   }
 
   /// Counts the notice for `key` that `mailbox` took, if `watching` still has it. The end
@@ -3204,9 +3211,11 @@ impl SharedTables {
   ) {
     let self_ref = cell.self_ref();
     let key = actor.watch_key();
-    if self.is_terminating(&self_ref) {
+    // The end of a child that is not watched asks nothing more (`DeathWatch.scala:104`).
+    let is_watched = cell.watching().contains(&key);
+    if is_watched && self.is_terminating(&self_ref) {
       drop(cell.watching().remove(&key));
-    } else if cell.watching().begin_termination(key).is_some() {
+    } else if is_watched && cell.watching().begin_termination(key).is_some() {
       let notice = Terminated::new(actor.clone(), existence_confirmed, address_terminated);
       let envelope = Envelope::without_recipient(Message::new(notice), actor.clone());
       let mut queued = false;
@@ -4050,7 +4059,7 @@ impl SharedTables {
     // Pekko's StashSupport.enqueueFirst calls terminatedQueuedFor even after an overflow.
     for (key, count) in queued_terminations {
       if count != 0 || mailbox.has_bounded_deque() {
-        watching.retain_uncounted(key);
+        watching.retain_uncounted(&*self.locks, key);
       }
       if count != 0 {
         self.count_queued_notice(watching, &mailbox, &key);
@@ -5330,7 +5339,8 @@ impl SharedTables {
 
   fn is_live_own(&self, target: &ActorRef) -> bool {
     if let Some(node) = target.actor_node() {
-      return (node.is_active() && !target.mailbox_is_closed()) || node.activity().runs_frame();
+      return (node.is_active() && !target.mailbox_is_closed())
+        || node.activity().is_some_and(|activity| activity.runs_frame());
     }
     if let Some(fn_state) = target.function_ref_state() {
       return fn_state.is_live();

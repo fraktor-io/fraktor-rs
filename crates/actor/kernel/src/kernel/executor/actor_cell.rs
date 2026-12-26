@@ -71,8 +71,8 @@ pub(crate) struct CellLocalState {
 }
 
 impl CellLocalState {
-  pub(crate) fn new(capacities: (CapacityLimit, CapacityLimit), watching: Arc<Watching>) -> Self {
-    let death_watch = DeathWatch::new(watching);
+  pub(crate) fn new(capacities: (CapacityLimit, CapacityLimit), activity: Arc<CellActivity>) -> Self {
+    let death_watch = DeathWatch::new(activity);
     Self { death_watch, stash: Vec::new(), capacities, deferred_replies: Vec::new(), timers: None }
   }
 
@@ -151,21 +151,21 @@ impl TerminatedNotice {
 pub(crate) struct DeathWatch {
   /// Pekko's `watching` and `terminatedQueued`, which a test may change while a
   /// run has the cell.
-  watching: Arc<Watching>,
+  activity: Arc<CellActivity>,
   /// Pekko's `watchedBy`: the watchers of this cell.
   watched_by: BTreeMap<WatchKey, ActorRef>,
 }
 
 impl DeathWatch {
   /// Returns the state of an actor that nobody watches, and that watches what is in
-  /// `watching`.
-  pub(crate) fn new(watching: Arc<Watching>) -> Self {
-    Self { watching, watched_by: BTreeMap::new() }
+  /// `activity`.
+  pub(crate) fn new(activity: Arc<CellActivity>) -> Self {
+    Self { activity, watched_by: BTreeMap::new() }
   }
 
   /// Returns the actors that this actor watches.
   pub(crate) fn watching(&self) -> &Watching {
-    &self.watching
+    self.activity.watching()
   }
 
   /// Records `watcher` as watching this cell and returns the previous handle.
@@ -237,7 +237,6 @@ impl ActorCell {
     props: Props,
     setup: CellSetup,
     activity: Arc<CellActivity>,
-    watching: Arc<Watching>,
   ) -> Self {
     let creation_failure = setup
       .wrong_queue
@@ -254,7 +253,7 @@ impl ActorCell {
       failed_fatally: false,
       failed_message: None,
       creation_failure,
-      local: CellLocalState::new(setup.capacities, watching),
+      local: CellLocalState::new(setup.capacities, Arc::clone(&activity)),
       deliveries: 0,
       system_stash: VecDeque::new(),
       perpetrator: None,
@@ -353,8 +352,7 @@ impl ActorCell {
   /// can lend it to `ActorContext`. The cell and the hook watch the same actors
   /// meanwhile.
   pub(crate) fn take_local_state(&mut self) -> CellLocalState {
-    let watching = Arc::clone(&self.local.death_watch.watching);
-    let empty = CellLocalState::new(self.local.capacities, watching);
+    let empty = CellLocalState::new(self.local.capacities, Arc::clone(&self.activity));
     mem::replace(&mut self.local, empty)
   }
 

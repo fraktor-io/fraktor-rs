@@ -16,12 +16,15 @@
 
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use super::Watching;
 use crate::kernel::execution_host;
 
 /// What one actor's cell and its executor entry share without the executor's
 /// lock: whether the actor ever set a receive timeout, how many frames of
-/// a message delivery or a lifecycle hook it runs, and which execution context
-/// currently runs a frame on this cell.
+/// a message delivery or a lifecycle hook it runs, which execution context
+/// currently runs a frame on this cell, and which actors it watches.
+///
+/// It goes with the cell: the node of the actor only finds it while the cell exists.
 ///
 /// Pekko keeps `receiveTimeoutData` in the `ActorCell` itself, so
 /// `ActorCell.invoke` reaches no shared table for an actor that never set a
@@ -38,6 +41,7 @@ pub(crate) struct CellActivity {
   receive_timeout_set: AtomicBool,
   frames: AtomicUsize,
   runner_context: AtomicUsize,
+  watching: Watching,
 }
 
 impl CellActivity {
@@ -46,7 +50,13 @@ impl CellActivity {
       receive_timeout_set: AtomicBool::new(false),
       frames: AtomicUsize::new(0),
       runner_context: AtomicUsize::new(0),
+      watching: Watching::new(),
     }
+  }
+
+  /// Returns the actors that the actor watches.
+  pub(crate) const fn watching(&self) -> &Watching {
+    &self.watching
   }
 
   /// Records that the actor set a receive timeout. It stays recorded for the

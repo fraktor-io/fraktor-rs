@@ -30,7 +30,7 @@ use fraktor_actor_port::PanicPayload;
 use portable_atomic::Ordering;
 
 use super::{
-  cell::{CellActivity, Watching},
+  cell::CellActivity,
   children::{ActorNode, ChildRecord, ChildrenState, ReserveError, ReservedName},
   dispatcher_mailbox::{BuiltMailbox, MailboxPlan},
   executor_value::{SharedTables, TERMINATED_MESSAGE},
@@ -536,9 +536,8 @@ impl SharedTables {
     let tags = props.tags().clone();
     let dispatcher_id = props.dispatcher().map(str::to_string);
     let activity = Arc::new(CellActivity::new());
-    let watching = Arc::new(Watching::new(&*self.locks));
-    let found_by_node = Arc::downgrade(&watching);
-    let cell = ActorCell::pending(self_ref.clone(), cell_parent, props, setup, Arc::clone(&activity), watching);
+    let found_by_node = Arc::downgrade(&activity);
+    let cell = ActorCell::pending(self_ref.clone(), cell_parent, props, setup, activity);
     #[cfg(feature = "test-support")]
     let cell = cell.with_strategy(strategy.clone());
     let node = Arc::new(ActorNode::new(
@@ -549,7 +548,6 @@ impl SharedTables {
       dispatcher_id,
       is_dead_letter_listener,
       creator.downgrade(),
-      activity,
       found_by_node,
       deferred_pool,
       child_names_after,

@@ -27,7 +27,7 @@ use super::ChildrenHub;
 use crate::kernel::actor::actor_ref::WeakActorRef;
 use crate::kernel::actor::logging::ActorLogClass;
 use crate::kernel::actor::supervision::ActorKind;
-use crate::kernel::executor::cell::{CellActivity, Watching};
+use crate::kernel::executor::cell::CellActivity;
 use crate::kernel::executor::routing::PoolPlan;
 use crate::kernel::sync::{Arc, LockCell, Weak};
 
@@ -44,9 +44,8 @@ pub(crate) struct ActorNode {
   dispatcher_id: Option<String>,
   is_dead_letter_listener: bool,
   parent: WeakActorRef,
-  activity: Arc<CellActivity>,
-  /// The actors that this actor watches. They go with the cell.
-  watching: Weak<Watching>,
+  /// What the cell shares, the actors that it watches among it. It goes with the cell.
+  activity: Weak<CellActivity>,
   /// `true` from commit in the parent's `ChildrenHub` until the end of
   /// `finish_terminate`, `abort_unstarted_child`, or `stop_all`.
   active: AtomicBool,
@@ -81,8 +80,7 @@ impl ActorNode {
     dispatcher_id: Option<String>,
     is_dead_letter_listener: bool,
     parent: WeakActorRef,
-    activity: Arc<CellActivity>,
-    watching: Weak<Watching>,
+    activity: Weak<CellActivity>,
     deferred_pool: Option<Box<PoolPlan>>,
     child_names_after: usize,
   ) -> Self {
@@ -95,7 +93,6 @@ impl ActorNode {
       is_dead_letter_listener,
       parent,
       activity,
-      watching,
       active: AtomicBool::new(false),
       in_parent: AtomicBool::new(false),
       unparented: AtomicBool::new(false),
@@ -145,15 +142,10 @@ impl ActorNode {
     &self.parent
   }
 
-  /// Returns the lock-free activity flags shared with the actor's cell.
-  pub(in super::super) fn activity(&self) -> &Arc<CellActivity> {
-    &self.activity
-  }
-
-  /// Returns the actors that this actor watches, also while a run has its cell, or
-  /// `None` once the actor has ended.
-  pub(in super::super) fn watching(&self) -> Option<Arc<Watching>> {
-    self.watching.upgrade()
+  /// Returns what the actor's cell shares, also while a run has the cell, or `None`
+  /// once the actor has ended.
+  pub(in super::super) fn activity(&self) -> Option<Arc<CellActivity>> {
+    self.activity.upgrade()
   }
 
   /// Returns this actor's per-parent [`ChildrenHub`].
