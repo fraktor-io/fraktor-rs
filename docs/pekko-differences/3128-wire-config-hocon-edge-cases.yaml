@@ -1,9 +1,9 @@
 category: Temporary difference (to be brought back to upstream)
-topic: Four HOCON edge cases of a `Config` on the wire (substitutions and `+=`, `1e400`, `007` and `1.`, rendering of `1.50`)
-pekko_source: '`MiscMessageSerializer.scala:177-179, 553-556`, `WireConfig.scala:76-82`; Lightbend `config` v1.4.9 (#974): `HOCON.md:120-121, 270-276, 719-736`, `ConfigTest.scala:1316-1317, 1342-1345`, `TestUtils.scala:513-516`'
+topic: Five HOCON edge cases of a `Config` on the wire (substitutions and `+=`, `1e400`, `007` and `1.`, rendering of `1.50`, URL syntax of `include url()`)
+pekko_source: '`MiscMessageSerializer.scala:177-179, 553-556`, `WireConfig.scala:76-82`; Lightbend `config` v1.4.9 (#974): `HOCON.md:120-121, 270-276, 719-736, 926-928, 1114-1115`, `ConfParserTest.scala:758-765`, `ConfigTest.scala:1316-1317, 1342-1345`, `TestUtils.scala:513-516`'
 current_behavior: >-
   Pekko v2.0.0 reads the manifest `CF` with Lightbend `config` v1.4.9 and does not resolve it. fraktor reads it with
-  `fraktor-config-kernel` and differs in four cases.
+  `fraktor-config-kernel` and differs in four cases, and in a fifth it may differ.
   (1) Pekko returns an unresolved `Config` for `a = ${b}` and throws `NotResolved` only when a value is read, and it accepts `a += 1`.
   In fraktor, `DeploymentValue` has no unresolved value and `fraktor-config-kernel` does not parse `+=`, so both fail with
   `NotSerializable` when the message is read. A substitution fails also when the same document defines `b`, and so does `${?b}`.
@@ -11,9 +11,14 @@ current_behavior: >-
   (3) `config` v1.4.9 reads `007` and `1.` as numbers. fraktor reads them as strings.
   (4) `ConfigRenderOptions.concise` writes `1.50` as `1.5`. fraktor writes `1.50`.
   The texts and tests of `config` v1.4.9 do not state the results of (2), (3), and (4). They were observed by running the published jar (#3101).
+  (5) `config` v1.4.9 leaves the text of `include url()` to `java.net.URL`. `HOCON.md`, RFC 3986, and the Javadoc of
+  `java.net.URL` and `JarURLConnection` do not settle every text, and the Javadoc calls the validation implementation dependent.
+  For the rest (protocols beyond the documented ones, signed ports, nested archives, a `url:` prefix, blanks around the URL)
+  fraktor has its own grammar, stated in `tools/lean/product/ConfigInclude/Spec.lean`. A text that it refuses and Pekko accepts
+  fails with `NotSerializable`.
 issue: '#3128'
 resolution_plan: >-
-  #3128 brings all four cases to the behavior of Pekko, test-first: a wire `Config` keeps a substitution unresolved until a value is read,
+  #3128 brings the first four cases to the behavior of Pekko, test-first: a wire `Config` keeps a substitution unresolved until a value is read,
   `fraktor-config-kernel` parses `+=` and reads `1e400`, `007`, and `1.` as `config` v1.4.9 does, and `Config::encode` writes numbers as
-  `ConfigRenderOptions.concise` does. The pull request that closes #3128 deletes this file.
+  `ConfigRenderOptions.concise` does. For (5) it settles each rule marked "fraktor grammar" in `ConfigInclude/Spec.lean`. The pull request that closes #3128 deletes this file.
 status: open
