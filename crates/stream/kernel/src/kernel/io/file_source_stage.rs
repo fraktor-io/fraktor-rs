@@ -43,11 +43,11 @@ const DEFAULT_READ_AHEAD: usize = 16;
 /// [`FileChannelOpenerPort`].
 #[derive(Clone)]
 pub struct FileSourceStage {
-  opener:         Arc<dyn FileChannelOpenerPort>,
-  path:           String,
-  chunk_size:     usize,
+  opener: Arc<dyn FileChannelOpenerPort>,
+  path: String,
+  chunk_size: usize,
   start_position: u64,
-  attributes:     Attributes,
+  attributes: Attributes,
 }
 
 impl FileSourceStage {
@@ -91,13 +91,13 @@ impl FileSourceStage {
 }
 
 struct FileSourceState {
-  chunk_size:      usize,
-  max_read_ahead:  usize,
-  channel:         Option<Box<dyn FileChannelPort>>,
-  position:        u64,
+  chunk_size: usize,
+  max_read_ahead: usize,
+  channel: Option<Box<dyn FileChannelPort>>,
+  position: u64,
   eof_encountered: bool,
-  emitting:        VecDeque<ByteString>,
-  io_result:       IoResultFuture,
+  emitting: VecDeque<ByteString>,
+  io_result: IoResultFuture,
 }
 
 impl FileSourceState {

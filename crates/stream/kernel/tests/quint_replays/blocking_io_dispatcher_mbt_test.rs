@@ -134,27 +134,27 @@ enum ExecutionPool {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Observation {
-  alias_target:          AliasTarget,
-  operator:              Operator,
-  configured:            ConfiguredDispatcher,
-  pool:                  ExecutionPool,
-  is_async:              bool,
-  blocked_read:          bool,
+  alias_target: AliasTarget,
+  operator: Operator,
+  configured: ConfiguredDispatcher,
+  pool: ExecutionPool,
+  is_async: bool,
+  blocked_read: bool,
   emitted_while_blocked: bool,
-  runs:                  usize,
+  runs: usize,
 }
 
 impl Default for Observation {
   fn default() -> Self {
     Self {
-      alias_target:          AliasTarget::BuiltinBlockingIo,
-      operator:              Operator::None,
-      configured:            ConfiguredDispatcher::Unset,
-      pool:                  ExecutionPool::NotRun,
-      is_async:              false,
-      blocked_read:          false,
+      alias_target: AliasTarget::BuiltinBlockingIo,
+      operator: Operator::None,
+      configured: ConfiguredDispatcher::Unset,
+      pool: ExecutionPool::NotRun,
+      is_async: false,
+      blocked_read: false,
       emitted_while_blocked: false,
-      runs:                  0,
+      runs: 0,
     }
   }
 }
@@ -197,7 +197,7 @@ impl<T: Send + 'static> Subscriber<T> for CollectingSubscriber<T> {
 }
 
 struct RecordingChannel {
-  bytes:   Vec<u8>,
+  bytes: Vec<u8>,
   threads: Arc<Mutex<Vec<String>>>,
 }
 
@@ -228,7 +228,7 @@ impl FileChannelPort for RecordingChannel {
 }
 
 struct RecordingOpener {
-  bytes:   Vec<u8>,
+  bytes: Vec<u8>,
   threads: Arc<Mutex<Vec<String>>>,
 }
 
@@ -251,7 +251,7 @@ impl FileChannelOpenerPort for RecordingOpener {
 
 struct RecordingByteSource {
   emitted: bool,
-  latch:   Option<Arc<(Mutex<bool>, Condvar)>>,
+  latch: Option<Arc<(Mutex<bool>, Condvar)>>,
   threads: Arc<Mutex<Vec<String>>>,
 }
 
@@ -418,7 +418,7 @@ impl BlockingIoDriver {
           move || {
             Ok(Box::new(RecordingByteSource {
               emitted: false,
-              latch:   latch_for_source.clone(),
+              latch: latch_for_source.clone(),
               threads: threads_for_source.clone(),
             }) as Box<dyn BlockingByteSourcePort>)
           },

@@ -59,8 +59,8 @@ type CloseFn<R> = Arc<dyn Fn(R) -> StageFuture<()> + Send + Sync>;
 /// completes.
 pub struct UnfoldResourceSourceAsync<R, T> {
   create: CreateFn<R>,
-  read:   ReadFn<R, T>,
-  close:  CloseFn<R>,
+  read: ReadFn<R, T>,
+  close: CloseFn<R>,
 }
 
 impl<R, T> UnfoldResourceSourceAsync<R, T> {
@@ -80,7 +80,8 @@ impl<R, T> UnfoldResourceSourceAsync<R, T> {
   pub fn into_source(self) -> Source<T>
   where
     R: Send + 'static,
-    T: Send + 'static, {
+    T: Send + 'static,
+  {
     Source::from_graph(GraphFragment::from_stage(self))
   }
 }
@@ -96,17 +97,17 @@ enum Step<R, T> {
 
 struct Slots<R, T> {
   resource: Option<R>,
-  step:     Option<StageFuture<Step<R, T>>>,
-  wake:     Option<(Waker, WakeGate)>,
+  step: Option<StageFuture<Step<R, T>>>,
+  wake: Option<(Waker, WakeGate)>,
 }
 
 struct ResourceCore<R, T> {
-  create:   CreateFn<R>,
-  read:     ReadFn<R, T>,
-  close:    CloseFn<R>,
-  decider:  SupervisionDecider,
+  create: CreateFn<R>,
+  read: ReadFn<R, T>,
+  close: CloseFn<R>,
+  decider: SupervisionDecider,
   executor: Option<Arc<dyn TaskExecutor>>,
-  slots:    LockCell<Slots<R, T>>,
+  slots: LockCell<Slots<R, T>>,
 }
 
 impl<R: Send + 'static, T: Send + 'static> ResourceCore<R, T> {
@@ -200,7 +201,7 @@ impl<R: Send + 'static, T: Send + 'static> ResourceCore<R, T> {
   fn stop(&self) {
     struct CloseOnDrop<R: Send + 'static> {
       resource: Option<R>,
-      close:    CloseFn<R>,
+      close: CloseFn<R>,
     }
     impl<R: Send + 'static> Drop for CloseOnDrop<R> {
       fn drop(&mut self) {

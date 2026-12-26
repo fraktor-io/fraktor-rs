@@ -226,7 +226,7 @@ fn complete_with_failure_when_file_cannot_be_open() {
 }
 
 struct ThreadRecordingWriteChannel {
-  written:      Arc<Mutex<Vec<u8>>>,
+  written: Arc<Mutex<Vec<u8>>>,
   thread_names: Arc<Mutex<Vec<String>>>,
 }
 
@@ -252,7 +252,7 @@ impl FileChannelPort for ThreadRecordingWriteChannel {
 }
 
 struct ThreadRecordingWriteOpener {
-  written:      Arc<Mutex<Vec<u8>>>,
+  written: Arc<Mutex<Vec<u8>>>,
   thread_names: Arc<Mutex<Vec<String>>>,
 }
 
@@ -269,10 +269,7 @@ impl FileChannelOpenerPort for ThreadRecordingWriteOpener {
   ) -> Result<Box<dyn FileChannelPort>, PortIoError> {
     let name = thread::current().name().unwrap_or("<unnamed>").to_owned();
     self.thread_names.lock().expect("thread_names").push(name);
-    Ok(Box::new(ThreadRecordingWriteChannel {
-      written:      self.written.clone(),
-      thread_names: self.thread_names.clone(),
-    }))
+    Ok(Box::new(ThreadRecordingWriteChannel { written: self.written.clone(), thread_names: self.thread_names.clone() }))
   }
 }
 

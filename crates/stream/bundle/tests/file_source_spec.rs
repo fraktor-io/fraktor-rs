@@ -260,7 +260,7 @@ fn not_signal_on_complete_more_than_once() {
 }
 
 struct ThreadRecordingChannel {
-  bytes:        Vec<u8>,
+  bytes: Vec<u8>,
   thread_names: Arc<Mutex<Vec<String>>>,
 }
 
@@ -291,7 +291,7 @@ impl FileChannelPort for ThreadRecordingChannel {
 }
 
 struct ThreadRecordingOpener {
-  bytes:        Vec<u8>,
+  bytes: Vec<u8>,
   thread_names: Arc<Mutex<Vec<String>>>,
 }
 

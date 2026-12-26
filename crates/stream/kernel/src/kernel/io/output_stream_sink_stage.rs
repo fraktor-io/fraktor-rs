@@ -38,7 +38,7 @@ type SinkFactory = Arc<dyn Fn() -> Result<Box<dyn BlockingByteSinkPort>, StreamE
 /// Writes every element to a blocking byte sink, flushing after each when `auto_flush` is set.
 #[derive(Clone)]
 pub struct OutputStreamSinkStage {
-  factory:    SinkFactory,
+  factory: SinkFactory,
   auto_flush: bool,
   attributes: Attributes,
 }
@@ -79,10 +79,10 @@ impl OutputStreamSinkStage {
 }
 
 struct OutputStreamSinkState {
-  stream:        Option<Box<dyn BlockingByteSinkPort>>,
-  auto_flush:    bool,
+  stream: Option<Box<dyn BlockingByteSinkPort>>,
+  auto_flush: bool,
   bytes_written: u64,
-  io_result:     IoResultFuture,
+  io_result: IoResultFuture,
 }
 
 impl OutputStreamSinkState {
@@ -156,10 +156,10 @@ impl SinkStage for OutputStreamSinkStage {
     let io_result = IoResultFuture::new();
     let state = SharedCore::new(
       OutputStreamSinkState {
-        stream:        None,
-        auto_flush:    self.auto_flush,
+        stream: None,
+        auto_flush: self.auto_flush,
         bytes_written: 0,
-        io_result:     io_result.clone(),
+        io_result: io_result.clone(),
       },
       "OutputStreamSink",
     );
