@@ -1,0 +1,15 @@
+{
+  "depends_on": [
+    "RestartHistory"
+  ],
+  "rust_paths": [
+    "crates/actor/kernel-domain/src/actor/clock_verdict.rs"
+  ],
+  "src_dir": "product",
+  "lean_paths": [
+    "tools/lean/product/ClockVerdict.lean",
+    "tools/lean/product/ClockVerdict/*"
+  ],
+  "axioms_file": "product/ClockVerdict/Axioms.lean",
+  "extract": null
+}

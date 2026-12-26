@@ -1,0 +1,6 @@
+import ClockVerdict.Proofs
+
+#print axioms ClockVerdict.Proofs.accept_iff_a_source_is_there
+#print axioms ClockVerdict.Proofs.refuse_iff_no_source_is_there
+#print axioms ClockVerdict.Proofs.refutes_mutant_always_accepts
+#print axioms ClockVerdict.Proofs.refutes_mutant_asks_the_boundary_alone

@@ -261,6 +261,7 @@ pub const fn fraktor_actor_kernel_domain::actor::CatchUpTickBudget::new(max_tick
 pub const fn fraktor_actor_kernel_domain::actor::CatchUpTickBudget::turn(&self, behind: u64) -> CatchUpTurn	scheduler-catch-up-budget
 pub const fn fraktor_actor_kernel_domain::actor::CatchUpTurn::more_remains(&self) -> bool	stored-value
 pub const fn fraktor_actor_kernel_domain::actor::CatchUpTurn::ticks(&self) -> u64	stored-value
+pub const fn fraktor_actor_kernel_domain::actor::ClockVerdict::decide(has_boundary_clock: bool, has_clock_setup: bool, has_scheduler_setup: bool) -> Self	system-clock-requirement
 pub const fn fraktor_actor_kernel_domain::actor::DeploySetting::given(&self) -> Option<&T>	data-value
 pub const fn fraktor_actor_kernel_domain::actor::DeploySetting::given_or<'a>(&'a self, default: &'a T) -> &'a T	data-value
 pub const fn fraktor_actor_kernel_domain::actor::SelectionAnchor::for_address_match(is_local_address: bool) -> Self	selection-anchor
@@ -2266,6 +2267,7 @@ pub enum fraktor_actor_kernel::kernel::routing::router_config::PoolKind	data-val
 pub enum fraktor_actor_kernel::kernel::serialization::SerializationErrorKind	serialization-errors-and-null
 pub enum fraktor_actor_kernel::kernel::text::version::VersionParseError	gap-collections
 pub enum fraktor_actor_kernel::kernel::timing::pretty_duration::PrettyDurationInput	gap-actor-time
+pub enum fraktor_actor_kernel_domain::actor::ClockVerdict	system-clock-requirement
 pub enum fraktor_actor_kernel_domain::actor::DeploySetting<T>	deploy-setting
 pub enum fraktor_actor_kernel_domain::actor::SelectionAnchor	selection-anchor
 pub enum fraktor_actor_kernel_domain::actor::SettingShadowing	deploy-setting-shadowing
@@ -8194,6 +8196,8 @@ pub fraktor_actor_kernel::kernel::timing::pretty_duration::PrettyDurationInput::
 pub fraktor_actor_kernel::kernel::timing::pretty_duration::PrettyDurationInput::Infinite	gap-actor-time
 pub fraktor_actor_kernel::kernel::timing::pretty_duration::PrettyDurationInput::MinusInfinite	gap-actor-time
 pub fraktor_actor_kernel::kernel::timing::pretty_duration::PrettyDurationInput::Undefined	gap-actor-time
+pub fraktor_actor_kernel_domain::actor::ClockVerdict::Accept	system-clock-requirement
+pub fraktor_actor_kernel_domain::actor::ClockVerdict::Refuse	system-clock-requirement
 pub fraktor_actor_kernel_domain::actor::DeploySetting::Given(T)	data-value
 pub fraktor_actor_kernel_domain::actor::DeploySetting::NotGiven	data-value
 pub fraktor_actor_kernel_domain::actor::SelectionAnchor::DeadLetters	selection-anchor
