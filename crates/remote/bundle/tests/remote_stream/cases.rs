@@ -18,7 +18,7 @@
 //! that never open.
 
 use std::{
-  io::{copy, sink},
+  io::{copy, sink, ErrorKind},
   sync::{Arc, Mutex},
   thread,
 };
@@ -38,7 +38,7 @@ use rustls::{
 };
 
 use super::{
-  super::remote_tls::{Certificates, Engines, Identity},
+  super::remote_tls::{patience, Certificates, Engines, Identity},
   eventually,
   node::{settings, HOST},
   Adaptor, Node, Peer, Seen,
@@ -206,11 +206,15 @@ fn reset_a_connection_in_the_middle_of_a_write() {
     let node = Node::start(adaptor);
     let flows = node.flows(&settings(false, |_| {}), None);
     let (incoming, mut stream) = node.accept_incoming();
+    stream.set_read_timeout(Some(patience())).expect("timeout");
     let connection = node.run(flows.inbound(incoming, HOST, node.address().port()));
     assert!(connection.input.offer(&payload(64 << 20)));
     connection.input.fail("no more");
     assert!(connection.failure().contains("no more"), "{}", connection.failure());
-    assert!(copy(&mut stream, &mut sink()).is_err(), "{adaptor:?}: the peer sees an ordinary end");
+    let error = copy(&mut stream, &mut sink()).expect_err("the peer sees an ordinary end");
+    let is_timeout = matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut);
+    // The macOS loopback can lose the reset of a plain socket too, when the buffer of the peer is full.
+    assert!(!is_timeout || cfg!(target_os = "macos"), "{adaptor:?}: the peer sees no reset: {error}");
   }
 }
 

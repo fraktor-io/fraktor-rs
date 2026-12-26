@@ -49,7 +49,7 @@ use rustls::Connection;
 use tokio::runtime::{Handle, Runtime};
 
 use super::{
-  super::remote_tls::{patience, Engines},
+  super::remote_tls::{dilated, patience, Engines},
   Input, Output, Peer,
 };
 
@@ -92,7 +92,7 @@ pub(crate) fn eventually(what: &str, holds: impl Fn() -> bool) {
   let started = Instant::now();
   while !holds() {
     assert!(started.elapsed() < patience(), "{what}");
-    thread::sleep(Duration::from_millis(1));
+    thread::sleep(dilated(Duration::from_millis(1)));
   }
 }
 
