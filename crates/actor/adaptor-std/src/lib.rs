@@ -18,10 +18,10 @@
 //!
 //! Each type here implements a port of `fraktor-actor-port`: waiting and
 //! waking, clocks, locks, catching a panic, carrying values, the host the
-//! process runs on, the timer of real-time deadlines, and the threads that run
-//! the mailboxes of a dispatcher. This crate depends on the port alone and knows nothing of
-//! the kernel; the crate that assembles the actor system (`fraktor-actor`)
-//! wires them in (#931 S6b, #946).
+//! process runs on, and the threads that run the mailboxes of a dispatcher.
+//! This crate depends on the port alone and knows nothing of the kernel; the
+//! crate that assembles the actor system (`fraktor-actor`) wires them in
+//! (#931 S6b, #946).
 
 #![cfg_attr(not(test), deny(clippy::redundant_clone, clippy::unwrap_used))]
 
@@ -30,9 +30,6 @@ extern crate alloc;
 pub mod affinity_pool;
 mod channel_boundary;
 pub mod condvar;
-mod deadline;
-mod deadline_queue;
-mod delivery_pool_decision;
 pub mod dns;
 pub mod id;
 mod process_user;

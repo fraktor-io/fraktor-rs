@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Unit tests for the standard host's contexts, time zone offsets, wait clock, wait signals and deadline timer.
+//! Unit tests for the standard host's contexts, time zone offsets, wait clock and wait signals.
 
 use crate::tests::dilated;
 use core::time::Duration;
@@ -23,13 +23,7 @@ use fraktor_actor_port::ExecutionHost;
 
 use super::StdExecutionHost;
 
-use std::{
-  array::from_fn,
-  env,
-  process::Command,
-  sync::mpsc::{self, RecvTimeoutError},
-  thread,
-};
+use std::{env, process::Command, thread};
 
 // A thread gets its context at the first question (#2379) and keeps it, and no
 // other thread has the same one.
@@ -74,68 +68,6 @@ fn each_wait_gets_a_signal_of_its_own() {
 
   assert!(!second.wait(dilated(Duration::from_millis(1))), "a raise of one wait's signal does not wake another");
   assert!(first.wait(dilated(Duration::from_millis(1))));
-}
-
-#[test]
-fn std_host_provides_its_own_deadline_timer() {
-  let host: &dyn ExecutionHost = &StdExecutionHost;
-  let timer = host.deadline_timer().expect("std deadline timer");
-  assert!(core::ptr::addr_eq(timer, host));
-}
-
-fn deadline_counts(cancelled: u8) -> [[usize; 2]; 3] {
-  let host: &'static dyn ExecutionHost = &StdExecutionHost;
-  let timer = host.deadline_timer().expect("std host timer");
-  let (send, receive) = mpsc::channel();
-  // The decision thread cannot claim a child until the parent returns.
-  // This makes cancellation deterministic even at a zero delay.
-  let parent = timer.schedule_after(
-    Duration::ZERO,
-    Box::new(move || {
-      for index in 0_usize..3 {
-        let event = send.clone();
-        let stop = timer.schedule_after(
-          Duration::ZERO,
-          Box::new(move || {
-            event.send(Some((index, 0_usize))).unwrap();
-            Some(Box::new(move || event.send(Some((index, 1))).unwrap()))
-          }),
-        );
-        if cancelled & (1 << index) != 0 {
-          stop();
-        }
-      }
-      send.send(None).unwrap();
-      None
-    }),
-  );
-  let mut counts = [[0_usize; 2]; 3];
-  let mut submitted = false;
-  // Each cancelled decision drops its sender when discarded. Every other
-  // sender lives through delivery, so disconnection ends the observation.
-  loop {
-    match receive.recv_timeout(dilated(Duration::from_secs(5))) {
-      | Ok(Some((index, phase))) => counts[index][phase] += 1,
-      | Ok(None) => submitted = true,
-      | Err(RecvTimeoutError::Disconnected) => break,
-      | Err(RecvTimeoutError::Timeout) => panic!("deadline jobs did not finish for mask {cancelled}"),
-    }
-  }
-  assert!(submitted);
-  parent();
-  counts
-}
-
-#[test]
-fn optional_deadline_timer_runs_only_uncancelled_decisions_and_deliveries() {
-  for cancelled in 0_u8..8 {
-    let expected = from_fn(|index| [usize::from(cancelled & (1 << index) == 0); 2]);
-    assert_eq!(deadline_counts(cancelled), expected, "mask {cancelled}");
-    // A missing or extra cancellation of the first job must be observable.
-    let inverted = deadline_counts(cancelled ^ 1);
-    assert_ne!(inverted[0], expected[0], "mutated mask {cancelled}");
-    assert_eq!(inverted[1..], expected[1..]);
-  }
 }
 
 #[test]

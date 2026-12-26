@@ -26769,57 +26769,6 @@
       "qnt_closure_hash": "73d6ad53288f1e81ad881dfb6b1070afaaff72ccfb05762c7d00568def7353f9",
       "itf_json_hash": "0fe4e11b3c75ec50f6f1b2687fc5c9f5bdeafa92f66bbbf8d04a70c155ef8cbd"
     },
-    "std_deadline_queue_contract/init": {
-      "spec": "crates/actor/adaptor-std/specs/interface/std_deadline_queue_contract.qnt",
-      "trace": "itf-cache/traces/std_deadline_queue_contract/init.itf.json",
-      "kind": "run",
-      "init": "init",
-      "seed": "0x2879",
-      "max_samples": 5,
-      "max_steps": 15,
-      "mbt": true,
-      "qnt_closure_hash": "54c326d89029442842e07ab2cdbf4eb1316032ae624416dfeb8ffcebf7db606f",
-      "itf_json_hash": "d93b049eeba201cb5c686e6c1deb1582546cd928c64c2fa9dd0297e7fac85c31"
-    },
-    "std_deadline_queue_contract/stepAlwaysWakes": {
-      "spec": "crates/actor/adaptor-std/specs/interface/std_deadline_queue_contract.qnt",
-      "trace": "itf-cache/traces/std_deadline_queue_contract/stepAlwaysWakes.itf.json",
-      "kind": "run",
-      "init": "init",
-      "step": "stepAlwaysWakes",
-      "seed": "0x2408",
-      "max_samples": 22,
-      "max_steps": 15,
-      "mbt": true,
-      "qnt_closure_hash": "54c326d89029442842e07ab2cdbf4eb1316032ae624416dfeb8ffcebf7db606f",
-      "itf_json_hash": "c95da665ecc7ea3b446392ea6ac71f9be545bedfdd4413351db7451175732245"
-    },
-    "std_deadline_queue_contract/stepCancelLeavesEntry": {
-      "spec": "crates/actor/adaptor-std/specs/interface/std_deadline_queue_contract.qnt",
-      "trace": "itf-cache/traces/std_deadline_queue_contract/stepCancelLeavesEntry.itf.json",
-      "kind": "run",
-      "init": "init",
-      "step": "stepCancelLeavesEntry",
-      "seed": "0x2408",
-      "max_samples": 21,
-      "max_steps": 15,
-      "mbt": true,
-      "qnt_closure_hash": "54c326d89029442842e07ab2cdbf4eb1316032ae624416dfeb8ffcebf7db606f",
-      "itf_json_hash": "1454c1f026c288bf04b48a437f4de4dc34c30c53f64f8c78ed8161a5786b29ac"
-    },
-    "std_deadline_queue_contract/stepWithoutWake": {
-      "spec": "crates/actor/adaptor-std/specs/interface/std_deadline_queue_contract.qnt",
-      "trace": "itf-cache/traces/std_deadline_queue_contract/stepWithoutWake.itf.json",
-      "kind": "run",
-      "init": "init",
-      "step": "stepWithoutWake",
-      "seed": "0x2408",
-      "max_samples": 22,
-      "max_steps": 15,
-      "mbt": true,
-      "qnt_closure_hash": "54c326d89029442842e07ab2cdbf4eb1316032ae624416dfeb8ffcebf7db606f",
-      "itf_json_hash": "30e0a126aa17663a824c7ee369d756f74c49649dbaebb389eebc16907891b7e7"
-    },
     "std_fork_join_blocking_contract/start": {
       "spec": "crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt",
       "trace": "itf-cache/traces/std_fork_join_blocking_contract/start.itf.json",

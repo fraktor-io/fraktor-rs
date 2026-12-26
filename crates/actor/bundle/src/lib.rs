@@ -86,19 +86,20 @@ mod no_std_host {
 // The final binary links exactly one execution host
 // (`fraktor_actor_port::ExecutionHost`), and this crate alone defines it, with
 // the host of the build its features select (design §2.8, #999). A build on
-// the standard library links the adaptor's host, and its deadline timer from
-// the same value, on which an ask reserves its deadline (#931 S10, A2). `links`
-// in Cargo.toml makes Cargo refuse a second crate that would define them too.
+// the standard library links the adaptor's host. An ask reserves its deadline on
+// the scheduler of the asked system (#2475), so no host has to bring a deadline
+// timer. `links` in Cargo.toml makes Cargo refuse a second crate that would
+// define the host too.
 #[cfg(feature = "std")]
 extern crate fraktor_actor_adaptor_std as _;
 
 #[cfg(feature = "std")]
-define_execution_host!(fraktor_actor_adaptor_std::StdExecutionHost, deadlines);
+define_execution_host!(fraktor_actor_adaptor_std::StdExecutionHost);
 
 // A single-threaded Wasm build without `std` links the Wasm adaptor's host
 // (#1712). When both `std` and `wasm` are active (for example under
-// `--all-features`), `std` keeps the host with its deadline timer so
-// `blocking-api` stays satisfied.
+// `--all-features`), `std` keeps its host, whose wait signals `blocking-api`
+// needs.
 #[cfg(all(feature = "wasm", not(feature = "std"), not(feature = "embassy")))]
 extern crate fraktor_actor_adaptor_wasm as _;
 
@@ -107,9 +108,8 @@ define_execution_host!(fraktor_actor_adaptor_wasm::WasmExecutionHost);
 
 // An Embassy `no_std` build links the Embassy adaptor's execution host (#2063).
 // When `std` is also active (for example under `--all-features` or dev-dependency
-// unification), `std` keeps `StdExecutionHost` with its deadline timer so
-// `blocking-api` stays satisfied; otherwise `embassy` omits `blocking-api`, so
-// timed asks (`AskTimer::LINKED` / `deadline_timer()`) are not compiled in.
+// unification), `std` keeps `StdExecutionHost`, whose wait signals
+// `blocking-api` needs.
 #[cfg(all(feature = "embassy", not(feature = "std"), not(feature = "wasm")))]
 extern crate fraktor_actor_adaptor_embassy as _;
 
