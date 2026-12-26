@@ -178,7 +178,7 @@ fn main() {
 ### アクターカーネル分割後の移行手順
 
 - ログや `Message::payload_type_name()` で型名を照合している場合は、カーネルと ask 関連の型名の接頭辞を `fraktor_actor_kernel::kernel::` に変更してください。カーネルの型は `fraktor_actor_kernel` からインポートします。たとえば `AskFuture` は `use fraktor_actor_kernel::kernel::pattern::AskFuture;` と書きます。
-- `fraktor-actor` は実行ホストを自動で登録します。[独自の実行ホストを使う](website/docs/common/architecture.ja.md)場合、`fraktor-actor-kernel/blocking-api` が有効なら、`DeadlineTimer` を実装し、`define_execution_host!(Host, deadlines)` で一度だけ登録してください。無効なら従来の `define_execution_host!(Host)` を使えます。
+- `fraktor-actor` は実行ホストを自動で登録します。[独自の実行ホストを使う](website/docs/common/architecture.ja.md)場合は、`define_execution_host!(Host)` で一度だけ登録してください。
 
 ## 検証と CI
 

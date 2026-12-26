@@ -35,7 +35,7 @@
 
 この分離により、標準ライブラリ環境、Tokio アプリケーション、`thumbv7em-none-eabihf` のようなベアメタル組み込みターゲットの間で同一のカーネルコードを共有できます。環境固有の実装はアダプタークレートが担います。
 
-- `fraktor-actor-port` は `ExecutionHost`、`Clock`、`TaskSpawner`、`ThreadSpawner`、`DispatcherExecutor`、`DeadlineTimer` などの環境トレイトを定義します。
+- `fraktor-actor-port` は `ExecutionHost`、`Clock`、`TaskSpawner`、`ThreadSpawner`、`DispatcherExecutor` などの環境トレイトを定義します。
 - `fraktor-actor-adaptor-std` は標準ライブラリ上の実装（`StdExecutionHost`、`SystemClock`、`ChannelBoundary`）を提供します。
 - `fraktor-actor-adaptor-tokio` は Tokio との統合（`TokioClock`, `TokioSpawner`, `TokioChannel`）を提供します。
 - `fraktor-actor-adaptor-wasm` は、ブラウザーや Node のシングルスレッドのイベントループでアクターを動かします。

@@ -4354,7 +4354,6 @@ pub fn fraktor_actor_port::Clock::monotonic(&self) -> Duration	gap-ports
 pub fn fraktor_actor_port::CompletionSignal::notify(&self)	typed-extension-initialization
 pub fn fraktor_actor_port::CompletionSignal::wait(&self)	typed-extension-initialization
 pub fn fraktor_actor_port::DeadLetterTrampoline::run(&self, job: DeadLetterJob)	gap-ports
-pub fn fraktor_actor_port::DeadlineTimer::schedule_after(&self, delay: Duration, decide: DeadlineDecision) -> DeadlineJob	gap-ports
 pub fn fraktor_actor_port::DispatcherExecutor::execute(&self, task: Runnable) -> Result<(), RejectedExecution>	runnable
 pub fn fraktor_actor_port::DispatcherExecutor::is_at_full_throttle(&self) -> bool	std-executor-throttle
 pub fn fraktor_actor_port::DispatcherExecutor::offer(&self, task: Runnable) -> Result<Option<Runnable>, RejectedExecution>	runnable
@@ -4365,7 +4364,6 @@ pub fn fraktor_actor_port::DispatcherExecutorFactory::create_with_settings(&self
 pub fn fraktor_actor_port::ExecutionHost::catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload>	gap-ports
 pub fn fraktor_actor_port::ExecutionHost::context_id(&self) -> Option<usize>	gap-ports
 pub fn fraktor_actor_port::ExecutionHost::current_thread_name(&self) -> Option<String>	gap-ports
-pub fn fraktor_actor_port::ExecutionHost::deadline_timer(&self) -> Option<&dyn DeadlineTimer>	execution-host-deadline-timer
 pub fn fraktor_actor_port::ExecutionHost::new_completion_signal(&self) -> Option<Box<dyn CompletionSignal>>	typed-extension-initialization
 pub fn fraktor_actor_port::ExecutionHost::new_wait_signal(&self) -> Option<Box<dyn WakeSignal>>	gap-ports
 pub fn fraktor_actor_port::ExecutionHost::random_u64(&self) -> u64	gap-ports
@@ -4403,7 +4401,6 @@ pub fn fraktor_actor_port::Transport::post(&self, item: E)	gap-ports
 pub fn fraktor_actor_port::WakeSignal::notify(&self)	gap-ports
 pub fn fraktor_actor_port::WakeSignal::wait(&self, max: Duration) -> bool	gap-ports
 pub fn fraktor_actor_port::WakeSignalFactory::new_signal(&self) -> Box<dyn WakeSignal>	gap-ports
-pub fn fraktor_actor_port::deadline_timer() -> &'static dyn DeadlineTimer	gap-ports
 pub fn fraktor_actor_port::dns::HostDnsConfiguration::name_servers(&self) -> Option<Vec<SocketAddr>>	gap-ports
 pub fn fraktor_actor_port::dns::HostDnsConfiguration::resolv_conf(&self) -> Option<ResolvConf>	gap-ports
 pub fn fraktor_actor_port::dns::parse_nameserver_address(text: &str) -> Result<SocketAddr, NameserverAddressError>	gap-ports
@@ -11716,7 +11713,6 @@ pub trait fraktor_actor_port::AsyncWakeSignal: WakeSignal	gap-ports
 pub trait fraktor_actor_port::Clock: Send + Sync	gap-ports
 pub trait fraktor_actor_port::CompletionSignal: Send + Sync	typed-extension-initialization
 pub trait fraktor_actor_port::DeadLetterTrampoline: Send + Sync	gap-ports
-pub trait fraktor_actor_port::DeadlineTimer: Send + Sync	gap-ports
 pub trait fraktor_actor_port::DispatcherExecutor: Send + Sync	runnable
 pub trait fraktor_actor_port::DispatcherExecutorFactory: Send + Sync	gap-ports
 pub trait fraktor_actor_port::ExecutionHost: Send + Sync	gap-ports
@@ -11843,8 +11839,6 @@ pub type fraktor_actor_kernel::kernel::sync::Arc<T> = sync::Arc<T>	target-portab
 pub type fraktor_actor_kernel::kernel::sync::SharedU64 = CriticalU64	critical-u64
 pub type fraktor_actor_kernel::kernel::sync::SharedU64 = portable_atomic::AtomicU64	critical-u64
 pub type fraktor_actor_port::DeadLetterJob = Box<dyn FnOnce() + Send + 'static>	gap-ports
-pub type fraktor_actor_port::DeadlineDecision = Box<dyn FnOnce() -> Option<DeadlineJob> + Send>	gap-ports
-pub type fraktor_actor_port::DeadlineJob = Box<dyn FnOnce() + Send>	gap-ports
 pub type fraktor_actor_port::PanicPayload = Box<dyn Any + Send>	gap-ports
 pub type fraktor_actor_port::TaskSpawner::Error	gap-ports
 pub type fraktor_actor_port::TaskSpawner::Join<T: Send + 'static>	gap-ports
