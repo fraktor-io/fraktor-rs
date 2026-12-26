@@ -6525,5 +6525,35 @@
       "crates/persistence/domain/src/slice_test.rs#only_divisors_split_the_slices"
     ],
     "scope": "The slice of a persistence id for every hash, and the slices of every accepted number of ranges."
+  },
+  "termination-registration": {
+    "mbt": [
+      "terminated-system-operations",
+      "system-termination"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/terminated_system_operations_contract.qnt#registerOnTerminationAfterTerminationIsRejectedTest",
+      "crates/actor/kernel/specs/interface/system_termination_contract.qnt#registerCallback",
+      "crates/actor/kernel/specs/interface/system_termination_contract.qnt#endsInOrder"
+    ],
+    "scope": "register_on_termination of ActorSystem and WeakActorSystem: a running system accepts the callback and runs the accepted ones in reverse order at its end, and a system that runs its callbacks or has ended refuses it. The terminated-system-operations replay registers through the ActorSystem, and the system-termination replay through the WeakActorSystem, whose refused callbacks it counts after each step."
+  },
+  "default-loggers-start": {
+    "mbt": [
+      "event-stream-subscriptions"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/event_stream_subscriptions_contract.qnt#onlyAnsweringLoggersStart",
+      "crates/actor/kernel/specs/interface/event_stream_subscriptions_contract.qnt#loggerHasExactSubscriptions",
+      "crates/actor/kernel/specs/interface/event_stream_subscriptions_contract.qnt#startedLoggersPublishStartDebug"
+    ],
+    "scope": "EventStream::start_default_loggers with one logger that answers, stays silent, or gives an unexpected answer. Only an answering logger is started and subscribed to the levels it asked for; the other two make the call return an error. The replay runs the call on the event stream of a real system."
+  },
+  "startup-dispatcher-refusal": {
+    "pbt": [
+      "crates/actor/kernel/src/kernel/actor/actor_system/startup_test.rs#try_with_setup_fails_when_internal_or_default_dispatcher_alias_is_unknown",
+      "crates/actor/kernel/src/kernel/actor/actor_system/startup_test.rs#try_with_setup_fails_when_internal_or_default_dispatcher_alias_loops_or_exceeds_depth"
+    ],
+    "scope": "ActorSystem::try_with_setup refuses a setup whose internal or default dispatcher is a broken alias. The finite cases are both dispatcher ids, each with an unknown target, the empty name, a cycle, and a chain that is too deep, and the error names what is wrong."
   }
 }

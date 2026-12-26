@@ -2909,7 +2909,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::is_actor_
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::is_not_influence_receive_timeout(&self, message: &Message) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::is_terminated(&self) -> bool	actor-termination-state
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::log_configuration(&self)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::lookup_dispatcher(&self, id: &str) -> Result<MessageDispatcher, ConfigurationException>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::lookup_dispatcher(&self, id: &str) -> Result<MessageDispatcher, ConfigurationException>	dispatcher-fallback-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::monotonic_clock(&self) -> Option<Arc<dyn Clock>>	stream-actor-graph-interpreter-driver
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::name(&self) -> &str	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::new(name: &str, boundary: Arc<dyn ShardBoundary>) -> Self	gap-actor-executor
@@ -2917,7 +2917,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::register_
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::register_dead_letter_suppression<T: Any + DeadLetterSuppression>(&self)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::register_extension<E: ExtensionId>(&mut self, id: &E) -> Result<Arc<E::Ext>, ExtensionError>	extension-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::register_not_influence_receive_timeout<T: Any + NotInfluenceReceiveTimeout>(&self)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::register_on_termination<F>(&self, callback: F) -> Result<(), RejectedExecutionException> where F: FnOnce() + Send + 'static	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::register_on_termination<F>(&self, callback: F) -> Result<(), RejectedExecutionException> where F: FnOnce() + Send + 'static	termination-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::resolve_actor_ref(&self, path: &ActorPath) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::run_one(&mut self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::run_until_idle(&mut self)	gap-actor-executor
@@ -2938,7 +2938,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_actor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_new(name: &str, boundary: Arc<dyn ShardBoundary>) -> Result<Self, InvalidActorSystemNameException>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_run_one(&mut self) -> Option<bool>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_with_guardian_init(name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup, guardian: Props, after_library_extensions: impl FnOnce(&mut Self) -> Result<(), ExtensionError>) -> Result<Self, ExtensionError>	typed-extensions
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_with_setup(name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Result<Self, ConfigurationException>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_with_setup(name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Result<Self, ConfigurationException>	startup-dispatcher-refusal
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::uid(&self) -> i64	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::uptime(&self) -> u64	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::watch(&mut self, watcher: &ActorRef, target: &ActorRef)	gap-actor-executor
@@ -2953,7 +2953,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::without_f
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::DriveControl::new(work: Arc<S>) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::DriveControl::request_shutdown(&self)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::InvalidActorSystemNameException::name(&self) -> &str	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::RejectedExecutionException::actor_system_already_terminated() -> Self	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::RejectedExecutionException::actor_system_already_terminated() -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::RejectedExecutionException::execution_rejected() -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::assert_initialized(&self)	typed-system-view
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::await_envelope(&self, max: Duration) -> bool	gap-actor-executor
@@ -2980,7 +2980,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::recei
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_dead_letter_suppression<T: Any + DeadLetterSuppression>(&self)	dead-letter-routing
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_extension_then<E: ExtensionId, S: Send + 'static>(&self, id: &E, state: S, create: impl FnOnce(&Self) -> Result<E::Ext, ExtensionError>, on_complete: impl FnOnce(S, ExtensionOutcome<E>) + Send + 'static) -> Option<(S, ExtensionOutcome<E>)>	extension-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_extension_with<E: ExtensionId>(&self, id: &E, create: impl FnOnce(&Self) -> Result<E::Ext, ExtensionError>) -> Result<Arc<E::Ext>, ExtensionError>	extension-registration
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_on_termination<F>(&self, callback: F) -> Result<(), RejectedExecutionException> where F: FnOnce() + Send + 'static	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_on_termination<F>(&self, callback: F) -> Result<(), RejectedExecutionException> where F: FnOnce() + Send + 'static	termination-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::register_typed_extension_with<E: ExtensionId>(&self, id: &E, create: impl FnOnce(&Self) -> Result<E::Ext, ExtensionError>) -> Result<Arc<E::Ext>, ExtensionError>	typed-extension-initialization
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::remove_function_ref(&self, parent: &ActorRef, target: &FunctionRef)	stream-stage-actor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::resolve_actor_ref(&self, path: &ActorPath) -> ActorRef	gap-actor-executor
@@ -3840,7 +3840,7 @@ pub fn fraktor_actor_kernel::kernel::event::EventStream::logging_filter(&self) -
 pub fn fraktor_actor_kernel::kernel::event::EventStream::new(system: WeakActorSystem, debug: bool) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::EventStream::publish<E: Any + Send + Sync>(&self, event: E)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::EventStream::set_log_level(&self, level: LogLevel)	gap-actor-event
-pub fn fraktor_actor_kernel::kernel::event::EventStream::start_default_loggers(&self, loggers: &[ActorRef], level: LogLevel) -> Result<(), ConfigurationException>	gap-actor-event
+pub fn fraktor_actor_kernel::kernel::event::EventStream::start_default_loggers(&self, loggers: &[ActorRef], level: LogLevel) -> Result<(), ConfigurationException>	default-loggers-start
 pub fn fraktor_actor_kernel::kernel::event::EventStream::start_unhandled_message_forwarder(&self)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::EventStream::start_unsubscriber(&self)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::event::EventStream::subscribe(&self, subscriber: Option<ActorRef>, event_class: EventClass) -> bool	gap-actor-event
@@ -7569,8 +7569,8 @@ pub fn fraktor_testkit_typed::ManualTime::config() -> ActorSystemSetup	typed-man
 pub fn fraktor_testkit_typed::ManualTime::expect_no_message_for<M: Send + Debug + 'static>(&self, duration: Duration, probe: &TestProbe<M>)	typed-manual-time
 pub fn fraktor_testkit_typed::ManualTime::from_system<T: Send + 'static>(system: &ActorSystem<T>) -> Self	typed-manual-time
 pub fn fraktor_testkit_typed::ManualTime::time_passes(&self, amount: Duration)	typed-manual-time
-pub fn fraktor_testkit_typed::TestException::message(&self) -> &str	gap-testkit-state
-pub fn fraktor_testkit_typed::TestException::new(message: impl Into<String>) -> Self	gap-testkit-state
+pub fn fraktor_testkit_typed::TestException::message(&self) -> &str	stored-value
+pub fn fraktor_testkit_typed::TestException::new(message: impl Into<String>) -> Self	data-value
 pub fn fraktor_testkit_typed::TestKitSettings::default_actor_system_shutdown_timeout(&self) -> Duration	gap-testkit-state
 pub fn fraktor_testkit_typed::TestKitSettings::default_timeout(&self) -> Duration	gap-testkit-state
 pub fn fraktor_testkit_typed::TestKitSettings::dilated(&self, duration: Duration) -> Duration	gap-testkit-state
@@ -7816,7 +7816,7 @@ pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::Coo
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownError::UndefinedPhase { phase: String }	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownError::UnknownPhase { phase: String }	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownError::UnknownTaskPhase { phase: String, known_phases: Vec<String> }	gap-actor-executor
-pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettingsError::Configuration(ConfigurationException)	gap-actor-executor
+pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettingsError::Configuration(ConfigurationException)	data-value
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettingsError::PhaseCycle { phase: String }	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhaseConfig::depends_on: BTreeSet<String>	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhaseConfig::enabled: Option<bool>	gap-actor-executor
@@ -10404,7 +10404,7 @@ pub struct fraktor_actor_kernel::kernel::actor::actor_selection::SelectChildPatt
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::DriveControl<S>	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::InvalidActorSystemNameException	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::actor_system::RejectedExecutionException	gap-actor-executor
+pub struct fraktor_actor_kernel::kernel::actor::actor_system::RejectedExecutionException	data-value
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::configuration::DebugSettings	data-value
 pub struct fraktor_actor_kernel::kernel::actor::actor_system::configuration::FatalErrorSettings	data-value
@@ -11559,7 +11559,7 @@ pub struct fraktor_testkit::test_kit::expected_messages::ClassOf<T>	gap-testkit-
 pub struct fraktor_testkit::test_kit_extension::TestKitSettings	gap-testkit-state
 pub struct fraktor_testkit::test_kit_extension::TestTimeFactor	gap-testkit-state
 pub struct fraktor_testkit_typed::ManualTime	typed-manual-time
-pub struct fraktor_testkit_typed::TestException	gap-testkit-state
+pub struct fraktor_testkit_typed::TestException	data-value
 pub struct fraktor_testkit_typed::TestKitSettings	gap-testkit-state
 pub struct fraktor_testkit_typed::actor_test_kit::ActorTestKit<T: Send + 'static = TestKitCommand>	typed-system-test-harness
 pub struct fraktor_testkit_typed::actor_test_kit::TestKitCommand	gap-testkit-state
