@@ -19,9 +19,11 @@
 //! signals its downstream end observes.
 
 mod async_time_chain;
+mod async_time_end;
 mod async_time_probe;
 mod async_time_signal;
 
 pub use async_time_chain::AsyncTimeChain;
+pub(crate) use async_time_end::AsyncTimeEnd;
 pub use async_time_probe::AsyncTimeProbe;
 pub use async_time_signal::AsyncTimeSignal;

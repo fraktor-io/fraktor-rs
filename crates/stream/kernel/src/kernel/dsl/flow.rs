@@ -148,7 +148,10 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out,
     self.add_attributes(Attributes::async_boundary())
   }
 
-  pub(crate) const fn graph(&self) -> &GraphFlow<In, Out, Mat> {
+  /// Returns the graph of this flow, to import it into a
+  /// [`GraphDsl`](crate::kernel::graph_ops::GraphDsl) (`Flow` is a `Graph[FlowShape]`).
+  #[must_use]
+  pub const fn graph(&self) -> &GraphFlow<In, Out, Mat> {
     &self.graph
   }
 }

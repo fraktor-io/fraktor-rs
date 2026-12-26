@@ -21,7 +21,7 @@ use core::marker::PhantomData;
 
 use fraktor_stream_kernel_domain::buffering::{BufferOverflowAction, BufferOverflowPolicy, OverflowStrategyKind};
 
-use super::{FlowStage, OverflowStrategy, SharedCore};
+use super::{FlowStage, OverflowStrategy, SharedCore, TypedFlowStage};
 use crate::kernel::{
   attributes::{Attributes, MaxFixedBufferSizeAttribute},
   buffer::{BufferFactory, StreamBuffer},
@@ -186,4 +186,9 @@ impl<T: Send + 'static> FlowStage for BufferStage<T> {
     }
     Ok((logic, NotUsed))
   }
+}
+
+impl<T: Send + 'static> TypedFlowStage for BufferStage<T> {
+  type In = T;
+  type Out = T;
 }

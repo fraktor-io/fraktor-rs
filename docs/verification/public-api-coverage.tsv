@@ -1391,6 +1391,7 @@ pub const fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDictionary::l
 pub const fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDictionary::offset(&self) -> Option<i32>	stream-compression-settings
 pub const fn fraktor_stream_kernel::kernel::dsl::Flow::attributes(&self) -> &Attributes	gap-stream-dsl
 pub const fn fraktor_stream_kernel::kernel::dsl::Flow::from_graph(graph: GraphFlow<In, Out, Mat>) -> Self	stream-dsl-materialization
+pub const fn fraktor_stream_kernel::kernel::dsl::Flow::graph(&self) -> &GraphFlow<In, Out, Mat>	stream-blueprint-reuse
 pub const fn fraktor_stream_kernel::kernel::dsl::RunnableGraph::attributes(&self) -> &Attributes	gap-stream-dsl
 pub const fn fraktor_stream_kernel::kernel::dsl::Sink::attributes(&self) -> &Attributes	gap-stream-dsl
 pub const fn fraktor_stream_kernel::kernel::dsl::Sink::from_graph(graph: GraphFragment<Inlet<In>, Mat>) -> Self	data-value
@@ -7051,8 +7052,10 @@ pub fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::expect_no_me
 pub fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::expect_request(&mut self) -> &mut Self	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::from_elements(elements: Vec<Result<S, StreamError>>, operators: impl FnOnce(AsyncTimeChain) -> AsyncTimeChain) -> Self	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::from_elements_then_manual(elements: Vec<S>, buffer_size: usize, operators: impl FnOnce(AsyncTimeChain) -> AsyncTimeChain) -> Self	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::from_elements_via<Mat: Send + 'static>(elements: Vec<Result<S, StreamError>>, flow: &Flow<S, T, Mat>) -> Self	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::invoke(&mut self, stage_id: usize, action: impl FnOnce(&mut StageContext<'_>) -> Result<(), StreamError>) -> &mut Self	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::manual(operators: impl FnOnce(AsyncTimeChain) -> AsyncTimeChain) -> Self	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::manual_via<Mat: Send + 'static>(buffer_size: usize, flow: &Flow<S, T, Mat>) -> Self	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::manual_with_input_buffer(buffer_size: usize, operators: impl FnOnce(AsyncTimeChain) -> AsyncTimeChain) -> Self	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::manual_with_start_delay(buffer_size: usize, start_delay: Duration, operators: impl FnOnce(AsyncTimeChain) -> AsyncTimeChain) -> Self	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::next_signal(&mut self) -> Option<AsyncTimeSignal<T>>	stream-testkit-state-pending
