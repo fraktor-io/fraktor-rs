@@ -17,7 +17,7 @@
 //! The typed value of one `pekko.actor.deployment` section.
 
 use alloc::{collections::BTreeMap, string::String, vec::Vec};
-use core::time::Duration;
+use core::{mem, time::Duration};
 
 use fraktor_actor_kernel_domain::actor::DeploySetting;
 use fraktor_actor_port::executor::ExecutorSettings;
@@ -25,8 +25,12 @@ use fraktor_actor_port::executor::ExecutorSettings;
 use super::{
   deployment_value::DeploymentValue, number_of_instances::NumberOfInstances,
   optimal_size_exploring_resizer_section::OptimalSizeExploringResizerSection, resizer_section::ResizerSection,
-  router_selection::RouterSelection,
+  router_selection::RouterSelection, setting_tree::SettingTree,
 };
+
+#[cfg(test)]
+#[path = "deployment_section_test.rs"]
+mod tests;
 
 const ROUTER: RouterSelection = RouterSelection::FromCode;
 const NR_OF_INSTANCES: NumberOfInstances = NumberOfInstances::Value(1);
@@ -95,7 +99,9 @@ pub struct DeploymentSection {
   /// is ten milliseconds.
   pub tail_chopping_interval: DeploySetting<Duration>,
   /// The keys of the section that the fields above do not hold, with
-  /// their values and types as written; empty by default. A router named by
+  /// their values and types as written; empty by default. A known key is here,
+  /// and its field is unset, when a peer sent `null` or a value that the field
+  /// cannot hold. A router named by
   /// [`CustomRouterRegistry`](super::CustomRouterRegistry) reads them,
   /// as the original's router reads the section's `Config` (`foo = bar`).
   pub settings: BTreeMap<String, DeploymentValue>,
@@ -148,12 +154,22 @@ impl DeploymentSection {
   /// `Deploy.withFallback` (`Deployer.scala:112`): each typed key by
   /// [`DeploySetting::with_fallback`], the `resizer` and
   /// `optimal-size-exploring-resizer` objects key by key when both hold them
-  /// ([`DeploySetting::with_fallback_nested`]), each key of
-  /// [`settings`](Self::settings) from this section when it has it, and
-  /// `pool-dispatcher` when either section has it. `routees.paths` is one
-  /// list, taken whole, and `tail-chopping-router.interval` one leaf.
+  /// ([`DeploySetting::with_fallback_nested`]), and `pool-dispatcher` when
+  /// either section has it. `routees.paths` is one list, taken whole, and
+  /// `tail-chopping-router.interval` one leaf.
+  ///
+  /// The paths of [`settings`](Self::settings) name keys of the same
+  /// configuration: a value here that is no object, `null` too, hides what
+  /// `other` has at its path and beneath it, in a field or in `settings`.
   #[must_use]
-  pub fn with_fallback(self, other: DeploymentSection) -> Self {
+  pub fn with_fallback(mut self, mut other: DeploymentSection) -> Self {
+    let settings = SettingTree::from_settings(mem::take(&mut self.settings));
+    let mut other_settings = SettingTree::from_settings(mem::take(&mut other.settings));
+    self.retain_fields(&mut |path, is_object| {
+      other_settings.yield_to(path, is_object);
+      true
+    });
+    other.retain_fields(&mut |path, is_object| !settings.hides(path, is_object));
     Self {
       router: self.router.with_fallback(other.router),
       nr_of_instances: self.nr_of_instances.with_fallback(other.nr_of_instances),
@@ -174,7 +190,37 @@ impl DeploymentSection {
         .with_fallback_nested(other.pool_dispatcher, ExecutorSettings::with_fallback),
       routees_paths: self.routees_paths.with_fallback(other.routees_paths),
       tail_chopping_interval: self.tail_chopping_interval.with_fallback(other.tail_chopping_interval),
-      settings: layered_settings(self.settings, other.settings),
+      settings: settings.with_fallback(other_settings).into_settings(),
+    }
+  }
+
+  /// Unsets each field that is given and that `keep` refuses. `keep` takes the path of the field, and
+  /// whether the field holds an object.
+  fn retain_fields(&mut self, keep: &mut dyn FnMut(&[&str], bool) -> bool) {
+    retain(&mut self.router, &["router"], keep);
+    retain(&mut self.nr_of_instances, &["nr-of-instances"], keep);
+    retain(&mut self.within, &["within"], keep);
+    retain(&mut self.virtual_nodes_factor, &["virtual-nodes-factor"], keep);
+    retain(&mut self.dispatcher, &["dispatcher"], keep);
+    retain(&mut self.mailbox, &["mailbox"], keep);
+    retain(&mut self.routees_paths, &["routees", "paths"], keep);
+    retain(&mut self.tail_chopping_interval, &["tail-chopping-router", "interval"], keep);
+    if self.has_pool_dispatcher() && !keep(&["pool-dispatcher"], true) {
+      self.pool_dispatcher_given = false;
+      self.pool_dispatcher = DeploySetting::NotGiven;
+    }
+    if self.resizer.given().is_some() && !keep(&["resizer"], true) {
+      self.resizer = DeploySetting::NotGiven;
+    }
+    if let DeploySetting::Given(resizer) = &mut self.resizer {
+      resizer.retain_fields(&mut |key| keep(&["resizer", key], false));
+    }
+    let exploring = "optimal-size-exploring-resizer";
+    if self.optimal_size_exploring_resizer.given().is_some() && !keep(&[exploring], true) {
+      self.optimal_size_exploring_resizer = DeploySetting::NotGiven;
+    }
+    if let DeploySetting::Given(resizer) = &mut self.optimal_size_exploring_resizer {
+      resizer.retain_fields(&mut |key| keep(&[exploring, key], false));
     }
   }
 
@@ -226,6 +272,12 @@ impl DeploymentSection {
   }
 }
 
+fn retain<T>(field: &mut DeploySetting<T>, path: &[&str], keep: &mut dyn FnMut(&[&str], bool) -> bool) {
+  if field.given().is_some() && !keep(path, false) {
+    *field = DeploySetting::NotGiven;
+  }
+}
+
 /// A key that holds no value, such as `pool-dispatcher`, as a setting: given
 /// when the configuration holds it.
 fn presence(held: bool) -> DeploySetting<()> {
@@ -234,21 +286,4 @@ fn presence(held: bool) -> DeploySetting<()> {
   } else {
     DeploySetting::NotGiven
   }
-}
-
-/// The keys of two `settings`, each taken from the preferred configuration
-/// when it holds it and from the other one otherwise.
-fn layered_settings(
-  preferred: BTreeMap<String, DeploymentValue>,
-  mut fallback: BTreeMap<String, DeploymentValue>,
-) -> BTreeMap<String, DeploymentValue> {
-  let mut layered: BTreeMap<String, DeploymentValue> = preferred
-    .into_iter()
-    .filter_map(|(key, value)| {
-      let theirs = fallback.remove(&key).map_or(DeploySetting::NotGiven, DeploySetting::Given);
-      DeploySetting::Given(value).with_fallback(theirs).given().cloned().map(|value| (key, value))
-    })
-    .collect();
-  layered.append(&mut fallback);
-  layered
 }

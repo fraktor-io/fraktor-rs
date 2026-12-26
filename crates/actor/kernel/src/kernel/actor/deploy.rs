@@ -36,6 +36,7 @@ mod optimal_size_exploring_resizer_section;
 mod resizer_section;
 mod router_selection;
 mod scope;
+mod setting_tree;
 
 pub use custom_router_registry::CustomRouterRegistry;
 pub use default_resizer::DefaultResizer;

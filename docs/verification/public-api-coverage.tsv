@@ -3039,7 +3039,7 @@ pub fn fraktor_actor_kernel::kernel::actor::deploy::Deployer::from_sections_with
 pub fn fraktor_actor_kernel::kernel::actor::deploy::Deployer::lookup(&self, elements: &[& str]) -> Option<&Deploy>	deployer-look-up
 pub fn fraktor_actor_kernel::kernel::actor::deploy::Deployer::lookup_path(&self, path: &str) -> Option<&Deploy>	deployer-look-up
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::empty() -> Self	data-value
-pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::with_fallback(self, other: DeploymentSection) -> Self	deploy-setting
+pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection::with_fallback(mut self, mut other: DeploymentSection) -> Self	deploy-setting
 pub fn fraktor_actor_kernel::kernel::actor::deploy::DeploymentValue::as_text(&self) -> Option<&str>	data-value
 pub fn fraktor_actor_kernel::kernel::actor::deploy::OptimalSizeExploringResizerSection::empty() -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::deploy::OptimalSizeExploringResizerSection::with_fallback(self, other: OptimalSizeExploringResizerSection) -> Self	deploy-setting
