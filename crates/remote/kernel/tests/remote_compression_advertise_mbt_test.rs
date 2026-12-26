@@ -23,7 +23,7 @@ use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc, result};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
-  compression::{CompressionMessage, CompressionTable, InboundCompression, TableKind},
+  compression::{CompressionMessage, CompressionTable, InboundCompression, InboundSampling, TableKind},
   connection::{InboundConnection, InboundEvent, OwnControlLane},
   control::{ControlCodec, HandshakeReq, UniqueAddress},
   envelope::{EnvelopeError, EnvelopeHeader, HeaderRef},
@@ -96,6 +96,7 @@ struct Receiver {
   /// UID of the peer that sends.
   peer: u64,
   association: ArteryAssociation<String, Discard, FakeTimer, FakeClock>,
+  sampling: InboundSampling<FakeTimer, FakeClock>,
   control: InboundConnection<ManifestEcho>,
   ordinary: InboundConnection<ManifestEcho>,
   large: InboundConnection<ManifestEcho>,
@@ -109,6 +110,7 @@ impl Receiver {
     let connection = || InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], ManifestEcho);
     let mut receiver = Self {
       peer: PEER,
+      sampling: InboundSampling::new(FakeTimer::new(clock.clone()), clock.clone()),
       association: ArteryAssociation::new(
         UniqueAddress::new(local, LOCAL_UID),
         peer_address(PEER).address().clone(),
@@ -147,7 +149,7 @@ impl Receiver {
       | StreamId::Large => &mut self.large,
     };
     connection
-      .receive(bytes, &mut self.association, OwnControlLane, |event| match event {
+      .receive(bytes, &mut self.association, &mut self.sampling, OwnControlLane, |event| match event {
         | InboundEvent::Delivered { .. } => {},
         | InboundEvent::Refused { .. } => {},
         | InboundEvent::Dropped(error) => dropped = Some(error),

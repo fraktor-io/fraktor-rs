@@ -34,6 +34,7 @@ use fraktor_remote_adaptor_std::{
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
+  compression::InboundSampling,
   connection::{ControlConnection, InboundConnection, InboundEvent, OwnControlLane},
   control::UniqueAddress,
   envelope::OutboundEnvelope,
@@ -201,6 +202,7 @@ type SelectionAssoc = ArteryAssociation<
 
 struct SelectionPeer {
   assoc: SelectionAssoc,
+  sampling: InboundSampling<FakeTimer, StdRemoteClock>,
   inbound: InboundConnection<TestSelectionSerializer>,
   rx: FrameReceiver,
   reader: Option<ReaderJoin>,
@@ -238,6 +240,7 @@ impl SelectionPeer {
     );
     Self {
       assoc,
+      sampling: InboundSampling::new(FakeTimer::new(FakeClock::new(0)), StdRemoteBundle::clock()),
       inbound: InboundConnection::with_default_limits(artery.advanced().tcp_magic_values(), TestSelectionSerializer),
       rx,
       reader: Some(reader),
@@ -264,7 +267,7 @@ impl SelectionPeer {
     let mut out = Vec::new();
     self
       .inbound
-      .receive(&wire, &mut self.assoc, OwnControlLane, |event| match event {
+      .receive(&wire, &mut self.assoc, &mut self.sampling, OwnControlLane, |event| match event {
         | InboundEvent::Delivered { envelope: env, message: m } => out.push((env.header().origin_uid, m)),
         | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
         | InboundEvent::Dropped(e) => panic!("dropped envelope: {e:?}"),

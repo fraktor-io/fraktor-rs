@@ -30,7 +30,7 @@ use std::{
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
-  compression::{CompressionMessage, CompressionTable, PeerCompression, TableKind},
+  compression::{CompressionMessage, CompressionTable, InboundSampling, PeerCompression, TableKind},
   connection::{ControlConnection, InboundConnection, InboundEvent, OutboundConnection},
   control::{ControlCodec, UniqueAddress},
   envelope::{EnvelopeDecoder, EnvelopeError, EnvelopeHeader, HeaderRef, OutboundEnvelope},
@@ -101,6 +101,7 @@ type Control = ControlConnection<String, Socket, ManifestEcho>;
 /// One system: a lane to the peer, a control stream to it, and the two streams from it.
 struct System {
   association: ArteryAssociation<OutboundEnvelope<String>, Lane, FakeTimer, FakeClock>,
+  sampling: InboundSampling<FakeTimer, FakeClock>,
   lane: Socket,
   control: Control,
   control_socket: Socket,
@@ -129,6 +130,7 @@ impl System {
     let (lane, control_socket) = (Socket::default(), Socket::default());
     let clock = FakeClock::default();
     let uid = local.uid();
+    let sampling = InboundSampling::new(FakeTimer::new(clock.clone()), clock.clone());
     let association = ArteryAssociation::new(
       local,
       remote,
@@ -141,6 +143,7 @@ impl System {
     let inbound = || InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], ManifestEcho);
     let mut system = Self {
       association,
+      sampling,
       lane,
       control: Control::new(control_socket.clone(), ManifestEcho, TcpMagic::DEFAULT, uid),
       control_socket,
@@ -168,7 +171,7 @@ impl System {
     let received = RefCell::new(Received::Nothing);
     let connection = if stream == StreamId::Control { &mut self.from_control } else { &mut self.from_lane };
     connection
-      .receive(bytes, &mut self.association, &mut self.control, |event| match event {
+      .receive(bytes, &mut self.association, &mut self.sampling, &mut self.control, |event| match event {
         | InboundEvent::Delivered { envelope, message: manifest } => {
           *received.borrow_mut() = Received::Delivered {
             manifest,

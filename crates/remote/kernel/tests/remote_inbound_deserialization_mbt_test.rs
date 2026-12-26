@@ -23,7 +23,7 @@ use std::{cell::RefCell, collections::BTreeSet, mem::take, path::Path, rc::Rc};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
-  compression::CompressionMessage,
+  compression::{CompressionMessage, InboundSampling},
   connection::{InboundConnection, InboundEvent, InboundMessage, OwnControlLane},
   control::{ControlCodec, HandshakeReq, UniqueAddress},
   envelope::{EnvelopeError, EnvelopeHeader, HeaderRef},
@@ -190,6 +190,7 @@ fn id_frame(
 
 struct Receiver {
   association: ArteryAssociation<String, Discard, FakeTimer, FakeClock>,
+  sampling: InboundSampling<FakeTimer, FakeClock>,
   /// The connections of the control, ordinary, and large stream.
   inbound: [InboundConnection<RecordingSerializer>; 3],
   serializer: RecordingSerializer,
@@ -200,6 +201,7 @@ const STREAMS: [StreamId; 3] = [StreamId::Control, StreamId::Ordinary, StreamId:
 impl Receiver {
   fn new() -> Self {
     let clock = FakeClock::default();
+    let sampling = InboundSampling::new(FakeTimer::new(clock.clone()), clock.clone());
     let association = ArteryAssociation::new(
       local(),
       peer().address().clone(),
@@ -211,7 +213,7 @@ impl Receiver {
     );
     let serializer = RecordingSerializer::default();
     let inbound = STREAMS.map(|_| InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], serializer.clone()));
-    let mut receiver = Self { association, inbound, serializer };
+    let mut receiver = Self { association, sampling, inbound, serializer };
     for stream in STREAMS {
       let header = TcpMagic::DEFAULT.connection_header(stream);
       assert_eq!(receiver.receive_on(stream, &header), Observation::default());
@@ -228,7 +230,7 @@ impl Receiver {
     let mut observation = Observation::default();
     let Observation { delivered, dropped, refused, .. } = &mut observation;
     self.inbound[connection]
-      .receive(bytes, &mut self.association, OwnControlLane, |event| match event {
+      .receive(bytes, &mut self.association, &mut self.sampling, OwnControlLane, |event| match event {
         | InboundEvent::Delivered { envelope, message } => {
           assert_eq!(envelope.header().origin_uid, PEER, "delivery origin");
           delivered.push(message);

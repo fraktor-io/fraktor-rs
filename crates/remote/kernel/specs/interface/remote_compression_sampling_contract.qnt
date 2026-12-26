@@ -7,8 +7,11 @@
 // - Codecs.scala:396-400,421,491,580-595 -> adaptive sampling mask and hit gating
 // - Codecs.scala:407-419                 -> sampling, actor-ref and manifest timer arming (`startInbound`)
 // - Codecs.scala:578-603                 -> the three timers fire in the decoder alone
-// - ArteryTcpTransport.scala:410-431     -> one decoder behind a MergeHub serves all inbound
-//                                           connections; no outbound stream reaches it (`stopLane`)
+// - ArteryTcpTransport.scala:407-431     -> one decoder behind a MergeHub serves all inbound
+//                                           connections, so all peers share the count and the mask
+//                                           (`receiveFromOtherPeer`); no outbound stream reaches it
+//                                           (`stopLane`)
+// - Codecs.scala:488-503                 -> hits go to the tables of the peer that sent the message
 // - ArteryTcpTransport.scala:497         -> the inbound kill switch ends the decoder (`stopInbound`)
 // - ArteryTransport.scala:308            -> tables outlive the inbound streams (`startInbound`)
 // - InboundCompressions.scala:523-541    -> a new table needs a running lane (`laneRunning`)
@@ -18,16 +21,17 @@
 // Action-to-production mapping:
 // - `init` / `initDisabled` / `initManifestsOnly` -> `ArteryAssociation::with_compression_settings`
 // - `receiveFrame`   -> user frame through `InboundConnection::receive` (ordinary stream)
-// - `advanceSlow`    -> `FakeClock::advance(1_000_000_000)` + `ArteryAssociation::on_sampling_tick`
-// - `advanceRate64`  -> `FakeClock::advance(1_000_000)` + `ArteryAssociation::on_sampling_tick`
-// - `advanceRate128` -> `FakeClock::advance(100_000)` + `ArteryAssociation::on_sampling_tick`
-// - `advanceRate256` -> `FakeClock::advance(10_000)` + `ArteryAssociation::on_sampling_tick`
+// - `receiveFromOtherPeer` -> the same for a second `ArteryAssociation` with the same `InboundSampling`
+// - `advanceSlow`    -> `FakeClock::advance(1_000_000_000)` + `InboundSampling::on_timer(TimerKey::SamplingTick)`
+// - `advanceRate64`  -> `FakeClock::advance(1_000_000)` + `InboundSampling::on_timer(TimerKey::SamplingTick)`
+// - `advanceRate128` -> `FakeClock::advance(100_000)` + `InboundSampling::on_timer(TimerKey::SamplingTick)`
+// - `advanceRate256` -> `FakeClock::advance(10_000)` + `InboundSampling::on_timer(TimerKey::SamplingTick)`
 // - `fireActorRefs`  -> `ArteryAssociation::on_timer(TimerKey::AdvertiseActorRefs)` + `take_advertisement`
 // - `fireManifests`  -> `ArteryAssociation::on_timer(TimerKey::AdvertiseManifests)` + `take_advertisement`
 // - `stopLane`       -> `ArteryAssociation::cancel`
 // - `startLane`      -> `ArteryAssociation::restart_lane`
-// - `stopInbound`    -> `ArteryAssociation::stop_inbound`
-// - `startInbound`   -> `ArteryAssociation::restart_inbound`
+// - `stopInbound`    -> `InboundSampling::stop` + `ArteryAssociation::stop_inbound`
+// - `startInbound`   -> `InboundSampling::restart` + `ArteryAssociation::restart_inbound`
 //
 // A tick of a stopped decoder stands for one that was under way when it stopped; it only passes time.
 module remote_compression_sampling {
@@ -109,6 +113,7 @@ module remote_compression_sampling {
   action initArmsDisabledTimers = initConfig("armsDisabledTimers", false, false)
   action initLaneStopsInboundTimers = initConfig("laneStopsInboundTimers", true, true)
   action initInboundKeepsTimers = initConfig("inboundKeepsTimers", true, true)
+  action initSamplesPerPeer = initConfig("samplesPerPeer", true, true)
 
   action receiveFrame = all {
     inboundRunning,
@@ -130,6 +135,17 @@ module remote_compression_sampling {
       advertisedActorRef' = false,
       advertisedManifest' = false,
     },
+  }
+
+  // Another peer counts in the same window; its hits leave the tables of the first peer alone.
+  action receiveFromOtherPeer = all {
+    inboundRunning,
+    countsUnchanged,
+    streamsUnchanged,
+    messageCount' = if (mutant == "samplesPerPeer") messageCount else messageCount + 1,
+    heavyHitterMask' = heavyHitterMask,
+    tickTimestampNanos' = tickTimestampNanos,
+    tickMessageCount' = tickMessageCount,
   }
 
   action samplingTick(advanceNanos: int): bool = all {
@@ -280,6 +296,7 @@ module remote_compression_sampling {
 
   action step = any {
     receiveFrame,
+    receiveFromOtherPeer,
     advanceSlow,
     advanceRate64,
     advanceRate128,
@@ -338,4 +355,10 @@ module remote_compression_sampling {
     .then(fireManifests).expect(not(advertisedManifest))
     .then(startInbound).expect(samplingTimerArmed and messageCount == 0)
     .then(fireManifests).expect(advertisedManifest)
+
+  run peersShareOneWindowTest = init
+    .then(receiveFromOtherPeer)
+    .then(advanceRate64).expect(heavyHitterMask == MASK_64)
+    .then(fireManifests).expect(not(advertisedManifest))
+    .then(receiveFrame).expect(messageCount == 2 and not(manifestsUsed))
 }
