@@ -14,7 +14,12 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc};
+use std::{
+  cell::{Cell, RefCell},
+  collections::BTreeSet,
+  path::Path,
+  rc::Rc,
+};
 
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver as ItfReplayDriver, ReplayMode, StepView};
 use quint_connect::{Driver, Result as ReplayResult, State, Step};
@@ -40,10 +45,20 @@ impl Picks<'_> {
   }
 }
 
+/// Where a walk first parts from the code: its number, the action, and the paths of the values that differ.
+type Divergence = (usize, String, BTreeSet<String>);
+
 /// What a test reads after the runner has consumed the driver.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Log {
   walk: String,
+  /// The walks break a rule, so the replay notes where each of them parts and goes on with the next one.
+  breaks_a_rule: bool,
+  /// How many walks have begun.
+  walks: Rc<Cell<usize>>,
+  /// The current walk has parted from the code. What comes after that says nothing.
+  has_parted: Rc<Cell<bool>>,
+  divergences: Rc<RefCell<Vec<Divergence>>>,
   pub(crate) actions: Rc<RefCell<BTreeSet<String>>>,
   pub(crate) action: Rc<RefCell<String>>,
   /// Paths of the compared values that differ after the last action.
@@ -97,10 +112,19 @@ fn collect_differing(path: &str, observed: &Value, expected: &Value, differing: 
 impl PartialEq for ComparedState {
   fn eq(&self, other: &Self) -> bool {
     let (observed, model) = if self.log.is_some() { (self, other) } else { (other, self) };
+    let log = observed.log.as_ref().expect("one side is the code under test");
+    if log.has_parted.get() {
+      return true;
+    }
     let mut differing = BTreeSet::new();
     collect_differing("", &observed.state, &model.state, &mut differing);
     let agrees = differing.is_empty();
-    *observed.log.as_ref().expect("one side is the code under test").differing.borrow_mut() = differing;
+    if log.breaks_a_rule && !agrees {
+      log.has_parted.set(true);
+      log.divergences.borrow_mut().push((log.walks.get(), log.action.borrow().clone(), differing));
+      return true;
+    }
+    *log.differing.borrow_mut() = differing;
     agrees
   }
 }
@@ -110,6 +134,13 @@ impl<T: Replayed> ItfReplayDriver for ReplayDriver<T> {
 
   fn step(&mut self, step: &dyn StepView) -> ReplayResult {
     let action = step.action_taken();
+    if action == "init" {
+      self.log.walks.set(self.log.walks.get() + 1);
+      self.log.has_parted.set(false);
+    }
+    if self.log.has_parted.get() {
+      return Ok(());
+    }
     self.log.actions.borrow_mut().insert(action.to_owned());
     action.clone_into(&mut self.log.action.borrow_mut());
     self.target.apply(action, &Picks(step));
@@ -153,6 +184,12 @@ pub(crate) fn drive<T: Replayed>(walk: &str, target: T) -> (ReplayDriver<T>, Log
   (ReplayDriver { target, log: log.clone() }, log)
 }
 
+/// Like [`drive`], for walks that break a rule: every walk is played, up to where it parts from the code.
+pub(crate) fn drive_broken<T: Replayed>(walk: &str, target: T) -> (ReplayDriver<T>, Log) {
+  let log = Log { walk: walk.to_owned(), breaks_a_rule: true, ..Log::default() };
+  (ReplayDriver { target, log: log.clone() }, log)
+}
+
 impl Log {
   /// The code must have followed the walks. Returns the actions they took.
   pub(crate) fn assert_followed(self, outcome: ReplayResult<()>) -> BTreeSet<String> {
@@ -162,17 +199,25 @@ impl Log {
     self.actions.take()
   }
 
-  /// The walks break one rule. They must have parted from the code at one of `actions`, and only
-  /// on values in or below `governed`.
-  pub(crate) fn assert_rejected(&self, outcome: ReplayResult<()>, actions: &[&str], governed: &[&str]) {
-    let (walk, differing) = (&self.walk, self.differing.borrow());
-    assert!(outcome.is_err(), "`{walk}` agrees with the implementation");
-    let action = self.action.borrow();
-    assert!(actions.contains(&action.as_str()), "`{walk}` diverges at `{action}` on {differing:?}");
-    assert!(!differing.is_empty(), "`{walk}` failed without a differing state");
+  /// The walks break one rule. All `walks` of them must have been played, some must have parted from the code,
+  /// and each of those at one of `actions`, and only on values in or below `governed`.
+  pub(crate) fn assert_rejected(&self, outcome: ReplayResult<()>, walks: usize, actions: &[&str], governed: &[&str]) {
+    let walk = &self.walk;
+    if let Err(error) = outcome {
+      panic!("`{walk}` stops at `{}` of walk {}: {error:#}", self.action.borrow(), self.walks.get());
+    }
+    assert_eq!(self.walks.get(), walks, "`{walk}` was not played to its end");
+    let divergences = self.divergences.borrow();
+    assert!(!divergences.is_empty(), "`{walk}` agrees with the implementation");
     let below = |path: &str| {
       governed.iter().any(|name| path.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')))
     };
-    assert!(differing.iter().all(|path| below(path)), "`{walk}` diverges on {differing:?}");
+    for (number, action, differing) in divergences.iter() {
+      assert!(actions.contains(&action.as_str()), "walk {number} of `{walk}` parts at `{action}` on {differing:?}");
+      assert!(
+        differing.iter().all(|path| below(path)),
+        "walk {number} of `{walk}` parts at `{action}` on {differing:?}"
+      );
+    }
   }
 }

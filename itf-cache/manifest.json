@@ -24385,8 +24385,8 @@
       "max_samples": 60,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "fc451da1ab5a19c8f6e604419ef4d5ec22bf9ec0680aedc811dc645864e34b6a",
-      "itf_json_hash": "ba492b689d54a844035df28ad34c1f86e67deaab3efc1ae6228dedde01c6dacd"
+      "qnt_closure_hash": "77a698592e011f53284d181de65fb4966a75502f43702ab470ff0f93bc58eada",
+      "itf_json_hash": "86891529f70daf4d6603cbdf599f5f22e8ebb8a9f712e23804899ee7d7829176"
     },
     "remote_tls_session_contract/mutantStepBlockListener": {
       "spec": "crates/remote/adaptor-std/specs/interface/remote_tls_session_contract.qnt",
@@ -24398,8 +24398,21 @@
       "max_samples": 60,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "fc451da1ab5a19c8f6e604419ef4d5ec22bf9ec0680aedc811dc645864e34b6a",
-      "itf_json_hash": "a2aea68b28c67e0e22787d7d8bc746acc4843b25df778ce291880bb07600fdfa"
+      "qnt_closure_hash": "77a698592e011f53284d181de65fb4966a75502f43702ab470ff0f93bc58eada",
+      "itf_json_hash": "ad1f6df4b43dc9029ff7e28512520f9addad99de37ca8fd78036d9d751a5ffe3"
+    },
+    "remote_tls_session_contract/mutantStepDeliverRefused": {
+      "spec": "crates/remote/adaptor-std/specs/interface/remote_tls_session_contract.qnt",
+      "trace": "itf-cache/traces/remote_tls_session_contract/mutantStepDeliverRefused.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepDeliverRefused",
+      "seed": "0x2802",
+      "max_samples": 60,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "77a698592e011f53284d181de65fb4966a75502f43702ab470ff0f93bc58eada",
+      "itf_json_hash": "ac51a84c6a9c26d77c05db9f1330c347eff7e5e0b9d0bd16fe31ebbcbea7da58"
     },
     "remote_tls_session_contract/mutantStepIgnoreVerdict": {
       "spec": "crates/remote/adaptor-std/specs/interface/remote_tls_session_contract.qnt",
@@ -24411,8 +24424,8 @@
       "max_samples": 60,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "fc451da1ab5a19c8f6e604419ef4d5ec22bf9ec0680aedc811dc645864e34b6a",
-      "itf_json_hash": "12fc5ad75cec50c67dbba0a0a5b19064838bd9a543efd2410831f67c19a210d4"
+      "qnt_closure_hash": "77a698592e011f53284d181de65fb4966a75502f43702ab470ff0f93bc58eada",
+      "itf_json_hash": "21623908588683c4fd8652e295b7c16110ec082f530433e27c3cb9d67517fede"
     },
     "remote_tls_session_contract/mutantStepLeakHandshake": {
       "spec": "crates/remote/adaptor-std/specs/interface/remote_tls_session_contract.qnt",
@@ -24424,8 +24437,8 @@
       "max_samples": 60,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "fc451da1ab5a19c8f6e604419ef4d5ec22bf9ec0680aedc811dc645864e34b6a",
-      "itf_json_hash": "cd8818dce9550aa29498ad5d859bc60386814a9ce1cae6f47731b81ae8589919"
+      "qnt_closure_hash": "77a698592e011f53284d181de65fb4966a75502f43702ab470ff0f93bc58eada",
+      "itf_json_hash": "4507d10d2294c0cfab233e3616b9f273f511ba52ce4047abac68cd2431b9112a"
     },
     "remote_tls_session_contract/mutantStepLoseFrames": {
       "spec": "crates/remote/adaptor-std/specs/interface/remote_tls_session_contract.qnt",
@@ -24437,8 +24450,21 @@
       "max_samples": 60,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "fc451da1ab5a19c8f6e604419ef4d5ec22bf9ec0680aedc811dc645864e34b6a",
-      "itf_json_hash": "c2223c1a4b9011e43ffeac5da4e8bb34a5957417f951e3ca540d8c9dbc61d10b"
+      "qnt_closure_hash": "77a698592e011f53284d181de65fb4966a75502f43702ab470ff0f93bc58eada",
+      "itf_json_hash": "2c7061116fba276d29d9c9fd8d057ef17fc52d9277a629a323f2b9ae7abdbb5b"
+    },
+    "remote_tls_session_contract/mutantStepSkipVerification": {
+      "spec": "crates/remote/adaptor-std/specs/interface/remote_tls_session_contract.qnt",
+      "trace": "itf-cache/traces/remote_tls_session_contract/mutantStepSkipVerification.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepSkipVerification",
+      "seed": "0x2802",
+      "max_samples": 60,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "77a698592e011f53284d181de65fb4966a75502f43702ab470ff0f93bc58eada",
+      "itf_json_hash": "b975264bb25900561b571c2e75ca8b33e267d4c40da9eb2571db69939b6fc192"
     },
     "remote_tls_session_contract/mutantStepTakeAnonymousClient": {
       "spec": "crates/remote/adaptor-std/specs/interface/remote_tls_session_contract.qnt",
@@ -24450,8 +24476,8 @@
       "max_samples": 60,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "fc451da1ab5a19c8f6e604419ef4d5ec22bf9ec0680aedc811dc645864e34b6a",
-      "itf_json_hash": "778845f88f5e52dd1e71480a578607a5932bb97a2f602f41e43b7f6b350ea28d"
+      "qnt_closure_hash": "77a698592e011f53284d181de65fb4966a75502f43702ab470ff0f93bc58eada",
+      "itf_json_hash": "3a68dc86952b7ed8b5d90c71fee976a80c4dcbf4bdbb44db8024fffc76ad146c"
     },
     "remote_tls_session_contract/mutantStepTrustAnyServer": {
       "spec": "crates/remote/adaptor-std/specs/interface/remote_tls_session_contract.qnt",
@@ -24463,8 +24489,8 @@
       "max_samples": 60,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "fc451da1ab5a19c8f6e604419ef4d5ec22bf9ec0680aedc811dc645864e34b6a",
-      "itf_json_hash": "234074c1cb14b572e950f301b105727a36617a3acd9cba5f45b1bb8ce1476b71"
+      "qnt_closure_hash": "77a698592e011f53284d181de65fb4966a75502f43702ab470ff0f93bc58eada",
+      "itf_json_hash": "a446ef59227eee1cf47c8226a4fd91fdba59e85746b4783a2d64ba28394382d6"
     },
     "remote_tls_session_contract/step": {
       "spec": "crates/remote/adaptor-std/specs/interface/remote_tls_session_contract.qnt",
@@ -24476,8 +24502,8 @@
       "max_samples": 60,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "fc451da1ab5a19c8f6e604419ef4d5ec22bf9ec0680aedc811dc645864e34b6a",
-      "itf_json_hash": "6846ebca0cbc676bbfdd63bf7912f052f328e7b4a0591c9e78e113132874f215"
+      "qnt_closure_hash": "77a698592e011f53284d181de65fb4966a75502f43702ab470ff0f93bc58eada",
+      "itf_json_hash": "f978744b109517d26241e2a413109c1ab501d46919a92ee77a2489806fb576ad"
     },
     "remote_unified_association_contract/init": {
       "spec": "crates/remote/kernel/specs/interface/remote_unified_association_contract.qnt",

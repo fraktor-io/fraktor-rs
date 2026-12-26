@@ -162,6 +162,20 @@ module remote_tls_session_contract {
   // fraktor-added: negative control, a session that is verified before its certificate is trusted.
   action mutantAskTooEarly: bool = handshake((offer, after) => { ...after, clientAsked: true, serverAsked: true })
 
+  // fraktor-added: negative control, a peer that is refused after a frame of it has been delivered.
+  action mutantDeliverRefused: bool = handshake((offer, after) =>
+    if (after.outcome == Open) after else { ...after, delivered: 1 })
+
+  // fraktor-added: negative control, a session that opens without a question to the engine provider.
+  action mutantSkipVerification: bool = {
+    val offer = { server: TrustedServer, client: TrustedClient, clientVerdict: Accepts, serverVerdict: Accepts }
+    all {
+      state.outcome != Open,
+      state.connections < MAX_CONNECTIONS,
+      state' = { ...connected(state, offer), clientAsked: false, serverAsked: false },
+    }
+  }
+
   // fraktor-added: negative control, frames that are lost when the session ends.
   action mutantLoseFrames: bool = all {
     state.outcome == Open,
@@ -191,6 +205,12 @@ module remote_tls_session_contract {
 
   // fraktor-added: the walks of `mutantAskTooEarly`.
   action mutantStepAskTooEarly: bool = any { reconnect, end, mutantAskTooEarly }
+
+  // fraktor-added: the walks of `mutantDeliverRefused`.
+  action mutantStepDeliverRefused: bool = any { reconnect, end, mutantDeliverRefused }
+
+  // fraktor-added: the walks of `mutantSkipVerification`.
+  action mutantStepSkipVerification: bool = any { reconnect, end, mutantSkipVerification }
 
   // fraktor-added: the walks of `mutantLoseFrames`.
   action mutantStepLoseFrames: bool = any { reconnect, deliver, mutantLoseFrames }
@@ -269,9 +289,22 @@ module remote_tls_session_contract {
     .then(accept).then(mutantBlockListener).expect(state.outcome == Idle and state.connections == 0)
     .then(mutantLeakHandshake).expect(state.pending == Waiting)
 
-  // fraktor-added: the negative control breaks the invariant.
+  // fraktor-added: the negative control breaks `refusedCertificatesAreNotVerified` and no other rule.
   run mutantAskTooEarlyTest = {
     val offer = { server: UntrustedServer, client: TrustedClient, clientVerdict: Accepts, serverVerdict: Accepts }
-    init.then(state' = { ...connected(state, offer), clientAsked: true }).expect(not(invariant))
+    init.then(state' = { ...connected(state, offer), clientAsked: true })
+      .expect(not(refusedCertificatesAreNotVerified) and framesNeedAnOpenSession and openSessionsWereVerified)
   }
+
+  // fraktor-added: the negative control breaks `framesNeedAnOpenSession` and no other rule.
+  run mutantDeliverRefusedTest = {
+    val offer = { server: TrustedServer, client: NoCertificate, clientVerdict: Accepts, serverVerdict: Accepts }
+    init.then(state' = { ...connected(state, offer), delivered: 1 })
+      .expect(not(framesNeedAnOpenSession) and openSessionsWereVerified and refusedCertificatesAreNotVerified)
+  }
+
+  // fraktor-added: the negative control breaks `openSessionsWereVerified` and no other rule.
+  run mutantSkipVerificationTest = init
+    .then(mutantSkipVerification)
+    .expect(not(openSessionsWereVerified) and framesNeedAnOpenSession and refusedCertificatesAreNotVerified)
 }
