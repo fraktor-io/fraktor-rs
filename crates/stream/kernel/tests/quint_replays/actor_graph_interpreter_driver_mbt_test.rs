@@ -164,8 +164,8 @@ const MUTANTS: &[Mutant<'_>] = &[
     name: "LostTimerCancelWakeMutant",
     run: "cancelQueuedPullTest",
     edits: &[(
-      "| TimerTick => finishTurn(fireDueTimer(fresh))",
-      "| TimerTick => finishTurn(fireDueTimer({ ...fresh, mailbox: fresh.mailbox.select(m => m != Cancel) }))",
+      "| TimerTick => fireDueTimer(fresh)",
+      "| TimerTick => fireDueTimer({ ...fresh, mailbox: fresh.mailbox.select(m => m != Cancel) })",
     )],
     violates: ("cancelKeepsItsTurn", "takeTurn"),
     diverges: "cancelQueuedPullTest step 8 TakeTurn.currentLimit: expected 1, got 0",

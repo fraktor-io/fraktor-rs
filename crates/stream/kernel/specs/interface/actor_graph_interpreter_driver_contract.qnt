@@ -87,7 +87,13 @@ module actor_graph_interpreter_driver {
     }
   }
 
-  pure def runEvents(s: State): State = runEvent(runEvent(s))
+  // Apalache copies the argument of an operator to every place that reads it, but keeps a `val` once.
+  // So this and the definitions below name each state before they pass it on. With nested calls, one
+  // turn grew too large for the time limit of `quint verify`.
+  pure def runEvents(s: State): State = {
+    val first = runEvent(s)
+    runEvent(first)
+  }
 
   // The source callback and the timer handler push one element if the source may push.
   pure def pushed(s: State): Port = if (s.port == Ready) PushQueued else s.port
@@ -95,15 +101,17 @@ module actor_graph_interpreter_driver {
   // An AsyncInput costs one of the limit, and its events the rest (ActorGraphInterpreter.scala:624-650).
   pure def runCallback(s: State): State = {
     val left = s.currentLimit - 1
-    runEvents({ ...s, asyncPending: s.asyncPending - 1, port: pushed(s), currentLimit: left, ran: 1 })
+    val called = { ...s, asyncPending: s.asyncPending - 1, port: pushed(s), currentLimit: left, ran: 1 }
+    runEvents(called)
   }
 
   pure def fireDueTimer(s: State): State = {
     val leftByTimer = s.currentLimit - 1
-    if (s.timerDue) runEvents({
+    val fired = if (s.timerDue) {
       ...s, timerArmed: false, timerDue: false, timerFires: least(s.timerFires + 1, 2),
       port: pushed(s), currentLimit: leftByTimer, ran: 1,
-    }) else runEvents(s)
+    } else s
+    runEvents(fired)
   }
 
   pure def stopped(s: State): State = {
@@ -151,13 +159,15 @@ module actor_graph_interpreter_driver {
 
   pure def turn(s: State): State = {
     val fresh = { ...s, mailbox: s.mailbox.tail(), currentLimit: SYNC_LIMIT, ran: 0 }
-    match s.mailbox.head() {
-      | AsyncInput => finishTurn(runCallback(fresh))
+    val worked = match s.mailbox.head() {
+      | AsyncInput => runCallback(fresh)
       | Cancel => runCancel(fresh)
-      | ResumeShell => finishTurn(runEvents(fresh))
-      | TimerTick => finishTurn(fireDueTimer(fresh))
-      | Resume => finishTurn(runBacklog(fresh))
+      | ResumeShell => runEvents(fresh)
+      | TimerTick => fireDueTimer(fresh)
+      | Resume => runBacklog(fresh)
     }
+    // Cancel leaves no event, no backlog and no due timer, so a stopped driver sends nothing.
+    finishTurn(worked)
   }
 
   action init = all { state' = created, lastAction' = Init }
@@ -220,7 +230,8 @@ module actor_graph_interpreter_driver {
 
   action takeTurn = all {
     state.driverState == "Running", state.mailbox != [],
-    state' = observed(turn(state)),
+    val after = turn(state)
+    state' = observed(after),
     lastAction' = TakeTurn,
   }
 
