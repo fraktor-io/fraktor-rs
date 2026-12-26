@@ -24,7 +24,7 @@ use fraktor_actor_typed_domain::DeliveryDemand;
 use super::{
   enforce_local, serialization, ChunkedMessage, ConsumerCommand, ConsumerController, MessageOrChunk,
   MessageWithConfirmation, ProducerCommand, ProducerConnection, ProducerController, RemainingChunks, RequestNext,
-  SequencedMessage,
+  SequencedMessage, SharedList,
 };
 use crate::{
   actor_ref::ActorRef,
@@ -51,7 +51,8 @@ pub(super) struct Producer<T: 'static> {
   /// False after a request of a consumer that only uses flow control. No message is kept or
   /// sent again then (`ProducerControllerImpl.scala:417-419, 477-479`).
   support_resend: bool,
-  unconfirmed: VecDeque<(u64, MessageOrChunk<T>, bool)>,
+  /// All chunks of a message stay here until its last one is confirmed.
+  unconfirmed: SharedList<(u64, MessageOrChunk<T>, bool)>,
   /// Chunks after the last one that was sent. The producer is not asked for another message until
   /// all of them are sent (`ProducerControllerImpl.scala:426-437`).
   remaining: RemainingChunks,
@@ -74,7 +75,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
       registration_id: 0,
       holding_for_replacement: false,
       support_resend: true,
-      unconfirmed: VecDeque::new(),
+      unconfirmed: SharedList::new(),
       remaining: RemainingChunks::none(),
       replies: VecDeque::new(),
     };
@@ -98,7 +99,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
             state.registration_id = state.registration_id.saturating_add(1);
             state.consumer = consumer;
           }
-          state.first_seq_nr = state.unconfirmed.front().map_or(state.demand.sent + 1, |(seq_nr, ..)| *seq_nr);
+          state.first_seq_nr = state.unconfirmed.oldest().map_or(state.demand.sent + 1, |(seq_nr, ..)| *seq_nr);
           state.holding_for_replacement = !state.unconfirmed.is_empty();
           if state.holding_for_replacement {
             state.start_resend_first_timer();
@@ -127,7 +128,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
           // that are already held for the new consumer (#2394).
           state.support_resend = support_resend;
           if !support_resend && (is_current || !was_holding) {
-            state.unconfirmed.clear();
+            state.unconfirmed = SharedList::new();
             state.holding_for_replacement = false;
           }
           if is_current
@@ -250,7 +251,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     let held =
       self.holding_for_replacement && seq_nr != self.first_seq_nr && matches!(message, MessageOrChunk::Message(_));
     if self.support_resend {
-      self.unconfirmed.push_back((seq_nr, message.clone(), ack));
+      self.unconfirmed.push((seq_nr, message.clone(), ack));
     }
     if seq_nr == self.first_seq_nr {
       self.start_resend_first_timer();
@@ -287,7 +288,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
   }
 
   fn resend_first(&self) {
-    if let Some((seq_nr, message, ack)) = self.unconfirmed.front() {
+    if let Some((seq_nr, message, ack)) = self.unconfirmed.oldest() {
       if *seq_nr == self.first_seq_nr {
         self.consumer.tell(self.sequenced(*seq_nr, message.clone(), true, *ack));
         return;
@@ -300,11 +301,11 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
 
   fn resend_from(&mut self, from_seq_nr: u64) {
     if from_seq_nr == 0 {
-      if let Some((head_seq_nr, ..)) = self.unconfirmed.front() {
+      if let Some((head_seq_nr, ..)) = self.unconfirmed.oldest() {
         self.first_seq_nr = *head_seq_nr;
       }
     }
-    for (seq_nr, message, ack) in &self.unconfirmed {
+    for (seq_nr, message, ack) in self.unconfirmed.oldest_first() {
       if *seq_nr >= from_seq_nr {
         self.consumer.tell(self.sequenced(*seq_nr, message.clone(), *seq_nr == self.first_seq_nr, *ack));
       }
@@ -312,7 +313,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
   }
 
   fn resend_unconfirmed(&self) {
-    for (seq_nr, message, ack) in &self.unconfirmed {
+    for (seq_nr, message, ack) in self.unconfirmed.oldest_first() {
       self.consumer.tell(self.sequenced(*seq_nr, message.clone(), *seq_nr == self.first_seq_nr, *ack));
     }
   }
@@ -337,10 +338,16 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
       self.connection.timers.cancel(RESEND_FIRST_TIMER_KEY);
       self.holding_for_replacement = false;
     }
-    if !self.holding_for_replacement {
-      while self.unconfirmed.front().is_some_and(|(seq_nr, ..)| *seq_nr <= new_confirmed_seq_nr) {
-        self.unconfirmed.pop_front();
+    if !self.holding_for_replacement
+      && self.unconfirmed.oldest().is_some_and(|(seq_nr, ..)| *seq_nr <= new_confirmed_seq_nr)
+    {
+      let mut unconfirmed = SharedList::new();
+      for entry in self.unconfirmed.oldest_first() {
+        if entry.0 > new_confirmed_seq_nr {
+          unconfirmed.push(entry.clone());
+        }
       }
+      self.unconfirmed = unconfirmed;
     }
   }
 }
