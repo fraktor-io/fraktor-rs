@@ -26,9 +26,7 @@ mod support {
   pub(super) use remote_mbt::{call, load, mismatch};
 }
 
-use std::collections::hash_map::RandomState;
-use std::hash::{BuildHasher, Hasher};
-use std::panic::{self, catch_unwind, AssertUnwindSafe};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::slice;
 use std::time::Duration;
 
@@ -42,7 +40,6 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc as KernelArc,
 };
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload};
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
   association::{AssociationRegistry, HandshakeInboundOutcome},
@@ -57,30 +54,6 @@ use fraktor_remote_kernel_domain::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 use support::{call, load, mismatch};
-
-struct ReplayHost;
-
-static HOST: ReplayHost = ReplayHost;
-
-impl ExecutionHost for ReplayHost {
-  fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
-    panic::catch_unwind(AssertUnwindSafe(body))
-  }
-
-  fn resume(&self, payload: PanicPayload) -> ! {
-    panic::resume_unwind(payload)
-  }
-
-  fn context_id(&self) -> Option<usize> {
-    None
-  }
-
-  fn random_u64(&self) -> u64 {
-    RandomState::new().build_hasher().finish()
-  }
-}
-
-define_execution_host!(HOST);
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]
