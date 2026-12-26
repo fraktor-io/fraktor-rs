@@ -1,6 +1,6 @@
 """Regenerates the fixtures of the supervision by /user (#681, #488).
 
-Each fixture maps named runs in crates/actor/bundle/specs to their states,
+Each fixture maps named runs in crates/actor/kernel/specs/interface to their states,
 keeping the fields that the replay in crates/actor/bundle/tests reads.
 Generation uses seed 0x417 and the Quint version pinned in package-lock.json.
 
@@ -22,6 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SEED = "0x417"
+SPEC_DIR = "crates/actor/kernel/specs/interface"
 SUPERVISION = (
     "input",
     "strategy",
@@ -107,13 +108,20 @@ def generate(spec: str, runs: dict[str, tuple[str, ...]], source: str | None = N
     return "{\n" + ",\n".join(lines) + "\n}\n"
 
 
+def spec_path(name: str) -> str:
+    return f"{SPEC_DIR}/{name}_contract.qnt"
+
+
 def main() -> int:
     args = sys.argv[1:]
     if args not in ([], ["--check"]):
         print("usage: python3 scripts/guardian_delivery_traces.py [--check]", file=sys.stderr)
         return 2
     for name, runs in RUNS_BY_SPEC.items():
-        spec = f"crates/actor/bundle/specs/interface/{name}_contract.qnt"
+        spec = spec_path(name)
+        if not (ROOT / spec).is_file():
+            print(f"{spec} does not exist; update SPEC_DIR", file=sys.stderr)
+            return 1
         outputs = {ROOT / f"crates/actor/bundle/tests/{name}_traces.json": generate(spec, runs)}
         source = (ROOT / spec).read_text()
         for mutant, (before, after) in MUTANTS_BY_SPEC.get(name, {}).items():
