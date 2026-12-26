@@ -22,11 +22,13 @@ use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_port::BlockingByteSourcePort;
 
 use crate::kernel::{
-  attributes::Attributes,
+  attributes::{Attributes, DispatcherAttribute},
+  dsl::Source,
   error::{AbruptTerminationError, StreamError},
+  graph_ops::{GraphFragment, GraphStage},
   io::{close_port, port_call, IoOperationIncompleteError, IoResult, IoResultFuture},
   operators::{SharedCore, SourceStage},
-  shape::OutletId,
+  shape::{Outlet, OutletId},
   stage::{CreateContext, OutHandler, StageContext, StageLogic},
   sync::Arc,
 };
@@ -36,7 +38,7 @@ type SourceFactory = Arc<dyn Fn() -> Result<Box<dyn BlockingByteSourcePort>, Str
 /// Emits the bytes of a blocking byte source in chunks of at most `chunk_size` bytes.
 #[derive(Clone)]
 pub struct InputStreamSourceStage {
-  factory: SourceFactory,
+  factory:    SourceFactory,
   chunk_size: usize,
   attributes: Attributes,
 }
@@ -53,15 +55,38 @@ impl InputStreamSourceStage {
   ) -> Self {
     assert!(chunk_size > 0, "chunkSize must be > 0 (was {chunk_size})");
     let boxed: Box<dyn Fn() -> Result<Box<dyn BlockingByteSourcePort>, StreamError> + Send + Sync> = Box::new(factory);
-    Self { factory: Arc::from(boxed), chunk_size, attributes: Attributes::name("inputStreamSource") }
+    let attributes = Attributes::name("inputStreamSource")
+      .and_attribute(DispatcherAttribute::blocking_io_or_override(&Attributes::none()));
+    Self { factory: Arc::from(boxed), chunk_size, attributes }
+  }
+
+  /// Adds `attributes`, for example a dispatcher overriding `ActorAttributes.IODispatcher`
+  /// (`InputStreamSource.scala:49`, `Stages.scala:143`).
+  #[must_use]
+  pub fn with_attributes(mut self, attributes: Attributes) -> Self {
+    self.attributes = self.attributes.and(&attributes);
+    self
+  }
+
+  /// Returns this stage's configured attributes, including `DefaultAttributes.inputStreamSource`.
+  #[must_use]
+  pub const fn attributes(&self) -> &Attributes {
+    &self.attributes
+  }
+
+  /// Wraps this stage into a [`Source`] preserving its default `IODispatcher` attributes and
+  /// async island isolation (`InputStreamSource.scala:49`, `Stages.scala:143`).
+  #[must_use]
+  pub fn into_source(self) -> Source<ByteString, IoResultFuture> {
+    Source::from_graph(GraphFragment::from_stage(self))
   }
 }
 
 struct InputStreamSourceState {
-  buffer: Vec<u8>,
+  buffer:           Vec<u8>,
   read_bytes_total: u64,
-  stream: Option<Box<dyn BlockingByteSourcePort>>,
-  io_result: IoResultFuture,
+  stream:           Option<Box<dyn BlockingByteSourcePort>>,
+  io_result:        IoResultFuture,
 }
 
 impl InputStreamSourceState {
@@ -138,19 +163,23 @@ impl OutHandler for InputStreamSourceOutHandler {
 impl SourceStage for InputStreamSourceStage {
   type Mat = IoResultFuture;
 
+  fn initial_attributes(&self) -> Attributes {
+    self.attributes.clone()
+  }
+
   fn create_logic_and_materialized_value(
     &self,
     out_conn: usize,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
-    let effective = cx.inherited().and(&self.attributes);
+    let effective = self.attributes.and(cx.inherited());
     let io_result = IoResultFuture::new();
     let state = SharedCore::new(
       InputStreamSourceState {
-        buffer: vec![0; self.chunk_size],
+        buffer:           vec![0; self.chunk_size],
         read_bytes_total: 0,
-        stream: None,
-        io_result: io_result.clone(),
+        stream:           None,
+        io_result:        io_result.clone(),
       },
       "InputStreamSource",
     );
@@ -189,5 +218,35 @@ impl SourceStage for InputStreamSourceStage {
     });
     logic.set_out_handler(0, Box::new(InputStreamSourceOutHandler { state }));
     Ok((logic, io_result))
+  }
+}
+
+impl GraphStage for InputStreamSourceStage {
+  type Mat = IoResultFuture;
+  type Shape = Outlet<ByteString>;
+
+  fn initial_attributes(&self) -> Attributes {
+    self.attributes.clone()
+  }
+
+  fn inlet_count(&self) -> usize {
+    0
+  }
+
+  fn outlet_count(&self) -> usize {
+    1
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    Outlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    _in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    SourceStage::create_logic_and_materialized_value(self, out_connections[0], cx)
   }
 }

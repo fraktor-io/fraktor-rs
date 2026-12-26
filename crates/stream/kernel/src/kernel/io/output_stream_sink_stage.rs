@@ -16,17 +16,19 @@
 
 //! `OutputStreamGraphStage` (`impl/io/OutputStreamGraphStage.scala:34-109`).
 
-use alloc::{boxed::Box, vec};
+use alloc::{boxed::Box, vec, vec::Vec};
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_port::BlockingByteSinkPort;
 
 use crate::kernel::{
-  attributes::Attributes,
+  attributes::{Attributes, DispatcherAttribute},
+  dsl::Sink,
   error::StreamError,
+  graph_ops::{GraphFragment, GraphStage},
   io::{close_port, port_call, IoOperationIncompleteError, IoResult, IoResultFuture},
   operators::{SharedCore, SinkStage},
-  shape::InletId,
+  shape::{Inlet, InletId},
   stage::{CreateContext, InHandler, StageContext, StageLogic},
   sync::Arc,
 };
@@ -36,7 +38,7 @@ type SinkFactory = Arc<dyn Fn() -> Result<Box<dyn BlockingByteSinkPort>, StreamE
 /// Writes every element to a blocking byte sink, flushing after each when `auto_flush` is set.
 #[derive(Clone)]
 pub struct OutputStreamSinkStage {
-  factory: SinkFactory,
+  factory:    SinkFactory,
   auto_flush: bool,
   attributes: Attributes,
 }
@@ -49,15 +51,38 @@ impl OutputStreamSinkStage {
     auto_flush: bool,
   ) -> Self {
     let boxed: Box<dyn Fn() -> Result<Box<dyn BlockingByteSinkPort>, StreamError> + Send + Sync> = Box::new(factory);
-    Self { factory: Arc::from(boxed), auto_flush, attributes: Attributes::name("outputStreamSink") }
+    let attributes = Attributes::name("outputStreamSink")
+      .and_attribute(DispatcherAttribute::blocking_io_or_override(&Attributes::none()));
+    Self { factory: Arc::from(boxed), auto_flush, attributes }
+  }
+
+  /// Adds `attributes`, for example a dispatcher overriding `ActorAttributes.IODispatcher`
+  /// (`OutputStreamGraphStage.scala:39`, `Stages.scala:174`).
+  #[must_use]
+  pub fn with_attributes(mut self, attributes: Attributes) -> Self {
+    self.attributes = self.attributes.and(&attributes);
+    self
+  }
+
+  /// Returns this stage's configured attributes, including `DefaultAttributes.outputStreamSink`.
+  #[must_use]
+  pub const fn attributes(&self) -> &Attributes {
+    &self.attributes
+  }
+
+  /// Wraps this stage into a [`Sink`] preserving its default `IODispatcher` attributes and
+  /// async island isolation (`OutputStreamGraphStage.scala:39`, `Stages.scala:174`).
+  #[must_use]
+  pub fn into_sink(self) -> Sink<ByteString, IoResultFuture> {
+    Sink::from_graph(GraphFragment::from_stage(self))
   }
 }
 
 struct OutputStreamSinkState {
-  stream: Option<Box<dyn BlockingByteSinkPort>>,
-  auto_flush: bool,
+  stream:        Option<Box<dyn BlockingByteSinkPort>>,
+  auto_flush:    bool,
   bytes_written: u64,
-  io_result: IoResultFuture,
+  io_result:     IoResultFuture,
 }
 
 impl OutputStreamSinkState {
@@ -118,19 +143,23 @@ impl InHandler for OutputStreamSinkInHandler {
 impl SinkStage for OutputStreamSinkStage {
   type Mat = IoResultFuture;
 
+  fn initial_attributes(&self) -> Attributes {
+    self.attributes.clone()
+  }
+
   fn create_logic_and_materialized_value(
     &self,
     in_conn: usize,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
-    let effective = cx.inherited().and(&self.attributes);
+    let effective = self.attributes.and(cx.inherited());
     let io_result = IoResultFuture::new();
     let state = SharedCore::new(
       OutputStreamSinkState {
-        stream: None,
-        auto_flush: self.auto_flush,
+        stream:        None,
+        auto_flush:    self.auto_flush,
         bytes_written: 0,
-        io_result: io_result.clone(),
+        io_result:     io_result.clone(),
       },
       "OutputStreamSink",
     );
@@ -181,5 +210,35 @@ impl SinkStage for OutputStreamSinkStage {
     });
     logic.set_in_handler(0, Box::new(OutputStreamSinkInHandler { state }));
     Ok((logic, io_result))
+  }
+}
+
+impl GraphStage for OutputStreamSinkStage {
+  type Mat = IoResultFuture;
+  type Shape = Inlet<ByteString>;
+
+  fn initial_attributes(&self) -> Attributes {
+    self.attributes.clone()
+  }
+
+  fn inlet_count(&self) -> usize {
+    1
+  }
+
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    Inlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    _out_connections: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    SinkStage::create_logic_and_materialized_value(self, in_connections[0], cx)
   }
 }

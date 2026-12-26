@@ -19,6 +19,7 @@
 use alloc::vec::Vec;
 
 use crate::kernel::{
+  attributes::Attributes,
   error::StreamError,
   stage::{CreateContext, StageLogic},
 };
@@ -32,6 +33,11 @@ pub trait GraphStage: Send + Sync + 'static {
   /// Value materialized alongside each [`StageLogic`]; use
   /// [`NotUsed`](crate::kernel::traversal::NotUsed) when the stage materializes no value.
   type Mat: Send + 'static;
+
+  /// Default attributes of this stage (`GraphStage.initialAttributes`, `GraphStage.scala:73`).
+  fn initial_attributes(&self) -> Attributes {
+    Attributes::none()
+  }
 
   /// Number of inlets.
   fn inlet_count(&self) -> usize;

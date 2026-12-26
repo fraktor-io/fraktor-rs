@@ -20,15 +20,19 @@ use alloc::{boxed::Box, collections::VecDeque, format, string::String, vec, vec:
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_kernel_domain::file_io::ChunkRead;
-use fraktor_stream_port::file::{FileChannelOpenerPort, FileChannelPort};
-use fraktor_stream_port::{IoErrorKind, PortIoError};
+use fraktor_stream_port::{
+  file::{FileChannelOpenerPort, FileChannelPort},
+  IoErrorKind, PortIoError,
+};
 
 use crate::kernel::{
-  attributes::{Attributes, InputBufferAttribute},
+  attributes::{Attributes, DispatcherAttribute, InputBufferAttribute},
+  dsl::Source,
   error::StreamError,
+  graph_ops::{GraphFragment, GraphStage},
   io::{close_port, port_call, IllegalArgumentError, IoOperationIncompleteError, IoResult, IoResultFuture},
   operators::{SharedCore, SourceStage},
-  shape::OutletId,
+  shape::{Outlet, OutletId},
   stage::{CreateContext, OutHandler, StageContext, StageLogic},
   sync::Arc,
 };
@@ -39,11 +43,11 @@ const DEFAULT_READ_AHEAD: usize = 16;
 /// [`FileChannelOpenerPort`].
 #[derive(Clone)]
 pub struct FileSourceStage {
-  opener: Arc<dyn FileChannelOpenerPort>,
-  path: String,
-  chunk_size: usize,
+  opener:         Arc<dyn FileChannelOpenerPort>,
+  path:           String,
+  chunk_size:     usize,
   start_position: u64,
-  attributes: Attributes,
+  attributes:     Attributes,
 }
 
 impl FileSourceStage {
@@ -59,25 +63,41 @@ impl FileSourceStage {
     start_position: u64,
   ) -> Self {
     assert!(chunk_size > 0, "chunkSize must be greater than 0");
-    Self { opener, path: path.into(), chunk_size, start_position, attributes: Attributes::name("fileSource") }
+    let attributes =
+      Attributes::name("fileSource").and_attribute(DispatcherAttribute::blocking_io_or_override(&Attributes::none()));
+    Self { opener, path: path.into(), chunk_size, start_position, attributes }
   }
 
-  /// Adds `attributes`, for example an input buffer that bounds the read-ahead.
+  /// Adds `attributes`, for example an input buffer that bounds the read-ahead or a dispatcher
+  /// overriding `ActorAttributes.IODispatcher` (`FileIO.scala:64`, `Stages.scala:145`).
   #[must_use]
   pub fn with_attributes(mut self, attributes: Attributes) -> Self {
     self.attributes = self.attributes.and(&attributes);
     self
   }
+
+  /// Returns this stage's configured attributes, including `DefaultAttributes.fileSource`.
+  #[must_use]
+  pub const fn attributes(&self) -> &Attributes {
+    &self.attributes
+  }
+
+  /// Wraps this stage into a [`Source`] preserving its default `IODispatcher` attributes and
+  /// async island isolation (`FileIO.scala:64`, `Stages.scala:145`).
+  #[must_use]
+  pub fn into_source(self) -> Source<ByteString, IoResultFuture> {
+    Source::from_graph(GraphFragment::from_stage(self))
+  }
 }
 
 struct FileSourceState {
-  chunk_size: usize,
-  max_read_ahead: usize,
-  channel: Option<Box<dyn FileChannelPort>>,
-  position: u64,
+  chunk_size:      usize,
+  max_read_ahead:  usize,
+  channel:         Option<Box<dyn FileChannelPort>>,
+  position:        u64,
   eof_encountered: bool,
-  emitting: VecDeque<ByteString>,
-  io_result: IoResultFuture,
+  emitting:        VecDeque<ByteString>,
+  io_result:       IoResultFuture,
 }
 
 impl FileSourceState {
@@ -193,12 +213,16 @@ impl OutHandler for FileSourceOutHandler {
 impl SourceStage for FileSourceStage {
   type Mat = IoResultFuture;
 
+  fn initial_attributes(&self) -> Attributes {
+    self.attributes.clone()
+  }
+
   fn create_logic_and_materialized_value(
     &self,
     out_conn: usize,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
-    let effective = cx.inherited().and(&self.attributes);
+    let effective = self.attributes.and(cx.inherited());
     let max_read_ahead =
       effective.get::<InputBufferAttribute>().map_or(DEFAULT_READ_AHEAD, |buffer| buffer.max() as usize);
     let io_result = IoResultFuture::new();
@@ -243,5 +267,35 @@ impl SourceStage for FileSourceStage {
     });
     logic.set_out_handler(0, Box::new(FileSourceOutHandler { state }));
     Ok((logic, io_result))
+  }
+}
+
+impl GraphStage for FileSourceStage {
+  type Mat = IoResultFuture;
+  type Shape = Outlet<ByteString>;
+
+  fn initial_attributes(&self) -> Attributes {
+    self.attributes.clone()
+  }
+
+  fn inlet_count(&self) -> usize {
+    0
+  }
+
+  fn outlet_count(&self) -> usize {
+    1
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    Outlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    _in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    SourceStage::create_logic_and_materialized_value(self, out_connections[0], cx)
   }
 }

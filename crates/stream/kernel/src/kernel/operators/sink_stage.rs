@@ -17,6 +17,7 @@
 //! Sink blueprint creating a one-in [`StageLogic`] (`GraphStage[SinkShape]`).
 
 use crate::kernel::{
+  attributes::Attributes,
   error::StreamError,
   stage::{CreateContext, StageLogic},
 };
@@ -26,6 +27,11 @@ use crate::kernel::{
 pub trait SinkStage: Send + Sync + 'static {
   /// Value materialized alongside each [`StageLogic`].
   type Mat: Send + 'static;
+
+  /// Default attributes of this sink stage (`GraphStage.initialAttributes`, `GraphStage.scala:73`).
+  fn initial_attributes(&self) -> Attributes {
+    Attributes::none()
+  }
 
   /// Creates fresh stage logic and materialized value wired to `in_conn`.
   ///

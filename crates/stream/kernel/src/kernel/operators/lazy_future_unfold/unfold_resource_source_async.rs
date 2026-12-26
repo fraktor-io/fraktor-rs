@@ -31,9 +31,12 @@ use fraktor_stream_kernel_domain::supervision::SupervisionDirective;
 use crate::{
   async_map::StageFuture,
   kernel::{
+    attributes::{Attributes, DispatcherAttribute},
+    dsl::Source,
     error::StreamError,
+    graph_ops::{GraphFragment, GraphStage},
     operators::SourceStage,
-    shape::OutletId,
+    shape::{Outlet, OutletId},
     stage::{CreateContext, OutHandler, StageContext, StageLogic, WakeGate},
     stage_actor::StreamSupervisor,
     supervision::SupervisionDecider,
@@ -56,8 +59,8 @@ type CloseFn<R> = Arc<dyn Fn(R) -> StageFuture<()> + Send + Sync>;
 /// completes.
 pub struct UnfoldResourceSourceAsync<R, T> {
   create: CreateFn<R>,
-  read: ReadFn<R, T>,
-  close: CloseFn<R>,
+  read:   ReadFn<R, T>,
+  close:  CloseFn<R>,
 }
 
 impl<R, T> UnfoldResourceSourceAsync<R, T> {
@@ -69,6 +72,16 @@ impl<R, T> UnfoldResourceSourceAsync<R, T> {
     close: impl Fn(R) -> StageFuture<()> + Send + Sync + 'static,
   ) -> Self {
     Self { create: Arc::new(create), read: Arc::new(read), close: Arc::new(close) }
+  }
+
+  /// Wraps this stage into a [`Source`] preserving its default `IODispatcher` attributes and
+  /// async island isolation (`UnfoldResourceSourceAsync.scala:44`, `Stages.scala:147`).
+  #[must_use]
+  pub fn into_source(self) -> Source<T>
+  where
+    R: Send + 'static,
+    T: Send + 'static, {
+    Source::from_graph(GraphFragment::from_stage(self))
   }
 }
 
@@ -83,17 +96,17 @@ enum Step<R, T> {
 
 struct Slots<R, T> {
   resource: Option<R>,
-  step: Option<StageFuture<Step<R, T>>>,
-  wake: Option<(Waker, WakeGate)>,
+  step:     Option<StageFuture<Step<R, T>>>,
+  wake:     Option<(Waker, WakeGate)>,
 }
 
 struct ResourceCore<R, T> {
-  create: CreateFn<R>,
-  read: ReadFn<R, T>,
-  close: CloseFn<R>,
-  decider: SupervisionDecider,
+  create:   CreateFn<R>,
+  read:     ReadFn<R, T>,
+  close:    CloseFn<R>,
+  decider:  SupervisionDecider,
   executor: Option<Arc<dyn TaskExecutor>>,
-  slots: LockCell<Slots<R, T>>,
+  slots:    LockCell<Slots<R, T>>,
 }
 
 impl<R: Send + 'static, T: Send + 'static> ResourceCore<R, T> {
@@ -187,7 +200,7 @@ impl<R: Send + 'static, T: Send + 'static> ResourceCore<R, T> {
   fn stop(&self) {
     struct CloseOnDrop<R: Send + 'static> {
       resource: Option<R>,
-      close: CloseFn<R>,
+      close:    CloseFn<R>,
     }
     impl<R: Send + 'static> Drop for CloseOnDrop<R> {
       fn drop(&mut self) {
@@ -243,6 +256,11 @@ impl<R: Send + 'static, T: Send + 'static> OutHandler for ResourceOut<R, T> {
 impl<R: Send + 'static, T: Send + 'static> SourceStage for UnfoldResourceSourceAsync<R, T> {
   type Mat = NotUsed;
 
+  fn initial_attributes(&self) -> Attributes {
+    Attributes::name("unfoldResourceSourceAsync")
+      .and_attribute(DispatcherAttribute::blocking_io_or_override(&Attributes::none()))
+  }
+
   fn create_logic_and_materialized_value(
     &self,
     out_conn: usize,
@@ -271,5 +289,35 @@ impl<R: Send + 'static, T: Send + 'static> SourceStage for UnfoldResourceSourceA
     logic.set_post_stop(move || stopping.stop());
     logic.set_out_handler(0, Box::new(ResourceOut(core)));
     Ok((logic, NotUsed))
+  }
+}
+
+impl<R: Send + 'static, T: Send + 'static> GraphStage for UnfoldResourceSourceAsync<R, T> {
+  type Mat = NotUsed;
+  type Shape = Outlet<T>;
+
+  fn initial_attributes(&self) -> Attributes {
+    SourceStage::initial_attributes(self)
+  }
+
+  fn inlet_count(&self) -> usize {
+    0
+  }
+
+  fn outlet_count(&self) -> usize {
+    1
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    Outlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    _in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    SourceStage::create_logic_and_materialized_value(self, out_connections[0], cx)
   }
 }

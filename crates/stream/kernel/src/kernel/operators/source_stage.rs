@@ -17,6 +17,7 @@
 //! A source operator wired into a linear island by its outlet connection.
 
 use crate::kernel::{
+  attributes::Attributes,
   error::StreamError,
   stage::{CreateContext, StageLogic},
 };
@@ -25,6 +26,12 @@ use crate::kernel::{
 pub trait SourceStage: Send + Sync + 'static {
   /// Value materialized alongside each [`StageLogic`].
   type Mat: Send + 'static;
+
+  /// Default attributes of this source stage (`GraphStage.initialAttributes`,
+  /// `GraphStage.scala:73`).
+  fn initial_attributes(&self) -> Attributes {
+    Attributes::none()
+  }
 
   /// Creates fresh stage logic and materialized value wired to `out_conn`.
   ///

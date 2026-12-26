@@ -20,9 +20,9 @@ use alloc::string::String;
 use core::any::Any;
 
 use fraktor_actor_kernel::kernel::dispatch::DEFAULT_DISPATCHER_ID;
-use fraktor_stream_kernel_domain::attributes::AttributeKind;
+use fraktor_stream_kernel_domain::{attributes::AttributeKind, file_io::DispatcherSelection};
 
-use super::Attribute;
+use super::{Attribute, Attributes};
 
 /// Mandatory attribute naming the execution dispatcher for an island.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,7 +33,9 @@ pub struct DispatcherAttribute {
 impl DispatcherAttribute {
   /// Default dispatcher identifier (`pekko.actor.default-dispatcher`, `reference.conf:22`).
   pub const DEFAULT_DISPATCHER: &'static str = DEFAULT_DISPATCHER_ID;
-
+  /// Default blocking I/O dispatcher configuration path (`ActorAttributes.IODispatcher`,
+  /// `Attributes.scala:833`, `reference.conf:35`).
+  pub const IO_DISPATCHER: &'static str = "pekko.stream.materializer.blocking-io-dispatcher";
   /// Default mailbox configuration name for stream supervisor and interpreter actors
   /// (`PhasedFusingActorMaterializer.scala:62`, `reference.conf:28-30`).
   pub const STREAM_MAILBOX_CONFIG_NAME: &'static str = "pekko.stream.materializer.mailbox";
@@ -42,6 +44,24 @@ impl DispatcherAttribute {
   #[must_use]
   pub fn new(dispatcher: impl Into<String>) -> Self {
     Self { dispatcher: dispatcher.into() }
+  }
+
+  /// Creates the default blocking I/O dispatcher attribute (`ActorAttributes.IODispatcher`,
+  /// `Attributes.scala:833`, `Stages.scala:28`).
+  #[must_use]
+  pub fn io_dispatcher() -> Self {
+    Self::new(Self::IO_DISPATCHER)
+  }
+
+  /// Selects the explicit dispatcher in `overrides` when present, or falls back to
+  /// [`Self::io_dispatcher`] via [`DispatcherSelection::select`] (`FileIO.scala`, `Stages.scala`).
+  #[must_use]
+  pub fn blocking_io_or_override(overrides: &Attributes) -> Self {
+    let explicit = overrides.get::<Self>();
+    match DispatcherSelection::select(explicit.is_some()) {
+      | DispatcherSelection::Attribute => explicit.cloned().unwrap_or_else(Self::io_dispatcher),
+      | DispatcherSelection::BlockingIo => Self::io_dispatcher(),
+    }
   }
 
   /// Returns the dispatcher identifier.

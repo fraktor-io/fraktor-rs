@@ -45,6 +45,7 @@ mod sync_processing_limit_attribute;
 mod tests;
 
 use alloc::format;
+
 pub use async_boundary_attribute::AsyncBoundaryAttribute;
 pub use attribute::Attribute;
 pub use cancellation_strategy_attribute::CancellationStrategyAttribute;
@@ -63,7 +64,7 @@ pub use sync_processing_limit_attribute::SyncProcessingLimitAttribute;
 #[derive(Debug, Clone)]
 pub struct Attributes {
   attribute_list: Vec<Arc<dyn Attribute>>,
-  mandatory_map: BTreeMap<TypeId, Arc<dyn Attribute>>,
+  mandatory_map:  BTreeMap<TypeId, Arc<dyn Attribute>>,
 }
 
 impl Attributes {
@@ -112,6 +113,13 @@ impl Attributes {
   #[must_use]
   pub fn dispatcher(dispatcher: impl Into<String>) -> Self {
     Self::from_attribute(DispatcherAttribute::new(dispatcher))
+  }
+
+  /// Creates an `Attributes` with [`DispatcherAttribute::io_dispatcher`]
+  /// (`ActorAttributes.IODispatcher`, `Attributes.scala:833`, `Stages.scala:28`).
+  #[must_use]
+  pub fn io_dispatcher() -> Self {
+    Self::from_attribute(DispatcherAttribute::io_dispatcher())
   }
 
   /// Creates an `Attributes` with a single [`SupervisionStrategyAttribute`]

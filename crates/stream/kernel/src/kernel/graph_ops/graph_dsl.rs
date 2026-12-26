@@ -40,12 +40,12 @@ static NEXT_BUILDER_ID: AtomicUsize = AtomicUsize::new(1);
 /// Mutable builder that records stages, wiring, and deferred materialized-value operations as the
 /// steps of one traversal, then finalizes into a reusable [`PartialGraph`] or [`ClosedGraph`].
 pub struct GraphDsl {
-  builder_id: usize,
-  nodes: Vec<StageNode>,
+  builder_id:      usize,
+  nodes:           Vec<StageNode>,
   /// Holds the [`MatSlots`] of this builder as its only materialized value.
-  traversal: TraversalBuilder,
-  slot_count: usize,
-  status: GraphBuildStatus,
+  traversal:       TraversalBuilder,
+  slot_count:      usize,
+  status:          GraphBuildStatus,
   top_level_items: usize,
   root_attributes: Attributes,
 }
@@ -128,14 +128,28 @@ impl GraphDsl {
 
   /// Adds `stage` with `attributes` and returns its shape and materialized-value handle.
   ///
-  /// The stage gets an island of its own when `attributes` hold an async boundary or a dispatcher
-  /// (`Attributes.scala:86-92`, `TraversalBuilder.scala:478-481`).
+  /// The stage gets an island of its own when its [`GraphStage::initial_attributes`] or
+  /// `attributes` hold an async boundary or a dispatcher
+  /// (`Attributes.scala:86-92`, `GraphStage.scala:73-84`, `TraversalBuilder.scala:478-481`).
   pub fn add_mat_with_attributes<G: GraphStage>(
     &mut self,
     stage: impl Into<StageRef<G>>,
     attributes: Attributes,
   ) -> (G::Shape, Mat<G::Mat>) {
     let stage_ref = stage.into();
+    let effective = stage_ref.initial_attributes().and(&attributes);
+    self.add_mat_raw(stage_ref, effective)
+  }
+
+  /// Adds `stage` using `attributes` directly, without re-applying `stage.initial_attributes()`.
+  /// Used by [`GraphFragment::from_stage`](super::GraphFragment::from_stage) so the fragment's
+  /// outer attributes hold `initial_attributes` and remain overridable by `add_attributes` /
+  /// `with_attributes`.
+  pub(crate) fn add_mat_raw<G: GraphStage>(
+    &mut self,
+    stage_ref: StageRef<G>,
+    attributes: Attributes,
+  ) -> (G::Shape, Mat<G::Mat>) {
     let index = self.nodes.len();
     let shape = stage_ref.shape(index);
     let (inlets, outlets) = (stage_ref.inlet_count(), stage_ref.outlet_count());
@@ -182,8 +196,7 @@ impl GraphDsl {
   ) -> Result<UniformFanInShape<T>, GraphWiringError>
   where
     T: Send + 'static,
-    G: GraphStage<Shape = UniformFanInShape<T>>,
-  {
+    G: GraphStage<Shape = UniformFanInShape<T>>, {
     let inner = self.add(stage);
     let mut inlets = Vec::with_capacity(inner.inlets().len());
     for inner_inlet in inner.inlets() {

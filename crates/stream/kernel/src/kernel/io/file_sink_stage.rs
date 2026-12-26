@@ -16,17 +16,19 @@
 
 //! `FileOutputStage` (`impl/io/FileOutputStage.scala:40-128`).
 
-use alloc::{boxed::Box, string::String, vec};
+use alloc::{boxed::Box, string::String, vec, vec::Vec};
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_port::file::{FileChannelOpenerPort, FileChannelPort, FileWriteOptions};
 
 use crate::kernel::{
-  attributes::Attributes,
+  attributes::{Attributes, DispatcherAttribute},
+  dsl::Sink,
   error::{AbruptTerminationError, StreamError},
+  graph_ops::{GraphFragment, GraphStage},
   io::{close_port, port_call, IoOperationIncompleteError, IoResult, IoResultFuture},
   operators::{SharedCore, SinkStage},
-  shape::InletId,
+  shape::{Inlet, InletId},
   stage::{CreateContext, InHandler, StageContext, StageLogic},
   sync::Arc,
 };
@@ -34,11 +36,11 @@ use crate::kernel::{
 /// Writes every element to a file opened through a [`FileChannelOpenerPort`].
 #[derive(Clone)]
 pub struct FileSinkStage {
-  opener: Arc<dyn FileChannelOpenerPort>,
-  path: String,
-  options: FileWriteOptions,
+  opener:         Arc<dyn FileChannelOpenerPort>,
+  path:           String,
+  options:        FileWriteOptions,
   start_position: u64,
-  attributes: Attributes,
+  attributes:     Attributes,
 }
 
 impl FileSinkStage {
@@ -50,21 +52,37 @@ impl FileSinkStage {
     options: FileWriteOptions,
     start_position: u64,
   ) -> Self {
-    Self { opener, path: path.into(), options, start_position, attributes: Attributes::name("fileSink") }
+    let attributes =
+      Attributes::name("fileSink").and_attribute(DispatcherAttribute::blocking_io_or_override(&Attributes::none()));
+    Self { opener, path: path.into(), options, start_position, attributes }
   }
 
-  /// Adds `attributes`.
+  /// Adds `attributes`, for example a dispatcher overriding `ActorAttributes.IODispatcher`
+  /// (`FileOutputStage.scala:48`, `Stages.scala:176`).
   #[must_use]
   pub fn with_attributes(mut self, attributes: Attributes) -> Self {
     self.attributes = self.attributes.and(&attributes);
     self
   }
+
+  /// Returns this stage's configured attributes, including `DefaultAttributes.fileSink`.
+  #[must_use]
+  pub const fn attributes(&self) -> &Attributes {
+    &self.attributes
+  }
+
+  /// Wraps this stage into a [`Sink`] preserving its default `IODispatcher` attributes and
+  /// async island isolation (`FileOutputStage.scala:48`, `Stages.scala:176`).
+  #[must_use]
+  pub fn into_sink(self) -> Sink<ByteString, IoResultFuture> {
+    Sink::from_graph(GraphFragment::from_stage(self))
+  }
 }
 
 struct FileSinkState {
-  channel: Option<Box<dyn FileChannelPort>>,
+  channel:       Option<Box<dyn FileChannelPort>>,
   bytes_written: u64,
-  io_result: IoResultFuture,
+  io_result:     IoResultFuture,
 }
 
 impl FileSinkState {
@@ -139,12 +157,16 @@ impl InHandler for FileSinkInHandler {
 impl SinkStage for FileSinkStage {
   type Mat = IoResultFuture;
 
+  fn initial_attributes(&self) -> Attributes {
+    self.attributes.clone()
+  }
+
   fn create_logic_and_materialized_value(
     &self,
     in_conn: usize,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
-    let effective = cx.inherited().and(&self.attributes);
+    let effective = self.attributes.and(cx.inherited());
     let io_result = IoResultFuture::new();
     let state =
       SharedCore::new(FileSinkState { channel: None, bytes_written: 0, io_result: io_result.clone() }, "FileSink");
@@ -182,5 +204,35 @@ impl SinkStage for FileSinkStage {
     });
     logic.set_in_handler(0, Box::new(FileSinkInHandler { state }));
     Ok((logic, io_result))
+  }
+}
+
+impl GraphStage for FileSinkStage {
+  type Mat = IoResultFuture;
+  type Shape = Inlet<ByteString>;
+
+  fn initial_attributes(&self) -> Attributes {
+    self.attributes.clone()
+  }
+
+  fn inlet_count(&self) -> usize {
+    1
+  }
+
+  fn outlet_count(&self) -> usize {
+    0
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    Inlet::new(stage, 0)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    in_connections: Vec<usize>,
+    _out_connections: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    SinkStage::create_logic_and_materialized_value(self, in_connections[0], cx)
   }
 }
