@@ -46,7 +46,6 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
-  adapter::typed::TypedActorRefOps,
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
   context::ActorContext,
 };
@@ -65,16 +64,16 @@ use fraktor_persistence_typed::{
   EventSourcedEffector, EventSourcedEffectorConfig, SnapshotAdapter,
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver as ItfReplayDriver, StepView};
-use fraktor_testkit_typed::ManualTime;
 use quint_connect::{Config, Driver, Result as QuintResult, State as QuintState, Step};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-  aggregate_fixture::{run_until_idle, test_kit_with_setup, Event, IdAdapter, State, TestKit},
+  aggregate_fixture::{Event, IdAdapter, State},
+  four_phase_host::Host,
   mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, Mutant, ReplayDriver},
 };
 
-const SPEC: &str = "specs/interface/persistence_typed_four_phase_contract.qnt";
+pub(crate) const SPEC: &str = "specs/interface/persistence_typed_four_phase_contract.qnt";
 const JOURNAL_ID: &str = "mbt.journal";
 const SNAPSHOT_ID: &str = "mbt.snapshot";
 const PIDS: [&str; 2] = ["entity-0", "entity-1"];
@@ -395,7 +394,7 @@ enum Cmd {
 
 #[derive(Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Observed {
+pub(crate) struct Observed {
   optional_snap: bool,
   backoff: bool,
   seeded: usize,
@@ -418,9 +417,10 @@ struct Observed {
   teardown: [String; 2],
 }
 
-struct FourPhaseWorld {
-  kit: Option<TestKit>,
-  time: Option<ManualTime>,
+pub(crate) struct FourPhaseWorld {
+  start_host: fn(PersistenceSetup) -> Host,
+  recovery_timeout: Duration,
+  host: Option<Host>,
   journal: MbtJournal,
   snaps: MbtSnapshotStore,
   optional_snap: bool,
@@ -437,7 +437,6 @@ struct FourPhaseWorld {
   state_len: [Arc<AtomicUsize>; 2],
   sent_reads: [usize; 2],
   handled_reads: [Arc<AtomicUsize>; 2],
-  post_rec_snap: [bool; 2],
   backing_off: [bool; 2],
   /// Whether an entity persisted an event and its callback has not run yet.
   callback_due: [Arc<AtomicBool>; 2],
@@ -451,9 +450,14 @@ struct FourPhaseWorld {
 
 impl FourPhaseWorld {
   fn new() -> Self {
+    Self::on(Host::driven, RECOVERY_TIMEOUT)
+  }
+
+  pub(crate) fn on(start_host: fn(PersistenceSetup) -> Host, recovery_timeout: Duration) -> Self {
     Self {
-      kit: None,
-      time: None,
+      start_host,
+      recovery_timeout,
+      host: None,
       journal: MbtJournal::default(),
       snaps: MbtSnapshotStore::default(),
       optional_snap: false,
@@ -469,7 +473,6 @@ impl FourPhaseWorld {
       state_len: [Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0))],
       sent_reads: [0, 0],
       handled_reads: [Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0))],
-      post_rec_snap: [false, false],
       backing_off: [false, false],
       callback_due: [Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false))],
       fail_snapshot_signal: [Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false))],
@@ -492,7 +495,7 @@ impl FourPhaseWorld {
       let j = j.clone();
       Ok(AsyncWriteJournal::props(move || j.clone()))
     })
-    .with_journal(JournalSettings::new().with_recovery_event_timeout(RECOVERY_TIMEOUT));
+    .with_journal(JournalSettings::new().with_recovery_event_timeout(self.recovery_timeout));
     let snapshot_plugin = PluginSettings::new(move |_, _| {
       let s = s.clone();
       Ok(SnapshotStore::props(move || s.clone()))
@@ -504,8 +507,7 @@ impl FourPhaseWorld {
       .with_plugin(SNAPSHOT_ID, snapshot_plugin)
       .with_default_snapshot_store(SNAPSHOT_ID)
       .with_max_concurrent_recoveries(1);
-    let kit = test_kit_with_setup("FourPhaseMbt", ManualTime::config().with_setup(persistence));
-    let time = ManualTime::from_system(kit.system());
+    let host = (self.start_host)(persistence);
 
     // Seed entity 0 before enabling gates so recovery observes seeded events cleanly.
     if seeded > 0 {
@@ -519,49 +521,53 @@ impl FourPhaseWorld {
         IdAdapter,
       )
       .with_recovery(Recovery::None);
-      let seeder = kit.spawn(EventSourcedEffector::behavior(seed_cfg, |_, _, eff| {
+      let last = seeded as u64;
+      let seeding = EventSourcedEffector::behavior(seed_cfg, move |_, _, eff| {
         Ok(Behaviors::try_receive(move |ctx: &mut dyn ActorContext<Cmd>, cmd: Cmd| match cmd {
-          | Cmd::Add(v) => eff.persist_event(ctx, Event(v, PhantomData), |_, _| Ok(Behaviors::same())),
+          | Cmd::Add(v) => eff.persist_event(ctx, Event(v, PhantomData), move |_, event| {
+            Ok(if event.0 == last { Behaviors::stopped() } else { Behaviors::same() })
+          }),
           | Cmd::AddBatch(_) | Cmd::Read => Ok(Behaviors::same()),
         }))
-      }));
-      run_until_idle(&kit);
-      for i in 1..=seeded {
-        seeder.tell(Cmd::Add(i as u64));
+      });
+      let seeder = host.spawn(seeding, "seeder");
+      for v in 1..=last {
+        seeder.tell(Cmd::Add(v));
       }
-      run_until_idle(&kit);
-      kit.stop(&seeder);
-      run_until_idle(&kit);
+      host.wait_for_end(&seeder);
     }
 
     self.journal.read_gate.set_hold(true);
     self.journal.write_gate.set_hold(true);
     self.snaps.load_gate.set_hold(true);
     self.snaps.save_gate.set_hold(true);
-    self.time = Some(time);
-    self.kit = Some(kit);
+    self.host = Some(host);
     self.listen_to_teardown_errors();
+  }
+
+  fn host(&self) -> &Host {
+    self.host.as_ref().expect("Init comes first")
   }
 
   /// Notes the errors of the teardown handlers that the system logs.
   fn listen_to_teardown_errors(&self) {
-    let system = self.kit.as_ref().expect("kit").system().classic().downgrade();
+    let system = self.host().system().classic().downgrade();
     let log = Arc::clone(&self.teardown);
     let listener = system.function_ref("teardown-errors", move |_: Option<&ClassicActorRef>, message: Message| {
       if let Some(event) = message.downcast_ref::<ErrorEvent>() {
         note_teardown_error(&log, event);
       }
     });
-    let system = self.kit.as_ref().expect("kit").system().classic();
+    let system = self.host().system().classic();
     system.event_stream().subscribe(Some(listener), EventClass::of::<ErrorEvent>());
   }
 
   fn spawn_entity(&mut self, id: usize) {
-    let kit = self.kit.as_ref().expect("kit");
-    let watched = kit.spawn(Behaviors::receive_message(|()| Behaviors::stopped()));
+    let host = self.host.as_ref().expect("Init comes first");
+    let watched = host.spawn(Behaviors::receive_message(|()| Behaviors::stopped()), &format!("watched-{id}"));
     let watched_ref = watched.clone();
     self.watched[id] = Some(watched);
-    let noted = kit.spawn(Behaviors::receive_message(|()| Behaviors::stopped()));
+    let noted = host.spawn(Behaviors::receive_message(|()| Behaviors::stopped()), &format!("noted-{id}"));
     let (noted_ref, noted_in_handler) = (noted.clone(), noted.clone());
     self.noted[id] = Some(noted);
     let signal_len = Arc::clone(&self.signal_len[id]);
@@ -666,22 +672,17 @@ impl FourPhaseWorld {
       }))
     });
     let inner = Behaviors::supervise(inner).on_failure::<SignalHandlerFailed>(SupervisorStrategy::resume());
-    let actor = kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<Cmd>| {
+    let entity = Behaviors::setup(move |ctx: &mut dyn ActorContext<Cmd>| {
       ctx.watch(&watched_ref);
       ctx.watch(&noted_ref);
       inner.clone()
-    }));
-    self.actors[id] = Some(actor);
-    run_until_idle(kit);
+    });
+    self.actors[id] = Some(host.spawn(entity, PIDS[id]));
+    host.settle();
   }
 
   fn is_terminated(&self, id: usize) -> bool {
-    let Some(actor) = self.actors[id].as_ref() else {
-      return false;
-    };
-    let kit = self.kit.as_ref().expect("kit");
-    let classic = actor.to_classic().expect("classic");
-    kit.system().classic().is_actor_terminated(&classic)
+    self.actors[id].as_ref().is_some_and(|actor| self.host().is_terminated(actor))
   }
 
   fn entity_phase(&self, id: usize) -> String {
@@ -690,6 +691,10 @@ impl FourPhaseWorld {
     }
     if self.is_terminated(id) {
       return "Stopped".into();
+    }
+    // Until the model lets the delay pass, also when a real clock was faster.
+    if self.backing_off[id] {
+      return "BackingOff".into();
     }
     let pid = PIDS[id];
     if self.snaps.load_gate.has_pending_for(pid) {
@@ -703,9 +708,6 @@ impl FourPhaseWorld {
     }
     if self.journal.write_gate.has_pending_for(pid) {
       return "Persisting".into();
-    }
-    if self.backing_off[id] {
-      return "BackingOff".into();
     }
     if self.callback_due[id].load(Ordering::SeqCst) {
       return "HeldSnap".into();
@@ -739,38 +741,30 @@ impl ItfReplayDriver for FourPhaseWorld {
       | "SnapLoadOk" => {
         let id = pick::<usize>(step, "id");
         self.snaps.load_gate.release_for(PIDS[id], Reply::Ok);
-        run_until_idle(self.kit.as_ref().expect("kit"));
+        self.host().settle();
       },
       | "SnapLoadFail" => {
         let id = pick::<usize>(step, "id");
         self.snaps.load_gate.release_for(PIDS[id], Reply::Fail);
-        run_until_idle(self.kit.as_ref().expect("kit"));
-        if !self.optional_snap && self.backoff && !self.is_terminated(id) {
-          self.backing_off[id] = true;
-        }
+        self.host().settle();
+        self.backing_off[id] = self.backoff && !self.optional_snap;
       },
       | "ReplayOk" => {
         let id = pick::<usize>(step, "id");
         self.journal.read_gate.release_for(PIDS[id], Reply::Ok);
-        run_until_idle(self.kit.as_ref().expect("kit"));
-        if self.snaps.save_gate.has_pending_for(PIDS[id]) {
-          self.post_rec_snap[id] = true;
-        }
+        self.host().settle();
       },
       | "RecoveryTimeout" => {
         let id = pick::<usize>(step, "id");
-        self.time.as_ref().expect("time").time_passes(RECOVERY_TIMEOUT + Duration::from_secs(1));
-        run_until_idle(self.kit.as_ref().expect("kit"));
+        self.host().time_passes(self.recovery_timeout + Duration::from_secs(1));
         self.snaps.load_gate.discard_for(PIDS[id]);
         self.journal.read_gate.discard_for(PIDS[id]);
-        if self.backoff && !self.is_terminated(id) {
-          self.backing_off[id] = true;
-        }
+        self.backing_off[id] = self.backoff;
       },
       | "RecoveryTerminated" => {
         let id = pick::<usize>(step, "id");
         self.watched[id].as_ref().expect("watched").tell(());
-        run_until_idle(self.kit.as_ref().expect("kit"));
+        self.host().settle();
         self.snaps.load_gate.discard_for(PIDS[id]);
         self.journal.read_gate.discard_for(PIDS[id]);
       },
@@ -794,50 +788,46 @@ impl ItfReplayDriver for FourPhaseWorld {
           },
           | other => panic!("unknown cmd kind {other}"),
         }
-        run_until_idle(self.kit.as_ref().expect("kit"));
+        self.host().settle();
       },
       | "SignalDuringWrite" => {
         let id = pick::<usize>(step, "id");
         self.noted[id].take().expect("an actor that still runs").tell(());
-        run_until_idle(self.kit.as_ref().expect("kit"));
+        self.host().settle();
       },
       | "WriteOk" => {
         let id = pick::<usize>(step, "id");
         self.journal.write_gate.release_for(PIDS[id], Reply::Ok);
-        run_until_idle(self.kit.as_ref().expect("kit"));
+        self.host().settle();
       },
       | "WriteFail" => {
         let id = pick::<usize>(step, "id");
         self.journal.write_gate.release_for(PIDS[id], Reply::Fail);
-        run_until_idle(self.kit.as_ref().expect("kit"));
-        if self.backoff && !self.is_terminated(id) {
-          self.backing_off[id] = true;
-        }
+        self.host().settle();
+        self.backing_off[id] = self.backoff;
       },
       | "WriteReject" => {
         let id = pick::<usize>(step, "id");
         self.journal.write_gate.release_for(PIDS[id], Reply::Reject);
-        run_until_idle(self.kit.as_ref().expect("kit"));
+        self.host().settle();
       },
       | "SnapSaveOk" => {
         let id = pick::<usize>(step, "id");
-        self.post_rec_snap[id] = false;
         self.snaps.save_gate.release_for(PIDS[id], Reply::Ok);
-        run_until_idle(self.kit.as_ref().expect("kit"));
+        self.host().settle();
       },
       | "SnapSignalFail" => {
         let id = pick::<usize>(step, "id");
         self.fail_snapshot_signal[id].store(true, Ordering::SeqCst);
         self.snaps.save_gate.release_for(PIDS[id], Reply::Ok);
-        run_until_idle(self.kit.as_ref().expect("kit"));
+        self.host().settle();
       },
       | "BackoffElapsed" => {
         let id = pick::<usize>(step, "id");
         self.backing_off[id] = false;
         self.recovered_once[id].store(0, Ordering::SeqCst);
         self.teardown.lock().expect("teardown")[id].clear();
-        self.time.as_ref().expect("time").time_passes(BACKOFF_DELAY + Duration::from_secs(1));
-        run_until_idle(self.kit.as_ref().expect("kit"));
+        self.host().time_passes(BACKOFF_DELAY + Duration::from_secs(1));
       },
       | other => panic!("unknown action {other}"),
     }
@@ -883,7 +873,9 @@ impl ItfReplayDriver for FourPhaseWorld {
       snap_seq,
       deleted_events_to: *self.journal.deleted_to.lock().expect("deleted"),
       stashed_count,
-      post_rec_snap: self.post_rec_snap,
+      // A snapshot after a write leaves the callback of the write waiting.
+      post_rec_snap: [0, 1]
+        .map(|i| self.snaps.save_gate.has_pending_for(PIDS[i]) && !self.callback_due[i].load(Ordering::SeqCst)),
       loaded_snap: *self.journal.replayed_after.lock().expect("replayed after"),
       predicate_len: [0, 1].map(|i| self.predicate_len[i].load(Ordering::SeqCst)),
       signal_len: [0, 1].map(|i| self.signal_len[i].load(Ordering::SeqCst)),
@@ -917,6 +909,20 @@ impl Driver for FourPhaseWorld {
 impl QuintState<FourPhaseWorld> for Observed {
   fn from_driver(d: &FourPhaseWorld) -> QuintResult<Self> {
     d.observe_state()
+  }
+}
+
+/// The error of a failing `PreRestart` handler is caught although the entity was in `Running`.
+pub(crate) fn catches_teardown_error_in_running() -> Mutant<'static> {
+  Mutant {
+    name: "BugCatchesTeardownErrorInRunning",
+    run: "runningTeardownErrorPropagatesTest",
+    edits: &[(
+      "JournalPersistFailed\"),\n      teardownFails' = teardownFails, firstBehavior' = firstBehavior, reachedRunning' = reachedRunning,\n      teardown' = setAt(teardown, id, failedTeardown(teardownFails, nextPhase, true)",
+      "JournalPersistFailed\"),\n      teardownFails' = teardownFails, firstBehavior' = firstBehavior, reachedRunning' = reachedRunning,\n      teardown' = setAt(teardown, id, failedTeardown(teardownFails, nextPhase, false)",
+    )],
+    violates: ("teardownErrorFollowsRecovery", "writeFail"),
+    diverges: "runningTeardownErrorPropagatesTest step 5 WriteFail.teardown: expected [\"PreRestartCaught\",\"None\"], got [\"PreRestartPropagated\",\"None\"]",
   }
 }
 
@@ -1041,16 +1047,7 @@ fn four_phase_rejects_broken_traces() {
       violates: ("teardownErrorFollowsRecovery", "replayOk"),
       diverges: "firstStoppedTeardownErrorPropagatesTest step 4 ReplayOk.teardown: expected [\"None\",\"PostStopCaught\"], got [\"None\",\"PostStopPropagated\"]",
     },
-    Mutant {
-      name: "BugCatchesTeardownErrorInRunning",
-      run: "runningTeardownErrorPropagatesTest",
-      edits: &[(
-        "JournalPersistFailed\"),\n      teardownFails' = teardownFails, firstBehavior' = firstBehavior, reachedRunning' = reachedRunning,\n      teardown' = setAt(teardown, id, failedTeardown(teardownFails, nextPhase, true)",
-        "JournalPersistFailed\"),\n      teardownFails' = teardownFails, firstBehavior' = firstBehavior, reachedRunning' = reachedRunning,\n      teardown' = setAt(teardown, id, failedTeardown(teardownFails, nextPhase, false)",
-      )],
-      violates: ("teardownErrorFollowsRecovery", "writeFail"),
-      diverges: "runningTeardownErrorPropagatesTest step 5 WriteFail.teardown: expected [\"PreRestartCaught\",\"None\"], got [\"PreRestartPropagated\",\"None\"]",
-    },
+    catches_teardown_error_in_running(),
     Mutant {
       name: "BugPropagatesTeardownErrorInRecovery",
       run: "recoveryTeardownErrorIsCaughtTest",

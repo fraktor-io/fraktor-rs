@@ -20,17 +20,10 @@
 use std::{
   fmt,
   result::Result as StdResult,
-  sync::Arc,
   thread,
   time::{Duration, Instant},
 };
 
-use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
-use fraktor_actor_kernel::kernel::{
-  actor::setup::ActorSystemSetup,
-  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
-  executor::ShardBoundary,
-};
 use fraktor_actor_typed::actor_system::ActorSystem;
 use fraktor_persistence_kernel::{
   extension::{PersistenceSetup, PluginSettings},
@@ -45,6 +38,7 @@ use crate::{
   aggregate_fixture::{
     recovering_in, supervised, Answer, Command, Entry, HeldJournal, Log, Watched, HELD_JOURNAL_PLUGIN,
   },
+  four_phase_host::system_on_threads,
   mbt_support_test::{assert_rejects_mutants, pick, replay_mbt, ReplayDriver},
   persistence_typed_effector_mbt_test::{command, fire_twice},
 };
@@ -101,9 +95,6 @@ impl Pooled {
   fn start() -> Self {
     let (journal, log) = (HeldJournal::default(), Log::default());
     let aggregate = recovering_in(&log, &Watched::default(), supervised);
-    let boundary = ChannelBoundary::new();
-    let threads = boundary.default_dispatcher_executor_factory().expect("the boundary runs dispatchers");
-    let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5));
     let journal_for_plugin = journal.clone();
     let plugin = PluginSettings::new(move |_, _| {
       let journal = journal_for_plugin.clone();
@@ -111,11 +102,7 @@ impl Pooled {
     });
     let persistence =
       PersistenceSetup::new().with_plugin(HELD_JOURNAL_PLUGIN, plugin).with_default_journal(HELD_JOURNAL_PLUGIN);
-    let setup = ActorSystemSetup::empty()
-      .with_setup(std_dispatcher_prerequisites())
-      .with_setup(dispatchers)
-      .with_setup(persistence);
-    let system = ActorSystem::with_setup(aggregate, "PooledEffectorMbt", Arc::new(boundary), setup);
+    let system = system_on_threads(aggregate, "PooledEffectorMbt", persistence);
     Self { system, journal, log, sent: 0 }
   }
 
