@@ -2,7 +2,9 @@
 //! `qnt-spec-lint [--path <file> | <root>]` (#3000): the form of the Quint specs that declare
 //! `// spec-version: 0.2.x`, and the ratchet of the older ones. What a version asks for is decided
 //! in `spec_kind_domain::version`; the rules of `0.2.x` are in docs/design/spec-kind.md section 9.
+//! Every `interface` spec, whatever its version, is checked against `docs/pekko-differences/` (#3014).
 
+mod caution;
 mod diagnostic;
 mod placement;
 mod provenance;
@@ -27,6 +29,7 @@ use spec_kind_domain::{
 };
 
 use self::{
+  caution::Cautions,
   diagnostic::{Diagnostic, Findings},
   placement::Owners,
   ratchet::{Ratchet, LOCK},
@@ -43,8 +46,8 @@ const UPGRADE: &str = "write `// spec-version: 0.2.0` on line 3 and follow docs/
 /// The version line of a spec, with its line number and why it cannot be read.
 struct Version {
   header: VersionHeader,
-  line:   usize,
-  error:  Option<ParseError>,
+  line: usize,
+  error: Option<ParseError>,
 }
 
 impl Version {
@@ -185,13 +188,14 @@ fn check_text(path: &str, text: &str, listed: bool, commit: &str, found: &mut Fi
 
 /// Lints the specs one by one and keeps what a run needs once.
 struct Linter<'a> {
-  root:    &'a Path,
+  root: &'a Path,
   ratchet: Ratchet,
-  commit:  String,
+  cautions: Cautions,
+  commit: String,
   /// Read for the first `0.2.x` spec of a crate only.
-  owners:  Option<Owners>,
-  legacy:  Vec<(String, String)>,
-  errors:  Vec<Diagnostic>,
+  owners: Option<Owners>,
+  legacy: Vec<(String, String)>,
+  errors: Vec<Diagnostic>,
 }
 
 impl Linter<'_> {
@@ -200,6 +204,9 @@ impl Linter<'_> {
     let listed = self.ratchet.lists(path);
     let mut found = Findings::new(path);
     let (version, kind) = check_text(path, &text, listed, &self.commit, &mut found);
+    if header(&text).0 == Declared::Kind(Kind::Interface) {
+      self.cautions.check(path, &text, &mut found);
+    }
     if judge_version(version.header, listed) == VersionGate::Legacy {
       self.legacy.push((path.to_owned(), version.shown()));
     }
@@ -227,8 +234,13 @@ impl Linter<'_> {
     for (path, version) in &self.legacy {
       warn("legacy-version", path, &format!("declares {version}; {UPGRADE}"));
     }
-    if self.ratchet.is_empty_file() {
-      warn("empty-ratchet", LOCK, "delete lockfile at 0: no row is left, so delete it and its rules");
+    for (path, message) in self.cautions.legacy() {
+      warn("caution-link", path, message);
+    }
+    for (lock, is_empty) in [(LOCK, self.ratchet.is_empty_file()), (caution::LOCK, self.cautions.is_empty_file())] {
+      if is_empty {
+        warn("empty-ratchet", lock, "delete lockfile at 0: no row is left, so delete it and its rules");
+      }
     }
   }
 }
@@ -274,7 +286,8 @@ pub fn execute(args: &[String]) -> Result<(), String> {
     | None => all_specs(root)?,
   };
   let (ratchet, commit) = (Ratchet::read(root)?, provenance::baseline(root)?);
-  let mut linter = Linter { root, ratchet, commit, owners: None, legacy: vec![], errors: vec![] };
+  let cautions = Cautions::read(root)?;
+  let mut linter = Linter { root, ratchet, cautions, commit, owners: None, legacy: vec![], errors: vec![] };
   let mut failures = vec![];
   if only.is_none() {
     let mut found = Findings::new(LOCK);
@@ -283,6 +296,11 @@ pub fn execute(args: &[String]) -> Result<(), String> {
   }
   for path in &specs {
     failures.extend(linter.lint(path).err());
+  }
+  if only.is_none() {
+    let mut found = Findings::new(caution::LOCK);
+    failures.extend(linter.cautions.check_rows(root, &mut found).err());
+    linter.errors.extend(found.finish());
   }
   linter.warn();
   if linter.errors.is_empty() && failures.is_empty() {

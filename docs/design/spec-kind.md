@@ -72,7 +72,7 @@ How far a spec may differ depends on its kind:
 | `interface` | Matches Pekko's public contract closely. Each difference needs the approval of the owner, a `CAUTION` note, and its record in [`docs/pekko-differences/`](../pekko-differences/README.md). |
 | `boundary`, `impl` | May differ in detail, but stays close to Pekko's semantics. Where it differs, the comment says why. A difference needs the same record as for `interface` when a user can observe it or when it is on the list in [Managing `docs/pekko-differences/`](../guides/porting-and-design.md#8-managing-docspekko-differences). |
 
-The note in an `interface` spec says `CAUTION` and what differs, in English, and cites the approval in the same paragraph as `(YYYY-MM-DD, #<issue>)`, never with an internal item or tracking ID. The command checks only the form of the citation.
+The note in an `interface` spec says `CAUTION` and what differs, in English, and cites the approval in the same paragraph as `(YYYY-MM-DD, #<issue>)`, never with an internal item or tracking ID. `xtask spec-kind` checks the form of the citation, and `xtask qnt-spec-lint` compares it with the record (section 9.6).
 
 A spec of a tool, or of a module that Pekko does not have, states only that there is no counterpart. `crates/edge/kernel/specs/interface/edge_frame_stream_contract.qnt` does this.
 
@@ -697,3 +697,19 @@ The theorems translate `tools/xtask/specs/boundary/qnt_spec_lint_version_boundar
 | `accept_edited_move_diverges` | the row of a spec that changed while it moved |
 
 The rules of sections 9.2 and 9.3 read text, so they are tested only: `tools/xtask/xtask/src/qnt_spec_lint_test.rs` has a violation of each, and `tools/xtask/tests/qnt_spec_lint.rs` runs the command on them.
+
+### 9.6 `CAUTION` notes and the recorded differences (#3014)
+
+Every run compares the `interface` specs, whatever their version, with `docs/pekko-differences/`, in both directions. A lasting difference is an entry whose `status` is not `open`.
+
+| Rule | What it asks for |
+|---|---|
+| `caution-orphan` | The issue that a `CAUTION` cites is the `issue` of a lasting difference. No row excuses it. |
+| `caution-link` | A lasting difference and an `interface` spec that belong together have a `CAUTION` that cites the approval: the `issue` of the entry, and a day that the text of the entry has. |
+| `caution-row` | A row of the lockfile stands for a pair whose note is still missing. |
+
+An entry and a spec belong together when the spec names the file of the entry or the entry names the file of the spec, or when a `CAUTION` of the spec cites the issue of the entry with a day that the entry does not have. An entry with `api_visible: false` needs no note. A note that names files of entries counts for those entries alone, and any other note counts for every entry whose approval it cites.
+
+`docs/verification/spec-caution.lock` names the pairs from before the rule, as `<entry> <file name of the spec>`. The number of rows never grows: a row that the base does not have is an error (`ratchet-growth`), and so is an unsorted or a duplicate row (`ratchet-row`) and a missing file once the base has it (`ratchet-gone`). Every run prints `warning[qnt-spec-lint/caution-link]` and, in GitHub Actions, a `::warning` annotation for each row. At 0 rows it asks to delete the file.
+
+The command does not see a difference that neither side links, and does not know whether a day in an entry is the day of the approval. Both are left to review. The two verdicts, `judge_citation` and `judge_link` in `spec-kind-domain::caution`, are tested over all their inputs, and `tools/xtask/tests/qnt_spec_lint.rs` runs the command on each case.

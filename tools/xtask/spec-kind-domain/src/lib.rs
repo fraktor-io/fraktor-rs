@@ -26,6 +26,7 @@ mod base;
 pub use base::Base;
 mod row_verdict;
 pub use row_verdict::RowVerdict;
+pub mod caution;
 pub mod layout;
 pub mod version;
 

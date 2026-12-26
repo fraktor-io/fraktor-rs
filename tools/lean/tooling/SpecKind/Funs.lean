@@ -357,7 +357,7 @@ def layout.judge_spec_ratchet
     else ok layout.spec_ratchet_verdict.SpecRatchetVerdict.Clear
 
 /-- [spec_kind_domain::package_surface]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 33:0-38:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 34:0-39:1
     Visibility: public -/
 def package_surface
   («class» : package.Package) : Result surface.Surface := do
@@ -366,7 +366,7 @@ def package_surface
   | package.Package.Other => ok surface.Surface.Internal
 
 /-- [spec_kind_domain::replay_surface]: loop 0:
-    Source: 'spec-kind-domain/src/lib.rs', lines 44:2-50:3
+    Source: 'spec-kind-domain/src/lib.rs', lines 45:2-51:3
     Visibility: public -/
 @[rust_loop]
 def replay_surface_loop
@@ -387,7 +387,7 @@ def replay_surface_loop
 partial_fixpoint
 
 /-- [spec_kind_domain::replay_surface]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 41:0-52:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 42:0-53:1
     Visibility: public -/
 @[reducible]
 def replay_surface
@@ -395,7 +395,7 @@ def replay_surface
   replay_surface_loop items surface.Surface.Public 0#usize
 
 /-- [spec_kind_domain::replay_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 57:0-64:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 58:0-65:1
     Visibility: public -/
 def replay_verdict
   (claim : kind.Kind) (place : host.Host) (exposure : surface.Surface) :
@@ -414,7 +414,7 @@ def replay_verdict
   | kind.Kind.Impl => ok verdict.Verdict.Allowed
 
 /-- [spec_kind_domain::header_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 67:0-73:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 68:0-74:1
     Visibility: public -/
 def header_verdict (file : declared.Declared) : Result verdict.Verdict := do
   match file with
@@ -423,7 +423,7 @@ def header_verdict (file : declared.Declared) : Result verdict.Verdict := do
   | declared.Declared.Unreadable => ok verdict.Verdict.KindUnreadable
 
 /-- [spec_kind_domain::sign_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 77:0-90:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 78:0-91:1
     Visibility: public -/
 def sign_verdict
   (claim : kind.Kind) (seen : sign.Sign) : Result verdict.Verdict := do
@@ -451,7 +451,7 @@ def sign_verdict
     | sign.Sign.NoContract => ok verdict.Verdict.NoContractAbove
 
 /-- [spec_kind_domain::hint]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 93:0-106:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 94:0-107:1
     Visibility: public -/
 def hint (outcome : verdict.Verdict) : Result (Option remedy.Remedy) := do
   match outcome with
@@ -471,7 +471,7 @@ def hint (outcome : verdict.Verdict) : Result (Option remedy.Remedy) := do
   | verdict.Verdict.KindUnreadable => ok (some remedy.Remedy.DeclareKind)
 
 /-- [spec_kind_domain::finding_weight]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 108:0-119:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 109:0-120:1
     Visibility: public -/
 def finding_weight (finding : verdict.Verdict) : Result weight.Weight := do
   match finding with
@@ -488,7 +488,7 @@ def finding_weight (finding : verdict.Verdict) : Result weight.Weight := do
   | verdict.Verdict.KindUnreadable => ok weight.Weight.Fatal
 
 /-- [spec_kind_domain::heavier]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 121:0-128:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 122:0-129:1
     Visibility: public -/
 def heavier
   (left : weight.Weight) (right : weight.Weight) : Result weight.Weight := do
@@ -514,7 +514,7 @@ def heavier
   | weight.Weight.Fatal => ok weight.Weight.Fatal
 
 /-- [spec_kind_domain::spec_weight]: loop 0:
-    Source: 'spec-kind-domain/src/lib.rs', lines 134:2-137:3
+    Source: 'spec-kind-domain/src/lib.rs', lines 135:2-138:3
     Visibility: public -/
 @[rust_loop]
 def spec_weight_loop
@@ -534,14 +534,14 @@ def spec_weight_loop
 partial_fixpoint
 
 /-- [spec_kind_domain::spec_weight]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 131:0-139:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 132:0-140:1
     Visibility: public -/
 @[reducible]
 def spec_weight (findings : Slice verdict.Verdict) : Result weight.Weight := do
   spec_weight_loop findings weight.Weight.Free 0#usize
 
 /-- [spec_kind_domain::list_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 142:0-155:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 143:0-156:1
     Visibility: public -/
 def list_verdict
   (spec : weight.Weight) (line : row.Row) (before : base.Base) :
@@ -614,7 +614,7 @@ def list_verdict
   | weight.Weight.Fatal => ok row_verdict.RowVerdict.Stopped
 
 /-- [spec_kind_domain::spec_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 158:0-160:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 159:0-161:1
     Visibility: public -/
 def spec_verdict
   (findings : Slice verdict.Verdict) (line : row.Row) (before : base.Base) :

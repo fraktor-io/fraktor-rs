@@ -19,8 +19,14 @@
 // run. `holdHook` registers a termination hook that never answers, and
 // `blockChildStop` keeps one child in `PostStop` past the limit (an
 // in-flight stop), so the end cannot complete in time and `close` must time
-// out with an error at its limit, without waiting for that child. A host that
-// cannot block the caller has no `close` (docs/pekko-differences/583-typed-close-no-blocking.yaml).
+// out with an error at its limit, without waiting for that child.
+//
+// CAUTION (2026-12-11, #583): every Pekko system has `close`, because a JVM
+// thread can always wait. A host whose `ExecutionHost::new_wait_signal` gives no
+// signal, and a system driven by hand, cannot block the caller and have no
+// `close`. There the caller calls `terminate` and drives the system until
+// `when_terminated` completes. This model is of a host that can wait. Recorded in
+// docs/pekko-differences/583-typed-close-no-blocking.yaml.
 module typed_actor_system_close {
   pure val MaxChildren = 2
 

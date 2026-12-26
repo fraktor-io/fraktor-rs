@@ -45,10 +45,7 @@ impl Ratchet {
 
   /// Checks the rows against the specs of this tree and the rows of the base commit.
   pub(super) fn check(&self, root: &Path, specs: &BTreeSet<String>, found: &mut Findings<'_>) -> Result<(), String> {
-    let commit = resolve_base(root, None, false).map_err(|err| format!("base commit: {err}"))?;
-    if commit.is_none() && env::var("GITHUB_ACTIONS").as_deref() == Ok("true") {
-      return Err(format!("base commit: none found to compare {LOCK} with"));
-    }
+    let commit = base_commit(root, LOCK)?;
     let base = match &commit {
       | Some(commit) => git_show(root, commit, LOCK).map_err(|err| format!("{LOCK}: {err}"))?,
       | None => None,
@@ -78,6 +75,15 @@ impl Ratchet {
   }
 }
 
+/// The commit to compare the ratchet `lock` with. A run in CI needs one.
+pub(super) fn base_commit(root: &Path, lock: &str) -> Result<Option<String>, String> {
+  let commit = resolve_base(root, None, false).map_err(|err| format!("base commit: {err}"))?;
+  if commit.is_none() && env::var("GITHUB_ACTIONS").as_deref() == Ok("true") {
+    return Err(format!("base commit: none found to compare {lock} with"));
+  }
+  Ok(commit)
+}
+
 /// The rows of a ratchet, `<path>` or `<path>  # moved from <old path>`.
 fn rows(text: &str) -> Vec<LockRow<'_>> {
   lock_rows(text, |row| row.split_once(NOTE).map_or(row, |(path, _)| path))
@@ -97,8 +103,8 @@ fn has_bytes_of(root: &Path, commit: &str, source: &str, path: &str) -> Result<b
   }
 }
 
-/// The order of the rows and the form of a note.
-fn check_form(row: &LockRow<'_>, found: &mut Findings<'_>) {
+/// A row stands once, and behind the ones that sort before it.
+pub(super) fn check_order(row: &LockRow<'_>, found: &mut Findings<'_>) {
   let path = row.path;
   match row.order {
     | LockRowOrder::Ok => {},
@@ -108,23 +114,25 @@ fn check_form(row: &LockRow<'_>, found: &mut Findings<'_>) {
       found.add(row.line, "ratchet-row", message, "sort the rows by their bytes");
     },
   }
+}
+
+/// The order of the rows and the form of a note.
+fn check_form(row: &LockRow<'_>, found: &mut Findings<'_>) {
+  check_order(row, found);
+  let path = row.path;
   if row.text != path && moved_from(row).is_none() {
     let help = "write `<path>`, or `<path>  # moved from <old path>`";
     found.add(row.line, "ratchet-row", format!("the note of `{path}` names no move"), help);
   }
 }
 
-fn report(
-  row: &LockRow<'_>,
-  verdict: LegacyRowVerdict,
-  moved: Option<(&str, LegacyMove)>,
-  found: &mut Findings<'_>,
-) {
+fn report(row: &LockRow<'_>, verdict: LegacyRowVerdict, moved: Option<(&str, LegacyMove)>, found: &mut Findings<'_>) {
   let path = row.path;
   match verdict {
     | LegacyRowVerdict::Kept | LegacyRowVerdict::Moved => {},
     | LegacyRowVerdict::Added => {
-      let help = "write the spec with `// spec-version: 0.2.0`; a spec that moved unchanged gets `<path>  # moved from \
+      let help =
+        "write the spec with `// spec-version: 0.2.0`; a spec that moved unchanged gets `<path>  # moved from \
                   <old path>`";
       found.add(row.line, "ratchet-growth", format!("`{path}` has a row that the base does not have"), help);
     },

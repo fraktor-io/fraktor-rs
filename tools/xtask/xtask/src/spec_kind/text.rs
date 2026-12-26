@@ -443,24 +443,39 @@ pub(super) fn cites_pekko(text: &str) -> bool {
   })
 }
 
-/// Whether the text cites an approval of the owner, `(YYYY-MM-DD, #<issue>)`.
-fn cites_approval(text: &str) -> bool {
+/// The approvals of the owner that the text cites as `(YYYY-MM-DD, #<issue>)`, each as its day and
+/// its issue.
+pub(crate) fn approvals(text: &str) -> Vec<(&str, &str)> {
   let is_number = |issue: &str| !issue.is_empty() && issue.bytes().all(|byte| byte.is_ascii_digit());
   let brackets = text.split('(').skip(1).filter_map(|rest| rest.split_once(')'));
-  let mut cited = brackets.filter_map(|(inside, _)| inside.split_once(", #"));
-  cited.any(|(date, issue)| is_calendar_day_str(date) && is_number(issue))
+  let cited = brackets.filter_map(|(inside, _)| inside.split_once(", #"));
+  cited.filter(|(day, issue)| is_calendar_day_str(day) && is_number(issue)).collect()
 }
 
-/// Whether the text says the word `CAUTION` and cites no approval before the next one or the next
-/// empty line. A line break inside a citation counts as a space.
-pub(crate) fn has_unapproved_caution(text: &str) -> bool {
+/// Every note that begins with the word `CAUTION`, with its line. It ends at the next one or at the
+/// next empty line. A line break counts as a space.
+pub(crate) fn caution_notes(text: &str) -> Vec<(usize, String)> {
   let margin = |character: char| character.is_whitespace() || character == '/' || character == '*';
-  let lines: Vec<&str> = text.lines().map(|line| line.trim_matches(margin)).collect();
-  lines.split(|line| line.is_empty()).map(|paragraph| paragraph.join(" ")).any(|paragraph| {
-    let is_word_of_its_own =
-      |at: &usize| !paragraph[..*at].ends_with(is_word) && leading_word(&paragraph[*at..]).0 == "CAUTION";
-    let notes = paragraph.match_indices("CAUTION").map(|(at, _)| at).filter(is_word_of_its_own);
-    let bounds: Vec<usize> = notes.chain([paragraph.len()]).collect();
-    bounds.windows(2).any(|note| !cites_approval(&paragraph[note[0]..note[1]]))
-  })
+  let mut notes: Vec<(usize, String)> = vec![];
+  let mut open = false;
+  for (index, line) in text.lines().map(|line| line.trim_matches(margin)).enumerate() {
+    open &= !line.is_empty();
+    let is_word_of_its_own = |at: &usize| !line[..*at].ends_with(is_word) && leading_word(&line[*at..]).0 == "CAUTION";
+    let starts = line.match_indices("CAUTION").map(|(at, _)| at).filter(is_word_of_its_own);
+    let bounds: Vec<usize> = starts.chain([line.len()]).collect();
+    if let Some((_, note)) = notes.last_mut().filter(|_| open) {
+      note.push(' ');
+      note.push_str(&line[..bounds[0]]);
+    }
+    for note in bounds.windows(2) {
+      notes.push((index + 1, line[note[0]..note[1]].to_owned()));
+      open = true;
+    }
+  }
+  notes
+}
+
+/// Whether a `CAUTION` of the text cites no approval.
+pub(crate) fn has_unapproved_caution(text: &str) -> bool {
+  caution_notes(text).iter().any(|(_, note)| approvals(note).is_empty())
 }

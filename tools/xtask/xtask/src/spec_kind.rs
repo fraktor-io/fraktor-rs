@@ -32,21 +32,21 @@ use self::{
 };
 use crate::workspace_crates::{load_product_crates, WorkspaceCrate};
 
-const DIFFERENCES: &str = "docs/pekko-differences";
+pub(crate) const DIFFERENCES: &str = "docs/pekko-differences";
 /// Pekko has no edge module, so a spec there has no line to cite.
 pub(crate) const WITHOUT_PEKKO: &str = "crates/edge/";
 
 #[derive(Deserialize)]
 struct Metadata {
-  packages:       Vec<MetadataPackage>,
+  packages: Vec<MetadataPackage>,
   workspace_root: PathBuf,
 }
 
 #[derive(Deserialize)]
 struct MetadataPackage {
-  name:          String,
+  name: String,
   manifest_path: PathBuf,
-  targets:       Vec<Target>,
+  targets: Vec<Target>,
 }
 
 #[derive(Deserialize)]
@@ -56,13 +56,13 @@ struct Target {
 }
 
 struct Replay {
-  id:           String,
+  id: String,
   target_crate: String,
-  source:       String,
+  source: String,
   /// The text of `source` without its comments.
-  code:         String,
+  code: String,
   /// Every package the replay names, with its class.
-  named:        BTreeMap<String, Package>,
+  named: BTreeMap<String, Package>,
 }
 
 impl Replay {
@@ -78,9 +78,9 @@ impl Replay {
 struct Spec {
   declared: Declared,
   /// What is wrong with the header when it declares no kind.
-  fault:    String,
-  text:     String,
-  quint:    QuintText,
+  fault: String,
+  text: String,
+  quint: QuintText,
 }
 
 /// A finding on one spec and the rest of its line in the report.
@@ -89,7 +89,7 @@ type Finding = (Verdict, String);
 /// The fields of an entry in `docs/pekko-differences/` that say whether a user can see it.
 #[derive(Deserialize)]
 struct Difference {
-  status:      String,
+  status: String,
   api_visible: Option<bool>,
 }
 
@@ -97,7 +97,7 @@ struct Difference {
 /// package each crate name of the repository (root workspace and `tools/` workspaces) belongs to.
 struct Workspace {
   libraries: BTreeMap<String, PathBuf>,
-  imported:  BTreeMap<String, String>,
+  imported: BTreeMap<String, String>,
 }
 
 fn input(what: impl std::fmt::Display, reason: impl std::fmt::Display) -> String {
@@ -361,10 +361,8 @@ fn registrations(root: &Path) -> Result<BTreeMap<String, Registered>, String> {
   let mut by_spec = BTreeMap::new();
   for (file, text) in files(root, "quint-verify", "json")? {
     let entry: Value = serde_json::from_str(&text).map_err(|err| input(&file, err))?;
-    let registered = Registered {
-      main:      field(&entry, "main", &file)?.into(),
-      invariant: field(&entry, "invariant", &file)?.into(),
-    };
+    let registered =
+      Registered { main: field(&entry, "main", &file)?.into(), invariant: field(&entry, "invariant", &file)?.into() };
     by_spec.insert(field(&entry, "spec", &file)?.to_owned(), registered);
   }
   Ok(by_spec)
@@ -524,9 +522,9 @@ fn listing(
 #[derive(Default)]
 struct Report {
   /// The specs behind an accepted row, each with its codes.
-  listed:   Vec<(String, String)>,
-  errors:   Vec<String>,
-  certain:  usize,
+  listed: Vec<(String, String)>,
+  errors: Vec<String>,
+  certain: usize,
   reasoned: usize,
   /// The list is there and has no row left.
   is_empty: bool,
