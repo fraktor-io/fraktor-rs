@@ -25,6 +25,8 @@ use fraktor_actor_typed::{
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe};
 
+use super::reliable_delivery_path::{asked, flow_control_path, Inbox};
+
 struct Pair {
   kit: ActorTestKit,
   producer: ActorRef<ProducerController<u64>>,
@@ -189,4 +191,57 @@ fn a_request_of_a_new_consumer_asks_again_with_its_own_confirmation() {
   let request = requests.receive_message();
   assert_eq!((request.current_seq_nr, request.confirmed_seq_nr), (21, 0), "the limit is 29");
   kit.shutdown_test_kit();
+}
+
+// ProducerControllerSpec.scala:311-347
+// under "ProducerController without resends must"
+// "not resend last lost SequencedMessage when receiving Request"
+#[test]
+fn does_not_resend_last_lost_message_when_receiving_request() {
+  let path = flow_control_path("ReliableDeliveryNoResend", 10);
+  for seq_nr in 1..=2 {
+    path.send(seq_nr, false);
+    path.confirm(&path.receive(seq_nr));
+  }
+  path.send(3, true);
+  path.send(4, true);
+  path.take_requests();
+
+  path.retry();
+  assert_eq!(path.take_requests(), vec![asked(2, 7, true)]);
+  assert!(path.delivery().is_none(), "3 and 4 are not sent again");
+  path.send(5, false);
+  path.receive(5);
+}
+
+// ProducerControllerSpec.scala:349-390
+// under "ProducerController without resends must"
+// "reply to MessageWithConfirmation for lost messages"
+#[test]
+fn replies_to_message_with_confirmation_for_lost_messages() {
+  let path = flow_control_path("ReliableDeliveryLostReplies", 10);
+  let replies = Inbox::<u64>::new(&path.kit);
+  let ask = |seq_nr, lost| path.ask(seq_nr, lost, replies.actor_ref.clone());
+  for seq_nr in 1..=2 {
+    ask(seq_nr, false);
+    path.confirm(&path.receive(seq_nr));
+    assert_eq!(replies.take(), Some(seq_nr));
+  }
+
+  // 3 is lost, but the confirmation of 4 triggers the reply for 3 and 4.
+  ask(3, true);
+  ask(4, false);
+  path.confirm(&path.receive(4));
+  assert_eq!((replies.take(), replies.take()), (Some(3), Some(4)));
+
+  // Ack(6) is lost, but a later Request triggers the reply.
+  ask(5, false);
+  path.confirm(&path.receive(5));
+  assert_eq!(replies.take(), Some(5));
+  ask(6, false);
+  path.lose_next_ack();
+  path.confirm(&path.receive(6));
+  assert!(replies.take().is_none(), "the Ack is lost");
+  path.retry();
+  assert_eq!(replies.take(), Some(6));
 }

@@ -23,8 +23,8 @@ use fraktor_actor_kernel::kernel::actor::{error::IllegalArgumentException, super
 use fraktor_actor_typed_domain::{DeliveryArrival, DeliveryStash, DeliveryWindow};
 
 use super::{
-  enforce_local, Confirmed, ConsumerCommand, ConsumerController, Delivery, ProducerCommand, ProducerController,
-  SequencedMessage,
+  enforce_local, Confirmed, ConsumerCommand, ConsumerController, ConsumerControllerSettings, Delivery, ProducerCommand,
+  ProducerController, SequencedMessage,
 };
 use crate::{
   actor_ref::ActorRef,
@@ -37,11 +37,9 @@ const RETRY_TIMER_KEY: &str = "Retry";
 
 #[derive(Clone)]
 pub(super) struct Consumer<T: 'static> {
-  size: u32,
+  settings: ConsumerControllerSettings,
   confirm_to: ActorRef<Confirmed>,
   timers: TimerScheduler<ConsumerController<T>>,
-  retry_min: Duration,
-  retry_max: Duration,
   retry_interval: Duration,
   /// The associated producer, whose messages are delivered.
   producer: Option<ActorRef<ProducerController<T>>>,
@@ -60,38 +58,37 @@ pub(super) struct Consumer<T: 'static> {
   /// Messages that arrived before `Start` or while a delivery is in flight,
   /// bounded by `size` (`flowControlWindow`).
   stash: VecDeque<Arc<SequencedMessage<T>>>,
+  /// `DeliverThenStop` arrived, and the messages held here come first.
+  stopping: bool,
 }
 
 impl<T: Clone + Send + Sync + 'static> Consumer<T> {
   pub(super) const fn new(
-    size: u32,
+    settings: ConsumerControllerSettings,
     confirm_to: ActorRef<Confirmed>,
     timers: TimerScheduler<ConsumerController<T>>,
-    retry_min: Duration,
-    retry_max: Duration,
   ) -> Self {
     Self {
-      size,
+      settings,
       confirm_to,
       timers,
-      retry_min,
-      retry_max,
-      retry_interval: retry_min,
+      retry_interval: settings.resend_interval_min,
       producer: None,
       registration_id: 0,
       registering: None,
       destination: None,
-      window: DeliveryWindow::open(size),
+      window: DeliveryWindow::open(settings.flow_control_window),
       received: 0,
       confirmed: 0,
       in_flight: None,
       resending: false,
       stash: VecDeque::new(),
+      stopping: false,
     }
   }
 
   pub(super) fn start_retry_timer(&mut self) {
-    self.retry_interval = self.retry_min;
+    self.retry_interval = self.settings.resend_interval_min;
     self.timers.start_timer_with_fixed_delay(
       RETRY_TIMER_KEY,
       ConsumerController(ConsumerCommand::Retry),
@@ -100,10 +97,12 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
   }
 
   fn schedule_next_retry(&mut self) {
-    if self.retry_interval < self.retry_max {
+    if self.retry_interval < self.settings.resend_interval_max {
       let nanos = self.retry_interval.as_nanos();
       let grown_nanos = nanos.saturating_add(nanos / 2);
-      let grown = u64::try_from(grown_nanos).map_or(self.retry_max, Duration::from_nanos).min(self.retry_max);
+      let grown = u64::try_from(grown_nanos)
+        .map_or(self.settings.resend_interval_max, Duration::from_nanos)
+        .min(self.settings.resend_interval_max);
       if grown != self.retry_interval {
         self.retry_interval = grown;
         self.timers.start_timer_with_fixed_delay(
@@ -116,7 +115,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
   }
 
   fn reset_retry_timer(&mut self) {
-    if self.retry_interval != self.retry_min {
+    if self.retry_interval != self.settings.resend_interval_min {
       self.start_retry_timer();
     }
   }
@@ -140,7 +139,9 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
             ctx.log().warn("Received unexpected Confirmed from consumer.");
             return Ok(Behaviors::unhandled());
           },
-          | ConsumerCommand::Confirm => state.confirm()?,
+          | ConsumerCommand::Confirm => return state.confirm(),
+          | ConsumerCommand::DeliverThenStop if state.is_drained() => return Ok(Behaviors::stopped()),
+          | ConsumerCommand::DeliverThenStop => state.stopping = true,
           | ConsumerCommand::Retry => state.on_retry(ctx)?,
           | _ => return Ok(Behaviors::same()),
         }
@@ -175,13 +176,17 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
       producer.tell(ProducerController(ProducerCommand::Request {
         registration_id: self.registration_id,
         window,
+        support_resend: !self.settings.only_flow_control,
         via_timeout,
       }));
     }
     Ok(())
   }
 
-  fn retry_request(&self) -> Result<(), ActorError> {
+  fn retry_request(&mut self) -> Result<(), ActorError> {
+    if self.settings.only_flow_control {
+      self.window = self.window.retry_without_resend(self.received, self.settings.flow_control_window);
+    }
     self.advertise(true)
   }
 
@@ -251,7 +256,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
 
   fn on_sequenced(&mut self, sequenced: SequencedMessage<T>) -> Result<(), ActorError> {
     if self.destination.is_none() {
-      if self.stash.len() < self.size as usize {
+      if self.stash.len() < self.settings.flow_control_window as usize {
         self.stash.push_back(Arc::new(sequenced));
       }
       return Ok(());
@@ -259,7 +264,13 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     if let Some(held) = &self.in_flight {
       let stash_len = u32::try_from(self.stash.len()).unwrap_or(u32::MAX);
       let same_producer = sequenced.producer_controller == held.producer_controller;
-      match DeliveryStash::decide(held.seq_nr, stash_len, self.size, sequenced.seq_nr, same_producer) {
+      match DeliveryStash::decide(
+        held.seq_nr,
+        stash_len,
+        self.settings.flow_control_window,
+        sequenced.seq_nr,
+        same_producer,
+      ) {
         | DeliveryStash::Duplicate => {
           if sequenced.first && sequenced.registration_id > self.registration_id {
             self.registration_id = sequenced.registration_id;
@@ -304,14 +315,12 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     }
     let associated = self.producer.as_ref() == Some(&sequenced.producer_controller);
     let registering = self.registering.is_some();
-    match DeliveryArrival::decide(
-      self.received,
-      sequenced.seq_nr,
-      sequenced.first,
-      associated,
-      registering,
-      self.resending,
-    ) {
+    let arrival = if self.settings.only_flow_control {
+      DeliveryArrival::decide_without_resend(self.received, sequenced.seq_nr, sequenced.first, associated, registering)
+    } else {
+      DeliveryArrival::decide(self.received, sequenced.seq_nr, sequenced.first, associated, registering, self.resending)
+    };
+    match arrival {
       | DeliveryArrival::Associate => {
         self.resending = false;
         self.associate(&sequenced)?;
@@ -357,15 +366,25 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     }
     self.producer = Some(sequenced.producer_controller.clone());
     self.registration_id = sequenced.registration_id;
-    self.window = DeliveryWindow::open_at(sequenced.seq_nr, self.size);
+    let size = self.settings.flow_control_window;
+    self.window = if self.settings.only_flow_control {
+      DeliveryWindow::open_without_resend(sequenced.seq_nr, size, sequenced.first)
+    } else {
+      DeliveryWindow::open_at(sequenced.seq_nr, size)
+    };
     self.confirmed = 0;
     self.advertise(false)
   }
 
-  fn confirm(&mut self) -> Result<(), ActorError> {
+  fn is_drained(&self) -> bool {
+    let stash_len = u32::try_from(self.stash.len()).unwrap_or(u32::MAX);
+    DeliveryStash::is_drained(stash_len, self.received, self.confirmed)
+  }
+
+  fn confirm(mut self) -> Result<Behavior<ConsumerController<T>>, ActorError> {
     if let Some(sequenced) = self.in_flight.take() {
       self.confirmed = sequenced.seq_nr;
-      let window = self.window.confirm(sequenced.seq_nr, self.size);
+      let window = self.window.confirm(sequenced.seq_nr, self.settings.flow_control_window);
       if window != self.window {
         let extended = window.through > self.window.through;
         self.window = window;
@@ -377,9 +396,16 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
       } else if sequenced.ack {
         acknowledge(self.producer.as_ref(), self.registration_id, sequenced.seq_nr);
       }
+      if self.stopping && self.is_drained() {
+        // ConsumerControllerImpl.scala:594-599: `PostStop` still acknowledges the confirmation
+        // before this one, and the callback acknowledges this one after it.
+        return Ok(Behaviors::stopped_with_post_stop(move || {
+          acknowledge(self.producer.as_ref(), self.registration_id, self.confirmed);
+        }));
+      }
       self.deliver_stashed()?;
     }
-    Ok(())
+    Ok(self.behavior())
   }
 }
 

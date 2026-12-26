@@ -18,16 +18,12 @@
 
 use core::time::Duration;
 
-use super::{Confirmed, Consumer, ConsumerCommand, Delivery, ProducerController};
+use super::{Confirmed, Consumer, ConsumerCommand, ConsumerControllerSettings, Delivery, ProducerController};
 use crate::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
+  receptionist::{Receptionist, ServiceKey},
 };
-
-/// Default minimum retry interval (`pekko.reliable-delivery.consumer-controller.resend-interval-min = 2s`).
-const DEFAULT_RESEND_INTERVAL_MIN: Duration = Duration::from_secs(2);
-/// Default maximum retry interval (`pekko.reliable-delivery.consumer-controller.resend-interval-max = 30s`).
-const DEFAULT_RESEND_INTERVAL_MAX: Duration = Duration::from_secs(30);
 
 /// The command protocol and behavior factory for a local consumer controller.
 #[derive(Clone, Debug)]
@@ -38,7 +34,7 @@ impl<T: Clone + Send + Sync + 'static> ConsumerController<T> {
   /// 2s to 30s.
   #[must_use]
   pub fn create() -> Behavior<Self> {
-    Self::with_window(50)
+    Self::with_settings(ConsumerControllerSettings::default())
   }
 
   /// Creates a controller with a bounded number of outstanding messages and
@@ -52,7 +48,7 @@ impl<T: Clone + Send + Sync + 'static> ConsumerController<T> {
   /// matching Pekko (`ConsumerController.scala:217,239-245`, `ProducerControllerImpl.scala:102-108`).
   #[must_use]
   pub fn with_window(size: u32) -> Behavior<Self> {
-    Self::with_retry_intervals(size, DEFAULT_RESEND_INTERVAL_MIN, DEFAULT_RESEND_INTERVAL_MAX)
+    Self::with_settings(ConsumerControllerSettings { flow_control_window: size, ..Default::default() })
   }
 
   /// Creates a controller with a bounded flow-control window and configurable
@@ -73,12 +69,51 @@ impl<T: Clone + Send + Sync + 'static> ConsumerController<T> {
     resend_interval_min: Duration,
     resend_interval_max: Duration,
   ) -> Behavior<Self> {
-    assert!(!resend_interval_min.is_zero(), "delivery requires a positive resend_interval_min");
-    assert!(resend_interval_max >= resend_interval_min, "resend_interval_max must be at least resend_interval_min");
+    Self::with_settings(ConsumerControllerSettings {
+      flow_control_window: size,
+      resend_interval_min,
+      resend_interval_max,
+      ..Default::default()
+    })
+  }
+
+  /// Creates a controller with the given settings
+  /// (`ConsumerController.scala:299-300`).
+  ///
+  /// # Panics
+  ///
+  /// Panics if `resend_interval_min` is zero or
+  /// `resend_interval_max < resend_interval_min`.
+  #[must_use]
+  pub fn with_settings(settings: ConsumerControllerSettings) -> Behavior<Self> {
+    Self::controller(None, settings)
+  }
+
+  /// Creates a controller that registers itself to the receptionist with
+  /// `service_key`, so that subscribers of the key find it
+  /// (`ConsumerController.scala:302-313`, `ConsumerControllerImpl.scala:134-136`).
+  ///
+  /// # Panics
+  ///
+  /// Panics if `resend_interval_min` is zero or
+  /// `resend_interval_max < resend_interval_min`.
+  #[must_use]
+  pub fn with_service_key(service_key: ServiceKey<Self>, settings: ConsumerControllerSettings) -> Behavior<Self> {
+    Self::controller(Some(service_key), settings)
+  }
+
+  fn controller(service_key: Option<ServiceKey<Self>>, settings: ConsumerControllerSettings) -> Behavior<Self> {
+    let (min, max) = (settings.resend_interval_min, settings.resend_interval_max);
+    assert!(!min.is_zero(), "delivery requires a positive resend_interval_min");
+    assert!(max >= min, "resend_interval_max must be at least resend_interval_min");
     Behaviors::with_timers(move |timers| {
+      let service_key = service_key.clone();
       Behaviors::setup(move |ctx| {
+        if let Some(key) = &service_key {
+          ctx.system().receptionist().tell(Receptionist::register(key, ctx.self_ref()));
+        }
         let confirm_to = ctx.message_adapter(|_: Confirmed| Self(ConsumerCommand::Confirm));
-        let mut consumer = Consumer::new(size, confirm_to, timers.clone(), resend_interval_min, resend_interval_max);
+        let mut consumer = Consumer::new(settings, confirm_to, timers.clone());
         consumer.start_retry_timer();
         consumer.behavior()
       })
@@ -109,5 +144,16 @@ impl<T: Clone + Send + Sync + 'static> ConsumerController<T> {
   #[must_use]
   pub const fn register_to_producer_controller(producer: ActorRef<ProducerController<T>>) -> Self {
     Self(ConsumerCommand::Register(producer))
+  }
+
+  /// Stops the controller after the messages that it holds have been delivered
+  /// and confirmed, or at once when it holds none
+  /// (`ConsumerController.scala:137`, `ConsumerControllerImpl.scala:700-709`).
+  ///
+  /// The last confirmation is sent to the producer controller, so a replacement
+  /// starts at the next message.
+  #[must_use]
+  pub const fn deliver_then_stop() -> Self {
+    Self(ConsumerCommand::DeliverThenStop)
   }
 }

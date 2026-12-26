@@ -1,0 +1,30 @@
+{
+  "spec": "crates/actor/typed/specs/interface/typed_delivery_graceful_stop_contract.qnt",
+  "source": "crates/actor/testkit-typed/tests/reliable_delivery_graceful_stop_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit-typed",
+  "target": "reliable_delivery_spec",
+  "job": "quint",
+  "step": "Typed delivery MBT",
+  "role": "positive",
+  "negative_controls": [
+    "typed-delivery-graceful-stop-leaves-stash",
+    "typed-delivery-graceful-stop-without-final-ack",
+    "typed-delivery-graceful-stop-ignores-held"
+  ],
+  "test": "reliable_delivery_graceful_stop_test::graceful_stop_matches_quint",
+  "target_files": [
+    "crates/actor/typed-domain/src/delivery_arrival.rs",
+    "crates/actor/typed-domain/src/delivery_demand.rs",
+    "crates/actor/typed-domain/src/delivery_stash.rs",
+    "crates/actor/typed-domain/src/delivery_window.rs",
+    "crates/actor/typed/src/delivery/consumer.rs",
+    "crates/actor/typed/src/delivery/consumer_command.rs",
+    "crates/actor/typed/src/delivery/consumer_controller.rs",
+    "crates/actor/typed/src/delivery/consumer_controller_settings.rs",
+    "crates/actor/typed/src/delivery/producer.rs",
+    "crates/actor/typed/src/delivery/producer_command.rs"
+  ]
+}
