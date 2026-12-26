@@ -30,7 +30,7 @@ use crate::kernel::{
 
 /// Gives the inlet of `stage` the element type `In`.
 pub(crate) struct SinkStageGraph<S, In> {
-  stage:    S,
+  stage: S,
   _element: PhantomData<fn(In)>,
 }
 

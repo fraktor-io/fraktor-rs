@@ -68,9 +68,9 @@ impl fmt::Display for OhDear {
 impl Error for OhDear {}
 
 struct ScriptedStream {
-  read_fails:  bool,
+  read_fails: bool,
   close_fails: bool,
-  closed:      Arc<AtomicBool>,
+  closed: Arc<AtomicBool>,
 }
 
 impl BlockingByteSourcePort for ScriptedStream {
@@ -176,8 +176,8 @@ fn close_the_input_stream_on_actor_materializer_shutdown() {
 }
 
 struct LatchedReader {
-  emitted:      bool,
-  latch:        Arc<(Mutex<bool>, Condvar)>,
+  emitted: bool,
+  latch: Arc<(Mutex<bool>, Condvar)>,
   thread_names: Arc<Mutex<Vec<String>>>,
 }
 
@@ -210,11 +210,7 @@ fn emit_as_soon_as_read() {
 
   let source = StreamConverters::from_input_stream_with(
     move || {
-      Ok(LatchedReader {
-        emitted:      false,
-        latch:        latch_for_reader.clone(),
-        thread_names: names_for_reader.clone(),
-      })
+      Ok(LatchedReader { emitted: false, latch: latch_for_reader.clone(), thread_names: names_for_reader.clone() })
     },
     1,
   )
@@ -254,9 +250,7 @@ fn allow_overriding_the_dispatcher_using_attributes() {
   let latch = Arc::new((Mutex::new(true), Condvar::new()));
 
   let source = StreamConverters::from_input_stream_with(
-    move || {
-      Ok(LatchedReader { emitted: false, latch: latch.clone(), thread_names: names_for_reader.clone() })
-    },
+    move || Ok(LatchedReader { emitted: false, latch: latch.clone(), thread_names: names_for_reader.clone() }),
     1,
   )
   .into_source()

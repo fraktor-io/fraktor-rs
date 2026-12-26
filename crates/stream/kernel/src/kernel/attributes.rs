@@ -64,7 +64,7 @@ pub use sync_processing_limit_attribute::SyncProcessingLimitAttribute;
 #[derive(Debug, Clone)]
 pub struct Attributes {
   attribute_list: Vec<Arc<dyn Attribute>>,
-  mandatory_map:  BTreeMap<TypeId, Arc<dyn Attribute>>,
+  mandatory_map: BTreeMap<TypeId, Arc<dyn Attribute>>,
 }
 
 impl Attributes {

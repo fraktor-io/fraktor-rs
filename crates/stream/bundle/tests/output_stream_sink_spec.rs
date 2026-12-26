@@ -43,13 +43,13 @@ type Log = Arc<Mutex<Vec<String>>>;
 
 #[derive(Clone, Copy, Default)]
 struct Behavior {
-  log_flush:   bool,
+  log_flush: bool,
   write_fails: bool,
   close_fails: bool,
 }
 
 struct RecordingStream {
-  log:      Log,
+  log: Log,
   behavior: Behavior,
 }
 
@@ -164,7 +164,7 @@ fn close_underlying_stream_when_completion_received() {
 }
 
 struct ThreadRecordingWriter {
-  written:      Arc<Mutex<Vec<u8>>>,
+  written: Arc<Mutex<Vec<u8>>>,
   thread_names: Arc<Mutex<Vec<String>>>,
 }
 

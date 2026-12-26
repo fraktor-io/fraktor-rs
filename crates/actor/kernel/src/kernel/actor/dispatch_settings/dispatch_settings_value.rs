@@ -617,9 +617,9 @@ impl DispatchSettings {
     let stash_capacity = stash_of(own).or(stash_of(runs_on)).or(stash_of(default_mailbox));
     let is_bounded_capacity = explicit.is_some_and(|name| Self::bounded_capacity(name).is_some());
     Ok(MailboxLimits {
-      capacity:       capacity.unwrap_or(CapacityLimit::Unlimited),
+      capacity: capacity.unwrap_or(CapacityLimit::Unlimited),
       stash_capacity: stash_capacity.unwrap_or(CapacityLimit::Unlimited),
-      push_timeout:   PushTimeout::resolve(push_timeout, timeout_of(default_mailbox), is_bounded_capacity),
+      push_timeout: PushTimeout::resolve(push_timeout, timeout_of(default_mailbox), is_bounded_capacity),
     })
   }
 

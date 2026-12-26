@@ -36,11 +36,11 @@ use crate::kernel::{
 /// Writes every element to a file opened through a [`FileChannelOpenerPort`].
 #[derive(Clone)]
 pub struct FileSinkStage {
-  opener:         Arc<dyn FileChannelOpenerPort>,
-  path:           String,
-  options:        FileWriteOptions,
+  opener: Arc<dyn FileChannelOpenerPort>,
+  path: String,
+  options: FileWriteOptions,
   start_position: u64,
-  attributes:     Attributes,
+  attributes: Attributes,
 }
 
 impl FileSinkStage {
@@ -80,9 +80,9 @@ impl FileSinkStage {
 }
 
 struct FileSinkState {
-  channel:       Option<Box<dyn FileChannelPort>>,
+  channel: Option<Box<dyn FileChannelPort>>,
   bytes_written: u64,
-  io_result:     IoResultFuture,
+  io_result: IoResultFuture,
 }
 
 impl FileSinkState {

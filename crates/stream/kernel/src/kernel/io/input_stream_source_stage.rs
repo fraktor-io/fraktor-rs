@@ -38,7 +38,7 @@ type SourceFactory = Arc<dyn Fn() -> Result<Box<dyn BlockingByteSourcePort>, Str
 /// Emits the bytes of a blocking byte source in chunks of at most `chunk_size` bytes.
 #[derive(Clone)]
 pub struct InputStreamSourceStage {
-  factory:    SourceFactory,
+  factory: SourceFactory,
   chunk_size: usize,
   attributes: Attributes,
 }
@@ -83,10 +83,10 @@ impl InputStreamSourceStage {
 }
 
 struct InputStreamSourceState {
-  buffer:           Vec<u8>,
+  buffer: Vec<u8>,
   read_bytes_total: u64,
-  stream:           Option<Box<dyn BlockingByteSourcePort>>,
-  io_result:        IoResultFuture,
+  stream: Option<Box<dyn BlockingByteSourcePort>>,
+  io_result: IoResultFuture,
 }
 
 impl InputStreamSourceState {
@@ -176,10 +176,10 @@ impl SourceStage for InputStreamSourceStage {
     let io_result = IoResultFuture::new();
     let state = SharedCore::new(
       InputStreamSourceState {
-        buffer:           vec![0; self.chunk_size],
+        buffer: vec![0; self.chunk_size],
         read_bytes_total: 0,
-        stream:           None,
-        io_result:        io_result.clone(),
+        stream: None,
+        io_result: io_result.clone(),
       },
       "InputStreamSource",
     );

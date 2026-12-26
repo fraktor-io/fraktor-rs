@@ -30,8 +30,8 @@ use crate::kernel::{
 
 /// Gives the outlet of `stage` the element type `Out`.
 pub(crate) struct SourceStageGraph<S, Out> {
-  label:    &'static str,
-  stage:    S,
+  label: &'static str,
+  stage: S,
   _element: PhantomData<fn() -> Out>,
 }
 

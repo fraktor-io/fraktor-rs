@@ -40,12 +40,12 @@ static NEXT_BUILDER_ID: AtomicUsize = AtomicUsize::new(1);
 /// Mutable builder that records stages, wiring, and deferred materialized-value operations as the
 /// steps of one traversal, then finalizes into a reusable [`PartialGraph`] or [`ClosedGraph`].
 pub struct GraphDsl {
-  builder_id:      usize,
-  nodes:           Vec<StageNode>,
+  builder_id: usize,
+  nodes: Vec<StageNode>,
   /// Holds the [`MatSlots`] of this builder as its only materialized value.
-  traversal:       TraversalBuilder,
-  slot_count:      usize,
-  status:          GraphBuildStatus,
+  traversal: TraversalBuilder,
+  slot_count: usize,
+  status: GraphBuildStatus,
   top_level_items: usize,
   root_attributes: Attributes,
 }
@@ -196,7 +196,8 @@ impl GraphDsl {
   ) -> Result<UniformFanInShape<T>, GraphWiringError>
   where
     T: Send + 'static,
-    G: GraphStage<Shape = UniformFanInShape<T>>, {
+    G: GraphStage<Shape = UniformFanInShape<T>>,
+  {
     let inner = self.add(stage);
     let mut inlets = Vec::with_capacity(inner.inlets().len());
     for inner_inlet in inner.inlets() {

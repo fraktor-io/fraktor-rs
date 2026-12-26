@@ -31,7 +31,7 @@ mod tests;
 /// A reusable graph blueprint with typed open ports `S` and deferred materialized value `M`.
 pub struct GraphFragment<S, M> {
   attributes: Attributes,
-  partial:    Result<PartialGraph<S, M>, GraphWiringError>,
+  partial: Result<PartialGraph<S, M>, GraphWiringError>,
 }
 
 impl<S: Shape, M> Clone for GraphFragment<S, M> {
