@@ -261,7 +261,7 @@ fn the_last_of_several_calls_counts() {
 fn a_reference_that_stops_leaves_the_table_of_its_target() {
   for kind in KINDS {
     for is_watched_from_outside in [false, true] {
-      let pair = Pair::new(kind);
+      let pair = Pair::new_system(kind);
       if is_watched_from_outside {
         pair.executor.watch(&pair.watcher.as_actor_ref(), &pair.target);
       }
