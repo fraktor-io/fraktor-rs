@@ -18,15 +18,18 @@
 
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
+use alloc::vec::Vec;
 
+use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 
-use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
-
 use crate::kernel::actor::scheduler::TaskExecutor;
-use crate::kernel::execution_host::context_id;
-use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
-use fraktor_actor_port::sync::LockFactory;
+use crate::kernel::execution_host::{catch_unwind, ignore_unwind, resume_panic};
+use crate::kernel::sync::{Arc, LockCell, OwnerRecord, SpinLockFactory};
+
+#[cfg(test)]
+#[path = "execution_context_executor_test.rs"]
+mod tests;
 
 /// Runs the mailboxes of a dispatcher on the execution context a
 /// `BootstrapSetup` gives, as Pekko's `DefaultExecutorServiceConfigurator`
@@ -34,48 +37,92 @@ use fraktor_actor_port::sync::LockFactory;
 /// `ec.execute(command)` does not, and its shutdown leaves the context to
 /// its owner.
 ///
+/// Every caller hands its tasks to the context itself, as
+/// `ec.execute(command)` does (`AbstractDispatcher.scala:618`). No caller
+/// leaves a task to another one, which may be blocked in the task it runs.
+///
 /// A context may run a task on the caller's thread before `execute`
 /// returns. A mailbox run that hands its next run over from inside, as a run
 /// with messages left does, would then nest one call deeper per run. The
-/// tasks are therefore handed to the context one after another from a
-/// single loop: a task submitted while another is being handed over waits
-/// in the list and the loop hands it over next, as Pekko's batching
-/// `ExecutionContexts.parasitic` does.
+/// tasks of one caller are therefore handed to the context one after another
+/// from its outermost call: a task it submits while it hands another over
+/// waits in the caller's own list, as in the thread-local batch of Pekko's
+/// `BatchingExecutor` (`BatchingExecutor.scala:67-75, 138-148`).
 #[derive(Clone)]
 pub(crate) struct ExecutionContextExecutor {
   context: Arc<dyn TaskExecutor>,
   handing: Arc<Handing>,
 }
 
-const NO_CONTEXT: usize = usize::MAX;
-
-/// The tasks waiting to be handed to the context, and whether a caller is
-/// handing them over.
+/// The callers that hand a task over now, each with the tasks it submitted
+/// meanwhile.
+///
+/// A caller is an execution context as the host names it. It is listed only
+/// while its outermost `execute` is on its stack, so nothing stays behind for
+/// a thread that ended. On a host that cannot tell contexts apart, all of them
+/// are the one caller `None`.
 struct Handing {
-  tasks: LockCell<VecDeque<Runnable>>,
-  active: AtomicBool,
-  context: AtomicUsize,
+  callers: LockCell<Vec<(Option<usize>, VecDeque<Runnable>)>>,
 }
 
 impl Handing {
   fn new() -> Self {
-    Self {
-      tasks: LockCell::new(SpinLockFactory.new_lock(), "ExecutionContextExecutor::tasks", VecDeque::new()),
-      active: AtomicBool::new(false),
-      context: AtomicUsize::new(NO_CONTEXT),
-    }
+    Self { callers: LockCell::new(SpinLockFactory.new_lock(), "ExecutionContextExecutor::callers", Vec::new()) }
+  }
+
+  /// Lists `caller` and returns `task` for it to hand over. A caller that is
+  /// listed gets nothing: its task waits for its outermost call.
+  fn enter(&self, caller: Option<usize>, task: Runnable) -> Option<Runnable> {
+    self.callers.with(|callers| match callers.iter_mut().find(|(listed, _)| *listed == caller) {
+      | Some((_, waiting)) => {
+        waiting.push_back(task);
+        None
+      },
+      | None => {
+        callers.push((caller, VecDeque::new()));
+        Some(task)
+      },
+    })
+  }
+
+  /// Returns the task that waits longest for `caller`. When none waits, the
+  /// caller is no longer listed.
+  fn next(&self, caller: Option<usize>) -> Option<Runnable> {
+    self.callers.with(|callers| {
+      let index = callers.iter().position(|(listed, _)| *listed == caller)?;
+      let next = callers[index].1.pop_front();
+      if next.is_none() {
+        callers.swap_remove(index);
+      }
+      next
+    })
+  }
+
+  fn lists(&self, caller: Option<usize>) -> bool {
+    self.callers.with(|callers| callers.iter().any(|(listed, _)| *listed == caller))
   }
 }
 
-/// Lets the next caller hand the tasks over once this one stops, also when
-/// the context unwinds out of `execute`: the tasks left in the list then
-/// go with the next task submitted.
-struct HandingOver<'a>(&'a Handing);
+/// On an unwind out of the outermost call of `caller`, takes the caller off
+/// the list and discards what waits for it. Only a host that catches nothing
+/// lets a panic of the context get that far. The tasks are taken out under the
+/// lock and dropped after it is released: dropping one while holding it could
+/// submit another task and wait on the lock for ever.
+struct ListedGuard<'a> {
+  handing: &'a Handing,
+  caller: Option<usize>,
+  armed: bool,
+}
 
-impl Drop for HandingOver<'_> {
+impl Drop for ListedGuard<'_> {
   fn drop(&mut self) {
-    self.0.context.store(NO_CONTEXT, Ordering::Release);
-    self.0.active.store(false, Ordering::Release);
+    if !self.armed {
+      return;
+    }
+    let waiting = self.handing.callers.with(|callers| {
+      callers.iter().position(|(listed, _)| *listed == self.caller).map(|index| callers.swap_remove(index).1)
+    });
+    drop(waiting);
   }
 }
 
@@ -88,35 +135,44 @@ impl ExecutionContextExecutor {
   /// executor's outer `execute` handing loop (including synchronous nested
   /// executions on `InlineTaskExecutor`, #1229).
   pub(crate) fn is_handing_on_current_context(&self) -> bool {
-    if !self.handing.active.load(Ordering::Acquire) {
-      return false;
-    }
-    match context_id() {
-      | Some(ctx) => self.handing.context.load(Ordering::Acquire) == ctx,
-      | None => true,
-    }
+    self.handing.lists(OwnerRecord::caller())
   }
 }
 
 impl DispatcherExecutor for ExecutionContextExecutor {
+  /// Hands `task` to the context, and then what this caller submitted
+  /// meanwhile.
+  ///
+  /// # Panics
+  ///
+  /// Raises the first panic that leaves the context once the tasks behind it
+  /// are handed over too, as a batch submits what is left of it again and then
+  /// throws (`BatchingExecutor.scala:77-84, 91-95`). Only this caller would
+  /// ever hand them over. On a host that catches nothing the panic leaves at
+  /// once, and the tasks behind it are dropped.
   fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
-    self.handing.tasks.with(|tasks| tasks.push_back(task));
-    while !self.handing.active.swap(true, Ordering::AcqRel) {
-      self.handing.context.store(context_id().unwrap_or(NO_CONTEXT), Ordering::Release);
-      let handing_over = HandingOver(&self.handing);
-      loop {
-        let next = self.handing.tasks.with(VecDeque::pop_front);
-        match next {
-          | Some(task) => self.context.execute(Box::new(move || task.run())),
-          | None => break,
-        }
-      }
-      drop(handing_over);
-      if self.handing.tasks.with(|tasks| tasks.is_empty()) {
-        break;
-      }
+    let caller = OwnerRecord::caller();
+    let mut next = self.handing.enter(caller, task);
+    if next.is_none() {
+      return Ok(());
     }
-    Ok(())
+    let mut guard = ListedGuard { handing: &self.handing, caller, armed: true };
+    let mut failure = None;
+    while let Some(task) = next {
+      let handed_over = catch_unwind(|| self.context.execute(Box::new(move || task.run())));
+      match handed_over {
+        | Err(payload) if failure.is_none() => failure = Some(payload),
+        | Err(payload) => ignore_unwind(|| drop(payload)),
+        | Ok(()) => {},
+      }
+      next = self.handing.next(caller);
+    }
+    guard.armed = false;
+    drop(guard);
+    match failure {
+      | Some(payload) => resume_panic(payload),
+      | None => Ok(()),
+    }
   }
 
   fn shutdown(&self) {}
