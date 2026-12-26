@@ -480,6 +480,27 @@ inductive tls.tls_flush_wrap.TlsFlushWrap where
 | Continue : tls.tls_flush_wrap.TlsFlushWrap
 | Stuck : tls.tls_flush_wrap.TlsFlushWrap
 
+/-- [fraktor_stream_kernel_domain::tls::tls_phase::TlsPhase]
+    Source: 'crates/stream/kernel-domain/src/tls/tls_phase.rs', lines 24:0-39:1
+    Visibility: public -/
+@[discriminant isize]
+inductive tls.tls_phase.TlsPhase where
+| Bidirectional : tls.tls_phase.TlsPhase
+| FlushingOutbound : tls.tls_phase.TlsPhase
+| AwaitingClose : tls.tls_phase.TlsPhase
+| OutboundClosed : tls.tls_phase.TlsPhase
+| InboundClosed : tls.tls_phase.TlsPhase
+| TransportOutputCancelled : tls.tls_phase.TlsPhase
+| Completed : tls.tls_phase.TlsPhase
+
+/-- [fraktor_stream_kernel_domain::tls::tls_transport_input::TlsTransportInput]
+    Source: 'crates/stream/kernel-domain/src/tls/tls_transport_input.rs', lines 22:0-29:1
+    Visibility: public -/
+structure tls.tls_transport_input.TlsTransportInput where
+  ended : Bool
+  holds_bytes : Bool
+  incomplete : Bool
+
 /-- [fraktor_stream_kernel_domain::traversal::island_cursor::IslandCursor]
     Source: 'crates/stream/kernel-domain/src/traversal/island_cursor.rs', lines 21:0-28:1
     Visibility: public -/

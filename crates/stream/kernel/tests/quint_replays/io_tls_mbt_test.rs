@@ -112,6 +112,10 @@ const RUNS: &[(&str, usize)] = &[
   ("needUnwrapTest", 3),
   ("needTaskTest", 3),
   ("engineSelectionTest", 2),
+  ("transportEofWaitsForAHeldRecordTest", 7),
+  ("transportEofWaitsForAHeldRecordInTheHalfCloseTest", 10),
+  ("flushDiscardsAHeldRecordTest", 8),
+  ("flushGoesBeforeARecordTheEngineLeavesTest", 8),
 ];
 
 /// The defects of the stage, each with the first place where the stage leaves its run.
@@ -134,6 +138,7 @@ const BUG_RUNS: &[(&str, &str)] = &[
   ("mutantTruncationBeforeHandshakeTest", "step 3 DeliverTruncation.bufferReleases: expected 0, got 1"),
   ("mutantCompleteWithPendingTruncationTest", "step 4 CompleteStage.bufferReleases: expected 1, got 0"),
   ("mutantReleaseTwiceTest", "step 2 ReleaseBuffersAgain.bufferReleases: expected 2, got 1"),
+  ("mutantTruncationBeforeAHeldRecordTest", "step 6 EndInboundBeforeFlush.closeInboundCalls: expected 1, got 0"),
   ("mutantUnboundedReentryTest", "step 3 UnwrapNeedsWrap.bufferReleases: expected 0, got 1"),
 ];
 
@@ -168,6 +173,11 @@ pub(crate) struct Seen {
 pub(crate) enum Unwrap {
   Finished,
   NeedWrap,
+  /// Each unwrap reads one byte and answers with plaintext.
+  Records,
+  /// The engine leaves the record unread until its outbound side is done (`NEED_WRAP`), then reads
+  /// this.
+  Held(&'static Unwrap),
   Plaintext(TlsEngineStatus, TlsHandshakeStatus),
   Partial(TlsEngineStatus),
   Overflow,
@@ -254,10 +264,17 @@ impl TlsEnginePort for ScriptedEngine {
       return Err(PortIoError::new(IoErrorKind::Other, "certificate_unknown"));
     }
     let before = destination.len();
-    let script = record.next_unwrap.expect("an unwrap the harness did not script");
+    let mut script = record.next_unwrap.expect("an unwrap the harness did not script");
+    if let (Unwrap::Held(rest), true) = (script, record.outbound_done) {
+      script = *rest;
+    }
     let (status, handshake) = match script {
       | Unwrap::Finished => (TlsEngineStatus::Ok, TlsHandshakeStatus::Finished),
-      | Unwrap::NeedWrap => (TlsEngineStatus::Ok, TlsHandshakeStatus::NeedWrap),
+      | Unwrap::NeedWrap | Unwrap::Held(_) => (TlsEngineStatus::Ok, TlsHandshakeStatus::NeedWrap),
+      | Unwrap::Records => {
+        destination.push(b'p');
+        (TlsEngineStatus::Ok, TlsHandshakeStatus::NotHandshaking)
+      },
       | Unwrap::Plaintext(status, handshake) => {
         destination.push(b'p');
         (status, handshake)
@@ -274,8 +291,8 @@ impl TlsEnginePort for ScriptedEngine {
     };
     record.handshake = Some(handshake);
     let consumed = match script {
-      | Unwrap::Partial(_) => 1,
-      | Unwrap::Overflow => 0,
+      | Unwrap::Partial(_) | Unwrap::Records => 1,
+      | Unwrap::Overflow | Unwrap::Held(_) => 0,
       | _ => source.len(),
     };
     Ok(engine_result(status, handshake, consumed, destination.len() - before))
@@ -477,7 +494,7 @@ impl Harness {
   /// Sends one record to the stage, which must have asked for it.
   pub(crate) fn receive(&mut self, unwrap: Unwrap) {
     self.engine.lock().expect("probe").next_unwrap = Some(unwrap);
-    let len = if matches!(unwrap, Unwrap::Partial(_)) { 2 } else { 1 };
+    let len = if matches!(unwrap, Unwrap::Partial(_) | Unwrap::Records) { 2 } else { 1 };
     self.on_probe(CIPHER_SOURCE, |cx| {
       cx.push(OUT, ByteString::from_array(b"rr", 0, len)).expect("the stage asks for a record");
     });
@@ -517,6 +534,15 @@ impl Harness {
       | "HandshakeFinished" => self.receive(Unwrap::Finished),
       | "FlushToUser" | "DiscardPlaintext" | "DeliverWhileOutboundClosed" => {
         self.receive(Unwrap::Plaintext(TlsEngineStatus::Ok, not_handshaking));
+      },
+      | "HoldRecord" => {
+        self.plain.lock().expect("probe").hold = true;
+        self.receive(Unwrap::Records);
+      },
+      | "RecordNeedsWrap" => self.receive(Unwrap::Held(&PLAINTEXT)),
+      | "ReadHeldRecord" => {
+        self.plain.lock().expect("probe").hold = false;
+        self.on_probe(PLAIN_SINK, |cx| cx.pull(IN).expect("a pull"));
       },
       | "NeedUnwrap" => self.receive(Unwrap::Plaintext(TlsEngineStatus::Ok, TlsHandshakeStatus::NeedUnwrap)),
       | "NeedTask" => self.receive(Unwrap::Plaintext(TlsEngineStatus::Ok, TlsHandshakeStatus::NeedTask)),
@@ -872,6 +898,78 @@ fn records_wait_while_close_notify_has_no_demand() {
   let seen = harness.seen();
   assert_eq!((seen.plaintext, seen.truncation_reported, seen.stage_closed), (1, true, true));
   assert!(harness.engine.lock().expect("probe").outbound_done);
+}
+
+/// A record that no demand of the plaintext output reads is not depleted, so the flush goes first,
+/// and the wait discards the record and ends without a report (`isDepleted`,
+/// `TlsGraphStage.scala:1063-1066`; `doInbound`, `:350-358`; `:250-261`, `:333-334`).
+#[test]
+fn record_held_without_plaintext_demand_is_discarded_behind_the_flush() {
+  let mut harness = Harness::established(TlsClosing::EagerClose);
+  harness.plain.lock().expect("probe").hold = true;
+  harness.cipher.lock().expect("probe").hold = true;
+  harness.push_plaintext(b"x");
+  harness.rest();
+  harness.receive(Unwrap::Records);
+  harness.complete(PLAIN_SOURCE);
+  harness.rest();
+  harness.complete(CIPHER_SOURCE);
+  harness.rest();
+  assert_eq!((harness.seen().plaintext, harness.seen().stage_closed), (1, false));
+  harness.on_probe(CIPHER_SINK, |cx| cx.pull(IN).expect("a pull"));
+  harness.rest();
+  let seen = harness.seen();
+  assert_eq!((seen.plaintext, seen.truncation_reported, seen.stage_closed, seen.failed), (1, false, true, false));
+}
+
+/// A record that `NEED_WRAP` leaves unread is put back, so the transport input is not depleted and
+/// the flush goes first (`putBackUnreadBuffer`, `TlsGraphStage.scala:512-522`; `isDepleted`,
+/// `:1063-1066`).
+#[test]
+fn record_the_engine_leaves_unread_is_read_behind_the_flush() {
+  let mut harness = close_notify_without_demand();
+  harness.receive(Unwrap::Held(&PEER_CLOSES));
+  harness.complete(CIPHER_SOURCE);
+  harness.on_probe(CIPHER_SINK, |cx| cx.pull(IN).expect("a pull"));
+  harness.rest();
+  let seen = harness.seen();
+  assert_eq!((seen.inbound_done, seen.truncation_reported, seen.stage_closed), (true, false, true), "{seen:?}");
+}
+
+/// The start of a record that never ends counts as read, with or without demand of the plaintext
+/// output (`hasCompleteTlsRecord`, `TlsGraphStage.scala:380-393`; `isDepleted`, `:1063-1066`).
+#[test]
+fn incomplete_record_does_not_hide_the_truncation() {
+  let mut harness = close_notify_without_demand();
+  harness.receive(Unwrap::Partial(TlsEngineStatus::BufferUnderflow));
+  harness.complete(CIPHER_SOURCE);
+  harness.on_probe(CIPHER_SINK, |cx| cx.pull(IN).expect("a pull"));
+  harness.rest();
+  let seen = harness.seen();
+  assert_eq!((seen.truncation_reported, seen.stage_closed, seen.failed), (true, true, false), "{seen:?}");
+}
+
+/// The end of the transport input waits for the records that the plaintext output has not asked for
+/// (`TlsGraphStage.scala:301-303`, `:350-358`).
+#[test]
+fn end_of_the_transport_input_waits_for_held_records() {
+  for finish_first in [false, true] {
+    let mut harness = Harness::established(TlsClosing::IgnoreComplete);
+    if finish_first {
+      harness.complete(PLAIN_SOURCE);
+      harness.rest();
+    }
+    harness.plain.lock().expect("probe").hold = true;
+    harness.receive(Unwrap::Records);
+    harness.complete(CIPHER_SOURCE);
+    harness.rest();
+    assert_eq!((harness.seen().plaintext, harness.seen().truncation_reported), (1, false), "{finish_first}");
+    harness.engine.lock().expect("probe").next_unwrap = Some(PEER_CLOSES);
+    harness.on_probe(PLAIN_SINK, |cx| cx.pull(IN).expect("a pull"));
+    harness.rest();
+    let seen = harness.seen();
+    assert_eq!((seen.inbound_done, seen.truncation_reported, seen.stage_closed), (true, false, true), "{finish_first}");
+  }
 }
 
 /// The wait reads records without demand of the plaintext output (`awaitingCloseReady`,

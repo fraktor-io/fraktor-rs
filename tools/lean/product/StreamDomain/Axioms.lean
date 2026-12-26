@@ -101,3 +101,9 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.tls_flush_wrap_awaits_close_iff
 #print axioms StreamDomain.Proofs.tls_flush_wrap_goes_on_iff
 #print axioms StreamDomain.Proofs.tls_flush_wrap_stuck_iff
+#print axioms StreamDomain.Proofs.tls_owes_flush_iff
+#print axioms StreamDomain.Proofs.tls_reads_records_iff
+#print axioms StreamDomain.Proofs.tls_transport_input_needs_bytes_iff
+#print axioms StreamDomain.Proofs.tls_transport_input_depleted_iff
+#print axioms StreamDomain.Proofs.tls_ends_inbound_iff
+#print axioms StreamDomain.Proofs.tls_complete_record_keeps_inbound_open
