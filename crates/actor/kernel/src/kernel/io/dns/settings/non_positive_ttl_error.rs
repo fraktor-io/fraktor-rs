@@ -16,6 +16,7 @@
 
 //! The error a non-positive TTL reports.
 
+use core::error;
 use core::fmt;
 
 /// The reason a cache time-to-live could not be built.
@@ -23,7 +24,6 @@ use core::fmt;
 /// Mirrors the `IllegalArgumentException` the original
 /// `org.apache.pekko.io.dns.CachePolicy.Ttl.fromPositive` throws for a
 /// non-positive duration.
-use core::error;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NonPositiveTtlError;
 

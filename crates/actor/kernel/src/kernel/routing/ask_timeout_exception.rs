@@ -17,7 +17,11 @@
 use alloc::string::String;
 use core::{error::Error, fmt};
 
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::pattern::AskMessagePart;
 use crate::kernel::sync::Arc;
+use alloc::format;
+use core::time::Duration;
 
 /// Failure of an ask when its deadline expires or its recipient has already
 /// been terminated.
@@ -26,11 +30,6 @@ use crate::kernel::sync::Arc;
 /// `AskSupport.scala` builds for an ask: the timeout of a `PromiseActorRef`
 /// (L712-737) and `recipientTerminatedException` (L311-318), which name the
 /// sender of an ask that was made from one.
-use alloc::format;
-use core::time::Duration;
-
-use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::pattern::AskMessagePart;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AskTimeoutException {
   /// Shared, so that each read of a timed-out ask copies no text under the

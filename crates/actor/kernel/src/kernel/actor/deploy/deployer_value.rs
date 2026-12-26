@@ -35,6 +35,8 @@ use crate::kernel::collections::wildcard_index::WildcardIndex;
 use crate::kernel::routing::router_config::PoolKind;
 use crate::kernel::routing::DefaultOptimalSizeExploringResizer;
 
+use alloc::format;
+
 #[cfg(test)]
 #[path = "deployer_value_test.rs"]
 mod tests;
@@ -54,7 +56,6 @@ mod tests;
 /// deployer is consulted when an actor that is not a router is created:
 /// the dispatcher and mailbox of the deployment found for the actor's
 /// path override the ones in its `Props`.
-use alloc::format;
 #[derive(Clone, Debug, Default)]
 pub struct Deployer {
   index: WildcardIndex<Deploy>,

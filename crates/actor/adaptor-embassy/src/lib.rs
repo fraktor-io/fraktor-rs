@@ -13,7 +13,7 @@
 //!   context identity, and hardware RNG hooks.
 //! - [`EmbassyHost`] defines the hardware seam for monotonic time, timer
 //!   arm/cancel, and executor pump notifications.
-//! - [`EmbassyClock`] (and [`EmbassyTimeClock`] under the optional
+//! - [`EmbassyClock`] (and `EmbassyTimeClock` under the optional
 //!   `embassy-time` feature) implements `fraktor_actor_port::Clock`.
 //! - [`EmbassyWakeSignal`], [`EmbassyTaskSpawner`], [`EmbassyTaskJoin`],
 //!   [`EmbassyBoundary`], and [`EmbassyDriver`] drive `ActorSystem::drive_async`

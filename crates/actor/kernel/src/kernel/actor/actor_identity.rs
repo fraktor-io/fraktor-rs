@@ -18,13 +18,13 @@
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::message::Message;
+use core::any::Any;
 
 /// The reply to [`Identify`](super::Identify).
 ///
 /// Mirrors `org.apache.pekko.actor.ActorIdentity(correlationId, ref)`: it
 /// carries the identifier the request attached and the actor that answered,
 /// or `None` when no actor was found.
-use core::any::Any;
 #[derive(Clone, Debug)]
 pub struct ActorIdentity {
   correlation_id: Message,

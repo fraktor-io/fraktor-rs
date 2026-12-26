@@ -17,6 +17,7 @@
 //! Why a dispatcher or mailbox name could not be resolved.
 
 use alloc::string::String;
+use core::error;
 use core::fmt;
 
 /// Why a dispatcher or mailbox name could not be resolved.
@@ -25,7 +26,6 @@ use core::fmt;
 /// dispatcher or mailbox configuration. A name that is simply not
 /// defined is not an error: it keeps the port's previous behaviour of
 /// recording the name only, with no capacity bound.
-use core::error;
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum DispatchResolutionError {
   /// The alias chain returns to a name it already visited.

@@ -19,7 +19,9 @@
 //! Mirrors `org.apache.pekko.actor.StashOverflowException`, the
 //! failure the original raises from a bounded stash.
 
+use alloc::format;
 use alloc::string::String;
+use core::error;
 use core::fmt;
 
 /// The failure of one `stash()` call whose stash is already at capacity.
@@ -31,8 +33,6 @@ use core::fmt;
 /// so the actor can react without unwinding, and the plain
 /// [`ActorContext::stash`](crate::kernel::actor::ActorContext::stash)
 /// panics with it, as an uncaught throw reaches the supervisor in Pekko.
-use alloc::format;
-use core::error;
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct StashOverflowException {
   message: String,

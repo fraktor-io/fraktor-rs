@@ -16,11 +16,12 @@
 
 //! The event a state machine receives when its state timeout fires.
 
+use core::fmt;
+
 /// The event the machine delivers to itself when the timeout of the state
 /// it is in fires.
 ///
 /// Mirrors `FSM.StateTimeout`.
-use core::fmt;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StateTimeout;
 

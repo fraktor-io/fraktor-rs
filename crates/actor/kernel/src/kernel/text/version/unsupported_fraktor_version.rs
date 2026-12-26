@@ -19,6 +19,8 @@
 use alloc::{format, string::String};
 use core::fmt;
 
+use core::error;
+
 #[cfg(test)]
 #[path = "unsupported_fraktor_version_test.rs"]
 mod tests;
@@ -30,7 +32,6 @@ mod tests;
 /// port renames Pekko to Fraktor and returns this value from
 /// [`FraktorVersion::require`](super::FraktorVersion::require) instead of
 /// throwing.
-use core::error;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnsupportedFraktorVersion {
   library_name: String,

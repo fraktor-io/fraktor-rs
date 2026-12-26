@@ -54,6 +54,17 @@ use fraktor_actor_port::supervision::RunOutcome;
 use fraktor_actor_port::Clock;
 
 use crate::kernel::actor::actor_path::ActorPath;
+use crate::kernel::actor::error::InvalidActorNameException;
+use crate::kernel::event::{EventStream, EventStreamBusWeak};
+#[cfg(feature = "test-support")]
+use crate::kernel::sync;
+#[cfg(feature = "test-support")]
+use crate::kernel::sync::LockCell;
+
+/// The outcome of registering or looking up an extension.
+#[doc(hidden)]
+pub type ExtensionOutcome<E> = Result<Arc<<E as ExtensionId>::Ext>, ExtensionError>;
+
 /// A handle to an actor system that does not keep it alive.
 ///
 /// Mirrors the way a test probe reaches the system it runs in: the probe must
@@ -78,16 +89,6 @@ use crate::kernel::actor::actor_path::ActorPath;
 /// the boundary names the caller's execution context
 /// (`ShardBoundary::reentry_context_id`); otherwise it takes the permit
 /// again and is refused in the same way (#689).
-use crate::kernel::actor::error::InvalidActorNameException;
-use crate::kernel::event::{EventStream, EventStreamBusWeak};
-#[cfg(feature = "test-support")]
-use crate::kernel::sync;
-#[cfg(feature = "test-support")]
-use crate::kernel::sync::LockCell;
-/// The outcome of registering or looking up an extension.
-#[doc(hidden)]
-pub type ExtensionOutcome<E> = Result<Arc<<E as ExtensionId>::Ext>, ExtensionError>;
-
 pub struct WeakActorSystem {
   name: String,
   executor: Weak<Executor>,

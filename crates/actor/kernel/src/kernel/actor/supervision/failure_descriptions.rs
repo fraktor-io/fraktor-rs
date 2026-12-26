@@ -25,6 +25,8 @@ use core::fmt;
 
 use crate::kernel::actor::setup::Setup;
 
+use core::any;
+
 #[cfg(test)]
 #[path = "failure_descriptions_test.rs"]
 mod tests;
@@ -40,7 +42,6 @@ mod tests;
 /// through `Display`. Any other type is described only when it is listed
 /// here with [`with`](Self::with); an unlisted one keeps no text and the
 /// name of the erased box, as before.
-use core::any;
 #[derive(Clone, Default)]
 pub struct FailureDescriptions {
   names: Vec<&'static str>,

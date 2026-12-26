@@ -139,7 +139,7 @@ def text.nesting_budget.NestingBudget.new
     }
 
 /-- [fraktor_config_domain::text::nesting_budget::{fraktor_config_domain::text::nesting_budget::NestingBudget}::enter]:
-    Source: 'crates/config/domain/src/text/nesting_budget.rs', lines 59:2-71:3
+    Source: 'crates/config/domain/src/text/nesting_budget.rs', lines 63:2-75:3
     Visibility: public -/
 def text.nesting_budget.NestingBudget.enter
   (self : text.nesting_budget.NestingBudget) :
@@ -153,7 +153,7 @@ def text.nesting_budget.NestingBudget.enter
     ok (core.result.Result.Ok { self with depth := i })
 
 /-- [fraktor_config_domain::text::nesting_budget::{fraktor_config_domain::text::nesting_budget::NestingBudget}::leave]:
-    Source: 'crates/config/domain/src/text/nesting_budget.rs', lines 74:2-86:3
+    Source: 'crates/config/domain/src/text/nesting_budget.rs', lines 82:2-94:3
     Visibility: public -/
 def text.nesting_budget.NestingBudget.leave
   (self : text.nesting_budget.NestingBudget) :
@@ -167,7 +167,7 @@ def text.nesting_budget.NestingBudget.leave
     ok (core.result.Result.Ok { self with depth := i })
 
 /-- [fraktor_config_domain::text::nesting_budget::{fraktor_config_domain::text::nesting_budget::NestingBudget}::consume]:
-    Source: 'crates/config/domain/src/text/nesting_budget.rs', lines 90:2-105:3
+    Source: 'crates/config/domain/src/text/nesting_budget.rs', lines 103:2-118:3
     Visibility: public -/
 def text.nesting_budget.NestingBudget.consume
   (self : text.nesting_budget.NestingBudget) (added_bytes : Std.U64)
@@ -311,7 +311,7 @@ def text.segment_span.SegmentSpan.new
   ok { start, «end» }
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::next_segment]: loop 0:
-    Source: 'crates/config/domain/src/text/path_expr.rs', lines 81:4-88:5
+    Source: 'crates/config/domain/src/text/path_expr.rs', lines 86:4-93:5
     Visibility: public -/
 @[rust_loop]
 def text.path_expr.PathExpr.next_segment_loop
@@ -339,7 +339,7 @@ def text.path_expr.PathExpr.next_segment_loop
 partial_fixpoint
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::next_segment]:
-    Source: 'crates/config/domain/src/text/path_expr.rs', lines 73:2-97:3
+    Source: 'crates/config/domain/src/text/path_expr.rs', lines 78:2-102:3
     Visibility: public -/
 def text.path_expr.PathExpr.next_segment
   (input : Slice Std.U8) (start : Std.Usize) :
@@ -371,7 +371,7 @@ def text.segment_span.SegmentSpan.impl.end
   ok self.end
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::scan]: loop 0:
-    Source: 'crates/config/domain/src/text/path_expr.rs', lines 116:4-134:5
+    Source: 'crates/config/domain/src/text/path_expr.rs', lines 127:4-145:5
     Visibility: public -/
 @[rust_loop]
 def text.path_expr.PathExpr.scan_loop
@@ -409,7 +409,7 @@ def text.path_expr.PathExpr.scan_loop
 partial_fixpoint
 
 /-- [fraktor_config_domain::text::path_expr::{fraktor_config_domain::text::path_expr::PathExpr}::scan]:
-    Source: 'crates/config/domain/src/text/path_expr.rs', lines 106:2-135:3
+    Source: 'crates/config/domain/src/text/path_expr.rs', lines 117:2-146:3
     Visibility: public -/
 def text.path_expr.PathExpr.scan
   (input : Slice Std.U8) (out : Slice text.segment_span.SegmentSpan) :

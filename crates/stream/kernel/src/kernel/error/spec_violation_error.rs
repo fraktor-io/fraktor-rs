@@ -17,10 +17,10 @@
 //! Reactive Streams specification violation error (`ReactiveStreamsCompliance.scala`).
 
 use alloc::string::String;
+use core::error;
 use core::fmt;
 
 /// Error raised when a Reactive Streams rule (e.g. rule 3.9 non-positive request) is violated.
-use core::error;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpecViolationError {
   message: String,

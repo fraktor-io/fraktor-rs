@@ -28,6 +28,7 @@
 
 use alloc::string::String;
 
+use alloc::format;
 use fraktor_actor_port::execution_host;
 
 /// Formats `time`, milliseconds since the Unix epoch, as
@@ -37,7 +38,6 @@ use fraktor_actor_port::execution_host;
 /// The offset is the one the host gives for `time` itself, so a daylight
 /// saving change follows the host's zone rules. A host without a time zone
 /// writes UTC.
-use alloc::format;
 pub fn timestamp(time: i64) -> String {
   let offset_millis = i64::from(execution_host().utc_offset_seconds(time).unwrap_or(0)) * 1_000;
   let local = time.saturating_add(offset_millis);

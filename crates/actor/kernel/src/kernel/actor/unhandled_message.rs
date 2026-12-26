@@ -18,6 +18,7 @@
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::message::Message;
+use core::any::Any;
 
 /// The event that reports a message an actor could not handle.
 ///
@@ -25,7 +26,6 @@ use crate::kernel::message::Message;
 /// the actor that sent it, and the actor that did not handle it. Pekko's event
 /// stream publishes it on the `UnhandledMessage` channel, where a logger can
 /// turn it into a debug event.
-use core::any::Any;
 #[derive(Clone)]
 pub struct UnhandledMessage {
   message: Message,

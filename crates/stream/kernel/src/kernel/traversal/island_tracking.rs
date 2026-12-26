@@ -21,9 +21,9 @@ use alloc::{collections::BTreeMap, vec::Vec};
 use fraktor_stream_kernel_domain::traversal::{IslandCursor, WireLocality};
 
 use crate::kernel::error::StreamError;
+use alloc::vec;
 
 /// Tracks nested execution islands, local inlet slot assignment, and wire locality.
-use alloc::vec;
 #[derive(Debug, Clone)]
 pub struct IslandTracking {
   global_offset: u32,

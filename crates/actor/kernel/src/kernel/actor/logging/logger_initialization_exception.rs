@@ -17,6 +17,7 @@
 //! The failure of a logger to start.
 
 use alloc::string::String;
+use core::error;
 use core::fmt;
 
 /// The failure of a logger to answer `InitializeLogger` with
@@ -27,7 +28,6 @@ use core::fmt;
 /// logger answers something else or does not answer within
 /// `pekko.logger-startup-timeout` (`event/Logging.scala:216-243`). As the
 /// port's other exceptions, it displays its message only.
-use core::error;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LoggerInitializationException {
   message: String,

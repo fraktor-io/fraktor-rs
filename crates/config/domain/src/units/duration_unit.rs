@@ -41,6 +41,10 @@ impl DurationUnit {
   ///
   /// An empty slice defaults to [`DurationUnit::Milliseconds`]. Any uppercase ASCII byte or
   /// undocumented spelling returns [`UnitError::UnknownUnit`].
+  ///
+  /// # Errors
+  ///
+  /// Returns [`UnitError::UnknownUnit`] when `unit` is not a documented spelling.
   pub fn parse(unit: &[u8]) -> Result<Self, UnitError> {
     let has_upper = UnitSuffix::has_ascii_uppercase(unit);
     let code = UnitSuffix::classify_duration_spelling(unit);

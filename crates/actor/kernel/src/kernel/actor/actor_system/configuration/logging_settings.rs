@@ -19,6 +19,7 @@
 use core::time::Duration;
 
 use crate::kernel::actor::logging::LogLevel;
+use crate::kernel::actor::setup::Setup;
 
 /// The `pekko.loglevel` that an actor system sets on its event stream when it
 /// starts.
@@ -29,7 +30,6 @@ use crate::kernel::actor::logging::LogLevel;
 /// value, which
 /// [`ActorSystem::with_setup`](crate::kernel::actor::actor_system::ActorSystem::with_setup)
 /// reads before any actor starts.
-use crate::kernel::actor::setup::Setup;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LoggingSettings {
   log_level: LogLevel,

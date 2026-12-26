@@ -25,6 +25,8 @@ use crate::kernel::routing::broadcast::Subscribe;
 use crate::kernel::routing::broadcast::Unsubscribe;
 use crate::kernel::routing::broadcast::WithSubscribers;
 
+use core::any::Any;
+
 #[cfg(test)]
 #[path = "subscriber_registry_test.rs"]
 mod tests;
@@ -43,7 +45,6 @@ mod tests;
 /// [`WithSubscribers`] and the deliveries of [`Subscribers::broadcast`] follow
 /// `ActorRef.compareTo`, and two references that compare equal are one
 /// listener. The set keeps its actors sorted by that order.
-use core::any::Any;
 pub struct Subscribers {
   actors: Vec<ActorRef>,
 }

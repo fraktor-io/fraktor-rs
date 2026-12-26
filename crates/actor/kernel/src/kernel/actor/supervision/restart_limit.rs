@@ -18,6 +18,8 @@
 
 use fraktor_actor_kernel_domain::supervision::RetryLimit;
 
+use core::fmt;
+
 #[cfg(test)]
 #[path = "restart_limit_test.rs"]
 mod tests;
@@ -29,7 +31,6 @@ mod tests;
 /// omitted and every request is allowed, otherwise the value caps the requests.
 /// The judgments on it live in the kernel's domain crate as
 /// [`RetryLimit`], which this type carries.
-use core::fmt;
 #[derive(Clone, Copy)]
 pub struct RestartLimit(RetryLimit);
 

@@ -16,6 +16,7 @@
 
 //! The error a stream reports when a buffer range lies outside the buffer.
 
+use core::error;
 use core::fmt;
 
 /// The range `offset .. offset + length` given to
@@ -25,7 +26,6 @@ use core::fmt;
 ///
 /// Mirrors the `IndexOutOfBoundsException` that `Objects.checkFromIndexSize`
 /// throws in Java's `InputStream.read(b, off, len)`.
-use core::error;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IndexOutOfBoundsError;
 

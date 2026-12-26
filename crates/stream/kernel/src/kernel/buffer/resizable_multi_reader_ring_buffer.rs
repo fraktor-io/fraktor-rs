@@ -22,9 +22,9 @@ use fraktor_stream_kernel_domain::buffer::RingBufferBounds;
 
 use super::RingCursor;
 use crate::kernel::error::StreamError;
+use core::mem;
 
 /// Power-of-two ring buffer supporting multiple independent cursors and doubling up to `max_size`.
-use core::mem;
 #[derive(Debug)]
 pub struct ResizableMultiReaderRingBuffer<T> {
   bounds: RingBufferBounds,

@@ -25,6 +25,8 @@ use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
 mod tests;
 
 use crate::kernel::actor::setup::Setup;
+use alloc::format;
+
 /// The values the scheduler runs with.
 ///
 /// Mirrors the scheduler section of Pekko's configuration: the port has
@@ -38,7 +40,6 @@ use crate::kernel::actor::setup::Setup;
 /// fit in `Int.MaxValue` ticks, so the longest delay is the tick
 /// duration times `i32::MAX`. With the default tick of 10 ms the limit
 /// is [`FSM_TIMER_MAX_DELAY`](crate::kernel::actor::fsm::FSM_TIMER_MAX_DELAY).
-use alloc::format;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SchedulerSettings {
   tick_duration: Duration,

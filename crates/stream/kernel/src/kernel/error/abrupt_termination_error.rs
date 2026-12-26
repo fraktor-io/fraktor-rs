@@ -17,10 +17,10 @@
 //! Abrupt termination error (`AbruptTerminationException`, `ActorMaterializer.scala:164-176`).
 
 use alloc::string::String;
+use core::error;
 use core::fmt;
 
 /// Error raised when a materializer or island actor stops abruptly while stages are still running.
-use core::error;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AbruptTerminationError {
   message: String,

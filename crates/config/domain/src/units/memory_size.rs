@@ -22,6 +22,10 @@ impl MemorySize {
   }
 
   /// Narrows the byte count to `u64`, returning [`UnitError::Overflow`] above `u64::MAX`.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`UnitError::Overflow`] when the byte count does not fit in `u64`.
   pub const fn to_bytes_u64(self) -> Result<u64, UnitError> {
     if self.bytes <= u64::MAX as u128 {
       Ok(self.bytes as u64)

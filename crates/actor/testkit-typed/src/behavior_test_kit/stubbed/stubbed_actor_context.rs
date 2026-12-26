@@ -75,6 +75,10 @@ use crate::behavior_test_kit::{
   test_inbox::{next_uid, TestInbox},
   BehaviorTestKit,
 };
+use core::mem;
+use fraktor_actor_typed::internal::supervision;
+use fraktor_actor_typed::internal::supervision::SupervisorSignal;
+use std::sync;
 
 /// An actor context with no actor system behind it.
 ///
@@ -82,10 +86,6 @@ use crate::behavior_test_kit::{
 /// and the dead letters of its `ActorSystemStub`. Messages sent to the actor's
 /// own reference land in its [`self_inbox`](Self::self_inbox), and messages
 /// sent to the dead letters land in [`dead_letters`](Self::dead_letters).
-use core::mem;
-use fraktor_actor_typed::internal::supervision;
-use fraktor_actor_typed::internal::supervision::SupervisorSignal;
-use std::sync;
 pub struct StubbedActorContext<T: 'static> {
   // Dropped first: the futures are released before the queue drops the runs
   // of them it holds, which then find the futures released.

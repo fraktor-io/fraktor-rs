@@ -24,6 +24,8 @@ use tokio::sync::Notify;
 
 use crate::wait::{deadline_after, poll_within};
 
+use tokio::time::timeout;
+
 #[cfg(test)]
 #[path = "tokio_signal_test.rs"]
 mod tests;
@@ -36,7 +38,6 @@ mod tests;
 ///
 /// `wait` blocks the calling thread and needs no runtime. Do not call it from
 /// a worker thread of a runtime: it would stop that worker's tasks.
-use tokio::time::timeout;
 #[derive(Debug, Default)]
 pub struct TokioSignal {
   raised: AtomicBool,

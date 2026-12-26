@@ -50,6 +50,11 @@ impl ExpansionBudget {
 
   /// Accounts for `added_bytes` and `added_steps`, failing closed and marking the budget exhausted
   /// if either bound would be exceeded.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ExpansionError::BytesExceeded`] or [`ExpansionError::StepsExceeded`] when that bound
+  /// would be exceeded, and [`ExpansionError::Exhausted`] on every later call.
   pub fn consume(&mut self, added_bytes: u64, added_steps: u64) -> Result<(), ExpansionError> {
     if self.exhausted {
       return Err(ExpansionError::Exhausted);

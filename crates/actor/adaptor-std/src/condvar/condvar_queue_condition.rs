@@ -25,6 +25,8 @@ use std::time::Instant;
 
 use fraktor_actor_port::{ConditionTicket, QueueCondition};
 
+use std::mem;
+
 #[cfg(test)]
 #[path = "condvar_queue_condition_test.rs"]
 mod tests;
@@ -32,7 +34,6 @@ mod tests;
 /// A [`QueueCondition`] whose waiters sleep on a [`Condvar`]. Signals reach
 /// the waiters in the order they enrolled, as those of Java's
 /// `ReentrantLock` condition do.
-use std::mem;
 #[derive(Debug, Default)]
 pub struct CondvarQueueCondition {
   waiters: Mutex<Waiters>,

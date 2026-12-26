@@ -15,25 +15,67 @@ use crate::value::Origin;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigError {
   /// HOCON analogue: `ConfigException.Missing`.
-  Missing { path: String },
+  Missing {
+    /// The path of the setting.
+    path: String,
+  },
   /// HOCON analogue: `ConfigException.Null`.
-  Null { path: String },
+  Null {
+    /// The path of the setting.
+    path: String,
+  },
   /// HOCON analogue: `ConfigException.WrongType`.
-  WrongType { path: String, expected: &'static str, actual: &'static str },
+  WrongType {
+    /// The path of the setting.
+    path: String,
+    /// The type the caller asked for.
+    expected: &'static str,
+    /// The type of the value found.
+    actual: &'static str,
+  },
   /// HOCON analogue: `ConfigException.BadValue`.
-  BadValue { path: String, reason: String },
+  BadValue {
+    /// The path of the setting.
+    path: String,
+    /// Why the input was rejected.
+    reason: String,
+  },
   /// HOCON analogue: `ConfigException.BadPath`.
-  BadPath { text: String, reason: String },
+  BadPath {
+    /// The text that is not a valid path.
+    text: String,
+    /// Why the input was rejected.
+    reason: String,
+  },
   /// HOCON analogue: `ConfigException.Parse`.
-  Parse { origin: Origin, reason: String },
+  Parse {
+    /// Where in the source the failure occurred.
+    origin: Origin,
+    /// Why the input was rejected.
+    reason: String,
+  },
   /// HOCON analogue: `ConfigException.UnresolvedSubstitution`.
-  UnresolvedSubstitution { origin: Origin, path: String },
+  UnresolvedSubstitution {
+    /// Where in the source the substitution stands.
+    origin: Origin,
+    /// The path the substitution refers to.
+    path: String,
+  },
   /// HOCON analogue: `ConfigException.UnresolvedSubstitution` caused by a substitution cycle.
-  Cycle { chain: Vec<String> },
+  Cycle {
+    /// The paths of the cycle, in the order they were followed.
+    chain: Vec<String>,
+  },
   /// HOCON analogue: `ConfigException.NotResolved`.
-  NotResolved { path: String },
+  NotResolved {
+    /// The path of the setting.
+    path: String,
+  },
   /// Substitution resolution exceeded its configured byte, step, or depth budget.
-  ExpansionExceeded { limit: u64 },
+  ExpansionExceeded {
+    /// The budget that was exceeded.
+    limit: u64,
+  },
 }
 
 impl Display for ConfigError {

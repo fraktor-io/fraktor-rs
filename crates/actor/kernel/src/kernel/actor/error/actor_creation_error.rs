@@ -24,6 +24,7 @@ use super::IllegalStateException;
 use super::InvalidActorNameException;
 use super::UnsupportedOperationException;
 use crate::kernel::actor::actor_system::RejectedExecutionException;
+use core::error;
 
 /// The ways starting an actor can be refused, as one error.
 ///
@@ -36,7 +37,6 @@ use crate::kernel::actor::actor_system::RejectedExecutionException;
 /// ([`ActorSystem::try_actor_of`](crate::kernel::actor::actor_system::ActorSystem::try_actor_of)
 /// and [`ActorSystem::actor_of_named`](crate::kernel::actor::actor_system::ActorSystem::actor_of_named))
 /// return this one error so a caller matches a single value.
-use core::error;
 #[derive(Clone, PartialEq, Eq)]
 pub enum ActorCreationError {
   /// The name failed the name checks.

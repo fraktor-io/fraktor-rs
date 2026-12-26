@@ -13,6 +13,10 @@ pub struct MemoryUnit {
 
 impl MemoryUnit {
   /// Constructs a [`MemoryUnit`] when `exponent <= 8`, returning [`UnitError::UnknownUnit`] otherwise.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`UnitError::UnknownUnit`] when `exponent` is above 8.
   pub const fn new(binary: bool, exponent: u8) -> Result<Self, UnitError> {
     if exponent <= 8 {
       Ok(Self { binary, exponent })
@@ -44,6 +48,10 @@ impl MemoryUnit {
   }
 
   /// Parses a case-sensitive HOCON memory-size unit suffix (`""` defaults to bytes).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`UnitError::UnknownUnit`] when `unit` is not a documented spelling.
   pub fn parse(unit: &[u8]) -> Result<Self, UnitError> {
     let (binary, exp) = UnitSuffix::classify_memory_spelling(unit);
     UnitSuffix::lookup_memory(binary, exp)

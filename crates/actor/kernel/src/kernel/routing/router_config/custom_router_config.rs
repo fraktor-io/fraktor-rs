@@ -23,6 +23,7 @@ use crate::kernel::{
   routing::Router,
   sync::Arc,
 };
+use core::ptr;
 
 /// A router whose logic and routees the user writes.
 ///
@@ -32,7 +33,6 @@ use crate::kernel::{
 /// Created from a deployment section through a
 /// [`CustomRouterRegistry`](crate::kernel::actor::deploy::CustomRouterRegistry).
 /// Two configurations are equal when they are the same object.
-use core::ptr;
 pub trait CustomRouterConfig: Send + Sync {
   /// Creates the router of one router head.
   ///

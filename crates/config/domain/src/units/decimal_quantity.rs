@@ -26,6 +26,10 @@ impl DecimalQuantity {
   /// Scales the unsigned magnitude by `multiplier`, truncating toward zero to `u128`.
   ///
   /// Returns [`UnitError::Overflow`] if and only if `floor(mantissa * multiplier / 10^scale) > u128::MAX`.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`UnitError::Overflow`] when the scaled value does not fit in `u128`.
   pub fn to_scaled_u128(self, multiplier: u128) -> Result<u128, UnitError> {
     if self.mantissa == 0 || multiplier == 0 {
       return Ok(0);
@@ -63,6 +67,11 @@ impl DecimalQuantity {
   /// Converts a non-negative duration quantity to exact nanoseconds (truncated toward zero).
   ///
   /// Rejects negative quantities with [`UnitError::NegativeValue`] (design OD-10).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`UnitError::NegativeValue`] for a negative quantity and [`UnitError::Overflow`] when
+  /// the nanoseconds do not fit in `u128`.
   pub fn to_unsigned_duration_nanos(self, unit: DurationUnit) -> Result<u128, UnitError> {
     if self.negative {
       return Err(UnitError::NegativeValue);

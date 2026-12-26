@@ -21,6 +21,7 @@ use crate::kernel::actor::logging::ActorLogClass;
 use crate::kernel::actor::logging::LogMarker;
 use crate::kernel::actor::logging::Mdc;
 use crate::kernel::actor::logging::MdcValue;
+use core::any::TypeId;
 
 /// The facts that every log event carries.
 ///
@@ -29,7 +30,6 @@ use crate::kernel::actor::logging::MdcValue;
 /// execution host gives; a host without them leaves both `None`. The kind of
 /// a cause is reported as its name, which is what
 /// `org.apache.pekko.event.Logging.LogEventWithCause` lets a filter compare.
-use core::any::TypeId;
 pub trait LogEvent {
   /// Returns the severity of this event.
   fn level(&self) -> LogLevel;

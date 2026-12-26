@@ -21,7 +21,9 @@ use alloc::string::String;
 use core::any::Any;
 use core::panic::AssertUnwindSafe;
 
+use core::any;
 use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
+use std::panic;
 
 /// Catches the panic a failing actor raises.
 ///
@@ -36,8 +38,6 @@ use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 /// panic with any other payload reports no message (`None`) here; the actor
 /// system that installs this catcher fills in the text and the type name of a
 /// boxed error and of the types its `FailureDescriptions` setup lists.
-use core::any;
-use std::panic;
 pub struct UnwindCatcher;
 
 impl FailureCatcher for UnwindCatcher {

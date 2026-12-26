@@ -34,6 +34,8 @@ use core::net::SocketAddr;
 
 use fraktor_actor_port::dns::NameserverAddressError;
 
+use fraktor_actor_port::dns;
+
 #[cfg(test)]
 #[path = "dns_settings_test.rs"]
 mod tests;
@@ -42,7 +44,6 @@ mod tests;
 ///
 /// Mirrors `org.apache.pekko.io.dns.DnsSettings.parseNameserverAddress`, which
 /// builds an `InetSocketAddress` from a host and a port.
-use fraktor_actor_port::dns;
 pub struct DnsSettings;
 
 impl DnsSettings {

@@ -15,6 +15,14 @@ const UPSTREAM_WRAPPER: &str = "FRAKTOR_CLIPPY_UPSTREAM_WRAPPER";
 
 const SAFETY: &str = "--force-warn=clippy::missing_safety_doc";
 const PANICS: &str = "--force-warn=clippy::missing_panics_doc";
+// `[workspace.lints]` sets these lints to `warn`, which `-D warnings` makes errors. Only a library has public
+// documentation, so tests, examples and build scripts leave them out. An advisory crate reports them once, when its
+// library is the selected package, so its test harness and its use as a dependency leave them out too.
+// A `#![deny(...)]` in the source still wins over `--allow`.
+const ALLOW_DOCS: &str = "--allow=missing_docs";
+const ALLOW_ERRORS: &str = "--allow=clippy::missing_errors_doc";
+const ALLOW_PANICS: &str = "--allow=clippy::missing_panics_doc";
+const OUTSIDE_LIBRARY: &[&str] = &[ALLOW_DOCS, ALLOW_ERRORS, ALLOW_PANICS];
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -112,23 +120,22 @@ fn clippy(args: &[OsString]) -> Result<ExitStatus> {
 
 fn library_flags(args: &[OsString]) -> Result<&'static [&'static str]> {
   let primary = env::var_os("CARGO_PRIMARY_PACKAGE").is_some();
-  if !primary {
-    return Ok(&[]);
-  }
-  let package = env::var("CARGO_PKG_NAME")?;
-  let profile = advisory_profile(&package);
-  if profile == DocAdvisory::Strict {
-    return Ok(&[]);
-  }
+  // Cargo sets no package name when it asks the compiler for its version.
+  let Ok(package) = env::var("CARGO_PKG_NAME") else { return Ok(&[]) };
   let sources: BTreeMap<String, PathBuf> = serde_json::from_str(&env::var(LIBRARY_SOURCES)?)?;
   let Some(source) = sources.get(&package) else { return Ok(&[]) };
   let cwd = env::current_dir()?;
   let is_library =
     args.iter().any(|arg| Path::new(arg).extension() == Some(OsStr::new("rs")) && cwd.join(arg) == *source);
+  if !is_library {
+    return Ok(OUTSIDE_LIBRARY);
+  }
+  let profile = advisory_profile(&package);
   let harness = args.iter().any(|arg| arg == "--test");
   Ok(match doc_advisory(profile, primary, is_library, harness) {
-    | DocAdvisory::Strict => &[],
-    | DocAdvisory::Safety => &[SAFETY],
+    | DocAdvisory::Strict if profile == DocAdvisory::Strict => &[],
+    | DocAdvisory::Strict => OUTSIDE_LIBRARY,
+    | DocAdvisory::Safety => &[ALLOW_DOCS, ALLOW_ERRORS, ALLOW_PANICS, SAFETY],
     | DocAdvisory::PanicsAndSafety => &[PANICS, SAFETY],
     | DocAdvisory::All => &["--force-warn=missing_docs", "--force-warn=clippy::missing_errors_doc", PANICS, SAFETY],
   })

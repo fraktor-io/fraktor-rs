@@ -21,6 +21,8 @@ use alloc::vec::Vec;
 use super::{EndOfStreamError, IndexOutOfBoundsError, MarkNotSupportedError};
 use crate::kernel::bytes::byte_iterator::ByteIterator;
 
+use alloc::vec;
+
 #[cfg(test)]
 #[path = "byte_string_input_stream_test.rs"]
 mod tests;
@@ -38,7 +40,6 @@ mod tests;
 /// an `UnsynchronizedByteArrayInputStream` and supports marks. A byte string of
 /// several arrays is Pekko's `ByteStrings`, whose stream is a
 /// `java.io.SequenceInputStream` and does not.
-use alloc::vec;
 #[derive(Clone, Debug)]
 pub struct ByteStringInputStream {
   bytes: ByteIterator,

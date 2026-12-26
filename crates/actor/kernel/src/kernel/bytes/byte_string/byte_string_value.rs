@@ -16,8 +16,11 @@
 
 //! An immutable sequence of bytes, kept as one or more shared byte arrays.
 
+use alloc::vec;
 use alloc::{string::String, vec::Vec};
+use core::fmt;
 use core::hash::{Hash, Hasher};
+use core::iter;
 
 use super::{ByteStringBuilder, ByteStringInputStream};
 use crate::kernel::bytes::byte_iterator::ByteIterator;
@@ -27,20 +30,10 @@ use crate::kernel::sync::Arc;
 #[path = "byte_string_value_test.rs"]
 mod tests;
 
-/// An immutable sequence of bytes.
-///
-/// Mirrors the parts of `org.apache.pekko.util.ByteString` that reading needs.
-/// Pekko has three representations: a whole array (`ByteString1C`), a slice of
-/// an array (`ByteString1`), and a concatenation (`ByteStrings`). This type
-/// covers all three with a list of shared arrays: concatenating shares the
-/// arrays of both operands instead of copying them, as `ByteStrings` does.
 /// One part of a byte string: a range of a shared array.
 ///
 /// The range is never empty, and `start + len` never passes the end of
 /// `bytes`.
-use alloc::vec;
-use core::fmt;
-use core::iter;
 #[derive(Clone, Debug)]
 pub(crate) struct ByteChunk {
   bytes: Backing,
@@ -131,6 +124,13 @@ impl ByteChunk {
   }
 }
 
+/// An immutable sequence of bytes.
+///
+/// Mirrors the parts of `org.apache.pekko.util.ByteString` that reading needs.
+/// Pekko has three representations: a whole array (`ByteString1C`), a slice of
+/// an array (`ByteString1`), and a concatenation (`ByteStrings`). This type
+/// covers all three with a list of shared arrays: concatenating shares the
+/// arrays of both operands instead of copying them, as `ByteStrings` does.
 #[derive(Clone, Debug, Default)]
 pub struct ByteString {
   // Never holds an empty chunk.

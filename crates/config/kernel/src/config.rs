@@ -46,11 +46,22 @@ impl Config {
   }
 
   /// Parses a HOCON or JSON object document into a `Config` with line-bearing [`Origin`]s.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigError::Parse`] when `input` is malformed, has a root that is not an object, or
+  /// exceeds the default budget, and [`ConfigError::WrongType`] when it joins values that do not
+  /// concatenate.
   pub fn parse_str(input: &str) -> Result<Self, ConfigError> {
     Self::parse_str_with_budget(input, NestingBudget::new(128, 16 * 1024 * 1024, 1_000_000))
   }
 
   /// Parses a HOCON or JSON object document under an explicit [`NestingBudget`].
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigError::Parse`] when `input` is malformed, has a root that is not an object, or
+  /// exceeds the budget, and [`ConfigError::WrongType`] when it joins values that do not concatenate.
   pub fn parse_str_with_budget(input: &str, budget: NestingBudget) -> Result<Self, ConfigError> {
     parse_hocon_object(input, "string", budget).map(Self::from_object)
   }
@@ -66,11 +77,29 @@ impl Config {
   }
 
   /// Resolves all substitutions using default [`ResolveOptions`].
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigError::UnresolvedSubstitution`] when a required substitution has no value,
+  /// [`ConfigError::Cycle`] when substitutions refer to each other, [`ConfigError::WrongType`] when
+  /// values that cannot be joined are concatenated, and [`ConfigError::ExpansionExceeded`] when
+  /// a default limit is exceeded.
+  /// A key nested deeper than [`ConfigPath`](crate::value::ConfigPath) allows gives
+  /// [`ConfigError::BadPath`].
   pub fn resolve(&self) -> Result<Self, ConfigError> {
     self.resolve_with(ResolveOptions::default())
   }
 
   /// Resolves all substitutions using the provided [`ResolveOptions`].
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigError::UnresolvedSubstitution`] when a required substitution has no value,
+  /// [`ConfigError::Cycle`] when substitutions refer to each other, [`ConfigError::WrongType`] when
+  /// values that cannot be joined are concatenated, and [`ConfigError::ExpansionExceeded`] when
+  /// a limit of `options` is exceeded.
+  /// A key nested deeper than [`ConfigPath`](crate::value::ConfigPath) allows gives
+  /// [`ConfigError::BadPath`].
   pub fn resolve_with(&self, options: ResolveOptions) -> Result<Self, ConfigError> {
     resolve_object(&self.root, options).map(Self::from_object)
   }
@@ -118,81 +147,171 @@ impl Config {
   }
 
   /// Returns `true` when `path` exists and its value is not `null`.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigError::BadPath`] when `path` is malformed, and [`ConfigError::NotResolved`] when a
+  /// substitution on the way must be resolved first.
   pub fn has_path(&self, path: &str) -> Result<bool, ConfigError> {
     self.has_path_inner(path, false)
   }
 
   /// Returns `true` when `path` exists in the tree, even if its value is `null`.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigError::BadPath`] when `path` is malformed, and [`ConfigError::NotResolved`] when a
+  /// substitution on the way must be resolved first.
   pub fn has_path_or_null(&self, path: &str) -> Result<bool, ConfigError> {
     self.has_path_inner(path, true)
   }
 
   /// Returns `true` when `path` exists and is `null`, or `Missing` when absent.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigError::BadPath`] when `path` is malformed, [`ConfigError::Missing`] when it has no
+  /// value, [`ConfigError::WrongType`] when a parent is not an object, and
+  /// [`ConfigError::NotResolved`] when a substitution must be resolved first.
   pub fn get_is_null(&self, path: &str) -> Result<bool, ConfigError> {
     Ok(matches!(self.lookup_value(path)?, ConfigValue::Null(_)))
   }
 
   /// Returns the [`ConfigValue`] at `path`, including `Null` when explicitly null.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigError::BadPath`] when `path` is malformed, [`ConfigError::Missing`] when it has no
+  /// value, [`ConfigError::WrongType`] when a parent is not an object, and
+  /// [`ConfigError::NotResolved`] when a substitution must be resolved first.
   pub fn get_value(&self, path: &str) -> Result<ConfigValue, ConfigError> {
     self.lookup_value(path).cloned()
   }
 
   /// Reads `path` as a string, converting numbers and booleans per `HOCON.md`.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::get_value`] does, and returns [`ConfigError::Null`] when the value is `null`
+  /// and [`ConfigError::WrongType`] when it is not a scalar.
   pub fn get_string(&self, path: &str) -> Result<String, ConfigError> {
     to_string(path, self.lookup_non_null(path)?)
   }
 
   /// Reads `path` as a boolean, accepting `true`/`yes`/`on` and `false`/`no`/`off` strings.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::get_value`] does, and returns [`ConfigError::Null`] when the value is `null`
+  /// and [`ConfigError::WrongType`] when it is not a boolean or a string that stands for one.
   pub fn get_bool(&self, path: &str) -> Result<bool, ConfigError> {
     to_bool(path, self.lookup_non_null(path)?)
   }
 
   /// Reads `path` as a signed 32-bit integer with range checking.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::get_value`] does, and returns [`ConfigError::Null`] when the value is `null`,
+  /// [`ConfigError::WrongType`] when it is not a number or a string that holds one, and
+  /// [`ConfigError::BadValue`] when it is outside the 32-bit integer range.
   pub fn get_int(&self, path: &str) -> Result<i32, ConfigError> {
     to_int(path, self.lookup_non_null(path)?)
   }
 
   /// Reads `path` as a signed 64-bit integer with range checking.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::get_value`] does, and returns [`ConfigError::Null`] when the value is `null`,
+  /// [`ConfigError::WrongType`] when it is not a number or a string that holds one, and
+  /// [`ConfigError::BadValue`] when it is outside the 64-bit integer range.
   pub fn get_long(&self, path: &str) -> Result<i64, ConfigError> {
     to_long(path, self.lookup_non_null(path)?)
   }
 
   /// Reads `path` as an IEEE 754 `f64`.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::get_value`] does, and returns [`ConfigError::Null`] when the value is `null`,
+  /// [`ConfigError::WrongType`] when it is not a number or a string that holds one, and
+  /// [`ConfigError::BadValue`] when it is outside the finite `f64` range.
   pub fn get_double(&self, path: &str) -> Result<f64, ConfigError> {
     to_double(path, self.lookup_non_null(path)?)
   }
 
   /// Reads `path` as a non-negative [`Duration`] with exact decimal arithmetic (OD-10, OD-11).
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::get_value`] does, and returns [`ConfigError::Null`] when the value is `null`,
+  /// [`ConfigError::WrongType`] when it is not a number or a string, and [`ConfigError::BadValue`] when
+  /// it is no duration, is negative, or does not fit in [`Duration`].
   pub fn get_duration(&self, path: &str) -> Result<Duration, ConfigError> {
     to_duration(path, self.lookup_non_null(path)?)
   }
 
   /// Reads `path` as a non-negative count of `unit`, truncated toward zero.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::get_value`] does, and returns [`ConfigError::Null`] when the value is `null`,
+  /// [`ConfigError::WrongType`] when it is not a number or a string, and [`ConfigError::BadValue`] when
+  /// it is no duration, is negative, or the count does not fit in `u64`.
   pub fn get_duration_in(&self, path: &str, unit: DurationUnit) -> Result<u64, ConfigError> {
     to_duration_in(path, self.lookup_non_null(path)?, unit)
   }
 
   /// Reads `path` as a signed nanosecond count (`i128`, OD-10).
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::get_value`] does, and returns [`ConfigError::Null`] when the value is `null`,
+  /// [`ConfigError::WrongType`] when it is not a number or a string, and [`ConfigError::BadValue`] when
+  /// it is no duration or does not fit in `i128` nanoseconds.
   pub fn get_duration_nanos(&self, path: &str) -> Result<i128, ConfigError> {
     to_duration_nanos(path, self.lookup_non_null(path)?)
   }
 
   /// Reads `path` as an exact `u64` byte count, failing above `u64::MAX`.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::get_value`] does, and returns [`ConfigError::Null`] when the value is `null`,
+  /// [`ConfigError::WrongType`] when it is not a number or a string, and [`ConfigError::BadValue`] when
+  /// it is no memory size, is negative, or does not fit in `u64`.
   pub fn get_bytes(&self, path: &str) -> Result<u64, ConfigError> {
     to_bytes(path, self.lookup_non_null(path)?)
   }
 
   /// Reads `path` as an exact `u128` [`MemorySize`] (HOCON analogue: `getMemorySize`).
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::get_value`] does, and returns [`ConfigError::Null`] when the value is `null`,
+  /// [`ConfigError::WrongType`] when it is not a number or a string, and [`ConfigError::BadValue`] when
+  /// it is no memory size, is negative, or does not fit in `u128`.
   pub fn get_memory_size(&self, path: &str) -> Result<MemorySize, ConfigError> {
     to_memory_size(path, self.lookup_non_null(path)?)
   }
 
   /// Reads `path` as a nested sub-[`Config`].
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::get_value`] does, and returns [`ConfigError::Null`] when the value is `null`
+  /// and [`ConfigError::WrongType`] when it is not an object.
   pub fn get_config(&self, path: &str) -> Result<Self, ConfigError> {
     self.get_object(path).map(Self::from_object)
   }
 
   /// Reads `path` as a nested [`ConfigObject`].
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::get_value`] does, and returns [`ConfigError::Null`] when the value is `null`
+  /// and [`ConfigError::WrongType`] when it is not an object.
   pub fn get_object(&self, path: &str) -> Result<ConfigObject, ConfigError> {
     to_object(path, self.lookup_non_null(path)?)
   }
@@ -201,54 +320,105 @@ impl Config {
   ///
   /// An object with keys that are non-negative integers converts to the values of those keys in
   /// numeric order. Its other keys are ignored, and gaps between the numbers are closed.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::get_value`] does, and returns [`ConfigError::Null`] when the value is `null`,
+  /// [`ConfigError::WrongType`] when it is neither a list nor an object that converts to one, and
+  /// [`ConfigError::NotResolved`] when an element still holds a substitution.
   pub fn get_list(&self, path: &str) -> Result<Vec<ConfigValue>, ConfigError> {
     self.read_list(path, |_, value| Ok(value.clone()))
   }
 
   /// Reads `path` as a list of strings, converting each element as [`Self::get_string`] does.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::get_list`] does, and returns the error of [`Self::get_string`] for the first
+  /// element that does not convert.
   pub fn get_string_list(&self, path: &str) -> Result<Vec<String>, ConfigError> {
     self.read_list(path, to_string)
   }
 
   /// Reads `path` as a list of booleans, converting each element as [`Self::get_bool`] does.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::get_list`] does, and returns the error of [`Self::get_bool`] for the first
+  /// element that does not convert.
   pub fn get_bool_list(&self, path: &str) -> Result<Vec<bool>, ConfigError> {
     self.read_list(path, to_bool)
   }
 
   /// Reads `path` as a list of 32-bit integers, converting each element as [`Self::get_int`] does.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::get_list`] does, and returns the error of [`Self::get_int`] for the first
+  /// element that does not convert.
   pub fn get_int_list(&self, path: &str) -> Result<Vec<i32>, ConfigError> {
     self.read_list(path, to_int)
   }
 
   /// Reads `path` as a list of 64-bit integers, converting each element as [`Self::get_long`] does.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::get_list`] does, and returns the error of [`Self::get_long`] for the first
+  /// element that does not convert.
   pub fn get_long_list(&self, path: &str) -> Result<Vec<i64>, ConfigError> {
     self.read_list(path, to_long)
   }
 
   /// Reads `path` as a list of `f64`, converting each element as [`Self::get_double`] does.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::get_list`] does, and returns the error of [`Self::get_double`] for the first
+  /// element that does not convert.
   pub fn get_double_list(&self, path: &str) -> Result<Vec<f64>, ConfigError> {
     self.read_list(path, to_double)
   }
 
   /// Reads `path` as a list of [`Duration`]s, converting each element as [`Self::get_duration`]
   /// does.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::get_list`] does, and returns the error of [`Self::get_duration`] for the first
+  /// element that does not convert.
   pub fn get_duration_list(&self, path: &str) -> Result<Vec<Duration>, ConfigError> {
     self.read_list(path, to_duration)
   }
 
   /// Reads `path` as a list of `u64` byte counts, converting each element as [`Self::get_bytes`]
   /// does.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::get_list`] does, and returns the error of [`Self::get_bytes`] for the first
+  /// element that does not convert.
   pub fn get_bytes_list(&self, path: &str) -> Result<Vec<u64>, ConfigError> {
     self.read_list(path, to_bytes)
   }
 
   /// Reads `path` as a list of [`MemorySize`]s, converting each element as
   /// [`Self::get_memory_size`] does.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::get_list`] does, and returns the error of [`Self::get_memory_size`] for the first
+  /// element that does not convert.
   pub fn get_memory_size_list(&self, path: &str) -> Result<Vec<MemorySize>, ConfigError> {
     self.read_list(path, to_memory_size)
   }
 
   /// Reads `path` as a list of objects.
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`Self::get_list`] does, and returns [`ConfigError::WrongType`] when an element is not an
+  /// object.
   pub fn get_object_list(&self, path: &str) -> Result<Vec<ConfigObject>, ConfigError> {
     self.read_list(path, to_object)
   }

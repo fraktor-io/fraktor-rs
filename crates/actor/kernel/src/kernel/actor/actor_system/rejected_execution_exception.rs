@@ -16,6 +16,7 @@
 
 //! The error a system raises when it refuses a termination callback.
 
+use core::error;
 use core::fmt;
 
 /// The error a system returns when it no longer accepts a termination
@@ -28,7 +29,6 @@ use core::fmt;
 /// it from `ActorSystem::register_on_termination` and
 /// `WeakActorSystem::register_on_termination`, so a caller can react to the
 /// refusal without unwinding.
-use core::error;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct RejectedExecutionException {
   message: &'static str,

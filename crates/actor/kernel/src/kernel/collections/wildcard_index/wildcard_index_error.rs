@@ -19,6 +19,7 @@
 //! Mirrors `org.apache.pekko.util.WildcardIndex`.
 
 use alloc::string::String;
+use core::error;
 use core::fmt;
 
 /// The reason a wildcard index insert rejected its elements.
@@ -26,7 +27,6 @@ use core::fmt;
 /// Mirrors the `IllegalArgumentException` the original's `insert` throws when
 /// an element uses a double wildcard as a suffix, such as `"a**"`. The port
 /// returns this error instead of throwing.
-use core::error;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WildcardIndexError {
   /// An element other than `"**"` itself ends with `"**"`.

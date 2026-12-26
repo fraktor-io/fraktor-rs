@@ -19,13 +19,13 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use alloc::vec;
 use fraktor_actor_port::dns::resolv_conf::ResolvConf;
 
 /// The raw `search-domains` setting before it is resolved.
 ///
 /// Mirrors the original's `search-domains` key, which is either the string
 /// `"default"`, a single domain, or a list of domains.
-use alloc::vec;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SearchDomainsSetting {
   /// Use the search list from the host's `resolv.conf`.

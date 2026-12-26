@@ -16,6 +16,7 @@
 
 //! A message with the sender that delivered it.
 
+use core::any::Any;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::message::Message;
 
@@ -24,7 +25,6 @@ use fraktor_actor_kernel::kernel::message::Message;
 /// Mirrors `org.apache.pekko.testkit.TestKit.TestActor.RealMessage`, which
 /// pairs the message with the sender so that `lastSender` and `reply` can
 /// address the actor that just spoke.
-use core::any::Any;
 #[derive(Clone)]
 pub struct ReceivedMessage {
   message: Message,

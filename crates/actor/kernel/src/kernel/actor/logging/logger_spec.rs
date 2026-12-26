@@ -20,6 +20,7 @@ use alloc::string::String;
 use core::fmt;
 
 use crate::kernel::actor::{logging::std_out::DefaultLogger, Actor, Props};
+use core::any;
 
 /// One logger entry in `pekko.loggers` (`reference.conf:19`).
 ///
@@ -29,7 +30,6 @@ use crate::kernel::actor::{logging::std_out::DefaultLogger, Actor, Props};
 /// `/system/log<N>-<name>` path (`event/Logging.scala:222`).
 ///
 /// [`StandardOutLogger`]: crate::kernel::actor::logging::std_out::StandardOutLogger
-use core::any;
 #[derive(Clone)]
 pub struct LoggerSpec {
   name: String,

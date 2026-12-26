@@ -16,6 +16,7 @@
 
 //! The answer when a failure's cause value is lent out.
 
+use core::error;
 use core::fmt;
 
 /// Returned when the cause value of the requested type is already borrowed.
@@ -29,7 +30,6 @@ use core::fmt;
 ///
 /// Mirrors the cause read of `org.apache.pekko.event.Logging.LogEventWithCause`
 /// for a cause that Rust cannot share.
-use core::error;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CauseReadBusy;
 

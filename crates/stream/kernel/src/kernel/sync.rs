@@ -18,10 +18,11 @@
 
 mod lock_cell;
 
+use alloc::sync;
+
 pub use lock_cell::LockCell;
 
 /// Target-portable `Arc` alias (`alloc::sync::Arc` when pointer atomics exist).
-use alloc::sync;
 #[cfg(target_has_atomic = "ptr")]
 pub type Arc<T> = sync::Arc<T>;
 

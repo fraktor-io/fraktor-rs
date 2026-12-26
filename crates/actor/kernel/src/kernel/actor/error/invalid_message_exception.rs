@@ -17,6 +17,7 @@
 //! The error a reference raises when it is asked to send an invalid message.
 
 use alloc::string::String;
+use core::error;
 use core::fmt;
 
 /// The error a reference raises when it is asked to send an invalid message.
@@ -27,7 +28,6 @@ use core::fmt;
 /// `null`. A Rust message cannot be null, so the port reaches this error
 /// through the `None` a caller passes where Pekko receives `null`, and
 /// returns it so a caller can react to it without unwinding.
-use core::error;
 #[derive(Clone, PartialEq, Eq)]
 pub struct InvalidMessageException {
   message: String,
