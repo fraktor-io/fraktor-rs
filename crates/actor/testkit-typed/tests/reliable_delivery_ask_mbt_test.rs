@@ -18,7 +18,7 @@
 //! acknowledged and replied to, also after one consumer replacement, and a
 //! message without demand fails the producer controller.
 
-use std::{cell::RefCell, collections::BTreeSet, fs, io, mem, path::Path, rc::Rc};
+use std::{cell::RefCell, collections::BTreeSet, io, mem, path::Path, rc::Rc};
 
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
@@ -32,7 +32,7 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
-use super::reliable_delivery_retry_test::ManualClock;
+use super::{reliable_delivery_retry_test::ManualClock, reliable_delivery_walk::mutant_copy};
 
 const SPEC: &str = "../typed/specs/impl/typed_delivery_ask_impl.qnt";
 const WINDOW: u32 = 5;
@@ -341,12 +341,8 @@ fn assert_rejects_mutants(
     let entry_id = format!("typed_delivery_ask_impl/mutant/{mutant_name}");
     return ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver);
   }
-  let source = fs::read_to_string(spec).expect("read ask model");
-  assert_eq!(source.matches(from).count(), 1, "the mutation names one place in {spec}");
-  let dir = tempfile::tempdir().expect("isolate the ask mutant");
-  let path = dir.path().join("typed_delivery_ask.qnt");
-  fs::write(&path, source.replace(from, to)).expect("write ask mutant");
-  run_mbt("typed_delivery_ask_mutant", path.to_str().expect("UTF-8 mutant path"), step, seed, steps, driver)
+  let copy = mutant_copy(spec, from, to);
+  run_mbt("typed_delivery_ask_mutant", copy.path().to_str().expect("UTF-8 mutant path"), step, seed, steps, driver)
 }
 
 fn assert_mutant_diverges(

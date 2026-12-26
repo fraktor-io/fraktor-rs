@@ -39,7 +39,7 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
-use super::reliable_delivery_retry_test::ManualClock;
+use super::{reliable_delivery_retry_test::ManualClock, reliable_delivery_walk::MutantCopy};
 
 const SPEC: &str = "../typed/specs/impl/typed_delivery_producer_change_impl.qnt";
 
@@ -339,12 +339,16 @@ fn assert_rejects_mutants(
   }
   let source = fs::read_to_string(spec).expect("read the producer change model");
   assert_eq!(source.matches(from).count(), 1, "the mutation names one place in {spec}");
-  let dir = tempfile::tempdir().expect("isolate the producer change mutant");
-  let path = dir.path().join("typed_delivery_producer_change.qnt");
   // The trace of a broken model runs on, so that the replay is what rejects it.
   let mutant = source.replace(from, to).replace("    assert(invariant),\n", "");
-  fs::write(&path, mutant).expect("write the producer change mutant");
-  run_mbt("typed_delivery_producer_change_mutant", path.to_str().expect("UTF-8 mutant path"), seed, steps, driver)
+  let copy = MutantCopy::write(spec, &mutant);
+  run_mbt(
+    "typed_delivery_producer_change_mutant",
+    copy.path().to_str().expect("UTF-8 mutant path"),
+    seed,
+    steps,
+    driver,
+  )
 }
 
 fn assert_mutant_diverges(mutant_name: &str, from: &str, to: &str, seed: &str, steps: usize, expected: Divergence) {

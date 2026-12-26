@@ -33,7 +33,7 @@ mod reliable_delivery_window_mbt_test;
 use std::{
   cell::RefCell,
   collections::BTreeSet,
-  fs, io, mem,
+  io, mem,
   path::Path,
   rc::Rc,
   sync::{
@@ -60,6 +60,7 @@ use quint_connect::{
   Driver, Result, State, Step,
 };
 use reliable_delivery_retry_test::ManualClock;
+use reliable_delivery_walk::mutant_copy;
 use serde::Deserialize;
 
 #[test]
@@ -1164,12 +1165,16 @@ fn assert_rejects_mutants(
   if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
     return ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &cache_entry, driver);
   }
-  let source = fs::read_to_string(spec).expect("read delivery model");
-  assert_eq!(source.matches(from).count(), 1, "the mutation names one place in {spec}");
-  let dir = tempfile::tempdir().expect("isolate the delivery mutant");
-  let path = dir.path().join("typed_delivery.qnt");
-  fs::write(&path, source.replace(from, to)).expect("write delivery mutant");
-  run_mbt("typed_delivery_mutant", &cache_entry, path.to_str().expect("UTF-8 mutant path"), step, seed, steps, driver)
+  let copy = mutant_copy(spec, from, to);
+  run_mbt(
+    "typed_delivery_mutant",
+    &cache_entry,
+    copy.path().to_str().expect("UTF-8 mutant path"),
+    step,
+    seed,
+    steps,
+    driver,
+  )
 }
 
 #[test]

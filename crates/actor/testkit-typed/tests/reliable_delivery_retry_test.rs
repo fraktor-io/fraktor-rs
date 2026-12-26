@@ -21,7 +21,7 @@
 use std::{
   cell::RefCell,
   fmt::Debug,
-  fs, io, mem,
+  io, mem,
   path::Path,
   rc::Rc,
   result::Result as StdResult,
@@ -64,6 +64,8 @@ use quint_connect::{
   Driver, Result, State, Step,
 };
 use serde::Deserialize;
+
+use super::reliable_delivery_walk::mutant_copy;
 
 /// Its walks reroute the path before and after the rest of a full resend arrives.
 const SEED: &str = "0x672795";
@@ -1695,11 +1697,8 @@ fn replay_retry_mutant(mutant_name: &str, seed: &str, max_steps: usize, from: &s
     ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
       .expect_err("mutant must diverge from runtime")
   } else {
-    let source = fs::read_to_string(SPEC).expect("read typed_delivery_retry_contract.qnt");
-    assert!(source.contains(from), "mutant target `{from}` not found in {SPEC}");
-    let temp = tempfile::Builder::new().suffix(".qnt").tempfile().expect("create temp spec");
-    let path = temp.path().to_string_lossy().into_owned();
-    fs::write(&path, source.replace(from, to)).expect("write retry mutant");
+    let copy = mutant_copy(SPEC, from, to);
+    let path = copy.path().to_string_lossy();
     run_retry_mbt(&path, seed, max_steps, driver).expect_err("mutant must diverge from runtime")
   };
   let detail = format!("{error:#}");
@@ -2237,11 +2236,8 @@ fn replay_retry_threads_mutant(mutant_name: &str, seed: &str, max_steps: usize, 
     ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
       .expect_err("mutant must diverge from runtime")
   } else {
-    let source = fs::read_to_string(SPEC).expect("read typed_delivery_retry_contract.qnt");
-    assert!(source.contains(from), "mutant target `{from}` not found in {SPEC}");
-    let temp = tempfile::Builder::new().suffix(".qnt").tempfile().expect("create temp spec");
-    let path = temp.path().to_string_lossy().into_owned();
-    fs::write(&path, source.replace(from, to)).expect("write retry mutant");
+    let copy = mutant_copy(SPEC, from, to);
+    let path = copy.path().to_string_lossy();
     run_retry_threads_mbt(&path, seed, max_steps, driver).expect_err("mutant must diverge from runtime")
   };
   let detail = format!("{error:#}");
