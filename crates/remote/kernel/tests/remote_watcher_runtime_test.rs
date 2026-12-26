@@ -16,6 +16,8 @@
 
 //! Live-node `RemoteDeathWatch` paths and the reap of `RemoteWatcher` (#444).
 
+extern crate fraktor_remote_testkit;
+
 use std::{cell::Cell, collections::BTreeMap, rc::Rc, time::Duration};
 
 use fraktor_actor_kernel_domain::actor::Address;

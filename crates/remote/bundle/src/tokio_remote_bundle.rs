@@ -16,20 +16,26 @@
 
 //! Tokio asynchronous remote transport wiring for `fraktor-remote`.
 
-use std::net::SocketAddr;
+use std::{net::SocketAddr, sync::Arc};
 
 use fraktor_remote_adaptor_tokio::{
-  tcp::{TokioTcpConnection, TokioTcpListener},
+  tcp::{stream::TokioTcpConnector, TokioTcpConnection, TokioTcpListener},
   TokioBindConfig, TokioRemoteClock, TokioTransportError, TokioTransportKind,
 };
 use fraktor_remote_kernel::kernel::{
-  artery::artery_settings::{ArterySettings, ArteryTransport},
+  artery::{
+    artery_settings::{ArterySettings, ArteryTransport},
+    tcp::ConnectionFlows,
+  },
   association::AssociationRegistry,
   control::UniqueAddress,
   framing::TcpFramingDecoder,
   handshake::HandshakeSettings,
 };
-use fraktor_remote_port::RemoteFlightRecorderPort;
+use fraktor_remote_port::{
+  tls::{RemoteTlsEnginePort, TlsError},
+  RemoteFlightRecorderPort,
+};
 
 /// Entry point wiring `fraktor-remote-adaptor-tokio` with `fraktor-remote-kernel` settings.
 #[derive(Debug, Clone, Copy, Default)]
@@ -87,6 +93,18 @@ impl TokioRemoteBundle {
   /// Returns [`TokioTransportError`] on connection or socket configuration failure.
   pub async fn connect(addr: SocketAddr, config: &TokioBindConfig) -> Result<TokioTcpConnection, TokioTransportError> {
     TokioTcpConnection::connect(addr, config).await
+  }
+  /// Builds the stream of each connection of the transport of `settings`, which `connector` opens
+  /// (`ArteryTcpTransport.scala:131-153`, `251-265`).
+  ///
+  /// # Errors
+  /// Returns [`TlsError`] when the transport is `tls-tcp` and there are no `engines`.
+  pub fn connection_flows(
+    settings: &ArterySettings,
+    engines: Option<Arc<dyn RemoteTlsEnginePort>>,
+    connector: TokioTcpConnector,
+  ) -> Result<ConnectionFlows, TlsError> {
+    ConnectionFlows::new(Arc::new(connector), engines, settings.clone())
   }
   /// Builds a kernel [`TcpFramingDecoder`] matching the magic prefixes and frame limits of `config`.
   #[must_use]

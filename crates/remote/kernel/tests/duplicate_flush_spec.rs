@@ -17,6 +17,8 @@
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/DuplicateFlushSpec.scala`
 //! (Pekko v2.0.0, #443).
 
+extern crate fraktor_remote_testkit;
+
 use fraktor_remote_kernel::kernel::flush::{DuplicateFlushStage, FlushItem};
 
 /// The upstream test has 3 lanes.

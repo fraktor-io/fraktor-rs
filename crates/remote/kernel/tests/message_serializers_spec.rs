@@ -17,6 +17,8 @@
 //! The specs of the serializers that remoting adds for messages of the actor module, one module per
 //! Pekko spec.
 
+extern crate fraktor_remote_testkit;
+
 use std::{
   error::Error,
   fmt::{Display, Formatter, Result as FmtResult},

@@ -17,6 +17,8 @@
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/InboundControlJunctionSpec.scala`
 //! (Pekko v2.0.0, 1 case).
 
+extern crate fraktor_remote_testkit;
+
 use fraktor_remote_kernel::kernel::control_junction::{InboundControlAction, InboundControlJunction, JunctionMessage};
 
 #[test]

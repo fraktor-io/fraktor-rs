@@ -17,6 +17,8 @@
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/SystemUidSpec.scala`
 //! (Pekko v2.0.0) onto `SystemUid`.
 
+extern crate fraktor_remote_testkit;
+
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{artery::SystemUid, control::UniqueAddress};
 

@@ -19,3 +19,4 @@ workspace = true
 
 [dependencies]
 fraktor-remote-port = { workspace = true }
+fraktor-testkit = { workspace = true }

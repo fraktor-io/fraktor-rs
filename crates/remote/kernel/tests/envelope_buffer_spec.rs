@@ -17,6 +17,8 @@
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/EnvelopeBufferSpec.scala`
 //! (Pekko v2.0.0) onto `EnvelopeHeader`.
 
+extern crate fraktor_remote_testkit;
+
 use fraktor_remote_kernel::kernel::{
   compression::CompressionTable,
   envelope::{EnvelopeHeader, HeaderRef},

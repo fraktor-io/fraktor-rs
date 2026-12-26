@@ -20,6 +20,7 @@ use alloc::{string::ToString, vec::Vec};
 use core::time::Duration;
 
 use fraktor_remote_kernel_domain::{framing::TcpMagic, settings::SettingBound};
+use fraktor_stream_kernel::kernel::attributes::Attributes;
 
 use super::{AdvancedValues, InvalidArterySetting};
 use crate::kernel::{handshake::HandshakeTransportSettings, shutdown::IdleShutdownSettings};
@@ -106,6 +107,20 @@ impl AdvancedSettings {
   #[must_use]
   pub fn tcp_magic_values(&self) -> &[TcpMagic] {
     &self.tcp_magic_values
+  }
+
+  /// The default attributes of the materializer for the ordinary and large streams: `use-dispatcher`
+  /// (`MaterializerSettings`, `ArterySettings.scala:147-148`).
+  #[must_use]
+  pub fn materializer_attributes(&self) -> Attributes {
+    Attributes::dispatcher(self.values.dispatcher.as_str())
+  }
+
+  /// The default attributes of the materializer for the control streams: `use-control-stream-dispatcher`
+  /// (`ControlStreamMaterializerSettings`, `ArterySettings.scala:149-151`).
+  #[must_use]
+  pub fn control_stream_materializer_attributes(&self) -> Attributes {
+    Attributes::dispatcher(self.values.control_stream_dispatcher.as_str())
   }
 
   /// `InboundHubBufferSize`: half of `buffer-pool-size` (`ArterySettings.scala:239`).

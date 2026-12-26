@@ -17,6 +17,8 @@
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/SendQueueSpec.scala`
 //! (Pekko v2.0.0) onto `SendQueue` and `SendQueueBuffer`.
 
+extern crate fraktor_remote_testkit;
+
 use std::{
   collections::BTreeMap,
   ops::Range,

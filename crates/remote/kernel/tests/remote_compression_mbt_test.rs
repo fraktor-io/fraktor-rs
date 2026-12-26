@@ -18,6 +18,8 @@
 //! `PeerCompression` (#2404). The model's state of a session past 126 advertisements is reached
 //! through the product API.
 
+extern crate fraktor_remote_testkit;
+
 mod support {
   mod quint_list;
   mod remote_mbt;

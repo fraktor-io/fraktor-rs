@@ -17,6 +17,8 @@
 //! Property tests for the `PhiAccrualSettings` builders: each reject branch returns its exact
 //! `FailureDetectorError`, accepted values are kept, the last write wins, and builders commute.
 
+extern crate fraktor_remote_testkit;
+
 use core::time::Duration;
 
 use fraktor_remote_kernel::kernel::failure_detector::{

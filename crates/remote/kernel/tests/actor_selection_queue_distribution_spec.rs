@@ -14,6 +14,8 @@
 
 //! Port of `ActorSelectionQueueDistributionSpec.scala` (Pekko v2.0.0, 15 cases).
 
+extern crate fraktor_remote_testkit;
+
 use std::collections::BTreeSet;
 
 use fraktor_remote_kernel::kernel::{

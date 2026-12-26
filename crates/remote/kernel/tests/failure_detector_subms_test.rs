@@ -17,6 +17,8 @@
 //! Regression tests for sub-millisecond durations in `DeadlineFailureDetector` and
 //! `PhiAccrualFailureDetector` (#301).
 
+extern crate fraktor_remote_testkit;
+
 use std::{cell::Cell, f64::consts::LOG10_2, time::Duration};
 
 use fraktor_remote_kernel::kernel::failure_detector::{

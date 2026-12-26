@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+extern crate fraktor_remote_testkit;
+
 use std::collections::BTreeMap;
 
 use fraktor_actor_kernel_domain::actor::Address;

@@ -17,6 +17,8 @@
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TcpFramingSpec.scala`
 //! (Pekko v2.0.0) onto `TcpFramingDecoder`.
 
+extern crate fraktor_remote_testkit;
+
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use fraktor_remote_kernel::kernel::framing::{ChunkOutcome, FramingError, TcpFramingDecoder};

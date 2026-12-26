@@ -18,6 +18,8 @@
 //! `remote_unified_association_contract.qnt` (#2801), driving the real `AssociationRegistry`,
 //! unified `RemoteAssociation`, `LargeMessageRouter`, and `TcpFramingDecoder`.
 
+extern crate fraktor_remote_testkit;
+
 use std::{
   cell::{Cell, RefCell},
   env::temp_dir,

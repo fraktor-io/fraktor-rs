@@ -18,6 +18,8 @@
 //! `ArterySettings::from_tcp_magic_strings`, which validates through
 //! `AdvancedSettings::from_tcp_magic_strings`.
 
+extern crate fraktor_remote_testkit;
+
 mod support {
   mod remote_mbt;
 

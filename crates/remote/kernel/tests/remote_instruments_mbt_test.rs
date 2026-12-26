@@ -17,6 +17,8 @@
 //! Metadata of remote instruments: malformed sections, the hooks around a message, and the replay
 //! of `specs/interface/remote_instruments_contract.qnt` (#446).
 
+extern crate fraktor_remote_testkit;
+
 use std::{
   cell::RefCell,
   collections::BTreeSet,

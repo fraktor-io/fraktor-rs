@@ -16,20 +16,26 @@
 
 //! Standard-library remote transport wiring for `fraktor-remote`.
 
-use std::net::SocketAddr;
+use std::{net::SocketAddr, sync::Arc};
 
 use fraktor_remote_adaptor_std::{
-  tcp::{StdTcpConnection, StdTcpListener, TcpBindConfig, TcpTransportError},
+  tcp::{stream::StdTcpConnector, StdTcpConnection, StdTcpListener, TcpBindConfig, TcpTransportError},
   StdRemoteClock, TransportKind,
 };
 use fraktor_remote_kernel::kernel::{
-  artery::artery_settings::{ArterySettings, ArteryTransport},
+  artery::{
+    artery_settings::{ArterySettings, ArteryTransport},
+    tcp::ConnectionFlows,
+  },
   association::AssociationRegistry,
   control::UniqueAddress,
   framing::TcpFramingDecoder,
   handshake::HandshakeSettings,
 };
-use fraktor_remote_port::RemoteFlightRecorderPort;
+use fraktor_remote_port::{
+  tls::{RemoteTlsEnginePort, TlsError},
+  RemoteFlightRecorderPort,
+};
 
 /// Entry point wiring `fraktor-remote-adaptor-std` with `fraktor-remote-kernel` settings.
 #[derive(Debug, Clone, Copy, Default)]
@@ -87,6 +93,17 @@ impl StdRemoteBundle {
   /// Returns [`TcpTransportError`] on connection or socket configuration failure.
   pub fn connect(addr: SocketAddr, config: &TcpBindConfig) -> Result<StdTcpConnection, TcpTransportError> {
     StdTcpConnection::connect(addr, config)
+  }
+  /// Builds the stream of each connection of the transport of `settings`
+  /// (`ArteryTcpTransport.scala:131-153`, `251-265`).
+  ///
+  /// # Errors
+  /// Returns [`TlsError`] when the transport is `tls-tcp` and there are no `engines`.
+  pub fn connection_flows(
+    settings: &ArterySettings,
+    engines: Option<Arc<dyn RemoteTlsEnginePort>>,
+  ) -> Result<ConnectionFlows, TlsError> {
+    ConnectionFlows::new(Arc::new(StdTcpConnector), engines, settings.clone())
   }
   /// Builds a kernel [`TcpFramingDecoder`] matching the magic prefixes and frame limits of `config`.
   #[must_use]
