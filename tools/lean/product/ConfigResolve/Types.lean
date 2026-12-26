@@ -39,6 +39,14 @@ inductive resolve.expansion_error.ExpansionError where
 | StepsExceeded : resolve.expansion_error.ExpansionError
 | Exhausted : resolve.expansion_error.ExpansionError
 
+/-- [fraktor_config_domain::resolve::layer_retention::LayerRetention]
+    Source: 'crates/config/domain/src/resolve/layer_retention.rs', lines 7:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive resolve.layer_retention.LayerRetention where
+| Retained : resolve.layer_retention.LayerRetention
+| Discarded : resolve.layer_retention.LayerRetention
+
 /-- [fraktor_config_domain::resolve::stack_window::StackWindow]
     Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 11:0-14:1
     Visibility: public -/
@@ -81,7 +89,7 @@ inductive resolve.target_retention.TargetRetention where
 | Discarded : resolve.target_retention.TargetRetention
 
 /-- [fraktor_config_domain::resolve::window_reads::WindowReads]
-    Source: 'crates/config/domain/src/resolve/window_reads.rs', lines 10:0-13:1
+    Source: 'crates/config/domain/src/resolve/window_reads.rs', lines 12:0-15:1
     Visibility: public -/
 structure resolve.window_reads.WindowReads where
   value : Option Std.Usize
@@ -102,6 +110,14 @@ structure resolve.visit_stack.VisitStack where
   entries : Array Std.U32 64#usize
   len : Std.Usize
   capacity : Std.Usize
+
+/-- [fraktor_config_domain::resolve::window_alias::WindowAlias]
+    Source: 'crates/config/domain/src/resolve/window_alias.rs', lines 7:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive resolve.window_alias.WindowAlias where
+| Alias : resolve.window_alias.WindowAlias
+| Separate : resolve.window_alias.WindowAlias
 
 /-- [fraktor_config_domain::resolve::window_relevance::WindowRelevance]
     Source: 'crates/config/domain/src/resolve/window_relevance.rs', lines 7:0-12:1

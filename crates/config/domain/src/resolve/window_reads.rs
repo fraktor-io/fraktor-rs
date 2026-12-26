@@ -2,6 +2,8 @@
 
 //! Self-reference windows that the evaluation of a substitution target looked into (#1015).
 
+use crate::resolve::WindowAlias;
+
 /// The outermost windows that a target looked backward in, by index in the order of opening.
 ///
 /// A look that finds a value and one that finds none are kept apart. The value belongs to the window.
@@ -32,10 +34,10 @@ impl WindowReads {
   /// `HOCON.md` lines 883-890: a substitution is resolved once, with the result retained. The result
   /// stays visible, and so settles the reference, in two cases. The reference is inside an array or an
   /// object that was entered after the window opened, which is so for the first `container_floor`
-  /// windows. Or the definition of the window `is_alias`: a mere substitution that nothing hides, so
-  /// that its field has the value of the target.
-  pub fn with_value_read(self, index: usize, container_floor: usize, is_alias: bool) -> Self {
-    if is_alias || index < container_floor {
+  /// windows. Or the `definition` of the window is an alias: a mere substitution that nothing hides,
+  /// so that its field has the value of the target.
+  pub fn with_value_read(self, index: usize, container_floor: usize, definition: WindowAlias) -> Self {
+    if definition.is_alias() || index < container_floor {
       self
     } else {
       self.with_read(index, true)

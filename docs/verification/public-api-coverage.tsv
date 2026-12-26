@@ -2238,10 +2238,12 @@ pub enum fraktor_config_domain::literal::NumberShape	config-literal-domain
 pub enum fraktor_config_domain::merge::MergeDecision	config-merge-domain
 pub enum fraktor_config_domain::merge::ValueKind	config-merge-domain
 pub enum fraktor_config_domain::resolve::ExpansionError	config-resolve-domain
+pub enum fraktor_config_domain::resolve::LayerRetention	config-resolve-domain
 pub enum fraktor_config_domain::resolve::LayerWindow	config-resolve-domain
 pub enum fraktor_config_domain::resolve::ResolveVerdict	config-resolve-domain
 pub enum fraktor_config_domain::resolve::TargetRetention	config-resolve-domain
 pub enum fraktor_config_domain::resolve::VisitError	config-resolve-domain
+pub enum fraktor_config_domain::resolve::WindowAlias	config-resolve-domain
 pub enum fraktor_config_domain::resolve::WindowRelevance	config-resolve-domain
 pub enum fraktor_config_domain::text::BudgetError	config-path-domain
 pub enum fraktor_config_domain::text::CharClass	config-path-domain
@@ -4883,6 +4885,8 @@ pub fn fraktor_config_domain::resolve::ExpansionBudget::max_bytes(self) -> u64	c
 pub fn fraktor_config_domain::resolve::ExpansionBudget::max_steps(self) -> u64	config-resolve-domain
 pub fn fraktor_config_domain::resolve::ExpansionBudget::new(max_bytes: u64, max_steps: u64) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::ExpansionBudget::steps(self) -> u64	config-resolve-domain
+pub fn fraktor_config_domain::resolve::LayerRetention::decide(is_whole: bool, cycle_broken: bool) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::LayerRetention::windows_read(open_windows: usize, enclosing: usize) -> usize	config-resolve-domain
 pub fn fraktor_config_domain::resolve::LayerWindow::reads_layers(self) -> bool	config-resolve-domain
 pub fn fraktor_config_domain::resolve::LayerWindow::select(is_container: bool, path_windowed: bool, below: StackWindow) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::OpenWindow::new(path: u32, definition: u32) -> Self	config-resolve-domain
@@ -4897,7 +4901,8 @@ pub fn fraktor_config_domain::resolve::StackWindow::end(self) -> usize	config-re
 pub fn fraktor_config_domain::resolve::StackWindow::is_empty(self) -> bool	config-resolve-domain
 pub fn fraktor_config_domain::resolve::StackWindow::len(self) -> usize	config-resolve-domain
 pub fn fraktor_config_domain::resolve::StackWindow::start(self) -> usize	config-resolve-domain
-pub fn fraktor_config_domain::resolve::TargetRetention::decide(is_missing: bool, cycle_broken: bool, reads: WindowReads, open_windows: usize) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::TargetRetention::decide(is_whole: bool, is_missing: bool, cycle_broken: bool, reads: WindowReads, open_windows: usize) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::TargetRetention::decide_fields(is_masked: bool, open_windows: usize) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::VisitStack::as_slice(&self) -> &[u32]	config-resolve-domain
 pub fn fraktor_config_domain::resolve::VisitStack::capacity(&self) -> usize	config-resolve-domain
 pub fn fraktor_config_domain::resolve::VisitStack::contains(&self, node: u32) -> bool	config-resolve-domain
@@ -4907,12 +4912,14 @@ pub fn fraktor_config_domain::resolve::VisitStack::new(capacity: usize) -> Self	
 pub fn fraktor_config_domain::resolve::VisitStack::pop(&mut self) -> Option<u32>	config-resolve-domain
 pub fn fraktor_config_domain::resolve::VisitStack::push(&mut self, node: u32) -> Result<(), VisitError>	config-resolve-domain
 pub fn fraktor_config_domain::resolve::VisitStack::restarted(&self) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::WindowAlias::decide(is_substitution: bool, is_hidden: bool, outer: Option<Self>) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::WindowAlias::is_alias(self) -> bool	config-resolve-domain
 pub fn fraktor_config_domain::resolve::WindowReads::found_nothing_in(self, open_windows: usize) -> bool	config-resolve-domain
 pub fn fraktor_config_domain::resolve::WindowReads::found_value_in(self, open_windows: usize) -> bool	config-resolve-domain
 pub fn fraktor_config_domain::resolve::WindowReads::merged(self, inner: Self) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::WindowReads::unread() -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::WindowReads::with_read(self, index: usize, found: bool) -> Self	config-resolve-domain
-pub fn fraktor_config_domain::resolve::WindowReads::with_value_read(self, index: usize, container_floor: usize, is_alias: bool) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::WindowReads::with_value_read(self, index: usize, container_floor: usize, definition: WindowAlias) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::WindowRelevance::decide(window_at_or_below: bool, window_at_or_above: bool, is_direct: bool) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::text::CharClass::can_appear_in_unquoted(self) -> bool	config-path-domain
 pub fn fraktor_config_domain::text::CharClass::classify(code_point: u32) -> Self	config-path-domain
@@ -8363,6 +8370,8 @@ pub fraktor_config_domain::merge::ValueKind::Unresolved	config-merge-domain
 pub fraktor_config_domain::resolve::ExpansionError::BytesExceeded	config-resolve-domain
 pub fraktor_config_domain::resolve::ExpansionError::Exhausted	config-resolve-domain
 pub fraktor_config_domain::resolve::ExpansionError::StepsExceeded	config-resolve-domain
+pub fraktor_config_domain::resolve::LayerRetention::Discarded	config-resolve-domain
+pub fraktor_config_domain::resolve::LayerRetention::Retained	config-resolve-domain
 pub fraktor_config_domain::resolve::LayerWindow::Below(StackWindow)	config-resolve-domain
 pub fraktor_config_domain::resolve::LayerWindow::Closed	config-resolve-domain
 pub fraktor_config_domain::resolve::LayerWindow::Unwindowed	config-resolve-domain
@@ -8374,6 +8383,8 @@ pub fraktor_config_domain::resolve::TargetRetention::Discarded	config-resolve-do
 pub fraktor_config_domain::resolve::TargetRetention::Retained	config-resolve-domain
 pub fraktor_config_domain::resolve::VisitError::Cycle	config-resolve-domain
 pub fraktor_config_domain::resolve::VisitError::DepthExceeded	config-resolve-domain
+pub fraktor_config_domain::resolve::WindowAlias::Alias	config-resolve-domain
+pub fraktor_config_domain::resolve::WindowAlias::Separate	config-resolve-domain
 pub fraktor_config_domain::resolve::WindowRelevance::Irrelevant	config-resolve-domain
 pub fraktor_config_domain::resolve::WindowRelevance::Relevant	config-resolve-domain
 pub fraktor_config_domain::text::BudgetError::BytesExceeded	config-path-domain

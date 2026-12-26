@@ -4,8 +4,8 @@
 //! retention of self-references (#1012, #1015).
 
 use fraktor_config_domain::resolve::{
-  ExpansionBudget, ExpansionError, LayerWindow, OpenWindow, ResolveVerdict, StackWindow, TargetRetention, VisitError,
-  VisitStack, WindowReads, WindowRelevance,
+  ExpansionBudget, ExpansionError, LayerRetention, LayerWindow, OpenWindow, ResolveVerdict, StackWindow,
+  TargetRetention, VisitError, VisitStack, WindowAlias, WindowReads, WindowRelevance,
 };
 
 #[test]
@@ -248,7 +248,9 @@ fn a_target_is_retained_unless_it_is_the_missing_link_or_looked_backward() {
   let unread = WindowReads::unread();
   for (is_missing, cycle_broken) in [(false, false), (false, true), (true, false), (true, true)] {
     let complete = if is_missing && cycle_broken { TargetRetention::Discarded } else { TargetRetention::Retained };
-    let decide = |reads, open| TargetRetention::decide(is_missing, cycle_broken, reads, open);
+    let decide = |reads, open| TargetRetention::decide(true, is_missing, cycle_broken, reads, open);
+    // A masked or unresolved result is never the value of the target.
+    assert_eq!(TargetRetention::decide(false, is_missing, cycle_broken, unread, 0), TargetRetention::Discarded);
     assert_eq!(decide(unread, 0), complete);
     assert_eq!(decide(unread, 3), complete);
     for found in [false, true] {
@@ -273,6 +275,31 @@ fn a_target_is_retained_unless_it_is_the_missing_link_or_looked_backward() {
 }
 
 #[test]
+fn fields_of_a_target_are_retained_only_outside_windows_and_masks() {
+  for (is_masked, open_windows, expected) in [
+    (false, 0, TargetRetention::Retained),
+    (false, 1, TargetRetention::Discarded),
+    (false, usize::MAX, TargetRetention::Discarded),
+    (true, 0, TargetRetention::Discarded),
+    (true, 1, TargetRetention::Discarded),
+  ] {
+    assert_eq!(TargetRetention::decide_fields(is_masked, open_windows), expected);
+  }
+}
+
+#[test]
+fn a_layer_is_retained_when_it_is_whole_and_broke_no_cycle() {
+  assert_eq!(LayerRetention::decide(true, false), LayerRetention::Retained);
+  for (is_whole, cycle_broken) in [(true, true), (false, false), (false, true)] {
+    assert_eq!(LayerRetention::decide(is_whole, cycle_broken), LayerRetention::Discarded);
+  }
+  // The innermost of three windows, the outermost one, and none of them keeps the result.
+  let read = [0, 2, 3].map(|enclosing| LayerRetention::windows_read(3, enclosing));
+  assert_eq!(read, [3, 1, 0]);
+  assert_eq!(LayerRetention::windows_read(0, usize::MAX), 0);
+}
+
+#[test]
 fn window_reads_keep_the_outermost_look_of_each_kind() {
   let seen = |reads: WindowReads| [0, 1, 2, 3].map(|open| (reads.found_value_in(open), reads.found_nothing_in(open)));
   let unread = WindowReads::unread();
@@ -290,21 +317,35 @@ fn window_reads_keep_the_outermost_look_of_each_kind() {
 #[test]
 fn a_value_read_counts_unless_it_settles_the_reference() {
   let unread = WindowReads::unread();
-  for (index, container_floor, is_alias, counts) in [
-    (0, 0, false, true),
-    (1, 1, false, true),
+  for (index, container_floor, alias, counts) in [
+    (0, 0, WindowAlias::Separate, true),
+    (1, 1, WindowAlias::Separate, true),
     // The reference is inside a container that was entered after the window opened.
-    (0, 1, false, false),
+    (0, 1, WindowAlias::Separate, false),
     // The definition of the window is an alias of the target.
-    (0, 0, true, false),
-    (0, 1, true, false),
+    (0, 0, WindowAlias::Alias, false),
+    (0, 1, WindowAlias::Alias, false),
   ] {
-    let reads = unread.with_value_read(index, container_floor, is_alias);
+    let reads = unread.with_value_read(index, container_floor, alias);
     assert_eq!(reads, if counts { unread.with_read(index, true) } else { unread });
   }
   // Earlier reads stay.
   let earlier = unread.with_read(1, true).with_read(2, false);
-  assert_eq!(earlier.with_value_read(0, 1, false), earlier);
+  assert_eq!(earlier.with_value_read(0, 1, WindowAlias::Separate), earlier);
+}
+
+#[test]
+fn a_window_is_an_alias_only_while_mere_unhidden_substitutions_lead_to_it() {
+  for (is_substitution, is_hidden) in [(false, false), (false, true), (true, false), (true, true)] {
+    let decide = |outer| WindowAlias::decide(is_substitution, is_hidden, outer);
+    let own = if is_substitution && !is_hidden { WindowAlias::Alias } else { WindowAlias::Separate };
+    assert_eq!(decide(None), own);
+    assert_eq!(decide(Some(WindowAlias::Alias)), own);
+    // The definition that led here is no alias, so the field has another value.
+    assert_eq!(decide(Some(WindowAlias::Separate)), WindowAlias::Separate);
+  }
+  assert!(WindowAlias::Alias.is_alias());
+  assert!(!WindowAlias::Separate.is_alias());
 }
 
 #[test]

@@ -14,8 +14,8 @@ use fraktor_config_domain::{
   concat::{ConcatDecision, ConcatKind, IndexKey},
   merge::ValueKind,
   resolve::{
-    ExpansionBudget, ExpansionError, LayerWindow, OpenWindow, ResolveVerdict, StackWindow, TargetRetention, VisitError,
-    VisitStack, WindowReads,
+    ExpansionBudget, ExpansionError, LayerRetention, LayerWindow, OpenWindow, ResolveVerdict, StackWindow,
+    TargetRetention, VisitError, VisitStack, WindowReads,
   },
 };
 
@@ -245,7 +245,8 @@ impl Resolver<'_> {
       self.note_window_read(index, matches!(result, Ok(ResolvedSlot::Value(_))));
       return result;
     }
-    let writes_memo = self.self_ref_windows.is_empty() && shadow_mask.is_none();
+    let fields = TargetRetention::decide_fields(shadow_mask.is_some(), self.self_ref_windows.len());
+    let writes_memo = fields == TargetRetention::Retained;
     let floor = self.container_floor.min(self.reread_floor);
     let (cached, steps) = self.memo.get_within(target_path, self.root, &self.self_ref_windows, floor);
     self.consume_budget(0, steps)?;
@@ -302,14 +303,10 @@ impl Resolver<'_> {
           | Ok(slot) => {
             let is_missing = matches!(slot, ResolvedSlot::Omitted);
             let open_windows = self.self_ref_windows.len();
-            let retention = TargetRetention::decide(is_missing, broke_here, window_reads, open_windows);
-            // A masked result leaves hidden fields out, so it is not the value of the target elsewhere.
             let is_whole = shadow_mask.is_none() && slot.is_resolved();
-            let slot = if is_whole && retention == TargetRetention::Retained {
-              self.memo.complete(target_path, slot)
-            } else {
-              slot
-            };
+            let retention = TargetRetention::decide(is_whole, is_missing, broke_here, window_reads, open_windows);
+            let slot =
+              if retention == TargetRetention::Retained { self.memo.complete(target_path, slot) } else { slot };
             self.finish_substitution(slot, target_path, optional, origin)
           },
           | Err(err) => self.break_optional_cycle(err, optional),
@@ -342,8 +339,8 @@ impl Resolver<'_> {
   /// `found` a value there.
   fn note_window_read(&mut self, index: usize, found: bool) {
     self.window_reads = if found {
-      let is_alias = self.self_ref_windows[index].is_alias();
-      self.window_reads.with_value_read(index, self.container_floor, is_alias)
+      let alias = self.self_ref_windows[index].alias();
+      self.window_reads.with_value_read(index, self.container_floor, alias)
     } else {
       self.window_reads.with_read(index, false)
     };
@@ -847,7 +844,7 @@ impl Resolver<'_> {
     if let Some((scope, slot)) = known {
       let slot = slot.clone();
       // The result holds in the window at that scope, and may also depend on every window around it.
-      for window in 0..self.self_ref_windows.len().saturating_sub(scope) {
+      for window in 0..LayerRetention::windows_read(self.self_ref_windows.len(), scope) {
         self.note_window_read(window, true);
       }
       return Ok(slot);
@@ -857,7 +854,7 @@ impl Resolver<'_> {
     let broke_here = self.cycle_broken;
     self.cycle_broken = prev_cycle_broken || broke_here;
     let slot = result?;
-    if is_whole && !broke_here && slot.is_resolved() {
+    if LayerRetention::decide(is_whole && slot.is_resolved(), broke_here) == LayerRetention::Retained {
       let scope = self.self_ref_windows.last_mut().map_or(&mut self.retained, SelfRefWindow::retained_mut);
       scope.insert(current_path, layer, below, slot.clone());
     }

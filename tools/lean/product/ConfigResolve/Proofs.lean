@@ -2,18 +2,19 @@
 import ConfigResolve.Funs
 
 /-! Formal proofs for `fraktor-config-domain::resolve` (`VisitStack`, `ResolveVerdict`,
-`StackWindow`, `LayerWindow`, `OpenWindow`, `WindowReads`, `TargetRetention`,
-`WindowRelevance`, `ExpansionBudget`, #1012, #1015).
+`StackWindow`, `LayerWindow`, `OpenWindow`, `WindowAlias`, `WindowReads`, `TargetRetention`,
+`LayerRetention`, `WindowRelevance`, `ExpansionBudget`, #1012, #1015).
 
-Covers all 26 cycle-detection, lookup-verdict, self-reference window, retention, and
+Covers all 31 cycle-detection, lookup-verdict, self-reference window, retention, and
 expansion-budget theorems of `ConfigResolve` per `docs/design/config-forward-specs.md`. -/
 
 open Aeneas Aeneas.Std Result
 
 namespace fraktor_config_domain
-open resolve.expansion_budget resolve.expansion_error resolve.layer_window resolve.open_window
+open resolve.expansion_budget resolve.expansion_error resolve.layer_retention
+  resolve.layer_window resolve.open_window
   resolve.resolve_verdict resolve.stack_window resolve.target_retention resolve.visit_error
-  resolve.visit_stack resolve.window_reads resolve.window_relevance
+  resolve.visit_stack resolve.window_alias resolve.window_reads resolve.window_relevance
 
 /-- Whether `node` occurs in the active prefix `[0, min len MAX_CAPACITY)` of `s`. -/
 def isMember (s : VisitStack) (node : Std.U32) : Prop :=
@@ -917,6 +918,83 @@ theorem read_counts_as_value_or_missing (reads : WindowReads) (index : Std.Usize
     simp [WindowReads.with_read, hlow, GaveValue, GaveNothing] at hspec ⊢
     exact hspec
 
+/-- A definition of a field that is being evaluated. -/
+structure FieldDefinition where
+  /-- The definition is a mere substitution, which has the value of its target. -/
+  isSubstitution : Bool
+  /-- A later definition in the same merge stack has a value, so this one does not decide the field. -/
+  isHidden : Bool
+
+/-- Whether a field shows the value of the target of its innermost open definition. `definitions` are
+    the open definitions of the field, the outermost first, each of which led to the next one. The
+    value passes through all of them only if each is a mere substitution that nothing hides. -/
+def ShowsTarget (definitions : List FieldDefinition) : Prop :=
+  ∀ d ∈ definitions, d.isSubstitution = true ∧ d.isHidden = false
+
+/-- The verdict on the innermost of `definitions`, each decided from the verdict on the one before. -/
+def openVerdict : Option WindowAlias → List FieldDefinition → Result (Option WindowAlias)
+  | outer, [] => ok outer
+  | outer, d :: rest => do
+    let verdict ← WindowAlias.decide d.isSubstitution d.isHidden outer
+    openVerdict (some verdict) rest
+
+/-- The verdict on `definition`, which was entered while the definitions `outer` of its field were
+    open. -/
+def verdictInside (outer : List FieldDefinition) (definition : FieldDefinition) :
+    Result WindowAlias := do
+  let verdict ← openVerdict none outer
+  WindowAlias.decide definition.isSubstitution definition.isHidden verdict
+
+private theorem alias_decide_spec (is_substitution is_hidden : Bool) (outer : Option WindowAlias) :
+    WindowAlias.decide is_substitution is_hidden outer ⦃ r =>
+      r = .Alias ↔ (is_substitution = true ∧ is_hidden = false) ∧ outer ≠ some .Separate ⦄ := by
+  rcases outer with _ | _ | _ <;> cases is_substitution <;> cases is_hidden <;>
+    simp [WindowAlias.decide, WindowAlias.is_alias]
+
+private theorem open_verdict_spec (definitions : List FieldDefinition) :
+    ∀ outer : Option WindowAlias,
+      openVerdict outer definitions ⦃ r =>
+        r ≠ some .Separate ↔ outer ≠ some .Separate ∧ ShowsTarget definitions ⦄ := by
+  induction definitions with
+  | nil => intro outer; simp [openVerdict, ShowsTarget]
+  | cons d rest ih =>
+    intro outer
+    unfold openVerdict
+    refine WP.spec_bind (alias_decide_spec d.isSubstitution d.isHidden outer) ?_
+    intro verdict hverdict
+    refine WP.spec_mono (ih (some verdict)) ?_
+    intro r hr
+    have hsome : some verdict ≠ some WindowAlias.Separate ↔ verdict = .Alias := by
+      cases verdict <;> simp
+    rw [hr, hsome, hverdict]
+    simp only [ShowsTarget, List.forall_mem_cons]
+    constructor
+    · rintro ⟨⟨hd, houter⟩, hrest⟩
+      exact ⟨houter, hd, hrest⟩
+    · rintro ⟨houter, hd, hrest⟩
+      exact ⟨⟨hd, houter⟩, hrest⟩
+
+/-- However many definitions of a field are open, a definition is an alias exactly when the field
+    shows the value of its target.
+    Source: Lightbend config v1.4.9 `HOCON.md:784-806` (a later definition hides an earlier one) and
+    `HOCON.md:883-890` (a substitution is resolved once, with the result retained). -/
+theorem alias_iff_field_shows_target (outer : List FieldDefinition) (definition : FieldDefinition) :
+    verdictInside outer definition ⦃ r =>
+      r = .Alias ↔ ShowsTarget (outer ++ [definition]) ⦄ := by
+  unfold verdictInside
+  refine WP.spec_bind (open_verdict_spec outer none) ?_
+  intro verdict hverdict
+  refine WP.spec_mono
+    (alias_decide_spec definition.isSubstitution definition.isHidden verdict) ?_
+  intro r hr
+  rw [hr, hverdict]
+  simp only [ShowsTarget, List.forall_mem_append, List.forall_mem_singleton]
+  constructor
+  · rintro ⟨hdefinition, _, houter⟩
+    exact ⟨houter, hdefinition⟩
+  · rintro ⟨houter, hdefinition⟩
+    exact ⟨hdefinition, by simp, houter⟩
+
 /-- Whether the target that a reference belongs to stays visible with the value it read in a window: the
     window opened outside the innermost array or object around the reference, which are the first
     `container_floor` windows, or the field of the window is an alias of its target. -/
@@ -928,22 +1006,41 @@ def Settled (index container_floor : Nat) (is_alias : Prop) : Prop :=
     Source: Lightbend config v1.4.9 `HOCON.md:883-890` (a substitution is resolved once, with the
     result retained) and `HOCON.md:800-804` (an array or an object is not self-referential). -/
 theorem value_read_counts_iff_not_settled (reads : WindowReads)
-    (index container_floor : Std.Usize) (is_alias : Bool) :
-    WindowReads.with_value_read reads index container_floor is_alias ⦃ r =>
+    (index container_floor : Std.Usize) (definition : WindowAlias) :
+    WindowReads.with_value_read reads index container_floor definition ⦃ r =>
       ∀ n : Nat,
         (GaveValue r n ↔ GaveValue reads n ∨
-          (¬ Settled index.val container_floor.val (is_alias = true) ∧ index.val < n)) ∧
+          (¬ Settled index.val container_floor.val (definition = .Alias) ∧ index.val < n)) ∧
           (GaveNothing r n ↔ GaveNothing reads n) ⦄ := by
   obtain ⟨r, hr, hspec⟩ := spec_result (read_counts_as_value_or_missing reads index true)
-  cases is_alias with
-  | true => simp [WindowReads.with_value_read, Settled]
-  | false =>
+  cases definition with
+  | Alias => simp [WindowReads.with_value_read, WindowAlias.is_alias, Settled]
+  | Separate =>
     by_cases hfloor : index < container_floor
     · have hval : index.val < container_floor.val := by scalar_tac
-      simp [WindowReads.with_value_read, Settled, hfloor, hval]
+      simp [WindowReads.with_value_read, WindowAlias.is_alias, Settled, hfloor, hval]
     · have hval : ¬ index.val < container_floor.val := by scalar_tac
-      simp [WindowReads.with_value_read, Settled, hfloor, hval, hr] at hspec ⊢
+      simp [WindowReads.with_value_read, WindowAlias.is_alias, Settled, hfloor, hval, hr] at hspec ⊢
       exact hspec
+
+/-- A value that a reference read in the window of `definition` ties the target to that window exactly
+    when the reference is not inside a later array or object and the field does not show the target.
+    Source: Lightbend config v1.4.9 `HOCON.md:883-890` and `HOCON.md:800-804`. -/
+theorem value_read_counts_iff_field_hides_target (reads : WindowReads)
+    (index container_floor : Std.Usize) (outer : List FieldDefinition)
+    (definition : FieldDefinition) :
+    (do let verdict ← verdictInside outer definition
+        WindowReads.with_value_read reads index container_floor verdict) ⦃ r =>
+      ∀ n : Nat,
+        GaveValue r n ↔ GaveValue reads n ∨
+          (¬ Settled index.val container_floor.val (ShowsTarget (outer ++ [definition])) ∧
+            index.val < n) ⦄ := by
+  refine WP.spec_bind (alias_iff_field_shows_target outer definition) ?_
+  intro verdict hverdict
+  refine WP.spec_mono (value_read_counts_iff_not_settled reads index container_floor verdict) ?_
+  intro r hr n
+  rw [(hr n).1]
+  simp only [Settled, hverdict]
 
 /-- A target looked into exactly the windows that it or a target inside it looked into.
     Source: Lightbend config v1.4.9 `HOCON.md:843-853`. -/
@@ -969,30 +1066,82 @@ private theorem found_nothing_in_spec (reads : WindowReads) (open_windows : Std.
   cases h : reads.missing <;>
     simp [WindowReads.found_nothing_in, WindowReads.is_within, GaveNothing, h]
 
-/-- The result of a target holds everywhere if and only if no window around the target gave it a
-    value, and the target is not the missing link of a cycle. It is the missing link when it has no
+/-- The result of a target holds everywhere if and only if it is whole, no window around the target
+    gave it a value, and the target is not the missing link of a cycle. It is the missing link when it has no
     value because a cycle was broken or because a window around it had none.
     Source: Lightbend config v1.4.9 `HOCON.md:847-848` (a substitution has the final value of its
     path) and `HOCON.md:849-853` (looking back, and the missing link). -/
-theorem retained_iff_own_windows_and_no_missing_link (is_missing cycle_broken : Bool)
+theorem retained_iff_own_windows_and_no_missing_link (is_whole is_missing cycle_broken : Bool)
     (reads : WindowReads) (open_windows : Std.Usize) :
-    TargetRetention.decide is_missing cycle_broken reads open_windows ⦃ r =>
+    TargetRetention.decide is_whole is_missing cycle_broken reads open_windows ⦃ r =>
       r = .Retained ↔
-        ¬ GaveValue reads open_windows.val ∧
+        is_whole = true ∧ ¬ GaveValue reads open_windows.val ∧
           ¬ (is_missing = true ∧
             (cycle_broken = true ∨ GaveNothing reads open_windows.val)) ⦄ := by
   obtain ⟨v, hv, hvspec⟩ := spec_result (found_value_in_spec reads open_windows)
   obtain ⟨m, hm, hmspec⟩ := spec_result (found_nothing_in_spec reads open_windows)
-  cases v <;> cases m <;> cases is_missing <;> cases cycle_broken <;>
+  cases is_whole <;> cases v <;> cases m <;> cases is_missing <;> cases cycle_broken <;>
     simp_all [TargetRetention.decide]
 
 /-- A target that has a value is treated the same whether or not a cycle was broken on the way.
     Source: Lightbend config v1.4.9 `HOCON.md:847-848`. -/
-theorem broken_cycle_does_not_discard_a_value (cycle_broken : Bool)
+theorem broken_cycle_does_not_discard_a_value (is_whole cycle_broken : Bool)
     (reads : WindowReads) (open_windows : Std.Usize) :
-    TargetRetention.decide false cycle_broken reads open_windows =
-      TargetRetention.decide false false reads open_windows := by
-  cases cycle_broken <;> simp [TargetRetention.decide]
+    TargetRetention.decide is_whole false cycle_broken reads open_windows =
+      TargetRetention.decide is_whole false false reads open_windows := by
+  cases is_whole <;> cases cycle_broken <;> simp [TargetRetention.decide]
+
+/-- The fields of a target are retained one by one exactly when nothing can show another value of
+    them: no window is open, and no value above hides a part of the target.
+    Source: Lightbend config v1.4.9 `HOCON.md:847-848` (a substitution has the final value of its
+    path) and `HOCON.md:784-806` (a later definition hides an earlier one). -/
+theorem fields_retained_iff_no_window_and_no_mask (is_masked : Bool) (open_windows : Std.Usize) :
+    TargetRetention.decide_fields is_masked open_windows ⦃ r =>
+      r = .Retained ↔ is_masked = false ∧ ∀ window : Nat, ¬ window < open_windows.val ⦄ := by
+  cases is_masked with
+  | true => simp [TargetRetention.decide_fields]
+  | false =>
+    by_cases hopen : open_windows > 0#usize
+    · have hpos : 0 < open_windows.val := by scalar_tac
+      simp only [TargetRetention.decide_fields, hopen, Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
+      exact ⟨fun h => TargetRetention.noConfusion h, fun h => absurd hpos (h.2 0)⟩
+    · have hzero : open_windows.val = 0 := by scalar_tac
+      simp only [TargetRetention.decide_fields, hopen, Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
+      simp [hzero]
+
+/-- The result of a layer is retained exactly when, apart from looks into windows, it would hold
+    everywhere as the result of a target, whether or not it has a value. The windows are left out,
+    because the result is dropped with the window that it was found in.
+    Source: Lightbend config v1.4.9 `HOCON.md:794-800` (each occurrence is resolved once, with the
+    result retained). -/
+theorem layer_retained_iff_target_retained_without_looks (is_whole cycle_broken : Bool)
+    (open_windows : Std.Usize) :
+    LayerRetention.decide is_whole cycle_broken ⦃ r =>
+      r = .Retained ↔ ∀ is_missing : Bool,
+        (do let reads ← WindowReads.unread
+            TargetRetention.decide is_whole is_missing cycle_broken reads open_windows) =
+          ok .Retained ⦄ := by
+  cases is_whole <;> cases cycle_broken <;>
+    simp [LayerRetention.decide, TargetRetention.decide, WindowReads.unread,
+      WindowReads.found_value_in, WindowReads.found_nothing_in, WindowReads.is_within]
+
+/-- A retained result may depend on exactly the window that keeps it and the windows around that one.
+    `holder` is the index of the window that keeps it, with `enclosing` open windows inside it. There is
+    none for a result that was found while no window was open.
+    Source: Lightbend config v1.4.9 `HOCON.md:843-853` (only a self-reference looks back). -/
+theorem retained_layer_reads_the_windows_around_it (open_windows enclosing : Std.Usize) :
+    LayerRetention.windows_read open_windows enclosing ⦃ r =>
+      ∀ window : Nat, window < r.val ↔
+        ∃ holder : Nat, holder + enclosing.val + 1 = open_windows.val ∧ window ≤ holder ⦄ := by
+  have hsub := usize_saturating_sub_val open_windows enclosing
+  simp only [LayerRetention.windows_read, WP.spec_ok]
+  intro window
+  rw [hsub]
+  constructor
+  · intro h
+    exact ⟨open_windows.val - enclosing.val - 1, by scalar_tac, by scalar_tac⟩
+  · rintro ⟨holder, hholder, hle⟩
+    scalar_tac
 
 /-- Whether a reference to `path` may look back in the window of the field `window`. It may when it
     names the field itself, or, as a direct part of the definition there, a path inside the field.
