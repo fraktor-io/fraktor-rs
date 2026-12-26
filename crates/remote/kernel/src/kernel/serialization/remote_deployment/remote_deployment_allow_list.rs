@@ -22,9 +22,9 @@ use fraktor_remote_kernel_domain::remote_deployment::DeploymentAdmission;
 
 /// The allow list of remote deployment (`RemoteDaemon.scala:285-315`).
 ///
-/// It is disabled by default, as `pekko.remote.deployment.enable-allow-list` is off. It has the names
-/// under which the factories are registered in an [`ActorFactoryRegistry`](super::ActorFactoryRegistry),
-/// and compares them exactly. A name without a factory does no harm.
+/// It is disabled by default, as `pekko.remote.deployment.enable-allow-list` is off. It has the
+/// canonical names of classes, as [`ActorFactoryRegistry`](super::ActorFactoryRegistry) knows them, and
+/// compares them exactly. A name without a factory does no harm.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RemoteDeploymentAllowList {
   allowed_class_names: Option<BTreeSet<String>>,
@@ -50,10 +50,10 @@ impl RemoteDeploymentAllowList {
     self.allowed_class_names.is_some()
   }
 
-  /// True when the list is disabled or has the class.
+  /// True when the list is disabled or has the class of this canonical name.
   #[must_use]
-  pub fn is_allowed(&self, class_name: &str) -> bool {
-    self.admission(true, class_name) == DeploymentAdmission::Admitted
+  pub fn is_allowed(&self, canonical_name: &str) -> bool {
+    self.admission(Some(canonical_name)) == DeploymentAdmission::Admitted
   }
 
   /// The names on the list, none when it is disabled.
@@ -62,8 +62,10 @@ impl RemoteDeploymentAllowList {
     self.allowed_class_names.clone().unwrap_or_default()
   }
 
-  pub(super) fn admission(&self, is_registered: bool, class_name: &str) -> DeploymentAdmission {
-    let is_listed = self.allowed_class_names.as_ref().is_some_and(|names| names.contains(class_name));
-    DeploymentAdmission::decide(is_registered, self.is_enabled(), is_listed)
+  /// Judges a class by its canonical name, which only a registered class has.
+  pub(super) fn admission(&self, canonical_name: Option<&str>) -> DeploymentAdmission {
+    let names = self.allowed_class_names.as_ref();
+    let is_listed = names.zip(canonical_name).is_some_and(|(names, name)| names.contains(name));
+    DeploymentAdmission::decide(canonical_name.is_some(), self.is_enabled(), is_listed)
   }
 }

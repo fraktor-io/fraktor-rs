@@ -5812,11 +5812,12 @@ pub fn fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufTypeRegis
 pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::ActorFactoryRegistry::is_registered(&self, class_name: &str) -> bool	remote-daemon-msg-create
 pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::ActorFactoryRegistry::props(&self, class_name: &str, args: Vec<Message>) -> Result<RemoteProps, RemoteDeploymentError>	remote-daemon-msg-create
 pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::ActorFactoryRegistry::register(&mut self, class_name: impl Into<String>, factory: impl Fn(&[Message]) -> Option<Props> + Send + Sync + 'static) -> Result<(), RemoteDeploymentError>	remote-daemon-msg-create
+pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::ActorFactoryRegistry::register_nested(&mut self, class_name: impl Into<String>, canonical_name: impl Into<String>, factory: impl Fn(&[Message]) -> Option<Props> + Send + Sync + 'static) -> Result<(), RemoteDeploymentError>	remote-daemon-msg-create
 pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::DaemonMsgCreate::new(props: RemoteProps, deploy: Deploy, path: impl Into<String>, supervisor: ActorRef) -> Self	remote-daemon-msg-create
 pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::DaemonMsgCreate::path(&self) -> &str	remote-daemon-msg-create
 pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteDeploymentAllowList::allowed_class_names(&self) -> BTreeSet<String>	remote-daemon-msg-create
 pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteDeploymentAllowList::enabled(allowed_class_names: impl IntoIterator<Item = impl Into<String>>) -> Self	remote-daemon-msg-create
-pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteDeploymentAllowList::is_allowed(&self, class_name: &str) -> bool	remote-daemon-msg-create
+pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteDeploymentAllowList::is_allowed(&self, canonical_name: &str) -> bool	remote-daemon-msg-create
 pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteProps::args(&self) -> &[Message]	remote-daemon-msg-create
 pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteProps::class_name(&self) -> &str	remote-daemon-msg-create
 pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteProps::with_deploy(mut self, deploy: &Deploy) -> Self	remote-daemon-msg-create

@@ -66,6 +66,9 @@ mod daemon_msg_create {
 const ALLOWED_ACTOR: &str = "org.apache.pekko.remote.serialization.DaemonMsgCreateSerializerAllowListSpec$AllowedActor";
 const NOT_ALLOWED_ACTOR: &str =
   "org.apache.pekko.remote.serialization.DaemonMsgCreateSerializerAllowListSpec$NotAllowedActor";
+/// The names that the allow list of the Pekko spec has (line 68).
+const ALLOWED_CANONICAL: &str =
+  "org.apache.pekko.remote.serialization.DaemonMsgCreateSerializerAllowListSpec.AllowedActor";
 const MISSING_ACTOR: &str = "org.apache.pekko.remote.NotOnClasspath";
 const LISTED_MISSING_ACTOR: &str = "org.apache.pekko.remote.ListedNotOnClasspath";
 
@@ -139,12 +142,12 @@ impl SerializerWithStringManifest for MarkerArgSerializer {
   }
 }
 
-/// Factories that take any number of [`MarkerArg`]s.
+/// Factories that take any number of [`MarkerArg`]s, for classes nested as those of the Pekko spec are.
 fn factories(class_names: &[&str]) -> ActorFactoryRegistry {
   let mut factories = ActorFactoryRegistry::new();
   for class_name in class_names {
     let takes_markers = |args: &[Message]| args.iter().all(Message::is::<MarkerArg>).then(|| Props::new(|| EmptyActor));
-    factories.register(*class_name, takes_markers).expect("a free name");
+    factories.register_nested(*class_name, class_name.replace('$', "."), takes_markers).expect("a free name");
   }
   factories
 }
@@ -298,7 +301,7 @@ impl Harness {
       sender: Node::new(factories(&every_class), RemoteDeploymentAllowList::disabled()),
       receivers: [
         receiver(RemoteDeploymentAllowList::disabled()),
-        receiver(RemoteDeploymentAllowList::enabled([ALLOWED_ACTOR, LISTED_MISSING_ACTOR])),
+        receiver(RemoteDeploymentAllowList::enabled([ALLOWED_CANONICAL, LISTED_MISSING_ACTOR])),
       ],
       is_allow_list_enabled: false,
       outcome: "Waiting",
