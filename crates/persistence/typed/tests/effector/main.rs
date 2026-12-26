@@ -26,6 +26,8 @@ mod four_phase_hardening_spec;
 mod four_phase_mbt_test;
 mod four_phase_pekko_spec;
 mod mbt_support_test;
+mod pekko_behavior_and_failure_spec;
+mod pekko_retention_and_adapter_spec;
 mod persistence_typed_effector_mbt_test;
 mod persistence_typed_effector_pool_mbt_test;
 mod recovery_permitter_spec;
