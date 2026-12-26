@@ -33,6 +33,10 @@ use socket2::SockRef;
 
 use super::EventQueue;
 
+#[cfg(test)]
+#[path = "std_stream_connection_test.rs"]
+mod tests;
+
 /// The size of one read (`pekko.io.tcp.direct-buffer-size`).
 const READ_SIZE: usize = 128 * 1024;
 
@@ -48,12 +52,35 @@ struct Shared {
   peer_ended: AtomicBool,
   /// The stream has reset the connection, so the write in flight gives up.
   aborted: AtomicBool,
+  /// The writer is in a write, which may wait for the peer.
+  writing: AtomicBool,
 }
 
 impl Shared {
-  /// Writes all of `bytes`, unless the connection is aborted.
-  fn write(&self, mut bytes: &[u8]) -> IoResult<()> {
+  fn new(stream: TcpStream, observer: &Arc<dyn RemoteTcpObserver>) -> Self {
+    Self {
+      stream,
+      events: EventQueue::new(Arc::clone(observer)),
+      output_ended: AtomicBool::new(false),
+      peer_ended: AtomicBool::new(false),
+      aborted: AtomicBool::new(false),
+      writing: AtomicBool::new(false),
+    }
+  }
+
+  fn write(&self, bytes: &[u8]) -> IoResult<()> {
+    self.writing.store(true, Ordering::SeqCst);
+    let outcome = self.write_unless_aborted(bytes);
+    self.writing.store(false, Ordering::SeqCst);
+    outcome
+  }
+
+  fn write_unless_aborted(&self, mut bytes: &[u8]) -> IoResult<()> {
     while !bytes.is_empty() {
+      // `abort` sets this flag before it looks at `writing`, so a write that it does not see does not begin.
+      if self.aborted.load(Ordering::SeqCst) {
+        return Err(ErrorKind::ConnectionAborted.into());
+      }
       match (&self.stream).write(bytes) {
         | Ok(0) => return Err(ErrorKind::WriteZero.into()),
         | Ok(count) => bytes = &bytes[count..],
@@ -90,7 +117,6 @@ pub(super) struct StdStreamConnection {
   shared: Arc<Shared>,
   commands: Option<Sender<Command>>,
   reads: Option<Sender<()>>,
-  write_in_flight: bool,
 }
 
 /// The reads of a connection, each of them asked for.
@@ -106,19 +132,12 @@ impl StdStreamConnection {
     if !cfg!(windows) {
       stream.set_write_timeout(Some(ABORT_NOTICE))?;
     }
-    let events = EventQueue::new(Arc::clone(observer));
-    let shared = Arc::new(Shared {
-      stream,
-      events,
-      output_ended: AtomicBool::new(false),
-      peer_ended: AtomicBool::new(false),
-      aborted: AtomicBool::new(false),
-    });
+    let shared = Arc::new(Shared::new(stream, observer));
     let ((commands, written), (reads, asked)) = (channel(), channel());
     let writer = Arc::clone(&shared);
     thread::Builder::new().name("fraktor-remote-tcp-write".to_owned()).spawn(move || write_all(&writer, &written))?;
     let reader = Reader { shared: Arc::clone(&shared), reads: asked };
-    Ok((Self { shared, commands: Some(commands), reads: Some(reads), write_in_flight: false }, reader))
+    Ok((Self { shared, commands: Some(commands), reads: Some(reads) }, reader))
   }
 
   fn send(&self, command: Command) {
@@ -130,11 +149,14 @@ impl StdStreamConnection {
 
   /// Resets the connection (`TcpConnection.scala:313-327`).
   fn abort(&mut self) {
-    drop(SockRef::from(&self.shared.stream).set_linger(Some(Duration::ZERO)));
+    // The writer takes nothing more from its queue. The socket stays open until this connection is gone, too.
     self.shared.aborted.store(true, Ordering::SeqCst);
-    // An end of the output here would reach the peer before the reset, and look like an ordinary close. Windows has
-    // no other way out: a socket is of no use after a write that has timed out.
-    let stopped = if cfg!(windows) && self.write_in_flight { Shutdown::Both } else { Shutdown::Read };
+    drop(SockRef::from(&self.shared.stream).set_linger(Some(Duration::ZERO)));
+    // An end of the output here can reach the peer before the reset, and look like an ordinary close. Windows has no
+    // other way out of a write that waits for the peer: a socket is of no use after a write that has timed out. The
+    // end then waits behind the bytes that the peer does not take, and the reset discards both.
+    let stopped =
+      if cfg!(windows) && self.shared.writing.load(Ordering::SeqCst) { Shutdown::Both } else { Shutdown::Read };
     drop(self.shared.stream.shutdown(stopped));
     (self.commands, self.reads) = (None, None);
   }
@@ -142,7 +164,6 @@ impl StdStreamConnection {
 
 impl RemoteTcpConnectionPort for StdStreamConnection {
   fn write(&mut self, bytes: Vec<u8>) {
-    self.write_in_flight = true;
     self.send(Command::Write(bytes));
   }
 
@@ -165,11 +186,7 @@ impl RemoteTcpConnectionPort for StdStreamConnection {
   }
 
   fn poll_event(&mut self) -> Option<ConnectionEvent> {
-    let event = self.shared.events.poll();
-    if event == Some(ConnectionEvent::WriteAck) {
-      self.write_in_flight = false;
-    }
-    event
+    self.shared.events.poll()
   }
 }
 
@@ -183,6 +200,9 @@ impl Drop for StdStreamConnection {
 
 fn write_all(shared: &Shared, commands: &Receiver<Command>) {
   for command in commands {
+    if shared.aborted.load(Ordering::SeqCst) {
+      return;
+    }
     match command {
       | Command::Write(bytes) => match shared.write(&bytes) {
         | Ok(()) => shared.events.report(ConnectionEvent::WriteAck),
@@ -200,7 +220,8 @@ fn write_all(shared: &Shared, commands: &Receiver<Command>) {
         shared.output_ended.store(true, Ordering::SeqCst);
         // Each side sets its own flag first, so one of the two threads sees both.
         if shared.stream.shutdown(Shutdown::Write).is_err() || shared.peer_ended.load(Ordering::SeqCst) {
-          // The peer has closed first (`TcpConnection.scala:275-280`).
+          // The peer has closed first. Pekko takes a shutdown that fails for the same, and never for an error
+          // (`TcpConnection.scala:331-341,355-361`).
           shared.events.report(ConnectionEvent::ConfirmedClosed);
           return shared.stop_reading();
         }
