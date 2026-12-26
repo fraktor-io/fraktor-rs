@@ -77,7 +77,7 @@ fn a_task_filed_behind_the_wheel_goes_into_the_next_bucket() {
   for _ in 0..5 {
     assert!(wheel.advance_bucket().is_empty());
   }
-  assert!(wheel.ingest_queue([holder(2)].into_iter(), 0).is_empty());
+  assert!(wheel.file(&holder(2), 0));
   assert_eq!(wheel.advance_bucket().len(), 1, "tick 2 has passed, so tick 5 takes the task");
 }
 

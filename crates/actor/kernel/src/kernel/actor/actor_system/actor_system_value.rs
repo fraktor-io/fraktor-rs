@@ -424,7 +424,8 @@ impl ActorSystem {
     Arc::clone(&self.execution_context)
   }
 
-  /// Advances the system's scheduler by a single deterministic tick step.
+  /// Advances the system's scheduler by a single deterministic tick step,
+  /// unless it has a thread of its own.
   #[cfg(feature = "test-support")]
   #[doc(hidden)]
   pub fn advance_scheduler_tick(&self) -> TickOutcome {
@@ -534,6 +535,9 @@ impl ActorSystem {
   /// delivers (#938). It does so again when more work comes due before
   /// nothing is left. So the call does not end while the handling of a
   /// repeating timer's message takes longer than the period of the timer.
+  ///
+  /// Where the scheduler has a thread of its own, that thread alone runs its
+  /// work, as Pekko's timer thread does, and the call does not wait for it.
   pub fn run_until_idle(&mut self) {
     self.executor.fire_due_tasks_around(|| self.drain_until_idle());
   }

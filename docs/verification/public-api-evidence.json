@@ -3365,10 +3365,9 @@
       "tools/lean/product/WheelFiling/Proofs.lean#waits_at_most_the_delay_and_a_tick",
       "tools/lean/product/WheelFiling/Proofs.lean#bucket_is_where_the_wheel_arrives",
       "tools/lean/product/WheelFiling/Proofs.lean#files_exactly_the_noted_tasks",
-      "tools/lean/product/WheelFiling/Proofs.lean#reaches_while_the_offset_fits",
-      "tools/lean/product/WheelFiling/Proofs.lean#sleeps_at_most_a_tick"
+      "tools/lean/product/WheelFiling/Proofs.lean#reaches_while_the_offset_fits"
     ],
-    "scope": "The decisions of a scheduler step whose clock read may be out of date (#2276, #3020): the step files the whole queue at the time it read, and the decisions are the wheel slot of each task and how long the step sleeps. On a system that is driven by hand a scheduling call files the tasks scheduled up to its read, also into a wheel that is behind the clock. Replayed on a real LightArrayRevolverScheduler with two real threads, with negative controls for a step that leaves a task scheduled after its read in the queue, a task filed behind the wheel, a sleep longer than a tick, a call that leaves its task to the next drive and a call that files a task scheduled after its read."
+    "scope": "The decisions of a scheduler step between its clock read and the wheel (#2276, #3020, #3044): the step files the whole queue at the time it read, and reads the clock again when another thread has moved the wheel. A drive leaves a wheel that has a thread alone. On a system that is driven by hand a scheduling call files the tasks scheduled up to its read, also into a wheel that is behind the clock. Replayed on a real LightArrayRevolverScheduler with two real threads, with negative controls for a drive that steps the wheel beside its thread, a step that leaves a task scheduled after its read in the queue, a call that files its task behind the wheel, a step that sleeps from a time read before the wheel moved, a call that leaves its task to the next drive and a call that files a task scheduled after its read."
   },
   "scheduler-setup-injection": {
     "mbt": [

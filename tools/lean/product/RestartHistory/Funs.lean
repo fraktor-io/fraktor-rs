@@ -2606,18 +2606,6 @@ def actor.shutdown_hook_policy.ShutdownHookPolicy.should_cleanup_system_hook
   then ok false
   else ok has_system_hook
 
-/-- [fraktor_actor_kernel_domain::actor::sleep_before_tick::sleep_before_tick]:
-    Source: 'crates/actor/kernel-domain/src/actor/sleep_before_tick.rs', lines 30:0-38:1
-    Visibility: public -/
-def actor.sleep_before_tick.sleep_before_tick
-  (until_tick_nanos : Std.I64) (tick_nanos : Std.I64) : Result Std.I64 := do
-  if until_tick_nanos <= 0#i64
-  then ok 0#i64
-  else
-    if until_tick_nanos > tick_nanos
-    then ok tick_nanos
-    else ok until_tick_nanos
-
 /-- [fraktor_actor_kernel_domain::actor::system_terminate_decision::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::system_terminate_decision::SystemTerminateDecision}::clone]:
     Source: 'crates/actor/kernel-domain/src/actor/system_terminate_decision.rs', lines 28:9-28:14
     Visibility: public -/

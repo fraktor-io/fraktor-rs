@@ -24,7 +24,7 @@ use alloc::vec::Vec;
 use core::any::type_name;
 use core::mem;
 use core::time::Duration;
-use fraktor_actor_kernel_domain::actor::{sleep_before_tick, CatchUpTickBudget};
+use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
 use fraktor_actor_port::scheduler::SchedulerTick;
 use portable_atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use spin::Once;
@@ -276,14 +276,6 @@ impl SchedulerInner {
     self.scheduled_count.load(Ordering::Acquire)
   }
 
-  /// Limits `sleep` to one tick. The wheel is at most one tick ahead of the
-  /// clock, so a longer sleep comes from a time read before another thread
-  /// moved the wheel (#2276). Only a thread that is paused while it installs
-  /// a clock can leave the wheel further ahead; the sleeps then add up.
-  pub(super) fn sleep_at_most_a_tick(&self, sleep_nanos: i64) -> Duration {
-    Duration::from_nanos(sleep_before_tick(sleep_nanos, self.tick_duration.as_nanos() as i64) as u64)
-  }
-
   /// Returns whether a task waits to be ingested or in the wheel.
   pub(super) fn has_scheduled(&self) -> bool {
     let queued = !self.queue.with(|queue| queue.is_empty());
@@ -298,42 +290,72 @@ impl SchedulerInner {
 
   /// Reads the clock and then takes `step` on the wheel with that time.
   pub(super) fn on_wheel_now<R>(&self, step: fn(&Self, &mut WheelState, i64) -> R) -> R {
-    let now_nanos = self.clock_nanos();
-    self.wheel.with(|wheel| step(self, wheel, now_nanos))
+    self.on_wheel_at(|| self.clock_nanos(), step, |inner, wheel, step, now_nanos| step(inner, wheel, now_nanos))
+  }
+
+  /// Takes `step` on the wheel with a time that `read` gives while the wheel
+  /// stands where it stands now. `step` runs under the lock of the wheel, so it
+  /// is a plain function and gets what it needs besides as `context`.
+  ///
+  /// Only one thread moves Pekko's wheel (`LightArrayRevolverScheduler.scala:267`),
+  /// so there the time of `nextTick` (332) is never older than the last move. A
+  /// wheel without a thread moves on whichever threads drive the system or
+  /// schedule. The clock may be code from outside the scheduler, so it is read
+  /// without the lock of the wheel. When the wheel has moved by the time the lock
+  /// is taken, the time is out of date and is read again (#3044). That happens
+  /// only after another thread got on.
+  fn on_wheel_at<C: Copy, R>(
+    &self,
+    read: impl Fn() -> i64,
+    context: C,
+    step: fn(&Self, &mut WheelState, C, i64) -> R,
+  ) -> R {
+    loop {
+      let position = self.wheel.with(|wheel| wheel.position());
+      let now_nanos = read();
+      let taken =
+        self.wheel.with(|wheel| (wheel.position() == position).then(|| step(self, wheel, context, now_nanos)));
+      if let Some(result) = taken {
+        return result;
+      }
+    }
   }
 
   /// Takes one step, as `nextTick` does
   /// (`LightArrayRevolverScheduler.scala:331-369`): reads the clock, and either
   /// runs the tick that is due or takes in all that is queued by then. So the
   /// delay of a task scheduled after the clock was read counts from that read.
+  ///
+  /// A wheel that has a thread is left to that thread (267): a step by hand
+  /// changes nothing there.
   fn next_tick(&self, driver: TickDriver) -> TickOutcome {
     if self.is_closed() {
       return TickOutcome::Stopped;
     }
+    if matches!(driver, TickDriver::Manual) && self.drives_itself() {
+      return TickOutcome::Sleep(self.tick_duration);
+    }
     let platform_clock = matches!(driver, TickDriver::PlatformClock);
-    let now_nanos = if platform_clock {
-      if !self.has_scheduled() {
-        return TickOutcome::Sleep(self.tick_duration);
-      }
-      self.clock.base_now().as_nanos() as i64
-    } else {
-      self.clock_nanos()
-    };
-    let (sleep_nanos, tasks_to_run) = self.wheel.with(|wheel| {
-      if wheel.has_pending_due() {
-        return (None, wheel.take_pending_due());
-      }
-      if platform_clock {
-        wheel.skip_empty_ticks(now_nanos);
-      }
-      let sleep_time = wheel.sleep_time_nanos(now_nanos);
-      if sleep_time > 0 {
-        let immediate = self.queue.with(|queue| wheel.ingest_queue(queue.take_all(), now_nanos));
-        (Some(sleep_time), immediate)
-      } else {
-        (None, wheel.advance_bucket())
-      }
-    });
+    if platform_clock && !self.has_scheduled() {
+      return TickOutcome::Sleep(self.tick_duration);
+    }
+    let read = || if platform_clock { self.clock.base_now().as_nanos() as i64 } else { self.clock_nanos() };
+    let (sleep_nanos, tasks_to_run) =
+      self.on_wheel_at(read, platform_clock, |inner, wheel, platform_clock, now_nanos| {
+        if wheel.has_pending_due() {
+          return (None, wheel.take_pending_due());
+        }
+        if platform_clock {
+          wheel.skip_empty_ticks(now_nanos);
+        }
+        let sleep_time = wheel.sleep_time_nanos(now_nanos);
+        if sleep_time > 0 {
+          let immediate = inner.queue.with(|queue| wheel.ingest_queue(queue.take_all(), now_nanos));
+          (Some(sleep_time), immediate)
+        } else {
+          (None, wheel.advance_bucket())
+        }
+      });
 
     self.run_tasks(driver, tasks_to_run);
 
@@ -342,7 +364,7 @@ impl SchedulerInner {
     }
 
     match sleep_nanos {
-      | Some(nanos) => TickOutcome::Sleep(self.sleep_at_most_a_tick(nanos)),
+      | Some(nanos) => TickOutcome::Sleep(Duration::from_nanos(nanos.unsigned_abs())),
       | None => TickOutcome::Advanced,
     }
   }
@@ -886,7 +908,8 @@ impl LightArrayRevolverScheduler {
 
   /// Advances the scheduler by a single step: ingests queued tasks and reports
   /// the remaining sleep duration when ahead of the clock, or executes one
-  /// wheel bucket and increments the tick counter when due.
+  /// wheel bucket and increments the tick counter when due. A wheel that has a
+  /// thread of its own is left alone, and the answer is then a sleep of a tick.
   pub(crate) fn next_tick(&self) -> TickOutcome {
     self.inner.next_tick(TickDriver::Manual)
   }
