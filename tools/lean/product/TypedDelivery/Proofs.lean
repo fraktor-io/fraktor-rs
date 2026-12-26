@@ -20,6 +20,7 @@ namespace TypedDelivery.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_actor_typed_domain.delivery_window
 open fraktor_actor_typed_domain.delivery_arrival fraktor_actor_typed_domain.delivery_demand
+open fraktor_actor_typed_domain.delivery_stash
 
 private theorem cast_u64_2 : UScalar.cast .U64 2#u32 = 2#u64 := by
   apply UScalar.eq_of_val_eq
@@ -403,52 +404,200 @@ theorem request_opens_iff_room_for_two (d : DeliveryDemand) (seq through : U64) 
   · have hmax : max d.through.val through.val = d.through.val := by scalar_tac
     simp [ha, hup, hs, ht, hr, hc, hmax]
 
-/-- The consumer switches producers on a first message of another producer, and only then. -/
-theorem arrival_associates_iff (received seq : U64) (first associated registering : Bool) :
-    DeliveryArrival.decide received seq first associated registering = ok .Associate ↔
-      associated = false ∧ first = true := by
-  unfold DeliveryArrival.decide
-  cases associated <;> cases first <;> cases registering <;> simp
-  all_goals
-    by_cases h : received.val < seq.val
-    · obtain ⟨d, hd, hv⟩ := sub_of_lt received seq h
-      by_cases h1 : d = 1#u64 <;> simp [h, hd, h1]
-    · simp [h]
+private def expectedArrival (received seq : U64) (first associated registering resending : Bool) :
+    DeliveryArrival :=
+  if (associated = false ∨ received.val = 0) ∧ first = true then .Associate
+  else if received.val = 0 ∧ first = false then .ResendAll
+  else if associated = true ∧ 0 < received.val ∧ registering = false ∧ seq.val = received.val + 1 then .Next
+  else if associated = true ∧ 0 < received.val ∧ registering = false ∧ resending = false ∧
+      received.val + 1 < seq.val then .Gap
+  else if associated = true ∧ 0 < received.val ∧ registering = false ∧ first = true ∧
+      ((resending = false ∧ seq.val ≤ received.val) ∨
+        (resending = true ∧ seq.val ≠ received.val + 1)) then .RetryRequest
+  else .Discard
 
-/-- The next message in sequence is delivered only from the associated producer, and only
-while the consumer does not register to another one. -/
-theorem arrival_is_next_iff (received seq : U64) (first associated registering : Bool) :
-    DeliveryArrival.decide received seq first associated registering = ok .Next ↔
-      associated = true ∧ registering = false ∧ seq.val = received.val + 1 := by
-  unfold DeliveryArrival.decide
-  cases associated <;> cases first <;> cases registering <;> simp
-  all_goals
-    by_cases h : received.val < seq.val
-    · obtain ⟨d, hd, hv⟩ := sub_of_lt received seq h
-      by_cases h1 : d = 1#u64
-      · subst h1
-        simp [h, hd]
-        scalar_tac
-      · have hne : d.val ≠ 1 := fun he => h1 (UScalar.eq_of_val_eq (by simpa using he))
-        simp [h, hd, h1]
-        scalar_tac
-    · simp [h]
+private theorem arrival_classify (received seq : U64) (first associated registering resending : Bool) :
+    DeliveryArrival.decide received seq first associated registering resending =
+      ok (expectedArrival received seq first associated registering resending) := by
+  unfold DeliveryArrival.decide expectedArrival
+  by_cases hr0 : received = 0#u64
+  · subst hr0
+    cases associated <;> cases first <;> simp
+  · have hrv : 0 < received.val := by
+      have hne : received.val ≠ 0 := fun h => hr0 (UScalar.eq_of_val_eq (by simpa using h))
       scalar_tac
+    have hrv0 : received.val ≠ 0 := by scalar_tac
+    cases associated
+    · cases first <;> simp [hr0, hrv0]
+    · cases registering
+      · by_cases hlt : received.val < seq.val
+        · obtain ⟨d, hd, hv⟩ := sub_of_lt received seq hlt
+          by_cases h1 : d = 1#u64
+          · subst h1
+            have hseq : seq.val = received.val + 1 := by scalar_tac
+            simp [hr0, hrv, hrv0, hd, hseq]
+          · have hgt : 1 < d.val := by
+              have hne1 : d.val ≠ 1 := fun h => h1 (UScalar.eq_of_val_eq (by simpa using h))
+              scalar_tac
+            have hseqne : seq.val ≠ received.val + 1 := by scalar_tac
+            have hgap : received.val + 1 < seq.val := by scalar_tac
+            cases resending <;> cases first <;> simp [hr0, hrv, hrv0, hlt, hd, h1, hgt, hseqne, hgap]
+        · have hle : seq.val ≤ received.val := by scalar_tac
+          have hseqne : seq.val ≠ received.val + 1 := by scalar_tac
+          have hngap : ¬ received.val + 1 < seq.val := by scalar_tac
+          cases resending <;> cases first <;> simp [hr0, hrv, hrv0, hlt, hle, hseqne, hngap]
+      · simp [hr0, hrv0]
 
-/-- Every other message is discarded, so the decision never fails. -/
-theorem arrival_discards_otherwise (received seq : U64) (first associated registering : Bool)
-    (hAssociate : ¬ (associated = false ∧ first = true))
-    (hNext : ¬ (associated = true ∧ registering = false ∧ seq.val = received.val + 1)) :
-    DeliveryArrival.decide received seq first associated registering = ok .Discard := by
-  rw [← arrival_associates_iff received seq first associated registering] at hAssociate
-  rw [← arrival_is_next_iff received seq first associated registering] at hNext
-  revert hAssociate hNext
-  unfold DeliveryArrival.decide
-  cases associated <;> cases first <;> cases registering <;> simp
-  all_goals
-    by_cases h : received.val < seq.val
-    · obtain ⟨d, hd, hv⟩ := sub_of_lt received seq h
-      by_cases h1 : d = 1#u64 <;> simp [h, hd, h1]
-    · simp [h]
+/-- Pekko v2.0.0 (`ConsumerControllerImpl.scala:111-112, 381-395`):
+the consumer associates with the sender on a `first` message when the producer
+changed or before any message has been received (`received == 0`), and only then. -/
+theorem arrival_associates_iff (received seq : U64) (first associated registering resending : Bool) :
+    DeliveryArrival.decide received seq first associated registering resending = ok .Associate ↔
+      (associated = false ∨ received.val = 0) ∧ first = true := by
+  rw [arrival_classify]
+  unfold expectedArrival
+  split_ifs <;> simp_all
+
+/-- Pekko v2.0.0 (`ConsumerControllerImpl.scala:111-112, 396-408`):
+a non-`first` message arriving while `received == 0` requests `Resend(0)`,
+and no other input produces `ResendAll`. -/
+theorem arrival_resends_all_iff (received seq : U64) (first associated registering resending : Bool) :
+    DeliveryArrival.decide received seq first associated registering resending = ok .ResendAll ↔
+      received.val = 0 ∧ first = false := by
+  rw [arrival_classify]
+  unfold expectedArrival
+  split_ifs <;> simp_all
+
+/-- Pekko v2.0.0 (`ConsumerControllerImpl.scala:308-311, 450-453`):
+the next expected message (`received + 1`) is delivered iff it comes from the
+associated producer after initial association (`received > 0`) while not
+registering to another producer. -/
+theorem arrival_is_next_iff (received seq : U64) (first associated registering resending : Bool) :
+    DeliveryArrival.decide received seq first associated registering resending = ok .Next ↔
+      associated = true ∧ 0 < received.val ∧ registering = false ∧ seq.val = received.val + 1 := by
+  rw [arrival_classify]
+  unfold expectedArrival
+  split_ifs <;> simp_all ; scalar_tac
+
+/-- Pekko v2.0.0 (`ConsumerControllerImpl.scala:312-332`):
+a sequence gap (`seq > received + 1`) from the associated producer while active
+and not registering triggers `Resend(received + 1)`, and only then. -/
+theorem arrival_is_gap_iff (received seq : U64) (first associated registering resending : Bool) :
+    DeliveryArrival.decide received seq first associated registering resending = ok .Gap ↔
+      associated = true ∧ 0 < received.val ∧ registering = false ∧ resending = false ∧
+        received.val + 1 < seq.val := by
+  rw [arrival_classify]
+  unfold expectedArrival
+  split_ifs <;> simp_all ; scalar_tac
+
+/-- Pekko v2.0.0 (`ConsumerControllerImpl.scala:333-339, 454-465`):
+a `first` message from the associated producer (after initial association and
+while not registering) triggers `retryRequest` when `seq <= received` in active
+mode or when `seq != received + 1` in resending mode. -/
+theorem arrival_retries_request_iff (received seq : U64) (first associated registering resending : Bool) :
+    DeliveryArrival.decide received seq first associated registering resending = ok .RetryRequest ↔
+      associated = true ∧ 0 < received.val ∧ registering = false ∧ first = true ∧
+        ((resending = false ∧ seq.val ≤ received.val) ∨
+          (resending = true ∧ seq.val ≠ received.val + 1)) := by
+  rw [arrival_classify]
+  unfold expectedArrival
+  split_ifs <;> simp_all <;> scalar_tac
+
+/-- Every other arrival is discarded, and `DeliveryArrival.decide` never fails
+over the full input domain. -/
+theorem arrival_discards_otherwise (received seq : U64) (first associated registering resending : Bool)
+    (hAssociate : ¬ ((associated = false ∨ received.val = 0) ∧ first = true))
+    (hResendAll : ¬ (received.val = 0 ∧ first = false))
+    (hNext : ¬ (associated = true ∧ 0 < received.val ∧ registering = false ∧ seq.val = received.val + 1))
+    (hGap : ¬ (associated = true ∧ 0 < received.val ∧ registering = false ∧ resending = false ∧
+      received.val + 1 < seq.val))
+    (hRetry : ¬ (associated = true ∧ 0 < received.val ∧ registering = false ∧ first = true ∧
+      ((resending = false ∧ seq.val ≤ received.val) ∨
+        (resending = true ∧ seq.val ≠ received.val + 1)))) :
+    DeliveryArrival.decide received seq first associated registering resending = ok .Discard := by
+  rw [arrival_classify]
+  unfold expectedArrival
+  simp [hAssociate, hResendAll, hNext, hGap, hRetry]
+
+private theorem cast_u32_to_u64_val (x : U32) : (UScalar.cast .U64 x : U64).val = x.val := by
+  have hb : x.val < 2 ^ 32 := by scalar_tac
+  simp only [UScalar.cast_val_eq]
+  scalar_tac
+
+private theorem stash_expected_val (held_seq : U64) (stash_len : U32) :
+    (core.num.U64.saturating_add
+      (core.num.U64.saturating_add held_seq (UScalar.cast .U64 stash_len)) 1#u64).val =
+    min (min (held_seq.val + stash_len.val) U64.max + 1) U64.max := by
+  rw [saturating_add_val, saturating_add_val, cast_u32_to_u64_val]
+  rfl
+
+/-- Pekko v2.0.0 (`ConsumerControllerImpl.scala:609-612`):
+while a delivery is in flight, a message from the same producer whose sequence
+is below `expected = held_seq + stash_len + 1` (saturating at `U64.max`) is
+classified as `Duplicate`, regardless of whether the stash is full. -/
+theorem stash_duplicate_iff (held_seq : U64) (stash_len window_size : U32)
+    (seq : U64) (same_producer : Bool) :
+    DeliveryStash.decide held_seq stash_len window_size seq same_producer = ok .Duplicate ↔
+      same_producer = true ∧
+        seq.val < min (min (held_seq.val + stash_len.val) U64.max + 1) U64.max := by
+  unfold DeliveryStash.decide
+  have hexp := stash_expected_val held_seq stash_len
+  cases same_producer
+  · by_cases hfull : window_size.val ≤ stash_len.val <;> simp [lift, bind_ok, hfull]
+  · by_cases hdup : seq.val < min (min (held_seq.val + stash_len.val) U64.max + 1) U64.max
+    · simp [lift, bind_ok, hexp, hdup]
+    · by_cases hfull : window_size.val ≤ stash_len.val <;> simp [lift, bind_ok, hexp, hdup, hfull]
+
+/-- Pekko v2.0.0 (`ConsumerControllerImpl.scala:613-619`):
+a non-duplicate message arriving while a delivery is in flight is dropped iff
+the stash has reached `window_size`. -/
+theorem stash_drop_full_iff (held_seq : U64) (stash_len window_size : U32)
+    (seq : U64) (same_producer : Bool) :
+    DeliveryStash.decide held_seq stash_len window_size seq same_producer = ok .DropFull ↔
+      ¬ (same_producer = true ∧
+          seq.val < min (min (held_seq.val + stash_len.val) U64.max + 1) U64.max) ∧
+        window_size.val ≤ stash_len.val := by
+  unfold DeliveryStash.decide
+  have hexp := stash_expected_val held_seq stash_len
+  cases same_producer
+  · by_cases hfull : window_size.val ≤ stash_len.val <;> simp [lift, bind_ok, hfull]
+  · by_cases hdup : seq.val < min (min (held_seq.val + stash_len.val) U64.max + 1) U64.max
+    · simp [lift, bind_ok, hexp, hdup]
+    · by_cases hfull : window_size.val ≤ stash_len.val <;> simp [lift, bind_ok, hexp, hdup, hfull]
+
+/-- Pekko v2.0.0 (`ConsumerControllerImpl.scala:620-627`):
+a non-duplicate message arriving while a delivery is in flight is stashed iff
+`stash_len < window_size`. -/
+theorem stash_queues_iff (held_seq : U64) (stash_len window_size : U32)
+    (seq : U64) (same_producer : Bool) :
+    DeliveryStash.decide held_seq stash_len window_size seq same_producer = ok .Stash ↔
+      ¬ (same_producer = true ∧
+          seq.val < min (min (held_seq.val + stash_len.val) U64.max + 1) U64.max) ∧
+        stash_len.val < window_size.val := by
+  unfold DeliveryStash.decide
+  have hexp := stash_expected_val held_seq stash_len
+  cases same_producer
+  · by_cases hfull : window_size.val ≤ stash_len.val
+    · have hnotlt : ¬ stash_len.val < window_size.val := by scalar_tac
+      simp [lift, bind_ok, hfull, hnotlt]
+    · have hlt : stash_len.val < window_size.val := by scalar_tac
+      simp [lift, bind_ok, hfull, hlt]
+  · by_cases hdup : seq.val < min (min (held_seq.val + stash_len.val) U64.max + 1) U64.max
+    · simp [lift, bind_ok, hexp, hdup]
+    · by_cases hfull : window_size.val ≤ stash_len.val
+      · have hnotlt : ¬ stash_len.val < window_size.val := by scalar_tac
+        simp [lift, bind_ok, hexp, hdup, hfull, hnotlt]
+      · have hlt : stash_len.val < window_size.val := by scalar_tac
+        simp [lift, bind_ok, hexp, hdup, hfull, hlt]
+
+/-- Boundary case (`ConsumerController.scala:217`, `ConsumerControllerImpl.scala:613-619`):
+a flow-control window of 0 never stashes any message. -/
+theorem stash_zero_window_never_stashes (held_seq : U64) (stash_len : U32)
+    (seq : U64) (same_producer : Bool) :
+    DeliveryStash.decide held_seq stash_len 0#u32 seq same_producer ≠ ok .Stash := by
+  intro h
+  have hq := (stash_queues_iff held_seq stash_len 0#u32 seq same_producer).mp h
+  have hlt := hq.2
+  scalar_tac
 
 end TypedDelivery.Proofs
