@@ -182,8 +182,8 @@ impl FileJournal {
   /// The actor runs on [`PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID`], or on the
   /// dispatcher that [`PluginSettings::with_dispatcher`] names, and writes inside its turns. The replays run on
   /// [`PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID`], as the file journal of Pekko has it
-  /// (`reference.conf:299-301`). The setup of the system must define them, for example through
-  /// [`PersistenceDispatchers::define_in`].
+  /// (`reference.conf:299-301`). The [`PersistenceSetup`](fraktor_persistence_kernel::extension::PersistenceSetup)
+  /// that holds the plugin defines both.
   #[must_use]
   pub fn plugin_settings(root: impl Into<PathBuf>) -> PluginSettings {
     Self::plugin_settings_with(root, PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID)

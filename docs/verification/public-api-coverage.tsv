@@ -3450,6 +3450,7 @@ pub fn fraktor_actor_kernel::kernel::actor::setup::ClockSetup::clock(&self) -> A
 pub fn fraktor_actor_kernel::kernel::actor::setup::ClockSetup::new(clock: Arc<dyn Clock>) -> Self	ask-lifecycle
 pub fn fraktor_actor_kernel::kernel::actor::setup::SchedulerSetup::new<F>(factory: F) -> Self where F: Fn(&Settings, LogPublisher, Arc<dyn ThreadFactory>) -> Arc<dyn Scheduler> + Send + Sync + 'static	scheduler-setup-injection
 pub fn fraktor_actor_kernel::kernel::actor::setup::Setup::and<S: Setup>(self, other: S) -> ActorSystemSetup where Self: Sized	gap-actor-config
+pub fn fraktor_actor_kernel::kernel::actor::setup::Setup::default_dispatchers(&self) -> Option<Dispatchers>	setup-default-dispatchers
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::as_error(&self) -> Option<&(dyn Error + Send + Sync + 'static)>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::cause(&self) -> Option<&Self>	stash-unstash-failure
 pub fn fraktor_actor_kernel::kernel::actor::supervision::ActorError::cause_type(&self) -> &'static str	gap-actor-executor
@@ -5410,7 +5411,6 @@ pub fn fraktor_persistence_kernel::extension::Persistence::snapshot_store_for_wi
 pub fn fraktor_persistence_kernel::extension::Persistence::snapshot_store_settings_for(&self, snapshot_plugin_id: &str) -> Result<SnapshotStoreSettings, PluginLookupError>	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::Persistence::snapshot_store_settings_for_with_config(&self, snapshot_plugin_id: &str, snapshot_plugin_config: Option<&PluginSettings>) -> Result<SnapshotStoreSettings, PluginLookupError>	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::Persistence::split_slice_ranges(number_of_ranges: usize) -> Result<Vec<RangeInclusive<usize>>, SliceRangeError>	persistence-slice-and-runtime-config
-pub fn fraktor_persistence_kernel::extension::PersistenceDispatchers::define_in(dispatchers: Dispatchers) -> Dispatchers	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PersistenceSettings::state_plugin(&self) -> &str	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::PersistenceSettings::with_state_plugin(mut self, plugin_id: String) -> Self	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::auto_start_journals(&self) -> &[String]	persistence-slice-and-runtime-config

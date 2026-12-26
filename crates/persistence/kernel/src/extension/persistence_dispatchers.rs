@@ -16,18 +16,16 @@
 
 //! The default dispatchers of the persistence plugins.
 
-use alloc::string::ToString;
+use alloc::{string::ToString, vec};
 
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
 use fraktor_actor_port::executor::{ExecutorKind, ExecutorSettings};
 
 /// The section `pekko.persistence.dispatchers` (`reference.conf:74-95`).
 ///
-/// Pekko knows these dispatchers as soon as its persistence module is on the
-/// class path. A Rust program has no class path to collect configuration from,
-/// so the setup of a system that uses them passes its [`Dispatchers`] through
-/// [`define_in`](Self::define_in), until a setup can contribute the dispatchers
-/// of its module (`docs/pekko-differences/3059-default-persistence-dispatchers.yaml`).
+/// The [`PersistenceSetup`](super::PersistenceSetup) of a system brings these dispatchers along, as
+/// Pekko knows them as soon as its persistence module is on the class path. A definition of the same
+/// name in the [`Dispatchers`] of the system goes ahead.
 pub struct PersistenceDispatchers;
 
 impl PersistenceDispatchers {
@@ -38,25 +36,17 @@ impl PersistenceDispatchers {
   /// The dispatcher of streamed snapshots (`reference.conf:87-94`).
   pub const DEFAULT_STREAM_DISPATCHER_ID: &'static str = "pekko.persistence.dispatchers.default-stream-dispatcher";
 
-  /// Adds the three dispatchers to `dispatchers`, and keeps each one that is
-  /// already there, as an application's configuration goes before a
-  /// `reference.conf`.
-  ///
-  /// Their executors come from the executor factory of the default dispatcher.
-  #[must_use]
-  pub fn define_in(dispatchers: Dispatchers) -> Dispatchers {
+  /// Returns the three dispatchers. Their executors come from the executor factory of the default
+  /// dispatcher.
+  pub(super) fn defaults() -> Dispatchers {
     let pool =
       ExecutorSettings::empty().with_executor(ExecutorKind::ForkJoin).with_parallelism_min(2).with_parallelism_max(8);
     let pinned = DispatcherConfig { id: Self::DEFAULT_PLUGIN_DISPATCHER_ID.to_string(), kind: DispatcherKind::Pinned };
-    [Self::DEFAULT_REPLAY_DISPATCHER_ID, Self::DEFAULT_STREAM_DISPATCHER_ID].into_iter().fold(
-      dispatchers.with_config_if_absent(pinned),
-      |defined, id| {
-        if defined.has_dispatcher(id) {
-          defined
-        } else {
-          defined.with_executor_settings(id, pool)
-        }
-      },
-    )
+    let pools = [Self::DEFAULT_REPLAY_DISPATCHER_ID, Self::DEFAULT_STREAM_DISPATCHER_ID];
+    pools.into_iter().fold(Dispatchers::new(vec![pinned]), |defined, id| {
+      defined
+        .with_config_if_absent(DispatcherConfig { id: id.to_string(), kind: DispatcherKind::ForkJoin })
+        .with_executor_settings(id, pool)
+    })
   }
 }

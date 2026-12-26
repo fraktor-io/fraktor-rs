@@ -236,6 +236,7 @@ impl ActorSystem {
     if let Err(error) = InvalidActorSystemNameError::check(name) {
       panic!("{error}");
     }
+    let setup = setup.with_module_dispatchers();
     let fatal_error_settings = setup.get::<FatalErrorSettings>().copied().unwrap_or_default();
     let failure_catcher = failure_catcher.map(|catcher| Self::described(catcher, &setup));
     let boundary_weak = Arc::downgrade(&boundary);

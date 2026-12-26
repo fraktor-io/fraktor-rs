@@ -23,9 +23,9 @@ use alloc::{
 };
 use core::time::Duration;
 
-use fraktor_actor_kernel::kernel::actor::setup::Setup;
+use fraktor_actor_kernel::kernel::{actor::setup::Setup, dispatch::Dispatchers};
 
-use super::{PersistenceSettings, PluginSettings};
+use super::{PersistenceDispatchers, PersistenceSettings, PluginSettings};
 use crate::{
   classic::{AtLeastOnceDeliveryConfig, InternalStashOverflowStrategy},
   snapshot::{NoSnapshotStore, SnapshotStore},
@@ -39,6 +39,9 @@ const NO_SNAPSHOT_STORE: &str = "pekko.persistence.no-snapshot-store";
 
 /// The part of the system's setup that stands for the section
 /// `pekko.persistence` / `fraktor.persistence` and for the sections of the plugins.
+///
+/// The setup brings the [`PersistenceDispatchers`] along. A system that defines one of them in its own
+/// [`Dispatchers`] keeps its definition.
 ///
 /// Without a default journal, only actors that name their journal can persist.
 #[derive(Clone, Debug)]
@@ -224,4 +227,9 @@ impl PersistenceSetup {
   }
 }
 
-impl Setup for PersistenceSetup {}
+impl Setup for PersistenceSetup {
+  /// Returns the section `pekko.persistence.dispatchers` (`reference.conf:74-95`).
+  fn default_dispatchers(&self) -> Option<Dispatchers> {
+    Some(PersistenceDispatchers::defaults())
+  }
+}

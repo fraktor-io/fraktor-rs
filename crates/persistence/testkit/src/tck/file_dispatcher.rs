@@ -24,7 +24,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, scheduler::TaskExecutor, setup::ActorSystemSetup},
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
 };
-use fraktor_persistence_kernel::extension::PersistenceDispatchers;
+use fraktor_persistence_kernel::extension::{PersistenceDispatchers, PersistenceSetup};
 
 /// A dispatcher with the system that it belongs to, which ends with it.
 struct OwnedDispatcher {
@@ -50,7 +50,8 @@ pub fn file_dispatcher() -> Arc<dyn TaskExecutor> {
   let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5));
   let setup = ActorSystemSetup::empty()
     .with_setup(std_dispatcher_prerequisites())
-    .with_setup(PersistenceDispatchers::define_in(dispatchers));
+    .with_setup(dispatchers)
+    .with_setup(PersistenceSetup::new());
   let system = ActorSystem::with_setup("FileDispatcher", Arc::new(ChannelBoundary::new()), setup);
   let dispatcher = system
     .dispatcher_execution_context(PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID)
