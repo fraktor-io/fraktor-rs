@@ -1172,7 +1172,7 @@ pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::messag
 pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::new(now_nanos: u64) -> Self	remote-compression-sampling
 pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::on_tick(&self, now_nanos: u64) -> Self	remote-compression-sampling
 pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::rate_per_second(delta_messages: u64, elapsed_nanos: u64) -> u64	remote-compression-sampling
-pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::record_message(&self, now_nanos: u64, enabled: bool) -> (Self, bool)	remote-compression-sampling
+pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::record_message(&self, enabled: bool) -> (Self, bool)	remote-compression-sampling
 pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::should_record(enabled: bool, message_count: u64, mask: u64) -> bool	remote-compression-sampling
 pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::tick_message_count(&self) -> u64	remote-compression-sampling
 pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::tick_timestamp_nanos(&self) -> u64	remote-compression-sampling
@@ -9165,6 +9165,7 @@ pub fraktor_remote_port::TimerKey::HandshakeRetry	data-value
 pub fraktor_remote_port::TimerKey::HandshakeTimeout	data-value
 pub fraktor_remote_port::TimerKey::InjectHandshake	data-value
 pub fraktor_remote_port::TimerKey::LivenessProbe	data-value
+pub fraktor_remote_port::TimerKey::SamplingTick	data-value
 pub fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder::Ordered	stream-map-async-partitioned
 pub fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder::Unordered	stream-map-async-partitioned
 pub fraktor_stream_kernel::async_time::throttle::ThrottleMode::Enforcing	stream-throttle-token-bucket

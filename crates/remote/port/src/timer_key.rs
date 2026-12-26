@@ -33,4 +33,6 @@ pub enum TimerKey {
   AdvertiseActorRefs,
   /// Periodic class-manifest compression-table advertisement (`Codecs.scala:413-418`).
   AdvertiseManifests,
+  /// The one-second tick that adapts the compression hit sampling (`Codecs.scala:408-409,580-595`).
+  SamplingTick,
 }

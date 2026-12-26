@@ -61,7 +61,7 @@ use fraktor_remote_kernel_domain::{
   envelope_header::FixedHeader,
   framing::{FrameLength, StreamId, TcpMagic},
 };
-use fraktor_remote_port::{RemoteClockPort, RemoteSerializerPort, TimerKey};
+use fraktor_remote_port::{RemoteClockPort, RemoteSerializerPort, RemoteTimerPort, TimerKey};
 use fraktor_remote_testkit::{FakeClock, FakeTimer};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
@@ -135,9 +135,41 @@ fn encode_user_frame(sender: &str, recipient: &str, manifest: &str) -> Vec<u8> {
   [FrameLength::encode_header(size).as_slice(), &body].concat()
 }
 
+/// A [`FakeTimer`] that the test drives while the association holds it.
+#[derive(Clone)]
+struct SharedTimer(Rc<RefCell<FakeTimer>>);
+
+impl SharedTimer {
+  fn fire_due(&self) -> Vec<TimerKey> {
+    self.0.borrow_mut().fire_due()
+  }
+
+  fn is_scheduled(&self, key: TimerKey) -> bool {
+    self.0.borrow().is_scheduled(key)
+  }
+
+  fn next_deadline_nanos(&self, key: TimerKey) -> Option<u64> {
+    self.0.borrow().next_deadline_nanos(key)
+  }
+}
+
+impl RemoteTimerPort for SharedTimer {
+  fn schedule_once(&mut self, key: TimerKey, delay: Duration) {
+    self.0.borrow_mut().schedule_once(key, delay);
+  }
+
+  fn schedule_with_fixed_delay(&mut self, key: TimerKey, interval: Duration) {
+    self.0.borrow_mut().schedule_with_fixed_delay(key, interval);
+  }
+
+  fn cancel(&mut self, key: TimerKey) {
+    self.0.borrow_mut().cancel(key);
+  }
+}
+
 struct Harness {
   clock: FakeClock,
-  association: ArteryAssociation<String, DiscardOutlet, FakeTimer, FakeClock>,
+  association: ArteryAssociation<String, DiscardOutlet, SharedTimer, FakeClock>,
   control: InboundConnection<EchoSerializer>,
   ordinary: InboundConnection<EchoSerializer>,
 }
@@ -152,7 +184,7 @@ impl Harness {
       compression_settings,
       AssociationState::new(),
       DiscardOutlet,
-      FakeTimer::new(clock.clone()),
+      SharedTimer(Rc::new(RefCell::new(FakeTimer::new(clock.clone())))),
       clock.clone(),
     )
     .expect("supported table sizes");
@@ -168,6 +200,14 @@ impl Harness {
     let frame = ControlCodec::encode(&HandshakeMessage::Request(req), PEER_UID).expect("handshake");
     harness.receive(StreamId::Control, &frame);
     harness
+  }
+
+  /// Lets `time` pass and delivers the timers that are due.
+  fn elapse(&mut self, time: Duration) {
+    self.clock.advance(time);
+    for key in self.association.timers().fire_due() {
+      self.association.on_timer(key);
+    }
   }
 
   fn receive(&mut self, stream: StreamId, bytes: &[u8]) {
@@ -246,17 +286,70 @@ fn adaptive_sampling_mask_transitions_at_every_threshold_boundary() {
   assert_eq!(harness.association.compression().expect("peer").sampler().heavy_hitter_mask(), HitSampler::MASK_NONE);
 }
 
+/// Reads the mask of the peer's sampler.
+fn mask(harness: &Harness) -> u64 {
+  harness.association.compression().expect("peer").sampler().heavy_hitter_mask()
+}
+
 #[test]
-fn auto_tick_on_elapsed_second_enables_sampling_without_explicit_tick() {
+fn idle_sampling_ticks_after_a_burst_reset_the_mask_without_another_message() {
   let mut harness = Harness::new(CompressionValues::default());
   let frame = encode_user_frame("pekko://peer@localhost:2552/user/a", "pekko://local@localhost:2551/user/b", "m");
-  for _ in 0..1_000 {
+  for _ in 0..10_000 {
     harness.receive(StreamId::Ordinary, &frame);
   }
-  // Advancing 1 second and receiving the next message automatically updates the sampling mask.
+  harness.elapse(Duration::from_secs(1));
+  assert_eq!(mask(&harness), HitSampler::MASK_128);
+
+  harness.elapse(Duration::from_secs(1));
+  assert_eq!(mask(&harness), HitSampler::MASK_NONE);
+  harness.elapse(Duration::from_secs(1));
+  harness.receive(StreamId::Ordinary, &frame);
+  assert_eq!(mask(&harness), HitSampler::MASK_NONE);
+}
+
+#[test]
+fn a_message_just_before_a_late_sampling_tick_does_not_shorten_its_window() {
+  let mut harness = Harness::new(CompressionValues::default());
+  let frame = encode_user_frame("pekko://peer@localhost:2552/user/a", "pekko://local@localhost:2551/user/b", "m");
+  harness.receive(StreamId::Ordinary, &frame);
   harness.clock.advance(Duration::from_secs(1));
   harness.receive(StreamId::Ordinary, &frame);
-  assert_eq!(harness.association.compression().expect("peer").sampler().heavy_hitter_mask(), HitSampler::MASK_64);
+  harness.elapse(Duration::ZERO);
+  // Two messages in one second, not one message in no time.
+  assert_eq!(mask(&harness), HitSampler::MASK_NONE);
+}
+
+#[test]
+fn the_sampling_timer_lives_as_long_as_the_lane() {
+  let second = HitSampler::NANOS_PER_SECOND;
+  let deadline = |harness: &Harness| harness.association.timers().next_deadline_nanos(TimerKey::SamplingTick);
+  let off = AdvertisementValues { max: None, advertisement_interval: Duration::from_secs(5) };
+  let settings = CompressionValues { frequency_sketch: HeavyHitterSketch::Fast, actor_refs: off, manifests: off };
+  // Pekko schedules the tick even when both tables are off (`Codecs.scala:408-409`).
+  let mut harness = Harness::new(settings);
+  assert_eq!(deadline(&harness), Some(second));
+
+  harness.association.cancel();
+  assert_eq!(deadline(&harness), None, "stop");
+  harness.association.restart_lane();
+  assert_eq!(deadline(&harness), Some(second), "restart");
+
+  // A new incarnation of the peer starts a full window of its own.
+  harness.clock.advance(Duration::from_millis(400));
+  let next_peer = UniqueAddress::new(peer_address().address().clone(), PEER_UID + 1);
+  let request = HandshakeReq::new(next_peer, local_address().address().clone());
+  let frame = ControlCodec::encode(&HandshakeMessage::Request(request), PEER_UID + 1).expect("handshake");
+  harness.receive(StreamId::Control, &frame);
+  assert_eq!(deadline(&harness), Some(second + 400_000_000), "new incarnation");
+
+  harness.clock.advance(Duration::from_millis(100));
+  harness.association.quarantine_peer();
+  assert_eq!(deadline(&harness), Some(second + 500_000_000), "quarantine restarts the lane");
+
+  harness.clock.advance(HandshakeTransportSettings::DEFAULT.lane(StreamId::Ordinary).timeout);
+  harness.association.on_timer(TimerKey::HandshakeTimeout);
+  assert_eq!(deadline(&harness), None, "handshake timeout");
 }
 
 #[test]
@@ -613,28 +706,28 @@ impl ReplayDriver for SamplingDriver {
         self.advertised_manifest = false;
         let h = self.harness_mut();
         h.clock.advance(Duration::from_secs(1));
-        h.association.on_sampling_tick();
+        h.association.on_timer(TimerKey::SamplingTick);
       },
       | "advanceRate64" => {
         self.advertised_actor_ref = false;
         self.advertised_manifest = false;
         let h = self.harness_mut();
         h.clock.advance(Duration::from_millis(1));
-        h.association.on_sampling_tick();
+        h.association.on_timer(TimerKey::SamplingTick);
       },
       | "advanceRate128" => {
         self.advertised_actor_ref = false;
         self.advertised_manifest = false;
         let h = self.harness_mut();
         h.clock.advance(Duration::from_micros(100));
-        h.association.on_sampling_tick();
+        h.association.on_timer(TimerKey::SamplingTick);
       },
       | "advanceRate256" => {
         self.advertised_actor_ref = false;
         self.advertised_manifest = false;
         let h = self.harness_mut();
         h.clock.advance(Duration::from_micros(10));
-        h.association.on_sampling_tick();
+        h.association.on_timer(TimerKey::SamplingTick);
       },
       | "fireActorRefs" => {
         self.advertised_manifest = false;

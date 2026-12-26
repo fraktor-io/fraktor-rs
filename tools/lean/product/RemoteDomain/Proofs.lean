@@ -2679,35 +2679,30 @@ theorem hit_sampler_on_tick_spec (s : HitSampler) (now_nanos : U64) :
   rw [hmask, hrate, u64_saturating_sub_val, u64_saturating_sub_val]
 
 /- Informal: `record_message` always succeeds over the full domain, advances `message_count` by
-wrapping `+1`, and records only when `enabled = true` (`Codecs.scala:421,491`). -/
-theorem hit_sampler_record_message_spec (s : HitSampler) (now_nanos : U64) (enabled : Bool) :
-    compression_table.hit_sampler.HitSampler.record_message s now_nanos enabled ⦃ r =>
+wrapping `+1`, leaves the sampling window and its mask to `on_tick`, and records only when
+`enabled = true` (`Codecs.scala:422,491,580-595`). -/
+theorem hit_sampler_record_message_spec (s : HitSampler) (enabled : Bool) :
+    compression_table.hit_sampler.HitSampler.record_message s enabled ⦃ r =>
       r.1.message_count = core.num.U64.wrapping_add s.message_count 1#u64 ∧
+      r.1.heavy_hitter_mask = s.heavy_hitter_mask ∧
+      r.1.tick_timestamp_nanos = s.tick_timestamp_nanos ∧
+      r.1.tick_message_count = s.tick_message_count ∧
       (r.2 = true → enabled = true) ⦄ := by
   unfold compression_table.hit_sampler.HitSampler.record_message
   simp only [lift, bind_ok]
   cases enabled
-  · split_ifs
-    · step with hit_sampler_on_tick_spec as ⟨ base, hmc, _, _, _ ⟩
-      simp only [hit_sampler_should_record_disabled, bind_ok, WP.spec_ok, hmc]
-      exact ⟨trivial, fun h => Bool.noConfusion h⟩
-    · simp only [bind_ok, hit_sampler_should_record_disabled, WP.spec_ok]
-      exact ⟨trivial, fun h => Bool.noConfusion h⟩
-  · split_ifs
-    · step with hit_sampler_on_tick_spec as ⟨ base, hmc, _, _, _ ⟩
-      unfold compression_table.hit_sampler.HitSampler.should_record
-      simp only [↓reduceIte, lift, bind_ok, WP.spec_ok, hmc]
-      exact ⟨trivial, fun _ => trivial⟩
-    · unfold compression_table.hit_sampler.HitSampler.should_record
-      simp only [↓reduceIte, lift, bind_ok, WP.spec_ok]
-      exact ⟨trivial, fun _ => trivial⟩
+  · simp only [hit_sampler_should_record_disabled, bind_ok, WP.spec_ok]
+    exact ⟨trivial, trivial, trivial, trivial, fun h => Bool.noConfusion h⟩
+  · unfold compression_table.hit_sampler.HitSampler.should_record
+    simp only [↓reduceIte, lift, bind_ok, WP.spec_ok]
+    exact ⟨trivial, trivial, trivial, trivial, fun _ => trivial⟩
 
 /- Informal: when compression is disabled, `record_message` never returns `true` for any sampler
-state or timestamp. -/
-theorem hit_sampler_record_message_disabled (s : HitSampler) (now_nanos : U64) :
-    compression_table.hit_sampler.HitSampler.record_message s now_nanos false ⦃ r =>
+state. -/
+theorem hit_sampler_record_message_disabled (s : HitSampler) :
+    compression_table.hit_sampler.HitSampler.record_message s false ⦃ r =>
       r.2 = false ⦄ := by
-  step with hit_sampler_record_message_spec s now_nanos false as ⟨ r, _, hrec ⟩
+  step with hit_sampler_record_message_spec s false as ⟨ r, _, _, _, _, hrec ⟩
   cases h : r.2 with
   | false => rfl
   | true => exact Bool.noConfusion (hrec h)

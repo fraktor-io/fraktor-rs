@@ -114,10 +114,10 @@ impl AssociationCompression {
     }
   }
 
-  /// Advances the adaptive hit sampler for one ordinary-stream frame at `now_nanos` and returns
-  /// whether hits for this frame should be recorded (`Codecs.scala:421,491,580-595`).
-  pub(crate) const fn should_sample_message(&mut self, now_nanos: u64) -> bool {
-    let (next, record) = self.sampler.record_message(now_nanos, self.settings.values().enabled());
+  /// Counts one ordinary-stream frame and returns whether its hits should be recorded
+  /// (`Codecs.scala:422,491`).
+  pub(crate) const fn should_sample_message(&mut self) -> bool {
+    let (next, record) = self.sampler.record_message(self.settings.values().enabled());
     self.sampler = next;
     record
   }
