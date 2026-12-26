@@ -301,3 +301,264 @@ module typed_delivery_chunked_contract {
     .then(restartProducer).expect(state.collected.length() == 2)
     .then(sendTwo).then(pass).then(pass).expect(state.delivered.parts == [1, 2] and invariant)
 }
+
+// `quint verify` proves the invariant by induction: `inductive` holds at the start
+// (`startIsInductiveTest`), one step from every state that keeps it keeps it again, and it contains
+// `invariant`. So the proof covers walks of every length.
+//
+// Every list but `wire` is bounded by `inductive` itself. Two chunks in `wire` stand for any number:
+// an action reads the first one alone, or asks whether there is one, and `inductive` speaks about each
+// chunk of `wire` alone. So the second one stands for each of the others.
+//
+// `confirm` runs four parts of `confirmDelivered` at once, which is too much for one step of the solver.
+// Here each part is a step: `askForMore`, then `takeHeld` until the consumer controller is at rest.
+// `confirmDelivered` takes three held chunks, `inductive` allows no more, and each `takeHeld` takes one, so
+// every state that `confirm` reaches is one that these steps reach (`confirmInPartsTest`).
+module typed_delivery_chunked_induction {
+  import typed_delivery_chunked_contract as flow
+
+  // fraktor-added: the longest `unconfirmed`. Three confirmed chunks, or two collected ones, that the
+  // producer controller does not know of yet, and the rest of the window.
+  pure val MOST_UNCONFIRMED: int = 6
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:754-765
+  // Three chunks at most, so two of them are never the last one of their message.
+  pure def areMessages(chunks: List[flow::Chunk], before: int): bool =
+    chunks.indices().forall(i => and {
+      chunks[i].seq == before + 1 + i,
+      chunks[i].mark == (chunks[i].seq == 1),
+      chunks[i].begins == (if (i == 0) true else chunks[i - 1].ends),
+      i >= 2 implies (chunks[i].ends or chunks[i - 1].ends or chunks[i - 2].ends),
+    })
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:240-262
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:405-447
+  // What the producer controller keeps starts with a first chunk and ends with a last one.
+  pure def producerKeeps(s: flow::State): bool = {
+    val base = s.sent - s.unconfirmed.length()
+    val kept = s.unconfirmed.concat(s.remaining)
+    and {
+      0 <= base,
+      s.unconfirmed.length() <= MOST_UNCONFIRMED,
+      s.remaining.length() <= 2,
+      areMessages(kept, base),
+      kept.length() > 0 implies kept[kept.length() - 1].ends,
+      s.remaining.length() > 0 implies (s.unconfirmed.length() > 0 and s.sent == s.through),
+      s.sent <= s.through,
+      s.open implies (s.sent < s.through and s.remaining.length() == 0),
+    }
+  }
+
+  // fraktor-added: chunk `seq` is the last one of its message. The producer controller keeps it, or
+  // everything up to it is confirmed.
+  pure def endsMessage(s: flow::State, seq: int): bool = {
+    val base = s.sent - s.unconfirmed.length()
+    or {
+      seq == base,
+      s.unconfirmed.indices().exists(i => base + 1 + i == seq and s.unconfirmed[i].ends),
+    }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:498-549
+  // Also right after the producer controller started again, when nothing of this belongs to it.
+  pure def consumerKeeps(s: flow::State): bool = and {
+    0 <= s.confirmed,
+    s.collected.length() <= 2,
+    s.collected.indices().forall(i => s.collected[i] == {
+      seq: s.confirmed + 1 + i, mark: s.confirmed + 1 + i == 1, begins: i == 0, ends: false,
+    }),
+    if (s.delivered.seq == 0) and {
+      s.delivered == flow::NOTHING_DELIVERED,
+      s.received == s.confirmed + s.collected.length(),
+      // Only between two parts of a confirmation.
+      s.stash.length() > 0 implies (s.associated and not(s.resending)),
+    } else and {
+      s.associated,
+      not(s.resending),
+      s.delivered.seq == s.received,
+      s.collected.length() == 0,
+      1 <= s.delivered.parts.length(),
+      s.delivered.parts.length() <= 3,
+      s.received == s.confirmed + s.delivered.parts.length(),
+      s.delivered.parts.indices().forall(i => s.delivered.parts[i] == s.confirmed + 1 + i),
+      s.delivered.whole,
+      s.delivered.mark == (s.confirmed == 0),
+    },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:299-345
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:373-413
+  // The two controllers agree on the window, and on where the messages end.
+  pure def controllersAgree(s: flow::State): bool = {
+    val base = s.sent - s.unconfirmed.length()
+    if (s.associated) and {
+      1 <= s.received,
+      s.received <= s.sent,
+      base <= s.confirmed,
+      s.window == s.through,
+      s.window == s.received + 3 or
+        s.window == s.received + (if (s.delivered.seq > 0) 2 else 4),
+      // Only one confirmation, which did not ask for more, is unknown to the producer controller.
+      base < s.confirmed implies s.window == s.confirmed + 3,
+      s.confirmed <= base + 3,
+      endsMessage(s, s.confirmed),
+      s.delivered.seq > 0 implies endsMessage(s, s.received),
+      s.unconfirmed.indices().forall(i => and {
+        s.confirmed < base + 1 + i,
+        base + 1 + i < s.received + (if (s.delivered.seq > 0) 0 else 1),
+      } implies not(s.unconfirmed[i].ends)),
+    } else and {
+      base == 0,
+      s.sent <= 1,
+      s.through == 1,
+    }
+  }
+
+  // fraktor-added: a chunk on its way is one that the producer controller keeps, or an old one.
+  pure def isKnown(s: flow::State, chunk: flow::Chunk): bool = and {
+    1 <= chunk.seq,
+    chunk.mark == (chunk.seq == 1),
+    or {
+      s.associated and chunk.seq <= s.received,
+      s.unconfirmed.indices().exists(i => s.unconfirmed[i] == chunk),
+    },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:607-629
+  pure def isInductive(s: flow::State): bool = and {
+    producerKeeps(s),
+    consumerKeeps(s),
+    controllersAgree(s),
+    s.wire.indices().forall(i => isKnown(s, s.wire[i])),
+    s.stash.length() <= 3,
+    s.stash.indices().forall(i => s.stash[i].seq > s.received + i and isKnown(s, s.stash[i])),
+  }
+
+  // fraktor-added: any state that keeps `isInductive`. No action reads `asked`, so it is left empty.
+  action init: bool = {
+    nondet base = Int.oneOf()
+    nondet through = Int.oneOf()
+    nondet open = Bool.oneOf()
+    nondet associated = Bool.oneOf()
+    nondet resending = Bool.oneOf()
+    nondet waits = Bool.oneOf()
+    nondet confirmed = Int.oneOf()
+    // How many chunks are kept, not sent yet, collected or delivered, on their way, and held.
+    nondet keptCount = 0.to(MOST_UNCONFIRMED + 2).oneOf()
+    nondet unsent = 0.to(2).oneOf()
+    nondet taken = 0.to(3).oneOf()
+    nondet flying = 0.to(2).oneOf()
+    nondet stashed = 0.to(3).oneOf()
+    nondet window = Int.oneOf()
+    // Which of the kept chunks are the last ones of their messages.
+    nondet lasts = 0.to(MOST_UNCONFIRMED + 1).powerset().oneOf()
+    // Chunks on their way: sequence, and what an old one was.
+    nondet flyingOne = Int.oneOf()
+    nondet flyingTwo = Int.oneOf()
+    nondet begins = 0.to(1).powerset().oneOf()
+    nondet ends = 0.to(1).powerset().oneOf()
+    // Held chunks, by their place among the kept ones.
+    nondet heldOne = 0.to(MOST_UNCONFIRMED - 1).oneOf()
+    nondet heldTwo = 0.to(MOST_UNCONFIRMED - 1).oneOf()
+    nondet heldThree = 0.to(MOST_UNCONFIRMED - 1).oneOf()
+    pure def keptChunk(i: int): flow::Chunk = {
+      seq: base + 1 + i, mark: base + 1 + i == 1,
+      begins: i == 0 or lasts.contains(i - 1), ends: lasts.contains(i),
+    }
+    pure def collectedChunk(i: int): flow::Chunk =
+      { seq: confirmed + 1 + i, mark: confirmed + 1 + i == 1, begins: i == 0, ends: false }
+    pure def flyingChunk(i: int, seq: int): flow::Chunk =
+      { seq: seq, mark: seq == 1, begins: begins.contains(i), ends: ends.contains(i) }
+    val sentCount = keptCount - unsent
+    val kept = [
+      keptChunk(0), keptChunk(1), keptChunk(2), keptChunk(3),
+      keptChunk(4), keptChunk(5),
+    ]
+    val unsentChunks = [keptChunk(sentCount), keptChunk(sentCount + 1)]
+    val s = {
+      sent: base + sentCount, through: through, open: open,
+      unconfirmed: kept.slice(0, sentCount), remaining: unsentChunks.slice(0, unsent),
+      wire: [flyingChunk(0, flyingOne), flyingChunk(1, flyingTwo)].slice(0, flying),
+      associated: associated, received: confirmed + taken, confirmed: confirmed,
+      window: window, resending: resending,
+      collected: if (waits) [] else [collectedChunk(0), collectedChunk(1)].slice(0, taken),
+      stash: [keptChunk(heldOne), keptChunk(heldTwo), keptChunk(heldThree)].slice(0, stashed),
+      delivered: if (waits) {
+        seq: confirmed + taken,
+        parts: [confirmed + 1, confirmed + 2, confirmed + 3].slice(0, taken),
+        whole: true, mark: confirmed == 0,
+      } else flow::NOTHING_DELIVERED,
+      asked: [],
+    }
+    all {
+      0 <= sentCount,
+      sentCount <= MOST_UNCONFIRMED,
+      waits or taken <= 2,
+      waits implies taken > 0,
+      isInductive(s),
+      flow::state' = s,
+    }
+  }
+
+  // fraktor-added: no confirmation is halfway, as after every step of the contract.
+  pure def isAtRest(s: flow::State): bool = s.delivered.seq > 0 or s.stash.length() == 0
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:553-598
+  // `confirmDelivered` before it takes the held chunks.
+  pure def withRequest(s: flow::State): flow::State = {
+    val seq = s.delivered.seq
+    val extends = s.window - seq == flow::WINDOW / 2
+    val through =
+      if (s.delivered.mark) seq - 1 + flow::WINDOW
+      else if (extends) s.window + flow::WINDOW / 2
+      else s.window
+    val done = { ...s, confirmed: seq, window: through, delivered: flow::NOTHING_DELIVERED }
+    val asked = { confirmed: seq, through: through, viaTimeout: false }
+    if (s.delivered.mark or extends) flow::request(done, asked) else done
+  }
+
+  // fraktor-added: the first part of `confirm`.
+  action askForMore: bool = all {
+    flow::state.delivered.seq > 0,
+    val s = { ...flow::state, asked: [] }
+    flow::state' = withRequest(s),
+  }
+
+  // fraktor-added: one of the other parts of `confirm`.
+  action takeHeld: bool = all {
+    not(isAtRest(flow::state)),
+    flow::state' = flow::unstash(flow::state),
+  }
+
+  // fraktor-added: next-state relation of the contract, with `confirm` in its parts.
+  action step: bool = any {
+    all {
+      isAtRest(flow::state),
+      any {
+        flow::sendOne, flow::sendTwo, flow::sendThree, flow::pass, flow::lose, flow::retry,
+        flow::restartProducer, askForMore,
+      },
+    },
+    takeHeld,
+  }
+
+  // fraktor-added: what one step keeps. It contains the invariant of the contract.
+  val inductive: bool = isInductive(flow::state) and flow::invariant
+
+  // fraktor-added: the parts of `confirm` together are `confirm`, and they end at rest.
+  val confirmsInParts: bool = flow::state.delivered.seq > 0 implies {
+    val s = { ...flow::state, asked: [] }
+    val asking = withRequest(s)
+    val once = flow::unstash(asking)
+    val twice = flow::unstash(once)
+    val confirmed = flow::unstash(twice)
+    confirmed == flow::confirmDelivered(s) and isAtRest(confirmed)
+  }
+
+  // fraktor-added: the walks of the contract start in a state that the induction covers.
+  run startIsInductiveTest = flow::init.expect(inductive and isAtRest(flow::state))
+
+  // fraktor-added: walks of the contract itself.
+  run confirmInPartsTest = flow::init
+    .then(16.reps(_ => all { assert(inductive and confirmsInParts), flow::step }))
+}

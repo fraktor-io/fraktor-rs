@@ -32493,7 +32493,7 @@
       "max_samples": 12,
       "max_steps": 24,
       "mbt": true,
-      "qnt_closure_hash": "e5688afbdc223fd5d6ba7549e73ec2acb2176548bce46b131d74eb2db5f87d8d",
+      "qnt_closure_hash": "46b74103885ff3f6bd27724534def7fb1c7fdb78491c44f64987353010a678d2",
       "itf_json_hash": "97e779f780d361fb611ccd8dfe55a1046f9be5aa062724c50c4c6969c6a7ac83"
     },
     "typed_delivery_chunked_contract/mutant/chunks_past_the_limit": {
@@ -32506,7 +32506,7 @@
       "max_samples": 12,
       "max_steps": 24,
       "mbt": true,
-      "qnt_closure_hash": "e5688afbdc223fd5d6ba7549e73ec2acb2176548bce46b131d74eb2db5f87d8d",
+      "qnt_closure_hash": "46b74103885ff3f6bd27724534def7fb1c7fdb78491c44f64987353010a678d2",
       "itf_json_hash": "4dc9fd40f7bd646d2d722d52d6a066ed3ae61cce82cfdf7b8d7a3a6d75617b1c"
     },
     "typed_delivery_chunked_contract/mutant/earlier_chunks_kept": {
@@ -32519,7 +32519,7 @@
       "max_samples": 12,
       "max_steps": 24,
       "mbt": true,
-      "qnt_closure_hash": "e5688afbdc223fd5d6ba7549e73ec2acb2176548bce46b131d74eb2db5f87d8d",
+      "qnt_closure_hash": "46b74103885ff3f6bd27724534def7fb1c7fdb78491c44f64987353010a678d2",
       "itf_json_hash": "d145dce16eed983927d577803443bbc0775ece500ac1fcccc498d86f0ee8a47b"
     },
     "typed_delivery_chunked_contract/mutant/mark_of_the_last_chunk": {
@@ -32532,7 +32532,7 @@
       "max_samples": 12,
       "max_steps": 24,
       "mbt": true,
-      "qnt_closure_hash": "e5688afbdc223fd5d6ba7549e73ec2acb2176548bce46b131d74eb2db5f87d8d",
+      "qnt_closure_hash": "46b74103885ff3f6bd27724534def7fb1c7fdb78491c44f64987353010a678d2",
       "itf_json_hash": "48c4802185380b04952192ef064c2949f51fd61ae3dbf69cf48382c994c48336"
     },
     "typed_delivery_chunked_contract/mutant/no_request_while_collecting": {
@@ -32545,7 +32545,7 @@
       "max_samples": 12,
       "max_steps": 24,
       "mbt": true,
-      "qnt_closure_hash": "e5688afbdc223fd5d6ba7549e73ec2acb2176548bce46b131d74eb2db5f87d8d",
+      "qnt_closure_hash": "46b74103885ff3f6bd27724534def7fb1c7fdb78491c44f64987353010a678d2",
       "itf_json_hash": "3daa873698ea09f18f4ba30c42f46d87fc6ac6e4920d7805055e8140ca1ed3b2"
     },
     "typed_delivery_chunked_contract/restartStep": {
@@ -32558,7 +32558,7 @@
       "max_samples": 12,
       "max_steps": 24,
       "mbt": true,
-      "qnt_closure_hash": "e5688afbdc223fd5d6ba7549e73ec2acb2176548bce46b131d74eb2db5f87d8d",
+      "qnt_closure_hash": "46b74103885ff3f6bd27724534def7fb1c7fdb78491c44f64987353010a678d2",
       "itf_json_hash": "f72153b490396a5814b4d7b08a9ccb81e530320fca69c32663ccb23984e22f0f"
     },
     "typed_delivery_graceful_stop_contract/init": {
