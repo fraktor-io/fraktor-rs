@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/event_stream_unsubscriber_contract.qnt",
+  "source": "crates/actor/bundle/tests/event_stream_unsubscriber_contract_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "event_stream_unsubscriber_contract_mbt_test",
+  "test": "event_stream_unsubscriber_contract_on_threads_rejects_broken_runs",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}
