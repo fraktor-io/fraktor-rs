@@ -1760,13 +1760,15 @@ theorem sketch_dimensions_bucket_in_bounds (d : SketchDimensions) (hash1 hash2 r
   exact bucket_within_width hash1 hash2 row d.width hw
 
 /- Informal: `HeavyHitterCapacity::new` enforces `adjusted_max >= 1`, `table_capacity = 2 * adjusted_max`,
-and maps `max = 0` (disabled) to `adjusted_max = 1`. -/
+and maps `max = 0` (disabled) to `adjusted_max = 1`. Every id below `max` fits the 16 bits of a table
+id (`TagValueMask`, `EnvelopeBufferPool.scala:97`). -/
 theorem heavy_hitter_capacity_new_valid (max : U32) :
     compression_table.heavy_hitter_capacity.HeavyHitterCapacity.new max ⦃ r =>
       ∀ c, r = some c →
         0 < c.adjusted_max.val ∧ c.table_capacity.val = 2 * c.adjusted_max.val ∧
         0 < c.table_capacity.val ∧ (max = 0#u32 → c.adjusted_max = 1#u32) ∧
-        (max ≠ 0#u32 → c.adjusted_max = max) ⦄ := by
+        (max ≠ 0#u32 → c.adjusted_max = max) ∧
+        c.max = max ∧ ∀ id < c.max.val, id ≤ 0xFFFF ⦄ := by
   unfold compression_table.heavy_hitter_capacity.HeavyHitterCapacity.new
   unfold compression_table.heavy_hitter_capacity.HeavyHitterCapacity.MAX_SUPPORTED
   step as ⟨lim, hlim⟩
@@ -1780,14 +1782,15 @@ theorem heavy_hitter_capacity_new_valid (max : U32) :
       · simp [WP.spec_ok]
       · step with UScalar.mul_spec as ⟨cap, hcap⟩; simp only [Option.some.injEq]
         intro c hc; subst hc
-        exact ⟨by scalar_tac, by scalar_tac, by scalar_tac, rfl, fun h => absurd rfl h⟩
+        exact ⟨by scalar_tac, by scalar_tac, by scalar_tac, rfl, fun h => absurd rfl h, rfl, fun id hid => by scalar_tac⟩
     · simp only [hzero, ↓reduceIte, bind_ok]
       step with UScalar.sub_spec as ⟨am1, _⟩; simp only [lift, bind_ok]
       split
       · simp [WP.spec_ok]
       · step with UScalar.mul_spec as ⟨cap, hcap⟩; simp only [Option.some.injEq]
         intro c hc; subst hc
-        exact ⟨by scalar_tac, by scalar_tac, by scalar_tac, False.elim, fun _ => rfl⟩
+        exact ⟨by scalar_tac, by scalar_tac, by scalar_tac, False.elim, fun _ => rfl, rfl,
+          fun id hid => by scalar_tac⟩
 
 /- Informal: a new entry qualifies iff its weight strictly exceeds `lowest_hitter_weight`;
 in particular, zero-weight entries are discarded when `lowest_hitter_weight = 0`. -/

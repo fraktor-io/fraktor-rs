@@ -93,6 +93,8 @@ fn sketch_dimensions_and_heavy_hitter_capacity_validate_bounds() {
   let disabled = HeavyHitterCapacity::new(0).expect("disabled");
   assert!(disabled.is_disabled() && (disabled.max(), disabled.adjusted_max(), disabled.table_capacity()) == (0, 1, 2));
   assert_eq!((HeavyHitterCapacity::new(3), HeavyHitterCapacity::new(1 << 31)), (None, None));
+  let largest = HeavyHitterCapacity::new(1 << 16).expect("every id fits 16 bits");
+  assert_eq!((largest.max() - 1, HeavyHitterCapacity::new(1 << 17)), (u32::from(u16::MAX), None));
   let cap = HeavyHitterCapacity::new(4).expect("power-of-two");
   assert!(!cap.is_disabled() && (cap.max(), cap.adjusted_max(), cap.table_capacity()) == (4, 4, 8));
   assert!(cap.hash_slot(i32::MIN) < cap.table_capacity() && cap.next_slot(7) == 0);

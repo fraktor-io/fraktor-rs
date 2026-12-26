@@ -505,15 +505,15 @@ def compression_table.count_min_bucket.CountMinBucket.index
   i1 % width
 
 /-- [fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::{fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::HeavyHitterCapacity}::MAX_SUPPORTED]
-    Source: 'crates/remote/kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 33:2-33:41
+    Source: 'crates/remote/kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 34:2-34:41
     Visibility: public -/
 @[global_simps, irreducible]
 def compression_table.heavy_hitter_capacity.HeavyHitterCapacity.MAX_SUPPORTED
   : Result Std.U32 :=
-  1#u32 <<< 30#i32
+  1#u32 <<< 16#i32
 
 /-- [fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::{fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::HeavyHitterCapacity}::new]:
-    Source: 'crates/remote/kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 37:2-46:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 38:2-47:3
     Visibility: public -/
 def compression_table.heavy_hitter_capacity.HeavyHitterCapacity.new
   (max : Std.U32) :
@@ -536,14 +536,14 @@ def compression_table.heavy_hitter_capacity.HeavyHitterCapacity.new
       ok (some { max, adjusted_max, table_capacity := i3 })
 
 /-- [fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::{fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::HeavyHitterCapacity}::qualifies_new]:
-    Source: 'crates/remote/kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 74:2-76:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 75:2-77:3
     Visibility: public -/
 def compression_table.heavy_hitter_capacity.HeavyHitterCapacity.qualifies_new
   (count : Std.I64) (lowest_hitter_weight : Std.I64) : Result Bool := do
   ok (count > lowest_hitter_weight)
 
 /-- [fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::{fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::HeavyHitterCapacity}::hash_slot]:
-    Source: 'crates/remote/kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 80:2-82:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 81:2-83:3
     Visibility: public -/
 def compression_table.heavy_hitter_capacity.HeavyHitterCapacity.hash_slot
   (self : compression_table.heavy_hitter_capacity.HeavyHitterCapacity)
@@ -554,7 +554,7 @@ def compression_table.heavy_hitter_capacity.HeavyHitterCapacity.hash_slot
   i % self.table_capacity
 
 /-- [fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::{fraktor_remote_kernel_domain::compression_table::heavy_hitter_capacity::HeavyHitterCapacity}::next_slot]:
-    Source: 'crates/remote/kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 86:2-88:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/heavy_hitter_capacity.rs', lines 87:2-89:3
     Visibility: public -/
 def compression_table.heavy_hitter_capacity.HeavyHitterCapacity.next_slot
   (self : compression_table.heavy_hitter_capacity.HeavyHitterCapacity)
@@ -617,7 +617,7 @@ def compression_table.hit_sampler.HitSampler.MASK_128 : Std.U64 := 127#u64
 def compression_table.hit_sampler.HitSampler.MASK_256 : Std.U64 := 255#u64
 
 /-- [fraktor_remote_kernel_domain::compression_table::hit_sampler::{fraktor_remote_kernel_domain::compression_table::hit_sampler::HitSampler}::new]:
-    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 54:2-56:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 54:2-61:3
     Visibility: public -/
 def compression_table.hit_sampler.HitSampler.new
   (now_nanos : Std.U64) : Result compression_table.hit_sampler.HitSampler := do
@@ -630,35 +630,35 @@ def compression_table.hit_sampler.HitSampler.new
     }
 
 /-- [fraktor_remote_kernel_domain::compression_table::hit_sampler::{fraktor_remote_kernel_domain::compression_table::hit_sampler::HitSampler}::message_count]:
-    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 60:2-62:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 65:2-67:3
     Visibility: public -/
 def compression_table.hit_sampler.HitSampler.impl.message_count
   (self : compression_table.hit_sampler.HitSampler) : Result Std.U64 := do
   ok self.message_count
 
 /-- [fraktor_remote_kernel_domain::compression_table::hit_sampler::{fraktor_remote_kernel_domain::compression_table::hit_sampler::HitSampler}::heavy_hitter_mask]:
-    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 66:2-68:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 71:2-73:3
     Visibility: public -/
 def compression_table.hit_sampler.HitSampler.impl.heavy_hitter_mask
   (self : compression_table.hit_sampler.HitSampler) : Result Std.U64 := do
   ok self.heavy_hitter_mask
 
 /-- [fraktor_remote_kernel_domain::compression_table::hit_sampler::{fraktor_remote_kernel_domain::compression_table::hit_sampler::HitSampler}::tick_timestamp_nanos]:
-    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 72:2-74:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 77:2-79:3
     Visibility: public -/
 def compression_table.hit_sampler.HitSampler.impl.tick_timestamp_nanos
   (self : compression_table.hit_sampler.HitSampler) : Result Std.U64 := do
   ok self.tick_timestamp_nanos
 
 /-- [fraktor_remote_kernel_domain::compression_table::hit_sampler::{fraktor_remote_kernel_domain::compression_table::hit_sampler::HitSampler}::tick_message_count]:
-    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 78:2-80:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 83:2-85:3
     Visibility: public -/
 def compression_table.hit_sampler.HitSampler.impl.tick_message_count
   (self : compression_table.hit_sampler.HitSampler) : Result Std.U64 := do
   ok self.tick_message_count
 
 /-- [fraktor_remote_kernel_domain::compression_table::hit_sampler::{fraktor_remote_kernel_domain::compression_table::hit_sampler::HitSampler}::mask_for_rate]:
-    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 84:2-94:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 89:2-99:3
     Visibility: public -/
 def compression_table.hit_sampler.HitSampler.mask_for_rate
   (rate_per_sec : Std.U64) : Result Std.U64 := do
@@ -675,7 +675,7 @@ def compression_table.hit_sampler.HitSampler.mask_for_rate
       else ok compression_table.hit_sampler.HitSampler.MASK_256
 
 /-- [fraktor_remote_kernel_domain::compression_table::hit_sampler::{fraktor_remote_kernel_domain::compression_table::hit_sampler::HitSampler}::rate_per_second]:
-    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 100:2-108:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 105:2-113:3
     Visibility: public -/
 def compression_table.hit_sampler.HitSampler.rate_per_second
   (delta_messages : Std.U64) (elapsed_nanos : Std.U64) : Result Std.U64 := do
@@ -695,7 +695,7 @@ def compression_table.hit_sampler.HitSampler.rate_per_second
   else ok (UScalar.cast .U64 scaled)
 
 /-- [fraktor_remote_kernel_domain::compression_table::hit_sampler::{fraktor_remote_kernel_domain::compression_table::hit_sampler::HitSampler}::should_record]:
-    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 113:2-115:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 118:2-120:3
     Visibility: public -/
 def compression_table.hit_sampler.HitSampler.should_record
   (enabled : Bool) (message_count : Std.U64) (mask : Std.U64) :
@@ -707,7 +707,7 @@ def compression_table.hit_sampler.HitSampler.should_record
   else ok false
 
 /-- [fraktor_remote_kernel_domain::compression_table::hit_sampler::{fraktor_remote_kernel_domain::compression_table::hit_sampler::HitSampler}::on_tick]:
-    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 119:2-130:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 124:2-135:3
     Visibility: public -/
 def compression_table.hit_sampler.HitSampler.on_tick
   (self : compression_table.hit_sampler.HitSampler) (now_nanos : Std.U64) :
@@ -732,7 +732,7 @@ def compression_table.hit_sampler.HitSampler.on_tick
     }
 
 /-- [fraktor_remote_kernel_domain::compression_table::hit_sampler::{fraktor_remote_kernel_domain::compression_table::hit_sampler::HitSampler}::record_message]:
-    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 136:2-151:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 141:2-156:3
     Visibility: public -/
 def compression_table.hit_sampler.HitSampler.record_message
   (self : compression_table.hit_sampler.HitSampler) (now_nanos : Std.U64)

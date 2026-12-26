@@ -35,6 +35,7 @@ use fraktor_remote_kernel::kernel::{
   control::{ControlCodec, UniqueAddress},
   envelope::{EnvelopeDecoder, EnvelopeError, EnvelopeHeader, HeaderRef, OutboundEnvelope},
   handshake::{ArteryAssociation, AssociationState, ControlSender, HandshakeTransportSettings},
+  serialization::CompressionLimits,
 };
 use fraktor_remote_kernel_domain::{
   compression_table::TableVersion,
@@ -505,7 +506,9 @@ fn compression_message(frame: &[u8]) -> CompressionMessage {
   let mut decoder = EnvelopeDecoder::new();
   decoder.acquire(frame[FrameLength::WIDTH..].to_vec()).expect("an idle decoder");
   let envelope = decoder.decode().expect("a control envelope");
-  ControlCodec::decode_compression(envelope).expect("a complete message").expect("a compression message")
+  ControlCodec::decode_compression(envelope, CompressionLimits::default())
+    .expect("a complete message")
+    .expect("a compression message")
 }
 
 /// What a control message of `origin` leads to at `system`.

@@ -20,8 +20,9 @@ use alloc::{string::String, vec::Vec};
 use core::mem::take;
 
 use fraktor_actor_kernel::kernel::collections::frequency_sketch::{FastFrequencySketch, FastFrequencySketchSettings};
+use fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity;
 
-use super::{CountMinSketch, HeavyHitters, HeavyHittersError};
+use super::{CountMinSketch, HeavyHitters};
 use crate::kernel::artery::artery_settings::HeavyHitterSketch;
 
 /// Frequency sketch backing [`HitCounter`] (`InboundCompressions.scala:397-404`).
@@ -43,14 +44,14 @@ impl HitCounter {
   /// Default width of `CountMinSketchFrequencySketch` (`InboundCompressions.scala:399`).
   const COUNT_MIN_WIDTH: u32 = 1024;
 
-  /// A counter for a table of up to `max` entries using `sketch_kind`. It starts as used, so the
-  /// first advertisement follows the first frame even when that frame carries nothing to count.
-  pub(crate) fn new(max: u32, sketch_kind: HeavyHitterSketch) -> Result<Self, HeavyHittersError> {
-    let hitters = HeavyHitters::new(max)?;
+  /// A counter for a table of size `capacity` using `sketch_kind`. It starts as used, so the first
+  /// advertisement follows the first frame even when that frame carries nothing to count.
+  pub(crate) fn new(capacity: HeavyHitterCapacity, sketch_kind: HeavyHitterSketch) -> Self {
+    let hitters = HeavyHitters::with_capacity(capacity);
     let sketch = match sketch_kind {
       | HeavyHitterSketch::Fast => {
-        let capacity = i32::try_from(max).unwrap_or(i32::MAX);
-        Sketch::Fast(FastFrequencySketch::new(capacity, FastFrequencySketchSettings::default()))
+        let entries = i32::try_from(capacity.max()).unwrap_or(i32::MAX);
+        Sketch::Fast(FastFrequencySketch::new(entries, FastFrequencySketchSettings::default()))
       },
       | HeavyHitterSketch::CountMin => {
         let cms = CountMinSketch::new(Self::COUNT_MIN_DEPTH, Self::COUNT_MIN_WIDTH, 0)
@@ -58,7 +59,7 @@ impl HitCounter {
         Sketch::CountMin(cms)
       },
     };
-    Ok(Self { sketch, hitters, used: true })
+    Self { sketch, hitters, used: true }
   }
 
   /// A frame carried `value`; the empty string is not counted.

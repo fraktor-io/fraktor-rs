@@ -28,9 +28,10 @@ use fraktor_remote_port::{RemoteClockPort, RemoteTimerPort, TimerKey};
 
 use super::{AssociationState, HandshakeMessage, HandshakeOutlet, HandshakeReply, HandshakeSettings, OutboundItem};
 use crate::kernel::{
-  artery::artery_settings::CompressionValues,
-  compression::{AssociationCompression, CompressionMessage, TableKind},
+  artery::artery_settings::{CompressionValues, InvalidArterySetting},
+  compression::{AssociationCompression, CompressionMessage, CompressionSettings, TableKind},
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
+  serialization::CompressionLimits,
   timer::{RemoteTimerSignal, SchedulerRemoteTimer},
 };
 
@@ -46,7 +47,7 @@ pub struct ArteryAssociation<M, O, T, C> {
   local: UniqueAddress,
   remote: Address,
   settings: HandshakeSettings,
-  compression_settings: CompressionValues,
+  compression_settings: CompressionSettings,
   state: AssociationState,
   compression: Option<AssociationCompression>,
   pending_advertisements: VecDeque<CompressionMessage>,
@@ -83,11 +84,17 @@ where
     clock: C,
   ) -> Self {
     Self::with_compression_settings(local, remote, settings, CompressionValues::default(), state, outlet, timers, clock)
+      .expect("the default table sizes are supported")
   }
 
   /// Starts the lane of an association with explicit compression `compression_settings`
   /// (`ArterySettings.scala:304-341`, `Codecs.scala:407-418`).
-  #[must_use]
+  ///
+  /// # Errors
+  ///
+  /// [`InvalidArterySetting`] when a table size is neither `0` nor a power of two, or has entries
+  /// that a 16-bit table id cannot name (`TopHeavyHitters.scala:37-40`,
+  /// `EnvelopeBufferPool.scala:97`).
   #[expect(clippy::too_many_arguments, reason = "mirrors ArteryAssociation::new with explicit compression settings")]
   pub fn with_compression_settings(
     local: UniqueAddress,
@@ -98,7 +105,8 @@ where
     outlet: O,
     timers: T,
     clock: C,
-  ) -> Self {
+  ) -> Result<Self, InvalidArterySetting> {
+    let compression_settings = CompressionSettings::new(compression_settings)?;
     let now_nanos = clock.now_nanos();
     let compression = state.peer_uid().map(|uid| AssociationCompression::new(uid, compression_settings, now_nanos));
     let mut association = Self {
@@ -123,7 +131,7 @@ where
       clock,
     };
     association.start_lane();
-    association
+    Ok(association)
   }
 
   /// Downstream pulls. The first pull always sends a `HandshakeReq`: a known peer completes the
@@ -361,7 +369,12 @@ where
   /// The compression settings configured for this association.
   #[must_use]
   pub const fn compression_settings(&self) -> &CompressionValues {
-    &self.compression_settings
+    self.compression_settings.values()
+  }
+
+  /// The largest compression tables this association accepts from its peer.
+  pub(crate) const fn compression_limits(&self) -> CompressionLimits {
+    self.compression_settings.limits()
   }
 
   /// Takes the next compression advertisement produced by a scheduled
@@ -517,25 +530,18 @@ where
 
   fn start_lane(&mut self) {
     self.state.touch(self.clock.now_nanos());
+    let compression = *self.compression_settings.values();
     self.timers.schedule_once(TimerKey::HandshakeTimeout, self.settings.timeout);
     if let Some(interval) = self.settings.liveness_probe_interval {
       self.timers.schedule_with_fixed_delay(TimerKey::LivenessProbe, interval);
     }
-    if self.compression_settings.actor_refs.enabled()
-      && !self.compression_settings.actor_refs.advertisement_interval.is_zero()
-    {
-      self.timers.schedule_with_fixed_delay(
-        TimerKey::AdvertiseActorRefs,
-        self.compression_settings.actor_refs.advertisement_interval,
-      );
+    if compression.actor_refs.enabled() && !compression.actor_refs.advertisement_interval.is_zero() {
+      self
+        .timers
+        .schedule_with_fixed_delay(TimerKey::AdvertiseActorRefs, compression.actor_refs.advertisement_interval);
     }
-    if self.compression_settings.manifests.enabled()
-      && !self.compression_settings.manifests.advertisement_interval.is_zero()
-    {
-      self.timers.schedule_with_fixed_delay(
-        TimerKey::AdvertiseManifests,
-        self.compression_settings.manifests.advertisement_interval,
-      );
+    if compression.manifests.enabled() && !compression.manifests.advertisement_interval.is_zero() {
+      self.timers.schedule_with_fixed_delay(TimerKey::AdvertiseManifests, compression.manifests.advertisement_interval);
     }
   }
 

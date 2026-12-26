@@ -45,23 +45,29 @@ impl<T: Eq + SketchHashable> HeavyHitters<T> {
   ///
   /// # Errors
   ///
-  /// Returns [`HeavyHittersError::InvalidMax`] when `max` is neither `0` nor a power of two.
+  /// Returns [`HeavyHittersError::InvalidMax`] when `max` is neither `0` nor a power of two, or
+  /// exceeds [`HeavyHitterCapacity::MAX_SUPPORTED`].
   pub fn new(max: u32) -> Result<Self, HeavyHittersError> {
     let Some(capacity) = HeavyHitterCapacity::new(max) else {
       return Err(HeavyHittersError::InvalidMax { max });
     };
+    Ok(Self::with_capacity(capacity))
+  }
+
+  /// A tracker of a checked size.
+  pub(crate) fn with_capacity(capacity: HeavyHitterCapacity) -> Self {
     let table_cap = capacity.table_capacity() as usize;
     let heap_cap = capacity.adjusted_max() as usize;
     let mut items = Vec::with_capacity(table_cap);
     items.resize_with(table_cap, || None);
-    Ok(Self {
+    Self {
       capacity,
       hashes: vec![0; table_cap],
       items,
       heap_index: vec![None; table_cap],
       weights: vec![0; table_cap],
       heap: vec![None; heap_cap],
-    })
+    }
   }
 
   /// Returns the configured maximum number of exposed heavy hitters (`0` when disabled).

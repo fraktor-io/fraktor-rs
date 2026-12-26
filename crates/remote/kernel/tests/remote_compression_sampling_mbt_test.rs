@@ -46,7 +46,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::{AdvertisementValues, CompressionValues, HeavyHitterSketch},
-  compression::{CompressionMessage, TableKind},
+  compression::{CompressionMessage, CompressionTable, TableKind},
   connection::{InboundConnection, InboundEvent, OwnControlLane},
   control::{ControlCodec, HandshakeReq, UniqueAddress},
   envelope::{EnvelopeHeader, HeaderRef},
@@ -154,7 +154,8 @@ impl Harness {
       DiscardOutlet,
       FakeTimer::new(clock.clone()),
       clock.clone(),
-    );
+    )
+    .expect("supported table sizes");
     let mut harness = Self {
       clock,
       association,
@@ -170,17 +171,22 @@ impl Harness {
   }
 
   fn receive(&mut self, stream: StreamId, bytes: &[u8]) {
+    assert_eq!(self.receive_dropped(stream, bytes), 0, "unexpected drop");
+  }
+
+  /// Reads `bytes` and returns how many messages were dropped.
+  fn receive_dropped(&mut self, stream: StreamId, bytes: &[u8]) -> usize {
+    let mut dropped = 0;
     let conn = match stream {
       | StreamId::Control => &mut self.control,
       | StreamId::Ordinary | StreamId::Large => &mut self.ordinary,
     };
     conn
       .receive(bytes, &mut self.association, OwnControlLane, |event| {
-        if let InboundEvent::Dropped(error) = event {
-          panic!("unexpected drop: {error:?}");
-        }
+        dropped += usize::from(matches!(event, InboundEvent::Dropped(_)));
       })
       .expect("valid framing");
+    dropped
   }
 
   fn send_user(&mut self, sender: &str, recipient: &str, manifest: &str) {
@@ -294,6 +300,77 @@ fn compression_max_limits_and_off_are_enforced_per_table_and_sketch() {
   assert_eq!(table.dictionary().len(), 4, "manifests.max = 4 caps advertised dictionary");
 }
 
+fn both_tables(max: usize) -> CompressionValues {
+  let table = AdvertisementValues { max: Some(max), advertisement_interval: Duration::from_secs(5) };
+  CompressionValues { frequency_sketch: HeavyHitterSketch::Fast, actor_refs: table, manifests: table }
+}
+
+/// Counts 300 entries of each kind, advertises them, and offers the same tables back as the peer's.
+#[test]
+fn a_table_above_the_default_size_is_advertised_and_installed() {
+  let mut harness = Harness::new(both_tables(512));
+  for idx in 0..300 {
+    let sender = format!("pekko://peer@localhost:2552/user/{idx}");
+    harness.send_user(&sender, "pekko://local@localhost:2551/user/b", &format!("manifest-{idx}"));
+  }
+  for (kind, least) in [(TableKind::ActorRef, 301), (TableKind::Manifest, 300)] {
+    let Some(CompressionMessage::Advertisement { table, .. }) = harness.association.advertise_used(kind) else {
+      panic!("expected an advertisement of {kind:?}");
+    };
+    assert_eq!(table.dictionary().len(), least, "{kind:?}");
+    let (last, id) = table.dictionary().last().expect("entries").clone();
+    let table = CompressionTable::new(LOCAL_UID, table.version(), table.dictionary().to_vec());
+    let offer = CompressionMessage::Advertisement { kind, from: peer_address(), table };
+    let frame = ControlCodec::encode_compression(&offer, PEER_UID).expect("an encodable table");
+    let installed = |harness: &Harness| {
+      let compression = harness.association.compression().expect("peer");
+      let tables = if kind == TableKind::ActorRef { compression.actor_refs() } else { compression.manifests() };
+      tables.outbound().table().compress(last.as_str())
+    };
+
+    harness.receive(StreamId::Control, &frame);
+    assert_eq!(installed(&harness), Some(id), "{kind:?}");
+
+    // The default limit of 256 entries refuses the same frame.
+    let mut default_size = Harness::new(CompressionValues::default());
+    assert_eq!(default_size.receive_dropped(StreamId::Control, &frame), 1, "{kind:?}");
+    assert_eq!(installed(&default_size), None, "{kind:?}");
+  }
+}
+
+#[test]
+fn an_association_refuses_table_sizes_that_cannot_work() {
+  let start = |values| {
+    let clock = FakeClock::default();
+    ArteryAssociation::<String, _, _, _>::with_compression_settings(
+      local_address(),
+      peer_address().address().clone(),
+      HandshakeTransportSettings::DEFAULT.lane(StreamId::Ordinary),
+      values,
+      AssociationState::new(),
+      DiscardOutlet,
+      FakeTimer::new(clock.clone()),
+      clock,
+    )
+    .err()
+    .map(|refusal| refusal.to_string())
+  };
+  let not_a_power = "Maximum numbers of heavy hitters should be in form of 2^k for any natural k";
+  for (max, refusal) in [
+    (0, None),
+    (1, None),
+    (1 << 16, None),
+    (3, Some(not_a_power)),
+    (300, Some(not_a_power)),
+    (1 << 17, Some("compression max [131072] must be at most [65536]")),
+  ] {
+    let values = both_tables(max);
+    let default = AdvertisementValues::default();
+    assert_eq!(start(CompressionValues { manifests: default, ..values }).as_deref(), refusal, "actor-refs {max}");
+    assert_eq!(start(CompressionValues { actor_refs: default, ..values }).as_deref(), refusal, "manifests {max}");
+  }
+}
+
 struct ZeroClock;
 
 impl RemoteClockPort for ZeroClock {
@@ -319,7 +396,8 @@ impl Actor for AdvertisingOwner {
       DiscardOutlet,
       SchedulerRemoteTimer::of(context),
       ZeroClock,
-    );
+    )
+    .expect("supported table sizes");
     let mut control = InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], EchoSerializer);
     let mut ordinary = InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], EchoSerializer);
     control
