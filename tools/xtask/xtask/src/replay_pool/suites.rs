@@ -55,7 +55,14 @@ pub(super) const SUITES: &[Suite] = &[
   Suite {
     shards: Shards::One(1),
     step:   "Testkit external MBT",
-    args:   &["-p", "fraktor-testkit", "--test", "test_actor_ref_non_actor_supervisor_mbt_test"],
+    args:   &[
+      "-p",
+      "fraktor-testkit",
+      "--test",
+      "executor_timer_deadline_mbt_test",
+      "--test",
+      "test_actor_ref_non_actor_supervisor_mbt_test",
+    ],
     filter: None,
   },
   Suite {

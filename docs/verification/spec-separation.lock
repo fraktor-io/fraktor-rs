@@ -131,7 +131,6 @@ crates/actor/kernel/specs/interface/event_sink_replacement_contract.qnt  # moved
 crates/actor/kernel/specs/interface/event_stream_subchannel_contract.qnt  # moved from crates/actor/bundle/specs/interface/event_stream_subchannel_contract.qnt
 crates/actor/kernel/specs/interface/event_stream_subscriptions_contract.qnt  # moved from crates/actor/bundle/specs/interface/event_stream_subscriptions_contract.qnt
 crates/actor/kernel/specs/interface/event_stream_unsubscribe_order_contract.qnt  # moved from crates/actor/bundle/specs/interface/event_stream_unsubscribe_order_contract.qnt
-crates/actor/kernel/specs/interface/executor_timer_deadline_contract.qnt  # moved from crates/actor/bundle/specs/interface/executor_timer_deadline_contract.qnt
 crates/actor/kernel/specs/interface/explicit_ask_contract.qnt  # moved from crates/actor/bundle/specs/interface/explicit_ask_contract.qnt
 crates/actor/kernel/specs/interface/failure_cause_contract.qnt  # moved from crates/actor/bundle/specs/interface/failure_cause_contract.qnt
 crates/actor/kernel/specs/interface/fatal_delivery_contexts_contract.qnt  # moved from crates/actor/bundle/specs/interface/fatal_delivery_contexts_contract.qnt

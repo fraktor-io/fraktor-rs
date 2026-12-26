@@ -32,6 +32,10 @@ name = "dead_letter_warning_test"
 path = "tests/dead_letter_warning_test.rs"
 
 [[test]]
+name = "executor_timer_deadline_mbt_test"
+path = "tests/executor_timer_deadline_mbt_test.rs"
+
+[[test]]
 name = "explicitly_triggered_scheduler_mbt_test"
 path = "tests/explicitly_triggered_scheduler_mbt_test.rs"
 
