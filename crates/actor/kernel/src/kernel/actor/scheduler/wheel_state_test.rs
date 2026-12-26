@@ -84,8 +84,7 @@ fn a_task_filed_behind_the_wheel_waits_for_no_bucket() {
   assert!(!wheel.has_tasks());
 }
 
-/// The rest of a step that unwound, which was due at the tick before the wheel, and
-/// overdue tasks that were filed while that step ran.
+/// The rest of a step that unwound, and overdue tasks that were filed while that step ran.
 #[test]
 fn overdue_tasks_and_the_rest_of_a_tick_wait_in_the_order_of_their_ticks() {
   let mut wheel = WheelState::new(8, 10, Some(0));
@@ -95,16 +94,21 @@ fn overdue_tasks_and_the_rest_of_a_tick_wait_in_the_order_of_their_ticks() {
   }
   // Filing into the empty wheel passed over tick 0.
   let taken = (1..5).flat_map(|_| wheel.advance_bucket()).collect();
-  let overdue = [4, 2, 1].map(holder);
+  let taken_at = wheel.ticks_stepped();
+  // The wheel moves on before the step unwinds, so tick 4 is not the last one any more.
+  for _ in 0..3 {
+    assert!(wheel.advance_bucket().is_empty());
+  }
+  let overdue = [4, 6, 2, 1].map(holder);
   for task in &overdue {
     assert!(wheel.file(task, 0));
   }
-  wheel.restore_pending_due(taken);
-  let [at_4, at_2, at_1] = &overdue;
-  let expected = [at_1, at_2, &rest[0], &rest[1], at_4];
-  assert_eq!(wheel.steps_behind(40), 3, "one step for each of the ticks 1, 2 and 4");
-  let steps = [(); 3].map(|()| wheel.take_pending_due());
-  assert_eq!(steps.each_ref().map(Vec::len), [1, 1, 3]);
+  wheel.restore_pending_due(taken, taken_at);
+  let [at_4, at_6, at_2, at_1] = &overdue;
+  let expected = [at_1, at_2, &rest[0], &rest[1], at_4, at_6];
+  assert_eq!(wheel.steps_behind(70), 4, "one step for each of the ticks 1, 2, 4 and 6");
+  let steps = [(); 4].map(|()| wheel.take_pending_due());
+  assert_eq!(steps.each_ref().map(Vec::len), [1, 1, 3, 1]);
   let pending = steps.concat();
   assert!(pending.iter().zip(expected).all(|(task, other)| Arc::ptr_eq(task, other)));
 }

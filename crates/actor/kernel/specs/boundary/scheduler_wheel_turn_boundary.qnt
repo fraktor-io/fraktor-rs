@@ -34,6 +34,9 @@ module scheduler_wheel_turn_rules {
   // fraktor-added: a drive finds that another one runs a task, and leaves the wheel to it.
   pure def turnsAway(c: Contract): Contract = { ...c, turnedAway: true }
 
+  // fraktor-added: a step unwinds and answers nobody. Its tasks that did not run wait for the next step.
+  pure def unwinds(c: Contract): Contract = { ...c, running: false, turnedAway: false }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:331-338
   pure def answers(c: Contract, sleeps: bool): Contract =
     { ...c, turnedAway: false, forgotten: c.forgotten or (sleeps and c.turnedAway) }
