@@ -82,7 +82,7 @@ impl<'a> Scopes<'a> {
 
   /// The module that declares the action that `path` names inside the module `from`.
   pub(super) fn action_named(&self, from: ModuleId, path: &[String]) -> Option<ModuleId> {
-    self.declaring(from, path, |module, name| module.actions.contains(name))
+    self.declaring(from, path, |module, name| module.actions.contains_key(name))
   }
 
   fn declaring(&self, from: ModuleId, path: &[String], declares: Declares) -> Option<ModuleId> {

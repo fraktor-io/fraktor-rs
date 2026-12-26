@@ -472,6 +472,45 @@ fn an_action_after_a_conditional_counts_only_when_a_branch_has_none() {
   }
 }
 
+/// `any` clears `mbt::actionTaken` before each alternative, so a nested block replaces the name of
+/// an action before it. The expected names are those that `quint run --mbt` 0.35.0 records.
+#[test]
+fn a_block_after_an_action_replaces_its_name() {
+  let actions = ["a", "b", "c", "d"];
+  let steps: [(&str, &[&str]); 13] = [
+    ("any { all { a, any { b, c } } }", &["b", "c"]),
+    ("all { a, any { b, c } }", &["b", "c"]),
+    ("any { a, any { b, c } }", &["a", "b", "c"]),
+    ("any { all { any { b, c }, a } }", &["b", "c"]),
+    ("any { all { any { b, c, }, a } }", &["b", "c"]),
+    ("any { all { any { a, x }, b } }", &["a", "b"]),
+    ("any { all { any { a, x }, any { b, c } } }", &["b", "c"]),
+    ("any { all { a, any { x, c } } }", &["c"]),
+    ("any { all { a, if (x) any { b, c } else d } }", &["a", "b", "c"]),
+    ("any { all { a, match m { | One(n) => any { b, c } | _ => d } } }", &["a", "b", "c"]),
+    // The else branch records `step`, whose name is already set.
+    ("if (x) any { a, b } else c", &["a", "b"]),
+    ("any { if (x) any { a, b } else c }", &["a", "b", "c"]),
+    ("any { if (x) c else any { a, b } }", &["a", "b", "c"]),
+  ];
+  for (step, expected) in steps {
+    assert_eq!(offered(&actions, step), expected, "{step}");
+  }
+}
+
+/// The same holds when the block is the body of an action that the step names.
+#[test]
+fn the_block_of_a_called_action_replaces_a_name_too() {
+  let steps: [(&str, &[&str]); 3] = [
+    ("any { all { a, turns } } action turns = any { b, c }", &["b", "c"]),
+    ("any { all { other, turns } } action turns = any { b, c } action other = any { a, d }", &["b", "c"]),
+    ("any { all { turns, a }, d } action turns = any { b, c }", &["b", "c", "d"]),
+  ];
+  for (step, expected) in steps {
+    assert_eq!(offered(&["a", "b", "c", "d"], step), expected, "{step}");
+  }
+}
+
 /// `mbt::actionTaken` names the chosen leaf, also when an imported `step` makes the choice.
 #[test]
 fn an_imported_choice_in_a_local_step_offers_its_actions() {
@@ -550,7 +589,7 @@ module right { action fire = true action step = any { fire } }
   assert_eq!((spec.actions_declared, spec.actions_fired), (3, 2));
 }
 
-/// `jump` has a block without a named action, so it is an action and not a choice between some.
+/// The block of `jump` clears its name and sets none, so Quint 0.35.0 records an empty string.
 #[test]
 fn a_block_without_a_named_action_offers_nothing() {
   let text = r"
@@ -558,13 +597,14 @@ module door {
   var count: int
   action lone = any { count' = 1, count' = 2 }
   action jump = any { count' = 3, count' = 4 }
-  action step = any { jump }
+  action rests = count' = count
+  action step = any { jump, rests }
 }
 ";
   let mut fixture = Fixture::new(SPEC, text);
   fixture.trace("door_impl/init", SPEC, &taken(&["init"]));
   let spec = fixture.scan().specs.remove(0);
-  assert_eq!(spec.unfired_actions, ["jump"]);
+  assert_eq!(spec.unfired_actions, ["rests"]);
 }
 
 /// Quint calls the variable of `b` `x` in both cases, also behind an import without an export.
