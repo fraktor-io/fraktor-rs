@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Reads the stream materializer settings from a configuration (`pekko.stream.materializer.*`,
-//! `reference.conf:57-60`).
+//! `reference.conf:57-60,148`).
 
 use fraktor_config_kernel::{Config, ConfigError};
 use fraktor_stream_kernel::kernel::{error::StreamError, materializer::MaterializerSettings};
@@ -24,20 +24,27 @@ use fraktor_stream_kernel::kernel::{error::StreamError, materializer::Materializ
 ///
 /// Put the result into the `ActorSystemSetup`: the kernel itself never sees a [`Config`].
 pub trait MaterializerSettingsConfigExt: Sized {
-  /// Reads `pekko.stream.materializer.stage-errors-default-log-level`. A missing key gives the
-  /// default (`Attributes.scala:719-733`).
+  /// Reads `pekko.stream.materializer.stage-errors-default-log-level`
+  /// (`Attributes.scala:719-733`) and `pekko.stream.materializer.creation-timeout`
+  /// (`SystemMaterializer.scala:61-62`). A missing key gives the default.
   ///
   /// # Errors
   ///
-  /// Returns [`StreamError`] when the value is no string or names no log level.
+  /// Returns [`StreamError`] when the level is no string or names no log level, or when the timeout
+  /// is no duration.
   fn from_config(config: &Config) -> Result<Self, StreamError>;
 }
 
 impl MaterializerSettingsConfigExt for MaterializerSettings {
   fn from_config(config: &Config) -> Result<Self, StreamError> {
-    match config.get_string(Self::STAGE_ERRORS_DEFAULT_LOG_LEVEL_PATH) {
-      | Ok(level) => Self::defaults().with_stage_errors_default_log_level_str(&level),
-      | Err(ConfigError::Missing { .. }) => Ok(Self::defaults()),
+    let settings = match config.get_string(Self::STAGE_ERRORS_DEFAULT_LOG_LEVEL_PATH) {
+      | Ok(level) => Self::defaults().with_stage_errors_default_log_level_str(&level)?,
+      | Err(ConfigError::Missing { .. }) => Self::defaults(),
+      | Err(error) => return Err(StreamError::from_message(error.to_string())),
+    };
+    match config.get_duration(Self::CREATION_TIMEOUT_PATH) {
+      | Ok(timeout) => Ok(settings.with_creation_timeout(timeout)),
+      | Err(ConfigError::Missing { .. }) => Ok(settings),
       | Err(error) => Err(StreamError::from_message(error.to_string())),
     }
   }

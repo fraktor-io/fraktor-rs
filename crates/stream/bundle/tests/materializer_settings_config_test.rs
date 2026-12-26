@@ -14,9 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! `pekko.stream.materializer.stage-errors-default-log-level` read from a configuration (#2577).
+//! `pekko.stream.materializer.stage-errors-default-log-level` (#2577) and `creation-timeout` (#3022)
+//! read from a configuration.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::{actor_system::ActorSystem, logging::LogLevel, setup::ActorSystemSetup};
@@ -50,4 +51,17 @@ fn a_value_that_names_no_level_is_rejected() {
   let error = read("pekko.stream.materializer.stage-errors-default-log-level = bogus").expect_err("no level");
   assert_eq!(error.to_string(), "invalid pekko.stream.materializer.stage-errors-default-log-level: bogus");
   read("pekko.stream.materializer.stage-errors-default-log-level = [1]").expect_err("no string");
+}
+
+#[test]
+fn the_creation_timeout_is_read_and_defaults_to_20_seconds() {
+  let cases = [
+    ("", Duration::from_secs(20)),
+    ("pekko.stream.materializer.creation-timeout = 3 seconds", Duration::from_secs(3)),
+    ("pekko.stream.materializer { creation-timeout = 250ms }", Duration::from_millis(250)),
+  ];
+  for (text, timeout) in cases {
+    assert_eq!(read(text).expect("valid settings").creation_timeout(), timeout, "{text}");
+  }
+  read("pekko.stream.materializer.creation-timeout = soon").expect_err("no duration");
 }
