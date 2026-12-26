@@ -341,13 +341,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     if !self.holding_for_replacement
       && self.unconfirmed.oldest().is_some_and(|(seq_nr, ..)| *seq_nr <= new_confirmed_seq_nr)
     {
-      let mut unconfirmed = SharedList::new();
-      for entry in self.unconfirmed.oldest_first() {
-        if entry.0 > new_confirmed_seq_nr {
-          unconfirmed.push(entry.clone());
-        }
-      }
-      self.unconfirmed = unconfirmed;
+      self.unconfirmed.retain(|(seq_nr, ..)| *seq_nr > new_confirmed_seq_nr);
     }
   }
 }

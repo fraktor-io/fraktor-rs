@@ -19,10 +19,21 @@
 use alloc::{sync::Arc, vec::Vec};
 use core::iter::from_fn;
 
-/// A list that ends with the latest entry. Adding one to a clone costs the same for any number of
-/// entries, and every command clones the state of a controller.
+#[cfg(test)]
+#[path = "shared_list_test.rs"]
+mod tests;
+
+/// A list that ends with the latest entry. Adding one to a clone and looking at the oldest one cost
+/// the same for any number of entries. Every command clones the state of a controller, and every
+/// request looks at the oldest unconfirmed message.
 pub(super) struct SharedList<E> {
-  latest: Option<Arc<Node<E>>>,
+  ends: Option<Ends<E>>,
+}
+
+/// Both ends of a list that has entries. They are the same node when it has one.
+struct Ends<E> {
+  latest: Arc<Node<E>>,
+  oldest: Arc<Node<E>>,
 }
 
 struct Node<E> {
@@ -32,19 +43,22 @@ struct Node<E> {
 
 impl<E> SharedList<E> {
   pub(super) const fn new() -> Self {
-    Self { latest: None }
+    Self { ends: None }
   }
 
   pub(super) const fn is_empty(&self) -> bool {
-    self.latest.is_none()
+    self.ends.is_none()
   }
 
   pub(super) fn push(&mut self, entry: E) {
-    self.latest = Some(Arc::new(Node { entry, previous: self.latest.take() }));
+    let (previous, oldest) = self.ends.take().map(|ends| (ends.latest, ends.oldest)).unzip();
+    let latest = Arc::new(Node { entry, previous });
+    let oldest = oldest.unwrap_or_else(|| Arc::clone(&latest));
+    self.ends = Some(Ends { latest, oldest });
   }
 
   pub(super) fn oldest(&self) -> Option<&E> {
-    self.newest_first().last()
+    self.ends.as_ref().map(|ends| &ends.oldest.entry)
   }
 
   pub(super) fn oldest_first(&self) -> Vec<&E> {
@@ -54,7 +68,7 @@ impl<E> SharedList<E> {
   }
 
   fn newest_first(&self) -> impl Iterator<Item = &E> {
-    let mut next = self.latest.as_deref();
+    let mut next = self.ends.as_ref().map(|ends| &*ends.latest);
     from_fn(move || {
       let node = next?;
       next = node.previous.as_deref();
@@ -63,9 +77,23 @@ impl<E> SharedList<E> {
   }
 }
 
+impl<E: Clone> SharedList<E> {
+  /// Removes the entries that `keep` refuses. Clones keep theirs.
+  pub(super) fn retain(&mut self, keep: impl Fn(&E) -> bool) {
+    let mut kept = Self::new();
+    for entry in self.oldest_first() {
+      if keep(entry) {
+        kept.push(entry.clone());
+      }
+    }
+    *self = kept;
+  }
+}
+
 impl<E> Clone for SharedList<E> {
   fn clone(&self) -> Self {
-    Self { latest: self.latest.clone() }
+    let ends = self.ends.as_ref();
+    Self { ends: ends.map(|ends| Ends { latest: Arc::clone(&ends.latest), oldest: Arc::clone(&ends.oldest) }) }
   }
 }
 
