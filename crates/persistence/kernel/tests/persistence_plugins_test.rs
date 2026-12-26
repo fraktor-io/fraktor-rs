@@ -22,10 +22,11 @@
 //! 362-425`.
 
 use std::{
+  iter::repeat_with,
   num::NonZeroUsize,
   sync::{
     atomic::{AtomicUsize, Ordering},
-    mpsc::{channel, Receiver},
+    mpsc::{channel, Receiver, Sender},
     Arc, Barrier, Mutex,
   },
   thread,
@@ -37,6 +38,7 @@ use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::ActorSystem,
+    dispatch_settings::DispatchSettings,
     extension::ExtensionError,
     setup::{ActorSystemSetup, Setup},
     supervision::ActorError,
@@ -45,9 +47,12 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   message::Message,
 };
+use fraktor_actor_port::{executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory};
 use fraktor_persistence_kernel::{
   adapter::{EventAdapter, EventAdapterSettings, ReadEventAdapter},
-  extension::{Persistence, PersistenceExtension, PersistenceSetup, PluginLookupError, PluginSettings},
+  extension::{
+    Persistence, PersistenceDispatchers, PersistenceExtension, PersistenceSetup, PluginLookupError, PluginSettings,
+  },
 };
 use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec, test_kit_extension::TestTimeFactor};
 
@@ -59,6 +64,27 @@ struct Idle;
 impl Actor for Idle {
   fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
     Ok(())
+  }
+}
+
+/// Makes real pools, and sends the settings that it is asked for with the name of each.
+struct NotingFactory {
+  asked: Mutex<Sender<(String, ExecutorSettings)>>,
+  pool: ForkJoinExecutorFactory,
+}
+
+impl DispatcherExecutorFactory for NotingFactory {
+  fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.pool.create(name)
+  }
+
+  fn create_with_settings(&self, name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
+    self.asked.lock().expect("the sender").send((name.to_owned(), *settings)).expect("the test reads");
+    self.pool.create_with_settings(name, settings)
+  }
+
+  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.pool.create_pinned(name)
   }
 }
 
@@ -299,4 +325,33 @@ fn the_persistence_setup_brings_its_default_dispatchers() {
   let defined = PersistenceSetup::new().default_dispatchers().expect("the dispatchers of the module");
   let pool = Some(DispatcherKind::ForkJoin);
   assert_eq!(kinds(&defined), [Some(DispatcherKind::Pinned), pool, pool]);
+}
+
+/// `ActorSystem.scala:855-860`: each setting of the application goes ahead of the one in the `reference.conf`
+/// of the module, whichever of its two setups the application uses.
+#[test]
+fn both_setups_of_an_application_go_ahead_of_the_default_dispatchers() {
+  let stream = PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID;
+  let three = ExecutorSettings::empty().with_parallelism_max(3);
+  let mut configured = DispatchSettings::new();
+  configured.set_dispatcher_executor_settings(stream, three);
+  for (own, configured) in [
+    (Dispatchers::with_defaults(), configured),
+    (Dispatchers::with_defaults().with_executor_settings(stream, three), DispatchSettings::new()),
+  ] {
+    let (ask, asked) = channel();
+    let factory = NotingFactory { asked: Mutex::new(ask), pool: ForkJoinExecutorFactory::new(NonZeroUsize::MIN) };
+    let setup = ActorSystemSetup::empty()
+      .with_setup(std_dispatcher_prerequisites())
+      .with_setup(own.with_executor(DEFAULT_DISPATCHER_ID, Arc::new(factory), Throughput::new(5)))
+      .with_setup(configured)
+      .with_setup(PersistenceSetup::new());
+    let mut system = ActorSystem::with_setup("Plugins", Arc::new(ChannelBoundary::new()), setup);
+    drop(system.actor_of(Props::new(|| Idle).with_dispatcher(stream)));
+    let (_, settings) = repeat_with(|| arrives(&asked, "the pool of the stream dispatcher"))
+      .find(|(name, _)| name.starts_with(&format!("Plugins-{stream}")))
+      .expect("an endless iterator");
+    assert_eq!(settings.parallelism_max, Some(3), "the application gives the maximum");
+    assert_eq!(settings.parallelism_min, Some(2), "the module gives the minimum");
+  }
 }

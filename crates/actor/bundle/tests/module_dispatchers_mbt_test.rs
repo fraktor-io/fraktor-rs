@@ -16,6 +16,9 @@
 //! Each start of a walk creates a system whose application and whose module define the
 //! same dispatcher. An actor on that dispatcher then shows whose factory made the
 //! executor, with which sizes and threads, and whether an interceptor watches it.
+//!
+//! An application can give the sizes in its `Dispatchers` or in its `DispatchSettings`.
+//! The model has one configuration of the application, so each walk runs with both.
 
 mod support {
   mod replay_trail;
@@ -41,6 +44,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::ActorSystem,
+    dispatch_settings::DispatchSettings,
     setup::{ActorSystemSetup, Setup},
     supervision::ActorError,
     Actor, ActorContext, Props,
@@ -228,6 +232,15 @@ impl MessageDispatcherInterceptor for Watcher {
   }
 }
 
+/// Where the application gives the sizes of the dispatcher.
+#[derive(Clone, Copy, Debug)]
+enum SizesIn {
+  Dispatchers,
+  DispatchSettings,
+}
+
+const BOTH_PLACES: [SizesIn; 2] = [SizesIn::Dispatchers, SizesIn::DispatchSettings];
+
 /// What the application or the module says about the dispatcher.
 #[derive(Clone, Copy, Debug)]
 struct Definition {
@@ -249,6 +262,25 @@ impl Definition {
     self.named != NamedType::NoType || self.minimum != OptionalSize::NoSize || self.maximum != OptionalSize::NoSize
   }
 
+  fn sizes(&self) -> Option<ExecutorSettings> {
+    let mut settings = ExecutorSettings::empty();
+    settings.parallelism_min = self.minimum.get();
+    settings.parallelism_max = self.maximum.get();
+    (settings != ExecutorSettings::empty()).then_some(settings)
+  }
+
+  /// Splits the definition into the setups of an application that gives the sizes in `place`.
+  fn split(&self, place: SizesIn) -> (Self, DispatchSettings) {
+    let mut configured = DispatchSettings::new();
+    match (place, self.sizes()) {
+      | (SizesIn::DispatchSettings, Some(sizes)) => {
+        configured.set_dispatcher_executor_settings(DISPATCHER, sizes);
+        (Self { minimum: OptionalSize::NoSize, maximum: OptionalSize::NoSize, ..*self }, configured)
+      },
+      | _ => (*self, configured),
+    }
+  }
+
   fn table(&self, maker: Maker, made: &Made, watcher: &Arc<Watcher>) -> Dispatchers {
     let kind = match self.named {
       | NamedType::NoType => None,
@@ -257,10 +289,7 @@ impl Definition {
     };
     let configs = kind.map(|kind| DispatcherConfig { id: DISPATCHER.into(), kind });
     let mut table = Dispatchers::new(configs.into_iter().collect());
-    let mut settings = ExecutorSettings::empty();
-    settings.parallelism_min = self.minimum.get();
-    settings.parallelism_max = self.maximum.get();
-    if settings != ExecutorSettings::empty() {
+    if let Some(settings) = self.sizes() {
       table = table.with_executor_settings(DISPATCHER, settings);
     }
     let factory = NotingFactory::shared(maker, made);
@@ -297,7 +326,8 @@ impl Actor for Echo {
 }
 
 /// Starts a system with both definitions, and looks at the dispatcher through an actor.
-fn start(application: &Definition, module: &Definition) -> Outcome {
+fn start(application: &Definition, module: &Definition, place: SizesIn) -> Outcome {
+  let (application, configured) = application.split(place);
   let made = Made::default();
   let watcher = Arc::new(Watcher::default());
   let default_factory = NotingFactory::shared(Maker::Default, &made);
@@ -309,6 +339,7 @@ fn start(application: &Definition, module: &Definition) -> Outcome {
   let setup = ActorSystemSetup::empty()
     .with_setup(std_dispatcher_prerequisites())
     .with_setup(own)
+    .with_setup(configured)
     .with_setup(ModuleSetup(module.table(Maker::Module, &made, &watcher)));
   let mut system = match ActorSystem::try_with_setup(SYSTEM, Arc::new(ChannelBoundary::new()), setup) {
     | Ok(system) => system,
@@ -338,6 +369,7 @@ fn start(application: &Definition, module: &Definition) -> Outcome {
 type Case = (Registration, Registration, bool);
 
 struct ModuleDispatchers {
+  place: SizesIn,
   trail: Rc<RefCell<Trail>>,
   started: Rc<RefCell<BTreeSet<Case>>>,
   application: Definition,
@@ -392,7 +424,7 @@ impl ReplayDriver for ModuleDispatchers {
       | "mutantHidesModuleSection" => {
         let case = (self.application.registration, self.module.registration, self.application.configures());
         self.started.borrow_mut().insert(case);
-        self.outcome = start(&self.application, &self.module);
+        self.outcome = start(&self.application, &self.module, self.place);
       },
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
@@ -422,12 +454,13 @@ impl Driver for ModuleDispatchers {
   }
 }
 
-/// Replays the walks that take the steps of `step`. Returns the starts that were
+/// Replays the walks that take the steps of `step`, with the sizes of the application in `place`. Returns the starts that were
 /// compared, and where the systems leave the model.
-fn replay(step: &str, mode: ReplayMode) -> (BTreeSet<Case>, Differences) {
+fn replay(step: &str, mode: ReplayMode, place: SizesIn) -> (BTreeSet<Case>, Differences) {
   let trail = Rc::<RefCell<Trail>>::default();
   let started = Rc::<RefCell<BTreeSet<Case>>>::default();
   let driver = ModuleDispatchers {
+    place,
     trail: Rc::clone(&trail),
     started: Rc::clone(&started),
     application: Definition::NOTHING,
@@ -446,9 +479,9 @@ fn replay(step: &str, mode: ReplayMode) -> (BTreeSet<Case>, Differences) {
   (started.take(), differences)
 }
 
-fn assert_matches_the_model(mode: ReplayMode) {
-  let (started, differences) = replay("step", mode);
-  assert!(differences.is_empty(), "the system left the model: {differences:#?}");
+fn assert_matches_the_model(mode: ReplayMode, place: SizesIn) {
+  let (started, differences) = replay("step", mode, place);
+  assert!(differences.is_empty(), "the system left the model with the sizes in {place:?}: {differences:#?}");
   let pairs: BTreeSet<_> = started.iter().map(|(own, module, _)| (*own, *module)).collect();
   assert_eq!(pairs.len(), 25, "each registration of one side meets each of the other: {pairs:?}");
   for module in [Registration::Plain, Registration::Watched, Registration::Pinned] {
@@ -459,7 +492,7 @@ fn assert_matches_the_model(mode: ReplayMode) {
 
 /// Each broken precedence parts from the system at its own step alone, in the fields
 /// that it breaks: a field, its value in the model, and its value in the system.
-fn assert_rejects_each_mutant(mode: ReplayMode) {
+fn assert_rejects_each_mutant(mode: ReplayMode, place: SizesIn) {
   let (shared, pinned) = ("SharedThreads", "OneThreadPerActor");
   let dropped = differences_after(
     "mutantDropsModuleExecutor",
@@ -514,7 +547,11 @@ fn assert_rejects_each_mutant(mode: ReplayMode) {
     ("mutantStepPrefersModule", preferred),
     ("mutantStepHidesModuleSection", hidden),
   ] {
-    assert_eq!(replay(walk, mode).1, expected, "{walk}: the action and the fields in which the system differs");
+    let differences = replay(walk, mode, place).1;
+    assert_eq!(
+      differences, expected,
+      "{walk}, sizes in {place:?}: the action and the fields in which the system differs"
+    );
   }
 }
 
@@ -525,21 +562,29 @@ fn mode_of_the_run() -> ReplayMode {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn module_dispatchers_match_quint_spec() {
-  assert_matches_the_model(mode_of_the_run());
+  for place in BOTH_PLACES {
+    assert_matches_the_model(mode_of_the_run(), place);
+  }
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn module_dispatchers_reject_each_mutant() {
-  assert_rejects_each_mutant(mode_of_the_run());
+  for place in BOTH_PLACES {
+    assert_rejects_each_mutant(mode_of_the_run(), place);
+  }
 }
 
 #[test]
 fn module_dispatchers_match_cached_walks() {
-  assert_matches_the_model(ReplayMode::Cache);
+  for place in BOTH_PLACES {
+    assert_matches_the_model(ReplayMode::Cache, place);
+  }
 }
 
 #[test]
 fn module_dispatchers_reject_each_cached_mutant() {
-  assert_rejects_each_mutant(ReplayMode::Cache);
+  for place in BOTH_PLACES {
+    assert_rejects_each_mutant(ReplayMode::Cache, place);
+  }
 }
