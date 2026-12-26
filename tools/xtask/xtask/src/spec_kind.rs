@@ -392,6 +392,11 @@ fn replay_findings(claim: Kind, replays: &[Replay]) -> Vec<Finding> {
   replays.iter().map(finding).collect()
 }
 
+/// Whether the spec follows the rules of `0.2.x`, which allow no second state variable.
+fn has_one_state_record(text: &str) -> bool {
+  text.lines().any(|line| line.starts_with("// spec-version: 0.2."))
+}
+
 /// The contract file that each `impl` spec keeps, or why it keeps none.
 fn ties<'a>(
   specs: &'a BTreeMap<String, Spec>,
@@ -408,7 +413,13 @@ fn ties<'a>(
         "imports `{rules}` from {above}, which is no `interface` or `boundary` spec with that contract"
       ));
     }
-    spec.quint.keeps_its_contract(registered.get(path)).map(|()| above)
+    let registered = registered.get(path);
+    let kept = if has_one_state_record(&spec.text) {
+      spec.quint.keeps_its_contract_in_the_state(registered)
+    } else {
+      spec.quint.keeps_its_contract(registered)
+    };
+    kept.map(|()| above)
   };
   let models = specs.iter().filter(|(_, spec)| spec.declared == Declared::Kind(Kind::Impl));
   models.map(|(path, spec)| (path.as_str(), tie(path, spec))).collect()

@@ -344,6 +344,30 @@ impl QuintText {
     joined.then_some(()).ok_or_else(|| "its registered invariant does not join `contractKept`".into())
   }
 
+  /// The tie of an `impl` spec with one state record (`// spec-version: 0.2.x`, #3000): the record
+  /// `State` has one field of the type `contract::Contract`, and the registered invariant joins
+  /// `contract::contractHolds(state.<field>, ...)`.
+  pub(super) fn keeps_its_contract_in_the_state(&self, registered: Option<&Registered>) -> Result<(), String> {
+    let main = registered.and_then(|registered| self.module(&registered.main));
+    let record = main.filter(|main| main.starting("var ").any(|variable| variable == "state: State"));
+    let record = record.and_then(|main| main.body("type ", "State")).unwrap_or_default();
+    let fields = record.trim_matches(['{', '}']).split(',').filter_map(|field| field.split_once(':'));
+    let mut seen = fields.filter(|(_, of)| of.trim() == "contract::Contract").map(|(name, _)| name.trim());
+    let (Some(seen), None) = (seen.next(), seen.next()) else {
+      return Err("its registered main module has no `var state: State` with one field of `contract::Contract`".into());
+    };
+    let is_kept = |term: &str| {
+      let call = term.strip_prefix("contract::").filter(|call| is_contract_holds_call(call));
+      let state = call.and_then(|call| call.strip_prefix("contractHolds(state."));
+      state.is_some_and(|state| leading_word(state).0 == seen)
+    };
+    let terms = registered.map(|registered| self.registered_terms(registered)).unwrap_or_default();
+    let joined = terms.into_iter().any(is_kept);
+    joined
+      .then_some(())
+      .ok_or_else(|| format!("its registered invariant does not join `contract::contractHolds(state.{seen})`"))
+  }
+
   /// What the spec says can be seen: the fields of the type `Observation` when it has rules with
   /// one, or else every variable, with the fields of a record in place of the variable.
   pub(super) fn state(&self) -> Vec<&str> {

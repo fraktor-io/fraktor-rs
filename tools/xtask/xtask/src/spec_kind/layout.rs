@@ -62,10 +62,11 @@ fn classify_subdir(subdir: Option<&str>) -> SpecSubdir {
   }
 }
 
+/// `_rules.qnt` is the name of a `boundary` spec that has rules alone (#3000).
 fn classify_suffix(file_name: &str) -> SpecSuffix {
   if file_name.ends_with("_contract.qnt") {
     SpecSuffix::Contract
-  } else if file_name.ends_with("_boundary.qnt") {
+  } else if file_name.ends_with("_boundary.qnt") || file_name.ends_with("_rules.qnt") {
     SpecSuffix::Boundary
   } else if file_name.ends_with("_impl.qnt") {
     SpecSuffix::Impl
