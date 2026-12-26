@@ -328,7 +328,9 @@ impl StreamSupervisor {
     self.system.register_dead_letter_suppression::<ActorGraphInterpreterCommand>();
     let slot = Arc::new(UnstartedInterpreterSlot::new(actor));
     let props = Props::new(move || {
-      slot.take().unwrap_or_else(|| ActorGraphInterpreter::new("default", 1, GraphInterpreterShell::new(0, "empty")))
+      slot.take().unwrap_or_else(|| {
+        ActorGraphInterpreter::new(DispatcherAttribute::DEFAULT_DISPATCHER, 1, GraphInterpreterShell::new(0, "empty"))
+      })
     })
     .with_dispatcher(&dispatcher)
     .with_mailbox(DispatcherAttribute::STREAM_MAILBOX_CONFIG_NAME);
