@@ -22,7 +22,7 @@ use core::{error::Error, fmt};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_port::execution_host;
 
-use crate::{behavior::Behavior, context::ActorContext, internal::supervision::FailureMatcher};
+use crate::{behavior::Behavior, context::ActorContext, internal::supervision::FailureMatcher, stash::CaughtFailure};
 
 /// A failure, and the behavior that failed while an unstash handed it a
 /// message.
@@ -71,20 +71,39 @@ impl UnstashException {
   /// Mirrors `ActorAdapter.handleUnstashException`
   /// (`ActorAdapter.scala:156-166`). A panic with anything else goes on as it
   /// is.
-  pub(crate) fn unwrapping<R>(body: impl FnOnce() -> Result<R, ActorError>) -> Result<R, ActorError> {
+  ///
+  /// The kernel catches a panic as well, but reports the payload as it is, so
+  /// the layer has to come off here.
+  pub(crate) fn unwrapping(body: impl FnOnce() -> Result<(), ActorError>) -> Result<(), ActorError> {
+    Self::catching(body).map_err(Self::unwrap_caught)
+  }
+
+  /// Runs `body` as [`Self::unwrapping`] does, and leaves its failure for the
+  /// caller to look at.
+  pub(crate) fn catching(body: impl FnOnce() -> Result<(), ActorError>) -> Result<(), CaughtFailure> {
     let (mut body, mut outcome) = (Some(body), None);
-    let caught = execution_host().catch(&mut || outcome = body.take().map(|run| run()));
-    let error = match (caught, outcome) {
-      | (Ok(()), Some(Ok(value))) => return Ok(value),
-      | (Ok(()), Some(Err(error))) => error,
-      | (Ok(()), None) => ActorError::message("intercepted closure did not run"),
-      | (Err(payload), _) => match payload.downcast::<ActorError>() {
+    match execution_host().catch(&mut || outcome = body.take().map(|run| run())) {
+      | Ok(()) => match outcome {
+        | Some(returned) => returned.map_err(CaughtFailure::Returned),
+        | None => Err(CaughtFailure::Returned(ActorError::message("intercepted closure did not run"))),
+      },
+      | Err(payload) => Err(CaughtFailure::Panicked(payload)),
+    }
+  }
+
+  /// Takes one layer off `failure`, or raises it again when it is a panic with
+  /// anything else.
+  #[cold]
+  pub(crate) fn unwrap_caught(failure: CaughtFailure) -> ActorError {
+    let error = match failure {
+      | CaughtFailure::Returned(error) => error,
+      | CaughtFailure::Panicked(payload) => match payload.downcast::<ActorError>() {
         | Ok(error) if error.is::<Self>() => *error,
         | Ok(error) => execution_host().resume(error),
         | Err(payload) => execution_host().resume(payload),
       },
     };
-    Err(Self::unwrap(&error).clone())
+    Self::unwrap(&error).clone()
   }
 }
 

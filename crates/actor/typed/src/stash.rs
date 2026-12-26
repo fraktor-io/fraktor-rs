@@ -16,11 +16,13 @@
 
 //! Buffers that keep messages aside for a behavior to handle later.
 
+mod caught_failure;
 mod effector_unstash;
 mod stash_buffer;
 mod stash_overflow_exception;
 mod unstash_exception;
 
+pub(crate) use caught_failure::CaughtFailure;
 #[doc(hidden)]
 pub use effector_unstash::EffectorUnstash;
 pub use stash_buffer::StashBuffer;

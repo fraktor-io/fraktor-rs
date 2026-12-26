@@ -23,7 +23,7 @@
 //! throws the cause of one layer again, so the text a parent sees does not
 //! depend on whether the message was stashed.
 
-use std::{error::Error, fmt, panic::panic_any, time::Duration};
+use std::{error::Error, fmt, panic::panic_any, sync::mpsc, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::{
   setup::ActorSystemSetup,
@@ -209,6 +209,54 @@ fn a_parent_reaches_the_failure_below_the_layer_it_sees() {
     })
   }));
   assert_eq!(seen.receive_message(), "true:overheated at 90:false");
+}
+
+/// What the parent of an actor sees when the actor gets an adapted message, and
+/// whether each failure to adapt a message that the actor was told of is an
+/// `Overheated`.
+fn adapted_report_of(
+  kit: &ActorTestKit,
+  adapt: fn(u8) -> &'static str,
+  inner: Behavior<&'static str>,
+) -> (String, Vec<bool>) {
+  let (tell, told) = mpsc::channel();
+  let child = Behaviors::setup(move |ctx: &mut dyn ActorContext<&'static str>| {
+    ctx.message_adapter(adapt).tell(1);
+    let (stash, inner, tell) = (StashBuffer::new(4), inner.clone(), tell.clone());
+    Behaviors::try_receive_with_signal(
+      move |ctx: &mut dyn ActorContext<&'static str>, message| {
+        // What `report_of` sends is not the adapted message.
+        if message == "go" {
+          return Ok(Behaviors::same());
+        }
+        stash.stash(message);
+        Ok(stash.unstash_all(ctx, inner.clone()))
+      },
+      move |_ctx, signal| {
+        if let Signal::MessageAdaptionFailure(failure) = signal {
+          tell.send(failure.exception().is::<Overheated>()).expect("the test listens");
+          return Err(failure.exception().clone());
+        }
+        Ok(Behaviors::unhandled())
+      },
+    )
+  });
+  let report = report_of(kit, child);
+  (report, told.try_iter().collect())
+}
+
+#[test]
+fn an_adapted_message_fails_as_the_handler_or_the_adapter_that_failed() {
+  // `ActorAdapter.scala:202-222` catches only what the adapter throws, and
+  // `:147-159` takes the layer of the unstash off what the handler throws.
+  let kit = describing_kit("adapted-unstash");
+  let handler = adapted_report_of(&kit, |_| "adapted", overheating());
+  assert_eq!(handler, ("true:overheated at 90".to_string(), vec![]), "the handler fails");
+  let adapter = adapted_report_of(&kit, |_| panic_any(Overheated(90)), Behaviors::ignore());
+  assert_eq!(adapter, ("true:overheated at 90".to_string(), vec![true]), "the adapter fails");
+  let nested = adapted_report_of(&kit, |_| "adapted", unstash_into(UNSTASHES[0].1, overheating()));
+  assert_eq!(nested.0.matches(LAYER).count(), 1, "one layer of two: {}", nested.0);
+  assert!(nested.1.is_empty(), "the adapter has not failed");
 }
 
 /// Reports the failure of the behavior it intercepts and passes it on.
