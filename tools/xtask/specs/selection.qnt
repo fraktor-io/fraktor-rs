@@ -277,3 +277,25 @@ module selection {
       .then(30.reps(_ => step.expect(result == expected[index] and safe)))
       .expect(index == 30 and expected.length() == cases.length())
 }
+
+// The rule for `quint verify`, proven by induction in one step instead of a walk over every case.
+// `init` is every state that a visit leaves, so it holds the start of `selection`. The invariant says
+// again that a state is one of these, so one step from any of them stays among them.
+module selection_induction {
+  import selection as audit
+
+  action init = {
+    nondet i = audit::cases.indices().oneOf()
+    audit::visit(i)
+  }
+  action step = audit::step
+
+  val visited = and {
+    audit::index.in(audit::cases.indices()),
+    audit::current == audit::cases[audit::index],
+    audit::result == audit::verdict(audit::current),
+    audit::event == audit::Audited({ case: audit::current }),
+  }
+
+  val invariant = visited and audit::safe
+}

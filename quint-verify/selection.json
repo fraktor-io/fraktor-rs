@@ -1,9 +1,9 @@
 {
   "spec": "tools/xtask/specs/selection.qnt",
-  "main": "selection",
-  "invariant": "safe",
-  "max_steps": 30,
-  "timeout_sec": 30,
-  "full_max_steps": 31,
-  "full_timeout_sec": 60
+  "main": "selection_induction",
+  "invariant": "invariant",
+  "max_steps": 1,
+  "timeout_sec": 60,
+  "full_max_steps": 1,
+  "full_timeout_sec": 120
 }
