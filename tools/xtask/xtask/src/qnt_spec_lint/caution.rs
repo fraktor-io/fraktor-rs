@@ -119,8 +119,8 @@ impl Cautions {
     }
     let first_note = notes.first().map_or(1, |(line, _)| *line);
     let mut pairs = vec![];
-    for entry in self.entries.iter().filter(|entry| entry.is_lasting) {
-      let is_linked = entry.is_visible && (names(text, &entry.name) || names(&entry.text, file));
+    for entry in self.entries.iter().filter(|entry| entry.is_lasting && entry.is_visible) {
+      let is_linked = names(text, &entry.name) || names(&entry.text, file);
       if !is_linked && !undated.contains(&entry.name) {
         continue;
       }
