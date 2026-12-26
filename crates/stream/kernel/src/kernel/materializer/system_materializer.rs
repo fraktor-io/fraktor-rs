@@ -64,10 +64,6 @@ library_extension!(pub SYSTEM_MATERIALIZER => SystemMaterializerId);
 /// by hand nobody would run the guardian meanwhile, so the caller attaches the supervisor to the
 /// guardian and does not wait (#3022,
 /// `docs/pekko-differences/2787-materializer-guardian-nonblocking-attach.yaml`).
-///
-/// A Tokio `spawn_system` without `DispatcherPrerequisites` does the same for now. That is not approved
-/// as a lasting difference (#3032,
-/// `docs/pekko-differences/3032-tokio-spawn-system-materializer-attach.yaml`).
 pub struct SystemMaterializer {
   system: WeakActorSystem,
   guardian: ActorRef,

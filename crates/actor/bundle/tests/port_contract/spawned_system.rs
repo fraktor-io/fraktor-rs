@@ -136,12 +136,14 @@ fn an_idle_system_wakes_for_mail_and_for_a_new_timer() {
 
 struct Hook {
   system_guardian: ActorRef,
+  registered: mpsc::UnboundedSender<()>,
   notified: mpsc::UnboundedSender<()>,
 }
 
 impl Actor for Hook {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     context.tell(&self.system_guardian, RegisterTerminationHook);
+    self.registered.send(()).expect("the test waits for the registration");
     Ok(())
   }
 
@@ -158,6 +160,7 @@ impl Actor for Hook {
 #[test]
 fn shutdown_waits_for_a_hook_that_answers_from_another_task() {
   let runtime = Builder::new_current_thread().enable_time().build().unwrap();
+  let (registered, mut registration) = mpsc::unbounded_channel();
   let (notified, mut notice) = mpsc::unbounded_channel();
   let (running, (hook, sender)) =
     spawn_system(runtime.handle(), "TokioShutdown", ActorSystemSetup::empty(), |system| {
@@ -165,16 +168,23 @@ fn shutdown_waits_for_a_hook_that_answers_from_another_task() {
       let system_guardian = system.resolve_actor_ref(&sender.path().parent().with_child("system"));
       let hook = system
         .system_actor_of(
-          Props::new(move || Hook { system_guardian: system_guardian.clone(), notified: notified.clone() }),
+          Props::new(move || Hook {
+            system_guardian: system_guardian.clone(),
+            registered: registered.clone(),
+            notified: notified.clone(),
+          }),
           "hook",
         )
         .expect("the running system takes the hook");
-      system.run_until_idle();
       (hook, sender)
     });
   let terminated = running.when_terminated();
 
   runtime.block_on(async {
+    timeout(upper_bound(SHUTDOWN_LIMIT), registration.recv())
+      .await
+      .expect("the system guardian starts the hook")
+      .expect("the hook holds the sender");
     let answer = tokio::spawn(async move {
       notice.recv().await.expect("the hook receives its notice");
       hook.tell("release", sender);

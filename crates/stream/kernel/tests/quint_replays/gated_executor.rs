@@ -59,15 +59,19 @@ impl GatedExecutor {
     ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), self.setup())
   }
 
-  /// The setup of a system on threads whose internal dispatcher is this executor. It has no logger
-  /// actor, because the start of a system waits for each of them as well.
+  /// The setup of a system on threads whose internal dispatcher is this executor.
   pub(crate) fn setup(&self) -> ActorSystemSetup {
+    self.setup_without_prerequisites().with_setup(std_dispatcher_prerequisites())
+  }
+
+  /// [`setup`](Self::setup) for a host that supplies the `DispatcherPrerequisites` itself. It has no
+  /// logger actor, because the start of a system waits for each of them as well.
+  pub(crate) fn setup_without_prerequisites(&self) -> ActorSystemSetup {
     let default = ChannelBoundary::new().default_dispatcher_executor_factory().expect("std has threads");
     let dispatchers = Dispatchers::with_defaults()
       .with_executor(DEFAULT_DISPATCHER_ID, default, Throughput::new(5))
       .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(self.clone()), Throughput::new(5));
     ActorSystemSetup::empty()
-      .with_setup(std_dispatcher_prerequisites())
       .with_setup(dispatchers)
       .with_setup(LoggersSetup::default().with_loggers(vec![LoggerSpec::standard_out_logger()]))
   }
