@@ -24,6 +24,8 @@ mod framing;
 mod input_stream;
 mod input_stream_sink;
 mod json_framing;
+mod output_stream;
+mod output_stream_source;
 mod stream_converters;
 
 pub use compression::Compression;
@@ -32,4 +34,6 @@ pub use framing::Framing;
 pub use input_stream::InputStream;
 pub use input_stream_sink::InputStreamSink;
 pub use json_framing::JsonFraming;
+pub use output_stream::OutputStream;
+pub use output_stream_source::OutputStreamSource;
 pub use stream_converters::StreamConverters;

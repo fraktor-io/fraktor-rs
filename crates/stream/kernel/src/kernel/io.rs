@@ -32,6 +32,7 @@ mod io_result_future;
 mod need_more_data;
 mod next_parse_step;
 mod output_stream_sink_stage;
+pub mod output_stream_source;
 mod parse_error;
 mod parse_result;
 mod parse_step;

@@ -28,10 +28,11 @@ use fraktor_stream_kernel::kernel::{
 };
 use fraktor_stream_port::{BlockingByteSinkPort, BlockingByteSourcePort};
 
-use crate::dsl::InputStreamSink;
+use crate::dsl::{InputStreamSink, OutputStreamSource};
 
 const DEFAULT_CHUNK_SIZE: usize = 8192;
 const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(5);
+const DEFAULT_WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Factories that bridge blocking `std::io` streams and streams of bytes.
 pub struct StreamConverters;
@@ -45,7 +46,8 @@ impl StreamConverters {
     Self::from_input_stream_with(factory, DEFAULT_CHUNK_SIZE)
   }
 
-  /// Reads the stream `factory` opens, in chunks of `chunk_size` bytes (`fromInputStream(in, chunkSize)`).
+  /// Reads the stream `factory` opens, in chunks of `chunk_size` bytes (`fromInputStream(in,
+  /// chunkSize)`).
   #[must_use]
   pub fn from_input_stream_with<R: Read + Send + 'static>(
     factory: impl Fn() -> io::Result<R> + Send + Sync + 'static,
@@ -59,6 +61,23 @@ impl StreamConverters {
       },
       chunk_size,
     )
+  }
+
+  /// A source whose materialized [`OutputStream`](crate::dsl::OutputStream) feeds written bytes
+  /// downstream (`asOutputStream()`). A write can block up to 5 seconds waiting for buffer space
+  /// and stage acceptance.
+  #[must_use]
+  pub fn as_output_stream() -> OutputStreamSource {
+    Self::as_output_stream_with(DEFAULT_WRITE_TIMEOUT)
+  }
+
+  /// A source whose materialized [`OutputStream`](crate::dsl::OutputStream) feeds written bytes
+  /// downstream (`asOutputStream(writeTimeout)`). A write can block up to `write_timeout` waiting
+  /// for buffer space and stage acceptance.
+  /// If the deadline exceeds the range of the system clock, the write waits without a timeout.
+  #[must_use]
+  pub fn as_output_stream_with(write_timeout: Duration) -> OutputStreamSource {
+    OutputStreamSource::new(write_timeout)
   }
 
   /// Writes to the stream `factory` opens (`fromOutputStream(out, autoFlush)`).
