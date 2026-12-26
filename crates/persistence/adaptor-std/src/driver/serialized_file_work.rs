@@ -31,7 +31,7 @@ use fraktor_actor_kernel::kernel::{
 type Task = Box<dyn FnOnce() + Send>;
 
 thread_local! {
-  /// Whether this thread runs a sweep only to drop its tasks.
+  /// Whether the innermost sweep on this thread runs only to drop its tasks.
   static SWEEP_REFUSED: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -83,18 +83,22 @@ impl TaskExecutor for SweepContext {
   }
 }
 
-/// Marks the sweep of this thread as refused until it is dropped, also when the sweep unwinds.
-struct RefusedScope {
+/// Marks the innermost sweep of this thread as refused or accepted until it is dropped, also when the
+/// sweep unwinds.
+///
+/// Sweeps nest: the end of a refused sweep submits the next one, and a dispatcher may accept that one
+/// and run it on the calling thread.
+struct SweepScope {
   outer: bool,
 }
 
-impl RefusedScope {
-  fn enter() -> Self {
-    Self { outer: SWEEP_REFUSED.replace(true) }
+impl SweepScope {
+  fn enter(refused: bool) -> Self {
+    Self { outer: SWEEP_REFUSED.replace(refused) }
   }
 }
 
-impl Drop for RefusedScope {
+impl Drop for SweepScope {
   fn drop(&mut self) {
     SWEEP_REFUSED.set(self.outer);
   }
@@ -105,6 +109,7 @@ struct Sweep(Option<Task>);
 impl Sweep {
   fn run(mut self) {
     if let Some(sweep) = self.0.take() {
+      let _scope = SweepScope::enter(false);
       sweep();
     }
   }
@@ -113,7 +118,7 @@ impl Sweep {
 impl Drop for Sweep {
   fn drop(&mut self) {
     if let Some(sweep) = self.0.take() {
-      let _refused = RefusedScope::enter();
+      let _scope = SweepScope::enter(true);
       sweep();
     }
   }
