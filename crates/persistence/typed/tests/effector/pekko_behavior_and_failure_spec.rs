@@ -45,8 +45,9 @@ use fraktor_persistence_kernel::{
   extension::{PersistenceSetup, PluginSettings},
   journal::{
     protocol::{ReplayBatchResponse, ReplayResponse},
-    AsyncWriteJournal, JournalSettings,
+    AsyncWriteJournal, JournalSettings, ReplayFilterSettings,
   },
+  replay::ReplayFilterMode,
   snapshot::{SnapshotStore, SnapshotStoreSettings},
 };
 use fraktor_persistence_port::PersistencePluginId;
@@ -796,21 +797,50 @@ fn should_propagate_post_stop_error_when_first_behavior_has_already_ended() {
 #[test]
 fn should_replay_bounded_batches_and_isolate_timed_out_replay_across_restart() {
   let (journal, snaps) = (MemJournal::default(), MemSnapshotStore::default());
-  let j_settings =
-    JournalSettings::new().with_replay_batch_size(2).with_recovery_event_timeout(Duration::from_millis(100));
+  // The replay filter holds events back, so the ported spec turns it off as well.
+  let j_settings = JournalSettings::new()
+    .with_replay_batch_size(2)
+    .with_replay_filter(ReplayFilterSettings::new().with_mode(ReplayFilterMode::Off))
+    .with_recovery_event_timeout(Duration::from_millis(100));
   let kit = build_kit("ReplayBatching", &journal, &snaps, j_settings, SnapshotStoreSettings::new(), 10, true);
   let time = ManualTime::from_system(kit.system());
 
   seed_events(&kit, "batched-entity", &[1, 2, 3, 4, 5]);
 
   // First test: bounded replay batching recovers all 5 events cleanly across 3 batches (2+2+1).
+  // The journal produces a batch only after the effector has acknowledged the one before it.
+  journal.replay_gate.set_hold(true);
   let log1 = Arc::new(Mutex::new(Vec::new()));
-  let _a1 = kit.spawn(simple_behavior(base_config("batched-entity"), Arc::clone(&log1)));
+  let applied = Arc::new(Mutex::new(Vec::new()));
+  let applied_by_handler = Arc::clone(&applied);
+  let stepping = EventSourcedEffectorConfig::new(
+    "batched-entity",
+    || State(Vec::new(), PhantomData),
+    move |mut state: State, event: &Event| {
+      applied_by_handler.lock().expect("applied").push(event.0);
+      state.0.push(event.0);
+      state
+    },
+    IdAdapter,
+  );
+  let _a1 = kit.spawn(simple_behavior(stepping, Arc::clone(&log1)));
   run_until_idle(&kit);
+  assert!(applied.lock().expect("applied").is_empty());
+  for progress in [&[1, 2][..], &[1, 2, 3, 4]] {
+    assert_eq!(journal.replay_gate.pending(), 1);
+    journal.replay_gate.release(OpReply::Ok);
+    run_until_idle(&kit);
+    assert_eq!(*applied.lock().expect("applied"), progress);
+    assert!(log1.lock().expect("log1").is_empty(), "recovery ended after {progress:?}");
+  }
+  assert_eq!(journal.replay_gate.pending(), 1);
+  journal.replay_gate.release(OpReply::Ok);
+  run_until_idle(&kit);
+  assert_eq!(*applied.lock().expect("applied"), [1, 2, 3, 4, 5]);
   assert_eq!(*log1.lock().expect("log1"), ["recovered:[1, 2, 3, 4, 5]"]);
+  assert_eq!(journal.replay_gate.pending(), 0);
 
   // Second test: replay times out, restarts with backoff, and ignores stale ReplayBatchResponse.
-  journal.replay_gate.set_hold(true);
   let log2 = Arc::new(Mutex::new(Vec::new()));
   let signals = Arc::new(Mutex::new(Vec::new()));
   let sigs = Arc::clone(&signals);
