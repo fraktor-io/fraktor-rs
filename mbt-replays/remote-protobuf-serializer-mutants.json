@@ -1,0 +1,13 @@
+{
+  "spec": "crates/remote/kernel/specs/interface/remote_protobuf_serializer_contract.qnt",
+  "source": "crates/remote/kernel/tests/message_serializer/protobuf_replay.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-remote-kernel",
+  "target": "remote_inbound_deserialization_mbt_test",
+  "test": "message_serializer::protobuf_replay::remote_protobuf_serializer_rejects_each_mutant",
+  "job": "quint",
+  "step": "Remote kernel MBT"
+}

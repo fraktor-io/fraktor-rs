@@ -47,6 +47,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{to_value, Value};
 
 mod message_serializer {
+  mod protobuf_replay;
   mod replay;
 }
 
@@ -62,7 +63,7 @@ mod support {
   pub(super) use quint_replay::{
     drive, is_cache_mode, replay_cached, ComparedState, Log, Picks, ReplayDriver, Replayed,
   };
-  pub(super) use serializing_system::start_system;
+  pub(super) use serializing_system::{start_system, start_system_with};
 }
 
 const PEER: u64 = 1;

@@ -1143,6 +1143,8 @@ pub const fn fraktor_remote_kernel_domain::RestartWindow::max_restarts(&self) ->
 pub const fn fraktor_remote_kernel_domain::RestartWindow::new(max_restarts: i32, timeout_nanos: u64, now_nanos: u64) -> Self	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::RestartWindow::record_restart(&self, now_nanos: u64) -> (Self, bool)	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::RestartWindow::timeout_nanos(&self) -> u64	remote-restart-counter
+pub const fn fraktor_remote_kernel_domain::allow_list::ClassStanding::is_allowed(self) -> bool	remote-allow-list
+pub const fn fraktor_remote_kernel_domain::allow_list::ParseVerdict::of(class: ManifestClass, has_parser: bool) -> Self	remote-allow-list
 pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::complete_handshake(&self, uid: u64) -> (Self, IncarnationTransition)	remote-association-state
 pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::incarnation(&self) -> u32	remote-association-state
 pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::new() -> Self	remote-association-state
@@ -2018,6 +2020,10 @@ pub const fraktor_remote_kernel::kernel::serialization::MiscMessageSerializer::D
 pub const fraktor_remote_kernel::kernel::serialization::MiscMessageSerializer::NAME: &'static str	data-value
 pub const fraktor_remote_kernel::kernel::serialization::SystemMessageSerializer::DEFAULT_ID: SerializerId	data-value
 pub const fraktor_remote_kernel::kernel::serialization::SystemMessageSerializer::NAME: &'static str	data-value
+pub const fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufSerializer::DEFAULT_ID: SerializerId	data-value
+pub const fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufSerializer::NAME: &'static str	data-value
+pub const fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufTypeRegistry::DEFAULT_ALLOWED_CLASSES: [&'static str; 4]	remote-protobuf-serializer
+pub const fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufTypeRegistry::GENERATED_MESSAGE: &'static str	data-value
 pub const fraktor_remote_kernel_domain::PathHash::EMPTY: Self	data-value
 pub const fraktor_remote_kernel_domain::association_state::AssociationIncarnation::INITIAL_INCARNATION: u32	remote-association-state
 pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision::CONTROL_QUEUE_INDEX: usize	remote-unified-association
@@ -2373,6 +2379,8 @@ pub enum fraktor_remote_kernel::kernel::system_message::delivery::QueuedControl<
 pub enum fraktor_remote_kernel::kernel::system_message::delivery::SendRefusal	remote-system-message-runtime
 pub enum fraktor_remote_kernel::kernel::system_message::delivery::TakeOutcome<T>	remote-system-message-runtime
 pub enum fraktor_remote_kernel_domain::ResolvedReference	data-value
+pub enum fraktor_remote_kernel_domain::allow_list::ManifestClass	remote-allow-list
+pub enum fraktor_remote_kernel_domain::allow_list::ParseVerdict	remote-allow-list
 pub enum fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision	remote-association-state
 pub enum fraktor_remote_kernel_domain::association_state::IncarnationTransition	remote-association-state
 pub enum fraktor_remote_kernel_domain::association_state::OutboundMessageKind	remote-unified-association
@@ -5775,6 +5783,9 @@ pub fn fraktor_remote_kernel::kernel::serialization::artery::SystemMessageDelive
 pub fn fraktor_remote_kernel::kernel::serialization::artery::SystemMessageDeliveryAck::encode(&self) -> Result<Vec<u8>, EnvelopeError>	remote-control-wire-write
 pub fn fraktor_remote_kernel::kernel::serialization::artery::SystemMessageDeliveryNack::decode(message: &[u8]) -> Result<Self, EnvelopeError>	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::serialization::artery::SystemMessageDeliveryNack::encode(&self) -> Result<Vec<u8>, EnvelopeError>	remote-control-wire-write
+pub fn fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufSerializer::new(system: WeakActorSystem, identifier: SerializerId, registry: ProtobufTypeRegistry) -> Self	remote-protobuf-serializer
+pub fn fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufTypeRegistry::with_allowed_classes<'a>(mut self, names: impl IntoIterator<Item = &'a str>) -> Self	remote-protobuf-serializer
+pub fn fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufTypeRegistry::with_type<T, W, P>(mut self, name: &str, parents: &[& str], write: impl Fn(&T) -> Result<Vec<u8>, W> + Send + Sync + 'static, parse: impl Fn(&[u8]) -> Result<T, P> + Send + Sync + 'static) -> Self where T: Any + Send + Sync, W: fmt::Display, P: fmt::Display	remote-protobuf-serializer
 pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::on_association_stream_completed(&mut self, peer_uid: u64, queue_index: u8)	remote-idle-shutdown
 pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::on_flush_finished(&mut self, timeout_scheduled: bool)	remote-idle-shutdown
 pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::on_stream_completed(&mut self, stream_id: u8)	remote-idle-shutdown
@@ -9052,6 +9063,17 @@ pub fraktor_remote_kernel::kernel::system_message::delivery::TakeOutcome::Sent(S
 pub fraktor_remote_kernel_domain::ResolvedReference::EmptyLocal	data-value
 pub fraktor_remote_kernel_domain::ResolvedReference::Local { is_ask_reply: bool }	data-value
 pub fraktor_remote_kernel_domain::ResolvedReference::Remote { is_below_temp: bool }	data-value
+pub fraktor_remote_kernel_domain::allow_list::ClassStanding::has_listed_parent: bool	remote-allow-list
+pub fraktor_remote_kernel_domain::allow_list::ClassStanding::is_bound: bool	remote-allow-list
+pub fraktor_remote_kernel_domain::allow_list::ClassStanding::is_listed: bool	remote-allow-list
+pub fraktor_remote_kernel_domain::allow_list::ManifestClass::Absent	remote-allow-list
+pub fraktor_remote_kernel_domain::allow_list::ManifestClass::Known(ClassStanding)	remote-allow-list
+pub fraktor_remote_kernel_domain::allow_list::ManifestClass::Unknown	remote-allow-list
+pub fraktor_remote_kernel_domain::allow_list::ParseVerdict::NoManifest	remote-allow-list
+pub fraktor_remote_kernel_domain::allow_list::ParseVerdict::NoParser	remote-allow-list
+pub fraktor_remote_kernel_domain::allow_list::ParseVerdict::NotAllowed	remote-allow-list
+pub fraktor_remote_kernel_domain::allow_list::ParseVerdict::Parses	remote-allow-list
+pub fraktor_remote_kernel_domain::allow_list::ParseVerdict::UnknownClass	remote-allow-list
 pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::Deliver	remote-association-state
 pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropHarmlessQuarantined	remote-association-state
 pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropQuarantined	remote-association-state
@@ -9916,11 +9938,13 @@ pub mod fraktor_remote_kernel::kernel::queue_distribution	namespace
 pub mod fraktor_remote_kernel::kernel::remote_watcher	namespace
 pub mod fraktor_remote_kernel::kernel::serialization	data-value
 pub mod fraktor_remote_kernel::kernel::serialization::artery	data-value
+pub mod fraktor_remote_kernel::kernel::serialization::protobuf	namespace
 pub mod fraktor_remote_kernel::kernel::shutdown	namespace
 pub mod fraktor_remote_kernel::kernel::system_message	namespace
 pub mod fraktor_remote_kernel::kernel::system_message::acker	namespace
 pub mod fraktor_remote_kernel::kernel::system_message::delivery	namespace
 pub mod fraktor_remote_kernel::kernel::timer	namespace
+pub mod fraktor_remote_kernel_domain::allow_list	namespace
 pub mod fraktor_remote_kernel_domain::association_state	remote-association-state
 pub mod fraktor_remote_kernel_domain::compression_table	namespace
 pub mod fraktor_remote_kernel_domain::envelope_header	namespace
@@ -10786,6 +10810,8 @@ pub struct fraktor_remote_kernel::kernel::serialization::artery::Quarantined	dat
 pub struct fraktor_remote_kernel::kernel::serialization::artery::SystemMessageDeliveryAck	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::artery::SystemMessageDeliveryEnvelope	data-value
 pub struct fraktor_remote_kernel::kernel::serialization::artery::SystemMessageDeliveryNack	data-value
+pub struct fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufSerializer	remote-protobuf-serializer
+pub struct fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufTypeRegistry	remote-protobuf-serializer
 pub struct fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown	remote-idle-shutdown
 pub struct fraktor_remote_kernel::kernel::shutdown::IdleShutdownSettings	remote-idle-shutdown
 pub struct fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation	remote-idle-shutdown
@@ -10799,6 +10825,7 @@ pub struct fraktor_remote_kernel::kernel::timer::RemoteTimerSignal	remote-timer
 pub struct fraktor_remote_kernel::kernel::timer::SchedulerRemoteTimer	remote-timer
 pub struct fraktor_remote_kernel_domain::PathHash	data-value
 pub struct fraktor_remote_kernel_domain::RestartWindow	remote-restart-counter
+pub struct fraktor_remote_kernel_domain::allow_list::ClassStanding	remote-allow-list
 pub struct fraktor_remote_kernel_domain::association_state::AssociationIncarnation	remote-association-state
 pub struct fraktor_remote_kernel_domain::compression_table::CompressionIndex	data-value
 pub struct fraktor_remote_kernel_domain::compression_table::CountMinBucket	data-value

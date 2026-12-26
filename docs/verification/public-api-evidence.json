@@ -6306,6 +6306,38 @@
     ],
     "scope": "An OutboundConnection and an InboundConnection carry messages with the MessageSerializer of a real actor system: which identifier and manifest a message gets, which messages are dropped at the sender, and which headers the receiver refuses, with negative controls naming the action and the fields that differ."
   },
+  "remote-allow-list": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#class_standing_is_allowed_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#parse_verdict_parses_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#parse_verdict_not_allowed_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#parse_verdict_no_parser_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#parse_verdict_no_manifest_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#parse_verdict_unknown_class_iff"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_protobuf_serializer_contract.qnt#parsersReadOnlyAllowedClasses",
+      "crates/remote/kernel/specs/interface/remote_protobuf_serializer_contract.qnt#onlyStrangersAreRefused"
+    ],
+    "mbt": [
+      "remote-protobuf-serializer"
+    ],
+    "scope": "For every manifest and every class, which one of the five verdicts it gets, and that bytes reach a parser only when the class is allowed and has one."
+  },
+  "remote-protobuf-serializer": {
+    "mbt": [
+      "remote-protobuf-serializer"
+    ],
+    "pbt": [
+      "crates/remote/kernel/tests/message_serializer/protobuf_serializer_spec.rs#write_every_registered_type_and_no_other",
+      "crates/remote/kernel/tests/message_serializer/protobuf_serializer_spec.rs#disallow_deserialization_of_classes_that_are_neither_bound_nor_allowed"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_protobuf_serializer_contract.qnt#parsersReadOnlyAllowedClasses",
+      "crates/remote/kernel/specs/interface/remote_protobuf_serializer_contract.qnt#onlyStrangersAreRefused"
+    ],
+    "scope": "The serialization of a real actor system writes and reads registered types: which manifests are refused, which parsers get bytes, and that a refused class is reported, with negative controls naming the action and the fields that differ."
+  },
   "remote-actor-message-serializers": {
     "pbt": [
       "crates/remote/kernel/tests/message_serializer/system_message_serialization_spec.rs#serialize_and_deserialize_each_system_message",
