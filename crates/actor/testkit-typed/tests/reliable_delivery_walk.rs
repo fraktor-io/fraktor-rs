@@ -17,7 +17,13 @@
 //! Replays walks of a contract on a [`DeliveryPath`](super::reliable_delivery_path::DeliveryPath) and
 //! records the first state that differs.
 
-use std::{cell::RefCell, fmt::Debug, fs, io, path::Path, rc::Rc};
+use std::{
+  cell::RefCell,
+  fmt::Debug,
+  fs, io,
+  path::{Path, PathBuf},
+  rc::Rc,
+};
 
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
@@ -25,7 +31,7 @@ use quint_connect::{
   Result, State,
 };
 use serde::{de::DeserializeOwned, Deserialize};
-use tempfile::NamedTempFile;
+use tempfile::TempDir;
 
 /// One walk on the real controllers.
 pub(super) trait Walk: Sized {
@@ -132,13 +138,34 @@ pub(super) fn replay_cached_mutant<W: Walk>(spec: &str, name: &str, driver: Walk
   ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &format!("{contract}/mutant/{name}"), driver)
 }
 
-/// Writes `spec` with `from` replaced by `to`.
-pub(super) fn mutant_copy(spec: &str, from: &str, to: &str) -> NamedTempFile {
-  let source = fs::read_to_string(spec).expect("read the contract");
-  assert_eq!(source.matches(from).count(), 1, "mutant target `{from}`");
-  let copy = tempfile::Builder::new().suffix(".qnt").tempfile().expect("create temp spec");
-  fs::write(copy.path(), source.replace(from, to)).expect("write the mutant");
-  copy
+/// A broken copy of a spec in a directory of its own, removed on drop.
+///
+/// The copy keeps the file name of the spec: `xtask mbt-trace-evidence` ties a trace of a spec
+/// outside the repository to its registration by that name.
+pub(super) struct MutantCopy {
+  _dir: TempDir,
+  path: PathBuf,
+}
+
+impl MutantCopy {
+  /// Writes `source` under the file name of `spec`.
+  pub(super) fn write(spec: &str, source: &str) -> Self {
+    let dir = tempfile::tempdir().expect("isolate the mutant");
+    let path = dir.path().join(Path::new(spec).file_name().expect("a spec file"));
+    fs::write(&path, source).expect("write the mutant");
+    Self { _dir: dir, path }
+  }
+
+  pub(super) fn path(&self) -> &Path {
+    &self.path
+  }
+}
+
+/// Writes `spec` with `from`, which it holds once, replaced by `to`.
+pub(super) fn mutant_copy(spec: &str, from: &str, to: &str) -> MutantCopy {
+  let source = fs::read_to_string(spec).expect("read the spec");
+  assert_eq!(source.matches(from).count(), 1, "the mutation names one place in {spec}: `{from}`");
+  MutantCopy::write(spec, &source.replace(from, to))
 }
 
 /// The state that made the replay of a broken version fail.
@@ -146,4 +173,13 @@ pub(super) fn divergence<O: Debug>(replayed: Result, mismatch: &Mismatch<O>) -> 
   let error = replayed.expect_err("the mutant must diverge from the controllers");
   let recorded = mismatch.borrow_mut().take();
   recorded.unwrap_or_else(|| panic!("the mutant must record a state divergence: {error:#}"))
+}
+
+#[test]
+fn a_mutant_copy_keeps_the_file_name_of_its_spec() {
+  let spec = "../typed/specs/impl/typed_delivery_impl.qnt";
+  let copy = mutant_copy(spec, "module typed_delivery ", "module typed_delivery_mutant ");
+  assert_eq!(copy.path().file_name(), Path::new(spec).file_name(), "the evidence check finds the spec by this name");
+  let written = fs::read_to_string(copy.path()).expect("read the mutant");
+  assert!(written.contains("module typed_delivery_mutant "), "the copy holds the mutation");
 }

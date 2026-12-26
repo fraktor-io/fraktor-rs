@@ -19,7 +19,7 @@
 
 use std::{
   cell::RefCell,
-  fs, io,
+  io,
   path::Path,
   rc::Rc,
   sync::{
@@ -42,7 +42,10 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
-use super::reliable_delivery_retry_test::{settle, DebugFilter, ManualClock};
+use super::{
+  reliable_delivery_retry_test::{settle, DebugFilter, ManualClock},
+  reliable_delivery_walk::mutant_copy,
+};
 
 const SPEC: &str = "../typed/specs/interface/typed_delivery_retry_interval_contract.qnt";
 const SEED: &str = "0x2394";
@@ -253,11 +256,8 @@ fn replay_mutant(name: &str, from: &str, to: &str) -> Divergence {
     let entry = format!("typed_delivery_retry_interval_contract/mutant/{name}");
     ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry, driver)
   } else {
-    let source = fs::read_to_string(SPEC).expect("read the interval contract");
-    assert!(source.contains(from), "mutant target `{from}` not found in {SPEC}");
-    let temp = tempfile::Builder::new().suffix(".qnt").tempfile().expect("create temp spec");
-    fs::write(temp.path(), source.replace(from, to)).expect("write interval mutant");
-    run_test(driver, config(&temp.path().to_string_lossy()))
+    let copy = mutant_copy(SPEC, from, to);
+    run_test(driver, config(&copy.path().to_string_lossy()))
   }
   .expect_err("mutant must diverge from runtime");
   let recorded = mismatch.borrow_mut().take();

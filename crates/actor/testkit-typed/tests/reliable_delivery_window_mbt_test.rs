@@ -19,7 +19,7 @@
 
 use std::{
   cell::RefCell,
-  fs, io, mem,
+  io, mem,
   panic::{catch_unwind, AssertUnwindSafe},
   path::Path,
   rc::Rc,
@@ -47,6 +47,8 @@ use quint_connect::{
   Driver, Result, State, Step,
 };
 use serde::Deserialize;
+
+use super::reliable_delivery_walk::mutant_copy;
 
 const SPEC: &str = "../typed/specs/interface/typed_delivery_window_contract.qnt";
 const SCHEDULER_TICK: Duration = Duration::from_millis(10);
@@ -356,11 +358,8 @@ fn replay_window_mutant(
     ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
       .expect_err("mutant must diverge from runtime")
   } else {
-    let source = fs::read_to_string(SPEC).expect("read typed_delivery_window_contract.qnt");
-    assert!(source.contains(from), "mutant target `{from}` not found in {SPEC}");
-    let temp = tempfile::Builder::new().suffix(".qnt").tempfile().expect("create temp spec");
-    let path = temp.path().to_string_lossy().into_owned();
-    fs::write(&path, source.replace(from, to)).expect("write window mutant");
+    let copy = mutant_copy(SPEC, from, to);
+    let path = copy.path().to_string_lossy();
     run_window_mbt(&path, init, step, seed, max_samples, max_steps, driver)
       .expect_err("mutant must diverge from runtime")
   };
