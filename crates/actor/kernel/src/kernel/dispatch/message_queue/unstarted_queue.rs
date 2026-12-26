@@ -428,6 +428,22 @@ impl UnstartedQueue {
       | None => &self.buffer,
     }
   }
+
+  /// Returns the real queue once it has taken over, as Pekko's `underlying` is
+  /// the real cell after `swapCell` (`RepointableActorRef.scala:70`,
+  /// `:247-249`). It then holds every message, and a look needs no other lock.
+  ///
+  /// Nothing is kept here any more by then, and nothing comes back. The move
+  /// sets `settled` once `buffer` and `late` are empty, inside `move_lock` or
+  /// the lock of `late`, and a sender reads `settled` inside the same lock
+  /// before it keeps an envelope. On a host that cannot block, `buffer` is
+  /// closed since the move began.
+  ///
+  /// Ask this before `real`: an envelope may still move there between a look at
+  /// `real` and the end of the move.
+  fn taken_over(&self) -> Option<&dyn MessageQueue> {
+    self.is_settled().then(|| self.current())
+  }
 }
 
 impl MessageQueue for UnstartedQueue {
@@ -457,11 +473,17 @@ impl MessageQueue for UnstartedQueue {
   }
 
   fn has_messages(&self) -> bool {
+    if let Some(real) = self.taken_over() {
+      return real.has_messages();
+    }
     let in_real = self.real.get().is_some_and(|real| real.has_messages());
     in_real || self.buffer.has_messages() || self.late.with(|late| !late.is_empty())
   }
 
   fn has_own_messages(&self) -> bool {
+    if let Some(real) = self.taken_over() {
+      return real.has_own_messages();
+    }
     self.current().has_own_messages() || !self.late.with(|late| late.is_empty())
   }
 
@@ -486,6 +508,9 @@ impl MessageQueue for UnstartedQueue {
   }
 
   fn number_of_messages(&self) -> usize {
+    if let Some(real) = self.taken_over() {
+      return real.number_of_messages();
+    }
     let in_real = self.real.get().map_or(0, |real| real.number_of_messages());
     in_real + self.buffer.number_of_messages() + self.late.with(|late| late.len())
   }

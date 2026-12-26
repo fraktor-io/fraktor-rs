@@ -57,19 +57,22 @@ fn a_send_makes_two_allocations_and_takes_no_lock() {
   );
 }
 
-/// The queue in which `system.actor_of` keeps what comes before the start stays
-/// around the real one (`UnstartedQueue`), and the look at the end of a run asks
-/// it too.
+/// `system.actor_of` keeps what comes before the start in a queue of its own
+/// (`UnstartedQueue`). Nothing is kept there once the real queue has taken over,
+/// so an actor that has started costs what a child costs. Pekko sends to the real
+/// cell alone after `swapCell` (`RepointableActorRef.scala:195`, `:247-249`).
 #[test]
-fn a_run_of_a_top_level_actor_takes_two_more_locks_when_it_ends_idle() {
+fn a_run_of_a_top_level_actor_takes_the_locks_of_a_child() {
   let path = Path::of("top_level", |rig| {
     let actor = rig.system.actor_of(sink());
     move || actor.tell(1_u32, actor.no_sender())
   });
 
+  assert_eq!(path.scheduled_send, Counts { allocations: 2, sections: 0, submitted: 0 });
   assert_eq!(path.idle_send, Counts { allocations: 2, sections: POOL_SECTIONS_OF_A_HAND_OVER, submitted: 1 });
-  assert_eq!(path.run_of_one, Counts { allocations: 0, sections: 5, submitted: 0 });
-  assert_eq!(path.full_run, Counts { allocations: 0, sections: 8, submitted: 0 });
+  assert_eq!(path.run_of_one, Counts { allocations: 0, sections: 3, submitted: 0 });
+  assert_eq!(path.delivery(), Counts { allocations: 0, sections: 1, submitted: 0 });
+  assert_eq!(path.full_run, Counts { allocations: 0, sections: 6, submitted: 0 });
   assert_eq!(
     path.full_run_with_rest,
     Counts { allocations: 0, sections: 6 + POOL_SECTIONS_OF_A_HAND_OVER, submitted: 1 }
