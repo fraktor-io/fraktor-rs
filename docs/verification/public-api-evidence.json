@@ -77,6 +77,19 @@
     ],
     "scope": "Resolve default fraktor:// and explicit pekko:// URI schemes across BootstrapSetup, ActorSystem, and ArterySettings accept-protocol-names."
   },
+  "actor-system-name": {
+    "lean": [
+      "tools/lean/product/ActorSystemName/Proofs.lean#is_valid_name_bytes_refines",
+      "tools/lean/product/ActorSystemName/Proofs.lean#constructor_accepts_iff_predicate"
+    ],
+    "mbt": [
+      "actor-system-name"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/interface/actor_system_name_contract.qnt#invariant"
+    ],
+    "scope": "ActorSystem::try_new for every class of names: empty, a leading symbol, a character that is not allowed inside, and valid names. The actor-system-name replay creates real systems and compares whether each name is accepted, and the Lean proof covers the check of the name over all strings."
+  },
   "actor-termination-state": {
     "mbt": [
       "actor-system-lifecycle-status",

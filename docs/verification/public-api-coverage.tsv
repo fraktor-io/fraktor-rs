@@ -2965,7 +2965,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::terminate
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::terminate_and_run(&mut self) -> TerminationFuture	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::thread_factory(&self) -> Arc<dyn ThreadFactory>	thread-names
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_actor_of(&mut self, props: Props, name: Option<&str>) -> Result<ActorRef, ActorCreationError>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_new(name: &str, boundary: Arc<dyn ShardBoundary>) -> Result<Self, InvalidActorSystemNameException>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_new(name: &str, boundary: Arc<dyn ShardBoundary>) -> Result<Self, InvalidActorSystemNameException>	actor-system-name
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_run_one(&mut self) -> Option<bool>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_with_guardian_init(name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup, guardian: Props, after_library_extensions: impl FnOnce(&mut Self) -> Result<(), ExtensionError>) -> Result<Self, ExtensionError>	typed-extensions
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem::try_with_setup(name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Result<Self, ConfigurationError>	startup-dispatcher-refusal
