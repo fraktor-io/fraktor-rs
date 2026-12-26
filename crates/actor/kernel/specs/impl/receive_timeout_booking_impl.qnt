@@ -37,8 +37,7 @@
 // None of these shows: a timeout comes at the tick it comes at in Pekko.
 //
 // Time is counted in half ticks, so a reading can fall between two boundaries.
-// The order of the messages of one actor is modelled in receive_timeout.qnt,
-// and a replaced clock in executor_timer_deadline.qnt.
+// The order of the messages of one actor is modelled in receive_timeout_impl.qnt.
 //
 // | spec | Rust |
 // |---|---|
