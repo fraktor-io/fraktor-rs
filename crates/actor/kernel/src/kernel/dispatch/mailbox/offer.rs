@@ -20,14 +20,21 @@
 use alloc::vec::Vec;
 use core::time::Duration;
 
+use portable_atomic::{fence, Ordering};
+
 use crate::kernel::{
   dispatch::{
+    calling_thread::ManualTask,
     mailbox::{Mailbox, MailboxCell, Refused},
     message_queue::{ClassifiedEnvelope, UnstartedOffer},
   },
   message::Envelope,
   sync::Arc,
 };
+
+#[cfg(test)]
+#[path = "offer_test.rs"]
+mod tests;
 
 /// What one offer of a normal message came to.
 pub(crate) enum Offer {
@@ -89,6 +96,43 @@ impl<C: MailboxCell> Mailbox<C> {
     }
     late.extend(result.err().into_iter().flatten());
     Err(late)
+  }
+
+  /// Puts `envelope` on the queue if nothing of the user's runs on the way: the
+  /// queue is [plain](Self::with_plain_queue), no interceptor looks on, and
+  /// neither the start of an attached actor nor the head of a router keeps
+  /// messages back. Such a push cannot throw, so the sender makes it without the
+  /// failure catcher that stands for the `catch` around every send of Pekko
+  /// (`actor/dungeon/Dispatch.scala:172-179`).
+  ///
+  /// Returns whether the mailbox may need a run, which
+  /// [`dispatch_pushed`](Self::dispatch_pushed) makes. If not, the run that has
+  /// the scheduled bit already finds the envelope, or the start of the actor.
+  ///
+  /// # Errors
+  ///
+  /// Hands the envelope back when one of these does not hold, or when the
+  /// queue has closed. [`send`](Self::send) then does all of it.
+  pub(crate) fn push_plainly(&self, envelope: Envelope) -> Result<bool, Envelope> {
+    let is_plain = self.has_plain_queue
+      && !self.observer.is_bound()
+      && self.routing.is_open()
+      && self.unstarted.as_ref().is_none_or(|unstarted| unstarted.is_settled());
+    if !is_plain {
+      return Err(envelope);
+    }
+    self.queue.enqueue(envelope)?;
+    // The fence of `try_schedule`, between the push and what this reads.
+    fence(Ordering::SeqCst);
+    Ok(self.is_started() && !self.status.is_scheduled())
+  }
+
+  /// Hands a run to the dispatcher when this call wins the scheduled bit, after
+  /// [`push_plainly`](Self::push_plainly) and its fence.
+  ///
+  /// Returns `false` when [`send`](Self::send) returns `Ok(false)`.
+  pub(crate) fn dispatch_pushed(mailbox: &Arc<Self>) -> bool {
+    Self::try_schedule_after_fence(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)))
   }
 
   /// Puts a normal message on the queue. When a bounded queue is full and

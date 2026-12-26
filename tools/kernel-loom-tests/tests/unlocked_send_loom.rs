@@ -131,29 +131,26 @@ fn loom_finds_the_envelope_read_before_it_is_written_without_acquire_or_release(
   }
 }
 
+/// A send inside the failure catcher, and the push that needs none.
+const SENDS: [(&str, fn()); 2] = [
+  ("a_message_comes_while_a_run_ends", wake_up::a_message_comes_while_a_run_ends),
+  ("a_plain_push_comes_while_a_run_ends", wake_up::a_plain_push_comes_while_a_run_ends),
+];
+
 #[test]
 fn no_message_is_stranded_when_it_comes_while_a_run_ends() {
-  let failure = explore(
-    "a_message_comes_while_a_run_ends",
-    wake_up::WATCHED,
-    LeftOut::Nothing,
-    wake_up::a_message_comes_while_a_run_ends,
-  );
-
-  assert_eq!(failure, None);
+  for (name, model) in SENDS {
+    assert_eq!(explore(name, wake_up::WATCHED, LeftOut::Nothing, model), None);
+  }
 }
 
 #[test]
 fn loom_finds_the_message_stranded_without_the_fence() {
-  let failure = explore(
-    "a_message_comes_while_a_run_ends",
-    wake_up::WATCHED,
-    LeftOut::Fences,
-    wake_up::a_message_comes_while_a_run_ends,
-  );
-
-  let message = failure.expect("loom finds the order in which neither side sees the other");
-  assert!(message.contains("nobody runs the mailbox, and its queue still holds [2]"), "{message}");
+  for (name, model) in SENDS {
+    let message = explore(name, wake_up::WATCHED, LeftOut::Fences, model)
+      .expect("loom finds the order in which neither side sees the other");
+    assert!(message.contains("nobody runs the mailbox, and its queue still holds [2]"), "{name}: {message}");
+  }
 }
 
 /// This model has hundreds of thousands of orders. loom tries those that take

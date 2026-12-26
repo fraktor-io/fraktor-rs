@@ -40,16 +40,34 @@ pub const WATCHED: &[&str] = &["sync/atomic_list.rs", "mailbox/status.rs", "mail
 /// wins the scheduled bit runs the mailbox, as its dispatcher would. Both
 /// messages are handled, in order, whatever the two see of each other.
 pub fn a_message_comes_while_a_run_ends() {
+  a_send_meets_the_end_of_a_run(|mailbox| {
+    assert!(mailbox.enqueue(numbered(2)).is_ok(), "the mailbox is open");
+    Mailbox::try_schedule(mailbox)
+  });
+}
+
+/// The same with a sender that pushes without a failure catcher (#101). Its one
+/// fence comes with the push, and it leaves the message to a run that has the
+/// scheduled bit without trying for the bit.
+pub fn a_plain_push_comes_while_a_run_ends() {
+  a_send_meets_the_end_of_a_run(|mailbox| {
+    let Ok(may_need_a_run) = mailbox.push_plainly(numbered(2)) else { panic!("the queue is plain and open") };
+    if may_need_a_run {
+      Mailbox::try_schedule_after_fence(mailbox)
+    } else {
+      None
+    }
+  });
+}
+
+fn a_send_meets_the_end_of_a_run(send: fn(&Arc<Mailbox<Recorder>>) -> Option<MailboxRun<Recorder>>) {
   let mailbox = mailbox();
   assert!(mailbox.enqueue(numbered(1)).is_ok(), "the mailbox is open");
   let run = Mailbox::try_schedule(&mailbox);
   assert!(run.is_some(), "nobody else schedules the mailbox yet");
   let sender = {
     let mailbox = Arc::clone(&mailbox);
-    thread::spawn(move || {
-      assert!(mailbox.enqueue(numbered(2)).is_ok(), "the mailbox is open");
-      run_until_idle(Mailbox::try_schedule(&mailbox));
-    })
+    thread::spawn(move || run_until_idle(send(&mailbox)))
   };
 
   run_until_idle(run);
@@ -168,7 +186,8 @@ fn new_mailbox() -> Mailbox<Recorder> {
     RunLimits::new(Throughput::new(1)),
     Weak::new(),
     Arc::new(|_refused: Envelope| {}),
-  );
+  )
+  .with_plain_queue(true);
   mailbox.put_back_cell(Box::new(Recorder::default()));
   assert!(!mailbox.is_closed());
   assert!(!mailbox.has_messages() && !mailbox.has_system_messages(), "nothing waits yet");

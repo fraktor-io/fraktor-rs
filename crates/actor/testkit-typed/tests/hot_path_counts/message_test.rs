@@ -22,7 +22,8 @@ use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, supervision::Acto
 use fraktor_actor_kernel::kernel::message::Message;
 
 use super::harness::{
-  allocated_bytes, counted, follow_message, handles, references, report, sink, steady, Counts, Path, Rig, THROUGHPUT,
+  allocated_bytes, catches, counted, follow_message, handles, references, report, sink, steady, Counts, Path, Rig,
+  THROUGHPUT,
 };
 
 /// A send and its delivery in every state of the mailbox.
@@ -86,6 +87,26 @@ fn a_message_that_is_made_before_the_send_leaves_the_send_one_allocation() {
     })
   });
   assert_eq!(node.allocations, 1, "the node of the queue");
+}
+
+/// The failure catcher stands for the `catch` around every send of Pekko
+/// (`actor/dungeon/Dispatch.scala:172-179`). A send needs it for what the user
+/// may have written, such as the executor that gets the run. The push on the
+/// default queue is not among that.
+#[test]
+fn only_a_send_that_hands_a_run_over_needs_the_failure_catcher() {
+  counted("catcher", |rig| {
+    let receivers = [("child", rig.child()), ("top_level", rig.system.actor_of(sink()))];
+    rig.run_all();
+    for (name, receiver) in receivers {
+      let [idle, scheduled, again] = [(); 3].map(|()| catches(|| receiver.tell(1_u32, receiver.no_sender())));
+      report(&format!("{name}: catcher runs of an idle send"), &idle);
+      report(&format!("{name}: catcher runs of a scheduled send"), &scheduled);
+      assert_eq!([idle, scheduled, again], [1, 0, 0]);
+      rig.run_all();
+    }
+    Counts::default()
+  });
 }
 
 /// Returns how many handles of `sender` the messages take that `tell` sends, each
