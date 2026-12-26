@@ -16,7 +16,16 @@ import ForkJoinDecision
 #print axioms ForkJoinDecision.Proofs.effective_limit_saturates
 #print axioms ForkJoinDecision.Proofs.shown_spec
 #print axioms ForkJoinDecision.Proofs.flag_spec
+#print axioms ForkJoinDecision.Proofs.pack_spec
+#print axioms ForkJoinDecision.Proofs.count_at_spec
+#print axioms ForkJoinDecision.Proofs.flag_at_spec
+#print axioms ForkJoinDecision.Proofs.unpack_spec
+#print axioms ForkJoinDecision.Proofs.places_are_apart
+#print axioms ForkJoinDecision.Proofs.a_word_shows_its_gate
+#print axioms ForkJoinDecision.Proofs.the_gate_shows_the_view
 #print axioms ForkJoinDecision.Proofs.calls_for_worker_spec
+#print axioms ForkJoinDecision.Proofs.a_fitted_gate_hides_no_call
+#print axioms ForkJoinDecision.Proofs.the_gate_hides_no_call
 #print axioms ForkJoinDecision.Proofs.turn_of_spec
 #print axioms ForkJoinDecision.Proofs.the_turn_goes_round
 #print axioms ForkJoinDecision.Proofs.foreign_work_is_claimed_at_the_cap

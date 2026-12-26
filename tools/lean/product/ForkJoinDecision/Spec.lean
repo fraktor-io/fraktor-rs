@@ -33,8 +33,7 @@ From `crates/actor/adaptor-std/specs/impl/std_fork_join_handover_impl.qnt`:
 | `nextInTurn` | `slotsBefore` |
 
 The pool shows its `Gate` in one word, which has 15 bits for each count. The
-model leaves that out. The way into the word and back has no theorem yet, except
-for the cut of one count at `countMax`.
+model leaves that out, and `Gate.fitted` says what the word has to show.
 -/
 
 namespace ForkJoinDecision.Spec
@@ -218,6 +217,11 @@ structure Gate where
 
 /-- The largest count that 15 bits hold. -/
 def countMax : Nat := 32767
+
+/-- `g` with each count cut down to one that fits. -/
+def Gate.fitted (g : Gate) : Gate :=
+  { g with asleep := min g.asleep countMax, signalled := min g.signalled countMax,
+           starting := min g.starting countMax, unspawned := min g.unspawned countMax }
 
 /-- `callsForWorker`: a submission that leaves `waiting` tasks in its queue goes
 to the pool's lock. -/
