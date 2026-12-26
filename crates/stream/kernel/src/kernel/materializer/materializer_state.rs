@@ -21,7 +21,10 @@ use core::time::Duration;
 use fraktor_actor_kernel::kernel::{actor::ClassicActorSystemProvider, timing::timeout::Timeout};
 
 use super::{StreamMaterializer, StreamSnapshotsFuture, SystemMaterializer};
-use crate::kernel::{error::StreamError, stage_actor::StreamSupervisorCommand};
+use crate::kernel::{
+  error::{MaterializerError, StreamError},
+  stage_actor::StreamSupervisorCommand,
+};
 
 /// "Arbitrary timeout: operation should always be quick, when it times out it will be because the
 /// materializer stopped" (`MaterializerState.scala:66`).
@@ -40,9 +43,8 @@ impl MaterializerState {
   /// Returns [`StreamError`] when `materializer` has no supervisor, so that no actor runs its
   /// streams.
   pub fn stream_snapshots(materializer: &StreamMaterializer) -> Result<StreamSnapshotsFuture, StreamError> {
-    let supervisor = materializer.supervisor().ok_or_else(|| {
-      StreamError::from_message("IllegalArgumentException: Unsupported Materializer without a StreamSupervisor")
-    })?;
+    let supervisor =
+      materializer.supervisor().ok_or_else(|| StreamError::from_error(MaterializerError::Unsupported))?;
     let question = StreamSupervisorCommand::GetChildrenSnapshots(SNAPSHOT_TIMEOUT);
     Ok(StreamSnapshotsFuture::new(supervisor.actor_ref().ask_with_status(question, Timeout::new(SNAPSHOT_TIMEOUT))))
   }

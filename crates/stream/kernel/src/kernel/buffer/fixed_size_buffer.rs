@@ -20,7 +20,7 @@ use alloc::vec::Vec;
 
 use fraktor_stream_kernel_domain::buffer::{BufferAllocationKind, ModuloRebase};
 
-use super::StreamBuffer;
+use super::{BufferError, StreamBuffer};
 use crate::kernel::error::StreamError;
 
 /// Fixed-capacity ring buffer supporting both power-of-two masking and modulo rebase.
@@ -37,9 +37,13 @@ pub struct FixedSizeBuffer<T> {
 
 impl<T: Send> FixedSizeBuffer<T> {
   /// Creates a fixed-size buffer with the given `capacity` (`>= 1`).
-  pub fn new(capacity: usize) -> Result<Self, StreamError> {
+  ///
+  /// # Errors
+  ///
+  /// Returns [`BufferError::ZeroSize`] when `capacity` is zero.
+  pub fn new(capacity: usize) -> Result<Self, BufferError> {
     if capacity == 0 {
-      return Err(StreamError::from_message("FixedSizeBuffer size must be > 0"));
+      return Err(BufferError::ZeroSize);
     }
     let is_pow2 = capacity.is_power_of_two();
     let kind = if is_pow2 { BufferAllocationKind::PowerOfTwoFixed } else { BufferAllocationKind::ModuloFixed };

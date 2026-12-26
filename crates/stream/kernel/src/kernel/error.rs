@@ -18,7 +18,9 @@
 
 mod abrupt_stage_termination_error;
 mod abrupt_termination_error;
+mod additional_subscriber_error;
 mod buffer_overflow_error;
+mod materializer_error;
 mod message_stream_error;
 mod never_materialized_error;
 mod no_more_elements_needed_error;
@@ -31,7 +33,9 @@ mod watched_actor_terminated_error;
 
 pub use abrupt_stage_termination_error::AbruptStageTerminationError;
 pub use abrupt_termination_error::AbruptTerminationError;
+pub use additional_subscriber_error::AdditionalSubscriberError;
 pub use buffer_overflow_error::BufferOverflowError;
+pub use materializer_error::MaterializerError;
 pub use message_stream_error::MessageStreamError;
 pub use never_materialized_error::NeverMaterializedError;
 pub use no_more_elements_needed_error::NoMoreElementsNeededError;

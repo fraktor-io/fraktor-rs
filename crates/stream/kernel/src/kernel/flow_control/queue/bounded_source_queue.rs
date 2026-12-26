@@ -22,7 +22,7 @@ mod tests;
 
 use alloc::collections::VecDeque;
 
-use super::QueueOfferResult;
+use super::{QueueError, QueueOfferResult};
 use crate::kernel::{
   error::StreamError,
   stage::callback::AsyncCallback,
@@ -137,7 +137,7 @@ impl<T: Send + 'static> BoundedSourceQueue<T> {
       },
       | Err(rejected) => {
         drop(rejected);
-        Err(StreamError::from_message("IllegalStateException: Stream is already completed"))
+        Err(StreamError::from_error(QueueError::AlreadyCompleted))
       },
     }
   }

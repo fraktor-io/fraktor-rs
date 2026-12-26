@@ -17,6 +17,7 @@
 //! Operators that connect streams and actors: `Source.actorRef`, `Source.actorRefWithBackpressure`,
 //! `Sink.actorRef`, `Sink.actorRefWithBackpressure` (#1898), `Flow.ask`, and `Flow.watch` (#255).
 
+mod actor_interop_error;
 mod actor_ref_backpressure_sink;
 mod actor_ref_backpressure_source;
 mod actor_ref_sink;
@@ -34,6 +35,7 @@ mod source_core;
 mod source_element;
 mod watch_stage;
 
+pub use actor_interop_error::ActorInteropError;
 pub use actor_ref_backpressure_sink::ActorRefBackpressureSink;
 pub use actor_ref_backpressure_source::ActorRefBackpressureSource;
 pub use actor_ref_sink::ActorRefSink;

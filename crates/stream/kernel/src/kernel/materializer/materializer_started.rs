@@ -16,10 +16,8 @@
 
 //! The answer of the materializer guardian (`MaterializerGuardian.scala:38`).
 
-use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
-
-use super::StreamMaterializer;
+use super::{StreamMaterializer, SystemMaterializerError};
 
 /// The materializer that [`MaterializerGuardian`](super::MaterializerGuardian) started, or why its
 /// `StreamSupervisor` was refused.
-pub(crate) struct MaterializerStarted(pub(super) Result<StreamMaterializer, ActorCreationError>);
+pub(crate) struct MaterializerStarted(pub(super) Result<StreamMaterializer, SystemMaterializerError>);

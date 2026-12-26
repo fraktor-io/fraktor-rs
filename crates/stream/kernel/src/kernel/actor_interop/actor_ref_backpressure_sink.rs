@@ -27,7 +27,7 @@ use fraktor_stream_kernel_domain::actor_interop::BackpressureSinkBuffer;
 
 use super::{
   numeric_ack::{is_same_shared_float, numeric_ack_from_payload},
-  BackpressureSinkCore,
+  ActorInteropError, BackpressureSinkCore,
 };
 use crate::kernel::{
   attributes::InputBufferAttribute,
@@ -284,9 +284,7 @@ impl<T: Any + Send + Sync> SinkStage for ActorRefBackpressureSink<T> {
     let start_core = core.clone();
     logic.set_pre_start(move |cx| {
       if limits.is_none() {
-        return Err(StreamError::from_message(
-          "IllegalArgumentException: requirement failed: Buffer size must be greater than 0",
-        ));
+        return Err(StreamError::from_error(ActorInteropError::ZeroBufferSize));
       }
       // ActorRefBackpressureSinkStage.scala:70-75
       cx.set_keep_going(true);

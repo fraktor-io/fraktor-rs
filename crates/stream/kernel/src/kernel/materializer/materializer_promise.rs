@@ -19,13 +19,12 @@
 use alloc::boxed::Box;
 use core::time::Duration;
 
-use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_port::{execution_host, WakeSignal};
 
-use super::StreamMaterializer;
+use super::{StreamMaterializer, SystemMaterializerError};
 use crate::kernel::sync::{Arc, LockCell};
 
-type Started = Result<StreamMaterializer, ActorCreationError>;
+type Started = Result<StreamMaterializer, SystemMaterializerError>;
 
 /// The longest single sleep; a signal on a clock with a range cannot take any limit.
 const LONGEST_SLEEP: Duration = Duration::from_secs(1);

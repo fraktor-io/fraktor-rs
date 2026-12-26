@@ -1477,6 +1477,8 @@ pub const fn fraktor_stream_kernel::kernel::dsl::Sink::attributes(&self) -> &Att
 pub const fn fraktor_stream_kernel::kernel::dsl::Sink::from_graph(graph: GraphFragment<Inlet<In>, Mat>) -> Self	data-value
 pub const fn fraktor_stream_kernel::kernel::dsl::Source::attributes(&self) -> &Attributes	gap-stream-dsl
 pub const fn fraktor_stream_kernel::kernel::dsl::Source::from_graph(graph: GraphFragment<Outlet<Out>, Mat>) -> Self	stream-log
+pub const fn fraktor_stream_kernel::kernel::error::AdditionalSubscriberError::new(rejector: &'static str) -> Self	data-value
+pub const fn fraktor_stream_kernel::kernel::error::AdditionalSubscriberError::rejector(&self) -> &'static str	stored-value
 pub const fn fraktor_stream_kernel::kernel::error::BufferOverflowError::capacity(&self) -> u32	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::error::BufferOverflowError::new(capacity: u32) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::error::NeverMaterializedError::cause(&self) -> Option<&StreamError>	stream-substream-prefix-tail
@@ -2485,6 +2487,7 @@ pub enum fraktor_remote_kernel::kernel::envelope::EnvelopeError	data-value
 pub enum fraktor_remote_kernel::kernel::envelope::HeaderRef<T = String>	data-value
 pub enum fraktor_remote_kernel::kernel::failure_detector::FailureDetectorError	data-value
 pub enum fraktor_remote_kernel::kernel::flush::FlushItem	remote-duplicate-flush
+pub enum fraktor_remote_kernel::kernel::flush::FlushOnShutdownError	data-value
 pub enum fraktor_remote_kernel::kernel::framing::ChunkOutcome	data-value
 pub enum fraktor_remote_kernel::kernel::framing::FramingError	data-value
 pub enum fraktor_remote_kernel::kernel::framing::FramingPhase	data-value
@@ -2545,12 +2548,17 @@ pub enum fraktor_remote_port::FrameDecodeError	remote-framing-sink
 pub enum fraktor_remote_port::TimerKey	data-value
 pub enum fraktor_remote_port::tls::TlsError	remote-tls-session
 pub enum fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder	stream-map-async-partitioned
+pub enum fraktor_stream_kernel::async_time::RetryFlowError	data-value
 pub enum fraktor_stream_kernel::async_time::throttle::ThrottleMode	stream-throttle-token-bucket
 pub enum fraktor_stream_kernel::async_time::timers::StreamTimeoutKind	data-value
+pub enum fraktor_stream_kernel::kernel::actor_interop::ActorInteropError	data-value
 pub enum fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy	stream-actor-ref-source
 pub enum fraktor_stream_kernel::kernel::attributes::SubscriptionTimeoutMode	gap-stream-runtime
+pub enum fraktor_stream_kernel::kernel::buffer::BufferError	data-value
 pub enum fraktor_stream_kernel::kernel::compression::InflatePhase	stream-compression-stage
+pub enum fraktor_stream_kernel::kernel::error::MaterializerError	data-value
 pub enum fraktor_stream_kernel::kernel::flow_control::monitor::FlowMonitorState<T>	stream-monitor-watch-termination
+pub enum fraktor_stream_kernel::kernel::flow_control::queue::QueueError	stream-bounded-queue
 pub enum fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult	stream-bounded-queue
 pub enum fraktor_stream_kernel::kernel::graph_ops::junction::JunctionConfigError	data-value
 pub enum fraktor_stream_kernel::kernel::interpreter::ConnectionSnapshotState	stream-connection-snapshot
@@ -2560,8 +2568,10 @@ pub enum fraktor_stream_kernel::kernel::io::Truncation	stream-compression-stage
 pub enum fraktor_stream_kernel::kernel::io::tls::TlsClosing	stream-io-tls
 pub enum fraktor_stream_kernel::kernel::io::tls::TlsInbound	stream-io-tls
 pub enum fraktor_stream_kernel::kernel::materializer::InterpreterSnapshot	stream-snapshot-collection
+pub enum fraktor_stream_kernel::kernel::materializer::SystemMaterializerError	data-value
 pub enum fraktor_stream_kernel::kernel::operators::OverflowStrategy	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::stage::CancellationStrategy	gap-stream-runtime
+pub enum fraktor_stream_kernel::kernel::stage_actor::StageActorError	data-value
 pub enum fraktor_stream_kernel::kernel::stage_actor::StreamSupervisorCommand	stream-stage-actor
 pub enum fraktor_stream_kernel::kernel::stage_actor::StreamSupervisorReply	stream-stage-actor
 pub enum fraktor_stream_kernel::kernel::stream_ref::DownstreamFinish	stream-ref-source-stage
@@ -2573,6 +2583,7 @@ pub enum fraktor_stream_kernel::kernel::stream_ref::StreamRefTimer	stream-ref-pa
 pub enum fraktor_stream_kernel::kernel::stream_ref::UpstreamFinish	stream-ref-sink-stage
 pub enum fraktor_stream_kernel::kernel::substream::SplitDecision	stream-substream-groupby-split
 pub enum fraktor_stream_kernel::kernel::substream::SubstreamEvent<T>	stream-substream-groupby-split
+pub enum fraktor_stream_kernel::kernel::traversal::TraversalBuilderError	data-value
 pub enum fraktor_stream_kernel::kernel::traversal::TraversalStep	gap-stream-runtime
 pub enum fraktor_stream_kernel_domain::actor_interop::AckGate	stream-actor-ref-backpressure-source
 pub enum fraktor_stream_kernel_domain::actor_interop::AckGateAdmission	stream-actor-ref-backpressure-source
@@ -5902,7 +5913,7 @@ pub fn fraktor_remote_kernel::kernel::flush::DuplicateFlushStage::pull(&mut self
 pub fn fraktor_remote_kernel::kernel::flush::DuplicateFlushStage::push(&mut self, item: FlushItem)	remote-duplicate-flush
 pub fn fraktor_remote_kernel::kernel::flush::FlushCompletion::new() -> Self	remote-flush-on-shutdown
 pub fn fraktor_remote_kernel::kernel::flush::FlushCompletion::outcome(&self) -> Option<Result<(), ActorError>>	remote-flush-on-shutdown
-pub fn fraktor_remote_kernel::kernel::flush::FlushOnShutdown::props(done: FlushCompletion, timeout: Duration, associations: Vec<Arc<dyn FlushedAssociation>>) -> Result<Props, IllegalArgumentException>	remote-flush-on-shutdown
+pub fn fraktor_remote_kernel::kernel::flush::FlushOnShutdown::props(done: FlushCompletion, timeout: Duration, associations: Vec<Arc<dyn FlushedAssociation>>) -> Result<Props, FlushOnShutdownError>	remote-flush-on-shutdown
 pub fn fraktor_remote_kernel::kernel::flush::FlushedAssociation::send_termination_hint(&self, reply_to: &ActorRef) -> Result<u32, ActorError>	remote-flush-on-shutdown
 pub fn fraktor_remote_kernel::kernel::flush::FlushedAssociation::unique_remote_address(&self) -> Option<UniqueAddress>	remote-flush-on-shutdown
 pub fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::accepted(&self) -> &[TcpMagic]	remote-framing-decoder
@@ -6450,16 +6461,16 @@ pub fn fraktor_stream_kernel::kernel::boundary::VirtualPublisher::register_publi
 pub fn fraktor_stream_kernel::kernel::boundary::VirtualPublisher::rejected_subscribers(&self) -> usize	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::boundary::VirtualPublisher::state_name(&self) -> &'static str	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::boundary::VirtualPublisher::warn_logged(&self) -> bool	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::buffer::BoundedBuffer::new(capacity: usize) -> Result<Self, StreamError>	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::buffer::BufferFactory::create<T: Send + 'static>(size: u32, max_fixed_buffer_size: u32) -> Result<Box<dyn StreamBuffer<T>>, StreamError>	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::buffer::BoundedBuffer::new(capacity: usize) -> Result<Self, BufferError>	stream-buffer-construction
+pub fn fraktor_stream_kernel::kernel::buffer::BufferFactory::create<T: Send + 'static>(size: u32, max_fixed_buffer_size: u32) -> Result<Box<dyn StreamBuffer<T>>, BufferError>	stream-buffer-construction
 pub fn fraktor_stream_kernel::kernel::buffer::FixedSizeBuffer::advance_indices_for_wrap_test(&mut self, offset_multiple_of_cap: u64)	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::buffer::FixedSizeBuffer::new(capacity: usize) -> Result<Self, StreamError>	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::buffer::FixedSizeBuffer::new(capacity: usize) -> Result<Self, BufferError>	stream-buffer-construction
 pub fn fraktor_stream_kernel::kernel::buffer::FixedSizeBuffer::set_rebase_threshold(&mut self, threshold: u64)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::capacity(&self) -> usize	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::clear_reclaiming(&mut self) -> Vec<T>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::cursor_position(&self, cursor: RingCursor) -> Option<u64>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::init_cursor(&mut self) -> RingCursor	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::new(initial_size: u32, max_size: u32) -> Result<Self, StreamError>	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::new(initial_size: u32, max_size: u32) -> Result<Self, BufferError>	stream-buffer-construction
 pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::on_cursor_removed(&mut self, cursor: RingCursor)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::read(&mut self, cursor: RingCursor) -> Result<T, StreamError> where T: Clone	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer::read_reclaiming(&mut self, cursor: RingCursor) -> Result<(T, Vec<T>), StreamError> where T: Clone	gap-stream-runtime
@@ -6913,8 +6924,8 @@ pub fn fraktor_stream_kernel::kernel::materializer::SubFusingActorMaterializer::
 pub fn fraktor_stream_kernel::kernel::materializer::SubFusingActorMaterializer::supervisor(&self) -> Option<&StreamSupervisor>	stream-sub-fusing-boundary
 pub fn fraktor_stream_kernel::kernel::materializer::SubFusingActorMaterializer::with_attributes(&self, attributes: Attributes) -> Self	stream-sub-fusing-boundary
 pub fn fraktor_stream_kernel::kernel::materializer::SubFusingActorMaterializer::with_name_prefix(&self, name: &str) -> Self	stream-sub-fusing-boundary
-pub fn fraktor_stream_kernel::kernel::materializer::SystemMaterializer::create_additional_system_materializer(&self) -> Result<StreamMaterializer, ActorCreationError>	stream-system-materializer-guardian
-pub fn fraktor_stream_kernel::kernel::materializer::SystemMaterializer::create_additional_system_materializer_with_attributes(&self, default_attributes: Attributes) -> Result<StreamMaterializer, ActorCreationError>	stream-system-materializer-guardian
+pub fn fraktor_stream_kernel::kernel::materializer::SystemMaterializer::create_additional_system_materializer(&self) -> Result<StreamMaterializer, SystemMaterializerError>	stream-system-materializer-guardian
+pub fn fraktor_stream_kernel::kernel::materializer::SystemMaterializer::create_additional_system_materializer_with_attributes(&self, default_attributes: Attributes) -> Result<StreamMaterializer, SystemMaterializerError>	stream-system-materializer-guardian
 pub fn fraktor_stream_kernel::kernel::materializer::SystemMaterializer::get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Arc<Self>	stream-system-materializer-guardian
 pub fn fraktor_stream_kernel::kernel::materializer::SystemMaterializer::try_get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<Arc<Self>, ExtensionError>	stream-system-materializer-guardian
 pub fn fraktor_stream_kernel::kernel::operators::AccumulateStage::fold(zero: Out, f: impl Fn(&Out, In) -> Out + Send + Sync + 'static) -> Self where Out: Clone + Sync	stream-linear-transform-fold
@@ -7431,8 +7442,8 @@ pub fn fraktor_stream_typed::actor_source::TypedActorRefBackpressureSource::with
 pub fn fraktor_stream_typed::actor_source::TypedActorRefSource::with_attributes(self, attributes: Attributes) -> Self	stream-typed-actor-source-sink
 pub fn fraktor_stream_typed::materializer::TypedMaterializer::from_context<T: 'static>(context: &mut dyn ActorContext<T>) -> Result<Self, StreamError>	stream-typed-materializer
 pub fn fraktor_stream_typed::materializer::TypedMaterializer::from_context_with_attributes<T: 'static>(context: &mut dyn ActorContext<T>, default_attributes: Attributes) -> Result<Self, StreamError>	stream-typed-materializer
-pub fn fraktor_stream_typed::materializer::TypedMaterializer::from_system(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<Self, ActorCreationError>	stream-typed-materializer
-pub fn fraktor_stream_typed::materializer::TypedMaterializer::from_system_with_attributes(system: &(impl ClassicActorSystemProvider + ?Sized), default_attributes: Attributes) -> Result<Self, ActorCreationError>	stream-typed-materializer
+pub fn fraktor_stream_typed::materializer::TypedMaterializer::from_system(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<Self, SystemMaterializerError>	stream-typed-materializer
+pub fn fraktor_stream_typed::materializer::TypedMaterializer::from_system_with_attributes(system: &(impl ClassicActorSystemProvider + ?Sized), default_attributes: Attributes) -> Result<Self, SystemMaterializerError>	stream-typed-materializer
 pub fn fraktor_stream_typed::materializer::TypedMaterializer::is_shutdown(&self) -> bool	stream-typed-materializer
 pub fn fraktor_stream_typed::materializer::TypedMaterializer::retained_count(&self) -> usize	stream-typed-materializer
 pub fn fraktor_stream_typed::materializer::TypedMaterializer::shutdown(&self)	stream-typed-materializer
@@ -9356,6 +9367,7 @@ pub fraktor_remote_kernel::kernel::failure_detector::FailureDetectorError::NonPo
 pub fraktor_remote_kernel::kernel::failure_detector::FailureDetectorError::ZeroMaxSampleSize	data-value
 pub fraktor_remote_kernel::kernel::flush::FlushItem::Flush { lane: usize }	remote-duplicate-flush
 pub fraktor_remote_kernel::kernel::flush::FlushItem::Message { lane: usize, payload: Vec<u8> }	remote-duplicate-flush
+pub fraktor_remote_kernel::kernel::flush::FlushOnShutdownError::NoAssociations	data-value
 pub fraktor_remote_kernel::kernel::framing::ChunkOutcome::Accepted	data-value
 pub fraktor_remote_kernel::kernel::framing::ChunkOutcome::Deferred	data-value
 pub fraktor_remote_kernel::kernel::framing::FrameProgress::declared: u32	data-value
@@ -9608,24 +9620,38 @@ pub fraktor_remote_port::tls::TlsError::HandshakeInterrupted	remote-tls-session
 pub fraktor_remote_port::tls::TlsError::SessionRefused(String)	remote-tls-session
 pub fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder::Ordered	stream-map-async-partitioned
 pub fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder::Unordered	stream-map-async-partitioned
+pub fraktor_stream_kernel::async_time::RetryFlowError::UnexpectedElement	data-value
 pub fraktor_stream_kernel::async_time::throttle::ThrottleMode::Enforcing	stream-throttle-token-bucket
 pub fraktor_stream_kernel::async_time::throttle::ThrottleMode::Shaping	stream-throttle-token-bucket
 pub fraktor_stream_kernel::async_time::timers::StreamTimeoutKind::Backpressure	data-value
 pub fraktor_stream_kernel::async_time::timers::StreamTimeoutKind::Completion	data-value
 pub fraktor_stream_kernel::async_time::timers::StreamTimeoutKind::Idle	data-value
 pub fraktor_stream_kernel::async_time::timers::StreamTimeoutKind::Initial	data-value
+pub fraktor_stream_kernel::kernel::actor_interop::ActorInteropError::BackpressureUnsupported	data-value
+pub fraktor_stream_kernel::kernel::actor_interop::ActorInteropError::ElementBeforeAck	data-value
+pub fraktor_stream_kernel::kernel::actor_interop::ActorInteropError::ZeroBufferSize	data-value
 pub fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy::Draining	stream-actor-ref-source
 pub fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy::Immediately	stream-actor-ref-source
 pub fraktor_stream_kernel::kernel::attributes::SubscriptionTimeoutMode::Cancel	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::attributes::SubscriptionTimeoutMode::Noop	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::attributes::SubscriptionTimeoutMode::Warn	gap-stream-runtime
+pub fraktor_stream_kernel::kernel::buffer::BufferError::InvalidRingBounds { initial_size: u32, max_size: u32 }	data-value
+pub fraktor_stream_kernel::kernel::buffer::BufferError::ZeroSize	data-value
 pub fraktor_stream_kernel::kernel::compression::InflatePhase::Inflating	data-value
 pub fraktor_stream_kernel::kernel::compression::InflatePhase::ReadHeaders	data-value
 pub fraktor_stream_kernel::kernel::compression::InflatePhase::ReadTrailer	data-value
+pub fraktor_stream_kernel::kernel::error::MaterializerError::NoClock	data-value
+pub fraktor_stream_kernel::kernel::error::MaterializerError::NoSupervisor	data-value
+pub fraktor_stream_kernel::kernel::error::MaterializerError::ShutDown	data-value
+pub fraktor_stream_kernel::kernel::error::MaterializerError::ShutDownDuringMaterialization	data-value
+pub fraktor_stream_kernel::kernel::error::MaterializerError::Unsupported	data-value
 pub fraktor_stream_kernel::kernel::flow_control::monitor::FlowMonitorState::Failed(StreamError)	stream-monitor-watch-termination
 pub fraktor_stream_kernel::kernel::flow_control::monitor::FlowMonitorState::Finished	stream-monitor-watch-termination
 pub fraktor_stream_kernel::kernel::flow_control::monitor::FlowMonitorState::Initialized	stream-monitor-watch-termination
 pub fraktor_stream_kernel::kernel::flow_control::monitor::FlowMonitorState::Received(T)	stream-monitor-watch-termination
+pub fraktor_stream_kernel::kernel::flow_control::queue::QueueError::AlreadyCompleted	stream-bounded-queue
+pub fraktor_stream_kernel::kernel::flow_control::queue::QueueError::PreviousOfferPending	stream-bounded-queue
+pub fraktor_stream_kernel::kernel::flow_control::queue::QueueError::TooManyConcurrentPulls { max: usize }	stream-sink-queue
 pub fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult::Dropped	stream-bounded-queue
 pub fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult::Enqueued	stream-bounded-queue
 pub fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult::Failure(StreamError)	stream-bounded-queue
@@ -9663,6 +9689,11 @@ pub fraktor_stream_kernel::kernel::io::tls::TlsInbound::SessionBytes(ByteString)
 pub fraktor_stream_kernel::kernel::io::tls::TlsInbound::SessionTruncated	stream-io-tls
 pub fraktor_stream_kernel::kernel::materializer::InterpreterSnapshot::Running { logics: Vec<LogicSnapshot>, connections: Vec<ConnectionSnapshotState>, stopped_logics: Vec<LogicSnapshot> }	stream-snapshot-collection
 pub fraktor_stream_kernel::kernel::materializer::InterpreterSnapshot::Uninitialized { logics: Vec<LogicSnapshot> }	gap-stream-runtime
+pub fraktor_stream_kernel::kernel::materializer::SystemMaterializerError::Ask(AskError)	data-value
+pub fraktor_stream_kernel::kernel::materializer::SystemMaterializerError::Extension(ExtensionError)	data-value
+pub fraktor_stream_kernel::kernel::materializer::SystemMaterializerError::Supervisor(ActorCreationError)	data-value
+pub fraktor_stream_kernel::kernel::materializer::SystemMaterializerError::TimedOut(Duration)	data-value
+pub fraktor_stream_kernel::kernel::materializer::SystemMaterializerError::UnexpectedAnswer(&'static str)	data-value
 pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::Backpressure	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::DropBuffer	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::operators::OverflowStrategy::DropHead	gap-stream-runtime
@@ -9672,6 +9703,8 @@ pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::AfterDelay { del
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::CompleteStage	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::FailStage	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::stage::CancellationStrategy::PropagateFailure	gap-stream-runtime
+pub fraktor_stream_kernel::kernel::stage_actor::StageActorError::NoInterpreter	data-value
+pub fraktor_stream_kernel::kernel::stage_actor::StageActorError::NoSupervisor	data-value
 pub fraktor_stream_kernel::kernel::stage_actor::StreamSupervisorCommand::GetChildren	stream-stage-actor
 pub fraktor_stream_kernel::kernel::stage_actor::StreamSupervisorCommand::GetChildrenSnapshots(Duration)	stream-snapshot-collection
 pub fraktor_stream_kernel::kernel::stage_actor::StreamSupervisorCommand::Materialize { props: Box<Props>, name: String }	stream-stage-actor
@@ -9720,6 +9753,8 @@ pub fraktor_stream_kernel::kernel::substream::SplitDecision::SplitBefore	stream-
 pub fraktor_stream_kernel::kernel::substream::SubstreamEvent::Complete	stream-substream-groupby-split
 pub fraktor_stream_kernel::kernel::substream::SubstreamEvent::Element(T)	stream-substream-groupby-split
 pub fraktor_stream_kernel::kernel::substream::SubstreamEvent::Fail(StreamError)	stream-substream-groupby-split
+pub fraktor_stream_kernel::kernel::traversal::TraversalBuilderError::Incomplete	data-value
+pub fraktor_stream_kernel::kernel::traversal::TraversalBuilderError::UnwiredOutputs { count: usize }	data-value
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::Compose { combine: ComposeFn, reverse: bool }	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::EnterIsland(u32)	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::traversal::TraversalStep::ExitIsland	gap-stream-runtime
@@ -11427,6 +11462,7 @@ pub struct fraktor_stream_kernel::kernel::dsl::Sink<In, Mat>	gap-stream-dsl
 pub struct fraktor_stream_kernel::kernel::dsl::Source<Out, Mat = NotUsed>	stream-dsl-materialization
 pub struct fraktor_stream_kernel::kernel::error::AbruptStageTerminationError	stream-actor-ref-sink
 pub struct fraktor_stream_kernel::kernel::error::AbruptTerminationError	gap-stream-runtime
+pub struct fraktor_stream_kernel::kernel::error::AdditionalSubscriberError	data-value
 pub struct fraktor_stream_kernel::kernel::error::BufferOverflowError	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::error::MessageStreamError	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::error::NeverMaterializedError	stream-lazy-future-unfold

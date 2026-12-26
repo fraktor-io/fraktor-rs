@@ -34,7 +34,8 @@ use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::{AbruptTerminationError, StreamError},
   flow_control::queue::{
-    BoundedQueueStage, BoundedSourceQueue, OfferFuture, QueueOfferResult, QueueSourceStage, SourceQueueWithComplete,
+    BoundedQueueStage, BoundedSourceQueue, OfferFuture, QueueError, QueueOfferResult, QueueSourceStage,
+    SourceQueueWithComplete,
   },
   interpreter::{Connection, GraphInterpreter},
   operators::{OverflowStrategy, SourceStage},
@@ -159,7 +160,8 @@ impl ReplayHarness {
     for outcome in offers.iter().filter_map(OfferFuture::value) {
       resolved += 1;
       dropped_res += usize::from(matches!(outcome, Ok(QueueOfferResult::Dropped)));
-      rejected += usize::from(matches!(outcome, Err(ref e) if format!("{e}").contains("wait for previous offer")));
+      rejected +=
+        usize::from(matches!(outcome, Err(ref e) if e.downcast_ref() == Some(&QueueError::PreviousOfferPending)));
     }
     out.q_offered = offers.len();
     drop(offers);
@@ -233,7 +235,8 @@ impl ReplayHarness {
           self.b_queue.fail(StreamError::from_message("override"))
         };
         assert!(!(res.is_ok() && action == "boundedCompleteTwice"), "second complete succeeded");
-        self.s.b_errors += usize::from(res.is_err());
+        self.s.b_errors +=
+          usize::from(res.is_err_and(|error| error.downcast_ref() == Some(&QueueError::AlreadyCompleted)));
       },
       | "boundedCompleteStage" => {
         self.b_graph.execute(16);

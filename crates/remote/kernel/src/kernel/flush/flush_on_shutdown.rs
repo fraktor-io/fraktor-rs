@@ -16,12 +16,11 @@
 
 //! The actor that flushes the associations before the transport shuts down (`FlushOnShutdown.scala`).
 
-use alloc::{borrow::ToOwned, collections::BTreeMap, format, vec::Vec};
+use alloc::{collections::BTreeMap, format, vec::Vec};
 use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    error::IllegalArgumentException,
     logging::{LogLevel, LogPublisher},
     scheduler::Cancellable,
     supervision::ActorError,
@@ -33,7 +32,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel_domain::flush::OwedAcks;
 
-use super::{FlushCompletion, FlushedAssociation};
+use super::{FlushCompletion, FlushOnShutdownError, FlushedAssociation};
 use crate::kernel::{control::UniqueAddress, serialization::artery::ActorSystemTerminatingAck};
 
 struct Timeout;
@@ -58,14 +57,14 @@ impl FlushOnShutdown {
   ///
   /// # Errors
   ///
-  /// [`IllegalArgumentException`] when there is no association to flush.
+  /// [`FlushOnShutdownError::NoAssociations`] when there is no association to flush.
   pub fn props(
     done: FlushCompletion,
     timeout: Duration,
     associations: Vec<Arc<dyn FlushedAssociation>>,
-  ) -> Result<Props, IllegalArgumentException> {
+  ) -> Result<Props, FlushOnShutdownError> {
     if associations.is_empty() {
-      return Err(IllegalArgumentException::new("requirement failed".to_owned()));
+      return Err(FlushOnShutdownError::NoAssociations);
     }
     let associations = Arc::new(associations);
     Ok(Props::diagnostic(move |log| Self {

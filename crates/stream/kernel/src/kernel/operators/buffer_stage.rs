@@ -180,7 +180,7 @@ impl<T: Send + 'static> FlowStage for BufferStage<T> {
         logic.set_out_handler(0, Box::new(BufferOutHandler { core }));
       },
       | Err(error) => logic.set_pre_start(move |cx| {
-        cx.fail_stage(error);
+        cx.fail_stage(error.into());
         Ok(())
       }),
     }

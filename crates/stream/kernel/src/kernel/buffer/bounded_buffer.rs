@@ -20,7 +20,7 @@ use alloc::collections::VecDeque;
 
 use fraktor_stream_kernel_domain::buffer::BufferAllocationKind;
 
-use super::StreamBuffer;
+use super::{BufferError, StreamBuffer};
 use crate::kernel::error::StreamError;
 
 /// Dynamically allocated bounded FIFO buffer used for large buffer capacities.
@@ -32,9 +32,13 @@ pub struct BoundedBuffer<T> {
 
 impl<T: Send> BoundedBuffer<T> {
   /// Creates a bounded buffer with maximum `capacity` (`>= 1`).
-  pub fn new(capacity: usize) -> Result<Self, StreamError> {
+  ///
+  /// # Errors
+  ///
+  /// Returns [`BufferError::ZeroSize`] when `capacity` is zero.
+  pub fn new(capacity: usize) -> Result<Self, BufferError> {
     if capacity == 0 {
-      return Err(StreamError::from_message("BoundedBuffer size must be > 0"));
+      return Err(BufferError::ZeroSize);
     }
     Ok(Self { capacity, queue: VecDeque::new() })
   }

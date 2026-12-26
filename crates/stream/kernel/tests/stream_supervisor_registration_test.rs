@@ -50,7 +50,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_stream_kernel::kernel::{
   actor_interop::{ActorRefBackpressureSource, ActorRefSource, CompletionMatcher, FailureMatcher},
   attributes::Attributes,
-  error::StreamError,
+  error::{MaterializerError, StreamError},
   materializer::StreamMaterializer,
   operators::OverflowStrategy,
   shape::InletId,
@@ -131,7 +131,7 @@ fn stop_first_refuses_registration_for_both_sources() {
     assert_eq!(attempts.load(Ordering::SeqCst), 1);
     assert_eq!(registered.load(Ordering::SeqCst), 0);
     let error = result.expect_err("the stopped owner cannot register a stage");
-    assert!(error.to_string().contains("Materializer has been shut down"), "backpressure={backpressure}: {error}");
+    assert_eq!(error.downcast_ref(), Some(&MaterializerError::ShutDown), "backpressure={backpressure}");
   }
 }
 
@@ -177,7 +177,7 @@ fn real_stop_during_materialize_returns_error_and_reclaims_for_both_sources() {
       Ok((logic, reference))
     });
     let failure = bound.materialize_traversal(&traversal).expect_err("the supervisor stopped");
-    assert!(failure.to_string().contains("Materializer shut down during materialization"));
+    assert_eq!(failure.downcast_ref(), Some(&MaterializerError::ShutDownDuringMaterialization));
     let registered = observed.lock().unwrap().clone().expect("the stage registered");
     ref_stopped.expect_terminated(&registered);
     assert!(registered.is_terminated());

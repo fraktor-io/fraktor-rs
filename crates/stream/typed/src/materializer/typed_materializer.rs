@@ -17,17 +17,14 @@
 //! Typed `Materializer` factories bound to a typed `ActorSystem` or `ActorContext`
 //! (`Materializer.scala:200-295`).
 
-use alloc::{string::ToString, sync::Arc};
+use alloc::sync::Arc;
 
-use fraktor_actor_kernel::kernel::actor::{
-  error::{ActorCreationError, IllegalStateException},
-  ClassicActorSystemProvider,
-};
+use fraktor_actor_kernel::kernel::actor::ClassicActorSystemProvider;
 use fraktor_actor_typed::{adapter::typed::TypedActorContextOps, context::ActorContext};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
-  materializer::{StreamMaterializer, SystemMaterializer},
+  materializer::{StreamMaterializer, SystemMaterializer, SystemMaterializerError},
 };
 
 /// Handle to a [`StreamMaterializer`] whose lifecycle is bound either to a typed/classic
@@ -53,9 +50,9 @@ impl TypedMaterializer {
   ///
   /// # Errors
   ///
-  /// Returns [`ActorCreationError`] if the actor system refuses the `/system/Materializers` child
+  /// Returns [`SystemMaterializerError`] if the actor system refuses the `/system/Materializers` child
   /// supervisor, for example because it has terminated.
-  pub fn from_system(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<Self, ActorCreationError> {
+  pub fn from_system(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Result<Self, SystemMaterializerError> {
     system_materializer(system)?.create_additional_system_materializer().map(Self::from_stream_materializer)
   }
 
@@ -64,12 +61,12 @@ impl TypedMaterializer {
   ///
   /// # Errors
   ///
-  /// Returns [`ActorCreationError`] if the actor system refuses the `/system/Materializers` child
+  /// Returns [`SystemMaterializerError`] if the actor system refuses the `/system/Materializers` child
   /// supervisor, for example because it has terminated.
   pub fn from_system_with_attributes(
     system: &(impl ClassicActorSystemProvider + ?Sized),
     default_attributes: Attributes,
-  ) -> Result<Self, ActorCreationError> {
+  ) -> Result<Self, SystemMaterializerError> {
     system_materializer(system)?
       .create_additional_system_materializer_with_attributes(default_attributes)
       .map(Self::from_stream_materializer)
@@ -147,9 +144,9 @@ impl TypedMaterializer {
 }
 
 /// Looks up the [`SystemMaterializer`] extension, refusing a terminated system with an error as
-/// `systemActorOf` throws `IllegalStateException`.
+/// `systemActorOf` does (`actor/dungeon/Children.scala:313-314`).
 fn system_materializer(
   system: &(impl ClassicActorSystemProvider + ?Sized),
-) -> Result<Arc<SystemMaterializer>, ActorCreationError> {
-  SystemMaterializer::try_get(system).map_err(|error| IllegalStateException::new(error.message().to_string()).into())
+) -> Result<Arc<SystemMaterializer>, SystemMaterializerError> {
+  SystemMaterializer::try_get(system).map_err(SystemMaterializerError::from)
 }

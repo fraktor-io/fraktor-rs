@@ -18,13 +18,14 @@
 
 extern crate fraktor_actor;
 
-use fraktor_stream_kernel::kernel::buffer::ResizableMultiReaderRingBuffer;
+use fraktor_stream_kernel::kernel::buffer::{BufferError, ResizableMultiReaderRingBuffer};
 
 #[test]
 fn validates_power_of_two_bounds_and_rejects_empty_reads_or_full_writes() {
-  assert!(ResizableMultiReaderRingBuffer::<u32>::new(0, 4).is_err());
-  assert!(ResizableMultiReaderRingBuffer::<u32>::new(3, 4).is_err());
-  assert!(ResizableMultiReaderRingBuffer::<u32>::new(8, 4).is_err());
+  for (initial_size, max_size) in [(0, 4), (3, 4), (8, 4)] {
+    let refused = ResizableMultiReaderRingBuffer::<u32>::new(initial_size, max_size).err();
+    assert_eq!(refused, Some(BufferError::InvalidRingBounds { initial_size, max_size }));
+  }
 
   let mut ring = ResizableMultiReaderRingBuffer::<u32>::new(2, 4).unwrap();
   assert!(ring.is_empty());

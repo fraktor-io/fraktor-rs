@@ -23,7 +23,7 @@ use fraktor_stream_kernel_domain::boundary::BoundaryDemand;
 
 use super::{NoopSubscription, Publisher, Subscriber, Subscription};
 use crate::kernel::{
-  error::{SpecViolationError, StreamError},
+  error::{AdditionalSubscriberError, SpecViolationError, StreamError},
   sync::{Arc, LockCell, Weak},
 };
 
@@ -418,7 +418,7 @@ impl<T: Send + 'static> Publisher<T> for ActorOutputBoundary<T> {
     } else {
       let sub: Box<dyn Subscription> = Box::new(NoopSubscription);
       subscriber.on_subscribe(Arc::from(sub));
-      subscriber.on_error(StreamError::from_message("ActorOutputBoundary only supports one subscriber"));
+      subscriber.on_error(StreamError::from_error(AdditionalSubscriberError::new("ActorOutputBoundary")));
     }
   }
 }

@@ -34,6 +34,7 @@ use crate::kernel::{
 mod actor_ref_name;
 mod ignored_control;
 mod snapshot_collector;
+mod stage_actor_error;
 mod stage_actor_input;
 mod stage_actor_mailbox;
 mod stage_actor_mailbox_state;
@@ -49,6 +50,7 @@ mod unstarted_supervisor_guard;
 pub(crate) use actor_ref_name::ActorRefName;
 pub(crate) use ignored_control::IgnoredControl;
 use snapshot_collector::SnapshotCollector;
+pub use stage_actor_error::StageActorError;
 pub(crate) use stage_actor_input::StageActorInput;
 pub(crate) use stage_actor_mailbox::StageActorMailbox;
 use stage_actor_mailbox_state::StageActorMailboxState;

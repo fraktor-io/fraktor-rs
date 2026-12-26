@@ -32,7 +32,7 @@ use std::{
 };
 
 use fraktor_stream_kernel::{
-  async_time::{FlowWithContext, ManualClock, RetryFlow, SharedClock, StageTimerRegistry},
+  async_time::{FlowWithContext, ManualClock, RetryFlow, RetryFlowError, SharedClock, StageTimerRegistry},
   kernel::{
     dsl::Flow,
     error::StreamError,
@@ -875,7 +875,7 @@ fn coordinator_should_fail_if_inner_flow_emits_twice() {
   bench.internal_in_send((Ok(String::from("result B")), 222));
   bench.external_out_expect_next(res_a);
   let error = bench.external_out_expect_error();
-  assert!(error.to_string().contains("IllegalStateException"), "{error}");
+  assert_eq!(error.downcast_ref(), Some(&RetryFlowError::UnexpectedElement));
 }
 
 #[test]

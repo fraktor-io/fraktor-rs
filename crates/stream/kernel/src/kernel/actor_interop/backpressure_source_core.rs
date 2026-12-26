@@ -21,7 +21,7 @@ use core::any::Any;
 use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message};
 use fraktor_stream_kernel_domain::actor_interop::{AckGate, AckGateAdmission, ActorRefMessageClass};
 
-use super::{CompletionMatcher, CompletionStrategy, FailureMatcher, SourceElement};
+use super::{ActorInteropError, CompletionMatcher, CompletionStrategy, FailureMatcher, SourceElement};
 use crate::kernel::{error::StreamError, shape::OutletId, stage::StageContext, stage_actor::StageActor};
 
 const OUT: OutletId = OutletId::new(0);
@@ -88,9 +88,7 @@ impl<T: Any + Send + Sync + Clone> BackpressureSourceCore<T> {
         self.gate = self.gate.after_admission(admission);
         match admission {
           | AckGateAdmission::Overrun => {
-            cx.fail_stage(StreamError::from_message(
-              "IllegalStateException: Received new element before ack was signaled back",
-            ));
+            cx.fail_stage(StreamError::from_error(ActorInteropError::ElementBeforeAck));
             Ok(())
           },
           | AckGateAdmission::Accepted => {

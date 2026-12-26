@@ -18,7 +18,7 @@
 
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
-  traversal::{MatValue, NotUsed, Traversal, TraversalBuilder, TraversalStep},
+  traversal::{MatValue, NotUsed, Traversal, TraversalBuilder, TraversalBuilderError, TraversalStep},
 };
 
 use crate::support::{idle_stage, started_system, started_system_with_dispatchers};
@@ -27,14 +27,16 @@ use crate::support::{idle_stage, started_system, started_system_with_dispatchers
 fn rejects_traversal_while_output_ports_remain_unwired() {
   let mut b = TraversalBuilder::new(2);
   assert_eq!(b.unwired_outs(), 2);
-  assert!(b.complete().is_err());
-  assert!(b.build_traversal().is_err());
+  let refused = |count| Some(TraversalBuilderError::UnwiredOutputs { count });
+  assert_eq!(b.complete().unwrap_err().downcast_ref().copied(), refused(2));
+  assert_eq!(b.build_traversal().unwrap_err().downcast_ref().copied(), refused(2));
   b.wire_out(0, 1).unwrap();
   assert_eq!(b.unwired_outs(), 1);
-  assert!(b.complete().is_err());
+  assert_eq!(b.complete().unwrap_err().downcast_ref().copied(), refused(1));
   b.wire_out(1, 2).unwrap();
   assert_eq!(b.unwired_outs(), 0);
   b.push_atomic(1, 0, 0, idle_stage(NotUsed));
+  assert_eq!(b.build_traversal().unwrap_err().downcast_ref(), Some(&TraversalBuilderError::Incomplete));
   b.complete().unwrap();
   assert!(b.build_traversal().is_ok());
 }

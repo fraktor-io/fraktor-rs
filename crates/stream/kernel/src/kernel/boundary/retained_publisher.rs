@@ -24,7 +24,7 @@ use portable_atomic::{AtomicBool, Ordering};
 
 use super::{NoopSubscription, Publisher, Subscriber, Subscription};
 use crate::kernel::{
-  error::{AbruptTerminationError, StreamError},
+  error::{AbruptTerminationError, MaterializerError, StreamError},
   materializer::{RetainedRegistry, RetentionHandle},
   sync::{Arc, LockCell, Weak},
 };
@@ -208,7 +208,7 @@ impl<T: Send + 'static> Publisher<T> for RetainedPublisher<T> {
       if self.shutdown_flag.load(Ordering::Acquire) {
         let sub: Box<dyn Subscription> = Box::new(NoopSubscription);
         subscriber.on_subscribe(Arc::from(sub));
-        subscriber.on_error(StreamError::from_message("IllegalStateException: Materializer has been shut down"));
+        subscriber.on_error(StreamError::from_error(MaterializerError::ShutDown));
       } else {
         // Materializer was dropped without explicit shutdown(): connect directly to the owned
         // upstream.
@@ -237,7 +237,7 @@ impl<T: Send + 'static> Publisher<T> for RetainedPublisher<T> {
       | Err(_on_shutdown) => {
         let sub: Box<dyn Subscription> = Box::new(NoopSubscription);
         subscriber.on_subscribe(Arc::from(sub));
-        subscriber.on_error(StreamError::from_message("IllegalStateException: Materializer has been shut down"));
+        subscriber.on_error(StreamError::from_error(MaterializerError::ShutDown));
       },
     }
   }

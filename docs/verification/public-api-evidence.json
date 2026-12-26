@@ -4056,6 +4056,12 @@
     ],
     "scope": "The messages between a BroadcastHub and its consumers, one at a time: start after a number of consumers, registration, reports after half a buffer, wakeup, leaving before and after the answer of the hub, completion with and without consumers, failure and stop."
   },
+  "stream-buffer-construction": {
+    "mbt": [
+      "stream-fanout-ring-buffer"
+    ],
+    "scope": "The replay creates the real ring buffer with its size bounds, a fixed-size and a bounded buffer through BufferFactory, and observes the refusal of size zero."
+  },
   "stream-buffer-selection": {
     "lean": [
       "tools/lean/product/StreamDomain/Proofs.lean#buffer_selection_rejects_zero",

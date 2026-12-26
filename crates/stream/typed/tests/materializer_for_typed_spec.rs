@@ -28,7 +28,7 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::error::IllegalStateException;
+use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors, context::ActorContext};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
@@ -36,7 +36,7 @@ use fraktor_stream_kernel::kernel::{
   dsl::{Sink, Source},
   error::{AbruptTerminationError, StreamError},
   graph_ops::{GraphDsl, GraphStage},
-  materializer::{StreamMaterializer, SystemMaterializer},
+  materializer::{StreamMaterializer, SystemMaterializer, SystemMaterializerError},
   stage::{CreateContext, StageLogic},
   traversal::NotUsed,
 };
@@ -253,19 +253,25 @@ fn shutdown_stops_lifecycle_child_while_owning_actor_stays_alive() {
   kit.shutdown_test_kit();
 }
 
-// Regression for #310: the first `SystemMaterializer` lookup after termination is refused with an
-// error, as `systemActorOf` throws `IllegalStateException` on a terminated system.
+// Regression for #310: a system that has terminated refuses a materializer with an error, as Pekko
+// creates no children in a terminated actor (`actor/dungeon/Children.scala:313-314`).
 #[test]
 fn from_system_after_termination_returns_error() {
   let mut kit = ActorTestKit::new("MaterializerForTypedSpecAfterTermination");
   kit.shutdown_test_kit();
 
   let error = TypedMaterializer::from_system(kit.system()).err().expect("lookup after termination fails");
-  assert!(error.is::<IllegalStateException>(), "unexpected error: {error:?}");
+  assert!(
+    matches!(error, SystemMaterializerError::Supervisor(ActorCreationError::IllegalState(_))),
+    "unexpected error: {error:?}"
+  );
   let error = TypedMaterializer::from_system_with_attributes(kit.system(), Attributes::name("late"))
     .err()
     .expect("lookup after termination fails");
-  assert!(error.is::<IllegalStateException>(), "unexpected error: {error:?}");
+  assert!(
+    matches!(error, SystemMaterializerError::Supervisor(ActorCreationError::IllegalState(_))),
+    "unexpected error: {error:?}"
+  );
 }
 
 struct GraphProbeStage {

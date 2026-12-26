@@ -21,7 +21,7 @@ use core::time::Duration;
 
 use fraktor_stream_kernel_domain::async_time::{BackoffDelay, RetryBudget};
 
-use super::{protocol_failure, JitterDraw, SharedClock, StageTimers, TimerHandler, TimerKey};
+use super::{protocol_failure, JitterDraw, RetryFlowError, SharedClock, StageTimers, TimerHandler, TimerKey};
 use crate::kernel::{
   error::StreamError,
   graph_ops::GraphStage,
@@ -184,9 +184,7 @@ impl<In: Clone + Send + 'static, Out: Send + 'static> InHandler for InternalIn<I
       },
       | None => {
         drop(result);
-        cx.fail_stage(StreamError::from_message(
-          "IllegalStateException: inner flow emitted unexpected element; the flow must be one-in one-out",
-        ));
+        cx.fail_stage(StreamError::from_error(RetryFlowError::UnexpectedElement));
         Ok(())
       },
     }

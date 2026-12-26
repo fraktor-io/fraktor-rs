@@ -20,8 +20,7 @@ use alloc::boxed::Box;
 
 use fraktor_stream_kernel_domain::buffer::{BufferAllocationKind, BufferSelection};
 
-use super::{BoundedBuffer, FixedSizeBuffer, StreamBuffer};
-use crate::kernel::error::StreamError;
+use super::{BoundedBuffer, BufferError, FixedSizeBuffer, StreamBuffer};
 
 /// Factory constructing a [`StreamBuffer`] according to [`BufferSelection::select`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,12 +28,16 @@ pub struct BufferFactory;
 
 impl BufferFactory {
   /// Creates the appropriate buffer implementation for `(size, max_fixed_buffer_size)`.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`BufferError::ZeroSize`] when `size` is zero.
   pub fn create<T: Send + 'static>(
     size: u32,
     max_fixed_buffer_size: u32,
-  ) -> Result<Box<dyn StreamBuffer<T>>, StreamError> {
+  ) -> Result<Box<dyn StreamBuffer<T>>, BufferError> {
     let Some(kind) = BufferSelection::select(size, max_fixed_buffer_size) else {
-      return Err(StreamError::from_message("IllegalArgumentException: buffer size must be > 0"));
+      return Err(BufferError::ZeroSize);
     };
     match kind {
       | BufferAllocationKind::PowerOfTwoFixed | BufferAllocationKind::ModuloFixed => {

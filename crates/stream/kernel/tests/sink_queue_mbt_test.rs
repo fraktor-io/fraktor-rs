@@ -30,7 +30,7 @@ use std::{
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::{AbruptTerminationError, StreamError},
-  flow_control::queue::{PullFuture, QueueSinkStage, SinkQueueWithCancel},
+  flow_control::queue::{PullFuture, QueueError, QueueSinkStage, SinkQueueWithCancel},
   interpreter::{Connection, GraphInterpreter},
   operators::SinkStage,
   shape::OutletId,
@@ -165,7 +165,7 @@ impl ReplayHarness {
           let text = format!("{e}");
           if text.contains(UPSTREAM_FAILURE) {
             s.failures += 1;
-          } else if text.contains("Too many concurrent pulls") {
+          } else if matches!(e.downcast_ref(), Some(QueueError::TooManyConcurrentPulls { .. })) {
             s.rejected += 1;
           } else {
             assert!(

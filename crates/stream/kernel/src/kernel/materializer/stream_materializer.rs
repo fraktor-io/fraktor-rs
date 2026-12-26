@@ -34,7 +34,7 @@ use crate::{
       SyncProcessingLimitAttribute,
     },
     boundary::FanoutPublisherBridge,
-    error::{AbruptTerminationError, StreamError},
+    error::{AbruptTerminationError, MaterializerError, StreamError},
     fusing::{ActorGraphInterpreter, ActorGraphInterpreterCommand, GraphInterpreterShell},
     graph_ops::ClosedGraph,
     interpreter::GraphInterpreter,
@@ -413,7 +413,7 @@ impl StreamMaterializer {
   /// (`PhasedFusingActorMaterializer.scala:583-594`).
   fn ensure_open_after_visit(&self) -> Result<(), StreamError> {
     if self.traversal_is_closed() {
-      return Err(StreamError::from_message("IllegalStateException: Materializer shut down during materialization"));
+      return Err(StreamError::from_error(MaterializerError::ShutDownDuringMaterialization));
     }
     Ok(())
   }
@@ -570,9 +570,7 @@ impl StreamMaterializer {
     };
     let effective_clock = self.effective_clock(supervisor);
     if timers.is_none() && effective_clock.is_none() && interpreter.defers_cancellation() {
-      let err = StreamError::from_message(
-        "IllegalStateException: AfterDelay cancellation needs a clock, and the materializer has none",
-      );
+      let err = StreamError::from_error(MaterializerError::NoClock);
       interpreter.try_abort(err.clone());
       return Err(err);
     }
@@ -581,12 +579,9 @@ impl StreamMaterializer {
 
   fn active_supervisor(&self) -> Result<&StreamSupervisor, StreamError> {
     if self.traversal_is_closed() {
-      return Err(StreamError::from_message("IllegalStateException: Materializer has been shut down"));
+      return Err(StreamError::from_error(MaterializerError::ShutDown));
     }
-    self
-      .supervisor
-      .as_ref()
-      .ok_or_else(|| StreamError::from_message("IllegalStateException: StreamMaterializer has no StreamSupervisor"))
+    self.supervisor.as_ref().ok_or_else(|| StreamError::from_error(MaterializerError::NoSupervisor))
   }
 
   /// Returns the [`StreamSupervisor`] attached to this materializer, if any.
@@ -701,7 +696,7 @@ impl StreamMaterializer {
         if let Some(hook) = hook {
           hook();
         }
-        Err(StreamError::from_message("IllegalStateException: Materializer has been shut down"))
+        Err(StreamError::from_error(MaterializerError::ShutDown))
       },
     }
   }

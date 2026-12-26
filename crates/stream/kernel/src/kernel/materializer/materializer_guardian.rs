@@ -18,13 +18,14 @@
 //! (`MaterializerGuardian.scala:32-85`).
 
 use fraktor_actor_kernel::kernel::{
-  actor::{error::ActorCreationError, supervision::ActorError, Actor, ActorContext},
+  actor::{supervision::ActorError, Actor, ActorContext},
   message::Message,
 };
 use portable_atomic::AtomicBool;
 
 use super::{
   MaterializerPromise, MaterializerStarted, StartMaterializer, StartMaterializerWithAttributes, StreamMaterializer,
+  SystemMaterializerError,
 };
 use crate::kernel::{attributes::Attributes, stage_actor::StreamSupervisor, sync::Arc};
 
@@ -55,7 +56,7 @@ impl MaterializerGuardian {
   fn start_materializer(
     context: &mut ActorContext<'_>,
     attributes: Attributes,
-  ) -> Result<StreamMaterializer, ActorCreationError> {
+  ) -> Result<StreamMaterializer, SystemMaterializerError> {
     let supervisor = StreamSupervisor::start_in_context(context, &attributes, Arc::new(AtomicBool::new(false)))?;
     Ok(StreamMaterializer::from_attributes(attributes).with_supervisor(&supervisor))
   }

@@ -20,7 +20,7 @@ extern crate fraktor_actor;
 
 use fraktor_stream_kernel::kernel::{
   attributes::MaxFixedBufferSizeAttribute,
-  buffer::{BufferFactory, FixedSizeBuffer, StreamBuffer},
+  buffer::{BufferError, BufferFactory, FixedSizeBuffer, StreamBuffer},
 };
 
 const SIZES: [usize; 5] = [1, 3, 4, 7, 8];
@@ -196,7 +196,7 @@ fn produce_fixed_size_buffers_when_capacity_below_max_fixed_buffer_size() {
 fn produce_fixed_size_buffers_when_max_fixed_buffer_size_below_bounded_buffer_size() {
   // Pekko `FixedBufferSpec.scala:152-156`: capacities `<= FIXED_QUEUE_SIZE` (128) still produce
   // `FixedSizeBuffer` even when `size > max_fixed_buffer_size` (e.g. capacity 10 with max 9).
-  assert!(BufferFactory::create::<u32>(0, 9).is_err());
+  assert_eq!(BufferFactory::create::<u32>(0, 9).err(), Some(BufferError::ZeroSize));
   let small_mod = BufferFactory::create::<u32>(10, 9).unwrap();
   assert!(small_mod.is_modulo_fixed());
   let small_pow2 = BufferFactory::create::<u32>(16, 9).unwrap();

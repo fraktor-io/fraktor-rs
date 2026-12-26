@@ -16,13 +16,13 @@
 
 //! Reusable stage blueprint for `Sink.queue(maxConcurrentPulls)` (`QueueSink`, `Sinks.scala:288-383`).
 
-use alloc::{boxed::Box, collections::VecDeque, format, vec, vec::Vec};
+use alloc::{boxed::Box, collections::VecDeque, vec, vec::Vec};
 use core::marker::PhantomData;
 
 use super::{
   pull_future::PullPromise,
   sink_queue_with_cancel::{InboxPull, SinkQueueInput},
-  SinkQueueWithCancel,
+  QueueError, SinkQueueWithCancel,
 };
 use crate::kernel::{
   attributes::InputBufferAttribute,
@@ -76,11 +76,8 @@ impl<T: Send + 'static> QueueSinkState<T> {
       return Ok(());
     };
     if self.current_requests.len() == self.max_concurrent_pulls {
-      promise.complete(Err(StreamError::from_message(format!(
-        "IllegalStateException: Too many concurrent pulls. Specified maximum is {}. You have to wait for one \
-         previous future to be resolved to send another request",
-        self.max_concurrent_pulls
-      ))));
+      promise
+        .complete(Err(StreamError::from_error(QueueError::TooManyConcurrentPulls { max: self.max_concurrent_pulls })));
     } else if self.buffer.is_empty() {
       self.current_requests.push_back(promise);
     } else {

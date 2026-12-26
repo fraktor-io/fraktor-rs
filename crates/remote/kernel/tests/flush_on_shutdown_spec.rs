@@ -37,14 +37,12 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::{
-  actor_ref::ActorRef, error::IllegalArgumentException, supervision::ActorError,
-};
+use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, supervision::ActorError};
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
   association::{AssociationRegistry, RoutedSend, RoutedSendOutcome},
   control::{HandshakeRsp, UniqueAddress},
-  flush::{FlushCompletion, FlushOnShutdown, FlushedAssociation},
+  flush::{FlushCompletion, FlushOnShutdown, FlushOnShutdownError, FlushedAssociation},
   handshake::HandshakeTransportSettings,
   serialization::artery::ActorSystemTerminatingAck,
 };
@@ -142,5 +140,5 @@ fn a_quarantined_association_is_not_waited_for() {
 #[test]
 fn a_flush_needs_an_association() {
   let refused = FlushOnShutdown::props(FlushCompletion::new(), Duration::from_secs(1), Vec::new()).err();
-  assert_eq!(refused, Some(IllegalArgumentException::new("requirement failed".to_owned())));
+  assert_eq!(refused, Some(FlushOnShutdownError::NoAssociations));
 }
