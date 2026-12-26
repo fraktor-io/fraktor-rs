@@ -169,10 +169,10 @@ impl StdTcpConnection {
 
   fn next_input<'a>(&mut self, buf: &'a mut [u8; 4096]) -> Result<Option<Cow<'a, [u8]>>, TcpTransportError> {
     loop {
+      let stream = self.stream.as_mut().ok_or(TcpTransportError::Closed)?;
       if !self.plaintext.is_empty() {
         return Ok(Some(Cow::Owned(mem::take(&mut self.plaintext))));
       }
-      let stream = self.stream.as_mut().ok_or(TcpTransportError::Closed)?;
       if self.tls.as_ref().is_some_and(|processor| processor.is_inbound_done()) {
         return Ok(None);
       }
@@ -191,6 +191,7 @@ impl StdTcpConnection {
 
   /// Closes the socket without a word to the peer.
   fn abort(&mut self) {
+    self.plaintext.clear();
     if let Some(s) = self.stream.take() {
       drop(s.shutdown(Shutdown::Both));
     }
@@ -198,6 +199,7 @@ impl StdTcpConnection {
 
   /// Resets the connection: the peer gets an error instead of an end after half a record.
   fn reset(&mut self) {
+    self.plaintext.clear();
     if let Some(stream) = self.stream.take() {
       // Without `shutdown`, which would end the stream in the ordinary way. A socket that refuses the
       // option has failed already.

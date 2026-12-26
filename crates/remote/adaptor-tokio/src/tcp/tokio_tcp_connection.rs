@@ -123,9 +123,14 @@ impl TokioTcpConnection {
   /// # Errors
   /// Returns [`TokioTransportError::Closed`] if already closed, or [`TokioTransportError::Io`] on error.
   pub async fn shutdown_write(&mut self) -> Result<(), TokioTransportError> {
+    if self.stream.is_none() {
+      return Err(TokioTransportError::Closed);
+    }
     if let Some(processor) = &mut self.tls {
       processor.close_outbound();
-      processor.take_ciphertext(&mut self.outbound).map_err(TokioTransportError::Tls)?;
+      if let Err(error) = processor.take_ciphertext(&mut self.outbound) {
+        return self.fail(TokioTransportError::Tls(error));
+      }
     }
     self.flush_outbound().await?;
     let stream = self.stream.as_mut().ok_or(TokioTransportError::Closed)?;
@@ -167,8 +172,15 @@ impl TokioTcpConnection {
   /// The next plaintext, or `None` at the end of the input.
   async fn read_input<'a>(&mut self, buf: &'a mut [u8; 4096]) -> Result<Option<Cow<'a, [u8]>>, TokioTransportError> {
     loop {
+      if self.stream.is_none() {
+        return Err(TokioTransportError::Closed);
+      }
       if !self.plaintext.is_empty() {
         return Ok(Some(Cow::Owned(mem::take(&mut self.plaintext))));
+      }
+      if self.tls.is_some() {
+        // The answer of the record processor below, also when a read was cancelled while it went out.
+        self.flush_outbound().await?;
       }
       if self.tls.as_ref().is_some_and(|processor| processor.is_inbound_done()) {
         return Ok(None);
@@ -185,7 +197,6 @@ impl TokioTcpConnection {
         drop(self.flush_outbound().await);
         return self.fail(TokioTransportError::Tls(error));
       }
-      self.flush_outbound().await?;
     }
   }
 
@@ -204,9 +215,10 @@ impl TokioTcpConnection {
     Err(err)
   }
 
-  /// Closes the socket without a word to the peer.
+  /// Closes the socket without a word to the peer. Nothing is read or written from then on.
   fn abort(&mut self) {
     self.outbound.clear();
+    self.plaintext.clear();
     drop(self.stream.take());
   }
 
