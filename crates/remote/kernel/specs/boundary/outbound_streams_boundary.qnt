@@ -1,0 +1,484 @@
+// SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
+// spec-version: 0.2.0
+//
+// The outbound streams of one association (`OutboundStreams`): who starts a stream, when it starts again after its
+// end, and what the shutdown of the transport and the removal of the association do to it.
+//
+// One caller at a time starts a stream. A start has two steps, the claim and the run, and everything else may come
+// between them: a second `associate`, more messages, a shutdown, a removal. A stream whose start meets a shutdown
+// does not run.
+//
+// `associate` claims every stream that waits before it starts the first one, the control stream. The ordinary stream
+// runs right after it, so the model takes the second half of `associate` as one step.
+//
+// Left out: the large stream, which follows the rules of the ordinary one, a full queue
+// (`remote_large_message_stream_contract.qnt`), and the connection inside a stream with its own restarts
+// (`crates/remote/bundle/tests/remote_stream/outbound.rs`). The time window of the restart counter is in
+// `remote_restart_counter_contract.qnt`. Here all failures come within it.
+//
+// Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
+// impl: remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:77-120, remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:530-546, remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:627-677, remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:766-863, remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:965-1083
+// spec: no counterpart.
+// Differences: none.
+module outbound_streams_rules {
+  // fraktor-added: what the rules have to know about one stream.
+  type Stream = Resting | Claimed | Live
+
+  // fraktor-added: the streams, and a flag for each broken promise.
+  type Contract = {
+    control: Stream,
+    ordinary: Stream,
+    isShutdown: bool,
+    restarts: int,
+    startedTwice: bool,
+    startedLate: bool,
+    restartedLate: bool,
+  }
+
+  // fraktor-added: an association whose streams have not started.
+  pure val initial: Contract = {
+    control: Resting,
+    ordinary: Resting,
+    isShutdown: false,
+    restarts: 0,
+    startedTwice: false,
+    startedLate: false,
+    restartedLate: false,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:107-112
+  pure def claims(c: Contract, control: bool, ordinary: bool): Contract = {
+    ...c,
+    control: if (control) Claimed else c.control,
+    ordinary: if (ordinary) Claimed else c.ordinary,
+    startedTwice: c.startedTwice or (control and c.control != Resting) or (ordinary and c.ordinary != Resting),
+    startedLate: c.startedLate or (c.isShutdown and (control or ordinary)),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:784
+  pure def runs(c: Contract, control: bool, ordinary: bool): Contract = {
+    ...c,
+    control: if (control) Live else c.control,
+    ordinary: if (ordinary) Live else c.ordinary,
+    startedLate: c.startedLate or (c.isShutdown and (control or ordinary)),
+  }
+
+  // fraktor-added: the streams end, or their claims are given up.
+  pure def rests(c: Contract, control: bool, ordinary: bool): Contract = {
+    ...c,
+    control: if (control) Resting else c.control,
+    ordinary: if (ordinary) Resting else c.ordinary,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1064-1070
+  pure def countsRestart(c: Contract): Contract =
+    { ...c, restarts: c.restarts + 1, restartedLate: c.restartedLate or c.isShutdown }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:784
+  pure def shutsDown(c: Contract): Contract = { ...c, isShutdown: true }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:107-112
+  pure def contractHolds(c: Contract, maxRestarts: int): bool = and {
+    not(c.startedTwice),
+    not(c.startedLate),
+    not(c.restartedLate),
+    c.restarts <= maxRestarts,
+  }
+}
+
+module outbound_streams_boundary {
+  import outbound_streams_rules as contract
+  import outbound_streams_rules.contractHolds
+
+  // fraktor-added: `outbound-max-restarts` of the replay. The second failure is one too many.
+  pure val MAX_RESTARTS = 1
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:122-124
+  type LaneId = Control | Ordinary
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:77-120
+  type Phase = Waiting | Associating | Restarting | Running | Lazy | Stopped | Removed | RemovedAssociating | RemovedRestarting
+
+  // fraktor-added: one stream. `starts` counts the callers that build it, `queued` the messages that wait for it.
+  type Lane = { phase: Phase, starts: int, queued: int, delivered: int, refused: int, restarts: int }
+
+  // fraktor-added: the streams, what the listener has heard, and the contract state.
+  type State = {
+    control: Lane,
+    ordinary: Lane,
+    isShutdown: bool,
+    failures: int,
+    dropped: int,
+    quarantines: int,
+    terminations: int,
+    seen: contract::Contract,
+  }
+
+  // fraktor-added: the one state variable.
+  var state: State
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:758-765
+  pure val initial: State = {
+    control: { phase: Waiting, starts: 0, queued: 0, delivered: 0, refused: 0, restarts: 0 },
+    ordinary: { phase: Waiting, starts: 0, queued: 0, delivered: 0, refused: 0, restarts: 0 },
+    isShutdown: false,
+    failures: 0,
+    dropped: 0,
+    quarantines: 0,
+    terminations: 0,
+    seen: contract::initial,
+  }
+
+  // fraktor-added: the stream with a name.
+  pure def laneOf(s: State, id: LaneId): Lane = if (id == Control) s.control else s.ordinary
+
+  // fraktor-added: replaces the stream with a name.
+  pure def withLane(s: State, id: LaneId, lane: Lane): State =
+    if (id == Control) { ...s, control: lane } else { ...s, ordinary: lane }
+
+  // fraktor-added: somebody starts the stream at the moment.
+  pure def isStarting(lane: Lane): bool =
+    lane.phase.in(Set(Associating, Restarting, RemovedAssociating, RemovedRestarting))
+
+  // fraktor-added: the association was removed.
+  pure def isRemoved(s: State): bool = s.control.phase.in(Set(Removed, RemovedAssociating, RemovedRestarting))
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:807-810
+  pure def running(lane: Lane): Lane =
+    { ...lane, phase: Running, delivered: lane.delivered + lane.queued, queued: 0 }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:984-985
+  pure def lazy(lane: Lane): Lane = { ...lane, phase: Lazy, queued: 0, restarts: lane.restarts + 1 }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:766-781
+  pure def associated(s: State): State =
+    if (s.control.phase == Waiting and not(s.isShutdown)) {
+      ...s,
+      control: { ...s.control, phase: Associating, starts: s.control.starts + 1 },
+      ordinary: { ...s.ordinary, phase: Associating },
+      seen: contract::claims(s.seen, true, true),
+    }
+    else s
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:783-822
+  pure def associateEnds(s: State): State = {
+    val ordinary = { ...s.ordinary, starts: s.ordinary.starts + 1 }
+    if (s.control.phase == RemovedAssociating) {
+      ...s,
+      control: { ...s.control, phase: Removed },
+      ordinary: { ...if (s.isShutdown) s.ordinary else ordinary, phase: Removed },
+      seen: contract::rests(s.seen, true, true),
+    }
+    else if (s.isShutdown) {
+      ...s,
+      control: { ...s.control, phase: Waiting },
+      ordinary: { ...s.ordinary, phase: Waiting },
+      seen: contract::rests(s.seen, true, true),
+    }
+    else { ...s, control: running(s.control), ordinary: running(ordinary), seen: contract::runs(s.seen, true, true) }
+  }
+
+  // fraktor-added: the stream of a lazy restart runs.
+  pure def restartRuns(s: State, id: LaneId): State =
+    { ...withLane(s, id, running(laneOf(s, id))), seen: contract::runs(s.seen, id == Control, id == Ordinary) }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:980-982
+  pure def restartEnds(s: State, id: LaneId): State = {
+    val lane = laneOf(s, id)
+    val rested = contract::rests(s.seen, id == Control, id == Ordinary)
+    if (lane.phase == RemovedRestarting) { ...withLane(s, id, { ...lane, phase: Removed }), seen: rested }
+    else if (s.isShutdown) {
+      ...withLane(s, id, { ...lane, phase: Lazy, queued: 0 }),
+      dropped: s.dropped + lane.queued,
+      seen: rested,
+    }
+    else restartRuns(s, id)
+  }
+
+  // fraktor-added: a message to a lazy stream claims the stream.
+  pure def restartBegins(s: State, id: LaneId): State = {
+    val lane = laneOf(s, id)
+    {
+      ...withLane(s, id, { ...lane, phase: Restarting, starts: lane.starts + 1, queued: 1 }),
+      seen: contract::claims(s.seen, id == Control, id == Ordinary),
+    }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:82-120
+  pure def offered(s: State, id: LaneId): State = {
+    val lane = laneOf(s, id)
+    if (lane.phase == Running) withLane(s, id, { ...lane, delivered: lane.delivered + 1 })
+    else if (lane.phase.in(Set(Waiting, Associating, Restarting))) withLane(s, id, { ...lane, queued: lane.queued + 1 })
+    else if (lane.phase == Lazy and not(s.isShutdown)) restartBegins(s, id)
+    else withLane(s, id, { ...lane, refused: lane.refused + 1 })
+  }
+
+  // fraktor-added: a stream that was stopped starts again with the next message.
+  pure def restsUntilUsed(s: State, id: LaneId): State = {
+    ...withLane(s, id, lazy(laneOf(s, id))),
+    seen: contract::rests(s.seen, id == Control, id == Ordinary),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1034-1070
+  pure def restartsCounted(s: State, id: LaneId): State = {
+    val rested = restsUntilUsed(s, id)
+    { ...rested, failures: s.failures + 1, seen: contract::countsRestart(rested.seen) }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1007-1081
+  pure def failed(s: State, id: LaneId): State = {
+    val lane = laneOf(s, id)
+    val stopped = {
+      ...withLane(s, id, { ...lane, phase: Stopped }),
+      seen: contract::rests(s.seen, id == Control, id == Ordinary),
+    }
+    val told = if (id == Control and not(s.isShutdown)) s.quarantines + 1 else s.quarantines
+    if (s.isShutdown) stopped
+    else if (s.failures < MAX_RESTARTS) { ...restartsCounted(s, id), quarantines: told }
+    else { ...stopped, failures: s.failures + 1, terminations: s.terminations + 1, quarantines: told }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:663-677
+  pure def quarantineStopped(s: State): State = {
+    val first = if (s.control.phase == Running) restsUntilUsed(s, Control) else s
+    if (first.ordinary.phase == Running) restsUntilUsed(first, Ordinary) else first
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:627-647
+  pure def laneRemoved(lane: Lane): Lane = {
+    ...lane,
+    queued: 0,
+    phase: if (lane.phase == Associating) RemovedAssociating
+      else if (lane.phase == Restarting) RemovedRestarting
+      else Removed,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:627-647
+  pure def removed(s: State): State = {
+    ...s,
+    control: laneRemoved(s.control),
+    ordinary: laneRemoved(s.ordinary),
+    dropped: s.dropped + s.control.queued + s.ordinary.queued,
+    seen: contract::rests(s.seen, s.control.phase == Running, s.ordinary.phase == Running),
+  }
+
+  // fraktor-added: the end of the running streams with the transport.
+  pure def laneAborted(lane: Lane): Lane = if (lane.phase == Running) { ...lane, phase: Stopped } else lane
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:758-765
+  action init: bool = state' = initial
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:766-781
+  action associate: bool = state' = associated(state)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:783-863
+  action finishAssociate: bool = all {
+    state.control.phase.in(Set(Associating, RemovedAssociating)),
+    state' = associateEnds(state),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:82-120
+  action offer: bool = {
+    nondet lane = Set(Control, Ordinary).oneOf()
+    state' = offered(state, lane)
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:980-982
+  action finishRestart: bool = {
+    nondet lane = Set(Control, Ordinary).oneOf()
+    all {
+      laneOf(state, lane).phase.in(Set(Restarting, RemovedRestarting)),
+      state' = restartEnds(state, lane),
+    }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1001-1082
+  action failStream: bool = {
+    nondet lane = Set(Control, Ordinary).oneOf()
+    all { laneOf(state, lane).phase == Running, state' = failed(state, lane) }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:709-723
+  action stopIdle: bool = all {
+    state.ordinary.phase == Running,
+    not(state.isShutdown),
+    state' = restsUntilUsed(state, Ordinary),
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:663-677
+  action stopQuarantined: bool = all { not(state.isShutdown), state' = quarantineStopped(state) }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:627-647
+  action remove: bool = all { not(isRemoved(state)), state' = removed(state) }
+
+  // fraktor-added: `TransportKillSwitch::begin_shutdown`, which `transport.isShutdown` shows (`Association.scala:784`).
+  action beginShutdown: bool = all {
+    not(state.isShutdown),
+    state' = { ...state, isShutdown: true, seen: contract::shutsDown(state.seen) },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1002-1006
+  action abortStreams: bool = all {
+    state.isShutdown,
+    Set(state.control, state.ordinary).forall(lane => not(isStarting(lane)) and lane.phase != Waiting),
+    state' = {
+      ...state,
+      control: laneAborted(state.control),
+      ordinary: laneAborted(state.ordinary),
+      seen: contract::rests(state.seen, state.control.phase == Running, state.ordinary.phase == Running),
+    },
+  }
+
+  // fraktor-added: next-state relation of the model.
+  action step: bool = any {
+    associate, finishAssociate, offer, finishRestart, failStream, stopIdle, stopQuarantined, remove, beginShutdown, abortStreams,
+  }
+
+  // fraktor-added: negative control, a second `associate` starts a stream that another caller starts.
+  action mutantStartTwice: bool = all {
+    state.control.phase == Associating,
+    state' = {
+      ...state,
+      control: { ...state.control, starts: state.control.starts + 1 },
+      seen: contract::claims(state.seen, true, false),
+    },
+  }
+
+  // fraktor-added: negative control, a lazy restart whose stream runs although the shutdown has begun.
+  action mutantRunAfterShutdown: bool = {
+    nondet lane = Set(Control, Ordinary).oneOf()
+    all {
+      state.isShutdown,
+      laneOf(state, lane).phase == Restarting,
+      state' = restartRuns(state, lane),
+    }
+  }
+
+  // fraktor-added: negative control, a message that starts a stream after the shutdown has begun.
+  action mutantRestartAfterShutdown: bool = {
+    nondet lane = Set(Control, Ordinary).oneOf()
+    all { state.isShutdown, laneOf(state, lane).phase == Lazy, state' = restartBegins(state, lane) }
+  }
+
+  // fraktor-added: negative control, a stream that restarts more often than the counter allows.
+  action mutantRestartWithoutLimit: bool = {
+    nondet lane = Set(Ordinary).oneOf()
+    all {
+      not(state.isShutdown),
+      state.ordinary.phase == Running,
+      state.failures >= MAX_RESTARTS,
+      state' = restartsCounted(state, lane),
+    }
+  }
+
+  // fraktor-added: negative control, a failure of the control stream that does not quarantine the peer.
+  action mutantFailWithoutQuarantine: bool = {
+    nondet lane = Set(Control).oneOf()
+    all {
+      not(state.isShutdown),
+      state.control.phase == Running,
+      state' = { ...failed(state, lane), quarantines: state.quarantines },
+    }
+  }
+
+  // fraktor-added: negative control, a stop for a quarantined peer that quarantines it once more.
+  action mutantQuarantineOnStop: bool = all {
+    not(state.isShutdown),
+    state.control.phase == Running,
+    state' = { ...quarantineStopped(state), quarantines: state.quarantines + 1 },
+  }
+
+  // fraktor-added: a shutdown that comes while a stream restarts, for the walks of the next mutants.
+  action mutantSetupShutdownInRestart: bool = all { state.ordinary.phase == Restarting, beginShutdown }
+
+  // fraktor-added: a shutdown that comes while a stream is lazy, for the walks of the next mutants.
+  action mutantSetupShutdownWhenLazy: bool = all { state.ordinary.phase == Lazy, beginShutdown }
+
+  // fraktor-added: the walks of `mutantStartTwice`.
+  action mutantStepStartTwice: bool = any { associate, finishAssociate, offer, mutantStartTwice }
+
+  // fraktor-added: the walks of `mutantRunAfterShutdown`.
+  action mutantStepRunAfterShutdown: bool =
+    any { associate, finishAssociate, offer, stopIdle, mutantSetupShutdownInRestart, mutantRunAfterShutdown }
+
+  // fraktor-added: the walks of `mutantRestartAfterShutdown`.
+  action mutantStepRestartAfterShutdown: bool =
+    any { associate, finishAssociate, stopIdle, mutantSetupShutdownWhenLazy, mutantRestartAfterShutdown }
+
+  // fraktor-added: the walks of `mutantRestartWithoutLimit`.
+  action mutantStepRestartWithoutLimit: bool =
+    any { associate, finishAssociate, offer, finishRestart, failStream, mutantRestartWithoutLimit }
+
+  // fraktor-added: the walks of `mutantFailWithoutQuarantine`.
+  action mutantStepFailWithoutQuarantine: bool = any { associate, finishAssociate, offer, mutantFailWithoutQuarantine }
+
+  // fraktor-added: the walks of `mutantQuarantineOnStop`.
+  action mutantStepQuarantineOnStop: bool = any { associate, finishAssociate, offer, mutantQuarantineOnStop }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1034-1081
+  val terminatesAfterTheLimit: bool = state.terminations > 0 implies state.failures > MAX_RESTARTS
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1040-1048
+  val quarantinesOnlyAfterFailures: bool = state.quarantines <= state.failures
+
+  // fraktor-added: the contract knows each stream that starts or runs.
+  val contractSeesEachStream: bool = and {
+    (state.control.phase == Running) iff (state.seen.control == contract::Live),
+    (state.ordinary.phase == Running) iff (state.seen.ordinary == contract::Live),
+    isStarting(state.control) iff (state.seen.control == contract::Claimed),
+    isStarting(state.ordinary) iff (state.seen.ordinary == contract::Claimed),
+  }
+
+  // fraktor-added: the contract and the rules above together.
+  val invariant: bool = and {
+    contractHolds(state.seen, MAX_RESTARTS),
+    terminatesAfterTheLimit,
+    quarantinesOnlyAfterFailures,
+    contractSeesEachStream,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:766-781
+  run associateTwiceTest = init
+    .then(state' = offered(state, Control)).then(associate).then(associate)
+    .expect(state.control.starts == 1 and state.ordinary.starts == 0 and invariant)
+    .then(finishAssociate).then(associate)
+    .expect(state.control.delivered == 1 and state.control.starts == 1 and state.ordinary.starts == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:107-117
+  run restartOnceTest = init
+    .then(associate).then(finishAssociate).then(stopIdle)
+    .then(state' = offered(state, Ordinary)).then(state' = offered(state, Ordinary))
+    .expect(state.ordinary.starts == 2 and state.ordinary.queued == 2 and invariant)
+    .then(finishRestart).expect(state.ordinary.delivered == 2 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:784
+  run shutdownDuringRestartTest = init
+    .then(associate).then(finishAssociate).then(stopIdle).then(state' = offered(state, Ordinary))
+    .then(beginShutdown).then(finishRestart)
+    .expect(state.ordinary.phase == Lazy and state.dropped == 1 and invariant)
+    .then(state' = offered(state, Ordinary)).expect(state.ordinary.refused == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:784
+  run shutdownDuringAssociateTest = init
+    .then(associate).then(beginShutdown).then(finishAssociate).then(associate)
+    .expect(state.control.phase == Waiting and state.control.starts == 1 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1040-1081
+  run restartLimitTest = init
+    .then(associate).then(finishAssociate)
+    .then(state' = failed(state, Control)).expect(state.quarantines == 1 and state.control.phase == Lazy and invariant)
+    .then(state' = failed(state, Ordinary)).expect(state.terminations == 1 and state.ordinary.phase == Stopped and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:627-677
+  run removeDuringRestartTest = init
+    .then(associate).then(finishAssociate).then(stopQuarantined)
+    .then(state' = offered(state, Control)).then(remove).then(finishRestart)
+    .expect(state.control.phase == Removed and state.dropped == 1 and state.quarantines == 0 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1002-1019
+  run abortTest = init
+    .then(associate).then(finishAssociate).then(beginShutdown)
+    .then(state' = failed(state, Control)).then(abortStreams)
+    .expect(state.control.phase == Stopped and state.ordinary.phase == Stopped and state.quarantines == 0 and invariant)
+}
