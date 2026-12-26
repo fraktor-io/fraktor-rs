@@ -883,7 +883,7 @@ fn supervision_rejection(steps: Vec<SupervisionStep>) -> String {
 
 // Negative controls (#861, #133): each mutant, written by
 // scripts/guardian_delivery_traces.py, breaks one rule of
-// specs/interface/user_guardian_supervision_contract.qnt, and the real /user rejects its run at
+// ../kernel/specs/interface/user_guardian_supervision_contract.qnt, and the real /user rejects its run at
 // the check of that rule.
 #[test]
 fn user_guardian_supervision_rejects_each_mutant() {

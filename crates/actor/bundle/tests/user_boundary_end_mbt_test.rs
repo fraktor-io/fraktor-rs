@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/interface/user_boundary_end_contract.qnt` against a real
+//! Replays `../kernel/specs/interface/user_boundary_end_contract.qnt` against a real
 //! `ActorSystem` that its caller drives (#2611).
 //!
 //! A step of the model runs one piece of work after another until the system
@@ -59,7 +59,8 @@ use serde::Deserialize;
 
 use support::{differences_after, walks, Compared, Differences, Fields, NoCatcherBoundary, Trail};
 
-const MODEL: (&str, &str, &str) = ("specs/interface/user_boundary_end_contract.qnt", "user_boundary_end", "0x2611");
+const MODEL: (&str, &str, &str) =
+  ("../kernel/specs/interface/user_boundary_end_contract.qnt", "user_boundary_end", "0x2611");
 /// The random walks of a replay, and the steps of each.
 const WALKS: (usize, usize) = (60, 12);
 const CALLING_THREAD: &str = "calling-thread-mbt";

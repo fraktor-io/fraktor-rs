@@ -77,7 +77,7 @@ TokenBucketSpec の最後のケース「behave exactly as the ideal (naive) toke
 | `crates/actor/bundle/tests/token_bucket_spec.rs` | 原典12ケース |
 | `crates/actor/bundle/tests/immutable_int_map_property_test.rs` | PBT（§3。原典外で、台帳の件数に含めない） |
 | `crates/actor/bundle/tests/token_bucket_property_test.rs` | PBT の性質1（§3。原典外で、台帳の件数に含めない）。性質2は単体テスト `token_bucket_value_test.rs` に置く（再レビュー N1） |
-| `crates/actor/bundle/specs/interface/token_bucket_contract.qnt` | Quint のモデル（1モジュール。§4。CI の `scripts/quint-check-specs.sh` の対象 `crates/*/specs/*.qnt` に載せる） |
+| `crates/actor/kernel/specs/interface/token_bucket_contract.qnt` | Quint のモデル（1モジュール。§4。CI の `scripts/quint-check-specs.sh` の対象 `crates/*/specs/*.qnt` に載せる） |
 | `ledger/nodes.yaml` | 第2段で対象ノード2件を green にする（本書の段では触らない） |
 
 ### ImmutableIntMap の公開 API
@@ -246,7 +246,7 @@ TokenBucket に書く理由:
 
 仕様の置き場所と形（F3）:
 
-- 置き場所は `crates/actor/bundle/specs/interface/token_bucket_contract.qnt` の1ファイル、1モジュールにする。CI（`scripts/quint-check-specs.sh`）が見るのは `crates/*/specs/*.qnt` だけであり、初版が置いた `docs/design/specs/` は対象の外で、検査が手作業のまま残る。`docs/design/specs/` の前例（FrequencySketch、DoubleLinkedList）の形（本体とテストを分けた複数モジュール）をそのまま `crates/*/specs/` へ移しても、モジュール名とファイル名の決まりで CI の script を通らない。TokenBucket のモデルは小さいので、CI の形に収める。設計レビューの試作では、この置き場所と形で CI の script がそのまま通り、typecheck、`4 passing`、`quint run` の `No violation found` が確かめられている。
+- 置き場所は `crates/actor/kernel/specs/interface/token_bucket_contract.qnt` の1ファイル、1モジュールにする。CI（`scripts/quint-check-specs.sh`）が見るのは `crates/*/specs/*.qnt` だけであり、初版が置いた `docs/design/specs/` は対象の外で、検査が手作業のまま残る。`docs/design/specs/` の前例（FrequencySketch、DoubleLinkedList）の形（本体とテストを分けた複数モジュール）をそのまま `crates/*/specs/` へ移しても、モジュール名とファイル名の決まりで CI の script を通らない。TokenBucket のモデルは小さいので、CI の形に収める。設計レビューの試作では、この置き場所と形で CI の script がそのまま通り、typecheck、`4 passing`、`quint run` の `No violation found` が確かめられている。
 - 設定は `pure val`（`Capacity`、`Period`、開始時刻の集合）に置く。`const` を持つ本体は `quint run` が通らないため使わない。
 - 状態：`available: int`、`lastUpdate: int`、`now: int`、ゴースト `lastDelay: int` と `lastRemaining: int`（直前の `offer` の遅延と、その時点の不足分。`delayIsEarliest` のため。F4）と、`lastElapsed: int` と `lastArrived: int`（直前の `offer` の経過時間と到着の数。`arrivalCountMatchesElapsed` を書くために要る。再レビュー N3）、設定は上の `pure val`、`t0`（init の時刻）。
 - 遷移：`init`、`advanceTime(d)`（d は0以上）、`offer(cost)`（戻り値の遅延も観測する）。`step` は `"none"` だけを使う。負の対照は `offerWith(bug, cost)` の引数で選び、対照は名前が `Test` で終わる `run` にして `.expect(not(...))` で、誤りが不変条件を崩すことを確かめる。全体の不変条件は `val invariant = ...` にまとめる（CI の決まり：`invariant` があること、`Test` で終わる `run` が1本以上あること、`step` が進むこと）。
@@ -263,7 +263,7 @@ ImmutableIntMap に書かない理由:
 
 - red（失敗するテスト）→ green の順に実装する。先に2つの spec ファイルを書き、コンパイルの失敗かテストの失敗で red を確認してから本体を足す。
 - 台帳の対象ノード2件を更新する。ImmutableIntMapSpec は total／ported／passing を 10／10／10、TokenBucketSpec は 12／12／12 とし、`rust.crate` に `fraktor-actor`、`rust.test_file` に各テストファイル、`status: green`、`verified_against: v2.0.0` を書く。ケースの除外と `not_built` の提案は無いので、人間の判断を待つ項目は無い。
-- CI と同じ検査を流す（`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、ledger/tools の Python テスト、Quint は CI の `scripts/quint-check-specs.sh` をそのまま流す。`crates/actor/bundle/specs/interface/token_bucket_contract.qnt` が対象に入っていることを確かめる）。
+- CI と同じ検査を流す（`cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`、ledger/tools の Python テスト、Quint は CI の `scripts/quint-check-specs.sh` をそのまま流す。`crates/actor/kernel/specs/interface/token_bucket_contract.qnt` が対象に入っていることを確かめる）。
 - 既存の公開 API、型、モジュールには触れない。追加は `kernel::immutable_int_map` と `kernel::token_bucket` だけである。
 
 ## 6. 設計レビュー（PR #231、HEAD 96add60）への回答
@@ -274,7 +274,7 @@ ImmutableIntMap に書かない理由:
 |:---|:---|:---|
 | F1（高） | `available_tokens + tokens_arrived` の桁あふれの扱いが決まっていない。素の `+` は panic し、wrapping では T1 が崩れる | 直した。到着分の加算は `saturating_add` にして容量で頭打ちにし、T1 を「すべての入力で成り立つ」と書き直した（§2、§3 の T1）。原典との差として記録し、あふれの入力の単体テストを1件足すことと、PBT の時刻の跳びに `i64::MAX` の近くを入れることを書いた |
 | F2（中） | wrapping の一覧に `last_update +=` の2か所が抜けている | 直した。一覧に2か所を足し、「`last_update` と時刻の加減はすべて wrapping」と言い切った（§2）。`cost - available_tokens` があふれない理由も書いた。テスト側の時刻の加算（ケース8の `currentTime += 10`、ケース12の `startTime + time`）も `wrapping_add` で書くことを §1 に書いた |
-| F3（中） | Quint を `docs/design/specs/` に置くと CI の対象外になる | 直した。置き場所を `crates/actor/bundle/specs/interface/token_bucket_contract.qnt` の1ファイル、1モジュールに変え、設定は `pure val`、不変条件は `val invariant`、負の対照は `Test` で終わる `run` とする形を §4 に書き直した。§5 の検査手順も CI の script をそのまま流す形にした |
+| F3（中） | Quint を `docs/design/specs/` に置くと CI の対象外になる | 直した。置き場所を `crates/actor/kernel/specs/interface/token_bucket_contract.qnt` の1ファイル、1モジュールに変え、設定は `pure val`、不変条件は `val invariant`、負の対照は `Test` で終わる `run` とする形を §4 に書き直した。§5 の検査手順も CI の script をそのまま流す形にした |
 | F4（中） | 不変条件が、遅延が1周期だけ長すぎる誤りを捉えていない。T8 の扱いもモデルに書いていない | 直した。不変条件 T9（`delayIsEarliest`）を新設し、Quint にゴースト `lastRemaining` と負の対照 `bugExtraPeriod` を足した。モデルの `offer` に T8 のガード（`now >= lastUpdate`）を置くことも書いた。T2 の文言は「`remaining_cost` 個先の点」に直した |
 | F5（中） | `TokenBucketClock` は `kernel::Clock` と重なっている。重ねる理由が成り立たない | 直した。専用の port をやめ、既存の `kernel::Clock` を使う形に書き直した（§2）。変換 `as_nanos() as i64` の意味（下位64ビット、差だけが意味を持つ）を API の形に書いた。テストの手動時計は `AtomicU64` で持つ形にし、`NanoTimeTokenBucket` は `TokenBucket<SystemClock>` が相当品になることを「作らないもの」に書いた |
 | F6（低） | ケース12は、原典の更新式を字面どおりに写すと明記する | 直した。§1 のケース12に、更新式 `untilNextElement = time + Random.nextInt(arrivalPeriod)` を字面どおりに写すことと、`(idealBucket >= 0)` の確認を残すことを書いた。一般化した PBT の式を変える場合は、その旨を明記することも §3 に書いた |

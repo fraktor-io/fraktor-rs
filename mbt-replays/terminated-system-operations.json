@@ -12,5 +12,5 @@
   "job": "quint",
   "step": "quint-connect MBT",
   "test": "kernel_crate::kernel::actor::actor_system::actor_system_value::tests::terminated_system_operations_mbt_test::operations_on_a_terminated_system_follow_pekko_mbt",
-  "spec": "crates/actor/bundle/specs/interface/terminated_system_operations_contract.qnt"
+  "spec": "crates/actor/kernel/specs/interface/terminated_system_operations_contract.qnt"
 }

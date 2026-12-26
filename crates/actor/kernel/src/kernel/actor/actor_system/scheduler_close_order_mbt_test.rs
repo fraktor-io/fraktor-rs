@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays traces of `crates/actor/bundle/specs/interface/scheduler_close_order_contract.qnt` on
+//! Replays traces of `crates/actor/kernel/specs/interface/scheduler_close_order_contract.qnt` on
 //! a real system (#2554).
 //!
 //! The default dispatcher of the system has threads that end it, or the
@@ -62,7 +62,7 @@ use crate::kernel::tests::{
   assert_rejects_mutants_at, dilated, pick_bool, run_mbt, ChannelBoundary, CondvarSignal, TraceMutant,
 };
 
-const SPEC: &str = "../../crates/actor/bundle/specs/interface/scheduler_close_order_contract.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/interface/scheduler_close_order_contract.qnt";
 const SEED: &str = "0x2554";
 const SAMPLES: usize = 300;
 const STEPS: usize = 14;

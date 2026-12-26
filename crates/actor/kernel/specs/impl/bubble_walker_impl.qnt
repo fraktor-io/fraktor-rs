@@ -39,7 +39,7 @@
 // comes to the end of `/` is in `guardian_stop.qnt`, and who drives the end when two
 // threads come to it is in `termination_drive_handoff.qnt`.
 module bubble_walker {
-  import bubble_walker_rules as contract from "../../../bundle/specs/interface/system_termination_contract"
+  import bubble_walker_rules as contract from "../interface/system_termination_contract"
 
   // The system messages. `/` sends its parent `Failed` and `DeathWatchNotification`.
   type Kind =

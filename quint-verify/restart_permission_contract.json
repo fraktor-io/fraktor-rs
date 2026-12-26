@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/restart_permission_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/restart_permission_contract.qnt",
   "main": "restart_permission",
   "invariant": "invariant",
   "max_steps": 6,

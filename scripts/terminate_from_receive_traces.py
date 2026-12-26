@@ -1,6 +1,6 @@
 """Regenerates crates/actor/bundle/tests/terminate_from_receive_traces.json (#708).
 
-Spec: crates/actor/bundle/specs/interface/terminate_from_receive_contract.qnt, runs
+Spec: crates/actor/kernel/specs/interface/terminate_from_receive_contract.qnt, runs
 terminateFromReceiveTest, with seed 0x708 and the quint pinned in
 package-lock.json. The fixture pairs each named action with the
 log it produces for terminate_from_receive_replay_test.rs.
@@ -25,7 +25,7 @@ from pathlib import Path
 from quint_run_fixtures import actions
 
 ROOT = Path(__file__).resolve().parent.parent
-SPEC = "crates/actor/bundle/specs/interface/terminate_from_receive_contract.qnt"
+SPEC = "crates/actor/kernel/specs/interface/terminate_from_receive_contract.qnt"
 FIXTURE = ROOT / "crates/actor/bundle/tests/terminate_from_receive_traces.json"
 SEED = "0x708"
 RUNS = ("terminateFromReceiveTest",)

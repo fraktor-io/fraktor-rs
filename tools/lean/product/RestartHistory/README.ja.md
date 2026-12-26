@@ -2,7 +2,7 @@
 
 [English](README.md) | 日本語
 
-`RestartHistory::request_permission`（`crates/actor/kernel-domain/src/supervision/restart_history.rs`）が、Quint の模型 `crates/actor/bundle/specs/interface/restart_permission_contract.qnt` の `requestWith("none", ...)` と同じ答えを返し、同じ状態に進むことを証明する。模型は Pekko v2.0.0 の `FaultHandling.scala:47-86`（`ChildRestartStats.requestRestartPermission`）の行を名指しして書いてあり、Quint Verify と Rust の再生（`restart_permission_mbt_test.rs`）で確かめている。Rust のコードは、判定だけを集めた依存の無い crate `fraktor-actor-kernel-domain` にあり（#1760、オーナーの決定）、Charon は crate 全体を `--lib` で訳す。kernel は判定を呼ぶだけで、上限の公開の型 `RestartLimit` は kernel に残り、domain の `RetryLimit` を持つ。
+`RestartHistory::request_permission`（`crates/actor/kernel-domain/src/supervision/restart_history.rs`）が、Quint の模型 `crates/actor/kernel/specs/interface/restart_permission_contract.qnt` の `requestWith("none", ...)` と同じ答えを返し、同じ状態に進むことを証明する。模型は Pekko v2.0.0 の `FaultHandling.scala:47-86`（`ChildRestartStats.requestRestartPermission`）の行を名指しして書いてあり、Quint Verify と Rust の再生（`restart_permission_mbt_test.rs`）で確かめている。Rust のコードは、判定だけを集めた依存の無い crate `fraktor-actor-kernel-domain` にあり（#1760、オーナーの決定）、Charon は crate 全体を `--lib` で訳す。kernel は判定を呼ぶだけで、上限の公開の型 `RestartLimit` は kernel に残り、domain の `RetryLimit` を持つ。
 
 ## 中身
 

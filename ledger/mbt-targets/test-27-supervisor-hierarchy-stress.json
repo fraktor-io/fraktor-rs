@@ -1,7 +1,7 @@
 {
   "issue": 27,
   "behavior": "In a supervision hierarchy under stress, each actor incarnation runs preRestart at most once, surviving children cascade-restart with their parent while stopKids-stopped children are excluded, and escalated failures are decided at most once.",
-  "spec": "crates/actor/bundle/specs/interface/supervisor_hierarchy_stress_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/supervisor_hierarchy_stress_contract.qnt",
   "module": "supervisor_hierarchy_stress",
   "run": "escalatedRestartCascadesToSurvivingChildrenTest",
   "replay": "supervisor-hierarchy-stress",

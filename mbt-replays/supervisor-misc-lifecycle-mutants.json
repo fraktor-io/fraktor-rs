@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/supervisor_misc_lifecycle_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/supervisor_misc_lifecycle_contract.qnt",
   "package": "fraktor-actor",
   "target": "supervisor_misc_lifecycle_mbt_test",
   "source": "crates/actor/bundle/tests/supervisor_misc_lifecycle_mbt_test.rs",

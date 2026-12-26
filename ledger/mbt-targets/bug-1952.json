@@ -1,7 +1,7 @@
 {
   "issue": 1952,
   "behavior": "止まった anchor から .. で上る選択は、その anchor を作った親の世代にだけ届き、それが止まっていれば dead letters に届く。後の世代の親が、止まった子より先に識別子を引いていても、その世代には届かない",
-  "spec": "crates/actor/bundle/specs/interface/selection_incarnation_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/selection_incarnation_contract.qnt",
   "module": "selection_incarnation",
   "run": "parentDrawnBeforeTheChildIsNotItsParentTest",
   "replay": "selection-incarnation",

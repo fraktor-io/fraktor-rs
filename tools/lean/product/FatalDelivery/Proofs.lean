@@ -1,7 +1,7 @@
 /-
 Proofs about `FatalDeliveryState`
 (`crates/actor/kernel-domain/src/executor/fatal_delivery_state.rs`, #1224, #2179),
-against the Spec translated from `crates/actor/bundle/specs/interface/parallel_executor_lifecycle_contract.qnt`:
+against the Spec translated from `crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt`:
 
 | `parallel_executor_lifecycle.qnt` | theorem |
 |---|---|

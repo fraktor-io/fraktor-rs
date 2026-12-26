@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/token_bucket_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/token_bucket_contract.qnt",
   "main": "token_bucket",
   "invariant": "invariant",
   "max_steps": 5,

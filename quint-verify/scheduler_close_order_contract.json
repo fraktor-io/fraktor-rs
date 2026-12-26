@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/scheduler_close_order_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/scheduler_close_order_contract.qnt",
   "main": "scheduler_close_order_induction",
   "invariant": "inductive",
   "max_steps": 1,

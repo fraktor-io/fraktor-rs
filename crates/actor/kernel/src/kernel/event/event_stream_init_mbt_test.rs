@@ -81,7 +81,7 @@ use crate::kernel::{
 };
 
 const SPEC: &str = "../../crates/actor/kernel/specs/impl/event_stream_init_impl.qnt";
-const CONTRACT_SPEC: &str = "../../crates/actor/bundle/specs/interface/event_stream_unsubscriber_contract.qnt";
+const CONTRACT_SPEC: &str = "../../crates/actor/kernel/specs/interface/event_stream_unsubscriber_contract.qnt";
 const SEED: &str = "0x462";
 const SAMPLES: usize = 80;
 const STEPS: usize = 20;
@@ -342,10 +342,7 @@ impl NegativeControlSpec {
     fs::copy(CONTRACT_SPEC, dir.join("event_stream_unsubscriber_contract.qnt")).expect("copy contract spec");
     let spec_path = dir.join("event_stream_init_impl.qnt");
     let relaxed = source
-      .replace(
-        "../../../bundle/specs/interface/event_stream_unsubscriber_contract",
-        "./event_stream_unsubscriber_contract",
-      )
+      .replace("../interface/event_stream_unsubscriber_contract", "./event_stream_unsubscriber_contract")
       .replace("invariant contractKept =", "val contractKept =");
     fs::write(&spec_path, relaxed).expect("write negative control spec copy");
     Self { dir, spec_path }

@@ -629,7 +629,7 @@ Add no external crates; use fixed-seed SplitMix64 matching existing ports (`rece
 
 ## 6. State transitions and Quint (single-file spec)
 
-**Written (created and verified alongside this design; updated 2026-11-28 in #341-#344).** Existing `crates/actor/bundle/specs/interface/test_fsm_ref_contract.qnt` (#181) focuses on external `TestFsmRef` `set_state` and handle state, and does not model normal `Fsm` state timeout selection (default, `forMax(Infinite)`, `forMax(After)`, `stay()`, unhandled events, re-arming on `StateTimeout`) or restart `instance_id` isolation.
+**Written (created and verified alongside this design; updated 2026-11-28 in #341-#344).** Existing `crates/actor/testkit/specs/interface/test_fsm_ref_contract.qnt` (#181) focuses on external `TestFsmRef` `set_state` and handle state, and does not model normal `Fsm` state timeout selection (default, `forMax(Infinite)`, `forMax(After)`, `stay()`, unhandled events, re-arming on `StateTimeout`) or restart `instance_id` isolation.
 
 Following `scripts/quint-check-specs.sh` rules (each `crates/*/specs/*.qnt` must define `init`, `step`, `val invariant`, at least one `*Test` `run`, and achieve `max > 1` under `quint run --invariant=invariant`), keep the model, invariants, positive tests, and negative controls in **one file: `crates/actor/kernel/specs/interface/fsm_timing_contract.qnt`** (review M3). Reproduce mutation, reachability, and count checks via `scripts/quint_fsm_timing_mutants.py` (§6.5).
 

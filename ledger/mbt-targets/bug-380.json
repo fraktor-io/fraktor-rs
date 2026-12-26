@@ -1,7 +1,7 @@
 {
   "issue": 380,
   "behavior": "set_state の遷移で張った名前付きタイマは、呼び出しが返ったときに予約されている",
-  "spec": "crates/actor/bundle/specs/interface/test_fsm_ref_contract.qnt",
+  "spec": "crates/actor/testkit/specs/interface/test_fsm_ref_contract.qnt",
   "module": "test_fsm_ref",
   "run": "setStateReservesTransitionTimerTest",
   "replay": "test-fsm-ref-runs",

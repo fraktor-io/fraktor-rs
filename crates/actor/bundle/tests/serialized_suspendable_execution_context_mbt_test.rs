@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/actor/bundle/specs/interface/serialized_suspendable_execution_context_contract.qnt`
+//! Replays `crates/actor/kernel/specs/interface/serialized_suspendable_execution_context_contract.qnt`
 //! (written by `scripts/quint_fixtures/serialized_suspendable_execution_context.py`)
 //! against a real `SerializedSuspendableExecutionContext` on an underlying
 //! context that holds each submitted sweep until the trace runs it (#69).

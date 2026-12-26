@@ -5,7 +5,7 @@
 domain: supervision
 domain_code: SUP
 quint:
-  spec: crates/actor/bundle/specs/interface/restart_window_contract.qnt
+  spec: crates/actor/kernel/specs/interface/restart_window_contract.qnt
   invariant_root: invariant
   step_action: step
   # 要求に結ばない模型の補助（初期化・時刻進行・step の入れ物）。
@@ -163,91 +163,91 @@ source_cases:
     case: restart properly when same instance is returned
     other_domain:
       domain: supervisor_strategy
-      spec: crates/actor/bundle/specs/interface/supervisor_strategy_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_strategy_contract.qnt
       reason: 同じ個体の preRestart・postRestart・postStop の順序を oneForOneSameInstanceRestartHooksTest で確かめる。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
     case: not restart temporary actor
     other_domain:
       domain: supervisor_strategy
-      spec: crates/actor/bundle/specs/interface/supervisor_strategy_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_strategy_contract.qnt
       reason: 上限 0 の子の停止を temporaryActorNotRestartedTest で確かめる。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
     case: start server for nested supervisor hierarchy
     other_domain:
       domain: supervisor_strategy
-      spec: crates/actor/bundle/specs/interface/supervisor_strategy_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_strategy_contract.qnt
       reason: 初期状態が入れ子の監督階層を定義する。起動直後の ping への応答は原典の試験が確かめる。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
     case: kill single actor OneForOne
     other_domain:
       domain: supervisor_strategy
-      spec: crates/actor/bundle/specs/interface/supervisor_strategy_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_strategy_contract.qnt
       reason: 単一の子の再起動を oneForOneSameInstanceRestartHooksTest で確かめる。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
     case: call-kill-call single actor OneForOne
     other_domain:
       domain: supervisor_strategy
-      spec: crates/actor/bundle/specs/interface/supervisor_strategy_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_strategy_contract.qnt
       reason: 単一の子の再起動は oneForOneSameInstanceRestartHooksTest が扱う。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
     case: kill single actor AllForOne
     other_domain:
       domain: supervisor_strategy
-      spec: crates/actor/bundle/specs/interface/supervisor_strategy_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_strategy_contract.qnt
       reason: 失敗した子を起点とする AllForOne の再起動を allForOneSiblingBulkRestartTest で確かめる。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
     case: call-kill-call single actor AllForOne
     other_domain:
       domain: supervisor_strategy
-      spec: crates/actor/bundle/specs/interface/supervisor_strategy_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_strategy_contract.qnt
       reason: AllForOne の再起動は allForOneSiblingBulkRestartTest が扱う。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
     case: kill multiple actors OneForOne 1
     other_domain:
       domain: supervisor_strategy
-      spec: crates/actor/bundle/specs/interface/supervisor_strategy_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_strategy_contract.qnt
       reason: 失敗した子だけの再起動を oneForOneMultipleChildrenIsolatedTest で確かめる。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
     case: kill multiple actors OneForOne 2
     other_domain:
       domain: supervisor_strategy
-      spec: crates/actor/bundle/specs/interface/supervisor_strategy_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_strategy_contract.qnt
       reason: 失敗した子だけの再起動を oneForOneMultipleChildrenIsolatedTest で確かめる。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
     case: call-kill-call multiple actors OneForOne
     other_domain:
       domain: supervisor_strategy
-      spec: crates/actor/bundle/specs/interface/supervisor_strategy_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_strategy_contract.qnt
       reason: 失敗した子と兄弟の切り分けは oneForOneMultipleChildrenIsolatedTest が扱う。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
     case: kill multiple actors AllForOne
     other_domain:
       domain: supervisor_strategy
-      spec: crates/actor/bundle/specs/interface/supervisor_strategy_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_strategy_contract.qnt
       reason: 兄弟も含む一括再起動を allForOneSiblingBulkRestartTest で確かめる。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
     case: call-kill-call multiple actors AllForOne
     other_domain:
       domain: supervisor_strategy
-      spec: crates/actor/bundle/specs/interface/supervisor_strategy_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_strategy_contract.qnt
       reason: 兄弟も含む一括再起動は allForOneSiblingBulkRestartTest が扱う。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
     case: one-way kill single actor OneForOne
     other_domain:
       domain: supervisor_strategy
-      spec: crates/actor/bundle/specs/interface/supervisor_strategy_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_strategy_contract.qnt
       reason: 子の失敗に対する再起動は oneForOneSameInstanceRestartHooksTest が扱う。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
     case: one-way call-kill-call single actor OneForOne
     other_domain:
       domain: supervisor_strategy
-      spec: crates/actor/bundle/specs/interface/supervisor_strategy_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_strategy_contract.qnt
       reason: 子の失敗に対する再起動は oneForOneSameInstanceRestartHooksTest が扱う。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
     case: restart killed actors in nested supervisor hierarchy
     other_domain:
       domain: supervisor_strategy
-      spec: crates/actor/bundle/specs/interface/supervisor_strategy_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_strategy_contract.qnt
       reason: 入れ子の AllForOne での連鎖再起動を nestedAllForOneCascadeRestartTest で確かめる。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
     case: attempt restart when exception during restart
@@ -268,25 +268,25 @@ source_cases:
     case: creating a top-level actor
     other_domain:
       domain: supervisor_misc_lifecycle
-      spec: crates/actor/bundle/specs/interface/supervisor_misc_lifecycle_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_misc_lifecycle_contract.qnt
       reason: トップレベルの生成前チェック失敗を preCreationTopLevelActorAndRouterTest で確かめる。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
     case: creating a normal child actor
     other_domain:
       domain: supervisor_misc_lifecycle
-      spec: crates/actor/bundle/specs/interface/supervisor_misc_lifecycle_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_misc_lifecycle_contract.qnt
       reason: 子の生成前チェック失敗を preCreationChildActorAndRouterTest で確かめる。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
     case: creating a top-level router
     other_domain:
       domain: supervisor_misc_lifecycle
-      spec: crates/actor/bundle/specs/interface/supervisor_misc_lifecycle_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_misc_lifecycle_contract.qnt
       reason: トップレベルのルーターの生成前チェック失敗を preCreationTopLevelActorAndRouterTest で確かめる。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
     case: creating a router
     other_domain:
       domain: supervisor_misc_lifecycle
-      spec: crates/actor/bundle/specs/interface/supervisor_misc_lifecycle_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_misc_lifecycle_contract.qnt
       reason: 子ルーターの生成前チェック失敗を preCreationChildActorAndRouterTest で確かめる。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
     case: supervise exceptions on child actor initialize
@@ -315,7 +315,7 @@ source_cases:
     case: restart manager and workers in AllForOne
     other_domain:
       domain: supervisor_strategy
-      spec: crates/actor/bundle/specs/interface/supervisor_strategy_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_strategy_contract.qnt
       reason: 管理役と配下の一括再起動を nestedOneForOneBossCascadeRestartTest で確かめる。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorHierarchySpec.scala
     case: send notification to supervisor when permanent failure
@@ -336,7 +336,7 @@ source_cases:
     case: suspend children while failing
     other_domain:
       domain: supervisor_failure_suspend
-      spec: crates/actor/bundle/specs/interface/supervisor_failure_suspend_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_failure_suspend_contract.qnt
       reason: >-
         deciderStartsDuringSuspendTest と descendantsSuspendBeforeDecisionTest を
         mbt-replays/supervisor-failure-suspend.json で再生する。
@@ -351,7 +351,7 @@ source_cases:
     case: survive being stressed
     other_domain:
       domain: supervisor_hierarchy_stress
-      spec: crates/actor/bundle/specs/interface/supervisor_hierarchy_stress_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_hierarchy_stress_contract.qnt
       reason: >-
         preRestartOncePerIncarnation・survivorsRestartWithParent・escalationDecidedOnce の 3 不変条件を
         supervisor_hierarchy_stress.qnt と mbt-replays/supervisor-hierarchy-stress.json（負の対照
@@ -363,7 +363,7 @@ source_cases:
     case: restart a crashing actor and its dispatcher for any dispatcher
     other_domain:
       domain: supervisor_misc_lifecycle
-      spec: crates/actor/bundle/specs/interface/supervisor_misc_lifecycle_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_misc_lifecycle_contract.qnt
       reason: Pinned と共有ディスパッチャでの再起動後の応答を dispatcherPinnedAndSharedRestartTest で確かめる。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorMiscSpec.scala
     case: be able to create named children in its constructor
@@ -387,7 +387,7 @@ source_cases:
     case: be able to create a similar kid in the fault handling strategy
     other_domain:
       domain: supervisor_misc_lifecycle
-      spec: crates/actor/bundle/specs/interface/supervisor_misc_lifecycle_contract.qnt
+      spec: crates/actor/kernel/specs/interface/supervisor_misc_lifecycle_contract.qnt
       reason: handleChildTerminated での同名子の再作成を childTerminatedRecreateThenParentStopTest で確かめる。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorMiscSpec.scala
     case: have access to the failing child’s reference in supervisorStrategy

@@ -24,7 +24,7 @@
 //   concurrent mailbox execution, and mailbox close fits in a small checkable
 //   state space.
 module pooled_boundary_delivery {
-  import pooled_guardian_delivery_rules as contract from "../../../bundle/specs/interface/system_termination_contract"
+  import pooled_guardian_delivery_rules as contract from "../interface/system_termination_contract"
 
   // "unsent" | "boundary" | "queued" | "delivering" | "delivered" | "dead" | "lost"
   type Place = str

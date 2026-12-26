@@ -393,13 +393,13 @@ source_cases:
     case: watch with custom message
     other_domain:
       domain: watch_with_registration
-      spec: crates/actor/bundle/specs/interface/watch_with_registration_contract.qnt
+      spec: crates/actor/kernel/specs/interface/watch_with_registration_contract.qnt
       reason: Registration of the termination message for watchWith is owned by watch_with_registration.qnt (there is an invariant gap in #1798)
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala
     case: stash watchWith termination message correctly
     other_domain:
       domain: watch_with_stash
-      spec: crates/actor/bundle/specs/interface/watch_with_stash_contract.qnt
+      spec: crates/actor/kernel/specs/interface/watch_with_stash_contract.qnt
       reason: watch_with_stash.qnt covers stash and unstashAll for the watchWith termination message
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/UidClashTest.scala
     case: not arrive after restart

@@ -1,7 +1,7 @@
 {
   "issue": 166,
   "behavior": "actor_selection_from_string and actor_selection anchor unparseable strings and foreign-system addresses at /deadLetters and deliver messages sent through them to /deadLetters (Pekko v2.0.0 ActorRefProvider.scala:262-278,561-563)",
-  "spec": "crates/actor/bundle/specs/interface/selection_anchor_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/selection_anchor_contract.qnt",
   "module": "selection_anchor",
   "run": "selectionAnchorAllCasesTest",
   "replay": "selection-anchor",

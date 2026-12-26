@@ -1,7 +1,7 @@
 {
   "issue": 1434,
   "behavior": "止まったアクターを anchor にした選択は、同じパスに後からできた別の世代の子に届かず、dead letters に届く。生きている anchor の選択は自分の子に届く",
-  "spec": "crates/actor/bundle/specs/interface/selection_incarnation_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/selection_incarnation_contract.qnt",
   "module": "selection_incarnation",
   "run": "staleSelectionReachesDeadLettersTest",
   "replay": "selection-incarnation",

@@ -5,7 +5,7 @@ Pure supervision decision specification translated from the Quint models:
   `supervisorDecide`, `invI5CustomRestartBudget`, `invI6CustomResumePreservesBudget`,
   `invI7CustomEscalatePropagatesToParent`)
 - `crates/actor/kernel/specs/interface/escalate_supervision_contract.qnt` (`onlyLocalDecisionsPublish`)
-- `crates/actor/bundle/specs/interface/pool_routee_supervision_contract.qnt` (`suppliedStrategyReceivesKill`)
+- `crates/actor/kernel/specs/interface/pool_routee_supervision_contract.qnt` (`suppliedStrategyReceivesKill`)
 - `crates/actor/kernel/specs/impl/post_restart_supervision_impl.qnt` (`decide`,
   `retryHistoryCountsRefusedAttempts`)
 

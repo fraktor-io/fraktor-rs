@@ -21,7 +21,7 @@
 /// Follows the cycle `Idle -> Escaped -> Handling -> ShutdownRequested -> Handling -> Idle`,
 /// mirroring `fatalRecordEscape`, `fatalBeginHandling`, `fatalRequestShutdown`,
 /// `fatalBeginShutdown`, and `fatalFinish` in
-/// `crates/actor/bundle/specs/interface/parallel_executor_lifecycle_contract.qnt`.
+/// `crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FatalDeliveryState {
   /// No fatal error has escaped.

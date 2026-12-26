@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the walks of `specs/interface/system_termination_contract.qnt` on real systems (#2688).
+//! Replays the walks of `../kernel/specs/interface/system_termination_contract.qnt` on real systems (#2688).
 //!
 //! One host is driven by hand. The other has a thread and is never driven by hand, so
 //! the system ends only if somebody starts each piece of the work. It has one thread
@@ -65,7 +65,7 @@ use quint_connect::{
 };
 use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
-const SPEC: &str = "specs/interface/system_termination_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/system_termination_contract.qnt";
 const SEED: &str = "0x739";
 
 const HOOKS: [&str; 2] = ["hookA", "hookB"];

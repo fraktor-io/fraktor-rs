@@ -1,6 +1,6 @@
 /-
 The two passes of `SmallestMailbox.Spec` keep `zeroFirst` and `lowestScore` of
-`crates/actor/bundle/specs/interface/smallest_mailbox_routing_contract.qnt`:
+`crates/actor/kernel/specs/interface/smallest_mailbox_routing_contract.qnt`:
 
 | `smallest_mailbox_routing.qnt` | theorem                    |
 |--------------------------------|----------------------------|

@@ -1,6 +1,6 @@
 /-
 The score and the scan step of a smallest-mailbox router, translated from the Quint model
-`crates/actor/bundle/specs/interface/smallest_mailbox_routing_contract.qnt` (#2671), which is checked by Quint Verify
+`crates/actor/kernel/specs/interface/smallest_mailbox_routing_contract.qnt` (#2671), which is checked by Quint Verify
 and replayed against the Rust code by `crates/actor/bundle/tests/smallest_mailbox_routing_mbt_test.rs`.
 The model names Pekko v2.0.0 `routing/SmallestMailbox.scala:64-93` and the dead-letter mailbox of a
 stopped actor (`dispatch/AbstractDispatcher.scala:282`, `dispatch/Mailboxes.scala:54-61`).

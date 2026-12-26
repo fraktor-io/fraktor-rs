@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/user_guardian_supervision_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/user_guardian_supervision_contract.qnt",
   "source": "crates/actor/bundle/tests/guardian_supervisor_strategy_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",

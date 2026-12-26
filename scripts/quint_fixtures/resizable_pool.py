@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/interface/resizable_pool_contract.qnt (#1357).
+"""The fixture of crates/actor/kernel/specs/interface/resizable_pool_contract.qnt (#1357).
 
 The runs the replay takes are the positive runs. Each mutant starts the
 positive runs in one of the broken modes, so the replay of the run it names

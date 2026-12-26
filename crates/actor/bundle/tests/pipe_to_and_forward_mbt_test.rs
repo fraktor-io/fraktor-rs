@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// Replays the runs of `specs/interface/pipe_to_and_forward_contract.qnt` (#1545) from the fixture
+// Replays the runs of `../kernel/specs/interface/pipe_to_and_forward_contract.qnt` (#1545) from the fixture
 // `pipe_to_and_forward_traces.json` (written by scripts/quint_run_fixtures.py)
 // on a real actor system.
 //

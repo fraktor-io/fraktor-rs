@@ -36,7 +36,7 @@ use fraktor_actor_kernel_domain::supervision::{RestartHistory, RetryLimit};
 use crate::kernel::tests::{assert_rejects_mutants, pick_i64, run_mbt, TraceMutant};
 
 use std::io;
-const SPEC: &str = "../../crates/actor/bundle/specs/interface/restart_permission_contract.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/interface/restart_permission_contract.qnt";
 const SEED: &str = "0x1687";
 const SAMPLES: usize = 200;
 const STEPS: usize = 20;

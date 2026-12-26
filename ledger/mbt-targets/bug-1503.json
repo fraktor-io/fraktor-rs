@@ -1,7 +1,7 @@
 {
   "issue": 1503,
   "behavior": "文字列のパスでの選択は、最後の要素の #uid を名前と uid に分け、uid が未定義か子の uid と同じときだけ届く。違えば dead letters に届く",
-  "spec": "crates/actor/bundle/specs/interface/selection_incarnation_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/selection_incarnation_contract.qnt",
   "module": "selection_incarnation",
   "run": "uidNamesTheIncarnationTest",
   "replay": "selection-incarnation",

@@ -1,7 +1,7 @@
 /-
 Proofs about `RestartHistory::request_permission`
 (`crates/actor/kernel-domain/src/supervision/restart_history.rs`, #1687), against the
-Spec translated from `crates/actor/bundle/specs/interface/restart_permission_contract.qnt`:
+Spec translated from `crates/actor/kernel/specs/interface/restart_permission_contract.qnt`:
 
 | `restart_permission.qnt`                 | theorem                           |
 |------------------------------------------|-----------------------------------|

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Model-based tests that replay `specs/interface/router_resizer_start_contract.qnt` against real
+//! Model-based tests that replay `../kernel/specs/interface/router_resizer_start_contract.qnt` against real
 //! `context.actor_of` pool router creation via `quint-connect` (#2650).
 
 use core::result;
@@ -45,7 +45,7 @@ use quint_connect::{
 };
 use serde::{Deserialize, Deserializer};
 
-const SPEC: &str = "specs/interface/router_resizer_start_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/router_resizer_start_contract.qnt";
 const SEED: &str = "0x2650";
 const SAMPLES: usize = 40;
 const STEPS: usize = 6;

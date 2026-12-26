@@ -1,7 +1,7 @@
 /-
 Pure judgments of consistent-hashing and tail-chopping routers, translated from
 `crates/actor/kernel/specs/interface/consistent_hashing_router_contract.qnt` and
-`crates/actor/bundle/specs/interface/tail_chopping_router_contract.qnt` (#1254).
+`crates/actor/kernel/specs/interface/tail_chopping_router_contract.qnt` (#1254).
 -/
 
 namespace RouterDelivery.Spec

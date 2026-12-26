@@ -35,7 +35,7 @@ quint:
       model_internal: [init, step, twoAreTakenTest, theFactsHoldAtTheStartTest, anyState]
     - spec: crates/actor/kernel/specs/impl/unstarted_queue_impl.qnt
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/interface/priority_mailbox_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/priority_mailbox_contract.qnt
       model_internal: [init, initWith, step]
     - spec: crates/actor/kernel/specs/interface/mailbox_contract.qnt
       model_internal: [init, step, settledStep]

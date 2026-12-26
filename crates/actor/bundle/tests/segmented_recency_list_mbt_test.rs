@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/interface/segmented_recency_list_contract.qnt` against the kernel collection.
+//! Replays `../kernel/specs/interface/segmented_recency_list_contract.qnt` against the kernel collection.
 
 use core::{
   sync::atomic::{AtomicU64, Ordering},

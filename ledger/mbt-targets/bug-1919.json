@@ -1,7 +1,7 @@
 {
   "issue": 1919,
   "behavior": "セルを持たない参照（ask の返信アドレス・function reference）を anchor にした、または途中でそれに当たった空でないパスの選択は、残りの要素を付けた選択のメッセージとしてその参照に渡る。返信アドレスはそれで ask を完了し、function reference は関数に渡す。dead letters・解決できなかったパス・セルを持つ anchor の振る舞いは変わらない",
-  "spec": "crates/actor/bundle/specs/interface/selection_cellless_anchor_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/selection_cellless_anchor_contract.qnt",
   "module": "selection_cellless_anchor",
   "run": "aCellLessAnchorTakesTheSelectionTest",
   "replay": "selection-cellless-anchor",

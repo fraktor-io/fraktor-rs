@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-SPEC = "crates/actor/bundle/specs/interface/test_fsm_ref_decision_contract.qnt"
+SPEC = "crates/actor/testkit/specs/interface/test_fsm_ref_decision_contract.qnt"
 FIXTURE = Path("crates/actor/bundle/tests/fixtures/test_fsm_ref_decision/0x1756.txt")
 QUINT = "node_modules/.bin/quint"
 SAMPLES = 24

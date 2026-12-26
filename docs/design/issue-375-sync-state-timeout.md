@@ -26,7 +26,7 @@ Pekko の TestFSMRef.setState は省略された期限を Option(null) として
 
 ## 保存モデルとの照合（旧版の記録）
 
-保存版は `5114e7e16c30de18661d4528509327f7c164872b` の `docs/design/issue-370-375-set-state-timer.md` と `crates/actor/bundle/specs/interface/test_fsm_ref_contract.qnt`。当時の公開 SetState 一経路の設計に対し、固定 main では下表の applySetState を**同期要求**に対応させる。モデルの状態1は既定なし、2は有限、3は超過。scheduled は未発火予約、stSid は最新参照、generation は配送印の世代、lastCall は完了した呼び出しの観測。実装の取消索引や返信の所有は別途検査する。[保存版設計](https://github.com/fraktor-io/fraktor-rs/blob/5114e7e16c30de18661d4528509327f7c164872b/docs/design/issue-370-375-set-state-timer.md) [保存モデル](https://github.com/fraktor-io/fraktor-rs/blob/5114e7e16c30de18661d4528509327f7c164872b/crates/fraktor-actor/specs/test_fsm_ref.qnt)
+保存版は `5114e7e16c30de18661d4528509327f7c164872b` の `docs/design/issue-370-375-set-state-timer.md` と `crates/actor/testkit/specs/interface/test_fsm_ref_contract.qnt`。当時の公開 SetState 一経路の設計に対し、固定 main では下表の applySetState を**同期要求**に対応させる。モデルの状態1は既定なし、2は有限、3は超過。scheduled は未発火予約、stSid は最新参照、generation は配送印の世代、lastCall は完了した呼び出しの観測。実装の取消索引や返信の所有は別途検査する。[保存版設計](https://github.com/fraktor-io/fraktor-rs/blob/5114e7e16c30de18661d4528509327f7c164872b/docs/design/issue-370-375-set-state-timer.md) [保存モデル](https://github.com/fraktor-io/fraktor-rs/blob/5114e7e16c30de18661d4528509327f7c164872b/crates/fraktor-actor/specs/test_fsm_ref.qnt)
 
 |保存した run|同期経路で確認すること|
 |---|---|
@@ -40,7 +40,7 @@ Pekko の TestFSMRef.setState は省略された期限を Option(null) として
 
 ## 現行 CI モデルと実経路の対応
 
-`91de2a3` の CI 対象は明示値だけで単一予約を作り、同期呼び出しでも世代を進めていた。今回、その同じ `crates/actor/bundle/specs/interface/test_fsm_ref_contract.qnt` の既存 action と負の対照を更新した。上の保存版の23件と、以下の現行モデルの試験件数は別集計である。
+`91de2a3` の CI 対象は明示値だけで単一予約を作り、同期呼び出しでも世代を進めていた。今回、その同じ `crates/actor/testkit/specs/interface/test_fsm_ref_contract.qnt` の既存 action と負の対照を更新した。上の保存版の23件と、以下の現行モデルの試験件数は別集計である。
 
 |現行モデル|実経路と対象の観測|
 |---|---|

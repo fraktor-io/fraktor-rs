@@ -443,7 +443,7 @@ module dispatcher_direct_run_steps {
 // The state of the model beside its contract.
 module dispatcher_direct_run_model {
   import dispatcher_direct_run_steps.*
-  import direct_run_rules as contract from "../../../bundle/specs/interface/system_termination_contract"
+  import direct_run_rules as contract from "../interface/system_termination_contract"
 
   var s: State
   var seen: contract::Contract

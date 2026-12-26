@@ -34,7 +34,7 @@ use super::super::{WildcardIndex, WildcardIndexError};
 use crate::kernel::actor::error::IllegalStateException;
 use crate::kernel::tests::{assert_rejects_run_mutants, named_mbt_config, pick_i64, pick_value, RunMutant};
 
-const SPEC: &str = "../../crates/actor/bundle/specs/interface/wildcard_index_contract.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/interface/wildcard_index_contract.qnt";
 const SEED: &str = "0x1922";
 const RUNS: [&str; 11] = [
   "insertArraysTest",

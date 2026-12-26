@@ -1,7 +1,7 @@
 {
   "issue": 2688,
   "behavior": "After a failure of / the termination of the system never completes, and no callback of registerOnTermination runs. A / that is stopped still completes it",
-  "spec": "crates/actor/bundle/specs/interface/system_termination_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/system_termination_contract.qnt",
   "module": "system_termination",
   "run": "nothingCompletesAfterAFailureOfTheRootTest",
   "replay": "system-termination"

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays runs of `specs/interface/test_actor_ref_contract.qnt` with two drivers.
+//! Replays runs of `../testkit/specs/interface/test_actor_ref_contract.qnt` with two drivers.
 //!
 //! The first replays the runs that read a `TestActorRef` from its callers and
 //! follow its receive timeout (#384, #515). The driver performs each model

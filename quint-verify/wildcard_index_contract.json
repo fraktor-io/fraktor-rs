@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/wildcard_index_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
   "main": "wildcard_index",
   "invariant": "invariant",
   "max_steps": 3,

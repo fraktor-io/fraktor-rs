@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/interface/supervisor_hierarchy_stress_contract.qnt` against a real 3-level
+//! Replays `../kernel/specs/interface/supervisor_hierarchy_stress_contract.qnt` against a real 3-level
 //! supervision tree (`Root -> Parent -> {C1, C2}`) and rejects the
 //! `skips_child_cascade` mutant trace.
 

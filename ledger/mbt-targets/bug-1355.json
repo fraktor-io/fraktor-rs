@@ -1,7 +1,7 @@
 {
   "issue": 1355,
   "behavior": "strategy を指定しない Pool では、routee の失敗（AdjustPoolSize で足した routee も含む）が router の親へ上がり、親の strategy が router を再起動すると routee が全員再起動する",
-  "spec": "crates/actor/bundle/specs/interface/pool_routee_supervision_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/pool_routee_supervision_contract.qnt",
   "module": "pool_routee_supervision",
   "run": "poolEscalatesTest",
   "replay": "pool-routee-supervision",

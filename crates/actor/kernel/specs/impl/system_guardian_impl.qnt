@@ -30,7 +30,7 @@
 //   state-space exploration stays small while covering `#2543`, `#2656`, hook
 //   waiting, and system-message overtaking.
 module system_guardian_impl {
-  import system_guardian_rules as contract from "../../../bundle/specs/interface/system_termination_contract"
+  import system_guardian_rules as contract from "../interface/system_termination_contract"
 
   type Input =
     | Init({ hasChild: bool })

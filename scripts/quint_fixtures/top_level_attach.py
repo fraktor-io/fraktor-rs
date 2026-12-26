@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/interface/top_level_attach_contract.qnt."""
+"""The fixture of crates/actor/kernel/specs/interface/top_level_attach_contract.qnt."""
 
 from quint_fixtures import Mutant, actor_fixture
 

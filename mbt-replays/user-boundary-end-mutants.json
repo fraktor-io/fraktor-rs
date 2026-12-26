@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/user_boundary_end_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/user_boundary_end_contract.qnt",
   "source": "crates/actor/bundle/tests/user_boundary_end_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

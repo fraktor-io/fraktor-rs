@@ -20,7 +20,7 @@ Source of specifications (Quint master):
 | `crates/actor/kernel/specs/interface/death_pact_supervision_contract.qnt` | `invI6CustomResumePreservesBudget` | `resume_preserves_budget_and_stays_resume` |
 | `crates/actor/kernel/specs/interface/death_pact_supervision_contract.qnt` | `invI7CustomEscalatePropagatesToParent` | `escalate_preserves_budget_and_skips_local_log` |
 | `crates/actor/kernel/specs/interface/escalate_supervision_contract.qnt` | `onlyLocalDecisionsPublish` | `only_local_decisions_publish`, `local_log_level_matches_directive` |
-| `crates/actor/bundle/specs/interface/pool_routee_supervision_contract.qnt` | `suppliedStrategyReceivesKill` | `non_top_parent_selects_spawn_strategy_on_kill` |
+| `crates/actor/kernel/specs/interface/pool_routee_supervision_contract.qnt` | `suppliedStrategyReceivesKill` | `non_top_parent_selects_spawn_strategy_on_kill` |
 | `crates/actor/kernel/specs/impl/post_restart_supervision_impl.qnt` | `decide` | `post_restart_never_uses_spawn_strategy`, `post_restart_default_stops_and_ignores_spawn_strategy` |
 | `crates/actor/kernel/specs/impl/post_restart_supervision_impl.qnt` | `retryHistoryCountsRefusedAttempts` | `post_restart_retry_refusal_stops_and_counts` |
 -/
