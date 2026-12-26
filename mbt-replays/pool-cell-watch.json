@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/pool_cell_watch_impl.qnt",
+  "source": "crates/actor/bundle/tests/pool_cell_watch_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "pool-cell-watch-mutants"
+  ],
+  "package": "fraktor-actor",
+  "target": "pool_cell_watch_mbt_test",
+  "test": "pool_cell_watch_matches_quint",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}

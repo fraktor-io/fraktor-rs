@@ -5399,9 +5399,14 @@
     "exclude": "test-harness",
     "reason": "TestProbe::receive_n is a classic testkit helper delegating to TestKitBase::receive_n with dilated timeout, exercised by TestProbe unit tests."
   },
-  "test-actor-ref-watch-test-harness": {
-    "exclude": "test-harness",
-    "reason": "WeakActorSystem::watch_directly and unwatch_directly exist only with the test-support feature. TestActorRef.watch and unwatch go through them to act on the cell on the test thread. test_actor_ref_watch_test.rs covers the conflict with watch_with, an actor on another dispatcher, and an actor that is in a run on another thread (#3052)."
+  "test-actor-ref-watch": {
+    "mbt": [
+      "pool-cell-watch"
+    ],
+    "quint": [
+      "crates/actor/kernel/specs/impl/pool_cell_watch_impl.qnt#invariant"
+    ],
+    "scope": "WeakActorSystem::watch_directly and unwatch_directly act on the cell of the watcher on the thread of the caller: the watch or its removal is in place when the call returns, a watch that conflicts with watch_with fails the caller and not the actor, and a call while a run has the cell out registers nothing."
   },
   "testkit-time-factor": {
     "pbt": [
