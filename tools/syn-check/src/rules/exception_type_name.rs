@@ -32,7 +32,7 @@ impl Rule for ExceptionTypeName {
   }
 
   fn check(&self, file: &SourceFile, _cx: &CheckContext<'_>, sink: &mut Sink) {
-    if !is_crate_source(file.path()) || paths::is_test_or_build_output(file.path()) {
+    if !is_crate_source(file.path()) || paths::is_test_or_build_output(file.path()) || has_tests_dir(file.path()) {
       return;
     }
     if let Some(ast) = file.ast()
@@ -86,4 +86,10 @@ fn is_cfg_test(attr: &Attribute) -> bool {
 fn is_crate_source(path: &Path) -> bool {
   let mut components = path.components().map(|component| component.as_os_str());
   components.any(|name| name == "crates") && components.any(|name| name == "src")
+}
+
+/// Whether a `tests` directory is on the path. Unlike `paths::is_under_tests_dir`, `tests/ui` counts:
+/// its fixtures are not production debt.
+fn has_tests_dir(path: &Path) -> bool {
+  path.components().any(|component| component.as_os_str() == "tests")
 }
