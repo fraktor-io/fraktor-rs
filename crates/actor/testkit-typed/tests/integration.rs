@@ -145,6 +145,7 @@ mod timer_order_test;
 mod timer_spec;
 mod transform_messages_spec;
 mod try_receive_spec;
+mod try_tell_test;
 mod typed_actor_context_classic_test;
 mod typed_actor_system_spec;
 mod typed_ask_request_test;
