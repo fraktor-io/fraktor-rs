@@ -407,6 +407,27 @@ base は、`xtask mbt-replay-policy` が比べる commit である。Pull Reques
 
 内容を保つだけの移動と改名（コメントを除いた字句、推移的な import、`spec` 以外の `quint-verify/*.json` の登録がどれも同じもの）では、`quint-pr-specs` が `quint typecheck` だけに縮め、Apalache による全体の検証は行わない。これは検証の費用だけの話である。移動が `spec-version` のラチェットの行にどう影響するかは 9.1 節にあり、そこでは仕様のすべてのバイトを比べる。
 
+### 8.1 1 つのサブシステムの仕様が共有する型（#3071）
+
+同じサブシステムの複数の仕様が、同じドメインの型を使うことがある。監督の指示（directive）や ask の結果がその例である。そのような型の定義は 1 つにする。
+
+- **定義はサブシステムごとに 1 つ**：直和型やレコード型の完全な形を、そのサブシステムにすでにある契約のモジュールに 1 回だけ書く。`<base>_rules` モジュールに置いてもよい。同じサブシステムのほかの仕様は、モジュール名を示して import する（`import supervision_types.* from "./guardian_strategy_contract"`）。同じ名前でも別の名前でも、写しを書かない。
+- **リポジトリ全体のファイルは作らない**：`common.qnt` や `specs/common/` を加えない。import されるファイルを変えると、それを import するすべての仕様が `quint verify` の対象になり、`itf-cache/` のそれらの項目もすべて古くなる。import はサブシステムの外に広げない。
+- **使わない値も含めてすべて書く**：モデルを小さくするために、写しから値を省かない。代わりに入力を絞る。`nondet` が選ぶ集合か、アクションのガードで絞る。
+- **`_` のない `match`**：import する仕様はそれぞれ、import した直和型のすべての値を挙げる `match` を少なくとも 1 つ持ち、範囲外の値がどうなるかをそこで述べる。値が増えると、どの仕様も、その値の扱いを決めるまで型検査に失敗する。
+- **ドメインの型にない値には、別の型を作る**：その値が要る仕様の中で、共有の型を包む。`actor_termination_core` には `type Answer = ByDefault | Decides(Directive)` がある。「decider が原因に一致しない」は Pekko の directive ではないからである。
+
+| モジュール | ファイル | 型 | import する側 |
+|---|---|---|---|
+| `supervision_types` | `crates/actor/kernel/specs/interface/guardian_strategy_contract.qnt` | `Directive` | `guardian_strategy`、`supervisor_strategy`、`supervisor_hierarchy_stress`、`actor_termination_core` |
+| `ask_types` | `crates/actor/kernel/specs/interface/ask_start_contract.qnt` | `Asker`、`Recipient`、`Outcome` | `ask_start`、`ask_await`、`ask_pipe_timeout`、`explicit_ask` |
+
+名前が同じだけの型は分けたままにする。`State`、`Action`、`Phase` などの名前は、1 つの仕様の中での型の役割を表していて、ドメインの型ではない。
+
+上の 2 つのファイルは 9 節より古い。`0.2.x` の仕様では、主モジュールの隣に置くモジュールの名前は `<base>_rules` なので（9.2 節）、共有の型はそこに置く。
+
+2 つ目のモジュールを加えたファイルでは、再生（`main`）と `itf-cache/manifest.json` の項目に、主モジュールの名前が要る。この節の規則を検査するコマンドはない。レビューで確かめる。
+
 ## 9. 仕様の書き方：`// spec-version: 0.2.0` と `xtask qnt-spec-lint`（#3000）
 
 仕様は、どの版の規則に従って書いたかを示す。版は Semantic Versioning と同じ `<major>.<minor>.<patch>` で、接尾辞は付けない。`xtask spec-kind` は仕様が何を述べるかを調べ、`xtask qnt-spec-lint` はどう書いてあるかを調べる。

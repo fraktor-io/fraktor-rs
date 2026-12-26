@@ -6,13 +6,12 @@
 
   def labelSend(n: str): str = if (isOpen(w, n)) "send" else "send_toAClosedActor"
 
-  def labelReceive(n: str, fails: bool, rd: Directive): str = {
+  def labelReceive(n: str, fails: bool, rd: Answer): str = {
     val a = act(w, n)
     if (not(fails and w.b.fails > 0 and a.inst)) "receive_ok"
     else if (PARENT_OF.get(n) != ROOT) "receive_failTellsTheParent"
-    else match rd {
+    else match effectiveDirective(ReceiveFailure, rd) {
       | DRestart => if (w.b.restarts > 0) "receive_failGuardianRestarts" else "receive_failGuardianOverBudget"
-      | DDefault => if (w.b.restarts > 0) "receive_failGuardianRestarts" else "receive_failGuardianOverBudget"
       | DStop => "receive_failGuardianStops"
       | DResume => "receive_failGuardianResumes"
       | DEscalate =>
@@ -20,7 +19,7 @@
     }
   }
 
-  def labelRunSys(n: str, ok: bool, d: Directive, stopKids: bool): str = {
+  def labelRunSys(n: str, ok: bool, d: Answer, stopKids: bool): str = {
     val a = act(w, n)
     val m = if (a.sys.length() > 0) a.sys.head() else Create
     if (a.sys.length() == 0) "sys_nothing"
@@ -42,7 +41,7 @@
         if (not(a.inst) and a.wait == WTermination) "sys_recreateUndoesAStop"
         else if (a.wait == WTermination) "sys_recreateWhileTerminatingResumes"
         else if (not(a.inst)) (if (a.children.size() > 0) "sys_recreateWithoutInstanceWaits" else "sys_recreateWithoutInstanceCreates")
-        else if (d == DEscalate)
+        else if (d == Decides(DEscalate))
           (if (a.toDie.union(if (stopKids) a.children else Set()).size() > 0) "sys_recreatePreRestartPanicsWaits"
            else if (not(ok) and w.b.fails > 0) "sys_recreatePreRestartPanicsPostRestartFails"
            else "sys_recreatePreRestartPanicsAtOnce")
@@ -57,10 +56,9 @@
           | DStop => "sys_failedStop"
           | DResume => "sys_failedResume"
           | DEscalate => "sys_failedDeciderFails"
-          | DDefault => "sys_nothing"
         }
       | ChildTerm(r) =>
-        if (d == DEscalate and w.b.fails > 0 and a.inst) "sys_childTermHookFails"
+        if (d == Decides(DEscalate) and w.b.fails > 0 and a.inst) "sys_childTermHookFails"
         else if (a.wait == WNone or a.toDie.exclude(Set(r.name)).size() > 0) "sys_childTerm"
         else match a.wait {
           | WTermination => "sys_childTermFinishesTerminate"

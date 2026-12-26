@@ -21,6 +21,7 @@
 // never takes runChildTermWithRespawn; the named runs and the MBT replay of
 // their fixtures cover it (#1733).
 module actor_termination_tests {
+  import supervision_types.* from "../interface/guardian_strategy_contract"
   import actor_termination_core.* from "./actor_termination_impl"
 
   action init = {
@@ -309,7 +310,7 @@ module actor_termination_tests {
       .expect(act(w, "c1").fatal and act(w, "c1").wait == WNone and act(w, "c1").suspend == 1
         and act(w, "c1").stash.length() == 1 and act(w, "c1").sys == []
         and act(w, "p").sys == [Failed({ ref: refOf(w, "c1"), kind: PostRestartFailure })] and invariant)
-      .then(runSys("p", true, DDefault, DDefault, false)).then(sysStep("c1", true))
+      .then(runSysByDefault("p", true, false)).then(sysStep("c1", true))
       .then(sysStep("g", true)).then(sysStep("g", true)).then(tellRest("g")).then(sysStep("c1", true))
       .then(tellRest("c1")).then(sysStep("p", true))
       .expect(phaseOf("c1") == Free and phaseOf("g") == Free and act(w, "c1").finalStopInstance == 2 and invariant)
@@ -331,7 +332,7 @@ module actor_termination_tests {
   run g2ParentsStopWaitsForTheSameSystemInvokeReplayTest =
     reachG2Wait(Fixed)
       .expect(act(w, "c1").instance == 2 and act(w, "c1").replay == 2 and invariant)
-      .then(runSys("p", true, DDefault, DDefault, false))
+      .then(runSysByDefault("p", true, false))
       .expect(act(w, "c1").sys == [Suspend, Recreate, SupervisorStop("p")]
         and act(w, "c2").sys == [Recreate, SupervisorStop("p")] and w.g.postRestartDecisions == 1)
       .then(sysStep("c1", true)).then(sysStep("c1", true))
@@ -346,15 +347,15 @@ module actor_termination_tests {
   run g2ParentCanDecideAfterReplayTest =
     reachG2Wait(Fixed).then(sysStep("c1", true)).then(sysStep("c1", true))
       .expect(act(w, "c1").instance == 3 and act(w, "c1").sys == [] and w.g.postRestartDecisions == 0)
-      .then(runSys("p", true, DDefault, DDefault, false)).then(sysStep("c1", true))
+      .then(runSysByDefault("p", true, false)).then(sysStep("c1", true))
       .expect(act(w, "c1").finalStopInstance == 3 and w.g.postRestartDecisions == 1 and invariant)
 
   run g2NewStopInterruptingReplayIsDetectedTest =
-    reachG2Wait(InterruptRestartReplay).then(runSys("p", true, DDefault, DDefault, false)).then(sysStep("c1", true))
+    reachG2Wait(InterruptRestartReplay).then(runSysByDefault("p", true, false)).then(sysStep("c1", true))
       .expect(not(postRestartStopFollowsReplay) and act(w, "c1").finalStopInstance == 2)
 
   run g2AllForOneStopMissingSiblingIsDetectedTest =
-    reachG2Wait(PostRestartStopsOnlyFailedChild).then(runSys("p", true, DDefault, DDefault, false))
+    reachG2Wait(PostRestartStopsOnlyFailedChild).then(runSysByDefault("p", true, false))
       .expect(not(postRestartStopReachesSiblings) and act(w, "c2").sys == [Recreate])
 
   action leafPostRestartFails(md: Mode): bool =
@@ -395,7 +396,7 @@ module actor_termination_tests {
 
   run topLevelPostRestartFailureUsesTheGuardiansDefaultStopTest =
     initWith(Fixed, false).then(spawn("p")).then(sysStep("p", true))
-      .then(send("p")).then(receive("p", true, DDefault)).then(runSys("p", false, DDefault, DDefault, false))
+      .then(send("p")).then(receiveByDefault("p", true)).then(runSysByDefault("p", false, false))
       .expect(act(w, "p").fatal and act(w, "p").sys == [SupervisorStop(ROOT)] and w.g.postRestartDecisions == 1)
       .then(sysStep("p", true))
       .expect(act(w, "p").finalStopInstance == 2 and invariant)
@@ -1031,7 +1032,7 @@ module actor_termination_tests {
       .then(runSysWith("p", true, DRestart, DRestart, false, false))
       .then(send("c1")).then(receive("c1", false, DRestart))
       .then(sysStep("p", true)).then(sysStep("c1", true)).then(unwind("c1", DRestart))
-      .then(runSys("p", true, DDefault, DDefault, false))
+      .then(runSysByDefault("p", true, false))
       .expect(w.guardianDown and act(w, "p").failed == "c1" and act(w, "c1").restarts == 1 and invariant)
 
   // The run above up to c1's throw, in fraktor's release build before #1150
@@ -1080,7 +1081,7 @@ module actor_termination_tests {
       .then(stop("c2")).then(sysStep("c2", true)).then(tellRest("c2"))
       .then(runSysWith("p", true, DRestart, DRestart, false, false))
       .then(sysStep("p", true)).then(sysStep("c1", true)).then(unwind("c1", DRestart))
-      .then(runSys("p", true, DDefault, DDefault, false))
+      .then(runSysByDefault("p", true, false))
       .expect(w.fnRoot and w.guardianDown and w.g.guardianDowns == 1 and act(w, "p").failed == "c1"
         and act(w, "p").sys == [Terminate] and act(w, "p").suspend == 1 and invariant)
       .then(sysStep("p", true)).then(sysStep("c1", true)).then(tellRest("c1")).then(sysStep("p", true)).then(tellRest("p"))
@@ -1154,8 +1155,8 @@ module actor_termination_tests {
   // FailedFatally (never sets FailedRef(self) alongside fatal).
   run enteringTerminationPreservesFailedFatallyTest =
     initWith(Fixed, false).then(spawn("p")).then(sysStep("p", true)).then(spawn("c1")).then(sysStep("c1", true))
-      .then(send("p")).then(receive("p", true, DDefault))
-      .then(runSys("p", false, DDefault, DDefault, false))
+      .then(send("p")).then(receiveByDefault("p", true))
+      .then(runSysByDefault("p", false, false))
       .expect(act(w, "p").fatal and act(w, "p").failed == "" and act(w, "p").sys == [SupervisorStop(ROOT)]
         and invariant)
       .then(sysStep("p", true))

@@ -16,12 +16,22 @@
 //   The loggers start before it (`ActorRefProvider.scala:626`), if any is an actor.
 //
 // Deliberate differences: none.
-//
+
+// What the supervision specs of the actor kernel share. `guardian_strategy`,
+// `supervisor_strategy`, `supervisor_hierarchy_stress` and `actor_termination_core` import it.
+module supervision_types {
+  // The answer of a strategy to a failure (Pekko v2.0.0 `actor/FaultHandling.scala:118`,
+  // `:128`, `:140`, `:151`, `:161`). The `D` keeps it apart from system messages such as the
+  // `Resume` of `actor_termination_core`.
+  type Directive = DResume | DRestart | DStop | DEscalate
+}
+
 // The model has one worker below each guardian. A step is a failure together with all that
 // follows from it. When `/user` decides is in `user_guardian_supervision.qnt`.
 module guardian_strategy {
+  import supervision_types.*
+
   type Guardian = User | System
-  type Directive = Resume | Restart | Stop | Escalate
   type Failure = Throws | Killed
   // A worker that runs has the number of its instance.
   type Worker = Absent | Runs(int) | Ended
@@ -51,12 +61,12 @@ module guardian_strategy {
   }
 
   action init = {
-    nondet answer = Set(Resume, Restart, Stop, Escalate).oneOf()
+    nondet answer = Set(DResume, DRestart, DStop, DEscalate).oneOf()
     nondet logger = Set(true, false).oneOf()
     initWith(answer, logger)
   }
 
-  pure def defaultAnswer(failure: Failure): Directive = if (failure == Killed) Stop else Restart
+  pure def defaultAnswer(failure: Failure): Directive = if (failure == Killed) DStop else DRestart
 
   def answerOf(guardian: Guardian, failure: Failure): Directive =
     if (guardian == User) configured else defaultAnswer(failure)
@@ -71,9 +81,10 @@ module guardian_strategy {
   // What becomes of a worker that has failed.
   pure def after(worker: Worker, answer: Directive): Worker = match worker {
     | Runs(instance) => match answer {
-      | Resume => worker
-      | Restart => Runs(instance + 1)
-      | _ => Ended
+      | DResume => worker
+      | DRestart => Runs(instance + 1)
+      | DStop => Ended
+      | DEscalate => Ended
     }
     | _ => worker
   }
@@ -82,7 +93,7 @@ module guardian_strategy {
   action goOn(guardian: Guardian, worker: Worker, listening: bool, ends: bool): bool = {
     def workerAfter(other: Guardian): Worker = {
       val now = if (other == guardian) worker else workerBelow(other)
-      if (ends) now.after(Stop) else now
+      if (ends) now.after(DStop) else now
     }
     all {
       configured' = configured,
@@ -105,7 +116,7 @@ module guardian_strategy {
     val answer = answerOf(guardian, failure)
     all {
       isRunning(workerBelow(guardian)),
-      goOn(guardian, workerBelow(guardian).after(answer), listens, answer == Escalate),
+      goOn(guardian, workerBelow(guardian).after(answer), listens, answer == DEscalate),
       thrown' = if (guardian == System and failure == Throws) thrown + 1 else thrown,
     }
   }
@@ -126,7 +137,7 @@ module guardian_strategy {
     val answer = answerOf(System, Throws)
     all {
       listens,
-      goOn(System, belowSystem, answer != Stop, answer == Escalate),
+      goOn(System, belowSystem, answer != DStop, answer == DEscalate),
       thrown' = thrown,
     }
   }
@@ -149,37 +160,37 @@ module guardian_strategy {
   // The setup decides below `/user`. Only a restart brings a new instance, and only a stop
   // or an escalation ends the worker. An escalation ends the system too.
   val userFollowsTheSetup = match belowUser {
-    | Runs(instance) => configured == Restart or instance == 1
-    | Ended => configured == Stop or (configured == Escalate and down)
+    | Runs(instance) => configured == DRestart or instance == 1
+    | Ended => configured == DStop or (configured == DEscalate and down)
     | _ => true
   }
 
   // Only a failure below `/user` can end the system.
-  val onlyUserEndsTheSystem = down implies (configured == Escalate and belowUser == Ended)
+  val onlyUserEndsTheSystem = down implies (configured == DEscalate and belowUser == Ended)
 
   val listensToTheEnd = listens == not(down)
 
   val invariant = and { systemRestarts, userFollowsTheSetup, onlyUserEndsTheSystem, listensToTheEnd }
 
   // #2606: the listener is the first child of `/system`, and the setup escalates.
-  run systemActorIsRestartedWhateverTheSetupNamesTest = initWith(Escalate, false)
+  run systemActorIsRestartedWhateverTheSetupNamesTest = initWith(DEscalate, false)
     .then(startBelow(System))
     .then(failBelow(System, Throws))
     .expect(belowSystem == Runs(2) and not(down) and invariant)
 
   // #2606: the listener itself.
-  run failingListenerLeavesTheSystemRunningTest = initWith(Escalate, false)
+  run failingListenerLeavesTheSystemRunningTest = initWith(DEscalate, false)
     .then(startBelow(User))
     .then(failListener)
     .expect(listens and belowUser == Runs(1) and not(down) and invariant)
 
-  run killedSystemActorStopsAloneTest = initWith(Resume, false)
+  run killedSystemActorStopsAloneTest = initWith(DResume, false)
     .then(startBelow(User))
     .then(startBelow(System))
     .then(failBelow(System, Killed))
     .expect(belowSystem == Ended and belowUser == Runs(1) and not(down) and invariant)
 
-  run setupDecidesBelowUserTest = initWith(Escalate, true)
+  run setupDecidesBelowUserTest = initWith(DEscalate, true)
     .then(startBelow(User))
     .then(startBelow(System))
     .then(failBelow(User, Throws))

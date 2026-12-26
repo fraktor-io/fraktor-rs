@@ -12906,13 +12906,14 @@
       "spec": "crates/actor/kernel/specs/interface/guardian_strategy_contract.qnt",
       "trace": "itf-cache/traces/guardian_strategy_contract/guardian_strategy_matches_quint_spec_a-guardian-that-escalates-goes-on.itf.json",
       "kind": "run",
+      "main": "guardian_strategy",
       "init": "init",
       "seed": "0x2606",
       "max_samples": 24,
       "max_steps": 15,
       "mbt": true,
-      "qnt_closure_hash": "285b522dd574754fb189b205e5e7f199023366a2711c9e5f294e3e94fa44f751",
-      "itf_json_hash": "8cfbad5bc92cebdbe7a9292029723ecee05634d6cdabf06d9d0bdeee8e7b2c98"
+      "qnt_closure_hash": "34031057fb29201def9a82afda894e0dfc190641d8263b8c2dc39700763d041d",
+      "itf_json_hash": "ca26b75549f9892384bdb7d286ece44d3d0b3854fce9d99ac89989064c55cffb"
     },
     "guardian_strategy_contract/guardian_strategy_matches_quint_spec_the-first-child-decides-for-system": {
       "spec": "crates/actor/kernel/specs/interface/guardian_strategy_contract.qnt",
@@ -12924,8 +12925,8 @@
       "max_samples": 40,
       "max_steps": 10,
       "mbt": true,
-      "qnt_closure_hash": "285b522dd574754fb189b205e5e7f199023366a2711c9e5f294e3e94fa44f751",
-      "itf_json_hash": "896b9d23ffe5d1a0f47b3c5e9c8f43cdd66d8bf0f0760fb84613bae0f7913496"
+      "qnt_closure_hash": "34031057fb29201def9a82afda894e0dfc190641d8263b8c2dc39700763d041d",
+      "itf_json_hash": "f7972f7de564ee885160ad19ea5f2a3c21b01517bf4b4a215eac521b73e001bd"
     },
     "guardian_strategy_contract/guardian_strategy_matches_quint_spec_the-setup-decides-for-both": {
       "spec": "crates/actor/kernel/specs/interface/guardian_strategy_contract.qnt",
@@ -12937,8 +12938,8 @@
       "max_samples": 40,
       "max_steps": 10,
       "mbt": true,
-      "qnt_closure_hash": "285b522dd574754fb189b205e5e7f199023366a2711c9e5f294e3e94fa44f751",
-      "itf_json_hash": "860469296488a315669750b3afc17980b298f3419ae9fb018ba67cb4fb23f16d"
+      "qnt_closure_hash": "34031057fb29201def9a82afda894e0dfc190641d8263b8c2dc39700763d041d",
+      "itf_json_hash": "98138a93e8684b794779bb0642e8bdcff0e24a48d7a9765dc7cbc08cbae8d681"
     },
     "guardian_strategy_contract/guardian_strategy_matches_quint_spec_the-setup-decides-for-none": {
       "spec": "crates/actor/kernel/specs/interface/guardian_strategy_contract.qnt",
@@ -12950,32 +12951,34 @@
       "max_samples": 40,
       "max_steps": 10,
       "mbt": true,
-      "qnt_closure_hash": "285b522dd574754fb189b205e5e7f199023366a2711c9e5f294e3e94fa44f751",
-      "itf_json_hash": "8ddfe456796ec0f04c92bdb7e908ea5da64831cc77dd2c1349a1ef2cb78063d5"
+      "qnt_closure_hash": "34031057fb29201def9a82afda894e0dfc190641d8263b8c2dc39700763d041d",
+      "itf_json_hash": "2775c915e8d0ebcbed240e033cce2a707dbdd140f5ab9251c7b88e40ab490338"
     },
     "guardian_strategy_contract/guardian_strategy_matches_quint_spec_the-setup-decides-for-the-listener": {
       "spec": "crates/actor/kernel/specs/interface/guardian_strategy_contract.qnt",
       "trace": "itf-cache/traces/guardian_strategy_contract/guardian_strategy_matches_quint_spec_the-setup-decides-for-the-listener.itf.json",
       "kind": "run",
+      "main": "guardian_strategy",
       "init": "init",
       "seed": "0x2606",
       "max_samples": 30,
       "max_steps": 15,
       "mbt": true,
-      "qnt_closure_hash": "285b522dd574754fb189b205e5e7f199023366a2711c9e5f294e3e94fa44f751",
-      "itf_json_hash": "b075e7b1e4fd798d2aacc7f4c3e71497ff4e2bdc9eda5c78c975a93cb1b96110"
+      "qnt_closure_hash": "34031057fb29201def9a82afda894e0dfc190641d8263b8c2dc39700763d041d",
+      "itf_json_hash": "bcd36db033626196dbc5e8cb6afde333eaf055073bccc7b620b7bc537f466711"
     },
     "guardian_strategy_contract/init": {
       "spec": "crates/actor/kernel/specs/interface/guardian_strategy_contract.qnt",
       "trace": "itf-cache/traces/guardian_strategy_contract/init.itf.json",
       "kind": "run",
+      "main": "guardian_strategy",
       "init": "init",
       "seed": "0x2879",
       "max_samples": 5,
       "max_steps": 15,
       "mbt": true,
-      "qnt_closure_hash": "285b522dd574754fb189b205e5e7f199023366a2711c9e5f294e3e94fa44f751",
-      "itf_json_hash": "bf91d7a1c01d352add43e168f90ce03f80157d5b525e8b8eab3fefc3312f9adf"
+      "qnt_closure_hash": "34031057fb29201def9a82afda894e0dfc190641d8263b8c2dc39700763d041d",
+      "itf_json_hash": "51eac4056d5572f505af7276fb217b3f0de7b9e124c3ffc101cd5081bd722f7c"
     },
     "index_reentry_impl/index_mbt_clear-leaves-entries": {
       "spec": "crates/actor/kernel/specs/impl/index_reentry_impl.qnt",

@@ -406,6 +406,27 @@ Every Quint specification under `crates/` follows three placement and naming rul
 
 Pure content-preserving moves and renames (identical comment-stripped tokens, identical transitive imports, and identical `quint-verify/*.json` registration apart from `spec`) are reduced by `quint-pr-specs` to `quint typecheck` only and skip full Apalache verification. This is only about the cost of the check. What a move means for the rows of the `spec-version` ratchet is in section 9.1, which compares every byte of the spec.
 
+### 8.1 Types that the specs of one subsystem share (#3071)
+
+Some specs of a subsystem use the same domain type, for example the directives of a supervisor or the outcomes of an ask. Such a type has one definition:
+
+- **One definition for each subsystem.** Define the complete sum or record type once, in a module of a contract that the subsystem already has. A `<base>_rules` module can hold it as well. The other specs of the subsystem import that module by name: `import supervision_types.* from "./guardian_strategy_contract"`. Do not write a second copy, under the same name or another one.
+- **No file for the whole repository.** Do not add a `common.qnt` or a `specs/common/` directory. A change to an imported file selects every spec that imports it for `quint verify`, and makes all of their entries in `itf-cache/` stale. The import must not reach beyond the subsystem.
+- **All variants, also those that a spec does not use.** Do not leave variants out of a copy to keep a model small. Limit the inputs instead: the set that `nondet` draws from, or a guard of the action.
+- **A `match` without `_`.** Each importing spec has at least one `match` over the imported sum type that names every variant, and says there what happens to the variants out of its scope. A new variant then fails the typecheck of every importing spec until each has decided about it.
+- **A value that is not in the domain type gets a type of its own.** Wrap the shared type in the spec that needs the value. `actor_termination_core` has `type Answer = ByDefault | Decides(Directive)`, because "the decider does not match the cause" is no directive of Pekko.
+
+| Module | File | Types | Imported by |
+|---|---|---|---|
+| `supervision_types` | `crates/actor/kernel/specs/interface/guardian_strategy_contract.qnt` | `Directive` | `guardian_strategy`, `supervisor_strategy`, `supervisor_hierarchy_stress`, `actor_termination_core` |
+| `ask_types` | `crates/actor/kernel/specs/interface/ask_start_contract.qnt` | `Asker`, `Recipient`, `Outcome` | `ask_start`, `ask_await`, `ask_pipe_timeout`, `explicit_ask` |
+
+Types that only share a name stay apart. `State`, `Action`, `Phase` and similar names describe the role of a type in one spec, not a type of the domain.
+
+The two files above are older than section 9. In a `0.2.x` spec the module beside the primary one has the name `<base>_rules` (section 9.2), so the shared types go there.
+
+A file that gets a second module needs the name of its main module in the replays (`main`) and in the entries of `itf-cache/manifest.json`. No command checks the rules of this section. Review does.
+
 ## 9. The form of a spec: `// spec-version: 0.2.0` and `xtask qnt-spec-lint` (#3000)
 
 A spec names the version of the rules it is written to, `<major>.<minor>.<patch>` as in Semantic Versioning, without a suffix. `xtask spec-kind` asks what a spec states. `xtask qnt-spec-lint` asks how it is written.
