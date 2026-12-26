@@ -275,6 +275,10 @@ impl Shared {
 
   /// Finds a worker for the task that was just queued.
   ///
+  /// A worker that looked meanwhile may have taken this task in place of an
+  /// equally old one that it had counted, and then hands on one too few. So a
+  /// submission that has found a look under way counts all queues again.
+  ///
   /// The lock stays held while a lazy worker thread starts, matching
   /// [`ThreadPoolExecutor`](super::ThreadPoolExecutor): if the OS refuses the
   /// thread and no worker is live, the task is taken back and handed to the
@@ -282,7 +286,7 @@ impl Shared {
   fn summon(self: &Arc<Self>, origin: Option<usize>, queued: &Queued) -> Result<(), RejectedExecution> {
     let mut state = self.lock();
     let queue = self.queues.queue(origin);
-    let waiting = queue.lock().len();
+    let waiting = if queued.view.looking { self.queues.waiting(state.slots_with_tasks()) } else { queue.lock().len() };
     let summoned = state.summon(waiting, |slot| Self::start_thread(self, slot));
     let refused = summoned.as_ref().err().and_then(|_| queue.lock().withdraw(queued.stamp));
     self.settle(state);

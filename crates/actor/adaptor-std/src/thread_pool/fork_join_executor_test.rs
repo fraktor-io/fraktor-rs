@@ -356,6 +356,55 @@ fn a_worker_that_wakes_only_to_find_nothing_does_not_fill_the_pool() {
   drop(queue);
 }
 
+/// Two callbacks submit a task each, and two workers are free. The worker called
+/// for the first task goes through the queues when the second one arrives behind
+/// it. Both are equally old, so it takes the second, which it has not counted.
+#[test]
+fn a_task_that_arrives_behind_a_look_does_not_take_the_worker_of_another_one() {
+  let pool = pool(4);
+  let (sent, received) = channel();
+  let submitter = |name: &'static str| {
+    let (go, told) = channel::<()>();
+    let (release, held) = channel::<()>();
+    let (inner, sent) = (Arc::clone(&pool), sent.clone());
+    let (ready, runs) = channel();
+    submit(&pool, move || {
+      ready.send(()).unwrap();
+      next(&told);
+      // Neither the task nor its submitter lets its worker go before the test ends.
+      submit(&inner, move || {
+        sent.send(name).unwrap();
+        told.recv().unwrap_or(());
+      });
+      held.recv().unwrap_or(());
+    });
+    next(&runs);
+    (go, release)
+  };
+  let (late, _late_held) = submitter("late");
+  let (counted, _counted_held) = submitter("counted");
+  let deadline = Instant::now() + dilated(WAIT);
+  let wait_for = |reached: &dyn Fn() -> bool| {
+    while !reached() {
+      assert!(Instant::now() < deadline, "the workers do not get there");
+      thread::yield_now();
+    }
+  };
+
+  // The look stops at this queue, behind the lanes of both callbacks.
+  let outside = pool.shared.queues.queue(None).lock();
+  counted.send(()).unwrap();
+  wait_for(&|| pool.shared.gate.view().looking);
+  thread::sleep(dilated(Duration::from_millis(5)));
+  late.send(()).unwrap();
+  wait_for(&|| pool.shared.queues.queue(Some(0)).lock().len() == 1);
+  drop(outside);
+
+  let mut ran = [next(&received), next(&received)];
+  ran.sort_unstable();
+  assert_eq!(ran, ["counted", "late"]);
+}
+
 #[test]
 fn new_fork_join_pool_starts_no_thread_and_idle_threads_expire_then_restart() {
   let keep_alive = dilated(Duration::from_millis(20));
