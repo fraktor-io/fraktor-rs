@@ -83,15 +83,16 @@ impl<U> PolicySlot<U> {
     self.replace(PolicyNode::PassAll);
   }
 
+  /// Installs a policy that refuses the next `count` operations that `cond` matches.
+  ///
+  /// With a `count` of 0 it refuses none, and no operation ever makes the policy below it active
+  /// again (`ProcessingPolicy.scala:118-128`).
   pub(super) fn push_counted_cond(
     &self,
     count: usize,
     on_trigger: ProcessingResult,
     cond: impl Fn(&str, &U) -> bool + Send + Sync + 'static,
   ) {
-    if count == 0 {
-      return;
-    }
     let cond = Box::new(cond);
     let mut guard = self.lock();
     let previous = mem::replace(&mut *guard, PolicyNode::PassAll);
@@ -106,6 +107,10 @@ impl<U> PolicySlot<U> {
   /// Asks only the active policy. An operation that a counted policy does not match succeeds
   /// without asking the policy below it, which becomes active again once the count is used up
   /// (`ProcessingPolicy.scala:68,75,93-130`, `TestOps.scala:44-48,87-91`).
+  ///
+  /// The operation that uses the count up sets the policy below whatever the slot holds by then, so
+  /// a policy that was set during that operation is lost, as in Pekko (`TestOps.scala:114-117`,
+  /// `TestKitStorage.scala:185-190`).
   pub(super) fn evaluate(&self, persistence_id: &str, op: &U) -> ProcessingResult {
     let active = self.lock().clone();
     match active {

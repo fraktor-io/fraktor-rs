@@ -159,7 +159,8 @@ impl SnapshotTestKit {
   }
 
   /// Asserts that the next saved snapshot for `persistence_id` equals `expected` within the
-  /// configured `assert_timeout`.
+  /// configured `assert_timeout`, and takes it out of the queue of saved snapshots. Deleting
+  /// snapshots does not change that queue (`PersistenceTestKit.scala:343-351`).
   ///
   /// # Panics
   ///
@@ -169,11 +170,17 @@ impl SnapshotTestKit {
   where
     T: Clone + PartialEq + Debug + Send + Sync + 'static,
   {
-    self.expect_next_persisted_with_timeout(persistence_id, expected, self.settings.assert_timeout())
+    let snapshot = self.expect_next_persisted_with_timeout(persistence_id, expected, self.settings.assert_timeout());
+    self.storage.remove_first_expected(persistence_id);
+    snapshot
   }
 
   /// Asserts that the next saved snapshot for `persistence_id` equals `expected` within
   /// `dilated(max)`. Does not advance the cursor on mismatch.
+  ///
+  /// The snapshot stays in the queue, so the next
+  /// [`expect_next_persisted`](Self::expect_next_persisted) sees it again
+  /// (`TestOps.scala:153-164`, `PersistenceTestKit.scala:343-351`).
   ///
   /// # Panics
   ///
@@ -186,7 +193,7 @@ impl SnapshotTestKit {
     let next_idx = self.next_index(persistence_id);
     let record = self
       .storage
-      .wait_for_index(persistence_id, next_idx, dilated(max), self.settings.poll_interval(), || {
+      .wait_for_first_expected(persistence_id, dilated(max), self.settings.poll_interval(), || {
         self.system.run_until_idle();
       })
       .unwrap_or_else(|| panic!("Failed to persist snapshot {expected:?} for [{persistence_id}], got None instead"));
@@ -357,6 +364,17 @@ impl SnapshotTestKit {
   /// Resets the snapshot store processing policy back to `PassAll`.
   pub fn reset_policy(&self) {
     self.storage.reset_policy();
+  }
+
+  /// Fails the next `n` snapshot operations that `cond` matches with `cause`
+  /// (`failNextNOpsCond`, `TestOps.scala:87-91`).
+  pub fn fail_next_n_ops_cond_with(
+    &self,
+    cond: impl Fn(&str, &SnapshotOperation) -> bool + Send + Sync + 'static,
+    n: usize,
+    cause: TestKitError,
+  ) {
+    self.storage.policy().push_counted_cond(n, ProcessingResult::StorageFailure(cause), cond);
   }
 
   /// Fails the next `n` snapshot operations of any kind with `cause`.

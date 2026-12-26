@@ -19,7 +19,7 @@
 //! (`SnapshotStorageEmulatorExtension.scala`, `PersistenceTestKitSnapshotPlugin`).
 
 use std::{
-  collections::BTreeMap,
+  collections::{BTreeMap, VecDeque},
   future::{ready, Ready},
   sync::{Arc, Condvar, Mutex},
   time::{Duration, Instant},
@@ -42,6 +42,25 @@ use super::{policy_stack::PolicySlot, ProcessingPolicy, ProcessingResult, Snapsh
 #[derive(Default)]
 struct SnapshotMap {
   entries: BTreeMap<String, Vec<SnapshotRecord>>,
+  /// Every saved snapshot that no expectation has taken yet, in the order of the saves. Neither a
+  /// deletion nor a clear changes it (`expectNextQueue`, `TestKitStorage.scala:46-90,101-137`).
+  expected: BTreeMap<String, VecDeque<SnapshotRecord>>,
+}
+
+/// The snapshot that an expectation waits for.
+#[derive(Clone, Copy)]
+enum Awaited {
+  FirstExpected,
+  Stored(usize),
+}
+
+impl SnapshotMap {
+  fn find(&self, persistence_id: &str, awaited: Awaited) -> Option<&SnapshotRecord> {
+    match awaited {
+      | Awaited::FirstExpected => self.expected.get(persistence_id)?.front(),
+      | Awaited::Stored(index) => self.entries.get(persistence_id)?.get(index),
+    }
+  }
 }
 
 /// Shared snapshot storage for one `SnapshotTestKitPlugin` config path.
@@ -77,6 +96,7 @@ impl SnapshotStorage {
   pub(super) fn add_record(&self, snapshot: SnapshotRecord) {
     {
       let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+      state.expected.entry(snapshot.persistence_id.clone()).or_default().push_back(snapshot.clone());
       let rows = state.entries.entry(snapshot.persistence_id.clone()).or_default();
       rows.push(snapshot);
       rows.sort_by_key(|row| row.sequence_nr);
@@ -125,10 +145,40 @@ impl SnapshotStorage {
     state.entries.remove(persistence_id);
   }
 
+  /// Takes the next expected snapshot out of the queue (`TestKitStorage.scala:57-61`).
+  pub(super) fn remove_first_expected(&self, persistence_id: &str) {
+    let mut state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let removed = state.expected.get_mut(persistence_id).and_then(VecDeque::pop_front);
+    drop(state);
+    drop(removed);
+  }
+
+  /// Waits for the next expected snapshot and leaves it in the queue (`TestKitStorage.scala:63-67`).
+  pub(super) fn wait_for_first_expected(
+    &self,
+    persistence_id: &str,
+    timeout: Duration,
+    poll_interval: Duration,
+    drive: impl Fn(),
+  ) -> Option<SnapshotRecord> {
+    self.wait_for(persistence_id, Awaited::FirstExpected, timeout, poll_interval, drive)
+  }
+
   pub(super) fn wait_for_index(
     &self,
     persistence_id: &str,
     index: usize,
+    timeout: Duration,
+    poll_interval: Duration,
+    drive: impl Fn(),
+  ) -> Option<SnapshotRecord> {
+    self.wait_for(persistence_id, Awaited::Stored(index), timeout, poll_interval, drive)
+  }
+
+  fn wait_for(
+    &self,
+    persistence_id: &str,
+    awaited: Awaited,
     timeout: Duration,
     poll_interval: Duration,
     drive: impl Fn(),
@@ -138,19 +188,16 @@ impl SnapshotStorage {
     loop {
       drive();
       let state = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-      if let Some(record) = state.entries.get(persistence_id).and_then(|rows| rows.get(index)) {
+      if let Some(record) = state.find(persistence_id, awaited) {
         return Some(record.clone());
       }
-      let remaining = match deadline {
-        | Some(limit) => limit.saturating_duration_since(Instant::now()),
-        | None => return None,
-      };
+      let remaining = deadline?.saturating_duration_since(Instant::now());
       if remaining.is_zero() {
         return None;
       }
       let wait_for = remaining.min(step);
       let (guard, _) = self.changed.wait_timeout(state, wait_for).unwrap_or_else(|poisoned| poisoned.into_inner());
-      if let Some(record) = guard.entries.get(persistence_id).and_then(|rows| rows.get(index)) {
+      if let Some(record) = guard.find(persistence_id, awaited) {
         return Some(record.clone());
       }
       drop(guard);

@@ -360,3 +360,44 @@ fn an_operation_the_last_policy_does_not_match_bypasses_the_earlier_policy() {
   actor.tell(Cmd("e2".into()), spec.test_actor());
   assert_eq!(watcher.expect_msg_terminated_within(dilated(Duration::from_secs(3))).target(), &actor);
 }
+
+/// A policy for 0 operations refuses none, and it hides the policy below it for good, because
+/// only an operation that is counted can use the count up (`ProcessingPolicy.scala:118-128`).
+#[test]
+fn a_policy_for_no_operation_hides_the_earlier_policy() {
+  let (mut spec, mut kit) = spec_with_testkit("PolicyForNothing");
+  let pid = "pid-nothing";
+  let actor = spawn_actor(&mut spec, pid, None);
+  kit.reject_next_persisted();
+  kit.reject_next_n_persisted_with(0, TestKitError::ExpectedRejection);
+
+  for event in ["e1", "e2"] {
+    actor.tell(Cmd(event.into()), spec.test_actor());
+    assert_eq!(kit.expect_next_persisted(pid, event.to_string()), event);
+  }
+}
+
+/// The position of the next expected event is an index into the stored events, and a deletion
+/// does not move it (`TestOps.scala:147-163,325-348`, `TestKitStorage.scala:69-76,158-162`).
+#[test]
+fn a_deletion_does_not_move_the_position_of_the_next_expected_event() {
+  let (mut spec, mut kit) = spec_with_testkit("PositionAfterDelete");
+  let mut probe = TestProbe::new(spec.system_mut());
+  let pid = "pid-position";
+  let actor = spawn_actor(&mut spec, pid, Some(probe.ref_handle()));
+  assert_eq!(probe.expect_msg_type::<Vec<String>>(), Vec::<String>::new());
+  for event in ["e1", "e2"] {
+    actor.tell(Cmd(event.into()), spec.test_actor());
+    assert_eq!(kit.expect_next_persisted(pid, event.to_string()), event);
+  }
+  actor.tell(DeleteAll, spec.test_actor());
+  probe.expect_msg_type::<DeleteMessagesSuccess>();
+
+  for event in ["e3", "e4"] {
+    actor.tell(Cmd(event.into()), spec.test_actor());
+  }
+  kit.expect_nothing_persisted_with_timeout(pid, Duration::from_millis(80));
+  assert_eq!(kit.persisted_in_storage(pid).len(), 2);
+  actor.tell(Cmd("e5".into()), spec.test_actor());
+  assert_eq!(kit.expect_next_persisted(pid, "e5".to_string()), "e5");
+}
