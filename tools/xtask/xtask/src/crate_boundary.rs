@@ -6,7 +6,10 @@ use std::process::Command;
 const ROOT_MANIFEST: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../Cargo.toml");
 const FACADES: [&str; 5] =
   ["fraktor-actor", "fraktor-actor-typed", "fraktor-stream", "fraktor-remote", "fraktor-persistence"];
-const ENTRIES: [&str; 2] = ["fraktor-config-kernel", "fraktor-config"];
+const CONFIG_KERNEL: &str = "fraktor-config-kernel";
+const CONFIG_FACADE: &str = "fraktor-config";
+/// The one kernel that may read config (2026-12-27, #3101).
+const REMOTE_KERNEL: &str = "fraktor-remote-kernel";
 
 #[derive(Deserialize)]
 struct Metadata {
@@ -28,7 +31,7 @@ struct Dependency {
 }
 
 fn in_config_family(name: &str) -> bool {
-  name == "fraktor-config" || name.starts_with("fraktor-config-")
+  name == CONFIG_FACADE || name.starts_with("fraktor-config-")
 }
 
 fn package_family(name: &str) -> PackageFamily {
@@ -36,6 +39,8 @@ fn package_family(name: &str) -> PackageFamily {
     PackageFamily::Config
   } else if FACADES.contains(&name) {
     PackageFamily::Integrator
+  } else if name == REMOTE_KERNEL {
+    PackageFamily::RemoteKernel
   } else {
     PackageFamily::Other
   }
@@ -44,8 +49,10 @@ fn package_family(name: &str) -> PackageFamily {
 /// A config crate counts by name whatever its source, so a registry or git
 /// copy of it cannot slip past the boundary as an external crate.
 fn dependency_family(dependency: &Dependency) -> DependencyFamily {
-  if ENTRIES.contains(&dependency.name.as_str()) {
-    DependencyFamily::ConfigEntry
+  if dependency.name == CONFIG_KERNEL {
+    DependencyFamily::ConfigKernel
+  } else if dependency.name == CONFIG_FACADE {
+    DependencyFamily::ConfigFacade
   } else if in_config_family(&dependency.name) {
     DependencyFamily::ConfigInner
   } else if dependency.path.is_none() {

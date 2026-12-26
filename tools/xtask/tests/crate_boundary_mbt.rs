@@ -2,12 +2,19 @@
 //! Replays crate_boundary.qnt against the real `xtask crate-boundary`: each
 //! trace state becomes a Cargo workspace on disk, read through `cargo metadata`.
 use crate_boundary_domain::Verdict;
-use serde_json::Value;
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Driver, State, Step,
+};
+use serde::Deserialize;
+use serde_json::{json, Value};
 use std::{
+  cell::RefCell,
   collections::{BTreeMap, BTreeSet},
   env, fs,
   path::Path,
   process::id,
+  rc::Rc,
   sync::atomic::{AtomicU64, Ordering},
 };
 use workflow_verify::xtask_cli;
@@ -89,16 +96,22 @@ fn observe(root: &Path) -> (bool, BTreeSet<Violation>) {
   (output.status.success(), reported)
 }
 
+/// Write `edges` as a workspace of its own and run the real command on it.
+fn observe_edges(label: &str, edges: &[Value]) -> (bool, BTreeSet<Violation>) {
+  let unique = WORKSPACES.fetch_add(1, Ordering::Relaxed);
+  let root = env::temp_dir().join(format!("crate-boundary-{}-{unique}-{label}", id()));
+  write_workspace(&root, edges);
+  let observed = observe(&root);
+  fs::remove_dir_all(&root).unwrap();
+  observed
+}
+
 /// The first `run[step]` whose real verdict departs from the trace.
 fn replay(traces: &str) -> Result<(), String> {
   let runs: BTreeMap<String, Vec<Value>> = serde_json::from_str(traces).unwrap();
   for (run, states) in &runs {
     for (step, state) in states.iter().enumerate() {
-      let unique = WORKSPACES.fetch_add(1, Ordering::Relaxed);
-      let root = env::temp_dir().join(format!("crate-boundary-{}-{unique}-{run}-{step}", id()));
-      write_workspace(&root, members(&state["edges"]));
-      let observed = observe(&root);
-      fs::remove_dir_all(&root).unwrap();
+      let observed = observe_edges(&format!("{run}-{step}"), members(&state["edges"]));
       let expected: BTreeSet<Violation> = members(&state["violations"])
         .iter()
         .map(|v| {
@@ -165,4 +178,162 @@ fn crate_boundary_traces_cover_every_rejection() {
   ] {
     assert!(reason(verdict).is_none_or(|label| reported.contains(label)), "{verdict:?} is never replayed");
   }
+}
+
+/// One declared dependency of a kernel: package, dependency, and table.
+type KernelEdge = (String, String, String);
+
+#[derive(Debug, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+struct ViolationView {
+  package:    String,
+  dependency: String,
+  kind:       String,
+  reason:     String,
+}
+
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+struct KernelView {
+  passes:     bool,
+  violations: BTreeSet<ViolationView>,
+}
+
+/// What the real command said about the workspace after `edge` was declared by `action`.
+#[derive(Clone, Debug)]
+struct Declared {
+  action:   String,
+  edge:     KernelEdge,
+  rejected: Option<String>,
+}
+
+/// Declares the kernel edges of a walk one by one in a real workspace.
+struct KernelReplay {
+  edges:    BTreeSet<KernelEdge>,
+  observed: (bool, BTreeSet<Violation>),
+  log:      Rc<RefCell<Vec<Declared>>>,
+}
+
+fn kernel_edge(package: &str, dependency: &str, kind: &str) -> KernelEdge {
+  (package.to_owned(), dependency.to_owned(), kind.to_owned())
+}
+
+impl Driver for KernelReplay {
+  type State = KernelView;
+
+  fn step(&mut self, step: &Step) -> quint_connect::Result<()> {
+    let picked = |name: &str| {
+      let value = step.nondet_picks.get(name).unwrap_or_else(|| panic!("{} picks {name}", step.action_taken));
+      String::deserialize(value.clone()).unwrap()
+    };
+    let edge = match step.action_taken.as_str() {
+      | "init" => {
+        self.edges.clear();
+        self.observed = (true, BTreeSet::new());
+        return Ok(());
+      },
+      | "remoteKernelEdge" => kernel_edge("fraktor-remote-kernel", &picked("dependency"), &picked("kind")),
+      | "actorKernelEdge" => kernel_edge("fraktor-actor-kernel", &picked("dependency"), &picked("kind")),
+      | "mutantAnyKernel" => kernel_edge("fraktor-actor-kernel", "fraktor-config-kernel", "normal"),
+      | "mutantAnyEntry" => kernel_edge("fraktor-remote-kernel", "fraktor-config", "normal"),
+      | "mutantAnyKind" => kernel_edge("fraktor-remote-kernel", "fraktor-config-kernel", "build"),
+      | other => panic!("unknown action {other}"),
+    };
+    self.edges.insert(edge.clone());
+    let edges: Vec<Value> = self
+      .edges
+      .iter()
+      .map(|(package, dependency, kind)| {
+        json!({ "package": package, "dependency": dependency, "kind": kind, "optional": false, "path": true })
+      })
+      .collect();
+    self.observed = observe_edges("kernel", &edges);
+    let rejected = self
+      .observed
+      .1
+      .iter()
+      .find(|(package, dependency, kind, _)| (package, dependency, kind) == (&edge.0, &edge.1, &edge.2))
+      .map(|(.., reason)| reason.clone());
+    self.log.borrow_mut().push(Declared { action: step.action_taken.clone(), edge, rejected });
+    Ok(())
+  }
+}
+
+impl State<KernelReplay> for KernelView {
+  fn from_driver(driver: &KernelReplay) -> quint_connect::Result<Self> {
+    let (passes, violations) = driver.observed.clone();
+    let violations = violations
+      .into_iter()
+      .map(|(package, dependency, kind, reason)| ViolationView { package, dependency, kind, reason })
+      .collect();
+    Ok(Self { passes, violations })
+  }
+}
+
+fn replay_kernels(step: &str, max_samples: usize, max_steps: usize) -> (quint_connect::Result<()>, Vec<Declared>) {
+  let log = Rc::new(RefCell::new(Vec::new()));
+  let driver = KernelReplay { edges: BTreeSet::new(), observed: (true, BTreeSet::new()), log: Rc::clone(&log) };
+  let result = run_test(driver, Config {
+    test_name:  format!("crate boundary {step}"),
+    gen_config: RunConfig {
+      spec:        "specs/crate_boundary.qnt".into(),
+      main:        None,
+      init:        None,
+      step:        Some(step.into()),
+      max_samples: Some(max_samples),
+      max_steps:   Some(max_steps),
+      seed:        "0x3101".into(),
+    },
+  });
+  let declared = log.borrow().clone();
+  (result, declared)
+}
+
+/// The approved exception (2026-12-27, #3101) passes, and every other kernel edge into config is rejected.
+#[test]
+fn crate_boundary_replays_the_remote_kernel_exception() {
+  let (result, declared) = replay_kernels("kernelStep", 4, 16);
+  result.unwrap();
+  let approved = kernel_edge("fraktor-remote-kernel", "fraktor-config-kernel", "normal");
+  for entry in &declared {
+    let expected = (entry.edge != approved).then_some("reaches-config");
+    assert_eq!(entry.rejected.as_deref(), expected, "{entry:?}");
+  }
+  for edge in [
+    approved,
+    kernel_edge("fraktor-remote-kernel", "fraktor-config-kernel", "build"),
+    kernel_edge("fraktor-remote-kernel", "fraktor-config-kernel", "dev"),
+    kernel_edge("fraktor-remote-kernel", "fraktor-config", "normal"),
+    kernel_edge("fraktor-remote-kernel", "fraktor-config-domain", "normal"),
+    kernel_edge("fraktor-actor-kernel", "fraktor-config-kernel", "normal"),
+  ] {
+    assert!(declared.iter().any(|entry| entry.edge == edge), "{edge:?} is never replayed");
+  }
+}
+
+/// The walk must stop at `mutant`, where the spec waves an edge through that the real command rejects.
+fn assert_kernel_mutant_rejected(step: &str, mutant: &str, edge: KernelEdge) {
+  let (result, declared) = replay_kernels(step, 4, 16);
+  let error = result.expect_err("the real command must reject the waved edge");
+  assert!(error.to_string().contains("State invariant failed"), "{mutant}: {error:#}");
+  let last = declared.last().expect("a declared edge");
+  assert_eq!(last.action, mutant, "action of the first divergence: {last:?}");
+  assert_eq!(last.edge, edge, "edge of the first divergence");
+  assert_eq!(last.rejected.as_deref(), Some("reaches-config"), "{mutant}: verdict of the real command");
+}
+
+#[test]
+fn crate_boundary_rejects_an_exception_for_any_kernel() {
+  let edge = kernel_edge("fraktor-actor-kernel", "fraktor-config-kernel", "normal");
+  assert_kernel_mutant_rejected("kernelStepAnyKernel", "mutantAnyKernel", edge);
+}
+
+#[test]
+fn crate_boundary_rejects_an_exception_for_any_entry_crate() {
+  let edge = kernel_edge("fraktor-remote-kernel", "fraktor-config", "normal");
+  assert_kernel_mutant_rejected("kernelStepAnyEntry", "mutantAnyEntry", edge);
+}
+
+#[test]
+fn crate_boundary_rejects_an_exception_for_any_table() {
+  let edge = kernel_edge("fraktor-remote-kernel", "fraktor-config-kernel", "build");
+  assert_kernel_mutant_rejected("kernelStepAnyKind", "mutantAnyKind", edge);
 }
