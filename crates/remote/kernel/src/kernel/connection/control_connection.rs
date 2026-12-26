@@ -42,6 +42,7 @@ use crate::kernel::{
 /// ```
 ///
 /// ```
+/// # use fraktor_remote_testkit as _;
 /// use fraktor_remote_kernel::kernel::{connection::ControlConnection, handshake::ControlSender};
 /// use fraktor_remote_port::{RemoteSerializerPort, RemoteTransportPort};
 /// fn replies_go_to(_: &mut impl ControlSender) {}

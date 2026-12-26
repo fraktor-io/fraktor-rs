@@ -39,6 +39,7 @@ use super::protobuf_type::ProtobufType;
 /// [`with_allowed_classes`](Self::with_allowed_classes) sets the list in the program.
 ///
 /// ```
+/// # use fraktor_remote_testkit as _;
 /// use core::str::Utf8Error;
 ///
 /// use fraktor_remote_kernel::kernel::serialization::protobuf::ProtobufTypeRegistry;
