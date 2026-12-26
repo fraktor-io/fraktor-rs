@@ -199,6 +199,7 @@ use core::hint;
 use core::mem;
 use core::mem::ManuallyDrop;
 use core::ops::Deref;
+use core::slice;
 
 /// The cause name Pekko reports when `Kill` ends an actor.
 const ACTOR_KILLED_CAUSE: &str = "ActorKilledException";
@@ -4959,19 +4960,23 @@ impl SharedTables {
     (fn_watching, dropped_watchers)
   }
 
+  /// Closes the mailboxes of `actors`, each of them even when the close of one
+  /// unwinds: an open mailbox keeps the system through its executor link (#101).
   fn close_actor_mailboxes_for_stop_all(actors: &[ActorRef]) -> Vec<CloseDrain<ActorCell>> {
     let mut held = Vec::with_capacity(actors.len());
-    for actor in actors {
-      if let Some(mailbox) = actor.mailbox_endpoint() {
-        held.push(mailbox.close());
-      }
-      if let Some(node) = actor.actor_node() {
-        if let Some(pool) = node.take_deferred_pool() {
-          pool.abandon();
-        }
-      }
+    let mut rest = CloseRestOnUnwind(actors.iter());
+    for actor in rest.0.by_ref() {
+      held.extend(Self::close_actor_mailbox_for_stop_all(actor));
     }
     held
+  }
+
+  fn close_actor_mailbox_for_stop_all(actor: &ActorRef) -> Option<CloseDrain<ActorCell>> {
+    let drain = actor.mailbox_endpoint().map(|mailbox| mailbox.close());
+    if let Some(pool) = actor.actor_node().and_then(|node| node.take_deferred_pool()) {
+      pool.abandon();
+    }
+    drain
   }
 
   fn clear_scheduled_on_stop_all(&self) {
@@ -6686,6 +6691,18 @@ impl Drop for ForceReleaseOnDrop<'_> {
       .then(|| (self.shared.termination.clone(), Terminated::new(self.shared.root_guardian.clone(), true, true)));
     self.shared.reservations.arm_completion(completion);
     self.shared.clear_self_keep_alive();
+  }
+}
+
+/// Closes the mailboxes that a stop of all actors has left when the close of
+/// one unwinds. On a normal end none is left.
+struct CloseRestOnUnwind<'a>(slice::Iter<'a, ActorRef>);
+
+impl Drop for CloseRestOnUnwind<'_> {
+  fn drop(&mut self) {
+    for actor in self.0.by_ref() {
+      execution_host::ignore_unwind(|| drop(SharedTables::close_actor_mailbox_for_stop_all(actor)));
+    }
   }
 }
 
