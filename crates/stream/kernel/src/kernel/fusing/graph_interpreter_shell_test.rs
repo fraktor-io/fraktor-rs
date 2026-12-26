@@ -340,3 +340,47 @@ fn process_event_runs_the_start_batch_before_the_event() {
   assert!(shell.is_interpreter_done());
   assert_eq!(ran.load(Ordering::SeqCst), 0, "the event finds its stage stopped by the start batch");
 }
+
+/// `ActorGraphInterpreter.scala:1030-1031,624-650`: the event that started a shell runs right
+/// behind the start batch, also when that batch spent the limit and left events of `preStart`
+/// behind.
+#[test]
+fn process_event_runs_the_input_behind_a_start_batch_that_spent_the_limit() {
+  let timers = StageTimerRegistry::new(SharedClock::new(Arc::new(ManualClock::new(Duration::ZERO))));
+  let pushes = Arc::new(AtomicUsize::new(0));
+  let (mut shell, _callback) = endless_shell(&timers, &pushes);
+  let ran = Arc::new(AtomicUsize::new(0));
+  let seen = ran.clone();
+  let event = Box::new(move |_: &mut StageContext<'_>| {
+    seen.fetch_add(1, Ordering::SeqCst);
+    Ok(())
+  });
+  assert_eq!(shell.process_event(AsyncInput::callback(0, event), 1), (1, true));
+  assert_eq!((ran.load(Ordering::SeqCst), pushes.load(Ordering::SeqCst)), (1, 0), "the push waits for the next batch");
+}
+
+/// A signal of another island stays a `SimpleBoundaryEvent`, which is free
+/// (`ActorGraphInterpreter.scala:70-79`), when it arrives before its stage starts.
+#[test]
+fn process_event_does_not_charge_a_boundary_signal_that_came_before_the_start() {
+  let mut stage = StageLogic::new(vec![], vec![]);
+  stage.set_pre_start(|cx| {
+    cx.set_keep_going(true);
+    Ok(())
+  });
+  let ran = Arc::new(AtomicUsize::new(0));
+  let seen = ran.clone();
+  let callback = stage.async_callback(move |_, (): ()| {
+    seen.fetch_add(1, Ordering::SeqCst);
+    Ok(())
+  });
+  callback.invoke_boundary(());
+  callback.invoke(());
+  let mut shell = GraphInterpreterShell::with_interpreter(1, "early", GraphInterpreter::new(vec![stage], vec![]));
+  shell.init();
+  let signal = next_input(&shell);
+  assert_eq!(shell.process_event(signal, BUDGET), (0, false), "the signal is free");
+  let event = next_input(&shell);
+  assert_eq!(shell.process_event(event, BUDGET), (1, false), "the callback costs one");
+  assert_eq!(ran.load(Ordering::SeqCst), 2);
+}

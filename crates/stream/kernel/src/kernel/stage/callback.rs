@@ -36,6 +36,6 @@ pub(crate) use lifecycle::AsyncCallbackLifecycle;
 pub(crate) use pending_wakers::PendingWakers;
 pub(crate) use shared::{CallbackHandler, CallbackShared};
 pub(crate) use stage_async::{StageAsync, SubstreamPort};
-pub(crate) use state::{CallbackState, TrackedFeedback};
+pub(crate) use state::{CallbackState, MakeInput, TrackedFeedback};
 pub(crate) use stop_leftovers::StopLeftovers;
 pub(crate) use waker::CallbackWaker;

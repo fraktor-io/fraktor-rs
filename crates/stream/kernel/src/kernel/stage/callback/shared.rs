@@ -22,10 +22,10 @@ use core::mem;
 
 use fraktor_stream_kernel_domain::async_slots::{AsyncCallbackPhase, AsyncInvokeDecision};
 
-use super::{AsyncCallbackLifecycle, CallbackState, FeedbackPromise, StopLeftovers, TrackedFeedback};
+use super::{AsyncCallbackLifecycle, CallbackState, FeedbackPromise, MakeInput, StopLeftovers, TrackedFeedback};
 use crate::kernel::{
   error::{StreamDetachedError, StreamError},
-  stage::{AsyncBinding, AsyncInput, InputAction, StageContext},
+  stage::{AsyncBinding, InputAction, StageContext},
   sync::{Arc, LockCell, Weak},
 };
 
@@ -59,19 +59,14 @@ impl<T: Send + 'static> CallbackShared<T> {
   /// Queues, dispatches or rejects `event` (`invokeWithPromise`). An interpreter without an actor
   /// gets it under the callback's lock, so that a stop discards it; an actor gets it as a message
   /// once the lock is released.
-  pub(crate) fn enqueue(
-    self: &Arc<Self>,
-    event: T,
-    promise: Option<FeedbackPromise>,
-    input: fn(usize, InputAction) -> AsyncInput,
-  ) {
+  pub(crate) fn enqueue(self: &Arc<Self>, event: T, promise: Option<FeedbackPromise>, input: MakeInput) {
     let mut item = Some((event, promise));
     let mut hosted = None;
     let rejected: Option<Pending<T>> = self.state.with(|state| match state.phase.on_invoke() {
       | AsyncInvokeDecision::Queue => {
         if let Some((event, promise)) = item.take() {
           let tracked = state.track(promise);
-          state.before_start.push_back((event, tracked));
+          state.before_start.push_back((event, tracked, input));
         }
         None
       },
@@ -153,9 +148,9 @@ impl<T: Send + 'static> CallbackShared<T> {
         return;
       }
       let queue = binding.queue().upgrade();
-      for (event, promise) in early {
+      for (event, promise, input) in early {
         match &queue {
-          | Some(queue) => queue.send(AsyncInput::callback(binding.stage(), self.action(event, promise))),
+          | Some(queue) => queue.send(input(binding.stage(), self.action(event, promise))),
           | None => Self::reject((event, promise)),
         }
       }

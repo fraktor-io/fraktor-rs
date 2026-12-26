@@ -21,17 +21,20 @@ use alloc::collections::{BTreeMap, VecDeque};
 use fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase;
 
 use super::FeedbackPromise;
-use crate::kernel::stage::AsyncBinding;
+use crate::kernel::stage::{AsyncBinding, AsyncInput, InputAction};
 
 /// A feedback of one invocation, with the key it is tracked under.
 pub(crate) type TrackedFeedback = Option<(u64, FeedbackPromise)>;
+
+/// Makes the input that carries an event to its stage: a callback's, or another island's signal.
+pub(crate) type MakeInput = fn(usize, InputAction) -> AsyncInput;
 
 /// The phase, where the started stage takes its events, the events waiting for `onStart`, and
 /// the feedbacks not yet completed (`asyncCallbacksInProgress`).
 pub(crate) struct CallbackState<T> {
   pub(crate) phase: AsyncCallbackPhase,
   pub(crate) binding: Option<AsyncBinding>,
-  pub(crate) before_start: VecDeque<(T, TrackedFeedback)>,
+  pub(crate) before_start: VecDeque<(T, TrackedFeedback, MakeInput)>,
   pub(crate) in_progress: BTreeMap<u64, FeedbackPromise>,
   next_feedback: u64,
 }
