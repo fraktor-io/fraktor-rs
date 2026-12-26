@@ -8522,7 +8522,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "4 of 19 cases are ported one to one (L312, L487, L517, L673). Tests in crates/actor/testkit-typed/tests/reliable_delivery_retry_test.rs exercise registration retry, request retry and backoff, gap detection and the first message while resending (L55-L107, L149-L219, L382, L440), but they combine cases and are not counted. The chunk cases (L565, L618) need chunking, which is not implemented (#433)."
+    reason: "6 of 19 cases are ported one to one (L312, L487, L517, L565, L618, L673). Tests in crates/actor/testkit-typed/tests/reliable_delivery_retry_test.rs exercise registration retry, request retry and backoff, gap detection and the first message while resending (L55-L107, L149-L219, L382, L440), but they combine cases and are not counted."
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'expect-terminated', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -8531,8 +8531,8 @@ nodes:
     coverage: approx
   cases:
     total: 19
-    ported: 4
-    passing: 4
+    ported: 6
+    passing: 6
     excluded: []
   rust:
     crate: fraktor-testkit-typed
@@ -9983,7 +9983,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "2 of 9 cases are ported one to one (L311, L349). Tests in crates/actor/testkit-typed/tests/reliable_delivery_retry_test.rs exercise lost messages, new registrations, producer restart and replies (L48-L261), but they combine cases and are not counted. The chunk case (L264) needs chunking, which is not implemented (#433)."
+    reason: "3 of 9 cases are ported one to one (L264, L311, L349). Tests in crates/actor/testkit-typed/tests/reliable_delivery_retry_test.rs exercise lost messages, new registrations, producer restart and replies (L48-L261), but they combine cases and are not counted."
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: ['eventually']
@@ -9992,8 +9992,8 @@ nodes:
     coverage: approx
   cases:
     total: 9
-    ported: 2
-    passing: 2
+    ported: 3
+    passing: 3
     excluded: []
   rust:
     crate: fraktor-testkit-typed
