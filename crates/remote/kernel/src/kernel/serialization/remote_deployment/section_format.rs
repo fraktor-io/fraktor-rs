@@ -23,7 +23,7 @@ use alloc::{
   string::{String, ToString},
   vec::Vec,
 };
-use core::{str::FromStr, time::Duration};
+use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::{
   actor::deploy::{
@@ -63,7 +63,7 @@ impl SectionFormat {
     }
     let mut fields = Fields::new();
     for (path, value) in &section.settings {
-      let value = ConfigJson::from_value(value).map_err(|reason| Self::invalid(path, &reason))?;
+      let value = ConfigJson::from_value(value, 1).map_err(|reason| Self::invalid(path, &reason))?;
       Self::put(&mut fields, path, value)?;
     }
     let mut give =
@@ -219,103 +219,100 @@ impl SectionFormat {
     }
   }
 
-  /// Reads a section. The keys it has no field for go to its `settings` by their paths and with
-  /// their types.
+  /// Reads a section. The keys it has no field for go to its `settings` by their paths and with their
+  /// types, and so does a known key whose value its field cannot hold: reading a deployment checks no
+  /// setting (`DaemonMsgCreateSerializer.scala:122-136`).
   pub(super) fn from_config(config: &Config) -> Result<DeploymentSection, SerializationError> {
-    let mut fields = ConfigJson::from_fields(config.root()).map_err(|reason| Config::malformed(&reason))?;
+    let mut fields = ConfigJson::from_root(config.root()).map_err(|reason| Config::malformed(&reason))?;
     let root = &mut fields;
     let mut section = DeploymentSection {
-      router: Self::text(root, "router")?
-        .map_or(DeploySetting::NotGiven, |name| RouterSelection::from_setting(&name).into()),
-      nr_of_instances: Self::instances(root)?,
-      within: Self::read(root, "within", Self::parse_duration)?,
-      virtual_nodes_factor: Self::number(root, "virtual-nodes-factor")?,
-      dispatcher: Self::text(root, "dispatcher")?.map_or(DeploySetting::NotGiven, DeploySetting::Given),
-      mailbox: Self::text(root, "mailbox")?.map_or(DeploySetting::NotGiven, DeploySetting::Given),
+      router: Self::read(root, "router", |name| Some(RouterSelection::from_setting(name))),
+      nr_of_instances: Self::read(root, "nr-of-instances", |text| {
+        Some(
+          Self::parse_integer(text)
+            .map_or_else(|| NumberOfInstances::NotANumber(text.into()), NumberOfInstances::Value),
+        )
+      }),
+      within: Self::read(root, "within", Self::parse_duration),
+      virtual_nodes_factor: Self::integer(root, "virtual-nodes-factor"),
+      dispatcher: Self::read(root, "dispatcher", |name| Some(String::from(name))),
+      mailbox: Self::read(root, "mailbox", |name| Some(String::from(name))),
       ..DeploymentSection::empty()
     };
-    if let Some(mut nested) = Self::take_object(root, Self::RESIZER)? {
-      section.resizer = Self::resizer(&mut nested)?.into();
+    if let Some(mut nested) = Self::take_object(root, Self::RESIZER) {
+      section.resizer = Self::resizer(&mut nested).into();
       Self::put_back(root, Self::RESIZER, nested, false);
     }
-    if let Some(mut nested) = Self::take_object(root, Self::EXPLORING_RESIZER)? {
-      section.optimal_size_exploring_resizer = Self::exploring_resizer(&mut nested)?.into();
+    if let Some(mut nested) = Self::take_object(root, Self::EXPLORING_RESIZER) {
+      section.optimal_size_exploring_resizer = Self::exploring_resizer(&mut nested).into();
       Self::put_back(root, Self::EXPLORING_RESIZER, nested, false);
     }
-    if let Some(nested) = Self::take_object(root, Self::POOL_DISPATCHER)? {
-      if !nested.is_empty() {
-        return Err(Self::invalid(Self::POOL_DISPATCHER, "its settings cannot be read"));
-      }
+    if let Some(nested) = Self::take_object(root, Self::POOL_DISPATCHER) {
       section.pool_dispatcher_given = true;
+      Self::put_back(root, Self::POOL_DISPATCHER, nested, false);
     }
     // An object without keys stays a setting here: no field of the section says that it was there.
-    if let Some(mut nested) = Self::take_object(root, "routees")? {
+    if let Some(mut nested) = Self::take_object(root, "routees") {
       let is_bare = nested.is_empty();
-      section.routees_paths = Self::paths(&mut nested)?;
+      section.routees_paths = Self::paths(&mut nested);
       Self::put_back(root, "routees", nested, is_bare);
     }
-    if let Some(mut nested) = Self::take_object(root, "tail-chopping-router")? {
+    if let Some(mut nested) = Self::take_object(root, "tail-chopping-router") {
       let is_bare = nested.is_empty();
-      section.tail_chopping_interval = Self::read(&mut nested, "interval", Self::parse_duration)?;
+      section.tail_chopping_interval = Self::read(&mut nested, "interval", Self::parse_duration);
       Self::put_back(root, "tail-chopping-router", nested, is_bare);
     }
     Self::collect_settings("", fields, &mut section.settings);
     Ok(section)
   }
 
-  fn resizer(fields: &mut Fields) -> Result<ResizerSection, SerializationError> {
-    Ok(ResizerSection {
-      enabled: Self::read(fields, "enabled", Self::parse_flag)?,
-      lower_bound: Self::number(fields, "lower-bound")?,
-      upper_bound: Self::number(fields, "upper-bound")?,
-      pressure_threshold: Self::number(fields, "pressure-threshold")?,
-      rampup_rate: Self::number(fields, "rampup-rate")?,
-      backoff_threshold: Self::number(fields, "backoff-threshold")?,
-      backoff_rate: Self::number(fields, "backoff-rate")?,
-      messages_per_resize: Self::number(fields, "messages-per-resize")?,
-    })
+  fn resizer(fields: &mut Fields) -> ResizerSection {
+    ResizerSection {
+      enabled: Self::read(fields, "enabled", Self::parse_flag),
+      lower_bound: Self::integer(fields, "lower-bound"),
+      upper_bound: Self::integer(fields, "upper-bound"),
+      pressure_threshold: Self::integer(fields, "pressure-threshold"),
+      rampup_rate: Self::read(fields, "rampup-rate", Self::parse_double),
+      backoff_threshold: Self::read(fields, "backoff-threshold", Self::parse_double),
+      backoff_rate: Self::read(fields, "backoff-rate", Self::parse_double),
+      messages_per_resize: Self::integer(fields, "messages-per-resize"),
+    }
   }
 
-  fn exploring_resizer(fields: &mut Fields) -> Result<OptimalSizeExploringResizerSection, SerializationError> {
-    Ok(OptimalSizeExploringResizerSection {
-      enabled: Self::read(fields, "enabled", Self::parse_flag)?,
-      lower_bound: Self::number(fields, "lower-bound")?,
-      upper_bound: Self::number(fields, "upper-bound")?,
-      chance_of_ramping_down_when_full: Self::number(fields, "chance-of-ramping-down-when-full")?,
-      action_interval: Self::read(fields, "action-interval", Self::parse_duration)?,
-      downsize_after_underutilized_for: Self::read(fields, "downsize-after-underutilized-for", Self::parse_duration)?,
-      optimization_range: Self::number(fields, "optimization-range")?,
-      explore_step_size: Self::number(fields, "explore-step-size")?,
-      chance_of_exploration: Self::number(fields, "chance-of-exploration")?,
-      downsize_ratio: Self::number(fields, "downsize-ratio")?,
-      weight_of_latest_metric: Self::number(fields, "weight-of-latest-metric")?,
-    })
+  fn exploring_resizer(fields: &mut Fields) -> OptimalSizeExploringResizerSection {
+    OptimalSizeExploringResizerSection {
+      enabled: Self::read(fields, "enabled", Self::parse_flag),
+      lower_bound: Self::integer(fields, "lower-bound"),
+      upper_bound: Self::integer(fields, "upper-bound"),
+      chance_of_ramping_down_when_full: Self::read(fields, "chance-of-ramping-down-when-full", Self::parse_double),
+      action_interval: Self::read(fields, "action-interval", Self::parse_duration),
+      downsize_after_underutilized_for: Self::read(fields, "downsize-after-underutilized-for", Self::parse_duration),
+      optimization_range: Self::integer(fields, "optimization-range"),
+      explore_step_size: Self::read(fields, "explore-step-size", Self::parse_double),
+      chance_of_exploration: Self::read(fields, "chance-of-exploration", Self::parse_double),
+      downsize_ratio: Self::read(fields, "downsize-ratio", Self::parse_double),
+      weight_of_latest_metric: Self::read(fields, "weight-of-latest-metric", Self::parse_double),
+    }
   }
 
-  fn instances(fields: &mut Fields) -> Result<DeploySetting<NumberOfInstances>, SerializationError> {
-    Ok(Self::text(fields, "nr-of-instances")?.map_or(DeploySetting::NotGiven, |text| {
-      DeploySetting::Given(match text.parse() {
-        | Ok(value) => NumberOfInstances::Value(value),
-        | Err(_) => NumberOfInstances::NotANumber(text),
-      })
-    }))
-  }
-
-  fn paths(fields: &mut Fields) -> Result<DeploySetting<Vec<String>>, SerializationError> {
-    let items = match fields.remove("paths") {
-      | None | Some(ConfigJson::Null) => return Ok(DeploySetting::NotGiven),
-      | Some(ConfigJson::List(items)) => items,
-      | Some(_) => return Err(Self::invalid("routees.paths", "it is no list")),
+  fn paths(fields: &mut Fields) -> DeploySetting<Vec<String>> {
+    let Some(ConfigJson::List(items)) = fields.get("paths") else {
+      return DeploySetting::NotGiven;
     };
     let paths: Option<Vec<String>> = items.iter().map(|path| path.scalar().map(String::from)).collect();
-    paths.map(DeploySetting::Given).ok_or_else(|| Self::invalid("routees.paths", "it holds more than texts"))
+    paths.map_or(DeploySetting::NotGiven, |paths| {
+      fields.remove("paths");
+      DeploySetting::Given(paths)
+    })
   }
 
-  fn take_object(fields: &mut Fields, key: &str) -> Result<Option<Fields>, SerializationError> {
-    match fields.remove(key) {
-      | None | Some(ConfigJson::Null) => Ok(None),
-      | Some(ConfigJson::Object(nested)) => Ok(Some(nested)),
-      | Some(_) => Err(Self::invalid(key, "it is no object")),
+  fn take_object(fields: &mut Fields, key: &str) -> Option<Fields> {
+    match fields.remove(key)? {
+      | ConfigJson::Object(nested) => Some(nested),
+      | other => {
+        fields.insert(String::from(key), other);
+        None
+      },
     }
   }
 
@@ -326,42 +323,49 @@ impl SectionFormat {
     }
   }
 
-  fn text(fields: &mut Fields, key: &str) -> Result<Option<String>, SerializationError> {
-    match fields.remove(key) {
-      | None | Some(ConfigJson::Null) => Ok(None),
+  /// Takes the key when `parse` can read its value, and leaves it where it is otherwise.
+  fn read<T>(fields: &mut Fields, key: &str, parse: impl FnOnce(&str) -> Option<T>) -> DeploySetting<T> {
+    match fields.get(key).and_then(ConfigJson::scalar).and_then(parse) {
       | Some(value) => {
-        value.scalar().map(|text| Some(String::from(text))).ok_or_else(|| Self::invalid(key, "it is no single value"))
+        fields.remove(key);
+        DeploySetting::Given(value)
       },
+      | None => DeploySetting::NotGiven,
     }
   }
 
-  fn read<T>(
-    fields: &mut Fields,
-    key: &str,
-    parse: impl FnOnce(&str) -> Option<T>,
-  ) -> Result<DeploySetting<T>, SerializationError> {
-    let Some(text) = Self::text(fields, key)? else {
-      return Ok(DeploySetting::NotGiven);
-    };
-    let value = parse(text.trim()).ok_or_else(|| Self::invalid(key, &format!("[{text}] has the wrong type")))?;
-    Ok(DeploySetting::Given(value))
+  fn integer<T: TryFrom<i32>>(fields: &mut Fields, key: &str) -> DeploySetting<T> {
+    Self::read(fields, key, |text| T::try_from(Self::parse_integer(text)?).ok())
   }
 
-  fn number<T: FromStr>(fields: &mut Fields, key: &str) -> Result<DeploySetting<T>, SerializationError> {
-    Self::read(fields, key, |text| text.parse().ok())
+  /// The number as `Config.getInt` gives it: without its fraction, when the rest fits in 32 bits.
+  fn parse_integer(text: &str) -> Option<i32> {
+    let text = text.trim();
+    let whole = text.parse::<i64>().ok().or_else(|| {
+      let number = text.parse::<f64>().ok().filter(|number| number.is_finite())?;
+      Some(number as i64)
+    })?;
+    i32::try_from(whole).ok()
+  }
+
+  fn parse_double(text: &str) -> Option<f64> {
+    text.trim().parse().ok()
   }
 
   /// The names of `Config.getBoolean`, which takes them in lower case only.
   fn parse_flag(text: &str) -> Option<bool> {
-    match text {
+    match text.trim() {
       | "true" | "yes" | "on" => Some(true),
       | "false" | "no" | "off" => Some(false),
       | _ => None,
     }
   }
 
+  /// A number and the letters at its end, which name the unit. The letter of an exponent is none of them.
   fn parse_duration(text: &str) -> Option<Duration> {
-    let (number, unit) = text.split_at(text.find(|character: char| character.is_alphabetic()).unwrap_or(text.len()));
+    let text = text.trim();
+    let number = text.trim_end_matches(char::is_alphabetic);
+    let unit = &text[number.len()..];
     let (_, nanos) = Self::UNITS.iter().find(|(names, _)| names.contains(&unit))?;
     let number = number.trim();
     let total = match number.parse::<u128>() {

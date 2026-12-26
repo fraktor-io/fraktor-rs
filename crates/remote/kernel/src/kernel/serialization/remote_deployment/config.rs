@@ -52,7 +52,7 @@ impl Config {
 
   /// Writes the JSON of `ConfigRenderOptions.concise`.
   pub(in crate::kernel::serialization) fn encode(&self) -> Result<Vec<u8>, SerializationError> {
-    let json = ConfigJson::from_fields(&self.root).map_err(|reason| Self::malformed(&reason))?;
+    let json = ConfigJson::from_root(&self.root).map_err(|reason| Self::malformed(&reason))?;
     Ok(ConfigJson::Object(json).render().into_bytes())
   }
 

@@ -27,7 +27,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   serialization::{SerializationError, SerializationErrorKind, SerializerId},
 };
-use fraktor_actor_kernel_domain::actor::DeploySetting::Given;
+use fraktor_actor_kernel_domain::actor::DeploySetting::{Given, NotGiven};
 use fraktor_remote_kernel::kernel::{
   control::{ControlPayload, ProtoWriter},
   serialization::remote_deployment::{DaemonMsgCreate, RemoteDeploymentAllowList},
@@ -161,14 +161,100 @@ fn daemon_msg_create_config_keeps_the_types_of_unknown_values() {
 #[test]
 fn daemon_msg_create_config_takes_flags_in_lower_case_only() {
   let node = node();
-  let flag = |text: &str| read(&node, &format!(r#"{{"resizer":{{"enabled":"{text}"}}}}"#));
+  let flag = |text: &str| {
+    let section = read(&node, &format!(r#"{{"resizer":{{"enabled":"{text}"}}}}"#)).expect("a section");
+    section.resizer.given().map(|resizer| resizer.enabled.clone())
+  };
   for (text, value) in [("true", true), ("yes", true), ("on", true), ("false", false), ("no", false), ("off", false)] {
-    let section = flag(text).expect("a flag");
-    assert_eq!(section.resizer.given().map(|resizer| resizer.enabled.clone()), Some(Given(value)), "{text}");
+    assert_eq!(flag(text), Some(Given(value)), "{text}");
   }
   for text in ["TRUE", "True", "YES", "ON", "FALSE", "No", "OFF", "Off"] {
-    let error = flag(text).expect_err("no flag");
-    assert!(error.to_string().contains(&format!("key [enabled]: [{text}] has the wrong type")), "{error}");
+    assert_eq!(flag(text), Some(NotGiven), "{text}");
+  }
+}
+
+/// `DaemonMsgCreateSerializer.scala:122-136` reads no key of the `Config`: a value that no field can hold
+/// fails nothing here and stays as it came.
+#[test]
+fn daemon_msg_create_config_keeps_known_keys_that_no_field_can_hold() {
+  let node = node();
+  for json in [
+    r#"{"dispatcher":null}"#,
+    r#"{"dispatcher":{"name":"worker"},"mailbox":[1],"nr-of-instances":null,"router":null}"#,
+    r#"{"optimal-size-exploring-resizer":{"action-interval":"soon","enabled":null}}"#,
+    r#"{"pool-dispatcher":7}"#,
+    r#"{"pool-dispatcher":null}"#,
+    r#"{"pool-dispatcher":{"type":"Dispatcher"}}"#,
+    r#"{"resizer":null,"routees":null,"tail-chopping-router":null}"#,
+    r#"{"resizer":{"enabled":"OFF","lower-bound":-1,"upper-bound":3e9}}"#,
+    r#"{"resizer":{"enabled":null}}"#,
+    r#"{"routees":{"paths":null},"tail-chopping-router":{"interval":null}}"#,
+    r#"{"routees":{"paths":["/user/a",null]},"virtual-nodes-factor":"many"}"#,
+    r#"{"within":"forever"}"#,
+  ] {
+    let section = read(&node, json).unwrap_or_else(|error| panic!("{json}: {error}"));
+    assert_eq!(write(&node, &section).expect("the same Config"), json);
+  }
+}
+
+/// The rules of `Config.getInt` for a number (`Resizer.scala:101-109`): the fraction is cut off, and the rest
+/// has to fit in 32 bits.
+#[test]
+fn daemon_msg_create_config_cuts_the_fraction_of_an_integer_off() {
+  let node = node();
+  for (number, value) in [
+    ("1.5", Given(1)),
+    ("\"1.5\"", Given(1)),
+    ("2e1", Given(20)),
+    ("0.9", Given(0)),
+    ("-0.5", Given(0)),
+    ("2147483647.5", Given(2_147_483_647)),
+    ("2147483648", NotGiven),
+    ("-1", NotGiven),
+    ("\"NaN\"", NotGiven),
+  ] {
+    let json = format!(r#"{{"nr-of-instances":2.5,"resizer":{{"lower-bound":{number}}}}}"#);
+    let section = read(&node, &json).expect("a section");
+    assert_eq!(section.nr_of_instances, Given(NumberOfInstances::Value(2)));
+    assert_eq!(section.resizer.given().map(|resizer| resizer.lower_bound.clone()), Some(value), "{number}");
+  }
+}
+
+/// `Config.getDuration` takes a number as milliseconds, and a text as a number and its unit.
+#[test]
+fn daemon_msg_create_config_reads_the_exponent_of_a_duration() {
+  let node = node();
+  for (duration, millis) in [
+    ("1000", 1000),
+    ("1e3", 1000),
+    ("1.5E3", 1500),
+    ("\"1e3\"", 1000),
+    ("\"1e3 ms\"", 1000),
+    ("\"2e0s\"", 2000),
+    ("\"1.5 seconds\"", 1500),
+  ] {
+    let section = read(&node, &format!(r#"{{"within":{duration}}}"#)).expect("a section");
+    assert_eq!(section.within, Given(Duration::from_millis(millis)), "{duration}");
+  }
+  for duration in ["-1", "\"1 fortnight\"", "\"e3\"", "true", "1e300"] {
+    let section = read(&node, &format!(r#"{{"within":{duration}}}"#)).expect("a section");
+    assert_eq!(section.within, NotGiven, "{duration}");
+  }
+}
+
+/// What one side writes the other side reads: the depth is limited on both.
+#[test]
+fn daemon_msg_create_config_is_as_deep_on_both_sides() {
+  let node = node();
+  let nested =
+    |lists: usize| (1..lists).fold(DeploymentValue::List(vec![]), |inner, _| DeploymentValue::List(vec![inner]));
+  for (path, deepest) in [("a", 32), ("a.b.c", 30)] {
+    let section =
+      |lists| DeploymentSection { settings: [(path.to_owned(), nested(lists))].into(), ..DeploymentSection::empty() };
+    let written = write(&node, &section(deepest)).expect("the deepest Config");
+    assert_eq!(read(&node, &written).expect("the same section"), section(deepest));
+    let error = write(&node, &section(deepest + 1)).expect_err("a deeper Config");
+    assert!(error.to_string().contains("nested deeper than [32]"), "{error}");
   }
 }
 
@@ -219,19 +305,15 @@ fn daemon_msg_create_config_with_a_number_that_is_none_is_refused() {
 fn daemon_msg_create_config_that_is_malformed_is_refused() {
   let node = node();
   let deep = format!("{}1{}", "{\"a\":".repeat(5000), "}".repeat(5000));
-  for json in ["{", "[]", "1", "{\"a\":1", "{\"a\":}", "{\"a\" 1}", "{} {}", "{\"within\":\"soon\"}", "\"\\u12", &deep]
-  {
+  for json in ["{", "[]", "1", "{\"a\":1", "{\"a\":}", "{\"a\" 1}", "{} {}", "\"\\u12", &deep] {
     let error = read(&node, json).expect_err("malformed");
     assert_eq!(error.kind(), SerializationErrorKind::NotSerializable);
   }
 }
 
-/// Neither side drops the settings of a dispatcher that it cannot carry.
 #[test]
-fn daemon_msg_create_config_with_a_pool_dispatcher_is_refused() {
+fn daemon_msg_create_config_with_a_value_and_an_object_under_one_key_is_refused() {
   let node = node();
-  let error = read(&node, r#"{"pool-dispatcher":{"type":"Dispatcher"}}"#).expect_err("settings of a dispatcher");
-  assert!(error.to_string().contains("pool-dispatcher"), "{error}");
   let mut section = DeploymentSection::empty();
   section.settings.insert(String::from("a"), "1".into());
   section.settings.insert(String::from("a.b"), "2".into());
