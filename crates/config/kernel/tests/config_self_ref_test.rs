@@ -643,6 +643,34 @@ fn a_target_completed_by_a_broken_cycle_keeps_its_value() {
   assert!(matches!(absent, ConfigError::UnresolvedSubstitution { ref path, .. } if path == "b.p"), "absent={absent:?}");
 }
 
+// `HOCON.md` lines 883-890: a substitution is resolved once, with the result retained. The reference to
+// `a` reads its earlier value while `b` is resolved for `a`, and `b` keeps that result (PR #2984
+// review).
+#[test]
+fn a_target_that_read_an_earlier_value_agrees_with_the_field_that_refers_to_it() {
+  for (hocon, expected) in [
+    ("a=1\na=${b}\nb=[${a}]", r#"{"a":[1],"b":[1]}"#),
+    // The root reaches `b` first, under its own name or from another field.
+    ("b=1\nb=${a}\na=[${b}]", r#"{"a":[1],"b":[1]}"#),
+    ("0=${b}\na=1\na=${b}\nb=[${a}]", r#"{"0":[1],"a":[1],"b":[1]}"#),
+    ("a=1\na=${?b}\nb=[${?a}]", r#"{"a":[1],"b":[1]}"#),
+    ("a=1\na=${b}\nb={x=${a}}", r#"{"a":{"x":1},"b":{"x":1}}"#),
+    ("a=1\na=${c}\nb=[${a}]\nc=${b}", r#"{"a":[1],"b":[1],"c":[1]}"#),
+    // The definition of `b` is a concatenation.
+    ("a=[0]\na=${b}\nb=${a}[2]", r#"{"a":[0,2],"b":[0,2]}"#),
+    ("a=\"p\"\na=${b}\nb=${a}\"r\"", r#"{"a":"pr","b":"pr"}"#),
+    ("a=[0]\na=${b}\na=${a}\nb=${a}[2]", r#"{"a":[0,2],"b":[0,2]}"#),
+    // `a` adds to `b`, or a later definition does.
+    ("a=1\na=${b}[5]\nb=[${a}]", r#"{"a":[1,5],"b":[1]}"#),
+    ("a={v=1}\na=${b}\na={z=1}\nb={x=${a}}", r#"{"a":{"v":1,"x":{"v":1},"z":1},"b":{"x":{"v":1}}}"#),
+    // The earlier value is itself a substitution, which the second reference reads again.
+    ("a=${q}\na=${b}\nb=[${a}, ${a}]\nq=1", r#"{"a":[1,1],"b":[1,1],"q":1}"#),
+  ] {
+    let resolved = Config::parse_str(hocon).expect("parse").resolve().map(|config| config.root().to_string());
+    assert_eq!(resolved.as_deref(), Ok(expected), "hocon=`{hocon}`");
+  }
+}
+
 // `HOCON.md` lines 847-848: a substitution has the final value of its path. The merge stack of `z` has
 // nothing to do with `a` and `b`, so a reference inside it reads their completed values (PR #2984
 // review).

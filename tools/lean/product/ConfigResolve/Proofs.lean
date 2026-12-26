@@ -5,7 +5,7 @@ import ConfigResolve.Funs
 `StackWindow`, `LayerWindow`, `OpenWindow`, `WindowReads`, `TargetRetention`,
 `WindowRelevance`, `ExpansionBudget`, #1012, #1015).
 
-Covers all 25 cycle-detection, lookup-verdict, self-reference window, retention, and
+Covers all 26 cycle-detection, lookup-verdict, self-reference window, retention, and
 expansion-budget theorems of `ConfigResolve` per `docs/design/config-forward-specs.md`. -/
 
 open Aeneas Aeneas.Std Result
@@ -916,6 +916,34 @@ theorem read_counts_as_value_or_missing (reads : WindowReads) (index : Std.Usize
     obtain ⟨low, hlow, hspec⟩ := spec_result (lowest_spec reads.missing (some index))
     simp [WindowReads.with_read, hlow, GaveValue, GaveNothing] at hspec ⊢
     exact hspec
+
+/-- Whether the target that a reference belongs to stays visible with the value it read in a window: the
+    window opened outside the innermost array or object around the reference, which are the first
+    `container_floor` windows, or the field of the window is an alias of its target. -/
+def Settled (index container_floor : Nat) (is_alias : Prop) : Prop :=
+  index < container_floor ∨ is_alias
+
+/-- A value from a window ties a target to that window exactly when it does not settle the
+    reference. No earlier look is forgotten, and no missing reference is added.
+    Source: Lightbend config v1.4.9 `HOCON.md:883-890` (a substitution is resolved once, with the
+    result retained) and `HOCON.md:800-804` (an array or an object is not self-referential). -/
+theorem value_read_counts_iff_not_settled (reads : WindowReads)
+    (index container_floor : Std.Usize) (is_alias : Bool) :
+    WindowReads.with_value_read reads index container_floor is_alias ⦃ r =>
+      ∀ n : Nat,
+        (GaveValue r n ↔ GaveValue reads n ∨
+          (¬ Settled index.val container_floor.val (is_alias = true) ∧ index.val < n)) ∧
+          (GaveNothing r n ↔ GaveNothing reads n) ⦄ := by
+  obtain ⟨r, hr, hspec⟩ := spec_result (read_counts_as_value_or_missing reads index true)
+  cases is_alias with
+  | true => simp [WindowReads.with_value_read, Settled]
+  | false =>
+    by_cases hfloor : index < container_floor
+    · have hval : index.val < container_floor.val := by scalar_tac
+      simp [WindowReads.with_value_read, Settled, hfloor, hval]
+    · have hval : ¬ index.val < container_floor.val := by scalar_tac
+      simp [WindowReads.with_value_read, Settled, hfloor, hval, hr] at hspec ⊢
+      exact hspec
 
 /-- A target looked into exactly the windows that it or a target inside it looked into.
     Source: Lightbend config v1.4.9 `HOCON.md:843-853`. -/

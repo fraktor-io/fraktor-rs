@@ -4912,6 +4912,7 @@ pub fn fraktor_config_domain::resolve::WindowReads::found_value_in(self, open_wi
 pub fn fraktor_config_domain::resolve::WindowReads::merged(self, inner: Self) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::WindowReads::unread() -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::WindowReads::with_read(self, index: usize, found: bool) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::WindowReads::with_value_read(self, index: usize, container_floor: usize, is_alias: bool) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::WindowRelevance::decide(window_at_or_below: bool, window_at_or_above: bool, is_direct: bool) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::text::CharClass::can_appear_in_unquoted(self) -> bool	config-path-domain
 pub fn fraktor_config_domain::text::CharClass::classify(code_point: u32) -> Self	config-path-domain

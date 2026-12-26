@@ -18,7 +18,8 @@ impl TargetRetention {
   /// value.
   ///
   /// `reads` are the looks into windows, of which `open_windows` surround the target. A result with a
-  /// value from one of those belongs to that window. A target that `is_missing` because it broke a
+  /// value from one of those belongs to that window, unless the value settled the reference, which
+  /// `WindowReads::with_value_read` leaves out. A target that `is_missing` because it broke a
   /// cycle, or because such a window had nothing to give, is itself the missing link, which it is only
   /// as seen from inside that cycle. A target that has a value in spite of a missing link is complete.
   pub fn decide(is_missing: bool, cycle_broken: bool, reads: WindowReads, open_windows: usize) -> Self {

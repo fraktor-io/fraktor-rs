@@ -8,7 +8,7 @@ use fraktor_config_domain::resolve::{LayerWindow, OpenWindow};
 
 use crate::{
   resolve::RetainedLayers,
-  value::{ConfigPath, ConfigValue},
+  value::{ConfigPath, ConfigValue, Unresolved},
 };
 
 /// What a self-reference to `path` may read while a layer of the merge stack there is evaluated.
@@ -21,6 +21,8 @@ pub(crate) struct SelfRefWindow {
   window: LayerWindow,
   /// The layers that `window` selects.
   layers: Vec<ConfigValue>,
+  /// Whether the field has the value of the substitution that is its definition.
+  is_alias: bool,
   /// Results found while this window was the innermost one. They may have looked backward in it, so
   /// they hold until it closes.
   retained: RetainedLayers,
@@ -52,7 +54,16 @@ impl SelfRefWindow {
     // The position of the first window of a definition identifies the definition.
     let definition_id = u32::try_from(same.unwrap_or(windows.len())).unwrap_or(u32::MAX);
     let key = OpenWindow::new(path_id, definition_id);
-    Self { key, path: path.clone(), definition, window, layers, retained: RetainedLayers::default() }
+    Self { key, path: path.clone(), definition, window, layers, is_alias: false, retained: RetainedLayers::default() }
+  }
+
+  /// Marks the definition as an alias when it is a mere substitution and no later definition of the
+  /// field has a value, neither in this stack (`is_hidden`) nor in the one that led here from `windows`.
+  pub(crate) fn with_alias(mut self, windows: &[Self], is_hidden: bool) -> Self {
+    let is_substitution = matches!(self.definition, ConfigValue::Unresolved(Unresolved::Substitution { .. }));
+    let leads_here = Self::innermost(windows, &self.path).is_none_or(|outer| windows[outer].is_alias);
+    self.is_alias = is_substitution && !is_hidden && leads_here;
+    self
   }
 
   /// Returns the index of the innermost of `windows` at exactly `path`.
@@ -70,6 +81,10 @@ impl SelfRefWindow {
 
   pub(crate) fn window(&self) -> LayerWindow {
     self.window
+  }
+
+  pub(crate) fn is_alias(&self) -> bool {
+    self.is_alias
   }
 
   pub(crate) fn layers(&self) -> &[ConfigValue] {

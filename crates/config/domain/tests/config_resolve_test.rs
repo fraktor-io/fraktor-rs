@@ -288,6 +288,26 @@ fn window_reads_keep_the_outermost_look_of_each_kind() {
 }
 
 #[test]
+fn a_value_read_counts_unless_it_settles_the_reference() {
+  let unread = WindowReads::unread();
+  for (index, container_floor, is_alias, counts) in [
+    (0, 0, false, true),
+    (1, 1, false, true),
+    // The reference is inside a container that was entered after the window opened.
+    (0, 1, false, false),
+    // The definition of the window is an alias of the target.
+    (0, 0, true, false),
+    (0, 1, true, false),
+  ] {
+    let reads = unread.with_value_read(index, container_floor, is_alias);
+    assert_eq!(reads, if counts { unread.with_read(index, true) } else { unread });
+  }
+  // Earlier reads stay.
+  let earlier = unread.with_read(1, true).with_read(2, false);
+  assert_eq!(earlier.with_value_read(0, 1, false), earlier);
+}
+
+#[test]
 fn a_window_is_relevant_only_where_it_can_show_an_earlier_definition() {
   for is_direct in [false, true] {
     let decide = |below, above| WindowRelevance::decide(below, above, is_direct);

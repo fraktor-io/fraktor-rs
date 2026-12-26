@@ -262,6 +262,9 @@ impl Resolver<'_> {
         let Some(raw_val) = raw_target else {
           return self.unresolved_or_err(target_path, optional, origin);
         };
+        // The mask hides nothing in an array or an object at another path.
+        let shadow_mask = shadow_mask
+          .filter(|mask| from_window || mask.path == target_path || matches!(raw_val, ConfigValue::Unresolved(_)));
         let target_id = self.intern_path(target_path);
         match self.visit_stack.push(target_id) {
           | Ok(()) => {},
@@ -338,7 +341,12 @@ impl Resolver<'_> {
   /// Records that the target being evaluated looked into the open window at `index`, and whether it
   /// `found` a value there.
   fn note_window_read(&mut self, index: usize, found: bool) {
-    self.window_reads = self.window_reads.with_read(index, found);
+    self.window_reads = if found {
+      let is_alias = self.self_ref_windows[index].is_alias();
+      self.window_reads.with_value_read(index, self.container_floor, is_alias)
+    } else {
+      self.window_reads.with_read(index, false)
+    };
   }
 
   fn layers_below(&mut self, target_path: &ConfigPath) -> Option<Vec<ConfigValue>> {
@@ -838,9 +846,9 @@ impl Resolver<'_> {
       scopes.enumerate().find_map(|(scope, retained)| Some((scope, retained.get(current_path, layer, below)?)));
     if let Some((scope, slot)) = known {
       let slot = slot.clone();
-      if scope < self.self_ref_windows.len() {
-        // The result holds in that window, and may also depend on every window around it.
-        self.note_window_read(0, true);
+      // The result holds in the window at that scope, and may also depend on every window around it.
+      for window in 0..self.self_ref_windows.len().saturating_sub(scope) {
+        self.note_window_read(window, true);
       }
       return Ok(slot);
     }
@@ -877,7 +885,8 @@ impl Resolver<'_> {
       return Err(ConfigError::ExpansionExceeded { limit: self.options.max_depth() as u64 });
     }
     let path_id = self.intern_path(current_path);
-    let opened = SelfRefWindow::open(&self.self_ref_windows, path_id, current_path, window, layers, index);
+    let opened = SelfRefWindow::open(&self.self_ref_windows, path_id, current_path, window, layers, index)
+      .with_alias(&self.self_ref_windows, shadow_mask.is_some());
     let open_keys: Vec<OpenWindow> = self.self_ref_windows.iter().map(SelfRefWindow::key).collect();
     // The visit stack cannot tell, because it started anew in the first window.
     if let Some(outer) = OpenWindow::reentered(&open_keys, opened.key()) {

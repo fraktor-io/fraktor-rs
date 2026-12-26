@@ -27,6 +27,21 @@ impl WindowReads {
     }
   }
 
+  /// Adds a look that found a value in the window at `index`, unless that value settles the reference.
+  ///
+  /// `HOCON.md` lines 883-890: a substitution is resolved once, with the result retained. The result
+  /// stays visible, and so settles the reference, in two cases. The reference is inside an array or an
+  /// object that was entered after the window opened, which is so for the first `container_floor`
+  /// windows. Or the definition of the window `is_alias`: a mere substitution that nothing hides, so
+  /// that its field has the value of the target.
+  pub fn with_value_read(self, index: usize, container_floor: usize, is_alias: bool) -> Self {
+    if is_alias || index < container_floor {
+      self
+    } else {
+      self.with_read(index, true)
+    }
+  }
+
   /// Adds the reads of a target that was evaluated as a part of this one.
   pub fn merged(self, inner: Self) -> Self {
     Self { value: Self::lowest(self.value, inner.value), missing: Self::lowest(self.missing, inner.missing) }
