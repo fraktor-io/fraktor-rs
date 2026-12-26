@@ -29,7 +29,10 @@ use serde_json::{json, Value};
 use super::{
   certificates::Certificates,
   quint_replay::{drive, drive_broken, is_cache_mode, replay_cached, Picks, Replayed},
-  session::{frame, tls_settings, Abandoned, Attempt, Connector, Engines, PendingHandshake, Refusal, Session, Stack},
+  session::{
+    frame, tls_settings, Abandoned, Attempt, Connector, Engines, FailedSession, PendingHandshake, Refusal, Session,
+    Stack,
+  },
 };
 
 /// A value of a sum type without fields.
@@ -66,6 +69,8 @@ struct Harness {
   asked: Arc<Mutex<Asked>>,
   outcome: &'static str,
   session: Option<Session>,
+  /// The session that failed, until its receiver has read again.
+  failed: Option<FailedSession>,
   delivered: usize,
   connections: usize,
   waiting: Option<PendingHandshake>,
@@ -81,6 +86,7 @@ impl Harness {
       asked: Arc::default(),
       outcome: "Idle",
       session: None,
+      failed: None,
       delivered: 0,
       connections: 0,
       waiting: None,
@@ -133,7 +139,7 @@ impl Harness {
       | (Ok(()), Err(Refusal::Tls(TlsError::SessionRefused(_)))) => "ServerRefusedSession",
       | other => panic!("no outcome of the spec: {other:?}"),
     };
-    self.session = session;
+    (self.session, self.failed) = (session, None);
     self.delivered = 0;
     self.connections += 1;
   }
@@ -177,6 +183,21 @@ impl Harness {
     assert_eq!(session.next_frame(), (2, body));
     self.delivered += 1;
   }
+
+  /// The receiver stops waiting while the alert for a bad record is held up.
+  fn fail_during_alert(&mut self) {
+    self.failed = Some(self.session.take().expect("an open session").fail_during_alert());
+    self.outcome = "FailedUnread";
+  }
+
+  fn read_again(&mut self) {
+    match self.failed.take().expect("a failed session").read_again() {
+      | Some(Err(Refusal::Tls(TlsError::Failed(_)))) => self.outcome = "Failed",
+      // The read waits for the peer.
+      | None => {},
+      | other => panic!("no end of a failed session: {other:?}"),
+    }
+  }
 }
 
 impl Replayed for Harness {
@@ -184,6 +205,7 @@ impl Replayed for Harness {
     match action {
       | "init" => {
         (self.outcome, self.session, self.delivered, self.connections) = ("Idle", None, 0, 0);
+        self.failed = None;
         (self.waiting, self.abandoned) = (None, "NoHandshake");
         *self.asked.lock().expect("asked") = Asked::default();
       },
@@ -199,6 +221,8 @@ impl Replayed for Harness {
         self.delivered = self.session.take().expect("an open session").close().expect("a clean end");
         self.outcome = "Ended";
       },
+      | "failDuringAlert" => self.fail_during_alert(),
+      | "readAgain" | "mutantForgetFailure" => self.read_again(),
       // The mutants change the state after a handshake that is the one of `connect`.
       | "connect"
       | "mutantTrustAnyServer"
@@ -248,7 +272,9 @@ fn config(step: &str) -> Config<RunConfig> {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_tls_session_matches_quint_spec() {
   let expected =
-    ["accept", "cancel", "connect", "deliver", "end", "init", "interrupt", "reconnect"].map(str::to_owned).into();
+    ["accept", "cancel", "connect", "deliver", "end", "failDuringAlert", "init", "interrupt", "readAgain", "reconnect"]
+      .map(str::to_owned)
+      .into();
   for stack in stacks() {
     let (driver, log) = drive("step", Harness::new(stack));
     let outcome = if is_cache_mode() {
@@ -281,6 +307,7 @@ fn remote_tls_session_rejects_each_mutant() {
       &["state.outcome", "state.clientAsked", "state.serverAsked", "state.connections"],
     ),
     ("mutantStepLeakHandshake", "mutantLeakHandshake", &["state.pending"]),
+    ("mutantStepForgetFailure", "mutantForgetFailure", &["state.outcome"]),
   ] {
     for stack in stacks() {
       let (driver, log) = drive_broken(step, Harness::new(stack));

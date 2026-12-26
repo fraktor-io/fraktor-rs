@@ -14,11 +14,15 @@
 // message. Its handshake waits until the peer leaves (`interrupt`) or the server gives up (`cancel`). Either
 // way the socket is closed, and neither the listener nor an open session notices.
 //
+// An open session fails when a record of the peer cannot be decrypted. The receiver of the frames gets that
+// failure, and the alert for the peer comes after it. So a receiver that stops waiting while the alert is held up
+// (`failDuringAlert`) finds the failure when it reads again (`readAgain`).
+//
 // Left out: the bytes of the handshake itself.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:122-150, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:252-273, stream/src/main/scala/org/apache/pekko/stream/impl/io/TLSActor.scala:340-357, stream/src/main/scala/org/apache/pekko/stream/impl/io/TLSActor.scala:525-538
-// spec: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TlsTcpSpec.scala:118-270, stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsSpec.scala:534-613
+// impl: remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:122-150, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:252-273, stream/src/main/scala/org/apache/pekko/stream/impl/io/TLSActor.scala:340-371, stream/src/main/scala/org/apache/pekko/stream/impl/io/TLSActor.scala:525-538
+// spec: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TlsTcpSpec.scala:118-270, stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsSpec.scala:534-613, stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala:810-831
 // Differences: none.
 module remote_tls_session_contract {
   // fraktor-added: bound of the connections in one run of the model.
@@ -42,6 +46,8 @@ module remote_tls_session_contract {
     | ServerRefusedCertificate
     | ServerRefusedSession
     | Ended
+    | FailedUnread
+    | Failed
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TLSActor.scala:340-357
   type PendingHandshake = NoHandshake | Waiting | Interrupted | Cancelled
@@ -123,6 +129,12 @@ module remote_tls_session_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TLSActor.scala:341-347
   action end: bool = all { state.outcome == Open, state' = { ...state, outcome: Ended } }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TLSActor.scala:364-371
+  action failDuringAlert: bool = all { state.outcome == Open, state' = { ...state, outcome: FailedUnread } }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala:810-831
+  action readAgain: bool = all { state.outcome == FailedUnread, state' = { ...state, outcome: Failed } }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/test/scala/org/apache/pekko/remote/artery/tcp/TlsTcpSpec.scala:202-233
   action reconnect: bool = {
     val offer = { server: TrustedServer, client: TrustedClient, clientVerdict: Accepts, serverVerdict: Accepts }
@@ -143,7 +155,9 @@ module remote_tls_session_contract {
   action cancel: bool = all { state.pending == Waiting, state' = { ...state, pending: Cancelled } }
 
   // fraktor-added: next-state relation of the model. A random draw rarely opens a session, so `reconnect` does.
-  action step: bool = any { connect, reconnect, deliver, end, accept, interrupt, cancel }
+  action step: bool = any {
+    connect, reconnect, deliver, end, failDuringAlert, readAgain, accept, interrupt, cancel,
+  }
 
   // fraktor-added: negative control, a client that takes any certificate of the server.
   action mutantTrustAnyServer: bool = handshake((offer, after) =>
@@ -194,6 +208,9 @@ module remote_tls_session_contract {
   // fraktor-added: negative control, a cancelled handshake whose socket stays open.
   action mutantLeakHandshake: bool = all { state.pending == Waiting, state' = state }
 
+  // fraktor-added: negative control, a failure that is lost with the read that was waiting for the alert.
+  action mutantForgetFailure: bool = all { state.outcome == FailedUnread, state' = state }
+
   // fraktor-added: the walks of `mutantTrustAnyServer`.
   action mutantStepTrustAnyServer: bool = any { reconnect, end, mutantTrustAnyServer }
 
@@ -221,12 +238,17 @@ module remote_tls_session_contract {
   // fraktor-added: the walks of `mutantLeakHandshake`.
   action mutantStepLeakHandshake: bool = any { accept, reconnect, end, mutantLeakHandshake }
 
+  // fraktor-added: the walks of `mutantForgetFailure`.
+  action mutantStepForgetFailure: bool = any { reconnect, deliver, failDuringAlert, mutantForgetFailure }
+
+  // fraktor-added: the session is open, or it was before it ended.
+  val sessionHasOpened: bool = state.outcome.in(Set(Open, Ended, FailedUnread, Failed))
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TLSActor.scala:529-537
-  val framesNeedAnOpenSession: bool = state.delivered > 0 implies (state.outcome == Open or state.outcome == Ended)
+  val framesNeedAnOpenSession: bool = state.delivered > 0 implies sessionHasOpened
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/SSLEngineProvider.scala:30-42
-  val openSessionsWereVerified: bool =
-    (state.outcome == Open or state.outcome == Ended) implies (state.clientAsked and state.serverAsked)
+  val openSessionsWereVerified: bool = sessionHasOpened implies (state.clientAsked and state.serverAsked)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/SSLEngineProvider.scala:30-35
   val refusedCertificatesAreNotVerified: bool = and {
@@ -283,6 +305,17 @@ module remote_tls_session_contract {
     .expect(state.outcome == Open and state.delivered == 1 and state.pending == Cancelled and invariant)
     .then(end).then(accept).then(reconnect)
     .expect(state.outcome == Open and state.pending == Waiting and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala:810-831
+  run failureOutlivesCancelledReadTest = init
+    .then(reconnect).then(deliver).then(failDuringAlert)
+    .expect(state.outcome == FailedUnread and state.delivered == 1 and invariant)
+    .then(readAgain).expect(state.outcome == Failed and state.delivered == 1 and invariant)
+    .then(reconnect).expect(state.outcome == Open and state.delivered == 0 and invariant)
+
+  // fraktor-added: the negative control leaves the failure unread.
+  run mutantForgetFailureTest = init
+    .then(reconnect).then(failDuringAlert).then(mutantForgetFailure).expect(state.outcome == FailedUnread)
 
   // fraktor-added: the negative controls leave a client unserved and a cancelled handshake waiting.
   run mutantPendingHandshakeTest = init
