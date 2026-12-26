@@ -39,6 +39,15 @@ impl SerializerFactoryContext<'_> {
     self.settings.identifier(key)
   }
 
+  /// Returns the serializer alias configured for `type_name` in `serialization-bindings`. The alias
+  /// `"none"` says that the binding is removed.
+  ///
+  /// A setting replaces a binding that comes from the `reference.conf` of a module. A factory that
+  /// binds its own defaults directly must therefore leave out the types that have a setting.
+  pub fn binding_from_config(&self, type_name: &str) -> Option<&str> {
+    self.settings.binding(type_name)
+  }
+
   /// Borrows the type registry so a factory can declare its message types.
   pub fn types(&mut self) -> &mut SerializableTypes {
     self.types
