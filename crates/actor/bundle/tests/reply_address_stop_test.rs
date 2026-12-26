@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::error::ActorKilledException;
+use fraktor_actor_kernel::kernel::actor::error::ActorKilledError;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
@@ -123,7 +123,7 @@ impl Fixture {
     let replies = self.replies.lock().unwrap();
     assert_eq!(replies.len(), 1, "the asker receives one failure");
     let cause = replies[0].downcast_ref::<Status>().and_then(Status::cause).expect("a failed status");
-    let stopped = cause.downcast_ref::<ActorKilledException>().expect("ActorKilledException");
+    let stopped = cause.downcast_ref::<ActorKilledError>().expect("ActorKilledError");
     assert_eq!(stopped.message(), "Stopped");
 
     let observed = self.observed.lock().unwrap();
@@ -148,7 +148,7 @@ fn check_ask_stop(via: StopVia) {
   let Err(AskError::Failed(cause)) = result else {
     panic!("expected the stopped ask to fail, got {result:?}");
   };
-  let stopped = cause.downcast_ref::<ActorKilledException>().expect("ActorKilledException");
+  let stopped = cause.downcast_ref::<ActorKilledError>().expect("ActorKilledError");
   assert_eq!(stopped.message(), "Stopped");
 
   replier.tell("late reply", fixture.responder.clone());

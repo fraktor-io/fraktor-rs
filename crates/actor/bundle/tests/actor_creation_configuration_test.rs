@@ -39,7 +39,7 @@ use fraktor_actor_kernel::kernel::actor::dispatch_settings::{
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::error::ConfigurationError;
 use fraktor_actor_kernel::kernel::actor::error::IllegalStateException;
-use fraktor_actor_kernel::kernel::actor::error::InvalidActorNameException;
+use fraktor_actor_kernel::kernel::actor::error::InvalidActorNameError;
 use fraktor_actor_kernel::kernel::actor::logging::{Debug, Error as ErrorEvent, LogEvent};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{Directive, GuardianSupervisorStrategy, SupervisorStrategy};
@@ -110,7 +110,7 @@ fn assert_configuration(result: Result<ActorRef, ActorCreationError>, id: &str) 
   match result {
     | Err(error) => {
       assert!(error.is::<ConfigurationError>(), "expected ConfigurationError, got {error:?}");
-      assert!(!error.is::<InvalidActorNameException>(), "Configuration must not match InvalidActorNameException");
+      assert!(!error.is::<InvalidActorNameError>(), "Configuration must not match InvalidActorNameError");
       assert!(!error.is::<IllegalStateException>(), "Configuration must not match IllegalStateException");
       match error {
         | ActorCreationError::Configuration(inner) => assert!(inner.to_string().contains(id), "{inner}"),
@@ -121,10 +121,10 @@ fn assert_configuration(result: Result<ActorRef, ActorCreationError>, id: &str) 
   }
 }
 
-fn assert_invalid_name(result: Result<ActorRef, ActorCreationError>, expected: InvalidActorNameException) {
+fn assert_invalid_name(result: Result<ActorRef, ActorCreationError>, expected: InvalidActorNameError) {
   match result {
     | Err(error) => {
-      assert!(error.is::<InvalidActorNameException>(), "expected InvalidActorNameException, got {error:?}");
+      assert!(error.is::<InvalidActorNameError>(), "expected InvalidActorNameError, got {error:?}");
       assert!(!error.is::<IllegalStateException>(), "InvalidName must not match IllegalStateException");
       assert!(!error.is::<ConfigurationError>(), "InvalidName must not match ConfigurationError");
       match error {
@@ -140,7 +140,7 @@ fn assert_illegal_state(result: Result<ActorRef, ActorCreationError>, expected: 
   match result {
     | Err(error) => {
       assert!(error.is::<IllegalStateException>(), "expected IllegalStateException, got {error:?}");
-      assert!(!error.is::<InvalidActorNameException>(), "IllegalState must not match InvalidActorNameException");
+      assert!(!error.is::<InvalidActorNameError>(), "IllegalState must not match InvalidActorNameError");
       assert!(!error.is::<ConfigurationError>(), "IllegalState must not match ConfigurationError");
       match error {
         | ActorCreationError::IllegalState(inner) => assert_eq!(inner, expected),
@@ -170,7 +170,7 @@ fn exercise_named_system_entry(spawn: impl Fn(&mut ActorSystem, Props, &str) -> 
     assert_configuration(rejected, id);
     let accepted = accepted.expect("retry with valid Props must create the child");
     assert_eq!(accepted.path().name(), name);
-    assert_invalid_name(duplicate, InvalidActorNameException::name_taken(name));
+    assert_invalid_name(duplicate, InvalidActorNameError::name_taken(name));
     assert_eq!(rejected_starts.load(Ordering::SeqCst), 0);
     assert_eq!(accepted_starts.load(Ordering::SeqCst), 1);
 
@@ -195,7 +195,7 @@ fn none_is_invalid_for_actor_of_named_and_requests_a_generated_name_for_try_acto
   let mut system = system();
   assert_invalid_name(
     system.actor_of_named(Props::empty().with_mailbox(UNKNOWN_MAILBOX), None::<&str>),
-    InvalidActorNameException::null_name(),
+    InvalidActorNameError::null_name(),
   );
   let actor = system.try_actor_of(Props::empty(), None).expect("None generates a name");
   assert!(actor.path().name().starts_with('$'));
@@ -657,7 +657,7 @@ fn context_actor_of_reports_both_variants_and_allows_same_name_retry() {
     assert_configuration(rejected, id);
     assert!(slot.is_none(), "configuration rejection left a child registered");
     let accepted = accepted.expect("same name is free after configuration rejection");
-    assert_invalid_name(duplicate, InvalidActorNameException::name_taken("candidate"));
+    assert_invalid_name(duplicate, InvalidActorNameError::name_taken("candidate"));
     assert_eq!(rejected_starts.load(Ordering::SeqCst), 0);
     assert_eq!(accepted_starts.load(Ordering::SeqCst), 1);
 
@@ -728,7 +728,7 @@ fn context_actor_of_reports_an_invalid_name_then_termination_then_configuration(
     weak.stop(&parent);
     weak.run_until_idle();
   });
-  assert_invalid_name(recv.try_recv().unwrap(), InvalidActorNameException::empty_name());
+  assert_invalid_name(recv.try_recv().unwrap(), InvalidActorNameError::empty_name());
   assert_illegal_state(recv.try_recv().unwrap(), IllegalStateException::terminating());
 }
 
@@ -737,11 +737,8 @@ fn actor_creation_error_distinguishes_invalid_name_illegal_state_and_configurati
   let mut system = system();
   system.actor_of_named(Props::empty(), "occupied").unwrap();
 
-  assert_invalid_name(system.actor_of_named(Props::empty(), ""), InvalidActorNameException::empty_name());
-  assert_invalid_name(
-    system.actor_of_named(Props::empty(), "occupied"),
-    InvalidActorNameException::name_taken("occupied"),
-  );
+  assert_invalid_name(system.actor_of_named(Props::empty(), ""), InvalidActorNameError::empty_name());
+  assert_invalid_name(system.actor_of_named(Props::empty(), "occupied"), InvalidActorNameError::name_taken("occupied"));
   assert_configuration(
     system.actor_of_named(Props::empty().with_dispatcher(UNKNOWN_DISPATCHER), "bad-cfg"),
     UNKNOWN_DISPATCHER,
@@ -803,7 +800,7 @@ fn weak_try_spawn_child_checks_configuration() {
 
     assert_configuration(rejected, id);
     let accepted = accepted.expect("retry with valid Props must create the child");
-    assert_invalid_name(duplicate, InvalidActorNameException::name_taken("candidate"));
+    assert_invalid_name(duplicate, InvalidActorNameError::name_taken("candidate"));
     assert_eq!(rejected_starts.load(Ordering::SeqCst), 0);
     assert_eq!(accepted_starts.load(Ordering::SeqCst), 1);
     system.stop(&accepted);
@@ -825,7 +822,7 @@ fn weak_spawn_child_panics_on_invalid_configuration() {
     let accepted = spawn(counting_props(&accepted_starts));
     assert_panic(
       catch_unwind(AssertUnwindSafe(|| spawn(invalid))),
-      &InvalidActorNameException::name_taken("candidate").to_string(),
+      &InvalidActorNameError::name_taken("candidate").to_string(),
     );
     system.run_until_idle();
 
@@ -844,7 +841,7 @@ fn both_weak_child_entries_prioritize_a_top_level_name_under_the_user_guardian()
   let guardian = system.resolve_actor_ref(&top.path().parent());
   let weak = system.downgrade();
   let props = Props::empty().with_dispatcher(UNKNOWN_DISPATCHER).with_mailbox(UNKNOWN_MAILBOX);
-  let expected = InvalidActorNameException::name_taken("occupied");
+  let expected = InvalidActorNameError::name_taken("occupied");
   assert_invalid_name(
     weak.try_spawn_child(&guardian, props.clone(), Some("occupied"), SupervisorStrategy::default_strategy()),
     expected.clone(),
@@ -1148,17 +1145,17 @@ fn context_actor_of_prioritizes_termination_and_name_errors_over_router_configur
     (empty, invalid_syntax, duplicate, config)
   });
 
-  assert_invalid_name(empty, InvalidActorNameException::empty_name());
+  assert_invalid_name(empty, InvalidActorNameError::empty_name());
   match invalid_syntax {
     | Err(error) => {
-      assert!(error.is::<InvalidActorNameException>(), "expected InvalidActorNameException, got {error:?}");
+      assert!(error.is::<InvalidActorNameError>(), "expected InvalidActorNameError, got {error:?}");
       assert!(!error.is::<IllegalStateException>(), "InvalidName must not match IllegalStateException");
       assert!(!error.is::<ConfigurationError>(), "InvalidName must not match ConfigurationError");
       assert!(matches!(error, ActorCreationError::InvalidName(_)), "expected InvalidName, got {error:?}");
     },
     | other => panic!("expected InvalidName for syntax error, got {other:?}"),
   }
-  assert_invalid_name(duplicate, InvalidActorNameException::name_taken("occupied"));
+  assert_invalid_name(duplicate, InvalidActorNameError::name_taken("occupied"));
   assert_configuration(config, "missing-routee");
 
   let mut spec = FraktorSpec::with_dispatchers("RouterChildTerminationPrecedence", router_dispatcher_configs());
@@ -1179,7 +1176,7 @@ fn context_actor_of_prioritizes_termination_and_name_errors_over_router_configur
     weak.stop(&parent);
     weak.run_until_idle();
   });
-  assert_invalid_name(recv.try_recv().unwrap(), InvalidActorNameException::empty_name());
+  assert_invalid_name(recv.try_recv().unwrap(), InvalidActorNameError::empty_name());
   assert_illegal_state(recv.try_recv().unwrap(), IllegalStateException::terminating());
 }
 
@@ -1279,7 +1276,7 @@ mod test_actor_creation {
 
       assert_configuration(rejected, id);
       let accepted = accepted.expect("retry with valid Props must create the test actor");
-      assert_invalid_name(duplicate, InvalidActorNameException::name_taken("candidate"));
+      assert_invalid_name(duplicate, InvalidActorNameError::name_taken("candidate"));
       assert_eq!(rejected_handle.dispatcher_kind(), None);
       assert!(!rejected_handle.has_started());
       assert!(accepted_handle.has_started());

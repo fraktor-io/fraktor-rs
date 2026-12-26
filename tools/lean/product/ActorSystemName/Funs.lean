@@ -25,10 +25,10 @@ noncomputable section
 
 namespace fraktor_actor_kernel
 
-/-- [fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_exception::is_ascii_alnum_byte]:
-    Source: 'crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs', lines 23:0-31:1 -/
+/-- [fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_error::is_ascii_alnum_byte]:
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_error.rs', lines 23:0-31:1 -/
 def
-  kernel.actor.actor_system.invalid_actor_system_name_exception.is_ascii_alnum_byte
+  kernel.actor.actor_system.invalid_actor_system_name_error.is_ascii_alnum_byte
   (byte : Std.U8) : Result Bool := do
   if byte >= 97#u8
   then
@@ -57,13 +57,13 @@ def
          then ok (byte <= 57#u8)
          else ok false
 
-/-- [fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_exception::is_inner_name_byte]:
-    Source: 'crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs', lines 33:0-35:1 -/
+/-- [fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_error::is_inner_name_byte]:
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_error.rs', lines 33:0-35:1 -/
 def
-  kernel.actor.actor_system.invalid_actor_system_name_exception.is_inner_name_byte
+  kernel.actor.actor_system.invalid_actor_system_name_error.is_inner_name_byte
   (byte : Std.U8) : Result Bool := do
   let b ←
-    kernel.actor.actor_system.invalid_actor_system_name_exception.is_ascii_alnum_byte
+    kernel.actor.actor_system.invalid_actor_system_name_error.is_ascii_alnum_byte
       byte
   if b
   then ok true
@@ -71,11 +71,11 @@ def
        then ok true
        else ok (byte = 95#u8)
 
-/-- [fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_exception::is_valid_name_bytes]: loop body 0:
-    Source: 'crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs', lines 45:2-52:1 -/
+/-- [fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_error::is_valid_name_bytes]: loop body 0:
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_error.rs', lines 45:2-52:1 -/
 @[rust_loop_body]
 def
-  kernel.actor.actor_system.invalid_actor_system_name_exception.is_valid_name_bytes_loop.body
+  kernel.actor.actor_system.invalid_actor_system_name_error.is_valid_name_bytes_loop.body
   (bytes : Slice Std.U8) (index : Std.Usize) :
   Result (ControlFlow Std.Usize Bool)
   := do
@@ -84,7 +84,7 @@ def
   then
     let i1 ← Slice.index_usize bytes index
     let b ←
-      kernel.actor.actor_system.invalid_actor_system_name_exception.is_inner_name_byte
+      kernel.actor.actor_system.invalid_actor_system_name_error.is_inner_name_byte
         i1
     if b
     then let index1 ← index + 1#usize
@@ -92,22 +92,22 @@ def
     else ok (done false)
   else ok (done true)
 
-/-- [fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_exception::is_valid_name_bytes]: loop 0:
-    Source: 'crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs', lines 45:2-52:1 -/
+/-- [fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_error::is_valid_name_bytes]: loop 0:
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_error.rs', lines 45:2-52:1 -/
 @[rust_loop]
 def
-  kernel.actor.actor_system.invalid_actor_system_name_exception.is_valid_name_bytes_loop
+  kernel.actor.actor_system.invalid_actor_system_name_error.is_valid_name_bytes_loop
   (bytes : Slice Std.U8) (index : Std.Usize) : Result Bool := do
   loop
     (fun index1 =>
-      kernel.actor.actor_system.invalid_actor_system_name_exception.is_valid_name_bytes_loop.body
+      kernel.actor.actor_system.invalid_actor_system_name_error.is_valid_name_bytes_loop.body
       bytes index1)
     index
 
-/-- [fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_exception::is_valid_name_bytes]:
-    Source: 'crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs', lines 37:0-52:1 -/
+/-- [fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_error::is_valid_name_bytes]:
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_error.rs', lines 37:0-52:1 -/
 def
-  kernel.actor.actor_system.invalid_actor_system_name_exception.is_valid_name_bytes
+  kernel.actor.actor_system.invalid_actor_system_name_error.is_valid_name_bytes
   (bytes : Slice Std.U8) : Result Bool := do
   let b ← core.slice.Slice.is_empty bytes
   if b
@@ -115,25 +115,25 @@ def
   else
     let i ← Slice.index_usize bytes 0#usize
     let b1 ←
-      kernel.actor.actor_system.invalid_actor_system_name_exception.is_ascii_alnum_byte
+      kernel.actor.actor_system.invalid_actor_system_name_error.is_ascii_alnum_byte
         i
     if b1
     then
-      kernel.actor.actor_system.invalid_actor_system_name_exception.is_valid_name_bytes_loop
+      kernel.actor.actor_system.invalid_actor_system_name_error.is_valid_name_bytes_loop
         bytes 1#usize
     else ok false
 
-/-- [fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_exception::{fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_exception::InvalidActorSystemNameException}::check]:
-    Source: 'crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs', lines 71:2-77:3 -/
+/-- [fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_error::{fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_error::InvalidActorSystemNameError}::check]:
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_error.rs', lines 71:2-77:3 -/
 def
-  kernel.actor.actor_system.invalid_actor_system_name_exception.InvalidActorSystemNameException.check
+  kernel.actor.actor_system.invalid_actor_system_name_error.InvalidActorSystemNameError.check
   («name» : Str) :
   Result (core.result.Result Unit
-    kernel.actor.actor_system.invalid_actor_system_name_exception.InvalidActorSystemNameException)
+    kernel.actor.actor_system.invalid_actor_system_name_error.InvalidActorSystemNameError)
   := do
   let s ← core.str.Str.as_bytes «name»
   let b ←
-    kernel.actor.actor_system.invalid_actor_system_name_exception.is_valid_name_bytes
+    kernel.actor.actor_system.invalid_actor_system_name_error.is_valid_name_bytes
       s
   if b
   then ok (core.result.Result.Ok ())

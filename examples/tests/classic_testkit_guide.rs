@@ -30,7 +30,7 @@
 use std::{any::Any, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::error::ActorKilledException;
+use fraktor_actor_kernel::kernel::actor::error::ActorKilledError;
 use fraktor_actor_kernel::kernel::actor::fsm::Fsm;
 use fraktor_actor_kernel::kernel::actor::fsm::FsmState;
 use fraktor_actor_kernel::kernel::actor::fsm::FsmView;
@@ -401,10 +401,10 @@ fn timer_seam_and_event_filter_intercept() {
   let scheduled: ScheduledMessage = probe.expect_msg_type();
   assert_eq!(scheduled, ScheduledMessage(String::from("abc")));
 
-  // EventFilter intercepting ActorKilledException on Kill.
+  // EventFilter intercepting ActorKilledError on Kill.
   let victim = spec.system_mut().actor_of(Props::new(|| IdleActor));
   let dead_letters = spec.system().dead_letters();
-  let filter = EventFilter::of::<ActorKilledException>().with_occurrences(1);
+  let filter = EventFilter::of::<ActorKilledError>().with_occurrences(1);
   spec.intercept(&filter, |_spec| {
     victim.tell(Kill, dead_letters);
   });

@@ -52,7 +52,7 @@ use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_id, ActorRef, SystemRoute};
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::blocking::{SignalWaker, WaitDeadline, WaitDrivers};
-use crate::kernel::actor::error::{ActorKilledException, IllegalStateException};
+use crate::kernel::actor::error::{ActorKilledError, IllegalStateException};
 use crate::kernel::actor::scheduler::{
   FnSchedulerTask, InlineTaskExecutor, ScheduleError, SchedulerTask, TaskExecutor,
 };
@@ -440,7 +440,7 @@ impl ReplySink for AskSink {
             return Err(ReplyOutcome::Stopped);
           }
           state
-            .complete(Message::new(Status::failure(ActorKilledException::new("Stopped"))))
+            .complete(Message::new(Status::failure(ActorKilledError::new("Stopped"))))
             .expect("pending ask accepts stop")
         },
         | ReplyOutcome::TimedOut(cause) => {

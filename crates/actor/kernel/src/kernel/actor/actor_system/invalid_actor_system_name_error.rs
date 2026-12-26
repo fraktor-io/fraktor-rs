@@ -61,11 +61,11 @@ fn is_valid_name_bytes(bytes: &[u8]) -> bool {
 /// `ActorSystem::try_new` returns it; the other constructors panic with its
 /// message, as the original throws.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct InvalidActorSystemNameException {
+pub struct InvalidActorSystemNameError {
   name: String,
 }
 
-impl InvalidActorSystemNameException {
+impl InvalidActorSystemNameError {
   /// Accepts `name` when it matches the original's rule for system names,
   /// and returns the error that names it otherwise.
   pub(crate) fn check(name: &str) -> Result<(), Self> {
@@ -82,7 +82,7 @@ impl InvalidActorSystemNameException {
   }
 }
 
-impl fmt::Display for InvalidActorSystemNameException {
+impl fmt::Display for InvalidActorSystemNameError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     write!(
       formatter,
@@ -92,4 +92,4 @@ impl fmt::Display for InvalidActorSystemNameException {
   }
 }
 
-impl error::Error for InvalidActorSystemNameException {}
+impl error::Error for InvalidActorSystemNameError {}

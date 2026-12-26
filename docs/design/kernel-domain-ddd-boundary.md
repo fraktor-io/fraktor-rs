@@ -280,7 +280,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/actor_context.rs:73` | `ActorContext`, `RunningRestore` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects, holds closures |
 | `crates/actor/kernel/src/kernel/actor/error/actor_creation_error.rs:39` | `ActorCreationError` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `configuration_error` |
 | `crates/actor/kernel/src/kernel/actor/actor_identity.rs:28` | `ActorIdentity` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value` |
-| `crates/actor/kernel/src/kernel/actor/error/actor_killed_exception.rs:27` | `ActorKilledException` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
+| `crates/actor/kernel/src/kernel/actor/error/actor_killed_error.rs:27` | `ActorKilledError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/actor/kernel/src/kernel/actor/actor_selection/actor_not_found.rs:33` | `ActorNotFound` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/actor/kernel/src/kernel/actor/actor_path.rs:33` | `ActorPath` | VO candidate (alloc) | Needs owner decision B | — | — | — | The child module implements the path structure and validation. |
 | `crates/actor/kernel/src/kernel/actor/actor_ref.rs:57` | `ActorRef` | Runtime mechanism | Keep in kernel | — | — | — | Atomics, shared ownership (Arc/Weak), trait objects |
@@ -329,7 +329,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/identify.rs:27` | `Identify` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `message_value` |
 | `crates/actor/kernel/src/kernel/actor/error/illegal_state_exception.rs:34` | `IllegalStateException` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/actor/kernel/src/kernel/actor/timer/influence_receive_timeout_timer_msg.rs:26` | `InfluenceReceiveTimeoutTimerMsg` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `timer_msg_header` |
-| `crates/actor/kernel/src/kernel/actor/error/invalid_actor_name_exception.rs:32` | `InvalidActorNameException` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
+| `crates/actor/kernel/src/kernel/actor/error/invalid_actor_name_error.rs:32` | `InvalidActorNameError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/actor/kernel/src/kernel/actor/error/invalid_message_error.rs:31` | `InvalidMessageError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/actor/kernel/src/kernel/actor/kill.rs:26` | `Kill` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
 | `crates/actor/kernel/src/kernel/actor/logging.rs:24` | `Mdc` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |
@@ -371,7 +371,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/fsm/transition.rs:25` | `Transition` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref` |
 | `crates/actor/kernel/src/kernel/actor/unhandled_message.rs:29` | `UnhandledMessage` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value` |
 | `crates/actor/kernel/src/kernel/actor/fsm/unsubscribe_transition_call_back.rs:25` | `UnsubscribeTransitionCallBack` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref` |
-| `crates/actor/kernel/src/kernel/actor/error/unsupported_operation_exception.rs:33` | `UnsupportedOperationException` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
+| `crates/actor/kernel/src/kernel/actor/error/unsupported_operation_error.rs:33` | `UnsupportedOperationError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/actor/kernel/src/kernel/actor/watch_notice.rs:34` | `WatchNotice` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref`, `message_value` |
 
 ### 8.3 `kernel/actor/actor_path` (2 files)
@@ -429,7 +429,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/actor_system/coordinated_shutdown/task/termination_watcher.rs:39` | `Waiting`, `Waiter`, `Watched`, `TerminationWatcher` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), Future/Waker, trait objects |
 | `crates/actor/kernel/src/kernel/actor/actor_system/coordinated_shutdown/unknown_reason.rs:26` | `UnknownReason` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `reason` |
 | `crates/actor/kernel/src/kernel/actor/actor_system/configuration/fatal_error_settings.rs:32` | `FatalErrorSettings` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `setup_trait` |
-| `crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs:32` | `InvalidActorSystemNameException` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
+| `crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_error.rs:32` | `InvalidActorSystemNameError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/actor/kernel/src/kernel/actor/actor_system/logger_start_tests.rs:43` | `StartingLogger` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/actor/kernel/src/kernel/actor/actor_system/platform.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/actor/actor_system/pre_restart_exception_tests.rs:56` | `RecordedError`, `RecordedErrors`, `RecordingSink`, `Guardian`, `Escalating`, `Failing`, `AllForOneGuardian`, `Leaf`, `RefusingHookParent`, `FailingPreRestartSibling` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects |

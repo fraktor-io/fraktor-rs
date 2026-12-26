@@ -32,11 +32,11 @@ use core::fmt;
 /// top-level actors are the children its guardian creates, so creating one
 /// from outside is refused.
 #[derive(Clone, PartialEq, Eq)]
-pub struct UnsupportedOperationException {
+pub struct UnsupportedOperationError {
   cause: String,
 }
 
-impl UnsupportedOperationException {
+impl UnsupportedOperationError {
   /// Creates the error with `message`.
   pub fn new(message: String) -> Self {
     Self { cause: message }
@@ -65,16 +65,16 @@ impl UnsupportedOperationException {
   }
 }
 
-impl fmt::Display for UnsupportedOperationException {
+impl fmt::Display for UnsupportedOperationError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(&self.cause)
   }
 }
 
-impl fmt::Debug for UnsupportedOperationException {
+impl fmt::Debug for UnsupportedOperationError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    formatter.debug_tuple("UnsupportedOperationException").field(&self.cause).finish()
+    formatter.debug_tuple("UnsupportedOperationError").field(&self.cause).finish()
   }
 }
 
-impl error::Error for UnsupportedOperationException {}
+impl error::Error for UnsupportedOperationError {}

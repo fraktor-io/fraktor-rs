@@ -60,7 +60,7 @@ use std::thread::ThreadId;
 
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::error::ActorKilledException;
+use fraktor_actor_kernel::kernel::actor::error::ActorKilledError;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeout;
 use fraktor_actor_kernel::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
 use fraktor_actor_kernel::kernel::actor::supervision::{
@@ -276,9 +276,7 @@ impl Actor for Boss {
   /// `ActorKilledException` and escalates every other failure.
   fn supervisor_strategy(&self) -> SupervisorStrategy {
     SupervisorStrategy::one_for_one_with_window(RestartLimit::new(5), RestartWindow::Within(Duration::from_secs(1)))
-      .with_decider(
-        |_, cause| if cause.is::<ActorKilledException>() { Directive::Restart } else { Directive::Escalate },
-      )
+      .with_decider(|_, cause| if cause.is::<ActorKilledError>() { Directive::Restart } else { Directive::Escalate })
   }
 }
 

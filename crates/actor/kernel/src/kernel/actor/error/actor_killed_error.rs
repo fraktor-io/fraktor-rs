@@ -25,11 +25,11 @@ use core::fmt;
 /// Mirrors `org.apache.pekko.actor.ActorKilledException`, the exception
 /// `ActorCell` throws for a `Kill` message, carrying the message `Kill`.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct ActorKilledException {
+pub struct ActorKilledError {
   message: String,
 }
 
-impl ActorKilledException {
+impl ActorKilledError {
   /// Creates the exception with `message`.
   ///
   /// Pekko keeps this constructor `private[pekko]` (`Actor.scala:177`), so the
@@ -46,10 +46,10 @@ impl ActorKilledException {
   }
 }
 
-impl fmt::Display for ActorKilledException {
+impl fmt::Display for ActorKilledError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(&self.message)
   }
 }
 
-impl error::Error for ActorKilledException {}
+impl error::Error for ActorKilledError {}

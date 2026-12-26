@@ -19,7 +19,7 @@
 /// The message that ends the actor that receives it with a failure.
 ///
 /// Mirrors `org.apache.pekko.actor.Kill`, a case object: an actor that
-/// receives it throws [`ActorKilledException`](super::error::ActorKilledException)
+/// receives it fails with [`ActorKilledError`](super::error::ActorKilledError)
 /// with the message `Kill`, and its parent decides over that failure. A
 /// plain string `"Kill"` is an ordinary message and does not do this.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

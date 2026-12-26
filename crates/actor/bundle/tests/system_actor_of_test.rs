@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
 use fraktor_actor_kernel::kernel::actor::error::IllegalStateException;
-use fraktor_actor_kernel::kernel::actor::error::InvalidActorNameException;
+use fraktor_actor_kernel::kernel::actor::error::InvalidActorNameError;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
@@ -120,7 +120,7 @@ fn system_actor_of_refuses_a_name_taken_below_system_only() {
 
   let taken = system.system_actor_of(Recorder::props("second", &log), "service");
   assert!(matches!(&taken, Err(ActorCreationError::InvalidName(_))), "{taken:?}");
-  assert!(taken.expect_err("refused").is::<InvalidActorNameException>());
+  assert!(taken.expect_err("refused").is::<InvalidActorNameError>());
 
   let user = system.actor_of_named(Recorder::props("user", &log), "service");
   assert!(user.is_ok(), "/user and /system keep separate names: {user:?}");

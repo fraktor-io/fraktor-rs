@@ -44,7 +44,7 @@ use crate::kernel::{
     actor_path::ActorPath,
     actor_ref::{next_actor_id, ActorRef, ActorRefKind},
     actor_system::RejectedExecutionError,
-    error::{ActorCreationError, IllegalStateException, InvalidActorNameException, UnsupportedOperationException},
+    error::{ActorCreationError, IllegalStateException, InvalidActorNameError, UnsupportedOperationError},
     supervision::SupervisorStrategy,
     Props,
   },
@@ -171,11 +171,11 @@ impl SpawnOrigin {
 /// only the empty name (Pekko also refuses null, which a Rust `&str`
 /// cannot hold), and every other refusal is the one message of
 /// `validate_path_element`.
-pub(crate) fn validate_actor_name(name: &str) -> Result<(), InvalidActorNameException> {
+pub(crate) fn validate_actor_name(name: &str) -> Result<(), InvalidActorNameError> {
   if name.is_empty() {
-    return Err(InvalidActorNameException::empty_name());
+    return Err(InvalidActorNameError::empty_name());
   }
-  ActorPath::validate_path_element(name).map_err(InvalidActorNameException::invalid_name)
+  ActorPath::validate_path_element(name).map_err(InvalidActorNameError::invalid_name)
 }
 
 impl SharedTables {
@@ -184,7 +184,7 @@ impl SharedTables {
   /// (`ActorSystem.scala:944-967`), before the name is checked.
   pub(crate) fn refuse_outside_top_level(&self, name: Option<&str>) -> Result<(), ActorCreationError> {
     if self.has_provided_user_guardian() {
-      return Err(UnsupportedOperationException::outside_top_level(name).into());
+      return Err(UnsupportedOperationError::outside_top_level(name).into());
     }
     Ok(())
   }
@@ -272,7 +272,7 @@ impl SharedTables {
       return Err(IllegalStateException::terminating().into());
     };
     hub.reserve_child(path).map_err(|error| match error {
-      | ReserveError::NameTaken(path) => InvalidActorNameException::name_taken(path.name()).into(),
+      | ReserveError::NameTaken(path) => InvalidActorNameError::name_taken(path.name()).into(),
       | ReserveError::Terminating => {
         hub.note_hook_child_creation_refused();
         IllegalStateException::terminating().into()
@@ -890,7 +890,7 @@ impl SharedTables {
       return Err(IllegalStateException::terminating().into());
     }
     if name_taken_in_parent {
-      return Err(InvalidActorNameException::name_taken(name).into());
+      return Err(InvalidActorNameError::name_taken(name).into());
     }
     Ok(())
   }

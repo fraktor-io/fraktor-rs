@@ -25,7 +25,7 @@ use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::thread::{NewThread, NoThread, ThreadFactory, ThreadSpawner};
 use portable_atomic::{AtomicU8, AtomicUsize, Ordering};
 
-use crate::kernel::actor::error::UnsupportedOperationException;
+use crate::kernel::actor::error::UnsupportedOperationError;
 use crate::kernel::actor::logging::LogPublisher;
 use crate::kernel::event::EventStreamBus;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
@@ -196,7 +196,7 @@ impl ThreadFactory for MonitorableThreadFactory {
         threads.spawn(name, task)
       },
       | None => {
-        let cause = UnsupportedOperationException::new(String::from("the platform has no threads"));
+        let cause = UnsupportedOperationError::new(String::from("the platform has no threads"));
         Err(NoThread::new(Box::new(cause)))
       },
     })

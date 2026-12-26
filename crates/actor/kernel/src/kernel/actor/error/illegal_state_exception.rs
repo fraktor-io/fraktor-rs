@@ -29,7 +29,7 @@ use core::fmt;
 /// terminated is asked for a child; the port returns it from
 /// `ActorContext::actor_of` so a caller can react to it without unwinding.
 /// The state refusal is kept apart from the name checks
-/// ([`InvalidActorNameException`](super::InvalidActorNameException)) and the
+/// ([`InvalidActorNameError`](super::InvalidActorNameError)) and the
 /// configuration checks
 /// ([`ConfigurationError`](super::ConfigurationError)), as in Pekko.
 #[derive(Clone, PartialEq, Eq)]

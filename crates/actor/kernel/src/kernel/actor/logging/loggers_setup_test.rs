@@ -31,7 +31,7 @@ use crate::kernel::actor::actor_system::configuration::LoggingSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::dispatch_settings::DispatchSettings;
 use crate::kernel::actor::dispatch_settings::MailboxDefinition;
-use crate::kernel::actor::error::InvalidActorNameException;
+use crate::kernel::actor::error::InvalidActorNameError;
 use crate::kernel::actor::logging::std_out::StandardOutLogger;
 use crate::kernel::actor::logging::Info;
 use crate::kernel::actor::logging::InitializeLogger;
@@ -243,10 +243,10 @@ fn try_with_setup_preserves_invalid_name_cause_when_logger_name_is_invalid() {
   let failure = ActorSystem::try_with_setup("InvalidLoggerNameBoot", Arc::new(ChannelBoundary::new()), setup)
     .expect_err("system startup must fail when a configured logger name is invalid");
 
-  let invalid_name = failure.with_cause_ref::<InvalidActorNameException, _>(|cause| cause.to_string());
+  let invalid_name = failure.with_cause_ref::<InvalidActorNameError, _>(|cause| cause.to_string());
   assert!(
     matches!(invalid_name, Ok(Some(ref text)) if text.contains("bad/name")),
-    "expected InvalidActorNameException cause, got {invalid_name:?}",
+    "expected InvalidActorNameError cause, got {invalid_name:?}",
   );
 }
 

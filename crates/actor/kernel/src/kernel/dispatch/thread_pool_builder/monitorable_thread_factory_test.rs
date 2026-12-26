@@ -31,7 +31,7 @@ use portable_atomic::{AtomicBool, Ordering};
 
 use super::MonitorableThreadFactory;
 use crate::kernel::actor::actor_system::ActorSystem;
-use crate::kernel::actor::error::{IllegalStateException, UnsupportedOperationException};
+use crate::kernel::actor::error::{IllegalStateException, UnsupportedOperationError};
 use crate::kernel::actor::logging::{
   filter::{LoggingFilter, LoggingFilterSetup},
   ActorLogClass, Error as LogError, LogClass, LogEvent, LogLevel, LogPublisher,
@@ -121,7 +121,7 @@ fn without_threads_every_start_is_refused() {
 
   let refused = factory.new_thread(nothing()).start().unwrap_err();
 
-  assert!(refused.source().is_some_and(|cause| cause.is::<UnsupportedOperationException>()), "{refused:?}");
+  assert!(refused.source().is_some_and(|cause| cause.is::<UnsupportedOperationError>()), "{refused:?}");
 }
 
 /// `AbstractDispatcher.scala:517-520`: a receiver that knows the type gives its

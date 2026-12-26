@@ -29,7 +29,7 @@ use super::{
   resizer_section::ResizerSection, router_selection::RouterSelection,
 };
 use crate::kernel::actor::actor_path::ActorPath;
-use crate::kernel::actor::error::InvalidActorNameException;
+use crate::kernel::actor::error::InvalidActorNameError;
 use crate::kernel::actor::setup::Setup;
 use crate::kernel::collections::wildcard_index::WildcardIndex;
 use crate::kernel::routing::router_config::PoolKind;
@@ -150,13 +150,13 @@ impl Deployer {
     let elements = split_deployment_path(&deploy.path);
     for element in &elements {
       if element.is_empty() {
-        return Err(DeployError::InvalidName(InvalidActorNameException::invalid_name(format!(
+        return Err(DeployError::InvalidName(InvalidActorNameError::invalid_name(format!(
           "Actor name in deployment [{}] must not be empty",
           deploy.path
         ))));
       }
       ActorPath::validate_path_element_in_path(element, &deploy.path)
-        .map_err(|message| DeployError::InvalidName(InvalidActorNameException::invalid_name(message)))?;
+        .map_err(|message| DeployError::InvalidName(InvalidActorNameError::invalid_name(message)))?;
     }
     let refs: Vec<&str> = elements.iter().map(String::as_str).collect();
     self.index = self.index.insert(&refs, deploy).map_err(DeployError::Index)?;

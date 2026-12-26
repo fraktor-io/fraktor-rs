@@ -30,7 +30,7 @@ use fraktor_actor_kernel::kernel::actor::deploy::Deployer;
 use fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection;
 use fraktor_actor_kernel::kernel::actor::deploy::NumberOfInstances;
 use fraktor_actor_kernel::kernel::actor::deploy::RouterSelection;
-use fraktor_actor_kernel::kernel::actor::error::ActorKilledException;
+use fraktor_actor_kernel::kernel::actor::error::ActorKilledError;
 use fraktor_actor_kernel::kernel::actor::logging::EventSink;
 use fraktor_actor_kernel::kernel::actor::logging::LogEvent;
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
@@ -428,7 +428,7 @@ fn replay_supplied(steps: &[SuppliedStep], directive: Option<Directive>) -> Resu
     let reports = probe.receive_while(ReceiveWhile::new().max(Duration::ZERO), |message| {
       let (child, cause) = message.downcast_ref::<(ActorRef, FailureCause)>().expect("the decider reports the cause");
       assert_eq!(child, first, "the strategy must receive the failure of the routee sent Kill");
-      assert!(cause.is::<ActorKilledException>(), "{cause:?}");
+      assert!(cause.is::<ActorKilledError>(), "{cause:?}");
       assert_eq!(cause.message(), Some("Kill"));
       Some(())
     });

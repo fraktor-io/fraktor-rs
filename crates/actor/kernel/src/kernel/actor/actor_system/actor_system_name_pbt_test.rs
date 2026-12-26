@@ -32,7 +32,7 @@ use fraktor_testkit_pbt::{
   runner::{PropertyConfig, ReplayError, SequenceRunner},
 };
 
-use super::{ActorSystem, InvalidActorSystemNameException};
+use super::{ActorSystem, InvalidActorSystemNameError};
 use crate::kernel::{sync::Arc, tests::ChannelBoundary};
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -79,10 +79,10 @@ where
 }
 
 fn real_system_name_check(name: &str) -> Result<(), String> {
-  InvalidActorSystemNameException::check(name).map_err(|err| err.name().to_owned())
+  InvalidActorSystemNameError::check(name).map_err(|err| err.name().to_owned())
 }
 
-/// Test-only copy of `InvalidActorSystemNameException::check` with an off-by-one upper
+/// Test-only copy of `InvalidActorSystemNameError::check` with an off-by-one upper
 /// bound on lowercase ASCII letters (`b'a'..=b'y'` instead of `b'a'..=b'z'`).
 fn test_copy_check_excluding_z(name: &str) -> Result<(), String> {
   let is_alnum_buggy = |byte: u8| (b'a'..=b'y').contains(&byte) || byte.is_ascii_uppercase() || byte.is_ascii_digit();
@@ -180,7 +180,7 @@ fn actor_system_name_off_by_one_alnum_bound_negative_control() {
   let replay_green = SequenceRunner::replay_file::<ActorSystemNameInput, _>(&path, |inputs| {
     check_system_name_batch(inputs, real_system_name_check)
   })
-  .expect("real InvalidActorSystemNameException::check must pass replayed minimal counterexample");
+  .expect("real InvalidActorSystemNameError::check must pass replayed minimal counterexample");
   drop(fs::remove_file(&path));
   assert_eq!(replay_green.sequence(), &[expected_counterexample]);
 }

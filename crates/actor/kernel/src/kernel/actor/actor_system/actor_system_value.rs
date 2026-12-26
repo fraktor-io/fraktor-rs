@@ -50,7 +50,7 @@ use crate::kernel::actor::dead_letter::DeadLetterLogLimit;
 use crate::kernel::actor::dead_letter::DeadLetterSettings;
 use crate::kernel::actor::dead_letter::DeadLetterSuppression;
 use crate::kernel::actor::error::ActorCreationError;
-use crate::kernel::actor::error::InvalidActorNameException;
+use crate::kernel::actor::error::InvalidActorNameError;
 use crate::kernel::actor::logging::EventSink;
 use crate::kernel::actor::logging::Warning;
 use crate::kernel::actor::receive_timeout::NotInfluenceReceiveTimeout;
@@ -225,7 +225,7 @@ impl ActorSystem {
       | Some(name) => self.try_actor_of(props, Some(name)),
       | None => {
         Executor::lend(&self.executor, |executor| executor.refuse_outside_top_level(Some("null")))?;
-        Err(InvalidActorNameException::null_name().into())
+        Err(InvalidActorNameError::null_name().into())
       },
     }
   }

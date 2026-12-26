@@ -31,11 +31,11 @@ use core::fmt;
 /// `ActorContext::actor_of` so a caller can react to it without unwinding. The
 /// name may be reused once the child that held it has stopped.
 #[derive(Clone, PartialEq, Eq)]
-pub struct InvalidActorNameException {
+pub struct InvalidActorNameError {
   cause: String,
 }
 
-impl InvalidActorNameException {
+impl InvalidActorNameError {
   /// Creates the error for `name` being taken by a live child of the parent.
   pub fn name_taken(name: &str) -> Self {
     Self { cause: format!("actor name [{}] is not unique!", name) }
@@ -83,16 +83,16 @@ impl InvalidActorNameException {
   }
 }
 
-impl fmt::Display for InvalidActorNameException {
+impl fmt::Display for InvalidActorNameError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(&self.cause)
   }
 }
 
-impl fmt::Debug for InvalidActorNameException {
+impl fmt::Debug for InvalidActorNameError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    formatter.debug_tuple("InvalidActorNameException").field(&self.cause).finish()
+    formatter.debug_tuple("InvalidActorNameError").field(&self.cause).finish()
   }
 }
 
-impl error::Error for InvalidActorNameException {}
+impl error::Error for InvalidActorNameError {}

@@ -91,7 +91,7 @@ use crate::kernel::actor::deploy::Deployer;
 use crate::kernel::actor::dispatch_settings::CapacityLimit;
 use crate::kernel::actor::dispatch_settings::DispatchSettings;
 use crate::kernel::actor::error::ActorInitializationError;
-use crate::kernel::actor::error::ActorKilledException;
+use crate::kernel::actor::error::ActorKilledError;
 use crate::kernel::actor::error::IllegalStateException;
 use crate::kernel::actor::logging::Error;
 use crate::kernel::actor::logging::EventSink;
@@ -4713,8 +4713,8 @@ impl SharedTables {
       kind: FailureKind::Killed,
       cause_name: ACTOR_KILLED_CAUSE,
       message: Some(ACTOR_KILLED_MESSAGE.to_string()),
-      cause_type: any::type_name::<ActorKilledException>(),
-      cause_payload: Some(ErrorCause::from_payload(Box::new(ActorKilledException::new(ACTOR_KILLED_MESSAGE)))),
+      cause_type: any::type_name::<ActorKilledError>(),
+      cause_payload: Some(ErrorCause::from_payload(Box::new(ActorKilledError::new(ACTOR_KILLED_MESSAGE)))),
       original_actor: None,
       initialization_path: None,
       restart_cause: None,
@@ -6174,7 +6174,7 @@ impl SharedTables {
   /// the parent publishes. An initialization failure and a failed restart are
   /// the wrappers Pekko raises (`ActorInitializationException`,
   /// `PostRestartException`) around the actor's own cause; a `Kill` is an
-  /// [`ActorKilledException`].
+  /// [`ActorKilledError`].
   fn failure_cause(failure: &Failure) -> FailureCause {
     let thrown = |kind| FailureCause::thrown(kind, failure.message.clone(), failure.cause_payload.clone());
     match failure.kind {
@@ -6308,14 +6308,14 @@ impl SharedTables {
   }
 
   /// Returns the cause of a `Kill`, whose value is the
-  /// [`ActorKilledException`] Pekko throws for it.
+  /// [`ActorKilledError`] that mirrors the exception Pekko throws for it.
   fn killed_cause(message: Option<&str>, value: Option<ErrorCause>) -> FailureCause {
     FailureCause::thrown(FailureKind::Killed, message.map(String::from), Some(Self::killed_value(message, value)))
   }
 
   fn killed_value(message: Option<&str>, value: Option<ErrorCause>) -> ErrorCause {
     value.unwrap_or_else(|| {
-      ErrorCause::from_payload(Box::new(ActorKilledException::new(message.unwrap_or(ACTOR_KILLED_MESSAGE))))
+      ErrorCause::from_payload(Box::new(ActorKilledError::new(message.unwrap_or(ACTOR_KILLED_MESSAGE))))
     })
   }
 

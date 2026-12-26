@@ -20,10 +20,10 @@ set_option maxRecDepth 2048
 
 namespace fraktor_actor_kernel
 
-/-- [fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_exception::InvalidActorSystemNameException]
-    Source: 'crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs', lines 64:0-66:1
+/-- [fraktor_actor_kernel::kernel::actor::actor_system::invalid_actor_system_name_error::InvalidActorSystemNameError]
+    Source: 'crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_error.rs', lines 64:0-66:1
     Visibility: public -/
-structure kernel.actor.actor_system.invalid_actor_system_name_exception.InvalidActorSystemNameException
+structure kernel.actor.actor_system.invalid_actor_system_name_error.InvalidActorSystemNameError
   where
   «name» : String
 

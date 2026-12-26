@@ -22,7 +22,7 @@
 // `PreRestartException` names both classes
 // (`exception in preRestart(class ...ActorKilledException, class ...Kill$)`,
 // `Actor.scala:225-236`). The port writes the Rust type names of the public
-// `Kill` and `ActorKilledException` there, so the expected sentence is built
+// `Kill` and `ActorKilledError` there, so the expected sentence is built
 // from `core::any::type_name::<T>()`.
 //
 // Until those two public types exist, this file does not compile. That compile
@@ -39,7 +39,7 @@ use std::sync::{Arc, Mutex};
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::error::ActorKilledException;
+use fraktor_actor_kernel::kernel::actor::error::ActorKilledError;
 use fraktor_actor_kernel::kernel::actor::logging::{Error, LogEvent};
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::Actor;
@@ -184,7 +184,7 @@ fn kill_under(strategy: SupervisorStrategy) -> (FraktorSpec, SeenErrors, ActorRe
 }
 
 #[test]
-fn a_pre_restart_exception_after_kill_names_actor_killed_exception_and_kill() {
+fn a_pre_restart_exception_after_kill_names_actor_killed_error_and_kill() {
   // T6. Original strategy: `ActorLifeCycleSpec.scala:53`,
   // `OneForOneStrategy(maxNrOfRetries = 3)(List(classOf[Exception]))`, under
   // which `restarter ! Kill` restarts the child (`:62-77`). The child's
@@ -197,7 +197,7 @@ fn a_pre_restart_exception_after_kill_names_actor_killed_exception_and_kill() {
   let expected = format!(
     "{}: exception in preRestart(class {}, class {})",
     killed.path(),
-    type_name::<ActorKilledException>(),
+    type_name::<ActorKilledError>(),
     type_name::<Kill>()
   );
   assert_eq!(pre_restart[0].cause_message.as_deref(), Some(expected.as_str()));

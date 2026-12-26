@@ -3,7 +3,7 @@ import ActorSystemName.Spec
 /-
 Proofs that the ActorSystem name validation rule satisfies the invariants of
 `crates/actor/kernel/specs/interface/actor_system_name_contract.qnt` (GAP-LC-003, #132) and
-that the Aeneas-extracted `InvalidActorSystemNameException::check` refines
+that the Aeneas-extracted `InvalidActorSystemNameError::check` refines
 `isValidSystemName` for all byte slices of arbitrary length.
 
 | `actor_system_name.qnt`         | theorem                                  |
@@ -97,9 +97,9 @@ theorem rust_check_matches_spec (chars : List Char) :
       simp only [rustCheckChars, List.map_cons, isValidSystemName, classify_leading, all_inner_map]
 
 private theorem is_ascii_alnum_byte_refines (byte : U8) :
-    kernel.actor.actor_system.invalid_actor_system_name_exception.is_ascii_alnum_byte byte =
+    kernel.actor.actor_system.invalid_actor_system_name_error.is_ascii_alnum_byte byte =
       ok (isAsciiAlnumByte byte) := by
-  unfold kernel.actor.actor_system.invalid_actor_system_name_exception.is_ascii_alnum_byte
+  unfold kernel.actor.actor_system.invalid_actor_system_name_error.is_ascii_alnum_byte
     isAsciiAlnumByte
   repeat' split
   all_goals
@@ -118,9 +118,9 @@ private theorem is_ascii_alnum_byte_refines (byte : U8) :
          rcases h with ⟨_, _⟩ | ⟨_, _⟩ | ⟨_, _⟩ <;> scalar_tac)
 
 private theorem is_inner_name_byte_refines (byte : U8) :
-    kernel.actor.actor_system.invalid_actor_system_name_exception.is_inner_name_byte byte =
+    kernel.actor.actor_system.invalid_actor_system_name_error.is_inner_name_byte byte =
       ok (isInnerAllowed (classifyByte byte)) := by
-  unfold kernel.actor.actor_system.invalid_actor_system_name_exception.is_inner_name_byte
+  unfold kernel.actor.actor_system.invalid_actor_system_name_error.is_inner_name_byte
   rw [is_ascii_alnum_byte_refines, bind_ok]
   unfold classifyByte
   cases hAlnum : isAsciiAlnumByte byte
@@ -150,9 +150,9 @@ private theorem classify_byte_leading (b : U8) :
 
 private theorem is_valid_name_bytes_loop_refines (bytes : Slice U8) (index : Usize)
     (hIdx : index.val ≤ bytes.length) :
-    kernel.actor.actor_system.invalid_actor_system_name_exception.is_valid_name_bytes_loop bytes index
+    kernel.actor.actor_system.invalid_actor_system_name_error.is_valid_name_bytes_loop bytes index
       ⦃ ok_flag => ok_flag = ((bytes.val.drop index.val).map classifyByte).all isInnerAllowed ⦄ := by
-  unfold kernel.actor.actor_system.invalid_actor_system_name_exception.is_valid_name_bytes_loop
+  unfold kernel.actor.actor_system.invalid_actor_system_name_error.is_valid_name_bytes_loop
   refine loop.spec_decr_nat
     (fun idx : Usize => bytes.length - idx.val)
     (fun idx =>
@@ -161,7 +161,7 @@ private theorem is_valid_name_bytes_loop_refines (bytes : Slice U8) (index : Usi
         ((bytes.val.drop index.val).map classifyByte).all isInnerAllowed)
     _ _ _ ?_ ?_
   · rintro idx ⟨hIdx', hEq⟩
-    unfold kernel.actor.actor_system.invalid_actor_system_name_exception.is_valid_name_bytes_loop.body
+    unfold kernel.actor.actor_system.invalid_actor_system_name_error.is_valid_name_bytes_loop.body
     dsimp only
     split
     · rename_i hLt
@@ -190,9 +190,9 @@ private theorem is_valid_name_bytes_loop_refines (bytes : Slice U8) (index : Usi
 /-- The Aeneas-extracted byte validator agrees with `ActorSystemName.Spec.isValidSystemName`
 for every byte slice of arbitrary length. -/
 theorem is_valid_name_bytes_refines (bytes : Slice U8) :
-    kernel.actor.actor_system.invalid_actor_system_name_exception.is_valid_name_bytes bytes
+    kernel.actor.actor_system.invalid_actor_system_name_error.is_valid_name_bytes bytes
       ⦃ ok_flag => ok_flag = isValidSystemName (bytes.val.map classifyByte) ⦄ := by
-  unfold kernel.actor.actor_system.invalid_actor_system_name_exception.is_valid_name_bytes
+  unfold kernel.actor.actor_system.invalid_actor_system_name_error.is_valid_name_bytes
   step as ⟨empty, hEmpty⟩
   split
   · rename_i hIsEmpty
@@ -223,22 +223,22 @@ theorem is_valid_name_bytes_refines (bytes : Slice U8) :
         intro ok_flag hLoop
         simpa [hList, hDrop1, isValidSystemName, classify_byte_leading, hLead] using hLoop
 
-/-- The Aeneas-extracted `InvalidActorSystemNameException::check` accepts `text` (`Ok ()`)
+/-- The Aeneas-extracted `InvalidActorSystemNameError::check` accepts `text` (`Ok ()`)
 if and only if `ActorSystemName.Spec.isValidSystemName` holds on its classified bytes. -/
 theorem constructor_accepts_iff_predicate (text : Str)
     (hUtf8 : ∃ s, alloc.string.String.Insts.CoreConvertFromShared0Str.from text = ok s) :
-    kernel.actor.actor_system.invalid_actor_system_name_exception.InvalidActorSystemNameException.check text
+    kernel.actor.actor_system.invalid_actor_system_name_error.InvalidActorSystemNameError.check text
       ⦃ res => res = .Ok () ↔ isValidSystemName (text.val.map classifyByte) = true ⦄ := by
-  unfold kernel.actor.actor_system.invalid_actor_system_name_exception.InvalidActorSystemNameException.check
+  unfold kernel.actor.actor_system.invalid_actor_system_name_error.InvalidActorSystemNameError.check
   simp only [core.str.Str.as_bytes]
   have hBind := Aeneas.Std.bind_ok (α := Slice U8) text (fun s : Slice U8 => (do
-    let b ← kernel.actor.actor_system.invalid_actor_system_name_exception.is_valid_name_bytes s
+    let b ← kernel.actor.actor_system.invalid_actor_system_name_error.is_valid_name_bytes s
     if b then ok (core.result.Result.Ok ())
     else do
       let s1 ← alloc.string.String.Insts.CoreConvertFromShared0Str.from text
       ok (core.result.Result.Err { «name» := s1 })
     : Result (core.result.Result Unit
-        kernel.actor.actor_system.invalid_actor_system_name_exception.InvalidActorSystemNameException)))
+        kernel.actor.actor_system.invalid_actor_system_name_error.InvalidActorSystemNameError)))
   refine Eq.mpr (congrArg (fun m => WP.spec m _) hBind) ?_
   apply WP.spec_bind (is_valid_name_bytes_refines text)
   intro valid hValid
