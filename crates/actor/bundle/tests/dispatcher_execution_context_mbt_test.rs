@@ -31,7 +31,7 @@ use std::{
     atomic::{AtomicU64, AtomicUsize, Ordering},
     mpsc, Arc,
   },
-  thread,
+  thread::{self, ThreadId},
   time::Duration,
 };
 
@@ -202,9 +202,13 @@ impl ShardBoundary for InlineOnlyBoundary {
 
 /// Makes executors that refuse while armed, each with an id of its own, and
 /// keeps the id of the executor that took the last task.
+///
+/// The guardians start the actors of the system on threads of their own, also while a test arms the
+/// refusals. With `refused_thread`, the refusals are only for the tasks that this thread hands over.
 struct ArmableFactory {
   inner: ThreadPoolExecutorFactory,
   refusals: Arc<AtomicUsize>,
+  refused_thread: Option<ThreadId>,
   made: AtomicUsize,
   accepted: Arc<AtomicUsize>,
   shutdown_tx: Option<mpsc::Sender<usize>>,
@@ -213,6 +217,7 @@ struct ArmableFactory {
 struct ArmableExecutor {
   inner: Box<dyn DispatcherExecutor>,
   refusals: Arc<AtomicUsize>,
+  refused_thread: Option<ThreadId>,
   id: usize,
   accepted: Arc<AtomicUsize>,
   shutdown_tx: Option<mpsc::Sender<usize>>,
@@ -224,6 +229,7 @@ impl ArmableFactory {
     Box::new(ArmableExecutor {
       inner,
       refusals: Arc::clone(&self.refusals),
+      refused_thread: self.refused_thread,
       id,
       accepted: Arc::clone(&self.accepted),
       shutdown_tx: self.shutdown_tx.clone(),
@@ -241,11 +247,17 @@ impl DispatcherExecutorFactory for ArmableFactory {
   }
 }
 
+impl ArmableExecutor {
+  /// Takes one of the armed refusals, if the task comes from a thread that they are for.
+  fn refuses_next(&self) -> bool {
+    self.refused_thread.is_none_or(|refused| refused == thread::current().id())
+      && self.refusals.try_update(Ordering::AcqRel, Ordering::Acquire, |left| left.checked_sub(1)).is_ok()
+  }
+}
+
 impl DispatcherExecutor for ArmableExecutor {
   fn execute(&self, task: Runnable) -> result::Result<(), RejectedExecution> {
-    let remaining = self.refusals.load(Ordering::Acquire);
-    if remaining > 0 {
-      self.refusals.fetch_sub(1, Ordering::AcqRel);
+    if self.refuses_next() {
       return Err(RejectedExecution::new(task));
     }
     let taken = self.inner.execute(task);
@@ -333,6 +345,7 @@ impl Harness {
       let factory = Arc::new(ArmableFactory {
         inner: ThreadPoolExecutorFactory::new(NonZeroUsize::new(2).unwrap()),
         refusals: Arc::clone(&refusals),
+        refused_thread: Some(thread::current().id()),
         made: AtomicUsize::new(0),
         accepted: Arc::clone(&accepted),
         shutdown_tx: Some(shutdown_tx),
@@ -796,6 +809,30 @@ fn dispatcher_execution_context_rejects_each_mutant() {
   }
 }
 
+/// `/system` starts the dead letter listener on the default dispatcher from a thread of its own, also
+/// after a walk has armed its refusals. That start must not take them.
+#[test]
+fn a_task_from_another_thread_leaves_the_refusals_to_the_walk() {
+  let refusals = Arc::new(AtomicUsize::new(2));
+  let factory = ArmableFactory {
+    inner: ThreadPoolExecutorFactory::new(NonZeroUsize::new(1).unwrap()),
+    refusals: Arc::clone(&refusals),
+    refused_thread: Some(thread::current().id()),
+    made: AtomicUsize::new(0),
+    accepted: Arc::new(AtomicUsize::new(0)),
+    shutdown_tx: None,
+  };
+  let executor = factory.create("refusals-of-the-walk");
+  let hand_over = || executor.execute(Runnable::new(|| {})).is_ok();
+
+  let from_a_guardian = thread::scope(|scope| scope.spawn(hand_over).join().expect("the hand-over returns"));
+  let from_the_walk = [hand_over(), hand_over(), hand_over()];
+  executor.shutdown();
+
+  assert!(from_a_guardian, "the refusals are not for this thread");
+  assert_eq!(from_the_walk, [false, false, true], "the walk gets both refusals, and no more");
+}
+
 /// Covers all four acceptance criteria of #2595 directly on the real runtime:
 /// 1. Repeating task on `execution_context()` that panics -> `TaskInvocation` + cause.
 /// 2. `SerializedSuspendableExecutionContext` reporting a panic via `report_failure_with_cause`
@@ -866,6 +903,7 @@ fn failure_log_sources_and_rejection_causes_match_pekko() {
     let factory = Arc::new(ArmableFactory {
       inner: ThreadPoolExecutorFactory::new(NonZeroUsize::new(1).unwrap()),
       refusals: Arc::clone(&refusals),
+      refused_thread: Some(thread::current().id()),
       made: AtomicUsize::new(0),
       accepted,
       shutdown_tx: None,
@@ -897,6 +935,7 @@ fn failure_log_sources_and_rejection_causes_match_pekko() {
     let factory = Arc::new(ArmableFactory {
       inner: ThreadPoolExecutorFactory::new(NonZeroUsize::new(1).unwrap()),
       refusals: Arc::clone(&refusals),
+      refused_thread: None,
       made: AtomicUsize::new(0),
       accepted,
       shutdown_tx: None,
