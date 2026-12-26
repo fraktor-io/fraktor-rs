@@ -9,7 +9,7 @@ Source of specification (Quint):
 (`wakesPeer`, `signal` lazy startup, `prefersLocal`, `nextStreak`, `boundedWait`,
 `workVisible`, `noSpareSignal`, arrival, and idle retirement), and
 `crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt`
-(`atFullThrottle`, `defaultMinimumRunnable`, #2715). -/
+(`atFullThrottle`, `defaultMinimumRunnable`, `effectiveLimit`, #2715). -/
 
 namespace ForkJoinDecision.Proofs
 
@@ -156,6 +156,92 @@ theorem default_minimum_runnable_spec (parallelism : Std.Usize) :
       scalar_tac
     · simp only [WP.spec_ok]
       scalar_tac
+
+/-- The value of a saturating sum of two `usize`. -/
+theorem saturating_add_val (x y : Std.Usize) :
+    (core.num.Usize.saturating_add x y).val = min Usize.max (x.val + y.val) := by
+  have fits : min Usize.max (x.val + y.val) < 2 ^ UScalarTy.Usize.numBits :=
+    Nat.lt_of_le_of_lt (Nat.min_le_left _ _) (by simp [Usize.max, Usize.numBits])
+  simp only [core.num.Usize.saturating_add, UScalar.saturating_add, UScalar.max_USize_eq,
+    UScalar.val, BitVec.toNat_ofNat]
+  exact Nat.mod_eq_of_lt fits
+
+/-- `effective_limit` refines `effectiveLimit` over the full `usize` domain, also
+where `blocked + minimum_runnable` is above `usize::MAX` and where
+`max_pool_size` is below `parallelism`. -/
+theorem effective_limit_spec (parallelism max_pool_size minimum_runnable blocked : Std.Usize) :
+    thread_pool.fork_join_decision.effective_limit parallelism max_pool_size minimum_runnable blocked
+      ⦃ r => r.val = effectiveLimit parallelism.val max_pool_size.val minimum_runnable.val
+        blocked.val ⦄ := by
+  have sum_minimum := saturating_add_val blocked minimum_runnable
+  have sum_parallelism := saturating_add_val blocked parallelism
+  unfold thread_pool.fork_join_decision.effective_limit effectiveLimit
+  simp only [lift]
+  repeat' first
+    | split
+    | simp only [bind_ok]
+  all_goals simp only [WP.spec_ok]
+  all_goals scalar_tac
+
+/-! ### How far a pool compensates for blocked workers
+
+The statements are those of `minimum-runnable` and `maximum-pool-size` in Pekko
+v2.0.0 `reference.conf:492-514`, for every number of workers. -/
+
+/-- Without a blocked worker the pool keeps its parallelism. -/
+theorem no_blocked_worker_keeps_parallelism (parallelism maxPool minRunnable : Nat) :
+    effectiveLimit parallelism maxPool minRunnable 0 = parallelism := by
+  simp [effectiveLimit]
+
+/-- `minimum-runnable = 0` disables compensation, however many workers block. -/
+theorem minimum_runnable_zero_disables_compensation (parallelism maxPool blocked : Nat) :
+    effectiveLimit parallelism maxPool 0 blocked = parallelism := by
+  simp [effectiveLimit]
+
+/-- The limit stays between the parallelism and the maximum pool size, whichever
+of the two is larger. -/
+theorem limit_is_bounded (parallelism maxPool minRunnable blocked : Nat) :
+    min parallelism maxPool ≤ effectiveLimit parallelism maxPool minRunnable blocked ∧
+      effectiveLimit parallelism maxPool minRunnable blocked ≤ max parallelism maxPool := by
+  unfold effectiveLimit
+  split <;> constructor <;> scalar_tac
+
+/-- While workers block, the pool has room for `minimum-runnable` others, at most
+its parallelism, unless it is at its maximum size. -/
+theorem compensation_keeps_the_minimum_runnable (parallelism maxPool minRunnable blocked : Nat)
+    (blocks : blocked > 0) (enabled : minRunnable > 0) (workers : parallelism > 0) :
+    blocked + min minRunnable parallelism ≤ effectiveLimit parallelism maxPool minRunnable blocked ∨
+      effectiveLimit parallelism maxPool minRunnable blocked = maxPool := by
+  unfold effectiveLimit
+  split <;> scalar_tac
+
+/-- The pool grows no further than it has to: a limit above the parallelism
+leaves room for at most `minimum-runnable` workers beside the blocked ones. -/
+theorem compensation_adds_no_spare_worker (parallelism maxPool minRunnable blocked : Nat)
+    (raised : effectiveLimit parallelism maxPool minRunnable blocked > parallelism) :
+    effectiveLimit parallelism maxPool minRunnable blocked ≤ blocked + minRunnable := by
+  unfold effectiveLimit at *
+  split at raised <;> split <;> scalar_tac
+
+/-- One more blocked worker never lowers the limit, so a worker that blocks makes
+no other worker surplus. -/
+theorem blocking_never_lowers_the_limit (parallelism maxPool minRunnable blocked : Nat)
+    (sized : parallelism ≤ maxPool) :
+    effectiveLimit parallelism maxPool minRunnable blocked ≤
+      effectiveLimit parallelism maxPool minRunnable (blocked + 1) := by
+  unfold effectiveLimit
+  split <;> split <;> scalar_tac
+
+/-- Where the sum of `effective_limit` is above `usize::MAX`, the answer is
+`max_pool_size`. -/
+theorem effective_limit_saturates (parallelism max_pool_size minimum_runnable blocked : Std.Usize)
+    (over : blocked.val + min minimum_runnable.val parallelism.val > Usize.max) :
+    thread_pool.fork_join_decision.effective_limit parallelism max_pool_size minimum_runnable blocked
+      ⦃ r => r = max_pool_size ⦄ := by
+  apply WP.spec_mono (effective_limit_spec parallelism max_pool_size minimum_runnable blocked)
+  intro r hr
+  unfold effectiveLimit at hr
+  split at hr <;> scalar_tac
 
 /-! ### No foreign task waits behind more than `cap` local claims -/
 

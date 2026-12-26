@@ -22,6 +22,7 @@ From `crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.q
 |---|---|
 | `atFullThrottle` | `atFullThrottle` |
 | `defaultMinimumRunnable` | `defaultMinimumRunnable` |
+| `effectiveLimit` | `effectiveLimit` |
 -/
 
 namespace ForkJoinDecision.Spec
@@ -53,6 +54,13 @@ def atFullThrottle (active parallelism : Nat) : Bool :=
 v2.0.0 `ForkJoinExecutorConfigurator.scala:44`. -/
 def defaultMinimumRunnable (parallelism : Nat) : Nat :=
   min 8 (max 1 (parallelism / 2))
+
+/-- `effectiveLimit`: the most workers of a pool while `blocked` of them are
+inside `blocking`, by `maximum-pool-size` and `minimum-runnable` of Pekko v2.0.0
+`reference.conf:492-514`. The sum has no upper end here. -/
+def effectiveLimit (parallelism maxPool minRunnable blocked : Nat) : Nat :=
+  if blocked = 0 ∨ min minRunnable parallelism = 0 then parallelism
+  else min maxPool (max parallelism (blocked + min minRunnable parallelism))
 
 /-- What a worker carries from one claim to the next. -/
 structure Counters where

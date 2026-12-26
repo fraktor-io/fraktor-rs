@@ -24,7 +24,7 @@ use std::{
 
 use fraktor_actor_port::{executor::TaskPeekingMode, Runnable};
 
-use super::ForkJoinState;
+use super::{effective_limit, ForkJoinState};
 
 fn fifo_state(workers: usize) -> ForkJoinState {
   ForkJoinState::with_limits(workers, workers.max(0x7fff), 1, TaskPeekingMode::Fifo)
@@ -283,6 +283,34 @@ fn managed_blocking_compensates_up_to_max_pool_size_and_retires_surplus() {
   assert!(!state.retire_surplus(1));
   assert!(!state.is_surplus());
   assert!(state.claim(0).is_some());
+}
+
+#[test]
+fn the_effective_limit_covers_the_zero_and_the_largest_counts() {
+  const MAX: usize = usize::MAX;
+  for (parallelism, max_pool_size, minimum_runnable, blocked, expected) in [
+    // No worker is blocked, or compensation is disabled.
+    (4, 8, 2, 0, 4),
+    (4, 8, 0, 3, 4),
+    (0, 8, 2, 3, 0),
+    // Compensation starts when fewer than `minimum_runnable` workers are left.
+    (4, 8, 2, 2, 4),
+    (4, 8, 2, 3, 5),
+    // `minimum_runnable` counts up to `parallelism`.
+    (2, 8, 9, 1, 3),
+    // `max_pool_size` caps the sum, also when that saturates.
+    (4, 8, 2, 6, 8),
+    (4, 8, 2, 7, 8),
+    (1, 8, 1, MAX, 8),
+    (MAX, MAX, MAX, MAX, MAX),
+    (1, MAX, 1, MAX - 1, MAX),
+  ] {
+    assert_eq!(
+      effective_limit(parallelism, max_pool_size, minimum_runnable, blocked),
+      expected,
+      "parallelism {parallelism}, max {max_pool_size}, minimum {minimum_runnable}, blocked {blocked}"
+    );
+  }
 }
 
 #[test]

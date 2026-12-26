@@ -3612,7 +3612,8 @@
   "std-fork-join-blocking": {
     "lean": [
       "tools/lean/product/ForkJoinDecision/Proofs.lean#at_full_throttle_spec",
-      "tools/lean/product/ForkJoinDecision/Proofs.lean#default_minimum_runnable_spec"
+      "tools/lean/product/ForkJoinDecision/Proofs.lean#default_minimum_runnable_spec",
+      "tools/lean/product/ForkJoinDecision/Proofs.lean#effective_limit_spec"
     ],
     "mbt": [
       "std-fork-join-blocking"
