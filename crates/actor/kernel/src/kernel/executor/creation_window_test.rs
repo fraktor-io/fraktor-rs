@@ -884,12 +884,14 @@ fn a_pool_that_fails_partway_through_its_start_leaves_its_routees_running() {
   }
 }
 
-/// Ends the parent of its pool while the pool starts, and a routee before that if asked.
+/// Ends the parent of its pool while the pool starts, alone or with the whole system, and a
+/// routee before that if asked.
 struct EndsTheParent {
   executor: Weak<Executor>,
   parent: ActorRef,
   threads: HeldPool,
   ends_routee_first: bool,
+  ends_system: bool,
   routee: Arc<Mutex<Option<ActorRef>>>,
 }
 
@@ -909,7 +911,11 @@ impl Resizer for EndsTheParent {
       while self.threads.run_next() {}
       assert!(routee.mailbox_is_closed(), "the routee ends before its pool is refused");
     }
-    executor.stop(&self.parent);
+    if self.ends_system {
+      executor.force_release();
+    } else {
+      executor.stop(&self.parent);
+    }
     while self.threads.run_next() {}
     assert!(self.parent.mailbox_is_closed(), "the parent ends while its pool starts");
     Ok(0)
@@ -923,7 +929,7 @@ impl Resizer for EndsTheParent {
 /// (#3052).
 #[test]
 fn a_pool_that_its_ended_parent_does_not_take_ends_its_routees_in_silence() {
-  for ends_routee_first in [false, true] {
+  for (ends_routee_first, ends_system) in [(false, false), (true, false), (false, true), (true, true)] {
     let pool = HeldPool::default();
     let locks = Arc::new(StdLockFactory);
     let executor = pooled_executor("NotTaken", &Arc::new(ChannelBoundary::new()), &pool, locks);
@@ -936,6 +942,7 @@ fn a_pool_that_its_ended_parent_does_not_take_ends_its_routees_in_silence() {
       parent: parent.clone(),
       threads: pool.clone(),
       ends_routee_first,
+      ends_system,
       routee: Arc::clone(&made),
     };
     let config = RouterConfig::new(PoolKind::RoundRobin, 1).with_resizer(resizer);
@@ -947,7 +954,8 @@ fn a_pool_that_its_ended_parent_does_not_take_ends_its_routees_in_silence() {
     let head = routee.actor_node().and_then(|node| node.parent().upgrade());
     while pool.run_next() {}
     assert!(routee.mailbox_is_closed(), "nobody else knows the routee, so it is stopped");
-    assert_eq!(letters.lock().unwrap().clone(), [], "ends_routee_first: {ends_routee_first}, the head: {head:?}");
+    let case = format!("ends_routee_first: {ends_routee_first}, ends_system: {ends_system}, the head: {head:?}");
+    assert_eq!(letters.lock().unwrap().clone(), [], "{case}");
   }
 }
 
