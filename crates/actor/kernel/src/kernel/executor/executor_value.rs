@@ -2278,8 +2278,11 @@ impl SharedTables {
   fn close_forcibly(&self) {
     // A forced close ends `/` too. After an ordinary end, or a failure of `/`,
     // the bubble walker has decided already and keeps its state.
+    // Only the callbacks' task completes `when_terminated`. Once the default dispatcher
+    // has refused it, nothing does (`ActorSystem.scala:1335-1342`,
+    // `Dispatcher.scala:103-118`).
     self.bubble_walker.mark_forced_close();
-    let complete_future = self.bubble_walker.has_ended();
+    let complete_future = self.bubble_walker.has_ended() && !self.callbacks_rejected.load(Ordering::Acquire);
     let release_guard = ForceReleaseOnDrop { shared: self, complete_future };
     let scheduler_guard = StopSchedulerOnDrop { shared: self };
     self.cleanup_tables_and_boundary(false);
@@ -6689,7 +6692,8 @@ impl Drop for CompleteTerminationOnDrop<'_> {
 }
 
 /// Ensures reservation closure (arming `when_terminated` once the last active
-/// reservation releases, unless `/` failed) and keep-alive release run even if
+/// reservation releases, unless `/` failed or the termination callbacks were
+/// refused) and keep-alive release run even if
 /// cleanup or `scheduler.close()` unwinds.
 struct ForceReleaseOnDrop<'a> {
   shared: &'a SharedTables,
