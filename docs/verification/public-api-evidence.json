@@ -3143,13 +3143,11 @@
       "remote-restart-counter"
     ],
     "quint": [
-      "crates/remote/kernel/specs/interface/remote_restart_counter_contract.qnt#countNonNegative",
-      "crates/remote/kernel/specs/interface/remote_restart_counter_contract.qnt#restartedCountPositive",
-      "crates/remote/kernel/specs/interface/remote_restart_counter_contract.qnt#deadlineAtLeastTimeout",
-      "crates/remote/kernel/specs/interface/remote_restart_counter_contract.qnt#allowedMatchesLimit",
-      "crates/remote/kernel/specs/interface/remote_restart_counter_contract.qnt#deadlineCoversWindow"
+      "crates/remote/kernel/specs/interface/remote_restart_counter_contract.qnt#countIsTheIntOfTheRestartsInTheWindow",
+      "crates/remote/kernel/specs/interface/remote_restart_counter_contract.qnt#restartAfterTheWindowCountsOne",
+      "crates/remote/kernel/specs/interface/remote_restart_counter_contract.qnt#allowedMatchesLimit"
     ],
-    "scope": "RestartCounter \u306e\u30b9\u30e9\u30a4\u30c7\u30a3\u30f3\u30b0\u30a6\u30a3\u30f3\u30c9\u30a6\u5224\u5b9a\uff08\u671f\u9650\u5185\u52a0\u7b97\u30fb\u671f\u9650\u5207\u308c1\u30ea\u30bb\u30c3\u30c8\u30fb\u4e0a\u9650\u6bd4\u8f03\u30fbi32 wrap\uff09\u3092\u30c9\u30e1\u30a4\u30f3\u5024\u30aa\u30d6\u30b8\u30a7\u30af\u30c8\u3001Quint\u3001MBT\u3001Lean 4 \u3067\u691c\u8a3c\u3059\u308b\u3002"
+    "scope": "The sliding window of RestartCounter: a restart within the window, its deadline included, adds one to an Int that wraps, a later one starts again with one, and the count is compared with the limit (#3019)."
   },
   "remote-rolling-event-log": {
     "pbt": [

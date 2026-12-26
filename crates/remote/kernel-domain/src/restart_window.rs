@@ -20,8 +20,9 @@
 ///
 /// The pure step `(max_restarts, timeout_nanos, count, deadline_nanos, now_nanos) ->
 /// (count', deadline_nanos', allowed)` matches `RestartCounter.restart()`:
-/// - While `now_nanos < deadline_nanos` (`deadline.hasTimeLeft()`), increments `count` and keeps
-///   `deadline_nanos`. `count` is an `Int` (:26), so it wraps from `i32::MAX` to `i32::MIN` (:53).
+/// - While `now_nanos <= deadline_nanos` (`deadline.hasTimeLeft()`, :52, which is true at the
+///   deadline itself), increments `count` and keeps `deadline_nanos`. `count` is an `Int` (:26), so
+///   it wraps from `i32::MAX` to `i32::MIN` (:53).
 /// - Otherwise resets `count` to `1` and sets `deadline_nanos` to
 ///   `now_nanos.saturating_add(timeout_nanos)`.
 /// - Returns `allowed = count' <= max_restarts` (:58). A wrapped count allows restarts again.
@@ -69,7 +70,7 @@ impl RestartWindow {
   /// is within `max_restarts` (`RestartCounter.scala:48-61`).
   #[must_use]
   pub const fn record_restart(&self, now_nanos: u64) -> (Self, bool) {
-    let (count, deadline_nanos) = if now_nanos < self.deadline_nanos {
+    let (count, deadline_nanos) = if now_nanos <= self.deadline_nanos {
       (self.count.wrapping_add(1), self.deadline_nanos)
     } else {
       (1, now_nanos.saturating_add(self.timeout_nanos))

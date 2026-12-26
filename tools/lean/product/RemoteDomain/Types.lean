@@ -405,7 +405,7 @@ inductive resolved_reference.ResolvedReference where
 | Remote : Bool → resolved_reference.ResolvedReference
 
 /-- [fraktor_remote_kernel_domain::restart_window::RestartWindow]
-    Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 29:0-34:1
+    Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 30:0-35:1
     Visibility: public -/
 structure restart_window.RestartWindow where
   max_restarts : Std.I32

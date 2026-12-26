@@ -65,3 +65,16 @@ fn window_that_is_over_starts_again_with_one() {
     assert_eq!((next.count(), next.deadline_nanos(), answer), (1, 2 * TIMEOUT + 1, allowed));
   }
 }
+
+/// `deadline.hasTimeLeft()` (`RestartCounter.scala:52`) is true at the deadline itself.
+#[test]
+fn window_includes_its_deadline() {
+  let window = RestartWindow { count: 1, ..RestartWindow::new(1, TIMEOUT, 0) };
+  let counted = |now| {
+    let (next, allowed) = window.record_restart(now);
+    (next.count(), next.deadline_nanos(), allowed)
+  };
+  assert_eq!(counted(TIMEOUT - 1), (2, TIMEOUT, false));
+  assert_eq!(counted(TIMEOUT), (2, TIMEOUT, false));
+  assert_eq!(counted(TIMEOUT + 1), (1, 2 * TIMEOUT + 1, true));
+}
