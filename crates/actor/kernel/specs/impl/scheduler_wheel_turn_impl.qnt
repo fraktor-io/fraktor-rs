@@ -103,6 +103,25 @@ module scheduler_wheel_turn_impl {
     told: contract::Contract,
   }
 
+  // fraktor-added: the state that `anywhere` chooses for a scheduled task, without the numbers that belong to it.
+  type Stage = IsDelayed | IsBooked | IsWaiting | IsTaken | HasRun
+
+  // fraktor-added: what `anywhere` chooses.
+  type Choice = {
+    clock: int,
+    position: int,
+    count: int,
+    filings: int,
+    stage: int -> Stage,
+    delay: int -> int,
+    due: int -> int,
+    place: int -> int,
+    holds: Set[int],
+    readAt: int -> int,
+    batchDue: int,
+    holder: Holder,
+  }
+
   // fraktor-added: the one state variable.
   var state: State
 
@@ -341,29 +360,10 @@ module scheduler_wheel_turn_impl {
     eachTaskRunsOnceIn(s),
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:267
-  action start: bool = state' = initial
-
-  // fraktor-added: what `anywhere` chooses. `stage` is 0: delayed, 1: booked, 2: waits, 3: taken, 4: ran.
-  type Choice = {
-    clock: int,
-    position: int,
-    count: int,
-    filings: int,
-    stage: int -> int,
-    delay: int -> int,
-    due: int -> int,
-    place: int -> int,
-    holds: Set[int],
-    readAt: int -> int,
-    batchDue: int,
-    holder: Holder,
-  }
-
   // fraktor-added: the state of a choice. No action depends on `answers`.
   pure def composed(c: Choice): State = {
     val ids = 1.to(MAX_TASKS)
-    val steps = ids.exists(id => id <= c.count and c.stage.get(id) == 3)
+    val steps = ids.exists(id => id <= c.count and c.stage.get(id) == IsTaken)
     {
       now: c.clock,
       wheel: c.position,
@@ -371,16 +371,17 @@ module scheduler_wheel_turn_impl {
       filings: c.filings,
       tasks: ids.mapBy(id =>
         if (id > c.count) Unscheduled
-        else if (c.stage.get(id) == 0) Delayed(c.delay.get(id))
-        else if (c.stage.get(id) == 1) Booked
-        else if (c.stage.get(id) == 2) Waits({ due: c.due.get(id), place: c.place.get(id) })
-        else if (c.stage.get(id) == 3) Taken({ due: c.batchDue, place: c.place.get(id) })
+        else if (c.stage.get(id) == IsDelayed) Delayed(c.delay.get(id))
+        else if (c.stage.get(id) == IsBooked) Booked
+        else if (c.stage.get(id) == IsWaiting) Waits({ due: c.due.get(id), place: c.place.get(id) })
+        else if (c.stage.get(id) == IsTaken) Taken({ due: c.batchDue, place: c.place.get(id) })
         else Ran),
       calls: ids.mapBy(id =>
-        if (id <= c.count and (c.stage.get(id) == 0 or c.holds.contains(id))) Holds(c.readAt.get(id)) else NoCall),
+        if (id <= c.count and (c.stage.get(id) == IsDelayed or c.holds.contains(id))) Holds(c.readAt.get(id))
+        else NoCall),
       turn: if (steps) HeldBy(c.holder) else Free,
       answers: THREADS.mapBy(_ => NoAnswer),
-      ran: ids.filter(id => id <= c.count and c.stage.get(id) == 4),
+      ran: ids.filter(id => id <= c.count and c.stage.get(id) == HasRun),
       told: {
         running: steps,
         turnedAway: steps and c.holder.turnedAway,
@@ -390,6 +391,12 @@ module scheduler_wheel_turn_impl {
       },
     }
   }
+
+  // fraktor-added: whether `walkToOverdue` has come to its end.
+  pure def allOverdueIn(s: State): bool = s.wheel > 3 and s.calls.keys().forall(n => s.calls.get(n) == NoCall)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:267
+  action start: bool = state' = initial
 
   // fraktor-added: any state that keeps the invariant, reachable or not. The numbers are chosen without a bound, since
   // `inRange` bounds each one that the state holds. The clock must be in range before the other choices: the simulator
@@ -404,7 +411,7 @@ module scheduler_wheel_turn_impl {
         nondet position = Int.oneOf()
         nondet count = Int.oneOf()
         nondet filings = Int.oneOf()
-        nondet stage = ids.setOfMaps(0.to(4)).oneOf()
+        nondet stage = ids.setOfMaps(Set(IsDelayed, IsBooked, IsWaiting, IsTaken, HasRun)).oneOf()
         nondet delay = ids.setOfMaps(DELAYS).oneOf()
         nondet due = ids.setOfMaps(Int).oneOf()
         nondet place = ids.setOfMaps(Int).oneOf()
@@ -592,15 +599,12 @@ module scheduler_wheel_turn_impl {
     all { state.wheel > 3, fileCall(id) },
   }
 
-  // fraktor-added: whether `walkToOverdue` has come to its end.
-  val allOverdue: bool = state.wheel > 3 and state.calls.keys().forall(n => state.calls.get(n) == NoCall)
-
   // fraktor-added: the walks of `bugRunsInFilingOrder`.
   action mutantStepRunsInFilingOrder: bool = {
     nondet t = THREADS.oneOf()
     nondet delay = DELAYS.oneOf()
     nondet id = 1.to(MAX_TASKS).oneOf()
-    any { walkToOverdue(t, delay, id), all { allOverdue, bugRunsInFilingOrder(t) } }
+    any { walkToOverdue(t, delay, id), all { allOverdueIn(state), bugRunsInFilingOrder(t) } }
   }
 
   // fraktor-added: the walks of `bugRunsAllTicks`.
@@ -608,7 +612,7 @@ module scheduler_wheel_turn_impl {
     nondet t = THREADS.oneOf()
     nondet delay = DELAYS.oneOf()
     nondet id = 1.to(MAX_TASKS).oneOf()
-    any { walkToOverdue(t, delay, id), all { allOverdue, bugRunsAllTicks(t) }, finish }
+    any { walkToOverdue(t, delay, id), all { allOverdueIn(state), bugRunsAllTicks(t) }, finish }
   }
 
   // fraktor-added: the walks of `bugRestoresAtTheLastTick`. Two tasks of tick 1 are taken while the call of a task for
@@ -628,6 +632,12 @@ module scheduler_wheel_turn_impl {
       all { state.wheel == 4, state.calls.get(MAX_TASKS) == NoCall, bugRestoresAtTheLastTick },
     }
   }
+
+  // fraktor-added: tasks 1 and 2 of tick 1 are taken, and the wheel moves to tick 4 before the call of task 3 files.
+  action untilTheRestIsOverdue: bool = start
+    .then(call(1)).then(call(1)).then(call(2)).then(fileCall(1)).then(fileCall(2))
+    .then(elapse).then(elapse).then(elapse)
+    .then(take(1)).then(driveInside).then(driveInside).then(fileCall(3))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:267
   val oneContextRuns: bool = oneContextRunsIn(state)
@@ -661,7 +671,7 @@ module scheduler_wheel_turn_impl {
     position: 1,
     count: 0,
     filings: 1,
-    stage: 1.to(MAX_TASKS).mapBy(_ => 0),
+    stage: 1.to(MAX_TASKS).mapBy(_ => IsDelayed),
     delay: 1.to(MAX_TASKS).mapBy(_ => 1),
     due: 1.to(MAX_TASKS).mapBy(_ => 0),
     place: 1.to(MAX_TASKS).mapBy(_ => 1),
@@ -710,12 +720,6 @@ module scheduler_wheel_turn_impl {
     .then(fileCall(1)).then(fileCall(2)).then(bugRunsAllTicks(1))
     .expect(not(aStepRunsOneTick) and contract::contractHolds(state.told) and not(invariant))
     .then(finish).expect(state.ran == Set(2) and state.turn != Free)
-
-  // fraktor-added: tasks 1 and 2 of tick 1 are taken, and the wheel moves to tick 4 before the call of task 3 files.
-  action untilTheRestIsOverdue: bool = start
-    .then(call(1)).then(call(1)).then(call(2)).then(fileCall(1)).then(fileCall(2))
-    .then(elapse).then(elapse).then(elapse)
-    .then(take(1)).then(driveInside).then(driveInside).then(fileCall(3))
 
   // fraktor-added: the rest of a step that unwinds keeps its tick, so it goes before a task of a later one.
   run theRestOfAStepKeepsItsTickTest = untilTheRestIsOverdue
