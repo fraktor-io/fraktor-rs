@@ -21,6 +21,8 @@ use std::{num::NonZeroUsize, time::Duration};
 
 use fraktor_actor_port::executor::TaskPeekingMode;
 
+use super::fork_join_decision::default_minimum_runnable;
+
 /// The default keep-alive timeout of Pekko's `PekkoForkJoinPool`
 /// (`ForkJoinPoolConstants.scala:22`: `DefaultKeepAliveMillis = 60000`).
 const DEFAULT_KEEP_ALIVE: Duration = Duration::from_secs(60);
@@ -31,10 +33,6 @@ const DEFAULT_MAX_POOL_SIZE: NonZeroUsize = match NonZeroUsize::new(0x7fff) {
   | Some(cap) => cap,
   | None => NonZeroUsize::MIN,
 };
-
-/// The default minimum number of non-blocked (runnable) worker threads
-/// (`ForkJoinExecutorConfigurator.scala:49, 114`: `minimumRunnable: Int = 1`).
-const DEFAULT_MINIMUM_RUNNABLE: usize = 1;
 
 /// The settings of a [`ForkJoinExecutor`](super::ForkJoinExecutor).
 ///
@@ -54,8 +52,10 @@ impl ForkJoinConfig {
   /// A fork-join pool with up to `parallelism` base worker threads, 60-second
   /// idle keep-alive (`ForkJoinPoolConstants.scala:22`), `FIFO` task peeking
   /// (`reference.conf:488-490`), `maximum-pool-size` of `max(parallelism, 32767)`
-  /// (`ForkJoinPoolConstants.scala:21`), and `minimum-runnable = 1`
-  /// (`ForkJoinExecutorConfigurator.scala:49`).
+  /// (`ForkJoinPoolConstants.scala:21`), and a `minimum-runnable` of
+  /// `min(8, max(1, parallelism / 2))`, to which Pekko resolves its default of
+  /// `-1` on a current JDK (`reference.conf:505-514`,
+  /// `ForkJoinExecutorConfigurator.scala:39-45`).
   #[must_use]
   pub const fn new(parallelism: NonZeroUsize) -> Self {
     let max_pool_size =
@@ -65,7 +65,7 @@ impl ForkJoinConfig {
       keep_alive_time: DEFAULT_KEEP_ALIVE,
       task_peeking_mode: TaskPeekingMode::Fifo,
       max_pool_size,
-      minimum_runnable: DEFAULT_MINIMUM_RUNNABLE,
+      minimum_runnable: default_minimum_runnable(parallelism.get()),
     }
   }
 

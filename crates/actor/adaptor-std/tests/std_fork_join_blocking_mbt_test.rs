@@ -18,7 +18,7 @@
 //! `specs/interface/std_fork_join_blocking_contract.qnt` against a real
 //! multi-threaded [`ForkJoinExecutor`] using only public APIs
 //! (`ForkJoinConfig`, `ForkJoinExecutor`, `blocking`, `DispatcherExecutor`,
-//! `Runnable`), with named-divergence negative controls for all 7 broken
+//! `Runnable`), with named-divergence negative controls for all 9 broken
 //! models (#2715).
 
 use std::{
@@ -34,7 +34,7 @@ use std::{
     Arc,
   },
   thread,
-  time::Duration,
+  time::{Duration, Instant},
 };
 
 use fraktor_actor_adaptor_std::thread_pool::{blocking, ForkJoinConfig, ForkJoinExecutor};
@@ -78,6 +78,7 @@ struct Observed {
   rejected_count: i64,
   closed: bool,
   all_threads_exited: bool,
+  full_throttle: bool,
 }
 
 #[derive(Deserialize)]
@@ -92,6 +93,7 @@ struct ModelState {
   rejected_count: i64,
   closed: bool,
   all_threads_exited: bool,
+  full_throttle: bool,
 }
 
 impl From<ModelState> for Observed {
@@ -106,6 +108,7 @@ impl From<ModelState> for Observed {
       rejected_count: model.rejected_count,
       closed: model.closed,
       all_threads_exited: model.all_threads_exited,
+      full_throttle: model.full_throttle,
     }
   }
 }
@@ -231,10 +234,42 @@ fn pick_opt<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> Option<T> {
   step.nondet_pick(name).and_then(|picked| T::deserialize(picked.clone()).ok())
 }
 
+/// What `ForkJoinConfig` is told.
+#[derive(Clone, Copy)]
+enum Settings {
+  /// Parallelism, `max_pool_size`, and `minimum_runnable`.
+  Named(usize, usize, usize),
+  /// Parallelism alone.
+  Defaults(usize),
+}
+
+impl Settings {
+  fn config(self) -> ForkJoinConfig {
+    let of = |parallelism| ForkJoinConfig::new(NonZeroUsize::new(parallelism).expect("positive parallelism"));
+    let config = match self {
+      | Self::Named(parallelism, max_pool, min_runnable) => of(parallelism)
+        .with_max_pool_size(NonZeroUsize::new(max_pool).expect("positive max_pool"))
+        .with_minimum_runnable(min_runnable),
+      | Self::Defaults(parallelism) => of(parallelism),
+    };
+    config.with_keep_alive_time(LONG_KEEP_ALIVE)
+  }
+
+  /// The settings a `start*` action picked, or these when it picked none.
+  fn picked(self, step: &dyn StepView) -> Self {
+    match self {
+      | Self::Named(parallelism, max_pool, min_runnable) => Self::Named(
+        pick_opt(step, "parallelism").unwrap_or(parallelism),
+        pick_opt(step, "maxPool").unwrap_or(max_pool),
+        pick_opt(step, "minRunnable").unwrap_or(min_runnable),
+      ),
+      | Self::Defaults(_) => self,
+    }
+  }
+}
+
 struct Replay {
-  default_parallelism: usize,
-  default_max_pool: usize,
-  default_min_runnable: usize,
+  initial: Settings,
   parallelism: usize,
   max_pool: usize,
   min_runnable: usize,
@@ -254,19 +289,14 @@ struct Replay {
 }
 
 impl Replay {
-  fn new(parallelism: usize, max_pool: usize, min_runnable: usize) -> Self {
+  fn new(settings: Settings) -> Self {
     let (sender, events) = channel();
-    let config = ForkJoinConfig::new(NonZeroUsize::new(parallelism).expect("positive parallelism"))
-      .with_max_pool_size(NonZeroUsize::new(max_pool).expect("positive max_pool"))
-      .with_minimum_runnable(min_runnable)
-      .with_keep_alive_time(LONG_KEEP_ALIVE);
+    let config = settings.config();
     Self {
-      default_parallelism: parallelism,
-      default_max_pool: max_pool,
-      default_min_runnable: min_runnable,
-      parallelism,
-      max_pool,
-      min_runnable,
+      initial: settings,
+      parallelism: config.parallelism().get(),
+      max_pool: config.max_pool_size().get(),
+      min_runnable: config.minimum_runnable(),
       pool: Some(Arc::new(ForkJoinExecutor::with_config("mbt-fj-blocking", config))),
       events,
       sender,
@@ -283,11 +313,11 @@ impl Replay {
     }
   }
 
-  fn reset(&mut self, parallelism: usize, max_pool: usize, min_runnable: usize) {
-    let defaults = (self.default_parallelism, self.default_max_pool, self.default_min_runnable);
+  fn reset(&mut self, settings: Settings) {
+    let initial = self.initial;
     self.cleanup_pool();
-    *self = Self::new(parallelism, max_pool, min_runnable);
-    (self.default_parallelism, self.default_max_pool, self.default_min_runnable) = defaults;
+    *self = Self::new(settings);
+    self.initial = initial;
   }
 
   fn cleanup_pool(&mut self) {
@@ -487,10 +517,7 @@ impl Replay {
   fn apply(&mut self, step: &dyn StepView) -> Result {
     let action = step.action_taken();
     if action.starts_with("start") {
-      let parallelism = pick_opt::<usize>(step, "parallelism").unwrap_or(self.default_parallelism);
-      let max_pool = pick_opt::<usize>(step, "maxPool").unwrap_or(self.default_max_pool);
-      let min_runnable = pick_opt::<usize>(step, "minRunnable").unwrap_or(self.default_min_runnable);
-      self.reset(parallelism, max_pool, min_runnable);
+      self.reset(self.initial.picked(step));
     } else {
       match action {
         | "submitOutside" => self.submit_outside()?,
@@ -506,7 +533,21 @@ impl Replay {
       }
     }
     self.settle();
+    self.await_free_workers();
     Ok(())
+  }
+
+  fn is_full(&self) -> bool {
+    self.pool.as_ref().is_some_and(|pool| pool.is_at_full_throttle())
+  }
+
+  /// A worker counts as active until it finds no further task, which is after
+  /// its task has reported its end.
+  fn await_free_workers(&self) {
+    let deadline = Instant::now() + dilated(SETTLE_LIMIT);
+    while self.running.len() < self.parallelism && self.is_full() && Instant::now() < deadline {
+      thread::yield_now();
+    }
   }
 
   fn observe(&self) -> Observed {
@@ -522,6 +563,7 @@ impl Replay {
       rejected_count: i64::try_from(self.rejected).expect("rejected fits i64"),
       closed: self.closed,
       all_threads_exited: self.closed && in_flight == 0 && waiting == 0 && self.ended_threads == self.threads.len(),
+      full_throttle: self.is_full(),
     }
   }
 }
@@ -632,18 +674,10 @@ impl Driver for BlockingDriver {
   }
 }
 
-fn replay(
-  name: &str,
-  init: &str,
-  step_action: &str,
-  samples: usize,
-  parallelism: usize,
-  max_pool: usize,
-  min_runnable: usize,
-) -> Vec<Divergence> {
+fn replay(name: &str, init: &str, step_action: &str, samples: usize, settings: Settings) -> Vec<Divergence> {
   let seed = env::var("QUINT_SEED").ok().filter(|seed| !seed.is_empty()).unwrap_or_else(|| SEED.to_owned());
   let watch = Rc::new(RefCell::new(Watch::default()));
-  let driver = BlockingDriver { replay: Replay::new(parallelism, max_pool, min_runnable), watch: Rc::clone(&watch) };
+  let driver = BlockingDriver { replay: Replay::new(settings), watch: Rc::clone(&watch) };
   let config = Config {
     test_name: name.to_owned(),
     gen_config: RunConfig {
@@ -669,13 +703,15 @@ fn replay(
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn std_fork_join_blocking_matches_quint_spec() {
   let runs = [
-    ("blocking-matrix", "start", "step", POSITIVE_SAMPLES, 1, 3, 1),
-    ("blocking-compensating", "startCompensating", "step", POSITIVE_SAMPLES, 1, 3, 1),
-    ("blocking-retire", "startCompensating", "retireStep", POSITIVE_SAMPLES, 1, 3, 1),
-    ("blocking-disabled", "startDisabled", "step", POSITIVE_SAMPLES, 1, 3, 0),
+    ("blocking-matrix", "start", "step", POSITIVE_SAMPLES, Settings::Named(1, 3, 1)),
+    ("blocking-compensating", "startCompensating", "step", POSITIVE_SAMPLES, Settings::Named(1, 3, 1)),
+    ("blocking-retire", "startCompensating", "retireStep", POSITIVE_SAMPLES, Settings::Named(1, 3, 1)),
+    ("blocking-disabled", "startDisabled", "step", POSITIVE_SAMPLES, Settings::Named(1, 3, 0)),
+    ("blocking-two-workers", "startTwoWorkers", "step", POSITIVE_SAMPLES, Settings::Named(2, 3, 1)),
+    ("blocking-defaults", "startDefaults", "compensateStep", POSITIVE_SAMPLES, Settings::Defaults(4)),
   ];
-  for (name, init, step_action, samples, parallelism, max_pool, min_runnable) in runs {
-    let found = replay(name, init, step_action, samples, parallelism, max_pool, min_runnable);
+  for (name, init, step_action, samples, settings) in runs {
+    let found = replay(name, init, step_action, samples, settings);
     assert!(found.is_empty(), "the executor diverged from {name} ({init}/{step_action}): {found:#?}");
   }
 }
@@ -696,6 +732,10 @@ fn accepts_after_close(model: &Observed, real: &Observed) -> bool {
   model.rejected_count < real.rejected_count && model.closed && real.closed
 }
 
+fn counts_blocked_as_active(model: &Observed, real: &Observed) -> bool {
+  model.full_throttle && !real.full_throttle && model.blocked_count > 0
+}
+
 struct Way {
   actions: &'static [&'static str],
   differs: fn(&Observed, &Observed) -> bool,
@@ -711,9 +751,7 @@ impl Way {
 struct Mutant {
   init: &'static str,
   step_action: &'static str,
-  parallelism: usize,
-  max_pool: usize,
-  min_runnable: usize,
+  settings: Settings,
   ways: &'static [Way],
 }
 
@@ -735,9 +773,7 @@ const MUTANTS: &[Mutant] = &[
   Mutant {
     init: "startNoCompensation",
     step_action: "step",
-    parallelism: 1,
-    max_pool: 3,
-    min_runnable: 1,
+    settings: Settings::Named(1, 3, 1),
     ways: &[Way {
       actions: &["submitOutside", "enterBlock", "forkAndBlock"],
       differs: starves_waiting_task,
@@ -747,9 +783,7 @@ const MUTANTS: &[Mutant] = &[
   Mutant {
     init: "startUnboundedCompensation",
     step_action: "step",
-    parallelism: 1,
-    max_pool: 2,
-    min_runnable: 1,
+    settings: Settings::Named(1, 2, 1),
     ways: &[Way {
       actions: &["submitOutside", "enterBlock", "forkAndBlock"],
       differs: over_allocates_worker,
@@ -759,9 +793,7 @@ const MUTANTS: &[Mutant] = &[
   Mutant {
     init: "startIgnoreMinRunnableZero",
     step_action: "step",
-    parallelism: 1,
-    max_pool: 3,
-    min_runnable: 0,
+    settings: Settings::Named(1, 3, 0),
     ways: &[Way {
       actions: &["submitOutside", "enterBlock", "forkAndBlock"],
       differs: over_allocates_worker,
@@ -771,9 +803,7 @@ const MUTANTS: &[Mutant] = &[
   Mutant {
     init: "startLeakBlockOnPanic",
     step_action: "step",
-    parallelism: 1,
-    max_pool: 3,
-    min_runnable: 1,
+    settings: Settings::Named(1, 3, 1),
     ways: &[Way {
       actions: &["panicInBlock"],
       differs: leaks_blocked_count,
@@ -783,9 +813,7 @@ const MUTANTS: &[Mutant] = &[
   Mutant {
     init: "startDoubleCountNestedBlock",
     step_action: "step",
-    parallelism: 1,
-    max_pool: 3,
-    min_runnable: 1,
+    settings: Settings::Named(1, 3, 1),
     ways: &[Way {
       actions: &["enterNestedBlock"],
       differs: leaks_blocked_count,
@@ -795,9 +823,7 @@ const MUTANTS: &[Mutant] = &[
   Mutant {
     init: "startNoSurplusRetirement",
     step_action: "retireStep",
-    parallelism: 1,
-    max_pool: 3,
-    min_runnable: 1,
+    settings: Settings::Named(1, 3, 1),
     ways: &[Way {
       actions: &["submitOutside", "exitBlock", "finish", "panicInBlock"],
       differs: over_allocates_worker,
@@ -807,13 +833,31 @@ const MUTANTS: &[Mutant] = &[
   Mutant {
     init: "startAcceptAfterShutdown",
     step_action: "step",
-    parallelism: 1,
-    max_pool: 3,
-    min_runnable: 1,
+    settings: Settings::Named(1, 3, 1),
     ways: &[Way {
       actions: &["submitOutside", "forkAndBlock"],
       differs: accepts_after_close,
       why: "Accepting a task after shutdown leaves rejected_count below the real executor.",
+    }],
+  },
+  Mutant {
+    init: "startBlockedCountsAsActive",
+    step_action: "step",
+    settings: Settings::Named(2, 3, 1),
+    ways: &[Way {
+      actions: &["submitOutside", "enterBlock", "forkAndBlock", "finish"],
+      differs: counts_blocked_as_active,
+      why: "Counting a blocked worker as active reports full throttle while fewer than parallelism workers run.",
+    }],
+  },
+  Mutant {
+    init: "startDefaultRunnableOfOne",
+    step_action: "compensateStep",
+    settings: Settings::Defaults(4),
+    ways: &[Way {
+      actions: &["submitOutside", "forkAndBlock"],
+      differs: starves_waiting_task,
+      why: "A default minimum_runnable of 1 leaves a task waiting that half of the parallelism would run.",
     }],
   },
 ];
@@ -822,15 +866,7 @@ const MUTANTS: &[Mutant] = &[
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn std_fork_join_blocking_rejects_each_mutant() {
   for mutant in MUTANTS {
-    let found = replay(
-      mutant.init,
-      mutant.init,
-      mutant.step_action,
-      MUTANT_SAMPLES,
-      mutant.parallelism,
-      mutant.max_pool,
-      mutant.min_runnable,
-    );
+    let found = replay(mutant.init, mutant.init, mutant.step_action, MUTANT_SAMPLES, mutant.settings);
     mutant.judge(&found).unwrap_or_else(|message| panic!("{message}"));
   }
 }

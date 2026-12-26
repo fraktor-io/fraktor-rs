@@ -10,7 +10,7 @@
   "axioms_file": "product/ForkJoinDecision/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/adaptor-std",
-    "start_from": "crate::thread_pool::fork_join_decision::wakes_peer,crate::thread_pool::fork_join_decision::spawns_worker,crate::thread_pool::fork_join_decision::prefers_local,crate::thread_pool::fork_join_decision::next_streak",
+    "start_from": "crate::thread_pool::fork_join_decision::wakes_peer,crate::thread_pool::fork_join_decision::spawns_worker,crate::thread_pool::fork_join_decision::prefers_local,crate::thread_pool::fork_join_decision::next_streak,crate::thread_pool::fork_join_decision::at_full_throttle,crate::thread_pool::fork_join_decision::default_minimum_runnable",
     "rustc_cap_lints": true,
     "cargo_args": [
       "-p",

@@ -78,6 +78,26 @@ fn a_pool_is_full_only_while_no_worker_is_free() {
 }
 
 #[test]
+fn a_blocked_worker_does_not_count_toward_full_throttle() {
+  let mut state = fifo_state(2);
+  state.arrive(0);
+  state.arrive(1);
+  assert!(state.is_at_full_throttle(), "both workers run");
+
+  state.enter_blocking(0, |_| Ok(()));
+  assert!(!state.is_at_full_throttle(), "one of two workers is blocked");
+  state.enter_blocking(1, |_| Ok(()));
+  assert!(!state.submit(None, Runnable::new(|| {}), |_| Ok(())).unwrap());
+  state.arrive(2);
+  assert!(!state.is_at_full_throttle(), "only the compensating worker runs");
+
+  state.exit_blocking(0);
+  assert!(state.is_at_full_throttle(), "two workers run beside a blocked one");
+  state.fall_asleep(2);
+  assert!(!state.is_at_full_throttle(), "one worker sleeps and one is blocked");
+}
+
+#[test]
 fn enqueue_lazily_spawns_up_to_parallelism_and_reuses_left_slots() {
   let mut state = fifo_state(2);
   let mut spawned = Vec::new();

@@ -15,6 +15,13 @@ What is translated:
 | `streak`, `bypassed` of a worker, and what `taken` does to them | `Counters`, `Claim`, `claim` |
 | `boundedWait` | `BoundedWait` |
 | `workVisible`, `noSpareSignal`, lazy start, arrival, idle retirement, for any number of workers | `Pool`, `Step`, `Sound` |
+
+From `crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt` (#2715):
+
+| `std_fork_join_blocking_contract.qnt` | here |
+|---|---|
+| `atFullThrottle` | `atFullThrottle` |
+| `defaultMinimumRunnable` | `defaultMinimumRunnable` |
 -/
 
 namespace ForkJoinDecision.Spec
@@ -37,6 +44,15 @@ def prefersLocal (own foreign streak : Nat) : Bool :=
 /-- `nextStreak`. -/
 def nextStreak (streak : Nat) (fromLocal : Bool) : Nat :=
   if fromLocal = false then 0 else if streak < cap then streak + 1 else cap
+
+/-- `atFullThrottle`: Pekko v2.0.0 `ForkJoinExecutorConfigurator.scala:72`. -/
+def atFullThrottle (active parallelism : Nat) : Bool :=
+  decide (active ≥ parallelism)
+
+/-- `defaultMinimumRunnable`: `math.min(8, math.max(1, parallelism / 2))`, Pekko
+v2.0.0 `ForkJoinExecutorConfigurator.scala:44`. -/
+def defaultMinimumRunnable (parallelism : Nat) : Nat :=
+  min 8 (max 1 (parallelism / 2))
 
 /-- What a worker carries from one claim to the next. -/
 structure Counters where

@@ -22,7 +22,7 @@ use std::{collections::VecDeque, io};
 use fraktor_actor_port::{executor::TaskPeekingMode, RejectedExecution};
 
 use super::{
-  fork_join_decision::{next_streak, prefers_local, spawns_worker, wakes_peer},
+  fork_join_decision::{at_full_throttle, next_streak, prefers_local, spawns_worker, wakes_peer},
   worker_loop::Task,
 };
 
@@ -144,10 +144,10 @@ impl ForkJoinState {
     !self.shutdown || self.pending > 0
   }
 
-  /// Whether every worker up to `effective_limit` has a task or is on its way
-  /// to one.
+  /// Whether at least `parallelism` workers have a task or are on their way to
+  /// one. A worker inside a managed blocking section is not active.
   pub(super) fn is_at_full_throttle(&self) -> bool {
-    self.asleep == 0 && self.arrived >= self.effective_limit()
+    at_full_throttle(self.arrived, self.blocked, self.asleep, self.parallelism)
   }
 
   /// Counts the worker `slot`, whose thread comes for a task, as present. The

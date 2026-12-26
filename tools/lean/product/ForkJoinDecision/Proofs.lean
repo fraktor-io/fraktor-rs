@@ -7,7 +7,9 @@ import ForkJoinDecision.Spec
 Source of specification (Quint):
 `crates/actor/adaptor-std/specs/impl/std_fork_join_executor_impl.qnt`
 (`wakesPeer`, `signal` lazy startup, `prefersLocal`, `nextStreak`, `boundedWait`,
-`workVisible`, `noSpareSignal`, arrival, and idle retirement). -/
+`workVisible`, `noSpareSignal`, arrival, and idle retirement), and
+`crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt`
+(`atFullThrottle`, `defaultMinimumRunnable`, #2715). -/
 
 namespace ForkJoinDecision.Proofs
 
@@ -116,6 +118,44 @@ theorem next_streak_spec (streak : Std.Usize) (from_local : Bool) :
       simp only [hs', ite_false]
       unfold thread_pool.fork_join_decision.LOCAL_CLAIM_CAP
       simp [WP.spec_ok, cap]
+
+/-- `at_full_throttle` refines `atFullThrottle` of the workers that are neither
+blocked nor asleep, and never overflows. Counts that do not add up are not full. -/
+theorem at_full_throttle_spec (arrived blocked asleep parallelism : Std.Usize) :
+    thread_pool.fork_join_decision.at_full_throttle arrived blocked asleep parallelism
+      ⦃ r => r = (decide (blocked.val + asleep.val ≤ arrived.val) &&
+        atFullThrottle (arrived.val - blocked.val - asleep.val) parallelism.val) ⦄ := by
+  unfold thread_pool.fork_join_decision.at_full_throttle atFullThrottle
+  split
+  · step as ⟨i, hi⟩
+    split
+    · step as ⟨i1, hi1⟩
+      have hle : blocked.val + asleep.val ≤ arrived.val := by scalar_tac
+      have hval : i1.val = arrived.val - blocked.val - asleep.val := by scalar_tac
+      by_cases hp : i1 ≥ parallelism
+      · have hp' : arrived.val - blocked.val - asleep.val ≥ parallelism.val := by scalar_tac
+        simp [hle, hp, hp']
+      · have hp' : ¬ arrived.val - blocked.val - asleep.val ≥ parallelism.val := by scalar_tac
+        simp [hle, hp, hp']
+    · have hle : ¬ blocked.val + asleep.val ≤ arrived.val := by scalar_tac
+      simp [WP.spec_ok, hle]
+  · have hle : ¬ blocked.val + asleep.val ≤ arrived.val := by scalar_tac
+    simp [WP.spec_ok, hle]
+
+/-- `default_minimum_runnable` refines `defaultMinimumRunnable`. -/
+theorem default_minimum_runnable_spec (parallelism : Std.Usize) :
+    thread_pool.fork_join_decision.default_minimum_runnable parallelism
+      ⦃ r => r.val = defaultMinimumRunnable parallelism.val ⦄ := by
+  unfold thread_pool.fork_join_decision.default_minimum_runnable defaultMinimumRunnable
+  step as ⟨half, hhalf⟩
+  split
+  · simp only [WP.spec_ok]
+    scalar_tac
+  · split
+    · simp only [WP.spec_ok]
+      scalar_tac
+    · simp only [WP.spec_ok]
+      scalar_tac
 
 /-! ### No foreign task waits behind more than `cap` local claims -/
 

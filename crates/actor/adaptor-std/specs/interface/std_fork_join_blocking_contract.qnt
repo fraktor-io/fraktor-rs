@@ -15,6 +15,10 @@
 //     (`resolveMinimumRunnable`, `PekkoForkJoinPool`,
 //     `ForkJoinExecutorServiceFactory`) configures `parallelism`,
 //     `maximum-pool-size`, and `minimum-runnable` (`0` disables compensation).
+//     `resolveMinimumRunnable` (39-45) turns the default of `-1`
+//     (reference.conf:514) into `min(8, max(1, parallelism / 2))` on JDK 25+.
+//   - dispatch/ForkJoinExecutorConfigurator.scala:72 (`atFullThrottle`) compares
+//     the active threads with the configured parallelism.
 //   - dispatch/ForkJoinPoolConstants.scala:21-22 sets `MaxCap = 0x7FFF` and
 //     `DefaultKeepAliveMillis = 60000`.
 //   - reference.conf:476-514 defines `fork-join-executor.maximum-pool-size` and
@@ -28,7 +32,10 @@
 //     its effective worker limit to
 //     `min(max_pool_size, max(parallelism, blocked + min(minimum_runnable, parallelism)))`
 //     so waiting tasks run on compensating workers without deadlock or starvation.
-//   - Setting `minimum_runnable = 0` disables compensation entirely.
+//   - Setting `minimum_runnable = 0` disables compensation entirely. A pool whose
+//     configuration names no number uses `min(8, max(1, parallelism / 2))`.
+//   - The pool is at full throttle while at least `parallelism` workers run a task
+//     outside `blocking`. A blocked worker is not active.
 //   - Nested `blocking` calls on the same worker thread count as a single blocked
 //     worker until the outermost blocking section exits.
 //   - Exiting `blocking` (normally or via panic unwind) restores the blocked
@@ -55,6 +62,8 @@
 //   DoubleCountNestedBlock : nested `blocking` increments `blocked` twice
 //   NoSurplusRetirement    : cap never shrinks after `blocking` exits
 //   AcceptAfterShutdown    : accepts submissions after `shutdown`
+//   BlockedCountsAsActive  : full throttle compares all workers with the raised limit
+//   DefaultRunnableOfOne   : the default `minimum_runnable` is 1 for every parallelism
 module std_fork_join_blocking_contract {
   type Mode =
     | Fixed
@@ -65,6 +74,8 @@ module std_fork_join_blocking_contract {
     | DoubleCountNestedBlock
     | NoSurplusRetirement
     | AcceptAfterShutdown
+    | BlockedCountsAsActive
+    | DefaultRunnableOfOne
 
   type State = {
     mode: Mode,
@@ -85,6 +96,10 @@ module std_fork_join_blocking_contract {
     rejectedCount: int,
     closed: bool,
     allThreadsExited: bool,
+    // The answer of `is_at_full_throttle`.
+    fullThrottle: bool,
+    // Whether the configuration names neither a pool size nor a runnable minimum.
+    usesDefaults: bool,
     // Ghosts for contract invariants.
     acceptedAfterClose: bool,
     overCap: bool,
@@ -94,6 +109,19 @@ module std_fork_join_blocking_contract {
   }
 
   pure val MAX_ACCEPTED = 9
+
+  // `ForkJoinPoolConstants.MaxCap` (`ForkJoinPoolConstants.scala:21`).
+  pure val DEFAULT_MAX_POOL = 32767
+
+  // `resolveMinimumRunnable` for `-1` on JDK 25+
+  // (`ForkJoinExecutorConfigurator.scala:39-45`).
+  pure def defaultMinimumRunnable(parallelism: int): int =
+    val half = parallelism / 2
+    if (half < 1) 1 else if (half > 8) 8 else half
+
+  // `atFullThrottle` (`ForkJoinExecutorConfigurator.scala:72`).
+  pure def atFullThrottle(active: int, parallelism: int): bool =
+    active >= parallelism
 
   pure def effectiveLimit(parallelism: int, maxPool: int, minRunnable: int, blocked: int): int =
     val effMin = if (minRunnable < parallelism) minRunnable else parallelism
@@ -133,12 +161,16 @@ module std_fork_join_blocking_contract {
     val starved = nextWaiting > 0 and nextInFlight < trueCap
     val exceededMax = nextInFlight > st.maxPool
     val claimedSurplus = started > 0 and nextInFlight > trueCap
+    val full =
+      if (st.mode == BlockedCountsAsActive) nextInFlight >= cap
+      else atFullThrottle(nextRunning, st.parallelism)
     {
       ...st,
       highWaterCap: nextHighWater,
       runningCount: nextRunning,
       waitingCount: nextWaiting,
       allThreadsExited: exited,
+      fullThrottle: full,
       overCap: st.overCap or exceededMax,
       starvedWhileCompensable: st.starvedWhileCompensable or starved,
       surplusClaimed: st.surplusClaimed or claimedSurplus,
@@ -161,6 +193,8 @@ module std_fork_join_blocking_contract {
     rejectedCount: 0,
     closed: false,
     allThreadsExited: false,
+    fullThrottle: false,
+    usesDefaults: false,
     acceptedAfterClose: false,
     overCap: false,
     starvedWhileCompensable: false,
@@ -254,6 +288,13 @@ module std_fork_join_blocking_contract {
     }
   }
 
+  action startDefaultsOf(mode: Mode, parallelism: int, minRunnable: int): bool =
+    s' = { ...initState(mode, parallelism, DEFAULT_MAX_POOL, minRunnable), usesDefaults: true }
+
+  action startDefaults = startDefaultsOf(Fixed, 4, defaultMinimumRunnable(4))
+  action startDefaultRunnableOfOne = startDefaultsOf(DefaultRunnableOfOne, 4, 1)
+  action startTwoWorkers = startConfig(Fixed, 2, 3, 1)
+  action startBlockedCountsAsActive = startConfig(BlockedCountsAsActive, 2, 3, 1)
   action startCompensating = startConfig(Fixed, 1, 3, 1)
   action startDisabled = startConfig(Fixed, 1, 3, 0)
   action startNoCompensation = startConfig(NoCompensation, 1, 3, 1)
@@ -333,6 +374,12 @@ module std_fork_join_blocking_contract {
     finish,
   }
 
+  // Focused action mix that blocks enough workers to reach the runnable minimum.
+  action compensateStep = any {
+    submitOutside,
+    forkAndBlock,
+  }
+
   // ---- Invariants
 
   // Every accepted task is running, blocked, waiting, completed, or panicked.
@@ -358,6 +405,15 @@ module std_fork_join_blocking_contract {
   val cleanShutdownExit =
     s.allThreadsExited == (s.closed and s.runningCount == 0 and s.actualBlocked == 0 and s.waitingCount == 0)
 
+  // Full throttle counts the workers that run outside `blocking`.
+  val fullThrottleIgnoresBlocked = s.fullThrottle == (s.runningCount >= s.parallelism)
+
+  // While work waits, a pool of default settings keeps half of its parallelism,
+  // at least one and at most eight workers, runnable.
+  val defaultKeepsHalfRunnable =
+    (s.usesDefaults and s.waitingCount > 0) implies
+      (s.runningCount >= 8 or (s.runningCount >= 1 and 2 * s.runningCount + 1 >= s.parallelism))
+
   val invariant = and {
     tasksConserved,
     boundedByMaxPool,
@@ -366,6 +422,8 @@ module std_fork_join_blocking_contract {
     surplusNotClaimed,
     shutdownRejectsLate,
     cleanShutdownExit,
+    fullThrottleIgnoresBlocked,
+    defaultKeepsHalfRunnable,
   }
 
   // ---- Positive Runs
@@ -440,6 +498,32 @@ module std_fork_join_blocking_contract {
       .then(submitOutside)
       .expect(s.runningCount == 1 and s.waitingCount == 1 and invariant)
 
+  run fullThrottleIgnoresBlockedWorkersTest =
+    startTwoWorkers
+      .then(submitOutside)
+      .expect(not(s.fullThrottle) and invariant)
+      .then(submitOutside)
+      .expect(s.fullThrottle and invariant)
+      .then(enterBlock)
+      .expect(s.blockedCount == 1 and s.runningCount == 1 and not(s.fullThrottle) and invariant)
+      .then(exitBlock)
+      .expect(s.fullThrottle and invariant)
+
+  // `ForkJoinExecutorConfiguratorSpec.scala:101-108`.
+  run defaultMinimumRunnableFollowsParallelismTest =
+    startDefaults
+      .expect(and {
+        defaultMinimumRunnable(1) == 1,
+        defaultMinimumRunnable(2) == 1,
+        defaultMinimumRunnable(4) == 2,
+        defaultMinimumRunnable(8) == 4,
+        defaultMinimumRunnable(16) == 8,
+        defaultMinimumRunnable(64) == 8,
+      })
+      .then(3.reps(_ => submitOutside))
+      .then(3.reps(_ => forkAndBlock))
+      .expect(s.blockedCount == 3 and s.runningCount == 2 and s.waitingCount == 1 and invariant)
+
   // ---- Negative Controls
 
   run noCompensationViolatesTest =
@@ -493,4 +577,17 @@ module std_fork_join_blocking_contract {
       .then(closePool)
       .then(submitOutside)
       .expect(s.rejectedCount == 0 and not(shutdownRejectsLate) and not(invariant))
+
+  run blockedCountsAsActiveViolatesTest =
+    startBlockedCountsAsActive
+      .then(submitOutside)
+      .then(submitOutside)
+      .then(enterBlock)
+      .expect(s.runningCount == 1 and s.fullThrottle and not(fullThrottleIgnoresBlocked) and not(invariant))
+
+  run defaultRunnableOfOneViolatesTest =
+    startDefaultRunnableOfOne
+      .then(3.reps(_ => submitOutside))
+      .then(3.reps(_ => forkAndBlock))
+      .expect(s.runningCount == 1 and s.waitingCount == 2 and not(defaultKeepsHalfRunnable) and not(invariant))
 }

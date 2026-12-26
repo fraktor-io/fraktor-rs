@@ -200,6 +200,56 @@ fn the_replacement_runs_the_panicked_callbacks_tasks_before_the_payload_is_dropp
   assert_eq!(next(&received), "pool-2");
 }
 
+/// A panic payload whose drop waits inside a managed blocking section.
+struct PayloadThatBlocks {
+  entered: Sender<()>,
+  release: Receiver<()>,
+}
+
+impl Drop for PayloadThatBlocks {
+  fn drop(&mut self) {
+    blocking(|| {
+      self.entered.send(()).unwrap_or(());
+      self.release.recv_timeout(dilated(WAIT * 2)).unwrap_or(());
+    });
+  }
+}
+
+#[test]
+fn a_payload_dropped_after_the_replacement_does_not_block_the_replacements_slot() {
+  let pool = pool(1);
+  let (entered, enters) = channel();
+  let (release, released) = channel();
+  submit(&pool, move || panic::panic_any(PayloadThatBlocks { entered, release: released }));
+  next(&enters);
+
+  let (sent, _received) = channel();
+  let (_replacement, _reports) = hold_worker(&pool, &sent);
+
+  assert_eq!(pool.shared.lock().effective_limit(), 1, "the panicked thread compensates for a slot it handed over");
+  assert!(pool.is_at_full_throttle(), "the replacement runs a task");
+  release.send(()).unwrap();
+}
+
+#[test]
+fn a_payload_dropped_after_the_last_task_does_not_block_the_slot_its_worker_left() {
+  let pool = pool(1);
+  let (entered, enters) = channel();
+  let (release, released) = channel();
+  let (go, gate) = channel::<()>();
+  submit(&pool, move || {
+    next(&gate);
+    panic::panic_any(PayloadThatBlocks { entered, release: released });
+  });
+  // Without a waiting task the closed pool keeps the panicked thread, which then finds no task.
+  pool.shutdown();
+  go.send(()).unwrap();
+  next(&enters);
+
+  assert_eq!(pool.shared.lock().effective_limit(), 1, "the ended worker compensates for a slot it left");
+  release.send(()).unwrap();
+}
+
 #[test]
 fn a_refused_task_is_handed_back() {
   let pool = pool(1);
@@ -338,6 +388,19 @@ fn fork_join_config_clamps_max_pool_size_and_preserves_defaults() {
   let custom = default.with_max_pool_size(four).with_minimum_runnable(2);
   assert_eq!(custom.max_pool_size(), four);
   assert_eq!(custom.minimum_runnable(), 2);
+}
+
+/// The JDK 25+ cases of `ForkJoinExecutorConfiguratorSpec.scala:81-126, 188-193`.
+#[test]
+fn the_default_minimum_runnable_follows_pekkos_auto_policy() {
+  for (parallelism, expected) in
+    [(1, 1), (2, 1), (3, 1), (4, 2), (8, 4), (15, 7), (16, 8), (17, 8), (64, 8), (usize::MAX, 8)]
+  {
+    let config = ForkJoinConfig::new(NonZeroUsize::new(parallelism).unwrap());
+    assert_eq!(config.minimum_runnable(), expected, "parallelism {parallelism}");
+    assert_eq!(config.with_minimum_runnable(0).minimum_runnable(), 0);
+    assert_eq!(config.with_minimum_runnable(9).minimum_runnable(), 9);
+  }
 }
 
 #[test]
