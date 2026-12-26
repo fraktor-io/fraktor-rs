@@ -5034,6 +5034,8 @@
       "system-materializer-guardian-contract"
     ],
     "quint": [
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#initAuto",
+      "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#initManual",
       "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#createAdditional",
       "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#createContextMat",
       "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#materializeOnDefault",
@@ -5044,7 +5046,7 @@
       "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#terminateSystem",
       "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt#invariant"
     ],
-    "scope": "SystemMaterializer eager extension registration (SYSTEM_MATERIALIZER / SystemMaterializerId), /system/Materializers guardian parenting, additional system materializer isolation, and context-bound StreamMaterializer lifecycle (#2787, #2845)."
+    "scope": "SystemMaterializer eager extension registration (SYSTEM_MATERIALIZER / SystemMaterializerId), /system/Materializers guardian parenting, additional system materializer isolation, creation by the guardian that the caller awaits where an executor runs the internal dispatcher (WeakActorSystem::dispatcher_has_executor), and context-bound StreamMaterializer lifecycle (#2787, #2845, #3022)."
   },
   "stream-typed-materializer": {
     "mbt": [

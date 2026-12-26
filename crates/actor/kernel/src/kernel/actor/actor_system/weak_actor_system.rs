@@ -558,6 +558,18 @@ impl WeakActorSystem {
     self.default_task_executor.upgrade().unwrap_or_else(|| panic!("the actor system {} is gone", self.name))
   }
 
+  /// Returns whether an executor runs the actors on the dispatcher `id`, after any alias.
+  ///
+  /// It is false when they run only while a caller drives the system or on the
+  /// thread that sends to them. A caller may block until such an actor has done
+  /// something only when this is true. Pekko needs no such question, because its
+  /// dispatchers always have threads, except the calling-thread dispatcher of its
+  /// test kit.
+  #[doc(hidden)]
+  pub fn dispatcher_has_executor(&self, id: &str) -> bool {
+    Executor::lend(&self.upgrade(), |executor| executor.dispatcher_has_executor(id))
+  }
+
   /// Starts a handle whose shard runs `handler` for each delivered message.
   ///
   /// # Panics
