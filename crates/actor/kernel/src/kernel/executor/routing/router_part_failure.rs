@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Copyright (C) 2014-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Copyright (C) 2017-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Copyright (C) 2018-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Why a part of a router could not be created.
+
+use alloc::boxed::Box;
+
+use fraktor_actor_port::PanicPayload;
+
+use crate::kernel::actor::error::ActorCreationError;
+use crate::kernel::execution_host::catch_unwind;
+
+/// Why the head or a routee of a router could not be created.
+pub(super) enum RouterPartFailure {
+  /// What `RoutedActorRef.initialize` throws, which becomes the cause of a
+  /// `ConfigurationException` (`ActorRefProvider.scala:752-762`): the dispatcher
+  /// refused the first run, or could not make its executor.
+  Thrown(PanicPayload),
+  /// The creation was refused before anything was started.
+  Refused(ActorCreationError),
+}
+
+impl RouterPartFailure {
+  /// Runs `create`, and sorts its failure whether it returned the error or raised
+  /// it.
+  ///
+  /// # Errors
+  ///
+  /// Returns why the part could not be created.
+  pub(super) fn of<R>(create: impl FnOnce() -> Result<R, ActorCreationError>) -> Result<R, Self> {
+    match catch_unwind(create) {
+      | Ok(Ok(created)) => Ok(created),
+      | Ok(Err(ActorCreationError::RejectedExecution(rejected))) => Err(Self::Thrown(Box::new(rejected))),
+      | Ok(Err(error)) => Err(Self::Refused(error)),
+      | Err(payload) => Err(Self::Thrown(payload)),
+    }
+  }
+}

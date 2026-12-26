@@ -51,8 +51,8 @@ use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::PoisonPill;
 use crate::kernel::actor::Props;
 use crate::kernel::actor::Terminated;
+use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
-use crate::kernel::execution_host::{catch_unwind, resume_panic};
 use crate::kernel::message::Message;
 use crate::kernel::routing::consistent_hashing::ConsistentHashMapping;
 use crate::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic;
@@ -75,6 +75,9 @@ use crate::kernel::routing::Router;
 use crate::kernel::routing::RoutingLogic;
 use crate::kernel::routing::SmallestMailboxRoutingLogic;
 use crate::kernel::sync::Arc;
+
+mod router_part_failure;
+use router_part_failure::RouterPartFailure;
 
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::supervision::FailureCause;
@@ -537,18 +540,19 @@ impl SharedTables {
       let parent_for_cleanup = parent.clone();
       let head_ref_for_abort = head_ref.clone();
       let head = NewActor::new(name, head_ref, ActorRefKind::RouterHead, head_props, (setup, mailbox));
-      let installed = self.install_actor(head, parent, strategy, origin, recheck_parent);
-      if let Err(error) = installed {
+      let installed = RouterPartFailure::of(|| self.install_actor(head, parent, strategy, origin, recheck_parent));
+      return installed.map_err(|failure| {
         // A routee may hold the head, which holds its routees.
         routed.set_routees(Vec::new());
-        if let ActorCreationError::RejectedExecution(rejected) = error {
-          self.abort_rejected_router_head(&head_ref_for_abort, parent_for_cleanup.as_ref());
-          let problem = Self::router_queue_problem(&head_ref_for_abort.path(), &props);
-          return Err(Self::refuse_queue(problem, Box::new(rejected)).into());
+        match failure {
+          | RouterPartFailure::Thrown(payload) => {
+            self.abort_rejected_router_head(&head_ref_for_abort, parent_for_cleanup.as_ref());
+            let problem = Self::router_queue_problem(&head_ref_for_abort.path(), &props);
+            Self::refuse_queue(problem, payload).into()
+          },
+          | RouterPartFailure::Refused(error) => error,
         }
-        return Err(error);
-      }
-      return installed;
+      });
     }
 
     let Some(router_config) = draft.props.router().cloned() else {
@@ -660,26 +664,24 @@ impl SharedTables {
           return Err(error.into());
         },
       };
-      let started = catch_unwind(|| Self::start_installed_actor(&head_mailbox));
-      let started = started.unwrap_or_else(|payload| {
-        endpoint.abandon_holding();
-        resume_panic(payload)
-      });
-      if let Err(error) = started {
-        if let ActorCreationError::RejectedExecution(rejected) = error {
+      match RouterPartFailure::of(|| Self::start_installed_actor(&head_mailbox)) {
+        | Ok(()) => {},
+        | Err(RouterPartFailure::Thrown(payload)) => {
           // `RoutedActorCell.start` does not stop routees when `super.start()`
           // throws (`RoutedActorCell.scala:114-130`, #2651).
           self.abort_rejected_router_head_keeping_routees(&head_ref, parent_for_cleanup.as_ref());
           endpoint.return_held_to_head();
           let problem = Self::router_queue_problem(&head_ref.path(), &props);
-          return Err(Self::refuse_queue(problem, Box::new(rejected)).into());
-        }
-        self.free_failed_router_name(parent_for_cleanup.as_ref(), &head_ref);
-        self.abort_rejected_router_head(&head_ref, parent_for_cleanup.as_ref());
-        endpoint.return_held_to_head();
-        return Err(error);
+          return Err(Self::refuse_queue(problem, payload).into());
+        },
+        | Err(RouterPartFailure::Refused(error)) => {
+          self.free_failed_router_name(parent_for_cleanup.as_ref(), &head_ref);
+          self.abort_rejected_router_head(&head_ref, parent_for_cleanup.as_ref());
+          endpoint.return_held_to_head();
+          return Err(error);
+        },
       }
-      if let Err(error) = self.finish_pool_routees_start(&head_ref, &endpoint, problem) {
+      if let Err(error) = Self::finish_pool_routees_start(&head_ref, &endpoint, problem) {
         self.free_failed_router_name(parent_for_cleanup.as_ref(), &head_ref);
         self.abort_rejected_router_head(&head_ref, parent_for_cleanup.as_ref());
         return Err(error.into());
@@ -796,14 +798,13 @@ impl SharedTables {
   /// Flushes messages held during pool startup once the router head has been
   /// scheduled (`RepointableActorRef.scala:129-131, 224-250`, #2652).
   pub(super) fn finish_pool_routees_start(
-    &self,
     head: &ActorRef,
     endpoint: &RoutedEndpoint,
     problem: String,
   ) -> Result<(), ConfigurationException> {
     if let Err(payload) = ActorError::catch(|| endpoint.started()) {
       endpoint.abandon_holding();
-      self.abandon_initial_routees(head, endpoint);
+      Self::abandon_initial_routees(head, endpoint);
       return Err(Self::refuse_queue(problem, payload));
     }
     Ok(())
@@ -820,24 +821,26 @@ impl SharedTables {
         | Ok(name) => {
           let routee = NewActor::new(name, routee_ref, ActorRefKind::Child, props, mailbox);
           let strategy = SupervisorStrategy::default_strategy();
-          self.install_actor(routee, Some(head.clone()), strategy, SpawnOrigin::Inherited, false)
+          RouterPartFailure::of(|| {
+            self.install_actor(routee, Some(head.clone()), strategy, SpawnOrigin::Inherited, false)
+          })
         },
         | Err(error) => {
           drop(mailbox.1.close());
-          Err(error)
+          Err(RouterPartFailure::Refused(error))
         },
       };
       let routee_ref = match installed {
         | Ok(routee_ref) => routee_ref,
-        | Err(ActorCreationError::RejectedExecution(rejected)) => {
+        | Err(RouterPartFailure::Thrown(payload)) => {
           for routee in pending {
             routee.abandon();
           }
           pool.endpoint.set_routees(initial_routees);
-          self.abandon_initial_routees(head, &pool.endpoint);
-          return Err(Self::refuse_queue(pool.problem, Box::new(rejected)));
+          Self::abandon_initial_routees(head, &pool.endpoint);
+          return Err(Self::refuse_queue(pool.problem, payload));
         },
-        | Err(_) => {
+        | Err(RouterPartFailure::Refused(_)) => {
           for routee in pending {
             routee.abandon();
           }
@@ -845,7 +848,7 @@ impl SharedTables {
           return Ok(());
         },
       };
-      self.watch(head, &routee_ref);
+      Self::queue_head_watch(head, SystemMessage::Watch { watchee: routee_ref.clone(), watcher: head.clone() });
       initial_routees.push(Routee::ActorRef(routee_ref));
     }
     pool.endpoint.set_routees(initial_routees);
@@ -878,7 +881,7 @@ impl SharedTables {
     let due = match ActorError::catch(|| pool.resizer().is_time_for_resize(0)) {
       | Ok(due) => due,
       | Err(payload) => {
-        self.abandon_initial_routees(head, endpoint);
+        Self::abandon_initial_routees(head, endpoint);
         return Err(Self::refuse_queue(problem, payload));
       },
     };
@@ -896,26 +899,26 @@ impl SharedTables {
         if let Some(record) = prior_record {
           pool.restore_exploring_record(record);
         }
-        self.abandon_initial_routees(head, endpoint);
+        Self::abandon_initial_routees(head, endpoint);
         return Err(Self::refuse_queue(problem, payload));
       },
     };
     if requested > 0 {
       for _ in 0..requested {
-        match self.try_spawn_pool_routee(head, routee_props.clone()) {
+        match RouterPartFailure::of(|| self.try_spawn_pool_routee(head, routee_props.clone())) {
           | Ok(routee) => {
-            self.watch(head, &routee);
+            Self::queue_head_watch(head, SystemMessage::Watch { watchee: routee.clone(), watcher: head.clone() });
             endpoint.add_routee(Routee::ActorRef(routee));
           },
-          | Err(error) => {
+          | Err(failure) => {
             if let Some(record) = prior_record {
               pool.restore_exploring_record(record);
             }
-            self.abandon_initial_routees(head, endpoint);
-            return Err(match error {
-              | ActorCreationError::Configuration(error) => error,
-              | ActorCreationError::RejectedExecution(rejected) => Self::refuse_queue(problem, Box::new(rejected)),
-              | other => panic!("spawn cannot conflict on child name: {other:?}"),
+            Self::abandon_initial_routees(head, endpoint);
+            return Err(match failure {
+              | RouterPartFailure::Thrown(payload) => Self::refuse_queue(problem, payload),
+              | RouterPartFailure::Refused(ActorCreationError::Configuration(error)) => error,
+              | RouterPartFailure::Refused(other) => panic!("spawn cannot conflict on child name: {other:?}"),
             });
           },
         }
@@ -925,7 +928,7 @@ impl SharedTables {
       endpoint.remove_routees(abandon);
       for routee in abandon {
         if let Routee::ActorRef(actor_ref) = routee {
-          self.unwatch(head, actor_ref);
+          Self::queue_head_watch(head, SystemMessage::Unwatch { watchee: actor_ref.clone(), watcher: head.clone() });
           actor_ref.tell(PoisonPill, head.clone());
         }
       }
@@ -933,13 +936,30 @@ impl SharedTables {
     Ok(())
   }
 
+  /// Queues the `Watch` or `Unwatch` of a routee at `head` without asking for a
+  /// run. None is needed: `head` has not started, or this is its own run, or its
+  /// start is being refused and the close of its mailbox takes the message out.
+  ///
+  /// `RoutedActorCell.start` watches its routees itself, before `super.start()`
+  /// uses the dispatcher of the head for the first time
+  /// (`RoutedActorCell.scala:114-130`). A run asked for here would take the failure
+  /// of that first use, and the start of the head would not see it (#3010).
+  fn queue_head_watch(head: &ActorRef, message: SystemMessage) {
+    let Some(mailbox) = head.mailbox_endpoint() else {
+      return;
+    };
+    if let Err(refused) = mailbox.system_enqueue(message) {
+      mailbox.route_refused_system(refused, head.clone());
+    }
+  }
+
   /// Stops the routees a pool whose start is refused has made.
-  fn abandon_initial_routees(&self, head: &ActorRef, endpoint: &RoutedEndpoint) {
+  fn abandon_initial_routees(head: &ActorRef, endpoint: &RoutedEndpoint) {
     let started = endpoint.routees();
     endpoint.set_routees(Vec::new());
     for routee in started {
       if let Routee::ActorRef(actor_ref) = routee {
-        self.unwatch(head, &actor_ref);
+        Self::queue_head_watch(head, SystemMessage::Unwatch { watchee: actor_ref.clone(), watcher: head.clone() });
         actor_ref.tell(PoisonPill, head.clone());
       }
     }
@@ -949,7 +969,7 @@ impl SharedTables {
   /// held messages (used on restart retry when the head is already running).
   pub(super) fn start_planned_pool(&self, head: &ActorRef, plan: PoolPlan) -> Result<(), ConfigurationException> {
     let (endpoint, problem) = self.start_planned_pool_holding(head, plan)?;
-    self.finish_pool_routees_start(head, &endpoint, problem)
+    Self::finish_pool_routees_start(head, &endpoint, problem)
   }
 
   /// Prepares and starts the first routees of an attached pool in its

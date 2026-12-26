@@ -3360,6 +3360,12 @@ nodes:
     - test: a_dispatcher_without_a_thread_stops_the_system_at_its_first_actor_and_not_before
       kind: auxiliary
       reason: "#2399 の互換検証。fixed-pool-size が 0 の dispatcher は、lookup でも system の起動でもなく、最初のアクターを始める時に断られ、system が終わることを示す（Dispatcher.scala:52-54）。"
+    - test: a_child_on_a_dispatcher_without_a_thread_fails_its_parent_and_nobody_else
+      kind: auxiliary
+      reason: "#3010 の互換検証。fixed-pool-size が 0 の dispatcher で子を始めると、その親だけが失敗し、ほかのアクターと system は続くことを示す（Children.scala:348-349、ActorCell.scala:541-544）。"
+    - test: a_router_with_a_part_on_a_dispatcher_without_a_thread_is_refused_and_frees_its_name
+      kind: auxiliary
+      reason: "#3010 の互換検証。ルーターの head か routee の dispatcher が実行器を作れないとき、原因を持つ ConfigurationException を返し、名前を空け、system が終われることを示す（ActorRefProvider.scala:752-762、Children.scala:322-337）。"
   goal: null
 - id: actor-tests/src/test/scala/org/apache/pekko/io/dns/internal/DnsClientSpec.scala
   name: actor-tests:DnsClientSpec

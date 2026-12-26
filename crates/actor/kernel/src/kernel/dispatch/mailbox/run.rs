@@ -217,8 +217,7 @@ impl<C: MailboxCell> Mailbox<C> {
   ///
   /// The start of an actor does not report it. Pekko does not catch it there
   /// (`actor/dungeon/Dispatch.scala:130-134`), so it fails the caller of
-  /// `context.actorOf`, or the guardian after `system.actorOf`. That is not
-  /// done here yet (#2483).
+  /// `context.actorOf`, or the guardian after `system.actorOf`.
   ///
   /// [`SharedTables::report_rejected_send`]: crate::kernel::executor::SharedTables::report_rejected_send
   pub(crate) fn hand_over(&self, task: ManualTask<C>) -> bool {

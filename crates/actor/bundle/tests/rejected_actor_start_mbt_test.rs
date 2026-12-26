@@ -15,12 +15,14 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Real-path `quint-connect` MBT replay of
-//! `crates/actor/kernel/specs/interface/rejected_actor_start_contract.qnt` (#2483).
+//! `crates/actor/kernel/specs/interface/rejected_actor_start_contract.qnt` (#2483, #3010).
 
 use std::{
   cell::RefCell,
   collections::BTreeMap,
+  mem,
   num::NonZeroUsize,
+  panic::{catch_unwind, AssertUnwindSafe},
   rc::Rc,
   sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -49,6 +51,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   routing::router_config::{GroupRouterConfig, PoolKind, RouterConfig},
 };
+use fraktor_actor_port::executor::{ExecutorKind, ExecutorSettings, FixedPoolSize};
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver as ItfReplayDriver, ReplayMode, StepView};
@@ -62,6 +65,7 @@ const SPEC: &str = "../kernel/specs/interface/rejected_actor_start_contract.qnt"
 const SEED: &str = "0x2483";
 const REJECTING_DISPATCHER: &str = "rejecting-dispatcher";
 const DISPATCHER_SRC: &str = "org.apache.pekko.dispatch.Dispatcher";
+const NO_THREADS: &str = "a thread pool cannot have a fixed-pool-size of 0";
 const REJECTED_TWICE: &str = "registerForExecution was rejected twice!";
 const WAIT_LIMIT: Duration = Duration::from_secs(10);
 
@@ -122,6 +126,25 @@ fn pool(threads: usize) -> ThreadPoolExecutorFactory {
   ThreadPoolExecutorFactory::new(NonZeroUsize::new(threads).expect("non-zero thread count"))
 }
 
+/// The dispatchers of a system with one named [`REJECTING_DISPATCHER`] whose pool
+/// cannot be made, because its size is 0.
+fn unmakeable_dispatchers() -> Dispatchers {
+  let no_threads =
+    ExecutorSettings::empty().with_executor(ExecutorKind::ThreadPool).with_fixed_pool_size(FixedPoolSize::Threads(0));
+  Dispatchers::with_defaults().with_executor_settings(REJECTING_DISPATCHER, no_threads).with_executor(
+    DEFAULT_DISPATCHER_ID,
+    Arc::new(pool(2)),
+    Throughput::new(5),
+  )
+}
+
+/// Returns whether an actor that has nothing to do with the failure answers.
+fn unrelated_actor_answers(unrelated: &ActorRef, system: &ActorSystem) -> bool {
+  let answered = Arc::new(AtomicBool::new(false));
+  unrelated.tell(Arc::clone(&answered), system.dead_letters());
+  wait_until(|| answered.load(Ordering::SeqCst))
+}
+
 fn pooled_system(dispatchers: Dispatchers) -> ActorSystem {
   let guardian =
     GuardianSupervisorStrategy::new(|| SupervisorStrategy::default_strategy().with_decider(|_, _| Directive::Restart));
@@ -148,6 +171,18 @@ fn record_reports(system: &mut ActorSystem) -> Arc<Mutex<Vec<(String, String)>>>
 
 fn count_rejection_reports(reports: &Arc<Mutex<Vec<(String, String)>>>) -> i64 {
   reports.lock().unwrap().iter().filter(|(src, msg)| src == DISPATCHER_SRC && msg == REJECTED_TWICE).count() as i64
+}
+
+/// Sets the flag it is sent.
+struct Answers;
+
+impl Actor for Answers {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(answered) = message.downcast_ref::<Arc<AtomicBool>>() {
+      answered.store(true, Ordering::SeqCst);
+    }
+    Ok(())
+  }
 }
 
 struct CountingActor;
@@ -321,7 +356,109 @@ impl Harness {
     self.state.system_alive = !system.is_terminated();
   }
 
+  fn run_plain_unmakeable(&mut self) {
+    type Outcome = Arc<Mutex<Option<(bool, bool)>>>;
+    struct Spawner(Outcome);
+    impl Actor for Spawner {
+      fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+        let props = Props::new(|| CountingActor).with_dispatcher(REJECTING_DISPATCHER);
+        let created = catch_unwind(AssertUnwindSafe(|| context.actor_of(props, "child")));
+        let thrown = created.is_err_and(|payload| payload.downcast_ref::<&str>() == Some(&NO_THREADS));
+        *self.0.lock().unwrap() = Some((thrown, context.child("child").is_some()));
+        Ok(())
+      }
+    }
+    let mut system = pooled_system(unmakeable_dispatchers());
+    let reports = record_reports(&mut system);
+    let unrelated = system.actor_of(Props::new(|| Answers));
+    let outcome = Outcome::default();
+    let parent = system.actor_of(Props::new({
+      let outcome = Arc::clone(&outcome);
+      move || Spawner(Arc::clone(&outcome))
+    }));
+    parent.tell("spawn", system.dead_letters());
+    assert!(wait_until(|| outcome.lock().unwrap().is_some()));
+    let (thrown, registered) = outcome.lock().unwrap().take().unwrap();
+    self.state.child_registered = registered;
+    self.state.last_outcome = String::from(if thrown { "plain_unmakeable_retained" } else { "unexpected" });
+    self.state.system_alive = unrelated_actor_answers(&unrelated, &system) && !system.is_terminated();
+    self.state.last_error_count = count_rejection_reports(&reports);
+    // The child never ends, and its parent waits for it (`dungeon/Children.scala:132-146`),
+    // so the drop of the system would wait for its whole time limit.
+    mem::forget(system);
+  }
+
+  fn run_plain_unmakeable_unhandled(&mut self) {
+    struct Parent(Arc<AtomicUsize>);
+    impl Actor for Parent {
+      fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+        context.actor_of(Props::new(|| CountingActor).with_dispatcher(REJECTING_DISPATCHER), "child")?;
+        Ok(())
+      }
+
+      fn pre_restart(
+        &mut self,
+        _context: &mut ActorContext<'_>,
+        _reason: &FailureCause,
+        _message: Option<&Message>,
+      ) -> Result<(), ActorError> {
+        Ok(())
+      }
+
+      fn post_restart(&mut self, _context: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+      }
+    }
+    let mut system = pooled_system(unmakeable_dispatchers());
+    let reports = record_reports(&mut system);
+    let unrelated = system.actor_of(Props::new(|| Answers));
+    let restarts = Arc::new(AtomicUsize::new(0));
+    let parent = system.actor_of(Props::new({
+      let restarts = Arc::clone(&restarts);
+      move || Parent(Arc::clone(&restarts))
+    }));
+    parent.tell("spawn", system.dead_letters());
+    let restarted = wait_until(|| restarts.load(Ordering::SeqCst) == 1);
+    self.state.parent_restarts += restarts.load(Ordering::SeqCst) as i64;
+    self.state.last_outcome = String::from(if restarted { "unmakeable_parent_restarted" } else { "unexpected" });
+    self.state.system_alive = unrelated_actor_answers(&unrelated, &system) && !system.is_terminated();
+    self.state.last_error_count = count_rejection_reports(&reports);
+    // As in `run_plain_unmakeable`.
+    mem::forget(system);
+  }
+
+  fn run_system_actor_of_unmakeable(&mut self) {
+    let mut system = pooled_system(unmakeable_dispatchers());
+    let reports = record_reports(&mut system);
+    let _actor = system.actor_of(Props::new(|| CountingActor).with_dispatcher(REJECTING_DISPATCHER));
+    self.state.system_alive = !wait_until(|| system.when_terminated().is_completed());
+    self.state.last_error_count = count_rejection_reports(&reports);
+    self.state.last_outcome = String::from("system_actor_of_unmakeable_terminated");
+  }
+
   fn run_router_rejected(&mut self, kind: &'static str, expected_outcome: &'static str) {
+    let rejecting = Rejecting::default();
+    rejecting.set(true);
+    let dispatchers = Dispatchers::with_defaults()
+      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
+      .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
+    self.run_failing_router(kind, expected_outcome, dispatchers, || rejecting.set(false));
+  }
+
+  fn run_router_unmakeable(&mut self, kind: &'static str, expected_outcome: &'static str) {
+    self.run_failing_router(kind, expected_outcome, unmakeable_dispatchers(), || {});
+  }
+
+  /// Creates a router of `kind` whose head or routee is on the failing dispatcher
+  /// of `dispatchers`. `recover` ends the failure once it has been seen.
+  fn run_failing_router(
+    &mut self,
+    kind: &'static str,
+    expected_outcome: &'static str,
+    dispatchers: Dispatchers,
+    recover: impl FnOnce(),
+  ) {
     type RouterOutcome = Arc<Mutex<Option<(Result<ActorRef, ActorCreationError>, bool)>>>;
     struct PoolRouteeProbe {
       started: Arc<AtomicUsize>,
@@ -379,11 +516,6 @@ impl Harness {
         Ok(())
       }
     }
-    let rejecting = Rejecting::default();
-    rejecting.set(true);
-    let dispatchers = Dispatchers::with_defaults()
-      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(2)), Throughput::new(5))
-      .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(5));
     let mut system = pooled_system(dispatchers);
     let reports = record_reports(&mut system);
     let outcome = Arc::new(Mutex::new(None));
@@ -419,7 +551,7 @@ impl Harness {
       self.state.refused_pool_routees_alive =
         routee_started.load(Ordering::SeqCst) == 1 && routee_stopped.load(Ordering::SeqCst) == 0;
     }
-    rejecting.set(false);
+    recover();
     // The name is taken again only after the parent has handled `Supervise`: a
     // name in use counts as registered (`dungeon/Children.scala:169-179`).
     let retried = Arc::new(Mutex::new(None));
@@ -427,16 +559,28 @@ impl Harness {
     assert!(wait_until(|| retried.lock().unwrap().is_some()));
     let retry_ok = retried.lock().unwrap().unwrap();
     let (result, name_free) = outcome.lock().unwrap().take().unwrap();
+    let is_created = result.is_ok();
     let has_config_rejection = match result {
       | Err(ActorCreationError::Configuration(err)) => {
-        err.with_cause_ref::<RejectedExecutionException, _>(|_| ()).expect("cause lock").is_some()
+        let refused = err.with_cause_ref::<RejectedExecutionException, _>(|_| ()).expect("cause lock");
+        let unmakeable = err.with_cause_ref::<&'static str, _>(|text| *text == NO_THREADS).expect("cause lock");
+        if expected_outcome.contains("unmakeable") {
+          unmakeable == Some(true)
+        } else {
+          refused.is_some()
+        }
       },
       | _ => false,
     };
     self.state.router_name_free = name_free && retry_ok;
     self.state.last_error_count = count_rejection_reports(&reports);
-    self.state.last_outcome =
-      if has_config_rejection { String::from(expected_outcome) } else { String::from("unexpected") };
+    self.state.last_outcome = String::from(if has_config_rejection {
+      expected_outcome
+    } else if is_created {
+      "router_created"
+    } else {
+      "unexpected"
+    });
     self.state.system_alive = !system.is_terminated();
   }
 
@@ -657,6 +801,21 @@ impl Harness {
       | "attachedPoolHeadRejected" | "mutantAttachedPoolRoutesHeldMessages" => self.run_attached_pool_head_rejected(),
       | "refusedChildOutlivesParent" | "mutantRefusedChildReleased" => self.run_refused_child_outlives_parent(),
       | "systemActorOfRejected" | "mutantSystemActorOfStaysAlive" => self.run_system_actor_of_rejected(),
+      | "spawnPlainUnmakeable" => self.run_plain_unmakeable(),
+      | "spawnPlainUnmakeableUnhandled" | "mutantUnmakeableEndsSystem" => self.run_plain_unmakeable_unhandled(),
+      | "spawnPoolRouterHeadUnmakeable" | "mutantUnmakeablePoolHeadCreated" => {
+        self.run_router_unmakeable("pool_head", "pool_head_unmakeable_config_err");
+      },
+      | "spawnGroupRouterHeadUnmakeable" | "mutantUnmakeableLeaksRouterName" => {
+        self.run_router_unmakeable("group_head", "group_head_unmakeable_config_err");
+      },
+      | "spawnFixedPoolRouteeUnmakeable" => {
+        self.run_router_unmakeable("fixed_routee", "fixed_pool_routee_unmakeable_config_err");
+      },
+      | "spawnResizablePoolRouteeUnmakeable" => {
+        self.run_router_unmakeable("resizable_routee", "resizable_pool_routee_unmakeable_config_err");
+      },
+      | "systemActorOfUnmakeable" | "mutantSystemActorOfUnmakeableStaysAlive" => self.run_system_actor_of_unmakeable(),
       | "stayTerminated" => {},
       | other => panic!("unexpected Quint action: {other}"),
     }
@@ -784,6 +943,13 @@ fn rejected_actor_start_matches_quint() {
     "attachedPoolHeadRejected",
     "refusedChildOutlivesParent",
     "systemActorOfRejected",
+    "spawnPlainUnmakeable",
+    "spawnPlainUnmakeableUnhandled",
+    "spawnPoolRouterHeadUnmakeable",
+    "spawnGroupRouterHeadUnmakeable",
+    "spawnFixedPoolRouteeUnmakeable",
+    "spawnResizablePoolRouteeUnmakeable",
+    "systemActorOfUnmakeable",
   ] {
     let single = replay_action(action, 1, 1);
     assert_eq!(single.steps_replayed, 1, "{action} must replay 1 step");
@@ -806,6 +972,10 @@ fn rejected_actor_start_rejects_mutants() {
     ("mutantAttachedPoolRoutesHeldMessages", vec!["attachedRouteeDelivered"]),
     ("mutantRefusedChildReleased", vec!["refusedChildReleased"]),
     ("mutantRefusedPoolOmitsUnregisteredError", vec!["refusedPoolRouteesAlive", "unregisteredSuperviseError"]),
+    ("mutantUnmakeableEndsSystem", vec!["systemAlive"]),
+    ("mutantUnmakeableLeaksRouterName", vec!["routerNameFree"]),
+    ("mutantUnmakeablePoolHeadCreated", vec!["routerNameFree", "lastOutcome", "unregisteredSuperviseError"]),
+    ("mutantSystemActorOfUnmakeableStaysAlive", vec!["systemAlive"]),
   ];
   for (action, fields) in mutants {
     let trail = replay_action(action, 1, 1);

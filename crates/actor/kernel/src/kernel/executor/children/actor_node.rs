@@ -57,8 +57,9 @@ pub(crate) struct ActorNode {
   /// head was rejected; lets its descendants resolve it as their live parent
   /// while `active` is `true`.
   unparented: AtomicBool,
-  /// `true` once the start of this actor in its parent's run was refused. Such
-  /// an actor stays unstarted for ever (`RepointableActorRef.scala:129-131`).
+  /// `true` once the start of this actor failed: its dispatcher refused the first
+  /// run, or could not make its executor. One that its parent starts later stays
+  /// unstarted for ever (`RepointableActorRef.scala:129-131`).
   start_refused: AtomicBool,
   deferred_pool: LockCell<Option<DeferredPool>>,
   children: Arc<ChildrenHub>,
@@ -122,12 +123,12 @@ impl ActorNode {
     self.is_dead_letter_listener
   }
 
-  /// Records that the start of this actor in its parent's run was refused.
+  /// Records that the start of this actor failed.
   pub(in super::super) fn mark_start_refused(&self) {
     self.start_refused.store(true, Ordering::Release);
   }
 
-  /// Returns whether the start of this actor in its parent's run was refused.
+  /// Returns whether the start of this actor failed.
   pub(in super::super) fn is_start_refused(&self) -> bool {
     self.start_refused.load(Ordering::Acquire)
   }
