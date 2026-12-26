@@ -22038,6 +22038,12 @@ nodes:
     - test: persistence_creates_recovery_permitter_with_default_limit_50
       kind: auxiliary
       reason: 'The default limit and the path of the permitter (reference.conf:18, Persistence.scala:225-228), which this Pekko spec configures away (#2488).'
+    - test: a_permit_returned_without_a_grant_fails_the_permitter_with_a_typed_error
+      kind: auxiliary
+      reason: 'The typed error of a permit returned without a grant (RecoveryPermitter.scala:81), which no case of this Pekko spec shows (#3040).'
+    - test: an_actor_without_a_persistence_id_fails_its_start_with_a_typed_error
+      kind: auxiliary
+      reason: 'The typed error of an actor without a persistenceId (Eventsourced.scala:265), which no case of this Pekko spec shows (#3040).'
   goal: null
   verified_against: v2.0.0
 - id: persistence/src/test/scala/org/apache/pekko/persistence/journal/ReplayFilterSpec.scala
