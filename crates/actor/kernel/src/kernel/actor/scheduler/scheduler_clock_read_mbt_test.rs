@@ -14,23 +14,27 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! #2276, #3020: replays `crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt` traces
+//! #2276, #3020, #3044: replays `crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt` traces
 //! on a real [`LightArrayRevolverScheduler`](super::super::LightArrayRevolverScheduler),
 //! via `quint-connect`.
 //!
-//! `readClock(t)` starts `next_tick` on a thread of its own and returns once
+//! `readClock(t)` starts a step on a thread of its own and returns once
 //! that thread holds the time it read; `lockStep(t)` lets it go on to the
 //! wheel lock and waits for it to end. `call(t, delay)` and `fileCall(t)` hold
 //! a `schedule_once` in the same way, on the wheel of a system without a
-//! thread (`byHand`). After every step the replay compares the number of queued
+//! thread (`byHand`). Otherwise the wheel has a thread, whose ticks the replay
+//! makes, and `driveBeside` drives the wheel by hand as well. After every step the replay compares the number of queued
 //! tasks, the tasks that ran with the time they ran at, and how long the step
 //! sleeps. Every step is observed when it happens.
 //!
-//! The controls replay the spec's broken steps. A step files a task
-//! scheduled after its read too (`queued`), runs a task the wheel
-//! passed at the next tick (`fired`), and sleeps at most one tick (`slept`). A
-//! call files its own task, and leaves one scheduled after its read (`queued`).
+//! The controls replay the spec's broken steps. A drive does not touch a wheel
+//! that has a thread (`queued`, `fired`). A step files a task scheduled after its
+//! read too (`queued`), and does not sleep from a time read before the wheel moved
+//! (`slept`). A call files its own task, so that it runs at the next tick when the
+//! wheel has passed it (`fired`), and leaves one scheduled after its read
+//! (`queued`).
 
+use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::String;
@@ -48,13 +52,16 @@ use spin::Mutex;
 
 use super::stale_clock_read_test::{PausedStep, PausingClock};
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
+use crate::kernel::actor::scheduler::wheel::TickDriver;
 use crate::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler};
+use crate::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{
-  assert_all_rejected, pick_bool, pick_i64, rejected_as_named, run_mbt_with_step, ChannelBoundary,
+  assert_all_rejected, pick_bool, pick_i64, rejected_as_named, run_mbt_with_step, ChannelBoundary, CondvarSignal,
 };
 use fraktor_actor_port::scheduler::TickOutcome;
-use fraktor_actor_port::Clock;
+use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
+use fraktor_actor_port::{Clock, WakeSignal, WakeSignalFactory};
 
 const SPEC: &str = "../../crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt";
 const SEED: &str = "0x2276";
@@ -82,7 +89,24 @@ fn size_of<'de, D: Deserializer<'de>>(deserializer: D) -> result::Result<usize, 
   BTreeSet::<Entry>::deserialize(deserializer).map(|queued| queued.len())
 }
 
+/// The platform of the scheduler's thread. The thread does nothing of its own:
+/// the replay makes its ticks.
+struct ReplayedThread;
+
+impl ThreadSpawner for ReplayedThread {
+  fn spawn(&self, _name: &str, _body: Box<dyn FnOnce() + Send>) -> result::Result<(), NoThread> {
+    Ok(())
+  }
+}
+
+impl WakeSignalFactory for ReplayedThread {
+  fn new_signal(&self) -> Box<dyn WakeSignal> {
+    Box::new(CondvarSignal::new())
+  }
+}
+
 struct World {
+  by_hand: bool,
   clock: Arc<PausingClock>,
   scheduler: Arc<LightArrayRevolverScheduler>,
   /// The held steps, and the held calls, which have no outcome.
@@ -98,19 +122,21 @@ fn in_ticks(duration: Duration) -> i64 {
 
 impl World {
   /// The spec starts with a wheel that has caught up with the clock. The wheel
-  /// of a system that has not started a thread is moved by hand. A wheel of its
-  /// own leaves the queue to its steps, as one with a thread does.
+  /// of a system that has not started a thread is moved by hand.
   fn new(by_hand: bool) -> Self {
     let clock = Arc::new(PausingClock::new());
     let installed = Arc::clone(&clock) as Arc<dyn Clock>;
     let settings = SchedulerSettings::new(TICK).with_ticks_per_wheel(WHEEL_SIZE);
-    let scheduler = Arc::new(if by_hand {
-      LightArrayRevolverScheduler::new_with_clock(settings, Arc::new(ChannelBoundary::new()), None, Some(installed))
-    } else {
-      LightArrayRevolverScheduler::new(settings, installed)
-    });
+    let boundary = Arc::new(ChannelBoundary::new());
+    let scheduler = Arc::new(LightArrayRevolverScheduler::new_with_clock(settings, boundary, None, Some(installed)));
     while scheduler.next_tick() == TickOutcome::Advanced {}
+    if !by_hand {
+      let threads = MonitorableThreadFactory::new("wheel", Some(Arc::new(ReplayedThread)));
+      LightArrayRevolverScheduler::start_background(&scheduler, Arc::new(threads), Some(&ReplayedThread))
+        .expect("the thread starts");
+    }
     Self {
+      by_hand,
       clock,
       scheduler,
       paused: BTreeMap::new(),
@@ -202,7 +228,16 @@ impl ReplayDriver for ClockReadDriver {
         Ok(())
       },
       | "readClock" => {
-        world.hold(pick_i64(step, "t")?, |scheduler| Some(scheduler.next_tick()));
+        let by_hand = world.by_hand;
+        world.hold(pick_i64(step, "t")?, move |scheduler| {
+          Some(if by_hand { scheduler.next_tick() } else { scheduler.inner.driver_tick(TickDriver::Background) })
+        });
+        Ok(())
+      },
+      | "driveBeside" | "bugStepsBeside" => {
+        world.scheduler.fire_due_tasks(&|| {});
+        world.scheduler.fire_due_tasks_in_turn(&|| {});
+        world.scheduler.next_tick();
         Ok(())
       },
       | "lockStep" | "bugLeavesUnseen" | "bugFilesBehind" | "bugSleepsLong" | "fileCall" | "bugCallOnlyQueues"
@@ -255,6 +290,14 @@ fn rejects(step: &str, at: &str, differs: fn(&ClockReadState, &ClockReadState) -
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
+fn rust_rejects_traces_that_step_a_wheel_beside_its_thread() {
+  rejects("stepBugStepsBeside", "bugStepsBeside", |model, rust| {
+    model.queued < rust.queued || model.fired.len() > rust.fired.len()
+  });
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_traces_that_leave_a_task_scheduled_after_the_read() {
   rejects("stepBugLeavesUnseen", "bugLeavesUnseen", |model, rust| model.queued > rust.queued);
 }
@@ -262,7 +305,8 @@ fn rust_rejects_traces_that_leave_a_task_scheduled_after_the_read() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn rust_rejects_traces_that_file_a_task_behind_the_wheel() {
-  rejects("stepBugFilesBehind", "bugFilesBehind", |model, rust| model.fired != rust.fired);
+  // The slot of a task is not seen. The step that comes to the next tick runs it.
+  rejects("stepBugFilesBehind", "lockStep", |model, rust| model.fired.len() < rust.fired.len());
 }
 
 #[test]
