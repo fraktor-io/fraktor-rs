@@ -37,8 +37,8 @@ const MAX_PLAINTEXT: usize = 1 << 14;
 /// with plaintext that no verifier has allowed.
 ///
 /// The `close_notify` of the peer is [`TlsEngineStatus::Closed`] and asks for an answer with
-/// [`TlsHandshakeStatus::NeedWrap`], also while the transport stays open. The answer follows `close_outbound`, so
-/// that plaintext that was accepted before can still go first.
+/// [`TlsHandshakeStatus::NeedWrap`], also while the transport stays open. The next wrap without plaintext, or
+/// `close_outbound`, makes the answer, so that plaintext that was accepted before can still go first.
 pub(super) struct TlsRecordFeeder {
   processor: Box<dyn TlsRecordProcessor>,
   /// Records that the processor wants to send on its own: the handshake, an alert, or a session ticket.
@@ -111,11 +111,16 @@ impl TlsRecordFeeder {
 
   /// What the record that has just been read means for the stage (`TlsGraphStage.scala:341-347`, `511-544`).
   fn status_after_record(&mut self) -> (TlsEngineStatus, TlsHandshakeStatus) {
-    match (self.processor.is_inbound_done(), self.is_outbound_closed) {
-      | (false, _) => (TlsEngineStatus::Ok, self.status_after_call()),
-      | (true, false) => (TlsEngineStatus::Closed, TlsHandshakeStatus::NeedWrap),
-      | (true, true) => (TlsEngineStatus::Closed, self.handshake_status()),
+    if self.processor.is_inbound_done() {
+      (TlsEngineStatus::Closed, self.handshake_status())
+    } else {
+      (TlsEngineStatus::Ok, self.status_after_call())
     }
+  }
+
+  /// Whether the peer has closed its side and still waits for our `close_notify`.
+  fn owes_answer(&self) -> bool {
+    self.processor.is_inbound_done() && !self.is_outbound_closed && !self.has_failed
   }
 }
 
@@ -125,6 +130,9 @@ impl TlsEnginePort for TlsRecordFeeder {
   }
 
   fn wrap(&mut self, source: &[u8], destination: &mut Vec<u8>) -> Result<TlsEngineResult, PortIoError> {
+    if source.is_empty() && self.owes_answer() {
+      self.close_outbound();
+    }
     let consumed = source.len().min(MAX_PLAINTEXT);
     if consumed > 0 {
       self.processor.send(&source[..consumed]).map_err(|error| engine_error(&error))?;
@@ -165,7 +173,7 @@ impl TlsEnginePort for TlsRecordFeeder {
   }
 
   fn handshake_status(&self) -> TlsHandshakeStatus {
-    if !self.pending.is_empty() {
+    if !self.pending.is_empty() || self.owes_answer() {
       TlsHandshakeStatus::NeedWrap
     } else if self.has_reported_session {
       TlsHandshakeStatus::NotHandshaking
