@@ -25,7 +25,10 @@ use fraktor_actor_typed::{
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe};
 
-use super::reliable_delivery_path::{asked, flow_control_path, Inbox};
+use super::{
+  reliable_delivery_chunked_path::{letters, sent},
+  reliable_delivery_path::{asked, flow_control_path, Inbox},
+};
 
 struct Pair {
   kit: ActorTestKit,
@@ -244,4 +247,21 @@ fn replies_to_message_with_confirmation_for_lost_messages() {
   assert!(replies.take().is_none(), "the Ack is lost");
   path.retry();
   assert_eq!(replies.take(), Some(6));
+}
+
+// ProducerControllerSpec.scala:264-307
+// under "ProducerController must"
+// "chunk large messages"
+#[test]
+fn chunks_large_messages() {
+  let path = letters("ReliableDeliveryChunks", 10);
+  path.send("abc");
+  assert_eq!(path.wire(), vec![sent(1, true, false)], "the limit allows one chunk");
+
+  path.pass(1);
+  assert_eq!(path.take_requests(), vec![asked(0, 10, false)]);
+  assert_eq!(path.wire(), vec![sent(2, false, false), sent(3, false, true)]);
+
+  path.send("d");
+  assert_eq!(path.wire()[2..], [sent(4, true, true)]);
 }

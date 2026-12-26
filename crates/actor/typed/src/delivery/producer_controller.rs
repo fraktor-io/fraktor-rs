@@ -19,15 +19,11 @@
 use alloc::string::String;
 use core::time::Duration;
 
-use super::{ConsumerController, ProducerCommand, ProducerConnection, RequestNext};
+use super::{ConsumerController, ProducerCommand, ProducerConnection, ProducerControllerSettings, RequestNext};
 use crate::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
 };
-
-/// Default interval for resending the first unconfirmed message
-/// (`pekko.reliable-delivery.producer-controller.durable-queue.resend-first-interval = 1s`).
-const DEFAULT_RESEND_FIRST_INTERVAL: Duration = Duration::from_secs(1);
 
 /// The command protocol and behavior factory for a local producer controller.
 #[derive(Clone, Debug)]
@@ -38,7 +34,7 @@ impl<T: Clone + Send + Sync + 'static> ProducerController<T> {
   /// default Pekko `resend-first-interval` of 1 second.
   #[must_use]
   pub fn create(producer_id: impl Into<String>) -> Behavior<Self> {
-    Self::with_resend_first_interval(producer_id, DEFAULT_RESEND_FIRST_INTERVAL)
+    Self::with_settings(producer_id, ProducerControllerSettings::default())
   }
 
   /// Creates a controller that resends the first unconfirmed message every
@@ -49,7 +45,23 @@ impl<T: Clone + Send + Sync + 'static> ProducerController<T> {
   /// Panics if `resend_first_interval` is zero.
   #[must_use]
   pub fn with_resend_first_interval(producer_id: impl Into<String>, resend_first_interval: Duration) -> Behavior<Self> {
-    assert!(!resend_first_interval.is_zero(), "delivery requires a positive resend_first_interval");
+    Self::with_settings(producer_id, ProducerControllerSettings { resend_first_interval, ..Default::default() })
+  }
+
+  /// Creates a controller with the given settings
+  /// (`ProducerController.scala:265-270`).
+  ///
+  /// With [`chunk_large_messages_bytes`](ProducerControllerSettings::chunk_large_messages_bytes)
+  /// every message is serialized and sent in chunks. Each chunk has its own
+  /// sequence number, and the message has the one of its last chunk. A message
+  /// that cannot be serialized fails the controller.
+  ///
+  /// # Panics
+  ///
+  /// Panics if `resend_first_interval` is zero.
+  #[must_use]
+  pub fn with_settings(producer_id: impl Into<String>, settings: ProducerControllerSettings) -> Behavior<Self> {
+    assert!(!settings.resend_first_interval.is_zero(), "delivery requires a positive resend_first_interval");
     let id = producer_id.into();
     Behaviors::with_timers(move |timers| {
       let id = id.clone();
@@ -62,7 +74,7 @@ impl<T: Clone + Send + Sync + 'static> ProducerController<T> {
           send_to,
           ask_to,
           timers: timers.clone(),
-          resend_first_interval,
+          settings,
         }
         .behavior(None, None)
       })

@@ -22,12 +22,14 @@ use fraktor_actor_kernel::kernel::actor::{error::IllegalStateException, supervis
 use fraktor_actor_typed_domain::DeliveryDemand;
 
 use super::{
-  enforce_local, ConsumerCommand, ConsumerController, MessageWithConfirmation, ProducerCommand, ProducerConnection,
-  ProducerController, RequestNext, SequencedMessage,
+  enforce_local, serialization, ChunkedMessage, ConsumerCommand, ConsumerController, MessageOrChunk,
+  MessageWithConfirmation, ProducerCommand, ProducerConnection, ProducerController, RemainingChunks, RequestNext,
+  SequencedMessage,
 };
 use crate::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
+  context::ActorContext,
 };
 
 const RESEND_FIRST_TIMER_KEY: &str = "ResendFirst";
@@ -49,7 +51,10 @@ pub(super) struct Producer<T: 'static> {
   /// False after a request of a consumer that only uses flow control. No message is kept or
   /// sent again then (`ProducerControllerImpl.scala:417-419, 477-479`).
   support_resend: bool,
-  unconfirmed: VecDeque<(u64, T, bool)>,
+  unconfirmed: VecDeque<(u64, MessageOrChunk<T>, bool)>,
+  /// Chunks after the last one that was sent. The producer is not asked for another message until
+  /// all of them are sent (`ProducerControllerImpl.scala:426-437`).
+  remaining: RemainingChunks,
   replies: VecDeque<(u64, ActorRef<u64>)>,
 }
 
@@ -70,6 +75,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
       holding_for_replacement: false,
       support_resend: true,
       unconfirmed: VecDeque::new(),
+      remaining: RemainingChunks::none(),
       replies: VecDeque::new(),
     };
     state.request_next(state.demand.confirmed);
@@ -77,13 +83,13 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
   }
 
   fn behavior(self) -> Behavior<ProducerController<T>> {
-    Behaviors::try_receive(move |_, command: ProducerController<T>| {
+    Behaviors::try_receive(move |ctx, command: ProducerController<T>| {
       let mut state = self.clone();
       match command.0 {
         | ProducerCommand::Start(producer) => {
           enforce_local(&producer)?;
           state.producer = producer;
-          if state.demand.requested {
+          if state.demand.requested && state.remaining.is_empty() {
             state.request_next(state.demand.confirmed);
           }
         },
@@ -101,13 +107,13 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
             state.connection.timers.cancel(RESEND_FIRST_TIMER_KEY);
           }
         },
-        | ProducerCommand::Send(message) => state.send(message, None)?,
+        | ProducerCommand::Send(message) => state.send(ctx, message, None)?,
         | ProducerCommand::SendWithConfirmation(MessageWithConfirmation { message, reply_to }) => {
-          state.send(message, Some(reply_to))?;
+          state.send(ctx, message, Some(reply_to))?;
         },
         | ProducerCommand::Request { registration_id, window, support_resend, via_timeout } => {
           let is_current = registration_id == state.registration_id;
-          let requested = state.demand.requested;
+          let DeliveryDemand { requested, through: allowed, .. } = state.demand;
           let was_holding = state.holding_for_replacement;
           let through = if support_resend {
             window.through
@@ -126,10 +132,13 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
           }
           if is_current
             && support_resend
-            && !state.holding_for_replacement
-            && (via_timeout || was_holding || window.confirmed == state.first_seq_nr)
+            && (via_timeout
+              || (!state.holding_for_replacement && (was_holding || window.confirmed == state.first_seq_nr)))
           {
             state.resend_unconfirmed();
+          }
+          if state.demand.through > allowed && !state.remaining.is_empty() {
+            state.request_chunk();
           }
           if state.demand.requested && !requested {
             state.request_next(window.confirmed);
@@ -149,7 +158,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
           }
         },
         | ProducerCommand::Resend { registration_id, from_seq_nr } => {
-          if registration_id != state.registration_id || state.holding_for_replacement {
+          if registration_id != state.registration_id {
             return Ok(Behaviors::same());
           }
           state.resend_from(from_seq_nr);
@@ -157,6 +166,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
         | ProducerCommand::ResendFirst => {
           state.resend_first();
         },
+        | ProducerCommand::SendChunk => state.send_next_chunk(),
       }
       Ok(state.behavior())
     })
@@ -176,14 +186,69 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
 
   /// Accepts one message for each [`RequestNext`]. Another one breaks the protocol, and
   /// dropping it would leave the producer waiting for a reply that never comes.
-  fn send(&mut self, message: T, reply_to: Option<ActorRef<u64>>) -> Result<(), ActorError> {
-    let Some(demand) = self.demand.send() else {
-      return Err(self.without_demand().into());
-    };
-    let (seq_nr, ack) = (demand.sent, reply_to.is_some());
-    if let Some(reply_to) = reply_to {
-      self.replies.push_back((seq_nr, reply_to));
+  fn send(
+    &mut self,
+    ctx: &mut dyn ActorContext<ProducerController<T>>,
+    message: T,
+    reply_to: Option<ActorRef<u64>>,
+  ) -> Result<(), ActorError> {
+    if !self.remaining.is_empty() {
+      return Err(ActorError::from(IllegalStateException::new(format!(
+        "Received unexpected message before sending remaining [{}] chunks.",
+        self.remaining.len()
+      ))));
     }
+    if self.demand.send().is_none() {
+      return Err(self.without_demand().into());
+    }
+    let ack = reply_to.is_some();
+    let size = self.connection.settings.chunk_large_messages_bytes;
+    let whole = if size == 0 {
+      Some(message)
+    } else {
+      self.remaining = RemainingChunks::new(ChunkedMessage::create(message, size, &*serialization(ctx)?)?, ack);
+      None
+    };
+    if let Some(reply_to) = reply_to {
+      // The message has the sequence of its last chunk (`ProducerControllerImpl.scala:778`).
+      let count = self.remaining.len().max(1) as u64;
+      self.replies.push_back((self.demand.sent.saturating_add(count), reply_to));
+    }
+    match whole {
+      | Some(message) => self.send_part(MessageOrChunk::Message(message), ack),
+      | None => self.send_next_chunk(),
+    }
+    Ok(())
+  }
+
+  /// Sends one chunk, unless the limit does not allow it yet. The request that raises the limit
+  /// asks again (`ProducerControllerImpl.scala:714-733`).
+  fn send_next_chunk(&mut self) {
+    if self.demand.sent >= self.demand.through {
+      return;
+    }
+    if let Some((chunk, ack)) = self.remaining.next() {
+      self.remaining.advance();
+      self.send_part(MessageOrChunk::Chunk(chunk), ack);
+    }
+  }
+
+  /// One chunk for each message of the mailbox, so that others come in between.
+  fn request_chunk(&self) {
+    self.connection.self_ref.tell(ProducerController(ProducerCommand::SendChunk));
+  }
+
+  fn send_part(&mut self, message: MessageOrChunk<T>, ack: bool) {
+    let Some(demand) = self.demand.send_chunk(message.is_last_chunk()) else {
+      return;
+    };
+    let seq_nr = demand.sent;
+    // Only the first chunk of a message can be marked, also when the consumer is replaced before
+    // the rest is sent (`ProducerControllerImpl.scala:762`).
+    let first = seq_nr == self.first_seq_nr && message.is_first_chunk();
+    // The new consumer confirms nothing before it has the last chunk, so chunks do not wait for that.
+    let held =
+      self.holding_for_replacement && seq_nr != self.first_seq_nr && matches!(message, MessageOrChunk::Message(_));
     if self.support_resend {
       self.unconfirmed.push_back((seq_nr, message.clone(), ack));
     }
@@ -191,21 +256,24 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
       self.start_resend_first_timer();
     }
     // A message that is not kept can only be sent now.
-    if !self.support_resend || !self.holding_for_replacement || seq_nr == self.first_seq_nr {
-      self.consumer.tell(self.sequenced(seq_nr, message, ack));
+    if !self.support_resend || !held {
+      self.consumer.tell(self.sequenced(seq_nr, message, first, ack));
     }
     self.demand = demand;
-    if demand.requested {
-      self.request_next(demand.confirmed);
+    if self.remaining.is_empty() {
+      if demand.requested {
+        self.request_next(demand.confirmed);
+      }
+    } else if demand.sent < demand.through {
+      self.request_chunk();
     }
-    Ok(())
   }
 
   fn start_resend_first_timer(&self) {
     self.connection.timers.start_timer_with_fixed_delay(
       RESEND_FIRST_TIMER_KEY,
       ProducerController(ProducerCommand::ResendFirst),
-      self.connection.resend_first_interval,
+      self.connection.settings.resend_first_interval,
     );
   }
 
@@ -221,7 +289,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
   fn resend_first(&self) {
     if let Some((seq_nr, message, ack)) = self.unconfirmed.front() {
       if *seq_nr == self.first_seq_nr {
-        self.consumer.tell(self.sequenced(*seq_nr, message.clone(), *ack));
+        self.consumer.tell(self.sequenced(*seq_nr, message.clone(), true, *ack));
         return;
       }
     }
@@ -238,23 +306,23 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     }
     for (seq_nr, message, ack) in &self.unconfirmed {
       if *seq_nr >= from_seq_nr {
-        self.consumer.tell(self.sequenced(*seq_nr, message.clone(), *ack));
+        self.consumer.tell(self.sequenced(*seq_nr, message.clone(), *seq_nr == self.first_seq_nr, *ack));
       }
     }
   }
 
   fn resend_unconfirmed(&self) {
     for (seq_nr, message, ack) in &self.unconfirmed {
-      self.consumer.tell(self.sequenced(*seq_nr, message.clone(), *ack));
+      self.consumer.tell(self.sequenced(*seq_nr, message.clone(), *seq_nr == self.first_seq_nr, *ack));
     }
   }
 
-  fn sequenced(&self, seq_nr: u64, message: T, ack: bool) -> ConsumerController<T> {
+  fn sequenced(&self, seq_nr: u64, message: MessageOrChunk<T>, first: bool, ack: bool) -> ConsumerController<T> {
     ConsumerController(ConsumerCommand::Sequenced(SequencedMessage {
       producer_id: self.connection.id.clone(),
       seq_nr,
       message,
-      first: seq_nr == self.first_seq_nr,
+      first,
       ack,
       registration_id: self.registration_id,
       producer_controller: self.connection.self_ref.clone(),

@@ -23,8 +23,11 @@
 //! A registered consumer that stops can be replaced; the producer sends only
 //! the first unconfirmed message until that confirmation arrives, then resends
 //! the rest. A producer controller can be replaced too: the consumer controller
-//! switches when the first message of the new one arrives. Durable queues and
-//! chunking are outside this module.
+//! switches when the first message of the new one arrives.
+//!
+//! Large messages can be sent in chunks
+//! ([`ProducerControllerSettings::chunk_large_messages_bytes`]). Durable queues
+//! are outside this module.
 
 use alloc::{format, string::String};
 
@@ -32,29 +35,39 @@ use fraktor_actor_kernel::kernel::actor::error::IllegalArgumentException;
 
 use crate::actor_ref::ActorRef;
 
+mod chunked_message;
+mod collected_chunks;
 mod confirmed;
 mod consumer;
 mod consumer_command;
 mod consumer_controller;
 mod consumer_controller_settings;
+mod message_or_chunk;
 mod message_with_confirmation;
 mod producer;
 mod producer_command;
 mod producer_connection;
 mod producer_controller;
+mod producer_controller_settings;
+mod remaining_chunks;
 mod request_next;
 mod sequenced_message;
 
+use chunked_message::{serialization, ChunkedMessage};
+use collected_chunks::CollectedChunks;
 pub use confirmed::Confirmed;
 use consumer::Consumer;
 use consumer_command::ConsumerCommand;
 pub use consumer_controller::ConsumerController;
 pub use consumer_controller_settings::ConsumerControllerSettings;
+use message_or_chunk::MessageOrChunk;
 pub use message_with_confirmation::MessageWithConfirmation;
 use producer::Producer;
 use producer_command::ProducerCommand;
 use producer_connection::ProducerConnection;
 pub use producer_controller::ProducerController;
+pub use producer_controller_settings::ProducerControllerSettings;
+use remaining_chunks::RemainingChunks;
 pub use request_next::RequestNext;
 use sequenced_message::SequencedMessage;
 
