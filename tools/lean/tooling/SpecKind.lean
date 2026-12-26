@@ -1,9 +1,11 @@
 -- SPDX-License-Identifier: Apache-2.0
 import SpecKind.Funs
+import SpecKind.Version
 
 /-
 tools/xtask/specs/spec_kind.qnt (#1191) and tools/xtask/specs/spec_separation.qnt (#2745): the
 decisions of `xtask spec-kind` over the extraction of `tools/xtask/spec-kind-domain`.
+`SpecKind/Version.lean` has the ones of `xtask qnt-spec-lint` (#3000).
 
 | Theorem | Quint |
 |---|---|

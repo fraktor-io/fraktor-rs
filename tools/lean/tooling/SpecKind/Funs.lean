@@ -357,7 +357,7 @@ def layout.judge_spec_ratchet
     else ok layout.spec_ratchet_verdict.SpecRatchetVerdict.Clear
 
 /-- [spec_kind_domain::package_surface]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 32:0-37:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 33:0-38:1
     Visibility: public -/
 def package_surface
   («class» : package.Package) : Result surface.Surface := do
@@ -366,7 +366,7 @@ def package_surface
   | package.Package.Other => ok surface.Surface.Internal
 
 /-- [spec_kind_domain::replay_surface]: loop 0:
-    Source: 'spec-kind-domain/src/lib.rs', lines 43:2-49:3
+    Source: 'spec-kind-domain/src/lib.rs', lines 44:2-50:3
     Visibility: public -/
 @[rust_loop]
 def replay_surface_loop
@@ -387,7 +387,7 @@ def replay_surface_loop
 partial_fixpoint
 
 /-- [spec_kind_domain::replay_surface]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 40:0-51:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 41:0-52:1
     Visibility: public -/
 @[reducible]
 def replay_surface
@@ -395,7 +395,7 @@ def replay_surface
   replay_surface_loop items surface.Surface.Public 0#usize
 
 /-- [spec_kind_domain::replay_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 56:0-63:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 57:0-64:1
     Visibility: public -/
 def replay_verdict
   (claim : kind.Kind) (place : host.Host) (exposure : surface.Surface) :
@@ -414,7 +414,7 @@ def replay_verdict
   | kind.Kind.Impl => ok verdict.Verdict.Allowed
 
 /-- [spec_kind_domain::header_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 66:0-72:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 67:0-73:1
     Visibility: public -/
 def header_verdict (file : declared.Declared) : Result verdict.Verdict := do
   match file with
@@ -423,7 +423,7 @@ def header_verdict (file : declared.Declared) : Result verdict.Verdict := do
   | declared.Declared.Unreadable => ok verdict.Verdict.KindUnreadable
 
 /-- [spec_kind_domain::sign_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 76:0-89:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 77:0-90:1
     Visibility: public -/
 def sign_verdict
   (claim : kind.Kind) (seen : sign.Sign) : Result verdict.Verdict := do
@@ -451,7 +451,7 @@ def sign_verdict
     | sign.Sign.NoContract => ok verdict.Verdict.NoContractAbove
 
 /-- [spec_kind_domain::hint]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 92:0-105:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 93:0-106:1
     Visibility: public -/
 def hint (outcome : verdict.Verdict) : Result (Option remedy.Remedy) := do
   match outcome with
@@ -471,7 +471,7 @@ def hint (outcome : verdict.Verdict) : Result (Option remedy.Remedy) := do
   | verdict.Verdict.KindUnreadable => ok (some remedy.Remedy.DeclareKind)
 
 /-- [spec_kind_domain::finding_weight]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 107:0-118:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 108:0-119:1
     Visibility: public -/
 def finding_weight (finding : verdict.Verdict) : Result weight.Weight := do
   match finding with
@@ -488,7 +488,7 @@ def finding_weight (finding : verdict.Verdict) : Result weight.Weight := do
   | verdict.Verdict.KindUnreadable => ok weight.Weight.Fatal
 
 /-- [spec_kind_domain::heavier]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 120:0-127:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 121:0-128:1
     Visibility: public -/
 def heavier
   (left : weight.Weight) (right : weight.Weight) : Result weight.Weight := do
@@ -514,7 +514,7 @@ def heavier
   | weight.Weight.Fatal => ok weight.Weight.Fatal
 
 /-- [spec_kind_domain::spec_weight]: loop 0:
-    Source: 'spec-kind-domain/src/lib.rs', lines 133:2-136:3
+    Source: 'spec-kind-domain/src/lib.rs', lines 134:2-137:3
     Visibility: public -/
 @[rust_loop]
 def spec_weight_loop
@@ -534,14 +534,14 @@ def spec_weight_loop
 partial_fixpoint
 
 /-- [spec_kind_domain::spec_weight]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 130:0-138:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 131:0-139:1
     Visibility: public -/
 @[reducible]
 def spec_weight (findings : Slice verdict.Verdict) : Result weight.Weight := do
   spec_weight_loop findings weight.Weight.Free 0#usize
 
 /-- [spec_kind_domain::list_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 141:0-154:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 142:0-155:1
     Visibility: public -/
 def list_verdict
   (spec : weight.Weight) (line : row.Row) (before : base.Base) :
@@ -614,7 +614,7 @@ def list_verdict
   | weight.Weight.Fatal => ok row_verdict.RowVerdict.Stopped
 
 /-- [spec_kind_domain::spec_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 157:0-159:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 158:0-160:1
     Visibility: public -/
 def spec_verdict
   (findings : Slice verdict.Verdict) (line : row.Row) (before : base.Base) :
@@ -622,5 +622,262 @@ def spec_verdict
   := do
   let w ← spec_weight findings
   list_verdict w line before
+
+/-- [spec_kind_domain::version::DOT]
+    Source: 'spec-kind-domain/src/version.rs', lines 22:0-22:21 -/
+@[global_simps, irreducible] def version.DOT : Std.U8 := 46#u8
+
+/-- [spec_kind_domain::version::ZERO]
+    Source: 'spec-kind-domain/src/version.rs', lines 23:0-23:22 -/
+@[global_simps, irreducible] def version.ZERO : Std.U8 := 48#u8
+
+/-- [spec_kind_domain::version::NINE]
+    Source: 'spec-kind-domain/src/version.rs', lines 24:0-24:22 -/
+@[global_simps, irreducible] def version.NINE : Std.U8 := 57#u8
+
+/-- [spec_kind_domain::version::push_digit]:
+    Source: 'spec-kind-domain/src/version.rs', lines 28:0-40:1
+    Visibility: public -/
+def version.push_digit
+  (component : Option Std.U32) (digit : Std.U32) :
+  Result (core.result.Result Std.U32 version.parse_error.ParseError)
+  := do
+  match component with
+  | none => ok (core.result.Result.Ok digit)
+  | some value =>
+    match value with
+    | 0#uscalar =>
+      ok (core.result.Result.Err version.parse_error.ParseError.LeadingZero)
+    | _ =>
+      let i ← core.num.U32.MAX - digit
+      let i1 ← i / 10#u32
+      if value > i1
+      then ok (core.result.Result.Err version.parse_error.ParseError.Overflow)
+      else
+        let i2 ← value * 10#u32
+        let i3 ← i2 + digit
+        ok (core.result.Result.Ok i3)
+
+/-- [spec_kind_domain::version::digit_step]:
+    Source: 'spec-kind-domain/src/version.rs', lines 42:0-57:1 -/
+def version.digit_step
+  («at» : version.cursor.Cursor) (digit : Std.U32) :
+  Result (core.result.Result version.cursor.Cursor
+    version.parse_error.ParseError)
+  := do
+  match «at» with
+  | version.cursor.Cursor.Major component =>
+    let r ← version.push_digit component digit
+    match r with
+    | core.result.Result.Ok value =>
+      ok (core.result.Result.Ok (version.cursor.Cursor.Major (some value)))
+    | core.result.Result.Err error => ok (core.result.Result.Err error)
+  | version.cursor.Cursor.Minor major component =>
+    let r ← version.push_digit component digit
+    match r with
+    | core.result.Result.Ok value =>
+      ok (core.result.Result.Ok (version.cursor.Cursor.Minor major (some
+        value)))
+    | core.result.Result.Err error => ok (core.result.Result.Err error)
+  | version.cursor.Cursor.Patch major minor component =>
+    let r ← version.push_digit component digit
+    match r with
+    | core.result.Result.Ok value =>
+      ok (core.result.Result.Ok (version.cursor.Cursor.Patch major minor (some
+        value)))
+    | core.result.Result.Err error => ok (core.result.Result.Err error)
+
+/-- [spec_kind_domain::version::dot_step]:
+    Source: 'spec-kind-domain/src/version.rs', lines 59:0-66:1 -/
+def version.dot_step
+  («at» : version.cursor.Cursor) :
+  Result (core.result.Result version.cursor.Cursor
+    version.parse_error.ParseError)
+  := do
+  match «at» with
+  | version.cursor.Cursor.Major o =>
+    match o with
+    | none =>
+      ok (core.result.Result.Err version.parse_error.ParseError.EmptyComponent)
+    | some major =>
+      ok (core.result.Result.Ok (version.cursor.Cursor.Minor major none))
+  | version.cursor.Cursor.Minor major o =>
+    match o with
+    | none =>
+      ok (core.result.Result.Err version.parse_error.ParseError.EmptyComponent)
+    | some minor =>
+      ok (core.result.Result.Ok (version.cursor.Cursor.Patch major minor none))
+  | version.cursor.Cursor.Patch _ _ o =>
+    match o with
+    | none =>
+      ok (core.result.Result.Err version.parse_error.ParseError.EmptyComponent)
+    | some _ =>
+      ok (core.result.Result.Err version.parse_error.ParseError.ExtraComponent)
+
+/-- [spec_kind_domain::version::step]:
+    Source: 'spec-kind-domain/src/version.rs', lines 70:0-78:1
+    Visibility: public -/
+def version.step
+  («at» : version.cursor.Cursor) (byte : Std.U8) :
+  Result (core.result.Result version.cursor.Cursor
+    version.parse_error.ParseError)
+  := do
+  if byte = version.DOT
+  then version.dot_step «at»
+  else
+    if byte >= version.ZERO
+    then
+      if byte <= version.NINE
+      then
+        let i ← byte - version.ZERO
+        let i1 ← lift (UScalar.cast .U32 i)
+        version.digit_step «at» i1
+      else
+        ok (core.result.Result.Err
+          version.parse_error.ParseError.UnexpectedByte)
+    else
+      ok (core.result.Result.Err version.parse_error.ParseError.UnexpectedByte)
+
+/-- [spec_kind_domain::version::finish]:
+    Source: 'spec-kind-domain/src/version.rs', lines 81:0-87:1
+    Visibility: public -/
+def version.finish
+  («at» : version.cursor.Cursor) :
+  Result (core.result.Result version.semver.SpecVersion
+    version.parse_error.ParseError)
+  := do
+  match «at» with
+  | version.cursor.Cursor.Major o =>
+    match o with
+    | none =>
+      ok (core.result.Result.Err version.parse_error.ParseError.EmptyComponent)
+    | some _ =>
+      ok (core.result.Result.Err
+        version.parse_error.ParseError.MissingComponent)
+  | version.cursor.Cursor.Minor _ o =>
+    match o with
+    | none =>
+      ok (core.result.Result.Err version.parse_error.ParseError.EmptyComponent)
+    | some _ =>
+      ok (core.result.Result.Err
+        version.parse_error.ParseError.MissingComponent)
+  | version.cursor.Cursor.Patch major minor o =>
+    match o with
+    | none =>
+      ok (core.result.Result.Err version.parse_error.ParseError.EmptyComponent)
+    | some patch => ok (core.result.Result.Ok { major, minor, patch })
+
+/-- [spec_kind_domain::version::parse_version]: loop 0:
+    Source: 'spec-kind-domain/src/version.rs', lines 94:2-102:1
+    Visibility: public -/
+@[rust_loop]
+def version.parse_version_loop
+  (text : Slice Std.U8) («at» : version.cursor.Cursor) (i : Std.Usize) :
+  Result (core.result.Result version.semver.SpecVersion
+    version.parse_error.ParseError)
+  := do
+  let i1 := Slice.len text
+  if i < i1
+  then
+    let i2 ← Slice.index_usize text i
+    let r ← version.step «at» i2
+    match r with
+    | core.result.Result.Ok next =>
+      let i3 ← i + 1#usize
+      version.parse_version_loop text next i3
+    | core.result.Result.Err error => ok (core.result.Result.Err error)
+  else version.finish «at»
+partial_fixpoint
+
+/-- [spec_kind_domain::version::parse_version]:
+    Source: 'spec-kind-domain/src/version.rs', lines 91:0-102:1
+    Visibility: public -/
+@[reducible]
+def version.parse_version
+  (text : Slice Std.U8) :
+  Result (core.result.Result version.semver.SpecVersion
+    version.parse_error.ParseError)
+  := do
+  version.parse_version_loop text (version.cursor.Cursor.Major none) 0#usize
+
+/-- [spec_kind_domain::version::classify_version]:
+    Source: 'spec-kind-domain/src/version.rs', lines 105:0-116:1
+    Visibility: public -/
+def version.classify_version
+  (header : version.version_header.VersionHeader) :
+  Result version.version_class.VersionClass
+  := do
+  match header with
+  | version.version_header.VersionHeader.Omitted =>
+    ok version.version_class.VersionClass.Legacy
+  | version.version_header.VersionHeader.Duplicate =>
+    ok version.version_class.VersionClass.Duplicate
+  | version.version_header.VersionHeader.Malformed =>
+    ok version.version_class.VersionClass.Malformed
+  | version.version_header.VersionHeader.Declared found =>
+    match found.major with
+    | 0#uscalar =>
+      match found.minor with
+      | 1#uscalar => ok version.version_class.VersionClass.Legacy
+      | 2#uscalar => ok version.version_class.VersionClass.Strict
+      | _ => ok version.version_class.VersionClass.Unsupported
+    | _ => ok version.version_class.VersionClass.Unsupported
+
+/-- [spec_kind_domain::version::judge_version]:
+    Source: 'spec-kind-domain/src/version.rs', lines 119:0-129:1
+    Visibility: public -/
+def version.judge_version
+  (header : version.version_header.VersionHeader) (listed : Bool) :
+  Result version.version_gate.VersionGate
+  := do
+  let vc ← version.classify_version header
+  match vc with
+  | version.version_class.VersionClass.Legacy =>
+    if listed
+    then ok version.version_gate.VersionGate.Legacy
+    else ok version.version_gate.VersionGate.UnlistedLegacy
+  | version.version_class.VersionClass.Strict =>
+    if listed
+    then ok version.version_gate.VersionGate.StaleRow
+    else ok version.version_gate.VersionGate.Strict
+  | version.version_class.VersionClass.Unsupported =>
+    ok version.version_gate.VersionGate.Unsupported
+  | version.version_class.VersionClass.Malformed =>
+    ok version.version_gate.VersionGate.Malformed
+  | version.version_class.VersionClass.Duplicate =>
+    ok version.version_gate.VersionGate.Duplicate
+
+/-- [spec_kind_domain::version::judge_legacy_row]:
+    Source: 'spec-kind-domain/src/version.rs', lines 133:0-155:1
+    Visibility: public -/
+def version.judge_legacy_row
+  (on_disk : Bool) (base_has_lock : Bool) (in_base_lock : Bool)
+  (moved : Option version.legacy_move.LegacyMove) :
+  Result version.legacy_row_verdict.LegacyRowVerdict
+  := do
+  if on_disk
+  then
+    if base_has_lock
+    then
+      if in_base_lock
+      then ok version.legacy_row_verdict.LegacyRowVerdict.Kept
+      else
+        match moved with
+        | none => ok version.legacy_row_verdict.LegacyRowVerdict.Added
+        | some moved1 =>
+          if moved1.listed_in_base
+          then
+            if moved1.is_gone
+            then
+              if moved1.is_unchanged
+              then
+                if moved1.is_only_claim
+                then ok version.legacy_row_verdict.LegacyRowVerdict.Moved
+                else ok version.legacy_row_verdict.LegacyRowVerdict.ImpureMove
+              else ok version.legacy_row_verdict.LegacyRowVerdict.ImpureMove
+            else ok version.legacy_row_verdict.LegacyRowVerdict.ImpureMove
+          else ok version.legacy_row_verdict.LegacyRowVerdict.ImpureMove
+    else ok version.legacy_row_verdict.LegacyRowVerdict.Kept
+  else ok version.legacy_row_verdict.LegacyRowVerdict.Missing
 
 end spec_kind_domain

@@ -243,4 +243,89 @@ inductive row_verdict.RowVerdict where
 | ReasonMissing : row_verdict.RowVerdict
 | RowBroken : row_verdict.RowVerdict
 
+/-- [spec_kind_domain::version::cursor::Cursor]
+    Source: 'spec-kind-domain/src/version/cursor.rs', lines 5:0-9:1
+    Visibility: public -/
+@[discriminant isize]
+inductive version.cursor.Cursor where
+| Major : Option Std.U32 → version.cursor.Cursor
+| Minor : Std.U32 → Option Std.U32 → version.cursor.Cursor
+| Patch : Std.U32 → Std.U32 → Option Std.U32 → version.cursor.Cursor
+
+/-- [spec_kind_domain::version::legacy_move::LegacyMove]
+    Source: 'spec-kind-domain/src/version/legacy_move.rs', lines 4:0-13:1
+    Visibility: public -/
+structure version.legacy_move.LegacyMove where
+  listed_in_base : Bool
+  is_gone : Bool
+  is_unchanged : Bool
+  is_only_claim : Bool
+
+/-- [spec_kind_domain::version::legacy_row_verdict::LegacyRowVerdict]
+    Source: 'spec-kind-domain/src/version/legacy_row_verdict.rs', lines 4:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive version.legacy_row_verdict.LegacyRowVerdict where
+| Kept : version.legacy_row_verdict.LegacyRowVerdict
+| Moved : version.legacy_row_verdict.LegacyRowVerdict
+| Added : version.legacy_row_verdict.LegacyRowVerdict
+| ImpureMove : version.legacy_row_verdict.LegacyRowVerdict
+| Missing : version.legacy_row_verdict.LegacyRowVerdict
+
+/-- [spec_kind_domain::version::parse_error::ParseError]
+    Source: 'spec-kind-domain/src/version/parse_error.rs', lines 4:0-13:1
+    Visibility: public -/
+@[discriminant isize]
+inductive version.parse_error.ParseError where
+| EmptyComponent : version.parse_error.ParseError
+| MissingComponent : version.parse_error.ParseError
+| ExtraComponent : version.parse_error.ParseError
+| LeadingZero : version.parse_error.ParseError
+| Overflow : version.parse_error.ParseError
+| UnexpectedByte : version.parse_error.ParseError
+
+/-- [spec_kind_domain::version::semver::SpecVersion]
+    Source: 'spec-kind-domain/src/version/semver.rs', lines 4:0-8:1
+    Visibility: public -/
+structure version.semver.SpecVersion where
+  major : Std.U32
+  minor : Std.U32
+  patch : Std.U32
+
+/-- [spec_kind_domain::version::version_class::VersionClass]
+    Source: 'spec-kind-domain/src/version/version_class.rs', lines 4:0-13:1
+    Visibility: public -/
+@[discriminant isize]
+inductive version.version_class.VersionClass where
+| Legacy : version.version_class.VersionClass
+| Strict : version.version_class.VersionClass
+| Unsupported : version.version_class.VersionClass
+| Malformed : version.version_class.VersionClass
+| Duplicate : version.version_class.VersionClass
+
+/-- [spec_kind_domain::version::version_gate::VersionGate]
+    Source: 'spec-kind-domain/src/version/version_gate.rs', lines 4:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive version.version_gate.VersionGate where
+| Strict : version.version_gate.VersionGate
+| Legacy : version.version_gate.VersionGate
+| StaleRow : version.version_gate.VersionGate
+| UnlistedLegacy : version.version_gate.VersionGate
+| Unsupported : version.version_gate.VersionGate
+| Malformed : version.version_gate.VersionGate
+| Duplicate : version.version_gate.VersionGate
+
+/-- [spec_kind_domain::version::version_header::VersionHeader]
+    Source: 'spec-kind-domain/src/version/version_header.rs', lines 6:0-11:1
+    Visibility: public -/
+@[discriminant isize]
+inductive version.version_header.VersionHeader where
+| Omitted : version.version_header.VersionHeader
+| Duplicate : version.version_header.VersionHeader
+| Malformed : version.version_header.VersionHeader
+| Declared :
+  version.semver.SpecVersion →
+  version.version_header.VersionHeader
+
 end spec_kind_domain

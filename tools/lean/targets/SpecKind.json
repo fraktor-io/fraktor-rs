@@ -3,6 +3,7 @@
     "tools/xtask/spec-kind-domain/Cargo.toml",
     "tools/xtask/spec-kind-domain/src/*",
     "tools/xtask/spec-kind-domain/src/layout/*",
+    "tools/xtask/spec-kind-domain/src/version/*",
     "tools/xtask/specs/spec_kind.qnt",
     "tools/xtask/specs/spec_separation.qnt",
     "tools/xtask/specs/spec_layout.qnt"
@@ -15,7 +16,7 @@
   "axioms_file": "tooling/SpecKind/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/spec-kind-domain",
-    "start_from": "crate::package_surface,crate::replay_surface,crate::replay_verdict,crate::header_verdict,crate::sign_verdict,crate::hint,crate::finding_weight,crate::heavier,crate::spec_weight,crate::list_verdict,crate::spec_verdict,crate::layout::subdir_matches,crate::layout::suffix_matches,crate::layout::judge_owning_crate,crate::layout::check_layout,crate::layout::has_layout_violation,crate::layout::should_evaluate_layout,crate::layout::judge_lock_row_order,crate::layout::is_epoch_upgrade,crate::layout::judge_lock_file,crate::layout::warns_empty_lock,crate::layout::judge_row_addition,crate::layout::judge_spec_ratchet",
+    "start_from": "crate::package_surface,crate::replay_surface,crate::replay_verdict,crate::header_verdict,crate::sign_verdict,crate::hint,crate::finding_weight,crate::heavier,crate::spec_weight,crate::list_verdict,crate::spec_verdict,crate::layout::subdir_matches,crate::layout::suffix_matches,crate::layout::judge_owning_crate,crate::layout::check_layout,crate::layout::has_layout_violation,crate::layout::should_evaluate_layout,crate::layout::judge_lock_row_order,crate::layout::is_epoch_upgrade,crate::layout::judge_lock_file,crate::layout::warns_empty_lock,crate::layout::judge_row_addition,crate::layout::judge_spec_ratchet,crate::version::push_digit,crate::version::step,crate::version::finish,crate::version::parse_version,crate::version::classify_version,crate::version::judge_version,crate::version::judge_legacy_row",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "SpecKind.llbc",
