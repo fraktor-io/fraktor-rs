@@ -10,5 +10,5 @@ current_behavior: >-
 issue: '#2526'
 resolution_plan: >-
   Let the session and its connection survive the restart, replay the restart as an action of
-  edge_gateway_session.qnt, and remove this entry.
+  edge_gateway_session_contract.qnt, and remove this entry.
 status: open

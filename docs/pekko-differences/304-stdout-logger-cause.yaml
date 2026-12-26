@@ -1,7 +1,7 @@
 category: Temporary (goes when a cause carries its stack trace on std)
 topic: '`StdOutLogger` が error の行に付ける原因の表記'
 pekko_source: '`event/Logging.scala` の `stackTraceFor`'
-current_behavior: '原典は `NoStackTrace` でない原因にスタックトレースを付ける。Rust の原因はスタックトレースを持たないので、fraktor はどの原因も `NoStackTrace` の形（` (<原因の名前>: <原因の文面>)`）で書く。原因の文面を持たない事象は ` (<原因の名前>)` と書く（`std_out_logger.rs` の `stack_trace_for`）'
+current_behavior: '原典は `NoStackTrace` でない原因にスタックトレースを付ける。Rust の原因はスタックトレースを持たないので、fraktor はどの原因も `NoStackTrace` の形（` (<原因の名前>: <原因の文面>)`）で書く。原因の文面を持たない事象は ` (<原因の名前>)` と書く（`std_out/logger.rs` の `stack_trace_for`）'
 issue: '#2743'
 resolution_plan: >-
   #2743 designs how a cause gets its stack trace on std, and this entry is deleted with it. On `no_std` the

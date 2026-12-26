@@ -1,7 +1,7 @@
 category: Temporary (to follow Pekko)
 topic: Command that does not fit the full stash of a typed persistent actor
 pekko_source: '`StashManagement.scala:54-72` (`internal`), and the same file in `state/internal`; `reference.conf:31-39` of `persistence-typed`'
-current_behavior: In Pekko v2.0.0, the default strategy logs a warning and publishes the command as `Dropped`, and the strategy `fail` throws, which fails the actor. In fraktor, the typed effector always follows the default strategy, and no setting selects `fail`. Durable state has no command stash.
+current_behavior: In Pekko v2.0.0, the default strategy logs a warning and publishes the command as `Dropped`, and the strategy `fail` throws, which fails the actor. In fraktor, the typed effector always follows the default strategy (`effector_host.rs`, `admit`), but its warning does not name the type of the command, and no setting selects `fail`. Durable state has no command stash.
 issue: '#2561'
-resolution_plan: Let the typed effector select `fail`, which fails the actor, and keep `drop` as the default (#2561).
+resolution_plan: Let the typed effector select `fail`, which fails the actor, keep `drop` as the default, and name the type of the command in the warning (#2561).
 status: open

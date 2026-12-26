@@ -5,16 +5,17 @@ current_behavior: >-
   Pekko calls f(prefix) to obtain a Flow[In, Out, M] and materializes
   Source.fromGraph(subSource.source).viaMat(flow)(Keep.right).to(subSink.sink) through
   interpreter.subFusingMaterializer, reading the NestedMaterializationCancellationPolicy attribute.
-  fraktor has no materializer reachable from a running stage, so FlatMapPrefixStage takes a factory
+  In fraktor a running stage can reach such a materializer (StageContext::sub_fusing_materializer), but
+  FlatMapPrefixStage does not use it. It takes a factory
   Fn(Vec<In>, SubSource<In>, SubSink<Out>) -> Result<M, StreamError> that binds the nested flow to the
   two ports itself, and the cancellation policy is the stage option
   with_propagate_to_nested_materialization (default false, as EagerCancellation). Prefix accumulation,
   deferred and eager early cancellation, independent nested input and output, and the materialized
   value outcomes (value, NeverMaterializedError, AbruptStageTerminationError) follow Pekko and are
-  replayed from substream_prefix_tail.qnt.
+  replayed from substream_prefix_tail_contract.qnt.
 issue: '#1132'
 resolution_plan: >-
-  Add a sub-fusing materializer reachable from a running stage, change the factory to return a
-  Flow<In, Out, M> and read the cancellation policy from an attribute, keep the
-  substream_prefix_tail.qnt replay green, and delete this entry.
+  Change the factory to return a Flow<In, Out, M>, materialize it through
+  StageContext::sub_fusing_materializer, read the cancellation policy from an attribute, keep the
+  substream_prefix_tail_contract.qnt replay green, and delete this entry.
 status: open
