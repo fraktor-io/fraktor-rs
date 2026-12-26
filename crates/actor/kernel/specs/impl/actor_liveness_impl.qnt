@@ -68,7 +68,10 @@
 //   (2) unwound before completion: a message or a hook that panics ends its
 //       frame in a `Drop`, so it leaves by the step of one that returns.
 //   (3) callback re-entry: a termination callback runs in `told`, and may ask.
-module actor_liveness {
+//
+// `quint verify` proves the invariant by induction, in the module
+// `actor_liveness_induction` at the end of this file.
+module actor_liveness_impl {
   import actor_liveness_rules as contract from "../boundary/actor_liveness_boundary"
 
   type Actor = {
@@ -507,4 +510,75 @@ module actor_liveness {
     endsTheActor
       .then(bugGuardianOutlivesItsEnd)
       .expect(not(guardianLivenessMatchesTold) and not(contractKept) and not(invariant))
+}
+
+// The proof by induction that `quint verify` checks: one step from any state
+// that keeps `wellFormed` leads to a state that keeps it, and `invariant` holds
+// in both. The start of the machine is one of the first states, so both hold
+// after any number of steps.
+module actor_liveness_induction {
+  import actor_liveness_impl as machine
+
+  // How the place of the actor, its mailbox, the table and `/user` go together.
+  pure def placesFit(a: machine::Actor, closed: bool, isTold: bool): bool = and {
+    // An actor whose mailbox is open is in the table, and its parent holds it.
+    not(a.mailboxClosed) implies (a.inTable and a.heldByParent),
+    // A closed mailbox is empty, and no actor goes back to it.
+    a.mailboxClosed implies (not(a.queued) and a.at != machine::Parked),
+    Set(machine::Told, machine::Over).contains(a.at) implies a.mailboxClosed,
+    // An actor stays in the table after its mailbox has closed only while the
+    // others are told.
+    a.mailboxClosed implies (a.inTable == (a.at == machine::Told)),
+    a.at == machine::Told implies a.heldByParent,
+    // `/user` ends after the actor, and nobody is told of a forced end.
+    closed implies a.mailboxClosed,
+    isTold implies closed,
+  }
+
+  // What an asker has heard who was never told anything wrong.
+  pure def heard(live: bool): {
+    saidEnded: bool, endedWhileItCanAct: bool, liveWhenOver: bool, endTakenBack: bool
+  } =
+    { saidEnded: not(live), endedWhileItCanAct: false, liveWhenOver: false, endTakenBack: false }
+
+  val wellFormed = and {
+    placesFit(machine::actor, machine::guardianClosed, machine::guardianTold),
+    machine::actor.live == machine::isLive(machine::actor),
+    machine::actor.found == machine::actor.heldByParent,
+    machine::guardianLive == not(machine::guardianClosed),
+    machine::seen.actor == heard(machine::actor.live),
+    machine::seen.guardian == heard(machine::guardianLive),
+  }
+
+  // Every state that keeps `wellFormed`. The answers follow from the rest.
+  action anywhere = {
+    nondet at = Set(
+      machine::Parked, machine::Between, machine::Message, machine::Hook, machine::Stopped, machine::Told, machine::Over
+    ).oneOf()
+    nondet queued = Bool.oneOf()
+    nondet stopping = Bool.oneOf()
+    nondet mailboxClosed = Bool.oneOf()
+    nondet inTable = Bool.oneOf()
+    nondet heldByParent = Bool.oneOf()
+    nondet closed = Bool.oneOf()
+    nondet isTold = Bool.oneOf()
+    val chosen = {
+      at: at, queued: queued, stopping: stopping, mailboxClosed: mailboxClosed, inTable: inTable,
+      heldByParent: heldByParent, live: false, found: heldByParent,
+    }
+    val live = machine::isLive(chosen)
+    all {
+      placesFit(chosen, closed, isTold),
+      machine::actor' = { ...chosen, live: live },
+      machine::guardianClosed' = closed,
+      machine::guardianTold' = isTold,
+      machine::guardianLive' = not(closed),
+      machine::seen' = { actor: heard(live), guardian: heard(not(closed)) },
+    }
+  }
+
+  action init = any { machine::init, anywhere }
+  action step = machine::step
+
+  val inductive = and { machine::contractKept, machine::invariant, wellFormed }
 }
