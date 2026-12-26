@@ -26,7 +26,6 @@ struct Entry {
 
 impl Entry {
   fn is_mutant(&self, id: &str) -> bool {
-    let id = id.split_once('/').map_or(id, |(_, rest)| rest);
     let names = [&self.main, &self.init, &self.step, &self.test];
     names.into_iter().flatten().map(String::as_str).chain([id]).any(|name| names_mutant(name.as_bytes()))
   }

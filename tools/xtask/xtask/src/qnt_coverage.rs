@@ -132,9 +132,8 @@ fn measure_all(
   let models: Vec<_> = specs.iter().map(|path| Model::new(path, sources)).collect();
   let mut files = Vec::new();
   for (spec, model) in models.iter().enumerate() {
-    if let Ok(model) = model {
-      files.extend(traces_of(&specs[spec]).positive.iter().map(|trace| TraceFile { spec, model, trace }));
-    }
+    let model = model.as_ref().ok();
+    files.extend(traces_of(&specs[spec]).positive.iter().map(|trace| TraceFile { spec, model, trace }));
   }
   let observed = observe_all(root, &files)?;
   let nothing = Observed::default();
@@ -146,7 +145,8 @@ fn measure_all(
 
 struct TraceFile<'a> {
   spec:  usize,
-  model: &'a Model<'a>,
+  /// None for a spec that cannot be parsed. Its files must be readable all the same.
+  model: Option<&'a Model<'a>>,
   trace: &'a TracePath,
 }
 

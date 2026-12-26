@@ -11,7 +11,7 @@ use check_domain::qnt_coverage::{action_origin, ActionOrigin};
 use super::{
   model::{Model, VarId},
   report::{ActionSource, Coverage, SpecReport},
-  shape::Variant,
+  shape::{Sighting, TypeId, Variant},
   trace::{read_states, SpecTraces, TracePath},
 };
 
@@ -21,22 +21,24 @@ const ACTION_TAKEN: &str = "mbt::actionTaken";
 /// What the traces of one spec show.
 #[derive(Default)]
 pub(super) struct Observed<'a> {
-  vars:     BTreeSet<VarId<'a>>,
-  variants: BTreeSet<Variant>,
-  taken:    BTreeSet<String>,
+  vars:      BTreeSet<VarId<'a>>,
+  sightings: BTreeSet<Sighting>,
+  taken:     BTreeSet<String>,
 }
 
 impl<'a> Observed<'a> {
   pub(super) fn merge(&mut self, other: Self) {
     self.vars.extend(other.vars);
-    self.variants.extend(other.variants);
+    self.sightings.extend(other.sightings);
     self.taken.extend(other.taken);
   }
 
-  /// Adds every state of one cached trace file.
-  pub(super) fn read(&mut self, root: &Path, trace: &TracePath, model: &Model<'a>) -> Result<(), String> {
+  /// Adds every state of one cached trace file. Without a model the file is only checked.
+  pub(super) fn read(&mut self, root: &Path, trace: &TracePath, model: Option<&Model<'a>>) -> Result<(), String> {
+    let states = read_states(root, &trace.path)?;
+    let Some(model) = model else { return Ok(()) };
     let mut known: BTreeMap<String, Vec<VarId<'a>>> = BTreeMap::new();
-    for state in read_states(root, &trace.path)? {
+    for state in states {
       for (name, value) in &state {
         if name == ACTION_TAKEN {
           self.taken.insert(unqualified(value.as_str().unwrap_or_default()).to_owned());
@@ -46,11 +48,17 @@ impl<'a> Observed<'a> {
             self.vars.extend(vars.iter().copied());
             known.insert(name.clone(), vars);
           }
-          known[name].iter().for_each(|var| model.observe(var, value, &mut self.variants));
+          known[name].iter().for_each(|var| model.observe(var, value, &mut self.sightings));
         }
       }
     }
     Ok(())
+  }
+
+  /// The variants seen anywhere but in the payload of an action, which is an input.
+  fn variants(&self, actions: &BTreeSet<TypeId>) -> BTreeSet<Variant> {
+    let counted = self.sightings.iter().filter(|seen| seen.inside.iter().all(|ty| !actions.contains(ty)));
+    counted.map(|seen| seen.variant.clone()).collect()
   }
 }
 
@@ -73,15 +81,17 @@ pub(super) fn report<'a>(
       return report;
     },
   };
-  let states = model.state_variants(&observed.vars);
+  let actions = model.action_variants(&observed.vars);
+  let action_types = actions.iter().map(|variant| variant.ty.clone()).collect();
+  let states = model.state_variants(&observed.vars, &action_types);
+  let seen = observed.variants(&action_types);
   let name = |variant: &Variant| variant.name.clone();
-  report.states = Coverage::new(&states, &observed.variants, name, |variant| model.label(variant, &states));
-  let origin =
-    action_origin(!model.action_variants.is_empty(), !observed.taken.is_empty(), !model.step_actions.is_empty());
+  report.states = Coverage::new(&states, &seen, name, |variant| model.label(variant, &states));
+  let origin = action_origin(!actions.is_empty(), !observed.taken.is_empty(), !model.step_actions.is_empty());
   match origin {
     | ActionOrigin::Variable => {
       report.action_source = Some(ActionSource::Variable);
-      report.actions = Coverage::new(&model.action_variants, &observed.variants, name, name);
+      report.actions = Coverage::new(&actions, &seen, name, |variant| model.action_label(variant, &actions));
     },
     | ActionOrigin::ActionTaken => {
       report.action_source = Some(ActionSource::ActionTaken);
