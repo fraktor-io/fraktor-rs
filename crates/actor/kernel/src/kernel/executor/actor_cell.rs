@@ -128,6 +128,15 @@ impl TerminatedNotice {
     matches!(self, Self::Queued(_))
   }
 
+  /// Marks the notice as queued. Returns `false` when it was queued already.
+  pub(crate) fn count(&mut self) -> bool {
+    let Self::Uncounted(custom) = self else {
+      return false;
+    };
+    *self = Self::Queued(custom.take());
+    true
+  }
+
   pub(crate) fn into_custom(self) -> Option<Message> {
     match self {
       | Self::Uncounted(custom) | Self::Queued(custom) => custom,

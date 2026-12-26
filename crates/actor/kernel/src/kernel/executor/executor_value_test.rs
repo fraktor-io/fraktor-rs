@@ -38,7 +38,7 @@ use crate::kernel::actor::Kill;
 use crate::kernel::actor::PoisonPill;
 use crate::kernel::dispatch::{
   mailbox::AcquireCell,
-  message_queue::{BoundedQueue, MessageQueue},
+  message_queue::{BoundedQueue, ClassifiedEnvelope, MessageQueue, MessageQueueFactory},
 };
 use crate::kernel::event::EventStreamBus;
 use crate::kernel::tests::ChannelBoundary;
@@ -1298,10 +1298,117 @@ fn unstash_all_accounts_for_partially_enqueued_terminated_when_reentrant_dead_le
   assert_eq!(executor.mailbox_of(&owner).unwrap().number_of_messages(), 2);
 }
 
+/// The `unwatch` for the next message that goes into the queue.
+type NextUnwatch = Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
+
+/// A queue that lets another thread take the watch of its actor back while the notice of the
+/// end goes in, and then takes or refuses that notice.
+struct UnwatchingQueue {
+  inner: BoundedQueue,
+  unwatch: NextUnwatch,
+}
+
+impl MessageQueue for UnwatchingQueue {
+  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
+    let unwatch = self.unwatch.lock().unwrap().take();
+    if let Some(unwatch) = unwatch {
+      thread::spawn(unwatch).join().unwrap();
+    }
+    self.inner.enqueue_classified(envelope)
+  }
+
+  fn enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>> {
+    self.inner.enqueue_first(envelopes)
+  }
+
+  fn dequeue(&self) -> Option<Envelope> {
+    self.inner.dequeue()
+  }
+
+  fn has_messages(&self) -> bool {
+    self.inner.has_messages()
+  }
+
+  fn number_of_messages(&self) -> usize {
+    self.inner.number_of_messages()
+  }
+
+  fn drain(&self) -> Vec<Envelope> {
+    self.inner.drain()
+  }
+}
+
+struct UnwatchingFactory {
+  capacity: usize,
+  unwatch: NextUnwatch,
+}
+
+impl MessageQueueFactory for UnwatchingFactory {
+  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+    Arc::new(UnwatchingQueue { inner: BoundedQueue::new(self.capacity, locks), unwatch: Arc::clone(&self.unwatch) })
+  }
+}
+
+// `TestActorRef.unwatch` runs on the thread of its caller (`TestActorRef.scala:151`), so it can come
+// between the end of the watch and the notice (`dungeon/DeathWatch.scala:104-112`). It returns only
+// when the actor is not told any more (`dungeon/DeathWatch.scala:68-80`).
+#[test]
+fn an_unwatch_on_another_thread_takes_back_a_notice_that_is_on_its_way_into_the_mailbox() {
+  use crate::kernel::actor::dispatch_settings::MailboxDefinition;
+
+  struct Told(Arc<Mutex<usize>>);
+
+  impl Actor for Told {
+    fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+      *self.0.lock().unwrap() += usize::from(message.is::<Terminated>() || message.is::<&'static str>());
+      Ok(())
+    }
+  }
+
+  for (capacity, has_own_message) in [(4, false), (4, true), (0, false), (0, true)] {
+    let executor = Arc::new(death_watch_executor());
+    let unwatch = NextUnwatch::default();
+    let factory = UnwatchingFactory { capacity, unwatch: Arc::clone(&unwatch) };
+    let mut settings = DispatchSettings::new();
+    settings
+      .define_mailbox("unwatching", MailboxDefinition::new(None, None))
+      .set_mailbox_kind("unwatching", MailboxKind::Custom(Arc::new(factory), MailboxSemantics::Bounded));
+    executor.set_dispatch_settings(settings);
+    let told = Arc::new(Mutex::new(0));
+    let props = Props::new({
+      let told = Arc::clone(&told);
+      move || Told(Arc::clone(&told))
+    });
+    let watcher = executor.try_spawn_user(props.with_mailbox("unwatching"), None).unwrap();
+    let watchee = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap();
+    if has_own_message {
+      executor.watch_with(&watcher, &watchee, "gone");
+    } else {
+      executor.watch(&watcher, &watchee);
+    }
+    executor.run_until_idle();
+    assert!(executor.is_watching(&watcher, &watchee));
+
+    let (caller, own, ended) = (Arc::clone(&executor), watcher.clone(), watchee.clone());
+    *unwatch.lock().unwrap() = Some(Box::new(move || caller.unwatch_directly(&own, &ended)));
+    executor.stop(&watchee);
+    executor.run_until_idle();
+
+    let case = format!("capacity {capacity}, own message {has_own_message}");
+    assert!(unwatch.lock().unwrap().is_none(), "{case}: the unwatch ran while the notice went in");
+    assert_eq!(*told.lock().unwrap(), 0, "{case}: the actor does not watch any more");
+    assert_eq!(executor.queued_notices.load(Ordering::Relaxed), 0, "{case}: nothing waits for the notice");
+    let kept = executor
+      .mailbox_of(&watcher)
+      .unwrap()
+      .with_cell_mut(|cell| cell.watching().take_terminated(&watchee.watch_key()).is_some());
+    assert_eq!(kept, Some(false), "{case}: the notice does not come back behind the unwatch");
+  }
+}
+
 #[test]
 fn unstash_counts_terminated_accepted_by_a_custom_deque_that_refuses_the_newest() {
   use crate::kernel::actor::dispatch_settings::MailboxDefinition;
-  use crate::kernel::dispatch::message_queue::{ClassifiedEnvelope, MessageQueueFactory};
 
   struct NewestRefusingQueue(BoundedQueue);
 
