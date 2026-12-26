@@ -19,6 +19,7 @@
 pub mod artery_settings;
 mod immutable_long_map;
 pub mod lru_bounded_cache;
+pub mod outbound;
 mod restart_counter;
 pub mod send_queue;
 mod system_uid;

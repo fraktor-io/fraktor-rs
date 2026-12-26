@@ -662,6 +662,7 @@ dependencies = [
  "fraktor-remote-adaptor-std",
  "fraktor-remote-adaptor-tokio",
  "fraktor-remote-kernel",
+ "fraktor-remote-kernel-domain",
  "fraktor-remote-port",
  "fraktor-stream-kernel",
  "fraktor-testkit-itf",
