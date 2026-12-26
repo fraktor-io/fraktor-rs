@@ -19,6 +19,8 @@ use crate::{
 #[path = "tokenizer_test.rs"]
 mod tests;
 
+const INCLUDE: &str = "include";
+
 pub(crate) type ItemSep = (bool, bool, Option<(u8, usize)>);
 
 #[derive(Debug, Clone, PartialEq)]
@@ -115,6 +117,23 @@ impl<'a> Tokenizer<'a> {
         | other => return Ok((saw_comma, saw_newline, other.map(|b| (b, self.line)))),
       }
     }
+  }
+
+  /// Whether an unquoted `include` is the whole first word of the key that comes next.
+  pub(crate) fn at_include(&self) -> bool {
+    let rest = &self.input[self.pos..];
+    rest.starts_with(INCLUDE)
+      && UnquotedRule::scan(&rest.as_bytes()[..rest.len().min(INCLUDE.len() + 4)]) == INCLUDE.len()
+  }
+
+  /// Takes `text` when it comes next.
+  pub(crate) fn take(&mut self, text: &str) -> Result<bool, ConfigError> {
+    if !self.input[self.pos..].starts_with(text) {
+      return Ok(false);
+    }
+    self.consume_budget(text.len() as u64, 1, self.line)?;
+    self.pos += text.len();
+    Ok(true)
   }
 
   pub(crate) fn scan_key_path(&mut self) -> Result<(ConfigPath, usize), ConfigError> {
@@ -358,7 +377,9 @@ impl<'a> Tokenizer<'a> {
       return BigInt::parse(slice).map(TokenKind::BigInt).ok_or_else(|| self.err(line, "invalid integer number"));
     }
     let v = slice.parse::<f64>().map_err(|_| self.err(line, "invalid floating-point number"))?;
-    FiniteF64::new(v).map(TokenKind::Double).ok_or_else(|| self.err(line, "number out of finite f64 range"))
+    FiniteF64::with_source_text(v, slice)
+      .map(TokenKind::Double)
+      .ok_or_else(|| self.err(line, "number out of finite f64 range"))
   }
 
   fn scan_keyword_or_unquoted(&mut self, line: usize) -> Result<TokenKind, ConfigError> {
@@ -442,7 +463,7 @@ impl<'a> Tokenizer<'a> {
     Ok(probe)
   }
 
-  fn err(&self, line: usize, reason: &str) -> ConfigError {
+  pub(crate) fn err(&self, line: usize, reason: &str) -> ConfigError {
     ConfigError::Parse { origin: self.origin.with_line(line), reason: reason.to_string() }
   }
 

@@ -48,8 +48,8 @@ fn tokenize_empty_newlines_strings_and_numbers() {
     (&n[1].kind, &n[5].kind, &n[9].kind, &n[11].kind),
     (&TokenKind::Int(0), &TokenKind::Int(42), &TokenKind::Int(i64::MAX), &TokenKind::Int(i64::MIN))
   );
-  assert!(matches!(n[13].kind, TokenKind::Double(v) if (v.get() - 0.5).abs() < f64::EPSILON));
-  assert!(matches!(n[17].kind, TokenKind::Double(v) if (v.get() - 100_000.0).abs() < f64::EPSILON));
+  assert!(matches!(n[13].kind, TokenKind::Double(ref v) if (v.get() - 0.5).abs() < f64::EPSILON));
+  assert!(matches!(n[17].kind, TokenKind::Double(ref v) if (v.get() - 100_000.0).abs() < f64::EPSILON));
   assert!(matches!(tokenize_all("1e+"), Err(ConfigError::Parse { origin, .. }) if origin.line() == 1));
   for malformed in ["01", "-01", "1.", "1e", "-"] {
     assert_eq!(tokenize_all(malformed).expect(malformed)[0].kind, TokenKind::Unquoted(malformed.to_string()));

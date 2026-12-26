@@ -22,7 +22,7 @@ use fraktor_config_domain::{
 
 use crate::{
   config_error::ConfigError,
-  parse::parse_hocon_object,
+  parse::{parse_hocon_object, IncludeHandling},
   resolve::{resolve_object, ResolveOptions},
   unit_query::{to_bytes, to_duration, to_duration_in, to_duration_nanos, to_memory_size},
   value::{indexed_values, parse_lookup_segments, render_path_segments, ConfigObject, ConfigValue, Origin, Unresolved},
@@ -63,7 +63,22 @@ impl Config {
   /// Returns [`ConfigError::Parse`] when `input` is malformed, has a root that is not an object, or
   /// exceeds the budget, and [`ConfigError::WrongType`] when it joins values that do not concatenate.
   pub fn parse_str_with_budget(input: &str, budget: NestingBudget) -> Result<Self, ConfigError> {
-    parse_hocon_object(input, "string", budget).map(Self::from_object)
+    parse_hocon_object(input, "string", budget, IncludeHandling::Refuse).map(Self::from_object)
+  }
+
+  /// Parses a HOCON or JSON object document that nobody vouches for, such as one from a peer.
+  ///
+  /// Every `include` statement stands for an empty object, a `required` one as well, and what it names is
+  /// never opened. The other parsers fail on such a statement.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ConfigError::Parse`] when `input` is malformed, which an `include` statement can be too, has a
+  /// root that is not an object, or exceeds the default budget, and [`ConfigError::WrongType`] when it joins
+  /// values that do not concatenate.
+  pub fn parse_str_ignoring_includes(input: &str) -> Result<Self, ConfigError> {
+    let budget = NestingBudget::new(128, 16 * 1024 * 1024, 1_000_000);
+    parse_hocon_object(input, "string", budget, IncludeHandling::Ignore).map(Self::from_object)
   }
 
   /// Returns a reference to the root [`ConfigObject`].
@@ -475,7 +490,7 @@ fn to_string(path: &str, value: &ConfigValue) -> Result<String, ConfigError> {
     | ConfigValue::String(s, _) => Ok(s.clone()),
     | ConfigValue::Int(n, _) => Ok(n.to_string()),
     | ConfigValue::BigInt(n, _) => Ok(n.as_str().to_string()),
-    | ConfigValue::Double(d, _) => Ok(d.to_string()),
+    | ConfigValue::Double(d, _) => Ok(d.source_text().map_or_else(|| d.to_string(), ToString::to_string)),
     | ConfigValue::Bool(b, _) => Ok(if *b { "true" } else { "false" }.to_string()),
     | other => Err(wrong_type(path, "string", other.type_name())),
   }
