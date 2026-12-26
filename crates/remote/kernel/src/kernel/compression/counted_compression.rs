@@ -19,28 +19,32 @@
 use alloc::{string::String, vec::Vec};
 
 use super::{CompressionTable, PeerCompression};
-use crate::kernel::{compress::HitCounter, serialization::CompressionLimits};
+use crate::kernel::{artery::artery_settings::HeavyHitterSketch, compress::HitCounter};
 
 /// The tables of one kind that an association shares with its peer, and which entries the peer uses.
 pub(super) struct CountedCompression {
   pub(super) tables: PeerCompression<String>,
+  /// Maximum table entries (`0` disables counting and advertisements).
+  max_entries: u32,
+  /// Configured frequency sketch implementation.
+  sketch: HeavyHitterSketch,
   /// Created by the first hit or lookup, so a silent peer is offered no table.
   hits: Option<HitCounter>,
 }
 
 impl CountedCompression {
-  /// The default of `actor-refs.max` and `manifests.max`, which is also the most a peer accepts.
-  const MAX_ENTRIES: u16 = CompressionLimits::DEFAULT_MAX_ENTRIES as u16;
-
-  pub(super) const fn new(peer_uid: u64) -> Self {
-    Self { tables: PeerCompression::new(peer_uid), hits: None }
+  pub(super) const fn new(peer_uid: u64, max_entries: u32, sketch: HeavyHitterSketch) -> Self {
+    Self { tables: PeerCompression::new(peer_uid), max_entries, sketch, hits: None }
   }
 
   /// A frame of the ordinary stream carried `entry`. The empty string keeps the peer in use without
-  /// being counted.
+  /// being counted. Does nothing when the table is disabled (`max_entries == 0`).
   pub(super) fn hit(&mut self, entry: &str) {
+    if self.max_entries == 0 {
+      return;
+    }
     if self.hits.is_none() {
-      self.hits = HitCounter::new(Self::MAX_ENTRIES).ok();
+      self.hits = HitCounter::new(self.max_entries, self.sketch).ok();
     }
     if let Some(hits) = &mut self.hits {
       hits.hit(entry);
@@ -50,6 +54,9 @@ impl CountedCompression {
   /// The advertisement timer fired: the table on offer again, or a new one of the entries counted
   /// most (`runNextTableAdvertisement`). `may_offer` is whether a new table may start.
   pub(super) fn next_advertisement(&mut self, may_offer: bool) -> Option<CompressionTable<String>> {
+    if self.max_entries == 0 {
+      return None;
+    }
     if self.tables.inbound().versions().is_advertising() {
       if !self.tables.inbound_mut().on_resend_tick() {
         return None;

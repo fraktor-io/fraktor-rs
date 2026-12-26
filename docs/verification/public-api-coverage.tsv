@@ -882,6 +882,8 @@ pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression:
 pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::actor_refs_mut(&mut self) -> &mut PeerCompression<String>	stored-value
 pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::manifests(&self) -> &PeerCompression<String>	stored-value
 pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::manifests_mut(&mut self) -> &mut PeerCompression<String>	stored-value
+pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::sampler(&self) -> &HitSampler	stored-value
+pub const fn fraktor_remote_kernel::kernel::compression::AssociationCompression::settings(&self) -> &CompressionValues	stored-value
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::empty(origin_uid: u64) -> Self	remote-compression-runtime
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::new(origin_uid: u64, version: TableVersion, dictionary: Vec<(T, u32)>) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::origin_uid(&self) -> u64	stored-value
@@ -951,6 +953,7 @@ pub const fn fraktor_remote_kernel::kernel::framing::TcpFramingDecoder::stream(&
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::clock(&self) -> &C	stored-value
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::compression(&self) -> Option<&AssociationCompression>	remote-compression-drop
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::compression_mut(&mut self) -> Option<&mut AssociationCompression>	remote-compression-drop
+pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::compression_settings(&self) -> &CompressionValues	stored-value
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::deferred(&self) -> Option<&HandshakeMessage>	remote-handshake-runtime
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::has_demand(&self) -> bool	remote-handshake-runtime
 pub const fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::has_offer(&self) -> bool	remote-handshake-runtime
@@ -1163,6 +1166,16 @@ pub const fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacit
 pub const fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::new(max: u32) -> Option<Self>	remote-heavy-hitters
 pub const fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::qualifies_new(count: i64, lowest_hitter_weight: i64) -> bool	remote-heavy-hitters
 pub const fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::table_capacity(&self) -> u32	remote-heavy-hitters
+pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::heavy_hitter_mask(&self) -> u64	remote-compression-sampling
+pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::mask_for_rate(rate_per_sec: u64) -> u64	remote-compression-sampling
+pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::message_count(&self) -> u64	remote-compression-sampling
+pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::new(now_nanos: u64) -> Self	remote-compression-sampling
+pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::on_tick(&self, now_nanos: u64) -> Self	remote-compression-sampling
+pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::rate_per_second(delta_messages: u64, elapsed_nanos: u64) -> u64	remote-compression-sampling
+pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::record_message(&self, now_nanos: u64, enabled: bool) -> (Self, bool)	remote-compression-sampling
+pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::should_record(enabled: bool, message_count: u64, mask: u64) -> bool	remote-compression-sampling
+pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::tick_message_count(&self) -> u64	remote-compression-sampling
+pub const fn fraktor_remote_kernel_domain::compression_table::HitSampler::tick_timestamp_nanos(&self) -> u64	remote-compression-sampling
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::active(&self) -> TableVersion	remote-compression-inbound-versions
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::is_advertising(&self) -> bool	remote-compression-inbound-versions
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::new() -> Self	remote-compression-inbound-versions
@@ -2010,6 +2023,14 @@ pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision:
 pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision::ORDINARY_QUEUE_INDEX: usize	remote-unified-association
 pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision::ORDINARY_STREAM_ID: u8	remote-unified-association
 pub const fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::MAX_SUPPORTED: u32	remote-heavy-hitters
+pub const fraktor_remote_kernel_domain::compression_table::HitSampler::MASK_128: u64	remote-compression-sampling
+pub const fraktor_remote_kernel_domain::compression_table::HitSampler::MASK_256: u64	remote-compression-sampling
+pub const fraktor_remote_kernel_domain::compression_table::HitSampler::MASK_64: u64	remote-compression-sampling
+pub const fraktor_remote_kernel_domain::compression_table::HitSampler::MASK_NONE: u64	remote-compression-sampling
+pub const fraktor_remote_kernel_domain::compression_table::HitSampler::NANOS_PER_SECOND: u64	remote-compression-sampling
+pub const fraktor_remote_kernel_domain::compression_table::HitSampler::RATE_THRESHOLD_128: u64	remote-compression-sampling
+pub const fraktor_remote_kernel_domain::compression_table::HitSampler::RATE_THRESHOLD_256: u64	remote-compression-sampling
+pub const fraktor_remote_kernel_domain::compression_table::HitSampler::RATE_THRESHOLD_64: u64	remote-compression-sampling
 pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::KEEP_OLD_TABLES: u8	data-value
 pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::MAX_RESENDS: u8	data-value
 pub const fraktor_remote_kernel_domain::compression_table::TableVersion::DISABLED_BYTE: u8	data-value
@@ -5619,6 +5640,7 @@ pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::finish_callb
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::idle_long_enough(&self) -> bool	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::new(local: UniqueAddress, remote: Address, settings: HandshakeSettings, state: AssociationState, outlet: O, timers: T, clock: C) -> Self	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::offer(&mut self, message: M) -> Result<(), M>	remote-handshake-runtime
+pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::on_sampling_tick(&mut self)	remote-compression-sampling
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::on_timer(&mut self, key: TimerKey)	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::pull(&mut self)	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::push_next(&mut self)	remote-handshake-runtime
@@ -5626,6 +5648,8 @@ pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::quarantine_p
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::receive_handshake(&mut self, message: HandshakeMessage, control_stream: bool) -> bool	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::receive_timer(&mut self, signal: &RemoteTimerSignal) -> Result<(), ScheduleError>	remote-timer
 pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::restart_lane(&mut self)	remote-handshake-runtime
+pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::take_advertisement(&mut self) -> Option<CompressionMessage>	remote-compression-sampling
+pub fn fraktor_remote_kernel::kernel::handshake::ArteryAssociation::with_compression_settings(local: UniqueAddress, remote: Address, settings: HandshakeSettings, compression_settings: CompressionValues, state: AssociationState, outlet: O, timers: T, clock: C) -> Self	remote-compression-sampling
 pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::is_known_origin(&self, origin_uid: u64) -> bool	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::retire_peer(&mut self)	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::ControlSender::send_compression(&mut self, message: &CompressionMessage)	remote-compression-wire
@@ -9134,6 +9158,8 @@ pub fraktor_remote_port::FrameDecodeError::InvalidFrameLength	remote-framing-sin
 pub fraktor_remote_port::FrameDecodeError::InvalidMagic	remote-framing-sink
 pub fraktor_remote_port::FrameDecodeError::Truncated	remote-framing-sink
 pub fraktor_remote_port::FrameDecodeError::UnknownStream(u8)	remote-framing-sink
+pub fraktor_remote_port::TimerKey::AdvertiseActorRefs	data-value
+pub fraktor_remote_port::TimerKey::AdvertiseManifests	data-value
 pub fraktor_remote_port::TimerKey::AdvertisementResend	data-value
 pub fraktor_remote_port::TimerKey::HandshakeRetry	data-value
 pub fraktor_remote_port::TimerKey::HandshakeTimeout	data-value
@@ -10773,6 +10799,7 @@ pub struct fraktor_remote_kernel_domain::association_state::AssociationIncarnati
 pub struct fraktor_remote_kernel_domain::compression_table::CompressionIndex	data-value
 pub struct fraktor_remote_kernel_domain::compression_table::CountMinBucket	data-value
 pub struct fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity	remote-heavy-hitters
+pub struct fraktor_remote_kernel_domain::compression_table::HitSampler	remote-compression-sampling
 pub struct fraktor_remote_kernel_domain::compression_table::InboundTableVersions	remote-compression-inbound-versions
 pub struct fraktor_remote_kernel_domain::compression_table::SketchDimensions	remote-heavy-hitters
 pub struct fraktor_remote_kernel_domain::compression_table::TableVersion	remote-compression-version-input

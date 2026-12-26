@@ -29,4 +29,8 @@ pub enum TimerKey {
   LivenessProbe,
   /// The resend of a compression-table advertisement (`InboundCompressions.scala:544-575`).
   AdvertisementResend,
+  /// Periodic actor-ref compression-table advertisement (`Codecs.scala:407-412`).
+  AdvertiseActorRefs,
+  /// Periodic class-manifest compression-table advertisement (`Codecs.scala:413-418`).
+  AdvertiseManifests,
 }

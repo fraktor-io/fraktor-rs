@@ -15,12 +15,15 @@
 // This file has been modified from the Apache Pekko original.
 
 //! The compression tables of one association (`Association.scala:204-233`,
-//! `InboundCompressions.scala:112-205`).
+//! `InboundCompressions.scala:112-205`, `Codecs.scala:396-400,491,580-595`).
 
 use alloc::string::String;
 
+use fraktor_remote_kernel_domain::compression_table::{HeavyHitterCapacity, HitSampler};
+
 use super::{counted_compression::CountedCompression, CompressionMessage, PeerCompression, TableKind};
 use crate::kernel::{
+  artery::artery_settings::CompressionValues,
   control::UniqueAddress,
   envelope::{EnvelopeHeader, HeaderRef},
 };
@@ -31,13 +34,42 @@ use crate::kernel::{
 /// Actor refs are kept as the paths the envelope header carries (`HeaderRef::Literal`); resolving a
 /// path to an `ActorRef` belongs to the layer that knows the actor system.
 pub struct AssociationCompression {
+  settings: CompressionValues,
+  sampler: HitSampler,
   actor_refs: CountedCompression,
   manifests: CountedCompression,
 }
 
 impl AssociationCompression {
-  pub(crate) const fn new(peer_uid: u64) -> Self {
-    Self { actor_refs: CountedCompression::new(peer_uid), manifests: CountedCompression::new(peer_uid) }
+  pub(crate) const fn new(peer_uid: u64, settings: CompressionValues, now_nanos: u64) -> Self {
+    let actor_refs_max = Self::table_limit(settings.actor_refs.max);
+    let manifests_max = Self::table_limit(settings.manifests.max);
+    Self {
+      settings,
+      sampler: HitSampler::new(now_nanos),
+      actor_refs: CountedCompression::new(peer_uid, actor_refs_max, settings.frequency_sketch),
+      manifests: CountedCompression::new(peer_uid, manifests_max, settings.frequency_sketch),
+    }
+  }
+
+  const fn table_limit(max: Option<usize>) -> u32 {
+    match max {
+      | None | Some(0) => 0,
+      | Some(value) if value > HeavyHitterCapacity::MAX_SUPPORTED as usize => HeavyHitterCapacity::MAX_SUPPORTED,
+      | Some(value) => value as u32,
+    }
+  }
+
+  /// The configured compression settings for this association.
+  #[must_use]
+  pub const fn settings(&self) -> &CompressionValues {
+    &self.settings
+  }
+
+  /// The adaptive hit-sampling state for incoming ordinary-stream frames.
+  #[must_use]
+  pub const fn sampler(&self) -> &HitSampler {
+    &self.sampler
   }
 
   /// The actor-ref tables.
@@ -89,6 +121,19 @@ impl AssociationCompression {
     }
   }
 
+  /// Advances the adaptive hit sampler for one ordinary-stream frame at `now_nanos` and returns
+  /// whether hits for this frame should be recorded (`Codecs.scala:421,491,580-595`).
+  pub(crate) const fn should_sample_message(&mut self, now_nanos: u64) -> bool {
+    let (next, record) = self.sampler.record_message(now_nanos, self.settings.enabled());
+    self.sampler = next;
+    record
+  }
+
+  /// Updates the adaptive hit-sampling mask at `now_nanos` (`Codecs.scala:581-595`).
+  pub(crate) const fn on_sampling_tick(&mut self, now_nanos: u64) {
+    self.sampler = self.sampler.on_tick(now_nanos);
+  }
+
   /// A frame of the ordinary stream looks its ids up. As in Pekko, a lookup alone puts the peer in use,
   /// even when the id is unknown (`InboundCompressions.scala:129-130,140-141,145-146,178-179`).
   pub(crate) fn look_up(&mut self, header: &EnvelopeHeader) {
@@ -132,16 +177,16 @@ impl AssociationCompression {
 
   /// A handshake registered `peer_uid`; the tables of another incarnation are dropped
   /// (`Association.scala:296-320`).
-  pub(crate) fn on_handshake(&mut self, peer_uid: u64) {
+  pub(crate) fn on_handshake(&mut self, peer_uid: u64, now_nanos: u64) {
     if peer_uid != self.manifests().peer_uid() {
-      *self = Self::new(peer_uid);
+      *self = Self::new(peer_uid, self.settings, now_nanos);
     }
   }
 
   /// The peer was quarantined; its tables are dropped in both directions
   /// (`Association.scala:585-586`).
-  pub(crate) fn on_quarantine(&mut self) {
-    *self = Self::new(self.manifests().peer_uid());
+  pub(crate) fn on_quarantine(&mut self, now_nanos: u64) {
+    *self = Self::new(self.manifests().peer_uid(), self.settings, now_nanos);
   }
 
   /// The outbound lane restarted. Its new encoder starts from empty tables (`Codecs.scala:89`),

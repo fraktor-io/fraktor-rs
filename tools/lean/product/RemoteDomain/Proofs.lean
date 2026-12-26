@@ -62,6 +62,7 @@ specifications under `crates/remote/kernel/specs/`:
 | `firing_verdict_stale_iff`, `firing_verdict_last_iff`, `firing_verdict_repeats_iff` | `remote_timer_contract.qnt` | `handle`, `noScheduleRunsAfterItWasGivenUp`, `singleShotTimerFreesItsKey` |
 | `setting_bound_admits_iff` | none (`ArterySettings.scala:49-296`) | the checks of the settings have no state |
 | `path_hash_us_ascii_spec`, `path_hash_with_spec`, `path_hash_with_injective`, `path_hash_with_separates_ascii`, `path_hash_matches_java` | none (`Unsafe.java:111-145`) | the hash of a path has no state between two lookups |
+| `hit_sampler_mask_for_rate_spec`, `hit_sampler_mask_boundaries`, `hit_sampler_rate_per_second_spec`, `hit_sampler_should_record_disabled`, `hit_sampler_should_record_unmasked`, `hit_sampler_on_tick_spec`, `hit_sampler_record_message_disabled`, `hit_sampler_record_message_spec` | `remote_compression_sampling_contract.qnt` (`Codecs.scala:396-400,491,580-595`) | `maskForRate`, `recordMessage`, `tick`, `disabledNeverRecords` |
 -/
 import RemoteDomain.Types
 import RemoteDomain.Funs
@@ -87,6 +88,7 @@ abbrev WireType := envelope_header.wire_type.WireType
 abbrev TableSlot := compression_table.table_slot.TableSlot
 abbrev SketchDimensions := compression_table.sketch_dimensions.SketchDimensions
 abbrev HeavyHitterCapacity := compression_table.heavy_hitter_capacity.HeavyHitterCapacity
+abbrev HitSampler := compression_table.hit_sampler.HitSampler
 abbrev SeqNo := system_message.seq_no.SeqNo
 abbrev ReplyKind := system_message.reply_kind.ReplyKind
 abbrev DeliveryPhase := system_message.delivery_phase.DeliveryPhase
@@ -2481,5 +2483,230 @@ theorem path_hash_matches_java (path : List U32) :
     unfold javaFastHash
     rw [← hwords]
     simp [pathHashWords, UScalar.hcast_bv_eq]
+
+-- ============================================================================
+-- Adaptive compression hit sampling (`Codecs.scala:396-400,491,580-595`)
+-- ============================================================================
+
+private def pekkoSamplingMask (rate : Nat) : Nat :=
+  if rate < 1000 then 0
+  else if rate < 10000 then 63
+  else if rate < 100000 then 127
+  else 255
+
+/- Informal: `mask_for_rate` matches Pekko's four-tier adaptive sampling thresholds
+(`Codecs.scala:586-589`) over the full `u64` domain. -/
+theorem hit_sampler_mask_for_rate_spec (rate : U64) :
+    compression_table.hit_sampler.HitSampler.mask_for_rate rate ⦃ mask =>
+      mask.val = pekkoSamplingMask rate.val ∧
+      (rate.val < 1000 → mask.val = 0) ∧
+      (1000 ≤ rate.val ∧ rate.val < 10000 → mask.val = 63) ∧
+      (10000 ≤ rate.val ∧ rate.val < 100000 → mask.val = 127) ∧
+      (100000 ≤ rate.val → mask.val = 255) ⦄ := by
+  unfold compression_table.hit_sampler.HitSampler.mask_for_rate pekkoSamplingMask
+  simp only [compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_64,
+    compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_128,
+    compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_256,
+    compression_table.hit_sampler.HitSampler.MASK_NONE,
+    compression_table.hit_sampler.HitSampler.MASK_64,
+    compression_table.hit_sampler.HitSampler.MASK_128,
+    compression_table.hit_sampler.HitSampler.MASK_256]
+  split_ifs <;> simp only [WP.spec_ok] <;> refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> scalar_tac
+
+/- Informal: explicit boundary verification at 0, 999, 1000, 1001, 9999, 10000, 10001, 99999,
+100000, 100001, and `u64::MAX` (`Codecs.scala:586-589`). -/
+theorem hit_sampler_mask_boundaries :
+    compression_table.hit_sampler.HitSampler.mask_for_rate 0#u64 = ok 0#u64 ∧
+    compression_table.hit_sampler.HitSampler.mask_for_rate 999#u64 = ok 0#u64 ∧
+    compression_table.hit_sampler.HitSampler.mask_for_rate 1000#u64 = ok 63#u64 ∧
+    compression_table.hit_sampler.HitSampler.mask_for_rate 1001#u64 = ok 63#u64 ∧
+    compression_table.hit_sampler.HitSampler.mask_for_rate 9999#u64 = ok 63#u64 ∧
+    compression_table.hit_sampler.HitSampler.mask_for_rate 10000#u64 = ok 127#u64 ∧
+    compression_table.hit_sampler.HitSampler.mask_for_rate 10001#u64 = ok 127#u64 ∧
+    compression_table.hit_sampler.HitSampler.mask_for_rate 99999#u64 = ok 127#u64 ∧
+    compression_table.hit_sampler.HitSampler.mask_for_rate 100000#u64 = ok 255#u64 ∧
+    compression_table.hit_sampler.HitSampler.mask_for_rate 100001#u64 = ok 255#u64 ∧
+    compression_table.hit_sampler.HitSampler.mask_for_rate core.num.U64.MAX = ok 255#u64 := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simp [compression_table.hit_sampler.HitSampler.mask_for_rate,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_64,
+      compression_table.hit_sampler.HitSampler.MASK_NONE]
+  · simp [compression_table.hit_sampler.HitSampler.mask_for_rate,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_64,
+      compression_table.hit_sampler.HitSampler.MASK_NONE]
+  · simp [compression_table.hit_sampler.HitSampler.mask_for_rate,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_64,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_128,
+      compression_table.hit_sampler.HitSampler.MASK_64]
+  · simp [compression_table.hit_sampler.HitSampler.mask_for_rate,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_64,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_128,
+      compression_table.hit_sampler.HitSampler.MASK_64]
+  · simp [compression_table.hit_sampler.HitSampler.mask_for_rate,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_64,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_128,
+      compression_table.hit_sampler.HitSampler.MASK_64]
+  · simp [compression_table.hit_sampler.HitSampler.mask_for_rate,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_64,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_128,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_256,
+      compression_table.hit_sampler.HitSampler.MASK_128]
+  · simp [compression_table.hit_sampler.HitSampler.mask_for_rate,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_64,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_128,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_256,
+      compression_table.hit_sampler.HitSampler.MASK_128]
+  · simp [compression_table.hit_sampler.HitSampler.mask_for_rate,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_64,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_128,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_256,
+      compression_table.hit_sampler.HitSampler.MASK_128]
+  · simp [compression_table.hit_sampler.HitSampler.mask_for_rate,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_64,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_128,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_256,
+      compression_table.hit_sampler.HitSampler.MASK_256]
+  · simp [compression_table.hit_sampler.HitSampler.mask_for_rate,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_64,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_128,
+      compression_table.hit_sampler.HitSampler.RATE_THRESHOLD_256,
+      compression_table.hit_sampler.HitSampler.MASK_256]
+  · obtain ⟨ mask, hok, _, _, _, _, hge ⟩ := ok_of_spec (hit_sampler_mask_for_rate_spec core.num.U64.MAX)
+    have hmax : core.num.U64.MAX.val = U64.max := by
+      simp [core.num.U64.MAX, U64.rMax, U64.max]
+      scalar_tac
+    have h255 : mask.val = 255 := hge (by rw [hmax]; scalar_tac)
+    rw [hok]
+    congr 1
+    exact UScalar.eq_of_val_eq h255
+
+/- Informal: `rate_per_second` computes `(delta * 10^9) / max(1, elapsed)` saturated to `u64::MAX`
+without intermediate overflow (`Codecs.scala:583-584`). -/
+theorem hit_sampler_rate_per_second_spec (delta_messages elapsed_nanos : U64) :
+    compression_table.hit_sampler.HitSampler.rate_per_second delta_messages elapsed_nanos ⦃ rate =>
+      rate.val = min ((delta_messages.val * 1000000000) / (max 1 elapsed_nanos.val)) U64.max ⦄ := by
+  unfold compression_table.hit_sampler.HitSampler.rate_per_second
+  simp only [compression_table.hit_sampler.HitSampler.NANOS_PER_SECOND, lift, bind_ok]
+  have hmax64 : core.num.U64.MAX.val = U64.max := by
+    simp [core.num.U64.MAX, U64.rMax, U64.max]
+    scalar_tac
+  have hmax128 : (UScalar.cast .U128 core.num.U64.MAX).val = U64.max := by
+    rw [UScalar.cast_val_eq, hmax64]
+    exact Nat.mod_eq_of_lt (by scalar_tac)
+  have hdelta_mod : delta_messages.val % 2 ^ UScalarTy.U128.numBits = delta_messages.val :=
+    Nat.mod_eq_of_lt (by scalar_tac)
+  have hns_mod : (1000000000#u64).val % 2 ^ UScalarTy.U128.numBits = 1000000000 :=
+    Nat.mod_eq_of_lt (by scalar_tac)
+  by_cases hz : elapsed_nanos = 0#u64
+  · subst hz
+    simp only [↓reduceIte, bind_ok]
+    step as ⟨ prod, hprod ⟩
+    step as ⟨ scaled, hscaled ⟩
+    simp only [UScalar.cast_val_eq, hdelta_mod, hns_mod] at hprod hscaled
+    have hone_mod : (1#u64).val % 2 ^ UScalarTy.U128.numBits = 1 := Nat.mod_eq_of_lt (by scalar_tac)
+    rw [hone_mod] at hscaled
+    have hval : scaled.val = delta_messages.val * 1000000000 / max 1 (0#u64).val := by
+      rw [hscaled, hprod]
+      rfl
+    split_ifs with hgt
+    · simp only [WP.spec_ok]
+      have hge : U64.max ≤ scaled.val := by scalar_tac
+      rw [← hval, hmax64, Nat.min_eq_right hge]
+    · simp only [WP.spec_ok, UScalar.cast_val_eq]
+      have hle : scaled.val ≤ U64.max := by scalar_tac
+      have hmod : scaled.val % 2 ^ UScalarTy.U64.numBits = scaled.val :=
+        Nat.mod_eq_of_lt (by scalar_tac)
+      rw [hmod, ← hval, Nat.min_eq_left hle]
+  · simp only [hz, ↓reduceIte, bind_ok]
+    have hel_pos : 0 < elapsed_nanos.val := by
+      have : elapsed_nanos.val ≠ 0 := fun h0 => hz (UScalar.eq_of_val_eq h0)
+      scalar_tac
+    step as ⟨ prod, hprod ⟩
+    step as ⟨ scaled, hscaled ⟩
+    simp only [UScalar.cast_val_eq, hdelta_mod, hns_mod] at hprod hscaled
+    have hel_mod : elapsed_nanos.val % 2 ^ UScalarTy.U128.numBits = elapsed_nanos.val :=
+      Nat.mod_eq_of_lt (by scalar_tac)
+    rw [hel_mod] at hscaled
+    have hmax_el : max 1 elapsed_nanos.val = elapsed_nanos.val := Nat.max_eq_right hel_pos
+    have hval : scaled.val = delta_messages.val * 1000000000 / max 1 elapsed_nanos.val := by
+      rw [hscaled, hprod, hmax_el]
+    split_ifs with hgt
+    · simp only [WP.spec_ok]
+      have hge : U64.max ≤ scaled.val := by scalar_tac
+      rw [← hval, hmax64, Nat.min_eq_right hge]
+    · simp only [WP.spec_ok, UScalar.cast_val_eq]
+      have hle : scaled.val ≤ U64.max := by scalar_tac
+      have hmod : scaled.val % 2 ^ UScalarTy.U64.numBits = scaled.val :=
+        Nat.mod_eq_of_lt (by scalar_tac)
+      rw [hmod, ← hval, Nat.min_eq_left hle]
+
+/- Informal: when compression is disabled (`max = 0` / `off`), `should_record` always returns
+`false` (`ArterySettings.scala:322-335`). -/
+theorem hit_sampler_should_record_disabled (message_count mask : U64) :
+    compression_table.hit_sampler.HitSampler.should_record false message_count mask = ok false := by
+  rfl
+
+/- Informal: when compression is enabled and the sampling mask is `0`, every message is recorded
+(`Codecs.scala:491`). -/
+theorem hit_sampler_should_record_unmasked (message_count : U64) :
+    compression_table.hit_sampler.HitSampler.should_record true message_count 0#u64 = ok true := by
+  unfold compression_table.hit_sampler.HitSampler.should_record
+  simp only [↓reduceIte, lift, bind_ok]
+  have hzero : (message_count &&& 0#u64) = 0#u64 := by
+    apply (UScalar.eq_equiv_bv_eq _ _).mpr
+    simp
+  simp [hzero]
+
+/- Informal: `on_tick` updates `heavy_hitter_mask` from the message rate over the elapsed window,
+anchors `tick_timestamp_nanos` and `tick_message_count`, and preserves `message_count`
+(`Codecs.scala:581-595`). -/
+theorem hit_sampler_on_tick_spec (s : HitSampler) (now_nanos : U64) :
+    compression_table.hit_sampler.HitSampler.on_tick s now_nanos ⦃ s' =>
+      s'.message_count = s.message_count ∧
+      s'.tick_timestamp_nanos = now_nanos ∧
+      s'.tick_message_count = s.message_count ∧
+      s'.heavy_hitter_mask.val =
+        pekkoSamplingMask
+          (min (((s.message_count.val - s.tick_message_count.val) * 1000000000) /
+            (max 1 (now_nanos.val - s.tick_timestamp_nanos.val))) U64.max) ⦄ := by
+  unfold compression_table.hit_sampler.HitSampler.on_tick
+  simp only [lift, bind_ok]
+  step with hit_sampler_rate_per_second_spec as ⟨ rate, hrate ⟩
+  step with hit_sampler_mask_for_rate_spec as ⟨ mask, hmask, _, _, _, _ ⟩
+  rw [hmask, hrate, u64_saturating_sub_val, u64_saturating_sub_val]
+
+/- Informal: `record_message` always succeeds over the full domain, advances `message_count` by
+wrapping `+1`, and records only when `enabled = true` (`Codecs.scala:421,491`). -/
+theorem hit_sampler_record_message_spec (s : HitSampler) (now_nanos : U64) (enabled : Bool) :
+    compression_table.hit_sampler.HitSampler.record_message s now_nanos enabled ⦃ r =>
+      r.1.message_count = core.num.U64.wrapping_add s.message_count 1#u64 ∧
+      (r.2 = true → enabled = true) ⦄ := by
+  unfold compression_table.hit_sampler.HitSampler.record_message
+  simp only [lift, bind_ok]
+  cases enabled
+  · split_ifs
+    · step with hit_sampler_on_tick_spec as ⟨ base, hmc, _, _, _ ⟩
+      simp only [hit_sampler_should_record_disabled, bind_ok, WP.spec_ok, hmc]
+      exact ⟨trivial, fun h => Bool.noConfusion h⟩
+    · simp only [bind_ok, hit_sampler_should_record_disabled, WP.spec_ok]
+      exact ⟨trivial, fun h => Bool.noConfusion h⟩
+  · split_ifs
+    · step with hit_sampler_on_tick_spec as ⟨ base, hmc, _, _, _ ⟩
+      unfold compression_table.hit_sampler.HitSampler.should_record
+      simp only [↓reduceIte, lift, bind_ok, WP.spec_ok, hmc]
+      exact ⟨trivial, fun _ => trivial⟩
+    · unfold compression_table.hit_sampler.HitSampler.should_record
+      simp only [↓reduceIte, lift, bind_ok, WP.spec_ok]
+      exact ⟨trivial, fun _ => trivial⟩
+
+/- Informal: when compression is disabled, `record_message` never returns `true` for any sampler
+state or timestamp. -/
+theorem hit_sampler_record_message_disabled (s : HitSampler) (now_nanos : U64) :
+    compression_table.hit_sampler.HitSampler.record_message s now_nanos false ⦃ r =>
+      r.2 = false ⦄ := by
+  step with hit_sampler_record_message_spec s now_nanos false as ⟨ r, _, hrec ⟩
+  cases h : r.2 with
+  | false => rfl
+  | true => exact Bool.noConfusion (hrec h)
 
 end RemoteDomain.Proofs

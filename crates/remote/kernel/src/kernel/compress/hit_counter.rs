@@ -21,25 +21,44 @@ use core::mem::take;
 
 use fraktor_actor_kernel::kernel::collections::frequency_sketch::{FastFrequencySketch, FastFrequencySketchSettings};
 
-use super::{HeavyHitters, HeavyHittersError};
+use super::{CountMinSketch, HeavyHitters, HeavyHittersError};
+use crate::kernel::artery::artery_settings::HeavyHitterSketch;
+
+/// Frequency sketch backing [`HitCounter`] (`InboundCompressions.scala:397-404`).
+enum Sketch {
+  Fast(FastFrequencySketch<str>),
+  CountMin(CountMinSketch),
+}
 
 /// The frequencies of the strings one peer sent, and the most frequent of them.
 pub(crate) struct HitCounter {
-  sketch: FastFrequencySketch<str>,
+  sketch: Sketch,
   hitters: HeavyHitters<String>,
   used: bool,
 }
 
 impl HitCounter {
-  /// A counter for a table of up to `max` entries. It starts as used, so the first advertisement
-  /// follows the first frame even when that frame carries nothing to count.
-  pub(crate) fn new(max: u16) -> Result<Self, HeavyHittersError> {
-    let settings = FastFrequencySketchSettings::default();
-    Ok(Self {
-      sketch: FastFrequencySketch::new(i32::from(max), settings),
-      hitters: HeavyHitters::new(u32::from(max))?,
-      used: true,
-    })
+  /// Default depth of `CountMinSketchFrequencySketch` (`InboundCompressions.scala:399`).
+  const COUNT_MIN_DEPTH: u32 = 16;
+  /// Default width of `CountMinSketchFrequencySketch` (`InboundCompressions.scala:399`).
+  const COUNT_MIN_WIDTH: u32 = 1024;
+
+  /// A counter for a table of up to `max` entries using `sketch_kind`. It starts as used, so the
+  /// first advertisement follows the first frame even when that frame carries nothing to count.
+  pub(crate) fn new(max: u32, sketch_kind: HeavyHitterSketch) -> Result<Self, HeavyHittersError> {
+    let hitters = HeavyHitters::new(max)?;
+    let sketch = match sketch_kind {
+      | HeavyHitterSketch::Fast => {
+        let capacity = i32::try_from(max).unwrap_or(i32::MAX);
+        Sketch::Fast(FastFrequencySketch::new(capacity, FastFrequencySketchSettings::default()))
+      },
+      | HeavyHitterSketch::CountMin => {
+        let cms = CountMinSketch::new(Self::COUNT_MIN_DEPTH, Self::COUNT_MIN_WIDTH, 0)
+          .expect("16x1024 CountMinSketch dimensions are always valid");
+        Sketch::CountMin(cms)
+      },
+    };
+    Ok(Self { sketch, hitters, used: true })
   }
 
   /// A frame carried `value`; the empty string is not counted.
@@ -47,8 +66,14 @@ impl HitCounter {
     if value.is_empty() {
       return;
     }
-    self.sketch.increment(value);
-    self.hitters.update_borrowed(value, i64::from(self.sketch.frequency(value)));
+    let frequency = match &mut self.sketch {
+      | Sketch::Fast(sketch) => {
+        sketch.increment(value);
+        i64::from(sketch.frequency(value))
+      },
+      | Sketch::CountMin(sketch) => sketch.add_and_estimate(value, 1).unwrap_or(0),
+    };
+    self.hitters.update_borrowed(value, frequency);
     self.used = true;
   }
 

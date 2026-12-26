@@ -167,8 +167,11 @@ impl<S> InboundConnection<S> {
     let user = header.serializer != ControlManifest::ARTERY_SERIALIZER;
     if let (false, StreamId::Ordinary, HeaderRef::Literal(manifest)) = (user, stream, &header.manifest) {
       // The decoder counts before the handshake stage sees the frame (`Codecs.scala:488-503`).
+      let now_nanos = association.clock().now_nanos();
       if let Some(compression) = association.admitted_compression(origin_uid) {
-        compression.hit_manifest(manifest);
+        if compression.should_sample_message(now_nanos) {
+          compression.hit_manifest(manifest);
+        }
       }
     }
     let message = if user {
@@ -222,6 +225,7 @@ impl<S> InboundConnection<S> {
     C: RemoteClockPort,
   {
     let origin_uid = envelope.header().origin_uid;
+    let now_nanos = association.clock().now_nanos();
     // The control and large streams decode with `NoInboundCompressions`: they neither resolve ids nor
     // count hits (`InboundCompressions.scala:615-633`).
     let mut compression = match stream {
@@ -239,10 +243,12 @@ impl<S> InboundConnection<S> {
     actor_refs?;
     let manifest = manifest?;
     if let Some(compression) = compression {
-      for path in [envelope.sender(), envelope.recipient()].into_iter().flatten() {
-        compression.hit_actor_ref(path);
+      if compression.should_sample_message(now_nanos) {
+        for path in [envelope.sender(), envelope.recipient()].into_iter().flatten() {
+          compression.hit_actor_ref(path);
+        }
+        compression.hit_manifest(&manifest);
       }
-      compression.hit_manifest(&manifest);
     }
     deserialize(envelope, &manifest)
   }
