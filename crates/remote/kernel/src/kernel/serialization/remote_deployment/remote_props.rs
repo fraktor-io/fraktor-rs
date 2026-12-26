@@ -63,6 +63,13 @@ impl RemoteProps {
     self
   }
 
+  /// Replaces the deployment of the recipe, as [`Props::with_replaced_deploy`] does.
+  #[must_use]
+  pub(super) fn with_replaced_deploy(mut self, deploy: &Deploy) -> Self {
+    self.props = self.props.with_replaced_deploy(deploy);
+    self
+  }
+
   /// Replaces the tags of the recipe, as [`Props::with_tags`] does.
   #[must_use]
   pub fn with_tags(mut self, tags: BTreeSet<String>) -> Self {

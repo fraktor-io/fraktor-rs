@@ -514,6 +514,23 @@ impl Props {
     deploy.layered_over(self)
   }
 
+  /// Replaces this recipe's deployment by `deploy`: nothing of the old one is left, not even where `deploy`
+  /// gives no value. What the recipe makes stays.
+  ///
+  /// Mirrors `Props(deploy, clazz, args)` with the class and the arguments of this recipe (`Props.scala:117`),
+  /// as `DaemonMsgCreateSerializer.scala:222` builds the recipe that a peer sent.
+  /// [`with_deploy`](Self::with_deploy) layers the two instead.
+  #[must_use]
+  pub fn with_replaced_deploy(mut self, deploy: &Deploy) -> Self {
+    self.router = DeployedRouter::NoRouter;
+    self.dispatcher = None;
+    self.mailbox = None;
+    self.scope = DeploySetting::NotGiven;
+    self.section = None;
+    // `Deploy.withFallback` drops the tags, which the constructor keeps.
+    deploy.layered_over(self).with_tags(deploy.tags.clone())
+  }
+
   /// Returns whether the recipe records a router of any kind: a pool, a
   /// group, a user's router, or one taken from the deployment.
   ///

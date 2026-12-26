@@ -156,6 +156,46 @@ fn daemon_msg_create_with_a_tagged_actor() {
   assert_eq!((read.path(), read.supervisor()), ("/user/some/path", &node.system.dead_letters()));
 }
 
+/// `Props(deploy, actorClass, args)` has the deployment of the message and nothing else
+/// (`DaemonMsgCreateSerializer.scala:222`), so what the factory of the receiver deploys with is dropped.
+#[test]
+fn daemon_msg_create_replaces_the_deployment_of_the_factory() {
+  let sender = node();
+  let mut factories = ActorFactoryRegistry::new();
+  let factory = |_: &[Message]| {
+    let deploy = Deploy {
+      path: String::from("receiver"),
+      section: section("receiver"),
+      scope: DeploySetting::Given(Scope::Local),
+      ..Deploy::default()
+    };
+    let props = Props::new(|| EmptyActor)
+      .with_deploy(&deploy)
+      .with_router(RouterConfig::new(PoolKind::RoundRobin, 5))
+      .with_dispatcher("receiver-dispatcher")
+      .with_mailbox("receiver-mailbox")
+      .with_tags(["receiver"].map(String::from).into());
+    Some(props)
+  };
+  factories.register(MY_ACTOR, factory).expect("a free name");
+  let receiver = Node::new(factories, RemoteDeploymentAllowList::disabled());
+  let mut other = DeploymentSection::empty();
+  other.dispatcher = DeploySetting::Given(String::from("configured"));
+  let routed = Deploy {
+    path: String::from("sender"),
+    section: other,
+    router: DeployedRouter::PoolConfig(RouterConfig::new(PoolKind::Random, 2)),
+    dispatcher: DeploySetting::Given(String::from("sender-dispatcher")),
+    ..Deploy::default()
+  };
+  for deploy in [Deploy::default(), routed] {
+    let props = props(&sender, MY_ACTOR, vec![]).with_deploy(&deploy);
+    let sent = DaemonMsgCreate::new(props, Deploy::default(), "foo", receiver.system.dead_letters());
+    let read = receiver.round_trip(&sent);
+    assert_eq!(read.props().props().deploy(), sent.props().props().deploy());
+  }
+}
+
 /// The pool that a section names crosses the wire as the pool that code builds.
 #[test]
 fn daemon_msg_create_with_the_pool_of_a_section() {

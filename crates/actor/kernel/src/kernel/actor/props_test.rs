@@ -259,6 +259,24 @@ fn a_setting_key_is_taken_from_the_deployment_that_holds_it() {
   assert_eq!(section.within, DeploySetting::NotGiven);
 }
 
+// `Props(deploy, clazz, args)` takes the deployment as it is, tags included.
+#[test]
+fn a_replaced_deployment_leaves_nothing_of_the_old_one() {
+  let mut section = DeploymentSection::empty();
+  section.settings.insert(String::from("a"), "old".into());
+  let old = Props::new(|| NoOp)
+    .with_deploy(&Deploy { path: String::from("old"), section, ..Deploy::default() })
+    .with_router(RouterConfig::new(PoolKind::RoundRobin, 5))
+    .with_dispatcher("old")
+    .with_mailbox("old")
+    .with_tags([String::from("old")].into());
+  let new = Deploy { mailbox: DeploySetting::Given(String::from("new")), ..Deploy::default() }
+    .with_tags([String::from("new")].into());
+
+  assert_eq!(old.clone().with_replaced_deploy(&new).deploy(), new);
+  assert_eq!(old.with_replaced_deploy(&Deploy::default()).deploy(), Deploy::default());
+}
+
 // `config.hasPath("pool-dispatcher")` holds when either configuration has it.
 #[test]
 fn a_pool_dispatcher_of_either_configuration_is_kept() {

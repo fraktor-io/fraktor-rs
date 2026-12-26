@@ -190,8 +190,8 @@ impl DaemonMsgCreateSerializer {
     let args = self.decode_args(&ArgumentFields::read(payload)?, cx)?;
     let deploy = DeployFormat::decode(&payload.nested(2), cx)?;
     let props = self.factories.props(&class_name, args)?;
-    // `withDeploy` drops the tags, which `Props(deploy, clazz, args)` keeps.
-    Ok(props.with_deploy(&deploy).with_tags(deploy.tags))
+    // `Props(deploy, actorClass, args)`: what the factory deploys with does not count (line 222).
+    Ok(props.with_replaced_deploy(&deploy))
   }
 
   fn check_class(&self, class_name: &str) -> Result<(), RemoteDeploymentError> {
