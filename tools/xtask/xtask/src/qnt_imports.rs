@@ -43,6 +43,11 @@ fn scan_string_literal(bytes: &[u8], start: usize) -> Option<usize> {
 /// Fail-closed Quint lexer stripping `//` and `/* ... */` comments while preserving string
 /// literals.
 pub(crate) fn lex_quint(source: &str) -> Option<Vec<Token>> {
+  lex_quint_with_offsets(source).map(|tokens| tokens.into_iter().map(|(_, token)| token).collect())
+}
+
+/// [`lex_quint`] with the byte offset at which each token starts.
+pub(crate) fn lex_quint_with_offsets(source: &str) -> Option<Vec<(usize, Token)>> {
   let bytes = source.as_bytes();
   let len = bytes.len();
   for idx in 0..len {
@@ -65,7 +70,7 @@ pub(crate) fn lex_quint(source: &str) -> Option<Vec<Token>> {
       idx = skip_block_comment(bytes, idx)?;
     } else if b == b'"' {
       let end = scan_string_literal(bytes, idx)?;
-      tokens.push(Token::StringLit(source[idx..end].to_owned()));
+      tokens.push((idx, Token::StringLit(source[idx..end].to_owned())));
       idx = end;
     } else if b == b'#' {
       return None;
@@ -75,20 +80,20 @@ pub(crate) fn lex_quint(source: &str) -> Option<Vec<Token>> {
       while idx < len && (bytes[idx].is_ascii_alphanumeric() || bytes[idx] == b'_') {
         idx += 1;
       }
-      tokens.push(Token::Ident(source[start..idx].to_owned()));
+      tokens.push((start, Token::Ident(source[start..idx].to_owned())));
     } else if b.is_ascii_digit() {
       let start = idx;
       idx += 1;
       while idx < len && (bytes[idx].is_ascii_alphanumeric() || bytes[idx] == b'_') {
         idx += 1;
       }
-      tokens.push(Token::Number(source[start..idx].to_owned()));
+      tokens.push((start, Token::Number(source[start..idx].to_owned())));
     } else if let Some(op) = match_multi_char_op(source, idx) {
-      tokens.push(Token::Symbol(op.to_owned()));
+      tokens.push((idx, Token::Symbol(op.to_owned())));
       idx += op.len();
     } else {
       let ch = source[idx..].chars().next()?;
-      tokens.push(Token::Symbol(ch.to_string()));
+      tokens.push((idx, Token::Symbol(ch.to_string())));
       idx += ch.len_utf8();
     }
   }

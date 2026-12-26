@@ -80,8 +80,8 @@ fn quoted_string_len(tail: &str) -> usize {
   tail.len()
 }
 
-/// `text` without `//` and `/* */` comments, preserving string literals.
-pub(super) fn without_comments(text: &str) -> String {
+/// `text` without `//` and `/* */` comments, preserving string literals and line numbers.
+pub(crate) fn without_comments(text: &str) -> String {
   let mut kept = String::with_capacity(text.len());
   let mut rest = text;
   let mut prev_is_word = false;
@@ -108,7 +108,9 @@ pub(super) fn without_comments(text: &str) -> String {
       rest = &rest[rest.find('\n').unwrap_or(rest.len())..];
       prev_is_word = false;
     } else if rest.starts_with("/*") {
-      rest = rest[2..].find("*/").map_or("", |end| &rest[2 + end + 2..]);
+      let len = rest[2..].find("*/").map_or(rest.len(), |end| 2 + end + 2);
+      kept.extend(rest[..len].chars().filter(|character| *character == '\n'));
+      rest = &rest[len..];
       prev_is_word = false;
     } else {
       let len = character.len_utf8();
@@ -131,7 +133,7 @@ fn is_word(character: char) -> bool {
   character.is_alphanumeric() || character == '_'
 }
 
-pub(super) fn words(text: &str) -> impl DoubleEndedIterator<Item = &str> {
+pub(crate) fn words(text: &str) -> impl DoubleEndedIterator<Item = &str> {
   text.split(|character| !is_word(character)).filter(|word| !word.is_empty())
 }
 
@@ -164,7 +166,7 @@ fn split_outside_brackets<'a>(text: &'a str, separators: &[&str]) -> Vec<&'a str
 
 /// The terms that `body` joins with `and`: `a and b`, `and { a, b }` or `all { a, b }`. A body that
 /// also joins with a weaker word is one term.
-fn conjuncts(body: &str) -> Vec<&str> {
+pub(crate) fn conjuncts(body: &str) -> Vec<&str> {
   let body = body.trim();
   if split_outside_brackets(body, &["or", "implies", "iff"]).len() > 1 {
     return vec![body];
@@ -394,7 +396,7 @@ impl QuintText {
 
 /// Whether `term` is a single `contractHolds(...)` call whose closing `)` matching the opening `(`
 /// terminates the entire term (rejecting disjunctions such as `contractHolds(c) or not(false)`).
-fn is_contract_holds_call(term: &str) -> bool {
+pub(crate) fn is_contract_holds_call(term: &str) -> bool {
   let Some(mut rest) = term.trim().strip_prefix("contractHolds(") else {
     return false;
   };
@@ -451,7 +453,7 @@ fn cites_approval(text: &str) -> bool {
 
 /// Whether the text says the word `CAUTION` and cites no approval before the next one or the next
 /// empty line. A line break inside a citation counts as a space.
-pub(super) fn has_unapproved_caution(text: &str) -> bool {
+pub(crate) fn has_unapproved_caution(text: &str) -> bool {
   let margin = |character: char| character.is_whitespace() || character == '/' || character == '*';
   let lines: Vec<&str> = text.lines().map(|line| line.trim_matches(margin)).collect();
   lines.split(|line| line.is_empty()).map(|paragraph| paragraph.join(" ")).any(|paragraph| {

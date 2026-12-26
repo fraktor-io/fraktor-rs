@@ -329,8 +329,11 @@ fn gate_call(line: &str) -> GateCall {
 
 /// The checks that every diff runs, as gate, arguments and issue. `check_fast_gates.sh` calls each
 /// of them twice: when the diff selects no gate, and as a task beside the selected gates.
-const ON_EVERY_DIFF: [(&str, &[&str], u32); 2] =
-  [("mbt", &["mbt-replay-policy"], 2158), ("spec-kind", &["spec-kind", "."], 2745)];
+const ON_EVERY_DIFF: [(&str, &[&str], u32); 3] = [
+  ("mbt", &["mbt-replay-policy"], 2158),
+  ("spec-kind", &["spec-kind", "."], 2745),
+  ("qnt-spec-lint", &["qnt-spec-lint", "."], 3000),
+];
 
 fn on_every_diff(script: &str) -> Check {
   for (gate, args, issue) in ON_EVERY_DIFF {

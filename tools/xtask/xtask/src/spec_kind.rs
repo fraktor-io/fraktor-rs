@@ -4,11 +4,11 @@
 //! the ones that do not yet. Reading the files is tested; every decision on what they yield is in
 //! `spec-kind-domain` (docs/design/spec-kind.md).
 
-mod layout;
+pub(crate) mod layout;
 mod layout_diff;
-mod layout_io;
+pub(crate) mod layout_io;
 mod list;
-mod text;
+pub(crate) mod text;
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -25,15 +25,16 @@ use spec_kind_domain::{
   spec_weight, Base, Declared, Host, Kind, Package, Remedy, Row, RowVerdict, Sign, Verdict, Weight,
 };
 
+pub(crate) use self::list::git_paths;
 use self::{
-  list::{git_paths, BaseTree, List, LIST},
+  list::{BaseTree, List, LIST},
   text::{cites_pekko, has_unapproved_caution, names_state, without_comments, words, QuintText, Registered},
 };
 use crate::workspace_crates::{load_product_crates, WorkspaceCrate};
 
 const DIFFERENCES: &str = "docs/pekko-differences";
 /// Pekko has no edge module, so a spec there has no line to cite.
-const WITHOUT_PEKKO: &str = "crates/edge/";
+pub(crate) const WITHOUT_PEKKO: &str = "crates/edge/";
 
 #[derive(Deserialize)]
 struct Metadata {
@@ -166,7 +167,7 @@ fn header_values<'a>(text: &'a str, prefix: &'a str) -> impl Iterator<Item = &'a
 }
 
 /// The `// spec-kind:` line before the first `module`, and what is wrong with it.
-fn header(text: &str) -> (Declared, String) {
+pub(crate) fn header(text: &str) -> (Declared, String) {
   let values: Vec<&str> = header_values(text, "// spec-kind:").collect();
   match values.as_slice() {
     | [] => (Declared::Undeclared, "has no `// spec-kind:` line before its first `module`".into()),
@@ -179,7 +180,7 @@ fn header(text: &str) -> (Declared, String) {
 }
 
 /// The files of `directory` with this extension, by repository-relative path.
-fn files(root: &Path, directory: &str, extension: &str) -> Result<BTreeMap<String, String>, String> {
+pub(crate) fn files(root: &Path, directory: &str, extension: &str) -> Result<BTreeMap<String, String>, String> {
   let mut found = BTreeMap::new();
   for entry in fs::read_dir(root.join(directory)).map_err(|err| input(directory, err))? {
     let path = entry.map_err(|err| input(directory, err))?.path();

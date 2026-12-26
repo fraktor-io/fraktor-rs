@@ -45,6 +45,7 @@ mod protection_pin;
 mod public_api_coverage;
 mod qnt_coverage;
 mod qnt_imports;
+mod qnt_spec_lint;
 mod quint_fixtures;
 mod quint_net;
 mod quint_shards;
@@ -185,6 +186,7 @@ fn dispatch_subcommand(args: &[String]) -> Option<Option<()>> {
       Some(Some(()))
     },
     | "spec-kind" => Some(exit_on_err(spec_kind::execute(rest))),
+    | "qnt-spec-lint" => Some(exit_on_err(qnt_spec_lint::execute(rest))),
     | "crate-boundary" => Some(crate_boundary::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "forward-trace" => Some(forward_trace::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "trace-read" => Some(trace_read::execute(rest).map_err(|e| eprintln!("{e}")).ok()),

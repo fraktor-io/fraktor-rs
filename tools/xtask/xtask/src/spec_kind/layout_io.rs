@@ -19,7 +19,7 @@ pub(super) fn add_group_bundle_stem(crate_dir: &str, stems: &mut BTreeSet<String
   }
 }
 
-pub(super) fn bundle_impl_stems(root: &Path, crate_dir: &str) -> BTreeSet<String> {
+pub(crate) fn bundle_impl_stems(root: &Path, crate_dir: &str) -> BTreeSet<String> {
   let src_dir = root.join(crate_dir).join("src");
   let mut stems = BTreeSet::new();
   collect_leaf_rs_stems(&src_dir, &mut stems);
@@ -65,41 +65,56 @@ pub(super) fn spec_matches_bundle_src(file_name: &str, bundle_stems: &BTreeSet<S
     .any(|module| stem == module.as_str() || stem.strip_prefix(module.as_str()).is_some_and(|r| r.starts_with('_')))
 }
 
-pub(super) fn parse_lock(text: &str, label: &str) -> (BTreeSet<String>, Vec<String>) {
-  let mut rows = BTreeSet::new();
-  let mut errors = Vec::new();
-  let mut previous: Option<&str> = None;
+/// One row of a ratchet lockfile, with its place among the rows before it.
+pub(crate) struct LockRow<'a> {
+  pub(crate) line:     usize,
+  /// The whole row.
+  pub(crate) text:     &'a str,
+  pub(crate) path:     &'a str,
+  pub(crate) order:    LockRowOrder,
+  /// The last row before this one that is no duplicate.
+  pub(crate) previous: &'a str,
+}
 
+/// The rows of a ratchet lockfile, without its comments and empty lines. `path_of` finds the path in
+/// a row.
+pub(crate) fn lock_rows(text: &str, path_of: fn(&str) -> &str) -> Vec<LockRow<'_>> {
+  let mut seen = BTreeSet::new();
+  let mut previous = "";
+  let mut rows = Vec::new();
   for (idx, raw_line) in text.lines().enumerate() {
-    let line_no = idx + 1;
-    let line = raw_line.trim();
-    if line.is_empty() || line.starts_with('#') {
+    let text = raw_line.trim();
+    if text.is_empty() || text.starts_with('#') {
       continue;
     }
-    match judge_lock_row_order(rows.contains(line), previous.is_some_and(|prev| line < prev)) {
-      | LockRowOrder::Duplicate => {
-        errors.push(format!(
-          "[LAYOUT_LOCK_INVALID] {label}:{line_no}: duplicate row `{line}`\n  fix: remove duplicate rows and keep \
-           {LOCK_PATH} sorted"
-        ));
-      },
-      | LockRowOrder::Unsorted => {
-        if let Some(prev) = previous {
-          errors.push(format!(
-            "[LAYOUT_LOCK_INVALID] {label}:{line_no}: unsorted row `{line}` appears after `{prev}`\n  fix: sort rows \
-             lexicographically in {LOCK_PATH}"
-          ));
-        }
-        previous = Some(line);
-        rows.insert(line.to_owned());
-      },
-      | LockRowOrder::Ok => {
-        previous = Some(line);
-        rows.insert(line.to_owned());
-      },
+    let path = path_of(text);
+    let order = judge_lock_row_order(seen.contains(path), path < previous);
+    rows.push(LockRow { line: idx + 1, text, path, order, previous });
+    if order != LockRowOrder::Duplicate {
+      previous = path;
+      seen.insert(path);
     }
   }
-  (rows, errors)
+  rows
+}
+
+pub(super) fn parse_lock(text: &str, label: &str) -> (BTreeSet<String>, Vec<String>) {
+  let mut errors = Vec::new();
+  let rows = lock_rows(text, |row| row);
+  for LockRow { line, path, order, previous, .. } in &rows {
+    match order {
+      | LockRowOrder::Ok => {},
+      | LockRowOrder::Duplicate => errors.push(format!(
+        "[LAYOUT_LOCK_INVALID] {label}:{line}: duplicate row `{path}`\n  fix: remove duplicate rows and keep \
+         {LOCK_PATH} sorted"
+      )),
+      | LockRowOrder::Unsorted => errors.push(format!(
+        "[LAYOUT_LOCK_INVALID] {label}:{line}: unsorted row `{path}` appears after `{previous}`\n  fix: sort rows \
+         lexicographically in {LOCK_PATH}"
+      )),
+    }
+  }
+  (rows.iter().map(|row| row.path.to_owned()).collect(), errors)
 }
 
 pub(super) fn parse_lock_epoch(text: &str) -> u32 {

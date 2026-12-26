@@ -4,7 +4,9 @@
   "layer": "domain",
   "target_crate": "spec-kind-domain",
   "target_files": [
-    "tools/xtask/spec-kind-domain/src/version.rs"
+    "tools/xtask/spec-kind-domain/src/version.rs",
+    "tools/xtask/xtask/src/qnt_spec_lint.rs",
+    "tools/xtask/xtask/src/qnt_spec_lint/ratchet.rs"
   ],
   "role": "positive",
   "mode": "quint-connect",
