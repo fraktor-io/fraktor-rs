@@ -1,0 +1,15 @@
+category: Temporary difference (types not ported yet)
+topic: What the failures of the actor kernel carry on the wire
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/serialization/MiscMessageSerializer.scala:159-164, 419-430, 527-541; SystemMessageSerializer.scala:31-37, 104-112; actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:39-42'
+current_behavior: >-
+  The failures of the actor kernel carry less than those of Pekko. ActorInitializationError carries only its
+  text: it is written without the actor and with a null cause, and both are ignored when Pekko sends them.
+  AskTimeoutException has no cause, so one that arrives with a cause is replaced. ActorKilledError,
+  InvalidActorNameError and InvalidMessageError cannot be made from a text outside the actor kernel, so they
+  are not registered and are replaced. SystemMessage::Create carries no failure, so a Create with one is
+  refused as not serializable.
+issue: '#2933'
+resolution_plan: >-
+  Give ActorInitializationError its actor and cause, AskTimeoutException its cause, Create its optional
+  failure, and the other three errors a public constructor with #2933.
+status: open
