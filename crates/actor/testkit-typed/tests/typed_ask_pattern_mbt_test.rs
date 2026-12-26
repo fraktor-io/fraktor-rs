@@ -21,7 +21,6 @@ use std::{
   collections::BTreeMap,
   sync::{
     atomic::{AtomicUsize, Ordering},
-    mpsc::{self, Sender},
     Arc,
   },
   thread,
@@ -34,14 +33,13 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   pattern::{AskError, NonPositiveAskTimeoutError, StatusAskError},
 };
-use fraktor_actor_port::deadline_timer;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   adapter::typed::TypedActorRefOps,
   behavior::Behaviors,
   pattern::{AskPattern, StatusReply, TypedStatusAskFuture},
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe, TestKitSettings};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe, ManualTime, TestKitSettings};
 use serde::Deserialize;
 use serde_json::from_str;
 
@@ -82,36 +80,10 @@ enum TargetMsg {
   Stop,
 }
 
-/// Keeps every ask deadline from firing until it is dropped, by occupying the thread of the linked
-/// deadline timer.
-///
-/// An ask reserves its deadline on that timer and not on the system's scheduler, so `ManualTime`
-/// does not reach it.
-struct HeldDeadlines {
-  _release: Sender<()>,
-}
-
-impl HeldDeadlines {
-  fn hold() -> Self {
-    let (holding, held) = mpsc::channel();
-    let (release, released) = mpsc::channel::<()>();
-    drop(deadline_timer().schedule_after(
-      Duration::ZERO,
-      Box::new(move || {
-        // A test that stopped waiting has dropped `release` too, so the thread is free again at once.
-        let _ = holding.send(());
-        released.recv().expect_err("only the drop of the sender releases the deadlines");
-        None
-      }),
-    ));
-    held.recv_timeout(dilated(DEFAULT_WAIT)).expect("the deadline timer runs the hold");
-    Self { _release: release }
-  }
-}
-
 struct LiveHarness {
-  /// Declared first, so that a diverging replay releases the deadlines before the system ends.
-  held_deadlines: Option<HeldDeadlines>,
+  /// The clock of a run that lets an ask expire. An ask reserves its deadline on the system's
+  /// scheduler, so the ask expires only when `timeoutAsk` moves this clock, as the model says.
+  manual_time: Option<ManualTime>,
   kit: ActorTestKit,
   target: ActorRef<TargetMsg>,
   probe: TestProbe<ActorRef<StatusReply<String>>>,
@@ -124,8 +96,14 @@ struct LiveHarness {
 }
 
 impl LiveHarness {
-  fn new() -> Self {
-    let kit = ActorTestKit::new("TypedAskPatternMbt");
+  fn new(expires: bool) -> Self {
+    let (kit, manual_time) = if expires {
+      let kit = ActorTestKit::with_setup("TypedAskPatternMbt", ManualTime::config());
+      let manual_time = ManualTime::from_system(kit.system());
+      (kit, Some(manual_time))
+    } else {
+      (ActorTestKit::new("TypedAskPatternMbt"), None)
+    };
     let probe = kit.create_test_probe::<ActorRef<StatusReply<String>>>();
     let probe_ref = probe.actor_ref().clone();
     let dead_letters = Arc::new(AtomicUsize::new(0));
@@ -145,7 +123,7 @@ impl LiveHarness {
       | TargetMsg::Stop => Behaviors::stopped(),
     }));
     Self {
-      held_deadlines: None,
+      manual_time,
       kit,
       target,
       probe,
@@ -171,14 +149,12 @@ impl LiveHarness {
     AskPattern::ask_with_status(&self.target, timeout, scheduler.as_ref(), |reply_to| TargetMsg::Ask { reply_to })
   }
 
-  fn apply(&mut self, action: &str, expected_dl: usize, expires: bool) {
+  fn apply(&mut self, action: &str, expected_dl: usize) {
     let wait = dilated(DEFAULT_WAIT);
     match action {
       | "init" => {},
       | "askAlive" => {
-        // The model lets an ask expire only at `timeoutAsk`, however long the steps before it take.
-        self.held_deadlines = expires.then(HeldDeadlines::hold);
-        self.pending_future = Some(self.ask_status(if expires { Duration::from_millis(1) } else { wait }));
+        self.pending_future = Some(self.ask_status(wait));
         self.reply_ref = Some(self.probe.receive_message());
         self.ask_state = String::from("Pending");
       },
@@ -206,7 +182,7 @@ impl LiveHarness {
         self.ask_state = String::from("FutureDropped");
       },
       | "timeoutAsk" => {
-        drop(self.held_deadlines.take().expect("the deadlines are held"));
+        self.manual_time.as_ref().expect("a run that expires has a manual clock").time_passes(wait);
         self.probe.expect_terminated(self.reply_ref.as_ref().expect("reply_to"));
         if let Some(f) = self.pending_future.take() {
           assert!(matches!(f.try_await_result(wait), Err(StatusAskError::Ask(AskError::AskTimedOut(_)))));
@@ -260,9 +236,9 @@ fn dilated(base: Duration) -> Duration {
 
 fn replay_run(steps: &[Step]) -> Result<(), Box<Mismatch>> {
   let expires = steps.iter().any(|s| s.action == "timeoutAsk");
-  let mut harness = LiveHarness::new();
+  let mut harness = LiveHarness::new(expires);
   for (step_idx, step) in steps.iter().enumerate() {
-    harness.apply(&step.action, step.state.dead_letters, expires);
+    harness.apply(&step.action, step.state.dead_letters);
     let actual = harness.observe();
     if actual != step.state {
       return Err(Box::new(Mismatch {
