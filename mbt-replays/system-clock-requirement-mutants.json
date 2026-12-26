@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/system_clock_requirement_impl.qnt",
+  "source": "crates/actor/bundle/tests/system_clock_requirement_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "system_clock_requirement_mbt_test",
+  "test": "system_clock_requirement_rejects_each_mutant",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}
