@@ -7,7 +7,7 @@ module workflow_routing {
   // One run of one job. A field the event does not carry keeps the value of `base`.
   type Run = { event: str, draft: str, origin: str, phase: str, dispatch: str, os: str, hourly: str, job: str }
 
-  pure val caseCount = 126
+  pure val caseCount = 154
 
   pure def jobAt(j: int): str =
     if (j == 0) "entry"
@@ -17,11 +17,13 @@ module workflow_routing {
     else if (j == 4) "quint"
     else if (j == 5 or j == 6) "host-link"
     else if (j == 7) "quint-full"
-    else "lean-proofs"
+    else if (j == 8) "lean-proofs"
+    else if (j == 9) "light"
+    else "light-queue"
 
   pure def osAt(j: int): str = if (j == 6) "macos" else "linux"
 
-  // Fourteen event payloads paired with nine job rows directly (no List indexing, division, modulo, or .with chains).
+  // Fourteen event payloads paired with eleven job rows directly (no List indexing, division, modulo, or .with chains).
   pure def caseFor(e: int, j: int): Run = {
     event: if (e < 8) "pull_request"
       else if (e == 8) "merge_group"
@@ -37,26 +39,26 @@ module workflow_routing {
     job: jobAt(j),
   }
 
-  // Linear lookup for event index e = i / 9 (0 <= i < 126) to avoid symbolic division/modulo in Apalache.
+  // Linear lookup for event index e = i / 11 (0 <= i < 154) to avoid symbolic division/modulo in Apalache.
   pure def eventIndex(i: int): int =
-    if (i < 9) 0
-    else if (i < 18) 1
-    else if (i < 27) 2
-    else if (i < 36) 3
-    else if (i < 45) 4
-    else if (i < 54) 5
-    else if (i < 63) 6
-    else if (i < 72) 7
-    else if (i < 81) 8
-    else if (i < 90) 9
-    else if (i < 99) 10
-    else if (i < 108) 11
-    else if (i < 117) 12
+    if (i < 11) 0
+    else if (i < 22) 1
+    else if (i < 33) 2
+    else if (i < 44) 3
+    else if (i < 55) 4
+    else if (i < 66) 5
+    else if (i < 77) 6
+    else if (i < 88) 7
+    else if (i < 99) 8
+    else if (i < 110) 9
+    else if (i < 121) 10
+    else if (i < 132) 11
+    else if (i < 143) 12
     else 13
 
   pure def caseAt(i: int): Run = {
     val e = eventIndex(i)
-    caseFor(e, i - 9 * e)
+    caseFor(e, i - 11 * e)
   }
 
   pure def ready(r: Run): bool =
@@ -67,7 +69,7 @@ module workflow_routing {
     r.event == "schedule" or (r.event == "workflow_dispatch" and r.hourly == "trusted")
 
   pure def route(r: Run): str =
-    // The light entry jobs and gates stay on GitHub's runners for every event, so they never queue behind
+    // The entry jobs and gates stay on GitHub's runners for every event, so they never queue behind
     // heavy jobs on the self-hosted pools.
     if (r.job == "entry" or r.job == "gate") "ubuntu-latest"
     else if (r.job == "fast-gates" or r.job == "heavy")
@@ -90,16 +92,24 @@ module workflow_routing {
       else if (r.event != "pull_request") "fraktor"
       else if (ready(r)) "fraktor-pr"
       else "ubuntu-latest"
-    else
+    else if (r.job == "lean-proofs")
       if (r.event == "merge_group") "fraktor-mq"
       else if (r.event != "pull_request" or ready(r)) "fraktor-lean"
       else "ubuntu-24.04"
+    // The light pool takes no heavy job, so these jobs never queue behind one either (#3094).
+    else if (r.job == "light")
+      if (r.event == "merge_group" or ready(r)) "fraktor-light"
+      else "ubuntu-latest"
+    else
+      if (r.event == "merge_group") "fraktor-light"
+      else "ubuntu-latest"
 
   pure def isPool(v: str): bool =
-    v == "fraktor-pr" or v == "fraktor-mq" or v == "fraktor" or v == "fraktor-lean"
+    v == "fraktor-pr" or v == "fraktor-mq" or v == "fraktor" or v == "fraktor-lean" or v == "fraktor-light"
   pure def isRunner(v: str): bool =
     isPool(v) or v == "ubuntu-latest" or v == "ubuntu-24.04" or v == "matrix.os"
-  pure def isLight(j: str): bool = j == "entry" or j == "gate"
+  pure def staysHosted(j: str): bool = j == "entry" or j == "gate"
+  pure def takesLightPool(j: str): bool = j == "light" or j == "light-queue"
   pure def isHeavyRequiredPath(j: str): bool = j == "fast-gates" or j == "heavy" or j == "lean-proofs"
 
   // The properties, stated without the decision order of `route`.
@@ -111,8 +121,14 @@ module workflow_routing {
       (r.event == "pull_request" and r.draft == "draft") implies not(isPool(runner)),
       (ready(r) and isHeavyRequiredPath(r.job)) implies isPool(runner),
       // A merge group never waits behind the pull request runners (#2616).
-      (r.event == "merge_group" and isPool(runner)) implies runner == "fraktor-mq",
-      isLight(r.job) implies runner == "ubuntu-latest",
+      (r.event == "merge_group" and isPool(runner)) implies
+        (runner == "fraktor-mq" or runner == "fraktor-light"),
+      staysHosted(r.job) implies runner == "ubuntu-latest",
+      // The light pool has 4 GiB of memory: no other job takes it, and it is the only pool of a light job (#3094).
+      runner == "fraktor-light" implies takesLightPool(r.job),
+      (takesLightPool(r.job) and isPool(runner)) implies runner == "fraktor-light",
+      // A light job of a merge group never waits for a GitHub runner.
+      (r.event == "merge_group" and takesLightPool(r.job)) implies runner == "fraktor-light",
       runner == route({ ...r, phase: otherPhase }),
       // Only the trusted hourly dispatch sends a manual run to the PR pool, whatever the job.
       (r.event == "workflow_dispatch" and r.hourly != "trusted") implies runner != "fraktor-pr",
@@ -134,11 +150,11 @@ module workflow_routing {
   action init = visit(0)
   action step = visit(if (index + 1 < caseCount) index + 1 else 0)
 
-  val table = 0.to(13).forall(e => 0.to(8).forall(j => {
+  val table = 0.to(13).forall(e => 0.to(10).forall(j => {
     val r = caseFor(e, j)
     sound(r, route(r))
   }))
-  // Concrete witnesses in 0..13 x 0..8 prove every runner in the codomain is covered (stronger than exists).
+  // Concrete witnesses in 0..13 x 0..10 prove every runner in the codomain is covered (stronger than exists).
   val covered = and {
     route(caseFor(4, 2)) == "fraktor-pr",
     route(caseFor(8, 2)) == "fraktor-mq",
@@ -148,6 +164,10 @@ module workflow_routing {
     route(caseFor(0, 0)) == "ubuntu-latest",
     route(caseFor(0, 8)) == "ubuntu-24.04",
     route(caseFor(0, 6)) == "matrix.os",
+    route(caseFor(4, 9)) == "fraktor-light",
+    route(caseFor(8, 10)) == "fraktor-light",
+    route(caseFor(6, 9)) == "ubuntu-latest",
+    route(caseFor(4, 10)) == "ubuntu-latest",
   }
   val safe = and { table, covered, sound(current, runner) }
 

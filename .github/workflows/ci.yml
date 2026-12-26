@@ -1366,8 +1366,16 @@ jobs:
 
   pr-ci-jobs:
     if: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
-    # Rendered by `xtask workflow-route render entry` from the routing table (#1319).
-    runs-on: ubuntu-latest
+    # A Draft runs the readiness tests below, so it stays on GitHub's runners.
+    # Rendered by `xtask workflow-route render light` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "X64", "fraktor-light"]')
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "X64", "fraktor-light"]')
+        || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
       contents: read

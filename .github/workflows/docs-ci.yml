@@ -27,7 +27,11 @@ concurrency:
 jobs:
   detect-doc-changes:
     name: Detect doc changes
-    runs-on: ubuntu-latest
+    # Rendered by `xtask workflow-route render light-queue` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "X64", "fraktor-light"]')
+        || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       run-website: ${{ steps.detect.outputs.run-website }}
@@ -96,7 +100,11 @@ jobs:
         && needs.detect-doc-changes.result == 'success'
         && needs.detect-doc-changes.outputs.run_docs_hygiene == 'true'
         && !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.run_attempt == '1') }}
-    runs-on: ubuntu-latest
+    # Rendered by `xtask workflow-route render light-queue` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "X64", "fraktor-light"]')
+        || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -181,7 +189,11 @@ jobs:
       - website-check
       - doc-semantic-verify
     if: ${{ always() && !cancelled() }}
-    runs-on: ubuntu-latest
+    # Rendered by `xtask workflow-route render light-queue` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "X64", "fraktor-light"]')
+        || 'ubuntu-latest' }}
     timeout-minutes: 5
     permissions: {}
     steps:

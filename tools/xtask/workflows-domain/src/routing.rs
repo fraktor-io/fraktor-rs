@@ -88,6 +88,11 @@ pub enum Job {
   /// The scheduled and manual Quint full runs.
   QuintFull,
   LeanProofs,
+  /// Light work on the path of every pull request and merge group: `pr-ci-jobs` and the Fraktor CI
+  /// Gate (#3094). Its runners have 4 GiB of memory, so no heavy build belongs here.
+  Light,
+  /// Light work that leaves GitHub's runners only in a merge group: the Docs CI jobs (#3094).
+  LightQueue,
 }
 
 /// The runner a job asks for.
@@ -100,6 +105,7 @@ pub enum Runner {
   QueuePool,
   SharedPool,
   LeanPool,
+  LightPool,
 }
 
 /// A condition of one routing rule.
@@ -150,7 +156,7 @@ macro_rules! when_ready_same_repository {
 /// (#1346).
 pub fn route(run: Run, job: Job) -> Runner {
   match job {
-    // Light jobs stay on GitHub's runners, so they never queue behind heavy jobs on a busy pool.
+    // These jobs stay on GitHub's runners, so they never queue behind heavy jobs on a busy pool.
     | Job::Entry | Job::Gate => Runner::UbuntuLatest,
     // The heavy checks also run on main once an hour on the PR pool (#1217), started by the schedule
     // or by the trusted hourly dispatch (#1349).
@@ -197,6 +203,15 @@ pub fn route(run: Run, job: Job) -> Runner {
       | Event::PullRequest => when_ready_same_repository!(run, Runner::LeanPool, Runner::Ubuntu2404),
       | _ => Runner::LeanPool,
     },
+    // No heavy job takes the light pool, so these jobs never queue behind one either (#3094).
+    | Job::Light => match run.event {
+      | Event::MergeGroup => Runner::LightPool,
+      | _ => when_ready_same_repository!(run, Runner::LightPool, Runner::UbuntuLatest),
+    },
+    | Job::LightQueue => match run.event {
+      | Event::MergeGroup => Runner::LightPool,
+      | _ => Runner::UbuntuLatest,
+    },
   }
 }
 
@@ -204,7 +219,7 @@ pub fn route(run: Run, job: Job) -> Runner {
 pub fn takes_self_hosted(run: Run, job: Job) -> bool {
   match route(run, job) {
     | Runner::UbuntuLatest | Runner::Ubuntu2404 | Runner::MatrixOs => false,
-    | Runner::PrPool | Runner::QueuePool | Runner::SharedPool | Runner::LeanPool => true,
+    | Runner::PrPool | Runner::QueuePool | Runner::SharedPool | Runner::LeanPool | Runner::LightPool => true,
   }
 }
 
@@ -244,6 +259,12 @@ pub fn rules(job: Job) -> &'static [(When, Runner)] {
       (When::ReadySameRepository, Runner::LeanPool),
       (When::Otherwise, Runner::Ubuntu2404),
     ],
+    | Job::Light => &[
+      (When::MergeGroup, Runner::LightPool),
+      (When::ReadySameRepository, Runner::LightPool),
+      (When::Otherwise, Runner::UbuntuLatest),
+    ],
+    | Job::LightQueue => &[(When::MergeGroup, Runner::LightPool), (When::Otherwise, Runner::UbuntuLatest)],
   }
 }
 

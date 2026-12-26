@@ -5,9 +5,10 @@
 //! classified heavy scheduled workflow into `WeekSchedule`, delegates the 180-minute weekly
 //! interval check to `workflows_domain::cadence::check_week_cadence`, rejects unclassified
 //! `schedule` or `workflow_run` workflows that transitively reach a runner outside the
-//! GitHub-hosted allowlist, enforces the `actions: write` / GitHub App token permission allowlist,
-//! pins the allowed `on:` triggers of the three heavy workflows, and verifies exact equality of
-//! `quint-verify.yml`'s `github.event.schedule` guards against `contract.rs`.
+//! GitHub-hosted allowlist (except the `CONTROL_PLANE` jobs on the light pool, #3094), enforces the
+//! `actions: write` / GitHub App token permission allowlist, pins the allowed `on:` triggers of the
+//! three heavy workflows, and verifies exact equality of `quint-verify.yml`'s
+//! `github.event.schedule` guards against `contract.rs`.
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -114,7 +115,11 @@ fn reaches_non_allowlisted_runner(name: &str, docs: &BTreeMap<String, Value>, vi
   let Some(doc) = docs.get(name) else {
     return true;
   };
-  for job in doc["jobs"].as_object().into_iter().flatten().map(|(_, job)| job) {
+  for (id, job) in doc["jobs"].as_object().into_iter().flatten() {
+    // The light pool takes no heavy job, so a control-plane job there delays none (#3094).
+    if crate::workflow_route::is_control_plane(name, id, job) {
+      continue;
+    }
     if !crate::workflow_route::job_uses_hosted_runner_only(job) {
       return true;
     }

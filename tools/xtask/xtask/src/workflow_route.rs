@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::{collections::BTreeMap, error::Error, fs, path::Path};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use workflows_domain::{
-  classify_runner_label, evaluate_matrix_labels, is_github_hosted_allowed, route, rules, DispatchRunner, Draft, Event,
-  HostedRunnerLabel, Hourly, Job, JobRunnerShape, Origin, Os, Phase, Run, Runner, When, ROUTED,
+  classify_runner_label,
+  contract::{CONTROL_PLANE, CONTROL_PLANE_TRIGGERS, LIGHT_RUNNER},
+  evaluate_matrix_labels, is_github_hosted_allowed, route, rules, DispatchRunner, Draft, Event, HostedRunnerLabel,
+  Hourly, Job, JobRunnerShape, Origin, Os, Phase, Run, Runner, When, ROUTED,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -32,6 +34,8 @@ const JOB_NAMES: &[(&str, Job)] = &[
   ("host-link", Job::HostLink),
   ("quint-full", Job::QuintFull),
   ("lean-proofs", Job::LeanProofs),
+  ("light", Job::Light),
+  ("light-queue", Job::LightQueue),
 ];
 const RUNNER_NAMES: &[(&str, Runner)] = &[
   ("ubuntu-latest", Runner::UbuntuLatest),
@@ -41,6 +45,7 @@ const RUNNER_NAMES: &[(&str, Runner)] = &[
   ("fraktor-mq", Runner::QueuePool),
   ("fraktor", Runner::SharedPool),
   ("fraktor-lean", Runner::LeanPool),
+  ("fraktor-light", Runner::LightPool),
 ];
 
 fn parse<T: Copy>(names: &[(&str, T)], key: &str, value: &str) -> Result<T, Box<dyn Error>> {
@@ -79,6 +84,7 @@ fn label(runner: Runner) -> &'static str {
     | Runner::QueuePool => r#"fromJSON('["self-hosted", "linux", "fraktor-mq"]')"#,
     | Runner::SharedPool => r#"fromJSON('["self-hosted", "linux", "fraktor"]')"#,
     | Runner::LeanPool => r#"fromJSON('["self-hosted", "linux", "fraktor-lean"]')"#,
+    | Runner::LightPool => r#"fromJSON('["self-hosted", "linux", "X64", "fraktor-light"]')"#,
   }
 }
 
@@ -175,10 +181,39 @@ pub(crate) fn job_uses_hosted_runner_only(job: &Value) -> bool {
   is_github_hosted_allowed(job_runner_shape(job))
 }
 
+/// Whether `id` of `file` is a control-plane job that asks for exactly the light pool (#3094).
+pub(crate) fn is_control_plane(file: &str, id: &str, job: &Value) -> bool {
+  CONTROL_PLANE.contains(&(file, id)) && job["runs-on"] == json!(LIGHT_RUNNER)
+}
+
+/// Whether `check` compares the runner of `id` with its reviewed one, so that a job of a workflow
+/// without an `EVENTS` digest may leave GitHub's runners.
+pub(crate) fn has_reviewed_runner(file: &str, id: &str, job: &Value) -> bool {
+  is_control_plane(file, id, job) || ROUTED.iter().any(|(f, j, _)| *f == file && *j == id)
+}
+
+/// Each control-plane job takes the light pool, and only events that no pull request author
+/// controls start its workflow, so a fork's code never reaches the pool through it (#3094).
+fn control_plane() -> Check {
+  for (file, id) in CONTROL_PLANE {
+    let path = Path::new(".github/workflows").join(file);
+    let doc: Value = pr_signal_yaml::parse(&fs::read(path)?)?;
+    if !is_control_plane(file, id, &doc["jobs"][*id]) {
+      return Err(format!("{file}: job {id} must run on {LIGHT_RUNNER:?} (#3094)").into());
+    }
+    let on = doc["on"].as_object().ok_or_else(|| format!("{file}: `on` must be a mapping (#3094)"))?;
+    if let Some(event) = on.keys().find(|event| !CONTROL_PLANE_TRIGGERS.contains(&event.as_str())) {
+      return Err(format!("{file}: {event} must not start a job on the fraktor-light pool (#3094)").into());
+    }
+  }
+  Ok(())
+}
+
 /// Each routed job asks for its rendered route, and no other job of a workflow with routed jobs can
 /// run outside the GitHub-hosted runner allowlist. The other contracted workflows are pinned by
 /// their `EVENTS` digests, and `check-workflows` rejects any non-hosted job outside the contract.
 pub(crate) fn check() -> Check {
+  control_plane()?;
   let mut docs = BTreeMap::new();
   for (file, _, _) in ROUTED {
     let path = Path::new(".github/workflows").join(file);

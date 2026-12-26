@@ -18,7 +18,9 @@
     "workflow-routing-pooled-entry",
     "workflow-routing-hourly-actor",
     "workflow-routing-hourly-ref",
-    "workflow-routing-merge-group-lean"
+    "workflow-routing-merge-group-lean",
+    "workflow-routing-light-fork",
+    "workflow-routing-hosted-light-queue"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "workflow_routing_mbt",

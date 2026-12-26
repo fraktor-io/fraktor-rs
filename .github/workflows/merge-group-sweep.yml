@@ -13,7 +13,7 @@ permissions: {}
 
 jobs:
   sweep:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, X64, fraktor-light]
     timeout-minutes: 5
     permissions:
       # Cancel or force-cancel runs after their merge group branch disappears.

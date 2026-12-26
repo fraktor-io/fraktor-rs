@@ -1051,7 +1051,7 @@ def publisher_queue.publisher_queue_fault
   else ok (some publisher_queue.PublisherQueueFault.SplitQueue)
 
 /-- [workflows_domain::routing::route]:
-    Source: 'workflows-domain/src/routing.rs', lines 151:0-201:1
+    Source: 'workflows-domain/src/routing.rs', lines 157:0-216:1
     Visibility: public -/
 def routing.route
   (run : routing.Run) (job : routing.Job) : Result routing.Runner := do
@@ -1154,6 +1154,26 @@ def routing.route
     | routing.Event.Push => ok routing.Runner.LeanPool
     | routing.Event.Schedule => ok routing.Runner.LeanPool
     | routing.Event.Dispatch => ok routing.Runner.LeanPool
+  | routing.Job.Light =>
+    match run.event with
+    | routing.Event.PullRequest =>
+      match run.draft with
+      | routing.Draft.Draft => ok routing.Runner.UbuntuLatest
+      | routing.Draft.Ready =>
+        match run.origin with
+        | routing.Origin.SameRepository => ok routing.Runner.LightPool
+        | routing.Origin.Fork => ok routing.Runner.UbuntuLatest
+    | routing.Event.MergeGroup => ok routing.Runner.LightPool
+    | routing.Event.Push => ok routing.Runner.UbuntuLatest
+    | routing.Event.Schedule => ok routing.Runner.UbuntuLatest
+    | routing.Event.Dispatch => ok routing.Runner.UbuntuLatest
+  | routing.Job.LightQueue =>
+    match run.event with
+    | routing.Event.PullRequest => ok routing.Runner.UbuntuLatest
+    | routing.Event.MergeGroup => ok routing.Runner.LightPool
+    | routing.Event.Push => ok routing.Runner.UbuntuLatest
+    | routing.Event.Schedule => ok routing.Runner.UbuntuLatest
+    | routing.Event.Dispatch => ok routing.Runner.UbuntuLatest
 
 /-- [workflows_domain::short_checks::short_checks_job_runs]:
     Source: 'workflows-domain/src/short_checks.rs', lines 52:0-54:1

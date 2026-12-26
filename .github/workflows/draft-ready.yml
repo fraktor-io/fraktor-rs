@@ -21,7 +21,7 @@ concurrency:
 jobs:
   promote:
     if: github.ref == 'refs/heads/main' && github.repository == 'fraktor-io/fraktor-rs'
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, X64, fraktor-light]
     # A run holds the draft-ready group until it ends, and no other promotion can start meanwhile (#2249).
     # In 229 measured runs the job took 33 seconds at most. A hung checkout once held the group for 11 minutes.
     # Every step needs its own limit. The job limit also covers the post steps, which cannot have one.

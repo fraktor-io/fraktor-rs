@@ -281,7 +281,7 @@ class DocsCiWorkflowTests(unittest.TestCase):
         self.on = self.workflow[True]
         self.jobs = self.workflow["jobs"]
 
-    def test_triggers_permissions_and_ubuntu_only_runners(self) -> None:
+    def test_triggers_permissions_and_runners(self) -> None:
         self.assertEqual(self.workflow["permissions"], {"contents": "read"})
         self.assertIn("pull_request", self.on)
         self.assertIn("merge_group", self.on)
@@ -293,7 +293,14 @@ class DocsCiWorkflowTests(unittest.TestCase):
         self.assertNotIn("edited", (self.on["pull_request"] or {}).get("types", []))
 
         for name, job in self.jobs.items():
-            self.assertEqual(job["runs-on"], "ubuntu-latest", name)
+            if name in ("detect-doc-changes", "docs-hygiene", "gate"):
+                # Only a merge group leaves GitHub's runners (#3094).
+                condition, pool, hosted = job["runs-on"].split("\n")
+                self.assertEqual(condition, "${{ github.event_name == 'merge_group'", name)
+                self.assertIn('"fraktor-light"', pool, name)
+                self.assertEqual(hosted.strip(), "|| 'ubuntu-latest' }}", name)
+            else:
+                self.assertEqual(job["runs-on"], "ubuntu-latest", name)
             self.assertIsInstance(job.get("timeout-minutes"), int, name)
             self.assertGreater(job["timeout-minutes"], 0, name)
             for step in job.get("steps", []):

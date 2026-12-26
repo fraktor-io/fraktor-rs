@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use serde_json::{json, Value};
 use std::{collections::BTreeSet, error::Error, fs, path::Path};
-use workflows_domain::contract::{CI_SUCCESS_TAG_IF, CI_SUCCESS_TAG_JOB, CI_SUCCESS_TAG_NAME};
+use workflows_domain::contract::{CI_SUCCESS_TAG_IF, CI_SUCCESS_TAG_JOB, CI_SUCCESS_TAG_NAME, LIGHT_RUNNER};
 
 type Check = Result<(), Box<dyn Error>>;
 
@@ -65,11 +65,11 @@ pub(super) fn check_workflow(doc: &Value) -> Check {
     || doc["permissions"] != json!({})
     || names != expected_names
     || has_checkout
-    || trusted["runs-on"] != "ubuntu-latest"
+    || trusted["runs-on"] != json!(LIGHT_RUNNER)
     || trusted["permissions"] != json!({"contents": "read"})
     || !tar_matches
     || !builds_binary
-    || publish["runs-on"] != "ubuntu-latest"
+    || publish["runs-on"] != json!(LIGHT_RUNNER)
     || publish["needs"] != "trusted-build"
     || publish["permissions"] != json!({})
     || !publish_steps.iter().any(|s| s["run"] == "echo \"$DIGEST  $BINARY\" | sha256sum --check --strict -")

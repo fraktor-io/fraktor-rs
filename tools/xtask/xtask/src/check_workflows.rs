@@ -904,7 +904,10 @@ fn events(name: &str, doc: &Value) -> bool {
     if name == "lean-verify.yml" && id == "veil-verify" {
       continue;
     }
-    if expected.is_none() && crate::workflow_route::job_uses_hosted_runner_only(job) {
+    if expected.is_none()
+      && (crate::workflow_route::job_uses_hosted_runner_only(job)
+        || crate::workflow_route::has_reviewed_runner(name, id, job))
+    {
       continue;
     }
     let mut row = Map::new();
