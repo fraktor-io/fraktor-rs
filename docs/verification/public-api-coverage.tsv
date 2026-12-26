@@ -11,11 +11,14 @@ pub async fn fraktor_persistence_kernel::replay::collect_replay_with_progress(jo
 pub async fn fraktor_remote::TokioRemoteBundle::bind(config: &TokioBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<TokioTcpListener, TokioTransportError>	remote-bundle
 pub async fn fraktor_remote::TokioRemoteBundle::connect(addr: SocketAddr, config: &TokioBindConfig) -> Result<TokioTcpConnection, TokioTransportError>	remote-bundle
 pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection::connect(addr: SocketAddr, config: &TokioBindConfig) -> Result<Self, TokioTransportError>	remote-adaptor-tokio-tcp
+pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection::connect_tls(addr: SocketAddr, hostname: &str, config: &TokioBindConfig, engines: &Arc<dyn RemoteTlsEnginePort>) -> Result<TokioTlsHandshake, TokioTransportError>	remote-tls-session
 pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection::flush_outbound(&mut self) -> Result<(), TokioTransportError>	remote-adaptor-tokio-tcp
 pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection::read_frames_into(&mut self, decoder: &mut impl FrameDecoderPort, sink: &mut impl FrameSinkPort) -> Result<usize, TokioTransportError>	remote-adaptor-tokio-tcp
 pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection::shutdown_write(&mut self) -> Result<(), TokioTransportError>	remote-adaptor-tokio-tcp
 pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::accept(&self) -> Result<TokioTcpConnection, TokioTransportError>	remote-adaptor-tokio-tcp
+pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::accept_tls(&self, engines: &Arc<dyn RemoteTlsEnginePort>) -> Result<TokioTlsHandshake, TokioTransportError>	remote-tls-session
 pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::bind(config: &TokioBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<Self, TokioTransportError>	remote-adaptor-tokio-tcp
+pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTlsHandshake::complete(mut self) -> Result<TokioTcpConnection, TokioTransportError>	remote-tls-session
 pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::mailbox_capacity(&self) -> usize	embassy-profile
 pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::rp2040() -> Self	embassy-profile
 pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::rp2350() -> Self	embassy-profile
@@ -1290,6 +1293,7 @@ pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::new(raw: u64) 
 pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::next(self) -> Option<Self>	remote-system-message-domain
 pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::raw(self) -> u64	stored-value
 pub const fn fraktor_remote_kernel_domain::timer::FiringVerdict::of(active: Option<u64>, fired: u64, repeating: bool) -> Self	remote-firing-verdict
+pub const fn fraktor_remote_port::tls::TlsSession::new(peer_certificates: Vec<Vec<u8>>) -> Self	remote-tls-session
 pub const fn fraktor_remote_testkit::FakeTimer::new(clock: FakeClock) -> Self	remote-testkit
 pub const fn fraktor_remote_testkit::FakeTransport::is_closed(&self) -> bool	remote-testkit
 pub const fn fraktor_remote_testkit::FakeTransport::new() -> Self	remote-testkit
@@ -1977,6 +1981,7 @@ pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT
 pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID: &'static str	persistence-plugins
 pub const fraktor_persistence_kernel::lifecycle::PersistenceConfig::DEFAULT_REPLAY_WINDOW_SIZE: NonZeroUsize	data-value
 pub const fraktor_persistence_kernel::lifecycle::PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY: NonZeroU64	persistence-stash-capacity
+pub const fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::VERSION: u8	data-value
 pub const fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool::DEFAULT_BUFFERS: usize	data-value
 pub const fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool::DEFAULT_LARGE_BUFFERS: usize	data-value
 pub const fraktor_remote_kernel::kernel::event_log::RollingEventLog::COMMITTED: u8	remote-rolling-event-log
@@ -2409,6 +2414,7 @@ pub enum fraktor_remote_kernel_domain::system_message::ReplyKind	data-value
 pub enum fraktor_remote_kernel_domain::timer::FiringVerdict	remote-firing-verdict
 pub enum fraktor_remote_port::FrameDecodeError	remote-framing-sink
 pub enum fraktor_remote_port::TimerKey	data-value
+pub enum fraktor_remote_port::tls::TlsError	remote-tls-session
 pub enum fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder	stream-map-async-partitioned
 pub enum fraktor_stream_kernel::async_time::throttle::ThrottleMode	stream-throttle-token-bucket
 pub enum fraktor_stream_kernel::async_time::timers::StreamTimeoutKind	data-value
@@ -5397,10 +5403,12 @@ pub fn fraktor_remote_adaptor_std::RecordingFlightRecorder::events(&self) -> Vec
 pub fn fraktor_remote_adaptor_std::RecordingFlightRecorder::new() -> Self	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::StdRemoteClock::new() -> Self	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::StdTcpConnection::connect(addr: SocketAddr, config: &TcpBindConfig) -> Result<Self, TcpTransportError>	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::tcp::StdTcpConnection::connect_tls(addr: SocketAddr, hostname: &str, config: &TcpBindConfig, engines: &Arc<dyn RemoteTlsEnginePort>) -> Result<StdTlsHandshake, TcpTransportError>	remote-tls-session
 pub fn fraktor_remote_adaptor_std::tcp::StdTcpConnection::read_frames_into(&mut self, decoder: &mut impl FrameDecoderPort, sink: &mut impl FrameSinkPort) -> Result<usize, TcpTransportError>	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::StdTcpConnection::set_read_timeout(&self, timeout: Option<Duration>) -> Result<(), TcpTransportError>	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::StdTcpConnection::shutdown_write(&self) -> Result<(), TcpTransportError>	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::StdTcpListener::accept(&self) -> Result<StdTcpConnection, TcpTransportError>	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::tcp::StdTcpListener::accept_tls(&self, engines: &Arc<dyn RemoteTlsEnginePort>) -> Result<StdTlsHandshake, TcpTransportError>	remote-tls-session
 pub fn fraktor_remote_adaptor_std::tcp::StdTcpListener::bind(config: &TcpBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<Self, TcpTransportError>	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::StdTcpListener::bind_host(&self) -> &str	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::StdTcpListener::canonical_host(&self) -> &str	remote-adaptor-std-tcp
@@ -5411,6 +5419,11 @@ pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::new(canonical_host: impl 
 pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::with_accepted_magic(mut self, magic: Vec<[u8; 4]>) -> Self	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::with_accepted_protocols(mut self, protocols: Vec<String>) -> Self	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::tcp::TcpBindConfig::with_bind_host(mut self, host: impl Into<String>) -> Self	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_std::tls::RustlsEngineProvider::new(server: Arc<ServerConfig>, client: Arc<ClientConfig>) -> Self	remote-tls-session
+pub fn fraktor_remote_adaptor_std::tls::RustlsEngineProvider::with_client_verifier(mut self, verifier: impl Fn(&str, &TlsSession) -> Result<(), TlsError> + Send + Sync + 'static) -> Self	remote-tls-session
+pub fn fraktor_remote_adaptor_std::tls::RustlsEngineProvider::with_server_verifier(mut self, verifier: impl Fn(&str, &TlsSession) -> Result<(), TlsError> + Send + Sync + 'static) -> Self	remote-tls-session
+pub fn fraktor_remote_adaptor_std::tls::StdTlsHandshake::complete(mut self) -> Result<StdTcpConnection, TcpTransportError>	remote-tls-session
+pub fn fraktor_remote_adaptor_std::tls::StdTlsHandshake::set_read_timeout(&self, timeout: Option<Duration>) -> Result<(), TcpTransportError>	remote-tls-session
 pub fn fraktor_remote_adaptor_tokio::TokioBindConfig::accepted_magic(&self) -> &[[u8; 4]]	stored-value
 pub fn fraktor_remote_adaptor_tokio::TokioBindConfig::accepted_protocols(&self) -> &[String]	stored-value
 pub fn fraktor_remote_adaptor_tokio::TokioBindConfig::new(canonical_host: impl Into<String>, canonical_port: u16) -> Self	remote-adaptor-tokio-tcp
@@ -5876,6 +5889,17 @@ pub fn fraktor_remote_port::RemoteTimerPort::schedule_once(&mut self, key: Timer
 pub fn fraktor_remote_port::RemoteTimerPort::schedule_with_fixed_delay(&mut self, key: TimerKey, interval: Duration)	remote-handshake-runtime
 pub fn fraktor_remote_port::RemoteTransportPort::close(&mut self)	remote-connection-close
 pub fn fraktor_remote_port::RemoteTransportPort::write(&mut self, bytes: &[u8])	remote-connection-transfer
+pub fn fraktor_remote_port::tls::RemoteTlsEnginePort::create_client_engine(&self, hostname: &str, port: u16) -> Result<Box<dyn TlsEngine>, TlsError>	remote-tls-session
+pub fn fraktor_remote_port::tls::RemoteTlsEnginePort::create_server_engine(&self, hostname: &str, port: u16) -> Result<Box<dyn TlsEngine>, TlsError>	remote-tls-session
+pub fn fraktor_remote_port::tls::RemoteTlsEnginePort::verify_client_session(&self, hostname: &str, session: &TlsSession) -> Result<(), TlsError>	remote-tls-session
+pub fn fraktor_remote_port::tls::RemoteTlsEnginePort::verify_server_session(&self, hostname: &str, session: &TlsSession) -> Result<(), TlsError>	remote-tls-session
+pub fn fraktor_remote_port::tls::TlsEngine::close_outbound(&mut self)	remote-tls-session
+pub fn fraktor_remote_port::tls::TlsEngine::is_inbound_done(&self) -> bool	remote-tls-session
+pub fn fraktor_remote_port::tls::TlsEngine::receive(&mut self, ciphertext: &[u8], plaintext: &mut Vec<u8>) -> Result<(), TlsError>	remote-tls-session
+pub fn fraktor_remote_port::tls::TlsEngine::send(&mut self, plaintext: &[u8]) -> Result<(), TlsError>	remote-tls-session
+pub fn fraktor_remote_port::tls::TlsEngine::session(&self) -> Option<TlsSession>	remote-tls-session
+pub fn fraktor_remote_port::tls::TlsEngine::take_ciphertext(&mut self, ciphertext: &mut Vec<u8>) -> Result<(), TlsError>	remote-tls-session
+pub fn fraktor_remote_port::tls::TlsSession::peer_certificates(&self) -> &[Vec<u8>]	stored-value
 pub fn fraktor_remote_testkit::FakeClock::advance(&self, delta: Duration)	remote-testkit
 pub fn fraktor_remote_testkit::FakeClock::advance_nanos(&self, delta_nanos: u64)	remote-testkit
 pub fn fraktor_remote_testkit::FakeClock::new(initial_nanos: u64) -> Self	remote-testkit
@@ -8794,6 +8818,8 @@ pub fraktor_remote_adaptor_std::tcp::TcpTransportError::FrameTooLarge	remote-ada
 pub fraktor_remote_adaptor_std::tcp::TcpTransportError::InvalidFrameLength	remote-adaptor-std-tcp
 pub fraktor_remote_adaptor_std::tcp::TcpTransportError::InvalidMagic	remote-adaptor-std-tcp
 pub fraktor_remote_adaptor_std::tcp::TcpTransportError::Io(String)	remote-adaptor-std-tcp
+pub fraktor_remote_adaptor_std::tcp::TcpTransportError::PlaintextRefused	remote-tls-session
+pub fraktor_remote_adaptor_std::tcp::TcpTransportError::Tls(TlsError)	remote-tls-session
 pub fraktor_remote_adaptor_std::tcp::TcpTransportError::Truncated	remote-adaptor-std-tcp
 pub fraktor_remote_adaptor_std::tcp::TcpTransportError::UnknownStream(u8)	remote-adaptor-std-tcp
 pub fraktor_remote_adaptor_tokio::TokioTransportError::Closed	remote-adaptor-tokio-tcp
@@ -8802,6 +8828,8 @@ pub fraktor_remote_adaptor_tokio::TokioTransportError::FrameTooLarge	remote-adap
 pub fraktor_remote_adaptor_tokio::TokioTransportError::InvalidFrameLength	remote-adaptor-tokio-tcp
 pub fraktor_remote_adaptor_tokio::TokioTransportError::InvalidMagic	remote-adaptor-tokio-tcp
 pub fraktor_remote_adaptor_tokio::TokioTransportError::Io(String)	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportError::PlaintextRefused	remote-tls-session
+pub fraktor_remote_adaptor_tokio::TokioTransportError::Tls(TlsError)	remote-tls-session
 pub fraktor_remote_adaptor_tokio::TokioTransportError::Truncated	remote-adaptor-tokio-tcp
 pub fraktor_remote_adaptor_tokio::TokioTransportError::UnknownStream(u8)	remote-adaptor-tokio-tcp
 pub fraktor_remote_adaptor_tokio::TokioTransportKind::ArteryAeronUdp	remote-adaptor-tokio-tcp
@@ -8869,6 +8897,7 @@ pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues::log_fr
 pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues::log_received_messages: bool	data-value
 pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues::log_sent_messages: bool	data-value
 pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues::propagate_harmless_quarantine_events: bool	data-value
+pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues::ssl_engine_provider: String	data-value
 pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues::transport: ArteryTransport	data-value
 pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues::trusted_selection_paths: BTreeSet<String>	data-value
 pub fraktor_remote_kernel::kernel::artery::artery_settings::ArteryValues::untrusted_mode: bool	data-value
@@ -9190,6 +9219,9 @@ pub fraktor_remote_port::TimerKey::HandshakeTimeout	data-value
 pub fraktor_remote_port::TimerKey::InjectHandshake	data-value
 pub fraktor_remote_port::TimerKey::LivenessProbe	data-value
 pub fraktor_remote_port::TimerKey::SamplingTick	data-value
+pub fraktor_remote_port::tls::TlsError::Engine(String)	remote-tls-session
+pub fraktor_remote_port::tls::TlsError::HandshakeInterrupted	remote-tls-session
+pub fraktor_remote_port::tls::TlsError::SessionRefused(String)	remote-tls-session
 pub fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder::Ordered	stream-map-async-partitioned
 pub fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder::Unordered	stream-map-async-partitioned
 pub fraktor_stream_kernel::async_time::throttle::ThrottleMode::Enforcing	stream-throttle-token-bucket
@@ -9912,6 +9944,7 @@ pub mod fraktor_persistence_testkit::memory	namespace
 pub mod fraktor_persistence_testkit::tck	namespace
 pub mod fraktor_persistence_typed::signal	persistence-typed-effector
 pub mod fraktor_remote_adaptor_std::tcp	namespace
+pub mod fraktor_remote_adaptor_std::tls	namespace
 pub mod fraktor_remote_adaptor_tokio::tcp	namespace
 pub mod fraktor_remote_kernel::kernel	namespace
 pub mod fraktor_remote_kernel::kernel::artery	namespace
@@ -9959,6 +9992,7 @@ pub mod fraktor_remote_kernel_domain::remote_watcher	namespace
 pub mod fraktor_remote_kernel_domain::settings	namespace
 pub mod fraktor_remote_kernel_domain::system_message	namespace
 pub mod fraktor_remote_kernel_domain::timer	namespace
+pub mod fraktor_remote_port::tls	namespace
 pub mod fraktor_stream::dsl	namespace
 pub mod fraktor_stream_kernel::async_map	namespace
 pub mod fraktor_stream_kernel::async_map::map_async	namespace
@@ -10697,10 +10731,13 @@ pub struct fraktor_remote_adaptor_std::TracingFlightRecorder	remote-adaptor-std-
 pub struct fraktor_remote_adaptor_std::tcp::StdTcpConnection	remote-adaptor-std-tcp
 pub struct fraktor_remote_adaptor_std::tcp::StdTcpListener	remote-adaptor-std-tcp
 pub struct fraktor_remote_adaptor_std::tcp::TcpBindConfig	remote-adaptor-std-tcp
+pub struct fraktor_remote_adaptor_std::tls::RustlsEngineProvider	remote-tls-session
+pub struct fraktor_remote_adaptor_std::tls::StdTlsHandshake	remote-tls-session
 pub struct fraktor_remote_adaptor_tokio::TokioBindConfig	remote-adaptor-tokio-tcp
 pub struct fraktor_remote_adaptor_tokio::TokioRemoteClock	remote-adaptor-tokio-tcp
 pub struct fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection	remote-adaptor-tokio-tcp
 pub struct fraktor_remote_adaptor_tokio::tcp::TokioTcpListener	remote-adaptor-tokio-tcp
+pub struct fraktor_remote_adaptor_tokio::tcp::TokioTlsHandshake	remote-tls-session
 pub struct fraktor_remote_kernel::kernel::artery::ImmutableLongMap<V>	remote-artery-immutable-long-map
 pub struct fraktor_remote_kernel::kernel::artery::RestartCounter<C: RemoteClockPort>	remote-restart-counter
 pub struct fraktor_remote_kernel::kernel::artery::SystemUid	remote-artery-system-uid
@@ -10856,6 +10893,7 @@ pub struct fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState	remote
 pub struct fraktor_remote_kernel_domain::system_message::DeliveryWindow	remote-system-message-domain
 pub struct fraktor_remote_kernel_domain::system_message::ReceiptDecision	remote-system-message-domain
 pub struct fraktor_remote_kernel_domain::system_message::SeqNo	data-value
+pub struct fraktor_remote_port::tls::TlsSession	remote-tls-session
 pub struct fraktor_remote_testkit::FakeClock	remote-testkit
 pub struct fraktor_remote_testkit::FakeTimer	remote-testkit
 pub struct fraktor_remote_testkit::FakeTransport	remote-testkit
@@ -11434,6 +11472,8 @@ pub trait fraktor_remote_port::RemoteFlightRecorderPort	remote-adaptor-std-tcp
 pub trait fraktor_remote_port::RemoteSerializerPort<M>	remote-connection-transfer
 pub trait fraktor_remote_port::RemoteTimerPort	remote-handshake-runtime
 pub trait fraktor_remote_port::RemoteTransportPort	remote-connection-transfer
+pub trait fraktor_remote_port::tls::RemoteTlsEnginePort: Send + Sync	remote-tls-session
+pub trait fraktor_remote_port::tls::TlsEngine: Send	remote-tls-session
 pub trait fraktor_stream::MaterializerSettingsConfigExt: Sized	stream-stage-error-log
 pub trait fraktor_stream_kernel::async_time::TimerHandler: Send	gap-stream-runtime
 pub trait fraktor_stream_kernel::kernel::attributes::Attribute: Debug + Send + Sync + 'static	gap-stream-runtime
