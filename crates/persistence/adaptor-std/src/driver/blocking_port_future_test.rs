@@ -29,12 +29,14 @@ use super::{BlockingPortFuture, DROPPED_BY_DISPATCHER};
 use crate::driver::SerializedFileWork;
 
 #[test]
-fn cancellation_does_not_wait_for_a_stuck_task_when_future_holds_last_executor() {
+fn cancellation_does_not_wait_for_a_stuck_task() {
+  // Dropped last, after the task is released: its system must not end inside `poll` with the task stuck.
+  let dispatcher = file_dispatcher();
   let (started_tx, started_rx) = mpsc::channel::<()>();
   let (release_tx, release_rx) = mpsc::channel::<()>();
 
   let fut = BlockingPortFuture::new(
-    file_dispatcher(),
+    Arc::clone(&dispatcher),
     move || {
       started_tx.send(()).ok();
       release_rx.recv().ok();
