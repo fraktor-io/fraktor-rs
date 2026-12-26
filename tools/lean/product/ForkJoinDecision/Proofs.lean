@@ -265,6 +265,129 @@ theorem flag_spec (set : Bool) (place : Std.U64) :
   unfold thread_pool.fork_join_decision.flag
   cases set <;> simp [WP.spec_ok]
 
+/-- The word that holds `g`: 15 bits for each count, and one bit for each flag. -/
+def wordOf (g : Gate) : Nat :=
+  min g.asleep countMax + min g.signalled countMax * 2 ^ 15 + min g.starting countMax * 2 ^ 30
+    + min g.unspawned countMax * 2 ^ 45 + g.looking.toNat * 2 ^ 60 + g.closed.toNat * 2 ^ 61
+    + g.surplus.toNat * 2 ^ 62 + g.full.toNat * 2 ^ 63
+
+/-- What `word` shows, also when no view was packed into it. -/
+def shownBy (word : Nat) : Gate :=
+  { asleep := word % 2 ^ 15, signalled := word / 2 ^ 15 % 2 ^ 15,
+    starting := word / 2 ^ 30 % 2 ^ 15, unspawned := word / 2 ^ 45 % 2 ^ 15,
+    looking := word / 2 ^ 60 % 2 = 1, closed := word / 2 ^ 61 % 2 = 1,
+    surplus := word / 2 ^ 62 % 2 = 1, full := word / 2 ^ 63 % 2 = 1 }
+
+/-- `pack` puts every view into its word, and no step of it overflows. -/
+theorem pack_spec (view : thread_pool.fork_join_decision.PoolView) :
+    thread_pool.fork_join_decision.pack view ⦃ w => w.val = wordOf (gateOf view) ⦄ := by
+  have count_fits (count : Std.Usize) : thread_pool.fork_join_decision.shown count
+      ⦃ r => r.val = min count.val countMax ∧ r.val ≤ 32767 ⦄ := by
+    apply WP.spec_mono (shown_spec count)
+    intro r hr
+    exact ⟨hr, by rw [hr]; exact Nat.min_le_right _ _⟩
+  have flag_fits (set : Bool) (place : Std.U64) : thread_pool.fork_join_decision.flag set place
+      ⦃ r => r.val = set.toNat * place.val ∧ r.val ≤ place.val ⦄ := by
+    apply WP.spec_mono (flag_spec set place)
+    intro r hr
+    cases set <;> simp_all
+  unfold thread_pool.fork_join_decision.pack
+  simp only [thread_pool.fork_join_decision.SIGNALLED, thread_pool.fork_join_decision.STARTING,
+    thread_pool.fork_join_decision.UNSPAWNED, thread_pool.fork_join_decision.LOOKING,
+    thread_pool.fork_join_decision.CLOSED, thread_pool.fork_join_decision.SURPLUS,
+    thread_pool.fork_join_decision.FULL]
+  step with count_fits as ⟨a, ha, ha'⟩
+  step with count_fits as ⟨b, hb, hb'⟩
+  step as ⟨b1, hb1⟩
+  step as ⟨s1, hs1⟩
+  step with count_fits as ⟨c, hc, hc'⟩
+  step as ⟨c1, hc1⟩
+  step as ⟨s2, hs2⟩
+  step with count_fits as ⟨d, hd, hd'⟩
+  step as ⟨d1, hd1⟩
+  step as ⟨s3, hs3⟩
+  step with flag_fits as ⟨l, hl, hl'⟩
+  step as ⟨s4, hs4⟩
+  step with flag_fits as ⟨k, hk, hk'⟩
+  step as ⟨s5, hs5⟩
+  step with flag_fits as ⟨u, hu, hu'⟩
+  step as ⟨s6, hs6⟩
+  step with flag_fits as ⟨f, hf, hf'⟩
+  step as ⟨w, hw⟩
+  simp only [wordOf, gateOf]
+  scalar_tac
+
+/-- A count that a word shows. -/
+theorem count_at_spec (word place : Std.U64) (h : place.val > 0) :
+    thread_pool.fork_join_decision.count_at word place
+      ⦃ r => r.val = word.val / place.val % 2 ^ 15 ⦄ := by
+  unfold thread_pool.fork_join_decision.count_at
+  simp only [thread_pool.fork_join_decision.COUNT_LIMIT]
+  step as ⟨q, hq⟩
+  step as ⟨m, hm⟩
+  have small : m.val < 2 ^ 15 := by rw [hm]; exact Nat.mod_lt _ (by decide)
+  simp only [UScalar.cast_val_eq, UScalarTy.Usize_numBits_eq]
+  cases System.Platform.numBits_eq <;> simp only [*] <;> scalar_tac
+
+/-- A flag that a word shows. -/
+theorem flag_at_spec (word place : Std.U64) (h : place.val > 0) :
+    thread_pool.fork_join_decision.flag_at word place
+      ⦃ r => r = decide (word.val / place.val % 2 = 1) ⦄ := by
+  unfold thread_pool.fork_join_decision.flag_at
+  step as ⟨q, hq⟩
+  step as ⟨m, hm⟩
+  have same : m = 1#u64 ↔ word.val / place.val % 2 = 1 := by
+    rw [← hq, ← hm]
+    constructor <;> intro h <;> scalar_tac
+  simp only [same]
+
+/-- `unpack` reads any word, also one that `pack` never made. -/
+theorem unpack_spec (word : Std.U64) :
+    thread_pool.fork_join_decision.unpack word ⦃ v => gateOf v = shownBy word.val ⦄ := by
+  unfold thread_pool.fork_join_decision.unpack
+  simp only [thread_pool.fork_join_decision.SIGNALLED, thread_pool.fork_join_decision.STARTING,
+    thread_pool.fork_join_decision.UNSPAWNED, thread_pool.fork_join_decision.LOOKING,
+    thread_pool.fork_join_decision.CLOSED, thread_pool.fork_join_decision.SURPLUS,
+    thread_pool.fork_join_decision.FULL]
+  step with count_at_spec as ⟨a, ha⟩
+  step with count_at_spec as ⟨b, hb⟩
+  step with count_at_spec as ⟨c, hc⟩
+  step with count_at_spec as ⟨d, hd⟩
+  step with flag_at_spec as ⟨l, hl⟩
+  step with flag_at_spec as ⟨k, hk⟩
+  step with flag_at_spec as ⟨u, hu⟩
+  step with flag_at_spec as ⟨f, hf⟩
+  simp_all [gateOf, shownBy]
+
+/-- Eight numbers that fit into their places in a word can be read back from it. -/
+theorem places_are_apart (a b c d l k u f : Nat) (ha : a ≤ 32767) (hb : b ≤ 32767) (hc : c ≤ 32767)
+    (hd : d ≤ 32767) (hl : l ≤ 1) (hk : k ≤ 1) (hu : u ≤ 1) (hf : f ≤ 1) (w : Nat)
+    (hw : w = a + b * 2 ^ 15 + c * 2 ^ 30 + d * 2 ^ 45 + l * 2 ^ 60 + k * 2 ^ 61 + u * 2 ^ 62
+      + f * 2 ^ 63) :
+    (w % 2 ^ 15 = a ∧ w / 2 ^ 15 % 2 ^ 15 = b ∧ w / 2 ^ 30 % 2 ^ 15 = c ∧ w / 2 ^ 45 % 2 ^ 15 = d) ∧
+      (w / 2 ^ 60 % 2 = l ∧ w / 2 ^ 61 % 2 = k ∧ w / 2 ^ 62 % 2 = u ∧ w / 2 ^ 63 % 2 = f) := by
+  refine ⟨⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_⟩ <;> scalar_tac
+
+/-- A word shows the gate that it holds, with each count cut down to one that fits. -/
+theorem a_word_shows_its_gate (g : Gate) : shownBy (wordOf g) = g.fitted := by
+  have bit (b : Bool) : b.toNat ≤ 1 := by cases b <;> decide
+  have flag (b : Bool) : decide (b.toNat = 1) = b := by cases b <;> rfl
+  have fits (count : Nat) : min count countMax ≤ 32767 := Nat.min_le_right _ _
+  obtain ⟨⟨ha, hb, hc, hd⟩, hl, hk, hu, hf⟩ := places_are_apart _ _ _ _ _ _ _ _
+    (fits g.asleep) (fits g.signalled) (fits g.starting) (fits g.unspawned)
+    (bit g.looking) (bit g.closed) (bit g.surplus) (bit g.full) (wordOf g) rfl
+  simp only [shownBy, Gate.fitted, ha, hb, hc, hd, hl, hk, hu, hf, flag]
+
+/-- The gate shows every view as it is, with each count cut down to one that fits. -/
+theorem the_gate_shows_the_view (view : thread_pool.fork_join_decision.PoolView) :
+    (do let word ← thread_pool.fork_join_decision.pack view
+        thread_pool.fork_join_decision.unpack word)
+      ⦃ shown => gateOf shown = (gateOf view).fitted ⦄ := by
+  step with pack_spec as ⟨word, hword⟩
+  apply WP.spec_mono (unpack_spec word)
+  intro shown hshown
+  rw [hshown, hword, a_word_shows_its_gate]
+
 /-- `calls_for_worker` is `callsForWorker` for every view and every number of tasks. -/
 theorem calls_for_worker_spec (view : thread_pool.fork_join_decision.PoolView)
     (waiting : Std.Usize) :
@@ -281,6 +404,32 @@ theorem calls_for_worker_spec (view : thread_pool.fork_join_decision.PoolView)
       apply WP.spec_mono (spawns_worker_spec waiting view.asleep view.signalled view.starting view.unspawned)
       intro r hr
       simp_all
+
+/-- A count that is cut down hides no call: if the exact gate calls for a worker, so does the one
+that fits into the word. -/
+theorem a_fitted_gate_hides_no_call (g : Gate) (waiting : Nat)
+    (calls : callsForWorker g waiting = true) : callsForWorker g.fitted waiting = true := by
+  unfold Gate.fitted countMax
+  simp only [callsForWorker, wakesPeer, spawnsWorker, Bool.or_eq_true, Bool.and_eq_true,
+    decide_eq_true_eq] at calls ⊢
+  rcases calls with (looks | ⟨sleeps, few⟩) | ⟨⟨awake, free⟩, few⟩
+  · exact Or.inl (Or.inl looks)
+  · exact Or.inl (Or.inr ⟨by scalar_tac, by scalar_tac⟩)
+  · exact Or.inr ⟨⟨by scalar_tac, by scalar_tac⟩, by scalar_tac⟩
+
+/-- A submission that the exact state of the pool sends to the lock goes there by what the gate
+shows. -/
+theorem the_gate_hides_no_call (view : thread_pool.fork_join_decision.PoolView)
+    (waiting : Std.Usize) (calls : callsForWorker (gateOf view) waiting.val = true) :
+    (do let word ← thread_pool.fork_join_decision.pack view
+        let shown ← thread_pool.fork_join_decision.unpack word
+        thread_pool.fork_join_decision.calls_for_worker shown waiting) ⦃ b => b = true ⦄ := by
+  step with pack_spec as ⟨word, hword⟩
+  step with unpack_spec as ⟨shown, hshown⟩
+  apply WP.spec_mono (calls_for_worker_spec shown waiting)
+  intro b hb
+  rw [hb, hshown, hword, a_word_shows_its_gate]
+  exact a_fitted_gate_hides_no_call _ _ calls
 
 /-- A worker that has served `served` takes a peer after it before one up to it, and the lower one first. -/
 theorem turn_of_spec (peer served : Std.Usize) :
