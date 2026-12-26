@@ -1,0 +1,18 @@
+{
+  "issue": 3032,
+  "behavior": "A Tokio spawn_system whose setup holds no DispatcherPrerequisites runs its internal dispatcher on threads from the start, so MaterializerGuardian starts each StreamSupervisor itself and the caller waits until it has",
+  "spec": "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt",
+  "module": "system_materializer_guardian_contract",
+  "run": "creationAwaitsGuardianTest",
+  "replay": "system-materializer-guardian-tokio",
+  "evidence": {
+    "operation": "Hold every run of the internal dispatcher back while spawn_system starts a system without DispatcherPrerequisites and while an additional system materializer is created",
+    "observation": "Neither call returns before the guardian can run",
+    "pending": {
+      "quint": "The spec is unchanged, so quint test was not run again for it. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "reach": "Locally, tokio_system_materializer_guardian_replays_auto_driven_runs passes live and from the cache. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "rust": "The negative controls AttachWithoutGuardianMutant and StartWithoutGuardianMutant (system-materializer-guardian-tokio-mutants) name the step and the field awaited. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "before_fix": "Without the fix, both Tokio replays stop at their first step, because a setup that registers an executor for the internal dispatcher and holds no DispatcherPrerequisites panics. With an empty setup, tokio_system_from_an_empty_setup_starts_outside_its_runtime and tokio_system_from_an_empty_setup_starts_on_a_worker_of_its_runtime fail, because no executor runs the internal dispatcher"
+    }
+  }
+}
