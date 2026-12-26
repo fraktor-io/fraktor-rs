@@ -222,10 +222,12 @@ pub(crate) fn apply_and_build_reprs<S: Clone, E: 'static, M: 'static>(
     }
     // Apply before adapting to journal so an invalid event rejected by `apply_event` is never
     // adapted or persisted (`Running.scala:541-550,629-636`).
+    // Only a batch asks for the manifest before it applies the event (`Running.scala:548-550,620`).
+    let manifest_first = (snapshot_sees == PredicateState::BeforeEvent).then(|| config.adapter.manifest(event));
     state = (config.apply_event)(state, event);
     let payload = config.adapter.adapt_to_journal(event);
     let tags = (config.tagger)(&state, event);
-    let manifest = config.adapter.manifest(event);
+    let manifest = manifest_first.unwrap_or_else(|| config.adapter.manifest(event));
     let timestamp_millis = (config.clock)();
     if snapshot_sees == PredicateState::AfterEvent && should_snapshot == SnapshotAfterPersist::NoSnapshot {
       should_snapshot = cell.setup.should_snapshot(&state, event, seq_nr);
