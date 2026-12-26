@@ -238,8 +238,12 @@ fn a_broadcast_hub_keeps_the_contract_on_thread_pools() {
   replay(WALKS, Pools::new).assert_agreement(ACTIONS);
 }
 
-/// A callback is queued, but its actor is not woken. Each walk first differs where the hub takes a
-/// step in the spec that the real hub does not take.
+/// A callback is queued, but its actor is not woken. Nearly every walk first differs where the hub
+/// takes a step in the spec that the real hub does not take.
+///
+/// At rest the real hub goes further than the spec. It has not heard of a consumer that has asked for
+/// nothing, so it ends as soon as the producer completes. The next consumer finds it closed and
+/// completes without a wake-up, but in the spec the silent consumer still keeps the hub open.
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn a_broadcast_hub_whose_callbacks_wake_no_actor_breaks_the_contract() {
@@ -250,5 +254,6 @@ fn a_broadcast_hub_whose_callbacks_wake_no_actor_breaks_the_contract() {
     ("hubConcludes", &["completed"]),
     ("hubConcludes", &["failed"]),
     ("hubConcludes", &["stopped"]),
+    (AT_REST, &["completed"]),
   ]);
 }
