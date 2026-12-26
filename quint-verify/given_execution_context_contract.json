@@ -1,9 +1,9 @@
 {
   "spec": "crates/actor/kernel/specs/interface/given_execution_context_contract.qnt",
-  "main": "given_execution_context",
-  "invariant": "contractKept",
-  "max_steps": 5,
+  "main": "given_execution_context_induction",
+  "invariant": "inductive",
+  "max_steps": 1,
   "timeout_sec": 60,
-  "full_max_steps": 8,
-  "full_timeout_sec": 600
+  "full_max_steps": 1,
+  "full_timeout_sec": 120
 }
