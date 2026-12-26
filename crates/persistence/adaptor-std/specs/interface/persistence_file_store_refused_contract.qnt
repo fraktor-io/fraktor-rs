@@ -18,13 +18,21 @@
 // Public-API contract of a `FileJournal` whose dispatchers refuse its file work, grounded in Apache
 // Pekko v2.0.0:
 // - `actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:103-118`
-//   (a dispatcher whose executor rejects a task twice throws, so the `Future` made on it fails)
+//   (a dispatcher whose executor rejects a task twice logs that and throws; `Future.apply` of the Scala
+//   library turns the throw into a failed `Future`)
 // - `persistence/src/main/scala/org/apache/pekko/persistence/snapshot/local/LocalSnapshotStore.scala:64-72`
 //   (a file store gives each file operation to its dispatcher as a `Future` of its own)
-// - `persistence/src/main/scala/org/apache/pekko/persistence/journal/leveldb/LeveldbStore.scala:86-151`
-//   (journal writes run one at a time)
+// - `persistence/src/main/scala/org/apache/pekko/persistence/journal/leveldb/LeveldbStore.scala:86-90`
+//   (journal writes run one at a time, inside the journal actor)
 // - `persistence/src/main/scala/org/apache/pekko/persistence/journal/leveldb/LeveldbRecovery.scala:36-45`
 //   (journal replays run on the replay dispatcher)
+//
+// No counterpart in Pekko: the write half of this spec, which is every rule about waiting and refused
+// writes. Pekko writes inside the journal actor (`LeveldbStore.scala:86-90`), so no dispatcher can refuse
+// a write there. fraktor runs the writes of `FileJournal` in a line of their own on the plugin dispatcher.
+// That is a temporary difference (#3062, `docs/pekko-differences/3062-file-journal-writes-outside-actor.yaml`),
+// not a change that this spec wants to keep. Until it is gone, the spec states what a caller sees when the
+// dispatcher refuses the line. The replay half follows Pekko, and nothing in it differs on purpose.
 //
 // A write waits only while the thread of the plugin dispatcher is busy. The first of the waiting writes
 // already has its place on that thread, and each write after it goes to the dispatcher once the one before
