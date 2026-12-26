@@ -32,6 +32,8 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
+use super::reliable_delivery_retry_test::ManualClock;
+
 const SPEC: &str = "../typed/specs/impl/typed_delivery_ask_impl.qnt";
 const WINDOW: u32 = 5;
 const HALF: u64 = 2;
@@ -114,7 +116,8 @@ struct Session {
 
 impl Session {
   fn register() -> Self {
-    let kit = ActorTestKit::new("DeliveryAskReplay");
+    // The model runs no timer. On a real clock the consumer repeats its Request after 2 s idle.
+    let (kit, _) = ManualClock::kit("DeliveryAskReplay");
     let requests = kit.create_test_probe::<RequestNext<u64>>();
     let deliveries = kit.create_test_probe::<Delivery<u64>>();
     let replies = kit.create_test_probe::<u64>();

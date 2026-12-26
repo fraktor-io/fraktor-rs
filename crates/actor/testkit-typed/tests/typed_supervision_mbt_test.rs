@@ -2395,6 +2395,7 @@ fn run_restart_signals_mbt(
 }
 
 fn replay_restart_signals_mutant(
+  cache_entry: &str,
   seed: &str,
   max_samples: usize,
   max_steps: usize,
@@ -2403,17 +2404,23 @@ fn replay_restart_signals_mutant(
 ) -> RestartSignalsDivergence {
   let source = fs::read_to_string(SUPERVISION_SPEC).expect("read typed_supervision_contract.qnt");
   assert!(source.contains(from), "mutant target `{from}` not found in {SUPERVISION_SPEC}");
-  let temp = tempfile::Builder::new().suffix(".qnt").tempfile().expect("create temp spec");
-  let path = temp.path().to_string_lossy().into_owned();
-  fs::write(&path, source.replace(from, to)).expect("write supervision mutant");
   let driver = RestartSignalsDriver::default();
   let mismatch = Rc::clone(&driver.mismatch);
-  let error =
-    run_restart_signals_mbt(&path, seed, max_samples, max_steps, driver).expect_err("mutant must diverge from runtime");
-  assert_eq!(
-    error.to_string(),
-    "State invariant failed",
-    "mutant `{from}` -> `{to}` must fail state invariant: {error:#}"
+  let error = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), cache_entry, driver)
+      .expect_err("mutant must diverge from runtime")
+  } else {
+    let temp = tempfile::TempDir::new().expect("create temp dir for supervision mutant");
+    let path = temp.path().join("typed_supervision_contract.qnt");
+    let path_str = path.to_string_lossy().into_owned();
+    fs::write(&path, source.replace(from, to)).expect("write supervision mutant");
+    run_restart_signals_mbt(&path_str, seed, max_samples, max_steps, driver)
+      .expect_err("mutant must diverge from runtime")
+  };
+  let err_text = format!("{error:#}");
+  assert!(
+    err_text.to_ascii_lowercase().contains("state invariant failed"),
+    "mutant `{from}` -> `{to}` must fail state invariant: {err_text}"
   );
   let recorded = mismatch.borrow_mut().take();
   recorded.expect("mutant must record a concrete state divergence")
@@ -2430,6 +2437,7 @@ fn typed_supervision_restart_signals_matches_quint() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn typed_supervision_rejects_early_deferred_signal_delivery() {
   let divergence = replay_restart_signals_mutant(
+    "typed_supervision_contract/mutant/early_deferred_signal_delivery",
     "0x2818",
     12,
     8,
@@ -2456,6 +2464,7 @@ fn typed_supervision_rejects_early_deferred_signal_delivery() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn typed_supervision_rejects_ignored_unexpected_own_scheduled_restart() {
   let divergence = replay_restart_signals_mutant(
+    "typed_supervision_contract/mutant/ignored_unexpected_own_scheduled_restart",
     "0x2818",
     12,
     8,
