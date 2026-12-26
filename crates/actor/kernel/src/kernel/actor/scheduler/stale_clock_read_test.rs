@@ -292,8 +292,10 @@ fn a_delay_longer_than_a_turn_of_the_wheel_survives_a_stale_clock_read() {
   }
   let after = fixture.schedule(long);
   paused.finish();
-  let first = fixture.time_to_fire(&before);
-  assert_eq!(first, TICK * 30, "the task scheduled before the read counts from the read");
+  fixture.clock.advance(TICK * 29);
+  fixture.catch_up();
+  assert!(!after.load(Ordering::SeqCst), "no task runs a tick early");
+  assert_eq!(fixture.time_to_fire(&before), TICK, "the task scheduled before the read counts from the read");
   assert!(after.load(Ordering::SeqCst), "the task scheduled after the read counts from the read too");
 }
 
