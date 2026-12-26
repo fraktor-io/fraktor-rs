@@ -114,6 +114,23 @@ fn the_defaults_are_the_ones_of_the_reference_configuration() {
   assert_eq!(settings.advanced().inbound_hub_buffer_size(), 64);
 }
 
+/// `ArterySettings.scala:82`, `reference.conf:1197`.
+#[test]
+fn name_the_provider_of_the_tls_engines() {
+  let defaults = ArterySettings::default();
+  let provider = "org.apache.pekko.remote.artery.tcp.ConfigSSLEngineProvider";
+  assert_eq!(defaults.values().ssl_engine_provider, provider);
+  let values = ArteryValues { ssl_engine_provider: "rotating".to_owned(), ..ArteryValues::default() };
+  let settings = ArterySettings::from_values(values, AdvancedSettings::default()).expect("any name is valid");
+  assert_eq!(settings.values().ssl_engine_provider, "rotating");
+}
+
+/// `ArterySettings.scala:103-108`, `ArteryTransport.scala:1024`.
+#[test]
+fn write_the_highest_header_version() {
+  assert_eq!(ArterySettings::VERSION, 0);
+}
+
 #[test]
 fn the_default_times_are_the_ones_of_the_reference_configuration() {
   let settings = ArterySettings::default();
