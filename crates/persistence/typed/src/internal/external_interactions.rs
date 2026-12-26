@@ -211,24 +211,22 @@ pub(crate) fn apply_and_build_reprs<S: Clone, E: 'static, M: 'static>(
   snapshot_sees: PredicateState,
 ) -> (S, u64, SnapshotAfterPersist, Vec<PersistentRepr>) {
   let config = &cell.setup.config;
-  let mut encoded = Vec::with_capacity(events.len());
-  for event in events {
-    let payload = config.adapter.adapt_to_journal(event);
-    let manifest = config.adapter.manifest(event);
-    let timestamp_millis = (config.clock)();
-    encoded.push((payload, manifest, timestamp_millis));
-  }
   let mut state = S::clone(&cell.state());
   let mut seq_nr = cell.seq_nr();
   let mut should_snapshot = SnapshotAfterPersist::NoSnapshot;
   let mut reprs = Vec::with_capacity(events.len());
-  for (event, (payload, manifest, timestamp_millis)) in events.iter().zip(encoded) {
+  for event in events {
     seq_nr = seq_nr.saturating_add(1);
     if snapshot_sees == PredicateState::BeforeEvent && should_snapshot == SnapshotAfterPersist::NoSnapshot {
       should_snapshot = cell.setup.should_snapshot(&state, event, seq_nr);
     }
+    // Apply before adapting to journal so an invalid event rejected by `apply_event` is never
+    // adapted or persisted (`Running.scala:541-550,629-636`).
     state = (config.apply_event)(state, event);
+    let payload = config.adapter.adapt_to_journal(event);
     let tags = (config.tagger)(&state, event);
+    let manifest = config.adapter.manifest(event);
+    let timestamp_millis = (config.clock)();
     if snapshot_sees == PredicateState::AfterEvent && should_snapshot == SnapshotAfterPersist::NoSnapshot {
       should_snapshot = cell.setup.should_snapshot(&state, event, seq_nr);
     }
