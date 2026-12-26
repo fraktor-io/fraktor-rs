@@ -161,3 +161,7 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.argument_layout_serializer_ids_iff
 #print axioms RemoteDomain.Proofs.argument_layout_class_names_iff
 #print axioms RemoteDomain.Proofs.argument_layout_uneven_iff
+#print axioms RemoteDomain.Proofs.throwable_verdict_rebuilt_iff
+#print axioms RemoteDomain.Proofs.throwable_verdict_rebuilt_with_cause_iff
+#print axioms RemoteDomain.Proofs.throwable_verdict_replaced_under_no_name_iff
+#print axioms RemoteDomain.Proofs.throwable_verdict_replaced_under_its_name_iff

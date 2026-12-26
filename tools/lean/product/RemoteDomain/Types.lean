@@ -511,6 +511,34 @@ structure system_message.receipt_decision.ReceiptDecision where
   reply_seq : system_message.seq_no.SeqNo
   next_last_received : system_message.seq_no.SeqNo
 
+/-- [fraktor_remote_kernel_domain::throwable::received_cause::ReceivedCause]
+    Source: 'crates/remote/kernel-domain/src/throwable/received_cause.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive throwable.received_cause.ReceivedCause where
+| Absent : throwable.received_cause.ReceivedCause
+| Unreadable : throwable.received_cause.ReceivedCause
+| Failure : throwable.received_cause.ReceivedCause
+
+/-- [fraktor_remote_kernel_domain::throwable::received_class::ReceivedClass]
+    Source: 'crates/remote/kernel-domain/src/throwable/received_class.rs', lines 21:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive throwable.received_class.ReceivedClass where
+| Unknown : throwable.received_class.ReceivedClass
+| Unbound : throwable.received_class.ReceivedClass
+| Bound : Bool → Bool → throwable.received_class.ReceivedClass
+
+/-- [fraktor_remote_kernel_domain::throwable::throwable_verdict::ThrowableVerdict]
+    Source: 'crates/remote/kernel-domain/src/throwable/throwable_verdict.rs', lines 24:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive throwable.throwable_verdict.ThrowableVerdict where
+| Rebuilt : throwable.throwable_verdict.ThrowableVerdict
+| RebuiltWithCause : throwable.throwable_verdict.ThrowableVerdict
+| ReplacedUnderItsName : throwable.throwable_verdict.ThrowableVerdict
+| ReplacedUnderNoName : throwable.throwable_verdict.ThrowableVerdict
+
 /-- [fraktor_remote_kernel_domain::timer::firing_verdict::FiringVerdict]
     Source: 'crates/remote/kernel-domain/src/timer/firing_verdict.rs', lines 22:0-29:1
     Visibility: public -/
