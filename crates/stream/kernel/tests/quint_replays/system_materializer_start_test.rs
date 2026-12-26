@@ -27,11 +27,13 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor::adaptor::spawn_system;
-use fraktor_actor_kernel::kernel::actor::{error::ActorCreationError, setup::ActorSystemSetup};
+use fraktor_actor::adaptor::{spawn_system, ChannelBoundary};
+use fraktor_actor_kernel::kernel::actor::{
+  actor_system::ActorSystem, error::ActorCreationError, setup::ActorSystemSetup,
+};
 use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, DispatcherAttribute},
-  materializer::{StreamMaterializer, SystemMaterializer},
+  materializer::{MaterializerSettings, StreamMaterializer, SystemMaterializer},
 };
 use tokio::{
   runtime::{Builder, Runtime},
@@ -168,4 +170,74 @@ fn auto_driven_creation_after_termination_fails_without_waiting() {
   let started = Instant::now();
   assert!(sys_mat.create_additional_system_materializer().is_err());
   assert!(started.elapsed() < dilated(Duration::from_secs(5)), "the call must not wait for creation-timeout");
+}
+
+/// Shorter than [`HELD`], so that a caller that honors it gives up before the guardian runs.
+const CONFIGURED_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Shorter than the default of 20 seconds, so that a caller that ignores the setting succeeds.
+const HELD: Duration = Duration::from_secs(4);
+
+fn setup_with_creation_timeout(internal: &GatedExecutor) -> ActorSystemSetup {
+  let settings = MaterializerSettings::defaults().with_creation_timeout(dilated(CONFIGURED_TIMEOUT));
+  internal.setup().with_setup(settings)
+}
+
+/// Runs `call` on its own thread, lets the guardian run only after [`HELD`], and hands back how the
+/// call ended. The end of a system that did not start needs the guardian as well.
+fn outcome_when_the_guardian_runs_late<T: Send + 'static>(
+  internal: &GatedExecutor,
+  call: impl FnOnce() -> T + Send + 'static,
+) -> thread::Result<T> {
+  internal.hold();
+  let caller = thread::spawn(call);
+  thread::sleep(dilated(HELD));
+  internal.release();
+  caller.join()
+}
+
+fn assert_additional_creation_gives_up(
+  name: &str,
+  create: fn(&SystemMaterializer) -> Result<StreamMaterializer, ActorCreationError>,
+) {
+  let internal = GatedExecutor::new();
+  let setup = setup_with_creation_timeout(&internal);
+  let system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);
+  let sys_mat = SystemMaterializer::get(&system);
+  let created = outcome_when_the_guardian_runs_late(&internal, move || create(&sys_mat)).expect("no panic");
+  assert!(created.is_err(), "the call waited longer than the configured creation-timeout");
+}
+
+// SystemMaterializer.scala:61-62,77-81
+#[test]
+fn an_additional_materializer_waits_no_longer_than_the_configured_creation_timeout() {
+  assert_additional_creation_gives_up("ConfiguredTimeout", SystemMaterializer::create_additional_system_materializer);
+}
+
+// SystemMaterializer.scala:61-62,86-91
+#[test]
+fn an_additional_materializer_with_attributes_honors_the_configured_creation_timeout() {
+  assert_additional_creation_gives_up("ConfiguredTimeoutWithAttributes", |sys_mat| {
+    sys_mat.create_additional_system_materializer_with_attributes(Attributes::name("named"))
+  });
+}
+
+// SystemMaterializer.scala:61-62,106-113
+#[test]
+fn the_start_of_a_system_waits_no_longer_than_the_configured_creation_timeout() {
+  let internal = GatedExecutor::new();
+  let setup = setup_with_creation_timeout(&internal);
+  let started = outcome_when_the_guardian_runs_late(&internal, move || {
+    ActorSystem::with_setup("ConfiguredTimeoutOfTheStart", Arc::new(ChannelBoundary::new()), setup)
+  });
+
+  let panic = started.expect_err("the start waited longer than the configured creation-timeout");
+  let message = panic.downcast_ref::<String>().expect("panic message");
+  assert!(message.contains("/system/Materializers did not answer within"), "{message}");
+}
+
+// reference.conf:148
+#[test]
+fn creation_timeout_is_20_seconds_by_default() {
+  assert_eq!(MaterializerSettings::default().creation_timeout(), Duration::from_secs(20));
 }

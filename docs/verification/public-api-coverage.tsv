@@ -1474,8 +1474,10 @@ pub const fn fraktor_stream_kernel::kernel::io::tls::TlsClosing::ignore_cancel(s
 pub const fn fraktor_stream_kernel::kernel::io::tls::TlsClosing::ignore_complete(self) -> bool	stream-io-tls
 pub const fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::index(&self) -> usize	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::materializer::LogicSnapshot::is_stopped(&self) -> bool	gap-stream-runtime
+pub const fn fraktor_stream_kernel::kernel::materializer::MaterializerSettings::creation_timeout(&self) -> Duration	stream-system-materializer-guardian
 pub const fn fraktor_stream_kernel::kernel::materializer::MaterializerSettings::defaults() -> Self	stream-stage-error-log
 pub const fn fraktor_stream_kernel::kernel::materializer::MaterializerSettings::stage_errors_default_log_level(&self) -> LogLevel	stream-stage-error-log
+pub const fn fraktor_stream_kernel::kernel::materializer::MaterializerSettings::with_creation_timeout(mut self, timeout: Duration) -> Self	stream-system-materializer-guardian
 pub const fn fraktor_stream_kernel::kernel::materializer::MaterializerSettings::with_stage_errors_default_log_level(mut self, level: LogLevel) -> Self	stream-stage-error-log
 pub const fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::attributes(&self) -> &StreamAttributes	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::materializer::StreamMaterializer::default_attributes(&self) -> &Attributes	gap-stream-runtime
@@ -2075,6 +2077,7 @@ pub const fraktor_stream_kernel::kernel::compression::BEST_COMPRESSION: i32	data
 pub const fraktor_stream_kernel::kernel::compression::BEST_SPEED: i32	data-value
 pub const fraktor_stream_kernel::kernel::compression::GZIP_HEADER: [u8; 10]	data-value
 pub const fraktor_stream_kernel::kernel::hub::partition::PartitionHub::DEFAULT_BUFFER_SIZE: usize	stream-partition-hub
+pub const fraktor_stream_kernel::kernel::materializer::MaterializerSettings::CREATION_TIMEOUT_PATH: &str	stream-system-materializer-guardian
 pub const fraktor_stream_kernel::kernel::materializer::MaterializerSettings::STAGE_ERRORS_DEFAULT_LOG_LEVEL_PATH: &str	stream-stage-error-log
 pub const fraktor_stream_kernel_domain::async_time::BackoffDelay::MAX_FACTOR_PPM: u64	gap-stream-domain
 pub const fraktor_stream_kernel_domain::async_time::BackoffDelay::PPM: u64	gap-stream-domain

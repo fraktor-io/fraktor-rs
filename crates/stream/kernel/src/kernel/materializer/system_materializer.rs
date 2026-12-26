@@ -41,17 +41,14 @@ use fraktor_actor_kernel::{
 };
 
 use super::{
-  MaterializerGuardian, MaterializerPromise, MaterializerStarted, StartMaterializer, StartMaterializerWithAttributes,
-  StreamMaterializer, SystemMaterializerId,
+  MaterializerGuardian, MaterializerPromise, MaterializerSettings, MaterializerStarted, StartMaterializer,
+  StartMaterializerWithAttributes, StreamMaterializer, SystemMaterializerId,
 };
 use crate::kernel::{attributes::Attributes, stage_actor::StreamSupervisor};
 
 #[cfg(test)]
 #[path = "system_materializer_test.rs"]
 mod tests;
-
-/// `pekko.stream.materializer.creation-timeout` (`reference.conf:148`).
-const CREATION_TIMEOUT: Duration = Duration::from_secs(20);
 
 library_extension!(pub SYSTEM_MATERIALIZER => SystemMaterializerId);
 
@@ -70,6 +67,7 @@ library_extension!(pub SYSTEM_MATERIALIZER => SystemMaterializerId);
 pub struct SystemMaterializer {
   system: WeakActorSystem,
   guardian: ActorRef,
+  creation_timeout: Duration,
   default_materializer: StreamMaterializer,
 }
 
@@ -110,21 +108,40 @@ impl SystemMaterializer {
   }
 
   fn create_with_attributes(system: &WeakActorSystem, default_attributes: Attributes) -> Result<Self, ExtensionError> {
+    let creation_timeout = Self::configured_creation_timeout(system);
     let promise = Self::promise_of_guardian(system);
     let guardian = system
       .system_actor_of(Self::guardian_props(default_attributes.clone(), promise.clone()), "Materializers")
       .map_err(|error| ExtensionError::new("ActorCreationError", error.to_string()))?;
     let started = match promise {
-      | Some(promise) => promise.await_started(CREATION_TIMEOUT).unwrap_or_else(|| Err(creation_timed_out())),
+      | Some(promise) => Self::await_materializer(&promise, creation_timeout),
       | None => Self::attach_materializer(system, &guardian, default_attributes),
     };
     match started {
-      | Ok(default_materializer) => Ok(Self { system: system.clone(), guardian, default_materializer }),
+      | Ok(default_materializer) => {
+        Ok(Self { system: system.clone(), guardian, creation_timeout, default_materializer })
+      },
       | Err(error) => {
         system.stop(&guardian);
         Err(ExtensionError::new("ActorCreationError", error.to_string()))
       },
     }
+  }
+
+  /// Reads `pekko.stream.materializer.creation-timeout` from the setup of `system`
+  /// (`SystemMaterializer.scala:61-62`).
+  fn configured_creation_timeout(system: &WeakActorSystem) -> Duration {
+    let settings = system.read_setup(|setup| setup.get::<MaterializerSettings>().copied()).flatten();
+    settings.unwrap_or_default().creation_timeout()
+  }
+
+  fn await_materializer(
+    promise: &MaterializerPromise,
+    creation_timeout: Duration,
+  ) -> Result<StreamMaterializer, ActorCreationError> {
+    promise
+      .await_started(creation_timeout)
+      .unwrap_or_else(|| Err(not_created(format!("/system/Materializers did not answer within {creation_timeout:?}"))))
   }
 
   /// Returns the promise that the guardian of `system` completes, or `None` when nobody but the
@@ -149,14 +166,14 @@ impl SystemMaterializer {
     promise: &Arc<MaterializerPromise>,
   ) -> Result<StreamMaterializer, ActorCreationError> {
     let answered = Arc::clone(promise);
-    self.guardian.ask_with_timeout(question, Timeout::new(CREATION_TIMEOUT)).into_on_complete(move |answer| {
+    self.guardian.ask_with_timeout(question, Timeout::new(self.creation_timeout)).into_on_complete(move |answer| {
       answered.complete(match answer.map(Message::try_into_inner::<MaterializerStarted>) {
         | Ok(Ok(MaterializerStarted(started))) => started,
         | Ok(Err(other)) => Err(not_created(format!("unexpected answer {}", other.payload_type_name()))),
         | Err(error) => Err(not_created(error.to_string())),
       });
     });
-    promise.await_started(CREATION_TIMEOUT).unwrap_or_else(|| Err(creation_timed_out()))
+    Self::await_materializer(promise, self.creation_timeout)
   }
 
   /// Returns the default system-wide [`StreamMaterializer`]
@@ -173,7 +190,8 @@ impl SystemMaterializer {
   /// # Errors
   ///
   /// Returns [`ActorCreationError`] when `/system/Materializers` refuses the child supervisor or
-  /// does not answer within 20 seconds, for example after system termination.
+  /// does not answer within [`MaterializerSettings::creation_timeout`], for example after system
+  /// termination.
   pub fn create_additional_system_materializer(&self) -> Result<StreamMaterializer, ActorCreationError> {
     match Self::promise_of_guardian(&self.system) {
       | Some(promise) => self.ask_guardian(StartMaterializer, &promise),
@@ -188,7 +206,8 @@ impl SystemMaterializer {
   /// # Errors
   ///
   /// Returns [`ActorCreationError`] when `/system/Materializers` refuses the child supervisor,
-  /// rejects its dispatcher or mailbox configuration, or does not answer within 20 seconds.
+  /// rejects its dispatcher or mailbox configuration, or does not answer within
+  /// [`MaterializerSettings::creation_timeout`].
   pub fn create_additional_system_materializer_with_attributes(
     &self,
     default_attributes: Attributes,
@@ -202,10 +221,6 @@ impl SystemMaterializer {
       },
     }
   }
-}
-
-fn creation_timed_out() -> ActorCreationError {
-  not_created(format!("/system/Materializers did not answer within {CREATION_TIMEOUT:?}"))
 }
 
 fn not_created(reason: String) -> ActorCreationError {
