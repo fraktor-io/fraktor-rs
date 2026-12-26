@@ -362,6 +362,165 @@ module actor_graph_interpreter_driver {
     .then(abortDriver).expect(state.driverState == "Stopped" and state.aborted and state.postStopCount == 1 and not(state.timerArmed))
 }
 
+// The proof by induction that `quint verify` checks: `isGood` holds at first, and a step from any
+// state in which it holds keeps it and the contract. So the contract holds after any number of steps.
+//
+// The parts that the contract does not name follow from Pekko's places (ActorGraphInterpreter.scala):
+// - :695-703: every callback posts one message, and the one cancellation posts the one Cancel.
+// - :804-808,860: a shell mails its ResumeShell only in a turn that leaves an event queued. The limit
+//   of a turn lets a push run and leaves the pull behind it, so of two callbacks or timers in a row
+//   only one mails, unless a ResumeShell between them runs that pull. Cancel ends the turns, so what
+//   lies behind it mails nothing.
+module actor_graph_interpreter_driver_induction {
+  import actor_graph_interpreter_driver as driver
+
+  // Whether the state is still the freely chosen one.
+  var isAnywhere: bool
+
+  // The longest mailbox that `isGood` allows: two callbacks, Cancel, TimerTick and three ResumeShell.
+  pure val LONGEST = 7
+
+  // How often each message waits. `turnsAhead` are the callbacks and timers in front of Cancel, and
+  // the ResumeShells are counted in front of it and behind it.
+  type Tally = {
+    callbacks: int, cancels: int, ticks: int, resumes: int, turnsAhead: int, shellsAhead: int, shellsBehind: int,
+  }
+
+  pure def counted(t: Tally, m: driver::Message): Tally = {
+    val ahead = if (t.cancels == 0) 1 else 0
+    if (m == driver::AsyncInput) { ...t, callbacks: t.callbacks + 1, turnsAhead: t.turnsAhead + ahead }
+    else if (m == driver::TimerTick) { ...t, ticks: t.ticks + 1, turnsAhead: t.turnsAhead + ahead }
+    else if (m == driver::Cancel) { ...t, cancels: t.cancels + 1 }
+    else if (m == driver::Resume) { ...t, resumes: t.resumes + 1 }
+    else { ...t, shellsAhead: t.shellsAhead + ahead, shellsBehind: t.shellsBehind + 1 - ahead }
+  }
+
+  pure def tally(mailbox: List[driver::Message]): Tally = mailbox.foldl(
+    {
+      callbacks: 0, cancels: 0, ticks: 0, resumes: 0, turnsAhead: 0, shellsAhead: 0, shellsBehind: 0,
+    },
+    (t, m) => counted(t, m)
+  )
+
+  pure def inRange(s: driver::State): bool = and {
+    Set("Created", "Running", "Stopped", "Refused", "PendingCancel").contains(s.driverState),
+    s.port != driver::PushQueued,
+    s.boundaryDemand >= 0, s.boundaryDemand <= 2,
+    s.currentLimit >= 0, s.currentLimit <= driver::SYNC_LIMIT,
+    s.ran >= 0, s.ran <= driver::SYNC_LIMIT,
+    s.deliveredCount >= 0, s.deliveredCount <= 2,
+    s.timerFires >= 0, s.timerFires <= 2,
+    s.shortCircuit >= 0, s.shortCircuit <= 5,
+    s.passedOver >= 0, s.passedOver <= 1,
+  }
+
+  pure def flagsAgree(s: driver::State): bool = and {
+    s == driver::observed(s),
+    s.postStopCount == (if (s.driverState == "Stopped") 1 else 0),
+    s.aborted implies s.driverState == "Stopped",
+    s.boundaryCancelled implies s.boundaryDemand == 0,
+    s.timerDue implies s.timerArmed,
+    s.resumeFireTimers or (s.passedOver == 0 and s.shortCircuit > 0),
+  }
+
+  // No message, event or timer turn is left where no turn runs.
+  pure def restsUnlessRunning(s: driver::State): bool = s.driverState != "Running" implies and {
+    s.mailbox == [], s.port == driver::Idle, s.asyncPending == 0, not(s.timerDue),
+    s.resumeFireTimers, s.passedOver == 0,
+    s.driverState == "Created" or (s.shortCircuit == 0 and not(s.timerArmed)),
+    s.driverState == "Stopped" or (s.boundaryDemand == 0 and not(s.boundaryCancelled)),
+  }
+
+  pure def messagesWaitOnce(s: driver::State, t: Tally): bool = and {
+    t.callbacks == s.asyncPending, t.callbacks <= 2,
+    t.cancels == (if (s.boundaryCancelled) 1 else 0),
+    t.resumes == (if (s.shortCircuit > 0) 1 else 0),
+    t.ticks <= 1,
+    s.timerDue implies s.mailbox != [],
+    t.shellsAhead <= 1, t.shellsBehind <= 2,
+    s.port == driver::PullQueued implies t.shellsAhead + t.shellsBehind > 0,
+  }
+
+  // The backlog of the start is drained before anything else is posted.
+  pure def backlogIsAlone(s: driver::State): bool = s.shortCircuit > 0 implies and {
+    s.mailbox == [driver::Resume], s.port == driver::Idle, s.boundaryDemand == 0,
+  }
+
+  pure def demandHoldsThePort(s: driver::State, t: Tally): bool = not(s.boundaryCancelled) implies and {
+    (s.boundaryDemand == 0) == (s.port == driver::Idle),
+    s.port == driver::PullQueued implies s.boundaryDemand == 1,
+    t.shellsAhead > 0 implies s.boundaryDemand <= 1,
+  }
+
+  // The turns in front of Cancel cannot mail a third ResumeShell behind it.
+  pure def shellsStayFew(s: driver::State, t: Tally): bool = {
+    val mailsNow = s.port == driver::Ready
+    s.boundaryCancelled implies and {
+      t.shellsBehind == 1 implies (t.turnsAhead <= 1 or (t.turnsAhead == 2 and (not(mailsNow) or t.shellsAhead == 0))),
+      t.shellsBehind == 2 implies (t.turnsAhead == 0 or (t.turnsAhead == 1 and not(mailsNow) and t.shellsAhead == 0)),
+    }
+  }
+
+  pure def isGood(s: driver::State): bool = and {
+    inRange(s), flagsAgree(s), restsUnlessRunning(s),
+    s.driverState == "Running" implies {
+      val t = tally(s.mailbox)
+      and { messagesWaitOnce(s, t), backlogIsAlone(s), demandHoldsThePort(s, t), shellsStayFew(s, t) }
+    },
+  }
+
+  // Every state that `isGood` allows. No action but the choice of a host reads `lastAction`, and
+  // that one starts from `created`.
+  action anywhere = {
+    val messages = Set(driver::AsyncInput, driver::Cancel, driver::ResumeShell, driver::TimerTick, driver::Resume)
+    nondet m1 = messages.oneOf()
+    nondet m2 = messages.oneOf()
+    nondet m3 = messages.oneOf()
+    nondet m4 = messages.oneOf()
+    nondet m5 = messages.oneOf()
+    nondet m6 = messages.oneOf()
+    nondet m7 = messages.oneOf()
+    nondet waiting = 0.to(LONGEST).oneOf()
+    nondet driverState = Set("Created", "Running", "Stopped", "Refused", "PendingCancel").oneOf()
+    nondet port = Set(driver::Idle, driver::PullQueued, driver::Ready).oneOf()
+    nondet asyncPending = 0.to(2).oneOf()
+    nondet timerArmed = Bool.oneOf()
+    nondet timerDue = Bool.oneOf()
+    nondet boundaryDemand = 0.to(2).oneOf()
+    nondet boundaryCancelled = Bool.oneOf()
+    nondet currentLimit = 0.to(driver::SYNC_LIMIT).oneOf()
+    nondet ran = 0.to(driver::SYNC_LIMIT).oneOf()
+    nondet deliveredCount = 0.to(2).oneOf()
+    nondet timerFires = 0.to(2).oneOf()
+    nondet aborted = Bool.oneOf()
+    nondet postStopCount = 0.to(1).oneOf()
+    nondet shortCircuit = 0.to(5).oneOf()
+    nondet resumeFireTimers = Bool.oneOf()
+    nondet passedOver = 0.to(1).oneOf()
+    all {
+      driver::state' = driver::observed({
+        driverState: driverState, mailbox: [m1, m2, m3, m4, m5, m6, m7].slice(0, waiting), port: port,
+        asyncPending: asyncPending, wakeScheduled: false, timerArmed: timerArmed, timerDue: timerDue,
+        boundaryDemand: boundaryDemand, boundaryCancelled: boundaryCancelled, currentLimit: currentLimit,
+        ran: ran, pendingEvents: 0, deliveredCount: deliveredCount, timerFires: timerFires, aborted: aborted,
+        postStopCount: postStopCount, shortCircuit: shortCircuit, resumeFireTimers: resumeFireTimers,
+        passedOver: passedOver,
+      }),
+      driver::lastAction' = driver::Init,
+    }
+  }
+
+  action init = any {
+    all { isAnywhere' = false, driver::init },
+    all { isAnywhere' = true, anywhere },
+  }
+
+  action step = all { isAnywhere, isGood(driver::state), isAnywhere' = false, driver::step }
+
+  // `isAnywhere or ..`, in the form that Apalache splits into the parts of the invariant.
+  val inductive = (if (isAnywhere) Set() else Set(true)).forall(_ => isGood(driver::state) and driver::invariant)
+}
+
 // Refine the synchronous boundary and shell callbacks hidden by the hosted driver turns.
 // The subscriber can reenter request before the materializer installs either hook.
 // post_stop schedules a timer before the shell returns, without waiting for Drop.
