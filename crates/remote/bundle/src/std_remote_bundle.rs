@@ -20,11 +20,14 @@ use std::net::SocketAddr;
 
 use fraktor_remote_adaptor_std::{
   tcp::{StdTcpConnection, StdTcpListener, TcpBindConfig, TcpTransportError},
-  StdRemoteClock,
+  StdRemoteClock, TransportKind,
 };
 use fraktor_remote_kernel::kernel::{
-  artery::artery_settings::ArterySettings, association::AssociationRegistry, control::UniqueAddress,
-  framing::TcpFramingDecoder, handshake::HandshakeSettings,
+  artery::artery_settings::{ArterySettings, ArteryTransport},
+  association::AssociationRegistry,
+  control::UniqueAddress,
+  framing::TcpFramingDecoder,
+  handshake::HandshakeSettings,
 };
 use fraktor_remote_port::RemoteFlightRecorderPort;
 
@@ -33,7 +36,7 @@ use fraktor_remote_port::RemoteFlightRecorderPort;
 pub struct StdRemoteBundle;
 
 impl StdRemoteBundle {
-  /// Builds a [`TcpBindConfig`] populated with the validated `tcp-magic` values and
+  /// Builds a [`TcpBindConfig`] populated with the transport, the validated `tcp-magic` values and
   /// `accept-protocol-names` from `settings`.
   #[must_use]
   pub fn bind_config(
@@ -43,7 +46,15 @@ impl StdRemoteBundle {
   ) -> TcpBindConfig {
     let magics = settings.advanced().tcp_magic_values().iter().map(|m| m.bytes()).collect();
     let protocols = settings.accept_protocol_names().iter().map(|p| p.as_str().to_owned()).collect();
-    TcpBindConfig::new(canonical_host, canonical_port).with_accepted_magic(magics).with_accepted_protocols(protocols)
+    let transport = match settings.values().transport {
+      | ArteryTransport::AeronUdp => TransportKind::ArteryAeronUdp,
+      | ArteryTransport::Tcp => TransportKind::ArteryTcp,
+      | ArteryTransport::TlsTcp => TransportKind::ArteryTlsTcp,
+    };
+    TcpBindConfig::new(canonical_host, canonical_port)
+      .with_transport(transport)
+      .with_accepted_magic(magics)
+      .with_accepted_protocols(protocols)
   }
 
   /// Builds an [`AssociationRegistry`] configured with the accepted inbound protocol names
