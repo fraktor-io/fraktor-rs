@@ -86,18 +86,65 @@ def links(source: str, step: str) -> list[str]:
     return [link for part in chain(source[start:end], step) for link in links(source, part)]
 
 
+_RELATIVE_IMPORT_RE = re.compile(r'(\b(?:import|export)\b[^\n]*\bfrom\s+")(\.\.?/[^"]+)(")')
+
+
+def _materialize_external_imports(
+    source: str,
+    source_dir: Path,
+    target_dir: Path,
+    *,
+    specs_root: Path | None,
+    copied: dict[Path, Path],
+) -> str:
+    """Copy relative imports that escape `specs_root` into `target_dir` and rewrite their `from` paths."""
+
+    def rewrite(match: re.Match[str]) -> str:
+        prefix, rel, suffix = match.groups()
+        with_ext = rel if rel.endswith(".qnt") else f"{rel}.qnt"
+        resolved = (source_dir / with_ext).resolve()
+        if not resolved.is_file():
+            return match.group(0)
+        if specs_root is not None and resolved.is_relative_to(specs_root):
+            return match.group(0)
+        if resolved not in copied:
+            dest_name = f"__ext_import_{len(copied)}.qnt"
+            dest = target_dir / dest_name
+            copied[resolved] = dest
+            nested = _materialize_external_imports(
+                resolved.read_text(),
+                resolved.parent,
+                target_dir,
+                specs_root=None,
+                copied=copied,
+            )
+            dest.write_text(nested)
+        rel_dest = os.path.relpath(copied[resolved], target_dir).replace("\\", "/")
+        rel_no_ext = rel_dest.removesuffix(".qnt")
+        if not rel_no_ext.startswith(("./", "../")):
+            rel_no_ext = f"./{rel_no_ext}"
+        return f"{prefix}{rel_no_ext}{suffix}"
+
+    return _RELATIVE_IMPORT_RE.sub(rewrite, source)
+
+
 @contextmanager
 def spec_copy(fixture: Fixture, source: str):
     """`source` as the fixture's spec in a temporary directory, beside links to the specs it may import."""
     with tempfile.TemporaryDirectory() as out:
         out_root = Path(out)
         normalized = fixture.spec.replace("\\", "/")
+        source_dir = (ROOT / fixture.spec).parent.resolve()
+        copied: dict[Path, Path] = {}
         if "/specs/" in normalized:
             prefix, rel_in_specs = normalized.rsplit("/specs/", 1)
-            specs_root = ROOT / prefix / "specs"
+            specs_root = (ROOT / prefix / "specs").resolve()
             spec = out_root / rel_in_specs
             spec.parent.mkdir(parents=True, exist_ok=True)
-            spec.write_text(source)
+            rewritten = _materialize_external_imports(
+                source, source_dir, spec.parent, specs_root=specs_root, copied=copied
+            )
+            spec.write_text(rewritten)
             for sibling in specs_root.rglob("*.qnt"):
                 rel_parts = sibling.relative_to(specs_root).parts
                 if any(part.startswith(".") for part in rel_parts):
@@ -108,7 +155,10 @@ def spec_copy(fixture: Fixture, source: str):
                     target.symlink_to(sibling)
         else:
             spec = out_root / Path(fixture.spec).name
-            spec.write_text(source)
+            rewritten = _materialize_external_imports(
+                source, source_dir, spec.parent, specs_root=source_dir, copied=copied
+            )
+            spec.write_text(rewritten)
             for sibling in (ROOT / fixture.spec).parent.glob("*.qnt"):
                 if sibling.name != spec.name:
                     (out_root / sibling.name).symlink_to(sibling)
