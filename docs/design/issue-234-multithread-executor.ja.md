@@ -7059,7 +7059,10 @@ PR の 5 手が 60 秒に収まらなくなった（手元で約 390 秒。足�
   購読者、`Drop` は、番を待つスレッドを待つことがあるため（[Issue #2628](https://github.com/fraktor-io/fraktor-rs/issues/2628)、`boundary_turn.qnt`）
 - 容量を指定して作る内部のアクター（既定の dead letter listener）も、既定の dispatcher の実行器で回す
 - `BootstrapSetup` の実行の場所が呼び手のスレッドで仕事を走らせるとき、run が次の run を中から渡すと呼び出しが深くなるので、
-  渡しを 1 つの輪で順に行う（原典の `ExecutionContexts.parasitic` の batching に当たる）
+  渡しを、呼び出し元ごとの輪で順に行う（原典の `BatchingExecutor` のスレッドローカルな
+  batch に当たる。`BatchingExecutor.scala:67-75`）。システム全体で 1 つの輪にすると、
+  メッセージは輪の中のスレッドに任され、そのスレッドはアクターの中で止まっている
+  ことがある（#2992）
 - 断りの報告の中で、同じ場所で断りがまた起きたら、event stream ではなく標準出力に出す（`DispatcherPool::publish_once` の再入の印。原典の `DispatchFailureReporting` に当たる、#2398）
 - 断られた切符がアクター宛てのメッセージか system message の送信のものなら、2 つ目の `Error`（`"swallowing exception during message send"`）で受け手のアクターを知らせる（原典の `Dispatch.handleException`、#2398）
 - 断られた切符が、run の終わりに予約した次の run のものなら、2 つ目は `"Uncaught error from thread [<スレッドの名前>]"` の `Error` で、出どころは系のログである。ここには送り手がいないので、原典では断りが `Mailbox.run` の外へ出て（`Mailbox.scala:262-272`）、スレッドの未処理例外の受け手に届く（`ForkJoinExecutorConfigurator.scala:82-96`、`ActorSystem.scala:875-880`）。スレッドの名前が分からない環境では、かっこの中を空にする（#2398）

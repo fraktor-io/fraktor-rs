@@ -15,6 +15,11 @@
 //! (#931 S10, A2): under `blocking-api` the kernel's system start reads the
 //! deadline symbol, so the test binary links one, defined here with the host
 //! by `define_execution_host!(KernelTestHost, deadlines)`.
+//!
+//! On a thread named `catches-nothing` it catches no panic, as the hosts of
+//! builds without the standard library (`NoopExecutionHost`,
+//! `EmbassyExecutionHost`). The kernel's source names no host, so a unit test
+//! asks for such a host by the name of its thread.
 
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
@@ -38,6 +43,7 @@ static NEXT_THREAD: AtomicUsize = AtomicUsize::new(1);
 
 thread_local! {
   static THREAD: usize = NEXT_THREAD.fetch_add(1, Ordering::Relaxed);
+  static CATCHES: bool = thread::current().name() != Some("catches-nothing");
 }
 
 /// The instant the process first read the wait clock; `wait_time` counts
@@ -106,7 +112,11 @@ pub struct KernelTestHost;
 
 impl ExecutionHost for KernelTestHost {
   fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
-    panic::catch_unwind(AssertUnwindSafe(body))
+    if CATCHES.with(|catches| *catches) {
+      return panic::catch_unwind(AssertUnwindSafe(body));
+    }
+    body();
+    Ok(())
   }
 
   fn resume(&self, payload: PanicPayload) -> ! {

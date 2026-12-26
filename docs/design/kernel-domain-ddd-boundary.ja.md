@@ -675,7 +675,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/actor/kernel/src/kernel/dispatch/dispatcher_pool.rs:41` | `ReportDone`、`ParkOnUnwind`、`Slots`、`Ticket`、`DispatcherPool` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/dispatch/dispatcher_prerequisites.rs:42` | `DispatcherPrerequisites` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/dispatch/dispatchers.rs:50` | `Dispatchers` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
-| `crates/actor/kernel/src/kernel/dispatch/execution_context_executor.rs:45` | `ExecutionContextExecutor`、`Handing`、`HandingOver` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
+| `crates/actor/kernel/src/kernel/dispatch/pool/execution_context_executor.rs:52` | `ExecutionContextExecutor`、`Handing`、`ListedGuard` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
 | `crates/actor/kernel/src/kernel/dispatch/initialization_wrapper.rs:27` | `InitializationWrapper` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
 | `crates/actor/kernel/src/kernel/dispatch/logger_queue.rs:38` | `LoggerQueue` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、トレイトオブジェクト |
 | `crates/actor/kernel/src/kernel/dispatch/mailbox.rs:47` | `CellSlot`、`Offer`、`MailboxGate`、`Mailbox`、`SystemBatchGuard`、`ProcessingGuard`、`WatchingEntry` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、アトミック、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |
