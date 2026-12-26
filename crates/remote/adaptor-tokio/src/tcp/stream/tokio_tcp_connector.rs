@@ -28,7 +28,7 @@ use tokio::{
   time::timeout,
 };
 
-use super::{ConnectionTask, PendingObserver};
+use super::{ConnectionTask, OpenSocket, PendingObserver};
 
 /// Opens outbound connections on the runtime of a [`Handle`].
 #[derive(Clone, Debug)]
@@ -72,7 +72,7 @@ impl RemoteTcpConnectorPort for TokioTcpConnector {
         || Error::new(ErrorKind::TimedOut, format!("connect timeout of {:?} expired", target.connect_timeout));
       let dialed = timeout(target.connect_timeout, dial(&target)).await.unwrap_or_else(|_| Err(expired()));
       match dialed {
-        | Ok(stream) => ConnectionTask::run(stream, observer).await,
+        | Ok(stream) => ConnectionTask::run(OpenSocket::new(stream), observer).await,
         | Err(error) => observer.failed(format!("[{}:{}] {error}", target.host, target.port)),
       }
     }));
