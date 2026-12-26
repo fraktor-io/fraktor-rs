@@ -457,9 +457,6 @@ crates/stream/adaptor-std/specs/interface/std_blocking_byte_sink_contract.qnt
 crates/stream/adaptor-std/specs/interface/std_blocking_byte_source_contract.qnt
 crates/stream/adaptor-std/specs/interface/std_file_channel_contract.qnt
 crates/stream/adaptor-std/specs/interface/std_file_channel_opener_contract.qnt
-crates/stream/bundle/specs/interface/broadcast_hub_contract.qnt
-crates/stream/bundle/specs/interface/merge_hub_contract.qnt
-crates/stream/bundle/specs/interface/partition_hub_contract.qnt
 crates/stream/kernel/specs/impl/broadcast_hub_internals_impl.qnt
 crates/stream/kernel/specs/impl/graph_interpreter_abort_impl.qnt
 crates/stream/kernel/specs/impl/io_tls_impl.qnt
@@ -483,6 +480,7 @@ crates/stream/kernel/specs/interface/blueprint_reuse_runs_contract.qnt
 crates/stream/kernel/specs/interface/blueprint_reuse_values_contract.qnt
 crates/stream/kernel/specs/interface/boundary_demand_contract.qnt
 crates/stream/kernel/specs/interface/bounded_queue_contract.qnt
+crates/stream/kernel/specs/interface/broadcast_hub_contract.qnt  # moved from crates/stream/bundle/specs/interface/broadcast_hub_contract.qnt
 crates/stream/kernel/specs/interface/byte_reader_integers_contract.qnt
 crates/stream/kernel/specs/interface/byte_reader_le_contract.qnt
 crates/stream/kernel/specs/interface/cancellation_lifecycle_contract.qnt
@@ -510,9 +508,11 @@ crates/stream/kernel/specs/interface/linear_transform_fold_contract.qnt
 crates/stream/kernel/specs/interface/map_async_partitioned_contract.qnt
 crates/stream/kernel/specs/interface/map_async_user_panic_contract.qnt
 crates/stream/kernel/specs/interface/materialized_future_wake_contract.qnt
+crates/stream/kernel/specs/interface/merge_hub_contract.qnt  # moved from crates/stream/bundle/specs/interface/merge_hub_contract.qnt
 crates/stream/kernel/specs/interface/monitor_watch_termination_contract.qnt
 crates/stream/kernel/specs/interface/numeric_ack_rounding_contract.qnt
 crates/stream/kernel/specs/interface/numeric_ack_values_contract.qnt
+crates/stream/kernel/specs/interface/partition_hub_contract.qnt  # moved from crates/stream/bundle/specs/interface/partition_hub_contract.qnt
 crates/stream/kernel/specs/interface/port_protocol_contract.qnt
 crates/stream/kernel/specs/interface/rate_buffer_ops_contract.qnt
 crates/stream/kernel/specs/interface/restart_backoff_contract.qnt

@@ -299,7 +299,7 @@ impl<T: Host + Clone> Driver for Replay<MergeStage<T>> {
 }
 
 const WALKS: Walks = Walks {
-  path: "specs/interface/merge_hub_contract.qnt",
+  path: "../kernel/specs/interface/merge_hub_contract.qnt",
   spec: "merge_hub_contract",
   broken: None,
   count: 1_000,

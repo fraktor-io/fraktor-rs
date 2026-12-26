@@ -85,7 +85,7 @@ impl<T: Host + Clone> Driver for Replay<Broadcast<T>> {
 }
 
 const WALKS: Walks = Walks {
-  path: "specs/interface/broadcast_hub_contract.qnt",
+  path: "../kernel/specs/interface/broadcast_hub_contract.qnt",
   spec: "broadcast_hub_contract",
   broken: None,
   count: 1_000,

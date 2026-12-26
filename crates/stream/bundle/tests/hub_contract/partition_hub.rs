@@ -304,7 +304,7 @@ impl Driver for Replay<Partition<HandDriven>> {
 }
 
 pub(crate) const WALKS: Walks = Walks {
-  path: "specs/interface/partition_hub_contract.qnt",
+  path: "../kernel/specs/interface/partition_hub_contract.qnt",
   spec: "partition_hub_contract",
   broken: None,
   count: 1_000,
