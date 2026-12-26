@@ -23,14 +23,14 @@ use alloc::{
 use core::{any::type_name, fmt};
 
 use fraktor_actor_kernel::kernel::{
-  actor::{extension::ExtensionError, Props},
+  actor::{actor_system::WeakActorSystem, extension::ExtensionError, Props},
   dispatch::DEFAULT_DISPATCHER_ID,
   sync::Arc,
 };
 
 use crate::{adapter::EventAdapterSettings, journal::JournalSettings, snapshot::SnapshotStoreSettings};
 
-type PluginFactory = dyn Fn(&PluginSettings, &str) -> Result<Props, ExtensionError> + Send + Sync;
+type PluginFactory = dyn Fn(&WeakActorSystem, &PluginSettings, &str) -> Result<Props, ExtensionError> + Send + Sync;
 
 /// What the configuration of a journal or a snapshot store holds below the path
 /// of the plugin.
@@ -59,9 +59,26 @@ impl PluginSettings {
   where
     F: Fn(&Self, &str) -> Result<Props, ExtensionError> + Send + Sync + 'static,
   {
+    Self::from_factory(Box::new(move |_, settings, path| create(settings, path)), type_name::<F>())
+  }
+
+  /// Creates the settings that [`new`](Self::new) does, for a plugin that needs
+  /// its actor system before its actor starts.
+  ///
+  /// `create` also gets the system, which a plugin in Pekko reaches through
+  /// `context.system`, for example to look up the dispatcher of its file work
+  /// (`LocalSnapshotStore.scala:47`).
+  pub fn new_with_system<F>(create: F) -> Self
+  where
+    F: Fn(&WeakActorSystem, &Self, &str) -> Result<Props, ExtensionError> + Send + Sync + 'static,
+  {
+    Self::from_factory(Box::new(create), type_name::<F>())
+  }
+
+  fn from_factory(create: Box<PluginFactory>, factory_name: &'static str) -> Self {
     Self {
-      create: Arc::from(Box::new(create) as Box<PluginFactory>),
-      factory_name: type_name::<F>(),
+      create: Arc::from(create),
+      factory_name,
       dispatcher: DEFAULT_DISPATCHER_ID.to_string(),
       event_adapters: EventAdapterSettings::new(),
       journal: JournalSettings::new(),
@@ -114,8 +131,8 @@ impl PluginSettings {
     self.factory_name
   }
 
-  pub(super) fn props(&self, config_path: &str) -> Result<Props, ExtensionError> {
-    Ok((self.create)(self, config_path)?.with_dispatcher(&self.dispatcher))
+  pub(super) fn props(&self, system: &WeakActorSystem, config_path: &str) -> Result<Props, ExtensionError> {
+    Ok((self.create)(system, self, config_path)?.with_dispatcher(&self.dispatcher))
   }
 }
 

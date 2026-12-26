@@ -68,7 +68,7 @@ impl PluginHolder {
   ) -> Result<ActorRef, ExtensionError> {
     self.actor.get_or_create(|| {
       starting(self.settings.factory_name());
-      let props = self.settings.props(config_path)?;
+      let props = self.settings.props(system, config_path)?;
       let started = system.system_actor_of(props, config_path);
       started.map_err(|error| ExtensionError::new("ActorCreationError", error.to_string()))
     })
