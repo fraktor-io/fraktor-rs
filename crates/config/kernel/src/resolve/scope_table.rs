@@ -62,6 +62,26 @@ impl<'a> ScopeTable<'a> {
     Rc::new(LayerStack { id, path, addressable, restricted, layers })
   }
 
+  /// Returns the id of the merge stack with the definitions of `stack` and no restriction, when that
+  /// merge stack exists.
+  pub(crate) fn unrestricted_id(&self, stack: &LayerStack<'a>) -> Option<u32> {
+    if !stack.restricted {
+      return Some(stack.id);
+    }
+    if let [Layer::Copied(inner)] = stack.layers.as_slice() {
+      return self.unrestricted_id(inner);
+    }
+    let mut key = Vec::with_capacity(stack.layers.len());
+    for layer in &stack.layers {
+      key.push(match layer {
+        | Layer::Written { value, .. } => (0, ptr::from_ref(*value) as usize, Self::DOCUMENT),
+        | Layer::Copied(inner) => (1, 0, self.unrestricted_id(inner)?),
+        | Layer::Resolved { id, .. } => (2, *id, 0),
+      });
+    }
+    self.stack_ids.get(&key).copied()
+  }
+
   /// Returns the merge stack of a written field value.
   pub(crate) fn written(
     &mut self,

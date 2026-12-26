@@ -109,6 +109,9 @@ impl<'a> Resolver<'a> {
       | [Layer::Resolved { value, .. }] => return Ok(ResolvedSlot::Value(value.as_ref().clone())),
       | _ => {},
     }
+    if let Some(slot) = self.final_slot(stack) {
+      return Ok(slot);
+    }
     let key = EvaluationKey::Stack(stack.id);
     let known = self.memo.completed(key).is_some();
     let result = self.evaluate(key, &stack.path, stack.restricted, |resolver| {
@@ -122,6 +125,13 @@ impl<'a> Resolver<'a> {
       | Retained::Slot(slot) => Ok(slot),
       | Retained::Node(node) => self.finish(node),
     }
+  }
+
+  /// Returns the final value of the field with the definitions of `stack`. It holds under every
+  /// restriction, so a restricted copy of an object around the field shows it as well.
+  fn final_slot(&self, stack: &Stack<'a>) -> Option<ResolvedSlot> {
+    let id = self.scopes.unrestricted_id(stack)?;
+    self.memo.completed_slot(id)
   }
 
   fn finish(&mut self, node: Node<'a>) -> Result<ResolvedSlot, Halt> {
@@ -173,7 +183,7 @@ impl<'a> Resolver<'a> {
 
   /// Merges the layers of `stack` as far as the keys of the merged object.
   fn stack_node(&mut self, stack: &Stack<'a>, mode: LookupMode) -> Result<Node<'a>, Halt> {
-    if let Some(Retained::Slot(slot)) = self.memo.completed(EvaluationKey::Stack(stack.id)).cloned() {
+    if let Some(slot) = self.final_slot(stack).or_else(|| self.memo.completed_slot(stack.id)) {
       return match slot {
         | ResolvedSlot::Omitted => Ok(Node::Omitted),
         | ResolvedSlot::Value(value) => self.resolved_node(stack, value),
@@ -566,8 +576,8 @@ impl<'a> Resolver<'a> {
     if let [Layer::Copied(inner)] = stack.layers.as_slice() {
       return self.select(inner, key);
     }
-    if let Some(Retained::Slot(ResolvedSlot::Value(ConfigValue::Object(object)))) =
-      self.memo.completed(EvaluationKey::Stack(stack.id))
+    if let Some(ResolvedSlot::Value(ConfigValue::Object(object))) =
+      self.final_slot(stack).or_else(|| self.memo.completed_slot(stack.id))
     {
       let Some(value) = object.get(key).cloned() else {
         return Ok(Selection::Missing);
@@ -662,10 +672,38 @@ impl<'a> Resolver<'a> {
       return;
     };
     if let Ok(slot @ ResolvedSlot::Value(_)) = self.resolve_stack(&field) {
+      if !self.agrees_with_final_fields(&document, &slot) {
+        return;
+      }
       if self.memo.define(EvaluationKey::Stack(document.id), &field, slot) {
         self.define_targets(&field, seen);
       }
     }
+  }
+
+  /// Returns `true` when `slot` shows the final value of every field inside `document` that has one.
+  ///
+  /// A field can get its final value after a restricted evaluation of the object around it. The object
+  /// then finds its own value later, from the final values of its fields.
+  fn agrees_with_final_fields(&mut self, document: &Stack<'a>, slot: &ResolvedSlot) -> bool {
+    let [Layer::Written { value: ConfigValue::Object(written), scope }] = document.layers.as_slice() else {
+      return true;
+    };
+    let ResolvedSlot::Value(ConfigValue::Object(object)) = slot else {
+      return true;
+    };
+    written.entries().iter().all(|(key, value)| {
+      let Ok(field) = self.written_field(document, key, value, *scope) else {
+        return true;
+      };
+      let shown = object.get(key).cloned().map_or(ResolvedSlot::Omitted, ResolvedSlot::Value);
+      match (self.final_slot(&field), &shown) {
+        | (None, _) => self.agrees_with_final_fields(&field, &shown),
+        | (Some(ResolvedSlot::Omitted), ResolvedSlot::Omitted) => true,
+        | (Some(ResolvedSlot::Value(own)), ResolvedSlot::Value(shown)) => own == *shown,
+        | _ => false,
+      }
+    })
   }
 
   /// Returns `true` when mere substitutions lead from `field` to a field that shows only its earlier

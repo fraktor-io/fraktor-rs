@@ -12,16 +12,25 @@ use crate::{
   value::ConfigPath,
 };
 
-/// Bounds the native call depth. Definitions of one field that build on each other do not count for
-/// the configured depth, so they need a bound of their own. An unoptimized build uses up to 12 KiB for
-/// each evaluation, so this bound fits the 2 MiB stack of a Rust thread.
-const MAX_ACTIVE: usize = 144;
+/// Bounds the native call depth, in KiB of an unoptimized build. Definitions of one field that build on
+/// each other do not count for the configured depth, so they need a bound of their own. This one leaves
+/// a reserve in the 2 MiB stack of a Rust thread, and it admits 64 nested substitutions with one list or
+/// object around each of them.
+const MAX_NATIVE_KIB: usize = 1728;
+
+/// Native stack of an evaluation that begins or ends at a merge stack. Measured: up to 7.6 KiB.
+const STACK_KIB: usize = 8;
+
+/// Native stack of a definition directly inside another definition. Measured: up to 10.5 KiB.
+const NESTED_DEFINITION_KIB: usize = 11;
 
 #[derive(Debug)]
 struct Frame {
   key: EvaluationKey,
   path: ConfigPath,
   counted: bool,
+  /// Native stack in use up to this evaluation.
+  native_kib: usize,
   head: Option<usize>,
 }
 
@@ -42,10 +51,14 @@ impl ActiveEvaluations {
     if let Some(head) = self.frames.iter().position(|frame| frame.key == key) {
       return Err(self.cycle(head, path));
     }
-    if self.frames.len() >= MAX_ACTIVE {
-      return Err(ConfigError::ExpansionExceeded { limit: MAX_ACTIVE as u64 }.into());
-    }
     let definition = matches!(key, EvaluationKey::Definition { .. });
+    let native_kib = self.frames.last().map_or(STACK_KIB, |outer| {
+      let nested = definition && matches!(outer.key, EvaluationKey::Definition { .. });
+      outer.native_kib + if nested { NESTED_DEFINITION_KIB } else { STACK_KIB }
+    });
+    if native_kib > MAX_NATIVE_KIB {
+      return Err(ConfigError::ExpansionExceeded { limit: MAX_NATIVE_KIB as u64 }.into());
+    }
     let counted = definition && self.frames.iter().rfind(|frame| frame.counted).is_none_or(|frame| frame.path != *path);
     if counted {
       let node = u32::try_from(self.frames.len()).unwrap_or(u32::MAX);
@@ -54,7 +67,7 @@ impl ActiveEvaluations {
         | VisitError::DepthExceeded => ConfigError::ExpansionExceeded { limit: self.depth.capacity() as u64 }.into(),
       })?;
     }
-    self.frames.push(Frame { key, path: path.clone(), counted, head: None });
+    self.frames.push(Frame { key, path: path.clone(), counted, native_kib, head: None });
     Ok(())
   }
 

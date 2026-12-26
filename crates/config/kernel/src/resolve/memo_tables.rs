@@ -38,6 +38,14 @@ impl<'a> MemoTables<'a> {
     self.document.get(&key).or_else(|| self.restricted.get(&key))
   }
 
+  /// Returns the completed value of the merge stack `id`.
+  pub(crate) fn completed_slot(&self, id: u32) -> Option<ResolvedSlot> {
+    match self.completed(EvaluationKey::Stack(id)) {
+      | Some(Retained::Slot(slot)) => Some(slot.clone()),
+      | _ => None,
+    }
+  }
+
   /// Returns `true` when the value of `stack` does not wait for an active evaluation.
   fn is_final(&self, stack: &LayerStack<'a>) -> bool {
     match stack.layers.as_slice() {

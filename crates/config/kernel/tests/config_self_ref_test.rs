@@ -95,6 +95,45 @@ fn restrictions_from_unrelated_merge_stacks_do_not_replace_each_other() {
   ]);
 }
 
+// `c.y` looks forward to the final `b.x`. The copy of `c` in `b` must not bring back `b.x` below `${c}`.
+#[test]
+fn completed_fields_keep_their_value_inside_a_restricted_ancestor() {
+  assert_outcomes(&[
+    (
+      "a=0\na=${c.y}\nb={x=1}\nb=${c}\nc={x=2,y=${b.x}}\nz=${c.y}",
+      r#"{"a":2,"b":{"x":2,"y":2},"c":{"x":2,"y":2},"z":2}"#,
+    ),
+    (
+      "a=0\na=${c.n.y}\nb={x=1}\nb=${c}\nc={x=2,n={y=${b.x}}}\nz=${c.n.y}",
+      r#"{"a":2,"b":{"n":{"y":2},"x":2},"c":{"n":{"y":2},"x":2},"z":2}"#,
+    ),
+    (
+      "a=0\na=${c.y}\nb={x=1}\nb=${c}\nc={y=0}\nc={x=2,y=${b.x}}\nz=${c.y}",
+      r#"{"a":2,"b":{"x":2,"y":2},"c":{"x":2,"y":2},"z":2}"#,
+    ),
+    (
+      "a=0\na=${c.y.k}\nb={x=1}\nb=${c}\nc={x=2,y={k=${b.x}}}\nd=${b.y}\nz=${c.y}",
+      r#"{"a":2,"b":{"x":2,"y":{"k":2}},"c":{"x":2,"y":{"k":2}},"d":{"k":2},"z":{"k":2}}"#,
+    ),
+  ]);
+}
+
+// Each link needs several evaluations, but it is one substitution of the 64 that the default options allow.
+#[test]
+fn container_chains_within_the_substitution_depth_resolve() {
+  for (open, close) in [("[", "]"), ("{x=", "}"), ("[", "] [2]")] {
+    for links in [59, 63] {
+      let mut document: String =
+        (0..links).map(|link| format!("a{link:02}={open}${{a{:02}}}{close}\n", link + 1)).collect();
+      document.push_str(&format!("a{links:02}=[1]"));
+      let resolved = Config::parse_str(&document).expect("parse").resolve();
+      assert!(resolved.is_ok(), "{links} links of `{open}{close}`: {resolved:?}");
+      let text = resolved.expect("resolved").root().get("a00").expect("a00").to_string();
+      assert_eq!(text.matches("[1]").count(), 1, "{text}");
+    }
+  }
+}
+
 // The native recursion is bounded, so a long chain of self references fails instead of overflowing.
 #[test]
 fn long_self_reference_chains_fail_with_a_limit() {
@@ -102,5 +141,5 @@ fn long_self_reference_chains_fail_with_a_limit() {
   let short = Config::parse_str(&chain(100)).expect("parse").resolve().expect("within the limit");
   assert_eq!(short.get_string("a").expect("string"), format!("x{}", "y".repeat(100)));
   let long = Config::parse_str(&chain(400)).expect("parse").resolve();
-  assert!(matches!(long, Err(ConfigError::ExpansionExceeded { limit: 144 })), "{long:?}");
+  assert!(matches!(long, Err(ConfigError::ExpansionExceeded { limit: 1728 })), "{long:?}");
 }
