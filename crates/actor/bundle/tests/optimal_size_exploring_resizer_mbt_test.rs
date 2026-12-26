@@ -169,19 +169,18 @@ impl Harness {
         let parent = self.system.actor_of_named(Props::new(|| Worker), "parent").unwrap();
         self.system.run_until_idle();
         let pool = RouterConfig::new(PoolKind::RoundRobin, 0).with_resizer(self.resizer.clone());
-        let result = self.system.downgrade().try_spawn_child(
-          &parent,
-          Props::new(|| Worker).with_router(pool),
-          Some("failing-pool"),
-          SupervisorStrategy::stopping_strategy(),
-        );
+        let failed = self
+          .system
+          .downgrade()
+          .try_spawn_child(
+            &parent,
+            Props::new(|| Worker).with_router(pool),
+            Some("failing-pool"),
+            SupervisorStrategy::default_strategy(),
+          )
+          .expect("the parent starts the pool in its own turn");
         self.system.run_until_idle();
-        match result {
-          | Err(_) => {},
-          | Ok(failed_router) => {
-            assert!(self.system.is_actor_terminated(&failed_router), "refused pool must terminate on routee failure");
-          },
-        }
+        assert!(!self.system.is_actor_terminated(&failed), "a pool whose start failed stays unstarted");
         self.router = None;
         self.routees.clear();
         self.initialized = false;

@@ -698,10 +698,18 @@ impl Resizer for FlakyInitialResizer {
   }
 }
 
+// `cell.start()` throws out of `point`, so the parent fails and restarts, and the pool
+// stays an `UnstartedCell` that nothing starts again
+// (`RepointableActorRef.scala:112-135`, `ActorCell.scala:541-544, 730-733`, #3039).
 #[test]
-fn a_deferred_pool_retried_under_restart_reinitializes_its_routees() {
+fn an_attached_pool_whose_initial_resize_fails_is_not_started_again() {
   let mut system = system();
-  let parent = system.actor_of_named(Props::new(|| TestActor), "supervisor").unwrap();
+  let restarts = Arc::new(AtomicUsize::new(0));
+  let parent_props = Props::new({
+    let restarts = Arc::clone(&restarts);
+    move || KeepingParent { restarts: Arc::clone(&restarts) }
+  });
+  let parent = system.actor_of_named(parent_props, "supervisor").unwrap();
   system.run_until_idle();
 
   let attempts = Arc::new(AtomicUsize::new(0));
@@ -712,11 +720,16 @@ fn a_deferred_pool_retried_under_restart_reinitializes_its_routees() {
     .downgrade()
     .try_spawn_child(&parent, Props::new(|| TestActor).with_router(pool), Some("pool"), restart)
     .unwrap();
+  let latch = Latch::default();
+  router.tell(latch.clone(), system.dead_letters());
+  system.run_until_idle();
+  router.tell(latch.clone(), system.dead_letters());
   system.run_until_idle();
 
-  assert_eq!(attempts.load(Ordering::Acquire), 2, "Restart retries the initial resize");
-  assert!(!system.is_actor_terminated(&router));
-  assert_eq!(routee_size(&mut system, &router), 2, "retried deferred pool starts with its routees");
+  assert_eq!(restarts.load(Ordering::Acquire), 1, "the parent fails with what the resizer threw");
+  assert_eq!(attempts.load(Ordering::Acquire), 1, "nothing runs the initial resize again");
+  assert!(!system.is_actor_terminated(&router), "the pool stays unstarted");
+  assert_eq!(latch.count(), 0, "nobody takes what the pool is sent");
 }
 
 const LATE: &str = "the resizer cannot tell the time of a later message";

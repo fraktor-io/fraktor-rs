@@ -227,6 +227,10 @@ impl WeakActorSystem {
   /// run the same configuration verification, so the same recipe is
   /// judged the same way from either entry.
   ///
+  /// `parent` starts the child in its own turn. That start makes the first routees
+  /// of a pool, so a refused routee or a failing resizer fails `parent`, and the pool
+  /// never starts.
+  ///
   /// # Errors
   ///
   /// Returns [`ActorCreationError`] when the name, the parent or its state,

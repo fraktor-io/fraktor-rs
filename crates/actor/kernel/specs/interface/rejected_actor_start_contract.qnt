@@ -195,6 +195,26 @@ module rejected_actor_start_contract {
     refusedChildReleased' = refusedChildReleased,
   }
 
+  // `cell.start()` of an attached pool throws, here because the resizer fails its initial
+  // resize. `point` calls it outside its `try`, so the parent that handles `Supervise`
+  // fails (RepointableActorRef.scala:112-135, ActorCell.scala:541-544, 730-733). The pool
+  // stays an `UnstartedCell`: nothing starts it again, also when the parent restarts, and
+  // no routee takes what the pool was sent before or after (#3039).
+  action attachedPoolStartFails = all {
+    systemAlive,
+    parentRestarts < 2,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts + 1,
+    lastOutcome' = "attached_pool_start_failed_never_started",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = 0,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+  }
+
   // The parent of a refused attached child ends. `Terminate` waits in the
   // `UnstartedCell` for ever: the parent does not wait for the child, no watcher
   // is told, and nothing goes to dead letters (dungeon/Children.scala:132-146,
@@ -394,6 +414,7 @@ module rejected_actor_start_contract {
     spawnResizablePoolRouteeRejected,
     spawnWhileSuspended,
     attachedPoolHeadRejected,
+    attachedPoolStartFails,
     refusedChildOutlivesParent,
     systemActorOfRejected,
     spawnPlainUnmakeable,
@@ -587,6 +608,22 @@ module rejected_actor_start_contract {
     refusedChildReleased' = refusedChildReleased,
   }
 
+  // Negative control for #3039: the head fails instead of the parent, and its restart
+  // starts the pool a second time, which then routes what it is sent.
+  action mutantAttachedPoolStartsAgain = all {
+    systemAlive,
+    systemAlive' = systemAlive,
+    childRegistered' = childRegistered,
+    routerNameFree' = routerNameFree,
+    parentRestarts' = parentRestarts,
+    lastOutcome' = "attached_pool_start_failed_never_started",
+    lastErrorCount' = 0,
+    attachedRouteeDelivered' = 1,
+    refusedPoolRouteesAlive' = refusedPoolRouteesAlive,
+    unregisteredSuperviseError' = unregisteredSuperviseError,
+    refusedChildReleased' = refusedChildReleased,
+  }
+
   pure val routerOutcomes = Set(
     "pool_head_rejected_config_err",
     "group_head_rejected_config_err",
@@ -628,6 +665,10 @@ module rejected_actor_start_contract {
   val inv_attached_pool_no_routee_delivery =
     (lastOutcome == "attached_pool_head_rejected_no_routee_delivery") implies (attachedRouteeDelivered == 0)
 
+  val inv_failed_attached_pool_never_starts =
+    (lastOutcome == "attached_pool_start_failed_never_started") implies
+      (parentRestarts >= 1 and attachedRouteeDelivered == 0)
+
   val inv_refused_pool_keeps_routees_and_reports_unregistered =
     partlyStartedOutcomes.contains(lastOutcome) implies
       (refusedPoolRouteesAlive and unregisteredSuperviseError)
@@ -655,6 +696,7 @@ module rejected_actor_start_contract {
     inv_system_actor_of_terminates,
     inv_unhandled_restarts,
     inv_attached_pool_no_routee_delivery,
+    inv_failed_attached_pool_never_starts,
     inv_refused_pool_keeps_routees_and_reports_unregistered,
     inv_router_reports_unregistered,
     inv_refused_child_is_never_released,
@@ -691,6 +733,14 @@ module rejected_actor_start_contract {
       .then(spawnFixedPoolLaterRouteeRejected).expect(invariant and refusedPoolRouteesAlive)
       .then(spawnResizablePoolLaterRouteeRejected).expect(invariant and refusedPoolRouteesAlive)
       .then(spawnPoolResizerFails).expect(invariant and refusedPoolRouteesAlive)
+
+  run failedAttachedPoolNeverStartsTest =
+    init
+      .then(attachedPoolStartFails).expect(invariant and parentRestarts == 1)
+      .then(attachedPoolStartFails).expect(invariant and parentRestarts == 2)
+
+  run mutantAttachedPoolStartsAgainBreaksInvariantTest =
+    init.then(mutantAttachedPoolStartsAgain).expect(not(inv_failed_attached_pool_never_starts))
 
   run mutantPartlyStartedPoolStopsRouteesBreaksInvariantTest =
     init

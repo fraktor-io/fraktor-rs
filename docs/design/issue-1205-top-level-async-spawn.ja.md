@@ -70,7 +70,7 @@ guardian の番で `UserGuardianSupervise` を処理する：
 
 ### 4.3.1 router の head の開始
 
-開始前の head は、届いた通常のメッセージを head の mailbox にためる（`RoutedEndpoint` の `buffer_until_idle`、原典の `UnstartedCell`）。今までは「head が暇なときの次の送信」でためるのをやめていた。原典は `replaceWith` がためたものを流し終えると、そのあとは直接ルーティングする（`RepointableActorRef.scala:224-250`）。top-level の router は guardian の番で開始するようになったので、point の時点でためたものが無ければ、その場で直接のルーティングに切り替える（`Mailbox::open_routing_if_empty`）。ためたものがあれば、今までどおり head が流し終えてから切り替える。
+開始前の head は、届いた通常のメッセージを head の mailbox にためる（`RoutedEndpoint` の `buffer_until_idle`、原典の `UnstartedCell`）。今までは「head が暇なときの次の送信」でためるのをやめていた。原典は `replaceWith` がためたものを流し終えると、そのあとは直接ルーティングする（`RepointableActorRef.scala:224-250`）。top-level の router は guardian の番で開始するようになったので、point の時点でためたものが無ければ、その場で直接のルーティングに切り替える（`ActorRef::open_routing_if_empty_after`）。ためたものがあれば、今までどおり head が流し終えてから切り替える。
 
 ### 4.4 Pool の routee の拒否を guardian の失敗にする（段2）
 

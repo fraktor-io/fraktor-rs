@@ -205,19 +205,17 @@ fn initial_resize_failure_restores_record_for_same_timestamp_retry() {
     .with_clock(Arc::clone(&clock) as Arc<dyn Clock>);
 
   let failing_pool = RouterConfig::new(PoolKind::RoundRobin, 0).with_resizer(resizer.clone());
-  let failed = system.downgrade().try_spawn_child(
-    &parent,
-    Props::new(|| DummyActor).with_router(failing_pool),
-    Some("failing-pool"),
-    SupervisorStrategy::stopping_strategy(),
-  );
+  let failed = system
+    .downgrade()
+    .try_spawn_child(
+      &parent,
+      Props::new(|| DummyActor).with_router(failing_pool),
+      Some("failing-pool"),
+      SupervisorStrategy::default_strategy(),
+    )
+    .expect("the parent starts the pool in its own turn");
   system.run_until_idle();
-  match failed {
-    | Err(_) => {},
-    | Ok(failed_router) => {
-      assert!(system.is_actor_terminated(&failed_router), "routee dispatcher failure must abort initial_resize");
-    },
-  }
+  assert!(!system.is_actor_terminated(&failed), "the pool stays unstarted (`RepointableActorRef.scala:112-135`)");
   assert!(resizer.record().check_time().is_none(), "initial_resize failure must restore prior ResizeRecord");
 
   let retry_pool = RouterConfig::new(PoolKind::RoundRobin, 0).with_resizer(resizer);

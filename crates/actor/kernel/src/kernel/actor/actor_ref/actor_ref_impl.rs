@@ -727,13 +727,6 @@ impl ActorRef {
     }
   }
 
-  /// Lets a pointed router head route directly when it buffered nothing.
-  pub(crate) fn open_routing_if_empty(&self) {
-    if let Endpoint::Routed(routed) = self.endpoint() {
-      routed.open_routing_if_empty();
-    }
-  }
-
   /// Runs `start` while keeping a deferred router head buffering, and opens
   /// direct routing only after `start` returns `true` if nothing was buffered.
   pub(crate) fn open_routing_if_empty_after(&self, start: impl FnOnce() -> bool) -> bool {

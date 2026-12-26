@@ -1,0 +1,18 @@
+{
+  "issue": 3039,
+  "behavior": "When the start of an attached pool fails, its parent fails with what the start throws, and the pool stays unstarted for ever: it keeps its name and what it is sent, also after the parent has restarted",
+  "spec": "crates/actor/kernel/specs/interface/rejected_actor_start_contract.qnt",
+  "module": "rejected_actor_start_contract",
+  "run": "failedAttachedPoolNeverStartsTest",
+  "replay": "rejected-actor-start",
+  "evidence": {
+    "operation": "Attach a pool whose resizer fails the initial resize the first time only to a running parent, and send the pool a message before and after the restart of the parent",
+    "observation": "The parent restarts once, and no routee takes a message",
+    "pending": {
+      "quint": "Locally, quint test passes failedAttachedPoolNeverStartsTest and the mutant run. The CI Apalache job URL is filled in after merge.",
+      "reach": "Locally, rejected_actor_start_matches_quint passes in cache mode. The CI job URL is filled in after merge.",
+      "rust": "Locally, rejected_actor_start_rejects_mutants names the step, action and fields of mutantAttachedPoolStartsAgain. The CI job URL is filled in after merge.",
+      "before_fix": "Without the fix the replay diverges at attachedPoolStartFails (parentRestarts: the head fails instead of the parent)."
+    }
+  }
+}

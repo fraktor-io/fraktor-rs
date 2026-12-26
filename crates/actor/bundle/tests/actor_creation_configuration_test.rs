@@ -1773,11 +1773,10 @@ fn top_level_pool_whose_routee_mailbox_throws_fails_the_user_guardian() {
   let refusal = first
     .with_cause_ref::<ConfigurationException, _>(|error| error.to_string())
     .expect("the cause is readable")
-    .expect("the cause is the pool's refusal");
+    .expect("the cause is the refusal of the routee");
+  // Nothing wraps what `cell.start()` throws, so the refusal is the routee's own.
   assert!(
-    refusal.starts_with(
-      "configuration problem while creating [fraktor://ThrowingRouteeMailbox/user/pool] with router dispatcher ["
-    ),
+    refusal.starts_with("configuration problem while creating [fraktor://ThrowingRouteeMailbox/user/pool/$"),
     "{refusal}"
   );
   assert!(system.is_actor_terminated(&head), "the head never starts");
