@@ -327,17 +327,14 @@ pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::without_scheduled(self) -> Self	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::decide(payload: EnvelopePayloadClass) -> Self	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::decide_enqueue(status: MailboxStatusWord, queue_full: bool, payload: EnvelopePayloadClass) -> Option<Self>	mailbox-routing
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::draw(self) -> Self	waiting-run
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::enter_table(self) -> Self	waiting-run
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::from_raw(word: u64) -> Self	waiting-run
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::from_raw(word: u32) -> Self	waiting-run
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::is_in_table(self) -> bool	waiting-run
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::is_waiting(self) -> bool	waiting-run
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::leave(self) -> Option<Self>	waiting-run
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::left(self) -> Self	waiting-run
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::new() -> Self	waiting-run
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::number(self) -> RunNumber	waiting-run
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::raw(self) -> u64	waiting-run
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::raw(self) -> u32	waiting-run
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::taken(self) -> Self	waiting-run
-pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::waiting(number: RunNumber) -> Self	waiting-run
 pub const fn fraktor_actor_kernel_domain::event::EventFilterDecision::cause_name_matches(has_filter_cause: bool, filter_is_no_cause: bool, is_instance: bool) -> bool	dead-letter-warning-subscription
 pub const fn fraktor_actor_kernel_domain::event::EventFilterDecision::is_fast_throw(message_missing: bool, cause_message_missing: bool, is_no_stack_trace: bool) -> bool	dead-letter-warning-subscription
 pub const fn fraktor_actor_kernel_domain::event::EventFilterDecision::matches_event(level_matches: bool, is_error_filter: bool, cause_matches: bool, fast_throw: bool, source_and_text_match: bool) -> bool	dead-letter-warning-subscription
@@ -1949,9 +1946,8 @@ pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::CLO
 pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::SCHEDULED: u32	mailbox-routing
 pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::SHOULD_NOT_PROCESS: u32	mailbox-routing
 pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::SUSPEND_UNIT: u32	mailbox-routing
-pub const fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::IN_TABLE: u64	waiting-run
-pub const fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::NUMBER_UNIT: u64	waiting-run
-pub const fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::WAITING: u64	waiting-run
+pub const fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::IN_TABLE: u32	waiting-run
+pub const fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord::WAITING: u32	waiting-run
 pub const fraktor_actor_kernel_domain::routing::ConsistentHashRing::DEFAULT_VIRTUAL_NODES_FACTOR: u32	gap-actor-domain
 pub const fraktor_actor_typed::props::DispatcherSelector::DEFAULT_BLOCKING_IO_DISPATCHER: &'static str	data-value
 pub const fraktor_actor_typed::props::MailboxSelector::DEFAULT_MAILBOX_ID: &'static str	typed-default-mailbox
@@ -10379,7 +10375,6 @@ pub struct fraktor_actor_kernel_domain::actor::WheelSlot	scheduler-clock-read
 pub struct fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy	gap-actor-domain
 pub struct fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle	dispatcher-lifecycle
 pub struct fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord	mailbox-routing
-pub struct fraktor_actor_kernel_domain::dispatch::mailbox::RunNumber	waiting-run
 pub struct fraktor_actor_kernel_domain::dispatch::mailbox::WaitingRunWord	waiting-run
 pub struct fraktor_actor_kernel_domain::event::EventFilterDecision	dead-letter-warning-subscription
 pub struct fraktor_actor_kernel_domain::event::UtcTimeOfDay	gap-actor-domain

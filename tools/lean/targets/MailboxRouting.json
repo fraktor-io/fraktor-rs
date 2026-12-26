@@ -9,7 +9,6 @@
     "crates/actor/kernel-domain/src/dispatch/mailbox/envelope_payload_class.rs",
     "crates/actor/kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs",
     "crates/actor/kernel-domain/src/dispatch/mailbox/rejected_envelope_route.rs",
-    "crates/actor/kernel-domain/src/dispatch/mailbox/run_number.rs",
     "crates/actor/kernel-domain/src/dispatch/mailbox/selection_carriage.rs",
     "crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs"
   ],

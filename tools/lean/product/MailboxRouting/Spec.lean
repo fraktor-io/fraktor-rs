@@ -17,10 +17,10 @@ What is translated:
 | `closed_mailbox_routing.qnt` | `expectedLetter` | `expectedLetter` |
 | `closed_mailbox_routing.qnt` | `watchClosed`, `unwatchClosed`, `stopClosed`, `resumeClosed`, `recreateClosed` | `ClosedSystemOutcome`, `routeClosedSystem` |
 | `mailbox_dead_letter_routing.qnt` | `tellAccepted`, `tellOverflow`, `tellOverflowSuppressed`, `tellStopped`, `tellStoppedSuppressed` | `UserPayload`, `EnqueueOutcome`, `routeUserEnqueue` |
-| `dispatcher_direct_run_impl.qnt` | `last`, `waiting` of one mailbox | `WaitingRun` |
+| `dispatcher_direct_run_impl.qnt` | `waiting` of one mailbox | `WaitingRun` |
 | `dispatcher_direct_run_impl.qnt` | `start` | `WaitingRun.start` |
-| `dispatcher_direct_run_impl.qnt` | `submitted` | `WaitingRun.drawn`, `WaitingRun.kept` |
-| `dispatcher_direct_run_impl.qnt` | the number leaves: `ranBox`, `refusedTwice`, `closedMailbox`, `shutSystem` | `WaitingRun.emptied` |
+| `dispatcher_direct_run_impl.qnt` | `submitted` | `WaitingRun.kept` |
+| `dispatcher_direct_run_impl.qnt` | the run leaves: `ranBox`, `refusedTwice`, `died`, `closedMailbox`, `shutSystem` | `WaitingRun.emptied`, `WaitingRun.taken` |
 | `empty_ref_routing.qnt` | `PAYLOADS`, `CARRIAGES`, `Sent` | `EmptyRef.Payload`, `EmptyRef.Carriage`, `EmptyRef.Sent` |
 | `empty_ref_routing.qnt` | `Outcome`, `Nothing`, `Answer`, `Dead`, `Suppressed` | `EmptyRef.Outcome` and its constants |
 | `empty_ref_routing.qnt` | `route` without a broken rule (`tell`, `selectNobody`) | `EmptyRef.route` |
@@ -126,36 +126,37 @@ def EnqueueInvariant (closed : Bool) (queueFull : Bool) (payload : UserPayload) 
   else
     out = .accepted
 
-/-- What `dispatcher_direct_run_impl.qnt` keeps of one mailbox: the last number drawn, and the number
-of the run that waits in the mailbox (the model writes `0` for none). `inTable` tells whether the actor
-is in the table of its system, which is so for every actor of the model. -/
+/-- What `dispatcher_direct_run_impl.qnt` keeps of one mailbox: whether a run waits in it (`waiting`,
+where the model writes the name of a hand-over, and `0` for none). `inTable` tells whether the actor is
+in the table of its system, which is so for every actor of the model. The kernel has no name for a run,
+as Pekko has none: the scheduled bit lets one run of a mailbox exist at a time (`Mailbox.scala:216-237`). -/
 structure WaitingRun where
-  last : Nat
-  waiting : Option Nat
+  waiting : Bool
   inTable : Bool
   deriving DecidableEq, Repr
 
 namespace WaitingRun
 
 /-- `start`: a new mailbox, whose actor is not in the table yet. -/
-def start : WaitingRun := { last := 0, waiting := none, inTable := false }
+def start : WaitingRun := { waiting := false, inTable := false }
 
 /-- The actor comes into the table. -/
 def committed (m : WaitingRun) : WaitingRun := { m with inTable := true }
 
-/-- `submitted`: the next number is drawn. -/
-def drawn (m : WaitingRun) : WaitingRun := { m with last := m.last + 1 }
+/-- `submitted`: the holder of the scheduled bit leaves its run in the mailbox, which then goes to the
+executor (`Dispatcher.scala:146-153`). -/
+def kept (m : WaitingRun) : WaitingRun := { m with waiting := true }
 
-/-- `submitted`: the holder of the scheduled bit leaves its run in the mailbox under the next number.
-It cannot while the actor is not in the table. -/
-def kept (m : WaitingRun) : Option WaitingRun :=
-  if m.inTable then some { m with last := m.last + 1, waiting := some (m.last + 1) } else none
+/-- The waiting run leaves the mailbox, whoever takes it: the thread that runs the mailbox
+(`Mailbox.scala:262-272`), the box that is refused or dropped (`Dispatcher.scala:159-165`), or a
+close. -/
+def emptied (m : WaitingRun) : WaitingRun := { m with waiting := false }
 
-/-- The waiting run leaves the mailbox, whoever takes it. -/
-def emptied (m : WaitingRun) : WaitingRun := { m with waiting := none }
+/-- What one taker gets, and what it leaves for the next one. -/
+def taken (m : WaitingRun) : Bool × WaitingRun := (m.waiting, m.emptied)
 
-/-- A waiting run has the last number drawn, and its actor is in the table. -/
-def Valid (m : WaitingRun) : Prop := ∀ n, m.waiting = some n → n = m.last ∧ m.inTable = true
+/-- A run waits only where the end of the system looks for it. -/
+def Valid (m : WaitingRun) : Prop := m.waiting = true → m.inTable = true
 
 end WaitingRun
 
