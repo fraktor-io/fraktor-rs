@@ -56,7 +56,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::{
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::{
   DispatchFailureReporting, DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput,
-  DEFAULT_DISPATCHER_ID,
+  DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
 };
 use fraktor_actor_kernel::kernel::event::{EventClass, EventStream};
 use fraktor_actor_kernel::kernel::message::Message;
@@ -554,9 +554,11 @@ fn a_rejected_run_of_a_teammate_names_the_addressee_after_the_dispatcher() {
 fn a_rejected_run_for_a_kept_message_names_the_starting_member_after_the_dispatcher() {
   let rejecting = Rejecting::default();
   let team = DispatcherConfig { id: REJECTING_DISPATCHER.to_string(), kind: DispatcherKind::Balancing };
-  // The guardian starts nothing while its only thread is held.
+  // `/user` runs on the internal dispatcher (`ActorRefProvider.scala:568-571`),
+  // so it starts nothing while the only thread of that dispatcher is held.
   let dispatchers = Dispatchers::new(vec![team])
     .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool(1)), Throughput::new(5))
+    .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(pool(1)), Throughput::new(5))
     .with_executor(REJECTING_DISPATCHER, Arc::new(rejecting.clone()), Throughput::new(1));
   let mut system = pooled_system(dispatchers, Directive::Restart);
   let reports = record_reports(&mut system);
@@ -572,11 +574,12 @@ fn a_rejected_run_for_a_kept_message_names_the_starting_member_after_the_dispatc
   let (held_on, release) = (Arc::new(Mutex::new(None)), Arc::new(AtomicBool::new(false)));
   let holder = {
     let (held_on, release) = (Arc::clone(&held_on), Arc::clone(&release));
-    system.actor_of(Props::new(move || Holding {
+    let props = Props::new(move || Holding {
       held_on: Arc::clone(&held_on),
       release: Arc::clone(&release),
       received: Arc::default(),
-    }))
+    });
+    system.actor_of(props.with_dispatcher(INTERNAL_DISPATCHER_ID))
   };
   holder.tell("held", system.dead_letters());
   assert!(wait_until(|| held_on.lock().unwrap().is_some()), "the thread of the guardian is held");
