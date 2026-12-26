@@ -6178,8 +6178,13 @@ pub fn fraktor_stream::dsl::InputStream::close(&mut self)	stream-converter-input
 pub fn fraktor_stream::dsl::InputStream::read_byte(&mut self) -> io::Result<Option<u8>>	stream-converter-input-sink
 pub fn fraktor_stream::dsl::InputStream::read_range(&mut self, array: &mut [u8], begin: usize, length: usize) -> io::Result<Option<usize>>	stream-converter-input-sink
 pub fn fraktor_stream::dsl::JsonFraming::object_scanner(maximum_object_length: i32) -> Arc<dyn FlowStage<Mat = NotUsed>>	stream-compression-stage
+pub fn fraktor_stream::dsl::OutputStream::close(&mut self) -> io::Result<()>	stream-converter-output-source
+pub fn fraktor_stream::dsl::OutputStream::write_byte(&mut self, byte: u8) -> io::Result<()>	stream-converter-output-source
+pub fn fraktor_stream::dsl::OutputStream::write_range(&mut self, array: &[u8], begin: usize, length: usize) -> io::Result<()>	stream-converter-output-source
 pub fn fraktor_stream::dsl::StreamConverters::as_input_stream() -> InputStreamSink	stream-converter-input-sink
 pub fn fraktor_stream::dsl::StreamConverters::as_input_stream_with(read_timeout: Duration) -> InputStreamSink	stream-converter-input-sink
+pub fn fraktor_stream::dsl::StreamConverters::as_output_stream() -> OutputStreamSource	stream-converter-output-source
+pub fn fraktor_stream::dsl::StreamConverters::as_output_stream_with(write_timeout: Duration) -> OutputStreamSource	stream-converter-output-source
 pub fn fraktor_stream::dsl::StreamConverters::from_input_stream<R: Read + Send + 'static>(factory: impl Fn() -> io::Result<R> + Send + Sync + 'static) -> InputStreamSourceStage	stream-compression-stage
 pub fn fraktor_stream::dsl::StreamConverters::from_input_stream_with<R: Read + Send + 'static>(factory: impl Fn() -> io::Result<R> + Send + Sync + 'static, chunk_size: usize) -> InputStreamSourceStage	stream-compression-stage
 pub fn fraktor_stream::dsl::StreamConverters::from_output_stream<W: Write + Send + 'static>(factory: impl Fn() -> io::Result<W> + Send + Sync + 'static, auto_flush: bool) -> OutputStreamSinkStage	stream-compression-stage
@@ -6821,6 +6826,9 @@ pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter:
 pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter::poll_read(&mut self, cx: &mut Context<'_>, array: &mut [u8], begin: usize, length: usize) -> Poll<Result<Option<usize>, StreamError>>	stream-converter-input-sink
 pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter::poll_read_with_progress(&mut self, cx: &mut Context<'_>, array: &mut [u8], begin: usize, length: usize) -> Poll<Result<Option<usize>, (usize, StreamError)>>	stream-converter-input-sink
 pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamSinkStage::new() -> Self	stream-converter-input-sink
+pub fn fraktor_stream_kernel::kernel::io::output_stream_source::OutputStreamAdapter::close(&mut self) -> AsyncFeedback	stream-converter-output-source
+pub fn fraktor_stream_kernel::kernel::io::output_stream_source::OutputStreamAdapter::poll_send(&mut self, cx: &mut Context<'_>, data: &ByteString) -> Poll<Result<AsyncFeedback, StreamError>>	stream-converter-output-source
+pub fn fraktor_stream_kernel::kernel::io::output_stream_source::OutputStreamSourceStage::new() -> Self	stream-converter-output-source
 pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::connect(&self, port: Box<dyn TcpConnectionPort>)	stream-io-tcp
 pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::connection_lost(&self, error: PortIoError)	stream-io-tcp
 pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::fail_connect(&self, error: PortIoError)	stream-io-tcp
@@ -10331,6 +10339,7 @@ pub mod fraktor_stream_kernel::kernel::hub::partition	namespace
 pub mod fraktor_stream_kernel::kernel::interpreter	namespace
 pub mod fraktor_stream_kernel::kernel::io	namespace
 pub mod fraktor_stream_kernel::kernel::io::input_stream_sink	stream-converter-input-sink
+pub mod fraktor_stream_kernel::kernel::io::output_stream_source	stream-converter-output-source
 pub mod fraktor_stream_kernel::kernel::io::tcp	namespace
 pub mod fraktor_stream_kernel::kernel::io::tls	stream-io-tls
 pub mod fraktor_stream_kernel::kernel::materializer	namespace
@@ -11225,6 +11234,8 @@ pub struct fraktor_stream::dsl::Framing	namespace-type
 pub struct fraktor_stream::dsl::InputStream	stream-converter-input-sink
 pub struct fraktor_stream::dsl::InputStreamSink	stream-converter-input-sink
 pub struct fraktor_stream::dsl::JsonFraming	namespace-type
+pub struct fraktor_stream::dsl::OutputStream	stream-converter-output-source
+pub struct fraktor_stream::dsl::OutputStreamSource	stream-converter-output-source
 pub struct fraktor_stream::dsl::StreamConverters	namespace-type
 pub struct fraktor_stream_adaptor_deflate::MinizDeflateCodecFactory	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_deflate::MinizDeflater	stream-compression-codec-adaptor
@@ -11411,6 +11422,8 @@ pub struct fraktor_stream_kernel::kernel::io::OutputStreamSinkStage	stream-conve
 pub struct fraktor_stream_kernel::kernel::io::ParseResult<T>	data-value
 pub struct fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter	stream-converter-input-sink
 pub struct fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamSinkStage	stream-converter-input-sink
+pub struct fraktor_stream_kernel::kernel::io::output_stream_source::OutputStreamAdapter	stream-converter-output-source
+pub struct fraktor_stream_kernel::kernel::io::output_stream_source::OutputStreamSourceStage	stream-converter-output-source
 pub struct fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle	stream-io-tcp
 pub struct fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage	stream-io-tcp
 pub struct fraktor_stream_kernel::kernel::io::tls::TlsStage	stream-io-tls
