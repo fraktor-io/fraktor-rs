@@ -21,6 +21,40 @@ set_option maxRecDepth 2048
 
 namespace spec_kind_domain
 
+/-- [spec_kind_domain::caution::judge_citation]:
+    Source: 'spec-kind-domain/src/caution.rs', lines 15:0-22:1
+    Visibility: public -/
+def caution.judge_citation
+  (standing : caution.standing.Standing) (records_the_day : Bool) :
+  Result caution.citation_verdict.CitationVerdict
+  := do
+  match standing with
+  | caution.standing.Standing.Absent =>
+    ok caution.citation_verdict.CitationVerdict.Orphan
+  | caution.standing.Standing.Temporary =>
+    ok caution.citation_verdict.CitationVerdict.NotLasting
+  | caution.standing.Standing.Lasting =>
+    if records_the_day
+    then ok caution.citation_verdict.CitationVerdict.Recorded
+    else ok caution.citation_verdict.CitationVerdict.DayNotRecorded
+
+/-- [spec_kind_domain::caution::judge_link]:
+    Source: 'spec-kind-domain/src/caution.rs', lines 26:0-33:1
+    Visibility: public -/
+def caution.judge_link
+  (is_noted : Bool) (is_listed : Bool) :
+  Result caution.link_verdict.LinkVerdict
+  := do
+  if is_noted
+  then
+    if is_listed
+    then ok caution.link_verdict.LinkVerdict.StaleRow
+    else ok caution.link_verdict.LinkVerdict.Noted
+  else
+    if is_listed
+    then ok caution.link_verdict.LinkVerdict.Legacy
+    else ok caution.link_verdict.LinkVerdict.Missing
+
 /-- [spec_kind_domain::layout::CURRENT_LOCK_EPOCH]
     Source: 'spec-kind-domain/src/layout.rs', lines 29:0-29:38
     Visibility: public -/
