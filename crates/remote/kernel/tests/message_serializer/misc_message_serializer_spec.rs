@@ -26,6 +26,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     deploy::{DefaultResizer, Scope},
     error::ActorInitializationError,
+    supervision::ActorError,
     ActorIdentity, Identify, Kill, PoisonPill, Status,
   },
   message::Message,
@@ -40,7 +41,11 @@ use fraktor_remote_kernel::kernel::{
   serialization::{MiscMessageSerializer, ThrowableNotSerializableException},
 };
 
-use crate::{assert_replaced, Fixture, TestError};
+use crate::{
+  assert_replaced, start_system_with,
+  support::{failure_setup, BoundError, UnboundError},
+  Fixture, TestError,
+};
 
 const NAME: &str = MiscMessageSerializer::NAME;
 
@@ -153,27 +158,45 @@ fn resolve_serializer_for_actor_initialization_exception() {
   assert_eq!(bound.class_name(), NAME);
 }
 
-/// Lines 216-272, as far as the exception goes: it has no actor and no cause here.
+/// Sends an `ActorInitializationException` through its bytes, whose text and actor must be kept.
+fn send_initialization(has_actor: bool, cause: Option<ActorError>) -> Option<ActorError> {
+  let mut fixture = Fixture::of(start_system_with(failure_setup()));
+  let actor = has_actor.then(|| fixture.actor());
+  let sent = ActorInitializationError::from_parts(actor, String::from("test"), cause);
+  let read = round_trip(&fixture, "AIEX", sent.clone());
+  assert_eq!((read.to_string(), read.actor()), (sent.to_string(), sent.actor()));
+  read.cause().cloned()
+}
+
+/// Asserts that the cause has the type and the text of the upstream `TestException("err")`.
+fn assert_test_exception(cause: Option<ActorError>) {
+  assert_eq!(cause.expect("a cause").downcast_ref::<BoundError>().expect("the type is kept").to_string(), "err");
+}
+
+/// Lines 216-229.
 #[test]
 fn serialize_and_deserialize_actor_initialization_exception() {
-  let mut fixture = Fixture::new();
-  let exception = ActorInitializationError::new(String::from("test"));
-  assert_eq!(round_trip(&fixture, "AIEX", exception.clone()).to_string(), exception.to_string());
+  assert_test_exception(send_initialization(true, Some(BoundError::new(String::from("err")).into())));
+}
 
-  // Pekko puts the path of the actor in front of the text, and the actor into field 1.
-  let actor = fixture.actor();
-  let reference = fixture.serialize(NAME, &Message::new(actor.clone()));
-  let mut cause = ProtoWriter::new();
-  cause.bytes::<1>(&[]);
-  cause.varint::<2>(0);
-  let mut writer = ProtoWriter::new();
-  writer.bytes::<1>(reference.message());
-  writer.bytes::<2>(format!("{}: test", actor.path()).as_bytes());
-  writer.bytes::<3>(&cause.finish());
-  let read = fixture.serialization.deserialize(&writer.finish(), MiscMessageSerializer::DEFAULT_ID, "AIEX");
-  let read = read.expect("the form that Pekko writes");
-  let read = read.downcast_ref::<ActorInitializationError>().expect("the exception");
-  assert_eq!(read.to_string(), exception.to_string());
+/// Lines 231-244.
+#[test]
+fn serialize_and_deserialize_actor_initialization_exception_if_ref_is_null() {
+  assert_test_exception(send_initialization(false, Some(BoundError::new(String::from("err")).into())));
+}
+
+/// Lines 246-258.
+#[test]
+fn serialize_and_deserialize_actor_initialization_exception_if_cause_is_null() {
+  assert!(send_initialization(true, None).is_none());
+}
+
+/// Lines 260-272.
+#[test]
+fn serialize_and_deserialize_actor_initialization_exception_when_cause_is_not_serializable() {
+  let cause = send_initialization(true, Some(UnboundError::new(String::from("err")).into())).expect("a cause");
+  let cause = cause.downcast_ref::<ThrowableNotSerializableException>().expect("the replacement");
+  assert_eq!((cause.original_message(), cause.original_class_name()), ("err", UnboundError::NAME));
 }
 
 /// Lines 274-287.

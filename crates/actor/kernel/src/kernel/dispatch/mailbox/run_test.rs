@@ -89,7 +89,7 @@ impl MailboxCell for Recorder {
       },
       | SystemMessage::Terminate => {
         if self.enqueue_during_terminate {
-          assert!(mailbox.system_enqueue(SystemMessage::Create).is_ok());
+          assert!(mailbox.system_enqueue(SystemMessage::Create { failure: None }).is_ok());
         }
         let drain = mailbox.close();
         format!("terminate, {} and {} to dead letters", drain.messages.len(), drain.system.len())
@@ -188,12 +188,12 @@ fn a_throughput_of_zero_counts_as_one() {
 fn waiting_system_messages_go_before_the_first_normal_message() {
   let fixture = Fixture::new(RunLimits::new(Throughput::new(5)));
   fixture.send(1);
-  fixture.send_system(SystemMessage::Create);
+  fixture.send_system(SystemMessage::Create { failure: None });
   fixture.send_system(SystemMessage::Resume { cause: None });
 
   fixture.drive();
 
-  assert_eq!(fixture.log(), ["Create", "resume", "m1"]);
+  assert_eq!(fixture.log(), ["Create { failure: None }", "resume", "m1"]);
 }
 
 // A system message sent while `receive` runs is handled before the next
@@ -205,7 +205,7 @@ fn a_system_message_sent_during_receive_goes_before_the_next_message() {
     RunLimits::new(Throughput::new(5)),
     Box::new(|mailbox, value| {
       if value == 1 {
-        assert!(mailbox.system_enqueue(SystemMessage::Create).is_ok());
+        assert!(mailbox.system_enqueue(SystemMessage::Create { failure: None }).is_ok());
       }
     }),
   );
@@ -214,7 +214,7 @@ fn a_system_message_sent_during_receive_goes_before_the_next_message() {
 
   fixture.drive();
 
-  assert_eq!(fixture.log(), ["m1", "Create", "m2"]);
+  assert_eq!(fixture.log(), ["m1", "Create { failure: None }", "m2"]);
 }
 
 #[test]
@@ -418,7 +418,7 @@ mod unwind {
 
     fn system_invoke(&mut self, _env: &mut (), mailbox: &Mailbox<Self>, message: SystemMessage) {
       match message {
-        | SystemMessage::Create => {
+        | SystemMessage::Create { .. } => {
           self.system_seen.push("attempt");
           if self.enqueue_during_failure {
             assert!(mailbox.system_enqueue(SystemMessage::Suspend).is_ok());
@@ -532,7 +532,7 @@ mod unwind {
   #[test]
   fn a_panic_among_system_messages_drops_the_rest_of_the_taken_batch() {
     let fixture = Fixture::new();
-    assert!(Mailbox::system_send(&fixture.mailbox, SystemMessage::Create).is_ok());
+    assert!(Mailbox::system_send(&fixture.mailbox, SystemMessage::Create { failure: None }).is_ok());
     assert!(fixture.mailbox.system_enqueue(SystemMessage::Resume { cause: None }).is_ok());
 
     fixture.run_unwinding();
@@ -549,7 +549,7 @@ mod unwind {
   fn an_open_unwind_drops_the_taken_tail_and_reschedules_new_arrivals() {
     let fixture = Fixture::new();
     fixture.mailbox.with_cell_mut(|cell| cell.enqueue_during_failure = true).unwrap();
-    assert!(Mailbox::system_send(&fixture.mailbox, SystemMessage::Create).is_ok());
+    assert!(Mailbox::system_send(&fixture.mailbox, SystemMessage::Create { failure: None }).is_ok());
     let cause = RestartCause {
       cause_name: "MailboxTail",
       cause_type: "&str",
@@ -640,7 +640,7 @@ mod single_system {
 
     fn system_invoke(&mut self, events: &mut Self::Env<'_>, mailbox: &Mailbox<Self>, message: SystemMessage) {
       match message {
-        | SystemMessage::Create => {
+        | SystemMessage::Create { .. } => {
           events.push("attempt");
           assert!(!mailbox.has_system_messages());
           assert!(mailbox.system_enqueue(SystemMessage::Suspend).is_ok());
@@ -696,7 +696,7 @@ mod single_system {
       ));
       mailbox.put_back_cell(Box::new(CellUnderTest(action)));
       assert!(mailbox.enqueue(envelope(1)).is_ok());
-      assert!(Mailbox::system_send(&mailbox, SystemMessage::Create).is_ok());
+      assert!(Mailbox::system_send(&mailbox, SystemMessage::Create { failure: None }).is_ok());
       Self { executor, mailbox, events: Vec::new() }
     }
 

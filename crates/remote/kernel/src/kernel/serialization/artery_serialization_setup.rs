@@ -24,7 +24,7 @@ use fraktor_actor_kernel::kernel::{
     actor_ref::ActorRef,
     actor_selection::ActorSelectionMessage,
     deploy::{DefaultResizer, Scope},
-    error::ActorInitializationError,
+    error::{ActorInitializationError, ActorKilledError, InvalidActorNameError, InvalidMessageError},
     ActorIdentity, Identify, Kill, PoisonPill, Status,
   },
   dispatch::SystemMessage,
@@ -216,6 +216,9 @@ impl ArterySerializationSetup {
       types.register::<Address>("org.apache.pekko.actor.Address"),
       types.register::<UniqueAddress>("org.apache.pekko.remote.UniqueAddress"),
       types.register::<ActorInitializationError>("org.apache.pekko.actor.ActorInitializationException"),
+      types.register::<ActorKilledError>("org.apache.pekko.actor.ActorKilledException"),
+      types.register::<InvalidActorNameError>("org.apache.pekko.actor.InvalidActorNameException"),
+      types.register::<InvalidMessageError>("org.apache.pekko.actor.InvalidMessageException"),
       types.register::<TimeoutException>("java.util.concurrent.TimeoutException"),
       types.register::<ThrowableNotSerializableException>(
         "org.apache.pekko.remote.serialization.ThrowableNotSerializableException",

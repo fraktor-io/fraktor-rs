@@ -774,7 +774,7 @@ impl<C: MailboxCell> Mailbox<C> {
   // meanwhile. The mailbox can close under it only when the system is forced to
   // end, which drops what waits here as well.
   pub(crate) fn point(&self) -> bool {
-    if self.is_started() || self.system.put_back(EarliestFirst::one(SystemMessage::Create)).is_err() {
+    if self.is_started() || self.system.put_back(EarliestFirst::one(SystemMessage::Create { failure: None })).is_err() {
       return false;
     }
     if self.runs_on_calling_thread() {

@@ -46,6 +46,7 @@ mod support {
 }
 
 mod message_serializer {
+  mod kernel_failure_spec;
   mod message_container_serializer_spec;
   mod message_serializer_spec;
   mod misc_message_serializer_spec;

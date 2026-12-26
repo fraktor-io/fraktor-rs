@@ -17,8 +17,11 @@
 //! The failure an actor raises when it receives `Kill`.
 
 use alloc::string::String;
+use alloc::vec::Vec;
 use core::error;
 use core::fmt;
+
+use crate::kernel::actor::supervision::{StackTraceElement, Throwable};
 
 /// The failure of an actor that received [`Kill`](crate::kernel::actor::Kill).
 ///
@@ -27,17 +30,20 @@ use core::fmt;
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct ActorKilledError {
   message: String,
+  /// The frames of the sender, when the failure came from another system.
+  stack_trace: Vec<StackTraceElement>,
 }
 
 impl ActorKilledError {
   /// Creates the exception with `message`.
   ///
-  /// Pekko keeps this constructor `private[pekko]` (`Actor.scala:177`), so the
-  /// crate keeps it off the public surface. A stopped scatter-gather reply
-  /// address fails its ask with the message `Stopped`, as Pekko's
+  /// Pekko keeps this constructor `private[pekko]` (`Actor.scala:177`), and
+  /// remoting calls it by reflection for a failure that arrives
+  /// (`ThrowableSupport.scala:91-98`). A stopped scatter-gather reply address
+  /// fails its ask with the message `Stopped`, as Pekko's
   /// `PromiseActorRef.stop` does.
-  pub(crate) fn new(message: &str) -> Self {
-    Self { message: String::from(message) }
+  pub fn new(message: impl Into<String>) -> Self {
+    Self { message: message.into(), stack_trace: Vec::new() }
   }
 
   /// Returns the description of the failure.
@@ -53,3 +59,13 @@ impl fmt::Display for ActorKilledError {
 }
 
 impl error::Error for ActorKilledError {}
+
+impl Throwable for ActorKilledError {
+  fn stack_trace(&self) -> &[StackTraceElement] {
+    &self.stack_trace
+  }
+
+  fn set_stack_trace(&mut self, stack_trace: Vec<StackTraceElement>) {
+    self.stack_trace = stack_trace;
+  }
+}

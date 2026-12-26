@@ -224,7 +224,7 @@ impl Scene {
   fn send_to_the_walker(&self, kind: Kind) {
     let (root, walker) = (self.system.root_guardian.clone(), self.system.root_guardian_parent.clone());
     let message = match kind {
-      | Kind::Create => SystemMessage::Create,
+      | Kind::Create => SystemMessage::Create { failure: None },
       | Kind::Suspend => SystemMessage::Suspend,
       | Kind::Resume => SystemMessage::Resume { cause: None },
       | Kind::Recreate => SystemMessage::Recreate { cause: failure_of(&root) },

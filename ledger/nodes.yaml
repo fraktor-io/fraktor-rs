@@ -26624,7 +26624,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: 'Five of the twelve cases (lines 180, 187, 210, 274 and 289) are ported (#2803). The scenarios of lines 153 and 158 run for every message that the workspace has, with Done and the exceptions of ThrowableSupport among them. They are not counted because the workspace has no Optional, NotUsed, cluster heartbeat, RemoteScope and RemoteRouterConfig to send yet (#2933). The four ActorInitializationException cases (lines 216-272) are not counted because the exception has no actor and no cause yet (#2933). The Config case (line 163) has no serializer for Config.'
+    reason: 'Nine of the twelve cases (lines 180, 187, 210, 274 and 289, #2803, and lines 216, 231, 246 and 260, #2933) are ported. The scenarios of lines 153 and 158 run for every message that the workspace has, with Done and the exceptions of ThrowableSupport among them. They are not counted because the workspace has no Optional, NotUsed, cluster heartbeat, RemoteScope and RemoteRouterConfig to send yet (#2933). The Config case (line 163) has no serializer for Config.'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor']
     premise_flags: ['java-serialization']
@@ -26633,8 +26633,8 @@ nodes:
     coverage: approx
   cases:
     total: 12
-    ported: 5
-    passing: 5
+    ported: 9
+    passing: 9
     excluded: []
   rust:
     crate: fraktor-remote-kernel
@@ -26655,9 +26655,6 @@ nodes:
     - test: addresses
       kind: auxiliary
       reason: 'The Address and UniqueAddress scenarios of lines 100-150, and MiscMessageSerializer.scala:190,201 (#2803).'
-    - test: serialize_and_deserialize_actor_initialization_exception
-      kind: auxiliary
-      reason: 'The part of lines 216-272 that the exception of the workspace can carry (#2803).'
     - test: pools
       kind: auxiliary
       reason: 'The pool scenarios of lines 100-150 (#2803).'
@@ -28145,10 +28142,10 @@ nodes:
     module: remote
     class: SystemMessageSerializationSpec
     test_cases_approx: 6
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: 'Four of the six cases (lines 60, 65, 100 and 112) are ported (#2803). The cases of lines 76 and 88 need a Create that carries a failure (#2933).'
+    reason: null
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-probe']
     premise_flags: []
@@ -28157,8 +28154,8 @@ nodes:
     coverage: approx
   cases:
     total: 6
-    ported: 4
-    passing: 4
+    ported: 6
+    passing: 6
     excluded: []
   rust:
     crate: fraktor-remote-kernel

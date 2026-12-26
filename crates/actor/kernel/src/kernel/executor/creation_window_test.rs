@@ -691,7 +691,10 @@ fn a_parent_puts_create_ahead_of_what_its_child_has_got() {
 
   assert!(pool.run_next(), "the parent takes `Supervise`");
 
-  assert!(matches!(mailbox.queued_system_messages().as_slice(), [SystemMessage::Create, SystemMessage::Suspend]));
+  assert!(matches!(
+    mailbox.queued_system_messages().as_slice(),
+    [SystemMessage::Create { .. }, SystemMessage::Suspend]
+  ));
 }
 
 /// Dead letters by their recipient: a system message, or "a normal message".

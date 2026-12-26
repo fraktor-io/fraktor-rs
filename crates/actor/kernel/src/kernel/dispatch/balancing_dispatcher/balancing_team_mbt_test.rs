@@ -165,7 +165,7 @@ impl MailboxCell for Worker {
 
   fn system_invoke(&mut self, _env: &mut (), mailbox: &Mailbox<Self>, message: SystemMessage) {
     match message {
-      | SystemMessage::Create => self.created.store(true, Ordering::Relaxed),
+      | SystemMessage::Create { .. } => self.created.store(true, Ordering::Relaxed),
       | SystemMessage::Suspend => {
         mailbox.suspend();
       },
@@ -187,7 +187,7 @@ impl MailboxCell for Worker {
 
 fn system_name(message: &SystemMessage) -> &'static str {
   match message {
-    | SystemMessage::Create => "create",
+    | SystemMessage::Create { .. } => "create",
     | SystemMessage::Suspend => "suspend",
     | SystemMessage::Resume { .. } => "resume",
     | SystemMessage::Terminate => "stop",
@@ -367,7 +367,7 @@ impl TeamDriver {
 
   fn join(&mut self, member: i64) {
     let mailbox = Arc::clone(&self.at(member).mailbox);
-    assert!(mailbox.system_enqueue(SystemMessage::Create).is_ok(), "the mailbox is open");
+    assert!(mailbox.system_enqueue(SystemMessage::Create { failure: None }).is_ok(), "the mailbox is open");
     Mailbox::attach(&mailbox);
     self.collect_runs();
   }

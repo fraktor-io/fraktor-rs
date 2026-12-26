@@ -592,14 +592,14 @@ fn closing_a_mailbox_with_its_own_queue_hands_back_what_it_held() {
   assert!(mailbox.enqueue(envelope(1)).is_ok(), "open");
   assert!(mailbox.enqueue(envelope(2)).is_ok(), "open");
   mailbox.system_enqueue(SystemMessage::Resume { cause: None }).expect("open");
-  mailbox.system_enqueue(SystemMessage::Create).expect("open");
+  mailbox.system_enqueue(SystemMessage::Create { failure: None }).expect("open");
 
   let drain = mailbox.close();
 
   assert_eq!(drain.messages.iter().map(number).collect::<Vec<_>>(), [1, 2]);
-  assert!(matches!(drain.system.as_slice(), [SystemMessage::Resume { cause: None }, SystemMessage::Create]));
+  assert!(matches!(drain.system.as_slice(), [SystemMessage::Resume { cause: None }, SystemMessage::Create { .. }]));
   assert_eq!(number(&mailbox.enqueue(envelope(3)).expect_err("closed").into_one()), 3);
-  assert!(matches!(mailbox.system_enqueue(SystemMessage::Create), Err(SystemMessage::Create)));
+  assert!(matches!(mailbox.system_enqueue(SystemMessage::Create { failure: None }), Err(SystemMessage::Create { .. })));
   assert!(!mailbox.has_messages() && !mailbox.has_system_messages());
 }
 
@@ -623,7 +623,7 @@ fn issue533_open_unwind_in_a_large_burst_leaves_its_last_message_to_the_next_run
       *attempts += 1;
       match message {
         | SystemMessage::Suspend => assert!(*attempts < BURST_SIZE - 1),
-        | SystemMessage::Create => {
+        | SystemMessage::Create { .. } => {
           assert_eq!(*attempts, BURST_SIZE - 1);
           // A newer arrival queued during the drain stays on the list after
           // the unwinding run drops the remaining taken batch (`Mailbox.scala:305-318`).
@@ -647,7 +647,7 @@ fn issue533_open_unwind_in_a_large_burst_leaves_its_last_message_to_the_next_run
   for _ in 0..BURST_SIZE - 2 {
     mailbox.system_enqueue(SystemMessage::Suspend).expect("open");
   }
-  mailbox.system_enqueue(SystemMessage::Create).expect("open");
+  mailbox.system_enqueue(SystemMessage::Create { failure: None }).expect("open");
   // Trailing messages in the same taken batch are dropped iteratively on unwind
   // without stack overflow, while newer arrivals remain queued.
   for _ in 0..BURST_SIZE {

@@ -110,7 +110,7 @@ pub fn the_next_run_takes_a_rest_on_another_thread() {
 /// Both messages are handled, in order, whatever the two see of each other.
 pub fn a_system_message_comes_while_a_run_ends() {
   let mailbox = mailbox(Weak::new(), false);
-  assert!(mailbox.system_enqueue(SystemMessage::Create).is_ok(), "the mailbox is open");
+  assert!(mailbox.system_enqueue(SystemMessage::Create { failure: None }).is_ok(), "the mailbox is open");
   let first_run = Mailbox::try_schedule(&mailbox);
   assert!(first_run.is_some(), "nobody else schedules the mailbox yet");
   let sender = {

@@ -23,16 +23,15 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{Failure, RestartCause, SystemMessage},
   message::Message,
   serialization::{
-    DeserializeContext, NullSerializer, SerializableType, SerializationError, SerializationErrorKind, Serializer,
-    SerializerId,
+    DeserializeContext, SerializableType, SerializationError, SerializationErrorKind, Serializer, SerializerId,
   },
   sync::Arc,
 };
 use fraktor_actor_kernel_domain::actor::Address;
 
 use super::{
-  actor_ref_format::ActorRefFormat, actor_ref_resolve_caches::ActorRefResolveCaches, payload_support::PayloadSupport,
-  throwable::ThrowableSupport, wire_fields::WireFields,
+  actor_ref_format::ActorRefFormat, actor_ref_resolve_caches::ActorRefResolveCaches, throwable::ThrowableSupport,
+  wire_fields::WireFields,
 };
 use crate::kernel::control::{ControlPayload, ProtoWriter};
 
@@ -90,15 +89,20 @@ impl SystemMessageSerializer {
   fn encode(&self, message: &SystemMessage) -> Result<Vec<u8>, SerializationError> {
     let mut writer = ProtoWriter::new();
     match message {
-      | SystemMessage::Create => writer.varint::<1>(Self::CREATE),
+      | SystemMessage::Create { failure } => {
+        writer.varint::<1>(Self::CREATE);
+        if let Some(failure) = failure {
+          writer.bytes::<3>(&self.throwables().enclose(failure, None)?);
+        }
+      },
       | SystemMessage::Recreate { cause } => {
         writer.varint::<1>(Self::RECREATE);
-        writer.bytes::<3>(&self.encode_cause(Some(cause))?);
+        writer.bytes::<3>(&self.throwables().enclose_restart(Some(cause))?);
       },
       | SystemMessage::Suspend => writer.varint::<1>(Self::SUSPEND),
       | SystemMessage::Resume { cause } => {
         writer.varint::<1>(Self::RESUME);
-        writer.bytes::<3>(&self.encode_cause(cause.as_ref())?);
+        writer.bytes::<3>(&self.throwables().enclose_restart(cause.as_ref())?);
       },
       | SystemMessage::Terminate => writer.varint::<1>(Self::TERMINATE),
       | SystemMessage::Supervise { child, is_async } => {
@@ -143,28 +147,26 @@ impl SystemMessageSerializer {
     data.finish()
   }
 
-  /// Writes the cause of a restart or a resume. A resume without one carries Pekko's `null`.
-  fn encode_cause(&self, cause: Option<&RestartCause>) -> Result<Vec<u8>, SerializationError> {
-    match cause {
-      | None => PayloadSupport::new(&self.system).encode(&NullSerializer::null_message()),
-      | Some(cause) => self.throwables().enclose_restart(cause),
-    }
-  }
-
   fn decode(&self, bytes: &[u8], cx: &mut DeserializeContext<'_>) -> Result<SystemMessage, SerializationError> {
     let payload = ControlPayload::Message(bytes);
     let fields = WireFields::new("SystemMessage", &payload);
     let cause = payload.nested(3);
     match fields.varint(1, "type")? {
-      | Self::CREATE if fields.optional_bytes(3)?.is_some() => {
-        Err(fields.invalid("a Create that carries a failure has no counterpart"))
+      | Self::CREATE => {
+        let failure = match fields.optional_bytes(3)? {
+          | Some(_) => Some(self.throwables().decode_initialization(&cause, cx)?),
+          | None => None,
+        };
+        Ok(SystemMessage::Create { failure })
       },
-      | Self::CREATE => Ok(SystemMessage::Create),
       | Self::RECREATE => {
         Ok(SystemMessage::Recreate { cause: RestartCause::new(self.throwables().decode_error(&cause, cx)?) })
       },
       | Self::SUSPEND => Ok(SystemMessage::Suspend),
-      | Self::RESUME => self.decode_resume(&cause, cx),
+      | Self::RESUME => {
+        let cause = self.throwables().decode_optional_error(&cause, cx)?;
+        Ok(SystemMessage::Resume { cause: cause.map(RestartCause::new) })
+      },
       | Self::TERMINATE => Ok(SystemMessage::Terminate),
       | Self::SUPERVISE => {
         let data = payload.nested(5);
@@ -197,17 +199,6 @@ impl SystemMessageSerializer {
       },
       | other => Err(fields.invalid(&format!("unknown type [{other}]"))),
     }
-  }
-
-  fn decode_resume(
-    &self,
-    cause: &ControlPayload<'_>,
-    cx: &mut DeserializeContext<'_>,
-  ) -> Result<SystemMessage, SerializationError> {
-    if WireFields::new("Payload", cause).int(2, "serializerId")? == SerializerId::NULL.value() {
-      return Ok(SystemMessage::Resume { cause: None });
-    }
-    Ok(SystemMessage::Resume { cause: Some(RestartCause::new(self.throwables().decode_error(cause, cx)?)) })
   }
 
   fn decode_watch(&self, payload: &ControlPayload<'_>) -> Result<(ActorRef, ActorRef), SerializationError> {

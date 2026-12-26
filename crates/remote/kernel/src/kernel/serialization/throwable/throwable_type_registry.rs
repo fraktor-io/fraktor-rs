@@ -25,7 +25,7 @@ use core::{error::Error, fmt};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    error::ActorInitializationError,
+    error::{ActorInitializationError, ActorKilledError, InvalidActorNameError, InvalidMessageError},
     setup::Setup,
     supervision::{ActorError, Throwable},
   },
@@ -211,8 +211,16 @@ impl Default for ThrowableTypeRegistry {
     Self { classes: Vec::new() }
       .with_own_manifest::<ThrowableNotSerializableException>(Self::NOT_SERIALIZABLE)
       .with_own_manifest::<ActorInitializationError>("org.apache.pekko.actor.ActorInitializationException")
+      .with_type("org.apache.pekko.actor.ActorKilledException", &[], ActorKilledError::new)
+      .with_type("org.apache.pekko.actor.InvalidActorNameException", &[], InvalidActorNameError::invalid_name)
+      .with_type("org.apache.pekko.actor.InvalidMessageException", &[], InvalidMessageError::new)
       .with_type(Self::TIMEOUT, &[], TimeoutException::new)
-      .with_type("org.apache.pekko.pattern.AskTimeoutException", &[Self::TIMEOUT], AskTimeoutException::new)
+      .with_caused_type(
+        "org.apache.pekko.pattern.AskTimeoutException",
+        &[Self::TIMEOUT],
+        AskTimeoutException::new,
+        AskTimeoutException::caused,
+      )
   }
 }
 

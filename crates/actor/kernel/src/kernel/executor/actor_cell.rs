@@ -23,6 +23,7 @@ use alloc::vec::Vec;
 #[cfg(feature = "test-support")]
 use core::any::Any;
 
+use crate::kernel::actor::error::ActorInitializationError;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::supervision::SupervisorStrategy;
 use crate::kernel::actor::supervision::{run_actor_hook, ActorError, DeathPactException, FailureCause, HookOutcome};
@@ -607,6 +608,11 @@ impl ActorCell {
   }
 
   /// Takes what went wrong with the mailbox, once.
+  /// Keeps the failure that `Create` carried, in place of any other.
+  pub(crate) fn hold_carried_failure(&mut self, failure: ActorInitializationError) {
+    self.creation_failure = Some(CreationFailure::Carried(failure));
+  }
+
   pub(crate) fn take_creation_failure(&mut self) -> Option<CreationFailure> {
     self.creation_failure.take()
   }

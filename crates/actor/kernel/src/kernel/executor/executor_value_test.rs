@@ -3421,6 +3421,7 @@ mod stage4a {
   use crate::kernel::actor::supervision;
   use crate::kernel::actor::supervision::ActorError;
   use crate::kernel::actor::supervision::FailureCause;
+  use crate::kernel::actor::supervision::FailureKind;
   use crate::kernel::dispatch::calling_thread::ManualExecutor;
   use alloc::boxed::Box;
   use alloc::vec;
@@ -3442,6 +3443,7 @@ mod stage4a {
   use crate::kernel::actor::dead_letter::DeadLetter;
   use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
   use crate::kernel::actor::error::ActorCreationError;
+  use crate::kernel::actor::error::ActorInitializationError;
   use crate::kernel::actor::error::InvalidActorNameError;
   use crate::kernel::actor::supervision::Directive;
   use crate::kernel::actor::supervision::RestartLimit;
@@ -5544,6 +5546,92 @@ mod stage4a {
     }
   }
 
+  /// What a decider reads of a cause: its kind, its text, the path it names,
+  /// and the text of the cause below.
+  type DecidedCause = (FailureKind, Option<String>, Option<String>, Option<String>);
+
+  /// Starts a system whose returned parent stops every child that fails and
+  /// records why.
+  fn recording_parent(name: &str) -> (ActorSystem, ActorRef, Arc<Mutex<Vec<DecidedCause>>>) {
+    let mut system = with_catcher(name);
+    let decided = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&decided);
+    let strategy = SupervisorStrategy::one_for_one(5).with_decider(move |_: &ActorRef, cause: &FailureCause| {
+      seen.lock().unwrap().push((
+        cause.kind(),
+        cause.message().map(String::from),
+        cause.actor_path().map(|path| path.to_string()),
+        cause.cause().and_then(FailureCause::message).map(String::from),
+      ));
+      Directive::Stop
+    });
+    let parent = system.actor_of(Node::new("parent", &new_log()).supervising_with(strategy).props());
+    system.run_until_idle();
+    (system, parent, decided)
+  }
+
+  /// `ActorCell.scala:661-668`: `create` throws the failure that `Create`
+  /// carries before it makes the actor (#2933).
+  #[test]
+  fn a_create_with_a_failure_raises_it_in_place_of_the_actor() {
+    let (mut system, parent, decided) = recording_parent("CarriedFailure");
+    let log = new_log();
+    let child =
+      system.executor_for_test().spawn_named_child(&parent, Node::new("child", &log).props(), "child").unwrap();
+    let executor = system.executor_for_test();
+    let mailbox = executor.mailbox_of(&child).unwrap();
+    let cause = Some(ActorError::message("no queue"));
+    let failure = ActorInitializationError::from_parts(
+      Some(child.clone()),
+      String::from("failure while creating ActorCell"),
+      cause,
+    );
+    let create = SystemMessage::Create { failure: Some(failure) };
+    assert!(mailbox.with_cell_mut(|cell| executor.handle_system(cell, &mailbox, create)).is_some());
+    system.run_until_idle();
+
+    let path = child.path().to_string();
+    let text = Some(format!("{path}: failure while creating ActorCell"));
+    let expected = (FailureKind::Initialization, text, Some(path), Some(String::from("no queue")));
+    assert_eq!(*decided.lock().unwrap(), [expected]);
+    assert!(log.lock().unwrap().is_empty(), "the actor is never made");
+    assert!(system.is_actor_terminated(&child));
+  }
+
+  /// `Actor.scala:198-204`: an actor that raises the exception with its own
+  /// reference is named once in the text, and the cause is the exception's.
+  #[test]
+  fn a_raised_initialization_failure_names_its_actor_once() {
+    for names_actor in [true, false] {
+      let (mut system, parent, decided) = recording_parent("RaisedInitialization");
+      let child = system
+        .executor_for_test()
+        .spawn_named_child(&parent, Props::new(move || LateInitialization { names_actor }), "child")
+        .unwrap();
+      system.run_until_idle();
+      child.tell("initialize", child.no_sender());
+      system.run_until_idle();
+
+      let path = child.path().to_string();
+      let expected =
+        (FailureKind::Initialization, Some(format!("{path}: late")), Some(path), Some(String::from("below")));
+      assert_eq!(*decided.lock().unwrap(), [expected]);
+    }
+  }
+
+  /// Fails its initialization with the first message.
+  struct LateInitialization {
+    names_actor: bool,
+  }
+
+  impl Actor for LateInitialization {
+    fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+      let actor = self.names_actor.then(|| context.self_ref());
+      let cause = Some(ActorError::message("below"));
+      Err(ActorInitializationError::from_parts(actor, String::from("late"), cause).into())
+    }
+  }
+
   /// A supervision `Error` event captured as `(cause_name, cause_message, message)`.
   type RecordedError = (Option<String>, Option<String>, Option<String>);
 
@@ -7458,7 +7546,7 @@ mod closed_mailbox_system_messages {
 
   fn kind_of(message: &SystemMessage) -> Kind {
     match message {
-      | SystemMessage::Create => Kind::Create,
+      | SystemMessage::Create { .. } => Kind::Create,
       | SystemMessage::Suspend => Kind::Suspend,
       | SystemMessage::Resume { .. } => Kind::Resume,
       | SystemMessage::Recreate { .. } => Kind::Recreate,
@@ -7553,12 +7641,12 @@ mod closed_mailbox_system_messages {
     let (mut executor, _bus, reports) = executor_with_reports();
     let (target, _held) = actor_with_a_closed_mailbox(&mut executor);
 
-    executor.send_system(&target, SystemMessage::Create);
+    executor.send_system(&target, SystemMessage::Create { failure: None });
 
     let seen = reports.lock().unwrap();
     assert_eq!(seen.len(), 1);
     let dead = seen[0].downcast_ref::<DeadLetter>().expect("a plain dead letter");
-    assert!(matches!(dead.message().downcast_ref::<SystemMessage>(), Some(SystemMessage::Create)));
+    assert!(matches!(dead.message().downcast_ref::<SystemMessage>(), Some(SystemMessage::Create { .. })));
     assert_eq!(dead.sender(), &target);
     assert_eq!(dead.recipient(), &target);
   }
@@ -7724,7 +7812,7 @@ mod closed_mailbox_system_messages {
     fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
       self.stop_calls.fetch_add(1, Ordering::SeqCst);
       let mailbox = self.mailbox.get().unwrap().upgrade().unwrap();
-      assert!(Mailbox::system_send(&mailbox, SystemMessage::Create).is_ok());
+      assert!(Mailbox::system_send(&mailbox, SystemMessage::Create { failure: None }).is_ok());
       assert!(Mailbox::system_send(&mailbox, SystemMessage::Suspend).is_ok());
       context.unstash_all();
       assert!(!self.fail_hook, "post_stop fails after unstash");
@@ -7800,7 +7888,7 @@ mod closed_mailbox_system_messages {
       let system = event.message().downcast_ref::<SystemMessage>().expect("system message or text");
       assert_eq!(event.sender(), Some(&target));
       let id = match system {
-        | SystemMessage::Create => "Q1",
+        | SystemMessage::Create { .. } => "Q1",
         | SystemMessage::Suspend => "Q2",
         | SystemMessage::Resume { cause: None } => "R1",
         | SystemMessage::Resume { cause: Some(cause) } => {
