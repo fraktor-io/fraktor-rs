@@ -1585,9 +1585,9 @@ pub const fn fraktor_stream_kernel_domain::async_time::RestartWindow::new(now: i
 pub const fn fraktor_stream_kernel_domain::async_time::RestartWindow::on_restart(self, now: i64, within_nanos: i64) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::async_time::RestartWindow::restart_count(self) -> i32	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::async_time::RestartWindow::schedule_restart(self) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::RetryBudget::is_exhausted(self, max_retries: i32) -> bool	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::RetryBudget::new() -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::RetryBudget::plan_retry(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_kernel_domain::async_time::RetryBudget::is_exhausted(self, max_retries: i32) -> bool	stream-retry-flow
+pub const fn fraktor_stream_kernel_domain::async_time::RetryBudget::new() -> Self	stream-retry-flow
+pub const fn fraktor_stream_kernel_domain::async_time::RetryBudget::plan_retry(self) -> Self	stream-retry-flow
 pub const fn fraktor_stream_kernel_domain::async_time::RetryBudget::retry_no(self) -> i32	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::async_time::ThrottleDecision::completes_on_upstream_finish(out_available: bool, timer_active: bool) -> bool	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::async_time::ThrottleDecision::decide(mode: ThrottleMode, delay_nanos: i64) -> Self	gap-stream-domain

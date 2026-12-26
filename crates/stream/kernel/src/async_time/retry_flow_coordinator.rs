@@ -204,10 +204,9 @@ impl OutHandler for ExternalOut {
 
 impl<In: Clone + Send + 'static> TimerHandler for Coordinator<In> {
   fn on_timer(&mut self, cx: &mut StageContext<'_>, _key: TimerKey) -> Result<(), StreamError> {
-    match self.element_in_progress() {
-      | Some(element) => Coordinator::push_internal(cx, element),
-      | None => Ok(()),
-    }
+    // An answer of the inner flow during the wait has taken the element (`elementInProgress.get`).
+    let none = || StreamError::from_message("NoSuchElementException: OptionVal.None.get");
+    Coordinator::push_internal(cx, self.element_in_progress().ok_or_else(none)?)
   }
 }
 
