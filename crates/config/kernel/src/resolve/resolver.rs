@@ -895,15 +895,15 @@ impl Resolver<'_> {
       return Err(ConfigError::ExpansionExceeded { limit: self.options.max_depth() as u64 });
     }
     let path_id = self.intern_path(current_path);
-    let opened = SelfRefWindow::open(&self.self_ref_windows, path_id, current_path, window, layers, index)
-      .with_alias(&self.self_ref_windows, shadow_mask.is_some());
+    let opened = SelfRefWindow::open(&self.self_ref_windows, path_id, current_path, window, layers, index);
     let open_keys: Vec<OpenWindow> = self.self_ref_windows.iter().map(SelfRefWindow::key).collect();
     // The visit stack cannot tell, because it started anew in the first window.
     if let Some(outer) = OpenWindow::reentered(&open_keys, opened.key()) {
       self.reentered = Some(outer);
       return Err(ConfigError::Cycle { chain: self.build_reentry_chain(outer) });
     }
-    let scope = self.read_scope.in_window(self.self_ref_windows.len(), opened.alias());
+    let alias = opened.alias(&self.self_ref_windows, self.read_scope, shadow_mask.is_some());
+    let scope = self.read_scope.in_window(self.self_ref_windows.len(), alias);
     self.self_ref_windows.push(opened);
     let suspended = window.reads_layers().then(|| {
       let restarted = self.visit_stack.restarted();

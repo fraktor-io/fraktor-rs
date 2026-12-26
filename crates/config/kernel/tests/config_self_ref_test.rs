@@ -722,6 +722,74 @@ fn an_alias_does_not_keep_a_lower_object_that_a_broken_cycle_left_incomplete() {
   }
 }
 
+// `HOCON.md` lines 847-853 and 883-890: a mere `${b}` has the final value of `b`. The array of `c` looks
+// back at the earlier `b=${a}`, which the later `b=${c}` hides, so the value of that definition is not
+// the value of `a` (PR #2984 review).
+#[test]
+fn an_alias_does_not_keep_the_value_of_an_earlier_alias_definition() {
+  for (hocon, expected) in [
+    ("a=${b}\nb=1\nb=${a}\nb=${c}\nc=[${b}]", r#"{"a":[1],"b":[1],"c":[1]}"#),
+    // The root reaches `b` first.
+    ("b=1\nb=${z}\nb=${c}\nc=[${b}]\nz=${b}", r#"{"b":[1],"c":[1],"z":[1]}"#),
+    // More aliases lead to the target, to the container, or back to `b`.
+    ("a=${d}\nd=${b}\nb=1\nb=${a}\nb=${c}\nc=[${b}]", r#"{"a":[1],"b":[1],"c":[1],"d":[1]}"#),
+    ("a=${b}\nb=1\nb=${a}\nb=${d}\nd=${c}\nc=[${b}]", r#"{"a":[1],"b":[1],"c":[1],"d":[1]}"#),
+    ("a=${b}\nb=1\nb=${a}\nb=${c}\nc=[${d}]\nd=0\nd=${b}", r#"{"a":[1],"b":[1],"c":[1],"d":[1]}"#),
+    ("a=${b}\nb=1\nb=${a}\nb=${b}\nb=${c}\nc=[${b}]", r#"{"a":[1],"b":[1],"c":[1]}"#),
+    ("a=${b}\nb=1\nb=${a}\nb=${c}\nc=[{v=${b}}, [${a}]]", r#"{"a":[{"v":1},[1]],"b":[{"v":1},[1]],"c":[{"v":1},[1]]}"#),
+    // An object, a concatenation, or an optional reference instead of the array.
+    ("a=${b}\nb=1\nb=${a}\nb=${c}\nc={x=${b}}", r#"{"a":{"x":1},"b":{"x":1},"c":{"x":1}}"#),
+    ("a=${b}\nb=1\nb=${a}\nb=${c}\nc=${b}x", r#"{"a":"1x","b":"1x","c":"1x"}"#),
+    ("a=${b}\nb=[0]\nb=${a}\nb=${c}\nc=${b}[2]", r#"{"a":[0,2],"b":[0,2],"c":[0,2]}"#),
+    ("a=${?b}\nb=1\nb=${?a}\nb=${?c}\nc=[${?b}]", r#"{"a":[1],"b":[1],"c":[1]}"#),
+    // The fields of one object, and a window of the object around the field.
+    ("p.a=${p.b}\np.b=1\np.b=${p.a}\np.b=${c}\nc=[${p.b}]", r#"{"c":[1],"p":{"a":[1],"b":[1]}}"#),
+    ("c={b=[${p}]}\np.b=1\np.b=${z}\np=${c}\nz=${p.b}", r#"{"c":{"b":[{"b":1}]},"p":{"b":[{"b":1}]},"z":[{"b":1}]}"#),
+    // `a` has an earlier value of its own.
+    ("a=0\na=${b}\nb=1\nb=${a}\nb=${c}\nc=[${b}]", r#"{"a":[0],"b":[0],"c":[0]}"#),
+    // Mere substitutions alone lead back, so the earlier value is the final one.
+    ("a=${b}\nb=1\nb=${a}\nb=${b}", r#"{"a":1,"b":1}"#),
+    ("a=${b}\nb=1\nb=${a}\nb=${c}\nc=${b}", r#"{"a":1,"b":1,"c":1}"#),
+  ] {
+    let resolved = Config::parse_str(hocon).expect("parse").resolve().map(|config| config.root().to_string());
+    assert_eq!(resolved.as_deref(), Ok(expected), "hocon=`{hocon}`");
+  }
+
+  // An array never looks back at an earlier definition of its own field.
+  let cycle = Config::parse_str("a=${b}\nb=1\nb=${a}\nb=[${b}]").expect("parse").resolve();
+  assert!(matches!(cycle, Err(ConfigError::Cycle { .. })));
+}
+
+// `HOCON.md` lines 784-806 and 847-848: an object is merged with the earlier definitions of its field.
+// The earlier `b` reaches `c` through `a`, and `c` adds `z` to it, so `a` has `z` as well.
+#[test]
+fn an_alias_does_not_miss_the_fields_that_another_alias_merges() {
+  for (hocon, expected) in [
+    ("a=${b}\nb={y=1}\nb=${c}\nc={z=1}\nc=${a}", r#"{"a":{"y":1,"z":1},"b":{"y":1,"z":1},"c":{"y":1,"z":1}}"#),
+    // The root reaches `b` first, or `a` has the earlier definition.
+    ("b={y=1}\nb=${c}\nc={z=1}\nc=${x}\nx=${b}", r#"{"b":{"y":1,"z":1},"c":{"y":1,"z":1},"x":{"y":1,"z":1}}"#),
+    ("a={k=1}\na=${c}\nc={m=1}\nc=${b}\nb=${a}", r#"{"a":{"k":1,"m":1},"b":{"k":1,"m":1},"c":{"k":1,"m":1}}"#),
+    // Two aliases on the way merge, or the earlier definition of `c` is a substitution or optional.
+    (
+      "a=${b}\nb={y=1}\nb=${d}\nd={w=1}\nd=${c}\nc={z=1}\nc=${a}",
+      r#"{"a":{"w":1,"y":1,"z":1},"b":{"w":1,"y":1,"z":1},"c":{"w":1,"y":1,"z":1},"d":{"w":1,"y":1,"z":1}}"#,
+    ),
+    (
+      "a=${b}\nb={x=1}\nb=${c}\nc=${q}\nc=${a}\nq={z=1}",
+      r#"{"a":{"x":1,"z":1},"b":{"x":1,"z":1},"c":{"x":1,"z":1},"q":{"z":1}}"#,
+    ),
+    ("a=${?b}\nb={y=1}\nb=${?c}\nc={z=1}\nc=${?a}", r#"{"a":{"y":1,"z":1},"b":{"y":1,"z":1},"c":{"y":1,"z":1}}"#),
+    // A simple value merges with nothing, and nothing merges below one.
+    ("a=${b}\nb=1\nb=${c}\nc={z=1}\nc=${a}", r#"{"a":1,"b":1,"c":1}"#),
+    ("a=${b}\nb={y=1}\nb=${c}\nc=2\nc=${a}", r#"{"a":{"y":1},"b":{"y":1},"c":{"y":1}}"#),
+    // Both fields have an earlier object.
+    ("a={k=1}\na=${b}\nb={y=1}\nb=${a}", r#"{"a":{"k":1,"y":1},"b":{"k":1,"y":1}}"#),
+  ] {
+    let resolved = Config::parse_str(hocon).expect("parse").resolve().map(|config| config.root().to_string());
+    assert_eq!(resolved.as_deref(), Ok(expected), "hocon=`{hocon}`");
+  }
+}
+
 // `HOCON.md` lines 847-848: a substitution has the final value of its path. The merge stack of `z` has
 // nothing to do with `a` and `b`, so a reference inside it reads their completed values (PR #2984
 // review).

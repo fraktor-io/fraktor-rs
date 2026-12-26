@@ -264,14 +264,14 @@ def resolve.open_window.OpenWindow.reentered
   resolve.open_window.OpenWindow.reentered_loop windows opened outer
 
 /-- [fraktor_config_domain::resolve::read_scope::{fraktor_config_domain::resolve::read_scope::ReadScope}::outside]:
-    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 30:2-32:3
+    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 32:2-34:3
     Visibility: public -/
 def resolve.read_scope.ReadScope.outside
   : Result resolve.read_scope.ReadScope := do
   ok { settled_from := none, alias_from := none, is_reference := false }
 
 /-- [fraktor_config_domain::resolve::read_scope::{fraktor_config_domain::resolve::read_scope::ReadScope}::in_container]:
-    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 35:2-37:3
+    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 37:2-39:3
     Visibility: public -/
 def resolve.read_scope.ReadScope.in_container
   (self : resolve.read_scope.ReadScope) :
@@ -282,7 +282,7 @@ def resolve.read_scope.ReadScope.in_container
     }
 
 /-- [fraktor_config_domain::resolve::read_scope::{fraktor_config_domain::resolve::read_scope::ReadScope}::in_concatenation]:
-    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 40:2-42:3
+    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 42:2-44:3
     Visibility: public -/
 def resolve.read_scope.ReadScope.in_concatenation
   (self : resolve.read_scope.ReadScope) :
@@ -291,16 +291,17 @@ def resolve.read_scope.ReadScope.in_concatenation
   ok { self with alias_from := none, is_reference := false }
 
 /-- [fraktor_config_domain::resolve::window_alias::{fraktor_config_domain::resolve::window_alias::WindowAlias}::is_alias]:
-    Source: 'crates/config/domain/src/resolve/window_alias.rs', lines 34:2-39:3
+    Source: 'crates/config/domain/src/resolve/window_alias.rs', lines 53:2-58:3
     Visibility: public -/
 def resolve.window_alias.WindowAlias.is_alias
   (self : resolve.window_alias.WindowAlias) : Result Bool := do
   match self with
   | resolve.window_alias.WindowAlias.Alias => ok true
+  | resolve.window_alias.WindowAlias.Merged => ok true
   | resolve.window_alias.WindowAlias.Separate => ok false
 
 /-- [fraktor_config_domain::resolve::read_scope::{fraktor_config_domain::resolve::read_scope::ReadScope}::in_window]:
-    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 45:2-52:3
+    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 47:2-54:3
     Visibility: public -/
 def resolve.read_scope.ReadScope.in_window
   (self : resolve.read_scope.ReadScope) (index : Std.Usize)
@@ -316,6 +317,7 @@ def resolve.read_scope.ReadScope.in_window
         | none => ok index
         | some i1 => ok i1
       ok (some i)
+    | resolve.window_alias.WindowAlias.Merged => ok (some index)
     | resolve.window_alias.WindowAlias.Separate => ok none
   if self.is_reference
   then
@@ -324,7 +326,7 @@ def resolve.read_scope.ReadScope.in_window
   else ok { self with alias_from }
 
 /-- [fraktor_config_domain::resolve::read_scope::{fraktor_config_domain::resolve::read_scope::ReadScope}::in_target]:
-    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 55:2-57:3
+    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 57:2-59:3
     Visibility: public -/
 def resolve.read_scope.ReadScope.in_target
   (self : resolve.read_scope.ReadScope) :
@@ -333,7 +335,7 @@ def resolve.read_scope.ReadScope.in_target
   ok { self with settled_from := self.alias_from, is_reference := true }
 
 /-- [fraktor_config_domain::resolve::read_scope::{fraktor_config_domain::resolve::read_scope::ReadScope}::at_value]:
-    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 61:2-67:3
+    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 63:2-69:3
     Visibility: public -/
 def resolve.read_scope.ReadScope.at_value
   (self : resolve.read_scope.ReadScope) (cycle_broken : Bool) :
@@ -347,7 +349,7 @@ def resolve.read_scope.ReadScope.at_value
   else ok self
 
 /-- [fraktor_config_domain::resolve::read_scope::{fraktor_config_domain::resolve::read_scope::ReadScope}::settles]:
-    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 70:2-75:3
+    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 72:2-77:3
     Visibility: public -/
 def resolve.read_scope.ReadScope.settles
   (self : resolve.read_scope.ReadScope) (index : Std.Usize) : Result Bool := do
@@ -635,24 +637,30 @@ def resolve.visit_stack.VisitStack.pop
       ok (some node, { self with entries := a, len := next_len })
 
 /-- [fraktor_config_domain::resolve::window_alias::{fraktor_config_domain::resolve::window_alias::WindowAlias}::decide]:
-    Source: 'crates/config/domain/src/resolve/window_alias.rs', lines 21:2-31:3
+    Source: 'crates/config/domain/src/resolve/window_alias.rs', lines 30:2-50:3
     Visibility: public -/
 def resolve.window_alias.WindowAlias.decide
-  (is_substitution : Bool) (is_hidden : Bool)
-  (outer : Option resolve.window_alias.WindowAlias) :
+  (is_substitution : Bool) (is_hidden : Bool) (has_fallback : Bool)
+  (outer : Option Std.Usize) (scope : resolve.read_scope.ReadScope) :
   Result resolve.window_alias.WindowAlias
   := do
-  let leads_here ←
+  let has_outer_value ←
     match outer with
     | none => ok true
-    | some outer1 => resolve.window_alias.WindowAlias.is_alias outer1
+    | some outer1 =>
+      do
+      let rs ← resolve.read_scope.ReadScope.in_target scope
+      resolve.read_scope.ReadScope.settles rs outer1
   if is_substitution
   then
     if is_hidden
     then ok resolve.window_alias.WindowAlias.Separate
     else
-      if leads_here
-      then ok resolve.window_alias.WindowAlias.Alias
+      if has_outer_value
+      then
+        if has_fallback
+        then ok resolve.window_alias.WindowAlias.Merged
+        else ok resolve.window_alias.WindowAlias.Alias
       else ok resolve.window_alias.WindowAlias.Separate
   else ok resolve.window_alias.WindowAlias.Separate
 

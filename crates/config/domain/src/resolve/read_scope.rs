@@ -10,7 +10,9 @@ use crate::resolve::WindowAlias;
 /// the target reads in a window settles the reference in two cases, and the result stays visible.
 /// Either the reference is inside an array or an object of the target itself, or the field of the
 /// window has the value of the target, because mere substitutions alone lead from the window to it.
-/// Otherwise the value is an intermediate one, and the target has another value outside the window.
+/// A field on the way that merges the value with its own earlier definitions ends that for the windows
+/// outside it. Otherwise the value is an intermediate one, and the target has another value outside
+/// the window.
 ///
 /// A value that was found by breaking a cycle lacks the references that were left out. A target that
 /// is a mere substitution has the final value of the field, to which a lower definition can still add
@@ -19,7 +21,7 @@ use crate::resolve::WindowAlias;
 pub struct ReadScope {
   /// The first window whose value settles a reference at hand.
   settled_from: Option<usize>,
-  /// The first window from which mere substitutions alone lead here.
+  /// The first window from which mere substitutions alone lead here, without a merge on the way.
   alias_from: Option<usize>,
   /// Whether mere substitutions alone lead from the target to here.
   is_reference: bool,
@@ -45,7 +47,7 @@ impl ReadScope {
   pub fn in_window(self, index: usize, definition: WindowAlias) -> Self {
     let alias_from = match (definition, self.alias_from) {
       | (WindowAlias::Separate, _) => None,
-      | (WindowAlias::Alias, None) => Some(index),
+      | (WindowAlias::Merged, _) | (WindowAlias::Alias, None) => Some(index),
       | (WindowAlias::Alias, outer) => outer,
     };
     Self { settled_from: self.settled_from, alias_from, is_reference: self.is_reference && definition.is_alias() }

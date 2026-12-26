@@ -918,83 +918,6 @@ theorem read_counts_as_value_or_missing (reads : WindowReads) (index : Std.Usize
     simp [WindowReads.with_read, hlow, GaveValue, GaveNothing] at hspec ⊢
     exact hspec
 
-/-- A definition of a field that is being evaluated. -/
-structure FieldDefinition where
-  /-- The definition is a mere substitution, which has the value of its target. -/
-  isSubstitution : Bool
-  /-- A later definition in the same merge stack has a value, so this one does not decide the field. -/
-  isHidden : Bool
-
-/-- Whether a field shows the value of the target of its innermost open definition. `definitions` are
-    the open definitions of the field, the outermost first, each of which led to the next one. The
-    value passes through all of them only if each is a mere substitution that nothing hides. -/
-def ShowsTarget (definitions : List FieldDefinition) : Prop :=
-  ∀ d ∈ definitions, d.isSubstitution = true ∧ d.isHidden = false
-
-/-- The verdict on the innermost of `definitions`, each decided from the verdict on the one before. -/
-def openVerdict : Option WindowAlias → List FieldDefinition → Result (Option WindowAlias)
-  | outer, [] => ok outer
-  | outer, d :: rest => do
-    let verdict ← WindowAlias.decide d.isSubstitution d.isHidden outer
-    openVerdict (some verdict) rest
-
-/-- The verdict on `definition`, which was entered while the definitions `outer` of its field were
-    open. -/
-def verdictInside (outer : List FieldDefinition) (definition : FieldDefinition) :
-    Result WindowAlias := do
-  let verdict ← openVerdict none outer
-  WindowAlias.decide definition.isSubstitution definition.isHidden verdict
-
-private theorem alias_decide_spec (is_substitution is_hidden : Bool) (outer : Option WindowAlias) :
-    WindowAlias.decide is_substitution is_hidden outer ⦃ r =>
-      r = .Alias ↔ (is_substitution = true ∧ is_hidden = false) ∧ outer ≠ some .Separate ⦄ := by
-  rcases outer with _ | _ | _ <;> cases is_substitution <;> cases is_hidden <;>
-    simp [WindowAlias.decide, WindowAlias.is_alias]
-
-private theorem open_verdict_spec (definitions : List FieldDefinition) :
-    ∀ outer : Option WindowAlias,
-      openVerdict outer definitions ⦃ r =>
-        r ≠ some .Separate ↔ outer ≠ some .Separate ∧ ShowsTarget definitions ⦄ := by
-  induction definitions with
-  | nil => intro outer; simp [openVerdict, ShowsTarget]
-  | cons d rest ih =>
-    intro outer
-    unfold openVerdict
-    refine WP.spec_bind (alias_decide_spec d.isSubstitution d.isHidden outer) ?_
-    intro verdict hverdict
-    refine WP.spec_mono (ih (some verdict)) ?_
-    intro r hr
-    have hsome : some verdict ≠ some WindowAlias.Separate ↔ verdict = .Alias := by
-      cases verdict <;> simp
-    rw [hr, hsome, hverdict]
-    simp only [ShowsTarget, List.forall_mem_cons]
-    constructor
-    · rintro ⟨⟨hd, houter⟩, hrest⟩
-      exact ⟨houter, hd, hrest⟩
-    · rintro ⟨houter, hd, hrest⟩
-      exact ⟨⟨hd, houter⟩, hrest⟩
-
-/-- However many definitions of a field are open, a definition is an alias exactly when the field
-    shows the value of its target.
-    Source: Lightbend config v1.4.9 `HOCON.md:784-806` (a later definition hides an earlier one) and
-    `HOCON.md:883-890` (a substitution is resolved once, with the result retained). -/
-theorem alias_iff_field_shows_target (outer : List FieldDefinition) (definition : FieldDefinition) :
-    verdictInside outer definition ⦃ r =>
-      r = .Alias ↔ ShowsTarget (outer ++ [definition]) ⦄ := by
-  unfold verdictInside
-  refine WP.spec_bind (open_verdict_spec outer none) ?_
-  intro verdict hverdict
-  refine WP.spec_mono
-    (alias_decide_spec definition.isSubstitution definition.isHidden verdict) ?_
-  intro r hr
-  rw [hr, hverdict]
-  simp only [ShowsTarget, List.forall_mem_append, List.forall_mem_singleton]
-  constructor
-  · rintro ⟨hdefinition, _, houter⟩
-    exact ⟨houter, hdefinition⟩
-  · rintro ⟨houter, hdefinition⟩
-    exact ⟨hdefinition, by simp, houter⟩
-
 /-- What the evaluation enters on its way through the document. -/
 inductive Step where
   /-- An array or an object. -/
@@ -1021,69 +944,83 @@ def scopeAfter (scope : ReadScope) : List Step → Result ReadScope
     scopeAfter next rest
 
 /-- Whether a value passes through `step` unchanged: the step leads to a target, or to the definition
-    of a field that has the value of its target. -/
+    of a field that has the value of its target. A field that merges the value with its own earlier
+    definitions changes it. -/
 def KeepsValue (step : Step) : Prop := step = .target ∨ ∃ index, step = .window index .Alias
 
-/-- `steps` contain the window at `index` of an alias, reached by steps with `Before`, and every later
-    step keeps the value. -/
-private def ChainFrom (Before : List Step → Prop) (steps : List Step) (index : Std.Usize) : Prop :=
-  ∃ before after, steps = before ++ .window index .Alias :: after ∧
-    (∀ step ∈ after, KeepsValue step) ∧ Before before
+/-- Whether `step` leads to a target, or to a definition that is a mere substitution and decides its
+    field, whether or not earlier definitions are merged below it. -/
+def IsMereReference (step : Step) : Prop :=
+  step = .target ∨ ∃ index definition, step = .window index definition ∧ definition ≠ .Separate
 
-/-- Whether the field of the window at `index` has the value that is evaluated after `steps`. -/
+/-- `steps` contain the window at `index` of a definition that decides its field, for which `Before`
+    holds together with the steps that lead to it, and every later step keeps the value. -/
+private def ChainFrom (Before : List Step → WindowAlias → Prop) (steps : List Step)
+    (index : Std.Usize) : Prop :=
+  ∃ before definition after, steps = before ++ .window index definition :: after ∧
+    definition ≠ .Separate ∧ (∀ step ∈ after, KeepsValue step) ∧ Before before definition
+
+/-- Whether the field of the window at `index` has the value that is evaluated after `steps`. The
+    earlier definitions of that field, which a value from this window has already, do not count. -/
 def HasValueOfField (steps : List Step) (index : Std.Usize) : Prop :=
-  ∃ before after, steps = before ++ .window index .Alias :: after ∧
-    ∀ step ∈ after, KeepsValue step
+  ∃ before definition after, steps = before ++ .window index definition :: after ∧
+    definition ≠ .Separate ∧ ∀ step ∈ after, KeepsValue step
 
 /-- Whether the window at `index` is the outermost one whose field has the value that is evaluated
-    after `steps`. -/
+    after `steps`: no outer field has the value, or this field merges it with earlier definitions. -/
 def OutermostWithValue (steps : List Step) (index : Std.Usize) : Prop :=
-  ∃ before after, steps = before ++ .window index .Alias :: after ∧
-    (∀ step ∈ after, KeepsValue step) ∧ ∀ outer, ¬ HasValueOfField before outer
+  ∃ before definition after, steps = before ++ .window index definition :: after ∧
+    definition ≠ .Separate ∧ (∀ step ∈ after, KeepsValue step) ∧
+      (definition = .Merged ∨ ∀ outer, ¬ HasValueOfField before outer)
 
-private theorem chain_snoc (Before : List Step → Prop) (steps : List Step) (step : Step)
-    (index : Std.Usize) :
+private theorem chain_snoc (Before : List Step → WindowAlias → Prop) (steps : List Step)
+    (step : Step) (index : Std.Usize) :
     ChainFrom Before (steps ++ [step]) index ↔
       (KeepsValue step ∧ ChainFrom Before steps index) ∨
-        (step = .window index .Alias ∧ Before steps) := by
+        ∃ definition, step = .window index definition ∧ definition ≠ .Separate ∧
+          Before steps definition := by
   constructor
-  · rintro ⟨before, after, heq, hkeeps, hbefore⟩
+  · rintro ⟨before, definition, after, heq, hdef, hkeeps, hbefore⟩
     rcases List.eq_nil_or_concat after with rfl | ⟨init, last, rfl⟩
     · obtain ⟨rfl, hstep⟩ := List.append_inj' heq rfl
-      exact Or.inr ⟨by simpa using hstep, hbefore⟩
-    · have heq' : steps ++ [step] = (before ++ .window index .Alias :: init) ++ [last] := by
+      exact Or.inr ⟨definition, by simpa using hstep, hdef, hbefore⟩
+    · have heq' : steps ++ [step] = (before ++ .window index definition :: init) ++ [last] := by
         simpa using heq
       obtain ⟨rfl, hstep⟩ := List.append_inj' heq' rfl
       have hlast : step = last := by simpa using hstep
       subst hlast
-      exact Or.inl ⟨hkeeps step (by simp), before, init, rfl,
+      exact Or.inl ⟨hkeeps step (by simp), before, definition, init, rfl, hdef,
         fun s hs => hkeeps s (by simp [hs]), hbefore⟩
-  · rintro (⟨hstep, before, after, rfl, hkeeps, hbefore⟩ | ⟨rfl, hbefore⟩)
-    · refine ⟨before, after ++ [step], by simp, ?_, hbefore⟩
+  · rintro (⟨hstep, before, definition, after, rfl, hdef, hkeeps, hbefore⟩ |
+      ⟨definition, rfl, hdef, hbefore⟩)
+    · refine ⟨before, definition, after ++ [step], by simp, hdef, ?_, hbefore⟩
       intro s hs
       rcases List.mem_append.1 hs with hs | hs
       · exact hkeeps s hs
       · rw [List.mem_singleton.1 hs]
         exact hstep
-    · exact ⟨steps, [], rfl, by simp, hbefore⟩
+    · exact ⟨steps, definition, [], rfl, hdef, by simp, hbefore⟩
 
 private theorem has_value_iff_chain (steps : List Step) (index : Std.Usize) :
-    HasValueOfField steps index ↔ ChainFrom (fun _ => True) steps index := by
+    HasValueOfField steps index ↔ ChainFrom (fun _ _ => True) steps index := by
   simp [HasValueOfField, ChainFrom]
 
 private theorem outermost_iff_chain (steps : List Step) (index : Std.Usize) :
     OutermostWithValue steps index ↔
-      ChainFrom (fun before => ∀ outer, ¬ HasValueOfField before outer) steps index := Iff.rfl
+      ChainFrom (fun before definition =>
+        definition = .Merged ∨ ∀ outer, ¬ HasValueOfField before outer) steps index := Iff.rfl
 
 private theorem has_value_snoc (steps : List Step) (step : Step) (index : Std.Usize) :
     HasValueOfField (steps ++ [step]) index ↔
-      (KeepsValue step ∧ HasValueOfField steps index) ∨ step = .window index .Alias := by
+      (KeepsValue step ∧ HasValueOfField steps index) ∨
+        ∃ definition, step = .window index definition ∧ definition ≠ .Separate := by
   simp only [has_value_iff_chain, chain_snoc, and_true]
 
 private theorem outermost_snoc (steps : List Step) (step : Step) (index : Std.Usize) :
     OutermostWithValue (steps ++ [step]) index ↔
       (KeepsValue step ∧ OutermostWithValue steps index) ∨
-        (step = .window index .Alias ∧ ∀ outer, ¬ HasValueOfField steps outer) := by
+        ∃ definition, step = .window index definition ∧ definition ≠ .Separate ∧
+          (definition = .Merged ∨ ∀ outer, ¬ HasValueOfField steps outer) := by
   simp only [outermost_iff_chain, chain_snoc]
 
 private theorem scope_after_snoc (steps : List Step) (step : Step) :
@@ -1118,6 +1055,9 @@ private theorem alias_from_spec (steps : List Step) :
       | Separate =>
         cases href : scope.is_reference <;>
           simp [enter, ReadScope.in_window, WindowAlias.is_alias, KeepsValue, href]
+      | Merged =>
+        cases href : scope.is_reference <;>
+          simp [enter, ReadScope.in_window, WindowAlias.is_alias, KeepsValue, href]
       | Alias =>
         cases halias : scope.alias_from with
         | none =>
@@ -1141,7 +1081,7 @@ private theorem alias_from_spec (steps : List Step) :
             · rw [hsome i]
               simp [hyes]
             · simp only [reduceCtorEq, false_iff]
-              exact fun h => h index (Or.inr rfl)
+              exact fun h => h index (Or.inr ⟨.Alias, rfl, by simp⟩)
 
 /-- A value that a target reads in a window settles its reference exactly when the target has the
     value of the outermost field that leads to it by mere substitutions, and the window is not outside
@@ -1172,6 +1112,38 @@ theorem target_is_settled_iff_a_field_has_its_value (steps : List Step) (index :
       have heq : first = outer := by simpa using (hsome outer).2 houter
       subst heq
       scalar_tac
+
+/-- A definition that is entered after `steps` decides its field exactly when it is a mere substitution,
+    no later definition of its own stack hides it, and the innermost open window `outer` of the field,
+    or of an object around it, has the value that is evaluated there. That window belongs to a later
+    definition, so without its value the definition at hand is only an earlier one. The value is merged
+    exactly when the next earlier definition can add fields to it.
+    Source: Lightbend config v1.4.9 `HOCON.md:784-806` (a later definition hides an earlier one) and
+    `HOCON.md:883-890` (a substitution is resolved once, with the result retained). -/
+theorem alias_iff_field_shows_target (steps : List Step)
+    (is_substitution is_hidden has_fallback : Bool) (outer : Option Std.Usize) :
+    (do let start ← ReadScope.outside
+        let scope ← scopeAfter start steps
+        WindowAlias.decide is_substitution is_hidden has_fallback outer scope) ⦃ r =>
+      (r ≠ .Separate ↔ is_substitution = true ∧ is_hidden = false ∧
+        ∀ window ∈ outer, ∃ first, OutermostWithValue steps first ∧ first.val ≤ window.val) ∧
+        (r = .Merged ↔ r ≠ .Separate ∧ has_fallback = true) ⦄ := by
+  obtain ⟨scope, hscope, -⟩ := spec_result (alias_from_spec steps)
+  simp only [ReadScope.outside, bind_ok] at hscope
+  simp only [ReadScope.outside, bind_ok, hscope]
+  cases outer with
+  | none =>
+    cases is_substitution <;> cases is_hidden <;> cases has_fallback <;>
+      simp [WindowAlias.decide]
+  | some window =>
+    obtain ⟨settled, hsettled, hspec⟩ :=
+      spec_result (target_is_settled_iff_a_field_has_its_value steps window)
+    simp only [ReadScope.outside, bind_ok, scope_after_snoc, hscope, enter] at hsettled
+    simp only [Option.mem_def, Option.some.injEq, forall_eq', ← hspec]
+    obtain ⟨target, htarget⟩ : ∃ target, ReadScope.in_target scope = ok target := ⟨_, rfl⟩
+    simp only [htarget, bind_ok] at hsettled
+    cases is_substitution <;> cases is_hidden <;> cases has_fallback <;> cases settled <;>
+      simp [WindowAlias.decide, htarget, hsettled]
 
 /-- Inside a target, a reference is settled exactly when the target is, or when the reference is
     inside an array or an object of the target.
@@ -1219,7 +1191,7 @@ private theorem reference_spec (steps : List Step) (hsteps : Step.target ∉ ste
     ∀ scope : ReadScope,
       scopeAfter scope steps ⦃ r =>
         r.is_reference = true ↔
-          scope.is_reference = true ∧ ∀ step ∈ steps, KeepsValue step ⦄ := by
+          scope.is_reference = true ∧ ∀ step ∈ steps, IsMereReference step ⦄ := by
   induction steps with
   | nil => intro scope; simp [scopeAfter]
   | cons step rest ih =>
@@ -1232,13 +1204,13 @@ private theorem reference_spec (steps : List Step) (hsteps : Step.target ∉ ste
       refine WP.spec_mono (ih hrest _) ?_
       intro r hr
       rw [hr]
-      simp [KeepsValue]
+      simp [IsMereReference]
     | concatenation =>
       simp only [scopeAfter, enter, ReadScope.in_concatenation, bind_ok]
       refine WP.spec_mono (ih hrest _) ?_
       intro r hr
       rw [hr]
-      simp [KeepsValue]
+      simp [IsMereReference]
     | window opened definition =>
       cases definition <;> cases halias : scope.alias_from <;> cases href : scope.is_reference <;>
         simp only [scopeAfter, enter, ReadScope.in_window, WindowAlias.is_alias, halias, href,
@@ -1246,7 +1218,7 @@ private theorem reference_spec (steps : List Step) (hsteps : Step.target ∉ ste
         refine WP.spec_mono (ih hrest _) ?_ <;>
         intro r hr <;>
         rw [hr] <;>
-        simp [KeepsValue]
+        simp [IsMereReference]
 
 /-- `outer` lead from the root to a target, and `inner` from there to a reference. A value from a
     window settles that reference as the two theorems above say, except when the value was found by
@@ -1265,7 +1237,7 @@ theorem value_after_broken_cycle_settles_iff_no_mere_reference (outer inner : Li
       r = true ↔
         (Step.container ∈ inner ∨
           ∃ first, OutermostWithValue outer first ∧ first.val ≤ index.val) ∧
-          ¬ (cycle_broken = true ∧ ∀ step ∈ inner, KeepsValue step) ⦄ := by
+          ¬ (cycle_broken = true ∧ ∀ step ∈ inner, IsMereReference step) ⦄ := by
   obtain ⟨before, hbefore, -⟩ := spec_result (alias_from_spec outer)
   obtain ⟨settled, hsettled, hsettledspec⟩ :=
     spec_result (target_is_settled_iff_a_field_has_its_value outer index)

@@ -4,7 +4,10 @@
 
 use alloc::vec::Vec;
 
-use fraktor_config_domain::resolve::{LayerWindow, OpenWindow, WindowAlias};
+use fraktor_config_domain::{
+  merge::ValueKind,
+  resolve::{LayerWindow, OpenWindow, ReadScope, WindowAlias},
+};
 
 use crate::{
   resolve::RetainedLayers,
@@ -21,8 +24,6 @@ pub(crate) struct SelfRefWindow {
   window: LayerWindow,
   /// The layers that `window` selects.
   layers: Vec<ConfigValue>,
-  /// Whether the field has the value of the substitution that is its definition.
-  alias: WindowAlias,
   /// Results found while this window was the innermost one. They may have looked backward in it, so
   /// they hold until it closes.
   retained: RetainedLayers,
@@ -54,24 +55,18 @@ impl SelfRefWindow {
     // The position of the first window of a definition identifies the definition.
     let definition_id = u32::try_from(same.unwrap_or(windows.len())).unwrap_or(u32::MAX);
     let key = OpenWindow::new(path_id, definition_id);
-    Self {
-      key,
-      path: path.clone(),
-      definition,
-      window,
-      layers,
-      alias: WindowAlias::Separate,
-      retained: RetainedLayers::default(),
-    }
+    Self { key, path: path.clone(), definition, window, layers, retained: RetainedLayers::default() }
   }
 
-  /// Decides whether the definition is an alias. `is_hidden` tells whether a later definition in this
-  /// stack has a value. The innermost of `windows` at the same path led here.
-  pub(crate) fn with_alias(mut self, windows: &[Self], is_hidden: bool) -> Self {
+  /// Decides whether the definition, which is entered in `scope` inside `windows`, is an alias.
+  /// `is_hidden` tells whether a later definition in this stack has a value.
+  pub(crate) fn alias(&self, windows: &[Self], scope: ReadScope, is_hidden: bool) -> WindowAlias {
     let is_substitution = matches!(self.definition, ConfigValue::Unresolved(Unresolved::Substitution { .. }));
-    let outer = Self::innermost(windows, &self.path).map(|outer| windows[outer].alias);
-    self.alias = WindowAlias::decide(is_substitution, is_hidden, outer);
-    self
+    let outer = windows.iter().rposition(|window| self.path.starts_with(&window.path));
+    let has_fallback = self.layers.first().is_some_and(|layer| {
+      matches!(layer.value_kind(), ValueKind::Object | ValueKind::ClosedObject | ValueKind::Unresolved)
+    });
+    WindowAlias::decide(is_substitution, is_hidden, has_fallback, outer, scope)
   }
 
   /// Returns the index of the innermost of `windows` at exactly `path`.
@@ -89,10 +84,6 @@ impl SelfRefWindow {
 
   pub(crate) fn window(&self) -> LayerWindow {
     self.window
-  }
-
-  pub(crate) fn alias(&self) -> WindowAlias {
-    self.alias
   }
 
   pub(crate) fn layers(&self) -> &[ConfigValue] {

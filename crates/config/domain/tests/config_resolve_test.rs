@@ -332,6 +332,9 @@ fn a_value_read_counts_unless_it_settles_the_reference() {
     (chain.in_target().in_container().in_target(), [false; 4]),
     // A chain that starts later does not reach back.
     (chain.in_concatenation().in_window(2, WindowAlias::Alias).in_target(), [false, false, true, true]),
+    // A field that merges its earlier definitions changes the values from the windows outside it.
+    (outside.in_window(1, WindowAlias::Merged).in_target(), [false, true, true, true]),
+    (chain.in_window(2, WindowAlias::Merged).in_target(), [false, false, true, true]),
     // A part of the target itself is settled as the target is, and its containers settle everything.
     (chain.in_target().in_concatenation(), [false, true, true, true]),
     (outside.in_target().in_container(), [true; 4]),
@@ -362,6 +365,7 @@ fn a_value_from_a_broken_cycle_settles_no_mere_reference() {
     (target, false),
     (target.in_target(), false),
     (target.in_window(2, WindowAlias::Alias), false),
+    (target.in_window(2, WindowAlias::Merged), false),
     // A container or a concatenation of the target, or a definition that is no alias, reads the value.
     (target.in_container(), true),
     (target.in_container().in_window(2, WindowAlias::Alias), true),
@@ -381,15 +385,33 @@ fn a_value_from_a_broken_cycle_settles_no_mere_reference() {
 
 #[test]
 fn a_window_is_an_alias_only_while_mere_unhidden_substitutions_lead_to_it() {
-  for (is_substitution, is_hidden) in [(false, false), (false, true), (true, false), (true, true)] {
-    let decide = |outer| WindowAlias::decide(is_substitution, is_hidden, outer);
-    let own = if is_substitution && !is_hidden { WindowAlias::Alias } else { WindowAlias::Separate };
-    assert_eq!(decide(None), own);
-    assert_eq!(decide(Some(WindowAlias::Alias)), own);
-    // The definition that led here is no alias, so the field has another value.
-    assert_eq!(decide(Some(WindowAlias::Separate)), WindowAlias::Separate);
+  let outside = ReadScope::outside();
+  let chain = outside.in_window(1, WindowAlias::Alias).in_target();
+  for (outer, scope, has_outer_value) in [
+    // No later definition of the field is open.
+    (None, outside, true),
+    (None, chain.in_container(), true),
+    // Mere substitutions alone lead here from the later definition, or from a window outside it.
+    (Some(1), chain, true),
+    (Some(2), chain.in_window(2, WindowAlias::Alias), true),
+    // The later definition is no alias, or a container, a concatenation, or a merge is in between.
+    (Some(0), chain, false),
+    (Some(1), chain.in_window(2, WindowAlias::Separate), false),
+    (Some(1), chain.in_container(), false),
+    (Some(1), chain.in_concatenation(), false),
+    (Some(1), chain.in_window(2, WindowAlias::Merged).in_target(), false),
+    // An alias inside the container starts anew, and does not reach back to the later definition.
+    (Some(1), chain.in_container().in_window(2, WindowAlias::Alias).in_target(), false),
+  ] {
+    for (is_substitution, is_hidden) in [(false, false), (false, true), (true, false), (true, true)] {
+      let decide = |has_fallback| WindowAlias::decide(is_substitution, is_hidden, has_fallback, outer, scope);
+      let is_alias = is_substitution && !is_hidden && has_outer_value;
+      let expected = if is_alias { [WindowAlias::Alias, WindowAlias::Merged] } else { [WindowAlias::Separate; 2] };
+      assert_eq!([decide(false), decide(true)], expected, "outer={outer:?} scope={scope:?}");
+    }
   }
   assert!(WindowAlias::Alias.is_alias());
+  assert!(WindowAlias::Merged.is_alias());
   assert!(!WindowAlias::Separate.is_alias());
 }
 

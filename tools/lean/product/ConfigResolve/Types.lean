@@ -71,7 +71,7 @@ structure resolve.open_window.OpenWindow where
   definition : Std.U32
 
 /-- [fraktor_config_domain::resolve::read_scope::ReadScope]
-    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 19:0-26:1
+    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 21:0-28:1
     Visibility: public -/
 structure resolve.read_scope.ReadScope where
   settled_from : Option Std.Usize
@@ -79,11 +79,12 @@ structure resolve.read_scope.ReadScope where
   is_reference : Bool
 
 /-- [fraktor_config_domain::resolve::window_alias::WindowAlias]
-    Source: 'crates/config/domain/src/resolve/window_alias.rs', lines 7:0-12:1
+    Source: 'crates/config/domain/src/resolve/window_alias.rs', lines 9:0-17:1
     Visibility: public -/
 @[discriminant isize]
 inductive resolve.window_alias.WindowAlias where
 | Alias : resolve.window_alias.WindowAlias
+| Merged : resolve.window_alias.WindowAlias
 | Separate : resolve.window_alias.WindowAlias
 
 /-- [fraktor_config_domain::resolve::resolve_verdict::ResolveVerdict]

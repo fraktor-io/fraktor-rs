@@ -4919,7 +4919,7 @@ pub fn fraktor_config_domain::resolve::VisitStack::new(capacity: usize) -> Self	
 pub fn fraktor_config_domain::resolve::VisitStack::pop(&mut self) -> Option<u32>	config-resolve-domain
 pub fn fraktor_config_domain::resolve::VisitStack::push(&mut self, node: u32) -> Result<(), VisitError>	config-resolve-domain
 pub fn fraktor_config_domain::resolve::VisitStack::restarted(&self) -> Self	config-resolve-domain
-pub fn fraktor_config_domain::resolve::WindowAlias::decide(is_substitution: bool, is_hidden: bool, outer: Option<Self>) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::WindowAlias::decide(is_substitution: bool, is_hidden: bool, has_fallback: bool, outer: Option<usize>, scope: ReadScope) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::WindowAlias::is_alias(self) -> bool	config-resolve-domain
 pub fn fraktor_config_domain::resolve::WindowReads::found_nothing_in(self, open_windows: usize) -> bool	config-resolve-domain
 pub fn fraktor_config_domain::resolve::WindowReads::found_value_in(self, open_windows: usize) -> bool	config-resolve-domain
@@ -8391,6 +8391,7 @@ pub fraktor_config_domain::resolve::TargetRetention::Retained	config-resolve-dom
 pub fraktor_config_domain::resolve::VisitError::Cycle	config-resolve-domain
 pub fraktor_config_domain::resolve::VisitError::DepthExceeded	config-resolve-domain
 pub fraktor_config_domain::resolve::WindowAlias::Alias	config-resolve-domain
+pub fraktor_config_domain::resolve::WindowAlias::Merged	config-resolve-domain
 pub fraktor_config_domain::resolve::WindowAlias::Separate	config-resolve-domain
 pub fraktor_config_domain::resolve::WindowRelevance::Irrelevant	config-resolve-domain
 pub fraktor_config_domain::resolve::WindowRelevance::Relevant	config-resolve-domain
