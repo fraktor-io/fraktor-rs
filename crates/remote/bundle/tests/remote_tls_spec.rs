@@ -125,37 +125,44 @@ fn refuse_a_client_without_a_trusted_certificate() {
   }
 }
 
-/// `SSLEngineProvider.scala:30-42`, `ArteryTcpTransport.scala:145,261`.
+/// `SSLEngineProvider.scala:30-42`, `ArteryTcpTransport.scala:145,261`. The names of the protocols and the cipher
+/// suites are those of `reference.conf:1224-1235`.
 #[test]
 fn show_the_peer_to_the_verifiers() {
   let certificates = Certificates::new();
-  let seen = Arc::new(Mutex::new(Vec::new()));
-  let record = |side: &'static str| {
-    let seen = Arc::clone(&seen);
-    move |hostname: &str, session: &TlsSession| {
-      seen.lock().expect("seen").push((side, hostname.to_owned(), session.peer_certificates().to_vec()));
-      Ok(())
+  for (version, protocol, cipher_suite) in
+    [(&TLS13, "TLSv1.3", "TLS_AES_256_GCM_SHA384"), (&TLS12, "TLSv1.2", "TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384")]
+  {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let record = |side: &'static str| {
+      let seen = Arc::clone(&seen);
+      move |hostname: &str, session: &TlsSession| {
+        seen.lock().expect("seen").push((side, hostname.to_owned(), session.clone()));
+        Ok(())
+      }
+    };
+    let engines: Engines = Arc::new(
+      RustlsEngineProvider::new(
+        certificates.server_config(&certificates.server, version),
+        certificates.client_config(Some(&certificates.client), version),
+      )
+      .with_client_verifier(record("client"))
+      .with_server_verifier(record("server")),
+    );
+    let session_with =
+      |peer: &Identity| TlsSession::new(protocol.to_owned(), cipher_suite.to_owned(), vec![peer.certificate.to_vec()]);
+    for stack in stacks() {
+      let session = Connector::new(stack.clone()).connect(Arc::clone(&engines), &engines).session.expect("open");
+      assert_eq!(session.close(), Ok(0), "{stack:?}");
+      let mut seen = seen.lock().expect("seen");
+      seen.sort_by_key(|(side, ..)| *side);
+      let expected = [
+        ("client", "localhost".to_owned(), session_with(&certificates.server)),
+        ("server", "127.0.0.1".to_owned(), session_with(&certificates.client)),
+      ];
+      assert_eq!(*seen, expected, "{stack:?}");
+      seen.clear();
     }
-  };
-  let engines: Engines = Arc::new(
-    RustlsEngineProvider::new(
-      certificates.server_config(&certificates.server, &TLS13),
-      certificates.client_config(Some(&certificates.client), &TLS13),
-    )
-    .with_client_verifier(record("client"))
-    .with_server_verifier(record("server")),
-  );
-  for stack in stacks() {
-    let session = Connector::new(stack.clone()).connect(Arc::clone(&engines), &engines).session.expect("open");
-    assert_eq!(session.close(), Ok(0), "{stack:?}");
-    let mut seen = seen.lock().expect("seen");
-    seen.sort();
-    let expected = [
-      ("client", "localhost".to_owned(), vec![certificates.server.certificate.to_vec()]),
-      ("server", "127.0.0.1".to_owned(), vec![certificates.client.certificate.to_vec()]),
-    ];
-    assert_eq!(*seen, expected, "{stack:?}");
-    seen.clear();
   }
 }
 
