@@ -1,7 +1,24 @@
-category: 環境の違い（no_std / 手動駆動系の制約による非ブロッキング初期化。親子アクター階層と停止伝播は原典と同一）
-topic: MaterializerGuardian 配下の StreamSupervisor 起動における非ブロッキング外部アタッチ
-pekko_source: '`stream/src/main/scala/org/apache/pekko/stream/impl/MaterializerGuardian.scala:58-85` および `stream/src/main/scala/org/apache/pekko/stream/SystemMaterializer.scala:52-115`（guardian コンストラクタ内 `context.actorOf` + `Promise`/`ask`/`Await.result`）'
-current_behavior: '原典は `MaterializerGuardian` のコンストラクタと `receive` 内で `context.actorOf` により `StreamSupervisor` を起動し、`SystemMaterializer` 拡張側が `Promise` / `ask` + `Await.result` で同期的に完了を待つ。fraktor は `no_std`（`blocking-api` 無効・`thumbv7em`・`wasm32`）および手動駆動 `ChannelBoundary` をサポートし、`library_extension!` により `ActorSystem::new` 内で `SystemMaterializer` が先行起動されるため、起動中に `Await` すると手動駆動系でデッドロックし `no_std` では実行できない。そのため `SystemMaterializer::create` と `create_additional_system_materializer*` は `/system/Materializers`（`INTERNAL_DISPATCHER_ID`）配下へ `WeakActorSystem::try_spawn_child` で `StreamSupervisor-N` を非ブロッキングに直接子アタッチし、親子階層・既定/追加の独立性・終了伝播は原典と同一に保つ。'
-issue: '#2787'
-resolution_plan: 環境の違いとして確定（`no_std` および手動駆動 `ChannelBoundary` サポートが続く限り非ブロッキング子アタッチを維持）
+category: Environment (`no_std` and a system driven by hand have no other thread to run the guardian; approved by the owner on 2026-12-26)
+topic: Who starts the `StreamSupervisor` under `/system/Materializers` on `no_std` and on a manually driven `ChannelBoundary`
+pekko_source: >-
+  stream/src/main/scala/org/apache/pekko/stream/impl/MaterializerGuardian.scala:58-85,
+  stream/src/main/scala/org/apache/pekko/stream/SystemMaterializer.scala:52-115
+current_behavior: >-
+  In Pekko, `MaterializerGuardian` starts the `StreamSupervisor` itself, in its constructor for the default
+  materializer and in `receive` for each additional one, and `SystemMaterializer` blocks for it with
+  `Await.result` on a `Promise` or an `ask`. fraktor does the same wherever an executor runs the internal
+  dispatcher, on `std` threads and on Tokio alike. This difference covers only `no_std` and a manually driven
+  `ChannelBoundary`. There only the caller could run the guardian, and `ActorSystem::new` creates the
+  extension before anybody drives the system, so a blocked caller would never wake. `SystemMaterializer`
+  therefore attaches the `StreamSupervisor` to `/system/Materializers` with
+  `WeakActorSystem::try_spawn_child` and does not wait. The parent, the names, the independence of the
+  default and the additional materializers, and the end with the system are as in Pekko.
+issue: '#3022'
+resolution_plan: >-
+  Approved by owner (2026-12-26, #3022) for `no_std` and a manually driven `ChannelBoundary` only. The
+  difference stays while fraktor supports systems without a thread of their own. If those get one, let the
+  guardian start every supervisor and delete this entry. The approval does not name a system from
+  `spawn_system` whose setup holds no `DispatcherPrerequisites`. No executor runs its actors either, and its
+  Tokio task starts to drive it only after `ActorSystem::with_setup` has returned, so it takes the same path
+  until the owner decides on it (#3022).
 status: —

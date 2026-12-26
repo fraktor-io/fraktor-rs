@@ -217,6 +217,29 @@ impl SharedTables {
     }))
   }
 
+  /// Returns whether an executor runs the mailboxes of the dispatcher `id`, and not
+  /// whoever drives the system or sends to the actor.
+  pub(crate) fn dispatcher_has_executor(&self, id: &str) -> bool {
+    if self.manual.pool().is_none() {
+      return false;
+    }
+    let site = self.inner.with(|state| {
+      let DispatcherLookup::Configured(dispatcher) = self.resolve_dispatcher_id_in(state, id) else {
+        return None;
+      };
+      let kind = state.dispatchers.kind_of(dispatcher.id);
+      (kind != Some(DispatcherKind::CallingThread)).then(|| self.site_in(state, dispatcher.id, kind))
+    });
+    match site {
+      | Some(MailboxSite::Shared(_, _) | MailboxSite::Pinned(_, _)) => true,
+      | Some(MailboxSite::Inherited(executor)) => {
+        executor.default_factory.is_some()
+          || (executor.is_builtin && self.builtin_factory_for(&executor.dispatcher).is_some())
+      },
+      | Some(MailboxSite::ByHand(_)) | None => false,
+    }
+  }
+
   /// Plans the mailbox of a built-in guardian (`/`, `/user`, `/system`),
   /// mirroring `LocalActorRefProvider.rootGuardian` / `guardian` /
   /// `systemGuardian` (`ActorRefProvider.scala:322-324`, `:543-606`):

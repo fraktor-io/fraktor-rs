@@ -2876,6 +2876,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::coord
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::dead_letters(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::default_task_executor(&self) -> Arc<dyn TaskExecutor>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::describe_failure(&self, error: &ActorError) -> Option<ActorError>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::dispatcher_has_executor(&self, id: &str) -> bool	stream-system-materializer-guardian
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::event_stream(&self) -> Option<EventStream>	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::extension<E: ExtensionId>(&self, id: &E) -> Result<Arc<E::Ext>, ExtensionError>	extension-registration
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::foreign_cell_origin_address(&self, reference: &ActorRef) -> Option<Address>	typed-actor-ref-resolver

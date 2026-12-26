@@ -15,7 +15,10 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Real-path `quint-connect` MBT replay of `specs/interface/system_materializer_guardian_contract.qnt`
-//! against both manually driven and multi-threaded pooled `ActorSystem`s (#2787).
+//! against both manually driven and multi-threaded pooled `ActorSystem`s (#2787, #3022).
+//!
+//! The spec starts either system. Each creation on the pooled one runs while its internal
+//! dispatcher holds every run back, which shows whether the caller waits for the guardian.
 
 use std::{
   env,
@@ -27,14 +30,9 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
-  actor::{
-    actor_ref::ActorRef, actor_system::ActorSystem, setup::ActorSystemSetup, supervision::ActorError, Actor,
-    ActorContext, Props,
-  },
-  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
-  executor::ShardBoundary,
+  actor::{actor_ref::ActorRef, actor_system::ActorSystem, supervision::ActorError, Actor, ActorContext, Props},
   message::Message,
 };
 use fraktor_stream_kernel::kernel::{
@@ -49,32 +47,67 @@ use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
+use crate::gated_executor::GatedExecutor;
 use crate::mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant};
 
 const SPEC: &str = "specs/interface/system_materializer_guardian_contract.qnt";
 
 const RUNS: &[(&str, usize)] = &[
+  ("creationAwaitsGuardianTest", 2),
+  ("creationAwaitsGuardianManualTest", 2),
   ("eagerStartupAndDefaultMaterializeTest", 2),
   ("shutdownAdditionalAloneTest", 3),
   ("additionalShutdownIsolatesDefaultTest", 5),
   ("contextBoundStopsWithParentTest", 4),
   ("systemTerminationCascadesToAllMaterializersTest", 5),
+  ("eagerStartupAndDefaultMaterializeManualTest", 2),
+  ("shutdownAdditionalAloneManualTest", 3),
+  ("additionalShutdownIsolatesDefaultManualTest", 5),
+  ("contextBoundStopsWithParentManualTest", 4),
+  ("systemTerminationCascadesToAllMaterializersManualTest", 5),
 ];
 
 const MUTANTS: &[Mutant<'_>] = &[
   Mutant {
+    name: "AttachWithoutGuardianMutant",
+    run: "creationAwaitsGuardianTest",
+    edits: &[(
+      "lastAction' = CreateAdditional,\n    autoDriven' = autoDriven,\n    awaited' = autoDriven,",
+      "lastAction' = CreateAdditional,\n    autoDriven' = autoDriven,\n    awaited' = false,",
+    )],
+    violates: ("inv_creation_awaits_guardian_when_auto_driven", "createAdditional"),
+    diverges: "creationAwaitsGuardianTest step 1 CreateAdditional.awaited: expected false, got true",
+  },
+  Mutant {
+    name: "StartWithoutGuardianMutant",
+    run: "eagerStartupAndDefaultMaterializeTest",
+    edits: &[("autoDriven' = auto,\n    awaited' = auto,", "autoDriven' = auto,\n    awaited' = false,")],
+    violates: ("inv_creation_awaits_guardian_when_auto_driven", "initAuto"),
+    diverges: "eagerStartupAndDefaultMaterializeTest step 0 Init.awaited: expected false, got true",
+  },
+  Mutant {
+    name: "AwaitOnManualSystemMutant",
+    run: "creationAwaitsGuardianManualTest",
+    edits: &[(
+      "lastAction' = CreateAdditional,\n    autoDriven' = autoDriven,\n    awaited' = autoDriven,",
+      "lastAction' = CreateAdditional,\n    autoDriven' = autoDriven,\n    awaited' = true,",
+    )],
+    violates: ("inv_creation_awaits_guardian_when_auto_driven", "createAdditional"),
+    diverges: "creationAwaitsGuardianManualTest step 1 CreateAdditional.awaited: expected true, got false",
+  },
+  Mutant {
     name: "LazyOnlyMutant",
     run: "eagerStartupAndDefaultMaterializeTest",
     edits: &[("eagerExtensionLoaded' = true,", "eagerExtensionLoaded' = false,")],
-    violates: ("inv_eager_loaded", "init"),
+    violates: ("inv_eager_loaded", "initAuto"),
     diverges: "eagerStartupAndDefaultMaterializeTest step 0 Init.eagerExtensionLoaded: expected false, got true",
   },
   Mutant {
     name: "SharedShutdownFlagMutant",
     run: "shutdownAdditionalAloneTest",
     edits: &[(
-      "lastAction' = ShutdownAdditional,\n    systemAlive' = systemAlive,\n    eagerExtensionLoaded' = eagerExtensionLoaded,\n    defaultAlive' = defaultAlive,",
-      "lastAction' = ShutdownAdditional,\n    systemAlive' = systemAlive,\n    eagerExtensionLoaded' = eagerExtensionLoaded,\n    defaultAlive' = false,",
+      "lastAction' = ShutdownAdditional,\n    autoDriven' = autoDriven,\n    awaited' = awaited,\n    systemAlive' = systemAlive,\n    eagerExtensionLoaded' = eagerExtensionLoaded,\n    defaultAlive' = defaultAlive,",
+      "lastAction' = ShutdownAdditional,\n    autoDriven' = autoDriven,\n    awaited' = awaited,\n    systemAlive' = systemAlive,\n    eagerExtensionLoaded' = eagerExtensionLoaded,\n    defaultAlive' = false,",
     )],
     violates: ("inv_additional_shutdown_isolates_default", "shutdownAdditional"),
     diverges: "shutdownAdditionalAloneTest step 2 ShutdownAdditional.defaultAlive: expected false, got true",
@@ -102,12 +135,12 @@ const MUTANTS: &[Mutant<'_>] = &[
   },
 ];
 
-fn dilated(duration: Duration) -> Duration {
+pub(crate) fn dilated(duration: Duration) -> Duration {
   let factor = env::var("FRAKTOR_TEST_TIME_FACTOR").ok().and_then(|s| s.parse::<f64>().ok()).unwrap_or(1.0);
   duration.mul_f64(factor.max(1.0))
 }
 
-fn wait_until(cond: impl Fn() -> bool, msg: &str) {
+pub(crate) fn wait_until(cond: impl Fn() -> bool, msg: &str) {
   let deadline = Instant::now() + dilated(Duration::from_secs(3));
   while !cond() && Instant::now() < deadline {
     thread::sleep(dilated(Duration::from_millis(2)));
@@ -150,7 +183,7 @@ impl GraphStage for KeepGoingStage {
   }
 }
 
-fn build_keep_going_graph() -> (ClosedGraph<NotUsed>, Arc<AtomicBool>) {
+pub(crate) fn build_keep_going_graph() -> (ClosedGraph<NotUsed>, Arc<AtomicBool>) {
   let started = Arc::new(AtomicBool::new(false));
   let mut dsl = GraphDsl::new();
   dsl.add(KeepGoingStage { started: started.clone() });
@@ -177,6 +210,8 @@ impl Actor for ParentActor {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct GuardianState {
+  auto_driven: bool,
+  awaited: bool,
   system_alive: bool,
   eager_extension_loaded: bool,
   default_alive: bool,
@@ -187,8 +222,25 @@ struct GuardianState {
   last_graph_accepted: bool,
 }
 
+/// Runs `create` while `internal` holds every run back, and returns whether it waited for one.
+fn waits_for_guardian<T: Send>(internal: &GatedExecutor, create: impl FnOnce() -> T + Send) -> (T, bool) {
+  internal.hold();
+  thread::scope(|scope| {
+    let caller = scope.spawn(create);
+    let deadline = Instant::now() + dilated(Duration::from_millis(50));
+    while !caller.is_finished() && Instant::now() < deadline {
+      thread::sleep(Duration::from_millis(1));
+    }
+    let waited = !caller.is_finished();
+    internal.release();
+    (caller.join().expect("the creation does not panic"), waited)
+  })
+}
+
 struct GuardianHarness {
-  pooled: bool,
+  /// The internal dispatcher of a pooled system, and none for a system driven by hand.
+  internal: Option<GatedExecutor>,
+  awaited: bool,
   system: ActorSystem,
   sys_mat: Arc<SystemMaterializer>,
   eager_loaded: bool,
@@ -201,23 +253,11 @@ struct GuardianHarness {
 
 impl GuardianHarness {
   fn new(pooled: bool) -> Self {
-    let boundary = Arc::new(ChannelBoundary::new());
-    let mut system = if pooled {
-      let disp = Dispatchers::with_defaults()
-        .with_executor(
-          DEFAULT_DISPATCHER_ID,
-          boundary.default_dispatcher_executor_factory().unwrap(),
-          Throughput::new(5),
-        )
-        .with_executor(
-          INTERNAL_DISPATCHER_ID,
-          boundary.internal_dispatcher_executor_factory().unwrap(),
-          Throughput::new(5),
-        );
-      let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(disp);
-      ActorSystem::with_setup("SystemMaterializerMbtPooled", boundary, setup)
-    } else {
-      ActorSystem::new("SystemMaterializerMbtManual", boundary)
+    let internal = pooled.then(GatedExecutor::new);
+    let (mut system, awaited) = match &internal {
+      | Some(internal) => waits_for_guardian(internal, || internal.start_system("SystemMaterializerMbtPooled")),
+      // Were the start to wait for the guardian here, it would never end.
+      | None => (ActorSystem::new("SystemMaterializerMbtManual", Arc::new(ChannelBoundary::new())), false),
     };
     let eager_loaded = system.has_extension(&SystemMaterializerId);
     let sys_mat = SystemMaterializer::get(&system);
@@ -228,7 +268,8 @@ impl GuardianHarness {
       system.run_until_idle();
     }
     Self {
-      pooled,
+      internal,
+      awaited,
       system,
       sys_mat,
       eager_loaded,
@@ -241,7 +282,7 @@ impl GuardianHarness {
   }
 
   fn settle(&mut self, cond: impl Fn() -> bool, msg: &str) {
-    if self.pooled {
+    if self.internal.is_some() {
       wait_until(cond, msg);
     } else {
       self.system.run_until_idle();
@@ -250,14 +291,20 @@ impl GuardianHarness {
   }
 
   fn create_additional(&mut self) {
-    let mat = self.sys_mat.create_additional_system_materializer().expect("additional materializer");
+    let sys_mat = &self.sys_mat;
+    let (created, awaited) = match &self.internal {
+      | Some(internal) => waits_for_guardian(internal, || sys_mat.create_additional_system_materializer()),
+      | None => (sys_mat.create_additional_system_materializer(), false),
+    };
+    let mat = created.expect("additional materializer");
+    self.awaited = awaited;
     let sup_path = mat.supervisor().expect("wired supervisor").actor_ref().path().to_string();
     assert!(
       sup_path.contains("/system/Materializers/StreamSupervisor-"),
       "additional supervisor must live under /system/Materializers, got {sup_path}"
     );
     self.additional.push(mat);
-    if !self.pooled {
+    if self.internal.is_none() {
       self.system.run_until_idle();
     }
   }
@@ -314,7 +361,7 @@ impl GuardianHarness {
   }
 
   fn terminate_system(&mut self) {
-    if self.pooled {
+    if self.internal.is_some() {
       self.system.terminate();
       wait_until(
         || {
@@ -341,6 +388,8 @@ impl GuardianHarness {
     let additional_alive = self.additional.iter().filter(|m| !m.is_shutdown()).count() as i64;
     let context_mat_alive = self.context_slot.lock().expect("slot").as_ref().is_some_and(|m| !m.is_shutdown());
     GuardianState {
+      auto_driven: self.internal.is_some(),
+      awaited: self.awaited,
       system_alive: !self.system.is_terminated(),
       eager_extension_loaded: self.eager_loaded,
       default_alive: !self.sys_mat.materializer().is_shutdown(),
@@ -353,19 +402,9 @@ impl GuardianHarness {
   }
 }
 
+#[derive(Default)]
 struct GuardianDriver {
-  pooled: bool,
   harness: Option<GuardianHarness>,
-}
-
-impl GuardianDriver {
-  fn manual() -> Self {
-    Self { pooled: false, harness: None }
-  }
-
-  fn pooled() -> Self {
-    Self { pooled: true, harness: None }
-  }
 }
 
 impl ReplayDriver for GuardianDriver {
@@ -377,7 +416,8 @@ impl ReplayDriver for GuardianDriver {
 
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
     match step.action_taken() {
-      | "Init" => self.harness = Some(GuardianHarness::new(self.pooled)),
+      | "Init" => self.harness = Some(GuardianHarness::new(true)),
+      | "InitManual" => self.harness = Some(GuardianHarness::new(false)),
       | "CreateAdditional" => self.harness.as_mut().expect("initialized").create_additional(),
       | "CreateContextMat" => self.harness.as_mut().expect("initialized").create_context_mat(),
       | "MaterializeOnDefault" => self.harness.as_mut().expect("initialized").materialize_on_default(),
@@ -418,12 +458,11 @@ impl Driver for GuardianDriver {
 #[test]
 #[ignore = "MBT replay: requires quint CLI"]
 fn system_materializer_guardian_replays_all_runs() {
-  replay_mbt(SPEC, RUNS, GuardianDriver::manual);
-  replay_mbt(SPEC, RUNS, GuardianDriver::pooled);
+  replay_mbt(SPEC, RUNS, GuardianDriver::default);
 }
 
 #[test]
 #[ignore = "MBT negative control: requires quint CLI"]
 fn system_materializer_guardian_rejects_mutants() {
-  assert_rejects_mutants(SPEC, MUTANTS, GuardianDriver::manual);
+  assert_rejects_mutants(SPEC, MUTANTS, GuardianDriver::default);
 }

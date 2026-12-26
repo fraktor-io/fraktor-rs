@@ -127,8 +127,8 @@ impl StreamSupervisor {
     })
   }
 
-  /// Starts the supervisor actor as a child of `guardian` (`/system/Materializers`,
-  /// `MaterializerGuardian.scala:58-85`).
+  /// Attaches the supervisor actor to `guardian` (`/system/Materializers`) without waiting for
+  /// it, for systems in which nobody but the caller could run the guardian (#3022).
   ///
   /// # Errors
   ///

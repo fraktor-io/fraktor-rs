@@ -45,7 +45,7 @@ impl ExtensionId for FailingSystemMaterializerId {
 
 #[test]
 fn guardian_props_uses_internal_dispatcher_and_local_deploy() {
-  let props = SystemMaterializer::guardian_props();
+  let props = SystemMaterializer::guardian_props(Attributes::defaults(), None);
 
   assert_eq!(props.dispatcher(), Some(INTERNAL_DISPATCHER_ID));
   assert_eq!(props.deploy().scope, Scope::Local.into());
