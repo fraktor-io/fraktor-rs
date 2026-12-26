@@ -150,7 +150,12 @@ struct Replay {
 
 impl Replay {
   fn new(fault: Option<Fault>, log: &Log) -> Self {
-    Self { fault, tree: Tree::new(), view: View { seen: Answer::unasked() }, log: Rc::clone(log) }
+    Self {
+      fault,
+      tree: Tree::new(workflow_verify::xtask_cli),
+      view: View { seen: Answer::unasked() },
+      log: Rc::clone(log),
+    }
   }
 
   fn read_header(&mut self, versions: &[&str], listed: bool) {
