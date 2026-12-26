@@ -85,6 +85,11 @@ For the foundational semantics-first rule and ownership model summary, see [port
   - Source: Owner (2026-12-04).
 - **File and directory names**: Even when mirroring Pekko names, keep Rust module file and directory names lowercase `snake_case` (for example, `logging/`, not `Logging/`).
   - Source: Owner (2026-12-05, feedback on `kernel/actor/Logging/`).
+- **Error type names**: End the name of every Rust error type with `Error`. Do not define a new type with a Scala-style `*Exception` name.
+  - When porting a Pekko exception, replace the suffix: `DeathPactException` becomes `DeathPactError`.
+  - Rename the remaining `*Exception` types to `*Error` and migrate all callers in the same PR. Leave no compatibility shim or type alias under the old name (#3038).
+  - `syn-check` `exception-type-name` prints one warning per remaining definition in `crates/*/src/**` on every run. The warnings do not fail the check yet. The rule becomes an error when the count reaches 0.
+  - Source: Owner (2026-12-26, #3038).
 - **One type per file, re-exports, and `syn-check`**:
   - See [Rule-to-Enforcement Mapping](../../AGENTS.md#rule-to-enforcement-mapping) and [syn-check definitions](../../tools/syn-check/README.md) for structural checks.
   - Re-exports form the user-facing surface; internal crate code, tests, and `tools` must import directly from the defining crate path. Only a direct parent wiring a leaf module via `mod x; pub use x::X;` is allowed (#1045).

@@ -2,6 +2,7 @@ use crate::rule::Rule;
 
 mod ambiguous_suffix;
 pub(crate) mod cfg_std_forbid;
+pub(crate) mod exception_type_name;
 pub(crate) mod function_complexity;
 mod hand_over_order;
 mod inline_qualified_path;
@@ -37,5 +38,6 @@ pub(crate) fn all() -> Vec<Box<dyn Rule>> {
     Box::new(tell_self_sender::TellSelfSender),
     Box::new(no_compat_shim::NoCompatShim),
     Box::new(hand_over_order::HandOverOrder),
+    Box::new(exception_type_name::ExceptionTypeName),
   ]
 }

@@ -103,7 +103,7 @@ fn remediation_rejects_empty_and_whitespace() {
 fn every_registered_rule_has_non_empty_actionable_help() {
   let ids = syn_check::rule_ids();
   let helps = syn_check::rule_helps();
-  assert_eq!(ids.len(), 19);
+  assert_eq!(ids.len(), 20);
   assert!(ids.contains(&("function-complexity", true)));
   assert!(ids.contains(&("type-file-name", true)));
   assert_eq!(helps.len(), ids.len());
@@ -230,6 +230,9 @@ fn every_rule_emits_violation_with_non_empty_help_in_json_and_text() {
     "// syn-check: allow(type-per-file) -- forbidden\npub struct Suppressed;\n",
   );
 
+  // 19. exception-type-name
+  write_file(&root.join("crates/demo/src/foo_exception.rs"), "pub struct FooException;\n");
+
   write_file(&root.join("crates/demo/src/complex.rs"), &format!("fn sample() {{ {} }}", "if true {} ".repeat(15)));
   let rules = syn_check::rule_ids().into_iter().map(|(id, _)| id.to_owned()).collect();
   let options = Options { layout: Layout::Ng, rules: Some(rules) };
@@ -243,15 +246,16 @@ fn every_rule_emits_violation_with_non_empty_help_in_json_and_text() {
   expected_rules.insert("suppression");
   assert_eq!(observed_rules, expected_rules, "every rule plus suppression must be covered");
   let config: Value = serde_json::from_str(include_str!("../rules.json")).expect("rules.json");
-  let configured_warning_rules: BTreeSet<&str> = config
+  let mut expected_warning_rules: BTreeSet<&str> = config
     .as_object()
     .expect("object")
     .iter()
     .filter(|(_, policy)| has_warn_severity(policy))
     .map(|(rule, _)| rule.as_str())
     .collect();
+  expected_warning_rules.insert("exception-type-name");
   let observed_warning_rules: BTreeSet<&str> = report.warnings.iter().map(|v| v.rule.as_str()).collect();
-  assert_eq!(observed_warning_rules, configured_warning_rules);
+  assert_eq!(observed_warning_rules, expected_warning_rules);
   assert_eq!(report.warnings.iter().filter(|v| v.rule == "function-complexity").count(), 1);
 
   // Also verify package-cohesion emitted all 4 action variants with valid help.

@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use crate::{
   layout::Layout,
   parse_failure::ParseFailure,
-  rules::{function_complexity, type_per_file::TYPE_FILE_NAME_ID},
+  rules::{exception_type_name, function_complexity, type_per_file::TYPE_FILE_NAME_ID},
   violation::Violation,
 };
 
@@ -88,6 +88,33 @@ impl Report {
       self.parse_failures.len(),
       self.elapsed.as_millis()
     );
+    text
+  }
+
+  /// The `exception-type-name` debt for stderr: a count, then one line per type (#3038).
+  /// `annotate` adds GitHub Actions annotations. Empty when there is no debt.
+  ///
+  /// The count comes first because GitHub shows only the first ten warning annotations of a step.
+  pub fn exception_name_debt(&self, annotate: bool) -> String {
+    let debt: Vec<_> = self.warnings.iter().filter(|warning| warning.rule == exception_type_name::ID).collect();
+    let mut text = String::new();
+    if debt.is_empty() {
+      return text;
+    }
+    let id = exception_type_name::ID;
+    let summary = format!("{} type definitions under crates/ still end in `Exception` (#3038)", debt.len());
+    let _ = writeln!(text, "warning[{id}]: {summary}");
+    if annotate {
+      let _ = writeln!(text, "::warning title={id}::{summary}");
+    }
+    for warning in debt {
+      let path = warning.path.strip_prefix(".").unwrap_or(&warning.path).display();
+      let line = warning.position.line;
+      let _ = writeln!(text, "warning[{id}]: {path}:{line}: {}", warning.message);
+      if annotate {
+        let _ = writeln!(text, "::warning file={path},line={line},title={id}::{}", warning.message);
+      }
+    }
     text
   }
 }

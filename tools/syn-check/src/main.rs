@@ -215,6 +215,7 @@ fn main() -> ExitCode {
             | Format::Json => println!("{}", report.to_json()),
             | Format::Text => print!("{}", report.to_text()),
           }
+          eprint!("{}", report.exception_name_debt(env::var("GITHUB_ACTIONS").is_ok_and(|value| value == "true")));
           if report.is_clean() { ExitCode::SUCCESS } else { ExitCode::from(1) }
         },
         | Err(error) => {
