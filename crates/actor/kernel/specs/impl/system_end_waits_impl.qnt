@@ -452,3 +452,120 @@ module system_end_waits_replay {
       .then(rWakes)
       .expect(s.complete and not(s.callbackDone) and not(contractKept))
 }
+
+// The proof by induction that `quint verify` checks: `inductive` holds at the
+// start, and a step from any state in which it holds keeps it. So `invariant`
+// holds after any number of steps of the model as it is (mode "none").
+//
+// The places of Pekko v2.0.0 for the parts of `hasTheShape` are those at the
+// head of this file. `Mailbox.scala` is in actor/src/main/scala/org/apache/pekko/dispatch.
+module system_end_waits_induction {
+  import system_end_waits_impl as waits
+
+  pure val KINDS = Set("", "msg", "stop", "cb")
+  pure val QUEUES = Set(List(), List("msg"), List("stop"), List("cb"))
+  pure val CALLER_PLACES = Set("idle", "makesSignal", "asleep", "left")
+
+  pure def placeOf(kind: str): str =
+    if (kind == "") "idle" else if (kind == "cb") "callback" else "actor"
+
+  pure def runs(t: waits::State, kind: str): bool =
+    waits::POOL.exists(w => t.work.get(w) == kind)
+
+  pure def queuedOrRuns(t: waits::State, kind: str): bool =
+    t.tickets.indices().exists(i => t.tickets[i] == kind) or runs(t, kind)
+
+  pure def one(holds: bool): int = if (holds) 1 else 0
+
+  // `anywhere` gives each state with these values, so a step must not leave them.
+  pure def isInRange(t: waits::State): bool = and {
+    t.mode == "none",
+    QUEUES.contains(t.tickets),
+    CALLER_PLACES.contains(t.pc.get(waits::CALLER)),
+    t.work.get(waits::CALLER) == "",
+    waits::POOL.forall(w => KINDS.contains(t.work.get(w)) and t.pc.get(w) == placeOf(t.work.get(w))),
+  }
+
+  pure def hasTheShape(t: waits::State): bool = and {
+    isInRange(t),
+    // Each reservation is a queued ticket, a running worker, or a queued guardian
+    // run, and the end of the system goes on in one of them at a time.
+    t.live == length(t.tickets) + one(t.work.get(1) != "") + one(t.work.get(2) != "") + one(t.manualQueued),
+    t.live <= 1,
+    // The caller has asked for the end once it is not idle (`ActorSystem.scala:1118-1141`).
+    (t.pc.get(waits::CALLER) == "idle") iff not(t.actorStopping),
+    t.madeSignal iff Set("asleep", "left").contains(t.pc.get(waits::CALLER)),
+    (t.pc.get(waits::CALLER) == "asleep") iff (t.registered or t.raised),
+    // An actor runs until it has stopped, and it stops only when told to (`Mailbox.scala:262-295`).
+    queuedOrRuns(t, "msg") implies not(t.actorStopped),
+    queuedOrRuns(t, "stop") implies (t.actorStopping and not(t.actorStopped)),
+    t.actorStopped implies t.actorStopping,
+    // The guardians, the hook and the callbacks come after the actor.
+    (t.manualQueued or t.hookWaiting or t.hookAnswered or t.callbackDone or queuedOrRuns(t, "cb"))
+      implies t.actorStopped,
+    // `/system` waits for the hook, and no reservation is held while it does (`ActorRefProvider.scala:338-381`).
+    t.hookWaiting implies and {
+      t.withHook, not(t.hookAnswered), t.live == 0, t.pc.get(waits::CALLER) == "left",
+    },
+    // The callbacks run once, after the hook (`ActorSystem.scala:1335-1364`).
+    queuedOrRuns(t, "cb") implies and {
+      not(t.callbackDone), not(t.hookWaiting), t.withHook implies t.hookAnswered,
+    },
+    t.inCallback iff runs(t, "cb"),
+  }
+
+  // `waits::invariant` for a state that is not yet the state of the model.
+  pure def keepsTheRules(t: waits::State): bool = and {
+    t.live >= 0,
+    not(waits::leftEarly(t)),
+    not(waits::completedBeforeCallback(t)),
+    not(waits::missedWake(t)),
+  }
+
+  action anywhere = {
+    nondet withHook = Bool.oneOf()
+    nondet tickets = QUEUES.oneOf()
+    nondet work1 = KINDS.oneOf()
+    nondet work2 = KINDS.oneOf()
+    nondet callerPlace = CALLER_PLACES.oneOf()
+    nondet manualQueued = Bool.oneOf()
+    nondet actorStopping = Bool.oneOf()
+    nondet actorStopped = Bool.oneOf()
+    nondet hookWaiting = Bool.oneOf()
+    nondet hookAnswered = Bool.oneOf()
+    nondet callbackDone = Bool.oneOf()
+    nondet complete = Bool.oneOf()
+    nondet registered = Bool.oneOf()
+    nondet raised = Bool.oneOf()
+    val t = {
+      mode: "none", withHook: withHook, tickets: tickets,
+      manualQueued: manualQueued, actorStopping: actorStopping, actorStopped: actorStopped,
+      hookWaiting: hookWaiting, hookAnswered: hookAnswered, callbackDone: callbackDone, complete: complete,
+      registered: registered, raised: raised,
+      // `hasTheShape` leaves no other value for these five.
+      live: length(tickets) + one(work1 != "") + one(work2 != "") + one(manualQueued),
+      inCallback: work1 == "cb" or work2 == "cb",
+      madeSignal: Set("asleep", "left").contains(callerPlace),
+      pc: waits::CTX.mapBy(c =>
+        if (c == waits::CALLER) callerPlace else if (c == 1) placeOf(work1) else placeOf(work2)),
+      work: waits::CTX.mapBy(c => if (c == waits::CALLER) "" else if (c == 1) work1 else work2),
+    }
+    all {
+      hasTheShape(t),
+      keepsTheRules(t),
+      waits::s' = t,
+      // The one value that keeps the contract.
+      waits::seen' = { leftEarly: false, completedBeforeCallback: false, missedWake: false },
+    }
+  }
+
+  action init = any { waits::init, anywhere }
+
+  action step = waits::step
+
+  val inductive = and {
+    waits::contractKept,
+    waits::invariant,
+    hasTheShape(waits::s),
+  }
+}
