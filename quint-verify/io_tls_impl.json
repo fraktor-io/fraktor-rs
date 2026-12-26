@@ -1,6 +1,6 @@
 {
   "spec": "crates/stream/kernel/specs/impl/io_tls_impl.qnt",
-  "main": "io_tls",
+  "main": "io_tls_impl",
   "invariant": "invariant",
   "max_steps": 6,
   "timeout_sec": 48,
