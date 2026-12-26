@@ -384,6 +384,26 @@ fn reserve_temp_dir(prefix: &str) -> PathBuf {
   }
 }
 
+/// Copies the specs that `source` imports from files into `dir`, and answers `source` with the
+/// imports naming the copies: quint resolves an import relative to the importing file.
+fn copy_imports(source: &str, spec_dir: &Path, dir: &Path) -> String {
+  let mut copied = String::with_capacity(source.len());
+  for line in source.split_inclusive('\n') {
+    let import = line.trim_start().starts_with("import ").then(|| line.split_once(" from \"")).flatten();
+    let Some((head, (path, tail))) = import.and_then(|(head, rest)| Some((head, rest.split_once('"')?))) else {
+      copied.push_str(line);
+      continue;
+    };
+    let file = spec_dir.join(format!("{path}.qnt"));
+    let imported = fs::read_to_string(&file).unwrap_or_else(|error| panic!("read {}: {error}", file.display()));
+    let imported = copy_imports(&imported, file.parent().expect("a spec directory"), dir);
+    let stem = file.file_stem().expect("a spec name").to_string_lossy();
+    fs::write(dir.join(format!("{stem}.qnt")), imported).expect("write the imported spec");
+    copied.push_str(&format!("{head} from \"./{stem}\"{tail}"));
+  }
+  copied
+}
+
 /// A copy of a spec in a temporary directory of its own.
 struct SpecCopy {
   dir: PathBuf,
@@ -395,6 +415,7 @@ impl SpecCopy {
     let file = Path::new(spec).file_name().expect("a spec file");
     let stem = Path::new(file).file_stem().expect("a spec name").to_string_lossy();
     let dir = reserve_temp_dir(&format!("fraktor-mbt-{stem}-{name}"));
+    let source = copy_imports(source, Path::new(spec).parent().expect("a spec directory"), &dir);
     let copy = Self { spec: dir.join(file), dir };
     fs::write(&copy.spec, source).expect("write the spec");
     copy
