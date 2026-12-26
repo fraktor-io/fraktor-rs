@@ -23,7 +23,9 @@ use alloc::{
 };
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::dispatch::{DefaultDispatcherPolicy, DispatcherRef};
+use fraktor_actor_kernel_domain::dispatch::{
+  ApplicationClaim, DefaultDispatcherPolicy, DispatcherRef, ModuleDispatcherPolicy,
+};
 use fraktor_actor_port::{
   executor::{ExecutorKind, ExecutorSettings, FixedPoolSize},
   DispatcherExecutorFactory,
@@ -399,39 +401,61 @@ impl Dispatchers {
   /// `reference.conf` of a module (`ActorSystem.scala:857`): setting by setting,
   /// so a dispatcher that only names a new parallelism here keeps the kind that
   /// `defaults` gives it. A dispatcher with an executor registered here takes
-  /// nothing but a shutdown timeout, as `registerConfigurator` goes before the
-  /// configuration (`Dispatchers.scala:164-196`).
+  /// nothing but a shutdown timeout, and one that is only configured here keeps
+  /// the executor that `defaults` registers, as `registerConfigurator` goes before
+  /// the configuration and its first call counts (`Dispatchers.scala:159-196, 212-213`).
+  /// [`ModuleDispatcherPolicy`] decides which side goes ahead.
   #[must_use]
   pub(crate) fn with_fallback(mut self, defaults: &Self) -> Self {
-    self.fall_back_to_definitions(defaults);
     self.fall_back_to_executor_settings(defaults);
-    for (id, timeout) in &defaults.shutdown_timeouts {
-      if !self.shutdown_timeouts.iter().any(|(own, _)| own == id) {
-        self.shutdown_timeouts.push((id.clone(), *timeout));
-      }
-    }
-    self.unintercepted.extend(defaults.unintercepted.iter().cloned());
+    self.fall_back_to_shutdown_timeouts(defaults);
+    let refused: Vec<String> =
+      defaults.unintercepted.iter().filter(|id| self.keeps_module_executor(id)).cloned().collect();
+    self.unintercepted.extend(refused);
+    // The definitions come last: they bring executors that this table did not register itself.
+    self.fall_back_to_definitions(defaults);
     self
   }
 
-  /// Takes the dispatchers of `defaults` that this table lacks, and the kinds
-  /// of those whose kind was never given here.
+  /// Returns what this table says about the kind of the dispatcher `id`.
+  fn claim_of(&self, id: &str) -> ApplicationClaim {
+    let is_registered = self.executors.iter().any(|executor| executor.id == id);
+    match self.configs.iter().find(|config| config.id == id).map(|config| config.kind.to_tag()) {
+      | Some(kind) if is_registered => ApplicationClaim::Registered(kind),
+      | Some(kind) if !self.implied_kinds.iter().any(|implied| implied == id) => ApplicationClaim::Named(kind),
+      | _ => ApplicationClaim::Unnamed,
+    }
+  }
+
+  fn keeps_module_executor(&self, id: &str) -> bool {
+    ModuleDispatcherPolicy::keeps_module_executor(self.claim_of(id))
+  }
+
+  /// Takes the dispatchers of `defaults` that this table lacks, the kinds of
+  /// those whose kind was never given here, and the executors of those that have
+  /// none registered here.
   fn fall_back_to_definitions(&mut self, defaults: &Self) {
     for config in &defaults.configs {
-      match self.configs.iter_mut().find(|own| own.id == config.id) {
-        | Some(own) => {
-          if let Some(implied) = self.implied_kinds.iter().position(|id| *id == config.id) {
-            own.kind = config.kind;
-            if !defaults.implied_kinds.contains(&config.id) {
-              self.implied_kinds.swap_remove(implied);
-            }
-          }
-        },
-        | None => {
-          self.configs.push(config.clone());
-          self.implied_kinds.extend(defaults.implied_kinds.iter().filter(|id| **id == config.id).cloned());
-          self.executors.extend(defaults.executors.iter().filter(|executor| executor.id == config.id).cloned());
-        },
+      let id = config.id.as_str();
+      let claim = self.claim_of(id);
+      let registration = defaults.executors.iter().find(|executor| executor.id == id);
+      let kind = DispatcherKind::from_tag(ModuleDispatcherPolicy::merged_kind(
+        id == self.default_id,
+        claim,
+        config.kind.to_tag(),
+        registration.map(|registration| registration.pinned),
+      ));
+      match self.configs.iter_mut().find(|own| own.id == id) {
+        | Some(own) => own.kind = kind,
+        | None => self.configs.push(DispatcherConfig { id: id.to_string(), kind }),
+      }
+      let is_module_open = defaults.implied_kinds.iter().any(|implied| implied == id);
+      self.implied_kinds.retain(|implied| implied != id);
+      if ModuleDispatcherPolicy::is_kind_open(claim, is_module_open) {
+        self.implied_kinds.push(id.to_string());
+      }
+      if ModuleDispatcherPolicy::keeps_module_executor(claim) {
+        self.executors.extend(registration.cloned());
       }
     }
   }
@@ -440,12 +464,23 @@ impl Dispatchers {
   /// except for dispatchers with an executor registered here.
   fn fall_back_to_executor_settings(&mut self, defaults: &Self) {
     for (id, settings) in &defaults.executor_settings {
-      if self.executors.iter().any(|executor| executor.id == *id) {
+      if !self.keeps_module_executor(id) {
         continue;
       }
       match self.executor_settings.iter_mut().find(|(own, _)| own == id) {
         | Some((_, own)) => *own = own.with_fallback(*settings),
         | None => self.executor_settings.push((id.clone(), *settings)),
+      }
+    }
+  }
+
+  /// Takes the shutdown timeouts of `defaults` that this table does not give.
+  fn fall_back_to_shutdown_timeouts(&mut self, defaults: &Self) {
+    for (id, timeout) in &defaults.shutdown_timeouts {
+      let own = self.shutdown_timeouts.iter().find(|(own, _)| own == id).map(|(_, own)| *own);
+      if let Some(first) = ModuleDispatcherPolicy::first_given(own, Some(*timeout)) {
+        self.shutdown_timeouts.retain(|(own, _)| own != id);
+        self.shutdown_timeouts.push((id.clone(), first));
       }
     }
   }
