@@ -21907,6 +21907,109 @@
       "qnt_closure_hash": "ceca9db43f1853bb64b68d0cb7aef611ba3e9690cdd06fd51a9c4b8bd4fe2fcb",
       "itf_json_hash": "7a608034bb928e7267c6ea12a6c647dede74fb481e4e4c49d54228471971ef33"
     },
+    "quint_pr_checks/docsOnlyTest": {
+      "spec": "tools/xtask/specs/quint_pr_checks.qnt",
+      "trace": "itf-cache/traces/quint_pr_checks/docsOnlyTest.itf.json",
+      "kind": "test",
+      "test": "docsOnlyTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "7fb9971b67bfc7aded8d7347f86ffa70d5d643b7058c4d0f62aaf00589925450",
+      "itf_json_hash": "dc835fd7ef1c75b01a38c209512b317e744c7e1f4e433a404ea37c5953ea2d60"
+    },
+    "quint_pr_checks/eventsTest": {
+      "spec": "tools/xtask/specs/quint_pr_checks.qnt",
+      "trace": "itf-cache/traces/quint_pr_checks/eventsTest.itf.json",
+      "kind": "test",
+      "test": "eventsTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "7fb9971b67bfc7aded8d7347f86ffa70d5d643b7058c4d0f62aaf00589925450",
+      "itf_json_hash": "0c06a13ee41b6b59a39b47104dc584cc04249380f95b9b4f86e29029c728e857"
+    },
+    "quint_pr_checks/foldTest": {
+      "spec": "tools/xtask/specs/quint_pr_checks.qnt",
+      "trace": "itf-cache/traces/quint_pr_checks/foldTest.itf.json",
+      "kind": "test",
+      "test": "foldTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "7fb9971b67bfc7aded8d7347f86ffa70d5d643b7058c4d0f62aaf00589925450",
+      "itf_json_hash": "56e7a5dfa57f340b28b65540de1a7f17be6d72663ee77e11c0493f358d77ad40"
+    },
+    "quint_pr_checks/ignoreInvalidPathMutantTest": {
+      "spec": "tools/xtask/specs/quint_pr_checks.qnt",
+      "trace": "itf-cache/traces/quint_pr_checks/ignoreInvalidPathMutantTest.itf.json",
+      "kind": "test",
+      "test": "ignoreInvalidPathMutantTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "7fb9971b67bfc7aded8d7347f86ffa70d5d643b7058c4d0f62aaf00589925450",
+      "itf_json_hash": "556457b57febb7b4c383c9e4c3b680e631a2e7e702df00bda3c18f07a4e4454a"
+    },
+    "quint_pr_checks/init": {
+      "spec": "tools/xtask/specs/quint_pr_checks.qnt",
+      "trace": "itf-cache/traces/quint_pr_checks/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "step",
+      "seed": "0x2879",
+      "max_samples": 10,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "7fb9971b67bfc7aded8d7347f86ffa70d5d643b7058c4d0f62aaf00589925450",
+      "itf_json_hash": "3d2e1f1b9e15f899488a465faf2eb6f3a66249601bf4df06af696ba7a6e15503"
+    },
+    "quint_pr_checks/pathKindsTest": {
+      "spec": "tools/xtask/specs/quint_pr_checks.qnt",
+      "trace": "itf-cache/traces/quint_pr_checks/pathKindsTest.itf.json",
+      "kind": "test",
+      "test": "pathKindsTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "7fb9971b67bfc7aded8d7347f86ffa70d5d643b7058c4d0f62aaf00589925450",
+      "itf_json_hash": "ea67f54963ea010e4280c001416e9827603d9e3100c37e0967662ae6309c4c56"
+    },
+    "quint_pr_checks/runDocsOnlyMutantTest": {
+      "spec": "tools/xtask/specs/quint_pr_checks.qnt",
+      "trace": "itf-cache/traces/quint_pr_checks/runDocsOnlyMutantTest.itf.json",
+      "kind": "test",
+      "test": "runDocsOnlyMutantTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "7fb9971b67bfc7aded8d7347f86ffa70d5d643b7058c4d0f62aaf00589925450",
+      "itf_json_hash": "9c2a5a7321c6167d26694e03978dacfd26274ebdbd9475e3570140b575dc1f15"
+    },
+    "quint_pr_checks/runMergeGroupMutantTest": {
+      "spec": "tools/xtask/specs/quint_pr_checks.qnt",
+      "trace": "itf-cache/traces/quint_pr_checks/runMergeGroupMutantTest.itf.json",
+      "kind": "test",
+      "test": "runMergeGroupMutantTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "7fb9971b67bfc7aded8d7347f86ffa70d5d643b7058c4d0f62aaf00589925450",
+      "itf_json_hash": "637260a2abe6cdbe76a259108bb54e9e3e91d48ae9b361af4adc0cf8ec6386c4"
+    },
+    "quint_pr_checks/skipEmptyDiffMutantTest": {
+      "spec": "tools/xtask/specs/quint_pr_checks.qnt",
+      "trace": "itf-cache/traces/quint_pr_checks/skipEmptyDiffMutantTest.itf.json",
+      "kind": "test",
+      "test": "skipEmptyDiffMutantTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "7fb9971b67bfc7aded8d7347f86ffa70d5d643b7058c4d0f62aaf00589925450",
+      "itf_json_hash": "90505ce791befece92bbd75607419f8ece6f043967d186036649b2181abb294e"
+    },
+    "quint_pr_checks/skipFailedDiffMutantTest": {
+      "spec": "tools/xtask/specs/quint_pr_checks.qnt",
+      "trace": "itf-cache/traces/quint_pr_checks/skipFailedDiffMutantTest.itf.json",
+      "kind": "test",
+      "test": "skipFailedDiffMutantTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "7fb9971b67bfc7aded8d7347f86ffa70d5d643b7058c4d0f62aaf00589925450",
+      "itf_json_hash": "1f3c23e9279e4241d909719aa77c5fef45da1269d23dc903f33dc73f39492a93"
+    },
     "receive_timeout_booking_impl/adjacentDeadlinesTest": {
       "spec": "crates/actor/kernel/specs/impl/receive_timeout_booking_impl.qnt",
       "trace": "itf-cache/traces/receive_timeout_booking_impl/adjacentDeadlinesTest.itf.json",

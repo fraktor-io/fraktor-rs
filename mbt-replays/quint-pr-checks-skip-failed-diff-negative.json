@@ -1,0 +1,18 @@
+{
+  "spec": "tools/xtask/specs/quint_pr_checks.qnt",
+  "source": "tools/xtask/tests/quint_pr_checks_mbt.rs",
+  "layer": "domain",
+  "target_crate": "tools-check-domain",
+  "target_files": [
+    "tools/xtask/tools-check-domain/src/lib.rs",
+    "scripts/select_pr_ci_jobs.py"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "quint_pr_checks_mbt",
+  "test": "skip_failed_diff_diverges",
+  "job": "quint",
+  "step": "Quint PR checks domain MBT"
+}

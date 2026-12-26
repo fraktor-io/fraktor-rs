@@ -2,7 +2,8 @@
   "rust_paths": [
     "tools/xtask/tools-check-domain/src/*",
     "tools/xtask/xtask/src/tools_check.rs",
-    "tools/xtask/specs/tools_check.qnt"
+    "tools/xtask/specs/tools_check.qnt",
+    "tools/xtask/specs/quint_pr_checks.qnt"
   ],
   "src_dir": "tooling",
   "lean_paths": [
