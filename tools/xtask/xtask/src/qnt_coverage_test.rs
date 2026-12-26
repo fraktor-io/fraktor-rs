@@ -390,6 +390,101 @@ module door {
   assert_eq!(spec.unfired_actions, ["lock"]);
 }
 
+/// `mbt::actionTaken` names the chosen leaf, also when an imported `step` makes the choice.
+#[test]
+fn an_imported_choice_in_a_local_step_offers_its_actions() {
+  let main = r#"
+module door {
+  import rules as r from "../interface/rules_contract"
+  action push = r::n' = 1
+  action step = any { push, r::step }
+}
+"#;
+  let rules = r"
+module rules {
+  var n: int
+  action lock = n' = 2
+  action unlock = n' = 3
+  action unused = n' = 4
+  action turns = any { unlock, step }
+  action bugStep = any { unused }
+  action broken = any { bugStep }
+  action wrong = any { bugStep }
+  action step = any { lock, turns, bugStep, broken, wrong }
+}
+";
+  let mut fixture = Fixture::new(SPEC, main);
+  fixture.write("crates/demo/kernel/specs/interface/rules_contract.qnt", rules);
+  let state = |action: &str| json!({ "mbt::actionTaken": action, "n": { "#bigint": "1" } });
+  fixture.trace("door_impl/init", SPEC, &json!({ "states": [state("init"), state("push")] }));
+  let spec = fixture.scan().specs.remove(0);
+  assert_eq!(spec.unfired_actions, ["lock", "unlock"]);
+  assert_eq!((spec.actions_declared, spec.actions_fired), (3, 1));
+
+  fixture.trace("door_impl/more", SPEC, &json!({ "states": [state("lock"), state("unlock")] }));
+  assert_eq!(fixture.scan().specs[0].action_coverage_pct, Some(100.0));
+}
+
+fn taken(actions: &[&str]) -> Value {
+  let states: Vec<_> = actions.iter().map(|action| json!({ "mbt::actionTaken": action })).collect();
+  json!({ "states": states })
+}
+
+/// `main` of the manifest says whose `fire` a trace took. `outer` only runs the step of `left`.
+#[test]
+fn an_action_name_of_two_modules_counts_for_the_module_that_ran() {
+  let text = r"
+module left { action fire = true action rest = true action step = any { fire, rest } }
+module right { import left as l action fire = true action rest = true action step = any { fire, rest } }
+module outer { import left.* }
+";
+  for (fires, other, missed) in
+    [("left", "right", "right::fire"), ("right", "left", "left::fire"), ("outer", "right", "right::fire")]
+  {
+    let mut fixture = Fixture::new(SPEC, text);
+    fixture.trace("door_impl/fires", SPEC, &taken(&["init", "fire", "rest"]));
+    fixture.trace("door_impl/left", SPEC, &taken(&["rest"]));
+    fixture.trace("door_impl/other", SPEC, &taken(&["init", "rest"]));
+    fixture.entries["door_impl/fires"]["main"] = json!(fires);
+    fixture.entries["door_impl/left"]["main"] = json!("left");
+    fixture.entries["door_impl/other"]["main"] = json!(other);
+    let spec = fixture.scan().specs.remove(0);
+    assert_eq!(spec.unfired_actions, [missed], "{fires} ran");
+    assert_eq!((spec.actions_declared, spec.actions_fired), (4, 3), "{fires} ran");
+  }
+}
+
+/// Without `main`, and without a module named after the file, any module may have run.
+#[test]
+fn an_action_of_an_unknown_main_counts_for_each_module() {
+  let text = r"
+module left { action fire = true action rest = true action step = any { fire, rest } }
+module right { action fire = true action step = any { fire } }
+";
+  let mut fixture = Fixture::new(SPEC, text);
+  fixture.trace("door_impl/init", SPEC, &taken(&["fire"]));
+  let spec = fixture.scan().specs.remove(0);
+  assert_eq!(spec.unfired_actions, ["rest"]);
+  assert_eq!((spec.actions_declared, spec.actions_fired), (3, 2));
+}
+
+/// `jump` has a block without a named action, so it is an action and not a choice between some.
+#[test]
+fn a_block_without_a_named_action_offers_nothing() {
+  let text = r"
+module door {
+  var count: int
+  action lone = any { count' = 1, count' = 2 }
+  action jump = any { count' = 3, count' = 4 }
+  action step = any { jump }
+}
+";
+  let mut fixture = Fixture::new(SPEC, text);
+  fixture.trace("door_impl/init", SPEC, &taken(&["init"]));
+  let spec = fixture.scan().specs.remove(0);
+  assert_eq!(spec.unfired_actions, ["jump"]);
+}
+
 /// Quint calls the variable of `b` `x` in both cases, also behind an import without an export.
 #[test]
 fn a_clause_that_opens_another_name_does_not_supply_a_variable() {

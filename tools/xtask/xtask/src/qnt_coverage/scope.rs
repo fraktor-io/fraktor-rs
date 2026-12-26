@@ -123,11 +123,23 @@ impl<'a> Scopes<'a> {
   }
 
   /// The module that ran. Without a known name it can be any module of the spec.
-  fn mains(&self, main: Option<&str>) -> Vec<ModuleId> {
+  pub(super) fn mains(&self, main: Option<&str>) -> Vec<ModuleId> {
     let own = 0..self.own;
     let stem = self.scopes.first().and_then(|scope| scope.file.rsplit('/').next()?.strip_suffix(".qnt"));
     let known = main.or(stem).and_then(|name| own.clone().find(|id| self.module(*id).name == name));
     known.map_or_else(|| own.collect(), |id| vec![id])
+  }
+
+  /// The modules closest to `from` along its clauses that `wanted` accepts, or `from` itself.
+  pub(super) fn nearest(&self, from: ModuleId, wanted: impl Fn(ModuleId) -> bool) -> BTreeSet<ModuleId> {
+    let mut visited = BTreeSet::from([from]);
+    let mut level = visited.clone();
+    while !level.is_empty() && !level.iter().any(|id| wanted(*id)) {
+      let targets = level.iter().flat_map(|id| &self.scopes[*id].links).map(|link| link.target);
+      level = targets.filter(|target| visited.insert(*target)).collect();
+    }
+    level.retain(|id| wanted(*id));
+    level
   }
 
   fn var_from(&self, main: ModuleId, instances: &[&str], var: &str) -> Option<ModuleId> {

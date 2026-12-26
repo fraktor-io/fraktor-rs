@@ -9,6 +9,7 @@ use std::{
 use check_domain::qnt_coverage::{action_origin, ActionOrigin};
 
 use super::{
+  actions::ActionId,
   model::{Model, VarId},
   report::{ActionSource, Coverage, SpecReport},
   shape::{Sighting, TypeId, Variant},
@@ -23,7 +24,8 @@ const ACTION_TAKEN: &str = "mbt::actionTaken";
 pub(super) struct Observed<'a> {
   vars:      BTreeSet<VarId<'a>>,
   sightings: BTreeSet<Sighting>,
-  taken:     BTreeSet<String>,
+  /// The names in `mbt::actionTaken`, each with the module that ran.
+  taken:     BTreeSet<(Option<String>, String)>,
 }
 
 impl<'a> Observed<'a> {
@@ -41,7 +43,7 @@ impl<'a> Observed<'a> {
     for state in states {
       for (name, value) in &state {
         if name == ACTION_TAKEN {
-          self.taken.insert(unqualified(value.as_str().unwrap_or_default()).to_owned());
+          self.taken.insert((trace.main.clone(), unqualified(value.as_str().unwrap_or_default()).to_owned()));
         } else if !name.starts_with("mbt::") && !name.starts_with('#') {
           if !known.contains_key(name) {
             let vars = model.vars_named(trace.main.as_deref(), name);
@@ -95,7 +97,9 @@ pub(super) fn report<'a>(
     },
     | ActionOrigin::ActionTaken => {
       report.action_source = Some(ActionSource::ActionTaken);
-      report.actions = Coverage::new(&model.step_actions, &observed.taken, String::clone, String::clone);
+      let taken = observed.taken.iter().flat_map(|(main, name)| model.actions_named(main.as_deref(), name)).collect();
+      let name = |(name, _): &ActionId<'a>| (*name).to_owned();
+      report.actions = Coverage::new(&model.step_actions, &taken, name, |action| model.step_action_label(action));
     },
     | ActionOrigin::Unknown => {},
   }
