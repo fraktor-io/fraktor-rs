@@ -1338,7 +1338,7 @@ pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::new(raw: u64) 
 pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::next(self) -> Option<Self>	remote-system-message-domain
 pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::raw(self) -> u64	stored-value
 pub const fn fraktor_remote_kernel_domain::timer::FiringVerdict::of(active: Option<u64>, fired: u64, repeating: bool) -> Self	remote-firing-verdict
-pub const fn fraktor_remote_port::tls::TlsSession::new(peer_certificates: Vec<Vec<u8>>) -> Self	remote-tls-session
+pub const fn fraktor_remote_port::tls::TlsSession::new(protocol: String, cipher_suite: String, peer_certificates: Vec<Vec<u8>>) -> Self	remote-tls-session
 pub const fn fraktor_remote_testkit::FakeTimer::new(clock: FakeClock) -> Self	remote-testkit
 pub const fn fraktor_remote_testkit::FakeTransport::is_closed(&self) -> bool	remote-testkit
 pub const fn fraktor_remote_testkit::FakeTransport::new() -> Self	remote-testkit
@@ -6082,7 +6082,9 @@ pub fn fraktor_remote_port::tls::TlsRecordProcessor::receive(&mut self, cipherte
 pub fn fraktor_remote_port::tls::TlsRecordProcessor::send(&mut self, plaintext: &[u8]) -> Result<(), TlsError>	remote-tls-session
 pub fn fraktor_remote_port::tls::TlsRecordProcessor::session(&self) -> Option<TlsSession>	remote-tls-session
 pub fn fraktor_remote_port::tls::TlsRecordProcessor::take_ciphertext(&mut self, ciphertext: &mut Vec<u8>) -> Result<(), TlsError>	remote-tls-session
+pub fn fraktor_remote_port::tls::TlsSession::cipher_suite(&self) -> &str	stored-value
 pub fn fraktor_remote_port::tls::TlsSession::peer_certificates(&self) -> &[Vec<u8>]	stored-value
+pub fn fraktor_remote_port::tls::TlsSession::protocol(&self) -> &str	stored-value
 pub fn fraktor_remote_testkit::FakeClock::advance(&self, delta: Duration)	remote-testkit
 pub fn fraktor_remote_testkit::FakeClock::advance_nanos(&self, delta_nanos: u64)	remote-testkit
 pub fn fraktor_remote_testkit::FakeClock::new(initial_nanos: u64) -> Self	remote-testkit

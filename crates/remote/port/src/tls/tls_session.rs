@@ -16,19 +16,34 @@
 
 //! What the engine provider sees of a session (`javax.net.ssl.SSLSession`).
 
-use alloc::vec::Vec;
+use alloc::{string::String, vec::Vec};
 
 /// A session whose handshake has succeeded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TlsSession {
+  protocol: String,
+  cipher_suite: String,
   peer_certificates: Vec<Vec<u8>>,
 }
 
 impl TlsSession {
-  /// A session with a peer that showed `peer_certificates`, in DER form and its own one first.
+  /// A session with a peer that showed `peer_certificates`, in DER form and its own one first. `protocol` and
+  /// `cipher_suite` have the names of the configuration (`reference.conf:1224-1235`).
   #[must_use]
-  pub const fn new(peer_certificates: Vec<Vec<u8>>) -> Self {
-    Self { peer_certificates }
+  pub const fn new(protocol: String, cipher_suite: String, peer_certificates: Vec<Vec<u8>>) -> Self {
+    Self { protocol, cipher_suite, peer_certificates }
+  }
+
+  /// The negotiated protocol, such as `TLSv1.3` (`getProtocol`).
+  #[must_use]
+  pub fn protocol(&self) -> &str {
+    &self.protocol
+  }
+
+  /// The negotiated cipher suite, such as `TLS_AES_256_GCM_SHA384` (`getCipherSuite`).
+  #[must_use]
+  pub fn cipher_suite(&self) -> &str {
+    &self.cipher_suite
   }
 
   /// The certificates of the peer in DER form, its own one first. Empty when it showed none.

@@ -19,7 +19,7 @@
 use std::io::{Read, Write};
 
 use fraktor_remote_port::tls::{TlsError, TlsRecordProcessor, TlsSession};
-use rustls::Connection;
+use rustls::{CipherSuite, Connection, ProtocolVersion};
 
 /// A `rustls` connection, which holds no more than what the transport has not taken yet.
 #[derive(Debug)]
@@ -38,6 +38,16 @@ impl RustlsRecordProcessor {
 
 fn failed(reason: impl ToString) -> TlsError {
   TlsError::Failed(reason.to_string())
+}
+
+/// The name in the configuration (`TLSv1.3`). `rustls` writes `TLSv1_3`.
+fn protocol_name(version: ProtocolVersion) -> String {
+  format!("{version:?}").replace('_', ".")
+}
+
+/// The registered name (`TLS_AES_128_GCM_SHA256`). `rustls` writes `TLS13_AES_128_GCM_SHA256`.
+fn cipher_suite_name(suite: CipherSuite) -> String {
+  format!("{suite:?}").replacen("TLS13_", "TLS_", 1)
 }
 
 impl TlsRecordProcessor for RustlsRecordProcessor {
@@ -71,8 +81,10 @@ impl TlsRecordProcessor for RustlsRecordProcessor {
     if self.connection.is_handshaking() {
       return None;
     }
+    let protocol = protocol_name(self.connection.protocol_version()?);
+    let cipher_suite = cipher_suite_name(self.connection.negotiated_cipher_suite()?.suite());
     let certificates = self.connection.peer_certificates().unwrap_or_default();
-    Some(TlsSession::new(certificates.iter().map(|certificate| certificate.to_vec()).collect()))
+    Some(TlsSession::new(protocol, cipher_suite, certificates.iter().map(|certificate| certificate.to_vec()).collect()))
   }
 
   fn close_outbound(&mut self) {
