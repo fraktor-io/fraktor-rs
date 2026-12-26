@@ -43,9 +43,8 @@ use crate::kernel::{
   sync::Arc,
 };
 
-use super::cell::{CellActivity, CellFrame, CellSetup, CreationFailure};
+use super::cell::{CellActivity, CellFrame, CellSetup, CreationFailure, Watching};
 use super::timing::NotInfluenceSnapshot;
-use alloc::collections::btree_map::Entry;
 use alloc::vec;
 use core::mem;
 use fraktor_actor_port::supervision::FailureCatcher;
@@ -72,8 +71,9 @@ pub(crate) struct CellLocalState {
 }
 
 impl CellLocalState {
-  pub(crate) fn new(capacities: (CapacityLimit, CapacityLimit)) -> Self {
-    Self { death_watch: DeathWatch::new(), stash: Vec::new(), capacities, deferred_replies: Vec::new(), timers: None }
+  pub(crate) fn new(capacities: (CapacityLimit, CapacityLimit), watching: Arc<Watching>) -> Self {
+    let death_watch = DeathWatch::new(watching);
+    Self { death_watch, stash: Vec::new(), capacities, deferred_replies: Vec::new(), timers: None }
   }
 
   pub(crate) fn cancel_all_timers(&mut self) {
@@ -135,74 +135,28 @@ impl TerminatedNotice {
   }
 }
 
-/// What an `unwatch` takes out of a [`DeathWatch`]: the registration, and the notice
-/// that is still queued.
-pub(crate) type RemovedWatch = (Option<(ActorRef, Option<Message>)>, Option<TerminatedNotice>);
-
 /// The DeathWatch state of one cell (Pekko's `dungeon.DeathWatch`).
 ///
 /// The watcher keeps its registrations and the first termination values.
 /// The watchee keeps the actors to tell when it stops.
-#[derive(Default)]
 pub(crate) struct DeathWatch {
-  /// Pekko's `watching`: watched actor to its handle and optional custom
-  /// notice.
-  watching: BTreeMap<WatchKey, (ActorRef, Option<Message>)>,
+  /// Pekko's `watching` and `terminatedQueued`, which a test may change while a
+  /// run has the cell.
+  watching: Arc<Watching>,
   /// Pekko's `watchedBy`: the watchers of this cell.
   watched_by: BTreeMap<WatchKey, ActorRef>,
-  /// Pekko's `terminatedQueued` with the delivery state used for accounting.
-  terminated_notices: BTreeMap<WatchKey, TerminatedNotice>,
 }
 
 impl DeathWatch {
-  pub(crate) fn new() -> Self {
-    Self::default()
+  /// Returns the state of an actor that nobody watches, and that watches what is in
+  /// `watching`.
+  pub(crate) fn new(watching: Arc<Watching>) -> Self {
+    Self { watching, watched_by: BTreeMap::new() }
   }
 
-  /// Returns the registration for `key`, when this actor watches it.
-  pub(crate) fn watching_entry(&self, key: &WatchKey) -> Option<&(ActorRef, Option<Message>)> {
-    self.watching.get(key)
-  }
-
-  /// Registers `reference` as watched with `message`, replacing any existing
-  /// registration for the key.
-  pub(crate) fn insert_watching(&mut self, key: WatchKey, reference: ActorRef, message: Option<Message>) {
-    self.watching.insert(key, (reference, message));
-  }
-
-  /// Registers `watchee` for the plain `Terminated` notice. Returns `Ok(true)` for a
-  /// new registration and `Ok(false)` when this actor already waits for that notice.
-  ///
-  /// # Errors
-  ///
-  /// Returns the notice of its own that `watchee` is already watched with, which stays
-  /// registered (`dungeon/DeathWatch.scala:126-132`).
-  pub(crate) fn register_plain_watch(&mut self, watchee: &ActorRef) -> Result<bool, Message> {
-    let key = watchee.watch_key();
-    match self.watching.get(&key) {
-      | None => {
-        self.insert_watching(key, watchee.clone(), None);
-        Ok(true)
-      },
-      | Some((_, None)) => Ok(false),
-      | Some((_, Some(notice))) => Err(notice.clone()),
-    }
-  }
-
-  /// Returns whether this actor watches `key`.
-  pub(crate) fn is_watching(&self, key: &WatchKey) -> bool {
-    self.watching.contains_key(key)
-  }
-
-  /// Removes the registration for `key`, returning the watched handle and
-  /// its custom notice.
-  pub(crate) fn remove_watching(&mut self, key: &WatchKey) -> Option<(ActorRef, Option<Message>)> {
-    self.watching.remove(key)
-  }
-
-  /// Takes every registration, leaving this actor watching nothing.
-  pub(crate) fn take_watching(&mut self) -> vec::Vec<(ActorRef, Option<Message>)> {
-    mem::take(&mut self.watching).into_values().collect()
+  /// Returns the actors that this actor watches.
+  pub(crate) fn watching(&self) -> &Watching {
+    &self.watching
   }
 
   /// Records `watcher` as watching this cell and returns the previous handle.
@@ -218,40 +172,6 @@ impl DeathWatch {
   /// Takes every watcher, leaving none.
   pub(crate) fn take_watchers(&mut self) -> vec::Vec<ActorRef> {
     mem::take(&mut self.watched_by).into_values().collect()
-  }
-
-  /// Keeps the first value for `key` without counting its notice as queued.
-  pub(crate) fn retain_uncounted(&mut self, key: WatchKey, message: &mut Option<Message>) {
-    self.terminated_notices.entry(key).or_insert_with(|| TerminatedNotice::Uncounted(message.take()));
-  }
-
-  /// Records acceptance and returns whether this key now counts as queued.
-  /// Keeps the first value and leaves any unused message with the caller.
-  pub(crate) fn queue_terminated(&mut self, key: WatchKey, message: &mut Option<Message>) -> bool {
-    match self.terminated_notices.entry(key) {
-      | Entry::Vacant(slot) => {
-        slot.insert(TerminatedNotice::Queued(message.take()));
-        true
-      },
-      | Entry::Occupied(mut slot) => {
-        let TerminatedNotice::Uncounted(custom) = slot.get_mut() else {
-          return false;
-        };
-        let custom = custom.take();
-        slot.insert(TerminatedNotice::Queued(custom));
-        true
-      },
-    }
-  }
-
-  /// Takes the first value of `key` and its delivery state.
-  pub(crate) fn take_terminated(&mut self, key: &WatchKey) -> Option<TerminatedNotice> {
-    self.terminated_notices.remove(key)
-  }
-
-  /// Takes every termination record for accounting and disposal.
-  pub(crate) fn take_terminated_notices(&mut self) -> BTreeMap<WatchKey, TerminatedNotice> {
-    mem::take(&mut self.terminated_notices)
   }
 }
 
@@ -308,6 +228,7 @@ impl ActorCell {
     props: Props,
     setup: CellSetup,
     activity: Arc<CellActivity>,
+    watching: Arc<Watching>,
   ) -> Self {
     let creation_failure = setup
       .wrong_queue
@@ -324,7 +245,7 @@ impl ActorCell {
       failed_fatally: false,
       failed_message: None,
       creation_failure,
-      local: CellLocalState::new(setup.capacities),
+      local: CellLocalState::new(setup.capacities, watching),
       deliveries: 0,
       system_stash: VecDeque::new(),
       perpetrator: None,
@@ -420,10 +341,12 @@ impl ActorCell {
   }
 
   /// Takes the per-actor context state out of the cell so a lifecycle hook
-  /// can lend it to `ActorContext`.
+  /// can lend it to `ActorContext`. The cell and the hook watch the same actors
+  /// meanwhile.
   pub(crate) fn take_local_state(&mut self) -> CellLocalState {
-    let capacities = self.local.capacities;
-    mem::replace(&mut self.local, CellLocalState::new(capacities))
+    let watching = Arc::clone(&self.local.death_watch.watching);
+    let empty = CellLocalState::new(self.local.capacities, watching);
+    mem::replace(&mut self.local, empty)
   }
 
   /// Puts the per-actor context state back after the hook has run.
@@ -433,7 +356,12 @@ impl ActorCell {
 
   /// Returns whether this cell currently watches `target`.
   pub(crate) fn is_watching_target(&self, target: &ActorRef) -> bool {
-    self.local.death_watch.is_watching(&target.watch_key())
+    self.watching().contains(&target.watch_key())
+  }
+
+  /// Returns the actors that this actor watches.
+  pub(crate) fn watching(&self) -> &Watching {
+    self.local.death_watch.watching()
   }
 
   /// Returns the DeathWatch state of this cell to change.

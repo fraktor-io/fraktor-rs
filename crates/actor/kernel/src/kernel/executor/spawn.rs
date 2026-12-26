@@ -30,7 +30,7 @@ use fraktor_actor_port::PanicPayload;
 use portable_atomic::Ordering;
 
 use super::{
-  cell::CellActivity,
+  cell::{CellActivity, Watching},
   children::{ActorNode, ChildRecord, ChildrenState, ReserveError, ReservedName},
   dispatcher_mailbox::{BuiltMailbox, MailboxPlan},
   executor_value::{SharedTables, TERMINATED_MESSAGE},
@@ -536,7 +536,9 @@ impl SharedTables {
     let tags = props.tags().clone();
     let dispatcher_id = props.dispatcher().map(str::to_string);
     let activity = Arc::new(CellActivity::new());
-    let cell = ActorCell::pending(self_ref.clone(), cell_parent, props, setup, Arc::clone(&activity));
+    let watching = Arc::new(Watching::new(&*self.locks));
+    let found_by_node = Arc::downgrade(&watching);
+    let cell = ActorCell::pending(self_ref.clone(), cell_parent, props, setup, Arc::clone(&activity), watching);
     #[cfg(feature = "test-support")]
     let cell = cell.with_strategy(strategy.clone());
     let node = Arc::new(ActorNode::new(
@@ -548,6 +550,7 @@ impl SharedTables {
       is_dead_letter_listener,
       creator.downgrade(),
       activity,
+      found_by_node,
       deferred_pool,
       child_names_after,
     ));
@@ -749,6 +752,8 @@ impl SharedTables {
     match refused {
       | None => name.mark_used(),
       | Some((error, record)) => {
+        // The head of a pool has watched its routees by now, which may end at any time.
+        node.mark_start_refused();
         drop(mailbox.close());
         drop(node.take_deferred_pool());
         drop(record);

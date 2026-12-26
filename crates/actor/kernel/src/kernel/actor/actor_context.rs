@@ -46,7 +46,6 @@ use crate::kernel::actor::Props;
 use crate::kernel::actor::Running;
 use crate::kernel::actor::Terminated;
 use crate::kernel::actor::WatchNotice;
-use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::event::EventStream;
 use crate::kernel::executor::{CellLocalState, DeferredReply, SharedTables};
 use crate::kernel::message::{Envelope, Message};
@@ -428,7 +427,7 @@ impl<'a> ActorContext<'a> {
   /// record lets the actor receive a later `Terminated` for the same target.
   pub fn unstash_all(&mut self) {
     let stash = mem::take(&mut self.local.stash);
-    self.shared.unstash_envelopes(self.self_ref, &mut self.local.death_watch, self.local.capacities, stash);
+    self.shared.unstash_envelopes(self.self_ref, self.local.death_watch.watching(), self.local.capacities, stash);
   }
 
   /// Takes every stashed message with its sender out of the stash, in the
@@ -457,7 +456,7 @@ impl<'a> ActorContext<'a> {
   pub fn enqueue_first(&mut self, messages: Vec<(Message, ActorRef)>) {
     let envelopes =
       messages.into_iter().map(|(message, sender)| (0, Envelope::without_recipient(message, sender))).collect();
-    self.shared.unstash_envelopes(self.self_ref, &mut self.local.death_watch, self.local.capacities, envelopes);
+    self.shared.unstash_envelopes(self.self_ref, self.local.death_watch.watching(), self.local.capacities, envelopes);
   }
 
   /// Puts the message being handled aside, as [`stash`](Self::stash)
@@ -796,28 +795,18 @@ impl<'a> ActorContext<'a> {
   }
 
   fn watch_inner(&mut self, target: &ActorRef, notice: Option<WatchNotice>) {
-    let watcher = self.self_ref();
-    if target == &watcher {
-      return;
-    }
-    let key = target.watch_key();
-    if let Some((_, previous)) = self.local.death_watch.watching_entry(&key) {
-      WatchNotice::check_watching_same(&watcher, target, previous.as_ref(), notice.as_ref())
-        .unwrap_or_else(|error| panic!("{error}"));
-      return;
-    }
-    // The registration goes in before the watch is sent, so a target that
-    // answers at once (a function reference) still finds it and hands the
-    // notice to `receive` instead of dropping it.
-    self.local.death_watch.insert_watching(key, target.clone(), notice.map(WatchNotice::into_message));
-    self.shared.send_system_message(target, SystemMessage::Watch { watchee: target.clone(), watcher });
+    let (watcher, watching) = (self.self_ref(), self.local.death_watch.watching());
+    self
+      .shared
+      .register_watch(Some(watching), &watcher, target, notice.as_ref())
+      .unwrap_or_else(|error| panic!("{error}"));
   }
 
   /// Returns whether this actor watches `target`.
   ///
   /// Mirrors `ActorContext.isWatching(ref)`.
   pub fn is_watching(&self, target: &ActorRef) -> bool {
-    self.local.death_watch.is_watching(&target.watch_key())
+    self.local.death_watch.watching().contains(&target.watch_key())
   }
 
   /// Stops this actor from watching `target`.
@@ -827,14 +816,7 @@ impl<'a> ActorContext<'a> {
   /// idempotent. Cancels a DeathWatch notice that is still queued for delivery
   /// to this actor.
   pub fn unwatch(&mut self, target: &ActorRef) -> ActorRef {
-    let watcher = self.self_ref();
-    let key = target.watch_key();
-    let watching = (target != &watcher).then(|| self.local.death_watch.remove_watching(&key)).flatten();
-    let notice = self.local.death_watch.take_terminated(&key);
-    self.shared.account_for_removed_notice(notice.as_ref());
-    if watching.is_some() {
-      self.shared.send_system_message(target, SystemMessage::Unwatch { watchee: target.clone(), watcher });
-    }
+    self.shared.remove_watch(Some(self.local.death_watch.watching()), &self.self_ref(), target);
     target.clone()
   }
 

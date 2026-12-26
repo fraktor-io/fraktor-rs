@@ -19,6 +19,7 @@
 
 use fraktor_actor_port::PanicPayload;
 
+#[cfg(feature = "test-support")]
 use crate::kernel::actor::actor_ref::ActorRef;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::supervision::SupervisorStrategy;
@@ -27,8 +28,7 @@ use crate::kernel::actor::test_support::ActorHandle;
 use crate::kernel::dispatch::mailbox::Mailbox;
 #[cfg(feature = "test-support")]
 use crate::kernel::dispatch::DispatcherKind;
-use crate::kernel::executor::{ActorCell, RemovedWatch};
-use crate::kernel::message::Message;
+use crate::kernel::executor::ActorCell;
 
 // What the executor reads and changes on the actor while it is in its slot.
 // Each method answers `None` when the actor is out or closed. Values that
@@ -83,22 +83,6 @@ impl Mailbox<ActorCell> {
   #[cfg(feature = "test-support")]
   pub(crate) fn cell_failure_decision(&self) -> Option<(bool, Option<ActorRef>)> {
     self.cell.with_cell_mut(|cell| (self.awaits_failure_decision(cell), cell.parent()))
-  }
-
-  /// Registers a plain watch of `watchee` on the actor in the slot
-  /// (`DeathWatch::register_plain_watch`). A run that starts meanwhile waits for the
-  /// end of the borrow.
-  pub(crate) fn register_watch_in_slot(&self, watchee: &ActorRef) -> Option<Result<bool, Message>> {
-    self.cell.with_cell_mut(|cell| cell.death_watch_mut().register_plain_watch(watchee))
-  }
-
-  /// Takes the watch of `watchee` and its queued notice from the actor in the slot.
-  pub(crate) fn remove_watch_in_slot(&self, watchee: &ActorRef) -> Option<RemovedWatch> {
-    let key = watchee.watch_key();
-    self.cell.with_cell_mut(|cell| {
-      let death_watch = cell.death_watch_mut();
-      (death_watch.remove_watching(&key), death_watch.take_terminated(&key))
-    })
   }
 
   /// Gives the actor in the slot what its queue threw, for its first

@@ -27,9 +27,9 @@ use super::ChildrenHub;
 use crate::kernel::actor::actor_ref::WeakActorRef;
 use crate::kernel::actor::logging::ActorLogClass;
 use crate::kernel::actor::supervision::ActorKind;
-use crate::kernel::executor::cell::CellActivity;
+use crate::kernel::executor::cell::{CellActivity, Watching};
 use crate::kernel::executor::routing::PoolPlan;
-use crate::kernel::sync::{Arc, LockCell};
+use crate::kernel::sync::{Arc, LockCell, Weak};
 
 /// Per-actor state attached once to a `Mailbox<ActorCell>` when the actor is
 /// installed, replacing the system-wide `ActorEntry` table.
@@ -45,6 +45,8 @@ pub(crate) struct ActorNode {
   is_dead_letter_listener: bool,
   parent: WeakActorRef,
   activity: Arc<CellActivity>,
+  /// The actors that this actor watches. They go with the cell.
+  watching: Weak<Watching>,
   /// `true` from commit in the parent's `ChildrenHub` until the end of
   /// `finish_terminate`, `abort_unstarted_child`, or `stop_all`.
   active: AtomicBool,
@@ -55,12 +57,14 @@ pub(crate) struct ActorNode {
   /// immediately even if another handle still keeps the parent's `ActorRef`.
   in_parent: AtomicBool,
   /// `true` for an unparented `TestActorRef`, a detached router routee whose
-  /// head was rejected, or the head of a pool that makes its first routees; lets its descendants resolve it as their live parent
-  /// while `active` is `true`.
+  /// head was rejected, or the head of a pool that makes its first routees;
+  /// lets its descendants resolve it as their live parent while `active` is
+  /// `true`.
   unparented: AtomicBool,
   /// `true` once the start of this actor failed: its dispatcher refused the first
-  /// run, or could not make its executor. One that its parent starts later stays
-  /// unstarted for ever (`RepointableActorRef.scala:129-131`).
+  /// run or could not make its executor, a pool failed to make its routees, or no
+  /// parent took the actor. One that its parent starts later stays unstarted for
+  /// ever (`RepointableActorRef.scala:129-131`).
   start_refused: AtomicBool,
   deferred_pool: LockCell<Option<Box<PoolPlan>>>,
   children: Arc<ChildrenHub>,
@@ -78,6 +82,7 @@ impl ActorNode {
     is_dead_letter_listener: bool,
     parent: WeakActorRef,
     activity: Arc<CellActivity>,
+    watching: Weak<Watching>,
     deferred_pool: Option<Box<PoolPlan>>,
     child_names_after: usize,
   ) -> Self {
@@ -90,6 +95,7 @@ impl ActorNode {
       is_dead_letter_listener,
       parent,
       activity,
+      watching,
       active: AtomicBool::new(false),
       in_parent: AtomicBool::new(false),
       unparented: AtomicBool::new(false),
@@ -142,6 +148,12 @@ impl ActorNode {
   /// Returns the lock-free activity flags shared with the actor's cell.
   pub(in super::super) fn activity(&self) -> &Arc<CellActivity> {
     &self.activity
+  }
+
+  /// Returns the actors that this actor watches, also while a run has its cell, or
+  /// `None` once the actor has ended.
+  pub(in super::super) fn watching(&self) -> Option<Arc<Watching>> {
+    self.watching.upgrade()
   }
 
   /// Returns this actor's per-parent [`ChildrenHub`].

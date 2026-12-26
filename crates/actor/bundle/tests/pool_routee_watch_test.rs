@@ -41,6 +41,9 @@ const ROUTEES: usize = 2;
 
 type Log = Arc<Mutex<Vec<String>>>;
 
+/// The routees that a pool has made, each with what it has as `context.parent`.
+type Made = Arc<Mutex<Vec<(ActorRef, ActorRef)>>>;
+
 fn recording_system(name: &str) -> (ActorSystem, Log) {
   let settings = DebugSettings::defaults().with_lifecycle(true);
   let calling_thread =
@@ -74,11 +77,11 @@ fn recording_system(name: &str) -> (ActorSystem, Log) {
 
 struct Idle;
 
-/// Answers with its parent as soon as it is created.
-fn routee(parents: &Arc<Mutex<Vec<ActorRef>>>) -> Props {
-  let parents = Arc::clone(parents);
+/// Notes itself and its parent as soon as it is created.
+fn routee(made: &Made) -> Props {
+  let made = Arc::clone(made);
   Props::with_context(move |context| {
-    parents.lock().unwrap().push(context.parent());
+    made.lock().unwrap().push((context.self_ref(), context.parent()));
     Idle
   })
   .with_dispatcher(CALLING_THREAD_DISPATCHER_ID)
@@ -115,7 +118,7 @@ impl InitialResize {
 struct Looker {
   system: WeakActorSystem,
   found: Arc<Mutex<Option<bool>>>,
-  parents: Arc<Mutex<Vec<ActorRef>>>,
+  made: Made,
   does: InitialResize,
 }
 
@@ -130,7 +133,7 @@ impl Resizer for Looker {
       | other => panic!("a pool makes its own routees: {other:?}"),
     });
     for routee in routees {
-      let head = self.parents.lock().unwrap()[0].clone();
+      let head = self.made.lock().unwrap()[0].1.clone();
       *self.found.lock().unwrap() = Some(self.system.resolve_actor_ref(&routee.path().parent()) == head);
       if self.does.ends_routees() {
         routee.tell(PoisonPill, routee.no_sender());
@@ -145,7 +148,7 @@ impl Resizer for Looker {
 /// Creates the pool with `context.actor_of`.
 struct Parent {
   found: Arc<Mutex<Option<bool>>>,
-  parents: Arc<Mutex<Vec<ActorRef>>>,
+  made: Made,
   does: InitialResize,
 }
 
@@ -154,11 +157,11 @@ impl Actor for Parent {
     let looker = Looker {
       system: context.system(),
       found: Arc::clone(&self.found),
-      parents: Arc::clone(&self.parents),
+      made: Arc::clone(&self.made),
       does: self.does,
     };
     let config = RouterConfig::new(PoolKind::RoundRobin, ROUTEES).with_resizer(looker);
-    let created = context.actor_of(routee(&self.parents).with_router(config), "pool");
+    let created = context.actor_of(routee(&self.made).with_router(config), "pool");
     assert_eq!(created.is_err(), self.does.throws(), "{created:?}");
     Ok(())
   }
@@ -169,19 +172,18 @@ struct Seen {
   log: Vec<String>,
   /// Whether the pool could be found by its path in its initial resize.
   found: Option<bool>,
-  /// What the routees have as `context.parent` when they are created.
-  parents: Vec<ActorRef>,
+  /// The routees, each with what it has as `context.parent` when it is created.
+  made: Vec<(ActorRef, ActorRef)>,
 }
 
 fn create_pool(name: &str, does: InitialResize) -> Seen {
   let (mut system, log) = recording_system(name);
-  let found = Arc::new(Mutex::new(None));
-  let parents = Arc::new(Mutex::new(Vec::new()));
+  let (found, made) = (Arc::new(Mutex::new(None)), Made::default());
   let parent = system
     .actor_of_named(
       Props::new({
-        let (found, parents) = (Arc::clone(&found), Arc::clone(&parents));
-        move || Parent { found: Arc::clone(&found), parents: Arc::clone(&parents), does }
+        let (found, made) = (Arc::clone(&found), Arc::clone(&made));
+        move || Parent { found: Arc::clone(&found), made: Arc::clone(&made), does }
       }),
       "parent",
     )
@@ -189,10 +191,19 @@ fn create_pool(name: &str, does: InitialResize) -> Seen {
   system.run_until_idle();
   parent.tell("create", system.dead_letters());
   system.run_until_idle();
+  let made = made.lock().unwrap().clone();
+  if does.throws() {
+    // Nobody stops the routees of a refused pool (`RoutedActorCell.scala:114-130`), so
+    // those that still run may end at any time after the refusal.
+    for (routee, _) in &made {
+      routee.tell(PoisonPill, routee.no_sender());
+      assert!(routee.is_mailbox_closed(), "a routee on the calling thread ends at once");
+    }
+    system.run_until_idle();
+  }
   let log = log.lock().unwrap().clone();
   let found = *found.lock().unwrap();
-  let parents = parents.lock().unwrap().clone();
-  Seen { log, found, parents }
+  Seen { log, found, made }
 }
 
 /// Where `log` first has an entry of the actor `name` that starts with `text`.
@@ -220,15 +231,22 @@ fn a_pool_cannot_be_found_before_its_routees_exist_and_it_has_started() {
 /// head of its pool also while nobody else can find that.
 #[test]
 fn a_first_routee_has_the_head_as_its_parent_before_the_pool_can_be_found() {
-  let Seen { parents, .. } = create_pool("PoolParent", InitialResize::Look);
-  let names: Vec<_> = parents.iter().map(|parent| parent.path().name().to_string()).collect();
+  let Seen { made, .. } = create_pool("PoolParent", InitialResize::Look);
+  let names: Vec<_> = made.iter().map(|(_, parent)| parent.path().name().to_string()).collect();
   assert_eq!(names, ["pool"; ROUTEES]);
 }
 
+/// The refused head keeps its `UnstartedCell`, which queues what comes for it
+/// (`RepointableActorRef.scala:129-131, 292-303`). It has watched its routees, and the end
+/// of a routee reaches nobody, whether that comes before the refusal or after it.
 #[test]
 fn a_refused_pool_start_publishes_no_terminated_dead_letters() {
   for does in [InitialResize::Throw, InitialResize::EndRouteesAndThrow] {
-    let Seen { log, .. } = create_pool("PoolRefused", does);
+    let Seen { log, made, .. } = create_pool("PoolRefused", does);
+    assert_eq!(made.len(), ROUTEES, "{does:?}: the pool has made its routees");
+    for routee in ["pool/$a", "pool/$b"] {
+      assert!(position(&log, routee, "stopped").is_some(), "{does:?}: {routee} has ended: {log:#?}");
+    }
     let suppressed: Vec<_> = log.iter().filter(|entry| entry.starts_with("suppressed")).collect();
     assert!(suppressed.is_empty(), "the head watched its routees itself ({does:?}): {suppressed:#?}");
   }

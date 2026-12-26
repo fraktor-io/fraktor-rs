@@ -45,7 +45,7 @@ use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::{
   boundary_gate::BoundaryGate,
-  cell::{AllForOneChildren, CellFrame, CreationFailure, SupervisionSends},
+  cell::{AllForOneChildren, CellFrame, CreationFailure, Registration, SupervisionSends, Watching},
   children::{ActorNode, ChildRecord, ChildrenHub, DeferredDrops, WaitReason},
   dispatcher_execution_context::{DispatcherExecutionContext, DISPATCHER_LOG_SOURCE},
   dispatcher_mailbox::{
@@ -162,13 +162,12 @@ use crate::kernel::event::EventStream;
 use crate::kernel::executor::ActorCell;
 use crate::kernel::executor::ActorTree;
 use crate::kernel::executor::ArrivalNotice;
-use crate::kernel::executor::DeathWatch;
 use crate::kernel::executor::DeferredReply;
 use crate::kernel::executor::FailedMessage;
 use crate::kernel::executor::ScatterGatherTimeoutKey;
 use crate::kernel::executor::ShardBoundary;
+use crate::kernel::executor::TerminatedNotice;
 use crate::kernel::executor::WatchKey;
-use crate::kernel::executor::{RemovedWatch, TerminatedNotice};
 use crate::kernel::message::AutoReceivedKind;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
@@ -1153,6 +1152,10 @@ impl SharedTables {
         );
       },
       | (ClosedSystemMessageRoute::Ignore, _) => {},
+      // An actor whose start was refused keeps its `UnstartedCell` in Pekko, which only
+      // queues what comes for it (`RepointableActorRef.scala:129-131, 292-303`). So the end of
+      // a routee that a refused head has watched reaches nobody, whenever it comes (#3052).
+      | (_, SystemMessage::DeathWatchNotification { .. }) if Self::is_start_refused(&recipient) => {},
       | (_, SystemMessage::DeathWatchNotification { actor, existence_confirmed, address_terminated }) => {
         // A notice for a watcher that has already stopped is published as
         // the `Terminated` itself, which the dead letter rules suppress: the
@@ -2776,6 +2779,8 @@ impl SharedTables {
       drop(active_guard);
       return;
     };
+    // Before the mailbox closes: a routee may end at any time from now on.
+    node.mark_start_refused();
     drop(node.take_deferred_pool());
     head.clear_routed_routees();
     self.close_and_stop_function_refs_of(head);
@@ -2801,12 +2806,7 @@ impl SharedTables {
     }
     let (children, leftover_fn_refs, deferred) = node.children().clear_on_terminate();
     self.leave_children_of_refused_head(children, leftover_fn_refs);
-    // The cell of the head has watched its routees. In Pekko the mailbox of a refused head
-    // stays open, so the end of a routee never reaches the dead letters
-    // (`RoutedActorCell.scala:114-130`, `dungeon/DeathWatch.scala:100-116`, #3052).
-    let for_the_cell =
-      |message: &SystemMessage| matches!(message, SystemMessage::Create | SystemMessage::DeathWatchNotification { .. });
-    for message in drain.system.into_iter().filter(|message| !for_the_cell(message)) {
+    for message in drain.system.into_iter().filter(|message| !matches!(message, SystemMessage::Create)) {
       self.route_drained_system_message(message, head.clone());
     }
     Self::wake_teammate(mailbox);
@@ -3044,7 +3044,7 @@ impl SharedTables {
         self.publish_debug(&self_ref, &format!("no longer watched by {watcher}"));
       }
     } else if !watchee_self && watcher_self {
-      self.cell_unwatch(cell, &watchee);
+      self.remove_watch(Some(cell.watching()), &self_ref, &watchee);
     }
   }
 
@@ -3055,8 +3055,7 @@ impl SharedTables {
   /// the `Watch` (`ActorCell.scala:542-543`).
   fn cell_watch(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, watchee: &ActorRef) {
     let self_ref = cell.self_ref();
-    let registered = cell.death_watch_mut().register_plain_watch(watchee);
-    let Err(error) = self.finish_plain_watch(&self_ref, watchee, registered) else {
+    let Err(error) = self.register_watch(Some(cell.watching()), &self_ref, watchee, None) else {
       return;
     };
     let error = ActorError::from(error);
@@ -3076,72 +3075,69 @@ impl SharedTables {
     self.handle_invoke_failure(cell, mailbox, failure, &[]);
   }
 
-  /// Sends the `Watch` of a new registration, and raises the conflict of one that
-  /// carries another notice (Pekko's `checkWatchingSame`).
-  fn finish_plain_watch(
-    &self,
-    watcher: &ActorRef,
-    watchee: &ActorRef,
-    registered: Result<bool, Message>,
-  ) -> Result<(), IllegalStateException> {
-    match registered {
-      | Ok(true) => {
-        self.send_system_message(watchee, SystemMessage::Watch { watchee: watchee.clone(), watcher: watcher.clone() });
-        Ok(())
-      },
-      | Ok(false) => Ok(()),
-      | Err(previous) => WatchNotice::check_watching_same(watcher, watchee, Some(&previous), None),
-    }
-  }
-
-  /// Watches `watchee` on the cell of `watcher`, on the thread of the caller, as
-  /// `ActorCell.watch` does (`dungeon/DeathWatch.scala:36-50`). Returns `Ok(false)`
-  /// when a run has the cell out, so nothing has been registered. An actor that has
-  /// ended watches nothing any more.
+  /// Makes `watcher`, which watches what is in `watching`, watch `watchee` with `notice`
+  /// in place of its `Terminated` if there is one (`dungeon/DeathWatch.scala:36-66`).
+  ///
+  /// The watch is registered before the `Watch` is sent, so a `watchee` that answers at
+  /// once finds it. An actor that has ended has no `watching` any more. It sends its
+  /// `Watch` all the same.
   ///
   /// # Errors
   ///
-  /// Returns the error of a `watchee` that `watcher` already watches with a message of
-  /// its own. The watch stays as it is.
-  pub(crate) fn watch_directly(&self, watcher: &ActorRef, watchee: &ActorRef) -> Result<bool, IllegalStateException> {
-    let Some(mailbox) = watcher.mailbox_endpoint().filter(|_| watcher != watchee) else {
-      return Ok(true);
-    };
-    let Some(registered) = mailbox.register_watch_in_slot(watchee) else {
-      return Ok(mailbox.is_closed());
-    };
-    self.finish_plain_watch(watcher, watchee, registered).map(|()| true)
-  }
-
-  /// Stops `watcher` from watching `watchee` on its cell, on the thread of the caller,
-  /// as `ActorCell.unwatch` does (`dungeon/DeathWatch.scala:68-80`). Returns `false`
-  /// when a run has the cell out, so nothing has changed.
-  pub(crate) fn unwatch_directly(&self, watcher: &ActorRef, watchee: &ActorRef) -> bool {
-    let Some(mailbox) = watcher.mailbox_endpoint().filter(|_| watcher != watchee) else {
-      return true;
-    };
-    let Some(removed) = mailbox.remove_watch_in_slot(watchee) else {
-      return mailbox.is_closed();
-    };
-    self.finish_unwatch(watcher, watchee, removed);
-    true
-  }
-
-  /// Removes `cell`'s watch on `watchee` and sends the `Unwatch`.
-  fn cell_unwatch(&self, cell: &mut ActorCell, watchee: &ActorRef) {
-    let self_ref = cell.self_ref();
-    let key = watchee.watch_key();
-    let watching = (watchee != &self_ref).then(|| cell.death_watch_mut().remove_watching(&key)).flatten();
-    let notice = cell.death_watch_mut().take_terminated(&key);
-    self.finish_unwatch(&self_ref, watchee, (watching, notice));
-  }
-
-  /// Sends the `Unwatch` of a watch that was `removed`, and no longer counts its notice.
-  fn finish_unwatch(&self, watcher: &ActorRef, watchee: &ActorRef, (watching, notice): RemovedWatch) {
-    self.account_for_removed_notice(notice.as_ref());
-    if watching.is_some() {
-      self.send_system_message(watchee, SystemMessage::Unwatch { watchee: watchee.clone(), watcher: watcher.clone() });
+  /// Returns the error of a `watchee` that `watcher` already watches with another notice
+  /// (`checkWatchingSame`, `:126-132`). That watch stays.
+  pub(crate) fn register_watch(
+    &self,
+    watching: Option<&Watching>,
+    watcher: &ActorRef,
+    watchee: &ActorRef,
+    notice: Option<&WatchNotice>,
+  ) -> Result<(), IllegalStateException> {
+    if watcher == watchee {
+      return Ok(());
     }
+    let registration = watching.map(|watching| watching.register(watchee, notice.map(WatchNotice::message)));
+    if let Some(Registration::Known(previous)) = registration {
+      return WatchNotice::check_watching_same(watcher, watchee, previous.as_ref(), notice);
+    }
+    self.send_system_message(watchee, SystemMessage::Watch { watchee: watchee.clone(), watcher: watcher.clone() });
+    Ok(())
+  }
+
+  /// Makes `watcher`, which watches what is in `watching`, stop watching `watchee`, and
+  /// takes back a notice that is still queued (`dungeon/DeathWatch.scala:68-80`).
+  ///
+  /// The `Unwatch` is sent before the watch goes, as Pekko does it. So a `Watch` that
+  /// another thread sends for a new watch comes behind it.
+  pub(crate) fn remove_watch(&self, watching: Option<&Watching>, watcher: &ActorRef, watchee: &ActorRef) {
+    let key = watchee.watch_key();
+    if watcher != watchee && watching.is_none_or(|watching| watching.contains(&key)) {
+      self.send_system_message(watchee, SystemMessage::Unwatch { watchee: watchee.clone(), watcher: watcher.clone() });
+      drop(watching.and_then(|watching| watching.remove(&key)));
+    }
+    let notice = watching.and_then(|watching| watching.take_terminated(&key));
+    self.account_for_removed_notice(notice.as_ref());
+  }
+
+  /// Calls [`register_watch`](Self::register_watch) for the `Terminated` of `watchee` on
+  /// the thread of the caller, whether a run has the cell of `watcher` or not
+  /// (`TestActorRef.scala:142`, `RoutedActorCell.scala:69-73`).
+  ///
+  /// # Errors
+  ///
+  /// Returns the error of [`register_watch`](Self::register_watch).
+  pub(crate) fn watch_directly(&self, watcher: &ActorRef, watchee: &ActorRef) -> Result<(), IllegalStateException> {
+    self.register_watch(Self::watching_of(watcher).as_deref(), watcher, watchee, None)
+  }
+
+  /// Calls [`remove_watch`](Self::remove_watch) on the thread of the caller, whether a run
+  /// has the cell of `watcher` or not (`TestActorRef.scala:151`, `RoutedActorCell.scala:82-89`).
+  pub(crate) fn unwatch_directly(&self, watcher: &ActorRef, watchee: &ActorRef) {
+    self.remove_watch(Self::watching_of(watcher).as_deref(), watcher, watchee);
+  }
+
+  fn watching_of(actor: &ActorRef) -> Option<Arc<Watching>> {
+    actor.actor_node().and_then(|node| node.watching())
   }
 
   /// Records that `mailbox` took the notice for `key`, which the end of the
@@ -3152,14 +3148,14 @@ impl SharedTables {
   /// (`DeathWatch.scala:82-95`), so the watcher may never see it.
   fn record_queued_notice(
     &self,
-    death_watch: &mut DeathWatch,
+    watching: &Watching,
     mailbox: &Mailbox<ActorCell>,
     key: WatchKey,
     custom: &mut Option<Message>,
   ) {
     if mailbox.has_team() {
-      death_watch.retain_uncounted(key, custom);
-    } else if death_watch.queue_terminated(key, custom) {
+      watching.retain_uncounted(key, custom);
+    } else if watching.queue_terminated(key, custom) {
       self.queued_notices.fetch_add(1, Ordering::Relaxed);
     }
   }
@@ -3177,7 +3173,7 @@ impl SharedTables {
   ) {
     let self_ref = cell.self_ref();
     let key = actor.watch_key();
-    if let Some((_, mut custom)) = cell.death_watch_mut().remove_watching(&key) {
+    if let Some((_, mut custom)) = cell.watching().remove(&key) {
       if !self.is_terminating(&self_ref) {
         let notice = Terminated::new(actor.clone(), existence_confirmed, address_terminated);
         let envelope = Envelope::without_recipient(Message::new(notice), actor.clone());
@@ -3190,10 +3186,10 @@ impl SharedTables {
           }
         });
         if queued {
-          self.record_queued_notice(cell.death_watch_mut(), mailbox, key, &mut custom);
+          self.record_queued_notice(cell.watching(), mailbox, key, &mut custom);
           self_ref.catch_send(mailbox, || self_ref.report_unless(Self::wake_teammate(mailbox), mailbox));
         } else if !mailbox.is_closed() {
-          cell.death_watch_mut().retain_uncounted(key, &mut custom);
+          cell.watching().retain_uncounted(key, &mut custom);
         }
       }
     }
@@ -3984,7 +3980,7 @@ impl SharedTables {
   pub(crate) fn unstash_envelopes(
     &self,
     owner: &ActorRef,
-    death_watch: &mut DeathWatch,
+    watching: &Watching,
     capacities: (CapacityLimit, CapacityLimit),
     stash: Vec<(u64, Envelope)>,
   ) {
@@ -4026,10 +4022,10 @@ impl SharedTables {
     for (key, count) in queued_terminations {
       if count == 0 {
         if mailbox.has_bounded_deque() {
-          death_watch.retain_uncounted(key, &mut None);
+          watching.retain_uncounted(key, &mut None);
         }
       } else {
-        self.record_queued_notice(death_watch, &mailbox, key, &mut None);
+        self.record_queued_notice(watching, &mailbox, key, &mut None);
       }
     }
   }
@@ -4050,9 +4046,9 @@ impl SharedTables {
   /// Clears every watch the cell `cell` holds as a watcher.
   fn unwatch_watched_actors(&self, cell: &mut ActorCell) {
     let watcher = cell.self_ref();
-    let notices = cell.death_watch_mut().take_terminated_notices();
+    let notices = cell.watching().take_terminated_notices();
     self.subtract_queued_notices(notices.values().filter(|notice| notice.is_queued()).count());
-    for (watchee, _) in cell.death_watch_mut().take_watching() {
+    for (watchee, _) in cell.watching().take_all() {
       let target_ref = watchee.clone();
       self.send_system_message(&target_ref, SystemMessage::Unwatch { watchee, watcher: watcher.clone() });
     }
@@ -4852,7 +4848,7 @@ impl SharedTables {
     timer_msg: Option<Message>,
   ) -> Option<(Message, Option<Message>)> {
     let watch_key = message.downcast_ref::<Terminated>()?.target().watch_key();
-    let notice = cell.death_watch_mut().take_terminated(&watch_key)?;
+    let notice = cell.watching().take_terminated(&watch_key)?;
     self.account_for_removed_notice(Some(&notice));
     Some(match notice.into_custom() {
       | Some(custom) => (custom, None),

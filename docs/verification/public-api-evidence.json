@@ -5406,7 +5406,7 @@
     "quint": [
       "crates/actor/kernel/specs/impl/pool_cell_watch_impl.qnt#invariant"
     ],
-    "scope": "WeakActorSystem::watch_directly and unwatch_directly act on the cell of the watcher on the thread of the caller: the watch or its removal is in place when the call returns, a watch that conflicts with watch_with fails the caller and not the actor, and a call while a run has the cell out registers nothing."
+    "scope": "WeakActorSystem::watch_directly and unwatch_directly act on the cell of the watcher on the thread of the caller: the watch or its removal is in place when the call returns, a watch that conflicts with watch_with fails the caller and not the actor, and a call during a run of the watcher, from its own turn or from another thread, waits for nothing."
   },
   "testkit-time-factor": {
     "pbt": [

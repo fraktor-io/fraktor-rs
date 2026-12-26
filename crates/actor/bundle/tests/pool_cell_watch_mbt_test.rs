@@ -21,6 +21,9 @@
 //! head calls behind the watches of its routees and before its parent files it
 //! (`RoutedActorCell.scala:114-130`). The other steps go on meanwhile. The routees and the
 //! subject run on the calling thread. The watcher does not, so it runs only when a step lets it.
+//!
+//! The pool has an actor system of its own. A step can end that by force while the pool
+//! starts, which is how a parent can refuse a pool that it has asked for (#102).
 
 use core::result;
 use std::{
@@ -30,13 +33,16 @@ use std::{
   rc::Rc,
   sync::{mpsc, Arc, Mutex},
   thread,
+  time::Duration,
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
-    actor_system::{configuration::DebugSettings, ActorSystem, WeakActorSystem},
+    actor_system::{
+      configuration::DebugSettings, coordinated_shutdown::CoordinatedShutdownSettings, ActorSystem, WeakActorSystem,
+    },
     dead_letter::{DeadLetter, SuppressedDeadLetter},
     error::ActorCreationError,
     logging::{Debug as DebugEvent, LogEvent, LogLevel},
@@ -98,7 +104,6 @@ enum Answer {
   NotAsked,
   Taken,
   Conflict,
-  CellOut,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -205,7 +210,7 @@ impl Actor for Parent {
     let Some(command) = message.downcast_ref::<CreatePool>() else { return Ok(()) };
     let pool = match context.actor_of(command.pool.clone(), "pool") {
       | Ok(_) => PoolPhase::Open,
-      | Err(ActorCreationError::Configuration(_)) => PoolPhase::Refused,
+      | Err(ActorCreationError::Configuration(_) | ActorCreationError::IllegalState(_)) => PoolPhase::Refused,
       | Err(other) => panic!("unexpected refusal: {other:?}"),
     };
     command.created.send(pool).unwrap();
@@ -216,6 +221,12 @@ impl Actor for Parent {
 enum WatcherCommand {
   WatchWithMessage(ActorRef),
   WatchDirectly(ActorRef),
+  UnwatchDirectly(ActorRef),
+  /// Says that the watcher handles a message, and goes on doing so until it is told to end.
+  Stay {
+    entered: mpsc::Sender<()>,
+    may_end: Mutex<mpsc::Receiver<()>>,
+  },
 }
 
 #[derive(Clone, PartialEq)]
@@ -233,6 +244,14 @@ impl Actor for Watcher {
         | WatcherCommand::WatchDirectly(subject) => {
           let answer = watch_directly(&context.system(), &context.self_ref(), subject);
           self.0.lock().unwrap().answer = Some(answer);
+        },
+        | WatcherCommand::UnwatchDirectly(subject) => {
+          let answer = unwatch_directly(&context.system(), &context.self_ref(), subject);
+          self.0.lock().unwrap().answer = Some(answer);
+        },
+        | WatcherCommand::Stay { entered, may_end } => {
+          entered.send(()).unwrap();
+          may_end.lock().unwrap().recv().unwrap();
         },
       }
     } else if let Some(notice) = message.downcast_ref::<Terminated>() {
@@ -255,20 +274,32 @@ impl Actor for Idle {
 
 fn watch_directly(system: &WeakActorSystem, watcher: &ActorRef, subject: &ActorRef) -> Answer {
   match system.watch_directly(watcher, subject) {
-    | Ok(true) => Answer::Taken,
-    | Ok(false) => Answer::CellOut,
+    | Ok(()) => Answer::Taken,
     | Err(_) => Answer::Conflict,
   }
 }
 
-fn recording_system(reports: &SharedReports) -> ActorSystem {
+fn unwatch_directly(system: &WeakActorSystem, watcher: &ActorRef, subject: &ActorRef) -> Answer {
+  system.unwatch_directly(watcher, subject);
+  Answer::Taken
+}
+
+fn new_system(name: &str) -> ActorSystem {
   let calling_thread =
     DispatcherConfig { id: CALLING_THREAD_DISPATCHER_ID.to_string(), kind: DispatcherKind::CallingThread };
   let setup = ActorSystemSetup::empty()
     .and(DebugSettings::defaults().with_lifecycle(true))
-    .with_setup(Dispatchers::with_defaults().with_config_if_absent(calling_thread));
-  let mut system = ActorSystem::with_setup("PoolCellWatch", Arc::new(ChannelBoundary::new()), setup);
+    .with_setup(Dispatchers::with_defaults().with_config_if_absent(calling_thread))
+    // A system that cannot end, because a pool starts in it, is ended by force after this time.
+    .with_setup(CoordinatedShutdownSettings::defaults().with_close_actor_system_timeout(Duration::from_millis(1)));
+  let system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);
   system.event_stream().set_log_level(LogLevel::Debug);
+  system
+}
+
+/// Makes a reference of `system` that writes the events of both systems into `reports`. It lives on
+/// when the system of the pool is ended by force.
+fn record_events(system: &mut ActorSystem, pools: &ActorSystem, reports: &SharedReports) {
   let reports = Arc::clone(reports);
   let recorder = system.function_ref("recorder", move |_: Option<&ActorRef>, message: Message| {
     let mut reports = reports.lock().unwrap();
@@ -281,12 +312,13 @@ fn recording_system(reports: &SharedReports) -> ActorSystem {
       reports.early_lost |= letter.message().is::<EarlyMessage>();
     }
   });
-  for class in
-    [EventClass::of::<DebugEvent>(), EventClass::of::<SuppressedDeadLetter>(), EventClass::of::<DeadLetter>()]
-  {
-    assert!(system.event_stream().subscribe(Some(recorder.clone()), class));
+  for events in [system.event_stream(), pools.event_stream()] {
+    for class in
+      [EventClass::of::<DebugEvent>(), EventClass::of::<SuppressedDeadLetter>(), EventClass::of::<DeadLetter>()]
+    {
+      assert!(events.subscribe(Some(recorder.clone()), class));
+    }
   }
-  system
 }
 
 /// The start of a pool that waits in its initial resize, on a thread of its own.
@@ -306,6 +338,8 @@ impl Start {
 
 struct Scene {
   system: ActorSystem,
+  /// The system of the pool, until a step ends it by force.
+  pools: Option<ActorSystem>,
   reports: SharedReports,
   parent: ActorRef,
   watcher: ActorRef,
@@ -319,9 +353,11 @@ struct Scene {
 impl Scene {
   fn new() -> Self {
     let reports = SharedReports::default();
-    let mut system = recording_system(&reports);
+    let (mut system, mut pools) = (new_system("PoolCellWatch"), new_system("PoolCellWatchPools"));
+    record_events(&mut system, &pools, &reports);
     let on_caller = |props: Props| props.with_dispatcher(CALLING_THREAD_DISPATCHER_ID);
-    let parent = system.actor_of_named(on_caller(Props::new(|| Parent)), "parent").unwrap();
+    let parent = pools.actor_of_named(on_caller(Props::new(|| Parent)), "parent").unwrap();
+    pools.run_until_idle();
     let subject = system.actor_of_named(on_caller(Props::new(|| Idle)), "subject").unwrap();
     let watcher = Props::new({
       let reports = Arc::clone(&reports);
@@ -334,6 +370,7 @@ impl Scene {
     system.run_until_idle();
     Self {
       system,
+      pools: Some(pools),
       reports,
       parent,
       watcher,
@@ -372,6 +409,21 @@ impl Scene {
     self.pool = self.start.take().expect("the pool starts").end(succeeds);
   }
 
+  /// Ends the system of the pool by force while the pool starts.
+  fn refuse_filing(&mut self) {
+    drop(self.pools.take().expect("the system of the pool runs"));
+    self.end_start(true);
+    assert!(self.routees.iter().all(ActorRef::is_mailbox_closed), "nobody else stops the routees");
+  }
+
+  /// Runs everything that waits in both systems.
+  fn run(&mut self) {
+    self.system.run_until_idle();
+    if let Some(pools) = &mut self.pools {
+      pools.run_until_idle();
+    }
+  }
+
   fn end(&self, actor: &ActorRef) {
     actor.tell(PoisonPill, self.system.dead_letters());
     assert!(actor.is_mailbox_closed(), "an actor on the calling thread ends at once");
@@ -379,38 +431,57 @@ impl Scene {
 
   fn command(&mut self, command: WatcherCommand) {
     self.watcher.tell(command, self.system.dead_letters());
-    self.system.run_until_idle();
+    self.run();
+  }
+
+  /// Does `call` while the watcher handles a message on another thread. That message ends only
+  /// after `call` has returned.
+  fn beside_run(&mut self, call: fn(&WeakActorSystem, &ActorRef, &ActorRef) -> Answer) {
+    let (entered, has_entered) = mpsc::channel();
+    let (end, may_end) = mpsc::channel();
+    let stay = WatcherCommand::Stay { entered, may_end: Mutex::new(may_end) };
+    self.watcher.tell(stay, self.system.dead_letters());
+    let weak = self.system.downgrade();
+    let (system, watcher, subject) = (&mut self.system, &self.watcher, &self.subject);
+    let answer = thread::scope(|scope| {
+      scope.spawn(|| system.run_until_idle());
+      has_entered.recv().expect("the watcher handles the message");
+      let answer = call(&weak, watcher, subject);
+      end.send(()).unwrap();
+      answer
+    });
+    self.answered(answer);
   }
 
   fn answered(&self, answer: Answer) {
     self.reports.lock().unwrap().answer = Some(answer);
   }
 
-  fn watch_directly(&self) {
-    self.answered(watch_directly(&self.system.downgrade(), &self.watcher, &self.subject));
-  }
-
-  fn unwatch_directly(&self) {
-    let taken = self.system.downgrade().unwatch_directly(&self.watcher, &self.subject);
-    self.answered(if taken { Answer::Taken } else { Answer::CellOut });
+  /// Does `call` while the watcher is at rest.
+  fn at_rest(&self, call: fn(&WeakActorSystem, &ActorRef, &ActorRef) -> Answer) {
+    self.answered(call(&self.system.downgrade(), &self.watcher, &self.subject));
   }
 
   fn play(&mut self, action: &str) -> Result {
     match action {
       | "startPool" | "mutantQueueWatchAfterInstall" | "mutantPublishBeforeRoutees" => self.start_pool(),
-      | "endRoutee" => self.end(&self.routees[1]),
+      | "endRoutee" | "mutantLateEndLeavesNotice" => self.end(&self.routees[1]),
       | "tellPool" | "mutantLosesEarlyMessage" => {
         self.head().tell(EarlyMessage, self.system.dead_letters());
         self.early_sent = true;
       },
       | "finishStart" => self.end_start(true),
       | "refuseStart" | "mutantRefusalAnswersWatches" => self.end_start(false),
-      | "watchDirectly" | "mutantTestRefWatchByMessage" | "mutantConflictFailsWatcher" => self.watch_directly(),
-      | "unwatchDirectly" | "mutantTestRefUnwatchByMessage" => self.unwatch_directly(),
-      | "watchInRun" | "mutantRunWatchIsTaken" => self.command(WatcherCommand::WatchDirectly(self.subject.clone())),
+      | "refuseFiling" | "mutantRefusedFilingLeavesNotices" => self.refuse_filing(),
+      | "watchDirectly" | "mutantTestRefWatchByMessage" | "mutantConflictFailsWatcher" => self.at_rest(watch_directly),
+      | "unwatchDirectly" | "mutantTestRefUnwatchByMessage" => self.at_rest(unwatch_directly),
+      | "watchInRun" | "mutantRunWatchIsLost" => self.command(WatcherCommand::WatchDirectly(self.subject.clone())),
+      | "unwatchInRun" => self.command(WatcherCommand::UnwatchDirectly(self.subject.clone())),
+      | "watchBesideRun" => self.beside_run(watch_directly),
+      | "unwatchBesideRun" | "mutantBesideRunUnwatchIsLost" => self.beside_run(unwatch_directly),
       | "watchWithMessage" => self.command(WatcherCommand::WatchWithMessage(self.subject.clone())),
       | "endSubject" => self.end(&self.subject),
-      | "runWatcher" => self.system.run_until_idle(),
+      | "runWatcher" => self.run(),
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
     Ok(())
@@ -419,7 +490,8 @@ impl Scene {
   fn observe(&self) -> ModelState {
     let life = |actor: &ActorRef| if actor.is_mailbox_closed() { Life::Ended } else { Life::Running };
     let head = self.reports.lock().unwrap().heads.first().cloned();
-    let found = head.is_some_and(|head| self.system.resolve_actor_ref(&head.path()) == head);
+    let found =
+      head.zip(self.pools.as_ref()).is_some_and(|(head, pools)| pools.resolve_actor_ref(&head.path()) == head);
     let reports = self.reports.lock().unwrap();
     ModelState {
       pool: self.pool,
@@ -608,9 +680,13 @@ fn pool_cell_watch_matches_quint() {
     "tellPool",
     "finishStart",
     "refuseStart",
+    "refuseFiling",
     "watchDirectly",
     "unwatchDirectly",
     "watchInRun",
+    "unwatchInRun",
+    "watchBesideRun",
+    "unwatchBesideRun",
     "watchWithMessage",
     "endSubject",
     "runWatcher",
@@ -620,15 +696,18 @@ fn pool_cell_watch_matches_quint() {
 }
 
 /// The broken step relation, and the action and the field where the system leaves it.
-const MUTANTS: [(&str, (&str, &str)); 8] = [
+const MUTANTS: [(&str, (&str, &str)); 11] = [
   ("mutantQueueWatchAfterInstallStep", ("mutantQueueWatchAfterInstall", "routeeWatched")),
   ("mutantPublishBeforeRouteesStep", ("mutantPublishBeforeRoutees", "found")),
   ("mutantRefusalAnswersWatchesStep", ("mutantRefusalAnswersWatches", "strayNotices")),
+  ("mutantLateEndLeavesNoticeStep", ("mutantLateEndLeavesNotice", "strayNotices")),
+  ("mutantRefusedFilingLeavesNoticesStep", ("mutantRefusedFilingLeavesNotices", "strayNotices")),
   ("mutantLosesEarlyMessageStep", ("mutantLosesEarlyMessage", "early")),
   ("mutantTestRefWatchByMessageStep", ("mutantTestRefWatchByMessage", "subjectWatched")),
   ("mutantConflictFailsWatcherStep", ("mutantConflictFailsWatcher", "answer")),
   ("mutantTestRefUnwatchByMessageStep", ("mutantTestRefUnwatchByMessage", "subjectWatched")),
-  ("mutantRunWatchIsTakenStep", ("mutantRunWatchIsTaken", "answer")),
+  ("mutantRunWatchIsLostStep", ("mutantRunWatchIsLost", "subjectWatched")),
+  ("mutantBesideRunUnwatchIsLostStep", ("mutantBesideRunUnwatchIsLost", "subjectWatched")),
 ];
 
 #[test]

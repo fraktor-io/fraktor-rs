@@ -44,9 +44,7 @@ mod spawn;
 mod timer_floor;
 pub(crate) mod timing;
 
-pub(crate) use actor_cell::{
-  ActorCell, CellLocalState, DeathWatch, DeferredReply, RemovedWatch, TerminatedNotice, WatchKey,
-};
+pub(crate) use actor_cell::{ActorCell, CellLocalState, DeferredReply, TerminatedNotice, WatchKey};
 pub(crate) use arrival_notice::ArrivalNotice;
 pub(crate) use boundary_gate::BoundaryGate;
 pub(crate) use executor_id::ExecutorId;

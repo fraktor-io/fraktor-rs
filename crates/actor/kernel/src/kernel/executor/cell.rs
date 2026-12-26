@@ -15,7 +15,8 @@
 // This file has been modified from the Apache Pekko original.
 
 //! The per-actor state an actor cell keeps beside its behaviour: activity,
-//! frames, its children, and the supervision messages it sends to them.
+//! frames, its children, the supervision messages it sends to them, and the actors
+//! it watches.
 
 mod activity;
 mod all_for_one_children;
@@ -23,6 +24,7 @@ mod cell_setup;
 mod creation_failure;
 mod frame;
 mod supervision_sends;
+mod watching;
 
 pub(crate) use activity::CellActivity;
 pub(super) use all_for_one_children::AllForOneChildren;
@@ -30,3 +32,4 @@ pub(super) use cell_setup::CellSetup;
 pub(super) use creation_failure::CreationFailure;
 pub(crate) use frame::CellFrame;
 pub(super) use supervision_sends::SupervisionSends;
+pub(crate) use watching::{Registration, Watching};
