@@ -66,8 +66,9 @@ GITHUB_ISSUE_TEMPLATE_EXTENSIONS: tuple[str, ...] = (".md", ".yml", ".yaml")
 DOCS_ONLY_SUFFIXES: tuple[str, ...] = (".md", ".png")
 # Markdown or an image that a build or a Rust test may read: crate or tool sources
 # and tests can read a file (tools/syn-check/tests/legacy_ui reads its RESULTS.md
-# and SUMMARY.md).
+# and SUMMARY.md). The tests of qnt-spec-lint read the templates of the spec-kind pages (#3000).
 DOCS_ONLY_EXCLUDED: tuple[str, ...] = (".github/*", "crates/*", "tools/*/src/*", "tools/*/tests/*")
+DOCS_ONLY_EXCLUDED += ("docs/design/spec-kind.md", "docs/design/spec-kind.ja.md")
 
 # Ordered path rules evaluated top-to-bottom; first match decides the affected
 # heavy jobs. Any path matching no rule falls through to fail-closed (ALL_JOBS).
