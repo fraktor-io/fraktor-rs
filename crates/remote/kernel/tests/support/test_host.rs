@@ -37,8 +37,8 @@ use fraktor_actor_port::{
   define_execution_host,
   supervision::{FailureCatcher, RunOutcome},
   thread::{NoThread, ThreadSpawner},
-  CompletionSignal, DeadlineDecision, DeadlineJob, DeadlineTimer, DispatcherExecutor, DispatcherExecutorFactory,
-  ExecutionHost, PanicPayload, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
+  CompletionSignal, DispatcherExecutor, DispatcherExecutorFactory, ExecutionHost, PanicPayload, RejectedExecution,
+  Runnable, WakeSignal, WakeSignalFactory,
 };
 
 static NEXT_CONTEXT: AtomicUsize = AtomicUsize::new(1);
@@ -109,10 +109,6 @@ impl ExecutionHost for TestHost {
     Some(CONTEXT.get())
   }
 
-  fn deadline_timer(&self) -> Option<&dyn DeadlineTimer> {
-    Some(self)
-  }
-
   fn wait_time(&self) -> Option<Duration> {
     Some(real_time())
   }
@@ -130,29 +126,7 @@ impl ExecutionHost for TestHost {
   }
 }
 
-impl DeadlineTimer for TestHost {
-  /// Every deadline waits on a thread of its own. The job names the decision and does not hold it, and
-  /// dropping the job stops nothing.
-  fn schedule_after(&self, delay: Duration, decide: DeadlineDecision) -> DeadlineJob {
-    let pending = Arc::new(Mutex::new(Some(decide)));
-    let stopped = Arc::new(Signal::default());
-    let (named, stop) = (Arc::downgrade(&pending), Arc::clone(&stopped));
-    thread::spawn(move || {
-      WakeSignal::wait(&*stopped, delay);
-      let decide = pending.lock().expect("deadline").take();
-      if let Some(deliver) = decide.and_then(|decide| decide()) {
-        deliver();
-      }
-    });
-    Box::new(move || {
-      let decide = named.upgrade().and_then(|pending| pending.lock().expect("deadline").take());
-      drop(decide);
-      WakeSignal::notify(&*stop);
-    })
-  }
-}
-
-define_execution_host!(TestHost, deadlines);
+define_execution_host!(TestHost);
 
 struct TestCatcher;
 

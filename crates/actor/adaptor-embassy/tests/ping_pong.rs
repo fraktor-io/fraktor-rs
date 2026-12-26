@@ -30,9 +30,7 @@ use fraktor_actor_kernel::kernel::{
   executor::ShardBoundary,
   message::{Envelope, Message},
 };
-use fraktor_actor_port::{
-  define_execution_host, AsyncWakeSignal, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload,
-};
+use fraktor_actor_port::{define_execution_host, AsyncWakeSignal, ExecutionHost, PanicPayload};
 
 static TEST_RNG_SEQ: AtomicU64 = AtomicU64::new(0x1000);
 static HOOK_LOCK: Mutex<()> = Mutex::new(());
@@ -99,13 +97,7 @@ impl ExecutionHost for TestEmbassyExecutionHost {
   }
 }
 
-impl DeadlineTimer for TestEmbassyExecutionHost {
-  fn schedule_after(&self, _delay: Duration, _decide: DeadlineDecision) -> DeadlineJob {
-    Box::new(|| {})
-  }
-}
-
-define_execution_host!(TestEmbassyExecutionHost, deadlines);
+define_execution_host!(TestEmbassyExecutionHost);
 
 #[derive(Default)]
 struct FakeEmbassyHost {

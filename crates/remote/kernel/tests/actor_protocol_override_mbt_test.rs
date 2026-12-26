@@ -40,9 +40,7 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc as KernelArc,
 };
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_actor_port::{
-  define_execution_host, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload,
-};
+use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload};
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
   association::{AssociationRegistry, HandshakeInboundOutcome},
@@ -80,13 +78,7 @@ impl ExecutionHost for ReplayHost {
   }
 }
 
-impl DeadlineTimer for ReplayHost {
-  fn schedule_after(&self, _delay: Duration, _decide: DeadlineDecision) -> DeadlineJob {
-    panic!("protocol override replay schedules no ask deadline")
-  }
-}
-
-define_execution_host!(HOST, deadlines);
+define_execution_host!(HOST);
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "camelCase")]

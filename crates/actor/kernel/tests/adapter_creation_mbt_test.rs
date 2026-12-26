@@ -54,9 +54,7 @@ use fraktor_actor_kernel::kernel::{
   executor::ShardBoundary,
   message::Envelope,
 };
-use fraktor_actor_port::{
-  define_execution_host, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload, WakeSignal,
-};
+use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload, WakeSignal};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -197,13 +195,7 @@ impl ExecutionHost for ScriptedHost {
   }
 }
 
-impl DeadlineTimer for ScriptedHost {
-  fn schedule_after(&self, _delay: Duration, _decide: DeadlineDecision) -> DeadlineJob {
-    panic!("the conversion sets no deadline")
-  }
-}
-
-define_execution_host!(ScriptedHost, deadlines);
+define_execution_host!(ScriptedHost);
 
 #[derive(Default)]
 struct Queue(Mutex<(bool, VecDeque<Envelope>)>);

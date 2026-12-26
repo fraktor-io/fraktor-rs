@@ -17,9 +17,7 @@ use fraktor_actor_kernel::kernel::{
 };
 #[cfg(any(good, reverse, partial, missing, duplicate, empty))]
 use fraktor_actor_kernel::wasm_library_extensions;
-use fraktor_actor_port::{
-  define_execution_host, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload,
-};
+use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload};
 #[cfg(not(empty))]
 use fraktor_stream_kernel::kernel::{framing::JsonObjectParser, materializer::SystemMaterializerId};
 
@@ -83,13 +81,7 @@ impl ExecutionHost for Host {
   }
 }
 
-impl DeadlineTimer for Host {
-  fn schedule_after(&self, _delay: Duration, _decide: DeadlineDecision) -> DeadlineJob {
-    panic!("wasm fixture does not schedule ask deadlines")
-  }
-}
-
-define_execution_host!(Host, deadlines);
+define_execution_host!(Host);
 
 #[derive(Default)]
 struct Boundary {

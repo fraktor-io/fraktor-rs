@@ -38,9 +38,7 @@ use fraktor_actor_kernel::kernel::{
   },
 };
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_actor_port::{
-  define_execution_host, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload,
-};
+use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload};
 use fraktor_remote_kernel::kernel::{
   compression::CompressionTable,
   control::{ControlPayload, HandshakeReq, HandshakeRsp, ProtoWriter, UniqueAddress},
@@ -79,13 +77,7 @@ impl ExecutionHost for TestHost {
   }
 }
 
-impl DeadlineTimer for TestHost {
-  fn schedule_after(&self, _delay: Duration, _decide: DeadlineDecision) -> DeadlineJob {
-    panic!("ArteryMessageSerializerSpec does not schedule deadlines")
-  }
-}
-
-define_execution_host!(TestHost, deadlines);
+define_execution_host!(TestHost);
 
 #[derive(Default)]
 struct TestBoundary {

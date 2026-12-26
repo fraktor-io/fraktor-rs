@@ -13,16 +13,13 @@
 // limitations under the License.
 
 //! #396: `fraktor-stream-kernel` must not force `fraktor-actor-kernel/blocking-api`
-//! on non-ask `no_std` consumers linking `define_execution_host!(Host)` without
-//! a deadline host.
+//! on non-ask `no_std` consumers.
 
 use std::sync::{Arc, Mutex};
 #[cfg(not(feature = "std"))]
 use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-#[cfg(not(feature = "std"))]
-use fraktor_actor_port::execution_host;
 #[cfg(not(feature = "std"))]
 use fraktor_stream_kernel::kernel::stage::CancellationStrategy;
 use fraktor_stream_kernel::kernel::{
@@ -126,7 +123,6 @@ fn dsl_stream_runs_on_actors_without_std() {
 #[cfg(not(feature = "std"))]
 #[test]
 fn a_delayed_cancellation_needs_a_clock() {
-  assert!(execution_host().deadline_timer().is_none());
   let actor_system = system("StreamNoClock");
   let delayed = CancellationStrategy::after_delay(Duration::from_secs(1), CancellationStrategy::CompleteStage);
   let error = Source::from_vec(vec![1_i32])

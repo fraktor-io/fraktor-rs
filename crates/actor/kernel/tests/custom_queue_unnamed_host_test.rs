@@ -52,9 +52,7 @@ use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_kernel::kernel::routing::router_config::{PoolKind, RouterConfig};
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_actor_port::{
-  define_execution_host, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload,
-};
+use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload};
 
 /// A host that catches nothing, cannot block, and names no context.
 struct UnnamedHost(AtomicU64);
@@ -78,15 +76,9 @@ impl ExecutionHost for UnnamedHost {
   }
 }
 
-impl DeadlineTimer for UnnamedHost {
-  fn schedule_after(&self, _delay: Duration, _decide: DeadlineDecision) -> DeadlineJob {
-    Box::new(|| {})
-  }
-}
-
 static HOST: UnnamedHost = UnnamedHost(AtomicU64::new(0));
 
-define_execution_host!(HOST, deadlines);
+define_execution_host!(HOST);
 
 /// The default boundary: it names no context either.
 #[derive(Default)]

@@ -6,10 +6,10 @@
 //!
 //! Teaches:
 //! - Implementing `Clock`, `ExecutionHost`, `TaskSpawner`, `Transport`, `WakeSignal`,
-//!   `WakeSignalFactory`, and `DeadlineTimer` without `fraktor-actor-adaptor-std`, each in the
+//!   and `WakeSignalFactory` without `fraktor-actor-adaptor-std`, each in the
 //!   smallest shape this single-threaded, hand-driven loop needs
 //! - Where that shape is narrower than the port's contract (`WakeSignal::wait`,
-//!   `ExecutionHost::random_u64`, `DeadlineTimer`, and `TaskSpawner`), the implementation's doc
+//!   `ExecutionHost::random_u64`, and `TaskSpawner`), the implementation's doc
 //!   comment says what it leaves out and which adaptor to follow instead
 //! - Wiring a custom `ShardBoundary` and virtual `Clock` into `ActorSystem`
 //! - Driving actors in a deterministic single-threaded loop
@@ -45,8 +45,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_port::{
   define_execution_host,
   supervision::{FailureCatcher, RunOutcome},
-  Clock, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload, TaskSpawner, Transport, WakeSignal,
-  WakeSignalFactory,
+  Clock, ExecutionHost, PanicPayload, TaskSpawner, Transport, WakeSignal, WakeSignalFactory,
 };
 use fraktor_examples::run_example;
 
@@ -209,25 +208,7 @@ impl ExecutionHost for CustomExecutionHost {
   }
 }
 
-/// Holds each decision until it is cancelled and never fires it.
-///
-/// This is the smallest shape that lets `define_execution_host!` accept the host, and it is
-/// enough here only because this example sends no `ask`, which reserves its deadline when it
-/// starts. A real port must run the decision once its delay elapses unless the returned job
-/// cancelled it first.
-/// See `crates/actor/adaptor-std/src/deadline.rs` for an implementation that does.
-impl DeadlineTimer for CustomExecutionHost {
-  fn schedule_after(&self, _delay: Duration, decide: DeadlineDecision) -> DeadlineJob {
-    let pending = Arc::new(Mutex::new(Some(decide)));
-    Box::new(move || {
-      // The lock is released before the decision is dropped: the drop may release an ask.
-      let cancelled = pending.lock().ok().and_then(|mut guard| guard.take());
-      drop(cancelled);
-    })
-  }
-}
-
-define_execution_host!(CustomExecutionHost, deadlines);
+define_execution_host!(CustomExecutionHost);
 
 struct InlineTaskSpawner;
 
