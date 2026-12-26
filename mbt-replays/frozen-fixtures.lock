@@ -540,15 +540,6 @@ mbt-replays/scope-select-rust-ignored.json
 mbt-replays/scope-select.json
 mbt-replays/segmented-recency-list-mutants.json
 mbt-replays/segmented-recency-list.json
-mbt-replays/selection-mismatched-run-attempt.json
-mbt-replays/selection-missing-docs-hygiene.json
-mbt-replays/selection-missing-macos-platform.json
-mbt-replays/selection-missing-merge-group-preflight.json
-mbt-replays/selection-missing-merge-group-tests.json
-mbt-replays/selection-missing-quint-shard.json
-mbt-replays/selection-missing-quint-shards-step.json
-mbt-replays/selection-missing-syn-checker.json
-mbt-replays/selection.json
 mbt-replays/serialization-extension-creation-mutants.json
 mbt-replays/serialization-extension-creation.json
 mbt-replays/serialized-suspendable-execution-context-mutants.json

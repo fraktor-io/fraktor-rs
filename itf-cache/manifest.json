@@ -25898,6 +25898,17 @@
       "qnt_closure_hash": "9d20d46d4f8a0330ebeaffb75a8fd5ba4851f515e86b1ad393107e763ff33ff1",
       "itf_json_hash": "e3c48cfad379fef0e3f0225819ca697bcb92b519a398bbf1d2a7b2ff91968217"
     },
+    "selection/verdictsTest": {
+      "spec": "tools/xtask/specs/selection.qnt",
+      "trace": "itf-cache/traces/selection/verdictsTest.itf.json",
+      "kind": "test",
+      "main": "selection",
+      "test": "verdictsTest",
+      "seed": "0x2879",
+      "max_samples": 1,
+      "qnt_closure_hash": "aec385343fd3dc6a81a959f197eea0d1a6613a88f8cf69ec5f2e8281fb5ef672",
+      "itf_json_hash": "a1913639f8c0317a176e5ababa2c5e685151b8137c39305ef7255642ab55e97c"
+    },
     "selection_anchor_contract/init": {
       "spec": "crates/actor/kernel/specs/interface/selection_anchor_contract.qnt",
       "trace": "itf-cache/traces/selection_anchor_contract/init.itf.json",

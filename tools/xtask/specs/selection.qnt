@@ -131,11 +131,15 @@ module selection {
     mkCase("product", "ready", 1, false, true, true, true, false, true, true, true, true, false, false, false, true),
   ]
 
+  type Event = Audited({ case: Case })
+
+  var event: Event
   var index: int
   var current: Case
   var result: str
 
   action visit(i: int): bool = all {
+    event' = Audited({ case: cases[i] }),
     index' = i,
     current' = cases[i],
     result' = verdict(cases[i]),

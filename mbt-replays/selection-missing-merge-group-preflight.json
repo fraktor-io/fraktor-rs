@@ -9,13 +9,11 @@
     "tools/xtask/xtask/src/evidence_audit.rs"
   ],
   "role": "negative",
-  "mode": "fixture",
+  "mode": "quint-connect",
   "negative_controls": [],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "selection_mbt",
   "test": "missing_merge_group_preflight_diverges",
-  "job": "check",
-  "step": "Workflow replays",
-  "fixture": "tools/xtask/xtask/tests/data/selection.json",
-  "generator": "tools/xtask/examples/selection_trace.rs"
+  "job": "quint",
+  "step": "Evidence audit MBT"
 }
