@@ -317,7 +317,6 @@ crates/remote/kernel/specs/interface/remote_inbound_deserialization_contract.qnt
 crates/remote/kernel/specs/interface/remote_instruments_contract.qnt  # moved from crates/remote/kernel/specs/remote_instruments.qnt
 crates/remote/kernel/specs/interface/remote_outbound_framing_contract.qnt  # moved from crates/remote/kernel/specs/remote_outbound_framing.qnt
 crates/remote/kernel/specs/interface/remote_quarantine_notice_contract.qnt  # moved from crates/remote/kernel/specs/remote_quarantine_notice.qnt
-crates/remote/kernel/specs/interface/remote_restart_counter_contract.qnt  # moved from crates/remote/kernel/specs/remote_restart_counter.qnt
 crates/remote/kernel/specs/interface/remote_subscriptions_contract.qnt  # moved from crates/remote/kernel/specs/remote_subscriptions.qnt
 crates/remote/kernel/specs/interface/remote_system_message_contract.qnt  # moved from crates/remote/kernel/specs/remote_system_message.qnt
 crates/remote/kernel/specs/interface/remote_watcher_contract.qnt  # moved from crates/remote/kernel/specs/remote_watcher.qnt

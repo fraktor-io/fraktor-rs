@@ -15,13 +15,19 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/RestartCounterSpec.scala`
-//! (Pekko v2.0.0) plus 1:1 MBT replay of `remote_restart_counter.qnt` and deterministic
+//! (Pekko v2.0.0), the edge of its deadline (#3019), and deterministic
 //! `fraktor-remote-testkit` port tests (#550).
 
 mod support {
-  mod remote_mbt;
+  mod quint_replay;
+  mod thread_clock;
 
-  pub(super) use remote_mbt::{call, load, mismatch};
+  pub(super) use quint_replay::{drive, is_cache_mode, replay_cached, Log, Picks, Replayed};
+  pub(super) use thread_clock::ThreadClock;
+}
+
+mod restart_counter {
+  mod replay;
 }
 
 use std::time::Duration;
@@ -29,8 +35,7 @@ use std::time::Duration;
 use fraktor_remote_kernel::kernel::artery::RestartCounter;
 use fraktor_remote_port::{RemoteTimerPort, RemoteTransportPort, TimerKey};
 use fraktor_remote_testkit::{FakeClock, FakeTimer, FakeTransport};
-use serde_json::{json, Value};
-use support::{call, load, mismatch};
+use support::ThreadClock;
 
 #[test]
 fn count_max_restarts_within_duration() {
@@ -63,6 +68,18 @@ fn reset_count_after_timeout() {
   clock.advance(Duration::from_millis(600));
   assert!(counter.restart());
   assert_eq!(counter.count(), 1);
+}
+
+/// `deadline.hasTimeLeft()` (`RestartCounter.scala:52`) is true at the deadline itself.
+#[test]
+fn a_restart_at_the_deadline_belongs_to_the_window() {
+  ThreadClock::set(0);
+  let mut counter = RestartCounter::new(1, Duration::from_nanos(5), ThreadClock);
+  assert!(counter.restart());
+  ThreadClock::set(5);
+  assert!(!counter.restart(), "at the deadline");
+  ThreadClock::set(6);
+  assert!(counter.restart(), "after the deadline");
 }
 
 #[test]
@@ -101,79 +118,4 @@ fn fake_ports_are_deterministic_and_do_not_requeue_saturated_fixed_delay() {
   assert!(transport.is_closed());
   transport.write(b"dropped");
   assert_eq!(transport.take_written_bytes(), b"PEKK\x01");
-}
-
-fn state_json(now: u64, count: i32, allowed: bool) -> Value {
-  json!({ "now": { "#bigint": now.to_string() }, "count": { "#bigint": count.to_string() }, "allowed": allowed })
-}
-
-struct Harness {
-  clock: FakeClock,
-  counter: RestartCounter<FakeClock>,
-  allowed: bool,
-}
-
-impl Harness {
-  fn new() -> Self {
-    let clock = FakeClock::new(0);
-    let counter = RestartCounter::new(0, Duration::ZERO, clock.clone());
-    Self { clock, counter, allowed: true }
-  }
-
-  fn apply(&mut self, action: &str) -> Value {
-    let (name, args) = call(action);
-    match name {
-      | "initWith" => {
-        let max_restarts: i32 = args[0].parse().expect("maxRestarts");
-        let timeout_ms: u64 = args[1].parse().expect("timeout");
-        self.clock = FakeClock::new(0);
-        self.counter = RestartCounter::new(max_restarts, Duration::from_nanos(timeout_ms), self.clock.clone());
-        self.allowed = true;
-      },
-      | "advance" => {
-        let delta: u64 = args[0].parse().expect("delta");
-        self.clock.advance_nanos(delta);
-      },
-      | "restart" | "restartWith" => {
-        self.allowed = self.counter.restart();
-      },
-      | other => panic!("unexpected Quint action: {other}"),
-    }
-    state_json(self.clock.now_nanos(), self.counter.count(), self.allowed)
-  }
-}
-
-#[test]
-fn remote_restart_counter_replay() {
-  for (run, rows) in load::<Value>(include_str!("remote_restart_counter_traces.json")) {
-    if run.starts_with("bug") {
-      continue;
-    }
-    let mut harness = Harness::new();
-    let diff = mismatch(&rows, |action| harness.apply(action));
-    assert!(diff.is_none(), "{run}: {diff:#?}");
-  }
-}
-
-#[test]
-fn remote_restart_counter_rejects_mutants() {
-  let traces = load::<Value>(include_str!("remote_restart_counter_traces.json"));
-  let cases = [
-    (
-      "bugNoResetOnExpiryTest",
-      4,
-      "restartWith(false, true, true)",
-      state_json(150, 1, true),
-      state_json(150, 3, false),
-    ),
-    ("bugResetToZeroTest", 3, "restartWith(true, false, true)", state_json(150, 1, true), state_json(150, 0, true)),
-    ("bugStrictLimitTest", 2, "restartWith(true, true, false)", state_json(0, 2, true), state_json(0, 2, false)),
-  ];
-  for (run, exp_step, exp_act, exp_actual, exp_mutant) in cases {
-    let mut harness = Harness::new();
-    let diff = mismatch(&traces[run], |action| harness.apply(action)).expect("mutant diverges");
-    assert_eq!((diff.step, diff.action.as_str()), (exp_step, exp_act), "{run}");
-    assert_eq!(diff.actual, exp_actual, "{run}: actual");
-    assert_eq!(diff.expected, exp_mutant, "{run}: expected mutant");
-  }
 }

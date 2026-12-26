@@ -124,6 +124,8 @@ pub(super) const SUITES: &[Suite] = &[
       "remote_unified_association_mbt_test",
       "--test",
       "remote_watcher_mbt_test",
+      "--test",
+      "restart_counter_spec",
     ],
     filter: None,
   },

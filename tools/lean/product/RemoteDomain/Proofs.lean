@@ -1520,12 +1520,12 @@ theorem restart_window_new_spec (max_restarts : I32) (timeout_nanos now_nanos : 
   simp only [lift, bind_ok, WP.spec_ok, true_and]
   exact u64_saturating_add_ge_right now_nanos timeout_nanos
 
-/- Informal: while `now < deadline` (`deadline.hasTimeLeft()`), `record_restart` keeps `deadline` and
+/- Informal: while `now ≤ deadline` (`deadline.hasTimeLeft()`), `record_restart` keeps `deadline` and
 adds one to the `Int` count, which wraps after `Int.MaxValue` (`RestartCounter.scala:26,52-53`). It
 allows the restart iff `count' ≤ max_restarts` (`:58`). Count and limit are any `Int`
 (`remote_restart_counter_contract.qnt`: `restart`, `plusOne`, `allowedMatchesLimit`). -/
 theorem restart_window_within_deadline_increments (w : RestartWindow) (now_nanos : U64)
-    (hleft : now_nanos.val < w.deadline_nanos.val) :
+    (hleft : now_nanos.val ≤ w.deadline_nanos.val) :
     restart_window.RestartWindow.record_restart w now_nanos ⦃ r =>
       r.1.max_restarts = w.max_restarts ∧
       r.1.timeout_nanos = w.timeout_nanos ∧
@@ -1533,18 +1533,18 @@ theorem restart_window_within_deadline_increments (w : RestartWindow) (now_nanos
       r.1.deadline_nanos = w.deadline_nanos ∧
       r.2 = decide (r.1.count.val ≤ w.max_restarts.val) ⦄ := by
   unfold restart_window.RestartWindow.record_restart
-  have hlt : now_nanos < w.deadline_nanos := by scalar_tac
-  simp only [hlt, ↓reduceIte, lift, bind_ok]
+  have hle : now_nanos ≤ w.deadline_nanos := by scalar_tac
+  simp only [hle, ↓reduceIte, lift, bind_ok]
   refine (WP.spec_ok _).2 ⟨rfl, rfl, i32_wrapping_add_one_val w.count, rfl, ?_⟩
   congr 1
 
-/- Informal: once `deadline ≤ now` (the timeout window has expired), `record_restart` resets
+/- Informal: once `deadline < now` (the timeout window is over), `record_restart` resets
 `count` to `1`, sets `deadline` to `now + timeout` (saturating), preserves
 `timeout ≤ deadline ≤ now + timeout`, and allows iff `1 ≤ max_restarts`
 (`RestartCounter.scala:55,58`; `remote_restart_counter_contract.qnt`: `restart`,
 `restartAfterTheWindowCountsOne`, `allowedMatchesLimit`). -/
 theorem restart_window_expired_resets_to_one (w : RestartWindow) (now_nanos : U64)
-    (hexp : w.deadline_nanos.val ≤ now_nanos.val) :
+    (hexp : w.deadline_nanos.val < now_nanos.val) :
     restart_window.RestartWindow.record_restart w now_nanos ⦃ r =>
       r.1.max_restarts = w.max_restarts ∧
       r.1.timeout_nanos = w.timeout_nanos ∧
@@ -1554,7 +1554,7 @@ theorem restart_window_expired_resets_to_one (w : RestartWindow) (now_nanos : U6
       r.1.deadline_nanos.val ≤ now_nanos.val + w.timeout_nanos.val ∧
       r.2 = decide (1 ≤ w.max_restarts.val) ⦄ := by
   unfold restart_window.RestartWindow.record_restart
-  have hnot : ¬ (now_nanos < w.deadline_nanos) := by scalar_tac
+  have hnot : ¬ (now_nanos ≤ w.deadline_nanos) := by scalar_tac
   simp only [hnot, ↓reduceIte, lift, bind_ok]
   refine (WP.spec_ok _).2 ⟨rfl, rfl, rfl, rfl,
     u64_saturating_add_ge_right now_nanos w.timeout_nanos,
@@ -1567,10 +1567,10 @@ allows the restart iff `count' ≤ max_restarts` (`RestartCounter.scala:58`;
 theorem restart_window_allowed_matches_limit (w : RestartWindow) (now_nanos : U64) :
     restart_window.RestartWindow.record_restart w now_nanos ⦃ r =>
       r.2 = decide (r.1.count.val ≤ w.max_restarts.val) ⦄ := by
-  by_cases h : now_nanos.val < w.deadline_nanos.val
+  by_cases h : now_nanos.val ≤ w.deadline_nanos.val
   · step with restart_window_within_deadline_increments w now_nanos h
     assumption
-  · have hexp : w.deadline_nanos.val ≤ now_nanos.val := by scalar_tac
+  · have hexp : w.deadline_nanos.val < now_nanos.val := by scalar_tac
     step with restart_window_expired_resets_to_one w now_nanos hexp
     have h1 : (1#i32).val = 1 := by scalar_tac
     simp [*]
@@ -1579,7 +1579,7 @@ theorem restart_window_allowed_matches_limit (w : RestartWindow) (now_nanos : U6
 no limit is below, so it is allowed whatever the limit is (`RestartCounter.scala:53,58`;
 `remote_restart_counter_contract.qnt`: `restartAfterIntMaxIsAllowedAgainTest`). -/
 theorem restart_window_wraps_and_allows_after_int_max (w : RestartWindow) (now_nanos : U64)
-    (hleft : now_nanos.val < w.deadline_nanos.val) (hmax : w.count.val = I32.max) :
+    (hleft : now_nanos.val ≤ w.deadline_nanos.val) (hmax : w.count.val = I32.max) :
     restart_window.RestartWindow.record_restart w now_nanos ⦃ r =>
       r.1.count.val = I32.min ∧ r.2 = true ⦄ := by
   step with restart_window_within_deadline_increments w now_nanos hleft

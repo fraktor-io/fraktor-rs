@@ -1,17 +1,13 @@
 {
   "spec": "crates/remote/kernel/specs/interface/remote_restart_counter_contract.qnt",
-  "source": "crates/remote/kernel/tests/restart_counter_spec.rs",
+  "source": "crates/remote/kernel/tests/restart_counter/replay.rs",
   "layer": "runtime",
   "target_crate": "fraktor-remote-kernel",
   "role": "negative",
-  "mode": "fixture",
-  "fixtures": [
-    "crates/remote/kernel/tests/remote_restart_counter_traces.json"
-  ],
-  "generator": "scripts/quint_run_fixtures.py",
+  "mode": "quint-connect",
   "package": "fraktor-remote-kernel",
   "target": "restart_counter_spec",
-  "job": "check",
-  "step": "cargo test",
-  "test": "remote_restart_counter_rejects_mutants"
+  "test": "restart_counter::replay::remote_restart_counter_rejects_each_mutant",
+  "job": "quint",
+  "step": "Remote kernel MBT"
 }

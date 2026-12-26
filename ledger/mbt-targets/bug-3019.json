@@ -1,0 +1,18 @@
+{
+  "issue": 3019,
+  "behavior": "The count of restarts is an Int: the restart after Int.MaxValue restarts in one window wraps the count to Int.MinValue and is allowed again",
+  "spec": "crates/remote/kernel/specs/interface/remote_restart_counter_contract.qnt",
+  "module": "remote_restart_counter_contract",
+  "run": "restartAfterIntMaxIsAllowedAgainTest",
+  "replay": "remote-restart-counter",
+  "evidence": {
+    "operation": "Call restart() of the real RestartCounter Int.MaxValue times in one window, and then once more",
+    "observation": "The count goes from Int.MaxValue to Int.MinValue, and the answer from false to true",
+    "pending": {
+      "quint": "Locally, quint test passes the 11 runs of the contract and quint verify proves its invariant by induction. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "reach": "Locally, remote_restart_counter_matches_quint_spec passes live and from the cache, and its walks take restartIntMaxTimes. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "rust": "The walk initSaturates of remote_restart_counter_rejects_each_mutant is the counter before the fix. The replay stops at the action restart on s.count or s.allowed. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "before_fix": "On the code before the fix, a test that calls restart() that often on the real counter fails: the restart number Int.MaxValue + 1 is denied"
+    }
+  }
+}

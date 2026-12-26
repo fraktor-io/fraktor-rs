@@ -27711,15 +27711,18 @@ nodes:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/restart_counter_spec.rs
     tests_not_counted:
+    - test: a_restart_at_the_deadline_belongs_to_the_window
+      kind: auxiliary
+      reason: 'The edge of hasTimeLeft in RestartCounter.scala:52, which no case of the spec reaches (#3019).'
     - test: fake_ports_are_deterministic_and_do_not_requeue_saturated_fixed_delay
       kind: auxiliary
       reason: 'Deterministic fake clock, timer saturation, and transport tests for fraktor-remote-testkit (#550).'
-    - test: remote_restart_counter_replay
+    - test: restart_counter::replay::remote_restart_counter_matches_quint_spec
       kind: auxiliary
-      reason: 'Quint MBT positive trace replay against RestartCounter (#550).'
-    - test: remote_restart_counter_rejects_mutants
+      reason: 'Quint MBT positive replay against RestartCounter (#550, #3019).'
+    - test: restart_counter::replay::remote_restart_counter_rejects_each_mutant
       kind: auxiliary
-      reason: 'Quint MBT negative control mutant divergence assertions against RestartCounter (#550).'
+      reason: 'Quint MBT negative controls against RestartCounter (#550, #3019).'
   goal: null
   verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/RollingEventLogSimulationSpec.scala
