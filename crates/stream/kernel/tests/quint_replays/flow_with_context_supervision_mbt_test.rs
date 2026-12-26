@@ -59,6 +59,7 @@ const RUNS: &[(&str, usize)] = &[
   ("brokenExpansionResumesTest", 7),
   ("brokenExpansionRestartsTest", 5),
   ("brokenExpansionCompletesBehindTheSenderTest", 5),
+  ("brokenExpansionHoldsBackTheCompletionTest", 5),
 ];
 
 /// The rest of a run whose stream a mutant ends, or leaves without a demand, too early.
