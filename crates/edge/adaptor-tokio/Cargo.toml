@@ -7,7 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "Tokio TCP gateway that stands for an edge device as an actor"
+description = "Tokio TCP, TLS, and WebSocket gateway that stands for an edge device as an actor"
 keywords = ["actor", "edge", "gateway", "tokio", "fraktor"]
 categories = ["concurrency", "network-programming", "asynchronous"]
 publish = false
@@ -18,9 +18,11 @@ fraktor-actor-kernel.workspace = true
 fraktor-edge-domain.workspace = true
 fraktor-edge-kernel.workspace = true
 fraktor-edge-port.workspace = true
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
 tokio = { version = "1", default-features = false, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["tls12"] }
+tokio-tungstenite = { version = "0.27", default-features = false, features = ["handshake"] }
 
 [dev-dependencies]
 fraktor-actor = { workspace = true, features = ["tokio"] }

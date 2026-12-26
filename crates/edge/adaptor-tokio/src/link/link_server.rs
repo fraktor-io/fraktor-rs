@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Task that accepts raw TCP or TLS connections and moves their frames.
+//! Task that accepts raw TCP, TLS, or WebSocket connections and moves their frames.
 
 #[cfg(test)]
 #[path = "link_server_test.rs"]
@@ -29,9 +29,10 @@ use tokio::{
   task::{yield_now, JoinSet},
   time::timeout,
 };
-use tokio_rustls::TlsAcceptor;
 
-use super::{transport_stream::TransportStream, LinkEvent, LinkWaker, OutboundQueue, QueuedFrame, TokioEdgeLink};
+use super::{
+  transport_stream::TransportStream, AcceptMode, LinkEvent, LinkWaker, OutboundQueue, QueuedFrame, TokioEdgeLink,
+};
 use crate::hub::{EdgeAuthenticator, EdgeDeviceId, HubAttach};
 
 const READ_BYTES: usize = 4096;
@@ -54,14 +55,14 @@ enum LinkTarget {
   Hub { actor: WeakActorRef, authenticator: EdgeAuthenticator },
 }
 
-/// Accepts raw TCP or TLS connections and offers each to its target actor after its first frame.
+/// Accepts raw TCP, TLS, or WebSocket connections and offers each to its target actor after its first frame.
 ///
 /// The target actor decides whether a connection takes the place of the current one. A connection
 /// that stays silent does not delay the current one. It takes one of the places to wait, and a new
 /// connection is closed while all of them are taken.
 pub(crate) struct LinkServer {
   listener: Arc<TcpListener>,
-  tls: Option<TlsAcceptor>,
+  mode: AcceptMode,
   profile: EdgeProfile,
   target: LinkTarget,
   system: SystemEnd,
@@ -70,27 +71,23 @@ pub(crate) struct LinkServer {
 impl LinkServer {
   pub(crate) const fn new(
     listener: Arc<TcpListener>,
+    mode: AcceptMode,
     profile: EdgeProfile,
     actor: WeakActorRef,
     system: SystemEnd,
   ) -> Self {
-    Self { listener, tls: None, profile, target: LinkTarget::Single(actor), system }
-  }
-
-  pub(crate) fn with_tls(mut self, tls: Option<TlsAcceptor>) -> Self {
-    self.tls = tls;
-    self
+    Self { listener, mode, profile, target: LinkTarget::Single(actor), system }
   }
 
   pub(crate) const fn for_hub(
     listener: Arc<TcpListener>,
-    tls: Option<TlsAcceptor>,
+    mode: AcceptMode,
     profile: EdgeProfile,
     hub: WeakActorRef,
     authenticator: EdgeAuthenticator,
     system: SystemEnd,
   ) -> Self {
-    Self { listener, tls, profile, target: LinkTarget::Hub { actor: hub, authenticator }, system }
+    Self { listener, mode, profile, target: LinkTarget::Hub { actor: hub, authenticator }, system }
   }
 
   /// Runs until the task is aborted. Connections that wait to greet are then reset. One that has
@@ -113,7 +110,7 @@ impl LinkServer {
               | LinkTarget::Single(_) => None,
               | LinkTarget::Hub { authenticator, .. } => Some(Arc::clone(authenticator)),
             };
-            greetings.spawn(greet_with_tls(stream, self.tls.clone(), self.profile, Arc::clone(&offer), auth));
+            greetings.spawn(greet(stream, self.mode.clone(), self.profile, Arc::clone(&offer), auth));
           }
         },
       }
@@ -226,9 +223,9 @@ struct Greeted {
   offer: OwnedSemaphorePermit,
 }
 
-async fn greet_with_tls(
+async fn greet(
   stream: TcpStream,
-  tls: Option<TlsAcceptor>,
+  mode: AcceptMode,
   profile: EdgeProfile,
   offer: Arc<Semaphore>,
   authenticator: Option<EdgeAuthenticator>,
@@ -237,7 +234,8 @@ async fn greet_with_tls(
   stream.set_nodelay(true).unwrap_or_default();
   let mut reader = FrameReader { decoder: EdgeFrameDecoder::new(profile), chunk: [0; READ_BYTES] };
   timeout(connect_timeout(profile), async {
-    let (mut connection, device_id) = accept_and_authenticate(stream, tls, authenticator).await?;
+    let mut connection = Connection::new(mode.accept(stream, profile).await?);
+    let device_id = authenticate(&connection, authenticator)?;
     let first = read_first_frame(&mut connection, &mut reader, device_id.is_some()).await?;
     let offer = offer.acquire_owned().await.map_err(io::Error::other)?;
     Ok(Greeted { first, device_id, connection, reader, offer })
@@ -245,27 +243,14 @@ async fn greet_with_tls(
   .await?
 }
 
-async fn accept_and_authenticate(
-  stream: TcpStream,
-  tls: Option<TlsAcceptor>,
-  authenticator: Option<EdgeAuthenticator>,
-) -> io::Result<(Connection, Option<EdgeDeviceId>)> {
-  let transport = match tls {
-    | Some(acceptor) => TransportStream::Tls(Box::new(acceptor.accept(stream).await?)),
-    | None => TransportStream::Plain(stream),
+fn authenticate(connection: &Connection, authenticator: Option<EdgeAuthenticator>) -> io::Result<Option<EdgeDeviceId>> {
+  let Some(authenticator) = authenticator else {
+    return Ok(None);
   };
-  let connection = Connection::new(transport);
-  let device_id = match authenticator {
-    | Some(auth) => {
-      let stream_ref = connection.stream.as_ref().ok_or_else(|| io::Error::other("missing transport"))?;
-      let peer_info = stream_ref.peer_info()?;
-      let id = auth(&peer_info)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::PermissionDenied, "device authentication rejected"))?;
-      Some(id)
-    },
-    | None => None,
-  };
-  Ok((connection, device_id))
+  let transport = connection.stream.as_ref().ok_or_else(|| io::Error::other("missing transport"))?;
+  authenticator(&transport.peer_info()?)
+    .map(Some)
+    .ok_or_else(|| io::Error::new(io::ErrorKind::PermissionDenied, "device authentication rejected"))
 }
 
 async fn read_first_frame(
@@ -293,6 +278,9 @@ impl Greeted {
   /// however long that takes and even if the actor stops, unless the actor closes the link or the
   /// actor system terminates. A device that sends anything but frames is reset at once, and so is
   /// every other device once the actor has gone.
+  ///
+  /// A WebSocket device cannot end only its sending side. Once it has closed, the frames that are
+  /// still in the send queue are lost.
   async fn serve(self, profile: EdgeProfile, waker: Arc<LinkWaker>, system: SystemEnd) {
     let Self { first, device_id: _, mut connection, mut reader, offer } = self;
     let (inbound, received) = channel(inbound_frames(profile) + CHUNK_FRAMES);
@@ -319,10 +307,10 @@ impl Greeted {
         let closes = ctx.run(&mut read, &mut write).await;
         (closes, TransportStream::Plain(tcp))
       },
-      | TransportStream::Tls(tls) => {
-        let (mut read, mut write) = split(*tls);
-        let closes = ctx.run(&mut read, &mut write).await && end_tls(&mut write, profile, system_end).await;
-        (closes, TransportStream::Tls(Box::new(read.unsplit(write))))
+      | layered @ (TransportStream::Tls(_) | TransportStream::WebSocket(_)) => {
+        let (mut read, mut write) = split(layered);
+        let closes = ctx.run(&mut read, &mut write).await && say_goodbye(&mut write, profile, system_end).await;
+        (closes, read.unsplit(write))
       },
     };
     connection.stream = Some(restored);
@@ -332,11 +320,11 @@ impl Greeted {
   }
 }
 
-/// Tells the device that the TLS session ends, and returns whether the socket may close in order.
+/// Tells the device that the TLS or WebSocket session ends, and returns whether the socket may close in order.
 ///
 /// What is still buffered must be written first. A device that does not read would hold that up for
 /// ever, so its connection is reset after the connect timeout.
-async fn end_tls(write: &mut (impl AsyncWrite + Unpin), profile: EdgeProfile, system: SystemEnd) -> bool {
+async fn say_goodbye(write: &mut (impl AsyncWrite + Unpin), profile: EdgeProfile, system: SystemEnd) -> bool {
   select! {
     ended = timeout(connect_timeout(profile), write.shutdown()) => ended.is_ok(),
     () = system.reached() => false,
@@ -454,6 +442,8 @@ async fn send<W: AsyncWrite + Unpin>(
     bytes.clear();
     codec.encode(&frame, &mut bytes).map_err(io::Error::other)?;
     write.write_all(&bytes).await?;
+    // A layered transport may keep a part that the socket had no room for.
+    write.flush().await?;
     if outbound.is_empty() {
       waker.wake();
     }
