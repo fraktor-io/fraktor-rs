@@ -150,39 +150,74 @@ impl SectionFormat {
     ConfigJson::Text(format!("{}ns", value.as_nanos()))
   }
 
-  /// Sets the key at `path`, whose parts are separated by dots.
+  /// Sets the key at `path`.
   fn put(fields: &mut Fields, path: &str, value: ConfigJson) -> Result<(), SerializationError> {
-    let (parent, key) = match path.rsplit_once('.') {
-      | Some((parent, key)) => (Self::object(fields, parent)?, key),
-      | None => (fields, path),
+    let mut parents = Self::parts(path)?;
+    let Some(key) = parents.pop() else {
+      return Err(Self::invalid(path, "it names no key"));
     };
-    if key.is_empty() {
-      return Err(Self::invalid(path, "a part of the key is empty"));
-    }
-    if parent.contains_key(key) {
+    let parent = Self::object_at(fields, &parents)?;
+    if parent.contains_key(&key) {
       return Err(Self::invalid(path, "the key is given twice"));
     }
-    parent.insert(String::from(key), value);
+    parent.insert(key, value);
     Ok(())
   }
 
   /// The object at `path`, which is made when nothing is there.
   fn object<'f>(fields: &'f mut Fields, path: &str) -> Result<&'f mut Fields, SerializationError> {
+    Self::object_at(fields, &Self::parts(path)?)
+  }
+
+  fn object_at<'f>(fields: &'f mut Fields, parts: &[String]) -> Result<&'f mut Fields, SerializationError> {
     let mut current = fields;
-    for part in path.split('.') {
-      if part.is_empty() {
-        return Err(Self::invalid(path, "a part of the key is empty"));
-      }
-      let entry = current.entry(String::from(part)).or_insert_with(|| ConfigJson::Object(Fields::new()));
+    for (index, part) in parts.iter().enumerate() {
+      let entry = current.entry(part.clone()).or_insert_with(|| ConfigJson::Object(Fields::new()));
       current = match entry {
         | ConfigJson::Object(nested) => nested,
-        | _ => return Err(Self::invalid(path, "the key holds a value and an object")),
+        | _ => {
+          let taken: Vec<String> = parts[..=index].iter().cloned().map(Self::part).collect();
+          return Err(Self::invalid(&taken.join("."), "the key holds a value and an object"));
+        },
       };
     }
     Ok(current)
   }
 
-  /// Reads a section. The keys it has no field for go to its `settings`, a list as its JSON.
+  /// The parts of `path`, which dots separate. A part in quotes is a JSON string and may hold dots.
+  fn parts(path: &str) -> Result<Vec<String>, SerializationError> {
+    let mut parts = Vec::new();
+    let mut rest = path;
+    loop {
+      let after = if rest.starts_with('"') {
+        let (part, after) = ConfigJson::parse_leading_text(rest).map_err(|reason| Self::invalid(path, &reason))?;
+        parts.push(part);
+        after
+      } else {
+        let (part, after) = rest.split_at(rest.find('.').unwrap_or(rest.len()));
+        if part.is_empty() {
+          return Err(Self::invalid(path, "a part of the key is empty"));
+        }
+        parts.push(String::from(part));
+        after
+      };
+      if after.is_empty() {
+        return Ok(parts);
+      }
+      rest = after.strip_prefix('.').ok_or_else(|| Self::invalid(path, "a quoted part goes on after its quotes"))?;
+    }
+  }
+
+  /// Writes `key` as a part of a path, in quotes when [`parts`](Self::parts) would not read it back otherwise.
+  fn part(key: String) -> String {
+    if key.is_empty() || key.contains('.') || key.starts_with('"') {
+      ConfigJson::Text(key).render()
+    } else {
+      key
+    }
+  }
+
+  /// Reads a section. The keys it has no field for go to its `settings` by their paths, a list as its JSON.
   pub(in crate::kernel::serialization) fn decode(bytes: &[u8]) -> Result<DeploymentSection, SerializationError> {
     if bytes.is_empty() {
       return Ok(DeploymentSection::empty());
@@ -224,7 +259,7 @@ impl SectionFormat {
       section.tail_chopping_interval = Self::read(&mut nested, "interval", Self::parse_duration)?;
       root.insert(String::from("tail-chopping-router"), ConfigJson::Object(nested));
     }
-    Self::collect_settings("", fields, &mut section.settings)?;
+    Self::collect_settings("", fields, &mut section.settings);
     Ok(section)
   }
 
@@ -333,19 +368,13 @@ impl SectionFormat {
     Some(Duration::new(seconds, (total % 1_000_000_000) as u32))
   }
 
-  fn collect_settings(
-    prefix: &str,
-    fields: Fields,
-    settings: &mut BTreeMap<String, String>,
-  ) -> Result<(), SerializationError> {
+  fn collect_settings(prefix: &str, fields: Fields, settings: &mut BTreeMap<String, String>) {
     for (key, value) in fields {
-      let path = if prefix.is_empty() { key.clone() } else { format!("{prefix}.{key}") };
-      if key.is_empty() || key.contains('.') {
-        return Err(Self::invalid(&path, "a part of the key is empty or has a dot"));
-      }
+      let part = Self::part(key);
+      let path = if prefix.is_empty() { part } else { format!("{prefix}.{part}") };
       match value {
         | ConfigJson::Null => {},
-        | ConfigJson::Object(nested) => Self::collect_settings(&path, nested, settings)?,
+        | ConfigJson::Object(nested) => Self::collect_settings(&path, nested, settings),
         | ConfigJson::Literal(text) | ConfigJson::Text(text) => {
           settings.insert(path, text);
         },
@@ -354,7 +383,6 @@ impl SectionFormat {
         },
       }
     }
-    Ok(())
   }
 
   fn invalid(key: &str, reason: &str) -> SerializationError {

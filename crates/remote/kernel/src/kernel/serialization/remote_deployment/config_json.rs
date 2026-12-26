@@ -47,6 +47,13 @@ impl ConfigJson {
     }
   }
 
+  /// Reads the JSON string at the start of `text`, and gives what follows it as well.
+  pub(super) fn parse_leading_text(text: &str) -> Result<(String, &str), String> {
+    let mut reader = Reader { rest: text };
+    reader.expect('"')?;
+    Ok((reader.text()?, reader.rest))
+  }
+
   /// The text of a leaf that is no list.
   pub(super) fn scalar(&self) -> Option<&str> {
     match self {
