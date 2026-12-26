@@ -17330,9 +17330,9 @@
       "qnt_closure_hash": "957b8dd747b533f42554584ffc8147ba5095ef43af6d53ff06bc925d4c7600cb",
       "itf_json_hash": "5ed3b04652fe0b59721e44fa97a1730a25723c3e72dd4bb8ade76defe7b611b6"
     },
-    "persistence_file_store_refused_contract/lostReplaysStep": {
-      "spec": "crates/persistence/adaptor-std/specs/interface/persistence_file_store_refused_contract.qnt",
-      "trace": "itf-cache/traces/persistence_file_store_refused_contract/lostReplaysStep.itf.json",
+    "persistence_file_store_refused_impl/lostReplaysStep": {
+      "spec": "crates/persistence/adaptor-std/specs/impl/persistence_file_store_refused_impl.qnt",
+      "trace": "itf-cache/traces/persistence_file_store_refused_impl/lostReplaysStep.itf.json",
       "kind": "run",
       "init": "init",
       "step": "lostReplaysStep",
@@ -17340,12 +17340,12 @@
       "max_samples": 20,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "0224138956f81c80d170ef9959c999c5094de53cc0a9765f87e29eb7d8775e74",
-      "itf_json_hash": "6d1ef1de2a4d7aaba54c588540ab75dd8b4fe67bcf579d11d0772f2ea8e349de"
+      "qnt_closure_hash": "4047c72362889109f316ce1fd78d7c860c738ed9c824b05de9fd2bc254a68bca",
+      "itf_json_hash": "437213fe665eb1098e7892f2817613eedd404cf54bdc563b118e7d2dcbd12f08"
     },
-    "persistence_file_store_refused_contract/lostWritesStep": {
-      "spec": "crates/persistence/adaptor-std/specs/interface/persistence_file_store_refused_contract.qnt",
-      "trace": "itf-cache/traces/persistence_file_store_refused_contract/lostWritesStep.itf.json",
+    "persistence_file_store_refused_impl/lostWritesStep": {
+      "spec": "crates/persistence/adaptor-std/specs/impl/persistence_file_store_refused_impl.qnt",
+      "trace": "itf-cache/traces/persistence_file_store_refused_impl/lostWritesStep.itf.json",
       "kind": "run",
       "init": "init",
       "step": "lostWritesStep",
@@ -17353,12 +17353,12 @@
       "max_samples": 20,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "0224138956f81c80d170ef9959c999c5094de53cc0a9765f87e29eb7d8775e74",
-      "itf_json_hash": "447e2bb5aa6ddff20d69089406535ac71fced040946fd410e6705d31c13c4985"
+      "qnt_closure_hash": "4047c72362889109f316ce1fd78d7c860c738ed9c824b05de9fd2bc254a68bca",
+      "itf_json_hash": "758d83d269a21427c749be809b74fe54db898b45c9052dd8c3b8d74fe957516d"
     },
-    "persistence_file_store_refused_contract/step": {
-      "spec": "crates/persistence/adaptor-std/specs/interface/persistence_file_store_refused_contract.qnt",
-      "trace": "itf-cache/traces/persistence_file_store_refused_contract/step.itf.json",
+    "persistence_file_store_refused_impl/step": {
+      "spec": "crates/persistence/adaptor-std/specs/impl/persistence_file_store_refused_impl.qnt",
+      "trace": "itf-cache/traces/persistence_file_store_refused_impl/step.itf.json",
       "kind": "run",
       "init": "init",
       "step": "step",
@@ -17366,8 +17366,8 @@
       "max_samples": 20,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "0224138956f81c80d170ef9959c999c5094de53cc0a9765f87e29eb7d8775e74",
-      "itf_json_hash": "fa6ada2798b65d35f70150bb53c781f5d3f1c72598b97558a385787ad8c78e59"
+      "qnt_closure_hash": "4047c72362889109f316ce1fd78d7c860c738ed9c824b05de9fd2bc254a68bca",
+      "itf_json_hash": "0e6e306b25341492154c10061760bec213ec20a345a538d3a6c8a0a8a9702309"
     },
     "persistence_journal_plugin_contract/deletionBugIgnoresTheOwner": {
       "spec": "crates/persistence/bundle/specs/interface/persistence_journal_plugin_contract.qnt",
