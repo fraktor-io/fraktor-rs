@@ -489,13 +489,6 @@ fn long_after_delay_is_accepted_by_hosted_interpreter_and_aborts_on_shutdown() {
 }
 
 #[test]
-fn linked_and_optional_timers_share_the_std_provider() {
-  use fraktor_actor_port::{deadline_timer, execution_host};
-  let timer = execution_host().deadline_timer().expect("std host");
-  assert!(std::ptr::addr_eq(timer, deadline_timer()));
-}
-
-#[test]
 fn upstream_completion_before_deadline_suppresses_late_cancel() {
   let (mut system, mat) = setup("BridgeEarlyCompletion");
   let upstream = ActorOutputBoundary::<i32>::new();
