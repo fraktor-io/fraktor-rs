@@ -55,6 +55,7 @@ mod flow_throttle_spec;
 mod flow_wire_tap_spec;
 mod flow_with_context_demand_test;
 mod flow_with_context_spec;
+mod flow_with_context_supervision_test;
 mod from_materialization_spec;
 mod fusing_spec;
 mod graph_balance_spec;

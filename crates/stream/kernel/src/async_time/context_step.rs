@@ -28,6 +28,6 @@ pub(crate) enum ContextStep<T> {
   EmitAndFinish(T),
   /// Complete the stage without emitting.
   Finish,
-  /// Fail the stage.
+  /// Fail the stage, whatever the supervision strategy is.
   Fail(StreamError),
 }

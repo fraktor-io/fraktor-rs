@@ -17,7 +17,7 @@
 //! Flow whose elements carry a context (`FlowWithContext`, `FlowWithContextOps.scala`).
 
 use alloc::{boxed::Box, format, vec::Vec};
-use core::{convert::identity, iter::Peekable, mem};
+use core::{convert::identity, mem};
 
 use super::{ContextOperator, ContextStage, ContextStep};
 use crate::kernel::{
@@ -31,19 +31,42 @@ use crate::kernel::{
 type SameKeyFn<O> = Arc<dyn Fn(&O, &O) -> bool + Send + Sync>;
 type BoxedSameKeyFn<O> = Box<dyn Fn(&O, &O) -> bool + Send + Sync>;
 
-/// An operator that decides about each pair on its own.
-struct EachPair<F>(F);
+/// An operator that decides about each pair with a step function, which `make` creates.
+struct EachPair<G, F> {
+  make: Arc<G>,
+  step: F,
+}
 
-impl<O, C, T, F: FnMut(O, C) -> ContextStep<T> + Send> ContextOperator<(O, C), T> for EachPair<F> {
-  fn push(&mut self, (element, context): (O, C)) -> ContextStep<T> {
-    (self.0)(element, context)
+impl<G: Fn() -> F, F> EachPair<G, F> {
+  fn new(make: Arc<G>) -> Self {
+    let step = make();
+    Self { make, step }
+  }
+}
+
+impl<O, C, T, G, F> ContextOperator<(O, C), T> for EachPair<G, F>
+where
+  G: Fn() -> F + Send + Sync,
+  F: FnMut(O, C) -> ContextStep<T> + Send,
+{
+  fn push(&mut self, (element, context): (O, C)) -> Result<ContextStep<T>, StreamError> {
+    StreamError::catching(|| (self.step)(element, context))
+  }
+
+  // `LimitWeighted` starts its budget again (`Ops.scala:874-876`), and `DropRepeated` forgets the last
+  // element (`DropRepeated.scala:60-62`). No other step function has a state that differs from a new one
+  // when its callback fails.
+  fn restart(&mut self) {
+    self.step = (self.make)();
   }
 }
 
 /// `mapConcat`: the iterator being expanded and the context it copies.
 struct MapConcat<C, It: Iterator, F> {
   f: F,
-  current: Option<(Peekable<It>, C)>,
+  current: Option<(It, C)>,
+  /// What the iterator has answered ahead of the demand.
+  ready: Option<Result<It::Item, StreamError>>,
 }
 
 impl<O, C, It, F, T> ContextOperator<(O, C), (It::Item, C)> for MapConcat<C, It, F>
@@ -54,30 +77,41 @@ where
   T: IntoIterator<Item = It::Item, IntoIter = It>,
   F: FnMut(O) -> T + Send,
 {
-  fn push(&mut self, (element, context): (O, C)) -> ContextStep<(It::Item, C)> {
-    self.current = Some(((self.f)(element).into_iter().peekable(), context));
-    self.take_next().map_or(ContextStep::Skip, ContextStep::Emit)
+  fn push(&mut self, (element, context): (O, C)) -> Result<ContextStep<(It::Item, C)>, StreamError> {
+    let iterator = StreamError::catching(|| (self.f)(element).into_iter())?;
+    self.current = Some((iterator, context));
+    self.ready = None;
+    Ok(self.take_next()?.map_or(ContextStep::Skip, ContextStep::Emit))
   }
 
-  fn next(&mut self) -> Option<(It::Item, C)> {
+  fn next(&mut self) -> Result<Option<(It::Item, C)>, StreamError> {
     self.take_next()
   }
 
+  // A failure waits for the next demand, as in Pekko, where `hasNext` does not make the element.
   fn has_next(&mut self) -> bool {
-    self.current.as_mut().is_some_and(|(iterator, _)| iterator.peek().is_some())
+    self.look_ahead();
+    self.ready.is_some()
   }
 }
 
 impl<C: Clone, It: Iterator, F> MapConcat<C, It, F> {
-  fn take_next(&mut self) -> Option<(It::Item, C)> {
-    let (iterator, context) = self.current.as_mut()?;
-    match iterator.next() {
-      | Some(element) => Some((element, context.clone())),
-      | None => {
-        self.current = None;
-        None
-      },
+  fn look_ahead(&mut self) {
+    if self.ready.is_some() {
+      return;
     }
+    if let Some((iterator, _)) = self.current.as_mut() {
+      self.ready = StreamError::catching(|| iterator.next()).transpose();
+      if self.ready.is_none() {
+        self.current = None;
+      }
+    }
+  }
+
+  fn take_next(&mut self) -> Result<Option<(It::Item, C)>, StreamError> {
+    self.look_ahead();
+    let element = self.ready.take().transpose()?;
+    Ok(element.zip(self.current.as_ref().map(|(_, context)| context.clone())))
   }
 }
 
@@ -95,14 +129,10 @@ impl<O, C> Grouped<O, C> {
 }
 
 impl<O: Send, C: Send> ContextOperator<(O, C), (Vec<O>, Vec<C>)> for Grouped<O, C> {
-  fn push(&mut self, (element, context): (O, C)) -> ContextStep<(Vec<O>, Vec<C>)> {
+  fn push(&mut self, (element, context): (O, C)) -> Result<ContextStep<(Vec<O>, Vec<C>)>, StreamError> {
     self.elements.push(element);
     self.contexts.push(context);
-    if self.elements.len() == self.size {
-      ContextStep::Emit(self.take_group())
-    } else {
-      ContextStep::Skip
-    }
+    Ok(if self.elements.len() == self.size { ContextStep::Emit(self.take_group()) } else { ContextStep::Skip })
   }
 
   // The stage pulls only on demand, so a group that is not full still has the demand it began with.
@@ -117,13 +147,9 @@ struct Take {
 }
 
 impl<T> ContextOperator<T, T> for Take {
-  fn push(&mut self, pair: T) -> ContextStep<T> {
+  fn push(&mut self, pair: T) -> Result<ContextStep<T>, StreamError> {
     self.left -= 1;
-    if self.left == 0 {
-      ContextStep::EmitAndFinish(pair)
-    } else {
-      ContextStep::Emit(pair)
-    }
+    Ok(if self.left == 0 { ContextStep::EmitAndFinish(pair) } else { ContextStep::Emit(pair) })
   }
 
   fn wants_input(&self) -> bool {
@@ -293,7 +319,7 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
     let f: Arc<dyn Fn(O) -> It + Send + Sync> = Arc::from(Box::new(f) as Box<dyn Fn(O) -> It + Send + Sync>);
     self.append(ContextStage::new("mapConcat", move || {
       let f = f.clone();
-      MapConcat { f: move |element| f(element), current: None }
+      MapConcat { f: move |element| f(element), current: None, ready: None }
     }))
   }
 
@@ -494,7 +520,8 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'stati
   where
     F: FnMut(O, C) -> ContextStep<(O2, C2)> + Send + 'static,
   {
-    self.append(ContextStage::new(name, move || EachPair(make_step())))
+    let make_step = Arc::new(make_step);
+    self.append(ContextStage::new(name, move || EachPair::new(make_step.clone())))
   }
 
   fn then<O2: Send + 'static, C2: Send + 'static>(
