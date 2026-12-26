@@ -311,6 +311,7 @@ impl Greeted {
     let Some(transport) = connection.stream.take() else {
       return;
     };
+    let system_end = system.clone();
     let ctx = ServeContext { handed_over, reader, outbound, given_up, queue, inbound, profile, waker, system };
     let (closes, restored) = match transport {
       | TransportStream::Plain(mut tcp) => {
@@ -320,10 +321,7 @@ impl Greeted {
       },
       | TransportStream::Tls(tls) => {
         let (mut read, mut write) = split(*tls);
-        let closes = ctx.run(&mut read, &mut write).await;
-        if closes {
-          write.shutdown().await.unwrap_or_default();
-        }
+        let closes = ctx.run(&mut read, &mut write).await && end_tls(&mut write, profile, system_end).await;
         (closes, TransportStream::Tls(Box::new(read.unsplit(write))))
       },
     };
@@ -331,6 +329,17 @@ impl Greeted {
     if closes {
       connection.close();
     }
+  }
+}
+
+/// Tells the device that the TLS session ends, and returns whether the socket may close in order.
+///
+/// What is still buffered must be written first. A device that does not read would hold that up for
+/// ever, so its connection is reset after the connect timeout.
+async fn end_tls(write: &mut (impl AsyncWrite + Unpin), profile: EdgeProfile, system: SystemEnd) -> bool {
+  select! {
+    ended = timeout(connect_timeout(profile), write.shutdown()) => ended.is_ok(),
+    () = system.reached() => false,
   }
 }
 
