@@ -20,7 +20,7 @@ use alloc::string::String;
 
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, actor_system::WeakActorSystem};
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_remote_kernel_domain::ResolvedReference;
+use fraktor_remote_kernel_domain::{PathHash, ResolvedReference};
 
 use super::actor_ref_format::ActorRefFormat;
 use crate::kernel::artery::lru_bounded_cache::{LruBoundedCache, LruCachePolicy};
@@ -53,16 +53,9 @@ impl ActorRefResolveCache {
     self.references.get_or_compute(path)
   }
 
-  /// Pekko's `Unsafe.fastHash` (`org/apache/pekko/util/Unsafe.java:111-150`): one xorshift128+ round per
-  /// character of the path in US-ASCII, where `?` stands for every other character.
+  /// Pekko's `Unsafe.fastHash` of the path (`org/apache/pekko/util/Unsafe.java:111-145`).
   fn hash(path: &str) -> i32 {
-    let (s0, s1) = path.chars().fold((391_408_u64, 601_258_u64), |(s0, s1), character| {
-      let byte = if character.is_ascii() { character as u8 } else { b'?' };
-      let mixed = s0 ^ u64::from(byte);
-      let mixed = mixed ^ (mixed << 23);
-      (s1, mixed ^ (mixed >> 17) ^ s1 ^ (s1 >> 26))
-    });
-    s0.wrapping_add(s1) as i32
+    path.chars().map(u32::from).fold(PathHash::EMPTY, PathHash::with).value()
   }
 
   fn keeps(reference: &ActorRef) -> bool {

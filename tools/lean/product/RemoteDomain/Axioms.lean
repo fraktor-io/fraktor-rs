@@ -132,3 +132,12 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.setting_bound_admits_iff
 #print axioms RemoteDomain.Proofs.resolved_reference_temporary_iff
 #print axioms RemoteDomain.Proofs.resolved_reference_cacheable_iff
+#print axioms RemoteDomain.Proofs.path_hash_us_ascii_spec
+#print axioms RemoteDomain.Proofs.java_ascii_byte_unsigned
+#print axioms RemoteDomain.Proofs.path_hash_with_spec
+#print axioms RemoteDomain.Proofs.xor_shift_left_injective
+#print axioms RemoteDomain.Proofs.xor_shift_right_injective
+#print axioms RemoteDomain.Proofs.java_round_injective
+#print axioms RemoteDomain.Proofs.path_hash_with_injective
+#print axioms RemoteDomain.Proofs.path_hash_with_separates_ascii
+#print axioms RemoteDomain.Proofs.path_hash_matches_java
