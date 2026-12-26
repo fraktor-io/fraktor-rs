@@ -45,7 +45,8 @@
 // absorbs the panic (wake_all), so a wake completes in the model; the
 // replay's second waker panics, which pollFromAnotherWakerTest wakes.
 module ask_await {
-  type Outcome = Pending | Replied | Failed | TimedOut
+  import ask_types.* from "./ask_start_contract"
+
   type Action =
     Start | PollFirst | PollSecond | Reply | Fail | PassDeadline | RunTimer | Terminate | DropFuture
   type WakerName = NoWaker | FirstWaker | SecondWaker
@@ -329,8 +330,29 @@ module ask_await {
   // polling thread (#164, #2475).
   val noObserverPipeDelivery: bool = s.observerDeliveries == 0
 
+  // The outcomes of an ask that has started and sent its question. ask_start
+  // and explicit_ask have the others.
+  pure def reaches(result: Outcome): bool =
+    match result {
+      | NotAsked => false
+      | Pending => true
+      | Replied => true
+      | RepliedInFactory => false
+      | Failed => true
+      | RecipientTerminated => false
+      | NotSent => false
+      | TimedOut => true
+      | TimedOutUnnamed => false
+      | Refused => false
+      | FactoryPanicked => false
+      | NoReplyRecipient => false
+      | UnsupportedRecipient => false
+    }
+
+  val startedOutcomes: bool = reaches(outcome) and reaches(s.ready)
+
   val invariant: bool =
-    oneWaker and nothingKept and reservedWhilePending and settlesOnce and wakeSeesResult and noLostWakeup and readyIsResult and expiresUnseen and noObserverPipeDelivery
+    startedOutcomes and oneWaker and nothingKept and reservedWhilePending and settlesOnce and wakeSeesResult and noLostWakeup and readyIsResult and expiresUnseen and noObserverPipeDelivery
 
   // Broken transitions (not connected to `step`) for negative controls.
   action bugSettleKeepsWaker: bool = all {

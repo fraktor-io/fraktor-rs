@@ -19,7 +19,8 @@
 // (#1452). The recipients piped to live in another system whose dispatcher
 // drains queued deliveries asynchronously (`Dispatch`).
 module ask_pipe_timeout {
-  type Outcome = Pending | Replied | Failed | TimedOut
+  import ask_types.* from "./ask_start_contract"
+
   type Action = Start | PipeFirst | PipeSecond | Reply | Fail | Expire | Look | Dispatch | Terminate
   type Piped = { piped: bool, queued: int, replies: int, failures: int }
   type PipeState = {
@@ -135,7 +136,26 @@ module ask_pipe_timeout {
   val noExpiryAfterTermination: bool =
     not(terminatedWhilePending and s.outcome == TimedOut)
 
-  val invariant: bool = deliveryConsistency and noExpiryAfterTermination
+  // The outcomes of an ask that has started and sent its question. ask_start
+  // and explicit_ask have the others.
+  pure def reaches(outcome: Outcome): bool =
+    match outcome {
+      | NotAsked => false
+      | Pending => true
+      | Replied => true
+      | RepliedInFactory => false
+      | Failed => true
+      | RecipientTerminated => false
+      | NotSent => false
+      | TimedOut => true
+      | TimedOutUnnamed => false
+      | Refused => false
+      | FactoryPanicked => false
+      | NoReplyRecipient => false
+      | UnsupportedRecipient => false
+    }
+
+  val invariant: bool = reaches(s.outcome) and deliveryConsistency and noExpiryAfterTermination
 
   // Broken transitions (not connected to `step`) for negative control tests.
   pure def brokenComplete(r: PipeState, outcome: Outcome): PipeState = {

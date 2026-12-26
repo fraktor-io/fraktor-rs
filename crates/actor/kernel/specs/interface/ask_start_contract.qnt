@@ -25,11 +25,41 @@
 // " was sent by [<sender>]" for a sender other than noSender (L290-294), as
 // does the timeout of PromiseActorRef (L730-735; AskSpec.scala L111-118). The
 // scheduler's IllegalStateException names no sender.
-module ask_start {
+
+// The types that the ask specs share (#3071): this file defines them once, and
+// ask_await, ask_pipe_timeout and explicit_ask import them. Each spec says with
+// a `match` over every variant which ones its asks reach, so a new variant does
+// not typecheck until every spec has decided about it.
+module ask_types {
+  // Who asks: noSender, or a sender that a failure names (AskSupport.scala
+  // L290-294).
   type Asker = NoSender | Named
+  // What is asked: a live actor, a terminated InternalActorRef (a stopped actor,
+  // an empty reference, dead letters), or a reference that is not an
+  // InternalActorRef (AskSupport.scala L370-383).
   type Recipient = Live | Stopped | Empty | DeadLetters | Unsupported
+  // Where an ask stands.
+  type Outcome =
+    // Nobody has asked yet, or the ask waits for its reply.
+    | NotAsked | Pending
+    // The first message to the reply address completed the ask (L615-630),
+    // RepliedInFactory while the message factory was still running.
+    | Replied | RepliedInFactory | Failed
+    // The ask failed at once: a terminated recipient, a non-positive timeout,
+    // a reference that is not an InternalActorRef without and with a sender
+    // (L370-383, L401-425), or a stopped scheduler (L728).
+    | RecipientTerminated | NotSent | NoReplyRecipient | UnsupportedRecipient | Refused
+    // The deadline ended the ask, TimedOutUnnamed before the question's type
+    // was known (L728-735).
+    | TimedOut | TimedOutUnnamed
+    // The message factory panicked and left the reply address open.
+    | FactoryPanicked
+}
+
+module ask_start {
+  import ask_types.*
+
   type Timeout = Negative | Zero | Positive
-  type Outcome = NotAsked | Pending | Replied | RecipientTerminated | NotSent | UnsupportedRecipient | TimedOut | Refused
   type Action = InitLive | InitEmpty | InitDeadLetters | InitUnsupported | Stop | TerminateSystem | NameSender
     | AskNegative | AskZero | AskPositive | SelectNegative | SelectZero | SelectPositive | Reply | Expire | Idle
   type AskState = {
@@ -179,7 +209,27 @@ module ask_start {
 
   val terminatedRecipient: bool = Set(Stopped, Empty, DeadLetters).contains(s.recipient)
 
+  // The outcomes of an ask with a ready question: the others need a message
+  // factory (explicit_ask) or a Status.Failure (ask_await, ask_pipe_timeout).
+  pure def reaches(outcome: Outcome): bool =
+    match outcome {
+      | NotAsked => true
+      | Pending => true
+      | Replied => true
+      | RepliedInFactory => false
+      | Failed => false
+      | RecipientTerminated => true
+      | NotSent => true
+      | TimedOut => true
+      | TimedOutUnnamed => false
+      | Refused => true
+      | FactoryPanicked => false
+      | NoReplyRecipient => false
+      | UnsupportedRecipient => true
+    }
+
   val invariant: bool = all {
+    reaches(s.outcome),
     s.delivered + s.deadLetters <= 1,
     s.outcome == NotAsked implies s.delivered + s.deadLetters == 0,
     s.outcome == RecipientTerminated implies s.deadLetters == 1,
