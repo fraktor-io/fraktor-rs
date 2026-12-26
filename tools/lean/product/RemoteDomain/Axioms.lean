@@ -171,3 +171,7 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.throwable_verdict_rebuilt_with_cause_iff
 #print axioms RemoteDomain.Proofs.throwable_verdict_replaced_under_no_name_iff
 #print axioms RemoteDomain.Proofs.throwable_verdict_replaced_under_its_name_iff
+#print axioms RemoteDomain.Proofs.outbound_stream_end_restart_never_iff
+#print axioms RemoteDomain.Proofs.outbound_stream_end_restart_counted_iff
+#print axioms RemoteDomain.Proofs.outbound_stream_end_restart_lazy_iff
+#print axioms RemoteDomain.Proofs.outbound_stream_end_quarantines_iff

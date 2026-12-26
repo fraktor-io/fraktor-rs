@@ -2715,6 +2715,58 @@ def instrument_metadata.metadata_entry.MetadataEntry.data_end
     else ok none
   else ok none
 
+/-- [fraktor_remote_kernel_domain::outbound_stream::outbound_stream_end::{fraktor_remote_kernel_domain::outbound_stream::outbound_stream_end::OutboundStreamEnd}::restart]:
+    Source: 'crates/remote/kernel-domain/src/outbound_stream/outbound_stream_end.rs', lines 42:2-51:3
+    Visibility: public -/
+def outbound_stream.outbound_stream_end.OutboundStreamEnd.restart
+  (self : outbound_stream.outbound_stream_end.OutboundStreamEnd)
+  (is_closed : Bool) :
+  Result outbound_stream.outbound_restart.OutboundRestart
+  := do
+  if is_closed
+  then ok outbound_stream.outbound_restart.OutboundRestart.Never
+  else
+    match self with
+    | outbound_stream.outbound_stream_end.OutboundStreamEnd.Completed =>
+      ok outbound_stream.outbound_restart.OutboundRestart.Lazy
+    | outbound_stream.outbound_stream_end.OutboundStreamEnd.TransportShutdown
+      =>
+      ok outbound_stream.outbound_restart.OutboundRestart.Never
+    | outbound_stream.outbound_stream_end.OutboundStreamEnd.Terminated =>
+      ok outbound_stream.outbound_restart.OutboundRestart.Never
+    | outbound_stream.outbound_stream_end.OutboundStreamEnd.StoppedIdle =>
+      ok outbound_stream.outbound_restart.OutboundRestart.Lazy
+    | outbound_stream.outbound_stream_end.OutboundStreamEnd.StoppedQuarantined
+      =>
+      ok outbound_stream.outbound_restart.OutboundRestart.Lazy
+    | outbound_stream.outbound_stream_end.OutboundStreamEnd.Failed =>
+      ok outbound_stream.outbound_restart.OutboundRestart.Counted
+
+/-- [fraktor_remote_kernel_domain::outbound_stream::outbound_stream_end::{fraktor_remote_kernel_domain::outbound_stream::outbound_stream_end::OutboundStreamEnd}::quarantines]:
+    Source: 'crates/remote/kernel-domain/src/outbound_stream/outbound_stream_end.rs', lines 56:2-61:3
+    Visibility: public -/
+def outbound_stream.outbound_stream_end.OutboundStreamEnd.quarantines
+  (self : outbound_stream.outbound_stream_end.OutboundStreamEnd)
+  (is_control : Bool) (is_closed : Bool) :
+  Result Bool
+  := do
+  match self with
+  | outbound_stream.outbound_stream_end.OutboundStreamEnd.Completed => ok false
+  | outbound_stream.outbound_stream_end.OutboundStreamEnd.TransportShutdown =>
+    ok false
+  | outbound_stream.outbound_stream_end.OutboundStreamEnd.Terminated =>
+    ok false
+  | outbound_stream.outbound_stream_end.OutboundStreamEnd.StoppedIdle =>
+    if is_control
+    then ok (¬ is_closed)
+    else ok false
+  | outbound_stream.outbound_stream_end.OutboundStreamEnd.StoppedQuarantined =>
+    ok false
+  | outbound_stream.outbound_stream_end.OutboundStreamEnd.Failed =>
+    if is_control
+    then ok (¬ is_closed)
+    else ok false
+
 /-- [fraktor_remote_kernel_domain::path_hash::{fraktor_remote_kernel_domain::path_hash::PathHash}::EMPTY]
     Source: 'crates/remote/kernel-domain/src/path_hash.rs', lines 32:2-32:60
     Visibility: public -/

@@ -2989,4 +2989,42 @@ theorem throwable_verdict_replaced_under_its_name_iff (named : throwable.receive
   · cases takes_text <;> cases takes_cause <;> cases cause <;>
       simp [throwable.throwable_verdict.ThrowableVerdict.of]
 
+/- Informal: an outbound stream stays down exactly when the transport has shut down or the association was
+removed, when the transport pulled its kill switch, or when the materializer was stopped
+(`Association.scala:991-996,1002-1025`). -/
+theorem outbound_stream_end_restart_never_iff (ended : outbound_stream.outbound_stream_end.OutboundStreamEnd)
+    (is_closed : Bool) :
+    outbound_stream.outbound_stream_end.OutboundStreamEnd.restart ended is_closed = ok .Never ↔
+      is_closed = true ∨ ended = .TransportShutdown ∨ ended = .Terminated := by
+  cases ended <;> cases is_closed <;>
+    simp [outbound_stream.outbound_stream_end.OutboundStreamEnd.restart]
+
+/- Informal: the restart counter decides exactly about an open association whose stream failed without a
+stop for idleness or quarantine (`Association.scala:1029-1038,1064-1080`). -/
+theorem outbound_stream_end_restart_counted_iff (ended : outbound_stream.outbound_stream_end.OutboundStreamEnd)
+    (is_closed : Bool) :
+    outbound_stream.outbound_stream_end.OutboundStreamEnd.restart ended is_closed = ok .Counted ↔
+      is_closed = false ∧ ended = .Failed := by
+  cases ended <;> cases is_closed <;>
+    simp [outbound_stream.outbound_stream_end.OutboundStreamEnd.restart]
+
+/- Informal: the next message starts the stream again without a look at the counter exactly when the
+association is open and the stream completed or was stopped for idleness or quarantine
+(`Association.scala:997-1000,1055-1063`). -/
+theorem outbound_stream_end_restart_lazy_iff (ended : outbound_stream.outbound_stream_end.OutboundStreamEnd)
+    (is_closed : Bool) :
+    outbound_stream.outbound_stream_end.OutboundStreamEnd.restart ended is_closed = ok .Lazy ↔
+      is_closed = false ∧ (ended = .Completed ∨ ended = .StoppedIdle ∨ ended = .StoppedQuarantined) := by
+  cases ended <;> cases is_closed <;>
+    simp [outbound_stream.outbound_stream_end.OutboundStreamEnd.restart]
+
+/- Informal: the end of a stream quarantines the peer exactly when it is the control stream of an open
+association, and it failed or was stopped for idleness (`Association.scala:1007,1040-1048`). -/
+theorem outbound_stream_end_quarantines_iff (ended : outbound_stream.outbound_stream_end.OutboundStreamEnd)
+    (is_control is_closed : Bool) :
+    outbound_stream.outbound_stream_end.OutboundStreamEnd.quarantines ended is_control is_closed = ok true ↔
+      is_control = true ∧ is_closed = false ∧ (ended = .StoppedIdle ∨ ended = .Failed) := by
+  cases ended <;> cases is_control <;> cases is_closed <;>
+    simp [outbound_stream.outbound_stream_end.OutboundStreamEnd.quarantines]
+
 end RemoteDomain.Proofs
