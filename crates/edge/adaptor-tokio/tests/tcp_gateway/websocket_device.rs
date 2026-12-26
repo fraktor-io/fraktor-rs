@@ -47,8 +47,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocketDevice<S> {
     Self { socket, seq: 0 }
   }
 
+  /// Greets the gateway with room for `credit` messages, or for 8 if it grants fewer at first.
   pub(crate) async fn greet(&mut self, credit: u8) {
-    let greeting = self.encode(EdgeFrameKind::Handshake, &[0, 8, 0, credit]);
+    let greeting = self.encode(EdgeFrameKind::Handshake, &[0, credit.max(8), 0, credit]);
     self.send(Message::binary(greeting)).await;
     let answer = self.next_frame().await.map(|frame| frame.kind());
     assert_eq!(answer, Some(EdgeFrameKind::HandshakeAck), "the gateway accepts the device");
@@ -57,6 +58,19 @@ impl<S: AsyncRead + AsyncWrite + Unpin> WebSocketDevice<S> {
   pub(crate) async fn send_message(&mut self, target: u32, payload: &[u8]) {
     let bytes = self.encode_message(target, payload);
     self.send(Message::binary(bytes)).await;
+  }
+
+  /// Grants the gateway credit for `count` more messages, and waits until it has taken the grant. No
+  /// message may be on its way to the device.
+  pub(crate) async fn grant(&mut self, count: u8) {
+    let grant = [self.encode(EdgeFrameKind::CreditGrant, &[0, count]), self.encode(EdgeFrameKind::Ping, &[])].concat();
+    self.send(Message::binary(grant)).await;
+    let answer = self.next_frame().await.map(|frame| frame.kind());
+    assert_eq!(answer, Some(EdgeFrameKind::Pong), "the gateway goes on");
+  }
+
+  pub(crate) fn transport(&self) -> &S {
+    self.socket.get_ref()
   }
 
   /// Returns the bytes of the next frame, which the caller must send.

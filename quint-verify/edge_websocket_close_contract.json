@@ -1,0 +1,9 @@
+{
+  "spec": "crates/edge/adaptor-tokio/specs/interface/edge_websocket_close_contract.qnt",
+  "main": "edge_websocket_close_induction",
+  "invariant": "inductive",
+  "max_steps": 1,
+  "timeout_sec": 60,
+  "full_max_steps": 1,
+  "full_timeout_sec": 300
+}

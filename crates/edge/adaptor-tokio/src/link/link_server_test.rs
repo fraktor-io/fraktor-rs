@@ -282,6 +282,27 @@ async fn a_tls_connection_that_cannot_say_goodbye_is_reset_after_the_connect_tim
   probe.stop().await;
 }
 
+/// Waits until the sockets have no room for more of the queue.
+///
+/// Linux acknowledges bytes late, and the acknowledgement frees room in the socket of the gateway. A pong
+/// that nobody asked for carries it. Otherwise the close message would, and its answer would have room.
+async fn fill_the_sockets(device: &mut WebSocketStream<TcpStream>, queued: usize) {
+  let mut bytes = vec![0; queued];
+  let mut arrived = 0;
+  loop {
+    device.send(Message::Pong(Vec::new().into())).await.expect("send");
+    // The task runs only while this one waits. It writes until the buffers of the sockets are full.
+    for _ in 0..1000 {
+      yield_now().await;
+    }
+    let now = device.get_ref().peek(&mut bytes).await.expect("the first frames");
+    if now == arrived {
+      break assert!(arrived < queued, "the sockets have room for the whole queue");
+    }
+    arrived = now;
+  }
+}
+
 /// Serves a WebSocket device whose send queue is full, and waits until the write of it is blocked. Returns
 /// the device, the task, the link, and the bytes of the queue.
 async fn blocked_websocket(probe: &mut Probe) -> (WebSocketStream<TcpStream>, JoinHandle<()>, TokioEdgeLink, Vec<u8>) {
@@ -293,15 +314,12 @@ async fn blocked_websocket(probe: &mut Probe) -> (WebSocketStream<TcpStream>, Jo
   };
   let mode = AcceptMode::default().with_websocket();
   let greeted = greet(gateway, mode, LARGE, Arc::new(Semaphore::new(1)), None);
-  let (device, greeted) = tokio::join!(device, greeted);
+  let (mut device, greeted) = tokio::join!(device, greeted);
   let serving = greeted.expect("a greeting").serve(LARGE, Arc::new(probe.waker()), probe.system_end());
   let connection = tokio::spawn(serving);
   let mut link = opened(probe).await;
   let queued = fill(&mut link);
-  // The task runs only while this one waits. It writes until the buffers of the sockets are full.
-  for _ in 0..1000 {
-    yield_now().await;
-  }
+  fill_the_sockets(&mut device, queued.len()).await;
   assert_eq!(probe.events_so_far().await.len(), 0, "the queue has not been written");
   (device, connection, link, queued)
 }

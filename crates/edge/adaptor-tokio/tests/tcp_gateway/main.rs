@@ -13,5 +13,6 @@ mod replay;
 mod session_mbt_test;
 mod test_time;
 mod tls_and_hub_test;
+mod websocket_close_mbt_test;
 mod websocket_device;
 mod websocket_test;
