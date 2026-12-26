@@ -20,11 +20,18 @@
 #![deny(missing_docs, clippy::missing_errors_doc, clippy::doc_markdown)]
 #![cfg_attr(not(test), deny(clippy::redundant_clone, clippy::unwrap_used))]
 
+#[cfg(feature = "config")]
+extern crate alloc;
+
+#[cfg(feature = "config")]
+mod protobuf_type_registry_config_ext;
 #[cfg(feature = "std")]
 mod std_remote_bundle;
 #[cfg(feature = "tokio")]
 mod tokio_remote_bundle;
 
+#[cfg(feature = "config")]
+pub use protobuf_type_registry_config_ext::ProtobufTypeRegistryConfigExt;
 #[cfg(feature = "std")]
 pub use std_remote_bundle::StdRemoteBundle;
 #[cfg(feature = "tokio")]

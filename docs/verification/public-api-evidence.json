@@ -6324,6 +6324,12 @@
     ],
     "scope": "For every manifest and every class, which one of the five verdicts it gets, and that bytes reach a parser only when the class is allowed and has one."
   },
+  "remote-protobuf-allow-list-config": {
+    "pbt": [
+      "crates/remote/bundle/tests/protobuf_type_registry_config_test.rs#the_configured_allow_list_reaches_the_serializer"
+    ],
+    "scope": "The configured allow list decides what the serializer of a real actor system reads: a missing key, a list that narrows or replaces the default one, a list that extends it, and the deprecated key."
+  },
   "remote-protobuf-serializer": {
     "mbt": [
       "remote-protobuf-serializer"

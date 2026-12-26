@@ -17,20 +17,30 @@ exclude = ["**/*.qnt"]
 workspace = true
 
 [features]
-default = ["std"]
+default = ["std", "config"]
+# Reads `pekko.serialization.protobuf.*` keys of a parsed configuration.
+config = ["dep:fraktor-config-kernel"]
 std = ["dep:fraktor-remote-adaptor-std", "fraktor-remote-kernel/std"]
 tokio = ["std", "dep:fraktor-remote-adaptor-tokio"]
 
 [dependencies]
+fraktor-config-kernel = { workspace = true, optional = true }
 fraktor-remote-adaptor-std = { workspace = true, optional = true }
 fraktor-remote-adaptor-tokio = { workspace = true, optional = true }
 fraktor-remote-kernel = { workspace = true }
 fraktor-remote-port = { workspace = true }
 
 [dev-dependencies]
+fraktor-actor = { path = "../../actor/bundle" }
+fraktor-actor-kernel = { workspace = true }
 tokio = { version = "1", default-features = false, features = ["macros", "rt", "rt-multi-thread", "time"] }
 
 [[test]]
 name = "remote_bundle_spec"
 path = "tests/remote_bundle_spec.rs"
 required-features = ["std"]
+
+[[test]]
+name = "protobuf_type_registry_config_test"
+path = "tests/protobuf_type_registry_config_test.rs"
+required-features = ["config"]
