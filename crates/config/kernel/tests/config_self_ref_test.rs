@@ -500,12 +500,36 @@ fn optional_references_break_cycles_that_pass_through_a_window() {
     assert_eq!(config.get_value("b").unwrap().render_json(), b, "hocon=`{hocon}`");
   }
 
+  // Earlier definitions that are all missing give nothing to look back to, as if there were none.
+  assert_eq!(resolve("a=${?missing}\na=${?b}\"q\"\nb=${a}").root().to_string(), r#"{"a":"q","b":"q"}"#);
+  for (definitions, expected) in [
+    ("a=${?b}\"q\"\nb=${a}", r#"{"a":"q","b":"q"}"#),
+    ("b=${?a}\"q\"\na=${b}", r#"{"a":"q","b":"q"}"#),
+    ("a=${?b}\"q\"\nb=${c}\nc=${a}", r#"{"a":"q","b":"q","c":"q"}"#),
+    ("a=[${?b}]${?b}\nb=${a}", r#"{"a":[],"b":[]}"#),
+  ] {
+    assert_eq!(resolve(definitions).root().to_string(), expected, "definitions=`{definitions}`");
+    for prior in ["a=${?missing}\nb=${?missing}", "a=${?missing}\na=${?missing}\nb=${?b}", "a=${?a}"] {
+      for config in parsed_and_merged(prior, definitions) {
+        let resolved = config.resolve().map(|config| config.root().to_string());
+        assert_eq!(resolved.as_deref(), Ok(expected), "prior=`{prior}` definitions=`{definitions}`");
+      }
+    }
+  }
+
   // Without the `?` the same cycle is an error.
   let required = resolve_err("a = ${b}\na = { x = 1 } ${b}\nb = ${a}\nb = {}");
   assert!(matches!(required, ConfigError::Cycle { .. }), "required={required:?}");
 
+  let missing_prior = resolve_err("a=${?missing}\na=${b}\"q\"\nb=${a}");
+  assert!(matches!(missing_prior, ConfigError::Cycle { .. }), "missing_prior={missing_prior:?}");
+
   // An optional reference to a cycle that it is not a part of fails as well.
-  for hocon in ["a = ${c}\na = ${?b}\"z\"\nb = ${a}\nc = ${a}", "a = { y = 1 }\na = ${?b}\nb = ${c}\nc = ${b}"] {
+  for hocon in [
+    "a=${?missing}\na=${b}\nb=${a}\nc=${?b}",
+    "a = ${c}\na = ${?b}\"z\"\nb = ${a}\nc = ${a}",
+    "a = { y = 1 }\na = ${?b}\nb = ${c}\nc = ${b}",
+  ] {
     let outside = resolve_err(hocon);
     assert!(matches!(outside, ConfigError::Cycle { .. }), "hocon=`{hocon}` outside={outside:?}");
   }

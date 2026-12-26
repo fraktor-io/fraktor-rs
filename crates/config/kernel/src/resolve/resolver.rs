@@ -86,7 +86,8 @@ struct Resolver<'a> {
   cycle_broken: bool,
   /// Looks of the target being evaluated into the open windows.
   window_reads: WindowReads,
-  /// Index of the window whose definition was entered again, while that cycle is reported.
+  /// Index of the window whose definition was entered again, or gave no value to a reference to it,
+  /// while that cycle is reported.
   reentered: Option<usize>,
 }
 
@@ -240,8 +241,7 @@ impl Resolver<'_> {
     shadow_mask: Option<ShadowMask<'_>>,
   ) -> Result<ResolvedSlot, ConfigError> {
     if let Some(index) = SelfRefWindow::innermost(&self.self_ref_windows, target_path) {
-      let layers = self.self_ref_windows[index].layers().to_vec();
-      let result = self.eval_exact_windowed_substitution(target_path, &layers, optional, origin, shadow_mask);
+      let result = self.eval_exact_windowed_substitution(target_path, index, optional, origin, shadow_mask);
       self.note_window_read(index, matches!(result, Ok(ResolvedSlot::Value(_))));
       return result;
     }
@@ -391,24 +391,24 @@ impl Resolver<'_> {
     Ok(found)
   }
 
+  /// Looks backward in the window at `index`, which is the innermost one of `target_path`. When it has
+  /// no value, because it is empty or all of its layers are omitted, the reference closes a cycle.
   fn eval_exact_windowed_substitution(
     &mut self,
     target_path: &ConfigPath,
-    below: &[ConfigValue],
+    index: usize,
     optional: bool,
     origin: &Origin,
     shadow_mask: Option<ShadowMask<'_>>,
   ) -> Result<ResolvedSlot, ConfigError> {
-    if below.is_empty() {
-      return if optional {
-        Ok(ResolvedSlot::Omitted)
-      } else {
-        Err(ConfigError::Cycle { chain: build_self_cycle_chain(target_path) })
-      };
-    }
+    let below = self.self_ref_windows[index].layers().to_vec();
     let result =
-      self.with_reads_forward(false, |resolver| resolver.eval_delayed_merge(target_path, below, origin, shadow_mask));
+      self.with_reads_forward(false, |resolver| resolver.eval_delayed_merge(target_path, &below, origin, shadow_mask));
     match result {
+      | Ok(ResolvedSlot::Omitted) if !optional => {
+        self.reentered = Some(index);
+        Err(ConfigError::Cycle { chain: build_self_cycle_chain(target_path) })
+      },
       | Ok(slot) => self.finish_substitution(slot, target_path, optional, origin),
       | Err(err) => self.break_optional_cycle(err, optional),
     }
