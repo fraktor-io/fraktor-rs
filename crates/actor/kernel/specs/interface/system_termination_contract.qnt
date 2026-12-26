@@ -670,6 +670,165 @@ module system_termination {
       .expect(not(tellsEachHookOnce) and not(invariant))
 }
 
+// The proof by induction that `quint verify` checks. `hasTheShape` holds at first, and a
+// step from any state in which it holds keeps it. Each state in which it holds keeps
+// `invariant`. So `invariant` holds after any number of steps.
+//
+// The places of Pekko v2.0.0 for the parts of the shape are those at the head of this file.
+module system_termination_induction {
+  import system_termination as termination
+
+  // Whether the state is still the freely chosen one.
+  var isAnywhere: bool
+
+  // What `log` can be before a guardian goes: the leaf has handled up to two messages,
+  // and then the leaf, and after it its parent, may have stopped. `daemon` may have
+  // stopped at any time. `tellLeaf` takes no message once `log` has three entries.
+  pure val BEFORE_THE_END: Set[List[str]] = Set(
+    [], ["daemon"],
+    ["leaf"], ["daemon", "leaf"], ["leaf", "daemon"],
+    ["leaf", "parent"], ["daemon", "leaf", "parent"], ["leaf", "daemon", "parent"], ["leaf", "parent", "daemon"],
+    ["receive", "returned"], ["daemon", "receive", "returned"], ["receive", "returned", "daemon"],
+    ["receive", "returned", "leaf"],
+    ["daemon", "receive", "returned", "leaf"],
+    ["receive", "returned", "daemon", "leaf"],
+    ["receive", "returned", "leaf", "daemon"],
+    ["receive", "returned", "leaf", "parent"],
+    ["daemon", "receive", "returned", "leaf", "parent"],
+    ["receive", "returned", "daemon", "leaf", "parent"],
+    ["receive", "returned", "leaf", "daemon", "parent"],
+    ["receive", "returned", "leaf", "parent", "daemon"],
+    ["receive", "returned", "receive", "returned"],
+    ["receive", "returned", "receive", "returned", "daemon"],
+    ["receive", "returned", "receive", "returned", "leaf"],
+    ["receive", "returned", "receive", "returned", "daemon", "leaf"],
+    ["receive", "returned", "receive", "returned", "leaf", "daemon"],
+    ["receive", "returned", "receive", "returned", "leaf", "parent"],
+    ["receive", "returned", "receive", "returned", "daemon", "leaf", "parent"],
+    ["receive", "returned", "receive", "returned", "leaf", "daemon", "parent"],
+    ["receive", "returned", "receive", "returned", "leaf", "parent", "daemon"],
+  )
+
+  pure def hasEnded(s: termination::State): bool = s.stopped.contains("system")
+
+  // The entries of `log` after `before`, up to the callbacks.
+  pure def stopsAfter(s: termination::State, before: List[str]): List[str] = {
+    val users =
+      if (termination::logged(before, "parent")) []
+      else if (termination::logged(before, "leaf")) ["parent"]
+      else ["leaf", "parent"]
+    val daemon = if (termination::logged(before, "daemon")) [] else ["daemon"]
+    if (s.first == "") []
+    else if (s.first == "/") users
+    else if (s.first == "/system") daemon.concat(users)
+    else {
+      val told = if (s.toTell == Set()) users else users.append("hooks")
+      if (hasEnded(s)) told.concat(daemon) else told
+    }
+  }
+
+  // The state that `before` and the free fields of `s` leave: `first`, `toTell`, `hooks`,
+  // `forced`, `rootFailed`, the counts, and which hooks and whether `/system` have stopped.
+  pure def completed(s: termination::State, before: List[str]): termination::State = {
+    val isComplete = hasEnded(s) and not(s.rootFailed)
+    val stops = before.concat(stopsAfter(s, before))
+    {
+      ...s,
+      log: if (isComplete) stops.concat(termination::callbackTail(s.callbackCount)) else stops,
+      stopped:
+        if (hasEnded(s)) Set("leaf", "parent", "user", "daemon", "hookA", "hookB", "system", "root")
+        else s.stopped.intersect(termination::HOOKS)
+          .union(termination::ACTORS.filter(actor => termination::logged(before, actor)))
+          .union(if (s.first == "") Set() else Set("leaf", "parent", "user")),
+      told: termination::HOOKS.mapBy(hook => if (s.toTell.contains(hook)) 1 else 0),
+      dropped: s.refused,
+      outcome: if (isComplete) "ok" else "",
+      begun: if (s.first == "") 0 else before.length(),
+    }
+  }
+
+  // Which free fields go together. `anywhere` gives each state with these values.
+  pure def fieldsAgree(s: termination::State): bool = and {
+    Set("", "/user", "/system", "/").contains(s.first),
+    s.hooks.subseteq(termination::HOOKS),
+    s.toTell.subseteq(termination::HOOKS),
+    s.unhandled >= 0 and s.unhandled <= 3,
+    s.callbackCount <= 3,
+    s.registeringCallbacks >= 0 and s.registeringCallbacks <= s.callbackCount,
+    // The callbacks that register another one are refused at the end, and others later.
+    if (hasEnded(s) and not(s.rootFailed)) s.registeringCallbacks <= s.refused and s.refused <= 4
+    else s.refused == 0,
+    s.hooks.intersect(s.stopped) == Set(),
+    // Only the end of `/user` tells the hooks, and only `/system` waits for them.
+    s.toTell != Set() implies s.first == "/user",
+    s.first == "" implies not(hasEnded(s)),
+    (s.first != "" and not(hasEnded(s))) implies (s.first == "/user" and s.hooks != Set()),
+    s.first != "" implies s.hooks.subseteq(s.toTell),
+    hasEnded(s) implies s.hooks == Set(),
+    // `/system` is stopped from outside if it or `/` went first, or while it waits.
+    s.forced implies (hasEnded(s) and (s.first != "/user" or s.toTell != Set())),
+    Set("/system", "/").contains(s.first) implies s.forced,
+    s.rootFailed implies (s.forced and s.first != "/system"),
+  }
+
+  pure def hasTheShape(s: termination::State): bool = {
+    val before = if (s.first == "") s.log else s.log.slice(0, s.begun)
+    val whole = completed(s, before)
+    and {
+      BEFORE_THE_END.contains(before),
+      fieldsAgree(s),
+      s.log == whole.log,
+      s.stopped == whole.stopped,
+      s.told == whole.told,
+      s.dropped == whole.dropped,
+      s.outcome == whole.outcome,
+      s.begun == whole.begun,
+    }
+  }
+
+  // Each state with the shape: `completed` changes none of them.
+  action anywhere = {
+    nondet before = BEFORE_THE_END.oneOf()
+    nondet first = Set("", "/user", "/system", "/").oneOf()
+    nondet ended = Bool.oneOf()
+    nondet stoppedHooks = termination::HOOKS.powerset().oneOf()
+    nondet hooks = termination::HOOKS.powerset().oneOf()
+    nondet toTell = termination::HOOKS.powerset().oneOf()
+    nondet unhandled = 0.to(3).oneOf()
+    nondet callbackCount = 0.to(3).oneOf()
+    nondet registeringCallbacks = 0.to(3).oneOf()
+    nondet refused = 0.to(4).oneOf()
+    nondet forced = Bool.oneOf()
+    nondet rootFailed = Bool.oneOf()
+    val free = {
+      // `completed` sets these five and the rest of `stopped`.
+      log: [], told: termination::HOOKS.mapBy(hook => 0), dropped: 0, outcome: "", begun: 0,
+      stopped: if (ended) Set("system") else stoppedHooks,
+      first: first, hooks: hooks, toTell: toTell, unhandled: unhandled, callbackCount: callbackCount,
+      registeringCallbacks: registeringCallbacks, refused: refused, forced: forced, rootFailed: rootFailed,
+    }
+    all {
+      fieldsAgree(free),
+      termination::take(termination::Idle, completed(free, before)),
+    }
+  }
+
+  action init = any {
+    all { isAnywhere' = false, termination::init },
+    all { isAnywhere' = true, anywhere },
+  }
+
+  action step = all { isAnywhere, isAnywhere' = false, termination::step }
+
+  // Any state with the shape keeps the contract, and the first state and the state after
+  // a step have the shape. So those two keep the contract as well, and it is not checked
+  // there again. The form with `forall` lets Apalache split the parts.
+  val inductive = and {
+    (if (isAnywhere) Set(true) else Set()).forall(_ => termination::invariant),
+    (if (isAnywhere) Set() else Set(true)).forall(_ => hasTheShape(termination::now)),
+  }
+}
+
 // Contract rules for `bubble_walker_impl.qnt` (#2688): a failure of `/` never completes
 // termination, callbacks run only when termination completes without a forced close,
 // and a closed system never completes after a root failure.
