@@ -21,6 +21,7 @@ mod frame_length_error;
 mod frame_limits;
 mod stream_id;
 mod tcp_magic;
+mod tls_record_part;
 
 #[cfg(test)]
 #[path = "framing_test.rs"]
@@ -31,3 +32,4 @@ pub use frame_length_error::FrameLengthError;
 pub use frame_limits::FrameLimits;
 pub use stream_id::StreamId;
 pub use tcp_magic::TcpMagic;
+pub use tls_record_part::TlsRecordPart;
