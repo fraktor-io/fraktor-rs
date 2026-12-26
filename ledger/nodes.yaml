@@ -36239,11 +36239,11 @@ nodes:
   pekko:
     module: stream-tests
     class: RestartSpec
-    test_cases_approx: 0
-  status: unported
+    test_cases_approx: 38
+  status: green
   triage:
     kind: pending
-    reason: "段 6B-1（#1893）で RestartWithBackoffLogic の再起動窓（RestartWindow）とバックオフ（BackoffDelay）を fraktor-stream-kernel-domain に実装し Lean で証明した。RestartSource・RestartFlow・RestartSink は内側のグラフを SubSinkInlet・SubSourceOutlet で作り直す substream 基盤（#1895）を要するため未移植のまま、Refs #1893 で次段へ引き継ぐ。"
+    reason: null
   needs:
     testkit: ['extends-stream-spec', 'default-timeout', 'expect-msg', 'expect-no-message', 'test-probe', 'event-filter', 'stream-testkit']
     premise_flags: ['thread-sleep']
@@ -36251,14 +36251,19 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 38
+    ported: 38
+    passing: 38
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/stream/testkit/tests/restart_spec.rs
+    tests_not_counted:
+    - test: a_source_should_release_the_factory_when_the_stream_has_ended
+      kind: auxiliary
+      reason: "#2790 で追加した、演算子も再起動の待ちも factory を握り続けないことを確かめる自前の試験。原典の RestartSpec に対応するケースは無いので件数に含めない。"
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RetryFlowSpec.scala
   name: stream-tests:RetryFlowSpec
   kind: test
