@@ -14,10 +14,8 @@
 // `"null"` for an info or a debug event; a tracing field holds text, so the
 // port writes `null`). An empty message is the event's own and is kept.
 module tracing_logger_message {
-  type Level = Error | Warning | Info | Debug
-  type Text = Missing | Boom | Empty
-  // Absent: no cause; NoCause: a cause named Error.NoCause; Real: any other.
-  type Cause = Absent | NoCause | Real
+  import event_stream_subscriptions_rules.* from "../../../kernel/specs/interface/event_stream_subscriptions_contract"
+
   type Logged = LoggedBoom | LoggedEmpty | LoggedNull
 
   type Event = { level: Level, message: Text, cause: Cause, causeMessage: Text }
@@ -39,6 +37,7 @@ module tracing_logger_message {
     | Missing => LoggedNull
     | Boom => LoggedBoom
     | Empty => LoggedEmpty
+    | Null => LoggedNull
   }
 
   pure def logged(event: Event): Logged = written(slf4jMessage(event))
