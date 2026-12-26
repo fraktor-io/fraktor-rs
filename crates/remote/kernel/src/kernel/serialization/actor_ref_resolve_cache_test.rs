@@ -16,7 +16,7 @@
 
 use super::ActorRefResolveCache;
 
-/// The values follow from the arithmetic of `org/apache/pekko/util/Unsafe.java:111-150` on signed 64-bit numbers.
+/// The values follow from the arithmetic of `org/apache/pekko/util/Unsafe.java:111-145` on signed 64-bit numbers.
 #[test]
 fn a_path_has_the_hash_of_pekko() {
   for (path, hash) in

@@ -335,6 +335,13 @@ structure instrument_metadata.metadata_entry.MetadataEntry where
   id : instrument_metadata.instrument_id.InstrumentId
   length : Std.U32
 
+/-- [fraktor_remote_kernel_domain::path_hash::PathHash]
+    Source: 'crates/remote/kernel-domain/src/path_hash.rs', lines 25:0-28:1
+    Visibility: public -/
+structure path_hash.PathHash where
+  s0 : Std.U64
+  s1 : Std.U64
+
 /-- [fraktor_remote_kernel_domain::quarantine::quarantine_stream_state::QuarantineStreamState]
     Source: 'crates/remote/kernel-domain/src/quarantine/quarantine_stream_state.rs', lines 22:0-29:1
     Visibility: public -/

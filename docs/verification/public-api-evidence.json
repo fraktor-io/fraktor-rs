@@ -6203,7 +6203,9 @@
   "remote-actor-ref-resolve-cache": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#resolved_reference_temporary_iff",
-      "tools/lean/product/RemoteDomain/Proofs.lean#resolved_reference_cacheable_iff"
+      "tools/lean/product/RemoteDomain/Proofs.lean#resolved_reference_cacheable_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#path_hash_with_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#path_hash_matches_java"
     ],
     "mbt": [
       "remote-actor-ref-resolve-cache"
@@ -6213,6 +6215,6 @@
       "crates/remote/kernel/specs/interface/remote_actor_ref_resolve_cache_contract.qnt#keepsOnlyActors",
       "crates/remote/kernel/specs/interface/remote_actor_ref_resolve_cache_contract.qnt#neverKeepsTheTemporary"
     ],
-    "scope": "Which references the resolve cache of a remote system keeps: those that lead to an actor and serve more than one request. The replay resolves paths through the serializers of a real actor system while actors stop, start and answer an ask."
+    "scope": "Which references the resolve cache of a remote system keeps: those that lead to an actor and serve more than one request, and the hash that gives a path its slot. The replay resolves paths through the serializers of a real actor system while actors stop, start and answer an ask."
   }
 }

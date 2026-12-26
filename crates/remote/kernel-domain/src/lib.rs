@@ -28,6 +28,7 @@ pub mod flush;
 pub mod framing;
 pub mod handshake;
 pub mod instrument_metadata;
+mod path_hash;
 pub mod quarantine;
 pub mod remote_watcher;
 mod resolved_reference;
@@ -36,5 +37,6 @@ pub mod settings;
 pub mod system_message;
 pub mod timer;
 
+pub use path_hash::PathHash;
 pub use resolved_reference::ResolvedReference;
 pub use restart_window::RestartWindow;

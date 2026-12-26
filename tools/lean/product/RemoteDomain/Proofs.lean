@@ -61,6 +61,7 @@ specifications under `crates/remote/kernel/specs/`:
 | `owed_acks_after_ack_none_iff`, `owed_acks_after_ack_some` | `remote_flush_on_shutdown_contract.qnt` | `ack`, `flushedMeansAcknowledged` |
 | `firing_verdict_stale_iff`, `firing_verdict_last_iff`, `firing_verdict_repeats_iff` | `remote_timer_contract.qnt` | `handle`, `noScheduleRunsAfterItWasGivenUp`, `singleShotTimerFreesItsKey` |
 | `setting_bound_admits_iff` | none (`ArterySettings.scala:49-296`) | the checks of the settings have no state |
+| `path_hash_us_ascii_spec`, `path_hash_with_spec`, `path_hash_with_injective`, `path_hash_with_separates_ascii`, `path_hash_matches_java` | none (`Unsafe.java:111-145`) | the hash of a path has no state between two lookups |
 -/
 import RemoteDomain.Types
 import RemoteDomain.Funs
@@ -80,6 +81,7 @@ abbrev TableVersion := compression_table.table_version.TableVersion
 abbrev InboundTableVersions := compression_table.inbound_table_versions.InboundTableVersions
 abbrev QuarantineStreamState := quarantine.quarantine_stream_state.QuarantineStreamState
 abbrev ResolvedReference := resolved_reference.ResolvedReference
+abbrev PathHash := path_hash.PathHash
 abbrev QuarantinedNoticeDecision := quarantine.quarantined_notice_decision.QuarantinedNoticeDecision
 abbrev WireType := envelope_header.wire_type.WireType
 abbrev TableSlot := compression_table.table_slot.TableSlot
@@ -2308,5 +2310,176 @@ theorem resolved_reference_cacheable_iff (reference : ResolvedReference) :
     cases isBelowTemp
     · exact ⟨fun _ => ⟨by simp, by rintro ⟨⟩⟩, fun _ => rfl⟩
     · exact ⟨by simp, fun h => absurd .belowTemp h.2⟩
+
+-- ============================================================================
+-- Hash of a path in the resolve cache (Pekko v2.0.0: `Unsafe.java:111-145`)
+-- The definitions below restate the Java method on 64-bit words, statement by statement.
+-- ============================================================================
+
+/-- `str.getBytes(US_ASCII)` of one character (`Unsafe.java:130`): the character itself up to 127,
+and `?` (63) for every other one. -/
+def javaAsciiByte (codePoint : Nat) : BitVec 8 :=
+  if codePoint ≤ 127 then BitVec.ofNat 8 codePoint else 63#8
+
+/-- The loop body of `fastHash` on `(s0, s1)` (`Unsafe.java:132-140`). Java widens the byte with its
+sign, `<<` and `>>>` are the logical shifts. -/
+def javaRound (state : BitVec 64 × BitVec 64) (byte : BitVec 8) : BitVec 64 × BitVec 64 :=
+  let x := state.1 ^^^ byte.signExtend 64
+  let y := state.2
+  let s0 := y
+  let x := x ^^^ x <<< 23
+  let y := y ^^^ y >>> 26
+  let x := x ^^^ x >>> 17
+  (s0, x ^^^ y)
+
+/-- `fastHash` of the encoded path (`Unsafe.java:111-145`); `(int)` keeps the 32 lowest bits. -/
+def javaFastHash (bytes : List (BitVec 8)) : BitVec 32 :=
+  let state := bytes.foldl javaRound (391408#64, 601258#64)
+  (state.1 + state.2).setWidth 32
+
+/-- The two words of a state. -/
+def pathHashWords (state : PathHash) : BitVec 64 × BitVec 64 := (state.s0.bv, state.s1.bv)
+
+/- Informal: every number has a byte, the one that the US-ASCII encoder of Java writes. -/
+theorem path_hash_us_ascii_spec (codePoint : U32) :
+    path_hash.PathHash.us_ascii codePoint ⦃ byte => byte.bv = javaAsciiByte codePoint.val ⦄ := by
+  unfold path_hash.PathHash.us_ascii javaAsciiByte
+  split
+  · rename_i h
+    have hle : codePoint.val ≤ 127 := by scalar_tac
+    simp only [WP.spec_ok, hle, ite_true]
+    apply BitVec.eq_of_toNat_eq
+    simp [UScalar.cast_bv_eq]
+  · rename_i h
+    have hgt : ¬ codePoint.val ≤ 127 := by scalar_tac
+    simp only [WP.spec_ok, hgt, ite_false]
+    rfl
+
+/- Informal: the encoder writes no byte with a sign, so widening with the sign adds zeros only. -/
+theorem java_ascii_byte_unsigned (codePoint : Nat) :
+    (javaAsciiByte codePoint).signExtend 64 = (javaAsciiByte codePoint).setWidth 64 := by
+  apply BitVec.signExtend_eq_setWidth_of_msb_false
+  unfold javaAsciiByte
+  split
+  · rename_i h
+    rw [BitVec.msb_eq_false_iff_two_mul_lt, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by scalar_tac)]
+    scalar_tac
+  · decide
+
+/- Informal: from every state and for every number, one step is one turn of the loop of Java. -/
+theorem path_hash_with_spec (state : PathHash) (codePoint : U32) :
+    path_hash.PathHash.with state codePoint ⦃ next =>
+      pathHashWords next = javaRound (pathHashWords state) (javaAsciiByte codePoint.val) ⦄ := by
+  unfold path_hash.PathHash.with
+  step with path_hash_us_ascii_spec as ⟨ byte, hbyte ⟩
+  simp only [lift, bind_ok]
+  step as ⟨ left, _, hleft ⟩
+  step as ⟨ right, _, hright ⟩
+  step as ⟨ old, _, hold ⟩
+  simp only [pathHashWords, javaRound, java_ascii_byte_unsigned, UScalar.bv_xor, hold, hright, hleft,
+    UScalar.cast_bv_eq, hbyte, Prod.mk.injEq, true_and]
+  simp [BitVec.xor_assoc]
+
+/- Informal: a word can be read back from its mix with a shifted copy of itself. -/
+theorem xor_shift_left_injective {a b : BitVec 64} (h : a ^^^ a <<< 23 = b ^^^ b <<< 23) : a = b := by
+  have back (x : BitVec 64) :
+      (x ^^^ x <<< 23) ^^^ (x ^^^ x <<< 23) <<< 23 ^^^ (x ^^^ x <<< 23) <<< 46 = x := by
+    ext i hi
+    simp only [BitVec.getElem_xor, BitVec.getElem_shiftLeft]
+    grind
+  rw [← back a, h, back b]
+
+/- Informal: the same for the shift to the right. -/
+theorem xor_shift_right_injective {a b : BitVec 64} (h : a ^^^ a >>> 17 = b ^^^ b >>> 17) : a = b := by
+  have back (x : BitVec 64) :
+      (x ^^^ x >>> 17) ^^^ (x ^^^ x >>> 17) >>> 17 ^^^ (x ^^^ x >>> 17) >>> 34 ^^^
+        (x ^^^ x >>> 17) >>> 51 = x := by
+    ext i hi
+    simp only [BitVec.getElem_xor, BitVec.getElem_ushiftRight, BitVec.getLsbD_xor,
+      BitVec.getLsbD_ushiftRight]
+    grind
+  rw [← back a, h, back b]
+
+/- Informal: a turn of the loop forgets nothing: equal results come from equal second words and from
+equal first words after the byte was mixed in. -/
+theorem java_round_injective {s t : BitVec 64 × BitVec 64} {b c : BitVec 8}
+    (h : javaRound s b = javaRound t c) :
+    s.2 = t.2 ∧ s.1 ^^^ b.signExtend 64 = t.1 ^^^ c.signExtend 64 := by
+  simp only [javaRound, Prod.mk.injEq] at h
+  obtain ⟨ h2, h1 ⟩ := h
+  rw [h2] at h1
+  exact ⟨ h2, xor_shift_left_injective (xor_shift_right_injective ((BitVec.xor_left_inj _).mp h1)) ⟩
+
+/- Informal: the same character never brings two different states together. -/
+theorem path_hash_with_injective (s t next : PathHash) (codePoint : U32)
+    (hs : path_hash.PathHash.with s codePoint = ok next)
+    (ht : path_hash.PathHash.with t codePoint = ok next) : s = t := by
+  have h1 := path_hash_with_spec s codePoint
+  have h2 := path_hash_with_spec t codePoint
+  rw [hs, WP.spec_ok] at h1
+  rw [ht, WP.spec_ok] at h2
+  obtain ⟨ hsecond, hfirst ⟩ := java_round_injective (h1.symm.trans h2)
+  have hfirst := (BitVec.xor_left_inj _).mp hfirst
+  cases s
+  cases t
+  simp only [pathHashWords] at hfirst hsecond
+  simp only [path_hash.PathHash.mk.injEq]
+  exact ⟨ (UScalar.eq_equiv_bv_eq _ _).mpr hfirst, (UScalar.eq_equiv_bv_eq _ _).mpr hsecond ⟩
+
+/- Informal: two characters lead to the same state exactly when Java encodes them alike, that is,
+when they are the same or neither is told apart from `?`. -/
+theorem path_hash_with_separates_ascii (state : PathHash) (c d : U32) :
+    path_hash.PathHash.with state c = path_hash.PathHash.with state d ↔
+      javaAsciiByte c.val = javaAsciiByte d.val := by
+  obtain ⟨ next, hc, hnext ⟩ := ok_of_spec (path_hash_with_spec state c)
+  obtain ⟨ other, hd, hother ⟩ := ok_of_spec (path_hash_with_spec state d)
+  rw [hc, hd]
+  constructor
+  · intro h
+    rw [ok.injEq] at h
+    subst h
+    have hmixed := (BitVec.xor_right_inj _).mp (java_round_injective (hnext.symm.trans hother)).2
+    rw [java_ascii_byte_unsigned, java_ascii_byte_unsigned] at hmixed
+    have hlow := congrArg (BitVec.setWidth 8) hmixed
+    rwa [BitVec.setWidth_setWidth_of_le _ (by decide), BitVec.setWidth_setWidth_of_le _ (by decide),
+      BitVec.setWidth_eq, BitVec.setWidth_eq] at hlow
+  · intro h
+    rw [h, ← hother] at hnext
+    cases next
+    cases other
+    simp only [pathHashWords, Prod.mk.injEq] at hnext
+    simp only [ok.injEq, path_hash.PathHash.mk.injEq]
+    exact ⟨ (UScalar.eq_equiv_bv_eq _ _).mpr hnext.1, (UScalar.eq_equiv_bv_eq _ _).mpr hnext.2 ⟩
+
+/- Informal: for every list of characters, the steps from the empty state and the final sum give the
+number that `fastHash` returns for the encoded bytes. -/
+theorem path_hash_matches_java (path : List U32) :
+    ∃ hash, (path.foldlM path_hash.PathHash.with path_hash.PathHash.EMPTY >>= path_hash.PathHash.value) = ok hash ∧
+      hash.bv = javaFastHash (path.map (fun c => javaAsciiByte c.val)) := by
+  have steps (path : List U32) : ∀ start : PathHash, ∃ last,
+      path.foldlM path_hash.PathHash.with start = ok last ∧
+      pathHashWords last = (path.map (fun c => javaAsciiByte c.val)).foldl javaRound (pathHashWords start) := by
+    induction path with
+    | nil => exact fun start => ⟨ start, rfl, rfl ⟩
+    | cons c rest ih =>
+      intro start
+      obtain ⟨ next, hnext, hwords ⟩ := ok_of_spec (path_hash_with_spec start c)
+      obtain ⟨ last, hlast, hrest ⟩ := ih next
+      refine ⟨ last, ?_, ?_ ⟩
+      · rw [List.foldlM_cons, hnext, bind_tc_ok]
+        exact hlast
+      · rw [hrest, hwords]
+        rfl
+  obtain ⟨ last, hlast, hwords ⟩ := steps path path_hash.PathHash.EMPTY
+  refine ⟨ UScalar.hcast .I32 (core.num.U64.wrapping_add last.s0 last.s1), ?_, ?_ ⟩
+  · rw [hlast, bind_tc_ok]
+    simp only [path_hash.PathHash.value, lift, bind_ok]
+  · have hempty : pathHashWords path_hash.PathHash.EMPTY = (391408#64, 601258#64) := by
+      unfold path_hash.PathHash.EMPTY
+      rfl
+    rw [hempty] at hwords
+    unfold javaFastHash
+    rw [← hwords]
+    simp [pathHashWords, UScalar.hcast_bv_eq]
 
 end RemoteDomain.Proofs

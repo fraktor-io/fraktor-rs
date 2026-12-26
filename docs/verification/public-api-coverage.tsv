@@ -1113,6 +1113,8 @@ pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMess
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::waiting_replies(&self) -> &VecDeque<AdmittedReply>	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::window(&self) -> DeliveryWindow	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::timer::RemoteTimerSignal::key(&self) -> TimerKey	remote-timer
+pub const fn fraktor_remote_kernel_domain::PathHash::value(self) -> i32	remote-actor-ref-resolve-cache
+pub const fn fraktor_remote_kernel_domain::PathHash::with(self, code_point: u32) -> Self	remote-actor-ref-resolve-cache
 pub const fn fraktor_remote_kernel_domain::ResolvedReference::is_cacheable(self) -> bool	remote-actor-ref-resolve-cache
 pub const fn fraktor_remote_kernel_domain::ResolvedReference::is_temporary(self) -> bool	remote-actor-ref-resolve-cache
 pub const fn fraktor_remote_kernel_domain::RestartWindow::count(&self) -> u32	remote-restart-counter
@@ -1957,6 +1959,7 @@ pub const fraktor_remote_kernel::kernel::serialization::MiscMessageSerializer::D
 pub const fraktor_remote_kernel::kernel::serialization::MiscMessageSerializer::NAME: &'static str	data-value
 pub const fraktor_remote_kernel::kernel::serialization::SystemMessageSerializer::DEFAULT_ID: SerializerId	data-value
 pub const fraktor_remote_kernel::kernel::serialization::SystemMessageSerializer::NAME: &'static str	data-value
+pub const fraktor_remote_kernel_domain::PathHash::EMPTY: Self	data-value
 pub const fraktor_remote_kernel_domain::association_state::AssociationIncarnation::INITIAL_INCARNATION: u32	remote-association-state
 pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision::CONTROL_QUEUE_INDEX: usize	remote-unified-association
 pub const fraktor_remote_kernel_domain::association_state::OutboundSendDecision::CONTROL_STREAM_ID: u8	remote-unified-association
@@ -10676,6 +10679,7 @@ pub struct fraktor_remote_kernel::kernel::system_message::delivery::AdmittedRepl
 pub struct fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery<T>	remote-system-message-runtime
 pub struct fraktor_remote_kernel::kernel::timer::RemoteTimerSignal	remote-timer
 pub struct fraktor_remote_kernel::kernel::timer::SchedulerRemoteTimer	remote-timer
+pub struct fraktor_remote_kernel_domain::PathHash	data-value
 pub struct fraktor_remote_kernel_domain::RestartWindow	remote-restart-counter
 pub struct fraktor_remote_kernel_domain::association_state::AssociationIncarnation	remote-association-state
 pub struct fraktor_remote_kernel_domain::compression_table::CompressionIndex	data-value

@@ -44,7 +44,7 @@ use crate::support::{
 
 const USER: &str = "pekko://serializers@127.0.0.1:25520/user/";
 
-/// The hash of `org/apache/pekko/util/Unsafe.java:111-150`, written again here: the replay needs
+/// The hash of `org/apache/pekko/util/Unsafe.java:111-145`, written again here: the replay needs
 /// paths for given slots, and a product with another hash would then put them elsewhere.
 fn fast_hash(text: &str) -> i32 {
   let (mut s0, mut s1) = (391_408_i64, 601_258_i64);

@@ -2442,6 +2442,46 @@ def instrument_metadata.metadata_entry.MetadataEntry.data_end
     else ok none
   else ok none
 
+/-- [fraktor_remote_kernel_domain::path_hash::{fraktor_remote_kernel_domain::path_hash::PathHash}::EMPTY]
+    Source: 'crates/remote/kernel-domain/src/path_hash.rs', lines 32:2-32:60
+    Visibility: public -/
+@[global_simps, irreducible]
+def path_hash.PathHash.EMPTY : path_hash.PathHash :=
+  { s0 := 391408#u64, s1 := 601258#u64 }
+
+/-- [fraktor_remote_kernel_domain::path_hash::{fraktor_remote_kernel_domain::path_hash::PathHash}::us_ascii]:
+    Source: 'crates/remote/kernel-domain/src/path_hash.rs', lines 49:2-55:3 -/
+def path_hash.PathHash.us_ascii (code_point : Std.U32) : Result Std.U8 := do
+  if code_point < 128#u32
+  then ok (UScalar.cast .U8 code_point)
+  else ok 63#u8
+
+/-- [fraktor_remote_kernel_domain::path_hash::{fraktor_remote_kernel_domain::path_hash::PathHash}::with]:
+    Source: 'crates/remote/kernel-domain/src/path_hash.rs', lines 36:2-40:3
+    Visibility: public -/
+def path_hash.PathHash.with
+  (self : path_hash.PathHash) (code_point : Std.U32) :
+  Result path_hash.PathHash
+  := do
+  let i ← path_hash.PathHash.us_ascii code_point
+  let i1 ← lift (UScalar.cast .U64 i)
+  let mixed ← lift (self.s0 ^^^ i1)
+  let i2 ← mixed <<< 23#i32
+  let mixed1 ← lift (mixed ^^^ i2)
+  let i3 ← mixed1 >>> 17#i32
+  let i4 ← lift (mixed1 ^^^ i3)
+  let i5 ← lift (i4 ^^^ self.s1)
+  let i6 ← self.s1 >>> 26#i32
+  let i7 ← lift (i5 ^^^ i6)
+  ok { s0 := self.s1, s1 := i7 }
+
+/-- [fraktor_remote_kernel_domain::path_hash::{fraktor_remote_kernel_domain::path_hash::PathHash}::value]:
+    Source: 'crates/remote/kernel-domain/src/path_hash.rs', lines 44:2-46:3
+    Visibility: public -/
+def path_hash.PathHash.value (self : path_hash.PathHash) : Result Std.I32 := do
+  let i ← lift (core.num.U64.wrapping_add self.s0 self.s1)
+  ok (UScalar.hcast .I32 i)
+
 /-- [fraktor_remote_kernel_domain::quarantine::quarantine_stream_state::{fraktor_remote_kernel_domain::quarantine::quarantine_stream_state::QuarantineStreamState}::admits_inbound]:
     Source: 'crates/remote/kernel-domain/src/quarantine/quarantine_stream_state.rs', lines 36:2-41:3
     Visibility: public -/
