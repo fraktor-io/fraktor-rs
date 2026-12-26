@@ -8519,24 +8519,61 @@ nodes:
     module: actor-typed-tests
     class: ConsumerControllerSpec
     test_cases_approx: 19
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "4 of 19 cases are ported one to one (L312, L487, L517, L673). Tests in crates/actor/testkit-typed/tests/reliable_delivery_retry_test.rs exercise registration retry, request retry and backoff, gap detection and the first message while resending (L55-L107, L149-L219, L382, L440), but they combine cases and are not counted. The chunk cases (L565, L618) need chunking, which is not implemented (#433)."
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'expect-terminated', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: []
   depends_on_impl:
-    modules: []
+    modules: [actor-typed]
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 19
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor/testkit-typed/tests/reliable_delivery_consumer_test.rs
+    tests_not_counted:
+    - test: a_replaced_destination_may_stop
+      kind: auxiliary
+      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+    - test: a_failed_consumer_receives_the_delivery_in_flight_again
+      kind: auxiliary
+      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+    - test: a_stopping_consumer_reports_its_last_confirmation
+      kind: auxiliary
+      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+    - test: a_stopping_consumer_acknowledges_only_messages_of_the_current_producer
+      kind: auxiliary
+      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+    - test: a_late_confirmation_of_the_previous_consumer_confirms_the_message_in_flight
+      kind: auxiliary
+      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+    - test: a_confirmation_with_no_message_in_flight_is_unhandled
+      kind: auxiliary
+      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+    - test: a_consumer_controller_registers_itself_with_its_service_key
+      kind: auxiliary
+      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+    - test: a_consumer_on_another_node_fails_the_consumer_controller
+      kind: auxiliary
+      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+    - test: a_running_consumer_controller_fails_when_a_consumer_on_another_node_starts
+      kind: auxiliary
+      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+    - test: a_running_producer_controller_fails_when_a_producer_on_another_node_starts
+      kind: auxiliary
+      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+    - test: a_producer_on_another_node_may_start_first_as_in_pekko
+      kind: auxiliary
+      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+    - test: supervisor_strategy_for_illegal_argument_exception_restarts_delivery_controller
+      kind: auxiliary
+      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
   goal: null
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/DeferredSpec.scala
   name: actor-typed-tests:DeferredSpec
@@ -9943,24 +9980,43 @@ nodes:
     module: actor-typed-tests
     class: ProducerControllerSpec
     test_cases_approx: 9
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "2 of 9 cases are ported one to one (L311, L349). Tests in crates/actor/testkit-typed/tests/reliable_delivery_retry_test.rs exercise lost messages, new registrations, producer restart and replies (L48-L261), but they combine cases and are not counted. The chunk case (L264) needs chunking, which is not implemented (#433)."
   needs:
     testkit: ['actor-test-kit', 'expect-no-message', 'expect-message', 'receive-message', 'log-capturing']
     premise_flags: ['eventually']
   depends_on_impl:
-    modules: []
+    modules: [actor-typed]
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 9
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/actor/testkit-typed/tests/reliable_delivery_producer_test.rs
+    tests_not_counted:
+    - test: a_message_without_demand_fails_the_producer_controller
+      kind: auxiliary
+      reason: 'Test of #433 for behavior that no single case of ProducerControllerSpec covers. Not an upstream case.'
+    - test: an_asked_message_without_demand_fails_the_producer_controller
+      kind: auxiliary
+      reason: 'Test of #433 for behavior that no single case of ProducerControllerSpec covers. Not an upstream case.'
+    - test: two_answers_to_the_last_request_fail_the_producer_controller
+      kind: auxiliary
+      reason: 'Test of #433 for behavior that no single case of ProducerControllerSpec covers. Not an upstream case.'
+    - test: a_restarted_producer_controller_leaves_messages_unhandled_until_it_is_connected
+      kind: auxiliary
+      reason: 'Test of #433 for behavior that no single case of ProducerControllerSpec covers. Not an upstream case.'
+    - test: a_message_within_the_limit_that_was_not_requested_fails_the_producer_controller
+      kind: auxiliary
+      reason: 'Test of #433 for behavior that no single case of ProducerControllerSpec covers. Not an upstream case.'
+    - test: a_request_of_a_new_consumer_asks_again_with_its_own_confirmation
+      kind: auxiliary
+      reason: 'Test of #433 for behavior that no single case of ProducerControllerSpec covers. Not an upstream case.'
   goal: null
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/internal/adapter/PropsAdapterSpec.scala
   name: actor-typed-tests:PropsAdapterSpec
