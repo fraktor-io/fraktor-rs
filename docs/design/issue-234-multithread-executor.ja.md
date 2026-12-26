@@ -1600,11 +1600,15 @@ I1 と同じく panic する（停止を捨てると、名前の解放と watche
 プールでは、実行の終わりの予約し直しが、メールボックスのハンドルをもう一度実行器へ移す。断られると仕事が戻るので、そのための複製は
 要らない（#2480）。多くの数をまとめて送るときの 1 件は、複製も原子操作も 2 つである。
 
+プールの 2 行には、`ExecutorLink` のハンドルを数えていない。下の「#101 からの数」では数える。
+
 判定：
 
 - 届く経路は、条件 1 を満たす。Arc の複製は最悪 3 で、§3.4 の「計 3 つ」と同じ。原子操作は最悪 4
   で、今の 4 を超えない
-- プールを通り、送り手が予約に勝つ送信も、条件 1 を満たす。#2480 までは、Arc の複製が 4、原子操作が 5 だった。いまはどちらも 3 で、
+- プールを通り、送り手が予約に勝つ送信は、1-1（メールボックスの Arc の複製は予約のたびに 1 つ）と 1-2（原子操作は 4。下の
+  「#101 からの数」）を満たす。Arc の複製は 4 で、ほかの届く経路の 3 より 1 つ多い。うち 2 つは `ExecutorLink` のハンドルである。
+  #2480 までは、複製が 4、原子操作が 5 だった。
   `MailboxRun` のハンドルが、メールボックスそのものとして実行器へ移る。原典（`Dispatcher.scala:146-171`）と同じである。
   断られた仕事は、自分で実行を手放す
 - 断られる経路は、条件 1 を満たさない。1 件あたり、Arc の複製は 4（宛先のハンドルの複製で、メールボックスの Arc を
@@ -1634,7 +1638,8 @@ I1 と同じく panic する（停止を捨てると、名前の解放と watche
 |:---|:---|:---|:---|
 | 届く。送り手は予約に勝たない | 1 | 0 | 0 |
 | 届く。送り手が予約に勝つ。手で回すとき | 2 | 1 | 1 |
-| 届く。送り手が予約に勝つ。プールのとき | 2 | 1 | 0 |
+| 届く。送り手が予約に勝つ。プールのとき | 4（うち 2 は `ExecutorLink`） | 3（うち 2 は `ExecutorLink`） | 0 |
+| プールでまとめて送るときの、次の 1 件。throughput 5 | 1.2（うち 0.2 は `ExecutorLink`） | 0.2 | 0 |
 | 断られる。送り手のスレッドで発行する | 2 | 2 | 0 |
 
 断られたメッセージは、`DeadLetter` のために宛先を複製する。送り手が無いときは dead letters も複製する。`DeadLetter` が、
@@ -1645,25 +1650,24 @@ I1 と同じく panic する（停止を捨てると、名前の解放と watche
 試験のための数え上げは置かず（#985）、Rust の側は次の 2 つで確かめ、Quint の側で上限を仕様として保つ。
 
 - 複製が起きる場所を限る。`Arc<Mailbox<ActorCell>>` は、`Endpoint`、`MailboxRun`、実行器へ渡す `Runnable`、`ActorEntry` の外へ見せない
-  （フィールドを private にする）。複製を書いてよいのは、`Endpoint` の `Clone`（種類ごとに 1 行の手書き）と、
-  `Mailbox::try_schedule` の予約だけにする。プールへ最初に渡すときの 1 回は、メールボックスの一生に 1 度である。生成のときの複製（表と `ActorRef` へ）は 1 件ごとではないので、送受信の
+  （フィールドを private にする）。複製を書いてよいのは、`Endpoint` の `Clone`（種類ごとに 1 行の手書き）、
+  `Mailbox::try_schedule` の予約、`Mailbox::link` での `ExecutorLink`（送り手が渡すたびと、実行のたび）だけにする。プールへ最初に渡すときの 1 回は、メールボックスの一生に 1 度である。生成のときの複製（表と `ActorRef` へ）は 1 件ごとではないので、送受信の
   区間の外で起きる
 - 数は、ここに挙げた場所の数であり、すべての原子操作の数ではない。切符がメールボックスのほかに持つもの（回す側が
-  `upgrade` する、システムの `Weak` のハンドルと、枠とその実行器のハンドル）と、プールへ渡すたび、そこで実行するたびに取る `ExecutorLink` のハンドル（1 つの
-  メールボックスだけの数。#101）と、calling-thread dispatcher で動く実行の
+  `upgrade` する、システムの `Weak` のハンドルと、枠とその実行器のハンドル）と、calling-thread dispatcher で動く実行の
   メールボックスのハンドル（`run_on_calling_thread`）は、数に入れない
 - Rust（1 件あたりの数）：`scripts/condition_one_coverage.py` が、`-C instrument-coverage` で組んだ kernel の試験
   （`kernel/tests/ownership.rs`）を、N=1000 と N=2000 で流し、複製の箇所の実行回数の差を 1000 で割る。準備と後始末は両方で
   同じ回数なので、差から消える。数えるのは (a) `ActorRef` の `Clone` での中身の複製
   （`Arc` の複製 1 回分）、(b) `Endpoint` の `Clone`
-  （`Mailbox`、`Boundary` の系統、`Routed` を分ける。共有されたハンドルを書き換えるときだけ起きる）、(c) 予約の `MailboxRun` の複製、(d) 戻りの辺の `upgrade`（`Mailbox::executor` の 1 か所）である。ロックの取得（`LockCell::with`）の回数は報告だけで、判定には使わない。CI の
+  （`Mailbox`、`Boundary` の系統、`Routed` を分ける。共有されたハンドルを書き換えるときだけ起きる）、(c) 予約の `MailboxRun` の複製、(d) `Mailbox::link` での `ExecutorLink` の複製（#101）、(e) 戻りの辺の `upgrade`（`Mailbox::executor` の 1 か所）である。ロックの取得（`LockCell::with`）の回数は報告だけで、判定には使わない。CI の
   `condition-one-coverage` のジョブで流し、期待する数は上の表である。呼び出しの中で作って捨てる複製も数に入る
 - Rust（残る参照）：同じ試験が、送ったあと・受信の中・idle になったあとに `strong_count` を読み、待ち行列の封筒が宛先を
   持たないこと、実行が持つメールボックスの参照が 1 つであること、漏れた複製が無いことを確かめる
-- Quint：`crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt` が、経路（予約に勝たない、勝つ、断られる）ごとの手順と
+- Quint：`crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt` が、経路（予約に勝たない、勝つ、プールで勝つ、断られる）ごとの手順と
   上の表の上限を、送り手のあるメッセージと無いメッセージについて持つ。`withinTheTable` は区間の複製と原子操作が表を超えないこと、`releasedAtTheEnd` は区間の終わりに
   複製が残らないことである。`scripts/quint_condition_one_mutants.py` が、一時の複製を足す、宛先を残す、戻りの辺を 2 回
-  たどる、送り手が無いのに dead letters を持つ、の 4 つの変異に反例が出ることを確かめる（CI の quint の specs）。モデルが確かめるのは表の上限であり、コードとの
+  たどる、プールで戻りの辺をたどる、送り手が無いのに dead letters を持つ、の 5 つの変異に反例が出ることを確かめる（CI の quint の specs）。モデルが確かめるのは表の上限であり、コードとの
   対応は上の Rust の数が受け持つ
 - 試験の行は、S1 の形（外から N 件まとめて送って `run_until_idle`）、S3 の形（自分へ送るアクターを `run_one` で回す）、
   testkit の形（外から 1 件送るたびに `run_one`）、S4 の形（2 つのアクターの往復）、プールの形（外から 1 件送るたびに切符を
@@ -6953,8 +6957,8 @@ permit を持ったままになる。5c（#1224）で permit をなくして直�
 
 | 原典 | 5a-2 の形 |
 |:---|:---|
-| `Dispatcher.registerForExecution`（`Dispatcher.scala:146-172`） | `Mailbox::hand_over` が `ManualTask::Run` を受けたとき、mailbox の dispatcher に実行器があれば、`ManualExecutor` の列に積まずに `DispatcherExecutor::execute` へ渡す。task は系の gate を `Weak` で持ち、permit を待って取り、今の `run_task` で 1 回の実行をする。断られたら 1 回だけ試し直し、それも断られたら `set_as_idle`、event stream に `Error`（`"registerForExecution was rejected twice!"`）を出し、run を捨てる（予約の数も返る） |
-| `MailboxRun` の `Again` | 今と同じく `ManualExecutor::submit` を通り、上の分岐で同じ実行器へ戻る |
+| `Dispatcher.registerForExecution`（`Dispatcher.scala:146-172`） | `MailboxRun::hand_over` が、mailbox の dispatcher に実行器があれば `DispatcherExecutor::execute` へ、無ければ `ManualExecutor` の列へ、mailbox を渡す。#101 からは、mailbox が実行器と系を持ち（`ExecutorLink`）、断られたときだけ dispatcher に聞き直す。task は系の gate を `Weak` で持ち、permit を待って取り、今の `run_task` で 1 回の実行をする。断られたら 1 回だけ試し直し、それも断られたら `set_as_idle`、event stream に `Error`（`"registerForExecution was rejected twice!"`）を出し、run を捨てる（予約の数も返る） |
+| `MailboxRun` の `Again` | プールでは、`ExecutorLink::hand_over` が同じ実行器へもう一度渡す（#101）。それ以外では `ManualExecutor::submit_queued` を通る |
 | `Dispatchers.registerConfigurator`（`Dispatchers.scala`） | `Dispatchers` のメソッドで、id ごとの実行器の作り方（固定の本数、`scaled_pool_size` の 3 つの値、Pinned）と throughput と期限を登録する。`DispatcherConfig` にフィールドは足さない（11.14.4） |
 | `BootstrapSetup.defaultExecutionContext` | 既定の dispatcher の実行器にする |
 | `MonitorableThreadFactory` の名前 | `<系の名前>-<dispatcher の id>` を `ThreadPoolExecutor::new` に渡す |

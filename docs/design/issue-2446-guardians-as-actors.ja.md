@@ -573,10 +573,11 @@ watch、通知、debug イベントのための専用のリストは、なくな
 
 切符と番号は、2026-12-26 になくなった（[#105](issue-105-direct-hand-over.md)）。
 
-残っている仕事の数もなくせるかどうかは、#2480 の最後の部分で扱う。JVM では、executor が終わるのを待てる
+残っている仕事の数もなくせるかどうかは、別の問題として
+[`2480-count-of-live-work.yaml`](../pekko-differences/2480-count-of-live-work.yaml) に記録してある。JVM では、executor が終わるのを待てる
 （`dispatch/ThreadPoolBuilder.scala:292`）。fraktor の executor のトレイトには、`shutdown` しかない
-（`crates/actor/port/src/dispatcher_executor.rs:103`）。#2480 のうち、終了できないシステムの drop についての部分は、
-どの段階にも依存しない。
+（`crates/actor/port/src/dispatcher_executor.rs:103`）。終了できないシステムの drop
+（[`2778-drop-of-a-system.yaml`](../pekko-differences/2778-drop-of-a-system.yaml)）は、どの段階にも依存しない。
 
 ### 4.10 致命的な失敗
 

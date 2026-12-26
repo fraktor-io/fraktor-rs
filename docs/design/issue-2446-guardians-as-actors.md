@@ -629,10 +629,11 @@ delete that form again.
 
 Ticket and number are gone since 2026-12-26 ([#105](issue-105-direct-hand-over.md)).
 
-Whether the count can go too is the last part of #2480. The JVM can wait for the end of an executor
+Whether the count can go too is a question of its own, which
+[`2480-count-of-live-work.yaml`](../pekko-differences/2480-count-of-live-work.yaml) records. The JVM can wait for the end of an executor
 (`dispatch/ThreadPoolBuilder.scala:292`). The trait for executors here has only `shutdown`
-(`crates/actor/port/src/dispatcher_executor.rs:103`). The part of #2480 about the drop of a system that
-cannot end does not depend on any step.
+(`crates/actor/port/src/dispatcher_executor.rs:103`). The drop of a system that cannot end
+([`2778-drop-of-a-system.yaml`](../pekko-differences/2778-drop-of-a-system.yaml)) does not depend on any step.
 
 ### 4.10 A fatal failure
 
