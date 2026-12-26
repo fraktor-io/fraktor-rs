@@ -25649,7 +25649,7 @@
       "max_samples": 30,
       "max_steps": 15,
       "mbt": true,
-      "qnt_closure_hash": "3ec6d50999561b26ca164f6c7cc16e071a351abbb59c904fd14193d4a4ceea04",
+      "qnt_closure_hash": "97f8d3e8fe14b87922393080b645cfc419c96ad639e545c6533ee95f09b1dafc",
       "itf_json_hash": "657801102b6eae09260b60895a0d4548aa1990eaea69e9fb980b80a5df110f7e"
     },
     "scheduler_clock_read_impl/stepBugCallFilesUnseen": {
@@ -25662,7 +25662,7 @@
       "max_samples": 40,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "3ec6d50999561b26ca164f6c7cc16e071a351abbb59c904fd14193d4a4ceea04",
+      "qnt_closure_hash": "97f8d3e8fe14b87922393080b645cfc419c96ad639e545c6533ee95f09b1dafc",
       "itf_json_hash": "fc093e51e4c2ffa1a7e30c6c743ce6c975a7e236817e650c59fd0b88f06c0ecc"
     },
     "scheduler_clock_read_impl/stepBugCallOnlyQueues": {
@@ -25676,7 +25676,7 @@
       "max_samples": 12,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "3ec6d50999561b26ca164f6c7cc16e071a351abbb59c904fd14193d4a4ceea04",
+      "qnt_closure_hash": "97f8d3e8fe14b87922393080b645cfc419c96ad639e545c6533ee95f09b1dafc",
       "itf_json_hash": "bc8b8c6b991a0c2619b2da4f2ab036dbd52c6ddc3c15cb334de1dc5e7b633894"
     },
     "scheduler_clock_read_impl/stepBugFilesBehind": {
@@ -25690,7 +25690,7 @@
       "max_samples": 13,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "3ec6d50999561b26ca164f6c7cc16e071a351abbb59c904fd14193d4a4ceea04",
+      "qnt_closure_hash": "97f8d3e8fe14b87922393080b645cfc419c96ad639e545c6533ee95f09b1dafc",
       "itf_json_hash": "11772b99b8e013a965c3469935c8a418ca5dfe4fc3483058eee13224dd120cb6"
     },
     "scheduler_clock_read_impl/stepBugLeavesUnseen": {
@@ -25704,7 +25704,7 @@
       "max_samples": 12,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "3ec6d50999561b26ca164f6c7cc16e071a351abbb59c904fd14193d4a4ceea04",
+      "qnt_closure_hash": "97f8d3e8fe14b87922393080b645cfc419c96ad639e545c6533ee95f09b1dafc",
       "itf_json_hash": "fc9592b549a60cbba969928a53632f6679ef8e08c77e0651c033d92902a046b4"
     },
     "scheduler_clock_read_impl/stepBugSleepsLong": {
@@ -25717,7 +25717,7 @@
       "max_samples": 40,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "3ec6d50999561b26ca164f6c7cc16e071a351abbb59c904fd14193d4a4ceea04",
+      "qnt_closure_hash": "97f8d3e8fe14b87922393080b645cfc419c96ad639e545c6533ee95f09b1dafc",
       "itf_json_hash": "431bc3e59c1856daee02ecedb50c89d92343918dd0b7d7fbdd7bc34ad30c4583"
     },
     "scheduler_clock_read_impl/stepBugStepsBeside": {
@@ -25730,7 +25730,7 @@
       "max_samples": 40,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "3ec6d50999561b26ca164f6c7cc16e071a351abbb59c904fd14193d4a4ceea04",
+      "qnt_closure_hash": "97f8d3e8fe14b87922393080b645cfc419c96ad639e545c6533ee95f09b1dafc",
       "itf_json_hash": "92a8308d407ec3031a010a8b923969d14a5d68978ad3e86a5fa8349302021dc4"
     },
     "scheduler_close_order_contract/init": {
