@@ -35,6 +35,7 @@
     "crates/actor/typed/src/delivery/producer_controller.rs",
     "crates/actor/typed/src/delivery/producer_controller_settings.rs",
     "crates/actor/typed/src/delivery/remaining_chunks.rs",
-    "crates/actor/typed/src/delivery/sequenced_message.rs"
+    "crates/actor/typed/src/delivery/sequenced_message.rs",
+    "crates/actor/typed/src/delivery/shared_list.rs"
   ]
 }

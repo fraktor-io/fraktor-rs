@@ -36,7 +36,23 @@ pub(super) struct SequencedMessage<T, M = MessageOrChunk<T>> {
 }
 
 impl<T, M> SequencedMessage<T, M> {
-  /// The same message with another payload.
+  /// Takes the payload out.
+  pub(super) fn split(self) -> (M, SequencedMessage<T, ()>) {
+    let envelope = SequencedMessage {
+      producer_id: self.producer_id,
+      seq_nr: self.seq_nr,
+      message: (),
+      first: self.first,
+      ack: self.ack,
+      registration_id: self.registration_id,
+      producer_controller: self.producer_controller,
+    };
+    (self.message, envelope)
+  }
+}
+
+impl<T> SequencedMessage<T, ()> {
+  /// Puts a payload in.
   pub(super) fn with_message<N>(self, message: N) -> SequencedMessage<T, N> {
     SequencedMessage {
       producer_id: self.producer_id,

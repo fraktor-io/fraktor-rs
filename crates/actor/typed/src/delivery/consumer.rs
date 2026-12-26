@@ -83,7 +83,7 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
       window: DeliveryWindow::open(settings.flow_control_window),
       received: 0,
       confirmed: 0,
-      collected: CollectedChunks::default(),
+      collected: CollectedChunks::none(),
       in_flight: None,
       resending: false,
       stash: VecDeque::new(),
@@ -316,25 +316,24 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     sequenced: SequencedMessage<T>,
   ) -> Result<(), ActorError> {
     self.received = sequenced.seq_nr;
-    let message = &sequenced.message;
+    let (message, sequenced) = sequenced.split();
     let collection = ChunkCollection::decide(message.is_first_chunk(), message.is_last_chunk());
     if matches!(collection, ChunkCollection::Begin | ChunkCollection::Whole) {
-      self.collected = CollectedChunks::default();
+      self.collected = CollectedChunks::none();
     }
-    let chunk = match &sequenced.message {
+    let chunk = match message {
       | MessageOrChunk::Message(message) => {
-        let message = message.clone();
         self.deliver_now(sequenced.with_message(message));
         return Ok(());
       },
       | MessageOrChunk::Chunk(chunk) => chunk,
     };
-    let collected = mem::take(&mut self.collected).with(chunk, sequenced.first);
+    let collected = mem::replace(&mut self.collected, CollectedChunks::none()).with(&chunk, sequenced.first);
     if matches!(collection, ChunkCollection::Begin | ChunkCollection::Append) {
       self.collected = collected;
       return self.request_while_collecting(sequenced.seq_nr);
     }
-    let message = collected.assemble(chunk, &*serialization(ctx)?)?;
+    let message = collected.assemble(&chunk, &*serialization(ctx)?)?;
     let first = collected.first();
     if first {
       // The confirmation of the last chunk confirms the first message of the producer controller
