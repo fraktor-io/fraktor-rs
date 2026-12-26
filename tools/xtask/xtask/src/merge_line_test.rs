@@ -8,11 +8,11 @@ use std::{
   time::{Duration, Instant},
 };
 
-use merge_line_domain::{CheckRollup, MergeStateStatus, MergeableState, Mode, SnapshotEvidence, Stage};
+use merge_line_domain::{CheckRollup, MergeStateStatus, MergeableState, Mode, ReviewStatus, SnapshotEvidence, Stage};
 use serde_json::{json, Value};
 
 use super::{
-  checks::{ejection, required_checks, to_pull},
+  checks::{coderabbit_state, ejection, required_checks, to_pull},
   graphql::{apply, armed_files, conflict_noted, read_line, required_names, GhRunner, RetryingRunner, Runner},
   parse_args, run_with_runner, CliOptions,
   time::{format_utc_rfc3339, parse_rfc3339_secs},
@@ -821,6 +821,53 @@ fn head_review_grace_cap_bugbot_and_force_push() {
   let fp_res = decide(&[to_pull(&node, &required_set(), now, complete_evidence()).unwrap()], &[], Stage::Parallel);
   assert!(fp_res.actions.is_empty());
   assert!(fp_res.waits[0].contains("18:00:00Z"));
+}
+
+/// The check run that CodeRabbit leaves on a head when its trial limit is reached (#3108).
+fn trial_limited_check(status: &str, conclusion: Option<&str>) -> Value {
+  let mut check = run_check(conclusion, status, "CodeRabbit");
+  check["databaseId"] = json!(12);
+  check["title"] = json!("Usage pricing unavailable during trial");
+  check["summary"] = json!(
+    "Result: Rate limited - Usage pricing unavailable during trial\n\n| Step | Status | Time |\n| --- | --- | --- |\n\
+     | Prepare review scope | Skipped | 4s 908ms |\n| Generate review feedback | Skipped | 0s |"
+  );
+  check["checkSuite"] = json!({ "app": { "slug": "coderabbitai" }, "createdAt": "2026-12-15T16:00:00Z" });
+  check
+}
+
+#[test]
+fn coderabbit_neutral_trial_limit_is_success_and_real_failures_still_block() {
+  let state = |check: Value| coderabbit_state(&json!({ "headRefOid": head_sha(1) }), &[check]).unwrap();
+
+  assert_eq!(state(trial_limited_check("COMPLETED", Some("NEUTRAL"))), ReviewStatus::Success);
+  for conclusion in ["FAILURE", "ACTION_REQUIRED", "TIMED_OUT", "CANCELLED", "STALE", "STARTUP_FAILURE"] {
+    let check = trial_limited_check("COMPLETED", Some(conclusion));
+    assert_eq!(state(check), ReviewStatus::Failure, "{conclusion} must not pass on the text of its summary");
+  }
+  for status in ["QUEUED", "IN_PROGRESS"] {
+    assert_eq!(state(trial_limited_check(status, None)), ReviewStatus::Pending, "{status}");
+  }
+}
+
+#[test]
+fn coderabbit_neutral_trial_limit_arms_without_waiting_for_the_review_cap() {
+  let now = parse_rfc3339_secs("2026-12-15T16:01:00Z").unwrap();
+  let decide_with = |conclusion: &str| {
+    let mut fake = bot_line(vec![trial_limited_check("COMPLETED", Some(conclusion))]);
+    let line = read_line(&mut fake, REPO, Stage::Parallel, now).unwrap();
+    decide(&line.pulls, &[], Stage::Parallel)
+  };
+
+  let waits_for_review = |waits: &[String]| waits.iter().any(|w| w.starts_with("#1 skipped: waiting for CodeRabbit"));
+
+  let neutral = decide_with("NEUTRAL");
+  assert!(!waits_for_review(&neutral.waits), "{:?}", neutral.waits);
+  assert_eq!(neutral.actions.iter().map(|a| a.kind).collect::<Vec<_>>(), [ActionKind::Arm]);
+
+  let failure = decide_with("FAILURE");
+  assert!(failure.actions.is_empty());
+  assert!(waits_for_review(&failure.waits), "{:?}", failure.waits);
 }
 
 #[test]

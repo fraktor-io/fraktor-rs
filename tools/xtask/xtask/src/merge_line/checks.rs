@@ -229,7 +229,8 @@ pub(crate) fn coderabbit_state(r: &Value, contexts: &[Value]) -> Result<ReviewSt
   }
   if let Some(c) = check {
     let concl = c.get("conclusion").and_then(Value::as_str).unwrap_or("");
-    if matches!(concl, "SUCCESS" | "SKIPPED") {
+    // CodeRabbit ends a rate-limited or trial-limited review as NEUTRAL, as in draft-ready (#3108).
+    if OK_CONCLUSIONS.contains(&concl) {
       return Ok(ReviewStatus::Success);
     }
     return Ok(review_message(c.get("title").and_then(Value::as_str)));
