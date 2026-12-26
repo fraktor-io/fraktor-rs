@@ -445,7 +445,7 @@ impl Walks {
   fn apply(&mut self, step: &dyn StepView) -> Result {
     self.action = step.action_taken().to_string();
     self.actions.insert(self.action.clone());
-    if self.action == "init" {
+    if self.action == "start" {
       self.started += 1;
       self.step = 0;
       let mut world = World::new(pick_value(step, "host")?);
@@ -553,7 +553,7 @@ fn replay(step: &str, (samples, steps): (usize, usize), mode: ReplayMode) -> Wal
     gen_config: RunConfig {
       spec: SPEC.into(),
       main: Some(MAIN.into()),
-      init: Some("init".into()),
+      init: Some("start".into()),
       step: Some(step.into()),
       max_samples: Some(samples),
       max_steps: Some(steps),
@@ -575,7 +575,7 @@ fn matches_the_model(mode: ReplayMode) {
   let walks = replay("step", WALKS, mode);
   assert!(walks.divergences.is_empty(), "the mailbox left the model: {:#?}", walks.divergences);
   let actions =
-    ["begin", "beginSend", "beginThrowing", "close", "endSend", "init", "moveOn", "runOnce", "send", "sendSystem"];
+    ["begin", "beginSend", "beginThrowing", "close", "endSend", "moveOn", "runOnce", "send", "sendSystem", "start"];
   assert_eq!(walks.actions.into_iter().collect::<Vec<_>>(), actions);
   assert_eq!(walks.came_late.into_iter().collect::<Vec<_>>(), [Host::CanBlock, Host::CannotBlock]);
 }

@@ -30,6 +30,10 @@
 // holds between the two queues are in `unstarted_queue_impl.qnt`. No model has a `put`
 // that unwinds. The unit tests in `unstarted_queue_test.rs` cover it.
 //
+// The proof is by induction: `init` offers every state that keeps `invariant`, and one
+// step from there keeps it (`quint-verify/unstarted_queue_takeover_impl.json`). A replay
+// walks from `start`.
+//
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-135, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:267-317
 // spec: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:291-296, actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:325-329
@@ -77,6 +81,27 @@ module unstarted_queue_takeover_impl {
     seen: contract::Contract,
   }
 
+  // fraktor-added: what `anywhere` chooses. `order` has the messages that are in a list, by their place: first those
+  // handled, then those on the real queue, in the hand of the guardian, in `buffer`, and in `late`. Each number after
+  // `sent` says where one of these parts ends.
+  type Choice = {
+    host: Host,
+    turn: Turn,
+    factory: Factory,
+    settled: bool,
+    closed: bool,
+    order: List[int],
+    sent: int,
+    handled: int,
+    real: int,
+    hand: int,
+    buffer: int,
+    late: int,
+    system: int,
+    sender: Sender,
+    dead: Set[int],
+  }
+
   // fraktor-added: the one state variable.
   var state: State
 
@@ -109,9 +134,11 @@ module unstarted_queue_takeover_impl {
   // fraktor-added: every message but the earliest.
   pure def later(messages: List[int]): List[int] = if (messages.length() == 0) [] else messages.tail()
 
+  // fraktor-added: whether a message is in a list.
+  pure def holds(messages: List[int], message: int): bool = messages.indices().exists(at => messages[at] == message)
+
   // fraktor-added: every message in a list.
-  pure def members(messages: List[int]): Set[int] =
-    1.to(MAX_SENT).filter(message => messages.indices().exists(at => messages[at] == message))
+  pure def members(messages: List[int]): Set[int] = 1.to(MAX_SENT).filter(message => holds(messages, message))
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:309-317
   pure def found(s: State): contract::Look =
@@ -168,7 +195,14 @@ module unstarted_queue_takeover_impl {
 
   // fraktor-added: a mailbox that has closed gets no real queue, and what the start keeps goes to dead letters.
   pure def endsClosed(s: State): State =
-    { ...s, turn: Ended, hand: [], buffer: [], late: [], dead: s.dead.union(members(kept(s))) }
+    {
+      ...s,
+      turn: Ended,
+      hand: [],
+      buffer: [],
+      late: [],
+      dead: s.dead.union(members(s.hand)).union(members(s.buffer)).union(members(s.late)),
+    }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250
   pure def movesOn(s: State): State =
@@ -201,16 +235,166 @@ module unstarted_queue_takeover_impl {
     late: [],
     real: [],
     system: 0,
-    dead: s.dead.union(members(s.real.concat(s.buffer).concat(s.late))),
+    dead: s.dead.union(members(s.real)).union(members(s.buffer)).union(members(s.late)),
     seen: contract::closes(s.seen),
   }
 
+  // fraktor-added: why a look at the real queue alone is enough.
+  pure def nothingKeptOnceSettled(s: State): bool = s.settled implies kept(s).length() == 0
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:52-59
+  pure def theQueuesHoldWhatWaits(s: State): bool = and {
+    if (s.closed) s.seen.waits.length() == 0 else s.real.concat(kept(s)) == s.seen.waits,
+    s.system == s.seen.system,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:354-370
+  pure def nothingLeftOnceClosed(s: State): bool = s.closed implies and {
+    s.real.length() == 0 and s.buffer.length() == 0 and s.late.length() == 0,
+    // The guardian still holds what it has taken out, until it sees that the mailbox has closed.
+    s.turn == Moving or s.hand.length() == 0,
+    s.system == 0,
+  }
+
+  // fraktor-added: every message is in exactly one place: on its way, waiting, handled, or with the dead letters. There
+  // are as many places as messages, and each message has one.
+  pure def everyMessageIsSomewhere(s: State): bool = {
+    val onTheWay = match s.sender {
+      | Nobody => 0
+      | AtTheLock(_) => 1
+    }
+    val waiting = s.real.length() + s.hand.length() + s.buffer.length() + s.late.length()
+    val dead = 1.to(MAX_SENT).fold(0, (count, message) => if (s.dead.contains(message)) count + 1 else count)
+    and {
+      s.sent.in(0.to(MAX_SENT)),
+      s.sent == onTheWay + waiting + s.handled.length() + dead,
+      1.to(MAX_SENT).forall(message => message <= s.sent implies or {
+        s.sender == AtTheLock(message),
+        s.dead.contains(message),
+        holds(s.handled, message),
+        holds(s.real, message),
+        holds(s.hand, message),
+        holds(s.buffer, message),
+        holds(s.late, message),
+      }),
+    }
+  }
+
+  // fraktor-added: only an open mailbox whose guardian is done has settled, and the contract knows both.
+  pure def theTurnTellsWhatIsSettled(s: State): bool = and {
+    s.settled implies s.turn == Ended,
+    s.turn == Ended implies s.settled or s.closed,
+    s.seen.tookOver == s.settled,
+    s.seen.closed == s.closed,
+  }
+
+  // fraktor-added: `hand` and `late` are in use only during the move on a host that cannot block, and nothing goes to
+  // dead letters before the close.
+  pure def eachPlaceHasItsTime(s: State): bool = and {
+    s.host == CanBlock or s.turn == Waiting implies s.hand.length() == 0 and s.late.length() == 0,
+    s.dead.forall(message => s.closed and message.in(1.to(MAX_SENT))),
+  }
+
+  // fraktor-added: all that holds in every state beside the contract, so that a single step from any such state keeps
+  // both. `composed` chooses only states that keep the contract.
+  pure def inductive(s: State): bool = and {
+    nothingKeptOnceSettled(s),
+    theQueuesHoldWhatWaits(s),
+    nothingLeftOnceClosed(s),
+    everyMessageIsSomewhere(s),
+    theTurnTellsWhatIsSettled(s),
+    eachPlaceHasItsTime(s),
+  }
+
+  // fraktor-added: the state of a choice. No action reads `look`, and `inductive` says nothing of it or of `factory`.
+  pure def composed(c: Choice): State = {
+    host: c.host,
+    turn: c.turn,
+    factory: c.factory,
+    settled: c.settled,
+    closed: c.closed,
+    buffer: c.order.slice(c.hand, c.buffer),
+    late: c.order.slice(c.buffer, c.late),
+    hand: c.order.slice(c.real, c.hand),
+    real: c.order.slice(c.handled, c.real),
+    system: c.system,
+    sender: c.sender,
+    sent: c.sent,
+    handled: c.order.slice(0, c.handled),
+    dead: c.dead,
+    look: { waiting: 0, asksTheStart: false },
+    seen: {
+      waits: if (c.closed) [] else c.order.slice(c.handled, c.late),
+      system: c.system,
+      tookOver: c.settled,
+      closed: c.closed,
+      dropped: false,
+      overtaken: false,
+      missed: false,
+      asked: false,
+    },
+  }
+
   // fraktor-added: any of the first messages may have come already, on either host.
-  action init: bool = {
+  action start: bool = {
     nondet host = Set(CanBlock, CannotBlock).oneOf()
     nondet sent = Set(0, 1, 2).oneOf()
     state' = unstarted(host, sent)
   }
+
+  // fraktor-added: any state that keeps the invariant, reachable or not. The count must be in range before the other
+  // choices: the simulator tries every value of a finite set until the rest holds, but an integer once. So a simulation
+  // gives this up at once and walks from `start`.
+  action anywhere: bool = {
+    nondet count = Int.oneOf()
+    all {
+      count.in(0.to(MAX_SENT)),
+      {
+        nondet onHost = Set(CanBlock, CannotBlock).oneOf()
+        nondet turn = Set(Waiting, Moving, Ended).oneOf()
+        nondet factory = Set(NotCalled, Built, Threw).oneOf()
+        nondet settled = Set(false, true).oneOf()
+        nondet closed = Set(false, true).oneOf()
+        nondet first = 1.to(MAX_SENT).oneOf()
+        nondet second = 1.to(MAX_SENT).oneOf()
+        nondet third = 1.to(MAX_SENT).oneOf()
+        nondet fourth = 1.to(MAX_SENT).oneOf()
+        nondet handled = 0.to(MAX_SENT).oneOf()
+        nondet real = 0.to(MAX_SENT).oneOf()
+        nondet hand = 0.to(MAX_SENT).oneOf()
+        nondet buffer = 0.to(MAX_SENT).oneOf()
+        nondet late = 0.to(MAX_SENT).oneOf()
+        nondet system = Int.oneOf()
+        nondet sender = Set(Nobody).union(1.to(MAX_SENT).map(message => AtTheLock(message))).oneOf()
+        nondet dead = 1.to(MAX_SENT).powerset().oneOf()
+        val s = composed({
+          host: onHost,
+          turn: turn,
+          factory: factory,
+          settled: settled,
+          closed: closed,
+          order: [first, second, third, fourth],
+          sent: count,
+          handled: handled,
+          real: real,
+          hand: hand,
+          buffer: buffer,
+          late: late,
+          system: system,
+          sender: sender,
+          dead: dead,
+        })
+        all {
+          handled <= real and real <= hand and hand <= buffer and buffer <= late,
+          inductive(s),
+          state' = s,
+        }
+      },
+    }
+  }
+
+  // fraktor-added: the states that the induction starts from. A simulation walks from `start`.
+  action init: bool = any { start, anywhere }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:267-290
   action send: bool = {
@@ -325,40 +509,8 @@ module unstarted_queue_takeover_impl {
   // fraktor-added: the walks of `mutantMoveOnLooksAtTheStart`.
   action mutantStepLooksAtTheStart: bool = any { send, begin, mutantMoveOnLooksAtTheStart }
 
-  // fraktor-added: why a look at the real queue alone is enough.
-  val nothingKeptOnceSettled: bool = state.settled implies kept(state).length() == 0
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:52-59
-  val theQueuesHoldWhatWaits: bool = and {
-    state.closed or state.real.concat(kept(state)) == state.seen.waits,
-    state.system == state.seen.system,
-  }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:354-370
-  val nothingLeftOnceClosed: bool = state.closed and state.turn != Moving implies and {
-    state.real.length() == 0 and kept(state).length() == 0,
-    state.system == 0,
-  }
-
-  // fraktor-added: every message is on its way, waits, was handled, or went to dead letters.
-  val everyMessageIsSomewhere: bool = {
-    val onTheWay = match state.sender {
-      | Nobody => 0
-      | AtTheLock(_) => 1
-    }
-    val waiting = state.real.length() + state.hand.length() + state.buffer.length() + state.late.length()
-    val dead = 1.to(MAX_SENT).filter(message => state.dead.contains(message)).size()
-    state.sent == onTheWay + waiting + state.handled.length() + dead
-  }
-
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:210-213
-  val invariant: bool = and {
-    contract::contractHolds(state.seen),
-    nothingKeptOnceSettled,
-    theQueuesHoldWhatWaits,
-    nothingLeftOnceClosed,
-    everyMessageIsSomewhere,
-  }
+  val invariant: bool = and { contract::contractHolds(state.seen), inductive(state) }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:269-272
   run aSenderOnItsWayReachesTheRealQueueTest = (state' = unstarted(CanBlock, 1))
@@ -394,11 +546,11 @@ module unstarted_queue_takeover_impl {
   // fraktor-added: the negative control leaves the message where nobody looks.
   run mutantEndSendKeepsBlindlyTest = (state' = unstarted(CanBlock, 1))
     .then(beginSend).then(begin).then(moveOn).expect(invariant)
-    .then(mutantEndSendKeepsBlindly).expect(state.seen.missed and not(nothingKeptOnceSettled) and not(invariant))
+    .then(mutantEndSendKeepsBlindly).expect(state.seen.missed and not(nothingKeptOnceSettled(state)) and not(invariant))
 
   // fraktor-added: the negative control handles the later message first.
   run mutantSendOvertakesTest = (state' = unstarted(CannotBlock, 2))
-    .then(begin).then(mutantSendOvertakes).expect(state.real == [1, 3] and not(theQueuesHoldWhatWaits))
+    .then(begin).then(mutantSendOvertakes).expect(state.real == [1, 3] and not(theQueuesHoldWhatWaits(state)))
     .then(moveOn).then(moveOn).then(runOnce).then(runOnce).expect(state.seen.overtaken and not(invariant))
 
   // fraktor-added: the negative control loses what is still kept.
