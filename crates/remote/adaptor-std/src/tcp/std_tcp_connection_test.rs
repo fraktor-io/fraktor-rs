@@ -20,10 +20,10 @@ use std::net::{TcpListener, TcpStream};
 use std::time::Duration;
 
 use fraktor_remote_port::tls::{TlsError, TlsRecordProcessor, TlsSession};
-use fraktor_remote_port::RemoteTransportPort;
+use fraktor_remote_port::{FrameDecodeError, FrameDecoderPort, FrameSinkPort, RemoteTransportPort};
 
 use super::StdTcpConnection;
-use crate::tcp::TcpBindConfig;
+use crate::tcp::{TcpBindConfig, TcpTransportError};
 
 /// A record processor whose `close_notify` record is `record`, so that a test decides whether it fits the socket.
 struct ClosingProcessor {
@@ -66,15 +66,46 @@ fn dilated(duration: Duration) -> Duration {
   duration.mul_f64(factor.filter(|factor| factor.is_finite() && *factor > 0.0).unwrap_or(1.0))
 }
 
+/// Takes every input as one frame.
+struct WholeInput;
+
+impl FrameDecoderPort for WholeInput {
+  fn offer_and_drain(&mut self, chunk: &[u8], sink: &mut dyn FrameSinkPort) -> Result<usize, FrameDecodeError> {
+    sink.on_frame(1, chunk);
+    Ok(1)
+  }
+
+  fn end_of_input(&mut self) -> Result<(), FrameDecodeError> {
+    Ok(())
+  }
+
+  fn cancel(&mut self) {}
+}
+
+/// The frames that a read delivered.
+#[derive(Default)]
+struct Frames(Vec<Vec<u8>>);
+
+impl FrameSinkPort for Frames {
+  fn on_frame(&mut self, _stream_id: u8, frame: &[u8]) {
+    self.0.push(frame.to_vec());
+  }
+}
+
 /// A connection that announces its end with `record`, and the socket of its peer.
 fn connection_closing_with(record: Vec<u8>) -> (StdTcpConnection, TcpStream) {
+  connection_with(record, Vec::new())
+}
+
+/// A connection that got `early` along with the end of the handshake, and the socket of its peer.
+fn connection_with(record: Vec<u8>, early: Vec<u8>) -> (StdTcpConnection, TcpStream) {
   let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
   let stream = TcpStream::connect(listener.local_addr().expect("address")).expect("connect");
   let (peer, _) = listener.accept().expect("accept");
   peer.set_read_timeout(Some(dilated(Duration::from_secs(5)))).expect("timeout");
   let processor = Box::new(ClosingProcessor { record, closed: false });
   let connection =
-    StdTcpConnection::from_tls(stream, &TcpBindConfig::new("127.0.0.1", 0), processor, Vec::new()).expect("connection");
+    StdTcpConnection::from_tls(stream, &TcpBindConfig::new("127.0.0.1", 0), processor, early).expect("connection");
   (connection, peer)
 }
 
@@ -101,4 +132,15 @@ fn close_resets_the_connection_when_the_peer_takes_only_a_part_of_close_notify()
   // The kind tells the reset from a read that ran into its timeout.
   let end = peer.read_to_end(&mut received).map_err(|error| error.kind());
   assert_eq!(end, Err(ErrorKind::ConnectionReset), "after {} bytes of the record", received.len());
+}
+
+#[test]
+fn a_closed_connection_delivers_no_early_plaintext() {
+  let (mut connection, _peer) = connection_with(Vec::new(), b"early".to_vec());
+  connection.close();
+
+  let mut frames = Frames::default();
+  let read = connection.read_frames_into(&mut WholeInput, &mut frames);
+
+  assert_eq!((read, frames.0), (Err(TcpTransportError::Closed), Vec::new()));
 }
