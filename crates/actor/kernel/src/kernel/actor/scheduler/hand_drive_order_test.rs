@@ -19,7 +19,7 @@
 //!
 //! The scheduler of Pekko's test kit is driven by hand and runs the due tasks one
 //! after the other in the order of their times
-//! (`ExplicitlyTriggeredScheduler.scala:83-90`, 93-108).
+//! (`ExplicitlyTriggeredScheduler.scala:84-91`, 93-108).
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
