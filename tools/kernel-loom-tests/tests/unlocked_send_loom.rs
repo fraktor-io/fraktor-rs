@@ -197,7 +197,10 @@ fn a_message_that_meets_the_close_of_its_mailbox_ends_once() {
 }
 
 const TEAM_MODELS: [(&str, fn()); 2] = [
-  ("a_message_for_a_busy_member_meets_the_end_of_a_run", team_wake_up::a_message_for_a_busy_member_meets_the_end_of_a_run),
+  (
+    "a_message_for_a_busy_member_meets_the_end_of_a_run",
+    team_wake_up::a_message_for_a_busy_member_meets_the_end_of_a_run,
+  ),
   ("a_kept_message_meets_the_end_of_a_run", team_wake_up::a_kept_message_meets_the_end_of_a_run),
 ];
 

@@ -168,7 +168,11 @@ thread_local! {
 // A thread that unwinds out of a model drops what it holds, and loom may
 // have ended its run by then.
 fn watch() -> Option<Watch> {
-  if thread::panicking() { None } else { WATCH.get() }
+  if thread::panicking() {
+    None
+  } else {
+    WATCH.get()
+  }
 }
 
 /// Puts the atomics of some files under loom until it is dropped, for the
@@ -370,22 +374,62 @@ fn is_true(value: u8) -> bool {
 }
 
 atomic_that_loom_can_see!(
-  AtomicBool, bool, loom::sync::atomic::AtomicU8, u8::from, is_true, u8::MAX, swap, fetch_or, fetch_and
-);
-atomic_that_loom_can_see!(
-  AtomicU8, u8, loom::sync::atomic::AtomicU8, identity, identity, u8::MAX, swap, fetch_add, fetch_sub, fetch_or,
+  AtomicBool,
+  bool,
+  loom::sync::atomic::AtomicU8,
+  u8::from,
+  is_true,
+  u8::MAX,
+  swap,
+  fetch_or,
   fetch_and
 );
 atomic_that_loom_can_see!(
-  AtomicU32, u32, loom::sync::atomic::AtomicU32, identity, identity, u32::MAX, swap, fetch_add, fetch_sub, fetch_or,
+  AtomicU8,
+  u8,
+  loom::sync::atomic::AtomicU8,
+  identity,
+  identity,
+  u8::MAX,
+  swap,
+  fetch_add,
+  fetch_sub,
+  fetch_or,
   fetch_and
 );
 atomic_that_loom_can_see!(
-  AtomicUsize, usize, loom::sync::atomic::AtomicUsize, identity, identity, usize::MAX, swap, fetch_add, fetch_sub,
-  fetch_or, fetch_and
+  AtomicU32,
+  u32,
+  loom::sync::atomic::AtomicU32,
+  identity,
+  identity,
+  u32::MAX,
+  swap,
+  fetch_add,
+  fetch_sub,
+  fetch_or,
+  fetch_and
 );
 atomic_that_loom_can_see!(
-  AtomicPtr<T>, *mut T, loom::sync::atomic::AtomicPtr<T>, identity, identity, ptr::without_provenance_mut(usize::MAX),
+  AtomicUsize,
+  usize,
+  loom::sync::atomic::AtomicUsize,
+  identity,
+  identity,
+  usize::MAX,
+  swap,
+  fetch_add,
+  fetch_sub,
+  fetch_or,
+  fetch_and
+);
+atomic_that_loom_can_see!(
+  AtomicPtr<T>,
+  *mut T,
+  loom::sync::atomic::AtomicPtr<T>,
+  identity,
+  identity,
+  ptr::without_provenance_mut(usize::MAX),
   swap
 );
 

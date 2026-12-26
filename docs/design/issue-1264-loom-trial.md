@@ -22,6 +22,7 @@
 | `src/loom_wait_signal.rs`（#2480） | port の signal を loom の condvar で実装する。以前は `tests/bounded_wait_loom.rs` の中にあった |
 | `src/end_waits.rs`、`tests/end_waits_loom.rs`（#2480） | 系の終わりを眠って待つ呼び手と、それを起こす側のやり取り。終わりを進める側と、仕事を終える側のやり取り。筋書き 6 つと試験 5 件 |
 | `src/default_queue.rs`、`src/wake_up.rs`、`tests/unlocked_send_loom.rs`（#95） | 既定のキューの送信・取り出し・件数・閉じる処理と、送信と実行の終わりの起床のやり取り。筋書き 7 つと試験 9 件 |
+| `src/close_during_hand_over.rs`、`tests/close_during_hand_over_loom.rs`（#101） | メールボックスが閉じるのと、知っている実行器へ送り手が渡すのとのやり取り。閉じたメールボックスには、実行も実行器も残らない。筋書き 2 つと試験 2 件 |
 
 実行は次のとおり。`--cfg loom` を付けないと試験は空になる。
 
