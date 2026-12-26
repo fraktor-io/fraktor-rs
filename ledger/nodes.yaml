@@ -5979,9 +5979,9 @@ nodes:
     - test: an_attached_pool_does_not_call_is_time_for_resize_before_start
       kind: auxiliary
       reason: "#1357 で追加した、Attach 経路で生成した Pool が起動（Supervise による開始）前には is_time_for_resize(0) を呼ばないことを確かめる補助試験（RepointableActorRef.scala:95-133）。"
-    - test: a_deferred_pool_retried_under_restart_reinitializes_its_routees
+    - test: an_attached_pool_whose_initial_resize_fails_is_not_started_again
       kind: auxiliary
-      reason: "#1357 で追加した、遅延生成 Pool の初期 resize が失敗して親の Restart 監督戦略で再試行されたときに、Pool の初期化と初期 resize もやり直されて routee が揃うことを確かめる補助試験。"
+      reason: "#1357 で追加し #3039 で改めた、初期の resize が投げた attach の Pool が、親を失敗させて再起動させ、Pool は UnstartedCell のまま再び起動されないことを確かめる補助試験（RepointableActorRef.scala:112-135、ActorCell.scala:541-544、:730-733）。原典のケースではない。"
     - test: a_resizer_that_fails_for_a_later_message_fails_its_sender
       kind: auxiliary
       reason: "#2751 で追加した、起動後のメッセージ配送で is_time_for_resize が Err またはパニックで失敗したときに呼び手へ届き、そのメッセージが routee に配送されないことを確かめる補助試験（ResizablePoolCell.sendMessage・Resizer.scala:302-309）。"
