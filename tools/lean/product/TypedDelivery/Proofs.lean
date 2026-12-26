@@ -20,12 +20,19 @@ while no delivery is in flight.
 The `flow_` theorems cover `only-flow-control`. They state what
 `crates/actor/typed/specs/interface/typed_delivery_only_flow_control_contract.qnt`
 does in `send`, `receiveRequest` and `retry`. `drained_iff` is `drained` of
-`crates/actor/typed/specs/interface/typed_delivery_graceful_stop_contract.qnt`. -/
+`crates/actor/typed/specs/interface/typed_delivery_graceful_stop_contract.qnt`.
+
+The last theorems cover messages in chunks. They state what
+`crates/actor/typed/specs/interface/typed_delivery_chunked_contract.qnt` does:
+`chunk_is_group` is `split` (actions `sendOne`, `sendTwo` and `sendThree`),
+`send_chunk_asks_after_last` is one chunk of `sendAllowed`, and `collection_iff` and
+`collecting_renews_iff_half_window` are `deliver` (action `pass`). -/
 namespace TypedDelivery.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_actor_typed_domain.delivery_window
 open fraktor_actor_typed_domain.delivery_arrival fraktor_actor_typed_domain.delivery_demand
-open fraktor_actor_typed_domain.delivery_stash
+open fraktor_actor_typed_domain.delivery_stash fraktor_actor_typed_domain.delivery_chunk
+open fraktor_actor_typed_domain.chunk_collection
 
 private theorem cast_u64_2 : UScalar.cast .U64 2#u32 = 2#u64 := by
   apply UScalar.eq_of_val_eq
@@ -719,5 +726,150 @@ theorem flow_retry_requests_half_window (w : DeliveryWindow) (received : U64) (s
   refine ⟨{ w with through := core.num.U64.saturating_add received (UScalar.cast .U64 i) },
     by simp [hi, lift], rfl, rfl, ?_⟩
   rw [saturating_add_val, hh]
+
+private theorem usize_saturating_sub_val (x y : Usize) :
+    (core.num.Usize.saturating_sub x y).val = x.val - y.val := by
+  have hb : x.bv.toNat < 2 ^ UScalarTy.Usize.numBits := x.bv.isLt
+  simp only [UScalar.val, core.num.Usize.saturating_sub, UScalar.saturating_sub, BitVec.toNat_ofNat]
+  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hb)
+
+/-- Pekko v2.0.0 (`ProducerControllerImpl.scala:358-373`): a chunk begins where it is cut and is the
+first one only at offset 0. It is the last one exactly when the rest fits in it, or when the size is
+0 and nothing is split (`:352`). Otherwise it has `size` bytes. For every input, also past the end. -/
+theorem chunk_cut_for_every_input (len size start : Usize) :
+    ∃ c, DeliveryChunk.cut len size start = ok c ∧ c.start = start ∧
+      (c.first = true ↔ start.val = 0) ∧
+      (c.last = true ↔ size.val = 0 ∨ len.val ≤ start.val + size.val) ∧
+      c.end.val = if c.last = true then len.val else start.val + size.val := by
+  have hrest := usize_saturating_sub_val len start
+  have hz : (start = 0#usize) ↔ start.val = 0 := by simp [UScalar.eq_equiv]
+  unfold DeliveryChunk.cut
+  by_cases h0 : size = 0#usize
+  · subst h0
+    exact ⟨⟨start, len, decide (start = 0#usize), true⟩, by simp [lift], rfl, by simp [hz], by simp, by simp⟩
+  · have hs0 : size.val ≠ 0 := fun h => h0 (UScalar.eq_of_val_eq (by simpa using h))
+    by_cases hr : (core.num.Usize.saturating_sub len start).val ≤ size.val
+    · have hle : len.val ≤ start.val + size.val := by scalar_tac
+      exact ⟨⟨start, len, decide (start = 0#usize), true⟩, by simp [lift, h0, UScalar.le_equiv, hr], rfl,
+        by simp [hz], by simp [hle], by simp⟩
+    · have hgt : start.val + size.val < len.val := by scalar_tac
+      have hb : start.val + size.val ≤ Usize.max := by scalar_tac
+      have hadd := Usize.add_spec (x := start) (y := size) hb
+      cases ha : (start + size : Result Usize) with
+      | ret e =>
+        have he : e.val = start.val + size.val := by simpa [ha] using hadd
+        have hnle : ¬ len.val ≤ start.val + size.val := by scalar_tac
+        exact ⟨⟨start, e, decide (start = 0#usize), false⟩, by simp [lift, h0, UScalar.le_equiv, hr], rfl,
+          by simp [hz], by simp [hs0, hnle], by simp [he]⟩
+      | _ => simp [ha] at hadd
+
+/-- Pekko v2.0.0 (`ProducerControllerImpl.scala:358-373`): the chunks are the groups of
+`bytes.grouped(chunkSize)`. Group `k` has the bytes from `k * size` to the next group or to the end,
+and is the last one when `k` is the index of the group with the last byte. So the chunks have every
+byte once and in order. -/
+theorem chunk_is_group (len size start : Usize) (k : Nat) (hsize : 0 < size.val)
+    (hk : start.val = k * size.val) (hlen : start.val < len.val) :
+    ∃ c, DeliveryChunk.cut len size start = ok c ∧ c.start.val = k * size.val ∧
+      c.end.val = min ((k + 1) * size.val) len.val ∧
+      (c.first = true ↔ k = 0) ∧ (c.last = true ↔ k = (len.val - 1) / size.val) := by
+  obtain ⟨c, hc, hstart, hfirst, hlast, hend⟩ := chunk_cut_for_every_input len size start
+  have hnext : (k + 1) * size.val = start.val + size.val := by rw [hk, Nat.succ_mul]
+  have hge : k ≤ (len.val - 1) / size.val := by
+    rw [Nat.le_div_iff_mul_le hsize, ← hk]
+    exact Nat.le_sub_one_of_lt hlen
+  have hin : len.val ≤ start.val + size.val ↔ k = (len.val - 1) / size.val := by
+    have hdiv : (len.val - 1) / size.val < k + 1 ↔ len.val - 1 < (k + 1) * size.val :=
+      Nat.div_lt_iff_lt_mul hsize
+    rw [hnext] at hdiv
+    constructor
+    · intro h
+      exact Nat.le_antisymm hge (Nat.lt_succ_iff.mp (hdiv.mpr (by scalar_tac)))
+    · intro h
+      have := hdiv.mp (by rw [← h]; exact Nat.lt_succ_self k)
+      scalar_tac
+  have hsz : size.val ≠ 0 := Nat.ne_of_gt hsize
+  refine ⟨c, hc, by rw [hstart, hk], ?_, ?_, ?_⟩
+  · rw [hend, hnext]
+    by_cases hl : c.last = true
+    · have := (hlast.mp hl).resolve_left hsz
+      simp only [hl, ↓reduceIte]
+      exact (Nat.min_eq_right this).symm
+    · have : ¬ len.val ≤ start.val + size.val := fun h => hl (hlast.mpr (.inr h))
+      simp only [hl]
+      exact (Nat.min_eq_left (Nat.le_of_not_le this)).symm
+  · rw [hfirst, hk, Nat.mul_eq_zero]
+    simp [hsz]
+  · rw [hlast, ← hin]
+    simp [hsz]
+
+/-- Pekko v2.0.0 (`ProducerControllerImpl.scala:426-437, 714-733`): a chunk is sent only for an open
+request below the limit. The producer is asked for the next message after the last chunk, and only
+below the limit; before it the request stays open for the remaining chunks. -/
+theorem send_chunk_asks_after_last (d : DeliveryDemand) (last : Bool) :
+    ∃ r, d.send_chunk last = ok r ∧
+      (r = none ↔ d.requested = false ∨ d.through.val ≤ d.sent.val) ∧
+      ∀ d', r = some d' → d'.sent.val = d.sent.val + 1 ∧ d'.through = d.through ∧
+        d'.confirmed = d.confirmed ∧
+        (d'.requested = true ↔ last = false ∨ d.sent.val + 1 < d.through.val) := by
+  unfold DeliveryDemand.send_chunk
+  cases hr : d.requested
+  · exact ⟨none, by simp [unrequested_message_is_refused d hr], by simp, by simp⟩
+  · by_cases hs : d.sent.val < d.through.val
+    · obtain ⟨n, hn, hsent, hthrough, hconf, hreq⟩ := send_asks_again_below_the_limit d hr hs
+      have hns : ¬ d.through.val ≤ d.sent.val := Nat.not_le_of_lt hs
+      cases hq : n.requested
+      · refine ⟨some { n with requested := (¬ last) }, by simp [hn, hq], by simp [hns], ?_⟩
+        rintro d' h
+        obtain rfl := Option.some.inj h
+        have hnot : ¬ d.sent.val + 1 < d.through.val := fun h => by simp [hreq.mpr h] at hq
+        exact ⟨hsent, hthrough, hconf, by simp [hnot]⟩
+      · refine ⟨some n, by simp [hn, hq], by simp [hns], ?_⟩
+        rintro d' h
+        obtain rfl := Option.some.inj h
+        exact ⟨hsent, hthrough, hconf, by simp [hq, hreq.mp hq]⟩
+    · have hnot : ¬ d.sent < d.through := hs
+      exact ⟨none, by simp [exhausted_has_no_demand d hnot], by simp [Nat.le_of_not_lt hs], by simp⟩
+
+/-- Pekko v2.0.0 (`ConsumerControllerImpl.scala:508-526`): while chunks are collected, demand is
+renewed exactly when half a window remains after the received chunk. The limit rises by that half,
+and nothing is confirmed. For every window size, with sums that stop at `U64.max`. -/
+theorem collecting_renews_iff_half_window (w : DeliveryWindow) (seq : U64) (size : U32) :
+    ∃ r, w.collect seq size = ok r ∧
+      (r.isSome = true ↔ seq.val + size.val / 2 = w.through.val) ∧
+      ∀ w', r = some w' → w'.confirmed = w.confirmed ∧ w'.first = w.first ∧
+        w'.through.val = min (w.through.val + size.val / 2) U64.max := by
+  obtain ⟨i, hi, hh⟩ := half_window size
+  unfold DeliveryWindow.collect
+  by_cases hle : seq.val ≤ w.through.val
+  · obtain ⟨d, hd, hv⟩ := sub_of_le seq w.through hle
+    by_cases heq : d = UScalar.cast .U64 i
+    · have hval : d.val = size.val / 2 := by rw [heq, hh]
+      refine ⟨some { w with through := core.num.U64.saturating_add w.through (UScalar.cast .U64 i) },
+        by simp [hi, lift, UScalar.le_equiv, hle, hd, heq], ?_, ?_⟩
+      · simp only [Option.isSome_some, true_iff]
+        rw [← hval, hv]
+        exact Nat.add_sub_cancel' hle
+      · rintro w' h
+        obtain rfl := Option.some.inj h
+        exact ⟨rfl, rfl, by rw [saturating_add_val, hh]⟩
+    · have hne : d.val ≠ size.val / 2 := fun h => heq (UScalar.eq_of_val_eq (by rw [h, hh]))
+      refine ⟨none, by simp [hi, lift, UScalar.le_equiv, hle, hd, heq], ?_, by simp⟩
+      simp only [Option.isSome_none, Bool.false_eq_true, false_iff]
+      intro h
+      exact hne (by rw [hv, ← h, Nat.add_sub_cancel_left])
+  · refine ⟨none, by simp [hi, lift, UScalar.le_equiv, hle], ?_, by simp⟩
+    simp only [Option.isSome_none, Bool.false_eq_true, false_iff]
+    intro h
+    exact hle (by rw [← h]; exact Nat.le_add_right _ _)
+
+/-- Pekko v2.0.0 (`ConsumerControllerImpl.scala:499-506`): the message is complete exactly with its
+last chunk, and the chunks that arrived earlier belong to it exactly when this chunk is not the
+first one. -/
+theorem collection_iff (first last : Bool) :
+    ∃ c, ChunkCollection.decide first last = ok c ∧
+      ((c = .Complete ∨ c = .Whole) ↔ last = true) ∧
+      ((c = .Append ∨ c = .Complete) ↔ first = false) := by
+  unfold ChunkCollection.decide
+  cases first <;> cases last <;> simp
 
 end TypedDelivery.Proofs

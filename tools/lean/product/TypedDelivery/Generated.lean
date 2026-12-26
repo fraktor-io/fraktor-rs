@@ -20,6 +20,31 @@ set_option maxRecDepth 2048
 
 namespace fraktor_actor_typed_domain
 
+/-- [fraktor_actor_typed_domain::chunk_collection::ChunkCollection]
+    Source: 'crates/actor/typed-domain/src/chunk_collection.rs', lines 23:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive chunk_collection.ChunkCollection where
+| Begin : chunk_collection.ChunkCollection
+| Append : chunk_collection.ChunkCollection
+| Complete : chunk_collection.ChunkCollection
+| Whole : chunk_collection.ChunkCollection
+
+/-- [fraktor_actor_typed_domain::chunk_collection::{fraktor_actor_typed_domain::chunk_collection::ChunkCollection}::decide]:
+    Source: 'crates/actor/typed-domain/src/chunk_collection.rs', lines 38:2-45:3
+    Visibility: public -/
+def chunk_collection.ChunkCollection.decide
+  (first : Bool) (last : Bool) : Result chunk_collection.ChunkCollection := do
+  if first
+  then
+    if last
+    then ok chunk_collection.ChunkCollection.Whole
+    else ok chunk_collection.ChunkCollection.Begin
+  else
+    if last
+    then ok chunk_collection.ChunkCollection.Complete
+    else ok chunk_collection.ChunkCollection.Append
+
 /-- [fraktor_actor_typed_domain::delivery_arrival::DeliveryArrival]
     Source: 'crates/actor/typed-domain/src/delivery_arrival.rs', lines 22:0-45:1
     Visibility: public -/
@@ -130,6 +155,32 @@ def delivery_arrival.DeliveryArrival.decide_without_resend
           else ok delivery_arrival.DeliveryArrival.Discard
   else ok delivery_arrival.DeliveryArrival.Associate
 
+/-- [fraktor_actor_typed_domain::delivery_chunk::DeliveryChunk]
+    Source: 'crates/actor/typed-domain/src/delivery_chunk.rs', lines 22:0-31:1
+    Visibility: public -/
+structure delivery_chunk.DeliveryChunk where
+  start : Std.Usize
+  «end» : Std.Usize
+  first : Bool
+  last : Bool
+
+/-- [fraktor_actor_typed_domain::delivery_chunk::{fraktor_actor_typed_domain::delivery_chunk::DeliveryChunk}::cut]:
+    Source: 'crates/actor/typed-domain/src/delivery_chunk.rs', lines 39:2-46:3
+    Visibility: public -/
+def delivery_chunk.DeliveryChunk.cut
+  (len : Std.Usize) (size : Std.Usize) (start : Std.Usize) :
+  Result delivery_chunk.DeliveryChunk
+  := do
+  let rest ← lift (core.num.Usize.saturating_sub len start)
+  if size = 0#usize
+  then ok { start, «end» := len, first := (start = 0#usize), last := true }
+  else
+    if rest <= size
+    then ok { start, «end» := len, first := (start = 0#usize), last := true }
+    else
+      let i ← start + size
+      ok { start, «end» := i, first := (start = 0#usize), last := false }
+
 /-- [fraktor_actor_typed_domain::delivery_demand::DeliveryDemand]
     Source: 'crates/actor/typed-domain/src/delivery_demand.rs', lines 22:0-31:1
     Visibility: public -/
@@ -155,8 +206,23 @@ def delivery_demand.DeliveryDemand.send
     else ok none
   else ok none
 
+/-- [fraktor_actor_typed_domain::delivery_demand::{fraktor_actor_typed_domain::delivery_demand::DeliveryDemand}::send_chunk]:
+    Source: 'crates/actor/typed-domain/src/delivery_demand.rs', lines 54:2-59:3
+    Visibility: public -/
+def delivery_demand.DeliveryDemand.send_chunk
+  (self : delivery_demand.DeliveryDemand) (last : Bool) :
+  Result (Option delivery_demand.DeliveryDemand)
+  := do
+  let o ← delivery_demand.DeliveryDemand.send self
+  match o with
+  | none => ok none
+  | some next =>
+    if next.requested
+    then ok o
+    else ok (some { next with requested := (¬ last) })
+
 /-- [fraktor_actor_typed_domain::delivery_demand::{fraktor_actor_typed_domain::delivery_demand::DeliveryDemand}::acknowledge]:
-    Source: 'crates/actor/typed-domain/src/delivery_demand.rs', lines 65:2-71:3
+    Source: 'crates/actor/typed-domain/src/delivery_demand.rs', lines 77:2-83:3
     Visibility: public -/
 def delivery_demand.DeliveryDemand.acknowledge
   (self : delivery_demand.DeliveryDemand) (confirmed : Std.U64) :
@@ -167,7 +233,7 @@ def delivery_demand.DeliveryDemand.acknowledge
   else ok self
 
 /-- [fraktor_actor_typed_domain::delivery_demand::{fraktor_actor_typed_domain::delivery_demand::DeliveryDemand}::request]:
-    Source: 'crates/actor/typed-domain/src/delivery_demand.rs', lines 52:2-60:3
+    Source: 'crates/actor/typed-domain/src/delivery_demand.rs', lines 64:2-72:3
     Visibility: public -/
 def delivery_demand.DeliveryDemand.request
   (self : delivery_demand.DeliveryDemand) (confirmed : Std.U64)
@@ -189,7 +255,7 @@ def delivery_demand.DeliveryDemand.request
   else ok acknowledged
 
 /-- [fraktor_actor_typed_domain::delivery_demand::{fraktor_actor_typed_domain::delivery_demand::DeliveryDemand}::limit_without_resend]:
-    Source: 'crates/actor/typed-domain/src/delivery_demand.rs', lines 78:2-85:3
+    Source: 'crates/actor/typed-domain/src/delivery_demand.rs', lines 90:2-97:3
     Visibility: public -/
 def delivery_demand.DeliveryDemand.limit_without_resend
   (self : delivery_demand.DeliveryDemand) (confirmed : Std.U64)
@@ -322,8 +388,27 @@ def delivery_window.DeliveryWindow.confirm
       else ok self
     else ok self
 
+/-- [fraktor_actor_typed_domain::delivery_window::{fraktor_actor_typed_domain::delivery_window::DeliveryWindow}::collect]:
+    Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 91:2-98:3
+    Visibility: public -/
+def delivery_window.DeliveryWindow.collect
+  (self : delivery_window.DeliveryWindow) (seq : Std.U64) (size : Std.U32) :
+  Result (Option delivery_window.DeliveryWindow)
+  := do
+  let i ← size / 2#u32
+  let half ← lift (UScalar.cast .U64 i)
+  if seq <= self.through
+  then
+    let i1 ← self.through - seq
+    if i1 = half
+    then
+      let i2 ← lift (core.num.U64.saturating_add self.through half)
+      ok (some { self with through := i2 })
+    else ok none
+  else ok none
+
 /-- [fraktor_actor_typed_domain::delivery_window::{fraktor_actor_typed_domain::delivery_window::DeliveryWindow}::is_request_valid]:
-    Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 89:2-91:3
+    Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 103:2-105:3
     Visibility: public -/
 def delivery_window.DeliveryWindow.is_request_valid
   (self : delivery_window.DeliveryWindow) : Result Bool := do

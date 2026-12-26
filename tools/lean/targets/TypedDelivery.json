@@ -1,6 +1,8 @@
 {
   "rust_paths": [
+    "crates/actor/typed-domain/src/chunk_collection.rs",
     "crates/actor/typed-domain/src/delivery_arrival.rs",
+    "crates/actor/typed-domain/src/delivery_chunk.rs",
     "crates/actor/typed-domain/src/delivery_demand.rs",
     "crates/actor/typed-domain/src/delivery_stash.rs",
     "crates/actor/typed-domain/src/delivery_window.rs",
@@ -15,7 +17,7 @@
   "axioms_file": "product/TypedDelivery/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/typed-domain",
-    "start_from": "crate::delivery_arrival::DeliveryArrival::decide,crate::delivery_arrival::DeliveryArrival::decide_without_resend,crate::delivery_demand::DeliveryDemand::send,crate::delivery_demand::DeliveryDemand::request,crate::delivery_demand::DeliveryDemand::acknowledge,crate::delivery_demand::DeliveryDemand::limit_without_resend,crate::delivery_stash::DeliveryStash::decide,crate::delivery_stash::DeliveryStash::is_drained,crate::delivery_window::DeliveryWindow::open,crate::delivery_window::DeliveryWindow::open_at,crate::delivery_window::DeliveryWindow::open_without_resend,crate::delivery_window::DeliveryWindow::retry_without_resend,crate::delivery_window::DeliveryWindow::confirm,crate::delivery_window::DeliveryWindow::is_request_valid",
+    "start_from": "crate::chunk_collection::ChunkCollection::decide,crate::delivery_arrival::DeliveryArrival::decide,crate::delivery_arrival::DeliveryArrival::decide_without_resend,crate::delivery_chunk::DeliveryChunk::cut,crate::delivery_demand::DeliveryDemand::send,crate::delivery_demand::DeliveryDemand::send_chunk,crate::delivery_demand::DeliveryDemand::request,crate::delivery_demand::DeliveryDemand::acknowledge,crate::delivery_demand::DeliveryDemand::limit_without_resend,crate::delivery_stash::DeliveryStash::decide,crate::delivery_stash::DeliveryStash::is_drained,crate::delivery_window::DeliveryWindow::open,crate::delivery_window::DeliveryWindow::open_at,crate::delivery_window::DeliveryWindow::open_without_resend,crate::delivery_window::DeliveryWindow::retry_without_resend,crate::delivery_window::DeliveryWindow::confirm,crate::delivery_window::DeliveryWindow::collect,crate::delivery_window::DeliveryWindow::is_request_valid",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "TypedDelivery.llbc",

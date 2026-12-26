@@ -83,6 +83,20 @@ impl DeliveryWindow {
     }
   }
 
+  /// Extends demand by half a window, rounded down, when that many slots remain
+  /// after the chunk `seq`, which does not complete its message. Nothing is
+  /// confirmed. Returns the window to request, or nothing when no request is due
+  /// (`ConsumerControllerImpl.scala:508-526`).
+  #[must_use]
+  pub const fn collect(self, seq: u64, size: u32) -> Option<Self> {
+    let half = (size / 2) as u64;
+    if seq <= self.through && self.through - seq == half {
+      Some(Self { through: self.through.saturating_add(half), ..self })
+    } else {
+      None
+    }
+  }
+
   /// Returns whether this window satisfies Pekko's `Request` precondition
   /// `confirmedSeqNr <= requestUpToSeqNr` (`ProducerControllerImpl.scala:102-108`).
   #[must_use]
