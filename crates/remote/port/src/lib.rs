@@ -43,6 +43,7 @@ mod remote_flight_recorder_port;
 mod remote_serializer_port;
 mod remote_timer_port;
 mod remote_transport_port;
+pub mod tcp;
 mod timer_key;
 pub mod tls;
 

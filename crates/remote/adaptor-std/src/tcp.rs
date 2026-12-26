@@ -19,6 +19,7 @@
 
 mod std_tcp_connection;
 mod std_tcp_listener;
+pub mod stream;
 mod tcp_bind_config;
 mod tcp_transport_error;
 

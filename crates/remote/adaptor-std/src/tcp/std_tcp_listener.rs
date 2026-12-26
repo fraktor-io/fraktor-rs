@@ -23,7 +23,7 @@ use std::sync::Arc;
 use fraktor_remote_port::tls::RemoteTlsEnginePort;
 use fraktor_remote_port::RemoteFlightRecorderPort;
 
-use crate::tcp::{StdTcpConnection, TcpBindConfig, TcpTransportError};
+use crate::tcp::{stream::StdIncomingConnection, StdTcpConnection, TcpBindConfig, TcpTransportError};
 use crate::tls::StdTlsHandshake;
 
 /// Bound standard-library TCP listener for Artery connections.
@@ -87,6 +87,16 @@ impl StdTcpListener {
   /// when `engines` creates no record processor.
   pub fn accept_tls(&self, engines: &Arc<dyn RemoteTlsEnginePort>) -> Result<StdTlsHandshake, TcpTransportError> {
     StdTlsHandshake::server(self.accept_stream()?, &self.bind_host, self.bind_port, &self.config, engines)
+  }
+
+  /// Accepts one inbound TCP connection for a stream (`IncomingConnection.flow`, `TcpStages.scala:526-559`).
+  /// With a transport that encrypts, that stream is the one that runs TLS.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`TcpTransportError::Io`] if accepting the socket fails.
+  pub fn accept_incoming(&self) -> Result<StdIncomingConnection, TcpTransportError> {
+    Ok(StdIncomingConnection::new(self.accept_stream()?))
   }
 
   fn accept_stream(&self) -> Result<TcpStream, TcpTransportError> {

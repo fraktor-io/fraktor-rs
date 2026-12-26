@@ -16,6 +16,7 @@
 
 //! Tokio asynchronous TCP connection and listener adaptors.
 
+pub mod stream;
 mod tokio_tcp_connection;
 mod tokio_tcp_listener;
 mod tokio_tls_handshake;
