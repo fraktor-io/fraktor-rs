@@ -1,6 +1,6 @@
 {
   "issue": 1805,
-  "behavior": "満杯の StashBuffer への stash は StashOverflowException で退けて数え、黙って捨てない。発行したメッセージはどれも buffer・配送済み・clear 済み・overflow のどれかに1回ずつ数えられる（Pekko v2.0.0 StashBufferImpl.scala:74-77、StashBufferSpec.scala:65-77）",
+  "behavior": "満杯の StashBuffer への stash は StashOverflowError で退けて数え、黙って捨てない。発行したメッセージはどれも buffer・配送済み・clear 済み・overflow のどれかに1回ずつ数えられる（Pekko v2.0.0 StashBufferImpl.scala:74-77、StashBufferSpec.scala:65-77）",
   "spec": "crates/actor/typed/specs/interface/stash_buffer_contract.qnt",
   "module": "stash_buffer",
   "run": "bugOverflowNotRecordedTest",

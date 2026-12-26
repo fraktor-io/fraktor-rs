@@ -74,7 +74,7 @@ DS41F の下調べ（`null-option-survey.tsv`、105 行）は内部の番兵が�
 | R16 | `ActorSystem::extension`・`register_extension`・`with_extensions` の `ExtensionError`（`crates/actor/kernel/src/kernel/actor_system/actor_system_value.rs:601`） | 未登録の取り出しは `IllegalArgumentException`（`actor/ActorSystem.scala:1255`）。拡張の生成の失敗は、生成が投げた例外を何度でも投げ直す。 | `Result` | 原則外（未登録の取り出し） | G4：J5 の決定で、未登録の取り出しは panic、生成の失敗は `Result` に分ける。 |
 | R18 | `ActorSystem::new` と、名前を受けて系を作る `with_*` の構築子（`crates/actor/kernel/src/kernel/actor_system/actor_system_value.rs:143`）、`fraktor_actor::adaptor::spawn_system`（`crates/actor/bundle/src/adaptor.rs:78`） | 名前の検証は J2 で回復可能。系の始動の失敗（拡張の生成など）も呼び元へ返る失敗。 | panic（`try_new` だけが `Result`） | 原則外（本番） | G5：J3 の決定で `Result` を返す形だけにする。呼び元が最も多いので issue に切り出す。 |
 | R19 | `AddressFromUriString::apply`（`crates/actor/kernel/src/kernel/address/address_from_uri_string.rs:37`） | `java.net.MalformedURLException`（検査例外。`actor/Address.scala:206-210`）。 | panic | 原則外（本番） | G5：`Result` を返す形にする。 |
-| R20 | `StashBuffer::stash`・`try_stash`（`crates/actor/typed/src/stash/stash_buffer.rs:91`、105） | `StashOverflowException`。満杯は `isFull` で先に確かめる前提の違反。 | `stash` は panic、`try_stash` は `Result` | 原則内 | なし（前提の違反なので panic が正。`try_stash` は足しただけ）。 |
+| R20 | `StashBuffer::stash`・`try_stash`（`crates/actor/typed/src/stash/stash_buffer.rs:91`、105） | `StashOverflowError`。満杯は `isFull` で先に確かめる前提の違反。 | `stash` は panic、`try_stash` は `Result` | 原則内 | なし（前提の違反なので panic が正。`try_stash` は足しただけ）。 |
 | R17 | `# Panics` の 96 件のうち、上に挙げたもの以外 | 原典も `IllegalArgumentException`・`IllegalStateException`・`require`・`NoSuchElementException` で投げる（各関数の文書が名指す）。testkit の待ちの失敗は原典も `AssertionError` で投げる。 | panic | 原則内 | なし。testkit の待ちの補助（試験の失敗を表明として panic するもの）は J3 の決定で残す。 |
 
 ### Either・Try・Future の写し

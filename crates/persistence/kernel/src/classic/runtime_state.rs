@@ -34,7 +34,7 @@ use fraktor_actor_kernel::kernel::{
     actor_path::ActorPath,
     actor_ref::ActorRef,
     dead_letter::DeadLetter,
-    error::{IllegalStateException, StashOverflowException},
+    error::{IllegalStateException, StashOverflowError},
     scheduler::Cancellable,
     supervision::ActorError,
     ActorContext,
@@ -364,7 +364,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
             Ok(())
           },
           | InternalStashOverflowStrategy::ThrowOverflowException => {
-            Err(StashOverflowException::new(self.internal_stash_capacity.unwrap_or(0)).into())
+            Err(StashOverflowError::new(self.internal_stash_capacity.unwrap_or(0)).into())
           },
         }
       },

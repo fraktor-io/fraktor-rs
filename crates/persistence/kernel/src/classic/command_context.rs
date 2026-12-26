@@ -224,7 +224,7 @@ impl<'a, 'ctx, B: PersistentActorBehavior> CommandContext<'a, 'ctx, B> {
   ///
   /// Returns an [`IllegalStateException`] while a journal response is handled, as inside a persist
   /// or defer callback that the journal answered (`Eventsourced.scala:582-588`), and a
-  /// [`StashOverflowException`](fraktor_actor_kernel::kernel::actor::error::StashOverflowException)
+  /// [`StashOverflowError`](fraktor_actor_kernel::kernel::actor::error::StashOverflowError)
   /// if the user stash is at capacity.
   ///
   /// # Panics

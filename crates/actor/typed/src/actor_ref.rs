@@ -31,7 +31,7 @@ use core::{
 
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
-use fraktor_actor_kernel::kernel::actor::error::InvalidMessageException;
+use fraktor_actor_kernel::kernel::actor::error::InvalidMessageError;
 
 use crate::internal::{
   actor_ref::{ActorRefImpl, AnyActorRef, IgnoreRef, NarrowRef, NothingRef, UpcastRef},
@@ -69,10 +69,10 @@ impl<T> ActorRef<T> {
   ///
   /// # Errors
   ///
-  /// Returns [`InvalidMessageException::null_message`] when `message` is
+  /// Returns [`InvalidMessageError::null_message`] when `message` is
   /// `None`, and sends nothing.
-  pub fn try_tell(&self, message: Option<T>) -> Result<(), InvalidMessageException> {
-    let message = message.ok_or_else(InvalidMessageException::null_message)?;
+  pub fn try_tell(&self, message: Option<T>) -> Result<(), InvalidMessageError> {
+    let message = message.ok_or_else(InvalidMessageError::null_message)?;
     self.tell(message);
     Ok(())
   }

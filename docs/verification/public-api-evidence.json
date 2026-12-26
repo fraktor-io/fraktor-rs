@@ -261,7 +261,7 @@
       "crates/actor/kernel/specs/interface/bounded_stash_contract.qnt#doubleStashReportsError",
       "crates/actor/kernel/specs/interface/bounded_stash_contract.qnt#stashOverflowRejectsAtCapacityTest"
     ],
-    "scope": "ActorContext::try_stash of an actor whose stash holds 3 messages: it stashes while there is room, returns StashOverflowException for the capacity at the next message, and panics when the actor stashes the same message twice. The bounded-stash replay runs an actor in the kernel executor and compares the stash, the mailbox, the dead letters, and the last error after each step."
+    "scope": "ActorContext::try_stash of an actor whose stash holds 3 messages: it stashes while there is room, returns StashOverflowError for the capacity at the next message, and panics when the actor stashes the same message twice. The bounded-stash replay runs an actor in the kernel executor and compares the stash, the mailbox, the dead letters, and the last error after each step."
   },
   "bubble-walker": {
     "lean": [
@@ -3605,7 +3605,7 @@
       "crates/actor/typed/specs/interface/stash_buffer_contract.qnt#overflowPreservesContents",
       "crates/actor/typed/specs/interface/stash_buffer_contract.qnt#enforceCapacityTest"
     ],
-    "scope": "\u5bb9\u91cf 3 \u3092 [1, 2, 3] \u3067\u57cb\u3081\u308b\u3068\u3001try_stash(4) \u306f Err(StashOverflowException) \u3092\u8fd4\u3059\u3002\u7d9a\u304f for_each \u306e\u5217\u306f [1, 2, 3] \u306e\u307e\u307e\u3067\u3001unstash_all \u306f 1\u30012\u30013 \u306e\u9806\u306b\u914d\u9001\u3057\u3066\u7a7a\u306b\u3059\u308b\u3002\u5b9f ActorSystem \u3067 stash_buffer_replays_overflow_and_preservation \u304c\u7167\u5408\u3059\u308b\u3002\u5185\u90e8\u306e\u6e80\u676f\u5224\u5b9a\u3092\u7a7a\u304d\u5bb9\u91cf\u306e\u8a08\u7b97\u306b\u66ff\u3048\u305f\u5bfe\u7167\u3067\u3082\u540c\u3058\u516c\u958b\u89b3\u6e2c\u3092\u5f97\u305f\uff08docs/design/srs-ears-gherkin-pilot.md \u306e\u300cStashBuffer \u306e\u516c\u958b\u89b3\u6e2c\u3068\u5bfe\u7167\u300d\uff09\u3002"
+    "scope": "\u5bb9\u91cf 3 \u3092 [1, 2, 3] \u3067\u57cb\u3081\u308b\u3068\u3001try_stash(4) \u306f Err(StashOverflowError) \u3092\u8fd4\u3059\u3002\u7d9a\u304f for_each \u306e\u5217\u306f [1, 2, 3] \u306e\u307e\u307e\u3067\u3001unstash_all \u306f 1\u30012\u30013 \u306e\u9806\u306b\u914d\u9001\u3057\u3066\u7a7a\u306b\u3059\u308b\u3002\u5b9f ActorSystem \u3067 stash_buffer_replays_overflow_and_preservation \u304c\u7167\u5408\u3059\u308b\u3002\u5185\u90e8\u306e\u6e80\u676f\u5224\u5b9a\u3092\u7a7a\u304d\u5bb9\u91cf\u306e\u8a08\u7b97\u306b\u66ff\u3048\u305f\u5bfe\u7167\u3067\u3082\u540c\u3058\u516c\u958b\u89b3\u6e2c\u3092\u5f97\u305f\uff08docs/design/srs-ears-gherkin-pilot.md \u306e\u300cStashBuffer \u306e\u516c\u958b\u89b3\u6e2c\u3068\u5bfe\u7167\u300d\uff09\u3002"
   },
   "stash-unstash-failure": {
     "pbt": [
@@ -5958,7 +5958,7 @@
       "crates/actor/testkit-typed/tests/try_tell_test.rs#try_tell_delivers_given_messages_and_nothing_for_none",
       "crates/actor/testkit-typed/tests/actor_context_spec.rs#an_actor_context_must_not_allow_null_messages"
     ],
-    "scope": "ActorRef::try_tell and ActorSystem::try_tell on a running system: five finite sequences of given and missing messages, sent through the system and through its guardian. Each given message arrives once and in order, and each None returns InvalidMessageException::null_message and delivers nothing."
+    "scope": "ActorRef::try_tell and ActorSystem::try_tell on a running system: five finite sequences of given and missing messages, sent through the system and through its guardian. Each given message arrives once and in order, and each None returns InvalidMessageError::null_message and delivers nothing."
   },
   "typed-unhandled-payload": {
     "quint": [

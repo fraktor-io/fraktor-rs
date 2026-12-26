@@ -330,7 +330,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/error/illegal_state_exception.rs:34` | `IllegalStateException` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/actor/kernel/src/kernel/actor/timer/influence_receive_timeout_timer_msg.rs:26` | `InfluenceReceiveTimeoutTimerMsg` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `timer_msg_header` |
 | `crates/actor/kernel/src/kernel/actor/error/invalid_actor_name_exception.rs:32` | `InvalidActorNameException` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
-| `crates/actor/kernel/src/kernel/actor/error/invalid_message_exception.rs:31` | `InvalidMessageException` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
+| `crates/actor/kernel/src/kernel/actor/error/invalid_message_error.rs:31` | `InvalidMessageError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/actor/kernel/src/kernel/actor/kill.rs:26` | `Kill` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
 | `crates/actor/kernel/src/kernel/actor/logging.rs:24` | `Mdc` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |
 | `crates/actor/kernel/src/kernel/actor/actor_system/configuration/logging_settings.rs:33` | `LoggingSettings` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `log_level`, `setup_trait` |
@@ -352,7 +352,7 @@ Column definitions:
 | `crates/actor/kernel/src/kernel/actor/actor_system/configuration/scheduler_settings.rs:40` | `SchedulerSettings` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today. Has `check_max_delay` decision. Candidate if Decision B passes (proposed theorem: `max_delay_rejects_over_wheel_span`) |
 | `crates/actor/kernel/src/kernel/actor/setup.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/actor/kernel/src/kernel/actor/shared_trampoline.rs:36` | `SharedTrampoline`, `SharedState`, `SharedGuard` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init |
-| `crates/actor/kernel/src/kernel/actor/error/stash_overflow_exception.rs:35` | `StashOverflowException` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
+| `crates/actor/kernel/src/kernel/actor/error/stash_overflow_error.rs:35` | `StashOverflowError` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/actor/kernel/src/kernel/actor/fsm/state_timeout.rs:24` | `StateTimeout` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
 | `crates/actor/kernel/src/kernel/actor/status.rs:35` | `Status`, `StatusRepr` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak) |
 | `crates/actor/kernel/src/kernel/actor/fsm/subscribe_transition_call_back.rs:25` | `SubscribeTransitionCallBack` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref` |

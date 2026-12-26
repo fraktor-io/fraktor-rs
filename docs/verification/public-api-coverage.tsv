@@ -2662,7 +2662,7 @@ pub fn fraktor_actor_kernel::kernel::actor::ActorContext::tell<M: Any + Send + S
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::timers(&mut self) -> &mut dyn TimerScheduler	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::try_remove_function_ref(&mut self, target: &ActorRef) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::try_spawn_test_actor(&mut self, supervisor: Option<&ActorRef>, props: Props, name: Option<&str>, handle: ActorHandle) -> Result<ActorRef, ActorCreationError>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::ActorContext::try_stash(&mut self) -> Result<(), StashOverflowException>	bounded-stash-overflow
+pub fn fraktor_actor_kernel::kernel::actor::ActorContext::try_stash(&mut self) -> Result<(), StashOverflowError>	bounded-stash-overflow
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::unhandled<M: Any + Send + Sync>(&mut self, message: M)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::unstash_all(&mut self)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::unwatch(&mut self, target: &ActorRef) -> ActorRef	gap-actor-executor
@@ -3056,10 +3056,10 @@ pub fn fraktor_actor_kernel::kernel::actor::error::InvalidActorNameException::in
 pub fn fraktor_actor_kernel::kernel::actor::error::InvalidActorNameException::is<T: Any>(&self) -> bool	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::InvalidActorNameException::name_taken(name: &str) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::InvalidActorNameException::null_name() -> Self	data-value
-pub fn fraktor_actor_kernel::kernel::actor::error::InvalidMessageException::message(&self) -> &str	stored-value
-pub fn fraktor_actor_kernel::kernel::actor::error::InvalidMessageException::null_message() -> Self	data-value
-pub fn fraktor_actor_kernel::kernel::actor::error::StashOverflowException::message(&self) -> &str	stored-value
-pub fn fraktor_actor_kernel::kernel::actor::error::StashOverflowException::new(capacity: usize) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::actor::error::InvalidMessageError::message(&self) -> &str	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::error::InvalidMessageError::null_message() -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::actor::error::StashOverflowError::message(&self) -> &str	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::error::StashOverflowError::new(capacity: usize) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::UnsupportedOperationException::is<T: Any>(&self) -> bool	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::UnsupportedOperationException::new(message: String) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::UnsupportedOperationException::outside_top_level(name: Option<&str>) -> Self	data-value
@@ -4330,7 +4330,7 @@ pub fn fraktor_actor_typed::actor_ref::ActorRef::new(inner: Arc<dyn ActorRefImpl
 pub fn fraktor_actor_typed::actor_ref::ActorRef::path(&self) -> &ActorPath	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_ref::ActorRef::tell(&self, message: T)	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_ref::ActorRef::to_nothing(&self) -> ActorRef<Infallible>	gap-typed-runtime
-pub fn fraktor_actor_typed::actor_ref::ActorRef::try_tell(&self, message: Option<T>) -> Result<(), InvalidMessageException>	typed-try-tell
+pub fn fraktor_actor_typed::actor_ref::ActorRef::try_tell(&self, message: Option<T>) -> Result<(), InvalidMessageError>	typed-try-tell
 pub fn fraktor_actor_typed::actor_ref::ActorRef::uid(&self) -> i32	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_ref::ActorRef::unsafe_upcast<U: Send + 'static>(&self) -> ActorRef<U>	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_ref::ActorRefResolver::get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Arc<Self>	typed-actor-ref-resolver
@@ -4359,7 +4359,7 @@ pub fn fraktor_actor_typed::actor_system::ActorSystem::system_actor_of<U: Send +
 pub fn fraktor_actor_typed::actor_system::ActorSystem::tell(&self, message: T)	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::terminate(&self) -> TerminationFuture	typed-adapter-terminate
 pub fn fraktor_actor_typed::actor_system::ActorSystem::thread_factory(&self) -> Arc<dyn ThreadFactory>	stored-value
-pub fn fraktor_actor_typed::actor_system::ActorSystem::try_tell(&self, message: Option<T>) -> Result<(), InvalidMessageException>	typed-try-tell
+pub fn fraktor_actor_typed::actor_system::ActorSystem::try_tell(&self, message: Option<T>) -> Result<(), InvalidMessageError>	typed-try-tell
 pub fn fraktor_actor_typed::actor_system::ActorSystem::try_with_setup(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Result<Self, ExtensionError>	typed-extensions
 pub fn fraktor_actor_typed::actor_system::ActorSystem::uptime(&self) -> u64	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::when_terminated(&self) -> TerminationFuture	gap-typed-runtime
@@ -4850,13 +4850,13 @@ pub fn fraktor_actor_typed::stash::StashBuffer::new(capacity: usize) -> Self	gap
 pub fn fraktor_actor_typed::stash::StashBuffer::non_empty(&self) -> bool	gap-typed-runtime
 pub fn fraktor_actor_typed::stash::StashBuffer::size(&self) -> usize	gap-typed-runtime
 pub fn fraktor_actor_typed::stash::StashBuffer::stash(&self, message: T) -> &Self	gap-typed-runtime
-pub fn fraktor_actor_typed::stash::StashBuffer::try_stash(&self, message: T) -> Result<(), StashOverflowException>	stash-buffer-overflow
+pub fn fraktor_actor_typed::stash::StashBuffer::try_stash(&self, message: T) -> Result<(), StashOverflowError>	stash-buffer-overflow
 pub fn fraktor_actor_typed::stash::StashBuffer::try_unstash(&self, ctx: &mut dyn ActorContext<T>, behavior: Behavior<T>, number_of_messages: usize, wrap: impl Fn(T) -> T + Send + Sync + 'static) -> Result<Behavior<T>, ActorError> where T: Clone + Send	stash-buffer-fifo
 pub fn fraktor_actor_typed::stash::StashBuffer::try_unstash_all(&self, ctx: &mut dyn ActorContext<T>, behavior: Behavior<T>) -> Result<Behavior<T>, ActorError> where T: Clone + Send	stash-buffer-fifo
 pub fn fraktor_actor_typed::stash::StashBuffer::unstash(&self, ctx: &mut dyn ActorContext<T>, behavior: Behavior<T>, number_of_messages: usize, wrap: impl Fn(T) -> T + Send + Sync + 'static) -> Behavior<T> where T: Clone + Send	stash-buffer-fifo
 pub fn fraktor_actor_typed::stash::StashBuffer::unstash_all(&self, ctx: &mut dyn ActorContext<T>, behavior: Behavior<T>) -> Behavior<T> where T: Clone + Send	stash-buffer-fifo
-pub fn fraktor_actor_typed::stash::StashOverflowException::message(&self) -> &str	gap-typed-runtime
-pub fn fraktor_actor_typed::stash::StashOverflowException::new<M>(capacity: usize) -> Self	gap-typed-runtime
+pub fn fraktor_actor_typed::stash::StashOverflowError::message(&self) -> &str	stored-value
+pub fn fraktor_actor_typed::stash::StashOverflowError::new<M>(capacity: usize) -> Self	data-value
 pub fn fraktor_actor_typed::timer::TimerKey::new<K: Eq + Hash + fmt::Debug + Send + Sync + 'static>(key: K) -> Self	gap-typed-runtime
 pub fn fraktor_actor_typed::timer::TimerScheduler::cancel(&self, key: impl Into<TimerKey>)	gap-typed-runtime
 pub fn fraktor_actor_typed::timer::TimerScheduler::cancel_all(&self)	gap-typed-runtime
@@ -10152,8 +10152,8 @@ pub struct fraktor_actor_kernel::kernel::actor::error::ConfigurationException	da
 pub struct fraktor_actor_kernel::kernel::actor::error::IllegalArgumentException	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::IllegalStateException	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::InvalidActorNameException	data-value
-pub struct fraktor_actor_kernel::kernel::actor::error::InvalidMessageException	data-value
-pub struct fraktor_actor_kernel::kernel::actor::error::StashOverflowException	data-value
+pub struct fraktor_actor_kernel::kernel::actor::error::InvalidMessageError	data-value
+pub struct fraktor_actor_kernel::kernel::actor::error::StashOverflowError	data-value
 pub struct fraktor_actor_kernel::kernel::actor::error::UnsupportedOperationException	data-value
 pub struct fraktor_actor_kernel::kernel::actor::extension::ExtensionCreationTimeout	extension-registration
 pub struct fraktor_actor_kernel::kernel::actor::extension::ExtensionError	gap-actor-executor
@@ -10498,7 +10498,7 @@ pub struct fraktor_actor_typed::spawn_protocol::SpawnCommand	spawn-protocol
 pub struct fraktor_actor_typed::spawn_protocol::SpawnProtocol	spawn-protocol
 pub struct fraktor_actor_typed::stash::EffectorUnstash	persistence-typed-effector
 pub struct fraktor_actor_typed::stash::StashBuffer<T: 'static>	gap-typed-runtime
-pub struct fraktor_actor_typed::stash::StashOverflowException	gap-typed-runtime
+pub struct fraktor_actor_typed::stash::StashOverflowError	data-value
 pub struct fraktor_actor_typed::timer::TimerKey	gap-typed-runtime
 pub struct fraktor_actor_typed::timer::TimerScheduler<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed_domain::DeliveryDemand	typed-delivery

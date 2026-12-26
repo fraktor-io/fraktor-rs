@@ -32,7 +32,7 @@ use std::sync::Arc;
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef as ClassicActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem as ClassicActorSystem;
-use fraktor_actor_kernel::kernel::actor::error::InvalidMessageException;
+use fraktor_actor_kernel::kernel::actor::error::InvalidMessageError;
 use fraktor_actor_kernel::kernel::actor::extension::{Extension, ExtensionError, ExtensionId};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::Actor;
@@ -378,7 +378,7 @@ fn adapted_actors_do_not_send_null_message_from_typed_to_classic() {
   let classic_ref = spec.system_mut().actor_of(classic1());
   let typed_ref = spec.system_mut().spawn_anonymous(typed1(classic_ref, probe_ref), &Props::empty());
   let refused = typed_ref.try_tell(None);
-  assert!(matches!(refused, Err(InvalidMessageException { .. })), "a missing message is refused: {refused:?}");
+  assert!(matches!(refused, Err(InvalidMessageError { .. })), "a missing message is refused: {refused:?}");
   spec.terminate();
 }
 
