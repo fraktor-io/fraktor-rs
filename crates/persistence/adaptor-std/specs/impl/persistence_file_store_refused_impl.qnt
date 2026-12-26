@@ -63,7 +63,7 @@ module persistence_file_store_refused_impl {
     pendingReplays: 0,
     failedReplays: 0,
     replaysDone: 0,
-    seen: contract::fresh,
+    seen: contract::initial,
   }
 
   // fraktor-added: tells the contract what is without an answer. The thread of a write or a delete is the caller's, so it is free.
