@@ -390,6 +390,88 @@ module door {
   assert_eq!(spec.unfired_actions, ["lock"]);
 }
 
+/// Scans a `step` over `actions` with a trace that takes none of them.
+fn offered(actions: &[&str], step: &str) -> Vec<String> {
+  let declared: String = actions.iter().map(|name| format!("  action {name} = true\n")).collect();
+  let mut fixture = Fixture::new(SPEC, &format!("module door {{\n{declared}  action step = {step}\n}}\n"));
+  fixture.trace("door_impl/init", SPEC, &taken(&["init"]));
+  let spec = fixture.scan().specs.remove(0);
+  assert_eq!(spec.actions_declared, spec.unfired_actions.len(), "{step}");
+  spec.unfired_actions
+}
+
+/// The shape of `step` in `fsm_timing_contract.qnt`.
+#[test]
+fn both_branches_of_a_conditional_alternative_count() {
+  let text = r"
+module door {
+  var count: int
+  action receiveReplying(n: int): bool = count' = n
+  action receive(n: int): bool = count' = n
+  action startTimer(n: int): bool = count' = n
+  action cancelTimer(n: int): bool = count' = n
+  action stopActor = count' = 0
+  action restartActor = count' = 1
+  action step = any {
+    {
+      nondet n = Set(1, 2).oneOf()
+      nondet replying = Set(false, true).oneOf()
+      if (replying) receiveReplying(n)
+      else receive(n)
+    },
+    {
+      nondet isStart = Set(true, false).oneOf()
+      if (isStart) startTimer(1) else cancelTimer(1)
+    },
+    {
+      nondet draw = 0.to(9).oneOf()
+      nondet isStop = Set(false, true).oneOf()
+      all {
+        draw == 0,
+        if (isStop) stopActor else restartActor,
+      }
+    },
+  }
+}
+";
+  let mut fixture = Fixture::new(SPEC, text);
+  fixture.trace("door_impl/init", SPEC, &taken(&["init", "receive", "startTimer", "restartActor"]));
+  let spec = fixture.scan().specs.remove(0);
+  assert_eq!(spec.unfired_actions, ["cancelTimer", "receiveReplying", "stopActor"]);
+  assert_eq!((spec.actions_declared, spec.actions_fired), (6, 3));
+}
+
+#[test]
+fn nested_conditionals_and_blocks_offer_the_actions_of_every_branch() {
+  let actions = ["a", "b", "c", "d", "bugA"];
+  let steps = [
+    "any { if (x == 1) a else if (x == 2) b else if (x == 3) c else d }",
+    "any { if (x == 1) if (y) a else b else { if (y) { c } else { d } } }",
+    "any { if (x == 1) any { a, b } else any { if (y) c else d } }",
+    "any { all { if (x == 1) all { y, a } else b, y }, all { y, any { c, if (y) bugA else d } } }",
+    "any { match m { | One(n) => a | Two => if (y) b else c | _ => d } }",
+  ];
+  for step in steps {
+    assert_eq!(offered(&actions, step), ["a", "b", "c", "d"], "{step}");
+  }
+}
+
+/// Quint records the first action that runs, so a later one counts only when a branch has none.
+#[test]
+fn an_action_after_a_conditional_counts_only_when_a_branch_has_none() {
+  let actions = ["a", "b", "c"];
+  let steps: [(&str, &[&str]); 5] = [
+    ("any { all { if (x) a else b, c } }", &["a", "b"]),
+    ("any { all { if (x) a else y, c } }", &["a", "c"]),
+    ("any { all { a, if (x) b else c } }", &["a"]),
+    ("any { all { a(if (x) 1 else 2), b } }", &["a"]),
+    ("any { { val n = if (x) 1 else 2 if (y) a else b }, c }", &["a", "b", "c"]),
+  ];
+  for (step, expected) in steps {
+    assert_eq!(offered(&actions, step), expected, "{step}");
+  }
+}
+
 /// `mbt::actionTaken` names the chosen leaf, also when an imported `step` makes the choice.
 #[test]
 fn an_imported_choice_in_a_local_step_offers_its_actions() {

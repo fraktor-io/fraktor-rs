@@ -6,6 +6,7 @@
 //! `quint` nor Apalache runs. An unreadable cache is an error.
 
 mod actions;
+mod alternatives;
 mod measure;
 mod model;
 mod report;

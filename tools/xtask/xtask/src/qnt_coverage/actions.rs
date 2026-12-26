@@ -5,7 +5,10 @@ use std::collections::BTreeSet;
 
 use check_domain::qnt_coverage::names_mutant;
 
-use super::scope::{ModuleId, Scopes};
+use super::{
+  alternatives::Part,
+  scope::{ModuleId, Scopes},
+};
 
 /// An action by its name and the module that declares it. The name goes first for the report order.
 pub(super) type ActionId<'a> = (&'a str, ModuleId);
@@ -72,11 +75,30 @@ fn leaves<'a>(scopes: &Scopes<'a>, owners: impl Iterator<Item = ActionId<'a>>) -
   found
 }
 
-/// The first action that each alternative in the blocks of `action` names.
+/// The actions that the alternatives in the blocks of `action` can run first.
 fn choices<'a>(scopes: &Scopes<'a>, (owner, id): ActionId<'a>) -> Vec<ActionId<'a>> {
-  let alternatives = scopes.module(id).alternatives.iter().filter(|alternative| alternative.owner == owner);
-  let first = alternatives.filter_map(|alternative| {
-    alternative.names.iter().find_map(|path| Some((path.last()?.as_str(), scopes.action_named(id, path)?)))
-  });
-  first.collect()
+  let mut found = Vec::new();
+  for alternative in scopes.module(id).alternatives.iter().filter(|alternative| alternative.owner == owner) {
+    add_first(scopes, id, &alternative.parts, &mut found);
+  }
+  found
+}
+
+/// Adds the actions that `parts` can run first, and tells whether they always run one.
+///
+/// Quint records the first action that runs. An action after a conditional is the first one only
+/// when a branch has none.
+fn add_first<'a>(scopes: &Scopes<'a>, id: ModuleId, parts: &'a [Part], found: &mut Vec<ActionId<'a>>) -> bool {
+  parts.iter().any(|part| match part {
+    | Part::Name(path) => {
+      let action = path.last().and_then(|name| Some((name.as_str(), scopes.action_named(id, path)?)));
+      found.extend(action);
+      action.is_some()
+    },
+    | Part::Branches(branches) => {
+      // Counting visits every branch, where `all` would stop at the first one without an action.
+      let without = branches.iter().filter(|branch| !add_first(scopes, id, branch, found)).count();
+      without == 0
+    },
+  })
 }
