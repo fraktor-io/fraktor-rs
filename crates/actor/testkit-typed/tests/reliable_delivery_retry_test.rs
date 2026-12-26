@@ -67,8 +67,10 @@ const RESEND_FIRST: Duration = Duration::from_millis(100);
 const RETRY_MIN: Duration = Duration::from_millis(100);
 const RETRY_MAX: Duration = Duration::from_millis(500);
 
+/// A clock that stands still until [`Self::elapse`] moves it, so that no timer fires during the
+/// real time that a probe waits.
 #[derive(Default)]
-struct ManualClock(AtomicU64);
+pub(super) struct ManualClock(AtomicU64);
 
 impl Clock for ManualClock {
   fn monotonic(&self) -> Duration {
@@ -77,7 +79,7 @@ impl Clock for ManualClock {
 }
 
 impl ManualClock {
-  fn kit(name: &str) -> (ActorTestKit, Arc<Self>) {
+  pub(super) fn kit(name: &str) -> (ActorTestKit, Arc<Self>) {
     let clock = Arc::new(Self::default());
     let setup = ActorSystemSetup::empty().with_setup(ClockSetup::new(clock.clone()));
     (ActorTestKit::with_setup(name, setup), clock)

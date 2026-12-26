@@ -54,6 +54,7 @@ use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
 };
+use reliable_delivery_retry_test::ManualClock;
 use serde::Deserialize;
 
 #[test]
@@ -891,7 +892,8 @@ struct Session {
 
 impl Session {
   fn register() -> Self {
-    let kit = ActorTestKit::new("DeliveryReplay");
+    // The model runs no timer. On a real clock the consumer repeats its Request after 2 s idle.
+    let (kit, _) = ManualClock::kit("DeliveryReplay");
     let requests = kit.create_test_probe::<RequestNext<u64>>();
     let deliveries = kit.create_test_probe::<Delivery<u64>>();
     let producer = kit.spawn(ProducerController::create("mbt"));

@@ -31997,6 +31997,34 @@
       "qnt_closure_hash": "056e335c03d40292cf595a554440d402d0f433db2accfd03fd5243977ee7035e",
       "itf_json_hash": "77dfac9252c5648be054954aa23bf2cab55666244a5ebbbb0a2a8a29f9264d81"
     },
+    "typed_supervision_contract/mutant/early_deferred_signal_delivery": {
+      "spec": "crates/actor/typed/specs/interface/typed_supervision_contract.qnt",
+      "trace": "itf-cache/traces/typed_supervision_contract/mutant/early_deferred_signal_delivery.itf.json",
+      "kind": "run",
+      "main": "typed_supervision",
+      "init": "initRestartSignals",
+      "step": "stepRestartSignals",
+      "seed": "0x2818",
+      "max_samples": 1,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "056e335c03d40292cf595a554440d402d0f433db2accfd03fd5243977ee7035e",
+      "itf_json_hash": "f60724d126c0b2b2cc22deda4c84bb7d1e31072b748353454f4404b955f00a9a"
+    },
+    "typed_supervision_contract/mutant/ignored_unexpected_own_scheduled_restart": {
+      "spec": "crates/actor/typed/specs/interface/typed_supervision_contract.qnt",
+      "trace": "itf-cache/traces/typed_supervision_contract/mutant/ignored_unexpected_own_scheduled_restart.itf.json",
+      "kind": "run",
+      "main": "typed_supervision",
+      "init": "initRestartSignals",
+      "step": "stepRestartSignals",
+      "seed": "0x2818",
+      "max_samples": 1,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "056e335c03d40292cf595a554440d402d0f433db2accfd03fd5243977ee7035e",
+      "itf_json_hash": "ace70d9dbe78c97ca7d6a87635d92fe5a433d97a1fca01150c86ed6c5b983be6"
+    },
     "typed_supervision_contract/mutant/missing_setup_unstash_pre_restart": {
       "spec": "crates/actor/typed/specs/interface/typed_supervision_contract.qnt",
       "trace": "itf-cache/traces/typed_supervision_contract/mutant/missing_setup_unstash_pre_restart.itf.json",

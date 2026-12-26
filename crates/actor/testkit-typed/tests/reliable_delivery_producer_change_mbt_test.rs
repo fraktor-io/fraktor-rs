@@ -39,6 +39,8 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
+use super::reliable_delivery_retry_test::ManualClock;
+
 const SPEC: &str = "../typed/specs/impl/typed_delivery_producer_change_impl.qnt";
 
 /// What the actors around the controllers see after one step. The producer of the
@@ -148,7 +150,8 @@ impl fmt::Debug for Session {
 
 impl Session {
   fn start(divergence: Mismatch) -> Self {
-    let kit = ActorTestKit::new("DeliveryProducerChangeReplay");
+    // The model runs no timer. On a real clock the consumer repeats its Request after 2 s idle.
+    let (kit, _) = ManualClock::kit("DeliveryProducerChangeReplay");
     let (sender, events) = channel();
     let consumer = kit.spawn(ConsumerController::with_window(4));
     let deliveries = kit.spawn(forward(sender.clone(), Event::Delivery));

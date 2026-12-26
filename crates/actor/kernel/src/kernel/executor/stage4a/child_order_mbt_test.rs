@@ -291,9 +291,50 @@ fn quint_history(spec: &path::Path) -> (Option<i32>, bool) {
   (output.status.code(), said(&output.stdout) || said(&output.stderr))
 }
 
+// Answers each round with the only state that `history` permits in it, so a
+// replay fails at the first cached state that violates `history`.
+struct HistoryDriver {
+  round: usize,
+}
+
+impl ReplayDriver for HistoryDriver {
+  type State = ChildOrderState;
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    self.round = match step.action_taken() {
+      | "init" => 0,
+      | "step" => self.round + 1,
+      | action => return Err(io::Error::other(format!("unexpected action `{action}`")).into()),
+    };
+    Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    let state = expected().get(self.round).cloned();
+    state.ok_or_else(|| io::Error::other(format!("`history` has no round {}", self.round)).into())
+  }
+}
+
+fn cached_history(entry_id: &str) -> Result {
+  ItfRunner::replay_entry(path::Path::new(env!("CARGO_MANIFEST_DIR")), entry_id, HistoryDriver { round: 0 })
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn model_history_holds_and_its_order_and_short_circuit_mutants_violate_it() {
+  if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    cached_history("child_order_impl/init").expect("the design model keeps history");
+    for variant in ["reversed", "eager"] {
+      let error =
+        cached_history(&format!("child_order_impl/mutant/{variant}")).expect_err("the mutant violates history");
+      let detail = format!("{error:#}");
+      assert!(
+        detail.contains("state invariant failed at step 2 of trace 1"),
+        "the {variant} mutant violates history in round 2: {detail}"
+      );
+    }
+    return;
+  }
   assert_eq!(quint_history(&design_spec()), (Some(0), false), "the design model keeps history");
   for (variant, mutation) in [("reversed", REVERSED), ("eager", EAGER)] {
     let mutant = Mutant::new(variant, mutation);
