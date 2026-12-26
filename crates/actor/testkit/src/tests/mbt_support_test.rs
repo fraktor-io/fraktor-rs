@@ -171,6 +171,26 @@ fn reserve_temp_dir_in(base: &Path, prefix: &str) -> PathBuf {
   }
 }
 
+/// Copies the specs that `source` imports from files into `dir`, and answers `source` with the
+/// imports naming the copies: quint resolves an import relative to the importing file.
+fn copy_imports(source: &str, spec_dir: &Path, dir: &Path) -> String {
+  let mut copied = String::with_capacity(source.len());
+  for line in source.split_inclusive('\n') {
+    let import = line.trim_start().starts_with("import ").then(|| line.split_once(" from \"")).flatten();
+    let Some((head, (path, tail))) = import.and_then(|(head, rest)| Some((head, rest.split_once('"')?))) else {
+      copied.push_str(line);
+      continue;
+    };
+    let file = spec_dir.join(format!("{path}.qnt"));
+    let imported = fs::read_to_string(&file).unwrap_or_else(|error| panic!("read {}: {error}", file.display()));
+    let imported = copy_imports(&imported, file.parent().expect("a spec directory"), dir);
+    let stem = file.file_stem().expect("a spec name").to_string_lossy();
+    fs::write(dir.join(format!("{stem}.qnt")), imported).expect("write the imported spec");
+    copied.push_str(&format!("{head} from \"./{stem}\"{tail}"));
+  }
+  copied
+}
+
 /// A copy of a spec with one text changed, written to its own temporary
 /// directory and removed on drop. A negative control replays its traces.
 pub(crate) struct Mutant {
@@ -193,8 +213,9 @@ impl Mutant {
       text = text.replace(from, to);
     }
     let dir = TempDir::new(&format!("fraktor-testkit-mbt-{name}"));
-    let file = PathBuf::from(spec).file_name().map(PathBuf::from).expect("the spec names a file");
-    let spec = dir.path().join(file);
+    let original = Path::new(spec);
+    let text = copy_imports(&text, original.parent().expect("a spec directory"), dir.path());
+    let spec = dir.path().join(original.file_name().expect("the spec names a file"));
     fs::write(&spec, text).expect("write the mutant");
     Self { _dir: dir, spec }
   }
