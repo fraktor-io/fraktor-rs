@@ -29,7 +29,7 @@ use std::string::String;
 use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 
 use super::pooled_ticket_test::{pooled_executor_with_clock, HeldPool};
-use super::{Executor, Props, RestOnUnwind, SharedTables};
+use super::{Executor, FunctionRef, Props, RestOnUnwind, SharedTables};
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::scheduler::WeakScheduler;
@@ -280,4 +280,39 @@ fn a_panicking_reply_deadline_does_not_keep_the_mailboxes_open_at_a_forced_end()
   let armed = system.executor.arm_scatter_gather_timeout(Duration::from_secs(5), Box::new(move || drop(capture)));
   assert!(armed.is_ok(), "the deadline is armed");
   system.assert_is_released();
+}
+
+#[test]
+fn a_panicking_termination_callback_does_not_keep_the_mailboxes_open_at_a_forced_end() {
+  let system = RunningSystem::new("CallbackDropUnwind");
+  for _ in 0..2 {
+    let capture = PanickingCapture;
+    let registered = Executor::register_on_termination(&system.executor, move || drop(capture));
+    assert!(registered.is_ok(), "the callback is registered");
+  }
+  system.assert_is_released();
+}
+
+#[test]
+fn a_panicking_function_reference_does_not_keep_its_watches_at_a_forced_end() {
+  let system = RunningSystem::new("FunctionWatchUnwind");
+  let home = RunningSystem::new("FunctionWatchUnwindTarget");
+  let target = home.executor.function_ref("target", |_, _| {});
+  let parent = &system.actors[0];
+  let capture = PanickingCapture;
+  let panicking = system.executor.add_function_ref(parent, move |_, _| {
+    let _capture = &capture;
+  });
+  let quiet = system.executor.add_function_ref(parent, |_, _| {});
+  let is_watched_by = |watcher: &FunctionRef| {
+    let state = target.function_ref_state().expect("the state of a function reference");
+    state.is_watched_by(&watcher.as_actor_ref())
+  };
+  for watcher in [&panicking, &quiet] {
+    drop(system.executor.function_ref_watch(watcher, &target));
+    assert!(is_watched_by(watcher), "the target lists the reference that watches it");
+  }
+  system.assert_is_released();
+  assert!(!is_watched_by(&panicking), "the reference that panics lets its target go");
+  assert!(!is_watched_by(&quiet), "the reference after it lets its target go");
 }
