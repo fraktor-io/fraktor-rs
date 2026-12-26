@@ -22,7 +22,7 @@ use alloc::{
   string::{String, ToString},
   vec::Vec,
 };
-use core::cell::RefCell;
+use core::{cell::RefCell, ops::RangeInclusive};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -36,10 +36,11 @@ use fraktor_actor_kernel::kernel::{
 
 use super::{
   lazy_value::LazyValue, plugin_holder::PluginHolder, plugin_holder_extension_id::PluginHolderExtensionId,
-  PersistenceExtension, PersistenceSetup, PluginSettings,
+  PersistenceExtension, PersistenceSettings, PersistenceSetup, PluginSettings, SliceRangeError,
 };
 use crate::{
-  adapter::EventAdapters, journal::JournalSettings, permitter::RecoveryPermitter, snapshot::SnapshotStoreSettings,
+  adapter::EventAdapters, classic::InternalStashOverflowStrategy, journal::JournalSettings,
+  permitter::RecoveryPermitter, snapshot::SnapshotStoreSettings,
 };
 
 /// The plugin that takes the place of a snapshot store that is not configured.
@@ -69,6 +70,9 @@ pub struct Persistence {
 impl Extension for Persistence {}
 
 impl Persistence {
+  /// Fixed number of deterministic persistence slices (`Persistence.scala:455-462`).
+  pub const NUMBER_OF_SLICES: usize = 1024;
+
   /// Returns the extension of `system` and creates it for the first caller.
   ///
   /// Other callers wait until the first one is done, so a plugin that starts
@@ -84,6 +88,78 @@ impl Persistence {
   /// Panics when the system is gone.
   pub fn get(system: &WeakActorSystem) -> Result<Arc<Self>, ExtensionError> {
     system.register_extension_with(&PersistenceExtension, Self::create)
+  }
+
+  /// Deterministically computes the slice in `0..Self::NUMBER_OF_SLICES` for `persistence_id`
+  /// (`Persistence.scala:469-470`, `SliceRangesSpec.scala:32-36`).
+  #[must_use]
+  pub fn slice_for_id(persistence_id: &str) -> usize {
+    const SLICES_I32: i32 = 1024;
+    let mut hash: i32 = 0;
+    for unit in persistence_id.encode_utf16() {
+      hash = hash.wrapping_mul(31).wrapping_add(i32::from(unit));
+    }
+    (hash % SLICES_I32).unsigned_abs() as usize
+  }
+
+  /// Splits `0..Self::NUMBER_OF_SLICES` into `number_of_ranges` contiguous inclusive ranges
+  /// (`Persistence.scala:479-487`, `SliceRangesSpec.scala:47-50`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`SliceRangeError::InvalidNumberOfRanges`] when `number_of_ranges` is zero or does
+  /// not evenly divide [`Self::NUMBER_OF_SLICES`].
+  pub fn split_slice_ranges(number_of_ranges: usize) -> Result<Vec<RangeInclusive<usize>>, SliceRangeError> {
+    if number_of_ranges == 0 || !Self::NUMBER_OF_SLICES.is_multiple_of(number_of_ranges) {
+      return Err(SliceRangeError::InvalidNumberOfRanges {
+        number_of_ranges,
+        number_of_slices: Self::NUMBER_OF_SLICES,
+      });
+    }
+    let range_size = Self::NUMBER_OF_SLICES / number_of_ranges;
+    Ok((0..number_of_ranges).map(|i| (i * range_size)..=(i * range_size + range_size - 1)).collect())
+  }
+
+  /// Returns the fixed total number of persistence slices (`1024`, `Persistence.scala:462`).
+  #[must_use]
+  pub const fn number_of_slices(&self) -> usize {
+    Self::NUMBER_OF_SLICES
+  }
+
+  /// Returns the deterministic slice in `0..self.number_of_slices()` for `persistence_id`
+  /// (`Persistence.scala:469-470`).
+  #[must_use]
+  pub fn slice_for_persistence_id(&self, persistence_id: &str) -> usize {
+    Self::slice_for_id(persistence_id)
+  }
+
+  /// Splits the total number of slices into `number_of_ranges` inclusive ranges
+  /// (`Persistence.scala:479-487`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`SliceRangeError::InvalidNumberOfRanges`] when `number_of_ranges` is zero or does
+  /// not evenly divide [`Self::NUMBER_OF_SLICES`].
+  pub fn slice_ranges(&self, number_of_ranges: usize) -> Result<Vec<RangeInclusive<usize>>, SliceRangeError> {
+    Self::split_slice_ranges(number_of_ranges)
+  }
+
+  /// Returns the extension-level [`PersistenceSettings`] (`Persistence.scala:263`).
+  #[must_use]
+  pub const fn settings(&self) -> &PersistenceSettings {
+    &self.setup.settings
+  }
+
+  /// Returns the default internal stash overflow strategy (`Persistence.scala:253-261`).
+  #[must_use]
+  pub const fn default_internal_stash_overflow_strategy(&self) -> &InternalStashOverflowStrategy {
+    &self.setup.default_internal_stash_overflow_strategy
+  }
+
+  /// Returns `max-concurrent-recoveries` (`Persistence.scala:229-231`).
+  #[must_use]
+  pub const fn max_concurrent_recoveries(&self) -> usize {
+    self.setup.max_concurrent_recoveries
   }
 
   pub(super) fn create(system: &WeakActorSystem) -> Result<Self, ExtensionError> {
@@ -132,8 +208,26 @@ impl Persistence {
   ///
   /// Panics when the system is gone.
   pub fn adapters_for(&self, journal_plugin_id: &str) -> Result<Arc<EventAdapters>, ExtensionError> {
+    self.adapters_for_with_config(journal_plugin_id, None)
+  }
+
+  /// Returns the event adapters of the journal at `journal_plugin_id` using optional
+  /// `journal_plugin_config` supplied at runtime (`Persistence.scala:309-313`).
+  ///
+  /// # Errors
+  ///
+  /// Fails when the journal is not configured or its event adapters cannot be created.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the system is gone.
+  pub fn adapters_for_with_config(
+    &self,
+    journal_plugin_id: &str,
+    journal_plugin_config: Option<&PluginSettings>,
+  ) -> Result<Arc<EventAdapters>, ExtensionError> {
     let config_path = self.journal_path(journal_plugin_id)?;
-    Ok(self.holder_for(config_path, "Journal")?.adapters())
+    Ok(self.holder_for_with_config(config_path, "Journal", journal_plugin_config)?.adapters())
   }
 
   /// Returns the journal actor at `journal_plugin_id`, or the default journal
@@ -151,7 +245,26 @@ impl Persistence {
   /// Panics when the system is gone.
   #[doc(hidden)]
   pub fn journal_for(&self, journal_plugin_id: &str) -> Result<ActorRef, ExtensionError> {
-    self.actor_for(self.journal_path(journal_plugin_id)?, "Journal")
+    self.journal_for_with_config(journal_plugin_id, None)
+  }
+
+  /// Returns the journal actor at `journal_plugin_id` using optional runtime plugin
+  /// settings (`Persistence.scala:362-368`).
+  ///
+  /// # Errors
+  ///
+  /// Fails when the journal is not configured or its actor cannot be created.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the system is gone.
+  pub fn journal_for_with_config(
+    &self,
+    journal_plugin_id: &str,
+    journal_plugin_config: Option<&PluginSettings>,
+  ) -> Result<ActorRef, ExtensionError> {
+    let config_path = self.journal_path(journal_plugin_id)?;
+    self.actor_for_with_config(config_path, "Journal", journal_plugin_config)
   }
 
   /// Returns the snapshot store actor at `snapshot_plugin_id`, or the default
@@ -168,15 +281,34 @@ impl Persistence {
   /// Panics when the system is gone.
   #[doc(hidden)]
   pub fn snapshot_store_for(&self, snapshot_plugin_id: &str) -> Result<ActorRef, ExtensionError> {
+    self.snapshot_store_for_with_config(snapshot_plugin_id, None)
+  }
+
+  /// Returns the snapshot store actor at `snapshot_plugin_id` using optional runtime plugin
+  /// settings (`Persistence.scala:379-385`).
+  ///
+  /// # Errors
+  ///
+  /// Fails when the snapshot store is not configured or its actor cannot be created.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the system is gone.
+  pub fn snapshot_store_for_with_config(
+    &self,
+    snapshot_plugin_id: &str,
+    snapshot_plugin_config: Option<&PluginSettings>,
+  ) -> Result<ActorRef, ExtensionError> {
     if !snapshot_plugin_id.is_empty() {
-      return self.actor_for(snapshot_plugin_id, "Snapshot store");
+      return self.actor_for_with_config(snapshot_plugin_id, "Snapshot store", snapshot_plugin_config);
     }
     let default = self.default_snapshot_store.get_or_create(|| self.find_default_snapshot_store())?;
-    self.actor_for(&default, "Snapshot store")
+    self.actor_for_with_config(&default, "Snapshot store", snapshot_plugin_config)
   }
 
   /// Returns the [`JournalSettings`] of the journal at `journal_plugin_id`, or of the
-  /// default journal when the id is empty (`Persistence.journalConfigFor`, `BehaviorSetup.scala:134-137`).
+  /// default journal when the id is empty (`Persistence.journalConfigFor`,
+  /// `BehaviorSetup.scala:134-137`).
   ///
   /// Hidden, because Pekko keeps it for its own modules (`private[pekko]`).
   ///
@@ -185,8 +317,22 @@ impl Persistence {
   /// Fails when the journal is not configured.
   #[doc(hidden)]
   pub fn journal_settings_for(&self, journal_plugin_id: &str) -> Result<JournalSettings, ExtensionError> {
+    self.journal_settings_for_with_config(journal_plugin_id, None)
+  }
+
+  /// Returns the [`JournalSettings`] of the journal at `journal_plugin_id` using optional runtime
+  /// plugin settings (`Persistence.scala:334-340`).
+  ///
+  /// # Errors
+  ///
+  /// Fails when the journal is not configured.
+  pub fn journal_settings_for_with_config(
+    &self,
+    journal_plugin_id: &str,
+    journal_plugin_config: Option<&PluginSettings>,
+  ) -> Result<JournalSettings, ExtensionError> {
     let config_path = self.journal_path(journal_plugin_id)?;
-    Ok(self.plugin(config_path, "Journal")?.journal().clone())
+    Ok(self.holder_for_with_config(config_path, "Journal", journal_plugin_config)?.settings().journal().clone())
   }
 
   /// Returns the [`SnapshotStoreSettings`] of the snapshot store at `snapshot_plugin_id`,
@@ -200,15 +346,42 @@ impl Persistence {
   /// Fails when the snapshot store is not configured.
   #[doc(hidden)]
   pub fn snapshot_store_settings_for(&self, snapshot_plugin_id: &str) -> Result<SnapshotStoreSettings, ExtensionError> {
+    self.snapshot_store_settings_for_with_config(snapshot_plugin_id, None)
+  }
+
+  /// Returns the [`SnapshotStoreSettings`] of the snapshot store at `snapshot_plugin_id` using
+  /// optional runtime plugin settings (`Persistence.scala:379-385`).
+  ///
+  /// # Errors
+  ///
+  /// Fails when the snapshot store is not configured.
+  pub fn snapshot_store_settings_for_with_config(
+    &self,
+    snapshot_plugin_id: &str,
+    snapshot_plugin_config: Option<&PluginSettings>,
+  ) -> Result<SnapshotStoreSettings, ExtensionError> {
     if !snapshot_plugin_id.is_empty() {
-      return Ok(self.plugin(snapshot_plugin_id, "Snapshot store")?.snapshot_store().clone());
+      return Ok(
+        self
+          .holder_for_with_config(snapshot_plugin_id, "Snapshot store", snapshot_plugin_config)?
+          .settings()
+          .snapshot_store()
+          .clone(),
+      );
     }
     let default = self.default_snapshot_store.get_or_create(|| self.find_default_snapshot_store())?;
-    Ok(self.plugin(&default, "Snapshot store")?.snapshot_store().clone())
+    Ok(
+      self
+        .holder_for_with_config(&default, "Snapshot store", snapshot_plugin_config)?
+        .settings()
+        .snapshot_store()
+        .clone(),
+    )
   }
 
   /// Returns `journal_plugin_id`, or the default journal in place of an empty
-  /// one. Only who needs the default has to configure it.
+  /// one. Only who needs the default has to configure it, and the default path
+  /// must exist in the system's setup (`Persistence.scala:230-236`).
   fn journal_path<'a>(&'a self, journal_plugin_id: &'a str) -> Result<&'a str, ExtensionError> {
     if !journal_plugin_id.is_empty() {
       return Ok(journal_plugin_id);
@@ -216,6 +389,7 @@ impl Persistence {
     if self.setup.journal.is_empty() {
       return Err(illegal_argument("Default journal plugin is not configured, see 'reference.conf'".to_owned()));
     }
+    self.plugin(&self.setup.journal, "Journal")?;
     Ok(&self.setup.journal)
   }
 
@@ -237,8 +411,13 @@ impl Persistence {
       .ok_or_else(|| illegal_argument(format!("{plugin_type} plugin [{config_path}] configuration doesn't exist.")))
   }
 
-  fn actor_for(&self, config_path: &str, plugin_type: &str) -> Result<ActorRef, ExtensionError> {
-    self.start(&*self.holder_for(config_path, plugin_type)?, config_path)
+  fn actor_for_with_config(
+    &self,
+    config_path: &str,
+    plugin_type: &str,
+    additional_config: Option<&PluginSettings>,
+  ) -> Result<ActorRef, ExtensionError> {
+    self.start(&*self.holder_for_with_config(config_path, plugin_type, additional_config)?, config_path)
   }
 
   fn start(&self, holder: &PluginHolder, config_path: &str) -> Result<ActorRef, ExtensionError> {
@@ -248,7 +427,7 @@ impl Persistence {
   }
 
   pub(crate) const fn publishes_plugin_commands(&self) -> bool {
-    self.setup.publish_plugin_commands
+    self.setup.settings.publish_plugin_commands()
   }
 
   /// Returns what belongs to the plugin whose actor is `actor`.
@@ -270,8 +449,15 @@ impl Persistence {
     Err(illegal_argument(format!("Unknown plugin actor {actor}")))
   }
 
-  fn holder_for(&self, config_path: &str, plugin_type: &str) -> Result<Arc<PluginHolder>, ExtensionError> {
-    let settings = self.plugin(config_path, plugin_type)?;
+  fn holder_for_with_config(
+    &self,
+    config_path: &str,
+    plugin_type: &str,
+    additional_config: Option<&PluginSettings>,
+  ) -> Result<Arc<PluginHolder>, ExtensionError> {
+    let settings = additional_config
+      .or_else(|| self.setup.plugins.get(config_path))
+      .ok_or_else(|| illegal_argument(format!("{plugin_type} plugin [{config_path}] configuration doesn't exist.")))?;
     let id = self.with_looked_up(|ids| {
       let known = ids.iter().find(|id| id.config_path() == config_path).cloned();
       known.unwrap_or_else(|| {

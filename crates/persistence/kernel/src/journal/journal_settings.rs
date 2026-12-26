@@ -105,19 +105,28 @@ impl JournalSettings {
     self.recovery_event_timeout
   }
 
-  pub(super) const fn circuit_breaker(&self) -> CircuitBreakerSettings {
+  /// Returns the circuit breaker settings of this journal (`circuit-breaker`).
+  #[must_use]
+  pub const fn circuit_breaker(&self) -> CircuitBreakerSettings {
     self.circuit_breaker
   }
 
-  pub(super) const fn write_response_global_order(&self) -> bool {
+  /// Returns whether the journal preserves global write response order
+  /// (`write-response-global-order`).
+  #[must_use]
+  pub const fn write_response_global_order(&self) -> bool {
     self.write_response_global_order
   }
 
-  pub(super) const fn replay_batch_size(&self) -> u64 {
+  /// Returns the replay batch size (`replay-batch-size`).
+  #[must_use]
+  pub const fn replay_batch_size(&self) -> u64 {
     self.replay_batch_size
   }
 
-  pub(super) const fn replay_filter(&self) -> ReplayFilterSettings {
+  /// Returns the replay filter settings (`replay-filter`).
+  #[must_use]
+  pub const fn replay_filter(&self) -> ReplayFilterSettings {
     self.replay_filter
   }
 }

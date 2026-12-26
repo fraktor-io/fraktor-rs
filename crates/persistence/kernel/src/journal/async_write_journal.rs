@@ -81,6 +81,22 @@ impl AsyncWriteJournal {
     Self::props_with_plugin_internal(create, |_, _, message| Ok(Some(message)))
   }
 
+  /// Returns the recipe of the actor for a journal created with access to the starting
+  /// [`ActorContext`] (for example to look up actor-system extensions such as in-memory testkit
+  /// storage or serialization, `PersistenceTestKitPlugin.scala:35-38`).
+  pub fn props_with_context<J: JournalPort>(
+    create: impl Fn(&mut ActorContext<'_>) -> Result<J, ExtensionError> + Send + Sync + 'static,
+  ) -> Props {
+    Props::with_context(move |context| {
+      let started = Self::start_with_context(context, |ctx| {
+        let journal = Arc::new(create(ctx)?);
+        let receive: ReceivePluginInternal = Box::new(|_, message| Ok(Some(message)));
+        Ok((journal as Arc<dyn ErasedJournal>, receive))
+      });
+      StartedJournal(started.map_err(Some))
+    })
+  }
+
   /// Returns the recipe of an actor that hands other messages to `receive`, as
   /// `receivePluginInternal` does.
   ///
@@ -92,11 +108,11 @@ impl AsyncWriteJournal {
   ) -> Props {
     let receive = Arc::new(receive);
     Props::with_context(move |context| {
-      let started = Self::start(context, || {
+      let started = Self::start_with_context(context, |_| {
         let journal = Arc::new(create());
         let (receive, internal) = (Arc::clone(&receive), Arc::clone(&journal));
         let receive: ReceivePluginInternal = Box::new(move |context, message| receive(&internal, context, message));
-        (journal as Arc<dyn ErasedJournal>, receive)
+        Ok((journal as Arc<dyn ErasedJournal>, receive))
       });
       StartedJournal(started.map_err(Some))
     })
@@ -104,9 +120,9 @@ impl AsyncWriteJournal {
 
   /// Does what the constructor of a Pekko journal does, in the same order
   /// (`WriteJournalBase.scala:24-25`, `AsyncWriteJournal.scala:42-68`).
-  fn start(
+  fn start_with_context(
     context: &mut ActorContext<'_>,
-    create: impl FnOnce() -> (Arc<dyn ErasedJournal>, ReceivePluginInternal),
+    create: impl FnOnce(&mut ActorContext<'_>) -> Result<(Arc<dyn ErasedJournal>, ReceivePluginInternal), ExtensionError>,
   ) -> Result<Self, ExtensionError> {
     let system = context.system();
     let persistence = Persistence::get(&system)?;
@@ -127,7 +143,7 @@ impl AsyncWriteJournal {
     }
     system.register_dead_letter_suppression::<ReplayResponse>();
     system.register_dead_letter_suppression::<ReplayBatchResponse>();
-    let (journal, receive_plugin_internal) = create();
+    let (journal, receive_plugin_internal) = create(context)?;
     let adapters = plugin.adapters();
     let reader = EventReader::new(Arc::clone(&journal), Arc::clone(&adapters), Arc::clone(&serialization));
     let replays = Replays::new(reader, breaker.clone(), settings.clone(), published_commands.clone());

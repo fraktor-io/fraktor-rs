@@ -121,11 +121,15 @@ impl PluginSettings {
     self
   }
 
-  pub(crate) const fn journal(&self) -> &JournalSettings {
+  /// Returns the journal settings configured for this plugin.
+  #[must_use]
+  pub const fn journal(&self) -> &JournalSettings {
     &self.journal
   }
 
-  pub(crate) const fn snapshot_store(&self) -> &SnapshotStoreSettings {
+  /// Returns the snapshot store settings configured for this plugin.
+  #[must_use]
+  pub const fn snapshot_store(&self) -> &SnapshotStoreSettings {
     &self.snapshot_store
   }
 

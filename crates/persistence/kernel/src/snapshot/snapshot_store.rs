@@ -73,6 +73,22 @@ impl SnapshotStore {
     Self::props_with_plugin_internal(create, |_, _, message| Ok(Some(message)))
   }
 
+  /// Returns the recipe of the actor for a snapshot store created with access to the starting
+  /// [`ActorContext`] (`PersistenceTestKitSnapshotPlugin`,
+  /// `PersistenceTestKitPlugin.scala:145-148`).
+  pub fn props_with_context<S: SnapshotStorePort>(
+    create: impl Fn(&mut ActorContext<'_>) -> Result<S, ExtensionError> + Send + Sync + 'static,
+  ) -> Props {
+    Props::with_context(move |context| {
+      let started = Self::start_with_context(context, |ctx| {
+        let store = Arc::new(create(ctx)?);
+        let receive: ReceivePluginInternal = Box::new(|_, message| Ok(Some(message)));
+        Ok((store as Arc<dyn ErasedSnapshotStore>, receive))
+      });
+      StartedSnapshotStore(started.map_err(Some))
+    })
+  }
+
   /// Returns the recipe of an actor that hands other messages (and internal snapshot
   /// responses) to `receive`, as `receivePluginInternal` does (`SnapshotStore.scala:43,131`).
   pub fn props_with_plugin_internal<S: SnapshotStorePort>(
@@ -81,19 +97,21 @@ impl SnapshotStore {
   ) -> Props {
     let receive = Arc::new(receive);
     Props::with_context(move |context| {
-      let started = Self::start(context, || {
+      let started = Self::start_with_context(context, |_| {
         let store = Arc::new(create());
         let (receive, internal) = (Arc::clone(&receive), Arc::clone(&store));
         let receive: ReceivePluginInternal = Box::new(move |context, message| receive(&internal, context, message));
-        (store as Arc<dyn ErasedSnapshotStore>, receive)
+        Ok((store as Arc<dyn ErasedSnapshotStore>, receive))
       });
       StartedSnapshotStore(started.map_err(Some))
     })
   }
 
-  fn start(
+  fn start_with_context(
     context: &mut ActorContext<'_>,
-    create: impl FnOnce() -> (Arc<dyn ErasedSnapshotStore>, ReceivePluginInternal),
+    create: impl FnOnce(
+      &mut ActorContext<'_>,
+    ) -> Result<(Arc<dyn ErasedSnapshotStore>, ReceivePluginInternal), ExtensionError>,
   ) -> Result<Self, ExtensionError> {
     let system = context.system();
     let persistence = Persistence::get(&system)?;
@@ -106,7 +124,7 @@ impl SnapshotStore {
     let breaker = CircuitBreaker::new(context.scheduler(), parasitic, settings.circuit_breaker(), clock);
     let serialization = system.extension(&SerializationExtension)?;
     let published_commands = if persistence.publishes_plugin_commands() { context.event_stream() } else { None };
-    let (store, receive_plugin_internal) = create();
+    let (store, receive_plugin_internal) = create(context)?;
     Ok(Self { store, receive_plugin_internal, serialization, breaker, published_commands })
   }
 

@@ -17,6 +17,8 @@
 //! Overflow strategy for a classic persistent actor's internal stash
 //! (`Eventsourced.scala:222-235`, `Persistence.scala:253-261`, `reference.conf:23`).
 
+use core::fmt;
+
 use fraktor_actor_kernel::kernel::message::Message;
 
 /// Action taken when a classic persistent actor's internal stash exceeds its capacity.
@@ -34,4 +36,14 @@ pub enum InternalStashOverflowStrategy {
   /// Replies to the sender of the overflowing message with the configured response and keeps the
   /// actor running.
   ReplyTo(Message),
+}
+
+impl fmt::Debug for InternalStashOverflowStrategy {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      | Self::ThrowOverflowException => f.write_str("ThrowOverflowException"),
+      | Self::DiscardToDeadLetter => f.write_str("DiscardToDeadLetter"),
+      | Self::ReplyTo(_) => f.write_str("ReplyTo(..)"),
+    }
+  }
 }

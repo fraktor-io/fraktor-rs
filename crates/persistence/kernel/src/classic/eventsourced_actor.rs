@@ -77,13 +77,18 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
     let persistence = Persistence::get(&system).map_err(|err| IllegalStateException::new(err.to_string()))?;
     let journal_id = self.behavior.journal_plugin_id();
     let snapshot_id = self.behavior.snapshot_plugin_id();
-    let journal = persistence.journal_for(journal_id).map_err(|err| IllegalStateException::new(err.to_string()))?;
-    let snapshot_store =
-      persistence.snapshot_store_for(snapshot_id).map_err(|err| IllegalStateException::new(err.to_string()))?;
-    let journal_settings =
-      persistence.journal_settings_for(journal_id).map_err(|err| IllegalStateException::new(err.to_string()))?;
+    let runtime_config = self.behavior.runtime_plugin_config();
+    let journal = persistence
+      .journal_for_with_config(journal_id, runtime_config.journal_plugin_config())
+      .map_err(|err| IllegalStateException::new(err.to_string()))?;
+    let snapshot_store = persistence
+      .snapshot_store_for_with_config(snapshot_id, runtime_config.snapshot_plugin_config())
+      .map_err(|err| IllegalStateException::new(err.to_string()))?;
+    let journal_settings = persistence
+      .journal_settings_for_with_config(journal_id, runtime_config.journal_plugin_config())
+      .map_err(|err| IllegalStateException::new(err.to_string()))?;
     let snapshot_settings = persistence
-      .snapshot_store_settings_for(snapshot_id)
+      .snapshot_store_settings_for_with_config(snapshot_id, runtime_config.snapshot_plugin_config())
       .map_err(|err| IllegalStateException::new(err.to_string()))?;
     self.state.journal = Some(journal);
     self.state.snapshot_store = Some(snapshot_store);
