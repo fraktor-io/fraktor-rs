@@ -75,7 +75,8 @@ impl LightArrayRevolverScheduler {
   }
 
   /// Runs the due tasks of one drive turn of the system, stepping at most
-  /// the `SchedulerSettings::catch_up_tick_budget` ticks (#1710).
+  /// the `SchedulerSettings::catch_up_tick_budget` ticks (#1710). A tick that the
+  /// wheel has passed counts as well when overdue tasks wait for it.
   ///
   /// Without a budget the turn is all of
   /// [`fire_due_tasks`](Self::fire_due_tasks), through any tick the clock
@@ -90,7 +91,7 @@ impl LightArrayRevolverScheduler {
       return self.fire_due_tasks(before_tick);
     };
     if self.skip_idle_ticks() {
-      let turn = budget.turn(self.ticks_behind());
+      let turn = budget.turn(self.steps_behind());
       if self.step_ticks(turn.ticks(), before_tick) && !turn.more_remains() {
         self.inner.take_in_queue();
       }
@@ -156,19 +157,19 @@ impl LightArrayRevolverScheduler {
 
   /// Returns whether a budgeted turn left due work behind: the scheduler has
   /// a catch-up budget, no thread moves its wheel, it is open, holds an uncancelled task, and its wheel is
-  /// behind its clock and not stepped by another thread. Without a budget it is always `false`, so the driver of
+  /// behind its clock or holds overdue tasks, and is not stepped by another thread. Without a budget it is always `false`, so the driver of
   /// a system without one behaves as before (#1710).
   pub(crate) fn is_catching_up(&self) -> bool {
     self.inner.catch_up_tick_budget.is_some()
       && !self.drives_itself()
       && !self.is_closed()
       && self.inner.has_active_scheduled()
-      && self.ticks_behind() > 0
+      && self.steps_behind() > 0
       && !self.is_stepped_elsewhere()
   }
 
-  fn ticks_behind(&self) -> u64 {
-    self.inner.on_wheel_now(|_, wheel, now_nanos| wheel.ticks_behind(now_nanos))
+  fn steps_behind(&self) -> u64 {
+    self.inner.on_wheel_now(|_, wheel, now_nanos| wheel.steps_behind(now_nanos))
   }
 
   /// Returns how long the driver of the system may wait before it steps the
