@@ -885,13 +885,14 @@ fn a_pool_that_fails_partway_through_its_start_leaves_its_routees_running() {
 }
 
 /// Ends the parent of its pool while the pool starts, alone or with the whole system, and a
-/// routee before that if asked.
+/// routee before that if asked. Then it answers with `answer`.
 struct EndsTheParent {
   executor: Weak<Executor>,
   parent: ActorRef,
   threads: HeldPool,
   ends_routee_first: bool,
   ends_system: bool,
+  answer: fn() -> Result<i32, ActorError>,
   routee: Arc<Mutex<Option<ActorRef>>>,
 }
 
@@ -918,7 +919,7 @@ impl Resizer for EndsTheParent {
     }
     while self.threads.run_next() {}
     assert!(self.parent.mailbox_is_closed(), "the parent ends while its pool starts");
-    Ok(0)
+    (self.answer)()
   }
 }
 
@@ -927,9 +928,23 @@ impl Resizer for EndsTheParent {
 /// stopped. The head has watched them on its own cell. Nothing runs in that cell any more,
 /// so the end of a routee reaches nobody, whether that comes before the refusal or after it
 /// (#3052).
+///
+/// The start itself fails if the resizer does, or asks an ended system for a routee. Nobody
+/// but the refused pool knows its routees then either, so the forced end closes them too.
 #[test]
 fn a_pool_that_its_ended_parent_does_not_take_ends_its_routees_in_silence() {
-  for (ends_routee_first, ends_system) in [(false, false), (true, false), (false, true), (true, true)] {
+  let fails: fn() -> Result<i32, ActorError> = || Err(ActorError::message("the resizer fails (expected)"));
+  let cases: [(&str, bool, bool, fn() -> Result<i32, ActorError>, bool); 8] = [
+    ("the parent ends", false, false, || Ok(0), false),
+    ("the routee and the parent end", true, false, || Ok(0), false),
+    ("the system ends", false, true, || Ok(0), false),
+    ("the routee and the system end", true, true, || Ok(0), false),
+    ("the system ends, one more routee", false, true, || Ok(1), true),
+    ("the routee and the system end, one more routee", true, true, || Ok(1), true),
+    ("the system ends, the resizer fails", false, true, fails, true),
+    ("the routee and the system end, the resizer fails", true, true, fails, true),
+  ];
+  for (what, ends_routee_first, ends_system, answer, start_fails) in cases {
     let pool = HeldPool::default();
     let locks = Arc::new(StdLockFactory);
     let executor = pooled_executor("NotTaken", &Arc::new(ChannelBoundary::new()), &pool, locks);
@@ -943,19 +958,23 @@ fn a_pool_that_its_ended_parent_does_not_take_ends_its_routees_in_silence() {
       threads: pool.clone(),
       ends_routee_first,
       ends_system,
+      answer,
       routee: Arc::clone(&made),
     };
     let config = RouterConfig::new(PoolKind::RoundRobin, 1).with_resizer(resizer);
 
     let refusal = executor.spawn_named_child(&parent, Props::empty().with_router(config), "pool");
 
-    assert!(matches!(refusal, Err(ActorCreationError::IllegalState(_))), "{refusal:?}");
+    match refusal {
+      | Err(ActorCreationError::Configuration(_)) if start_fails => {},
+      | Err(ActorCreationError::IllegalState(_)) if !start_fails => {},
+      | other => panic!("{what}: {other:?}"),
+    }
     let routee = made.lock().unwrap().take().expect("the pool has made its routee");
     let head = routee.actor_node().and_then(|node| node.parent().upgrade());
     while pool.run_next() {}
-    assert!(routee.mailbox_is_closed(), "nobody else knows the routee, so it is stopped");
-    let case = format!("ends_routee_first: {ends_routee_first}, ends_system: {ends_system}, the head: {head:?}");
-    assert_eq!(letters.lock().unwrap().clone(), [], "{case}");
+    assert!(routee.mailbox_is_closed(), "{what}: nobody else knows the routee, so it is closed");
+    assert_eq!(letters.lock().unwrap().clone(), [], "{what}, the head: {head:?}");
   }
 }
 
