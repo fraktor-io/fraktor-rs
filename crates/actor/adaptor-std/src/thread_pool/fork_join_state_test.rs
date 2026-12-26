@@ -27,7 +27,7 @@ use fraktor_actor_port::{executor::TaskPeekingMode, Runnable};
 use super::ForkJoinState;
 
 fn fifo_state(workers: usize) -> ForkJoinState {
-  ForkJoinState::with_peeking_mode(workers, TaskPeekingMode::Fifo)
+  ForkJoinState::with_limits(workers, workers.max(0x7fff), 1, TaskPeekingMode::Fifo)
 }
 
 #[test]
@@ -142,7 +142,7 @@ fn failed_lazy_spawn_with_no_live_worker_rejects_exact_task_without_stranding() 
 
 #[test]
 fn lifo_peeking_mode_claims_newest_local_task_first() {
-  let mut state = ForkJoinState::with_peeking_mode(1, TaskPeekingMode::Lifo);
+  let mut state = ForkJoinState::with_limits(1, 0x7fff, 1, TaskPeekingMode::Lifo);
   let order = Arc::new(Mutex::new(Vec::new()));
   for id in [1, 2, 3] {
     let order = Arc::clone(&order);
@@ -167,10 +167,13 @@ fn replacement_starting_after_panic_prevents_spurious_extra_worker_spawn() {
   state.arrive(0);
   assert!(state.claim(0).is_some());
 
-  assert!(state.replace(0, |slot| {
-    spawned.push(slot);
-    Ok(())
-  }));
+  assert_eq!(
+    state.replace(0, |slot| {
+      spawned.push(slot);
+      Ok(())
+    }),
+    (true, false)
+  );
   // A single submission while the replacement is starting must not spawn slot 1.
   assert!(!state
     .submit(None, Runnable::new(|| {}), |slot| {
@@ -181,4 +184,166 @@ fn replacement_starting_after_panic_prevents_spurious_extra_worker_spawn() {
   assert_eq!(spawned, vec![0, 0]);
   state.arrive(0);
   assert!(state.claim(0).is_some());
+}
+
+#[test]
+fn managed_blocking_compensates_up_to_max_pool_size_and_retires_surplus() {
+  let mut state = ForkJoinState::with_limits(1, 3, 1, TaskPeekingMode::Fifo);
+  let mut spawned = Vec::new();
+  state
+    .submit(None, Runnable::new(|| {}), |slot| {
+      spawned.push(slot);
+      Ok(())
+    })
+    .unwrap();
+  state.arrive(0);
+  assert!(state.claim(0).is_some());
+
+  // Submit a second task while slot 0 is running: stays at parallelism 1.
+  state
+    .submit(Some(0), Runnable::new(|| {}), |slot| {
+      spawned.push(slot);
+      Ok(())
+    })
+    .unwrap();
+  assert_eq!(spawned, vec![0]);
+  assert_eq!(state.effective_limit(), 1);
+
+  // Slot 0 enters blocking: effective_limit rises to 2 and slot 1 spawns.
+  assert!(!state.enter_blocking(0, |slot| {
+    spawned.push(slot);
+    Ok(())
+  }));
+  assert_eq!(state.effective_limit(), 2);
+  assert_eq!(spawned, vec![0, 1]);
+
+  state.arrive(1);
+  assert!(state.claim(1).is_some());
+
+  // Slot 1 submits task 3 and enters blocking: effective_limit rises to 3, slot 2 spawns.
+  state
+    .submit(Some(1), Runnable::new(|| {}), |slot| {
+      spawned.push(slot);
+      Ok(())
+    })
+    .unwrap();
+  assert!(!state.enter_blocking(1, |slot| {
+    spawned.push(slot);
+    Ok(())
+  }));
+  assert_eq!(state.effective_limit(), 3);
+  assert_eq!(spawned, vec![0, 1, 2]);
+
+  state.arrive(2);
+  assert!(state.claim(2).is_some());
+
+  // Slot 2 submits task 4 and enters blocking: capped at max_pool_size = 3.
+  state
+    .submit(Some(2), Runnable::new(|| {}), |slot| {
+      spawned.push(slot);
+      Ok(())
+    })
+    .unwrap();
+  assert!(!state.enter_blocking(2, |slot| {
+    spawned.push(slot);
+    Ok(())
+  }));
+  assert_eq!(state.effective_limit(), 3);
+  assert_eq!(spawned, vec![0, 1, 2]);
+
+  // All workers exit blocking: effective_limit drops back to 1 and surplus workers retire.
+  assert!(!state.exit_blocking(2));
+  assert!(!state.exit_blocking(1));
+  assert!(!state.exit_blocking(0));
+  assert_eq!(state.effective_limit(), 1);
+  assert!(state.is_surplus());
+
+  assert!(!state.retire_surplus(2));
+  assert!(state.is_surplus());
+  assert!(!state.retire_surplus(1));
+  assert!(!state.is_surplus());
+  assert!(state.claim(0).is_some());
+}
+
+#[test]
+fn minimum_runnable_zero_disables_compensation() {
+  let mut state = ForkJoinState::with_limits(1, 4, 0, TaskPeekingMode::Fifo);
+  let mut spawned = Vec::new();
+  state
+    .submit(None, Runnable::new(|| {}), |slot| {
+      spawned.push(slot);
+      Ok(())
+    })
+    .unwrap();
+  state.arrive(0);
+  assert!(state.claim(0).is_some());
+  state
+    .submit(Some(0), Runnable::new(|| {}), |slot| {
+      spawned.push(slot);
+      Ok(())
+    })
+    .unwrap();
+  assert!(!state.enter_blocking(0, |slot| {
+    spawned.push(slot);
+    Ok(())
+  }));
+  assert_eq!(state.effective_limit(), 1);
+  assert_eq!(spawned, vec![0]);
+  assert!(!state.exit_blocking(0));
+}
+
+#[test]
+fn exit_blocking_wakes_sleeping_surplus_worker() {
+  let mut state = ForkJoinState::with_limits(1, 2, 1, TaskPeekingMode::Fifo);
+  state.submit(None, Runnable::new(|| {}), |_| Ok(())).unwrap();
+  state.arrive(0);
+  assert!(state.claim(0).is_some());
+  state.submit(Some(0), Runnable::new(|| {}), |_| Ok(())).unwrap();
+  assert!(!state.enter_blocking(0, |_| Ok(())));
+  state.arrive(1);
+  assert!(state.claim(1).is_some());
+  state.fall_asleep(1);
+  assert!(state.keeps_sleeping());
+
+  // Exiting blocking makes slot 1 surplus and signals sleepers to retire.
+  assert!(state.exit_blocking(0));
+  assert!(!state.keeps_sleeping());
+  state.wake_up();
+  assert!(state.is_surplus());
+  assert!(!state.retire_surplus(1));
+  assert!(!state.is_surplus());
+}
+
+#[test]
+fn panic_on_surplus_slot_retires_without_spawning_replacement() {
+  let mut state = ForkJoinState::with_limits(1, 2, 1, TaskPeekingMode::Fifo);
+  let mut spawned = Vec::new();
+  state
+    .submit(None, Runnable::new(|| {}), |slot| {
+      spawned.push(slot);
+      Ok(())
+    })
+    .unwrap();
+  state.arrive(0);
+  assert!(state.claim(0).is_some());
+  state.submit(Some(0), Runnable::new(|| {}), |_| Ok(())).unwrap();
+  state.enter_blocking(0, |slot| {
+    spawned.push(slot);
+    Ok(())
+  });
+  state.arrive(1);
+  assert!(state.claim(1).is_some());
+
+  // Slot 0 unwinds out of blocking and then hits replace_after_panic.
+  assert!(!state.exit_blocking(0));
+  assert!(state.is_surplus());
+  assert_eq!(
+    state.replace(0, |slot| {
+      spawned.push(slot);
+      Ok(())
+    }),
+    (true, false)
+  );
+  assert_eq!(spawned, vec![0, 1], "surplus panicked slot retired without starting a replacement");
+  assert!(!state.is_surplus());
 }

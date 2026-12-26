@@ -17,12 +17,12 @@
 //! A fixed pool of named threads whose workers keep what they submit close.
 
 use std::{
-  cell::Cell,
+  cell::RefCell,
   io,
   num::NonZeroUsize,
   sync::{
     atomic::{AtomicU64, Ordering},
-    Arc, Condvar, Mutex, MutexGuard,
+    Arc, Condvar, Mutex, MutexGuard, Weak,
   },
   thread,
   time::Duration,
@@ -44,9 +44,90 @@ mod tests;
 /// outside another.
 static NEXT_POOL: AtomicU64 = AtomicU64::new(0);
 
+struct WorkerContext {
+  pool_id: u64,
+  slot: usize,
+  pool: Weak<Shared>,
+  blocking_depth: usize,
+}
+
 thread_local! {
-  /// The pool this thread works for, and its slot there.
-  static WORKER: Cell<Option<(u64, usize)>> = const { Cell::new(None) };
+  /// The pool this thread works for, its slot, and its managed blocking depth.
+  static WORKER: RefCell<Option<WorkerContext>> = const { RefCell::new(None) };
+}
+
+struct WorkerRegistration;
+
+impl WorkerRegistration {
+  fn enter(pool: &Arc<Shared>, slot: usize) -> Self {
+    let context = WorkerContext { pool_id: pool.id, slot, pool: Arc::downgrade(pool), blocking_depth: 0 };
+    WORKER.with(|cell| {
+      *cell.borrow_mut() = Some(context);
+    });
+    Self
+  }
+}
+
+impl Drop for WorkerRegistration {
+  fn drop(&mut self) {
+    WORKER
+      .try_with(|cell| {
+        *cell.borrow_mut() = None;
+      })
+      .unwrap_or(());
+  }
+}
+
+struct BlockingGuard {
+  pool: Option<(Arc<Shared>, usize)>,
+}
+
+impl BlockingGuard {
+  fn enter() -> Self {
+    let entered = WORKER
+      .try_with(|cell| {
+        let mut guard = cell.borrow_mut();
+        let ctx = guard.as_mut()?;
+        let first = ctx.blocking_depth == 0;
+        ctx.blocking_depth += 1;
+        if first {
+          ctx.pool.upgrade().map(|pool| (pool, ctx.slot))
+        } else {
+          None
+        }
+      })
+      .ok()
+      .flatten();
+    if let Some((ref pool, slot)) = entered {
+      pool.enter_blocking(slot);
+    }
+    Self { pool: entered }
+  }
+}
+
+impl Drop for BlockingGuard {
+  fn drop(&mut self) {
+    WORKER
+      .try_with(|cell| {
+        if let Some(ctx) = cell.borrow_mut().as_mut() {
+          ctx.blocking_depth = ctx.blocking_depth.saturating_sub(1);
+        }
+      })
+      .unwrap_or(());
+    if let Some((pool, slot)) = self.pool.take() {
+      pool.exit_blocking(slot);
+    }
+  }
+}
+
+/// Executes `f` inside a managed blocking section for the current
+/// [`ForkJoinExecutor`] worker thread, or directly when called off-pool.
+pub(super) fn run_blocking<F, R>(f: F) -> R
+where
+  F: FnOnce() -> R,
+{
+  let _guard = BlockingGuard::enter();
+  f()
 }
 
 /// A [`DispatcherExecutor`] with a fixed number of threads, each with a queue
@@ -107,7 +188,12 @@ impl ForkJoinExecutor {
         id: NEXT_POOL.fetch_add(1, Ordering::Relaxed),
         name: name.to_owned(),
         keep_alive_time: config.keep_alive_time(),
-        state: Mutex::new(ForkJoinState::with_peeking_mode(config.parallelism().get(), config.task_peeking_mode())),
+        state: Mutex::new(ForkJoinState::with_limits(
+          config.parallelism().get(),
+          config.max_pool_size().get(),
+          config.minimum_runnable(),
+          config.task_peeking_mode(),
+        )),
         available: Condvar::new(),
         started: AtomicU64::new(0),
       }),
@@ -156,37 +242,63 @@ impl Shared {
   /// The slot of the current thread, when it works for this pool. A thread
   /// that ends has no slot any more once its locals are gone.
   fn current_slot(&self) -> Option<usize> {
-    let worker = WORKER.try_with(Cell::get).ok().flatten();
-    worker.filter(|(pool, _)| *pool == self.id).map(|(_, slot)| slot)
+    WORKER
+      .try_with(|cell| cell.borrow().as_ref().filter(|ctx| ctx.pool_id == self.id).map(|ctx| ctx.slot))
+      .ok()
+      .flatten()
   }
 
   fn start_thread(shared: &Arc<Self>, slot: usize) -> io::Result<()> {
     let number = shared.started.fetch_add(1, Ordering::Relaxed) + 1;
     let worker = Arc::clone(shared);
     let work = move || {
-      WORKER.set(Some((worker.id, slot)));
+      let _registration = WorkerRegistration::enter(&worker, slot);
       let first = worker.take(slot);
       run_tasks(first, || worker.take(slot), || worker.replace_after_panic(slot));
     };
     thread::Builder::new().name(format!("{}-{number}", shared.name)).spawn(work).map(drop)
   }
 
+  fn enter_blocking(self: &Arc<Self>, slot: usize) {
+    let wakes = self.lock().enter_blocking(slot, |new_slot| Self::start_thread(self, new_slot));
+    if wakes {
+      self.available.notify_one();
+    }
+  }
+
+  fn exit_blocking(&self, slot: usize) {
+    let wakes = self.lock().exit_blocking(slot);
+    if wakes {
+      self.available.notify_all();
+    }
+  }
+
   /// Replaces a panicked worker thread on `slot` if the pool still needs
-  /// workers. Returns `true` only when a replacement thread starts and takes
-  /// over `slot`; when `false`, the current thread retains ownership of `slot`
-  /// and continues `run_tasks` (which calls `leave(slot)` if the pool is shut
-  /// down and empty).
+  /// workers, or retires `slot` immediately when the pool has surplus workers.
+  /// Returns `true` when this panicked thread should exit `run_tasks`.
   fn replace_after_panic(self: &Arc<Self>, slot: usize) -> bool {
-    self.lock().replace(slot, |slot| Self::start_thread(self, slot))
+    let (stop, wakes) = self.lock().replace(slot, |slot| Self::start_thread(self, slot));
+    if wakes {
+      self.available.notify_one();
+    }
+    stop
   }
 
   /// Waits for the next task of the worker `slot`. Returns `None` once the
-  /// pool is shut down or the worker stays idle past `keep_alive_time`, and no
-  /// task is left in any queue.
+  /// pool is shut down, has surplus workers above `effective_limit`, or the
+  /// worker stays idle past `keep_alive_time` with no task waiting.
   fn take(&self, slot: usize) -> Option<Task> {
     let mut state = self.lock();
     state.arrive(slot);
     loop {
+      if state.is_surplus() {
+        let wakes = state.retire_surplus(slot);
+        drop(state);
+        if wakes {
+          self.available.notify_one();
+        }
+        return None;
+      }
       if let Some(task) = state.claim(slot) {
         return Some(task);
       }
@@ -201,6 +313,14 @@ impl Shared {
         .unwrap_or_else(|poisoned| poisoned.into_inner());
       state = guard;
       state.wake_up();
+      if state.is_surplus() {
+        let wakes = state.retire_surplus(slot);
+        drop(state);
+        if wakes {
+          self.available.notify_one();
+        }
+        return None;
+      }
       if let Some(task) = state.claim(slot) {
         return Some(task);
       }

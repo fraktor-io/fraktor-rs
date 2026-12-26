@@ -3609,6 +3609,15 @@
     ],
     "scope": "DispatcherExecutor::is_at_full_throttle compares the active threads of a ForkJoinExecutor with its parallelism, and those of a ThreadPoolExecutor with the threads it has, as the two atFullThrottle of Pekko do. A fork-join pool without a thread is therefore not full, and a thread pool without one is. The std-fork-join-executor and the std-thread-pool MBT compare the answers of real pools with their models after every step, also while tasks end, panic, and after shutdown. Their negative controls reject a fork-join pool that counts an ended worker as active, one that is full with one busy worker, a thread pool that is not full without a thread, and one that counts the thread of a panicked task as busy. The default answer of the trait is not covered."
   },
+  "std-fork-join-blocking": {
+    "mbt": [
+      "std-fork-join-blocking"
+    ],
+    "quint": [
+      "crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt#invariant"
+    ],
+    "scope": "blocking(|| ...), ForkJoinConfig::with_max_pool_size/max_pool_size, and ForkJoinConfig::with_minimum_runnable/minimum_runnable compensate blocked fork-join workers up to max_pool_size when minimum_runnable > 0, count nested blocking once, restore state on normal exit or panic unwind via RAII guard, retire surplus compensating workers after exit or shutdown, and run directly off-pool. The std-fork-join-blocking MBT replays these steps against a real multi-threaded ForkJoinExecutor with 7 named-divergence negative controls."
+  },
   "std-fork-join-executor": {
     "lean": [
       "tools/lean/product/ForkJoinDecision/Proofs.lean#wakes_peer_spec",
