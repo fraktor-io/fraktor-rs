@@ -89,7 +89,7 @@ fn the_life_of_a_top_level_actor_keeps_to_its_counts() {
   report("spawn of a top-level actor", &spawn);
   report("stop of a top-level actor", &stop);
   let pool = POOL_SECTIONS_OF_AN_ATTACH + POOL_SECTIONS_OF_THE_FIRST_HAND_OVER + POOL_SECTIONS_OF_A_HAND_OVER;
-  assert_eq!(spawn, Counts { allocations: 31, sections: 18 + pool, submitted: 2 });
+  assert_eq!(spawn, Counts { allocations: 31, sections: 16 + pool, submitted: 2 });
   let pool = POOL_SECTIONS_OF_A_DETACH + 3 * POOL_SECTIONS_OF_A_HAND_OVER;
   assert_eq!(stop, Counts { allocations: 4, sections: 16 + pool, submitted: 3 });
 }
