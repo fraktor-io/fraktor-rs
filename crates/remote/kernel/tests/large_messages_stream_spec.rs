@@ -17,6 +17,8 @@
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/LargeMessagesStreamSpec.scala`
 //! (Pekko v2.0.0, #443, #2801).
 
+extern crate fraktor_remote_testkit;
+
 mod support {
   mod quint_replay;
 

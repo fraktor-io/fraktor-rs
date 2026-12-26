@@ -78,7 +78,7 @@ REMOTE_ALLOWED = {
     REMOTE_ADAPTOR_STD: {REMOTE_PORT},
     REMOTE_ADAPTOR_TOKIO: {REMOTE_PORT},
     REMOTE_KERNEL_DOMAIN: set(),
-    REMOTE_KERNEL: {REMOTE_PORT, REMOTE_KERNEL_DOMAIN, PORT, KERNEL, KERNEL_DOMAIN, STREAM_KERNEL},
+    REMOTE_KERNEL: {REMOTE_PORT, REMOTE_KERNEL_DOMAIN, PORT, KERNEL, KERNEL_DOMAIN, STREAM_KERNEL, STREAM_PORT},
     REMOTE_BUNDLE: {
         REMOTE_PORT,
         REMOTE_KERNEL,
@@ -162,7 +162,8 @@ DEV_ONLY = {
     REMOTE_KERNEL: {REMOTE_TESTKIT, TESTKIT_ITF},
     # The test of the configured allow list starts an actor system with the serializers of remoting.
     # The replay of the TLS contract runs on both adaptors, which only the bundle sees.
-    REMOTE_BUNDLE: {KERNEL, TESTKIT_ITF},
+    # The replay of a connection runs its flow on both adaptors as well.
+    REMOTE_BUNDLE: {KERNEL, STREAM_KERNEL, TESTKIT_ITF},
 }
 # The only external crates these packages may take outside their tests (#1900).
 EXTERNAL_ALLOWED = {

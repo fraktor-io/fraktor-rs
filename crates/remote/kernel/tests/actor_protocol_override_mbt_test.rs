@@ -18,6 +18,8 @@
 //! against `ActorSystem` (`BootstrapSetup::with_protocol`) and `ArterySettings`
 //! (`with_protocol`, `with_accept_protocol_names`, `accepts_protocol`).
 
+extern crate fraktor_remote_testkit;
+
 mod support {
   mod remote_mbt;
 

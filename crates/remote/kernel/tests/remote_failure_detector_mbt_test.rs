@@ -17,6 +17,8 @@
 //! Replays `crates/remote/kernel/specs/interface/remote_failure_detector_contract.qnt` traces against
 //! `FailureDetectorRegistry` and `PhiAccrualFailureDetector` (#266).
 
+extern crate fraktor_remote_testkit;
+
 mod support {
   mod remote_mbt;
   pub(super) use remote_mbt::{call, load, mismatch, Mismatch};

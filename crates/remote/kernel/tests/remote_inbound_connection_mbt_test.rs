@@ -17,6 +17,8 @@
 //! 1:1 MBT replay of `crates/remote/kernel/specs/interface/remote_inbound_connection_contract.qnt` against
 //! `InboundConnection`, `ArteryAssociation`, and `ControlConnection` (#108).
 
+extern crate fraktor_remote_testkit;
+
 mod support {
   mod remote_mbt;
 

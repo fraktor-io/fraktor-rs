@@ -16,6 +16,8 @@
 
 //! Replay the detector and unknown-host paths of RemoteDeathWatchSpec against two peers.
 
+extern crate fraktor_remote_testkit;
+
 use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 
 use fraktor_actor_kernel_domain::actor::Address;

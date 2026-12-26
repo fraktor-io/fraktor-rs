@@ -17,6 +17,8 @@
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/
 //! ActorRefResolveCacheQuarantineSpec.scala` (Pekko v2.0.0) onto `QuarantineAssociation`.
 
+extern crate fraktor_remote_testkit;
+
 use fraktor_remote_kernel::kernel::quarantine::{
   association::{QuarantineAssociation, QuarantineSendOutcome},
   inbound_quarantine_check::{InboundPacket, InboundPacketKind},

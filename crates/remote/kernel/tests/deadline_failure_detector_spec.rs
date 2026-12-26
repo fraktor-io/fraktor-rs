@@ -17,6 +17,8 @@
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/DeadlineFailureDetectorSpec.scala`
 //! (Pekko v2.0.0) onto `DeadlineFailureDetector`.
 
+extern crate fraktor_remote_testkit;
+
 use std::{cell::Cell, time::Duration};
 
 use fraktor_remote_kernel::kernel::failure_detector::{DeadlineFailureDetector, FailureDetector};

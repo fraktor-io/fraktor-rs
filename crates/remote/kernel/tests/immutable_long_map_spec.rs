@@ -17,6 +17,8 @@
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/ImmutableLongMapSpec.scala`
 //! (Pekko v2.0.0) onto `ImmutableLongMap`.
 
+extern crate fraktor_remote_testkit;
+
 use std::{
   collections::{hash_map::DefaultHasher, BTreeMap},
   hash::{Hash, Hasher},

@@ -17,6 +17,8 @@
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/OutboundHandshakeSpec.scala`
 //! (Pekko v2.0.0) onto `ArteryAssociation`, driven in virtual time.
 
+extern crate fraktor_remote_testkit;
+
 use std::{
   cell::{Cell, RefCell},
   collections::{BTreeMap, VecDeque},

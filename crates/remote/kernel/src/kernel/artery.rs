@@ -22,6 +22,7 @@ pub mod lru_bounded_cache;
 mod restart_counter;
 pub mod send_queue;
 mod system_uid;
+pub mod tcp;
 
 pub use immutable_long_map::ImmutableLongMap;
 pub use restart_counter::RestartCounter;

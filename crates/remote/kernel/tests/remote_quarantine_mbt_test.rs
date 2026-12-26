@@ -17,6 +17,8 @@
 //! 1:1 MBT replay of `crates/remote/kernel/specs/interface/remote_quarantine_contract.qnt` against
 //! `QuarantineAssociation` and `InboundQuarantineCheck` (#265).
 
+extern crate fraktor_remote_testkit;
+
 mod support {
   mod remote_mbt;
 

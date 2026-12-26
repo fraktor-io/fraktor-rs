@@ -18,6 +18,8 @@
 
 //! Replays configured Artery framing limits against the bytes written to the transport.
 
+extern crate fraktor_remote_testkit;
+
 mod support {
   mod remote_mbt;
 
