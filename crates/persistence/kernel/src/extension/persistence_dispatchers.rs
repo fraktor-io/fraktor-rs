@@ -26,7 +26,8 @@ use fraktor_actor_port::executor::{ExecutorKind, ExecutorSettings};
 /// Pekko knows these dispatchers as soon as its persistence module is on the
 /// class path. A Rust program has no class path to collect configuration from,
 /// so the setup of a system that uses them passes its [`Dispatchers`] through
-/// [`define_in`](Self::define_in).
+/// [`define_in`](Self::define_in), until a setup can contribute the dispatchers
+/// of its module (`docs/pekko-differences/3059-default-persistence-dispatchers.yaml`).
 pub struct PersistenceDispatchers;
 
 impl PersistenceDispatchers {
