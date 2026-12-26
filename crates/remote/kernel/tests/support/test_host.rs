@@ -14,39 +14,27 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! What the platform gives the actor systems of the tests: the execution host of the test binary, and a
-//! shard boundary with or without threads. The remote kernel may not use the actor bundle, which holds
-//! the ones of the product, so the tests bring their own.
+//! What the platform gives the actor systems of the tests: a shard boundary with or without threads. The
+//! remote kernel may not use the actor bundle, which holds the ones of the product, so the tests bring
+//! their own. The execution host comes with `fraktor-remote-testkit`: a binary links exactly one (#999).
 
 use std::{
-  cell::Cell,
-  collections::{hash_map::RandomState, VecDeque},
-  hash::{BuildHasher, Hasher},
+  collections::VecDeque,
   mem,
-  panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
-  sync::{
-    atomic::{AtomicUsize, Ordering},
-    Arc, Condvar, Mutex, OnceLock,
-  },
+  panic::{catch_unwind, AssertUnwindSafe},
+  sync::{Arc, Condvar, Mutex, OnceLock},
   thread,
   time::{Duration, Instant},
 };
 
 use fraktor_actor_kernel::kernel::{executor::ShardBoundary, message::Envelope};
 use fraktor_actor_port::{
-  define_execution_host,
   supervision::{FailureCatcher, RunOutcome},
   thread::{NoThread, ThreadSpawner},
-  CompletionSignal, DispatcherExecutor, DispatcherExecutorFactory, ExecutionHost, PanicPayload, RejectedExecution,
-  Runnable, WakeSignal, WakeSignalFactory,
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable, WakeSignal, WakeSignalFactory,
 };
 
-static NEXT_CONTEXT: AtomicUsize = AtomicUsize::new(1);
 static CLOCK_ORIGIN: OnceLock<Instant> = OnceLock::new();
-
-thread_local! {
-  static CONTEXT: Cell<usize> = Cell::new(NEXT_CONTEXT.fetch_add(1, Ordering::Relaxed));
-}
 
 fn real_time() -> Duration {
   CLOCK_ORIGIN.get_or_init(Instant::now).elapsed()
@@ -72,18 +60,6 @@ impl WakeSignal for Signal {
   }
 }
 
-impl CompletionSignal for Signal {
-  fn notify(&self) {
-    WakeSignal::notify(self);
-  }
-
-  /// Leaves the flag up, so that every later wait returns at once.
-  fn wait(&self) {
-    let raised = self.raised.lock().expect("signal");
-    drop(self.changed.wait_while(raised, |raised| !*raised).expect("signal"));
-  }
-}
-
 /// Makes the signals that the waiters of a system on threads sleep on.
 pub(crate) struct TestSignals;
 
@@ -92,41 +68,6 @@ impl WakeSignalFactory for TestSignals {
     Box::new(Signal::default())
   }
 }
-
-struct TestHost;
-
-impl ExecutionHost for TestHost {
-  fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
-    catch_unwind(AssertUnwindSafe(body))
-  }
-
-  fn resume(&self, payload: PanicPayload) -> ! {
-    resume_unwind(payload)
-  }
-
-  /// Every thread has a name of its own, because a thread that names the holder of a permit takes it over.
-  fn context_id(&self) -> Option<usize> {
-    Some(CONTEXT.get())
-  }
-
-  fn wait_time(&self) -> Option<Duration> {
-    Some(real_time())
-  }
-
-  fn new_wait_signal(&self) -> Option<Box<dyn WakeSignal>> {
-    Some(Box::new(Signal::default()))
-  }
-
-  fn new_completion_signal(&self) -> Option<Box<dyn CompletionSignal>> {
-    Some(Box::new(Signal::default()))
-  }
-
-  fn random_u64(&self) -> u64 {
-    RandomState::new().build_hasher().finish()
-  }
-}
-
-define_execution_host!(TestHost);
 
 struct TestCatcher;
 
