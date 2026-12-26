@@ -469,9 +469,10 @@ module dispatcher_direct_run_steps {
   )
 
   // A thread that runs a mailbox, and a sender that is refused, find the link.
+  // The thread needs it at the end of its run, to hand the mailbox over again.
   pure def handedMailboxIsLinked(t: State): bool = MAILBOXES.forall(m =>
     t.closed.get(m) or t.link.get(m) != "none"
-      or (t.boxes.forall(r => r._1 != m) and CTX.forall(c => not(handing(t, c, m))))
+      or (t.boxes.forall(r => r._1 != m) and CTX.forall(c => not(handing(t, c, m) or isAt(t, c, m, "running"))))
   )
 
   pure def holdsRun(t: State, c: int): bool = t.pc.get(c) == "won" or t.pc.get(c) == "running"
