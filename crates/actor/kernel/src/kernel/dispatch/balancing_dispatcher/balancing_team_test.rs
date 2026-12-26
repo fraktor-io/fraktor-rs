@@ -35,6 +35,7 @@ use fraktor_actor_port::{
 use portable_atomic::{AtomicBool, Ordering};
 
 use super::BalancingTeam;
+use crate::kernel::tests::NoSystem;
 use crate::kernel::{
   actor::{
     actor_path::{ActorPath, RootActorPath},
@@ -110,7 +111,7 @@ impl Bench {
     let executor = Arc::new(ManualExecutor::new(70, None, &SpinLockFactory));
     let pool = DispatcherPool::with_dispatchers(Vec::new(), None, None, Box::new(|_| {}), &SpinLockFactory);
     pool.add(Arc::new(Threads { full: Arc::clone(&full) }));
-    executor.install_pool(pool, Arc::new(|_, _| {}));
+    executor.install_pool(pool, Arc::new(NoSystem));
     Self { executor, team: Arc::new(BalancingTeam::new(queue, attempt_teamwork, locks)), full }
   }
 

@@ -61,6 +61,7 @@ use quint_connect::{
 use serde::Deserialize;
 
 use super::BalancingTeam;
+use crate::kernel::tests::NoSystem;
 use crate::kernel::{
   actor::{
     actor_path::{ActorPath, RootActorPath},
@@ -176,7 +177,7 @@ impl MailboxCell for Worker {
       | SystemMessage::Terminate => {
         drop(mailbox.close());
         if let Some(run) = mailbox.reserve_teammate() {
-          mailbox.hand_over(ManualTask::Run(run));
+          run.hand_over();
         }
       },
       | other => panic!("no step sends {}", system_name(&other)),
@@ -299,7 +300,7 @@ impl TeamDriver {
       &SpinLockFactory,
     );
     pool.add(Arc::new(counted));
-    executor.install_pool(pool, Arc::new(|_, _| {}));
+    executor.install_pool(pool, Arc::new(NoSystem));
     let team =
       Arc::new(BalancingTeam::new(Arc::new(UnboundedQueue::new(&SpinLockFactory)), teamwork, &SpinLockFactory));
     let members = MEMBERS.iter().map(|&number| (number, Self::member(&team, &executor))).collect();

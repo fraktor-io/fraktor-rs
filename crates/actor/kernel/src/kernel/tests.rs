@@ -18,6 +18,7 @@ mod deadline;
 mod held_payloads;
 mod lock_probe;
 mod mbt_support_test;
+mod no_system;
 mod ownership;
 mod rival_locks;
 mod section_locks;
@@ -39,6 +40,7 @@ pub(crate) use mbt_support_test::{
   named_mbt_config, pick_bool, pick_enum, pick_i64, pick_value, rejected_as_named, rejected_as_named_with_start,
   replay_mbt, resolve_seed, run_mbt, run_mbt_with_step, ModelEntry, RunMutant, TraceMutant, UncheckedSpec,
 };
+pub(crate) use no_system::NoSystem;
 pub(crate) use rival_locks::{Rival, RivalLocks};
 pub(crate) use section_locks::{at_every_place, step_by_step, SectionLocks, Steps};
 pub(crate) use sender_thread_trampoline::SenderThreadTrampoline;

@@ -46,7 +46,6 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
-use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::mailbox::{Mailbox, MailboxRun};
 use crate::kernel::executor::ActorCell;
 use crate::kernel::message::Message;
@@ -207,8 +206,8 @@ impl Replay {
   }
 
   fn other_runs_create(&mut self) {
-    let (mailbox, run) = (Arc::clone(self.mailbox()), self.run.take().expect("the other thread has the run"));
-    assert!(Self::on_other_thread(move || mailbox.hand_over(ManualTask::Run(run))));
+    let run = self.run.take().expect("the other thread has the run");
+    assert!(Self::on_other_thread(move || run.hand_over()));
     if mem::take(&mut self.starter_waits) {
       self.starter_done = self.starter.ends_within(LIMIT);
       self.starter_waits = !self.starter_done;

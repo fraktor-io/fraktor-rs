@@ -21,7 +21,8 @@
 //!
 //! Each context of the model is a thread. It makes one call at a time and
 //! stops where the system calls out: in `execute` of the executor and in
-//! `receive` of an actor.
+//! `receive` of an actor. The dispatcher of the system is a real one, which
+//! shuts its executor down and makes another when the replay asks for it.
 
 use alloc::{
   boxed::Box,
@@ -39,7 +40,7 @@ use core::{
 
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
-use portable_atomic::Ordering;
+use portable_atomic::{AtomicBool, Ordering};
 use quint_connect::{
   runner::{run_test, Config as TestRunner, RunConfig, TestConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -50,7 +51,6 @@ use super::pooled_ticket_test::executor_on;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
-use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::mailbox::{Mailbox, MailboxRun};
 use crate::kernel::dispatch::Throughput;
 use crate::kernel::executor::actor_cell::ActorCell;
@@ -86,7 +86,12 @@ type Named = (String, i64);
 enum Place {
   Idle,
   Reserved(String),
-  InExecute { named: Option<Named>, again: bool },
+  /// `old`: the executor has been replaced since the mailbox learned it.
+  InExecute {
+    named: Option<Named>,
+    again: bool,
+    old: bool,
+  },
   InReceive(String),
 }
 
@@ -96,6 +101,8 @@ struct SeenMailbox {
   scheduled: Option<bool>,
   waiting: i64,
   messages: i64,
+  /// Whether the mailbox keeps its executor.
+  linked: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -123,23 +130,29 @@ struct ModelState {
   closed: BTreeMap<String, bool>,
   waiting: BTreeMap<String, i64>,
   msgs: BTreeMap<String, i64>,
+  link: BTreeMap<String, String>,
   boxes: BTreeSet<Named>,
   shares: i64,
   open: bool,
   pc: BTreeMap<i64, String>,
   at: BTreeMap<i64, String>,
   no: BTreeMap<i64, i64>,
+  asked: BTreeMap<i64, String>,
 }
 
 impl ModelState {
   fn place(&self, c: i64) -> Place {
-    let named = || (self.at[&c].clone(), self.no[&c]);
+    let in_execute = |again| Place::InExecute {
+      named: Some((self.at[&c].clone(), self.no[&c])),
+      again,
+      old: self.open && self.asked[&c] == "old",
+    };
     match self.pc[&c].as_str() {
       | "idle" => Place::Idle,
       | "won" => Place::Reserved(self.at[&c].clone()),
-      | "hand" => Place::InExecute { named: Some(named()), again: false },
+      | "hand" => in_execute(false),
       | "refused" if !self.open => Place::Idle,
-      | "refused" => Place::InExecute { named: Some(named()), again: true },
+      | "refused" => in_execute(true),
       | "running" => Place::InReceive(self.at[&c].clone()),
       | other => panic!("a step of the replay ends at `{other}`"),
     }
@@ -153,6 +166,7 @@ impl From<Model> for Observed {
       scheduled: (!s.closed[m]).then(|| s.sched[m]),
       waiting: s.waiting[m],
       messages: s.msgs[m],
+      linked: s.link[m] != "none",
     };
     Self(Seen {
       mailboxes: MAILBOXES.iter().map(|&m| (m.to_string(), seen(m))).collect(),
@@ -169,7 +183,7 @@ fn count(n: usize) -> i64 {
 }
 
 enum Stop {
-  Execute { again: bool },
+  Execute { again: bool, is_shut: Arc<AtomicBool> },
   Receive(usize),
   CallEnds,
 }
@@ -197,12 +211,21 @@ thread_local! {
   static SEAT: RefCell<Option<Seat>> = const { RefCell::new(None) };
 }
 
-#[derive(Clone, Default)]
-struct AskingExecutor(Arc<Mutex<VecDeque<Task>>>);
+/// One executor of the dispatcher. All of them leave what they take in one queue.
+#[derive(Default)]
+struct AskingExecutor {
+  tasks: Arc<Mutex<VecDeque<Task>>>,
+  is_shut: Arc<AtomicBool>,
+}
 
 impl AskingExecutor {
   fn taken(&self) -> Option<Task> {
-    self.0.lock().unwrap().pop_front()
+    self.tasks.lock().unwrap().pop_front()
+  }
+
+  /// Makes another executor for the same queue.
+  fn another(&self) -> Self {
+    Self { tasks: Arc::clone(&self.tasks), is_shut: Arc::default() }
   }
 }
 
@@ -212,7 +235,7 @@ impl DispatcherExecutor for AskingExecutor {
     let answer = SEAT.with_borrow(|seat| {
       let Some(seat) = seat else { return Some(Answer::Take) };
       let again = seat.refused.take() == ticket;
-      let answer = seat.stop(Stop::Execute { again });
+      let answer = seat.stop(Stop::Execute { again, is_shut: Arc::clone(&self.is_shut) });
       if matches!(answer, Some(Answer::Refuse)) && !again {
         seat.refused.set(ticket);
       }
@@ -220,22 +243,24 @@ impl DispatcherExecutor for AskingExecutor {
     });
     match answer {
       | Some(Answer::Refuse) => return Err(RejectedExecution::new(task)),
-      | Some(Answer::Take) => self.0.lock().unwrap().push_back(task),
+      | Some(Answer::Take) => self.tasks.lock().unwrap().push_back(task),
       | _ => drop(task),
     }
     Ok(())
   }
 
-  fn shutdown(&self) {}
+  fn shutdown(&self) {
+    self.is_shut.store(true, Ordering::SeqCst);
+  }
 }
 
 impl DispatcherExecutorFactory for AskingExecutor {
   fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
-    Box::new(self.clone())
+    Box::new(self.another())
   }
 
   fn create_pinned(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
-    Box::new(self.clone())
+    Box::new(self.another())
   }
 }
 
@@ -258,6 +283,8 @@ struct Context {
   thread: Option<JoinHandle<()>>,
   place: Place,
   hands: Option<usize>,
+  /// Whether the executor that the context asked last has been shut down.
+  is_shut: Arc<AtomicBool>,
 }
 
 impl Context {
@@ -272,7 +299,15 @@ impl Context {
         stopped.send(Stop::CallEnds).expect("the replay waits for the end of a call");
       }
     });
-    Self { calls: Some(calls), answers: Some(answers), stops, thread: Some(thread), place: Place::Idle, hands: None }
+    Self {
+      calls: Some(calls),
+      answers: Some(answers),
+      stops,
+      thread: Some(thread),
+      place: Place::Idle,
+      hands: None,
+      is_shut: Arc::default(),
+    }
   }
 
   fn answer(&self, answer: Answer) -> Result {
@@ -293,7 +328,7 @@ impl Drop for Context {
 
 struct System {
   executor: Arc<Executor>,
-  mailboxes: Vec<(Arc<Mailbox<ActorCell>>, u64)>,
+  mailboxes: Vec<(Arc<Mailbox<ActorCell>>, Cell<i64>)>,
   tickets: AskingExecutor,
   sender: ActorRef,
 }
@@ -303,7 +338,7 @@ impl System {
     let tickets = AskingExecutor::default();
     let boundary = Arc::new(ChannelBoundary::new());
     let executor =
-      executor_on("DirectRun", &boundary, Arc::new(tickets.clone()), Throughput::new(1), Arc::new(StdLockFactory));
+      executor_on("DirectRun", &boundary, Arc::new(tickets.another()), Throughput::new(1), Arc::new(StdLockFactory));
     let actors: Vec<ActorRef> = (0..MAILBOXES.len())
       .map(|index| executor.try_spawn_user(Props::new(move || AskingActor(index)), None).unwrap())
       .collect();
@@ -315,8 +350,7 @@ impl System {
       .iter()
       .map(|actor| {
         let mailbox = executor.mailbox_of(actor).expect("the actor lives");
-        let started = mailbox.last_run_for_replay().0;
-        (mailbox, started)
+        (mailbox, Cell::new(0))
       })
       .collect();
     Self { executor, mailboxes, tickets, sender: actors[0].no_sender() }
@@ -326,19 +360,37 @@ impl System {
     Envelope::without_recipient(Message::new("message"), self.sender.clone())
   }
 
-  fn counted(&self, index: usize, number: u64) -> i64 {
-    i64::try_from(number - self.mailboxes[index].1).expect("a small number")
+  /// Counts one more run that was left in the mailbox and returns its number.
+  /// The kernel gives a run no number. The model does, to tell the runs apart.
+  fn left(&self, index: usize) -> Option<i64> {
+    let (mailbox, last) = &self.mailboxes[index];
+    last.set(last.get() + 1);
+    mailbox.has_waiting_run().then(|| last.get())
   }
 
   fn waiting(&self, index: usize) -> Option<i64> {
-    let (last, waits) = self.mailboxes[index].0.last_run_for_replay();
-    waits.then(|| self.counted(index, last))
+    let (mailbox, last) = &self.mailboxes[index];
+    mailbox.has_waiting_run().then(|| last.get())
   }
 
   /// The address that the task of the executor has for `mailbox`.
   fn address(&self, mailbox: &str) -> *const () {
     let index = MAILBOXES.iter().position(|name| *name == mailbox).expect("one of the two");
     Arc::as_ptr(&self.mailboxes[index].0).cast()
+  }
+
+  /// Lets the dispatcher shut its executor down, as it does once nobody has
+  /// used it for its `shutdown-timeout`, so that the next caller makes another.
+  /// The actors stay, which `Dispatcher.shutdown` does not ask about.
+  fn replace_executor(&self) -> Result {
+    let slot = self.mailboxes[0].0.pool_slot().ok_or_else(|| missing("slot of a pool"))?;
+    let pool = self.executor.manual.pool().ok_or_else(|| missing("pool"))?;
+    let dispatcher = pool.dispatcher(slot).ok_or_else(|| missing("dispatcher"))?;
+    let inhabitants = dispatcher.inhabitants();
+    (0..inhabitants).for_each(|_| dispatcher.detach());
+    dispatcher.shutdown_timer_fired();
+    (0..inhabitants).for_each(|_| dispatcher.attach());
+    Ok(())
   }
 
   fn closes(&self, index: usize) -> Task {
@@ -357,6 +409,7 @@ impl System {
       scheduled: (!status.is_closed()).then(|| status.is_scheduled()),
       waiting: self.waiting(index).unwrap_or(0),
       messages: count(mailbox.number_of_messages() + receiving),
+      linked: mailbox.link().is_some(),
     }
   }
 }
@@ -391,12 +444,13 @@ impl Replay {
     let context = self.contexts.get_mut(&c).ok_or_else(|| missing("such context"))?;
     context.place = match context.stops.recv_timeout(dilated(PATIENCE))? {
       | Stop::CallEnds => Place::Idle,
-      | Stop::Execute { again } => {
+      | Stop::Execute { again, is_shut } => {
+        context.is_shut = is_shut;
         let named = match &context.place {
           | Place::InExecute { named, .. } if again => named.clone(),
-          | _ => context.hands.take().and_then(|index| Some((MAILBOXES[index].to_string(), system.waiting(index)?))),
+          | _ => context.hands.take().and_then(|index| Some((MAILBOXES[index].to_string(), system.left(index)?))),
         };
-        Place::InExecute { named, again }
+        Place::InExecute { named, again, old: false }
       },
       | Stop::Receive(index) => {
         context.hands = Some(index);
@@ -457,6 +511,10 @@ impl Replay {
     let place = |c: &i64| match (&self.contexts[c].place, self.reserved.get(c)) {
       | (Place::Idle, Some((index, _))) => Place::Reserved(MAILBOXES[*index].to_string()),
       | (Place::InExecute { again: true, .. }, _) if !open => Place::Idle,
+      | (Place::InExecute { named, again, .. }, _) => {
+        let old = open && self.contexts[c].is_shut.load(Ordering::SeqCst);
+        Place::InExecute { named: named.clone(), again: *again, old }
+      },
       | (place, _) => place.clone(),
     };
     let places: BTreeMap<i64, Place> = CONTEXTS.iter().map(|c| (*c, place(c))).collect();
@@ -480,8 +538,8 @@ impl Replay {
       | "Send" => self.send(c, mailbox()?),
       | "Submit" => {
         let (index, run) = self.reserved.remove(&c).ok_or_else(|| missing("such run"))?;
-        self.call_system(c, Some(index), move |system| {
-          system.manual.submit(ManualTask::Run(run));
+        self.call_system(c, Some(index), move |_| {
+          run.hand_over();
         })
       },
       | "Accept" => self.answer(c, Answer::Take),
@@ -517,9 +575,8 @@ impl ReplayDriver for Replay {
     match step.action_taken() {
       | "Init" => *self = Self { steps: Rc::clone(&self.steps), ..Self::default() },
       | "Rest" => {},
-      | "Die" => {
-        self.boxes.clear();
-      },
+      | "Die" => self.boxes.clear(),
+      | "Replace" => self.system.replace_executor()?,
       | _ => self.act(step)?,
     }
     Ok(())
@@ -632,7 +689,7 @@ fn turn_random(step: &str, max_samples: usize, max_steps: usize) -> TestRunner<R
   }
 }
 
-const STEPS: [&str; 13] = [
+const STEPS: [&str; 14] = [
   "Accept",
   "Close",
   "Die",
@@ -640,6 +697,7 @@ const STEPS: [&str; 13] = [
   "Init",
   "Refuse",
   "RefuseAgain",
+  "Replace",
   "Rest",
   "RunBox",
   "Send",
@@ -651,9 +709,15 @@ const STEPS: [&str; 13] = [
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn direct_run_matches_quint_spec() {
-  for run in
-    ["refusedTwiceTest", "closedLateTest", "closedBoxTest", "secondMessageTest", "lostBoxTest", "shutWithABoxTest"]
-  {
+  for run in [
+    "refusedTwiceTest",
+    "closedLateTest",
+    "closedBoxTest",
+    "secondMessageTest",
+    "lostBoxTest",
+    "staleExecutorTest",
+    "shutWithABoxTest",
+  ] {
     let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
       ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(directed(run)), Replay::default())
     } else {
@@ -694,9 +758,25 @@ fn place(state: &Observed, c: i64) -> &Place {
   &state.0.places[&c]
 }
 
+/// The model keeps the run and the share of a box that the executor dropped.
+fn keeps_run_of_lost_box(model: &Observed, real: &Observed) -> bool {
+  (waiting(model), shares(model)) == (1, 1) && (waiting(real), shares(real)) == (0, 0)
+}
+
+/// The model gives up after the refusal of an executor that has been replaced.
+/// The kernel asks the one that its dispatcher has now.
+fn gives_up_on_stale_executor(model: &Observed, real: &Observed) -> bool {
+  *place(model, 1) == Place::Idle && matches!(place(real, 1), Place::InExecute { again: true, old: false, .. })
+}
+
+/// The model leaves the executor in a mailbox that has closed.
+fn keeps_link_after_close(model: &Observed, real: &Observed) -> bool {
+  model.0.mailboxes["a"].linked && !real.0.mailboxes["a"].linked
+}
+
 type Differs = fn(&Observed, &Observed) -> bool;
 
-const CONTROLS: [(&str, &str, Differs); 10] = [
+const CONTROLS: [(&str, &str, Differs); 12] = [
   ("refusedStaysScheduledTest", "RefuseAgain", |model, real| {
     model.0.mailboxes["a"].scheduled == Some(true) && real.0.mailboxes["a"].scheduled == Some(false)
   }),
@@ -705,8 +785,10 @@ const CONTROLS: [(&str, &str, Differs); 10] = [
   ("noRecheckTest", "Submit", |model, real| waiting(model) == 1 && waiting(real) == 0),
   ("closeKeepsNumberTest", "Close", |model, real| waiting(model) == 1 && waiting(real) == 0),
   ("closeKeepsShareTest", "Close", |model, real| shares(model) == 1 && shares(real) == 0),
+  ("closeKeepsLinkTest", "Close", keeps_link_after_close),
   ("boxRunsNothingTest", "RunBox", |model, real| waiting(model) == 1 && waiting(real) == 0),
-  ("boxOwnsRunTest", "Submit", |model, real| waiting(model) == 0 && waiting(real) == 1),
+  ("lostBoxKeepsRunTest", "Die", keeps_run_of_lost_box),
+  ("staleGivesUpTest", "Refuse", gives_up_on_stale_executor),
   ("noLookAgainTest", "Finish", |model, real| {
     *place(model, 11) == Place::Idle && matches!(place(real, 11), Place::InExecute { again: false, .. })
   }),
@@ -730,7 +812,7 @@ fn direct_run_rejects_each_broken_protocol() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn direct_run_refusal_matches_quint_spec() {
-  for run in ["refusedAfterCloseTest", "refusedTwiceTest", "closedLateTest", "closedBoxTest"] {
+  for run in ["refusedAfterCloseTest", "refusedTwiceTest", "staleExecutorTest", "closedLateTest", "closedBoxTest"] {
     let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
       ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(refusal_directed(run)), Replay::default())
     } else {
@@ -751,7 +833,7 @@ fn direct_run_refusal_matches_quint_spec() {
   }
 }
 
-const REFUSAL_CONTROLS: [(&str, &str, Differs); 6] = [
+const REFUSAL_CONTROLS: [(&str, &str, Differs); 8] = [
   ("refusedStaysScheduledTest", "RefuseAgain", |model, real| {
     model.0.mailboxes["a"].scheduled == Some(true) && real.0.mailboxes["a"].scheduled == Some(false)
   }),
@@ -760,6 +842,8 @@ const REFUSAL_CONTROLS: [(&str, &str, Differs); 6] = [
   ("noRecheckTest", "Submit", |model, real| waiting(model) == 1 && waiting(real) == 0),
   ("closeKeepsNumberTest", "Close", |model, real| waiting(model) == 1 && waiting(real) == 0),
   ("closeKeepsShareTest", "Close", |model, real| shares(model) == 1 && shares(real) == 0),
+  ("closeKeepsLinkTest", "Close", keeps_link_after_close),
+  ("staleGivesUpTest", "Refuse", gives_up_on_stale_executor),
 ];
 
 #[test]

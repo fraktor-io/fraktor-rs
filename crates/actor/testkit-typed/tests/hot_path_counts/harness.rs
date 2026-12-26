@@ -54,13 +54,15 @@ use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, Rejected
 
 /// The throughput of Pekko's default dispatcher (`reference.conf:622`).
 pub(crate) const THROUGHPUT: usize = 5;
-/// The sections that find the executor when a run is handed over: one of
-/// `DispatcherPool::slots` and one of `LazyDispatcherExecutor::state`.
+/// The sections of the pool in a hand-over of a mailbox that knows its executor.
 ///
 /// Pekko takes no lock here: `registerForExecution` reads the executor from a
-/// volatile field (`Dispatcher.scala:71, 146-154`). This is the count before
-/// a mailbox keeps its executor (stage 4 of #2480), which has to make it 0.
-pub(crate) const POOL_SECTIONS_OF_A_HAND_OVER: usize = 2;
+/// volatile field (`Dispatcher.scala:71, 146-154`). It was 2 while every
+/// hand-over asked the pool (#101).
+pub(crate) const POOL_SECTIONS_OF_A_HAND_OVER: usize = 0;
+/// The sections in which the first hand-over of a mailbox finds the executor:
+/// one of `DispatcherPool::slots` and one of `LazyDispatcherExecutor::state`.
+pub(crate) const POOL_SECTIONS_OF_THE_FIRST_HAND_OVER: usize = 2;
 /// How often a count is taken. Every time has to give the same.
 const REPEATS: usize = 100;
 

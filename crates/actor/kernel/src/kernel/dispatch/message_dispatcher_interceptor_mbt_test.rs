@@ -33,6 +33,7 @@ use serde::Deserialize;
 use spin::Mutex;
 
 use super::super::MessageDispatcherInterceptor;
+use crate::kernel::tests::NoSystem;
 use crate::kernel::{
   actor::{
     actor_path::ActorPath,
@@ -406,7 +407,7 @@ fn divergence_drop_unclosed_mailbox(states: &[State]) -> Option<Divergence> {
   );
   let pool = DispatcherPool::with_dispatchers(vec![Arc::clone(&lazy)], None, None, Box::new(|_| {}), &SpinLockFactory);
   let mut manual = Some(Arc::new(ManualExecutor::<ActorCell>::new(0, None, &SpinLockFactory)));
-  manual.as_ref().expect("manual").install_pool(pool, Arc::new(|_, _| {}));
+  manual.as_ref().expect("manual").install_pool(pool, Arc::new(NoSystem));
   let mut actor: Option<ActorRef> = None;
   let mut mailbox: Option<Arc<Mailbox<ActorCell>>> = None;
 
@@ -489,7 +490,7 @@ fn divergence_close_before_register(states: &[State]) -> Option<Divergence> {
   );
   let pool = DispatcherPool::with_dispatchers(vec![Arc::clone(&lazy)], None, None, Box::new(|_| {}), &SpinLockFactory);
   let manual = Arc::new(ManualExecutor::<ActorCell>::new(0, None, &SpinLockFactory));
-  manual.install_pool(pool, Arc::new(|_, _| {}));
+  manual.install_pool(pool, Arc::new(NoSystem));
   let mut actor: Option<ActorRef> = None;
   let mut mailbox: Option<Arc<Mailbox<ActorCell>>> = None;
   let mut reg_thread: Option<thread::JoinHandle<()>> = None;

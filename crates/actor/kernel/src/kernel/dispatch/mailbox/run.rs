@@ -20,7 +20,7 @@ use alloc::boxed::Box;
 use core::mem::ManuallyDrop;
 use core::ptr;
 
-use fraktor_actor_kernel_domain::dispatch::mailbox::RunNumber;
+use fraktor_actor_port::Runnable;
 
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::calling_thread::ManualTask;
@@ -29,6 +29,7 @@ use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::MailboxCell;
 use crate::kernel::dispatch::mailbox::RunOutcome;
 use crate::kernel::dispatch::mailbox::RunReport;
+use crate::kernel::dispatch::pool::ExecutorLink;
 use crate::kernel::dispatch::Throughput;
 use crate::kernel::sync::Arc;
 
@@ -61,17 +62,45 @@ impl<C: MailboxCell> MailboxRun<C> {
     Self { mailbox }
   }
 
-  /// Leaves the run in its mailbox under the next number, for whoever takes
-  /// it there, and returns the mailbox and that number.
+  /// Leaves the run in its mailbox and makes that mailbox the task for its
+  /// executor, which owns the run from now on. Returns `None` when the mailbox
+  /// has closed, where nothing is left to run.
+  pub(crate) fn into_task(self) -> Option<Runnable> {
+    let mailbox = self.into_mailbox();
+    mailbox.waiting.leave();
+    if mailbox.is_closed_after_leave() {
+      mailbox.give_run_up();
+      return None;
+    }
+    Some(Mailbox::into_task(mailbox))
+  }
+
+  /// Hands the run to the dispatcher of its mailbox. Without a dispatcher (the
+  /// system is gone), the run is dropped here, outside every lock.
   ///
-  /// # Errors
+  /// A mailbox that has been handed over before knows its executor
+  /// ([`ExecutorLink`]). Any other one asks the dispatcher.
   ///
-  /// Hands the run back when its actor is not in the table of the system
-  /// yet, where the end of the system would not find it.
-  pub(crate) fn leave_in_mailbox(self) -> Result<(Arc<Mailbox<C>>, RunNumber), Self> {
-    match self.mailbox.waiting.leave() {
-      | Some(number) => Ok((self.into_mailbox(), number)),
-      | None => Err(self),
+  /// Returns `false` when the dispatcher's executor refused the mailbox twice.
+  /// A caller that sends for an actor cell then reports the receiver
+  /// ([`SharedTables::report_rejected_send`]), as Pekko catches the rejection in
+  /// `actor/dungeon/Dispatch.scala:136-179`.
+  ///
+  /// The run reserved at the end of another one has no sender, and
+  /// [`ManualExecutor::submit_queued`] logs its rejection as uncaught.
+  ///
+  /// The start of an actor does not report it. Pekko does not catch it there
+  /// (`actor/dungeon/Dispatch.scala:130-134`), so it fails the caller of
+  /// `context.actorOf`, or the guardian after `system.actorOf`.
+  ///
+  /// [`SharedTables::report_rejected_send`]: crate::kernel::executor::SharedTables::report_rejected_send
+  pub(crate) fn hand_over(self) -> bool {
+    match self.mailbox.link() {
+      | Some(link) => link.hand_over(self),
+      | None => {
+        let executor = self.mailbox.executor();
+        executor.is_none_or(|executor| executor.submit(ManualTask::Run(self)))
+      },
     }
   }
 
@@ -155,12 +184,12 @@ impl<C: MailboxCell> MailboxRun<C> {
 impl<C: MailboxCell> Mailbox<C> {
   /// Reserves the mailbox once without waiting on a calling-thread run.
   pub(super) fn schedule_once(mailbox: &Arc<Self>) -> bool {
-    Self::try_schedule(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)))
+    Self::try_schedule(mailbox).is_none_or(MailboxRun::hand_over)
   }
 
   /// Reserves the mailbox and, when this call wins, hands the run to the
   /// dispatcher. Returns `false` when the dispatcher's executor refused the
-  /// ticket of this call twice ([`hand_over`](Self::hand_over)).
+  /// ticket of this call twice ([`MailboxRun::hand_over`]).
   pub(crate) fn schedule(mailbox: &Arc<Self>) -> bool {
     if mailbox.runs_on_calling_thread() {
       return Self::dispatch_calling_thread(mailbox, mailbox.has_system_messages());
@@ -202,32 +231,34 @@ impl<C: MailboxCell> Mailbox<C> {
     team.reserve_idle(|| pool.zip(self.pool_slot).is_some_and(|(pool, slot)| pool.is_at_full_throttle(slot)))
   }
 
-  /// Hands `task` to the dispatcher of this mailbox. The caller keeps this
-  /// mailbox until its executor has answered. Without a dispatcher (the system
-  /// is gone), the task is dropped here, outside every lock.
-  ///
-  /// Returns `false` when the dispatcher's executor refused the ticket of this
-  /// call twice. The task itself may still run, when another ticket or the end of the
-  /// system has taken it. A caller that sends for an actor cell then reports the
-  /// receiver ([`SharedTables::report_rejected_send`]), as Pekko catches the
-  /// rejection in `actor/dungeon/Dispatch.scala:136-179`.
-  ///
-  /// The run reserved at the end of another one has no sender, and
-  /// [`ManualExecutor::submit_queued`] logs its rejection as uncaught.
-  ///
-  /// The start of an actor does not report it. Pekko does not catch it there
-  /// (`actor/dungeon/Dispatch.scala:130-134`), so it fails the caller of
-  /// `context.actorOf`, or the guardian after `system.actorOf`.
-  ///
-  /// [`SharedTables::report_rejected_send`]: crate::kernel::executor::SharedTables::report_rejected_send
-  pub(crate) fn hand_over(&self, task: ManualTask<C>) -> bool {
-    self.executor().is_none_or(|executor| executor.submit_from(task, Some(self)))
-  }
-
-  /// Returns the dispatcher of this mailbox, while its system is alive. The
-  /// only place that follows the way back.
+  /// Returns the dispatcher of this mailbox, while its system is alive.
   pub(crate) fn executor(&self) -> Option<Arc<ManualExecutor<C>>> {
     self.executor.upgrade()
+  }
+
+  /// Returns what the mailbox keeps of its executor, for one hand-over or one
+  /// run, or `None` before the first hand-over and once the mailbox has closed.
+  /// Only the holder of the scheduled bit asks.
+  pub(crate) fn link(&self) -> Option<Arc<ExecutorLink<C>>> {
+    let AcquireCell::Acquired(kept) = self.link.acquire() else {
+      return None;
+    };
+    let link = Arc::clone(&kept);
+    // A mailbox that has closed meanwhile does not take it back.
+    drop(self.link.release(kept));
+    Some(link)
+  }
+
+  /// Keeps `link` in place of the one before. A closed mailbox keeps none.
+  pub(crate) fn keep_link(&self, link: Arc<ExecutorLink<C>>) {
+    let before = self.link.acquire();
+    let unkept = self.link.release(Box::new(link));
+    drop((before, unkept));
+  }
+
+  /// Returns whether a run may wait in the mailbox.
+  pub(crate) fn is_in_table(&self) -> bool {
+    self.waiting.is_in_table()
   }
 
   /// Lets the run of this mailbox wait in it from now on, as its actor comes
@@ -241,24 +272,11 @@ impl<C: MailboxCell> Mailbox<C> {
     self.waiting.is_waiting()
   }
 
-  /// Takes the run `number` out of `mailbox`.
-  ///
-  /// # Errors
-  ///
-  /// Hands the mailbox back when that run has left it.
-  pub(crate) fn claim(mailbox: Arc<Self>, number: RunNumber) -> Result<MailboxRun<C>, Arc<Self>> {
-    if mailbox.waiting.take(number) {
-      Ok(MailboxRun::new(mailbox))
-    } else {
-      Err(mailbox)
-    }
-  }
-
-  /// Takes the run that waits in `mailbox`, whichever it is, for the thread of
-  /// the executor that got the mailbox. A mailbox has one waiting run at most.
+  /// Takes the run that waits in `mailbox`, for the thread whose task it is.
+  /// Returns `None` when a close has taken it.
   pub(crate) fn claim_waiting(mailbox: Arc<Self>) -> Option<MailboxRun<C>> {
-    mailbox.waiting.take_any()?;
-    Some(MailboxRun::new(mailbox))
+    let taken = mailbox.waiting.take();
+    taken.then(|| MailboxRun::new(mailbox))
   }
 
   /// Returns whether the mailbox has closed, for the thread that has just left

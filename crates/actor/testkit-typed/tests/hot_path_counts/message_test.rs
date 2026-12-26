@@ -37,7 +37,7 @@ use super::harness::{
 /// merge. The amortized 0.2 beside them was the boxed ticket of a run, which is
 /// gone (#2480).
 #[test]
-fn a_send_makes_two_allocations_and_takes_only_the_locks_of_the_pool() {
+fn a_send_makes_two_allocations_and_takes_no_lock() {
   let path = Path::of("child", |rig| {
     let child = rig.child();
     move || child.tell(1_u32, child.no_sender())

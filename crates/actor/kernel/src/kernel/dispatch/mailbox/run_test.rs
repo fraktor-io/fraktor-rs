@@ -56,7 +56,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Takes the run that waits in `this`, if any (for MBT replays driving
   /// individual mailbox runs).
   pub(crate) fn take_waiting_run(this: &Arc<Self>) -> Option<MailboxRun<C>> {
-    this.waiting.take_any().map(|_| MailboxRun::new(Arc::clone(this)))
+    Self::claim_waiting(Arc::clone(this))
   }
 }
 

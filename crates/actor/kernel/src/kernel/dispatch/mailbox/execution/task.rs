@@ -35,14 +35,16 @@ unsafe fn run_mailbox<C: MailboxCell>(data: *const ()) {
   Mailbox::enter_slot(unsafe { Arc::from_raw(data.cast::<Mailbox<C>>()) });
 }
 
-/// Releases the reference to the mailbox at `data` without a run.
+/// Releases the reference to the mailbox at `data` without a run, and gives up
+/// the run that the task owned.
 ///
 /// # Safety
 ///
 /// As for [`run_mailbox`].
 unsafe fn drop_mailbox<C>(data: *const ()) {
   // SAFETY: the caller hands the reference over.
-  drop(unsafe { Arc::from_raw(data.cast::<Mailbox<C>>()) });
+  let mailbox = unsafe { Arc::from_raw(data.cast::<Mailbox<C>>()) };
+  mailbox.give_run_up();
 }
 
 impl<C: MailboxCell> Mailbox<C> {
@@ -68,11 +70,24 @@ impl<C: MailboxCell> Mailbox<C> {
     unsafe { Runnable::from_raw(data, &Self::TASK) }.with_affinity_key(data as usize)
   }
 
-  /// Hands the mailbox to its system, on a thread of its executor. Does
-  /// nothing once the system is gone.
+  /// Runs the mailbox in its system, on a thread of its executor. Does nothing
+  /// once the mailbox has closed. The thread keeps its own reference to the
+  /// link, because the mailbox may close in this run, or run elsewhere after it.
   fn enter_slot(mailbox: Arc<Self>) {
-    if let Some((slot, runner)) = mailbox.pool_slot.zip(mailbox.runner.clone()) {
-      runner(slot, Some(mailbox));
+    let link = mailbox.link();
+    if let Some((run, link)) = Self::claim_waiting(mailbox).zip(link) {
+      link.run(run);
+    }
+  }
+}
+
+impl<C> Mailbox<C> {
+  /// Gives up the run that waits in the mailbox, unless a close has taken it.
+  /// The mailbox stays scheduled, as Pekko's does when its executor drops it or
+  /// throws anything but a rejection (`Dispatcher.scala:146-171`).
+  pub(crate) fn give_run_up(&self) {
+    if self.waiting.take() {
+      self.release_reservation();
     }
   }
 }

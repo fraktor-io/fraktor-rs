@@ -137,7 +137,6 @@ use crate::kernel::dispatch::calling_thread::CountedTask;
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::calling_thread::ReadyTask;
-use crate::kernel::dispatch::calling_thread::SlotRunner;
 use crate::kernel::dispatch::calling_thread::Turn;
 #[cfg(feature = "test-support")]
 use crate::kernel::dispatch::mailbox::AcquireCell;
@@ -149,6 +148,7 @@ use crate::kernel::dispatch::mailbox::Next;
 use crate::kernel::dispatch::mailbox::ReservationTracker;
 use crate::kernel::dispatch::mailbox::RunOutcome as MailboxOutcome;
 use crate::kernel::dispatch::message_queue::LoggerQueue;
+use crate::kernel::dispatch::pool::ExecutorLink;
 use crate::kernel::dispatch::CauseOrigin;
 use crate::kernel::dispatch::DispatcherKind;
 use crate::kernel::dispatch::Dispatchers;
@@ -2964,7 +2964,7 @@ impl SharedTables {
   /// team has a message left that `mailbox` does not take. Returns `false`
   /// when the executor refused that run twice ([`Mailbox::hand_over`]).
   fn wake_teammate(mailbox: &Mailbox<ActorCell>) -> bool {
-    mailbox.reserve_teammate().is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)))
+    mailbox.reserve_teammate().is_none_or(MailboxRun::hand_over)
   }
 
   /// Handles `Watch` in the run of `cell` (Pekko's `DeathWatch.addWatcher`).
@@ -4420,6 +4420,28 @@ impl SharedTables {
     report.delivered > 0
   }
 
+  /// Runs `run`, whose mailbox a thread got from its executor
+  /// (`Mailbox.scala:262-272`). When messages are left, the same reference to
+  /// the mailbox goes back to the executor through `link`.
+  pub(super) fn run_handed_mailbox(&self, run: MailboxRun<ActorCell>, link: &ExecutorLink<ActorCell>) {
+    if self.is_terminated() {
+      return;
+    }
+    self.fire_due_timers();
+    // The run ends before an unwind requests the end, as in `run_task`.
+    let fatal = FatalTerminateOnUnwind::new(self);
+    let mut env = self;
+    let report = run.run(&mut env, None);
+    if let MailboxOutcome::Again(again) = report.outcome {
+      if !link.hand_over(again) {
+        self.report_uncaught_rejection();
+      }
+    }
+    self.finish_run();
+    fatal.disarm();
+    self.manual.hand_parked_tickets_over();
+  }
+
   /// Returns how long one sleep for an arrival may last. Several callers may
   /// sleep on the one arrival signal at once, and one that wakes takes the
   /// signal from the others; each sleep is kept short so that the others look
@@ -5226,7 +5248,7 @@ impl SharedTables {
         if mailbox.pool_slot().is_some() {
           // Its dispatcher runs it on a thread of its own (#256).
           recipient.catch_send(&mailbox, || {
-            recipient.report_unless(mailbox.hand_over(ManualTask::Run(run)), &mailbox);
+            recipient.report_unless(run.hand_over(), &mailbox);
           });
         } else {
           self.run_mailbox(run, budget);
@@ -6402,26 +6424,6 @@ impl Executor {
       drop(refused);
       error
     })
-  }
-
-  /// Lets the threads of the pools into the system `gate`. A mailbox or a
-  /// ticket that outlives its system does nothing.
-  pub(super) fn slot_runner(gate: Weak<Self>) -> SlotRunner<ActorCell> {
-    type Enter = dyn Fn(usize, Option<Arc<Mailbox<ActorCell>>>) + Send + Sync;
-    let enter: Box<Enter> = Box::new(move |slot, mailbox| {
-      if let Some(gate) = gate.upgrade() {
-        Self::run_pooled_ticket(&gate, slot, mailbox);
-      }
-    });
-    Arc::from(enter)
-  }
-
-  /// Runs `mailbox`, which a thread of the executor `slot` got, or one ticket
-  /// for other work of that slot, directly on the worker thread (#1224).
-  fn run_pooled_ticket(executor: &Executor, slot: usize, mailbox: Option<Arc<Mailbox<ActorCell>>>) {
-    Self::lend(executor, |executor| {
-      executor.run_ticket(slot, mailbox);
-    });
   }
 
   /// Keeps `this` and `extensions` alive until background termination completes

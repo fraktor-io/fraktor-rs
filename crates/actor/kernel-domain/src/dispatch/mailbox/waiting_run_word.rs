@@ -14,36 +14,35 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Pure transitions of the word that holds the waiting run of a mailbox.
-
-use super::RunNumber;
+//! Pure transitions of the word that tells whether a mailbox keeps a run.
 
 #[cfg(test)]
 #[path = "waiting_run_word_test.rs"]
 mod tests;
 
-/// The run of a mailbox that waits in the mailbox itself, as one word.
+/// Whether the run of a mailbox waits in the mailbox itself, as one word.
 ///
-/// A waiting run is a number, and whoever takes the number owns the run and
-/// its reservation. Bit 0 tells whether the run of the last number waits
-/// here. Bit 1 tells whether the actor is in the table of its system, which
-/// alone lets a run wait here: the end of the system looks for waiting runs
-/// in the mailboxes of the table. The last number drawn lives from bit 2 up.
-/// The atomic shell in `fraktor-actor-kernel` owns the compare-and-swaps.
+/// Bit 0 tells whether a run waits here. Whoever clears it owns the run and
+/// its reservation. Bit 1 tells whether the actor is in the table of its
+/// system, which alone lets a run wait here: the end of the system closes the
+/// mailboxes of the table, and a close takes the run that waits.
+///
+/// The run has no name. A mailbox stays scheduled from the hand-over of a run
+/// until that run is over, as in Pekko (`Mailbox.scala:216-237`,
+/// `Dispatcher.scala:146-171`), so there is no second one to tell it from.
+/// The atomic shell in `fraktor-actor-kernel` applies the transitions.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(test, derive(Debug))]
-pub struct WaitingRunWord(u64);
+pub struct WaitingRunWord(u32);
 
 impl WaitingRunWord {
-  /// Bit 0: the run of the last number waits in the mailbox.
-  pub const WAITING: u64 = 1;
+  /// Bit 0: a run waits in the mailbox.
+  pub const WAITING: u32 = 1;
   /// Bit 1: the actor is in the table (once set it never clears).
-  pub const IN_TABLE: u64 = 2;
-  /// Bit 2+: the unit of the number.
-  pub const NUMBER_UNIT: u64 = 4;
+  pub const IN_TABLE: u32 = 2;
 
-  /// The word of a new mailbox: no number drawn, nothing waits, and the
-  /// actor is not in the table.
+  /// The word of a new mailbox: nothing waits, and the actor is not in the
+  /// table.
   #[must_use]
   pub const fn new() -> Self {
     Self(0)
@@ -51,21 +50,14 @@ impl WaitingRunWord {
 
   /// Wraps a raw word read from an atomic cell.
   #[must_use]
-  pub const fn from_raw(word: u64) -> Self {
+  pub const fn from_raw(word: u32) -> Self {
     Self(word)
   }
 
   /// Returns the underlying raw word.
   #[must_use]
-  pub const fn raw(self) -> u64 {
+  pub const fn raw(self) -> u32 {
     self.0
-  }
-
-  /// Returns the word in which the run `number` waits. There is only one, so
-  /// a compare-and-swap that expects it takes this run and no other.
-  #[must_use]
-  pub const fn waiting(number: RunNumber) -> Self {
-    Self(number.get() * Self::NUMBER_UNIT + Self::IN_TABLE + Self::WAITING)
   }
 
   /// Returns whether a run waits in the mailbox.
@@ -80,28 +72,10 @@ impl WaitingRunWord {
     (self.0 & Self::IN_TABLE) != 0
   }
 
-  /// Returns the last number drawn.
+  /// Returns the word after a run has been left in the mailbox.
   #[must_use]
-  pub const fn number(self) -> RunNumber {
-    RunNumber::new(self.0 / Self::NUMBER_UNIT)
-  }
-
-  /// Draws the next number, for a run that waits somewhere else. Only the
-  /// run that holds the scheduled bit draws, so no run waits here.
-  #[must_use]
-  pub const fn draw(self) -> Self {
-    Self(self.0 + Self::NUMBER_UNIT)
-  }
-
-  /// Draws the next number and leaves its run in the mailbox. Returns `None`
-  /// while the actor is not in the table.
-  #[must_use]
-  pub const fn leave(self) -> Option<Self> {
-    if self.is_in_table() {
-      Some(Self(self.draw().0 | Self::WAITING))
-    } else {
-      None
-    }
+  pub const fn left(self) -> Self {
+    Self(self.0 | Self::WAITING)
   }
 
   /// Returns the word after the waiting run has been taken.
