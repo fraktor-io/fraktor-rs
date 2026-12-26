@@ -20,6 +20,17 @@ set_option maxRecDepth 2048
 
 namespace fraktor_stream_kernel_domain
 
+/-- [fraktor_stream_kernel_domain::actor_interop::log_level_kind::LogLevelKind]
+    Source: 'crates/stream/kernel-domain/src/actor_interop/log_level_kind.rs', lines 21:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive actor_interop.log_level_kind.LogLevelKind where
+| Off : actor_interop.log_level_kind.LogLevelKind
+| Error : actor_interop.log_level_kind.LogLevelKind
+| Warning : actor_interop.log_level_kind.LogLevelKind
+| Info : actor_interop.log_level_kind.LogLevelKind
+| Debug : actor_interop.log_level_kind.LogLevelKind
+
 /-- [fraktor_stream_kernel_domain::async_time::backpressure_deadline::BackpressureDeadline]
     Source: 'crates/stream/kernel-domain/src/async_time/backpressure_deadline.rs', lines 21:0-24:1
     Visibility: public -/
@@ -40,6 +51,14 @@ structure async_time.idle_deadline.IdleDeadline where
 inductive async_time.keep_alive_decision.KeepAliveDecision where
 | Inject : async_time.keep_alive_decision.KeepAliveDecision
 | Reschedule : Std.I64 → async_time.keep_alive_decision.KeepAliveDecision
+
+/-- [fraktor_stream_kernel_domain::async_time::restart_log_levels::RestartLogLevels]
+    Source: 'crates/stream/kernel-domain/src/async_time/restart_log_levels.rs', lines 23:0-27:1
+    Visibility: public -/
+structure async_time.restart_log_levels.RestartLogLevels where
+  level : actor_interop.log_level_kind.LogLevelKind
+  critical : actor_interop.log_level_kind.LogLevelKind
+  critical_after : Std.I32
 
 /-- [fraktor_stream_kernel_domain::async_time::restart_window::RestartWindow]
     Source: 'crates/stream/kernel-domain/src/async_time/restart_window.rs', lines 25:0-28:1

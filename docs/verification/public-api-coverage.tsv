@@ -1271,6 +1271,25 @@ pub const fn fraktor_stream_kernel::async_time::TimerFiring::key(self) -> TimerK
 pub const fn fraktor_stream_kernel::async_time::TimerFiring::stage_id(self) -> usize	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::TimerKey::id(self) -> u32	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::TimerKey::new(id: u32) -> Self	gap-stream-runtime
+pub const fn fraktor_stream_kernel::async_time::restart::CancellationDelayAttribute::duration(&self) -> Duration	stored-value
+pub const fn fraktor_stream_kernel::async_time::restart::CancellationDelayAttribute::new(duration: Duration) -> Self	stream-restart-operators
+pub const fn fraktor_stream_kernel::async_time::restart::RestartLogSettings::critical_log_level(&self) -> LogLevel	stored-value
+pub const fn fraktor_stream_kernel::async_time::restart::RestartLogSettings::critical_log_level_after(&self) -> i32	stored-value
+pub const fn fraktor_stream_kernel::async_time::restart::RestartLogSettings::log_level(&self) -> LogLevel	stored-value
+pub const fn fraktor_stream_kernel::async_time::restart::RestartLogSettings::new(log_level: LogLevel) -> Self	data-value
+pub const fn fraktor_stream_kernel::async_time::restart::RestartLogSettings::with_critical_log_level(mut self, critical_level: LogLevel, after_errors: i32) -> Self	data-value
+pub const fn fraktor_stream_kernel::async_time::restart::RestartLogSettings::with_log_level(mut self, level: LogLevel) -> Self	data-value
+pub const fn fraktor_stream_kernel::async_time::restart::RestartSettings::log_settings(&self) -> &RestartLogSettings	stored-value
+pub const fn fraktor_stream_kernel::async_time::restart::RestartSettings::max_backoff(&self) -> Duration	stored-value
+pub const fn fraktor_stream_kernel::async_time::restart::RestartSettings::max_restarts(&self) -> i32	stored-value
+pub const fn fraktor_stream_kernel::async_time::restart::RestartSettings::max_restarts_within(&self) -> Duration	stored-value
+pub const fn fraktor_stream_kernel::async_time::restart::RestartSettings::min_backoff(&self) -> Duration	stored-value
+pub const fn fraktor_stream_kernel::async_time::restart::RestartSettings::random_factor(&self) -> f64	stored-value
+pub const fn fraktor_stream_kernel::async_time::restart::RestartSettings::with_log_settings(mut self, log_settings: RestartLogSettings) -> Self	data-value
+pub const fn fraktor_stream_kernel::async_time::restart::RestartSettings::with_max_backoff(mut self, max_backoff: Duration) -> Self	stream-restart-operators
+pub const fn fraktor_stream_kernel::async_time::restart::RestartSettings::with_max_restarts(mut self, count: i32, within: Duration) -> Self	stream-restart-operators
+pub const fn fraktor_stream_kernel::async_time::restart::RestartSettings::with_min_backoff(mut self, min_backoff: Duration) -> Self	stream-restart-operators
+pub const fn fraktor_stream_kernel::async_time::restart::RestartSettings::with_random_factor(mut self, random_factor: f64) -> Self	stream-restart-operators
 pub const fn fraktor_stream_kernel::async_time::throttle::ThrottleStage::rate(&self) -> ThrottleRate	stored-value
 pub const fn fraktor_stream_kernel::async_time::timers::BackpressureTimeoutStage::new(timeout: Duration) -> Self	stream-timeout-stages
 pub const fn fraktor_stream_kernel::async_time::timers::CompletionTimeoutStage::new(timeout: Duration) -> Self	stream-timeout-stages
@@ -1576,11 +1595,14 @@ pub const fn fraktor_stream_kernel_domain::async_time::IdleDeadline::next_deadli
 pub const fn fraktor_stream_kernel_domain::async_time::IdleDeadline::on_activity(self, now: i64, timeout_nanos: i64) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::async_time::IdleDeadline::start(now: i64, timeout_nanos: i64) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::async_time::KeepAliveDecision::decide(deadline: IdleDeadline, now: i64) -> Self	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::RestartWindow::max_restarts_reached(self, now: i64, max_restarts: i32) -> (Self, bool)	gap-stream-domain
+pub const fn fraktor_stream_kernel_domain::async_time::RestartLogLevels::level_for(self, restart_count: i32, least: LogLevelKind) -> LogLevelKind	stream-restart-log-level
+pub const fn fraktor_stream_kernel_domain::async_time::RestartLogLevels::new(level: LogLevelKind, critical: LogLevelKind, critical_after: i32) -> Self	stream-restart-log-level
+pub const fn fraktor_stream_kernel_domain::async_time::RestartWindow::is_overdue(self, now: i64) -> bool	stream-restart-window
+pub const fn fraktor_stream_kernel_domain::async_time::RestartWindow::max_restarts_reached(self, now: i64, max_restarts: i32) -> (Self, bool)	stream-restart-window
 pub const fn fraktor_stream_kernel_domain::async_time::RestartWindow::new(now: i64, within_nanos: i64) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::async_time::RestartWindow::on_restart(self, now: i64, within_nanos: i64) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::async_time::RestartWindow::restart_count(self) -> i32	gap-stream-domain
-pub const fn fraktor_stream_kernel_domain::async_time::RestartWindow::schedule_restart(self) -> Self	gap-stream-domain
+pub const fn fraktor_stream_kernel_domain::async_time::RestartWindow::schedule_restart(self) -> Self	stream-restart-window
 pub const fn fraktor_stream_kernel_domain::async_time::RetryBudget::is_exhausted(self, max_retries: i32) -> bool	stream-retry-flow
 pub const fn fraktor_stream_kernel_domain::async_time::RetryBudget::new() -> Self	stream-retry-flow
 pub const fn fraktor_stream_kernel_domain::async_time::RetryBudget::plan_retry(self) -> Self	stream-retry-flow
@@ -5912,6 +5934,14 @@ pub fn fraktor_stream_kernel::async_time::StageTimers::release(&self)	gap-stream
 pub fn fraktor_stream_kernel::async_time::StageTimers::schedule_once(&self, key: TimerKey, delay: Duration)	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::StageTimers::schedule_with_fixed_delay(&self, key: TimerKey, initial_delay: Duration, delay: Duration)	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::TimerHandler::on_timer(&mut self, cx: &mut StageContext<'_>, key: TimerKey) -> Result<(), StreamError>	gap-stream-runtime
+pub fn fraktor_stream_kernel::async_time::restart::RestartFlow::on_failures_with_backoff<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static>(settings: RestartSettings, factory: impl Fn() -> Flow<In, Out, Mat> + Send + Sync + 'static) -> Flow<In, Out, NotUsed>	stream-restart-operators
+pub fn fraktor_stream_kernel::async_time::restart::RestartFlow::with_backoff<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static>(settings: RestartSettings, factory: impl Fn() -> Flow<In, Out, Mat> + Send + Sync + 'static) -> Flow<In, Out, NotUsed>	stream-restart-operators
+pub fn fraktor_stream_kernel::async_time::restart::RestartSettings::new(min_backoff: Duration, max_backoff: Duration, random_factor: f64) -> Self	stream-restart-operators
+pub fn fraktor_stream_kernel::async_time::restart::RestartSettings::restarts_on(&self, error: &StreamError) -> bool	stream-restart-operators
+pub fn fraktor_stream_kernel::async_time::restart::RestartSettings::with_restart_on(mut self, restart_on: impl Fn(&StreamError) -> bool + Send + Sync + 'static) -> Self	stream-restart-operators
+pub fn fraktor_stream_kernel::async_time::restart::RestartSink::with_backoff<In: Send + 'static, Mat: Send + 'static>(settings: RestartSettings, factory: impl Fn() -> Sink<In, Mat> + Send + Sync + 'static) -> Sink<In, NotUsed>	stream-restart-operators
+pub fn fraktor_stream_kernel::async_time::restart::RestartSource::on_failures_with_backoff<Out: Send + 'static, Mat: Send + 'static>(settings: RestartSettings, factory: impl Fn() -> Source<Out, Mat> + Send + Sync + 'static) -> Source<Out>	stream-restart-operators
+pub fn fraktor_stream_kernel::async_time::restart::RestartSource::with_backoff<Out: Send + 'static, Mat: Send + 'static>(settings: RestartSettings, factory: impl Fn() -> Source<Out, Mat> + Send + Sync + 'static) -> Source<Out>	stream-restart-operators
 pub fn fraktor_stream_kernel::async_time::throttle::RateExceededError::message(&self) -> &str	stored-value
 pub fn fraktor_stream_kernel::async_time::throttle::RateExceededError::new(message: impl Into<String>) -> Self	data-value
 pub fn fraktor_stream_kernel::async_time::throttle::ThrottleStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> Result<StageLogic, StreamError>	stream-blueprint-reuse
@@ -9830,6 +9860,7 @@ pub mod fraktor_stream_kernel::async_map::map_async	namespace
 pub mod fraktor_stream_kernel::async_map::map_async_partitioned	namespace
 pub mod fraktor_stream_kernel::async_map::map_async_unordered	namespace
 pub mod fraktor_stream_kernel::async_time	namespace
+pub mod fraktor_stream_kernel::async_time::restart	namespace
 pub mod fraktor_stream_kernel::async_time::throttle	namespace
 pub mod fraktor_stream_kernel::async_time::timers	namespace
 pub mod fraktor_stream_kernel::kernel	namespace
@@ -10745,6 +10776,12 @@ pub struct fraktor_stream_kernel::async_time::StageTimerRegistry	gap-stream-runt
 pub struct fraktor_stream_kernel::async_time::StageTimers	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::TimerFiring	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::TimerKey	gap-stream-runtime
+pub struct fraktor_stream_kernel::async_time::restart::CancellationDelayAttribute	data-value
+pub struct fraktor_stream_kernel::async_time::restart::RestartFlow	namespace-type
+pub struct fraktor_stream_kernel::async_time::restart::RestartLogSettings	data-value
+pub struct fraktor_stream_kernel::async_time::restart::RestartSettings	data-value
+pub struct fraktor_stream_kernel::async_time::restart::RestartSink	namespace-type
+pub struct fraktor_stream_kernel::async_time::restart::RestartSource	namespace-type
 pub struct fraktor_stream_kernel::async_time::throttle::RateExceededError	data-value
 pub struct fraktor_stream_kernel::async_time::throttle::ThrottleStage<T>	stream-throttle-token-bucket
 pub struct fraktor_stream_kernel::async_time::timers::BackpressureTimeoutStage	stream-timeout-stages
@@ -11002,6 +11039,7 @@ pub struct fraktor_stream_kernel_domain::async_slots::MapAsyncParallelism	data-v
 pub struct fraktor_stream_kernel_domain::async_time::BackoffDelay	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::async_time::BackpressureDeadline	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::async_time::IdleDeadline	gap-stream-domain
+pub struct fraktor_stream_kernel_domain::async_time::RestartLogLevels	data-value
 pub struct fraktor_stream_kernel_domain::async_time::RestartWindow	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::async_time::RetryBudget	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::async_time::ThrottleRate	gap-stream-domain

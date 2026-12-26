@@ -214,6 +214,57 @@ def async_time.keep_alive_decision.KeepAliveDecision.decide
     ok (async_time.keep_alive_decision.KeepAliveDecision.Reschedule i1)
   else ok async_time.keep_alive_decision.KeepAliveDecision.Inject
 
+/-- [fraktor_stream_kernel_domain::async_time::restart_log_levels::{fraktor_stream_kernel_domain::async_time::restart_log_levels::RestartLogLevels}::new]:
+    Source: 'crates/stream/kernel-domain/src/async_time/restart_log_levels.rs', lines 32:2-34:3
+    Visibility: public -/
+def async_time.restart_log_levels.RestartLogLevels.new
+  (level : actor_interop.log_level_kind.LogLevelKind)
+  (critical : actor_interop.log_level_kind.LogLevelKind)
+  (critical_after : Std.I32) :
+  Result async_time.restart_log_levels.RestartLogLevels
+  := do
+  ok { level, critical, critical_after }
+
+/-- [fraktor_stream_kernel_domain::async_time::restart_log_levels::{fraktor_stream_kernel_domain::async_time::restart_log_levels::RestartLogLevels}::verbosity]:
+    Source: 'crates/stream/kernel-domain/src/async_time/restart_log_levels.rs', lines 49:2-57:3 -/
+def async_time.restart_log_levels.RestartLogLevels.verbosity
+  (level : actor_interop.log_level_kind.LogLevelKind) : Result Std.U8 := do
+  match level with
+  | actor_interop.log_level_kind.LogLevelKind.Off => ok 0#u8
+  | actor_interop.log_level_kind.LogLevelKind.Error => ok 1#u8
+  | actor_interop.log_level_kind.LogLevelKind.Warning => ok 2#u8
+  | actor_interop.log_level_kind.LogLevelKind.Info => ok 3#u8
+  | actor_interop.log_level_kind.LogLevelKind.Debug => ok 4#u8
+
+/-- [fraktor_stream_kernel_domain::async_time::restart_log_levels::{fraktor_stream_kernel_domain::async_time::restart_log_levels::RestartLogLevels}::level_for]:
+    Source: 'crates/stream/kernel-domain/src/async_time/restart_log_levels.rs', lines 39:2-46:3
+    Visibility: public -/
+def async_time.restart_log_levels.RestartLogLevels.level_for
+  (self : async_time.restart_log_levels.RestartLogLevels)
+  (restart_count : Std.I32) (least : actor_interop.log_level_kind.LogLevelKind)
+  :
+  Result actor_interop.log_level_kind.LogLevelKind
+  := do
+  let level ←
+    if restart_count >= self.critical_after
+    then ok self.critical
+    else ok self.level
+  let b ←
+    match level with
+    | actor_interop.log_level_kind.LogLevelKind.Off => ok true
+    | actor_interop.log_level_kind.LogLevelKind.Error => ok false
+    | actor_interop.log_level_kind.LogLevelKind.Warning => ok false
+    | actor_interop.log_level_kind.LogLevelKind.Info => ok false
+    | actor_interop.log_level_kind.LogLevelKind.Debug => ok false
+  if b
+  then ok level
+  else
+    let i ← async_time.restart_log_levels.RestartLogLevels.verbosity level
+    let i1 ← async_time.restart_log_levels.RestartLogLevels.verbosity least
+    if i >= i1
+    then ok level
+    else ok least
+
 /-- [fraktor_stream_kernel_domain::async_time::restart_window::{fraktor_stream_kernel_domain::async_time::restart_window::RestartWindow}::new]:
     Source: 'crates/stream/kernel-domain/src/async_time/restart_window.rs', lines 33:2-35:3
     Visibility: public -/
@@ -224,22 +275,33 @@ def async_time.restart_window.RestartWindow.new
   let i ← lift (core.num.I64.wrapping_add now within_nanos)
   ok { restart_count := 0#i32, reset_deadline := i }
 
+/-- [fraktor_stream_kernel_domain::async_time::restart_window::{fraktor_stream_kernel_domain::async_time::restart_window::RestartWindow}::is_overdue]:
+    Source: 'crates/stream/kernel-domain/src/async_time/restart_window.rs', lines 39:2-41:3
+    Visibility: public -/
+def async_time.restart_window.RestartWindow.is_overdue
+  (self : async_time.restart_window.RestartWindow) (now : Std.I64) :
+  Result Bool
+  := do
+  let i ← lift (core.num.I64.wrapping_sub self.reset_deadline now)
+  ok (i < 0#i64)
+
 /-- [fraktor_stream_kernel_domain::async_time::restart_window::{fraktor_stream_kernel_domain::async_time::restart_window::RestartWindow}::max_restarts_reached]:
-    Source: 'crates/stream/kernel-domain/src/async_time/restart_window.rs', lines 40:2-43:3
+    Source: 'crates/stream/kernel-domain/src/async_time/restart_window.rs', lines 46:2-49:3
     Visibility: public -/
 def async_time.restart_window.RestartWindow.max_restarts_reached
   (self : async_time.restart_window.RestartWindow) (now : Std.I64)
   (max_restarts : Std.I32) :
   Result (async_time.restart_window.RestartWindow × Bool)
   := do
-  let i ← lift (core.num.I64.wrapping_sub self.reset_deadline now)
-  let count ← if i < 0#i64
-                then ok 0#i32
-                else ok self.restart_count
-  ok ({ self with restart_count := count }, count = max_restarts)
+  let b ← async_time.restart_window.RestartWindow.is_overdue self now
+  let (self1, count) ←
+    if b
+    then ok (self, 0#i32)
+    else ok (self, self.restart_count)
+  ok ({ self1 with restart_count := count }, count = max_restarts)
 
 /-- [fraktor_stream_kernel_domain::async_time::restart_window::{fraktor_stream_kernel_domain::async_time::restart_window::RestartWindow}::schedule_restart]:
-    Source: 'crates/stream/kernel-domain/src/async_time/restart_window.rs', lines 47:2-50:3
+    Source: 'crates/stream/kernel-domain/src/async_time/restart_window.rs', lines 53:2-56:3
     Visibility: public -/
 def async_time.restart_window.RestartWindow.schedule_restart
   (self : async_time.restart_window.RestartWindow) :
@@ -252,7 +314,7 @@ def async_time.restart_window.RestartWindow.schedule_restart
     ok { self with restart_count := count }
 
 /-- [fraktor_stream_kernel_domain::async_time::restart_window::{fraktor_stream_kernel_domain::async_time::restart_window::RestartWindow}::on_restart]:
-    Source: 'crates/stream/kernel-domain/src/async_time/restart_window.rs', lines 54:2-56:3
+    Source: 'crates/stream/kernel-domain/src/async_time/restart_window.rs', lines 60:2-62:3
     Visibility: public -/
 def async_time.restart_window.RestartWindow.on_restart
   (self : async_time.restart_window.RestartWindow) (now : Std.I64)

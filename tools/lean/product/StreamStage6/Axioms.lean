@@ -13,6 +13,8 @@ import StreamStage6
 #print axioms StreamStage6.Proofs.idle_not_expired_at_activity
 #print axioms StreamStage6.Proofs.backpressure_not_expired_after_pull
 #print axioms StreamStage6.Proofs.keep_alive_injects_only_after_deadline
+#print axioms StreamStage6.Proofs.overdue_after_the_deadline
+#print axioms StreamStage6.Proofs.overdue_iff_now_is_later
 #print axioms StreamStage6.Proofs.overdue_window_resets_count
 #print axioms StreamStage6.Proofs.unlimited_restarts_never_reached
 #print axioms StreamStage6.Proofs.restart_count_never_exceeds_max
@@ -21,3 +23,9 @@ import StreamStage6
 #print axioms StreamStage6.Proofs.jitter_never_shortens_backoff
 #print axioms StreamStage6.Proofs.effective_burst_total
 #print axioms StreamStage6.Proofs.exponential_loop_bounded
+#print axioms StreamStage6.Proofs.asInt_eq_off
+#print axioms StreamStage6.Proofs.level_for_eq
+#print axioms StreamStage6.Proofs.restart_level_off_is_kept
+#print axioms StreamStage6.Proofs.restart_level_never_below_least
+#print axioms StreamStage6.Proofs.restart_level_is_the_configured_one
+#print axioms StreamStage6.Proofs.restart_level_is_raised_to_least
