@@ -16,7 +16,7 @@
 
 //! Why a remote deployment cannot be carried out.
 
-use alloc::{collections::BTreeSet, string::String};
+use alloc::{collections::BTreeSet, format, string::String};
 use core::{
   error::Error,
   fmt::{Display, Formatter, Result as FmtResult},
@@ -105,6 +105,6 @@ impl From<RemoteDeploymentError> for SerializationError {
         SerializationErrorKind::NotSerializable
       },
     };
-    Self::new(kind, alloc::format!("{error}"))
+    Self::new(kind, format!("{error}"))
   }
 }
