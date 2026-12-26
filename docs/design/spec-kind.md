@@ -1,5 +1,7 @@
 # Spec kinds and `xtask spec-kind`
 
+English | [日本語](spec-kind.ja.md)
+
 Issues #1191 and #2745, two steps of #1190. Every Quint spec says which contract it states. `xtask spec-kind` rejects a spec without a declared kind and finds the specs that mix what a user can see with internals. The kind itself has no exception list. A spec that declares its kind and is not separated yet may stay on a list until it is (section 5).
 
 ```
@@ -10,7 +12,7 @@ cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- spec-kind 
 
 ## 1. Kinds
 
-A spec declares its kind in one comment line before its first `module` line:
+A spec declares its kind in one comment line before its first `module` line. A new spec also declares its version, which fixes its whole form (section 9):
 
 ```quint
 // spec-kind: interface
@@ -37,7 +39,7 @@ Every new spec, and every existing spec that a change edits, states three things
 
 A replay shows that the code follows the model. It does not show that the model follows Pekko. A spec of a mechanism that Pekko does not have can pass every check, and nobody notices the difference unless the spec names it.
 
-The statement is prose. It has no fixed format or tag, except for the `CAUTION` of an `interface` spec, described below. This example is modelled on `crates/actor/kernel/specs/impl/scheduler_catch_up_impl.qnt`:
+The statement is prose. In a spec without `// spec-version: 0.2.x` it has no fixed format or tag, except for the `CAUTION` of an `interface` spec, described below. Section 9 has the fixed form for the others. This example is modelled on `crates/actor/kernel/specs/impl/scheduler_catch_up_impl.qnt`:
 
 ```quint
 // SPDX-License-Identifier: Apache-2.0
@@ -200,6 +202,8 @@ Two more things are good practice, and the command does not check them:
 - Keep the contract state in maps of a fixed size, numbers and flags. A list or a set that grows makes `quint verify` slow. Record a broken promise in a flag, so that the last state of a run still shows it.
 
 ### 4.2 The tie of an internal model
+
+A `0.2.x` spec keeps the contract state in its one state record instead (section 9.3).
 
 ```quint
 // spec-kind: impl
@@ -391,7 +395,7 @@ Every Quint specification under `crates/` follows three placement and naming rul
    - `specs/impl/` (`// spec-kind: impl`)
 3. **Filename suffixes**:
    - `interface` specs end with `_contract.qnt`
-   - `boundary` specs end with `_boundary.qnt`
+   - `boundary` specs end with `_boundary.qnt`, or with `_rules.qnt` when they have rules alone (section 9)
    - `impl` specs end with `_impl.qnt`
 
 `xtask spec-kind` enforces these rules (`SPEC_LAYOUT_SUBDIR`, `SPEC_LAYOUT_FILENAME`, `SPEC_OWNING_CRATE`) with a strictly non-increasing ratchet in `docs/verification/spec-layout.lock`:
@@ -400,4 +404,296 @@ Every Quint specification under `crates/` follows three placement and naming rul
 - Adding rows (`LAYOUT_ROW_ADDED`), leaving migrated/deleted rows (`LAYOUT_ROW_UNUSED`), duplicating or unsorting rows (`LAYOUT_LOCK_INVALID`), or deleting the lockfile while the ratchet is still active (`LAYOUT_LOCK_GONE`) fails with a hard error.
 - When `docs/verification/spec-layout.lock` reaches 0 rows, `xtask spec-kind` emits `warning[empty-spec-layout-lock]` so the lockfile and ratchet code are deleted.
 
-Pure content-preserving moves and renames (identical comment-stripped tokens, identical transitive imports, and identical `quint-verify/*.json` registration apart from `spec`) are reduced by `quint-pr-specs` to `quint typecheck` only and skip full Apalache verification.
+Pure content-preserving moves and renames (identical comment-stripped tokens, identical transitive imports, and identical `quint-verify/*.json` registration apart from `spec`) are reduced by `quint-pr-specs` to `quint typecheck` only and skip full Apalache verification. This is only about the cost of the check. What a move means for the rows of the `spec-version` ratchet is in section 9.1, which compares every byte of the spec.
+
+## 9. The form of a spec: `// spec-version: 0.2.0` and `xtask qnt-spec-lint` (#3000)
+
+A spec names the version of the rules it is written to, `<major>.<minor>.<patch>` as in Semantic Versioning, without a suffix. `xtask spec-kind` asks what a spec states. `xtask qnt-spec-lint` asks how it is written.
+
+```
+cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- qnt-spec-lint [--path <file> | <repository root>]
+```
+
+`--path <file>` checks one spec in a moment. Without it the command checks every `.qnt` file that git tracks or would add, and the ratchet. `scripts/check_fast_gates.sh` runs it on every diff, so `xtask light-check` does too, and `xtask check-workflows` fails when the script no longer does.
+
+A violation is printed as `file:line: error[qnt-spec-lint/<rule>]: <message>` with a `help:` line, and the command exits 1.
+
+### 9.1 Versions and the ratchet
+
+| `// spec-version:` | Without a row | With a row |
+|---|---|---|
+| `0.2.x` | The rules of this section apply. | error `ratchet-row`: delete the row |
+| `0.1.x`, or no line | error `spec-version` | warning `legacy-version` |
+| any other version, a text that is no version, or two lines | error `spec-version` | error `spec-version` |
+
+`docs/verification/spec-version-legacy.lock` names the specs that are older than these rules. So every new spec is a `0.2.x` one, and the number of rows never grows:
+
+- A row that the base does not have is an error (`ratchet-growth`), except for the row of a pure move.
+- A pure move takes the row of its spec along. Delete the old row and write `<new path>  # moved from <old path>`, with two spaces before the `#`. The row stands when the base has the row of the old path, no spec is at the old path any more, the spec has the same bytes as in the base, and no other row names the old path. Otherwise it is an error (`ratchet-growth`) that names what fails.
+- A spec that changes while it moves, relative `import` paths included, gets no row. It follows `0.2.x` at its new path.
+- The note is free to go once the base has the row. Any other text behind a path is an error (`ratchet-row`).
+- A row without a spec, a duplicate row and an unsorted one are errors (`ratchet-row`), and so is a missing file once the base has it (`ratchet-gone`).
+- Every run prints `warning[qnt-spec-lint/legacy-version]: <path>: ...` for each row, and in GitHub Actions a `::warning file=<path>,line=1,title=qnt-spec-lint/legacy-version::` annotation for each. No total stands in for them.
+- At 0 rows the run asks to delete the file with its rules (`warning[qnt-spec-lint/empty-ratchet]`).
+
+The base is the one of section 5.
+
+### 9.2 File, modules and header
+
+| Rule | What it asks for |
+|---|---|
+| `placement`, `file-name`, `owning-crate` | Section 8, and no lockfile excuses a spec. A tool places its specs in the same three directories. A `boundary` spec that has rules alone may also end with `_rules.qnt`. |
+| `module-name` | The primary module has the name of the file without `.qnt`. One more module may stand beside it, `<base>_rules`, where `<base>` is that name without `_contract`, `_boundary`, `_impl` or `_rules`. |
+| `rules-module` | `<base>_rules` has no `var`, no `action` and no `run`. |
+| `header-order` | Line 1 is the license, line 2 is the kind, line 3 is the version. |
+| `header-provenance` | The header names the commit in [`pekko-baseline.env`](../../tools/pekko-source/pekko-baseline.env), has the lines `// impl: <path>:<line>` and `// spec: <path>:<line>`, and has a line `// Differences:`. Several places are separated by `, `. One of `impl:` and `spec:` may be `no counterpart.` |
+| `caution` | Every `CAUTION` cites an approval (section 1.1). An `interface` spec whose `Differences:` is not `none.` has one in its header. |
+| `pekko-origin` | An `interface` spec has at least one declaration that comes from Pekko, and does not say `Pekko: no counterpart.` Only `crates/edge/` is exempt. |
+
+A `boundary` or an `impl` spec of something that Pekko does not have, and any spec of `crates/edge/`, says `// Pekko: no counterpart.` in place of the commit, `impl:`, `spec:` and `Differences:`.
+
+### 9.3 Declarations and the seven sections
+
+Every declaration but an `import` has its origin in the comment directly above it (`provenance`), on a line of its own:
+
+- `// Pekko <commit of pekko-baseline.env> <path>:<line>`, or `<path>:<line>-<end>`; or
+- `// fraktor-added: <reason>`, for a mutant, a helper of the model, or an edge case that Rust adds.
+
+An `interface` spec may add scenarios, mutants and edge cases with `fraktor-added` beside what it takes from Pekko. A difference in behaviour still needs an approved `CAUTION`.
+
+The primary module has its declarations in this order (`section-order`). Imports come first.
+
+| Section | Declarations | Rules |
+|---|---|---|
+| 1. Constants | `pure val` | `UPPER_SNAKE_CASE` |
+| 2. Types | `type` | `UpperCamelCase`. `type State = { ... }` is required. |
+| 3. State variables | `var` | `var state: State` is required. `var lastAction: Action` may stand beside it, for a replay. No other variable (`state-record`). |
+| 4. Initial state and pure helpers | `pure val initial: State`, `pure def` | `initial` is left out when the model starts in more than one state. |
+| 5. State transitions | `action` | `lowerCamelCase`. `action init: bool` and `action step: bool` are required. A mutant begins with `bug` or `mutant` (`mutant-name`). |
+| 6. Invariants | `val` | `val invariant: bool` is required. In a `boundary` and an `impl` spec it joins `contractHolds(...)`, itself or through one `val` (`contract`). |
+| 7. Witness scenarios | `run` | `<scenarioName>Test`, at least one. |
+
+`const`, a `def` without `pure`, `assume`, `temporal` and a declared `invariant` have no section (`declaration-form`). A nested definition stands in braces, because the command reads a keyword outside all brackets as a declaration.
+
+A state is a sum type (`state-code`). The command finds a raw `int` or `str` by its name (`phase: int`, `type Mode = int`, a field that ends in `State`, `Status`, `Phase`, `Mode`, `Stage`, `Kind` or `Code`), numbered constants (`PHASE_IDLE = 0`, `PHASE_BUSY = 1`), and a comment that gives numbers a meaning (`0 = idle`). A raw state under another name is left to review.
+
+A file of rules alone is a `boundary` spec named `_rules.qnt`, or one whose only module is `<base>_rules`. It has no state, so sections 3, 5 and 7, `type State` and `val invariant` do not apply. It needs `pure def contractHolds` in their place.
+
+The one state record also holds the contract state of an `impl` spec, as a field of the type `contract::Contract`. For a `0.2.x` spec, `xtask spec-kind` therefore asks for that field and for `contract::contractHolds(state.<field>, ...)` in the registered invariant, in place of points 2 to 5 of section 4.2. Quint notices a variable that an action forgets, but not a field, so name the field in every action that changes the record.
+
+### 9.4 A template for each kind
+
+The tests of the command lint these three files as they stand here.
+
+`crates/actor/kernel/specs/interface/cancellable_once_contract.qnt`:
+
+```quint
+// SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
+// spec-version: 0.2.0
+//
+// A task that is scheduled once, as its `Cancellable` shows it.
+//
+// Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
+// impl: actor/src/main/scala/org/apache/pekko/actor/Scheduler.scala:449-466
+// spec: actor-tests/src/test/scala/org/apache/pekko/actor/SchedulerSpec.scala:129-135
+// Differences: none.
+module cancellable_once_contract {
+  // fraktor-added: bound of the calls in one run of the model.
+  pure val MAX_CALLS = 3
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:437-438
+  type Phase = Pending | Cancelled | Executed
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Scheduler.scala:458
+  type Answer = NotAsked | Accepted | Refused
+
+  // fraktor-added: one record for what a caller can see.
+  type State = { phase: Phase, answer: Answer, calls: int }
+
+  // fraktor-added: the step that a replay plays.
+  type Action = Init | Cancel | Execute | MutantCancel
+
+  // fraktor-added: the one state variable.
+  var state: State
+
+  // fraktor-added: names the step for the replay.
+  var lastAction: Action
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/actor/SchedulerSpec.scala:130
+  pure val initial: State = { phase: Pending, answer: NotAsked, calls: 0 }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:418-425
+  pure def cancelled(s: State): State =
+    if (s.phase == Pending) { phase: Cancelled, answer: Accepted, calls: s.calls + 1 }
+    else { ...s, answer: Refused, calls: s.calls + 1 }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/actor/SchedulerSpec.scala:130
+  action init: bool = all { state' = initial, lastAction' = Init }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/Scheduler.scala:451-458
+  action cancel: bool = all {
+    state.calls < MAX_CALLS,
+    state' = cancelled(state),
+    lastAction' = Cancel,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:403-414
+  action execute: bool = all {
+    state.phase == Pending,
+    state' = { ...state, phase: Executed },
+    lastAction' = Execute,
+  }
+
+  // fraktor-added: next-state relation of the model.
+  action step: bool = any { cancel, execute }
+
+  // fraktor-added: negative control, a cancel that is accepted after the task ran.
+  action mutantCancel: bool = all {
+    state.phase == Executed,
+    state' = { ...state, answer: Accepted },
+    lastAction' = MutantCancel,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/actor/SchedulerSpec.scala:148-155
+  val refusedOnceExecuted: bool = state.phase == Executed implies state.answer != Accepted
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/actor/SchedulerSpec.scala:131-134
+  val invariant: bool = and {
+    refusedOnceExecuted,
+    state.phase == Pending implies state.answer == NotAsked,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/actor/SchedulerSpec.scala:129-135
+  run cancelTwiceTest = init
+    .then(cancel).expect(state.answer == Accepted and invariant)
+    .then(cancel).expect(state.answer == Refused and state.phase == Cancelled and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/actor/SchedulerSpec.scala:148-155
+  run cancelAfterExecutionTest = init
+    .then(execute).then(cancel).expect(state.answer == Refused and state.phase == Executed and invariant)
+
+  // fraktor-added: the negative control breaks the invariant.
+  run mutantCancelTest = init.then(execute).then(mutantCancel).expect(not(invariant))
+}
+```
+
+`crates/actor/kernel/specs/boundary/task_slot_boundary.qnt`:
+
+```quint
+// SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
+// spec-version: 0.2.0
+//
+// What the slot of a task promises: its task leaves it at most once.
+//
+// Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
+// impl: actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:392-435
+// spec: actor-tests/src/test/scala/org/apache/pekko/actor/SchedulerSpec.scala:129-155
+// Differences: none.
+module task_slot_rules {
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:396-401
+  type Contract = { taken: int, cancelled: bool, ran: bool }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:392
+  pure val initial: Contract = { taken: 0, cancelled: false, ran: false }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:418-425
+  pure def cancel(c: Contract): Contract = { ...c, taken: c.taken + 1, cancelled: true }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:403-414
+  pure def execute(c: Contract): Contract = { ...c, taken: c.taken + 1, ran: true }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:396-401
+  pure def contractHolds(c: Contract): bool = and {
+    c.taken <= 1,
+    not(c.cancelled and c.ran),
+  }
+}
+```
+
+`crates/actor/kernel/specs/impl/task_slot_impl.qnt`:
+
+```quint
+// SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
+// spec-version: 0.2.0
+//
+// The task holder of the wheel: a marker takes the place of the task.
+//
+// Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
+// impl: actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:392-435
+// spec: actor-tests/src/test/scala/org/apache/pekko/actor/SchedulerSpec.scala:129-155
+// Differences: none.
+module task_slot_impl {
+  import task_slot_rules as contract from "../boundary/task_slot_boundary"
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:437-438
+  type Slot = Task | CancelledTask | ExecutedTask
+
+  // fraktor-added: the slot, and the contract state it has to keep.
+  type State = { slot: Slot, seen: contract::Contract }
+
+  // fraktor-added: the one state variable.
+  var state: State
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:392
+  pure val initial: State = { slot: Task, seen: contract::initial }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:392
+  action init: bool = state' = initial
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:418-425
+  action cancel: bool = all {
+    state.slot == Task,
+    state' = { slot: CancelledTask, seen: contract::cancel(state.seen) },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:403-414
+  action execute: bool = all {
+    state.slot == Task,
+    state' = { slot: ExecutedTask, seen: contract::execute(state.seen) },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:398
+  action refuse: bool = all { state.slot != Task, state' = state }
+
+  // fraktor-added: next-state relation of the model.
+  action step: bool = any { cancel, execute, refuse }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:396-401
+  val invariant: bool = and {
+    contract::contractHolds(state.seen),
+    state.slot == Task iff state.seen.taken == 0,
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-tests/src/test/scala/org/apache/pekko/actor/SchedulerSpec.scala:129-135
+  run cancelTwiceTest = init.then(cancel).then(refuse).expect(state.slot == CancelledTask and invariant)
+}
+```
+
+### 9.5 What is proved and what is tested
+
+The parser of the version and the decisions of section 9.1 are in `spec-kind-domain::version` and proved in `tools/lean/tooling/SpecKind/Version.lean` over the Aeneas extraction.
+
+| Lean theorem | Statement |
+|---|---|
+| `parse_version_iff` | For every byte string, the parser gives a version exactly when the string is its three numerals, without leading zeros, with a dot between them |
+| `parse_version_total` | The parser answers for every byte string |
+| `strict_iff`, `legacy_iff` | The rules apply exactly to a `0.2.x` spec without a row, and a warning is enough exactly for a `0.1.x` or unversioned spec with one |
+| `stale_row_iff`, `unlisted_legacy_iff` | A row is one too many exactly for a `0.2.x` spec, and is missing exactly for a `0.1.x` or unversioned spec without one |
+| `new_spec_passes_only_strict` | Without a row, only `0.2.x` passes |
+| `no_row_excuses`, `broken_header_fails` | Any other version, a malformed one and a duplicate one fail with a row and without |
+| `legacy_row_iff` | A row stands exactly when its spec is there and the base, once it has the file, has the row, or the row stands for a pure move |
+
+The theorems translate `tools/xtask/specs/boundary/qnt_spec_lint_version_boundary.qnt`, a `0.2.0` spec itself. `tools/xtask/tests/qnt_spec_lint_version_mbt.rs` replays it with quint-connect against the same functions, live and from the ITF cache. Each negative control breaks one rule and names the step where the replay departs:
+
+| Negative control | What it accepts |
+|---|---|
+| `accept_leading_zero_diverges` | `0.02.0` as a version |
+| `accept_stale_row_diverges` | the row of a `0.2.x` spec |
+| `accept_unlisted_legacy_diverges` | an older spec without a row |
+| `accept_added_row_diverges` | a row that the base does not have |
+| `accept_edited_move_diverges` | the row of a spec that changed while it moved |
+
+The rules of sections 9.2 and 9.3 read text, so they are tested only: `tools/xtask/xtask/src/qnt_spec_lint_test.rs` has a violation of each, and `tools/xtask/tests/qnt_spec_lint.rs` runs the command. How the command collects the facts of a row (the base commit, the bytes, the note) is tested there too, not modelled.
