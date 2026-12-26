@@ -205,6 +205,9 @@ module given_execution_context {
 
   val contractKept = contractHolds(system)
 
+  // The name that `scripts/quint-check-specs.sh` simulates.
+  val invariant = contractKept
+
   run aBlockedActorHoldsUpNoOtherCallerTest =
     init
       .then(tellBy("first", "a"))
@@ -320,4 +323,79 @@ module given_execution_context_mutants {
       .then(tellInVainBy("first", "a"))
       .then(mutantTellAfterAThrowWaitsBy("first", "b"))
       .expect(not(nothingWaitsForACallerThatIsBack(system)))
+}
+
+// The proof by induction that `quint verify` checks: `isGood` holds at first,
+// and a step from any state in which it holds keeps it. So the contract holds
+// after any number of steps.
+//
+// The parts that the contract does not name are Pekko's at v2.0.0
+// (9fbd2283b1cf701c90a1223bf621942c191db61f), under
+// `actor/src/main/scala/org/apache/pekko/dispatch/`:
+// - `AbstractDispatcher.scala:618`: `ec.execute(command)`. A run is at the one
+//   caller that handed it over (`placesAreOfSubmittedRuns`).
+// - `BatchingExecutor.scala:67-84`: the batch of a thread gives its next task
+//   out after the one before has returned, so what waits is not what runs.
+module given_execution_context_induction {
+  import given_execution_context_rules.*
+  import given_execution_context as context
+
+  // Whether the state is still the freely chosen one.
+  var isAnywhere: bool
+
+  // An actor that a caller is inside of, or that waits for it, has a run which
+  // that caller submitted and the context did not throw at.
+  pure def placesAreOfSubmittedRuns(s: System): bool = CALLERS.forall(caller => and {
+    val actor = s.inside.get(caller)
+    actor != NOBODY implies (s.submitter.get(actor) == caller and s.lost != actor),
+    val waiting = s.waits.get(caller)
+    waiting != NOBODY implies and {
+      s.submitter.get(waiting) == caller,
+      s.lost != waiting,
+      s.inside.get(caller) != waiting,
+      s.mail.get(waiting) > 0,
+    },
+  })
+
+  pure def aLostRunWasSubmitted(s: System): bool =
+    s.lost != NOBODY implies s.submitter.get(s.lost) != NOBODY
+
+  // No message is lost or made up. It also keeps the counts in their range.
+  pure def everyMessageWaitsOrHasBegun(s: System): bool = and {
+    s.sent <= MESSAGES,
+    ACTORS.forall(actor => s.mail.get(actor) >= 0 and s.begun.get(actor) >= 0),
+    s.sent == s.mail.get("a") + s.mail.get("b") + s.mail.get("c")
+      + s.begun.get("a") + s.begun.get("b") + s.begun.get("c"),
+  }
+
+  pure def isGood(s: System): bool = and {
+    contractHolds(s),
+    placesAreOfSubmittedRuns(s),
+    aLostRunWasSubmitted(s),
+    everyMessageWaitsOrHasBegun(s),
+  }
+
+  action anywhere = {
+    nondet inside = CALLERS.setOfMaps(ACTORS.union(Set(NOBODY))).oneOf()
+    nondet waits = CALLERS.setOfMaps(ACTORS.union(Set(NOBODY))).oneOf()
+    nondet submitter = ACTORS.setOfMaps(CALLERS.union(Set(NOBODY))).oneOf()
+    nondet mail = ACTORS.setOfMaps(0.to(MESSAGES)).oneOf()
+    nondet begun = ACTORS.setOfMaps(0.to(MESSAGES)).oneOf()
+    nondet lost = ACTORS.union(Set(NOBODY)).oneOf()
+    nondet sent = 0.to(MESSAGES).oneOf()
+    context::system' = {
+      inside: inside, waits: waits, submitter: submitter, mail: mail, begun: begun, lost: lost, sent: sent,
+    }
+  }
+
+  action init = any {
+    all { isAnywhere' = false, context::init },
+    all { isAnywhere' = true, anywhere },
+  }
+
+  action step = all { isAnywhere, isGood(context::system), isAnywhere' = false, context::step }
+
+  // `isAnywhere or isGood(..)`, in the form that Apalache splits into the parts
+  // of the invariant.
+  val inductive = (if (isAnywhere) Set() else Set(true)).forall(_ => isGood(context::system))
 }
