@@ -6,7 +6,7 @@
 // and async-island isolation for blocking I/O stream stages.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:28,143,145,147,174,176, stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:833, stream/src/main/scala/org/apache/pekko/stream/impl/io/FileOutputStage.scala:48, stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSource.scala:49, stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamGraphStage.scala:39, stream/src/main/resources/reference.conf:35
+// impl: stream/src/main/scala/org/apache/pekko/stream/impl/Stages.scala:28,143,145,147,174,176, stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:833, stream/src/main/scala/org/apache/pekko/stream/impl/io/FileOutputStage.scala:48, stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSource.scala:49, stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamGraphStage.scala:39, stream/src/main/resources/reference.conf:35, actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:121,172-182,191-194
 // spec: stream-tests/src/test/scala/org/apache/pekko/stream/io/FileSourceSpec.scala:278-303, stream-tests/src/test/scala/org/apache/pekko/stream/io/FileSinkSpec.scala:169-207, stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSourceSpec.scala:144-168
 // Differences: none.
 module blocking_io_dispatcher_contract {
@@ -116,10 +116,11 @@ module blocking_io_dispatcher_contract {
     lastAction' = Init,
   }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:172-182
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/Dispatchers.scala:121,172-182,191-194
+  // The alias is part of the settings a system starts with, and the first lookup caches it, so no run precedes it.
   action setCustomAlias: bool = all {
     state.aliasTarget == BuiltinBlockingIo,
-    state.runs < MAX_RUNS,
+    state.runs == 0,
     state' = { ...state, aliasTarget: CustomIo },
     lastAction' = SetCustomAlias,
   }
