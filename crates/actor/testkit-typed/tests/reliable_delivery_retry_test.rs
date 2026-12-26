@@ -28,9 +28,10 @@ use std::{
   sync::{
     atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     mpsc::{self, Receiver, RecvTimeoutError},
-    Arc,
+    Arc, Mutex,
   },
-  time::Duration,
+  thread,
+  time::{Duration, Instant},
 };
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
@@ -64,6 +65,8 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
+/// Its walks reroute the path before and after the rest of a full resend arrives.
+const SEED: &str = "0x672795";
 const SPEC: &str = "../typed/specs/interface/typed_delivery_retry_contract.qnt";
 const SCHEDULER_TICK: Duration = Duration::from_millis(10);
 const RESEND_FIRST: Duration = Duration::from_millis(100);
@@ -88,7 +91,7 @@ impl ManualClock {
     (ActorTestKit::with_setup(name, setup), clock)
   }
 
-  fn elapse(&self, kit: &ActorTestKit, mut remaining: Duration) {
+  pub(super) fn elapse(&self, kit: &ActorTestKit, mut remaining: Duration) {
     let system = kit.system().classic();
     loop {
       while let TickOutcome::Advanced = system.advance_scheduler_tick() {}
@@ -101,7 +104,7 @@ impl ManualClock {
   }
 }
 
-struct DebugFilter<F>(F);
+pub(super) struct DebugFilter<F>(pub(super) F);
 
 impl<M, F> BehaviorInterceptor<M> for DebugFilter<F>
 where
@@ -1203,6 +1206,8 @@ struct Observation {
   first: u64,
   holding: bool,
   lost: u64,
+  #[serde(rename = "resentFirst")]
+  resent_first: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1229,6 +1234,8 @@ struct Divergence {
   actual_received: u64,
   model_lost: u64,
   actual_lost: u64,
+  model_resent_first: u64,
+  actual_resent_first: u64,
 }
 
 impl PartialEq for Snapshot {
@@ -1246,6 +1253,8 @@ impl PartialEq for Snapshot {
         actual_received: actual.state.received,
         model_lost: model.state.lost,
         actual_lost: actual.state.lost,
+        model_resent_first: model.state.resent_first,
+        actual_resent_first: actual.state.resent_first,
       });
     }
     false
@@ -1264,9 +1273,107 @@ impl State<RetryDriver> for Snapshot {
         first: session.first,
         holding: session.holding,
         lost: session.lost,
+        resent_first: session.resent_first,
       },
       runtime: Some((driver.action.clone(), Rc::clone(&driver.mismatch))),
     })
+  }
+}
+
+/// The path from the producer to the consumer controller. It can lead to another
+/// controller without a registration, lose the next message, and keep messages back.
+struct Route {
+  target: Mutex<ActorRef<ConsumerController<u64>>>,
+  held: Mutex<Option<Vec<ConsumerController<u64>>>>,
+  drop_next: AtomicBool,
+  forwarded: AtomicUsize,
+}
+
+impl Route {
+  fn to(consumer: &ActorRef<ConsumerController<u64>>) -> Arc<Self> {
+    Arc::new(Self {
+      target: Mutex::new(consumer.clone()),
+      held: Mutex::new(None),
+      drop_next: AtomicBool::new(false),
+      forwarded: AtomicUsize::new(0),
+    })
+  }
+
+  fn proxy(self: &Arc<Self>, dropped: impl Fn() + Send + Sync + 'static) -> Behavior<ConsumerController<u64>> {
+    let route = Arc::clone(self);
+    Behaviors::receive_message(move |message: ConsumerController<u64>| {
+      if route.drop_next.swap(false, Ordering::SeqCst) {
+        dropped();
+      } else if let Some(message) = route.keep_back(message) {
+        let target = route.target.lock().expect("route target").clone();
+        target.tell(message);
+        route.forwarded.fetch_add(1, Ordering::SeqCst);
+      }
+      Behaviors::same()
+    })
+  }
+
+  /// Returns the message when the path is open.
+  fn keep_back(&self, message: ConsumerController<u64>) -> Option<ConsumerController<u64>> {
+    match self.held.lock().expect("held messages").as_mut() {
+      | Some(held) => {
+        held.push(message);
+        None
+      },
+      | None => Some(message),
+    }
+  }
+
+  fn lead_to(&self, consumer: &ActorRef<ConsumerController<u64>>) {
+    *self.target.lock().expect("route target") = consumer.clone();
+  }
+
+  fn forwarded(&self) -> usize {
+    self.forwarded.load(Ordering::SeqCst)
+  }
+
+  fn hold(&self) {
+    *self.held.lock().expect("held messages") = Some(Vec::new());
+  }
+
+  fn held(&self) -> usize {
+    self.held.lock().expect("held messages").as_ref().map_or(0, Vec::len)
+  }
+
+  /// The sequence number of the oldest message kept back when it is marked as first, else 0.
+  fn held_first_seq_nr(&self) -> u64 {
+    let held = self.held.lock().expect("held messages");
+    let rendered = held.as_ref().and_then(|held| held.first()).map(|message| format!("{message:?}"));
+    rendered.filter(|text| text.contains("first: true")).map_or(0, |text| {
+      let (_, tail) = text.split_once("seq_nr: ").expect("a sequenced message names its number");
+      let digits: String = tail.chars().take_while(char::is_ascii_digit).collect();
+      digits.parse().expect("a sequence number")
+    })
+  }
+
+  /// Hands over the oldest message kept back.
+  fn release_first(&self) {
+    let message = self.held.lock().expect("held messages").as_mut().expect("a held path").remove(0);
+    let target = self.target.lock().expect("route target").clone();
+    target.tell(message);
+  }
+
+  /// Hands over the messages kept back so far. Later ones are still kept back.
+  fn release_held(&self) {
+    let messages = self.held.lock().expect("held messages").as_mut().map(mem::take).unwrap_or_default();
+    let target = self.target.lock().expect("route target").clone();
+    for message in messages {
+      target.tell(message);
+    }
+  }
+
+  /// Opens the path and hands over the messages kept back.
+  fn open(&self) {
+    let messages = self.held.lock().expect("held messages").take().unwrap_or_default();
+    let target = self.target.lock().expect("route target").clone();
+    for message in messages {
+      target.tell(message);
+    }
   }
 }
 
@@ -1277,7 +1384,7 @@ struct RetrySession {
   consumer: ActorRef<ConsumerController<u64>>,
   requests: TestProbe<RequestNext<u64>>,
   deliveries: TestProbe<Delivery<u64>>,
-  drop_next: Arc<AtomicBool>,
+  route: Arc<Route>,
   dropped: TestProbe<()>,
   retired: Vec<TestProbe<Delivery<u64>>>,
   retired_consumer: Option<ActorRef<ConsumerController<u64>>>,
@@ -1290,9 +1397,15 @@ struct RetrySession {
   first: u64,
   holding: bool,
   lost: u64,
+  resent_first: u64,
 }
 
 impl RetrySession {
+  fn spawn_proxy(kit: &ActorTestKit, route: &Arc<Route>, dropped: &TestProbe<()>) -> ActorRef<ConsumerController<u64>> {
+    let dropped = dropped.actor_ref().clone();
+    kit.spawn(route.proxy(move || dropped.tell(())))
+  }
+
   fn new() -> Self {
     let (kit, clock) = ManualClock::kit("ReliableDeliveryRetryMbt");
     let requests = kit.create_test_probe::<RequestNext<u64>>();
@@ -1300,9 +1413,8 @@ impl RetrySession {
     let dropped = kit.create_test_probe::<()>();
     let producer = kit.spawn(ProducerController::with_resend_first_interval("p", RESEND_FIRST));
     let consumer = kit.spawn(ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
-    let drop_next = Arc::new(AtomicBool::new(false));
-    let proxy =
-      spawn_drop_proxy_signaling(&kit, consumer.clone(), Arc::clone(&drop_next), Some(dropped.actor_ref().clone()));
+    let route = Route::to(&consumer);
+    let proxy = Self::spawn_proxy(&kit, &route, &dropped);
     consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
     producer.tell(ProducerController::start(requests.actor_ref().clone()));
     producer.tell(ProducerController::register_consumer(proxy));
@@ -1313,7 +1425,7 @@ impl RetrySession {
       consumer,
       requests,
       deliveries,
-      drop_next,
+      route,
       dropped,
       retired: Vec::new(),
       retired_consumer: None,
@@ -1326,6 +1438,7 @@ impl RetrySession {
       first: 1,
       holding: false,
       lost: 0,
+      resent_first: 0,
     }
   }
 
@@ -1333,7 +1446,7 @@ impl RetrySession {
     let req = self.requests.receive_message();
     let seq = self.sent + 1;
     assert_eq!(req.current_seq_nr, seq, "producer requests next sequence");
-    self.drop_next.store(drop_in_transit, Ordering::SeqCst);
+    self.route.drop_next.store(drop_in_transit, Ordering::SeqCst);
     req.send_next_to.tell(seq * 10);
     self.sent = seq;
     if drop_in_transit {
@@ -1363,12 +1476,13 @@ impl RetrySession {
       self.holding = false;
     }
     let triggers_gap = self.lost == n + 1 && self.sent > self.lost;
-    let first_ack_resends = confirmed_first && self.lost == n + 1;
+    let first_ack_resends = confirmed_first && self.lost > n;
     let recovers_lost = triggers_gap || first_ack_resends;
     if (n < self.sent && self.lost != n + 1) || recovers_lost {
       let next = self.deliveries.receive_message();
       self.received = next.seq_nr;
       self.delivery = Some(next);
+      self.route.open();
       if recovers_lost {
         self.lost = 0;
       }
@@ -1387,20 +1501,16 @@ impl RetrySession {
   }
 
   fn replace_consumer(&mut self) {
+    self.route.open();
     self.retired_delivery = self.delivery.take();
     let deliveries = self.kit.create_test_probe::<Delivery<u64>>();
     let consumer = self.kit.spawn(ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
-    let drop_next = Arc::new(AtomicBool::new(false));
+    let route = Route::to(&consumer);
     let dropped = self.kit.create_test_probe::<()>();
-    let proxy = spawn_drop_proxy_signaling(
-      &self.kit,
-      consumer.clone(),
-      Arc::clone(&drop_next),
-      Some(dropped.actor_ref().clone()),
-    );
+    let proxy = Self::spawn_proxy(&self.kit, &route, &dropped);
     consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
     self.producer.tell(ProducerController::register_consumer(proxy));
-    self.drop_next = drop_next;
+    self.route = route;
     self.dropped = dropped;
     self.retired_consumer = Some(mem::replace(&mut self.consumer, consumer));
     if let Some(prev) = self.retired_probe.replace(mem::replace(&mut self.deliveries, deliveries)) {
@@ -1430,6 +1540,81 @@ impl RetrySession {
     }
     self.deliveries.expect_no_message_within(Duration::ZERO);
   }
+
+  /// Leads the path to a controller that the producer does not know. Two messages, neither of
+  /// them first, wait for its `Start`; then the answer to `Resend(0)` is kept back on the path.
+  fn reroute_before_association(&mut self) {
+    let deliveries = self.kit.create_test_probe::<Delivery<u64>>();
+    let consumer = self.kit.spawn(ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
+    self.route.lead_to(&consumer);
+    let forwarded = self.route.forwarded();
+    for _ in 0..2 {
+      let request = self.requests.receive_message();
+      self.sent += 1;
+      assert_eq!(request.current_seq_nr, self.sent, "producer requests next sequence");
+      request.send_next_to.tell(self.sent * 10);
+    }
+    self.wait_for("two messages before `Start`", |route| route.forwarded() == forwarded + 2);
+    self.route.hold();
+    consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+    let former = mem::replace(&mut self.consumer, consumer);
+    self.wait_for("the full resend", |route| route.held() == 2);
+    self.resent_first = self.route.held_first_seq_nr();
+    self.first = self.resent_first;
+    // Its last `Ack` would make the producer resend if it came before the full resend
+    // (ProducerControllerImpl.scala:529-531).
+    self.kit.stop(&former);
+    self.retired.push(mem::replace(&mut self.deliveries, deliveries));
+    self.expect_quiet();
+  }
+
+  fn resent_first_arrives(&mut self) {
+    self.route.release_first();
+    let delivery = self.deliveries.receive_message();
+    self.received = delivery.seq_nr;
+    self.delivery = Some(delivery);
+    self.resent_first = 0;
+  }
+
+  fn confirm_while_rest_is_held(&mut self) {
+    let delivery = self.delivery.take().expect("delivery in flight");
+    self.confirmed = delivery.seq_nr;
+    delivery.confirm_to.tell(Confirmed);
+    self.expect_quiet();
+  }
+
+  /// Behind a head in flight the rest waits in the stash. The path stays held until the next
+  /// confirmation: its resend would hide a controller that never left `resending`.
+  fn resent_rest_arrives(&mut self) {
+    self.route.release_held();
+    if self.delivery.is_none() {
+      self.route.open();
+      let delivery = self.deliveries.receive_message();
+      self.received = delivery.seq_nr;
+      self.delivery = Some(delivery);
+    }
+  }
+
+  /// Runs the actors until nothing is left to do.
+  fn settle(&self) {
+    settle(&self.kit);
+  }
+
+  /// Runs the actors until nothing is left to do, and checks that nothing was delivered.
+  fn expect_quiet(&self) {
+    self.settle();
+    self.deliveries.expect_no_message_within(Duration::ZERO);
+  }
+
+  fn wait_for(&self, what: &str, done: impl Fn(&Route) -> bool) {
+    self.settle();
+    assert!(done(&self.route), "the path did not see {what}");
+  }
+}
+
+pub(super) fn settle(kit: &ActorTestKit) {
+  let system = kit.system().classic().downgrade();
+  while system.run_one() {}
 }
 
 impl Drop for RetrySession {
@@ -1459,6 +1644,10 @@ impl ReplayDriver for RetryDriver {
       | "retryTimer" => self.session.as_mut().expect("init").retry_timer(),
       | "replaceConsumer" => self.session.as_mut().expect("init").replace_consumer(),
       | "lateConfirmFromOldConsumer" => self.session.as_mut().expect("init").late_confirm_from_old_consumer(),
+      | "rerouteBeforeAssociation" => self.session.as_mut().expect("init").reroute_before_association(),
+      | "resentFirstArrives" => self.session.as_mut().expect("init").resent_first_arrives(),
+      | "confirmWhileRestIsHeld" => self.session.as_mut().expect("init").confirm_while_rest_is_held(),
+      | "resentRestArrives" => self.session.as_mut().expect("init").resent_rest_arrives(),
       | other => return Err(io::Error::other(format!("unexpected retry action {other}")).into()),
     }
     Ok(())
@@ -1525,7 +1714,7 @@ fn replay_retry_mutant(mutant_name: &str, seed: &str, max_steps: usize, from: &s
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn delivery_retry_matches_quint() {
-  run_retry_mbt(SPEC, "0x2795", 20, RetryDriver::default())
+  run_retry_mbt(SPEC, SEED, 20, RetryDriver::default())
     .expect("delivery retry matches typed_delivery_retry_contract.qnt");
 }
 
@@ -1534,7 +1723,7 @@ fn delivery_retry_matches_quint() {
 fn rejects_missing_gap_resend() {
   let divergence = replay_retry_mutant(
     "missing_gap_resend",
-    "0x2795",
+    SEED,
     20,
     "val triggersGap = lost > 0 and seq > lost and delivered == 0",
     "val triggersGap = false",
@@ -1550,7 +1739,7 @@ fn rejects_missing_gap_resend() {
 fn rejects_dropped_unconfirmed_on_late_confirmation() {
   let divergence = replay_retry_mutant(
     "dropped_unconfirmed_on_late_confirmation",
-    "0x2795",
+    SEED,
     20,
     "val preservedUnconfirmedFrom = unconfirmedFrom",
     "val preservedUnconfirmedFrom = sent + 1",
@@ -1575,7 +1764,7 @@ fn rejects_dropped_unconfirmed_on_late_confirmation() {
 fn rejects_missing_retry_timer_recovery() {
   let divergence = replay_retry_mutant(
     "missing_retry_timer_recovery",
-    "0x2795",
+    SEED,
     20,
     "      delivered' = lost,\n      received' = lost,",
     "      delivered' = 0,\n      received' = received,",
@@ -1584,6 +1773,55 @@ fn rejects_missing_retry_timer_recovery() {
   assert_eq!(divergence.model_delivered, 0, "mutant expects no delivery when retry timer fires");
   assert_ne!(divergence.actual_delivered, 0, "runtime delivers lost message when retry timer fires");
   assert_eq!(divergence.actual_lost, 0, "runtime clears lost after retry timer recovery");
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn rejects_missing_full_resend() {
+  let divergence =
+    replay_retry_mutant("missing_full_resend", SEED, 20, "val resentHead = headSeq", "val resentHead = 0");
+  assert_eq!(divergence.action, "rerouteBeforeAssociation", "the resend mutant must diverge where `Resend(0)` is sent");
+  assert_eq!(divergence.model_resent_first, 0, "mutant expects no message marked as first");
+  assert_ne!(divergence.actual_resent_first, 0, "runtime resends all from a head marked as first");
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn rejects_delivery_instead_of_resending() {
+  let divergence = replay_retry_mutant(
+    "delivery_instead_of_resending",
+    SEED,
+    20,
+    "val deliveredOnArrival = 0",
+    "val deliveredOnArrival = headSeq",
+  );
+  assert_eq!(divergence.action, "rerouteBeforeAssociation", "the mutant must diverge where `resending` is entered");
+  assert_ne!(divergence.model_delivered, 0, "mutant delivers the non-first message");
+  assert_eq!(divergence.actual_delivered, 0, "runtime waits for the resent first message");
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn rejects_endless_resending() {
+  let divergence = replay_retry_mutant("endless_resending", SEED, 20, "val recovered = headSeq", "val recovered = 0");
+  assert_eq!(divergence.action, "resentFirstArrives", "the mutant must diverge where `resending` ends");
+  assert_eq!(divergence.model_delivered, 0, "mutant stays in `resending`");
+  assert_ne!(divergence.actual_delivered, 0, "runtime delivers the resent first message");
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn rejects_stash_kept_by_full_resend() {
+  let divergence = replay_retry_mutant(
+    "stash_kept_by_full_resend",
+    SEED,
+    20,
+    "val nextFromStash = 0",
+    "val nextFromStash = delivered + 1",
+  );
+  assert_eq!(divergence.action, "confirmWhileRestIsHeld", "the mutant must diverge before the rest arrives");
+  assert_ne!(divergence.model_delivered, 0, "mutant delivers the stashed message");
+  assert_eq!(divergence.actual_delivered, 0, "runtime cleared the stash");
 }
 
 const MT_WAIT: Duration = Duration::from_secs(5);
@@ -1605,7 +1843,7 @@ struct RetryThreadsSession {
   consumer: ActorRef<ConsumerController<u64>>,
   requests: Receiver<RequestNext<u64>>,
   deliveries: Receiver<Delivery<u64>>,
-  drop_next: Arc<AtomicBool>,
+  route: Arc<Route>,
   dropped_signal: Receiver<()>,
   retired_consumer: Option<ActorRef<ConsumerController<u64>>>,
   retired_deliveries: Option<Receiver<Delivery<u64>>>,
@@ -1617,6 +1855,7 @@ struct RetryThreadsSession {
   first: u64,
   holding: bool,
   lost: u64,
+  resent_first: u64,
 }
 
 impl RetryThreadsSession {
@@ -1641,21 +1880,15 @@ impl RetryThreadsSession {
     (actor, rx)
   }
 
-  fn spawn_drop_proxy_mt<M: Clone + Send + Sync + 'static>(
+  fn spawn_proxy(
     system: &ActorSystem<ThreadsGuardianCmd>,
-    target: ActorRef<M>,
-    drop_next: Arc<AtomicBool>,
-  ) -> (ActorRef<M>, Receiver<()>) {
+    route: &Arc<Route>,
+  ) -> (ActorRef<ConsumerController<u64>>, Receiver<()>) {
     let (dropped_tx, dropped_rx) = mpsc::channel();
     let proxy = Self::spawn_on(
       system,
-      Behaviors::receive_message(move |msg: M| {
-        if drop_next.swap(false, Ordering::SeqCst) {
-          let _ = dropped_tx.send(());
-          return Behaviors::same();
-        }
-        target.tell(msg);
-        Behaviors::same()
+      route.proxy(move || {
+        let _ = dropped_tx.send(());
       }),
     );
     (proxy, dropped_rx)
@@ -1689,8 +1922,8 @@ impl RetryThreadsSession {
     let (deliveries_ref, deliveries) = Self::spawn_channel_receiver::<Delivery<u64>>(&system);
     let producer = Self::spawn_on(&system, ProducerController::with_resend_first_interval("p", RESEND_FIRST));
     let consumer = Self::spawn_on(&system, ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
-    let drop_next = Arc::new(AtomicBool::new(false));
-    let (proxy, dropped_signal) = Self::spawn_drop_proxy_mt(&system, consumer.clone(), Arc::clone(&drop_next));
+    let route = Route::to(&consumer);
+    let (proxy, dropped_signal) = Self::spawn_proxy(&system, &route);
 
     consumer.tell(ConsumerController::start(deliveries_ref));
     producer.tell(ProducerController::start(requests_ref));
@@ -1704,7 +1937,7 @@ impl RetryThreadsSession {
       consumer,
       requests,
       deliveries,
-      drop_next,
+      route,
       dropped_signal,
       retired_consumer: None,
       retired_deliveries: None,
@@ -1716,6 +1949,7 @@ impl RetryThreadsSession {
       first: 1,
       holding: false,
       lost: 0,
+      resent_first: 0,
     }
   }
 
@@ -1731,7 +1965,7 @@ impl RetryThreadsSession {
     let req = self.requests.recv_timeout(dilated(MT_WAIT)).expect("receive RequestNext on multi-thread system");
     let seq = self.sent + 1;
     assert_eq!(req.current_seq_nr, seq, "producer requests next sequence");
-    self.drop_next.store(drop_in_transit, Ordering::SeqCst);
+    self.route.drop_next.store(drop_in_transit, Ordering::SeqCst);
     req.send_next_to.tell(seq * 10);
     self.sent = seq;
     if drop_in_transit {
@@ -1761,12 +1995,13 @@ impl RetryThreadsSession {
       self.holding = false;
     }
     let triggers_gap = self.lost == n + 1 && self.sent > self.lost;
-    let first_ack_resends = confirmed_first && self.lost == n + 1;
+    let first_ack_resends = confirmed_first && self.lost > n;
     let recovers_lost = triggers_gap || first_ack_resends;
     if (n < self.sent && self.lost != n + 1) || recovers_lost {
       let next = self.deliveries.recv_timeout(dilated(MT_WAIT)).expect("receive next delivery after confirm");
       self.received = next.seq_nr;
       self.delivery = Some(next);
+      self.route.open();
       if recovers_lost {
         self.lost = 0;
       }
@@ -1798,14 +2033,15 @@ impl RetryThreadsSession {
   }
 
   fn replace_consumer(&mut self) {
+    self.route.open();
     self.retired_delivery = self.delivery.take();
     let (deliveries_ref, deliveries) = Self::spawn_channel_receiver::<Delivery<u64>>(&self.system);
     let consumer = Self::spawn_on(&self.system, ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
-    let drop_next = Arc::new(AtomicBool::new(false));
-    let (proxy, dropped_signal) = Self::spawn_drop_proxy_mt(&self.system, consumer.clone(), Arc::clone(&drop_next));
+    let route = Route::to(&consumer);
+    let (proxy, dropped_signal) = Self::spawn_proxy(&self.system, &route);
     consumer.tell(ConsumerController::start(deliveries_ref));
     self.producer.tell(ProducerController::register_consumer(proxy));
-    self.drop_next = drop_next;
+    self.route = route;
     self.dropped_signal = dropped_signal;
     self.retired_consumer = Some(mem::replace(&mut self.consumer, consumer));
     self.retired_deliveries = Some(mem::replace(&mut self.deliveries, deliveries));
@@ -1829,11 +2065,77 @@ impl RetryThreadsSession {
       }
     }
     if let Some(old_consumer) = self.retired_consumer.take() {
-      self.system.tell(ThreadsGuardianCmd(Box::new(move |ctx| {
-        ctx.stop(&old_consumer);
-      })));
+      self.stop(old_consumer);
     }
     self.expect_no_delivery();
+  }
+
+  /// Leads the path to a controller that the producer does not know. Two messages, neither of
+  /// them first, wait for its `Start`; then the answer to `Resend(0)` is kept back on the path.
+  fn reroute_before_association(&mut self) {
+    let (deliveries_ref, deliveries) = Self::spawn_channel_receiver::<Delivery<u64>>(&self.system);
+    let consumer = Self::spawn_on(&self.system, ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
+    self.route.lead_to(&consumer);
+    let forwarded = self.route.forwarded();
+    for _ in 0..2 {
+      let request = self.requests.recv_timeout(dilated(MT_WAIT)).expect("receive RequestNext on multi-thread system");
+      self.sent += 1;
+      assert_eq!(request.current_seq_nr, self.sent, "producer requests next sequence");
+      request.send_next_to.tell(self.sent * 10);
+    }
+    self.wait_for("two messages before `Start`", |route| route.forwarded() == forwarded + 2);
+    self.route.hold();
+    consumer.tell(ConsumerController::start(deliveries_ref));
+    let former = mem::replace(&mut self.consumer, consumer);
+    self.wait_for("the full resend", |route| route.held() == 2);
+    self.resent_first = self.route.held_first_seq_nr();
+    self.first = self.resent_first;
+    // Its last `Ack` would make the producer resend if it came before the full resend
+    // (ProducerControllerImpl.scala:529-531).
+    self.stop(former);
+    self.deliveries = deliveries;
+    self.expect_no_delivery();
+  }
+
+  fn resent_first_arrives(&mut self) {
+    self.route.release_first();
+    let delivery = self.deliveries.recv_timeout(dilated(MT_WAIT)).expect("receive the resent first message");
+    self.received = delivery.seq_nr;
+    self.delivery = Some(delivery);
+    self.resent_first = 0;
+  }
+
+  fn confirm_while_rest_is_held(&mut self) {
+    let delivery = self.delivery.take().expect("delivery in flight");
+    self.confirmed = delivery.seq_nr;
+    delivery.confirm_to.tell(Confirmed);
+    self.expect_no_delivery();
+  }
+
+  /// Behind a head in flight the rest waits in the stash. The path stays held until the next
+  /// confirmation: its resend would hide a controller that never left `resending`.
+  fn resent_rest_arrives(&mut self) {
+    self.route.release_held();
+    if self.delivery.is_none() {
+      self.route.open();
+      let delivery = self.deliveries.recv_timeout(dilated(MT_WAIT)).expect("receive the rest of the full resend");
+      self.received = delivery.seq_nr;
+      self.delivery = Some(delivery);
+    }
+  }
+
+  fn stop(&self, consumer: ActorRef<ConsumerController<u64>>) {
+    self.system.tell(ThreadsGuardianCmd(Box::new(move |ctx| {
+      ctx.stop(&consumer);
+    })));
+  }
+
+  fn wait_for(&self, what: &str, done: impl Fn(&Route) -> bool) {
+    let deadline = Instant::now() + dilated(MT_WAIT);
+    while !done(&self.route) {
+      assert!(Instant::now() < deadline, "the path did not see {what}");
+      thread::yield_now();
+    }
   }
 }
 
@@ -1863,6 +2165,7 @@ impl State<RetryThreadsDriver> for Snapshot {
         first: session.first,
         holding: session.holding,
         lost: session.lost,
+        resent_first: session.resent_first,
       },
       runtime: Some((driver.action.clone(), Rc::clone(&driver.mismatch))),
     })
@@ -1883,6 +2186,10 @@ impl ReplayDriver for RetryThreadsDriver {
       | "retryTimer" => self.session.as_mut().expect("init").retry_timer(),
       | "replaceConsumer" => self.session.as_mut().expect("init").replace_consumer(),
       | "lateConfirmFromOldConsumer" => self.session.as_mut().expect("init").late_confirm_from_old_consumer(),
+      | "rerouteBeforeAssociation" => self.session.as_mut().expect("init").reroute_before_association(),
+      | "resentFirstArrives" => self.session.as_mut().expect("init").resent_first_arrives(),
+      | "confirmWhileRestIsHeld" => self.session.as_mut().expect("init").confirm_while_rest_is_held(),
+      | "resentRestArrives" => self.session.as_mut().expect("init").resent_rest_arrives(),
       | other => return Err(io::Error::other(format!("unexpected retry action {other}")).into()),
     }
     Ok(())
@@ -1949,7 +2256,7 @@ fn replay_retry_threads_mutant(mutant_name: &str, seed: &str, max_steps: usize, 
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn delivery_retry_matches_quint_on_threads() {
-  run_retry_threads_mbt(SPEC, "0x2795", 20, RetryThreadsDriver::default())
+  run_retry_threads_mbt(SPEC, SEED, 20, RetryThreadsDriver::default())
     .expect("multi-thread delivery retry matches typed_delivery_retry_contract.qnt");
 }
 
@@ -1958,7 +2265,7 @@ fn delivery_retry_matches_quint_on_threads() {
 fn rejects_missing_gap_resend_on_threads() {
   let divergence = replay_retry_threads_mutant(
     "missing_gap_resend",
-    "0x2795",
+    SEED,
     20,
     "val triggersGap = lost > 0 and seq > lost and delivered == 0",
     "val triggersGap = false",

@@ -1,0 +1,23 @@
+{
+  "spec": "crates/actor/typed/specs/interface/typed_delivery_retry_interval_contract.qnt",
+  "source": "crates/actor/testkit-typed/tests/reliable_delivery_retry_interval_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit-typed",
+  "target": "reliable_delivery_spec",
+  "job": "quint",
+  "step": "Typed delivery MBT",
+  "role": "negative",
+  "test": "reliable_delivery_retry_interval_test::rejects_extended_window_that_keeps_the_timer",
+  "target_files": [
+    "crates/actor/typed/src/delivery.rs",
+    "crates/actor/typed/src/delivery/consumer.rs",
+    "crates/actor/typed/src/delivery/consumer_command.rs",
+    "crates/actor/typed/src/delivery/consumer_controller.rs",
+    "crates/actor/typed/src/delivery/producer.rs",
+    "crates/actor/typed/src/delivery/producer_command.rs",
+    "crates/actor/typed/src/delivery/producer_connection.rs",
+    "crates/actor/typed/src/delivery/producer_controller.rs"
+  ]
+}

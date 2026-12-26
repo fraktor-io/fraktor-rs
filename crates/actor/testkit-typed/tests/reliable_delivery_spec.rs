@@ -22,6 +22,7 @@ mod reliable_delivery_ask_mbt_test;
 mod reliable_delivery_consumer_test;
 mod reliable_delivery_producer_change_mbt_test;
 mod reliable_delivery_producer_test;
+mod reliable_delivery_retry_interval_test;
 mod reliable_delivery_retry_test;
 mod reliable_delivery_window_mbt_test;
 
