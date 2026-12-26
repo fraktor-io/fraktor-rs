@@ -38,6 +38,9 @@
 // queue, and a submission from outside that reads the gate before the step of another thread and the clock
 // after it. A search may fail at any time, which covers a hint that says that a queue is empty.
 //
+// The model checker writes out each definition at each use, and copies an argument to every place that reads
+// it. So a state that a definition returns gets a name before the next definition takes it.
+//
 // The actions from `submitAtRest` on are for the replay. Each is a run of the steps above in one order, up to
 // the point where all threads rest. The replay holds a lock to bring this order about on real threads.
 //
@@ -140,6 +143,9 @@ module std_fork_join_handover_impl {
   // fraktor-added: the look under way. Its worker is `Looking`.
   type Look = { worker: int, errand: Errand, lanes: Set[int], outside: bool, seen: int }
 
+  // fraktor-added: how a look ends.
+  type Outcome = LooksAgain | HandsOn | Claims | Leaves | Sleeps | Replaces | Blocks
+
   // fraktor-added: what the gate shows.
   type Gate = {
     asleep: int,
@@ -209,7 +215,11 @@ module std_fork_join_handover_impl {
   }
 
   // fraktor-added: the workers in `phase`.
-  pure def count(s: State, phase: Phase): int = WORKERS.filter(w => s.workers.get(w).phase == phase).size()
+  pure def count(s: State, phase: Phase): int = {
+    val workers = s.workers
+    (if (workers.get(1).phase == phase) 1 else 0) + (if (workers.get(2).phase == phase) 1 else 0)
+      + (if (workers.get(3).phase == phase) 1 else 0) + (if (workers.get(4).phase == phase) 1 else 0)
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/ForkJoinExecutorConfigurator.scala:39-58
   pure def limit(s: State): int = if (count(s, Blocked) > 0) s.parallelism + 1 else s.parallelism
@@ -224,7 +234,10 @@ module std_fork_join_handover_impl {
   pure def asleep(s: State): int = count(s, Asleep) - s.signalled
 
   // fraktor-added: the workers that the pool may still start.
-  pure def unspawned(s: State): int = if (hasSurplus(s)) 0 else limit(s) - spawned(s)
+  pure def unspawned(s: State): int = {
+    val free = limit(s) - spawned(s)
+    if (free < 0) 0 else free
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/ForkJoinExecutorConfigurator.scala:72
   pure def isFull(s: State): bool =
@@ -232,14 +245,17 @@ module std_fork_join_handover_impl {
 
   // fraktor-added: `ForkJoinState::view`.
   pure def viewOf(s: State): Gate = {
-    asleep: asleep(s),
-    signalled: s.signalled,
-    starting: count(s, Starting),
-    unspawned: unspawned(s),
-    looking: false,
-    closed: s.closed,
-    surplus: hasSurplus(s),
-    full: isFull(s),
+    val free = limit(s) - spawned(s)
+    {
+      asleep: asleep(s),
+      signalled: s.signalled,
+      starting: count(s, Starting),
+      unspawned: if (free < 0) 0 else free,
+      looking: false,
+      closed: s.closed,
+      surplus: free < 0,
+      full: isFull(s),
+    }
   }
 
   // fraktor-added: the end of a section under the pool's lock, `Shared::settle`.
@@ -281,31 +297,50 @@ module std_fork_join_handover_impl {
   // fraktor-added: a submission reads the gate and stores its task, or is refused.
   pure def pushed(s: State, lane: int): State =
     if (s.gate.closed) { ...s, refused: s.refused + 1 }
-    else queued(s, lane, callOf(s.gate, queueOf(s, lane).size() + 1))
+    else {
+      val gate = s.gate
+      val waiting = queueOf(s, lane).size() + 1
+      val call = callOf(gate, waiting)
+      queued(s, lane, call)
+    }
 
   // fraktor-added: `ForkJoinState::summon` for `waiting` tasks. A new thread takes the first free place.
   pure def summoned(s: State, waiting: int): State = {
-    val place = lowest(WORKERS.filter(w => s.workers.get(w).phase == Gone))
-    if (wakesPeer(waiting, asleep(s), s.signalled)) { ...s, signalled: s.signalled + 1 }
-    else if (spawnsWorker(waiting, asleep(s), s.signalled, count(s, Starting), unspawned(s)))
-      { ...s, workers: s.workers.setBy(place, it => { ...it, phase: Starting }) }
-    else s
+    val gone = WORKERS.filter(w => s.workers.get(w).phase == Gone)
+    val place = lowest(gone)
+    val sleeping = asleep(s)
+    val starting = count(s, Starting)
+    val free = unspawned(s)
+    val wakesOne = wakesPeer(waiting, sleeping, s.signalled)
+    val startsOne = not(wakesOne) and spawnsWorker(waiting, sleeping, s.signalled, starting, free)
+    {
+      ...s,
+      signalled: if (wakesOne) s.signalled + 1 else s.signalled,
+      workers: WORKERS.mapBy(w => {
+        val it = s.workers.get(w)
+        { ...it, phase: if (startsOne and w == place) Starting else it.phase }
+      }),
+    }
   }
 
   // fraktor-added: a submission from outside has the pool's lock.
   pure def calledOutside(s: State, call: Call): State = {
     val waiting = if (call == AllQueues) s.tickets.size() else queueOf(s, 0).size()
-    val answered =
-      if (call == AllQueues) { ...s, outsideRecounts: s.outsideRecounts - 1 }
-      else { ...s, outsideCalls: s.outsideCalls - 1 }
-    published(summoned(answered, waiting))
+    val answered = {
+      ...s,
+      outsideRecounts: if (call == AllQueues) s.outsideRecounts - 1 else s.outsideRecounts,
+      outsideCalls: if (call == AllQueues) s.outsideCalls else s.outsideCalls - 1,
+    }
+    val after = summoned(answered, waiting)
+    published(after)
   }
 
   // fraktor-added: the submission of the callback of `w` has the pool's lock.
   pure def called(s: State, w: int): State = {
     val waiting = if (s.workers.get(w).call == AllQueues) s.tickets.size() else queueOf(s, w).size()
     val answered = { ...s, workers: s.workers.setBy(w, it => { ...it, call: NoCall }) }
-    published(summoned(answered, waiting))
+    val after = summoned(answered, waiting)
+    published(after)
   }
 
   // fraktor-added: the oldest task of one queue. Their numbers are in the order of the submissions.
@@ -323,8 +358,9 @@ module std_fork_join_handover_impl {
     val others = s.tickets.filter(t => t.lane != 0 and t.lane != w)
     val stamp = others.fold(NO_TICKET.stamp, (least, t) => if (t.stamp < least) t.stamp else least)
     val peers = others.filter(t => t.stamp == stamp).map(t => t.lane)
-    if (outside.stamp < stamp or others == Set()) outside
-    else oldestOf(queueOf(s, nextInTurn(peers, s.workers.get(w).served)))
+    val lane = nextInTurn(peers, s.workers.get(w).served)
+    val inTurn = oldestOf(queueOf(s, lane))
+    if (outside.stamp < stamp or others == Set()) outside else inTurn
   }
 
   // fraktor-added: worker `w` takes `ticket` and runs its callback. `more`: other work waits as well.
@@ -351,8 +387,10 @@ module std_fork_join_handover_impl {
     val own = queueOf(s, w)
     val foreign = nextForeign(s, w)
     val more = foreign != NO_TICKET
-    val local = prefersLocal(own.size(), if (more) 1 else 0, s.workers.get(w).streak)
-    taken(s, w, if (not(local)) foreign else if (s.lifo) newestOf(own) else oldestOf(own), more)
+    val waiting = own.size()
+    val local = prefersLocal(waiting, if (more) 1 else 0, s.workers.get(w).streak)
+    val ticket = if (not(local)) foreign else if (s.lifo) newestOf(own) else oldestOf(own)
+    taken(s, w, ticket, more)
   }
 
   // fraktor-added: the thread of `w` moves on without a task.
@@ -371,8 +409,10 @@ module std_fork_join_handover_impl {
   }
 
   // fraktor-added: a sleeping worker wakes. It answers the signal, if there is one.
-  pure def woken(s: State, w: int): State =
-    opened({ ...s, signalled: if (s.signalled > 0) s.signalled - 1 else 0 }, w, Take)
+  pure def woken(s: State, w: int): State = {
+    val answered = { ...s, signalled: if (s.signalled > 0) s.signalled - 1 else 0 }
+    opened(answered, w, Take)
+  }
 
   // fraktor-added: the look counts the tasks in the lane of `peer`.
   pure def laneVisited(s: State, peer: int): State = {
@@ -398,50 +438,83 @@ module std_fork_join_handover_impl {
       { ...it, phase: Asleep, task: 0, mayHoldTasks: false, streak: 0, passedOver: 0 }),
   }
 
-  // fraktor-added: the end of a look for a task. What the worker leaves behind needs another one.
-  pure def tookOrSlept(s: State): State = {
-    val w = s.look.worker
-    if (hasSurplus(s)) summoned(left(s, w), s.look.seen)
-    else if (s.look.seen > 0) summoned(claimed(s, w), s.look.seen - 1)
-    else if (s.look.errand == Expire or s.closed) left(s, w)
-    else slept(s, w)
+  // fraktor-added: how a look ends. If others took every task it has seen, it begins again. A worker too many
+  // ends, whether it came for a task or after a panic. A closed pool without a task keeps a panicked thread.
+  pure def outcomeOf(s: State): Outcome = {
+    val seen = s.look.seen
+    val surplus = hasSurplus(s)
+    match s.look.errand {
+      | Block => Blocks
+      | Replace => if (surplus) HandsOn else Replaces
+      | Take =>
+        if (surplus) HandsOn else if (seen > 0) { if (s.tickets == Set()) LooksAgain else Claims }
+        else if (s.closed) Leaves else Sleeps
+      | Expire =>
+        if (surplus) HandsOn else if (seen > 0) { if (s.tickets == Set()) LooksAgain else Claims } else Leaves
+    }
   }
 
-  // fraktor-added: the end of a look for a panicked worker. A closed pool without a task keeps its thread.
+  // fraktor-added: a worker too many ends. What it leaves behind needs another one.
+  pure def handedOn(s: State): State = {
+    val rest = left(s, s.look.worker)
+    val after = summoned(rest, s.look.seen)
+    published(after)
+  }
+
+  // fraktor-added: the worker takes a task. The others that it has seen need another worker.
+  pure def claimedAndSummoned(s: State): State = {
+    val rest = claimed(s, s.look.worker)
+    val after = summoned(rest, s.look.seen - 1)
+    published(after)
+  }
+
+  // fraktor-added: the thread of the worker ends, because it expires or the pool is closed.
+  pure def ended(s: State): State = {
+    val after = left(s, s.look.worker)
+    published(after)
+  }
+
+  // fraktor-added: the worker finds nothing and sleeps.
+  pure def fellAsleep(s: State): State = {
+    val after = slept(s, s.look.worker)
+    published(after)
+  }
+
+  // fraktor-added: a new thread follows a panicked one.
   pure def replaced(s: State): State = {
-    val w = s.look.worker
-    if (hasSurplus(s)) summoned(left(s, w), s.look.seen)
-    else moved(s, w, if (s.closed and s.look.seen == 0) Searched else Starting)
+    val after = moved(s, s.look.worker, if (s.closed and s.look.seen == 0) Searched else Starting)
+    published(after)
   }
 
   // fraktor-added: the end of a look for a callback that begins to block.
   pure def blocked(s: State): State = {
     val inside = { ...s, workers: s.workers.setBy(s.look.worker, it => { ...it, phase: Blocked }) }
-    summoned(inside, s.look.seen)
+    val after = summoned(inside, s.look.seen)
+    published(after)
   }
 
-  // fraktor-added: the look is over. If others took every task it has seen, it begins again.
-  pure def settled(s: State): State = {
-    val errand = s.look.errand
-    val looksAgain = (errand == Take or errand == Expire) and s.look.seen > 0
-      and not(hasSurplus(s)) and s.tickets == Set()
-    if (looksAgain) opened(s, s.look.worker, errand)
-    else {
-      val done = match errand {
-        | Replace => replaced(s)
-        | Block => blocked(s)
-        | _ => tookOrSlept(s)
-      }
-      published(done)
-    }
+  // fraktor-added: the look is over.
+  pure def settled(s: State): State = match outcomeOf(s) {
+    | LooksAgain => opened(s, s.look.worker, s.look.errand)
+    | HandsOn => handedOn(s)
+    | Claims => claimedAndSummoned(s)
+    | Leaves => ended(s)
+    | Sleeps => fellAsleep(s)
+    | Replaces => replaced(s)
+    | Blocks => blocked(s)
   }
 
   // fraktor-added: the pool closes. Every sleeping worker wakes.
-  pure def closedPool(s: State): State = published({ ...s, closed: true })
+  pure def closedPool(s: State): State = {
+    val after = { ...s, closed: true }
+    published(after)
+  }
 
   // fraktor-added: the callback of `w` leaves its blocking section.
-  pure def unblocked(s: State, w: int): State =
-    published({ ...s, workers: s.workers.setBy(w, it => { ...it, phase: Running }) })
+  pure def unblocked(s: State, w: int): State = {
+    val after = { ...s, workers: s.workers.setBy(w, it => { ...it, phase: Running }) }
+    published(after)
+  }
 
   // fraktor-added: nobody holds the pool's lock.
   pure def isFree(s: State): bool = count(s, Looking) == 0
@@ -569,21 +642,26 @@ module std_fork_join_handover_impl {
     val coming = WORKERS.filter(w => isComing(s, w))
     val sleepers = WORKERS.filter(w => wakes(s) and s.workers.get(w).phase == Asleep)
     val guessed = { ...s, placesKnown: s.placesKnown and coming.union(sleepers).size() == 1 }
-    if (coming == Set()) woken(guessed, lowest(sleepers))
-    else opened(guessed, lowest(coming), errandOf(s.workers.get(lowest(coming)).phase))
+    val first = lowest(coming)
+    val sleeper = lowest(sleepers)
+    val errand = errandOf(s.workers.get(first).phase)
+    if (coming == Set()) woken(guessed, sleeper) else opened(guessed, first, errand)
   }
 
   // fraktor-added: one more section under the pool's lock, if a thread waits for it.
   pure def advanced(s: State): State = {
     val callers = WORKERS.filter(w => s.workers.get(w).call != NoCall)
-    if (not(isFree(s))) lookedThrough(s)
-    else if (s.outsideCalls > 0) calledOutside(s, OwnQueue)
-    else if (s.outsideRecounts > 0) calledOutside(s, AllQueues)
-    else if (callers != Set()) called(s, lowest(callers))
-    else if (lookFollows(s)) lookedThrough(arrived(s))
-    else if (count(s, Asleep) > 0 and s.expires)
-      lookedThrough(opened(s, lowest(WORKERS.filter(w => s.workers.get(w).phase == Asleep)), Expire))
-    else s
+    val caller = lowest(callers)
+    val free = isFree(s)
+    val expires = count(s, Asleep) > 0 and s.expires
+    if (free and s.outsideCalls > 0) calledOutside(s, OwnQueue)
+    else if (free and s.outsideRecounts > 0) calledOutside(s, AllQueues)
+    else if (free and callers != Set()) called(s, caller)
+    else if (not(free) or lookFollows(s) or expires) {
+      val sleeper = lowest(WORKERS.filter(w => s.workers.get(w).phase == Asleep))
+      val looking = if (not(free)) s else if (lookFollows(s)) arrived(s) else opened(s, sleeper, Expire)
+      lookedThrough(looking)
+    } else s
   }
 
   // fraktor-added: every thread goes on until all of them rest.
@@ -619,7 +697,9 @@ module std_fork_join_handover_impl {
   // passed all lanes.
   pure def countedFor(s: State, peer: int): State = {
     val first = pushed(s, peer)
-    lanesVisited(arrived(called(first, peer)))
+    val summons = called(first, peer)
+    val look = arrived(summons)
+    lanesVisited(look)
   }
 
   // fraktor-added: a pool whose first `busy` workers run a callback each, and whose others sleep or have no
@@ -635,7 +715,7 @@ module std_fork_join_handover_impl {
       mayHoldTasks: w <= busy, call: NoCall,
       streak: if (w == 1) streak else 0, passedOver: if (w == 1) streak else 0, served: 0,
     })
-    published({
+    val pool = {
       parallelism: parallelism, lifo: lifo, expires: false, workers: workers,
       tickets: Set(), clock: 0, outsideCalls: 0, outsideRecounts: 0, signalled: 0,
       look: { worker: 0, errand: Take, lanes: Set(), outside: false, seen: 0 },
@@ -644,7 +724,8 @@ module std_fork_join_handover_impl {
         looking: false, closed: false, surplus: false, full: false,
       },
       nextTask: busy + 1, refused: 0, closed: false, placesKnown: true, seen: contract::initial,
-    })
+    }
+    published(pool)
   }
 
   // fraktor-added: a pool of two workers without a blocked callback, for the runs below.
@@ -655,7 +736,8 @@ module std_fork_join_handover_impl {
   // submissions of each kind from outside on their way. The check takes one step from here. So its answer holds
   // for walks of any length within these numbers, races included. The numbers of the tasks are fixed, because no
   // rule but the order of the claims depends on them. While a look is under way the counts at the gate are those
-  // of now, since every submission calls then and nobody reads them.
+  // of now, since every submission calls then and nobody reads them. Few random choices keep the rules, so a
+  // random walk begins with `start` when its choice does not.
   action init: bool = {
     nondet parallelism = Set(2, 3).oneOf()
     nondet lifo = Set(false, true).oneOf()
@@ -689,7 +771,7 @@ module std_fork_join_handover_impl {
       }
     })
     val lanes = unvisited.filter(w => workers.get(w).mayHoldTasks)
-    val chosen = published({
+    val chosen = {
       parallelism: parallelism, lifo: lifo, expires: false, workers: workers,
       tickets: tickets, clock: 4, outsideCalls: outsideCalls, outsideRecounts: outsideRecounts, signalled: signalled,
       look: { worker: looker, errand: errand, lanes: lanes, outside: outside and lanes == Set(), seen: seen },
@@ -699,9 +781,14 @@ module std_fork_join_handover_impl {
       },
       nextTask: 15, refused: 0, closed: closed, placesKnown: true,
       seen: { ...contract::initial, open: tickets.map(t => t.task) },
-    })
-    val arrangement = if (looker == 0) chosen else { ...chosen, gate: { ...chosen.gate, looking: true, full: full } }
-    all { rulesKept(arrangement), state' = arrangement }
+    }
+    val view = viewOf(chosen)
+    val arrangement =
+      { ...chosen, gate: { ...view, looking: looker != 0, full: if (looker == 0) view.full else full } }
+    any {
+      all { rulesKept(arrangement), state' = arrangement },
+      start,
+    }
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/dispatch/ForkJoinExecutorConfigurator.scala:50-58
@@ -709,7 +796,8 @@ module std_fork_join_handover_impl {
     nondet parallelism = Set(2, 3).oneOf()
     nondet lifo = Set(false, true).oneOf()
     nondet expires = Set(false, true).oneOf()
-    state' = { ...poolOf(parallelism, 0, 0, 0, false, lifo), expires: expires }
+    val pool = poolOf(parallelism, 0, 0, 0, false, lifo)
+    state' = { ...pool, expires: expires }
   }
 
   // fraktor-added: a task from outside goes to its queue.
@@ -786,7 +874,10 @@ module std_fork_join_handover_impl {
   action openLook(w: int): bool = all {
     isFree(state),
     isComing(state, w),
-    state' = opened(state, w, errandOf(state.workers.get(w).phase)),
+    state' = {
+      val errand = errandOf(state.workers.get(w).phase)
+      opened(state, w, errand)
+    },
   }
 
   // fraktor-added: a sleeping worker wakes for a signal, for the close, or because it is one too many.
@@ -820,11 +911,20 @@ module std_fork_join_handover_impl {
     state' = outsideVisited(state),
   }
 
-  // fraktor-added: the look is over, and the pool's lock is free again.
+  // fraktor-added: the look is over, and the pool's lock is free again. It is `settled`, with one branch for each
+  // outcome, so that the model checker takes them one by one.
   action settleLook: bool = all {
     not(isFree(state)),
     state.look.outside,
-    state' = settled(state),
+    any {
+      all { outcomeOf(state) == LooksAgain, state' = opened(state, state.look.worker, state.look.errand) },
+      all { outcomeOf(state) == HandsOn, state' = handedOn(state) },
+      all { outcomeOf(state) == Claims, state' = claimedAndSummoned(state) },
+      all { outcomeOf(state) == Leaves, state' = ended(state) },
+      all { outcomeOf(state) == Sleeps, state' = fellAsleep(state) },
+      all { outcomeOf(state) == Replaces, state' = replaced(state) },
+      all { outcomeOf(state) == Blocks, state' = blocked(state) },
+    },
   }
 
   // fraktor-added: the pool closes.
@@ -855,13 +955,22 @@ module std_fork_join_handover_impl {
   }
 
   // fraktor-added: a task arrives from outside while nobody holds a lock.
-  action submitAtRest: bool = all { mayArrive(state), state' = rested(pushed(state, 0)) }
+  action submitAtRest: bool = all {
+    mayArrive(state),
+    state' = {
+      val after = pushed(state, 0)
+      rested(after)
+    },
+  }
 
   // fraktor-added: the same while a worker is free, so that no task waits afterwards.
   action submitToFree: bool = all {
     mayArrive(state),
     asleep(state) + unspawned(state) > 0,
-    state' = rested(pushed(state, 0)),
+    state' = {
+      val after = pushed(state, 0)
+      rested(after)
+    },
   }
 
   // fraktor-added: the callback of `task` submits while nobody holds a lock.
@@ -869,7 +978,11 @@ module std_fork_join_handover_impl {
     task > 0,
     mayArrive(state),
     state.placesKnown or hasOwnAge(state, workerOf(state, task)),
-    state' = rested(pushed(state, workerOf(state, task))),
+    state' = {
+      val w = workerOf(state, task)
+      val after = pushed(state, w)
+      rested(after)
+    },
   }
 
   // fraktor-added: the same while every worker is busy, for lanes with tasks that are equally old. One worker
@@ -882,7 +995,10 @@ module std_fork_join_handover_impl {
       state.placesKnown,
       asleep(state) + unspawned(state) == 0,
       WORKERS.exclude(Set(w)).exists(o => state.workers.get(o).phase == Running and queueOf(state, o) == Set()),
-      state' = rested(pushed(state, w)),
+      state' = {
+        val after = pushed(state, w)
+        rested(after)
+      },
     }
   }
 
@@ -890,9 +1006,10 @@ module std_fork_join_handover_impl {
   action finish(task: int): bool = {
     val w = workerOf(state, task)
     val claims = state.tickets != Set() and not(state.gate.surplus)
+    val searching = moved(state, w, Searched)
     all {
       isRunning(state, task),
-      state' = if (claims) claimed(state, w) else rested(moved(state, w, Searched)),
+      state' = if (claims) claimed(state, w) else rested(searching),
     }
   }
 
@@ -913,7 +1030,11 @@ module std_fork_join_handover_impl {
   // fraktor-added: the callback of `task` panics, and a new thread takes its place if one is needed.
   action panicAtRest(task: int): bool = all {
     isRunning(state, task),
-    state' = rested(moved(state, workerOf(state, task), Panicked)),
+    state' = {
+      val w = workerOf(state, task)
+      val after = moved(state, w, Panicked)
+      rested(after)
+    },
   }
 
   // fraktor-added: the callback of `task` begins to block, and the pool makes up for it.
@@ -921,7 +1042,10 @@ module std_fork_join_handover_impl {
     val w = workerOf(state, task)
     all {
       isRunning(state, task),
-      state' = rested({ ...state, workers: state.workers.setBy(w, it => { ...it, phase: Entering }) }),
+      state' = {
+        val after = { ...state, workers: state.workers.setBy(w, it => { ...it, phase: Entering }) }
+        rested(after)
+      },
     }
   }
 
@@ -931,14 +1055,18 @@ module std_fork_join_handover_impl {
   // fraktor-added: the callback of `task` stops blocking, and a sleeping worker too many ends.
   action unblockAtRest(task: int): bool = {
     val w = workerOf(state, task)
-    all { task > 0, state.workers.get(w).phase == Blocked, state' = rested(unblocked(state, w)) }
+    val after = unblocked(state, w)
+    all { task > 0, state.workers.get(w).phase == Blocked, state' = rested(after) }
   }
 
   // fraktor-added: the pool closes while nobody holds a lock.
   action closeAtRest: bool = all {
     not(state.closed),
     state.nextTask > TASKS_BEFORE_CLOSE,
-    state' = rested(closedPool(state)),
+    state' = {
+      val after = closedPool(state)
+      rested(after)
+    },
   }
 
   // fraktor-added: a task arrives after the worker of `task` has searched all queues and before its look.
@@ -948,7 +1076,12 @@ module std_fork_join_handover_impl {
     not(state.closed),
     not(state.gate.surplus),
     not(orderShows(state)),
-    state' = rested(pushed(moved(state, workerOf(state, task), Searched), 0)),
+    state' = {
+      val w = workerOf(state, task)
+      val searching = moved(state, w, Searched)
+      val after = pushed(searching, 0)
+      rested(after)
+    },
   }
 
   // fraktor-added: a task arrives after the callback of `task` has panicked and before the look for its worker.
@@ -957,13 +1090,20 @@ module std_fork_join_handover_impl {
     state.tickets.size() < MAX_QUEUED,
     not(state.closed),
     not(orderShows(state)),
-    state' = rested(pushed(moved(state, workerOf(state, task), Panicked), 0)),
+    state' = {
+      val w = workerOf(state, task)
+      val panicked = moved(state, w, Panicked)
+      val after = pushed(panicked, 0)
+      rested(after)
+    },
   }
 
   // fraktor-added: the callback of `peer` submits after the look of another worker has passed its lane.
   action forkBehindLook(task: int, peer: int): bool = {
     val w = workerOf(state, task)
-    val passed = lanesVisited(opened(moved(state, w, Searched), w, Take))
+    val searching = moved(state, w, Searched)
+    val look = opened(searching, w, Take)
+    val passed = lanesVisited(look)
     all {
       peer > 0,
       peer != task,
@@ -971,7 +1111,11 @@ module std_fork_join_handover_impl {
       state.tickets == Set(),
       not(state.closed),
       not(state.gate.surplus),
-      state' = rested(pushed(passed, workerOf(state, peer))),
+      state' = {
+        val other = workerOf(state, peer)
+        val after = pushed(passed, other)
+        rested(after)
+      },
     }
   }
 
@@ -984,7 +1128,13 @@ module std_fork_join_handover_impl {
     not(state.closed),
     not(state.gate.surplus),
     asleep(state) + unspawned(state) > 1,
-    state' = rested(pushed(countedFor(state, workerOf(state, peer)), workerOf(state, task))),
+    state' = {
+      val w = workerOf(state, task)
+      val other = workerOf(state, peer)
+      val counted = countedFor(state, other)
+      val after = pushed(counted, w)
+      rested(after)
+    },
   }
 
   // fraktor-added: two queues get a task each before the first summon. A signal stands for one of them only.
@@ -992,14 +1142,23 @@ module std_fork_join_handover_impl {
     task > 0,
     state.tickets.size() < MAX_WAITING,
     not(state.closed),
-    state' = rested(pushed(pushed(state, 0), workerOf(state, task))),
+    state' = {
+      val w = workerOf(state, task)
+      val first = pushed(state, 0)
+      val both = pushed(first, w)
+      rested(both)
+    },
   }
 
   // fraktor-added: the pool closes between a submission and its summon.
   action closeBehindSubmit: bool = all {
     not(state.closed),
     state.nextTask > TASKS_BEFORE_CLOSE,
-    state' = rested(closedPool(pushed(state, 0))),
+    state' = {
+      val first = pushed(state, 0)
+      val after = closedPool(first)
+      rested(after)
+    },
   }
 
   // fraktor-added: next-state relation of the replay.
@@ -1048,7 +1207,9 @@ module std_fork_join_handover_impl {
   // look. The task that has arrived in between waits, and its submitter saw nobody to call.
   action mutantSleepWithoutLook(task: int): bool = {
     val w = workerOf(state, task)
-    val late = pushed(moved(state, w, Searched), 0)
+    val searching = moved(state, w, Searched)
+    val late = pushed(searching, 0)
+    val quiet = slept(late, w)
     all {
       isRunning(state, task),
       state.tickets == Set(),
@@ -1056,14 +1217,17 @@ module std_fork_join_handover_impl {
       not(state.expires),
       not(state.gate.surplus),
       late.outsideCalls == 0,
-      state' = published(slept(late, w)),
+      state' = published(quiet),
     }
   }
 
   // fraktor-added: negative control. The callback of `peer` reads the gate before it has the lock of its lane.
   // Then a worker looks and sleeps. The callback still believes that everybody is busy, and calls nobody.
   action mutantReadGateBeforePush(task: int, peer: int): bool = {
-    val idle = rested(moved(state, workerOf(state, task), Searched))
+    val w = workerOf(state, task)
+    val other = workerOf(state, peer)
+    val searching = moved(state, w, Searched)
+    val idle = rested(searching)
     all {
       peer > 0,
       peer != task,
@@ -1073,15 +1237,17 @@ module std_fork_join_handover_impl {
       not(state.expires),
       not(state.gate.surplus),
       not(callsForWorker(state.gate, 1)),
-      state' = queued(idle, workerOf(state, peer), NoCall),
+      state' = queued(idle, other, NoCall),
     }
   }
 
   // fraktor-added: negative control. Two queues get a task each, and one signal is sent. The worker that
   // answers takes the older task and tells nobody about the other one.
   action mutantDropHandOn(task: int): bool = {
-    val both = pushed(pushed(state, 0), workerOf(state, task))
-    val sleepers = WORKERS.filter(w => state.workers.get(w).phase == Asleep)
+    val w = workerOf(state, task)
+    val first = pushed(state, 0)
+    val both = pushed(first, w)
+    val sleepers = WORKERS.filter(o => state.workers.get(o).phase == Asleep)
     all {
       task > 0,
       state.tickets == Set(),
@@ -1089,8 +1255,12 @@ module std_fork_join_handover_impl {
       sleepers != Set(),
       state.gate.asleep + state.gate.unspawned == 2,
       state' = {
-        val quiet = claimed(called(calledOutside(both, OwnQueue), workerOf(state, task)), lowest(sleepers))
-        published({ ...quiet, signalled: 0 })
+        val sleeper = lowest(sleepers)
+        val answered = calledOutside(both, OwnQueue)
+        val summons = called(answered, w)
+        val claims = claimed(summons, sleeper)
+        val quiet = { ...claims, signalled: 0 }
+        published(quiet)
       },
     }
   }
@@ -1099,8 +1269,11 @@ module std_fork_join_handover_impl {
   // `peer`, and the worker takes it. Its submission then counts its own queue only, where nothing is left.
   action mutantCountOwnQueue(task: int, peer: int): bool = {
     val w = workerOf(state, task)
-    val behind = pushed(countedFor(state, workerOf(state, peer)), w)
-    val short = rested({ ...behind, workers: behind.workers.setBy(w, it => { ...it, call: OwnQueue }) })
+    val other = workerOf(state, peer)
+    val counted = countedFor(state, other)
+    val behind = pushed(counted, w)
+    val changed = { ...behind, workers: behind.workers.setBy(w, it => { ...it, call: OwnQueue }) }
+    val short = rested(changed)
     all {
       peer > 0,
       peer != task,
@@ -1127,7 +1300,10 @@ module std_fork_join_handover_impl {
       ticket.lane != 0,
       ticket.lane != served,
       queueOf(state, served).exists(t => t.stamp == ticket.stamp),
-      state' = taken(state, w, oldestOf(queueOf(state, served)), true),
+      state' = {
+        val same = oldestOf(queueOf(state, served))
+        taken(state, w, same, true)
+      },
     }
   }
 
@@ -1141,7 +1317,10 @@ module std_fork_join_handover_impl {
       state.workers.get(w).streak == contract::LOCAL_CLAIM_CAP,
       own != Set(),
       nextForeign(state, w) != NO_TICKET,
-      state' = taken(state, w, if (state.lifo) newestOf(own) else oldestOf(own), true),
+      state' = {
+        val mine = if (state.lifo) newestOf(own) else oldestOf(own)
+        taken(state, w, mine, true)
+      },
     }
   }
 
@@ -1152,7 +1331,11 @@ module std_fork_join_handover_impl {
   action mutantRunTwice(task: int): bool = all {
     isRunning(state, task),
     state.tickets != Set(),
-    state' = { ...claimed(state, workerOf(state, task)), tickets: state.tickets },
+    state' = {
+      val w = workerOf(state, task)
+      val after = claimed(state, w)
+      { ...after, tickets: state.tickets }
+    },
   }
 
   // fraktor-added: the replay with workers that sleep without a look.
