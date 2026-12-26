@@ -2,13 +2,21 @@
 domain: restart_retry_backoff
 domain_code: SRR
 quint:
-  spec: crates/stream/kernel/specs/interface/restart_retry_backoff_contract.qnt
-  invariant_root: invariant
-  step_action: step
-  model_internal:
-  - init
-  - step
-  - idle
+  specs:
+  - spec: crates/stream/kernel/specs/interface/restart_backoff_contract.qnt
+    model_internal:
+    - init
+    - step
+    - begin
+    - goesTo
+    - idle
+  - spec: crates/stream/kernel/specs/interface/retry_flow_contract.qnt
+    model_internal:
+    - init
+    - step
+    - begin
+    - goesTo
+    - idle
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -19,38 +27,53 @@ ledger:
 scenarios:
   SCN-SRR-001:
     quint_runs:
-    - restartWindowResetAndLimitTest
-    - restartUpstreamFinishInBackoffTest
+    - restart_backoff_contract::waitsGrowUntilAQuietTimeTest
+    - restart_backoff_contract::limitEndsASourceTest
+    - restart_backoff_contract::quietTimeResetsTheLimitTest
+    - restart_backoff_contract::limitCancelsTheSenderOfASinkTest
+    - restart_backoff_contract::limitEndsOneSideOfAFlowTest
     quint_invariants:
-    - restartCountNeverExceedsMax
-    - noRestartWhenFinishingOrLimit
+    - restart_backoff_contract::limitHolds
+    - restart_backoff_contract::waitsLongEnough
+    - restart_backoff_contract::givesUpOnlyWithinTheWindow
     quint_actions:
-    - beginFinishing
-    - upstreamFinishInBackoff
-    - innerFailScheduleRestart
-    - restartTimerFire
-    - markResetDeadlineOverdue
-    - innerFailTerminate
-    mbt_replays: []
-    mbt_excluded_reason: >-
-      RestartFlow.scala:305-328 の再起動窓とタイマーは Quint で検証する。
-      RestartSource・RestartFlow・RestartSink の実装と MBT は段 6F（#1893）で接続する。
-    rust_tests: []
+    - restart_backoff_contract::timePasses
+    - restart_backoff_contract::wrappedFails
+    - restart_backoff_contract::wrappedCompletes
+    - restart_backoff_contract::wrappedCancels
+    mbt_replays:
+    - mbt-replays/stream-restart-backoff.json
+    rust_tests:
+    - crates/stream/testkit/tests/restart_spec.rs::a_source_should_reset_exponential_backoff_back_to_minimum_when_source_runs_for_at_least_minimum_backoff_without_completing
+    - crates/stream/testkit/tests/restart_spec.rs::a_source_should_not_restart_the_source_when_max_restarts_is_reached
+    - crates/stream/testkit/tests/restart_spec.rs::a_source_should_reset_max_restarts_when_source_runs_for_at_least_minimum_backoff_without_completing
+    - crates/stream/testkit/tests/restart_spec.rs::a_source_should_allow_using_with_max_restarts_instead_of_min_backoff_to_determine_the_max_restarts_reset_time
+    - crates/stream/testkit/tests/restart_spec.rs::a_sink_should_not_restart_the_sink_when_max_restarts_is_reached
+    - crates/stream/testkit/tests/restart_spec.rs::a_sink_should_reset_max_restarts_when_sink_runs_for_at_least_minimum_backoff_without_completing
+    - crates/stream/testkit/tests/restart_spec.rs::a_flow_should_not_restart_on_completion_when_max_restarts_is_reached
     pekko_sources:
-    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:277-328
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:305-331
   SCN-SRR-002:
     quint_runs:
-    - retryFlowBackoffAndFinishTest
+    - retry_flow_contract::elementsGoThroughTest
+    - retry_flow_contract::retriesEndAtTheLimitTest
+    - retry_flow_contract::completionWaitsForTheRetryTest
+    - retry_flow_contract::leavingInnerFlowStillAnswersTest
     quint_invariants:
-    - retryNoNeverExceedsMaxRetries
-    - extFinishWaitsForInProgressRetry
+    - retry_flow_contract::retriesHold
+    - retry_flow_contract::oneAtATime
+    - retry_flow_contract::oneResultForEachElement
+    - retry_flow_contract::completionWaitsForTheResult
+    - retry_flow_contract::retriesWait
     quint_actions:
-    - retryPushExternal
-    - retryPlanAnother
-    - retryExternalUpstreamFinish
-    - retryEmitResult
+    - retry_flow_contract::senderGives
+    - retry_flow_contract::senderCompletes
+    - retry_flow_contract::innerAnswers
+    - retry_flow_contract::innerAnswersForRetry
+    - retry_flow_contract::innerLeaves
+    - retry_flow_contract::timePasses
     mbt_replays:
-    - mbt-replays/stream-restart-retry-backoff.json
+    - mbt-replays/stream-retry-flow.json
     rust_tests:
     - crates/stream/testkit/tests/retry_flow_spec.rs::retry_flow_with_backoff_should_retry_up_to_max_retries_times_and_then_return_failed_element
     - crates/stream/testkit/tests/retry_flow_spec.rs::backing_off_should_have_min_backoff
@@ -60,217 +83,293 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/RetryFlowCoordinator.scala:70-152
   SCN-SRR-003:
     quint_runs:
-    - retrySpuriousInnerPushFailsTest
+    - retry_flow_contract::failuresGoThroughAtOnceTest
+    - retry_flow_contract::unexpectedAnswerFailsTest
+    - retry_flow_contract::answerDuringTheWaitFailsTheRetryTest
+    - retry_flow_contract::innerFailureFailsTest
+    - retry_flow_contract::innerCompletionCompletesTest
+    - retry_flow_contract::retryForAnInnerFlowThatLeftFailsTest
+    - retry_flow_contract::idleInnerFlowLeavesTest
+    - retry_flow_contract::receiverLeavesTest
     quint_invariants:
-    - retryNoNeverExceedsMaxRetries
+    - retry_flow_contract::oneResultForEachElement
     quint_actions:
-    - retrySpuriousInnerPush
+    - retry_flow_contract::senderFails
+    - retry_flow_contract::innerFails
+    - retry_flow_contract::innerCompletes
+    - retry_flow_contract::innerLeaves
+    - retry_flow_contract::receiverLeaves
+    - retry_flow_contract::innerAnswers
+    - retry_flow_contract::timePasses
     mbt_replays:
-    - mbt-replays/stream-restart-retry-backoff.json
+    - mbt-replays/stream-retry-flow.json
     rust_tests: []
     pekko_sources:
-    - stream/src/main/scala/org/apache/pekko/stream/impl/RetryFlowCoordinator.scala:117-121
+    - stream/src/main/scala/org/apache/pekko/stream/impl/RetryFlowCoordinator.scala:91-122
+    - stream/src/main/scala/org/apache/pekko/stream/impl/RetryFlowCoordinator.scala:154
+  SCN-SRR-004:
+    quint_runs:
+    - restart_backoff_contract::sourceGoesOnAfterCompletionTest
+    - restart_backoff_contract::sinkGetsTheNextElementAfterTheWaitTest
+    - restart_backoff_contract::sinkKeepsAnElementUntilItIsAskedForTest
+    - restart_backoff_contract::flowRestartsOnFailureTest
+    - restart_backoff_contract::leavingFlowLosesWhatItAskedForTest
+    quint_invariants:
+    - restart_backoff_contract::oldStreamIsClosed
+    - restart_backoff_contract::nothingIsForgotten
+    - restart_backoff_contract::losesNothingBeforeAnEnd
+    quint_actions:
+    - restart_backoff_contract::senderGives
+    - restart_backoff_contract::receiverAsks
+    - restart_backoff_contract::wrappedAsks
+    - restart_backoff_contract::wrappedGives
+    - restart_backoff_contract::wrappedCompletes
+    - restart_backoff_contract::wrappedFails
+    - restart_backoff_contract::wrappedCancels
+    - restart_backoff_contract::timePasses
+    mbt_replays:
+    - mbt-replays/stream-restart-backoff.json
+    rust_tests:
+    - crates/stream/testkit/tests/restart_spec.rs::a_source_should_restart_on_completion
+    - crates/stream/testkit/tests/restart_spec.rs::a_source_should_restart_on_failure
+    - crates/stream/testkit/tests/restart_spec.rs::a_source_should_backoff_before_restart
+    - crates/stream/testkit/tests/restart_spec.rs::a_sink_should_restart_on_cancellation
+    - crates/stream/testkit/tests/restart_spec.rs::a_sink_should_backoff_before_restart
+    - crates/stream/testkit/tests/restart_spec.rs::a_flow_should_restart_on_completion
+    - crates/stream/testkit/tests/restart_spec.rs::a_flow_should_restart_on_failure
+    - crates/stream/testkit/tests/restart_spec.rs::a_flow_should_on_failures_with_backoff_wrapped_flow_exception_should_restart_configured_times
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:121-140
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:180-203
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:256-298
+  SCN-SRR-005:
+    quint_runs:
+    - restart_backoff_contract::receiverLeavesDuringTheWaitTest
+    - restart_backoff_contract::onlyFailuresRestartASourceTest
+    - restart_backoff_contract::refusedFailureEndsASourceTest
+    - restart_backoff_contract::senderCompletesDuringTheWaitTest
+    - restart_backoff_contract::refusedCancellationEndsASinkTest
+    - restart_backoff_contract::flowGoesOnAfterTheSenderCompletedTest
+    - restart_backoff_contract::flowPassesOnTheFailureOfTheSenderTest
+    - restart_backoff_contract::senderFailsDuringTheWaitTest
+    - restart_backoff_contract::flowGoesOnAfterTheReceiverLeftTest
+    quint_invariants:
+    - restart_backoff_contract::noStreamAfterTheEnd
+    - restart_backoff_contract::onlyFailuresRestart
+    quint_actions:
+    - restart_backoff_contract::senderCompletes
+    - restart_backoff_contract::senderFails
+    - restart_backoff_contract::receiverLeaves
+    - restart_backoff_contract::wrappedFailsForGood
+    - restart_backoff_contract::wrappedCancelsForGood
+    mbt_replays:
+    - mbt-replays/stream-restart-backoff.json
+    rust_tests:
+    - crates/stream/testkit/tests/restart_spec.rs::a_source_should_cancel_the_currently_running_source_when_cancelled
+    - crates/stream/testkit/tests/restart_spec.rs::a_source_should_not_restart_the_source_when_cancelled_while_backing_off
+    - crates/stream/testkit/tests/restart_spec.rs::a_source_should_stop_on_completion_if_it_should_only_be_restarted_in_failures
+    - crates/stream/testkit/tests/restart_spec.rs::a_source_should_fail_the_stream_when_restart_on_returns_false
+    - crates/stream/testkit/tests/restart_spec.rs::a_sink_should_not_restart_the_sink_when_completed_while_backing_off
+    - crates/stream/testkit/tests/restart_spec.rs::a_sink_should_fail_the_stream_when_restart_on_returns_false
+    - crates/stream/testkit/tests/restart_spec.rs::a_flow_should_continue_running_flow_out_port_after_in_has_been_sent_completion
+    - crates/stream/testkit/tests/restart_spec.rs::a_flow_should_continue_running_flow_in_port_after_out_has_been_cancelled
+    - crates/stream/testkit/tests/restart_spec.rs::a_flow_should_fail_the_stream_when_restart_on_returns_false
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:180-212
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:273-298
+  SCN-SRR-006:
+    quint_runs:
+    - restart_backoff_contract::flowRestartsOnCancellationTest
+    - restart_backoff_contract::onlyFailuresRestartAFlowTest
+    - restart_backoff_contract::restartedFlowWithoutASenderFailsTest
+    quint_invariants:
+    - restart_backoff_contract::flowIsNotCancelledAtOnce
+    quint_actions:
+    - restart_backoff_contract::wrappedCancels
+    - restart_backoff_contract::wrappedAsks
+    - restart_backoff_contract::timePasses
+    mbt_replays:
+    - mbt-replays/stream-restart-backoff.json
+    rust_tests:
+    - crates/stream/testkit/tests/restart_spec.rs::a_flow_should_restart_on_cancellation
+    - crates/stream/testkit/tests/restart_spec.rs::a_flow_should_stop_on_cancellation_when_using_only_on_failures_with_backoff
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:100-107
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:336-384
 negative_control_runs:
-  bugRestartAfterMaxReachedTest:
+  restart_backoff_contract::limitEndsASourceTest:
     ears_ids:
     - EARS-SRR-001
     - EARS-SRR-002
     breaks:
-    - restartCountNeverExceedsMax
-    - noRestartWhenFinishingOrLimit
-    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
-      Rust 負の対照へ接続する
-  bugRetryBeyondMaxRetriesTest:
+    - restart_backoff_contract::limitHolds
+    mbt_replays:
+    - mbt-replays/stream-restart-backoff-mutants.json
+  restart_backoff_contract::quietTimeResetsTheLimitTest:
+    ears_ids:
+    - EARS-SRR-001
+    breaks:
+    - restart_backoff_contract::givesUpOnlyWithinTheWindow
+    mbt_replays:
+    - mbt-replays/stream-restart-backoff-mutants.json
+  restart_backoff_contract::senderFailsDuringTheWaitTest:
+    ears_ids:
+    - EARS-SRR-005
+    breaks:
+    - restart_backoff_contract::oldStreamIsClosed
+    mbt_replays:
+    - mbt-replays/stream-restart-backoff-mutants.json
+  restart_backoff_contract::flowPassesOnTheFailureOfTheSenderTest:
+    ears_ids:
+    - EARS-SRR-002
+    - EARS-SRR-006
+    breaks:
+    - restart_backoff_contract::noStreamAfterTheEnd
+    mbt_replays:
+    - mbt-replays/stream-restart-backoff-mutants.json
+  restart_backoff_contract::onlyFailuresRestartASourceTest:
+    ears_ids:
+    - EARS-SRR-006
+    breaks:
+    - restart_backoff_contract::onlyFailuresRestart
+    mbt_replays:
+    - mbt-replays/stream-restart-backoff-mutants.json
+  restart_backoff_contract::onlyFailuresRestartAFlowTest:
+    ears_ids:
+    - EARS-SRR-007
+    breaks:
+    - restart_backoff_contract::flowIsNotCancelledAtOnce
+    mbt_replays:
+    - mbt-replays/stream-restart-backoff-mutants.json
+  retry_flow_contract::retriesEndAtTheLimitTest:
     ears_ids:
     - EARS-SRR-003
     breaks:
-    - retryNoNeverExceedsMaxRetries
-    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
-      Rust 負の対照へ接続する
-  bugCompleteWhileRetryInProgressTest:
+    - retry_flow_contract::retriesHold
+    mbt_replays:
+    - mbt-replays/stream-retry-flow-mutants.json
+  retry_flow_contract::completionWaitsForTheRetryTest:
     ears_ids:
     - EARS-SRR-004
     breaks:
-    - extFinishWaitsForInProgressRetry
-    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
-      Rust 負の対照へ接続する
-  bugRestartWhileFinishingTest:
-    ears_ids:
-    - EARS-SRR-002
-    breaks:
-    - noRestartWhenFinishingOrLimit
-    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
-      Rust 負の対照へ接続する
+    - retry_flow_contract::completionWaitsForTheResult
+    mbt_replays:
+    - mbt-replays/stream-retry-flow-mutants.json
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: run normally
   scenarios:
-  - SCN-SRR-001
-  gaps:
-  - GAP-SRR-001
+  - SCN-SRR-004
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: restart on completion
   scenarios:
-  - SCN-SRR-001
-  gaps:
-  - GAP-SRR-001
+  - SCN-SRR-004
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: restart on failure
   scenarios:
-  - SCN-SRR-001
-  gaps:
-  - GAP-SRR-001
+  - SCN-SRR-004
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: backoff before restart
   scenarios:
-  - SCN-SRR-001
-  gaps:
-  - GAP-SRR-002
+  - SCN-SRR-004
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: cancel the currently running source when cancelled
   scenarios:
-  - SCN-SRR-001
-  gaps:
-  - GAP-SRR-001
+  - SCN-SRR-005
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: not restart the source when cancelled while backing off
   scenarios:
-  - SCN-SRR-001
-  gaps:
-  - GAP-SRR-001
+  - SCN-SRR-005
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: stop on completion if it should only be restarted in failures
   scenarios:
-  - SCN-SRR-001
-  gaps:
-  - GAP-SRR-001
+  - SCN-SRR-005
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: restart on failure when only due to failures should be restarted
   scenarios:
-  - SCN-SRR-001
-  gaps:
-  - GAP-SRR-001
+  - SCN-SRR-004
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: not restart the source when maxRestarts is reached
   scenarios:
   - SCN-SRR-001
-  gaps:
-  - GAP-SRR-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
-  case: reset exponential backoff back to minimum when source runs for at least minimum backoff without completing
+  case: reset exponential backoff back to minimum when source runs for at least minimum backoff without
+    completing
   scenarios:
   - SCN-SRR-001
-  gaps:
-  - GAP-SRR-002
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: reset maxRestarts when source runs for at least minimum backoff without completing
   scenarios:
   - SCN-SRR-001
-  gaps:
-  - GAP-SRR-002
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
-  case: allow using withMaxRestarts instead of minBackoff to determine the maxRestarts
-    reset time
+  case: allow using withMaxRestarts instead of minBackoff to determine the maxRestarts reset time
   scenarios:
   - SCN-SRR-001
-  gaps:
-  - GAP-SRR-002
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: provide attributes to inner source
   scenarios:
-  - SCN-SRR-001
-  gaps:
-  - GAP-SRR-001
+  - SCN-SRR-004
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: fail the stream when restartOn returns false
   scenarios:
-  - SCN-SRR-001
-  gaps:
-  - GAP-SRR-001
+  - SCN-SRR-005
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: restart on cancellation
   scenarios:
-  - SCN-SRR-001
-  gaps:
-  - GAP-SRR-001
+  - SCN-SRR-004
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: not restart the sink when completed while backing off
   scenarios:
-  - SCN-SRR-001
-  gaps:
-  - GAP-SRR-001
+  - SCN-SRR-005
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: not restart the sink when maxRestarts is reached
   scenarios:
   - SCN-SRR-001
-  gaps:
-  - GAP-SRR-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
-  case: reset exponential backoff back to minimum when sink runs for at least minimum backoff without completing
+  case: reset exponential backoff back to minimum when sink runs for at least minimum backoff without
+    completing
   scenarios:
   - SCN-SRR-001
-  gaps:
-  - GAP-SRR-002
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: reset maxRestarts when sink runs for at least minimum backoff without completing
   scenarios:
   - SCN-SRR-001
-  gaps:
-  - GAP-SRR-002
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: provide attributes to inner sink
   scenarios:
-  - SCN-SRR-001
-  gaps:
-  - GAP-SRR-001
+  - SCN-SRR-004
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: continue running flow out port after in has been sent completion
   scenarios:
-  - SCN-SRR-001
-  gaps:
-  - GAP-SRR-001
+  - SCN-SRR-005
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: continue running flow in port after out has been cancelled
   scenarios:
-  - SCN-SRR-001
-  gaps:
-  - GAP-SRR-001
+  - SCN-SRR-005
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: not restart on completion when maxRestarts is reached
   scenarios:
   - SCN-SRR-001
-  gaps:
-  - GAP-SRR-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: stop on cancellation when using onlyOnFailuresWithBackoff
   scenarios:
-  - SCN-SRR-001
-  gaps:
-  - GAP-SRR-002
+  - SCN-SRR-006
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: stop on completion when using onlyOnFailuresWithBackoff
   scenarios:
-  - SCN-SRR-001
-  gaps:
-  - GAP-SRR-002
+  - SCN-SRR-005
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: restart on failure when using onlyOnFailuresWithBackoff
   scenarios:
-  - SCN-SRR-001
-  gaps:
-  - GAP-SRR-002
+  - SCN-SRR-004
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: onFailuresWithBackoff, wrapped flow exception should restart configured times
   scenarios:
-  - SCN-SRR-001
-  gaps:
-  - GAP-SRR-002
+  - SCN-SRR-006
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RestartSpec.scala
   case: provide attributes to inner flow
   scenarios:
-  - SCN-SRR-001
-  gaps:
-  - GAP-SRR-001
+  - SCN-SRR-004
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RetryFlowSpec.scala
   case: send elements through
   scenarios:
@@ -310,15 +409,4 @@ source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/RetryFlowSpec.scala
   case: propagate error from upstream
   scenarios:
-  - SCN-SRR-002
-gaps:
-- id: GAP-SRR-001
-  kind: unported-stage6
-  issue: '#75'
-  note: 段 6A は順方向仕様鎖と Quint のみ。Rust 実装と Spec 移植は段 6F で実施
-- id: GAP-SRR-002
-  kind: unported-stage6
-  issue: '#75'
-  note: >-
-    actor 側の遅延計算は #2401 で実装済み。RetryFlow は #2345 で BackoffDelay とタイマーに接続済み。
-    RestartSource・RestartFlow・RestartSink のバックオフ付き再起動を段 6F で移植する。
+  - SCN-SRR-003

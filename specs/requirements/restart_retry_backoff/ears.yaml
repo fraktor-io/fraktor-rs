@@ -15,7 +15,7 @@ requirements:
   text: もし finishing 状態または resetDeadline 未超過で maxRestarts に到達した状態で終了が起きた場合、RestartWithBackoffLogic は再起動を予約しないようにしなければならない。
   status: reverse-draft
   sources:
-  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:277-283
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:273-312
 - id: EARS-SRR-003
   parent: SRS-SRR-002
   pattern: ubiquitous
@@ -31,3 +31,26 @@ requirements:
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/RetryFlowCoordinator.scala:77-80
   - stream/src/main/scala/org/apache/pekko/stream/impl/RetryFlowCoordinator.scala:136-144
+- id: EARS-SRR-005
+  parent: SRS-SRR-003
+  pattern: event_driven
+  text: 包まれたストリームが終わり再起動が許されるとき、再起動演算子は待ち時間のあとに新しいストリームを作り、上流と下流にはその終わりを伝えないようにしなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:180-203
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:314-331
+- id: EARS-SRR-006
+  parent: SRS-SRR-003
+  pattern: unwanted
+  text: もし上流か下流が先に終わった場合、または restartOn か onlyOnFailures が再起動を認めない場合、再起動演算子は新しいストリームを作らず終わりを伝えなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:180-212
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:273-298
+- id: EARS-SRR-007
+  parent: SRS-SRR-003
+  pattern: event_driven
+  text: 包まれたフローが入力をキャンセルしたとき、RestartFlow は Delay 属性の時間だけ待ってからそのキャンセルを扱わなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:336-384
