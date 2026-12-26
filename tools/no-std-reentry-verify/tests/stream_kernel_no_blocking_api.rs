@@ -15,11 +15,20 @@
 //! #396: `fraktor-stream-kernel` must not force `fraktor-actor-kernel/blocking-api`
 //! on non-ask `no_std` consumers.
 
+#[cfg(not(feature = "std"))]
+mod support {
+  mod idle_scheduler;
+
+  pub(super) use idle_scheduler::IdleScheduler;
+}
+
 use std::sync::{Arc, Mutex};
 #[cfg(not(feature = "std"))]
 use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+#[cfg(not(feature = "std"))]
+use fraktor_actor_kernel::kernel::{executor::ShardBoundary, message::Envelope};
 #[cfg(not(feature = "std"))]
 use fraktor_stream_kernel::kernel::stage::CancellationStrategy;
 use fraktor_stream_kernel::kernel::{
@@ -34,6 +43,8 @@ use fraktor_stream_kernel::kernel::{
   stage_actor::StreamSupervisor,
 };
 use no_std_reentry_verify::system;
+#[cfg(not(feature = "std"))]
+use support::IdleScheduler;
 
 /// The signals of a stream as text.
 #[derive(Default)]
@@ -119,11 +130,35 @@ fn dsl_stream_runs_on_actors_without_std() {
   assert_eq!(*seen.0.lock().expect("lock"), ["10", "20", "complete"]);
 }
 
+/// A boundary that reports no platform time. A system starts on it only with a
+/// scheduler of its own, and then has no clock for its streams.
+#[cfg(not(feature = "std"))]
+struct ClocklessBoundary;
+
+#[cfg(not(feature = "std"))]
+impl ShardBoundary for ClocklessBoundary {
+  fn post(&self, _envelope: Envelope) {}
+
+  fn poll(&self) -> Option<Envelope> {
+    None
+  }
+
+  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
+    None
+  }
+
+  fn has_pending(&self) -> bool {
+    false
+  }
+
+  fn close(&self) {}
+}
+
 /// Only a clock can end `CancellationStrategy::AfterDelay`, and this host has none.
 #[cfg(not(feature = "std"))]
 #[test]
 fn a_delayed_cancellation_needs_a_clock() {
-  let actor_system = system("StreamNoClock");
+  let actor_system = ActorSystem::with_setup("StreamNoClock", Arc::new(ClocklessBoundary), IdleScheduler::setup());
   let delayed = CancellationStrategy::after_delay(Duration::from_secs(1), CancellationStrategy::CompleteStage);
   let error = Source::from_vec(vec![1_i32])
     .with_attributes(Attributes::cancellation_strategy(delayed))
