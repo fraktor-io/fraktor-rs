@@ -21,7 +21,7 @@ use crate::kernel::actor::{
   extension::{ExtensionError, ExtensionId},
 };
 
-use super::{serialization_builder::SerializationBuilder, Serialization};
+use super::{serialization_builder::SerializationBuilder, setup::SerializationSetupError, Serialization};
 
 /// The key for a system's startup-created serialization extension.
 pub struct SerializationExtension;
@@ -34,9 +34,6 @@ impl ExtensionId for SerializationExtension {
   }
 
   fn fail_on_creation_access(&self) -> Option<ExtensionError> {
-    Some(ExtensionError::new(
-      "IllegalStateException",
-      "A serializer must not access the SerializationExtension from its constructor. Use lazy init.",
-    ))
+    Some(SerializationSetupError::AccessDuringCreation.into())
   }
 }

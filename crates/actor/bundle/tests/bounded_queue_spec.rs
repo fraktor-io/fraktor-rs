@@ -415,7 +415,6 @@ mod bounded_blocking_queue {
   use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
   use std::collections::VecDeque;
-  use std::panic::{self, AssertUnwindSafe};
   use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
   use std::sync::{Arc, Mutex, MutexGuard};
   use std::thread;
@@ -424,7 +423,7 @@ mod bounded_blocking_queue {
 
   use fraktor_actor_adaptor_std::condvar::{CondvarQueueCondition, CondvarQueueConditionFactory};
   use fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::{
-    BackingQueue, BoundedBlockingQueue, DrainTarget, Tagged,
+    BackingQueue, BoundedBlockingQueue, DrainTarget, QueueIteratorError, Tagged,
   };
   use fraktor_actor_kernel::kernel::sync::SpinLockFactory;
   use fraktor_actor_port::{ConditionTicket, QueueCondition};
@@ -1200,13 +1199,13 @@ mod bounded_blocking_queue {
 
   // iterator must: disallow remove() before calling next()
   #[test]
-  #[should_panic(expected = "IllegalStateException")]
   fn iterator_disallows_remove_before_calling_next() {
     let context = new_bounded_blocking_queue(2);
     context.queue.put(hello());
     context.queue.put(String::from("Pekko"));
     let mut iterator = context.queue.iterator();
-    iterator.remove();
+    assert_eq!(iterator.remove(), Err(QueueIteratorError::NothingToRemove));
+    assert_eq!(context.queue.len(), 2);
   }
 
   // iterator must: disallow two subsequent remove()s
@@ -1217,11 +1216,9 @@ mod bounded_blocking_queue {
     context.queue.put(String::from("Pekko"));
     let mut iterator = context.queue.iterator();
     assert_eq!(iterator.next(), Some(hello()));
-    iterator.remove();
-    let second = panic::catch_unwind(AssertUnwindSafe(|| iterator.remove()));
-    let payload = second.expect_err("the second remove() must be refused");
-    let message = payload.downcast_ref::<&str>().copied().unwrap_or_default();
-    assert!(message.contains("IllegalStateException"), "unexpected panic: {message}");
+    assert_eq!(iterator.remove(), Ok(()));
+    assert_eq!(iterator.remove(), Err(QueueIteratorError::NothingToRemove));
+    assert_eq!(context.queue.to_vec(), strings(&["Pekko"]));
   }
 
   // Not a case of the original. Its iterator looks through the backing queue
@@ -1240,7 +1237,7 @@ mod bounded_blocking_queue {
 
     let mut iterator = context.queue.iterator();
     assert_eq!((iterator.next(), iterator.next()), (Some(hello()), Some(hello())));
-    iterator.remove();
+    assert_eq!(iterator.remove(), Ok(()));
 
     assert!(!is_still_there(), "the iterator removes the second element, not the first one, which is equal to it");
     assert_eq!(context.queue.to_vec(), strings(&["Hello", "Pekko"]));

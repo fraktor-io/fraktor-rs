@@ -54,8 +54,9 @@ mod tests;
 /// while they wait, as Java's `Condition.await` lets go of the lock.
 ///
 /// Pekko throws `IllegalArgumentException`, `NullPointerException`, and
-/// `IllegalStateException` where its callers break its contract; this queue
-/// panics in the same places.
+/// `IllegalStateException` where its callers break its contract. This queue
+/// panics in the same places, and
+/// [`BoundedBlockingQueueIterator::remove`] returns an error.
 pub struct BoundedBlockingQueue<E, B> {
   max_capacity: usize,
   backing: ReentrantCell<B>,

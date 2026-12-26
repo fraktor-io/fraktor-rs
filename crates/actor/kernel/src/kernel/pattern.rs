@@ -45,6 +45,7 @@ mod status_reply;
 mod status_reply_ack;
 pub(crate) mod temporary_reply;
 mod timeout;
+mod unsupported_recipient_error;
 
 pub use after::after;
 pub use ask_error::AskError;
@@ -64,3 +65,4 @@ pub use status_ask_future::StatusAskFuture;
 pub use status_reply::StatusReply;
 pub use status_reply_ack::StatusReplyAck;
 pub use timeout::timeout;
+pub use unsupported_recipient_error::UnsupportedRecipientError;

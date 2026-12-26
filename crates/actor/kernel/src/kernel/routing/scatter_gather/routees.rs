@@ -14,20 +14,23 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use alloc::{format, string::String, vec::Vec};
+use alloc::{format, vec::Vec};
 use core::time::Duration;
 
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::actor::error::IllegalStateException;
 use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::Status;
 use crate::kernel::executor::SharedTables;
 use crate::kernel::message::Message;
 use crate::kernel::routing::{
   scatter_gather::ScatterGatherReply, scatter_gather::ScatterGatherRequest, AskTimeoutException, CustomRoutee, Routee,
-  TimeoutException,
+  RouterDeliveryError, TimeoutException,
 };
 use crate::kernel::sync::{Arc, Weak};
+
+#[cfg(test)]
+#[path = "routees_test.rs"]
+mod tests;
 
 /// The routees selected for one scatter-gather delivery.
 ///
@@ -63,8 +66,7 @@ impl ScatterGatherRoutees {
       return;
     }
     let Some(system) = dead_letters.dead_letters_owner().and_then(Weak::upgrade) else {
-      let cause = IllegalStateException::new(String::from("Scatter-gather requires the actor system's dead letters"));
-      sender.tell(Status::failure(cause), dead_letters.clone());
+      sender.tell(Status::failure(RouterDeliveryError::NoActorSystem), dead_letters.clone());
       return;
     };
     let request = Arc::new(ScatterGatherRequest::new(dead_letters.clone()));

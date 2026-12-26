@@ -95,7 +95,9 @@ impl World {
         let object = self.new_object(value);
         self.queue.put(object);
       },
-      | "iteratorRemove" => self.iterator.as_mut().expect("an iterator").remove(),
+      | "iteratorRemove" => {
+        self.iterator.as_mut().expect("an iterator").remove().expect("next returned an element");
+      },
       | other => panic!("the replay has no call for `{other}`"),
     }
   }

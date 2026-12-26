@@ -18,7 +18,10 @@
 
 use alloc::vec::Vec;
 
-use super::{backing_queue::BackingQueue, blocking_queue::BoundedBlockingQueue, tagged::Tagged};
+use super::{
+  backing_queue::BackingQueue, blocking_queue::BoundedBlockingQueue, queue_iterator_error::QueueIteratorError,
+  tagged::Tagged,
+};
 
 /// Iterates over copies of the elements a [`BoundedBlockingQueue`] held when
 /// [`iterator`](BoundedBlockingQueue::iterator) made it, the iterator of
@@ -52,16 +55,15 @@ impl<'a, E, B: BackingQueue<Tagged<E>>> BoundedBlockingQueueIterator<'a, E, B> {
   /// copy `next` returned. An equal element that is another object is not
   /// it.
   ///
-  /// # Panics
+  /// # Errors
   ///
-  /// Panics, as Pekko throws `IllegalStateException`, when `next` has not
+  /// Returns [`QueueIteratorError::NothingToRemove`] when `next` has not
   /// returned an element since the iterator was made or since the last
-  /// `remove`.
-  pub fn remove(&mut self) {
-    let Some(last) = self.last.take() else {
-      panic!("IllegalStateException: remove() without a next() before it");
-    };
+  /// `remove` (`BoundedBlockingQueue.scala:262`). The queue stays as it is.
+  pub fn remove(&mut self) -> Result<(), QueueIteratorError> {
+    let last = self.last.take().ok_or(QueueIteratorError::NothingToRemove)?;
     self.queue.remove_iterated(&self.elements[last]);
+    Ok(())
   }
 }
 

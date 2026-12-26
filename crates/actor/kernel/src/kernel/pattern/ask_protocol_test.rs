@@ -21,7 +21,7 @@
 mod ask_awaiter_lock_test;
 mod ask_start_deadline_test;
 
-use alloc::boxed::Box;
+use alloc::{boxed::Box, format};
 use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use core::task::{Poll, Waker};
 use core::time::Duration;
@@ -34,7 +34,7 @@ use fraktor_actor_port::{
   WakeSignal, WakeSignalFactory,
 };
 
-use super::AskDeadline;
+use super::{AskDeadline, AskFailure};
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::actor_system::ActorSystem;
@@ -47,6 +47,7 @@ use crate::kernel::actor::Status;
 use crate::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, SystemMessage, Throughput, DEFAULT_DISPATCHER_ID};
 use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;
+use crate::kernel::pattern::UnsupportedRecipientError;
 use crate::kernel::routing::AskTimeoutException;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::ChannelBoundary;
@@ -520,4 +521,21 @@ fn refused_expiry_does_not_clear_watchers_or_wedge_later_reply() {
   assert!(reply.try_finish(ReplyOutcome::Reply(Message::new("late-ok"))).is_ok());
   assert_eq!(*notices.lock().unwrap(), 1, "retained watcher must still be notified by the later reply");
   assert!(ask_sender.sender.lock().unwrap().is_none());
+}
+
+// `AskableActorRef.internalAsk` fails with `unsupportedRecipientType` for a
+// recipient without a provider, and does not send (`AskSupport.scala:382`).
+#[test]
+fn a_timed_ask_to_a_recipient_without_a_system_fails_with_a_typed_error() {
+  let recipient = ActorRef::ignore();
+  let deadline = AskDeadline::from_timeout(Timeout::new(TIMEOUT), &recipient, "&str", None);
+
+  let (future, sent) = recipient.start_ask_returning("nobody", deadline, |_| ());
+
+  assert!(sent.is_none(), "the question is not sent");
+  let Poll::Ready(Err(AskFailure::Failed(cause))) = future.poll_result(Waker::noop()) else {
+    panic!("the ask fails at once");
+  };
+  let cause = cause.downcast_ref::<UnsupportedRecipientError>().expect("the cause is typed");
+  assert_eq!(cause.recipient(), format!("{recipient}"));
 }

@@ -133,7 +133,7 @@ fn rejects_distinct_serializers_with_the_same_id_at_startup() {
       .with_binding("org.apache.pekko.serialization.SerializationTests$Address", "test-same");
     start("SerializeSpec", ActorSystemSetup::empty().with_setup(config).with_setup(setup))
   });
-  assert!(text.contains("IllegalArgumentException"));
+  assert!(text.contains("SerializationSetupError"));
   assert!(text.contains("Serializer identifier [9999]"));
   assert!(text.contains("is not unique"));
 }
@@ -249,7 +249,7 @@ fn rejects_reentry_from_a_serializer_factory_at_startup() {
   let text = startup_failure(|| {
     let setup = SerializationSetup::new(|_| Vec::new()).with_named_factory(DEADLOCK, |cx| {
       let error = cx.system().extension(&SerializationExtension).err().expect("reentrant lookup must fail");
-      assert_eq!(error.cause_name(), "IllegalStateException");
+      assert_eq!(error.cause_name(), "SerializationSetupError");
       serializer(9999, DEADLOCK)
     });
     let config = SerializationSettings::default().with_serializer("test", DEADLOCK);

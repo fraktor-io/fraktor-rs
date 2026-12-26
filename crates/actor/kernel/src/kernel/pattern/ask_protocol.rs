@@ -52,7 +52,7 @@ use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_id, ActorRef, SystemRoute};
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::blocking::{SignalWaker, WaitDeadline, WaitDrivers};
-use crate::kernel::actor::error::{ActorKilledError, IllegalStateException};
+use crate::kernel::actor::error::ActorKilledError;
 use crate::kernel::actor::scheduler::{
   FnSchedulerTask, InlineTaskExecutor, ScheduleError, SchedulerTask, TaskExecutor,
 };
@@ -62,6 +62,7 @@ use crate::kernel::execution_host::ignore_unwind;
 use crate::kernel::executor::{guardian::TempActorRegistration, FunctionBoundary, ShardBoundary, SharedTables};
 use crate::kernel::message::Message;
 use crate::kernel::pattern::temporary_reply::{ReplyOutcome, ReplySink, ReplyWatchers, TemporaryReply};
+use crate::kernel::pattern::UnsupportedRecipientError;
 use crate::kernel::routing::AskTimeoutException;
 use crate::kernel::sync::{Arc, LockCell, SharedU64, SpinLockFactory, Weak};
 use crate::kernel::timing::timeout::Timeout;
@@ -717,7 +718,7 @@ impl ActorRef {
     let timeout = deadline.timeout();
     let system_tables = self.system_tables();
     if timeout.is_some() && system_tables.is_none() {
-      let cause = IllegalStateException::new(format!("Unsupported recipient [{self}] for ask"));
+      let cause = UnsupportedRecipientError::new(self);
       return (AskHandle::not_sent(Arc::new(cause)), None);
     }
     let slot = Arc::new(new_slot(AskState::new(deadline)));
