@@ -17,11 +17,12 @@
 // This file has been modified from the Apache Pekko original.
 //
 // What a cell that watches on the thread of its caller promises: the watch is in place when the call
-// returns. So nobody finds a pool whose first routees are not watched, a refused start of a pool leaves
-// no notices behind, and a watch that conflicts with `watchWith` fails the caller and not the actor.
+// returns. So nobody finds a pool whose first routees are not watched, a pool that does not start leaves no
+// notices behind, whenever its routees end, and a watch that conflicts with `watchWith` fails the caller
+// and not the actor.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:69-73, actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-130, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-134, actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:316-348, actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:36-80, actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:126-132, testkit/src/main/scala/org/apache/pekko/testkit/TestActorRef.scala:142, testkit/src/main/scala/org/apache/pekko/testkit/TestActorRef.scala:151
+// impl: actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:69-73, actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:114-130, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-134, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:292-303, actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:316-348, actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:36-80, actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:126-132, testkit/src/main/scala/org/apache/pekko/testkit/TestActorRef.scala:142, testkit/src/main/scala/org/apache/pekko/testkit/TestActorRef.scala:151
 // spec: actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala:256-302
 // Differences: none.
 module pool_cell_watch_rules {
@@ -32,7 +33,7 @@ module pool_cell_watch_rules {
     foundUnready: bool,
     // An actor ended before the watch that was asked for had reached it.
     missedEnd: bool,
-    // Notices of routees that nobody took, because the head never ran.
+    // Notices of routees that reached the dead letters, because the head never ran.
     strayNotices: int,
     // Messages to a starting pool that went to the dead letters.
     lostMessages: int,
@@ -62,9 +63,9 @@ module pool_cell_watch_rules {
   // An actor ended that its watcher asked to watch. `reached`: the watch had reached it.
   pure def ended(c: Contract, reached: bool): Contract = { ...c, missedEnd: c.missedEnd or not(reached) }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:335-337
-  // The start of a pool was refused, and `notices` of its routees were left.
-  pure def refused(c: Contract, notices: int): Contract = { ...c, strayNotices: c.strayNotices + notices }
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:292-303
+  // `notices` of the routees of a pool that did not start reached the dead letters.
+  pure def noticesLeft(c: Contract, notices: int): Contract = { ...c, strayNotices: c.strayNotices + notices }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250
   pure def messageLost(c: Contract): Contract = { ...c, lostMessages: c.lostMessages + 1 }
