@@ -68,6 +68,15 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.sink_pull_gate_needs_two_free_slots
 #print axioms StreamDomain.Proofs.sink_pull_gate_no_double_pull
 #print axioms StreamDomain.Proofs.read_request_valid_iff
+#print axioms StreamDomain.Proofs.output_stream_permits_start_with_the_whole_buffer
+#print axioms StreamDomain.Proofs.output_stream_acquire_after_stop_is_detached
+#print axioms StreamDomain.Proofs.output_stream_acquire_without_permit_waits
+#print axioms StreamDomain.Proofs.output_stream_acquire_takes_one_permit
+#print axioms StreamDomain.Proofs.output_stream_release_gives_one_permit
+#print axioms StreamDomain.Proofs.output_stream_release_at_the_maximum_keeps_the_count
+#print axioms StreamDomain.Proofs.output_stream_release_after_stop_changes_nothing
+#print axioms StreamDomain.Proofs.output_stream_stop_keeps_the_count_and_is_final
+#print axioms StreamDomain.Proofs.output_stream_release_undoes_acquire
 #print axioms StreamDomain.Proofs.crc32_update_append
 #print axioms StreamDomain.Proofs.gzip_header_magic_checked_first
 #print axioms StreamDomain.Proofs.gzip_first_magic_matches_iff
