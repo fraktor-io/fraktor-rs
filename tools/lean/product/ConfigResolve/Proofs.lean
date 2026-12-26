@@ -2,16 +2,18 @@
 import ConfigResolve.Funs
 
 /-! Formal proofs for `fraktor-config-domain::resolve` (`VisitStack`, `ResolveVerdict`,
-`ExpansionBudget`, #1012).
+`ExpansionBudget`, #1012; `StackWindow`, `LookupRestriction`, `MemoScope`, `CycleVerdict`, #1015).
 
-Covers the 8 cycle-detection, lookup-verdict, and expansion-budget theorems of `ConfigResolve` per
-`docs/design/config-forward-specs.md` (`window_excludes_current` and `window_strictly_below` land
-in CFG-12 when `StackWindow` is introduced). -/
+Covers the cycle-detection, lookup-verdict, expansion-budget, and self-reference theorems of
+`ConfigResolve` per `docs/design/config-forward-specs.md`. The self-reference theorems state the
+rules of `HOCON.md` v1.4.9 "Self-Referential Substitutions" (lines 653-917), which the invariants of
+`crates/config/kernel/specs/boundary/config_self_reference_boundary.qnt` model. -/
 
 open Aeneas Aeneas.Std Result
 
 namespace fraktor_config_domain
-open resolve.expansion_budget resolve.expansion_error resolve.resolve_verdict
+open resolve.cycle_verdict resolve.expansion_budget resolve.expansion_error
+  resolve.lookup_restriction resolve.memo_scope resolve.resolve_verdict resolve.stack_window
   resolve.visit_error resolve.visit_stack
 
 /-- Whether `node` occurs in the active prefix `[0, min len MAX_CAPACITY)` of `s`. -/
@@ -354,5 +356,133 @@ theorem expansion_exhaust_sticky (b : ExpansionBudget)
           · simp only [has, ↓reduceIte]
             step as ⟨nb, hnb⟩
             step as ⟨ns, hns⟩
+
+/-- A layer is visible through the window exactly when it is defined before the current one, for
+    every current index, also one outside the stack (`HOCON.md`: "remove that field and all fields
+    which override it from the lookup document"; invariant `selfRefReadsBelow`). -/
+theorem window_strictly_below (current stack_len : Std.Usize) :
+    StackWindow.below current stack_len ⦃ w =>
+      ∀ layer : Nat, (w.start.val ≤ layer ∧ layer < w.«end».val) ↔
+        (current.val < layer ∧ layer < stack_len.val) ⦄ := by
+  unfold StackWindow.below
+  by_cases hlt : current < stack_len
+  · simp only [hlt, ↓reduceIte]
+    step as ⟨next, hnext⟩
+    intro layer
+    constructor <;> rintro ⟨h1, h2⟩ <;> exact ⟨by scalar_tac, by scalar_tac⟩
+  · simp only [hlt, ↓reduceIte, WP.spec_ok]
+    intro layer
+    constructor <;> rintro ⟨h1, h2⟩ <;> exfalso <;> scalar_tac
+
+/-- A definition never sees itself through its own window. -/
+theorem window_excludes_current (current stack_len : Std.Usize) :
+    StackWindow.below current stack_len ⦃ w =>
+      ¬ (w.start.val ≤ current.val ∧ current.val < w.«end».val) ⦄ := by
+  refine WP.spec_mono (window_strictly_below current stack_len) ?_
+  intro w hw hself
+  exact Nat.lt_irrefl _ ((hw current.val).mp hself).1
+
+/-- The window is empty exactly when no earlier definition exists (`HOCON.md`: the self-reference
+    is then "undefined"). -/
+theorem window_empty_iff_nothing_below (current stack_len : Std.Usize) :
+    (do let w ← StackWindow.below current stack_len
+        StackWindow.is_empty w) ⦃ empty =>
+      empty = true ↔ ¬ ∃ layer : Nat, current.val < layer ∧ layer < stack_len.val ⦄ := by
+  refine WP.spec_bind (window_strictly_below current stack_len) ?_
+  intro w hw
+  unfold StackWindow.is_empty
+  simp only [WP.spec_ok, decide_eq_true_eq]
+  constructor
+  · rintro hge ⟨layer, hlayer⟩
+    have hin := (hw layer).mpr hlayer
+    scalar_tac
+  · intro hnone
+    by_cases hge : w.start >= w.«end»
+    · exact hge
+    · exact absurd ⟨w.start.val, (hw w.start.val).mp ⟨Nat.le_refl _, by scalar_tac⟩⟩ hnone
+
+/-- How much a restriction shows: each earlier definition counts twice, and one more when the paths
+    inside the field are not restricted. -/
+def shown (r : LookupRestriction) : Nat :=
+  2 * r.visible_layers.val + (if r.whole_field_only then 1 else 0)
+
+/-- A restriction replaces another one exactly when it shows strictly less. -/
+theorem narrows_iff_shows_less (r current : LookupRestriction) :
+    LookupRestriction.narrows r current ⦃ b => b = true ↔ shown r < shown current ⦄ := by
+  unfold LookupRestriction.narrows shown
+  by_cases heq : r.visible_layers = current.visible_layers
+  · cases hr : r.whole_field_only <;> cases hc : current.whole_field_only <;> simp [heq]
+  · have hne : r.visible_layers.val ≠ current.visible_layers.val := by scalar_tac
+    simp only [heq, ↓reduceIte, WP.spec_ok, decide_eq_true_eq]
+    cases r.whole_field_only <;> cases current.whole_field_only <;>
+      simp only [Bool.false_eq_true, ↓reduceIte] <;> constructor <;> intro h <;> scalar_tac
+
+/-- Narrowing one restriction again and again ends (`scopesNarrow`, `noRepeatedEvaluation`). -/
+theorem narrowing_well_founded :
+    WellFounded (fun r current : LookupRestriction =>
+      LookupRestriction.narrows r current = ok true) := by
+  refine Subrelation.wf (r := InvImage (· < ·) shown) ?_ (InvImage.wf shown Nat.lt_wfRel.wf)
+  intro r current h
+  have hspec := narrows_iff_shows_less r current
+  rw [h] at hspec
+  have hless : shown r < shown current := by simpa only [WP.spec_ok, true_iff] using hspec
+  exact hless
+
+/-- A substitution restricts its field and every path inside it. An object in a concatenation
+    restricts the whole field only (`HOCON.md`: `bar : { foo : 42, baz : ${bar.foo} }` looks
+    forward). -/
+theorem restriction_covers (layers inner : Std.Usize) :
+    (do let r ← LookupRestriction.subtree layers
+        LookupRestriction.covers r inner) = ok true ∧
+    (do let r ← LookupRestriction.whole_field layers
+        LookupRestriction.covers r inner) ⦃ b => b = true ↔ inner.val = 0 ⦄ := by
+  constructor
+  · simp [LookupRestriction.subtree, LookupRestriction.covers]
+  · simp only [LookupRestriction.whole_field, LookupRestriction.covers, bind_ok, ↓reduceIte,
+      WP.spec_ok, decide_eq_true_eq]
+    constructor <;> intro h <;> scalar_tac
+
+/-- Only a result without any restriction and without an unfinished cycle reaches the table of the
+    whole document (contract `restrictedInDocument`, `unfinishedRetained`). -/
+theorem document_iff_unrestricted_and_finished (restricted : Bool) (head : Option Std.Usize)
+    (own : Std.Usize) (has_value : Bool) :
+    MemoScope.decide restricted head own has_value ⦃ place =>
+      place = .Document ↔
+        restricted = false ∧ ∀ active : Std.Usize, head = some active → own.val ≤ active.val ⦄ := by
+  unfold MemoScope.decide
+  cases head with
+  | none => cases restricted <;> simp
+  | some active =>
+    by_cases hlt : active < own
+    · have hnot : ¬ own.val ≤ active.val := by scalar_tac
+      cases restricted <;> cases has_value <;> simp [hlt, hnot]
+    · have hle : own.val ≤ active.val := by scalar_tac
+      cases restricted <;> cases has_value <;> simp [hlt, hle]
+
+/-- A result that depends on an evaluation around it is in no table yet: it waits, or it is dropped
+    when it has no value. -/
+theorem unfinished_is_not_retained (restricted : Bool) (active own : Std.Usize) (has_value : Bool)
+    (hinside : active.val < own.val) :
+    MemoScope.decide restricted (some active) own has_value ⦃ place =>
+      (place = .Pending ↔ has_value = true) ∧ (place = .Discard ↔ has_value = false) ⦄ := by
+  have hlt : active < own := by scalar_tac
+  unfold MemoScope.decide
+  cases has_value <;> simp [hlt]
+
+/-- Cycles count as a missing value exactly for an optional substitution that is a link of the
+    cycle (`HOCON.md`: "Cycles should be treated the same as a missing value when resolving an
+    optional substitution"). -/
+theorem cycle_omitted_iff_optional_link (optional : Bool) (head own : Std.Usize) :
+    CycleVerdict.decide optional head own ⦃ verdict =>
+      verdict = .Omit ↔ optional = true ∧ head.val ≤ own.val ⦄ := by
+  unfold CycleVerdict.decide
+  cases optional with
+  | false => simp
+  | true =>
+    by_cases hle : head <= own
+    · have h : head.val ≤ own.val := by scalar_tac
+      simp [hle, h]
+    · have h : ¬ head.val ≤ own.val := by scalar_tac
+      simp [hle, h]
 
 end fraktor_config_domain

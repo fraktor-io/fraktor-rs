@@ -20,6 +20,14 @@ set_option maxRecDepth 2048
 
 namespace fraktor_config_domain
 
+/-- [fraktor_config_domain::resolve::cycle_verdict::CycleVerdict]
+    Source: 'crates/config/domain/src/resolve/cycle_verdict.rs', lines 7:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive resolve.cycle_verdict.CycleVerdict where
+| Omit : resolve.cycle_verdict.CycleVerdict
+| Fail : resolve.cycle_verdict.CycleVerdict
+
 /-- [fraktor_config_domain::resolve::expansion_budget::ExpansionBudget]
     Source: 'crates/config/domain/src/resolve/expansion_budget.rs', lines 12:0-18:1
     Visibility: public -/
@@ -39,6 +47,23 @@ inductive resolve.expansion_error.ExpansionError where
 | StepsExceeded : resolve.expansion_error.ExpansionError
 | Exhausted : resolve.expansion_error.ExpansionError
 
+/-- [fraktor_config_domain::resolve::lookup_restriction::LookupRestriction]
+    Source: 'crates/config/domain/src/resolve/lookup_restriction.rs', lines 7:0-10:1
+    Visibility: public -/
+structure resolve.lookup_restriction.LookupRestriction where
+  visible_layers : Std.Usize
+  whole_field_only : Bool
+
+/-- [fraktor_config_domain::resolve::memo_scope::MemoScope]
+    Source: 'crates/config/domain/src/resolve/memo_scope.rs', lines 7:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive resolve.memo_scope.MemoScope where
+| Document : resolve.memo_scope.MemoScope
+| Restricted : resolve.memo_scope.MemoScope
+| Pending : resolve.memo_scope.MemoScope
+| Discard : resolve.memo_scope.MemoScope
+
 /-- [fraktor_config_domain::resolve::resolve_verdict::ResolveVerdict]
     Source: 'crates/config/domain/src/resolve/resolve_verdict.rs', lines 7:0-16:1
     Visibility: public -/
@@ -48,6 +73,13 @@ inductive resolve.resolve_verdict.ResolveVerdict where
 | UseEnvFallback : resolve.resolve_verdict.ResolveVerdict
 | OmitOptional : resolve.resolve_verdict.ResolveVerdict
 | ErrorUnresolved : resolve.resolve_verdict.ResolveVerdict
+
+/-- [fraktor_config_domain::resolve::stack_window::StackWindow]
+    Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 10:0-13:1
+    Visibility: public -/
+structure resolve.stack_window.StackWindow where
+  start : Std.Usize
+  «end» : Std.Usize
 
 /-- [fraktor_config_domain::resolve::visit_error::VisitError]
     Source: 'crates/config/domain/src/resolve/visit_error.rs', lines 7:0-12:1

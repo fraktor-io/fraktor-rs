@@ -9,3 +9,12 @@ import ConfigResolve
 #print axioms fraktor_config_domain.expansion_bytes_le_max
 #print axioms fraktor_config_domain.expansion_steps_le_max
 #print axioms fraktor_config_domain.expansion_exhaust_sticky
+#print axioms fraktor_config_domain.window_strictly_below
+#print axioms fraktor_config_domain.window_excludes_current
+#print axioms fraktor_config_domain.window_empty_iff_nothing_below
+#print axioms fraktor_config_domain.narrows_iff_shows_less
+#print axioms fraktor_config_domain.narrowing_well_founded
+#print axioms fraktor_config_domain.restriction_covers
+#print axioms fraktor_config_domain.document_iff_unrestricted_and_finished
+#print axioms fraktor_config_domain.unfinished_is_not_retained
+#print axioms fraktor_config_domain.cycle_omitted_iff_optional_link

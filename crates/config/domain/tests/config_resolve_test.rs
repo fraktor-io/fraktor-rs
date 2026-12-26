@@ -2,7 +2,10 @@
 
 //! Unit and property tests for `VisitStack`, `ResolveVerdict`, and `ExpansionBudget` (#1012).
 
-use fraktor_config_domain::resolve::{ExpansionBudget, ExpansionError, ResolveVerdict, VisitError, VisitStack};
+use fraktor_config_domain::resolve::{
+  CycleVerdict, ExpansionBudget, ExpansionError, LookupRestriction, MemoScope, ResolveVerdict, StackWindow, VisitError,
+  VisitStack,
+};
 
 #[test]
 fn visit_stack_push_rejects_cycles_and_enforces_capacity() {
@@ -131,4 +134,53 @@ fn expansion_budget_rejects_steps_and_u64_max_overflow() {
   assert_eq!(wide_budget.consume(u64::MAX - 10, 1), Ok(()));
   assert_eq!(wide_budget.consume(11, 1), Err(ExpansionError::BytesExceeded));
   assert!(wide_budget.is_exhausted());
+}
+
+#[test]
+fn stack_window_shows_only_the_layers_below_the_current_one() {
+  for len in 0..5 {
+    for current in 0..7 {
+      let window = StackWindow::below(current, len);
+      let visible: Vec<usize> = (window.start()..window.end()).collect();
+      let below: Vec<usize> = (0..len).filter(|layer| *layer > current).collect();
+      assert_eq!(visible, below, "current {current}, length {len}");
+      assert_eq!(window.is_empty(), below.is_empty());
+    }
+  }
+  assert!(StackWindow::below(usize::MAX, usize::MAX).is_empty());
+}
+
+#[test]
+fn lookup_restrictions_only_narrow() {
+  let subtree = LookupRestriction::subtree;
+  let whole_field = LookupRestriction::whole_field;
+  assert!(subtree(1).narrows(subtree(2)));
+  assert!(subtree(1).narrows(whole_field(1)));
+  assert!(!whole_field(1).narrows(subtree(1)));
+  assert!(!subtree(1).narrows(subtree(1)));
+  assert!(!subtree(2).narrows(whole_field(1)));
+  assert!(subtree(1).covers(0) && subtree(1).covers(3));
+  assert!(whole_field(1).covers(0) && !whole_field(1).covers(1));
+}
+
+#[test]
+fn memo_scope_keeps_restricted_results_out_of_the_document() {
+  for has_value in [false, true] {
+    assert_eq!(MemoScope::decide(false, None, 2, has_value), MemoScope::Document);
+    assert_eq!(MemoScope::decide(false, Some(2), 2, has_value), MemoScope::Document);
+    assert_eq!(MemoScope::decide(true, None, 2, has_value), MemoScope::Restricted);
+    assert_eq!(MemoScope::decide(true, Some(2), 2, has_value), MemoScope::Restricted);
+  }
+  for restricted in [false, true] {
+    assert_eq!(MemoScope::decide(restricted, Some(1), 2, true), MemoScope::Pending);
+    assert_eq!(MemoScope::decide(restricted, Some(1), 2, false), MemoScope::Discard);
+  }
+}
+
+#[test]
+fn cycle_verdict_omits_only_optional_links_of_the_cycle() {
+  assert_eq!(CycleVerdict::decide(true, 1, 2), CycleVerdict::Omit);
+  assert_eq!(CycleVerdict::decide(true, 2, 2), CycleVerdict::Omit);
+  assert_eq!(CycleVerdict::decide(true, 3, 2), CycleVerdict::Fail);
+  assert_eq!(CycleVerdict::decide(false, 1, 2), CycleVerdict::Fail);
 }

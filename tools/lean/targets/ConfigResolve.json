@@ -1,8 +1,12 @@
 {
   "rust_paths": [
+    "crates/config/domain/src/resolve/cycle_verdict.rs",
     "crates/config/domain/src/resolve/expansion_budget.rs",
     "crates/config/domain/src/resolve/expansion_error.rs",
+    "crates/config/domain/src/resolve/lookup_restriction.rs",
+    "crates/config/domain/src/resolve/memo_scope.rs",
     "crates/config/domain/src/resolve/resolve_verdict.rs",
+    "crates/config/domain/src/resolve/stack_window.rs",
     "crates/config/domain/src/resolve/visit_error.rs",
     "crates/config/domain/src/resolve/visit_stack.rs"
   ],
@@ -14,7 +18,7 @@
   "axioms_file": "product/ConfigResolve/Axioms.lean",
   "extract": {
     "crate_dir": "crates/config/domain",
-    "start_from": "crate::resolve::visit_stack::VisitStack::new,crate::resolve::visit_stack::VisitStack::contains,crate::resolve::visit_stack::VisitStack::push,crate::resolve::visit_stack::VisitStack::pop,crate::resolve::resolve_verdict::ResolveVerdict::decide,crate::resolve::resolve_verdict::ResolveVerdict::is_error,crate::resolve::resolve_verdict::ResolveVerdict::yields_value,crate::resolve::expansion_budget::ExpansionBudget::new,crate::resolve::expansion_budget::ExpansionBudget::consume",
+    "start_from": "crate::resolve::visit_stack::VisitStack::new,crate::resolve::visit_stack::VisitStack::contains,crate::resolve::visit_stack::VisitStack::push,crate::resolve::visit_stack::VisitStack::pop,crate::resolve::resolve_verdict::ResolveVerdict::decide,crate::resolve::resolve_verdict::ResolveVerdict::is_error,crate::resolve::resolve_verdict::ResolveVerdict::yields_value,crate::resolve::expansion_budget::ExpansionBudget::new,crate::resolve::expansion_budget::ExpansionBudget::consume,crate::resolve::cycle_verdict::CycleVerdict::decide,crate::resolve::lookup_restriction::LookupRestriction::subtree,crate::resolve::lookup_restriction::LookupRestriction::whole_field,crate::resolve::lookup_restriction::LookupRestriction::covers,crate::resolve::lookup_restriction::LookupRestriction::narrows,crate::resolve::memo_scope::MemoScope::decide,crate::resolve::stack_window::StackWindow::below,crate::resolve::stack_window::StackWindow::start,crate::resolve::stack_window::StackWindow::end,crate::resolve::stack_window::StackWindow::is_empty",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "ConfigResolve.llbc",

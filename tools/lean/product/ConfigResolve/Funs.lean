@@ -21,6 +21,20 @@ set_option maxRecDepth 2048
 
 namespace fraktor_config_domain
 
+/-- [fraktor_config_domain::resolve::cycle_verdict::{fraktor_config_domain::resolve::cycle_verdict::CycleVerdict}::decide]:
+    Source: 'crates/config/domain/src/resolve/cycle_verdict.rs', lines 18:2-24:3
+    Visibility: public -/
+def resolve.cycle_verdict.CycleVerdict.decide
+  (optional : Bool) (head : Std.Usize) (own : Std.Usize) :
+  Result resolve.cycle_verdict.CycleVerdict
+  := do
+  if optional
+  then
+    if head <= own
+    then ok resolve.cycle_verdict.CycleVerdict.Omit
+    else ok resolve.cycle_verdict.CycleVerdict.Fail
+  else ok resolve.cycle_verdict.CycleVerdict.Fail
+
 /-- [fraktor_config_domain::resolve::expansion_budget::{fraktor_config_domain::resolve::expansion_budget::ExpansionBudget}::new]:
     Source: 'crates/config/domain/src/resolve/expansion_budget.rs', lines 22:2-24:3
     Visibility: public -/
@@ -77,6 +91,72 @@ def resolve.expansion_budget.ExpansionBudget.consume
             ok (core.result.Result.Ok (),
               { self with bytes := i2, steps := i3 })
 
+/-- [fraktor_config_domain::resolve::lookup_restriction::{fraktor_config_domain::resolve::lookup_restriction::LookupRestriction}::subtree]:
+    Source: 'crates/config/domain/src/resolve/lookup_restriction.rs', lines 14:2-16:3
+    Visibility: public -/
+def resolve.lookup_restriction.LookupRestriction.subtree
+  (visible_layers : Std.Usize) :
+  Result resolve.lookup_restriction.LookupRestriction
+  := do
+  ok { visible_layers, whole_field_only := false }
+
+/-- [fraktor_config_domain::resolve::lookup_restriction::{fraktor_config_domain::resolve::lookup_restriction::LookupRestriction}::whole_field]:
+    Source: 'crates/config/domain/src/resolve/lookup_restriction.rs', lines 21:2-23:3
+    Visibility: public -/
+def resolve.lookup_restriction.LookupRestriction.whole_field
+  (visible_layers : Std.Usize) :
+  Result resolve.lookup_restriction.LookupRestriction
+  := do
+  ok { visible_layers, whole_field_only := true }
+
+/-- [fraktor_config_domain::resolve::lookup_restriction::{fraktor_config_domain::resolve::lookup_restriction::LookupRestriction}::covers]:
+    Source: 'crates/config/domain/src/resolve/lookup_restriction.rs', lines 27:2-29:3
+    Visibility: public -/
+def resolve.lookup_restriction.LookupRestriction.covers
+  (self : resolve.lookup_restriction.LookupRestriction)
+  (inner_segments : Std.Usize) :
+  Result Bool
+  := do
+  if self.whole_field_only
+  then ok (inner_segments = 0#usize)
+  else ok true
+
+/-- [fraktor_config_domain::resolve::lookup_restriction::{fraktor_config_domain::resolve::lookup_restriction::LookupRestriction}::narrows]:
+    Source: 'crates/config/domain/src/resolve/lookup_restriction.rs', lines 34:2-40:3
+    Visibility: public -/
+def resolve.lookup_restriction.LookupRestriction.narrows
+  (self : resolve.lookup_restriction.LookupRestriction)
+  (current : resolve.lookup_restriction.LookupRestriction) :
+  Result Bool
+  := do
+  if self.visible_layers = current.visible_layers
+  then if self.whole_field_only
+       then ok false
+       else ok current.whole_field_only
+  else ok (self.visible_layers < current.visible_layers)
+
+/-- [fraktor_config_domain::resolve::memo_scope::{fraktor_config_domain::resolve::memo_scope::MemoScope}::decide]:
+    Source: 'crates/config/domain/src/resolve/memo_scope.rs', lines 24:2-37:3
+    Visibility: public -/
+def resolve.memo_scope.MemoScope.decide
+  (restricted : Bool) (head : Option Std.Usize) (own : Std.Usize)
+  (has_value : Bool) :
+  Result resolve.memo_scope.MemoScope
+  := do
+  let waits ←
+    match head with
+    | none => ok false
+    | some index => ok (index < own)
+  if waits
+  then
+    if has_value
+    then ok resolve.memo_scope.MemoScope.Pending
+    else ok resolve.memo_scope.MemoScope.Discard
+  else
+    if restricted
+    then ok resolve.memo_scope.MemoScope.Restricted
+    else ok resolve.memo_scope.MemoScope.Document
+
 /-- [fraktor_config_domain::resolve::resolve_verdict::{fraktor_config_domain::resolve::resolve_verdict::ResolveVerdict}::decide]:
     Source: 'crates/config/domain/src/resolve/resolve_verdict.rs', lines 21:2-33:3
     Visibility: public -/
@@ -122,6 +202,39 @@ def resolve.resolve_verdict.ResolveVerdict.yields_value
   | resolve.resolve_verdict.ResolveVerdict.UseEnvFallback => ok true
   | resolve.resolve_verdict.ResolveVerdict.OmitOptional => ok false
   | resolve.resolve_verdict.ResolveVerdict.ErrorUnresolved => ok false
+
+/-- [fraktor_config_domain::resolve::stack_window::{fraktor_config_domain::resolve::stack_window::StackWindow}::below]:
+    Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 17:2-23:3
+    Visibility: public -/
+def resolve.stack_window.StackWindow.below
+  (current : Std.Usize) (stack_len : Std.Usize) :
+  Result resolve.stack_window.StackWindow
+  := do
+  if current < stack_len
+  then let i ← current + 1#usize
+       ok { start := i, «end» := stack_len }
+  else ok { start := stack_len, «end» := stack_len }
+
+/-- [fraktor_config_domain::resolve::stack_window::{fraktor_config_domain::resolve::stack_window::StackWindow}::start]:
+    Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 26:2-28:3
+    Visibility: public -/
+def resolve.stack_window.StackWindow.impl.start
+  (self : resolve.stack_window.StackWindow) : Result Std.Usize := do
+  ok self.start
+
+/-- [fraktor_config_domain::resolve::stack_window::{fraktor_config_domain::resolve::stack_window::StackWindow}::end]:
+    Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 31:2-33:3
+    Visibility: public -/
+def resolve.stack_window.StackWindow.impl.end
+  (self : resolve.stack_window.StackWindow) : Result Std.Usize := do
+  ok self.end
+
+/-- [fraktor_config_domain::resolve::stack_window::{fraktor_config_domain::resolve::stack_window::StackWindow}::is_empty]:
+    Source: 'crates/config/domain/src/resolve/stack_window.rs', lines 36:2-38:3
+    Visibility: public -/
+def resolve.stack_window.StackWindow.is_empty
+  (self : resolve.stack_window.StackWindow) : Result Bool := do
+  ok (self.start >= self.end)
 
 /-- [fraktor_config_domain::resolve::visit_stack::{fraktor_config_domain::resolve::visit_stack::VisitStack}::MAX_CAPACITY]
     Source: 'crates/config/domain/src/resolve/visit_stack.rs', lines 20:2-20:37
