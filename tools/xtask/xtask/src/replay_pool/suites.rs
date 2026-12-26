@@ -276,6 +276,20 @@ pub(super) const SUITES: &[Suite] = &[
   },
   Suite {
     shards: Shards::One(1),
+    step:   "Quint PR checks domain MBT",
+    args:   &[
+      "--locked",
+      "--manifest-path",
+      "tools/xtask/Cargo.toml",
+      "-p",
+      "workflow-verify",
+      "--test",
+      "quint_pr_checks_mbt",
+    ],
+    filter: None,
+  },
+  Suite {
+    shards: Shards::One(1),
     step:   "Config kernel MBT",
     args:   &["-p", "fraktor-config-kernel", "--test", "quint_replays"],
     filter: None,

@@ -1,0 +1,24 @@
+{
+  "spec": "tools/xtask/specs/quint_pr_checks.qnt",
+  "source": "tools/xtask/tests/quint_pr_checks_mbt.rs",
+  "layer": "domain",
+  "target_crate": "tools-check-domain",
+  "target_files": [
+    "tools/xtask/tools-check-domain/src/lib.rs",
+    "scripts/select_pr_ci_jobs.py"
+  ],
+  "role": "positive",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "quint_pr_checks_mbt",
+  "test": "replays_quint_pr_checks_traces",
+  "job": "quint",
+  "step": "Quint PR checks domain MBT",
+  "negative_controls": [
+    "quint-pr-checks-skip-empty-diff-negative",
+    "quint-pr-checks-skip-failed-diff-negative",
+    "quint-pr-checks-ignore-invalid-path-negative",
+    "quint-pr-checks-run-merge-group-negative",
+    "quint-pr-checks-run-docs-only-negative"
+  ]
+}

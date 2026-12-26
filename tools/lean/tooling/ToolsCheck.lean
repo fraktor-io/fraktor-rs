@@ -82,20 +82,26 @@ theorem gate_pass_iff (tests lints tools : JobOutcome) (tools_required : Bool) :
   cases tests <;> cases lints <;> cases tools_required <;> cases tools <;>
     simp [check_gate_verdict]
 
-/-- Exact characterization: `quint-pr-checks` runs iff the event is a pull request that is not
-documentation-only and whose diff is not known to be free of Quint check inputs (#2879). -/
+/-! ## Selection of `quint-pr-checks` (#2879)
+
+The statements below translate `tools/xtask/specs/quint_pr_checks.qnt`. Each names the definition or
+the law of that model that it states for the extracted Rust code. The model's strings are the
+constructors here: `"no_quint_check_path"` is `NoQuintCheckPath`, and so on. -/
+
+/-- `shouldRunQuintPrChecks`: the job runs iff the event is a pull request that is not
+documentation-only and whose diff is not known to be free of Quint check inputs. -/
 theorem should_run_quint_pr_checks_iff (e : EventKind) (docs_only : Bool) (d : QuintPrDiffState) :
     should_run_quint_pr_checks ⟨e, docs_only, d⟩ = ok true ↔
       e = .PullRequest ∧ docs_only = false ∧ d ≠ .NoQuintCheckPath := by
   cases e <;> cases docs_only <;> cases d <;> simp [should_run_quint_pr_checks]
 
-/-- The `quint-pr-checks` decision returns a verdict on every input. -/
+/-- `shouldRunQuintPrChecks` is a total definition: the Rust decision returns a verdict on every input. -/
 theorem should_run_quint_pr_checks_total (input : QuintPrChecksInput) :
     ∃ b, should_run_quint_pr_checks input = ok b := by
   obtain ⟨e, docs_only, d⟩ := input
   cases e <;> cases docs_only <;> cases d <;> exact ⟨_, rfl⟩
 
-/-- Every event other than a pull request skips `quint-pr-checks`. -/
+/-- `onlyPullRequestsRun`: every event other than a pull request skips the job. -/
 theorem quint_pr_checks_skip_non_pr (e : EventKind) (docs_only : Bool) (d : QuintPrDiffState)
     (h : e ≠ .PullRequest) :
     should_run_quint_pr_checks ⟨e, docs_only, d⟩ = ok false := by
@@ -103,45 +109,46 @@ theorem quint_pr_checks_skip_non_pr (e : EventKind) (docs_only : Bool) (d : Quin
   | PullRequest => exact False.elim (h rfl)
   | _ => rfl
 
-/-- Documentation-only changes skip `quint-pr-checks`. -/
+/-- `docsOnlySkips`: documentation-only changes skip the job. -/
 theorem quint_pr_checks_skip_docs_only (e : EventKind) (d : QuintPrDiffState) :
     should_run_quint_pr_checks ⟨e, true, d⟩ = ok false := by
   cases e <;> rfl
 
-/-- Fail-closed: an unavailable or empty diff runs `quint-pr-checks` on a non-documentation PR. -/
+/-- `unknownDiffRuns`: an unavailable or empty diff runs the job on a non-documentation pull request. -/
 theorem quint_pr_checks_fail_closed :
     should_run_quint_pr_checks ⟨.PullRequest, false, .Unavailable⟩ = ok true ∧
     should_run_quint_pr_checks ⟨.PullRequest, false, .Empty⟩ = ok true :=
   ⟨rfl, rfl⟩
 
-/-- Exactly the unmatched paths do not require `quint-pr-checks`. -/
+/-- `exactlyRequiringKindsRequire`: exactly the unmatched paths do not require the job. -/
 theorem path_requires_quint_pr_checks_iff (k : QuintPrPathKind) :
     path_requires_quint_pr_checks k = ok true ↔ k ≠ .Other := by
   cases k <;> simp [path_requires_quint_pr_checks]
 
-/-- Fail-closed: an empty, absolute, or `..` path requires `quint-pr-checks`. -/
+/-- `exactlyRequiringKindsRequire` at `"invalid_path"`: an empty, absolute, or `..` path requires the job. -/
 theorem invalid_path_requires_quint_pr_checks :
     path_requires_quint_pr_checks .InvalidPath = ok true := rfl
 
-/-- `Unavailable` and `HasQuintCheckPath` absorb every further path. -/
+/-- `absorbingDiffs`: `Unavailable` and `HasQuintCheckPath` absorb every further path. -/
 theorem combine_quint_pr_path_absorbing (k : QuintPrPathKind) :
     combine_quint_pr_path .Unavailable k = ok .Unavailable ∧
     combine_quint_pr_path .HasQuintCheckPath k = ok .HasQuintCheckPath :=
   ⟨rfl, rfl⟩
 
-/-- A requiring path moves every available diff to `HasQuintCheckPath`. -/
+/-- `requiringPathMarksDiff`: a requiring path moves every available diff to `HasQuintCheckPath`. -/
 theorem combine_quint_pr_path_requiring (s : QuintPrDiffState) (k : QuintPrPathKind)
     (hs : s ≠ .Unavailable) (hk : k ≠ .Other) :
     combine_quint_pr_path s k = ok .HasQuintCheckPath := by
   cases s <;> cases k <;> simp_all [combine_quint_pr_path, path_requires_quint_pr_checks]
 
-/-- An unmatched path moves an empty or unmatched diff to `NoQuintCheckPath`. -/
+/-- `otherPathMarksDiff`: an unmatched path moves an empty or unmatched diff to `NoQuintCheckPath`. -/
 theorem combine_quint_pr_path_other :
     combine_quint_pr_path .Empty .Other = ok .NoQuintCheckPath ∧
     combine_quint_pr_path .NoQuintCheckPath .Other = ok .NoQuintCheckPath := by
   constructor <;> simp [combine_quint_pr_path, path_requires_quint_pr_checks]
 
-/-- Any requiring path makes a non-documentation PR run `quint-pr-checks`, from any diff state. -/
+/-- `requiringPathRuns`: any requiring path makes a non-documentation pull request run the job, from
+any diff state. -/
 theorem requiring_path_forces_quint_pr_checks (s : QuintPrDiffState) (k : QuintPrPathKind)
     (h : k ≠ .Other) :
     (do let s' ← combine_quint_pr_path s k
@@ -149,7 +156,7 @@ theorem requiring_path_forces_quint_pr_checks (s : QuintPrDiffState) (k : QuintP
   cases s <;> cases k <;>
     simp_all [combine_quint_pr_path, path_requires_quint_pr_checks, should_run_quint_pr_checks]
 
-/-- Monotonicity: once a non-empty diff requires the run, no further path cancels it. -/
+/-- `foldMonotoneFromNonEmpty`: once a non-empty diff requires the job, no further path cancels it. -/
 theorem combine_quint_pr_path_monotone (s : QuintPrDiffState) (k : QuintPrPathKind)
     (hs : s ≠ .Empty)
     (h : should_run_quint_pr_checks ⟨.PullRequest, false, s⟩ = ok true) :
