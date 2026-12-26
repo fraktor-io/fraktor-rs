@@ -24,14 +24,17 @@ use std::{
   sync::{Arc, Mutex},
 };
 
-use fraktor_actor_kernel::kernel::actor::extension::ExtensionError;
-use fraktor_persistence_kernel::{extension::PluginSettings, journal::AsyncWriteJournal};
+use fraktor_actor_kernel::kernel::actor::{extension::ExtensionError, scheduler::TaskExecutor};
+use fraktor_persistence_kernel::{
+  extension::{PersistenceDispatchers, PluginSettings},
+  journal::AsyncWriteJournal,
+};
 use fraktor_persistence_port::journal::{
   JournalError, JournalPort, JournalRecord, JournalWriteBatch, RecoveryCallback, WriteResult,
 };
 
 use crate::{
-  driver::{BlockingPortFuture, IoExecutor},
+  driver::{dispatcher_of, BlockingPortFuture, SerialTaskExecutor},
   storage::atomic_io::{
     atomic_write_file, cleanup_temp_files, decode_next_log_frame, encode_entity_key, encode_log_frame, invalid,
     sync_dir, write_bytes, write_str, Cursor, RootLock,
@@ -84,13 +87,13 @@ struct FileJournalCore {
 
 /// Crash-safe file-based [`JournalPort`] storing checksummed append-only per-entity logs.
 ///
-/// Writes and deletes run one at a time on a dedicated write worker (`LeveldbStore.scala:86-151`).
-/// Replays and reads of the highest sequence number run in parallel on a separate read executor so
-/// a slow write never blocks reads (`LeveldbRecovery.scala:36-45`, #2479).
+/// Writes and deletes run one at a time, in order, on the plugin dispatcher
+/// (`LeveldbStore.scala:86-151`). Replays and reads of the highest sequence number run in parallel on
+/// the replay dispatcher so a slow write never blocks reads (`LeveldbRecovery.scala:36-45`, #2479, #3011).
 pub struct FileJournal {
   core: Arc<FileJournalCore>,
-  write_executor: Arc<IoExecutor>,
-  read_executor: Arc<IoExecutor>,
+  writes: Arc<dyn TaskExecutor>,
+  replay_dispatcher: Arc<dyn TaskExecutor>,
 }
 
 impl FileJournal {
@@ -98,12 +101,18 @@ impl FileJournal {
   /// discarding leftover `.tmp` files, and truncating any incomplete crash tail at EOF while
   /// failing closed on mid-log corruption.
   ///
+  /// Writes and deletes run on `plugin_dispatcher`, one at a time whatever number of threads it has.
+  /// Replays and reads of the highest sequence number run on `replay_dispatcher`.
+  ///
   /// # Errors
   ///
   /// Returns an [`io::Error`] if `root` is already open by another handle, cannot be created,
-  /// scanned, or repaired, if its worker threads cannot be spawned, or if a log file contains
-  /// corrupted frames that are not an incomplete EOF tail.
-  pub fn open(root: impl AsRef<Path>) -> io::Result<Self> {
+  /// scanned, or repaired, or if a log file contains corrupted frames that are not an incomplete EOF tail.
+  pub fn open(
+    root: impl AsRef<Path>,
+    plugin_dispatcher: Arc<dyn TaskExecutor>,
+    replay_dispatcher: Arc<dyn TaskExecutor>,
+  ) -> io::Result<Self> {
     let root_lock = RootLock::acquire(root.as_ref())?;
     let canonical = root_lock.canonical_root();
     cleanup_temp_files(canonical)?;
@@ -123,8 +132,6 @@ impl FileJournal {
       }
     }
     sync_dir(canonical)?;
-    let write_executor = Arc::new(IoExecutor::try_new("fraktor-file-journal-write")?);
-    let read_executor = Arc::new(IoExecutor::try_parallel("fraktor-file-journal-read")?);
     Ok(Self {
       core: Arc::new(FileJournalCore {
         root_lock,
@@ -136,8 +143,8 @@ impl FileJournal {
           log_state,
         }),
       }),
-      write_executor,
-      read_executor,
+      writes: Arc::new(SerialTaskExecutor::new(plugin_dispatcher)),
+      replay_dispatcher,
     })
   }
 
@@ -153,20 +160,29 @@ impl FileJournal {
   /// The journal is opened once when the plugin is created—returning an [`ExtensionError`] if
   /// `root` cannot be opened or locked—and the opened handle is shared with the plugin actor
   /// across starts and restarts without releasing the root lock or reopening.
+  ///
+  /// The actor and the writes run on [`PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID`], the
+  /// replays on [`PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID`], as the file journal of Pekko
+  /// has it (`reference.conf:299-301`). The setup of the system must define both, for example through
+  /// [`PersistenceDispatchers::define_in`].
   #[must_use]
   pub fn plugin_settings(root: impl Into<PathBuf>) -> PluginSettings {
     let root = root.into();
-    PluginSettings::new(move |_, _| {
-      let journal = Self::open(&root).map_err(|err| ExtensionError::new("IoError", err.to_string()))?;
+    PluginSettings::new_with_system(move |system, _, _| {
+      let plugin_dispatcher = dispatcher_of(system, PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID)?;
+      let replay_dispatcher = dispatcher_of(system, PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID)?;
+      let journal = Self::open(&root, plugin_dispatcher, replay_dispatcher)
+        .map_err(|err| ExtensionError::new("IoError", err.to_string()))?;
       Ok(AsyncWriteJournal::props(move || journal.share()))
     })
+    .with_dispatcher(PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID)
   }
 
   fn share(&self) -> Self {
     Self {
       core: Arc::clone(&self.core),
-      write_executor: Arc::clone(&self.write_executor),
-      read_executor: Arc::clone(&self.read_executor),
+      writes: Arc::clone(&self.writes),
+      replay_dispatcher: Arc::clone(&self.replay_dispatcher),
     }
   }
 }
@@ -433,7 +449,7 @@ impl JournalPort for FileJournal {
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     let core = Arc::clone(&self.core);
     BlockingPortFuture::new(
-      Arc::clone(&self.write_executor),
+      Arc::clone(&self.writes),
       move || core.exec_write(batches),
       |msg| Err(JournalError::IoFailure(msg.into_boxed_str())),
     )
@@ -450,7 +466,7 @@ impl JournalPort for FileJournal {
     let read = OwnedRead { pid: persistence_id.to_owned(), from: from_sequence_nr, to: to_sequence_nr, max };
     let core = Arc::clone(&self.core);
     BlockingPortFuture::new(
-      Arc::clone(&self.read_executor),
+      Arc::clone(&self.replay_dispatcher),
       move || core.exec_replay(&read, recovery_callback),
       |msg| Err(JournalError::IoFailure(msg.into_boxed_str())),
     )
@@ -459,7 +475,7 @@ impl JournalPort for FileJournal {
   fn delete_messages_to<'a>(&'a self, pid: &'a str, to_seq: u64) -> Self::DeleteFuture<'a> {
     let (pid, core) = (pid.to_owned(), Arc::clone(&self.core));
     BlockingPortFuture::new(
-      Arc::clone(&self.write_executor),
+      Arc::clone(&self.writes),
       move || core.exec_delete(&pid, to_seq),
       |msg| Err(JournalError::IoFailure(msg.into_boxed_str())),
     )
@@ -468,7 +484,7 @@ impl JournalPort for FileJournal {
   fn read_highest_sequence_nr<'a>(&'a self, pid: &'a str, _from_seq: u64) -> Self::HighestSeqNrFuture<'a> {
     let (pid, core) = (pid.to_owned(), Arc::clone(&self.core));
     BlockingPortFuture::new(
-      Arc::clone(&self.read_executor),
+      Arc::clone(&self.replay_dispatcher),
       move || Ok(core.exec_read_highest(&pid)),
       |msg| Err(JournalError::IoFailure(msg.into_boxed_str())),
     )

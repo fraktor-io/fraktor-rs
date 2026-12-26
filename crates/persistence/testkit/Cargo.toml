@@ -18,10 +18,11 @@ workspace = true
 
 [dependencies]
 fraktor-actor.workspace = true
+fraktor-actor-adaptor-std.workspace = true
+fraktor-actor-kernel.workspace = true
 fraktor-persistence-domain.workspace = true
 fraktor-persistence-kernel.workspace = true
 fraktor-persistence-port.workspace = true
 
 [dev-dependencies]
-fraktor-actor-kernel.workspace = true
 fraktor-testkit.workspace = true

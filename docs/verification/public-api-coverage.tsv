@@ -5086,13 +5086,13 @@ pub fn fraktor_persistence::PersistenceBundle::file_persistence_setup(root: impl
 pub fn fraktor_persistence::PersistenceBundle::local_snapshot_store_plugin(root: impl Into<PathBuf>) -> PluginSettings	persistence-bundle
 pub fn fraktor_persistence::PersistenceBundle::tokio_journal_plugin<J: JournalPort>(handle: Handle, create: impl Fn() -> J + Send + Sync + 'static) -> PluginSettings	persistence-bundle
 pub fn fraktor_persistence::PersistenceBundle::tokio_snapshot_store_plugin<S: SnapshotStorePort>(handle: Handle, create: impl Fn() -> S + Send + Sync + 'static) -> PluginSettings	persistence-bundle
-pub fn fraktor_persistence_adaptor_std::storage::FileDurableStateStore::open(root: impl AsRef<Path>) -> io::Result<Self>	persistence-adaptor-std-storage
+pub fn fraktor_persistence_adaptor_std::storage::FileDurableStateStore::open(root: impl AsRef<Path>, dispatcher: Arc<dyn TaskExecutor>) -> io::Result<Self>	persistence-adaptor-std-storage
 pub fn fraktor_persistence_adaptor_std::storage::FileDurableStateStore::root_dir(&self) -> &Path	persistence-adaptor-std-storage
-pub fn fraktor_persistence_adaptor_std::storage::FileJournal::open(root: impl AsRef<Path>) -> io::Result<Self>	persistence-adaptor-std-storage
+pub fn fraktor_persistence_adaptor_std::storage::FileJournal::open(root: impl AsRef<Path>, plugin_dispatcher: Arc<dyn TaskExecutor>, replay_dispatcher: Arc<dyn TaskExecutor>) -> io::Result<Self>	persistence-adaptor-std-storage
 pub fn fraktor_persistence_adaptor_std::storage::FileJournal::plugin_settings(root: impl Into<PathBuf>) -> PluginSettings	persistence-adaptor-std-storage
 pub fn fraktor_persistence_adaptor_std::storage::FileJournal::root_dir(&self) -> &Path	persistence-adaptor-std-storage
-pub fn fraktor_persistence_adaptor_std::storage::LocalSnapshotStore::open(root: impl AsRef<Path>) -> io::Result<Self>	persistence-adaptor-std-storage
-pub fn fraktor_persistence_adaptor_std::storage::LocalSnapshotStore::open_with(root: impl AsRef<Path>, max_load_attempts: NonZeroUsize, on_load_failure: impl Fn(&SnapshotLoadFailure<'_>) + Send + Sync + 'static) -> io::Result<Self>	persistence-adaptor-std-storage
+pub fn fraktor_persistence_adaptor_std::storage::LocalSnapshotStore::open(root: impl AsRef<Path>, stream_dispatcher: Arc<dyn TaskExecutor>) -> io::Result<Self>	persistence-adaptor-std-storage
+pub fn fraktor_persistence_adaptor_std::storage::LocalSnapshotStore::open_with(root: impl AsRef<Path>, stream_dispatcher: Arc<dyn TaskExecutor>, max_load_attempts: NonZeroUsize, on_load_failure: impl Fn(&SnapshotLoadFailure<'_>) + Send + Sync + 'static) -> io::Result<Self>	persistence-adaptor-std-storage
 pub fn fraktor_persistence_adaptor_std::storage::LocalSnapshotStore::plugin_settings(root: impl Into<PathBuf>) -> PluginSettings	persistence-adaptor-std-storage
 pub fn fraktor_persistence_adaptor_std::storage::LocalSnapshotStore::root_dir(&self) -> &Path	persistence-adaptor-std-storage
 pub fn fraktor_persistence_adaptor_tokio::TokioJournal::plugin_settings(handle: Handle, create: impl Fn() -> J + Send + Sync + 'static) -> PluginSettings	persistence-adaptor-tokio-plugin
@@ -5332,6 +5332,7 @@ pub fn fraktor_persistence_testkit::tck::JournalTck::verify_replay_failure<J: Jo
 pub fn fraktor_persistence_testkit::tck::SnapshotStoreTck::run<S: SnapshotStorePort>(mut factory: impl FnMut() -> S)	persistence-testkit
 pub fn fraktor_persistence_testkit::tck::SnapshotStoreTck::run_mode<S: SnapshotStorePort>(mode: TckMode, mut factory: impl FnMut() -> S)	persistence-testkit
 pub fn fraktor_persistence_testkit::tck::drive_port_future<F: PortFuture>(future: F, timeout: Duration) -> Option<F::Output>	persistence-testkit
+pub fn fraktor_persistence_testkit::tck::file_dispatcher() -> Arc<dyn TaskExecutor>	persistence-testkit
 pub fn fraktor_persistence_testkit::test_time_factor() -> f64	persistence-testkit
 pub fn fraktor_persistence_typed::EventAdapter::adapt_from_journal(&self, payload: &Message, manifest: &str) -> Result<Vec<E>, ActorError>	persistence-typed-effector-config
 pub fn fraktor_persistence_typed::EventAdapter::adapt_to_journal(&self, event: &E) -> Message	persistence-typed-effector-config

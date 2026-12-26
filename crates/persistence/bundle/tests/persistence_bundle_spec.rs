@@ -40,7 +40,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_persistence::PersistenceBundle;
 use fraktor_persistence_kernel::{
   adapter::PersistentRepr,
-  extension::{Persistence, PersistenceSetup},
+  extension::{Persistence, PersistenceDispatchers, PersistenceSetup},
   journal::protocol::{AtomicWrite, PersistentEnvelope, ReplayMessages, ReplayResponse, WriteMessages, WriteResponse},
   snapshot::protocol::{LoadSnapshot, LoadSnapshotResult, SaveSnapshot, SaveSnapshotSuccess, SnapshotMetadata},
 };
@@ -81,7 +81,11 @@ fn system_with_persistence(name: &str, persistence: PersistenceSetup) -> ActorSy
   let threads = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
   let setup = ActorSystemSetup::empty()
     .with_setup(std_dispatcher_prerequisites())
-    .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5)))
+    .with_setup(PersistenceDispatchers::define_in(Dispatchers::with_defaults().with_executor(
+      DEFAULT_DISPATCHER_ID,
+      threads,
+      Throughput::new(5),
+    )))
     .with_setup(persistence);
   ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup)
 }

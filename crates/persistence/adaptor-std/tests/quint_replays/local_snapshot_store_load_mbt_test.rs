@@ -37,7 +37,10 @@ use std::{
 
 use fraktor_persistence_adaptor_std::storage::LocalSnapshotStore;
 use fraktor_persistence_port::snapshot::{SnapshotRecord, SnapshotSelection, SnapshotStorePort};
-use fraktor_persistence_testkit::{dilated, tck::drive_port_future};
+use fraktor_persistence_testkit::{
+  dilated,
+  tck::{drive_port_future, file_dispatcher},
+};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -225,7 +228,7 @@ impl LocalSnapshotStoreLoadMbt {
     let dir = TempDir::new("replay");
     let slot = Arc::clone(&self.hook_slot);
     let max_attempts = NonZeroUsize::new(3).expect("non-zero max load attempts");
-    let store = LocalSnapshotStore::open_with(dir.path(), max_attempts, move |failure| {
+    let store = LocalSnapshotStore::open_with(dir.path(), file_dispatcher(), max_attempts, move |failure| {
       let guard = slot.lock().expect("hook slot");
       if let Some((events_tx, resume_rx)) = guard.as_ref() {
         let event = LoadEvent::AttemptFailed {

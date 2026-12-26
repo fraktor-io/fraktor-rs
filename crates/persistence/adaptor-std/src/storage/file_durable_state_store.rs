@@ -26,11 +26,12 @@ use std::{
   },
 };
 
+use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
 use fraktor_persistence_domain::DurableStateRevision;
 use fraktor_persistence_port::durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort};
 
 use crate::{
-  driver::{BlockingPortFuture, IoExecutor},
+  driver::{BlockingPortFuture, SerialTaskExecutor},
   storage::atomic_io::{
     atomic_write_file, cleanup_temp_files, decode_single_frame, encode_entity_key, encode_frame, invalid, sync_dir,
     write_bytes, write_str, Cursor, RootLock,
@@ -56,26 +57,30 @@ struct FileDurableStateCore {
 
 /// Crash-safe file-based [`DurableStateStorePort`] enforcing optimistic CAS revisions and
 /// preserving deletion tombstones across restarts.
+///
+/// Every call runs on the dispatcher that the store was opened with, one at a time and in order,
+/// because an update reads the stored revision before it writes the next one (#3011).
 pub struct FileDurableStateStore {
   core: Arc<FileDurableStateCore>,
-  executor: Arc<IoExecutor>,
+  calls: Arc<dyn TaskExecutor>,
 }
 
 impl FileDurableStateStore {
   /// Opens or initializes a durable state store rooted at `root`, acquiring exclusive root
-  /// ownership and removing leftover `.tmp` files.
+  /// ownership and removing leftover `.tmp` files. Every later call does its file work on
+  /// `dispatcher`.
   ///
   /// # Errors
   ///
   /// Returns an [`io::Error`] if `root` is already open by another handle, cannot be created or
-  /// cleaned up, or its worker thread cannot be spawned.
-  pub fn open(root: impl AsRef<Path>) -> io::Result<Self> {
+  /// cleaned up.
+  pub fn open(root: impl AsRef<Path>, dispatcher: Arc<dyn TaskExecutor>) -> io::Result<Self> {
     let root_lock = RootLock::acquire(root.as_ref())?;
     let canonical = root_lock.canonical_root();
     cleanup_temp_files(canonical)?;
     sync_dir(canonical)?;
-    let executor = Arc::new(IoExecutor::try_new("fraktor-file-durable-state-store")?);
-    Ok(Self { core: Arc::new(FileDurableStateCore { root_lock, pending_dir_sync: AtomicBool::new(false) }), executor })
+    let core = FileDurableStateCore { root_lock, pending_dir_sync: AtomicBool::new(false) };
+    Ok(Self { core: Arc::new(core), calls: Arc::new(SerialTaskExecutor::new(dispatcher)) })
   }
 
   /// Returns the canonical root directory backing this durable state store.
@@ -191,7 +196,7 @@ impl DurableStateStorePort for FileDurableStateStore {
   fn get_object<'a>(&'a self, pid: &'a str) -> Self::GetFuture<'a> {
     let (pid, core) = (pid.to_owned(), Arc::clone(&self.core));
     BlockingPortFuture::new(
-      Arc::clone(&self.executor),
+      Arc::clone(&self.calls),
       move || core.exec_get(&pid),
       |msg| Err(DurableStateError::IoFailure(msg.into_boxed_str())),
     )
@@ -200,7 +205,7 @@ impl DurableStateStorePort for FileDurableStateStore {
   fn upsert_object(&self, record: DurableStateRecord) -> Self::UpsertFuture<'_> {
     let core = Arc::clone(&self.core);
     BlockingPortFuture::new(
-      Arc::clone(&self.executor),
+      Arc::clone(&self.calls),
       move || core.exec_upsert(record),
       |msg| Err(DurableStateError::IoFailure(msg.into_boxed_str())),
     )
@@ -209,7 +214,7 @@ impl DurableStateStorePort for FileDurableStateStore {
   fn delete_object<'a>(&'a self, pid: &'a str, expected_rev: Option<u64>) -> Self::DeleteFuture<'a> {
     let (pid, core) = (pid.to_owned(), Arc::clone(&self.core));
     BlockingPortFuture::new(
-      Arc::clone(&self.executor),
+      Arc::clone(&self.calls),
       move || core.exec_delete(&pid, expected_rev),
       |msg| Err(DurableStateError::IoFailure(msg.into_boxed_str())),
     )

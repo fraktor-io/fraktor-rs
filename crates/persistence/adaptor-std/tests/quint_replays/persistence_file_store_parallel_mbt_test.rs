@@ -41,7 +41,10 @@ use fraktor_persistence_port::{
   journal::{JournalPort, JournalRecord, JournalWriteBatch},
   snapshot::{SnapshotRecord, SnapshotSelection, SnapshotStorePort},
 };
-use fraktor_persistence_testkit::{dilated, tck::drive_port_future};
+use fraktor_persistence_testkit::{
+  dilated,
+  tck::{drive_port_future, file_dispatcher},
+};
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -164,12 +167,12 @@ impl ParallelStoreMbt {
     let dir = TempDir::new("store");
     let j_dir = dir.path().join("journal");
     let s_dir = dir.path().join("snapshots");
-    let journal = Arc::new(FileJournal::open(&j_dir).expect("open FileJournal"));
+    let journal = Arc::new(FileJournal::open(&j_dir, file_dispatcher(), file_dispatcher()).expect("open FileJournal"));
     let snap_hook_gate: Arc<Mutex<Option<BarrierPair>>> = Arc::new(Mutex::new(None));
     let hook_gate = Arc::clone(&snap_hook_gate);
     let attempts = NonZeroUsize::new(2).expect("positive");
     let snapshots = Arc::new(
-      LocalSnapshotStore::open_with(&s_dir, attempts, move |_| {
+      LocalSnapshotStore::open_with(&s_dir, file_dispatcher(), attempts, move |_| {
         if let Some((started_tx, release_rx)) = hook_gate.lock().expect("hook gate").take() {
           started_tx.send(()).ok();
           release_rx.recv().ok();

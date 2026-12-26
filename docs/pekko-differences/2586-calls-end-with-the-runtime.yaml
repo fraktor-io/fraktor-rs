@@ -7,7 +7,7 @@ current_behavior: >-
   on. fraktor runs the supervised calls on the Tokio runtime of the application. When the application stops that
   runtime, every open call fails with TokioDriverError::RuntimeStopped. Tokio drops the queued and the waiting calls,
   so a store can lose a write that it has accepted, and the result of such a write is unknown. Only a store that
-  works outside the runtime, as FileJournal does with its worker thread, still finishes the calls that it has received.
+  works outside the runtime, as FileJournal does on the dispatchers of the actor system, still finishes the calls that it has received.
   Pekko never shuts down an executor that the application passed in.
 issue: '#2586'
 resolution_plan: >-

@@ -29,11 +29,11 @@ use std::{
   process,
   sync::{
     atomic::{AtomicU64, Ordering},
-    Arc,
+    mpsc, Arc, Mutex,
   },
   task::{Context, Poll, Waker},
   thread,
-  time::Duration,
+  time::{Duration, Instant},
 };
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
@@ -43,10 +43,13 @@ use fraktor_actor_kernel::kernel::{
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   message::Message,
 };
+use fraktor_actor_port::{
+  executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
+};
 use fraktor_persistence_adaptor_std::storage::{FileDurableStateStore, FileJournal, LocalSnapshotStore};
 use fraktor_persistence_kernel::{
   adapter::PersistentRepr,
-  extension::{Persistence, PersistenceSetup},
+  extension::{Persistence, PersistenceDispatchers, PersistenceSetup},
   journal::protocol::{AtomicWrite, PersistentEnvelope, ReplayMessages, ReplayResponse, WriteMessages, WriteResponse},
   replay::collect_replay,
   snapshot::protocol::{LoadSnapshot, LoadSnapshotResult, SaveSnapshot, SaveSnapshotSuccess, SnapshotMetadata},
@@ -59,7 +62,7 @@ use fraktor_persistence_port::{
 };
 use fraktor_persistence_testkit::{
   dilated,
-  tck::{drive_port_future, DurableStateStoreTck, JournalTck, SnapshotStoreTck, TckMode},
+  tck::{drive_port_future, file_dispatcher, DurableStateStoreTck, JournalTck, SnapshotStoreTck, TckMode},
 };
 use fraktor_testkit::test_kit::TestProbe;
 
@@ -138,19 +141,19 @@ fn file_plugins_pass_full_plugin_tck_in_isolated_temp_dirs() {
     let mut dirs = Vec::new();
     JournalTck::run_mode(mode, || {
       let dir = TempDir::new("journal-tck");
-      let store = FileJournal::open(dir.path()).expect("open file journal");
+      let store = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("open file journal");
       dirs.push(dir);
       store
     });
     SnapshotStoreTck::run_mode(mode, || {
       let dir = TempDir::new("snap-tck");
-      let store = LocalSnapshotStore::open(dir.path()).expect("open snapshot store");
+      let store = LocalSnapshotStore::open(dir.path(), file_dispatcher()).expect("open snapshot store");
       dirs.push(dir);
       store
     });
     DurableStateStoreTck::run_mode(mode, || {
       let dir = TempDir::new("state-tck");
-      let store = FileDurableStateStore::open(dir.path()).expect("open durable state store");
+      let store = FileDurableStateStore::open(dir.path(), file_dispatcher()).expect("open durable state store");
       dirs.push(dir);
       store
     });
@@ -173,7 +176,11 @@ fn file_journal_and_local_snapshot_store_run_via_persistence_extension() {
   let threads = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
   let setup = ActorSystemSetup::empty()
     .with_setup(std_dispatcher_prerequisites())
-    .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5)))
+    .with_setup(PersistenceDispatchers::define_in(Dispatchers::with_defaults().with_executor(
+      DEFAULT_DISPATCHER_ID,
+      threads,
+      Throughput::new(5),
+    )))
     .with_setup(persistence_setup);
   let mut system = ActorSystem::with_setup("StdFilePlugins", Arc::new(ChannelBoundary::new()), setup);
 
@@ -250,14 +257,186 @@ fn file_journal_and_local_snapshot_store_run_via_persistence_extension() {
   drive_port_future(term, dilated(Duration::from_secs(5))).expect("system terminated");
 }
 
+/// Notes the executors that the dispatchers of a system make, and those that they shut down.
+#[derive(Default)]
+struct ExecutorLog {
+  made: Mutex<Vec<String>>,
+  ended: Mutex<Vec<String>>,
+}
+
+struct LoggedFactory {
+  threads: ForkJoinExecutorFactory,
+  log: Arc<ExecutorLog>,
+}
+
+struct LoggedExecutor {
+  threads: Box<dyn DispatcherExecutor>,
+  name: String,
+  log: Arc<ExecutorLog>,
+}
+
+impl LoggedFactory {
+  fn log(&self, name: &str, threads: Box<dyn DispatcherExecutor>) -> Box<dyn DispatcherExecutor> {
+    self.log.made.lock().expect("made").push(name.to_owned());
+    Box::new(LoggedExecutor { threads, name: name.to_owned(), log: Arc::clone(&self.log) })
+  }
+}
+
+impl DispatcherExecutorFactory for LoggedFactory {
+  fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.log(name, self.threads.create(name))
+  }
+
+  fn create_with_settings(&self, name: &str, settings: &ExecutorSettings) -> Box<dyn DispatcherExecutor> {
+    self.log(name, self.threads.create_with_settings(name, settings))
+  }
+
+  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.log(name, self.threads.create_pinned(name))
+  }
+}
+
+impl DispatcherExecutor for LoggedExecutor {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    self.threads.execute(task)
+  }
+
+  fn offer(&self, task: Runnable) -> Result<Option<Runnable>, RejectedExecution> {
+    self.threads.offer(task)
+  }
+
+  fn is_at_full_throttle(&self) -> bool {
+    self.threads.is_at_full_throttle()
+  }
+
+  fn shutdown(&self) {
+    self.log.ended.lock().expect("ended").push(self.name.clone());
+    self.threads.shutdown();
+  }
+}
+
+fn sorted(names: &Mutex<Vec<String>>) -> Vec<String> {
+  let mut names = names.lock().expect("names").clone();
+  names.sort();
+  names
+}
+
+/// `LocalSnapshotStore.scala:47,64-72,83-97` and `reference.conf:280-282,299-301`: the plugin actors and
+/// their file work run on the dispatchers of the system, which ends their threads.
+#[test]
+fn file_plugins_run_on_the_persistence_dispatchers_that_end_with_the_system() {
+  let root = TempDir::new("dispatchers");
+  let timeout = dilated(Duration::from_secs(5));
+  let log = Arc::new(ExecutorLog::default());
+  let threads = ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two threads"));
+  let factory = Arc::new(LoggedFactory { threads, log: Arc::clone(&log) });
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, factory, Throughput::new(5))
+    .with_shutdown_timeout(DEFAULT_DISPATCHER_ID, dilated(Duration::from_secs(60)));
+  let persistence_setup = PersistenceSetup::new()
+    .with_plugin("std.file-journal", FileJournal::plugin_settings(root.path().join("journal")))
+    .with_plugin("std.local-snapshot", LocalSnapshotStore::plugin_settings(root.path().join("snapshots")));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(PersistenceDispatchers::define_in(dispatchers))
+    .with_setup(persistence_setup);
+  let mut system = ActorSystem::with_setup("FileIo", Arc::new(ChannelBoundary::new()), setup);
+  let count_of = |id: &str| {
+    let name = format!("FileIo-{id}");
+    log.made.lock().expect("made").iter().filter(|made| made.starts_with(&name)).count()
+  };
+
+  let persistence = Persistence::get(&system.downgrade()).expect("persistence extension");
+  let snapshots = persistence.snapshot_store_for("std.local-snapshot").expect("snapshot store actor");
+  let mut probe = TestProbe::new(&mut system);
+  let metadata = SnapshotMetadata { persistence_id: "p1".into(), sequence_nr: 1, timestamp_millis: 100 };
+  assert_eq!(count_of(PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID), 0, "no file work yet");
+  snapshots.tell(SaveSnapshot { metadata, snapshot: Message::new("state".to_owned()) }, probe.ref_handle());
+  assert_eq!(probe.expect_msg_type::<SaveSnapshotSuccess>().metadata.sequence_nr, 1);
+  assert_eq!(
+    count_of(PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID),
+    1,
+    "the save ran on the stream dispatcher"
+  );
+  assert_eq!(count_of(PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID), 1, "the actor has a thread of its own");
+
+  let journal = persistence.journal_for("std.file-journal").expect("journal actor");
+  let read = ReplayMessages {
+    from_sequence_nr: 1,
+    to_sequence_nr: u64::MAX,
+    max: u64::MAX,
+    persistence_id: "p1".into(),
+    persistent_actor: probe.ref_handle(),
+  };
+  assert_eq!(count_of(PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID), 0, "no replay yet");
+  journal.tell(read, probe.ref_handle());
+  assert!(matches!(probe.expect_msg_type::<ReplayResponse>(), ReplayResponse::RecoverySuccess { .. }));
+  assert_eq!(
+    count_of(PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID),
+    1,
+    "the read ran on the replay dispatcher"
+  );
+
+  assert_eq!(sorted(&log.ended), Vec::<String>::new());
+  drop(persistence);
+  drive_port_future(system.terminate(), timeout).expect("system terminated");
+  let deadline = Instant::now() + timeout;
+  while sorted(&log.ended) != sorted(&log.made) && Instant::now() < deadline {
+    thread::sleep(dilated(Duration::from_millis(5)));
+  }
+  assert_eq!(sorted(&log.ended), sorted(&log.made), "every executor ends with the system");
+}
+
+#[test]
+fn a_store_does_its_file_work_on_the_threads_of_its_dispatcher() {
+  let dir = TempDir::new("thread-names");
+  let driver = TestDriver(dilated(Duration::from_secs(5)));
+  let (loads, load_threads) = mpsc::channel();
+  let attempts = NonZeroUsize::new(2).expect("two attempts");
+  let store = LocalSnapshotStore::open_with(dir.path(), file_dispatcher(), attempts, move |_| {
+    loads.send(thread::current().name().map(str::to_owned)).ok();
+  })
+  .expect("open snapshot store");
+  driver.drive(store.save_snapshot(snap_rec("p1", 1, 100))).expect("driver").expect("save");
+  let saved = fs::read_dir(dir.path()).expect("list").map(|entry| entry.expect("entry").path());
+  let saved: Vec<_> = saved.filter(|path| path.extension().is_some_and(|kind| kind == "snap")).collect();
+  fs::write(&saved[0], b"damaged").expect("damage the snapshot");
+  assert!(driver.drive(store.load_snapshot("p1", SnapshotSelection::latest())).expect("driver").is_err());
+  let name = load_threads.try_recv().expect("a failed attempt").expect("a named thread");
+  let expected = format!("FileDispatcher-{}", PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID);
+  assert!(name.starts_with(&expected), "ran on {name}");
+}
+
+/// `Dispatchers.lookup` fails for an id that no configuration has (`Dispatchers.scala:149`).
+#[test]
+fn file_plugins_do_not_start_without_the_persistence_dispatchers() {
+  let root = TempDir::new("no-dispatchers");
+  let threads = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
+  let persistence_setup = PersistenceSetup::new()
+    .with_plugin("std.file-journal", FileJournal::plugin_settings(root.path().join("journal")))
+    .with_plugin("std.local-snapshot", LocalSnapshotStore::plugin_settings(root.path().join("snapshots")));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5)))
+    .with_setup(persistence_setup);
+  let system = ActorSystem::with_setup("NoFileDispatchers", Arc::new(ChannelBoundary::new()), setup);
+  let persistence = Persistence::get(&system.downgrade()).expect("persistence extension");
+  let journal = persistence.journal_for("std.file-journal").expect_err("no dispatcher for the journal");
+  let snapshots = persistence.snapshot_store_for("std.local-snapshot").expect_err("no dispatcher for the store");
+  for error in [journal, snapshots] {
+    assert_eq!(error.cause_name(), "ConfigurationException");
+  }
+}
+
 #[test]
 fn file_plugin_settings_hold_root_lock_without_reopen_and_reject_locked_roots() {
   let root = TempDir::new("plugin-root-lock");
   let journal_dir = root.path().join("journal");
   let snapshot_dir = root.path().join("snapshots");
 
-  let held_journal = FileJournal::open(&journal_dir).expect("hold journal root lock");
-  let held_snapshot = LocalSnapshotStore::open(&snapshot_dir).expect("hold snapshot root lock");
+  let held_journal =
+    FileJournal::open(&journal_dir, file_dispatcher(), file_dispatcher()).expect("hold journal root lock");
+  let held_snapshot = LocalSnapshotStore::open(&snapshot_dir, file_dispatcher()).expect("hold snapshot root lock");
 
   let persistence_setup = PersistenceSetup::new()
     .with_plugin("std.file-journal", FileJournal::plugin_settings(&journal_dir))
@@ -268,7 +447,11 @@ fn file_plugin_settings_hold_root_lock_without_reopen_and_reject_locked_roots() 
   let threads = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
   let setup = ActorSystemSetup::empty()
     .with_setup(std_dispatcher_prerequisites())
-    .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5)))
+    .with_setup(PersistenceDispatchers::define_in(Dispatchers::with_defaults().with_executor(
+      DEFAULT_DISPATCHER_ID,
+      threads,
+      Throughput::new(5),
+    )))
     .with_setup(persistence_setup);
   let system = ActorSystem::with_setup("StdFileLockCheck", Arc::new(ChannelBoundary::new()), setup);
   let persistence = Persistence::get(&system.downgrade()).expect("persistence extension");
@@ -283,9 +466,13 @@ fn file_plugin_settings_hold_root_lock_without_reopen_and_reject_locked_roots() 
   let _journal_actor = persistence.journal_for("").expect("journal starts after root lock is released");
   let _snapshot_actor = persistence.snapshot_store_for("").expect("snapshot store starts after root lock is released");
 
-  let competing_j = FileJournal::open(&journal_dir).err().expect("running journal actor must keep root lock");
+  let competing_j = FileJournal::open(&journal_dir, file_dispatcher(), file_dispatcher())
+    .err()
+    .expect("running journal actor must keep root lock");
   assert_eq!(competing_j.kind(), ErrorKind::WouldBlock);
-  let competing_s = LocalSnapshotStore::open(&snapshot_dir).err().expect("running snapshot actor must keep root lock");
+  let competing_s = LocalSnapshotStore::open(&snapshot_dir, file_dispatcher())
+    .err()
+    .expect("running snapshot actor must keep root lock");
   assert_eq!(competing_s.kind(), ErrorKind::WouldBlock);
 
   drop(persistence);
@@ -293,14 +480,16 @@ fn file_plugin_settings_hold_root_lock_without_reopen_and_reject_locked_roots() 
   drive_port_future(term, dilated(Duration::from_secs(5))).expect("system terminated");
   drop(system);
 
-  FileJournal::open(&journal_dir).expect("journal root lock released after system termination");
-  LocalSnapshotStore::open(&snapshot_dir).expect("snapshot root lock released after system termination");
+  FileJournal::open(&journal_dir, file_dispatcher(), file_dispatcher())
+    .expect("journal root lock released after system termination");
+  LocalSnapshotStore::open(&snapshot_dir, file_dispatcher())
+    .expect("snapshot root lock released after system termination");
 }
 
 #[test]
 fn blocking_port_future_isolates_io_off_caller_thread_and_panics_if_polled_after_done() {
   let dir = TempDir::new("blocking-isolation");
-  let journal = FileJournal::open(dir.path()).expect("open journal");
+  let journal = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("open journal");
   for pid in ["orders", "accounts"] {
     let mut fut = journal.read_highest_sequence_nr(pid, 0);
     let mut pinned = Pin::new(&mut fut);
@@ -337,7 +526,7 @@ fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_pr
   );
   let journal_dir = dir.path().join("journal");
   {
-    let journal = FileJournal::open(&journal_dir).expect("open journal");
+    let journal = FileJournal::open(&journal_dir, file_dispatcher(), file_dispatcher()).expect("open journal");
     let b1 = JournalWriteBatch::new("orders".into(), vec![r1.clone(), r2a.clone()]).expect("b1");
     let b2 = JournalWriteBatch::new("orders".into(), vec![r2b.clone(), r3.clone()]).expect("b2");
     driver.drive(journal.write_messages(vec![b1, b2])).expect("driver").expect("write");
@@ -352,7 +541,7 @@ fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_pr
   drop(handle);
 
   {
-    let recovered = FileJournal::open(&journal_dir).expect("recover journal");
+    let recovered = FileJournal::open(&journal_dir, file_dispatcher(), file_dispatcher()).expect("recover journal");
     assert!(!tmp_file.exists(), "leftover .tmp must be removed on open");
     assert_eq!(driver.drive(recovered.read_highest_sequence_nr("orders", 0)).expect("driver").expect("high"), 3);
     let rows = driver.drive(collect_replay(&recovered, "orders", 1, 3, 10)).expect("driver").expect("replay");
@@ -360,7 +549,7 @@ fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_pr
     driver.drive(recovered.delete_messages_to("orders", 2)).expect("driver").expect("delete");
   }
   {
-    let reopened = FileJournal::open(&journal_dir).expect("reopen after delete");
+    let reopened = FileJournal::open(&journal_dir, file_dispatcher(), file_dispatcher()).expect("reopen after delete");
     assert_eq!(driver.drive(reopened.read_highest_sequence_nr("orders", 0)).expect("driver").expect("high"), 3);
     let rows = driver.drive(collect_replay(&reopened, "orders", 1, 3, 10)).expect("driver").expect("replay");
     assert_eq!(rows, vec![r3.clone()]);
@@ -368,7 +557,7 @@ fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_pr
 
   for mode in TckMode::all() {
     let corrupt_dir = TempDir::new("corrupt-prefix");
-    let journal = FileJournal::open(corrupt_dir.path()).expect("open");
+    let journal = FileJournal::open(corrupt_dir.path(), file_dispatcher(), file_dispatcher()).expect("open");
     let b1 = JournalWriteBatch::new("orders".into(), vec![r1.clone(), r2a.clone()]).expect("b1");
     let b2 = JournalWriteBatch::new("orders".into(), vec![r2b.clone(), r3.clone()]).expect("b2");
     driver.drive(journal.write_messages(vec![b1])).expect("driver").expect("write b1");
@@ -384,12 +573,12 @@ fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_pr
 
   let snap_dir = dir.path().join("snaps");
   {
-    let snaps = LocalSnapshotStore::open(&snap_dir).expect("open snaps");
+    let snaps = LocalSnapshotStore::open(&snap_dir, file_dispatcher()).expect("open snaps");
     driver.drive(snaps.save_snapshot(snap_rec("p1", 5, 500))).expect("driver").expect("save");
   }
   let snap_tmp = snap_dir.join("s_7031_00000000000000000006_00000000000000000600.snap.1.1.tmp");
   fs::write(&snap_tmp, b"incomplete").expect("plant snap tmp");
-  let snaps = LocalSnapshotStore::open(&snap_dir).expect("reopen snaps");
+  let snaps = LocalSnapshotStore::open(&snap_dir, file_dispatcher()).expect("reopen snaps");
   assert!(!snap_tmp.exists());
   assert_eq!(
     driver.drive(snaps.load_snapshot("p1", SnapshotSelection::latest())).expect("driver").expect("load"),
@@ -398,7 +587,7 @@ fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_pr
 
   let state_dir = dir.path().join("states");
   {
-    let states = FileDurableStateStore::open(&state_dir).expect("open states");
+    let states = FileDurableStateStore::open(&state_dir, file_dispatcher()).expect("open states");
     driver.drive(states.upsert_object(state_rec("p1", 1, "t1"))).expect("driver").expect("rev 1");
     driver.drive(states.upsert_object(state_rec("p1", 2, "t2"))).expect("driver").expect("rev 2");
     driver.drive(states.delete_object("p1", Some(3))).expect("driver").expect("tombstone rev 3");
@@ -406,7 +595,7 @@ fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_pr
   let state_tmp = state_dir.join("d_7031.state.1.1.tmp");
   fs::write(&state_tmp, b"incomplete").expect("plant state tmp");
   {
-    let states = FileDurableStateStore::open(&state_dir).expect("reopen states");
+    let states = FileDurableStateStore::open(&state_dir, file_dispatcher()).expect("reopen states");
     assert!(!state_tmp.exists());
     assert_eq!(driver.drive(states.get_object("p1")).expect("driver").expect("get"), (None, 3));
     assert_eq!(
@@ -415,6 +604,6 @@ fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_pr
     );
     driver.drive(states.upsert_object(state_rec("p1", 4, "t4"))).expect("driver").expect("rev 4");
   }
-  let states = FileDurableStateStore::open(&state_dir).expect("reopen states after rev 4");
+  let states = FileDurableStateStore::open(&state_dir, file_dispatcher()).expect("reopen states after rev 4");
   assert_eq!(driver.drive(states.get_object("p1")).expect("driver").expect("get"), (Some(state_rec("p1", 4, "t4")), 4));
 }

@@ -47,6 +47,9 @@ impl PersistenceBundle {
 
   /// Creates a [`PersistenceSetup`] configured with a default [`FileJournal`] under
   /// `root/journal` and a default [`LocalSnapshotStore`] under `root/snapshots`.
+  ///
+  /// Both run on the default persistence dispatchers, so the setup of the system passes its dispatchers
+  /// through [`PersistenceDispatchers::define_in`](fraktor_persistence_kernel::extension::PersistenceDispatchers::define_in).
   #[must_use]
   pub fn file_persistence_setup(root: impl AsRef<Path>, journal_id: &str, snapshot_id: &str) -> PersistenceSetup {
     let base = root.as_ref();
