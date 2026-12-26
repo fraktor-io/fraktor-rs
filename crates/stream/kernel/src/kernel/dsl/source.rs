@@ -126,6 +126,10 @@ impl<Out: Send + 'static, Mat: Send + 'static> Source<Out, Mat> {
     Self { graph }
   }
 
+  pub(crate) fn into_graph(self) -> GraphFragment<Outlet<Out>, Mat> {
+    self.graph
+  }
+
   pub(crate) fn from_stage(label: &'static str, stage: impl SourceStage<Mat = Mat>) -> Self {
     Self { graph: GraphFragment::from_stage(SourceStageGraph::new(label, stage)) }
   }

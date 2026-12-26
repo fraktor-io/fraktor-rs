@@ -49,6 +49,11 @@ impl<T> Concat<T> {
     JunctionConfigError::port_count(input_ports)?;
     Ok(Self { input_ports, _marker: PhantomData })
   }
+
+  /// A concat of two inputs.
+  pub(crate) const fn pair() -> Self {
+    Self { input_ports: 2, _marker: PhantomData }
+  }
 }
 
 fn index_u32(index: usize) -> u32 {

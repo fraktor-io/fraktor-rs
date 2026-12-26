@@ -17,7 +17,7 @@
 //! Reusable stream `Flow` blueprint supporting `from_materializer`, attributes, and async
 //! boundaries (`Flow.scala:529`).
 
-use alloc::string::String;
+use alloc::{string::String, vec::Vec};
 use core::fmt;
 
 use fraktor_actor_kernel::kernel::actor::logging::{marker::LogMarkerAdapter, LogMarker, LogPublisher};
@@ -29,11 +29,12 @@ use super::{
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
-  graph_ops::{GraphFlow, GraphFragment},
+  graph_ops::{junction::Concat, GraphFlow, GraphFragment},
   materializer::StreamMaterializer,
-  operators::{basic_sources_sinks::SinkValue, LogStage, LogWithMarkerStage, TypedFlowStage},
+  operators::{basic_sources_sinks::SinkValue, LogStage, LogWithMarkerStage, MapStage, TypedFlowStage},
   shape::{FlowShape, Inlet, Outlet},
-  substream::{sink::SubSink, source::SubSource},
+  stage::StageContext,
+  substream::{prefix_and_tail::FlatMapPrefixStage, sink::SubSink, source::SubSource},
   traversal::{Keep, NotUsed},
 };
 
@@ -82,6 +83,55 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out,
       },
     );
     Flow { graph: GraphFragment::from_stage(stage).named(SETUP) }
+  }
+
+  /// Calls `create` when the first element arrives, and runs the created flow from that element on
+  /// (`Flow.lazyFlow`, `Flow.scala:729-774`).
+  ///
+  /// The created flow is fused into the island of this stage. The materialized value completes with the one
+  /// of the created flow. It fails with [`NeverMaterializedError`](crate::kernel::error::NeverMaterializedError)
+  /// when the upstream ends without an element, or when `create` panics, which also fails the stream.
+  #[must_use]
+  pub fn lazy_flow(create: impl Fn() -> Self + Send + Sync + 'static) -> Flow<In, Out, SinkValue<Mat>>
+  where
+    In: Clone + Sync,
+  {
+    let stage = FlatMapPrefixStage::binding(
+      1,
+      move |cx: &StageContext<'_>, prefix: Vec<In>, elements: SubSource<In>, results: SubSink<Out>| {
+        let host = cx
+          .sub_fusing_materializer()
+          .ok_or_else(|| StreamError::from_message("lazyFlow needs a materializer that runs its island"))?;
+        let elements = Source::from_stage("subSource", elements);
+        let results = Sink::from_stage(results);
+        let Some(first) = prefix.into_iter().next() else {
+          // The upstream has ended, so nothing passes here.
+          let ended = MapStage::try_new(|_: In| Err::<Out, _>(StreamError::from_message("lazyFlow has no flow")));
+          let graph = elements.via_stage(ended).to(results);
+          return host.materialize_graph(&graph.closed()?).map(|_| None);
+        };
+        let flow = StreamError::catching(&create)?;
+        let graph = elements.via(Flow::prepend(Source::single(first))).via_mat(flow, Keep::right).to(results);
+        host.materialize_graph(&graph.closed()?).map(Some)
+      },
+    );
+    Flow { graph: GraphFlow::from_flow_stage(stage) }
+  }
+
+  /// Ends this flow with `sink` and combines both materialized values (`Flow.toMat`).
+  #[must_use]
+  pub fn to_mat<Mat2: Send + 'static, Mat3: Send + 'static>(
+    self,
+    sink: Sink<Out, Mat2>,
+    combine: impl Fn(Mat, Mat2) -> Mat3 + Send + Sync + 'static,
+  ) -> Sink<In, Mat3> {
+    Sink::from_graph(GraphFragment::new(move |builder| {
+      let (flow, left) = self.graph.add_to(builder)?;
+      let (inlet, right) = sink.graph().add_to(builder)?;
+      builder.connect(flow.outlet(), inlet)?;
+      let value = builder.combine(left, right, combine)?;
+      Ok((flow.inlet(), value))
+    }))
   }
 
   /// Appends `next` and keeps the materialized value of this flow (`Flow.via`).
@@ -161,6 +211,24 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out,
 }
 
 impl<T: Send + 'static> Flow<T, T, NotUsed> {
+  /// Emits the elements of `source` before the ones of the upstream (`Flow.prepend`, `Flow.scala:3803`).
+  ///
+  /// The upstream gets one element of demand while `source` still runs, because `Concat` detaches its inputs.
+  #[must_use]
+  pub fn prepend<Mat2: Send + 'static>(source: Source<T, Mat2>) -> Self {
+    let source = source.into_graph();
+    Self {
+      graph: GraphFragment::new(move |builder| {
+        let (first, value) = source.add_to(builder)?;
+        builder.discard(value)?;
+        let concat = builder.add_with_detached_inputs::<T, Concat<T>>(Concat::pair())?;
+        builder.connect(first, concat.inlets()[0])?;
+        let unused = builder.not_used();
+        Ok((FlowShape::new(concat.inlets()[1], concat.outlet()), unused))
+      }),
+    }
+  }
+
   /// Creates a reusable `log` stage logging each element via [`fmt::Display`] (`Flow.log`).
   #[must_use]
   pub fn log(name: impl Into<String>) -> LogStage<T>
