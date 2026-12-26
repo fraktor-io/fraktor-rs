@@ -715,6 +715,7 @@ version = "0.0.0"
 dependencies = [
  "fraktor-actor",
  "fraktor-actor-kernel",
+ "fraktor-actor-port",
  "fraktor-config-kernel",
  "fraktor-stream-adaptor-deflate",
  "fraktor-stream-adaptor-std",

@@ -16,7 +16,7 @@
 
 //! The users of a hub with one producer and many consumers, as a BroadcastHub has them.
 //!
-//! The hub and each consumer run on an interpreter of their own. After an action of a user, every
+//! The hub and each consumer run on an island of their own. After an action of a user, every
 //! message between them is handled. Then a step of the hub in the spec shows one thing that the hub
 //! has really done, and at rest everything is shown that is left.
 
@@ -31,7 +31,7 @@ use fraktor_stream_kernel::kernel::{
 use serde::Deserialize;
 
 use super::{
-  island::{Island, Peer, IN, OUT},
+  island::{Host, Island, Peer, IN, OUT},
   replay::{Observation, Picks},
 };
 
@@ -108,66 +108,39 @@ enum Downstream {
   CancelsAtTheStart,
 }
 
-struct Consumer {
-  island: Island,
+struct Consumer<I> {
+  island: I,
   /// How many elements the observation shows, and whether it shows the end.
   shown: usize,
   shows_end: bool,
 }
 
-/// The island on which a hub runs with its producer.
-pub(crate) trait HubIsland {
-  /// What the producer has seen.
-  fn producer(&self) -> &Peer;
-  fn act(&mut self, action: impl FnOnce(&mut StageContext<'_>) + Send + 'static);
-  /// Handles the messages that wait, and returns how many there were.
-  fn handle_messages(&mut self) -> usize;
-  fn stop(&mut self);
-}
-
-impl HubIsland for Island {
-  fn producer(&self) -> &Peer {
-    &self.peer
-  }
-
-  fn act(&mut self, action: impl FnOnce(&mut StageContext<'_>) + Send + 'static) {
-    self.act(action);
-  }
-
-  fn handle_messages(&mut self) -> usize {
-    self.handle_messages()
-  }
-
-  fn stop(&mut self) {
-    self.stop();
-  }
-}
-
 /// Runs a hub behind a producer, and returns its source.
-pub(crate) fn run_hub<S>(hub: &impl SinkStage<Mat = S>) -> (Island, S) {
+pub(crate) fn run_hub<T: Host, S>(host: &T, hub: &impl SinkStage<Mat = S>) -> (T::Island, S) {
   let (attributes, env) = (Attributes::none(), MaterializationEnv::empty());
   let (logic, source) =
     hub.create_logic_and_materialized_value(0, &CreateContext::new(&attributes, &env)).expect("a hub");
   let peer = Peer::default();
   let mut producer = StageLogic::new(vec![], vec![0]);
   producer.set_out_handler(0, Box::new(peer.clone()));
-  (Island::start(vec![producer, logic], 0, peer), source)
+  (host.start(vec![producer, logic], 0, peer), source)
 }
 
 /// A hub on the island `H`, whose materialized value is the source `S`, with its producer and its
-/// consumers.
-pub(crate) struct Audience<H, S> {
+/// consumers on islands of `T`.
+pub(crate) struct Audience<T: Host, H, S> {
+  host: T,
   pub(crate) hub: H,
   source: S,
-  consumers: Vec<Consumer>,
+  consumers: Vec<Consumer<T::Island>>,
   given: i64,
   hub_was_stopped: bool,
   pub(crate) seen: Seen,
 }
 
-impl<H: HubIsland, S: SourceStage> Audience<H, S> {
+impl<T: Host, H: Island, S: SourceStage> Audience<T, H, S> {
   /// `init` may pick a first consumer, which is attached and has asked for `more` elements.
-  pub(crate) fn new(hub: H, source: S, picks: Picks<'_>) -> Self {
+  pub(crate) fn new(host: T, hub: H, source: S, picks: Picks<'_>) -> Self {
     let seen = Seen {
       producer: Signal::NotAsked,
       call: Call::default(),
@@ -177,18 +150,20 @@ impl<H: HubIsland, S: SourceStage> Audience<H, S> {
       failed: BTreeSet::new(),
       stopped: BTreeSet::new(),
     };
-    let mut audience = Self { hub, source, consumers: Vec::new(), given: 0, hub_was_stopped: false, seen };
+    let mut audience = Self { host, hub, source, consumers: Vec::new(), given: 0, hub_was_stopped: false, seen };
+    // Whatever a consumer sends before the hub has started needs no wake-up.
+    audience.run();
     if let Ok(more) = usize::try_from(picks.get::<i64>("more")) {
       audience.join(Downstream::Stays);
       audience.run();
       audience.ask(0, more);
-      audience.run();
     }
+    audience.run();
     audience.show_producer();
     audience
   }
 
-  /// Handles messages until none is left.
+  /// Returns once no message is left.
   pub(crate) fn run(&mut self) {
     loop {
       let handled: usize = self.consumers.iter_mut().map(|consumer| consumer.island.handle_messages()).sum();
@@ -250,13 +225,13 @@ impl<H: HubIsland, S: SourceStage> Audience<H, S> {
         Ok(())
       });
     }
-    let island = Island::start(vec![logic, downstream], 1, peer);
+    let island = self.host.start(vec![logic, downstream], 1, peer);
     self.consumers.push(Consumer { island, shown: 0, shows_end: false });
   }
 
   fn ask(&mut self, who: usize, more: usize) {
     let island = &mut self.consumers[who].island;
-    island.peer.events().wanted += more;
+    island.peer().events().wanted += more;
     if more > 0 {
       island.act(|cx| {
         if !cx.has_been_pulled(IN) {
@@ -268,7 +243,7 @@ impl<H: HubIsland, S: SourceStage> Audience<H, S> {
 
   /// A producer gives nothing that it has not been asked for.
   fn give(&mut self) {
-    if self.hub.producer().events().asked {
+    if self.hub.peer().events().asked {
       self.forget_demand();
       let element = self.given;
       self.given += 1;
@@ -282,12 +257,12 @@ impl<H: HubIsland, S: SourceStage> Audience<H, S> {
   }
 
   fn forget_demand(&mut self) {
-    self.hub.producer().events().asked = false;
+    self.hub.peer().events().asked = false;
     self.seen.producer = Signal::NotAsked;
   }
 
   fn show_producer(&mut self) {
-    let events = self.hub.producer().events();
+    let events = self.hub.peer().events();
     if events.cancelled {
       self.seen.producer = Signal::Cancelled;
     } else if events.asked {
@@ -298,7 +273,7 @@ impl<H: HubIsland, S: SourceStage> Audience<H, S> {
   /// Shows the next element that the consumer has got, if there is one.
   pub(crate) fn show_element(&mut self, who: usize) -> bool {
     let consumer = &mut self.consumers[who];
-    let Some(&element) = consumer.island.peer.events().got.get(consumer.shown) else {
+    let Some(&element) = consumer.island.peer().events().got.get(consumer.shown) else {
       return false;
     };
     self.seen.received.insert(Delivery { who, place: consumer.shown, element });
@@ -308,7 +283,7 @@ impl<H: HubIsland, S: SourceStage> Audience<H, S> {
 
   fn show_end(&mut self, who: usize) {
     let consumer = &mut self.consumers[who];
-    let Some(failed) = consumer.island.peer.events().end.filter(|_| !consumer.shows_end) else {
+    let Some(failed) = consumer.island.peer().events().end.filter(|_| !consumer.shows_end) else {
       return;
     };
     consumer.shows_end = true;
