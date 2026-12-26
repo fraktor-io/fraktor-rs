@@ -28,7 +28,6 @@ use std::{
   vec::Vec,
 };
 
-use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::ActorSystem,
@@ -56,6 +55,7 @@ use crate::{
     shape::{InletId, OutletId},
     stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
     stage_actor::StreamSupervisor,
+    tests::QueueBoundary,
   },
 };
 const IN: InletId = InletId::new(0);
@@ -525,7 +525,7 @@ fn supervised_prefix_and_tail(
   mode: SubscriptionTimeoutMode,
   timeout_ms: u64,
 ) -> (ActorSystem, Arc<Mutex<Vec<String>>>, Harness) {
-  let mut system = ActorSystem::new(name, Arc::new(ChannelBoundary::new()));
+  let mut system = ActorSystem::new(name, Arc::new(QueueBoundary::new()));
   let warnings: Arc<Mutex<Vec<String>>> = Arc::default();
   let sink = warnings.clone();
   let listener = system.actor_of(Props::new(move || WarningCollector(sink.clone())));
