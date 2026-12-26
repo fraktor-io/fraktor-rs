@@ -82,7 +82,7 @@ fn from_workflow(check: &Value, workflow: &str) -> bool {
 }
 
 fn ready_only_scalar_main_ci(name: &str) -> bool {
-  matches!(name, "Run CI / check" | "Run CI / check-tests" | "Run CI / check-lints" | "Run CI / quint-parts")
+  matches!(name, "Run CI / check" | "Run CI / check-tests" | "Run CI / check-lints" | "Run CI / itf-mbt")
 }
 
 /// Matrix jobs whose Draft skip uses the unexpanded/unsharded check name while a Ready run
@@ -105,6 +105,8 @@ fn main_ci_optional_skip(name: &str) -> bool {
       | "Run CI / bug-pr-mbt"
       | "Run CI / cargo-mutants (CounterMatrix)"
       | "Run CI / schedule-gate"
+      | "Run CI / quint-parts"
+      | "Run CI / quint-pr-checks"
   )
 }
 
