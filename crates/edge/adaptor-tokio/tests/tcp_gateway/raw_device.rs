@@ -83,6 +83,16 @@ impl RawDevice {
     }
   }
 
+  /// Waits for the next message, and returns its payload with the target in front.
+  pub(crate) async fn next_message(&mut self) -> Vec<u8> {
+    loop {
+      let frame = self.next().await.expect("the gateway keeps the connection");
+      if frame.kind() == EdgeFrameKind::Data {
+        return frame.payload().to_vec();
+      }
+    }
+  }
+
   /// Returns the frames that arrive until the gateway closes the connection.
   pub(crate) async fn read_to_end(&mut self) -> Vec<EdgeFrame> {
     let mut frames = Vec::new();

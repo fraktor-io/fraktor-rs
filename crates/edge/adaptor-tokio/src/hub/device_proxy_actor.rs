@@ -2,6 +2,11 @@
 
 //! Per-device proxy actor spawned by [`super::hub_actor::HubActor`].
 
+use std::sync::{
+  atomic::{AtomicU64, Ordering},
+  Arc,
+};
+
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -23,6 +28,15 @@ use crate::{
   pending_asks::PendingAsks,
 };
 
+/// Request of a proxy without a connection to be stopped by the hub.
+///
+/// The proxy does not stop itself, because the hub may have promised it to a connection whose link has
+/// not arrived yet.
+pub(crate) struct ProxyRetire {
+  /// Number of links that the proxy had been offered.
+  pub(crate) opened: u64,
+}
+
 /// Child actor standing for one authenticated edge device inside [`super::TokioEdgeHub`].
 pub(crate) struct DeviceProxyActor {
   session: EdgeGatewaySession<TokioEdgeLink>,
@@ -30,6 +44,8 @@ pub(crate) struct DeviceProxyActor {
   disconnect_policy: EdgeDisconnectPolicy,
   pending_asks: PendingAsks,
   ever_connected: bool,
+  /// Number of links that this proxy has been offered. It outlives a restart, as the hub's count does.
+  opened: Arc<AtomicU64>,
 }
 
 impl DeviceProxyActor {
@@ -38,44 +54,44 @@ impl DeviceProxyActor {
     offline_policy: EdgeOfflinePolicy,
     receiver: ActorRef,
     disconnect_policy: EdgeDisconnectPolicy,
+    opened: Arc<AtomicU64>,
   ) -> Self {
     Self {
       session: EdgeGatewaySession::new(profile, offline_policy),
       receiver,
       disconnect_policy,
-      pending_asks: PendingAsks::new(profile),
+      pending_asks: PendingAsks::default(),
       ever_connected: false,
+      opened,
     }
   }
 
-  fn on_link_event(&mut self, event: LinkEvent, context: &mut ActorContext<'_>) {
-    let was_connected = self.session.is_connected();
+  fn on_link_event(&mut self, event: LinkEvent, context: &ActorContext<'_>) {
     if let Some(link) = self.session.link_mut() {
       link.start_turn();
     }
-    let opened = matches!(event, LinkEvent::Opened(..));
+    // A message can answer only what was sent before it arrived.
+    let sent = self.pending_asks.sent(self.session.queued_messages());
     let delivered = match event {
       | LinkEvent::Opened(mut link, _offer) => {
+        self.opened.fetch_add(1, Ordering::Relaxed);
         link.start_turn();
         self.session.open(link)
       },
       | LinkEvent::Ready => self.session.exchange(),
     };
-    if self.session.is_connected() {
-      self.ever_connected = true;
-    }
-    self.deliver(delivered, context);
-    let initial_handshake_failed = opened && !self.ever_connected && !self.session.is_connected();
-    let disconnected_under_stop =
-      self.disconnect_policy == EdgeDisconnectPolicy::StopProxy && was_connected && !self.session.is_connected();
-    if initial_handshake_failed || disconnected_under_stop {
-      context.stop(&context.self_ref());
+    self.deliver(delivered, sent, context);
+    let connected = self.session.is_connected();
+    self.ever_connected |= connected;
+    if !connected && (self.disconnect_policy == EdgeDisconnectPolicy::StopProxy || !self.ever_connected) {
+      let retire = ProxyRetire { opened: self.opened.load(Ordering::Relaxed) };
+      context.parent().tell(retire, context.self_ref());
     }
   }
 
-  fn deliver(&mut self, delivered: Vec<EdgeMessage>, context: &ActorContext<'_>) {
+  fn deliver(&mut self, delivered: Vec<EdgeMessage>, sent: u64, context: &ActorContext<'_>) {
     for message in delivered {
-      match self.pending_asks.take_live(message.target()) {
+      match self.pending_asks.take_answered(message.target(), sent) {
         | Some(waiter) => waiter.tell(message, context.self_ref()),
         | None => self.receiver.tell(message, context.self_ref()),
       }
@@ -85,12 +101,11 @@ impl DeviceProxyActor {
   fn forward(&mut self, message: &EdgeMessage, context: &ActorContext<'_>) {
     let sender = context.sender();
     match self.session.tell(message) {
-      | Ok(EdgeTellOutcome::Sent | EdgeTellOutcome::Queued) => {
-        self.pending_asks.register_if_ask(message.target(), sender);
-      },
+      | Ok(EdgeTellOutcome::Sent | EdgeTellOutcome::Queued) => self.pending_asks.accept(message.target(), sender),
       | Ok(EdgeTellOutcome::QueuedAfterEviction(evicted)) => {
+        self.pending_asks.accept(message.target(), sender);
+        self.pending_asks.evict(self.session.queued_messages());
         dead_letter(evicted, context);
-        self.pending_asks.register_if_ask(message.target(), sender);
       },
       | Ok(EdgeTellOutcome::Dropped) | Err(_) => {
         let letter = DeadLetter::new(message.clone(), sender, context.self_ref());
