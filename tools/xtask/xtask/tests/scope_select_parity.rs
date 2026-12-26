@@ -7,6 +7,10 @@
 //! the other does not cannot silently drift apart.
 use std::{collections::BTreeMap, env, fs, path::Path, process::Command};
 
+use tools_check_domain::{
+  classify_quint_pr_path, combine_quint_pr_path, path_requires_quint_pr_checks, should_run_quint_pr_checks, EventKind,
+  QuintPrChecksInput, QuintPrDiffState, QuintPrPathKind,
+};
 use xtask_domain::selection::{docs_path, select, Change};
 
 /// Asks `scripts/select_pr_ci_jobs.py` whether each tracked path is documentation, through
@@ -305,4 +309,136 @@ print(json.dumps({path: jobs.is_product_code_path(path, crate_map=cmap) for path
       &mismatches[..mismatches.len().min(10)]
     );
   }
+}
+
+/// One call of `needs_quint_pr_checks`: event, target branch, and changed paths (`None`: the diff failed).
+type QuintPrCase = (&'static str, &'static str, Option<Vec<String>>);
+
+/// What `scripts/select_pr_ci_jobs.py` answers for one `QuintPrCase`.
+#[derive(serde::Deserialize)]
+struct QuintPrAnswer {
+  normalized: Vec<String>,
+  requires: Vec<bool>,
+  docs_only: bool,
+  runs: bool,
+}
+
+fn python_quint_pr_checks(root: &Path, cases: &[QuintPrCase]) -> Vec<QuintPrAnswer> {
+  let script = r#"
+import json, sys
+sys.path.insert(0, "scripts")
+import select_pr_ci_jobs as jobs
+answers = []
+for event, base_ref, paths in json.loads(sys.stdin.read()):
+    normalized = [jobs._normalize_path(path) for path in paths or []]
+    answers.append({
+        "normalized": normalized,
+        "requires": [jobs._is_quint_pr_check_path(path) for path in normalized],
+        "docs_only": jobs.docs_only(event, paths, base_ref=base_ref),
+        "runs": jobs.needs_quint_pr_checks(event, paths, base_ref=base_ref),
+    })
+print(json.dumps(answers))
+"#;
+  let mut child = Command::new("python3")
+    .current_dir(root)
+    .args(["-c", script])
+    .stdin(std::process::Stdio::piped())
+    .stdout(std::process::Stdio::piped())
+    .stderr(std::process::Stdio::piped())
+    .spawn()
+    .expect("spawn python3");
+  use std::io::Write;
+  child.stdin.take().unwrap().write_all(serde_json::to_string(cases).unwrap().as_bytes()).unwrap();
+  let output = child.wait_with_output().unwrap();
+  assert!(output.status.success(), "select_pr_ci_jobs helper failed: {}", String::from_utf8_lossy(&output.stderr));
+  serde_json::from_slice(&output.stdout).unwrap()
+}
+
+/// Compares every case with `tools_check_domain` and returns how many cases run and how many skip.
+fn assert_quint_pr_parity(root: &Path, cases: &[QuintPrCase]) -> (usize, usize) {
+  let answers = python_quint_pr_checks(root, cases);
+  assert_eq!(answers.len(), cases.len());
+  let mut runs = 0;
+  for ((event, base_ref, paths), answer) in cases.iter().zip(&answers) {
+    let kinds: Vec<QuintPrPathKind> = answer.normalized.iter().map(|path| classify_quint_pr_path(path)).collect();
+    for ((path, kind), requires) in answer.normalized.iter().zip(&kinds).zip(&answer.requires) {
+      assert_eq!(path_requires_quint_pr_checks(*kind), *requires, "{path:?} is {kind:?}: (domain, Python)");
+    }
+    let start = if *base_ref == "main" && paths.is_some() {
+      QuintPrDiffState::Empty
+    } else {
+      QuintPrDiffState::Unavailable
+    };
+    let input = QuintPrChecksInput {
+      event: match *event {
+        | "pull_request" => EventKind::PullRequest,
+        | "merge_group" => EventKind::MergeGroup,
+        | "schedule" => EventKind::Schedule,
+        | "workflow_dispatch" => EventKind::WorkflowDispatch,
+        | _ => EventKind::Other,
+      },
+      docs_only: answer.docs_only,
+      diff: kinds.into_iter().fold(start, combine_quint_pr_path),
+    };
+    let domain = should_run_quint_pr_checks(input);
+    assert_eq!(domain, answer.runs, "{event} to {base_ref:?} with {paths:?} is {input:?}: (domain, Python)");
+    runs += usize::from(domain);
+  }
+  (runs, cases.len() - runs)
+}
+
+#[test]
+fn quint_pr_checks_parity_between_python_and_domain_on_every_tracked_path() {
+  let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+    .ancestors()
+    .find(|dir| dir.join("scripts/select_pr_ci_jobs.py").is_file())
+    .expect("repository root");
+  let cases: Vec<QuintPrCase> =
+    tracked_paths(root).into_iter().map(|path| ("pull_request", "main", Some(vec![path]))).collect();
+  let (runs, skips) = assert_quint_pr_parity(root, &cases);
+  assert!(runs > 0 && skips > 0, "tracked paths must exercise both verdicts: {runs} run, {skips} skip");
+}
+
+/// One path for each pattern of `QUINT_PR_CHECKS_PATTERNS`, with `*` filled in.
+fn quint_pr_pattern_paths(root: &Path) -> Vec<String> {
+  let script = "import sys; sys.path.insert(0, 'scripts'); import select_pr_ci_jobs as jobs; \
+                print('\\n'.join(jobs.QUINT_PR_CHECKS_PATTERNS))";
+  let output = Command::new("python3").current_dir(root).args(["-c", script]).output().unwrap();
+  assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+  String::from_utf8(output.stdout).unwrap().lines().map(|pattern| pattern.replace('*', "new/file")).collect()
+}
+
+#[test]
+fn quint_pr_checks_parity_between_python_and_domain_on_edge_cases() {
+  let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+    .ancestors()
+    .find(|dir| dir.join("scripts/select_pr_ci_jobs.py").is_file())
+    .expect("repository root");
+  let patterns = quint_pr_pattern_paths(root);
+  assert!(patterns.len() > 10, "{patterns:?}");
+  for path in &patterns {
+    assert!(path_requires_quint_pr_checks(classify_quint_pr_path(path)), "{path} matches a Python pattern");
+  }
+  let rust_file = "crates/actor/kernel/src/lib.rs";
+  let mut path_lists: Vec<Option<Vec<String>>> = vec![None, Some(Vec::new())];
+  let single_paths = [
+    "", " ", "./", "/", "/crates/a.rs", "..", "../a.rs", "crates/../a.rs", "crates\\..\\a.rs", "crates/..",
+    "crates/..a/b.rs", "./quint-fixtures/a.json", " a.qnt ", "docs/a_traces.json", "a_traces.json",
+    "docs/traces.json", "crates/a.json", "crates/a/b/c.json", "tools/a.json", "tools/doc-semantic-verify/a.json",
+    "examples/a.json", "docs/a.json", "crates.json", "a.qnt.md", "quint-fixtures", "patches", "website/a.qnt",
+    "README.md", "docs/guides/coding-rules.md", rust_file, "Cargo.toml", ".github/workflows/lean-verify.yml",
+  ];
+  for path in single_paths.into_iter().map(str::to_owned).chain(patterns) {
+    path_lists.push(Some(vec![rust_file.to_owned(), path.clone()]));
+    path_lists.push(Some(vec![path.clone(), "README.md".to_owned()]));
+    path_lists.push(Some(vec![path]));
+  }
+  let mut cases: Vec<QuintPrCase> = Vec::new();
+  for event in ["pull_request", "merge_group", "schedule", "workflow_dispatch", "push", ""] {
+    for base_ref in ["main", "feat/stacked", ""] {
+      cases.extend(path_lists.iter().map(|paths| (event, base_ref, paths.clone())));
+    }
+  }
+  let (runs, skips) = assert_quint_pr_parity(root, &cases);
+  assert!(runs > 0 && skips > 0, "edge cases must exercise both verdicts: {runs} run, {skips} skip");
 }

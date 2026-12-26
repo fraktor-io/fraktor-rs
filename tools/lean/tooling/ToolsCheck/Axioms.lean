@@ -14,3 +14,15 @@ import ToolsCheck
 #print axioms tools_check_domain.gate_passes_skipped_when_not_required
 #print axioms tools_check_domain.gate_rejects_failed_or_cancelled_when_not_required
 #print axioms tools_check_domain.gate_pass_iff
+#print axioms tools_check_domain.should_run_quint_pr_checks_iff
+#print axioms tools_check_domain.should_run_quint_pr_checks_total
+#print axioms tools_check_domain.quint_pr_checks_skip_non_pr
+#print axioms tools_check_domain.quint_pr_checks_skip_docs_only
+#print axioms tools_check_domain.quint_pr_checks_fail_closed
+#print axioms tools_check_domain.path_requires_quint_pr_checks_iff
+#print axioms tools_check_domain.invalid_path_requires_quint_pr_checks
+#print axioms tools_check_domain.combine_quint_pr_path_absorbing
+#print axioms tools_check_domain.combine_quint_pr_path_requiring
+#print axioms tools_check_domain.combine_quint_pr_path_other
+#print axioms tools_check_domain.requiring_path_forces_quint_pr_checks
+#print axioms tools_check_domain.combine_quint_pr_path_monotone

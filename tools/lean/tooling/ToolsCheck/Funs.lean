@@ -127,4 +127,59 @@ def check_gate_verdict
     else ok GateVerdict.Fail
   else ok GateVerdict.Fail
 
+/-- [tools_check_domain::path_requires_quint_pr_checks]:
+    Source: 'tools-check-domain/src/lib.rs', lines 284:0-296:1
+    Visibility: public -/
+def path_requires_quint_pr_checks (kind : QuintPrPathKind) : Result Bool := do
+  match kind with
+  | QuintPrPathKind.InvalidPath => ok true
+  | QuintPrPathKind.QuintSpec => ok true
+  | QuintPrPathKind.QuintFixture => ok true
+  | QuintPrPathKind.QuintVerify => ok true
+  | QuintPrPathKind.MbtReplay => ok true
+  | QuintPrPathKind.QuintTooling => ok true
+  | QuintPrPathKind.TraceJson => ok true
+  | QuintPrPathKind.ScopedJson => ok true
+  | QuintPrPathKind.Other => ok false
+
+/-- [tools_check_domain::combine_quint_pr_path]:
+    Source: 'tools-check-domain/src/lib.rs', lines 299:0-311:1
+    Visibility: public -/
+def combine_quint_pr_path
+  (state : QuintPrDiffState) (kind : QuintPrPathKind) :
+  Result QuintPrDiffState
+  := do
+  match state with
+  | QuintPrDiffState.Unavailable => ok QuintPrDiffState.Unavailable
+  | QuintPrDiffState.Empty =>
+    let b ← path_requires_quint_pr_checks kind
+    if b
+    then ok QuintPrDiffState.HasQuintCheckPath
+    else ok QuintPrDiffState.NoQuintCheckPath
+  | QuintPrDiffState.NoQuintCheckPath =>
+    let b ← path_requires_quint_pr_checks kind
+    if b
+    then ok QuintPrDiffState.HasQuintCheckPath
+    else ok QuintPrDiffState.NoQuintCheckPath
+  | QuintPrDiffState.HasQuintCheckPath => ok QuintPrDiffState.HasQuintCheckPath
+
+/-- [tools_check_domain::should_run_quint_pr_checks]:
+    Source: 'tools-check-domain/src/lib.rs', lines 314:0-327:1
+    Visibility: public -/
+def should_run_quint_pr_checks (input : QuintPrChecksInput) : Result Bool := do
+  match input.event with
+  | EventKind.PullRequest =>
+    if input.docs_only
+    then ok false
+    else
+      match input.diff with
+      | QuintPrDiffState.Unavailable => ok true
+      | QuintPrDiffState.Empty => ok true
+      | QuintPrDiffState.NoQuintCheckPath => ok false
+      | QuintPrDiffState.HasQuintCheckPath => ok true
+  | EventKind.MergeGroup => ok false
+  | EventKind.Schedule => ok false
+  | EventKind.WorkflowDispatch => ok false
+  | EventKind.Other => ok false
+
 end tools_check_domain

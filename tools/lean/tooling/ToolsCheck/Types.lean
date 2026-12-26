@@ -85,4 +85,37 @@ inductive GateVerdict where
 | Pass : GateVerdict
 | Fail : GateVerdict
 
+/-- [tools_check_domain::QuintPrPathKind]
+    Source: 'tools-check-domain/src/lib.rs', lines 241:0-260:1
+    Visibility: public -/
+@[discriminant isize]
+inductive QuintPrPathKind where
+| InvalidPath : QuintPrPathKind
+| QuintSpec : QuintPrPathKind
+| QuintFixture : QuintPrPathKind
+| QuintVerify : QuintPrPathKind
+| MbtReplay : QuintPrPathKind
+| QuintTooling : QuintPrPathKind
+| TraceJson : QuintPrPathKind
+| ScopedJson : QuintPrPathKind
+| Other : QuintPrPathKind
+
+/-- [tools_check_domain::QuintPrDiffState]
+    Source: 'tools-check-domain/src/lib.rs', lines 264:0-273:1
+    Visibility: public -/
+@[discriminant isize]
+inductive QuintPrDiffState where
+| Unavailable : QuintPrDiffState
+| Empty : QuintPrDiffState
+| NoQuintCheckPath : QuintPrDiffState
+| HasQuintCheckPath : QuintPrDiffState
+
+/-- [tools_check_domain::QuintPrChecksInput]
+    Source: 'tools-check-domain/src/lib.rs', lines 277:0-281:1
+    Visibility: public -/
+structure QuintPrChecksInput where
+  event : EventKind
+  docs_only : Bool
+  diff : QuintPrDiffState
+
 end tools_check_domain
