@@ -128,103 +128,104 @@ fn spawn_actor(spec: &mut FraktorSpec, pid: &str, reply_to: Option<ActorRef>) ->
 #[test]
 fn expect_next_persisted_type_and_receive_persisted_in_order() {
   let (mut spec, mut kit) = spec_with_testkit("ExpectNextPersisted");
-  let pid = "pid-expect-1";
-  let actor = spawn_actor(&mut spec, pid, None);
+  for received in 0..=3 {
+    let pid = format!("pid-expect-{received}");
+    let actor = spawn_actor(&mut spec, &pid, None);
+    let batch: Vec<String> = (0..received).map(|n| format!("batch-{n}")).collect();
+    for event in ["e1", "e2"].into_iter().map(String::from).chain(batch.iter().cloned()) {
+      actor.tell(Cmd(event), spec.test_actor());
+    }
 
-  actor.tell(Cmd("e1".into()), spec.test_actor());
-  actor.tell(Cmd("e2".into()), spec.test_actor());
-  actor.tell(Cmd("e3".into()), spec.test_actor());
-  actor.tell(Cmd("e4".into()), spec.test_actor());
+    assert_eq!(kit.expect_next_persisted(&pid, "e1".to_string()), "e1");
+    // Mismatched expectation panics without consuming the cursor.
+    assert!(catch_unwind(AssertUnwindSafe(|| {
+      kit.expect_next_persisted_with_timeout(&pid, "wrong".to_string(), Duration::from_millis(80));
+    }))
+    .is_err());
+    // Asking for wrong type panics without consuming the cursor.
+    assert!(catch_unwind(AssertUnwindSafe(|| {
+      kit.expect_next_persisted_type_with_timeout::<i32>(&pid, Duration::from_millis(80));
+    }))
+    .is_err());
+    assert_eq!(kit.expect_next_persisted_type::<String>(&pid), "e2");
 
-  assert_eq!(kit.expect_next_persisted(pid, "e1".to_string()), "e1");
-  // Mismatched expectation panics without consuming the cursor.
-  assert!(catch_unwind(AssertUnwindSafe(|| {
-    kit.expect_next_persisted_with_timeout(pid, "wrong".to_string(), Duration::from_millis(80));
-  }))
-  .is_err());
-  assert_eq!(kit.expect_next_persisted_type::<String>(pid), "e2");
-
-  // Asking for wrong type panics without consuming the cursor.
-  assert!(catch_unwind(AssertUnwindSafe(|| {
-    kit.expect_next_persisted_type_with_timeout::<i32>(pid, Duration::from_millis(80));
-  }))
-  .is_err());
-
-  let batch: Vec<String> = kit.receive_persisted(pid, 2);
-  assert_eq!(batch, vec!["e3".to_string(), "e4".to_string()]);
-  kit.expect_nothing_persisted_with_timeout(pid, Duration::from_millis(80));
+    assert_eq!(kit.receive_persisted::<String>(&pid, received), batch);
+    kit.expect_nothing_persisted_with_timeout(&pid, Duration::from_millis(80));
+  }
 }
 
 #[test]
 fn reject_next_persisted_stacks_and_keeps_actor_alive() {
   let (mut spec, mut kit) = spec_with_testkit("RejectNextPersisted");
-  let pid = "pid-reject-1";
-  let actor = spawn_actor(&mut spec, pid, None);
+  for rejections in 0..=3 {
+    let pid = format!("pid-reject-{rejections}");
+    let actor = spawn_actor(&mut spec, &pid, None);
 
-  // Consecutive calls stack (`CommonTestKitTests.scala:163-185`).
-  kit.reject_next_persisted();
-  kit.reject_next_persisted();
+    // Consecutive calls stack (`CommonTestKitTests.scala:163-185`).
+    for _ in 0..rejections {
+      kit.reject_next_persisted();
+    }
+    for n in 0..rejections {
+      actor.tell(Cmd(format!("rejected-{n}")), spec.test_actor());
+      kit.expect_nothing_persisted_with_timeout(&pid, Duration::from_millis(80));
+    }
 
-  actor.tell(Cmd("e1".into()), spec.test_actor());
-  kit.expect_nothing_persisted_with_timeout(pid, Duration::from_millis(80));
-
-  actor.tell(Cmd("e2".into()), spec.test_actor());
-  kit.expect_nothing_persisted_with_timeout(pid, Duration::from_millis(80));
-
-  actor.tell(Cmd("e3".into()), spec.test_actor());
-  assert_eq!(kit.expect_next_persisted(pid, "e3".to_string()), "e3");
+    actor.tell(Cmd("accepted".into()), spec.test_actor());
+    assert_eq!(kit.expect_next_persisted(&pid, "accepted".to_string()), "accepted");
+  }
 }
 
 #[test]
 fn fail_next_persisted_stops_actor_and_stacks() {
   let (mut spec, mut kit) = spec_with_testkit("FailNextPersisted");
-  let pid = "pid-fail-1";
-
-  kit.fail_next_persisted();
-  kit.fail_next_persisted();
-
-  let a = spawn_actor(&mut spec, pid, None);
   let mut watcher = TestProbe::new(spec.system_mut());
-  watcher.watch(&a);
-  a.tell(Cmd("e1".into()), spec.test_actor());
-  assert_eq!(watcher.expect_msg_terminated_within(dilated(Duration::from_secs(3))).target(), &a);
+  for failures in 0..=3 {
+    let pid = format!("pid-fail-{failures}");
+    for _ in 0..failures {
+      kit.fail_next_persisted();
+    }
 
-  let b = spawn_actor(&mut spec, pid, None);
-  watcher.watch(&b);
-  b.tell(Cmd("e2".into()), spec.test_actor());
-  assert_eq!(watcher.expect_msg_terminated_within(dilated(Duration::from_secs(3))).target(), &b);
+    for n in 0..failures {
+      let failing = spawn_actor(&mut spec, &pid, None);
+      watcher.watch(&failing);
+      failing.tell(Cmd(format!("failed-{n}")), spec.test_actor());
+      assert_eq!(watcher.expect_msg_terminated_within(dilated(Duration::from_secs(3))).target(), &failing);
+    }
 
-  let c = spawn_actor(&mut spec, pid, None);
-  c.tell(Cmd("e3".into()), spec.test_actor());
-  assert_eq!(kit.expect_next_persisted(pid, "e3".to_string()), "e3");
+    let actor = spawn_actor(&mut spec, &pid, None);
+    actor.tell(Cmd("stored".into()), spec.test_actor());
+    assert_eq!(kit.expect_next_persisted(&pid, "stored".to_string()), "stored");
+  }
 }
 
 #[test]
 fn persist_for_recovery_persisted_in_storage_and_fail_next_read() {
   let (mut spec, mut kit) = spec_with_testkit("RecoveryAndReadFail");
-  let pid = "pid-rec-1";
-  let preload = vec![Message::new("p1".to_string()), Message::new("p2".to_string())];
-  kit.persist_for_recovery(pid, preload);
-
-  let stored: Vec<String> = kit
-    .persisted_in_storage(pid)
-    .into_iter()
-    .map(|msg| msg.downcast_ref::<String>().expect("string").clone())
-    .collect();
-  assert_eq!(stored, vec!["p1".to_string(), "p2".to_string()]);
-
-  // Failing a different persistence id does not affect `pid`.
-  kit.fail_next_read_for("other-pid");
   let mut probe = TestProbe::new(spec.system_mut());
-  let _ok_actor = spawn_actor(&mut spec, pid, Some(probe.ref_handle()));
-  assert_eq!(probe.expect_msg_type::<Vec<String>>(), vec!["p1".to_string(), "p2".to_string()]);
+  for preloaded in 0..=3 {
+    let pid = format!("pid-rec-{preloaded}");
+    let events: Vec<String> = (0..preloaded).map(|n| format!("p{n}")).collect();
+    kit.persist_for_recovery(&pid, events.iter().cloned().map(Message::new).collect());
 
-  // Failing `pid` terminates the recovering actor.
-  kit.reset_policy();
-  kit.fail_next_read_for(pid);
-  let failing = spawn_actor(&mut spec, pid, Some(probe.ref_handle()));
-  probe.watch(&failing);
-  assert_eq!(probe.expect_msg_terminated_within(dilated(Duration::from_secs(3))).target(), &failing);
+    let stored: Vec<String> = kit
+      .persisted_in_storage(&pid)
+      .into_iter()
+      .map(|msg| msg.downcast_ref::<String>().expect("string").clone())
+      .collect();
+    assert_eq!(stored, events);
+
+    // Failing a different persistence id does not affect `pid`.
+    kit.fail_next_read_for("other-pid");
+    let _ok_actor = spawn_actor(&mut spec, &pid, Some(probe.ref_handle()));
+    assert_eq!(probe.expect_msg_type::<Vec<String>>(), events);
+
+    // Failing `pid` terminates the recovering actor.
+    kit.reset_policy();
+    kit.fail_next_read_for(&pid);
+    let failing = spawn_actor(&mut spec, &pid, Some(probe.ref_handle()));
+    probe.watch(&failing);
+    assert_eq!(probe.expect_msg_terminated_within(dilated(Duration::from_secs(3))).target(), &failing);
+  }
 }
 
 #[test]
@@ -246,32 +247,38 @@ fn fail_next_delete_and_custom_policy_work() {
   }
 
   let (mut spec, mut kit) = spec_with_testkit("DeleteAndCustomPolicy");
-  let pid = "pid-del-1";
-  kit.persist_for_recovery(pid, vec![Message::new("e1".to_string())]);
-
   let mut probe = TestProbe::new(spec.system_mut());
-  let actor = spawn_actor(&mut spec, pid, Some(probe.ref_handle()));
-  assert_eq!(probe.expect_msg_type::<Vec<String>>(), vec!["e1".to_string()]);
+  for failures in 0..=2 {
+    let pid = format!("pid-del-{failures}");
+    kit.persist_for_recovery(&pid, vec![Message::new("e1".to_string())]);
+    let actor = spawn_actor(&mut spec, &pid, Some(probe.ref_handle()));
+    assert_eq!(probe.expect_msg_type::<Vec<String>>(), vec!["e1".to_string()]);
 
-  kit.fail_next_delete_with(TestKitError::custom("del-boom"));
-  actor.tell(DeleteAll, spec.test_actor());
-  let failure = probe.expect_msg_type::<DeleteMessagesFailure>();
-  assert!(failure.cause.to_string().contains("del-boom"));
-
-  actor.tell(DeleteAll, spec.test_actor());
-  let success = probe.expect_msg_type::<DeleteMessagesSuccess>();
-  assert_eq!(success.to_sequence_nr, 1);
+    for _ in 0..failures {
+      kit.fail_next_delete_with(TestKitError::custom("del-boom"));
+    }
+    for _ in 0..failures {
+      actor.tell(DeleteAll, spec.test_actor());
+      assert!(probe.expect_msg_type::<DeleteMessagesFailure>().cause.to_string().contains("del-boom"));
+    }
+    actor.tell(DeleteAll, spec.test_actor());
+    assert_eq!(probe.expect_msg_type::<DeleteMessagesSuccess>().to_sequence_nr, 1);
+  }
 
   // Custom policy fails non-"magic" writes and passes "magic".
   kit.with_policy(Arc::new(AllowOnlyMagic));
-  let a = spawn_actor(&mut spec, "pid-pol", None);
-  probe.watch(&a);
-  a.tell(Cmd("nope".into()), spec.test_actor());
-  assert_eq!(probe.expect_msg_terminated_within(dilated(Duration::from_secs(3))).target(), &a);
-
-  let b = spawn_actor(&mut spec, "pid-pol", None);
-  b.tell(Cmd("magic".into()), spec.test_actor());
-  assert_eq!(kit.expect_next_persisted("pid-pol", "magic".to_string()), "magic");
+  for (event, allowed) in [("nope", false), ("magic", true), ("magic!", false)] {
+    let pid = format!("pid-pol-{event}");
+    let actor = spawn_actor(&mut spec, &pid, None);
+    probe.watch(&actor);
+    actor.tell(Cmd(event.into()), spec.test_actor());
+    if allowed {
+      assert_eq!(kit.expect_next_persisted(&pid, event.to_string()), event);
+    } else {
+      assert_eq!(probe.expect_msg_terminated_within(dilated(Duration::from_secs(3))).target(), &actor);
+      assert!(kit.persisted_in_storage(&pid).is_empty());
+    }
+  }
   kit.reset_policy();
 }
 
@@ -286,31 +293,37 @@ fn clear_operations_and_multiple_journals_are_isolated() {
   let mut kit_a = PersistenceTestKit::with_plugin_id(spec.system(), "journal-a", settings).expect("kit a");
   let mut kit_b = PersistenceTestKit::with_plugin_id(spec.system(), "journal-b", settings).expect("kit b");
 
-  let actor_a = spec.system_mut().actor_of(EventsourcedActor::props(|| EchoPersistentActor {
-    pid: "shared-pid".into(),
-    journal_id: "journal-a".into(),
-    recovered: Vec::new(),
-    reply_to: None,
-  }));
-  let actor_b = spec.system_mut().actor_of(EventsourcedActor::props(|| EchoPersistentActor {
-    pid: "shared-pid".into(),
-    journal_id: "journal-b".into(),
-    recovered: Vec::new(),
-    reply_to: None,
-  }));
-
-  actor_a.tell(Cmd("from-a".into()), spec.test_actor());
-  actor_b.tell(Cmd("from-b".into()), spec.test_actor());
-
+  let journals = [("journal-a", "from-a"), ("journal-b", "from-b")];
+  for (journal_id, event) in journals {
+    let actor = spec.system_mut().actor_of(EventsourcedActor::props(move || EchoPersistentActor {
+      pid: "shared-pid".into(),
+      journal_id: journal_id.into(),
+      recovered: Vec::new(),
+      reply_to: None,
+    }));
+    actor.tell(Cmd(event.into()), spec.test_actor());
+  }
   assert_eq!(kit_a.expect_next_persisted("shared-pid", "from-a".to_string()), "from-a");
   assert_eq!(kit_b.expect_next_persisted("shared-pid", "from-b".to_string()), "from-b");
 
-  // Clear preserving sequence numbers empties storage while keeping sequence numbers advancing.
-  kit_a.clear_by_persistence_id_preserving_seq_numbers("shared-pid");
-  assert!(kit_a.persisted_in_storage("shared-pid").is_empty());
-  assert_eq!(kit_b.persisted_in_storage("shared-pid").len(), 1);
-  kit_b.clear_all();
-  assert!(kit_b.persisted_in_storage("shared-pid").is_empty());
+  // Each way to clear journal a empties what it names, and leaves journal b alone.
+  type Clear = fn(&mut PersistenceTestKit);
+  let clears: [(Clear, bool); 4] = [
+    (|kit| kit.clear_by_persistence_id("shared-pid"), false),
+    (|kit| kit.clear_by_persistence_id_preserving_seq_numbers("shared-pid"), false),
+    (PersistenceTestKit::clear_all, true),
+    (PersistenceTestKit::clear_all_preserving_seq_numbers, true),
+  ];
+  for (clear, clears_other_ids) in clears {
+    kit_a.clear_all();
+    for pid in ["shared-pid", "other-pid"] {
+      kit_a.persist_for_recovery(pid, vec![Message::new("stored".to_string())]);
+    }
+    clear(&mut kit_a);
+    assert!(kit_a.persisted_in_storage("shared-pid").is_empty());
+    assert_eq!(kit_a.persisted_in_storage("other-pid").is_empty(), clears_other_ids);
+    assert_eq!(kit_b.persisted_in_storage("shared-pid").len(), 1);
+  }
 }
 
 #[test]

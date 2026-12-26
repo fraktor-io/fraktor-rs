@@ -113,6 +113,21 @@ fn explicit_setup_wins_over_application_config_and_reference() {
   // Non-overridden keys still come from app config.
   assert_eq!(merged.settings().state_plugin(), "app.state");
   assert_eq!(merged.settings().at_least_once_delivery().redelivery_burst_limit, 400);
+
+  // For every combination of the layers, the setup wins over the application, and that over
+  // REFERENCE_CONF.
+  let (no_app, no_overrides) = (Config::empty(), PersistenceSetupOverrides::new());
+  for (config, overrides, recoveries, journal, timeout) in [
+    (&no_app, &no_overrides, 50, "", 30),
+    (&app, &no_overrides, 12, "app.journal", 15),
+    (&no_app, &overrides, 7, "explicit.journal", 5),
+    (&app, &overrides, 7, "explicit.journal", 5),
+  ] {
+    let setup = PersistenceSetup::from_config_with_overrides(config, overrides).expect("setup");
+    assert_eq!(setup.max_concurrent_recoveries(), recoveries);
+    assert_eq!(setup.default_journal(), journal);
+    assert_eq!(setup.settings().state_recovery_timeout(), Duration::from_secs(timeout));
+  }
 }
 
 #[test]
@@ -174,33 +189,24 @@ fn journal_and_snapshot_plugin_fallback_and_runtime_override_resolve() {
 #[test]
 fn invalid_or_missing_plugin_config_returns_typed_error() {
   let empty = Config::empty();
-  assert_eq!(
-    PluginConfigResolver::resolve_journal_section(&empty, "", None),
-    Err(PersistenceConfigError::PluginNotFound { plugin_type: "Journal", plugin_path: String::new() })
-  );
-  assert_eq!(
-    PluginConfigResolver::resolve_journal_section(&empty, "missing.journal", None),
-    Err(PersistenceConfigError::PluginNotFound {
-      plugin_type: "Journal",
-      plugin_path: String::from("missing.journal"),
-    })
-  );
+  for path in ["", "missing.journal"] {
+    let not_found = |plugin_type| PersistenceConfigError::PluginNotFound { plugin_type, plugin_path: path.to_string() };
+    assert_eq!(PluginConfigResolver::resolve_journal_section(&empty, path, None), Err(not_found("Journal")));
+  }
 
-  let bad_mode = Config::parse_str(
-    r#"
-    bad.journal {
-      replay-filter.mode = "nonsense"
-    }
-    "#,
-  )
-  .expect("parse");
+  let bad_mode = Config::parse_str(r#"bad.journal { replay-filter.mode = "nonsense" }"#).expect("parse");
   let section = PluginConfigResolver::resolve_journal_section(&bad_mode, "bad.journal", None).expect("resolve");
   assert!(matches!(
     PluginConfigResolver::journal_settings_from_section(&section),
     Err(PersistenceConfigError::InvalidSetting { .. })
   ));
 
-  let bad_strategy =
-    Config::parse_str(r#"fraktor.persistence.internal-stash-overflow-strategy = "bogus""#).expect("parse");
-  assert!(matches!(PersistenceSetup::from_config(&bad_strategy), Err(PersistenceConfigError::InvalidSetting { .. })));
+  for strategy in ["bogus", "discard"] {
+    let text = format!(r#"fraktor.persistence.internal-stash-overflow-strategy = "{strategy}""#);
+    let config = Config::parse_str(&text).expect("parse");
+    assert!(
+      matches!(PersistenceSetup::from_config(&config), Err(PersistenceConfigError::InvalidSetting { .. })),
+      "{strategy}"
+    );
+  }
 }

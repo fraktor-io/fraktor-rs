@@ -6444,18 +6444,14 @@
   },
   "persistence-hocon-config": {
     "pbt": [
-      "crates/persistence/bundle/src/config/plugin_config_resolver_test.rs#reference_conf_parses_with_pekko_defaults_under_fraktor_root",
       "crates/persistence/bundle/src/config/plugin_config_resolver_test.rs#explicit_setup_wins_over_application_config_and_reference",
-      "crates/persistence/bundle/src/config/plugin_config_resolver_test.rs#journal_and_snapshot_plugin_fallback_and_runtime_override_resolve",
       "crates/persistence/bundle/src/config/plugin_config_resolver_test.rs#invalid_or_missing_plugin_config_returns_typed_error",
-      "crates/persistence/bundle/tests/persistence_config_spec.rs#hocon_configured_plugins_wire_into_actor_system_and_preserve_explicit_setup_precedence",
       "crates/persistence/bundle/tests/persistence_config_spec.rs#runtime_hocon_config_overrides_system_plugin_section"
     ],
-    "scope": "Verify fraktor.persistence.* HOCON REFERENCE_CONF defaults, plugin fallback resolution, RuntimePluginConfig mapping, and explicitSetupWins precedence."
+    "scope": "Verify fraktor.persistence.* HOCON REFERENCE_CONF defaults, plugin fallback resolution, RuntimePluginConfig mapping, and explicitSetupWins precedence. The full table of defaults, the plugin settings, and the wiring into a real system are single examples in plugin_config_resolver_test.rs and crates/persistence/bundle/tests/persistence_config_spec.rs."
   },
   "persistence-slice-and-runtime-config": {
     "pbt": [
-      "crates/persistence/kernel/tests/slice_ranges_spec.rs#persistence_slices_have_fixed_number_of_slices",
       "crates/persistence/kernel/tests/slice_ranges_spec.rs#persistence_slices_are_deterministic_from_persistence_id",
       "crates/persistence/kernel/tests/slice_ranges_spec.rs#persistence_slices_are_within_number_of_slices",
       "crates/persistence/kernel/tests/slice_ranges_spec.rs#persistence_slices_create_ranges",
