@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! How a [`Deploy`] crosses the wire (`WireFormats.proto:91-109`).
+
+use alloc::{collections::BTreeSet, format, string::String, vec::Vec};
+
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    deploy::{Deploy, DeployedRouter, DeploymentSection, Scope},
+    Props,
+  },
+  message::Message,
+  routing::router_config::{FromConfig, RouterConfig},
+  serialization::{DeserializeContext, SerializationError, SerializationErrorKind, SerializerId},
+};
+use fraktor_actor_kernel_domain::actor::DeploySetting;
+use fraktor_remote_kernel_domain::envelope_header::WireType;
+
+use super::super::{payload_support::PayloadSupport, wire_fields::WireFields, SerializedMessage};
+use crate::kernel::control::{ControlPayload, ProtoWriter};
+
+/// Writes and reads `DeployData` (`DaemonMsgCreateSerializer.scala:59-90, 120-180`). The mailbox has no
+/// field there, so it stays behind.
+pub(super) struct DeployFormat<'a> {
+  payloads: &'a PayloadSupport<'a>,
+}
+
+impl<'a> DeployFormat<'a> {
+  pub(super) const fn new(payloads: &'a PayloadSupport<'a>) -> Self {
+    Self { payloads }
+  }
+
+  pub(super) fn encode(&self, deploy: &Deploy) -> Result<Vec<u8>, SerializationError> {
+    let config = self.payloads.serialize(&Message::new(deploy.section.clone()))?;
+    let router = Self::router_message(&deploy.router)?.map(|router| self.payloads.serialize(&router)).transpose()?;
+    let scope = deploy.scope.given().map(|scope| self.payloads.serialize(&Message::new(*scope))).transpose()?;
+    let id = |serialized: &SerializedMessage| i64::from(serialized.serializer_id().value()) as u64;
+
+    let mut writer = ProtoWriter::new();
+    writer.bytes::<1>(deploy.path.as_bytes());
+    writer.bytes::<2>(config.message());
+    if let Some(router) = &router {
+      writer.bytes::<3>(router.message());
+    }
+    if let Some(scope) = &scope {
+      writer.bytes::<4>(scope.message());
+    }
+    if let Some(dispatcher) = deploy.dispatcher.clone().name().given() {
+      writer.bytes::<5>(dispatcher.as_bytes());
+    }
+    if let Some(scope) = &scope {
+      writer.varint::<6>(id(scope));
+      writer.bytes::<7>(scope.manifest().as_bytes());
+    }
+    writer.varint::<8>(id(&config));
+    writer.bytes::<9>(config.manifest().as_bytes());
+    if let Some(router) = &router {
+      writer.varint::<10>(id(router));
+      writer.bytes::<11>(router.manifest().as_bytes());
+    }
+    for tag in &deploy.tags {
+      writer.bytes::<12>(tag.as_bytes());
+    }
+    Ok(writer.finish())
+  }
+
+  /// The value that has a serializer. Pekko binds none to a group or to a router of a user.
+  fn router_message(router: &DeployedRouter) -> Result<Option<Message>, SerializationError> {
+    match router {
+      | DeployedRouter::NoRouter => Ok(None),
+      | DeployedRouter::FromConfig(from_config) => Ok(Some(Message::new(from_config.clone()))),
+      | DeployedRouter::PoolConfig(pool) => Ok(Some(Message::new(pool.clone()))),
+      | DeployedRouter::Pool { .. } => {
+        // A recipe holds the pool of a section as the one built in code, which is what the wire has.
+        let props = Props::empty().with_deploy(&Deploy { router: router.clone(), ..Deploy::default() });
+        Ok(props.router().cloned().map(Message::new))
+      },
+      | DeployedRouter::Group { .. } | DeployedRouter::GroupConfig(_) => Err(Self::unbound("Group")),
+      | DeployedRouter::Custom(_) => Err(Self::unbound("CustomRouterConfig")),
+    }
+  }
+
+  fn unbound(class_name: &str) -> SerializationError {
+    SerializationError::new(
+      SerializationErrorKind::NotSerializable,
+      format!("No configured serialization-bindings for class [org.apache.pekko.routing.{class_name}]"),
+    )
+  }
+
+  /// Refuses a message without the required fields, before anything in it is read.
+  pub(super) fn check(payload: &ControlPayload<'_>) -> Result<(), SerializationError> {
+    WireFields::new("DeployData", payload).bytes(1, "path").map(drop)
+  }
+
+  pub(super) fn decode(
+    payload: &ControlPayload<'_>,
+    cx: &mut DeserializeContext<'_>,
+  ) -> Result<Deploy, SerializationError> {
+    let fields = WireFields::new("DeployData", payload);
+    let section = match Self::decode_part(&fields, [2, 8, 9], "config", cx)? {
+      | Some(config) => Self::cast::<DeploymentSection>(&config, "com.typesafe.config.Config")?,
+      | None => DeploymentSection::empty(),
+    };
+    let router = match Self::decode_part(&fields, [3, 10, 11], "routerConfig", cx)? {
+      | Some(router) => match router.downcast_ref::<FromConfig>() {
+        | Some(from_config) => DeployedRouter::FromConfig(from_config.clone()),
+        | None => {
+          DeployedRouter::PoolConfig(Self::cast::<RouterConfig>(&router, "org.apache.pekko.routing.RouterConfig")?)
+        },
+      },
+      | None => DeployedRouter::NoRouter,
+    };
+    let scope = match Self::decode_part(&fields, [4, 6, 7], "scope", cx)? {
+      | Some(scope) => DeploySetting::Given(Self::cast::<Scope>(&scope, "org.apache.pekko.actor.Scope")?),
+      | None => DeploySetting::NotGiven,
+    };
+    Ok(Deploy {
+      path: fields.text(1, "path")?,
+      section,
+      router,
+      scope,
+      dispatcher: fields.optional_text(5)?.map_or(DeploySetting::NotGiven, DeploySetting::Given).name(),
+      mailbox: DeploySetting::NotGiven,
+      tags: Self::decode_tags(payload, &fields)?,
+    })
+  }
+
+  /// Reads a value from the numbers of its bytes, its serializer id, and its manifest.
+  ///
+  /// Before 2.4 the id was missing and the value was in Java serialization, which nobody here can read
+  /// (`DaemonMsgCreateSerializer.scala:130-133, 300-318`).
+  fn decode_part(
+    fields: &WireFields<'_, '_>,
+    [bytes, id, manifest]: [u32; 3],
+    name: &str,
+    cx: &mut DeserializeContext<'_>,
+  ) -> Result<Option<Message>, SerializationError> {
+    let Some(bytes) = fields.optional_bytes(bytes)? else {
+      return Ok(None);
+    };
+    if fields.optional_varint(id)?.is_none() {
+      return Err(SerializationError::new(
+        SerializationErrorKind::JavaSerializationDisabled,
+        format!("Field [{name}] of DeployData has no serializer id, so it is in Java serialization"),
+      ));
+    }
+    let id = SerializerId::new(fields.int(id, name)?);
+    cx.deserialize_nested(bytes, id, &fields.optional_text(manifest)?.unwrap_or_default()).map(Some)
+  }
+
+  fn cast<T: Clone + 'static>(message: &Message, class_name: &str) -> Result<T, SerializationError> {
+    message.downcast_ref::<T>().cloned().ok_or_else(|| {
+      SerializationError::new(
+        SerializationErrorKind::ClassCast,
+        format!("class [{}] cannot be cast to class [{class_name}]", message.payload_type_name()),
+      )
+    })
+  }
+
+  fn decode_tags(
+    payload: &ControlPayload<'_>,
+    fields: &WireFields<'_, '_>,
+  ) -> Result<BTreeSet<String>, SerializationError> {
+    let mut tags = BTreeSet::new();
+    let visited = payload.for_each_field(|field, message| {
+      if field.key.field() == 12 && field.key.wire_type() == WireType::LengthDelimited {
+        tags.insert(String::from_utf8_lossy(&message[field.value_start..field.value_end]).into_owned());
+      }
+    });
+    visited.map_err(|error| fields.invalid(&format!("{error:?}")))?;
+    Ok(tags)
+  }
+}

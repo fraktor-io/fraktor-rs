@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_selection::ActorSelectionMessage,
-    deploy::{DefaultResizer, Scope},
+    deploy::{DefaultResizer, DeploymentSection, Scope},
     error::ActorInitializationException,
     ActorIdentity, Identify, Kill, PoisonPill, Status,
   },
@@ -48,17 +48,21 @@ use super::{
     SystemMessageDeliveryEnvelope, SystemMessageDeliveryNack,
   },
   protobuf::{ProtobufSerializer, ProtobufTypeRegistry},
+  remote_deployment::{ActorFactoryRegistry, DaemonMsgCreate, DaemonMsgCreateSerializer, RemoteDeploymentAllowList},
   ArteryMessageSerializer, CompressionLimits, MessageContainerSerializer, MiscMessageSerializer,
   SystemMessageSerializer, ThrowableNotSerializableException,
 };
 use crate::kernel::control::{HandshakeReq, HandshakeRsp, UniqueAddress};
 
 /// Builds a [`SerializationSetup`] that installs the serializers of remoting: the one of the Artery
-/// control messages, and those of system messages, selections, the small messages of the actor
-/// module, and Protobuf messages.
+/// control messages, and those of system messages, selections, remote deployments, the small messages
+/// of the actor module, and Protobuf messages.
 ///
 /// The types of the Protobuf messages come from the [`ProtobufTypeRegistry`] in the setup of the actor
 /// system.
+///
+/// Only [`with_remote_deployment`](Self::with_remote_deployment) lets peers deploy actors. The other
+/// setups know no actor factory, so a deployment that arrives is refused.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ArterySerializationSetup;
 
@@ -66,33 +70,52 @@ impl ArterySerializationSetup {
   /// Returns a [`SerializationSetup`] using default [`CompressionLimits`].
   #[must_use]
   pub fn setup() -> SerializationSetup {
-    Self::build_setup(CompressionLimits::default(), None)
+    Self::with_remote_deployment(
+      CompressionLimits::default(),
+      None,
+      ActorFactoryRegistry::new(),
+      RemoteDeploymentAllowList::disabled(),
+    )
   }
 
   /// Returns a [`SerializationSetup`] with explicit [`CompressionLimits`].
   #[must_use]
   pub fn with_limits(limits: CompressionLimits) -> SerializationSetup {
-    Self::build_setup(limits, None)
+    Self::with_remote_deployment(limits, None, ActorFactoryRegistry::new(), RemoteDeploymentAllowList::disabled())
   }
 
   /// Returns a [`SerializationSetup`] with default [`CompressionLimits`] and an explicit transport
   /// address for hostless local actor refs.
   #[must_use]
   pub fn with_default_address(default_address: Address) -> SerializationSetup {
-    Self::build_setup(CompressionLimits::default(), Some(default_address))
+    Self::with_config(CompressionLimits::default(), default_address)
   }
 
   /// Returns a [`SerializationSetup`] with explicit [`CompressionLimits`] and transport address.
   #[must_use]
   pub fn with_config(limits: CompressionLimits, default_address: Address) -> SerializationSetup {
-    Self::build_setup(limits, Some(default_address))
+    Self::with_remote_deployment(
+      limits,
+      Some(default_address),
+      ActorFactoryRegistry::new(),
+      RemoteDeploymentAllowList::disabled(),
+    )
   }
 
-  fn build_setup(limits: CompressionLimits, default_address: Option<Address>) -> SerializationSetup {
+  /// Returns a [`SerializationSetup`] that lets peers deploy the classes of `factories`, as far as
+  /// `allow_list` does not refuse them.
+  #[must_use]
+  pub fn with_remote_deployment(
+    limits: CompressionLimits,
+    default_address: Option<Address>,
+    factories: ActorFactoryRegistry,
+    allow_list: RemoteDeploymentAllowList,
+  ) -> SerializationSetup {
     SerializationSetup::new(move |cx: &mut SerializerFactoryContext<'_>| {
       let id = |cx: &SerializerFactoryContext<'_>, name, default| cx.identifier_from_config(name).unwrap_or(default);
       let artery_id = id(cx, ArteryMessageSerializer::NAME, ArteryMessageSerializer::DEFAULT_ID);
       let container_id = id(cx, MessageContainerSerializer::NAME, MessageContainerSerializer::DEFAULT_ID);
+      let deployment_id = id(cx, DaemonMsgCreateSerializer::NAME, DaemonMsgCreateSerializer::DEFAULT_ID);
       let misc_id = id(cx, MiscMessageSerializer::NAME, MiscMessageSerializer::DEFAULT_ID);
       let system_id = id(cx, SystemMessageSerializer::NAME, SystemMessageSerializer::DEFAULT_ID);
       let protobuf_id = id(cx, ProtobufSerializer::NAME, ProtobufSerializer::DEFAULT_ID);
@@ -112,6 +135,13 @@ impl ArterySerializationSetup {
       let containers = MessageContainerSerializer::new(system.clone(), container_id);
       let misc = MiscMessageSerializer::new(system.clone(), misc_id, default_address.clone());
       let protobuf = ProtobufSerializer::new(system.clone(), protobuf_id, registry);
+      let deployments = DaemonMsgCreateSerializer::new(
+        system.clone(),
+        deployment_id,
+        default_address.clone(),
+        factories.clone(),
+        allow_list.clone(),
+      );
       let system_messages = SystemMessageSerializer::new(system, system_id, default_address.clone());
       vec![
         SerializerDetails::new(
@@ -120,6 +150,11 @@ impl ArterySerializationSetup {
           Self::register_types(cx),
         ),
         SerializerDetails::new("pekko-containers", Self::shared(containers), Self::register_container_types(cx)),
+        SerializerDetails::new(
+          "daemon-create",
+          Self::shared(deployments.with_resolve_caches(caches.clone())),
+          Self::register_deployment_types(cx),
+        ),
         SerializerDetails::new(
           "pekko-misc",
           Self::shared(misc.with_resolve_caches(caches.clone())),
@@ -141,6 +176,10 @@ impl ArterySerializationSetup {
 
   fn register_container_types(cx: &mut SerializerFactoryContext<'_>) -> Vec<SerializableType> {
     vec![cx.types().register::<ActorSelectionMessage>("org.apache.pekko.actor.ActorSelectionMessage")]
+  }
+
+  fn register_deployment_types(cx: &mut SerializerFactoryContext<'_>) -> Vec<SerializableType> {
+    vec![cx.types().register::<DaemonMsgCreate>("org.apache.pekko.remote.DaemonMsgCreate")]
   }
 
   fn register_system_types(cx: &mut SerializerFactoryContext<'_>) -> Vec<SerializableType> {
@@ -166,6 +205,7 @@ impl ArterySerializationSetup {
         "org.apache.pekko.remote.serialization.ThrowableNotSerializableException",
       ),
       types.register::<Scope>("org.apache.pekko.actor.LocalScope$"),
+      types.register::<DeploymentSection>("com.typesafe.config.Config"),
       types.register::<FromConfig>("org.apache.pekko.routing.FromConfig"),
       types.register::<DefaultResizer>("org.apache.pekko.routing.DefaultResizer"),
       types.register::<RouterConfig>("org.apache.pekko.routing.Pool"),
