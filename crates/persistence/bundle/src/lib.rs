@@ -15,7 +15,8 @@
 // This file has been modified from the Apache Pekko original.
 
 //! User-facing persistence bundle wiring `std` and `tokio` storage plugins into
-//! [`PersistenceSetup`](fraktor_persistence_kernel::extension::PersistenceSetup) (#886, #2587, #2799).
+//! [`PersistenceSetup`](fraktor_persistence_kernel::extension::PersistenceSetup) (#886, #2587,
+//! #2799).
 
 #![cfg_attr(not(feature = "std"), no_std)]
 #![deny(
@@ -29,6 +30,19 @@
   clippy::suspicious_doc_comments,
   clippy::needless_doctest_main
 )]
+
+#[cfg(feature = "config")]
+extern crate alloc;
+#[cfg(test)]
+extern crate fraktor_actor as _;
+
+/// Bundled `fraktor.persistence.*` reference configuration derived from Apache Pekko v2.0.0
+/// `persistence/src/main/resources/reference.conf` (#1029).
+#[cfg(feature = "config")]
+pub const REFERENCE_CONF: &str = include_str!("../reference.conf");
+
+#[cfg(feature = "config")]
+pub mod config;
 
 #[cfg(feature = "std")]
 mod persistence_bundle;
