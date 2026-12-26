@@ -4,20 +4,9 @@
 
 use alloc::{borrow::ToOwned, string::String, vec::Vec};
 
+use crate::pekko_spec_decisions::{closing_line, pick, Braces, Fit, LineRange, Resolution};
+
 const FILE_END: &str = "Spec.scala";
-
-/// Lines of a file, both ends included.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub struct LineRange {
-  pub first: u32,
-  pub last:  u32,
-}
-
-impl LineRange {
-  pub fn overlaps(self, other: Self) -> bool {
-    self.first <= other.last && other.first <= self.last
-  }
-}
 
 /// A `*Spec.scala` that a comment names, with the lines it gives. No lines means the file alone.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -38,20 +27,18 @@ pub enum CitationForm {
 /// The citations in the comments of a `.qnt` file, in the order of the text.
 pub fn citations(text: &str, form: CitationForm) -> Vec<Citation> {
   let mut found = Vec::new();
-  let mut in_block = false;
-  for line in text.lines() {
-    match form {
-      | CitationForm::AnyComment => {
-        for comment in comments(line, &mut in_block) {
-          read_citations(comment, &mut found);
-        }
-      },
-      | CitationForm::Provenance => {
-        if let Some(places) = line.trim().strip_prefix("// ").and_then(provenance) {
-          read_citations(places, &mut found);
-        }
-      },
-    }
+  match form {
+    | CitationForm::AnyComment => {
+      for comment in joined_comments(text) {
+        read_citations(&comment, &mut found);
+      }
+    },
+    // `qnt-spec-lint` wants every place of such a line on that line, so it never goes on.
+    | CitationForm::Provenance => {
+      for places in text.lines().filter_map(|line| line.trim().strip_prefix("// ").and_then(provenance)) {
+        read_citations(places, &mut found);
+      }
+    },
   }
   found
 }
@@ -65,33 +52,72 @@ fn provenance(comment: &str) -> Option<&str> {
   (commit.len() == 40 && commit.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(place)
 }
 
-/// The parts of a line inside `//` or `/* */`. A slash inside a string opens no comment.
-fn comments<'a>(line: &'a str, in_block: &mut bool) -> Vec<&'a str> {
+/// The comments of a text. A comment that fills the start of a line goes on with the one that the
+/// line before ends in, so a line break in a list of ranges reads as a blank. An empty comment line
+/// ends a comment.
+fn joined_comments(text: &str) -> Vec<String> {
+  let mut joined: Vec<String> = Vec::new();
+  let mut inside = Inside::Code;
+  let mut goes_on = false;
+  for line in text.lines() {
+    let begins_in_comment = inside == Inside::Block || line.trim_start().starts_with("//");
+    let found = comments(line, &mut inside);
+    for (at, comment) in found.iter().enumerate() {
+      let words = comment.trim_start_matches(|mark: char| mark.is_whitespace() || matches!(mark, '/' | '*'));
+      match joined.last_mut() {
+        | Some(before) if at == 0 && goes_on && begins_in_comment && !words.is_empty() => {
+          before.truncate(before.trim_end().len());
+          before.push(' ');
+          before.push_str(words);
+        },
+        | _ => joined.push((*comment).to_owned()),
+      }
+    }
+    goes_on = found.last().is_some_and(|comment| line.ends_with(comment));
+  }
+  joined
+}
+
+/// Where a line of a `.qnt` file begins. A string and a block comment can go on over lines.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum Inside {
+  Code,
+  String,
+  Block,
+}
+
+/// The parts of a line inside `//` or `/* */`. A slash inside a string opens no comment. Quint has
+/// no escapes, so a string always ends at the next `"`, also behind a backslash.
+fn comments<'a>(line: &'a str, inside: &mut Inside) -> Vec<&'a str> {
   let mut found = Vec::new();
   let mut rest = line;
   loop {
-    if *in_block {
-      let Some((inside, after)) = rest.split_once("*/") else {
-        found.push(rest);
-        return found;
-      };
-      found.push(inside);
-      *in_block = false;
-      rest = after;
+    match inside {
+      | Inside::String => {
+        let Some((_, after)) = rest.split_once('"') else { return found };
+        rest = after;
+        *inside = Inside::Code;
+      },
+      | Inside::Block => {
+        let Some((comment, after)) = rest.split_once("*/") else {
+          found.push(rest);
+          return found;
+        };
+        found.push(comment);
+        rest = after;
+        *inside = Inside::Code;
+      },
+      | Inside::Code => {
+        let Some(at) = ["\"", "//", "/*"].iter().filter_map(|opening| rest.find(opening)).min() else { return found };
+        let opened = &rest[at..];
+        if let Some(comment) = opened.strip_prefix("//") {
+          found.push(comment);
+          return found;
+        }
+        (rest, *inside) =
+          opened.strip_prefix("/*").map_or((&opened[1..], Inside::String), |comment| (comment, Inside::Block));
+      },
     }
-    let mut in_string = false;
-    let opening = rest.char_indices().find(|(at, character)| {
-      in_string ^= *character == '"';
-      !in_string && (rest[*at..].starts_with("//") || rest[*at..].starts_with("/*"))
-    });
-    let Some((at, _)) = opening else { return found };
-    let after = &rest[at + 2..];
-    if rest[at..].starts_with("//") {
-      found.push(after);
-      return found;
-    }
-    *in_block = true;
-    rest = after;
   }
 }
 
@@ -144,37 +170,19 @@ fn number(text: &str) -> Option<(u32, &str)> {
   Some((text[..end].parse().ok()?, &text[end..]))
 }
 
-/// What a cited path means among the known paths.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Resolution {
-  /// The index of the known path.
-  Known(usize),
-  /// Several known files fit a short path equally well.
-  Ambiguous,
-  Unknown,
-}
-
 /// Finds the known path that `cited` means. `beside` holds every path the same `.qnt` cites.
 ///
 /// A path with `/src/` is complete and has to be a known one. A shorter one, as `AskSpec.scala` or
 /// `typed/AskSpec.scala`, means the file of that name that shares the most directories in front of
 /// the name. When several share as many, it means the one that a complete path in `beside` names.
 pub fn resolve(cited: &str, beside: &[&str], known: &[&str]) -> Resolution {
-  if cited.contains("/src/") {
-    return known.iter().position(|path| ends_with_path(cited, path)).map_or(Resolution::Unknown, Resolution::Known);
-  }
   let shared = |path: &str| path.rsplit('/').zip(cited.rsplit('/')).take_while(|(left, right)| left == right).count();
-  let most = known.iter().map(|path| shared(path)).max().unwrap_or(0);
-  if most == 0 {
-    return Resolution::Unknown;
-  }
-  let fitting: Vec<usize> = (0..known.len()).filter(|at| shared(known[*at]) == most).collect();
-  let is_beside = |at: &usize| beside.iter().any(|path| ends_with_path(path, known[*at]));
-  let named: Vec<usize> = fitting.iter().copied().filter(is_beside).collect();
-  match (fitting.as_slice(), named.as_slice()) {
-    | ([only], _) | (_, [only]) => Resolution::Known(*only),
-    | _ => Resolution::Ambiguous,
-  }
+  let fit = |path: &&str| Fit {
+    whole:  ends_with_path(cited, path),
+    shared: shared(path),
+    beside: beside.iter().any(|cited| ends_with_path(cited, path)),
+  };
+  pick(cited.contains("/src/"), &known.iter().map(fit).collect::<Vec<Fit>>())
 }
 
 /// Whether `text` is `path`, or `path` behind a directory such as the one of a checkout.
@@ -182,15 +190,12 @@ fn ends_with_path(text: &str, path: &str) -> bool {
   text.strip_suffix(path).is_some_and(|before| before.is_empty() || before.ends_with('/'))
 }
 
-/// What one line of a Scala file does to the blocks around it.
+/// One line of a Scala file.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ScalaLine {
-  /// The `}` that the line begins with.
-  pub closes_first: usize,
+  pub braces: Braces,
   /// The name of the test case that the line opens.
-  pub case:         Option<String>,
-  /// The `{` minus the `}` on the rest of the line.
-  pub depth_change: i64,
+  pub case:   Option<String>,
 }
 
 /// A test case with its lines, from its name to its closing brace.
@@ -202,22 +207,11 @@ pub struct TestCase {
 
 /// The test cases of a file, in the order of the text. One that never closes ends with the file.
 pub fn test_cases(lines: &[ScalaLine]) -> Vec<TestCase> {
-  let mut cases: Vec<TestCase> = Vec::new();
-  let mut open: Vec<(usize, i64)> = Vec::new();
-  let mut depth = 0;
-  for (number, line) in (1..).zip(lines) {
-    // A case is closed on the line of its brace, so that line still belongs to it.
-    let closed = depth - i64::try_from(line.closes_first).unwrap_or(i64::MAX);
-    for (case, _) in &open {
-      cases[*case].lines.last = number;
-    }
-    open.retain(|(_, outside)| closed > *outside);
-    if let Some(name) = &line.case {
-      open.push((cases.len(), closed));
-      cases.push(TestCase { name: name.clone(), lines: LineRange { first: number, last: number } });
-    }
-    depth = closed.saturating_add(line.depth_change);
-    open.retain(|(_, outside)| depth > *outside);
-  }
-  cases
+  let braces: Vec<Braces> = lines.iter().map(|line| line.braces).collect();
+  let number = |at: usize| u32::try_from(at + 1).unwrap_or(u32::MAX);
+  let case = |(at, line): (usize, &ScalaLine)| {
+    let range = LineRange { first: number(at), last: number(closing_line(&braces, at)) };
+    line.case.clone().map(|name| TestCase { name, lines: range })
+  };
+  lines.iter().enumerate().filter_map(case).collect()
 }

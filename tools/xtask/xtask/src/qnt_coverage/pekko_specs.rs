@@ -8,8 +8,9 @@ use std::{
   path::{Path, PathBuf},
 };
 
-use check_domain::pekko_spec_coverage::{
-  citations, resolve, test_cases, CitationForm, LineRange, Resolution, ScalaLine,
+use check_domain::{
+  pekko_spec_coverage::{citations, resolve, test_cases, CitationForm, ScalaLine},
+  pekko_spec_decisions::{reaches, Braces, LineRange, Resolution},
 };
 use ledger_scala_cases_domain::{line_verdicts, LineKind, StepsPerCharacter};
 use serde::Deserialize;
@@ -173,17 +174,16 @@ fn read_cases(path: &Path, cited: &[LineRange]) -> Result<Cases, String> {
     .verdicts
     .into_iter()
     .map(|line| ScalaLine {
-      closes_first: line.closes_first,
-      case:         match line.kind {
+      braces: Braces { closes_first: line.closes_first, depth_change: line.depth_change },
+      case:   match line.kind {
         | LineKind::Case { name } => Some(name),
         | LineKind::Plain | LineKind::Heading { .. } => None,
       },
-      depth_change: line.depth_change,
     })
     .collect();
   let cases = test_cases(&lines);
   let total = cases.len();
-  let missed = cases.into_iter().filter(|case| !cited.iter().any(|range| range.overlaps(case.lines)));
+  let missed = cases.into_iter().filter(|case| !reaches(cited, case.lines));
   let uncovered: Vec<CaseRow> =
     missed.map(|case| CaseRow { name: case.name, first_line: case.lines.first, last_line: case.lines.last }).collect();
   Ok(Cases::Read { total, covered: total - uncovered.len(), uncovered })

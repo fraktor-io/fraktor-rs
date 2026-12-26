@@ -20,6 +20,37 @@ set_option maxRecDepth 2048
 
 namespace check_domain
 
+/-- [check_domain::pekko_spec_decisions::LineRange]
+    Source: 'check-domain/src/pekko_spec_decisions.rs', lines 7:0-10:1
+    Visibility: public -/
+structure pekko_spec_decisions.LineRange where
+  first : Std.U32
+  last : Std.U32
+
+/-- [check_domain::pekko_spec_decisions::Fit]
+    Source: 'check-domain/src/pekko_spec_decisions.rs', lines 35:0-42:1
+    Visibility: public -/
+structure pekko_spec_decisions.Fit where
+  whole : Bool
+  shared : Std.Usize
+  beside : Bool
+
+/-- [check_domain::pekko_spec_decisions::Resolution]
+    Source: 'check-domain/src/pekko_spec_decisions.rs', lines 46:0-52:1
+    Visibility: public -/
+@[discriminant isize]
+inductive pekko_spec_decisions.Resolution where
+| Known : Std.Usize → pekko_spec_decisions.Resolution
+| Ambiguous : pekko_spec_decisions.Resolution
+| Unknown : pekko_spec_decisions.Resolution
+
+/-- [check_domain::pekko_spec_decisions::Braces]
+    Source: 'check-domain/src/pekko_spec_decisions.rs', lines 114:0-119:1
+    Visibility: public -/
+structure pekko_spec_decisions.Braces where
+  closes_first : Std.Usize
+  depth_change : Std.I64
+
 /-- [check_domain::qnt_coverage::VariantVerdict]
     Source: 'check-domain/src/qnt_coverage.rs', lines 73:0-78:1
     Visibility: public -/

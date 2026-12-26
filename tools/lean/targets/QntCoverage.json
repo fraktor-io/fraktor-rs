@@ -1,6 +1,7 @@
 {
   "rust_paths": [
-    "tools/xtask/check-domain/src/qnt_coverage.rs"
+    "tools/xtask/check-domain/src/qnt_coverage.rs",
+    "tools/xtask/check-domain/src/pekko_spec_decisions.rs"
   ],
   "src_dir": "tooling",
   "lean_paths": [
@@ -10,7 +11,7 @@
   "axioms_file": "tooling/QntCoverage/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/check-domain",
-    "start_from": "crate::qnt_coverage::names_mutant,crate::qnt_coverage::variant_verdict,crate::qnt_coverage::action_origin,crate::qnt_coverage::coverage_tenths",
+    "start_from": "crate::qnt_coverage::names_mutant,crate::qnt_coverage::variant_verdict,crate::qnt_coverage::action_origin,crate::qnt_coverage::coverage_tenths,crate::pekko_spec_decisions::reaches,crate::pekko_spec_decisions::pick,crate::pekko_spec_decisions::closing_line",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "QntCoverage.llbc",

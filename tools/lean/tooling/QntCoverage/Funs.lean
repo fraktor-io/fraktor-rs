@@ -21,6 +21,227 @@ set_option maxRecDepth 2048
 
 namespace check_domain
 
+/-- [check_domain::pekko_spec_decisions::{check_domain::pekko_spec_decisions::LineRange}::overlaps]:
+    Source: 'check-domain/src/pekko_spec_decisions.rs', lines 14:2-18:3
+    Visibility: public -/
+def pekko_spec_decisions.LineRange.overlaps
+  (self : pekko_spec_decisions.LineRange)
+  (other : pekko_spec_decisions.LineRange) :
+  Result Bool
+  := do
+  let first ←
+    if self.first < other.first
+    then ok other.first
+    else ok self.first
+  let last ← if self.last < other.last
+               then ok self.last
+               else ok other.last
+  ok (first <= last)
+
+/-- [check_domain::pekko_spec_decisions::reaches]: loop 0:
+    Source: 'check-domain/src/pekko_spec_decisions.rs', lines 24:2-31:1
+    Visibility: public -/
+@[rust_loop]
+def pekko_spec_decisions.reaches_loop
+  (cited : Slice pekko_spec_decisions.LineRange)
+  (case : pekko_spec_decisions.LineRange) («at» : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len cited
+  if «at» < i
+  then
+    let lr ← Slice.index_usize cited «at»
+    let b ← pekko_spec_decisions.LineRange.overlaps lr case
+    if b
+    then ok true
+    else
+      let at1 ← «at» + 1#usize
+      pekko_spec_decisions.reaches_loop cited case at1
+  else ok false
+partial_fixpoint
+
+/-- [check_domain::pekko_spec_decisions::reaches]:
+    Source: 'check-domain/src/pekko_spec_decisions.rs', lines 22:0-31:1
+    Visibility: public -/
+@[reducible]
+def pekko_spec_decisions.reaches
+  (cited : Slice pekko_spec_decisions.LineRange)
+  (case : pekko_spec_decisions.LineRange) :
+  Result Bool
+  := do
+  pekko_spec_decisions.reaches_loop cited case 0#usize
+
+/-- [check_domain::pekko_spec_decisions::sole]: loop 0:
+    Source: 'check-domain/src/pekko_spec_decisions.rs', lines 100:2-110:1 -/
+@[rust_loop]
+def pekko_spec_decisions.sole_loop
+  (fits : Slice pekko_spec_decisions.Fit) (most : Std.Usize) (beside : Bool)
+  (found : Option Std.Usize) («at» : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  let i := Slice.len fits
+  if «at» < i
+  then
+    let f ← Slice.index_usize fits «at»
+    if f.shared = most
+    then
+      if beside
+      then
+        if f.beside
+        then
+          let b := core.option.Option.is_some found
+          if b
+          then ok none
+          else
+            let at1 ← «at» + 1#usize
+            pekko_spec_decisions.sole_loop fits most beside (some «at») at1
+        else
+          let at1 ← «at» + 1#usize
+          pekko_spec_decisions.sole_loop fits most beside found at1
+      else
+        let b := core.option.Option.is_some found
+        if b
+        then ok none
+        else
+          let at1 ← «at» + 1#usize
+          pekko_spec_decisions.sole_loop fits most beside (some «at») at1
+    else
+      let at1 ← «at» + 1#usize
+      pekko_spec_decisions.sole_loop fits most beside found at1
+  else ok found
+partial_fixpoint
+
+/-- [check_domain::pekko_spec_decisions::sole]:
+    Source: 'check-domain/src/pekko_spec_decisions.rs', lines 97:0-110:1 -/
+@[reducible]
+def pekko_spec_decisions.sole
+  (fits : Slice pekko_spec_decisions.Fit) (most : Std.Usize) (beside : Bool) :
+  Result (Option Std.Usize)
+  := do
+  pekko_spec_decisions.sole_loop fits most beside none 0#usize
+
+/-- [check_domain::pekko_spec_decisions::most_shared]: loop 0:
+    Source: 'check-domain/src/pekko_spec_decisions.rs', lines 87:2-92:3 -/
+@[rust_loop]
+def pekko_spec_decisions.most_shared_loop
+  (fits : Slice pekko_spec_decisions.Fit) (most : Std.Usize)
+  («at» : Std.Usize) :
+  Result Std.Usize
+  := do
+  let i := Slice.len fits
+  if «at» < i
+  then
+    let f ← Slice.index_usize fits «at»
+    let most1 ← if most < f.shared
+                  then ok f.shared
+                  else ok most
+    let at1 ← «at» + 1#usize
+    pekko_spec_decisions.most_shared_loop fits most1 at1
+  else ok most
+partial_fixpoint
+
+/-- [check_domain::pekko_spec_decisions::most_shared]:
+    Source: 'check-domain/src/pekko_spec_decisions.rs', lines 84:0-94:1 -/
+@[reducible]
+def pekko_spec_decisions.most_shared
+  (fits : Slice pekko_spec_decisions.Fit) : Result Std.Usize := do
+  pekko_spec_decisions.most_shared_loop fits 0#usize 0#usize
+
+/-- [check_domain::pekko_spec_decisions::first_whole]: loop 0:
+    Source: 'check-domain/src/pekko_spec_decisions.rs', lines 75:2-82:1 -/
+@[rust_loop]
+def pekko_spec_decisions.first_whole_loop
+  (fits : Slice pekko_spec_decisions.Fit) («at» : Std.Usize) :
+  Result pekko_spec_decisions.Resolution
+  := do
+  let i := Slice.len fits
+  if «at» < i
+  then
+    let f ← Slice.index_usize fits «at»
+    if f.whole
+    then ok (pekko_spec_decisions.Resolution.Known «at»)
+    else
+      let at1 ← «at» + 1#usize
+      pekko_spec_decisions.first_whole_loop fits at1
+  else ok pekko_spec_decisions.Resolution.Unknown
+partial_fixpoint
+
+/-- [check_domain::pekko_spec_decisions::first_whole]:
+    Source: 'check-domain/src/pekko_spec_decisions.rs', lines 73:0-82:1 -/
+@[reducible]
+def pekko_spec_decisions.first_whole
+  (fits : Slice pekko_spec_decisions.Fit) :
+  Result pekko_spec_decisions.Resolution
+  := do
+  pekko_spec_decisions.first_whole_loop fits 0#usize
+
+/-- [check_domain::pekko_spec_decisions::pick]:
+    Source: 'check-domain/src/pekko_spec_decisions.rs', lines 56:0-71:1
+    Visibility: public -/
+def pekko_spec_decisions.pick
+  (complete : Bool) (fits : Slice pekko_spec_decisions.Fit) :
+  Result pekko_spec_decisions.Resolution
+  := do
+  if complete
+  then pekko_spec_decisions.first_whole fits
+  else
+    let most ← pekko_spec_decisions.most_shared fits
+    if most = 0#usize
+    then ok pekko_spec_decisions.Resolution.Unknown
+    else
+      let o ← pekko_spec_decisions.sole fits most false
+      match o with
+      | none =>
+        let o1 ← pekko_spec_decisions.sole fits most true
+        match o1 with
+        | none => ok pekko_spec_decisions.Resolution.Ambiguous
+        | some «only» => ok (pekko_spec_decisions.Resolution.Known «only»)
+      | some «only» => ok (pekko_spec_decisions.Resolution.Known «only»)
+
+/-- [check_domain::pekko_spec_decisions::closing_line]: loop 0:
+    Source: 'check-domain/src/pekko_spec_decisions.rs', lines 132:2-139:3
+    Visibility: public -/
+@[rust_loop]
+def pekko_spec_decisions.closing_line_loop
+  (lines : Slice pekko_spec_decisions.Braces) («at» : Std.Usize)
+  (depth : Std.I128) :
+  Result Std.Usize
+  := do
+  if depth > 0#i128
+  then
+    let i := Slice.len lines
+    let i1 ← i - 1#usize
+    if «at» < i1
+    then
+      let at1 ← «at» + 1#usize
+      let b ← Slice.index_usize lines at1
+      let i2 ← lift (UScalar.hcast .I128 b.closes_first)
+      let depth1 ← depth - i2
+      if depth1 > 0#i128
+      then
+        let i3 ← lift (IScalar.cast .I128 b.depth_change)
+        let depth2 ← depth1 + i3
+        pekko_spec_decisions.closing_line_loop lines at1 depth2
+      else pekko_spec_decisions.closing_line_loop lines at1 depth1
+    else ok «at»
+  else ok «at»
+partial_fixpoint
+
+/-- [check_domain::pekko_spec_decisions::closing_line]:
+    Source: 'check-domain/src/pekko_spec_decisions.rs', lines 126:0-141:1
+    Visibility: public -/
+def pekko_spec_decisions.closing_line
+  (lines : Slice pekko_spec_decisions.Braces) (opened : Std.Usize) :
+  Result Std.Usize
+  := do
+  let i := Slice.len lines
+  if opened >= i
+  then ok opened
+  else
+    let b ← Slice.index_usize lines opened
+    let depth ← lift (IScalar.cast .I128 b.depth_change)
+    pekko_spec_decisions.closing_line_loop lines opened depth
+
 /-- [check_domain::qnt_coverage::EMPTY_WORD]
     Source: 'check-domain/src/qnt_coverage.rs', lines 7:0-7:26 -/
 @[global_simps, irreducible] def qnt_coverage.EMPTY_WORD : Std.U64 := 1#u64
