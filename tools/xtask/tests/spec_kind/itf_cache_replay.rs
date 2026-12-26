@@ -167,7 +167,7 @@ where
   result
 }
 
-fn normalize_itf_bigints(val: &Value) -> Value {
+pub fn normalize_itf_bigints(val: &Value) -> Value {
   match val {
     | Value::Object(map) => {
       if map.len() == 1 {

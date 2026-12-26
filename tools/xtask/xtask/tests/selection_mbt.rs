@@ -1,13 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
+//! Dual-mode (live `quint-connect` + hash-verified `FRAKTOR_MBT_MODE=cache`) replay of
+//! `tools/xtask/specs/selection.qnt` through the `audit`, `capture`, and `verify` commands of the
+//! `xtask` CLI (#821).
+//!
+//! The negative controls take one piece of evidence out of every capture and name the first case
+//! whose verdict changes.
 use std::{
+  cell::RefCell,
   fs,
   io::Write,
   path::{Path, PathBuf},
   process::{Command, Output, Stdio},
+  rc::Rc,
   sync::OnceLock,
 };
 
-use serde_json::{json, Value};
+use quint_connect::{
+  runner::{run_test, Config, TestConfig},
+  Driver, Result as ConnectResult, State, Step,
+};
+use serde::Deserialize;
+use serde_json::{json, Map, Value};
 use tempfile::tempdir;
 use xtask_domain::{
   audit::{
@@ -17,6 +30,12 @@ use xtask_domain::{
   evidence::{binding_valid, RunBinding},
 };
 
+#[path = "../../tests/spec_kind/itf_cache_replay.rs"]
+#[expect(dead_code, reason = "a whole case is read at once, so the readers of single fields stay unused")]
+mod itf_cache_replay;
+use itf_cache_replay::{normalize_itf_bigints, replay_cached_entry, ReplayMode};
+
+const SPEC: &str = "specs/selection.qnt";
 const TOOL_FILE: &str = "tools/xtask/xtask/src/bin/release.rs";
 const PRODUCT_FILE: &str = "crates/fraktor-actor-kernel/src/lib.rs";
 const PRODUCT_MANIFEST: &str = "crates/fraktor-actor-kernel/Cargo.toml";
@@ -110,12 +129,13 @@ enum Mutant {
 #[derive(Debug, PartialEq, Eq)]
 struct Divergence {
   step:     usize,
-  action:   &'static str,
   field:    &'static str,
   expected: String,
   actual:   String,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct CaseInput {
   route:                    String,
   stage:                    String,
@@ -133,30 +153,6 @@ struct CaseInput {
   merge_group_tests_ok:     bool,
   docs_hygiene_ok:          bool,
   all_rows_passed:          bool,
-}
-
-fn read_case(state: &Value) -> CaseInput {
-  let c = &state["current"];
-  let flag = |k: &str| c[k].as_bool().unwrap();
-  let attempt = c["attempt"]["#bigint"].as_str().unwrap().parse::<u32>().unwrap();
-  CaseInput {
-    route: c["route"].as_str().unwrap().to_owned(),
-    stage: c["stage"].as_str().unwrap().to_owned(),
-    attempt,
-    check_tools_required: flag("checkToolsRequired"),
-    binding_ok: flag("bindingOk"),
-    parents_ok: flag("parentsOk"),
-    syn_checker_ok: flag("synCheckerOk"),
-    quint_shards_step_ok: flag("quintShardsStepOk"),
-    exec_host_linux_ok: flag("execHostLinuxOk"),
-    exec_host_mac_ok: flag("execHostMacOk"),
-    parts_ok: flag("partsOk"),
-    shards_ok: flag("shardsOk"),
-    merge_group_preflight_ok: flag("mergeGroupPreflightOk"),
-    merge_group_tests_ok: flag("mergeGroupTestsOk"),
-    docs_hygiene_ok: flag("docsHygieneOk"),
-    all_rows_passed: flag("allRowsPassed"),
-  }
 }
 
 fn node(path: &str) -> Value {
@@ -479,124 +475,211 @@ fn observe_case(case: &CaseInput, mutant: Mutant) -> (String, String) {
   (audit_verdict, verify_verdict)
 }
 
-fn replay(mutant: Mutant) -> Result<(), Divergence> {
-  let trace: Value = serde_json::from_str(include_str!("data/selection.json")).unwrap();
-  let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 21);
-  for (step, state) in states.iter().enumerate() {
-    let action = if step == 0 { "init" } else { "step" };
-    let expected = state["result"].as_str().unwrap().to_owned();
-    let case = read_case(state);
-    let (audit_actual, verify_actual) = observe_case(&case, mutant);
-    if audit_actual != expected {
-      return Err(Divergence { step, action, field: "audit", expected, actual: audit_actual });
-    }
-    if verify_actual != expected {
-      return Err(Divergence { step, action, field: "verify", expected, actual: verify_actual });
-    }
+/// The verdict of the spec must be the verdict of `audit` and of `capture` followed by `verify`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(from = "SpecState")]
+struct Verdicts {
+  audit:  String,
+  verify: String,
+}
+
+#[derive(Deserialize)]
+struct SpecState {
+  result: String,
+}
+
+thread_local! {
+  /// The spec state that the replay compared last, which its error does not name.
+  static LAST_SPEC_STATE: RefCell<Option<Verdicts>> = const { RefCell::new(None) };
+}
+
+impl From<SpecState> for Verdicts {
+  fn from(state: SpecState) -> Self {
+    let verdicts = Self { audit: state.result.clone(), verify: state.result };
+    LAST_SPEC_STATE.with_borrow_mut(|last| *last = Some(verdicts.clone()));
+    verdicts
   }
-  Ok(())
+}
+
+type Log = Rc<RefCell<Vec<Verdicts>>>;
+
+struct Replay {
+  mutant: Mutant,
+  log:    Log,
+}
+
+impl Replay {
+  fn audited(&mut self, case: &CaseInput) -> Verdicts {
+    let (audit, verify) = observe_case(case, self.mutant);
+    let verdicts = Verdicts { audit, verify };
+    self.log.borrow_mut().push(verdicts.clone());
+    verdicts
+  }
+
+  fn apply_json_step(&mut self, tag: &str, obj: &Map<String, Value>) -> Result<Verdicts, String> {
+    assert_eq!(tag, "Audited", "unknown selection event");
+    let case = obj.get("case").ok_or("event missing `case`")?;
+    let case = serde_json::from_value(normalize_itf_bigints(case)).map_err(|error| format!("read case: {error}"))?;
+    Ok(self.audited(&case))
+  }
+}
+
+impl State<Replay> for Verdicts {
+  fn from_driver(driver: &Replay) -> ConnectResult<Self> {
+    Ok(driver.log.borrow().last().expect("an audited case").clone())
+  }
+}
+
+impl Driver for Replay {
+  type State = Verdicts;
+
+  fn config() -> quint_connect::Config {
+    quint_connect::Config { nondet: &["event"], ..Default::default() }
+  }
+
+  fn step(&mut self, step: &Step) -> ConnectResult<()> {
+    assert_eq!(step.action_taken, "Audited", "unknown selection event");
+    let case = step.nondet_picks.get("case").expect("event missing `case`").clone();
+    self.audited(&CaseInput::deserialize(case)?);
+    Ok(())
+  }
+}
+
+fn replay(mutant: Mutant) -> (Result<(), String>, Vec<Verdicts>) {
+  let log = Log::default();
+  let mut driver = Replay { mutant, log: Rc::clone(&log) };
+  let result = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => {
+      replay_cached_entry(Path::new(env!("CARGO_MANIFEST_DIR")), "selection/verdictsTest", |tag, obj| {
+        driver.apply_json_step(tag, obj)
+      })
+    },
+    | ReplayMode::Live => run_test(driver, Config {
+      test_name:  "selection verdictsTest".into(),
+      gen_config: TestConfig {
+        spec:        SPEC.into(),
+        main:        Some("selection".into()),
+        test:        "verdictsTest".into(),
+        max_samples: Some(1),
+        seed:        "0x2879".into(),
+      },
+    })
+    .map_err(|error| format!("{error:#}")),
+  };
+  let entries = log.borrow().clone();
+  (result, entries)
+}
+
+/// The first case whose verdict changes when `mutant` takes its evidence out of every capture.
+fn divergence(mutant: Mutant) -> Divergence {
+  LAST_SPEC_STATE.with_borrow_mut(|last| *last = None);
+  let (result, log) = replay(mutant);
+  let error = result.expect_err("a capture without its evidence must not keep every verdict");
+  assert!(error.to_ascii_lowercase().contains("state invariant failed"), "{error}");
+  let spec = LAST_SPEC_STATE.with_borrow(Clone::clone).expect("a compared spec state");
+  let actual = log.last().expect("an audited case");
+  let (field, expected, actual) = if spec.audit != actual.audit {
+    ("audit", spec.audit, actual.audit.clone())
+  } else {
+    ("verify", spec.verify, actual.verify.clone())
+  };
+  Divergence { step: log.len() - 1, field, expected, actual }
 }
 
 #[test]
+#[ignore = "quint-connect dual-mode MBT (runs via xtask replay-pool)"]
 fn replays_selection_trace() {
-  assert_eq!(replay(Mutant::None), Ok(()));
+  let (result, log) = replay(Mutant::None);
+  result.expect("every verdict of the spec must be the verdict of the CLI");
+  assert_eq!(log.len(), 21);
 }
 
 #[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn missing_syn_checker_diverges() {
-  let expected = Divergence {
+  assert_eq!(divergence(Mutant::DropSynChecker), Divergence {
     step:     0,
-    action:   "init",
     field:    "audit",
     expected: "ok".to_owned(),
     actual:   "missing-syn-checker".to_owned(),
-  };
-  assert_eq!(replay(Mutant::DropSynChecker), Err(expected));
+  });
 }
 
 #[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn missing_quint_shards_step_diverges() {
-  let expected = Divergence {
+  assert_eq!(divergence(Mutant::DropQuintShardsStep), Divergence {
     step:     0,
-    action:   "init",
     field:    "audit",
     expected: "ok".to_owned(),
     actual:   "missing-quint-shards-step".to_owned(),
-  };
-  assert_eq!(replay(Mutant::DropQuintShardsStep), Err(expected));
+  });
 }
 
 #[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn missing_macos_platform_diverges() {
-  let expected = Divergence {
+  assert_eq!(divergence(Mutant::DropMacOsPlatform), Divergence {
     step:     0,
-    action:   "init",
     field:    "audit",
     expected: "ok".to_owned(),
     actual:   "missing-execution-host-platform".to_owned(),
-  };
-  assert_eq!(replay(Mutant::DropMacOsPlatform), Err(expected));
+  });
 }
 
 #[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn missing_quint_shard_diverges() {
-  let expected = Divergence {
+  assert_eq!(divergence(Mutant::DropQuintShard), Divergence {
     step:     0,
-    action:   "init",
     field:    "audit",
     expected: "ok".to_owned(),
     actual:   "invalid-shard-count".to_owned(),
-  };
-  assert_eq!(replay(Mutant::DropQuintShard), Err(expected));
+  });
 }
 
 #[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn missing_merge_group_preflight_diverges() {
-  let expected = Divergence {
+  assert_eq!(divergence(Mutant::DropMergeGroupPreflight), Divergence {
     step:     1,
-    action:   "step",
     field:    "audit",
     expected: "ok".to_owned(),
     actual:   "missing-merge-group-preflight".to_owned(),
-  };
-  assert_eq!(replay(Mutant::DropMergeGroupPreflight), Err(expected));
+  });
 }
 
 #[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn missing_merge_group_tests_diverges() {
-  let expected = Divergence {
+  assert_eq!(divergence(Mutant::DropMergeGroupTestsShard), Divergence {
     step:     1,
-    action:   "step",
     field:    "audit",
     expected: "ok".to_owned(),
     actual:   "missing-merge-group-tests".to_owned(),
-  };
-  assert_eq!(replay(Mutant::DropMergeGroupTestsShard), Err(expected));
+  });
 }
 
 #[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn missing_docs_hygiene_diverges() {
-  let expected = Divergence {
+  assert_eq!(divergence(Mutant::DropDocsHygiene), Divergence {
     step:     3,
-    action:   "step",
     field:    "audit",
     expected: "ok".to_owned(),
     actual:   "missing-docs-hygiene".to_owned(),
-  };
-  assert_eq!(replay(Mutant::DropDocsHygiene), Err(expected));
+  });
 }
 
 #[test]
+#[ignore = "quint-connect dual-mode MBT negative control (runs via xtask replay-pool)"]
 fn mismatched_run_attempt_diverges() {
-  let expected = Divergence {
+  assert_eq!(divergence(Mutant::MismatchRunAttempt), Divergence {
     step:     0,
-    action:   "init",
     field:    "audit",
     expected: "ok".to_owned(),
     actual:   "unbound-row".to_owned(),
-  };
-  assert_eq!(replay(Mutant::MismatchRunAttempt), Err(expected));
+  });
 }
 
 #[test]
