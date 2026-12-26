@@ -18,6 +18,8 @@ import WheelFiling.Proofs
 #print axioms WheelFiling.Proofs.a_free_turn_admits_everybody
 #print axioms WheelFiling.Proofs.a_taken_turn_admits_its_holder_alone
 #print axioms WheelFiling.Proofs.turning_away_lasts_until_the_turn_ends
+#print axioms WheelFiling.Proofs.turning_away_is_noted_exactly_on_a_held_turn
+#print axioms WheelFiling.Proofs.nobody_waits_for_a_free_turn
 #print axioms WheelFiling.Proofs.bucket_within_the_wheel
 #print axioms WheelFiling.Proofs.files_exactly_the_noted_tasks
 #print axioms WheelFiling.Proofs.count_after_turns
