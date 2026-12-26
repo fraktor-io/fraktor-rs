@@ -16,6 +16,8 @@
 
 //! Replay of `specs/interface/remote_watcher_contract.qnt` on the sans-IO [`RemoteWatcher`] (#444).
 
+extern crate fraktor_remote_testkit;
+
 mod support {
   mod quint_replay;
 

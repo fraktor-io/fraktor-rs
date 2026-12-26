@@ -17,6 +17,8 @@
 //! The timer cases of `GraphStageTimersSpec.scala` (Pekko v2.0.0) on [`SchedulerRemoteTimer`], which
 //! gives the timers of `TimerGraphStageLogic` to the lanes of a remote association.
 
+extern crate fraktor_remote_testkit;
+
 mod support {
   mod quint_replay;
   mod test_host;

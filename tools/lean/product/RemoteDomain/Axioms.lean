@@ -8,6 +8,12 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.rejected_envelope_stays_rejected
 #print axioms RemoteDomain.Proofs.frame_length_decode_spec
 #print axioms RemoteDomain.Proofs.frame_length_decodes_little_endian
+#print axioms RemoteDomain.Proofs.tls_record_length_spec
+#print axioms RemoteDomain.Proofs.tls_record_length_bounds
+#print axioms RemoteDomain.Proofs.tls_record_waits_iff
+#print axioms RemoteDomain.Proofs.tls_record_continues
+#print axioms RemoteDomain.Proofs.tls_record_starts
+#print axioms RemoteDomain.Proofs.tls_record_start_completes_iff
 #print axioms RemoteDomain.Proofs.magic_loop_finds_configured
 #print axioms RemoteDomain.Proofs.magic_loop_accepts_configured
 #print axioms RemoteDomain.Proofs.magic_accepted_is_configured

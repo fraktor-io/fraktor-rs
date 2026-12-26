@@ -23,6 +23,8 @@ use alloc::{
 };
 use core::time::Duration;
 
+use fraktor_stream_kernel::kernel::materializer::MaterializerSettings;
+
 use super::{AeronValues, CompressionValues, TcpValues};
 
 /// The values of the `advanced` section, with the defaults of `reference.conf`.
@@ -34,6 +36,8 @@ pub struct AdvancedValues {
   pub test_mode: bool,
   /// `tcp-magic`.
   pub tcp_magic: Vec<String>,
+  /// `materializer`.
+  pub materializer: MaterializerSettings,
   /// `use-dispatcher`.
   pub dispatcher: String,
   /// `use-control-stream-dispatcher`.
@@ -105,6 +109,7 @@ impl Default for AdvancedValues {
     Self {
       test_mode: false,
       tcp_magic: vec!["PEKK".to_string(), "AKKA".to_string()],
+      materializer: MaterializerSettings::defaults(),
       dispatcher: "pekko.remote.default-remote-dispatcher".to_string(),
       control_stream_dispatcher: "pekko.actor.internal-dispatcher".to_string(),
       outbound_lanes: 1,

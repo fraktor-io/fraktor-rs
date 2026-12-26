@@ -17,6 +17,8 @@
 //! 1:1 MBT replay of `crates/remote/kernel/specs/interface/remote_envelope_contract.qnt` against
 //! `EnvelopeDecoder` (#2404). Each `acquire` builds the wire from the action argument.
 
+extern crate fraktor_remote_testkit;
+
 mod support {
   mod remote_mbt;
 

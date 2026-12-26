@@ -25,14 +25,14 @@
 use std::{
   boxed::Box,
   collections::BTreeMap,
-  string::String,
+  string::{String, ToString},
   sync::{Arc, Mutex},
   vec,
   vec::Vec,
 };
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
-use fraktor_stream_port::tls::{TlsEnginePort, TlsEngineResult, TlsEngineStatus, TlsHandshakeStatus};
+use fraktor_stream_port::tls::{TlsEnginePort, TlsEngineResult, TlsEngineStatus, TlsHandshakeStatus, TlsSession};
 use fraktor_stream_port::{IoErrorKind, PortIoError};
 use serde::Deserialize;
 
@@ -98,6 +98,8 @@ enum Unwrap {
   Partial(TlsEngineStatus),
   Overflow,
   CloseNotify,
+  /// A `close_notify` that the engine wants to answer.
+  CloseNotifyToAnswer,
 }
 
 #[derive(Default)]
@@ -108,6 +110,8 @@ struct EngineRecord {
   handshake: Option<TlsHandshakeStatus>,
   plaintext_wraps: usize,
   close_outbound_calls: usize,
+  /// Every later unwrap fails, as with a certificate that is not trusted.
+  refuses_records: bool,
   inbound_done: bool,
   close_inbound_calls: u8,
   drops: usize,
@@ -145,6 +149,9 @@ impl TlsEnginePort for ScriptedEngine {
 
   fn unwrap(&mut self, source: &[u8], destination: &mut Vec<u8>) -> Result<TlsEngineResult, PortIoError> {
     let mut record = self.record.lock().unwrap();
+    if record.refuses_records {
+      return Err(PortIoError::new(IoErrorKind::Other, "certificate_unknown"));
+    }
     let before = destination.len();
     let script = record.next_unwrap.expect("an unwrap the harness did not script");
     let (status, handshake) = match script {
@@ -163,6 +170,10 @@ impl TlsEnginePort for ScriptedEngine {
         record.inbound_done = true;
         (TlsEngineStatus::Closed, TlsHandshakeStatus::NotHandshaking)
       },
+      | Unwrap::CloseNotifyToAnswer => {
+        record.inbound_done = true;
+        (TlsEngineStatus::Closed, TlsHandshakeStatus::NeedWrap)
+      },
     };
     record.handshake = Some(handshake);
     let consumed = match script {
@@ -175,6 +186,10 @@ impl TlsEnginePort for ScriptedEngine {
 
   fn handshake_status(&self) -> TlsHandshakeStatus {
     self.record.lock().unwrap().handshake.unwrap_or(TlsHandshakeStatus::NotHandshaking)
+  }
+
+  fn session(&self) -> Option<TlsSession> {
+    Some(TlsSession { protocol: String::from("TLSv1.3"), cipher_suite: String::new(), peer_certificates: vec![] })
   }
 
   fn close_inbound(&mut self) -> Result<(), PortIoError> {
@@ -209,6 +224,9 @@ impl Drop for ScriptedEngine {
 #[derive(Default)]
 struct ProbeRecord {
   plaintext: Vec<TlsInbound>,
+  ciphertexts: usize,
+  completed: bool,
+  failure: Option<StreamError>,
   failed: bool,
   hold: bool,
 }
@@ -238,8 +256,15 @@ impl<T: Send + 'static> InHandler for ProbeSink<T> {
     }
   }
 
-  fn on_upstream_failure(&mut self, _: &mut StageContext<'_>, _: StreamError) -> Result<(), StreamError> {
-    self.record.lock().unwrap().failed = true;
+  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    self.record.lock().unwrap().completed = true;
+    cx.complete_stage();
+    Ok(())
+  }
+
+  fn on_upstream_failure(&mut self, _: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
+    let mut record = self.record.lock().unwrap();
+    (record.failed, record.failure) = (true, Some(error));
     Ok(())
   }
 }
@@ -267,11 +292,19 @@ struct Harness {
 
 impl Harness {
   fn new(closing: TlsClosing) -> Self {
+    Self::with_verifier(closing, |_| Ok(()))
+  }
+
+  fn with_verifier(
+    closing: TlsClosing,
+    verify: impl Fn(&TlsSession) -> Result<(), StreamError> + Send + Sync + 'static,
+  ) -> Self {
     let engine = Arc::new(Mutex::new(EngineRecord::default()));
     let factory_record = engine.clone();
     let stage = TlsStage::new(closing, move || {
       Ok(Box::new(ScriptedEngine { record: factory_record.clone() }) as Box<dyn TlsEnginePort>)
-    });
+    })
+    .with_verify_session(verify);
     let attributes = Attributes::none();
     let env = MaterializationEnv::empty();
     let (tls, core) = stage.create_logic(vec![0, 1], vec![2, 3], &CreateContext::new(&attributes, &env));
@@ -282,7 +315,7 @@ impl Harness {
         source(0),
         source(1),
         tls,
-        sink::<ByteString>(2, &cipher, |_, _| {}),
+        sink::<ByteString>(2, &cipher, |record, _| record.ciphertexts += 1),
         sink::<TlsInbound>(3, &plain, |record, element| record.plaintext.push(element)),
       ],
       vec![
@@ -551,4 +584,113 @@ fn io_tls_keeps_need_wrap_plaintext_handshake_finished_by_wrap_and_plaintext_bac
   assert_eq!(cipher_pulled(&mut harness), Some(false));
   harness.on_probe(PLAIN_SINK, |cx| cx.pull(IN).unwrap());
   assert_eq!(cipher_pulled(&mut harness), Some(true));
+}
+
+fn assert_refused(harness: &Harness, refusal: &StreamError) {
+  let (cipher, plain) = (harness.cipher.lock().unwrap(), harness.plain.lock().unwrap());
+  for record in [&cipher, &plain] {
+    assert!(record.failure.as_ref().is_some_and(|failure| failure.same_instance(refusal)), "{:?}", record.failure);
+  }
+  assert_eq!((cipher.ciphertexts, plain.plaintext.len()), (0, 0), "nothing passes a refused session");
+}
+
+/// `TlsSpec.scala:510-532`: the transport fails with the very error of the verifier.
+#[test]
+fn tls_stage_aborts_the_transport_when_session_verification_fails() {
+  let refusal = StreamError::from_message("session verification failed");
+  let verdict = refusal.clone();
+  let harness = Harness::with_verifier(TlsClosing::IgnoreBoth, move |_| Err(verdict.clone()));
+  let harness = harness.apply("handshakeFinished");
+  assert_refused(&harness, &refusal);
+  assert!(!harness.observe().session_established);
+}
+
+/// `TlsGraphStage.scala:451-452`: a wrap that finishes the handshake keeps the last flight back.
+#[test]
+fn tls_stage_keeps_the_last_flight_of_a_refused_session() {
+  let refusal = StreamError::from_message("session verification failed");
+  let verdict = refusal.clone();
+  let mut harness = Harness::with_verifier(TlsClosing::IgnoreBoth, move |_| Err(verdict.clone()));
+  harness.engine.lock().unwrap().wrap_finishes = true;
+  harness.receive(Unwrap::NeedWrap);
+  assert_refused(&harness, &refusal);
+}
+
+#[test]
+fn tls_stage_shows_the_verifier_the_session_of_the_engine_once() {
+  let seen = Arc::new(Mutex::new(Vec::new()));
+  let record = seen.clone();
+  let harness = Harness::with_verifier(TlsClosing::EagerClose, move |session| {
+    record.lock().unwrap().push(session.protocol.clone());
+    Ok(())
+  });
+  let harness = harness.apply("handshakeFinished").apply("flushToUser");
+  assert!(harness.observe().session_established);
+  assert_eq!(*seen.lock().unwrap(), ["TLSv1.3"]);
+}
+
+/// `TlsGraphStage.scala:387-393`, `719-745`: the peer gets the alert, and the plaintext side the failure.
+#[test]
+fn tls_stage_sends_the_alert_of_an_engine_failure() {
+  let mut harness = Harness::new(TlsClosing::IgnoreBoth);
+  harness.engine.lock().unwrap().refuses_records = true;
+  harness.on_probe(CIPHER_SOURCE, |cx| cx.push(OUT, ByteString::from_array(b"r", 0, 1)).unwrap());
+  let (cipher, plain) = (harness.cipher.lock().unwrap(), harness.plain.lock().unwrap());
+  assert_eq!((cipher.ciphertexts, cipher.completed, cipher.failed), (1, true, false));
+  assert!(plain.failure.as_ref().is_some_and(|failure| failure.to_string().contains("certificate_unknown")));
+  assert!(harness.graph.stage(TLS).is_finalized());
+  assert_eq!(harness.engine.lock().unwrap().drops, 1);
+}
+
+/// `TlsGraphStage.scala:341-347`, `540-544`: a `close_notify` that wants an answer gets it, and the stage ends
+/// although the transport stays open. A batch that is still waiting is given up
+/// (`TlsGraphStageIsolatedSpec.scala:935-946`, `969-980`).
+#[test]
+fn tls_stage_answers_the_close_notify_of_a_peer_that_keeps_the_transport_open() {
+  for closing in [TlsClosing::EagerClose, TlsClosing::IgnoreCancel, TlsClosing::IgnoreComplete, TlsClosing::IgnoreBoth]
+  {
+    for waiting in [false, true] {
+      let mut harness = Harness::new(closing).apply("handshakeFinished");
+      if waiting {
+        harness = harness.apply("userPush");
+      }
+      harness.receive(Unwrap::CloseNotifyToAnswer);
+      let state = harness.observe();
+      assert_eq!((state.phase, state.outbound_done, state.accepted), (1, true, 0), "{closing:?}");
+      let state = harness.apply("flushCloseNotify").apply("completeStage").observe();
+      assert_eq!((state.stage_closed, state.failed, state.truncation_reported), (true, false, false), "{closing:?}");
+      assert_eq!((state.wrapped, state.close_inbound_calls), (0, 0), "{closing:?}");
+    }
+  }
+}
+
+/// `TlsGraphStage.scala:542-544`: a cancelled output still sends what was accepted before the answer.
+#[test]
+fn tls_stage_drains_accepted_plaintext_before_it_answers_close_notify() {
+  let mut harness = Harness::new(TlsClosing::EagerClose).apply("handshakeFinished").apply("userPush");
+  harness = harness.apply("userOutCancel");
+  harness.receive(Unwrap::CloseNotifyToAnswer);
+  let state = harness.observe();
+  assert_eq!((state.phase, state.outbound_done, state.accepted), (4, false, 1));
+  let state = harness.apply("wrapAccepted").apply("drainFinished").apply("flushCloseNotify").observe();
+  assert_eq!((state.wrapped, state.outbound_done, state.phase), (1, true, 6));
+}
+
+/// Plaintext that comes with the end of the handshake waits for the verdict on the session, and a refused session
+/// shows none of it (`TlsGraphStage.scala:512-527`, `591-611`).
+#[test]
+fn tls_stage_shows_no_plaintext_of_a_refused_session() {
+  for handshake in [TlsHandshakeStatus::Finished, TlsHandshakeStatus::NeedWrap] {
+    let refusal = StreamError::from_message("session verification failed");
+    let verdict = refusal.clone();
+    let mut harness = Harness::with_verifier(TlsClosing::IgnoreBoth, move |_| Err(verdict.clone()));
+    harness.engine.lock().unwrap().wrap_finishes = true;
+    harness.receive(Unwrap::Plaintext(TlsEngineStatus::Ok, handshake));
+    assert_refused(&harness, &refusal);
+
+    let mut harness = Harness::new(TlsClosing::IgnoreBoth);
+    harness.engine.lock().unwrap().wrap_finishes = true;
+    harness.receive(Unwrap::Plaintext(TlsEngineStatus::Ok, handshake));
+    assert_eq!(harness.observe().plaintext, 1, "{handshake:?}: an accepted session shows it");
+  }
 }

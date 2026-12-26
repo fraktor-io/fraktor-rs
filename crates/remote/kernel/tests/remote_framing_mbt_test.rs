@@ -17,6 +17,8 @@
 //! 1:1 MBT replay of `crates/remote/kernel/specs/interface/remote_framing_contract.qnt` against
 //! `TcpFramingDecoder` (#2404).
 
+extern crate fraktor_remote_testkit;
+
 mod support {
   mod quint_list;
   mod remote_mbt;

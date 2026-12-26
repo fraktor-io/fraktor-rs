@@ -17,6 +17,8 @@
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/InboundHandshakeSpec.scala`
 //! (Pekko v2.0.0) onto the inbound admission of `ArteryAssociation`.
 
+extern crate fraktor_remote_testkit;
+
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use fraktor_actor_kernel_domain::actor::Address;

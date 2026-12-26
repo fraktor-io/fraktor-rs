@@ -17,6 +17,8 @@
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageAckerSpec.scala`
 //! (Pekko v2.0.0) onto `SystemMessageAcker` (#441).
 
+extern crate fraktor_remote_testkit;
+
 use fraktor_remote_kernel::kernel::system_message::{acker::SystemMessageAcker, SystemMessageReply};
 use fraktor_remote_kernel_domain::system_message::{ReplyKind, SeqNo};
 

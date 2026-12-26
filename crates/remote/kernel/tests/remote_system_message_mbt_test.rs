@@ -17,6 +17,8 @@
 //! Replay of `specs/interface/remote_system_message_contract.qnt` on `SystemMessageDelivery` and `SystemMessageAcker`
 //! (#441).
 
+extern crate fraktor_remote_testkit;
+
 mod support {
   mod quint_replay;
 

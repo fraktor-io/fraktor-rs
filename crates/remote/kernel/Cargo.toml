@@ -27,6 +27,8 @@ fraktor-actor-kernel-domain = { workspace = true }
 fraktor-actor-port = { workspace = true }
 fraktor-remote-kernel-domain = { workspace = true }
 fraktor-remote-port = { workspace = true }
+fraktor-stream-kernel = { workspace = true }
+fraktor-stream-port = { workspace = true }
 
 [dev-dependencies]
 fraktor-actor-kernel = { workspace = true, features = ["blocking-api"] }

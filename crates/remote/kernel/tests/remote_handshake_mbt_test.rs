@@ -18,6 +18,8 @@
 //! `ArteryAssociation` (#2404). The fake outlet, timers, and clock record the effects the
 //! association has on its ports.
 
+extern crate fraktor_remote_testkit;
+
 mod support {
   mod remote_mbt;
 

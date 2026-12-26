@@ -663,12 +663,14 @@ dependencies = [
  "fraktor-remote-adaptor-tokio",
  "fraktor-remote-kernel",
  "fraktor-remote-port",
+ "fraktor-stream-kernel",
  "fraktor-testkit-itf",
  "quint-connect",
  "rcgen",
  "rustls",
  "serde",
  "serde_json",
+ "socket2",
  "tokio",
 ]
 
@@ -702,6 +704,8 @@ dependencies = [
  "fraktor-remote-kernel-domain",
  "fraktor-remote-port",
  "fraktor-remote-testkit",
+ "fraktor-stream-kernel",
+ "fraktor-stream-port",
  "fraktor-testkit-itf",
  "quint-connect",
  "serde",
@@ -721,6 +725,7 @@ name = "fraktor-remote-testkit"
 version = "0.0.0"
 dependencies = [
  "fraktor-remote-port",
+ "fraktor-testkit",
 ]
 
 [[package]]

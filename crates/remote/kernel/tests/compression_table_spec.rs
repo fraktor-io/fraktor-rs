@@ -17,6 +17,8 @@
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/compress/CompressionTableSpec.scala`
 //! (Pekko v2.0.0).
 
+extern crate fraktor_remote_testkit;
+
 use std::panic::catch_unwind;
 
 use fraktor_remote_kernel::kernel::compression::{CompressionTable, UnknownCompressionId};

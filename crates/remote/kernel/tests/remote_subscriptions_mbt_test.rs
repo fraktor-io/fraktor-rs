@@ -16,6 +16,8 @@
 
 //! Replay of `specs/interface/remote_subscriptions_contract.qnt` on [`RemoteDeathWatch`] (#444).
 
+extern crate fraktor_remote_testkit;
+
 mod support {
   mod quint_replay;
 

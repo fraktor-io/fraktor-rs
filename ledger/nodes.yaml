@@ -25673,6 +25673,9 @@ nodes:
     crate: fraktor-remote-kernel
     test_file: crates/remote/kernel/tests/artery_settings_spec.rs
     tests_not_counted:
+    - test: run_the_streams_with_the_materializer_section
+      kind: auxiliary
+      reason: '#2802: covers ArterySettings.scala:145-151, which no upstream test covers.'
     - test: the_defaults_are_the_ones_of_the_reference_configuration
       kind: auxiliary
       reason: '#2802: covers reference.conf:780-1186, which no upstream test covers.'

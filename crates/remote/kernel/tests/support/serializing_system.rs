@@ -17,13 +17,8 @@
 //! An actor system whose shard no one runs, for tests that only serialize.
 
 use std::{
-  collections::{hash_map::RandomState, VecDeque},
-  hash::{BuildHasher, Hasher},
-  panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
-  sync::{
-    atomic::{AtomicUsize, Ordering},
-    Arc, Mutex,
-  },
+  collections::VecDeque,
+  sync::{Arc, Mutex},
   time::Duration,
 };
 
@@ -34,36 +29,7 @@ use fraktor_actor_kernel::kernel::{
   serialization::setup::SerializationSetup,
 };
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload};
 use fraktor_remote_kernel::kernel::serialization::ArterySerializationSetup;
-
-static NEXT_CONTEXT: AtomicUsize = AtomicUsize::new(1);
-
-thread_local! {
-  static CONTEXT: usize = NEXT_CONTEXT.fetch_add(1, Ordering::Relaxed);
-}
-
-struct TestHost;
-
-impl ExecutionHost for TestHost {
-  fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
-    catch_unwind(AssertUnwindSafe(body))
-  }
-
-  fn resume(&self, payload: PanicPayload) -> ! {
-    resume_unwind(payload)
-  }
-
-  fn context_id(&self) -> Option<usize> {
-    Some(CONTEXT.with(|context| *context))
-  }
-
-  fn random_u64(&self) -> u64 {
-    RandomState::new().build_hasher().finish()
-  }
-}
-
-define_execution_host!(TestHost);
 
 #[derive(Default)]
 struct TestBoundary {

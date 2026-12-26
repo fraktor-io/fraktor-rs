@@ -17,6 +17,8 @@
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala`
 //! (Pekko v2.0.0) onto the sans-IO [`RemoteWatcher`] (#444).
 
+extern crate fraktor_remote_testkit;
+
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use fraktor_actor_kernel_domain::actor::Address;

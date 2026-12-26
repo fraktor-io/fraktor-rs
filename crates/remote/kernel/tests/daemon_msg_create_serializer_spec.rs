@@ -20,6 +20,8 @@
 //! A [`Node`] is an actor system with an [`ActorFactoryRegistry`] and a [`RemoteDeploymentAllowList`].
 //! Messages reach it as bytes, through the `Serialization` of its system.
 
+extern crate fraktor_remote_testkit;
+
 use std::{
   path::Path,
   sync::{

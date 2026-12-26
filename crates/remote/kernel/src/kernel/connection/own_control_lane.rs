@@ -35,6 +35,7 @@ use crate::kernel::{
 /// ```
 ///
 /// ```
+/// # use fraktor_remote_testkit as _;
 /// use fraktor_remote_kernel::kernel::connection::{ControlConnection, OwnControlLane, ReplyRoute};
 /// use fraktor_remote_port::{RemoteSerializerPort, RemoteTransportPort};
 /// fn routes<O>(_: impl ReplyRoute<O>) {}
