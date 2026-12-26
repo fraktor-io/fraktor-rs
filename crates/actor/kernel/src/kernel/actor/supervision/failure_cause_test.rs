@@ -16,12 +16,16 @@
 
 use alloc::boxed::Box;
 use alloc::{string::String, vec, vec::Vec};
+use core::error::Error;
 
 use crate::kernel::actor::actor_path::ActorPath;
+use crate::kernel::actor::error::ActorInitializationError;
+use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::supervision::CauseLink;
 use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::actor::supervision::FailureKind;
+use crate::kernel::routing::AskTimeoutException;
 
 #[derive(Debug, PartialEq, Eq)]
 struct Thrown(u32);
@@ -105,4 +109,45 @@ fn a_deep_chain_is_walked_and_dropped_without_recursion() {
 
   assert_eq!(links, DEPTH + 1);
   drop(cause);
+}
+
+/// Returns `error` as a hook returns it and as the payload of its panic.
+fn returned_and_panicked<E: Error + Clone + Send + Sync + 'static>(error: &E) -> [FailureCause; 2] {
+  let panicked = ErrorCause::from_payload(Box::new(error.clone()));
+  [
+    FailureCause::from_actor_error(error.clone().into()),
+    FailureCause::thrown(FailureKind::MessageHandling, None, Some(panicked)),
+  ]
+}
+
+/// `AskSupport.scala:39-42`.
+#[test]
+fn an_ask_timeout_leads_to_the_cause_that_it_has_of_its_own() {
+  for failure in returned_and_panicked(&AskTimeoutException::caused("late", ActorError::message("inner"))) {
+    assert!(failure.is::<AskTimeoutException>());
+    let inner = failure.cause().expect("the timeout has a cause");
+    assert_eq!(inner.message(), Some("inner"));
+    assert!(inner.cause().is_none());
+  }
+  for failure in returned_and_panicked(&AskTimeoutException::new("late")) {
+    assert!(failure.is::<AskTimeoutException>() && failure.cause().is_none());
+  }
+}
+
+/// `Actor.scala:198-199` and `AskSupport.scala:39-42`.
+#[test]
+fn a_chain_of_initialization_failures_and_ask_timeouts_is_kept_whole() {
+  let below = ActorInitializationError::from_parts(None, String::from("below"), Some(ActorError::message("inner")));
+  let timeout = AskTimeoutException::caused("late", below.into());
+  let error = ActorInitializationError::from_parts(None, String::from("start"), Some(timeout.into()));
+  for failure in returned_and_panicked(&error) {
+    assert!(failure.is::<ActorInitializationError>());
+    let timeout = failure.cause().expect("the initialization failure has a cause");
+    assert!(timeout.is::<AskTimeoutException>());
+    let below = timeout.cause().expect("the timeout has a cause");
+    assert!(below.is::<ActorInitializationError>());
+    let inner = below.cause().expect("the nested failure has a cause");
+    assert_eq!(inner.message(), Some("inner"));
+    assert!(inner.cause().is_none());
+  }
 }
