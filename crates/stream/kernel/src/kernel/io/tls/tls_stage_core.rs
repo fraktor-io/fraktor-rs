@@ -81,6 +81,8 @@ pub(super) struct TlsStageCore {
   verify_session: Arc<VerifySession>,
   outbound_closed: bool,
   unread: Vec<u8>,
+  /// Plaintext that waits for the verdict on the session.
+  unverified: Vec<u8>,
   turn: Option<AsyncCallback<()>>,
   turn_scheduled: bool,
   stopped: bool,
@@ -102,6 +104,7 @@ impl TlsStageCore {
       verify_session,
       outbound_closed: false,
       unread: Vec::new(),
+      unverified: Vec::new(),
       turn: None,
       turn_scheduled: false,
       stopped: false,
@@ -282,7 +285,8 @@ impl TlsStageCore {
   }
 
   /// Asks about the session, and allows plaintext when it is accepted (`handshakeFinished`,
-  /// `TlsGraphStage.scala:591-611`). Returns `false` when the stage has failed instead.
+  /// `TlsGraphStage.scala:591-611`). Plaintext of the handshake follows the verdict (`flushToUser`,
+  /// `TlsGraphStage.scala:604`). Returns `false` when the stage has failed instead.
   fn handshake_finished(&mut self, cx: &mut StageContext<'_>) -> bool {
     let session = self.codec.as_ref().and_then(|codec| codec.session());
     let verified = session
@@ -291,7 +295,9 @@ impl TlsStageCore {
     match verified {
       | Ok(()) => {
         self.session_established = true;
-        true
+        let plaintext = take(&mut self.unverified);
+        self.flush_to_user(cx, plaintext);
+        !self.stopped
       },
       | Err(error) => {
         self.fail(cx, error);
@@ -305,6 +311,7 @@ impl TlsStageCore {
     self.stopped = true;
     self.accepted.clear();
     self.unread = Vec::new();
+    self.unverified = Vec::new();
     drop(self.codec.take());
   }
 
@@ -398,10 +405,16 @@ impl TlsStageCore {
     }
   }
 
-  /// The peer's `close_notify` ends the inbound side (`TlsGraphStage.scala:256-262`, `341-347`).
-  fn on_peer_close_notify(&mut self, cx: &mut StageContext<'_>) {
-    if self.phase != TlsPhase::OutboundClosed {
-      return;
+  /// The peer's `close_notify` ends the inbound side (`TlsGraphStage.scala:256-262`, `341-347`). An engine that
+  /// `owes_answer` gets to send its own, after the plaintext that a cancelled output still drains
+  /// (`TlsGraphStage.scala:540-544`). Any other accepted plaintext is given up (`TlsGraphStage.scala:771-774`).
+  fn on_peer_close_notify(&mut self, cx: &mut StageContext<'_>, owes_answer: bool) {
+    let is_draining =
+      self.phase == TlsPhase::InboundClosed && !self.closing.ignore_cancel() && !self.accepted.is_empty();
+    match self.phase {
+      | TlsPhase::OutboundClosed => {},
+      | TlsPhase::Bidirectional | TlsPhase::InboundClosed if owes_answer && !is_draining => self.accepted.clear(),
+      | _ => return,
     }
     if self.outbound_closed {
       self.enter_completed(cx);
@@ -430,11 +443,15 @@ impl TlsStageCore {
     match (result.status, result.handshake_status) {
       | (TlsEngineStatus::Closed, _) => {
         self.flush_to_user(cx, plaintext);
-        self.on_peer_close_notify(cx);
+        self.on_peer_close_notify(cx, result.handshake_status == TlsHandshakeStatus::NeedWrap);
         false
       },
       | (TlsEngineStatus::Ok, TlsHandshakeStatus::NeedWrap) => {
-        self.deliver(cx, plaintext);
+        if self.session_established {
+          self.deliver(cx, plaintext);
+        } else {
+          self.unverified.extend(plaintext);
+        }
         self.reentries += 1;
         if self.reentries > MAX_INLINE_REENTRIES {
           self.fail(cx, StreamError::from_message("Stuck in unwrap loop, bailing out"));
@@ -444,7 +461,7 @@ impl TlsStageCore {
         progressed && !self.stopped
       },
       | (TlsEngineStatus::Ok, TlsHandshakeStatus::Finished) => {
-        self.flush_to_user(cx, plaintext);
+        self.unverified.extend(plaintext);
         self.handshake_finished(cx) && progressed
       },
       | (TlsEngineStatus::Ok | TlsEngineStatus::BufferUnderflow, _) => {
@@ -481,11 +498,8 @@ impl TlsStageCore {
         return None;
       },
     };
-    if result.handshake_status == TlsHandshakeStatus::Finished {
-      self.reentries = 0;
-      if !self.handshake_finished(cx) {
-        return None;
-      }
+    if result.handshake_status == TlsHandshakeStatus::Finished && !self.handshake_finished(cx) {
+      return None;
     }
     if !cipher.is_empty() && !cx.is_closed_out(CIPHER_OUT) {
       let element = ByteString::from_array(&cipher, 0, cipher.len());

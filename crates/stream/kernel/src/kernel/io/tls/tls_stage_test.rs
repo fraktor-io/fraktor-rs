@@ -98,6 +98,8 @@ enum Unwrap {
   Partial(TlsEngineStatus),
   Overflow,
   CloseNotify,
+  /// A `close_notify` that the engine wants to answer.
+  CloseNotifyToAnswer,
 }
 
 #[derive(Default)]
@@ -167,6 +169,10 @@ impl TlsEnginePort for ScriptedEngine {
       | Unwrap::CloseNotify => {
         record.inbound_done = true;
         (TlsEngineStatus::Closed, TlsHandshakeStatus::NotHandshaking)
+      },
+      | Unwrap::CloseNotifyToAnswer => {
+        record.inbound_done = true;
+        (TlsEngineStatus::Closed, TlsHandshakeStatus::NeedWrap)
       },
     };
     record.handshake = Some(handshake);
@@ -634,4 +640,57 @@ fn tls_stage_sends_the_alert_of_an_engine_failure() {
   assert!(plain.failure.as_ref().is_some_and(|failure| failure.to_string().contains("certificate_unknown")));
   assert!(harness.graph.stage(TLS).is_finalized());
   assert_eq!(harness.engine.lock().unwrap().drops, 1);
+}
+
+/// `TlsGraphStage.scala:341-347`, `540-544`: a `close_notify` that wants an answer gets it, and the stage ends
+/// although the transport stays open. A batch that is still waiting is given up
+/// (`TlsGraphStageIsolatedSpec.scala:935-946`, `969-980`).
+#[test]
+fn tls_stage_answers_the_close_notify_of_a_peer_that_keeps_the_transport_open() {
+  for closing in [TlsClosing::EagerClose, TlsClosing::IgnoreCancel, TlsClosing::IgnoreComplete, TlsClosing::IgnoreBoth]
+  {
+    for waiting in [false, true] {
+      let mut harness = Harness::new(closing).apply("handshakeFinished");
+      if waiting {
+        harness = harness.apply("userPush");
+      }
+      harness.receive(Unwrap::CloseNotifyToAnswer);
+      let state = harness.observe();
+      assert_eq!((state.phase, state.outbound_done, state.accepted), (1, true, 0), "{closing:?}");
+      let state = harness.apply("flushCloseNotify").apply("completeStage").observe();
+      assert_eq!((state.stage_closed, state.failed, state.truncation_reported), (true, false, false), "{closing:?}");
+      assert_eq!((state.wrapped, state.close_inbound_calls), (0, 0), "{closing:?}");
+    }
+  }
+}
+
+/// `TlsGraphStage.scala:542-544`: a cancelled output still sends what was accepted before the answer.
+#[test]
+fn tls_stage_drains_accepted_plaintext_before_it_answers_close_notify() {
+  let mut harness = Harness::new(TlsClosing::EagerClose).apply("handshakeFinished").apply("userPush");
+  harness = harness.apply("userOutCancel");
+  harness.receive(Unwrap::CloseNotifyToAnswer);
+  let state = harness.observe();
+  assert_eq!((state.phase, state.outbound_done, state.accepted), (4, false, 1));
+  let state = harness.apply("wrapAccepted").apply("drainFinished").apply("flushCloseNotify").observe();
+  assert_eq!((state.wrapped, state.outbound_done, state.phase), (1, true, 6));
+}
+
+/// Plaintext that comes with the end of the handshake waits for the verdict on the session, and a refused session
+/// shows none of it (`TlsGraphStage.scala:512-527`, `591-611`).
+#[test]
+fn tls_stage_shows_no_plaintext_of_a_refused_session() {
+  for handshake in [TlsHandshakeStatus::Finished, TlsHandshakeStatus::NeedWrap] {
+    let refusal = StreamError::from_message("session verification failed");
+    let verdict = refusal.clone();
+    let mut harness = Harness::with_verifier(TlsClosing::IgnoreBoth, move |_| Err(verdict.clone()));
+    harness.engine.lock().unwrap().wrap_finishes = true;
+    harness.receive(Unwrap::Plaintext(TlsEngineStatus::Ok, handshake));
+    assert_refused(&harness, &refusal);
+
+    let mut harness = Harness::new(TlsClosing::IgnoreBoth);
+    harness.engine.lock().unwrap().wrap_finishes = true;
+    harness.receive(Unwrap::Plaintext(TlsEngineStatus::Ok, handshake));
+    assert_eq!(harness.observe().plaintext, 1, "{handshake:?}: an accepted session shows it");
+  }
 }
