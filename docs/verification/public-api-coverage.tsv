@@ -36,10 +36,14 @@ pub const fn fraktor_actor_adaptor_std::affinity_pool::AffinityPoolExecutorFacto
 pub const fn fraktor_actor_adaptor_std::affinity_pool::FairDistributionHashCache::threshold(&self) -> usize	std-affinity-pool
 pub const fn fraktor_actor_adaptor_std::affinity_pool::ThrowOnOverflowRejectionHandler::new() -> Self	std-affinity-pool
 pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinConfig::keep_alive_time(self) -> Duration	std-fork-join-executor
+pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinConfig::max_pool_size(self) -> NonZeroUsize	std-fork-join-blocking
+pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinConfig::minimum_runnable(self) -> usize	std-fork-join-blocking
 pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinConfig::new(parallelism: NonZeroUsize) -> Self	std-fork-join-executor
 pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinConfig::parallelism(self) -> NonZeroUsize	std-fork-join-executor
 pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinConfig::task_peeking_mode(self) -> TaskPeekingMode	std-fork-join-executor
 pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinConfig::with_keep_alive_time(mut self, keep_alive_time: Duration) -> Self	std-fork-join-executor
+pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinConfig::with_max_pool_size(mut self, max_pool_size: NonZeroUsize) -> Self	std-fork-join-blocking
+pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinConfig::with_minimum_runnable(mut self, minimum_runnable: usize) -> Self	std-fork-join-blocking
 pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinConfig::with_task_peeking_mode(mut self, task_peeking_mode: TaskPeekingMode) -> Self	std-fork-join-executor
 pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory::new(threads: NonZeroUsize) -> Self	std-fork-join-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory::threads(&self) -> NonZeroUsize	std-fork-join-factory
@@ -2510,6 +2514,7 @@ pub fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutor::with_config(nam
 pub fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory::default_dispatcher() -> Self	std-scaled-dispatcher-factories
 pub fn fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory::internal_dispatcher() -> Self	std-scaled-dispatcher-factories
 pub fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutor::new(name: &str, config: ThreadPoolConfig) -> Self	std-thread-pool-executor
+pub fn fraktor_actor_adaptor_std::thread_pool::blocking<F, R>(f: F) -> R where F: FnOnce() -> R	std-fork-join-blocking
 pub fn fraktor_actor_adaptor_std::thread_pool::scaled_pool_size(floor: usize, multiplier: f64, ceiling: usize) -> usize	std-scaled-pool-size
 pub fn fraktor_actor_adaptor_std::tracing_callsites::RuntimeCallsite::dispatch(&'static self, values: &[& str])	std-runtime-callsites
 pub fn fraktor_actor_adaptor_std::tracing_callsites::callsite(level: Level, target: &str, fields: &[& str]) -> Option<&'static RuntimeCallsite>	std-runtime-callsites

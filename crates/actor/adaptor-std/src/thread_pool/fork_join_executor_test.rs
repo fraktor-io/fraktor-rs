@@ -30,7 +30,7 @@ use std::{
 use fraktor_actor_port::{executor::TaskPeekingMode, DispatcherExecutor, Runnable};
 
 use super::{ForkJoinConfig, ForkJoinExecutor, ForkJoinState, Shared};
-use crate::tests::dilated;
+use crate::{tests::dilated, thread_pool::blocking};
 
 const WAIT: Duration = Duration::from_secs(5);
 
@@ -243,7 +243,7 @@ fn a_replacement_started_after_the_shutdown_runs_what_waits_and_ends() {
     id: u64::MAX,
     name: "late".to_owned(),
     keep_alive_time: Duration::from_secs(60),
-    state: Mutex::new(ForkJoinState::with_peeking_mode(1, TaskPeekingMode::Fifo)),
+    state: Mutex::new(ForkJoinState::with_limits(1, 0x7fff, 1, TaskPeekingMode::Fifo)),
     available: Condvar::new(),
     started: AtomicU64::new(0),
   });
@@ -320,4 +320,253 @@ fn lifo_mode_runs_newest_local_task_first() {
   });
   let ran: Vec<_> = (0..3).map(|_| next(&rx)).collect();
   assert_eq!(ran, [3, 2, 1]);
+}
+
+#[test]
+fn fork_join_config_clamps_max_pool_size_and_preserves_defaults() {
+  let two = NonZeroUsize::new(2).unwrap();
+  let four = NonZeroUsize::new(4).unwrap();
+  let one = NonZeroUsize::new(1).unwrap();
+  let default = ForkJoinConfig::new(two);
+  assert_eq!(default.parallelism(), two);
+  assert_eq!(default.max_pool_size().get(), 0x7fff);
+  assert_eq!(default.minimum_runnable(), 1);
+
+  let clamped = default.with_max_pool_size(one);
+  assert_eq!(clamped.max_pool_size(), two, "max_pool_size cannot be less than parallelism");
+
+  let custom = default.with_max_pool_size(four).with_minimum_runnable(2);
+  assert_eq!(custom.max_pool_size(), four);
+  assert_eq!(custom.minimum_runnable(), 2);
+}
+
+#[test]
+fn managed_blocking_avoids_deadlock_when_all_base_workers_block_on_pool_tasks() {
+  let config = ForkJoinConfig::new(NonZeroUsize::new(2).unwrap())
+    .with_max_pool_size(NonZeroUsize::new(4).unwrap())
+    .with_minimum_runnable(1);
+  let pool = Arc::new(ForkJoinExecutor::with_config("block-avoid", config));
+  let (started_tx, started_rx) = channel();
+  let (done_tx, done_rx) = channel();
+  let (child_tx, child_rx) = channel();
+
+  // Hold both base workers inside blocking sections waiting on tasks submitted to the same pool.
+  for id in 0..2_u32 {
+    let inner = Arc::clone(&pool);
+    let started_tx = started_tx.clone();
+    let done_tx = done_tx.clone();
+    let child_tx = child_tx.clone();
+    submit(&pool, move || {
+      let (reply_tx, reply_rx) = channel();
+      let parent_thread = thread_name();
+      submit(&inner, move || {
+        let helper_thread = thread_name();
+        child_tx.send((id, helper_thread.clone())).unwrap();
+        reply_tx.send(helper_thread).unwrap();
+      });
+      started_tx.send(id).unwrap();
+      let helper_thread = blocking(|| next(&reply_rx));
+      assert_ne!(parent_thread, helper_thread, "compensating thread served the child task");
+      done_tx.send(id).unwrap();
+    });
+  }
+
+  let mut started: Vec<_> = (0..2).map(|_| next(&started_rx)).collect();
+  started.sort_unstable();
+  assert_eq!(started, [0, 1]);
+
+  let mut completed: Vec<_> = (0..2).map(|_| next(&done_rx)).collect();
+  completed.sort_unstable();
+  assert_eq!(completed, [0, 1]);
+  let helpers: Vec<_> = (0..2).map(|_| next(&child_rx)).collect();
+  assert_eq!(helpers.len(), 2);
+}
+
+#[test]
+fn managed_blocking_compensates_tasks_submitted_after_worker_enters_blocking() {
+  let config = ForkJoinConfig::new(NonZeroUsize::new(1).unwrap())
+    .with_max_pool_size(NonZeroUsize::new(2).unwrap())
+    .with_minimum_runnable(1);
+  let pool = Arc::new(ForkJoinExecutor::with_config("block-first", config));
+  let (entered_tx, entered_rx) = channel();
+  let (unblock_tx, unblock_rx) = channel();
+  let (done_tx, done_rx) = channel();
+
+  submit(&pool, move || {
+    let value = blocking(|| {
+      entered_tx.send(thread_name()).unwrap();
+      next(&unblock_rx)
+    });
+    done_tx.send(value).unwrap();
+  });
+
+  let blocked_thread = next(&entered_rx);
+  let (helper_tx, helper_rx) = channel();
+  submit(&pool, move || {
+    helper_tx.send(thread_name()).unwrap();
+    unblock_tx.send(42_u32).unwrap();
+  });
+
+  let helper_thread = next(&helper_rx);
+  assert_ne!(blocked_thread, helper_thread);
+  assert_eq!(next(&done_rx), 42);
+}
+
+#[test]
+fn compensating_worker_count_is_bounded_by_max_pool_size() {
+  let config = ForkJoinConfig::new(NonZeroUsize::new(1).unwrap())
+    .with_max_pool_size(NonZeroUsize::new(3).unwrap())
+    .with_minimum_runnable(1);
+  let pool = Arc::new(ForkJoinExecutor::with_config("bounded-comp", config));
+  let (entered_tx, entered_rx) = channel();
+  let (release_tx, release_rx) = channel();
+  let release_rx = Arc::new(Mutex::new(release_rx));
+
+  // Submit 5 blocking tasks; only 3 total threads (1 base + 2 compensating) may run concurrently.
+  for id in 0..5_u32 {
+    let entered_tx = entered_tx.clone();
+    let release_rx = Arc::clone(&release_rx);
+    submit(&pool, move || {
+      blocking(|| {
+        entered_tx.send((id, thread_name())).unwrap();
+        let rx = release_rx.lock().unwrap();
+        rx.recv_timeout(dilated(WAIT)).unwrap();
+      });
+    });
+  }
+
+  let mut active = BTreeSet::new();
+  for _ in 0..3 {
+    let (_, name) = next(&entered_rx);
+    active.insert(name);
+  }
+  assert_eq!(active.len(), 3, "pool grew to max_pool_size = 3");
+  assert!(
+    entered_rx.recv_timeout(dilated(Duration::from_millis(40))).is_err(),
+    "fourth task must wait while max_pool_size = 3 threads are all blocked"
+  );
+
+  for _ in 0..5 {
+    release_tx.send(()).unwrap();
+  }
+  for _ in 0..2 {
+    next(&entered_rx);
+  }
+}
+
+#[test]
+fn panic_inside_blocking_restores_state_and_nested_blocking_works() {
+  let config = ForkJoinConfig::new(NonZeroUsize::new(1).unwrap())
+    .with_max_pool_size(NonZeroUsize::new(2).unwrap())
+    .with_minimum_runnable(1);
+  let pool = Arc::new(ForkJoinExecutor::with_config("panic-block", config));
+
+  // Nested blocking returns inner value cleanly.
+  let (nested_tx, nested_rx) = channel();
+  submit(&pool, move || {
+    let out = blocking(|| blocking(|| 7_u32 * 6));
+    nested_tx.send(out).unwrap();
+  });
+  assert_eq!(next(&nested_rx), 42);
+
+  // Panic inside nested blocking unwinds both guards and keeps the pool healthy.
+  let (entered_tx, entered_rx) = channel();
+  let (unblock_tx, unblock_rx) = channel();
+  let inner = Arc::clone(&pool);
+  submit(&pool, move || {
+    let (helper_tx, helper_rx) = channel();
+    submit(&inner, move || {
+      helper_tx.send(()).unwrap();
+      next(&unblock_rx);
+    });
+    blocking(|| {
+      entered_tx.send(()).unwrap();
+      next(&helper_rx);
+      blocking(|| panic::panic_any("intentional panic inside blocking"));
+    });
+  });
+
+  next(&entered_rx);
+  unblock_tx.send(()).unwrap();
+
+  // After the panic and helper completion, surplus worker retires and target parallelism is restored.
+  let deadline = Instant::now() + dilated(WAIT);
+  while Arc::strong_count(&pool.shared) > 2 {
+    assert!(Instant::now() < deadline, "surplus thread did not retire after panic unwind");
+    thread::yield_now();
+  }
+
+  let (after_tx, after_rx) = channel();
+  submit(&pool, move || after_tx.send(99_u32).unwrap());
+  assert_eq!(next(&after_rx), 99);
+}
+
+#[test]
+fn blocking_outside_fork_join_worker_runs_directly() {
+  let value = blocking(|| 123_u32);
+  assert_eq!(value, 123);
+
+  let caught = panic::catch_unwind(|| blocking(|| panic::panic_any("off-pool panic")));
+  assert!(caught.is_err());
+}
+
+#[test]
+fn compensating_threads_retire_on_exit_idle_and_shutdown() {
+  let keep_alive = dilated(Duration::from_millis(30));
+  let config = ForkJoinConfig::new(NonZeroUsize::new(1).unwrap())
+    .with_max_pool_size(NonZeroUsize::new(2).unwrap())
+    .with_minimum_runnable(1)
+    .with_keep_alive_time(keep_alive);
+  let pool = Arc::new(ForkJoinExecutor::with_config("retire-comp", config));
+  let (entered_tx, entered_rx) = channel();
+  let (release_tx, release_rx) = channel();
+  let (helper_done_tx, helper_done_rx) = channel();
+  let inner = Arc::clone(&pool);
+
+  submit(&pool, move || {
+    submit(&inner, move || {
+      helper_done_tx.send(thread_name()).unwrap();
+    });
+    blocking(|| {
+      entered_tx.send(()).unwrap();
+      next(&release_rx);
+    });
+  });
+
+  next(&entered_rx);
+  next(&helper_done_rx);
+  release_tx.send(()).unwrap();
+
+  // Both workers expire cleanly once idle past keep-alive.
+  let deadline = Instant::now() + dilated(WAIT);
+  while Arc::strong_count(&pool.shared) > 1 {
+    assert!(Instant::now() < deadline, "workers did not retire on idle");
+    thread::yield_now();
+  }
+
+  // Shutdown while blocked with a queued task still drains and terminates all threads.
+  let (b_tx, b_rx) = channel();
+  let (c_tx, c_rx) = channel();
+  let (done_tx, done_rx) = channel();
+  let inner = Arc::clone(&pool);
+  submit(&pool, move || {
+    let (r_tx, r_rx) = channel();
+    submit(&inner, move || {
+      c_tx.send(()).unwrap();
+      r_tx.send(7_u32).unwrap();
+    });
+    b_tx.send(()).unwrap();
+    let v = blocking(|| next(&r_rx));
+    done_tx.send(v).unwrap();
+  });
+  next(&b_rx);
+  pool.shutdown();
+  next(&c_rx);
+  assert_eq!(next(&done_rx), 7);
+
+  let shutdown_deadline = Instant::now() + dilated(WAIT);
+  while Arc::strong_count(&pool.shared) > 1 {
+    assert!(Instant::now() < shutdown_deadline, "workers did not exit after shutdown");
+    thread::yield_now();
+  }
 }

@@ -25,25 +25,48 @@ use fraktor_actor_port::executor::TaskPeekingMode;
 /// (`ForkJoinPoolConstants.scala:22`: `DefaultKeepAliveMillis = 60000`).
 const DEFAULT_KEEP_ALIVE: Duration = Duration::from_secs(60);
 
+/// The default maximum pool size of Pekko's `PekkoForkJoinPool`
+/// (`ForkJoinPoolConstants.scala:21`: `MaxCap = 0x7FFF`, `reference.conf:499`).
+const DEFAULT_MAX_POOL_SIZE: NonZeroUsize = match NonZeroUsize::new(0x7fff) {
+  | Some(cap) => cap,
+  | None => NonZeroUsize::MIN,
+};
+
+/// The default minimum number of non-blocked (runnable) worker threads
+/// (`ForkJoinExecutorConfigurator.scala:49, 114`: `minimumRunnable: Int = 1`).
+const DEFAULT_MINIMUM_RUNNABLE: usize = 1;
+
 /// The settings of a [`ForkJoinExecutor`](super::ForkJoinExecutor).
 ///
-/// Mirrors Pekko's `fork-join-executor` configuration (`reference.conf:476-490`,
-/// `ForkJoinExecutorConfigurator.scala:50-59, 163-175`,
-/// `ForkJoinPoolConstants.scala:22`).
+/// Mirrors Pekko's `fork-join-executor` configuration (`reference.conf:476-514`,
+/// `ForkJoinExecutorConfigurator.scala:26-59, 108-183`,
+/// `ForkJoinPoolConstants.scala:21-22`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ForkJoinConfig {
   parallelism: NonZeroUsize,
   keep_alive_time: Duration,
   task_peeking_mode: TaskPeekingMode,
+  max_pool_size: NonZeroUsize,
+  minimum_runnable: usize,
 }
 
 impl ForkJoinConfig {
-  /// A fork-join pool with up to `parallelism` worker threads, 60-second idle
-  /// keep-alive (`ForkJoinPoolConstants.scala:22`), and `FIFO` task peeking
-  /// (`reference.conf:488-490`).
+  /// A fork-join pool with up to `parallelism` base worker threads, 60-second
+  /// idle keep-alive (`ForkJoinPoolConstants.scala:22`), `FIFO` task peeking
+  /// (`reference.conf:488-490`), `maximum-pool-size` of `max(parallelism, 32767)`
+  /// (`ForkJoinPoolConstants.scala:21`), and `minimum-runnable = 1`
+  /// (`ForkJoinExecutorConfigurator.scala:49`).
   #[must_use]
   pub const fn new(parallelism: NonZeroUsize) -> Self {
-    Self { parallelism, keep_alive_time: DEFAULT_KEEP_ALIVE, task_peeking_mode: TaskPeekingMode::Fifo }
+    let max_pool_size =
+      if parallelism.get() > DEFAULT_MAX_POOL_SIZE.get() { parallelism } else { DEFAULT_MAX_POOL_SIZE };
+    Self {
+      parallelism,
+      keep_alive_time: DEFAULT_KEEP_ALIVE,
+      task_peeking_mode: TaskPeekingMode::Fifo,
+      max_pool_size,
+      minimum_runnable: DEFAULT_MINIMUM_RUNNABLE,
+    }
   }
 
   /// Sets how long an idle worker thread stays before ending.
@@ -60,7 +83,25 @@ impl ForkJoinConfig {
     self
   }
 
-  /// Returns the configured maximum parallelism.
+  /// Sets the maximum total number of worker threads (base plus compensating
+  /// threads for [`blocking`](super::blocking)), clamped to at least
+  /// [`parallelism`](Self::parallelism) (`reference.conf:492-499`).
+  #[must_use]
+  pub const fn with_max_pool_size(mut self, max_pool_size: NonZeroUsize) -> Self {
+    self.max_pool_size = if max_pool_size.get() < self.parallelism.get() { self.parallelism } else { max_pool_size };
+    self
+  }
+
+  /// Sets the minimum number of non-blocked (runnable) worker threads the pool
+  /// tries to maintain during [`blocking`](super::blocking) sections
+  /// (`reference.conf:501-514`). Setting `0` disables compensation entirely.
+  #[must_use]
+  pub const fn with_minimum_runnable(mut self, minimum_runnable: usize) -> Self {
+    self.minimum_runnable = minimum_runnable;
+    self
+  }
+
+  /// Returns the configured base parallelism.
   #[must_use]
   pub const fn parallelism(self) -> NonZeroUsize {
     self.parallelism
@@ -76,5 +117,19 @@ impl ForkJoinConfig {
   #[must_use]
   pub const fn task_peeking_mode(self) -> TaskPeekingMode {
     self.task_peeking_mode
+  }
+
+  /// Returns the maximum total worker thread count including compensating
+  /// threads.
+  #[must_use]
+  pub const fn max_pool_size(self) -> NonZeroUsize {
+    self.max_pool_size
+  }
+
+  /// Returns the minimum runnable worker count maintained during managed
+  /// blocking (`0` disables compensation).
+  #[must_use]
+  pub const fn minimum_runnable(self) -> usize {
+    self.minimum_runnable
   }
 }

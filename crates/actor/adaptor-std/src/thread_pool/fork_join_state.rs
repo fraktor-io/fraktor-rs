@@ -34,20 +34,26 @@ mod tests;
 type Ticket = (u64, Task);
 
 /// What one worker owns: the tasks its callbacks submitted, how many of them
-/// it claimed in a row, whether a thread is currently spawned for it, and
-/// whether that thread has entered the worker loop yet.
+/// it claimed in a row, whether a thread is currently spawned for it, whether
+/// that thread has entered the worker loop yet, and whether it is currently
+/// inside a managed [`blocking`](super::blocking) section.
 #[derive(Default)]
 struct Slot {
   local: VecDeque<Ticket>,
   streak: usize,
   spawned: bool,
   arrived: bool,
+  blocked: bool,
 }
 
 /// The state of a [`ForkJoinExecutor`](super::ForkJoinExecutor). Each method
 /// is one step of `crates/actor/adaptor-std/specs/impl/std_fork_join_executor_impl.qnt`
-/// and runs under the executor's lock.
+/// and `crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt`,
+/// running under the executor's lock.
 pub(super) struct ForkJoinState {
+  parallelism: usize,
+  max_pool_size: usize,
+  minimum_runnable: usize,
   slots: Vec<Slot>,
   outside: VecDeque<Ticket>,
   peeking_mode: TaskPeekingMode,
@@ -60,15 +66,28 @@ pub(super) struct ForkJoinState {
   signalled: usize,
   /// Threads spawned that have not yet called `arrive`.
   starting: usize,
-  /// The workers without a live thread that has arrived for work.
-  absent: usize,
+  /// Total currently spawned worker threads (base plus compensating).
+  spawned: usize,
+  /// Total spawned worker threads that have called `arrive`.
+  arrived: usize,
+  /// Workers currently inside a managed blocking section.
+  blocked: usize,
   shutdown: bool,
 }
 
 impl ForkJoinState {
-  pub(super) fn with_peeking_mode(workers: usize, peeking_mode: TaskPeekingMode) -> Self {
+  pub(super) fn with_limits(
+    parallelism: usize,
+    max_pool_size: usize,
+    minimum_runnable: usize,
+    peeking_mode: TaskPeekingMode,
+  ) -> Self {
+    let max_pool_size = max_pool_size.max(parallelism);
     Self {
-      slots: (0..workers).map(|_| Slot::default()).collect(),
+      parallelism,
+      max_pool_size,
+      minimum_runnable,
+      slots: (0..parallelism).map(|_| Slot::default()).collect(),
       outside: VecDeque::new(),
       peeking_mode,
       submitted: 0,
@@ -77,9 +96,38 @@ impl ForkJoinState {
       asleep: 0,
       signalled: 0,
       starting: 0,
-      absent: workers,
+      spawned: 0,
+      arrived: 0,
+      blocked: 0,
       shutdown: false,
     }
+  }
+
+  /// Target total worker limit given the current number of blocked workers,
+  /// bounded by `max_pool_size`.
+  ///
+  /// Mirrors Pekko v2.0.0 `fork-join-executor.maximum-pool-size` and
+  /// `minimum-runnable` (`reference.conf:492-514`): when `blocked == 0` or
+  /// `minimum_runnable == 0`, the limit equals `parallelism`; otherwise the
+  /// pool compensates up to `max(parallelism, blocked + min(minimum_runnable, parallelism))`
+  /// capped at `max_pool_size`.
+  pub(super) fn effective_limit(&self) -> usize {
+    let min_runnable = self.minimum_runnable.min(self.parallelism);
+    if self.blocked == 0 || min_runnable == 0 {
+      self.parallelism
+    } else {
+      self.parallelism.max(self.blocked.saturating_add(min_runnable)).min(self.max_pool_size)
+    }
+  }
+
+  /// Whether the pool currently has more spawned workers than its target
+  /// `effective_limit`.
+  pub(super) fn is_surplus(&self) -> bool {
+    self.spawned > self.effective_limit()
+  }
+
+  fn spawnable_slots(&self) -> usize {
+    self.effective_limit().saturating_sub(self.spawned)
   }
 
   pub(super) const fn is_shutdown(&self) -> bool {
@@ -96,9 +144,10 @@ impl ForkJoinState {
     !self.shutdown || self.pending > 0
   }
 
-  /// Whether every worker has a task or is on its way to one.
-  pub(super) const fn is_at_full_throttle(&self) -> bool {
-    self.asleep + self.absent == 0
+  /// Whether every worker up to `effective_limit` has a task or is on its way
+  /// to one.
+  pub(super) fn is_at_full_throttle(&self) -> bool {
+    self.asleep == 0 && self.arrived >= self.effective_limit()
   }
 
   /// Counts the worker `slot`, whose thread comes for a task, as present. The
@@ -106,47 +155,118 @@ impl ForkJoinState {
   pub(super) fn arrive(&mut self, slot: usize) {
     if !self.slots[slot].arrived {
       self.slots[slot].arrived = true;
-      self.slots[slot].spawned = true;
-      self.absent -= 1;
+      self.arrived += 1;
+      if !self.slots[slot].spawned {
+        self.slots[slot].spawned = true;
+        self.spawned += 1;
+      }
       self.starting = self.starting.saturating_sub(1);
     }
   }
 
-  /// Counts the worker `slot`, whose thread ends after shutdown or idle
-  /// keep-alive timeout, as absent until another thread is spawned for it.
+  /// Counts the worker `slot`, whose thread ends after shutdown, surplus
+  /// retirement, or idle keep-alive timeout, as absent until another thread is
+  /// spawned for it.
   pub(super) fn leave(&mut self, slot: usize) {
+    if self.slots[slot].blocked {
+      self.slots[slot].blocked = false;
+      self.blocked -= 1;
+    }
     if self.slots[slot].arrived {
       self.slots[slot].arrived = false;
-      self.absent += 1;
+      self.arrived -= 1;
     }
-    self.slots[slot].spawned = false;
+    if self.slots[slot].spawned {
+      self.slots[slot].spawned = false;
+      self.spawned -= 1;
+    }
+  }
+
+  /// Retires a surplus worker on `slot` and returns `true` if a sleeping
+  /// worker must be woken to serve still-pending tasks.
+  pub(super) fn retire_surplus(&mut self, slot: usize) -> bool {
+    self.leave(slot);
+    if self.pending > 0 && wakes_peer(self.pending, self.asleep, self.signalled) {
+      self.asleep -= 1;
+      self.signalled += 1;
+      return true;
+    }
+    false
   }
 
   /// Replaces a panicked worker thread on `slot` while the pool still needs
-  /// workers, counting the replacement in `starting` until it calls `arrive`
-  /// so concurrent submissions do not spawn an extra worker on an idle slot.
-  pub(super) fn replace(&mut self, slot: usize, start: impl FnOnce(usize) -> io::Result<()>) -> bool {
+  /// workers, or retires `slot` immediately when the pool has surplus workers.
+  /// Returns `(should_stop_loop, notify_one)`.
+  pub(super) fn replace(&mut self, slot: usize, start: impl FnOnce(usize) -> io::Result<()>) -> (bool, bool) {
+    if self.is_surplus() {
+      let wakes = self.retire_surplus(slot);
+      return (true, wakes);
+    }
     if !self.needs_workers() || start(slot).is_err() {
-      return false;
+      return (false, false);
+    }
+    if self.slots[slot].blocked {
+      self.slots[slot].blocked = false;
+      self.blocked -= 1;
     }
     if self.slots[slot].arrived {
       self.slots[slot].arrived = false;
-      self.absent += 1;
+      self.arrived -= 1;
     }
-    self.slots[slot].spawned = true;
+    if !self.slots[slot].spawned {
+      self.slots[slot].spawned = true;
+      self.spawned += 1;
+    }
     self.starting += 1;
-    true
+    (true, false)
   }
 
   /// Returns whether at least one worker thread is currently live or starting.
-  pub(super) fn has_live_worker(&self) -> bool {
-    self.slots.iter().any(|slot| slot.spawned)
+  pub(super) const fn has_live_worker(&self) -> bool {
+    self.spawned > 0
+  }
+
+  /// Marks `slot` as entering a managed blocking section and compensates with
+  /// a woken sleeper or newly spawned compensating worker when tasks are
+  /// waiting and the effective limit allows it. Returns `true` when the caller
+  /// should notify one sleeping worker.
+  pub(super) fn enter_blocking(&mut self, slot: usize, start: impl FnOnce(usize) -> io::Result<()>) -> bool {
+    if self.slots[slot].blocked {
+      return false;
+    }
+    self.slots[slot].blocked = true;
+    self.blocked += 1;
+    if !self.needs_workers() || self.pending == 0 {
+      return false;
+    }
+    if wakes_peer(self.pending, self.asleep, self.signalled) {
+      self.asleep -= 1;
+      self.signalled += 1;
+      return true;
+    }
+    let unspawned = self.spawnable_slots();
+    if spawns_worker(self.pending, self.asleep, self.signalled, self.starting, unspawned) {
+      drop(self.try_spawn_worker(start));
+    }
+    false
+  }
+
+  /// Marks `slot` as leaving a managed blocking section. Returns `true` when
+  /// sleeping surplus workers should be woken so they can retire and restore
+  /// target parallelism.
+  pub(super) fn exit_blocking(&mut self, slot: usize) -> bool {
+    if !self.slots[slot].blocked {
+      return false;
+    }
+    self.slots[slot].blocked = false;
+    self.blocked -= 1;
+    self.is_surplus() && self.asleep > 0
   }
 
   /// Queues `task` under the pool's lock, waking a sleeping worker or lazily
-  /// starting a new worker thread via `start` on an idle slot (up to
-  /// configured parallelism). Returns `true` when the caller should notify one
-  /// sleeping worker.
+  /// starting a new worker thread via `start` on an idle or compensating slot
+  /// (up to `effective_limit`). Returns `true` when the caller should notify
+  /// one sleeping worker.
   pub(super) fn submit(
     &mut self,
     origin: Option<usize>,
@@ -164,24 +284,41 @@ impl ForkJoinState {
       self.signalled += 1;
       return Ok(true);
     }
-    let unspawned = self.slots.iter().filter(|slot| !slot.spawned).count();
+    let unspawned = self.spawnable_slots();
     if spawns_worker(next_pending, self.asleep, self.signalled, self.starting, unspawned) {
-      if let Some(slot) = self.slots.iter().position(|slot| !slot.spawned) {
-        match start(slot) {
-          | Ok(()) => {
-            self.slots[slot].spawned = true;
-            self.starting += 1;
-          },
-          | Err(error) => {
-            if !self.has_live_worker() {
-              return Err(RejectedExecution::new(task).with_cause(Box::new(error)));
-            }
-          },
+      if let Err(error) = self.try_spawn_worker(start) {
+        if !self.has_live_worker() {
+          return Err(RejectedExecution::new(task).with_cause(Box::new(error)));
         }
       }
     }
     self.push_task(origin, task);
     Ok(false)
+  }
+
+  fn try_spawn_worker(&mut self, start: impl FnOnce(usize) -> io::Result<()>) -> io::Result<()> {
+    let (slot, pushed) = match self.slots.iter().position(|slot| !slot.spawned) {
+      | Some(slot) => (slot, false),
+      | None if self.slots.len() < self.effective_limit() => {
+        self.slots.push(Slot::default());
+        (self.slots.len() - 1, true)
+      },
+      | None => return Ok(()),
+    };
+    match start(slot) {
+      | Ok(()) => {
+        self.slots[slot].spawned = true;
+        self.spawned += 1;
+        self.starting += 1;
+        Ok(())
+      },
+      | Err(error) => {
+        if pushed {
+          self.slots.pop();
+        }
+        Err(error)
+      },
+    }
   }
 
   fn push_task(&mut self, origin: Option<usize>, task: Task) {
@@ -231,10 +368,11 @@ impl ForkJoinState {
     self.asleep += 1;
   }
 
-  /// Whether a sleeping worker sleeps on: no signal is left to answer, and
-  /// the executor takes tasks.
-  pub(super) const fn keeps_sleeping(&self) -> bool {
-    self.signalled == 0 && !self.shutdown
+  /// Whether a sleeping worker sleeps on: no signal is left to answer, the
+  /// executor takes tasks, and the pool does not hold surplus workers above
+  /// its effective limit.
+  pub(super) fn keeps_sleeping(&self) -> bool {
+    self.signalled == 0 && !self.shutdown && !self.is_surplus()
   }
 
   /// Counts a sleeping worker as awake. It answers the signal, if there is
