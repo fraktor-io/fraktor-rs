@@ -127,6 +127,15 @@ structure compression_table.heavy_hitter_capacity.HeavyHitterCapacity where
   adjusted_max : Std.U32
   table_capacity : Std.U32
 
+/-- [fraktor_remote_kernel_domain::compression_table::hit_sampler::HitSampler]
+    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 27:0-32:1
+    Visibility: public -/
+structure compression_table.hit_sampler.HitSampler where
+  message_count : Std.U64
+  heavy_hitter_mask : Std.U64
+  tick_timestamp_nanos : Std.U64
+  tick_message_count : Std.U64
+
 /-- [fraktor_remote_kernel_domain::compression_table::table_version::TableVersion]
     Source: 'crates/remote/kernel-domain/src/compression_table/table_version.rs', lines 21:0-23:1
     Visibility: public -/

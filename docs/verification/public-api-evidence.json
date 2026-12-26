@@ -6348,5 +6348,26 @@
       "crates/remote/kernel/specs/interface/remote_actor_ref_resolve_cache_contract.qnt#neverKeepsTheTemporary"
     ],
     "scope": "Which references the resolve cache of a remote system keeps: those that lead to an actor and serve more than one request, and the hash that gives a path its slot. The replay resolves paths through the serializers of a real actor system while actors stop, start and answer an ask."
+  },
+  "remote-compression-sampling": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_mask_boundaries",
+      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_mask_for_rate_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_on_tick_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_rate_per_second_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_record_message_disabled",
+      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_record_message_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_should_record_disabled",
+      "tools/lean/product/RemoteDomain/Proofs.lean#hit_sampler_should_record_unmasked"
+    ],
+    "mbt": [
+      "remote-compression-sampling"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_compression_sampling_contract.qnt#disabledNeverAdvertises",
+      "crates/remote/kernel/specs/interface/remote_compression_sampling_contract.qnt#timersMatchSettings",
+      "crates/remote/kernel/specs/interface/remote_compression_sampling_contract.qnt#validMask"
+    ],
+    "scope": "Adaptive compression hit sampling, table max limits including off, and advertisement timer cadence."
   }
 }

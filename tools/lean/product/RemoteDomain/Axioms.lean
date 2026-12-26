@@ -141,3 +141,11 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.path_hash_with_injective
 #print axioms RemoteDomain.Proofs.path_hash_with_separates_ascii
 #print axioms RemoteDomain.Proofs.path_hash_matches_java
+#print axioms RemoteDomain.Proofs.hit_sampler_mask_for_rate_spec
+#print axioms RemoteDomain.Proofs.hit_sampler_mask_boundaries
+#print axioms RemoteDomain.Proofs.hit_sampler_rate_per_second_spec
+#print axioms RemoteDomain.Proofs.hit_sampler_should_record_disabled
+#print axioms RemoteDomain.Proofs.hit_sampler_should_record_unmasked
+#print axioms RemoteDomain.Proofs.hit_sampler_on_tick_spec
+#print axioms RemoteDomain.Proofs.hit_sampler_record_message_disabled
+#print axioms RemoteDomain.Proofs.hit_sampler_record_message_spec

@@ -29,8 +29,8 @@
 //   the counter too. See docs/pekko-differences/451-lookup-before-handshake.yaml.
 // - `seen` is a set. Pekko counts frequencies; which manifests win belongs to
 //   remote_heavy_hitters.qnt and the frequency sketch.
-// - Every frame is counted. Pekko samples above 1000 messages per second. See
-//   docs/pekko-differences/451-compression-hit-sampling.yaml.
+// - Adaptive hit sampling and compression limits belong to
+//   remote_compression_sampling_contract.qnt; this spec runs below the 1,000 msg/s threshold.
 // - `mutant`, `offered`, `sent`, `fromPeer` and `idleOffer` exist only to observe the walk. Pekko has no such state.
 //
 // Observed by the replay: every variable except `mutant`, `seen`, `fromPeer`, `used` and `idleOffer`.

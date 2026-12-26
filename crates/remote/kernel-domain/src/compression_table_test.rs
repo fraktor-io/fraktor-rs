@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 use super::{
-  CompressionIndex, CountMinBucket, HeavyHitterCapacity, InboundTableVersions, SketchDimensions, TableSlot,
+  CompressionIndex, CountMinBucket, HeavyHitterCapacity, HitSampler, InboundTableVersions, SketchDimensions, TableSlot,
   TableVersion,
 };
 
@@ -97,4 +97,44 @@ fn sketch_dimensions_and_heavy_hitter_capacity_validate_bounds() {
   assert!(!cap.is_disabled() && (cap.max(), cap.adjusted_max(), cap.table_capacity()) == (4, 4, 8));
   assert!(cap.hash_slot(i32::MIN) < cap.table_capacity() && cap.next_slot(7) == 0);
   assert!(!HeavyHitterCapacity::qualifies_new(0, 0) && HeavyHitterCapacity::qualifies_new(1, 0));
+}
+
+#[test]
+fn hit_sampler_selects_masks_at_all_rate_boundaries() {
+  assert_eq!(HitSampler::mask_for_rate(0), HitSampler::MASK_NONE);
+  assert_eq!(HitSampler::mask_for_rate(999), HitSampler::MASK_NONE);
+  assert_eq!(HitSampler::mask_for_rate(1_000), HitSampler::MASK_64);
+  assert_eq!(HitSampler::mask_for_rate(1_001), HitSampler::MASK_64);
+  assert_eq!(HitSampler::mask_for_rate(9_999), HitSampler::MASK_64);
+  assert_eq!(HitSampler::mask_for_rate(10_000), HitSampler::MASK_128);
+  assert_eq!(HitSampler::mask_for_rate(10_001), HitSampler::MASK_128);
+  assert_eq!(HitSampler::mask_for_rate(99_999), HitSampler::MASK_128);
+  assert_eq!(HitSampler::mask_for_rate(100_000), HitSampler::MASK_256);
+  assert_eq!(HitSampler::mask_for_rate(100_001), HitSampler::MASK_256);
+  assert_eq!(HitSampler::mask_for_rate(u64::MAX), HitSampler::MASK_256);
+}
+
+#[test]
+fn hit_sampler_computes_rate_and_respects_enabled_flag() {
+  assert_eq!(HitSampler::rate_per_second(0, 0), 0);
+  assert_eq!(HitSampler::rate_per_second(1_000, HitSampler::NANOS_PER_SECOND), 1_000);
+  assert_eq!(HitSampler::rate_per_second(u64::MAX, 1), u64::MAX);
+  assert!(!HitSampler::should_record(false, 0, HitSampler::MASK_NONE));
+  assert!(HitSampler::should_record(true, 64, HitSampler::MASK_64));
+  assert!(!HitSampler::should_record(true, 65, HitSampler::MASK_64));
+
+  let mut sampler = HitSampler::new(0);
+  for _ in 0..1_000 {
+    let (next, recorded) = sampler.record_message(500_000_000, true);
+    assert!(recorded);
+    sampler = next;
+  }
+  let (next, recorded) = sampler.record_message(HitSampler::NANOS_PER_SECOND, true);
+  assert_eq!(next.heavy_hitter_mask(), HitSampler::MASK_64);
+  assert_eq!(next.message_count(), 1_001);
+  assert!(!recorded);
+
+  let (disabled_next, disabled_recorded) = next.record_message(HitSampler::NANOS_PER_SECOND, false);
+  assert!(!disabled_recorded);
+  assert_eq!(disabled_next.message_count(), 1_002);
 }

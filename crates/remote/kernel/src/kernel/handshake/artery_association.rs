@@ -17,6 +17,8 @@
 //! One association with its outbound control lane (`Handshake.scala:81-335`,
 //! `Association.scala:289-328`).
 
+use alloc::collections::VecDeque;
+
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel_domain::handshake::{
@@ -26,6 +28,7 @@ use fraktor_remote_port::{RemoteClockPort, RemoteTimerPort, TimerKey};
 
 use super::{AssociationState, HandshakeMessage, HandshakeOutlet, HandshakeReply, HandshakeSettings, OutboundItem};
 use crate::kernel::{
+  artery::artery_settings::CompressionValues,
   compression::{AssociationCompression, CompressionMessage, TableKind},
   control::{HandshakeReq, HandshakeRsp, UniqueAddress},
   timer::{RemoteTimerSignal, SchedulerRemoteTimer},
@@ -43,8 +46,10 @@ pub struct ArteryAssociation<M, O, T, C> {
   local: UniqueAddress,
   remote: Address,
   settings: HandshakeSettings,
+  compression_settings: CompressionValues,
   state: AssociationState,
   compression: Option<AssociationCompression>,
+  pending_advertisements: VecDeque<CompressionMessage>,
   phase: HandshakePhase,
   demand: bool,
   offered: Option<M>,
@@ -65,8 +70,8 @@ where
   T: RemoteTimerPort,
   C: RemoteClockPort,
 {
-  /// Starts the lane of an association with `state` (`preStart`): the handshake deadline and the
-  /// liveness probe are armed.
+  /// Starts the lane of an association with `state` (`preStart`): the handshake deadline, the
+  /// liveness probe, and any enabled compression advertisement timers are armed.
   #[must_use]
   pub fn new(
     local: UniqueAddress,
@@ -77,13 +82,33 @@ where
     timers: T,
     clock: C,
   ) -> Self {
-    let compression = state.peer_uid().map(AssociationCompression::new);
+    Self::with_compression_settings(local, remote, settings, CompressionValues::default(), state, outlet, timers, clock)
+  }
+
+  /// Starts the lane of an association with explicit compression `compression_settings`
+  /// (`ArterySettings.scala:304-341`, `Codecs.scala:407-418`).
+  #[must_use]
+  #[expect(clippy::too_many_arguments, reason = "mirrors ArteryAssociation::new with explicit compression settings")]
+  pub fn with_compression_settings(
+    local: UniqueAddress,
+    remote: Address,
+    settings: HandshakeSettings,
+    compression_settings: CompressionValues,
+    state: AssociationState,
+    outlet: O,
+    timers: T,
+    clock: C,
+  ) -> Self {
+    let now_nanos = clock.now_nanos();
+    let compression = state.peer_uid().map(|uid| AssociationCompression::new(uid, compression_settings, now_nanos));
     let mut association = Self {
       local,
       remote,
       settings,
+      compression_settings,
       state,
       compression,
+      pending_advertisements: VecDeque::new(),
       phase: HandshakePhase::Start,
       demand: false,
       offered: None,
@@ -185,6 +210,16 @@ where
         }
       },
       | TimerKey::AdvertisementResend => {},
+      | TimerKey::AdvertiseActorRefs => {
+        if let Some(message) = self.advertise_used(TableKind::ActorRef) {
+          self.pending_advertisements.push_back(message);
+        }
+      },
+      | TimerKey::AdvertiseManifests => {
+        if let Some(message) = self.advertise_used(TableKind::Manifest) {
+          self.pending_advertisements.push_back(message);
+        }
+      },
     }
   }
 
@@ -294,8 +329,10 @@ where
       return;
     }
     self.state.retire_peer();
+    self.pending_advertisements.clear();
+    let now_nanos = self.clock.now_nanos();
     if let Some(compression) = &mut self.compression {
-      compression.on_quarantine();
+      compression.on_quarantine(now_nanos);
     }
     if self.phase.is_running() {
       self.shut_down(HandshakePhase::Stopped);
@@ -319,6 +356,28 @@ where
   #[must_use]
   pub const fn state(&self) -> &AssociationState {
     &self.state
+  }
+
+  /// The compression settings configured for this association.
+  #[must_use]
+  pub const fn compression_settings(&self) -> &CompressionValues {
+    &self.compression_settings
+  }
+
+  /// Takes the next compression advertisement produced by a scheduled
+  /// [`TimerKey::AdvertiseActorRefs`] or [`TimerKey::AdvertiseManifests`] timer firing.
+  #[must_use]
+  pub fn take_advertisement(&mut self) -> Option<CompressionMessage> {
+    self.pending_advertisements.pop_front()
+  }
+
+  /// Updates the adaptive compression hit-sampling mask using the association's clock
+  /// (`Codecs.scala:581-595`).
+  pub fn on_sampling_tick(&mut self) {
+    let now_nanos = self.clock.now_nanos();
+    if let Some(compression) = &mut self.compression {
+      compression.on_sampling_tick(now_nanos);
+    }
   }
 
   /// The compression tables shared with the peer; `None` until a handshake completed.
@@ -444,10 +503,15 @@ where
   }
 
   fn register_peer(&mut self, uid: u64) {
+    let replaced = self.state.is_replaced_by(uid);
     self.state.register(uid);
+    if replaced {
+      self.pending_advertisements.clear();
+    }
+    let now_nanos = self.clock.now_nanos();
     match &mut self.compression {
-      | Some(compression) => compression.on_handshake(uid),
-      | None => self.compression = Some(AssociationCompression::new(uid)),
+      | Some(compression) => compression.on_handshake(uid, now_nanos),
+      | None => self.compression = Some(AssociationCompression::new(uid, self.compression_settings, now_nanos)),
     }
   }
 
@@ -456,6 +520,22 @@ where
     self.timers.schedule_once(TimerKey::HandshakeTimeout, self.settings.timeout);
     if let Some(interval) = self.settings.liveness_probe_interval {
       self.timers.schedule_with_fixed_delay(TimerKey::LivenessProbe, interval);
+    }
+    if self.compression_settings.actor_refs.enabled()
+      && !self.compression_settings.actor_refs.advertisement_interval.is_zero()
+    {
+      self.timers.schedule_with_fixed_delay(
+        TimerKey::AdvertiseActorRefs,
+        self.compression_settings.actor_refs.advertisement_interval,
+      );
+    }
+    if self.compression_settings.manifests.enabled()
+      && !self.compression_settings.manifests.advertisement_interval.is_zero()
+    {
+      self.timers.schedule_with_fixed_delay(
+        TimerKey::AdvertiseManifests,
+        self.compression_settings.manifests.advertisement_interval,
+      );
     }
   }
 
@@ -482,6 +562,9 @@ where
     self.cancel_handshake_timers();
     self.timers.cancel(TimerKey::InjectHandshake);
     self.timers.cancel(TimerKey::LivenessProbe);
+    self.timers.cancel(TimerKey::AdvertiseActorRefs);
+    self.timers.cancel(TimerKey::AdvertiseManifests);
+    self.pending_advertisements.clear();
   }
 
   fn cancel_handshake_timers(&mut self) {

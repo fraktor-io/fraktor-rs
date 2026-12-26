@@ -20,6 +20,7 @@
 mod compression_index;
 mod count_min_bucket;
 mod heavy_hitter_capacity;
+mod hit_sampler;
 mod inbound_table_versions;
 mod sketch_dimensions;
 mod table_slot;
@@ -32,6 +33,7 @@ mod tests;
 pub use compression_index::CompressionIndex;
 pub use count_min_bucket::CountMinBucket;
 pub use heavy_hitter_capacity::HeavyHitterCapacity;
+pub use hit_sampler::HitSampler;
 pub use inbound_table_versions::InboundTableVersions;
 pub use sketch_dimensions::SketchDimensions;
 pub use table_slot::TableSlot;

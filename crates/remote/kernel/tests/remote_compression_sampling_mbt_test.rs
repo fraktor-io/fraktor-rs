@@ -1,0 +1,677 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2016-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Adaptive compression hit sampling, table size limits (`actor-refs.max` / `manifests.max`
+//! including `off`), and scheduler-driven advertisement intervals (#451).
+//!
+//! Includes unit/integration tests and the dual-mode MBT replay of
+//! `specs/interface/remote_compression_sampling_contract.qnt`.
+
+mod support {
+  mod test_host;
+  mod test_node;
+  mod test_time;
+
+  pub(super) use test_node::TestNode;
+  pub(super) use test_time::TestTime;
+}
+
+use std::borrow::Cow;
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::rc::Rc;
+use std::result;
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use fraktor_actor_kernel::kernel::{
+  actor::{supervision::ActorError, Actor, ActorContext, Props},
+  message::Message,
+};
+use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_kernel::kernel::{
+  artery::artery_settings::{AdvertisementValues, CompressionValues, HeavyHitterSketch},
+  compression::{CompressionMessage, TableKind},
+  connection::{InboundConnection, InboundEvent, OwnControlLane},
+  control::{ControlCodec, HandshakeReq, UniqueAddress},
+  envelope::{EnvelopeHeader, HeaderRef},
+  handshake::{
+    ArteryAssociation, AssociationState, ControlSender, HandshakeMessage, HandshakeOutlet, HandshakeReply,
+    HandshakeTransportSettings, OutboundItem,
+  },
+  timer::{RemoteTimerSignal, SchedulerRemoteTimer},
+};
+use fraktor_remote_kernel_domain::{
+  compression_table::HitSampler,
+  envelope_header::FixedHeader,
+  framing::{FrameLength, StreamId, TcpMagic},
+};
+use fraktor_remote_port::{RemoteClockPort, RemoteSerializerPort, TimerKey};
+use fraktor_remote_testkit::{FakeClock, FakeTimer};
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Driver, Result, State, Step,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::to_value;
+use support::{TestNode, TestTime};
+
+const LOCAL_UID: u64 = 1;
+const PEER_UID: u64 = 10;
+
+struct EchoSerializer;
+
+impl RemoteSerializerPort<String> for EchoSerializer {
+  type Error = ();
+
+  fn identifier(&self, _: &String) -> result::Result<u32, Self::Error> {
+    Ok(99)
+  }
+
+  fn manifest<'a>(&'a self, message: &'a String) -> result::Result<Cow<'a, str>, Self::Error> {
+    Ok(Cow::Borrowed(message))
+  }
+
+  fn serialize(&self, _: &String, _: &mut dyn FnMut(&[u8])) -> result::Result<(), ()> {
+    Ok(())
+  }
+
+  fn deserialize(&self, _: u32, manifest: &str, _: &[u8]) -> Option<String> {
+    Some(manifest.to_owned())
+  }
+}
+
+struct DiscardOutlet;
+
+impl HandshakeOutlet<String> for DiscardOutlet {
+  fn push(&mut self, _: OutboundItem<String>) {}
+}
+
+impl ControlSender for DiscardOutlet {
+  fn send_control(&mut self, _: HandshakeReply) {}
+
+  fn send_compression(&mut self, _: &CompressionMessage) {}
+}
+
+fn local_address() -> UniqueAddress {
+  UniqueAddress::new(Address::with_host_port("pekko", "local", "localhost", 2551), LOCAL_UID)
+}
+
+fn peer_address() -> UniqueAddress {
+  UniqueAddress::new(Address::with_host_port("pekko", "peer", "localhost", 2552), PEER_UID)
+}
+
+fn encode_user_frame(sender: &str, recipient: &str, manifest: &str) -> Vec<u8> {
+  let header = EnvelopeHeader {
+    version: FixedHeader::HIGHEST_VERSION,
+    actor_ref_table_version: 0,
+    manifest_table_version: 0,
+    origin_uid: PEER_UID,
+    serializer: 99,
+    sender: Some(HeaderRef::Literal(sender.to_owned())),
+    recipient: Some(HeaderRef::Literal(recipient.to_owned())),
+    manifest: HeaderRef::Literal(manifest.to_owned()),
+    metadata: None,
+  };
+  let mut body = Vec::new();
+  header.encode(&mut body).expect("encodable header");
+  let size = u32::try_from(body.len()).expect("frame size");
+  [FrameLength::encode_header(size).as_slice(), &body].concat()
+}
+
+struct Harness {
+  clock: FakeClock,
+  association: ArteryAssociation<String, DiscardOutlet, FakeTimer, FakeClock>,
+  control: InboundConnection<EchoSerializer>,
+  ordinary: InboundConnection<EchoSerializer>,
+}
+
+impl Harness {
+  fn new(compression_settings: CompressionValues) -> Self {
+    let clock = FakeClock::default();
+    let association = ArteryAssociation::with_compression_settings(
+      local_address(),
+      peer_address().address().clone(),
+      HandshakeTransportSettings::DEFAULT.lane(StreamId::Ordinary),
+      compression_settings,
+      AssociationState::new(),
+      DiscardOutlet,
+      FakeTimer::new(clock.clone()),
+      clock.clone(),
+    );
+    let mut harness = Self {
+      clock,
+      association,
+      control: InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], EchoSerializer),
+      ordinary: InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], EchoSerializer),
+    };
+    harness.receive(StreamId::Control, &TcpMagic::DEFAULT.connection_header(StreamId::Control));
+    harness.receive(StreamId::Ordinary, &TcpMagic::DEFAULT.connection_header(StreamId::Ordinary));
+    let req = HandshakeReq::new(peer_address(), local_address().address().clone());
+    let frame = ControlCodec::encode(&HandshakeMessage::Request(req), PEER_UID).expect("handshake");
+    harness.receive(StreamId::Control, &frame);
+    harness
+  }
+
+  fn receive(&mut self, stream: StreamId, bytes: &[u8]) {
+    let conn = match stream {
+      | StreamId::Control => &mut self.control,
+      | StreamId::Ordinary | StreamId::Large => &mut self.ordinary,
+    };
+    conn
+      .receive(bytes, &mut self.association, OwnControlLane, |event| {
+        if let InboundEvent::Dropped(error) = event {
+          panic!("unexpected drop: {error:?}");
+        }
+      })
+      .expect("valid framing");
+  }
+
+  fn send_user(&mut self, sender: &str, recipient: &str, manifest: &str) {
+    let frame = encode_user_frame(sender, recipient, manifest);
+    self.receive(StreamId::Ordinary, &frame);
+  }
+
+  fn ack(&mut self, message: &CompressionMessage) {
+    if let CompressionMessage::Advertisement { kind, table, .. } = message {
+      let ack = CompressionMessage::Ack { kind: *kind, from: peer_address(), version: table.version() };
+      let frame = ControlCodec::encode_compression(&ack, PEER_UID).expect("ack");
+      self.receive(StreamId::Control, &frame);
+    }
+  }
+}
+
+#[test]
+fn adaptive_sampling_mask_transitions_at_every_threshold_boundary() {
+  let mut harness = Harness::new(CompressionValues::default());
+  let frame = encode_user_frame("pekko://peer@localhost:2552/user/a", "pekko://local@localhost:2551/user/b", "m");
+
+  // 999 msgs in 1s -> rate = 999 -> mask 0
+  for _ in 0..999 {
+    harness.receive(StreamId::Ordinary, &frame);
+  }
+  harness.clock.advance(Duration::from_secs(1));
+  harness.association.on_sampling_tick();
+  assert_eq!(harness.association.compression().expect("peer").sampler().heavy_hitter_mask(), HitSampler::MASK_NONE);
+
+  // 1,000 msgs in 1s -> rate = 1,000 -> mask 63
+  for _ in 0..1_000 {
+    harness.receive(StreamId::Ordinary, &frame);
+  }
+  harness.clock.advance(Duration::from_secs(1));
+  harness.association.on_sampling_tick();
+  assert_eq!(harness.association.compression().expect("peer").sampler().heavy_hitter_mask(), HitSampler::MASK_64);
+
+  // 10,000 msgs in 1s -> rate = 10,000 -> mask 127
+  for _ in 0..10_000 {
+    harness.receive(StreamId::Ordinary, &frame);
+  }
+  harness.clock.advance(Duration::from_secs(1));
+  harness.association.on_sampling_tick();
+  assert_eq!(harness.association.compression().expect("peer").sampler().heavy_hitter_mask(), HitSampler::MASK_128);
+
+  // 100 msgs in 1 ms -> rate = 100,000 -> mask 255
+  for _ in 0..100 {
+    harness.receive(StreamId::Ordinary, &frame);
+  }
+  harness.clock.advance(Duration::from_millis(1));
+  harness.association.on_sampling_tick();
+  assert_eq!(harness.association.compression().expect("peer").sampler().heavy_hitter_mask(), HitSampler::MASK_256);
+
+  // Idle 1s -> rate = 0 -> mask returns to 0
+  harness.clock.advance(Duration::from_secs(1));
+  harness.association.on_sampling_tick();
+  assert_eq!(harness.association.compression().expect("peer").sampler().heavy_hitter_mask(), HitSampler::MASK_NONE);
+}
+
+#[test]
+fn auto_tick_on_elapsed_second_enables_sampling_without_explicit_tick() {
+  let mut harness = Harness::new(CompressionValues::default());
+  let frame = encode_user_frame("pekko://peer@localhost:2552/user/a", "pekko://local@localhost:2551/user/b", "m");
+  for _ in 0..1_000 {
+    harness.receive(StreamId::Ordinary, &frame);
+  }
+  // Advancing 1 second and receiving the next message automatically updates the sampling mask.
+  harness.clock.advance(Duration::from_secs(1));
+  harness.receive(StreamId::Ordinary, &frame);
+  assert_eq!(harness.association.compression().expect("peer").sampler().heavy_hitter_mask(), HitSampler::MASK_64);
+}
+
+#[test]
+fn compression_max_limits_and_off_are_enforced_per_table_and_sketch() {
+  // Both off (None and Some(0)): no timers armed, no hits recorded, no advertisements.
+  for off in [None, Some(0)] {
+    let settings = CompressionValues {
+      frequency_sketch: HeavyHitterSketch::Fast,
+      actor_refs: AdvertisementValues { max: off, advertisement_interval: Duration::from_secs(5) },
+      manifests: AdvertisementValues { max: off, advertisement_interval: Duration::from_secs(5) },
+    };
+    let mut harness = Harness::new(settings);
+    assert!(!harness.association.timers().is_scheduled(TimerKey::AdvertiseActorRefs));
+    assert!(!harness.association.timers().is_scheduled(TimerKey::AdvertiseManifests));
+    harness.send_user("pekko://peer@localhost:2552/user/a", "pekko://local@localhost:2551/user/b", "m1");
+    assert_eq!(harness.association.advertise_used(TableKind::ActorRef), None);
+    assert_eq!(harness.association.advertise_used(TableKind::Manifest), None);
+  }
+
+  // actor-refs off, manifests max = 4 with CountMinSketch.
+  let settings = CompressionValues {
+    frequency_sketch: HeavyHitterSketch::CountMin,
+    actor_refs: AdvertisementValues { max: None, advertisement_interval: Duration::from_secs(5) },
+    manifests: AdvertisementValues { max: Some(4), advertisement_interval: Duration::from_secs(5) },
+  };
+  let mut harness = Harness::new(settings);
+  assert!(!harness.association.timers().is_scheduled(TimerKey::AdvertiseActorRefs));
+  assert!(harness.association.timers().is_scheduled(TimerKey::AdvertiseManifests));
+  for idx in 0..10 {
+    let manifest = format!("manifest-{idx}");
+    for _ in 0..=idx {
+      harness.send_user("pekko://peer@localhost:2552/user/a", "pekko://local@localhost:2551/user/b", &manifest);
+    }
+  }
+  assert_eq!(harness.association.advertise_used(TableKind::ActorRef), None);
+  let Some(CompressionMessage::Advertisement { kind: TableKind::Manifest, table, .. }) =
+    harness.association.advertise_used(TableKind::Manifest)
+  else {
+    panic!("expected manifest advertisement");
+  };
+  assert_eq!(table.dictionary().len(), 4, "manifests.max = 4 caps advertised dictionary");
+}
+
+struct ZeroClock;
+
+impl RemoteClockPort for ZeroClock {
+  fn now_nanos(&self) -> u64 {
+    0
+  }
+}
+
+struct AdvertisingOwner {
+  association: Option<ArteryAssociation<String, DiscardOutlet, SchedulerRemoteTimer, ZeroClock>>,
+  compression_settings: CompressionValues,
+  advertised: Arc<Mutex<Vec<TableKind>>>,
+}
+
+impl Actor for AdvertisingOwner {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> result::Result<(), ActorError> {
+    let mut assoc = ArteryAssociation::with_compression_settings(
+      local_address(),
+      peer_address().address().clone(),
+      HandshakeTransportSettings::DEFAULT.lane(StreamId::Ordinary),
+      self.compression_settings,
+      AssociationState::new(),
+      DiscardOutlet,
+      SchedulerRemoteTimer::of(context),
+      ZeroClock,
+    );
+    let mut control = InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], EchoSerializer);
+    let mut ordinary = InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], EchoSerializer);
+    control
+      .receive(&TcpMagic::DEFAULT.connection_header(StreamId::Control), &mut assoc, OwnControlLane, |_| {})
+      .expect("header");
+    ordinary
+      .receive(&TcpMagic::DEFAULT.connection_header(StreamId::Ordinary), &mut assoc, OwnControlLane, |_| {})
+      .expect("header");
+    let req = HandshakeReq::new(peer_address(), local_address().address().clone());
+    let hs = ControlCodec::encode(&HandshakeMessage::Request(req), PEER_UID).expect("handshake");
+    control.receive(&hs, &mut assoc, OwnControlLane, |_| {}).expect("handshake");
+    let frame = encode_user_frame("pekko://peer@localhost:2552/user/a", "pekko://local@localhost:2551/user/b", "m");
+    ordinary.receive(&frame, &mut assoc, OwnControlLane, |_| {}).expect("user frame");
+    self.association = Some(assoc);
+    Ok(())
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> result::Result<(), ActorError> {
+    if let Some(signal) = message.downcast_ref::<RemoteTimerSignal>() {
+      let assoc = self.association.as_mut().expect("started");
+      assoc.receive_timer(signal).expect("scheduled");
+      while let Some(CompressionMessage::Advertisement { kind, .. }) = assoc.take_advertisement() {
+        self.advertised.lock().expect("lock").push(kind);
+      }
+    }
+    Ok(())
+  }
+}
+
+#[test]
+fn scheduler_driven_advertisement_timers_fire_at_configured_intervals_and_respect_off() {
+  let advertised = Arc::new(Mutex::new(Vec::new()));
+  let shared = Arc::clone(&advertised);
+  let settings = CompressionValues {
+    frequency_sketch: HeavyHitterSketch::Fast,
+    actor_refs: AdvertisementValues { max: Some(4), advertisement_interval: Duration::from_millis(100) },
+    manifests: AdvertisementValues { max: None, advertisement_interval: Duration::from_millis(100) },
+  };
+  let mut node = TestNode::driven("compression-timers");
+  let _owner = node.system.actor_of(Props::new(move || AdvertisingOwner {
+    association: None,
+    compression_settings: settings,
+    advertised: Arc::clone(&shared),
+  }));
+  node.system.run_until_idle();
+  assert!(advertised.lock().expect("lock").is_empty());
+
+  node.advance(Duration::from_millis(100));
+  assert_eq!(*advertised.lock().expect("lock"), vec![TableKind::ActorRef]);
+
+  // Also verify threaded scheduler firing with dilated real-time timeout.
+  let threaded_ads = Arc::new(Mutex::new(Vec::new()));
+  let threaded_shared = Arc::clone(&threaded_ads);
+  let interval = TestTime::dilated(Duration::from_millis(25));
+  let threaded_settings = CompressionValues {
+    frequency_sketch: HeavyHitterSketch::Fast,
+    actor_refs: AdvertisementValues { max: Some(4), advertisement_interval: interval },
+    manifests: AdvertisementValues { max: Some(4), advertisement_interval: interval },
+  };
+  let mut threaded = TestNode::threaded("compression-timers-threaded");
+  let _threaded_owner = threaded.system.actor_of(Props::new(move || AdvertisingOwner {
+    association: None,
+    compression_settings: threaded_settings,
+    advertised: Arc::clone(&threaded_shared),
+  }));
+  let deadline = Instant::now() + TestTime::dilated(Duration::from_secs(5));
+  while {
+    let seen = threaded_ads.lock().expect("lock");
+    !(seen.contains(&TableKind::ActorRef) && seen.contains(&TableKind::Manifest))
+  } {
+    assert!(Instant::now() < deadline, "both advertisement timers must fire");
+    thread::sleep(TestTime::dilated(Duration::from_millis(5)));
+  }
+  threaded.system.terminate();
+}
+
+// ============================================================================
+// Dual-mode Quint MBT replay (`remote_compression_sampling_contract.qnt`)
+// ============================================================================
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SamplingObserved {
+  actor_refs_enabled: bool,
+  manifests_enabled: bool,
+  message_count: i64,
+  heavy_hitter_mask: i64,
+  tick_timestamp_nanos: i64,
+  tick_message_count: i64,
+  now_nanos: i64,
+  actor_ref_timer_armed: bool,
+  manifest_timer_armed: bool,
+  advertised_actor_ref: bool,
+  advertised_manifest: bool,
+}
+
+#[derive(Debug, Default, Clone)]
+struct ReplayLog {
+  action: Rc<RefCell<String>>,
+  actions: Rc<RefCell<BTreeSet<String>>>,
+  differing: Rc<RefCell<Vec<String>>>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(from = "SamplingObserved")]
+struct SamplingState {
+  observed: SamplingObserved,
+  log: Option<ReplayLog>,
+}
+
+impl From<SamplingObserved> for SamplingState {
+  fn from(observed: SamplingObserved) -> Self {
+    Self { observed, log: None }
+  }
+}
+
+impl PartialEq for SamplingState {
+  fn eq(&self, other: &Self) -> bool {
+    let left = to_value(&self.observed).expect("observed state");
+    let right = to_value(&other.observed).expect("expected state");
+    let differing: Vec<String> = left
+      .as_object()
+      .expect("object")
+      .iter()
+      .filter(|(k, v)| right.get(*k) != Some(*v))
+      .map(|(k, _)| k.clone())
+      .collect();
+    if let Some(log) = self.log.as_ref().or(other.log.as_ref()) {
+      *log.differing.borrow_mut() = differing.clone();
+    }
+    differing.is_empty()
+  }
+}
+
+impl Eq for SamplingState {}
+
+struct SamplingDriver {
+  harness: Option<Harness>,
+  advertised_actor_ref: bool,
+  advertised_manifest: bool,
+  log: ReplayLog,
+}
+
+impl SamplingDriver {
+  fn new(log: ReplayLog) -> Self {
+    Self { harness: None, advertised_actor_ref: false, advertised_manifest: false, log }
+  }
+
+  fn init_with(&mut self, refs_on: bool, manifests_on: bool) {
+    let settings = CompressionValues {
+      frequency_sketch: HeavyHitterSketch::Fast,
+      actor_refs: AdvertisementValues { max: refs_on.then_some(4), advertisement_interval: Duration::from_secs(60) },
+      manifests: AdvertisementValues {
+        max: manifests_on.then_some(4),
+        advertisement_interval: Duration::from_secs(60),
+      },
+    };
+    self.harness = Some(Harness::new(settings));
+    self.advertised_actor_ref = false;
+    self.advertised_manifest = false;
+  }
+
+  fn harness_mut(&mut self) -> &mut Harness {
+    self.harness.as_mut().expect("initialized")
+  }
+
+  fn harness(&self) -> &Harness {
+    self.harness.as_ref().expect("initialized")
+  }
+
+  fn observed(&self) -> SamplingObserved {
+    let h = self.harness();
+    let settings = h.association.compression_settings();
+    let sampler = h.association.compression().expect("peer").sampler();
+    SamplingObserved {
+      actor_refs_enabled: settings.actor_refs.enabled(),
+      manifests_enabled: settings.manifests.enabled(),
+      message_count: i64::try_from(sampler.message_count()).expect("i64"),
+      heavy_hitter_mask: i64::try_from(sampler.heavy_hitter_mask()).expect("i64"),
+      tick_timestamp_nanos: i64::try_from(sampler.tick_timestamp_nanos()).expect("i64"),
+      tick_message_count: i64::try_from(sampler.tick_message_count()).expect("i64"),
+      now_nanos: i64::try_from(h.clock.now_nanos()).expect("i64"),
+      actor_ref_timer_armed: h.association.timers().is_scheduled(TimerKey::AdvertiseActorRefs),
+      manifest_timer_armed: h.association.timers().is_scheduled(TimerKey::AdvertiseManifests),
+      advertised_actor_ref: self.advertised_actor_ref,
+      advertised_manifest: self.advertised_manifest,
+    }
+  }
+}
+
+impl ReplayDriver for SamplingDriver {
+  type State = SamplingState;
+
+  fn step(&mut self, step: &dyn StepView) -> Result {
+    let action = step.action_taken();
+    *self.log.action.borrow_mut() = action.to_owned();
+    self.log.actions.borrow_mut().insert(action.to_owned());
+    match action {
+      | "init" | "initNeverSamples" | "initWrongThreshold" => self.init_with(true, true),
+      | "initDisabled" | "initRecordsWhenDisabled" | "initArmsDisabledTimers" => self.init_with(false, false),
+      | "initManifestsOnly" => self.init_with(false, true),
+      | "receiveFrame" => {
+        self.advertised_actor_ref = false;
+        self.advertised_manifest = false;
+        self.harness_mut().send_user(
+          "pekko://peer@localhost:2552/user/a",
+          "pekko://local@localhost:2551/user/b",
+          "manifest-a",
+        );
+      },
+      | "advanceSlow" => {
+        self.advertised_actor_ref = false;
+        self.advertised_manifest = false;
+        let h = self.harness_mut();
+        h.clock.advance(Duration::from_secs(1));
+        h.association.on_sampling_tick();
+      },
+      | "advanceRate64" => {
+        self.advertised_actor_ref = false;
+        self.advertised_manifest = false;
+        let h = self.harness_mut();
+        h.clock.advance(Duration::from_millis(1));
+        h.association.on_sampling_tick();
+      },
+      | "advanceRate128" => {
+        self.advertised_actor_ref = false;
+        self.advertised_manifest = false;
+        let h = self.harness_mut();
+        h.clock.advance(Duration::from_micros(100));
+        h.association.on_sampling_tick();
+      },
+      | "advanceRate256" => {
+        self.advertised_actor_ref = false;
+        self.advertised_manifest = false;
+        let h = self.harness_mut();
+        h.clock.advance(Duration::from_micros(10));
+        h.association.on_sampling_tick();
+      },
+      | "fireActorRefs" => {
+        self.advertised_manifest = false;
+        let h = self.harness_mut();
+        h.association.on_timer(TimerKey::AdvertiseActorRefs);
+        if let Some(msg) = h.association.take_advertisement() {
+          h.ack(&msg);
+          self.advertised_actor_ref = true;
+        } else {
+          self.advertised_actor_ref = false;
+        }
+      },
+      | "fireManifests" => {
+        self.advertised_actor_ref = false;
+        let h = self.harness_mut();
+        h.association.on_timer(TimerKey::AdvertiseManifests);
+        if let Some(msg) = h.association.take_advertisement() {
+          h.ack(&msg);
+          self.advertised_manifest = true;
+        } else {
+          self.advertised_manifest = false;
+        }
+      },
+      | other => panic!("unknown action `{other}`"),
+    }
+    Ok(())
+  }
+
+  fn observe_state(&self) -> Result<Self::State> {
+    Ok(SamplingState { observed: self.observed(), log: Some(self.log.clone()) })
+  }
+}
+
+impl State<SamplingDriver> for SamplingState {
+  fn from_driver(driver: &SamplingDriver) -> Result<Self> {
+    driver.observe_state()
+  }
+}
+
+impl Driver for SamplingDriver {
+  type State = SamplingState;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
+}
+
+fn replay(init: &str) -> (Result<()>, ReplayLog) {
+  let log = ReplayLog::default();
+  let driver = SamplingDriver::new(log.clone());
+  let outcome = match ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") {
+    | ReplayMode::Cache => {
+      let entry_id = format!("remote_compression_sampling_contract/{init}");
+      ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry_id, driver)
+    },
+    | ReplayMode::Live => {
+      let config = Config {
+        test_name: format!("remote_compression_sampling {init}"),
+        gen_config: RunConfig {
+          spec: "specs/interface/remote_compression_sampling_contract.qnt".into(),
+          main: None,
+          init: Some(init.to_owned()),
+          step: None,
+          max_samples: Some(80),
+          max_steps: Some(20),
+          seed: "0x451".to_owned(),
+        },
+      };
+      run_test(driver, config)
+    },
+  };
+  (outcome, log)
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn remote_compression_sampling_matches_quint_spec() {
+  for init in ["init", "initDisabled", "initManifestsOnly"] {
+    let (outcome, log) = replay(init);
+    if let Err(error) = outcome {
+      panic!("{init}: `{}` diverges on {:?}: {error:#}", log.action.borrow(), log.differing.borrow());
+    }
+    let expected: BTreeSet<String> = [
+      init,
+      "receiveFrame",
+      "advanceSlow",
+      "advanceRate64",
+      "advanceRate128",
+      "advanceRate256",
+      "fireActorRefs",
+      "fireManifests",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    assert_eq!(*log.actions.borrow(), expected);
+  }
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn remote_compression_sampling_rejects_each_mutant() {
+  for (mutant, governed) in [
+    ("initNeverSamples", ["heavyHitterMask"].as_slice()),
+    ("initWrongThreshold", ["heavyHitterMask"].as_slice()),
+    ("initRecordsWhenDisabled", ["advertisedActorRef", "advertisedManifest"].as_slice()),
+    ("initArmsDisabledTimers", ["actorRefTimerArmed", "manifestTimerArmed"].as_slice()),
+  ] {
+    let (outcome, log) = replay(mutant);
+    assert!(outcome.is_err(), "`{mutant}` unexpectedly agreed with implementation");
+    let differing = log.differing.borrow();
+    assert!(!differing.is_empty(), "`{mutant}` failed without a differing state");
+    assert!(
+      differing.iter().all(|field| governed.contains(&field.as_str())),
+      "`{mutant}` diverged on unexpected fields: {differing:?}"
+    );
+  }
+}
