@@ -471,6 +471,110 @@ module scheduler_clock_read {
     and sleepsAtMostOneTick and nothingLost and noTaskWaitsForADrive
     and onlyTheThreadMovesItsWheel
 
+  // What holds in every state besides `invariant`, so that a single step from any
+  // such state keeps both. The ranges are those that `anywhere` chooses from.
+  val ids = 1.to(scheduled)
+  val inRange = and {
+    now.in(0.to(MAX_NOW)),
+    wheel >= 1,
+    scheduled.in(0.to(MAX_TASKS)),
+    early == Set(),
+    told.notBefore.keys() == 1.to(MAX_TASKS),
+    queued.forall(e => e.delay.in(DELAYS) and e.pushedAt.in(0.to(now))),
+    filed.forall(f => and {
+      f.delay.in(DELAYS),
+      f.pushedAt.in(0.to(now)),
+      f.from.in(0.to(now)),
+      f.filedAt.in(0.to(now)),
+    }),
+    fired.forall(f => f._2.in(0.to(now))),
+    1.to(MAX_TASKS).forall(n => told.notBefore.get(n).in(0.to(MAX_NOW + 2))),
+  }
+  // Each scheduled task is in one place, and the contract knows those that ran.
+  val eachTaskInOnePlace = and {
+    queued.map(e => e.id).union(filed.map(f => f.id)).union(fired.map(f => f._1)) == ids,
+    told.ran == fired.map(f => f._1),
+  }
+  // A held time is not ahead of the clock, and the wheel was at most one tick
+  // ahead of it. The tasks a reading has seen were scheduled by that time.
+  def readingFits(t: int): bool = {
+    val r = readingOf(t)
+    if (not(r.taken)) r == NO_READING
+    else and {
+      byHand or t == DRIVER,
+      r.at.in(0.to(now)),
+      r.seen.in(0.to(scheduled)),
+      r.wheel.in(1.to(r.at + 1)),
+      r.wheel <= wheel,
+      r.call == 0 or (byHand and r.call == r.seen),
+      queued.forall(e => e.id <= r.seen implies e.pushedAt <= r.at),
+      // The contract allows a task to run its delay after any time still held.
+      queued.forall(e => told.notBefore.get(e.id) <= r.at + e.delay),
+    }
+  }
+  val delaysFitTheContract = and {
+    queued.forall(e => told.notBefore.get(e.id) <= e.pushedAt + e.delay),
+    filed.forall(f => told.notBefore.get(f.id) <= f.slot),
+  }
+  val inductive = and {
+    invariant,
+    inRange,
+    eachTaskInOnePlace,
+    THREADS.forall(t => readingFits(t)),
+    delaysFitTheContract,
+  }
+
+  // Any state in the ranges of `inductive`, reachable or not. No action reads
+  // `slept` or `lastAction`, and `inductive` fixes `early`, `intruded` and the
+  // broken promises of the contract.
+  action anywhere = {
+    val tasks = 1.to(MAX_TASKS)
+    val times = 0.to(MAX_NOW)
+    nondet hand = Set(false, true).oneOf()
+    nondet clock = times.oneOf()
+    nondet position = 1.to(MAX_NOW + 1).oneOf()
+    nondet count = 0.to(MAX_TASKS).oneOf()
+    nondet place = tasks.setOfMaps(Set("queued", "filed", "fired")).oneOf()
+    nondet delay = tasks.setOfMaps(DELAYS).oneOf()
+    nondet pushed = tasks.setOfMaps(times).oneOf()
+    nondet since = tasks.setOfMaps(times).oneOf()
+    nondet tick = tasks.setOfMaps(1.to(MAX_NOW + 2)).oneOf()
+    nondet at = tasks.setOfMaps(times).oneOf()
+    nondet notBefore = tasks.setOfMaps(0.to(MAX_NOW + 2)).oneOf()
+    nondet held = THREADS.setOfMaps(Set(false, true)).oneOf()
+    nondet readAt = THREADS.setOfMaps(times).oneOf()
+    nondet seen = THREADS.setOfMaps(0.to(MAX_TASKS)).oneOf()
+    nondet wheelAt = THREADS.setOfMaps(1.to(MAX_NOW + 1)).oneOf()
+    nondet calls = THREADS.setOfMaps(Set(false, true)).oneOf()
+    all {
+      byHand' = hand,
+      now' = clock,
+      wheel' = position,
+      reading1' = if (held.get(1)) { taken: true, at: readAt.get(1), seen: seen.get(1), wheel: wheelAt.get(1), call: if (calls.get(1)) seen.get(1) else 0 } else NO_READING,
+      reading2' = if (held.get(2)) { taken: true, at: readAt.get(2), seen: seen.get(2), wheel: wheelAt.get(2), call: if (calls.get(2)) seen.get(2) else 0 } else NO_READING,
+      scheduled' = count,
+      queued' = tasks.filter(n => n <= count and place.get(n) == "queued")
+        .map(n => { id: n, delay: delay.get(n), pushedAt: pushed.get(n) }),
+      filed' = tasks.filter(n => n <= count and place.get(n) == "filed")
+        .map(n => { id: n, delay: delay.get(n), pushedAt: pushed.get(n), from: since.get(n), slot: tick.get(n), filedAt: at.get(n) }),
+      fired' = tasks.filter(n => n <= count and place.get(n) == "fired").map(n => (n, at.get(n))),
+      early' = Set(),
+      slept' = 0,
+      intruded' = false,
+      lastAction' = "anywhere",
+      told' = {
+        notBefore: notBefore,
+        ran: tasks.filter(n => n <= count and place.get(n) == "fired"),
+        ranEarly: false,
+        ranTwice: false,
+        sleptLong: false,
+      },
+    }
+  }
+
+  // The start of the induction. `scheduler_clock_read_induction` checks the step.
+  run theStartIsInductiveTest = initWith(false).expect(inductive).then(initWith(true)).expect(inductive)
+
   // Reachability witnesses, checked as violated invariants.
   val sawFired = fired.size() > 0
   val sawStaleStep = lastAction == "lockStep" and slept == 1 and wheel <= now
@@ -675,4 +779,22 @@ module scheduler_clock_read {
       .expect(contractKept)
       .then(tellOnly(Set(), 0, 2))
       .expect(told.sleptLong and not(contractKept))
+}
+
+// Proves `inductive`, and with it `invariant`, for walks of any length by one step
+// from any state that has it. `theStartIsInductiveTest` checks the start.
+module scheduler_clock_read_induction {
+  import scheduler_clock_read as model
+
+  // Whether the state is still the freely chosen one, which need not be inductive.
+  var isAnywhere: bool
+
+  action init = all { model::anywhere, isAnywhere' = true }
+  action step = all { isAnywhere, model::inductive, isAnywhere' = false, model::step }
+
+  // The chosen state keeps the contract as well.
+  val keptByEachStep = and {
+    model::contractKept,
+    isAnywhere or model::inductive,
+  }
 }

@@ -270,7 +270,7 @@ fn rejects(step: &str, at: &str, differs: fn(&ClockReadState, &ClockReadState) -
     test_name: format!("scheduler_clock_read_{step}"),
     gen_config: RunConfig {
       spec: String::from(SPEC),
-      main: None,
+      main: Some(String::from("scheduler_clock_read")),
       init: None,
       step: Some(String::from(step)),
       max_samples: Some(SAMPLES),
