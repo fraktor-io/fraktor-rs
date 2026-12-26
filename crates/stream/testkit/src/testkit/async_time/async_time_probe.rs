@@ -26,14 +26,16 @@ use std::{
 use fraktor_stream_kernel::{
   async_time::{ManualClock, SharedClock, StageTimerRegistry},
   kernel::{
+    dsl::Flow,
     error::StreamError,
+    graph_ops::GraphDsl,
     interpreter::GraphInterpreter,
-    shape::{InletId, OutletId},
-    stage::{InHandler, OutHandler, StageContext, StageLogic},
+    shape::{Inlet, InletId, Outlet, OutletId},
+    stage::{InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   },
 };
 
-use super::{AsyncTimeChain, AsyncTimeSignal};
+use super::{AsyncTimeChain, AsyncTimeEnd, AsyncTimeSignal};
 
 const EVENT_LIMIT: usize = 100_000;
 // Where the probe's clock starts; `elapsed` counts from here.
@@ -178,6 +180,55 @@ impl<T: Send + 'static> InHandler for DownstreamIn<T> {
   }
 }
 
+fn upstream_logic<S: Send + 'static>(state: &Shared<UpstreamState<S>>, out_conn: usize) -> StageLogic {
+  let mut logic = StageLogic::new(vec![], vec![out_conn]);
+  logic.set_label("upstream");
+  logic.set_out_handler(0, Box::new(UpstreamOut { state: state.clone() }));
+  logic
+}
+
+fn downstream_logic<T: Send + 'static>(
+  signals: &Shared<VecDeque<AsyncTimeSignal<T>>>,
+  demand: &Shared<u64>,
+  in_conn: usize,
+) -> StageLogic {
+  let mut logic = StageLogic::new(vec![in_conn], vec![]);
+  logic.set_label("downstream");
+  logic.set_in_handler(0, Box::new(DownstreamIn { signals: signals.clone(), demand: demand.clone() }));
+  logic
+}
+
+/// What the test shares with the two ends of the graph, and the clock of its timers.
+struct Ends<S, T> {
+  clock: Arc<ManualClock>,
+  registry: StageTimerRegistry,
+  upstream: Shared<UpstreamState<S>>,
+  signals: Shared<VecDeque<AsyncTimeSignal<T>>>,
+  demand: Shared<u64>,
+}
+
+impl<S, T> Ends<S, T> {
+  fn new(script: Option<VecDeque<Result<S, StreamError>>>, then_manual: bool, buffer_size: usize) -> Self {
+    let clock = Arc::new(ManualClock::new(START));
+    Self {
+      registry: StageTimerRegistry::new(SharedClock::new(clock.clone())),
+      clock,
+      upstream: Arc::new(Mutex::new(UpstreamState {
+        script,
+        then_manual,
+        buffer: VecDeque::new(),
+        buffer_size,
+        pulled: false,
+        end: UpstreamEnd::Open,
+        requests: 0,
+        cancelled: None,
+      })),
+      signals: Arc::new(Mutex::new(VecDeque::new())),
+      demand: Arc::new(Mutex::new(0)),
+    }
+  }
+}
+
 /// Drives `upstream -> timed operators -> downstream` on one [`GraphInterpreter`] whose
 /// timers fire when the test advances the clock.
 ///
@@ -244,6 +295,26 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
     Self::build(Some(elements.into_iter().collect()), false, 0, Duration::ZERO, operators)
   }
 
+  /// `TestSource.probe ~> flow ~> TestSink.probe`; elements may run `buffer_size` ahead of demand.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `flow` is not composed correctly, spans several islands or cannot be materialized.
+  #[must_use]
+  pub fn manual_via<Mat: Send + 'static>(buffer_size: usize, flow: &Flow<S, T, Mat>) -> Self {
+    Self::build_via(None, buffer_size, flow)
+  }
+
+  /// `Source(elements) ~> flow ~> TestSink.probe`; an `Err` fails the source there.
+  ///
+  /// # Panics
+  ///
+  /// Panics when `flow` is not composed correctly, spans several islands or cannot be materialized.
+  #[must_use]
+  pub fn from_elements_via<Mat: Send + 'static>(elements: Vec<Result<S, StreamError>>, flow: &Flow<S, T, Mat>) -> Self {
+    Self::build_via(Some(elements.into_iter().collect()), 0, flow)
+  }
+
   fn build(
     script: Option<VecDeque<Result<S, StreamError>>>,
     then_manual: bool,
@@ -251,33 +322,50 @@ impl<S: Send + 'static, T: fmt::Debug + PartialEq + Send + 'static> AsyncTimePro
     start_delay: Duration,
     operators: impl FnOnce(AsyncTimeChain) -> AsyncTimeChain,
   ) -> Self {
-    let clock = Arc::new(ManualClock::new(START));
-    let shared_clock = SharedClock::new(clock.clone());
-    let registry = StageTimerRegistry::new(shared_clock);
-    let upstream = Arc::new(Mutex::new(UpstreamState {
-      script,
-      then_manual,
-      buffer: VecDeque::new(),
-      buffer_size,
-      pulled: false,
-      end: UpstreamEnd::Open,
-      requests: 0,
-      cancelled: None,
-    }));
-    let mut upstream_logic = StageLogic::new(vec![], vec![0]);
-    upstream_logic.set_label("upstream");
-    upstream_logic.set_out_handler(0, Box::new(UpstreamOut { state: upstream.clone() }));
-    let signals = Arc::new(Mutex::new(VecDeque::new()));
-    let demand = Arc::new(Mutex::new(0_u64));
-    let chain = operators(AsyncTimeChain::new(registry, upstream_logic));
-    let (stages, connections, registry) = chain.finish(|_stage_id, in_conn| {
-      let mut logic = StageLogic::new(vec![in_conn], vec![]);
-      logic.set_label("downstream");
-      logic.set_in_handler(0, Box::new(DownstreamIn { signals: signals.clone(), demand: demand.clone() }));
-      logic
-    });
+    let ends = Ends::new(script, then_manual, buffer_size);
+    let chain = operators(AsyncTimeChain::new(ends.registry.clone(), upstream_logic(&ends.upstream, 0)));
+    let (stages, connections, _) =
+      chain.finish(|_stage_id, in_conn| downstream_logic(&ends.signals, &ends.demand, in_conn));
     let downstream_stage = stages.len() - 1;
-    let mut interpreter = GraphInterpreter::new(stages, connections);
+    Self::start(ends, GraphInterpreter::new(stages, connections), downstream_stage, start_delay)
+  }
+
+  fn build_via<Mat: Send + 'static>(
+    script: Option<VecDeque<Result<S, StreamError>>>,
+    buffer_size: usize,
+    flow: &Flow<S, T, Mat>,
+  ) -> Self {
+    let ends = Ends::<S, T>::new(script, false, buffer_size);
+    let mut builder = GraphDsl::new();
+    let upstream = ends.upstream.clone();
+    let source = builder.add(AsyncTimeEnd::new(
+      0,
+      |stage| Outlet::<S>::new(stage, 0),
+      move |conn| upstream_logic(&upstream, conn),
+    ));
+    let (shape, mat) = flow.graph().add_to(&mut builder).expect("the flow is composed correctly");
+    builder.discard(mat).expect("the value belongs to this graph");
+    let (signals, demand) = (ends.signals.clone(), ends.demand.clone());
+    let sink = builder.add(AsyncTimeEnd::new(
+      1,
+      |stage| Inlet::<T>::new(stage, 0),
+      move |conn| downstream_logic(&signals, &demand, conn),
+    ));
+    builder.connect(source, shape.inlet()).expect("the inlet of the flow is open");
+    builder.connect(shape.outlet(), sink).expect("the outlet of the flow is open");
+    let graph = builder.build_closed().expect("every port is wired");
+    let env = MaterializationEnv::empty().with_timers(ends.registry.clone());
+    let (interpreter, _) = graph.materialize(&env).expect("the flow runs in one island");
+    Self::start(ends, interpreter, graph.stage_count() - 1, Duration::ZERO)
+  }
+
+  fn start(
+    ends: Ends<S, T>,
+    mut interpreter: GraphInterpreter,
+    downstream_stage: usize,
+    start_delay: Duration,
+  ) -> Self {
+    let Ends { clock, registry, upstream, signals, demand } = ends;
     clock.advance(start_delay);
     interpreter.init();
     interpreter.execute(EVENT_LIMIT);
