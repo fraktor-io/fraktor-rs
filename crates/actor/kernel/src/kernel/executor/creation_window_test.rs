@@ -804,7 +804,6 @@ enum FailsAt {
 
 struct FailingResizer {
   at: FailsAt,
-  parent: ActorRef,
 }
 
 impl Resizer for FailingResizer {
@@ -815,11 +814,16 @@ impl Resizer for FailingResizer {
     Ok(true)
   }
 
-  fn resize(&self, _current_routees: &[Routee]) -> Result<i32, ActorError> {
+  fn resize(&self, current_routees: &[Routee]) -> Result<i32, ActorError> {
     match self.at {
       | FailsAt::AddedRoutee => return Ok(1),
       | FailsAt::Resize | FailsAt::HeldMessage => {
-        let pool = self.parent.child_by_name("pool").expect("the pool has its name while it starts");
+        // `makeChild` files the pool only after its start (`dungeon/Children.scala:330-338`),
+        // so its routees are the way to it.
+        let Some(Routee::ActorRef(routee)) = current_routees.first() else {
+          panic!("the pool has a routee while it starts: {current_routees:?}");
+        };
+        let pool = routee.actor_node().and_then(|node| node.parent().upgrade()).expect("the head of the routee");
         pool.tell("held", pool.no_sender());
       },
       | FailsAt::TimeCheck => {},
@@ -857,7 +861,7 @@ fn a_pool_that_fails_partway_through_its_start_leaves_its_routees_running() {
     let routee = Props::new(move || Survivor { started: Arc::clone(&notes), taken: Arc::clone(&count) });
     let config = RouterConfig::new(PoolKind::RoundRobin, size);
     let config = match fails_at {
-      | Some(at) => config.with_resizer(FailingResizer { at, parent: parent.clone() }),
+      | Some(at) => config.with_resizer(FailingResizer { at }),
       | None => config,
     };
     pool.next.lock().unwrap().extend(tickets);
@@ -972,7 +976,7 @@ fn an_attached_pool_whose_start_fails_fails_its_parent_and_never_starts() {
     let routee = Props::new(move || Counter(Arc::clone(&count)));
     let config = RouterConfig::new(PoolKind::RoundRobin, size);
     let config = match fails_at {
-      | Some(at) => config.with_resizer(FailingResizer { at, parent: parent.clone() }),
+      | Some(at) => config.with_resizer(FailingResizer { at }),
       | None => config,
     };
     pool.next.lock().unwrap().extend(tickets);
@@ -1016,7 +1020,7 @@ fn a_pool_that_fails_on_a_message_held_during_its_start_leaves_its_head_running(
     let (notes, taken) = (Arc::clone(&started), Arc::new(AtomicUsize::new(0)));
     let count = Arc::clone(&taken);
     let routee = Props::new(move || Survivor { started: Arc::clone(&notes), taken: Arc::clone(&count) });
-    let resizer = FailingResizer { at: FailsAt::HeldMessage, parent: parent.clone() };
+    let resizer = FailingResizer { at: FailsAt::HeldMessage };
     let config = RouterConfig::new(PoolKind::RoundRobin, 1).with_resizer(resizer);
 
     let refusal = executor.spawn_named_child(&parent, routee.with_router(config), "pool");

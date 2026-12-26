@@ -54,8 +54,8 @@ pub(crate) struct ActorNode {
   /// `ActorSelection` walks (`..`, `*`, `getSingleChild`) see termination
   /// immediately even if another handle still keeps the parent's `ActorRef`.
   in_parent: AtomicBool,
-  /// `true` for an unparented `TestActorRef` or detached router routee whose
-  /// head was rejected; lets its descendants resolve it as their live parent
+  /// `true` for an unparented `TestActorRef`, a detached router routee whose
+  /// head was rejected, or the head of a pool that makes its first routees; lets its descendants resolve it as their live parent
   /// while `active` is `true`.
   unparented: AtomicBool,
   /// `true` once the start of this actor failed: its dispatcher refused the first
@@ -153,7 +153,16 @@ impl ActorNode {
   /// `true` if this call transitioned `active` from `false` to `true`.
   pub(in super::super) fn mark_entered_parent(&self) -> bool {
     self.in_parent.store(true, Ordering::Release);
+    self.unparented.store(false, Ordering::Release);
     !self.active.swap(true, Ordering::AcqRel)
+  }
+
+  /// Marks the head of a pool as active while it makes its routees, before its parent
+  /// holds it (`RoutedActorCell.scala:114-130`). It is the parent of its routees
+  /// already (`ActorCell.parent`).
+  pub(in super::super) fn mark_active_before_parent(&self) {
+    self.unparented.store(true, Ordering::Release);
+    self.active.store(true, Ordering::Release);
   }
 
   /// Marks an unparented test actor as active without entering any parent's
