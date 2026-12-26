@@ -320,15 +320,19 @@ module remote_throwable_contract {
   // fraktor-added: the walks of `mutantReadDropsTrace`.
   action mutantStepReadDropsTrace: bool = {
     nondet c = Set(TestException, TimeoutException).oneOf()
+    nondet cause = Set(NoCause).oneOf()
+    nondet defect = Set(Intact).oneOf()
     nondet trace = Set(NoTrace, PeerTrace).oneOf()
-    any { arrive(c, NoCause, Intact, trace), read, mutantReadDropsTrace }
+    any { arrive(c, cause, defect, trace), read, mutantReadDropsTrace }
   }
 
   // fraktor-added: the walks of `mutantResendDropsTrace`.
   action mutantStepResendDropsTrace: bool = {
     nondet c = Set(TestException, TimeoutException).oneOf()
+    nondet cause = Set(NoCause).oneOf()
+    nondet defect = Set(Intact).oneOf()
     nondet trace = Set(NoTrace, PeerTrace).oneOf()
-    any { arrive(c, NoCause, Intact, trace), read, mutantResendDropsTrace }
+    any { arrive(c, cause, defect, trace), read, mutantResendDropsTrace }
   }
 
   // fraktor-added: the walks of `mutantWriteKeepsCause`.
