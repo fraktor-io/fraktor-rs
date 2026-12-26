@@ -6,7 +6,8 @@
     "tools/xtask/spec-kind-domain/src/version/*",
     "tools/xtask/specs/spec_kind.qnt",
     "tools/xtask/specs/spec_separation.qnt",
-    "tools/xtask/specs/spec_layout.qnt"
+    "tools/xtask/specs/spec_layout.qnt",
+    "tools/xtask/specs/boundary/qnt_spec_lint_version_boundary.qnt"
   ],
   "src_dir": "tooling",
   "lean_paths": [

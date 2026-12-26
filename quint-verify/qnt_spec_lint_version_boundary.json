@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/boundary/qnt_spec_lint_version_boundary.qnt",
+  "main": "qnt_spec_lint_version_boundary",
+  "invariant": "invariant",
+  "max_steps": 1,
+  "timeout_sec": 60,
+  "full_max_steps": 2,
+  "full_timeout_sec": 120
+}

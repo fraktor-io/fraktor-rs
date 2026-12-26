@@ -1,0 +1,17 @@
+{
+  "spec": "tools/xtask/specs/boundary/qnt_spec_lint_version_boundary.qnt",
+  "source": "tools/xtask/tests/qnt_spec_lint_version_mbt.rs",
+  "layer": "domain",
+  "target_crate": "spec-kind-domain",
+  "target_files": [
+    "tools/xtask/spec-kind-domain/src/version.rs"
+  ],
+  "role": "negative",
+  "mode": "quint-connect",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "qnt_spec_lint_version_mbt",
+  "test": "accept_unlisted_legacy_diverges",
+  "job": "quint",
+  "step": "Spec version domain MBT"
+}
