@@ -62,6 +62,7 @@ use fraktor_persistence_port::{
 };
 
 mod context_operations_test;
+mod stash_overflow_default_test;
 
 const JOURNAL: &str = "spec-journal";
 
@@ -230,8 +231,8 @@ impl PersistentActorBehavior for SpecActor {
     self.internal_cap
   }
 
-  fn internal_stash_overflow_strategy(&self) -> InternalStashOverflowStrategy {
-    self.overflow.clone()
+  fn internal_stash_overflow_strategy(&self) -> Option<InternalStashOverflowStrategy> {
+    Some(self.overflow.clone())
   }
 
   fn at_least_once_delivery_config(&self) -> Option<AtLeastOnceDeliveryConfig> {

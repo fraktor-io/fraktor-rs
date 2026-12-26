@@ -135,7 +135,7 @@ impl<B: PersistentActorBehavior> RuntimeState<B> {
       internal_stash: VecDeque::new(),
       handling_journal_response: false,
       internal_stash_capacity: behavior.internal_stash_capacity(),
-      internal_stash_overflow_strategy: behavior.internal_stash_overflow_strategy(),
+      internal_stash_overflow_strategy: InternalStashOverflowStrategy::ThrowOverflowException,
       recovery_timer: None,
       event_seen_in_interval: false,
       holding_recovery_permit: false,

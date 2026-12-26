@@ -32,7 +32,10 @@ use fraktor_actor_kernel::kernel::{
   serialization::{Serialization, SerializationExtension},
   sync::Arc as KernelArc,
 };
-use fraktor_persistence_kernel::{adapter::PersistentRepr, extension::Persistence};
+use fraktor_persistence_kernel::{
+  adapter::PersistentRepr,
+  extension::{Persistence, PersistenceSetup},
+};
 
 use super::{
   event_storage::{EventStorage, InMemStorageExtension},
@@ -78,6 +81,8 @@ impl PersistenceTestKit {
   /// Creates a [`PersistenceTestKit`] attached to a custom journal `plugin_id` registered on
   /// `system` (`MultipleJournalsSpec`).
   ///
+  /// An empty `plugin_id` stands for the default journal of `system`.
+  ///
   /// # Errors
   ///
   /// Returns [`TestKitError::PluginNotConfigured`] when `plugin_id` cannot be resolved by
@@ -95,7 +100,14 @@ impl PersistenceTestKit {
     let serialization =
       system.extension(&SerializationExtension).map_err(|err| TestKitError::Extension(err.to_string()))?;
     let ext = InMemStorageExtension::get(&weak).map_err(|err| TestKitError::Extension(err.to_string()))?;
-    let storage = ext.storage_for(plugin_id);
+    // The plugin actor stores under the resolved path, so an empty id has to name the default here, too.
+    let storage = if plugin_id.is_empty() {
+      let default =
+        weak.read_setup(|setup| setup.get::<PersistenceSetup>().map(|setup| setup.default_journal().to_owned()));
+      ext.storage_for(&default.flatten().unwrap_or_default())
+    } else {
+      ext.storage_for(plugin_id)
+    };
     Ok(Self { system: weak, storage, serialization, settings, indices: BTreeMap::new() })
   }
 
