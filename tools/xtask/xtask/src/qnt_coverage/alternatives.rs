@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The names in the body of an action, with the branches of a conditional and the alternatives of
-//! `any { .. }` kept apart.
+//! `any { .. }` kept apart. A name that the action binds itself is left out where it is bound.
 
+use super::extent::{is_binding, value_extent};
 use crate::qnt_imports::Token;
 
 /// A part of an action, in the order in which Quint evaluates it.
@@ -28,16 +29,16 @@ impl Part {
 
 /// Reads `(parameters): type = body`, the tokens after the name of an action.
 pub(super) fn action_body(tokens: &[Token]) -> Vec<Part> {
-  let mut reader = Reader { tokens, at: 0 };
-  while reader.at < tokens.len() && !reader.eat("=") {
-    reader.at += 1;
-  }
+  let mut reader = Reader { tokens, at: 0, bound: Vec::new() };
+  reader.parameters();
   reader.expression()
 }
 
 struct Reader<'a> {
   tokens: &'a [Token],
   at:     usize,
+  /// The local names that hold at the cursor. Each one hides an action with the same name.
+  bound:  Vec<String>,
 }
 
 impl Reader<'_> {
@@ -71,14 +72,23 @@ impl Reader<'_> {
     items
   }
 
-  /// The parts up to a token that ends an expression. That token stays unread.
+  /// The parts up to a token that ends an expression. That token stays unread. What the
+  /// expression binds ends with it.
   fn expression(&mut self) -> Vec<Part> {
+    let outer = self.bound.len();
+    let parts = self.parts();
+    self.bound.truncate(outer);
+    parts
+  }
+
+  fn parts(&mut self) -> Vec<Part> {
     let mut parts = Vec::new();
     while let Some(token) = self.tokens.get(self.at) {
       match token {
         | Token::Symbol(symbol) if closes(symbol) || symbol == "," || symbol == "|" => break,
         | Token::Ident(name) if name == "else" => break,
         | Token::Symbol(symbol) if opens(symbol) => {
+          self.lambda_parameters();
           self.at += 1;
           parts.extend(self.items().into_iter().flatten());
         },
@@ -90,15 +100,21 @@ impl Reader<'_> {
           self.at += 1;
           parts.push(self.arms());
         },
+        | Token::Ident(name) if is_binding(name) => {
+          self.at += 1;
+          parts.extend(self.binding());
+        },
         | Token::Ident(name) => {
           let after_dot = self.follows_dot();
           self.at += 1;
           if name == "any" && self.eat("{") {
             parts.push(self.any());
+          } else if self.symbol() == Some("=>") {
+            self.bound.push(name.clone());
           } else {
             let path = self.path(name.clone());
-            if !self.ends_field(after_dot) {
-              parts.push(path);
+            if !self.ends_field(after_dot) && !self.is_local(&path) {
+              parts.push(Part::Name(path));
             }
           }
         },
@@ -106,6 +122,94 @@ impl Reader<'_> {
       }
     }
     parts
+  }
+
+  /// Reads `name(parameters): type = value` after `val`, `def`, `nondet` or the `pure` before them.
+  /// The name holds up to the end of the expression around the binding, the parameters only in the
+  /// value.
+  fn binding(&mut self) -> Vec<Part> {
+    if !self.eat("val") {
+      self.eat("def");
+    }
+    if let Some(Token::Ident(name)) = self.tokens.get(self.at) {
+      self.bound.push(name.clone());
+      self.at += 1;
+    } else {
+      // `val (x, y) = pair`
+      let end = self.group_end();
+      self.bind_all(end);
+      self.at = end;
+    }
+    let outer = self.bound.len();
+    self.parameters();
+    let tokens = self.tokens;
+    self.tokens = &tokens[..self.at + value_extent(&tokens[self.at..])];
+    let value = self.expression();
+    self.at = self.tokens.len();
+    self.tokens = tokens;
+    self.bound.truncate(outer);
+    value
+  }
+
+  /// Binds the names in `(x: type, y): type =` and reads up to the value after it.
+  fn parameters(&mut self) {
+    let mut depth = 0usize;
+    let mut names = self.symbol() == Some("(");
+    while self.at < self.tokens.len() && !self.eat("=") {
+      match &self.tokens[self.at] {
+        | Token::Symbol(symbol) if opens(symbol) => depth += 1,
+        | Token::Symbol(symbol) if closes(symbol) => {
+          depth = depth.saturating_sub(1);
+          names &= depth > 0;
+        },
+        | Token::Ident(name) if names && depth == 1 && self.starts_item() => self.bound.push(name.clone()),
+        | _ => {},
+      }
+      self.at += 1;
+    }
+  }
+
+  /// Whether the token at the cursor is the first one after a `(` or a comma.
+  fn starts_item(&self) -> bool {
+    let before = self.at.checked_sub(1).and_then(|at| self.tokens.get(at));
+    matches!(before, Some(Token::Symbol(symbol)) if symbol == "(" || symbol == ",")
+  }
+
+  /// Binds the names in the bracket at the cursor when it is the left side of `(x, y) => ..`, also
+  /// in a pattern `Held(x) => ..`. They hold up to the end of the expression around them.
+  fn lambda_parameters(&mut self) {
+    let end = self.group_end();
+    if matches!(self.tokens.get(end), Some(Token::Symbol(symbol)) if symbol == "=>") {
+      self.bind_all(end);
+    }
+  }
+
+  fn bind_all(&mut self, end: usize) {
+    let names = self.tokens[self.at..end].iter().filter_map(|token| match token {
+      | Token::Ident(name) => Some(name.clone()),
+      | _ => None,
+    });
+    self.bound.extend(names);
+  }
+
+  /// The place after the bracket that closes the one at the cursor.
+  fn group_end(&self) -> usize {
+    let mut depth = 0usize;
+    for (at, token) in self.tokens.iter().enumerate().skip(self.at) {
+      if let Token::Symbol(symbol) = token {
+        depth += usize::from(opens(symbol));
+        depth = depth.saturating_sub(usize::from(closes(symbol)));
+      }
+      if depth == 0 {
+        return at + 1;
+      }
+    }
+    self.tokens.len()
+  }
+
+  /// `r::push` is never local, because a qualifier names an instance.
+  fn is_local(&self, path: &[String]) -> bool {
+    matches!(path, [name] if self.bound.contains(name))
   }
 
   fn follows_dot(&self) -> bool {
@@ -154,7 +258,7 @@ impl Reader<'_> {
     Part::Branches(self.items())
   }
 
-  fn path(&mut self, first: String) -> Part {
+  fn path(&mut self, first: String) -> Vec<String> {
     let mut path = vec![first];
     while self.eat("::") {
       if let Some(Token::Ident(name)) = self.tokens.get(self.at) {
@@ -162,7 +266,7 @@ impl Reader<'_> {
         self.at += 1;
       }
     }
-    Part::Name(path)
+    path
   }
 }
 
