@@ -29,6 +29,8 @@ use quint_connect::{Driver, Result as ReplayResult, State, Step};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::Value;
 
+use super::session::dilated;
+
 /// Code under test that a walk of a spec drives.
 pub(crate) trait Replayed {
   /// Takes one action of the spec, with the values the walk picked for it.
@@ -260,7 +262,7 @@ impl Log {
       if is_settled || started.elapsed() > watch.patience {
         return differing;
       }
-      thread::sleep(Duration::from_millis(1));
+      thread::sleep(dilated(Duration::from_millis(1)));
     }
   }
 
