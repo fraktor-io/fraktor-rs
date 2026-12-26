@@ -27,6 +27,7 @@ use fraktor_actor_port::sync::LockFactory;
 use crate::kernel::{
   actor::error::ActorInitializationError,
   actor::supervision::{ActorError, CauseReadBusy, FailureCause},
+  routing::AskTimeoutException,
   sync::{Arc, LockCell, SpinLockFactory},
 };
 
@@ -117,9 +118,14 @@ impl ErrorCause {
   }
 
   /// Returns the cause that `value` has of its own, which is the `getCause` of an
-  /// `ActorInitializationException` (`Actor.scala:198-199`).
+  /// `ActorInitializationException` (`Actor.scala:198-199`) or an
+  /// `AskTimeoutException` (`AskSupport.scala:39-42`).
   pub(crate) fn own_cause(value: &dyn Any) -> Option<FailureCause> {
-    let cause = value.downcast_ref::<ActorInitializationError>()?.cause()?;
+    let cause = if let Some(error) = value.downcast_ref::<ActorInitializationError>() {
+      error.cause()?
+    } else {
+      value.downcast_ref::<AskTimeoutException>()?.cause()?
+    };
     Some(FailureCause::from_actor_error(cause.clone()))
   }
 
