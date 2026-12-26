@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-use check_domain::pekko_spec_coverage::{
-  citations, resolve, test_cases, CitationForm, LineRange, Resolution, ScalaLine,
+use check_domain::{
+  pekko_spec_coverage::{citations, resolve, test_cases, CitationForm, ScalaLine},
+  pekko_spec_decisions::{closing_line, pick, reaches, Braces, Fit, LineRange, Resolution},
 };
 
 const ACTOR: &str = "actor-tests/src/test/scala/org/apache/pekko/actor/TimerSpec.scala";
@@ -51,6 +52,45 @@ fn only_a_comment_cites() {
 }
 
 #[test]
+fn a_range_list_goes_on_in_the_next_comment_line() {
+  for (text, lines) in [
+    ("// HubSpec.scala:12,\n// 20-30, 40-41.", vec![(12, 12), (20, 30), (40, 41)]),
+    ("  // `HubSpec.scala:12-15, :17 and\n  // 20-30`: wiring", vec![(12, 15), (17, 17), (20, 30)]),
+    ("  // HubSpec.scala:12-15\n  // and 20-30, 3 cases", vec![(12, 15), (20, 30)]),
+    ("val a = 1 // HubSpec.scala:12,\n  // 20-30,\n  // :40", vec![(12, 12), (20, 30), (40, 40)]),
+    ("/* HubSpec.scala:12,\n * 20-30 */", vec![(12, 12), (20, 30)]),
+    // A number alone reads as prose here too, and a list ends with its comment.
+    ("// HubSpec.scala:12,\n// 3 cases", vec![(12, 12)]),
+    ("// HubSpec.scala:12,\n//\n// 20-30", vec![(12, 12)]),
+    ("// HubSpec.scala:12,\n\n// 20-30", vec![(12, 12)]),
+    ("// HubSpec.scala:12,\nval a = 1 // 20-30", vec![(12, 12)]),
+    ("/* HubSpec.scala:12, */\n// 20-30", vec![(12, 12)]),
+  ] {
+    assert_eq!(cited(text, CitationForm::AnyComment), [("HubSpec.scala".to_owned(), lines)], "{text}");
+  }
+}
+
+#[test]
+fn a_string_of_several_lines_cites_nothing() {
+  let text = "val a = \"one\n// ASpec.scala:1\n\" // BSpec.scala:2\nval b = 1 // CSpec.scala:3";
+  assert_eq!(cited(text, CitationForm::AnyComment), [
+    ("BSpec.scala".to_owned(), vec![(2, 2)]),
+    ("CSpec.scala".to_owned(), vec![(3, 3)])
+  ]);
+}
+
+/// `quint typecheck` 0.35.0 accepts `"a \"` as a whole string and rejects `"a \" b"`.
+#[test]
+fn a_backslash_does_not_escape_the_end_of_a_string() {
+  let text = r#"val a = "a \" // ASpec.scala:1
+val b = "// BSpec.scala:2" // CSpec.scala:3"#;
+  assert_eq!(cited(text, CitationForm::AnyComment), [
+    ("ASpec.scala".to_owned(), vec![(1, 1)]),
+    ("CSpec.scala".to_owned(), vec![(3, 3)])
+  ]);
+}
+
+#[test]
 fn a_0_2_spec_cites_by_its_provenance_lines_alone() {
   let commit = "9fbd2283b1cf701c90a1223bf621942c191db61f";
   let text = format!(
@@ -82,7 +122,7 @@ fn a_path_outside_the_ledger_is_unknown() {
 }
 
 fn line(closes_first: usize, case: Option<&str>, depth_change: i64) -> ScalaLine {
-  ScalaLine { closes_first, case: case.map(str::to_owned), depth_change }
+  ScalaLine { braces: Braces { closes_first, depth_change }, case: case.map(str::to_owned) }
 }
 
 #[test]
@@ -112,4 +152,24 @@ fn ranges_overlap_at_their_ends_too() {
   let range = |first, last| LineRange { first, last };
   assert!(range(1, 3).overlaps(range(3, 5)) && range(3, 5).overlaps(range(1, 3)) && range(1, 9).overlaps(range(4, 4)));
   assert!(!range(1, 3).overlaps(range(4, 5)) && !range(4, 5).overlaps(range(1, 3)));
+}
+
+#[test]
+fn a_reversed_range_holds_no_line() {
+  let range = |first, last| LineRange { first, last };
+  assert!(!range(5, 3).overlaps(range(1, 9)) && !range(1, 9).overlaps(range(5, 3)));
+  assert!(reaches(&[range(1, 2), range(5, 3), range(9, 9)], range(4, 9)));
+  assert!(!reaches(&[range(1, 2), range(5, 3)], range(4, 9)) && !reaches(&[], range(1, 9)));
+}
+
+#[test]
+fn the_decisions_hold_at_the_limits() {
+  let lines = [Braces { closes_first: usize::MAX, depth_change: i64::MAX }; 3];
+  assert_eq!((closing_line(&lines, 0), closing_line(&lines, 3), closing_line(&[], usize::MAX)), (1, 3, usize::MAX));
+  let open = [Braces { closes_first: 0, depth_change: i64::MAX }; 3];
+  assert_eq!(closing_line(&open, 0), 2);
+  let fit = |whole, shared, beside| Fit { whole, shared, beside };
+  assert_eq!(pick(true, &[fit(false, 9, true), fit(true, 0, false)]), Resolution::Known(1));
+  assert_eq!(pick(false, &[fit(true, 0, true)]), Resolution::Unknown);
+  assert_eq!(pick(false, &[fit(false, usize::MAX, false), fit(false, 1, true)]), Resolution::Known(0));
 }
