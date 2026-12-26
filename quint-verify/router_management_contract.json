@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/router_management_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/router_management_contract.qnt",
   "main": "router_management",
   "invariant": "invariant",
   "max_steps": 4,

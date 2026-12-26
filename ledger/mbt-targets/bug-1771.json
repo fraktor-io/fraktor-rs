@@ -1,7 +1,7 @@
 {
   "issue": 1771,
   "behavior": "deployment の節の resizer を持つ Pool を FromConfig で作ると、節の resizer を持ったまま Pool になり、開始の初期の resize が節の nr-of-instances（既定 1）を resizer の lower-bound まで増やす（原典 ActorRefProvider.scala:728-731、Resizer.scala:295-300、ResizerSpec.scala:144-158「be possible to define in configuration」）",
-  "spec": "crates/actor/bundle/specs/interface/resizable_pool_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/resizable_pool_contract.qnt",
   "module": "resizable_pool",
   "run": "sectionPoolStartsAtLowerBoundTest",
   "replay": "resizable-pool",

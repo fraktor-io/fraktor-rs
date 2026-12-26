@@ -34,7 +34,7 @@
 // mutate the subscription table (`subscribe` / `unsubscribe`) and enqueue their
 // message into the unsubscriber's mailbox (`post`) in any interleaving.
 module event_stream_unsubscriber {
-  import event_stream_unsubscriber_rules as contract from "../../../bundle/specs/interface/event_stream_unsubscriber_contract"
+  import event_stream_unsubscriber_rules as contract from "../interface/event_stream_unsubscriber_contract"
 
   type Kind = Register | Unregister
   type Notice = { kind: Kind, s: int }

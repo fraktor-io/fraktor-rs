@@ -2,7 +2,7 @@
   "issue": 1187,
   "tracking_issue": 1187,
   "behavior": "系の event stream は原典 LoggingBus どおり、系の開始で StandardOutLogger を pekko.stdout-loglevel で購読させ（startStdoutLogger）、系が始まった時点で外し（startDefaultLoggers、設定で名指しされていれば外さない）、既定の logger を止めるときに付け直す（stopDefaultLoggers）",
-  "spec": "crates/actor/bundle/specs/interface/stdout_logger_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/stdout_logger_contract.qnt",
   "module": "stdout_logger",
   "run": "systemLifeTest",
   "replay": "stdout-logger",

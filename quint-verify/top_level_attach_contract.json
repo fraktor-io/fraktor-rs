@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/top_level_attach_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/top_level_attach_contract.qnt",
   "main": "top_level_attach",
   "invariant": "invariant",
   "max_steps": 5,

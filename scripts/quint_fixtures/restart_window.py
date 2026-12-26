@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/interface/restart_window_contract.qnt (#1542).
+"""The fixture of crates/actor/kernel/specs/interface/restart_window_contract.qnt (#1542).
 
 Mutants start a positive run in a broken mode or replace its stop action.
 """

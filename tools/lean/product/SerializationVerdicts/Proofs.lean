@@ -3,7 +3,7 @@ import SerializationVerdicts.Spec
 
 /-!
 Refines `idVerdict` and `registerSerializer` in
-`crates/actor/bundle/specs/interface/serialization_extension_creation_contract.qnt`.
+`crates/actor/kernel/specs/interface/serialization_extension_creation_contract.qnt`.
 The conflict theorem preserves the owner checked by `firstOwnerKept`.
 -/
 

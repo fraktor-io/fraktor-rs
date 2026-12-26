@@ -1,7 +1,7 @@
 /-
 Independent specification of `/system`'s termination-hook lifecycle, derived from Apache Pekko
 v2.0.0 `actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:338-381`
-(`LocalActorRefProvider.SystemGuardian`) and `crates/actor/bundle/specs/interface/system_termination_contract.qnt`.
+(`LocalActorRefProvider.SystemGuardian`) and `crates/actor/kernel/specs/interface/system_termination_contract.qnt`.
 -/
 
 namespace SystemGuardianHooks.Spec

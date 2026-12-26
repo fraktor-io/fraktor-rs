@@ -2,7 +2,7 @@ import TokenBucket.Funs
 
 /-! Properties of `TokenBucket::offer` in
 `crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_value.rs`, for the invariants
-of `crates/actor/bundle/specs/interface/token_bucket_contract.qnt` (#1148). -/
+of `crates/actor/kernel/specs/interface/token_bucket_contract.qnt` (#1148). -/
 
 namespace TokenBucket.Proofs
 

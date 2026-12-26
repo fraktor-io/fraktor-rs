@@ -64,7 +64,7 @@
 //     delivery/unsubscribe/stop lifecycles (covered by
 //     `event_stream_unsubscriber.qnt`).
 module event_stream_init {
-  import event_stream_unsubscriber_rules as contract from "../../../bundle/specs/interface/event_stream_unsubscriber_contract"
+  import event_stream_unsubscriber_rules as contract from "../interface/event_stream_unsubscriber_contract"
 
   type CallerState =
     | Idle

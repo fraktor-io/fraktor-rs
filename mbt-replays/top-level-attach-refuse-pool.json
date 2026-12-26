@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/top_level_attach_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/top_level_attach_contract.qnt",
   "source": "crates/actor/bundle/tests/top_level_attach_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",

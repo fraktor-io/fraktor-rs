@@ -18,7 +18,7 @@ from mbt_registry_fixture import READERS, read_registry, write_registry  # noqa:
 ROOT = Path(__file__).resolve().parents[1]
 REPLAYS = mbt_registry.REPLAYS_FILE
 TARGETS = mbt_registry.TARGETS_FILE
-RECEIVE_SPEC = "crates/actor/bundle/specs/interface/terminate_from_receive_contract.qnt"
+RECEIVE_SPEC = "crates/actor/kernel/specs/interface/terminate_from_receive_contract.qnt"
 SYSTEM_SPEC = "crates/actor/bundle/specs/system_termination.qnt"
 FATAL_SPEC = "crates/actor/kernel/specs/interface/death_watch_debug_contract.qnt"
 

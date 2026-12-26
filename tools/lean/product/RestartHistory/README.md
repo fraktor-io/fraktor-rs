@@ -2,7 +2,7 @@
 
 English | [日本語](README.ja.md)
 
-This target proves that `RestartHistory::request_permission` (`crates/actor/kernel-domain/src/supervision/restart_history.rs`) returns the same answer and transitions to the same state as `requestWith("none", ...)` in the Quint model `crates/actor/bundle/specs/interface/restart_permission_contract.qnt`. The model cites exact lines from Pekko v2.0.0 `FaultHandling.scala:47-86` (`ChildRestartStats.requestRestartPermission`) and is verified with Quint Verify and Rust replay (`restart_permission_mbt_test.rs`). The Rust code lives in `fraktor-actor-kernel-domain`, a zero-dependency crate that holds only decision logic (#1760, owner decision), and Charon translates the entire crate with `--lib`. The kernel only calls the decision logic. The public limit type `RestartLimit` remains in the kernel and holds the domain type `RetryLimit`.
+This target proves that `RestartHistory::request_permission` (`crates/actor/kernel-domain/src/supervision/restart_history.rs`) returns the same answer and transitions to the same state as `requestWith("none", ...)` in the Quint model `crates/actor/kernel/specs/interface/restart_permission_contract.qnt`. The model cites exact lines from Pekko v2.0.0 `FaultHandling.scala:47-86` (`ChildRestartStats.requestRestartPermission`) and is verified with Quint Verify and Rust replay (`restart_permission_mbt_test.rs`). The Rust code lives in `fraktor-actor-kernel-domain`, a zero-dependency crate that holds only decision logic (#1760, owner decision), and Charon translates the entire crate with `--lib`. The kernel only calls the decision logic. The public limit type `RestartLimit` remains in the kernel and holds the domain type `RetryLimit`.
 
 ## Contents
 

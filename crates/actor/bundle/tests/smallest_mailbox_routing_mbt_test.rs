@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `specs/interface/smallest_mailbox_routing_contract.qnt` (#2671) against
+//! 1:1 MBT replay of `../kernel/specs/interface/smallest_mailbox_routing_contract.qnt` (#2671) against
 //! `SmallestMailboxRoutingLogic` over the routees of a real `ActorSystem`.
 //!
 //! A `send` selects with the logic and tells the pick, as `Router.route`

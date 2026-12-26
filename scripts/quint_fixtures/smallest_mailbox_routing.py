@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/interface/smallest_mailbox_routing_contract.qnt (#2671)."""
+"""The fixture of crates/actor/kernel/specs/interface/smallest_mailbox_routing_contract.qnt (#2671)."""
 
 from __future__ import annotations
 

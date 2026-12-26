@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `specs/interface/top_level_attach_contract.qnt` on an actor system.
+//! Replays the named runs of `../kernel/specs/interface/top_level_attach_contract.qnt` on an actor system.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};

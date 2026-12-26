@@ -287,7 +287,7 @@ supervisor を指定する生成には、名前の拒否を `Result` で返す�
 
 判断：書く。理由は、`set_state` がイベント処理を通らない外部からの状態の書き換えであり、既存の `crates/actor/kernel/specs/interface/fsm_transition_contract.qnt`（#194）はイベントによる遷移だけをモデルにしていて、外部からの書き換えとタイマの表と状態タイマの世代を取りこぼすためである。固定のテストは I4 と I5 の列の性質（置き換え、取り消し、古い世代の発火の抑止）を狭い範囲でしか見ない。
 
-範囲は小さく絞る。仕様が扱う状態は kernel の `Fsm` のものなので、置き場所は既存の `fsm_transition.qnt` と並ぶ `crates/actor/bundle/specs/interface/test_fsm_ref_contract.qnt` の1ファイルだけとする。CI の検査スクリプト（`scripts/quint-check-specs.sh`）はファイルを1本ずつ確かめ（typecheck、`Test` で終わる run の存在と全件の通過、`invariant` での模擬実行で歩数が1を超えること）、2ファイルに分けると、run が無い側と init や step が無い側が落ちるためである。書き方は CI の決まり（`docs/design/quint-in-ci.md`）に合わせ、不変条件は `val invariant` を1つにまとめ、`run` の名前は `Test` で終え、負の対照は `run bug…Test` で `.expect(not(...))` を期待する形にする（`fsm_transition.qnt` の前例どおり。バグの遷移自体は実行できて不変条件を破るため）。
+範囲は小さく絞る。仕様が扱う状態は kernel の `Fsm` のものなので、置き場所は既存の `fsm_transition.qnt` と並ぶ `crates/actor/testkit/specs/interface/test_fsm_ref_contract.qnt` の1ファイルだけとする。CI の検査スクリプト（`scripts/quint-check-specs.sh`）はファイルを1本ずつ確かめ（typecheck、`Test` で終わる run の存在と全件の通過、`invariant` での模擬実行で歩数が1を超えること）、2ファイルに分けると、run が無い側と init や step が無い側が落ちるためである。書き方は CI の決まり（`docs/design/quint-in-ci.md`）に合わせ、不変条件は `val invariant` を1つにまとめ、`run` の名前は `Test` で終え、負の対照は `run bug…Test` で `.expect(not(...))` を期待する形にする（`fsm_transition.qnt` の前例どおり。バグの遷移自体は実行できて不変条件を破るため）。
 
 - 状態：今の状態名とデータ、タイマの表（名前から、世代と繰り返しの区分と個体 ID への対応）、状態タイマの有無と世代、機械の世代、届く前の印の集合（名前付きタイマの印は (名前, 世代, 個体 ID)、状態タイマの印は世代）
 - 表の個体 ID は、モデルの判定用の単調な識別子である（実装の世代とは別に持つ）。世代が衝突する誤り（行ごとに振り直す形）では、古い印と新しい行の世代が同じ値になり、世代だけでは古い印の誤受理を不変条件で区別できないためである。受信の判定は世代だけで行い、不変条件は、受け付けた印の個体 ID が今の行の個体 ID と一致すること（古い印を受け付けていないこと）を確かめる。表の行には繰り返しの区分も持たせ、単一タイマが受け付けの後で消えること（I9）を表せるようにする。再起動の遷移（`restart`。表を空にし、開始状態へ戻し、世代の数えは戻さない）も遷移に含める
@@ -517,7 +517,7 @@ B に §10.4 の 2 の `make_transition` の組み替えを入れた木（2 回�
 
 ### 10.5 Quint
 
-`crates/actor/bundle/specs/interface/test_fsm_ref_contract.qnt` を直した（指示の `crates/actor/testkit/specs/` ではなく、#181 の §6 の決定どおり `fraktor-actor` の下にある）。`fsm_timing.qnt` は直さない。`fsm_timing.qnt` には `set_state` も制御メッセージも無く（`setState` で検索して 0 件）、機械の内側のタイマだけを扱うからである。
+`crates/actor/testkit/specs/interface/test_fsm_ref_contract.qnt` を直した（指示の `crates/actor/testkit/specs/` ではなく、#181 の §6 の決定どおり `fraktor-actor` の下にある）。`fsm_timing.qnt` は直さない。`fsm_timing.qnt` には `set_state` も制御メッセージも無く（`setState` で検索して 0 件）、機械の内側のタイマだけを扱うからである。
 
 **直す理由**：今のモデルの `setState` は、もともと 1 歩で遷移とスナップショットの書き込みを済ませる。直したあとの形と同じである。しかし、状態 9（状態関数が無い）が今の状態になることが無く、上限の判定もモデルに無いので、#390 の割れ目を表せなかった。次のものを足した。
 

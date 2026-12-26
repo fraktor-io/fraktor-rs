@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! 1:1 MBT replay of `specs/interface/tail_chopping_router_contract.qnt` (#1254) against
+//! 1:1 MBT replay of `../kernel/specs/interface/tail_chopping_router_contract.qnt` (#1254) against
 //! `ActorSystem` + `TailChoppingGroup`.
 
 use core::time::Duration;

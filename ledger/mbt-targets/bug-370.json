@@ -1,7 +1,7 @@
 {
   "issue": 370,
   "behavior": "同期の set_state は前の状態タイマを取り消さず、世代も進めない",
-  "spec": "crates/actor/bundle/specs/interface/test_fsm_ref_contract.qnt",
+  "spec": "crates/actor/testkit/specs/interface/test_fsm_ref_contract.qnt",
   "module": "test_fsm_ref",
   "run": "explicitSelectionAndOldReservationTest",
   "replay": "test-fsm-ref",

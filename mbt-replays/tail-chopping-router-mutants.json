@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/tail_chopping_router_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/tail_chopping_router_contract.qnt",
   "source": "crates/actor/bundle/tests/tail_chopping_router_mbt_test.rs",
   "package": "fraktor-actor",
   "target": "tail_chopping_router_mbt_test",

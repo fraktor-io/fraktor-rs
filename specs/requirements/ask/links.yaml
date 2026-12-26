@@ -11,11 +11,11 @@ quint:
       model_internal: [init, step, idle]
     - spec: crates/actor/kernel/specs/interface/actor_selection_ask_contract.qnt
       model_internal: [init, step, idle]
-    - spec: crates/actor/bundle/specs/interface/temporary_reply_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/temporary_reply_contract.qnt
       model_internal: [init, step, idle]
-    - spec: crates/actor/bundle/specs/interface/pipe_to_and_forward_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/pipe_to_and_forward_contract.qnt
       model_internal: [init, step, idle]
-    - spec: crates/actor/bundle/specs/interface/temp_container_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/temp_container_contract.qnt
       model_internal: [init, step, idle, bugFinish]
     - spec: crates/actor/kernel/specs/interface/ask_timeout_diagnostic_contract.qnt
       model_internal: [init, step, reset]

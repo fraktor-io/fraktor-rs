@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/interface/termination_callback_end_contract.qnt` (#707, #836,
+//! Replays `../kernel/specs/interface/termination_callback_end_contract.qnt` (#707, #836,
 //! #1860, #578, #2446) via `quint-connect` against a real `ActorSystem`.
 
 use std::any::Any;
@@ -40,7 +40,7 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
-const SPEC: &str = "specs/interface/termination_callback_end_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/termination_callback_end_contract.qnt";
 const SEED: &str = "0x707";
 const DISPATCHER_LOG_SOURCE: &str = "org.apache.pekko.dispatch.Dispatcher";
 const FAILING_CALLBACK: &str = "cbFail";

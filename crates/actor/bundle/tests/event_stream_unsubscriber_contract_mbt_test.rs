@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! External public-API MBT replay of `specs/interface/event_stream_unsubscriber_contract.qnt` (#2446).
+//! External public-API MBT replay of `../kernel/specs/interface/event_stream_unsubscriber_contract.qnt` (#2446).
 //!
 //! Uses only public APIs of `fraktor-actor` and `fraktor-actor-kernel`:
 //! `ActorSystem`, `EventStream`, `EventClass`, `Props`, `Actor`, `Debug`, and
@@ -49,7 +49,7 @@ use quint_connect::{
 };
 use serde::{de::DeserializeOwned, Deserialize};
 
-const SPEC: &str = "specs/interface/event_stream_unsubscriber_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/event_stream_unsubscriber_contract.qnt";
 const SEED: &str = "0x2446";
 const SUBS: [&str; 2] = ["s1", "s2"];
 

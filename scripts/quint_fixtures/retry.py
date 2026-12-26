@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/interface/retry_contract.qnt (#1159).
+"""The fixture of crates/actor/kernel/specs/interface/retry_contract.qnt (#1159).
 
 Every run of the spec. Each mutant breaks one invariant and keeps one run
 whose steps stay enabled: its run ends at the step that tells the mutant from

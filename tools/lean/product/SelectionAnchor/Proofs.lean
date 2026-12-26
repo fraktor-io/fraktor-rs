@@ -2,7 +2,7 @@ import RestartHistory.Funs
 
 /-! Proofs about `SelectionAnchor`
 (`crates/actor/kernel-domain/src/actor/selection_anchor.rs`, #166)
-against the Spec translated from `crates/actor/bundle/specs/interface/selection_anchor_contract.qnt`:
+against the Spec translated from `crates/actor/kernel/specs/interface/selection_anchor_contract.qnt`:
 
 | `selection_anchor.qnt` | theorem |
 |---|---|
@@ -15,7 +15,7 @@ against the Spec translated from `crates/actor/bundle/specs/interface/selection_
 
 namespace SelectionAnchor.Spec
 
-/-- Anchor outcomes from `crates/actor/bundle/specs/interface/selection_anchor_contract.qnt`. -/
+/-- Anchor outcomes from `crates/actor/kernel/specs/interface/selection_anchor_contract.qnt`. -/
 inductive Anchor | rootGuardian | lookupRoot | deadLetters
   deriving DecidableEq, Repr
 

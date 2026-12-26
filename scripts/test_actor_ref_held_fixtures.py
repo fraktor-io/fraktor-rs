@@ -3,7 +3,7 @@
 """Writes the trace fixtures that test_actor_ref_held_mbt_test.rs replays.
 
 Each fixture holds the traces `quint run --mbt` draws from
-crates/actor/bundle/specs/interface/test_actor_ref_held_contract.qnt for one seed and one
+crates/actor/testkit/specs/interface/test_actor_ref_held_contract.qnt for one seed and one
 initial action (`init`, or `initFatalB` for a `B` marked failed fatally), with the
 arguments quint-connect 0.1.2 passes for 150 samples of at most 12 steps,
 and the quint that package-lock.json pins. Of those, it keeps up to three
@@ -33,7 +33,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-SPEC = "crates/actor/bundle/specs/interface/test_actor_ref_held_contract.qnt"
+SPEC = "crates/actor/testkit/specs/interface/test_actor_ref_held_contract.qnt"
 FIXTURES = Path("crates/actor/bundle/tests/fixtures/test_actor_ref_held")
 QUINT = Path("node_modules/.bin/quint")
 SEEDS = ("0xa1737", "0x1737", "0x17370", "0x5eed1737")

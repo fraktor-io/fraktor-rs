@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/wildcard_index_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt",
   "source": "crates/actor/kernel/src/kernel/collections/wildcard_index/wildcard_index_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/router_delivery_paths_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/router_delivery_paths_contract.qnt",
   "main": "router_delivery_paths",
   "invariant": "invariant",
   "max_steps": 6,

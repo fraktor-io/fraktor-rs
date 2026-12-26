@@ -9,7 +9,7 @@
   "job": "check",
   "step": "cargo test",
   "generator": "scripts/quint_run_fixtures.py",
-  "spec": "crates/actor/bundle/specs/interface/resizable_pool_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/resizable_pool_contract.qnt",
   "test": "resizable_pool_rejects_a_flag_left_set",
   "fixture": "crates/actor/bundle/tests/resizable_pool_flag_never_cleared_traces.json"
 }

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// #708: replays `specs/interface/terminate_from_receive_contract.qnt` traces (written by
+// #708: replays `../kernel/specs/interface/terminate_from_receive_contract.qnt` traces (written by
 // scripts/terminate_from_receive_traces.py). An actor calls `terminate()` on
 // the system it shares with the test from its `receive`, while the test
 // drives the system through a `WeakActorSystem`. Pekko's `terminate()` only

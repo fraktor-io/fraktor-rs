@@ -1,7 +1,7 @@
 {
   "issue": 2030,
   "behavior": "終わった ask の返信アドレスへの送信は、返事の後でも止めた後でも、1件ずつ DeadLetter として dead letters に出る",
-  "spec": "crates/actor/bundle/specs/interface/temporary_reply_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/temporary_reply_contract.qnt",
   "module": "temporary_reply",
   "run": "askReplyAfterReplyTest",
   "replay": "temporary-reply-ask-stop",

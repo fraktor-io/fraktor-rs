@@ -15,7 +15,7 @@ quint:
       model_internal: [init, initWith, step]
     - spec: crates/actor/kernel/specs/interface/event_stream_unsubscribe_order_contract.qnt
       model_internal: [init, initWith, step]
-    - spec: crates/actor/bundle/specs/interface/event_stream_unsubscriber_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/event_stream_unsubscriber_contract.qnt
       model_internal: [init, step, take]
     - spec: crates/actor/kernel/specs/impl/event_stream_unsubscriber_impl.qnt
       model_internal: [init, step, postWatchesImmediatelyBug, drainOwnedOnlyBug]

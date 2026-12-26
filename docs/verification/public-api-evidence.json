@@ -84,7 +84,7 @@
     ],
     "quint": [
       "crates/actor/kernel/specs/interface/actor_system_lifecycle_status_contract.qnt#invariant",
-      "crates/actor/bundle/specs/interface/system_termination_contract.qnt#completesUnlessTheRootHasFailed"
+      "crates/actor/kernel/specs/interface/system_termination_contract.qnt#completesUnlessTheRootHasFailed"
     ],
     "scope": "\u505c\u6b62\u958b\u59cb\u3068\u505c\u6b62\u5b8c\u4e86\u3092\u533a\u5225\u3057\u3001\u516c\u958b\u72b6\u614b\u3068\u7d42\u4e86 Future \u3092\u5404\u30b9\u30c6\u30c3\u30d7\u3067\u7167\u5408\u3059\u308b\u3002\u30eb\u30fc\u30c8\u30ac\u30fc\u30c7\u30a3\u30a2\u30f3\u304c\u5931\u6557\u3057\u305f\u5f8c\u306f\u7d42\u4e86 Future \u304c\u5b8c\u4e86\u305b\u305a\u3001\u505c\u6b62\u3057\u305f\u5f8c\u306f\u5b8c\u4e86\u3059\u308b\u3053\u3068\u3082\u3001\u7d42\u4e86\u306e\u5951\u7d04\u306e\u30e2\u30c7\u30eb\u3068\u7167\u5408\u3059\u308b\uff08#2688\uff09\u3002"
   },
@@ -393,7 +393,7 @@
       "selection-anchor"
     ],
     "quint": [
-      "crates/actor/bundle/specs/interface/selection_anchor_contract.qnt#invariant"
+      "crates/actor/kernel/specs/interface/selection_anchor_contract.qnt#invariant"
     ],
     "scope": "ActorSelection::from_path, tell, and path walk the selection from its anchor and deliver to the actors it names. The selection-anchor MBT replay runs selection_anchor.qnt against a real actor system."
   },
@@ -402,7 +402,7 @@
       "selection-forward-and-elements"
     ],
     "quint": [
-      "crates/actor/bundle/specs/interface/selection_forward_and_elements_contract.qnt#invariant"
+      "crates/actor/kernel/specs/interface/selection_forward_and_elements_contract.qnt#invariant"
     ],
     "scope": "ActorSelection::forward delivers to every matching actor while preserving the original sender, from_elements builds the same selection and delivers identically to from_path across empty, parent, child-name, wildcard, root, and missing paths, and to_serialization_format renders the anchor address plus path elements as Pekko does. The selection-forward-and-elements MBT replay runs selection_forward_and_elements.qnt against a real actor system with negative controls for sender replacement, from_elements divergence, and dropped serialization elements."
   },
@@ -489,7 +489,7 @@
       "test-fsm-ref"
     ],
     "quint": [
-      "crates/actor/bundle/specs/interface/test_fsm_ref_contract.qnt#invariant"
+      "crates/actor/testkit/specs/interface/test_fsm_ref_contract.qnt#invariant"
     ],
     "scope": "Fsm::when_unhandled installs the handler that runs for an event no state function handled. The test-fsm-ref MBT replay builds its machine with when_unhandled and runs test_fsm_ref.qnt against a real TestFsmRef."
   },
@@ -874,12 +874,12 @@
       "pipe-to-and-forward"
     ],
     "quint": [
-      "crates/actor/bundle/specs/interface/pipe_to_and_forward_contract.qnt#pipeSuccessDeliversValueAndSender",
-      "crates/actor/bundle/specs/interface/pipe_to_and_forward_contract.qnt#pipeFailureWrapsStatusFailureAndSender",
-      "crates/actor/bundle/specs/interface/pipe_to_and_forward_contract.qnt#pipeToActorRefSuccessAndSenderTest",
-      "crates/actor/bundle/specs/interface/pipe_to_and_forward_contract.qnt#pipeToActorRefFailureTest",
-      "crates/actor/bundle/specs/interface/pipe_to_and_forward_contract.qnt#pipeToSelectionSuccessFailureAndSenderTest",
-      "crates/actor/bundle/specs/interface/pipe_to_and_forward_contract.qnt#pipeToStoppedTargetDeadLettersTest"
+      "crates/actor/kernel/specs/interface/pipe_to_and_forward_contract.qnt#pipeSuccessDeliversValueAndSender",
+      "crates/actor/kernel/specs/interface/pipe_to_and_forward_contract.qnt#pipeFailureWrapsStatusFailureAndSender",
+      "crates/actor/kernel/specs/interface/pipe_to_and_forward_contract.qnt#pipeToActorRefSuccessAndSenderTest",
+      "crates/actor/kernel/specs/interface/pipe_to_and_forward_contract.qnt#pipeToActorRefFailureTest",
+      "crates/actor/kernel/specs/interface/pipe_to_and_forward_contract.qnt#pipeToSelectionSuccessFailureAndSenderTest",
+      "crates/actor/kernel/specs/interface/pipe_to_and_forward_contract.qnt#pipeToStoppedTargetDeadLettersTest"
     ],
     "scope": "pipe_to and pipe_to_selection send the value of a future, or a Status::failure with its error, with the given sender, and to the dead letters when the recipient has stopped. The pipe-to-and-forward MBT starts the pipe, lets the future wake it later, and compares each delivery. The negative control pipe-to-and-forward-mutants rejects a pipe that drops the sender, that drops a failure, or that sends it without Status::failure. That the future runs on the given dispatcher is a test of detached_future_test."
   },
@@ -1518,8 +1518,8 @@
       "fsm-timing"
     ],
     "quint": [
-      "crates/actor/bundle/specs/interface/test_fsm_ref_contract.qnt#invariant",
-      "crates/actor/bundle/specs/interface/test_fsm_ref_contract.qnt#syncSetStateKeepsReservations",
+      "crates/actor/testkit/specs/interface/test_fsm_ref_contract.qnt#invariant",
+      "crates/actor/testkit/specs/interface/test_fsm_ref_contract.qnt#syncSetStateKeepsReservations",
       "crates/actor/kernel/specs/interface/fsm_timing_contract.qnt#invariant"
     ],
     "scope": "FsmHandle synchronous set_state, sentinel ordering, timer and state-timer mirror records, lifecycle markers, and FsmDataSlot single-use transfer exercised through TestFsmRef and FSM timing MBT replays."
@@ -2320,7 +2320,7 @@
       "recency-list"
     ],
     "quint": [
-      "crates/actor/bundle/specs/interface/recency_list_contract.qnt#invariant"
+      "crates/actor/kernel/specs/interface/recency_list_contract.qnt#invariant"
     ],
     "scope": "RecencyList under a manual clock: Pekko's RecencyListSpec flow plus runs for an update of a held value (the list keeps and returns the value it holds and refreshes its stamp), time windows at their exact boundary and wider than the clock's reading, and count removals that skip or reach past either end. After every step the replay compares both iteration orders, len, is_empty, contains for every key and the removed values in order."
   },
@@ -3273,9 +3273,9 @@
   },
   "resizable-pool": {
     "quint": [
-      "crates/actor/bundle/specs/interface/resizable_pool_contract.qnt#counterCountsNormalMessages",
-      "crates/actor/bundle/specs/interface/resizable_pool_contract.qnt#flagMatchesPendingResize",
-      "crates/actor/bundle/specs/interface/resizable_pool_contract.qnt#refusedPoolIsNotCreated"
+      "crates/actor/kernel/specs/interface/resizable_pool_contract.qnt#counterCountsNormalMessages",
+      "crates/actor/kernel/specs/interface/resizable_pool_contract.qnt#flagMatchesPendingResize",
+      "crates/actor/kernel/specs/interface/resizable_pool_contract.qnt#refusedPoolIsNotCreated"
     ],
     "scope": "resizer \u306b\u6642\u6a5f\u3068\u5897\u6e1b\u3092\u5c0b\u306d\u308b\u516c\u958b\u7d4c\u8def\u3002\u901a\u5e38\u306e\u30e1\u30c3\u30bb\u30fc\u30b8\u3054\u3068\u306e\u8a08\u6570\u3001\u9032\u884c\u4e2d\u306e resize \u306e\u5370\u3001\u6700\u521d\u306e resize \u306e\u5931\u6557\u306b\u3088\u308b\u30d7\u30fc\u30eb\u306e\u62d2\u5426\u3092\u78ba\u304b\u3081\u308b\u3002"
   },
@@ -3327,7 +3327,7 @@
       "router-management"
     ],
     "quint": [
-      "crates/actor/bundle/specs/interface/router_management_contract.qnt#invariant"
+      "crates/actor/kernel/specs/interface/router_management_contract.qnt#invariant"
     ],
     "scope": "For a pool without a resizer, computes the AdjustPoolSize delta as max(1, current_size + change) - current_size, ensuring at least one routee remains for every change including 32-bit signed integer wraparound."
   },
@@ -3407,7 +3407,7 @@
       "selection-anchor"
     ],
     "quint": [
-      "crates/actor/bundle/specs/interface/selection_anchor_contract.qnt#invariant"
+      "crates/actor/kernel/specs/interface/selection_anchor_contract.qnt#invariant"
     ],
     "scope": "Verifies anchor selection and deadLetters delivery for relative paths, local addresses, foreign addresses, and unparseable strings in actor_selection and actor_selection_from_string via Quint, real-path MBT, negative control, and Lean 4 proofs."
   },
@@ -3462,7 +3462,7 @@
       "serialization-extension-creation"
     ],
     "quint": [
-      "crates/actor/bundle/specs/interface/serialization_extension_creation_contract.qnt#invariant"
+      "crates/actor/kernel/specs/interface/serialization_extension_creation_contract.qnt#invariant"
     ],
     "scope": "\u516c\u958b\u306e ActorSystem \u8d77\u52d5\u3001\u8a2d\u5b9a\u3057\u305f\u30d5\u30a1\u30af\u30c8\u30ea\u540d\u3068\u76f4\u5217\u5316\u5668\u306e ID\u3001\u518d\u5165\u6642\u306e\u5931\u6557\u3001\u516c\u958b\u5f8c\u306e ID \u3068\u53d6\u5f97\u7d50\u679c\u3092\u7167\u5408\u3059\u308b\u3002"
   },
@@ -3473,8 +3473,8 @@
       "tools/lean/product/SerializationVerdicts/Proofs.lean#conflicting_id_keeps_first_owner"
     ],
     "quint": [
-      "crates/actor/bundle/specs/interface/serialization_extension_creation_contract.qnt#idVerdict",
-      "crates/actor/bundle/specs/interface/serialization_extension_creation_contract.qnt#firstOwnerKept"
+      "crates/actor/kernel/specs/interface/serialization_extension_creation_contract.qnt#idVerdict",
+      "crates/actor/kernel/specs/interface/serialization_extension_creation_contract.qnt#firstOwnerKept"
     ],
     "scope": "\u65e2\u5b58\u306e\u5272\u308a\u5f53\u3066\u304c\u7a7a\u3001\u540c\u3058\u76f4\u5217\u5316\u5668\u3001\u5225\u306e\u76f4\u5217\u5316\u5668\u306e\u4e09\u3064\u3067\u8b58\u5225\u5b50\u306e\u5224\u5b9a\u3092\u7167\u5408\u3059\u308b\u3002"
   },
@@ -3505,7 +3505,7 @@
       "serialized-suspendable-execution-context"
     ],
     "quint": [
-      "crates/actor/bundle/specs/interface/serialized_suspendable_execution_context_contract.qnt#invariant"
+      "crates/actor/kernel/specs/interface/serialized_suspendable_execution_context_contract.qnt#invariant"
     ],
     "scope": "\u6295\u5165\u9806\u306e\u76f4\u5217\u5b9f\u884c\u30011 \u56de\u306e\u6383\u304d\u51fa\u3057\u3067 throughput \u4ef6\u307e\u3067\u306e\u5b9f\u884c\u3001\u4e00\u6642\u505c\u6b62\u4e2d\u306e\u624b\u653e\u3057\u3068\u518d\u958b\u6642\u306e\u518d\u6295\u5165\u3092\u3001Quint \u306e\u4e0d\u5909\u6761\u4ef6\u3068\u5b9f Rust \u306e\u518d\u751f\u3067\u7167\u5408\u3059\u308b\u3002\u8ca0\u306e\u5bfe\u7167 serialized-suspendable-execution-context-mutants \u3092\u9000\u3051\u308b\u3002"
   },
@@ -3557,7 +3557,7 @@
       "smallest-mailbox-routing"
     ],
     "quint": [
-      "crates/actor/bundle/specs/interface/smallest_mailbox_routing_contract.qnt#invariant"
+      "crates/actor/kernel/specs/interface/smallest_mailbox_routing_contract.qnt#invariant"
     ],
     "scope": "\u9589\u3058\u305f mailbox \u3092 suspended \u3088\u308a\u5148\u306b\u8aad\u3080\u5224\u5b9a\u3068\u6b62\u307e\u3063\u305f routee \u306e\u5f97\u70b9 0\u3001suspended\u30fb\u51e6\u7406\u4e2d\u30fb\u6570\u3048\u306a\u3044\u6df1\u3055\u306e\u5f97\u70b9\u30012 \u6bb5\u306e\u9078\u629e\uff08\u5f97\u70b9 0 \u306e\u5373\u6642\u306e\u52dd\u3061\u3068\u6700\u3082\u4f4e\u3044\u5f97\u70b9\uff09\u30012 \u5468\u306e\u5f8c\u306e\u9078\u3073\u76f4\u3057\u306e\u5224\u5b9a\u3092\u7167\u5408\u3059\u308b\u3002"
   },
@@ -5134,7 +5134,7 @@
       "crates/actor/kernel/specs/interface/death_pact_supervision_contract.qnt#invI3DefaultStopsDeathPact",
       "crates/actor/kernel/specs/interface/death_pact_supervision_contract.qnt#supervisorDecide",
       "crates/actor/kernel/specs/interface/escalate_supervision_contract.qnt#onlyLocalDecisionsPublish",
-      "crates/actor/bundle/specs/interface/pool_routee_supervision_contract.qnt#suppliedStrategyReceivesKill",
+      "crates/actor/kernel/specs/interface/pool_routee_supervision_contract.qnt#suppliedStrategyReceivesKill",
       "crates/actor/kernel/specs/impl/post_restart_supervision_impl.qnt#decide"
     ],
     "scope": "Pure supervision policy decisions, directive budget/logging classification, and Executor::choose_decision strategy selection precedence extracted via Aeneas and proved in Lean 4 (#56)."
@@ -5174,7 +5174,7 @@
       "tail-chopping-router"
     ],
     "quint": [
-      "crates/actor/bundle/specs/interface/tail_chopping_router_contract.qnt#invariant"
+      "crates/actor/kernel/specs/interface/tail_chopping_router_contract.qnt#invariant"
     ],
     "scope": "TailChoppingRoutingLogic asks the first shuffled routee, asks the next one each interval, delivers at most one reply, and sends no more requests once a reply or the within deadline completes the request. The router MBT replays this against the tail-chopping router model."
   },
@@ -5199,7 +5199,7 @@
       "test-fsm-ref"
     ],
     "quint": [
-      "crates/actor/bundle/specs/interface/test_fsm_ref_contract.qnt#invariant"
+      "crates/actor/testkit/specs/interface/test_fsm_ref_contract.qnt#invariant"
     ],
     "scope": "TestFsmRef::new starts a machine that its factory builds with the context of the actor. The test-fsm-ref MBT replay makes the machine of each walk with it and runs test_fsm_ref.qnt against the machine."
   },
@@ -5240,7 +5240,7 @@
       "thread-names"
     ],
     "quint": [
-      "crates/actor/bundle/specs/interface/thread_names_contract.qnt#invariant"
+      "crates/actor/kernel/specs/interface/thread_names_contract.qnt#invariant"
     ],
     "scope": "Every thread that is asked of an actor system's thread_factory takes the next number of one counter and is called <factory>-<number>, copies made by with_name included. The thread runs its task once. When the platform refuses a thread, NewThread::start returns the NoThread of the ThreadSpawner, the task does not run, and the number stays used. The scheduler of the system asks first, as <system>-scheduler, and a system with a scheduler of its user has no such thread. The thread that ends the process after its system is called CoordinatedShutdown-exit and takes no number. The factory works after the end of its system. The thread-names MBT replays these steps on real systems, with the factory of the ActorSystem or of the WeakActorSystem that an actor sees. Their ThreadSpawner starts real threads by StdThreadSpawner, and refuses or holds back the ones that a walk names. A pool counts its threads by itself until #2399 is done."
   },
@@ -5334,7 +5334,7 @@
       "crates/actor/bundle/tests/token_bucket_property_test.rs#random_parameters_match_the_ideal_bucket"
     ],
     "quint": [
-      "crates/actor/bundle/specs/interface/token_bucket_contract.qnt#invariant"
+      "crates/actor/kernel/specs/interface/token_bucket_contract.qnt#invariant"
     ],
     "scope": "\u5bb9\u91cf\u4e0a\u9650\u3068\u6d88\u8cbb\u3001\u6b21\u306e token \u307e\u3067\u306e\u5f85\u6a5f\u3001\u8ca0\u306e cost \u306e\u62d2\u5426\u3092\u7167\u5408\u3059\u308b\u3002"
   },
@@ -6029,7 +6029,7 @@
       "wildcard-index"
     ],
     "quint": [
-      "crates/actor/bundle/specs/interface/wildcard_index_contract.qnt#invariant"
+      "crates/actor/kernel/specs/interface/wildcard_index_contract.qnt#invariant"
     ],
     "scope": "WildcardIndex: one run per case of Pekko's WildcardIndexSpec, plus runs for the order of precedence without backtracking, the fallback to the double-wildcard tree, and the port's own rules (a suffix pattern inserted again keeps its subtree, the root emptiness counts suffix children, and the first matching suffix in key order wins). After every step the replay compares what the operation returned (the value find answers, or the element DoubleWildcardAsSuffix names) and is_empty. FindBefore looks into the index each insert was called on, which stays unchanged."
   },

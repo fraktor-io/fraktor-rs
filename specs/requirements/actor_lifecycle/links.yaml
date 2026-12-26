@@ -19,19 +19,19 @@ quint:
     - init
     - step
     - idle
-  - spec: crates/actor/bundle/specs/interface/top_level_attach_contract.qnt
+  - spec: crates/actor/kernel/specs/interface/top_level_attach_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
-  - spec: crates/actor/bundle/specs/interface/termination_callback_end_contract.qnt
+  - spec: crates/actor/kernel/specs/interface/termination_callback_end_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
     - init
     - step
-  - spec: crates/actor/bundle/specs/interface/system_termination_contract.qnt
+  - spec: crates/actor/kernel/specs/interface/system_termination_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
@@ -110,7 +110,7 @@ quint:
     model_internal:
     - init
     - step
-  - spec: crates/actor/bundle/specs/interface/user_guardian_supervision_contract.qnt
+  - spec: crates/actor/kernel/specs/interface/user_guardian_supervision_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/recency_list_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/recency_list_contract.qnt",
   "main": "recency_list",
   "invariant": "invariant",
   "max_steps": 4,

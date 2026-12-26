@@ -54,7 +54,7 @@ use crate::kernel::timing::timeout::Timeout;
 
 use crate::kernel::actor::supervision::ActorError;
 use core::result;
-const SPEC: &str = "../../crates/actor/bundle/specs/interface/terminated_system_operations_contract.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/interface/terminated_system_operations_contract.qnt";
 const SEED: &str = "0x1646";
 /// Every run of `terminated_system_operations.qnt`; the real system follows
 /// all of them.

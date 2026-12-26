@@ -1,7 +1,7 @@
 {
   "issue": 2671,
   "behavior": "止まったローカルの routee は、原典では dead letter mailbox（閉じていて suspended でなく、メッセージも処理中も無い）に替わるので得点 0 になり、先頭なら即座に選ばれる（原典 AbstractDispatcher.scala:282、Mailboxes.scala:54-61、Mailbox.scala:48・54・140、SmallestMailbox.scala:89）",
-  "spec": "crates/actor/bundle/specs/interface/smallest_mailbox_routing_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/smallest_mailbox_routing_contract.qnt",
   "module": "smallest_mailbox_routing",
   "run": "terminatedFirstTest",
   "replay": "smallest-mailbox-routing",

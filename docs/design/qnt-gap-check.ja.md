@@ -19,8 +19,8 @@
 
 | 対象の例 | 期待する仕様と経路 | Rust の再生と CI |
 |---|---|---|
-| legacy-708。受信中に `terminate` を呼び、受信が戻った後に `post_stop` が走る | [`terminate_from_receive.qnt`](../../crates/actor/bundle/specs/interface/terminate_from_receive_contract.qnt) の `terminateFromReceiveTest` | `crates/actor/bundle/tests/terminate_from_receive_replay_test.rs` の `terminate_from_receive_replay`。`check` の `cargo test --workspace` |
-| legacy-634。`/system` が終了フックを待つ間の `StopChild` | [`system_termination_contract.qnt`](../../crates/actor/bundle/specs/interface/system_termination_contract.qnt) に専用の `run` を追加する案。試作では `stopChildWhileWaitingForHooksTest` と仮置き | `crates/actor/bundle/tests/system_termination_mbt_test.rs` の `system_termination_runs_replay_on_the_system` に経路を追加する案。`check` の `cargo test --workspace` |
+| legacy-708。受信中に `terminate` を呼び、受信が戻った後に `post_stop` が走る | [`terminate_from_receive.qnt`](../../crates/actor/kernel/specs/interface/terminate_from_receive_contract.qnt) の `terminateFromReceiveTest` | `crates/actor/bundle/tests/terminate_from_receive_replay_test.rs` の `terminate_from_receive_replay`。`check` の `cargo test --workspace` |
+| legacy-634。`/system` が終了フックを待つ間の `StopChild` | [`system_termination_contract.qnt`](../../crates/actor/kernel/specs/interface/system_termination_contract.qnt) に専用の `run` を追加する案。試作では `stopChildWhileWaitingForHooksTest` と仮置き | `crates/actor/bundle/tests/system_termination_mbt_test.rs` の `system_termination_runs_replay_on_the_system` に経路を追加する案。`check` の `cargo test --workspace` |
 | `ActorSystemSpec.scala` の原典 215–235 行。終了 callback を登録の逆順に一度ずつ呼ぶ | `system_termination.qnt` に `callbacksRunInReverseOrderTest` を追加する案 | `system_termination_runs_replay_on_the_system` で追加の `run` を再生する案。`check` の `cargo test --workspace`。 [台帳ノード](../../ledger/nodes.yaml#L1144)、legacy-883 |
 
 初回のレビューでは、原典ケースか issue から期待する結果を読み、対象にする経路を選ぶ。モデル化が必要か迷った場合は legacy-877 の A、B、C の裁定を参照する。対象 ID を消す変更は基線との差分に出し、移管先か終了理由をレビューする。 legacy-708、legacy-877、legacy-882

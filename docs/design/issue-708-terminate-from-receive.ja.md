@@ -72,6 +72,6 @@
 
 ## MBT
 
-- 仕様：`crates/actor/bundle/specs/interface/terminate_from_receive_contract.qnt`。受信から `terminate()` を呼ぶ場合を扱う既存の .qnt は無かった（`system_termination.qnt` は終了の順序を扱い、受信の途中の呼び出しを持たない）。そこで、原典の `ActorSystem.scala:1120-1148`、`dispatch/Mailbox.scala:287-290`、`ActorRefProvider.scala:464-468` だけを読んで書いた。不変条件は、`terminate()` が受信の中で完了を返さないこと、`postStop` が受信の戻りのあとで一度だけ走ること、完了が `postStop` のあとで一度だけ起きることである。
+- 仕様：`crates/actor/kernel/specs/interface/terminate_from_receive_contract.qnt`。受信から `terminate()` を呼ぶ場合を扱う既存の .qnt は無かった（`system_termination.qnt` は終了の順序を扱い、受信の途中の呼び出しを持たない）。そこで、原典の `ActorSystem.scala:1120-1148`、`dispatch/Mailbox.scala:287-290`、`ActorRefProvider.scala:464-468` だけを読んで書いた。不変条件は、`terminate()` が受信の中で完了を返さないこと、`postStop` が受信の戻りのあとで一度だけ走ること、完了が `postStop` のあとで一度だけ起きることである。
 - 再生：`crates/actor/bundle/tests/terminate_from_receive_replay_test.rs`。固定の fixture `crates/actor/bundle/tests/terminate_from_receive_traces.json` を読む（`scripts/terminate_from_receive_traces.py` で作り直せ、`--check` でずれを検出する）。トレースの各状態の `log` が、実装で観測した順序の先頭と一致することを確かめる。
 - 負の対照：ビルドの再開後に測る。修正前の振る舞いでは、観測が `["receive", "terminate:completed", "receiveReturns"]` になり、トレースの3つ目の状態（`terminate:pending`）で落ちると予想している。

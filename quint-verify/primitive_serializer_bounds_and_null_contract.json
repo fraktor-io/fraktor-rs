@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/primitive_serializer_bounds_and_null_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/primitive_serializer_bounds_and_null_contract.qnt",
   "main": "primitive_serializer_bounds_and_null",
   "invariant": "invariant",
   "max_steps": 2,

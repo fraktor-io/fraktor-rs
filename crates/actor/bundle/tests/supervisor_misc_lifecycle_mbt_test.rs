@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `crates/actor/bundle/specs/interface/supervisor_misc_lifecycle_contract.qnt` traces
+//! Replays `crates/actor/kernel/specs/interface/supervisor_misc_lifecycle_contract.qnt` traces
 //! against the real `fraktor-actor` production implementation for:
 //! - GAP-SUP-006: pre-creation check failures (top-level/child actor & router)
 //! - GAP-SUP-008: supervision hierarchy stress transitions

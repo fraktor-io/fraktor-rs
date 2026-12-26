@@ -35,7 +35,7 @@ impl TerminationSettleDecision {
   /// Decides the next termination settle action from the current lifecycle snapshot.
   ///
   /// Mirrors `decideTerminationSettle` in
-  /// `crates/actor/bundle/specs/interface/parallel_executor_lifecycle_contract.qnt`.
+  /// `crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt`.
   #[must_use]
   pub const fn decide(input: TerminationSettleInput) -> Self {
     if input.active_runs > 0 || input.driving_callbacks {

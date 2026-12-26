@@ -20,5 +20,5 @@
   "step": "cargo test",
   "fixture": "crates/actor/bundle/tests/pool_routee_supervision_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
-  "spec": "crates/actor/bundle/specs/interface/pool_routee_supervision_contract.qnt"
+  "spec": "crates/actor/kernel/specs/interface/pool_routee_supervision_contract.qnt"
 }

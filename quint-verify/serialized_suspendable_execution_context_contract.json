@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/serialized_suspendable_execution_context_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/serialized_suspendable_execution_context_contract.qnt",
   "main": "serialized_suspendable_execution_context",
   "invariant": "invariant",
   "max_steps": 6,

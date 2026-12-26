@@ -3,7 +3,7 @@ Proofs about the score and the scan step of a smallest-mailbox router
 (`crates/actor/kernel-domain/src/routing/mailbox_depth.rs`,
 `crates/actor/kernel-domain/src/routing/routee_mailbox_load.rs` and
 `crates/actor/kernel-domain/src/routing/smallest_mailbox_scan.rs`, #2671), against the
-Spec translated from `crates/actor/bundle/specs/interface/smallest_mailbox_routing_contract.qnt`:
+Spec translated from `crates/actor/kernel/specs/interface/smallest_mailbox_routing_contract.qnt`:
 
 | `smallest_mailbox_routing.qnt`           | theorem             |
 |------------------------------------------|---------------------|

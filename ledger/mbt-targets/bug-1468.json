@@ -1,7 +1,7 @@
 {
   "issue": 1468,
   "behavior": "同じ相手への2回目の watch_with は、前のメッセージと型と値で比べ、等しければ何もせず、違えば原典の文面（termination message was not overwritten）でアクターを失敗させ、最初のメッセージを残す",
-  "spec": "crates/actor/bundle/specs/interface/watch_with_registration_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/watch_with_registration_contract.qnt",
   "module": "watch_with_registration",
   "run": "watchWithAnotherValueFailsTest",
   "replay": "watch-with-registration",

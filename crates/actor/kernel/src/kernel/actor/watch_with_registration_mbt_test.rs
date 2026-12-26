@@ -49,7 +49,7 @@ use crate::kernel::tests::{
 
 use crate::kernel::actor::supervision::ActorError;
 use core::result;
-const SPEC: &str = "../../crates/actor/bundle/specs/interface/watch_with_registration_contract.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/interface/watch_with_registration_contract.qnt";
 const SEED: &str = "0x1468";
 const RUNS: [&str; 6] = [
   "watchTwiceIsIdempotentTest",

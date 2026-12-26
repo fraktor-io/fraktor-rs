@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the walks of `specs/interface/scheduler_thread_contract.qnt` on real actor systems (#2399).
+//! Replays the walks of `../kernel/specs/interface/scheduler_thread_contract.qnt` on real actor systems (#2399).
 //!
 //! Each system has one logger and one extension of a library, and both do what the
 //! walk says before they let the start go on. The start runs on a thread of its
@@ -78,7 +78,7 @@ use quint_connect::{
 use serde::Deserialize;
 use support::{pick, Board, Compared, Place, Seen, SpawnerBoundary, Trail};
 
-const SPEC: &str = "specs/interface/scheduler_thread_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/scheduler_thread_contract.qnt";
 const SEED: &str = "0x2725";
 const STEPS: usize = 9;
 

@@ -3,11 +3,11 @@ domain: serialization_w1
 domain_code: SER
 quint:
   specs:
-    - spec: crates/actor/bundle/specs/interface/serialization_extension_creation_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/serialization_extension_creation_contract.qnt
       invariant_root: invariant
       step_action: step
       model_internal: [init, idle]
-    - spec: crates/actor/bundle/specs/interface/primitive_serializer_bounds_and_null_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/primitive_serializer_bounds_and_null_contract.qnt
       invariant_root: invariant
       step_action: step
       model_internal: [init, idle]

@@ -21,7 +21,7 @@
 /// Mirrors `CallingThreadDispatcher.runQueue`
 /// (`testkit/src/main/scala/org/apache/pekko/testkit/CallingThreadDispatcher.scala:310-336`)
 /// and `decideCallingThreadLock` in
-/// `crates/actor/bundle/specs/interface/parallel_executor_lifecycle_contract.qnt`.
+/// `crates/actor/kernel/specs/interface/parallel_executor_lifecycle_contract.qnt`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum CallingThreadLockDecision {
   /// The current thread already holds this actor's `ctdLock`; enqueue only so the outer frame

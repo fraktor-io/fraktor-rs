@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/restart_window_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/restart_window_contract.qnt",
   "main": "restart_window",
   "invariant": "invariant",
   "max_steps": 12,

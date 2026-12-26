@@ -1,7 +1,7 @@
 {
   "issue": 1306,
   "behavior": "任意の anchor から作る選択（ActorSelection::from_path）は、anchor の世代が生きている間だけその世代に届く。止まった世代の参照から作った選択は、子へ下る・anchor 自身へ送る・子から .. で親へ上る、のどれも、後から同じパスにできた世代に届かず dead letters に届く",
-  "spec": "crates/actor/bundle/specs/interface/selection_incarnation_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/selection_incarnation_contract.qnt",
   "module": "selection_incarnation",
   "run": "selectionFromAStoppedHandleReachesDeadLettersTest",
   "replay": "selection-incarnation",

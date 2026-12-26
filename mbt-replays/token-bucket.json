@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/token_bucket_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/token_bucket_contract.qnt",
   "source": "crates/actor/kernel/src/kernel/timing/token_bucket/token_bucket_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/temp_container_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/temp_container_contract.qnt",
   "main": "temp_container",
   "invariant": "invariant",
   "max_steps": 8,

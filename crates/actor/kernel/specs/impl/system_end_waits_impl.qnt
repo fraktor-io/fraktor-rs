@@ -21,7 +21,7 @@
 //     and `manual.has_any_runnable()` through `PoolDrainDecision::decide`,
 //     registering its `WakeSignal` before checking so no wake is lost.
 module system_end_waits_impl {
-  import system_end_waits_rules as contract from "../../../bundle/specs/interface/system_termination_contract"
+  import system_end_waits_rules as contract from "../interface/system_termination_contract"
 
   pure val CALLER = 0
   pure val POOL = Set(1, 2)

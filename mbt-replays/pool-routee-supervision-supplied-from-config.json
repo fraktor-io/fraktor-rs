@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/pool_routee_supervision_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/pool_routee_supervision_contract.qnt",
   "source": "crates/actor/bundle/tests/pool_routee_supervision_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

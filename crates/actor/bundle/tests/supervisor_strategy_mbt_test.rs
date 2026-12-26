@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `specs/interface/supervisor_strategy_contract.qnt` (#2086) against
+//! Replays the named runs of `../kernel/specs/interface/supervisor_strategy_contract.qnt` (#2086) against
 //! `ActorSystem` for `OneForOneStrategy`, `AllForOneStrategy`, temporary
 //! actors (`max_retries = 0`), same-instance restart hook order, and nested
 //! hierarchy bulk restarts.

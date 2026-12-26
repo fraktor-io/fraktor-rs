@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays crates/actor/bundle/specs/interface/send_failure_contract.qnt on a real actor system
+//! Replays crates/actor/kernel/specs/interface/send_failure_contract.qnt on a real actor system
 //! (#2568): each `sendFrom` sends a message from this thread or from an actor
 //! to a receiver whose queue panics for some of them.
 
@@ -53,7 +53,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::walks::{Recorder, Walks, SAMPLES, SEED};
 
-const SPEC: &str = "../bundle/specs/interface/send_failure_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/send_failure_contract.qnt";
 const STEPS: usize = 10;
 const MAILBOX: &str = "failing";
 const REFUSED: MessagePriority = MessagePriority::new(1);

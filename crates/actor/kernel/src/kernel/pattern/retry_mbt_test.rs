@@ -318,7 +318,7 @@ fn dropping_retry_releases_the_active_future() {
 fn retry_matches_quint_spec() {
   run_mbt(
     "retry_matches_quint_spec",
-    "../../crates/actor/bundle/specs/interface/retry_contract.qnt",
+    "../../crates/actor/kernel/specs/interface/retry_contract.qnt",
     None,
     "0x303",
     1_000,

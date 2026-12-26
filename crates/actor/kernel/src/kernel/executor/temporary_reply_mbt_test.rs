@@ -768,7 +768,7 @@ impl State<ReplyDriver> for ReplyState {
   }
 }
 
-const SPEC: &str = "../../crates/actor/bundle/specs/interface/temporary_reply_contract.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/interface/temporary_reply_contract.qnt";
 const SEED: &str = "0x269671";
 
 type Mutant = RunMutant<'static, ReplyState>;

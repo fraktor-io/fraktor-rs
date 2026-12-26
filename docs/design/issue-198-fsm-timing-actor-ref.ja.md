@@ -631,7 +631,7 @@ impl FraktorSpec {
 
 ## 6. 状態遷移と Quint（1 ファイル仕様）
 
-**書く（本設計と同時に作成・検査済み。2026-11-28 に #341〜#344 で直した）。** 既存の `crates/actor/bundle/specs/interface/test_fsm_ref_contract.qnt`（#181）は `TestFsmRef` の外部 `set_state` とハンドル中心であり、通常の `Fsm` の状態タイムアウト選択（既定値・`forMax(Infinite)`・`forMax(After)`・`stay()`・未処理イベント・`StateTimeout` 受信時の再張り直し）と再起動時の `instance_id` 分離を持たない。
+**書く（本設計と同時に作成・検査済み。2026-11-28 に #341〜#344 で直した）。** 既存の `crates/actor/testkit/specs/interface/test_fsm_ref_contract.qnt`（#181）は `TestFsmRef` の外部 `set_state` とハンドル中心であり、通常の `Fsm` の状態タイムアウト選択（既定値・`forMax(Infinite)`・`forMax(After)`・`stay()`・未処理イベント・`StateTimeout` 受信時の再張り直し）と再起動時の `instance_id` 分離を持たない。
 
 `scripts/quint-check-specs.sh` の規約（`crates/*/specs/*.qnt` の各ファイルに `init`/`step`/`val invariant`・`*Test` で終わる `run` が 1 本以上・`quint run --invariant=invariant` で `max > 1`）に従い、本体・不変条件・正のテスト・負の対照を **`crates/actor/kernel/specs/interface/fsm_timing_contract.qnt` の 1 ファイル** にまとめる（レビュー M3）。変異・到達・本数の確かめは `scripts/quint_fsm_timing_mutants.py` で再現できる（§6.5）。
 

@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/send_failure_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/send_failure_contract.qnt",
   "source": "crates/actor/testkit-typed/tests/quint_replays/send_failure_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

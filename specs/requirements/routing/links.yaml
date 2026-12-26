@@ -5,11 +5,11 @@ domain: routing
 domain_code: ROU
 quint:
   specs:
-    - spec: crates/actor/bundle/specs/interface/pool_routee_supervision_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/pool_routee_supervision_contract.qnt
       invariant_root: invariant
       step_action: step
       model_internal: [init, initWith, initRestartInPool, initGrownRestartsAlone, suppliedDone, step]
-    - spec: crates/actor/bundle/specs/interface/resizable_pool_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/resizable_pool_contract.qnt
       invariant_root: invariant
       step_action: step
       model_internal: [init, initWith, initManagementCounts, initFlagNeverCleared, initNoClamp, initStopsWhenEmpty, initNoInitialResize, step]
@@ -36,7 +36,7 @@ quint:
       step_action: step
       # The bugRegistrationOrderInOrderIsUnseenTest control run shows that registering in ascending order hides the bug.
       model_internal: [init, step, bugRegistrationOrderInOrderIsUnseenTest]
-    - spec: crates/actor/bundle/specs/interface/router_delivery_paths_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/router_delivery_paths_contract.qnt
       invariant_root: invariant
       step_action: step
       # MaxConnMessages is an upper bound for exploring finite models.
@@ -670,7 +670,7 @@ source_cases:
     case: without routees should reply immediately
     other_domain:
       domain: ask
-      spec: crates/actor/bundle/specs/interface/temporary_reply_contract.qnt
+      spec: crates/actor/kernel/specs/interface/temporary_reply_contract.qnt
       reason: ask's SCN-ASK-020 links immediate failure on an empty list to a Rust test. temporary_reply.qnt's onlyNoRouteeTest and onlySeveralRouteesTest handle non-empty lists.
 
   # ListenerSpec.scala (1 case)

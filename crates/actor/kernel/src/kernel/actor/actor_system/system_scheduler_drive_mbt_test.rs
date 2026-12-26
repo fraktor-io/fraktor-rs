@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! #938, #36: replays `crates/actor/bundle/specs/interface/system_scheduler_drive_contract.qnt`
+//! #938, #36: replays `crates/actor/kernel/specs/interface/system_scheduler_drive_contract.qnt`
 //! traces on a real system that its caller drives, via `quint-connect`.
 //!
 //! One actor notes each payload it handles, and starts a timer of its own, sets
@@ -66,7 +66,7 @@ use crate::kernel::tests::{
 use fraktor_actor_port::executor::ExecutorSettings;
 use fraktor_actor_port::{Clock, WakeSignal};
 
-const SPEC: &str = "../../crates/actor/bundle/specs/interface/system_scheduler_drive_contract.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/interface/system_scheduler_drive_contract.qnt";
 const SEED: &str = "0x938";
 const SAMPLES: usize = 200;
 const STEPS: usize = 40;

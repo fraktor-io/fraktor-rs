@@ -1,6 +1,6 @@
 /-
 The restart permission, translated from the Quint model
-`crates/actor/bundle/specs/interface/restart_permission_contract.qnt` (#1687), which is checked by Quint Verify
+`crates/actor/kernel/specs/interface/restart_permission_contract.qnt` (#1687), which is checked by Quint Verify
 and replayed against the Rust code by
 `crates/actor/kernel/src/kernel/supervision/restart_permission_mbt_test.rs`.
 The model names the lines of Pekko v2.0.0
