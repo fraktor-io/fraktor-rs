@@ -31,7 +31,7 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::{
 };
 use crate::kernel::actor::actor_system::{termination::TerminationFuture, RejectedExecutionException};
 use crate::kernel::actor::dead_letter::DeadLetterSuppression;
-use crate::kernel::actor::error::ActorCreationError;
+use crate::kernel::actor::error::{ActorCreationError, ConfigurationException};
 use crate::kernel::actor::extension::{ExtensionError, ExtensionId, ExtensionRegistrationMode};
 use crate::kernel::actor::scheduler::{LightArrayRevolverScheduler, Scheduler, TaskExecutor};
 use crate::kernel::actor::setup::ActorSystemSetup;
@@ -556,6 +556,26 @@ impl WeakActorSystem {
   pub fn default_task_executor(&self) -> Arc<dyn TaskExecutor> {
     let _executor = self.upgrade();
     self.default_task_executor.upgrade().unwrap_or_else(|| panic!("the actor system {} is gone", self.name))
+  }
+
+  /// Returns the execution context of the dispatcher `id` names, as
+  /// [`ActorSystem::dispatcher_execution_context`](crate::kernel::actor::actor_system::ActorSystem::dispatcher_execution_context)
+  /// does, from a handle an actor or an extension holds.
+  ///
+  /// Mirrors `context.system.dispatchers.lookup(id)` used as an `ExecutionContext`
+  /// (`Dispatchers.scala:149`). The context holds the dispatcher, not the system.
+  ///
+  /// # Errors
+  ///
+  /// Returns a [`ConfigurationException`] when no dispatcher of the system
+  /// has the id, an alias leads nowhere, or the dispatcher has no executor to
+  /// run tasks on.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the system is gone.
+  pub fn dispatcher_execution_context(&self, id: &str) -> Result<Arc<dyn TaskExecutor>, ConfigurationException> {
+    Executor::lend(&self.upgrade(), |executor| executor.execution_context_of(id)).map_err(ConfigurationException::new)
   }
 
   /// Returns whether an executor runs the actors on the dispatcher `id`, after any alias.

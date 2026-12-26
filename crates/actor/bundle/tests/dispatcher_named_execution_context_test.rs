@@ -299,6 +299,23 @@ fn pinned_dispatcher_without_factory_has_no_execution_context() {
 }
 
 #[test]
+fn a_weak_handle_finds_the_same_execution_contexts_and_refuses_an_unknown_id() {
+  let system = system_with("WeakContext", dispatchers()).expect("the system starts");
+  let weak = system.downgrade();
+  for id in [POOLED, PINNED] {
+    let context = weak.dispatcher_execution_context(id).expect("an execution context");
+    let (ran, on) = mpsc::channel();
+    context.execute(Box::new(move || {
+      ran.send(thread::current().name().unwrap_or_default().to_string()).expect("the test waits");
+    }));
+    let name = on.recv_timeout(TestTimeFactor::from_env().dilated(Duration::from_secs(3))).expect("the task ran");
+    assert!(name.starts_with(&format!("WeakContext-{id}")), "ran on {name}");
+  }
+  let error = weak.dispatcher_execution_context("no-such-dispatcher").err().expect("an unknown id").to_string();
+  assert!(error.contains("[no-such-dispatcher] not configured"), "{error}");
+}
+
+#[test]
 fn an_unknown_dispatcher_has_no_execution_context() {
   let system = system_with("UnknownContext", dispatchers()).expect("the system starts");
   assert!(system.dispatcher_execution_context("no-such-dispatcher").is_err());
