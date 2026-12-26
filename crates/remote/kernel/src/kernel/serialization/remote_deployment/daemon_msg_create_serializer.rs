@@ -176,7 +176,7 @@ impl DaemonMsgCreateSerializer {
     WireFields::new("ActorRefData", &supervisor).bytes(1, "path")?;
 
     let props = self.decode_props(&props, cx)?;
-    let deploy = DeployFormat::decode(&deploy, cx)?;
+    let deploy = DeployFormat::decode(&deploy, &*self.serialization()?, cx)?;
     Ok(DaemonMsgCreate::new(props, deploy, path, self.actor_refs().decode(&supervisor)?))
   }
 
@@ -188,7 +188,7 @@ impl DaemonMsgCreateSerializer {
     let class_name = WireFields::new("PropsData", payload).text(3, "clazz")?;
     self.check_class(&class_name)?;
     let args = self.decode_args(&ArgumentFields::read(payload)?, cx)?;
-    let deploy = DeployFormat::decode(&payload.nested(2), cx)?;
+    let deploy = DeployFormat::decode(&payload.nested(2), &*self.serialization()?, cx)?;
     let props = self.factories.props(&class_name, args)?;
     // `Props(deploy, actorClass, args)`: what the factory deploys with does not count (line 222).
     Ok(props.with_replaced_deploy(&deploy))

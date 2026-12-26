@@ -17,6 +17,7 @@
 //! How a [`Deploy`] crosses the wire (`WireFormats.proto:91-109`).
 
 use alloc::{collections::BTreeSet, format, string::String, vec::Vec};
+use core::any::{Any, TypeId};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -25,7 +26,7 @@ use fraktor_actor_kernel::kernel::{
   },
   message::Message,
   routing::router_config::{FromConfig, RouterConfig},
-  serialization::{DeserializeContext, SerializationError, SerializationErrorKind, SerializerId},
+  serialization::{DeserializeContext, Serialization, SerializationError, SerializationErrorKind, SerializerId},
 };
 use fraktor_actor_kernel_domain::actor::DeploySetting;
 use fraktor_remote_kernel_domain::envelope_header::WireType;
@@ -44,6 +45,10 @@ pub(super) struct DeployFormat<'a> {
 }
 
 impl<'a> DeployFormat<'a> {
+  const CONFIG: &'static str = "com.typesafe.config.Config";
+  const ROUTER: &'static str = "org.apache.pekko.routing.RouterConfig";
+  const SCOPE: &'static str = "org.apache.pekko.actor.Scope";
+
   pub(super) const fn new(payloads: &'a PayloadSupport<'a>) -> Self {
     Self { payloads }
   }
@@ -112,24 +117,23 @@ impl<'a> DeployFormat<'a> {
 
   pub(super) fn decode(
     payload: &ControlPayload<'_>,
+    serialization: &Serialization,
     cx: &mut DeserializeContext<'_>,
   ) -> Result<Deploy, SerializationError> {
     let fields = WireFields::new("DeployData", payload);
-    let section = match Self::decode_part(&fields, [2, 8, 9], "config", cx)? {
-      | Some(config) => SectionFormat::from_config(&Self::cast::<Config>(&config, "com.typesafe.config.Config")?)?,
+    let section = match Self::decode_part::<Config>(&fields, [2, 8, 9], Self::CONFIG, serialization, cx)? {
+      | Some(config) => SectionFormat::from_config(&Self::cast::<Config>(&config, Self::CONFIG)?)?,
       | None => DeploymentSection::empty(),
     };
-    let router = match Self::decode_part(&fields, [3, 10, 11], "routerConfig", cx)? {
+    let router = match Self::decode_part::<RouterConfig>(&fields, [3, 10, 11], Self::ROUTER, serialization, cx)? {
       | Some(router) => match router.downcast_ref::<FromConfig>() {
         | Some(from_config) => DeployedRouter::FromConfig(from_config.clone()),
-        | None => {
-          DeployedRouter::PoolConfig(Self::cast::<RouterConfig>(&router, "org.apache.pekko.routing.RouterConfig")?)
-        },
+        | None => DeployedRouter::PoolConfig(Self::cast::<RouterConfig>(&router, Self::ROUTER)?),
       },
       | None => DeployedRouter::NoRouter,
     };
-    let scope = match Self::decode_part(&fields, [4, 6, 7], "scope", cx)? {
-      | Some(scope) => DeploySetting::Given(Self::cast::<Scope>(&scope, "org.apache.pekko.actor.Scope")?),
+    let scope = match Self::decode_part::<Scope>(&fields, [4, 6, 7], Self::SCOPE, serialization, cx)? {
+      | Some(scope) => DeploySetting::Given(Self::cast::<Scope>(&scope, Self::SCOPE)?),
       | None => DeploySetting::NotGiven,
     };
     Ok(Deploy {
@@ -145,25 +149,34 @@ impl<'a> DeployFormat<'a> {
 
   /// Reads a value from the numbers of its bytes, its serializer id, and its manifest.
   ///
-  /// Before 2.4 the id was missing and the value was in Java serialization, which nobody here can read
-  /// (`DaemonMsgCreateSerializer.scala:130-133, 300-318`).
-  fn decode_part(
+  /// Before 2.4 the id was missing. Then the serializer that is bound to the class reads the value
+  /// (`DaemonMsgCreateSerializer.scala:130-133, 300-318`). Pekko tries Java serialization after that one and
+  /// answers with the first failure; nobody here can read Java serialization.
+  fn decode_part<T: Any>(
     fields: &WireFields<'_, '_>,
     [bytes, id, manifest]: [u32; 3],
-    name: &str,
+    class_name: &str,
+    serialization: &Serialization,
     cx: &mut DeserializeContext<'_>,
   ) -> Result<Option<Message>, SerializationError> {
     let Some(bytes) = fields.optional_bytes(bytes)? else {
       return Ok(None);
     };
-    if fields.optional_varint(id)?.is_none() {
-      return Err(SerializationError::new(
-        SerializationErrorKind::JavaSerializationDisabled,
-        format!("Field [{name}] of DeployData has no serializer id, so it is in Java serialization"),
-      ));
+    if fields.optional_varint(id)?.is_some() {
+      let id = SerializerId::new(fields.int(id, class_name)?);
+      return cx.deserialize_nested(bytes, id, &fields.optional_text(manifest)?.unwrap_or_default()).map(Some);
     }
-    let id = SerializerId::new(fields.int(id, name)?);
-    cx.deserialize_nested(bytes, id, &fields.optional_text(manifest)?.unwrap_or_default()).map(Some)
+    let types = serialization.types();
+    let class = types.by_name(class_name).or_else(|| types.by_type_id(TypeId::of::<T>())).ok_or_else(|| {
+      SerializationError::new(
+        SerializationErrorKind::NotSerializable,
+        format!("No type is registered for class [{class_name}]"),
+      )
+    })?;
+    let serializer = serialization.serializer_for(class)?;
+    // A string manifest is the name of the class that Pekko asks for. The types here may know it by another.
+    let manifest = if serializer.as_string_manifest().is_some() { class_name } else { class.name() };
+    cx.deserialize_nested(bytes, serializer.identifier(), manifest).map(Some)
   }
 
   fn cast<T: Clone + 'static>(message: &Message, class_name: &str) -> Result<T, SerializationError> {

@@ -16,14 +16,22 @@
 
 //! The bytes of `DaemonMsgCreateData` (`WireFormats.proto:63-109`), field by field.
 
+use std::sync::Arc;
+
 use fraktor_actor_kernel::kernel::{
-  actor::{deploy::Deploy, Props},
+  actor::{
+    deploy::{Deploy, DeploymentValue},
+    Props,
+  },
   message::Message,
-  serialization::{NullSerializer, SerializationErrorKind},
+  serialization::{
+    setup::SerializerDetails, DeserializeContext, NullSerializer, SerializableType, SerializationError,
+    SerializationErrorKind, Serializer, SerializerId,
+  },
 };
 use fraktor_remote_kernel::kernel::{
   control::ProtoWriter,
-  serialization::remote_deployment::{DaemonMsgCreate, DaemonMsgCreateSerializer, RemoteDeploymentAllowList},
+  serialization::remote_deployment::{Config, DaemonMsgCreate, DaemonMsgCreateSerializer, RemoteDeploymentAllowList},
 };
 
 use crate::{
@@ -113,26 +121,75 @@ fn daemon_msg_create_of_an_old_node_is_read_by_class_name() {
   assert_eq!(error.kind(), SerializationErrorKind::NotSerializable);
 }
 
-/// Before 2.4 the configuration, the router, and the scope were in Java serialization (`:130-133`).
+/// `DeployData` with bytes in one field, and without the id of their serializer.
+fn without_serializer_id(write: impl FnOnce(&mut ProtoWriter)) -> Vec<u8> {
+  let empty = path_data("");
+  let mut deploy = ProtoWriter::new();
+  deploy.bytes::<1>(b"");
+  write(&mut deploy);
+  let props = WireProps { class_name: ANY_ACTOR, ..WireProps::default() }.encode(&empty);
+  create_data(&props, &deploy.finish(), &empty)
+}
+
+/// Before 2.4 the configuration, the router, and the scope had no serializer id (`:130-133`). The serializer
+/// that is bound to the class reads them. The one of `reference.conf` does not know the name of the class, and
+/// the failure of the first attempt is the answer when Java serialization cannot help (`:300-318`).
 #[test]
 fn daemon_msg_create_with_java_serialization_is_refused() {
   let node = node();
-  let empty = path_data("");
-  let props = WireProps { class_name: ANY_ACTOR, ..WireProps::default() }.encode(&empty);
-  let field = |write: fn(&mut ProtoWriter)| {
-    let mut writer = ProtoWriter::new();
-    writer.bytes::<1>(b"");
-    write(&mut writer);
-    writer.finish()
-  };
-  for deploy in [
-    field(|writer| writer.bytes::<2>(b"java")),
-    field(|writer| writer.bytes::<3>(b"java")),
-    field(|writer| writer.bytes::<4>(b"java")),
+  for (bytes, class_name) in [
+    (without_serializer_id(|writer| writer.bytes::<2>(b"java")), "com.typesafe.config.Config"),
+    (without_serializer_id(|writer| writer.bytes::<3>(b"java")), "org.apache.pekko.routing.RouterConfig"),
+    (without_serializer_id(|writer| writer.bytes::<4>(b"java")), "org.apache.pekko.actor.Scope"),
   ] {
-    let error = node.read(&create_data(&props, &deploy, &empty)).err().expect("Java serialization");
-    assert_eq!(error.kind(), SerializationErrorKind::JavaSerializationDisabled);
+    let error = node.read(&bytes).err().expect("Java serialization");
+    assert_eq!(error.kind(), SerializationErrorKind::NotSerializable);
+    assert!(error.to_string().contains(class_name), "{error}");
   }
+}
+
+/// Reads and writes nothing but one value, whatever the bytes are.
+struct OnlyValue(Message);
+
+impl Serializer for OnlyValue {
+  fn identifier(&self) -> SerializerId {
+    SerializerId::new(987_655)
+  }
+
+  fn class_name(&self) -> &str {
+    "sample.OnlyValueSerializer"
+  }
+
+  fn include_manifest(&self) -> bool {
+    true
+  }
+
+  fn to_binary(&self, _message: &Message) -> Result<Vec<u8>, SerializationError> {
+    Ok(vec![])
+  }
+
+  fn deserialize_binary(
+    &self,
+    bytes: &[u8],
+    manifest: Option<&SerializableType>,
+    _cx: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
+    assert_eq!((bytes, manifest.is_some()), (b"old".as_slice(), true));
+    Ok(self.0.clone())
+  }
+}
+
+/// A setup may bind another serializer to these classes (`:120-168, 300-305`).
+#[test]
+fn daemon_msg_create_without_serializer_ids_is_read_by_the_bound_serializers() {
+  let config = Config::new([(String::from("custom"), DeploymentValue::Boolean(true))].into());
+  let expected = config.clone();
+  let node = Node::with_setup(factories(&[ANY_ACTOR]), RemoteDeploymentAllowList::disabled(), move |types| {
+    let bound = |name, value: Message, class| SerializerDetails::new(name, Arc::new(OnlyValue(value)), vec![class]);
+    vec![bound("old-config", Message::new(config.clone()), types.register::<Config>("com.typesafe.config.Config"))]
+  });
+  let read = node.read(&without_serializer_id(|writer| writer.bytes::<2>(b"old"))).expect("a bound serializer");
+  assert_eq!(&read.deploy().section.settings, expected.root());
 }
 
 /// A required field that is missing fails the whole message before an argument is read (`:118`).

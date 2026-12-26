@@ -33,7 +33,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   serialization::{
     setup::{SerializationSetup, SerializerDetails},
-    DeserializeContext, SerializableType, Serialization, SerializationError, SerializationErrorKind,
+    DeserializeContext, SerializableType, SerializableTypes, Serialization, SerializationError, SerializationErrorKind,
     SerializationExtension, Serializer, SerializerId, SerializerWithStringManifest,
   },
 };
@@ -163,6 +163,15 @@ struct Node {
 
 impl Node {
   fn new(factories: ActorFactoryRegistry, allow_list: RemoteDeploymentAllowList) -> Self {
+    Self::with_setup(factories, allow_list, |_| vec![])
+  }
+
+  /// A node with more serializers than those of remoting.
+  fn with_setup(
+    factories: ActorFactoryRegistry,
+    allow_list: RemoteDeploymentAllowList,
+    more: impl Fn(&mut SerializableTypes) -> Vec<SerializerDetails> + Send + Sync + 'static,
+  ) -> Self {
     let reads = Arc::new(AtomicUsize::new(0));
     let (own_factories, counter) = (factories.clone(), Arc::clone(&reads));
     let system = start_system_from(ActorSystemSetup::empty(), move |address| {
@@ -171,7 +180,9 @@ impl Node {
         SerializationSetup::new(move |cx| {
           let serializer = Arc::new(MarkerArgSerializer(Arc::clone(&counter)));
           let types = vec![cx.types().register::<MarkerArg>(MarkerArg::CLASS)];
-          vec![SerializerDetails::new("marker-arg", serializer, types)]
+          let mut details = vec![SerializerDetails::new("marker-arg", serializer, types)];
+          details.extend(more(cx.types()));
+          details
         }),
       )
     });
