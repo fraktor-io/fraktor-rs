@@ -1,0 +1,19 @@
+{
+  "spec": "crates/config/kernel/specs/interface/config_inert_include_contract.qnt",
+  "source": "crates/config/kernel/tests/quint_replays/config_inert_include_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-config-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-config-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Config kernel MBT",
+  "role": "positive",
+  "negative_controls": [
+    "config-inert-include-following-required",
+    "config-inert-include-dropping-malformed",
+    "config-inert-include-a-missing-separator",
+    "config-inert-include-keeping-the-keyword"
+  ],
+  "test": "config_inert_include_mbt_test::inert_includes_match_quint_spec"
+}
