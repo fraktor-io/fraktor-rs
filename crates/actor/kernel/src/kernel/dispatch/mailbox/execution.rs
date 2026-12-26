@@ -19,9 +19,11 @@
 mod task;
 
 use alloc::vec::Vec;
+use core::mem;
 
 use super::{CloseDrain, Mailbox, MailboxCell, Next, ProcessingGuard};
 use crate::kernel::dispatch::{message_queue::MessageQueue, Throughput};
+use crate::kernel::execution_host;
 
 impl<C: MailboxCell> Mailbox<C> {
   /// Closes the mailbox without holding any lock or waiting for senders inside
@@ -29,6 +31,9 @@ impl<C: MailboxCell> Mailbox<C> {
   /// balancing team, only those kept until the actor starts), the system
   /// messages in order, and the parked cell if it was in its slot. The caller
   /// routes or drops them. Closing a closed mailbox returns empty.
+  ///
+  /// When the queue or the interceptor of the dispatcher unwinds, the mailbox
+  /// still leaves its executor, and the panic goes on to the caller.
   pub(crate) fn close(&self) -> CloseDrain<C> {
     // A member leaves its team before it closes, as `unregister` does
     // (`BalancingDispatcher.scala:100-104`).
@@ -42,6 +47,8 @@ impl<C: MailboxCell> Mailbox<C> {
     if !self.status.become_closed() {
       return CloseDrain::empty();
     }
+    // No later close comes this far, so an unwind has to detach as well.
+    let detach = DetachOnUnwind(self);
     let system = self.system.close();
     let cell = self.cell.close();
     let messages = if self.has_team() {
@@ -62,19 +69,22 @@ impl<C: MailboxCell> Mailbox<C> {
     if !self.has_team() {
       self.queue.wake_waiting_senders();
     }
-    self.detach_from_pool();
+    self.observer.unregister();
+    mem::forget(detach);
+    self.leave_executor();
     CloseDrain { messages, system: system.reversed().collect(), cell }
   }
 
-  /// Detaches the closed mailbox from its dispatcher
+  /// Ends the use of the executor by the closed mailbox
   /// (`MessageDispatcher.detach`, `AbstractDispatcher.scala:201-206`), and gives
   /// up what it kept of it, so that it no longer holds the system.
-  fn detach_from_pool(&self) {
-    self.observer.unregister();
+  fn leave_executor(&self) {
+    // Out of the mailbox first, so that it goes even if the release unwinds.
+    let link = self.link.close();
     if let Some(attachment) = &self.attachment {
       attachment.release(self.executor().as_ref().and_then(|executor| executor.pool()));
     }
-    drop(self.link.close());
+    drop(link);
   }
 
   /// Handles every waiting system message (Pekko's
@@ -134,5 +144,16 @@ impl<C: MailboxCell> Mailbox<C> {
       }
     }
     delivered
+  }
+}
+
+// Takes a mailbox off its executor when its close unwinds, as the `finally` of
+// Pekko's `MessageDispatcher.detach` does (`AbstractDispatcher.scala:201-206`).
+// A second panic here would abort, so it is dropped in favor of the first.
+struct DetachOnUnwind<'a, C: MailboxCell>(&'a Mailbox<C>);
+
+impl<C: MailboxCell> Drop for DetachOnUnwind<'_, C> {
+  fn drop(&mut self) {
+    execution_host::ignore_unwind(|| self.0.leave_executor());
   }
 }
