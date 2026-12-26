@@ -20,7 +20,10 @@
 //! that such a registration does not compile. It has no class initializer that can fail either (lines
 //! 211-218).
 
-use core::{convert::Infallible, str::Utf8Error};
+use core::{
+  convert::Infallible,
+  str::{from_utf8, Utf8Error},
+};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -68,7 +71,7 @@ impl MyMessageV3 {
   }
 
   fn parse(bytes: &[u8]) -> Result<Self, Utf8Error> {
-    let query = std::str::from_utf8(bytes_of(bytes, 1))?.to_owned();
+    let query = from_utf8(bytes_of(bytes, 1))?.to_owned();
     Ok(Self { query, page_number: int_of(bytes, 2), result_per_page: int_of(bytes, 3) })
   }
 }
@@ -93,7 +96,7 @@ fn write_serialized_message(message: &SerializedMessage) -> Vec<u8> {
 }
 
 fn parse_serialized_message(bytes: &[u8]) -> Result<SerializedMessage, Utf8Error> {
-  let manifest = std::str::from_utf8(bytes_of(bytes, 3))?.to_owned();
+  let manifest = from_utf8(bytes_of(bytes, 3))?.to_owned();
   Ok(SerializedMessage::new(bytes_of(bytes, 1).to_vec(), SerializerId::new(int_of(bytes, 2)), manifest))
 }
 
