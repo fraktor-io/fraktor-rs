@@ -22,9 +22,13 @@ use std::{sync::Arc, time::Duration};
 use fraktor_stream_kernel::{
   async_time::{ManualClock, RetryFlow, SharedClock, StageTimerRegistry},
   kernel::{
+    dsl::Flow,
     error::StreamError,
-    interpreter::{Connection, GraphInterpreter},
-    shape::InletId,
+    graph_ops::{GraphDsl, GraphFragment},
+    interpreter::GraphInterpreter,
+    shape::{FlowShape, Inlet, InletId, Outlet},
+    stage::MaterializationEnv,
+    traversal::NotUsed,
   },
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
@@ -47,8 +51,8 @@ const MAX_RETRIES: i32 = 2;
 const AGAIN: u32 = 1;
 const FINE: u32 = 0;
 
+// The stages in the order in which the graph gets them; the coordinator is stage 1.
 const SENDER: usize = 0;
-const COORDINATOR: usize = 1;
 const INNER: usize = 2;
 const RECEIVER: usize = 3;
 
@@ -148,23 +152,23 @@ impl Bench {
     let clock = Arc::new(ManualClock::new(Duration::from_secs(1)));
     let timers = StageTimerRegistry::new(SharedClock::new(clock.clone()));
     let [sender, inner, receiver] = [(); 3].map(|()| PortUser::default());
-    let wrapped = inner.clone();
-    let retry = RetryFlow::<u32, u32>::with_backoff(
+    let wrapped = inner.clone().stage((1, 1), |stage| FlowShape::new(Inlet::new(stage, 0), Outlet::new(stage, 0)));
+    let retry: Flow<u32, u32, NotUsed> = RetryFlow::with_backoff(
       UNIT,
       UNIT * 4,
       0.0,
       MAX_RETRIES,
-      move |_, inlet, outlet, _| wrapped.logic(vec![inlet], vec![outlet]),
+      Flow::from_graph(GraphFragment::from_stage(wrapped)),
       |element, answer| (*answer == AGAIN).then_some(*element),
     );
-    let (segment, inside, output) = retry.build_segment(COORDINATOR, 0, 1, &timers);
-    let mut stages = vec![sender.logic(vec![], vec![0])];
-    stages.extend(segment);
-    stages.push(receiver.logic(vec![3], vec![]));
-    let mut connections = vec![Connection::new(Some((SENDER, 0)), Some((COORDINATOR, 0)))];
-    connections.extend(inside);
-    connections.push(Connection::new(Some(output), Some((RECEIVER, 0))));
-    let mut interpreter = GraphInterpreter::new(stages, connections);
+    let mut builder = GraphDsl::new();
+    let source = builder.add(sender.clone().stage((0, 1), |stage| Outlet::<u32>::new(stage, 0)));
+    let (shape, _) = retry.graph().add_to(&mut builder).expect("the flow is composed correctly");
+    let sink = builder.add(receiver.clone().stage((1, 0), |stage| Inlet::<u32>::new(stage, 0)));
+    builder.connect(source, shape.inlet()).expect("the input of the flow is open");
+    builder.connect(shape.outlet(), sink).expect("the output of the flow is open");
+    let env = MaterializationEnv::empty().with_timers(timers.clone());
+    let (mut interpreter, _) = builder.build_closed().expect("a closed graph").materialize(&env).expect("one island");
     interpreter.init();
     let mut bench = Self { interpreter, timers, clock, sender, inner, receiver, sender_end: None, output_end: None };
     bench.settle();

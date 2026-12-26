@@ -16,17 +16,19 @@
 
 //! Retry coordinator (`RetryFlowCoordinator`, `RetryFlowCoordinator.scala:45-161`).
 
-use alloc::{boxed::Box, vec};
+use alloc::{boxed::Box, vec::Vec};
 use core::time::Duration;
 
 use fraktor_stream_kernel_domain::async_time::{BackoffDelay, RetryBudget};
 
-use super::{protocol_failure, JitterDraw, SharedClock, StageTimerRegistry, StageTimers, TimerHandler, TimerKey};
+use super::{protocol_failure, JitterDraw, SharedClock, StageTimers, TimerHandler, TimerKey};
 use crate::kernel::{
   error::StreamError,
-  shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  graph_ops::GraphStage,
+  shape::{BidiShape, FlowShape, Inlet, InletId, Outlet, OutletId},
+  stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   sync::{Arc, LockCell},
+  traversal::NotUsed,
 };
 
 type BoxedDecideRetry<In, Out> = Box<dyn Fn(&In, &Out) -> Option<In> + Send + Sync>;
@@ -218,12 +220,11 @@ impl<In: Clone + Send + 'static> TimerHandler for Coordinator<In> {
 pub struct RetryFlowCoordinator<In, Out> {
   backoff: Backoff,
   decide_retry: DecideRetry<In, Out>,
-  jitter_seed: u64,
 }
 
 impl<In, Out> Clone for RetryFlowCoordinator<In, Out> {
   fn clone(&self) -> Self {
-    Self { backoff: self.backoff, decide_retry: self.decide_retry.clone(), jitter_seed: self.jitter_seed }
+    Self { backoff: self.backoff, decide_retry: self.decide_retry.clone() }
   }
 }
 
@@ -247,38 +248,51 @@ impl<In: Clone + Send + 'static, Out: Send + 'static> RetryFlowCoordinator<In, O
         max_retries,
       },
       decide_retry: Arc::from(boxed),
-      jitter_seed: 0,
     }
   }
+}
 
-  /// Seeds the jitter of the backoff.
-  #[must_use]
-  pub const fn with_jitter_seed(mut self, seed: u64) -> Self {
-    self.jitter_seed = seed;
-    self
+impl<In: Clone + Send + 'static, Out: Send + 'static> GraphStage for RetryFlowCoordinator<In, Out> {
+  type Mat = NotUsed;
+  type Shape = BidiShape<In, In, Out, Out>;
+
+  fn inlet_count(&self) -> usize {
+    2
   }
 
-  /// Builds the stage at `stage_id` with inlets `[external_in, internal_in]` and outlets
-  /// `[internal_out, external_out]` (connection ids), with its timer in `registry`.
-  #[must_use]
-  pub fn build_stage_logic(
+  fn outlet_count(&self) -> usize {
+    2
+  }
+
+  fn shape(&self, stage: usize) -> Self::Shape {
+    BidiShape::new(
+      FlowShape::new(Inlet::new(stage, EXTERNAL_IN.index()), Outlet::new(stage, INTERNAL_OUT.index())),
+      FlowShape::new(Inlet::new(stage, INTERNAL_IN.index()), Outlet::new(stage, EXTERNAL_OUT.index())),
+    )
+  }
+
+  fn create_logic_and_materialized_value(
     &self,
-    stage_id: usize,
-    in_conns: [usize; 2],
-    out_conns: [usize; 2],
-    registry: &StageTimerRegistry,
-  ) -> StageLogic {
+    in_connections: Vec<usize>,
+    out_connections: Vec<usize>,
+    cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, Self::Mat), StreamError> {
+    let (Some(registry), Some(stage_id)) = (cx.env().timers(), cx.stage_id()) else {
+      return Err(StreamError::from_message("a retry needs the stage timers of a running stream"));
+    };
+    let timers = registry.stage_timers(stage_id);
     let coordinator = Coordinator {
       state: Arc::new(LockCell::new(CoordinatorState {
         element_in_progress: None,
         budget: RetryBudget::new(),
-        jitter: JitterDraw::new(self.jitter_seed),
+        jitter: JitterDraw::new(timers.now_nanos().unsigned_abs()),
       })),
       backoff: Arc::new(self.backoff),
-      timers: registry.stage_timers(stage_id),
+      timers,
     };
-    let mut logic = StageLogic::new(vec![in_conns[0], in_conns[1]], vec![out_conns[0], out_conns[1]]);
+    let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_label("RetryFlow");
+    logic.set_attributes(cx.inherited());
     logic.set_in_handler(EXTERNAL_IN.index(), Box::new(ExternalIn(coordinator.clone())));
     logic.set_in_handler(
       INTERNAL_IN.index(),
@@ -287,6 +301,6 @@ impl<In: Clone + Send + 'static, Out: Send + 'static> RetryFlowCoordinator<In, O
     logic.set_out_handler(INTERNAL_OUT.index(), Box::new(InternalOut(coordinator.clone())));
     logic.set_out_handler(EXTERNAL_OUT.index(), Box::new(ExternalOut));
     registry.install(&mut logic, stage_id, Box::new(coordinator));
-    logic
+    Ok((logic, NotUsed))
   }
 }

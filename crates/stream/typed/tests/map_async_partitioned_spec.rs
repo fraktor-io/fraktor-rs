@@ -32,6 +32,7 @@ use fraktor_stream_kernel::{
   async_time::{FlowWithContext, SourceWithContext},
   kernel::{
     attributes::Attributes,
+    dsl::Flow,
     error::StreamError,
     flow_control::{KillSwitch, KillSwitches},
     graph_ops::{junction::Concat, GraphDsl, TypedFlow},
@@ -206,24 +207,17 @@ type Pair = (i32, &'static str);
 fn context(flow: FlowWithContext<Pair, i32, &'static str>) {
   let stage =
     MapAsyncPartitionedStage::new(1, Ordered, |p: &Pair| Ok(p.0), |(_, c), k| Ok(ready(Ok(Some((k / 3, c))))));
-  let mut probe = AsyncTimeProbe::<Pair, Pair>::from_elements(vec![Ok((3, "A"))], |chain| {
-    let env = MaterializationEnv::empty();
-    let attrs = Attributes::none();
-    let cx = CreateContext::new(&attrs, &env);
-    chain
-      .via(|_, i, o, _| flow.build_stage_logic(i, o))
-      .via(|_, i, o, _| stage.create_logic_and_materialized_value(i, o, &cx).unwrap().0)
-  });
+  let mut probe = AsyncTimeProbe::<Pair, Pair>::from_elements_via(vec![Ok((3, "A"))], &flow.as_flow().via_stage(stage));
   probe.request_next((1, "A")).expect_complete();
 }
 
 #[test]
 fn applicable_to_source_with_context() {
-  context(SourceWithContext::from_tuples());
+  context(SourceWithContext::identity());
 }
 #[test]
 fn applicable_to_flow_with_context() {
-  context(FlowWithContext::from_tuple_function(|p| p));
+  context(FlowWithContext::from_tuples(Flow::from_function(|p| p)));
 }
 
 fn junction(order: PartitionOrder) {

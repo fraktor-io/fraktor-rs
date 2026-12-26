@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! The state of one operator of a context flow in one materialization.
+
+use super::ContextStep;
+
+/// One operator of a [`FlowWithContext`](super::FlowWithContext), run by a
+/// [`ContextStage`](super::ContextStage).
+///
+/// The stage asks for the next element only when downstream has a demand and the operator holds
+/// nothing.
+pub(crate) trait ContextOperator<I, T>: Send {
+  /// Handles one element of upstream.
+  fn push(&mut self, element: I) -> ContextStep<T>;
+
+  /// Returns whether another element can lead to an output; the stage completes on demand otherwise.
+  fn wants_input(&self) -> bool {
+    true
+  }
+
+  /// Takes the next value the operator holds, for one downstream demand.
+  fn next(&mut self) -> Option<T> {
+    None
+  }
+
+  /// Returns whether [`next`](Self::next) has a value.
+  fn has_next(&mut self) -> bool {
+    false
+  }
+
+  /// Takes what the operator emits when upstream has completed.
+  ///
+  /// Only an operator that always has a downstream demand while it holds such a value returns one.
+  fn finish(&mut self) -> Option<T> {
+    None
+  }
+}

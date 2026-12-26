@@ -16,318 +16,143 @@
 
 //! Flow whose elements carry a context (`FlowWithContext`, `FlowWithContextOps.scala`).
 
-use alloc::{boxed::Box, format, vec, vec::Vec};
-use core::{iter::Peekable, mem};
+use alloc::{boxed::Box, format, vec::Vec};
+use core::{convert::identity, iter::Peekable, mem};
 
-use super::{protocol_failure, ContextPoll, ContextSource};
+use super::{ContextOperator, ContextStage, ContextStep};
 use crate::kernel::{
+  dsl::Flow,
   error::StreamError,
-  shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
-  sync::{Arc, LockCell},
+  operators::{MapErrorStage, MapStage, TypedFlowStage},
+  sync::Arc,
+  traversal::NotUsed,
 };
 
-type Node<I, O, C> = Box<dyn ContextNode<I, O, C>>;
+type SameKeyFn<O> = Arc<dyn Fn(&O, &O) -> bool + Send + Sync>;
+type BoxedSameKeyFn<O> = Box<dyn Fn(&O, &O) -> bool + Send + Sync>;
 
-const IN: InletId = InletId::new(0);
-const OUT: OutletId = OutletId::new(0);
+/// An operator that decides about each pair on its own.
+struct EachPair<F>(F);
 
-/// One operator of the chain, pulled for one pair at a time.
-trait ContextNode<I, O, C>: Send {
-  /// Produces the next pair for one downstream demand.
-  fn pull(&mut self, source: &mut dyn ContextSource<I>) -> ContextPoll<(O, C)>;
-
-  /// Returns whether the chain still holds pairs, without running any user function
-  /// (`hasNext` of an expanding iterator is the only look ahead, as in Pekko's `mapConcat`).
-  fn has_buffered(&mut self) -> bool;
-}
-
-/// The first node: reads the stage's input through `read`.
-struct Root<F> {
-  read: F,
-}
-
-impl<I, O, C, F> ContextNode<I, O, C> for Root<F>
-where
-  F: FnMut(ContextPoll<I>) -> ContextPoll<(O, C)> + Send,
-{
-  fn pull(&mut self, source: &mut dyn ContextSource<I>) -> ContextPoll<(O, C)> {
-    (self.read)(source.poll())
-  }
-
-  fn has_buffered(&mut self) -> bool {
-    false
-  }
-}
-
-/// What a one-pair operator does with the pair it was given.
-enum Step<O, C> {
-  /// Emit this pair.
-  Emit((O, C)),
-  /// Drop the pair and pull the next one.
-  Skip,
-  /// Emit this pair and end: upstream is cancelled.
-  EmitAndFinish((O, C)),
-  /// End without emitting: upstream is cancelled.
-  Finish,
-  /// Fail the stream.
-  Fail(StreamError),
-}
-
-/// A one-pair operator after `prev`.
-struct Then<I, O, C, F> {
-  prev: Node<I, O, C>,
-  step: F,
-  finished: bool,
-}
-
-impl<I, O, C, O2, C2, F> ContextNode<I, O2, C2> for Then<I, O, C, F>
-where
-  I: 'static,
-  O: 'static,
-  C: 'static,
-  F: FnMut(O, C) -> Step<O2, C2> + Send,
-{
-  fn pull(&mut self, source: &mut dyn ContextSource<I>) -> ContextPoll<(O2, C2)> {
-    if self.finished {
-      return ContextPoll::Finished;
-    }
-    loop {
-      let (element, context) = match self.prev.pull(source) {
-        | ContextPoll::Ready(pair) => pair,
-        | ContextPoll::Pending => return ContextPoll::Pending,
-        | ContextPoll::Finished => return ContextPoll::Finished,
-        | ContextPoll::Failed(error) => return ContextPoll::Failed(error),
-      };
-      match (self.step)(element, context) {
-        | Step::Emit(pair) => return ContextPoll::Ready(pair),
-        | Step::Skip => {},
-        | Step::EmitAndFinish(pair) => {
-          self.finished = true;
-          source.cancel();
-          return ContextPoll::Ready(pair);
-        },
-        | Step::Finish => {
-          self.finished = true;
-          source.cancel();
-          return ContextPoll::Finished;
-        },
-        | Step::Fail(error) => return ContextPoll::Failed(error),
-      }
-    }
-  }
-
-  fn has_buffered(&mut self) -> bool {
-    !self.finished && self.prev.has_buffered()
+impl<O, C, T, F: FnMut(O, C) -> ContextStep<T> + Send> ContextOperator<(O, C), T> for EachPair<F> {
+  fn push(&mut self, (element, context): (O, C)) -> ContextStep<T> {
+    (self.0)(element, context)
   }
 }
 
 /// `mapConcat`: the iterator being expanded and the context it copies.
-struct MapConcat<I, O, C, It: Iterator, F> {
-  prev: Node<I, O, C>,
+struct MapConcat<C, It: Iterator, F> {
   f: F,
   current: Option<(Peekable<It>, C)>,
 }
 
-impl<I, O, C, It, F, T> ContextNode<I, It::Item, C> for MapConcat<I, O, C, It, F>
+impl<O, C, It, F, T> ContextOperator<(O, C), (It::Item, C)> for MapConcat<C, It, F>
 where
-  I: 'static,
-  O: 'static,
-  C: Clone + Send + 'static,
+  C: Clone + Send,
   It: Iterator + Send,
-  It::Item: Send + 'static,
-  T: IntoIterator<IntoIter = It>,
+  It::Item: Send,
+  T: IntoIterator<Item = It::Item, IntoIter = It>,
   F: FnMut(O) -> T + Send,
 {
-  fn pull(&mut self, source: &mut dyn ContextSource<I>) -> ContextPoll<(It::Item, C)> {
-    if source.is_failing() {
-      self.current = None;
-    }
-    loop {
-      if let Some((iterator, context)) = self.current.as_mut() {
-        if let Some(element) = iterator.next() {
-          return ContextPoll::Ready((element, context.clone()));
-        }
-        self.current = None;
-      }
-      match self.prev.pull(source) {
-        | ContextPoll::Ready((element, context)) => {
-          self.current = Some(((self.f)(element).into_iter().peekable(), context))
-        },
-        | ContextPoll::Pending => return ContextPoll::Pending,
-        | ContextPoll::Finished => return ContextPoll::Finished,
-        | ContextPoll::Failed(error) => return ContextPoll::Failed(error),
-      }
-    }
+  fn push(&mut self, (element, context): (O, C)) -> ContextStep<(It::Item, C)> {
+    self.current = Some(((self.f)(element).into_iter().peekable(), context));
+    self.take_next().map_or(ContextStep::Skip, ContextStep::Emit)
   }
 
-  fn has_buffered(&mut self) -> bool {
-    self.current.as_mut().is_some_and(|(iterator, _)| iterator.peek().is_some()) || self.prev.has_buffered()
+  fn next(&mut self) -> Option<(It::Item, C)> {
+    self.take_next()
+  }
+
+  fn has_next(&mut self) -> bool {
+    self.current.as_mut().is_some_and(|(iterator, _)| iterator.peek().is_some())
+  }
+}
+
+impl<C: Clone, It: Iterator, F> MapConcat<C, It, F> {
+  fn take_next(&mut self) -> Option<(It::Item, C)> {
+    let (iterator, context) = self.current.as_mut()?;
+    match iterator.next() {
+      | Some(element) => Some((element, context.clone())),
+      | None => {
+        self.current = None;
+        None
+      },
+    }
   }
 }
 
 /// `grouped`: the group being filled.
-struct Grouped<I, O, C> {
-  prev: Node<I, O, C>,
+struct Grouped<O, C> {
   size: usize,
   elements: Vec<O>,
   contexts: Vec<C>,
 }
 
-impl<I: 'static, O: Send + 'static, C: Send + 'static> ContextNode<I, Vec<O>, Vec<C>> for Grouped<I, O, C> {
-  fn pull(&mut self, source: &mut dyn ContextSource<I>) -> ContextPoll<(Vec<O>, Vec<C>)> {
-    if source.is_failing() {
-      self.elements.clear();
-      self.contexts.clear();
-    }
-    loop {
-      match self.prev.pull(source) {
-        | ContextPoll::Ready((element, context)) => {
-          self.elements.push(element);
-          self.contexts.push(context);
-          if self.elements.len() == self.size {
-            return ContextPoll::Ready((mem::take(&mut self.elements), mem::take(&mut self.contexts)));
-          }
-        },
-        | ContextPoll::Pending => return ContextPoll::Pending,
-        | ContextPoll::Finished if self.elements.is_empty() => return ContextPoll::Finished,
-        | ContextPoll::Finished => {
-          return ContextPoll::Ready((mem::take(&mut self.elements), mem::take(&mut self.contexts)));
-        },
-        | ContextPoll::Failed(error) => return ContextPoll::Failed(error),
-      }
+impl<O, C> Grouped<O, C> {
+  fn take_group(&mut self) -> (Vec<O>, Vec<C>) {
+    (mem::take(&mut self.elements), mem::take(&mut self.contexts))
+  }
+}
+
+impl<O: Send, C: Send> ContextOperator<(O, C), (Vec<O>, Vec<C>)> for Grouped<O, C> {
+  fn push(&mut self, (element, context): (O, C)) -> ContextStep<(Vec<O>, Vec<C>)> {
+    self.elements.push(element);
+    self.contexts.push(context);
+    if self.elements.len() == self.size {
+      ContextStep::Emit(self.take_group())
+    } else {
+      ContextStep::Skip
     }
   }
 
-  fn has_buffered(&mut self) -> bool {
-    !self.elements.is_empty() || self.prev.has_buffered()
+  // The stage pulls only on demand, so a group that is not full still has the demand it began with.
+  fn finish(&mut self) -> Option<(Vec<O>, Vec<C>)> {
+    (!self.elements.is_empty()).then(|| self.take_group())
   }
 }
 
 /// `take`: the pairs left.
-struct Take<I, O, C> {
-  prev: Node<I, O, C>,
+struct Take {
   left: usize,
 }
 
-impl<I: 'static, O: 'static, C: 'static> ContextNode<I, O, C> for Take<I, O, C> {
-  fn pull(&mut self, source: &mut dyn ContextSource<I>) -> ContextPoll<(O, C)> {
+impl<T> ContextOperator<T, T> for Take {
+  fn push(&mut self, pair: T) -> ContextStep<T> {
+    self.left -= 1;
     if self.left == 0 {
-      source.cancel();
-      return ContextPoll::Finished;
-    }
-    let polled = self.prev.pull(source);
-    if matches!(polled, ContextPoll::Ready(_)) {
-      self.left -= 1;
-      if self.left == 0 {
-        source.cancel();
-      }
-    }
-    polled
-  }
-
-  fn has_buffered(&mut self) -> bool {
-    self.left > 0 && self.prev.has_buffered()
-  }
-}
-
-/// `mapError`: maps the failures that reach it.
-struct MapError<I, O, C, F> {
-  prev: Node<I, O, C>,
-  f: F,
-}
-
-impl<I: 'static, O: 'static, C: 'static, F> ContextNode<I, O, C> for MapError<I, O, C, F>
-where
-  F: FnMut(StreamError) -> StreamError + Send,
-{
-  fn pull(&mut self, source: &mut dyn ContextSource<I>) -> ContextPoll<(O, C)> {
-    match self.prev.pull(source) {
-      | ContextPoll::Failed(error) => ContextPoll::Failed((self.f)(error)),
-      | other => other,
+      ContextStep::EmitAndFinish(pair)
+    } else {
+      ContextStep::Emit(pair)
     }
   }
 
-  fn has_buffered(&mut self) -> bool {
-    self.prev.has_buffered()
+  fn wants_input(&self) -> bool {
+    self.left > 0
   }
 }
 
-/// `via`: the next chain reads this chain's pairs.
-struct Via<I, O, C, O2, C2> {
-  prev: Node<I, O, C>,
-  next: Node<(O, C), O2, C2>,
-  // The next chain cancelled this one: what it still holds is never pulled.
-  prev_cancelled: bool,
-}
-
-impl<I: 'static, O: 'static, C: 'static, O2: 'static, C2: 'static> ContextNode<I, O2, C2> for Via<I, O, C, O2, C2> {
-  fn pull(&mut self, source: &mut dyn ContextSource<I>) -> ContextPoll<(O2, C2)> {
-    let mut chained = Chained { prev: &mut self.prev, source, cancelled: &mut self.prev_cancelled };
-    self.next.pull(&mut chained)
-  }
-
-  fn has_buffered(&mut self) -> bool {
-    self.next.has_buffered() || (!self.prev_cancelled && self.prev.has_buffered())
-  }
-}
-
-/// The chain in front of a `via`, seen as the next chain's source.
-struct Chained<'a, I, O, C> {
-  prev: &'a mut Node<I, O, C>,
-  source: &'a mut dyn ContextSource<I>,
-  cancelled: &'a mut bool,
-}
-
-impl<I, O, C> ContextSource<(O, C)> for Chained<'_, I, O, C> {
-  fn poll(&mut self) -> ContextPoll<(O, C)> {
-    self.prev.pull(self.source)
-  }
-
-  fn is_failing(&self) -> bool {
-    self.source.is_failing()
-  }
-
-  fn cancel(&mut self) {
-    *self.cancelled = true;
-    self.source.cancel();
-  }
-}
-
-type BoxedNodeFactory<I, Out, Ctx> = Box<dyn Fn() -> Node<I, Out, Ctx> + Send + Sync>;
-type NodeFactory<I, Out, Ctx> = Arc<dyn Fn() -> Node<I, Out, Ctx> + Send + Sync>;
-type TupleMapFn<In, CtxIn, V, CtxOut> = Arc<dyn Fn((In, CtxIn)) -> (V, CtxOut) + Send + Sync>;
-type BoxedTupleMapFn<In, CtxIn, V, CtxOut> = Box<dyn Fn((In, CtxIn)) -> (V, CtxOut) + Send + Sync>;
-type SameKeyFn<O> = Arc<dyn Fn(&O, &O) -> bool + Send + Sync>;
-type BoxedSameKeyFn<O> = Box<dyn Fn(&O, &O) -> bool + Send + Sync>;
-
-/// A reusable chain of context-preserving operators from the stage's input `I` to `(Out, Ctx)`
-/// pairs (`FlowWithContext[In, CtxIn, Out, CtxOut, Mat]`, with `I = (In, CtxIn)`).
+/// A flow of `(element, context)` pairs whose operators work on the elements
+/// (`FlowWithContext[In, CtxIn, Out, CtxOut, Mat]`, with `I = (In, CtxIn)`).
 ///
-/// Each operator sees `(element, context)` pairs and keeps every context with the element
-/// it came with: `map` and `filter` keep it, `mapConcat` copies it to every produced
-/// element, `grouped` collects the contexts of a group, and `unsafeDataVia` zips a
-/// one-to-one flow's output with the contexts in order. The chain runs inside one stage and
-/// is pulled one pair per downstream demand, as the original's chain of stages is; a
-/// truncating operator cancels upstream when it completes, and the stage completes once
-/// upstream ended and nothing is buffered.
-pub struct FlowWithContext<I, Out, Ctx> {
-  make_node: NodeFactory<I, Out, Ctx>,
+/// It wraps a [`Flow`] from `I` to `(Out, Ctx)` and appends one stage per operator. Each operator
+/// keeps every context with the element it came with: `map` and `filter` keep it, `mapConcat`
+/// copies it to every produced element, and `grouped` collects the contexts of a group.
+/// [`from_tuples`](Self::from_tuples) takes any other flow, which then has to do the same.
+pub struct FlowWithContext<I, Out, Ctx, Mat = NotUsed> {
+  flow: Flow<I, (Out, Ctx), Mat>,
 }
 
-impl<I, Out, Ctx> Clone for FlowWithContext<I, Out, Ctx> {
+impl<I, Out, Ctx, Mat> Clone for FlowWithContext<I, Out, Ctx, Mat> {
   fn clone(&self) -> Self {
-    Self { make_node: self.make_node.clone() }
+    Self { flow: self.flow.clone() }
   }
 }
 
 impl<O: Send + 'static, C: Send + 'static> FlowWithContext<(O, C), O, C> {
-  /// The identity flow over `(element, context)` pairs (`FlowWithContext[In, Ctx]`,
-  /// `SourceWithContext.fromTuples`).
+  /// Passes the pairs through unchanged (`FlowWithContext[In, Ctx]`, `FlowWithContext.scala:29`).
   #[must_use]
-  pub fn from_tuples() -> Self {
-    let boxed: BoxedNodeFactory<(O, C), O, C> = Box::new(|| Box::new(Root { read: |polled| polled }));
-    Self { make_node: Arc::from(boxed) }
+  pub fn identity() -> Self {
+    Self { flow: Flow::from_function(identity) }
   }
 }
 
@@ -335,20 +160,23 @@ impl<T: Send + 'static, C: Send + 'static> FlowWithContext<T, T, C> {
   /// Pairs every raw element with `extract_context(&element)` (`Source.asSourceWithContext`).
   #[must_use]
   pub fn as_source_with_context(extract_context: impl Fn(&T) -> C + Send + Sync + 'static) -> Self {
-    let extract: Arc<dyn Fn(&T) -> C + Send + Sync> =
-      Arc::from(Box::new(extract_context) as Box<dyn Fn(&T) -> C + Send + Sync>);
-    let boxed: Box<dyn Fn() -> Node<T, T, C> + Send + Sync> = Box::new(move || {
-      let extract = extract.clone();
-      Box::new(Root {
-        read: move |polled: ContextPoll<T>| {
-          polled.map(|element| {
-            let context = extract(&element);
-            (element, context)
-          })
-        },
-      })
-    });
-    Self { make_node: Arc::from(boxed) }
+    Self {
+      flow: Flow::from_function(move |element| {
+        let context = extract_context(&element);
+        (element, context)
+      }),
+    }
+  }
+}
+
+impl<In: Send + 'static, CtxIn: Send + 'static, Out: Send + 'static, CtxOut: Send + 'static, Mat: Send + 'static>
+  FlowWithContext<(In, CtxIn), Out, CtxOut, Mat>
+{
+  /// Wraps a flow of `(element, context)` tuples and keeps its materialized value
+  /// (`FlowWithContext.fromTuples`, `FlowWithContext.scala:37`).
+  #[must_use]
+  pub const fn from_tuples(flow: Flow<(In, CtxIn), (Out, CtxOut), Mat>) -> Self {
+    Self { flow }
   }
 }
 
@@ -364,83 +192,29 @@ impl<In: Send + 'static, CtxIn: Send + 'static, V: Send + 'static, CtxOut: Send 
     collapse_context: impl Fn(In, CtxIn) -> U + Send + Sync + 'static,
     extract_context: impl Fn(&V) -> CtxOut + Send + Sync + 'static,
   ) -> Self {
-    let flow: Arc<dyn Fn(U) -> V + Send + Sync> = Arc::from(Box::new(flow) as Box<dyn Fn(U) -> V + Send + Sync>);
-    let collapse: Arc<dyn Fn(In, CtxIn) -> U + Send + Sync> =
-      Arc::from(Box::new(collapse_context) as Box<dyn Fn(In, CtxIn) -> U + Send + Sync>);
-    let extract: Arc<dyn Fn(&V) -> CtxOut + Send + Sync> =
-      Arc::from(Box::new(extract_context) as Box<dyn Fn(&V) -> CtxOut + Send + Sync>);
-    let boxed: BoxedNodeFactory<(In, CtxIn), V, CtxOut> = Box::new(move || {
-      let flow = flow.clone();
-      let collapse = collapse.clone();
-      let extract = extract.clone();
-      Box::new(Root {
-        read: move |polled: ContextPoll<(In, CtxIn)>| {
-          polled.map(|(element, context)| {
-            let value = flow(collapse(element, context));
-            let context = extract(&value);
-            (value, context)
-          })
-        },
-      })
-    });
-    Self { make_node: Arc::from(boxed) }
-  }
-
-  /// A context flow from a function over the pairs (`FlowWithContext.fromTuples(Flow.fromFunction)`).
-  #[must_use]
-  pub fn from_tuple_function(f: impl Fn((In, CtxIn)) -> (V, CtxOut) + Send + Sync + 'static) -> Self {
-    let f: TupleMapFn<In, CtxIn, V, CtxOut> = Arc::from(Box::new(f) as BoxedTupleMapFn<In, CtxIn, V, CtxOut>);
-    let boxed: BoxedNodeFactory<(In, CtxIn), V, CtxOut> = Box::new(move || {
-      let f = f.clone();
-      Box::new(Root { read: move |polled: ContextPoll<(In, CtxIn)>| polled.map(|pair| f(pair)) })
-    });
-    Self { make_node: Arc::from(boxed) }
+    Self::from_tuples(Flow::from_function(move |(element, context)| {
+      let value = flow(collapse_context(element, context));
+      let context = extract_context(&value);
+      (value, context)
+    }))
   }
 }
 
-impl<I: Send + 'static, O: Send + 'static, C: Send + 'static> FlowWithContext<I, O, C> {
-  fn then_factory<O2: Send + 'static, C2: Send + 'static, F>(
-    self,
-    make_step: impl Fn() -> F + Send + Sync + 'static,
-  ) -> FlowWithContext<I, O2, C2>
-  where
-    F: FnMut(O, C) -> Step<O2, C2> + Send + 'static,
-  {
-    let prev_factory = self.make_node;
-    let boxed: Box<dyn Fn() -> Node<I, O2, C2> + Send + Sync> =
-      Box::new(move || Box::new(Then { prev: prev_factory(), step: make_step(), finished: false }));
-    FlowWithContext { make_node: Arc::from(boxed) }
-  }
-
-  fn then<O2: Send + 'static, C2: Send + 'static>(
-    self,
-    step: impl Fn(O, C) -> Step<O2, C2> + Send + Sync + 'static,
-  ) -> FlowWithContext<I, O2, C2> {
-    let step: Arc<dyn Fn(O, C) -> Step<O2, C2> + Send + Sync> =
-      Arc::from(Box::new(step) as Box<dyn Fn(O, C) -> Step<O2, C2> + Send + Sync>);
-    self.then_factory(move || {
-      let step = step.clone();
-      move |element, context| step(element, context)
-    })
-  }
-
+impl<I: Send + 'static, O: Send + 'static, C: Send + 'static, Mat: Send + 'static> FlowWithContext<I, O, C, Mat> {
   /// Transforms every element, keeping its context (`map`).
   #[must_use]
-  pub fn map<O2: Send + 'static>(self, f: impl Fn(O) -> O2 + Send + Sync + 'static) -> FlowWithContext<I, O2, C> {
-    self.then(move |element, context| Step::Emit((f(element), context)))
+  pub fn map<O2: Send + 'static>(self, f: impl Fn(O) -> O2 + Send + Sync + 'static) -> FlowWithContext<I, O2, C, Mat> {
+    self.append(MapStage::new(move |(element, context)| (f(element), context)))
   }
 
-  /// Transforms every element with a function that may fail the stream, as an exception
-  /// thrown from `map` does.
+  /// Transforms every element with a function that may fail; the supervision strategy decides about
+  /// the failure, as about an exception thrown from `map`.
   #[must_use]
   pub fn try_map<O2: Send + 'static>(
     self,
     f: impl Fn(O) -> Result<O2, StreamError> + Send + Sync + 'static,
-  ) -> FlowWithContext<I, O2, C> {
-    self.then(move |element, context| match f(element) {
-      | Ok(mapped) => Step::Emit((mapped, context)),
-      | Err(error) => Step::Fail(error),
-    })
+  ) -> FlowWithContext<I, O2, C, Mat> {
+    self.append(MapStage::try_new(move |(element, context)| f(element).map(|mapped| (mapped, context))))
   }
 
   /// Transforms every context (`mapContext`).
@@ -448,14 +222,17 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static> FlowWithContext<I,
   pub fn map_context<C2: Send + 'static>(
     self,
     f: impl Fn(C) -> C2 + Send + Sync + 'static,
-  ) -> FlowWithContext<I, O, C2> {
-    self.then(move |element, context| Step::Emit((element, f(context))))
+  ) -> FlowWithContext<I, O, C2, Mat> {
+    self.append(MapStage::new(move |(element, context)| (element, f(context))))
   }
 
   /// Keeps the pairs whose element satisfies `p` (`filter`).
   #[must_use]
   pub fn filter(self, p: impl Fn(&O) -> bool + Send + Sync + 'static) -> Self {
-    self.then(move |element, context| if p(&element) { Step::Emit((element, context)) } else { Step::Skip })
+    self.then(
+      "filter",
+      move |element, context| if p(&element) { ContextStep::Emit((element, context)) } else { ContextStep::Skip },
+    )
   }
 
   /// Drops the pairs whose element satisfies `p` (`filterNot`).
@@ -469,10 +246,10 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static> FlowWithContext<I,
   pub fn collect<O2: Send + 'static>(
     self,
     f: impl Fn(O) -> Option<O2> + Send + Sync + 'static,
-  ) -> FlowWithContext<I, O2, C> {
-    self.then(move |element, context| match f(element) {
-      | Some(mapped) => Step::Emit((mapped, context)),
-      | None => Step::Skip,
+  ) -> FlowWithContext<I, O2, C, Mat> {
+    self.then("collect", move |element, context| match f(element) {
+      | Some(mapped) => ContextStep::Emit((mapped, context)),
+      | None => ContextStep::Skip,
     })
   }
 
@@ -482,10 +259,10 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static> FlowWithContext<I,
   pub fn collect_while<O2: Send + 'static>(
     self,
     f: impl Fn(O) -> Option<O2> + Send + Sync + 'static,
-  ) -> FlowWithContext<I, O2, C> {
-    self.then(move |element, context| match f(element) {
-      | Some(mapped) => Step::Emit((mapped, context)),
-      | None => Step::Finish,
+  ) -> FlowWithContext<I, O2, C, Mat> {
+    self.then("collectWhile", move |element, context| match f(element) {
+      | Some(mapped) => ContextStep::Emit((mapped, context)),
+      | None => ContextStep::Finish,
     })
   }
 
@@ -494,10 +271,10 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static> FlowWithContext<I,
   pub fn collect_first<O2: Send + 'static>(
     self,
     f: impl Fn(O) -> Option<O2> + Send + Sync + 'static,
-  ) -> FlowWithContext<I, O2, C> {
-    self.then(move |element, context| match f(element) {
-      | Some(mapped) => Step::EmitAndFinish((mapped, context)),
-      | None => Step::Skip,
+  ) -> FlowWithContext<I, O2, C, Mat> {
+    self.then("collectFirst", move |element, context| match f(element) {
+      | Some(mapped) => ContextStep::EmitAndFinish((mapped, context)),
+      | None => ContextStep::Skip,
     })
   }
 
@@ -507,19 +284,17 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static> FlowWithContext<I,
   pub fn map_concat<O2: Send + 'static, It>(
     self,
     f: impl Fn(O) -> It + Send + Sync + 'static,
-  ) -> FlowWithContext<I, O2, C>
+  ) -> FlowWithContext<I, O2, C, Mat>
   where
     It: IntoIterator<Item = O2> + 'static,
     It::IntoIter: Send + 'static,
     C: Clone,
   {
-    let prev_factory = self.make_node;
     let f: Arc<dyn Fn(O) -> It + Send + Sync> = Arc::from(Box::new(f) as Box<dyn Fn(O) -> It + Send + Sync>);
-    let boxed: Box<dyn Fn() -> Node<I, O2, C> + Send + Sync> = Box::new(move || {
+    self.append(ContextStage::new("mapConcat", move || {
       let f = f.clone();
-      Box::new(MapConcat { prev: prev_factory(), f: move |element| f(element), current: None })
-    });
-    FlowWithContext { make_node: Arc::from(boxed) }
+      MapConcat { f: move |element| f(element), current: None }
+    }))
   }
 
   /// Emits groups of `n` elements with the contexts of the group; the last group may be
@@ -529,35 +304,29 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static> FlowWithContext<I,
   ///
   /// Panics when `n` is zero (`require(n > 0)`).
   #[must_use]
-  pub fn grouped(self, n: usize) -> FlowWithContext<I, Vec<O>, Vec<C>> {
+  pub fn grouped(self, n: usize) -> FlowWithContext<I, Vec<O>, Vec<C>, Mat> {
     assert!(n > 0, "n must be greater than 0");
-    let prev_factory = self.make_node;
-    let boxed: BoxedNodeFactory<I, Vec<O>, Vec<C>> =
-      Box::new(move || Box::new(Grouped { prev: prev_factory(), size: n, elements: Vec::new(), contexts: Vec::new() }));
-    FlowWithContext { make_node: Arc::from(boxed) }
+    self.append(ContextStage::new("grouped", move || Grouped { size: n, elements: Vec::new(), contexts: Vec::new() }))
   }
 
   /// Emits the first `n` pairs and completes; with nothing left it completes on demand
   /// without pulling upstream (`take`).
   #[must_use]
   pub fn take(self, n: usize) -> Self {
-    let prev_factory = self.make_node;
-    let boxed: Box<dyn Fn() -> Node<I, O, C> + Send + Sync> =
-      Box::new(move || Box::new(Take { prev: prev_factory(), left: n }));
-    Self { make_node: Arc::from(boxed) }
+    self.append(ContextStage::new("take", move || Take { left: n }))
   }
 
   /// Skips the first `n` pairs (`drop`).
   #[must_use]
   pub fn drop(self, n: usize) -> Self {
-    self.then_factory(move || {
+    self.then_factory("drop", move || {
       let mut left = n;
       move |element, context| {
         if left > 0 {
           left -= 1;
-          Step::Skip
+          ContextStep::Skip
         } else {
-          Step::Emit((element, context))
+          ContextStep::Emit((element, context))
         }
       }
     })
@@ -567,13 +336,13 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static> FlowWithContext<I,
   /// one too when `inclusive` (`takeWhile`).
   #[must_use]
   pub fn take_while(self, p: impl Fn(&O) -> bool + Send + Sync + 'static, inclusive: bool) -> Self {
-    self.then(move |element, context| {
+    self.then("takeWhile", move |element, context| {
       if p(&element) {
-        Step::Emit((element, context))
+        ContextStep::Emit((element, context))
       } else if inclusive {
-        Step::EmitAndFinish((element, context))
+        ContextStep::EmitAndFinish((element, context))
       } else {
-        Step::Finish
+        ContextStep::Finish
       }
     })
   }
@@ -582,30 +351,28 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static> FlowWithContext<I,
   /// (`takeUntil`).
   #[must_use]
   pub fn take_until(self, p: impl Fn(&O) -> bool + Send + Sync + 'static) -> Self {
-    self.then(
-      move |element, context| {
-        if p(&element) {
-          Step::EmitAndFinish((element, context))
-        } else {
-          Step::Emit((element, context))
-        }
-      },
-    )
+    self.then("takeUntil", move |element, context| {
+      if p(&element) {
+        ContextStep::EmitAndFinish((element, context))
+      } else {
+        ContextStep::Emit((element, context))
+      }
+    })
   }
 
   /// Skips pairs while `p` holds (`dropWhile`).
   #[must_use]
   pub fn drop_while(self, p: impl Fn(&O) -> bool + Send + Sync + 'static) -> Self {
     let p: Arc<dyn Fn(&O) -> bool + Send + Sync> = Arc::from(Box::new(p) as Box<dyn Fn(&O) -> bool + Send + Sync>);
-    self.then_factory(move || {
+    self.then_factory("dropWhile", move || {
       let p = p.clone();
       let mut dropping = true;
       move |element, context| {
         if dropping && p(&element) {
-          return Step::Skip;
+          return ContextStep::Skip;
         }
         dropping = false;
-        Step::Emit((element, context))
+        ContextStep::Emit((element, context))
       }
     })
   }
@@ -618,15 +385,15 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static> FlowWithContext<I,
     O: Clone,
   {
     let same: SameKeyFn<O> = Arc::from(Box::new(same) as BoxedSameKeyFn<O>);
-    self.then_factory(move || {
+    self.then_factory("dropRepeated", move || {
       let same = same.clone();
       let mut last: Option<O> = None;
       move |element, context| {
         if last.as_ref().is_some_and(|previous| same(previous, &element)) {
-          return Step::Skip;
+          return ContextStep::Skip;
         }
         last = Some(element.clone());
-        Step::Emit((element, context))
+        ContextStep::Emit((element, context))
       }
     })
   }
@@ -651,16 +418,16 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static> FlowWithContext<I,
   #[must_use]
   pub fn limit_weighted(self, max: u64, cost: impl Fn(&O) -> u64 + Send + Sync + 'static) -> Self {
     let cost: Arc<dyn Fn(&O) -> u64 + Send + Sync> = Arc::from(Box::new(cost) as Box<dyn Fn(&O) -> u64 + Send + Sync>);
-    self.then_factory(move || {
+    self.then_factory("limitWeighted", move || {
       let cost = cost.clone();
       let mut left = max;
       move |element, context| {
         let weight = cost(&element);
         if weight > left {
-          return Step::Fail(StreamError::from_message(format!("limit of {max} reached")));
+          return ContextStep::Fail(StreamError::from_message(format!("limit of {max} reached")));
         }
         left -= weight;
-        Step::Emit((element, context))
+        ContextStep::Emit((element, context))
       }
     })
   }
@@ -669,14 +436,7 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static> FlowWithContext<I,
   /// (`mapError`).
   #[must_use]
   pub fn map_error(self, f: impl Fn(StreamError) -> StreamError + Send + Sync + 'static) -> Self {
-    let prev_factory = self.make_node;
-    let f: Arc<dyn Fn(StreamError) -> StreamError + Send + Sync> =
-      Arc::from(Box::new(f) as Box<dyn Fn(StreamError) -> StreamError + Send + Sync>);
-    let boxed: Box<dyn Fn() -> Node<I, O, C> + Send + Sync> = Box::new(move || {
-      let f = f.clone();
-      Box::new(MapError { prev: prev_factory(), f: move |err| f(err) })
-    });
-    Self { make_node: Arc::from(boxed) }
+    self.append(MapErrorStage::new(move |error| Some(f(error.clone()))))
   }
 
   /// Runs the elements through the one-to-one flow `flow` and pairs its outputs with the
@@ -685,7 +445,7 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static> FlowWithContext<I,
   pub fn unsafe_data_via<O2: Send + 'static>(
     self,
     flow: impl Fn(O) -> O2 + Send + Sync + 'static,
-  ) -> FlowWithContext<I, O2, C> {
+  ) -> FlowWithContext<I, O2, C, Mat> {
     self.map(flow)
   }
 
@@ -695,185 +455,57 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static> FlowWithContext<I,
   pub fn unsafe_optional_data_via<V: Send + 'static, O2: Send + 'static>(
     self,
     flow: impl Fn(V) -> O2 + Send + Sync + 'static,
-  ) -> FlowWithContext<I, Option<O2>, C>
+  ) -> FlowWithContext<I, Option<O2>, C, Mat>
   where
     O: Into<Option<V>>,
   {
     self.map(move |element: O| element.into().map(&flow))
   }
 
-  /// Appends the context flow `next` (`via`).
+  /// Appends the context flow `next` and keeps the materialized value of this flow (`via`).
   #[must_use]
-  pub fn via<O2: Send + 'static, C2: Send + 'static>(
+  pub fn via<O2: Send + 'static, C2: Send + 'static, Mat2: Send + 'static>(
     self,
-    next: FlowWithContext<(O, C), O2, C2>,
-  ) -> FlowWithContext<I, O2, C2> {
-    let prev_factory = self.make_node;
-    let next_factory = next.make_node;
-    let boxed: Box<dyn Fn() -> Node<I, O2, C2> + Send + Sync> =
-      Box::new(move || Box::new(Via { prev: prev_factory(), next: next_factory(), prev_cancelled: false }));
-    FlowWithContext { make_node: Arc::from(boxed) }
+    next: FlowWithContext<(O, C), O2, C2, Mat2>,
+  ) -> FlowWithContext<I, O2, C2, Mat> {
+    FlowWithContext { flow: self.flow.via(next.flow) }
   }
 
-  /// Builds fresh stage logic running the chain, wired to `in_conn` and `out_conn`; it emits
-  /// `(Out, Ctx)` tuples (`asFlow`, `asSource`).
+  /// Returns the flow of `(element, context)` tuples (`asFlow`, `asSource`).
   #[must_use]
-  pub fn build_stage_logic(&self, in_conn: usize, out_conn: usize) -> StageLogic {
-    let driver = Arc::new(LockCell::new(Some(Driver {
-      node: (self.make_node)(),
-      input: StageInput { pending: None, ended: false, cancel_requested: false, failure: None },
-    })));
-    let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
-    logic.set_label("FlowWithContext");
-    logic.set_in_handler(IN.index(), Box::new(ContextHandler { driver: driver.clone() }));
-    logic.set_out_handler(OUT.index(), Box::new(ContextHandler { driver }));
-    logic
-  }
-}
-
-/// The stage's inlet as the chain's source: the grabbed element waiting to be pulled, and
-/// how upstream ended.
-struct StageInput<I> {
-  pending: Option<I>,
-  // Upstream completed, or a truncating operator cancelled it.
-  ended: bool,
-  cancel_requested: bool,
-  failure: Option<StreamError>,
-}
-
-impl<I> ContextSource<I> for StageInput<I> {
-  fn poll(&mut self) -> ContextPoll<I> {
-    if let Some(error) = self.failure.take() {
-      return ContextPoll::Failed(error);
-    }
-    match self.pending.take() {
-      | Some(element) => ContextPoll::Ready(element),
-      | None if self.ended => ContextPoll::Finished,
-      | None => ContextPoll::Pending,
-    }
+  pub fn as_flow(self) -> Flow<I, (O, C), Mat> {
+    self.flow
   }
 
-  fn is_failing(&self) -> bool {
-    self.failure.is_some()
+  /// Appends one stage.
+  fn append<O2: Send + 'static, C2: Send + 'static>(
+    self,
+    stage: impl TypedFlowStage<In = (O, C), Out = (O2, C2)>,
+  ) -> FlowWithContext<I, O2, C2, Mat> {
+    FlowWithContext { flow: self.flow.via_stage(stage) }
   }
 
-  fn cancel(&mut self) {
-    if !self.ended {
-      self.ended = true;
-      self.cancel_requested = true;
-    }
-  }
-}
-
-struct Driver<I, O, C> {
-  node: Node<I, O, C>,
-  input: StageInput<I>,
-}
-
-impl<I: Send + 'static, O: Send + 'static, C: Send + 'static> Driver<I, O, C> {
-  /// Answers the downstream demand: pushes the next pair, pulls upstream, or ends the stage.
-  fn drive(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    if !cx.is_available_out(OUT) {
-      return Ok(());
-    }
-    let polled = self.node.pull(&mut self.input);
-    self.cancel_if_requested(cx);
-    match polled {
-      | ContextPoll::Ready(pair) => {
-        cx.push(OUT, pair).map_err(protocol_failure)?;
-        self.complete_if_drained(cx);
-        Ok(())
-      },
-      | ContextPoll::Pending => {
-        if !cx.has_been_pulled(IN) && !cx.is_closed_in(IN) {
-          cx.pull(IN).map_err(protocol_failure)?;
-        }
-        Ok(())
-      },
-      | ContextPoll::Finished => {
-        cx.complete_stage();
-        Ok(())
-      },
-      | ContextPoll::Failed(error) => {
-        cx.fail_stage(error);
-        Ok(())
-      },
-    }
+  /// Appends a stage that runs a new step function in each materialization.
+  fn then_factory<O2: Send + 'static, C2: Send + 'static, F>(
+    self,
+    name: &'static str,
+    make_step: impl Fn() -> F + Send + Sync + 'static,
+  ) -> FlowWithContext<I, O2, C2, Mat>
+  where
+    F: FnMut(O, C) -> ContextStep<(O2, C2)> + Send + 'static,
+  {
+    self.append(ContextStage::new(name, move || EachPair(make_step())))
   }
 
-  /// Cancels the inlet once a truncating operator completed (`Take` cancels upstream).
-  fn cancel_if_requested(&mut self, cx: &mut StageContext<'_>) {
-    if mem::take(&mut self.input.cancel_requested) && !cx.is_closed_in(IN) {
-      cx.cancel(IN, None);
-    }
-  }
-
-  /// Completes the stage when upstream ended and the chain holds nothing more.
-  fn complete_if_drained(&mut self, cx: &mut StageContext<'_>) {
-    if self.input.ended && self.input.pending.is_none() && !self.node.has_buffered() {
-      cx.complete_stage();
-    }
-  }
-}
-
-/// Both handlers of the stage; the driver holds user functions, so it runs outside the lock.
-struct ContextHandler<I, O, C> {
-  driver: Arc<LockCell<Option<Driver<I, O, C>>>>,
-}
-
-impl<I: Send + 'static, O: Send + 'static, C: Send + 'static> ContextHandler<I, O, C> {
-  fn with_driver(
-    &self,
-    cx: &mut StageContext<'_>,
-    action: impl FnOnce(&mut Driver<I, O, C>, &mut StageContext<'_>) -> Result<(), StreamError>,
-  ) -> Result<(), StreamError> {
-    let Some(mut driver) = self.driver.with(Option::take) else {
-      return Err(StreamError::from_message("context pipeline re-entered"));
-    };
-    let outcome = action(&mut driver, cx);
-    let previous = self.driver.with(|slot| slot.replace(driver));
-    drop(previous);
-    outcome
-  }
-}
-
-impl<I: Send + 'static, O: Send + 'static, C: Send + 'static> InHandler for ContextHandler<I, O, C> {
-  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let element: I = cx.grab(IN)?;
-    self.with_driver(cx, |driver, cx| {
-      let displaced = driver.input.pending.replace(element);
-      drop(displaced);
-      driver.drive(cx)
+  fn then<O2: Send + 'static, C2: Send + 'static>(
+    self,
+    name: &'static str,
+    step: impl Fn(O, C) -> ContextStep<(O2, C2)> + Send + Sync + 'static,
+  ) -> FlowWithContext<I, O2, C2, Mat> {
+    let step = Arc::new(step);
+    self.then_factory(name, move || {
+      let step = step.clone();
+      move |element, context| step(element, context)
     })
-  }
-
-  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.with_driver(cx, |driver, cx| {
-      driver.input.ended = true;
-      if cx.is_available_out(OUT) {
-        driver.drive(cx)
-      } else {
-        driver.complete_if_drained(cx);
-        Ok(())
-      }
-    })
-  }
-
-  fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
-    self.with_driver(cx, |driver, cx| {
-      driver.input.failure = Some(error);
-      let mapped = match driver.node.pull(&mut driver.input) {
-        | ContextPoll::Failed(mapped) => mapped,
-        | _ => StreamError::from_message("context pipeline swallowed an upstream failure"),
-      };
-      cx.fail_stage(mapped);
-      Ok(())
-    })
-  }
-}
-
-impl<I: Send + 'static, O: Send + 'static, C: Send + 'static> OutHandler for ContextHandler<I, O, C> {
-  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    self.with_driver(cx, Driver::drive)
   }
 }

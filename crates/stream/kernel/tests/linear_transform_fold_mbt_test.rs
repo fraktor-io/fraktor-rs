@@ -14,9 +14,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replay the linear operator witnesses on a live three-stage interpreter.
+//! Replay the linear operator witnesses on a live interpreter.
 
 extern crate fraktor_actor;
+
+mod support {
+  mod flow_bench;
+
+  pub(super) use flow_bench::flow_between;
+}
 
 use std::{
   collections::BTreeMap,
@@ -27,15 +33,19 @@ use fraktor_stream_kernel::{
   async_time::FlowWithContext,
   kernel::{
     attributes::Attributes,
+    dsl::Flow,
     error::StreamError,
-    interpreter::{Connection, GraphInterpreter},
-    operators::{AccumulateStage, FlowStage},
+    graph_ops::GraphFlow,
+    interpreter::GraphInterpreter,
+    operators::AccumulateStage,
     shape::{InletId, OutletId},
-    stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+    stage::{InHandler, OutHandler, StageContext},
     supervision::SupervisionDecider,
+    traversal::NotUsed,
   },
 };
 use serde::Deserialize;
+use support::flow_between;
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
@@ -72,13 +82,12 @@ struct Signals {
 
 struct Sink {
   signals: Arc<Mutex<Signals>>,
-  contextual: bool,
   auto_pull: bool,
 }
 
 impl InHandler for Sink {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let value = if self.contextual { cx.grab::<(i32, ())>(IN)?.0 } else { cx.grab::<i32>(IN)? };
+    let value = cx.grab::<i32>(IN)?;
     self.signals.lock().unwrap().values.push(value);
     if self.auto_pull {
       cx.pull(IN).map_err(StreamError::from_protocol)
@@ -108,14 +117,17 @@ impl OutHandler for Source {
   }
 }
 
-fn operator(mode: u8, early: bool) -> StageLogic {
+type Operator = Flow<i32, i32, NotUsed>;
+
+fn operator(mode: u8, early: bool) -> Operator {
   let flow = FlowWithContext::<i32, i32, ()>::as_source_with_context(|_| ());
   let matched = |n: i32| (n > 0).then_some(n * 10);
   let add = |a: &i32, b: i32| a + b;
+  let elements = |flow: FlowWithContext<i32, i32, ()>| flow.as_flow().via(Flow::from_function(|(n, ())| n));
   let stage = match mode {
-    | 0 => return flow.collect(matched).build_stage_logic(0, 1),
-    | 1 => return flow.collect_first(matched).build_stage_logic(0, 1),
-    | 2 => return flow.collect_while(matched).build_stage_logic(0, 1),
+    | 0 => return elements(flow.collect(matched)),
+    | 1 => return elements(flow.collect_first(matched)),
+    | 2 => return elements(flow.collect_while(matched)),
     | 3 => AccumulateStage::scan(0, add),
     | 4 if early => AccumulateStage::fold_while(0, |sum| *sum < 5, add),
     | 4 => AccumulateStage::fold(0, add),
@@ -123,13 +135,12 @@ fn operator(mode: u8, early: bool) -> StageLogic {
     | 6 => AccumulateStage::stateful_map(|| 0, |sum: &i32, n: i32| (sum + n, sum + n), |sum| Some(-sum)),
     | _ => panic!("unknown mode {mode}"),
   };
-  let attrs = Attributes::none();
-  let env = MaterializationEnv::empty();
-  stage.create_logic_and_materialized_value(0, 1, &CreateContext::new(&attrs, &env)).unwrap().0
+  Flow::from_graph(GraphFlow::from_flow_stage(stage))
 }
 
 struct Probe {
   graph: GraphInterpreter,
+  sink: usize,
   signals: Arc<Mutex<Signals>>,
   inputs: usize,
   mode: u8,
@@ -137,21 +148,15 @@ struct Probe {
 
 impl Probe {
   fn new(mode: u8, early: bool) -> Self {
-    Self::with_logic(mode, operator(mode, early), true)
+    Self::with_operator(mode, &operator(mode, early), true)
   }
 
-  fn with_logic(mode: u8, logic: StageLogic, auto_pull: bool) -> Self {
+  fn with_operator(mode: u8, operator: &Operator, auto_pull: bool) -> Self {
     let signals = Arc::new(Mutex::new(Signals::default()));
-    let mut source = StageLogic::new(vec![], vec![0]);
-    source.set_out_handler(0, Box::new(Source));
-    let mut sink = StageLogic::new(vec![1], vec![]);
-    sink.set_in_handler(0, Box::new(Sink { signals: signals.clone(), contextual: mode < 3, auto_pull }));
-    let mut graph = GraphInterpreter::new(
-      vec![source, logic, sink],
-      vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))],
-    );
+    let seen = signals.clone();
+    let (mut graph, sink) = flow_between(operator, || Source, move || Sink { signals: seen.clone(), auto_pull });
     graph.init();
-    Self { graph, signals, inputs: 0, mode }
+    Self { graph, sink, signals, inputs: 0, mode }
   }
 
   fn drive(&mut self, action: &str) {
@@ -180,7 +185,7 @@ impl Probe {
   }
 
   fn request(&mut self) {
-    self.graph.with_stage_context(2, |cx| cx.pull(IN).unwrap()).unwrap();
+    self.graph.with_stage_context(self.sink, |cx| cx.pull(IN).unwrap()).unwrap();
   }
 
   fn push(&mut self, n: i32) {
@@ -342,9 +347,8 @@ fn tracked_map(closed: Arc<Mutex<Vec<i32>>>) -> AccumulateStage<i32, i32> {
 
 fn materialize(mode: u8, stage: &AccumulateStage<i32, i32>, decider: SupervisionDecider, auto_pull: bool) -> Probe {
   let attrs = Attributes::supervision_strategy(decider);
-  let env = MaterializationEnv::empty();
-  let (logic, _) = stage.create_logic_and_materialized_value(0, 1, &CreateContext::new(&attrs, &env)).unwrap();
-  let mut probe = Probe::with_logic(mode, logic, auto_pull);
+  let operator = Flow::from_graph(GraphFlow::from_flow_stage(stage.clone())).add_attributes(attrs);
+  let mut probe = Probe::with_operator(mode, &operator, auto_pull);
   probe.request();
   probe.graph.execute(100);
   probe
@@ -359,7 +363,7 @@ fn simultaneous_materializations_close_independent_states_once_on_cancel_and_fin
   first.drive("statefulMapStep");
   second.push(7);
   second.graph.execute(100);
-  first.graph.with_stage_context(2, |cx| cx.cancel(IN, None)).unwrap();
+  first.graph.with_stage_context(first.sink, |cx| cx.cancel(IN, None)).unwrap();
   first.graph.execute(100);
   assert!(first.graph.port_state(0).in_closed);
   assert_eq!(first.signals.lock().unwrap().values, [2]);
@@ -383,7 +387,7 @@ fn upstream_failure_waits_for_tail_demand_or_discards_tail_on_cancel() {
     assert_eq!(probe.observe("idle").phase, 0);
     assert_eq!(probe.signals.lock().unwrap().values, [2]);
     if cancel {
-      probe.graph.with_stage_context(2, |cx| cx.cancel(IN, None)).unwrap();
+      probe.graph.with_stage_context(probe.sink, |cx| cx.cancel(IN, None)).unwrap();
     } else {
       probe.request();
     }

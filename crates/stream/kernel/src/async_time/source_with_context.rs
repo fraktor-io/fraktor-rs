@@ -22,8 +22,8 @@ use super::FlowWithContext;
 /// pairs (`SourceWithContext[Out, Ctx, Mat]`).
 ///
 /// Pekko's `SourceWithContext` and `FlowWithContext` share their operators
-/// (`FlowWithContextOps`); here both are the same pipeline, which reads the stage's raw
-/// input `T`. Start one with [`FlowWithContext::as_source_with_context`] (`Source.asSourceWithContext`)
-/// or [`FlowWithContext::from_tuples`] (`SourceWithContext.fromTuples`); the stage it builds
-/// emits the pairs, which is `asSource`.
+/// (`FlowWithContextOps`); here both are the same flow, which reads the raw input `T`. Start one
+/// with [`FlowWithContext::as_source_with_context`] (`Source.asSourceWithContext`), or with
+/// [`FlowWithContext::identity`] for a source of tuples (`SourceWithContext.fromTuples`), and
+/// append [`FlowWithContext::as_flow`] to the source (`asSource`).
 pub type SourceWithContext<T, Out, Ctx> = FlowWithContext<T, Out, Ctx>;

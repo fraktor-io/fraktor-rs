@@ -1364,8 +1364,8 @@ pub const fn fraktor_remote_testkit::FakeTimer::new(clock: FakeClock) -> Self	re
 pub const fn fraktor_remote_testkit::FakeTransport::is_closed(&self) -> bool	remote-testkit
 pub const fn fraktor_remote_testkit::FakeTransport::new() -> Self	remote-testkit
 pub const fn fraktor_stream_adaptor_std::StdFileChannel::new(file: File) -> Self	stream-std-file-channel
+pub const fn fraktor_stream_kernel::async_time::FlowWithContext::from_tuples(flow: Flow<(In, CtxIn), (Out, CtxOut), Mat>) -> Self	stream-with-context-propagation
 pub const fn fraktor_stream_kernel::async_time::ManualClock::new(start: Duration) -> Self	gap-stream-runtime
-pub const fn fraktor_stream_kernel::async_time::RetryFlowCoordinator::with_jitter_seed(mut self, seed: u64) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::StageTimerRegistry::clock(&self) -> &SharedClock	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::StageTimers::clock(&self) -> &SharedClock	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::TimerFiring::generation(self) -> u64	gap-stream-runtime
@@ -6215,41 +6215,37 @@ pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedS
 pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStatus::buffered(&self) -> usize	stream-map-async
 pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStatus::held(&self) -> usize	stream-map-async
 pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStatus::in_flight(&self) -> usize	stream-map-async
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::as_flow(self) -> Flow<I, (O, C), Mat>	stream-with-context-propagation
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::as_flow_with_context<U: 'static>(flow: impl Fn(U) -> V + Send + Sync + 'static, collapse_context: impl Fn(In, CtxIn) -> U + Send + Sync + 'static, extract_context: impl Fn(&V) -> CtxOut + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::as_source_with_context(extract_context: impl Fn(&T) -> C + Send + Sync + 'static) -> Self	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::FlowWithContext::build_stage_logic(&self, in_conn: usize, out_conn: usize) -> StageLogic	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::FlowWithContext::collect<O2: Send + 'static>(self, f: impl Fn(O) -> Option<O2> + Send + Sync + 'static) -> FlowWithContext<I, O2, C>	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::FlowWithContext::collect_first<O2: Send + 'static>(self, f: impl Fn(O) -> Option<O2> + Send + Sync + 'static) -> FlowWithContext<I, O2, C>	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::FlowWithContext::collect_while<O2: Send + 'static>(self, f: impl Fn(O) -> Option<O2> + Send + Sync + 'static) -> FlowWithContext<I, O2, C>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::collect<O2: Send + 'static>(self, f: impl Fn(O) -> Option<O2> + Send + Sync + 'static) -> FlowWithContext<I, O2, C, Mat>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::collect_first<O2: Send + 'static>(self, f: impl Fn(O) -> Option<O2> + Send + Sync + 'static) -> FlowWithContext<I, O2, C, Mat>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::collect_while<O2: Send + 'static>(self, f: impl Fn(O) -> Option<O2> + Send + Sync + 'static) -> FlowWithContext<I, O2, C, Mat>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::drop(self, n: usize) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::drop_repeated(self) -> Self where O: Clone + PartialEq	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::drop_repeated_with(self, same: impl Fn(&O, &O) -> bool + Send + Sync + 'static) -> Self where O: Clone	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::drop_while(self, p: impl Fn(&O) -> bool + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::filter(self, p: impl Fn(&O) -> bool + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::filter_not(self, p: impl Fn(&O) -> bool + Send + Sync + 'static) -> Self	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::FlowWithContext::from_tuple_function(f: impl Fn((In, CtxIn)) -> (V, CtxOut) + Send + Sync + 'static) -> Self	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::FlowWithContext::from_tuples() -> Self	gap-stream-runtime
-pub fn fraktor_stream_kernel::async_time::FlowWithContext::grouped(self, n: usize) -> FlowWithContext<I, Vec<O>, Vec<C>>	gap-stream-runtime
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::grouped(self, n: usize) -> FlowWithContext<I, Vec<O>, Vec<C>, Mat>	stream-with-context-propagation
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::identity() -> Self	stream-with-context-propagation
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::limit(self, max: u64) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::limit_weighted(self, max: u64, cost: impl Fn(&O) -> u64 + Send + Sync + 'static) -> Self	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::FlowWithContext::map<O2: Send + 'static>(self, f: impl Fn(O) -> O2 + Send + Sync + 'static) -> FlowWithContext<I, O2, C>	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::FlowWithContext::map_concat<O2: Send + 'static, It>(self, f: impl Fn(O) -> It + Send + Sync + 'static) -> FlowWithContext<I, O2, C> where It: IntoIterator<Item = O2> + 'static, It::IntoIter: Send + 'static, C: Clone	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::FlowWithContext::map_context<C2: Send + 'static>(self, f: impl Fn(C) -> C2 + Send + Sync + 'static) -> FlowWithContext<I, O, C2>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::map<O2: Send + 'static>(self, f: impl Fn(O) -> O2 + Send + Sync + 'static) -> FlowWithContext<I, O2, C, Mat>	stream-with-context-propagation
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::map_concat<O2: Send + 'static, It>(self, f: impl Fn(O) -> It + Send + Sync + 'static) -> FlowWithContext<I, O2, C, Mat> where It: IntoIterator<Item = O2> + 'static, It::IntoIter: Send + 'static, C: Clone	stream-with-context-propagation
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::map_context<C2: Send + 'static>(self, f: impl Fn(C) -> C2 + Send + Sync + 'static) -> FlowWithContext<I, O, C2, Mat>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::map_error(self, f: impl Fn(StreamError) -> StreamError + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::take(self, n: usize) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::take_until(self, p: impl Fn(&O) -> bool + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::take_while(self, p: impl Fn(&O) -> bool + Send + Sync + 'static, inclusive: bool) -> Self	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::FlowWithContext::try_map<O2: Send + 'static>(self, f: impl Fn(O) -> Result<O2, StreamError> + Send + Sync + 'static) -> FlowWithContext<I, O2, C>	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::FlowWithContext::unsafe_data_via<O2: Send + 'static>(self, flow: impl Fn(O) -> O2 + Send + Sync + 'static) -> FlowWithContext<I, O2, C>	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::FlowWithContext::unsafe_optional_data_via<V: Send + 'static, O2: Send + 'static>(self, flow: impl Fn(V) -> O2 + Send + Sync + 'static) -> FlowWithContext<I, Option<O2>, C> where O: Into<Option<V>>	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::FlowWithContext::via<O2: Send + 'static, C2: Send + 'static>(self, next: FlowWithContext<(O, C), O2, C2>) -> FlowWithContext<I, O2, C2>	gap-stream-runtime
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::try_map<O2: Send + 'static>(self, f: impl Fn(O) -> Result<O2, StreamError> + Send + Sync + 'static) -> FlowWithContext<I, O2, C, Mat>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::unsafe_data_via<O2: Send + 'static>(self, flow: impl Fn(O) -> O2 + Send + Sync + 'static) -> FlowWithContext<I, O2, C, Mat>	stream-with-context-propagation
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::unsafe_optional_data_via<V: Send + 'static, O2: Send + 'static>(self, flow: impl Fn(V) -> O2 + Send + Sync + 'static) -> FlowWithContext<I, Option<O2>, C, Mat> where O: Into<Option<V>>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::FlowWithContext::via<O2: Send + 'static, C2: Send + 'static, Mat2: Send + 'static>(self, next: FlowWithContext<(O, C), O2, C2, Mat2>) -> FlowWithContext<I, O2, C2, Mat>	stream-with-context-propagation
 pub fn fraktor_stream_kernel::async_time::ManualClock::advance(&self, by: Duration)	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::ManualClock::now(&self) -> Duration	gap-stream-runtime
-pub fn fraktor_stream_kernel::async_time::RetryFlow::build_segment(&self, first_stage_id: usize, in_conn: usize, first_free_conn: usize, registry: &StageTimerRegistry) -> (Vec<StageLogic>, Vec<Connection>, (usize, usize))	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::RetryFlow::with_backoff(min_backoff: Duration, max_backoff: Duration, random_factor: f64, max_retries: i32, inner: impl Fn(usize, usize, usize, &StageTimerRegistry) -> StageLogic + 'static, decide_retry: impl Fn(&In, &Out) -> Option<In> + Send + Sync + 'static) -> Self	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::RetryFlow::with_backoff_and_context(min_backoff: Duration, max_backoff: Duration, random_factor: f64, max_retries: i32, flow: FlowWithContext<(In, Ctx), Out, Ctx>, decide_retry: impl Fn(&(In, Ctx), &(Out, Ctx)) -> Option<(In, Ctx)> + Send + Sync + 'static) -> Self	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::RetryFlow::with_jitter_seed(mut self, seed: u64) -> Self	gap-stream-runtime
-pub fn fraktor_stream_kernel::async_time::RetryFlowCoordinator::build_stage_logic(&self, stage_id: usize, in_conns: [usize; 2], out_conns: [usize; 2], registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::RetryFlow::with_backoff<In: Clone + Send + 'static, Out: Send + 'static, Mat: Send + 'static>(min_backoff: Duration, max_backoff: Duration, random_factor: f64, max_retries: i32, flow: Flow<In, Out, Mat>, decide_retry: impl Fn(&In, &Out) -> Option<In> + Send + Sync + 'static) -> Flow<In, Out, Mat>	stream-retry-flow
+pub fn fraktor_stream_kernel::async_time::RetryFlow::with_backoff_and_context<In: Clone + Send + 'static, CtxIn: Clone + Send + 'static, Out: Send + 'static, CtxOut: Send + 'static, Mat: Send + 'static>(min_backoff: Duration, max_backoff: Duration, random_factor: f64, max_retries: i32, flow: FlowWithContext<(In, CtxIn), Out, CtxOut, Mat>, decide_retry: impl Fn(&(In, CtxIn), &(Out, CtxOut)) -> Option<(In, CtxIn)> + Send + Sync + 'static) -> FlowWithContext<(In, CtxIn), Out, CtxOut, Mat>	stream-retry-flow
 pub fn fraktor_stream_kernel::async_time::RetryFlowCoordinator::new(min_backoff: Duration, max_backoff: Duration, random_factor: f64, max_retries: i32, decide_retry: impl Fn(&In, &Out) -> Option<In> + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::SharedClock::nanos_of(duration: Duration) -> i64	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::SharedClock::new(clock: Arc<dyn Clock>) -> Self	gap-stream-runtime
@@ -7310,7 +7306,6 @@ pub fn fraktor_stream_testkit::testkit::TestSubscriber::to_strict(&self, at_most
 pub fn fraktor_stream_testkit::testkit::async_time::AsyncTimeChain::current_conn(&self) -> usize	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::async_time::AsyncTimeChain::next_stage_id(&self) -> usize	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::async_time::AsyncTimeChain::via(mut self, build: impl FnOnce(usize, usize, usize, &StageTimerRegistry) -> StageLogic) -> Self	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::async_time::AsyncTimeChain::via_segment(mut self, entry_port: usize, build: impl FnOnce(usize, usize, usize, &StageTimerRegistry) -> (Vec<StageLogic>, Vec<Connection>, (usize, usize))) -> Self	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::advance(&mut self, duration: Duration) -> &mut Self	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::advance_in_steps(&mut self, total: Duration, step: Duration) -> &mut Self	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::advance_to_next_timer(&mut self) -> bool	stream-testkit-state-pending
@@ -11249,9 +11244,9 @@ pub struct fraktor_stream_kernel::async_map::map_async::MapAsyncStatus	stream-ma
 pub struct fraktor_stream_kernel::async_map::map_async_partitioned::MapAsyncPartitionedStage<I, K, O>	stream-map-async-partitioned
 pub struct fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStage<In, Out>	stream-map-async
 pub struct fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStatus	stream-map-async
-pub struct fraktor_stream_kernel::async_time::FlowWithContext<I, Out, Ctx>	gap-stream-runtime
+pub struct fraktor_stream_kernel::async_time::FlowWithContext<I, Out, Ctx, Mat = NotUsed>	stream-with-context-propagation
 pub struct fraktor_stream_kernel::async_time::ManualClock	gap-stream-runtime
-pub struct fraktor_stream_kernel::async_time::RetryFlow<In, Out>	gap-stream-runtime
+pub struct fraktor_stream_kernel::async_time::RetryFlow	stream-retry-flow
 pub struct fraktor_stream_kernel::async_time::RetryFlowCoordinator<In, Out>	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::SharedClock	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::StageTimerRegistry	gap-stream-runtime

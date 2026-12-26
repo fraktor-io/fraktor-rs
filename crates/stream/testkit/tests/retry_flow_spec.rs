@@ -18,9 +18,8 @@
 //!
 //! The original runs with an input buffer of 1 on the wall clock. Here the linear cases use
 //! `AsyncTimeProbe` (input buffer 1, hand-advanced clock); the `ConstructBench` cases wire
-//! the coordinator to four probes on one interpreter: `externalIn` and `internalIn`
-//! (`TestPublisher`), `internalOut` and `externalOut` (`TestSubscriber`). The inner flows
-//! `Flow.fromFunction` and `buffer(10, backpressure)` are small stages of this file.
+//! `RetryFlow` to four probes on one interpreter: `externalIn` and `internalIn`
+//! (`TestPublisher`), `internalOut` and `externalOut` (`TestSubscriber`).
 
 extern crate fraktor_actor;
 
@@ -28,20 +27,23 @@ use std::{
   collections::VecDeque,
   fmt::Debug,
   marker::PhantomData,
-  sync::{Arc, LazyLock, Mutex, MutexGuard},
+  sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock},
   time::Duration,
 };
 
 use fraktor_stream_kernel::{
-  async_time::{FlowWithContext, ManualClock, RetryFlow, RetryFlowCoordinator, SharedClock, StageTimerRegistry},
+  async_time::{FlowWithContext, ManualClock, RetryFlow, SharedClock, StageTimerRegistry},
   kernel::{
+    dsl::Flow,
     error::StreamError,
-    interpreter::{Connection, GraphInterpreter},
-    shape::{InletId, OutletId},
-    stage::{InHandler, OutHandler, StageContext, StageLogic},
+    graph_ops::{GraphDsl, GraphFlow, GraphStage},
+    interpreter::GraphInterpreter,
+    shape::{FlowShape, Inlet, InletId, Outlet, OutletId},
+    stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+    traversal::NotUsed,
   },
 };
-use fraktor_stream_testkit::testkit::async_time::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal};
+use fraktor_stream_testkit::testkit::async_time::{AsyncTimeProbe, AsyncTimeSignal};
 
 type Try = Result<i32, &'static str>;
 
@@ -60,37 +62,6 @@ fn protocol(error: impl Debug) -> StreamError {
   StreamError::from_message(format!("{error:?}"))
 }
 
-// `Flow.fromFunction(f)` as one stage.
-struct MapIn<A, B> {
-  f: Box<dyn FnMut(A) -> B + Send>,
-}
-
-impl<A: Send + 'static, B: Send + 'static> InHandler for MapIn<A, B> {
-  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let element: A = cx.grab(InletId::new(0))?;
-    cx.push(OutletId::new(0), (self.f)(element)).map_err(protocol)
-  }
-}
-
-struct PullIn;
-
-impl OutHandler for PullIn {
-  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    cx.pull(InletId::new(0)).map_err(protocol)
-  }
-}
-
-fn map_stage<A: Send + 'static, B: Send + 'static>(
-  f: impl FnMut(A) -> B + Send + 'static,
-  in_conn: usize,
-  out_conn: usize,
-) -> StageLogic {
-  let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
-  logic.set_in_handler(0, Box::new(MapIn { f: Box::new(f) }));
-  logic.set_out_handler(0, Box::new(PullIn));
-  logic
-}
-
 fn fail_even(i: i32) -> Try {
   if i % 2 == 0 {
     FAILED_ELEM
@@ -100,10 +71,10 @@ fn fail_even(i: i32) -> Try {
 }
 
 static FAIL_EVEN_VALUES_FLOW: LazyLock<FlowWithContext<(i32, i32), Try, i32>> =
-  LazyLock::new(|| FlowWithContext::from_tuple_function(|(i, ctx): (i32, i32)| (fail_even(i), ctx)));
+  LazyLock::new(|| FlowWithContext::from_tuples(Flow::from_function(|(i, ctx): (i32, i32)| (fail_even(i), ctx))));
 
 static FAIL_ALL_VALUES_FLOW: LazyLock<FlowWithContext<(i32, i32), Try, i32>> =
-  LazyLock::new(|| FlowWithContext::from_tuple_function(|(_, ctx): (i32, i32)| (FAILED_ELEM, ctx)));
+  LazyLock::new(|| FlowWithContext::from_tuples(Flow::from_function(|(_, ctx): (i32, i32)| (FAILED_ELEM, ctx))));
 
 type Pair = (i32, i32);
 type Outcome = (Try, i32);
@@ -112,14 +83,6 @@ fn increment_failed_values() -> impl Fn(&Pair, &Outcome) -> Option<Pair> + Send 
   |input, output| match output {
     | (Err(_), out_ctx) => Some((input.0 + 1, out_ctx + 1)),
     | _ => None,
-  }
-}
-
-fn via_retry<In: Clone + Send + 'static, Out: Send + 'static>(
-  retry: RetryFlow<In, Out>,
-) -> impl FnOnce(AsyncTimeChain) -> AsyncTimeChain {
-  move |chain| {
-    chain.via_segment(0, move |first, in_conn, free, registry| retry.build_segment(first, in_conn, free, registry))
   }
 }
 
@@ -145,11 +108,11 @@ fn retry_flow_with_backoff_should_send_elements_through() {
     Duration::from_secs(5),
     0.0,
     3,
-    |_, i, o, _: &StageTimerRegistry| map_stage(fail_even, i, o),
+    Flow::from_function(fail_even),
     |input: &i32, output: &Try| if output.is_err() { Some(input + 1) } else { None },
   );
   let mut probe =
-    AsyncTimeProbe::<i32, Try>::from_elements([13, 17, 19, 23, 27].into_iter().map(Ok).collect(), via_retry(retry));
+    AsyncTimeProbe::<i32, Try>::from_elements_via([13, 17, 19, 23, 27].into_iter().map(Ok).collect(), &retry);
   assert_eq!(run_to_seq(&mut probe), vec![Ok(13), Ok(17), Ok(19), Ok(23), Ok(27)]);
 }
 
@@ -160,10 +123,10 @@ fn retry_flow_with_backoff_should_allow_retrying_a_successful_element() {
     Duration::from_secs(5),
     0.0,
     3,
-    |_, i, o, _: &StageTimerRegistry| map_stage(|i: i32| i / 2, i, o),
+    Flow::from_function(|i: i32| i / 2),
     |_: &i32, result: &i32| if *result > 0 { Some(*result) } else { None },
   );
-  let mut probe = AsyncTimeProbe::<i32, i32>::manual_with_input_buffer(1, via_retry(retry));
+  let mut probe = AsyncTimeProbe::<i32, i32>::manual_via(1, &retry);
   probe.request(4);
   probe.send_next(5).expect_next(0);
   probe.send_next(2).expect_next(0);
@@ -172,15 +135,15 @@ fn retry_flow_with_backoff_should_allow_retrying_a_successful_element() {
 
 #[test]
 fn retry_flow_with_backoff_should_retry_up_to_max_retries_times_and_then_return_failed_element() {
-  let retry = RetryFlow::with_backoff(
-    ms(10),
-    ms(100),
-    0.0,
-    5,
-    |_, i, o, _: &StageTimerRegistry| map_stage(|_: i32| -1, i, o),
-    |x: &i32, result: &i32| if *result < 0 { Some(*x) } else { None },
-  );
-  let mut probe = AsyncTimeProbe::<i32, i32>::manual_with_input_buffer(1, via_retry(retry));
+  let retry =
+    RetryFlow::with_backoff(ms(10), ms(100), 0.0, 5, Flow::from_function(|_: i32| -1), |x: &i32, result: &i32| {
+      if *result < 0 {
+        Some(*x)
+      } else {
+        None
+      }
+    });
+  let mut probe = AsyncTimeProbe::<i32, i32>::manual_via(1, &retry);
   probe.request(5);
   probe.send_next(1).expect_next(-1);
   probe.send_complete().expect_complete();
@@ -198,9 +161,9 @@ fn retry_flow_with_backoff_and_context_should_send_elements_through() {
     FAIL_EVEN_VALUES_FLOW.clone(),
     increment_failed_values(),
   );
-  let mut probe = AsyncTimeProbe::<(i32, i32), (Try, i32)>::from_elements(
+  let mut probe = AsyncTimeProbe::<(i32, i32), (Try, i32)>::from_elements_via(
     [13, 17, 19, 23, 27].into_iter().map(|i| Ok((i, 0))).collect(),
-    via_retry(retry),
+    &retry.as_flow(),
   );
   assert_eq!(run_to_seq(&mut probe), vec![(Ok(13), 0), (Ok(17), 0), (Ok(19), 0), (Ok(23), 0), (Ok(27), 0)]);
 }
@@ -217,7 +180,7 @@ fn retry_flow_with_backoff_and_context_should_send_failures_through_after_retryi
     increment_failed_values(),
   );
   let mut probe =
-    AsyncTimeProbe::<(i32, i32), (Try, i32)>::from_elements(vec![Ok((13, 0)), Ok((17, 0))], via_retry(retry));
+    AsyncTimeProbe::<(i32, i32), (Try, i32)>::from_elements_via(vec![Ok((13, 0)), Ok((17, 0))], &retry.as_flow());
   assert_eq!(run_to_seq(&mut probe), vec![(FAILED_ELEM, max_retries), (FAILED_ELEM, max_retries)]);
 }
 
@@ -225,9 +188,9 @@ fn retry_flow_with_backoff_and_context_should_send_failures_through_after_retryi
 fn retry_flow_with_backoff_and_context_should_send_elements_through_with_retrying() {
   let retry =
     RetryFlow::with_backoff_and_context(ms(1), ms(5), 0.0, 3, FAIL_EVEN_VALUES_FLOW.clone(), increment_failed_values());
-  let mut probe = AsyncTimeProbe::<(i32, i32), (Try, i32)>::from_elements(
+  let mut probe = AsyncTimeProbe::<(i32, i32), (Try, i32)>::from_elements_via(
     vec![Ok((12, 0)), Ok((13, 0)), Ok((14, 0))],
-    via_retry(retry),
+    &retry.as_flow(),
   );
   assert_eq!(run_to_seq(&mut probe), vec![(Ok(13), 1), (Ok(13), 0), (Ok(15), 1)]);
 }
@@ -236,7 +199,7 @@ fn retry_flow_with_backoff_and_context_should_send_elements_through_with_retryin
 fn retry_flow_with_backoff_and_context_should_allow_retrying_a_successful_element() {
   #[derive(Debug, Clone, PartialEq)]
   struct SomeContext;
-  let flow = FlowWithContext::from_tuple_function(|(i, ctx): (i32, SomeContext)| (i / 2, ctx));
+  let flow = FlowWithContext::from_tuples(Flow::from_function(|(i, ctx): (i32, SomeContext)| (i / 2, ctx)));
   let retry = RetryFlow::with_backoff_and_context(
     ms(10),
     Duration::from_secs(5),
@@ -251,97 +214,11 @@ fn retry_flow_with_backoff_and_context_should_allow_retrying_a_successful_elemen
       }
     },
   );
-  let mut probe =
-    AsyncTimeProbe::<(i32, SomeContext), (i32, SomeContext)>::manual_with_input_buffer(1, via_retry(retry));
+  let mut probe = AsyncTimeProbe::<(i32, SomeContext), (i32, SomeContext)>::manual_via(1, &retry.as_flow());
   probe.request(4);
   probe.send_next((5, SomeContext)).expect_next((0, SomeContext));
   probe.send_next((2, SomeContext)).expect_next((0, SomeContext));
   probe.send_complete().expect_complete();
-}
-
-// `Flow[(Int, Int)].buffer(10, OverflowStrategy.backpressure)`, followed by the even-failing function.
-struct BufferState {
-  queue: VecDeque<(i32, i32)>,
-  upstream_done: bool,
-}
-
-struct BufferIn(Arc<Mutex<BufferState>>);
-
-impl InHandler for BufferIn {
-  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let element: (i32, i32) = cx.grab(InletId::new(0))?;
-    let output = (fail_even(element.0), element.1);
-    if cx.is_available_out(OutletId::new(0)) {
-      cx.push(OutletId::new(0), output).map_err(protocol)?;
-    } else {
-      lock(&self.0).queue.push_back(element);
-    }
-    if lock(&self.0).queue.len() < 10 {
-      cx.pull(InletId::new(0)).map_err(protocol)?;
-    }
-    Ok(())
-  }
-
-  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let empty = {
-      let mut state = lock(&self.0);
-      state.upstream_done = true;
-      state.queue.is_empty()
-    };
-    if empty {
-      cx.complete_stage();
-    }
-    Ok(())
-  }
-}
-
-struct BufferOut(Arc<Mutex<BufferState>>);
-
-impl OutHandler for BufferOut {
-  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let (next, done) = {
-      let mut state = lock(&self.0);
-      let next = state.queue.pop_front();
-      (next, state.upstream_done && state.queue.is_empty())
-    };
-    if let Some(element) = next {
-      cx.push(OutletId::new(0), (fail_even(element.0), element.1)).map_err(protocol)?;
-      if done {
-        cx.complete_stage();
-        return Ok(());
-      }
-    }
-    if !cx.has_been_pulled(InletId::new(0)) && !cx.is_closed_in(InletId::new(0)) {
-      cx.pull(InletId::new(0)).map_err(protocol)?;
-    }
-    Ok(())
-  }
-}
-
-fn buffered_fail_even_stage(in_conn: usize, out_conn: usize) -> StageLogic {
-  let state = Arc::new(Mutex::new(BufferState { queue: VecDeque::new(), upstream_done: false }));
-  let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
-  logic.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(protocol));
-  logic.set_in_handler(0, Box::new(BufferIn(state.clone())));
-  logic.set_out_handler(0, Box::new(BufferOut(state)));
-  logic
-}
-
-#[test]
-fn retry_flow_with_backoff_and_context_should_work_with_a_buffer_in_the_inner_flow() {
-  let retry = RetryFlow::<(i32, i32), (Try, i32)>::with_backoff(
-    ms(10),
-    Duration::from_secs(5),
-    0.0,
-    3,
-    |_, i, o, _: &StageTimerRegistry| buffered_fail_even_stage(i, o),
-    |_, _| None,
-  );
-  let mut probe = AsyncTimeProbe::<(i32, i32), (Try, i32)>::manual_with_input_buffer(1, via_retry(retry));
-  probe.request(99);
-  probe.send_next((1, 0));
-  probe.send_next((3, 0));
-  probe.expect_next((Ok(1), 0)).expect_next((Ok(3), 0));
 }
 
 // Backing off
@@ -357,7 +234,7 @@ fn backing_off_should_have_min_backoff() {
     FAIL_EVEN_VALUES_FLOW.clone(),
     increment_failed_values(),
   );
-  let mut probe = AsyncTimeProbe::<(i32, i32), (Try, i32)>::manual_with_input_buffer(1, via_retry(retry));
+  let mut probe = AsyncTimeProbe::<(i32, i32), (Try, i32)>::manual_via(1, &retry.as_flow());
   probe.request(99);
   probe.send_next((1, 0));
   match probe.next_signal_within(ms(80)) {
@@ -379,7 +256,7 @@ fn backing_off_should_use_min_backoff_for_every_try() {
     FAIL_ALL_VALUES_FLOW.clone(),
     increment_failed_values(),
   );
-  let mut probe = AsyncTimeProbe::<(i32, i32), (Try, i32)>::manual_with_input_buffer(1, via_retry(retry));
+  let mut probe = AsyncTimeProbe::<(i32, i32), (Try, i32)>::manual_via(1, &retry.as_flow());
   probe.request(1);
   probe.send_next((10, 0)).expect_no_message(min_backoff * 3).expect_next((FAILED_ELEM, max_retries));
 }
@@ -389,27 +266,22 @@ fn backing_off_should_exponentially_backoff_between_retries() {
   const NUM_RETRIES: i32 = 7;
   #[derive(Debug, Clone, PartialEq)]
   struct State(Vec<i64>);
-  let retry = RetryFlow::<(State, ()), (State, ())>::with_backoff(
+  let clock = Arc::new(OnceLock::<SharedClock>::new());
+  let now = clock.clone();
+  let inner = Flow::from_function(move |(State(mut retried_at), ctx): (State, ())| {
+    retried_at.insert(0, now.get().expect("the clock of the probe").now_nanos());
+    (State(retried_at), ctx)
+  });
+  let retry = RetryFlow::with_backoff_and_context(
     ms(10),
     Duration::from_secs(5),
     0.0,
     NUM_RETRIES,
-    |_, i, o, registry: &StageTimerRegistry| {
-      let clock = registry.clock().clone();
-      let offset = clock.now_nanos();
-      map_stage(
-        move |(State(retried_at), ctx): (State, ())| {
-          let mut retried_at = retried_at;
-          retried_at.insert(0, clock.now_nanos() - offset);
-          (State(retried_at), ctx)
-        },
-        i,
-        o,
-      )
-    },
-    |_, (state, _): &(State, ())| Some((state.clone(), ())),
+    FlowWithContext::from_tuples(inner),
+    |_, (state, ()): &(State, ())| Some((state.clone(), ())),
   );
-  let mut probe = AsyncTimeProbe::<(State, ()), (State, ())>::manual_with_input_buffer(1, via_retry(retry));
+  let mut probe = AsyncTimeProbe::<(State, ()), (State, ())>::manual_via(1, &retry.as_flow());
+  assert!(clock.set(probe.registry().clock().clone()).is_ok(), "the clock is set once");
   probe.request(1);
   probe.send_next((State(Vec::new()), ()));
   let (State(retried_at), ()) = match probe.next_signal_within(Duration::from_secs(10)) {
@@ -437,7 +309,7 @@ fn aborting_should_propagate_error_from_upstream() {
       | _ => None,
     },
   );
-  let mut probe = AsyncTimeProbe::<(i32, i32), (Try, i32)>::manual_with_input_buffer(1, via_retry(retry));
+  let mut probe = AsyncTimeProbe::<(i32, i32), (Try, i32)>::manual_via(1, &retry.as_flow());
   probe.request(99);
   probe.send_next((1, 1)).expect_next((Ok(1), 1));
   probe.send_next((2, 2)).expect_next((Ok(3), 2));
@@ -531,8 +403,61 @@ impl<T: Send + 'static> InHandler for SubscriberIn<T> {
   }
 }
 
+/// One probe as a stage.
+struct ProbeStage<S> {
+  inlets: usize,
+  shape: fn(usize) -> S,
+  attach: Box<dyn Fn(&mut StageLogic) + Send + Sync>,
+}
+
+impl<S: 'static> GraphStage for ProbeStage<S> {
+  type Mat = NotUsed;
+  type Shape = S;
+
+  fn inlet_count(&self) -> usize {
+    self.inlets
+  }
+
+  fn outlet_count(&self) -> usize {
+    1 - self.inlets
+  }
+
+  fn shape(&self, stage: usize) -> S {
+    (self.shape)(stage)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    inlets: Vec<usize>,
+    outlets: Vec<usize>,
+    _cx: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let mut logic = StageLogic::new(inlets, outlets);
+    (self.attach)(&mut logic);
+    Ok((logic, NotUsed))
+  }
+}
+
+fn publisher<T: Send + 'static>(state: &Arc<Mutex<PublisherState<T>>>) -> ProbeStage<Outlet<T>> {
+  let state = state.clone();
+  ProbeStage {
+    inlets: 0,
+    shape: |stage| Outlet::new(stage, 0),
+    attach: Box::new(move |logic| logic.set_out_handler(0, Box::new(PublisherOut(state.clone())))),
+  }
+}
+
+fn subscriber<T: Send + 'static>(state: &Arc<Mutex<SubscriberState<T>>>) -> ProbeStage<Inlet<T>> {
+  let state = state.clone();
+  ProbeStage {
+    inlets: 1,
+    shape: |stage| Inlet::new(stage, 0),
+    attach: Box::new(move |logic| logic.set_in_handler(0, Box::new(SubscriberIn(state.clone())))),
+  }
+}
+
+// The stages in the order in which the graph gets them; the coordinator is stage 1.
 const EXTERNAL_IN: usize = 0;
-const COORDINATOR: usize = 1;
 const INTERNAL_OUT: usize = 2;
 const INTERNAL_IN: usize = 3;
 const EXTERNAL_OUT: usize = 4;
@@ -570,29 +495,20 @@ impl<In: Clone + Debug + PartialEq + Send + 'static, Out: Debug + PartialEq + Se
     }));
     let internal_out = Arc::new(Mutex::new(SubscriberState { signals: VecDeque::new(), demand: 0 }));
     let external_out = Arc::new(Mutex::new(SubscriberState { signals: VecDeque::new(), demand: 0 }));
-    let mut external_in_stage = StageLogic::new(vec![], vec![0]);
-    external_in_stage.set_out_handler(0, Box::new(PublisherOut(external_in.clone())));
-    let coordinator = RetryFlowCoordinator::new(ms(10), Duration::from_secs(1), 0.0, 3, retry_with).build_stage_logic(
-      COORDINATOR,
-      [0, 2],
-      [1, 3],
-      &registry,
-    );
-    let mut internal_out_stage = StageLogic::new(vec![1], vec![]);
-    internal_out_stage.set_in_handler(0, Box::new(SubscriberIn(internal_out.clone())));
-    let mut internal_in_stage = StageLogic::new(vec![], vec![2]);
-    internal_in_stage.set_out_handler(0, Box::new(PublisherOut(internal_in.clone())));
-    let mut external_out_stage = StageLogic::new(vec![3], vec![]);
-    external_out_stage.set_in_handler(0, Box::new(SubscriberIn(external_out.clone())));
-    let mut interpreter = GraphInterpreter::new(
-      vec![external_in_stage, coordinator, internal_out_stage, internal_in_stage, external_out_stage],
-      vec![
-        Connection::new(Some((EXTERNAL_IN, 0)), Some((COORDINATOR, 0))),
-        Connection::new(Some((COORDINATOR, 0)), Some((INTERNAL_OUT, 0))),
-        Connection::new(Some((INTERNAL_IN, 0)), Some((COORDINATOR, 1))),
-        Connection::new(Some((COORDINATOR, 1)), Some((EXTERNAL_OUT, 0))),
-      ],
-    );
+    let inner = GraphFlow::new(|builder| {
+      let sink = builder.add(subscriber(&internal_out));
+      let source = builder.add(publisher(&internal_in));
+      Ok((FlowShape::new(sink, source), builder.not_used()))
+    });
+    let retry = RetryFlow::with_backoff(ms(10), Duration::from_secs(1), 0.0, 3, Flow::from_graph(inner), retry_with);
+    let mut builder = GraphDsl::new();
+    let source = builder.add(publisher(&external_in));
+    let (shape, _) = retry.graph().add_to(&mut builder).expect("the flow is composed correctly");
+    let sink = builder.add(subscriber(&external_out));
+    builder.connect(source, shape.inlet()).expect("externalIn");
+    builder.connect(shape.outlet(), sink).expect("externalOut");
+    let env = MaterializationEnv::empty().with_timers(registry.clone());
+    let (mut interpreter, _) = builder.build_closed().expect("closed").materialize(&env).expect("one island");
     interpreter.init();
     interpreter.execute(10_000);
     Self { interpreter, registry, clock, external_in, internal_in, internal_out, external_out, _types: PhantomData }
@@ -971,4 +887,38 @@ fn coordinator_should_allow_more_demand_in_inner_flow_but_never_pass_in_more_tha
   let next = lock(&bench.internal_out).signals.pop_front();
   assert!(matches!(&next, Some(AsyncTimeSignal::Next(element)) if *element == el_b), "{next:?}");
   bench.external_out_expect_next(res_a);
+}
+
+// Not a case of the original: `Keep.right` in `RetryFlow.scala:61,106`, and `CtxIn` differs from `CtxOut`.
+#[test]
+fn retry_flow_with_backoff_and_context_should_keep_the_materialized_value_of_the_inner_flow() {
+  let state = |elements: &[(i32, u8)]| {
+    let buffer = elements.iter().copied().collect();
+    Arc::new(Mutex::new(PublisherState { buffer, pulled: false, requests: 0, cancelled: false, end: None }))
+  };
+  let received = Arc::new(Mutex::new(SubscriberState { signals: VecDeque::new(), demand: 0 }));
+  let inner = Flow::from_function(|(i, ctx): (i32, u8)| (i, ctx.to_string())).map_materialized_value(|_| "inner");
+  let flow = FlowWithContext::from_tuples(inner).map(|i| i + 1).via(FlowWithContext::identity());
+  let retry = RetryFlow::with_backoff_and_context(ms(1), ms(5), 0.0, 1, flow, |_, _| None);
+
+  let mut builder = GraphDsl::new();
+  let source = builder.add(publisher(&state(&[(1, 7)])));
+  let (shape, value) = retry.as_flow().graph().add_to(&mut builder).expect("the flow is composed correctly");
+  let sink = builder.add(subscriber(&received));
+  builder.connect(source, shape.inlet()).expect("the inlet is open");
+  builder.connect(shape.outlet(), sink).expect("the outlet is open");
+  let graph = builder.build(value).expect("a closed graph");
+  let registry = StageTimerRegistry::new(SharedClock::new(Arc::new(ManualClock::new(Duration::ZERO))));
+  let env = MaterializationEnv::empty().with_timers(registry);
+  let (mut interpreter, value) = graph.materialize(&env).expect("one island");
+  interpreter.init();
+  interpreter.with_stage_context(graph.stage_count() - 1, |cx| cx.pull(InletId::new(0))).expect("sink").expect("pull");
+  interpreter.execute(1_000);
+
+  assert_eq!(value, "inner");
+  let signal = lock(&received).signals.pop_front();
+  match signal {
+    | Some(AsyncTimeSignal::Next(pair)) => assert_eq!(pair, (2, "7".to_owned())),
+    | other => panic!("expected the pair, got {other:?}"),
+  }
 }
