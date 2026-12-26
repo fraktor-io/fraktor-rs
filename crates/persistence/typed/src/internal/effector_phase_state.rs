@@ -21,6 +21,7 @@ use alloc::{boxed::Box, vec::Vec};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{behavior::Behavior, context::ActorContext};
+use fraktor_persistence_domain::effector::EffectorLifecycle;
 
 use crate::internal::SnapshotAfterPersist;
 
@@ -70,37 +71,26 @@ pub(crate) enum EffectorPhaseState<E, M: 'static> {
     continuation: Option<PersistContinuation<E, M>>,
   },
   /// Incarnation has failed or stopped and will not process further commands.
-  Stopped {
-    /// Whether the incarnation had entered Phase 4 (`Running`) before it ended.
-    reached_running: bool,
-  },
+  /// Holds the result of `EffectorLifecycle::ended`, which keeps whether it had entered `Running`.
+  Stopped(EffectorLifecycle),
 }
 
 impl<E, M: 'static> EffectorPhaseState<E, M> {
-  /// Returns whether incoming commands must be stashed (or rejected as unhandled if stopping).
-  pub(crate) const fn is_busy(&self) -> bool {
-    matches!(
-      self,
-      Self::RequestingRecoveryPermit
-        | Self::ReplayingSnapshot
-        | Self::ReplayingEvents { .. }
-        | Self::PersistingEvents { .. }
-        | Self::StoringSnapshot { .. }
-    )
+  /// Returns the phase without its data. `EffectorLifecycle` holds the rules of the phases.
+  pub(crate) const fn lifecycle(&self) -> EffectorLifecycle {
+    match self {
+      | Self::RequestingRecoveryPermit => EffectorLifecycle::RequestingRecoveryPermit,
+      | Self::ReplayingSnapshot => EffectorLifecycle::ReplayingSnapshot,
+      | Self::ReplayingEvents { .. } => EffectorLifecycle::ReplayingEvents,
+      | Self::HandlingCommands => EffectorLifecycle::HandlingCommands,
+      | Self::PersistingEvents { .. } => EffectorLifecycle::PersistingEvents,
+      | Self::StoringSnapshot { .. } => EffectorLifecycle::StoringSnapshot,
+      | Self::Stopped(ended) => *ended,
+    }
   }
 
-  /// Returns whether this incarnation is still in one of the three recovery phases.
-  pub(crate) const fn is_recovering(&self) -> bool {
-    matches!(self, Self::RequestingRecoveryPermit | Self::ReplayingSnapshot | Self::ReplayingEvents { .. })
-  }
-
-  /// Returns whether this incarnation is in Phase 4 (`Running`).
-  pub(crate) const fn is_running(&self) -> bool {
-    matches!(self, Self::HandlingCommands | Self::PersistingEvents { .. } | Self::StoringSnapshot { .. })
-  }
-
-  /// Returns whether this incarnation is in Phase 4 (`Running`) or had entered it before it ended.
-  pub(crate) const fn has_reached_running(&self) -> bool {
-    self.is_running() || matches!(self, Self::Stopped { reached_running: true })
+  /// Returns the phase of this incarnation after it failed or stopped.
+  pub(crate) const fn ended(&self) -> Self {
+    Self::Stopped(self.lifecycle().ended())
   }
 }

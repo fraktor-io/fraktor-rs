@@ -63,6 +63,19 @@ inductive effector.effector_event.EffectorEvent where
 | StopRequested : effector.effector_event.EffectorEvent
 | Terminated : effector.effector_event.EffectorEvent
 
+/-- [fraktor_persistence_domain::effector::effector_lifecycle::EffectorLifecycle]
+    Source: 'crates/persistence/domain/src/effector/effector_lifecycle.rs', lines 22:0-40:1
+    Visibility: public -/
+@[discriminant isize]
+inductive effector.effector_lifecycle.EffectorLifecycle where
+| RequestingRecoveryPermit : effector.effector_lifecycle.EffectorLifecycle
+| ReplayingSnapshot : effector.effector_lifecycle.EffectorLifecycle
+| ReplayingEvents : effector.effector_lifecycle.EffectorLifecycle
+| HandlingCommands : effector.effector_lifecycle.EffectorLifecycle
+| PersistingEvents : effector.effector_lifecycle.EffectorLifecycle
+| StoringSnapshot : effector.effector_lifecycle.EffectorLifecycle
+| Stopped : Bool → effector.effector_lifecycle.EffectorLifecycle
+
 /-- [fraktor_persistence_domain::effector::effector_phase::EffectorPhase]
     Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 24:0-41:1
     Visibility: public -/

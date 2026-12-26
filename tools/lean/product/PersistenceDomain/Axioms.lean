@@ -52,3 +52,6 @@ import PersistenceDomain
 #print axioms PersistenceDomain.Proofs.persistence_id_slice_spec
 #print axioms PersistenceDomain.Proofs.slice_ranges_new_spec
 #print axioms PersistenceDomain.Proofs.slice_ranges_bounds_spec
+#print axioms PersistenceDomain.Proofs.effector_lifecycle_phases_spec
+#print axioms PersistenceDomain.Proofs.teardown_failure_caught_iff_not_reached_running
+#print axioms PersistenceDomain.Proofs.effector_lifecycle_end_preserves_teardown_verdict

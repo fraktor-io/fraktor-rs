@@ -208,6 +208,104 @@ def durable_state_revision.DurableStateRevision.accepts
   | none => ok false
   | some expected => ok (proposed.raw = expected)
 
+/-- [fraktor_persistence_domain::effector::effector_lifecycle::{fraktor_persistence_domain::effector::effector_lifecycle::EffectorLifecycle}::is_recovering]:
+    Source: 'crates/persistence/domain/src/effector/effector_lifecycle.rs', lines 45:2-47:3
+    Visibility: public -/
+def effector.effector_lifecycle.EffectorLifecycle.is_recovering
+  (self : effector.effector_lifecycle.EffectorLifecycle) : Result Bool := do
+  match self with
+  | effector.effector_lifecycle.EffectorLifecycle.RequestingRecoveryPermit =>
+    ok true
+  | effector.effector_lifecycle.EffectorLifecycle.ReplayingSnapshot => ok true
+  | effector.effector_lifecycle.EffectorLifecycle.ReplayingEvents => ok true
+  | effector.effector_lifecycle.EffectorLifecycle.HandlingCommands => ok false
+  | effector.effector_lifecycle.EffectorLifecycle.PersistingEvents => ok false
+  | effector.effector_lifecycle.EffectorLifecycle.StoringSnapshot => ok false
+  | effector.effector_lifecycle.EffectorLifecycle.Stopped _ => ok false
+
+/-- [fraktor_persistence_domain::effector::effector_lifecycle::{fraktor_persistence_domain::effector::effector_lifecycle::EffectorLifecycle}::is_running]:
+    Source: 'crates/persistence/domain/src/effector/effector_lifecycle.rs', lines 51:2-53:3
+    Visibility: public -/
+def effector.effector_lifecycle.EffectorLifecycle.is_running
+  (self : effector.effector_lifecycle.EffectorLifecycle) : Result Bool := do
+  match self with
+  | effector.effector_lifecycle.EffectorLifecycle.RequestingRecoveryPermit =>
+    ok false
+  | effector.effector_lifecycle.EffectorLifecycle.ReplayingSnapshot => ok false
+  | effector.effector_lifecycle.EffectorLifecycle.ReplayingEvents => ok false
+  | effector.effector_lifecycle.EffectorLifecycle.HandlingCommands => ok true
+  | effector.effector_lifecycle.EffectorLifecycle.PersistingEvents => ok true
+  | effector.effector_lifecycle.EffectorLifecycle.StoringSnapshot => ok true
+  | effector.effector_lifecycle.EffectorLifecycle.Stopped _ => ok false
+
+/-- [fraktor_persistence_domain::effector::effector_lifecycle::{fraktor_persistence_domain::effector::effector_lifecycle::EffectorLifecycle}::is_busy]:
+    Source: 'crates/persistence/domain/src/effector/effector_lifecycle.rs', lines 57:2-59:3
+    Visibility: public -/
+def effector.effector_lifecycle.EffectorLifecycle.is_busy
+  (self : effector.effector_lifecycle.EffectorLifecycle) : Result Bool := do
+  let b ← effector.effector_lifecycle.EffectorLifecycle.is_recovering self
+  if b
+  then ok true
+  else
+    match self with
+    | effector.effector_lifecycle.EffectorLifecycle.RequestingRecoveryPermit =>
+      ok false
+    | effector.effector_lifecycle.EffectorLifecycle.ReplayingSnapshot =>
+      ok false
+    | effector.effector_lifecycle.EffectorLifecycle.ReplayingEvents => ok false
+    | effector.effector_lifecycle.EffectorLifecycle.HandlingCommands =>
+      ok false
+    | effector.effector_lifecycle.EffectorLifecycle.PersistingEvents => ok true
+    | effector.effector_lifecycle.EffectorLifecycle.StoringSnapshot => ok true
+    | effector.effector_lifecycle.EffectorLifecycle.Stopped _ => ok false
+
+/-- [fraktor_persistence_domain::effector::effector_lifecycle::{fraktor_persistence_domain::effector::effector_lifecycle::EffectorLifecycle}::has_reached_running]:
+    Source: 'crates/persistence/domain/src/effector/effector_lifecycle.rs', lines 63:2-68:3
+    Visibility: public -/
+def effector.effector_lifecycle.EffectorLifecycle.has_reached_running
+  (self : effector.effector_lifecycle.EffectorLifecycle) : Result Bool := do
+  match self with
+  | effector.effector_lifecycle.EffectorLifecycle.RequestingRecoveryPermit =>
+    effector.effector_lifecycle.EffectorLifecycle.is_running
+      effector.effector_lifecycle.EffectorLifecycle.RequestingRecoveryPermit
+  | effector.effector_lifecycle.EffectorLifecycle.ReplayingSnapshot =>
+    effector.effector_lifecycle.EffectorLifecycle.is_running
+      effector.effector_lifecycle.EffectorLifecycle.ReplayingSnapshot
+  | effector.effector_lifecycle.EffectorLifecycle.ReplayingEvents =>
+    effector.effector_lifecycle.EffectorLifecycle.is_running
+      effector.effector_lifecycle.EffectorLifecycle.ReplayingEvents
+  | effector.effector_lifecycle.EffectorLifecycle.HandlingCommands =>
+    effector.effector_lifecycle.EffectorLifecycle.is_running
+      effector.effector_lifecycle.EffectorLifecycle.HandlingCommands
+  | effector.effector_lifecycle.EffectorLifecycle.PersistingEvents =>
+    effector.effector_lifecycle.EffectorLifecycle.is_running
+      effector.effector_lifecycle.EffectorLifecycle.PersistingEvents
+  | effector.effector_lifecycle.EffectorLifecycle.StoringSnapshot =>
+    effector.effector_lifecycle.EffectorLifecycle.is_running
+      effector.effector_lifecycle.EffectorLifecycle.StoringSnapshot
+  | effector.effector_lifecycle.EffectorLifecycle.Stopped reached_running =>
+    ok reached_running
+
+/-- [fraktor_persistence_domain::effector::effector_lifecycle::{fraktor_persistence_domain::effector::effector_lifecycle::EffectorLifecycle}::ended]:
+    Source: 'crates/persistence/domain/src/effector/effector_lifecycle.rs', lines 72:2-74:3
+    Visibility: public -/
+def effector.effector_lifecycle.EffectorLifecycle.ended
+  (self : effector.effector_lifecycle.EffectorLifecycle) :
+  Result effector.effector_lifecycle.EffectorLifecycle
+  := do
+  let b ←
+    effector.effector_lifecycle.EffectorLifecycle.has_reached_running self
+  ok (effector.effector_lifecycle.EffectorLifecycle.Stopped b)
+
+/-- [fraktor_persistence_domain::effector::effector_lifecycle::{fraktor_persistence_domain::effector::effector_lifecycle::EffectorLifecycle}::catches_teardown_failure]:
+    Source: 'crates/persistence/domain/src/effector/effector_lifecycle.rs', lines 83:2-85:3
+    Visibility: public -/
+def effector.effector_lifecycle.EffectorLifecycle.catches_teardown_failure
+  (self : effector.effector_lifecycle.EffectorLifecycle) : Result Bool := do
+  let b ←
+    effector.effector_lifecycle.EffectorLifecycle.has_reached_running self
+  ok (¬ b)
+
 /-- [fraktor_persistence_domain::effector::effector_phase::{fraktor_persistence_domain::effector::effector_phase::EffectorPhase}::INITIAL]
     Source: 'crates/persistence/domain/src/effector/effector_phase.rs', lines 45:2-45:71
     Visibility: public -/

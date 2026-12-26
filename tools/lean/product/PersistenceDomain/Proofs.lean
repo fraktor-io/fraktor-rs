@@ -8,7 +8,7 @@ open Aeneas Aeneas.Std Result fraktor_persistence_domain
 open event_sourcing.sequence_nr event_sourcing.snapshot_selection_criteria event_sourcing.recovery
 open event_sourcing.retention_criteria durable_state_revision persistence_mode
 open at_least_once_delivery.delivery_window at_least_once_delivery.redelivery_policy
-open effector.effector_phase effector.effector_event effector.command_decision
+open effector.effector_lifecycle effector.effector_phase effector.effector_event effector.command_decision
 open effector.eventsourced_mode effector.stash_overflow_strategy
 open journal.replay_filter_bounds journal.replay_filter_config_error
 open journal.replay_session journal.response_order
@@ -1016,5 +1016,64 @@ theorem slice_ranges_bounds_spec (s : SliceRanges) (i : Usize)
     rintro f l ⟨hf, hl⟩
     subst hf hl
     exact ⟨hfirst, by scalar_tac, by scalar_tac⟩
+
+/- The phases in which Pekko delivers signals with `catchAndLog = true`
+(`RequestingRecoveryPermit.scala:74`, `ReplayingSnapshot.scala:93,97`, `ReplayingEvents.scala:127`). -/
+private def RecoveryPhase (p : EffectorLifecycle) : Prop :=
+  p = .RequestingRecoveryPermit ∨ p = .ReplayingSnapshot ∨ p = .ReplayingEvents
+
+/- The behaviors of `Running`, which deliver signals with `catchAndLog = false`
+(`Running.scala:292,888,997`). -/
+private def RunningPhase (p : EffectorLifecycle) : Prop :=
+  p = .HandlingCommands ∨ p = .PersistingEvents ∨ p = .StoringSnapshot
+
+/- Recovery and `Running` are classified exactly, no phase is both, and commands wait in every phase
+of an incarnation that has not ended, except `HandlingCommands`
+(`Running.scala:287-294,882-890,992-1001`). -/
+theorem effector_lifecycle_phases_spec (p : EffectorLifecycle) :
+    EffectorLifecycle.is_recovering p ⦃ r => r = true ↔ RecoveryPhase p ⦄ ∧
+    EffectorLifecycle.is_running p ⦃ r => r = true ↔ RunningPhase p ⦄ ∧
+    ¬(RecoveryPhase p ∧ RunningPhase p) ∧
+    EffectorLifecycle.is_busy p ⦃ r =>
+      r = true ↔ p ≠ .HandlingCommands ∧ ∀ b, p ≠ .Stopped b ⦄ := by
+  cases p <;>
+    simp [RecoveryPhase, RunningPhase, EffectorLifecycle.is_recovering, EffectorLifecycle.is_running,
+      EffectorLifecycle.is_busy]
+
+/- The error of a failing teardown handler is propagated exactly when the incarnation is in `Running`
+or had entered it before it ended, and caught in every other phase (`BehaviorSetup.scala:170-186`;
+`teardownErrorFollowsRecovery` in `persistence_typed_four_phase_contract.qnt`). -/
+theorem teardown_failure_caught_iff_not_reached_running (p : EffectorLifecycle) :
+    EffectorLifecycle.has_reached_running p ⦃ r => r = true ↔ RunningPhase p ∨ p = .Stopped true ⦄ ∧
+    EffectorLifecycle.catches_teardown_failure p ⦃ c =>
+      (c = false ↔ RunningPhase p ∨ p = .Stopped true) ∧
+      (c = true ↔ RecoveryPhase p ∨ p = .Stopped false) ⦄ := by
+  cases p with
+  | Stopped b =>
+    cases b <;>
+      simp [RecoveryPhase, RunningPhase, EffectorLifecycle.has_reached_running,
+        EffectorLifecycle.catches_teardown_failure]
+  | _ =>
+    simp [RecoveryPhase, RunningPhase, EffectorLifecycle.has_reached_running,
+      EffectorLifecycle.catches_teardown_failure, EffectorLifecycle.is_running]
+
+/- A failure or a stop ends every phase in `Stopped`, keeps what happens to a later teardown error,
+and changes nothing when it comes again (`reachedRunning` of
+`persistence_typed_four_phase_contract.qnt` changes only when `Running` begins or a new incarnation
+starts). -/
+theorem effector_lifecycle_end_preserves_teardown_verdict (p : EffectorLifecycle) :
+    EffectorLifecycle.ended p ⦃ q =>
+      (q = .Stopped true ↔ RunningPhase p ∨ p = .Stopped true) ∧
+      (q = .Stopped false ↔ RecoveryPhase p ∨ p = .Stopped false) ∧
+      EffectorLifecycle.catches_teardown_failure q = EffectorLifecycle.catches_teardown_failure p ∧
+      EffectorLifecycle.ended q = ok q ⦄ := by
+  cases p with
+  | Stopped b =>
+    cases b <;>
+      simp [RecoveryPhase, RunningPhase, EffectorLifecycle.ended, EffectorLifecycle.has_reached_running,
+        EffectorLifecycle.catches_teardown_failure]
+  | _ =>
+    simp [RecoveryPhase, RunningPhase, EffectorLifecycle.ended, EffectorLifecycle.has_reached_running,
+      EffectorLifecycle.catches_teardown_failure, EffectorLifecycle.is_running]
 
 end PersistenceDomain.Proofs
