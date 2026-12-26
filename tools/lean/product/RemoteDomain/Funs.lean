@@ -2820,7 +2820,7 @@ def resolved_reference.ResolvedReference.is_cacheable
     ok (¬ b)
 
 /-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::new]:
-    Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 41:2-43:3
+    Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 45:2-47:3
     Visibility: public -/
 def restart_window.RestartWindow.new
   (max_restarts : Std.I32) (timeout_nanos : Std.U64) (now_nanos : Std.U64) :
@@ -2830,35 +2830,35 @@ def restart_window.RestartWindow.new
   ok { max_restarts, timeout_nanos, count := 0#i32, deadline_nanos := i }
 
 /-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::max_restarts]:
-    Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 47:2-49:3
+    Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 51:2-53:3
     Visibility: public -/
 def restart_window.RestartWindow.impl.max_restarts
   (self : restart_window.RestartWindow) : Result Std.I32 := do
   ok self.max_restarts
 
 /-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::timeout_nanos]:
-    Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 53:2-55:3
+    Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 57:2-59:3
     Visibility: public -/
 def restart_window.RestartWindow.impl.timeout_nanos
   (self : restart_window.RestartWindow) : Result Std.U64 := do
   ok self.timeout_nanos
 
 /-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::count]:
-    Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 59:2-61:3
+    Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 63:2-65:3
     Visibility: public -/
 def restart_window.RestartWindow.impl.count
   (self : restart_window.RestartWindow) : Result Std.I32 := do
   ok self.count
 
 /-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::deadline_nanos]:
-    Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 65:2-67:3
+    Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 69:2-71:3
     Visibility: public -/
 def restart_window.RestartWindow.impl.deadline_nanos
   (self : restart_window.RestartWindow) : Result Std.U64 := do
   ok self.deadline_nanos
 
 /-- [fraktor_remote_kernel_domain::restart_window::{fraktor_remote_kernel_domain::restart_window::RestartWindow}::record_restart]:
-    Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 72:2-81:3
+    Source: 'crates/remote/kernel-domain/src/restart_window.rs', lines 76:2-85:3
     Visibility: public -/
 def restart_window.RestartWindow.record_restart
   (self : restart_window.RestartWindow) (now_nanos : Std.U64) :

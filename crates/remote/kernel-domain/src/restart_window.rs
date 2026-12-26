@@ -16,6 +16,10 @@
 
 //! Pure sliding-window restart counter state and decision (`RestartCounter.scala:32-61`).
 
+#[cfg(test)]
+#[path = "restart_window_test.rs"]
+mod tests;
+
 /// Pure value object holding a sliding restart-count window (`RestartCounter.scala:26,32-61`).
 ///
 /// The pure step `(max_restarts, timeout_nanos, count, deadline_nanos, now_nanos) ->
@@ -80,7 +84,3 @@ impl RestartWindow {
     (next, allowed)
   }
 }
-
-#[cfg(test)]
-#[path = "restart_window_test.rs"]
-mod tests;
