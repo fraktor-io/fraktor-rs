@@ -104,6 +104,11 @@ impl ArterySerializationSetup {
 
   /// Returns a [`SerializationSetup`] that lets peers deploy the classes of `factories`, as far as
   /// `allow_list` does not refuse them.
+  ///
+  /// # Panics
+  ///
+  /// This call does not panic. The returned setup panics while it creates the serializers when the
+  /// actor system cannot register the extension that holds the caches for resolved actor references.
   #[must_use]
   pub fn with_remote_deployment(
     limits: CompressionLimits,
