@@ -1,16 +1,22 @@
 category: Temporary
-topic: Supervised storage calls that end with the Tokio runtime of the application
+topic: Storage calls of Tokio plugins that depend on the Tokio runtime of the application
 pekko_source: 'persistence/src/main/resources/reference.conf:108,188, actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:52-55,135-138 and actor/src/main/scala/org/apache/pekko/dispatch/AbstractDispatcher.scala:208-305,597-626'
 current_behavior: >-
   By default Pekko runs the journal and snapshot store plugins on a dispatcher that it owns. That dispatcher does not
   shut down while it has work, and it creates its executor again when work arrives later, so an open storage call goes
-  on. fraktor runs the supervised calls on the Tokio runtime of the application. When the application stops that
-  runtime, every open call fails with TokioDriverError::RuntimeStopped. Tokio drops the queued and the waiting calls,
-  so a store can lose a write that it has accepted, and the result of such a write is unknown. Only a store that
-  works outside the runtime, as FileJournal does on the dispatchers of the actor system, still finishes the calls that it has received.
-  Pekko never shuts down an executor that the application passed in.
+  on. Pekko never shuts down an executor that the application passed in. In fraktor, the plugin actor starts and polls
+  the call on its own dispatcher (`crates/persistence/kernel/src/journal/call.rs:52-58`), but `TokioJournal`
+  (`crates/persistence/adaptor-tokio/src/tokio_journal.rs:29`) and `TokioSnapshotStore`
+  (`crates/persistence/adaptor-tokio/src/tokio_snapshot_store.rs:29`) enter a Tokio runtime `Handle` that the
+  application passes in, through `TokioPortFuture` (`crates/persistence/adaptor-tokio/src/tokio_port_future.rs:32`).
+  The timers, the I/O and the spawned tasks of the plugin belong to that runtime. When the application stops the
+  runtime, Tokio ends them, so a store can lose a write that it has accepted, and the result of such a write is
+  unknown. fraktor has no error of its own for this case. The call fails with the error that the plugin returns, or
+  with an `ActorError` when a Tokio timer panics (`crates/actor/kernel/src/kernel/pattern/detached/detached_run.rs:221-226`),
+  or it stays open until a time limit ends it. `FileJournal` and `LocalSnapshotStore` do not use a Tokio runtime and
+  are not affected.
 issue: '#2586'
 resolution_plan: >-
-  Run the supervised calls on an executor that fraktor owns and that finishes every accepted call (#2586), then delete
-  this entry.
+  Run the Tokio work of the plugins on a runtime that fraktor owns and that finishes every accepted call (#2586), then
+  delete this entry.
 status: open
