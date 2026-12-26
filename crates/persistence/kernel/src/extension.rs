@@ -19,14 +19,20 @@
 mod lazy_value;
 mod persistence_dispatchers;
 mod persistence_extension;
+mod persistence_settings;
 mod persistence_setup;
 mod persistence_value;
 mod plugin_holder;
 mod plugin_holder_extension_id;
 mod plugin_settings;
+mod runtime_plugin_config;
+mod slice_range_error;
 
 pub use persistence_dispatchers::PersistenceDispatchers;
 pub use persistence_extension::PersistenceExtension;
+pub use persistence_settings::PersistenceSettings;
 pub use persistence_setup::PersistenceSetup;
 pub use persistence_value::Persistence;
 pub use plugin_settings::PluginSettings;
+pub use runtime_plugin_config::RuntimePluginConfig;
+pub use slice_range_error::SliceRangeError;

@@ -26,6 +26,7 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_persistence_domain::event_sourcing::Recovery;
 
 use super::{AtLeastOnceDeliveryConfig, CommandContext, InternalStashOverflowStrategy, RecoveryContext, RecoveryEvent};
+use crate::extension::RuntimePluginConfig;
 
 /// Classic persistent actor behavior hosted by [`EventsourcedActor`](super::EventsourcedActor).
 ///
@@ -42,6 +43,12 @@ pub trait PersistentActorBehavior: Send + 'static + Sized {
   /// Snapshot store plugin configuration path, or empty string for the system default store.
   fn snapshot_plugin_id(&self) -> &str {
     ""
+  }
+
+  /// Optional runtime-supplied plugin configurations overriding the actor system setup
+  /// (`RuntimePluginConfig`, `Persistence.scala:128-153`, `Eventsourced.scala:76-102`).
+  fn runtime_plugin_config(&self) -> RuntimePluginConfig {
+    RuntimePluginConfig::empty()
   }
 
   /// Snapshot selection and event replay bounds for recovery.
@@ -109,8 +116,8 @@ pub trait PersistentActorBehavior: Send + 'static + Sized {
     Ok(())
   }
 
-  /// Called on the old instance of a restart after unstashing internal/user stashes and flushing the
-  /// journal batch. The default stops every child and calls [`Self::post_stop`], as
+  /// Called on the old instance of a restart after unstashing internal/user stashes and flushing
+  /// the journal batch. The default stops every child and calls [`Self::post_stop`], as
   /// `Actor.preRestart` does.
   ///
   /// # Errors

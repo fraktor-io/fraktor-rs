@@ -66,19 +66,27 @@ impl ReplayFilterSettings {
     self
   }
 
-  pub(super) const fn mode(self) -> ReplayFilterMode {
+  /// Returns the replay filter mode (`mode`).
+  #[must_use]
+  pub const fn mode(self) -> ReplayFilterMode {
     self.mode
   }
 
-  pub(super) const fn window_size(self) -> usize {
+  /// Returns the look-ahead window size (`window-size`).
+  #[must_use]
+  pub const fn window_size(self) -> usize {
     self.window_size
   }
 
-  pub(super) const fn max_old_writers(self) -> usize {
+  /// Returns the maximum number of old writers tracked (`max-old-writers`).
+  #[must_use]
+  pub const fn max_old_writers(self) -> usize {
     self.max_old_writers
   }
 
-  pub(super) const fn debug(self) -> bool {
+  /// Returns whether debug logging is enabled (`debug`).
+  #[must_use]
+  pub const fn debug(self) -> bool {
     self.debug
   }
 }

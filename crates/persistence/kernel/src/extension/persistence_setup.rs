@@ -21,11 +21,15 @@ use alloc::{
   string::{String, ToString},
   vec::Vec,
 };
+use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::setup::Setup;
 
-use super::PluginSettings;
-use crate::snapshot::{NoSnapshotStore, SnapshotStore};
+use super::{PersistenceSettings, PluginSettings};
+use crate::{
+  classic::{AtLeastOnceDeliveryConfig, InternalStashOverflowStrategy},
+  snapshot::{NoSnapshotStore, SnapshotStore},
+};
 
 /// Default `pekko.persistence.max-concurrent-recoveries` (`reference.conf:18`).
 const DEFAULT_MAX_CONCURRENT_RECOVERIES: usize = 50;
@@ -34,17 +38,18 @@ const DEFAULT_MAX_CONCURRENT_RECOVERIES: usize = 50;
 const NO_SNAPSHOT_STORE: &str = "pekko.persistence.no-snapshot-store";
 
 /// The part of the system's setup that stands for the section
-/// `pekko.persistence` and for the sections of the plugins.
+/// `pekko.persistence` / `fraktor.persistence` and for the sections of the plugins.
 ///
 /// Without a default journal, only actors that name their journal can persist.
 #[derive(Clone, Debug)]
 pub struct PersistenceSetup {
   pub(super) max_concurrent_recoveries: usize,
+  pub(super) default_internal_stash_overflow_strategy: InternalStashOverflowStrategy,
   pub(super) journal: String,
   pub(super) snapshot_store: String,
   pub(super) auto_start_journals: Vec<String>,
   pub(super) auto_start_snapshot_stores: Vec<String>,
-  pub(super) publish_plugin_commands: bool,
+  pub(super) settings: PersistenceSettings,
   pub(super) plugins: BTreeMap<String, PluginSettings>,
 }
 
@@ -57,11 +62,12 @@ impl Default for PersistenceSetup {
     );
     Self {
       max_concurrent_recoveries: DEFAULT_MAX_CONCURRENT_RECOVERIES,
+      default_internal_stash_overflow_strategy: InternalStashOverflowStrategy::ThrowOverflowException,
       journal: String::new(),
       snapshot_store: String::new(),
       auto_start_journals: Vec::new(),
       auto_start_snapshot_stores: Vec::new(),
-      publish_plugin_commands: false,
+      settings: PersistenceSettings::new(),
       plugins,
     }
   }
@@ -75,10 +81,18 @@ impl PersistenceSetup {
   }
 
   /// Sets how many persistent actors may recover at the same time
-  /// (`pekko.persistence.max-concurrent-recoveries`, default `50`).
+  /// (`max-concurrent-recoveries`, default `50`).
   #[must_use]
   pub const fn with_max_concurrent_recoveries(mut self, max_concurrent_recoveries: usize) -> Self {
     self.max_concurrent_recoveries = max_concurrent_recoveries;
+    self
+  }
+
+  /// Sets the default internal stash overflow strategy (`internal-stash-overflow-strategy`,
+  /// `Persistence.scala:253-261`, `reference.conf:23`).
+  #[must_use]
+  pub fn with_default_internal_stash_overflow_strategy(mut self, strategy: InternalStashOverflowStrategy) -> Self {
+    self.default_internal_stash_overflow_strategy = strategy;
     self
   }
 
@@ -127,8 +141,86 @@ impl PersistenceSetup {
   /// tests that wait for it (`publish-plugin-commands`).
   #[must_use]
   pub const fn with_published_plugin_commands(mut self) -> Self {
-    self.publish_plugin_commands = true;
+    self.settings.set_publish_plugin_commands(true);
     self
+  }
+
+  /// Sets whether handled plugin commands are published to the event stream
+  /// (`publish-plugin-commands`).
+  #[must_use]
+  pub const fn with_publish_plugin_commands(mut self, enabled: bool) -> Self {
+    self.settings.set_publish_plugin_commands(enabled);
+    self
+  }
+
+  /// Sets the default [`AtLeastOnceDeliveryConfig`] (`at-least-once-delivery.*`).
+  #[must_use]
+  pub const fn with_at_least_once_delivery(mut self, config: AtLeastOnceDeliveryConfig) -> Self {
+    self.settings.set_at_least_once_delivery(config);
+    self
+  }
+
+  /// Sets the default durable state store plugin path (`state.plugin`).
+  #[must_use]
+  pub fn with_default_state_store(mut self, config_path: &str) -> Self {
+    self.settings = self.settings.with_state_plugin(config_path.to_string());
+    self
+  }
+
+  /// Sets the fallback durable state store recovery timeout
+  /// (`state-plugin-fallback.recovery-timeout`).
+  #[must_use]
+  pub const fn with_state_recovery_timeout(mut self, timeout: Duration) -> Self {
+    self.settings.set_state_recovery_timeout(timeout);
+    self
+  }
+
+  /// Returns `max-concurrent-recoveries`.
+  #[must_use]
+  pub const fn max_concurrent_recoveries(&self) -> usize {
+    self.max_concurrent_recoveries
+  }
+
+  /// Returns the default internal stash overflow strategy.
+  #[must_use]
+  pub const fn default_internal_stash_overflow_strategy(&self) -> &InternalStashOverflowStrategy {
+    &self.default_internal_stash_overflow_strategy
+  }
+
+  /// Returns the default journal plugin path (`journal.plugin`), or `""` when unset.
+  #[must_use]
+  pub fn default_journal(&self) -> &str {
+    &self.journal
+  }
+
+  /// Returns the default snapshot store plugin path (`snapshot-store.plugin`), or `""` when unset.
+  #[must_use]
+  pub fn default_snapshot_store(&self) -> &str {
+    &self.snapshot_store
+  }
+
+  /// Returns the list of journal plugin paths auto-started with the extension.
+  #[must_use]
+  pub fn auto_start_journals(&self) -> &[String] {
+    &self.auto_start_journals
+  }
+
+  /// Returns the list of snapshot store plugin paths auto-started with the extension.
+  #[must_use]
+  pub fn auto_start_snapshot_stores(&self) -> &[String] {
+    &self.auto_start_snapshot_stores
+  }
+
+  /// Returns the extension-level [`PersistenceSettings`].
+  #[must_use]
+  pub const fn settings(&self) -> &PersistenceSettings {
+    &self.settings
+  }
+
+  /// Looks up registered [`PluginSettings`] for `config_path`.
+  #[must_use]
+  pub fn plugin(&self, config_path: &str) -> Option<&PluginSettings> {
+    self.plugins.get(config_path)
   }
 }
 
