@@ -884,6 +884,9 @@ fn a_pool_that_fails_partway_through_its_start_leaves_its_routees_running() {
   }
 }
 
+/// What a resizer says when it is asked for the change of the pool.
+type ResizeAnswer = fn() -> Result<i32, ActorError>;
+
 /// Ends the parent of its pool while the pool starts, alone or with the whole system, and a
 /// routee before that if asked. Then it answers with `answer`.
 struct EndsTheParent {
@@ -892,7 +895,7 @@ struct EndsTheParent {
   threads: HeldPool,
   ends_routee_first: bool,
   ends_system: bool,
-  answer: fn() -> Result<i32, ActorError>,
+  answer: ResizeAnswer,
   routee: Arc<Mutex<Option<ActorRef>>>,
 }
 
@@ -933,8 +936,8 @@ impl Resizer for EndsTheParent {
 /// but the refused pool knows its routees then either, so the forced end closes them too.
 #[test]
 fn a_pool_that_its_ended_parent_does_not_take_ends_its_routees_in_silence() {
-  let fails: fn() -> Result<i32, ActorError> = || Err(ActorError::message("the resizer fails (expected)"));
-  let cases: [(&str, bool, bool, fn() -> Result<i32, ActorError>, bool); 8] = [
+  let fails: ResizeAnswer = || Err(ActorError::message("the resizer fails (expected)"));
+  let cases: [(&str, bool, bool, ResizeAnswer, bool); 8] = [
     ("the parent ends", false, false, || Ok(0), false),
     ("the routee and the parent end", true, false, || Ok(0), false),
     ("the system ends", false, true, || Ok(0), false),
