@@ -15,13 +15,17 @@
 // This file has been modified from the Apache Pekko original.
 
 use std::env;
-use std::io::{ErrorKind, Read};
+use std::io::{ErrorKind, Read, Write};
+use std::mem;
 use std::net::{Shutdown, TcpListener, TcpStream as StdTcpStream};
+use std::sync::Arc;
 use std::time::Duration;
 
 use fraktor_remote_port::tls::{TlsError, TlsRecordProcessor, TlsSession};
 use fraktor_remote_port::{FrameDecodeError, FrameDecoderPort, FrameSinkPort, RemoteTransportPort};
 use tokio::net::TcpStream;
+use tokio::sync::Notify;
+use tokio::time::timeout;
 
 use super::TokioTcpConnection;
 use crate::{TokioBindConfig, TokioTransportError};
@@ -105,7 +109,10 @@ async fn connection_closing_with(record: Vec<u8>) -> (TokioTcpConnection, StdTcp
 }
 
 /// A connection that got `early` along with the end of the handshake, and the socket of its peer.
-async fn connection_with(processor: ClosingProcessor, early: Vec<u8>) -> (TokioTcpConnection, StdTcpStream) {
+async fn connection_with(
+  processor: impl TlsRecordProcessor + 'static,
+  early: Vec<u8>,
+) -> (TokioTcpConnection, StdTcpStream) {
   let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
   let stream = TcpStream::connect(listener.local_addr().expect("address")).await.expect("connect");
   let (peer, _) = listener.accept().expect("accept");
@@ -178,4 +185,98 @@ async fn a_read_sends_the_pending_reply_before_it_waits_for_the_peer() {
   let mut received = Vec::new();
   peer.read_to_end(&mut received).expect("an ordinary end");
   assert_eq!(received, b"reply");
+}
+
+/// A record processor that refuses every input, with an alert that the sockets cannot hold.
+struct RefusingProcessor {
+  refused: bool,
+  /// Tells the test that the read has taken the alert.
+  alert_taken: Arc<Notify>,
+}
+
+impl TlsRecordProcessor for RefusingProcessor {
+  fn receive(&mut self, _ciphertext: &[u8], plaintext: &mut Vec<u8>) -> Result<(), TlsError> {
+    plaintext.extend_from_slice(b"before the bad record");
+    self.refused = true;
+    Err(bad_record())
+  }
+
+  fn send(&mut self, _plaintext: &[u8]) -> Result<(), TlsError> {
+    Ok(())
+  }
+
+  fn take_ciphertext(&mut self, ciphertext: &mut Vec<u8>) -> Result<(), TlsError> {
+    if mem::take(&mut self.refused) {
+      ciphertext.extend_from_slice(&vec![21; 64 * 1024 * 1024]);
+      self.alert_taken.notify_one();
+    }
+    Ok(())
+  }
+
+  fn session(&self) -> Option<TlsSession> {
+    None
+  }
+
+  fn close_outbound(&mut self) {}
+
+  fn is_inbound_done(&self) -> bool {
+    false
+  }
+}
+
+fn bad_record() -> TlsError {
+  TlsError::Failed("bad record".to_owned())
+}
+
+/// A connection whose read was cancelled while the alert for a bad record waited for the peer.
+async fn connection_cancelled_during_the_alert() -> (TokioTcpConnection, StdTcpStream) {
+  let alert_taken = Arc::new(Notify::new());
+  let processor = RefusingProcessor { refused: false, alert_taken: Arc::clone(&alert_taken) };
+  let (mut connection, mut peer) = connection_with(processor, Vec::new()).await;
+  peer.write_all(&[0]).expect("write");
+  let (mut decoder, mut frames) = (WholeInput, Frames::default());
+  tokio::select! {
+    biased;
+    read = connection.read_frames_into(&mut decoder, &mut frames) => panic!("the alert did not wait: {read:?}"),
+    () = alert_taken.notified() => {},
+  }
+  assert!(frames.0.is_empty());
+  (connection, peer)
+}
+
+/// `TLSActor.scala:364-371`: the user side fails before the alert is flushed.
+#[tokio::test]
+async fn a_read_reports_the_tls_failure_after_a_read_was_cancelled_during_the_alert() {
+  let (mut connection, _peer) = connection_cancelled_during_the_alert().await;
+
+  for expected in [TokioTransportError::Tls(bad_record()), TokioTransportError::Closed] {
+    let mut frames = Frames::default();
+    let read =
+      timeout(dilated(Duration::from_secs(5)), connection.read_frames_into(&mut WholeInput, &mut frames)).await;
+    let read = read.expect("the read does not wait");
+    assert_eq!((read, frames.0), (Err(expected), Vec::new()));
+  }
+}
+
+#[tokio::test]
+async fn a_read_that_is_cancelled_during_the_alert_closes_the_socket() {
+  let (_connection, mut peer) = connection_cancelled_during_the_alert().await;
+
+  let mut received = Vec::new();
+  let end = peer.read_to_end(&mut received).map_err(|error| error.kind());
+  assert!(matches!(end, Ok(_) | Err(ErrorKind::ConnectionReset)), "{end:?} after {} bytes", received.len());
+}
+
+#[tokio::test]
+async fn the_write_side_reports_the_tls_failure_after_a_read_was_cancelled_during_the_alert() {
+  let failure = Err(TokioTransportError::Tls(bad_record()));
+
+  let (mut connection, _peer) = connection_cancelled_during_the_alert().await;
+  connection.write(b"late");
+  let flushed = timeout(dilated(Duration::from_secs(5)), connection.flush_outbound()).await;
+  assert_eq!(flushed.expect("the flush does not wait"), failure);
+
+  let (mut connection, _peer) = connection_cancelled_during_the_alert().await;
+  let shut_down = timeout(dilated(Duration::from_secs(5)), connection.shutdown_write()).await;
+  assert_eq!(shut_down.expect("the shutdown does not wait"), failure);
 }

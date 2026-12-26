@@ -24,7 +24,7 @@ use std::mem;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use fraktor_remote_port::tls::{RemoteTlsEnginePort, TlsRecordProcessor};
+use fraktor_remote_port::tls::{RemoteTlsEnginePort, TlsError, TlsRecordProcessor};
 use fraktor_remote_port::{FrameDecodeError, FrameDecoderPort, FrameSinkPort, RemoteTransportPort};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -49,6 +49,8 @@ pub struct TokioTcpConnection {
   tls: Option<Box<dyn TlsRecordProcessor>>,
   /// Plaintext that has been decrypted, and not been read.
   plaintext: Vec<u8>,
+  /// The failure that closed the connection, until a caller has got it.
+  failure: Option<TlsError>,
 }
 
 impl TokioTcpConnection {
@@ -92,7 +94,14 @@ impl TokioTcpConnection {
 
   pub(crate) fn from_stream(stream: TcpStream, config: &TokioBindConfig) -> Result<Self, TokioTransportError> {
     stream.set_nodelay(true).map_err(|e| TokioTransportError::Io(e.to_string()))?;
-    Ok(Self { stream: Some(stream), config: config.clone(), outbound: Vec::new(), tls: None, plaintext: Vec::new() })
+    Ok(Self {
+      stream: Some(stream),
+      config: config.clone(),
+      outbound: Vec::new(),
+      tls: None,
+      plaintext: Vec::new(),
+      failure: None,
+    })
   }
 
   /// Returns the bind/framing configuration associated with this connection.
@@ -104,8 +113,10 @@ impl TokioTcpConnection {
   /// Flushes bytes queued via [`RemoteTransportPort::write`] to the async TCP socket.
   ///
   /// # Errors
-  /// Returns [`TokioTransportError::Closed`] or [`TokioTransportError::Io`] on failure.
+  /// Returns [`TokioTransportError::Closed`] or [`TokioTransportError::Io`] on failure, and
+  /// [`TokioTransportError::Tls`] when a read that was cancelled did not report the end of the TLS session.
   pub async fn flush_outbound(&mut self) -> Result<(), TokioTransportError> {
+    self.report_failure()?;
     while !self.outbound.is_empty() {
       match self.stream.as_mut().ok_or(TokioTransportError::Closed)?.write(&self.outbound).await {
         | Ok(0) => return self.fail(TokioTransportError::Closed),
@@ -121,8 +132,10 @@ impl TokioTcpConnection {
   /// gets `close_notify` first.
   ///
   /// # Errors
-  /// Returns [`TokioTransportError::Closed`] if already closed, or [`TokioTransportError::Io`] on error.
+  /// Returns [`TokioTransportError::Closed`] if already closed, or [`TokioTransportError::Io`] on error, and
+  /// [`TokioTransportError::Tls`] when a read that was cancelled did not report the end of the TLS session.
   pub async fn shutdown_write(&mut self) -> Result<(), TokioTransportError> {
+    self.report_failure()?;
     if self.stream.is_none() {
       return Err(TokioTransportError::Closed);
     }
@@ -144,8 +157,11 @@ impl TokioTcpConnection {
   /// Reads from the socket until EOF, delegating Artery TCP framing to `decoder` and delivering
   /// complete frames in order to `sink`.
   ///
+  /// A TLS failure closes the connection also when the caller drops the future while the alert for the peer
+  /// is on its way. The next call reports the failure then.
+  ///
   /// # Errors
-  /// Returns [`TokioTransportError`] on framing, unknown stream, truncation, or I/O error.
+  /// Returns [`TokioTransportError`] on framing, unknown stream, truncation, TLS, or I/O error.
   pub async fn read_frames_into(
     &mut self,
     decoder: &mut impl FrameDecoderPort,
@@ -171,6 +187,7 @@ impl TokioTcpConnection {
 
   /// The next plaintext, or `None` at the end of the input.
   async fn read_input<'a>(&mut self, buf: &'a mut [u8; 4096]) -> Result<Option<Cow<'a, [u8]>>, TokioTransportError> {
+    self.report_failure()?;
     loop {
       if self.stream.is_none() {
         return Err(TokioTransportError::Closed);
@@ -194,10 +211,28 @@ impl TokioTcpConnection {
       // The answer of the record processor: an alert, or the reply to a key update.
       let answered = processor.take_ciphertext(&mut self.outbound);
       if let Err(error) = received.and(answered) {
-        drop(self.flush_outbound().await);
-        return self.fail(TokioTransportError::Tls(error));
+        self.fail_with_alert(error).await;
+        self.report_failure()?;
       }
     }
+  }
+
+  /// Closes the connection because of `error`, and sends the alert in `outbound` as the last thing.
+  /// The alert may wait for the peer, so everything else comes first (`TLSActor.scala:364-371`): a caller who
+  /// drops this future closes the socket, and finds the failure at the next call.
+  async fn fail_with_alert(&mut self, error: TlsError) {
+    self.failure = Some(error);
+    let (stream, alert) = (self.stream.take(), mem::take(&mut self.outbound));
+    self.abort();
+    if let Some(mut stream) = stream {
+      // The failure counts, whether or not the alert arrives.
+      drop(stream.write_all(&alert).await);
+    }
+  }
+
+  /// Fails with the TLS failure that nobody has got yet.
+  fn report_failure(&mut self) -> Result<(), TokioTransportError> {
+    self.failure.take().map_or(Ok(()), |error| Err(TokioTransportError::Tls(error)))
   }
 
   async fn read_chunk(&mut self, buf: &mut [u8; 4096]) -> Result<usize, TokioTransportError> {
