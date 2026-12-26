@@ -5404,108 +5404,6 @@ def
       ok (some rer)
     else ok none
 
-/-- [fraktor_actor_kernel_domain::dispatch::mailbox::run_number::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::run_number::RunNumber}::clone]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/run_number.rs', lines 23:9-23:14
-    Visibility: public -/
-def dispatch.mailbox.run_number.RunNumber.Insts.CoreCloneClone.clone
-  (self : dispatch.mailbox.run_number.RunNumber) :
-  Result dispatch.mailbox.run_number.RunNumber
-  := do
-  ok self
-
-/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::run_number::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::run_number::RunNumber}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/run_number.rs', lines 23:9-23:14 -/
-@[reducible]
-def dispatch.mailbox.run_number.RunNumber.Insts.CoreCloneClone :
-  core.clone.Clone dispatch.mailbox.run_number.RunNumber := {
-  clone := dispatch.mailbox.run_number.RunNumber.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::run_number::{impl core::marker::Copy for fraktor_actor_kernel_domain::dispatch::mailbox::run_number::RunNumber}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/run_number.rs', lines 23:16-23:20 -/
-@[reducible]
-def dispatch.mailbox.run_number.RunNumber.Insts.CoreMarkerCopy :
-  core.marker.Copy dispatch.mailbox.run_number.RunNumber := {
-  cloneInst := dispatch.mailbox.run_number.RunNumber.Insts.CoreCloneClone
-}
-
-/-- [fraktor_actor_kernel_domain::dispatch::mailbox::run_number::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::run_number::RunNumber> for fraktor_actor_kernel_domain::dispatch::mailbox::run_number::RunNumber}::eq]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/run_number.rs', lines 23:22-23:31
-    Visibility: public -/
-def dispatch.mailbox.run_number.RunNumber.Insts.CoreCmpPartialEqRunNumber.eq
-  (self : dispatch.mailbox.run_number.RunNumber)
-  (other : dispatch.mailbox.run_number.RunNumber) :
-  Result Bool
-  := do
-  ok (self = other)
-
-/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::run_number::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::run_number::RunNumber> for fraktor_actor_kernel_domain::dispatch::mailbox::run_number::RunNumber}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/run_number.rs', lines 23:22-23:31 -/
-@[reducible]
-impl_def dispatch.mailbox.run_number.RunNumber.Insts.CoreCmpPartialEqRunNumber
-  : core.cmp.PartialEq dispatch.mailbox.run_number.RunNumber
-  dispatch.mailbox.run_number.RunNumber := {
-  eq :=
-    dispatch.mailbox.run_number.RunNumber.Insts.CoreCmpPartialEqRunNumber.eq
-  ne := core.cmp.PartialEq.ne.trait_default
-    dispatch.mailbox.run_number.RunNumber.Insts.CoreCmpPartialEqRunNumber
-}
-
-/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::run_number::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::dispatch::mailbox::run_number::RunNumber}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/run_number.rs', lines 23:22-23:31 -/
-@[reducible]
-def dispatch.mailbox.run_number.RunNumber.Insts.CoreMarkerStructuralPartialEq :
-  core.marker.StructuralPartialEq dispatch.mailbox.run_number.RunNumber := {
-}
-
-/-- [fraktor_actor_kernel_domain::dispatch::mailbox::run_number::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::mailbox::run_number::RunNumber}::assert_fields_are_eq]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/run_number.rs', lines 23:33-23:35
-    Visibility: public -/
-def dispatch.mailbox.run_number.RunNumber.Insts.CoreCmpEq.assert_fields_are_eq
-  (self : dispatch.mailbox.run_number.RunNumber) : Result Unit := do
-  ok ()
-
-/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::run_number::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::mailbox::run_number::RunNumber}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/run_number.rs', lines 23:33-23:35 -/
-@[reducible]
-def dispatch.mailbox.run_number.RunNumber.Insts.CoreCmpEq : core.cmp.Eq
-  dispatch.mailbox.run_number.RunNumber := {
-  partialEqInst :=
-    dispatch.mailbox.run_number.RunNumber.Insts.CoreCmpPartialEqRunNumber
-  assert_fields_are_eq :=
-    dispatch.mailbox.run_number.RunNumber.Insts.CoreCmpEq.assert_fields_are_eq
-}
-
-/-- [fraktor_actor_kernel_domain::dispatch::mailbox::run_number::{impl core::fmt::Debug for fraktor_actor_kernel_domain::dispatch::mailbox::run_number::RunNumber}::fmt]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/run_number.rs', lines 23:37-23:42
-    Visibility: public -/
-def dispatch.mailbox.run_number.RunNumber.Insts.CoreFmtDebug.fmt
-  (self : dispatch.mailbox.run_number.RunNumber) (f : core.fmt.Formatter) :
-  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
-  := do
-  let dyn := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) self
-  core.fmt.Formatter.debug_struct_field1_finish f (toStr "RunNumber") dyn
-
-/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::run_number::{impl core::fmt::Debug for fraktor_actor_kernel_domain::dispatch::mailbox::run_number::RunNumber}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/run_number.rs', lines 23:37-23:42 -/
-@[reducible]
-def dispatch.mailbox.run_number.RunNumber.Insts.CoreFmtDebug : core.fmt.Debug
-  dispatch.mailbox.run_number.RunNumber := {
-  fmt := dispatch.mailbox.run_number.RunNumber.Insts.CoreFmtDebug.fmt
-}
-
-/-- [fraktor_actor_kernel_domain::dispatch::mailbox::run_number::{fraktor_actor_kernel_domain::dispatch::mailbox::run_number::RunNumber}::new]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/run_number.rs', lines 27:2-29:3 -/
-def dispatch.mailbox.run_number.RunNumber.new
-  (number : Std.U64) : Result dispatch.mailbox.run_number.RunNumber := do
-  ok number
-
-/-- [fraktor_actor_kernel_domain::dispatch::mailbox::run_number::{fraktor_actor_kernel_domain::dispatch::mailbox::run_number::RunNumber}::get]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/run_number.rs', lines 31:2-33:3 -/
-def dispatch.mailbox.run_number.RunNumber.get
-  (self : dispatch.mailbox.run_number.RunNumber) : Result Std.U64 := do
-  ok self
-
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::selection_carriage::SelectionCarriage}::clone]:
     Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/selection_carriage.rs', lines 23:9-23:14
     Visibility: public -/
@@ -5581,7 +5479,7 @@ impl_def dispatch.mailbox.selection_carriage.SelectionCarriage.Insts.CoreCmpEq
 }
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}::clone]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 33:9-33:14
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 34:9-34:14
     Visibility: public -/
 def dispatch.mailbox.waiting_run_word.WaitingRunWord.Insts.CoreCloneClone.clone
   (self : dispatch.mailbox.waiting_run_word.WaitingRunWord) :
@@ -5590,7 +5488,7 @@ def dispatch.mailbox.waiting_run_word.WaitingRunWord.Insts.CoreCloneClone.clone
   ok self
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 33:9-33:14 -/
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 34:9-34:14 -/
 @[reducible]
 def dispatch.mailbox.waiting_run_word.WaitingRunWord.Insts.CoreCloneClone :
   core.clone.Clone dispatch.mailbox.waiting_run_word.WaitingRunWord := {
@@ -5599,7 +5497,7 @@ def dispatch.mailbox.waiting_run_word.WaitingRunWord.Insts.CoreCloneClone :
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{impl core::marker::Copy for fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 33:16-33:20 -/
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 34:16-34:20 -/
 @[reducible]
 def dispatch.mailbox.waiting_run_word.WaitingRunWord.Insts.CoreMarkerCopy :
   core.marker.Copy dispatch.mailbox.waiting_run_word.WaitingRunWord := {
@@ -5608,7 +5506,7 @@ def dispatch.mailbox.waiting_run_word.WaitingRunWord.Insts.CoreMarkerCopy :
 }
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord> for fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}::eq]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 33:22-33:31
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 34:22-34:31
     Visibility: public -/
 def
   dispatch.mailbox.waiting_run_word.WaitingRunWord.Insts.CoreCmpPartialEqWaitingRunWord.eq
@@ -5619,7 +5517,7 @@ def
   ok (self = other)
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord> for fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 33:22-33:31 -/
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 34:22-34:31 -/
 @[reducible]
 impl_def
   dispatch.mailbox.waiting_run_word.WaitingRunWord.Insts.CoreCmpPartialEqWaitingRunWord
@@ -5632,7 +5530,7 @@ impl_def
 }
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 33:22-33:31 -/
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 34:22-34:31 -/
 @[reducible]
 def
   dispatch.mailbox.waiting_run_word.WaitingRunWord.Insts.CoreMarkerStructuralPartialEq
@@ -5641,7 +5539,7 @@ def
 }
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}::assert_fields_are_eq]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 33:33-33:35
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 34:33-34:35
     Visibility: public -/
 def
   dispatch.mailbox.waiting_run_word.WaitingRunWord.Insts.CoreCmpEq.assert_fields_are_eq
@@ -5649,7 +5547,7 @@ def
   ok ()
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 33:33-33:35 -/
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 34:33-34:35 -/
 @[reducible]
 def dispatch.mailbox.waiting_run_word.WaitingRunWord.Insts.CoreCmpEq :
   core.cmp.Eq dispatch.mailbox.waiting_run_word.WaitingRunWord := {
@@ -5660,119 +5558,74 @@ def dispatch.mailbox.waiting_run_word.WaitingRunWord.Insts.CoreCmpEq :
 }
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}::WAITING]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 39:2-39:29
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 40:2-40:29
     Visibility: public -/
 @[global_simps, irreducible]
-def dispatch.mailbox.waiting_run_word.WaitingRunWord.WAITING : Std.U64 := 1#u64
+def dispatch.mailbox.waiting_run_word.WaitingRunWord.WAITING : Std.U32 := 1#u32
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}::IN_TABLE]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 41:2-41:30
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 42:2-42:30
     Visibility: public -/
 @[global_simps, irreducible]
-def dispatch.mailbox.waiting_run_word.WaitingRunWord.IN_TABLE : Std.U64 :=
-  2#u64
-
-/-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}::NUMBER_UNIT]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 43:2-43:33
-    Visibility: public -/
-@[global_simps, irreducible]
-def dispatch.mailbox.waiting_run_word.WaitingRunWord.NUMBER_UNIT : Std.U64 :=
-  4#u64
+def dispatch.mailbox.waiting_run_word.WaitingRunWord.IN_TABLE : Std.U32 :=
+  2#u32
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}::new]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 48:2-50:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 47:2-49:3
     Visibility: public -/
 def dispatch.mailbox.waiting_run_word.WaitingRunWord.new
   : Result dispatch.mailbox.waiting_run_word.WaitingRunWord := do
-  ok 0#u64
+  ok 0#u32
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}::from_raw]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 54:2-56:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 53:2-55:3
     Visibility: public -/
 def dispatch.mailbox.waiting_run_word.WaitingRunWord.from_raw
-  (word : Std.U64) :
+  (word : Std.U32) :
   Result dispatch.mailbox.waiting_run_word.WaitingRunWord
   := do
   ok word
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}::raw]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 60:2-62:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 59:2-61:3
     Visibility: public -/
 def dispatch.mailbox.waiting_run_word.WaitingRunWord.raw
   (self : dispatch.mailbox.waiting_run_word.WaitingRunWord) :
-  Result Std.U64
+  Result Std.U32
   := do
   ok self
 
-/-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}::waiting]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 67:2-69:3
-    Visibility: public -/
-def dispatch.mailbox.waiting_run_word.WaitingRunWord.waiting
-  (number : dispatch.mailbox.run_number.RunNumber) :
-  Result dispatch.mailbox.waiting_run_word.WaitingRunWord
-  := do
-  let i ← dispatch.mailbox.run_number.RunNumber.get number
-  let i1 ← i * dispatch.mailbox.waiting_run_word.WaitingRunWord.NUMBER_UNIT
-  let i2 ← i1 + dispatch.mailbox.waiting_run_word.WaitingRunWord.IN_TABLE
-  let i3 ← i2 + dispatch.mailbox.waiting_run_word.WaitingRunWord.WAITING
-  ok i3
-
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}::is_waiting]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 73:2-75:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 65:2-67:3
     Visibility: public -/
 def dispatch.mailbox.waiting_run_word.WaitingRunWord.is_waiting
   (self : dispatch.mailbox.waiting_run_word.WaitingRunWord) : Result Bool := do
   let i ←
     lift (self &&& dispatch.mailbox.waiting_run_word.WaitingRunWord.WAITING)
-  ok (i != 0#u64)
+  ok (i != 0#u32)
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}::is_in_table]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 79:2-81:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 71:2-73:3
     Visibility: public -/
 def dispatch.mailbox.waiting_run_word.WaitingRunWord.is_in_table
   (self : dispatch.mailbox.waiting_run_word.WaitingRunWord) : Result Bool := do
   let i ←
     lift (self &&& dispatch.mailbox.waiting_run_word.WaitingRunWord.IN_TABLE)
-  ok (i != 0#u64)
+  ok (i != 0#u32)
 
-/-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}::number]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 85:2-87:3
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}::left]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 77:2-79:3
     Visibility: public -/
-def dispatch.mailbox.waiting_run_word.WaitingRunWord.number
-  (self : dispatch.mailbox.waiting_run_word.WaitingRunWord) :
-  Result dispatch.mailbox.run_number.RunNumber
-  := do
-  let i ← self / dispatch.mailbox.waiting_run_word.WaitingRunWord.NUMBER_UNIT
-  dispatch.mailbox.run_number.RunNumber.new i
-
-/-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}::draw]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 92:2-94:3
-    Visibility: public -/
-def dispatch.mailbox.waiting_run_word.WaitingRunWord.draw
+def dispatch.mailbox.waiting_run_word.WaitingRunWord.left
   (self : dispatch.mailbox.waiting_run_word.WaitingRunWord) :
   Result dispatch.mailbox.waiting_run_word.WaitingRunWord
   := do
-  let i ← self + dispatch.mailbox.waiting_run_word.WaitingRunWord.NUMBER_UNIT
+  let i ←
+    lift (self ||| dispatch.mailbox.waiting_run_word.WaitingRunWord.WAITING)
   ok i
 
-/-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}::leave]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 99:2-105:3
-    Visibility: public -/
-def dispatch.mailbox.waiting_run_word.WaitingRunWord.leave
-  (self : dispatch.mailbox.waiting_run_word.WaitingRunWord) :
-  Result (Option dispatch.mailbox.waiting_run_word.WaitingRunWord)
-  := do
-  let b ← dispatch.mailbox.waiting_run_word.WaitingRunWord.is_in_table self
-  if b
-  then
-    let wrw ← dispatch.mailbox.waiting_run_word.WaitingRunWord.draw self
-    let i ←
-      lift (wrw ||| dispatch.mailbox.waiting_run_word.WaitingRunWord.WAITING)
-    ok (some i)
-  else ok none
-
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}::taken]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 109:2-111:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 83:2-85:3
     Visibility: public -/
 def dispatch.mailbox.waiting_run_word.WaitingRunWord.taken
   (self : dispatch.mailbox.waiting_run_word.WaitingRunWord) :
@@ -5783,7 +5636,7 @@ def dispatch.mailbox.waiting_run_word.WaitingRunWord.taken
   ok i1
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}::enter_table]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 115:2-117:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 89:2-91:3
     Visibility: public -/
 def dispatch.mailbox.waiting_run_word.WaitingRunWord.enter_table
   (self : dispatch.mailbox.waiting_run_word.WaitingRunWord) :
@@ -5794,7 +5647,7 @@ def dispatch.mailbox.waiting_run_word.WaitingRunWord.enter_table
   ok i
 
 /-- [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{impl core::default::Default for fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}::default]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 121:2-123:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 95:2-97:3
     Visibility: public -/
 def
   dispatch.mailbox.waiting_run_word.WaitingRunWord.Insts.CoreDefaultDefault.default
@@ -5802,7 +5655,7 @@ def
   dispatch.mailbox.waiting_run_word.WaitingRunWord.new
 
 /-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::{impl core::default::Default for fraktor_actor_kernel_domain::dispatch::mailbox::waiting_run_word::WaitingRunWord}]
-    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 120:0-124:1 -/
+    Source: 'crates/actor/kernel-domain/src/dispatch/mailbox/waiting_run_word.rs', lines 94:0-98:1 -/
 @[reducible]
 def dispatch.mailbox.waiting_run_word.WaitingRunWord.Insts.CoreDefaultDefault :
   core.default.Default dispatch.mailbox.waiting_run_word.WaitingRunWord := {
