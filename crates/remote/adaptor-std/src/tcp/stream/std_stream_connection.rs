@@ -102,6 +102,12 @@ impl Shared {
   }
 }
 
+/// Makes the close of `stream` reset the connection, whoever drops it (`TcpConnection.scala:372-379`).
+pub(super) fn reset_on_close(stream: &TcpStream) {
+  // A socket that refuses the option has failed already.
+  drop(SockRef::from(stream).set_linger(Some(Duration::ZERO)));
+}
+
 fn is_timeout(error: &Error) -> bool {
   matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut)
 }
@@ -126,8 +132,10 @@ pub(super) struct Reader {
 }
 
 impl StdStreamConnection {
-  /// Takes over `stream` and starts the thread of its writes. The caller runs the [`Reader`].
+  /// Takes over `stream` and starts the thread of its writes. The caller runs the [`Reader`]. A connection that does
+  /// not open is reset.
   pub(super) fn open(stream: TcpStream, observer: &Arc<dyn RemoteTcpObserver>) -> IoResult<(Self, Reader)> {
+    reset_on_close(&stream);
     stream.set_nodelay(true)?;
     if !cfg!(windows) {
       stream.set_write_timeout(Some(ABORT_NOTICE))?;
@@ -136,6 +144,8 @@ impl StdStreamConnection {
     let ((commands, written), (reads, asked)) = (channel(), channel());
     let writer = Arc::clone(&shared);
     thread::Builder::new().name("fraktor-remote-tcp-write".to_owned()).spawn(move || write_all(&writer, &written))?;
+    // From here on the connection decides how it ends.
+    SockRef::from(&shared.stream).set_linger(None)?;
     let reader = Reader { shared: Arc::clone(&shared), reads: asked };
     Ok((Self { shared, commands: Some(commands), reads: Some(reads) }, reader))
   }
@@ -151,7 +161,7 @@ impl StdStreamConnection {
   fn abort(&mut self) {
     // The writer takes nothing more from its queue. The socket stays open until this connection is gone, too.
     self.shared.aborted.store(true, Ordering::SeqCst);
-    drop(SockRef::from(&self.shared.stream).set_linger(Some(Duration::ZERO)));
+    reset_on_close(&self.shared.stream);
     // An end of the output here can reach the peer before the reset, and look like an ordinary close. Windows has no
     // other way out of a write that waits for the peer: a socket is of no use after a write that has timed out. The
     // end then waits behind the bytes that the peer does not take, and the reset discards both.

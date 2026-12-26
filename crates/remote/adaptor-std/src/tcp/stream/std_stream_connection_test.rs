@@ -103,3 +103,14 @@ fn an_abort_after_a_finished_write_resets_the_connection() {
   drop((connection, reader));
   assert_eq!(bytes_before_the_reset(peer), b"");
 }
+
+/// `TcpConnection.scala:341-343`: once it is open, only an abort makes the connection reset.
+#[test]
+fn an_open_connection_closes_in_the_ordinary_way() {
+  let (stream, _peer) = sockets();
+  reset_on_close(&stream);
+  assert_eq!(SockRef::from(&stream).linger().expect("option"), Some(Duration::ZERO));
+  let observer: Arc<dyn RemoteTcpObserver> = Arc::new(Unobserved);
+  let (connection, _reader) = StdStreamConnection::open(stream, &observer).expect("open");
+  assert_eq!(SockRef::from(&connection.shared.stream).linger().expect("option"), None);
+}

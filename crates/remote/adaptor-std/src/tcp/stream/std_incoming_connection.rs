@@ -20,16 +20,22 @@ use std::{net::TcpStream, sync::Arc, thread};
 
 use fraktor_remote_port::tcp::{RemoteTcpIncomingPort, RemoteTcpObserver};
 
-use super::StdStreamConnection;
+use super::{std_stream_connection::reset_on_close, StdStreamConnection};
 
-/// An accepted connection. It reads nothing before a stream is registered.
+#[cfg(test)]
+#[path = "std_incoming_connection_test.rs"]
+mod tests;
+
+/// An accepted connection. It reads nothing before a stream is registered, and a drop before that resets it
+/// (`TcpConnection.scala:102-106,404-418`).
 #[derive(Debug)]
 pub struct StdIncomingConnection {
   stream: TcpStream,
 }
 
 impl StdIncomingConnection {
-  pub(in crate::tcp) const fn new(stream: TcpStream) -> Self {
+  pub(in crate::tcp) fn new(stream: TcpStream) -> Self {
+    reset_on_close(&stream);
     Self { stream }
   }
 }
