@@ -7,8 +7,10 @@
 // - HubSpec.scala is stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala.
 // - stream-dynamic.md is docs/src/main/paradox/stream/stream-dynamic.md.
 //
-// What another model imports: the module `merge_hub_rules`, and nothing else.
+// What another model imports: the module `merge_hub_rules`, and `stream_hub_types` for the types that
+// the hubs share.
 //
+//   import stream_hub_types.* from "./partition_hub_contract"
 //   import merge_hub_rules.* from "./merge_hub_contract"
 //
 // 1. Carry one more variable, `var s: Contract`, which starts as `start(..)` with the two settings.
@@ -91,10 +93,10 @@
 
 // The contract as pure functions. This is the module to import.
 module merge_hub_rules {
+  import stream_hub_types.* from "./partition_hub_contract"
+
   // The `nth` element of the producer `from`.
   type Element = { from: str, nth: int }
-
-  type End = Open | Completed | Failed
 
   // What can be seen from outside.
   type Observation = {
@@ -274,6 +276,8 @@ module merge_hub_rules {
     | Open => c.closed implies (c.consumerGone or mayComplete(c))
     | Completed => mayComplete(c)
     | Failed => false
+    // Who stops the stream of this hub stops its consumer: `leave`, and no end that the consumer sees.
+    | Stopped => false
   }
 
   pure def drainEnds(c: Contract, quiet: bool): bool = quiet implies and {
@@ -303,6 +307,7 @@ module merge_hub_rules {
 
 // The simplest system that keeps the contract: one list of elements that wait.
 module merge_hub_contract {
+  import stream_hub_types.* from "./partition_hub_contract"
   import merge_hub_rules.*
 
   pure val Producers = Set("a", "b", "c")

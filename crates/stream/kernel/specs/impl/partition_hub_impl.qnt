@@ -43,6 +43,7 @@
 // `fault` names a broken version. `init` has none. Each run whose name starts with `bug` plays one and
 // says which promise it breaks.
 module partition_hub_impl {
+  import stream_hub_types.* from "../interface/partition_hub_contract"
   import partition_hub_rules as contract from "../interface/partition_hub_contract"
 
   pure val Names = Set(0, 1, 2)
@@ -59,15 +60,15 @@ module partition_hub_impl {
 
   type HubEvent = RegistrationPending | Unregister(int) | NeedWakeup(int) | TryPull
 
-  type ConsumerEvent = HubReady | Wakeup | HubCompleted(contract::End) | Initialize
+  type ConsumerEvent = HubReady | Wakeup | HubCompleted(End) | Initialize
 
   type Hub = {
     started: bool,
     initialized: bool,
     // `Open` while the producer can still give something.
-    upstream: contract::End,
+    upstream: End,
     // `Open` while the stage runs.
-    ended: contract::End,
+    ended: End,
     // The latest one first.
     registrations: List[int],
     active: Set[int],
@@ -123,7 +124,7 @@ module partition_hub_impl {
     pure val waiting = Names.mapBy(k => length(y.readers.get(k).inbox))
     pure val ids = InOrder.select(k => y.s.observed.call.consumers.exists(c => c.id == k))
     {
-      asked: y.s.observed.producer == contract::Asked, cancelled: y.s.observed.producer == contract::Cancelled,
+      asked: y.s.observed.producer == Asked, cancelled: y.s.observed.producer == Cancelled,
       call: y.s.observed.call.element, ids: ids,
       sizes: ids.foldl([], (l, k) => l.append(sizeShown(y.s, k))),
       forHub: length(y.hub.inbox),
@@ -137,7 +138,7 @@ module partition_hub_impl {
 
   // Messages. A stopped stage takes none.
   pure def tellHub(y: System, event: HubEvent): System =
-    if (y.hub.ended != contract::Open) y
+    if (y.hub.ended != Open) y
     else { ...y, hub: { ...y.hub, inbox: y.hub.inbox.append(event) } }
 
   pure def tellReader(y: System, who: int, event: ConsumerEvent): System = {
@@ -155,9 +156,9 @@ module partition_hub_impl {
   }
 
   // Its downstream sees `end`. Nobody can tell a stop from a completion there.
-  pure def concludeReader(y: System, who: int, end: contract::End): System = {
+  pure def concludeReader(y: System, who: int, end: End): System = {
     pure val reader = y.readers.get(who)
-    pure val seen = if (end == contract::Failed) "failed" else "completed"
+    pure val seen = if (end == Failed) "failed" else "completed"
     { ...y, s: contract::conclude(y.s, who, end), readers: y.readers.set(who, { ...reader, sawEnd: seen }) }
   }
 
@@ -178,7 +179,7 @@ module partition_hub_impl {
       else {
         pure val taken = { ...told, hub: { ...told.hub, queues: told.hub.queues.set(who, queue.tail()) } }
         if (queue.head() == EndMark)
-          { y: concludeReader(taken, who, contract::Completed), more: false, ends: true }
+          { y: concludeReader(taken, who, Completed), more: false, ends: true }
         else {
           pure val after = { ...reader, got: reader.got.append(queue.head()) }
           {
@@ -214,13 +215,13 @@ module partition_hub_impl {
 
   pure def tryPull(y: System): System =
     if (and {
-      y.hub.ended == contract::Open, y.hub.initialized, y.hub.upstream == contract::Open,
-      y.s.observed.producer == contract::NotAsked, not(hubIsFull(y)),
+      y.hub.ended == Open, y.hub.initialized, y.hub.upstream == Open,
+      y.s.observed.producer == NotAsked, not(hubIsFull(y)),
     }) { ...y, s: contract::ask(y.s) }
     else y
 
   // `postStop`: whoever waits to be attached and whoever is attached hears of the end.
-  pure def stopHubStage(y: System, end: contract::End): System = {
+  pure def stopHubStage(y: System, end: End): System = {
     pure val stopped = { ...y, hub: { ...y.hub, ended: end, registrations: [], inbox: [] } }
     pure val told =
       if (isBroken(y, "forgetsThePending")) stopped
@@ -253,7 +254,7 @@ module partition_hub_impl {
     else if (chosen != Fails and isBroken(y, "ignoresAStranger")) { ...y, s: contract::choose(called, chosen) }
     else {
       pure val failed = if (chosen == Fails) contract::failPartitioner(called) else contract::choose(called, chosen)
-      stopHubStage({ ...y, s: contract::cancel(failed), hub: { ...y.hub, upstream: contract::Completed } }, contract::Completed)
+      stopHubStage({ ...y, s: contract::cancel(failed), hub: { ...y.hub, upstream: Completed } }, Completed)
     }
   }
 
@@ -270,7 +271,7 @@ module partition_hub_impl {
       else {
         // #2474.
         pure val queue =
-          if (isBroken(y, "completesTheNewcomer") and y.hub.upstream != contract::Open) [EndMark] else []
+          if (isBroken(y, "completesTheNewcomer") and y.hub.upstream != Open) [EndMark] else []
         pure val hub =
           { ...acc.hub, active: acc.hub.active.union(Set(k)), queues: acc.hub.queues.set(k, queue) }
         tellReader({ ...acc, s: contract::attach(acc.s, k), hub: hub }, k, Initialize)
@@ -286,7 +287,7 @@ module partition_hub_impl {
       pure val released =
         if (not(canRoute(ready)) or isBroken(y, "keepsThePending")) ready
         else ready.hub.pending.foldl({ ...ready, hub: { ...ready.hub, pending: [] } }, (acc, e) =>
-          if (acc.hub.ended == contract::Open) route(acc, e) else acc)
+          if (acc.hub.ended == Open) route(acc, e) else acc)
       tryPull(released)
     }
     | NeedWakeup(who) =>
@@ -303,8 +304,8 @@ module partition_hub_impl {
         },
       }
       if (left != Set() or isBroken(y, "asksWithoutConsumers")) tryPull(removed)
-      else if (y.hub.upstream != contract::Open and not(isBroken(y, "staysOpenAlone")))
-        stopHubStage(removed, contract::Completed)
+      else if (y.hub.upstream != Open and not(isBroken(y, "staysOpenAlone")))
+        stopHubStage(removed, Completed)
       else removed
     }
   }
@@ -314,7 +315,7 @@ module partition_hub_impl {
     pure val y: System = {
       s: contract::start(Names, startAfter, buffer),
       hub: {
-        started: false, initialized: false, upstream: contract::Open, ended: contract::Open, registrations: [],
+        started: false, initialized: false, upstream: Open, ended: Open, registrations: [],
         active: Set(), queues: Names.mapBy(_ => []), pending: [], asleep: Set(), inbox: [],
       },
       readers: Names.mapBy(_ => { live: false, knowsHub: false, inbox: [], got: [], sawEnd: "" }),
@@ -338,7 +339,7 @@ module partition_hub_impl {
   }
 
   action hubStarts = all {
-    not(system.hub.started), system.hub.ended == contract::Open,
+    not(system.hub.started), system.hub.ended == Open,
     {
       val started = { ...system, hub: { ...system.hub, started: true } }
       val told = Names.fold(started, (acc, k) => tellReader(acc, k, HubReady))
@@ -371,11 +372,11 @@ module partition_hub_impl {
 
   // The producer gives the next element, for which the partitioner will choose `who`.
   action givesFor(who: int): bool = all {
-    s.observed.producer == contract::Asked, s.given < MaxElements,
+    s.observed.producer == Asked, s.given < MaxElements,
     {
       val given = { ...system, s: contract::give(s), choices: system.choices.append(who) }
       val published = publish(given, s.given)
-      val pulls = published.hub.ended == contract::Open and not(hubIsFull(published))
+      val pulls = published.hub.ended == Open and not(hubIsFull(published))
       become("producerGives", who, s.given,
         if (pulls) { ...published, s: contract::ask(published.s) } else published)
     },
@@ -385,30 +386,30 @@ module partition_hub_impl {
     givesFor(who)
   }
 
-  val producerRuns = system.hub.started and system.hub.ended == contract::Open and system.hub.upstream == contract::Open
+  val producerRuns = system.hub.started and system.hub.ended == Open and system.hub.upstream == Open
 
   action producerCompletes = all {
     producerRuns,
     {
       val over =
-        { ...system, s: contract::endProducer(s, contract::Completed), hub: { ...system.hub, upstream: contract::Completed } }
+        { ...system, s: contract::endProducer(s, Completed), hub: { ...system.hub, upstream: Completed } }
       become("producerCompletes", 0, 0,
         if (system.hub.active != Set())
           system.hub.active.fold(over, (acc, k) => offer(acc, k, EndMark))
         else if (isBroken(system, "staysOpenAlone")) over
-        else stopHubStage(over, contract::Completed))
+        else stopHubStage(over, Completed))
     },
   }
 
   action producerFails = all {
     producerRuns,
     become("producerFails", 0, 0, stopHubStage(
-      { ...system, s: contract::endProducer(s, contract::Failed), hub: { ...system.hub, upstream: contract::Failed } }, contract::Failed)),
+      { ...system, s: contract::endProducer(s, Failed), hub: { ...system.hub, upstream: Failed } }, Failed)),
   }
 
   action hubIsStopped = all {
-    system.hub.started, system.hub.ended == contract::Open,
-    become("hubIsStopped", 0, 0, stopHubStage({ ...system, s: contract::stopHub(s) }, contract::Stopped)),
+    system.hub.started, system.hub.ended == Open,
+    become("hubIsStopped", 0, 0, stopHubStage({ ...system, s: contract::stopHub(s) }, Stopped)),
   }
 
   action consumerJoins = {
@@ -423,7 +424,7 @@ module partition_hub_impl {
     all {
       who < Names.size(),
       become("consumerJoins", who, 0,
-        if (system.hub.ended != contract::Open) concludeReader(joined, who, system.hub.ended)
+        if (system.hub.ended != Open) concludeReader(joined, who, system.hub.ended)
         else if (system.hub.started) tellReader(registered, who, HubReady)
         else registered),
     }
@@ -464,8 +465,8 @@ module partition_hub_impl {
   // nothing on its way has attached the consumers that run. Only consumers that stopped before they knew
   // the hub are left (1552-1555), registered or attached.
   val keepsNoLeaver = and {
-    system.hub.ended != contract::Open implies system.hub.registrations == [],
-    (quiet and system.hub.ended == contract::Open) implies and {
+    system.hub.ended != Open implies system.hub.registrations == [],
+    (quiet and system.hub.ended == Open) implies and {
       system.hub.registrations.select(k => system.readers.get(k).live) == [],
       system.hub.active.forall(k => system.readers.get(k).live or not(system.readers.get(k).knowsHub)),
     },
@@ -566,12 +567,12 @@ module partition_hub_impl {
 
   // HubSpec.scala:1014-1041.
   run completesWithoutConsumersTest =
-    started("", 0, 2).then(givesFor(0)).then(producerCompletes).expect(system.hub.ended == contract::Completed)
+    started("", 0, 2).then(givesFor(0)).then(producerCompletes).expect(system.hub.ended == Completed)
       .then(consumerJoins).expect(invariant and quiet and shown.end0 == "completed")
 
   run completesAfterTheLastConsumerTest =
     started("", 0, 2).then(attaches(0)).then(givesFor(0)).then(producerCompletes).then(asksFor(0, 2))
-      .then(hubHandles).then(hubHandles).expect(system.hub.ended == contract::Completed)
+      .then(hubHandles).then(hubHandles).expect(system.hub.ended == Completed)
       .then(consumerJoins).expect(invariant and quiet and shown.got0 == [0])
       .expect(shown.end0 == "completed" and shown.end1 == "completed")
 

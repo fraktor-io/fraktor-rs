@@ -35,6 +35,7 @@
 // `fault` names a broken version. `init` has none. Each run whose name starts with `bug` plays one and
 // says which promise it breaks.
 module merge_hub_internals_defs {
+  import stream_hub_types.* from "../interface/partition_hub_contract"
   import merge_hub_rules.* from "../interface/merge_hub_contract"
 
   pure val Names = Set("a", "b", "c")
@@ -311,6 +312,7 @@ module merge_hub_internals_defs {
 }
 
 module merge_hub_internals {
+  import stream_hub_types.* from "../interface/partition_hub_contract"
   import merge_hub_rules.* from "../interface/merge_hub_contract"
   import merge_hub_internals_defs.*
 

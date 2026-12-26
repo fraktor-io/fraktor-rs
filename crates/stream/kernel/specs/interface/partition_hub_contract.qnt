@@ -8,8 +8,10 @@
 // - HubSpec.scala is stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/HubSpec.scala.
 // - stream-dynamic.md is docs/src/main/paradox/stream/stream-dynamic.md.
 //
-// What another model imports: the module `partition_hub_rules`, and nothing else.
+// What another model imports: the module `partition_hub_rules`, and `stream_hub_types` for the types
+// that the hubs share.
 //
+//   import stream_hub_types.* from "./partition_hub_contract"
 //   import partition_hub_rules.* from "./partition_hub_contract"
 //
 // 1. Carry one more variable, `var s: Contract`, which starts as `start(..)` with the two settings.
@@ -109,16 +111,25 @@
 // a consumer in place. `quint run` samples walks of 20 steps. The runs at the end play the longer
 // scenarios and the broken versions.
 
-// The contract as pure functions. This is the module to import.
-module partition_hub_rules {
+// What the contracts of the three hubs, and the models of their insides, have in common. Each type is
+// defined here only. A model that needs one imports this module by its name.
+module stream_hub_types {
+  // What a hub has told its one producer: Hub.scala:628-632 and 1383-1386. Only a partitioner that
+  // fails, Hub.scala:1353, makes a hub cancel it.
   type Signal = NotAsked | Asked | Cancelled
 
-  // `Stopped` is an end by completion or by failure, because the stream of the hub was stopped.
+  // How a stream has ended. `Stopped` is an end by completion or by failure, because the stream of the
+  // hub was stopped: Hub.scala:813-852 and 1446-1477.
   type End = Open | Completed | Failed | Stopped
 
   // The consumer `who` got `element` after `place` others. Elements are numbered from zero in the order
-  // in which the producer gives them. A consumer's number is its identifier.
+  // in which they come to the hub. Each contract says what the number of a consumer is.
   type Delivery = { who: int, place: int, element: int }
+}
+
+// The contract as pure functions. This is the module to import.
+module partition_hub_rules {
+  import stream_hub_types.*
 
   // The last call of the partitioner: the element and what `ConsumerInfo` shows. `ascending` says that
   // the identifiers came in ascending order.
@@ -129,6 +140,7 @@ module partition_hub_rules {
   type Observation = {
     producer: Signal,
     call: Call,
+    // A consumer's number is its identifier.
     received: Set[Delivery],
     // Consumers whose stream has ended.
     completed: Set[int],
@@ -398,6 +410,7 @@ module partition_hub_rules {
 
 // The simplest system that keeps the contract. It is one actor: it finishes one signal before the next.
 module partition_hub_contract {
+  import stream_hub_types.*
   import partition_hub_rules.*
 
   pure val Consumers = Set(0, 1, 2)
