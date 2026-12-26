@@ -69,7 +69,7 @@ use crate::kernel::{
     DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
   },
   message::Envelope,
-  sync::{Arc, LockCell},
+  sync::{arc_dyn, Arc, LockCell},
 };
 
 #[cfg(feature = "test-support")]
@@ -91,9 +91,11 @@ mod tests;
 mod dispatcher_instance;
 mod fallback_settings;
 mod plan;
+mod slot_entrance;
 
 pub(crate) use dispatcher_instance::DispatcherInstance;
 use fallback_settings::fallback_settings;
+use slot_entrance::SlotEntrance;
 
 pub(super) use plan::{ConfiguredDispatcher, DispatcherLookup, MailboxPlan};
 
@@ -419,7 +421,8 @@ impl SharedTables {
       if let Some(dispatcher) = pool.default_slot().and_then(|slot| pool.dispatcher(slot)) {
         self.dispatcher_execution_context.install_default(dispatcher);
       }
-      self.manual.install_pool(pool, Executor::slot_runner(self.self_handle.clone()));
+      let entrance = arc_dyn(SlotEntrance::new(self.self_handle.clone()), |entrance| entrance);
+      self.manual.install_pool(pool, entrance);
     }
   }
 
@@ -570,16 +573,14 @@ impl SharedTables {
     Some((pool, instances, pinned, default_fallback))
   }
 
-  /// Runs the run that waits in `mailbox`, and without one the first
-  /// runnable task of the executor `slot` of the pools in the list, on a
-  /// thread of that executor (#256).
-  pub(super) fn run_ticket(&self, slot: usize, mailbox: Option<Arc<Mailbox<ActorCell>>>) {
+  /// Runs the first runnable task of the executor `slot` of the pools in the
+  /// list, on a thread of that executor (#256).
+  pub(super) fn run_ticket(&self, slot: usize) {
     if self.is_terminated() {
       return;
     }
     self.fire_due_timers();
-    let claimed = mailbox.and_then(Mailbox::claim_waiting).map(|run| (run.into(), None));
-    match claimed.or_else(|| ManualExecutor::pop_for(&self.manual, slot)) {
+    match ManualExecutor::pop_for(&self.manual, slot) {
       | Some(task) => self.run_ticket_task(task),
       | None => self.manual.park_ticket(slot),
     }

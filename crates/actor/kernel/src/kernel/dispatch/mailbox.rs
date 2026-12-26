@@ -31,7 +31,6 @@ mod refused;
 mod reservation_tracker;
 mod routing_startup;
 mod run;
-mod run_name;
 mod run_outcome;
 mod run_report;
 mod status;
@@ -46,9 +45,9 @@ use crate::kernel::{
   actor::actor_ref::{ActorRef, CreatorKey},
   dispatch::{
     balancing_dispatcher::BalancingTeam,
-    calling_thread::{ManualExecutor, ManualTask, SlotRunner},
+    calling_thread::ManualExecutor,
     message_queue::{ClassifiedEnvelope, MessageQueue, UnstartedQueue},
-    pool::PoolAttachment,
+    pool::{ExecutorLink, PoolAttachment},
     RunLimits, SystemMessage,
   },
   executor::children::ActorNode,
@@ -75,7 +74,6 @@ pub(crate) use refused::Refused;
 pub(crate) use reservation_tracker::ReservationTracker;
 use routing_startup::RoutingStartup;
 pub(crate) use run::MailboxRun;
-pub(crate) use run_name::RunName;
 pub(crate) use run_outcome::RunOutcome;
 pub(crate) use run_report::RunReport;
 pub(crate) use status::MailboxStatus;
@@ -123,13 +121,14 @@ mod system_message_list_mbt_test;
 /// the end of a run.
 ///
 /// **The waiting run.** A run of a mailbox with an executor waits in the
-/// mailbox itself, and the executor gets that mailbox (#105, #2480). Whoever
-/// takes the run there owns it. The end of the system looks for these runs in its actor table, so
-/// a mailbox outside the table keeps none, and once the end has been asked
-/// for every run waits in the list of the system.
+/// mailbox itself, and the executor gets that mailbox (#105, #2480). The task
+/// that the executor has owns the run, and gives it up when it is dropped unrun.
+/// Only a close takes the run earlier. The end of the system closes the
+/// mailboxes of its actor table, so a mailbox outside the table keeps no run.
 ///
 /// **The way back.** A mailbox of an actor knows the dispatcher that runs it
-/// only through a `Weak`, the one edge out of the mailbox.
+/// through a `Weak`. From its first hand-over until it closes it also keeps the
+/// executor and the system in its [`ExecutorLink`] (#101).
 // A closed mailbox accepts no new message, but a shared queue may outlive it.
 // Pekko promises less: a message that meets the close can vanish
 // (docs/pekko-differences/2412-late-send-to-closing-mailbox.yaml). So this is
@@ -167,8 +166,10 @@ pub(crate) struct Mailbox<C> {
   /// system whose dispatchers run on pools, or `None` when the caller
   /// drives the mailbox by hand (#256).
   pool_slot: Option<usize>,
-  /// The way from a thread of that executor into the system.
-  runner: Option<SlotRunner<C>>,
+  /// That executor and the way of its threads into the system, from the first
+  /// hand-over until the mailbox closes. Only the holder of the scheduled bit
+  /// reads or replaces it, and a close empties it for good without waiting.
+  link: CellSlot<Arc<ExecutorLink<C>>>,
   /// What the mailbox's dispatcher reports to about its actor (#1750).
   pub(crate) observer: DispatcherObserver,
   /// How the mailbox holds the executor of `pool_slot` until it closes.
@@ -255,7 +256,7 @@ impl<C: MailboxCell> Mailbox<C> {
       has_bounded_deque: false,
       has_plain_queue: false,
       pool_slot: None,
-      runner: None,
+      link: CellSlot::new(None),
       observer: DispatcherObserver::default(),
       attachment: None,
       limits,
@@ -331,7 +332,7 @@ impl<C: MailboxCell> Mailbox<C> {
     }
     for _ in 0..moved.get() {
       let Some(run) = self.reserve_teammate() else { break };
-      if !self.hand_over(ManualTask::Run(run)) {
+      if !run.hand_over() {
         rejected();
       }
     }
@@ -380,7 +381,7 @@ impl<C: MailboxCell> Mailbox<C> {
   /// `dispatcher.dispatch`: `enqueue` then `registerForExecution`).
   ///
   /// Returns `Ok(false)` when the message is queued but the executor refused
-  /// the ticket of this send twice ([`hand_over`](Self::hand_over)).
+  /// the ticket of this send twice ([`MailboxRun::hand_over`]).
   ///
   /// # Errors
   ///
@@ -394,13 +395,13 @@ impl<C: MailboxCell> Mailbox<C> {
       return Ok(Self::dispatch_calling_thread(mailbox, false));
     }
     mailbox.enqueue(envelope)?;
-    Ok(Self::reserve_for_message(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run))))
+    Ok(Self::reserve_for_message(mailbox).is_none_or(MailboxRun::hand_over))
   }
 
   /// Queues a normal router message during startup, or returns it for direct
   /// routing once the head has drained its startup work. The flag beside it
   /// is `false` when the message is queued but the executor refused the ticket
-  /// of this send twice ([`hand_over`](Self::hand_over)).
+  /// of this send twice ([`MailboxRun::hand_over`]).
   pub(crate) fn send_for_routing(
     mailbox: &Arc<Self>,
     buffering: &AtomicBool,
@@ -515,7 +516,7 @@ impl<C: MailboxCell> Mailbox<C> {
       return if is_system {
         Self::schedule_once(mailbox)
       } else {
-        Self::reserve_for_message(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)))
+        Self::reserve_for_message(mailbox).is_none_or(MailboxRun::hand_over)
       };
     }
     if !is_system && mailbox.is_suspended() {
@@ -549,7 +550,7 @@ impl<C: MailboxCell> Mailbox<C> {
       }
       let reserved = if is_system { Self::try_schedule(mailbox) } else { Self::reserve_for_message(mailbox) };
       if let Some(run) = reserved {
-        return mailbox.hand_over(ManualTask::Run(run));
+        return run.hand_over();
       }
       if mailbox.ctd_lock.is_held_by_other(context) {
         mailbox.ctd_lock.wait_for_release(context);
@@ -860,7 +861,6 @@ impl<C: MailboxCell> Mailbox<C> {
   /// The mailbox, run on and attached to the executor `slot` of its system's pools.
   pub(crate) fn with_pool_slot(mut self, slot: Option<usize>) -> Self {
     self.pool_slot = slot;
-    self.runner = self.slot_runner();
     self.attachment = slot.and_then(|slot| self.executor.upgrade().and_then(|executor| executor.pool()?.attach(slot)));
     self
   }
@@ -868,13 +868,13 @@ impl<C: MailboxCell> Mailbox<C> {
   /// The mailbox, on its own executor `slot` of the pools, shut down when it closes (`PinnedDispatcher`).
   pub(crate) fn with_pinned_slot(mut self, slot: usize) -> Self {
     self.pool_slot = Some(slot);
-    self.runner = self.slot_runner();
     self.attachment = Some(PoolAttachment::Pinned { slot });
     self
   }
 
-  fn slot_runner(&self) -> Option<SlotRunner<C>> {
-    self.executor.upgrade()?.slot_runner()
+  /// Returns the count of the live work of this mailbox's system.
+  pub(crate) fn reservations(&self) -> Option<&Arc<ReservationTracker>> {
+    self.reservations.as_ref()
   }
 
   /// Attaches `actor` to the dispatcher observer before publication (#1750).

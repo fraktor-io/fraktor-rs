@@ -24,7 +24,6 @@ use portable_atomic::{fence, Ordering};
 
 use crate::kernel::{
   dispatch::{
-    calling_thread::ManualTask,
     mailbox::{Mailbox, MailboxCell, Refused},
     message_queue::{ClassifiedEnvelope, UnstartedOffer},
   },
@@ -132,7 +131,7 @@ impl<C: MailboxCell> Mailbox<C> {
   ///
   /// Returns `false` when [`send`](Self::send) returns `Ok(false)`.
   pub(crate) fn dispatch_pushed(mailbox: &Arc<Self>) -> bool {
-    Self::try_schedule_after_fence(mailbox).is_none_or(|run| mailbox.hand_over(ManualTask::Run(run)))
+    Self::try_schedule_after_fence(mailbox).is_none_or(super::MailboxRun::hand_over)
   }
 
   /// Puts a normal message on the queue. When a bounded queue is full and

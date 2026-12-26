@@ -14,18 +14,24 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::*;
+//! A way into a system that runs nothing.
 
-impl WaitingRun {
-  /// Returns how many numbers have been drawn, and whether the run of the last
-  /// one waits here.
-  pub(crate) fn last(&self) -> (u64, bool) {
-    let word = WaitingRunWord::from_raw(self.0.load(Ordering::SeqCst));
-    (word.raw() / WaitingRunWord::NUMBER_UNIT, word.is_waiting())
+use crate::kernel::dispatch::mailbox::MailboxRun;
+use crate::kernel::dispatch::pool::{ExecutorLink, SlotRunner};
+use crate::kernel::sync::Arc;
+
+/// Lets the threads of the executors into no system, for a test that looks at
+/// what the executors get.
+pub(crate) struct NoSystem;
+
+impl<C> SlotRunner<C> for NoSystem {
+  fn run_ticket(&self, _slot: usize) {}
+
+  fn run_mailbox(&self, run: MailboxRun<C>, _link: &ExecutorLink<C>) {
+    drop(run);
   }
 
-  /// Returns the number of the last run that drew one.
-  pub(crate) fn last_number(&self) -> RunNumber {
-    WaitingRunWord::from_raw(self.0.load(Ordering::SeqCst)).number()
+  fn hold(&self) -> Option<Arc<dyn SlotRunner<C>>> {
+    Some(Arc::new(Self))
   }
 }

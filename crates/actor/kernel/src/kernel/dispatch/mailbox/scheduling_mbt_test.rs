@@ -84,7 +84,7 @@ use crate::kernel::{
     calling_thread::{ManualExecutor, ManualTask},
     mailbox::{AcquireCell, Mailbox, MailboxCell, MailboxRun, MailboxStatus, Next},
     message_queue::UnboundedQueue,
-    pool::DispatcherPool,
+    pool::{DispatcherPool, ExecutorLink, SlotRunner},
     RunLimits, SystemMessage, Throughput,
   },
   executor::NoOpBoundary,
@@ -303,6 +303,22 @@ impl DispatcherExecutor for Shutter {
   }
 }
 
+/// Counts the runs that the threads of the executor bring.
+struct Takes(Arc<AtomicI64>);
+
+impl SlotRunner<Probe> for Takes {
+  fn run_ticket(&self, _slot: usize) {}
+
+  fn run_mailbox(&self, run: MailboxRun<Probe>, _link: &ExecutorLink<Probe>) {
+    self.0.fetch_add(1, Ordering::Relaxed);
+    drop(run);
+  }
+
+  fn hold(&self) -> Option<Arc<dyn SlotRunner<Probe>>> {
+    Some(Arc::new(Self(Arc::clone(&self.0))))
+  }
+}
+
 /// The dispatcher of the replayed mailbox: a real list of work on a pool of
 /// one executor, the runs its tickets took, and the refusals it reported.
 struct Pool {
@@ -328,14 +344,7 @@ impl Pool {
     );
     let taken = Arc::new(AtomicI64::new(0));
     let takes = Arc::clone(&taken);
-    manual.install_pool(
-      pool,
-      Arc::new(move |_, mailbox: Option<Arc<Mailbox<Probe>>>| {
-        if mailbox.and_then(Mailbox::claim_waiting).is_some() {
-          takes.fetch_add(1, Ordering::Relaxed);
-        }
-      }),
-    );
+    manual.install_pool(pool, Arc::new(Takes(takes)));
     Self { manual, executor, taken, rejected }
   }
 

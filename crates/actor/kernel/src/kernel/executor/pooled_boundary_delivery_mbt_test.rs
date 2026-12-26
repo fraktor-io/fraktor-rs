@@ -218,7 +218,7 @@ impl Scene {
       drop(held.waiting_run);
       held.mailbox.set_as_idle();
       if let Some(run) = Mailbox::try_schedule(&held.mailbox) {
-        let _ = held.mailbox.hand_over(ManualTask::Run(run));
+        let _ = run.hand_over();
       }
     }
     self.last_action = "finishRun".to_owned();

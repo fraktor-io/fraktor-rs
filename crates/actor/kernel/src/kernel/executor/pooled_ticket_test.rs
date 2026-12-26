@@ -336,11 +336,10 @@ fn a_supervise_and_a_message_for_the_system_guardian_run_one_at_a_time() {
 
 /// A system message takes none of the system's locks on its way to the list of
 /// its mailbox, as in Pekko's `systemDispatch` (`Dispatcher.scala:94-98`). The run
-/// that the first one asks for takes the two that find its executor
-/// (`DispatcherPool::slots` and `LazyDispatcherExecutor::state`), which stage 4 of
-/// #2480 has to take away.
+/// that the first one asks for takes none either, because the mailbox knows its
+/// executor since its first hand-over (`Dispatcher.scala:62-65, 146-171`, #101).
 #[test]
-fn a_system_message_takes_only_the_two_locks_that_find_the_executor() {
+fn a_system_message_takes_no_lock_of_the_system() {
   let (pool, locks) = (HeldPool::default(), Arc::new(SectionLocks::default()));
   let factory = Arc::clone(&locks) as Arc<dyn LockFactory>;
   let executor = pooled_executor("SystemMessageLocks", &Arc::new(ChannelBoundary::new()), &pool, factory);
@@ -350,7 +349,7 @@ fn a_system_message_takes_only_the_two_locks_that_find_the_executor() {
 
   let before = locks.count();
   assert!(Mailbox::system_send(&mailbox, SystemMessage::Suspend).is_ok());
-  assert_eq!(locks.count() - before, 2, "the hand-over finds the executor of the pool");
+  assert_eq!(locks.count(), before, "the mailbox knows its executor");
   let before = locks.count();
   assert!(Mailbox::system_send(&mailbox, SystemMessage::Suspend).is_ok());
   assert_eq!(locks.count(), before, "a message to a mailbox whose run waits");

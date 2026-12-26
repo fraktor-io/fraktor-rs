@@ -5,23 +5,31 @@
 // How the run of a mailbox reaches an executor directly through the mailbox's
 // waiting-run slot without a shared list or end-time gather (#105, #1564, #2446).
 //
-// The executor gets the mailbox itself, called a box here (#2480). A box knows
-// no number, so the thread that runs it takes whichever run waits. The number
-// in `boxes` only names the hand-over that the box came from, for the replay.
-// The sender keeps the number of its run, to take back no newer one.
+// The executor gets the mailbox itself, called a box here (#2480). The box owns
+// the run that waits in the mailbox. Whoever has the box runs it, or gives the
+// run up together with its share of the live work when the box is dropped. A
+// run has no number in the kernel. The numbers here only name the hand-overs,
+// for the replay and for the rule that nobody takes the run of another one.
 //
-// The rules count contexts by sums and not by the sizes of filtered sets, and
-// `owned` counts the boxes that own a run. The solver of `quint verify` compares
-// all pairs of elements for the size of a set.
+// A mailbox keeps a link to its executor from its first hand-over until it
+// closes (#101). The link is "old" once the dispatcher has another executor.
+//
+// The rules count contexts by sums and not by the sizes of filtered sets. The
+// solver of `quint verify` compares all pairs of elements for the size of a set.
 //
 // Pekko v2.0.0, actor/src/main/scala/org/apache/pekko:
 //   dispatch/Dispatcher.scala:146-171 : `registerForExecution` hands the
-//       mailbox that won the scheduled bit to the executor, retries once on
-//       rejection, then clears the bit and reports the error.
+//       mailbox that won the scheduled bit to the executor, reads
+//       `executorService` again and retries once on rejection, then clears the
+//       bit and reports the error.
+//   dispatch/Dispatcher.scala:52-66, 135-139 : the executor is made when work
+//       first comes, and `shutdown` puts a new delegate in its place.
 //   dispatch/Mailbox.scala:216-238, 262-272 : the scheduled bit and `run`,
 //       which clears the bit at the end and re-schedules when messages remain.
 //   dispatch/AbstractDispatcher.scala:279-285 : `unregister` closes the mailbox
 //       of a stopping actor.
+//   dispatch/AbstractDispatcher.scala:201-206 : `detach` ends the use of the
+//       dispatcher, after which the mailbox knows its executor no longer.
 //
 // Stage 2 (#2446) simplification:
 //   - Guardians have their own mailboxes, so the shared manual list carries no
@@ -54,14 +62,19 @@ module dispatcher_direct_run_steps {
     last: str -> int,
     msgs: str -> int,
     boxes: Set[Ref],
-    // The boxes of each mailbox that own their run, which only `boxOwnsRun` has.
-    owned: str -> int,
+    // Mailboxes whose box the executor lost. They stay scheduled without a run,
+    // as Pekko's do: only a run or a second rejection clears the bit.
+    lost: str -> bool,
+    // What each mailbox keeps of its executor: "none", "now" or "old".
+    link: str -> str,
     shares: int,
     alive: bool,
     open: bool,
     pc: int -> str,
     at: int -> str,
     no: int -> int,
+    // The executor that each context hands its mailbox to, as in `link`.
+    asked: int -> str,
     sends: int,
     refusals: int,
     refusedIdle: str -> bool,
@@ -72,6 +85,9 @@ module dispatcher_direct_run_steps {
   pure val SHUT = { sends: 3, refusals: 2, shut: true, dies: true }
   pure val ALL = { sends: 10, refusals: 4, shut: true, dies: true }
 
+  pure def unlinked: str -> str = MAILBOXES.mapBy(_ => "none")
+
+  // The actors are new, and no mailbox has been handed over.
   pure def start(mode: str, scope: Scope): State = {
     mode: mode,
     scope: scope,
@@ -81,17 +97,25 @@ module dispatcher_direct_run_steps {
     last: MAILBOXES.mapBy(_ => 0),
     msgs: MAILBOXES.mapBy(_ => 0),
     boxes: Set(),
-    owned: MAILBOXES.mapBy(_ => 0),
+    lost: MAILBOXES.mapBy(_ => false),
+    link: unlinked,
     shares: 0,
     alive: true,
     open: true,
     pc: CTX.mapBy(_ => "idle"),
     at: CTX.mapBy(_ => "a"),
     no: CTX.mapBy(_ => 0),
+    asked: CTX.mapBy(_ => "none"),
     sends: 0,
     refusals: 0,
     refusedIdle: MAILBOXES.mapBy(_ => false),
     tookNewer: false,
+  }
+
+  // The actors have had their first runs, so each mailbox knows its executor.
+  pure def started(mode: str, scope: Scope): State = {
+    ...start(mode, scope),
+    link: MAILBOXES.mapBy(_ => "now"),
   }
 
   pure def among(t: State, pcs: Set[str]): Set[int] = CTX.filter(c => pcs.contains(t.pc.get(c)))
@@ -120,14 +144,12 @@ module dispatcher_direct_run_steps {
       bit(isAt(t, 11, m, "won")), bit(isAt(t, 12, m, "won")),
     )
 
-  pure def inBoxes(t: State, m: str): int =
-    if (t.mode != "boxOwnsRun") 0 else t.owned.get(m) + handingOn(t, m)
-
   pure def places(t: State, m: str): int =
-    wonOn(t, m) + runningOn(t, m) + inBoxes(t, m) + bit(t.waiting.get(m) != 0)
+    wonOn(t, m) + runningOn(t, m) + bit(t.waiting.get(m) != 0)
 
+  // A mailbox is scheduled exactly while it has a run or the executor lost it.
   pure def oneRunPerMailbox(t: State): bool = MAILBOXES.forall(m =>
-    t.closed.get(m) or places(t, m) == bit(t.sched.get(m))
+    t.closed.get(m) or places(t, m) + bit(t.lost.get(m)) == bit(t.sched.get(m))
   )
 
   pure def oneRunner(t: State): bool = MAILBOXES.forall(m => runningOn(t, m) <= 1)
@@ -138,7 +160,7 @@ module dispatcher_direct_run_steps {
   pure def sharesBalanced(t: State): bool = t.shares == live(t)
 
   pure def numberHasABox(t: State): bool = MAILBOXES.forall(m =>
-    t.waiting.get(m) == 0 or not(t.alive)
+    t.waiting.get(m) == 0
       or t.boxes.contains((m, t.waiting.get(m)))
       or CTX.exists(c => handing(t, c, m) and t.no.get(c) == t.waiting.get(m))
   )
@@ -158,8 +180,9 @@ module dispatcher_direct_run_steps {
     t.msgs.get(m) == 0 or t.sched.get(m) or t.closed.get(m) or t.refusedIdle.get(m)
   )
 
+  // Neither a run nor a link, which would keep the executor and the system.
   pure def closedKeepsNothing(t: State): bool = MAILBOXES.forall(m =>
-    not(t.closed.get(m)) or t.waiting.get(m) == 0
+    not(t.closed.get(m)) or (t.waiting.get(m) == 0 and t.link.get(m) == "none")
   )
 
   pure def closeIsAnnounced(t: State): bool =
@@ -168,11 +191,14 @@ module dispatcher_direct_run_steps {
   pure def quiet(t: State): bool = CTX.forall(c => t.pc.get(c) == "idle")
 
   pure def quietMeansNothingLeft(t: State): bool =
-    not(quiet(t) and t.alive and t.open and t.boxes == Set())
+    not(quiet(t) and t.open and t.boxes == Set())
       or (t.shares == 0 and MAILBOXES.forall(m => t.waiting.get(m) == 0))
 
   pure def goto(t: State, c: int, p: str): State = { ...t, pc: t.pc.set(c, p) }
-  pure def done(t: State, c: int): State = { ...t, pc: t.pc.set(c, "idle"), at: t.at.set(c, "a"), no: t.no.set(c, 0) }
+  pure def done(t: State, c: int): State = {
+    ...t,
+    pc: t.pc.set(c, "idle"), at: t.at.set(c, "a"), no: t.no.set(c, 0), asked: t.asked.set(c, "none"),
+  }
 
   pure def sent(t: State, c: int, m: str): State = {
     val u = { ...t, msgs: t.msgs.setBy(m, x => x + 1), sends: t.sends + 1, refusedIdle: t.refusedIdle.set(m, false) }
@@ -185,60 +211,92 @@ module dispatcher_direct_run_steps {
     if (t.closed.get(m) and t.mode != "noRecheck") done({ ...t, shares: t.shares - 1 }, c)
     else {
       val n = t.last.get(m) + 1
-      val u = { ...t, last: t.last.set(m, n), no: t.no.set(c, n) }
-      if (t.mode == "boxOwnsRun") goto(u, c, "hand")
-      else goto({ ...u, waiting: t.waiting.set(m, n) }, c, "hand")
+      val asks = if (t.link.get(m) == "none") "now" else t.link.get(m)
+      goto({
+        ...t,
+        last: t.last.set(m, n),
+        no: t.no.set(c, n),
+        waiting: t.waiting.set(m, n),
+        link: if (t.closed.get(m)) t.link else t.link.set(m, asks),
+        asked: t.asked.set(c, asks),
+      }, c, "hand")
     }
   }
 
+  // An executor that lives and has not been replaced takes the mailbox, at the
+  // first or at the second time of asking. The end of the system leaves no
+  // executor to ask again.
+  pure def mayAccept(t: State, c: int): bool = and {
+    t.alive,
+    t.asked.get(c) == "now",
+    t.pc.get(c) == "hand" or (t.pc.get(c) == "refused" and t.open),
+  }
+
   pure def accepted(t: State, c: int): State =
-    done({
-      ...t,
-      boxes: t.boxes.union(Set((t.at.get(c), t.no.get(c)))),
-      owned: if (t.mode == "boxOwnsRun") t.owned.setBy(t.at.get(c), x => x + 1) else t.owned,
-    }, c)
+    done({ ...t, boxes: t.boxes.union(Set((t.at.get(c), t.no.get(c)))) }, c)
 
-  pure def refusedOnce(t: State, c: int): State =
-    goto({ ...t, refusals: if (t.alive) t.refusals + 1 else t.refusals }, c, "refused")
+  // An executor that lives chooses to refuse. A dead or a replaced one must.
+  pure def refusalCounted(t: State, c: int): int =
+    if (t.alive and t.asked.get(c) != "old") t.refusals + 1 else t.refusals
 
+  // The sender gives up the run that waits, and its mailbox becomes idle.
+  pure def refusedForGood(t: State, c: int): State = {
+    val m = t.at.get(c)
+    done({ ...t, sched: t.sched.set(m, false), shares: t.shares - 1, waiting: t.waiting.set(m, 0) }, c)
+  }
+
+  // The mailbox gets the executor that its dispatcher has now, and the sender
+  // asks that one. The mode "staleGivesUp" does not ask again.
+  pure def refusedOnce(t: State, c: int): State = {
+    val m = t.at.get(c)
+    val u = { ...t, refusals: refusalCounted(t, c) }
+    if (u.mode == "staleGivesUp") refusedForGood(u, c)
+    else goto({
+      ...u,
+      link: if (u.closed.get(m)) u.link else u.link.set(m, "now"),
+      asked: u.asked.set(c, "now"),
+    }, c, "refused")
+  }
+
+  // The refused box gives up the run that waits. It knows no number, so
+  // `tookNewer` records whether that was the run of another hand-over. Without
+  // a run there, a close has taken it.
   pure def refusedTwice(t: State, c: int): State = {
     val m = t.at.get(c)
-    val own = t.mode == "boxOwnsRun" or t.waiting.get(m) == t.no.get(c)
-    val u = { ...t, refusals: if (t.alive) t.refusals + 1 else t.refusals }
-    if (u.mode == "refusedLeaves") done(u, c)
-    else if (own or (u.mode == "refusalByMailbox" and u.waiting.get(m) != 0))
-      done({
-        ...u,
-        sched: if (u.mode == "refusedStaysScheduled") u.sched else u.sched.set(m, false),
-        shares: u.shares - 1,
-        waiting: if (u.mode == "refusedKeepsNumber") u.waiting else u.waiting.set(m, 0),
-        refusedIdle: u.refusedIdle.set(m, own),
-        tookNewer: u.tookNewer or not(own),
-      }, c)
-    else done(u, c)
+    val u = { ...t, refusals: refusalCounted(t, c) }
+    val given = refusedForGood(u, c)
+    if (u.mode == "refusedLeaves" or u.waiting.get(m) == 0) done(u, c)
+    else {
+      ...given,
+      sched: if (u.mode == "refusedStaysScheduled") u.sched else given.sched,
+      waiting: if (u.mode == "refusedKeepsNumber") u.waiting else given.waiting,
+      refusedIdle: u.refusedIdle.set(m, true),
+      tookNewer: u.tookNewer or u.waiting.get(m) != u.no.get(c),
+    }
   }
 
   pure def ranBox(t: State, w: int, r: Ref): State = {
     val m = r._1
-    val u = {
-      ...t,
-      boxes: t.boxes.exclude(Set(r)),
-      owned: if (t.mode == "boxOwnsRun") t.owned.setBy(m, x => x - 1) else t.owned,
-    }
-    val n = if (u.mode == "boxOwnsRun") r._2 else u.waiting.get(m)
-    if (not(u.open) or u.mode == "boxRunsNothing") u
-    else if (n != 0) goto({ ...u, waiting: u.waiting.set(m, 0), at: u.at.set(w, m), no: u.no.set(w, n) }, w, "running")
-    else u
+    val u = { ...t, boxes: t.boxes.exclude(Set(r)) }
+    val n = u.waiting.get(m)
+    if (not(u.open) or u.mode == "boxRunsNothing" or n == 0) u
+    else goto({
+      ...u,
+      waiting: u.waiting.set(m, 0),
+      at: u.at.set(w, m),
+      no: u.no.set(w, n),
+      asked: u.asked.set(w, u.link.get(m)),
+    }, w, "running")
   }
 
+  // The thread hands the mailbox over again to the executor that it came from.
   pure def finished(t: State, w: int): State = {
     val m = t.at.get(w)
     val left = if (t.msgs.get(m) > 0) t.msgs.get(m) - 1 else 0
     val u = { ...t, msgs: t.msgs.set(m, left) }
     if (left > 0 and not(u.closed.get(m)) and u.open and u.mode != "noLookAgain") {
       val n = u.last.get(m) + 1
-      if (u.mode == "boxOwnsRun") goto({ ...u, last: u.last.set(m, n), no: u.no.set(w, n) }, w, "hand")
-      else goto({ ...u, last: u.last.set(m, n), waiting: u.waiting.set(m, n), no: u.no.set(w, n) }, w, "hand")
+      goto({ ...u, last: u.last.set(m, n), waiting: u.waiting.set(m, n), no: u.no.set(w, n) }, w, "hand")
     } else {
       done({ ...u, sched: u.sched.set(m, false), shares: u.shares - 1 }, w)
     }
@@ -246,7 +304,10 @@ module dispatcher_direct_run_steps {
 
   pure def stoppedInRun(t: State, w: int): State = {
     val m = t.at.get(w)
-    done({ ...t, closed: t.closed.set(m, true), msgs: t.msgs.set(m, 0), shares: t.shares - 1 }, w)
+    done({
+      ...t,
+      closed: t.closed.set(m, true), msgs: t.msgs.set(m, 0), link: t.link.set(m, "none"), shares: t.shares - 1,
+    }, w)
   }
 
   pure def closedMailbox(t: State, m: str): State = {
@@ -256,6 +317,7 @@ module dispatcher_direct_run_steps {
       closed: t.closed.set(m, true),
       msgs: t.msgs.set(m, 0),
       waiting: if (t.mode == "closeKeepsNumber") t.waiting else t.waiting.set(m, 0),
+      link: if (t.mode == "closeKeepsLink") t.link else t.link.set(m, "none"),
       shares: if (had and t.mode != "closeKeepsShare") t.shares - 1 else t.shares,
     }
   }
@@ -268,22 +330,43 @@ module dispatcher_direct_run_steps {
       closed: MAILBOXES.mapBy(_ => true),
       msgs: MAILBOXES.mapBy(_ => 0),
       waiting: MAILBOXES.mapBy(_ => 0),
+      link: unlinked,
       shares: t.shares - dropped,
     }
   }
 
+  // Whether the run that waits in `m` belongs to a box of the executor.
+  pure def boxHasRun(t: State, m: str): bool =
+    t.waiting.get(m) != 0 and t.boxes.exists(r => r._1 == m)
+
+  // The executor dies with its boxes. Each box gives its run and its share of
+  // the live work up as it is dropped, so the end of the system waits for
+  // neither. The mode "lostBoxKeepsRun" leaves both behind.
   pure def died(t: State): State = {
+    val gone = if (t.mode == "lostBoxKeepsRun") Set() else MAILBOXES.filter(m => boxHasRun(t, m))
+    {
+      ...t,
+      alive: false,
+      boxes: Set(),
+      waiting: MAILBOXES.mapBy(m => if (m.in(gone)) 0 else t.waiting.get(m)),
+      lost: MAILBOXES.mapBy(m => m.in(gone) or t.lost.get(m)),
+      shares: t.shares - bit("a".in(gone)) - bit("b".in(gone)),
+    }
+  }
+
+  // The dispatcher shuts its executor down and makes another one for the next
+  // caller. The old one still runs the boxes that it took, and refuses the rest.
+  pure def replaced(t: State): State = {
     ...t,
-    alive: false,
-    boxes: Set(),
-    owned: MAILBOXES.mapBy(_ => 0),
-    shares: t.shares - t.owned.get("a") - t.owned.get("b"),
+    link: MAILBOXES.mapBy(m => if (t.link.get(m) == "now") "old" else t.link.get(m)),
+    asked: CTX.mapBy(c => if (t.asked.get(c) == "now") "old" else t.asked.get(c)),
   }
 
   pure def free(t: State, c: int, group: Set[int]): bool =
     t.pc.get(c) == "idle" and group.forall(d => t.pc.get(d) == "idle" implies c <= d)
 
-  pure def mayRefuse(t: State): bool = t.refusals < t.scope.refusals or not(t.alive)
+  pure def mayRefuse(t: State, c: int): bool =
+    t.refusals < t.scope.refusals or not(t.alive) or t.asked.get(c) == "old"
 
   pure def noneRuns(t: State): bool = CTX.forall(c => t.pc.get(c) != "running")
 
@@ -299,18 +382,20 @@ module dispatcher_direct_run_steps {
     nondet c = oneOf(CALLERS)
     all { t.pc.get(c) == "won", go(submitted(t, c)) },
     nondet c = oneOf(CTX)
-    all { t.pc.get(c) == "hand", t.alive, go(accepted(t, c)) },
+    all { mayAccept(t, c), go(accepted(t, c)) },
     nondet c = oneOf(CALLERS)
     all { t.scope.shut, free(t, c, CALLERS), t.open, noneRuns(t), go(shutSystem(t)) },
     all { t.scope.dies, t.alive, go(died(t)) },
   }
 
-  // A hand-over that the executor refuses, and the close that can come between.
+  // A hand-over that the executor refuses, and what can come between: the close
+  // of a mailbox, and another executor of the dispatcher.
   action stepOfRefusal(t: State, go: State => bool): bool = any {
     nondet c = oneOf(CTX)
-    all { t.pc.get(c) == "hand", mayRefuse(t), go(refusedOnce(t, c)) },
+    all { t.pc.get(c) == "hand", mayRefuse(t, c), go(refusedOnce(t, c)) },
     nondet c = oneOf(CTX)
     all { t.pc.get(c) == "refused", go(refusedTwice(t, c)) },
+    all { t.alive, t.open, go(replaced(t)) },
     nondet c = oneOf(CALLERS)
     nondet m = oneOf(MAILBOXES)
     all { free(t, c, CALLERS), t.open, not(t.closed.get(m)), CTX.forall(d => not(isAt(t, d, m, "running"))), go(closedMailbox(t, m)) },
@@ -339,7 +424,8 @@ module dispatcher_direct_run_steps {
   // The first state of the model.
   action startOf(go: State => bool): bool = {
     nondet scope = oneOf(Set(CORE, SHUT, ALL))
-    go(start("none", scope))
+    nondet isStarted = Bool.oneOf()
+    go(if (isStarted) started("none", scope) else start("none", scope))
   }
 
   pure def rulesKept(t: State): bool = and {
@@ -359,12 +445,13 @@ module dispatcher_direct_run_steps {
   // What the proof by induction needs besides `invariant`. All of it holds in
   // the mode "none", which is the only one that `startOf` starts.
   pure val PLACES = Set("idle", "won", "hand", "refused", "running")
+  pure val LINKS = Set("none", "now", "old")
 
   pure def inRange(t: State): bool = and {
     t.mode == "none",
-    CTX.forall(c => t.pc.get(c).in(PLACES) and t.at.get(c).in(MAILBOXES)),
+    CTX.forall(c => t.pc.get(c).in(PLACES) and t.at.get(c).in(MAILBOXES) and t.asked.get(c).in(LINKS)),
     t.boxes.forall(r => r._1.in(MAILBOXES)),
-    MAILBOXES.forall(m => t.owned.get(m) == 0 and t.last.get(m) >= 0),
+    MAILBOXES.forall(m => t.link.get(m).in(LINKS) and t.last.get(m) >= 0),
   }
 
   // The run that waits, and the run that a context hands over, have the last
@@ -378,6 +465,12 @@ module dispatcher_direct_run_steps {
   // while a context hands it over.
   pure def handedRunWaits(t: State): bool = MAILBOXES.forall(m =>
     t.closed.get(m) or t.waiting.get(m) != 0
+      or (t.boxes.forall(r => r._1 != m) and CTX.forall(c => not(handing(t, c, m))))
+  )
+
+  // A thread that runs a mailbox, and a sender that is refused, find the link.
+  pure def handedMailboxIsLinked(t: State): bool = MAILBOXES.forall(m =>
+    t.closed.get(m) or t.link.get(m) != "none"
       or (t.boxes.forall(r => r._1 != m) and CTX.forall(c => not(handing(t, c, m))))
   )
 
@@ -396,7 +489,9 @@ module dispatcher_direct_run_steps {
 
   // An idle context keeps nothing of what it did before.
   pure def idleKeepsNothing(t: State): bool =
-    CTX.forall(c => t.pc.get(c) == "idle" implies (t.at.get(c) == "a" and t.no.get(c) == 0))
+    CTX.forall(c => t.pc.get(c) == "idle" implies (
+      t.at.get(c) == "a" and t.no.get(c) == 0 and t.asked.get(c) == "none"
+    ))
 
   pure def helpersKept(t: State): bool = and {
     inRange(t),
@@ -404,12 +499,13 @@ module dispatcher_direct_run_steps {
     idleKeepsNothing(t),
     numbersAreTheLast(t),
     handedRunWaits(t),
+    handedMailboxIsLinked(t),
   }
 
   // Any state that keeps the rules, as the start of a step. The rules are assumed
   // here and not in the step, where the solver would get them for each action
-  // again. The numbers have no bound. Three fields are not chosen, since the
-  // rules leave them one value: `mode`, `owned` and `tookNewer`. They also
+  // again. The numbers have no bound. Two fields are not chosen, since the
+  // rules leave them one value: `mode` and `tookNewer`. They also
   // leave a mailbox no other box than the one with its last number, so a choice
   // says only whether that box exists.
   action anyStateKept(go: State => bool): bool = {
@@ -424,6 +520,9 @@ module dispatcher_direct_run_steps {
     nondet pc = CTX.setOfMaps(PLACES).oneOf()
     nondet at = CTX.setOfMaps(MAILBOXES).oneOf()
     nondet no = CTX.setOfMaps(Int).oneOf()
+    nondet asked = CTX.setOfMaps(LINKS).oneOf()
+    nondet link = MAILBOXES.setOfMaps(LINKS).oneOf()
+    nondet lost = MAILBOXES.setOfMaps(Bool).oneOf()
     nondet shares = Int.oneOf()
     nondet sends = Int.oneOf()
     nondet refusals = Int.oneOf()
@@ -432,8 +531,8 @@ module dispatcher_direct_run_steps {
     val chosen = {
       mode: "none", scope: scope, sched: sched, closed: closed, waiting: waiting, last: last, msgs: msgs,
       boxes: MAILBOXES.filter(m => boxed.get(m)).map(m => (m, last.get(m))),
-      owned: MAILBOXES.mapBy(_ => 0),
-      shares: shares, alive: alive, open: open, pc: pc, at: at, no: no, sends: sends, refusals: refusals,
+      lost: lost, link: link,
+      shares: shares, alive: alive, open: open, pc: pc, at: at, no: no, asked: asked, sends: sends, refusals: refusals,
       refusedIdle: refusedIdle, tookNewer: false,
     }
     all { rulesKept(chosen), helpersKept(chosen), go(chosen) }
@@ -490,33 +589,17 @@ module dispatcher_direct_run_impl {
     .then(startWith("none", SHUT)).expect(keptByEachStep)
     .then(startWith("none", ALL)).expect(keptByEachStep)
 
-  // #1564: a refused sender whose own run was already claimed leaves a newer
-  // run in the mailbox untouched, whereas `refusalByMailbox` steals it.
-  run refusalByMailboxViolatesContractTest = {
-    val t0 = start("refusalByMailbox", CORE)
-    val t1 = sent(t0, 1, "a")
-    val t2 = submitted(t1, 1)
-    val t3 = refusedOnce(t2, 1)
-    // Simulate another worker having run (a, 1) and a newer run (a, 2) now waiting.
-    val t4 = { ...t3, waiting: t3.waiting.set("a", 2), last: t3.last.set("a", 2), shares: 1 }
-    val t5 = refusedTwice(t4, 1)
-    observedAt(t5)
-      .expect(not(refusalTakesItsOwn(s)) and not(contractKept))
-  }
+  // The first state of the replay keeps the rules as well.
+  run startedStateTest = observedAt(started("none", ALL)).expect(keptByEachStep)
 
-  // A box knows no number. If an executor kept a mailbox whose run was taken
-  // back, that box would run the newer run, and the box of that run nothing.
-  run boxTakesTheRunThatWaitsTest = {
-    val t0 = submitted(sent(start("none", CORE), 1, "a"), 1)
-    val t1 = { ...accepted(t0, 1), waiting: t0.waiting.set("a", 2), last: t0.last.set("a", 2) }
-    val t2 = { ...t1, boxes: Set(("a", 1), ("a", 2)) }
-    val t3 = ranBox(t2, 11, ("a", 1))
-    val t4 = ranBox(t3, 12, ("a", 2))
-    observedAt(t4)
-      .expect(and {
-        s.pc.get(11) == "running", s.no.get(11) == 2, s.pc.get(12) == "idle",
-        oneRunner(s), oneRunPerMailbox(s), contractKept,
-      })
+  // Why the box gives its run up before its mailbox becomes idle (#1564). A
+  // sender that found the mailbox idle first would leave a newer run there, and
+  // the box, which knows no number, would take it.
+  run idleBeforeGivingUpViolatesContractTest = {
+    val t0 = refusedOnce(submitted(sent(start("none", CORE), 1, "a"), 1), 1)
+    val t1 = { ...t0, waiting: t0.waiting.set("a", 2), last: t0.last.set("a", 2) }
+    observedAt(refusedTwice(t1, 1))
+      .expect(not(refusalTakesItsOwn(s)) and not(contractKept))
   }
 }
 
@@ -560,13 +643,14 @@ module dispatcher_direct_run_replay {
     | StopInRun({ c: int })
     | Close({ c: int, m: str })
     | Shut({ c: int })
+    | Replace
     | Die
     | Rest
 
   var lastStep: Step
 
   action begin(mode: str): bool = all {
-    startWith(mode, ALL),
+    observedAt(started(mode, ALL)),
     lastStep' = Init,
   }
 
@@ -588,13 +672,12 @@ module dispatcher_direct_run_replay {
     takeStep(submitted(s, c), Submit({ c: c })),
   }
   action rAccept(c: int): bool = all {
-    s.pc.get(c) == "hand",
-    s.alive,
+    mayAccept(s, c),
     takeStep(accepted(s, c), Accept({ c: c })),
   }
   action rRefuse(c: int): bool = all {
     s.pc.get(c) == "hand",
-    mayRefuse(s),
+    mayRefuse(s, c),
     takeStep(refusedOnce(s, c), Refuse({ c: c })),
   }
   action rRefuseAgain(c: int): bool = all {
@@ -627,6 +710,11 @@ module dispatcher_direct_run_replay {
     CTX.forall(d => s.pc.get(d) != "running"),
     takeStep(shutSystem(s), Shut({ c: c })),
   }
+  action rReplace: bool = all {
+    s.alive,
+    s.open,
+    takeStep(replaced(s), Replace),
+  }
   action rDie: bool = all {
     s.alive,
     takeStep(died(s), Die),
@@ -658,7 +746,7 @@ module dispatcher_direct_run_replay {
     all {
       among(s, Set("refused")) != Set(),
       nondet c = oneOf(among(s, Set("refused")))
-      rRefuseAgain(c),
+      any { rAccept(c), rRefuseAgain(c) },
     },
     all {
       among(s, Set("running")) != Set(),
@@ -691,6 +779,7 @@ module dispatcher_direct_run_replay {
           },
         },
         all { chance == 4, rDie },
+        all { chance >= 7, chance <= 9, rReplace },
         all {
           among(s, Set("running")) != Set(),
           nondet w = oneOf(among(s, Set("running")))
@@ -718,6 +807,7 @@ module dispatcher_direct_run_replay {
     begin(mode).then(handsOver(1, "a")).then(rClose(1, "a"))
   run closedBoxTest = closedBoxSeq("none").then(rRunBox(11, ("a", 1))).expect(invariant and quiet(s) and s.shares == 0)
   run closeKeepsNumberTest = closedBoxSeq("closeKeepsNumber").expect(not(closedKeepsNothing(s)))
+  run closeKeepsLinkTest = closedBoxSeq("closeKeepsLink").expect(not(closedKeepsNothing(s)) and not(contractKept))
   run closeKeepsShareTest = closedBoxSeq("closeKeepsShare").expect(not(sharesBalanced(s)))
 
   // The box is the way of its run into the system, so a box that takes nothing
@@ -732,10 +822,23 @@ module dispatcher_direct_run_replay {
     .expect(invariant and quiet(s) and s.shares == 0)
   run noLookAgainTest = secondMessageSeq("noLookAgain").expect(not(noStrandedMessage(s)))
 
+  // The executor is lost with a box. The box gives up its run and its share, and
+  // the mailbox stays scheduled, so a later message reserves nothing.
   action lostBoxSeq(mode: str): bool =
     begin(mode).then(handsOver(1, "a")).then(rDie)
-  run lostBoxTest = lostBoxSeq("none").expect(invariant and s.waiting.get("a") == 1 and s.shares == 1)
-  run boxOwnsRunTest = lostBoxSeq("boxOwnsRun").expect(not(oneRunPerMailbox(s)))
+  run lostBoxTest = lostBoxSeq("none").then(rSend(1, "a"))
+    .expect(invariant and quiet(s) and s.sched.get("a") and s.waiting.get("a") == 0 and s.shares == 0)
+  run lostBoxKeepsRunTest = lostBoxSeq("lostBoxKeepsRun")
+    .expect(not(numberHasABox(s)) and not(quietMeansNothingLeft(s)))
+
+  // A mailbox keeps the executor of its first hand-over. Once that one has been
+  // replaced it refuses, and the retry reaches the executor that is there now.
+  action staleExecutorSeq(mode: str): bool =
+    begin(mode).then(rReplace).then(rSend(1, "a")).then(rSubmit(1)).then(rRefuse(1))
+  run staleExecutorTest = staleExecutorSeq("none").then(rAccept(1)).then(rRunBox(11, ("a", 1))).then(rFinish(11))
+    .then(handsOver(1, "a"))
+    .expect(invariant and quiet(s) and s.link.get("a") == "now" and s.boxes == Set(("a", 2)))
+  run staleGivesUpTest = staleExecutorSeq("staleGivesUp").expect(not(noStrandedMessage(s)))
 
   action shutWithABoxSeq(mode: str): bool =
     begin(mode).then(handsOver(1, "a")).then(rShut(1))

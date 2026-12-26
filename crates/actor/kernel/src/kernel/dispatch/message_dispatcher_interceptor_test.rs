@@ -58,7 +58,7 @@ use crate::kernel::dispatch::{
 use crate::kernel::executor::ActorCell;
 use crate::kernel::message::{Envelope, Message};
 use crate::kernel::sync::{Arc, SpinLockFactory, Weak};
-use crate::kernel::tests::{dilated, ChannelBoundary, CondvarSignal};
+use crate::kernel::tests::{dilated, ChannelBoundary, CondvarSignal, NoSystem};
 
 // Replays specs/dispatcher_interceptor.qnt traces on a system (#1750).
 mod message_dispatcher_interceptor_mbt_test;
@@ -386,7 +386,7 @@ fn dropped_bound_mailbox_without_close_still_unregisters_once() {
   );
   let pool = DispatcherPool::with_dispatchers(vec![lazy], None, None, Box::new(|_| {}), &SpinLockFactory);
   let manual = Arc::new(ManualExecutor::<ActorCell>::new(0, None, &SpinLockFactory));
-  manual.install_pool(pool, Arc::new(|_, _| {}));
+  manual.install_pool(pool, Arc::new(NoSystem));
   let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
   let refused: Arc<dyn Fn(Envelope) + Send + Sync> = Arc::new(|_| {});
   let mailbox = Arc::new(
@@ -503,7 +503,7 @@ fn panicking_register_still_finishes_lifecycle_so_later_close_unregisters() {
   );
   let pool = DispatcherPool::with_dispatchers(vec![lazy], None, None, Box::new(|_| {}), &SpinLockFactory);
   let manual = Arc::new(ManualExecutor::<ActorCell>::new(0, None, &SpinLockFactory));
-  manual.install_pool(pool, Arc::new(|_, _| {}));
+  manual.install_pool(pool, Arc::new(NoSystem));
   let queue = Arc::new(UnboundedQueue::new(&SpinLockFactory));
   let refused: Arc<dyn Fn(Envelope) + Send + Sync> = Arc::new(|_| {});
   let mailbox = Arc::new(

@@ -16,7 +16,9 @@
 
 //! What the creation and the end of a classic actor cost.
 
-use super::harness::{counted, report, sink, steady, Counts, POOL_SECTIONS_OF_A_HAND_OVER};
+use super::harness::{
+  counted, report, sink, steady, Counts, POOL_SECTIONS_OF_A_HAND_OVER, POOL_SECTIONS_OF_THE_FIRST_HAND_OVER,
+};
 
 /// The sections of the pool that make a mailbox an inhabitant of its dispatcher:
 /// one of `DispatcherPool::slots` and one of `LazyDispatcherExecutor::state`.
@@ -47,14 +49,15 @@ fn children(count: usize, stops: bool) -> Counts {
 
 /// The children of `benchmarks/actor-compare` are created this way. The third
 /// child has neither the first entry of a table nor the first run of a parent
-/// to pay for.
+/// to pay for. Three allocations belong to the first hand-over of its mailbox:
+/// the `ExecutorLink`, its way into the system, and the place that keeps it (#101).
 #[test]
 fn the_life_of_a_child_keeps_to_its_counts() {
   let [spawn, stop] = [false, true].map(|stops| children(3, stops) - children(2, stops));
   report("spawn of a child", &spawn);
   report("stop of a child", &stop);
-  let pool = POOL_SECTIONS_OF_AN_ATTACH + POOL_SECTIONS_OF_A_HAND_OVER;
-  assert_eq!(spawn, Counts { allocations: 18, sections: 6 + pool, submitted: 1 });
+  let pool = POOL_SECTIONS_OF_AN_ATTACH + POOL_SECTIONS_OF_THE_FIRST_HAND_OVER;
+  assert_eq!(spawn, Counts { allocations: 21, sections: 6 + pool, submitted: 1 });
   let pool = POOL_SECTIONS_OF_A_DETACH + POOL_SECTIONS_OF_A_HAND_OVER;
   assert_eq!(stop, Counts { allocations: 2, sections: 9 + pool, submitted: 1 });
 }
@@ -85,8 +88,8 @@ fn the_life_of_a_top_level_actor_keeps_to_its_counts() {
   });
   report("spawn of a top-level actor", &spawn);
   report("stop of a top-level actor", &stop);
-  let pool = POOL_SECTIONS_OF_AN_ATTACH + 2 * POOL_SECTIONS_OF_A_HAND_OVER;
-  assert_eq!(spawn, Counts { allocations: 28, sections: 18 + pool, submitted: 2 });
+  let pool = POOL_SECTIONS_OF_AN_ATTACH + POOL_SECTIONS_OF_THE_FIRST_HAND_OVER + POOL_SECTIONS_OF_A_HAND_OVER;
+  assert_eq!(spawn, Counts { allocations: 31, sections: 18 + pool, submitted: 2 });
   let pool = POOL_SECTIONS_OF_A_DETACH + 3 * POOL_SECTIONS_OF_A_HAND_OVER;
   assert_eq!(stop, Counts { allocations: 4, sections: 16 + pool, submitted: 3 });
 }

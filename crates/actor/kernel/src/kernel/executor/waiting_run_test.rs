@@ -20,7 +20,7 @@ use crate::kernel::dispatch::pool::DispatcherPool;
 use crate::kernel::dispatch::{RunLimits, Throughput};
 use crate::kernel::executor::settle_attention::SettleAttention;
 use crate::kernel::sync::SpinLockFactory;
-use crate::kernel::tests::{SectionLocks, StdLockFactory};
+use crate::kernel::tests::{NoSystem, SectionLocks, StdLockFactory};
 use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
 use std::sync::Barrier;
 
@@ -169,7 +169,7 @@ impl HandOver {
     let attention = Arc::new(SettleAttention::new());
     let manual = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
     let pool = DispatcherPool::new(vec![executor], None, rejected, &SpinLockFactory);
-    manual.install_pool(pool, Arc::new(|_, _| {}));
+    manual.install_pool(pool, Arc::new(NoSystem));
     let reservations = Arc::new(ReservationTracker::new(&SpinLockFactory, attention));
     let mailbox = Mailbox::for_actor(
       Arc::new(UnboundedQueue::new(&SpinLockFactory)),

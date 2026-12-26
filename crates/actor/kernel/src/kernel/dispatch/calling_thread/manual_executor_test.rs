@@ -19,13 +19,12 @@
 use alloc::{boxed::Box, vec, vec::Vec};
 use core::mem;
 
-use fraktor_actor_kernel_domain::dispatch::mailbox::RunNumber;
 use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
 
 use crate::kernel::dispatch::calling_thread::{ManualExecutor, ManualTask};
-use crate::kernel::dispatch::mailbox::{Mailbox, MailboxCell, MailboxRun, Next, RunName};
+use crate::kernel::dispatch::mailbox::{Mailbox, MailboxCell, MailboxRun, Next};
 use crate::kernel::dispatch::message_queue::UnboundedQueue;
-use crate::kernel::dispatch::pool::DispatcherPool;
+use crate::kernel::dispatch::pool::{DispatcherPool, ExecutorLink, SlotRunner};
 use crate::kernel::dispatch::{RunLimits, SystemMessage, Throughput};
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::{Arc, SpinLockFactory};
@@ -55,11 +54,6 @@ fn mailbox(manual: &Arc<ManualExecutor<Probe>>) -> Arc<Mailbox<Probe>> {
 }
 
 impl<C: MailboxCell> ManualExecutor<C> {
-  /// Hands `task` over for a caller that holds no mailbox during the call.
-  pub(crate) fn submit(&self, task: ManualTask<C>) -> bool {
-    self.submit_from(task, None)
-  }
-
   /// Returns what the list holds, in order, for a replay that compares it
   /// with its model: the mailbox's address for runs, and `None` for other work.
   /// A closed list answers `None`.
@@ -110,6 +104,26 @@ impl DispatcherExecutor for Taking {
   fn shutdown(&self) {}
 }
 
+/// Keeps the runs that the threads of the executor bring.
+struct Claims(Arc<spin::Mutex<Vec<MailboxRun<Probe>>>>);
+
+impl SlotRunner<Probe> for Claims {
+  fn run_ticket(&self, _slot: usize) {}
+
+  fn run_mailbox(&self, run: MailboxRun<Probe>, _link: &ExecutorLink<Probe>) {
+    self.0.lock().push(run);
+  }
+
+  fn hold(&self) -> Option<Arc<dyn SlotRunner<Probe>>> {
+    Some(Arc::new(Self(Arc::clone(&self.0))))
+  }
+}
+
+/// Hands a run of `mailbox` over.
+fn submit(mailbox: &Arc<Mailbox<Probe>>) {
+  assert!(MailboxRun::new(Arc::clone(mailbox)).hand_over());
+}
+
 /// A list of work whose executor keeps what it gets.
 struct Bench {
   manual: Arc<ManualExecutor<Probe>>,
@@ -123,13 +137,10 @@ impl Bench {
     let manual = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
     let executor = Arc::new(Taking::default());
     let claimed = Arc::new(spin::Mutex::new(Vec::new()));
-    let claims = Arc::clone(&claimed);
     let slots = vec![Arc::clone(&executor) as Arc<dyn DispatcherExecutor>];
     manual.install_pool(
       DispatcherPool::new(slots, None, Box::new(|_| {}), &SpinLockFactory),
-      Arc::new(move |_, mailbox: Option<Arc<Mailbox<Probe>>>| {
-        claims.lock().extend(mailbox.and_then(Mailbox::claim_waiting));
-      }),
+      Arc::new(Claims(Arc::clone(&claimed))),
     );
     Self { manual, executor, claimed }
   }
@@ -141,10 +152,9 @@ impl Bench {
     mailbox
   }
 
-  /// Hands a run of `mailbox` over and returns its number.
-  fn submit(&self, mailbox: &Arc<Mailbox<Probe>>) -> RunNumber {
-    self.manual.submit(ManualTask::Run(MailboxRun::new(Arc::clone(mailbox))));
-    mailbox.last_number_for_replay()
+  /// Returns how many tasks the executor holds.
+  fn held(&self) -> usize {
+    self.executor.0.lock().len()
   }
 
   /// Runs what the executor holds, first in, first out.
@@ -164,7 +174,7 @@ fn the_executor_gets_the_mailbox_itself() {
   let before = Arc::strong_count(&mailbox);
 
   let run = MailboxRun::new(Arc::clone(&mailbox));
-  assert!(mailbox.hand_over(ManualTask::Run(run)));
+  assert!(run.hand_over());
 
   assert_eq!(bench.executor.0.lock()[0].data(), Arc::as_ptr(&mailbox).cast::<()>());
   assert_eq!(Arc::strong_count(&mailbox), before + 1);
@@ -174,34 +184,58 @@ fn the_executor_gets_the_mailbox_itself() {
 }
 
 /// An executor may drop a mailbox without a run. That releases its reference
-/// and leaves the run where the end of the system finds it.
+/// and gives the run up, as the task owned it.
 #[test]
-fn a_mailbox_that_the_executor_drops_is_released_and_keeps_its_run() {
+fn a_mailbox_that_the_executor_drops_is_released_with_its_run() {
   let bench = Bench::new();
   let mailbox = bench.mailbox();
   let before = Arc::strong_count(&mailbox);
-  bench.submit(&mailbox);
+  submit(&mailbox);
+  assert!(mailbox.has_waiting_run());
 
   bench.executor.0.lock().clear();
 
   assert_eq!(Arc::strong_count(&mailbox), before);
-  assert!(mailbox.has_waiting_run());
+  assert!(!mailbox.has_waiting_run());
 }
 
-/// The executor holds a mailbox twice after its first run was taken elsewhere.
-/// The first of the two runs the one that waits, and the other finds none.
+/// A mailbox asks the pool for its executor once. After that it hands itself
+/// over without the pool, here one whose slot has left.
 #[test]
-fn a_mailbox_that_the_executor_holds_twice_runs_once() {
+fn a_mailbox_that_knows_its_executor_does_not_ask_the_pool() {
   let bench = Bench::new();
   let mailbox = bench.mailbox();
-  let first = bench.submit(&mailbox);
-  assert!(RunName::new(&mailbox, first).claim());
-  bench.submit(&mailbox);
-
+  submit(&mailbox);
   bench.run_held();
+  bench.claimed.lock().clear();
+  bench.manual.pool().expect("the pool is installed").remove(0);
 
-  assert_eq!(bench.claimed.lock().len(), 1);
-  assert!(!mailbox.has_waiting_run());
+  submit(&mailbox);
+
+  assert_eq!(bench.held(), 1);
+}
+
+/// A mailbox keeps its executor and its system until it closes, and nothing
+/// that hands it over later brings them back (#101).
+#[test]
+fn a_closed_mailbox_keeps_neither_its_executor_nor_its_system() {
+  let bench = Bench::new();
+  let mailbox = bench.mailbox();
+  submit(&mailbox);
+  bench.run_held();
+  bench.claimed.lock().clear();
+  let (executor, system) = (Arc::downgrade(&bench.executor), Arc::downgrade(&bench.claimed));
+  bench.manual.pool().expect("the pool is installed").remove(0);
+  assert_eq!((executor.strong_count(), system.strong_count()), (2, 3), "the mailbox keeps one of each");
+
+  drop(mailbox.close());
+  assert!(MailboxRun::new(Arc::clone(&mailbox)).hand_over());
+
+  assert_eq!(bench.held(), 0, "a closed mailbox is not handed over");
+  assert_eq!((executor.strong_count(), system.strong_count()), (1, 2));
+  drop(bench);
+  assert!(executor.upgrade().is_none() && system.upgrade().is_none(), "the mailbox outlives both");
+  assert_eq!((Arc::strong_count(&mailbox), Arc::weak_count(&mailbox)), (1, 0));
 }
 
 /// A run of a mailbox outside the table does not wait in the mailbox, where
@@ -214,35 +248,4 @@ fn the_run_of_an_actor_outside_the_table_is_not_left_in_its_mailbox() {
   bench.manual.submit(ManualTask::Run(MailboxRun::new(Arc::clone(&outside))));
 
   assert!(!outside.has_waiting_run());
-}
-
-/// The executor refuses the mailbox of a run. Before the sender takes the run
-/// back, somebody else takes it and the mailbox gets a newer run. The refused
-/// sender leaves that newer run alone.
-#[test]
-fn a_refused_sender_takes_back_its_own_run_and_no_newer_one() {
-  let bench = Bench::new();
-  let mailbox = bench.mailbox();
-  let refused = bench.submit(&mailbox);
-  assert!(RunName::new(&mailbox, refused).claim(), "its own run, from the mailbox");
-
-  let newer = bench.submit(&mailbox);
-  assert!(!RunName::new(&mailbox, refused).claim());
-  assert!(mailbox.has_waiting_run(), "the newer run still waits in the mailbox");
-  assert!(RunName::new(&mailbox, newer).claim(), "the newer run is claimed by its own name");
-}
-
-/// A sender leaves its run in a mailbox that closes, and the close takes the
-/// run before the sender looks again. The sender still hands the mailbox over
-/// without claiming anything stale.
-#[test]
-fn a_sender_whose_run_is_gone_still_hands_its_mailbox_over() {
-  let bench = Bench::new();
-  let mailbox = bench.mailbox();
-  let Ok((left, number)) = MailboxRun::new(Arc::clone(&mailbox)).leave_in_mailbox() else {
-    panic!("the actor is in the table");
-  };
-  drop(mailbox.close());
-
-  assert!(ManualExecutor::look_again(left, number).is_ok());
 }

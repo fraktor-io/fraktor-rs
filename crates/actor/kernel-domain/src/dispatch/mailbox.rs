@@ -24,7 +24,6 @@ mod empty_reference_route;
 mod envelope_payload_class;
 mod mailbox_status_word;
 mod rejected_envelope_route;
-mod run_number;
 mod selection_carriage;
 mod waiting_run_word;
 
@@ -39,6 +38,5 @@ pub use empty_reference_route::EmptyReferenceRoute;
 pub use envelope_payload_class::EnvelopePayloadClass;
 pub use mailbox_status_word::MailboxStatusWord;
 pub use rejected_envelope_route::RejectedEnvelopeRoute;
-pub use run_number::RunNumber;
 pub use selection_carriage::SelectionCarriage;
 pub use waiting_run_word::WaitingRunWord;

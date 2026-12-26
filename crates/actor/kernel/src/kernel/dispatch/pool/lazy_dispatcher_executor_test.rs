@@ -35,11 +35,15 @@ use crate::kernel::actor::scheduler::{
   WeakScheduler,
 };
 use crate::kernel::dispatch::{
+  calling_thread::ManualExecutor,
+  mailbox::{Mailbox, MailboxCell, Next},
+  message_queue::UnboundedQueue,
   pool::{DispatcherPool, LazyDispatcherPrerequisites, PoolAttachment},
-  DEFAULT_SHUTDOWN_TIMEOUT,
+  RunLimits, SystemMessage, Throughput, DEFAULT_SHUTDOWN_TIMEOUT,
 };
+use crate::kernel::message::Envelope;
 use crate::kernel::sync::{Arc, SpinLockFactory, Weak};
-use crate::kernel::tests::finishes_within;
+use crate::kernel::tests::{finishes_within, NoSystem};
 use fraktor_actor_kernel_domain::dispatch::{DispatcherLifecycle, ShutdownSchedule};
 use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 
@@ -818,4 +822,119 @@ fn lazy_dispatcher_schedules_shutdown_through_custom_scheduler() {
   custom.fire_all();
   assert_eq!(factory.shutdowns(), 1);
   assert!(dispatcher.current_executor().is_none());
+}
+
+struct Probe;
+
+impl MailboxCell for Probe {
+  type Env<'a> = ();
+
+  fn invoke(&mut self, _env: &mut (), _mailbox: &Mailbox<Self>, _envelope: Envelope) -> Next {
+    Next::Continue
+  }
+
+  fn system_invoke(&mut self, _env: &mut (), _mailbox: &Mailbox<Self>, _message: SystemMessage) {}
+}
+
+/// A mailbox on the dispatcher of a [`Rig`], and what its hand-overs report.
+struct Attached {
+  rig: Rig,
+  /// Keeps the way that a refused mailbox takes back to its dispatcher.
+  _manual: Arc<ManualExecutor<Probe>>,
+  mailbox: Arc<Mailbox<Probe>>,
+  rejections: Arc<AtomicUsize>,
+}
+
+impl Attached {
+  fn new() -> Self {
+    let rig = Rig::new();
+    let rejections = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&rejections);
+    let rejected = Box::new(move |_| {
+      counted.fetch_add(1, Ordering::AcqRel);
+    });
+    let pool = DispatcherPool::with_dispatchers(
+      Vec::from([Arc::clone(&rig.dispatcher)]),
+      Some(0),
+      None,
+      rejected,
+      &SpinLockFactory,
+    );
+    let manual = Arc::new(ManualExecutor::new(0, None, &SpinLockFactory));
+    manual.install_pool(pool, Arc::new(NoSystem));
+    let mailbox = Mailbox::for_actor(
+      Arc::new(UnboundedQueue::new(&SpinLockFactory)),
+      RunLimits::new(Throughput::new(1)),
+      Arc::downgrade(&manual),
+      Mailbox::<Probe>::recording_refused_route(),
+    )
+    .with_pool_slot(Some(0));
+    mailbox.enter_table();
+    // No run of these tests takes the message, so the mailbox always has work.
+    mailbox.system_enqueue(SystemMessage::Create).expect("the mailbox is open");
+    Self { rig, _manual: manual, mailbox: Arc::new(mailbox), rejections }
+  }
+
+  /// Hands the mailbox over as a sender does, and returns whether an executor
+  /// took it.
+  fn hand_over(&self) -> bool {
+    Mailbox::try_schedule(&self.mailbox).expect("the mailbox is idle").hand_over()
+  }
+
+  /// Ends the runs that the latest executor holds.
+  fn end_runs(&self) {
+    self.rig.factory.latest().run_all();
+    self.mailbox.set_as_idle();
+  }
+
+  /// Lets the dispatcher shut its executor down as an idle one does, while the
+  /// mailbox still knows it.
+  fn retire_executor(&self) {
+    let inhabitants = self.rig.dispatcher.inhabitants();
+    (0..inhabitants).for_each(|_| self.rig.dispatcher.detach());
+    self.rig.pass_timeout();
+    (0..inhabitants).for_each(|_| self.rig.dispatcher.attach());
+    assert!(self.rig.dispatcher.current_executor().is_none(), "nobody has asked for another executor yet");
+  }
+}
+
+// `registerForExecution` reads `executorService` again after a rejection, and
+// finds the executor that the delegate has made meanwhile
+// (`Dispatcher.scala:52-56, 146-158`, #101).
+#[test]
+fn a_mailbox_that_knows_a_retired_executor_goes_to_the_new_one() {
+  let attached = Attached::new();
+  assert!(attached.hand_over());
+  attached.end_runs();
+  let retired = attached.rig.factory.latest();
+  attached.retire_executor();
+
+  assert!(attached.hand_over());
+
+  assert_eq!(attached.rig.factory.made(), 2);
+  assert!(retired.tasks.lock().is_empty(), "the retired executor has refused");
+  assert_eq!(attached.rig.factory.latest().tasks.lock().len(), 1);
+  assert_eq!(attached.rejections.load(Ordering::Acquire), 0, "one refusal is no loss");
+  attached.end_runs();
+  assert!(attached.hand_over());
+  assert_eq!(attached.rig.factory.latest().tasks.lock().len(), 1, "the mailbox has kept the new executor");
+  drop(attached.mailbox.close());
+}
+
+// After the second rejection `registerForExecution` makes the mailbox idle and
+// reports (`Dispatcher.scala:159-165`).
+#[test]
+fn a_mailbox_whose_new_executor_refuses_as_well_becomes_idle() {
+  let attached = Attached::new();
+  assert!(attached.hand_over());
+  attached.end_runs();
+  attached.rig.factory.latest().shut.store(true, Ordering::Release);
+
+  assert!(!attached.hand_over(), "the dispatcher still has the executor that refuses");
+
+  assert_eq!(attached.rig.factory.made(), 1);
+  assert_eq!(attached.rejections.load(Ordering::Acquire), 1);
+  assert!(!attached.mailbox.has_waiting_run());
+  assert!(Mailbox::try_schedule(&attached.mailbox).is_some(), "a later message schedules the mailbox again");
+  drop(attached.mailbox.close());
 }

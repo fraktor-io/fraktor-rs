@@ -51,9 +51,7 @@ impl<C: MailboxCell> Mailbox<C> {
     };
     // The run goes after the closed bit is up, so a sender that leaves
     // one later finds the mailbox closed and takes it back.
-    if self.waiting.take_any().is_some() {
-      self.release_reservation();
-    }
+    self.give_run_up();
     // An attach that came between the leave and the close put the mailbox
     // back into the team.
     if let Some(team) = &self.team {
@@ -68,12 +66,15 @@ impl<C: MailboxCell> Mailbox<C> {
     CloseDrain { messages, system: system.reversed().collect(), cell }
   }
 
-  /// Detaches the closed mailbox from its dispatcher (`MessageDispatcher.detach`).
+  /// Detaches the closed mailbox from its dispatcher
+  /// (`MessageDispatcher.detach`, `AbstractDispatcher.scala:201-206`), and gives
+  /// up what it kept of it, so that it no longer holds the system.
   fn detach_from_pool(&self) {
     self.observer.unregister();
     if let Some(attachment) = &self.attachment {
       attachment.release(self.executor().as_ref().and_then(|executor| executor.pool()));
     }
+    drop(self.link.close());
   }
 
   /// Handles every waiting system message (Pekko's

@@ -48,7 +48,6 @@ use crate::kernel::{
     Actor, ActorContext, Props,
   },
   dispatch::{
-    calling_thread::ManualTask,
     mailbox::Mailbox,
     message_queue::{
       BoundedQueue, ClassifiedEnvelope, MessagePriority, MessageQueue, MessageQueueFactory, PriorityQueue,
@@ -239,7 +238,7 @@ fn a_message_sent_before_the_start_arrives_when_another_thread_handles_create() 
     reserved.send(()).expect("the starting thread waits");
     thread::sleep(dilated(Duration::from_millis(50)));
     assert!(rival.has_system_messages(), "`Create` still waits while the starting thread attaches the actor");
-    rival.hand_over(ManualTask::Run(run));
+    run.hand_over();
   });
   may_attach.recv_timeout(dilated(Duration::from_secs(5))).expect("the other thread has reserved the run");
   assert!(Mailbox::attach(mailbox));
@@ -340,7 +339,7 @@ fn send_waits_for_reserved_calling_thread_run_before_ctd_lock_acquired() {
   );
 
   // T1 now runs its reserved run (draining only T1's own queue).
-  assert!(mailbox.hand_over(ManualTask::Run(reserved_run)));
+  assert!(reserved_run.hand_over());
 
   let t2_tid = t2_done_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("thread 2 finished");
   t2.join().unwrap();

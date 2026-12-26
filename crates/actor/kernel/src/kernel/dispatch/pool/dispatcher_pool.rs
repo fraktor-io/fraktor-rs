@@ -379,6 +379,14 @@ impl DispatcherPool {
     }
   }
 
+  /// Returns the executor that `slot` has now, and makes one for a dispatcher
+  /// that has none (`Dispatcher.scala:52-66`). Returns `None` when the slot has
+  /// left or its dispatcher has terminated.
+  pub(crate) fn executor(&self, slot: usize) -> Option<Arc<dyn DispatcherExecutor>> {
+    let entry = self.slots.with(|slots| slots.executors.get(&slot).map(PoolSlot::share));
+    entry?.executor()
+  }
+
   /// Hands `task` to the executor of `slot`, and tries once more when it
   /// refuses it, as `Dispatcher.registerForExecution` does. Returns `false`
   /// when it refused both, or `slot` has no executor.
