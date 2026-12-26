@@ -644,30 +644,6 @@
         {
           "engine": "lint",
           "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/stream/kernel/src/kernel/buffer/bounded_buffer.rs",
-          "message": "docs for function returning `Result` missing `# Errors` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/stream/kernel/src/kernel/buffer/buffer_factory.rs",
-          "message": "docs for function returning `Result` missing `# Errors` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/stream/kernel/src/kernel/buffer/fixed_size_buffer.rs",
-          "message": "docs for function returning `Result` missing `# Errors` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/stream/kernel/src/kernel/buffer/resizable_multi_reader_ring_buffer.rs",
-          "message": "docs for function returning `Result` missing `# Errors` section"
-        },
-        {
-          "engine": "lint",
-          "rule": "clippy/clippy::missing_errors_doc",
           "file": "crates/stream/kernel/src/kernel/buffer/resizable_multi_reader_ring_buffer.rs",
           "message": "docs for function returning `Result` missing `# Errors` section"
         },
