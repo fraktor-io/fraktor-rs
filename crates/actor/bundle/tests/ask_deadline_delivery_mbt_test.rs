@@ -15,8 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Replays the named runs of `../kernel/specs/interface/ask_deadline_delivery_contract.qnt` (#1501) against
-//! a real `ActorSystem` and the standard library's real-time ask deadline
-//! timer.
+//! a real `ActorSystem`, whose own scheduler ends each ask at its deadline.
 //!
 //! Each `submitBlockedWatcher` / `submitBlockedPipe` starts an ask whose
 //! `function_ref` watcher or `pipe_to` recipient blocks on an external signal

@@ -35,9 +35,7 @@ use fraktor_actor_kernel::kernel::{
   },
   message::Message,
 };
-use fraktor_actor_port::{
-  define_execution_host, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload,
-};
+use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload};
 use support::FakeHost;
 
 struct TestExecutionHost;
@@ -60,13 +58,7 @@ impl ExecutionHost for TestExecutionHost {
   }
 }
 
-impl DeadlineTimer for TestExecutionHost {
-  fn schedule_after(&self, _delay: Duration, _decide: DeadlineDecision) -> DeadlineJob {
-    Box::new(|| {})
-  }
-}
-
-define_execution_host!(TestExecutionHost, deadlines);
+define_execution_host!(TestExecutionHost);
 
 const DELAY: Duration = Duration::from_millis(30);
 

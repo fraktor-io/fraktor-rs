@@ -43,20 +43,15 @@ use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_port::shutdown_hook::{ShutdownHookError, ShutdownHookId, ShutdownHooks};
 use fraktor_actor_port::thread::{NoThread, ThreadSpawner};
-use fraktor_actor_port::{
-  define_execution_host, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload, ProcessExit,
-};
+use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload, ProcessExit};
 use serde::Deserialize;
 
 /// A host whose wait clock a replay switches on or off explicitly.
 struct ReplayHost {
   wait_clock: AtomicBool,
-  /// Whether the logger's ask of the system being created may still reserve
-  /// its deadline.
-  logger_ask: AtomicBool,
 }
 
-static HOST: ReplayHost = ReplayHost { wait_clock: AtomicBool::new(true), logger_ask: AtomicBool::new(false) };
+static HOST: ReplayHost = ReplayHost { wait_clock: AtomicBool::new(true) };
 static NEXT_CONTEXT: AtomicUsize = AtomicUsize::new(1);
 static WAIT_CLOCK_ORIGIN: OnceLock<Instant> = OnceLock::new();
 static REPLAYS: Mutex<()> = Mutex::new(());
@@ -88,20 +83,7 @@ impl ExecutionHost for ReplayHost {
   }
 }
 
-impl DeadlineTimer for ReplayHost {
-  /// A system asks its logger once with a timeout while it is created, which
-  /// reserves a deadline when the ask starts (#2408). The logger answers, so
-  /// that deadline never comes. Nothing else in a replay may reserve one.
-  fn schedule_after(&self, _delay: Duration, _decide: DeadlineDecision) -> DeadlineJob {
-    assert!(
-      self.logger_ask.swap(false, Ordering::AcqRel),
-      "the timeout exit replays schedule no ask deadline but the starting logger's"
-    );
-    Box::new(|| {})
-  }
-}
-
-define_execution_host!(HOST, deadlines);
+define_execution_host!(HOST);
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(tag = "tag")]
@@ -327,9 +309,7 @@ fn replay(steps: &[Step]) -> Result<(), Difference> {
   let boundary =
     ReplayBoundary { queue: Mutex::new(VecDeque::new()), hooks: Arc::clone(&hooks), exit: Arc::clone(&exit) };
   let setup = ActorSystemSetup::empty().with_setup(settings.clone()).with_setup(hooks_settings);
-  HOST.logger_ask.store(true, Ordering::Release);
   let mut system = ActorSystem::with_setup("timeoutExitReplay", Arc::new(boundary), setup);
-  HOST.logger_ask.store(false, Ordering::Release);
   assert!(exit.when_terminated.set(system.when_terminated()).is_ok());
   let co = system.register_extension(&CoordinatedShutdownId).unwrap();
   let actor = system.function_ref("watched", |_: Option<&ActorRef>, _: Message| {});

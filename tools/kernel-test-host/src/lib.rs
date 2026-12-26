@@ -11,10 +11,7 @@
 //! it catches with `catch_unwind`, raises with `resume_unwind`, names each
 //! thread, reads the wait clock from `Instant`, and sleeps a blocking wait on a
 //! condition variable, so the kernel's blocking waits (`blocking-api`) run as
-//! they do in the bundle. It is also the deadline timer of the kernel's asks
-//! (#931 S10, A2): under `blocking-api` the kernel's system start reads the
-//! deadline symbol, so the test binary links one, defined here with the host
-//! by `define_execution_host!(KernelTestHost, deadlines)`.
+//! they do in the bundle.
 //!
 //! On a thread named `catches-nothing` it catches no panic, as the hosts of
 //! builds without the standard library (`NoopExecutionHost`,
@@ -25,12 +22,10 @@ use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use fraktor_actor_port::{
-  CompletionSignal, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload, WakeSignal,
-};
+use fraktor_actor_port::{CompletionSignal, ExecutionHost, PanicPayload, WakeSignal};
 
 /// The next thread's name. It starts at 1 and only grows, so it never
 /// reaches `usize::MAX`, which names no context.
@@ -146,67 +141,4 @@ impl ExecutionHost for KernelTestHost {
   }
 }
 
-/// One scheduled decision, until its time or a stop takes it, and the signal
-/// that wakes its thread when a stop does.
-struct Deadline {
-  decide: Mutex<Option<DeadlineDecision>>,
-  changed: Condvar,
-}
-
-impl Deadline {
-  /// Waits on the deadline's own thread until `at` or a stop. At `at`, takes
-  /// the decision and runs it here; the delivery it hands
-  /// back runs on a thread of its own, so a delivery that blocks delays no
-  /// other deadline.
-  fn run_at(&self, at: Instant) {
-    let mut waiting = self.decide.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let decide = loop {
-      let now = Instant::now();
-      if waiting.is_none() || now >= at {
-        break waiting.take();
-      }
-      waiting = match self.changed.wait_timeout(waiting, at - now) {
-        | Ok((guard, _)) => guard,
-        | Err(poisoned) => poisoned.into_inner().0,
-      };
-    };
-    drop(waiting);
-    let Some(decide) = decide else {
-      return;
-    };
-    if let Ok(Some(delivery)) = panic::catch_unwind(AssertUnwindSafe(decide)) {
-      thread::Builder::new()
-        .name(String::from("kernel-test-deadline-delivery"))
-        .spawn(move || drop(panic::catch_unwind(AssertUnwindSafe(delivery))))
-        .expect("start a deadline delivery");
-    }
-  }
-
-  /// Stops the deadline if it has not run, and drops its decision: whoever
-  /// takes the decision out first, the stop or its time, is the only one.
-  fn cancel(&self) {
-    let stopped = self.decide.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
-    if stopped.is_some() {
-      self.changed.notify_all();
-    }
-    drop(stopped);
-  }
-}
-
-impl DeadlineTimer for KernelTestHost {
-  fn schedule_after(&self, delay: Duration, decide: DeadlineDecision) -> DeadlineJob {
-    // A delay too long for `Instant` never comes.
-    let Some(at) = Instant::now().checked_add(delay) else {
-      return Box::new(|| {});
-    };
-    let deadline = Arc::new(Deadline { decide: Mutex::new(Some(decide)), changed: Condvar::new() });
-    let waiting = Arc::clone(&deadline);
-    thread::Builder::new()
-      .name(String::from("kernel-test-deadline"))
-      .spawn(move || waiting.run_at(at))
-      .expect("start a deadline");
-    Box::new(move || deadline.cancel())
-  }
-}
-
-define_execution_host!(KernelTestHost, deadlines);
+define_execution_host!(KernelTestHost);

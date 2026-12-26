@@ -38,9 +38,7 @@ use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_kernel::kernel::routing::router_config::{CustomRouterConfig, FromConfig, PoolKind, RouterConfig};
 use fraktor_actor_kernel::kernel::routing::{OptimalSizeExploringResizer, Resizer, Routee, Router};
-use fraktor_actor_port::{
-  define_execution_host, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload,
-};
+use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload};
 
 /// A host that catches nothing.
 struct NoCatchHost(AtomicU64);
@@ -64,15 +62,9 @@ impl ExecutionHost for NoCatchHost {
   }
 }
 
-impl DeadlineTimer for NoCatchHost {
-  fn schedule_after(&self, _delay: Duration, _decide: DeadlineDecision) -> DeadlineJob {
-    Box::new(|| {})
-  }
-}
-
 static HOST: NoCatchHost = NoCatchHost(AtomicU64::new(0));
 
-define_execution_host!(HOST, deadlines);
+define_execution_host!(HOST);
 
 #[derive(Default)]
 struct QueueBoundary(Mutex<VecDeque<Envelope>>);
