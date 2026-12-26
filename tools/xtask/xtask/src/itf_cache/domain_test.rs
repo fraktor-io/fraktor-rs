@@ -4,8 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use itf_cache_domain::CoverageVerdict;
 
 use super::{
-  compute_qnt_closure_hash, compute_sha256_hex, is_valid_sha256_hex, verify_coverage, verify_entry, verify_manifest,
-  Manifest, ManifestEntry, ObservedEntry, QntClosureError, TraceKind, VerificationIssue, SCHEMA_VERSION,
+  apply_mutant_edits, compute_qnt_closure_hash, compute_sha256_hex, compute_trace_states_fingerprint,
+  is_valid_sha256_hex, verify_coverage, verify_entry, verify_manifest, Manifest, ManifestEntry, MutantEdit,
+  ObservedEntry, QntClosureError, TraceKind, VerificationIssue, SCHEMA_VERSION,
 };
 
 const VALID_RUN_MBT_TRACE: &[u8] = br##"{"#meta":{"format":"ITF","source":"crates/demo/specs/model.qnt"},"states":[{"#meta":{"index":0},"mbt::actionTaken":"init","x":1}]}"##;
@@ -431,4 +432,171 @@ fn composite_any_step_and_run_match_patterns_are_verified() {
       symbol:   "run (missingA|missingB)Test".to_owned(),
     }]
   );
+}
+
+#[test]
+fn apply_mutant_edits_validates_target_uniqueness_and_non_triviality() {
+  let closure = sample_closure(
+    "module m { pure val X = 1 action init = true action step = true }",
+    Some("module c { pure val LIMIT = 2 }"),
+  );
+
+  // Unique edit on root spec succeeds.
+  let mutated_root = apply_mutant_edits("crates/demo/specs/model.qnt", &closure, &[MutantEdit {
+    find:    "X = 1".to_owned(),
+    replace: "X = 9".to_owned(),
+    file:    None,
+  }])
+  .expect("apply unique root edit");
+  assert!(std::str::from_utf8(&mutated_root["crates/demo/specs/model.qnt"]).expect("utf8").contains("X = 9"));
+  assert_ne!(mutated_root, closure);
+
+  // Unique edit on transitive imported file succeeds.
+  let mutated_import = apply_mutant_edits("crates/demo/specs/model.qnt", &closure, &[MutantEdit {
+    find:    "LIMIT = 2".to_owned(),
+    replace: "LIMIT = 99".to_owned(),
+    file:    Some("crates/demo/specs/contract.qnt".to_owned()),
+  }])
+  .expect("apply unique imported file edit");
+  assert!(std::str::from_utf8(&mutated_import["crates/demo/specs/contract.qnt"]).expect("utf8").contains("LIMIT = 99"));
+
+  // Reject empty edits, empty find, no-op, unsafe path, out-of-closure, 0 matches, >1 matches, and
+  // cancelling edits.
+  assert!(apply_mutant_edits("crates/demo/specs/model.qnt", &closure, &[]).is_err());
+  assert!(apply_mutant_edits("crates/demo/specs/model.qnt", &closure, &[MutantEdit {
+    find:    String::new(),
+    replace: "x".to_owned(),
+    file:    None,
+  }])
+  .is_err());
+  assert!(apply_mutant_edits("crates/demo/specs/model.qnt", &closure, &[MutantEdit {
+    find:    "X = 1".to_owned(),
+    replace: "X = 1".to_owned(),
+    file:    None,
+  }])
+  .is_err());
+  assert!(apply_mutant_edits("crates/demo/specs/model.qnt", &closure, &[MutantEdit {
+    find:    "X = 1".to_owned(),
+    replace: "X = 2".to_owned(),
+    file:    Some("../escape.qnt".to_owned()),
+  }])
+  .is_err());
+  assert!(apply_mutant_edits("crates/demo/specs/model.qnt", &closure, &[MutantEdit {
+    find:    "X = 1".to_owned(),
+    replace: "X = 2".to_owned(),
+    file:    Some("crates/demo/specs/unknown.qnt".to_owned()),
+  }])
+  .is_err());
+  assert!(apply_mutant_edits("crates/demo/specs/model.qnt", &closure, &[MutantEdit {
+    find:    "NOT_PRESENT".to_owned(),
+    replace: "X = 2".to_owned(),
+    file:    None,
+  }])
+  .is_err());
+  assert!(apply_mutant_edits("crates/demo/specs/model.qnt", &closure, &[MutantEdit {
+    find:    "action".to_owned(),
+    replace: "def".to_owned(),
+    file:    None,
+  }])
+  .is_err());
+  let cancelling = apply_mutant_edits("crates/demo/specs/model.qnt", &closure, &[
+    MutantEdit { find: "X = 1".to_owned(), replace: "X = 9".to_owned(), file: None },
+    MutantEdit { find: "X = 9".to_owned(), replace: "X = 1".to_owned(), file: None },
+  ]);
+  assert!(cancelling.unwrap_err().contains("[MUTANT_SPEC_UNCHANGED]"));
+}
+
+#[test]
+fn verify_manifest_catches_mutant_matching_baseline_by_hash_or_semantic_states() {
+  let closure = sample_closure("module m { action init = true action step = true run smokeTest = init }", None);
+  let baseline_trace = VALID_TEST_TRACE;
+  let diverging_mutant_trace =
+    br##"{"#meta":{"format":"ITF","source":"crates/demo/specs/model.qnt"},"states":[{"#meta":{"index":0},"x":99}]}"##;
+  let timestamp_shifted_baseline_trace = br##"{"#meta":{"format":"ITF","source":"crates/demo/specs/model.qnt","timestamp":12345,"description":"regenerated"},"states":[{"#meta":{"index":0},"x":1}]}"##;
+
+  assert_eq!(
+    compute_trace_states_fingerprint(baseline_trace),
+    compute_trace_states_fingerprint(timestamp_shifted_baseline_trace)
+  );
+  assert_ne!(
+    compute_trace_states_fingerprint(baseline_trace),
+    compute_trace_states_fingerprint(diverging_mutant_trace)
+  );
+
+  let base_entry = sample_test_entry(&closure, baseline_trace);
+
+  // 1. Diverging mutant trace passes cleanly.
+  let mut diverging_entry = sample_test_entry(&closure, diverging_mutant_trace);
+  diverging_entry.trace = "itf-cache/traces/demo/mutant/bug.itf.json".to_owned();
+  let manifest_ok = Manifest {
+    schema_version: SCHEMA_VERSION,
+    entries:        BTreeMap::from([
+      ("demo/smoke".to_owned(), base_entry.clone()),
+      ("demo/mutant/bug".to_owned(), diverging_entry),
+    ]),
+  };
+  let obs_ok = BTreeMap::from([
+    ("demo/smoke".to_owned(), ObservedEntry {
+      qnt_closure: Ok(closure.clone()),
+      trace_bytes: Some(baseline_trace.to_vec()),
+    }),
+    ("demo/mutant/bug".to_owned(), ObservedEntry {
+      qnt_closure: Ok(closure.clone()),
+      trace_bytes: Some(diverging_mutant_trace.to_vec()),
+    }),
+  ]);
+  assert_eq!(verify_manifest(&manifest_ok, &obs_ok), Vec::new());
+
+  // 2. Mutant trace overwritten with exact baseline bytes fails with MutantMatchesBaseline.
+  let mut exact_overwrite = sample_test_entry(&closure, baseline_trace);
+  exact_overwrite.trace = "itf-cache/traces/demo/mutant/bug.itf.json".to_owned();
+  let manifest_exact = Manifest {
+    schema_version: SCHEMA_VERSION,
+    entries:        BTreeMap::from([
+      ("demo/smoke".to_owned(), base_entry.clone()),
+      ("demo/mutant/bug".to_owned(), exact_overwrite),
+    ]),
+  };
+  let obs_exact = BTreeMap::from([
+    ("demo/smoke".to_owned(), ObservedEntry {
+      qnt_closure: Ok(closure.clone()),
+      trace_bytes: Some(baseline_trace.to_vec()),
+    }),
+    ("demo/mutant/bug".to_owned(), ObservedEntry {
+      qnt_closure: Ok(closure.clone()),
+      trace_bytes: Some(baseline_trace.to_vec()),
+    }),
+  ]);
+  assert_eq!(verify_manifest(&manifest_exact, &obs_exact), vec![VerificationIssue::MutantMatchesBaseline {
+    entry_id:          "demo/mutant/bug".to_owned(),
+    baseline_entry_id: "demo/smoke".to_owned(),
+    trace:             "itf-cache/traces/demo/mutant/bug.itf.json".to_owned(),
+  }]);
+
+  // 3. Mutant trace overwritten with timestamp-shifted baseline trace (different raw hash, same
+  // semantic states) ALSO fails with MutantMatchesBaseline.
+  let mut shifted_overwrite = sample_test_entry(&closure, timestamp_shifted_baseline_trace);
+  shifted_overwrite.trace = "itf-cache/traces/demo/mutant/bug.itf.json".to_owned();
+  let manifest_shifted = Manifest {
+    schema_version: SCHEMA_VERSION,
+    entries:        BTreeMap::from([
+      ("demo/smoke".to_owned(), base_entry),
+      ("demo/mutant/bug".to_owned(), shifted_overwrite),
+    ]),
+  };
+  let obs_shifted = BTreeMap::from([
+    ("demo/smoke".to_owned(), ObservedEntry {
+      qnt_closure: Ok(closure.clone()),
+      trace_bytes: Some(baseline_trace.to_vec()),
+    }),
+    ("demo/mutant/bug".to_owned(), ObservedEntry {
+      qnt_closure: Ok(closure),
+      trace_bytes: Some(timestamp_shifted_baseline_trace.to_vec()),
+    }),
+  ]);
+  assert_eq!(verify_manifest(&manifest_shifted, &obs_shifted), vec![VerificationIssue::MutantMatchesBaseline {
+    entry_id:          "demo/mutant/bug".to_owned(),
+    baseline_entry_id: "demo/smoke".to_owned(),
+    trace:             "itf-cache/traces/demo/mutant/bug.itf.json".to_owned(),
+  }]);
 }

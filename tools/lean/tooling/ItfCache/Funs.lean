@@ -22,18 +22,18 @@ set_option maxRecDepth 2048
 namespace itf_cache_domain
 
 /-- [itf_cache_domain::SCHEMA_VERSION]
-    Source: 'itf-cache-domain/src/lib.rs', lines 14:0-14:34
+    Source: 'itf-cache-domain/src/lib.rs', lines 16:0-16:34
     Visibility: public -/
 @[global_simps, irreducible] def SCHEMA_VERSION : Std.U32 := 1#u32
 
 /-- [itf_cache_domain::validate_schema_version]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 229:0-231:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 295:0-297:1
     Visibility: public -/
 def validate_schema_version (found : Std.U32) : Result Bool := do
   ok (found = SCHEMA_VERSION)
 
 /-- [itf_cache_domain::schema_verdict]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 234:0-271:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 300:0-337:1
     Visibility: public -/
 def schema_verdict
   (facts : SchemaFacts) (require_hashes : Bool) : Result SchemaVerdict := do
@@ -81,7 +81,7 @@ def schema_verdict
   else ok SchemaVerdict.InvalidEntryId
 
 /-- [itf_cache_domain::closure_verdict]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 274:0-284:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 340:0-350:1
     Visibility: public -/
 def closure_verdict (obs : ClosureObservation) : Result ClosureVerdict := do
   match obs with
@@ -94,7 +94,7 @@ def closure_verdict (obs : ClosureObservation) : Result ClosureVerdict := do
   | ClosureObservation.Unreadable => ok ClosureVerdict.UnreadableQnt
 
 /-- [itf_cache_domain::trace_structure_verdict]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 288:0-318:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 354:0-384:1
     Visibility: public -/
 def trace_structure_verdict
   (facts : TraceStructureFacts) : Result TraceStructureVerdict := do
@@ -137,7 +137,7 @@ def trace_structure_verdict
   else ok TraceStructureVerdict.MissingTrace
 
 /-- [itf_cache_domain::entry_verdict]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 321:0-333:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 387:0-399:1
     Visibility: public -/
 def entry_verdict
   (schema : SchemaFacts) (closure : ClosureObservation)
@@ -191,7 +191,7 @@ def entry_verdict
     ok (EntryVerdict.SchemaFailed SchemaVerdict.InvalidItfHash)
 
 /-- [itf_cache_domain::coverage_verdict]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 337:0-358:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 403:0-424:1
     Visibility: public -/
 def coverage_verdict
   (facts : CoverageFacts) (require_full_coverage : Bool) :
@@ -226,7 +226,7 @@ def coverage_verdict
   else ok CoverageVerdict.NotRequired
 
 /-- [itf_cache_domain::manifest_gate_verdict]:
-    Source: 'itf-cache-domain/src/lib.rs', lines 361:0-382:1
+    Source: 'itf-cache-domain/src/lib.rs', lines 427:0-448:1
     Visibility: public -/
 def manifest_gate_verdict
   (schema_version : Std.U32) (entry_issue_count : Std.U32)
@@ -255,5 +255,65 @@ def manifest_gate_verdict
         ok (ManifestVerdict.CoverageFailed
           CoverageVerdict.UncoveredAndOrphaned)
   else ok ManifestVerdict.InvalidSchemaVersion
+
+/-- [itf_cache_domain::mutant_generate_verdict]:
+    Source: 'itf-cache-domain/src/lib.rs', lines 484:0-507:1
+    Visibility: public -/
+def mutant_generate_verdict
+  (facts : MutantGenerateFacts) : Result MutantGenerateVerdict := do
+  if facts.has_mutant_source
+  then
+    if facts.skip_mutants
+    then ok MutantGenerateVerdict.ConflictingMutantFlags
+    else
+      if facts.is_mutant_entry
+      then
+        if facts.has_mutant_source
+        then
+          if facts.mutant_differs_from_baseline
+          then ok MutantGenerateVerdict.GenerateMutant
+          else ok MutantGenerateVerdict.MutantSourceUnchanged
+        else
+          if facts.skip_mutants
+          then
+            if facts.selected_by_entry_id
+            then ok MutantGenerateVerdict.CannotSkipExplicitMutant
+            else ok MutantGenerateVerdict.SkipMutant
+          else ok MutantGenerateVerdict.RefuseUnmutatedOverwrite
+      else
+        if facts.has_mutant_source
+        then ok MutantGenerateVerdict.UnexpectedMutantSource
+        else ok MutantGenerateVerdict.GenerateBaseline
+  else
+    if facts.is_mutant_entry
+    then
+      if facts.has_mutant_source
+      then
+        if facts.mutant_differs_from_baseline
+        then ok MutantGenerateVerdict.GenerateMutant
+        else ok MutantGenerateVerdict.MutantSourceUnchanged
+      else
+        if facts.skip_mutants
+        then
+          if facts.selected_by_entry_id
+          then ok MutantGenerateVerdict.CannotSkipExplicitMutant
+          else ok MutantGenerateVerdict.SkipMutant
+        else ok MutantGenerateVerdict.RefuseUnmutatedOverwrite
+    else
+      if facts.has_mutant_source
+      then ok MutantGenerateVerdict.UnexpectedMutantSource
+      else ok MutantGenerateVerdict.GenerateBaseline
+
+/-- [itf_cache_domain::mutant_divergence_verdict]:
+    Source: 'itf-cache-domain/src/lib.rs', lines 511:0-517:1
+    Visibility: public -/
+def mutant_divergence_verdict
+  (facts : MutantDivergenceFacts) : Result MutantDivergenceVerdict := do
+  if facts.is_mutant_entry
+  then
+    if facts.matches_baseline_trace
+    then ok MutantDivergenceVerdict.MatchesBaseline
+    else ok MutantDivergenceVerdict.Ok
+  else ok MutantDivergenceVerdict.Ok
 
 end itf_cache_domain

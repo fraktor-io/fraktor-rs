@@ -8,10 +8,11 @@ use std::{
 };
 
 use itf_cache_domain::{
-  closure_verdict, coverage_verdict, entry_verdict, is_safe_rel_path as domain_is_safe_rel_path,
-  is_valid_sha256_hex as domain_is_valid_sha256_hex, schema_verdict, ClosureObservation, ClosureVerdict, CoverageFacts,
-  CoverageVerdict, EntryVerdict, SchemaFacts, SchemaVerdict, TraceKind as DomainKind, TraceStructureFacts,
-  TraceStructureVerdict,
+  closure_verdict, coverage_verdict, entry_verdict, is_mutant_entry_id as domain_is_mutant_entry_id,
+  is_safe_rel_path as domain_is_safe_rel_path, is_valid_sha256_hex as domain_is_valid_sha256_hex,
+  mutant_divergence_verdict, schema_verdict, ClosureObservation, ClosureVerdict, CoverageFacts, CoverageVerdict,
+  EntryVerdict, MutantDivergenceFacts, MutantDivergenceVerdict, SchemaFacts, SchemaVerdict, TraceKind as DomainKind,
+  TraceStructureFacts, TraceStructureVerdict,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -34,6 +35,23 @@ pub(crate) const CLOSURE_DOMAIN_TAG: &[u8] = itf_cache_domain::CLOSURE_DOMAIN_TA
 
 /// Format tag for multi-trace ITF bundles written by `xtask itf-cache generate`.
 pub(crate) const BUNDLE_FORMAT_V1: &str = itf_cache_domain::BUNDLE_FORMAT_V1;
+
+/// Domain-separation prefix for canonical ITF `states` payload fingerprinting (#2957).
+const STATES_FINGERPRINT_DOMAIN_TAG: &[u8] = b"fraktor-itf-states-v1\n";
+
+/// One literal find/replace mutation applied to a staged `.qnt` closure copy during
+/// `xtask itf-cache generate --mutant-edits` (#2957).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct MutantEdit {
+  /// Non-empty exact substring to locate in the target `.qnt` file.
+  pub(crate) find:    String,
+  /// Replacement text (must differ from `find`).
+  pub(crate) replace: String,
+  /// Optional repository-relative `.qnt` path within the spec closure (defaults to `entry.spec`).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub(crate) file:    Option<String>,
+}
 
 /// How Quint produces traces for a manifest entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -132,6 +150,7 @@ pub(crate) enum VerificationIssue {
   NoQuintTargets,
   UncoveredTarget { spec: String },
   OrphanedEntry { entry_id: String, spec: String },
+  MutantMatchesBaseline { entry_id: String, baseline_entry_id: String, trace: String },
 }
 
 impl fmt::Display for VerificationIssue {
@@ -199,8 +218,155 @@ impl fmt::Display for VerificationIssue {
           "[ORPHANED_ENTRY] `{entry_id}` (`{spec}`) has no matching `job: \"quint\"` registration in `mbt-replays/`"
         )
       },
+      | Self::MutantMatchesBaseline { entry_id, baseline_entry_id, trace } => {
+        write!(
+          f,
+          "[MUTANT_MATCHES_BASELINE] {entry_id}: mutant trace `{trace}` matches baseline entry `{baseline_entry_id}` \
+           (raw hash or semantic states); regenerate from a mutated spec with `--mutant-spec` or `--mutant-edits`"
+        )
+      },
     }
   }
+}
+
+/// Returns true iff `entry_id` identifies a mutated-spec negative-control entry (#2957).
+pub(crate) fn is_mutant_entry_id(entry_id: &str) -> bool {
+  domain_is_mutant_entry_id(entry_id)
+}
+
+/// Apply `edits` in order to a cloned copy of `closure`, failing closed on empty edits, no-op
+/// edits, unsafe/out-of-closure paths, missing or ambiguous matches, or an unchanged result
+/// (#2957).
+pub(crate) fn apply_mutant_edits(
+  root_spec: &str,
+  closure: &BTreeMap<String, Vec<u8>>,
+  edits: &[MutantEdit],
+) -> Result<BTreeMap<String, Vec<u8>>, String> {
+  if edits.is_empty() {
+    return Err("mutant edits list must contain at least one edit".to_owned());
+  }
+  let mut mutated = closure.clone();
+  for (idx, edit) in edits.iter().enumerate() {
+    if edit.find.is_empty() {
+      return Err(format!("mutant edit #{idx} has an empty `find` string"));
+    }
+    if edit.find == edit.replace {
+      return Err(format!("mutant edit #{idx} is a no-op (`find` equals `replace`)"));
+    }
+    let target_path = edit.file.as_deref().unwrap_or(root_spec);
+    if !is_safe_rel_path(target_path) || !target_path.ends_with(".qnt") {
+      return Err(format!("mutant edit #{idx} targets unsafe or non-.qnt path `{target_path}`"));
+    }
+    let raw = mutated
+      .get(target_path)
+      .ok_or_else(|| format!("mutant edit #{idx} targets `{target_path}`, which is not in `{root_spec}` closure"))?;
+    let text = std::str::from_utf8(raw)
+      .map_err(|err| format!("mutant edit #{idx} target `{target_path}` is not valid UTF-8: {err}"))?;
+    let match_count = text.matches(&edit.find).count();
+    if match_count == 0 {
+      return Err(format!("mutant edit #{idx} did not match in `{target_path}`"));
+    }
+    if match_count > 1 {
+      return Err(format!(
+        "mutant edit #{idx} matched {match_count} times in `{target_path}` (must match exactly once)"
+      ));
+    }
+    let replaced = text.replacen(&edit.find, &edit.replace, 1);
+    mutated.insert(target_path.to_owned(), replaced.into_bytes());
+  }
+  if mutated == *closure {
+    return Err(format!(
+      "[MUTANT_SPEC_UNCHANGED] applying {} mutant edit(s) left `{root_spec}` closure unchanged",
+      edits.len()
+    ));
+  }
+  Ok(mutated)
+}
+
+fn canonicalize_json_value(value: &Value) -> Value {
+  match value {
+    | Value::Array(items) => Value::Array(items.iter().map(canonicalize_json_value).collect()),
+    | Value::Object(map) => {
+      let mut keys: Vec<&String> = map.keys().collect();
+      keys.sort();
+      let mut sorted = Map::with_capacity(map.len());
+      for key in keys {
+        if let Some(val) = map.get(key) {
+          sorted.insert(key.clone(), canonicalize_json_value(val));
+        }
+      }
+      Value::Object(sorted)
+    },
+    | primitive => primitive.clone(),
+  }
+}
+
+/// Compute a deterministic SHA-256 over the canonicalized `states` arrays of an ITF JSON trace or
+/// `fraktor-itf-bundle-v1` bundle, ignoring `#meta` timestamps/descriptions (#2957).
+pub(crate) fn compute_trace_states_fingerprint(bytes: &[u8]) -> Option<String> {
+  let parsed: Value = serde_json::from_slice(bytes).ok()?;
+  let traces = extract_trace_values(&parsed).ok()?;
+  if traces.is_empty() {
+    return None;
+  }
+  let mut state_lists = Vec::with_capacity(traces.len());
+  for trace in traces {
+    let states = trace.as_object()?.get("states")?;
+    if !states.is_array() {
+      return None;
+    }
+    state_lists.push(canonicalize_json_value(states));
+  }
+  let canonical = serde_json::to_vec(&Value::Array(state_lists)).ok()?;
+  let mut hasher = Sha256::new();
+  hasher.update(STATES_FINGERPRINT_DOMAIN_TAG);
+  hasher.update(&canonical);
+  Some(encode_lower_hex(&hasher.finalize()))
+}
+
+/// Guard a mutant negative-control entry against matching any sibling non-mutant baseline entry for
+/// the same `spec`, either by raw `itf_json_hash` or by canonical semantic `states` payload
+/// (#2957).
+pub(crate) fn check_mutant_baseline_divergence<F>(
+  entry_id: &str,
+  entry: &ManifestEntry,
+  mutant_trace_bytes: &[u8],
+  manifest: &Manifest,
+  mut sibling_states_fingerprint: F,
+) -> Option<VerificationIssue>
+where
+  F: FnMut(&str, &ManifestEntry) -> Option<String>, {
+  if !is_mutant_entry_id(entry_id) {
+    return None;
+  }
+  let mut mutant_fp: Option<Option<String>> = None;
+  for (sibling_id, sibling) in &manifest.entries {
+    if sibling_id == entry_id || is_mutant_entry_id(sibling_id) || sibling.spec != entry.spec {
+      continue;
+    }
+    let raw_match = entry.itf_json_hash == sibling.itf_json_hash;
+    let semantic_match = if raw_match {
+      true
+    } else {
+      let m_fp = mutant_fp.get_or_insert_with(|| compute_trace_states_fingerprint(mutant_trace_bytes));
+      match (m_fp.as_ref(), sibling_states_fingerprint(sibling_id, sibling)) {
+        | (Some(left), Some(right)) => left == &right,
+        | _ => false,
+      }
+    };
+    let verdict = mutant_divergence_verdict(MutantDivergenceFacts {
+      is_mutant_entry:        true,
+      matches_baseline_trace: raw_match || semantic_match,
+    });
+    if verdict == MutantDivergenceVerdict::MatchesBaseline {
+      return Some(VerificationIssue::MutantMatchesBaseline {
+        entry_id:          entry_id.to_owned(),
+        baseline_entry_id: sibling_id.clone(),
+        trace:             entry.trace.clone(),
+      });
+    }
+  }
+  None
 }
 
 /// Returns true iff `digest` is a 64-character lowercase hexadecimal SHA-256 string.
@@ -822,7 +988,23 @@ pub(crate) fn verify_manifest(
   let mut issues = Vec::new();
   for (entry_id, entry) in &manifest.entries {
     match observations.get(entry_id) {
-      | Some(observed) => issues.extend(verify_entry(entry_id, entry, observed)),
+      | Some(observed) => {
+        issues.extend(verify_entry(entry_id, entry, observed));
+        if is_mutant_entry_id(entry_id) {
+          if let Some(bytes) = &observed.trace_bytes {
+            if compute_sha256_hex(bytes) == entry.itf_json_hash {
+              if let Some(issue) = check_mutant_baseline_divergence(entry_id, entry, bytes, manifest, |sib_id, _| {
+                observations
+                  .get(sib_id)
+                  .and_then(|obs| obs.trace_bytes.as_deref())
+                  .and_then(compute_trace_states_fingerprint)
+              }) {
+                issues.push(issue);
+              }
+            }
+          }
+        }
+      },
       | None => issues.push(VerificationIssue::InvalidEntry {
         entry_id: entry_id.clone(),
         detail:   "missing observation for manifest entry".to_owned(),

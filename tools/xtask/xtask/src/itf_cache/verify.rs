@@ -12,15 +12,18 @@ use itf_cache_domain::{manifest_gate_verdict, validate_schema_version, CoverageF
 use serde_json::Value;
 
 use super::{
-  domain::{validate_entry_schema, verify_coverage, verify_entry, Manifest, ObservedEntry, VerificationIssue},
+  domain::{
+    check_mutant_baseline_divergence, compute_sha256_hex, compute_trace_states_fingerprint, is_mutant_entry_id,
+    validate_entry_schema, verify_coverage, verify_entry, Manifest, ObservedEntry, VerificationIssue,
+  },
   qnt_closure::collect_qnt_closure,
 };
 
 /// Options for `xtask itf-cache verify`.
 pub(crate) struct VerifyOptions {
-  pub(crate) root: PathBuf,
-  pub(crate) manifest_rel: String,
-  pub(crate) selected_entries: Vec<String>,
+  pub(crate) root:                  PathBuf,
+  pub(crate) manifest_rel:          String,
+  pub(crate) selected_entries:      Vec<String>,
   pub(crate) require_full_coverage: bool,
 }
 
@@ -94,6 +97,7 @@ pub(crate) fn run_verify(options: &VerifyOptions) -> Result<(), String> {
 
   // Memoize `.qnt` closure collection per spec path so specs with many entries are read once.
   let mut closure_cache: BTreeMap<String, Result<BTreeMap<String, Vec<u8>>, _>> = BTreeMap::new();
+  let mut baseline_states_cache: BTreeMap<String, Option<String>> = BTreeMap::new();
   let mut entry_issues = Vec::new();
 
   for entry_id in &target_ids {
@@ -116,6 +120,25 @@ pub(crate) fn run_verify(options: &VerifyOptions) -> Result<(), String> {
     };
     let observed = ObservedEntry { qnt_closure, trace_bytes };
     entry_issues.extend(verify_entry(entry_id, entry, &observed));
+
+    if is_mutant_entry_id(entry_id) {
+      if let Some(bytes) = &observed.trace_bytes {
+        if compute_sha256_hex(bytes) == entry.itf_json_hash {
+          if let Some(issue) = check_mutant_baseline_divergence(entry_id, entry, bytes, &manifest, |sib_id, sib| {
+            baseline_states_cache
+              .entry(sib_id.to_owned())
+              .or_insert_with(|| {
+                fs::read(options.root.join(&sib.trace))
+                  .ok()
+                  .and_then(|sib_bytes| compute_trace_states_fingerprint(&sib_bytes))
+              })
+              .clone()
+          }) {
+            entry_issues.push(issue);
+          }
+        }
+      }
+    }
   }
 
   let (coverage_facts, coverage_issues) = if options.require_full_coverage {

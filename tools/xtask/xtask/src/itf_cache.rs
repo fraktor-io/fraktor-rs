@@ -16,7 +16,8 @@ use verify::{run_verify, VerifyOptions};
 const USAGE: &str =
   "usage:\n  xtask itf-cache verify [--root <dir>] [--manifest <rel-path>] [--require-full-coverage] \
                      [--entry <id>]...\n  xtask itf-cache generate [--root <dir>] [--manifest <rel-path>] [--quint-bin \
-                     <path>] (--all | <entry-or-spec>...)";
+                     <path>] [--skip-mutants] [--mutant-spec <path> | --mutant-edits <json-path>] (--all | \
+                     <entry-or-spec>...)";
 
 pub fn execute(args: &[String]) -> Result<(), String> {
   let Some((sub, rest)) = args.split_first() else {
@@ -70,6 +71,9 @@ fn execute_generate(args: &[String]) -> Result<(), String> {
   let mut root = PathBuf::from(".");
   let mut manifest_rel = DEFAULT_MANIFEST_REL.to_owned();
   let mut quint_bin = None;
+  let mut skip_mutants = false;
+  let mut mutant_spec = None;
+  let mut mutant_edits = None;
   let mut all = false;
   let mut targets = Vec::new();
   let mut iter = args.iter();
@@ -88,6 +92,15 @@ fn execute_generate(args: &[String]) -> Result<(), String> {
         let value = iter.next().ok_or_else(|| format!("missing value for `--quint-bin`\n{USAGE}"))?;
         quint_bin = Some(value.clone());
       },
+      | "--skip-mutants" => skip_mutants = true,
+      | "--mutant-spec" => {
+        let value = iter.next().ok_or_else(|| format!("missing value for `--mutant-spec`\n{USAGE}"))?;
+        mutant_spec = Some(PathBuf::from(value));
+      },
+      | "--mutant-edits" => {
+        let value = iter.next().ok_or_else(|| format!("missing value for `--mutant-edits`\n{USAGE}"))?;
+        mutant_edits = Some(PathBuf::from(value));
+      },
       | "--all" => all = true,
       | flag if flag.starts_with('-') => return Err(format!("unknown option `{flag}`\n{USAGE}")),
       | positional => targets.push(positional.to_owned()),
@@ -97,6 +110,18 @@ fn execute_generate(args: &[String]) -> Result<(), String> {
   if all && !targets.is_empty() {
     return Err(format!("`--all` cannot be combined with explicit targets\n{USAGE}"));
   }
+  if mutant_spec.is_some() && mutant_edits.is_some() {
+    return Err(format!("`--mutant-spec` and `--mutant-edits` cannot be combined\n{USAGE}"));
+  }
 
-  run_generate(&GenerateOptions { root, manifest_rel, targets, all, quint_bin })
+  run_generate(&GenerateOptions {
+    root,
+    manifest_rel,
+    targets,
+    all,
+    quint_bin,
+    skip_mutants,
+    mutant_spec,
+    mutant_edits,
+  })
 }
