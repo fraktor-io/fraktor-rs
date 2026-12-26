@@ -20,6 +20,8 @@ use std::env;
 use std::thread;
 use std::time::Duration;
 
+// The linked boundary symbols of the stream runtime.
+use fraktor_actor as _;
 use fraktor_remote::StdRemoteBundle;
 #[cfg(feature = "tokio")]
 use fraktor_remote::TokioRemoteBundle;
