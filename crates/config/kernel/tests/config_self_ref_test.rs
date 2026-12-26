@@ -671,6 +671,30 @@ fn a_target_that_read_an_earlier_value_agrees_with_the_field_that_refers_to_it()
   }
 }
 
+// `HOCON.md` lines 799-806 and 847-848: a mere `${b}` has the final value of `b`. On the way to it, `a`
+// reads the earlier `b` for `c`, and that intermediate value is not the result of `a` (PR #2984 review).
+#[test]
+fn an_alias_between_a_container_and_an_earlier_value_gets_the_final_value() {
+  for (hocon, expected) in [
+    ("a=${b}\nb=1\nb=${c}\nc=[${a}]", r#"{"a":[1],"b":[1],"c":[1]}"#),
+    // The root reaches `b` or `c` first.
+    ("b=1\nb=${c}\nc=[${z}]\nz=${b}", r#"{"b":[1],"c":[1],"z":[1]}"#),
+    ("c=[${z}]\ny=1\ny=${c}\nz=${y}", r#"{"c":[1],"y":[1],"z":[1]}"#),
+    // More aliases, optional ones, and an object.
+    ("a=${b}\nb=1\nb=${c}\nc=[${d}]\nd=${a}", r#"{"a":[1],"b":[1],"c":[1],"d":[1]}"#),
+    ("a=${b}\nb=1\nb=${d}\nc=[${a}]\nd=${c}", r#"{"a":[1],"b":[1],"c":[1],"d":[1]}"#),
+    ("a=${?b}\nb=1\nb=${?c}\nc=[${?a}]", r#"{"a":[1],"b":[1],"c":[1]}"#),
+    ("a=${b}\nb=1\nb=${c}\nc={x=${a}}", r#"{"a":{"x":1},"b":{"x":1},"c":{"x":1}}"#),
+    // A concatenation instead of the container.
+    ("a=${b}\nb=[1]\nb=${c}\nc=${a}[2]", r#"{"a":[1,2],"b":[1,2],"c":[1,2]}"#),
+    // The window of `a` belongs to a concatenation, which is no alias.
+    ("a=1\na=${b}[5]\nb=[${x}]\nx=${a}", r#"{"a":[1,5],"b":[1],"x":[1,5]}"#),
+  ] {
+    let resolved = Config::parse_str(hocon).expect("parse").resolve().map(|config| config.root().to_string());
+    assert_eq!(resolved.as_deref(), Ok(expected), "hocon=`{hocon}`");
+  }
+}
+
 // `HOCON.md` lines 847-848: a substitution has the final value of its path. The merge stack of `z` has
 // nothing to do with `a` and `b`, so a reference inside it reads their completed values (PR #2984
 // review).

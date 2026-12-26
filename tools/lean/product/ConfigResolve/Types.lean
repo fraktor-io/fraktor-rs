@@ -70,6 +70,21 @@ structure resolve.open_window.OpenWindow where
   path : Std.U32
   definition : Std.U32
 
+/-- [fraktor_config_domain::resolve::read_scope::ReadScope]
+    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 15:0-20:1
+    Visibility: public -/
+structure resolve.read_scope.ReadScope where
+  settled_from : Option Std.Usize
+  alias_from : Option Std.Usize
+
+/-- [fraktor_config_domain::resolve::window_alias::WindowAlias]
+    Source: 'crates/config/domain/src/resolve/window_alias.rs', lines 7:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive resolve.window_alias.WindowAlias where
+| Alias : resolve.window_alias.WindowAlias
+| Separate : resolve.window_alias.WindowAlias
+
 /-- [fraktor_config_domain::resolve::resolve_verdict::ResolveVerdict]
     Source: 'crates/config/domain/src/resolve/resolve_verdict.rs', lines 7:0-16:1
     Visibility: public -/
@@ -110,14 +125,6 @@ structure resolve.visit_stack.VisitStack where
   entries : Array Std.U32 64#usize
   len : Std.Usize
   capacity : Std.Usize
-
-/-- [fraktor_config_domain::resolve::window_alias::WindowAlias]
-    Source: 'crates/config/domain/src/resolve/window_alias.rs', lines 7:0-12:1
-    Visibility: public -/
-@[discriminant isize]
-inductive resolve.window_alias.WindowAlias where
-| Alias : resolve.window_alias.WindowAlias
-| Separate : resolve.window_alias.WindowAlias
 
 /-- [fraktor_config_domain::resolve::window_relevance::WindowRelevance]
     Source: 'crates/config/domain/src/resolve/window_relevance.rs', lines 7:0-12:1

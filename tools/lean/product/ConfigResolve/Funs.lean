@@ -263,6 +263,65 @@ def resolve.open_window.OpenWindow.reentered
   let outer := Slice.len windows
   resolve.open_window.OpenWindow.reentered_loop windows opened outer
 
+/-- [fraktor_config_domain::resolve::read_scope::{fraktor_config_domain::resolve::read_scope::ReadScope}::outside]:
+    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 24:2-26:3
+    Visibility: public -/
+def resolve.read_scope.ReadScope.outside
+  : Result resolve.read_scope.ReadScope := do
+  ok { settled_from := none, alias_from := none }
+
+/-- [fraktor_config_domain::resolve::read_scope::{fraktor_config_domain::resolve::read_scope::ReadScope}::in_container]:
+    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 29:2-31:3
+    Visibility: public -/
+def resolve.read_scope.ReadScope.in_container
+  (self : resolve.read_scope.ReadScope) :
+  Result resolve.read_scope.ReadScope
+  := do
+  ok { settled_from := (some 0#usize), alias_from := none }
+
+/-- [fraktor_config_domain::resolve::read_scope::{fraktor_config_domain::resolve::read_scope::ReadScope}::in_concatenation]:
+    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 34:2-36:3
+    Visibility: public -/
+def resolve.read_scope.ReadScope.in_concatenation
+  (self : resolve.read_scope.ReadScope) :
+  Result resolve.read_scope.ReadScope
+  := do
+  ok { self with alias_from := none }
+
+/-- [fraktor_config_domain::resolve::read_scope::{fraktor_config_domain::resolve::read_scope::ReadScope}::in_window]:
+    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 39:2-46:3
+    Visibility: public -/
+def resolve.read_scope.ReadScope.in_window
+  (self : resolve.read_scope.ReadScope) (index : Std.Usize)
+  (definition : resolve.window_alias.WindowAlias) :
+  Result resolve.read_scope.ReadScope
+  := do
+  match definition with
+  | resolve.window_alias.WindowAlias.Alias =>
+    match self.alias_from with
+    | none => ok { self with alias_from := (some index) }
+    | some _ => ok self
+  | resolve.window_alias.WindowAlias.Separate =>
+    ok { self with alias_from := none }
+
+/-- [fraktor_config_domain::resolve::read_scope::{fraktor_config_domain::resolve::read_scope::ReadScope}::in_target]:
+    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 49:2-51:3
+    Visibility: public -/
+def resolve.read_scope.ReadScope.in_target
+  (self : resolve.read_scope.ReadScope) :
+  Result resolve.read_scope.ReadScope
+  := do
+  ok { self with settled_from := self.alias_from }
+
+/-- [fraktor_config_domain::resolve::read_scope::{fraktor_config_domain::resolve::read_scope::ReadScope}::settles]:
+    Source: 'crates/config/domain/src/resolve/read_scope.rs', lines 54:2-59:3
+    Visibility: public -/
+def resolve.read_scope.ReadScope.settles
+  (self : resolve.read_scope.ReadScope) (index : Std.Usize) : Result Bool := do
+  match self.settled_from with
+  | none => ok false
+  | some «from» => ok («from» <= index)
+
 /-- [fraktor_config_domain::resolve::resolve_verdict::{fraktor_config_domain::resolve::resolve_verdict::ResolveVerdict}::decide]:
     Source: 'crates/config/domain/src/resolve/resolve_verdict.rs', lines 21:2-33:3
     Visibility: public -/
@@ -612,33 +671,35 @@ def resolve.window_reads.WindowReads.with_read
     ok { self with missing := o }
 
 /-- [fraktor_config_domain::resolve::window_reads::{fraktor_config_domain::resolve::window_reads::WindowReads}::with_value_read]:
-    Source: 'crates/config/domain/src/resolve/window_reads.rs', lines 39:2-45:3
+    Source: 'crates/config/domain/src/resolve/window_reads.rs', lines 34:2-40:3
     Visibility: public -/
 def resolve.window_reads.WindowReads.with_value_read
   (self : resolve.window_reads.WindowReads) (index : Std.Usize)
-  (container_floor : Std.Usize) (definition : resolve.window_alias.WindowAlias)
-  :
+  (scope : resolve.read_scope.ReadScope) :
   Result resolve.window_reads.WindowReads
   := do
-  let b ← resolve.window_alias.WindowAlias.is_alias definition
+  let b ← resolve.read_scope.ReadScope.settles scope index
   if b
   then ok self
-  else
-    if index < container_floor
-    then ok self
-    else resolve.window_reads.WindowReads.with_read self index true
+  else resolve.window_reads.WindowReads.with_read self index true
 
 /-- [fraktor_config_domain::resolve::window_reads::{fraktor_config_domain::resolve::window_reads::WindowReads}::merged]:
-    Source: 'crates/config/domain/src/resolve/window_reads.rs', lines 48:2-50:3
+    Source: 'crates/config/domain/src/resolve/window_reads.rs', lines 44:2-50:3
     Visibility: public -/
 def resolve.window_reads.WindowReads.merged
   (self : resolve.window_reads.WindowReads)
-  (inner : resolve.window_reads.WindowReads) :
+  (inner : resolve.window_reads.WindowReads)
+  (scope : resolve.read_scope.ReadScope) :
   Result resolve.window_reads.WindowReads
   := do
-  let o ← resolve.window_reads.WindowReads.lowest self.value inner.value
-  let o1 ← resolve.window_reads.WindowReads.lowest self.missing inner.missing
-  ok { value := o, missing := o1 }
+  let missing ←
+    resolve.window_reads.WindowReads.lowest self.missing inner.missing
+  match inner.value with
+  | none => ok { self with missing }
+  | some index =>
+    let wr ←
+      resolve.window_reads.WindowReads.with_value_read self index scope
+    ok { wr with missing }
 
 /-- [fraktor_config_domain::resolve::window_relevance::{fraktor_config_domain::resolve::window_relevance::WindowRelevance}::decide]:
     Source: 'crates/config/domain/src/resolve/window_relevance.rs', lines 22:2-28:3

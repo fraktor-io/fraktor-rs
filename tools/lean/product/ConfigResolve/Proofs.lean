@@ -2,17 +2,17 @@
 import ConfigResolve.Funs
 
 /-! Formal proofs for `fraktor-config-domain::resolve` (`VisitStack`, `ResolveVerdict`,
-`StackWindow`, `LayerWindow`, `OpenWindow`, `WindowAlias`, `WindowReads`, `TargetRetention`,
+`StackWindow`, `LayerWindow`, `OpenWindow`, `WindowAlias`, `ReadScope`, `WindowReads`, `TargetRetention`,
 `LayerRetention`, `WindowRelevance`, `ExpansionBudget`, #1012, #1015).
 
-Covers all 31 cycle-detection, lookup-verdict, self-reference window, retention, and
+Covers all 33 cycle-detection, lookup-verdict, self-reference window, retention, and
 expansion-budget theorems of `ConfigResolve` per `docs/design/config-forward-specs.md`. -/
 
 open Aeneas Aeneas.Std Result
 
 namespace fraktor_config_domain
 open resolve.expansion_budget resolve.expansion_error resolve.layer_retention
-  resolve.layer_window resolve.open_window
+  resolve.layer_window resolve.open_window resolve.read_scope
   resolve.resolve_verdict resolve.stack_window resolve.target_retention resolve.visit_error
   resolve.visit_stack resolve.window_alias resolve.window_reads resolve.window_relevance
 
@@ -995,64 +995,270 @@ theorem alias_iff_field_shows_target (outer : List FieldDefinition) (definition 
   · rintro ⟨houter, hdefinition⟩
     exact ⟨hdefinition, by simp, houter⟩
 
-/-- Whether the target that a reference belongs to stays visible with the value it read in a window: the
-    window opened outside the innermost array or object around the reference, which are the first
-    `container_floor` windows, or the field of the window is an alias of its target. -/
-def Settled (index container_floor : Nat) (is_alias : Prop) : Prop :=
-  index < container_floor ∨ is_alias
+/-- What the evaluation enters on its way through the document. -/
+inductive Step where
+  /-- An array or an object. -/
+  | container
+  /-- A part of a concatenation. -/
+  | concatenation
+  /-- The window at `index`, with the verdict on its definition. -/
+  | window (index : Std.Usize) (definition : WindowAlias)
+  /-- The target of a substitution. -/
+  | target
+
+/-- The scope after one more step. -/
+def enter (scope : ReadScope) : Step → Result ReadScope
+  | .container => ReadScope.in_container scope
+  | .concatenation => ReadScope.in_concatenation scope
+  | .window index definition => ReadScope.in_window scope index definition
+  | .target => ReadScope.in_target scope
+
+/-- The scope after all of `steps`, the outermost first. -/
+def scopeAfter (scope : ReadScope) : List Step → Result ReadScope
+  | [] => ok scope
+  | step :: rest => do
+    let next ← enter scope step
+    scopeAfter next rest
+
+/-- Whether a value passes through `step` unchanged: the step leads to a target, or to the definition
+    of a field that has the value of its target. -/
+def KeepsValue (step : Step) : Prop := step = .target ∨ ∃ index, step = .window index .Alias
+
+/-- `steps` contain the window at `index` of an alias, reached by steps with `Before`, and every later
+    step keeps the value. -/
+private def ChainFrom (Before : List Step → Prop) (steps : List Step) (index : Std.Usize) : Prop :=
+  ∃ before after, steps = before ++ .window index .Alias :: after ∧
+    (∀ step ∈ after, KeepsValue step) ∧ Before before
+
+/-- Whether the field of the window at `index` has the value that is evaluated after `steps`. -/
+def HasValueOfField (steps : List Step) (index : Std.Usize) : Prop :=
+  ∃ before after, steps = before ++ .window index .Alias :: after ∧
+    ∀ step ∈ after, KeepsValue step
+
+/-- Whether the window at `index` is the outermost one whose field has the value that is evaluated
+    after `steps`. -/
+def OutermostWithValue (steps : List Step) (index : Std.Usize) : Prop :=
+  ∃ before after, steps = before ++ .window index .Alias :: after ∧
+    (∀ step ∈ after, KeepsValue step) ∧ ∀ outer, ¬ HasValueOfField before outer
+
+private theorem chain_snoc (Before : List Step → Prop) (steps : List Step) (step : Step)
+    (index : Std.Usize) :
+    ChainFrom Before (steps ++ [step]) index ↔
+      (KeepsValue step ∧ ChainFrom Before steps index) ∨
+        (step = .window index .Alias ∧ Before steps) := by
+  constructor
+  · rintro ⟨before, after, heq, hkeeps, hbefore⟩
+    rcases List.eq_nil_or_concat after with rfl | ⟨init, last, rfl⟩
+    · obtain ⟨rfl, hstep⟩ := List.append_inj' heq rfl
+      exact Or.inr ⟨by simpa using hstep, hbefore⟩
+    · have heq' : steps ++ [step] = (before ++ .window index .Alias :: init) ++ [last] := by
+        simpa using heq
+      obtain ⟨rfl, hstep⟩ := List.append_inj' heq' rfl
+      have hlast : step = last := by simpa using hstep
+      subst hlast
+      exact Or.inl ⟨hkeeps step (by simp), before, init, rfl,
+        fun s hs => hkeeps s (by simp [hs]), hbefore⟩
+  · rintro (⟨hstep, before, after, rfl, hkeeps, hbefore⟩ | ⟨rfl, hbefore⟩)
+    · refine ⟨before, after ++ [step], by simp, ?_, hbefore⟩
+      intro s hs
+      rcases List.mem_append.1 hs with hs | hs
+      · exact hkeeps s hs
+      · rw [List.mem_singleton.1 hs]
+        exact hstep
+    · exact ⟨steps, [], rfl, by simp, hbefore⟩
+
+private theorem has_value_iff_chain (steps : List Step) (index : Std.Usize) :
+    HasValueOfField steps index ↔ ChainFrom (fun _ => True) steps index := by
+  simp [HasValueOfField, ChainFrom]
+
+private theorem outermost_iff_chain (steps : List Step) (index : Std.Usize) :
+    OutermostWithValue steps index ↔
+      ChainFrom (fun before => ∀ outer, ¬ HasValueOfField before outer) steps index := Iff.rfl
+
+private theorem has_value_snoc (steps : List Step) (step : Step) (index : Std.Usize) :
+    HasValueOfField (steps ++ [step]) index ↔
+      (KeepsValue step ∧ HasValueOfField steps index) ∨ step = .window index .Alias := by
+  simp only [has_value_iff_chain, chain_snoc, and_true]
+
+private theorem outermost_snoc (steps : List Step) (step : Step) (index : Std.Usize) :
+    OutermostWithValue (steps ++ [step]) index ↔
+      (KeepsValue step ∧ OutermostWithValue steps index) ∨
+        (step = .window index .Alias ∧ ∀ outer, ¬ HasValueOfField steps outer) := by
+  simp only [outermost_iff_chain, chain_snoc]
+
+private theorem scope_after_snoc (steps : List Step) (step : Step) :
+    ∀ scope, scopeAfter scope (steps ++ [step]) =
+      (do let last ← scopeAfter scope steps; enter last step) := by
+  induction steps with
+  | nil =>
+    intro scope
+    simp [scopeAfter]
+  | cons first rest ih =>
+    intro scope
+    simp only [List.cons_append, scopeAfter, ih, Aeneas.Std.bind_assoc]
+
+private theorem alias_from_spec (steps : List Step) :
+    (do let start ← ReadScope.outside; scopeAfter start steps) ⦃ r =>
+      (∀ index, r.alias_from = some index ↔ OutermostWithValue steps index) ∧
+        (r.alias_from = none ↔ ∀ index, ¬ HasValueOfField steps index) ⦄ := by
+  simp only [ReadScope.outside, bind_ok]
+  induction steps using List.reverseRecOn with
+  | nil => simp [scopeAfter, OutermostWithValue, HasValueOfField]
+  | append_singleton steps step ih =>
+    rw [scope_after_snoc]
+    refine WP.spec_bind ih ?_
+    rintro scope ⟨hsome, hnone⟩
+    simp only [outermost_snoc, has_value_snoc]
+    cases step with
+    | container => simp [enter, ReadScope.in_container, KeepsValue]
+    | concatenation => simp [enter, ReadScope.in_concatenation, KeepsValue]
+    | target => simpa [enter, ReadScope.in_target, KeepsValue] using ⟨hsome, hnone⟩
+    | window index definition =>
+      cases definition with
+      | Separate => simp [enter, ReadScope.in_window, KeepsValue]
+      | Alias =>
+        cases halias : scope.alias_from with
+        | none =>
+          have hno := hnone.1 halias
+          have hout : ∀ i, ¬ OutermostWithValue steps i := by
+            intro i hi
+            simp [(hsome i).2 hi] at halias
+          simp [enter, ReadScope.in_window, KeepsValue, halias, hno, hout]
+        | some first =>
+          have hyes : ¬ ∀ i, ¬ HasValueOfField steps i := by
+            intro h
+            simp [hnone.2 h] at halias
+          rw [halias] at hsome
+          simp only [enter, ReadScope.in_window, halias, WP.spec_ok, KeepsValue]
+          refine ⟨fun i => ?_, ?_⟩
+          · rw [hsome i]
+            simp [hyes]
+          · simp only [reduceCtorEq, false_iff]
+            exact fun h => h index (Or.inr rfl)
+
+/-- A value that a target reads in a window settles its reference exactly when the target has the
+    value of the outermost field that leads to it by mere substitutions, and the window is not outside
+    that field's. A concatenation, a container, or a hidden definition on the way ends that.
+    Source: Lightbend config v1.4.9 `HOCON.md:847-850` (a substitution has the final value of its
+    path, and looks back only for a cycle) and `HOCON.md:883-890` (a substitution is resolved once,
+    with the result retained). -/
+theorem target_is_settled_iff_a_field_has_its_value (steps : List Step) (index : Std.Usize) :
+    (do let start ← ReadScope.outside
+        let scope ← scopeAfter start (steps ++ [.target])
+        ReadScope.settles scope index) ⦃ r =>
+      r = true ↔ ∃ outer, OutermostWithValue steps outer ∧ outer.val ≤ index.val ⦄ := by
+  obtain ⟨scope, hscope, hsome, hnone⟩ := spec_result (alias_from_spec steps)
+  simp only [ReadScope.outside, bind_ok] at hscope
+  simp only [ReadScope.outside, bind_ok, scope_after_snoc, hscope, enter, ReadScope.in_target,
+    ReadScope.settles]
+  cases halias : scope.alias_from with
+  | none =>
+    simp only [halias, reduceCtorEq, false_iff] at hsome
+    simp [hsome]
+  | some first =>
+    rw [halias] at hsome
+    simp only [WP.spec_ok, decide_eq_true_eq]
+    constructor
+    · intro hle
+      exact ⟨first, (hsome first).1 rfl, by scalar_tac⟩
+    · rintro ⟨outer, houter, hle⟩
+      have heq : first = outer := by simpa using (hsome outer).2 houter
+      subst heq
+      scalar_tac
+
+/-- Inside a target, a reference is settled exactly when the target is, or when the reference is
+    inside an array or an object of the target.
+    Source: Lightbend config v1.4.9 `HOCON.md:800-804` (an array or an object is not
+    self-referential) and `HOCON.md:883-890`. -/
+theorem part_is_settled_iff_target_or_container (steps : List Step) (index : Std.Usize)
+    (hsteps : Step.target ∉ steps) :
+    ∀ scope : ReadScope,
+      (do let part ← scopeAfter scope steps; ReadScope.settles part index) ⦃ r =>
+        r = true ↔ Step.container ∈ steps ∨ ReadScope.settles scope index = ok true ⦄ := by
+  induction steps with
+  | nil =>
+    intro scope
+    cases h : scope.settled_from <;> simp [scopeAfter, ReadScope.settles, h]
+  | cons step rest ih =>
+    intro scope
+    have hrest : Step.target ∉ rest := fun h => hsteps (List.mem_cons_of_mem _ h)
+    cases step with
+    | target => simp at hsteps
+    | container =>
+      simp only [scopeAfter, enter, ReadScope.in_container, bind_ok]
+      refine WP.spec_mono (ih hrest _) ?_
+      intro r hr
+      rw [hr]
+      simp [ReadScope.settles]
+    | concatenation =>
+      simp only [scopeAfter, enter, ReadScope.in_concatenation, bind_ok]
+      refine WP.spec_mono (ih hrest _) ?_
+      intro r hr
+      rw [hr]
+      simp [ReadScope.settles]
+    | window opened definition =>
+      cases definition <;> cases halias : scope.alias_from <;>
+        simp only [scopeAfter, enter, ReadScope.in_window, halias, bind_ok] <;>
+        refine WP.spec_mono (ih hrest _) ?_ <;>
+        intro r hr <;>
+        rw [hr] <;>
+        simp [ReadScope.settles]
+
+/-- Whether a value from the window at `index` settles the reference at hand. -/
+def Settled (scope : ReadScope) (index : Std.Usize) : Prop := ReadScope.settles scope index = ok true
+
+/-- A later window is inside an earlier one, so when a value from the earlier one settles a reference,
+    one from the later one does so as well. The outermost look of a target therefore decides for all.
+    Source: Lightbend config v1.4.9 `HOCON.md:883-890`. -/
+theorem settled_in_every_later_window (scope : ReadScope) (earlier later : Std.Usize)
+    (hle : earlier.val ≤ later.val) (hsettled : Settled scope earlier) : Settled scope later := by
+  unfold Settled ReadScope.settles at *
+  cases h : scope.settled_from with
+  | none => simp [h] at hsettled
+  | some first =>
+    simp only [h, ok.injEq, decide_eq_true_eq] at hsettled ⊢
+    scalar_tac
 
 /-- A value from a window ties a target to that window exactly when it does not settle the
     reference. No earlier look is forgotten, and no missing reference is added.
     Source: Lightbend config v1.4.9 `HOCON.md:883-890` (a substitution is resolved once, with the
     result retained) and `HOCON.md:800-804` (an array or an object is not self-referential). -/
-theorem value_read_counts_iff_not_settled (reads : WindowReads)
-    (index container_floor : Std.Usize) (definition : WindowAlias) :
-    WindowReads.with_value_read reads index container_floor definition ⦃ r =>
+theorem value_read_counts_iff_not_settled (reads : WindowReads) (index : Std.Usize)
+    (scope : ReadScope) :
+    WindowReads.with_value_read reads index scope ⦃ r =>
       ∀ n : Nat,
-        (GaveValue r n ↔ GaveValue reads n ∨
-          (¬ Settled index.val container_floor.val (definition = .Alias) ∧ index.val < n)) ∧
+        (GaveValue r n ↔ GaveValue reads n ∨ (¬ Settled scope index ∧ index.val < n)) ∧
           (GaveNothing r n ↔ GaveNothing reads n) ⦄ := by
   obtain ⟨r, hr, hspec⟩ := spec_result (read_counts_as_value_or_missing reads index true)
-  cases definition with
-  | Alias => simp [WindowReads.with_value_read, WindowAlias.is_alias, Settled]
-  | Separate =>
-    by_cases hfloor : index < container_floor
-    · have hval : index.val < container_floor.val := by scalar_tac
-      simp [WindowReads.with_value_read, WindowAlias.is_alias, Settled, hfloor, hval]
-    · have hval : ¬ index.val < container_floor.val := by scalar_tac
-      simp [WindowReads.with_value_read, WindowAlias.is_alias, Settled, hfloor, hval, hr] at hspec ⊢
-      exact hspec
+  have hsettles : ∃ b, ReadScope.settles scope index = ok b := by
+    unfold ReadScope.settles
+    cases scope.settled_from <;> simp
+  obtain ⟨b, hb⟩ := hsettles
+  cases b with
+  | true => simp [WindowReads.with_value_read, Settled, hb]
+  | false =>
+    simp [WindowReads.with_value_read, Settled, hb, hr] at hspec ⊢
+    exact hspec
 
-/-- A value that a reference read in the window of `definition` ties the target to that window exactly
-    when the reference is not inside a later array or object and the field does not show the target.
-    Source: Lightbend config v1.4.9 `HOCON.md:883-890` and `HOCON.md:800-804`. -/
-theorem value_read_counts_iff_field_hides_target (reads : WindowReads)
-    (index container_floor : Std.Usize) (outer : List FieldDefinition)
-    (definition : FieldDefinition) :
-    (do let verdict ← verdictInside outer definition
-        WindowReads.with_value_read reads index container_floor verdict) ⦃ r =>
+/-- A target looked into exactly the windows that it or a target inside it looked into, except for
+    the values that settle its reference to the inner target.
+    Source: Lightbend config v1.4.9 `HOCON.md:843-853` and `HOCON.md:883-890`. -/
+theorem merged_reads_are_the_unsettled_reads_of_both (reads inner : WindowReads)
+    (scope : ReadScope) :
+    WindowReads.merged reads inner scope ⦃ r =>
       ∀ n : Nat,
-        GaveValue r n ↔ GaveValue reads n ∨
-          (¬ Settled index.val container_floor.val (ShowsTarget (outer ++ [definition])) ∧
-            index.val < n) ⦄ := by
-  refine WP.spec_bind (alias_iff_field_shows_target outer definition) ?_
-  intro verdict hverdict
-  refine WP.spec_mono (value_read_counts_iff_not_settled reads index container_floor verdict) ?_
-  intro r hr n
-  rw [(hr n).1]
-  simp only [Settled, hverdict]
-
-/-- A target looked into exactly the windows that it or a target inside it looked into.
-    Source: Lightbend config v1.4.9 `HOCON.md:843-853`. -/
-theorem merged_reads_are_the_reads_of_both (reads inner : WindowReads) :
-    WindowReads.merged reads inner ⦃ r =>
-      ∀ n : Nat,
-        (GaveValue r n ↔ GaveValue reads n ∨ GaveValue inner n) ∧
+        (GaveValue r n ↔ GaveValue reads n ∨
+          ∃ i ∈ inner.value, ¬ Settled scope i ∧ i.val < n) ∧
           (GaveNothing r n ↔ GaveNothing reads n ∨ GaveNothing inner n) ⦄ := by
-  obtain ⟨v, hv, hvspec⟩ := spec_result (lowest_spec reads.value inner.value)
   obtain ⟨m, hm, hmspec⟩ := spec_result (lowest_spec reads.missing inner.missing)
-  simp [WindowReads.merged, hv, hm, GaveValue, GaveNothing] at hvspec hmspec ⊢
-  exact fun n => ⟨hvspec n, hmspec n⟩
+  cases hvalue : inner.value with
+  | none =>
+    simp [WindowReads.merged, hm, hvalue, GaveValue, GaveNothing] at hmspec ⊢
+    exact hmspec
+  | some index =>
+    obtain ⟨v, hv, hvspec⟩ := spec_result (value_read_counts_iff_not_settled reads index scope)
+    simp [WindowReads.merged, hm, hv, hvalue, GaveValue, GaveNothing] at hvspec hmspec ⊢
+    exact fun n => ⟨(hvspec n).1, hmspec n⟩
 
 private theorem found_value_in_spec (reads : WindowReads) (open_windows : Std.Usize) :
     WindowReads.found_value_in reads open_windows ⦃ r =>

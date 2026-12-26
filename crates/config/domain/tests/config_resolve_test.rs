@@ -4,7 +4,7 @@
 //! retention of self-references (#1012, #1015).
 
 use fraktor_config_domain::resolve::{
-  ExpansionBudget, ExpansionError, LayerRetention, LayerWindow, OpenWindow, ResolveVerdict, StackWindow,
+  ExpansionBudget, ExpansionError, LayerRetention, LayerWindow, OpenWindow, ReadScope, ResolveVerdict, StackWindow,
   TargetRetention, VisitError, VisitStack, WindowAlias, WindowReads, WindowRelevance,
 };
 
@@ -304,34 +304,53 @@ fn window_reads_keep_the_outermost_look_of_each_kind() {
   let seen = |reads: WindowReads| [0, 1, 2, 3].map(|open| (reads.found_value_in(open), reads.found_nothing_in(open)));
   let unread = WindowReads::unread();
   assert_eq!(seen(unread), [(false, false); 4]);
+  let scope = ReadScope::outside();
   let both = [(false, false), (false, true), (true, true), (true, true)];
   let (value, nothing) = (unread.with_read(1, true), unread.with_read(0, false));
   assert_eq!(seen(value.with_read(0, false)), both);
   assert_eq!(seen(value.with_read(2, true).with_read(2, false).with_read(0, false)), both);
-  assert_eq!(seen(value.merged(nothing)), both);
-  assert_eq!(seen(nothing.merged(value.with_read(2, false))), both);
-  assert_eq!(value.merged(unread), value);
-  assert_eq!(unread.merged(value), value);
+  assert_eq!(seen(value.merged(nothing, scope)), both);
+  assert_eq!(seen(nothing.merged(value.with_read(2, false), scope)), both);
+  assert_eq!(value.merged(unread, scope), value);
+  assert_eq!(unread.merged(value, scope), value);
 }
 
 #[test]
 fn a_value_read_counts_unless_it_settles_the_reference() {
-  let unread = WindowReads::unread();
-  for (index, container_floor, alias, counts) in [
-    (0, 0, WindowAlias::Separate, true),
-    (1, 1, WindowAlias::Separate, true),
-    // The reference is inside a container that was entered after the window opened.
-    (0, 1, WindowAlias::Separate, false),
-    // The definition of the window is an alias of the target.
-    (0, 0, WindowAlias::Alias, false),
-    (0, 1, WindowAlias::Alias, false),
+  let outside = ReadScope::outside();
+  let chain = outside.in_window(1, WindowAlias::Alias);
+  for (scope, settled) in [
+    (outside, [false; 4]),
+    // The target is reached from the window at 1 by mere substitutions, also through a later window.
+    (chain, [false; 4]),
+    (chain.in_target(), [false, true, true, true]),
+    (chain.in_target().in_window(2, WindowAlias::Alias).in_target(), [false, true, true, true]),
+    // Another definition, a concatenation, or a container ends the chain for a target inside it.
+    (outside.in_window(1, WindowAlias::Separate).in_target(), [false; 4]),
+    (chain.in_window(2, WindowAlias::Separate).in_target(), [false; 4]),
+    (chain.in_target().in_concatenation().in_target(), [false; 4]),
+    (chain.in_target().in_container().in_target(), [false; 4]),
+    // A chain that starts later does not reach back.
+    (chain.in_concatenation().in_window(2, WindowAlias::Alias).in_target(), [false, false, true, true]),
+    // A part of the target itself is settled as the target is, and its containers settle everything.
+    (chain.in_target().in_concatenation(), [false, true, true, true]),
+    (outside.in_target().in_container(), [true; 4]),
+    (outside.in_target().in_container().in_concatenation(), [true; 4]),
   ] {
-    let reads = unread.with_value_read(index, container_floor, alias);
-    assert_eq!(reads, if counts { unread.with_read(index, true) } else { unread });
+    let unread = WindowReads::unread();
+    assert_eq!([0, 1, 2, 3].map(|index| scope.settles(index)), settled, "scope={scope:?}");
+    for (index, is_settled) in settled.into_iter().enumerate() {
+      let expected = if is_settled { unread } else { unread.with_read(index, true) };
+      assert_eq!(unread.with_value_read(index, scope), expected);
+      // The same value, read by a target inside this one.
+      assert_eq!(unread.merged(unread.with_read(index, true), scope), expected);
+      // Earlier reads and missing references stay.
+      let earlier = unread.with_read(1, true).with_read(2, false);
+      let both = if is_settled { earlier } else { earlier.with_read(index, true) };
+      assert_eq!(earlier.with_value_read(index, scope), both);
+      assert!(unread.merged(earlier, scope).found_nothing_in(3));
+    }
   }
-  // Earlier reads stay.
-  let earlier = unread.with_read(1, true).with_read(2, false);
-  assert_eq!(earlier.with_value_read(0, 1, WindowAlias::Separate), earlier);
 }
 
 #[test]

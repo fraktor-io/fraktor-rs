@@ -4891,6 +4891,12 @@ pub fn fraktor_config_domain::resolve::LayerWindow::reads_layers(self) -> bool	c
 pub fn fraktor_config_domain::resolve::LayerWindow::select(is_container: bool, path_windowed: bool, below: StackWindow) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::OpenWindow::new(path: u32, definition: u32) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::OpenWindow::reentered(windows: &[Self], opened: Self) -> Option<usize>	config-resolve-domain
+pub fn fraktor_config_domain::resolve::ReadScope::in_concatenation(self) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::ReadScope::in_container(self) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::ReadScope::in_target(self) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::ReadScope::in_window(self, index: usize, definition: WindowAlias) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::ReadScope::outside() -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::ReadScope::settles(self, index: usize) -> bool	config-resolve-domain
 pub fn fraktor_config_domain::resolve::ResolveVerdict::decide(optional: bool, tree_present: bool, use_env_fallback: bool, env_present: bool) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::ResolveVerdict::decide_cycle(optional: bool, on_cycle: bool) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::ResolveVerdict::is_error(self) -> bool	config-resolve-domain
@@ -4916,10 +4922,10 @@ pub fn fraktor_config_domain::resolve::WindowAlias::decide(is_substitution: bool
 pub fn fraktor_config_domain::resolve::WindowAlias::is_alias(self) -> bool	config-resolve-domain
 pub fn fraktor_config_domain::resolve::WindowReads::found_nothing_in(self, open_windows: usize) -> bool	config-resolve-domain
 pub fn fraktor_config_domain::resolve::WindowReads::found_value_in(self, open_windows: usize) -> bool	config-resolve-domain
-pub fn fraktor_config_domain::resolve::WindowReads::merged(self, inner: Self) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::WindowReads::merged(self, inner: Self, scope: ReadScope) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::WindowReads::unread() -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::WindowReads::with_read(self, index: usize, found: bool) -> Self	config-resolve-domain
-pub fn fraktor_config_domain::resolve::WindowReads::with_value_read(self, index: usize, container_floor: usize, definition: WindowAlias) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::WindowReads::with_value_read(self, index: usize, scope: ReadScope) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::WindowRelevance::decide(window_at_or_below: bool, window_at_or_above: bool, is_direct: bool) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::text::CharClass::can_appear_in_unquoted(self) -> bool	config-path-domain
 pub fn fraktor_config_domain::text::CharClass::classify(code_point: u32) -> Self	config-path-domain
@@ -10529,6 +10535,7 @@ pub struct fraktor_config_domain::concat::IndexKey	config-concat-domain
 pub struct fraktor_config_domain::literal::UnquotedRule	config-literal-domain
 pub struct fraktor_config_domain::resolve::ExpansionBudget	config-resolve-domain
 pub struct fraktor_config_domain::resolve::OpenWindow	config-resolve-domain
+pub struct fraktor_config_domain::resolve::ReadScope	config-resolve-domain
 pub struct fraktor_config_domain::resolve::StackWindow	config-resolve-domain
 pub struct fraktor_config_domain::resolve::VisitStack	config-resolve-domain
 pub struct fraktor_config_domain::resolve::WindowReads	config-resolve-domain

@@ -14,7 +14,7 @@ use fraktor_config_domain::{
   concat::{ConcatDecision, ConcatKind, IndexKey},
   merge::ValueKind,
   resolve::{
-    ExpansionBudget, ExpansionError, LayerRetention, LayerWindow, OpenWindow, ResolveVerdict, StackWindow,
+    ExpansionBudget, ExpansionError, LayerRetention, LayerWindow, OpenWindow, ReadScope, ResolveVerdict, StackWindow,
     TargetRetention, VisitError, VisitStack, WindowReads,
   },
 };
@@ -56,6 +56,7 @@ pub(crate) fn resolve_object(root: &ConfigObject, options: ResolveOptions) -> Re
     reads_forward: true,
     cycle_broken: false,
     window_reads: WindowReads::unread(),
+    read_scope: ReadScope::outside(),
     reentered: None,
   };
   let mut prefix = Vec::new();
@@ -86,6 +87,8 @@ struct Resolver<'a> {
   cycle_broken: bool,
   /// Looks of the target being evaluated into the open windows.
   window_reads: WindowReads,
+  /// Which of those looks settle the reference at hand.
+  read_scope: ReadScope,
   /// Index of the window whose definition was entered again, or gave no value to a reference to it,
   /// while that cycle is reported.
   reentered: Option<usize>,
@@ -146,8 +149,15 @@ impl Resolver<'_> {
   /// Runs `resolve` on the content of an array or an object.
   fn in_container<T>(&mut self, resolve: impl FnOnce(&mut Self) -> T) -> T {
     let outer = mem::replace(&mut self.container_floor, self.self_ref_windows.len());
-    let result = resolve(self);
+    let result = self.in_scope(self.read_scope.in_container(), resolve);
     self.container_floor = outer;
+    result
+  }
+
+  fn in_scope<T>(&mut self, scope: ReadScope, resolve: impl FnOnce(&mut Self) -> T) -> T {
+    let outer = mem::replace(&mut self.read_scope, scope);
+    let result = resolve(self);
+    self.read_scope = outer;
     result
   }
 
@@ -285,18 +295,21 @@ impl Resolver<'_> {
         let prev_reread_floor = mem::replace(&mut self.reread_floor, reread_floor);
         let prev_cycle_broken = mem::replace(&mut self.cycle_broken, false);
         let prev_window_reads = mem::replace(&mut self.window_reads, WindowReads::unread());
-        let result = self.with_reads_forward(!from_window, |resolver| {
-          if from_window {
-            resolver.in_container(|resolver| resolver.eval_masked(target_path, &raw_val, writes_memo, shadow_mask))
-          } else {
-            resolver.eval_masked(target_path, &raw_val, writes_memo, shadow_mask)
-          }
+        let evaluate = |resolver: &mut Self| resolver.eval_masked(target_path, &raw_val, writes_memo, shadow_mask);
+        let result = self.in_scope(self.read_scope.in_target(), |resolver| {
+          resolver.with_reads_forward(!from_window, |resolver| {
+            if from_window {
+              resolver.in_container(evaluate)
+            } else {
+              evaluate(resolver)
+            }
+          })
         });
         self.reread_floor = prev_reread_floor;
         let broke_here = self.cycle_broken;
         self.cycle_broken = prev_cycle_broken || broke_here;
         let window_reads = self.window_reads;
-        self.window_reads = prev_window_reads.merged(window_reads);
+        self.window_reads = prev_window_reads.merged(window_reads, self.read_scope);
         let popped = self.visit_stack.pop();
         debug_assert_eq!(popped, Some(target_id));
         match result {
@@ -339,8 +352,7 @@ impl Resolver<'_> {
   /// `found` a value there.
   fn note_window_read(&mut self, index: usize, found: bool) {
     self.window_reads = if found {
-      let alias = self.self_ref_windows[index].alias();
-      self.window_reads.with_value_read(index, self.container_floor, alias)
+      self.window_reads.with_value_read(index, self.read_scope)
     } else {
       self.window_reads.with_read(index, false)
     };
@@ -412,7 +424,7 @@ impl Resolver<'_> {
     match result {
       | Ok(ResolvedSlot::Omitted) if !optional => {
         self.reentered = Some(index);
-        Err(ConfigError::Cycle { chain: build_self_cycle_chain(target_path) })
+        Err(ConfigError::Cycle { chain: vec![target_path.render(); 2] })
       },
       | Ok(slot) => self.finish_substitution(slot, target_path, optional, origin),
       | Err(err) => self.break_optional_cycle(err, optional),
@@ -687,11 +699,12 @@ impl Resolver<'_> {
     origin: &Origin,
     shadow_mask: Option<ShadowMask<'_>>,
   ) -> Result<ResolvedSlot, ConfigError> {
+    let scope = self.read_scope.in_concatenation();
     let mut slots = Vec::with_capacity(parts.len());
     for part in parts {
       let slot = match part.value() {
         | ConfigValue::Object(_) => ResolvedSlot::Value(part.value().clone()),
-        | other => self.eval_masked(current_path, other, false, shadow_mask)?,
+        | other => self.in_scope(scope, |resolver| resolver.eval_masked(current_path, other, false, shadow_mask))?,
       };
       slots.push((part, slot));
     }
@@ -890,12 +903,13 @@ impl Resolver<'_> {
       self.reentered = Some(outer);
       return Err(ConfigError::Cycle { chain: self.build_reentry_chain(outer) });
     }
+    let scope = self.read_scope.in_window(self.self_ref_windows.len(), opened.alias());
     self.self_ref_windows.push(opened);
     let suspended = window.reads_layers().then(|| {
       let restarted = self.visit_stack.restarted();
       mem::replace(&mut self.visit_stack, restarted)
     });
-    let result = self.eval_masked(current_path, layer, false, shadow_mask);
+    let result = self.in_scope(scope, |resolver| resolver.eval_masked(current_path, layer, false, shadow_mask));
     if let Some(prev) = suspended {
       self.visit_stack = prev;
     }
@@ -1041,11 +1055,6 @@ impl Resolver<'_> {
       | ExpansionError::StepsExceeded => ConfigError::ExpansionExceeded { limit: self.budget.max_steps() },
     })
   }
-}
-
-fn build_self_cycle_chain(target_path: &ConfigPath) -> Vec<String> {
-  let rendered = target_path.render();
-  vec![rendered.clone(), rendered]
 }
 
 fn build_seen_cycle_chain(seen: &[ConfigPath], repeated: &ConfigPath) -> Vec<String> {
