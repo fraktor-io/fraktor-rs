@@ -324,3 +324,26 @@ fn empty_plugin_id_observes_the_default_journal() {
 
   assert_eq!(kit.expect_next_persisted("pid-default-journal", "e1".to_string()), "e1");
 }
+
+/// Pekko asks only the policy that was added last. The one below it takes over again when the
+/// count of the last one is used up (`ProcessingPolicy.scala:68,75,93-130`, `TestOps.scala:44-48,87-91`).
+#[test]
+fn an_operation_the_last_policy_does_not_match_bypasses_the_earlier_policy() {
+  let (mut spec, mut kit) = spec_with_testkit("StackedPolicies");
+  let pid = "pid-stacked";
+  let actor = spawn_actor(&mut spec, pid, None);
+  kit.fail_next_persisted();
+  kit.fail_next_read_for("other-pid");
+
+  actor.tell(Cmd("e1".into()), spec.test_actor());
+  assert_eq!(kit.expect_next_persisted(pid, "e1".to_string()), "e1");
+
+  let mut watcher = TestProbe::new(spec.system_mut());
+  let other = spawn_actor(&mut spec, "other-pid", None);
+  watcher.watch(&other);
+  assert_eq!(watcher.expect_msg_terminated_within(dilated(Duration::from_secs(3))).target(), &other);
+
+  watcher.watch(&actor);
+  actor.tell(Cmd("e2".into()), spec.test_actor());
+  assert_eq!(watcher.expect_msg_terminated_within(dilated(Duration::from_secs(3))).target(), &actor);
+}
