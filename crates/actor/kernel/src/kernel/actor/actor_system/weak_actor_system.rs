@@ -31,6 +31,8 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::{
 };
 use crate::kernel::actor::actor_system::{termination::TerminationFuture, RejectedExecutionError};
 use crate::kernel::actor::dead_letter::DeadLetterSuppression;
+#[cfg(feature = "test-support")]
+use crate::kernel::actor::error::IllegalStateException;
 use crate::kernel::actor::error::{ActorCreationError, ConfigurationError};
 use crate::kernel::actor::extension::{ExtensionError, ExtensionId, ExtensionRegistrationMode};
 use crate::kernel::actor::scheduler::{LightArrayRevolverScheduler, Scheduler, TaskExecutor};
@@ -441,6 +443,29 @@ impl WeakActorSystem {
   #[doc(hidden)]
   pub fn receive_directly(&self, target: &ActorRef, message: Message, sender: ActorRef) -> RunOutcome {
     Executor::lend(&self.upgrade(), |executor| executor.receive_directly(target, message, sender))
+  }
+
+  /// Makes `watcher` watch `target` on its own cell, on the thread of the caller, as
+  /// `TestActorRef.watch` does. Returns `Ok(false)` when a run has the cell out, so
+  /// nothing has been registered.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`IllegalStateException`] when `watcher` already watches `target` with a
+  /// message of its own. That watch stays.
+  #[cfg(feature = "test-support")]
+  #[doc(hidden)]
+  pub fn watch_directly(&self, watcher: &ActorRef, target: &ActorRef) -> Result<bool, IllegalStateException> {
+    Executor::lend(&self.upgrade(), |executor| executor.watch_directly(watcher, target))
+  }
+
+  /// Makes `watcher` stop watching `target` on its own cell, on the thread of the
+  /// caller, as `TestActorRef.unwatch` does. Returns `false` when a run has the cell
+  /// out, so nothing has changed.
+  #[cfg(feature = "test-support")]
+  #[doc(hidden)]
+  pub fn unwatch_directly(&self, watcher: &ActorRef, target: &ActorRef) -> bool {
+    Executor::lend(&self.upgrade(), |executor| executor.unwatch_directly(watcher, target))
   }
 
   /// Reads `target`'s retained instance into its test handle while the
