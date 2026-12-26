@@ -50,6 +50,11 @@ jobs:
       issues: read
       pull-requests: read
     uses: ./.github/workflows/ci.yml
+    # Named one by one: `secrets: inherit` would hand over every secret. A fork
+    # pull request has none, so both are empty and the jobs build without sccache.
+    secrets:
+      SCCACHE_S3_ACCESS_KEY_ID: ${{ secrets.SCCACHE_S3_ACCESS_KEY_ID }}
+      SCCACHE_S3_SECRET_ACCESS_KEY: ${{ secrets.SCCACHE_S3_SECRET_ACCESS_KEY }}
 
   gate:
     name: Fraktor CI Gate
