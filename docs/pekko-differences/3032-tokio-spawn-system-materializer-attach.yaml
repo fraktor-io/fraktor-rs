@@ -1,0 +1,19 @@
+category: Temporary (to be fixed to match Pekko; not approved as a lasting difference)
+topic: Who starts the `StreamSupervisor` under `/system/Materializers` in a Tokio `spawn_system` without `DispatcherPrerequisites`
+pekko_source: >-
+  stream/src/main/scala/org/apache/pekko/stream/impl/MaterializerGuardian.scala:58-85,
+  stream/src/main/scala/org/apache/pekko/stream/SystemMaterializer.scala:52-115
+current_behavior: >-
+  In Pekko, `MaterializerGuardian` always starts the `StreamSupervisor` itself, and `SystemMaterializer`
+  blocks until it has. A Tokio system from `spawn_system` whose setup holds no `DispatcherPrerequisites` has
+  no executor for its internal dispatcher. One Tokio task drives all its actors, and that task starts only
+  after `ActorSystem::with_setup` has returned, so a wait during the start would never end.
+  `SystemMaterializer` therefore attaches the `StreamSupervisor` to `/system/Materializers` from the caller
+  and does not wait, for the default materializer and for each additional one. The owner's approval in
+  `2787-materializer-guardian-nonblocking-attach.yaml` does not cover this case.
+issue: '#3032'
+resolution_plan: >-
+  Run the internal dispatcher or the Tokio driver before `SystemMaterializer` is created, so that the
+  guardian starts the supervisor and the caller waits, as in Pekko. Test it without
+  `DispatcherPrerequisites`, then delete this entry.
+status: open

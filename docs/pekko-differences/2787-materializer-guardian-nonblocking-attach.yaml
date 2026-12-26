@@ -17,8 +17,5 @@ issue: '#3022'
 resolution_plan: >-
   Approved by owner (2026-12-26, #3022) for `no_std` and a manually driven `ChannelBoundary` only. The
   difference stays while fraktor supports systems without a thread of their own. If those get one, let the
-  guardian start every supervisor and delete this entry. The approval does not name a system from
-  `spawn_system` whose setup holds no `DispatcherPrerequisites`. No executor runs its actors either, and its
-  Tokio task starts to drive it only after `ActorSystem::with_setup` has returned, so it takes the same path
-  until the owner decides on it (#3022).
+  guardian start every supervisor and delete this entry.
 status: —
