@@ -6109,6 +6109,55 @@
     ],
     "scope": "How the output of an asynchronous boundary is flushed: nothing, one OnNext, or one batch, with a flush before a full buffer takes the next element."
   },
+  "stream-restart-log-level": {
+    "lean": [
+      "tools/lean/product/StreamStage6/Proofs.lean#restart_level_off_is_kept",
+      "tools/lean/product/StreamStage6/Proofs.lean#restart_level_never_below_least",
+      "tools/lean/product/StreamStage6/Proofs.lean#restart_level_is_the_configured_one",
+      "tools/lean/product/StreamStage6/Proofs.lean#restart_level_is_raised_to_least"
+    ],
+    "scope": "The level of the log of a restart is the critical one from the configured number of restarts on. Off stays off, and any other level is at least as verbose as the caller asks for (#2790)."
+  },
+  "stream-restart-operators": {
+    "lean": [
+      "tools/lean/product/StreamStage6/Proofs.lean#unlimited_restarts_never_reached",
+      "tools/lean/product/StreamStage6/Proofs.lean#restart_count_never_exceeds_max",
+      "tools/lean/product/StreamStage6/Proofs.lean#exponential_backoff_bounded_by_max",
+      "tools/lean/product/StreamStage6/Proofs.lean#jitter_never_shortens_backoff"
+    ],
+    "mbt": [
+      "stream-restart-backoff",
+      "stream-restart-backoff-threads"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#limitHolds",
+      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#waitsLongEnough",
+      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#givesUpOnlyWithinTheWindow",
+      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#noStreamAfterTheEnd",
+      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#oldStreamIsClosed",
+      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#nothingIsForgotten",
+      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#losesNothingBeforeAnEnd",
+      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#onlyFailuresRestart",
+      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#flowIsNotCancelledAtOnce"
+    ],
+    "scope": "RestartSource, RestartFlow and RestartSink run a new wrapped stream after an end, a failure or a cancellation, no earlier than the backoff allows and no more often than max_restarts within its window. restart_on refuses an error, the variants for failures only end with a completion, and the cancellation of a wrapped flow is delayed. The replays run the operators in an actor system on one thread and on thread pools (#2790)."
+  },
+  "stream-restart-window": {
+    "lean": [
+      "tools/lean/product/StreamStage6/Proofs.lean#overdue_after_the_deadline",
+      "tools/lean/product/StreamStage6/Proofs.lean#overdue_window_resets_count",
+      "tools/lean/product/StreamStage6/Proofs.lean#unlimited_restarts_never_reached",
+      "tools/lean/product/StreamStage6/Proofs.lean#restart_count_never_exceeds_max"
+    ],
+    "mbt": [
+      "stream-restart-backoff"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#limitHolds",
+      "crates/stream/kernel/specs/interface/restart_backoff_contract.qnt#givesUpOnlyWithinTheWindow"
+    ],
+    "scope": "The count of restarts goes back to zero once the window is overdue, a negative maximum is never reached, and a restart is counted only below the maximum (#2790)."
+  },
   "stream-retry-flow": {
     "lean": [
       "tools/lean/product/StreamStage6/Proofs.lean#retry_no_never_exceeds_max_retries"

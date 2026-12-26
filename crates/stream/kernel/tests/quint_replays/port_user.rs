@@ -20,8 +20,10 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
+  graph_ops::GraphStage,
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{callback::AsyncCallback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+  traversal::NotUsed,
 };
 
 const IN: InletId = InletId::new(0);
@@ -30,6 +32,7 @@ const OUT: OutletId = OutletId::new(0);
 /// What the stage does next.
 pub(crate) enum Act {
   Ask,
+  Cancel(StreamError),
   CancelWithoutCause,
   Give(u32),
   Complete,
@@ -47,6 +50,7 @@ pub(crate) struct Sight {
   pub(crate) asked: bool,
   /// How its output ended: "cancelled" or, by itself, "ended".
   pub(crate) output_end: Option<&'static str>,
+  acts: Option<AsyncCallback<Act>>,
 }
 
 /// The stage and the hand of the test that moves it. It is materialized once.
@@ -58,14 +62,22 @@ impl PortUser {
     self.0.lock().expect("sight")
   }
 
+  pub(crate) fn act(&self, act: Act) {
+    let acts = self.sight().acts.clone();
+    acts.expect("the stage was materialized").invoke(act);
+  }
+
+  /// The stage with the ports of `shape`.
+  pub(crate) const fn stage<S>(self, ports: (usize, usize), shape: fn(usize) -> S) -> PortUserStage<S> {
+    PortUserStage { user: self, ports, shape }
+  }
+
   /// Does `act` at a port of the stage that `cx` belongs to.
   pub(crate) fn perform(&self, cx: &mut StageContext<'_>, act: Act) -> Result<(), StreamError> {
     match act {
       | Act::Ask => cx.pull(IN).map_err(StreamError::from_protocol)?,
-      | Act::CancelWithoutCause => {
-        self.sight().input_end = Some("left");
-        cx.cancel(IN, None);
-      },
+      | Act::Cancel(cause) => self.leave(cx, Some(cause)),
+      | Act::CancelWithoutCause => self.leave(cx, None),
       | Act::Give(element) => {
         self.sight().asked = false;
         cx.push(OUT, element).map_err(StreamError::from_protocol)?;
@@ -93,6 +105,11 @@ impl PortUser {
       logic.set_out_handler(0, Box::new(self.clone()));
     }
     logic
+  }
+
+  fn leave(&self, cx: &mut StageContext<'_>, cause: Option<StreamError>) {
+    self.sight().input_end = Some("left");
+    cx.cancel(IN, cause);
   }
 }
 
@@ -127,5 +144,41 @@ impl OutHandler for PortUser {
   ) -> Result<(), StreamError> {
     self.sight().output_end = Some("cancelled");
     Ok(())
+  }
+}
+
+pub(crate) struct PortUserStage<S> {
+  user: PortUser,
+  ports: (usize, usize),
+  shape: fn(usize) -> S,
+}
+
+impl<S: 'static> GraphStage for PortUserStage<S> {
+  type Mat = NotUsed;
+  type Shape = S;
+
+  fn inlet_count(&self) -> usize {
+    self.ports.0
+  }
+
+  fn outlet_count(&self) -> usize {
+    self.ports.1
+  }
+
+  fn shape(&self, stage: usize) -> S {
+    (self.shape)(stage)
+  }
+
+  fn create_logic_and_materialized_value(
+    &self,
+    inlets: Vec<usize>,
+    outlets: Vec<usize>,
+    _: &CreateContext<'_>,
+  ) -> Result<(StageLogic, NotUsed), StreamError> {
+    let mut logic = self.user.logic(inlets, outlets);
+    let user = self.user.clone();
+    let acts = logic.async_callback(move |cx, act| user.perform(cx, act));
+    self.user.sight().acts = Some(acts);
+    Ok((logic, NotUsed))
   }
 }

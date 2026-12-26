@@ -18,12 +18,18 @@ stage 6A Quint specifications:
 | `idle_not_expired_at_activity` | `stream_timers_timeout.qnt` | `timeoutExpire` (only after the deadline) |
 | `backpressure_not_expired_after_pull` | `stream_timers_timeout.qnt` | `timeoutExpire` (only while waiting for demand) |
 | `keep_alive_injects_only_after_deadline` | `stream_timers_timeout.qnt` | `keepAliveInject` |
-| `overdue_window_resets_count` | `restart_retry_backoff.qnt` | `markResetDeadlineOverdue` / `doScheduleRestart` |
-| `unlimited_restarts_never_reached` | `restart_retry_backoff.qnt` | `isMaxRestartsReached(100, -1)` |
-| `restart_count_never_exceeds_max` | `restart_retry_backoff.qnt` | `innerFailScheduleRestart`, `restartCountNeverExceedsMax` |
-| `retry_no_never_exceeds_max_retries` | `restart_retry_backoff.qnt` | `retryPlanAnother`, `retryNoNeverExceedsMaxRetries` |
-| `exponential_backoff_bounded_by_max` | `restart_retry_backoff.qnt` | `doScheduleRestart` (backoff delay) |
-| `jitter_never_shortens_backoff` | `restart_retry_backoff.qnt` | `doScheduleRestart` (jitter lower bound) |
+| `overdue_after_the_deadline` | `restart_backoff_contract.qnt` | `forgiven` |
+| `overdue_iff_now_is_later` | `restart_backoff_contract.qnt` | `forgiven` |
+| `overdue_window_resets_count` | `restart_backoff_contract.qnt` | `forgiven`, `atTheLimit` |
+| `unlimited_restarts_never_reached` | `restart_backoff_contract.qnt` | `atTheLimit` (a negative limit), `limitHolds` |
+| `restart_count_never_exceeds_max` | `restart_backoff_contract.qnt` | `goesOn`, `limitHolds` |
+| `retry_no_never_exceeds_max_retries` | `retry_flow_contract.qnt` | `planned`, `retriesHold` |
+| `exponential_backoff_bounded_by_max` | `restart_backoff_contract.qnt` | `waitBefore` |
+| `jitter_never_shortens_backoff` | `restart_backoff_contract.qnt` | `waitsLongEnough` |
+| `restart_level_off_is_kept` | none, Pekko `RestartFlow.scala:221-225` | |
+| `restart_level_never_below_least` | none, Pekko `RestartFlow.scala:221-225` | |
+| `restart_level_is_the_configured_one` | none, Pekko `RestartFlow.scala:221-225` | |
+| `restart_level_is_raised_to_least` | none, Pekko `RestartFlow.scala:221-225` | |
 
 All `.qnt` files are under `crates/stream/kernel/specs/`.
 -/
@@ -42,6 +48,8 @@ abbrev IdleDeadline := async_time.idle_deadline.IdleDeadline
 abbrev BackpressureDeadline := async_time.backpressure_deadline.BackpressureDeadline
 abbrev RestartWindow := async_time.restart_window.RestartWindow
 abbrev RetryBudget := async_time.retry_budget.RetryBudget
+abbrev RestartLogLevels := async_time.restart_log_levels.RestartLogLevels
+abbrev LogLevelKind := actor_interop.log_level_kind.LogLevelKind
 
 -- ============================================================================
 -- 1. Throttle (`throttle_token_bucket.qnt`)
@@ -227,8 +235,34 @@ theorem keep_alive_injects_only_after_deadline (d : IdleDeadline) (now : I64)
   · scalar_tac
 
 -- ============================================================================
--- 3. Restart window, retry budget and backoff (`restart_retry_backoff.qnt`)
+-- 3. Restart window, retry budget and backoff (`restart_backoff_contract.qnt`, `retry_flow_contract.qnt`)
 -- ============================================================================
+
+/- Informal: the window is overdue exactly when the 64-bit difference `deadline - now` is negative
+(`resetDeadline.isOverdue()`, `RestartFlow.scala:307`). -/
+theorem overdue_after_the_deadline (w : RestartWindow) (now : I64) :
+    async_time.restart_window.RestartWindow.is_overdue w now ⦃ b =>
+      b = decide (Int.bmod (w.reset_deadline.val - now.val) (2 ^ 64) < 0) ⦄ := by
+  unfold async_time.restart_window.RestartWindow.is_overdue
+  simp only [lift, bind_ok, WP.spec_ok]
+  have h : (core.num.I64.wrapping_sub w.reset_deadline now).val =
+      Int.bmod (w.reset_deadline.val - now.val) (2 ^ 64) := by
+    simp [core.num.I64.wrapping_sub_val_eq]
+  rw [← h, decide_eq_decide]
+  constructor <;> intro <;> scalar_tac
+
+/- Informal: for clock readings less than half the range of the clock apart, the window is overdue
+exactly after its deadline, not at it (`Deadline.isOverdue`). -/
+theorem overdue_iff_now_is_later (w : RestartWindow) (now : I64)
+    (hlo : -(2 ^ 63) ≤ w.reset_deadline.val - now.val)
+    (hhi : w.reset_deadline.val - now.val < 2 ^ 63) :
+    async_time.restart_window.RestartWindow.is_overdue w now ⦃ b =>
+      b = decide (w.reset_deadline.val < now.val) ⦄ := by
+  have h := overdue_after_the_deadline w now
+  rw [Int.bmod_eq_of_le (by scalar_tac) (by scalar_tac)] at h
+  have hiff : (w.reset_deadline.val - now.val < 0) ↔ (w.reset_deadline.val < now.val) := by
+    constructor <;> intro <;> scalar_tac
+  simpa only [hiff] using h
 
 /- Informal: an overdue reset deadline drops the count to zero before the limit is compared
 (`maxRestartsReached`). -/
@@ -237,15 +271,17 @@ theorem overdue_window_resets_count (w : RestartWindow) (now : I64) (m : I32)
     async_time.restart_window.RestartWindow.max_restarts_reached w now m ⦃ p =>
       p.1.restart_count = 0#i32 ∧ p.2 = decide (0#i32 = m) ⦄ := by
   unfold async_time.restart_window.RestartWindow.max_restarts_reached
+    async_time.restart_window.RestartWindow.is_overdue
   have hlt : core.num.I64.wrapping_sub w.reset_deadline now < 0#i64 := by scalar_tac
-  simp only [lift, bind_ok, hlt, ↓reduceIte]
-  simp
+  simp only [lift, bind_ok, hlt, decide_true, ↓reduceIte]
+  exact (WP.spec_ok _).mpr ⟨rfl, rfl⟩
 
 /- Informal: a negative `maxRestarts` (unlimited) is never reached by a non-negative count. -/
 theorem unlimited_restarts_never_reached (w : RestartWindow) (now : I64) (m : I32)
     (hc : 0 ≤ w.restart_count.val) (hm : m.val < 0) :
     async_time.restart_window.RestartWindow.max_restarts_reached w now m ⦃ p => p.2 = false ⦄ := by
   unfold async_time.restart_window.RestartWindow.max_restarts_reached
+    async_time.restart_window.RestartWindow.is_overdue
   simp only [lift, bind_ok]
   split
   · have : (0#i32) ≠ m := by intro h; subst h; simp at hm
@@ -389,5 +425,75 @@ theorem jitter_never_shortens_backoff (base maxn f d : U64) :
       UScalar.cast_val_mod_pow_of_inBounds_eq _ _ (by simpa using htot)
     rw [hc]
     scalar_tac
+
+-- ============================================================================
+-- 4. Level of the restart log (`RestartFlow.scala:221-225`)
+-- ============================================================================
+
+/- `Logging.LogLevel.asInt` (`Logging.scala:509-521`): the levels as Pekko orders them. -/
+def asInt : LogLevelKind → Int
+  | .Off => -2147483648
+  | .Error => 1
+  | .Warning => 2
+  | .Info => 3
+  | .Debug => 4
+
+/- The level that the settings name after `count` restarts (`RestartFlow.scala:223`). -/
+def configured (s : RestartLogLevels) (count : I32) : LogLevelKind :=
+  if s.critical_after.val ≤ count.val then s.critical else s.level
+
+theorem asInt_eq_off (c : LogLevelKind) : asInt c = asInt .Off ↔ c = .Off := by
+  cases c <;> simp [asInt]
+
+theorem level_for_eq (s : RestartLogLevels) (count : I32) (least : LogLevelKind) :
+    async_time.restart_log_levels.RestartLogLevels.level_for s count least =
+      ok (if asInt (configured s count) = asInt .Off ∨ asInt least ≤ asInt (configured s count)
+        then configured s count else least) := by
+  have hchoice : (if count ≥ s.critical_after then ok s.critical else ok s.level) =
+      ok (configured s count) := by
+    unfold configured
+    by_cases hv : s.critical_after.val ≤ count.val
+    · have hc : count ≥ s.critical_after := by scalar_tac
+      rw [ite_eq_left hc, ite_eq_left hv]
+    · have hc : ¬ count ≥ s.critical_after := by scalar_tac
+      rw [ite_eq_right hc, ite_eq_right hv]
+  unfold async_time.restart_log_levels.RestartLogLevels.level_for
+  rw [hchoice, bind_ok]
+  generalize configured s count = c
+  cases c <;> cases least <;>
+    simp [asInt, async_time.restart_log_levels.RestartLogLevels.verbosity]
+
+/- Informal: whoever has switched the log of the restarts off gets no log. -/
+theorem restart_level_off_is_kept (s : RestartLogLevels) (count : I32) (least : LogLevelKind)
+    (hoff : configured s count = .Off) :
+    async_time.restart_log_levels.RestartLogLevels.level_for s count least ⦃ r => r = .Off ⦄ := by
+  rw [level_for_eq, hoff]
+  simp [WP.spec_ok]
+
+/- Informal: unless the log is off, the level is at least as verbose as the caller asks for. -/
+theorem restart_level_never_below_least (s : RestartLogLevels) (count : I32) (least : LogLevelKind)
+    (hon : configured s count ≠ .Off) :
+    async_time.restart_log_levels.RestartLogLevels.level_for s count least ⦃ r =>
+      asInt least ≤ asInt r ⦄ := by
+  rw [level_for_eq, WP.spec_ok]
+  split
+  · rename_i h
+    exact h.resolve_left (fun h => hon ((asInt_eq_off _).mp h))
+  · exact le_refl _
+
+/- Informal: a configured level that is verbose enough is taken as it is. -/
+theorem restart_level_is_the_configured_one (s : RestartLogLevels) (count : I32)
+    (least : LogLevelKind) (h : asInt least ≤ asInt (configured s count)) :
+    async_time.restart_log_levels.RestartLogLevels.level_for s count least ⦃ r =>
+      r = configured s count ⦄ := by
+  rw [level_for_eq, WP.spec_ok, ite_eq_left (Or.inr h)]
+
+/- Informal: a configured level that is less verbose, and not off, gives way to `least`. -/
+theorem restart_level_is_raised_to_least (s : RestartLogLevels) (count : I32)
+    (least : LogLevelKind) (hon : configured s count ≠ .Off)
+    (h : asInt (configured s count) < asInt least) :
+    async_time.restart_log_levels.RestartLogLevels.level_for s count least ⦃ r => r = least ⦄ := by
+  rw [level_for_eq, WP.spec_ok, ite_eq_right]
+  exact not_or.mpr ⟨fun h => hon ((asInt_eq_off _).mp h), not_le.mpr h⟩
 
 end StreamStage6.Proofs

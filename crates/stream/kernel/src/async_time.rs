@@ -18,8 +18,8 @@
 //!
 //! The timer facility of `TimerGraphStageLogic` ([`StageTimerRegistry`], [`StageTimers`],
 //! [`TimerHandler`]), the throttle ([`throttle`], `Throttle.scala`), the timeout operators
-//! ([`timers`], `Timers.scala`), the restart and retry operators (`RestartFlow.scala`,
-//! `RetryFlowCoordinator.scala`) and the context-carrying flows (`FlowWithContext.scala`).
+//! ([`timers`], `Timers.scala`), the restart operators ([`restart`], `RestartFlow.scala`), the retry
+//! operator (`RetryFlowCoordinator.scala`) and the context-carrying flows (`FlowWithContext.scala`).
 
 mod context_poll;
 mod context_source;
@@ -28,6 +28,7 @@ mod jitter_draw;
 mod manual_clock;
 mod protocol_failure;
 mod pull_upstream;
+pub mod restart;
 mod retry_flow;
 mod retry_flow_coordinator;
 mod scheduled_timer;
