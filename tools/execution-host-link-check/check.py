@@ -6,30 +6,17 @@ links and runs with the expected host, or fails to link naming the symbol.
 runs in both profiles before the script exits, and the results go to stdout
 and, on GitHub Actions, to the job summary.
 
-The scenarios under deadline/ are the link controls of A2 (#931 S10,
-docs/design/issue-931-s10-proposals.md §11-28), which the owner approved as
-option (a): the deadline timer is a second symbol that
-`define_execution_host!(Host, deadlines)` defines with the host, from the real
-port, and the host and deadline symbols each return the marker of their
-invocation with the value. The scenarios under real-kernel/ build the real
-crates/actor/kernel with blocking-api and a host of their own, with
-and without the deadline timer.
+The scenario under real-kernel/ builds the real crates/actor/kernel with
+blocking-api and a host of its own, and starts a system.
 
-Usage: python3 tools/execution-host-link-check/check.py [--only deadline]
-       [--profiles debug,release] [--label TEXT] [--also-link-target TRIPLE]
+Usage: python3 tools/execution-host-link-check/check.py [--profiles debug,release]
+       [--label TEXT] [--also-link-target TRIPLE]
 
 `--also-link-target` links every scenario a second time for another target
 of the same system, link only, since the machine cannot run it: on macOS the
 Intel runner links aarch64-apple-darwin with the same ld64 (#1974). Each of
 those links must come to what the scenario's own link came to, so the
 duplicate scenarios of #999 show the same silent choice on both targets.
-
-On Windows, binaries carry `.exe`, and `nm` is not run: the definitions and
-the objects are not inspected, and the rows say so.
-
-The scenarios of deadline/ and the reading of their binaries live in
-deadline_rows.py, the `nm` inspection of their objects in
-object_inspection.py, and what all of them share in link_common.py.
 """
 
 from __future__ import annotations
@@ -41,7 +28,6 @@ import subprocess
 import sys
 from dataclasses import replace
 
-from deadline_rows import deadline_scenarios, run_deadline_binaries, run_probe
 from link_common import (
     BUILD_FAILED,
     DUPLICATE,
@@ -62,7 +48,9 @@ from link_common import (
     symbol_for,
     verdict,
 )
-from object_inspection import inspect_objects
+
+# What the binary of real-kernel/ came to.
+STARTED = "system started"
 
 # What each host does, as observe.rs prints it.
 HOSTS = {
@@ -118,7 +106,7 @@ def scenarios() -> list[Scenario]:
         Scenario("duplicate: user and adaptor-std", ("own-host",), ("own_host",), DUPLICATE, recorded_only=True),
         Scenario("port version mismatch", ("fraktor-actor/adaptor-on-port-v0-99-0",), ("example1",), MISSING),
     ]
-    return listed + single_definer_scenarios() + deadline_scenarios()
+    return listed + single_definer_scenarios() + [real_kernel_scenario()]
 
 
 def single_definer_scenarios() -> list[Scenario]:
@@ -165,9 +153,29 @@ def single_definer_scenarios() -> list[Scenario]:
     ]
 
 
+def real_kernel_scenario() -> Scenario:
+    """The kernel crate the repository ships, with blocking-api, on a host the binary defines."""
+    return Scenario(
+        "real kernel: blocking-api, own host",
+        (),
+        ("start",),
+        STARTED,
+        workspace="real-kernel",
+        package="real-kernel-user",
+        kind="start",
+    )
+
+
 def host_of(observations: dict[str, str]) -> str | None:
     """The host whose behaviour these are, if any."""
     return next((host for host, behaviour in HOSTS.items() if behaviour == observations), None)
+
+
+def outcome_of(scenario: Scenario, observations: dict[str, str]) -> str | None:
+    """What a binary of the scenario came to, from the lines of one label, if it is known."""
+    if scenario.kind == "start":
+        return STARTED if observations == {"system": "RealKernel"} else None
+    return host_of(observations)
 
 
 def run_binaries(scenario: Scenario, profile: str, symbol: str) -> tuple[str, str]:
@@ -179,7 +187,7 @@ def run_binaries(scenario: Scenario, profile: str, symbol: str) -> tuple[str, st
         if ran.returncode != 0:
             return "exit " + str(ran.returncode), f"{binary}: {ran.stderr.strip()[-300:]}"
         for label, observations in read_observations(ran.stdout).items():
-            hosts.append(host_of(observations) or f"unknown {observations}")
+            hosts.append(outcome_of(scenario, observations) or f"unknown {observations}")
             details.append(f"{binary}/{label}")
         listing = subprocess.run(["nm", str(path)], capture_output=True, text=True, check=True).stdout
         definitions = count_definitions(listing, symbol)
@@ -194,23 +202,15 @@ def check(scenario: Scenario, profile: str, symbol: str) -> tuple[str, str]:
     command = cargo_build(scenario, profile)
     built = subprocess.run(command, cwd=HERE / scenario.workspace, capture_output=True, text=True, check=False)
     output = built.stdout + built.stderr
-    symbols = scenario.symbols or (symbol,)
-    outcome = read_build(built.returncode, output, symbols, scenario.present)
+    outcome = read_build(built.returncode, output, symbol)
     if outcome != LINKED:
         lines = [
-            line.strip()
-            for line in output.splitlines()
-            if any(name in line for name in symbols) or LINKS_VALUE in line or "error" in line
+            line.strip() for line in output.splitlines() if symbol in line or LINKS_VALUE in line or "error" in line
         ]
         print(f"--- {scenario.name} ({profile}): {' '.join(command)}\n{output}", file=sys.stderr)
         return outcome, " / ".join(lines[:3])
     if scenario.target:
         return LINKED, scenario.target
-    if scenario.kind == "probe":
-        return run_probe(scenario, profile)
-    if scenario.kind == "deadline":
-        observed, detail = run_deadline_binaries(scenario, profile)
-        return observed, f"{detail}; {inspect_objects(scenario, profile)}"
     return run_binaries(scenario, profile, symbol)
 
 
@@ -238,7 +238,6 @@ def other_target(scenario: Scenario, target: str) -> Scenario:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--only", choices=("deadline",), help="run only the scenarios under deadline/")
     parser.add_argument("--profiles", default=",".join(PROFILES), help="the profiles to build, comma-separated")
     parser.add_argument("--label", default="", help="added to the system's name in each row, e.g. the linker flags")
     parser.add_argument("--also-link-target", help="also link each scenario for this target, link only (#1974)")
@@ -251,7 +250,7 @@ def main() -> int:
     rows += [f"RUSTFLAGS: `{os.environ.get('RUSTFLAGS', '')}`", ""]
     rows += ["| scenario | os | profile | expected | observed | verdict | detail |", "|:--|:--|:--|:--|:--|:--|:--|"]
     failed = 0
-    chosen = deadline_scenarios() if arguments.only == "deadline" else scenarios()
+    chosen = scenarios()
     own: dict[tuple[str, str], str] = {}
     for scenario in chosen:
         for profile in profiles:
@@ -260,9 +259,8 @@ def main() -> int:
             result = verdict(scenario, observed)
             failed += result == "unexpected"
             mark = f"**{result}**" if result == "unexpected" else result
-            expected = " or ".join((scenario.expect,) + scenario.allowed)
             rows.append(
-                f"| {scenario.name} | {system} | {profile} | {expected} | {observed} | {mark} | {detail.replace('|', '/')} |"
+                f"| {scenario.name} | {system} | {profile} | {scenario.expect} | {observed} | {mark} | {detail.replace('|', '/')} |"
             )
     if arguments.also_link_target:
         target = arguments.also_link_target

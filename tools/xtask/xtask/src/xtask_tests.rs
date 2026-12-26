@@ -94,20 +94,6 @@ const EXECUTION_HOST_LINK_TARGETS: &[(&str, &str, &str, &str)] = &[
   ("tools/execution-host-link-check/single-definer/Cargo.toml", "link-check-single-user", "bin", "embedded"),
   ("tools/execution-host-link-check/single-definer/Cargo.toml", "link-check-indirect-user", "bin", "example1"),
   ("tools/execution-host-link-check/single-definer/Cargo.toml", "link-check-unified-user", "bin", "example1"),
-  ("tools/execution-host-link-check/deadline/Cargo.toml", "deadline-kernel", "lib", "deadline_kernel"),
-  (
-    "tools/execution-host-link-check/deadline/Cargo.toml",
-    "deadline-host-with-deadlines",
-    "lib",
-    "deadline_host_with_deadlines",
-  ),
-  ("tools/execution-host-link-check/deadline/Cargo.toml", "deadline-host-only", "lib", "deadline_host_only"),
-  ("tools/execution-host-link-check/deadline/Cargo.toml", "deadline-old-host", "lib", "deadline_old_host"),
-  ("tools/execution-host-link-check/deadline/Cargo.toml", "marker-probe-a", "lib", "marker_probe_a"),
-  ("tools/execution-host-link-check/deadline/Cargo.toml", "marker-probe-b", "lib", "marker_probe_b"),
-  ("tools/execution-host-link-check/deadline/Cargo.toml", "deadline-user", "bin", "ask"),
-  ("tools/execution-host-link-check/deadline/Cargo.toml", "deadline-user", "bin", "no_ask"),
-  ("tools/execution-host-link-check/deadline/Cargo.toml", "deadline-user", "bin", "marker_probe"),
   ("tools/execution-host-link-check/real-kernel/Cargo.toml", "real-kernel-user", "bin", "start"),
 ];
 const ALSO_LINK_MACOS: &str = "aarch64-apple-darwin";

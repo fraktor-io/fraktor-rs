@@ -5,7 +5,6 @@ binary's lines are read (check.py)."""
 
 from __future__ import annotations
 
-import platform
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,15 +23,6 @@ THUMB = "thumbv7em-none-eabihf"
 
 
 PROFILES = ("debug", "release")
-
-
-WINDOWS = platform.system() == "Windows"
-
-
-EXE = ".exe" if WINDOWS else ""
-
-
-NO_NM = "nm skipped on Windows"
 
 
 # What a build came to.
@@ -82,17 +72,8 @@ class Scenario:
     # Measured and shown, but never a failure: a result that is a known
     # constraint rather than a property of the design (#999).
     recorded_only: bool = False
-    # Other outcomes that are also expected (control (ii)).
-    allowed: tuple[str, ...] = ()
-    # The symbols a link error must name, and whose definitions `nm` counts.
-    # Empty means the host symbol of the real port.
-    symbols: tuple[str, ...] = ()
-    # Symbols a link error must not name: a scenario that expects one symbol
-    # missing fails when another is missing too.
-    present: tuple[str, ...] = ()
     # "host": the binaries print what the host did (user/src/observe.rs).
-    # "deadline": they print the host they resolved and what an ask with a
-    # deadline came to (deadline/user, real-kernel/). "probe": the marker probe.
+    # "start": the binary prints the system it started (real-kernel/).
     kind: str = "host"
 
 
@@ -109,28 +90,17 @@ def symbol_for(port_manifest: str) -> str:
     return "__fraktor_actor_port_execution_host_v" + port_version(port_manifest)
 
 
-def deadline_symbol_for(port_manifest: str) -> str:
-    """The name the port of this manifest gives the deadline timer symbol."""
-    return "__fraktor_actor_port_deadline_timer_v" + port_version(port_manifest)
-
-
-def read_build(returncode: int, output: str, symbols: str | tuple[str, ...], present: tuple[str, ...] = ()) -> str:
+def read_build(returncode: int, output: str, symbol: str) -> str:
     """What a build came to, from cargo's exit code and output. A link error
-    counts only when it names one of `symbols`, and none of `present`."""
-    if isinstance(symbols, str):
-        symbols = (symbols,)
+    counts only when it names `symbol`."""
     if returncode == 0:
         return LINKED
     if "links to the native library" in output and f"`{LINKS_VALUE}`" in output:
         return LINKS_CONFLICT
     if not re.search(r"error: linking with `[^`]+` failed", output):
         return BUILD_FAILED
-    named = [line for line in output.splitlines() if any(symbol in line for symbol in symbols)]
-    if not named:
+    if symbol not in output:
         return LINK_FAILED
-    also = [symbol for symbol in present if symbol in output]
-    if also:
-        return f"{LINK_FAILED}: also names {', '.join(short(symbol) for symbol in also)}"
     if MISSING_WORDS.search(output):
         return MISSING
     if DUPLICATE_WORDS.search(output):
@@ -162,7 +132,7 @@ def count_definitions(nm_listing: str, symbol: str) -> int:
 def verdict(scenario: Scenario, observed: str) -> str:
     if scenario.recorded_only:
         return "recorded"
-    return "ok" if observed == scenario.expect or observed in scenario.allowed else "unexpected"
+    return "ok" if observed == scenario.expect else "unexpected"
 
 
 def cargo_build(scenario: Scenario, profile: str) -> list[str]:
@@ -180,8 +150,3 @@ def cargo_build(scenario: Scenario, profile: str) -> list[str]:
     for binary in scenario.bins:
         command += ["--bin", binary]
     return command
-
-
-def short(symbol: str) -> str:
-    """The part of a symbol's name that tells it from the others."""
-    return symbol.removeprefix("__fraktor_actor_port_")

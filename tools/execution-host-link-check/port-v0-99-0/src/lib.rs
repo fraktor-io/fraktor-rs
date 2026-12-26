@@ -30,24 +30,11 @@ pub trait ExecutionHost: Send + Sync {
   fn random_u64(&self) -> u64;
 }
 
-/// A delivery a decision hands back, or what stops a decision.
-pub type DeadlineJob = Box<dyn FnOnce() + Send>;
-
-/// What a deadline timer runs at the deadline.
-pub type DeadlineDecision = Box<dyn FnOnce() -> Option<DeadlineJob> + Send>;
-
-/// A timer that runs a decision at a deadline in real time.
-pub trait DeadlineTimer: Send + Sync {
-  /// Runs `decide` once, `delay` from now, and returns what stops it.
-  fn schedule_after(&self, delay: Duration, decide: DeadlineDecision) -> DeadlineJob;
-}
-
-/// Defines the host, and with `deadlines` the deadline timer, the final
-/// binary links, under this version's names.
+/// Defines the host the final binary links, under this version's names.
 #[doc(hidden)]
 #[macro_export]
 macro_rules! define_execution_host {
-  (@provider $host:expr, { $($deadline:item)* }) => {
+  ($host:expr) => {
     const _: () = {
       static PROVIDER: u8 = 0;
 
@@ -60,19 +47,6 @@ macro_rules! define_execution_host {
       fn linked_execution_host_provider() -> &'static u8 {
         &PROVIDER
       }
-
-      $($deadline)*
     };
-  };
-  ($host:expr, deadlines) => {
-    $crate::define_execution_host!(@provider $host, {
-      #[export_name = "__fraktor_actor_port_deadline_timer_v0_99_0"]
-      fn linked_deadline_timer() -> (&'static u8, &'static dyn $crate::DeadlineTimer) {
-        (&PROVIDER, &$host)
-      }
-    });
-  };
-  ($host:expr) => {
-    $crate::define_execution_host!(@provider $host, {});
   };
 }

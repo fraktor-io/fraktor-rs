@@ -205,8 +205,8 @@ class CopiedRepository(unittest.TestCase):
         self.write(
             "crates/fraktor-actor-hand/src/lib.rs",
             """\
-            #[export_name = "__fraktor_actor_port_deadline_timer_v0_1_0"]
-            fn timer() {}
+            #[export_name = "__fraktor_actor_port_context_id_v0_2_0_number"]
+            fn context_id() {}
             """,
         )
         found = check.violations(self.root)[1]
@@ -357,7 +357,7 @@ class ParsedOncePerContent(unittest.TestCase):
 
 class Sources(unittest.TestCase):
     def test_the_invocation_of_the_macro_is_a_definition(self):
-        self.assertEqual(definitions("x::define_execution_host!(H, deadlines);\n"), [(1, False)])
+        self.assertEqual(definitions("x::define_execution_host!(H);\n"), [(1, False)])
 
     def test_the_body_of_macro_rules_is_not(self):
         source = """\
@@ -377,7 +377,7 @@ class Sources(unittest.TestCase):
           #[link_name = "__fraktor_actor_port_execution_host_v0_1_0"]
           fn linked();
           fn __fraktor_actor_port_execution_host_v0_1_0();
-          fn __fraktor_actor_port_deadline_timer_v0_1_0() -> Marker<{ 1 }>;
+          fn __fraktor_actor_port_context_id_v0_2_0_number() -> Marker<{ 1 }>;
         }
         """
         self.assertEqual(definitions(source), [])

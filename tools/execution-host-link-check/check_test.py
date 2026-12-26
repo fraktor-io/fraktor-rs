@@ -5,9 +5,7 @@ import unittest
 from pathlib import Path
 
 import check
-import deadline_rows
 import link_common
-import object_inspection
 
 SYMBOL = "__fraktor_actor_port_execution_host_v0_0_0"
 
@@ -114,12 +112,12 @@ class OtherTargetTest(unittest.TestCase):
         ):
             self.assertEqual(check.link_outcome(observed), observed)
         # Cursor Bugbot on #1999: a link error with a detail after its kind did not link.
-        also = f"{link_common.LINK_FAILED}: also names __fraktor_actor_port_deadline_timer_v0_2_0"
+        also = f"{link_common.LINK_FAILED}: also names something"
         self.assertEqual(check.link_outcome(also), also)
 
     def test_a_link_failure_with_a_detail_on_one_target_and_a_link_on_the_other_differ(self):
         # Cursor Bugbot on #1999: the own link failed naming a present symbol, the other linked.
-        failed = f"{link_common.LINK_FAILED}: also names __fraktor_actor_port_deadline_timer_v0_2_0"
+        failed = f"{link_common.LINK_FAILED}: also names something"
         self.assertEqual(check.other_target_verdict(failed, link_common.LINKED), "unexpected")
         self.assertEqual(check.other_target_verdict(link_common.LINKED, failed), "unexpected")
         self.assertEqual(check.other_target_verdict(failed, failed), "ok")
@@ -128,7 +126,7 @@ class OtherTargetTest(unittest.TestCase):
         self.assertEqual(check.other_target_verdict(link_common.MISSING, link_common.LINKED), "unexpected")
 
     def test_the_other_target_is_linked_only(self):
-        scenario = link_common.Scenario("x", (), ("example1",), "std", kind="deadline")
+        scenario = link_common.Scenario("x", (), ("example1",), "std", kind="start")
         other = check.other_target(scenario, "aarch64-apple-darwin")
         self.assertEqual((other.target, other.kind, other.expect), ("aarch64-apple-darwin", "host", "std"))
         self.assertIn("--target", link_common.cargo_build(other, "debug"))
@@ -174,167 +172,34 @@ class SymbolTest(unittest.TestCase):
             "__fraktor_actor_port_execution_host_v1_2_3",
         )
 
-    def test_the_deadline_symbol_carries_the_version_of_the_port(self):
-        manifest = '[package]\nname = "fraktor-actor-port"\nversion = "0.1.0"\n'
-        self.assertEqual(link_common.deadline_symbol_for(manifest), "__fraktor_actor_port_deadline_timer_v0_1_0")
 
-
-DEADLINE = "__fraktor_actor_port_deadline_timer_v0_0_0"
-MSVC_MISSING_DEADLINE = f"""error: linking with `link.exe` failed: exit code: 1120
-  = note: deadline_kernel.rlib(k.o) : error LNK2019: unresolved external symbol {DEADLINE} referenced in function _ZN15deadline_kernel5start17h0E
-          ask.exe : fatal error LNK1120: 1 unresolved externals
+MSVC_MISSING = f"""error: linking with `link.exe` failed: exit code: 1120
+  = note: kernel.rlib(k.o) : error LNK2019: unresolved external symbol {SYMBOL} referenced in function _ZN6kernel5start17h0E
+          user.exe : fatal error LNK1120: 1 unresolved externals
 """
 MSVC_DUPLICATE = f"""error: linking with `link.exe` failed: exit code: 1169
   = note: b.rlib(b.o) : error LNK2005: {SYMBOL} already defined in a.rlib(a.o)
           ask.exe : fatal error LNK1169: one or more multiply defined symbols found
 """
-LD64_MISSING_DEADLINE = f"""error: linking with `cc` failed: exit status: 1
-  = note: Undefined symbols for architecture arm64:
-            "_{DEADLINE}", referenced from:
-          ld: symbol(s) not found for architecture arm64
-"""
-MISMATCH_STDERR = """
-thread 'main' panicked at port/src/deadline.rs:91:3:
-the execution host and the deadline timer come from different invocations of `define_execution_host!`: more than one crate of the binary defines the execution host
-note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
-"""
 
 
-class DeadlineTest(unittest.TestCase):
-    def test_a_missing_deadline_symbol_counts_only_when_the_scenario_names_it(self):
-        self.assertEqual(link_common.read_build(1, LD64_MISSING_DEADLINE, (DEADLINE,)), link_common.MISSING)
-        self.assertEqual(link_common.read_build(1, LD64_MISSING_DEADLINE, (SYMBOL,)), link_common.LINK_FAILED)
-
-    def test_a_missing_symbol_fails_when_a_symbol_that_must_be_present_is_missing_too(self):
-        both = LD64_MISSING_DEADLINE + f'            "_{SYMBOL}", referenced from:\n'
-        self.assertEqual(link_common.read_build(1, LD64_MISSING_DEADLINE, (DEADLINE,), (SYMBOL,)), link_common.MISSING)
-        self.assertNotEqual(link_common.read_build(1, both, (DEADLINE,), (SYMBOL,)), link_common.MISSING)
-
-    def test_the_real_kernel_rows_link_with_host_only_and_with_deadlines(self):
-        rows = {s.name: s for s in deadline_rows.deadline_scenarios() if s.workspace == "real-kernel"}
-        host_only = rows["real kernel: blocking-api, host only, no ask"]
-        self.assertEqual(
-            (host_only.expect, host_only.recorded_only, host_only.features),
-            (deadline_rows.selected(deadline_rows.HOST_ONLY), False, ()),
-        )
-        self.assertTrue(all("execution_host_v" in symbol for symbol in host_only.symbols))
-        linked = rows["real kernel: blocking-api, host with deadlines, no ask"]
-        self.assertEqual(
-            (linked.expect, linked.features), (deadline_rows.selected(deadline_rows.WITH_DEADLINES), ("deadlines",))
-        )
-
+class MsvcTest(unittest.TestCase):
     def test_msvc_names_a_missing_and_a_duplicate_symbol(self):
-        self.assertEqual(link_common.read_build(1, MSVC_MISSING_DEADLINE, (DEADLINE,)), link_common.MISSING)
-        self.assertEqual(link_common.read_build(1, MSVC_DUPLICATE, (SYMBOL,)), link_common.DUPLICATE)
+        self.assertEqual(link_common.read_build(1, MSVC_MISSING, SYMBOL), link_common.MISSING)
+        self.assertEqual(link_common.read_build(1, MSVC_DUPLICATE, SYMBOL), link_common.DUPLICATE)
 
-    def test_the_deadline_rows_cover_the_mechanisms_and_the_probe(self):
-        names = [scenario.name for scenario in deadline_rows.deadline_scenarios()]
-        self.assertTrue(any("marker probe" in name for name in names))
-        for mechanism in ("no reference at the start", "#[used] static", "black_box"):
-            with self.subTest(mechanism=mechanism):
-                self.assertTrue(any(name.startswith("deadline (a)") and mechanism in name for name in names))
-        chosen = next(
-            s
-            for s in deadline_rows.deadline_scenarios()
-            if s.name == "deadline (a): control (iii) blocking-api on, ask never called"
-        )
-        self.assertEqual((chosen.expect, chosen.recorded_only), (link_common.MISSING, False))
 
-    def test_the_marker_probe_reads_the_markers_and_the_control(self):
-        self.assertEqual(
-            deadline_rows.probe_outcome("probe.markers=distinct\nprobe.functions=folded\nprobe.twins=7\n"),
-            "markers distinct, functions folded",
-        )
-        self.assertIsNone(deadline_rows.probe_outcome("probe.markers=distinct\n"))
+class RealKernelTest(unittest.TestCase):
+    def test_the_real_kernel_row_runs_the_start_binary_and_is_asserted(self):
+        rows = [s for s in check.scenarios() if s.workspace == "real-kernel"]
+        self.assertEqual([(s.bins, s.expect, s.recorded_only) for s in rows], [(("start",), check.STARTED, False)])
 
-    def test_the_host_selected_and_the_deadline_that_fired(self):
-        stdout = "ask.host=with_deadlines\nask.deadline=fired\n"
-        self.assertEqual(deadline_rows.deadline_outcome(0, stdout, ""), deadline_rows.B_SELECTED_OK)
-
-    def test_the_marker_panic_is_read_from_the_exit_and_the_message(self):
-        self.assertEqual(
-            deadline_rows.deadline_outcome(101, "ask.host=host_only\n", MISMATCH_STDERR), deadline_rows.A_SELECTED_PANIC
-        )
-
-    def test_another_panic_is_not_the_marker_panic(self):
-        self.assertEqual(
-            deadline_rows.deadline_outcome(101, "ask.host=host_only\n", "panicked at other"),
-            "host_only selected, exit 101",
-        )
-
-    def test_host_a_selected_without_the_panic_is_a_silent_mix(self):
-        stdout = "ask.host=host_only\nask.deadline=fired\n"
-        outcome = deadline_rows.deadline_outcome(0, stdout, "")
-        self.assertEqual(outcome, "host_only selected, deadline fired")
-        scenario = link_common.Scenario(
-            "ii",
-            (),
-            ("ask",),
-            deadline_rows.B_SELECTED_OK,
-            allowed=(deadline_rows.A_SELECTED_PANIC, link_common.DUPLICATE),
-        )
-        self.assertEqual(link_common.verdict(scenario, outcome), "unexpected")
-
-    def test_control_ii_accepts_each_of_its_three_outcomes(self):
-        scenario = link_common.Scenario(
-            "ii",
-            (),
-            ("ask",),
-            deadline_rows.B_SELECTED_OK,
-            allowed=(deadline_rows.A_SELECTED_PANIC, link_common.DUPLICATE),
-        )
-        for outcome in (deadline_rows.B_SELECTED_OK, deadline_rows.A_SELECTED_PANIC, link_common.DUPLICATE):
-            with self.subTest(outcome=outcome):
-                self.assertEqual(link_common.verdict(scenario, outcome), "ok")
-
-    def test_a_binary_that_never_asks_names_its_host_alone(self):
-        self.assertEqual(deadline_rows.deadline_outcome(0, "ask.host=old\n", ""), "old selected")
-
-    def test_the_rlibs_of_the_inspected_packages_by_name_and_version(self):
-        messages = "\n".join(
-            [
-                '{"reason":"compiler-artifact","package_id":"path+file:///x/port-v0-1-0#fraktor-actor-port@0.1.0",'
-                '"target":{"name":"fraktor_actor_port"},"filenames":["/b/libfraktor_actor_port-1.rlib","/b/libfraktor_actor_port-1.rmeta"]}',
-                '{"reason":"compiler-artifact","package_id":"path+file:///x/kernel#deadline-kernel@0.0.0",'
-                '"target":{"name":"deadline_kernel"},"filenames":["/b/libdeadline_kernel-2.rlib"]}',
-                '{"reason":"compiler-artifact","package_id":"path+file:///x/user#0.0.0",'
-                '"target":{"name":"ask"},"filenames":["/b/ask"]}',
-                '{"reason":"build-finished","success":true}',
-            ]
-        )
-        self.assertEqual(
-            object_inspection.rlibs_of(messages),
-            {
-                "fraktor-actor-port 0.1.0": "/b/libfraktor_actor_port-1.rlib",
-                "deadline-kernel 0.0.0": "/b/libdeadline_kernel-2.rlib",
-            },
-        )
-
-    def test_an_undefined_reference_and_the_objects_of_an_archive(self):
-        macos = (
-            f"/b/k.rlib(k-cgu.0.o):                  U _{DEADLINE}\n"
-            "/b/k.rlib(k-cgu.0.o): 0000000000000010 T __ZN15deadline_kernel17execution_context17h0E\n"
-        )
-        gnu = f"/b/k.rlib:k-cgu.1.o:                  U {DEADLINE}\n/b/k.rlib:k-cgu.1.o:0000000000000010 T {SYMBOL}\n"
-        self.assertTrue(object_inspection.undefined_in(f"                 U _{DEADLINE}\n", DEADLINE))
-        self.assertFalse(object_inspection.undefined_in(f"                 U _{SYMBOL}\n", DEADLINE))
-        self.assertEqual(object_inspection.object_referring(macos, DEADLINE), "k-cgu.0.o")
-        self.assertEqual(
-            object_inspection.symbols_named(macos, "execution_context"),
-            ["__ZN15deadline_kernel17execution_context17h0E"],
-        )
-        self.assertEqual(
-            object_inspection.object_defining(macos, "__ZN15deadline_kernel17execution_context17h0E"), "k-cgu.0.o"
-        )
-        self.assertEqual(object_inspection.object_referring(gnu, DEADLINE), "k-cgu.1.o")
-        self.assertEqual(object_inspection.object_defining(gnu, SYMBOL), "k-cgu.1.o")
-
-    def test_every_deadline_control_runs_under_option_a(self):
-        names = [scenario.name for scenario in deadline_rows.deadline_scenarios()]
-        for option in ("a",):
-            for control in ("control (i)", "control (ii)", "control (iii)", "old host", "port version mismatch"):
-                with self.subTest(option=option, control=control):
-                    self.assertTrue(any(name.startswith(f"deadline ({option})") and control in name for name in names))
+    def test_only_the_line_of_the_started_system_counts_as_started(self):
+        scenario = check.real_kernel_scenario()
+        started = link_common.read_observations("start.system=RealKernel\n")["start"]
+        self.assertEqual(check.outcome_of(scenario, started), check.STARTED)
+        self.assertIsNone(check.outcome_of(scenario, {"system": "Other"}))
+        self.assertIsNone(check.outcome_of(scenario, check.HOSTS["std"]))
 
 
 if __name__ == "__main__":
