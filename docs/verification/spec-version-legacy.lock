@@ -20,8 +20,6 @@ crates/actor/adaptor-std/specs/interface/std_completion_signal_contract.qnt
 crates/actor/adaptor-std/specs/interface/std_condvar_factories_contract.qnt
 crates/actor/adaptor-std/specs/interface/std_condvar_queue_contract.qnt
 crates/actor/adaptor-std/specs/interface/std_dead_letter_trampoline_contract.qnt
-crates/actor/adaptor-std/specs/interface/std_deadline_queue_contract.qnt
-crates/actor/adaptor-std/specs/interface/std_deadline_timer_contract.qnt
 crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt
 crates/actor/adaptor-std/specs/interface/std_scheduler_driver_contract.qnt
 crates/actor/adaptor-std/specs/interface/std_thread_context_contract.qnt
