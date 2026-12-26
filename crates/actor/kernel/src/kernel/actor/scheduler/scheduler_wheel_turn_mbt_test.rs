@@ -19,7 +19,9 @@
 //! that no thread moves, via `quint-connect`.
 //!
 //! `take(t)` calls `next_tick` on a thread of its own and returns once a task runs or
-//! the step ends. Every task is held until `finish` lets it end. `call` and `fileCall`
+//! the step ends. Every task is held until `finish` lets it end. Until then it can step
+//! the wheel itself (`driveInside`). `unwind` makes it fail, and its executor panics in the
+//! report of that, so the step gives the tasks after it back. `call` and `fileCall`
 //! hold a `schedule_once` between its clock read and the wheel lock. After every step the
 //! replay compares the order in which the tasks have run, the one that runs, and what
 //! the last step of each thread answered.
@@ -27,13 +29,19 @@
 //! The controls replay the spec's broken steps. A step runs no task beside another step
 //! (`ran`), goes on for a drive that it turned away (`answers`), and runs overdue tasks in
 //! the order of their ticks (`runs`), those of one tick at a time (`runs` after `finish`).
+//! The rest of a step that unwound keeps its tick (`runs` of the next step).
 
-use alloc::collections::BTreeMap;
+use alloc::boxed::Box;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::any::Any;
+use core::mem;
+use core::result::Result as StdResult;
 use core::time::Duration;
 use std::io;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::mpsc;
 use std::sync::Mutex as StdMutex;
 use std::thread::{self, JoinHandle};
@@ -48,7 +56,7 @@ use serde::{Deserialize, Deserializer};
 use super::stale_clock_read_test::{PausedStep, PausingClock};
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::scheduler::{
-  FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler, SchedulerTask,
+  FnSchedulerTask, LightArrayRevolverScheduler, Scheduler, SchedulerTask, TaskExecutor,
 };
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{assert_all_rejected, dilated, pick_i64, rejected_as_named_with_start, ChannelBoundary};
@@ -84,14 +92,15 @@ enum Turn {
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 struct TurnState {
-  ran: Vec<i64>,
+  /// One task ends in a step at most, so the sets of all steps give the order.
+  ran: BTreeSet<i64>,
   /// The task that runs.
   #[serde(rename = "turn", deserialize_with = "running")]
   runs: Option<i64>,
   answers: BTreeMap<i64, Answer>,
 }
 
-fn running<'de, D: Deserializer<'de>>(deserializer: D) -> core::result::Result<Option<i64>, D::Error> {
+fn running<'de, D: Deserializer<'de>>(deserializer: D) -> StdResult<Option<i64>, D::Error> {
   Turn::deserialize(deserializer).map(|turn| match turn {
     | Turn::Free => None,
     | Turn::HeldBy(held) => Some(held.runs),
@@ -102,6 +111,29 @@ fn running<'de, D: Deserializer<'de>>(deserializer: D) -> core::result::Result<O
 enum Event {
   Begins(i64),
   Answers(i64, TickOutcome),
+  /// The task that runs has stepped the wheel.
+  Drove(TickOutcome),
+  Unwound,
+}
+
+/// What the replay tells the task that runs.
+enum Order {
+  End,
+  Drive,
+  Fail,
+}
+
+/// Runs a task inline, and panics in the report of one that failed.
+struct UnwindingExecutor;
+
+impl TaskExecutor for UnwindingExecutor {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+    task();
+  }
+
+  fn report_failure_with_cause(&self, _: Option<&str>, _: &'static str, _: Option<Box<dyn Any + Send>>) {
+    panic!("the report of a failed task panics");
+  }
 }
 
 struct World {
@@ -109,13 +141,13 @@ struct World {
   scheduler: Arc<LightArrayRevolverScheduler>,
   events: mpsc::Receiver<Event>,
   tell: mpsc::Sender<Event>,
-  /// Lets the task that runs end.
-  end: Option<mpsc::Sender<()>>,
-  ends: Arc<StdMutex<mpsc::Receiver<()>>>,
+  /// Tells the task that runs what to do.
+  order: Option<mpsc::Sender<Order>>,
+  orders: Arc<StdMutex<mpsc::Receiver<Order>>>,
   calls: BTreeMap<i64, PausedStep<()>>,
   steps: Vec<JoinHandle<()>>,
   scheduled: i64,
-  ran: Vec<i64>,
+  ran: BTreeSet<i64>,
   runs: Option<i64>,
   answers: BTreeMap<i64, Answer>,
 }
@@ -130,18 +162,18 @@ impl World {
     let scheduler = Arc::new(LightArrayRevolverScheduler::new_with_clock(settings, boundary, None, installed));
     while scheduler.next_tick() == TickOutcome::Advanced {}
     let (tell, events) = mpsc::channel();
-    let (end, ends) = mpsc::channel();
+    let (order, orders) = mpsc::channel();
     Self {
       clock,
       scheduler,
       events,
       tell,
-      end: Some(end),
-      ends: Arc::new(StdMutex::new(ends)),
+      order: Some(order),
+      orders: Arc::new(StdMutex::new(orders)),
       calls: BTreeMap::new(),
       steps: Vec::new(),
       scheduled: 0,
-      ran: Vec::new(),
+      ran: BTreeSet::new(),
       runs: None,
       answers: BTreeMap::from([(1, Answer::NoAnswer), (2, Answer::NoAnswer)]),
     }
@@ -151,11 +183,23 @@ impl World {
   /// end or is over.
   fn next_task(&mut self) -> Arc<dyn SchedulerTask> {
     self.scheduled += 1;
-    let (id, tell, ends) = (self.scheduled, self.tell.clone(), Arc::clone(&self.ends));
+    let (id, tell, orders) = (self.scheduled, self.tell.clone(), Arc::clone(&self.orders));
+    let scheduler = Arc::downgrade(&self.scheduler);
     Arc::new(FnSchedulerTask::new(move || {
       // Nobody listens any more once the replay of the trace is over.
-      if tell.send(Event::Begins(id)).is_ok() {
-        ends.lock().expect("lock the end").recv().ok();
+      if tell.send(Event::Begins(id)).is_err() {
+        return;
+      }
+      loop {
+        let order = orders.lock().expect("lock the orders").recv();
+        match order {
+          | Ok(Order::Drive) => {
+            let outcome = scheduler.upgrade().expect("the scheduler").next_tick();
+            tell.send(Event::Drove(outcome)).ok();
+          },
+          | Ok(Order::Fail) => panic!("the task fails"),
+          | Ok(Order::End) | Err(_) => return,
+        }
       }
     }))
   }
@@ -177,6 +221,10 @@ impl World {
         };
         self.answers.insert(t, answer);
       },
+      | Event::Drove(TickOutcome::Advanced) | Event::Unwound => {},
+      | Event::Drove(outcome) => {
+        return Err(io::Error::other(format!("a step inside a task answers {outcome:?}")).into());
+      },
     }
     Ok(())
   }
@@ -184,19 +232,25 @@ impl World {
   fn take(&mut self, t: i64) -> Result {
     let (scheduler, tell) = (Arc::clone(&self.scheduler), self.tell.clone());
     self.steps.push(thread::spawn(move || {
-      let outcome = scheduler.next_tick();
-      tell.send(Event::Answers(t, outcome)).ok();
+      let event = catch_unwind(AssertUnwindSafe(|| scheduler.next_tick()))
+        .map_or(Event::Unwound, |outcome| Event::Answers(t, outcome));
+      tell.send(event).ok();
     }));
     self.follow()
   }
 
-  fn finish(&mut self) -> Result {
+  /// Ends the task that runs, or makes it fail.
+  fn finish(&mut self, order: Order) -> Result {
     let Some(id) = self.runs.take() else {
       return Err(io::Error::other("no task runs").into());
     };
-    self.ran.push(id);
-    let end = self.end.as_ref().ok_or_else(|| io::Error::other("the replay is over"))?;
-    end.send(()).map_err(|_| io::Error::other("the task has ended"))?;
+    self.ran.insert(id);
+    self.tell_task(order)
+  }
+
+  fn tell_task(&mut self, order: Order) -> Result {
+    let task = self.order.as_ref().ok_or_else(|| io::Error::other("the replay is over"))?;
+    task.send(order).map_err(|_| io::Error::other("the task has ended"))?;
     self.follow()
   }
 
@@ -204,7 +258,7 @@ impl World {
     let task = self.next_task();
     let delay = TICK * u32::try_from(delay)?;
     let call = PausedStep::start(&self.clock, &self.scheduler, 0, move |scheduler| {
-      scheduler.schedule_once(delay, task, Arc::new(InlineTaskExecutor::new())).expect("schedule a task");
+      scheduler.schedule_once(delay, task, Arc::new(UnwindingExecutor)).expect("schedule a task");
     });
     self.calls.insert(self.scheduled, call);
     Ok(())
@@ -220,7 +274,7 @@ impl World {
     let task = self.next_task();
     let now = self.clock.monotonic();
     let due = self.scheduler.due_time(now, now).map_err(|error| io::Error::other(format!("{error:?}")))?;
-    self.scheduler.schedule_at(due, task, Arc::new(InlineTaskExecutor::new())).expect("book a task");
+    self.scheduler.schedule_at(due, task, Arc::new(UnwindingExecutor)).expect("book a task");
     Ok(())
   }
 }
@@ -228,8 +282,8 @@ impl World {
 impl Drop for World {
   /// Ends the held tasks and calls, so that no thread outlives the trace.
   fn drop(&mut self) {
-    self.end = None;
-    for (_, call) in core::mem::take(&mut self.calls) {
+    self.order = None;
+    for (_, call) in mem::take(&mut self.calls) {
       call.finish();
     }
     for step in self.steps.drain(..) {
@@ -245,7 +299,7 @@ struct TurnDriver {
 
 impl State<TurnDriver> for TurnState {
   fn from_driver(driver: &TurnDriver) -> Result<Self> {
-    let world = driver.world.as_ref().ok_or_else(|| io::Error::other("no scheduler before init"))?;
+    let world = driver.world.as_ref().ok_or_else(|| io::Error::other("no scheduler before start"))?;
     Ok(Self { ran: world.ran.clone(), runs: world.runs, answers: world.answers.clone() })
   }
 }
@@ -262,7 +316,7 @@ impl ReplayDriver for TurnDriver {
       self.world = Some(World::new());
       return Ok(());
     }
-    let world = self.world.as_mut().ok_or_else(|| io::Error::other("no scheduler before init"))?;
+    let world = self.world.as_mut().ok_or_else(|| io::Error::other("no scheduler before start"))?;
     match step.action_taken() {
       | "elapse" => {
         world.clock.advance(TICK);
@@ -272,7 +326,9 @@ impl ReplayDriver for TurnDriver {
       | "fileCall" => world.file_call(pick_i64(step, "id")?),
       | "book" => world.book(),
       | "take" | "bugStepsBeside" | "bugRunsInFilingOrder" | "bugRunsAllTicks" => world.take(pick_i64(step, "t")?),
-      | "finish" | "bugForgets" => world.finish(),
+      | "finish" | "bugForgets" => world.finish(Order::End),
+      | "driveInside" => world.tell_task(Order::Drive),
+      | "unwind" | "bugRestoresAtTheLastTick" => world.finish(Order::Fail),
       | other => Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
   }
@@ -295,7 +351,7 @@ impl Driver for TurnDriver {
 }
 
 fn starts_a_trace(step: &dyn StepView) -> bool {
-  step.action_taken() == "init"
+  step.action_taken() == "start"
 }
 
 fn replay<D>(step: &str, driver: D) -> Result
@@ -307,7 +363,7 @@ where
     gen_config: RunConfig {
       spec: String::from(SPEC),
       main: Some(String::from("scheduler_wheel_turn_impl")),
-      init: Some(String::from("init")),
+      init: Some(String::from("start")),
       step: Some(String::from(step)),
       max_samples: Some(SAMPLES),
       max_steps: Some(STEPS),
@@ -370,5 +426,13 @@ fn rust_rejects_traces_that_run_overdue_tasks_in_the_order_of_their_calls() {
 fn rust_rejects_traces_that_run_the_overdue_tasks_of_all_ticks_in_one_step() {
   rejects("mutantStepRunsAllTicks", "finish", |model, rust| {
     model.ran == rust.ran && model.runs.is_some() && rust.runs.is_none()
+  });
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn rust_rejects_traces_that_move_the_rest_of_a_step_to_the_last_tick() {
+  rejects("mutantStepRestoresAtTheLastTick", "take", |model, rust| {
+    model.ran == rust.ran && model.runs == Some(3) && rust.runs == Some(2)
   });
 }

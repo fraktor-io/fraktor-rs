@@ -330,12 +330,12 @@ impl SchedulerInner {
       }
       let (sleep_nanos, tasks) = inner.take_tick(wheel, platform_clock, now_nanos);
       let ends_turn = !tasks.is_empty() && wheel.begin_turn(caller);
-      Some((sleep_nanos, tasks, ends_turn))
+      Some((sleep_nanos, tasks, wheel.ticks_stepped(), ends_turn))
     });
-    let Some((sleep_nanos, tasks, ends_turn)) = step else {
+    let Some((sleep_nanos, tasks, taken_at, ends_turn)) = step else {
       return TickOutcome::Sleep(self.tick_duration);
     };
-    let goes_on = self.run_tasks(tasks, ends_turn);
+    let goes_on = self.run_tasks(tasks, taken_at, ends_turn);
 
     if self.is_closed() {
       return TickOutcome::Stopped;
@@ -374,25 +374,32 @@ impl SchedulerInner {
   /// once the wheel has caught up with the clock, takes the queue in and
   /// runs the tasks due at once. A wheel behind the clock or with overdue tasks is left
   /// as it is, and so is one that another thread steps.
+  ///
+  /// Another drive may come for a task that is due at once while those tasks run. It
+  /// is turned away, so this looks at the queue again for it (#3067). A tick or an
+  /// overdue task that came up meanwhile is left to the next turn of the driver
+  /// (`is_catching_up`).
   pub(super) fn take_in_queue(&self) {
+    while self.take_in_queue_once() {}
+  }
+
+  fn take_in_queue_once(&self) -> bool {
     if self.is_closed() {
-      return;
+      return false;
     }
-    let (immediate, ends_turn) = self.on_wheel_at(
+    let (immediate, taken_at, ends_turn) = self.on_wheel_at(
       || self.clock_nanos(),
       TickContext::of_caller(),
       |inner, wheel, caller, now_nanos| {
         if wheel.turns_away(caller) || wheel.steps_behind(now_nanos) > 0 {
-          return (Vec::new(), false);
+          return (Vec::new(), wheel.ticks_stepped(), false);
         }
         let (_, tasks) = inner.take_tick(wheel, false, now_nanos);
         let ends_turn = !tasks.is_empty() && wheel.begin_turn(caller);
-        (tasks, ends_turn)
+        (tasks, wheel.ticks_stepped(), ends_turn)
       },
     );
-    // A tick or an overdue task that came up meanwhile is left to the next turn of the driver
-    // (`is_catching_up`).
-    self.run_tasks(immediate, ends_turn);
+    self.run_tasks(immediate, taken_at, ends_turn)
   }
 
   /// Runs `tasks_to_run` through each task's executor outside the wheel lock, and
@@ -408,11 +415,11 @@ impl SchedulerInner {
   /// the replacement driver thread still executes them (or `discard_all`
   /// discards them if restart fails) (`LightArrayRevolverScheduler.scala:307-363`,
   /// #2723, #2880).
-  fn run_tasks(&self, tasks_to_run: Vec<Arc<TaskHolder>>, ends_turn: bool) -> bool {
+  fn run_tasks(&self, tasks_to_run: Vec<Arc<TaskHolder>>, taken_at: i64, ends_turn: bool) -> bool {
     if tasks_to_run.is_empty() {
       return false;
     }
-    let taken = TakenTasks::new(&self.wheel, tasks_to_run, ends_turn);
+    let taken = TakenTasks::new(&self.wheel, tasks_to_run, taken_at, ends_turn);
     taken.run(self.failure_catcher().as_ref())
   }
 

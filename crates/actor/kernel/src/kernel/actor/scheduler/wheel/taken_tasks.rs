@@ -35,15 +35,23 @@ use fraktor_actor_port::supervision::FailureCatcher;
 pub(crate) struct TakenTasks<'a> {
   wheel: &'a LockCell<WheelState>,
   remaining: VecDeque<Arc<TaskHolder>>,
+  /// Where the wheel stood when the step had taken the tasks. It may move while they run.
+  taken_at: i64,
   /// The turn ends with this step. It does not when the step runs inside a task.
   ends_turn: bool,
 }
 
 impl<'a> TakenTasks<'a> {
-  /// Wraps `tasks`, for which `context` was given the turn. `ends_turn` is the answer
-  /// of `WheelState::begin_turn`.
-  pub(crate) fn new(wheel: &'a LockCell<WheelState>, tasks: Vec<Arc<TaskHolder>>, ends_turn: bool) -> Self {
-    Self { wheel, remaining: VecDeque::from(tasks), ends_turn }
+  /// Wraps `tasks`, for which `context` was given the turn. `taken_at` is the answer of
+  /// `WheelState::ticks_stepped` after the step took them, and `ends_turn` that of
+  /// `WheelState::begin_turn`.
+  pub(crate) fn new(
+    wheel: &'a LockCell<WheelState>,
+    tasks: Vec<Arc<TaskHolder>>,
+    taken_at: i64,
+    ends_turn: bool,
+  ) -> Self {
+    Self { wheel, remaining: VecDeque::from(tasks), taken_at, ends_turn }
   }
 
   /// Runs the tasks and returns whether the caller has to look at the wheel again, for
@@ -63,7 +71,7 @@ impl<'a> TakenTasks<'a> {
       return false;
     }
     self.wheel.with(|wheel| {
-      wheel.restore_pending_due(remaining);
+      wheel.restore_pending_due(remaining, self.taken_at);
       ends_turn && wheel.end_turn()
     })
   }

@@ -7,6 +7,7 @@
   "mode": "quint-connect",
   "negative_controls": [
     "scheduler-wheel-turn-forgets",
+    "scheduler-wheel-turn-restores-at-the-last-tick",
     "scheduler-wheel-turn-runs-all-ticks",
     "scheduler-wheel-turn-runs-in-filing-order",
     "scheduler-wheel-turn-steps-beside"

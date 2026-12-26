@@ -120,6 +120,11 @@ impl WheelState {
     self.start_nanos.map(|_| self.total_tick)
   }
 
+  /// Returns how many ticks the wheel has stepped, which is the tick it steps next.
+  pub(crate) fn ticks_stepped(&self) -> i64 {
+    self.total_tick
+  }
+
   /// Computes `start + (total_tick * tick_nanos) - now` using wrapping 64-bit
   /// arithmetic so clock wrap-around behaves identically to Pekko.
   pub(crate) fn sleep_time_nanos(&mut self, now_nanos: i64) -> i64 {
@@ -229,10 +234,17 @@ impl WheelState {
   }
 
   /// Puts the unexecuted tasks of a step back, before the tasks that are due at the
-  /// same tick, and preserves their order (#2880). The step has passed their tick.
-  pub(crate) fn restore_pending_due(&mut self, remaining: VecDeque<Arc<TaskHolder>>) {
+  /// same tick, and preserves their order (#2880).
+  ///
+  /// The step had passed their tick when the wheel stood at `taken_at`. The wheel may
+  /// have moved since: a report of a failure can drive it, and a call moves it over the
+  /// ticks of an empty wheel. So their negative counts of ticks start from where the
+  /// wheel stands now, as those of the tasks that were filed meanwhile do (#3067).
+  pub(crate) fn restore_pending_due(&mut self, remaining: VecDeque<Arc<TaskHolder>>, taken_at: i64) {
     for holder in remaining.into_iter().rev() {
-      let passed = holder.ticks().min(-1);
+      let due_tick = taken_at + i64::from(holder.ticks().min(-1));
+      let due_nanos = due_tick.wrapping_mul(self.tick_nanos);
+      let passed = WheelSlot::for_task(due_nanos, self.tick_nanos, 0, self.tick, self.wheel_mask).offset();
       holder.set_ticks(passed);
       let earlier = self.pending_due.partition_point(|waiting| waiting.ticks() < passed);
       self.pending_due.insert(earlier, holder);
