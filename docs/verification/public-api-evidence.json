@@ -2435,6 +2435,17 @@
     ],
     "scope": "AssociationIncarnation, UidRegistrationDecision, InboundDeliveryDecision, runtime AssociationRegistry, and DuplicateHandshakeStage verified with Lean 4 proofs, Quint invariants, 1:1 runtime MBT with negative controls, and Pekko v2.0.0 handshake specs."
   },
+  "remote-tls-record-boundary": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#tls_record_length_spec",
+      "tools/lean/product/RemoteDomain/Proofs.lean#tls_record_length_bounds",
+      "tools/lean/product/RemoteDomain/Proofs.lean#tls_record_waits_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#tls_record_continues",
+      "tools/lean/product/RemoteDomain/Proofs.lean#tls_record_starts",
+      "tools/lean/product/RemoteDomain/Proofs.lean#tls_record_start_completes_iff"
+    ],
+    "scope": "Where one TLS record ends in the bytes at hand: nothing is taken before the five header bytes are there, a body of 0 to 65535 bytes follows them, and what is taken and what is still to come add up to the record."
+  },
   "remote-unified-association": {
     "lean": [
       "tools/lean/product/RemoteDomain/Proofs.lean#outbound_message_kind_pierces_quarantine_spec",

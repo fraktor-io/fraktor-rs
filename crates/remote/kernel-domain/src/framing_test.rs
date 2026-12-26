@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{FrameLength, FrameLengthError, FrameLimits, StreamId, TcpMagic};
+use super::{FrameLength, FrameLengthError, FrameLimits, StreamId, TcpMagic, TlsRecordPart};
 
 #[test]
 fn connection_header_is_magic_then_stream() {
@@ -104,4 +104,17 @@ fn frame_header_round_trips() {
     let decoded = FrameLength::decode(FrameLength::encode_header(value), u32::MAX).map(FrameLength::value);
     assert_eq!(decoded, Ok(value));
   }
+}
+
+#[test]
+fn a_tls_record_ends_where_its_header_says() {
+  // Pekko v2.0.0 TlsEngineHelpers.scala:69-84: five header bytes and a big-endian length.
+  let next =
+    |left, length, available| TlsRecordPart::next(left, length, available).map(|part| (part.taken(), part.left()));
+  assert_eq!(next(0, None, 4), None);
+  assert_eq!(next(0, Some([0, 0]), 9), Some((5, 0)));
+  assert_eq!(next(0, Some([1, 2]), 100), Some((100, 163)));
+  assert_eq!(next(163, None, 3), Some((3, 160)));
+  assert_eq!(next(160, Some([9, 9]), 200), Some((160, 0)));
+  assert_eq!(next(0, Some([255, 255]), usize::MAX), Some((65_540, 0)));
 }

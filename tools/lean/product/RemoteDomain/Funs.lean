@@ -2265,6 +2265,66 @@ def framing.tcp_magic.TcpMagic.is_accepted_by
   := do
   framing.tcp_magic.TcpMagic.is_accepted_by_loop self accepted 0#usize
 
+/-- [fraktor_remote_kernel_domain::framing::tls_record_part::{fraktor_remote_kernel_domain::framing::tls_record_part::TlsRecordPart}::HEADER]
+    Source: 'crates/remote/kernel-domain/src/framing/tls_record_part.rs', lines 28:2-28:30
+    Visibility: public -/
+@[global_simps, irreducible]
+def framing.tls_record_part.TlsRecordPart.HEADER : Std.Usize := 5#usize
+
+/-- [fraktor_remote_kernel_domain::framing::tls_record_part::{fraktor_remote_kernel_domain::framing::tls_record_part::TlsRecordPart}::record_length]:
+    Source: 'crates/remote/kernel-domain/src/framing/tls_record_part.rs', lines 32:2-34:3
+    Visibility: public -/
+def framing.tls_record_part.TlsRecordPart.record_length
+  (length : Array Std.U8 2#usize) : Result Std.Usize := do
+  let i ← Array.index_usize length 0#usize
+  let i1 ← lift (UScalar.cast .Usize i)
+  let i2 ← i1 * 256#usize
+  let i3 ← framing.tls_record_part.TlsRecordPart.HEADER + i2
+  let i4 ← Array.index_usize length 1#usize
+  let i5 ← lift (UScalar.cast .Usize i4)
+  i3 + i5
+
+/-- [fraktor_remote_kernel_domain::framing::tls_record_part::{fraktor_remote_kernel_domain::framing::tls_record_part::TlsRecordPart}::next]:
+    Source: 'crates/remote/kernel-domain/src/framing/tls_record_part.rs', lines 41:2-52:3
+    Visibility: public -/
+def framing.tls_record_part.TlsRecordPart.next
+  (left : Std.Usize) (length : Option (Array Std.U8 2#usize))
+  (available : Std.Usize) :
+  Result (Option framing.tls_record_part.TlsRecordPart)
+  := do
+  if left > 0#usize
+  then
+    let taken ← if left <= available
+                  then ok left
+                  else ok available
+    let i ← left - taken
+    ok (some { taken, left := i })
+  else
+    match length with
+    | none => ok none
+    | some length1 =>
+      let expected ←
+        framing.tls_record_part.TlsRecordPart.record_length length1
+      let taken ← if expected <= available
+                    then ok expected
+                    else ok available
+      let i ← expected - taken
+      ok (some { taken, left := i })
+
+/-- [fraktor_remote_kernel_domain::framing::tls_record_part::{fraktor_remote_kernel_domain::framing::tls_record_part::TlsRecordPart}::taken]:
+    Source: 'crates/remote/kernel-domain/src/framing/tls_record_part.rs', lines 56:2-58:3
+    Visibility: public -/
+def framing.tls_record_part.TlsRecordPart.impl.taken
+  (self : framing.tls_record_part.TlsRecordPart) : Result Std.Usize := do
+  ok self.taken
+
+/-- [fraktor_remote_kernel_domain::framing::tls_record_part::{fraktor_remote_kernel_domain::framing::tls_record_part::TlsRecordPart}::left]:
+    Source: 'crates/remote/kernel-domain/src/framing/tls_record_part.rs', lines 62:2-64:3
+    Visibility: public -/
+def framing.tls_record_part.TlsRecordPart.impl.left
+  (self : framing.tls_record_part.TlsRecordPart) : Result Std.Usize := do
+  ok self.left
+
 /-- [fraktor_remote_kernel_domain::handshake::handshake_acceptance::{fraktor_remote_kernel_domain::handshake::handshake_acceptance::HandshakeAcceptance}::completes]:
     Source: 'crates/remote/kernel-domain/src/handshake/handshake_acceptance.rs', lines 31:2-42:3
     Visibility: public -/

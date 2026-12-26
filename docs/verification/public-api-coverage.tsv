@@ -1289,6 +1289,10 @@ pub const fn fraktor_remote_kernel_domain::framing::TcpMagic::bytes(self) -> [u8
 pub const fn fraktor_remote_kernel_domain::framing::TcpMagic::connection_header(self, stream: StreamId) -> [u8; 5]	remote-framing-connection-header
 pub const fn fraktor_remote_kernel_domain::framing::TcpMagic::from_setting(bytes: &[u8]) -> Option<Self>	remote-tcp-magic-settings
 pub const fn fraktor_remote_kernel_domain::framing::TcpMagic::new(bytes: [u8; 4]) -> Self	data-value
+pub const fn fraktor_remote_kernel_domain::framing::TlsRecordPart::left(self) -> usize	remote-tls-record-boundary
+pub const fn fraktor_remote_kernel_domain::framing::TlsRecordPart::next(left: usize, length: Option<[u8; 2]>, available: usize) -> Option<Self>	remote-tls-record-boundary
+pub const fn fraktor_remote_kernel_domain::framing::TlsRecordPart::record_length(length: [u8; 2]) -> usize	remote-tls-record-boundary
+pub const fn fraktor_remote_kernel_domain::framing::TlsRecordPart::taken(self) -> usize	remote-tls-record-boundary
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakeAcceptance::completes(kind: HandshakeKind, control_stream: bool, targets_local_address: bool, from_peer_address: bool) -> bool	remote-handshake-admission
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakeAcceptance::delivers(origin_uid: u64, peer_uid: Option<u64>, origin_retired: bool) -> bool	remote-handshake-admission
 pub const fn fraktor_remote_kernel_domain::handshake::HandshakeAcceptance::records_use(kind: HandshakeKind, control_stream: bool, from_peer_address: bool) -> bool	remote-handshake-admission
@@ -2152,6 +2156,7 @@ pub const fraktor_remote_kernel_domain::framing::FrameLimits::DEFAULT: Self	data
 pub const fraktor_remote_kernel_domain::framing::TcpMagic::DEFAULT: Self	data-value
 pub const fraktor_remote_kernel_domain::framing::TcpMagic::LEGACY: Self	data-value
 pub const fraktor_remote_kernel_domain::framing::TcpMagic::LENGTH: usize	data-value
+pub const fraktor_remote_kernel_domain::framing::TlsRecordPart::HEADER: usize	remote-tls-record-boundary
 pub const fraktor_remote_kernel_domain::instrument_metadata::InstrumentId::MAX: u8	remote-instrument-entry
 pub const fraktor_remote_kernel_domain::instrument_metadata::MetadataEntry::LENGTH_LIMIT: u32	remote-instrument-entry
 pub const fraktor_remote_kernel_domain::system_message::SeqNo::FIRST: Self	data-value
@@ -11254,6 +11259,7 @@ pub struct fraktor_remote_kernel_domain::flush::OwedAcks	remote-owed-acks
 pub struct fraktor_remote_kernel_domain::framing::FrameLength	remote-framing-length
 pub struct fraktor_remote_kernel_domain::framing::FrameLimits	data-value
 pub struct fraktor_remote_kernel_domain::framing::TcpMagic	data-value
+pub struct fraktor_remote_kernel_domain::framing::TlsRecordPart	remote-tls-record-boundary
 pub struct fraktor_remote_kernel_domain::handshake::HandshakeAcceptance	data-value
 pub struct fraktor_remote_kernel_domain::handshake::LivenessProbeInterval	remote-handshake-transport-settings
 pub struct fraktor_remote_kernel_domain::instrument_metadata::InstrumentId	data-value

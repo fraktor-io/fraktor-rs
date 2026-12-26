@@ -9,6 +9,7 @@ specifications under `crates/remote/kernel/specs/`:
 | `large_limit_only_for_large_stream` | `remote_framing.qnt` | `frameLimit` |
 | `envelope_capacity_conserved`, `envelope_exact_limit_accepted`, `envelope_oversize_rejected`, `rejected_envelope_stays_rejected` | `remote_outbound_framing.qnt` | `push`, `appendChunk`, `chunkCapacity`, `rejectedBufferIsFrozen` |
 | `frame_length_decode_spec`, `frame_length_decodes_little_endian` | `remote_framing.qnt` | `signedLength`, `recordLength`, `boundedFrame` |
+| `tls_record_length_spec`, `tls_record_length_bounds`, `tls_record_waits_iff`, `tls_record_continues`, `tls_record_starts`, `tls_record_start_completes_iff` | `io_tls_impl.qnt` (`TlsEngineHelpers.scala:69-84`) | `hasCompleteTlsRecord` |
 | `magic_matches_configuration` | `remote_framing.qnt` | `readMagicWith(_, _, true)`, `acceptedConnectionMagic` |
 | `tcp_magic_setting_rejects_short` | `remote_tcp_magic_settings.qnt` | `build`, `acceptedSettingsAreLongEnough`, `rejectionNamesTheFirstShortSetting` |
 | `tcp_magic_setting_takes_first_four` | `remote_tcp_magic_settings.qnt` | `build` (`magicOf`), `acceptedCoversSettings` |
@@ -181,6 +182,101 @@ theorem frame_length_decodes_little_endian (bytes : Array U8 4#usize) (limit : U
   simp only [hNonnegative, ↓reduceIte]
   repeat step
   split <;> simp [UScalar.cast_val_eq, *] <;> scalar_tac
+
+theorem ok_of_spec {α : Type} {r : Result α} {p : α → Prop} (h : r ⦃ v => p v ⦄) :
+    ∃ v, r = ok v ∧ p v := by
+  cases r with
+  | ret v => exact ⟨v, rfl, (WP.spec_ok v).mp h⟩
+  | vis e k => exact ((WP.spec_vis e k).mp h).elim
+  | div => exact (WP.spec_div.mp h).elim
+
+/-- The length of a whole record whose length field is `length` (`TlsEngineHelpers.scala:79-80`). -/
+def tlsFrameLength (length : Array U8 2#usize) : Nat :=
+  256 * (length.val[0]'(by scalar_tac)).val + (length.val[1]'(by scalar_tac)).val + 5
+
+/- Informal: the length field is big-endian, and the header is not part of it. -/
+theorem tls_record_length_spec (length : Array U8 2#usize) :
+    framing.tls_record_part.TlsRecordPart.record_length length ⦃ r => r.val = tlsFrameLength length ⦄ := by
+  unfold framing.tls_record_part.TlsRecordPart.record_length tlsFrameLength
+    framing.tls_record_part.TlsRecordPart.HEADER
+  step*
+
+/- Informal: a record without a body is its header, and the longest one has a body of 65535 bytes. -/
+theorem tls_record_length_bounds (length : Array U8 2#usize) :
+    5 ≤ tlsFrameLength length ∧ tlsFrameLength length ≤ 65540 := by
+  unfold tlsFrameLength
+  constructor <;> scalar_tac
+
+/- Informal: within a record the header does not count. As much as there is of the record is taken, and what was
+to come is what is taken and what is still to come. -/
+theorem tls_record_continues (left available : Usize) (length : Option (Array U8 2#usize))
+    (h : 0 < left.val) :
+    framing.tls_record_part.TlsRecordPart.next left length available ⦃ r =>
+      ∃ part, r = some part ∧ part.taken.val = min left.val available.val ∧
+        part.taken.val + part.left.val = left.val ⦄ := by
+  unfold framing.tls_record_part.TlsRecordPart.next
+  have hleft : left > 0#usize := by scalar_tac
+  simp only [hleft, ↓reduceIte]
+  by_cases hfit : left ≤ available
+  · simp only [hfit, ↓reduceIte, bind_ok]
+    step as ⟨rest, hrest⟩
+    exact ⟨_, rfl, by simp only []; scalar_tac, by simp only []; scalar_tac⟩
+  · simp only [hfit, ↓reduceIte, bind_ok]
+    step as ⟨rest, hrest⟩
+    exact ⟨_, rfl, by simp only []; scalar_tac, by simp only []; scalar_tac⟩
+
+/- Informal: a record that begins is as long as its header says, for every length field and every amount of bytes
+at hand (`TlsEngineHelpers.scala:79-81`). -/
+theorem tls_record_starts (available : Usize) (field : Array U8 2#usize) :
+    framing.tls_record_part.TlsRecordPart.next 0#usize (some field) available ⦃ r =>
+      ∃ part, r = some part ∧ part.taken.val = min (tlsFrameLength field) available.val ∧
+        part.taken.val + part.left.val = tlsFrameLength field ⦄ := by
+  unfold framing.tls_record_part.TlsRecordPart.next
+  have hzero : ¬ (0#usize > 0#usize) := by scalar_tac
+  simp only [hzero, ↓reduceIte]
+  obtain ⟨whole, hwhole, hlength⟩ := ok_of_spec (tls_record_length_spec field)
+  simp only [hwhole, bind_ok]
+  by_cases hfit : whole ≤ available
+  · simp only [hfit, ↓reduceIte, bind_ok]
+    step as ⟨rest, hrest⟩
+    exact ⟨_, rfl, by simp only []; scalar_tac, by simp only []; scalar_tac⟩
+  · simp only [hfit, ↓reduceIte, bind_ok]
+    step as ⟨rest, hrest⟩
+    exact ⟨_, rfl, by simp only []; scalar_tac, by simp only []; scalar_tac⟩
+
+/- Informal: nothing is taken exactly when a record would begin and its header is not complete
+(`TlsEngineHelpers.scala:71`). -/
+theorem tls_record_waits_iff (left available : Usize) (length : Option (Array U8 2#usize)) :
+    framing.tls_record_part.TlsRecordPart.next left length available = ok none ↔
+      left.val = 0 ∧ length = none := by
+  constructor
+  · intro h
+    by_cases hleft : left.val = 0
+    · refine ⟨hleft, ?_⟩
+      cases length with
+      | none => rfl
+      | some field =>
+        have hzero : left = 0#usize := by scalar_tac
+        subst hzero
+        obtain ⟨r, hr, part, hpart, _⟩ := ok_of_spec (tls_record_starts available field)
+        rw [hr, hpart] at h
+        simp at h
+    · obtain ⟨r, hr, part, hpart, _⟩ := ok_of_spec (tls_record_continues left available length (by scalar_tac))
+      rw [hr, hpart] at h
+      simp at h
+  · rintro ⟨hleft, rfl⟩
+    unfold framing.tls_record_part.TlsRecordPart.next
+    have hnot : ¬ (left > 0#usize) := by scalar_tac
+    simp only [hnot, ↓reduceIte]
+
+/- Informal: nothing of a new record is still to come exactly when all of it is at hand, which is Pekko's
+`remaining >= frameLength` (`TlsEngineHelpers.scala:81`). -/
+theorem tls_record_start_completes_iff (available : Usize) (field : Array U8 2#usize) :
+    framing.tls_record_part.TlsRecordPart.next 0#usize (some field) available ⦃ r =>
+      ∃ part, r = some part ∧ (part.left.val = 0 ↔ tlsFrameLength field ≤ available.val) ⦄ := by
+  apply WP.spec_mono (tls_record_starts available field)
+  rintro r ⟨part, rfl, htaken, hsum⟩
+  exact ⟨part, rfl, by constructor <;> intro _ <;> scalar_tac⟩
 
 /- Informal: induction on the entries left; the loop answers `true` only at a matching entry. -/
 theorem magic_loop_finds_configured (m : TcpMagic) (accepted : Slice TcpMagic) :
@@ -2139,13 +2235,6 @@ def RoutesOrdinary (r : Result OutboundSendDecision) (lanes : Usize) (hash : U64
   (2 + ordinaryLane lanes hash ≤ Usize.max →
     ∃ q : Usize, r = ok (.Route 2#u8 q) ∧ q.val = 2 + ordinaryLane lanes hash) ∧
   (Usize.max < 2 + ordinaryLane lanes hash → r = fail .integerOverflow)
-
-theorem ok_of_spec {α : Type} {r : Result α} {p : α → Prop} (h : r ⦃ v => p v ⦄) :
-    ∃ v, r = ok v ∧ p v := by
-  cases r with
-  | ret v => exact ⟨v, rfl, (WP.spec_ok v).mp h⟩
-  | vis e k => exact ((WP.spec_vis e k).mp h).elim
-  | div => exact (WP.spec_div.mp h).elim
 
 theorem ordinary_route_spec (lanes : Usize) (hash : U64) :
     RoutesOrdinary (do
