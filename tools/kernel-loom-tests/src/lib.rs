@@ -35,6 +35,8 @@ pub mod atomics;
 #[cfg(loom)]
 pub mod bounded_wait;
 #[cfg(loom)]
+pub mod cell_frame;
+#[cfg(loom)]
 pub mod default_queue;
 #[cfg(loom)]
 pub mod end_waits;

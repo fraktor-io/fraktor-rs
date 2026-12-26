@@ -24,9 +24,9 @@ mod creation_failure;
 mod frame;
 mod supervision_sends;
 
-pub(super) use activity::CellActivity;
+pub(crate) use activity::CellActivity;
 pub(super) use all_for_one_children::AllForOneChildren;
 pub(super) use cell_setup::CellSetup;
 pub(super) use creation_failure::CreationFailure;
-pub(super) use frame::CellFrame;
+pub(crate) use frame::CellFrame;
 pub(super) use supervision_sends::SupervisionSends;
