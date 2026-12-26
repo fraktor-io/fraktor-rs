@@ -69,6 +69,11 @@ fn md_or_png(p: &str) -> bool {
   p.ends_with(".md") || p.ends_with(".png")
 }
 
+/// The pages whose templates the tests of `qnt-spec-lint` read (#3000).
+fn read_by_tests(p: &str) -> bool {
+  matches!(p, "docs/design/spec-kind.md" | "docs/design/spec-kind.ja.md")
+}
+
 /// True when `p` is a documentation path the Clippy selection may skip (#1656).
 pub fn docs_path(p: &str) -> bool {
   if p.starts_with("website/") || p.starts_with("tools/doc-semantic-verify/") {
@@ -83,6 +88,7 @@ pub fn docs_path(p: &str) -> bool {
       || (p.starts_with(".github/ISSUE_TEMPLATE/") && (p.ends_with(".yaml") || p.ends_with(".yml")));
   }
   md_or_png(p)
+    && !read_by_tests(p)
     && !p.starts_with("crates/")
     && !(p.starts_with("tools/") && (p.contains("/src/") || p.contains("/tests/")))
 }
@@ -133,6 +139,7 @@ fn impact(c: &Change<'_>, consumer: bool) -> Impact {
     | "tools/xtask/xtask-domain/src/release.rs"
     | "tools/xtask/xtask/src/bin/release.rs"
     | "tools/xtask/xtask/tests/release.rs" => Tool,
+    | _ if read_by_tests(p) => Tool,
 
     | _ if p.starts_with("tools/kernel-source-tests/") || p.starts_with("tools/kernel-test-host/") => Product(KERNEL),
     | _ if p.starts_with("tools/no-std-reentry-verify/") => Product(REENTRY),

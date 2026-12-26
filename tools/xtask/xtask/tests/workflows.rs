@@ -144,6 +144,7 @@ fn only_xtask_checkers_run_as_cargo() {
   let merge_group_split = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- merge-group-split";
   let mbt_replay_policy = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy";
   let spec_kind = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- spec-kind .";
+  let qnt_spec_lint = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- qnt-spec-lint .";
   let public_api = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- public-api-coverage";
   let goal_complete_gate =
     "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- goal-complete-gate --check-docs";
@@ -165,6 +166,7 @@ fn only_xtask_checkers_run_as_cargo() {
     merge_group_split,
     mbt_replay_policy,
     spec_kind,
+    qnt_spec_lint,
     goal_complete_gate,
     &format!(r#"queue_task "public-api" "xtask public-api-coverage" {public_api}"#),
     &format!(r#"queue_task "md-links" "xtask md-links" {links}"#),
@@ -174,6 +176,7 @@ fn only_xtask_checkers_run_as_cargo() {
     &format!(r#"queue_task "merge-group-split" "xtask merge-group-split" {merge_group_split}"#),
     &format!(r#"queue_task "mbt" "xtask mbt-replay-policy" {mbt_replay_policy}"#),
     &format!(r#"queue_task "spec-kind" "xtask spec-kind" {spec_kind}"#),
+    &format!(r#"queue_task "qnt-spec-lint" "xtask qnt-spec-lint" {qnt_spec_lint}"#),
     &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
     "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored",
     goal_complete_gate,
@@ -2601,7 +2604,8 @@ PY
         '[ "$1" = install ] && exit 0' '[ "$1" = metadata ] && exec "$REAL_CARGO" "$@"' '[ "$1" = run ] || exit 1' \
         'while [ "$1" != -- ]; do shift; done' 'shift' '[ "$1" = public-api-coverage ] && exit 0' \
         '[ "$1" = goal-complete-gate ] && exit 0' '[ "$1" = src-hygiene ] && exit 0' \
-        '[ "$1" = merge-group-split ] && exit 0' '[ "$1" = spec-kind ] && exit 0' 'exec "$XTASK" "$@"' > .git/bin/cargo
+        '[ "$1" = merge-group-split ] && exit 0' '[ "$1" = spec-kind ] && exit 0' \
+        '[ "$1" = qnt-spec-lint ] && exit 0' 'exec "$XTASK" "$@"' > .git/bin/cargo
       printf '%s\n' '#!/bin/sh' 'exit 0' > .git/bin/uv
       chmod +x .git/bin/{cargo,uv}
       # Only a real validation of the malformed fixture can produce this diagnostic.
