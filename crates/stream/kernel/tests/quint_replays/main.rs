@@ -35,6 +35,7 @@ mod hosted_boundary;
 mod hosted_island;
 mod hub_audience;
 mod idle_scheduler;
+mod io_tls_mbt_test;
 mod kill_switch_bidi_mbt_test;
 mod log_records;
 mod map_async_user_panic_mbt_test;

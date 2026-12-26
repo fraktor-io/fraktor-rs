@@ -26,12 +26,36 @@ scenarios:
     quint_runs:
     - eagerCloseDrainsAcceptedPlaintextTest
     - ignoreCancelKeepsSendingTest
+    - cancelAfterIgnoredCompleteClosesOutboundTest
+    - cancelAfterIgnoredCompleteWithIgnoreBothTest
+    - cancelAfterClosedOutboundWaitsTest
+    - cancelWaitsForThePeerTest
+    - cancelCompletesOnThePeerCloseTest
+    - cancelCompletesOnTheTransportEndTest
+    - cancelCompletesOnTheTransportCancelTest
+    - cancelCompletesOnABrokenEngineTest
+    - cancelCompletesOnABrokenFlushTest
+    - peerCloseDuringTheDrainTest
+    - transportEofDuringTheDrainTest
     quint_invariants:
     - acceptedPlaintextDrainedBeforeClose
     - ignoreCancelKeepsOutboundOpen
+    - cancelClosesTheOutboundSide
+    - waitsBehindItsOwnClose
+    - cancelWaitsForThePeer
     - buffersReleasedOnce
     quint_actions:
     - selectIgnoreCancel
+    - selectIgnoreComplete
+    - userInFinish
+    - closeOutboundOnUserFinish
+    - peerCloseNotify
+    - discardPlaintext
+    - engineBreaksInFlush
+    - engineBreaksWhileAwaiting
+    - transportInFinish
+    - transportOutCancel
+    - runTransportOutputCancelled
     - handshakeFinished
     - userPush
     - userOutCancel
@@ -41,7 +65,7 @@ scenarios:
     - completeStage
     mbt_replays: [mbt-replays/stream-io-tls.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/io/tls/tls_stage_test.rs::io_tls_runs_replay
+    - crates/stream/kernel/tests/quint_replays/io_tls_mbt_test.rs::io_tls_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:359-379
   SCN-STL-002:
@@ -49,12 +73,15 @@ scenarios:
     - userFinishClosesOutboundTest
     - ignoreCompleteKeepsOutboundTest
     - ignoreCancelThenUserFinishClosesOutboundTest
-    - peerCloseBeforeUserFinishCompletesTest
-    - ignoreCompletePeerCloseFirstTest
+    - peerCloseCompletesTheStageTest
+    - peerCloseNeedsWrapFlushesFirstTest
+    - peerCloseWithAcceptedPlaintextTest
+    - peerCloseEndsAnIgnoredCancelTest
     - ignoreCompletePeerCloseAfterUserFinishTest
-    - peerClosePhaseTest
+    - mutantPeerCloseFlushesAgainTest
     quint_invariants:
     - ignoreCompleteKeepsOutboundOpen
+    - peerCloseEndsTheSession
     - acceptedPlaintextDrainedBeforeClose
     quint_actions:
     - selectIgnoreComplete
@@ -66,11 +93,12 @@ scenarios:
     - userInFinish
     - closeOutboundOnUserFinish
     - peerCloseNotify
+    - peerCloseNeedsWrap
     - flushCloseNotify
     - completeStage
     mbt_replays: [mbt-replays/stream-io-tls.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/io/tls/tls_stage_test.rs::io_tls_runs_replay
+    - crates/stream/kernel/tests/quint_replays/io_tls_mbt_test.rs::io_tls_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:398-408
   SCN-STL-003:
@@ -80,7 +108,7 @@ scenarios:
     - cancelWhileTruncationPendingTest
     - transportEofFirstTest
     - transportEofAfterLocalCloseTest
-    - transportEofAfterPeerCloseTest
+    - mutantCompleteBeforeFlushTest
     quint_invariants:
     - truncationOnlyForEstablishedSession
     - noCompletionWithPendingTruncation
@@ -95,7 +123,7 @@ scenarios:
     - completeStage
     mbt_replays: [mbt-replays/stream-io-tls.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/io/tls/tls_stage_test.rs::io_tls_runs_replay
+    - crates/stream/kernel/tests/quint_replays/io_tls_mbt_test.rs::io_tls_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:235-240
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:758-789
@@ -110,6 +138,11 @@ scenarios:
     - bufferOverflowTest
     - needUnwrapTest
     - needTaskTest
+    - mutantUnderflowGoesOnTest
+    - mutantUnderflowDropsPlaintextTest
+    - mutantOverflowGoesOnTest
+    - mutantNeedUnwrapEstablishesTest
+    - mutantNeedTaskEstablishesTest
     quint_invariants:
     - reentriesBounded
     - buffersReleasedOnce
@@ -126,9 +159,9 @@ scenarios:
     - flushToUser
     - handshakeFinished
     - failTls
-    mbt_replays: [mbt-replays/stream-io-tls.json]
+    mbt_replays: [mbt-replays/stream-io-tls.json, mbt-replays/stream-io-tls-engine.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/io/tls/tls_stage_test.rs::io_tls_runs_replay
+    - crates/stream/kernel/tests/quint_replays/io_tls_mbt_test.rs::io_tls_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:512-525
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:679-680
@@ -141,59 +174,71 @@ scenarios:
     - failTls
     mbt_replays: [mbt-replays/stream-io-tls.json]
     rust_tests:
-    - crates/stream/kernel/src/kernel/io/tls/tls_stage_test.rs::io_tls_runs_replay
+    - crates/stream/kernel/tests/quint_replays/io_tls_mbt_test.rs::io_tls_runs_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/TLS.scala:94-107
 negative_control_runs:
-  bugCompleteBeforeFlushTest:
+  mutantPeerCloseGoesOnTest:
     ears_ids:
-    - EARS-STL-003
+    - EARS-STL-002
     breaks:
-    - noCompletionWithPendingTruncation
+    - peerCloseEndsTheSession
     mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
-  bugCloseAfterPeerNotifyTest:
+  mutantCancelAfterCompleteIgnoredTest:
+    ears_ids:
+    - EARS-STL-001
+    breaks:
+    - cancelClosesTheOutboundSide
+    mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
+  mutantLeaveAfterFlushTest:
+    ears_ids:
+    - EARS-STL-001
+    breaks:
+    - cancelWaitsForThePeer
+    mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
+  mutantCloseInboundAfterPeerTest:
     ears_ids:
     - EARS-STL-003
     breaks:
     - closeInboundAttemptReportsTruncation
     mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
-  bugCloseOutboundDroppingAcceptedTest:
+  mutantCancelDropsAcceptedTest:
     ears_ids:
     - EARS-STL-001
     breaks:
     - acceptedPlaintextDrainedBeforeClose
     mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
-  bugIgnoreCancelClosesOutboundTest:
+  mutantIgnoreCancelClosesTest:
     ears_ids:
     - EARS-STL-001
     breaks:
     - ignoreCancelKeepsOutboundOpen
     mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
-  bugIgnoreCompleteClosesOutboundTest:
+  mutantIgnoreCompleteClosesTest:
     ears_ids:
     - EARS-STL-002
     breaks:
     - ignoreCompleteKeepsOutboundOpen
     mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
-  bugTruncationBeforeHandshakeTest:
+  mutantTruncationBeforeHandshakeTest:
     ears_ids:
     - EARS-STL-003
     breaks:
     - truncationOnlyForEstablishedSession
     mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
-  bugCompleteWithPendingTruncationTest:
+  mutantCompleteWithPendingTruncationTest:
     ears_ids:
     - EARS-STL-003
     breaks:
     - noCompletionWithPendingTruncation
     mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
-  bugReleaseBuffersTwiceTest:
+  mutantReleaseTwiceTest:
     ears_ids:
     - EARS-STL-004
     breaks:
     - buffersReleasedOnce
     mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
-  bugUnboundedUnwrapReentryTest:
+  mutantUnboundedReentryTest:
     ears_ids:
     - EARS-STL-005
     breaks:

@@ -4550,7 +4550,7 @@
     "quint": [
       "crates/stream/kernel/specs/impl/io_tls_impl.qnt#invariant"
     ],
-    "scope": "Sans-IO TLS stage: BufferOverflow fails the stage and releases the codec, BufferUnderflow stops the unwrap loop but delivers produced plaintext, and NeedTask and NeedUnwrap leave the handshake unfinished. The replay also covers closing modes (EagerClose, IgnoreCancel, IgnoreComplete, IgnoreBoth), accepted plaintext drained before the outbound side closes, close_notify flushing, inbound close attempts on transport EOF before and after local or peer close, truncation reporting on EOF and transport output cancellation, the inline unwrap re-entry bound, and the one-time release of the TLS codec when the stage stops."
+    "scope": "Sans-IO TLS stage: BufferOverflow fails the stage and releases the codec, BufferUnderflow stops the unwrap loop but delivers produced plaintext, and NeedTask and NeedUnwrap leave the handshake unfinished. The replay also covers closing modes (EagerClose, IgnoreCancel, IgnoreComplete, IgnoreBoth), accepted plaintext drained before the outbound side closes, close_notify flushing, inbound close attempts on transport EOF before and after local or peer close, the end of the session on the peer's close_notify, a cancel that closes the outbound side behind an ignored completion, the wait for the peer's close_notify after a cancel, truncation reporting on EOF and transport output cancellation, the inline unwrap re-entry bound, and the one-time release of the TLS codec when the stage stops."
   },
   "stream-iterator-completion": {
     "lean": [
