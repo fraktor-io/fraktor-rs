@@ -116,6 +116,29 @@ class GenerateTest(unittest.TestCase):
             '{\n"initTest":[{"action":"init","value":1},{"action":"stepFail","value":1}]\n}\n',
         )
 
+    def test_spec_copy_materializes_cross_crate_relative_imports(self):
+        kernel_spec = self.root / "crates/actor/kernel/specs/interface/shared_contract.qnt"
+        bundle_spec = self.root / "crates/actor/bundle/specs/interface/consumer_contract.qnt"
+        kernel_spec.parent.mkdir(parents=True, exist_ok=True)
+        bundle_spec.parent.mkdir(parents=True, exist_ok=True)
+        kernel_spec.write_text("module shared_rules {\n  type Level = Error | Warning\n}\n")
+        consumer_source = (
+            'module consumer {\n  import shared_rules.* from "../../../kernel/specs/interface/shared_contract"\n}\n'
+        )
+        bundle_spec.write_text(consumer_source)
+        cross_fixture = quint_fixtures.Fixture(
+            spec="crates/actor/bundle/specs/interface/consumer_contract.qnt",
+            out="crates/actor/bundle/tests/consumer_traces.json",
+            runs=("initTest",),
+            fields=("value",),
+        )
+        with runner.spec_copy(cross_fixture, consumer_source) as copied_spec:
+            copied_text = copied_spec.read_text()
+            self.assertIn('from "./__ext_import_0"', copied_text)
+            imported_file = copied_spec.parent / "__ext_import_0.qnt"
+            self.assertTrue(imported_file.is_file())
+            self.assertIn("type Level = Error | Warning", imported_file.read_text())
+
 
 class ViolationErrorsTest(unittest.TestCase):
     def setUp(self):
