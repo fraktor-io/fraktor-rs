@@ -103,13 +103,16 @@ impl Handing {
   }
 }
 
-/// On an unwind out of the outermost call of `caller`, takes the caller off
-/// the list and discards what waits for it. Only a host that catches nothing
-/// lets a panic of the context get that far. The tasks are taken out under the
-/// lock and dropped after it is released: dropping one while holding it could
-/// submit another task and wait on the lock for ever.
+/// On an unwind out of the outermost call of `caller`, hands over what waits
+/// for it, and so takes it off the list: a batch that fails submits what is
+/// left of it again, and the throw goes on (`BatchingExecutor.scala:77-84,
+/// 91-95`). Only a host that catches nothing lets a panic of the context get
+/// that far.
+///
+/// A mailbox submits no other run while one waits here. A run that was dropped,
+/// or kept for a later call, would leave its actor without one.
 struct ListedGuard<'a> {
-  handing: &'a Handing,
+  executor: &'a ExecutionContextExecutor,
   caller: Option<usize>,
   armed: bool,
 }
@@ -119,10 +122,9 @@ impl Drop for ListedGuard<'_> {
     if !self.armed {
       return;
     }
-    let waiting = self.handing.callers.with(|callers| {
-      callers.iter().position(|(listed, _)| *listed == self.caller).map(|index| callers.swap_remove(index).1)
-    });
-    drop(waiting);
+    while let Some(task) = self.executor.handing.next(self.caller) {
+      self.executor.hand_over(task);
+    }
   }
 }
 
@@ -137,6 +139,10 @@ impl ExecutionContextExecutor {
   pub(crate) fn is_handing_on_current_context(&self) -> bool {
     self.handing.lists(OwnerRecord::caller())
   }
+
+  fn hand_over(&self, task: Runnable) {
+    self.context.execute(Box::new(move || task.run()));
+  }
 }
 
 impl DispatcherExecutor for ExecutionContextExecutor {
@@ -148,18 +154,19 @@ impl DispatcherExecutor for ExecutionContextExecutor {
   /// Raises the first panic that leaves the context once the tasks behind it
   /// are handed over too, as a batch submits what is left of it again and then
   /// throws (`BatchingExecutor.scala:77-84, 91-95`). Only this caller would
-  /// ever hand them over. On a host that catches nothing the panic leaves at
-  /// once, and the tasks behind it are dropped.
+  /// ever hand them over. On a host that catches nothing they are handed over
+  /// while the first panic unwinds. Rust aborts the process when a second one
+  /// leaves the context meanwhile.
   fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
     let caller = OwnerRecord::caller();
     let mut next = self.handing.enter(caller, task);
     if next.is_none() {
       return Ok(());
     }
-    let mut guard = ListedGuard { handing: &self.handing, caller, armed: true };
+    let mut guard = ListedGuard { executor: self, caller, armed: true };
     let mut failure = None;
     while let Some(task) = next {
-      let handed_over = catch_unwind(|| self.context.execute(Box::new(move || task.run())));
+      let handed_over = catch_unwind(|| self.hand_over(task));
       match handed_over {
         | Err(payload) if failure.is_none() => failure = Some(payload),
         | Err(payload) => ignore_unwind(|| drop(payload)),
