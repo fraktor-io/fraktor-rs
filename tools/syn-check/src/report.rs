@@ -112,11 +112,21 @@ impl Report {
       let line = warning.position.line;
       let _ = writeln!(text, "warning[{id}]: {path}:{line}: {}", warning.message);
       if annotate {
-        let _ = writeln!(text, "::warning file={path},line={line},title={id}::{}", warning.message);
+        let _ = writeln!(
+          text,
+          "::warning file={},line={line},title={id}::{}",
+          annotation_property(&path.to_string()),
+          warning.message
+        );
       }
     }
     text
   }
+}
+
+/// Escapes a property value of a GitHub Actions workflow command. `%` goes first, so no escape is escaped again.
+fn annotation_property(value: &str) -> String {
+  value.replace('%', "%25").replace('\r', "%0D").replace('\n', "%0A").replace(':', "%3A").replace(',', "%2C")
 }
 
 fn counts_by_rule(findings: &[Violation]) -> BTreeMap<&str, usize> {

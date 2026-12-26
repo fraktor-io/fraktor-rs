@@ -81,6 +81,8 @@ fn test_code_and_paths_outside_crate_sources_are_ignored() {
     "crates/x/src/a_test.rs",
     "crates/x/src/tests.rs",
     "crates/x/tests/a.rs",
+    "crates/x/src/tests/a.rs",
+    "crates/x/src/tests/ui/example.rs",
     "crates/x/benches/a.rs",
     "examples/src/a.rs",
   ] {
@@ -108,4 +110,16 @@ fn stderr_lists_the_debt_and_annotates_only_in_github_actions() {
       "{summary}::warning title=exception-type-name::{count}\n{item}::warning file=crates/x/src/a.rs,line=1,title=exception-type-name::{FOO}\n"
     )
   );
+}
+
+#[test]
+fn annotation_escapes_the_file_property_and_keeps_the_readable_path() {
+  let dir = "a%2C,b:c\r\nd/crates/x/src";
+  let output = check(&format!("{dir}/a.rs"), "pub struct FooException;\n", "text", true);
+  assert_eq!(output.status.code(), Some(0), "{output:?}");
+  let text = stderr(&output);
+  assert!(text.contains(&format!("warning[exception-type-name]: {dir}/a.rs:1: {FOO}\n")), "{text}");
+  let annotation =
+    format!("\n::warning file=a%252C%2Cb%3Ac%0D%0Ad/crates/x/src/a.rs,line=1,title=exception-type-name::{FOO}\n");
+  assert!(text.contains(&annotation), "{text}");
 }
