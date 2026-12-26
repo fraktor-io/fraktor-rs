@@ -50,7 +50,7 @@ pub(crate) struct WheelState {
   ///   (#2880);
   /// - tasks that a call filed too late, in the order of their due ticks, as the
   ///   scheduler of Pekko's test kit runs them
-  ///   (`ExplicitlyTriggeredScheduler.scala:83-90`, 93-108, #3067). The wheel does
+  ///   (`ExplicitlyTriggeredScheduler.scala:84-91`, 93-108, #3067). The wheel does
   ///   not move while one waits, so their negative counts of ticks compare.
   pending_due: VecDeque<Arc<TaskHolder>>,
   /// The number of tasks in the buckets, so that an idle driver learns the
@@ -165,7 +165,7 @@ impl WheelState {
   /// `now_nanos`, from which the delay counts all the same. A task due at a tick
   /// the wheel has passed runs in the next step, whether or not the clock moves
   /// until then. In the scheduler of Pekko's test kit an overdue task runs in the
-  /// next drive as well (`ExplicitlyTriggeredScheduler.scala:83-90`, 114).
+  /// next drive as well (`ExplicitlyTriggeredScheduler.scala:84-91`, 114).
   pub(crate) fn file(&mut self, holder: &Arc<TaskHolder>, now_nanos: i64) -> bool {
     self.skip_empty_ticks(now_nanos);
     let (elapsed, ticks) = (self.elapsed(now_nanos), holder.ticks());

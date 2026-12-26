@@ -8,7 +8,7 @@
 // (`crates/actor/kernel/specs/impl/scheduler_wheel_turn_impl.qnt`, #3067).
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:267, actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:331-369, testkit/src/main/scala/org/apache/pekko/testkit/ExplicitlyTriggeredScheduler.scala:83-108
+// impl: actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:267, actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:331-369, testkit/src/main/scala/org/apache/pekko/testkit/ExplicitlyTriggeredScheduler.scala:84-108
 // spec: actor-tests/src/test/scala/org/apache/pekko/actor/SchedulerSpec.scala:129-155
 // Differences: `turnedAway` and `forgotten` have no counterpart, because one thread drives each scheduler
 // of Pekko (docs/pekko-differences/1513-no-wait-signal-scheduler.yaml).
@@ -20,7 +20,7 @@ module scheduler_wheel_turn_rules {
   pure val initial: Contract =
     { running: false, turnedAway: false, overlapped: false, unordered: false, forgotten: false }
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/ExplicitlyTriggeredScheduler.scala:83-108
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/ExplicitlyTriggeredScheduler.scala:84-108
   pure def begins(c: Contract, due: int, waiting: Set[int]): Contract = {
     ...c,
     running: true,

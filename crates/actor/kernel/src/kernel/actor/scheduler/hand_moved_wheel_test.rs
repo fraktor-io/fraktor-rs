@@ -98,7 +98,7 @@ fn schedule(scheduler: &LightArrayRevolverScheduler, delay: Duration) -> Arc<Ato
 fn a_call_that_is_held_counts_its_delay_from_the_time_it_read() {
   // The ticks that pass while the call is held, and those the task then waits. A
   // task that is overdue by then runs in the next drive, though the clock stands
-  // (`ExplicitlyTriggeredScheduler.scala:83-90`, 93-108, 114).
+  // (`ExplicitlyTriggeredScheduler.scala:84-91`, 93-108, 114).
   for (passed, left) in [(0, 10), (4, 6), (9, 1), (10, 0), (50, 0)] {
     let wheel = SystemWheel::at(3);
     let keeps_the_wheel_going = schedule(&wheel.scheduler, TICK * 90);
