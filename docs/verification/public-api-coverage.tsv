@@ -2662,7 +2662,7 @@ pub fn fraktor_actor_kernel::kernel::actor::ActorContext::tell<M: Any + Send + S
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::timers(&mut self) -> &mut dyn TimerScheduler	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::try_remove_function_ref(&mut self, target: &ActorRef) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::try_spawn_test_actor(&mut self, supervisor: Option<&ActorRef>, props: Props, name: Option<&str>, handle: ActorHandle) -> Result<ActorRef, ActorCreationError>	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::ActorContext::try_stash(&mut self) -> Result<(), StashOverflowException>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::ActorContext::try_stash(&mut self) -> Result<(), StashOverflowException>	bounded-stash-overflow
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::unhandled<M: Any + Send + Sync>(&mut self, message: M)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::unstash_all(&mut self)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::ActorContext::unwatch(&mut self, target: &ActorRef) -> ActorRef	gap-actor-executor
@@ -4330,7 +4330,7 @@ pub fn fraktor_actor_typed::actor_ref::ActorRef::new(inner: Arc<dyn ActorRefImpl
 pub fn fraktor_actor_typed::actor_ref::ActorRef::path(&self) -> &ActorPath	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_ref::ActorRef::tell(&self, message: T)	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_ref::ActorRef::to_nothing(&self) -> ActorRef<Infallible>	gap-typed-runtime
-pub fn fraktor_actor_typed::actor_ref::ActorRef::try_tell(&self, message: Option<T>) -> Result<(), InvalidMessageException>	gap-typed-runtime
+pub fn fraktor_actor_typed::actor_ref::ActorRef::try_tell(&self, message: Option<T>) -> Result<(), InvalidMessageException>	typed-try-tell
 pub fn fraktor_actor_typed::actor_ref::ActorRef::uid(&self) -> i32	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_ref::ActorRef::unsafe_upcast<U: Send + 'static>(&self) -> ActorRef<U>	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_ref::ActorRefResolver::get(system: &(impl ClassicActorSystemProvider + ?Sized)) -> Arc<Self>	typed-actor-ref-resolver
@@ -4359,7 +4359,7 @@ pub fn fraktor_actor_typed::actor_system::ActorSystem::system_actor_of<U: Send +
 pub fn fraktor_actor_typed::actor_system::ActorSystem::tell(&self, message: T)	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::terminate(&self) -> TerminationFuture	typed-adapter-terminate
 pub fn fraktor_actor_typed::actor_system::ActorSystem::thread_factory(&self) -> Arc<dyn ThreadFactory>	stored-value
-pub fn fraktor_actor_typed::actor_system::ActorSystem::try_tell(&self, message: Option<T>) -> Result<(), InvalidMessageException>	gap-typed-runtime
+pub fn fraktor_actor_typed::actor_system::ActorSystem::try_tell(&self, message: Option<T>) -> Result<(), InvalidMessageException>	typed-try-tell
 pub fn fraktor_actor_typed::actor_system::ActorSystem::try_with_setup(guardian_behavior: Behavior<T>, name: &str, boundary: Arc<dyn ShardBoundary>, setup: ActorSystemSetup) -> Result<Self, ExtensionError>	typed-extensions
 pub fn fraktor_actor_typed::actor_system::ActorSystem::uptime(&self) -> u64	gap-typed-runtime
 pub fn fraktor_actor_typed::actor_system::ActorSystem::when_terminated(&self) -> TerminationFuture	gap-typed-runtime
