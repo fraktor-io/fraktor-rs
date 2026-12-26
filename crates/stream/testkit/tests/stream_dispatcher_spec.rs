@@ -18,15 +18,28 @@
 
 extern crate fraktor_actor;
 
+use std::future::ready;
+
 use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, DispatcherAttribute},
   materializer::StreamMaterializer,
+  operators::lazy_future_unfold::UnfoldResourceSourceAsync,
 };
 
 #[test]
 fn default_dispatcher_attribute_matches_materializer_default() {
   assert_eq!(DispatcherAttribute::DEFAULT_DISPATCHER, "pekko.actor.default-dispatcher");
+  assert_eq!(DispatcherAttribute::IO_DISPATCHER, "pekko.stream.materializer.blocking-io-dispatcher");
   assert_eq!(DispatcherAttribute::STREAM_MAILBOX_CONFIG_NAME, "pekko.stream.materializer.mailbox");
+  assert_eq!(
+    Attributes::io_dispatcher().get::<DispatcherAttribute>().map(DispatcherAttribute::dispatcher),
+    Some(DispatcherAttribute::IO_DISPATCHER)
+  );
+  assert_eq!(DispatcherAttribute::blocking_io_or_override(&Attributes::none()), DispatcherAttribute::io_dispatcher());
+  assert_eq!(
+    DispatcherAttribute::blocking_io_or_override(&Attributes::dispatcher("custom")),
+    DispatcherAttribute::new("custom")
+  );
 
   let mat = StreamMaterializer::defaults();
   let disp = mat.default_attributes().mandatory_attribute::<DispatcherAttribute>().unwrap().dispatcher();
@@ -36,5 +49,23 @@ fn default_dispatcher_attribute_matches_materializer_default() {
   assert_eq!(
     blocking_mat.default_attributes().get::<DispatcherAttribute>().unwrap().dispatcher(),
     "pekko.actor.default-blocking-io-dispatcher"
+  );
+
+  let unfold = UnfoldResourceSourceAsync::new(
+    || Box::pin(ready(Ok(()))),
+    |_: &()| Box::pin(ready(Ok(None::<u8>))),
+    |()| Box::pin(ready(Ok(()))),
+  )
+  .into_source();
+  assert_eq!(
+    unfold.attributes().get::<DispatcherAttribute>().map(DispatcherAttribute::dispatcher),
+    Some(DispatcherAttribute::IO_DISPATCHER)
+  );
+  assert!(unfold.attributes().is_async());
+
+  let overridden = unfold.add_attributes(Attributes::dispatcher(DispatcherAttribute::DEFAULT_DISPATCHER));
+  assert_eq!(
+    overridden.attributes().get::<DispatcherAttribute>().map(DispatcherAttribute::dispatcher),
+    Some(DispatcherAttribute::DEFAULT_DISPATCHER)
   );
 }

@@ -19,28 +19,37 @@
 
 extern crate fraktor_actor;
 
-use std::sync::{Arc, Mutex};
+use std::{
+  io::{self, Write},
+  sync::{Arc, Mutex},
+  thread,
+  time::{Duration, Instant},
+};
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
+use fraktor_stream::dsl::StreamConverters;
 use fraktor_stream_kernel::kernel::{
-  attributes::Attributes,
+  attributes::{Attributes, DispatcherAttribute},
+  dsl::Source,
   error::StreamError,
   io::{IoOperationIncompleteError, IoResultFuture, OutputStreamSinkStage},
 };
 use fraktor_stream_port::{BlockingByteSinkPort, IoErrorKind, PortIoError};
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
+use crate::support::{started_system_with_dispatchers, TestTime};
+
 type Log = Arc<Mutex<Vec<String>>>;
 
 #[derive(Clone, Copy, Default)]
 struct Behavior {
-  log_flush: bool,
+  log_flush:   bool,
   write_fails: bool,
   close_fails: bool,
 }
 
 struct RecordingStream {
-  log: Log,
+  log:      Log,
   behavior: Behavior,
 }
 
@@ -152,4 +161,99 @@ fn close_underlying_stream_when_completion_received() {
   let log = Log::default();
   run(Vec::new(), sink(&log, Behavior::default(), false));
   assert_eq!(*log.lock().unwrap(), ["closed"]);
+}
+
+struct ThreadRecordingWriter {
+  written:      Arc<Mutex<Vec<u8>>>,
+  thread_names: Arc<Mutex<Vec<String>>>,
+}
+
+impl Write for ThreadRecordingWriter {
+  fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+    let name = thread::current().name().unwrap_or("<unnamed>").to_owned();
+    self.thread_names.lock().expect("thread_names").push(name);
+    self.written.lock().expect("written").extend_from_slice(buf);
+    Ok(buf.len())
+  }
+
+  fn flush(&mut self) -> io::Result<()> {
+    Ok(())
+  }
+}
+
+fn await_io_result(future: &IoResultFuture) {
+  let deadline = Instant::now() + TestTime::dilated(Duration::from_secs(5));
+  while !future.is_completed() {
+    assert!(Instant::now() < deadline, "timed out waiting for OutputStreamSink IoResult");
+    thread::sleep(TestTime::dilated(Duration::from_millis(2)));
+  }
+}
+
+#[test]
+fn use_dedicated_blocking_io_dispatcher_by_default() {
+  let (system, materializer) = started_system_with_dispatchers("OutputStreamDefaultDisp", &[]);
+  let written = Arc::new(Mutex::new(Vec::new()));
+  let thread_names = Arc::new(Mutex::new(Vec::new()));
+  let written_for_sink = written.clone();
+  let names_for_sink = thread_names.clone();
+  let sink = StreamConverters::from_output_stream(
+    move || Ok(ThreadRecordingWriter { written: written_for_sink.clone(), thread_names: names_for_sink.clone() }),
+    false,
+  )
+  .into_sink();
+  assert_eq!(
+    sink.attributes().get::<DispatcherAttribute>().map(DispatcherAttribute::dispatcher),
+    Some(DispatcherAttribute::IO_DISPATCHER)
+  );
+
+  let future = Source::single(ByteString::from_string("abc"))
+    .run_with(&sink, &materializer)
+    .expect("materialize output stream sink");
+  await_io_result(&future);
+  assert_eq!(future.value().expect("completed").expect("successful").count(), 3);
+  assert_eq!(*written.lock().expect("written"), b"abc");
+
+  let names = thread_names.lock().expect("thread_names");
+  assert!(!names.is_empty(), "expected write to record executing thread names");
+  assert!(
+    names.iter().all(|name| name.starts_with("OutputStreamDefaultDisp-pekko.actor.default-blocking-io-dispatcher-")),
+    "expected blocking-io-dispatcher threads, got {names:?}"
+  );
+  materializer.shutdown();
+  system.terminate();
+}
+
+#[test]
+fn allow_overriding_the_dispatcher_using_attributes() {
+  let (system, materializer) = started_system_with_dispatchers("OutputStreamOverrideDisp", &[]);
+  let written = Arc::new(Mutex::new(Vec::new()));
+  let thread_names = Arc::new(Mutex::new(Vec::new()));
+  let written_for_sink = written.clone();
+  let names_for_sink = thread_names.clone();
+  let sink = StreamConverters::from_output_stream(
+    move || Ok(ThreadRecordingWriter { written: written_for_sink.clone(), thread_names: names_for_sink.clone() }),
+    false,
+  )
+  .into_sink()
+  .add_attributes(Attributes::dispatcher(DispatcherAttribute::DEFAULT_DISPATCHER));
+  assert_eq!(
+    sink.attributes().get::<DispatcherAttribute>().map(DispatcherAttribute::dispatcher),
+    Some(DispatcherAttribute::DEFAULT_DISPATCHER)
+  );
+
+  let future = Source::single(ByteString::from_string("abc"))
+    .run_with(&sink, &materializer)
+    .expect("materialize overridden output stream sink");
+  await_io_result(&future);
+  assert_eq!(future.value().expect("completed").expect("successful").count(), 3);
+  assert_eq!(*written.lock().expect("written"), b"abc");
+
+  let names = thread_names.lock().expect("thread_names");
+  assert!(!names.is_empty(), "expected write to record executing thread names");
+  assert!(
+    names.iter().all(|name| name.starts_with("OutputStreamOverrideDisp-pekko.actor.default-dispatcher-")),
+    "expected default-dispatcher threads after override, got {names:?}"
+  );
+  materializer.shutdown();
+  system.terminate();
 }

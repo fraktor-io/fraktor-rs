@@ -1516,12 +1516,16 @@ pub const fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::sub_f
 pub const fn fraktor_stream_kernel::kernel::io::ByteReader::current_offset(&self) -> usize	stored-value
 pub const fn fraktor_stream_kernel::kernel::io::ByteReader::new(input: ByteString) -> Self	stream-io-byte-cursor
 pub const fn fraktor_stream_kernel::kernel::io::ByteStringParserStage::with_recursion_limit(mut self, recursion_limit: u32) -> Self	stream-parser-recursion
+pub const fn fraktor_stream_kernel::kernel::io::FileSinkStage::attributes(&self) -> &Attributes	stream-blocking-io-dispatcher
+pub const fn fraktor_stream_kernel::kernel::io::FileSourceStage::attributes(&self) -> &Attributes	stream-blocking-io-dispatcher
+pub const fn fraktor_stream_kernel::kernel::io::InputStreamSourceStage::attributes(&self) -> &Attributes	stream-blocking-io-dispatcher
 pub const fn fraktor_stream_kernel::kernel::io::IoOperationIncompleteError::cause(&self) -> &StreamError	data-value
 pub const fn fraktor_stream_kernel::kernel::io::IoOperationIncompleteError::count(&self) -> u64	data-value
 pub const fn fraktor_stream_kernel::kernel::io::IoResult::count(&self) -> u64	stream-io-result
 pub const fn fraktor_stream_kernel::kernel::io::IoResult::failed(count: u64, error: StreamError) -> Self	stream-io-result
 pub const fn fraktor_stream_kernel::kernel::io::IoResult::successful(count: u64) -> Self	stream-io-result
 pub const fn fraktor_stream_kernel::kernel::io::IoResult::was_successful(&self) -> bool	stream-io-result
+pub const fn fraktor_stream_kernel::kernel::io::OutputStreamSinkStage::attributes(&self) -> &Attributes	stream-blocking-io-dispatcher
 pub const fn fraktor_stream_kernel::kernel::io::ParseResult::new(result: Option<T>, next_step: NextParseStep<T>) -> Self	data-value
 pub const fn fraktor_stream_kernel::kernel::io::ParseResult::with_accept_upstream_finish(result: Option<T>, next_step: NextParseStep<T>, accept: bool) -> Self	data-value
 pub const fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter::is_initialized(&self) -> bool	stream-converter-input-sink
@@ -2141,6 +2145,7 @@ pub const fraktor_stream::dsl::Compression::ZSTD_MIN_COMPRESSION_LEVEL: i32	data
 pub const fraktor_stream::dsl::Compression::ZSTD_MIN_WINDOW_LOG: i32	data-value
 pub const fraktor_stream_kernel::async_time::TimerKey::STAGE: Self	gap-stream-runtime
 pub const fraktor_stream_kernel::kernel::attributes::DispatcherAttribute::DEFAULT_DISPATCHER: &'static str	gap-stream-runtime
+pub const fraktor_stream_kernel::kernel::attributes::DispatcherAttribute::IO_DISPATCHER: &'static str	stream-blocking-io-dispatcher
 pub const fraktor_stream_kernel::kernel::attributes::DispatcherAttribute::STREAM_MAILBOX_CONFIG_NAME: &'static str	stored-value
 pub const fraktor_stream_kernel::kernel::attributes::LogLevelsAttribute::OFF: LogLevel	stream-log
 pub const fraktor_stream_kernel::kernel::attributes::MaxFixedBufferSizeAttribute::DEFAULT_SIZE: u32	gap-stream-runtime
@@ -6289,6 +6294,7 @@ pub fn fraktor_stream_kernel::kernel::attributes::Attributes::from_attribute<A: 
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::get<A: Attribute>(&self) -> Option<&A>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::get_first<A: Attribute>(&self) -> Option<&A>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::input_buffer(initial: u32, max: u32) -> Result<Self, StreamError>	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::attributes::Attributes::io_dispatcher() -> Self	stream-blocking-io-dispatcher
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::is_async(&self) -> bool	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::log_levels(on_element: LogLevel, on_finish: LogLevel, on_failure: LogLevel) -> Self	stream-log
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::mandatory_attribute<A: Attribute>(&self) -> Result<&A, StreamError>	gap-stream-runtime
@@ -6297,7 +6303,9 @@ pub fn fraktor_stream_kernel::kernel::attributes::Attributes::name_lifted(&self)
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::supervision_decider(&self) -> SupervisionDecider	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::supervision_strategy(decider: SupervisionDecider) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::Attributes::to_stream_attributes(&self) -> StreamAttributes	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::attributes::DispatcherAttribute::blocking_io_or_override(overrides: &Attributes) -> Self	stream-blocking-io-dispatcher
 pub fn fraktor_stream_kernel::kernel::attributes::DispatcherAttribute::dispatcher(&self) -> &str	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::attributes::DispatcherAttribute::io_dispatcher() -> Self	stream-blocking-io-dispatcher
 pub fn fraktor_stream_kernel::kernel::attributes::DispatcherAttribute::new(dispatcher: impl Into<String>) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::InputBufferAttribute::new(initial: u32, max: u32) -> Result<Self, InputBufferError>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::attributes::NameAttribute::name(&self) -> &str	gap-stream-runtime
@@ -6635,6 +6643,7 @@ pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::named(self, name
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::new(block: impl FnOnce(&mut GraphDsl) -> Result<(S, Mat<M>), GraphWiringError>) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::with_attributes(mut self, attributes: Attributes) -> Self	stream-subgraph-attributes
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::create_logic_and_materialized_value(&self, in_connections: Vec<usize>, out_connections: Vec<usize>, cx: &CreateContext<'_>) -> Result<(StageLogic, Self::Mat), StreamError>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::initial_attributes(&self) -> Attributes	stream-blocking-io-dispatcher
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::inlet_count(&self) -> usize	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::outlet_count(&self) -> usize	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::graph_ops::GraphStage::shape(&self, stage: usize) -> Self::Shape	gap-stream-runtime
@@ -6745,21 +6754,27 @@ pub fn fraktor_stream_kernel::kernel::io::ByteReader::skip_zero_terminated_strin
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::take(&mut self, n: usize) -> Result<ByteString, NeedMoreData>	stream-byte-reader
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::take_all(&mut self) -> ByteString	stream-byte-reader
 pub fn fraktor_stream_kernel::kernel::io::ByteStringParserStage::new<P: ParseStep<T> + 'static>(initial: impl Fn() -> P + Send + Sync + 'static) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::io::FileSinkStage::into_sink(self) -> Sink<ByteString, IoResultFuture>	stream-blocking-io-dispatcher
 pub fn fraktor_stream_kernel::kernel::io::FileSinkStage::new(opener: Arc<dyn FileChannelOpenerPort>, path: impl Into<String>, options: FileWriteOptions, start_position: u64) -> Self	stream-file-sink
 pub fn fraktor_stream_kernel::kernel::io::FileSinkStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-file-dispatcher
+pub fn fraktor_stream_kernel::kernel::io::FileSourceStage::into_source(self) -> Source<ByteString, IoResultFuture>	stream-blocking-io-dispatcher
 pub fn fraktor_stream_kernel::kernel::io::FileSourceStage::new(opener: Arc<dyn FileChannelOpenerPort>, path: impl Into<String>, chunk_size: usize, start_position: u64) -> Self	stream-file-source
 pub fn fraktor_stream_kernel::kernel::io::FileSourceStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-file-dispatcher
 pub fn fraktor_stream_kernel::kernel::io::IllegalArgumentError::new(message: impl Into<String>) -> Self	stream-compression-stage
 pub fn fraktor_stream_kernel::kernel::io::IllegalArgumentError::requirement_failed(message: &str) -> Self	data-value
 pub fn fraktor_stream_kernel::kernel::io::IllegalStateError::new(message: impl Into<String>) -> Self	data-value
+pub fn fraktor_stream_kernel::kernel::io::InputStreamSourceStage::into_source(self) -> Source<ByteString, IoResultFuture>	stream-blocking-io-dispatcher
 pub fn fraktor_stream_kernel::kernel::io::InputStreamSourceStage::new(factory: impl Fn() -> Result<Box<dyn BlockingByteSourcePort>, StreamError> + Send + Sync + 'static, chunk_size: usize) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::io::InputStreamSourceStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-blocking-io-dispatcher
 pub fn fraktor_stream_kernel::kernel::io::IoOperationIncompleteError::new(count: u64, cause: StreamError) -> Self	data-value
 pub fn fraktor_stream_kernel::kernel::io::IoOperationIncompleteError::with_message(message: impl Into<String>, count: u64, cause: StreamError) -> Self	data-value
 pub fn fraktor_stream_kernel::kernel::io::IoResult::error(&self) -> Option<&StreamError>	stream-io-result
 pub fn fraktor_stream_kernel::kernel::io::IoResultFuture::is_completed(&self) -> bool	stream-io-result
 pub fn fraktor_stream_kernel::kernel::io::IoResultFuture::new() -> Self	stream-io-result
 pub fn fraktor_stream_kernel::kernel::io::IoResultFuture::value(&self) -> Option<Result<IoResult, StreamError>>	stream-io-result
+pub fn fraktor_stream_kernel::kernel::io::OutputStreamSinkStage::into_sink(self) -> Sink<ByteString, IoResultFuture>	stream-blocking-io-dispatcher
 pub fn fraktor_stream_kernel::kernel::io::OutputStreamSinkStage::new(factory: impl Fn() -> Result<Box<dyn BlockingByteSinkPort>, StreamError> + Send + Sync + 'static, auto_flush: bool) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::io::OutputStreamSinkStage::with_attributes(mut self, attributes: Attributes) -> Self	stream-blocking-io-dispatcher
 pub fn fraktor_stream_kernel::kernel::io::ParseStep::can_work_with_partial_data(&self) -> bool	stream-parser-recursion
 pub fn fraktor_stream_kernel::kernel::io::ParseStep::can_work_without_input(&self) -> bool	stream-compression-parser-input
 pub fn fraktor_stream_kernel::kernel::io::ParseStep::on_stop(&mut self)	stream-compression-stage
@@ -6858,7 +6873,9 @@ pub fn fraktor_stream_kernel::kernel::operators::OnErrorCompleteStage::all() -> 
 pub fn fraktor_stream_kernel::kernel::operators::OnErrorCompleteStage::matching(predicate: impl Fn(&StreamError) -> bool + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::OnErrorCompleteStage::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::operators::SinkStage::create_logic_and_materialized_value(&self, in_conn: usize, cx: &CreateContext<'_>) -> Result<(StageLogic, Self::Mat), StreamError>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::operators::SinkStage::initial_attributes(&self) -> Attributes	stream-blocking-io-dispatcher
 pub fn fraktor_stream_kernel::kernel::operators::SourceStage::create_logic_and_materialized_value(&self, out_conn: usize, cx: &CreateContext<'_>) -> Result<(StageLogic, Self::Mat), StreamError>	stream-source-materialization
+pub fn fraktor_stream_kernel::kernel::operators::SourceStage::initial_attributes(&self) -> Attributes	stream-blocking-io-dispatcher
 pub fn fraktor_stream_kernel::kernel::operators::WireTapStage::new(f: impl Fn(&T) + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::WireTapStage::with_attributes(mut self, attributes: Attributes) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::MaybePromise::failure(&self) -> Option<StreamError>	stream-basic-sources-sinks
@@ -6880,6 +6897,7 @@ pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::EagerFuture
 pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::FutureSource::new<F>(create: impl Fn() -> F + Send + Sync + 'static) -> Self where F: Future<Output = Result<T, StreamError>> + Send + 'static	stream-future-source
 pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::FutureSource::new_optional<F>(create: impl Fn() -> F + Send + Sync + 'static) -> Self where F: Future<Output = Result<Option<T>, StreamError>> + Send + 'static	stream-future-source
 pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::LazySource::new(factory: impl Fn() -> Result<(LazyInnerSource<T>, M), StreamError> + Send + Sync + 'static) -> Self	stream-lazy-future-unfold
+pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::UnfoldResourceSourceAsync::into_source(self) -> Source<T> where R: Send + 'static, T: Send + 'static	stream-blocking-io-dispatcher
 pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::UnfoldResourceSourceAsync::new(create: impl Fn() -> StageFuture<R> + Send + Sync + 'static, read: impl Fn(&R) -> StageFuture<Option<T>> + Send + Sync + 'static, close: impl Fn(R) -> StageFuture<()> + Send + Sync + 'static) -> Self	stream-lazy-future-unfold
 pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::from_graph<I>(factory: impl Fn() -> I + Send + Sync + 'static) -> Self where I: Iterator<Item = Result<T, StreamError>> + Send + 'static	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::operators::recover::RecoverSource::from_iterator<I>(factory: impl Fn() -> I + Send + Sync + 'static) -> Self where I: Iterator<Item = T> + Send + 'static	stream-blueprint-reuse

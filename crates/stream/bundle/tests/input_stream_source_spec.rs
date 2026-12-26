@@ -15,34 +15,34 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Port of `stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSourceSpec.scala`
-//! (#1900).
-//!
-//! `emit as soon as read` (`InputStreamSourceSpec.scala:144`) blocks the read until the test thread
-//! releases a latch after it observed the first element, so the stage must run on its own
-//! (blocking-io) thread (#256, `GAP-SSC-002`); it is not ported.
+//! (#1900, #2790).
 
 extern crate fraktor_actor;
 
 use std::{
   error::Error,
   fmt,
-  io::Cursor,
+  io::{self, Cursor, Read},
   sync::{
     atomic::{AtomicBool, Ordering},
-    Arc,
+    Arc, Condvar, Mutex,
   },
+  thread,
+  time::Duration,
 };
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream::dsl::StreamConverters;
 use fraktor_stream_kernel::kernel::{
-  attributes::Attributes,
+  attributes::{Attributes, DispatcherAttribute},
   error::{AbruptTerminationError, StreamError},
   io::{InputStreamSourceStage, IoOperationIncompleteError, IoResultFuture},
   operators::sink::ForeachSink,
 };
 use fraktor_stream_port::{BlockingByteSourcePort, IoErrorKind, PortIoError};
-use fraktor_stream_testkit::testkit::LinearStreamProbe;
+use fraktor_stream_testkit::testkit::{LinearStreamProbe, SubscriberEvent, TestSink};
+
+use crate::support::{started_system_with_dispatchers, TestTime};
 
 fn run_to_ignore(source: InputStreamSourceStage) -> IoResultFuture {
   let sink = ForeachSink::new(|_: ByteString| {});
@@ -68,9 +68,9 @@ impl fmt::Display for OhDear {
 impl Error for OhDear {}
 
 struct ScriptedStream {
-  read_fails: bool,
+  read_fails:  bool,
   close_fails: bool,
-  closed: Arc<AtomicBool>,
+  closed:      Arc<AtomicBool>,
 }
 
 impl BlockingByteSourcePort for ScriptedStream {
@@ -173,4 +173,111 @@ fn close_the_input_stream_on_actor_materializer_shutdown() {
   let error = future.value().expect("completed").expect_err("failed");
   assert!(error.downcast_ref::<AbruptTerminationError>().is_some());
   assert!(closed.load(Ordering::SeqCst));
+}
+
+struct LatchedReader {
+  emitted:      bool,
+  latch:        Arc<(Mutex<bool>, Condvar)>,
+  thread_names: Arc<Mutex<Vec<String>>>,
+}
+
+impl Read for LatchedReader {
+  fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+    let name = thread::current().name().unwrap_or("<unnamed>").to_owned();
+    self.thread_names.lock().expect("thread_names").push(name);
+    if !self.emitted {
+      self.emitted = true;
+      buf[0] = b'M';
+      Ok(1)
+    } else {
+      let (lock, cv) = &*self.latch;
+      let mut released = lock.lock().expect("latch");
+      while !*released {
+        released = cv.wait(released).expect("latch wait");
+      }
+      Ok(0)
+    }
+  }
+}
+
+#[test]
+fn emit_as_soon_as_read() {
+  let (system, materializer) = started_system_with_dispatchers("InputStreamSourceSpec", &[]);
+  let latch = Arc::new((Mutex::new(false), Condvar::new()));
+  let latch_for_reader = latch.clone();
+  let thread_names = Arc::new(Mutex::new(Vec::new()));
+  let names_for_reader = thread_names.clone();
+
+  let source = StreamConverters::from_input_stream_with(
+    move || {
+      Ok(LatchedReader {
+        emitted:      false,
+        latch:        latch_for_reader.clone(),
+        thread_names: names_for_reader.clone(),
+      })
+    },
+    1,
+  )
+  .into_source();
+  assert_eq!(
+    source.attributes().get::<DispatcherAttribute>().map(DispatcherAttribute::dispatcher),
+    Some(DispatcherAttribute::IO_DISPATCHER)
+  );
+
+  let probe = source.run_with(&TestSink::probe(), &materializer).expect("materialize input stream source");
+  probe.request(4);
+  let timeout = TestTime::dilated(Duration::from_secs(5));
+  probe.expect_next_with_timeout_pf(timeout, |bs| (bs == &ByteString::from_string("M")).then_some(()));
+
+  {
+    let (lock, cv) = &*latch;
+    *lock.lock().expect("latch") = true;
+    cv.notify_all();
+  }
+  assert!(matches!(probe.expect_event_within(timeout), SubscriberEvent::OnComplete));
+
+  let names = thread_names.lock().expect("thread_names");
+  assert!(!names.is_empty(), "expected read to record executing thread names");
+  assert!(
+    names.iter().all(|name| name.starts_with("InputStreamSourceSpec-pekko.actor.default-blocking-io-dispatcher-")),
+    "expected blocking-io-dispatcher threads, got {names:?}"
+  );
+  materializer.shutdown();
+  system.terminate();
+}
+
+#[test]
+fn allow_overriding_the_dispatcher_using_attributes() {
+  let (system, materializer) = started_system_with_dispatchers("InputStreamOverrideDisp", &[]);
+  let thread_names = Arc::new(Mutex::new(Vec::new()));
+  let names_for_reader = thread_names.clone();
+  let latch = Arc::new((Mutex::new(true), Condvar::new()));
+
+  let source = StreamConverters::from_input_stream_with(
+    move || {
+      Ok(LatchedReader { emitted: false, latch: latch.clone(), thread_names: names_for_reader.clone() })
+    },
+    1,
+  )
+  .into_source()
+  .add_attributes(Attributes::dispatcher(DispatcherAttribute::DEFAULT_DISPATCHER));
+  assert_eq!(
+    source.attributes().get::<DispatcherAttribute>().map(DispatcherAttribute::dispatcher),
+    Some(DispatcherAttribute::DEFAULT_DISPATCHER)
+  );
+
+  let probe = source.run_with(&TestSink::probe(), &materializer).expect("materialize overridden input stream source");
+  probe.request(2);
+  let timeout = TestTime::dilated(Duration::from_secs(5));
+  probe.expect_next_with_timeout_pf(timeout, |bs| (bs == &ByteString::from_string("M")).then_some(()));
+  assert!(matches!(probe.expect_event_within(timeout), SubscriberEvent::OnComplete));
+
+  let names = thread_names.lock().expect("thread_names");
+  assert!(!names.is_empty(), "expected read to record executing thread names");
+  assert!(
+    names.iter().all(|name| name.starts_with("InputStreamOverrideDisp-pekko.actor.default-dispatcher-")),
+    "expected default-dispatcher threads after override, got {names:?}"
+  );
+  materializer.shutdown();
+  system.terminate();
 }

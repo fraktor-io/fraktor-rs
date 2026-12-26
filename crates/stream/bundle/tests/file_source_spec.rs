@@ -14,11 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Port of `stream-tests/src/test/scala/org/apache/pekko/stream/io/FileSourceSpec.scala` (#1900).
-//!
-//! `use dedicated blocking-io-dispatcher by default` and `allow overriding the dispatcher using
-//! Attributes` (`FileSourceSpec.scala:278`, `:291`) need the blocking-io dispatcher (#256,
-//! `GAP-SFI-002`); they are not ported.
+//! Port of `stream-tests/src/test/scala/org/apache/pekko/stream/io/FileSourceSpec.scala` (#1900,
+//! #2790).
 
 extern crate fraktor_actor;
 
@@ -27,21 +24,27 @@ use std::{
   io::ErrorKind,
   path::PathBuf,
   process,
-  sync::Arc,
-  time::{SystemTime, UNIX_EPOCH},
+  sync::{Arc, Mutex},
+  thread,
+  time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream::dsl::FileIO;
 use fraktor_stream_kernel::kernel::{
-  attributes::Attributes,
+  attributes::{Attributes, DispatcherAttribute},
   error::StreamError,
   io::{FileSourceStage, IllegalArgumentError, IoOperationIncompleteError, IoResultFuture},
   operators::{sink::ForeachSink, FlowStage, MapStage},
   traversal::NotUsed,
 };
-use fraktor_stream_port::{IoErrorKind, PortIoError};
-use fraktor_stream_testkit::testkit::LinearStreamProbe;
+use fraktor_stream_port::{
+  file::{FileChannelOpenerPort, FileChannelPort, FileWriteOptions},
+  IoErrorKind, PortIoError,
+};
+use fraktor_stream_testkit::testkit::{LinearStreamProbe, SubscriberEvent, TestSink};
+
+use crate::support::{started_system_with_dispatchers, TestTime};
 
 /// A directory created exclusively for one test, removed with everything in it when dropped.
 struct TempDir(PathBuf);
@@ -254,4 +257,122 @@ fn not_signal_on_complete_more_than_once() {
   let text = test_text();
   let (mut p, _) = probe_of(FileIO::from_path_with(&file.path, 2 * text.len(), 0).expect("UTF-8 path"));
   p.request_next(text).expect_complete().expect_no_message();
+}
+
+struct ThreadRecordingChannel {
+  bytes:        Vec<u8>,
+  thread_names: Arc<Mutex<Vec<String>>>,
+}
+
+impl FileChannelPort for ThreadRecordingChannel {
+  fn read_at(&mut self, buffer: &mut [u8], position: u64) -> Result<usize, PortIoError> {
+    let name = thread::current().name().unwrap_or("<unnamed>").to_owned();
+    self.thread_names.lock().expect("thread_names").push(name);
+    let offset = usize::try_from(position).unwrap_or(self.bytes.len());
+    if offset >= self.bytes.len() {
+      return Ok(0);
+    }
+    let count = buffer.len().min(self.bytes.len() - offset);
+    buffer[..count].copy_from_slice(&self.bytes[offset..offset + count]);
+    Ok(count)
+  }
+
+  fn write_all(&mut self, _bytes: &[u8]) -> Result<(), PortIoError> {
+    Err(PortIoError::new(IoErrorKind::Other, "read-only"))
+  }
+
+  fn close(&mut self) -> Result<(), PortIoError> {
+    Ok(())
+  }
+
+  fn force(&mut self) -> Result<(), PortIoError> {
+    Ok(())
+  }
+}
+
+struct ThreadRecordingOpener {
+  bytes:        Vec<u8>,
+  thread_names: Arc<Mutex<Vec<String>>>,
+}
+
+impl FileChannelOpenerPort for ThreadRecordingOpener {
+  fn open_read(&self, _path: &str) -> Result<Box<dyn FileChannelPort>, PortIoError> {
+    let name = thread::current().name().unwrap_or("<unnamed>").to_owned();
+    self.thread_names.lock().expect("thread_names").push(name);
+    Ok(Box::new(ThreadRecordingChannel { bytes: self.bytes.clone(), thread_names: self.thread_names.clone() }))
+  }
+
+  fn open_write(
+    &self,
+    _path: &str,
+    _options: FileWriteOptions,
+    _start_position: u64,
+  ) -> Result<Box<dyn FileChannelPort>, PortIoError> {
+    Err(PortIoError::new(IoErrorKind::Other, "read-only"))
+  }
+}
+
+#[test]
+fn use_dedicated_blocking_io_dispatcher_by_default() {
+  let file = test_file();
+  let file_source = FileIO::from_path(&file.path).expect("UTF-8 path").into_source();
+  assert_eq!(
+    file_source.attributes().get::<DispatcherAttribute>().map(DispatcherAttribute::dispatcher),
+    Some(DispatcherAttribute::IO_DISPATCHER)
+  );
+
+  let (system, materializer) = started_system_with_dispatchers("FileSourceDefaultDisp", &[]);
+  let thread_names = Arc::new(Mutex::new(Vec::new()));
+  let opener: Arc<dyn FileChannelOpenerPort> =
+    Arc::new(ThreadRecordingOpener { bytes: b"hello".to_vec(), thread_names: thread_names.clone() });
+  let source = FileSourceStage::new(opener, "virtual", 5, 0).into_source();
+  assert_eq!(
+    source.attributes().get::<DispatcherAttribute>().map(DispatcherAttribute::dispatcher),
+    Some(DispatcherAttribute::IO_DISPATCHER)
+  );
+
+  let probe = source.run_with(&TestSink::probe(), &materializer).expect("materialize file source");
+  probe.request(2);
+  let timeout = TestTime::dilated(Duration::from_secs(5));
+  probe.expect_next_with_timeout_pf(timeout, |bs| (bs == &ByteString::from_string("hello")).then_some(()));
+  assert!(matches!(probe.expect_event_within(timeout), SubscriberEvent::OnComplete));
+
+  let names = thread_names.lock().expect("thread_names");
+  assert!(!names.is_empty(), "expected open_read/read_at to record executing thread names");
+  assert!(
+    names.iter().all(|name| name.starts_with("FileSourceDefaultDisp-pekko.actor.default-blocking-io-dispatcher-")),
+    "expected blocking-io-dispatcher threads, got {names:?}"
+  );
+  materializer.shutdown();
+  system.terminate();
+}
+
+#[test]
+fn allow_overriding_the_dispatcher_using_attributes() {
+  let (system, materializer) = started_system_with_dispatchers("FileSourceOverrideDisp", &[]);
+  let thread_names = Arc::new(Mutex::new(Vec::new()));
+  let opener: Arc<dyn FileChannelOpenerPort> =
+    Arc::new(ThreadRecordingOpener { bytes: b"hello".to_vec(), thread_names: thread_names.clone() });
+  let source = FileSourceStage::new(opener, "virtual", 5, 0)
+    .into_source()
+    .add_attributes(Attributes::dispatcher(DispatcherAttribute::DEFAULT_DISPATCHER));
+  assert_eq!(
+    source.attributes().get::<DispatcherAttribute>().map(DispatcherAttribute::dispatcher),
+    Some(DispatcherAttribute::DEFAULT_DISPATCHER)
+  );
+
+  let probe = source.run_with(&TestSink::probe(), &materializer).expect("materialize overridden file source");
+  probe.request(2);
+  let timeout = TestTime::dilated(Duration::from_secs(5));
+  probe.expect_next_with_timeout_pf(timeout, |bs| (bs == &ByteString::from_string("hello")).then_some(()));
+  assert!(matches!(probe.expect_event_within(timeout), SubscriberEvent::OnComplete));
+
+  let names = thread_names.lock().expect("thread_names");
+  assert!(!names.is_empty(), "expected open_read/read_at to record executing thread names");
+  assert!(
+    names.iter().all(|name| name.starts_with("FileSourceOverrideDisp-pekko.actor.default-dispatcher-")),
+    "expected default-dispatcher threads after override, got {names:?}"
+  );
+  materializer.shutdown();
+  system.terminate();
 }
