@@ -17,6 +17,7 @@ import QntCoverage
 #print axioms QntCoverage.Proofs.upper_excludes
 #print axioms QntCoverage.Proofs.joins_eq
 #print axioms QntCoverage.Proofs.is_marker_eq
+#print axioms QntCoverage.Proofs.letter_spec
 #print axioms QntCoverage.Proofs.with_letter_spec
 #print axioms QntCoverage.Proofs.loop_scans
 #print axioms QntCoverage.Proofs.names_mutant_iff
