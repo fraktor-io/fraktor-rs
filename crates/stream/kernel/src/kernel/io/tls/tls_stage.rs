@@ -20,11 +20,11 @@
 use alloc::{boxed::Box, vec::Vec};
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
-use fraktor_stream_port::tls::TlsEnginePort;
+use fraktor_stream_port::tls::{TlsEnginePort, TlsSession};
 use fraktor_stream_port::PortIoError;
 
 use super::{
-  tls_stage_core::{CIPHER_IN, CIPHER_OUT, PLAIN_IN, PLAIN_OUT},
+  tls_stage_core::{VerifySession, CIPHER_IN, CIPHER_OUT, PLAIN_IN, PLAIN_OUT},
   TlsClosing, TlsInbound, TlsStageCore,
 };
 use crate::kernel::{
@@ -54,12 +54,13 @@ type CodecFactory = dyn Fn() -> Result<Box<dyn TlsEnginePort>, PortIoError> + Se
 pub struct TlsStage {
   closing: TlsClosing,
   codec_factory: Arc<CodecFactory>,
+  verify_session: Arc<VerifySession>,
   attributes: Attributes,
 }
 
 impl TlsStage {
   /// Creates a TLS stage that obtains a fresh codec from `codec_factory` on every
-  /// materialization (`TLS.apply(createSSLEngine, closing)`).
+  /// materialization, and accepts every session (`TLS.apply(createSSLEngine, closing)`).
   #[must_use]
   pub fn new(
     closing: TlsClosing,
@@ -68,8 +69,23 @@ impl TlsStage {
     Self {
       closing,
       codec_factory: Arc::from(Box::new(codec_factory) as Box<CodecFactory>),
+      verify_session: Arc::from(Box::new(|_: &TlsSession| Ok(())) as Box<VerifySession>),
       attributes: Attributes::name("tlsGraphStage"),
     }
+  }
+
+  /// Asks `verify_session` about the session once the handshake has finished
+  /// (`TLS.apply(createSSLEngine, verifySession, closing)`, `TLS.scala:127-137`).
+  ///
+  /// An error fails the stage with that same error before any plaintext passes, and before the
+  /// last bytes of the handshake reach the peer (`TlsGraphStage.scala:451-452`, `591-610`).
+  #[must_use]
+  pub fn with_verify_session(
+    mut self,
+    verify_session: impl Fn(&TlsSession) -> Result<(), StreamError> + Send + Sync + 'static,
+  ) -> Self {
+    self.verify_session = Arc::from(Box::new(verify_session) as Box<VerifySession>);
+    self
   }
 
   fn create_logic(
@@ -82,7 +98,7 @@ impl TlsStage {
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_label("tlsGraphStage");
     logic.set_attributes(&effective);
-    let core = SharedCore::new(TlsStageCore::new(self.closing), "TlsStage");
+    let core = SharedCore::new(TlsStageCore::new(self.closing, self.verify_session.clone()), "TlsStage");
     let turn_core = core.clone();
     let turn = logic.async_callback(move |cx, (): ()| drive(&turn_core, cx, |core, cx| core.run_turn(cx)));
     let start_core = core.clone();

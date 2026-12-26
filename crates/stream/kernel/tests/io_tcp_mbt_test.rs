@@ -419,6 +419,18 @@ fn io_tcp_duplicate_and_late_connect_abort_rejected_ports() {
   assert_eq!(late_record.lock().unwrap().closes, vec![TcpCloseCommand::Abort]);
 }
 
+/// The output terminates eagerly until the connection exists (`TcpStages.scala:288-289`).
+#[test]
+fn io_tcp_cancel_while_connecting_ends_the_stage() {
+  let mut harness = Harness::new(true);
+  harness.apply_action("downstreamCancel");
+  assert!(harness.graph.is_completed(), "the stage waits for a connection that nobody reads");
+  assert!(harness.handle.is_failed(), "the outcome of the connection stays open");
+  let late_record = Arc::new(Mutex::new(PortRecord::default()));
+  harness.handle.connect(Box::new(RecordingTcpPort { record: late_record.clone() }));
+  assert_eq!(late_record.lock().unwrap().closes, vec![TcpCloseCommand::Abort]);
+}
+
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct DemandOutput {

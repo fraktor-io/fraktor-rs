@@ -19,7 +19,7 @@
 
 use alloc::vec::Vec;
 
-use super::{TlsEngineResult, TlsHandshakeStatus};
+use super::{TlsEngineResult, TlsHandshakeStatus, TlsSession};
 use crate::PortIoError;
 
 /// Sans-IO TLS: the stage moves bytes between the user and transport sides with wrap and unwrap.
@@ -44,6 +44,9 @@ pub trait TlsEnginePort: Send {
 
   /// Returns the current handshake status (`getHandshakeStatus`).
   fn handshake_status(&self) -> TlsHandshakeStatus;
+
+  /// Returns the negotiated session (`getSession`), or `None` before the handshake has finished.
+  fn session(&self) -> Option<TlsSession>;
 
   /// Signals that no more transport bytes arrive (`closeInbound`).
   ///

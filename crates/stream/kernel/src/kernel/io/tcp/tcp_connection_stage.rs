@@ -31,7 +31,7 @@ use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
   io::port_call,
-  operators::{FlowStage, SharedCore},
+  operators::{FlowStage, SharedCore, TypedFlowStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   sync::{Arc, LockCell},
@@ -354,6 +354,12 @@ impl OutHandler for TcpOutHandler {
       if core.terminal {
         return Ok(());
       }
+      if core.connection.is_none() {
+        // `EagerTerminateOutput` until the connection exists (`TcpStages.scala:288-289`).
+        core.terminal = true;
+        cx.cancel_stage(cause);
+        return Ok(());
+      }
       match StageContext::cancel_cause_kind(cause.as_ref()) {
         | CancelCauseKind::NoMoreElementsNeeded | CancelCauseKind::StageWasCompleted => {
           core.close_connection_downstream_finished(cx);
@@ -366,6 +372,11 @@ impl OutHandler for TcpOutHandler {
       Ok(())
     })
   }
+}
+
+impl TypedFlowStage for TcpConnectionStage {
+  type In = ByteString;
+  type Out = ByteString;
 }
 
 impl FlowStage for TcpConnectionStage {
