@@ -99,6 +99,10 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
       .behavior
       .internal_stash_overflow_strategy()
       .unwrap_or_else(|| persistence.default_internal_stash_overflow_strategy().clone());
+    // `AtLeastOnceDelivery.scala:181-241`: the extension gives the defaults, the actor may override
+    // them.
+    let delivery_defaults = persistence.settings().at_least_once_delivery();
+    self.state.configure_delivery(self.behavior.at_least_once_delivery_config(delivery_defaults));
     self.request_recovery_permit(context);
     Ok(())
   }

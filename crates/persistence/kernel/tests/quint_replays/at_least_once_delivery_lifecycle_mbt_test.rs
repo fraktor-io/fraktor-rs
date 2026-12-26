@@ -500,13 +500,8 @@ impl PersistentActorBehavior for LifecycleBehavior {
     "at-least-once-lifecycle"
   }
 
-  fn at_least_once_delivery_config(&self) -> Option<AtLeastOnceDeliveryConfig> {
-    Some(AtLeastOnceDeliveryConfig {
-      redeliver_interval: REDELIVER_INTERVAL,
-      redelivery_burst_limit: BURST_LIMIT,
-      warn_after_number_of_unconfirmed_attempts: WARN_AFTER,
-      max_unconfirmed_messages: MAX_UNCONFIRMED,
-    })
+  fn at_least_once_delivery_config(&self, defaults: AtLeastOnceDeliveryConfig) -> Option<AtLeastOnceDeliveryConfig> {
+    Some(defaults)
   }
 
   fn receive_recover(
@@ -621,7 +616,13 @@ impl LifecycleWorld {
         })
         .with_journal(journal_settings),
       )
-      .with_default_journal(JOURNAL);
+      .with_default_journal(JOURNAL)
+      .with_at_least_once_delivery(AtLeastOnceDeliveryConfig {
+        redeliver_interval: REDELIVER_INTERVAL,
+        redelivery_burst_limit: BURST_LIMIT,
+        warn_after_number_of_unconfirmed_attempts: WARN_AFTER,
+        max_unconfirmed_messages: MAX_UNCONFIRMED,
+      });
     let clock = ManualClock::default();
     let mailbox = Arc::new(HoldingMailbox::default());
     let factory: Arc<dyn MessageQueueFactory> = mailbox.clone();

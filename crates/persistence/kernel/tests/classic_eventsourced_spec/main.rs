@@ -62,6 +62,7 @@ use fraktor_persistence_port::{
 };
 
 mod context_operations_test;
+mod delivery_defaults_test;
 mod stash_overflow_default_test;
 
 const JOURNAL: &str = "spec-journal";
@@ -235,7 +236,7 @@ impl PersistentActorBehavior for SpecActor {
     Some(self.overflow.clone())
   }
 
-  fn at_least_once_delivery_config(&self) -> Option<AtLeastOnceDeliveryConfig> {
+  fn at_least_once_delivery_config(&self, _: AtLeastOnceDeliveryConfig) -> Option<AtLeastOnceDeliveryConfig> {
     self.dest.as_ref().map(|_| AtLeastOnceDeliveryConfig {
       redeliver_interval: Duration::from_secs(60),
       redelivery_burst_limit: 100,
@@ -626,7 +627,7 @@ fn classic_set_delivery_snapshot_after_recovery_only_replaces_the_state() {
       "restore-alod-1"
     }
 
-    fn at_least_once_delivery_config(&self) -> Option<AtLeastOnceDeliveryConfig> {
+    fn at_least_once_delivery_config(&self, _: AtLeastOnceDeliveryConfig) -> Option<AtLeastOnceDeliveryConfig> {
       Some(AtLeastOnceDeliveryConfig {
         redeliver_interval: Duration::from_secs(60),
         redelivery_burst_limit: 10,

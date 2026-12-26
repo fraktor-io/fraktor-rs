@@ -6458,7 +6458,9 @@
       "crates/persistence/kernel/tests/slice_ranges_spec.rs#persistence_slices_reject_invalid_number_of_ranges",
       "crates/persistence/kernel/tests/runtime_plugin_config_spec.rs#runtime_plugin_config_supplies_missing_plugin_and_first_lookup_decides",
       "crates/persistence/kernel/tests/runtime_plugin_config_spec.rs#runtime_plugin_config_cannot_supply_missing_default_journal_path",
-      "crates/persistence/kernel/tests/runtime_plugin_config_spec.rs#persistent_actor_uses_runtime_plugin_config_end_to_end"
+      "crates/persistence/kernel/tests/runtime_plugin_config_spec.rs#persistent_actor_uses_runtime_plugin_config_end_to_end",
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/delivery_defaults_test.rs#configured_defaults_apply_to_an_actor_that_enables_delivery",
+      "crates/persistence/kernel/tests/classic_eventsourced_spec/delivery_defaults_test.rs#an_actor_overrides_single_defaults_and_keeps_the_others"
     ],
     "scope": "Verify deterministic Persistence sliceForPersistenceId/sliceRanges (1024 slices), PersistenceSettings, RuntimePluginConfig first-lookup semantics, and context-aware plugin actor props."
   },

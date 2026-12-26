@@ -93,8 +93,8 @@ impl PersistentActorBehavior for OperationsActor {
     self.recovery
   }
 
-  fn at_least_once_delivery_config(&self) -> Option<AtLeastOnceDeliveryConfig> {
-    Some(AtLeastOnceDeliveryConfig::new())
+  fn at_least_once_delivery_config(&self, defaults: AtLeastOnceDeliveryConfig) -> Option<AtLeastOnceDeliveryConfig> {
+    Some(defaults)
   }
 
   fn pre_start(&mut self, _: &mut ActorContext<'_>) -> Result<(), ActorError> {

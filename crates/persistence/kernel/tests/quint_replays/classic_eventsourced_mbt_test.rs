@@ -345,11 +345,11 @@ impl PersistentActorBehavior for ContractBehavior {
     Some(InternalStashOverflowStrategy::ReplyTo(self.overflowed.clone()))
   }
 
-  fn at_least_once_delivery_config(&self) -> Option<AtLeastOnceDeliveryConfig> {
+  fn at_least_once_delivery_config(&self, defaults: AtLeastOnceDeliveryConfig) -> Option<AtLeastOnceDeliveryConfig> {
     Some(AtLeastOnceDeliveryConfig {
       redeliver_interval: REDELIVER_INTERVAL,
       warn_after_number_of_unconfirmed_attempts: 100,
-      ..AtLeastOnceDeliveryConfig::new()
+      ..defaults
     })
   }
 
