@@ -18,11 +18,14 @@ exclude = ["**/*.qnt"]
 workspace = true
 
 [features]
-default = ["std"]
+default = ["std", "config"]
 std = ["dep:fraktor-persistence-adaptor-std"]
+config = ["dep:fraktor-config-kernel", "dep:fraktor-actor-kernel"]
 tokio = ["std", "dep:fraktor-persistence-adaptor-tokio", "dep:tokio"]
 
 [dependencies]
+fraktor-actor-kernel = { workspace = true, optional = true }
+fraktor-config-kernel = { workspace = true, optional = true }
 fraktor-persistence-adaptor-std = { workspace = true, optional = true }
 fraktor-persistence-adaptor-tokio = { workspace = true, optional = true }
 fraktor-persistence-domain = { workspace = true }
@@ -42,3 +45,8 @@ tokio = { version = "1", default-features = false, features = ["macros", "rt", "
 name = "persistence_bundle_spec"
 path = "tests/persistence_bundle_spec.rs"
 required-features = ["std"]
+
+[[test]]
+name = "persistence_config_spec"
+path = "tests/persistence_config_spec.rs"
+required-features = ["config"]
