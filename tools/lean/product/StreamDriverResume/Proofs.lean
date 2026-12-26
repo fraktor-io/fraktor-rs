@@ -5,9 +5,9 @@ the `ActorGraphInterpreter` runtime driver Quint specification:
 | Theorem | Quint spec | Quint invariant / action |
 |---|---|---|
 | `stopped_clears_resume_pending` | `actor_graph_interpreter_driver.qnt` | `stoppedClearsDriverState` |
-| `exhausted_budget_with_pending_work_arms_resume` | `actor_graph_interpreter_driver.qnt` | `deliverAsyncWake`, `noLostAsyncWake` |
-| `positive_budget_preserves_resume_pending` | `actor_graph_interpreter_driver.qnt` | `deliverAsyncWake` |
-| `no_pending_work_preserves_resume_pending` | `actor_graph_interpreter_driver.qnt` | `deliverAsyncWake` |
+| `exhausted_budget_with_pending_work_arms_resume` | `actor_graph_interpreter_driver.qnt` | `takeTurn`, `backlogRequiresResume` |
+| `positive_budget_preserves_resume_pending` | `actor_graph_interpreter_driver.qnt` | `takeTurn` |
+| `no_pending_work_preserves_resume_pending` | `actor_graph_interpreter_driver.qnt` | `takeTurn` |
 
 The `.qnt` file is under `crates/stream/kernel/specs/`.
 -/

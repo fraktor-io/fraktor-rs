@@ -234,7 +234,7 @@ N2 は crate の中の DSL を2か所に分けるので、利用者向けのま�
 Rust の形：
 
 - `AsyncCallback<T>`（`kernel::stage`）は、ステージが持つ共有の状態への弱い参照だけを持つ。作るのは `StageLogic::async_callback(handler)` と `StageContext::async_callback(handler)` で、インタプリタが preStart の前に開始し（`beforePreStart`、`:1647-1650`）、postStop の後に止める（`afterPostStop`、`:1654-1667`）。手元の handle が弱いので、ステージ自身の handler が handle を持っても `Arc` の循環にならない。
-- 届け先は 2 段で書く。今は、インタプリタが持つ 1 本の `AsyncInputQueue` への弱い参照に積み、インタプリタの持ち手が `GraphInterpreter::run_async_inputs` で流す（インタプリタはまだ actor に載っていない）。インタプリタを `ActorGraphInterpreter` に載せる段で、届け先を島の actor の mailbox（`AsyncInput`、`impl/fusing/ActorGraphInterpreter.scala:624`）に替える。替えるのは中だけで、`AsyncCallback` の公開の口は変わらない。
+- 届け先は、インタプリタの持ち手で決まる。`ActorGraphInterpreter` に載っていれば、事象は 1 つずつ `AsyncInput` として島の actor の mailbox に入る（`impl/fusing/ActorGraphInterpreter.scala:624-650,695-703`）。actor に載っていなければ、インタプリタの `AsyncInputQueue` にたまり、持ち手が `GraphInterpreter::run_async_inputs` で流す。どちらでも `AsyncCallback` の公開の口は同じになる。
 - 開始のときの順は原典の `onStart`（`stage/GraphStage.scala:1467-1478`）と同じにする。ロックの中でためた事象を取り出して状態を `NoPendingEvents` にし、ロックの外で順に島の actor へ送る。送り終えたら、もう一度ロックを取り、その間に新しくたまった事象が無ければ `Initialized` にし、あれば同じことを繰り返す。`Initialized` になるまで、ほかのスレッドの `invoke` は直接送らずにためるので、ためた事象はいつも後の `invoke` より先に mailbox に入る。handler はいつも島の actor の中で、ロックの外で走る（試作 Q3）。この順は `async_callback.qnt` の不変条件にする（§4.2）。
 - `invoke_with_feedback` は `AsyncFeedback`（`kernel::stage`）で返す。`AsyncFeedback` は `Future<Output = Result<(), StreamError>>` を実装する no_std の完了の型で、stream 全体で 1 つの完了の型にする（原典の `Future[Done]` に当たる）。止まった後の失敗は `StreamDetachedError`（原典の `StreamDetachedException`）を包んだ `StreamError` の `Err` で返す。actor の kernel の `AskFuture` は、型の付かない `Message` と `AskError` に結びついていて、無関係なエラーの種類が公開の口に漏れるので使わない（オーナー裁定、2026-12-12）。
 
