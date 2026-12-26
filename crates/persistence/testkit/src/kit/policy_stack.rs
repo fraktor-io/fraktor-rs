@@ -17,9 +17,16 @@
 //! Thread-safe stackable policy slot matching Pekko `ProcessingPolicy.DefaultPolicies`
 //! (`ProcessingPolicy.scala:55-135`, `TestOps.scala:36-120`).
 
+#[cfg(test)]
+#[path = "policy_stack_test.rs"]
+mod tests;
+
 use std::{
   mem,
-  sync::{Arc, Mutex},
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, Mutex, MutexGuard,
+  },
 };
 
 use super::{ProcessingPolicy, ProcessingResult};
@@ -29,10 +36,30 @@ type Condition<U> = Box<dyn Fn(&str, &U) -> bool + Send + Sync>;
 enum PolicyNode<U> {
   PassAll,
   Custom(Arc<dyn ProcessingPolicy<U>>),
-  CountNextNCond { remaining: usize, on_trigger: ProcessingResult, cond: Condition<U>, previous: Box<Self> },
+  CountNextNCond(Arc<CountNextNCond<U>>),
+}
+
+impl<U> Clone for PolicyNode<U> {
+  fn clone(&self) -> Self {
+    match self {
+      | Self::PassAll => Self::PassAll,
+      | Self::Custom(policy) => Self::Custom(Arc::clone(policy)),
+      | Self::CountNextNCond(counted) => Self::CountNextNCond(Arc::clone(counted)),
+    }
+  }
+}
+
+struct CountNextNCond<U> {
+  remaining: AtomicUsize,
+  on_trigger: ProcessingResult,
+  cond: Condition<U>,
+  previous: PolicyNode<U>,
 }
 
 /// Holds the active [`ProcessingPolicy`] for a testkit storage instance.
+///
+/// Like the `AtomicReference` of Pekko (`TestKitStorage.scala:185-192`), the lock guards only the
+/// reference: policies run, and replaced policies are dropped, after it is released.
 pub(super) struct PolicySlot<U> {
   inner: Mutex<PolicyNode<U>>,
 }
@@ -49,13 +76,11 @@ impl<U> PolicySlot<U> {
   }
 
   pub(super) fn set_custom(&self, policy: Arc<dyn ProcessingPolicy<U>>) {
-    let mut guard = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    *guard = PolicyNode::Custom(policy);
+    self.replace(PolicyNode::Custom(policy));
   }
 
   pub(super) fn reset(&self) {
-    let mut guard = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    *guard = PolicyNode::PassAll;
+    self.replace(PolicyNode::PassAll);
   }
 
   pub(super) fn push_counted_cond(
@@ -67,32 +92,47 @@ impl<U> PolicySlot<U> {
     if count == 0 {
       return;
     }
-    let mut guard = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let cond = Box::new(cond);
+    let mut guard = self.lock();
     let previous = mem::replace(&mut *guard, PolicyNode::PassAll);
-    *guard =
-      PolicyNode::CountNextNCond { remaining: count, on_trigger, cond: Box::new(cond), previous: Box::new(previous) };
+    *guard = PolicyNode::CountNextNCond(Arc::new(CountNextNCond {
+      remaining: AtomicUsize::new(count),
+      on_trigger,
+      cond,
+      previous,
+    }));
   }
 
+  /// Asks only the active policy. An operation that a counted policy does not match succeeds
+  /// without asking the policy below it, which becomes active again once the count is used up
+  /// (`ProcessingPolicy.scala:68,75,93-130`, `TestOps.scala:44-48,87-91`).
   pub(super) fn evaluate(&self, persistence_id: &str, op: &U) -> ProcessingResult {
-    let mut guard = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    match &mut *guard {
+    let active = self.lock().clone();
+    match active {
       | PolicyNode::PassAll => ProcessingResult::Success,
       | PolicyNode::Custom(policy) => policy.try_process(persistence_id, op),
-      | PolicyNode::CountNextNCond { remaining, on_trigger, cond, .. } => {
-        if *remaining > 0 && cond(persistence_id, op) {
-          let outcome = on_trigger.clone();
-          *remaining -= 1;
-          if *remaining == 0 {
-            let old = mem::replace(&mut *guard, PolicyNode::PassAll);
-            if let PolicyNode::CountNextNCond { previous, .. } = old {
-              *guard = *previous;
-            }
-          }
-          outcome
-        } else {
-          ProcessingResult::Success
+      | PolicyNode::CountNextNCond(counted) => {
+        if !(counted.cond)(persistence_id, op) {
+          return ProcessingResult::Success;
         }
+        let counted_down =
+          counted.remaining.try_update(Ordering::AcqRel, Ordering::Acquire, |remaining| remaining.checked_sub(1));
+        match counted_down {
+          | Err(_) => return ProcessingResult::Success,
+          | Ok(1) => self.replace(counted.previous.clone()),
+          | Ok(_) => {},
+        }
+        counted.on_trigger.clone()
       },
     }
+  }
+
+  fn replace(&self, policy: PolicyNode<U>) {
+    let replaced = mem::replace(&mut *self.lock(), policy);
+    drop(replaced);
+  }
+
+  fn lock(&self) -> MutexGuard<'_, PolicyNode<U>> {
+    self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
   }
 }
