@@ -51,6 +51,7 @@ mod message_serializer {
 }
 
 mod resolve_cache {
+  mod pool_replay;
   mod replay;
 }
 
