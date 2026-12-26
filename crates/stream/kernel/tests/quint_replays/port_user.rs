@@ -32,6 +32,8 @@ const OUT: OutletId = OutletId::new(0);
 /// What the stage does next.
 pub(crate) enum Act {
   Ask,
+  /// Asks unless the input is closed or has been asked.
+  AskAgain,
   Cancel(StreamError),
   CancelWithoutCause,
   Give(u32),
@@ -76,6 +78,8 @@ impl PortUser {
   pub(crate) fn perform(&self, cx: &mut StageContext<'_>, act: Act) -> Result<(), StreamError> {
     match act {
       | Act::Ask => cx.pull(IN).map_err(StreamError::from_protocol)?,
+      | Act::AskAgain if cx.is_closed_in(IN) || cx.has_been_pulled(IN) => {},
+      | Act::AskAgain => cx.pull(IN).map_err(StreamError::from_protocol)?,
       | Act::Cancel(cause) => self.leave(cx, Some(cause)),
       | Act::CancelWithoutCause => self.leave(cx, None),
       | Act::Give(element) => {

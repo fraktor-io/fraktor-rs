@@ -17,17 +17,15 @@
 //! Replays `specs/interface/retry_flow_contract.qnt` on `RetryFlow` between users that do only what
 //! the spec says.
 
-use std::{sync::Arc, time::Duration};
+use std::time::Duration;
 
 use fraktor_stream_kernel::{
-  async_time::{ManualClock, RetryFlow, SharedClock, StageTimerRegistry},
+  async_time::RetryFlow,
   kernel::{
-    dsl::Flow,
+    dsl::{Flow, Sink, Source},
     error::StreamError,
-    graph_ops::{GraphDsl, GraphFragment},
-    interpreter::GraphInterpreter,
-    shape::{FlowShape, Inlet, InletId, Outlet},
-    stage::MaterializationEnv,
+    graph_ops::GraphFragment,
+    shape::{FlowShape, Inlet, Outlet},
     traversal::NotUsed,
   },
 };
@@ -38,23 +36,19 @@ use serde::{Deserialize, Serialize};
 use crate::{
   mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant},
   port_user::{Act, PortUser},
+  resting_system::RestingSystem,
 };
 
 const SPEC: &str = "specs/interface/retry_flow_contract.qnt";
 
 /// One unit of time of the spec.
 const UNIT: Duration = Duration::from_millis(100);
-/// No step makes the interpreter handle as many events.
-const EVENTS: usize = 1_000;
+/// Each wait ends within a unit, so that a tick of the scheduler cannot move it into the next.
+const EARLY: Duration = Duration::from_millis(20);
 const MAX_RETRIES: i32 = 2;
 /// An answer for which the coordinator tries again, and one that it passes on.
 const AGAIN: u32 = 1;
 const FINE: u32 = 0;
-
-// The stages in the order in which the graph gets them; the coordinator is stage 1.
-const SENDER: usize = 0;
-const INNER: usize = 2;
-const RECEIVER: usize = 3;
 
 const RUNS: &[(&str, usize)] = &[
   ("elementsGoThroughTest", 6),
@@ -136,9 +130,7 @@ struct Seen {
 }
 
 struct Bench {
-  interpreter: GraphInterpreter,
-  timers: StageTimerRegistry,
-  clock: Arc<ManualClock>,
+  system: RestingSystem,
   sender: PortUser,
   inner: PortUser,
   receiver: PortUser,
@@ -148,85 +140,61 @@ struct Bench {
 }
 
 impl Bench {
-  fn start() -> Self {
-    let clock = Arc::new(ManualClock::new(Duration::from_secs(1)));
-    let timers = StageTimerRegistry::new(SharedClock::new(clock.clone()));
+  fn start(system: RestingSystem) -> Self {
     let [sender, inner, receiver] = [(); 3].map(|()| PortUser::default());
+    let source =
+      Source::from_graph(GraphFragment::from_stage(sender.clone().stage((0, 1), |stage| Outlet::<u32>::new(stage, 0))));
     let wrapped = inner.clone().stage((1, 1), |stage| FlowShape::new(Inlet::new(stage, 0), Outlet::new(stage, 0)));
     let retry: Flow<u32, u32, NotUsed> = RetryFlow::with_backoff(
-      UNIT,
-      UNIT * 4,
+      UNIT - EARLY,
+      (UNIT - EARLY) * 4,
       0.0,
       MAX_RETRIES,
       Flow::from_graph(GraphFragment::from_stage(wrapped)),
       |element, answer| (*answer == AGAIN).then_some(*element),
     );
-    let mut builder = GraphDsl::new();
-    let source = builder.add(sender.clone().stage((0, 1), |stage| Outlet::<u32>::new(stage, 0)));
-    let (shape, _) = retry.graph().add_to(&mut builder).expect("the flow is composed correctly");
-    let sink = builder.add(receiver.clone().stage((1, 0), |stage| Inlet::<u32>::new(stage, 0)));
-    builder.connect(source, shape.inlet()).expect("the input of the flow is open");
-    builder.connect(shape.outlet(), sink).expect("the output of the flow is open");
-    let env = MaterializationEnv::empty().with_timers(timers.clone());
-    let (mut interpreter, _) = builder.build_closed().expect("a closed graph").materialize(&env).expect("one island");
-    interpreter.init();
-    let mut bench = Self { interpreter, timers, clock, sender, inner, receiver, sender_end: None, output_end: None };
+    let sink =
+      Sink::from_graph(GraphFragment::from_stage(receiver.clone().stage((1, 0), |stage| Inlet::<u32>::new(stage, 0))));
+    source.via(retry).to(sink).run(&system.materializer).expect("a running stream");
+    let mut bench = Self { system, sender, inner, receiver, sender_end: None, output_end: None };
     bench.settle();
     bench
   }
 
-  fn act(&mut self, stage: usize, act: Act) {
-    let user = match stage {
-      | SENDER => &self.sender,
-      | INNER => &self.inner,
-      | _ => &self.receiver,
-    }
-    .clone();
-    let done = self.interpreter.with_stage_context(stage, |cx| user.perform(cx, act));
-    done.expect("the stage is there").expect("the port allows it");
-  }
-
-  /// Runs the graph until it rests. The receiver and the inner flow always ask for more.
+  /// Waits until the stream rests. The receiver and the inner flow always ask for more.
   fn settle(&mut self) {
-    self.interpreter.execute(EVENTS);
-    for stage in [INNER, RECEIVER] {
-      let input = InletId::new(0);
-      let may_ask =
-        self.interpreter.with_stage_context(stage, |cx| !cx.is_closed_in(input) && !cx.has_been_pulled(input));
-      if may_ask == Some(true) {
-        self.act(stage, Act::Ask);
-        self.interpreter.execute(EVENTS);
-      }
+    self.system.rest();
+    for user in [&self.inner, &self.receiver] {
+      user.act(Act::AskAgain);
+      self.system.rest();
     }
   }
 
   fn apply(&mut self, action: &str) {
+    let error = StreamError::from_message;
     match action {
-      | "SenderGives" => self.act(SENDER, Act::Give(FINE)),
+      | "SenderGives" => self.sender.act(Act::Give(FINE)),
       | "SenderCompletes" => {
         self.sender_end = Some("completed");
-        self.act(SENDER, Act::Complete);
+        self.sender.act(Act::Complete);
       },
       | "SenderFails" => {
         self.sender_end = Some("failed");
-        self.act(SENDER, Act::Fail(StreamError::from_message("the sender failed")));
+        self.sender.act(Act::Fail(error("the sender failed")));
       },
-      | "InnerAnswers" => self.act(INNER, Act::Give(FINE)),
-      | "InnerAnswersForRetry" => self.act(INNER, Act::Give(AGAIN)),
+      | "InnerAnswers" => self.inner.act(Act::Give(FINE)),
+      | "InnerAnswersForRetry" => self.inner.act(Act::Give(AGAIN)),
       | "InnerCompletes" => {
         self.output_end = Some("completed");
-        self.act(INNER, Act::Complete);
+        self.inner.act(Act::Complete);
       },
       | "InnerFails" => {
         self.output_end = Some("failed");
-        self.act(INNER, Act::Fail(StreamError::from_message("the inner flow failed")));
+        self.inner.act(Act::Fail(error("the inner flow failed")));
       },
-      | "InnerLeaves" => self.act(INNER, Act::CancelWithoutCause),
-      | "ReceiverLeaves" => self.act(RECEIVER, Act::CancelWithoutCause),
-      | "TimePasses" => {
-        self.clock.advance(UNIT);
-        self.timers.fire_due(&mut self.interpreter, EVENTS);
-      },
+      | "InnerLeaves" => self.inner.act(Act::CancelWithoutCause),
+      | "ReceiverLeaves" => self.receiver.act(Act::CancelWithoutCause),
+      | "TimePasses" => self.system.advance(UNIT),
       | "Idle" => {},
       | other => panic!("the driver does not know the action `{other}`"),
     }
@@ -247,11 +215,18 @@ impl Bench {
   }
 }
 
-struct Retries(Bench);
+struct Retries {
+  threads: bool,
+  bench: Bench,
+}
 
 impl Retries {
-  fn new() -> Self {
-    Self(Bench::start())
+  fn on_this_thread() -> Self {
+    Self { threads: false, bench: Bench::start(RestingSystem::on_this_thread()) }
+  }
+
+  fn on_threads() -> Self {
+    Self { threads: true, bench: Bench::start(RestingSystem::on_threads()) }
   }
 }
 
@@ -265,13 +240,13 @@ impl ReplayDriver for Retries {
   fn step(&mut self, step: &dyn StepView) -> QuintResult {
     // The bench is new for each run, so the first step finds it as `Begin` leaves it.
     if step.action_taken() != "Begin" {
-      self.0.apply(step.action_taken());
+      self.bench.apply(step.action_taken());
     }
     Ok(())
   }
 
   fn observe_state(&self) -> QuintResult<Self::State> {
-    Ok(self.0.seen())
+    Ok(self.bench.seen())
   }
 }
 
@@ -293,14 +268,27 @@ impl State<Retries> for Seen {
   }
 }
 
+impl Drop for Retries {
+  /// A run on threads says nothing about threads if they have done nothing.
+  fn drop(&mut self) {
+    assert_eq!(self.bench.system.pooled_runs() > 0, self.threads, "the actors run where the test wants them to");
+  }
+}
+
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn retry_flow_replays_the_runs() {
-  replay_mbt(SPEC, RUNS, Retries::new);
+  replay_mbt(SPEC, RUNS, Retries::on_this_thread);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn retry_flow_replays_the_runs_on_threads() {
+  replay_mbt(SPEC, RUNS, Retries::on_threads);
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn retry_flow_rejects_the_mutants() {
-  assert_rejects_mutants(SPEC, MUTANTS, Retries::new);
+  assert_rejects_mutants(SPEC, MUTANTS, Retries::on_this_thread);
 }
