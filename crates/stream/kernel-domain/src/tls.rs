@@ -16,6 +16,7 @@
 
 //! Pure judgments of the TLS stage (`TlsGraphStage.scala:178-476`, `io_tls_impl.qnt`).
 
+mod record_header;
 mod tls_drain_state;
 mod tls_flush_step;
 mod tls_flush_wrap;
@@ -26,6 +27,7 @@ mod tls_transport_input;
 #[path = "tls_test.rs"]
 mod tests;
 
+pub use record_header::RecordHeader;
 pub use tls_drain_state::TlsDrainState;
 pub use tls_flush_step::TlsFlushStep;
 pub use tls_flush_wrap::TlsFlushWrap;

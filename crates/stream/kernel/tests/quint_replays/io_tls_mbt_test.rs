@@ -20,7 +20,10 @@
 //! interpreter, never from the name of the action. One `UnwrapNeedsWrap` of the spec is [`REENTRY_SCALE`]
 //! unwraps of the engine. A transition without a signal from outside is one queued turn of the stage.
 
-use std::sync::{Arc, Mutex};
+use std::{
+  mem::replace,
+  sync::{Arc, Mutex},
+};
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_kernel::kernel::{
@@ -114,6 +117,7 @@ const RUNS: &[(&str, usize)] = &[
   ("engineSelectionTest", 2),
   ("transportEofWaitsForAHeldRecordTest", 7),
   ("transportEofWaitsForAHeldRecordInTheHalfCloseTest", 10),
+  ("partialTailDoesNotHideTheTruncationTest", 9),
   ("flushDiscardsAHeldRecordTest", 8),
   ("flushGoesBeforeARecordTheEngineLeavesTest", 8),
 ];
@@ -139,6 +143,7 @@ const BUG_RUNS: &[(&str, &str)] = &[
   ("mutantCompleteWithPendingTruncationTest", "step 4 CompleteStage.bufferReleases: expected 1, got 0"),
   ("mutantReleaseTwiceTest", "step 2 ReleaseBuffersAgain.bufferReleases: expected 2, got 1"),
   ("mutantTruncationBeforeAHeldRecordTest", "step 6 EndInboundBeforeFlush.closeInboundCalls: expected 1, got 0"),
+  ("mutantPartialTailHidesTheEndTest", "step 6 FlushCloseNotify.closeInboundCalls: expected 0, got 1"),
   ("mutantUnboundedReentryTest", "step 3 UnwrapNeedsWrap.bufferReleases: expected 0, got 1"),
 ];
 
@@ -173,7 +178,7 @@ pub(crate) struct Seen {
 pub(crate) enum Unwrap {
   Finished,
   NeedWrap,
-  /// Each unwrap reads one byte and answers with plaintext.
+  /// Each unwrap reads one record and answers with plaintext.
   Records,
   /// The engine leaves the record unread until its outbound side is done (`NEED_WRAP`), then reads
   /// this.
@@ -210,8 +215,11 @@ pub(crate) struct EngineRecord {
   pub(crate) drops: usize,
 }
 
-struct ScriptedEngine {
-  record: Arc<Mutex<EngineRecord>>,
+/// An application data record without content.
+pub(crate) const RECORD: [u8; 5] = [23, 3, 3, 0, 0];
+
+pub(crate) struct ScriptedEngine {
+  pub(crate) record: Arc<Mutex<EngineRecord>>,
 }
 
 const fn engine_result(
@@ -291,7 +299,7 @@ impl TlsEnginePort for ScriptedEngine {
     };
     record.handshake = Some(handshake);
     let consumed = match script {
-      | Unwrap::Partial(_) | Unwrap::Records => 1,
+      | Unwrap::Partial(_) | Unwrap::Records => RECORD.len(),
       | Unwrap::Overflow | Unwrap::Held(_) => 0,
       | _ => source.len(),
     };
@@ -493,10 +501,19 @@ impl Harness {
 
   /// Sends one record to the stage, which must have asked for it.
   pub(crate) fn receive(&mut self, unwrap: Unwrap) {
+    let records = if matches!(unwrap, Unwrap::Partial(_) | Unwrap::Records) { 2 } else { 1 };
+    self.receive_bytes(unwrap, &RECORD.repeat(records));
+  }
+
+  /// Sends a complete record and the first bytes of another one.
+  fn receive_with_partial_tail(&mut self) {
+    self.receive_bytes(Unwrap::Records, &[&RECORD[..], &RECORD[..3]].concat());
+  }
+
+  fn receive_bytes(&mut self, unwrap: Unwrap, bytes: &[u8]) {
     self.engine.lock().expect("probe").next_unwrap = Some(unwrap);
-    let len = if matches!(unwrap, Unwrap::Partial(_) | Unwrap::Records) { 2 } else { 1 };
     self.on_probe(CIPHER_SOURCE, |cx| {
-      cx.push(OUT, ByteString::from_array(b"rr", 0, len)).expect("the stage asks for a record");
+      cx.push(OUT, ByteString::from_array(bytes, 0, bytes.len())).expect("the stage asks for a record");
     });
   }
 
@@ -538,6 +555,10 @@ impl Harness {
       | "HoldRecord" => {
         self.plain.lock().expect("probe").hold = true;
         self.receive(Unwrap::Records);
+      },
+      | "DeliverBeforeAPartialTail" => {
+        self.plain.lock().expect("probe").hold = true;
+        self.receive_with_partial_tail();
       },
       | "RecordNeedsWrap" => self.receive(Unwrap::Held(&PLAINTEXT)),
       | "ReadHeldRecord" => {
@@ -583,10 +604,15 @@ impl Harness {
       },
       | "UserOutCancel" | "CancelWhileTruncationPending" => self.cancel(PLAIN_SINK),
       | "TransportOutCancel" => self.cancel(CIPHER_SINK),
+      | "EndInboundBeforeFlush" => {
+        self.turn();
+        if replace(&mut self.plain.lock().expect("probe").hold, false) {
+          self.on_probe(PLAIN_SINK, |cx| cx.pull(IN).expect("a pull"));
+        }
+      },
       | "WrapAccepted"
       | "DrainFinished"
       | "CloseOutboundOnUserFinish"
-      | "EndInboundBeforeFlush"
       | "FlushCloseNotify"
       | "RunTransportOutputCancelled"
       | "DeliverTruncation"
@@ -947,6 +973,30 @@ fn incomplete_record_does_not_hide_the_truncation() {
   harness.rest();
   let seen = harness.seen();
   assert_eq!((seen.truncation_reported, seen.stage_closed, seen.failed), (true, true, false), "{seen:?}");
+}
+
+/// The start of a record behind a complete one does not hold back the end of the transport input when the
+/// plaintext output asks for nothing more (`doUnwrap`, `TlsGraphStage.scala:535-548`; `hasCompleteTlsRecord`,
+/// `TlsEngineHelpers.scala:69-84`; `isDepleted`, `TlsGraphStage.scala:1063-1066`).
+#[test]
+fn incomplete_tail_behind_a_read_record_does_not_hide_the_truncation() {
+  let mut harness = Harness::established(TlsClosing::EagerClose);
+  harness.plain.lock().expect("probe").hold = true;
+  harness.cipher.lock().expect("probe").hold = true;
+  harness.push_plaintext(b"x");
+  harness.rest();
+  harness.receive_with_partial_tail();
+  harness.complete(PLAIN_SOURCE);
+  harness.rest();
+  harness.complete(CIPHER_SOURCE);
+  harness.rest();
+  harness.on_probe(CIPHER_SINK, |cx| cx.pull(IN).expect("a pull"));
+  harness.rest();
+  assert_eq!(harness.engine.lock().expect("probe").close_inbound_calls, 1, "the truncation is seen before the flush");
+  harness.on_probe(PLAIN_SINK, |cx| cx.pull(IN).expect("a pull"));
+  harness.rest();
+  let seen = harness.seen();
+  assert_eq!((seen.plaintext, seen.truncation_reported, seen.stage_closed, seen.failed), (1, true, true, false));
 }
 
 /// The end of the transport input waits for the records that the plaintext output has not asked for

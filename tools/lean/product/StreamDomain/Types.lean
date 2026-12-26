@@ -452,6 +452,14 @@ inductive supervision.supervision_outcome.SupervisionOutcome where
 | ResetAndPull : supervision.supervision_outcome.SupervisionOutcome
 | FailStage : supervision.supervision_outcome.SupervisionOutcome
 
+/-- [fraktor_stream_kernel_domain::tls::record_header::RecordHeader]
+    Source: 'crates/stream/kernel-domain/src/tls/record_header.rs', lines 29:0-36:1
+    Visibility: public -/
+structure tls.record_header.RecordHeader where
+  content_type : Std.U8
+  major_version : Std.U8
+  fragment_length : Std.Usize
+
 /-- [fraktor_stream_kernel_domain::tls::tls_drain_state::TlsDrainState]
     Source: 'crates/stream/kernel-domain/src/tls/tls_drain_state.rs', lines 22:0-31:1
     Visibility: public -/

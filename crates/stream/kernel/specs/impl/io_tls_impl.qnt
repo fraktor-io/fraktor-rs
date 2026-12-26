@@ -100,6 +100,7 @@ module io_tls_impl {
     | DrainFinished
     | DeliverWhileOutboundClosed
     | HoldRecord
+    | DeliverBeforeAPartialTail
     | RecordNeedsWrap
     | ReadHeldRecord
     | EndInboundBeforeFlush
@@ -518,6 +519,20 @@ module io_tls_impl {
     lastAction' = HoldRecord,
   }
 
+  // The transport brings a record and the start of another one, and the plaintext output takes the first. The tail
+  // is no record, so it does not keep the end of the transport input waiting.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:535-548
+  action deliverBeforeAPartialTail: bool = all {
+    not(state.stageClosed),
+    state.sessionEstablished,
+    not(state.transportInFinished),
+    not(state.inboundDone),
+    not(state.held),
+    state.phase == Bidirectional or state.phase == OutboundClosed,
+    state' = delivered(state),
+    lastAction' = DeliverBeforeAPartialTail,
+  }
+
   // The engine leaves a record unread until its own `close_notify` is wrapped.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:512-522
   action recordNeedsWrap: bool = all {
@@ -806,6 +821,7 @@ module io_tls_impl {
     drainFinished,
     deliverWhileOutboundClosed,
     holdRecord,
+    deliverBeforeAPartialTail,
     recordNeedsWrap,
     readHeldRecord,
     endInboundBeforeFlush,
@@ -1030,6 +1046,17 @@ module io_tls_impl {
     state.held,
     state' = truncated(state),
     lastAction' = EndInboundBeforeFlush,
+  }
+
+  // fraktor-added: negative control, the start of a record keeps the end of the transport input waiting, so the
+  // flush goes first and nobody hears of the truncation.
+  action mutantPartialTailHidesTheEnd: bool = all {
+    not(state.stageClosed),
+    owesCloseNotify(state),
+    state.transportInFinished,
+    not(state.held),
+    state' = flushed(state),
+    lastAction' = FlushCloseNotify,
   }
 
   // fraktor-added: negative control, a cancel of the transport output ends the wait for the peer.
@@ -1655,6 +1682,18 @@ module io_tls_impl {
     .then(completeStage)
     .expect(state.stageClosed and state.plaintext == 0 and not(state.truncationReported) and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:535-548
+  run partialTailDoesNotHideTheTruncationTest = start
+    .then(handshakeFinished)
+    .then(userInFinish)
+    .then(closeOutboundOnUserFinish)
+    .then(deliverBeforeAPartialTail)
+    .then(transportInFinish)
+    .then(endInboundBeforeFlush)
+    .then(flushCloseNotify)
+    .then(completeStage)
+    .expect(state.stageClosed and state.plaintext == 1 and state.truncationReported and invariant)
+
   // fraktor-added: the negative control breaks `truncationComesAfterTheRecords`.
   run mutantTruncationBeforeAHeldRecordTest = start
     .then(handshakeFinished)
@@ -1664,6 +1703,16 @@ module io_tls_impl {
     .then(transportInFinish)
     .then(mutantTruncationBeforeAHeldRecord)
     .expect(not(truncationComesAfterTheRecords) and not(invariant))
+
+  // fraktor-added: the negative control loses the report of the truncation.
+  run mutantPartialTailHidesTheEndTest = start
+    .then(handshakeFinished)
+    .then(userInFinish)
+    .then(closeOutboundOnUserFinish)
+    .then(deliverBeforeAPartialTail)
+    .then(transportInFinish)
+    .then(mutantPartialTailHidesTheEnd)
+    .expect(state.phase == Completed and not(state.truncationReported) and not(state.inboundDone))
 
   // fraktor-added: the negative control breaks `peerCloseEndsTheSession`.
   run mutantPeerCloseGoesOnTest = start

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{TlsDrainState, TlsFlushStep, TlsFlushWrap, TlsPhase, TlsTransportInput};
+use super::{RecordHeader, TlsDrainState, TlsFlushStep, TlsFlushWrap, TlsPhase, TlsTransportInput};
 
 const DRAINING: TlsDrainState =
   TlsDrainState { output_cancelled: true, cancel_ignored: false, session_established: true, plaintext_waits: true };
@@ -85,4 +85,21 @@ fn a_complete_record_keeps_the_end_of_the_transport_input_waiting() {
     assert_eq!(ends(TlsTransportInput { ended: false, ..depleted }, false), [false; 7]);
   }
   assert_eq!(ends(input(true, false), false), [false; 7]);
+}
+
+#[test]
+fn a_record_is_complete_with_its_last_byte_or_when_the_engine_refuses_its_header() {
+  let header = RecordHeader { content_type: 23, major_version: 3, fragment_length: 5 };
+  assert!(!header.is_complete_in(9));
+  assert!(header.is_complete_in(10));
+  assert!(RecordHeader { fragment_length: 0, ..header }.is_complete_in(5));
+  assert!(!RecordHeader { fragment_length: 18_432, ..header }.is_complete_in(18_436));
+  for refused in [
+    RecordHeader { major_version: 1, ..header },
+    RecordHeader { content_type: 19, ..header },
+    RecordHeader { content_type: 24, ..header },
+    RecordHeader { fragment_length: 18_433, ..header },
+  ] {
+    assert!(refused.is_complete_in(5), "{refused:?}");
+  }
 }

@@ -109,6 +109,7 @@ Proofs about `fraktor-stream-kernel-domain` (#1884) against the Stage 1A Quint s
 | `tls_reads_records_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `deliverWhileOutboundClosed`・`readHeldRecord`・`discardPlaintext`, `waitTellsTheUserNothing` |
 | `tls_transport_input_needs_bytes_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `holdRecord`・`readHeldRecord`, `truncationComesAfterTheRecords` |
 | `tls_transport_input_depleted_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `transportInFinish`・`endInboundBeforeFlush`, `truncationComesAfterTheRecords` |
+| `tls_record_complete_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `hasCompleteTlsRecord` / `deliverBeforeAPartialTail`, `truncationComesAfterTheRecords` |
 | `tls_ends_inbound_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `transportInFinish`・`endInboundBeforeFlush`, `truncationComesAfterTheRecords` |
 | `tls_complete_record_keeps_inbound_open` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `transportInFinish`・`recordNeedsWrap`, `truncationComesAfterTheRecords` |
 -/
@@ -1802,6 +1803,33 @@ theorem tls_transport_input_depleted_iff (i : tls.tls_transport_input.TlsTranspo
   unfold tls.tls_transport_input.TlsTransportInput.is_depleted
     tls.tls_transport_input.TlsTransportInput.needs_bytes
   cases e <;> cases h <;> cases c <;> simp
+
+/- Informal: the engine gets the held bytes exactly when they reach the end of the record, or when no more bytes
+would help: another protocol, an unknown content type, or a fragment above 2^14 + 2048 bytes
+(`TlsEngineHelpers.scala:69-84`). -/
+theorem tls_record_complete_iff (h : tls.record_header.RecordHeader) (held : Std.Usize) :
+    tls.record_header.RecordHeader.is_complete_in h held = ok true ↔
+      (h.major_version.val ≠ 3 ∨ h.content_type.val < 20 ∨ 23 < h.content_type.val ∨
+        18432 < h.fragment_length.val ∨ h.fragment_length.val + 5 ≤ held.val) := by
+  obtain ⟨c, m, n⟩ := h
+  unfold tls.record_header.RecordHeader.is_complete_in
+  simp only [global_simps]
+  split
+  · simp; scalar_tac
+  · split
+    · simp; scalar_tac
+    · split
+      · simp; scalar_tac
+      · split
+        · simp; scalar_tac
+        · have hadd := Std.Usize.add_spec (x := 5#usize) (y := n) (by scalar_tac)
+          cases hs : (5#usize + n : Result Std.Usize) with
+          | ret s =>
+            rw [hs] at hadd
+            have hv := (WP.spec_ok s).mp hadd
+            simp; scalar_tac
+          | vis e k => rw [hs] at hadd; exact ((WP.spec_vis e k).mp hadd).elim
+          | div => rw [hs] at hadd; exact (WP.spec_div.mp hadd).elim
 
 /- Informal: a depleted transport input closes the inbound side exactly in the three phases that still read for
 the user, and a drain of accepted plaintext goes first (`TlsGraphStage.scala:350-358`, `426-427`). -/

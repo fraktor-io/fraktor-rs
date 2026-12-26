@@ -105,5 +105,6 @@ import StreamDomain
 #print axioms StreamDomain.Proofs.tls_reads_records_iff
 #print axioms StreamDomain.Proofs.tls_transport_input_needs_bytes_iff
 #print axioms StreamDomain.Proofs.tls_transport_input_depleted_iff
+#print axioms StreamDomain.Proofs.tls_record_complete_iff
 #print axioms StreamDomain.Proofs.tls_ends_inbound_iff
 #print axioms StreamDomain.Proofs.tls_complete_record_keeps_inbound_open
