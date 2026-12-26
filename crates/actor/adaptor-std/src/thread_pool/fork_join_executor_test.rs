@@ -31,6 +31,8 @@ use fraktor_actor_port::{executor::TaskPeekingMode, DispatcherExecutor, Runnable
 use super::{ForkJoinConfig, ForkJoinExecutor, Shared};
 use crate::{tests::dilated, thread_pool::blocking};
 
+mod fork_join_handover_mbt_test;
+
 const WAIT: Duration = Duration::from_secs(5);
 
 fn pool(threads: usize) -> Arc<ForkJoinExecutor> {

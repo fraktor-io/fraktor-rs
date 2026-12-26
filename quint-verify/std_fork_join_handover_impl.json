@@ -1,0 +1,9 @@
+{
+  "spec": "crates/actor/adaptor-std/specs/impl/std_fork_join_handover_impl.qnt",
+  "main": "std_fork_join_handover_impl",
+  "invariant": "invariant",
+  "max_steps": 2,
+  "timeout_sec": 60,
+  "full_max_steps": 3,
+  "full_timeout_sec": 120
+}
