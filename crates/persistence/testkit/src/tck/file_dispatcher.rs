@@ -26,8 +26,20 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_persistence_kernel::extension::PersistenceDispatchers;
 
+/// A dispatcher with the system that it belongs to, which ends with it.
+struct OwnedDispatcher {
+  dispatcher: Arc<dyn TaskExecutor>,
+  _system: ActorSystem,
+}
+
+impl TaskExecutor for OwnedDispatcher {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+    self.dispatcher.execute(task);
+  }
+}
+
 /// Returns the default stream dispatcher of a new system, so that no test takes the threads of another.
-/// The dispatcher outlives the system (`AbstractDispatcher.scala:142, 208-218`).
+/// The system runs until the last handle of the dispatcher is dropped.
 ///
 /// # Panics
 ///
@@ -39,7 +51,9 @@ pub fn file_dispatcher() -> Arc<dyn TaskExecutor> {
   let setup = ActorSystemSetup::empty()
     .with_setup(std_dispatcher_prerequisites())
     .with_setup(PersistenceDispatchers::define_in(dispatchers));
-  ActorSystem::with_setup("FileDispatcher", Arc::new(ChannelBoundary::new()), setup)
+  let system = ActorSystem::with_setup("FileDispatcher", Arc::new(ChannelBoundary::new()), setup);
+  let dispatcher = system
     .dispatcher_execution_context(PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID)
-    .expect("the default stream dispatcher")
+    .expect("the default stream dispatcher");
+  Arc::new(OwnedDispatcher { dispatcher, _system: system })
 }

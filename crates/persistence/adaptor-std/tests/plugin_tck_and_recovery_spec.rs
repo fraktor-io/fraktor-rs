@@ -376,6 +376,35 @@ fn file_plugins_run_on_the_persistence_dispatchers_that_end_with_the_system() {
     1,
     "the read ran on the replay dispatcher"
   );
+  assert_eq!(count_of(PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID), 2, "one thread for each plugin actor");
+  let event = PersistentRepr {
+    persistence_id: "p1".into(),
+    sequence_nr: 1,
+    writer_uuid: "w1".into(),
+    timestamp_millis: 0,
+    manifest: String::new(),
+    tags: Vec::new(),
+    deleted: false,
+    payload: Message::new("event".to_owned()),
+    sender: None,
+  };
+  let write = AtomicWrite::new(vec![Arc::new(event)]).expect("one event");
+  journal.tell(
+    WriteMessages {
+      messages: vec![PersistentEnvelope::Atomic(write)],
+      persistent_actor: probe.ref_handle(),
+      actor_instance_id: 1,
+      bypass_circuit_breaker: false,
+    },
+    probe.ref_handle(),
+  );
+  assert!(matches!(probe.expect_msg_type::<WriteResponse>(), WriteResponse::WriteMessagesSuccessful));
+  assert!(matches!(probe.expect_msg_type::<WriteResponse>(), WriteResponse::WriteMessageSuccess { .. }));
+  assert_eq!(
+    count_of(PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID),
+    3,
+    "and one for the writes of the journal"
+  );
 
   assert_eq!(sorted(&log.ended), Vec::<String>::new());
   drop(persistence);
