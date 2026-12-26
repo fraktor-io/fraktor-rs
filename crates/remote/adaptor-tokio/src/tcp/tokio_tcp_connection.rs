@@ -32,6 +32,10 @@ use tokio::net::TcpStream;
 use super::TokioTlsHandshake;
 use crate::{TokioBindConfig, TokioTransportError};
 
+#[cfg(test)]
+#[path = "tokio_tcp_connection_test.rs"]
+mod tests;
+
 /// How often `close` reads at most, so that a peer that goes on sending cannot hold it up.
 const DRAINED_READS: usize = 16;
 
@@ -205,6 +209,28 @@ impl TokioTcpConnection {
     self.outbound.clear();
     drop(self.stream.take());
   }
+
+  /// Resets the connection: the peer gets an error instead of an end after half a record.
+  fn reset(&mut self) {
+    if let Some(stream) = &self.stream {
+      // A socket that refuses the option has failed already.
+      drop(stream.set_zero_linger());
+    }
+    self.abort();
+  }
+}
+
+/// Writes what `stream` takes of `bytes` without waiting, and returns how much that was.
+fn write_available(stream: &TcpStream, bytes: &[u8]) -> usize {
+  let mut written = 0;
+  while written < bytes.len() {
+    match stream.try_write(&bytes[written..]) {
+      | Ok(count) if count > 0 => written += count,
+      | Err(error) if error.kind() == ErrorKind::Interrupted => {},
+      | _ => break,
+    }
+  }
+  written
 }
 
 const fn map_decode_error(err: FrameDecodeError) -> TokioTransportError {
@@ -233,11 +259,16 @@ impl RemoteTransportPort for TokioTcpConnection {
 
   /// Announces the end to a TLS peer with `close_notify`, and closes the socket. Bytes that have not been
   /// flushed are dropped, and then there is no announcement. It never waits for the peer.
+  /// When the socket takes only a part of the announcement, the connection is reset, which also discards
+  /// what the peer has not received yet.
   fn close(&mut self) {
     if let (Some(engine), Some(stream), true) = (&mut self.tls, &self.stream, self.outbound.is_empty()) {
       engine.close_outbound();
       if engine.take_ciphertext(&mut self.outbound).is_ok() {
-        drop(stream.try_write(&self.outbound));
+        let written = write_available(stream, &self.outbound);
+        if written > 0 && written < self.outbound.len() {
+          return self.reset();
+        }
       }
       // A socket that closes with unread input resets the connection, and the peer could lose frames.
       // The session tickets of a TLSv1.3 server are such input.

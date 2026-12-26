@@ -679,6 +679,7 @@ dependencies = [
  "fraktor-remote-port",
  "rustls",
  "serde_json",
+ "socket2",
  "tracing-core",
 ]
 
