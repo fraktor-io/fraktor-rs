@@ -27,11 +27,13 @@ use std::fs;
 
 const SPECS: [&str; 3] =
   ["dispatcher_direct_run_impl", "dispatcher_direct_run_refusal_impl", "dispatcher_direct_run_turn_impl"];
-const TRANSITIONS: [&str; 12] = [
+const TRANSITIONS: [&str; 14] = [
   "accepted",
   "closedMailbox",
   "died",
   "finished",
+  "followedUp",
+  "parkedTicket",
   "ranBox",
   "refusedOnce",
   "refusedTwice",

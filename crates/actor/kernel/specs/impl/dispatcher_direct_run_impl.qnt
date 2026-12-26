@@ -17,6 +17,13 @@
 // reference, and puts it back before the mailbox becomes idle (#2480). A mailbox
 // that has closed meanwhile does not take the link back, and the thread drops it.
 //
+// A run can leave work for the system: a timer that is due, or a ticket that its
+// slot keeps because the executor refused it twice. The mailbox is idle and has its
+// link again by then, so the thread keeps a reference to the link of its own until
+// that work is done, also when no message is left and nothing is handed over
+// again. The model has the ticket, which goes back to the executor. A due timer
+// takes the same way out of the run, and has no state here.
+//
 // The rules count contexts by sums and not by the sizes of filtered sets. The
 // solver of `quint verify` compares all pairs of elements for the size of a set.
 //
@@ -84,6 +91,13 @@ module dispatcher_direct_run_steps {
     refusals: int,
     refusedIdle: str -> bool,
     tookNewer: bool,
+    // One ticket for work in the list of the system, which belongs to no mailbox:
+    // "none", "parked" once the executor has refused it twice, "asked" while a
+    // thread hands it over again, or "handed". Its work stays in the list, and in
+    // the live work, until the system ends.
+    ticket: str,
+    // Whether a thread left the system after a run and the ticket stayed parked.
+    leftParked: bool,
   }
 
   pure val CORE = { sends: 3, refusals: 2, shut: false, dies: true }
@@ -115,6 +129,8 @@ module dispatcher_direct_run_steps {
     refusals: 0,
     refusedIdle: MAILBOXES.mapBy(_ => false),
     tookNewer: false,
+    ticket: "none",
+    leftParked: false,
   }
 
   // The actors have had their first runs, so each mailbox knows its executor.
@@ -159,8 +175,12 @@ module dispatcher_direct_run_steps {
 
   pure def oneRunner(t: State): bool = MAILBOXES.forall(m => runningOn(t, m) <= 1)
 
-  // Every context is at "a" or "b", so the places of both are all live work.
-  pure def live(t: State): int = places(t, "a") + places(t, "b")
+  // The work in the list that the ticket is for.
+  pure def listed(t: State): int = bit(t.ticket != "none")
+
+  // Every context is at "a" or "b", so the places of both and the list are all
+  // live work.
+  pure def live(t: State): int = places(t, "a") + places(t, "b") + listed(t)
 
   pure def sharesBalanced(t: State): bool = t.shares == live(t)
 
@@ -196,6 +216,14 @@ module dispatcher_direct_run_steps {
     t.closed.get(m) or t.sched.get(m) or t.last.get(m) == 0 or t.link.get(m) != "none"
   )
 
+  // After a run the thread uses the system for the parked ticket through a
+  // reference to the link of its own, for the mailbox may lose its link (#2480).
+  pure def followUpHasALink(t: State): bool = CTX.forall(c =>
+    t.pc.get(c) == "follow" implies t.asked.get(c) != "none"
+  )
+
+  pure def parkedTicketIsFollowed(t: State): bool = not(t.leftParked)
+
   pure def closeIsAnnounced(t: State): bool =
     t.open or MAILBOXES.forall(m => t.closed.get(m))
 
@@ -203,12 +231,36 @@ module dispatcher_direct_run_steps {
 
   pure def quietMeansNothingLeft(t: State): bool =
     not(quiet(t) and t.open and t.boxes == Set())
-      or (t.shares == 0 and MAILBOXES.forall(m => t.waiting.get(m) == 0))
+      or (t.shares == listed(t) and MAILBOXES.forall(m => t.waiting.get(m) == 0))
 
   pure def goto(t: State, c: int, p: str): State = { ...t, pc: t.pc.set(c, p) }
   pure def done(t: State, c: int): State = {
     ...t,
     pc: t.pc.set(c, "idle"), at: t.at.set(c, "a"), no: t.no.set(c, 0), asked: t.asked.set(c, "none"),
+  }
+
+  // The thread of an executor has done with its mailbox. It hands a parked ticket
+  // over again, for which it keeps its link. A sender does not look for one. The
+  // mode "noFollowUp" leaves at once, and "followUpWithoutLink" goes on without a
+  // reference of its own.
+  pure def leftMailbox(t: State, c: int): State =
+    if (t.ticket != "parked" or not(c.in(WORKERS))) done(t, c)
+    else if (t.mode == "noFollowUp") done({ ...t, leftParked: true }, c)
+    else goto({
+      ...t,
+      ticket: "asked",
+      no: t.no.set(c, 0),
+      asked: if (t.mode == "followUpWithoutLink") t.asked.set(c, "none") else t.asked,
+    }, c, "follow")
+
+  // Work comes into the list, and the executor refuses its ticket twice.
+  pure def parkedTicket(t: State): State = { ...t, ticket: "parked", shares: t.shares + 1 }
+
+  // The executor takes the ticket. A dead one refuses it, and its slot keeps it
+  // again. The end of the system has taken the work away.
+  pure def followedUp(t: State, w: int): State = {
+    val after = if (t.alive) "handed" else "parked"
+    done({ ...t, ticket: if (t.ticket == "asked") after else t.ticket }, w)
   }
 
   pure def sent(t: State, c: int, m: str): State = {
@@ -244,7 +296,7 @@ module dispatcher_direct_run_steps {
   }
 
   pure def accepted(t: State, c: int): State =
-    done({ ...t, boxes: t.boxes.union(Set((t.at.get(c), t.no.get(c)))) }, c)
+    leftMailbox({ ...t, boxes: t.boxes.union(Set((t.at.get(c), t.no.get(c)))) }, c)
 
   // An executor that lives chooses to refuse. A dead or a replaced one must.
   pure def refusalCounted(t: State, c: int): int =
@@ -253,7 +305,7 @@ module dispatcher_direct_run_steps {
   // The sender gives up the run that waits, and its mailbox becomes idle.
   pure def refusedForGood(t: State, c: int): State = {
     val m = t.at.get(c)
-    done({ ...t, sched: t.sched.set(m, false), shares: t.shares - 1, waiting: t.waiting.set(m, 0) }, c)
+    leftMailbox({ ...t, sched: t.sched.set(m, false), shares: t.shares - 1, waiting: t.waiting.set(m, 0) }, c)
   }
 
   // The mailbox gets the executor that its dispatcher has now, and the sender
@@ -276,7 +328,7 @@ module dispatcher_direct_run_steps {
     val m = t.at.get(c)
     val u = { ...t, refusals: refusalCounted(t, c) }
     val given = refusedForGood(u, c)
-    if (u.mode == "refusedLeaves" or u.waiting.get(m) == 0) done(u, c)
+    if (u.mode == "refusedLeaves" or u.waiting.get(m) == 0) leftMailbox(u, c)
     else {
       ...given,
       sched: if (u.mode == "refusedStaysScheduled") u.sched else given.sched,
@@ -318,7 +370,7 @@ module dispatcher_direct_run_steps {
       val n = u.last.get(m) + 1
       goto({ ...u, last: u.last.set(m, n), waiting: u.waiting.set(m, n), no: u.no.set(w, n) }, w, "hand")
     } else {
-      done({ ...u, sched: u.sched.set(m, false), shares: u.shares - 1 }, w)
+      leftMailbox({ ...u, sched: u.sched.set(m, false), shares: u.shares - 1 }, w)
     }
   }
 
@@ -326,7 +378,7 @@ module dispatcher_direct_run_steps {
   // the one that it has when the run is over.
   pure def stoppedInRun(t: State, w: int): State = {
     val m = t.at.get(w)
-    done({ ...t, closed: t.closed.set(m, true), msgs: t.msgs.set(m, 0), shares: t.shares - 1 }, w)
+    leftMailbox({ ...t, closed: t.closed.set(m, true), msgs: t.msgs.set(m, 0), shares: t.shares - 1 }, w)
   }
 
   pure def closedMailbox(t: State, m: str): State = {
@@ -343,6 +395,7 @@ module dispatcher_direct_run_steps {
 
   // The forced end also closes a mailbox that a thread runs. That thread keeps the
   // message that it handles and the link that it has taken until its run is over.
+  // The list closes with its work.
   pure def shutSystem(t: State): State = {
     val dropped = bit(t.waiting.get("a") != 0) + bit(t.waiting.get("b") != 0)
     {
@@ -352,7 +405,8 @@ module dispatcher_direct_run_steps {
       msgs: MAILBOXES.mapBy(m => runningOn(t, m)),
       waiting: MAILBOXES.mapBy(_ => 0),
       link: unlinked,
-      shares: t.shares - dropped,
+      shares: t.shares - dropped - listed(t),
+      ticket: "none",
     }
   }
 
@@ -405,6 +459,7 @@ module dispatcher_direct_run_steps {
     nondet c = oneOf(CALLERS)
     all { t.scope.shut, free(t, c, CALLERS), t.open, go(shutSystem(t)) },
     all { t.scope.dies, t.alive, go(died(t)) },
+    all { t.open, t.ticket == "none", go(parkedTicket(t)) },
   }
 
   // A hand-over that the executor refuses, and what can come between: the close
@@ -420,7 +475,8 @@ module dispatcher_direct_run_steps {
     all { free(t, c, CALLERS), t.open, not(t.closed.get(m)), CTX.forall(d => not(isAt(t, d, m, "running"))), go(closedMailbox(t, m)) },
   }
 
-  // A thread of the executor runs a box to the end of the run.
+  // A thread of the executor runs a box to the end of the run, and does what the
+  // run leaves for the system.
   action stepOfRun(t: State, go: State => bool): bool = any {
     all {
       t.boxes != Set(),
@@ -432,6 +488,8 @@ module dispatcher_direct_run_steps {
     all { t.pc.get(w) == "running", go(finished(t, w)) },
     nondet w = oneOf(WORKERS)
     all { t.pc.get(w) == "running", go(stoppedInRun(t, w)) },
+    nondet w = oneOf(WORKERS)
+    all { t.pc.get(w) == "follow", go(followedUp(t, w)) },
   }
 
   action stepOf(t: State, go: State => bool): bool = any {
@@ -457,6 +515,8 @@ module dispatcher_direct_run_steps {
     noStrandedMessage(t),
     closedKeepsNothing(t),
     idleMailboxHasItsLink(t),
+    followUpHasALink(t),
+    parkedTicketIsFollowed(t),
     closeIsAnnounced(t),
     quietMeansNothingLeft(t),
   }
@@ -464,11 +524,13 @@ module dispatcher_direct_run_steps {
 
   // What the proof by induction needs besides `invariant`. All of it holds in
   // the mode "none", which is the only one that `startOf` starts.
-  pure val PLACES = Set("idle", "won", "hand", "refused", "running")
+  pure val PLACES = Set("idle", "won", "hand", "refused", "running", "follow")
   pure val LINKS = Set("none", "now", "old")
+  pure val TICKETS = Set("none", "parked", "asked", "handed")
 
   pure def inRange(t: State): bool = and {
     t.mode == "none",
+    t.ticket.in(TICKETS),
     CTX.forall(c => t.pc.get(c).in(PLACES) and t.at.get(c).in(MAILBOXES) and t.asked.get(c).in(LINKS)),
     t.boxes.forall(r => r._1.in(MAILBOXES)),
     MAILBOXES.forall(m => t.link.get(m).in(LINKS) and t.last.get(m) >= 0),
@@ -500,6 +562,12 @@ module dispatcher_direct_run_steps {
     t.pc.get(c) == "running" implies (t.asked.get(c) != "none" and t.link.get(t.at.get(c)) == "none")
   )
 
+  // Whoever hands a mailbox over has the link that it asks through, which a thread
+  // of the executor keeps for the parked ticket after a second refusal.
+  pure def handOverHasALink(t: State): bool = CTX.forall(c =>
+    (t.pc.get(c) == "hand" or t.pc.get(c) == "refused") implies t.asked.get(c) != "none"
+  )
+
   pure def holdsRun(t: State, c: int): bool = t.pc.get(c) == "won" or t.pc.get(c) == "running"
 
   // A run is in one place, also in a closed mailbox: with a context, or waiting.
@@ -527,12 +595,13 @@ module dispatcher_direct_run_steps {
     handedRunWaits(t),
     handedMailboxIsLinked(t),
     runHasTheLink(t),
+    handOverHasALink(t),
   }
 
   // Any state that keeps the rules, as the start of a step. The rules are assumed
   // here and not in the step, where the solver would get them for each action
-  // again. The numbers have no bound. Two fields are not chosen, since the
-  // rules leave them one value: `mode` and `tookNewer`. They also
+  // again. The numbers have no bound. Three fields are not chosen, since the
+  // rules leave them one value: `mode`, `tookNewer` and `leftParked`. They also
   // leave a mailbox no other box than the one with its last number, so a choice
   // says only whether that box exists.
   action anyStateKept(go: State => bool): bool = {
@@ -555,12 +624,14 @@ module dispatcher_direct_run_steps {
     nondet refusals = Int.oneOf()
     nondet alive = Bool.oneOf()
     nondet open = Bool.oneOf()
+    nondet ticket = TICKETS.oneOf()
     val chosen = {
       mode: "none", scope: scope, sched: sched, closed: closed, waiting: waiting, last: last, msgs: msgs,
       boxes: MAILBOXES.filter(m => boxed.get(m)).map(m => (m, last.get(m))),
       lost: lost, link: link,
       shares: shares, alive: alive, open: open, pc: pc, at: at, no: no, asked: asked, sends: sends, refusals: refusals,
       refusedIdle: refusedIdle, tookNewer: false,
+      ticket: ticket, leftParked: false,
     }
     all { rulesKept(chosen), helpersKept(chosen), go(chosen) }
   }
@@ -672,6 +743,8 @@ module dispatcher_direct_run_replay {
     | Shut({ c: int })
     | Replace
     | Die
+    | Park({ c: int })
+    | FollowUp({ c: int })
     | Rest
 
   var lastStep: Step
@@ -745,6 +818,17 @@ module dispatcher_direct_run_replay {
     s.alive,
     takeStep(died(s), Die),
   }
+  // The caller `c` brings the work into the list.
+  action rPark(c: int): bool = all {
+    free(s, c, CALLERS),
+    s.open,
+    s.ticket == "none",
+    takeStep(parkedTicket(s), Park({ c: c })),
+  }
+  action rFollowUp(w: int): bool = all {
+    s.pc.get(w) == "follow",
+    takeStep(followedUp(s, w), FollowUp({ c: w })),
+  }
   action rRest: bool = all {
     s' = s,
     seen' = seen,
@@ -780,6 +864,11 @@ module dispatcher_direct_run_replay {
       rFinish(w),
     },
     all {
+      among(s, Set("follow")) != Set(),
+      nondet w = oneOf(among(s, Set("follow")))
+      rFollowUp(w),
+    },
+    all {
       WORKERS.filter(c => free(s, c, WORKERS)) != Set(),
       s.boxes != Set(),
       nondet w = oneOf(WORKERS.filter(c => free(s, c, WORKERS)))
@@ -802,6 +891,7 @@ module dispatcher_direct_run_replay {
           any {
             all { chance <= 2, rClose(c, m) },
             all { chance == 3, rShut(c) },
+            all { chance >= 10, chance <= 15, rPark(c) },
           },
         },
         all { chance == 4, rDie },
@@ -880,4 +970,26 @@ module dispatcher_direct_run_replay {
   run shutInRunTest = begin("none").then(handsOver(1, "a")).then(rRunBox(11, ("a", 1))).then(rShut(1))
     .expect(invariant and s.asked.get(11) == "now" and s.shares == 1)
     .then(rFinish(11)).expect(invariant and quiet(s) and s.shares == 0)
+
+  // The run leaves no message, so nothing hands the mailbox over again. The thread
+  // still has a reference to the link, and hands the parked ticket over with it.
+  action followUpSeq(mode: str): bool =
+    begin(mode).then(rPark(1)).then(handsOver(1, "a")).then(rRunBox(11, ("a", 1))).then(rFinish(11))
+  run followUpTest = followUpSeq("none")
+    .expect(invariant and s.pc.get(11) == "follow" and s.asked.get(11) == "now" and s.link.get("a") == "now")
+    .expect(not(s.sched.get("a")) and s.boxes == Set() and s.shares == 1)
+    .then(rFollowUp(11)).expect(invariant and quiet(s) and s.ticket == "handed")
+  run noFollowUpTest = followUpSeq("noFollowUp")
+    .expect(quiet(s) and s.ticket == "parked" and not(parkedTicketIsFollowed(s)))
+  run followUpWithoutLinkTest = followUpSeq("followUpWithoutLink")
+    .expect(s.pc.get(11) == "follow" and not(followUpHasALink(s)))
+
+  // The mailbox closes in the run and takes no link back.
+  run followUpAfterStopTest = begin("none").then(rPark(1)).then(handsOver(1, "a")).then(rRunBox(11, ("a", 1)))
+    .then(rStopInRun(11)).expect(invariant and s.pc.get(11) == "follow" and s.link.get("a") == "none")
+    .then(rFollowUp(11)).expect(invariant and quiet(s) and s.ticket == "handed")
+
+  // A dead executor refuses the ticket again, and it stays parked.
+  run followUpRefusedTest = followUpSeq("none").then(rDie).then(rFollowUp(11))
+    .expect(invariant and quiet(s) and s.ticket == "parked" and s.shares == 1)
 }
