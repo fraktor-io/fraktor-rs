@@ -5523,23 +5523,30 @@
       "tools/lean/product/TypedDelivery/Proofs.lean#flow_limit_leaves_room",
       "tools/lean/product/TypedDelivery/Proofs.lean#drained_iff",
       "tools/lean/product/TypedDelivery/Proofs.lean#flow_window_opens_at_message",
-      "tools/lean/product/TypedDelivery/Proofs.lean#flow_retry_requests_half_window"
+      "tools/lean/product/TypedDelivery/Proofs.lean#flow_retry_requests_half_window",
+      "tools/lean/product/TypedDelivery/Proofs.lean#chunk_cut_for_every_input",
+      "tools/lean/product/TypedDelivery/Proofs.lean#chunk_is_group",
+      "tools/lean/product/TypedDelivery/Proofs.lean#send_chunk_asks_after_last",
+      "tools/lean/product/TypedDelivery/Proofs.lean#collecting_renews_iff_half_window",
+      "tools/lean/product/TypedDelivery/Proofs.lean#collection_iff"
     ],
     "mbt": [
       "typed-delivery",
       "typed-delivery-ask",
       "typed-delivery-producer-change",
       "typed-delivery-graceful-stop",
-      "typed-delivery-only-flow-control"
+      "typed-delivery-only-flow-control",
+      "typed-delivery-chunked"
     ],
     "quint": [
       "crates/actor/typed/specs/impl/typed_delivery_impl.qnt#invariant",
       "crates/actor/typed/specs/impl/typed_delivery_ask_impl.qnt#invariant",
       "crates/actor/typed/specs/impl/typed_delivery_producer_change_impl.qnt#invariant",
       "crates/actor/typed/specs/interface/typed_delivery_graceful_stop_contract.qnt#invariant",
-      "crates/actor/typed/specs/interface/typed_delivery_only_flow_control_contract.qnt#invariant"
+      "crates/actor/typed/specs/interface/typed_delivery_only_flow_control_contract.qnt#invariant",
+      "crates/actor/typed/specs/interface/typed_delivery_chunked_contract.qnt#invariant"
     ],
-    "scope": "Register a local producer and consumer, fill a bounded window, observe sequenced deliveries, cumulative acknowledgements and renewed demand after confirmation, replace the consumer so unconfirmed messages are resent from the first unconfirmed sequence, replace the producer controller from either side so the consumer switches on the first message of the new one, and ask through askNextTo so the producer replies with each sequence the consumer confirms. Stop a consumer controller after it delivered what it holds, and deliver with flow control only, where a gap is accepted and a retried request opens a new window."
+    "scope": "Register a local producer and consumer, fill a bounded window, observe sequenced deliveries, cumulative acknowledgements and renewed demand after confirmation, replace the consumer so unconfirmed messages are resent from the first unconfirmed sequence, replace the producer controller from either side so the consumer switches on the first message of the new one, and ask through askNextTo so the producer replies with each sequence the consumer confirms. Stop a consumer controller after it delivered what it holds, and deliver with flow control only, where a gap is accepted and a retried request opens a new window. Split a message into chunks that each take a slot of the window, and put it together again before the delivery, also after lost chunks and a new producer controller."
   },
   "typed-dropped-probe-test-harness": {
     "exclude": "test-harness",

@@ -533,14 +533,18 @@ pub const fn fraktor_actor_typed::pubsub::topic::Topic::subscribe<T>(subscriber:
 pub const fn fraktor_actor_typed::pubsub::topic::Topic::unsubscribe<T>(subscriber: ActorRef<T>) -> TopicCommand<T>	typed-pubsub-topic
 pub const fn fraktor_actor_typed::pubsub::topic::TopicStats::local_subscriber_count(&self) -> usize	typed-pubsub-topic
 pub const fn fraktor_actor_typed::pubsub::topic::TopicStats::topic_instance_count(&self) -> usize	typed-pubsub-topic
+pub const fn fraktor_actor_typed_domain::ChunkCollection::decide(first: bool, last: bool) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryArrival::decide(received: u64, seq: u64, first: bool, associated: bool, registering: bool, resending: bool) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryArrival::decide_without_resend(received: u64, seq: u64, first: bool, associated: bool, registering: bool) -> Self	typed-delivery
+pub const fn fraktor_actor_typed_domain::DeliveryChunk::cut(len: usize, size: usize, start: usize) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryDemand::acknowledge(self, confirmed: u64) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryDemand::limit_without_resend(self, confirmed: u64, through: u64) -> u64	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryDemand::request(self, confirmed: u64, through: u64) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryDemand::send(self) -> Option<Self>	typed-delivery
+pub const fn fraktor_actor_typed_domain::DeliveryDemand::send_chunk(self, last: bool) -> Option<Self>	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryStash::decide(held_seq: u64, stash_len: u32, window_size: u32, seq: u64, same_producer: bool) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryStash::is_drained(stash_len: u32, received: u64, confirmed: u64) -> bool	typed-delivery
+pub const fn fraktor_actor_typed_domain::DeliveryWindow::collect(self, seq: u64, size: u32) -> Option<Self>	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::confirm(self, seq: u64, size: u32) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::is_request_valid(self) -> bool	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::open(size: u32) -> Self	typed-delivery
@@ -2250,6 +2254,7 @@ pub enum fraktor_actor_typed::props::MailboxSelector	gap-typed-runtime
 pub enum fraktor_actor_typed::props::PropsEntry	data-value
 pub enum fraktor_actor_typed::props::PropsEntryKind	data-value
 pub enum fraktor_actor_typed::timer::TimerMode	gap-typed-runtime
+pub enum fraktor_actor_typed_domain::ChunkCollection	typed-delivery
 pub enum fraktor_actor_typed_domain::DeliveryArrival	typed-delivery
 pub enum fraktor_actor_typed_domain::DeliveryStash	typed-delivery
 pub enum fraktor_actor_typed_domain::behavior::BehaviorTag	gap-actor-domain
@@ -4584,6 +4589,7 @@ pub fn fraktor_actor_typed::delivery::ConsumerController::with_settings(settings
 pub fn fraktor_actor_typed::delivery::ConsumerController::with_window(size: u32) -> Behavior<Self>	typed-delivery
 pub fn fraktor_actor_typed::delivery::ProducerController::create(producer_id: impl Into<String>) -> Behavior<Self>	typed-delivery
 pub fn fraktor_actor_typed::delivery::ProducerController::with_resend_first_interval(producer_id: impl Into<String>, resend_first_interval: Duration) -> Behavior<Self>	typed-delivery
+pub fn fraktor_actor_typed::delivery::ProducerController::with_settings(producer_id: impl Into<String>, settings: ProducerControllerSettings) -> Behavior<Self>	typed-delivery
 pub fn fraktor_actor_typed::eventstream::DeadLetter::classic(&self) -> &ClassicDeadLetter	gap-actor-event
 pub fn fraktor_actor_typed::eventstream::DeadLetter::from_classic(classic: ClassicDeadLetter) -> Self	gap-actor-event
 pub fn fraktor_actor_typed::eventstream::DeadLetter::recipient(&self) -> &ClassicActorRef	gap-actor-event
@@ -8256,6 +8262,8 @@ pub fraktor_actor_typed::delivery::Delivery::producer_id: String	typed-delivery
 pub fraktor_actor_typed::delivery::Delivery::seq_nr: u64	typed-delivery
 pub fraktor_actor_typed::delivery::MessageWithConfirmation::message: T	typed-delivery
 pub fraktor_actor_typed::delivery::MessageWithConfirmation::reply_to: ActorRef<u64>	typed-delivery
+pub fraktor_actor_typed::delivery::ProducerControllerSettings::chunk_large_messages_bytes: u32	typed-delivery
+pub fraktor_actor_typed::delivery::ProducerControllerSettings::resend_first_interval: Duration	typed-delivery
 pub fraktor_actor_typed::delivery::RequestNext::ask_next_to: ActorRef<MessageWithConfirmation<T>>	typed-delivery
 pub fraktor_actor_typed::delivery::RequestNext::confirmed_seq_nr: u64	typed-delivery
 pub fraktor_actor_typed::delivery::RequestNext::current_seq_nr: u64	typed-delivery
@@ -8288,12 +8296,20 @@ pub fraktor_actor_typed::timer::TimerMode::FixedDelayModeWithInitialDelay(Durati
 pub fraktor_actor_typed::timer::TimerMode::FixedRateMode	gap-typed-runtime
 pub fraktor_actor_typed::timer::TimerMode::FixedRateModeWithInitialDelay(Duration)	gap-typed-runtime
 pub fraktor_actor_typed::timer::TimerMode::SingleMode	gap-typed-runtime
+pub fraktor_actor_typed_domain::ChunkCollection::Append	typed-delivery
+pub fraktor_actor_typed_domain::ChunkCollection::Begin	typed-delivery
+pub fraktor_actor_typed_domain::ChunkCollection::Complete	typed-delivery
+pub fraktor_actor_typed_domain::ChunkCollection::Whole	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryArrival::Associate	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryArrival::Discard	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryArrival::Gap	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryArrival::Next	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryArrival::ResendAll	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryArrival::RetryRequest	typed-delivery
+pub fraktor_actor_typed_domain::DeliveryChunk::end: usize	typed-delivery
+pub fraktor_actor_typed_domain::DeliveryChunk::first: bool	typed-delivery
+pub fraktor_actor_typed_domain::DeliveryChunk::last: bool	typed-delivery
+pub fraktor_actor_typed_domain::DeliveryChunk::start: usize	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryDemand::confirmed: u64	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryDemand::requested: bool	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryDemand::sent: u64	typed-delivery
@@ -10458,6 +10474,7 @@ pub struct fraktor_actor_typed::delivery::ConsumerControllerSettings	typed-deliv
 pub struct fraktor_actor_typed::delivery::Delivery<T>	typed-delivery
 pub struct fraktor_actor_typed::delivery::MessageWithConfirmation<T>	typed-delivery
 pub struct fraktor_actor_typed::delivery::ProducerController<T>	typed-delivery
+pub struct fraktor_actor_typed::delivery::ProducerControllerSettings	typed-delivery
 pub struct fraktor_actor_typed::delivery::RequestNext<T>	typed-delivery
 pub struct fraktor_actor_typed::eventstream::DeadLetter	gap-actor-event
 pub struct fraktor_actor_typed::eventstream::Dropped	data-value
@@ -10501,6 +10518,7 @@ pub struct fraktor_actor_typed::stash::StashBuffer<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::stash::StashOverflowException	gap-typed-runtime
 pub struct fraktor_actor_typed::timer::TimerKey	gap-typed-runtime
 pub struct fraktor_actor_typed::timer::TimerScheduler<T: 'static>	gap-typed-runtime
+pub struct fraktor_actor_typed_domain::DeliveryChunk	typed-delivery
 pub struct fraktor_actor_typed_domain::DeliveryDemand	typed-delivery
 pub struct fraktor_actor_typed_domain::DeliveryWindow	typed-delivery
 pub struct fraktor_actor_typed_domain::eventstream::SubclassLinks<K>	typed-event-subclass-links
