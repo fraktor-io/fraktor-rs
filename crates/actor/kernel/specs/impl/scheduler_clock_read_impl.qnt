@@ -473,21 +473,22 @@ module scheduler_clock_read {
 
   // What holds in every state besides `invariant`, so that a single step from any
   // such state keeps both. The ranges are those that `anywhere` chooses from.
-  val ids = 1.to(scheduled)
+  // Apalache takes a set of numbers only between constant bounds.
+  val ids = 1.to(MAX_TASKS).filter(n => n <= scheduled)
   val inRange = and {
     now.in(0.to(MAX_NOW)),
     wheel >= 1,
     scheduled.in(0.to(MAX_TASKS)),
     early == Set(),
     told.notBefore.keys() == 1.to(MAX_TASKS),
-    queued.forall(e => e.delay.in(DELAYS) and e.pushedAt.in(0.to(now))),
+    queued.forall(e => e.delay.in(DELAYS) and 0 <= e.pushedAt and e.pushedAt <= now),
     filed.forall(f => and {
       f.delay.in(DELAYS),
-      f.pushedAt.in(0.to(now)),
-      f.from.in(0.to(now)),
-      f.filedAt.in(0.to(now)),
+      0 <= f.pushedAt and f.pushedAt <= now,
+      0 <= f.from and f.from <= now,
+      0 <= f.filedAt and f.filedAt <= now,
     }),
-    fired.forall(f => f._2.in(0.to(now))),
+    fired.forall(f => 0 <= f._2 and f._2 <= now),
     1.to(MAX_TASKS).forall(n => told.notBefore.get(n).in(0.to(MAX_NOW + 2))),
   }
   // Each scheduled task is in one place, and the contract knows those that ran.
@@ -502,9 +503,9 @@ module scheduler_clock_read {
     if (not(r.taken)) r == NO_READING
     else and {
       byHand or t == DRIVER,
-      r.at.in(0.to(now)),
-      r.seen.in(0.to(scheduled)),
-      r.wheel.in(1.to(r.at + 1)),
+      0 <= r.at and r.at <= now,
+      0 <= r.seen and r.seen <= scheduled,
+      1 <= r.wheel and r.wheel <= r.at + 1,
       r.wheel <= wheel,
       r.call == 0 or (byHand and r.call == r.seen),
       queued.forall(e => e.id <= r.seen implies e.pushedAt <= r.at),
