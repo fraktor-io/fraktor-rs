@@ -264,4 +264,13 @@ module message_sender_mutants {
   }
 
   action stepForgetfulStash = any { mutantUnstashForgetsTheSender, readSender }
+
+  // CI compiles this file with `condition_one_clones_impl.qnt`, which imports
+  // the rules as `contract`. Quint 0.35.0 then drops `TheAsker` from this module
+  // (QNT404) unless a definition here names it, as this run does.
+  run theForgetfulStashLosesTheAskerTest =
+    initAskerStashed
+      .then(mutantUnstashForgetsTheSender)
+      .then(readSender)
+      .expect(shown.reader == TheActor and shown.who != TheAsker)
 }
