@@ -67,12 +67,13 @@ const RUNS: &[(&str, usize)] = &[
   ("peerCloseNeedsWrapFlushesFirstTest", 5),
   ("peerCloseNeedsTwoWrapsTest", 6),
   ("cancelNeedsTwoWrapsTest", 7),
+  ("userFinishNeedsTwoWrapsTest", 8),
   ("flushStuckTest", 4),
   ("peerCloseWithAcceptedPlaintextTest", 5),
   ("peerCloseEndsAnIgnoredCancelTest", 6),
   ("cancelAfterIgnoredCompleteClosesOutboundTest", 9),
   ("cancelAfterIgnoredCompleteWithIgnoreBothTest", 10),
-  ("cancelAfterClosedOutboundWaitsTest", 7),
+  ("cancelAfterClosedOutboundWaitsTest", 9),
   ("cancelWaitsForThePeerTest", 5),
   ("cancelCompletesOnThePeerCloseTest", 6),
   ("cancelCompletesOnTheTransportEndTest", 6),
@@ -84,8 +85,17 @@ const RUNS: &[(&str, usize)] = &[
   ("eagerCloseDrainsAcceptedPlaintextTest", 11),
   ("ignoreCancelKeepsSendingTest", 6),
   ("transportEofFirstTest", 5),
-  ("transportEofAfterLocalCloseTest", 6),
-  ("userFinishClosesOutboundTest", 8),
+  ("transportEofAfterLocalCloseTest", 7),
+  ("transportEofBeforeFlushTest", 8),
+  ("userFinishDiscardsBehindTheFlushTest", 7),
+  ("ignoreCompleteKeepsDeliveringTest", 10),
+  ("peerCloseBeforeFlushTest", 7),
+  ("userCancelBeforeFlushTest", 7),
+  ("brokenFlushAfterUserFinishTest", 6),
+  ("transportCancelBehindTheFlushWaitsTest", 8),
+  ("transportCancelBeforeFlushTest", 8),
+  ("bothCancelsBehindTheFlushTest", 8),
+  ("userFinishClosesOutboundTest", 9),
   ("ignoreCompleteKeepsOutboundTest", 5),
   ("ignoreCompletePeerCloseAfterUserFinishTest", 7),
   ("transportCancelReportsTruncationTest", 6),
@@ -110,6 +120,12 @@ const BUG_RUNS: &[(&str, &str)] = &[
   ("mutantCancelAfterCompleteIgnoredTest", "step 5 UserOutCancel.outboundDone: expected false, got true"),
   ("mutantCompleteBetweenWrapsTest", "step 3 FlushNeedsWrap.transportInCancelled: expected true, got false"),
   ("mutantLeaveAfterFlushTest", "step 3 FlushCloseNotify.transportInCancelled: expected true, got false"),
+  ("mutantHalfCloseAfterFlushTest", "step 5 DeliverWhileOutboundClosed.plaintext: expected 1, got 0"),
+  ("mutantTruncationAfterFlushTest", "step 5 TransportInFinish.truncationReported: expected true, got false"),
+  (
+    "mutantTransportCancelEndsWaitTest",
+    "step 6 RunTransportOutputCancelled.transportInCancelled: expected true, got false",
+  ),
   ("mutantCompleteBeforeFlushTest", "step 2 TransportInFinish.outboundDone: expected false, got true"),
   ("mutantCloseInboundAfterPeerTest", "step 3 CompleteStage.closeInboundCalls: expected 1, got 0"),
   ("mutantCancelDropsAcceptedTest", "step 3 UserOutCancel.outboundDone: expected true, got false"),
@@ -128,7 +144,7 @@ const ENGINE_MUTANTS: &[(&str, &str)] = &[
   ("mutantOverflowGoesOnTest", "step 3 BufferOverflow.bufferReleases: expected 0, got 1"),
   ("mutantNeedUnwrapEstablishesTest", "step 4 WrapAccepted.wrapped: expected 1, got 0"),
   ("mutantNeedTaskEstablishesTest", "step 4 WrapAccepted.wrapped: expected 1, got 0"),
-  ("mutantPeerCloseFlushesAgainTest", "step 4 PeerCloseNotify.transportInCancelled: expected false, got true"),
+  ("mutantPeerCloseFlushesAgainTest", "step 5 PeerCloseNotify.transportInCancelled: expected false, got true"),
 ];
 
 /// What the peer, the user and the engine see of the stage.
@@ -177,6 +193,7 @@ pub(crate) struct EngineRecord {
   pub(crate) extra_close_wraps: usize,
   pub(crate) close_wraps: usize,
   pub(crate) close_outbound_calls: usize,
+  /// The engine has wrapped its `close_notify`.
   pub(crate) outbound_done: bool,
   pub(crate) inbound_done: bool,
   pub(crate) close_inbound_calls: u8,
@@ -265,7 +282,11 @@ impl TlsEnginePort for ScriptedEngine {
   }
 
   fn handshake_status(&self) -> TlsHandshakeStatus {
-    self.record.lock().expect("probe").handshake.unwrap_or(TlsHandshakeStatus::NotHandshaking)
+    let record = self.record.lock().expect("probe");
+    if record.close_outbound_calls > 0 && !record.outbound_done {
+      return TlsHandshakeStatus::NeedWrap;
+    }
+    record.handshake.unwrap_or(TlsHandshakeStatus::NotHandshaking)
   }
 
   fn session(&self) -> Option<TlsSession> {
@@ -285,9 +306,6 @@ impl TlsEnginePort for ScriptedEngine {
   fn close_outbound(&mut self) {
     let mut record = self.record.lock().expect("probe");
     record.close_outbound_calls += 1;
-    if !record.outbound_done {
-      record.handshake = Some(TlsHandshakeStatus::NeedWrap);
-    }
   }
 
   fn is_inbound_done(&self) -> bool {
@@ -497,7 +515,7 @@ impl Harness {
       | "SelectIgnoreCancel" => self.select(true, false),
       | "SelectIgnoreComplete" => self.select(false, true),
       | "HandshakeFinished" => self.receive(Unwrap::Finished),
-      | "FlushToUser" | "DiscardPlaintext" => {
+      | "FlushToUser" | "DiscardPlaintext" | "DeliverWhileOutboundClosed" => {
         self.receive(Unwrap::Plaintext(TlsEngineStatus::Ok, not_handshaking));
       },
       | "NeedUnwrap" => self.receive(Unwrap::Plaintext(TlsEngineStatus::Ok, TlsHandshakeStatus::NeedUnwrap)),
@@ -542,6 +560,7 @@ impl Harness {
       | "WrapAccepted"
       | "DrainFinished"
       | "CloseOutboundOnUserFinish"
+      | "EndInboundBeforeFlush"
       | "FlushCloseNotify"
       | "RunTransportOutputCancelled"
       | "DeliverTruncation"
@@ -748,6 +767,127 @@ fn cancel_after_an_ignored_completion_closes_the_outbound_side() {
     harness.rest();
     assert!(harness.seen().stage_closed, "{closing:?}");
   }
+}
+
+const PLAINTEXT: Unwrap = Unwrap::Plaintext(TlsEngineStatus::Ok, TlsHandshakeStatus::NotHandshaking);
+
+/// A stage whose plaintext input has completed and whose `close_notify` waits for demand of the transport.
+fn close_notify_without_demand() -> Harness {
+  let mut harness = Harness::established(TlsClosing::EagerClose);
+  harness.cipher.lock().expect("probe").hold = true;
+  harness.push_plaintext(b"x");
+  harness.rest();
+  harness.complete(PLAIN_SOURCE);
+  harness.rest();
+  assert!(harness.seen().outbound_done && !harness.engine.lock().expect("probe").outbound_done);
+  harness
+}
+
+/// The completion of the plaintext input is ignored or leads to the wait for the peer, which discards
+/// plaintext (`TlsGraphStage.scala:256-261`, `398-408`, `463-466`).
+#[test]
+fn completed_plaintext_input_discards_plaintext_unless_the_completion_is_ignored() {
+  for closing in CLOSINGS {
+    let mut harness = Harness::established(closing);
+    harness.complete(PLAIN_SOURCE);
+    harness.rest();
+    harness.receive(PLAINTEXT);
+    harness.rest();
+    let seen = harness.seen();
+    let delivered = usize::from(closing.ignore_complete());
+    assert_eq!((seen.outbound_done, seen.plaintext), (!closing.ignore_complete(), delivered), "{closing:?}");
+    assert!(harness.waits_for_the_peer(), "{closing:?}");
+    harness.receive(PEER_CLOSES);
+    harness.rest();
+    let seen = harness.seen();
+    assert_eq!((seen.stage_closed, seen.failed, seen.truncation_reported), (true, false, false), "{closing:?}");
+  }
+}
+
+/// `TlsGraphStage.scala:333-334`, `350-358`.
+#[test]
+fn end_of_the_transport_input_behind_the_flush_reports_no_truncation() {
+  for closing in CLOSINGS {
+    let mut harness = Harness::established(closing);
+    harness.complete(PLAIN_SOURCE);
+    harness.rest();
+    harness.complete(CIPHER_SOURCE);
+    harness.rest();
+    let seen = harness.seen();
+    assert_eq!((seen.stage_closed, seen.truncation_reported), (true, closing.ignore_complete()), "{closing:?}");
+  }
+}
+
+/// `finish an already initiated close handshake after transport output cancellation`
+/// (`TlsTransportOutputCancelSpec.scala:396-407`).
+#[test]
+fn cancel_of_the_transport_output_behind_the_flush_waits_for_the_peer() {
+  let mut harness = Harness::established(TlsClosing::EagerClose);
+  harness.complete(PLAIN_SOURCE);
+  harness.rest();
+  harness.cancel(CIPHER_SINK);
+  harness.rest();
+  assert!(harness.waits_for_the_peer(), "{:?}", harness.seen());
+  harness.receive(PEER_CLOSES);
+  harness.rest();
+  assert!(harness.seen().stage_closed && !harness.seen().truncation_reported, "{:?}", harness.seen());
+}
+
+/// `report truncation when transport output is cancelled without demand for close_notify`
+/// (`TlsTransportOutputCancelSpec.scala:411-424`).
+#[test]
+fn cancel_of_the_transport_output_without_demand_for_close_notify_reports_truncation() {
+  let mut harness = close_notify_without_demand();
+  harness.cancel(CIPHER_SINK);
+  harness.rest();
+  assert!(harness.seen().stage_closed && harness.seen().truncation_reported, "{:?}", harness.seen());
+}
+
+/// `stop waiting for the peer close when both outputs are cancelled`
+/// (`TlsTransportOutputCancelSpec.scala:427-436`).
+#[test]
+fn cancel_of_both_outputs_behind_the_flush_ends_the_wait() {
+  let mut harness = Harness::established(TlsClosing::EagerClose);
+  harness.complete(PLAIN_SOURCE);
+  harness.rest();
+  harness.cancel(CIPHER_SINK);
+  harness.rest();
+  assert!(harness.waits_for_the_peer(), "{:?}", harness.seen());
+  harness.cancel(PLAIN_SINK);
+  harness.rest();
+  assert!(harness.seen().stage_closed && harness.seen().transport_in_cancelled, "{:?}", harness.seen());
+}
+
+/// Records and the end of the transport input wait while `close_notify` has no demand (`inboundBlockedOnWrap`,
+/// `TlsGraphStage.scala:301-307`), and the held record is read before the flush (`TlsGraphStage.scala:256-261`).
+#[test]
+fn records_wait_while_close_notify_has_no_demand() {
+  let mut harness = close_notify_without_demand();
+  harness.receive(PLAINTEXT);
+  harness.complete(CIPHER_SOURCE);
+  harness.rest();
+  assert_eq!((harness.seen().plaintext, harness.seen().truncation_reported), (0, false));
+  harness.on_probe(CIPHER_SINK, |cx| cx.pull(IN).expect("a pull"));
+  harness.rest();
+  let seen = harness.seen();
+  assert_eq!((seen.plaintext, seen.truncation_reported, seen.stage_closed), (1, true, true));
+  assert!(harness.engine.lock().expect("probe").outbound_done);
+}
+
+/// The wait reads records without demand of the plaintext output (`awaitingCloseReady`,
+/// `TlsGraphStage.scala:330-331`).
+#[test]
+fn wait_for_the_peer_needs_no_demand_of_the_plaintext_output() {
+  let mut harness = Harness::established(TlsClosing::EagerClose);
+  harness.plain.lock().expect("probe").hold = true;
+  harness.receive(PLAINTEXT);
+  assert!(!harness.asks_for_records());
+  harness.complete(PLAIN_SOURCE);
+  harness.rest();
+  assert!(harness.asks_for_records());
+  harness.receive(PEER_CLOSES);
+  harness.rest();
+  assert_eq!((harness.seen().plaintext, harness.seen().stage_closed), (1, true));
 }
 
 /// `TlsGraphStage.scala:447-476`, `330-334`.

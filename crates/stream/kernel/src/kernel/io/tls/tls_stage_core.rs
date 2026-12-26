@@ -179,32 +179,52 @@ impl TlsStageCore {
     self.pump_inbound(cx)
   }
 
-  /// Unwraps held transport bytes only while the plaintext output takes them (`inboundReady`,
-  /// `doUnwrap`, `TlsGraphStage.scala:301-302`, `376-560`). Records that arrive while the outbound side is
-  /// flushed wait for the end of the flush (`TlsGraphStage.scala:246-254`).
+  /// Unwraps held transport bytes while the phase reads them (`doUnwrap`, `TlsGraphStage.scala:498-558`).
   pub(super) fn pump_inbound(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    if self.phase == TlsPhase::FlushingOutbound {
-      return Ok(());
-    }
-    let ready = |cx: &StageContext<'_>| cx.is_available_out(PLAIN_OUT) || cx.is_closed_out(PLAIN_OUT);
-    while !self.stopped && !self.unread.is_empty() && ready(cx) && self.unwrap_once(cx) {}
-    if !self.stopped && ready(cx) && !cx.is_closed_in(CIPHER_IN) && !cx.has_been_pulled(CIPHER_IN) {
+    while !self.stopped && !self.unread.is_empty() && self.inbound_ready(cx) && self.unwrap_once(cx) {}
+    if !self.stopped && self.inbound_ready(cx) && !cx.is_closed_in(CIPHER_IN) && !cx.has_been_pulled(CIPHER_IN) {
       cx.pull(CIPHER_IN).map_err(StreamError::from_protocol)?;
     }
     Ok(())
   }
 
-  /// Ends the inbound side without the peer's `close_notify` (`TlsGraphStage.scala:350-358`).
+  /// Records wait for the end of the flush (`TlsGraphStage.scala:246-248`) and for demand of the transport
+  /// while the engine owes its `close_notify` (`inboundBlockedOnWrap`, `TlsGraphStage.scala:305-307`). The
+  /// wait for the peer discards plaintext, so it needs no demand of the plaintext output
+  /// (`awaitingCloseReady`, `TlsGraphStage.scala:330-331`).
+  fn inbound_ready(&self, cx: &StageContext<'_>) -> bool {
+    match self.phase {
+      | TlsPhase::FlushingOutbound => false,
+      | TlsPhase::AwaitingClose => true,
+      | TlsPhase::OutboundClosed if self.owes_flush() && !cx.is_available_out(CIPHER_OUT) => false,
+      | _ => cx.is_available_out(PLAIN_OUT) || cx.is_closed_out(PLAIN_OUT),
+    }
+  }
+
+  /// Whether the next turn with demand of the transport flushes the outbound side. A closed outbound side
+  /// leaves `OutboundClosed` with its flush (`TlsGraphStage.scala:256-261`, `463-466`).
+  fn owes_flush(&self) -> bool {
+    self.phase == TlsPhase::FlushingOutbound
+      || (self.phase == TlsPhase::OutboundClosed && self.outbound_closed && self.needs_wrap())
+  }
+
+  /// The transport input ends.
   ///
-  /// It ends the wait for that `close_notify` (`awaitingCloseCompleted`, `TlsGraphStage.scala:333-334`), and
-  /// it does not cut off a drain (`drainBeforeInboundClose`, `TlsGraphStage.scala:426-427`).
+  /// It ends the wait for the `close_notify` of the peer (`awaitingCloseCompleted`, `TlsGraphStage.scala:333-334`), and
+  /// it does not cut off a drain (`drainBeforeInboundClose`, `TlsGraphStage.scala:426-427`). While the engine
+  /// owes its `close_notify`, the turn that flushes it reads the held records first.
   pub(super) fn on_transport_finish(&mut self, cx: &mut StageContext<'_>) {
     if self.phase == TlsPhase::AwaitingClose {
       self.enter_completed(cx);
     }
-    if self.phase == TlsPhase::InboundClosed && self.drains_accepted() {
+    if self.owes_flush() || (self.phase == TlsPhase::InboundClosed && self.drains_accepted()) {
       return;
     }
+    self.end_inbound(cx);
+  }
+
+  /// Ends the inbound side without the peer's `close_notify` (`TlsGraphStage.scala:350-358`).
+  fn end_inbound(&mut self, cx: &mut StageContext<'_>) {
     let Some(codec) = self.codec.as_mut() else {
       return;
     };
@@ -223,7 +243,8 @@ impl TlsStageCore {
     }
   }
 
-  /// The plaintext output cancels (`TlsGraphStage.scala:359-373`, `763-769`).
+  /// The plaintext output cancels (`TlsGraphStage.scala:359-373`, `763-769`). It ends a wait for the peer
+  /// whose transport output is cancelled as well (`TlsGraphStage.scala:1237-1240`).
   ///
   /// Once the plaintext input has completed, this is the second signal: it closes an outbound side that is
   /// still open in every closing mode.
@@ -233,7 +254,6 @@ impl TlsStageCore {
       | TlsPhase::Bidirectional if self.closing.ignore_cancel() || self.drains_accepted() => {
         self.phase = TlsPhase::InboundClosed;
       },
-      | TlsPhase::OutboundClosed if self.outbound_closed && !self.needs_wrap() => self.phase = TlsPhase::AwaitingClose,
       | TlsPhase::Bidirectional | TlsPhase::OutboundClosed => {
         self.close_outbound();
         self.phase = TlsPhase::FlushingOutbound;
@@ -242,6 +262,7 @@ impl TlsStageCore {
         self.truncation_pending = false;
         return Ok(());
       },
+      | TlsPhase::AwaitingClose if self.transport_out_cancelled => self.enter_completed(cx),
       | TlsPhase::FlushingOutbound
       | TlsPhase::AwaitingClose
       | TlsPhase::InboundClosed
@@ -250,10 +271,12 @@ impl TlsStageCore {
     self.pump_inbound(cx)
   }
 
-  /// The transport output cancels (`TlsGraphStage.scala:409-410`).
+  /// The transport output cancels (`onCancel`, `TlsGraphStage.scala:1226-1241`). The wait for the peer goes on
+  /// behind a flushed `close_notify` while the plaintext output is open.
   pub(super) fn on_transport_cancel(&mut self) {
     self.transport_out_cancelled = true;
-    if self.phase != TlsPhase::Completed {
+    let waits = self.phase == TlsPhase::AwaitingClose && !self.user_out_cancelled;
+    if !waits && self.phase != TlsPhase::Completed {
       self.phase = TlsPhase::TransportOutputCancelled;
     }
   }
@@ -264,8 +287,7 @@ impl TlsStageCore {
   /// accepted plaintext goes before the engine's answer to a `close_notify` (`doOutbound`,
   /// `TlsGraphStage.scala:398-417`).
   pub(super) fn on_transport_pull(&mut self, cx: &mut StageContext<'_>) {
-    let has_own_turn =
-      self.phase == TlsPhase::FlushingOutbound || (self.phase == TlsPhase::InboundClosed && self.drains_accepted());
+    let has_own_turn = self.owes_flush() || (self.phase == TlsPhase::InboundClosed && self.drains_accepted());
     if self.needs_wrap() && !self.stopped && !has_own_turn {
       self.wrap_into_transport(cx, &[]);
     }
@@ -348,6 +370,7 @@ impl TlsStageCore {
     match self.phase {
       | TlsPhase::Bidirectional | TlsPhase::InboundClosed => self.next_outbound_transition(cx),
       | TlsPhase::FlushingOutbound => self.next_flush_transition(cx),
+      | TlsPhase::OutboundClosed if self.owes_flush() => self.next_flush_transition(cx),
       | TlsPhase::AwaitingClose | TlsPhase::OutboundClosed => None,
       | TlsPhase::TransportOutputCancelled => Some(TlsTransition::DecideTruncation),
       | TlsPhase::Completed if self.truncation_pending => {
@@ -391,7 +414,7 @@ impl TlsStageCore {
         self.close_outbound();
         self.phase = TlsPhase::FlushingOutbound;
       },
-      | TlsTransition::CloseOnUserFinish => self.close_on_user_finish(cx),
+      | TlsTransition::CloseOnUserFinish => self.close_on_user_finish(),
       | TlsTransition::FlushCloseNotify => return self.flush_outbound(cx),
       | TlsTransition::EndFlush => self.enter_completed(cx),
       | TlsTransition::DecideTruncation => {
@@ -428,7 +451,7 @@ impl TlsStageCore {
 
   /// A drained, finished plaintext input closes the outbound side unless `IgnoreComplete` keeps it
   /// open while the plaintext output is still open (`TlsGraphStage.scala:398-408`, `359-373`).
-  fn close_on_user_finish(&mut self, cx: &mut StageContext<'_>) {
+  fn close_on_user_finish(&mut self) {
     if self.user_out_cancelled {
       self.close_outbound();
       self.phase = TlsPhase::FlushingOutbound;
@@ -436,15 +459,27 @@ impl TlsStageCore {
     }
     if !self.closing.ignore_complete() {
       self.close_outbound();
-      if !cx.is_closed_out(CIPHER_OUT) {
-        self.wrap_into_transport(cx, &[]);
-      }
     }
     self.phase = TlsPhase::OutboundClosed;
   }
 
   /// Runs one wrap of the flush; only `CLOSED` ends it (`doWrap`, `TlsGraphStage.scala:447-476`).
+  ///
+  /// Behind a completed plaintext input, the records and the end of the transport input that came before the
+  /// wrap are read first, and another wrap leaves the phase as it is (`TlsGraphStage.scala:256-261`).
   fn flush_outbound(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let phase = self.phase;
+    if phase == TlsPhase::OutboundClosed {
+      self.pump_inbound(cx)?;
+      let all_read = self.unread.is_empty() || self.inbound_ready(cx);
+      if self.phase == TlsPhase::OutboundClosed && all_read && cx.is_closed_in(CIPHER_IN) {
+        self.end_inbound(cx);
+      }
+      if self.stopped || self.phase != TlsPhase::OutboundClosed {
+        return Ok(());
+      }
+      self.phase = TlsPhase::FlushingOutbound;
+    }
     let Some(result) = self.wrap_into_transport(cx, &[]) else {
       return Ok(());
     };
@@ -461,7 +496,7 @@ impl TlsStageCore {
     match TlsFlushWrap::judge(closed, inbound_done, result.bytes_produced > 0, needs_wrap) {
       | TlsFlushWrap::Complete => self.enter_completed(cx),
       | TlsFlushWrap::AwaitClose => return self.await_close(cx),
-      | TlsFlushWrap::Continue => {},
+      | TlsFlushWrap::Continue => self.phase = phase,
       | TlsFlushWrap::Stuck => {
         self.fail(cx, StreamError::from_message("the TLS engine needs another wrap without producing output"));
       },
@@ -589,8 +624,9 @@ impl TlsStageCore {
     self.deliver(cx, plaintext);
   }
 
+  /// The wait for the peer discards plaintext (`ignoreOutput`, `TlsGraphStage.scala:250-254`).
   fn deliver(&mut self, cx: &mut StageContext<'_>, plaintext: Vec<u8>) {
-    if !plaintext.is_empty() && !self.user_out_cancelled {
+    if !plaintext.is_empty() && !self.user_out_cancelled && self.phase != TlsPhase::AwaitingClose {
       self.emit_user(cx, TlsInbound::SessionBytes(ByteString::from_array(&plaintext, 0, plaintext.len())));
     }
   }
