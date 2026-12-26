@@ -25,6 +25,7 @@
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
+use fraktor_actor_kernel_domain::actor::ClockVerdict;
 use fraktor_actor_port::thread::ThreadFactory;
 use fraktor_actor_port::{supervision::FailureCatcher, DeadLetterTrampoline};
 
@@ -396,13 +397,15 @@ impl ActorSystem {
   /// every open scheduler takes a delayed task. A scheduler from a
   /// [`SchedulerSetup`] goes by its own clock.
   fn require_clock(platform: &SystemPlatform, setup: &ActorSystemSetup) -> Result<(), ConfigurationError> {
-    if platform.has_clock() || setup.get::<ClockSetup>().is_some() || setup.get::<SchedulerSetup>().is_some() {
-      return Ok(());
+    let has_clock_setup = setup.get::<ClockSetup>().is_some();
+    let has_scheduler_setup = setup.get::<SchedulerSetup>().is_some();
+    match ClockVerdict::decide(platform.has_clock(), has_clock_setup, has_scheduler_setup) {
+      | ClockVerdict::Accept => Ok(()),
+      | ClockVerdict::Refuse => Err(ConfigurationError::new(String::from(
+        "unable to create the actor system: it has no monotonic clock; supply one with \
+         ShardBoundary::monotonic_time, ClockSetup or SchedulerSetup",
+      ))),
     }
-    Err(ConfigurationError::new(String::from(
-      "unable to create the actor system: it has no monotonic clock; supply one with \
-       ShardBoundary::monotonic_time, ClockSetup or SchedulerSetup",
-    )))
   }
 
   /// Starts the thread of the default scheduler, if the platform has threads and

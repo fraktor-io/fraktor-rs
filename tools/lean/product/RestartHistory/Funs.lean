@@ -2089,6 +2089,49 @@ def actor.catch_up_turn.CatchUpTurn.impl.more_remains
   (self : actor.catch_up_turn.CatchUpTurn) : Result Bool := do
   ok self.more_remains
 
+/-- [fraktor_actor_kernel_domain::actor::clock_verdict::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::clock_verdict::ClockVerdict}::clone]:
+    Source: 'crates/actor/kernel-domain/src/actor/clock_verdict.rs', lines 28:9-28:14
+    Visibility: public -/
+def actor.clock_verdict.ClockVerdict.Insts.CoreCloneClone.clone
+  (self : actor.clock_verdict.ClockVerdict) :
+  Result actor.clock_verdict.ClockVerdict
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::clock_verdict::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::clock_verdict::ClockVerdict}]
+    Source: 'crates/actor/kernel-domain/src/actor/clock_verdict.rs', lines 28:9-28:14 -/
+@[reducible]
+def actor.clock_verdict.ClockVerdict.Insts.CoreCloneClone : core.clone.Clone
+  actor.clock_verdict.ClockVerdict := {
+  clone := actor.clock_verdict.ClockVerdict.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::clock_verdict::{impl core::marker::Copy for fraktor_actor_kernel_domain::actor::clock_verdict::ClockVerdict}]
+    Source: 'crates/actor/kernel-domain/src/actor/clock_verdict.rs', lines 28:16-28:20 -/
+@[reducible]
+def actor.clock_verdict.ClockVerdict.Insts.CoreMarkerCopy : core.marker.Copy
+  actor.clock_verdict.ClockVerdict := {
+  cloneInst := actor.clock_verdict.ClockVerdict.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::actor::clock_verdict::{fraktor_actor_kernel_domain::actor::clock_verdict::ClockVerdict}::decide]:
+    Source: 'crates/actor/kernel-domain/src/actor/clock_verdict.rs', lines 44:2-50:3
+    Visibility: public -/
+def actor.clock_verdict.ClockVerdict.decide
+  (has_boundary_clock : Bool) (has_clock_setup : Bool)
+  (has_scheduler_setup : Bool) :
+  Result actor.clock_verdict.ClockVerdict
+  := do
+  if has_boundary_clock
+  then ok actor.clock_verdict.ClockVerdict.Accept
+  else
+    if has_clock_setup
+    then ok actor.clock_verdict.ClockVerdict.Accept
+    else
+      if has_scheduler_setup
+      then ok actor.clock_verdict.ClockVerdict.Accept
+      else ok actor.clock_verdict.ClockVerdict.Refuse
+
 /-- [fraktor_actor_kernel_domain::actor::deploy_setting::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::deploy_setting::DeploySetting<T>}::clone]:
     Source: 'crates/actor/kernel-domain/src/actor/deploy_setting.rs', lines 32:9-32:14
     Visibility: public -/
