@@ -397,7 +397,7 @@ mailbox container only and attaches the following conditions, matching the revis
 | Condition | Details | Verification |
 |:---|:---|:---|
 | 1 | 1. Do not clone the mailbox `Arc` per message handled; clone it at most once per scheduling transition (`idle` to `scheduled`). Keep sender handle cloning into `Envelope` within the current `ActorRef` clone count. 2. Atomic operations per message must not exceed the current baseline (4 `Arc` clones across recipient and sender handles). Verify this count in a Stage 3 clone-counting test. | Stage 3 completion criterion: count `Arc` clones over N sends/receives using a `cfg(test)` counter. Current `tell` clones 4 `Arc`s across recipient handle (`path` and `boundary`) and sender handle (`path` and `boundary`). Stage 3 does 2 for sender handle (`path` and `mailbox`) plus 1 for scheduling, totaling 3 (re-review 2 M2 count; wording decided by owner, 2026-11-26) |
-| 2 | Back-references from `Mailbox` to dispatcher, system, and dead letters use `Weak` or id; no strong reference cycles | Inspected in Stage 3 design types |
+| 2 | Back-references from `Mailbox` to dispatcher, system, and dead letters use `Weak` or id; no strong reference cycles. **Exception (owner, 2026-12-26, #101)**: from its first hand-over to a pool until it closes, a mailbox keeps its executor and its system strongly in an `ExecutorLink` ([#105](issue-105-direct-hand-over.md#who-holds-whom)). The close ends that cycle | Inspected in Stage 3 design types; `a_closed_mailbox_keeps_neither_its_executor_nor_its_system` |
 | 3 | On close (I6), always drain private queues to dead letters to break cycles through `Envelope` sender (`ActorRef` → `Arc<Mailbox>`). Current `Executor::stop_all` doc gives the same reason for boundaries | Stage 3 completion criterion |
 | 4 | Verify in tests that the mailbox is freed after termination (`Arc::strong_count` or failed `Weak::upgrade`) | Stage 3 completion criterion |
 | 5 | Measure and report single-threaded speed; do not block work on speed (`docs/guides/porting-rules.md`) | Measurement and reporting protocol in §7.5; reported in Stages 1, 3, 4, and 5 |
@@ -1521,7 +1521,8 @@ struct ActorEntry {
   context). Carryover 4's de-genericization moves to Stage 5 for this reason
 - Mailbox holds only one outward edge: `Weak<ManualExecutor<C>>` (Condition 2; parameterized by `C` matching `Mailbox<C>`,
   only `C = ActorCell` used in Stage 3; 11.11.1), used for both submitting `Run` and forwarding undelivered envelopes. If
-  `upgrade` fails (system gone), drop without pushing. No edges to system or dead letters
+  `upgrade` fails (system gone), drop without pushing. No edges to system or dead letters. Since #101 a mailbox on a pool
+  also keeps an `ExecutorLink` until it closes (the exception to Condition 2 that the owner approved on 2026-12-26)
 - Keep Stage 2's `Mailbox::new` and `Mailbox::sharing` without back-references for Stage 2 unit tests; actor mailboxes use a
   separate constructor taking the back-reference
 - For `Mailbox` targets, the `ask` driver key (currently boundary address) upgrades `Weak<ManualExecutor>` to read the system
@@ -1601,9 +1602,9 @@ decrements match the baseline 4-for-4 and are omitted from comparison).
 | Current (`main`), all paths | 2 | 2 | — | — | 4 | 4 |
 | Delivered, sender does not win scheduling (recipient running or scheduled: S1 batch send, S2/S3 self-send) | 2 | 0 | 0 | 0 | 2 | 2 |
 | Delivered, sender wins scheduling (recipient idle: S4 ping-pong, testkit external 1-msg + `run_one`) | 2 | 0 | 1 | 1 | 3 | 4 |
-| Delivered through a pool, sender wins scheduling | 2 | 0 | 1 (moves into the executor) | 1 | 3 | 4 |
+| Delivered through a pool, sender wins scheduling | 2 | 0 | 1 (moves into the executor) | 0 (the mailbox knows its executor) | 3 | 3 |
 | End-of-run re-reservation (`RunOutcome::Again`), driven by hand | — | — | 0 (moves `MailboxRun`) | 0 (driver holds `ManualExecutor`) | 0 | 0 |
-| End-of-run re-reservation (`RunOutcome::Again`) on a pool, once per run | — | — | 1 (moves `MailboxRun` into the executor and keeps a clone for a refusal) | 0 (driver holds `ManualExecutor`) | 1 | 1 |
+| End-of-run re-reservation (`RunOutcome::Again`) on a pool | — | — | 0 (moves `MailboxRun` into the executor) | 0 (the thread has the `ExecutorLink`) | 0 | 0 |
 | Rejected (closed or bounded full) | 2 | 2 (`Envelope` forwarded to executor needs recipient) | 0 | 1 | 4 | 5 |
 
 Effect of driving mode: counts depend on whether the sender wins scheduling, not on `run_until_idle` vs `run_one`. In a
@@ -1612,17 +1613,16 @@ continuously sending to itself under `run_one` (throughput 1, S3) costs 2 per me
 then calling `run_one` finds the recipient idle every time and costs 4 atomic ops. Condition 1-1 ("do not clone mailbox
 `Arc` per message") holds because the sender winning scheduling corresponds to "once per reservation."
 
-On a pool, end-of-run re-reservation clones the mailbox handle once, to take the next run back if the executor refuses it. That is once per
-reservation, so 1-1 holds. A run delivers up to the throughput of the dispatcher, so in a long batch a message costs
-2 + 1/throughput clones on average and as many atomic ops, 2.2 at the default throughput of 5.
+On a pool, end-of-run re-reservation moves the mailbox handle into the executor again. A refusal gives the task back, so no
+clone is kept for it (#2480), and a message of a long batch costs 2 clones and 2 atomic ops.
 
 Verdict:
 
 - Delivered paths satisfy Condition 1: at most 3 `Arc` clones (matching §3.4 "totaling 3") and at
   most 4 atomic ops (within current 4)
-- A send that wins scheduling through a pool satisfies it too. Until #2480 it made 4 `Arc` clones and 5 atomic ops. Now the
-  handle of the `MailboxRun` moves into the executor as the mailbox itself, as in Pekko (`Dispatcher.scala:146-171`). The
-  sender takes a refused run back through the reference it sends to, which it borrows until the executor has answered
+- A send that wins scheduling through a pool satisfies it too. Until #2480 it made 4 `Arc` clones and 5 atomic ops. Now it
+  makes 3 of each, and the handle of the `MailboxRun` moves into the executor as the mailbox itself, as in Pekko (`Dispatcher.scala:146-171`). A
+  refused task gives its run up itself
 - Rejected paths do not satisfy Condition 1: 4 `Arc` clones (cloning recipient handle clones mailbox `Arc` per message,
   violating 1-1) and 5 atomic ops (exceeding current 4 by 1, violating 1-2). Reason: keeping dead-letter delivery timing
   identical to today (11.11.1) attaches the recipient and forwards to the executor, which requires `upgrade` on the `Weak`
@@ -1650,7 +1650,8 @@ handle without a core. The table above keeps the counts that Stage 3 was approve
 | Path | `Arc` clones, with a sender | `Arc` clones, without one | Back-ref `upgrade` |
 |:---|:---|:---|:---|
 | Delivered, sender does not win scheduling | 1 | 0 | 0 |
-| Delivered, sender wins scheduling (by hand and through a pool) | 2 | 1 | 1 |
+| Delivered, sender wins scheduling, driven by hand | 2 | 1 | 1 |
+| Delivered, sender wins scheduling through a pool | 2 | 1 | 0 |
 | Rejected, published on the sender's thread | 2 | 2 | 0 |
 
 A rejected message clones its recipient for the `DeadLetter`. When it has no sender, it clones the dead letters too, which
@@ -1661,18 +1662,17 @@ built-in clone counter, and reading `strong_count` misses temporary clones dropp
 in production code (#985), Rust verifies via 2 mechanisms while Quint maintains the table upper bounds:
 
 - Confine clone sites: keep `Arc<Mailbox<ActorCell>>` private inside `Endpoint`, `MailboxRun`, and
-  `ActorEntry`; permit clones only in manual `Endpoint::clone` (1 line per variant), in `Mailbox::try_schedule`
-  (1 scheduling site), and where a run that leaves messages keeps its
-  mailbox for a refusal (`ManualExecutor::enqueue`; #105, #2480). Creation clones (into map and `ActorRef`) happen outside the
+  `ActorEntry`; permit clones only in manual `Endpoint::clone` (1 line per variant), and in `Mailbox::try_schedule`
+  (1 scheduling site). The first hand-over to a pool makes one more, once in the life of a mailbox. Creation clones (into map and `ActorRef`) happen outside the
   send/receive window
 - The counts are those of the sites listed here, not of every atomic operation. They leave out what a ticket holds besides
   the mailbox (the `Weak` handle of the system, which the worker upgrades, and the handles of the slot and of its
-  executor), and the mailbox handle of a run on the calling-thread dispatcher (`run_on_calling_thread`)
+  executor), the handle of the `ExecutorLink` that each hand-over to a pool and each run there takes (a count that belongs
+  to one mailbox, #101), and the mailbox handle of a run on the calling-thread dispatcher (`run_on_calling_thread`)
 - Rust (per-message counts): `scripts/condition_one_coverage.py` runs kernel tests (`kernel/tests/ownership.rs`) built with
   `-C instrument-coverage` at N = 1,000 and N = 2,000 and divides the execution-count delta by 1,000 (setup/teardown cancels
   out). Counts (a) the clone of the core in `ActorRef::clone` (1 `Arc`), (b)
-  `Endpoint::clone` (split by `Mailbox`, `Boundary` variants, `Routed`; only a change to a shared handle makes one), (c) `MailboxRun` clone on scheduling, (d)
-  the clone that a hand-over to a pool keeps for a refusal (#2480), and (e) back-reference `upgrade` (`Mailbox::executor`). Lock acquisitions
+  `Endpoint::clone` (split by `Mailbox`, `Boundary` variants, `Routed`; only a change to a shared handle makes one), (c) `MailboxRun` clone on scheduling, and (d) back-reference `upgrade` (`Mailbox::executor`). Lock acquisitions
   (`LockCell::with`) are reported for visibility only, not gated. Run in CI job `condition-one-coverage` against the
   table above, capturing temporary clones too
 - Rust (retained refs): the same test checks `strong_count` after send, inside `receive`, and at idle to verify queued
@@ -5571,7 +5571,7 @@ By W1, a waiting thread holds nothing, so no cycle can form in the wait-for grap
 
 | Upstream | Shape in 5a-2 |
 |:---|:---|
-| `Dispatcher.registerForExecution` (`Dispatcher.scala:146-172`) | When `Mailbox::hand_over` receives `ManualTask::Run`, if the mailbox's dispatcher has an executor, hand it to `DispatcherExecutor::execute` instead of pushing onto `ManualExecutor`'s queue. The task holds a `Weak` reference to the system gate, waits for and acquires the permit, and runs one turn via the existing `run_task`. If rejected, retry once; if rejected again, call `set_as_idle`, publish `Error` (`"registerForExecution was rejected twice!"`) to the event stream, and drop the run (returning the reservation count as well) |
+| `Dispatcher.registerForExecution` (`Dispatcher.scala:146-172`) | When `Mailbox::hand_over` receives `ManualTask::Run`, if the mailbox's dispatcher has an executor, hand it to `DispatcherExecutor::execute` instead of pushing onto `ManualExecutor`'s queue. Since #101 the mailbox keeps the executor and the system (`ExecutorLink`), and only a refusal asks the dispatcher again. The task holds a `Weak` reference to the system gate, waits for and acquires the permit, and runs one turn via the existing `run_task`. If rejected, retry once; if rejected again, call `set_as_idle`, publish `Error` (`"registerForExecution was rejected twice!"`) to the event stream, and drop the run (returning the reservation count as well) |
 | `MailboxRun`'s `Again` | Goes through `ManualExecutor::submit` as today and returns to the same executor via the branch above |
 | `Dispatchers.registerConfigurator` (`Dispatchers.scala`) | Register per-id executor construction (fixed count, the 3 values of `scaled_pool_size`, or Pinned), throughput, and deadline via methods on `Dispatchers`. Do not add fields to `DispatcherConfig` (11.14.4) |
 | `BootstrapSetup.defaultExecutionContext` | Used as the default dispatcher's executor |
@@ -5620,7 +5620,7 @@ Two fixes to `await_envelope` sleeping (PR #1376 review):
 | kernel `setup` | `BootstrapSetup` (`with_default_execution_context`) | `BootstrapSetup.defaultExecutionContext`. When supplied, the default dispatcher drives mailboxes with it (never rejects; throughput is 5 from `reference.conf`) |
 | kernel `dispatch` | `DispatcherPool` (placed in `ManualExecutor`) | "Tickets" below |
 
-> Changed by [#105](issue-105-direct-hand-over.md): while the system runs, the run of a mailbox waits in the mailbox and its ticket names it. Only work of no mailbox, hand-driven systems, and the end of the system still use the queue described here.
+> Changed by [#105](issue-105-direct-hand-over.md): while the system runs, the run of a mailbox waits in the mailbox, and the executor gets that mailbox. Only work of no mailbox, hand-driven systems, and the end of the system still use the queue described here.
 
 **Driving with tickets**: Upstream passes the mailbox itself to the executor (`Dispatcher.registerForExecution`). Because 5a keeps the permit, tasks remain in `ManualExecutor`'s queue, preserving all existing queue-ordering rules (`/user` turns, `UserGuardianFailure`'s `after_run`, `prioritize_run`, `take_runs_of` for closed mailboxes, `close` on shutdown, `is_empty` for reserved termination). A caller pushing a task to the queue submits one "ticket" to that task's dispatcher executor. A ticket holds a `Weak` reference to the system gate, waits for and acquires the permit, and runs the first runnable task belonging to that dispatcher. A ticket that finds no runnable task is a no-op. When the queue transitions from "not runnable" to "runnable" (such as when a `/user` turn finishes), tickets are re-submitted to each dispatcher with remaining work. Extra tickets are harmless.
 
