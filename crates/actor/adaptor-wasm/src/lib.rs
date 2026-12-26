@@ -24,6 +24,49 @@
 //! in place and yields to the host, [`Driver`] polls the system's driver
 //! whenever the host pumps it, and [`WasmExecutionHost`] provides the
 //! single-threaded execution host linked by `fraktor-actor`.
+//!
+//! # Blocking waits
+//!
+//! The `blocking-api` feature of `fraktor-actor-kernel` and
+//! `fraktor-actor-typed` turns on the standalone `AskPattern`, and with it
+//! waits such as `await_result` and `try_await_result` with a non-zero limit.
+//! **Never call a blocking wait on the browser main thread**, nor on any other
+//! thread that pumps the [`Driver`]. The reply and the ask's own deadline both
+//! need a later pump or timer callback of that same thread, so the wait can
+//! never see either. [`WasmExecutionHost`] has no wait clock, so a wait on a
+//! pending ask gives up at once: `try_await_result` returns
+//! `AskError::WaitTimedOut` whatever its limit, and `await_result` panics. An
+//! execution host with a wait clock would freeze the page until the limit.
+//!
+//! Start the ask, return to the host's event loop, and look at the ask between
+//! pumps. The ask's deadline runs on the scheduler of the asked system, so a
+//! host timer brings the module back for it. Read the result with a zero wait,
+//! and only once the ask has completed (#3109):
+//!
+//! ```rust
+//! use core::{task::Poll, time::Duration};
+//!
+//! use fraktor_actor_adaptor_wasm::Driver;
+//! use fraktor_actor_kernel::kernel::{
+//!   message::Message,
+//!   pattern::{AskError, AskFuture},
+//! };
+//!
+//! /// Runs one pump the host was asked for, then looks at the ask.
+//! pub fn pump(driver: &mut Driver, ask: &AskFuture) -> Poll<Result<Message, AskError>> {
+//!   if driver.pump().is_pending() && !ask.is_completed() {
+//!     return Poll::Pending;
+//!   }
+//!   // After a completed ask this returns its reply, `AskTimedOut` or `Failed`.
+//!   // It never waits: an ask left open by a terminated system is `WaitTimedOut`.
+//!   Poll::Ready(ask.try_await_result(Duration::ZERO))
+//! }
+//! ```
+//!
+//! The typed `TypedAskFuture` that `AskPattern::ask` returns has the same two
+//! methods.
+//!
+//! `tools/wasm-browser-prototype` runs this pattern in Node and headless Chrome.
 
 #![cfg_attr(not(test), deny(clippy::redundant_clone, clippy::unwrap_used))]
 

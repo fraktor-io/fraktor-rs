@@ -31,4 +31,6 @@ fraktor-actor-kernel = { workspace = true }
 fraktor-actor-port = { workspace = true }
 
 [dev-dependencies]
+# The crate documentation shows how to read an ask without blocking (#3109).
+fraktor-actor-kernel = { workspace = true, features = ["blocking-api"] }
 serde_json = "1.0"
