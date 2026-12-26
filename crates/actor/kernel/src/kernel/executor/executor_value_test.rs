@@ -34,6 +34,8 @@ use crate::kernel::actor::setup::ClockSetup;
 use crate::kernel::actor::supervision::FailureCause;
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::FunctionRef;
+use crate::kernel::actor::Kill;
+use crate::kernel::actor::PoisonPill;
 use crate::kernel::dispatch::{
   mailbox::AcquireCell,
   message_queue::{BoundedQueue, MessageQueue},

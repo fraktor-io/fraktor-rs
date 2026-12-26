@@ -16,6 +16,7 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::any::Any;
 
 use fraktor_actor_kernel_domain::actor::Address;
 
@@ -31,21 +32,31 @@ use crate::kernel::{
     Identify, Kill, PoisonPill, Terminated,
   },
   executor::NoOpBoundary,
-  message::Message,
+  message::{AutoReceivedKind, Message},
   sync::Arc,
 };
 
+/// Returns which auto-received message `payload` is, if it is one.
+fn auto_received<M: Any + Send + Sync>(payload: M) -> Option<AutoReceivedKind> {
+  match MessageKind::of(&Message::new(payload)) {
+    | MessageKind::AutoReceived(kind) => Some(kind),
+    | _ => None,
+  }
+}
+
+/// The cases of `ActorCell.scala:591-597`, but for `AddressTerminated`, which
+/// the kernel has no message for.
 #[test]
 fn the_cell_handles_what_pekko_auto_receives() {
   let path = ActorPath::from_root(RootActorPath::new(Address::new("fraktor", "kinds"))).with_child("stopped");
   let terminated = Terminated::new(next_actor_ref(path, Arc::new(NoOpBoundary)), true, false);
 
-  assert_eq!(MessageKind::of(&Message::new(PoisonPill)), MessageKind::AutoReceived);
-  assert_eq!(MessageKind::of(&Message::new(Kill)), MessageKind::AutoReceived);
-  assert_eq!(MessageKind::of(&Message::new(Identify::new(7_i32))), MessageKind::AutoReceived);
-  assert_eq!(MessageKind::of(&Message::new(terminated)), MessageKind::AutoReceived);
+  assert_eq!(auto_received(PoisonPill), Some(AutoReceivedKind::PoisonPill));
+  assert_eq!(auto_received(Kill), Some(AutoReceivedKind::Kill));
+  assert_eq!(auto_received(Identify::new(7_i32)), Some(AutoReceivedKind::Identify));
+  assert_eq!(auto_received(terminated), Some(AutoReceivedKind::Terminated));
   let selection = ActorSelectionMessage::new(Message::new("text"), Vec::new(), false);
-  assert_eq!(MessageKind::of(&Message::new(selection)), MessageKind::AutoReceived);
+  assert_eq!(auto_received(selection), Some(AutoReceivedKind::Selection));
 }
 
 #[test]

@@ -23,7 +23,7 @@ use crate::kernel::actor::{
   timer::{InfluenceReceiveTimeoutTimerMsg, NotInfluenceReceiveTimeoutTimerMsg},
   Identify, Kill, PoisonPill, Terminated,
 };
-use crate::kernel::message::Message;
+use crate::kernel::message::{AutoReceivedKind, Message};
 
 #[cfg(test)]
 #[path = "message_kind_test.rs"]
@@ -33,14 +33,15 @@ mod tests;
 ///
 /// Pekko's `ActorCell.invoke` asks once whether a message is an
 /// `AutoReceivedMessage` (`ActorCell.scala:573`). Here a payload answers
-/// through a virtual call, so the cell asks it once for its type and takes the
-/// kind from the answer.
+/// through a virtual call, so the cell asks it once for its kind, and the
+/// answer names the auto-received message as well. The kind follows from the
+/// type of the payload alone, so the compiler works it out for each type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MessageKind {
   /// A message for the actor.
   Ordinary,
   /// A message that the cell handles itself (Pekko's `AutoReceivedMessage`).
-  AutoReceived,
+  AutoReceived(AutoReceivedKind),
   /// The envelope of a timer, which the cell opens first.
   TimerTick,
   /// What a test asks of the cell. The actor never gets it.
@@ -51,14 +52,25 @@ pub(crate) enum MessageKind {
 impl MessageKind {
   /// Returns the kind of `message`.
   pub(crate) fn of(message: &Message) -> Self {
-    let payload_type = message.payload_type_id();
-    if payload_type == TypeId::of::<PoisonPill>()
-      || payload_type == TypeId::of::<Kill>()
-      || payload_type == TypeId::of::<Identify>()
-      || payload_type == TypeId::of::<Terminated>()
-      || payload_type == TypeId::of::<ActorSelectionMessage>()
-    {
-      return Self::AutoReceived;
+    message.payload_kind()
+  }
+
+  /// Returns the kind of the messages that carry a `payload_type`.
+  pub(super) fn of_type(payload_type: TypeId) -> Self {
+    if payload_type == TypeId::of::<Terminated>() {
+      return Self::AutoReceived(AutoReceivedKind::Terminated);
+    }
+    if payload_type == TypeId::of::<Kill>() {
+      return Self::AutoReceived(AutoReceivedKind::Kill);
+    }
+    if payload_type == TypeId::of::<PoisonPill>() {
+      return Self::AutoReceived(AutoReceivedKind::PoisonPill);
+    }
+    if payload_type == TypeId::of::<ActorSelectionMessage>() {
+      return Self::AutoReceived(AutoReceivedKind::Selection);
+    }
+    if payload_type == TypeId::of::<Identify>() {
+      return Self::AutoReceived(AutoReceivedKind::Identify);
     }
     if payload_type == TypeId::of::<InfluenceReceiveTimeoutTimerMsg>()
       || payload_type == TypeId::of::<NotInfluenceReceiveTimeoutTimerMsg>()

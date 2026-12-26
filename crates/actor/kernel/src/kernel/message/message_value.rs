@@ -33,6 +33,11 @@ mod tests;
 /// A type-erased payload that retains its Rust type name for diagnostics.
 trait Payload: Any + Send + Sync {
   fn payload_type_id(&self) -> TypeId;
+  /// Returns what the message is to the cell of an actor. Each payload type
+  /// has this function of its own, in which its type is a constant.
+  fn kind(&self) -> MessageKind {
+    MessageKind::of_type(self.payload_type_id())
+  }
   fn marker_type_id(&self) -> TypeId {
     self.payload_type_id()
   }
@@ -249,9 +254,11 @@ impl Message {
   /// A `Message` given to this function is returned unchanged, so forwarding a
   /// message keeps the payload a recipient can compare against.
   pub fn new<M: Any + Send + Sync>(payload: M) -> Self {
-    match (&payload as &dyn Any).downcast_ref::<Self>() {
-      | Some(inner) => inner.clone(),
-      | None => Self { payload: arc_dyn::<_, dyn Payload>(PlainPayload(Some(payload)), |pointer| pointer) },
+    let mut payload = PlainPayload(Some(payload));
+    // A message moves out as it is, so forwarding one leaves its count alone.
+    match (&mut payload.0 as &mut dyn Any).downcast_mut::<Option<Self>>().and_then(Option::take) {
+      | Some(message) => message,
+      | None => Self { payload: arc_dyn::<_, dyn Payload>(payload, |pointer| pointer) },
     }
   }
 
@@ -411,6 +418,12 @@ impl Message {
     self.payload.payload_type_id()
   }
 
+  /// Returns what the message is to the cell of an actor, which its payload
+  /// answers in one call.
+  pub(super) fn payload_kind(&self) -> MessageKind {
+    self.payload.kind()
+  }
+
   /// Returns the type whose `DeadLetterSuppression` and `ControlMessage`
   /// markers this message has: that of the message inside an envelope, or of
   /// the payload.
@@ -444,7 +457,7 @@ impl Message {
   /// Returns whether the cell of an actor receives the message itself, rather
   /// than the actor (Pekko's `AutoReceivedMessage`).
   pub(crate) fn is_auto_received(&self) -> bool {
-    MessageKind::of(self) == MessageKind::AutoReceived
+    matches!(MessageKind::of(self), MessageKind::AutoReceived(_))
   }
 }
 

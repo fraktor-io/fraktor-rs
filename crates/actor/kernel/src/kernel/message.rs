@@ -16,11 +16,13 @@
 
 //! Messages and envelopes that travel between actors.
 
+mod auto_received_kind;
 mod envelope;
 mod message_envelope;
 mod message_kind;
 mod message_value;
 
+pub(crate) use auto_received_kind::AutoReceivedKind;
 pub use envelope::Envelope;
 pub use message_envelope::MessageEnvelope;
 pub(crate) use message_kind::MessageKind;
