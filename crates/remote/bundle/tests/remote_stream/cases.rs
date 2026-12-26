@@ -247,7 +247,8 @@ fn reset_a_connection_in_the_middle_of_a_write() {
 }
 
 /// The runtime under a Tokio connection stops: its stream fails and does not wait for ever, and so does the stream
-/// of a connection that the runtime no longer opens.
+/// of a connection that the runtime no longer opens. The peer sees a reset, and not an ordinary end
+/// (`TcpConnection.scala:404-418`).
 #[test]
 fn fail_the_streams_of_a_stopped_runtime() {
   let mut node = Node::start(Adaptor::Tokio);
@@ -256,6 +257,8 @@ fn fail_the_streams_of_a_stopped_runtime() {
   connection.greet(&peer);
   node.stop_runtime();
   assert!(connection.failure().contains("the Tokio runtime has stopped"), "{}", connection.failure());
+  eventually("the peer waits", || peer.seen() != Seen::Nothing);
+  assert_eq!(peer.seen(), Seen::Reset);
   let late = node.refused(&flows);
   assert!(late.failure().contains("the Tokio runtime has stopped"), "{}", late.failure());
 }
