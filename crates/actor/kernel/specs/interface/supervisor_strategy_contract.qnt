@@ -47,8 +47,9 @@
 //     -> workers: worker failure escalates to boss, restarting manager and all
 //     surviving workers without touching boss's other children.
 module supervisor_strategy {
+  import supervision_types.* from "./guardian_strategy_contract"
+
   type StrategyKind = OneForOne | AllForOne
-  type Directive = DRestart | DStop
   type Hook = HPreRestart | HPostRestart | HPostStop
   type StepKind = StepNone | StepFailS1 | StepFailW1Local | StepFailW2Local | StepFailW1Escalate | StepIdle
   type Mode =
@@ -480,6 +481,18 @@ module supervisor_strategy {
 
   // ---- invariants ---------------------------------------------------------
 
+  // The directives that reach processFailure. handleFailure answers the other two itself
+  // (FaultHandling.scala:372-388): it resumes the child, or leaves the failure to its parent.
+  pure def reachesProcessFailure(directive: Directive): bool =
+    match directive {
+      | DResume => false
+      | DRestart => true
+      | DStop => true
+      | DEscalate => false
+    }
+
+  val onlyProcessedDirectives: bool = reachesProcessFailure(last.directive)
+
   pure def actorHooksConsistent(a: ActorState): bool =
     a.preStartCount == 1
       and a.preRestartCount == a.restarts
@@ -568,7 +581,8 @@ module supervisor_strategy {
     }
 
   val invariant: bool =
-    oneForOneIsolatesSiblings
+    onlyProcessedDirectives
+      and oneForOneIsolatesSiblings
       and allForOneRestartsAllSiblings
       and retryLimitEnforced
       and nestedCascadeRestartsChildren

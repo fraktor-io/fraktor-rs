@@ -51,8 +51,18 @@ def run_quint(args):
     return result.returncode, result.stdout + result.stderr
 
 
+def copy_directory(work):
+    """Where a copy of the model goes: `impl/` beside `interface/`, whose types the model imports."""
+    copies = Path(work) / MODEL.parent.name
+    copies.mkdir(exist_ok=True)
+    interface = Path(work) / "interface"
+    if not interface.exists():
+        interface.symlink_to((MODEL.parent.parent / "interface").resolve())
+    return copies
+
+
 def write_copy(work, name, text):
-    path = Path(work) / f"{name}.qnt"
+    path = copy_directory(work) / f"{name}.qnt"
     path.write_text(text, encoding="utf-8")
     return path
 
@@ -94,8 +104,8 @@ SEND_GUARD = (
 # The guard of `runSysMode`, the run of a system message that `runSysPostStopFailMode` does not take:
 # the second of the two.
 RUN_GUARD = (
-    '      isOpen(w, n),\n      a.sys.length() > 0,\n      w.unwinding == "",\n      d != DEscalate',
-    '      a.sys.length() > 0,\n      w.unwinding == "",\n      d != DEscalate',
+    '      isOpen(w, n),\n      a.sys.length() > 0,\n      w.unwinding == "",\n      d != Decides(DEscalate)',
+    '      a.sys.length() > 0,\n      w.unwinding == "",\n      d != Decides(DEscalate)',
 )
 KEEP_INSTANCE = ("      ...a, phase: Closed, inst: false,", "      ...a, phase: Closed, inst: a.inst,")
 
@@ -363,7 +373,7 @@ def instrumented(spec):
             (
                 '    if (w.unwinding != "") unwindMode(mode, w.unwinding, rd)\n    else any {\n'
                 "      spawnMode(mode, n), send(n), stopMode(mode, n),\n"
-                "      runSysMode(mode, n, ok, d, rd, stopKids, d != DEscalate), runSysPostStopFailMode(mode, n),\n"
+                "      runSysMode(mode, n, ok, d, rd, stopKids, d != Decides(DEscalate)), runSysPostStopFailMode(mode, n),\n"
                 "      receiveMode(mode, n, fails, rd), tellRestMode(mode, n),\n"
                 "      all { w.b.messages == 0, w.b.stops == 0, w.b.fails == 0, killGuardianMode(mode) },\n    }",
                 LABELLED_STEP,

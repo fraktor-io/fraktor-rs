@@ -54,6 +54,7 @@ use crate::kernel::{
 };
 
 const SPEC: &str = "../../crates/actor/kernel/specs/interface/guardian_strategy_contract.qnt";
+const MAIN: Option<&str> = Some("guardian_strategy");
 const SEED: &str = "0x2606";
 const SAMPLES: usize = 200;
 const STEPS: usize = 10;
@@ -68,9 +69,13 @@ enum Guardian {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "tag")]
 enum Answer {
+  #[serde(rename = "DResume")]
   Resume,
+  #[serde(rename = "DRestart")]
   Restart,
+  #[serde(rename = "DStop")]
   Stop,
+  #[serde(rename = "DEscalate")]
   Escalate,
 }
 
@@ -329,7 +334,7 @@ fn nobody() -> World {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn guardian_strategy_matches_quint_spec() {
-  run_mbt("guardian_strategy_matches_quint_spec", SPEC, None, SEED, SAMPLES, STEPS, nobody());
+  run_mbt("guardian_strategy_matches_quint_spec", SPEC, MAIN, SEED, SAMPLES, STEPS, nobody());
 }
 
 type Mutant = TraceMutant<'static, ModelState>;
@@ -343,7 +348,7 @@ fn guardian_strategy_rejects_each_mutant() {
   assert_rejects_mutants_at(
     "guardian_strategy_matches_quint_spec",
     SPEC,
-    None,
+    MAIN,
     (SEED, SAMPLES, STEPS),
     &[
       (
@@ -376,7 +381,7 @@ fn guardian_strategy_rejects_each_mutant() {
       (
         Mutant {
           name: "a-guardian-that-escalates-goes-on",
-          from: "goOn(guardian, workerBelow(guardian).after(answer), listens, answer == Escalate)",
+          from: "goOn(guardian, workerBelow(guardian).after(answer), listens, answer == DEscalate)",
           to: "goOn(guardian, workerBelow(guardian).after(answer), listens, false)",
           differs: |model, rust| !model.down && rust.down,
         },

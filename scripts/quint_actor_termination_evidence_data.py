@@ -5,14 +5,14 @@ from pathlib import Path
 
 LABELS = Path(__file__).with_name("quint_actor_termination_labels.qnt.txt").read_text(encoding="utf-8")
 
-LABELLED_STEP = """    if (w.unwinding != "") all { unwind(w.unwinding, rd), last' = "unwind" }
+LABELLED_STEP = """    if (w.unwinding != "") all { unwindMode(mode, w.unwinding, rd), last' = "unwind" }
     else any {
       all { spawn(n), last' = labelSpawn(n) },
       all { send(n), last' = labelSend(n) },
       all { stop(n), last' = "stop" },
-      all { runSysWith(n, ok, d, rd, stopKids, d != DEscalate), last' = labelRunSys(n, ok, d, stopKids) },
+      all { runSysMode(mode, n, ok, d, rd, stopKids, d != Decides(DEscalate)), last' = labelRunSys(n, ok, d, stopKids) },
       all { runSysPostStopFail(n), last' = "runSysPostStopFail" },
-      all { receive(n, fails, rd), last' = labelReceive(n, fails, rd) },
+      all { receiveMode(mode, n, fails, rd), last' = labelReceive(n, fails, rd) },
       all { tellRest(n), last' = "tellRest" },
       all { w.b.messages == 0, w.b.stops == 0, w.b.fails == 0, killGuardian, last' = "killGuardian" },
     }"""

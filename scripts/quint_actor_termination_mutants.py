@@ -26,7 +26,7 @@ import tempfile
 from pathlib import Path
 from typing import Callable
 
-from quint_actor_termination_evidence import MODEL, MUTANTS, edited
+from quint_actor_termination_evidence import MODEL, MUTANTS, copy_directory, edited
 
 QUINT = "./node_modules/.bin/quint"
 SEED = "0x739"
@@ -205,7 +205,7 @@ def main() -> int:
     source = MODEL.read_text(encoding="utf-8")
     failed = []
     with tempfile.TemporaryDirectory() as work:
-        copy = Path(work) / MODEL.name
+        copy = copy_directory(work) / MODEL.name
         itf = Path(work) / "trace.itf.json"
         expected_keys = {(invariant, breaks) for invariant, breaks, *_, must_break in MUTANTS if must_break}
         if expected_keys != set(EXPECTED):

@@ -322,6 +322,8 @@ module actor_termination_core {
   // Free: no incarnation holds the name. Unborn: Create waits. StartFailed:
   // Create failed and the actor has no instance. Closed: finishTerminate ran;
   // the name stays taken until the parent has handled the child's notice.
+  import supervision_types.* from "../interface/guardian_strategy_contract"
+
   type Phase = Free | Unborn | Alive | StartFailed | Closed
   // What the actor waits for its children for (Pekko's SuspendReason).
   type Wait = WNone | WCreation | WRecreation | WTermination
@@ -336,11 +338,13 @@ module actor_termination_core {
   type Sys = Create | Terminate | SelfStopAfterRestart | SupervisorStop(str)
     | Resume(bool) | Suspend | Recreate | Failed(Fail) | ChildTerm(Ref)
   type Msg = Plain | TermOf(Ref)
+  // What a decider answers. It has no directive for a cause that it does not match, and
+  // effectiveDirective finds one.
   // DResume is the decider's Resume: handleFailure resumes the failed child
   // with the cause (resumeChild, actor/FaultHandling.scala:373-376, 434-435),
   // before processFailure, so it takes no restart permission and is the same
   // under one-for-one and all-for-one.
-  type Directive = DRestart | DStop | DEscalate | DDefault | DResume
+  type Answer = ByDefault | Decides(Directive)
   // The notice finishTerminate has still to send, after the first one.
   type Notice = NNone | NWatchers | NParent
 
@@ -662,7 +666,7 @@ module actor_termination_core {
   // goes down. Under the /system guardian (fnRoot), the failing decider
   // resumes a child that has an instance and leaves a child whose start
   // failed as it is (stage 4a's rule), as GuardianIgnoresFailure does for
-  // the guardian. Only a decider that fails does so (`rd` is DEscalate). The
+  // the guardian. Only a decider that fails does so (`rd` is Decides(DEscalate)). The
   // default decider does not fail: it escalates a cause that is not an
   // Exception, and /system then goes down as /user does.
   //
@@ -673,11 +677,14 @@ module actor_termination_core {
   // top-level actor stays suspended until its Terminate closes it.
   // defaultDecider (actor/FaultHandling.scala:218-223) and escalateDefault
   // (:308, :371) for a cause it does not match.
-  pure def effectiveDirective(kind: FailureKind, d: Directive): Directive =
-    if (d != DDefault) d
-    else if (kind == ReceiveFailure) DRestart
-    else if (kind == NonExceptionFailure) DEscalate
-    else DStop
+  pure def effectiveDirective(kind: FailureKind, answer: Answer): Directive =
+    match answer {
+      | Decides(directive) => directive
+      | ByDefault =>
+        if (kind == ReceiveFailure) DRestart
+        else if (kind == NonExceptionFailure) DEscalate
+        else DStop
+    }
 
   pure def supervisionStop(md: Mode, x: World, n: str, parent: str, kind: FailureKind): World =
     if (kind != PostRestartFailure) sendSys(x, n, Terminate)
@@ -685,12 +692,12 @@ module actor_termination_core {
       updA(x, n, a => { ...a, sys: [SupervisorStop(parent)].concat(a.sys) })
     else sendSys(x, n, SupervisorStop(parent))
 
-  pure def rootDecide(md: Mode, x: World, n: str, kind: FailureKind, rd: Directive): World =
+  pure def rootDecide(md: Mode, x: World, n: str, kind: FailureKind, rd: Answer): World =
     if (x.guardianDown and md != GuardianIgnoresFailure and md != DecideUnderADownGuardian) x
     else rootDecideNow(md, if (x.guardianDown) { ...x, g: { ...x.g, flags: x.g.flags.union(Set(F_DECIDED_UNDER_A_DOWN_GUARDIAN)) } } else x,
       n, kind, rd)
 
-  pure def rootDecideNow(md: Mode, x0: World, n: str, kind: FailureKind, rd: Directive): World = {
+  pure def rootDecideNow(md: Mode, x0: World, n: str, kind: FailureKind, rd: Answer): World = {
     val x = if (kind == PostRestartFailure) { ...x0, g: { ...x0.g, postRestartDecisions: x0.g.postRestartDecisions + 1 } } else x0
     match effectiveDirective(kind, rd) {
     | DRestart =>
@@ -698,9 +705,8 @@ module actor_termination_core {
       else supervisionStop(md, x, n, ROOT, kind)
     | DStop => supervisionStop(md, x, n, ROOT, kind)
     | DResume => sendSys(x, n, Resume(true))
-    | DDefault => x
     | DEscalate => {
-      val systemGoesOn = x.fnRoot and rd == DEscalate
+      val systemGoesOn = x.fnRoot and rd == Decides(DEscalate)
       if (systemGoesOn or md == GuardianIgnoresFailure) {
         val x1 = if (systemGoesOn) x else { ...x, guardianDown: true, g: { ...x.g, guardianDowns: x.g.guardianDowns + 1 } }
         if (not(act(x1, n).inst)) x1 else sendSys(x1, n, Resume(true))
@@ -715,10 +721,10 @@ module actor_termination_core {
   // a failure is already outstanding, and tell the parent. `told` is false only
   // for UntoldEscalation's mistake, and only an actor without a parent cell
   // (a child of the guardian) leaves its failure untold.
-  pure def failActor(md: Mode, x: World, n: str, start: bool, rd: Directive, told: bool, fromHandleFailure: bool): World =
+  pure def failActor(md: Mode, x: World, n: str, start: bool, rd: Answer, told: bool, fromHandleFailure: bool): World =
     failActorWith(md, x, n, if (start) StartFailure else ReceiveFailure, rd, told, fromHandleFailure)
 
-  pure def failActorWith(md: Mode, x: World, n: str, kind: FailureKind, rd: Directive, told: bool,
+  pure def failActorWith(md: Mode, x: World, n: str, kind: FailureKind, rd: Answer, told: bool,
       fromHandleFailure: bool): World = {
     val a = act(x, n)
     val isFailedNow = a.failed != ""
@@ -735,7 +741,7 @@ module actor_termination_core {
     tellFailure(md, x2, n, kind, rd, told)
   }
 
-  pure def tellFailure(md: Mode, x: World, n: str, kind: FailureKind, rd: Directive, told: bool): World = {
+  pure def tellFailure(md: Mode, x: World, n: str, kind: FailureKind, rd: Answer, told: bool): World = {
     val q = PARENT_OF.get(n)
     if (q == ROOT) (if (told) rootDecide(md, x, n, kind, rd) else x)
     else sendSys(x, q, Failed({ ref: refOf(x, n), kind: kind }))
@@ -743,7 +749,7 @@ module actor_termination_core {
 
   // ActorCell.create: build the instance and run preStart; a failure is
   // handleInvokeFailure on the actor itself.
-  pure def create(md: Mode, x: World, n: str, ok: bool, rd: Directive): World =
+  pure def create(md: Mode, x: World, n: str, ok: bool, rd: Answer): World =
     if (not(ok) and x.b.fails > 0)
       failActor(md, updA({ ...x, b: { ...x.b, fails: x.b.fails - 1 } }, n, y => {
         ...y, phase: StartFailed, inst: false, handledCreate: true,
@@ -752,7 +758,7 @@ module actor_termination_core {
 
   // finishCreate: undo the suspend of the failed start, clear the failure,
   // and create again.
-  pure def finishCreate(md: Mode, x: World, n: str, ok: bool, rd: Directive): World = {
+  pure def finishCreate(md: Mode, x: World, n: str, ok: bool, rd: Answer): World = {
     val a = act(x, n)
     val x1 = { ...x, g: { ...x.g, flags: flagIf(x.g.flags, a.children.size() > 0, F_CREATED_WITH_STALE_CHILDREN) } }
     create(md, updA(x1, n, y => { ...y, suspend: less(y.suspend), failed: "", wait: WNone, startDecided: false }), n, ok, rd)
@@ -760,7 +766,7 @@ module actor_termination_core {
 
   // faultCreate: stop the children of the failed attempt and wait for them
   // (Creation), or create again at once.
-  pure def faultCreate(md: Mode, x: World, n: str, ok: bool, rd: Directive): World = {
+  pure def faultCreate(md: Mode, x: World, n: str, ok: bool, rd: Answer): World = {
     val a = act(x, n)
     val x1 = updA({ ...x, g: { ...x.g, flags: flagIf(x.g.flags, a.suspend == 0, F_RECREATED_UNSUSPENDED) } },
       n, y => { ...y, resumedWhileTerminating: false })
@@ -781,7 +787,7 @@ module actor_termination_core {
   // finishRecreate consumes one suspend and installs the new instance.
   // A failed postRestart resuspends the cell, leaves its already suspended
   // survivors alone and tells the parent (Pekko dungeon/FaultHandling.scala:278–314).
-  pure def finishRecreate(md: Mode, x: World, n: str, ok: bool, rd: Directive): World = {
+  pure def finishRecreate(md: Mode, x: World, n: str, ok: bool, rd: Answer): World = {
     val a = act(x, n)
     val early = a.children.exists(c => x.g.asked.contains(refOf(x, c)))
     val x1 = {
@@ -818,7 +824,7 @@ module actor_termination_core {
   // before the panic are waited for, and FailedFatally stays unset (only
   // :299 sets it). The log line is not state, so in Fixed a panicking
   // preRestart leaves the same world as one that returned.
-  pure def restartActor(md: Mode, x: World, n: str, stopKids: bool, ok: bool, rd: Directive, preOk: bool): World = {
+  pure def restartActor(md: Mode, x: World, n: str, stopKids: bool, ok: bool, rd: Answer, preOk: bool): World = {
     val a = act(x, n)
     val stopping = if (stopKids and not(a.fatal)) a.children else Set()
     val x0 = {
@@ -856,7 +862,7 @@ module actor_termination_core {
   // Resume into a Create); else undo one suspend, clear the failure when the
   // Resume answers it, and resume the children, the perpetrator with the
   // cause (resumeChildren).
-  pure def faultResume(md: Mode, x: World, n: str, byFailure: bool, ok: bool, rd: Directive): World = {
+  pure def faultResume(md: Mode, x: World, n: str, byFailure: bool, ok: bool, rd: Answer): World = {
     val a = act(x, n)
     if (not(a.inst)) faultCreate(md, x, n, ok, rd)
     else if (a.fatal and byFailure and a.wait == WNone) restartActor(md, x, n, false, ok, rd, true)
@@ -888,7 +894,7 @@ module actor_termination_core {
   // here under NoStashWhileWaiting or HandleRecreateUnderCreation, whose
   // nested restart this model keeps to show; Pekko's isNormal is false there
   // too, but no Recreate reaches it.
-  pure def faultRecreate(md: Mode, x: World, n: str, stopKids: bool, ok: bool, rd: Directive, preOk: bool): World = {
+  pure def faultRecreate(md: Mode, x: World, n: str, stopKids: bool, ok: bool, rd: Answer, preOk: bool): World = {
     val a = act(x, n)
     val unsuspended = a.suspend == 0
     val x1 = {
@@ -925,7 +931,7 @@ module actor_termination_core {
   // that is not an escalation is the child's decider. An escalated failure
   // and all-for-one are told, as in c6a52e7. Left out: a decider of p's own
   // that fails in the same place, which c6a52e7 tells.
-  pure def handleFailed(md: Mode, x: World, n: str, f: Fail, d: Directive, rd: Directive): World = {
+  pure def handleFailed(md: Mode, x: World, n: str, f: Fail, d: Answer, rd: Answer): World = {
     val a = act(x, n)
     val c = f.ref.name
     val escalated = act(x, c).failed != "" and act(x, c).failed != c
@@ -960,7 +966,6 @@ module actor_termination_core {
         } else stopAll
       | DStop => stopAll
       | DResume => sendTo(x0, if (md == ResumeSiblings) a.children else Set(c), Resume(true))
-      | DDefault => x0
       | DEscalate =>
         failActorWith(md, { ...x0, b: { ...x0.b, fails: less(x0.b.fails) } }, n, f.kind, rd, not(untold), true)
     }
@@ -968,7 +973,7 @@ module actor_termination_core {
 
   // The first Create (the only one in stage 4b: a retried start is a
   // Recreate). An actor that already stops does nothing.
-  pure def handleCreate(md: Mode, x: World, n: str, ok: bool, rd: Directive): World = {
+  pure def handleCreate(md: Mode, x: World, n: str, ok: bool, rd: Answer): World = {
     val a = act(x, n)
     if (a.wait == WTermination or a.handledCreate) x else create(md, x, n, ok, rd)
   }
@@ -1011,7 +1016,7 @@ module actor_termination_core {
 
   // FaultHandling.scala:327-349 removes the child, calls the strategy,
   // then continues any lifecycle transition waiting for the child.
-  pure def handleChildTerm(md: Mode, x: World, n: str, r: Ref, ok: bool, rd: Directive, childTermOk: bool, respawn: bool): World = {
+  pure def handleChildTerm(md: Mode, x: World, n: str, r: Ref, ok: bool, rd: Answer, childTermOk: bool, respawn: bool): World = {
     val current = act(x, r.name).inc == r.inc
     val late = md == ReleaseNameAfterChildTermHook
     val x1 = if (current and not(late)) releaseName(x, r.name) else x
@@ -1046,7 +1051,7 @@ module actor_termination_core {
     | _ => false
   }
 
-  pure def handleSys(md: Mode, xin: World, n: str, m: Sys, ok: bool, d: Directive, rd: Directive, stopKids: bool, preOk: bool, respawn: bool): World = {
+  pure def handleSys(md: Mode, xin: World, n: str, m: Sys, ok: bool, d: Answer, rd: Answer, stopKids: bool, preOk: bool, respawn: bool): World = {
     val x = if (answersAFailure(m)) { ...xin, g: { ...xin.g, thrown: xin.g.thrown.exclude(Set(refOf(xin, n))) } } else xin
     match m {
       | Create => handleCreate(md, x, n, ok, rd)
@@ -1171,13 +1176,13 @@ module actor_termination_core {
   // decision on a Failed, `rd` the guardian's decision on a failure this step
   // reports to it, `stopKids` what a preRestart this step runs does, and
   // `preOk` whether that preRestart returns (false: it panics, #336).
-  action runSysWithHook(md: Mode, n: str, ok: bool, d: Directive, rd: Directive, stopKids: bool, preOk: bool, respawn: bool): bool = {
+  action runSysWithHook(md: Mode, n: str, ok: bool, d: Answer, rd: Answer, stopKids: bool, preOk: bool, respawn: bool): bool = {
     val a = act(w, n)
     all {
       isOpen(w, n),
       a.sys.length() > 0,
       w.unwinding == "",
-      d != DEscalate or w.b.fails > 0,
+      d != Decides(DEscalate) or w.b.fails > 0,
       val m = a.sys.head()
       val st = stateOf(md, a)
       val x = updA(w, n, y => { ...y, sys: y.sys.tail() })
@@ -1190,7 +1195,7 @@ module actor_termination_core {
     }
   }
 
-  action runSysMode(md: Mode, n: str, ok: bool, d: Directive, rd: Directive, stopKids: bool, preOk: bool): bool =
+  action runSysMode(md: Mode, n: str, ok: bool, d: Answer, rd: Answer, stopKids: bool, preOk: bool): bool =
     runSysWithHook(md, n, ok, d, rd, stopKids, preOk, false)
 
   // SupervisorMiscSpec.scala:143-158 scripts this strategy for a stopped
@@ -1204,15 +1209,20 @@ module actor_termination_core {
     // spawn budget) are not a refusal by the parent, so they disable the step.
     act(w, c).pending == NNone,
     w.b.spawns > 0,
-    runSysWithHook(mode, n, true, DRestart, DRestart, false, true, true),
+    runSysWithHook(mode, n, true, Decides(DRestart), Decides(DRestart), false, true, true),
   }
 
+  // The deciders of the step answer with these directives.
   action runSysWith(n: str, ok: bool, d: Directive, rd: Directive, stopKids: bool, preOk: bool): bool =
-    runSysMode(mode, n, ok, d, rd, stopKids, preOk)
+    runSysMode(mode, n, ok, Decides(d), Decides(rd), stopKids, preOk)
 
   // A run step whose preRestart returns.
   action runSys(n: str, ok: bool, d: Directive, rd: Directive, stopKids: bool): bool =
     runSysWith(n, ok, d, rd, stopKids, true)
+
+  // The same, but no decider of the step matches the cause.
+  action runSysByDefault(n: str, ok: bool, stopKids: bool): bool =
+    runSysMode(mode, n, ok, ByDefault, ByDefault, stopKids, true)
 
   // A run step with the defaults: a creation succeeds or fails by `ok`, a
   // Failed is decided Restart, and preRestart keeps the children and returns.
@@ -1243,7 +1253,7 @@ module actor_termination_core {
   // One normal message, which the mailbox hands over only when no system
   // message waits and the mailbox is not suspended. It may fail (under the
   // catcher): handleInvokeFailure.
-  action receiveMode(md: Mode, n: str, fails: bool, rd: Directive): bool = {
+  action receiveMode(md: Mode, n: str, fails: bool, rd: Answer): bool = {
     val a = act(w, n)
     val q = PARENT_OF.get(n)
     all {
@@ -1279,7 +1289,9 @@ module actor_termination_core {
     }
   }
 
-  action receive(n: str, fails: bool, rd: Directive): bool = receiveMode(mode, n, fails, rd)
+  action receive(n: str, fails: bool, rd: Directive): bool = receiveMode(mode, n, fails, Decides(rd))
+
+  action receiveByDefault(n: str, fails: bool): bool = receiveMode(mode, n, fails, ByDefault)
 
   // systemInvoke's catch of the failure that a run of a system message threw
   // (ActorCell.scala:542-543): handleInvokeFailure (dungeon/FaultHandling.scala
@@ -1287,12 +1299,12 @@ module actor_termination_core {
   // actor's own failure. The AssertionError of faultRecreate is NonFatal and
   // not an Exception (actor/FaultHandling.scala:218-223). `rd` is the
   // guardian's decision for a top-level actor.
-  action unwindMode(md: Mode, n: str, rd: Directive): bool = all {
+  action unwindMode(md: Mode, n: str, rd: Answer): bool = all {
     w.unwinding == n,
     setWorld(failActorWith(md, { ...w, unwinding: "" }, n, NonExceptionFailure, rd, true, false)),
   }
 
-  action unwind(n: str, rd: Directive): bool = unwindMode(mode, n, rd)
+  action unwind(n: str, rd: Directive): bool = unwindMode(mode, n, Decides(rd))
 
   // fraktor's release build before #1150: no check, so the restart goes on
   // past the assert to the second half (the wait for the dying children, or
@@ -1302,7 +1314,7 @@ module actor_termination_core {
     val x = updA({ ...w, unwinding: "", g: { ...w.g, flags: w.g.flags.union(Set(F_RECREATED_UNSUSPENDED)) } }, n,
       y => { ...y, restarting: y.restarting + 1 })
     setWorld(if (act(x, n).toDie.size() > 0) updA(x, n, y => { ...y, wait: WRecreation })
-      else finishRecreate(mode, x, n, true, DRestart)),
+      else finishRecreate(mode, x, n, true, Decides(DRestart))),
   }
 
   // fraktor's debug build before #1150: the debug_assert! panicked, the
@@ -1599,12 +1611,19 @@ module actor_termination_core {
     b: { spawns: SPAWNS, stops: STOPS, fails: FAILS, messages: MESSAGES, restarts: restarts },
   }
 
+  // A list, because `oneOf` on a set of variants draws in an order that depends on their names,
+  // and the checks of the broken copies run with a fixed seed.
+  pure val ANSWERS: List[Answer] =
+    [Decides(DEscalate), Decides(DRestart), ByDefault, Decides(DStop), Decides(DResume)]
+
   action step = {
     nondet n = ACTORS.oneOf()
     nondet ok = Bool.oneOf()
     nondet fails = Bool.oneOf()
-    nondet d = Set(DRestart, DStop, DEscalate, DDefault, DResume).oneOf()
-    nondet rd = Set(DRestart, DStop, DEscalate, DDefault, DResume).oneOf()
+    nondet dAt = ANSWERS.indices().oneOf()
+    nondet rdAt = ANSWERS.indices().oneOf()
+    val d = ANSWERS[dAt]
+    val rd = ANSWERS[rdAt]
     nondet stopKids = Bool.oneOf()
     // Only a Failed reads `d`, so on a Recreate the step reuses it for the
     // preRestart: DEscalate (a failure, so only while `fails` lasts) is a
@@ -1618,7 +1637,7 @@ module actor_termination_core {
     if (w.unwinding != "") unwindMode(mode, w.unwinding, rd)
     else any {
       spawnMode(mode, n), send(n), stopMode(mode, n),
-      runSysMode(mode, n, ok, d, rd, stopKids, d != DEscalate), runSysPostStopFailMode(mode, n),
+      runSysMode(mode, n, ok, d, rd, stopKids, d != Decides(DEscalate)), runSysPostStopFailMode(mode, n),
       receiveMode(mode, n, fails, rd), tellRestMode(mode, n),
       all { w.b.messages == 0, w.b.stops == 0, w.b.fails == 0, killGuardianMode(mode) },
     }

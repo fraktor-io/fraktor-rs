@@ -41,8 +41,9 @@
 // - Excludes full 500-actor multi-threaded timing, constructor/postRestart failure loops,
 //   and `PingOfDeath`/`PongOfDeath` shutdown (covered by `survive_being_stressed`).
 module supervisor_hierarchy_stress {
+  import supervision_types.* from "./guardian_strategy_contract"
+
   type Node = NParent | NC1 | NC2
-  type Directive = DResume | DRestart | DStop
   type EscalationStage = NoFailure | AtParent | AtRoot | Decided
 
   type NodeState = {
@@ -115,6 +116,16 @@ module supervisor_hierarchy_stress {
     restartedWithParent: withParent,
   }
 
+  // The directives that a failure carries. The stress test draws none that escalates: an
+  // escalation is `depth` (SupervisorHierarchySpec.scala:229-232).
+  pure def carried(directive: Directive): bool =
+    match directive {
+      | DResume => true
+      | DRestart => true
+      | DStop => true
+      | DEscalate => false
+    }
+
   pure def idle(st: State): bool =
     st.failure.stage == NoFailure
       and not(st.parentRestarting)
@@ -139,6 +150,7 @@ module supervisor_hierarchy_stress {
     val targetAlive = if (origin == NC1) s.c1.alive else s.c2.alive
     all {
       idle(s),
+      carried(directive),
       origin == NC1 or origin == NC2,
       s.parent.alive,
       targetAlive,
@@ -194,6 +206,7 @@ module supervisor_hierarchy_stress {
           c2: if (s.failure.origin == NC2) { ...s.c2, alive: false, suspended: false } else s.c2,
           failure: { ...s.failure, stage: Decided, decisions: s.failure.decisions + 1 },
         }
+        | DEscalate => all { false, s' = s }
       },
   }
 
@@ -224,6 +237,7 @@ module supervisor_hierarchy_stress {
         c2: { ...s.c2, alive: false, suspended: false },
         failure: { ...s.failure, stage: Decided, decisions: s.failure.decisions + 1 },
       }
+      | DEscalate => all { false, s' = s }
     },
   }
 
