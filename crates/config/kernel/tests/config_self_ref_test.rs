@@ -171,6 +171,19 @@ fn aliases_of_a_child_path_show_the_final_value_of_the_child() {
   ]);
 }
 
+// `b` shows `[]` while `c` shows only `1`, and it does not keep that value when `a` has it as well. The
+// aliases of `b` then wait for the final value of `b`.
+#[test]
+fn aliases_of_a_list_that_refers_to_them_show_its_final_value() {
+  assert_outcomes(&[
+    ("a=${b}\nb=[${?a}]\nc=1\nc=${b}", r#"{"a":[],"b":[],"c":[]}"#),
+    ("a=${d}\nd=${b}\nb=[${?a}]\nc=1\nc=${b}", r#"{"a":[],"b":[],"c":[],"d":[]}"#),
+    ("a=${b}\nb=[${?a}]\nd=${b}\nc=1\nc=${d}", r#"{"a":[],"b":[],"c":[],"d":[]}"#),
+    ("a=${b}\nb={k=[${?a}]}\nc=1\nc=${b}", r#"{"a":{"k":[]},"b":{"k":[]},"c":{"k":[]}}"#),
+    ("a=1\na=${y}\ny=[${?z}]\nz=${y}", r#"{"a":[],"y":[],"z":[]}"#),
+  ]);
+}
+
 // The search for a parent that leads back ends when two parents refer to children of each other.
 #[test]
 fn parents_that_refer_to_children_of_each_other_resolve() {

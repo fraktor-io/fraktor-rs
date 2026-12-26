@@ -690,9 +690,13 @@ impl<'a> Resolver<'a> {
     };
     if let Ok(slot @ ResolvedSlot::Value(_)) = self.resolve_stack(&field) {
       // The targets of `field` go first. Its value is out of date when they have another final value.
+      // They got their values from this value of `field`, so they lose them when it does not hold.
+      let savepoint = self.memo.savepoint();
       self.define_targets(&field, seen);
-      if self.agrees_with_final_fields(&field, &slot) {
-        self.memo.define(EvaluationKey::Stack(document.id), &field, slot);
+      let holds = self.agrees_with_final_fields(&field, &slot)
+        && self.memo.define(EvaluationKey::Stack(document.id), &field, slot);
+      if !holds {
+        self.memo.withdraw(savepoint);
       }
     }
   }

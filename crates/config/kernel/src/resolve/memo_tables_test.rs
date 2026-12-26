@@ -55,9 +55,23 @@ fn only_a_final_value_defines_a_target() {
   let source = LayerStack { id: 2, path, addressable: true, restricted: true, layers: Vec::new() };
   let mut memo = MemoTables::default();
   memo.retain(INNER, Retained::Slot(slot()), true, Some(0), 1, 0);
-  memo.define(MIDDLE, &source, slot());
+  assert!(!memo.define(MIDDLE, &source, slot()));
   assert!(memo.completed(MIDDLE).is_none());
   memo.retain(OUTER, Retained::Slot(slot()), false, None, 0, 0);
-  memo.define(MIDDLE, &source, slot());
+  assert!(memo.define(MIDDLE, &source, slot()));
   assert!(memo.completed(MIDDLE).is_some());
+}
+
+#[test]
+fn withdrawal_drops_only_the_results_since_the_savepoint() {
+  let mut memo = MemoTables::default();
+  memo.retain(OUTER, Retained::Slot(slot()), false, None, 0, 0);
+  let savepoint = memo.savepoint();
+  memo.retain(OUTER, Retained::Slot(slot()), false, None, 0, 0);
+  memo.retain(MIDDLE, Retained::Slot(slot()), false, None, 0, 0);
+  memo.retain(INNER, Retained::Slot(slot()), true, None, 0, 0);
+  memo.withdraw(savepoint);
+  assert!(memo.completed(OUTER).is_some());
+  assert!(memo.completed(MIDDLE).is_none());
+  assert!(memo.completed(INNER).is_none());
 }

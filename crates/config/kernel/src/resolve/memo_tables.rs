@@ -15,8 +15,42 @@ use crate::resolve::{
   evaluation_key::EvaluationKey, layer::Layer, layer_stack::LayerStack, resolved_slot::ResolvedSlot, retained::Retained,
 };
 
-/// Results by the evaluation that found them.
-pub(crate) type RetainedResults<'a> = BTreeMap<EvaluationKey, Retained<'a>>;
+/// Results by the evaluation that found them. The first result of an evaluation holds.
+#[derive(Debug, Default)]
+pub(crate) struct RetainedResults<'a> {
+  results: BTreeMap<EvaluationKey, Retained<'a>>,
+  /// Keys of `results`, oldest first.
+  order: Vec<EvaluationKey>,
+}
+
+impl<'a> RetainedResults<'a> {
+  fn get(&self, key: EvaluationKey) -> Option<&Retained<'a>> {
+    self.results.get(&key)
+  }
+
+  fn insert(&mut self, key: EvaluationKey, result: Retained<'a>) -> &Retained<'a> {
+    let order = &mut self.order;
+    self.results.entry(key).or_insert_with(|| {
+      order.push(key);
+      result
+    })
+  }
+
+  /// Drops all results but the oldest `len`.
+  fn truncate(&mut self, len: usize) {
+    for key in self.order.drain(len.min(self.order.len())..) {
+      self.results.remove(&key);
+    }
+  }
+}
+
+/// State of the memo tables before an attempt to publish final values.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Savepoint {
+  document: usize,
+  restricted: usize,
+  pending: usize,
+}
 
 #[derive(Debug)]
 struct PendingResult<'a> {
@@ -39,7 +73,7 @@ pub(crate) struct MemoTables<'a> {
 
 impl<'a> MemoTables<'a> {
   pub(crate) fn completed(&self, key: EvaluationKey) -> Option<&Retained<'a>> {
-    self.document.get(&key).or_else(|| self.restricted.get(&key))
+    self.document.get(key).or_else(|| self.restricted.get(key))
   }
 
   /// Returns the completed value of the merge stack `id`.
@@ -73,6 +107,21 @@ impl<'a> MemoTables<'a> {
     self.pending.truncate(mark);
   }
 
+  pub(crate) fn savepoint(&self) -> Savepoint {
+    Savepoint {
+      document: self.document.order.len(),
+      restricted: self.restricted.order.len(),
+      pending: self.pending.len(),
+    }
+  }
+
+  /// Drops every result found since `savepoint`: the published values and all that read them.
+  pub(crate) fn withdraw(&mut self, savepoint: Savepoint) {
+    self.document.truncate(savepoint.document);
+    self.restricted.truncate(savepoint.restricted);
+    self.pending.truncate(savepoint.pending);
+  }
+
   /// Takes the restricted results away, so that the next evaluation reads only final values.
   pub(crate) fn set_restricted_aside(&mut self) -> RetainedResults<'a> {
     mem::take(&mut self.restricted)
@@ -96,11 +145,11 @@ impl<'a> MemoTables<'a> {
     match MemoScope::decide(restricted, head, own, result.has_value()) {
       | MemoScope::Document => {
         self.settle_pending(mark);
-        self.document.entry(key).or_insert(result).clone()
+        self.document.insert(key, result).clone()
       },
       | MemoScope::Restricted => {
         self.settle_pending(mark);
-        self.restricted.entry(key).or_insert(result).clone()
+        self.restricted.insert(key, result).clone()
       },
       | MemoScope::Pending => {
         if let Some(head) = head {
@@ -121,11 +170,13 @@ impl<'a> MemoTables<'a> {
   /// Retains the value that an unrestricted definition gives to the target of its substitution.
   ///
   /// `source` is the merge stack that gave `value`. A value that still waits for an active evaluation
-  /// is not retained, so the target finds its own value later.
-  pub(crate) fn define(&mut self, key: EvaluationKey, source: &LayerStack<'a>, value: ResolvedSlot) {
-    if self.is_final(source) {
-      self.document.entry(key).or_insert(Retained::Slot(value));
+  /// is not retained, so the target finds its own value later. Returns `false` in that case.
+  pub(crate) fn define(&mut self, key: EvaluationKey, source: &LayerStack<'a>, value: ResolvedSlot) -> bool {
+    let is_final = self.is_final(source);
+    if is_final {
+      self.document.insert(key, Retained::Slot(value));
     }
+    is_final
   }
 
   /// Lets the results inside an unfinished evaluation wait for `head`, as the evaluation itself does.
@@ -139,7 +190,7 @@ impl<'a> MemoTables<'a> {
   fn settle_pending(&mut self, mark: usize) {
     for entry in self.pending.drain(mark..) {
       let table = if entry.restricted { &mut self.restricted } else { &mut self.document };
-      table.entry(entry.key).or_insert(entry.result);
+      table.insert(entry.key, entry.result);
     }
   }
 }
