@@ -31,12 +31,12 @@ const COMPLETION_EXCEPTION: &str = "java.util.concurrent.CompletionException";
 /// Return this type as a call's error if it can fail with different concrete
 /// errors. The breaker compares a direct error's concrete name, or the
 /// immediate cause's name for a completion exception, with its allowlist.
-pub struct CircuitBreakerException {
+pub struct CircuitBreakerFailureError {
   class: CircuitBreakerFailureClass<'static>,
   cause: Option<Box<dyn Error + Send + Sync>>,
 }
 
-impl CircuitBreakerException {
+impl CircuitBreakerFailureError {
   /// The allowlist class of the breaker's own call timer expiration.
   ///
   /// Pekko's timer builds a concrete subclass of TimeoutException
@@ -68,13 +68,13 @@ impl CircuitBreakerException {
   }
 }
 
-impl fmt::Debug for CircuitBreakerException {
+impl fmt::Debug for CircuitBreakerFailureError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    formatter.debug_struct("CircuitBreakerException").field("cause", &self.cause).finish()
+    formatter.debug_struct("CircuitBreakerFailureError").field("cause", &self.cause).finish()
   }
 }
 
-impl fmt::Display for CircuitBreakerException {
+impl fmt::Display for CircuitBreakerFailureError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self.cause.as_deref() {
       | Some(error) => fmt::Display::fmt(error, formatter),
@@ -83,7 +83,7 @@ impl fmt::Display for CircuitBreakerException {
   }
 }
 
-impl Error for CircuitBreakerException {
+impl Error for CircuitBreakerFailureError {
   fn source(&self) -> Option<&(dyn Error + 'static)> {
     self.cause.as_deref().map(|error| error as &dyn Error)
   }

@@ -209,7 +209,7 @@ fn is_test_exception<T>(outcome: &Outcome<T>) -> bool {
   matches!(outcome, Err(CircuitBreakerError::Failed(TestException)))
 }
 
-fn is_open_exception<T>(outcome: &Outcome<T>) -> bool {
+fn is_open_error<T>(outcome: &Outcome<T>) -> bool {
   matches!(outcome, Err(CircuitBreakerError::Open(_)))
 }
 
@@ -220,7 +220,7 @@ fn is_timeout<T>(outcome: &Outcome<T>) -> bool {
 fn remaining<T>(outcome: &Outcome<T>) -> Duration {
   match outcome {
     | Err(CircuitBreakerError::Open(open)) => open.remaining_duration(),
-    | _ => panic!("expected CircuitBreakerOpenException"),
+    | _ => panic!("expected CircuitBreakerOpenError"),
   }
 }
 
@@ -345,7 +345,7 @@ fn sync_open_invokes_on_call_breaker_open_when_called_before_reset_timeout() {
   let breaker = long_reset_timeout_cb();
   assert!(is_test_exception(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
   check_latch(&breaker.open_latch);
-  assert!(is_open_exception(&breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestException>(breaker.say_hi()))));
+  assert!(is_open_error(&breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestException>(breaker.say_hi()))));
   check_latch(&breaker.call_breaker_open_latch);
 }
 
@@ -480,7 +480,7 @@ fn sync_half_open_invokes_on_call_breaker_open_while_executing_other() {
   let mut probe =
     Box::pin(breaker.cb().call_with_circuit_breaker(|| Ok(breaker.async_sleep(Duration::from_millis(250)))));
   assert!(poll(&mut probe).is_pending());
-  assert!(is_open_exception(&breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestException>(breaker.say_hi()))));
+  assert!(is_open_error(&breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestException>(breaker.say_hi()))));
   check_latch(&breaker.call_breaker_open_latch);
 }
 
@@ -663,7 +663,7 @@ fn async_open_throws_exceptions_when_called_before_reset_timeout() {
   let breaker = long_reset_timeout_cb();
   let _failed = await_result(breaker.cb().call_with_circuit_breaker(|| Ok(breaker.async_throw::<()>())));
   check_latch(&breaker.open_latch);
-  assert!(is_open_exception(&await_result(breaker.cb().call_with_circuit_breaker(|| Ok(breaker.async_say_hi())))));
+  assert!(is_open_error(&await_result(breaker.cb().call_with_circuit_breaker(|| Ok(breaker.async_say_hi())))));
 }
 
 // "transition to half-open on reset timeout"

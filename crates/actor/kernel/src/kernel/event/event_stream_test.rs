@@ -51,7 +51,7 @@ use crate::kernel::actor::logging::Info;
 use crate::kernel::actor::logging::InitializeLogger;
 use crate::kernel::actor::logging::LogEvent;
 use crate::kernel::actor::logging::LogLevel;
-use crate::kernel::actor::logging::LoggerInitializationException;
+use crate::kernel::actor::logging::LoggerInitializationError;
 use crate::kernel::actor::logging::LoggerInitialized;
 use crate::kernel::actor::logging::Warning;
 use crate::kernel::actor::setup::ActorSystemSetup;
@@ -697,7 +697,7 @@ fn start_default_loggers_fails_on_a_logger_that_does_not_answer() {
     world.stream.start_default_loggers(slice::from_ref(&silent), LogLevel::Info).expect_err("the start fails");
 
   assert_eq!(failure.to_string(), not_started(&name, "[TIMEOUT]"));
-  let cause = failure.with_cause_ref::<LoggerInitializationException, _>(|cause| String::from(cause.message()));
+  let cause = failure.with_cause_ref::<LoggerInitializationError, _>(|cause| String::from(cause.message()));
   assert_eq!(cause, Ok(Some(format!("Logger {name} did not respond with LoggerInitialized, sent instead [TIMEOUT]"))));
   let source = world.log_source();
   assert_eq!(

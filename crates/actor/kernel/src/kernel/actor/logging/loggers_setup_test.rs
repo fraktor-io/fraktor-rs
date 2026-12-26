@@ -37,7 +37,7 @@ use crate::kernel::actor::logging::Info;
 use crate::kernel::actor::logging::InitializeLogger;
 use crate::kernel::actor::logging::LogEvent;
 use crate::kernel::actor::logging::LogLevel;
-use crate::kernel::actor::logging::LoggerInitializationException;
+use crate::kernel::actor::logging::LoggerInitializationError;
 use crate::kernel::actor::logging::LoggerInitialized;
 use crate::kernel::actor::logging::LoggerSpec;
 use crate::kernel::actor::logging::LoggersSetup;
@@ -183,7 +183,7 @@ fn try_with_setup_returns_error_and_terminates_system_when_logger_fails_to_initi
   let failure = ActorSystem::try_with_setup("FailingLoggerBoot", Arc::new(ChannelBoundary::new()), setup)
     .expect_err("system startup must fail when a configured logger rejects InitializeLogger");
 
-  let cause = failure.with_cause_ref::<LoggerInitializationException, _>(|cause| String::from(cause.message()));
+  let cause = failure.with_cause_ref::<LoggerInitializationError, _>(|cause| String::from(cause.message()));
   assert_eq!(
     cause,
     Ok(Some(String::from("Logger log2-BadLogger did not respond with LoggerInitialized, sent instead wrong")))
@@ -210,7 +210,7 @@ fn try_with_setup_returns_error_and_terminates_system_when_logger_times_out() {
   let failure = ActorSystem::try_with_setup("TimeoutLoggerBoot", Arc::new(ChannelBoundary::new()), setup)
     .expect_err("system startup must fail when a configured logger times out");
 
-  let cause = failure.with_cause_ref::<LoggerInitializationException, _>(|cause| String::from(cause.message()));
+  let cause = failure.with_cause_ref::<LoggerInitializationError, _>(|cause| String::from(cause.message()));
   assert_eq!(
     cause,
     Ok(Some(String::from("Logger log2-SilentLogger did not respond with LoggerInitialized, sent instead [TIMEOUT]")))

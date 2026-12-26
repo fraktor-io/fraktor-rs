@@ -29,11 +29,11 @@ use core::fmt;
 /// `pekko.logger-startup-timeout` (`event/Logging.scala:216-243`). As the
 /// port's other exceptions, it displays its message only.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LoggerInitializationException {
+pub struct LoggerInitializationError {
   message: String,
 }
 
-impl LoggerInitializationException {
+impl LoggerInitializationError {
   /// The name Pekko's `toString` puts before the message.
   pub(crate) const PEKKO_CLASS_NAME: &'static str = "org.apache.pekko.event.Logging$LoggerInitializationException";
 
@@ -48,10 +48,10 @@ impl LoggerInitializationException {
   }
 }
 
-impl fmt::Display for LoggerInitializationException {
+impl fmt::Display for LoggerInitializationError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(&self.message)
   }
 }
 
-impl error::Error for LoggerInitializationException {}
+impl error::Error for LoggerInitializationError {}

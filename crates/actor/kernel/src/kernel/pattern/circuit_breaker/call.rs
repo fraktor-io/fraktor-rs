@@ -25,7 +25,7 @@ use core::time::Duration;
 
 use fraktor_actor_kernel_domain::pattern::CircuitBreakerPhase;
 
-use super::{CallSettlement, CircuitBreakerError, CircuitBreakerOpenException, CircuitBreakerShared};
+use super::{CallSettlement, CircuitBreakerError, CircuitBreakerOpenError, CircuitBreakerShared};
 use crate::kernel::actor::scheduler::{
   Cancellable, FnSchedulerTask, InlineTaskExecutor, ScheduleError, SchedulerTask, TaskExecutor,
 };
@@ -104,7 +104,7 @@ where
   T: Send + 'static,
   E: Send + 'static,
 {
-  pub(crate) fn refused(open: CircuitBreakerOpenException) -> Self {
+  pub(crate) fn refused(open: CircuitBreakerOpenError) -> Self {
     Self { state: CallState::Ended(Err(CircuitBreakerError::Open(open))) }
   }
 
