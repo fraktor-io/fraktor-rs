@@ -438,23 +438,28 @@ fn daemon_msg_create_rejects_each_mutant() {
     // The runner stops at the first difference, so it leaves the walks behind that one unread.
     for walk in if is_cache_mode() { cached_walks(&entry_id) } else { vec![] } {
       let (driver, log) = drive(&step, Harness::new());
-      let outcome = ItfRunner::replay_bytes(&walk, driver);
-      if outcome.is_err() {
+      let outcome = ItfRunner::replay_bytes(&serde_json::to_vec(&walk).expect("JSON"), driver);
+      if takes(&walk, &action) {
         log.assert_rejected(outcome, &[&action], governed);
       } else {
-        assert!(!log.assert_followed(outcome).contains(&action), "a walk of `{step}` agrees with its wrong step");
+        log.assert_followed(outcome);
       }
     }
   }
 }
 
 /// The verified walks of a cache entry, each as a trace of its own.
-fn cached_walks(entry_id: &str) -> Vec<Vec<u8>> {
+fn cached_walks(entry_id: &str) -> Vec<Value> {
   let root = CacheVerifier::discover_repo_root(Path::new(env!("CARGO_MANIFEST_DIR"))).expect("the repository");
   let bundle =
     CacheVerifier::open(&root).expect("the cache").verify_and_load_trace(entry_id).expect("a verified entry");
   let bundle: Value = serde_json::from_slice(&bundle).expect("JSON");
   let walks = bundle["traces"].as_array().expect("a bundle of walks");
   assert!(!walks.is_empty(), "`{entry_id}` has no walks");
-  walks.iter().map(|walk| serde_json::to_vec(walk).expect("JSON")).collect()
+  walks.clone()
+}
+
+/// Whether a walk takes `action` at some step.
+fn takes(walk: &Value, action: &str) -> bool {
+  walk["states"].as_array().expect("the states of a walk").iter().any(|state| state["mbt::actionTaken"] == action)
 }
