@@ -55,14 +55,14 @@ fn engines(certificates: &Certificates, client: &Identity, version: Version) -> 
   ))
 }
 
-fn server(certificates: &Certificates, version: Version) -> Option<Connection> {
+fn server(certificates: &Certificates, version: Version) -> Connection {
   let config = certificates.server_config(&certificates.server, version);
-  Some(ServerConnection::new(config).expect("server").into())
+  ServerConnection::new(config).expect("server").into()
 }
 
-fn client(certificates: &Certificates, own: Option<&Identity>, version: Version) -> Option<Connection> {
+fn client(certificates: &Certificates, own: Option<&Identity>, version: Version) -> Connection {
   let name = ServerName::try_from(HOST).expect("name");
-  Some(ClientConnection::new(certificates.client_config(own, version), name).expect("client").into())
+  ClientConnection::new(certificates.client_config(own, version), name).expect("client").into()
 }
 
 fn payload(length: usize) -> Vec<u8> {
@@ -79,8 +79,8 @@ fn carry_large_payloads_in_both_directions() {
     let mut connections = vec![node.connect(&plain, None), node.accept(&plain, None)];
     for version in [&TLS13, &TLS12] {
       let flows = node.flows(&settings(true, |_| {}), Some(engines(&certificates, &certificates.client, version)));
-      connections.push(node.connect(&flows, server(&certificates, version)));
-      connections.push(node.accept(&flows, client(&certificates, Some(&certificates.client), version)));
+      connections.push(node.connect(&flows, Some(server(&certificates, version))));
+      connections.push(node.accept(&flows, Some(client(&certificates, Some(&certificates.client), version))));
     }
     for (connection, peer) in connections {
       connection.greet(&peer);
@@ -104,7 +104,7 @@ fn put_records_together_from_single_bytes() {
   for adaptor in ADAPTORS {
     let node = Node::start(adaptor);
     let flows = node.flows(&settings(true, |_| {}), Some(engines(&certificates, &certificates.client, &TLS13)));
-    let (connection, peer) = node.connect(&flows, server(&certificates, &TLS13));
+    let (connection, peer) = node.connect(&flows, Some(server(&certificates, &TLS13)));
     connection.greet(&peer);
     peer.send_in_pieces(&bytes, 1);
     eventually("bytes are missing", || connection.output.len() == 1 + bytes.len());
@@ -133,9 +133,9 @@ fn ask_the_engine_provider_with_the_right_host() {
     let provider = provider.with_client_verifier(ask("client")).with_server_verifier(ask("server"));
     let node = Node::start(adaptor);
     let flows = node.flows(&settings(true, |_| {}), Some(Arc::new(provider)));
-    let (outbound, peer) = node.connect(&flows, server(&certificates, &TLS13));
+    let (outbound, peer) = node.connect(&flows, Some(server(&certificates, &TLS13)));
     outbound.greet(&peer);
-    let (inbound, peer) = node.accept(&flows, client(&certificates, Some(&certificates.client), &TLS13));
+    let (inbound, peer) = node.accept(&flows, Some(client(&certificates, Some(&certificates.client), &TLS13)));
     inbound.greet(&peer);
 
     let asked = asked.lock().expect("asked");
@@ -159,7 +159,7 @@ fn tell_a_peer_with_a_bad_certificate_why() {
   for adaptor in ADAPTORS {
     let node = Node::start(adaptor);
     let flows = node.flows(&settings(true, |_| {}), Some(engines(&certificates, &certificates.client, &TLS13)));
-    let (inbound, peer) = node.accept(&flows, client(&certificates, None, &TLS13));
+    let (inbound, peer) = node.accept(&flows, Some(client(&certificates, None, &TLS13)));
     assert!(inbound.failure().contains("certificate"), "{}", inbound.failure());
     eventually("no alert", || peer.refusal().is_some());
     assert_eq!(peer.refusal(), Some(Error::AlertReceived(AlertDescription::CertificateRequired)), "{adaptor:?}");
@@ -178,8 +178,8 @@ fn answer_a_peer_that_waits_with_an_open_transport() {
       let flows = node.flows(&settings(true, |_| {}), Some(engines(&certificates, &certificates.client, version)));
       for input_ends_first in [true, false] {
         for (connection, peer) in [
-          node.connect(&flows, server(&certificates, version)),
-          node.accept(&flows, client(&certificates, Some(&certificates.client), version)),
+          node.connect(&flows, Some(server(&certificates, version))),
+          node.accept(&flows, Some(client(&certificates, Some(&certificates.client), version))),
         ] {
           connection.greet(&peer);
           if input_ends_first {
