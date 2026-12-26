@@ -506,7 +506,11 @@ fn a_linked_difference_needs_its_own_note() {
   // A day that the entry does not have is no approval, and a note counts for the entry that it
   // names.
   let at_the_note = format!("{NOTED}:2: error[qnt-spec-lint/caution-link");
-  with_note("// CAUTION (2026-12-23, #7): it differs.").lint().fails_with(&[&at_the_note]);
+  let tree = with_note("// CAUTION (2026-12-23, #7): it differs.");
+  tree.lint().fails_with(&[&at_the_note]);
+  // An entry that nobody can see needs no note, whatever the day is.
+  tree.write(LASTING, &entry("#7", "—", "api_visible: false\n"));
+  tree.lint().passes();
   let tree = with_note(&format!("// CAUTION (2026-12-24, #7): see 7-other.yaml.\n//\n{named}"));
   tree.write("docs/pekko-differences/7-other.yaml", &entry("#7", "—", ""));
   tree.lint().fails_with(&[&at_the_note]);
