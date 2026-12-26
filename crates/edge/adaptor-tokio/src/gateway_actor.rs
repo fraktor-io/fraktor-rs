@@ -35,14 +35,15 @@ pub(crate) struct GatewayActor {
 impl GatewayActor {
   pub(crate) fn new(gateway: TokioEdgeGateway) -> Self {
     let session = EdgeGatewaySession::new(gateway.profile, gateway.offline_policy);
-    let pending_asks = PendingAsks::new(gateway.profile);
-    Self { gateway, session, pending_asks, server: JoinSet::new() }
+    Self { gateway, session, pending_asks: PendingAsks::default(), server: JoinSet::new() }
   }
 
   fn on_link_event(&mut self, event: LinkEvent, context: &ActorContext<'_>) {
     if let Some(link) = self.session.link_mut() {
       link.start_turn();
     }
+    // A message can answer only what was sent before it arrived.
+    let sent = self.pending_asks.sent(self.session.queued_messages());
     let delivered = match event {
       | LinkEvent::Opened(mut link, _offer) => {
         link.start_turn();
@@ -51,7 +52,7 @@ impl GatewayActor {
       | LinkEvent::Ready => self.session.exchange(),
     };
     for message in delivered {
-      match self.pending_asks.take_live(message.target()) {
+      match self.pending_asks.take_answered(message.target(), sent) {
         | Some(waiter) => waiter.tell(message, context.self_ref()),
         | None => self.gateway.receiver.tell(message, context.self_ref()),
       }
@@ -61,12 +62,11 @@ impl GatewayActor {
   fn forward(&mut self, message: &EdgeMessage, context: &ActorContext<'_>) {
     let sender = context.sender();
     match self.session.tell(message) {
-      | Ok(EdgeTellOutcome::Sent | EdgeTellOutcome::Queued) => {
-        self.pending_asks.register_if_ask(message.target(), sender);
-      },
+      | Ok(EdgeTellOutcome::Sent | EdgeTellOutcome::Queued) => self.pending_asks.accept(message.target(), sender),
       | Ok(EdgeTellOutcome::QueuedAfterEviction(evicted)) => {
+        self.pending_asks.accept(message.target(), sender);
+        self.pending_asks.evict(self.session.queued_messages());
         dead_letter(evicted, context);
-        self.pending_asks.register_if_ask(message.target(), sender);
       },
       | Ok(EdgeTellOutcome::Dropped) | Err(_) => {
         let letter = DeadLetter::new(message.clone(), sender, context.self_ref());

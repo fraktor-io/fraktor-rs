@@ -2,7 +2,7 @@
 
 //! Cluster side: an actor system that runs the gateway.
 
-use std::{net::SocketAddr, time::Duration};
+use std::{future::Future, net::SocketAddr, time::Duration};
 
 use fraktor_actor::adaptor::{spawn_system, SpawnedActorSystem};
 use fraktor_actor_kernel::kernel::{
@@ -17,8 +17,12 @@ use fraktor_actor_kernel::kernel::{
   },
   event::EventClass,
   message::Message,
+  timing::timeout::Timeout,
 };
-use fraktor_edge_adaptor_tokio::TokioEdgeGateway;
+use fraktor_edge_adaptor_tokio::{
+  hub::{EdgeDeviceId, LookupDevice, TokioEdgeHub},
+  TokioEdgeGateway,
+};
 use fraktor_edge_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
 use fraktor_edge_kernel::message::{EdgeActorId, EdgeMessage};
 use tokio::{
@@ -29,6 +33,9 @@ use tokio::{
 };
 
 use crate::test_time::{dilated, within_deadline};
+
+/// Name under which the hub of [`Host::start_hub`] knows every device.
+const DEVICE: &str = "device";
 
 /// Hands edge messages, and those inside dead letters, to the test.
 struct Collector(UnboundedSender<EdgeMessage>);
@@ -50,6 +57,10 @@ impl Actor for Collector {
   }
 }
 
+fn ask_timeout() -> Timeout {
+  Timeout::new(dilated(Duration::from_secs(5)))
+}
+
 pub(crate) struct Host {
   pub(crate) address: SocketAddr,
   system: SpawnedActorSystem,
@@ -64,20 +75,50 @@ pub(crate) struct Host {
 impl Host {
   /// Starts a gateway with the constrained profile on a free port.
   pub(crate) async fn start(name: &str, policy: EdgeOfflinePolicy) -> Self {
+    Self::start_actor(name, |listener, receiver| {
+      TokioEdgeGateway::new(listener, Handle::current(), EdgeProfile::constrained(), policy, receiver).into_props()
+    })
+    .await
+  }
+
+  /// Starts a hub in place of the gateway. See [`Self::use_proxy`].
+  pub(crate) async fn start_hub(name: &str, policy: EdgeOfflinePolicy) -> Self {
+    Self::start_actor(name, |listener, receiver| {
+      TokioEdgeHub::new(Handle::current(), EdgeProfile::constrained(), policy, receiver)
+        .with_tcp_listener(listener)
+        .with_authenticator(|_| EdgeDeviceId::new(DEVICE))
+        .into_props()
+    })
+    .await
+  }
+
+  async fn start_actor(name: &str, recipe: impl FnOnce(TcpListener, ActorRef) -> Props) -> Self {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let address = listener.local_addr().expect("address");
-    let runtime = Handle::current();
     let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
     let (system, (recipe, gateway, receiver, messages, dead_letters)) =
-      spawn_system(&runtime.clone(), name, setup, |system| {
+      spawn_system(&Handle::current(), name, setup, |system| {
         let (receiver, messages) = Collector::spawn(system);
         let (listener_of_losses, dead_letters) = Collector::spawn(system);
         system.event_stream().subscribe(Some(listener_of_losses), EventClass::of::<DeadLetter>());
-        let gateway = TokioEdgeGateway::new(listener, runtime, EdgeProfile::constrained(), policy, receiver.clone());
-        let recipe = gateway.into_props();
+        let recipe = recipe(listener, receiver.clone());
         (recipe.clone(), system.actor_of(recipe), receiver, messages, dead_letters)
       });
     Self { address, system, _recipe: recipe, gateway, receiver, messages, dead_letters }
+  }
+
+  /// Talks to the proxy of the connected device from now on, instead of to the hub.
+  pub(crate) async fn use_proxy(&mut self) {
+    let device = EdgeDeviceId::new(DEVICE).expect("a name");
+    let found = self.gateway.ask_with_timeout(LookupDevice::new(device), ask_timeout()).await.expect("the hub answers");
+    let proxy = found.downcast_ref::<Option<ActorRef>>().expect("the answer to a lookup").clone();
+    self.gateway = proxy.expect("the device is connected");
+  }
+
+  /// Asks the device at once, and returns the reply to wait for.
+  pub(crate) fn ask(&self, message: EdgeMessage) -> impl Future<Output = EdgeMessage> {
+    let reply = self.gateway.ask_with_timeout(message, ask_timeout());
+    async { reply.await.expect("a reply").downcast_ref::<EdgeMessage>().expect("an edge message").clone() }
   }
 
   pub(crate) fn tell(&self, message: EdgeMessage) {

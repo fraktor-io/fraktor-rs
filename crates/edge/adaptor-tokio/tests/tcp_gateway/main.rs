@@ -2,6 +2,7 @@
 
 //! Tests of the gateway over real TCP connections, with an actor system and an edge device.
 
+mod ask_replies_test;
 mod connection_test;
 mod host;
 mod raw_device;
