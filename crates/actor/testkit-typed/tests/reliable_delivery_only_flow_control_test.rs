@@ -16,13 +16,31 @@
 
 //! Consumer controllers that use flow control and do not ask for lost messages again (#433).
 
-use fraktor_actor_typed::delivery::{Delivery, RequestNext};
-use quint_connect::runner::{Config, RunConfig};
+use std::{
+  rc::Rc,
+  sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+  },
+};
+
+use fraktor_actor_typed::{
+  behavior::Behaviors,
+  delivery::{Confirmed, ConsumerController, Delivery, ProducerController, RequestNext},
+};
+use fraktor_testkit_itf::replay::ReplayDriver;
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Driver, Result, Step,
+};
 use serde::Deserialize;
 
 use super::{
-  reliable_delivery_path::{asked, flow_control_path, settings, Asked, DeliveryPath},
-  reliable_delivery_walk::{replay, replay_mutant, Divergence, Walk},
+  reliable_delivery_path::{asked, flow_control_path, settings, Asked, DeliveryPath, Inbox},
+  reliable_delivery_retry_test::{settle, DebugFilter, ManualClock},
+  reliable_delivery_walk::{
+    cached, divergence, mutant_copy, replay_cached, replay_cached_mutant, Divergence, Snapshot, Walk, WalkDriver,
+  },
 };
 
 const SPEC: &str = "../typed/specs/interface/typed_delivery_only_flow_control_contract.qnt";
@@ -65,6 +83,59 @@ fn a_replacement_without_resending_receives_messages_sent_before_its_first_confi
   path.send(4, false);
   path.confirm(&second);
   path.receive(4);
+}
+
+// ProducerControllerImpl.scala:417-425 and 511-521: every request sets `supportResend`, also a late
+// one of a replaced consumer. A message sent after it goes to the new consumer at once. The message
+// that is held for the new consumer stays (#2394).
+#[test]
+fn a_late_request_of_a_replaced_consumer_turns_resending_off() {
+  let (mut kit, _clock) = ManualClock::kit("ReliableDeliveryLateFlowControlRequest");
+  let requests = Inbox::<RequestNext<u64>>::new(&kit);
+  let lose_request = Arc::new(AtomicBool::new(true));
+  let producer = kit.spawn(Behaviors::intercept(
+    move || {
+      let lose_request = Arc::clone(&lose_request);
+      DebugFilter(move |message: &str| !(message.contains("Request {") && lose_request.swap(false, Ordering::SeqCst)))
+    },
+    ProducerController::create("p"),
+  ));
+  producer.tell(ProducerController::start(requests.actor_ref.clone()));
+  let deliveries = Inbox::<Delivery<u64>>::new(&kit);
+  let replaced = kit.spawn(ConsumerController::with_settings(settings(4, true)));
+  replaced.tell(ConsumerController::start(deliveries.actor_ref.clone()));
+  replaced.tell(ConsumerController::register_to_producer_controller(producer.clone()));
+  settle(&kit);
+
+  // The request that belongs to 1 is lost, so the producer controller still keeps 1.
+  requests.take().expect("a request for 1").send_next_to.tell(1);
+  settle(&kit);
+  let first = deliveries.take().expect("a delivery of 1");
+  let connect = || {
+    let consumer = Inbox::<ConsumerController<u64>>::new(&kit);
+    producer.tell(ProducerController::register_consumer(consumer.actor_ref.clone()));
+    settle(&kit);
+    consumer
+  };
+  let sequence = |consumer: &Inbox<ConsumerController<u64>>| {
+    consumer.take().map(|message| {
+      let text = format!("{message:?}");
+      let start = text.find("seq_nr: ").expect("a sequenced message") + "seq_nr: ".len();
+      text[start..].split(',').next().expect("a sequence").parse::<u64>().expect("a number")
+    })
+  };
+  let second = connect();
+  assert_eq!(sequence(&second), Some(1), "1 is held for the new consumer");
+
+  first.confirm_to.tell(Confirmed);
+  settle(&kit);
+  requests.take().expect("the late request asks for 2").send_next_to.tell(2);
+  settle(&kit);
+  assert_eq!(sequence(&second), Some(2), "2 does not wait for the confirmation of 1");
+
+  let third = connect();
+  assert_eq!(sequence(&third), Some(1), "the late request does not drop 1");
+  kit.shutdown_test_kit();
 }
 
 /// Whether the producer was asked for a message, as a part of the producer controller's state.
@@ -149,11 +220,19 @@ impl Walk for FlowWalk {
   }
 }
 
-fn config() -> Config<RunConfig> {
+impl Driver for WalkDriver<FlowWalk> {
+  type State = Snapshot<Observation>;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
+}
+
+fn config(spec: &str) -> Config<RunConfig> {
   Config {
     test_name: "typed_delivery_only_flow_control".to_owned(),
     gen_config: RunConfig {
-      spec: SPEC.to_owned(),
+      spec: spec.to_owned(),
       main: Some("typed_delivery_only_flow_control".to_owned()),
       init: None,
       step: Some("step".to_owned()),
@@ -164,14 +243,33 @@ fn config() -> Config<RunConfig> {
   }
 }
 
+fn run_mbt(spec: &str, driver: WalkDriver<FlowWalk>) -> Result {
+  let config = config(spec);
+  if cached() {
+    return replay_cached(&config, driver);
+  }
+  run_test(driver, config)
+}
+
+fn assert_rejects_mutants(spec: &str, name: &str, from: &str, to: &str, driver: WalkDriver<FlowWalk>) -> Result {
+  if cached() {
+    return replay_cached_mutant(spec, name, driver);
+  }
+  let copy = mutant_copy(spec, from, to);
+  run_mbt(copy.path().to_str().expect("a UTF-8 path"), driver)
+}
+
 fn mutant(name: &str, from: &str, to: &str) -> Divergence<Observation> {
-  replay_mutant::<FlowWalk>(config(), name, from, to)
+  let driver = WalkDriver::default();
+  let mismatch = Rc::clone(&driver.mismatch);
+  let replayed = assert_rejects_mutants(SPEC, name, from, to, driver);
+  divergence(replayed, &mismatch)
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn only_flow_control_matches_quint() {
-  replay::<FlowWalk>(config()).expect("flow control matches typed_delivery_only_flow_control_contract.qnt");
+  run_mbt(SPEC, WalkDriver::default()).expect("flow control matches typed_delivery_only_flow_control_contract.qnt");
 }
 
 #[test]

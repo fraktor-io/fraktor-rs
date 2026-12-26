@@ -21,10 +21,11 @@ use std::{cell::RefCell, fmt::Debug, fs, io, path::Path, rc::Rc};
 
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
-  runner::{run_test, Config, RunConfig},
-  Driver, Result, State, Step,
+  runner::{Config, RunConfig},
+  Result, State,
 };
 use serde::{de::DeserializeOwned, Deserialize};
+use tempfile::NamedTempFile;
 
 /// One walk on the real controllers.
 pub(super) trait Walk: Sized {
@@ -46,7 +47,7 @@ pub(super) struct Divergence<O> {
   pub(super) actual: O,
 }
 
-type Mismatch<O> = Rc<RefCell<Option<Divergence<O>>>>;
+pub(super) type Mismatch<O> = Rc<RefCell<Option<Divergence<O>>>>;
 
 #[derive(Debug, Deserialize)]
 #[serde(from = "O", bound = "O: DeserializeOwned")]
@@ -85,10 +86,11 @@ impl<W: Walk> State<WalkDriver<W>> for Snapshot<W::Observation> {
   }
 }
 
+/// Plays the steps of a trace on a walk. The test file of each walk implements `Driver` for it.
 pub(super) struct WalkDriver<W: Walk> {
   walk: Option<W>,
   action: String,
-  mismatch: Mismatch<W::Observation>,
+  pub(super) mismatch: Mismatch<W::Observation>,
 }
 
 impl<W: Walk> Default for WalkDriver<W> {
@@ -115,49 +117,33 @@ impl<W: Walk> ReplayDriver for WalkDriver<W> {
   }
 }
 
-impl<W: Walk> Driver for WalkDriver<W> {
-  type State = Snapshot<W::Observation>;
-
-  fn step(&mut self, step: &Step) -> Result {
-    ReplayDriver::step(self, step)
-  }
-}
-
-fn cached() -> bool {
+pub(super) fn cached() -> bool {
   ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache
 }
 
-pub(super) fn replay<W: Walk>(config: Config<RunConfig>) -> Result {
-  let driver = WalkDriver::<W>::default();
-  if cached() {
-    return ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver);
-  }
-  run_test(driver, config)
+/// Replays the cached traces of `config`.
+pub(super) fn replay_cached<W: Walk>(config: &Config<RunConfig>, driver: WalkDriver<W>) -> Result {
+  ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), config, driver)
 }
 
-/// Replays the contract of `config` with `from` replaced by `to`, which must differ from the
-/// controllers. The cached entry of it is `<contract>/mutant/<name>`.
-pub(super) fn replay_mutant<W: Walk>(
-  mut config: Config<RunConfig>,
-  name: &str,
-  from: &str,
-  to: &str,
-) -> Divergence<W::Observation> {
-  let driver = WalkDriver::<W>::default();
-  let mismatch = Rc::clone(&driver.mismatch);
-  let error = if cached() {
-    let contract = Path::new(&config.gen_config.spec).file_stem().expect("a contract").to_string_lossy();
-    let entry = format!("{contract}/mutant/{name}");
-    ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &entry, driver)
-  } else {
-    let source = fs::read_to_string(&config.gen_config.spec).expect("read the contract");
-    assert_eq!(source.matches(from).count(), 1, "mutant target `{from}`");
-    let temp = tempfile::Builder::new().suffix(".qnt").tempfile().expect("create temp spec");
-    fs::write(temp.path(), source.replace(from, to)).expect("write the mutant");
-    config.gen_config.spec = temp.path().to_string_lossy().into_owned();
-    run_test(driver, config)
-  }
-  .expect_err("the mutant must diverge from the controllers");
+/// Replays the cached traces of the broken version `name` of `spec`.
+pub(super) fn replay_cached_mutant<W: Walk>(spec: &str, name: &str, driver: WalkDriver<W>) -> Result {
+  let contract = Path::new(spec).file_stem().expect("a contract").to_string_lossy();
+  ItfRunner::replay_entry(Path::new(env!("CARGO_MANIFEST_DIR")), &format!("{contract}/mutant/{name}"), driver)
+}
+
+/// Writes `spec` with `from` replaced by `to`.
+pub(super) fn mutant_copy(spec: &str, from: &str, to: &str) -> NamedTempFile {
+  let source = fs::read_to_string(spec).expect("read the contract");
+  assert_eq!(source.matches(from).count(), 1, "mutant target `{from}`");
+  let copy = tempfile::Builder::new().suffix(".qnt").tempfile().expect("create temp spec");
+  fs::write(copy.path(), source.replace(from, to)).expect("write the mutant");
+  copy
+}
+
+/// The state that made the replay of a broken version fail.
+pub(super) fn divergence<O: Debug>(replayed: Result, mismatch: &Mismatch<O>) -> Divergence<O> {
+  let error = replayed.expect_err("the mutant must diverge from the controllers");
   let recorded = mismatch.borrow_mut().take();
   recorded.unwrap_or_else(|| panic!("the mutant must record a state divergence: {error:#}"))
 }
