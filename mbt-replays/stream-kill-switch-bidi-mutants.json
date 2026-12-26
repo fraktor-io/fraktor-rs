@@ -1,0 +1,13 @@
+{
+  "spec": "crates/stream/kernel/specs/interface/kill_switch_bidi_contract.qnt",
+  "source": "crates/stream/kernel/tests/quint_replays/kill_switch_bidi_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-stream-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Stream kernel MBT",
+  "test": "kill_switch_bidi_mbt_test::kill_switch_bidi_rejects_the_mutants"
+}

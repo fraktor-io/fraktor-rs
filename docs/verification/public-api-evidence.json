@@ -4268,17 +4268,19 @@
     "scope": "asInputStream \u306e\u6bb5\u306f\u5f85\u3061\u884c\u5217\u306b\u7a7a\u304d\u304c 2 \u3064\u4ee5\u4e0a\u3042\u308b\u3068\u304d\u3060\u3051 pull \u3057\u3001\u8aad\u307f\u624b\u306f\u8aad\u307f\u5207\u3063\u305f\u30c1\u30e3\u30f3\u30af\u3060\u3051\u3092\u77e5\u3089\u305b\u3001close \u306f\u9014\u4e2d\u306e\u30c1\u30e3\u30f3\u30af\u3092\u77e5\u3089\u305b\u305a\u306b\u6368\u3066\u3066\u6bb5\u3092\u5b8c\u4e86\u3055\u305b\u3001\u6b62\u307e\u3063\u305f\u6bb5\u306f\u8aad\u307f\u624b\u3092\u5931\u6557\u3067\u8d77\u3053\u3059\u3002"
   },
   "stream-converter-output-source": {
-    "quint": [
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#writerWrite",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#writerBlocks",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#stageEmitSend",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#writerClose",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#outStageStops",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#permitsConserved",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#writerBlockedOnlyWithoutPermits",
-      "crates/stream/kernel/specs/interface/io_stream_converters_contract.qnt#stoppedStageReleasesWriter"
+    "mbt": [
+      "stream-output-stream-source"
     ],
-    "scope": "asOutputStream acquires one buffer permit per chunk, releases it when emitted downstream, drains queued chunks on close without truncation, and wakes any blocked writer when the stage stops."
+    "quint": [
+      "crates/stream/kernel/specs/interface/output_stream_source_contract.qnt#permitsAreConserved",
+      "crates/stream/kernel/specs/interface/output_stream_source_contract.qnt#writerWaitsOnlyForAPermit",
+      "crates/stream/kernel/specs/interface/output_stream_source_contract.qnt#closeDoesNotTruncate",
+      "crates/stream/kernel/specs/interface/output_stream_source_contract.qnt#acceptedChunksArriveInOrder",
+      "crates/stream/kernel/specs/interface/output_stream_source_contract.qnt#closingEndsWithTheLastChunk",
+      "crates/stream/kernel/specs/interface/output_stream_source_contract.qnt#everyWriteIsAnswered",
+      "crates/stream/kernel/specs/interface/output_stream_source_contract.qnt#closeIsAnswered"
+    ],
+    "scope": "asOutputStream takes one permit per chunk and gives it back when the chunk is pushed, emits every accepted chunk before the completion that close asks for, chunks written during that drain included, and answers a waiting writer, a chunk on its way and a close on its way when the stage stops."
   },
   "stream-converter-pull": {
     "lean": [
@@ -4589,12 +4591,14 @@
       "tools/lean/product/StreamStage8/Proofs.lean#listener_before_signal_is_registered"
     ],
     "mbt": [
-      "stream-kill-switch"
+      "stream-kill-switch",
+      "stream-kill-switch-bidi"
     ],
     "quint": [
-      "crates/stream/kernel/specs/interface/kill_switch_contract.qnt#invariant"
+      "crates/stream/kernel/specs/interface/kill_switch_contract.qnt#invariant",
+      "crates/stream/kernel/specs/interface/kill_switch_bidi_contract.qnt#invariant"
     ],
-    "scope": "\u6700\u521d\u306e shutdown \u304b abort \u3060\u3051\u304c\u7d50\u679c\u3092\u6c7a\u3081\u3001\u767b\u9332\u4e2d\u306e\u6d41\u308c\u3092\u30ed\u30c3\u30af\u306e\u5916\u3067\u5b8c\u4e86\u304b\u5931\u6557\u306b\u5c0e\u304d\u3001\u7d50\u679c\u304c\u6c7a\u307e\u3063\u305f\u5f8c\u306b materialize \u3057\u305f\u6d41\u308c\u306f\u958b\u59cb\u6642\u306b\u7d42\u308f\u308b\u3002\u6b62\u307e\u3063\u305f\u6d41\u308c\u306f\u767b\u9332\u3092\u5916\u3057\u3001\u5c4a\u3044\u3066\u3044\u306a\u3044\u77e5\u3089\u305b\u306f\u6368\u3066\u308b\u3002"
+    "scope": "\u6700\u521d\u306e shutdown \u304b abort \u3060\u3051\u304c\u7d50\u679c\u3092\u6c7a\u3081\u3001\u767b\u9332\u4e2d\u306e\u6d41\u308c\u3092\u30ed\u30c3\u30af\u306e\u5916\u3067\u5b8c\u4e86\u304b\u5931\u6557\u306b\u5c0e\u304d\u3001\u7d50\u679c\u304c\u6c7a\u307e\u3063\u305f\u5f8c\u306b materialize \u3057\u305f\u6d41\u308c\u306f\u958b\u59cb\u6642\u306b\u7d42\u308f\u308b\u3002\u6b62\u307e\u3063\u305f\u6d41\u308c\u306f\u767b\u9332\u3092\u5916\u3057\u3001\u5c4a\u3044\u3066\u3044\u306a\u3044\u77e5\u3089\u305b\u306f\u6368\u3066\u308b\u3002 The two ways of a bidi switch end independently of each other until the switch ends the ways that are still open."
   },
   "stream-lazy-future-unfold": {
     "mbt": [
