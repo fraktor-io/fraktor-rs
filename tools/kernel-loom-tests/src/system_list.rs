@@ -224,5 +224,5 @@ fn send_suspend(mailbox: &Arc<Mailbox<Recorder>>) -> Option<MailboxRun<Recorder>
 fn assert_both_handled(mailbox: &Mailbox<Recorder>) {
   let CloseDrain { system, cell, .. } = mailbox.close();
   assert!(system.is_empty(), "nobody runs the mailbox, and its list still holds {system:?}");
-  assert_eq!(cell.expect("the last run put the cell back").handled, ["Create", "Suspend"]);
+  assert_eq!(cell.expect("the last run put the cell back").handled, ["Create { failure: None }", "Suspend"]);
 }
