@@ -23,6 +23,12 @@
 
 extern crate fraktor_actor;
 
+mod support {
+  mod flow_bench;
+
+  pub(super) use flow_bench::flow_between;
+}
+
 use std::{
   collections::BTreeMap,
   sync::{Arc, Mutex},
@@ -31,13 +37,14 @@ use std::{
 use fraktor_stream_kernel::{
   async_time::FlowWithContext,
   kernel::{
+    dsl::Flow,
     error::StreamError,
-    interpreter::{Connection, GraphInterpreter},
     shape::{InletId, OutletId},
-    stage::{InHandler, OutHandler, StageContext, StageLogic},
+    stage::{InHandler, OutHandler, StageContext},
   },
 };
 use serde::Deserialize;
+use support::flow_between;
 
 #[derive(Deserialize)]
 struct TraceRow {
@@ -89,17 +96,11 @@ fn run<I: Send + 'static, O: Send + 'static, C: Send + 'static>(
 ) -> Vec<(O, C)> {
   let script = Arc::new(Mutex::new(input));
   let output = Arc::new(Mutex::new(Vec::new()));
-  let mut upstream = StageLogic::new(vec![], vec![0]);
-  upstream.set_out_handler(0, Box::new(Script(script)));
-  let stage = flow.build_stage_logic(0, 1);
-  let mut downstream = StageLogic::new(vec![1], vec![]);
-  downstream.set_in_handler(0, Box::new(Collect(output.clone())));
-  let mut interpreter = GraphInterpreter::new(
-    vec![upstream, stage, downstream],
-    vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))],
-  );
+  let collected = output.clone();
+  let (mut interpreter, sink) =
+    flow_between(&flow.as_flow(), move || Script(script.clone()), move || Collect(collected.clone()));
   interpreter.init();
-  interpreter.with_stage_context(2, |cx| cx.pull(InletId::new(0))).expect("downstream").expect("pull");
+  interpreter.with_stage_context(sink, |cx| cx.pull(InletId::new(0))).expect("downstream").expect("pull");
   interpreter.execute(10_000);
   drop(interpreter);
   Arc::try_unwrap(output).map_err(|_| "the stages are dropped").expect("sole owner").into_inner().expect("collect")
@@ -136,27 +137,28 @@ fn replay_run(run_name: &str, rows: &[TraceRow]) -> Result<(), Box<Divergence>> 
     match row.action.as_str() {
       | "init" => {},
       | "mapOrFilterPreserveCtx" => {
-        let flow = FlowWithContext::<(i32, String), i32, String>::from_tuples().map(|i| i * 10).filter(|i| *i != 20);
-        let out = run(flow, input());
-        m.ctx_swapped |= out.iter().any(|(element, ctx)| *ctx != format!("ctx-{}", element / 10));
+        let tens = Flow::from_function(|(i, ctx): (i32, String)| (i * 10, ctx));
+        let not_twenty = FlowWithContext::<(i32, String), i32, String>::identity().map(|i| i).filter(|i| *i != 20);
+        let out = run(FlowWithContext::from_tuples(tens).via(not_twenty), input());
+        m.ctx_swapped |= out.len() != 3 || out.iter().any(|(element, ctx)| *ctx != format!("ctx-{}", element / 10));
         m.pair_count += 1;
       },
       | "mapConcatDuplicateCtx" => {
-        let flow = FlowWithContext::<(i32, String), i32, String>::from_tuples().map_concat(|i| vec![i, i, i]);
+        let flow = FlowWithContext::<(i32, String), i32, String>::identity().map_concat(|i| vec![i, i, i]);
         let out = run(flow, input());
         m.map_concat_origin_ctx_kept &=
           out.len() == 12 && out.iter().all(|(element, ctx)| *ctx == format!("ctx-{element}"));
         m.map_concat_expanded += 1;
       },
       | "groupEmitPair" => {
-        let flow = FlowWithContext::<(i32, String), i32, String>::from_tuples().take(2).grouped(2);
+        let flow = FlowWithContext::<(i32, String), i32, String>::identity().take(2).grouped(2);
         let out = run(flow, input());
         let (elements, contexts) = out.into_iter().next().expect("one group");
         m.grouped_elem_len += i64::from(!elements.is_empty());
         m.grouped_ctx_len += i64::from(contexts.len() == elements.len() && !contexts.is_empty());
       },
       | "unsafeDataViaStep" => {
-        let flow = FlowWithContext::<(i32, String), i32, String>::from_tuples().unsafe_data_via(|i: i32| i.to_string());
+        let flow = FlowWithContext::<(i32, String), i32, String>::identity().unsafe_data_via(|i: i32| i.to_string());
         let out = run(flow, input());
         m.unsafe_via_paired &= out.iter().all(|(element, ctx)| *ctx == format!("ctx-{element}"));
         m.pair_count += 1;
@@ -223,7 +225,7 @@ fn with_context_propagation_rejects_swap_ctx_mutant() {
 
   // Negative control (bugMismatchGroupedCtxLen): a final short group still carries as many
   // contexts as elements.
-  let flow = FlowWithContext::<(i32, String), i32, String>::from_tuples().grouped(3);
+  let flow = FlowWithContext::<(i32, String), i32, String>::identity().grouped(3);
   let groups = run(flow, input());
   assert_eq!(groups.len(), 2);
   assert!(groups.iter().all(|(elements, contexts)| elements.len() == contexts.len()));

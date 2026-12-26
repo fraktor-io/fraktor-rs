@@ -154,6 +154,10 @@ impl<In: Send + 'static, Out: Send + 'static, Mat: Send + 'static> Flow<In, Out,
   pub const fn graph(&self) -> &GraphFlow<In, Out, Mat> {
     &self.graph
   }
+
+  pub(crate) fn into_graph(self) -> GraphFlow<In, Out, Mat> {
+    self.graph
+  }
 }
 
 impl<T: Send + 'static> Flow<T, T, NotUsed> {

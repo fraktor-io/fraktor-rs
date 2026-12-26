@@ -18,6 +18,12 @@
 
 extern crate fraktor_actor;
 
+mod support {
+  mod flow_bench;
+
+  pub(super) use flow_bench::flow_between;
+}
+
 use std::{
   collections::VecDeque,
   sync::{Arc, Mutex},
@@ -26,12 +32,15 @@ use std::{
 use fraktor_stream_kernel::{
   async_time::FlowWithContext,
   kernel::{
+    dsl::Flow,
     error::StreamError,
-    interpreter::{Connection, GraphInterpreter},
+    interpreter::GraphInterpreter,
     shape::{InletId, OutletId},
-    stage::{InHandler, OutHandler, StageContext, StageLogic},
+    stage::{InHandler, OutHandler, StageContext},
   },
 };
+
+use support::flow_between;
 
 struct UpstreamState<I> {
   items: VecDeque<I>,
@@ -97,6 +106,7 @@ impl<O: Send + 'static, C: Send + 'static> InHandler for StepDownstream<O, C> {
 
 struct StepHarness<I, O, C> {
   interpreter: GraphInterpreter,
+  sink: usize,
   upstream: Arc<Mutex<UpstreamState<I>>>,
   downstream: Arc<Mutex<DownstreamState<O, C>>>,
 }
@@ -106,17 +116,11 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static> StepHarness<I, O, 
     let upstream = Arc::new(Mutex::new(UpstreamState { items: items.into(), auto_finish, pulls: 0, cancelled: false }));
     let downstream =
       Arc::new(Mutex::new(DownstreamState { emitted: VecDeque::new(), completed: false, failure: None }));
-    let mut up_stage = StageLogic::new(vec![], vec![0]);
-    up_stage.set_out_handler(0, Box::new(StepUpstream(upstream.clone())));
-    let flow_stage = flow.build_stage_logic(0, 1);
-    let mut down_stage = StageLogic::new(vec![1], vec![]);
-    down_stage.set_in_handler(0, Box::new(StepDownstream(downstream.clone())));
-    let mut interpreter = GraphInterpreter::new(
-      vec![up_stage, flow_stage, down_stage],
-      vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))],
-    );
+    let (up, down) = (upstream.clone(), downstream.clone());
+    let (mut interpreter, sink) =
+      flow_between(&flow.as_flow(), move || StepUpstream(up.clone()), move || StepDownstream(down.clone()));
     interpreter.init();
-    Self { interpreter, upstream, downstream }
+    Self { interpreter, sink, upstream, downstream }
   }
 
   fn from_items(flow: FlowWithContext<I, O, C>, items: Vec<I>) -> Self {
@@ -128,7 +132,7 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static> StepHarness<I, O, 
   }
 
   fn pull_one(&mut self) -> Option<(O, C)> {
-    self.interpreter.with_stage_context(2, |cx| cx.pull(InletId::new(0))).expect("downstream").expect("pull");
+    self.interpreter.with_stage_context(self.sink, |cx| cx.pull(InletId::new(0))).expect("downstream").expect("pull");
     self.interpreter.execute(1_000);
     self.downstream.lock().expect("downstream lock").emitted.pop_front()
   }
@@ -163,7 +167,7 @@ impl<I: Send + 'static, O: Send + 'static, C: Send + 'static> StepHarness<I, O, 
 
 #[test]
 fn drop_repeated_preserves_first_surviving_pair_of_each_run_under_single_demand() {
-  let flow = FlowWithContext::<(i32, &str), i32, &str>::from_tuples().drop_repeated();
+  let flow = FlowWithContext::<(i32, &str), i32, &str>::identity().drop_repeated();
   let input = vec![(1, "c1"), (1, "c2"), (1, "c3"), (2, "c4"), (2, "c5"), (1, "c6"), (1, "c7")];
   let mut harness = StepHarness::from_items(flow, input);
 
@@ -183,7 +187,7 @@ fn drop_repeated_preserves_first_surviving_pair_of_each_run_under_single_demand(
   assert!(harness.completed());
   assert_eq!(harness.failure(), None);
 
-  let all_equal = FlowWithContext::<(i32, &str), i32, &str>::from_tuples().drop_repeated();
+  let all_equal = FlowWithContext::<(i32, &str), i32, &str>::identity().drop_repeated();
   let mut equal_harness = StepHarness::from_items(all_equal, vec![(7, "first"), (7, "second"), (7, "third")]);
   assert_eq!(equal_harness.pull_one(), Some((7, "first")));
   assert!(!equal_harness.completed());
@@ -193,7 +197,7 @@ fn drop_repeated_preserves_first_surviving_pair_of_each_run_under_single_demand(
 
 #[test]
 fn drop_repeated_with_custom_predicate_preserves_first_context_per_key() {
-  let flow = FlowWithContext::<(i32, &str), i32, &str>::from_tuples().drop_repeated_with(|a, b| a % 10 == b % 10);
+  let flow = FlowWithContext::<(i32, &str), i32, &str>::identity().drop_repeated_with(|a, b| a % 10 == b % 10);
   let input = vec![(11, "c1"), (21, "c2"), (31, "c3"), (12, "c4"), (22, "c5"), (41, "c6")];
   let mut harness = StepHarness::from_items(flow, input);
 
@@ -207,7 +211,7 @@ fn drop_repeated_with_custom_predicate_preserves_first_context_per_key() {
 
 #[test]
 fn take_while_exclusive_stops_and_cancels_at_predicate_transition() {
-  let flow = FlowWithContext::<(i32, &str), i32, &str>::from_tuples().take_while(|x| *x < 3, false);
+  let flow = FlowWithContext::<(i32, &str), i32, &str>::identity().take_while(|x| *x < 3, false);
   let mut harness = StepHarness::from_items(flow, vec![(1, "c1"), (2, "c2"), (3, "c3"), (1, "c4")]);
 
   assert_eq!(harness.pull_one(), Some((1, "c1")));
@@ -225,7 +229,7 @@ fn take_while_exclusive_stops_and_cancels_at_predicate_transition() {
   assert!(harness.upstream_cancelled());
   assert!(harness.completed());
 
-  let immediate_stop = FlowWithContext::<(i32, &str), i32, &str>::from_tuples().take_while(|x| *x < 3, false);
+  let immediate_stop = FlowWithContext::<(i32, &str), i32, &str>::identity().take_while(|x| *x < 3, false);
   let mut stop_harness = StepHarness::from_items(immediate_stop, vec![(5, "c1"), (1, "c2")]);
   assert_eq!(stop_harness.pull_one(), None);
   assert_eq!(stop_harness.upstream_pulls(), 1);
@@ -235,7 +239,7 @@ fn take_while_exclusive_stops_and_cancels_at_predicate_transition() {
 
 #[test]
 fn take_while_inclusive_emits_boundary_pair_and_drains_downstream_buffer() {
-  let flow = FlowWithContext::<(i32, &str), i32, &str>::from_tuples().take_while(|x| *x < 3, true);
+  let flow = FlowWithContext::<(i32, &str), i32, &str>::identity().take_while(|x| *x < 3, true);
   let mut harness = StepHarness::from_items(flow, vec![(1, "c1"), (2, "c2"), (3, "c3"), (1, "c4")]);
 
   assert_eq!(harness.pull_one(), Some((1, "c1")));
@@ -249,7 +253,7 @@ fn take_while_inclusive_emits_boundary_pair_and_drains_downstream_buffer() {
   assert!(harness.completed());
 
   let expanded =
-    FlowWithContext::<(i32, &str), i32, &str>::from_tuples().take_while(|x| *x < 2, true).map_concat(|x| [x, x * 10]);
+    FlowWithContext::<(i32, &str), i32, &str>::identity().take_while(|x| *x < 2, true).map_concat(|x| [x, x * 10]);
   let mut exp_harness = StepHarness::from_items(expanded, vec![(1, "c1"), (2, "c2"), (3, "c3")]);
   assert_eq!(exp_harness.pull_one(), Some((1, "c1")));
   assert_eq!(exp_harness.pull_one(), Some((10, "c1")));
@@ -260,7 +264,7 @@ fn take_while_inclusive_emits_boundary_pair_and_drains_downstream_buffer() {
   assert!(exp_harness.completed());
   assert_eq!(exp_harness.upstream_pulls(), 2);
 
-  let finish_then_empty = FlowWithContext::<(i32, &str), i32, &str>::from_tuples()
+  let finish_then_empty = FlowWithContext::<(i32, &str), i32, &str>::identity()
     .take_while(|x| *x < 2, true)
     .map_concat(|x| if x == 2 { vec![] } else { vec![x] });
   let mut empty_harness = StepHarness::from_items(finish_then_empty, vec![(1, "c1"), (2, "c2"), (3, "c3")]);
@@ -272,7 +276,7 @@ fn take_while_inclusive_emits_boundary_pair_and_drains_downstream_buffer() {
 
 #[test]
 fn take_until_emits_matching_boundary_pair_and_cancels_upstream() {
-  let flow = FlowWithContext::<(i32, &str), i32, &str>::from_tuples().take_until(|x| *x == 3);
+  let flow = FlowWithContext::<(i32, &str), i32, &str>::identity().take_until(|x| *x == 3);
   let mut harness = StepHarness::from_items(flow, vec![(1, "c1"), (2, "c2"), (3, "c3"), (4, "c4")]);
 
   assert_eq!(harness.pull_one(), Some((1, "c1")));
@@ -285,7 +289,7 @@ fn take_until_emits_matching_boundary_pair_and_cancels_upstream() {
   assert!(harness.upstream_cancelled());
   assert!(harness.completed());
 
-  let never_matches = FlowWithContext::<(i32, &str), i32, &str>::from_tuples().take_until(|x| *x == 99);
+  let never_matches = FlowWithContext::<(i32, &str), i32, &str>::identity().take_until(|x| *x == 99);
   let mut all_harness = StepHarness::from_items(never_matches, vec![(1, "c1"), (2, "c2")]);
   assert_eq!(all_harness.pull_one(), Some((1, "c1")));
   assert_eq!(all_harness.pull_one(), Some((2, "c2")));
@@ -295,7 +299,7 @@ fn take_until_emits_matching_boundary_pair_and_cancels_upstream() {
 
 #[test]
 fn drop_while_preserves_context_at_and_after_predicate_transition() {
-  let flow = FlowWithContext::<(i32, &str), i32, &str>::from_tuples().drop_while(|x| *x < 3);
+  let flow = FlowWithContext::<(i32, &str), i32, &str>::identity().drop_while(|x| *x < 3);
   let mut harness = StepHarness::from_items(flow, vec![(1, "c1"), (2, "c2"), (3, "c3"), (1, "c4"), (2, "c5")]);
 
   assert_eq!(harness.pull_one(), Some((3, "c3")));
@@ -309,7 +313,7 @@ fn drop_while_preserves_context_at_and_after_predicate_transition() {
   assert_eq!(harness.pull_one(), None);
   assert!(harness.completed());
 
-  let drop_all = FlowWithContext::<(i32, &str), i32, &str>::from_tuples().drop_while(|x| *x < 10);
+  let drop_all = FlowWithContext::<(i32, &str), i32, &str>::identity().drop_while(|x| *x < 10);
   let mut empty_harness = StepHarness::from_items(drop_all, vec![(1, "c1"), (2, "c2")]);
   assert_eq!(empty_harness.pull_one(), None);
   assert!(empty_harness.completed());
@@ -317,7 +321,7 @@ fn drop_while_preserves_context_at_and_after_predicate_transition() {
 
 #[test]
 fn drop_and_take_boundaries_preserve_context_under_single_demand() {
-  let flow = FlowWithContext::<(i32, &str), i32, &str>::from_tuples().drop(2).take(2);
+  let flow = FlowWithContext::<(i32, &str), i32, &str>::identity().drop(2).take(2);
   let mut harness = StepHarness::from_items(flow, vec![(10, "c1"), (20, "c2"), (30, "c3"), (40, "c4"), (50, "c5")]);
 
   assert_eq!(harness.pull_one(), Some((30, "c3")));
@@ -330,7 +334,7 @@ fn drop_and_take_boundaries_preserve_context_under_single_demand() {
   assert!(harness.upstream_cancelled());
   assert!(harness.completed());
 
-  let take_zero = FlowWithContext::<(i32, &str), i32, &str>::from_tuples().take(0);
+  let take_zero = FlowWithContext::<(i32, &str), i32, &str>::identity().take(0);
   let mut zero_harness = StepHarness::manual(take_zero, vec![(1, "c1")]);
   assert_eq!(zero_harness.pull_one(), None);
   assert_eq!(zero_harness.upstream_pulls(), 0);
@@ -340,7 +344,7 @@ fn drop_and_take_boundaries_preserve_context_under_single_demand() {
 
 #[test]
 fn cloned_flow_isolates_drop_and_drop_repeated_state_across_runs() {
-  let flow = FlowWithContext::<(i32, &str), i32, &str>::from_tuples().drop(1).drop_repeated();
+  let flow = FlowWithContext::<(i32, &str), i32, &str>::identity().drop(1).drop_repeated();
   let cloned = flow.clone();
 
   let mut first = StepHarness::from_items(flow, vec![(1, "a1"), (1, "a2"), (1, "a3"), (2, "a4")]);
@@ -357,9 +361,9 @@ fn cloned_flow_isolates_drop_and_drop_repeated_state_across_runs() {
 
 #[test]
 fn via_composition_with_truncation_and_buffered_drain_preserves_contexts() {
-  let flow = FlowWithContext::<(i32, &str), i32, &str>::from_tuples()
+  let flow = FlowWithContext::<(i32, &str), i32, &str>::identity()
     .map_concat(|x| [x, x + 100])
-    .via(FlowWithContext::<(i32, &str), i32, &str>::from_tuples().drop_while(|x| *x < 100).take(1));
+    .via(FlowWithContext::<(i32, &str), i32, &str>::identity().drop_while(|x| *x < 100).take(1));
   let mut harness = StepHarness::from_items(flow, vec![(1, "c1"), (2, "c2")]);
 
   assert_eq!(harness.pull_one(), Some((101, "c1")));
@@ -367,9 +371,9 @@ fn via_composition_with_truncation_and_buffered_drain_preserves_contexts() {
   assert!(harness.upstream_cancelled());
   assert!(harness.completed());
 
-  let drain_after_take = FlowWithContext::<(i32, &str), i32, &str>::from_tuples()
+  let drain_after_take = FlowWithContext::<(i32, &str), i32, &str>::identity()
     .take(1)
-    .via(FlowWithContext::<(i32, &str), i32, &str>::from_tuples().map_concat(|x| [x, x * 2]))
+    .via(FlowWithContext::<(i32, &str), i32, &str>::identity().map_concat(|x| [x, x * 2]))
     .map_error(|err| err);
   let mut drain_harness = StepHarness::from_items(drain_after_take, vec![(5, "c5"), (6, "c6")]);
   assert_eq!(drain_harness.pull_one(), Some((5, "c5")));
@@ -381,12 +385,12 @@ fn via_composition_with_truncation_and_buffered_drain_preserves_contexts() {
 
 #[test]
 fn upstream_finish_without_demand_completes_when_drained_and_waits_when_buffered() {
-  let drained_flow = FlowWithContext::<(i32, &str), i32, &str>::from_tuples().drop_while(|x| *x < 2);
+  let drained_flow = FlowWithContext::<(i32, &str), i32, &str>::identity().drop_while(|x| *x < 2);
   let mut drained = StepHarness::manual(drained_flow, vec![]);
   drained.finish_upstream();
   assert!(drained.completed());
 
-  let buffered_flow = FlowWithContext::<(i32, &str), i32, &str>::from_tuples().map_concat(|x| [x, x + 1]);
+  let buffered_flow = FlowWithContext::<(i32, &str), i32, &str>::identity().map_concat(|x| [x, x + 1]);
   let mut buffered = StepHarness::manual(buffered_flow, vec![(1, "c1")]);
   assert_eq!(buffered.pull_one(), Some((1, "c1")));
   buffered.finish_upstream();
@@ -397,7 +401,7 @@ fn upstream_finish_without_demand_completes_when_drained_and_waits_when_buffered
 
 #[test]
 fn upstream_failure_clears_buffers_and_maps_error_across_operators() {
-  let flow = FlowWithContext::<(i32, &str), i32, &str>::from_tuples()
+  let flow = FlowWithContext::<(i32, &str), i32, &str>::identity()
     .map_concat(|x| [x, x + 1])
     .drop_while(|x| *x < 0)
     .map_error(|err| StreamError::from_message(format!("mapped:{err}")));
@@ -406,8 +410,8 @@ fn upstream_failure_clears_buffers_and_maps_error_across_operators() {
   harness.fail_upstream("boom");
   assert_eq!(harness.failure().as_deref(), Some("mapped:boom"));
 
-  let grouped_flow = FlowWithContext::<(i32, &str), i32, &str>::from_tuples().grouped(3).via(
-    FlowWithContext::<(Vec<i32>, Vec<&str>), Vec<i32>, Vec<&str>>::from_tuples()
+  let grouped_flow = FlowWithContext::<(i32, &str), i32, &str>::identity().grouped(3).via(
+    FlowWithContext::<(Vec<i32>, Vec<&str>), Vec<i32>, Vec<&str>>::identity()
       .map_error(|err| StreamError::from_message(format!("group:{err}"))),
   );
   let mut group_harness = StepHarness::manual(grouped_flow, vec![(1, "c1")]);
@@ -433,7 +437,7 @@ fn constructors_and_combinators_preserve_context_alignment() {
   assert_eq!(flow_harness.pull_one(), None);
   assert_eq!(flow_harness.failure().as_deref(), Some("limit of 2 reached"));
 
-  let tuple_fn = FlowWithContext::from_tuple_function(|(v, c): (Option<i32>, &str)| (v, c))
+  let tuple_fn = FlowWithContext::from_tuples(Flow::from_function(|(v, c): (Option<i32>, &str)| (v, c)))
     .unsafe_optional_data_via(|v: i32| v + 10)
     .try_map(|opt| match opt {
       | Some(v) if v > 15 => Err(StreamError::from_message("too large")),

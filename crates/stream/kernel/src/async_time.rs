@@ -21,8 +21,9 @@
 //! ([`timers`], `Timers.scala`), the restart operators ([`restart`], `RestartFlow.scala`), the retry
 //! operator (`RetryFlowCoordinator.scala`) and the context-carrying flows (`FlowWithContext.scala`).
 
-mod context_poll;
-mod context_source;
+mod context_operator;
+mod context_stage;
+mod context_step;
 mod flow_with_context;
 mod jitter_draw;
 mod manual_clock;
@@ -43,8 +44,9 @@ mod timer_key;
 mod timer_registry_state;
 pub mod timers;
 
-pub(crate) use context_poll::ContextPoll;
-pub(crate) use context_source::ContextSource;
+pub(crate) use context_operator::ContextOperator;
+pub(crate) use context_stage::ContextStage;
+pub(crate) use context_step::ContextStep;
 pub use flow_with_context::FlowWithContext;
 pub(crate) use jitter_draw::JitterDraw;
 pub use manual_clock::ManualClock;

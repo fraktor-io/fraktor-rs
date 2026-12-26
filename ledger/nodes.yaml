@@ -36349,9 +36349,9 @@ nodes:
     crate: fraktor-stream-testkit
     test_file: crates/stream/testkit/tests/retry_flow_spec.rs
     tests_not_counted:
-    - test: retry_flow_with_backoff_and_context_should_work_with_a_buffer_in_the_inner_flow
+    - test: retry_flow_with_backoff_and_context_should_keep_the_materialized_value_of_the_inner_flow
       kind: auxiliary
-      reason: "buffer を持つ専用の StageLogic を内側に置く補助試験。buffer と failEvenValuesFlow をつないだフローを FlowWithContext.fromTuples に渡す原典のケース（RetryFlowSpec.scala:219-232）は、FlowWithContext が任意のフローを受け取れず未移植で、#2375 で追跡する。"
+      reason: "#2375 で追加した、内側のフローのマテリアライズ値を残すこと（RetryFlow.scala:61,106 の Keep.right）と、入力と出力で文脈の型が異なるフローを渡せることを確かめる自前の試験。原典の RetryFlowSpec に対応するケースは無いので件数に含めない。"
   goal: null
 - id: stream-tests/src/test/java/org/apache/pekko/stream/javadsl/RetryFlowTest.java
   name: stream-tests:RetryFlowTest

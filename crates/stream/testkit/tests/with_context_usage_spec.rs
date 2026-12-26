@@ -24,10 +24,10 @@ extern crate fraktor_actor;
 use std::{fmt::Debug, ops::RangeInclusive};
 
 use fraktor_stream_kernel::{
-  async_time::{FlowWithContext, SourceWithContext, StageTimerRegistry},
+  async_time::{FlowWithContext, SourceWithContext},
   kernel::error::StreamError,
 };
-use fraktor_stream_testkit::testkit::async_time::{AsyncTimeChain, AsyncTimeProbe};
+use fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe;
 
 #[derive(Debug, Clone, PartialEq)]
 struct Record {
@@ -59,21 +59,13 @@ fn create_source_with_context() -> SourceWithContext<CommittableMessage, Record,
   SourceWithContext::as_source_with_context(|m: &CommittableMessage| Offset(m.offset)).map(|m| m.record)
 }
 
-fn stage<I: Send + 'static, O: Send + 'static, C: Send + 'static>(
-  flow: FlowWithContext<I, O, C>,
-) -> impl FnOnce(AsyncTimeChain) -> AsyncTimeChain {
-  move |chain| {
-    chain.via(move |_id, in_conn, out_conn, _registry: &StageTimerRegistry| flow.build_stage_logic(in_conn, out_conn))
-  }
-}
-
 /// Runs the source to completion and returns its `(element, context)` pairs.
 fn run<O: Debug + PartialEq + Send + 'static>(
   input: &[CommittableMessage],
   flow: FlowWithContext<CommittableMessage, O, Offset>,
 ) -> Vec<(O, Offset)> {
   let elements: Vec<Result<CommittableMessage, StreamError>> = input.iter().cloned().map(Ok).collect();
-  let mut probe = AsyncTimeProbe::<CommittableMessage, (O, Offset)>::from_elements(elements, stage(flow));
+  let mut probe = AsyncTimeProbe::<CommittableMessage, (O, Offset)>::from_elements_via(elements, &flow.as_flow());
   probe.request(u64::MAX / 2);
   let pairs = probe.received_elements();
   probe.expect_complete();

@@ -27,12 +27,11 @@ pub struct AsyncTimeChain {
   registry: StageTimerRegistry,
   stages: Vec<StageLogic>,
   connections: Vec<Connection>,
-  pending_exit: Option<(usize, usize)>,
 }
 
 impl AsyncTimeChain {
   pub(crate) fn new(registry: StageTimerRegistry, upstream: StageLogic) -> Self {
-    Self { registry, stages: vec![upstream], connections: Vec::new(), pending_exit: None }
+    Self { registry, stages: vec![upstream], connections: Vec::new() }
   }
 
   /// Returns the timer registry the operators install their timers in.
@@ -58,35 +57,10 @@ impl AsyncTimeChain {
   pub fn via(mut self, build: impl FnOnce(usize, usize, usize, &StageTimerRegistry) -> StageLogic) -> Self {
     let stage_id = self.stages.len();
     let in_conn = self.connections.len();
-    let exit = self.last_exit(stage_id);
-    self.connections.push(Connection::new(Some(exit), Some((stage_id, 0))));
+    self.connections.push(Connection::new(Some((stage_id - 1, 0)), Some((stage_id, 0))));
     let logic = build(stage_id, in_conn, in_conn + 1, &self.registry);
     self.stages.push(logic);
     self
-  }
-
-  /// Adds a multi-stage operator: `build(first_stage_id, in_conn, first_free_conn, registry)`
-  /// returns its stages (ids from `first_stage_id`), its internal connections (ids from
-  /// `first_free_conn`) and the `(stage_id, outlet)` that feeds the next operator.
-  #[must_use]
-  pub fn via_segment(
-    mut self,
-    entry_port: usize,
-    build: impl FnOnce(usize, usize, usize, &StageTimerRegistry) -> (Vec<StageLogic>, Vec<Connection>, (usize, usize)),
-  ) -> Self {
-    let first_stage_id = self.stages.len();
-    let in_conn = self.connections.len();
-    let exit = self.last_exit(first_stage_id);
-    self.connections.push(Connection::new(Some(exit), Some((first_stage_id, entry_port))));
-    let (stages, internal, exit) = build(first_stage_id, in_conn, in_conn + 1, &self.registry);
-    self.stages.extend(stages);
-    self.connections.extend(internal);
-    self.pending_exit = Some(exit);
-    self
-  }
-
-  fn last_exit(&mut self, next_stage_id: usize) -> (usize, usize) {
-    self.pending_exit.take().unwrap_or((next_stage_id - 1, 0))
   }
 
   pub(crate) fn finish(
@@ -95,8 +69,7 @@ impl AsyncTimeChain {
   ) -> (Vec<StageLogic>, Vec<Connection>, StageTimerRegistry) {
     let stage_id = self.stages.len();
     let in_conn = self.connections.len();
-    let exit = self.last_exit(stage_id);
-    self.connections.push(Connection::new(Some(exit), Some((stage_id, 0))));
+    self.connections.push(Connection::new(Some((stage_id - 1, 0)), Some((stage_id, 0))));
     self.stages.push(downstream(stage_id, in_conn));
     (self.stages, self.connections, self.registry)
   }

@@ -48,6 +48,12 @@
 
 extern crate fraktor_actor;
 
+mod support {
+  mod flow_bench;
+
+  pub(super) use flow_bench::flow_between;
+}
+
 use std::{
   any::Any,
   collections::BTreeMap,
@@ -59,6 +65,7 @@ use fraktor_stream_kernel::{
   async_time::FlowWithContext,
   kernel::{
     attributes::Attributes,
+    dsl::Flow,
     error::StreamError,
     interpreter::{Connection, GraphInterpreter},
     operators::{
@@ -72,6 +79,7 @@ use fraktor_stream_kernel::{
   },
 };
 use serde::Deserialize;
+use support::flow_between;
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
@@ -153,6 +161,35 @@ fn supervised_logic(stage: &dyn FlowStage<Mat = NotUsed>, attributes: &Attribute
   stage.create_logic_and_materialized_value(0, 1, &CreateContext::new(attributes, &env)).expect("stage logic").0
 }
 
+/// The operator of a run: the logic of one stage, or a flow.
+enum Operator {
+  Logic(Box<StageLogic>),
+  Flow(Box<Flow<i64, (i64, ()), NotUsed>>),
+}
+
+impl From<StageLogic> for Operator {
+  fn from(logic: StageLogic) -> Self {
+    Self::Logic(Box::new(logic))
+  }
+}
+
+impl Operator {
+  /// Returns the graph `Source ~> operator ~> Sink` and the index of its sink.
+  fn between(self, received: &Arc<Mutex<Received>>) -> (GraphInterpreter, usize) {
+    let received = received.clone();
+    let operator = match self {
+      | Self::Flow(flow) => return flow_between(&flow, || Source, move || Sink(received.clone())),
+      | Self::Logic(logic) => *logic,
+    };
+    let mut source = StageLogic::new(vec![], vec![0]);
+    source.set_out_handler(0, Box::new(Source));
+    let mut sink = StageLogic::new(vec![1], vec![]);
+    sink.set_in_handler(0, Box::new(Sink(received)));
+    let connections = vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))];
+    (GraphInterpreter::new(vec![source, operator, sink], connections), 2)
+  }
+}
+
 /// The configuration a run starts from: the mode and the counts its operator accepted.
 struct Config {
   op_mode: u8,
@@ -162,20 +199,21 @@ struct Config {
 }
 
 impl Config {
-  fn operator(&self) -> StageLogic {
+  fn operator(&self) -> Operator {
     let n = self.param_n;
     let budget = usize::try_from(self.budget).expect("a non-negative count");
     let flow = FlowWithContext::<i64, i64, ()>::as_source_with_context(|_| ());
-    match self.op_mode {
+    let logic = match self.op_mode {
       | 0 => stage_logic(&GroupedWeightedStage::<i64>::new(n as u64, |_| 1)),
       | 1 => stage_logic(&GroupedAdjacentByWeightedStage::new(|e: &i64| e / KEY_SPAN, n as u64, |_| 1)),
       | 2 => stage_logic(&SlidingStage::<i64>::new(n, self.param_step)),
-      | 3 => flow.limit_weighted(budget as u64, |cost| *cost as u64).build_stage_logic(0, 1),
-      | 4 => flow.take(budget).build_stage_logic(0, 1),
-      | 5 => flow.drop(budget).build_stage_logic(0, 1),
+      | 3 => return Operator::Flow(Box::new(flow.limit_weighted(budget as u64, |cost| *cost as u64).as_flow())),
+      | 4 => return Operator::Flow(Box::new(flow.take(budget).as_flow())),
+      | 5 => return Operator::Flow(Box::new(flow.drop(budget).as_flow())),
       | 6 => stage_logic(&IntersperseStage::new(Some(START), INJECT, Some(END))),
       | mode => panic!("unknown opMode {mode}"),
-    }
+    };
+    logic.into()
   }
 
   /// Builds the mode's operator with `paramN = 0`; the operator rejects it by panicking.
@@ -215,18 +253,11 @@ impl Replay {
     replay
   }
 
-  fn wired(initial: &Row, config: Config, operator: StageLogic) -> Self {
+  fn wired(initial: &Row, config: Config, operator: impl Into<Operator>) -> Self {
     let received = Arc::new(Mutex::new(Received::default()));
-    let mut source = StageLogic::new(vec![], vec![0]);
-    source.set_out_handler(0, Box::new(Source));
-    let mut sink = StageLogic::new(vec![1], vec![]);
-    sink.set_in_handler(0, Box::new(Sink(received.clone())));
-    let mut graph = GraphInterpreter::new(
-      vec![source, operator, sink],
-      vec![Connection::new(Some((0, 0)), Some((1, 0))), Connection::new(Some((1, 0)), Some((2, 0)))],
-    );
+    let (mut graph, sink) = operator.into().between(&received);
     graph.init();
-    graph.with_stage_context(2, |cx| cx.pull(IN).unwrap()).unwrap();
+    graph.with_stage_context(sink, |cx| cx.pull(IN).unwrap()).unwrap();
     graph.execute(100);
     Self {
       graph,
@@ -455,7 +486,7 @@ fn window_limit_ops_rejects_broken_modes() {
 
 /// Pushes `inputs` into `operator`, completes upstream and returns what the downstream received
 /// with its final phase, for the Pekko spec cases the witness runs do not reach.
-fn run_operator(operator: StageLogic, op_mode: u8, param_n: usize, inputs: &[i64]) -> (Vec<Vec<i64>>, u8) {
+fn run_operator(operator: impl Into<Operator>, op_mode: u8, param_n: usize, inputs: &[i64]) -> (Vec<Vec<i64>>, u8) {
   let mut replay = fresh_replay(operator, op_mode, param_n);
   inputs.iter().for_each(|input| replay.push(*input));
   replay.complete();
@@ -463,7 +494,7 @@ fn run_operator(operator: StageLogic, op_mode: u8, param_n: usize, inputs: &[i64
   (received.emissions.clone(), received.phase)
 }
 
-fn fresh_replay(operator: StageLogic, op_mode: u8, param_n: usize) -> Replay {
+fn fresh_replay(operator: impl Into<Operator>, op_mode: u8, param_n: usize) -> Replay {
   let fresh = Row {
     action: String::from("all"),
     op_mode,
