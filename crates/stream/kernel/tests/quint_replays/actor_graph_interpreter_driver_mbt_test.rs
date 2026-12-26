@@ -17,19 +17,6 @@
 //! Real-path MBT replay of `specs/interface/actor_graph_interpreter_driver_contract.qnt` and
 //! end-to-end auto-progress tests for `ActorGraphInterpreter` hosted via `StreamMaterializer` (#122).
 
-extern crate fraktor_actor;
-
-mod quint_replays {
-  #[allow(dead_code, reason = "the replay targets share the helpers and this one uses only a part of them")]
-  mod mbt_support_test;
-  pub(super) use mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant};
-}
-
-mod support {
-  mod test_time;
-  pub(super) use test_time::TestTime;
-}
-
 use std::{
   collections::VecDeque,
   future::Future,
@@ -79,9 +66,12 @@ use fraktor_stream_kernel::{
 };
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State as ReplayedState, Step};
-use quint_replays::{assert_rejects_mutants, replay_mbt, Mutant};
 use serde::{Deserialize, Serialize};
-use support::TestTime;
+
+use crate::{
+  mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant},
+  test_time::TestTime,
+};
 
 const TIMER_KEY: TimerKey = TimerKey::new(1);
 const TIMER_DELAY: Duration = Duration::from_millis(20);

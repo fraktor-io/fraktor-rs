@@ -73,14 +73,7 @@ pub(super) const SUITES: &[Suite] = &[
   Suite {
     shards: Shards::One(4),
     step:   "Stream kernel MBT",
-    args:   &[
-      "-p",
-      "fraktor-stream-kernel",
-      "--test",
-      "quint_replays",
-      "--test",
-      "actor_graph_interpreter_driver_mbt_test",
-    ],
+    args:   &["-p", "fraktor-stream-kernel", "--test", "quint_replays"],
     filter: None,
   },
   Suite {

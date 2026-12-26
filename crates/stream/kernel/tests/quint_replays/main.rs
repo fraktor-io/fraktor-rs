@@ -18,6 +18,7 @@
 
 extern crate fraktor_actor;
 
+mod actor_graph_interpreter_driver_mbt_test;
 mod actor_ref_materializer_supervisor_mbt_test;
 mod async_input_events_mbt_test;
 mod boundary_stages;
@@ -55,5 +56,6 @@ mod substream_groupby_split_mbt_test;
 mod substream_probe;
 mod system_materializer_guardian_mbt_test;
 mod system_materializer_start_test;
+mod test_time;
 mod traversal_phase_island_mbt_test;
 mod unfold_resource_detached_cleanup_mbt_test;
