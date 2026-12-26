@@ -18,10 +18,13 @@
 
 use std::{
   io::{Error, ErrorKind, Result as IoResult},
-  net::{SocketAddr, TcpStream, ToSocketAddrs},
-  sync::Arc,
+  net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs},
+  sync::{
+    mpsc::{channel, RecvTimeoutError},
+    Arc,
+  },
   thread,
-  time::Instant,
+  time::{Duration, Instant},
 };
 
 use fraktor_remote_port::tcp::{ConnectTarget, RemoteTcpConnectorPort, RemoteTcpObserver};
@@ -29,21 +32,69 @@ use socket2::{Domain, Protocol, SockAddr, Socket, Type};
 
 use super::StdStreamConnection;
 
+#[cfg(test)]
+#[path = "std_tcp_connector_test.rs"]
+mod tests;
+
 /// Opens each outbound connection on a thread of its own, which then reads from it.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct StdTcpConnector;
 
-fn dial(target: &ConnectTarget) -> IoResult<TcpStream> {
-  let started = Instant::now();
-  let mut failure = Error::new(ErrorKind::NotFound, format!("[{}] has no address", target.host));
-  for address in (target.host.as_str(), target.port).to_socket_addrs()? {
-    let left = target.connect_timeout.saturating_sub(started.elapsed());
+/// The end of an attempt to connect, lookups of names included (`TcpOutgoingConnection.scala:58,99-100`).
+struct Deadline {
+  started: Instant,
+  timeout: Duration,
+}
+
+impl Deadline {
+  fn after(timeout: Duration) -> Self {
+    Self { started: Instant::now(), timeout }
+  }
+
+  fn expired(&self) -> Error {
+    Error::new(ErrorKind::TimedOut, format!("connect timeout of {:?} expired", self.timeout))
+  }
+
+  fn left(&self) -> IoResult<Duration> {
+    let left = self.timeout.saturating_sub(self.started.elapsed());
     if left.is_zero() {
-      return Err(Error::new(ErrorKind::TimedOut, format!("connect timeout of {:?} expired", target.connect_timeout)));
+      Err(self.expired())
+    } else {
+      Ok(left)
     }
+  }
+
+  /// Runs `lookup` on a thread of its own, because `std` cannot interrupt one. A lookup that comes too late ends
+  /// unheard.
+  fn wait_for(&self, lookup: impl FnOnce() -> IoResult<Vec<SocketAddr>> + Send + 'static) -> IoResult<Vec<SocketAddr>> {
+    let left = self.left()?;
+    let (answer, answered) = channel();
+    thread::Builder::new().name("fraktor-remote-dns".to_owned()).spawn(move || drop(answer.send(lookup())))?;
+    answered.recv_timeout(left).unwrap_or_else(|error| {
+      Err(match error {
+        | RecvTimeoutError::Timeout => self.expired(),
+        | RecvTimeoutError::Disconnected => Error::other("the lookup has panicked"),
+      })
+    })
+  }
+
+  fn resolve(&self, host: &str, port: u16) -> IoResult<Vec<SocketAddr>> {
+    if let Ok(address) = host.parse::<IpAddr>() {
+      return Ok(vec![(address, port).into()]);
+    }
+    let host = host.to_owned();
+    self.wait_for(move || Ok((host.as_str(), port).to_socket_addrs()?.collect()))
+  }
+}
+
+fn dial(target: &ConnectTarget) -> IoResult<TcpStream> {
+  let deadline = Deadline::after(target.connect_timeout);
+  let mut failure = Error::new(ErrorKind::NotFound, format!("[{}] has no address", target.host));
+  for address in deadline.resolve(&target.host, target.port)? {
+    deadline.left()?;
     let socket = Socket::new(Domain::for_address(address), Type::STREAM, Some(Protocol::TCP))?;
-    let connected =
-      bind_local(&socket, target, address).and_then(|()| socket.connect_timeout(&SockAddr::from(address), left));
+    let connected = bind_local(&socket, target, address, &deadline)
+      .and_then(|()| socket.connect_timeout(&SockAddr::from(address), deadline.left()?));
     match connected {
       | Ok(()) => return Ok(socket.into()),
       | Err(error) => failure = error,
@@ -52,9 +103,9 @@ fn dial(target: &ConnectTarget) -> IoResult<TcpStream> {
   Err(failure)
 }
 
-fn bind_local(socket: &Socket, target: &ConnectTarget, peer: SocketAddr) -> IoResult<()> {
+fn bind_local(socket: &Socket, target: &ConnectTarget, peer: SocketAddr, deadline: &Deadline) -> IoResult<()> {
   let Some(host) = &target.local_host else { return Ok(()) };
-  let local = (host.as_str(), 0).to_socket_addrs()?.find(|local| local.is_ipv4() == peer.is_ipv4());
+  let local = deadline.resolve(host, 0)?.into_iter().find(|local| local.is_ipv4() == peer.is_ipv4());
   let local = local.ok_or_else(|| Error::new(ErrorKind::AddrNotAvailable, format!("[{host}] has no address")))?;
   socket.bind(&SockAddr::from(local))
 }
