@@ -176,4 +176,17 @@ inductive persistence_mode.PersistenceMode where
 | Ephemeral : persistence_mode.PersistenceMode
 | Deferred : persistence_mode.PersistenceMode
 
+/-- [fraktor_persistence_domain::slice::persistence_id_hash::PersistenceIdHash]
+    Source: 'crates/persistence/domain/src/slice/persistence_id_hash.rs', lines 24:0-26:1
+    Visibility: public -/
+structure slice.persistence_id_hash.PersistenceIdHash where
+  value : Std.I32
+
+/-- [fraktor_persistence_domain::slice::slice_ranges::SliceRanges]
+    Source: 'crates/persistence/domain/src/slice/slice_ranges.rs', lines 23:0-26:1
+    Visibility: public -/
+structure slice.slice_ranges.SliceRanges where
+  number_of_ranges : Std.Usize
+  range_size : Std.Usize
+
 end fraktor_persistence_domain

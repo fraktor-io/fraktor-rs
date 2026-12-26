@@ -12,6 +12,7 @@ open effector.effector_phase effector.effector_event effector.command_decision
 open effector.eventsourced_mode effector.stash_overflow_strategy
 open journal.replay_filter_bounds journal.replay_filter_config_error
 open journal.replay_session journal.response_order
+open slice.persistence_id_hash slice.slice_ranges
 
 private theorem u64_saturating_sub_val (x y : U64) :
     (core.num.U64.saturating_sub x y).val = x.val - y.val := by
@@ -866,5 +867,154 @@ theorem eventsourced_internal_stash_decision_spec (stashed : U64) (cap : Option 
       simp [hlt, Nat.not_le_of_gt hlt]
     · have hge : c.val ≤ stashed.val := by scalar_tac
       simp [hge, Nat.not_lt_of_ge hge]
+
+/- `s[0]*31^(n-1) + ... + s[n-1]`, the documented value of `String.hashCode`, which
+`Persistence.scala:470` takes of the persistence id, before it wraps to 32 bits. -/
+def idPolynomial : List U16 → Int
+  | [] => 0
+  | unit :: units => unit.val * 31 ^ units.length + idPolynomial units
+
+/- What the kernel does with the code units of a persistence id. -/
+def hashUnits : List U16 → PersistenceIdHash → Result PersistenceIdHash
+  | [], h => ok h
+  | unit :: units, h => do
+    let h ← PersistenceIdHash.with_unit h unit
+    hashUnits units h
+
+private theorem hash_with_unit_val (h : PersistenceIdHash) (unit : U16) :
+    PersistenceIdHash.with_unit h unit ⦃ h' =>
+      h'.value.val = Int.bmod (h.value.val * 31 + unit.val) (2 ^ 32) ⦄ := by
+  unfold PersistenceIdHash.with_unit
+  simp only [lift, bind_ok, WP.spec_ok]
+  have hcast : (UScalar.hcast .I32 unit).val = (unit.val : Int) := by
+    have hspec := UScalar.hcast_inBounds_spec .I32 unit (by scalar_tac)
+    simpa only [lift, WP.spec_ok] using hspec
+  rw [core.num.I32.wrapping_add_val_eq, core.num.I32.wrapping_mul_val_eq, hcast]
+  simp
+
+private theorem hash_units_from (units : List U16) : ∀ h : PersistenceIdHash,
+    hashUnits units h ⦃ h' =>
+      Int.bmod h'.value.val (2 ^ 32) =
+        Int.bmod (h.value.val * 31 ^ units.length + idPolynomial units) (2 ^ 32) ⦄ := by
+  induction units with
+  | nil =>
+    intro h
+    simp [hashUnits, idPolynomial]
+  | cons unit units ih =>
+    intro h
+    unfold hashUnits
+    apply WP.spec_bind (hash_with_unit_val h unit)
+    intro h1 h1_val
+    apply WP.spec_mono (ih h1)
+    intro h2 h2_val
+    rw [h2_val, h1_val]
+    simp only [idPolynomial, List.length_cons]
+    rw [← Int.bmod_add_bmod, ← Int.bmod_mul_bmod, Int.bmod_bmod, Int.bmod_mul_bmod, Int.bmod_add_bmod]
+    congr 1
+    ring
+
+/- The hash of every persistence id is its `hashCode` (`Persistence.scala:470`), wrapped to 32 bits. -/
+theorem persistence_id_hash_spec (units : List U16) :
+    hashUnits units PersistenceIdHash.EMPTY ⦃ h =>
+      h.value.val = Int.bmod (idPolynomial units) (2 ^ 32) ⦄ := by
+  apply WP.spec_mono (hash_units_from units PersistenceIdHash.EMPTY)
+  intro h hv
+  have hempty : PersistenceIdHash.EMPTY.value.val = 0 := by simp [PersistenceIdHash.EMPTY]
+  rw [hempty, Int.zero_mul, Int.zero_add] at hv
+  rw [← hv]
+  exact (bmod_pow_numBits_eq_of_lt .I32 h.value.val (by scalar_tac) (by scalar_tac)).symm
+
+/- The slice is `math.abs(hashCode % numberOfSlices)` for every hash, `Int.MinValue` too, and always
+one of the 1024 slices (`Persistence.scala:462,469-470`). -/
+theorem persistence_id_slice_spec (h : PersistenceIdHash) :
+    PersistenceIdHash.slice h ⦃ s =>
+      (s.val : Int) = |Int.tmod h.value.val 1024| ∧ s.val < 1024 ⦄ := by
+  unfold PersistenceIdHash.slice
+  apply WP.spec_bind (I32.rem_spec h.value (y := 1024#i32) (by simp))
+  intro r hr
+  have hmod : (1024#i32 : I32).val = 1024 := by simp
+  rw [hmod] at hr
+  have hlo : -1024 < r.val := by rw [hr]; exact Int.lt_tmod_of_pos _ (by decide)
+  have hhi : r.val < 1024 := by rw [hr]; exact Int.tmod_lt_of_pos _ (by decide)
+  rw [← hr]
+  by_cases hneg : r < 0#i32
+  · simp only [hneg, ↓reduceIte]
+    have hnv : r.val < 0 := by scalar_tac
+    apply WP.spec_bind (IScalar.neg_step r (by intro he; rw [he] at hlo; simp at hlo; scalar_tac))
+    intro n hn
+    have hcast := IScalar.hcast_inBounds_spec .Usize n (by scalar_tac)
+    simp only [lift, WP.spec_ok] at hcast ⊢
+    rw [abs_of_neg hnv]
+    exact ⟨by scalar_tac, by scalar_tac⟩
+  · simp only [hneg, ↓reduceIte]
+    have hnv : 0 ≤ r.val := by scalar_tac
+    have hcast := IScalar.hcast_inBounds_spec .Usize r (by scalar_tac)
+    simp only [lift, WP.spec_ok] at hcast ⊢
+    rw [abs_of_nonneg hnv]
+    exact ⟨by scalar_tac, by scalar_tac⟩
+
+/- A number of ranges is accepted exactly when it is a whole number divisor of 1024, for every
+number, 0 and those above 1024 too (`Persistence.scala:479-482`). -/
+theorem slice_ranges_new_spec (n : Usize) :
+    SliceRanges.new n ⦃ r => (r = none ↔ ¬ n.val ∣ 1024) ∧
+      ∀ s, r = some s → s.number_of_ranges = n ∧ n.val * s.range_size.val = 1024 ⦄ := by
+  have htotal : slice.NUMBER_OF_SLICES.val = 1024 := by simp [slice.NUMBER_OF_SLICES]
+  unfold SliceRanges.new
+  by_cases h0 : n = 0#usize
+  · subst h0
+    simp
+  · simp only [h0, ↓reduceIte]
+    have hn : n.val ≠ 0 := fun h => h0 (UScalar.eq_of_val_eq (h.trans (by simp)))
+    apply WP.spec_bind (core.num.Usize.is_multiple_of.spec slice.NUMBER_OF_SLICES n)
+    intro b hb
+    rw [htotal] at hb
+    by_cases hdiv : n.val ∣ 1024
+    · have hbt : b = true := by rw [hb]; exact Nat.mod_eq_zero_of_dvd hdiv
+      simp only [hbt, ↓reduceIte]
+      apply WP.spec_bind (Usize.div_spec slice.NUMBER_OF_SLICES hn)
+      intro size hsize
+      rw [htotal] at hsize
+      simp only [WP.spec_ok, reduceCtorEq, false_iff, not_not, Option.some.injEq]
+      refine ⟨hdiv, ?_⟩
+      intro s hs
+      subst hs
+      exact ⟨rfl, by rw [hsize]; exact Nat.mul_div_cancel' hdiv⟩
+    · have hbf : ¬ (b = true) := by rw [hb]; exact fun h => hdiv (Nat.dvd_of_mod_eq_zero h)
+      simp only [hbf, ↓reduceIte, WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff, implies_true, and_true]
+      exact hdiv
+
+/- The range `i` is `i * rangeSize until i * rangeSize + rangeSize`, for every accepted number of
+ranges and every index, and nothing overflows (`Persistence.scala:483-485`). -/
+theorem slice_ranges_bounds_spec (s : SliceRanges) (i : Usize)
+    (hs : s.number_of_ranges.val * s.range_size.val = 1024) :
+    SliceRanges.bounds s i ⦃ r => (r = none ↔ s.number_of_ranges.val ≤ i.val) ∧
+      ∀ first last, r = some (first, last) →
+        first.val = i.val * s.range_size.val ∧ last.val + 1 = first.val + s.range_size.val ∧
+        last.val < 1024 ⦄ := by
+  unfold SliceRanges.bounds
+  by_cases h : i ≥ s.number_of_ranges
+  · simp only [h, ↓reduceIte, WP.spec_ok, true_iff, reduceCtorEq, false_imp_iff, implies_true, and_true]
+    scalar_tac
+  · simp only [h, ↓reduceIte]
+    have hi : i.val < s.number_of_ranges.val := by scalar_tac
+    have hsize : 0 < s.range_size.val := by
+      rcases Nat.eq_zero_or_pos s.range_size.val with hz | hp
+      · rw [hz] at hs
+        simp at hs
+      · exact hp
+    have hend : i.val * s.range_size.val + s.range_size.val ≤ 1024 := by
+      rw [← hs, ← Nat.succ_mul]
+      exact Nat.mul_le_mul_right _ hi
+    apply WP.spec_bind (Usize.mul_spec (x := i) (y := s.range_size) (by scalar_tac))
+    intro first hfirst
+    apply WP.spec_bind (Usize.sub_spec (x := s.range_size) (y := 1#usize) (by scalar_tac))
+    intro rest hrest
+    apply WP.spec_bind (Usize.add_spec (x := first) (y := rest) (by scalar_tac))
+    intro last hlast
+    simp only [WP.spec_ok, reduceCtorEq, false_iff, Option.some.injEq, Prod.mk.injEq]
+    refine ⟨by scalar_tac, ?_⟩
+    rintro f l ⟨hf, hl⟩
+    subst hf hl
+    exact ⟨hfirst, by scalar_tac, by scalar_tac⟩
 
 end PersistenceDomain.Proofs

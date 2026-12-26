@@ -913,4 +913,74 @@ def persistence_mode.PersistenceMode.retains_writes
   | persistence_mode.PersistenceMode.Ephemeral => ok true
   | persistence_mode.PersistenceMode.Deferred => ok false
 
+/-- [fraktor_persistence_domain::slice::persistence_id_hash::{fraktor_persistence_domain::slice::persistence_id_hash::PersistenceIdHash}::EMPTY]
+    Source: 'crates/persistence/domain/src/slice/persistence_id_hash.rs', lines 30:2-30:44
+    Visibility: public -/
+@[global_simps, irreducible]
+def slice.persistence_id_hash.PersistenceIdHash.EMPTY
+  : slice.persistence_id_hash.PersistenceIdHash :=
+  { value := 0#i32 }
+
+/-- [fraktor_persistence_domain::slice::persistence_id_hash::{fraktor_persistence_domain::slice::persistence_id_hash::PersistenceIdHash}::with_unit]:
+    Source: 'crates/persistence/domain/src/slice/persistence_id_hash.rs', lines 34:2-36:3
+    Visibility: public -/
+def slice.persistence_id_hash.PersistenceIdHash.with_unit
+  (self : slice.persistence_id_hash.PersistenceIdHash) (unit : Std.U16) :
+  Result slice.persistence_id_hash.PersistenceIdHash
+  := do
+  let i ← lift (core.num.I32.wrapping_mul self.value 31#i32)
+  let i1 ← lift (UScalar.hcast .I32 unit)
+  let i2 ← lift (core.num.I32.wrapping_add i i1)
+  ok { value := i2 }
+
+/-- [fraktor_persistence_domain::slice::persistence_id_hash::{fraktor_persistence_domain::slice::persistence_id_hash::PersistenceIdHash}::slice]:
+    Source: 'crates/persistence/domain/src/slice/persistence_id_hash.rs', lines 40:2-47:3
+    Visibility: public -/
+def slice.persistence_id_hash.PersistenceIdHash.slice
+  (self : slice.persistence_id_hash.PersistenceIdHash) : Result Std.Usize := do
+  let remainder ← self.value % 1024#i32
+  if remainder < 0#i32
+  then let i ← -. remainder
+       ok (IScalar.hcast .Usize i)
+  else ok (IScalar.hcast .Usize remainder)
+
+/-- [fraktor_persistence_domain::slice::NUMBER_OF_SLICES]
+    Source: 'crates/persistence/domain/src/slice.rs', lines 30:0-30:41
+    Visibility: public -/
+@[global_simps, irreducible]
+def slice.NUMBER_OF_SLICES : Std.Usize := 1024#usize
+
+/-- [fraktor_persistence_domain::slice::slice_ranges::{fraktor_persistence_domain::slice::slice_ranges::SliceRanges}::new]:
+    Source: 'crates/persistence/domain/src/slice/slice_ranges.rs', lines 32:2-37:3
+    Visibility: public -/
+def slice.slice_ranges.SliceRanges.new
+  (number_of_ranges : Std.Usize) :
+  Result (Option slice.slice_ranges.SliceRanges)
+  := do
+  if number_of_ranges = 0#usize
+  then ok none
+  else
+    let b ←
+      core.num.Usize.is_multiple_of slice.NUMBER_OF_SLICES number_of_ranges
+    if b
+    then
+      let i ← slice.NUMBER_OF_SLICES / number_of_ranges
+      ok (some { number_of_ranges, range_size := i })
+    else ok none
+
+/-- [fraktor_persistence_domain::slice::slice_ranges::{fraktor_persistence_domain::slice::slice_ranges::SliceRanges}::bounds]:
+    Source: 'crates/persistence/domain/src/slice/slice_ranges.rs', lines 42:2-48:3
+    Visibility: public -/
+def slice.slice_ranges.SliceRanges.bounds
+  (self : slice.slice_ranges.SliceRanges) (index : Std.Usize) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  if index >= self.number_of_ranges
+  then ok none
+  else
+    let first ← index * self.range_size
+    let i ← self.range_size - 1#usize
+    let i1 ← first + i
+    ok (some (first, i1))
+
 end fraktor_persistence_domain
