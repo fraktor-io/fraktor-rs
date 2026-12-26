@@ -24,7 +24,7 @@ use fraktor_actor_kernel_domain::actor::DeploySetting;
 use alloc::{collections::BTreeSet, string::String, vec, vec::Vec};
 
 use crate::kernel::actor::deploy::{
-  DefaultResizer, Deploy, DeployError, DeployedResizer, DeployedRouter, Deployer, DeploymentSection,
+  DefaultResizer, Deploy, DeployError, DeployedResizer, DeployedRouter, Deployer, DeploymentSection, DeploymentValue,
   OptimalSizeExploringResizerSection, ResizerSection, RouterSelection, Scope,
 };
 use crate::kernel::actor::supervision::{Directive, SupervisorStrategy};
@@ -240,10 +240,10 @@ fn a_configuration_key_is_taken_from_the_deployment_that_holds_it() {
 #[test]
 fn a_setting_key_is_taken_from_the_deployment_that_holds_it() {
   let mut lower = DeploymentSection::empty();
-  lower.settings.extend([(String::from("a"), String::from("props")), (String::from("b"), String::from("props"))]);
+  lower.settings.extend([(String::from("a"), "props".into()), (String::from("b"), "props".into())]);
   lower.dispatcher = DeploySetting::Given(String::new());
   let mut upper = DeploymentSection::empty();
-  upper.settings.insert(String::from("b"), String::from("deploy"));
+  upper.settings.insert(String::from("b"), "deploy".into());
   upper.router = DeploySetting::Given(RouterSelection::RoundRobinPool);
 
   let props = Props::new(|| NoOp)
@@ -252,8 +252,8 @@ fn a_setting_key_is_taken_from_the_deployment_that_holds_it() {
     .with_deploy(&Deploy::default());
   let section = props.deploy().section;
 
-  assert_eq!(section.settings.get("a").map(String::as_str), Some("props"));
-  assert_eq!(section.settings.get("b").map(String::as_str), Some("deploy"));
+  assert_eq!(section.settings.get("a").and_then(DeploymentValue::as_text), Some("props"));
+  assert_eq!(section.settings.get("b").and_then(DeploymentValue::as_text), Some("deploy"));
   assert_eq!(section.router, DeploySetting::Given(RouterSelection::RoundRobinPool));
   assert_eq!(section.dispatcher, DeploySetting::Given(String::new()), "an empty value in the config is written");
   assert_eq!(section.within, DeploySetting::NotGiven);

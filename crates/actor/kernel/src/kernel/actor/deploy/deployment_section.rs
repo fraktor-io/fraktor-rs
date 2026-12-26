@@ -23,8 +23,9 @@ use fraktor_actor_kernel_domain::actor::DeploySetting;
 use fraktor_actor_port::executor::ExecutorSettings;
 
 use super::{
-  number_of_instances::NumberOfInstances, optimal_size_exploring_resizer_section::OptimalSizeExploringResizerSection,
-  resizer_section::ResizerSection, router_selection::RouterSelection,
+  deployment_value::DeploymentValue, number_of_instances::NumberOfInstances,
+  optimal_size_exploring_resizer_section::OptimalSizeExploringResizerSection, resizer_section::ResizerSection,
+  router_selection::RouterSelection,
 };
 
 const ROUTER: RouterSelection = RouterSelection::FromCode;
@@ -94,10 +95,10 @@ pub struct DeploymentSection {
   /// is ten milliseconds.
   pub tail_chopping_interval: DeploySetting<Duration>,
   /// The keys of the section that the fields above do not hold, with
-  /// their values as written; empty by default. A router named by
+  /// their values and types as written; empty by default. A router named by
   /// [`CustomRouterRegistry`](super::CustomRouterRegistry) reads them,
   /// as the original's router reads the section's `Config` (`foo = bar`).
-  pub settings: BTreeMap<String, String>,
+  pub settings: BTreeMap<String, DeploymentValue>,
 }
 
 impl Default for DeploymentSection {
@@ -238,10 +239,10 @@ fn presence(held: bool) -> DeploySetting<()> {
 /// The keys of two `settings`, each taken from the preferred configuration
 /// when it holds it and from the other one otherwise.
 fn layered_settings(
-  preferred: BTreeMap<String, String>,
-  mut fallback: BTreeMap<String, String>,
-) -> BTreeMap<String, String> {
-  let mut layered: BTreeMap<String, String> = preferred
+  preferred: BTreeMap<String, DeploymentValue>,
+  mut fallback: BTreeMap<String, DeploymentValue>,
+) -> BTreeMap<String, DeploymentValue> {
+  let mut layered: BTreeMap<String, DeploymentValue> = preferred
     .into_iter()
     .filter_map(|(key, value)| {
       let theirs = fallback.remove(&key).map_or(DeploySetting::NotGiven, DeploySetting::Given);

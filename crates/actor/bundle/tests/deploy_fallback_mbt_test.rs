@@ -265,7 +265,7 @@ impl World {
     Deploy {
       path: deployment.path.clone(),
       section: DeploymentSection {
-        settings: deployment.config.iter().cloned().collect(),
+        settings: deployment.config.iter().map(|(key, value)| (key.clone(), value.as_str().into())).collect(),
         resizer: resizer_object(&deployment.resizer).map_or_else(Default::default, Into::into),
         optimal_size_exploring_resizer: exploring_object(&deployment.exploring)
           .map_or_else(Default::default, Into::into),
