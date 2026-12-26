@@ -95,6 +95,19 @@ impl<'a> FnContext<'a> {
     self.param_traits.get(name).is_some_and(|traits| traits.contains(trait_name))
   }
 
+  /// Whether `name` is a parameter that owns a `Runnable`, by itself or in a
+  /// container.
+  pub(super) fn param_owns_runnable(&self, name: &str) -> bool {
+    self.fn_params.iter().any(|(param, ty)| param == name && self.type_owns_runnable(ty))
+  }
+
+  /// Whether a value of type `ty`, written in the function, owns a `Runnable`,
+  /// by itself or in a container.
+  pub(super) fn type_owns_runnable(&self, ty: &Type) -> bool {
+    !matches!(ty, Type::Reference(_))
+      && carried_traits(ty, &self.scope, &self.by_param, self.facts, 0).contains(RUNNABLE)
+  }
+
   /// Whether the return type holds a generic bounded by `trait_name` by value.
   pub(super) fn returns_bound(&self, trait_name: &str) -> bool {
     self.return_traits.contains(trait_name)
@@ -292,6 +305,16 @@ fn unwrap_wrapper_struct_name(ty: &Type, scope: &ResolveScope, facts: &FileFacts
   }
 }
 
+/// The port's one-shot task (`fraktor_actor_port::Runnable`), a closure whose
+/// type is erased (#2617). [`carried_traits`] lists it beside the trait bounds.
+pub(super) const RUNNABLE: &str = "Runnable";
+
+/// Whether `path` names [`RUNNABLE`]. The file seldom declares it, so its name
+/// decides, as for the containers and the guards.
+pub(super) fn names_runnable(path: &Path) -> bool {
+  path.segments.last().is_some_and(|segment| segment.ident == RUNNABLE)
+}
+
 /// The containers whose `clone` and comparisons run those of their elements.
 /// A generic inside any other type, such as `Arc<T>` or `Behavior<T>`, is not
 /// held by value: cloning the outer type need not clone the generic.
@@ -360,6 +383,9 @@ fn carried_traits(
         }
         return carried_traits(&alias.ty, &alias.scope, &in_alias, facts, depth + 1);
       }
+      if names_runnable(&path.path) {
+        return BTreeSet::from([RUNNABLE.to_string()]);
+      }
       if !BY_VALUE_CONTAINERS.contains(&last.ident.to_string().as_str()) {
         return BTreeSet::new();
       }
@@ -381,9 +407,14 @@ fn carried_traits(
     | Type::Array(array) => carried_traits(&array.elem, scope, by_param, facts, depth),
     | Type::Paren(paren) => carried_traits(&paren.elem, scope, by_param, facts, depth),
     | Type::Group(group) => carried_traits(&group.elem, scope, by_param, facts, depth),
-    | Type::Tuple(tuple) => {
-      tuple.elems.iter().flat_map(|elem| carried_traits(elem, scope, by_param, facts, depth)).collect()
-    },
+    // The names say nothing about which element of a tuple is the `Runnable`,
+    // so a tuple does not count as one.
+    | Type::Tuple(tuple) => tuple
+      .elems
+      .iter()
+      .flat_map(|elem| carried_traits(elem, scope, by_param, facts, depth))
+      .filter(|name| name != RUNNABLE)
+      .collect(),
     | _ => BTreeSet::new(),
   }
 }

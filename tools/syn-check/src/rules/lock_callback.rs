@@ -22,7 +22,8 @@ use crate::{check_context::CheckContext, paths, rule::Rule, sink::Sink, source_f
 
 /// Forbids calling code the caller does not own while a lock guard is alive:
 /// a method of a generic `T` reached through a trait bound in scope (`Clone`,
-/// `PartialEq`, ...), a closure or function value, and `Waker::wake`.
+/// `PartialEq`, ...), a closure or function value, `Waker::wake`, and running
+/// or dropping a `Runnable`.
 ///
 /// The locks are not re-entrant, so such code that takes the same lock again
 /// never returns. The guard and its live range are found from syntax alone;
@@ -36,7 +37,7 @@ impl Rule for LockCallback {
   }
 
   fn help(&self) -> &'static str {
-    "Release the lock guard (or return the callback/value out of `LockCell::with`) before invoking callbacks, generic trait methods, `Waker::wake`, or dropping external values; do not add suppression comments."
+    "Release the lock guard (or return the callback/value out of `LockCell::with`) before invoking callbacks, generic trait methods, `Waker::wake`, or `Runnable::run`, and before dropping external values such as a `Runnable`; do not add suppression comments."
   }
 
   fn check(&self, file: &SourceFile, _cx: &CheckContext<'_>, sink: &mut Sink) {

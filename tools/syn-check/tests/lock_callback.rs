@@ -363,3 +363,46 @@ fn closures_dropped_inside_with_section_are_reported() {
 fn section_closure_drop_edge_cases() {
   assert_eq!(lines("section_closure_drop_edges.rs"), vec![75, 90, 103, 119, 136, 144, 149, 157]);
 }
+
+/// #2617: running a `Runnable` under a guard: an argument (23), one taken out of the guarded place (29),
+/// one under the temporary guard of a `while let` head (35), a drained one (42), and one in a `with`
+/// section (49).
+#[test]
+fn a_runnable_that_runs_under_a_lock_is_reported() {
+  let found = runnables_held("`Runnable::run`");
+  assert_eq!(found, vec![23, 29, 35, 42, 49]);
+}
+
+/// #2617: dropping a `Runnable` under a guard: `drop` of an argument (56), of one taken out of the guarded
+/// place (62) and of one made there (70), a discarded value (74), `let _` (79), `clear` (84), and `drop` in a
+/// `with` section, reported once (97).
+#[test]
+fn a_runnable_that_is_dropped_under_a_lock_is_reported() {
+  let found = runnables_held("`Runnable` の `Drop`");
+  assert_eq!(found, vec![56, 62, 70, 74, 79, 84, 97]);
+}
+
+/// #2617: the type of a `Runnable` counts as foreign code for the two older checks: an assignment that
+/// replaces one (89), and a `with` section that keeps its argument on one path only (103).
+#[test]
+fn a_runnable_that_an_assignment_or_a_section_drops_is_reported() {
+  assert_eq!(runnables_held("`current` の古い値の `Drop`"), vec![89]);
+  assert_eq!(runnables_held("`with` の区間へ値で持ち込んだ"), vec![103]);
+  assert_eq!(lines("runnable_held.rs").len(), 14);
+}
+
+/// Every violation of `runnable_held.rs` whose message names `what`.
+fn runnables_held(what: &str) -> Vec<usize> {
+  violations("runnable_held.rs")
+    .into_iter()
+    .filter(|(_, message)| message.contains(what))
+    .map(|(line, _)| line)
+    .collect()
+}
+
+/// #2617: the same work after the guard is gone passes, and so do a `run` of another type, a `drop` of
+/// another value, and a value that shadows a `Runnable`.
+#[test]
+fn a_runnable_that_runs_or_drops_after_the_guard_passes() {
+  assert_eq!(violations("runnable_released.rs"), Vec::new());
+}

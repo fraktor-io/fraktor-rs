@@ -14,7 +14,7 @@ use syn_check_judge::{
 
 use super::{
   Alias, ResolveScope,
-  fn_context::FnContext,
+  fn_context::{FnContext, names_runnable},
   positional_args,
   user_call::{FieldUse, strip_parens},
 };
@@ -355,12 +355,12 @@ fn place(expr: &Expr, self_struct: Option<Name>, names: &mut Names) -> Place {
 }
 
 /// The subterms of a declared type that can make it hold foreign code: every
-/// trait object, every trait bound, and every path of one segment outside a
-/// trait object (`F` in `Vec<F>`). A same-file alias brings the subterms of the
-/// type it stands for, with each of its type parameters replaced by the
-/// subterms of the argument in its place (`Slot<F>` with
-/// `type Slot<T> = Option<T>` brings `F`, not `T`). A type parameter of the
-/// struct that declares the field hides an alias of the same name.
+/// trait object, every trait bound, every `Runnable`, and every path of one
+/// segment outside a trait object (`F` in `Vec<F>`). A same-file alias brings
+/// the subterms of the type it stands for, with each of its type parameters
+/// replaced by the subterms of the argument in its place (`Slot<F>` with `type
+/// Slot<T> = Option<T>` brings `F`, not `T`). A type parameter of the struct
+/// that declares the field hides an alias of the same name.
 fn type_nodes(ty: &Type, owner: &str, cx: &FnContext<'_>, aliases: &mut AliasParts, names: &mut Names) -> Vec<TyNode> {
   let hidden: BTreeSet<String> = cx.struct_params(owner).into_iter().collect();
   let scope = cx.struct_scope(owner);
@@ -562,6 +562,11 @@ fn parts(
             self.push(part);
           }
           return;
+        }
+        // A `Runnable` is an `FnOnce()` whose type is erased, so its `Drop` is
+        // as foreign as that of a closure.
+        if !is_hidden && names_runnable(&path.path) {
+          self.push(Part::Node(TyNode::Bound(Trait::FnOnce)));
         }
         if self.in_trait_object == 0
           && let Some(ident) = path.path.get_ident()
