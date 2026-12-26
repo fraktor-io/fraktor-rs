@@ -452,7 +452,7 @@ fn replay(test: &str) {
     test_name: test.to_string(),
     gen_config: TestConfig {
       spec: SPEC.to_string(),
-      main: None,
+      main: Some(String::from("event_stream_subscriptions")),
       test: test.to_string(),
       max_samples: Some(1),
       seed: SEED.to_string(),

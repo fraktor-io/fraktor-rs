@@ -40,11 +40,26 @@
 // published, so it receives both of them.
 //
 // Broken shape before #2026: `start_default_loggers` published neither Debug event.
+//
+// Canonical logging domain types shared across the logging subsystem specs (#3071).
+// Pekko v2.0.0:
+// - `Level`: `actor/src/main/scala/org/apache/pekko/event/Logging.scala:440-470`
+// - `Text`: `actor/src/main/scala/org/apache/pekko/event/Logging.scala:765` (a log message may be null)
+// - `Cause`: `actor/src/main/scala/org/apache/pekko/event/Logging.scala:869` (`Error.NoCause`) and
+//   `slf4j/src/main/scala/org/apache/pekko/event/slf4j/Slf4jLogger.scala:94-127`
+module event_stream_subscriptions_rules {
+  type Level = Error | Warning | Info | Debug
+  type Text = Missing | Boom | Empty | Null
+  // Absent: no cause; NoCause: a cause named Error.NoCause; Real: any other.
+  type Cause = Absent | NoCause | Real
+}
+
 module event_stream_subscriptions {
+  import event_stream_subscriptions_rules.*
+
   type Channel = Parent | Child | Leaf
   type Link = ChildToParent | LeafToChild
   type Recipient = First | Second | Logger
-  type Level = Error | Warning | Info | Debug
   type LoggerLevel = Unset | At({ level: Level })
   type Sender = NoSender | Subscriber
   type Asker = TemporaryReply | LoggerItself

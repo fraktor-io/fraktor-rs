@@ -356,8 +356,8 @@ fn event_filter_match_rejects_the_pre_null_matching() {
   let mutants: [MbtMutant<CheckState>; 4] = [
     MbtMutant {
       name: "event_filter_reads_a_missing_message_as_empty",
-      from: "if (text == Missing) Null else text",
-      to: "if (text == Missing) Empty else text",
+      from: "if (text == log::Missing) log::Null else text",
+      to: "if (text == log::Missing) log::Empty else text",
       at: "step",
       differs: |model, rust| {
         model.check.event_filter == rust.check.event_filter && model.check.matched != rust.check.matched
@@ -372,8 +372,8 @@ fn event_filter_match_rejects_the_pre_null_matching() {
     },
     MbtMutant {
       name: "event_filter_ignores_the_stack_trace",
-      from: "event.message == Missing and event.causeMessage == Missing and noStackTrace(event.cause)",
-      to: "event.message == Missing and event.causeMessage == Missing",
+      from: "event.message == log::Missing and event.causeMessage == log::Missing and noStackTrace(event.cause)",
+      to: "event.message == log::Missing and event.causeMessage == log::Missing",
       at: "step",
       differs: |model, rust| model.check.matched && !rust.check.matched,
     },

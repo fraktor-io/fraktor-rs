@@ -16,33 +16,33 @@
 // the prefix of "boom" is "bo", of "null" is "nu" and of "" is "". Pekko's
 // regular expressions read the same text and are left to the Rust tests.
 module event_filter_match {
-  type Level = Error | Warning
-  type Text = Missing | Boom | Null | Empty
+  import event_stream_subscriptions_rules as log from "../../../kernel/specs/interface/event_stream_subscriptions_contract"
+
   type Source = Subject | Other
   type FilterSource = AnySource | OnlySubject | OnlyOther
   // NoCause is Error.NoCause; Killed is ActorKilledException, a NoStackTrace;
   // IllegalState is an ordinary exception with a stack trace.
-  type Cause = NoCause | Killed | IllegalState
+  type ErrorCause = NoCause | Killed | IllegalState
   type FilterCause = AnyCause | IsNoCause | IsKilled | IsIllegalState
   type Mode = Exact | Prefix | AnyText
 
-  type Event = { level: Level, source: Source, message: Text, cause: Cause, causeMessage: Text }
-  type Filter = { level: Level, source: FilterSource, cause: FilterCause, mode: Mode, text: Text }
+  type Event = { level: log::Level, source: Source, message: log::Text, cause: ErrorCause, causeMessage: log::Text }
+  type Filter = { level: log::Level, source: FilterSource, cause: FilterCause, mode: Mode, text: log::Text }
   type Check = { eventFilter: Filter, event: Event, matched: bool }
 
-  pure def noStackTrace(cause: Cause): bool = match cause {
+  pure def noStackTrace(cause: ErrorCause): bool = match cause {
     | NoCause => true
     | Killed => true
     | IllegalState => false
   }
 
   // EventFilter.doMatch: `if (msg != null) msg.toString else "null"`.
-  pure def rendered(text: Text): Text = if (text == Missing) Null else text
+  pure def rendered(text: log::Text): log::Text = if (text == log::Missing) log::Null else text
 
-  pure def textMatches(eventFilter: Filter, text: Text): bool = match eventFilter.mode {
+  pure def textMatches(eventFilter: Filter, text: log::Text): bool = match eventFilter.mode {
     | AnyText => true
     | Exact => rendered(text) == eventFilter.text
-    | Prefix => eventFilter.text == Empty or rendered(text) == eventFilter.text
+    | Prefix => eventFilter.text == log::Empty or rendered(text) == eventFilter.text
   }
 
   pure def sourceMatches(eventFilter: Filter, event: Event): bool = match eventFilter.source {
@@ -60,14 +60,16 @@ module event_filter_match {
     | IsIllegalState => event.cause == IllegalState
   }
 
-  pure def isError(level: Level): bool = match level {
+  pure def isError(level: log::Level): bool = match level {
     | Error => true
     | Warning => false
+    | Info => false
+    | Debug => false
   }
 
   // ErrorFilter.matches (TestEventListener.scala:332-337).
   pure def fastThrow(event: Event): bool =
-    event.message == Missing and event.causeMessage == Missing and noStackTrace(event.cause)
+    event.message == log::Missing and event.causeMessage == log::Missing and noStackTrace(event.cause)
 
   pure def matches(eventFilter: Filter, event: Event): bool = and {
     eventFilter.level == event.level,
@@ -84,17 +86,17 @@ module event_filter_match {
     },
   }
 
-  val levels = Set(Error, Warning)
-  val texts = Set(Missing, Boom, Null, Empty)
-  val filterTexts = Set(Boom, Null, Empty)
+  val levels = Set(log::Error, log::Warning)
+  val texts = Set(log::Missing, log::Boom, log::Null, log::Empty)
+  val filterTexts = Set(log::Boom, log::Null, log::Empty)
   val sources = Set(Subject, Other)
   val causes = Set(NoCause, Killed, IllegalState)
   val filterSources = Set(AnySource, OnlySubject, OnlyOther)
   val filterCauses = Set(AnyCause, IsNoCause, IsKilled, IsIllegalState)
   val modes = Set(Exact, Prefix, AnyText)
 
-  val firstFilter: Filter = { level: Warning, source: AnySource, cause: AnyCause, mode: AnyText, text: Empty }
-  val firstEvent: Event = { level: Warning, source: Subject, message: Empty, cause: NoCause, causeMessage: Missing }
+  val firstFilter: Filter = { level: log::Warning, source: AnySource, cause: AnyCause, mode: AnyText, text: log::Empty }
+  val firstEvent: Event = { level: log::Warning, source: Subject, message: log::Empty, cause: NoCause, causeMessage: log::Missing }
 
   var check: Check
 
@@ -103,8 +105,8 @@ module event_filter_match {
   // A warning carries no cause, as `Warning(logSource, logClass, message)`.
   // `Error.NoCause` carries no cause message (`Logging.scala:869`).
   action apply(eventFilter: Filter, event: Event): bool = all {
-    isError(event.level) or (event.cause == NoCause and event.causeMessage == Missing),
-    event.cause == NoCause implies event.causeMessage == Missing,
+    isError(event.level) or (event.cause == NoCause and event.causeMessage == log::Missing),
+    event.cause == NoCause implies event.causeMessage == log::Missing,
     check' = { eventFilter: eventFilter, event: event, matched: matches(eventFilter, event) },
   }
 
@@ -146,22 +148,22 @@ module event_filter_match {
     check.eventFilter.level == check.event.level,
     isError(check.eventFilter.level),
     causeMatches(check.eventFilter, check.event),
-    check.event.message == Missing,
-    check.event.causeMessage == Missing,
+    check.event.message == log::Missing,
+    check.event.causeMessage == log::Missing,
     not(noStackTrace(check.event.cause)),
-  }) implies (check.matched == (sourceMatches(check.eventFilter, check.event) and textMatches(check.eventFilter, Null)))
+  }) implies (check.matched == (sourceMatches(check.eventFilter, check.event) and textMatches(check.eventFilter, log::Null)))
 
   // TestEventListener.scala:151: a missing message reads as "null".
-  val missingMessageReadsAsNull = (not(isError(check.event.level)) and check.event.message == Missing)
-    implies (check.matched == matches(check.eventFilter, { ...check.event, message: Null }))
+  val missingMessageReadsAsNull = (not(isError(check.event.level)) and check.event.message == log::Missing)
+    implies (check.matched == matches(check.eventFilter, { ...check.event, message: log::Null }))
 
   // An empty message is not a missing one.
   val emptyIsNotMissing = (and {
     check.eventFilter.mode == Exact,
-    check.eventFilter.text == Null,
-    check.event.message == Empty,
-    check.event.causeMessage != Missing,
-    check.event.causeMessage != Null,
+    check.eventFilter.text == log::Null,
+    check.event.message == log::Empty,
+    check.event.causeMessage != log::Missing,
+    check.event.causeMessage != log::Null,
   }) implies not(check.matched)
 
   val invariant = and {
@@ -173,8 +175,8 @@ module event_filter_match {
     emptyIsNotMissing,
   }
 
-  val error = { level: Error, source: Subject, message: Missing, cause: NoCause, causeMessage: Missing }
-  val errorFilter = { level: Error, source: OnlyOther, cause: AnyCause, mode: Exact, text: Boom }
+  val error = { level: log::Error, source: Subject, message: log::Missing, cause: NoCause, causeMessage: log::Missing }
+  val errorFilter = { level: log::Error, source: OnlyOther, cause: AnyCause, mode: Exact, text: log::Boom }
 
   run noCauseWithoutMessagesMatchesAnySourceAndTextTest =
     init.then(apply(errorFilter, error)).expect(check.matched)
@@ -187,21 +189,21 @@ module event_filter_match {
 
   run ordinaryCauseWithoutMessagesNeedsNullTextTest =
     init.then(apply(errorFilter, { ...error, cause: IllegalState })).expect(not(check.matched))
-      .then(apply({ ...errorFilter, source: OnlySubject, text: Null }, { ...error, cause: IllegalState }))
+      .then(apply({ ...errorFilter, source: OnlySubject, text: log::Null }, { ...error, cause: IllegalState }))
       .expect(check.matched)
 
   run oneMissingMessageIsComparedThroughTheOtherTest =
-    init.then(apply({ ...errorFilter, source: AnySource }, { ...error, cause: Killed, causeMessage: Boom }))
+    init.then(apply({ ...errorFilter, source: AnySource }, { ...error, cause: Killed, causeMessage: log::Boom }))
       .expect(check.matched)
-      .then(apply({ ...errorFilter, source: AnySource, text: Empty }, { ...error, cause: Killed, causeMessage: Boom }))
+      .then(apply({ ...errorFilter, source: AnySource, text: log::Empty }, { ...error, cause: Killed, causeMessage: log::Boom }))
       .expect(not(check.matched))
 
-  val warning = { level: Warning, source: Subject, message: Missing, cause: NoCause, causeMessage: Missing }
-  val warningFilter = { level: Warning, source: AnySource, cause: AnyCause, mode: Exact, text: Null }
+  val warning = { level: log::Warning, source: Subject, message: log::Missing, cause: NoCause, causeMessage: log::Missing }
+  val warningFilter = { level: log::Warning, source: AnySource, cause: AnyCause, mode: Exact, text: log::Null }
 
   run missingWarningReadsAsNullTest =
     init.then(apply(warningFilter, warning)).expect(check.matched)
       .then(apply({ ...warningFilter, mode: Prefix }, warning)).expect(check.matched)
-      .then(apply({ ...warningFilter, text: Empty }, warning)).expect(not(check.matched))
-      .then(apply(warningFilter, { ...warning, message: Empty })).expect(not(check.matched))
+      .then(apply({ ...warningFilter, text: log::Empty }, warning)).expect(not(check.matched))
+      .then(apply(warningFilter, { ...warning, message: log::Empty })).expect(not(check.matched))
 }

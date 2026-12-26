@@ -17,10 +17,8 @@
 //   contained text and the pattern only (LoggingTestKitImpl.scala:64-74); a
 //   custom predicate sees the message as the event has it.
 module logging_event_message {
-  type Level = Error | Warning | Info | Debug
-  type Text = Missing | Boom | Empty | Null
-  // Absent: no cause; NoCause: a cause named Error.NoCause; Real: any other.
-  type Cause = Absent | NoCause | Real
+  import event_stream_subscriptions_rules.* from "../../../kernel/specs/interface/event_stream_subscriptions_contract"
+
   type Contains = AnyText | ContainsEmpty | ContainsNull | ContainsBoom
   // `^$` and `^null$`.
   type Pattern = AnyPattern | OnlyEmpty | OnlyNull
