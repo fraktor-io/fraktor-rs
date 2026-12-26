@@ -904,6 +904,33 @@ fn missing_or_unparseable_sibling_baseline_fails_the_divergence_guard() {
 
 #[cfg(unix)]
 #[test]
+fn stale_sibling_baseline_fails_the_divergence_guard() {
+  let tmp = TempDir::new().expect("tempdir");
+  let root = tmp.path();
+  setup_generated_mutant_repo(root);
+  let bin = root.join("spec-aware-stub-quint");
+  let bin = bin.to_str().expect("utf-8 stub path");
+  let manifest = root.join("itf-cache/manifest.json");
+  let mutant = root.join("itf-cache/traces/demo/mutant/BugOne.itf.json");
+  let mutant_before = fs::read(&mutant).expect("read mutant trace");
+  let manifest_before = fs::read(&manifest).expect("read manifest");
+
+  // The edited baseline parses and differs from every mutant, so only its hash shows the edit.
+  write_file(root, "itf-cache/traces/demo/single.itf.json", "{\"states\":[{\"#meta\":{\"index\":0},\"x\":7}]}\n");
+  let expected = "[UNVERIFIABLE_BASELINE] demo/mutant/BugOne: cannot compare with baseline entry `demo/single`: \
+                  `itf-cache/traces/demo/single.itf.json`: itf_json_hash mismatch";
+  assert_itf_cache_fails_with(root, &["verify", "--entry", "demo/mutant/BugOne"], expected);
+  // `noop.qnt` gives the states of the real `demo/single`, which the edited file no longer shows.
+  for source in ["bug.qnt", "noop.qnt"] {
+    let generate = ["generate", "--quint-bin", bin, "--mutant-spec", source, "demo/mutant/BugOne"];
+    assert_itf_cache_fails_with(root, &generate, expected);
+    assert_eq!(fs::read(&mutant).expect("read mutant trace"), mutant_before, "mutant trace must be preserved");
+    assert_eq!(fs::read(&manifest).expect("read manifest"), manifest_before, "manifest must be preserved");
+  }
+}
+
+#[cfg(unix)]
+#[test]
 fn baseline_regeneration_rechecks_preserved_mutants_before_writing_anything() {
   let tmp = TempDir::new().expect("tempdir");
   let root = tmp.path();

@@ -199,7 +199,8 @@ impl Repo {
   }
 
   /// Puts a trace file in place and its hash into the manifest. Its bytes differ from entry to
-  /// entry, so equal states never show as equal hashes.
+  /// entry, so equal states never show as equal hashes. The broken trace of `FIRST` parses and has
+  /// states of no entry, but the manifest holds another hash for it.
   fn place(&self, id: &str, trace: &str) {
     let states = |x: u32| {
       let meta = format!("{{\"format\":\"ITF\",\"description\":\"{id}\"}}");
@@ -212,6 +213,7 @@ impl Repo {
         }
         return;
       },
+      | "Broken" if id == FIRST => states(999),
       | "Broken" => format!("no JSON for {id}"),
       | "FirstStates" => states(1),
       | "SecondStates" => states(2),
@@ -222,7 +224,9 @@ impl Repo {
     self.write(&trace_of(id), &text);
     let raw = fs::read_to_string(self.path("itf-cache/manifest.json")).expect("read the manifest");
     let mut manifest: Value = serde_json::from_str(&raw).expect("parse the manifest");
-    manifest["entries"][id]["itf_json_hash"] = json!(sha256_hex(text.as_bytes()));
+    let stale = trace == "Broken" && id == FIRST;
+    let hashed = if stale { "the file before an edit" } else { text.as_str() };
+    manifest["entries"][id]["itf_json_hash"] = json!(sha256_hex(hashed.as_bytes()));
     self.write("itf-cache/manifest.json", &manifest.to_string());
   }
 
@@ -234,6 +238,11 @@ impl Repo {
     let Ok(trace) = serde_json::from_str::<Value>(&text) else {
       return "Broken".to_owned();
     };
+    let raw = fs::read_to_string(self.path("itf-cache/manifest.json")).expect("read the manifest");
+    let manifest: Value = serde_json::from_str(&raw).expect("parse the manifest");
+    if manifest["entries"][id]["itf_json_hash"] != json!(sha256_hex(text.as_bytes())) {
+      return "Broken".to_owned();
+    }
     match trace["states"][0]["x"].as_u64() {
       | Some(1) => "FirstStates".to_owned(),
       | Some(2) => "SecondStates".to_owned(),
