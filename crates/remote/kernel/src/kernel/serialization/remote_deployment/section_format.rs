@@ -56,7 +56,8 @@ impl SectionFormat {
     (&["d", "day", "days"], 86_400_000_000_000),
   ];
 
-  /// The configuration with the keys that `section` gives.
+  /// The configuration with the keys that `section` gives. A value in `settings` that reads as its field
+  /// stands for that field, so it leaves as it came (`DaemonMsgCreateSerializer.scala:62-67`).
   pub(super) fn to_config(section: &DeploymentSection) -> Result<Config, SerializationError> {
     if section.pool_dispatcher.given().is_some() {
       return Err(Self::invalid(Self::POOL_DISPATCHER, "its settings cannot be sent"));
@@ -66,6 +67,36 @@ impl SectionFormat {
       let value = ConfigJson::from_value(value, 1).map_err(|reason| Self::invalid(path, &reason))?;
       Self::put(&mut fields, path, value)?;
     }
+    let as_read = Self::known_fields(&Self::read_section(&fields))?;
+    Self::add_known(&mut fields, Self::known_fields(section)?, &as_read)?;
+    Ok(Config::new(ConfigJson::into_values(fields)))
+  }
+
+  /// Adds the values of the fields. One that is there already stays when `as_read`, what the fields hold
+  /// after reading it, is the value to add; otherwise the field was set later, and its value counts.
+  fn add_known(fields: &mut Fields, known: Fields, as_read: &Fields) -> Result<(), SerializationError> {
+    for (key, value) in known {
+      let read = as_read.get(&key);
+      match (fields.get_mut(&key), value) {
+        | (Some(ConfigJson::Object(nested)), ConfigJson::Object(known)) => {
+          let nothing = Fields::new();
+          Self::add_known(nested, known, if let Some(ConfigJson::Object(read)) = read { read } else { &nothing })?;
+        },
+        | (Some(ConfigJson::Object(_)), _) | (Some(_), ConfigJson::Object(_)) => {
+          return Err(Self::invalid(&key, "the key holds a value and an object"));
+        },
+        | (Some(_), value) if read == Some(&value) => {},
+        | (_, value) => {
+          fields.insert(key, value);
+        },
+      }
+    }
+    Ok(())
+  }
+
+  /// What the fields of `section` hold, each value in the one form that this side writes it in.
+  fn known_fields(section: &DeploymentSection) -> Result<Fields, SerializationError> {
+    let mut fields = Fields::new();
     let mut give =
       |path: &str, value: Option<ConfigJson>| value.map_or(Ok(()), |value| Self::put(&mut fields, path, value));
     give("router", section.router.given().map(Self::router))?;
@@ -92,7 +123,7 @@ impl SectionFormat {
     if let Some(resizer) = section.optimal_size_exploring_resizer.given() {
       Self::put_exploring_resizer(Self::object(&mut fields, Self::EXPLORING_RESIZER)?, resizer)?;
     }
-    Ok(Config::new(ConfigJson::into_values(fields)))
+    Ok(fields)
   }
 
   fn put_resizer(fields: &mut Fields, resizer: &ResizerSection) -> Result<(), SerializationError> {
@@ -219,13 +250,39 @@ impl SectionFormat {
     }
   }
 
-  /// Reads a section. The keys it has no field for go to its `settings` by their paths and with their
-  /// types, and so does a known key whose value its field cannot hold: reading a deployment checks no
-  /// setting (`DaemonMsgCreateSerializer.scala:122-136`).
+  /// Reads a section. Its `settings` take the values that its fields would not write back as they came, by
+  /// their paths and with their types: `Deploy` keeps the whole `Config` that was read
+  /// (`DaemonMsgCreateSerializer.scala:122-136, 176`). Those are the keys without a field, the values that
+  /// their field cannot hold, and the ones that it holds in another form, such as `1.5` as `1`.
   pub(super) fn from_config(config: &Config) -> Result<DeploymentSection, SerializationError> {
-    let mut fields = ConfigJson::from_root(config.root()).map_err(|reason| Config::malformed(&reason))?;
-    let root = &mut fields;
-    let mut section = DeploymentSection {
+    let fields = ConfigJson::from_root(config.root()).map_err(|reason| Config::malformed(&reason))?;
+    let mut section = Self::read_section(&fields);
+    let known = Self::known_fields(&section)?;
+    Self::collect_settings("", Self::without_known(fields, &known), &mut section.settings);
+    Ok(section)
+  }
+
+  /// `fields` without the values that are in `known` in the same form.
+  fn without_known(fields: Fields, known: &Fields) -> Fields {
+    let rest = fields.into_iter().filter_map(|(key, value)| match (value, known.get(&key)) {
+      | (ConfigJson::Object(nested), Some(ConfigJson::Object(known))) => {
+        let rest = Self::without_known(nested, known);
+        (!rest.is_empty()).then_some((key, ConfigJson::Object(rest)))
+      },
+      | (value, Some(known)) if value == *known => None,
+      | (value, _) => Some((key, value)),
+    });
+    rest.collect()
+  }
+
+  /// The fields of a section as the getters of `Config` read them. A value that its field cannot hold
+  /// leaves the field unset.
+  fn read_section(root: &Fields) -> DeploymentSection {
+    let object = |key: &str| match root.get(key) {
+      | Some(ConfigJson::Object(nested)) => Some(nested),
+      | _ => None,
+    };
+    DeploymentSection {
       router: Self::read(root, "router", |name| Some(RouterSelection::from_setting(name))),
       nr_of_instances: Self::read(root, "nr-of-instances", |text| {
         Some(
@@ -237,36 +294,19 @@ impl SectionFormat {
       virtual_nodes_factor: Self::integer(root, "virtual-nodes-factor"),
       dispatcher: Self::read(root, "dispatcher", |name| Some(String::from(name))),
       mailbox: Self::read(root, "mailbox", |name| Some(String::from(name))),
+      resizer: object(Self::RESIZER).map(Self::resizer).map_or(DeploySetting::NotGiven, DeploySetting::Given),
+      optimal_size_exploring_resizer: object(Self::EXPLORING_RESIZER)
+        .map(Self::exploring_resizer)
+        .map_or(DeploySetting::NotGiven, DeploySetting::Given),
+      pool_dispatcher_given: object(Self::POOL_DISPATCHER).is_some(),
+      routees_paths: object("routees").map_or(DeploySetting::NotGiven, Self::paths),
+      tail_chopping_interval: object("tail-chopping-router")
+        .map_or(DeploySetting::NotGiven, |nested| Self::read(nested, "interval", Self::parse_duration)),
       ..DeploymentSection::empty()
-    };
-    if let Some(mut nested) = Self::take_object(root, Self::RESIZER) {
-      section.resizer = Self::resizer(&mut nested).into();
-      Self::put_back(root, Self::RESIZER, nested, false);
     }
-    if let Some(mut nested) = Self::take_object(root, Self::EXPLORING_RESIZER) {
-      section.optimal_size_exploring_resizer = Self::exploring_resizer(&mut nested).into();
-      Self::put_back(root, Self::EXPLORING_RESIZER, nested, false);
-    }
-    if let Some(nested) = Self::take_object(root, Self::POOL_DISPATCHER) {
-      section.pool_dispatcher_given = true;
-      Self::put_back(root, Self::POOL_DISPATCHER, nested, false);
-    }
-    // An object without keys stays a setting here: no field of the section says that it was there.
-    if let Some(mut nested) = Self::take_object(root, "routees") {
-      let is_bare = nested.is_empty();
-      section.routees_paths = Self::paths(&mut nested);
-      Self::put_back(root, "routees", nested, is_bare);
-    }
-    if let Some(mut nested) = Self::take_object(root, "tail-chopping-router") {
-      let is_bare = nested.is_empty();
-      section.tail_chopping_interval = Self::read(&mut nested, "interval", Self::parse_duration);
-      Self::put_back(root, "tail-chopping-router", nested, is_bare);
-    }
-    Self::collect_settings("", fields, &mut section.settings);
-    Ok(section)
   }
 
-  fn resizer(fields: &mut Fields) -> ResizerSection {
+  fn resizer(fields: &Fields) -> ResizerSection {
     ResizerSection {
       enabled: Self::read(fields, "enabled", Self::parse_flag),
       lower_bound: Self::integer(fields, "lower-bound"),
@@ -279,7 +319,7 @@ impl SectionFormat {
     }
   }
 
-  fn exploring_resizer(fields: &mut Fields) -> OptimalSizeExploringResizerSection {
+  fn exploring_resizer(fields: &Fields) -> OptimalSizeExploringResizerSection {
     OptimalSizeExploringResizerSection {
       enabled: Self::read(fields, "enabled", Self::parse_flag),
       lower_bound: Self::integer(fields, "lower-bound"),
@@ -295,46 +335,21 @@ impl SectionFormat {
     }
   }
 
-  fn paths(fields: &mut Fields) -> DeploySetting<Vec<String>> {
+  fn paths(fields: &Fields) -> DeploySetting<Vec<String>> {
     let Some(ConfigJson::List(items)) = fields.get("paths") else {
       return DeploySetting::NotGiven;
     };
     let paths: Option<Vec<String>> = items.iter().map(|path| path.scalar().map(String::from)).collect();
-    paths.map_or(DeploySetting::NotGiven, |paths| {
-      fields.remove("paths");
-      DeploySetting::Given(paths)
-    })
+    paths.map_or(DeploySetting::NotGiven, DeploySetting::Given)
   }
 
-  fn take_object(fields: &mut Fields, key: &str) -> Option<Fields> {
-    match fields.remove(key)? {
-      | ConfigJson::Object(nested) => Some(nested),
-      | other => {
-        fields.insert(String::from(key), other);
-        None
-      },
-    }
+  /// The value of the key, when `parse` can read it.
+  fn read<T>(fields: &Fields, key: &str, parse: impl FnOnce(&str) -> Option<T>) -> DeploySetting<T> {
+    let value = fields.get(key).and_then(ConfigJson::scalar).and_then(parse);
+    value.map_or(DeploySetting::NotGiven, DeploySetting::Given)
   }
 
-  /// Puts back what is left of an object after its known keys are taken.
-  fn put_back(fields: &mut Fields, key: &str, rest: Fields, keeps_empty: bool) {
-    if keeps_empty || !rest.is_empty() {
-      fields.insert(String::from(key), ConfigJson::Object(rest));
-    }
-  }
-
-  /// Takes the key when `parse` can read its value, and leaves it where it is otherwise.
-  fn read<T>(fields: &mut Fields, key: &str, parse: impl FnOnce(&str) -> Option<T>) -> DeploySetting<T> {
-    match fields.get(key).and_then(ConfigJson::scalar).and_then(parse) {
-      | Some(value) => {
-        fields.remove(key);
-        DeploySetting::Given(value)
-      },
-      | None => DeploySetting::NotGiven,
-    }
-  }
-
-  fn integer<T: TryFrom<i32>>(fields: &mut Fields, key: &str) -> DeploySetting<T> {
+  fn integer<T: TryFrom<i32>>(fields: &Fields, key: &str) -> DeploySetting<T> {
     Self::read(fields, key, |text| T::try_from(Self::parse_integer(text)?).ok())
   }
 
