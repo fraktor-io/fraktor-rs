@@ -1,5 +1,32 @@
 -- SPDX-License-Identifier: Apache-2.0
 import ConfigInclude
 
+#print axioms UrlSpec.splitFirst_length
+#print axioms UrlSpec.beforeEntryReversed_length
+#print axioms UrlSpec.withoutPrefix_length
+#print axioms UrlSpec.archive_length
+#print axioms fraktor_config_domain.part_self
+#print axioms fraktor_config_domain.part_all
+#print axioms fraktor_config_domain.part_cons
+#print axioms fraktor_config_domain.part_snoc
+#print axioms fraktor_config_domain.part_eq_nil
+#print axioms fraktor_config_domain.part_length
+#print axioms fraktor_config_domain.byte_spec
+#print axioms fraktor_config_domain.find_spec
+#print axioms fraktor_config_domain.after_last_spec
+#print axioms fraktor_config_domain.trim_start_spec
+#print axioms fraktor_config_domain.trim_end_spec
+#print axioms fraktor_config_domain.authority_end_spec
+#print axioms fraktor_config_domain.to_lower_spec
+#print axioms fraktor_config_domain.is_word_loop_spec
+#print axioms fraktor_config_domain.is_word_spec
+#print axioms fraktor_config_domain.fold_ge
+#print axioms fraktor_config_domain.is_number_loop_spec
+#print axioms fraktor_config_domain.is_number_spec
+#print axioms fraktor_config_domain.port_minus
+#print axioms fraktor_config_domain.port_plus
+#print axioms fraktor_config_domain.port_plain
+#print axioms fraktor_config_domain.max_port
+#print axioms fraktor_config_domain.is_port_spec
 #print axioms fraktor_config_domain.url_judge_meets_spec
 #print axioms fraktor_config_domain.port_taken_iff
