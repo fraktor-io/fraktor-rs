@@ -28174,6 +28174,19 @@
       "qnt_closure_hash": "a9dcea2fa1232d2969befca496121118ed85eb171847ce4f0481029a0b408fce",
       "itf_json_hash": "3d927b59a0ef1a1af86af105534647b8473b80ede7aa49ce1dce52c80dda182b"
     },
+    "std_fork_join_handover_impl/start__mutantCountStep": {
+      "spec": "crates/actor/adaptor-std/specs/impl/std_fork_join_handover_impl.qnt",
+      "trace": "itf-cache/traces/std_fork_join_handover_impl/start__mutantCountStep.itf.json",
+      "kind": "run",
+      "init": "start",
+      "step": "mutantCountStep",
+      "seed": "0x101",
+      "max_samples": 20,
+      "max_steps": 10,
+      "mbt": true,
+      "qnt_closure_hash": "bf7be713eced77e2d58164900eadfab50359b57c4f730c971a09ec6f51d8e1b0",
+      "itf_json_hash": "3e8a87f6531f0efe46b558e42fdb77024069c086dead8ca6d7a4520b1182aa92"
+    },
     "std_fork_join_handover_impl/start__mutantGateStep": {
       "spec": "crates/actor/adaptor-std/specs/impl/std_fork_join_handover_impl.qnt",
       "trace": "itf-cache/traces/std_fork_join_handover_impl/start__mutantGateStep.itf.json",
@@ -28184,8 +28197,8 @@
       "max_samples": 15,
       "max_steps": 10,
       "mbt": true,
-      "qnt_closure_hash": "e48c32a6f312fd7dd551744f513c03d6859bd51b61cef1e956566807a4b87cca",
-      "itf_json_hash": "7bf916abe9e4cae734ea29a350bf579b5d4caef4039deccb928948f049e67f30"
+      "qnt_closure_hash": "bf7be713eced77e2d58164900eadfab50359b57c4f730c971a09ec6f51d8e1b0",
+      "itf_json_hash": "bd81d53cee20aa69c85b2dbad97d135b995c2a8fc3446a80d605a7c4664675f6"
     },
     "std_fork_join_handover_impl/start__mutantHandOnStep": {
       "spec": "crates/actor/adaptor-std/specs/impl/std_fork_join_handover_impl.qnt",
@@ -28194,11 +28207,11 @@
       "init": "start",
       "step": "mutantHandOnStep",
       "seed": "0x101",
-      "max_samples": 15,
+      "max_samples": 25,
       "max_steps": 10,
       "mbt": true,
-      "qnt_closure_hash": "e48c32a6f312fd7dd551744f513c03d6859bd51b61cef1e956566807a4b87cca",
-      "itf_json_hash": "92f64a89f95a7c439fbd6b43527dea7beed26dc27b2d3c2aea4a7b3a595157f3"
+      "qnt_closure_hash": "bf7be713eced77e2d58164900eadfab50359b57c4f730c971a09ec6f51d8e1b0",
+      "itf_json_hash": "361497df50b205d9abd3899ba0a0180e98ed25addd1eb7d6e566948212815416"
     },
     "std_fork_join_handover_impl/start__mutantSleepStep": {
       "spec": "crates/actor/adaptor-std/specs/impl/std_fork_join_handover_impl.qnt",
@@ -28210,8 +28223,21 @@
       "max_samples": 15,
       "max_steps": 10,
       "mbt": true,
-      "qnt_closure_hash": "e48c32a6f312fd7dd551744f513c03d6859bd51b61cef1e956566807a4b87cca",
-      "itf_json_hash": "79898f59a6ad38c02f70699b6c185af80f4e98822d5c82d79388f49c7a47644a"
+      "qnt_closure_hash": "bf7be713eced77e2d58164900eadfab50359b57c4f730c971a09ec6f51d8e1b0",
+      "itf_json_hash": "8132791d299544ba647e04114180cfe4ccd40affa8ae321d7f8e1164d7c06007"
+    },
+    "std_fork_join_handover_impl/start__mutantTurnStep": {
+      "spec": "crates/actor/adaptor-std/specs/impl/std_fork_join_handover_impl.qnt",
+      "trace": "itf-cache/traces/std_fork_join_handover_impl/start__mutantTurnStep.itf.json",
+      "kind": "run",
+      "init": "start",
+      "step": "mutantTurnStep",
+      "seed": "0x101",
+      "max_samples": 15,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "bf7be713eced77e2d58164900eadfab50359b57c4f730c971a09ec6f51d8e1b0",
+      "itf_json_hash": "87495ca97cee1e2a14bd721335a0dcc5b3b14746a9730520891831d73c551afe"
     },
     "std_fork_join_handover_impl/start__replayRaceStep": {
       "spec": "crates/actor/adaptor-std/specs/impl/std_fork_join_handover_impl.qnt",
@@ -28220,11 +28246,11 @@
       "init": "start",
       "step": "replayRaceStep",
       "seed": "0x101",
-      "max_samples": 30,
+      "max_samples": 40,
       "max_steps": 9,
       "mbt": true,
-      "qnt_closure_hash": "e48c32a6f312fd7dd551744f513c03d6859bd51b61cef1e956566807a4b87cca",
-      "itf_json_hash": "0f9a1907451b0b54ac1662972181531c32b9a62cd96734c8bd7114eae5d188aa"
+      "qnt_closure_hash": "bf7be713eced77e2d58164900eadfab50359b57c4f730c971a09ec6f51d8e1b0",
+      "itf_json_hash": "82ed830869ba411e508101fa28e9e2573b1921529f4fb2dbd88776ff705a8c0d"
     },
     "std_fork_join_handover_impl/start__replayStep": {
       "spec": "crates/actor/adaptor-std/specs/impl/std_fork_join_handover_impl.qnt",
@@ -28236,8 +28262,21 @@
       "max_samples": 40,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "e48c32a6f312fd7dd551744f513c03d6859bd51b61cef1e956566807a4b87cca",
-      "itf_json_hash": "3966d019041a8ca075f977bb7ab975211df05cc3ac2ee2a2a2e8874bbeed79e8"
+      "qnt_closure_hash": "bf7be713eced77e2d58164900eadfab50359b57c4f730c971a09ec6f51d8e1b0",
+      "itf_json_hash": "3444962876af806285cbba1486f14a5de020f3eb6b4af9b896d9352108b686da"
+    },
+    "std_fork_join_handover_impl/start__replayTurnStep": {
+      "spec": "crates/actor/adaptor-std/specs/impl/std_fork_join_handover_impl.qnt",
+      "trace": "itf-cache/traces/std_fork_join_handover_impl/start__replayTurnStep.itf.json",
+      "kind": "run",
+      "init": "start",
+      "step": "replayTurnStep",
+      "seed": "0x101",
+      "max_samples": 30,
+      "max_steps": 14,
+      "mbt": true,
+      "qnt_closure_hash": "bf7be713eced77e2d58164900eadfab50359b57c4f730c971a09ec6f51d8e1b0",
+      "itf_json_hash": "666f00026cc6d640185cdd3bcfe0c68e9a0caca43a5bd90d64438a2bf2e499e0"
     },
     "std_retry_jitter_seed_impl/init": {
       "spec": "crates/actor/adaptor-std/specs/impl/std_retry_jitter_seed_impl.qnt",

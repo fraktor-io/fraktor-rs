@@ -9,5 +9,5 @@
   "target": "fraktor_actor_adaptor_std",
   "job": "quint",
   "step": "Std adaptor MBT",
-  "test": "thread_pool::fork_join_executor::tests::fork_join_handover_mbt_test::fork_join_handover_rejects_lost_wakeups"
+  "test": "thread_pool::fork_join_executor::tests::fork_join_handover_mbt_test::fork_join_handover_rejects_broken_steps"
 }
