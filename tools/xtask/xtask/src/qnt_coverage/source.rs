@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The declarations of one `.qnt` file that coverage needs: types, state variables and actions.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use super::alternatives::{split_alternatives, Part};
+use super::alternatives::{action_body, Part};
 use crate::qnt_imports::{extract_direct_imports, lex_quint, parse_import_export, Token};
 
 /// A Quint type as far as it says where sum-type values sit inside a state.
@@ -54,13 +54,12 @@ pub(super) struct Import {
 
 #[derive(Debug, Default)]
 pub(super) struct Module {
-  pub(super) name:         String,
-  pub(super) imports:      Vec<Import>,
-  pub(super) types:        BTreeMap<String, TypeDecl>,
-  pub(super) vars:         BTreeMap<String, Ty>,
-  pub(super) actions:      BTreeSet<String>,
-  /// Each alternative of each `any { .. }`.
-  pub(super) alternatives: Vec<Alternative>,
+  pub(super) name:    String,
+  pub(super) imports: Vec<Import>,
+  pub(super) types:   BTreeMap<String, TypeDecl>,
+  pub(super) vars:    BTreeMap<String, Ty>,
+  /// Each action with its body.
+  pub(super) actions: BTreeMap<String, Vec<Part>>,
 }
 
 #[derive(Debug, Default)]
@@ -68,13 +67,6 @@ pub(super) struct SpecSource {
   /// The files that the clauses of all modules name.
   pub(super) imports: Vec<String>,
   pub(super) modules: Vec<Module>,
-}
-
-#[derive(Debug)]
-pub(super) struct Alternative {
-  /// The action that holds the block.
-  pub(super) owner: String,
-  pub(super) parts: Vec<Part>,
 }
 
 impl SpecSource {
@@ -156,18 +148,10 @@ impl SpecSource {
   }
 
   fn action_decl(&mut self, cursor: &mut Cursor<'_>) -> Option<()> {
-    let owner = cursor.ident()?;
-    let module = self.modules.last_mut()?;
+    let name = cursor.ident()?;
     let body = &cursor.tokens[cursor.at..];
     let end = body.iter().position(starts_declaration).unwrap_or(body.len());
-    let body = &body[..end];
-    for (at, pair) in body.windows(2).enumerate() {
-      if is_ident(&pair[0], "any") && is_symbol(&pair[1], "{") {
-        let found = split_alternatives(&body[at + 2..]);
-        module.alternatives.extend(found.into_iter().map(|parts| Alternative { owner: owner.clone(), parts }));
-      }
-    }
-    module.actions.insert(owner);
+    self.modules.last_mut()?.actions.insert(name, action_body(&body[..end]));
     cursor.at += end;
     Some(())
   }

@@ -1,20 +1,38 @@
 // SPDX-License-Identifier: Apache-2.0
-//! The names in each alternative of `any { .. }`, with the branches of a conditional kept apart.
+//! The names in the body of an action, with the branches of a conditional and the alternatives of
+//! `any { .. }` kept apart.
 
 use crate::qnt_imports::Token;
 
-/// A part of an alternative, in the order in which Quint evaluates it.
+/// A part of an action, in the order in which Quint evaluates it.
 #[derive(Debug)]
 pub(super) enum Part {
   /// A name, `[r, push]` for `r::push`.
   Name(Vec<String>),
   /// The branches of an `if` or the arms of a `match`, of which one runs.
   Branches(Vec<Vec<Part>>),
+  /// The alternatives of `any { .. }`, of which one runs.
+  Any(Vec<Vec<Part>>),
 }
 
-/// Reads each comma-separated alternative up to the brace that closes the block.
-pub(super) fn split_alternatives(tokens: &[Token]) -> Vec<Vec<Part>> {
-  Reader { tokens, at: 0 }.items()
+impl Part {
+  /// Whether an `any { .. }` is written here, and not only in an action that is named here.
+  pub(super) fn has_any(&self) -> bool {
+    match self {
+      | Self::Name(_) => false,
+      | Self::Branches(branches) => branches.iter().flatten().any(Self::has_any),
+      | Self::Any(_) => true,
+    }
+  }
+}
+
+/// Reads `(parameters): type = body`, the tokens after the name of an action.
+pub(super) fn action_body(tokens: &[Token]) -> Vec<Part> {
+  let mut reader = Reader { tokens, at: 0 };
+  while reader.at < tokens.len() && !reader.eat("=") {
+    reader.at += 1;
+  }
+  reader.expression()
 }
 
 struct Reader<'a> {
@@ -73,9 +91,9 @@ impl Reader<'_> {
           parts.push(self.arms());
         },
         | Token::Ident(name) => {
-          let name = name.clone();
           self.at += 1;
-          parts.push(self.path(name));
+          let is_any = name == "any" && self.eat("{");
+          parts.push(if is_any { self.any() } else { self.path(name.clone()) });
         },
         | _ => self.at += 1,
       }
@@ -91,6 +109,13 @@ impl Reader<'_> {
     let then = self.expression();
     let other = if self.eat("else") { self.expression() } else { Vec::new() };
     Part::Branches(vec![then, other])
+  }
+
+  /// `{ first, second }`. A comma after the last alternative starts no other one.
+  fn any(&mut self) -> Part {
+    let mut alternatives = self.items();
+    alternatives.retain(|parts| !parts.is_empty());
+    Part::Any(alternatives)
   }
 
   /// `value { | pattern => expression | .. }`. The value names no action either.
