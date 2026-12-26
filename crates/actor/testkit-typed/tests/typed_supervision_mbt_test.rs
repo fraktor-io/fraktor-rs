@@ -42,7 +42,6 @@ use std::{
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    error::IllegalStateException,
     scheduler::{Cancellable, TaskExecutor},
     setup::{ActorSystemSetup, ClockSetup},
     supervision::{ActorError, FailureCause},
@@ -58,7 +57,11 @@ use fraktor_actor_typed::{
   },
   context,
   context::{ActorContext, AskRequest, ChildBehavior, ErasedMessageAdapter, PipeToSelfRequest, ScheduleOncePayload},
-  internal::{context::erased, supervision::SupervisorSignal, timer::TimerSchedulerImpl},
+  internal::{
+    context::erased,
+    supervision::{RestartSupervisorError, SupervisorSignal},
+    timer::TimerSchedulerImpl,
+  },
   logging,
   logging::{ActorLogger, LogLevel},
   props::Props,
@@ -2285,7 +2288,7 @@ impl RestartSignalsSession {
     let sig = self.last_own_scheduled_restart.expect("own ScheduledRestart captured from prior restart");
     match self.behavior.interpret_supervisor_signal(&mut self.ctx, sig) {
       | Err(error) => {
-        assert!(error.is::<IllegalStateException>(), "expected IllegalStateException, got {error:?}");
+        assert!(error.is::<RestartSupervisorError>(), "expected RestartSupervisorError, got {error:?}");
         assert!(
           error.to_string().contains("Unexpected ScheduledRestart when restart not in progress"),
           "unexpected error message: {error}"
@@ -2477,7 +2480,7 @@ fn typed_supervision_rejects_ignored_unexpected_own_scheduled_restart() {
   );
   assert!(
     divergence.actual.unexpected_own_restart_failed && !divergence.model.unexpected_own_restart_failed,
-    "runtime fails with IllegalStateException while mutant ignores unexpected own ScheduledRestart: {divergence:?}"
+    "runtime fails with RestartSupervisorError while mutant ignores unexpected own ScheduledRestart: {divergence:?}"
   );
   assert_eq!(divergence.actual.phase, "Stopped");
   assert_eq!(divergence.model.phase, "Running");
