@@ -154,9 +154,11 @@ fn the_fast_gates_run_both_modes() {
 /// A check of every diff is called twice. A script that lost one of the calls is rejected by name.
 #[test]
 fn a_check_of_every_diff_needs_both_calls() {
-  for (gate, name, args) in
-    [("mbt", "mbt-replay-policy", "mbt-replay-policy"), ("spec-kind", "spec-kind", "spec-kind .")]
-  {
+  for (gate, name, args) in [
+    ("mbt", "mbt-replay-policy", "mbt-replay-policy"),
+    ("spec-kind", "spec-kind", "spec-kind ."),
+    ("qnt-spec-lint", "qnt-spec-lint", "qnt-spec-lint ."),
+  ] {
     let call = format!("cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- {args}");
     for line in [format!("  {call}\n"), format!("queue_task \"{gate}\" \"xtask {name}\" {call}\n")] {
       assert_eq!(SCRIPT.matches(&line).count(), 1, "{line}");

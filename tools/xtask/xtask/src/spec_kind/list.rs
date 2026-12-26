@@ -73,7 +73,7 @@ impl List {
 }
 
 /// The paths a git command prints with `-z`.
-pub(super) fn git_paths(root: &Path, args: &[&str]) -> Result<BTreeSet<String>, String> {
+pub(crate) fn git_paths(root: &Path, args: &[&str]) -> Result<BTreeSet<String>, String> {
   let shown = format!("git {}", args.join(" "));
   let output = git_cmd(root, args).map_err(|err| input(&shown, err))?;
   if !output.status.success() {

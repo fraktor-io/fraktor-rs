@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Live `quint-connect` and hash-verified `FRAKTOR_MBT_MODE=cache` replay of
-//! `tools/xtask/specs/boundary/qnt_spec_lint_version_boundary.qnt` on `spec_kind_domain::version`,
-//! the functions that decide for `xtask qnt-spec-lint` (#3000).
+//! `tools/xtask/specs/boundary/qnt_spec_lint_version_boundary.qnt` on the command
+//! `xtask qnt-spec-lint` (#3000).
 //!
-//! The driver gives each text of the model to the real parser, and each row to the real ratchet
-//! rule. A negative control changes what the functions are given, as a command without one rule
-//! would, and names the step, the call and the fields at which the replay stops.
+//! At each step the driver writes the spec, the lockfile and the base commit of the call to a git
+//! repository, runs the command on it, and reads the answer from what the command prints. A
+//! negative control writes a tree on which the command answers as one without the rule would, and
+//! names the step, the call and the fields at which the replay stops.
 
 use std::{cell::RefCell, collections::BTreeMap, path::Path, rc::Rc};
 
@@ -15,20 +16,32 @@ use quint_connect::{
 };
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
-use spec_kind_domain::version::{judge_legacy_row, judge_version, parse_version, LegacyMove, VersionHeader};
 
 #[path = "spec_kind/itf_cache_replay.rs"]
 #[expect(dead_code, reason = "this spec has no counters, so `json_u32` serves the other replays only")]
 mod itf_cache_replay;
 use itf_cache_replay::{json_bool, json_str, replay_cached_entry, ReplayMode};
 
+#[path = "spec_kind/qnt_spec_lint_tree.rs"]
+mod qnt_spec_lint_tree;
+use qnt_spec_lint_tree::{RowFacts, Tree};
+
 const SPEC: &str = "specs/boundary/qnt_spec_lint_version_boundary.qnt";
 const MAIN: &str = "qnt_spec_lint_version_boundary";
 const SEED: &str = "0x3000";
 /// The runs, with the number of their states.
 const RUNS: [(&str, usize); 4] = [("faultsTest", 8), ("gateTest", 11), ("rowTest", 4), ("moveTest", 6)];
-const ROW_FIELDS: [&str; 8] =
-  ["onDisk", "baseHasLock", "inBase", "claimsMove", "sourceListed", "sourceGone", "unchanged", "onlyClaim"];
+/// A row that the base has, as in the first state of the model.
+const PLAIN_ROW: RowFacts = RowFacts {
+  on_disk:       true,
+  base_has_lock: true,
+  in_base:       true,
+  claims_move:   false,
+  source_listed: false,
+  source_gone:   false,
+  unchanged:     false,
+  only_claim:    false,
+};
 
 /// A rule that the command under test does not have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,7 +74,7 @@ struct Version {
   patch: u32,
 }
 
-/// What the two decisions answer. The model state also holds what they were asked.
+/// What the command answers. The model state also holds what they were asked.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 struct Answer {
   #[serde(deserialize_with = "tag")]
@@ -96,7 +109,7 @@ enum Call {
   ReadText { text: String, listed: bool },
   ReadNone { listed: bool },
   ReadTwo { listed: bool },
-  JudgeRow([bool; 8]),
+  JudgeRow(RowFacts),
 }
 
 impl Call {
@@ -111,13 +124,16 @@ impl Call {
       | "ReadText" => Self::ReadText { text: text("text")?, listed: flag("listed")? },
       | "ReadNone" => Self::ReadNone { listed: flag("listed")? },
       | "ReadTwo" => Self::ReadTwo { listed: flag("listed")? },
-      | "JudgeRow" => {
-        let mut row = [false; 8];
-        for (value, name) in row.iter_mut().zip(ROW_FIELDS) {
-          *value = flag(name)?;
-        }
-        Self::JudgeRow(row)
-      },
+      | "JudgeRow" => Self::JudgeRow(RowFacts {
+        on_disk:       flag("onDisk")?,
+        base_has_lock: flag("baseHasLock")?,
+        in_base:       flag("inBase")?,
+        claims_move:   flag("claimsMove")?,
+        source_listed: flag("sourceListed")?,
+        source_gone:   flag("sourceGone")?,
+        unchanged:     flag("unchanged")?,
+        only_claim:    flag("onlyClaim")?,
+      }),
       | other => return Err(format!("unknown action `{other}`")),
     })
   }
@@ -127,56 +143,55 @@ type Log = Rc<RefCell<Vec<(String, View)>>>;
 
 struct Replay {
   fault: Option<Fault>,
+  tree:  Tree,
   view:  View,
   log:   Log,
 }
 
 impl Replay {
   fn new(fault: Option<Fault>, log: &Log) -> Self {
-    let mut replay = Self { fault, view: View { seen: Answer::unasked() }, log: Rc::clone(log) };
-    replay.start();
-    replay
+    Self {
+      fault,
+      tree: Tree::new(workflow_verify::xtask_cli),
+      view: View { seen: Answer::unasked() },
+      log: Rc::clone(log),
+    }
   }
 
-  fn start(&mut self) {
-    self.judge_header(VersionHeader::Omitted, "NoFault", false);
-    self.view.seen.verdict = format!("{:?}", judge_legacy_row(true, true, true, None));
-  }
-
-  fn judge_header(&mut self, header: VersionHeader, fault: &str, listed: bool) {
+  fn read_header(&mut self, versions: &[&str], listed: bool) {
+    let is_strict = versions.iter().any(|version| version.starts_with("0.2."));
     let listed = match self.fault {
-      | Some(Fault::StaleRow) => listed && !matches!(header, VersionHeader::Declared(v) if v.minor == 2),
-      | Some(Fault::UnlistedLegacy) => listed || !matches!(header, VersionHeader::Declared(v) if v.minor == 2),
+      | Some(Fault::StaleRow) => listed && !is_strict,
+      | Some(Fault::UnlistedLegacy) => listed || !is_strict,
       | _ => listed,
     };
-    self.view.seen.version = match header {
-      | VersionHeader::Declared(v) => Version { major: v.major, minor: v.minor, patch: v.patch },
-      | _ => Version::default(),
-    };
-    self.view.seen.gate = format!("{:?}", judge_version(header, listed));
-    self.view.seen.fault = fault.to_owned();
+    let answer = self.tree.read_header(versions, listed);
+    let mut numbers = answer.version.split('.').map(|number| number.parse().unwrap());
+    let mut number = || numbers.next().unwrap();
+    self.view.seen.version = Version { major: number(), minor: number(), patch: number() };
+    self.view.seen.fault = answer.fault.to_owned();
+    self.view.seen.gate = answer.gate.to_owned();
+  }
+
+  fn judge_row(&mut self, mut facts: RowFacts) {
+    facts.unchanged |= self.fault == Some(Fault::EditedMove);
+    facts.base_has_lock &= self.fault != Some(Fault::AddedRow);
+    self.view.seen.verdict = self.tree.judge_row(facts).to_owned();
   }
 
   fn call(&mut self, action: &str, call: Call) -> View {
     match call {
-      | Call::Init => self.start(),
-      | Call::ReadNone { listed } => self.judge_header(VersionHeader::Omitted, "NoFault", listed),
-      | Call::ReadTwo { listed } => self.judge_header(VersionHeader::Duplicate, "NoFault", listed),
+      | Call::Init => {
+        self.read_header(&[], false);
+        self.judge_row(PLAIN_ROW);
+      },
+      | Call::ReadNone { listed } => self.read_header(&[], listed),
+      | Call::ReadTwo { listed } => self.read_header(&["0.2.0", "0.2.0"], listed),
       | Call::ReadText { text, listed } => {
         let text = if self.fault == Some(Fault::LeadingZero) { without_leading_zeros(&text) } else { text };
-        match parse_version(text.as_bytes()) {
-          | Ok(version) => self.judge_header(VersionHeader::Declared(version), "NoFault", listed),
-          | Err(error) => self.judge_header(VersionHeader::Malformed, &format!("{error:?}"), listed),
-        }
+        self.read_header(&[&text], listed);
       },
-      | Call::JudgeRow(
-        [on_disk, base_has_lock, in_base, claims, listed_in_base, is_gone, unchanged, is_only_claim],
-      ) => {
-        let is_unchanged = unchanged || self.fault == Some(Fault::EditedMove);
-        let base_has_lock = base_has_lock && self.fault != Some(Fault::AddedRow);
-        let moved = claims.then_some(LegacyMove { listed_in_base, is_gone, is_unchanged, is_only_claim });
-        self.view.seen.verdict = format!("{:?}", judge_legacy_row(on_disk, base_has_lock, in_base, moved));
-      },
+      | Call::JudgeRow(facts) => self.judge_row(facts),
     }
     self.log.borrow_mut().push((action.to_owned(), self.view.clone()));
     self.view.clone()

@@ -51,6 +51,7 @@ if [ -z "$gates" ]; then
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- merge-group-split
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- spec-kind .
+  cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- qnt-spec-lint .
   if command -v uv >/dev/null 2>&1; then
     uv run python3 scripts/check_public_hygiene.py
   else
@@ -164,6 +165,8 @@ queue_task "merge-group-split" "xtask merge-group-split" cargo run --locked --ma
 queue_task "mbt" "xtask mbt-replay-policy" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- mbt-replay-policy
 # A new spec keeps what a user can see apart from internals, and the list of the others only shrinks (#2745).
 queue_task "spec-kind" "xtask spec-kind" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- spec-kind .
+# A new spec follows the rules of spec-version 0.2, and the list of older specs only shrinks (#3000).
+queue_task "qnt-spec-lint" "xtask qnt-spec-lint" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- qnt-spec-lint .
 queue_task "workflows" "xtask check-workflows" makers ci-check-workflows-if-needed
 
 if selected python; then

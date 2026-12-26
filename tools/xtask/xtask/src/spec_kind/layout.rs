@@ -53,7 +53,7 @@ pub fn expected_suffix(kind: Kind) -> &'static str {
   }
 }
 
-fn classify_subdir(subdir: Option<&str>) -> SpecSubdir {
+pub fn classify_subdir(subdir: Option<&str>) -> SpecSubdir {
   match subdir {
     | Some("interface") => SpecSubdir::Interface,
     | Some("boundary") => SpecSubdir::Boundary,
@@ -63,7 +63,7 @@ fn classify_subdir(subdir: Option<&str>) -> SpecSubdir {
 }
 
 /// `_rules.qnt` is the name of a `boundary` spec that has rules alone (#3000).
-fn classify_suffix(file_name: &str) -> SpecSuffix {
+pub fn classify_suffix(file_name: &str) -> SpecSuffix {
   if file_name.ends_with("_contract.qnt") {
     SpecSuffix::Contract
   } else if file_name.ends_with("_boundary.qnt") || file_name.ends_with("_rules.qnt") {
