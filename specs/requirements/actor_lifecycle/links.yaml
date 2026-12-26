@@ -38,7 +38,7 @@ quint:
     - init
     - step
     - idle
-  - spec: crates/actor/bundle/specs/interface/last_messages_contract.qnt
+  - spec: crates/actor/kernel/specs/interface/last_messages_contract.qnt
     invariant_root: invariant
     step_action: step
     model_internal:
@@ -2050,7 +2050,7 @@ source_cases:
   case: clear the behavior stack upon restart
   other_domain:
     domain: hot_swap
-    spec: crates/actor/bundle/specs/interface/hot_swap_contract.qnt
+    spec: crates/actor/kernel/specs/interface/hot_swap_contract.qnt
     reason: Behavior stack (become/unbecome) reset upon actor restart is modeled in hot_swap.qnt.
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala
   case: not break supervisor strategy due to unhandled exception in preStart

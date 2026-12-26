@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Rechecks crates/actor/bundle/specs/interface/fsm_timing_contract.qnt the way #341-#344 ask.
+"""Rechecks crates/actor/kernel/specs/interface/fsm_timing_contract.qnt the way #341-#344 ask.
 
 Run from the repository root after `npm ci` (it uses the quint pinned in
 package-lock.json):
@@ -50,7 +50,7 @@ from quint_fsm_timing_cases import INVARIANTS, MUTANTS, Mutant
 from quint_fsm_timing_witnesses import WITNESSES
 from retry_backoff import BackoffPolicy, BackoffSchedule
 
-SPEC = Path("crates/actor/bundle/specs/interface/fsm_timing_contract.qnt")
+SPEC = Path("crates/actor/kernel/specs/interface/fsm_timing_contract.qnt")
 QUINT = Path("node_modules/.bin/quint")
 SEED = "0x1"
 LOAD_LIMIT = 50.0

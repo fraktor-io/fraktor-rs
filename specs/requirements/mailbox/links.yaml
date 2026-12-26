@@ -9,13 +9,13 @@ quint:
       model_internal: [init, step]
     - spec: crates/actor/kernel/specs/interface/closed_mailbox_routing_contract.qnt
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/interface/mailbox_dead_letter_routing_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/mailbox_dead_letter_routing_contract.qnt
       model_internal: [init, step]
     - spec: crates/actor/kernel/specs/impl/mailbox_close_drain_impl.qnt
       model_internal: [init, initWith, step]
     - spec: crates/actor/kernel/specs/impl/mailbox_scheduling_impl.qnt
       model_internal: [init, initWith, step]
-    - spec: crates/actor/bundle/specs/interface/mailbox_selection_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/mailbox_selection_contract.qnt
       model_internal: [init, step]
     - spec: crates/actor/kernel/specs/interface/control_aware_mailbox_contract.qnt
       model_internal: [init, initWith, step]
@@ -37,11 +37,11 @@ quint:
       model_internal: [init, step]
     - spec: crates/actor/bundle/specs/interface/priority_mailbox_contract.qnt
       model_internal: [init, initWith, step]
-    - spec: crates/actor/bundle/specs/interface/mailbox_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/mailbox_contract.qnt
       model_internal: [init, step, settledStep]
-    - spec: crates/actor/bundle/specs/interface/mailbox_throughput_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/mailbox_throughput_contract.qnt
       model_internal: [init, step, settledStep]
-    - spec: crates/actor/bundle/specs/interface/mailbox_ownership_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/mailbox_ownership_contract.qnt
       model_internal: [init, step, settledStep, settledTeamStep]
 pekko:
   ref: v2.0.0

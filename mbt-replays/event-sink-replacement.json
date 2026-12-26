@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/event_sink_replacement_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/event_sink_replacement_contract.qnt",
   "source": "crates/actor/bundle/tests/event_sink_replacement_replay_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",

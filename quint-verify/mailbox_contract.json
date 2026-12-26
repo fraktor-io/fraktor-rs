@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/mailbox_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/mailbox_contract.qnt",
   "main": "mailbox_contract",
   "invariant": "invariant",
   "max_steps": 5,

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/interface/guardian_delivery_contract.qnt` on the real guardians.
+//! Replays `../kernel/specs/interface/guardian_delivery_contract.qnt` on the real guardians.
 //!
 //! In Pekko v2.0.0:
 //! - `Kill` fails a guardian and `PoisonPill` stops it (`ActorCell.scala:594-595`).
@@ -69,7 +69,7 @@ use quint_connect::{
 };
 use serde::{Deserialize, Deserializer};
 
-const SPEC: &str = "specs/interface/guardian_delivery_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/guardian_delivery_contract.qnt";
 const SEED: &str = "0x417";
 /// The model names it in the texts of its errors.
 const SYSTEM_NAME: &str = "Stop";

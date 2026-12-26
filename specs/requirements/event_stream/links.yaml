@@ -7,13 +7,13 @@ quint:
   specs:
     - spec: crates/actor/kernel/specs/impl/event_stream_init_impl.qnt
       model_internal: [init, initWith, step]
-    - spec: crates/actor/bundle/specs/interface/event_stream_subscriptions_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/event_stream_subscriptions_contract.qnt
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/interface/event_stream_subchannel_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/event_stream_subchannel_contract.qnt
       model_internal: [init, step]
     - spec: crates/actor/kernel/specs/impl/event_stream_logging_impl.qnt
       model_internal: [init, initWith, step]
-    - spec: crates/actor/bundle/specs/interface/event_stream_unsubscribe_order_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/event_stream_unsubscribe_order_contract.qnt
       model_internal: [init, initWith, step]
     - spec: crates/actor/bundle/specs/interface/event_stream_unsubscriber_contract.qnt
       model_internal: [init, step, take]
@@ -32,7 +32,7 @@ quint:
         - watchesBeginAfterTheLine
         - endsAreToldOfTheEnded
         - nextStatesLieApart
-    - spec: crates/actor/bundle/specs/interface/event_bus_classification_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/event_bus_classification_contract.qnt
       model_internal: [init, step]
     - spec: crates/actor/kernel/specs/impl/event_bus_cleanup_impl.qnt
       model_internal: [init, step]
@@ -1096,13 +1096,13 @@ source_cases:
     case: "must suppress message from default dead-letters logging (sent to dead: ${Logging.simpleName(deadActor)})"
     other_domain:
       domain: mailbox_dead_letter_routing
-      spec: crates/actor/bundle/specs/interface/mailbox_dead_letter_routing_contract.qnt
+      spec: crates/actor/kernel/specs/interface/mailbox_dead_letter_routing_contract.qnt
       reason: The routing between SuppressedDeadLetter and DeadLetter of DeadLetterSuppression is owned by mailbox_dead_letter_routing.qnt (#1878 resolved)
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSupressionSpec.scala
     case: "must suppress message from default dead-letters logging (sent to dead: ${Logging.simpleName(system.deadLetters)})"
     other_domain:
       domain: mailbox_dead_letter_routing
-      spec: crates/actor/bundle/specs/interface/mailbox_dead_letter_routing_contract.qnt
+      spec: crates/actor/kernel/specs/interface/mailbox_dead_letter_routing_contract.qnt
       reason: The routing between SuppressedDeadLetter and DeadLetter of DeadLetterSuppression is owned by mailbox_dead_letter_routing.qnt (#1878 resolved)
 
   # TestEventListenerSpec.scala (9 cases)

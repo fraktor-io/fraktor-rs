@@ -91,7 +91,7 @@ use crate::kernel::tests::UnwindCatcher;
 use crate::kernel::actor::supervision::ActorError;
 use core::result;
 use std::io;
-const SPEC: &str = "../../crates/actor/bundle/specs/interface/debug_subscriber_failure_contract.qnt";
+const SPEC: &str = "../../crates/actor/kernel/specs/interface/debug_subscriber_failure_contract.qnt";
 const SEED: &str = "0x1515";
 const SAMPLES: usize = 40;
 const STEPS: usize = 6;

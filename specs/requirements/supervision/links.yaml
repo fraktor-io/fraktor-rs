@@ -393,7 +393,7 @@ source_cases:
     case: have access to the failing child’s reference in supervisorStrategy
     other_domain:
       domain: failure_cause
-      spec: crates/actor/bundle/specs/interface/failure_cause_contract.qnt
+      spec: crates/actor/kernel/specs/interface/failure_cause_contract.qnt
       reason: supervisorStrategy 判定時の失敗子参照（sender）と原因の伝播は failure_cause.qnt が持つ
 
   # SupervisorTreeSpec.scala (1 case)
@@ -401,7 +401,7 @@ source_cases:
     case: be able to kill the middle actor and see itself and its child restarted
     other_domain:
       domain: failure_cause
-      spec: crates/actor/bundle/specs/interface/failure_cause_contract.qnt
+      spec: crates/actor/kernel/specs/interface/failure_cause_contract.qnt
       reason: 親の再起動に伴う生存中の子アクターの連鎖再起動（preRestart / finishRecreate）は failure_cause.qnt が持つ
 
 # 原典のケースをまだ Quint に結べない理由。

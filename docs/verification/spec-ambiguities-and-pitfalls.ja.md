@@ -25,7 +25,7 @@ Rust の公開経路と Pekko v2.0.0 を照合したとき、どの条件で何�
 
 弱参照からの登録中に同じ ID を別の呼び出しから登録する。待機シグナルを提供しないホストでは、後続の登録は `ExtensionInProgress` を返す。シグナルを提供するホストでは、両方の実行文脈 ID が匿名でも待つ。このときファクトリ自身が再入すると、作成側と同じ実行文脈だと判定できず、classic の作成期限で戻る。Pekko の typed は期限なしで待つ。 [actor_system_extensions.rs:182](../../crates/actor/kernel/src/kernel/actor/actor_system/extensions.rs#L182)、[ActorSystem.scala:1208–1219](https://github.com/apache/pekko/blob/v2.0.0/actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala#L1208-L1219)、[ExtensionsImpl.scala:132–137](https://github.com/apache/pekko/blob/v2.0.0/actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ExtensionsImpl.scala#L132-L137)
 
-`noWaitSignalTest`、`anonymousRegistrationTest`、`timedOutRegistrationTest` を実際の登録 API で再生する。作成の成否と待ち手の期限切れを別々に照合する。 [extension_registry.qnt](../../crates/actor/bundle/specs/interface/extension_registry_contract.qnt)
+`noWaitSignalTest`、`anonymousRegistrationTest`、`timedOutRegistrationTest` を実際の登録 API で再生する。作成の成否と待ち手の期限切れを別々に照合する。 [extension_registry.qnt](../../crates/actor/kernel/specs/interface/extension_registry_contract.qnt)
 
 ## StashBuffer の `clear` は貸し出し元のバッファを空にする
 

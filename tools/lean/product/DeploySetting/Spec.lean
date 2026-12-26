@@ -1,5 +1,5 @@
 /-! The member rules of `Deploy.withFallback`, translated from `givenOr`, `configWithFallback` and the
-invariant `givenSettingsWin` of `crates/actor/bundle/specs/interface/deploy_fallback_contract.qnt` (#1358). The `.qnt`
+invariant `givenSettingsWin` of `crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt` (#1358). The `.qnt`
 names the Pekko v2.0.0 lines: `Deployer.scala:109-117` (`withFallback`), `Deployer.scala:29-30`
 (`NoDispatcherGiven`, `NoMailboxGiven` are the empty string) and `Deployer.scala:203, 214`
 (`LocalScope` keeps itself, `NoScopeGiven` gives the fallback). -/

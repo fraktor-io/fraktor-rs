@@ -1,7 +1,7 @@
 {
   "issue": 356,
   "behavior": "再起動の前の個体の状態タイマの印は、新しい個体に状態タイマが無くても、世代が合えば受理する（state_timer_armed のガードで落とさない）",
-  "spec": "crates/actor/bundle/specs/interface/fsm_timing_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/fsm_timing_contract.qnt",
   "module": "fsm_timing",
   "run": "restartAcceptsPriorStateMarkInUnarmedStateTest",
   "replay": "fsm-timing-fix-runs",

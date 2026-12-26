@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/fsm_construction_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/fsm_construction_contract.qnt",
   "main": "fsm_construction_induction",
   "invariant": "invariant",
   "max_steps": 1,

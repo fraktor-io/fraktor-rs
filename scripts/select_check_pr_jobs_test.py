@@ -34,7 +34,7 @@ PR_1976 = (
     "crates/actor/kernel/src/kernel/executor/boundary_gate.rs",
     "crates/actor/kernel/src/kernel/executor/executor_value.rs",
     "crates/actor/kernel/src/kernel/pattern/ask_protocol.rs",
-    "crates/actor/bundle/specs/interface/event_stream_subscriptions_contract.qnt",
+    "crates/actor/kernel/specs/interface/event_stream_subscriptions_contract.qnt",
     "ledger/mbt-targets/bug-1810.json",
     "mbt-replays/event-stream-subscriptions-no-sender.json",
 )

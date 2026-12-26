@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `specs/interface/event_stream_subchannel_contract.qnt` on `EventStream`.
+//! Replays the named runs of `../kernel/specs/interface/event_stream_subchannel_contract.qnt` on `EventStream`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};

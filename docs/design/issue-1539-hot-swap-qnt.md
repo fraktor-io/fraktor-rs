@@ -3,7 +3,7 @@
 - 対象 issue：[#1539](https://github.com/fraktor-io/fraktor-rs/issues/1539)（`HotSwapSpec`・`ActorLifeCycleSpec` の振る舞いスタック）
 - 作成系統・モデル：`antigravity / gemini-4-neon-medium`
 - 原典参照：Apache Pekko `v2.0.0`（commit `879512455865e4a81433c8c96fd11c2b95c5bd7d`、`git -C ~/Sources/github.com/j5ik2o/pekko show v2.0.0:<path>`）。fraktor 側の Rust コードは参照せず、原典のみからモデル化した。
-- Quint 仕様：`crates/actor/bundle/specs/interface/hot_swap_contract.qnt`
+- Quint 仕様：`crates/actor/kernel/specs/interface/hot_swap_contract.qnt`
 
 ---
 
@@ -70,11 +70,11 @@
 - 最大スタック深さ：`MaxStackDepth = 6`
 - 1 受信ターン内の最大操作回数：`MaxOpsPerReceive = 4`
 - 実行検査：
-  - `bash scripts/quint-check-specs.sh crates/actor/bundle/specs/interface/hot_swap_contract.qnt`（`typecheck` + `quint test` 全 17 `run` + `quint run --invariant=invariant --max-steps=20 --max-samples=10000`）
+  - `bash scripts/quint-check-specs.sh crates/actor/kernel/specs/interface/hot_swap_contract.qnt`（`typecheck` + `quint test` 全 17 `run` + `quint run --invariant=invariant --max-steps=20 --max-samples=10000`）
   - 追加シミュレーション：`quint run --invariant=invariant --max-steps=30 --max-samples=20000`
 - 実測結果（`heavy-queue` 経由で実行）：
-  - `bash scripts/quint-check-specs.sh crates/actor/bundle/specs/interface/hot_swap_contract.qnt`：`typecheck`・`quint test`（**17 passing (293ms)**、正のシナリオ 10 本＋全 action 到達確認 1 本＋負の対照 6 本）・`quint run --invariant=invariant --max-steps=20 --max-samples=10000` すべて通過。
-  - 追加シミュレーション `./node_modules/.bin/quint run --invariant=invariant --max-steps=30 --max-samples=20000 --verbosity=2 crates/actor/bundle/specs/interface/hot_swap_contract.qnt`：`[ok] No violation found (179ms at 111732 traces/second)`、`Trace length statistics: max=31, min=3, average=9.04`（再現シード：`--seed=0x402ca9ad17ad0d52 --backend=rust`）。
+  - `bash scripts/quint-check-specs.sh crates/actor/kernel/specs/interface/hot_swap_contract.qnt`：`typecheck`・`quint test`（**17 passing (293ms)**、正のシナリオ 10 本＋全 action 到達確認 1 本＋負の対照 6 本）・`quint run --invariant=invariant --max-steps=20 --max-samples=10000` すべて通過。
+  - 追加シミュレーション `./node_modules/.bin/quint run --invariant=invariant --max-steps=30 --max-samples=20000 --verbosity=2 crates/actor/kernel/specs/interface/hot_swap_contract.qnt`：`[ok] No violation found (179ms at 111732 traces/second)`、`Trace length statistics: max=31, min=3, average=9.04`（再現シード：`--seed=0x402ca9ad17ad0d52 --backend=rust`）。
 
 ### このモデルで見られないもの（抽象化境界）
 - **クロージャ捕捉状態・メッセージ値の中身**：各振る舞いは整数 ID（`0..4`）に抽象化しており、クロージャ内部の可変状態や返信メッセージの組み立て・`sender()` 解決はモデル外（Opus 側の Rust MBT 再生で実アクターに対して検証する）。

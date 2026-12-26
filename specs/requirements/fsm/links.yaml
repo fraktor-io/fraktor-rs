@@ -6,13 +6,13 @@ domain: fsm
 domain_code: FSM
 quint:
   specs:
-    - spec: crates/actor/bundle/specs/interface/fsm_termination_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/fsm_termination_contract.qnt
       model_internal: [init]
-    - spec: crates/actor/bundle/specs/interface/fsm_transform_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/fsm_transform_contract.qnt
       model_internal: [init]
-    - spec: crates/actor/bundle/specs/interface/fsm_transition_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/fsm_transition_contract.qnt
       model_internal: [init]
-    - spec: crates/actor/bundle/specs/interface/fsm_timing_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/fsm_timing_contract.qnt
       # The runs of fsm_timing_replay, which only the Rust replays play. The runs of fsm_timing that they repeat
       # are linked below.
       model_internal: [
@@ -25,13 +25,13 @@ quint:
         zeroFixedDelayCancelsOldReservation, zeroFixedRateCancelsOldReservation, defaultTickNamedDelayLimit,
         configuredTickNamedDelayLimit, stateDeadlineRefusedAfterTransition, stateDeadlineCheckedAfterTransition,
         infiniteTimeoutSkipsDelayCheck]
-    - spec: crates/actor/bundle/specs/interface/fsm_timer_boundaries_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/fsm_timer_boundaries_contract.qnt
       model_internal: [init, same]
-    - spec: crates/actor/bundle/specs/interface/fsm_construction_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/fsm_construction_contract.qnt
       model_internal: [init]
-    - spec: crates/actor/bundle/specs/interface/fsm_failed_initialize_timers_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/fsm_failed_initialize_timers_contract.qnt
       model_internal: [init]
-    - spec: crates/actor/bundle/specs/interface/fsm_logging_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/fsm_logging_contract.qnt
       model_internal: [init, same]
     - spec: crates/actor/kernel/specs/impl/fsm_handle_reentry_impl.qnt
       model_internal: []

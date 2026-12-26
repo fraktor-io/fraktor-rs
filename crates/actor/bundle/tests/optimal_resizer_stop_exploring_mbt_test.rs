@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/interface/optimal_resizer_stop_exploring_contract.qnt` (#1472) against a real
+//! Replays `../kernel/specs/interface/optimal_resizer_stop_exploring_contract.qnt` (#1472) against a real
 //! `ActorSystem`, `RoundRobinPool` and `DefaultOptimalSizeExploringResizer`
 //! driven by a manual clock and a seeded performance log.
 

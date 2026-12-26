@@ -19,7 +19,7 @@
 /// Whether a selection carried the message, and whether that selection had
 /// spread over several actors.
 ///
-/// Mirrors the cases of `crates/actor/bundle/specs/interface/empty_ref_routing_contract.qnt`.
+/// Mirrors the cases of `crates/actor/kernel/specs/interface/empty_ref_routing_contract.qnt`.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(test, derive(Debug))]
 pub enum SelectionCarriage {

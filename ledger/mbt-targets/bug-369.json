@@ -1,7 +1,7 @@
 {
   "issue": 369,
   "behavior": "受理した名前付きタイマのメッセージは dead letters から機械に届き、タイマを始めた要求の送り手へは転送しない",
-  "spec": "crates/actor/bundle/specs/interface/fsm_timing_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/fsm_timing_contract.qnt",
   "module": "fsm_timing",
   "run": "namedPayloadOnlyAtMachineTest",
   "replay": "fsm-timing-fix-runs",

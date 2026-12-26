@@ -1,7 +1,7 @@
 {
   "issue": 1927,
   "behavior": "stop_and_reply_after_termination の返事は、原典の pipeTo の暗黙の self どおり宛先自身ではなく止まったアクター自身を送り手にする",
-  "spec": "crates/actor/bundle/specs/interface/last_messages_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/last_messages_contract.qnt",
   "module": "last_messages",
   "run": "aReplyFollowsTheEndTest",
   "replay": "last-messages",

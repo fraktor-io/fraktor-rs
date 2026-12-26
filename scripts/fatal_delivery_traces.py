@@ -1,6 +1,6 @@
 """Regenerates the fatal delivery fixtures for #393 and #737.
 
-Spec: crates/actor/bundle/specs/interface/fatal_delivery_contract.qnt, runs exitOnTest and
+Spec: crates/actor/kernel/specs/interface/fatal_delivery_contract.qnt, runs exitOnTest and
 exitOffTest, with seed 0x393 and the quint pinned in package-lock.json. The
 fixture maps each run to its states, keeping only the fields its replay in
 crates/actor/bundle/tests/fatal_delivery_replay_test.rs reads, with the ITF
@@ -24,9 +24,9 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SPEC = "crates/actor/bundle/specs/interface/fatal_delivery_contract.qnt"
+SPEC = "crates/actor/kernel/specs/interface/fatal_delivery_contract.qnt"
 FIXTURE = ROOT / "crates/actor/bundle/tests/fatal_delivery_traces.json"
-CONTEXT_SPEC = "crates/actor/bundle/specs/interface/fatal_delivery_contexts_contract.qnt"
+CONTEXT_SPEC = "crates/actor/kernel/specs/interface/fatal_delivery_contexts_contract.qnt"
 CONTEXT_FIXTURE = ROOT / "crates/actor/bundle/tests/fatal_delivery_contexts_traces.json"
 CONTEXTS = ("ReusedPermit", "OtherSystem", "DuringTerminate", "Reserved", "WaitingForHook")
 QUINT = str(ROOT / "node_modules/.bin/quint")

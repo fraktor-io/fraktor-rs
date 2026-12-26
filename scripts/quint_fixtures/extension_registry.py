@@ -4,7 +4,7 @@
 from quint_fixtures import Fixture, Mutant
 
 FIXTURE = Fixture(
-    spec="crates/actor/bundle/specs/interface/extension_registry_contract.qnt",
+    spec="crates/actor/kernel/specs/interface/extension_registry_contract.qnt",
     out="crates/actor/kernel/tests/extension_registry_traces.json",
     runs=(
         "concurrentRegistrationTest",

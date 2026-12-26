@@ -51,7 +51,7 @@ Rust の444–499行の受信期待はこの順を検査する。現在の245–
 
 ## 5. Quint の見直し
 
-既存の `crates/actor/bundle/specs/interface/fsm_timing_contract.qnt` の NamedMark に送り手を加えた。`namedDispatch` はその一手で核が内容を渡した（宛先、送り手）の列である。`namedDispatchMatches` は受理した手で [(Machine, DeadLetters)]、それ以外で空列を要求する。
+既存の `crates/actor/kernel/specs/interface/fsm_timing_contract.qnt` の NamedMark に送り手を加えた。`namedDispatch` はその一手で核が内容を渡した（宛先、送り手）の列である。`namedDispatchMatches` は受理した手で [(Machine, DeadLetters)]、それ以外で空列を要求する。
 
 - (a) `scripts/quint_fsm_timing_mutants.py` に namedDispatchMatches を登録した。M31 は発火時の送り手を Starter に変え、M32 は受理時に (Starter, Machine) への余分な配送を加える。どちらも型検査を通り、同じ不変条件の反例と namedPayloadOnlyAtMachineTest の失敗の両方で検出した。32変異全てが期待した結果になった。
 - (b) 同テストで予約・発火・受理に到達する。cancelledTimerQueuedMarkDroppedTest は取消・再予約後の旧世代の棄却、repeatedTimerKeepsFiringUntilCancelledTest は反復の2回の受理を通り、各分岐で不変条件を検査する。既存の29個の witness（scripts/quint_fsm_timing_mutants.py）も全て到達した。単発受理1,534列、反復受理1,525列、世代違いの棄却1,052列だった。

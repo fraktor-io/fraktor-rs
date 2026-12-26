@@ -101,7 +101,7 @@ Out of scope for `#765`: threaded dispatchers, network transports, production pa
 - `crates/actor/kernel/src/kernel/actor/extension.rs`
 - `crates/actor/kernel/src/kernel/actor/extension/{library_extension.rs,wasm_manifest.rs}`
 - `crates/actor/kernel/tests/{extension_registry_mbt_test.rs,extension_registry*_traces.json}` and `crates/actor/kernel/tests/support/wasm_registration/*`
-- `crates/actor/bundle/specs/interface/extension_registry_contract.qnt`, `mbt-replays/extension-registry*.json`, `scripts/quint_fixtures/extension_registry.py`
+- `crates/actor/kernel/specs/interface/extension_registry_contract.qnt`, `mbt-replays/extension-registry*.json`, `scripts/quint_fixtures/extension_registry.py`
 - `crates/actor/testkit/tests/library_extension_from_another_crate_test.rs`
 - `tools/wasm-registration/{README.md,loader.cjs,replay.sh}`
 - `docs/design/original-apache.tsv`, `docs/verification/public-api-coverage.tsv`, `docs/verification/public-api-evidence.json`

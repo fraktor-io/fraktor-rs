@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `specs/interface/no_logging_contract.qnt` against `NoLogging`.
+//! Replays the named runs of `../kernel/specs/interface/no_logging_contract.qnt` against `NoLogging`.
 
 use core::fmt::{Debug, Display, Formatter, Result as FmtResult};
 use std::sync::atomic::{AtomicI64, Ordering};

@@ -22,16 +22,16 @@ quint:
       step_action: step
       # MaxRoutees is an upper bound for exploring finite models.
       model_internal: [init, step, routeeCountBounded]
-    - spec: crates/actor/bundle/specs/interface/router_mailbox_selection_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/router_mailbox_selection_contract.qnt
       invariant_root: invariant
       step_action: step
       extra_invariants: [refusedRouteeLeavesNoPool]
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/interface/deploy_fallback_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt
       invariant_root: invariant
       step_action: step
       model_internal: [init, step]
-    - spec: crates/actor/bundle/specs/interface/listeners_order_contract.qnt
+    - spec: crates/actor/kernel/specs/interface/listeners_order_contract.qnt
       invariant_root: invariant
       step_action: step
       # The bugRegistrationOrderInOrderIsUnseenTest control run shows that registering in ascending order hides the bug.

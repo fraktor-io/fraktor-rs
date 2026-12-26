@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/mailbox_throughput_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/mailbox_throughput_contract.qnt",
   "source": "crates/actor/bundle/tests/mailbox_contract/shared_thread.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",

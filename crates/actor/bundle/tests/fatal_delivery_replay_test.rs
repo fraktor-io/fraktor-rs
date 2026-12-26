@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// #393: replays `specs/interface/fatal_delivery_contract.qnt` traces (written by
+// #393: replays `../kernel/specs/interface/fatal_delivery_contract.qnt` traces (written by
 // scripts/fatal_delivery_traces.py) against a system whose failure catcher
 // lets an actor's panic through. With `jvm-exit-on-fatal-error` on, the
 // uncaught handler exits the process (`ActorSystem.scala:891-893`); with it

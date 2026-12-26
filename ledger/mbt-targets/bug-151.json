@@ -1,7 +1,7 @@
 {
   "issue": 151,
   "behavior": "When classic extension creation panics, the panic propagates to the caller, the in-progress marker is replaced with a kept creation failure, and waiting callers are woken. Waiters and subsequent registration and lookup requests return the kept failure (ExtensionCreationPanicked) without retrying creation.",
-  "spec": "crates/actor/bundle/specs/interface/extension_registry_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/extension_registry_contract.qnt",
   "module": "extension_registry",
   "run": "classicUnwindTest",
   "replay": "extension-registry",

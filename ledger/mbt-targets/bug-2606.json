@@ -1,7 +1,7 @@
 {
   "issue": 2606,
   "behavior": "/system decides with the default strategy when an actor below it fails, whatever strategy the setup names for /user and whichever child of /system came first",
-  "spec": "crates/actor/bundle/specs/interface/guardian_strategy_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/guardian_strategy_contract.qnt",
   "module": "guardian_strategy",
   "run": "systemActorIsRestartedWhateverTheSetupNamesTest",
   "replay": "guardian-strategy"

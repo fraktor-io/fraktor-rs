@@ -285,7 +285,7 @@ supervisor を指定する生成には、名前の拒否を `Result` で返す�
 
 ### Quint は書く
 
-判断：書く。理由は、`set_state` がイベント処理を通らない外部からの状態の書き換えであり、既存の `crates/actor/bundle/specs/interface/fsm_transition_contract.qnt`（#194）はイベントによる遷移だけをモデルにしていて、外部からの書き換えとタイマの表と状態タイマの世代を取りこぼすためである。固定のテストは I4 と I5 の列の性質（置き換え、取り消し、古い世代の発火の抑止）を狭い範囲でしか見ない。
+判断：書く。理由は、`set_state` がイベント処理を通らない外部からの状態の書き換えであり、既存の `crates/actor/kernel/specs/interface/fsm_transition_contract.qnt`（#194）はイベントによる遷移だけをモデルにしていて、外部からの書き換えとタイマの表と状態タイマの世代を取りこぼすためである。固定のテストは I4 と I5 の列の性質（置き換え、取り消し、古い世代の発火の抑止）を狭い範囲でしか見ない。
 
 範囲は小さく絞る。仕様が扱う状態は kernel の `Fsm` のものなので、置き場所は既存の `fsm_transition.qnt` と並ぶ `crates/actor/bundle/specs/interface/test_fsm_ref_contract.qnt` の1ファイルだけとする。CI の検査スクリプト（`scripts/quint-check-specs.sh`）はファイルを1本ずつ確かめ（typecheck、`Test` で終わる run の存在と全件の通過、`invariant` での模擬実行で歩数が1を超えること）、2ファイルに分けると、run が無い側と init や step が無い側が落ちるためである。書き方は CI の決まり（`docs/design/quint-in-ci.md`）に合わせ、不変条件は `val invariant` を1つにまとめ、`run` の名前は `Test` で終え、負の対照は `run bug…Test` で `.expect(not(...))` を期待する形にする（`fsm_transition.qnt` の前例どおり。バグの遷移自体は実行できて不変条件を破るため）。
 

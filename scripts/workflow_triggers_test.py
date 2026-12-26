@@ -808,7 +808,7 @@ class DocsCiRunsItsChecksInTheMergeGroup(unittest.TestCase):
 # One path of each kind of Quint input, and paths that are not one.
 SPEC_INPUT_PATHS = [
     "crates/fraktor-actor/specs/fsm_timing.qnt",
-    "crates/actor/bundle/specs/interface/fsm_timing_contract.qnt",
+    "crates/actor/kernel/specs/interface/fsm_timing_contract.qnt",
     "docs/design/specs/bounded_mailbox.qnt",
     "crates/fraktor-actor/tests/actor_system_close_traces.json",
     "crates/actor/bundle/tests/actor_system_close_traces.json",

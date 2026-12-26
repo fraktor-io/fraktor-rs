@@ -1,7 +1,7 @@
 /-
 Proofs about `OptimalResizerPolicy`
 (`crates/actor/kernel-domain/src/routing/optimal_resizer_policy.rs`, #1693),
-against the Spec translated from `crates/actor/bundle/specs/interface/optimal_size_exploring_resizer_contract.qnt`:
+against the Spec translated from `crates/actor/kernel/specs/interface/optimal_size_exploring_resizer_contract.qnt`:
 
 | `optimal_size_exploring_resizer.qnt` | theorem                                         |
 |--------------------------------------|-------------------------------------------------|

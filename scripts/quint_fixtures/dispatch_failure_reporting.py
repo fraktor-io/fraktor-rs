@@ -1,4 +1,4 @@
-"""The fixture of crates/actor/bundle/specs/interface/dispatch_failure_reporting_contract.qnt."""
+"""The fixture of crates/actor/kernel/specs/interface/dispatch_failure_reporting_contract.qnt."""
 
 from __future__ import annotations
 

@@ -2,7 +2,7 @@
   "issue": 1539,
   "tracking_issue": 1539,
   "behavior": "become と unbecome の振る舞いのスタックは原典 ActorCell どおり：discardOld=true は先頭だけを替えて下の振る舞いを残し、false は上に積み、unbecome は先頭を外して深さ1なら初期の receive に戻る。コンストラクタの become は初期の receive の上に積まれず、再起動はスタックを捨てて初期化をやり直し、resume はスタックを保つ",
-  "spec": "crates/actor/bundle/specs/interface/hot_swap_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/hot_swap_contract.qnt",
   "module": "hot_swap",
   "run": "replaceKeepsLowerFramesTest",
   "replay": "hot-swap",

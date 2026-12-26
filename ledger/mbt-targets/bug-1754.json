@@ -1,7 +1,7 @@
 {
   "issue": 1754,
   "behavior": "deployment に pool_dispatcher_given = true を持つパスは pekko.actor.deployment.<path>.pool-dispatcher として解決され、初回使用時に既定の実行器から専用プールを遅延生成し、未設定のパスの pool-dispatcher は拒否される",
-  "spec": "crates/actor/bundle/specs/interface/dispatcher_fallback_executor_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/dispatcher_fallback_executor_contract.qnt",
   "module": "dispatcher_fallback_executor",
   "run": "poolDispatcherResolvesAndInheritsTest",
   "replay": "dispatcher-fallback-executor",

@@ -2,7 +2,7 @@
   "issue": 1857,
   "tracking_issue": 1857,
   "behavior": "unsubscribe 後の再購読でも CurrentState を返信する契約を fsm_transition.qnt の currentSent と subscribeAnswersCurrent で縛り、再購読未返信変異を Quint（not(invariant)）と Rust MBT の双方で退ける（Pekko v2.0.0 FSM.scala:834-848）",
-  "spec": "crates/actor/bundle/specs/interface/fsm_transition_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/fsm_transition_contract.qnt",
   "module": "fsm_transition",
   "run": "resubscribeSendsCurrentStateTest",
   "replay": "fsm-transition",

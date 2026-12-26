@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `specs/interface/last_messages_contract.qnt` on a real actor (#2688).
+//! Replays `../kernel/specs/interface/last_messages_contract.qnt` on a real actor (#2688).
 //!
 //! The system is driven by hand until it has nothing left to do, and then the replay
 //! compares. Whoever watches the actor, and whoever gets its reply, is outside that
@@ -53,7 +53,7 @@ use quint_connect::{
 };
 use serde::{Deserialize, Deserializer};
 
-const SPEC: &str = "specs/interface/last_messages_contract.qnt";
+const SPEC: &str = "../kernel/specs/interface/last_messages_contract.qnt";
 const SEED: &str = "0x271";
 
 /// What everybody notes.

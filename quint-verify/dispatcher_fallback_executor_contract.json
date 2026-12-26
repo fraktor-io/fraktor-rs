@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/dispatcher_fallback_executor_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/dispatcher_fallback_executor_contract.qnt",
   "main": "dispatcher_fallback_executor",
   "invariant": "invariant",
   "max_steps": 8,

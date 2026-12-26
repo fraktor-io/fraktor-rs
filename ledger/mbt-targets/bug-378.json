@@ -1,7 +1,7 @@
 {
   "issue": 378,
   "behavior": "受信の中で取り消したタイマーは、ハンドラが panic しても発火しない",
-  "spec": "crates/actor/bundle/specs/interface/fsm_timing_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/fsm_timing_contract.qnt",
   "module": "fsm_timing",
   "run": "cancelBeforePanicDoesNotDeliverTest",
   "replay": "fsm-timing-boundaries",

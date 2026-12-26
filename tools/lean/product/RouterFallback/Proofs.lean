@@ -3,7 +3,7 @@ import RouterFallback.Spec
 
 /-! Proofs about `RouterFallback::decide` and `RouterFamily::is_pool`
 (`crates/actor/kernel-domain/src/routing/`, #1358), against the Spec translated from
-`crates/actor/bundle/specs/interface/deploy_fallback_contract.qnt`:
+`crates/actor/kernel/specs/interface/deploy_fallback_contract.qnt`:
 
 | `deploy_fallback.qnt`                                   | theorem                                         |
 |---------------------------------------------------------|-------------------------------------------------|

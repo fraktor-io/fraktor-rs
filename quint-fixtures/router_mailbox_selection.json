@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/router_mailbox_selection_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/router_mailbox_selection_contract.qnt",
   "out": "crates/actor/bundle/tests/fixtures/router_mailbox_selection.json",
   "simulation": {
     "seed": "0x837",

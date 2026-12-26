@@ -2,7 +2,7 @@
   "issue": 1551,
   "tracking_issue": 1551,
   "behavior": "FrequencyList の頻度バケット移動・空バケット削除・全体の新旧順・時刻窓・動的エージングと LFU の退避順を確かめる",
-  "spec": "crates/actor/bundle/specs/interface/frequency_list_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/frequency_list_contract.qnt",
   "module": "frequency_list",
   "run": "agingPromotesNewKeysPastOlderEntriesTest",
   "replay": "frequency-list",

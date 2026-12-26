@@ -1,5 +1,5 @@
 {
-  "spec": "crates/actor/bundle/specs/interface/dispatch_failure_reporting_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/dispatch_failure_reporting_contract.qnt",
   "source": "crates/actor/bundle/tests/dispatch_failure_reporting_replay_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",

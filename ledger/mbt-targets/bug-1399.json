@@ -1,7 +1,7 @@
 {
   "issue": 1399,
   "behavior": "debug を有効にした stream の unsubscribe と unsubscribe_all は、表を変えてから unsubscriber へ Unregister を送り、そのあとで外したことの Debug を publish する。Debug の受け手が巻き戻っても、購読の残らない購読者の watch は外れる",
-  "spec": "crates/actor/bundle/specs/interface/event_stream_unsubscribe_order_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/event_stream_unsubscribe_order_contract.qnt",
   "module": "event_stream_unsubscribe_order",
   "run": "failingRecipientStillUnwatchesTest",
   "replay": "event-stream-unsubscribe-order",

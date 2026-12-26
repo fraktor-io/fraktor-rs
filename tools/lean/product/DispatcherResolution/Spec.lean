@@ -1,6 +1,6 @@
 /-! Specification of built-in dispatchers (`internal-dispatcher`,
 `default-blocking-io-dispatcher`) and parent dispatcher inheritance (`..`),
-translated from `crates/actor/bundle/specs/interface/dispatcher_inheritance_contract.qnt`
+translated from `crates/actor/kernel/specs/interface/dispatcher_inheritance_contract.qnt`
 and Pekko v2.0.0 (`Dispatchers.scala:65-77, 136`, `reference.conf:638-676`,
 `Deployer.scala:36`, `ActorRefProvider.scala:574, 686-709`, Issue #1511). -/
 
@@ -83,12 +83,12 @@ def mutantIgnoresParentInheritance (hasDeploy : Bool) (deploy _props : DRef) : S
   else
     .fromProps
 
-/-- Domain dispatcher kind tag, translated from `crates/actor/bundle/specs/interface/default_pinned_dispatcher_contract.qnt`
+/-- Domain dispatcher kind tag, translated from `crates/actor/kernel/specs/interface/default_pinned_dispatcher_contract.qnt`
 (`Dispatchers.scala:270`, Issue #1566). -/
 inductive KindTag | defaultKind | forkJoin | pinned | balancing | manual | callingThread
   deriving DecidableEq, Repr
 
-/-- Actor executor placement mode, translated from `crates/actor/bundle/specs/interface/default_pinned_dispatcher_contract.qnt`
+/-- Actor executor placement mode, translated from `crates/actor/kernel/specs/interface/default_pinned_dispatcher_contract.qnt`
 (Issue #1566). -/
 inductive Placement | sharedPoolSlot | dedicatedPinnedExecutor | manual
   deriving DecidableEq, Repr
@@ -152,7 +152,7 @@ def mutantBalancingOverwrittenToForkJoin (isDefaultId : Bool) (_existing : Optio
   else .forkJoin
 
 /-- Fallback throughput precedence for config-only and `pool-dispatcher` sections,
-translated from `crates/actor/bundle/specs/interface/dispatcher_fallback_executor_contract.qnt`
+translated from `crates/actor/kernel/specs/interface/dispatcher_fallback_executor_contract.qnt`
 (`Dispatchers.scala:218-232`, Issue #88). -/
 def resolveFallbackThroughput (own builtin defaultOwn defaultRegistered : Option Nat)
     (manualDefault : Nat) : Nat :=

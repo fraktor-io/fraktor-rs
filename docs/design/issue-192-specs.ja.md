@@ -383,7 +383,7 @@ stash は、件数・容量・滞留件数の3つの数と「stash 中／mailbox
 
 FunctionRef の登録表は、生成・除去・親の停止という3つの遷移で watch の対応が変わる状態機械であり、F2／F4 の「`Terminated` がちょうど1回」は列の性質である。除去と親の停止の片付けが二重に走る誤りは、固定ケースでは順序の組み合わせ次第で通ってしまう。
 
-- 置き場所は `crates/actor/bundle/specs/interface/function_ref_contract.qnt` の1ファイル、1モジュールとする。
+- 置き場所は `crates/actor/kernel/specs/interface/function_ref_contract.qnt` の1ファイル、1モジュールとする。
 - 状態：`registered: Set[int]`（FunctionRef の通し番号）、`parentOf: int -> int`（actor と FunctionRef の親子の木。祖先の停止の連鎖を探索するために置く。M8）、`deliveryWatchers: Set[(int, int)]`（配送の登録。通知のときに消える）、`watching: Set[(int, int)]`（FunctionRef の watching 集合。配送の登録とは別の変数であり、相手の終了では消えず、unwatch か自分の停止で消える。M4）、`terminatedSent: Set[(int, int)]`（届けた `Terminated` の組）。watcher は FunctionRef の番号と外部の probe を表す番兵の両方を含む。
 - 遷移：`addRef(parent)`、`removeRef(ref)`、`stopParent(parent)`（子と、その子が作った FunctionRef へ連鎖する）、`stopRef(ref)`（FunctionRef 自身の停止。watching を空にする）、`watch(watcher, ref)`、`unwatch(watcher, ref)`。`init` と `step` は bounded stash と同じ形で明記する。
 - 不変条件：`terminatedExactlyOnce`（同じ組の `Terminated` は1回まで）、`terminatedOnlyAfterEnd`（`Terminated` が届いた対象は登録から外れている）、`noForwardAfterRemoval`（登録外の番号へは転送が起きない。ゴーストの転送回数で表す）、`watchSurvivesUntilUnwatchOrSelfStop`（F3。相手が終わっても watching は残り、unwatch か自分の停止でだけ消える）、まとめて `val invariant`。

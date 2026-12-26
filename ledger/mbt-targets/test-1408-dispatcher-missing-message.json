@@ -1,7 +1,7 @@
 {
   "issue": 1408,
   "behavior": "dispatcher の reportFailure と TaskInvocation は、メッセージの無い失敗を欠けた文の Error で記録し、空文字とは区別する",
-  "spec": "crates/actor/bundle/specs/interface/dispatcher_execution_context_contract.qnt",
+  "spec": "crates/actor/kernel/specs/interface/dispatcher_execution_context_contract.qnt",
   "module": "dispatcher_execution_context",
   "run": "missingAndEmptyMessagesStayApartTest",
   "replay": "dispatcher-execution-context",
