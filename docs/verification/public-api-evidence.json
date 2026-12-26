@@ -3935,6 +3935,21 @@
     ],
     "scope": "\u72ec\u7acb\u7d42\u7aef\u306f\u7247\u65b9\u306e\u7d42\u7aef\u3092\u3082\u3046\u7247\u65b9\u3078\u4f1d\u3048\u305a\u3001\u7d50\u5408\u7d42\u7aef\u306f\u5b8c\u4e86\u30fb\u5931\u6557\u3092\u53cd\u5bfe\u5074\u3078\u4f1d\u3048\u308b\u3053\u3068\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
+  "stream-blocking-io-dispatcher": {
+    "lean": [
+      "tools/lean/product/StreamDomain/Proofs.lean#dispatcher_override_wins"
+    ],
+    "mbt": [
+      "stream-blocking-io-dispatcher"
+    ],
+    "quint": [
+      "crates/stream/kernel/specs/interface/blocking_io_dispatcher_contract.qnt#ioDispatcherUsesResolvedPool",
+      "crates/stream/kernel/specs/interface/blocking_io_dispatcher_contract.qnt#overrideUsesDefaultPool",
+      "crates/stream/kernel/specs/interface/blocking_io_dispatcher_contract.qnt#runIsAsyncIsland",
+      "crates/stream/kernel/specs/interface/blocking_io_dispatcher_contract.qnt#blockingReadStillEmits"
+    ],
+    "scope": "Blocking IO stages (FileSourceStage, FileSinkStage, InputStreamSourceStage, OutputStreamSinkStage, UnfoldResourceSourceAsync) default to ActorAttributes.IODispatcher (pekko.stream.materializer.blocking-io-dispatcher -> pekko.actor.default-blocking-io-dispatcher) in an isolated async island, support explicit dispatcher overrides and custom alias redirects, and emit before blocking reads (#2790)."
+  },
   "stream-blueprint-reuse": {
     "lean": [
       "tools/lean/product/StreamStage5/Proofs.lean#port_bounds_accepts_in_range",

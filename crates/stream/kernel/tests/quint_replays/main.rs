@@ -21,6 +21,7 @@ extern crate fraktor_actor;
 mod actor_graph_interpreter_driver_mbt_test;
 mod actor_ref_materializer_supervisor_mbt_test;
 mod async_input_events_mbt_test;
+mod blocking_io_dispatcher_mbt_test;
 mod boundary_stages;
 mod broadcast_hub_mbt_test;
 mod compare_test;
