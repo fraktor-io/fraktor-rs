@@ -33,6 +33,7 @@ use fraktor_actor_kernel::kernel::{
   },
   sync::{Arc, LendCell},
 };
+use fraktor_persistence_domain::slice::{PersistenceIdHash, SliceRanges, NUMBER_OF_SLICES};
 
 use super::{
   lazy_value::LazyValue, plugin_holder::PluginHolder, plugin_holder_extension_id::PluginHolderExtensionId,
@@ -71,7 +72,7 @@ impl Extension for Persistence {}
 
 impl Persistence {
   /// Fixed number of deterministic persistence slices (`Persistence.scala:455-462`).
-  pub const NUMBER_OF_SLICES: usize = 1024;
+  pub const NUMBER_OF_SLICES: usize = NUMBER_OF_SLICES;
 
   /// Returns the extension of `system` and creates it for the first caller.
   ///
@@ -94,12 +95,7 @@ impl Persistence {
   /// (`Persistence.scala:469-470`, `SliceRangesSpec.scala:32-36`).
   #[must_use]
   pub fn slice_for_id(persistence_id: &str) -> usize {
-    const SLICES_I32: i32 = 1024;
-    let mut hash: i32 = 0;
-    for unit in persistence_id.encode_utf16() {
-      hash = hash.wrapping_mul(31).wrapping_add(i32::from(unit));
-    }
-    (hash % SLICES_I32).unsigned_abs() as usize
+    persistence_id.encode_utf16().fold(PersistenceIdHash::EMPTY, PersistenceIdHash::with_unit).slice()
   }
 
   /// Splits `0..Self::NUMBER_OF_SLICES` into `number_of_ranges` contiguous inclusive ranges
@@ -110,14 +106,9 @@ impl Persistence {
   /// Returns [`SliceRangeError::InvalidNumberOfRanges`] when `number_of_ranges` is zero or does
   /// not evenly divide [`Self::NUMBER_OF_SLICES`].
   pub fn split_slice_ranges(number_of_ranges: usize) -> Result<Vec<RangeInclusive<usize>>, SliceRangeError> {
-    if number_of_ranges == 0 || !Self::NUMBER_OF_SLICES.is_multiple_of(number_of_ranges) {
-      return Err(SliceRangeError::InvalidNumberOfRanges {
-        number_of_ranges,
-        number_of_slices: Self::NUMBER_OF_SLICES,
-      });
-    }
-    let range_size = Self::NUMBER_OF_SLICES / number_of_ranges;
-    Ok((0..number_of_ranges).map(|i| (i * range_size)..=(i * range_size + range_size - 1)).collect())
+    let ranges = SliceRanges::new(number_of_ranges)
+      .ok_or(SliceRangeError::InvalidNumberOfRanges { number_of_ranges, number_of_slices: Self::NUMBER_OF_SLICES })?;
+    Ok((0..number_of_ranges).filter_map(|index| ranges.bounds(index)).map(|(first, last)| first..=last).collect())
   }
 
   /// Returns the fixed total number of persistence slices (`1024`, `Persistence.scala:462`).

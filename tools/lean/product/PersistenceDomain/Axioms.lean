@@ -48,3 +48,7 @@ import PersistenceDomain
 #print axioms PersistenceDomain.Proofs.eventsourced_stashing_complete_decrements
 #print axioms PersistenceDomain.Proofs.eventsourced_delete_messages_allowed_spec
 #print axioms PersistenceDomain.Proofs.eventsourced_internal_stash_decision_spec
+#print axioms PersistenceDomain.Proofs.persistence_id_hash_spec
+#print axioms PersistenceDomain.Proofs.persistence_id_slice_spec
+#print axioms PersistenceDomain.Proofs.slice_ranges_new_spec
+#print axioms PersistenceDomain.Proofs.slice_ranges_bounds_spec
