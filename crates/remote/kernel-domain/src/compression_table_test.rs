@@ -127,16 +127,16 @@ fn hit_sampler_computes_rate_and_respects_enabled_flag() {
 
   let mut sampler = HitSampler::new(0);
   for _ in 0..1_000 {
-    let (next, recorded) = sampler.record_message(500_000_000, true);
+    let (next, recorded) = sampler.record_message(true);
     assert!(recorded);
     sampler = next;
   }
-  let (next, recorded) = sampler.record_message(HitSampler::NANOS_PER_SECOND, true);
+  let (next, recorded) = sampler.on_tick(HitSampler::NANOS_PER_SECOND).record_message(true);
   assert_eq!(next.heavy_hitter_mask(), HitSampler::MASK_64);
   assert_eq!(next.message_count(), 1_001);
   assert!(!recorded);
 
-  let (disabled_next, disabled_recorded) = next.record_message(HitSampler::NANOS_PER_SECOND, false);
+  let (disabled_next, disabled_recorded) = next.record_message(false);
   assert!(!disabled_recorded);
   assert_eq!(disabled_next.message_count(), 1_002);
 }

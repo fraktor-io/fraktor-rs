@@ -732,25 +732,18 @@ def compression_table.hit_sampler.HitSampler.on_tick
     }
 
 /-- [fraktor_remote_kernel_domain::compression_table::hit_sampler::{fraktor_remote_kernel_domain::compression_table::hit_sampler::HitSampler}::record_message]:
-    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 141:2-156:3
+    Source: 'crates/remote/kernel-domain/src/compression_table/hit_sampler.rs', lines 140:2-150:3
     Visibility: public -/
 def compression_table.hit_sampler.HitSampler.record_message
-  (self : compression_table.hit_sampler.HitSampler) (now_nanos : Std.U64)
-  (enabled : Bool) :
+  (self : compression_table.hit_sampler.HitSampler) (enabled : Bool) :
   Result (compression_table.hit_sampler.HitSampler × Bool)
   := do
-  let i ←
-    lift (core.num.U64.saturating_sub now_nanos self.tick_timestamp_nanos)
-  let base ←
-    if i >= compression_table.hit_sampler.HitSampler.NANOS_PER_SECOND
-    then compression_table.hit_sampler.HitSampler.on_tick self now_nanos
-    else ok self
   let message_count ←
-    lift (core.num.U64.wrapping_add base.message_count 1#u64)
+    lift (core.num.U64.wrapping_add self.message_count 1#u64)
   let record ←
     compression_table.hit_sampler.HitSampler.should_record enabled
-      message_count base.heavy_hitter_mask
-  ok ({ base with message_count }, record)
+      message_count self.heavy_hitter_mask
+  ok ({ self with message_count }, record)
 
 /-- [fraktor_remote_kernel_domain::compression_table::inbound_table_versions::{fraktor_remote_kernel_domain::compression_table::inbound_table_versions::InboundTableVersions}::KEEP_OLD_TABLES]
     Source: 'crates/remote/kernel-domain/src/compression_table/inbound_table_versions.rs', lines 36:2-36:36

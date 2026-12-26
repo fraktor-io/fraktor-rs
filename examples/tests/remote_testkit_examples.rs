@@ -184,8 +184,10 @@ fn fake_testkit_drives_partition_retry_and_recovery_deterministically() {
   clock.advance(Duration::from_secs(1));
   assoc_a.pull();
   let fired = timer_a.fire_due();
-  assert_eq!(fired, vec![TimerKey::HandshakeRetry]);
-  assoc_a.on_timer(TimerKey::HandshakeRetry);
+  assert_eq!(fired, vec![TimerKey::HandshakeRetry, TimerKey::SamplingTick]);
+  for key in fired {
+    assoc_a.on_timer(key);
+  }
 
   for chunk in tx_a.drain_chunks() {
     in_b

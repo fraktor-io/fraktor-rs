@@ -18,11 +18,13 @@
 //! `Association.scala:289-328`).
 
 use alloc::collections::VecDeque;
+use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_remote_kernel_domain::handshake::{
-  CallbackAction, HandshakeAcceptance, HandshakeKind, HandshakePhase, InputDisposition,
+use fraktor_remote_kernel_domain::{
+  compression_table::HitSampler,
+  handshake::{CallbackAction, HandshakeAcceptance, HandshakeKind, HandshakePhase, InputDisposition},
 };
 use fraktor_remote_port::{RemoteClockPort, RemoteTimerPort, TimerKey};
 
@@ -201,6 +203,9 @@ where
       // Handshake.scala:206-210 only marks the next message, in any phase; it sends nothing, so a
       // tick during the completion callback is kept as Pekko delivers it after that event.
       | TimerKey::InjectHandshake => self.injection_due = true,
+      // The tick belongs to the inbound decoder (`Codecs.scala:580-595`), which a callback of the
+      // outbound lane does not hold up.
+      | TimerKey::SamplingTick => self.on_sampling_tick(),
       | TimerKey::HandshakeTimeout if self.in_callback => {
         // A first pull already received will complete this known peer and cancel its deadline.
         self.deferred_deadline = self.phase.callback_deadline(self.demand, self.deferred_deadline);
@@ -385,7 +390,7 @@ where
   }
 
   /// Updates the adaptive compression hit-sampling mask using the association's clock
-  /// (`Codecs.scala:581-595`).
+  /// (`Codecs.scala:581-595`). [`TimerKey::SamplingTick`] runs it every second.
   pub fn on_sampling_tick(&mut self) {
     let now_nanos = self.clock.now_nanos();
     if let Some(compression) = &mut self.compression {
@@ -517,6 +522,7 @@ where
 
   fn register_peer(&mut self, uid: u64) {
     let replaced = self.state.is_replaced_by(uid);
+    let new_sampler = replaced || self.compression.is_none();
     self.state.register(uid);
     if replaced {
       self.pending_advertisements.clear();
@@ -526,6 +532,16 @@ where
       | Some(compression) => compression.on_handshake(uid, now_nanos),
       | None => self.compression = Some(AssociationCompression::new(uid, self.compression_settings, now_nanos)),
     }
+    if new_sampler && self.phase.is_running() {
+      self.schedule_sampling_tick();
+    }
+  }
+
+  /// Starts a full sampling window. Pekko schedules the tick whether or not compression is enabled, and
+  /// a new connection starts a new decoder with a new window (`Codecs.scala:399-409`).
+  fn schedule_sampling_tick(&mut self) {
+    let window = Duration::from_nanos(HitSampler::NANOS_PER_SECOND);
+    self.timers.schedule_with_fixed_delay(TimerKey::SamplingTick, window);
   }
 
   fn start_lane(&mut self) {
@@ -535,6 +551,7 @@ where
     if let Some(interval) = self.settings.liveness_probe_interval {
       self.timers.schedule_with_fixed_delay(TimerKey::LivenessProbe, interval);
     }
+    self.schedule_sampling_tick();
     if compression.actor_refs.enabled() && !compression.actor_refs.advertisement_interval.is_zero() {
       self
         .timers
@@ -570,6 +587,7 @@ where
     self.timers.cancel(TimerKey::LivenessProbe);
     self.timers.cancel(TimerKey::AdvertiseActorRefs);
     self.timers.cancel(TimerKey::AdvertiseManifests);
+    self.timers.cancel(TimerKey::SamplingTick);
     self.pending_advertisements.clear();
   }
 

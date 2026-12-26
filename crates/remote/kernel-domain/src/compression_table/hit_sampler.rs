@@ -134,22 +134,16 @@ impl HitSampler {
     }
   }
 
-  /// Records one incoming message at `now_nanos`, advancing the 1-second sampling window if at least
-  /// [`Self::NANOS_PER_SECOND`] has elapsed since the previous tick, and returns `(next_state,
-  /// should_record)` (`Codecs.scala:421,491,581-595`).
+  /// Records one incoming message and returns `(next_state, should_record)`
+  /// (`Codecs.scala:422,491`). Only [`Self::on_tick`] moves the sampling window.
   #[must_use]
-  pub const fn record_message(&self, now_nanos: u64, enabled: bool) -> (Self, bool) {
-    let base = if now_nanos.saturating_sub(self.tick_timestamp_nanos) >= Self::NANOS_PER_SECOND {
-      self.on_tick(now_nanos)
-    } else {
-      *self
-    };
-    let message_count = base.message_count.wrapping_add(1);
+  pub const fn record_message(&self, enabled: bool) -> (Self, bool) {
+    let message_count = self.message_count.wrapping_add(1);
     let next = Self {
       message_count,
-      heavy_hitter_mask: base.heavy_hitter_mask,
-      tick_timestamp_nanos: base.tick_timestamp_nanos,
-      tick_message_count: base.tick_message_count,
+      heavy_hitter_mask: self.heavy_hitter_mask,
+      tick_timestamp_nanos: self.tick_timestamp_nanos,
+      tick_message_count: self.tick_message_count,
     };
     let record = Self::should_record(enabled, message_count, next.heavy_hitter_mask);
     (next, record)
