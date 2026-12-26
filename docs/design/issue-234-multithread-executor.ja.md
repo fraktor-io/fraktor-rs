@@ -1627,6 +1627,18 @@ I1 と同じく panic する（停止を捨てると、名前の解放と watche
   `SuppressedDeadLetter` に包むときは dead letters のハンドルの複製も加わる。これらは、実行器が流していた形でも
   発行の側にあったものであり、断られる経路全体の上限ではなく、発行 1 回あたりの数として別に読む。
 
+**#101 からの数**：`ActorRef` は、変わらない中身を指す `Arc` 1 つになった。送り手の無いメッセージの送り手は、中身を
+持たないハンドルである。上の表は、段 3 が承認されたときの数を残したものである。いま検査が期待する数は次のとおりである。
+
+| 経路 | Arc の複製（送り手あり） | Arc の複製（送り手なし） | 戻りの辺の `upgrade` |
+|:---|:---|:---|:---|
+| 届く。送り手は予約に勝たない | 1 | 0 | 0 |
+| 届く。送り手が予約に勝つ（手で回すときも、プールのときも） | 2 | 1 | 1 |
+| 断られる。送り手のスレッドで発行する | 2 | 2 | 0 |
+
+断られたメッセージは、`DeadLetter` のために宛先を複製する。送り手が無いときは dead letters も複製する。`DeadLetter` が、
+送り手の代わりに dead letters を名乗るためである（`AbstractDispatcher.scala:51`）。
+
 **条件 1 の数え方**：kernel の `sync::Arc` は標準の `Arc`（CAS の無い target では `portable_atomic_util::Arc`）の別名で、
 複製の回数を数える仕掛けが無い。`strong_count` を見るだけでは、見る前に捨てられた複製を数えられない。製品のコードに
 試験のための数え上げは置かず（#985）、Rust の側は次の 2 つで確かめ、Quint の側で上限を仕様として保つ。
@@ -1641,22 +1653,22 @@ I1 と同じく panic する（停止を捨てると、名前の解放と watche
   メールボックスのハンドル（`run_on_calling_thread`）は、数に入れない
 - Rust（1 件あたりの数）：`scripts/condition_one_coverage.py` が、`-C instrument-coverage` で組んだ kernel の試験
   （`kernel/tests/ownership.rs`）を、N=1000 と N=2000 で流し、複製の箇所の実行回数の差を 1000 で割る。準備と後始末は両方で
-  同じ回数なので、差から消える。数えるのは (a) `ActorRef` の `Clone` での path の複製
-  （`ActorPath` は共有ポインター 1 つなので、`Arc` の複製 1 回分）、(b) `Endpoint` の `Clone`
-  （`Mailbox`、`Boundary` の系統、`Routed` を分ける）、(c) 予約の `MailboxRun` の複製、(d) プールへ渡すときに、断られた場合のために
+  同じ回数なので、差から消える。数えるのは (a) `ActorRef` の `Clone` での中身の複製
+  （`Arc` の複製 1 回分）、(b) `Endpoint` の `Clone`
+  （`Mailbox`、`Boundary` の系統、`Routed` を分ける。共有されたハンドルを書き換えるときだけ起きる）、(c) 予約の `MailboxRun` の複製、(d) プールへ渡すときに、断られた場合のために
   取っておく複製（#2480）、(e) 戻りの辺の `upgrade`（`Mailbox::executor` の 1 か所）である。ロックの取得（`LockCell::with`）の回数は報告だけで、判定には使わない。CI の
   `condition-one-coverage` のジョブで流し、期待する数は上の表である。呼び出しの中で作って捨てる複製も数に入る
 - Rust（残る参照）：同じ試験が、送ったあと・受信の中・idle になったあとに `strong_count` を読み、待ち行列の封筒が宛先を
   持たないこと、実行が持つメールボックスの参照が 1 つであること、漏れた複製が無いことを確かめる
 - Quint：`crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt` が、経路（予約に勝たない、勝つ、断られる）ごとの手順と
-  上の表の上限を持つ。`withinTheTable` は区間の複製と原子操作が表を超えないこと、`releasedAtTheEnd` は区間の終わりに
+  上の表の上限を、送り手のあるメッセージと無いメッセージについて持つ。`withinTheTable` は区間の複製と原子操作が表を超えないこと、`releasedAtTheEnd` は区間の終わりに
   複製が残らないことである。`scripts/quint_condition_one_mutants.py` が、一時の複製を足す、宛先を残す、戻りの辺を 2 回
-  たどる、の 3 つの変異に反例が出ることを確かめる（CI の quint の specs）。モデルが確かめるのは表の上限であり、コードとの
+  たどる、送り手が無いのに dead letters を持つ、の 4 つの変異に反例が出ることを確かめる（CI の quint の specs）。モデルが確かめるのは表の上限であり、コードとの
   対応は上の Rust の数が受け持つ
 - 試験の行は、S1 の形（外から N 件まとめて送って `run_until_idle`）、S3 の形（自分へ送るアクターを `run_one` で回す）、
   testkit の形（外から 1 件送るたびに `run_one`）、S4 の形（2 つのアクターの往復）、プールの形（外から 1 件送るたびに切符を
   1 枚動かす）、プールへまとめて送る形（外から N 件送ってから、すべての切符を動かす）、断られる形（止めたアクターへ N 件）と、
-  既定の dead letter listener へ断られる形である
+  既定の dead letter listener へ断られる形である。S1、testkit、断られる形は、送り手なしでも流す
 
 I1 は、段 3 では 1 スレッドと大きなロックで守られ、セルを取り出せなければ panic する（今と同じ）。I16 は、セルを
 取り出してから `receive` を回し、捨てるのはロックの外、で保つ。I9 は、下の P5 で確かめる。

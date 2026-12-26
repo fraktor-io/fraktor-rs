@@ -69,10 +69,7 @@ impl AskPattern {
     let mut ask = classic_target.ask_with_reply_to_via(
       Timeout::new(timeout),
       any::type_name::<Req>(),
-      |replier| {
-        let no_sender = replier.no_sender();
-        create_request(ActorRef::new(Arc::new(ClassicRef::new(replier, no_sender))))
-      },
+      |replier| create_request(ActorRef::new(Arc::new(ClassicRef::new(replier)))),
       |request| {
         sent = true;
         target.tell(request);

@@ -124,6 +124,6 @@ fn full_mailbox_dead_letters_the_original_envelopes_without_waiting() {
     target.tell(id, target.no_sender());
   }
   system.run_until_idle();
-  let expected: Vec<_> = (10..20).map(|id| (id, target.clone(), target.no_sender())).collect();
+  let expected: Vec<_> = (10..20).map(|id| (id, target.clone(), system.dead_letters())).collect();
   assert_eq!(*dead.lock().unwrap(), expected);
 }

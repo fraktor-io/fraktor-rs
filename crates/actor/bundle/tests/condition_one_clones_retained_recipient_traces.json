@@ -1,3 +1,0 @@
-{
-"queuedSectionTest":[{"action":"initQueued","path":{"tag":"Queued","value":{"#tup":[]}},"pc":{"#bigint":"0"},"clones":{"#bigint":"0"},"upgrades":{"#bigint":"0"},"live":{"#bigint":"0"},"sections":{"#bigint":"0"}},{"action":"send","path":{"tag":"Queued","value":{"#tup":[]}},"pc":{"#bigint":"2"},"clones":{"#bigint":"4"},"upgrades":{"#bigint":"0"},"live":{"#bigint":"4"},"sections":{"#bigint":"0"}},{"action":"deliver","path":{"tag":"Queued","value":{"#tup":[]}},"pc":{"#bigint":"3"},"clones":{"#bigint":"4"},"upgrades":{"#bigint":"0"},"live":{"#bigint":"2"},"sections":{"#bigint":"0"}}]
-}

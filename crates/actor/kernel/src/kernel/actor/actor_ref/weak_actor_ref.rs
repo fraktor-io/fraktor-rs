@@ -16,8 +16,13 @@
 
 //! A handle that names one actor without keeping where its messages go alive.
 
-use super::endpoint::WeakEndpoint;
-use super::ActorRef;
+use alloc::boxed::Box;
+
+use super::{ActorRef, ActorRefCore, ActorRefIdentity, Endpoint};
+use crate::kernel::{
+  executor::{NoOpBoundary, ShardBoundary},
+  sync::{Arc, Weak},
+};
 
 /// A handle that names one actor without keeping where its messages go alive.
 ///
@@ -29,35 +34,42 @@ use super::ActorRef;
 /// It holds this handle instead and upgrades it when it needs to name the
 /// actor.
 ///
-/// [`upgrade`](Self::upgrade) answers a handle while some [`ActorRef`] to the
-/// same actor still exists. It does not tell whether the actor runs: a
-/// stopped actor that a test still holds a handle to upgrades, and a message
-/// to it goes to dead letters as it would through that handle.
+/// [`upgrade`](Self::upgrade) answers a handle while the [`ActorRef`] this one
+/// was made from, or a clone of it, still exists. An equal [`ActorRef`] that
+/// was made on its own, such as a remote path read a second time, does not
+/// count. The answer does not tell whether the actor runs: a stopped actor that
+/// a test still holds a handle to upgrades, and a message to it goes to dead
+/// letters as it would through that handle.
 #[derive(Clone)]
 pub struct WeakActorRef {
-  identity: ActorRef,
-  endpoint: WeakEndpoint,
+  identity: ActorRefIdentity,
+  core: Weak<ActorRefCore>,
 }
 
 impl WeakActorRef {
-  pub(crate) fn new(identity: ActorRef, endpoint: WeakEndpoint) -> Self {
-    Self { identity, endpoint }
+  pub(super) fn new(identity: ActorRefIdentity, core: Weak<ActorRefCore>) -> Self {
+    Self { identity, core }
   }
 
-  /// Returns a handle to the actor while some [`ActorRef`] to it still exists.
+  /// Returns a handle to the actor while the [`ActorRef`] this one was made
+  /// from, or a clone of it, still exists.
   pub fn upgrade(&self) -> Option<ActorRef> {
-    self.endpoint.upgrade().map(|endpoint| self.identity.with_endpoint(endpoint))
+    self.core.upgrade().map(ActorRef::from_core)
   }
 
-  /// Returns the handle that names the actor and sends nowhere.
-  pub(crate) fn identity(&self) -> &ActorRef {
-    &self.identity
+  /// Returns a handle that names the actor and sends nowhere.
+  pub(crate) fn unreachable(&self) -> ActorRef {
+    let nowhere = Arc::from(Box::new(NoOpBoundary) as Box<dyn ShardBoundary>);
+    ActorRef::from_core(Arc::new(ActorRefCore {
+      identity: self.identity.clone(),
+      endpoint: Endpoint::Boundary(nowhere),
+    }))
   }
 
-  /// Returns whether no [`ActorRef`] to the actor exists any more, without
-  /// making one.
+  /// Returns whether [`upgrade`](Self::upgrade) answers no handle any more,
+  /// without making one.
   pub(crate) fn is_gone(&self) -> bool {
-    self.endpoint.is_gone()
+    self.core.strong_count() == 0
   }
 
   /// Returns whether this handle and `other` name the same actor.

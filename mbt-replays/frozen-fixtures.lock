@@ -156,9 +156,6 @@ mbt-replays/complexity-policy-hide-structure.json
 mbt-replays/complexity-policy-promote-warning.json
 mbt-replays/complexity-policy-read-checkout-ledger.json
 mbt-replays/complexity-policy.json
-mbt-replays/condition-one-clones-leaked-run.json
-mbt-replays/condition-one-clones-retained-recipient.json
-mbt-replays/condition-one-clones.json
 mbt-replays/consistent-hashing-router-mutants.json
 mbt-replays/consistent-hashing-router.json
 mbt-replays/console-reporter-mutants.json

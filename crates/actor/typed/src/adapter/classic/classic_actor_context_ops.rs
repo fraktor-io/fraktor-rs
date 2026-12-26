@@ -109,7 +109,7 @@ fn to_classic<U>(other: &ActorRef<U>) -> ClassicActorRef {
 impl ClassicActorContextOps for ClassicActorContext<'_> {
   fn spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T> {
     let child = self.actor_of_anonymous(PropsAdapter::props(behavior, props));
-    ActorRef::new(Arc::new(ClassicRef::new(child, self.dead_letters())))
+    ActorRef::new(Arc::new(ClassicRef::new(child)))
   }
 
   fn spawn<T: Clone + Send + Sync + 'static>(
@@ -119,7 +119,7 @@ impl ClassicActorContextOps for ClassicActorContext<'_> {
     props: &Props,
   ) -> Result<ActorRef<T>, ActorCreationError> {
     let child = self.actor_of(PropsAdapter::props(behavior, props), name)?;
-    Ok(ActorRef::new(Arc::new(ClassicRef::new(child, self.dead_letters()))))
+    Ok(ActorRef::new(Arc::new(ClassicRef::new(child))))
   }
 
   fn watch_typed<U: 'static>(&mut self, other: &ActorRef<U>) {

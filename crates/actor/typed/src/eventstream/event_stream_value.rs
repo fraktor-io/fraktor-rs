@@ -73,7 +73,7 @@ impl EventStream {
     let actor = system
       .system_actor_of(EventStreamAdapter::props(), "eventstream")
       .map_err(|error| ExtensionError::new("ActorCreationError", error.to_string()))?;
-    Ok(Self { actor: ActorRef::new(Arc::new(ClassicRef::new(actor, system.dead_letters()))) })
+    Ok(Self { actor: ActorRef::new(Arc::new(ClassicRef::new(actor))) })
   }
 
   /// Returns the actor that handles this system's event stream commands.

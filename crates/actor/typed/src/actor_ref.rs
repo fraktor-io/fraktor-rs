@@ -170,7 +170,7 @@ impl ActorRef<Box<dyn Any + Send>> {
   /// test kit, is reached as [`Self::typed`] reaches it.
   pub(crate) fn typed_child<U: Send + 'static>(&self) -> ActorRef<U> {
     match self.inner.spawned_classic_child() {
-      | Some((target, no_sender)) => ActorRef::new(Arc::new(ClassicRef::new(target, no_sender))),
+      | Some(target) => ActorRef::new(Arc::new(ClassicRef::new(target))),
       | None => self.typed(),
     }
   }

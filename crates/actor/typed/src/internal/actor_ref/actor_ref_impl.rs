@@ -62,16 +62,16 @@ pub trait ActorRefImpl<T>: Send + Sync {
     None
   }
 
-  /// Returns the kernel's reference to the child this reference names and
-  /// the reference that stands for no sender, when a context returned this
-  /// reference for a child it spawned in a kernel system.
+  /// Returns the kernel's reference to the child this reference names, when a
+  /// context returned this reference for a child it spawned in a kernel
+  /// system.
   ///
   /// `spawn` hands such a child out as a reference that puts each message
   /// of the child's own type in the kernel's mailbox directly, as Pekko's
   /// `ActorRefAdapter.tell` does. Every other reference keeps the default
   /// `None`.
   #[doc(hidden)]
-  fn spawned_classic_child(&self) -> Option<(ClassicActorRef, ClassicActorRef)> {
+  fn spawned_classic_child(&self) -> Option<ClassicActorRef> {
     None
   }
 }

@@ -171,6 +171,7 @@ impl ShardBoundary for ScatterGatherReply {
       return;
     }
     if let Some(recipient) = recipient {
+      let sender = sender.or_dead_letters(|| self.dead_letters.clone());
       self.dead_letters.tell(DeadLetter::from_message(message, sender, recipient), self.dead_letters.clone());
     }
   }

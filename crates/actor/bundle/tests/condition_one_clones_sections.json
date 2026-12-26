@@ -1,37 +1,67 @@
 {
   "spec": {
     "Queued": {
-      "clones": 2,
+      "clones": 1,
       "upgrades": 0,
       "live": 0
     },
     "Wins": {
-      "clones": 3,
+      "clones": 2,
       "upgrades": 1,
       "live": 0
     },
     "Refused": {
-      "clones": 4,
+      "clones": 2,
+      "upgrades": 0,
+      "live": 0
+    },
+    "QueuedFromNobody": {
+      "clones": 0,
+      "upgrades": 0,
+      "live": 0
+    },
+    "WinsFromNobody": {
+      "clones": 1,
+      "upgrades": 1,
+      "live": 0
+    },
+    "RefusedFromNobody": {
+      "clones": 2,
       "upgrades": 0,
       "live": 0
     }
   },
   "mutants": {
     "transient-clone": {
-      "breaks": "the tell clones the recipient and drops it in the same call",
+      "breaks": "the tell clones the recipient and drops it with the message",
       "paths": {
         "Queued": {
-          "clones": 3,
+          "clones": 2,
           "upgrades": 0,
           "live": 0
         },
         "Wins": {
-          "clones": 4,
+          "clones": 2,
           "upgrades": 1,
           "live": 0
         },
         "Refused": {
-          "clones": 5,
+          "clones": 2,
+          "upgrades": 0,
+          "live": 0
+        },
+        "QueuedFromNobody": {
+          "clones": 1,
+          "upgrades": 0,
+          "live": 0
+        },
+        "WinsFromNobody": {
+          "clones": 1,
+          "upgrades": 1,
+          "live": 0
+        },
+        "RefusedFromNobody": {
+          "clones": 2,
           "upgrades": 0,
           "live": 0
         }
@@ -41,17 +71,32 @@
       "breaks": "the queued envelope also holds its recipient, and keeps it",
       "paths": {
         "Queued": {
-          "clones": 4,
+          "clones": 2,
           "upgrades": 0,
-          "live": 2
+          "live": 1
         },
         "Wins": {
-          "clones": 3,
+          "clones": 2,
           "upgrades": 1,
           "live": 0
         },
         "Refused": {
-          "clones": 4,
+          "clones": 2,
+          "upgrades": 0,
+          "live": 0
+        },
+        "QueuedFromNobody": {
+          "clones": 1,
+          "upgrades": 0,
+          "live": 1
+        },
+        "WinsFromNobody": {
+          "clones": 1,
+          "upgrades": 1,
+          "live": 0
+        },
+        "RefusedFromNobody": {
+          "clones": 2,
           "upgrades": 0,
           "live": 0
         }
@@ -61,17 +106,67 @@
       "breaks": "the winning send walks back to the dispatcher twice",
       "paths": {
         "Queued": {
-          "clones": 2,
+          "clones": 1,
           "upgrades": 0,
           "live": 0
         },
         "Wins": {
-          "clones": 3,
+          "clones": 2,
           "upgrades": 2,
           "live": 0
         },
         "Refused": {
-          "clones": 4,
+          "clones": 2,
+          "upgrades": 0,
+          "live": 0
+        },
+        "QueuedFromNobody": {
+          "clones": 0,
+          "upgrades": 0,
+          "live": 0
+        },
+        "WinsFromNobody": {
+          "clones": 1,
+          "upgrades": 2,
+          "live": 0
+        },
+        "RefusedFromNobody": {
+          "clones": 2,
+          "upgrades": 0,
+          "live": 0
+        }
+      }
+    },
+    "eager-dead-letters": {
+      "breaks": "the envelope of a message without a sender holds the dead letters (#101)",
+      "paths": {
+        "Queued": {
+          "clones": 1,
+          "upgrades": 0,
+          "live": 0
+        },
+        "Wins": {
+          "clones": 2,
+          "upgrades": 1,
+          "live": 0
+        },
+        "Refused": {
+          "clones": 2,
+          "upgrades": 0,
+          "live": 0
+        },
+        "QueuedFromNobody": {
+          "clones": 1,
+          "upgrades": 0,
+          "live": 0
+        },
+        "WinsFromNobody": {
+          "clones": 2,
+          "upgrades": 1,
+          "live": 0
+        },
+        "RefusedFromNobody": {
+          "clones": 2,
           "upgrades": 0,
           "live": 0
         }

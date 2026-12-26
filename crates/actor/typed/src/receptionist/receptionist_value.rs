@@ -109,7 +109,7 @@ impl Receptionist {
     let actor = system
       .system_actor_of(props, "localReceptionist")
       .map_err(|error| ExtensionError::new("ActorCreationError", error.to_string()))?;
-    Ok(Self { actor: ActorRef::new(Arc::new(ClassicRef::new(actor, system.dead_letters()))) })
+    Ok(Self { actor: ActorRef::new(Arc::new(ClassicRef::new(actor))) })
   }
 
   /// Returns the actor that handles this system's receptionist commands.

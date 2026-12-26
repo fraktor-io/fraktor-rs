@@ -67,30 +67,21 @@ impl SharedTables {
     shared: Arc<DeadLettersShared>,
     owner: Arc<spin::Once<Weak<SharedTables>>>,
   ) -> ActorRef {
-    let id = next_actor_id();
-    let path = root.with_child("deadLetters");
-    let path_in_handler = path.clone();
     // The handler routes through the shared state, which the executor fills
     // with the event stream's table once the system is built. The routing
-    // rules name the handle itself as the processing reference, so the
-    // handler rebuilds it from the identifier, the path, and the endpoint.
-    // The endpoint is held weakly: a strong link would cycle handle ->
-    // boundary -> handler -> handle, and dropping a system would leak the
-    // boundary, the handler, and the shared routing state with it. A path
-    // shares its elements, so rebuilding the handle for one message copies
-    // no text.
-    let endpoint = Arc::new_cyclic(|this: &Weak<DeadLettersEndpoint>| {
-      let this = this.clone();
+    // rules name the handle itself as the processing reference. The handler
+    // holds it weakly: a strong link would cycle handle -> boundary -> handler
+    // -> handle, and dropping a system would leak the boundary, the handler,
+    // and the shared routing state with it.
+    ActorRef::for_dead_letters(next_actor_id(), root.with_child("deadLetters"), |this| {
       let handler = Arc::from(Box::new(move |sender: &ActorRef, message: Message| {
-        if let Some(endpoint) = this.upgrade() {
-          let dead_letters = ActorRef::for_dead_letters(id, path_in_handler.clone(), endpoint);
+        if let Some(dead_letters) = this.upgrade() {
           shared.route_at_dead_letters(message, sender.clone(), &dead_letters);
         }
       }) as Box<dyn Fn(&ActorRef, Message) + Send + Sync>);
       let boundary = Arc::from(Box::new(executor::FunctionBoundary::new(handler)) as Box<dyn executor::ShardBoundary>);
       DeadLettersEndpoint { boundary, owner }
-    });
-    ActorRef::for_dead_letters(id, path, endpoint)
+    })
   }
 
   /// Builds the route a refused envelope takes (issue #286): the dead
@@ -162,8 +153,9 @@ impl SharedTables {
     if message.is::<ActorControl>() {
       return;
     }
-    let wrapped = DeadLetter::from_message(message, sender.clone(), recipient.clone());
     let dead_letters = self.dead_letters();
+    let sender = sender.or_dead_letters(|| dead_letters.clone());
+    let wrapped = DeadLetter::from_message(message, sender.clone(), recipient.clone());
     dead_letters.send_message(Message::new(wrapped), sender);
   }
 }

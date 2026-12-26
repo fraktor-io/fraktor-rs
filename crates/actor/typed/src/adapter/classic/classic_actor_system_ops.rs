@@ -110,8 +110,7 @@ impl ClassicActorSystemOps for ClassicActorSystem {
     // A failure is kept, and shows where the actor asks for that system.
     drop(self.to_typed());
     let child = self.actor_of(PropsAdapter::props(behavior, props));
-    let no_sender = child.no_sender();
-    ActorRef::new(Arc::new(ClassicRef::new(child, no_sender)))
+    ActorRef::new(Arc::new(ClassicRef::new(child)))
   }
 
   fn spawn<T: Clone + Send + Sync + 'static>(
@@ -123,7 +122,6 @@ impl ClassicActorSystemOps for ClassicActorSystem {
     // As in `spawn_anonymous`.
     drop(self.to_typed());
     let child = self.try_actor_of(PropsAdapter::props(behavior, props), Some(name))?;
-    let no_sender = child.no_sender();
-    Ok(ActorRef::new(Arc::new(ClassicRef::new(child, no_sender))))
+    Ok(ActorRef::new(Arc::new(ClassicRef::new(child))))
   }
 }

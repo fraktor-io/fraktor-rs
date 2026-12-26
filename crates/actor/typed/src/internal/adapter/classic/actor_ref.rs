@@ -26,30 +26,28 @@ use crate::internal::{actor_ref::ActorRefImpl, adapter::carried::CarriedMessage}
 /// The typed reference to an actor that runs in a kernel system.
 ///
 /// Mirrors `ActorRefAdapter`. A message is sent in a [`CarriedMessage`]
-/// without a sender, which the kernel spells as its dead letters, as a typed
-/// `tell` sends with `Actor.noSender`.
+/// without a sender, as a typed `tell` sends with `Actor.noSender`.
 pub(crate) struct ClassicRef<T> {
   target: ClassicActorRef,
-  no_sender: ClassicActorRef,
   path: ActorPath,
   _message: PhantomData<fn(T)>,
 }
 
 impl<T> ClassicRef<T> {
-  /// Wraps `target`, sending without a sender through `no_sender`.
-  pub(crate) fn new(target: ClassicActorRef, no_sender: ClassicActorRef) -> Self {
+  /// Wraps `target`.
+  pub(crate) fn new(target: ClassicActorRef) -> Self {
     let path = target.path();
-    Self { target, no_sender, path, _message: PhantomData }
+    Self { target, path, _message: PhantomData }
   }
 }
 
 impl<T: Send + 'static> ActorRefImpl<T> for ClassicRef<T> {
   fn tell(&self, message: T) {
-    self.target.tell(CarriedMessage::new(message).into_message(), self.no_sender.clone());
+    self.target.tell(CarriedMessage::new(message).into_message(), self.target.no_sender());
   }
 
   fn tell_any(&self, message: Box<dyn Any + Send>) {
-    self.target.tell(CarriedMessage::new(message).into_message(), self.no_sender.clone());
+    self.target.tell(CarriedMessage::new(message).into_message(), self.target.no_sender());
   }
 
   fn path(&self) -> &ActorPath {

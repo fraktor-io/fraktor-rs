@@ -347,7 +347,7 @@ impl StreamSupervisor {
     deliver: impl Fn(ActorRef, Message) + Send + Sync + 'static,
   ) -> Result<FunctionRef, StreamError> {
     let event_stream = self.event_stream.clone();
-    let no_sender = self.actor.no_sender();
+    let dead_letters = self.actor.provider_dead_letters().unwrap_or_else(|| self.actor.no_sender());
     let path = Arc::new(LockCell::new(String::new()));
     let own_path = path.clone();
     let handler = move |sender: Option<&ActorRef>, message: Message| {
@@ -356,7 +356,7 @@ impl StreamSupervisor {
         Self::warn_ignored_control(&event_stream, kind, control, &path);
         return;
       }
-      let sender = sender.cloned().unwrap_or_else(|| no_sender.clone());
+      let sender = sender.cloned().unwrap_or_else(|| dead_letters.clone());
       deliver(sender, message);
     };
     let function_ref = self

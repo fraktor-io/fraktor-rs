@@ -72,7 +72,9 @@ impl ActorRef {
     timeout: Timeout,
     sender: &ActorRef,
   ) -> AskFuture {
-    self.ask_question(timeout, UNBUILT_QUESTION_TYPE, Some(sender), |reply_to| Message::new(message_factory(reply_to)))
+    self.ask_question(timeout, UNBUILT_QUESTION_TYPE, sender.as_sender(), |reply_to| {
+      Message::new(message_factory(reply_to))
+    })
   }
 
   /// Asks with the question `build` makes from the temporary reply address,
@@ -128,6 +130,8 @@ impl ActorSelection {
     timeout: Timeout,
     sender: &ActorRef,
   ) -> AskFuture {
-    self.ask_question(timeout, UNBUILT_QUESTION_TYPE, Some(sender), |reply_to| Message::new(message_factory(reply_to)))
+    self.ask_question(timeout, UNBUILT_QUESTION_TYPE, sender.as_sender(), |reply_to| {
+      Message::new(message_factory(reply_to))
+    })
   }
 }

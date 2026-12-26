@@ -57,7 +57,6 @@ pub const fn fraktor_actor_kernel::kernel::actor::Identify::from_message(message
 pub const fn fraktor_actor_kernel::kernel::actor::Props::actor_kind(&self) -> ActorKind	actor-adapter-supervision
 pub const fn fraktor_actor_kernel::kernel::actor::Props::with_actor_kind(mut self, actor_kind: ActorKind) -> Self	actor-adapter-supervision
 pub const fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_no_sender(&self) -> bool	stored-value
-pub const fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::uid(&self) -> i32	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelectionMessage::message(&self) -> &Message	received-selection
 pub const fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelectionMessage::new(message: Message, elements: Vec<SelectionPathElement>, wildcard_fan_out: bool) -> Self	received-selection
 pub const fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelectionMessage::wildcard_fan_out(&self) -> bool	received-selection
@@ -2688,8 +2687,10 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_mailbox_susp
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::is_terminated(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::no_sender(&self) -> ActorRef	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::path(&self) -> ActorPath	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::provider_dead_letters(&self) -> Option<ActorRef>	provider-dead-letters
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::send_death_watch_notification(&self, actor: &Self, existence_confirmed: bool, address_terminated: bool)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::tell<M: Any + Send + Sync>(&self, message: M, sender: ActorRef)	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef::uid(&self) -> i32	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_ref::WeakActorRef::upgrade(&self) -> Option<ActorRef>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorNotFound::path(&self) -> &ActorPath	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::ask<M: Any + Send + Sync>(&self, message: M) -> AskFuture	classic-actor-selection-ask
@@ -4538,7 +4539,7 @@ pub fn fraktor_actor_typed::extension::TypedExtensionsSetup::with_library_extens
 pub fn fraktor_actor_typed::extension::TypedExtensionsSetup::with_library_extension_result<E: ExtensionId>(mut self, id: Result<E, ExtensionError>) -> Self	typed-extensions
 pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::classic_ref(&self) -> Option<ClassicActorRef>	gap-typed-runtime
 pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::path(&self) -> &ActorPath	gap-typed-runtime
-pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::spawned_classic_child(&self) -> Option<(ClassicActorRef, ClassicActorRef)>	gap-typed-runtime
+pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::spawned_classic_child(&self) -> Option<ClassicActorRef>	stored-value
 pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::tell(&self, message: T)	gap-typed-runtime
 pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::tell_any(&self, _message: Box<dyn Any + Send>)	gap-typed-runtime
 pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::uid(&self) -> i32	gap-typed-runtime

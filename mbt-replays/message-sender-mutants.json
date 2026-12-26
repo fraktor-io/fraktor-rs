@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/message_sender_contract.qnt",
+  "source": "crates/actor/bundle/tests/mailbox_contract/message_sender.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "mailbox_contract",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "test": "message_sender::message_sender_rejects_each_mutant"
+}
