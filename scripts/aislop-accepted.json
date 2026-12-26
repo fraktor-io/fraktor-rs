@@ -31,6 +31,1090 @@
           "message": "File too large (limit: 1000, flagged above 1100 lines)"
         }
       ]
+    },
+    {
+      "reason": "issue #3027 の Slice 1 で [workspace.lints] の公開文書の lint を warn で有効にした時点で、すでにあった `# Errors` の節の欠落。警告を出すだけの段階の crate の分で、Slice 2 以降で文書を足しながら減らす。直したら同じ変更でここから消し、新しい指摘は足さない。",
+      "findings": [
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/adaptor-std/src/dns/system_host_dns_configuration.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/adaptor-std/src/id/random_id_generator.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/actor_path/actor_path_impl.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/actor_path/actor_path_impl.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/actor_selection/resolve_one_future.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/actor_system/extensions.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/actor_system/extensions.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/actor_system/termination/termination_future.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/dispatch_settings/dispatch_settings_value.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/error/configuration_exception.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/extension/id.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/logging/error.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/scheduler/scheduler_trait.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/scheduler/scheduler_trait.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/scheduler/scheduler_trait.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/scheduler/scheduler_trait.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/scheduler/scheduler_trait.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/scheduler/scheduler_trait.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/bytes/byte_buffer.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/bytes/byte_buffer.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/bytes/byte_buffer.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/bytes/byte_buffer.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/bytes/byte_buffer.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/bytes/byte_buffer.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/bytes/byte_buffer.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/io/dns/settings/dns_settings.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/io/dns/settings/dns_settings_values.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/io/dns/settings/ttl.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/pattern/retry.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/pattern/retry.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/pattern/status_ask_future.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/pattern/status_reply.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/pattern/status_reply.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/serialization/byte_buffer_serializer.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/serialization/byte_buffer_serializer.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/serialization/serialization_value.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/serialization/serialization_value.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/serialization/serialization_value.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/serialization/serialization_value.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/serialization/serialization_value.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/serialization/serializer.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/serialization/serializer.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/serialization/serializer_with_string_manifest.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/serialization/serializers.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/sync/switch/locked_switch.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/sync/switch/locked_switch.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/sync/switch/switch_value.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/sync/switch/switch_value.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/text/version/fraktor_version.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/kernel/src/kernel/text/version/version_value.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/port/src/dns/nameserver_address_parser.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/port/src/dns/resolv_conf/resolv_conf_parser.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/port/src/execution_host.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/port/src/id/id_generator.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/testkit/src/metrics_kit/console_reporter.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/testkit/src/metrics_kit/file_descriptor_gauge.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/testkit/src/metrics_kit/metrics_kit_impl.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/testkit/src/metrics_kit/metrics_kit_impl.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/testkit/src/metrics_kit/metrics_kit_impl.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/testkit/src/metrics_kit/metrics_kit_impl.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/testkit/src/metrics_kit/metrics_kit_impl.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/typed/src/actor_system.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/typed/src/actor_system.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/typed/src/actor_system.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/typed/src/extension/id.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/typed/src/extension/id.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/typed/src/extension/id.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/typed/src/pattern/status_reply.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/actor/typed/src/pattern/status_reply.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/remote/kernel/src/kernel/failure_detector/deadline_failure_detector.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/remote/kernel/src/kernel/failure_detector/phi_accrual_failure_detector.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/remote/kernel/src/kernel/failure_detector/phi_accrual_failure_detector/heartbeat_history.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/remote/kernel/src/kernel/failure_detector/phi_accrual_failure_detector/phi_accrual_settings.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/remote/kernel/src/kernel/failure_detector/phi_accrual_failure_detector/phi_accrual_settings.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/remote/kernel/src/kernel/failure_detector/phi_accrual_failure_detector/phi_accrual_settings.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/remote/kernel/src/kernel/failure_detector/phi_accrual_failure_detector/phi_accrual_settings.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel-domain/src/boundary/boundary_demand.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel-domain/src/boundary/input_buffer_config.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel-domain/src/graph_ops/free_port_search.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel-domain/src/graph_ops/graph_build_status.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel-domain/src/graph_ops/interleave_cursor.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel-domain/src/graph_ops/port_slot.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel-domain/src/port/port_chase_state.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel-domain/src/port/port_chase_state.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel-domain/src/port/port_state.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel-domain/src/port/port_state.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel-domain/src/supervision/recover_with_budget.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/attributes.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/attributes.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/attributes/input_buffer_attribute.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/attributes/stream_attributes.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/boundary/batching_actor_input_boundary.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/boundary/fanout_publisher_bridge.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/boundary/fanout_publisher_bridge.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/boundary/fanout_publisher_bridge.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/buffer/bounded_buffer.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/buffer/buffer_factory.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/buffer/fixed_size_buffer.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/buffer/resizable_multi_reader_ring_buffer.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/buffer/resizable_multi_reader_ring_buffer.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/buffer/resizable_multi_reader_ring_buffer.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/buffer/resizable_multi_reader_ring_buffer.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/buffer/stream_buffer.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/error/stream_error.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/graph_ops/junction/balance.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/graph_ops/junction/balance.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/graph_ops/junction/broadcast.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/graph_ops/junction/broadcast.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/graph_ops/junction/concat.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/graph_ops/junction/interleave.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/graph_ops/junction/merge.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/graph_ops/junction/merge_prioritized.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/graph_ops/junction/partition.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/graph_ops/junction/partition.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/graph_ops/port_ops.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/graph_ops/port_ops.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/graph_ops/port_ops.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/graph_ops/port_ops.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/graph_ops/reverse_port_ops.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/graph_ops/reverse_port_ops.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/graph_ops/reverse_port_ops.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/materializer/stream_materializer.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/materializer/stream_materializer.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/stage/in_handler.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/stage/in_handler.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/stage/in_handler.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/stage/out_handler.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/stage/out_handler.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/stage/stage_context.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/stage/stage_context.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/stage/stage_context.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/stage/stage_context.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/stage/stage_context.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/stage/stage_context.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/traversal/island_tracking.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/traversal/island_tracking.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/traversal/island_tracking.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/traversal/island_tracking.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/traversal/mat_value.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/traversal/traversal_builder.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/traversal/traversal_builder.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/traversal/traversal_builder.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_errors_doc",
+          "file": "crates/stream/kernel/src/kernel/traversal/traversal_builder.rs",
+          "message": "docs for function returning `Result` missing `# Errors` section"
+        }
+      ]
+    },
+    {
+      "reason": "issue #3027 の Slice 1 で [workspace.lints] の公開文書の lint を warn で有効にした時点で、すでにあった `# Panics` の節の欠落。警告を出すだけの段階の crate の分で、Slice 2 以降で文書を足しながら減らす。直したら同じ変更でここから消し、新しい指摘は足さない。",
+      "findings": [
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/actor_system/actor_system_value.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/actor_system/actor_system_value.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/actor_system/startup.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/actor_system/weak_actor_system.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/actor_system/weak_actor_system.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/actor_system/weak_actor_system.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/actor_system/weak_actor_system.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/kernel/src/kernel/actor/address/address_display.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/kernel/src/kernel/message/message_value.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/kernel/src/kernel/serialization/serialization_value.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/testkit-typed/src/logging_test_kit/logging_event.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/testkit/src/metrics_kit/averaging_gauge.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/testkit/src/metrics_kit/averaging_gauge.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/testkit/src/metrics_kit/averaging_gauge.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/testkit/src/metrics_kit/hdr_histogram.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/testkit/src/metrics_kit/hdr_histogram.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/testkit/src/metrics_kit/hdr_histogram.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/testkit/src/metrics_kit/hdr_histogram.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/testkit/src/metrics_kit/hdr_histogram.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/testkit/src/test_kit/test_probe.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/typed/src/context/actor_context.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/typed/src/context/ask_request.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/actor/typed/src/context/pipe_to_self_request.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/remote/kernel/src/kernel/artery/lru_bounded_cache.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/remote/kernel/src/kernel/handshake/artery_association.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/stream/kernel/src/kernel/attributes.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/stream/kernel/src/kernel/attributes/stream_attributes.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        },
+        {
+          "engine": "lint",
+          "rule": "clippy/clippy::missing_panics_doc",
+          "file": "crates/stream/kernel/src/kernel/sync/lock_cell.rs",
+          "message": "docs for function which may panic missing `# Panics` section"
+        }
+      ]
     }
   ]
 }
