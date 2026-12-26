@@ -43,12 +43,16 @@ pub(crate) type Handler = Arc<dyn Fn(&ActorRef, Message) + Send + Sync>;
 /// is ever waiting here, so `poll` and `has_pending` report emptiness and the
 /// handler alone decides what the message does.
 ///
-/// `post` reads `open` once and the handler runs to its end; `close` only stops
-/// a post that starts afterwards. A post that observed an open boundary before
-/// the close therefore still delivers, which is what Pekko does when a message
-/// is already being handled while the actor stops: the message in flight is
-/// finished, and its effect on the test actor's queue stays. The same holds for
-/// `ChannelBoundary`, where a post that takes the lock first is accepted.
+/// `post` reads `open` and, while it is set, clones the handler under the lock
+/// of `handler`. It then runs the clone to its end without the lock. A post that
+/// has its clone before the close still delivers, which is what Pekko does when
+/// a message is already being handled while the actor stops: the message in
+/// flight is finished, and its effect on the test actor's queue stays. `close`
+/// clears `open`, and a boundary with `drop_handler_on_close` then takes the
+/// handler out under the same lock. A post that saw `open` set but comes to the
+/// lock after that finds no handler and goes the way of a post to a closed
+/// boundary. `ChannelBoundary` likewise accepts a post that takes the lock
+/// first.
 pub(crate) struct FunctionBoundary {
   handler: LockCell<Option<Handler>>,
   open: AtomicBool,
@@ -95,7 +99,8 @@ impl FunctionBoundary {
   /// wraps it naming the handle itself as the recipient, as Pekko's
   /// `deadLetterMessageHandler` receives the messages of a stopped
   /// function reference. The route is fixed at creation and read
-  /// without a lock, so the post path stays lock-free.
+  /// without a lock. A post to the open boundary takes the lock of `handler`
+  /// once, to clone the handler, and `close` drops the handler.
   pub(crate) fn new_with_dead_letters(handler: Handler, dead_letters: ActorRef) -> Self {
     Self {
       handler: Self::handler_cell(handler),
