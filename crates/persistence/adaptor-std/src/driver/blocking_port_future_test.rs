@@ -15,7 +15,11 @@
 // This file has been modified from the Apache Pekko original.
 
 use std::{
-  sync::{mpsc, Arc},
+  mem,
+  sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc, Arc, Mutex,
+  },
   time::Duration,
 };
 
@@ -85,4 +89,41 @@ fn a_task_that_the_dispatcher_drops_fails_its_future() {
     let outcome = drive_port_future(refused, dilated(Duration::from_secs(2)));
     assert_eq!(outcome, Some(Err(DROPPED_BY_DISPATCHER.to_owned())));
   }
+}
+
+type Task = Box<dyn FnOnce() + Send>;
+
+/// Keeps its first task in a queue, and runs every later one on the calling thread.
+#[derive(Default)]
+struct QueuesFirst {
+  first: Mutex<Option<Task>>,
+  queued: AtomicBool,
+}
+
+impl TaskExecutor for QueuesFirst {
+  fn execute(&self, task: Task) {
+    if self.queued.swap(true, Ordering::AcqRel) {
+      task();
+    } else {
+      *self.first.lock().expect("queue lock") = Some(task);
+    }
+  }
+}
+
+#[test]
+fn a_dropped_sweep_does_not_drop_the_task_of_the_accepted_sweep_after_it() {
+  let dispatcher = Arc::new(QueuesFirst::default());
+  let in_line = SerializedFileWork::new(Arc::clone(&dispatcher) as Arc<dyn TaskExecutor>);
+  let (ran_tx, ran_rx) = mpsc::channel::<&str>();
+  for name in ["dropped", "accepted"] {
+    let ran = ran_tx.clone();
+    in_line.execute(Box::new(move || ran.send(name).expect("receiver")));
+  }
+
+  // The dispatcher drops the queued sweep after its `execute` returned, so the end of that sweep
+  // submits the next one, which runs before the drop returns.
+  let sweep = mem::take(&mut *dispatcher.first.lock().expect("queue lock")).expect("a queued sweep");
+  drop(sweep);
+
+  assert_eq!(ran_rx.try_iter().collect::<Vec<_>>(), ["accepted"]);
 }
