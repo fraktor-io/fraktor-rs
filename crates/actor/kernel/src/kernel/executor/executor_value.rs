@@ -2732,18 +2732,10 @@ impl SharedTables {
   /// manual runs, freeing its parent reservation if any, and pruning
   /// `orphaned_stopping` (`ActorRefProvider.scala:752-762`,
   /// `dungeon/Children.scala:322-335`).
+  ///
+  /// The routees that have started go on without a registered parent, whichever part of
+  /// the start failed (`RoutedActorCell.scala:114-130`, #2651, #3031).
   pub(super) fn abort_rejected_router_head(&self, head: &ActorRef, parent: Option<&ActorRef>) {
-    self.abort_rejected_router_head_inner(head, parent, true);
-  }
-
-  /// Releases a router head whose `super.start()` was rejected while leaving
-  /// its already-started routees running without a registered parent
-  /// (`RoutedActorCell.scala:114-130`, #2651).
-  pub(super) fn abort_rejected_router_head_keeping_routees(&self, head: &ActorRef, parent: Option<&ActorRef>) {
-    self.abort_rejected_router_head_inner(head, parent, false);
-  }
-
-  fn abort_rejected_router_head_inner(&self, head: &ActorRef, parent: Option<&ActorRef>, stop_started_children: bool) {
     if !self.is_local(head) {
       return;
     }
@@ -2790,11 +2782,7 @@ impl SharedTables {
       }
     }
     let (children, leftover_fn_refs, deferred) = node.children().clear_on_terminate();
-    if stop_started_children {
-      self.teardown_children_of_refused_head(children, leftover_fn_refs);
-    } else {
-      self.detach_leftover_children_without_stopping(children, leftover_fn_refs);
-    }
+    self.leave_children_of_refused_head(children, leftover_fn_refs);
     for message in drain.system.into_iter().filter(|message| !matches!(message, SystemMessage::Create)) {
       self.route_drained_system_message(message, head.clone());
     }
@@ -2803,42 +2791,6 @@ impl SharedTables {
     self.run_termination_callbacks(head);
     drop(active_guard);
     drop(deferred);
-  }
-
-  /// Tracks started children of a refused router head in `orphaned_stopping`
-  /// without stopping them, matching Pekko `RoutedActorCell.scala:114-130`
-  /// (#2651). No guardian waits for them, and `stop_all` still closes them on
-  /// shutdown.
-  fn detach_leftover_children_without_stopping(&self, children: Vec<ActorRef>, fn_refs: Vec<ActorRef>) {
-    let mut started = Vec::new();
-    let mut unstarted = Vec::new();
-    for child in children {
-      if !self.is_local(&child) {
-        continue;
-      }
-      if Self::has_started(&child) {
-        started.push(child);
-      } else {
-        unstarted.push(child);
-      }
-    }
-    if !started.is_empty() || !unstarted.is_empty() {
-      self.inner.with(|s| {
-        for child in started.iter().chain(unstarted.iter()) {
-          s.orphaned_stopping.insert(child.key(), child.downgrade());
-        }
-        self.has_orphaned_stopping.store(true, Ordering::Release);
-      });
-    }
-    for reference in &fn_refs {
-      self.stop_function_ref(reference);
-    }
-    for child in &unstarted {
-      self.abort_unstarted_child(child);
-    }
-    for child in &started {
-      Self::leave_running_without_parent(child);
-    }
   }
 
   /// Releases a child that never starts: its parent has stopped, or its start
@@ -2878,7 +2830,7 @@ impl SharedTables {
     // cycles.
     // Only a pool head has started children before its own start: its routees.
     let (children, leftover_fn_refs, deferred) = node.children().clear_on_terminate();
-    self.teardown_children_of_refused_head(children, leftover_fn_refs);
+    self.leave_children_of_refused_head(children, leftover_fn_refs);
     if !parent_leftovers.is_empty() {
       self.teardown_leftover_children(parent_leftovers, Vec::new());
     }
@@ -2897,22 +2849,31 @@ impl SharedTables {
   }
 
   /// Tears down any leftover children and function references cleared out of a
-  /// parent's `ChildrenHub`: records all children in `orphaned_stopping` before
-  /// invoking callbacks, stops leftover function references, aborts unstarted
-  /// children, and stops started children.
+  /// parent's `ChildrenHub`, and stops the started children.
   fn teardown_leftover_children(&self, children: Vec<ActorRef>, fn_refs: Vec<ActorRef>) {
-    let mut started = Vec::new();
-    let mut unstarted = Vec::new();
-    for child in children {
-      if !self.is_local(&child) {
-        continue;
-      }
-      if Self::has_started(&child) {
-        started.push(child);
-      } else {
-        unstarted.push(child);
-      }
+    for child in self.release_leftover_children(children, &fn_refs) {
+      self.stop(&child);
     }
+  }
+
+  /// Leaves the children of a router head whose own start was refused: its routees.
+  /// No guardian waits for them, and `stop_all` still closes them on shutdown.
+  ///
+  /// `RoutedActorCell.start` stops neither the routees that have started nor the one
+  /// that did not (`RoutedActorCell.scala:114-130`). Every other parent stops its
+  /// children (`dungeon/FaultHandling.scala:188`, `dungeon/Children.scala:132-146`).
+  fn leave_children_of_refused_head(&self, children: Vec<ActorRef>, fn_refs: Vec<ActorRef>) {
+    for child in self.release_leftover_children(children, &fn_refs) {
+      Self::leave_running_without_parent(&child);
+    }
+  }
+
+  /// Records `children` in `orphaned_stopping` before any callback runs, stops
+  /// `fn_refs`, leaves a child whose start was refused as it is and aborts one that
+  /// never starts. Returns the children that have started.
+  fn release_leftover_children(&self, children: Vec<ActorRef>, fn_refs: &[ActorRef]) -> Vec<ActorRef> {
+    let (started, unstarted): (Vec<_>, Vec<_>) =
+      children.into_iter().filter(|child| self.is_local(child)).partition(Self::has_started);
     if !started.is_empty() || !unstarted.is_empty() {
       self.inner.with(|s| {
         for child in started.iter().chain(unstarted.iter()) {
@@ -2921,7 +2882,7 @@ impl SharedTables {
         self.has_orphaned_stopping.store(true, Ordering::Release);
       });
     }
-    for reference in &fn_refs {
+    for reference in fn_refs {
       self.stop_function_ref(reference);
     }
     for child in &unstarted {
@@ -2931,22 +2892,7 @@ impl SharedTables {
         self.abort_unstarted_child(child);
       }
     }
-    for child in &started {
-      self.stop(child);
-    }
-  }
-
-  /// Tears down what a router head leaves whose own start was refused.
-  ///
-  /// `RoutedActorCell.start` leaves the routee that did not start as it is
-  /// (`RoutedActorCell.scala:114-130`). Every other parent stops such a child
-  /// with the rest (`dungeon/FaultHandling.scala:188`,
-  /// `dungeon/Children.scala:132-146`).
-  fn teardown_children_of_refused_head(&self, children: Vec<ActorRef>, fn_refs: Vec<ActorRef>) {
-    let (refused, others): (Vec<_>, Vec<_>) =
-      children.into_iter().partition(|child| Self::has_started(child) && Self::is_start_refused(child));
-    self.detach_leftover_children_without_stopping(refused, Vec::new());
-    self.teardown_leftover_children(others, fn_refs);
+    started
   }
 
   fn is_start_refused(child: &ActorRef) -> bool {

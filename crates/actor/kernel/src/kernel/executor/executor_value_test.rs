@@ -10857,7 +10857,7 @@ fn abort_unstarted_child_tears_down_leftovers_prunes_orphans_and_unwinds_safely(
   assert!(!executor.has_entry(&leftover_unstarted), "aborted unstarted leftover child must be inactive");
   assert!(
     executor.has_orphaned_stopping.load(Ordering::Acquire),
-    "started leftover child must be tracked in orphaned_stopping while still stopping"
+    "started leftover child must be tracked in orphaned_stopping while it goes on"
   );
   assert!(executor.inner.with(|s| s.orphaned_stopping.contains_key(&leftover_started.key())));
 
@@ -10866,6 +10866,11 @@ fn abort_unstarted_child_tears_down_leftovers_prunes_orphans_and_unwinds_safely(
   for held in held_parent_runs {
     executor.manual.submit_queued(held.into_task());
   }
+  executor.run_until_idle();
+  // Only a pool head has started children before its own start: its routees, which go
+  // on when that start fails (`RoutedActorCell.scala:114-130`, #3031).
+  assert!(!leftover_started.mailbox_is_closed(), "nobody stops the started leftover child");
+  executor.stop(&leftover_started);
   executor.run_until_idle();
   assert!(
     !executor.has_orphaned_stopping.load(Ordering::Acquire),

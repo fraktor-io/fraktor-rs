@@ -1,0 +1,18 @@
+{
+  "issue": 3031,
+  "behavior": "The routees that a pool router has started go on running without a registered parent when a later routee, the resizer or a routee of the initial resize fails the start",
+  "spec": "crates/actor/kernel/specs/interface/rejected_actor_start_contract.qnt",
+  "module": "rejected_actor_start_contract",
+  "run": "partlyStartedPoolKeepsRouteesTest",
+  "replay": "rejected-actor-start",
+  "evidence": {
+    "operation": "Create a pool whose second routee is refused, one whose added routee is refused and one whose resizer fails, and send the first routee a message after the refusal",
+    "observation": "Each router is refused with a ConfigurationException and frees its name, and its first routee answers",
+    "pending": {
+      "quint": "Locally, quint test passes partlyStartedPoolKeepsRouteesTest and the mutant run. The CI Apalache job URL is filled in after merge.",
+      "reach": "Locally, rejected_actor_start_matches_quint passes in live and cache mode. The CI job URL is filled in after merge.",
+      "rust": "Locally, rejected_actor_start_rejects_mutants names the step, action and field of mutantPartlyStartedPoolStopsRoutees. The CI job URL is filled in after merge.",
+      "before_fix": "Without the fix the replay diverges at spawnFixedPoolLaterRouteeRejected (refusedPoolRouteesAlive, and lastErrorCount because the refused executor also gets the PoisonPill)."
+    }
+  }
+}

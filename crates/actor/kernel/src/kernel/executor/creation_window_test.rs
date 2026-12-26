@@ -33,6 +33,7 @@ use crate::kernel::dispatch::{Dispatchers, MessageDispatcherInterceptor, Through
 use crate::kernel::event::{EventClass, EventStreamBus};
 use crate::kernel::executor::dispatcher_execution_context::DISPATCHER_LOG_SOURCE;
 use crate::kernel::routing::router_config::{GroupRouterConfig, PoolKind, RouterConfig};
+use crate::kernel::routing::{Resizer, Routee};
 use crate::kernel::tests::{Rival, RivalLocks, StdLockFactory};
 use alloc::boxed::Box;
 use core::any::Any;
@@ -800,4 +801,147 @@ fn a_head_that_retried_its_start_and_is_idle_hears_of_the_end_of_its_routees() {
     while pool.run_next() {}
   }
   assert!(head.mailbox_is_closed(), "the head has heard of the end of every routee");
+}
+
+/// Notes itself when it starts, and every message it takes.
+struct Survivor {
+  started: Arc<Mutex<Vec<ActorRef>>>,
+  taken: Arc<AtomicUsize>,
+}
+
+impl Actor for Survivor {
+  fn pre_start(&mut self, context: &mut ActorContext) -> Result<(), ActorError> {
+    self.started.lock().unwrap().push(context.self_ref());
+    Ok(())
+  }
+
+  fn receive(&mut self, _context: &mut ActorContext, _message: Message) -> Result<(), ActorError> {
+    self.taken.fetch_add(1, Ordering::SeqCst);
+    Ok(())
+  }
+}
+
+/// Where a resizer fails the start of its pool.
+#[derive(Clone, Copy, PartialEq)]
+enum FailsAt {
+  TimeCheck,
+  Resize,
+  /// It asks for one more routee, which the executor refuses.
+  AddedRoutee,
+  /// It sends its pool a message, and fails when the pool routes it.
+  HeldMessage,
+}
+
+struct FailingResizer {
+  at: FailsAt,
+  parent: ActorRef,
+}
+
+impl Resizer for FailingResizer {
+  fn is_time_for_resize(&self, message_counter: u64) -> Result<bool, ActorError> {
+    if self.at == FailsAt::TimeCheck || message_counter > 0 {
+      return Err(ActorError::message("the resizer fails (expected)"));
+    }
+    Ok(true)
+  }
+
+  fn resize(&self, _current_routees: &[Routee]) -> Result<i32, ActorError> {
+    match self.at {
+      | FailsAt::Resize => return Err(ActorError::message("the resizer fails (expected)")),
+      | FailsAt::AddedRoutee => return Ok(1),
+      | FailsAt::HeldMessage => {
+        let pool = self.parent.child_by_name("pool").expect("the pool has its name while it starts");
+        pool.tell("held", pool.no_sender());
+      },
+      | FailsAt::TimeCheck => {},
+    }
+    Ok(0)
+  }
+}
+
+/// `RoutedActorCell.start` makes the routees, runs `preSuperStart` and starts the head
+/// (`routing/RoutedActorCell.scala:114-130`). Whichever of these fails, nobody stops the
+/// routees made before: `ActorRefProvider.scala:756-761` only wraps the failure (#3031).
+#[test]
+fn a_pool_that_fails_partway_through_its_start_leaves_its_routees_running() {
+  use Handling::{Keep, Refuse};
+  let second_ticket_is_refused = || vec![Keep, Refuse, Refuse];
+  let failures = [
+    ("a later routee", 2, None, second_ticket_is_refused()),
+    ("the time check of the resizer", 1, Some(FailsAt::TimeCheck), vec![]),
+    ("the resize", 1, Some(FailsAt::Resize), vec![]),
+    ("a routee that the resizer adds", 1, Some(FailsAt::AddedRoutee), second_ticket_is_refused()),
+    ("a message that waited for the start", 1, Some(FailsAt::HeldMessage), vec![]),
+    ("the head", 1, None, second_ticket_is_refused()),
+  ];
+  for (what, size, fails_at, tickets) in failures {
+    let pool = HeldPool::default();
+    let locks = Arc::new(StdLockFactory);
+    let executor = pooled_executor("PartlyStarted", &Arc::new(ChannelBoundary::new()), &pool, locks);
+    let parent = executor.try_spawn_user(Props::empty(), Some("parent")).unwrap();
+    while pool.run_next() {}
+    let (started, taken) = (Arc::new(Mutex::new(Vec::new())), Arc::new(AtomicUsize::new(0)));
+    let (notes, count) = (Arc::clone(&started), Arc::clone(&taken));
+    let routee = Props::new(move || Survivor { started: Arc::clone(&notes), taken: Arc::clone(&count) });
+    let config = RouterConfig::new(PoolKind::RoundRobin, size);
+    let config = match fails_at {
+      | Some(at) => config.with_resizer(FailingResizer { at, parent: parent.clone() }),
+      | None => config,
+    };
+    pool.next.lock().unwrap().extend(tickets);
+
+    let refusal = executor.spawn_named_child(&parent, routee.with_router(config), "pool");
+
+    assert!(matches!(refusal, Err(ActorCreationError::Configuration(_))), "{what}: {refusal:?}");
+    assert!(parent.child_by_name("pool").is_none(), "{what}: the name is free");
+    while pool.run_next() {}
+    let survivors = started.lock().unwrap().clone();
+    assert_eq!(survivors.len(), 1, "{what}: one routee had started");
+    survivors[0].tell("message", survivors[0].no_sender());
+    while pool.run_next() {}
+    assert_eq!(taken.load(Ordering::SeqCst), 1, "{what}: the routee goes on");
+
+    executor.begin_termination();
+    while pool.run_next() {}
+    assert!(executor.is_terminated(), "{what}: the system waits for no routee");
+    assert!(survivors[0].mailbox_is_closed(), "{what}: the end of the system closes the routee");
+  }
+}
+
+/// The user guardian starts a top-level pool in its own run, and fails with what
+/// `RoutedActorCell.start` throws (`RepointableActorRef.scala:112-131`,
+/// `ActorCell.scala:730-733`). That does not stop the routee made before either.
+#[test]
+fn a_top_level_pool_that_fails_partway_through_its_start_sends_its_routee_no_stop() {
+  struct FailsAfterLook(Arc<Mutex<Vec<Routee>>>);
+  impl Resizer for FailsAfterLook {
+    fn is_time_for_resize(&self, _message_counter: u64) -> Result<bool, ActorError> {
+      Ok(true)
+    }
+
+    fn resize(&self, current_routees: &[Routee]) -> Result<i32, ActorError> {
+      self.0.lock().unwrap().extend_from_slice(current_routees);
+      Err(ActorError::message("the resizer fails (expected)"))
+    }
+  }
+
+  let pool = HeldPool::default();
+  let locks = Arc::new(StdLockFactory);
+  let executor = pooled_executor("TopLevelPool", &Arc::new(ChannelBoundary::new()), &pool, locks);
+  while pool.run_next() {}
+  let made = Arc::new(Mutex::new(Vec::new()));
+  let config = RouterConfig::new(PoolKind::RoundRobin, 1).with_resizer(FailsAfterLook(Arc::clone(&made)));
+  executor.try_attach_user(Props::empty().with_router(config), Some("pool")).unwrap();
+  while made.lock().unwrap().is_empty() {
+    assert!(pool.run_next(), "the user guardian starts the pool");
+  }
+
+  let routee = match &made.lock().unwrap()[..] {
+    | [Routee::ActorRef(routee)] => routee.clone(),
+    | other => panic!("one routee is made: {other:?}"),
+  };
+  let mailbox = executor.mailbox_of(&routee).expect("the routee has its mailbox");
+  let waiting = mailbox.queued_system_messages();
+  assert!(!waiting.iter().any(|message| matches!(message, SystemMessage::Terminate)), "nobody stops it: {waiting:?}");
+  assert!(!mailbox.has_messages(), "nobody sends it `PoisonPill`");
 }

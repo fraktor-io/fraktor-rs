@@ -1,0 +1,17 @@
+category: Temporary
+topic: The head of a pool made by `context.actor_of` when the resizer fails on a message held during the start
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:129-131,224-250,
+  actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:752-762 and
+  actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:330-338
+current_behavior: >-
+  Both give the caller a ConfigurationException and free the name of the pool. In Pekko the head has started
+  before `replaceWith` sends it the held messages, and the `finally` of `replaceWith` swaps its cell in even
+  when that throws, so the head goes on running without a registered parent. In fraktor, `context.actor_of`
+  closes the started head (`crates/actor/kernel/src/kernel/executor/routing.rs:682-686`). The routees go on
+  running in both. A pool that its parent starts from `Supervise` already keeps its head as Pekko does
+  (`crates/actor/kernel/src/kernel/executor/spawn/supervise.rs:206-213`).
+issue: '#3056'
+resolution_plan: >-
+  #3056 leaves the started head running without a registered parent after such a failure.
+status: open
