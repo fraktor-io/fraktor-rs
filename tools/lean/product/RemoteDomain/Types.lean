@@ -381,6 +381,27 @@ structure instrument_metadata.metadata_entry.MetadataEntry where
   id : instrument_metadata.instrument_id.InstrumentId
   length : Std.U32
 
+/-- [fraktor_remote_kernel_domain::outbound_stream::outbound_restart::OutboundRestart]
+    Source: 'crates/remote/kernel-domain/src/outbound_stream/outbound_restart.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive outbound_stream.outbound_restart.OutboundRestart where
+| Never : outbound_stream.outbound_restart.OutboundRestart
+| Lazy : outbound_stream.outbound_restart.OutboundRestart
+| Counted : outbound_stream.outbound_restart.OutboundRestart
+
+/-- [fraktor_remote_kernel_domain::outbound_stream::outbound_stream_end::OutboundStreamEnd]
+    Source: 'crates/remote/kernel-domain/src/outbound_stream/outbound_stream_end.rs', lines 23:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive outbound_stream.outbound_stream_end.OutboundStreamEnd where
+| Completed : outbound_stream.outbound_stream_end.OutboundStreamEnd
+| TransportShutdown : outbound_stream.outbound_stream_end.OutboundStreamEnd
+| Terminated : outbound_stream.outbound_stream_end.OutboundStreamEnd
+| StoppedIdle : outbound_stream.outbound_stream_end.OutboundStreamEnd
+| StoppedQuarantined : outbound_stream.outbound_stream_end.OutboundStreamEnd
+| Failed : outbound_stream.outbound_stream_end.OutboundStreamEnd
+
 /-- [fraktor_remote_kernel_domain::path_hash::PathHash]
     Source: 'crates/remote/kernel-domain/src/path_hash.rs', lines 25:0-28:1
     Visibility: public -/
