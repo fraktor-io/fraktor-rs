@@ -6315,7 +6315,9 @@
       "crates/remote/kernel/tests/daemon_msg_create/allow_list_spec.rs#daemon_msg_create_for_a_class_without_a_factory_is_refused",
       "crates/remote/kernel/tests/daemon_msg_create/allow_list_spec.rs#daemon_msg_create_with_repeated_fields_of_different_lengths_is_refused",
       "crates/remote/kernel/tests/daemon_msg_create/config_spec.rs#daemon_msg_create_config_keeps_the_types_of_unknown_values",
+      "crates/remote/kernel/tests/daemon_msg_create/config_spec.rs#daemon_msg_create_config_of_an_application_has_no_schema",
       "crates/remote/kernel/tests/daemon_msg_create/constructor_arguments_spec.rs#daemon_msg_create_replaces_the_deployment_of_the_factory",
+      "crates/remote/kernel/tests/daemon_msg_create/constructor_arguments_spec.rs#daemon_msg_create_with_a_config_as_an_argument",
       "crates/remote/kernel/tests/daemon_msg_create/constructor_arguments_spec.rs#daemon_msg_create_with_deploy_and_router",
       "crates/remote/kernel/tests/daemon_msg_create/wire_format_spec.rs#daemon_msg_create_without_a_required_field_is_refused"
     ],

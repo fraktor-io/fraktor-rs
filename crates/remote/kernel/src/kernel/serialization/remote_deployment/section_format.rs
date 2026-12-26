@@ -14,8 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! How a [`DeploymentSection`], this workspace's `Config` of a deployment, crosses the wire
-//! (`MiscMessageSerializer.scala:177-179, 553-556`).
+//! Between a [`DeploymentSection`], this workspace's `Config` of a deployment, and the [`Config`] that
+//! crosses the wire (`DaemonMsgCreateSerializer.scala:59-90, 120-180`).
 
 use alloc::{
   collections::BTreeMap,
@@ -30,16 +30,16 @@ use fraktor_actor_kernel::kernel::{
     DeploymentSection, DeploymentValue, NumberOfInstances, OptimalSizeExploringResizerSection, ResizerSection,
     RouterSelection,
   },
-  serialization::{SerializationError, SerializationErrorKind},
+  serialization::SerializationError,
 };
 use fraktor_actor_kernel_domain::actor::DeploySetting;
 
-use super::config_json::ConfigJson;
+use super::{config::Config, config_json::ConfigJson};
 
 type Fields = BTreeMap<String, ConfigJson>;
 
-/// Writes and reads the keys of `pekko.actor.deployment` as the JSON of a `Config`.
-pub(in crate::kernel::serialization) struct SectionFormat;
+/// Gives the keys of `pekko.actor.deployment` to a [`Config`], and takes them from one.
+pub(super) struct SectionFormat;
 
 impl SectionFormat {
   const POOL_DISPATCHER: &'static str = "pool-dispatcher";
@@ -56,8 +56,8 @@ impl SectionFormat {
     (&["d", "day", "days"], 86_400_000_000_000),
   ];
 
-  /// Writes the keys that `section` gives.
-  pub(in crate::kernel::serialization) fn encode(section: &DeploymentSection) -> Result<Vec<u8>, SerializationError> {
+  /// The configuration with the keys that `section` gives.
+  pub(super) fn to_config(section: &DeploymentSection) -> Result<Config, SerializationError> {
     if section.pool_dispatcher.given().is_some() {
       return Err(Self::invalid(Self::POOL_DISPATCHER, "its settings cannot be sent"));
     }
@@ -92,7 +92,7 @@ impl SectionFormat {
     if let Some(resizer) = section.optimal_size_exploring_resizer.given() {
       Self::put_exploring_resizer(Self::object(&mut fields, Self::EXPLORING_RESIZER)?, resizer)?;
     }
-    Ok(ConfigJson::Object(fields).render().into_bytes())
+    Ok(Config::new(ConfigJson::into_values(fields)))
   }
 
   fn put_resizer(fields: &mut Fields, resizer: &ResizerSection) -> Result<(), SerializationError> {
@@ -221,14 +221,8 @@ impl SectionFormat {
 
   /// Reads a section. The keys it has no field for go to its `settings` by their paths and with
   /// their types.
-  pub(in crate::kernel::serialization) fn decode(bytes: &[u8]) -> Result<DeploymentSection, SerializationError> {
-    if bytes.is_empty() {
-      return Ok(DeploymentSection::empty());
-    }
-    let parsed = ConfigJson::parse(&String::from_utf8_lossy(bytes)).map_err(|reason| Self::malformed(&reason))?;
-    let ConfigJson::Object(mut fields) = parsed else {
-      return Err(Self::malformed("the root is no object"));
-    };
+  pub(super) fn from_config(config: &Config) -> Result<DeploymentSection, SerializationError> {
+    let mut fields = ConfigJson::from_fields(config.root()).map_err(|reason| Config::malformed(&reason))?;
     let root = &mut fields;
     let mut section = DeploymentSection {
       router: Self::text(root, "router")?
@@ -395,10 +389,6 @@ impl SectionFormat {
   }
 
   fn invalid(key: &str, reason: &str) -> SerializationError {
-    Self::malformed(&format!("key [{key}]: {reason}"))
-  }
-
-  fn malformed(reason: &str) -> SerializationError {
-    SerializationError::new(SerializationErrorKind::NotSerializable, format!("Invalid Config: {reason}"))
+    Config::malformed(&format!("key [{key}]: {reason}"))
   }
 }

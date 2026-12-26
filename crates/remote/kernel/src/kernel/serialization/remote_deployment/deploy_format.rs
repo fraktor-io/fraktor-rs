@@ -30,7 +30,11 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_kernel_domain::actor::DeploySetting;
 use fraktor_remote_kernel_domain::envelope_header::WireType;
 
-use super::super::{payload_support::PayloadSupport, wire_fields::WireFields, SerializedMessage};
+use super::{
+  super::{payload_support::PayloadSupport, wire_fields::WireFields, SerializedMessage},
+  config::Config,
+  section_format::SectionFormat,
+};
 use crate::kernel::control::{ControlPayload, ProtoWriter};
 
 /// Writes and reads `DeployData` (`DaemonMsgCreateSerializer.scala:59-90, 120-180`). The mailbox has no
@@ -45,7 +49,7 @@ impl<'a> DeployFormat<'a> {
   }
 
   pub(super) fn encode(&self, deploy: &Deploy) -> Result<Vec<u8>, SerializationError> {
-    let config = self.payloads.serialize(&Message::new(deploy.section.clone()))?;
+    let config = self.payloads.serialize(&Message::new(SectionFormat::to_config(&deploy.section)?))?;
     let router = Self::router_message(&deploy.router)?.map(|router| self.payloads.serialize(&router)).transpose()?;
     let scope = deploy.scope.given().map(|scope| self.payloads.serialize(&Message::new(*scope))).transpose()?;
     let id = |serialized: &SerializedMessage| i64::from(serialized.serializer_id().value()) as u64;
@@ -112,7 +116,7 @@ impl<'a> DeployFormat<'a> {
   ) -> Result<Deploy, SerializationError> {
     let fields = WireFields::new("DeployData", payload);
     let section = match Self::decode_part(&fields, [2, 8, 9], "config", cx)? {
-      | Some(config) => Self::cast::<DeploymentSection>(&config, "com.typesafe.config.Config")?,
+      | Some(config) => SectionFormat::from_config(&Self::cast::<Config>(&config, "com.typesafe.config.Config")?)?,
       | None => DeploymentSection::empty(),
     };
     let router = match Self::decode_part(&fields, [3, 10, 11], "routerConfig", cx)? {

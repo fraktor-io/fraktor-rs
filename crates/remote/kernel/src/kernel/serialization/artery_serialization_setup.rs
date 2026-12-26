@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_selection::ActorSelectionMessage,
-    deploy::{DefaultResizer, DeploymentSection, Scope},
+    deploy::{DefaultResizer, Scope},
     error::ActorInitializationException,
     ActorIdentity, Identify, Kill, PoisonPill, Status,
   },
@@ -48,7 +48,9 @@ use super::{
     SystemMessageDeliveryEnvelope, SystemMessageDeliveryNack,
   },
   protobuf::{ProtobufSerializer, ProtobufTypeRegistry},
-  remote_deployment::{ActorFactoryRegistry, DaemonMsgCreate, DaemonMsgCreateSerializer, RemoteDeploymentAllowList},
+  remote_deployment::{
+    ActorFactoryRegistry, Config, DaemonMsgCreate, DaemonMsgCreateSerializer, RemoteDeploymentAllowList,
+  },
   ArteryMessageSerializer, CompressionLimits, MessageContainerSerializer, MiscMessageSerializer,
   SystemMessageSerializer, ThrowableNotSerializableException,
 };
@@ -210,7 +212,7 @@ impl ArterySerializationSetup {
         "org.apache.pekko.remote.serialization.ThrowableNotSerializableException",
       ),
       types.register::<Scope>("org.apache.pekko.actor.LocalScope$"),
-      types.register::<DeploymentSection>("com.typesafe.config.Config"),
+      types.register::<Config>("com.typesafe.config.Config"),
       types.register::<FromConfig>("org.apache.pekko.routing.FromConfig"),
       types.register::<DefaultResizer>("org.apache.pekko.routing.DefaultResizer"),
       types.register::<RouterConfig>("org.apache.pekko.routing.Pool"),

@@ -17,6 +17,7 @@
 //! Remote deployment on the wire: [`DaemonMsgCreate`], and what a node needs to accept one.
 
 mod actor_factory_registry;
+mod config;
 mod config_json;
 mod daemon_msg_create;
 mod daemon_msg_create_serializer;
@@ -27,9 +28,9 @@ mod remote_props;
 mod section_format;
 
 pub use actor_factory_registry::ActorFactoryRegistry;
+pub use config::Config;
 pub use daemon_msg_create::DaemonMsgCreate;
 pub use daemon_msg_create_serializer::DaemonMsgCreateSerializer;
 pub use remote_deployment_allow_list::RemoteDeploymentAllowList;
 pub use remote_deployment_error::RemoteDeploymentError;
 pub use remote_props::RemoteProps;
-pub(super) use section_format::SectionFormat;

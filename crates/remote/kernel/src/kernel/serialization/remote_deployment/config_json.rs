@@ -72,11 +72,17 @@ impl ConfigJson {
       | DeploymentValue::Number(other) => return Err(format!("[{other}] is no number")),
       | DeploymentValue::Text(text) => Self::Text(text.clone()),
       | DeploymentValue::List(items) => Self::List(items.iter().map(Self::from_value).collect::<Result<_, _>>()?),
-      | DeploymentValue::Object(fields) => {
-        let fields = fields.iter().map(|(key, value)| Ok((key.clone(), Self::from_value(value)?)));
-        Self::Object(fields.collect::<Result<_, String>>()?)
-      },
+      | DeploymentValue::Object(fields) => Self::Object(Self::from_fields(fields)?),
     })
+  }
+
+  /// The values of an object, as [`from_value`](Self::from_value) gives them.
+  pub(super) fn from_fields(fields: &BTreeMap<String, DeploymentValue>) -> Result<BTreeMap<String, Self>, String> {
+    fields.iter().map(|(key, value)| Ok((key.clone(), Self::from_value(value)?))).collect()
+  }
+
+  pub(super) fn into_values(fields: BTreeMap<String, Self>) -> BTreeMap<String, DeploymentValue> {
+    fields.into_iter().map(|(key, value)| (key, value.into_value())).collect()
   }
 
   pub(super) fn into_value(self) -> DeploymentValue {
@@ -89,9 +95,7 @@ impl ConfigJson {
       },
       | Self::Text(text) => DeploymentValue::Text(text),
       | Self::List(items) => DeploymentValue::List(items.into_iter().map(Self::into_value).collect()),
-      | Self::Object(fields) => {
-        DeploymentValue::Object(fields.into_iter().map(|(key, value)| (key, value.into_value())).collect())
-      },
+      | Self::Object(fields) => DeploymentValue::Object(Self::into_values(fields)),
     }
   }
 

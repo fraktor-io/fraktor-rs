@@ -21,34 +21,67 @@ use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::{
   actor::deploy::{
-    DeploymentSection, DeploymentValue, NumberOfInstances, OptimalSizeExploringResizerSection, ResizerSection,
+    Deploy, DeploymentSection, DeploymentValue, NumberOfInstances, OptimalSizeExploringResizerSection, ResizerSection,
     RouterSelection,
   },
   message::Message,
   serialization::{SerializationError, SerializationErrorKind, SerializerId},
 };
 use fraktor_actor_kernel_domain::actor::DeploySetting::Given;
-use fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteDeploymentAllowList;
+use fraktor_remote_kernel::kernel::{
+  control::{ControlPayload, ProtoWriter},
+  serialization::remote_deployment::{DaemonMsgCreate, RemoteDeploymentAllowList},
+};
 
-use crate::{factories, Node};
+use crate::{create_data, factories, path_data, Node, WireProps};
+
+const ANY_ACTOR: &str = "sample.AnyActor";
 
 const MISC: SerializerId = SerializerId::new(16);
 
 fn node() -> Node {
-  Node::new(factories(&[]), RemoteDeploymentAllowList::disabled())
+  Node::new(factories(&[ANY_ACTOR]), RemoteDeploymentAllowList::disabled())
 }
 
+/// The `Config` that a deployment with `section` has on the wire.
 fn write(node: &Node, section: &DeploymentSection) -> Result<String, SerializationError> {
-  let message = Message::new(section.clone());
-  let bound = node.serialization.find_serializer_for(&message)?;
-  assert_eq!(bound.identifier(), MISC);
-  assert_eq!(bound.as_string_manifest().expect("a manifest").manifest(&message), "CF");
-  bound.to_binary(&message).map(|bytes| String::from_utf8(bytes).expect("text"))
+  let deploy = Deploy { section: section.clone(), ..Deploy::default() };
+  let props = node.factories.props(ANY_ACTOR, vec![]).expect("a registered class");
+  let create = Message::new(DaemonMsgCreate::new(props, deploy, "foo", node.system.dead_letters()));
+  let bytes = node.serialization.find_serializer_for(&create)?.to_binary(&create)?;
+  let config = ControlPayload::Message(&bytes).nested(2).bytes(2).expect("fields").expect("a Config").to_vec();
+  Ok(String::from_utf8(config).expect("text"))
 }
 
+/// Reads a deployment whose `Config` is `json`.
 fn read(node: &Node, json: &str) -> Result<DeploymentSection, SerializationError> {
-  let read = node.serialization.deserialize(json.as_bytes(), MISC, "CF")?;
-  Ok(read.downcast_ref::<DeploymentSection>().expect("a section").clone())
+  let mut deploy = ProtoWriter::new();
+  deploy.bytes::<1>(b"");
+  deploy.bytes::<2>(json.as_bytes());
+  deploy.varint::<8>(16);
+  deploy.bytes::<9>(b"CF");
+  let props = WireProps { class_name: ANY_ACTOR, ..WireProps::default() }.encode(&path_data(""));
+  let supervisor = path_data("pekko://serializers@127.0.0.1:25520/deadLetters");
+  node.read(&create_data(&props, &deploy.finish(), &supervisor)).map(|create| create.deploy().section.clone())
+}
+
+/// A `Config` has no schema on the wire (`MiscMessageSerializer.scala:177-179, 553-556`): one that an
+/// application sends keeps its values, also under the names of deployment settings.
+#[test]
+fn daemon_msg_create_config_of_an_application_has_no_schema() {
+  let node = node();
+  for json in [
+    r#"{"within":"forever"}"#,
+    r#"{"within":"5 seconds"}"#,
+    r#"{"dispatcher":{"name":"worker"}}"#,
+    r#"{"mailbox":[1,null],"router":{"a.b":{}},"virtual-nodes-factor":"many"}"#,
+    r#"{"nr-of-instances":1.50,"optimal-size-exploring-resizer":{"enabled":"OFF"},"resizer":false}"#,
+    r#"{"pool-dispatcher":{"type":"Dispatcher"},"routees":7,"tail-chopping-router":{"interval":true}}"#,
+  ] {
+    let read = node.serialization.deserialize(json.as_bytes(), MISC, "CF").expect("a Config");
+    let bound = node.serialization.find_serializer_for(&read).expect("a bound serializer");
+    assert_eq!(String::from_utf8(bound.to_binary(&read).expect("the same Config")).expect("text"), json);
+  }
 }
 
 #[test]
