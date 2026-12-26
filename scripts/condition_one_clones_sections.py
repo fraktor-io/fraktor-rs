@@ -34,7 +34,16 @@ ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "crates/actor/bundle/tests/condition_one_clones_sections.json"
 SEED = "0x1"
 STEPS = 200
-PATHS = ("Queued", "Wins", "Refused", "QueuedFromNobody", "WinsFromNobody", "RefusedFromNobody")
+PATHS = (
+    "Queued",
+    "Wins",
+    "Pooled",
+    "Refused",
+    "QueuedFromNobody",
+    "WinsFromNobody",
+    "PooledFromNobody",
+    "RefusedFromNobody",
+)
 
 
 def number(value: object) -> int:

@@ -43,6 +43,11 @@ MUTANTS = {
         "| Wins => [clone(held(origin)), clone(1), { ...walkBack, upgrades: 2 }, release(held(origin)), release(1)]",
         "the winning send walks back to the dispatcher twice",
     ),
+    "pooled-walk-back": (
+        "clone(held(origin)), clone(1), clone(1), release(1),",
+        "clone(held(origin)), clone(1), { ...clone(1), upgrades: 1 }, release(1),",
+        "the send to a pool walks back to the dispatcher for its executor (#101)",
+    ),
     "eager-dead-letters": (
         "pure def held(origin: contract::Origin): int = if (origin == contract::Nobody) 0 else 1",
         "pure def held(origin: contract::Origin): int = 1",
