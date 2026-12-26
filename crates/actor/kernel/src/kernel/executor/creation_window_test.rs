@@ -695,10 +695,10 @@ fn a_parent_puts_create_ahead_of_what_its_child_has_got() {
 }
 
 /// Dead letters by their recipient: a system message, or "a normal message".
-type Letters = Arc<Mutex<Vec<(ActorRef, String)>>>;
+pub(super) type Letters = Arc<Mutex<Vec<(ActorRef, String)>>>;
 
 /// Collects the dead letters of `executor` as long as the bus lives.
-fn collect_dead_letters(executor: &Executor) -> (EventStreamBus, Letters) {
+pub(super) fn collect_dead_letters(executor: &Executor) -> (EventStreamBus, Letters) {
   let bus = EventStreamBus::new();
   executor.set_dead_letter_bus(bus.downgrade());
   let letters = Letters::default();

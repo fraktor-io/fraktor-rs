@@ -36892,6 +36892,33 @@
       "qnt_closure_hash": "2283db777b14ca0dcf32ba43d1a2b8cb772e9c0280f5235895df384db0d7bde3",
       "itf_json_hash": "d1d8a1bd0026c759a33f23e6741a5cf096a282d9e094b9a38fcf528877472ccc"
     },
+    "started_head_leaves_impl/init": {
+      "spec": "crates/actor/kernel/specs/impl/started_head_leaves_impl.qnt",
+      "trace": "itf-cache/traces/started_head_leaves_impl/init.itf.json",
+      "kind": "run",
+      "main": "started_head_leaves_impl",
+      "init": "init",
+      "seed": "0x3144",
+      "max_samples": 60,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "6f8e2cd287ee576165d23a737ae2fca1e68606ef9b9e2990d0e1ddf92d970f25",
+      "itf_json_hash": "f18a6ff2638a10581f10bc7047b9b12a0b6cf5c55018cef748615df224090e8f"
+    },
+    "started_head_leaves_impl/mutantStepHeadLooksNowhere": {
+      "spec": "crates/actor/kernel/specs/impl/started_head_leaves_impl.qnt",
+      "trace": "itf-cache/traces/started_head_leaves_impl/mutantStepHeadLooksNowhere.itf.json",
+      "kind": "run",
+      "main": "started_head_leaves_impl",
+      "init": "init",
+      "step": "mutantStepHeadLooksNowhere",
+      "seed": "0x3144",
+      "max_samples": 60,
+      "max_steps": 8,
+      "mbt": true,
+      "qnt_closure_hash": "6f8e2cd287ee576165d23a737ae2fca1e68606ef9b9e2990d0e1ddf92d970f25",
+      "itf_json_hash": "be8e0d267e253377aa23365a4c66334f94e705d5a74bdfd88f1bfdf8e42b270c"
+    },
     "unstarted_queue_takeover_impl/start": {
       "spec": "crates/actor/kernel/specs/impl/unstarted_queue_takeover_impl.qnt",
       "trace": "itf-cache/traces/unstarted_queue_takeover_impl/start.itf.json",

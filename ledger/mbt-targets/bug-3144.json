@@ -1,0 +1,18 @@
+{
+  "issue": 3144,
+  "behavior": "A started pool head that leaves its parent after a forced end of the system has taken orphaned_stopping closes itself and its routees, so nothing keeps a mailbox open once both calls are over",
+  "spec": "crates/actor/kernel/specs/impl/started_head_leaves_impl.qnt",
+  "module": "started_head_leaves_impl",
+  "run": "aHeadThatTheEndMissesClosesItselfTest",
+  "replay": "started-head-leaves",
+  "evidence": {
+    "operation": "Refuse a pool on a message held during its start on one thread, and call Executor::force_release on another one, which takes orphaned_stopping before the head is recorded there and walks the parent after the head has left it",
+    "observation": "The mailboxes of the head and its routee are closed when the creation returns its error",
+    "pending": {
+      "quint": "Locally, quint test passes aHeadThatTheEndMissesClosesItselfTest and the mutant run. The CI Apalache job URL is filled in after merge.",
+      "reach": "Locally, started_head_leaves_matches_quint_spec passes in cache mode. The CI job URL is filled in after merge.",
+      "rust": "Locally, started_head_leaves_rejects_each_mutant names mutantHeadLooksNowhere, the claim, the head and the routee. The CI job URL is filled in after merge.",
+      "before_fix": "Without the fix the replay diverges at headLooks (seen.head, seen.routee and closer)."
+    }
+  }
+}
