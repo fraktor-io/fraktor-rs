@@ -14,12 +14,132 @@
 // A step ends when both controllers are at rest. Requests, acknowledgements and resends are not lost,
 // and the timer that sends the first message again does not fire
 // (`typed_delivery_retry_contract.qnt` covers these).
+//
+// The contract is `init` and `walk`, which the replays play. `quint verify` takes `init` and `step`, in two
+// steps: `enterCheckpoint` puts the model into one of five checkpoints, and then every action from there has
+// to keep `invariant`. Each checkpoint is one state, which a walk of the contract reaches
+// (`...CheckpointTest`). They stand where the actions branch: chunks held behind a delivery, chunks sent
+// again, a lost rest of a message, and a restart behind an incomplete message. A step from any state is too
+// much for the solver in the time of a pull request.
+// `isConsistent` says more than `invariant` about a state. `quint test` checks it on walks only.
+//
+// `confirm` runs four parts of `confirmDelivered` at once, which is too much for one step of the solver.
+// In `step` each part is a step: `askForMore`, then `takeHeld` until the consumer controller is at rest
+// (`confirmInPartsTest`). `HELD_HALFWAY` is a state between two parts.
 module typed_delivery_chunked_contract {
   // fraktor-added: a small window. The number of messages in flight between the two controllers.
   pure val WINDOW: int = 4
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:553
   pure val NOTHING_DELIVERED: Delivered = { seq: 0, parts: [], whole: true, mark: false }
+
+  // fraktor-added: the longest `unconfirmed`. Three confirmed chunks, or two collected ones, that the
+  // producer controller does not know of yet, and the rest of the window.
+  pure val MOST_UNCONFIRMED: int = 6
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:553-605
+  // A message waits for its confirmation, and the two chunks of the next one are held.
+  pure val HELD_BEHIND_DELIVERY: State = {
+    sent: 5, through: 6, open: true,
+    unconfirmed: [
+      { seq: 1, mark: true, begins: true, ends: false },
+      { seq: 2, mark: false, begins: false, ends: false },
+      { seq: 3, mark: false, begins: false, ends: true },
+      { seq: 4, mark: false, begins: true, ends: false },
+      { seq: 5, mark: false, begins: false, ends: true },
+    ],
+    remaining: [],
+    wire: [],
+    associated: true, received: 3, confirmed: 0, window: 6, resending: false,
+    collected: [],
+    stash: [
+      { seq: 4, mark: false, begins: true, ends: false },
+      { seq: 5, mark: false, begins: false, ends: true },
+    ],
+    delivered: { seq: 3, parts: [1, 2, 3], whole: true, mark: true }, asked: [],
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:600-605
+  // The same message is confirmed, and the held chunks are not taken yet.
+  pure val HELD_HALFWAY: State = {
+    sent: 5, through: 6, open: true,
+    unconfirmed: [
+      { seq: 4, mark: false, begins: true, ends: false },
+      { seq: 5, mark: false, begins: false, ends: true },
+    ],
+    remaining: [],
+    wire: [],
+    associated: true, received: 3, confirmed: 3, window: 6, resending: false,
+    collected: [],
+    stash: [
+      { seq: 4, mark: false, begins: true, ends: false },
+      { seq: 5, mark: false, begins: false, ends: true },
+    ],
+    delivered: NOTHING_DELIVERED, asked: [],
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:323-332
+  // The second chunk was lost, and the producer controller sent from there again.
+  pure val SENT_AGAIN: State = {
+    sent: 3, through: 4, open: true,
+    unconfirmed: [
+      { seq: 1, mark: true, begins: true, ends: false },
+      { seq: 2, mark: false, begins: false, ends: false },
+      { seq: 3, mark: false, begins: false, ends: true },
+    ],
+    remaining: [],
+    wire: [
+      { seq: 2, mark: false, begins: false, ends: false },
+      { seq: 3, mark: false, begins: false, ends: true },
+    ],
+    associated: true, received: 1, confirmed: 0, window: 4, resending: true,
+    collected: [
+      { seq: 1, mark: true, begins: true, ends: false },
+    ],
+    stash: [],
+    delivered: NOTHING_DELIVERED, asked: [],
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:465-473
+  // The rest of a message was lost, and nothing is on its way.
+  pure val REST_LOST: State = {
+    sent: 3, through: 4, open: true,
+    unconfirmed: [
+      { seq: 1, mark: true, begins: true, ends: false },
+      { seq: 2, mark: false, begins: false, ends: false },
+      { seq: 3, mark: false, begins: false, ends: true },
+    ],
+    remaining: [],
+    wire: [],
+    associated: true, received: 1, confirmed: 0, window: 4, resending: false,
+    collected: [
+      { seq: 1, mark: true, begins: true, ends: false },
+    ],
+    stash: [],
+    delivered: NOTHING_DELIVERED, asked: [],
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:299-345
+  // The producer controller started again behind two chunks of an incomplete message.
+  pure val RESTARTED_BEHIND_PART: State = {
+    sent: 1, through: 1, open: false,
+    unconfirmed: [
+      { seq: 1, mark: true, begins: true, ends: false },
+    ],
+    remaining: [
+      { seq: 2, mark: false, begins: false, ends: true },
+    ],
+    wire: [
+      { seq: 1, mark: true, begins: true, ends: false },
+    ],
+    associated: false, received: 2, confirmed: 0, window: 6, resending: false,
+    collected: [
+      { seq: 1, mark: true, begins: true, ends: false },
+      { seq: 2, mark: false, begins: false, ends: false },
+    ],
+    stash: [],
+    delivered: NOTHING_DELIVERED, asked: [],
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/ConsumerController.scala:168-200
   type Chunk = { seq: int, mark: bool, begins: bool, ends: bool }
@@ -183,6 +303,136 @@ module typed_delivery_chunked_contract {
     sendAllowed(answered)
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:754-765
+  // Three chunks at most, so two of them are never the last one of their message.
+  pure def areMessages(chunks: List[Chunk], before: int): bool =
+    chunks.indices().forall(i => and {
+      chunks[i].seq == before + 1 + i,
+      chunks[i].mark == (chunks[i].seq == 1),
+      chunks[i].begins == (if (i == 0) true else chunks[i - 1].ends),
+      i >= 2 implies (chunks[i].ends or chunks[i - 1].ends or chunks[i - 2].ends),
+    })
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:240-262
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:405-447
+  // What the producer controller keeps starts with a first chunk and ends with a last one.
+  pure def producerKeeps(s: State): bool = {
+    val base = s.sent - s.unconfirmed.length()
+    val kept = s.unconfirmed.concat(s.remaining)
+    and {
+      0 <= base,
+      s.unconfirmed.length() <= MOST_UNCONFIRMED,
+      s.remaining.length() <= 2,
+      areMessages(kept, base),
+      kept.length() > 0 implies kept[kept.length() - 1].ends,
+      s.remaining.length() > 0 implies (s.unconfirmed.length() > 0 and s.sent == s.through),
+      s.sent <= s.through,
+      s.open implies (s.sent < s.through and s.remaining.length() == 0),
+    }
+  }
+
+  // fraktor-added: chunk `seq` is the last one of its message. The producer controller keeps it, or
+  // everything up to it is confirmed.
+  pure def endsMessage(s: State, seq: int): bool = {
+    val base = s.sent - s.unconfirmed.length()
+    or {
+      seq == base,
+      s.unconfirmed.indices().exists(i => base + 1 + i == seq and s.unconfirmed[i].ends),
+    }
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:498-549
+  // Also right after the producer controller started again, when nothing of this belongs to it.
+  pure def consumerKeeps(s: State): bool = and {
+    0 <= s.confirmed,
+    s.collected.length() <= 2,
+    s.collected.indices().forall(i => s.collected[i] == {
+      seq: s.confirmed + 1 + i, mark: s.confirmed + 1 + i == 1, begins: i == 0, ends: false,
+    }),
+    if (s.delivered.seq == 0) and {
+      s.delivered == NOTHING_DELIVERED,
+      s.received == s.confirmed + s.collected.length(),
+      // Only between two parts of a confirmation.
+      s.stash.length() > 0 implies (s.associated and not(s.resending)),
+    } else and {
+      s.associated,
+      not(s.resending),
+      s.delivered.seq == s.received,
+      s.collected.length() == 0,
+      1 <= s.delivered.parts.length(),
+      s.delivered.parts.length() <= 3,
+      s.received == s.confirmed + s.delivered.parts.length(),
+      s.delivered.parts.indices().forall(i => s.delivered.parts[i] == s.confirmed + 1 + i),
+      s.delivered.whole,
+      s.delivered.mark == (s.confirmed == 0),
+    },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:299-345
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:373-413
+  // The two controllers agree on the window, and on where the messages end.
+  pure def controllersAgree(s: State): bool = {
+    val base = s.sent - s.unconfirmed.length()
+    if (s.associated) and {
+      1 <= s.received,
+      s.received <= s.sent,
+      base <= s.confirmed,
+      s.window == s.through,
+      s.window == s.received + 3 or
+        s.window == s.received + (if (s.delivered.seq > 0) 2 else 4),
+      // Only one confirmation, which did not ask for more, is unknown to the producer controller.
+      base < s.confirmed implies s.window == s.confirmed + 3,
+      s.confirmed <= base + 3,
+      endsMessage(s, s.confirmed),
+      s.delivered.seq > 0 implies endsMessage(s, s.received),
+      s.unconfirmed.indices().forall(i => and {
+        s.confirmed < base + 1 + i,
+        base + 1 + i < s.received + (if (s.delivered.seq > 0) 0 else 1),
+      } implies not(s.unconfirmed[i].ends)),
+    } else and {
+      base == 0,
+      s.sent <= 1,
+      s.through == 1,
+    }
+  }
+
+  // fraktor-added: a chunk on its way is one that the producer controller keeps, or an old one.
+  pure def isKnown(s: State, chunk: Chunk): bool = and {
+    1 <= chunk.seq,
+    chunk.mark == (chunk.seq == 1),
+    or {
+      s.associated and chunk.seq <= s.received,
+      s.unconfirmed.indices().exists(i => s.unconfirmed[i] == chunk),
+    },
+  }
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:607-629
+  pure def isConsistent(s: State): bool = and {
+    producerKeeps(s),
+    consumerKeeps(s),
+    controllersAgree(s),
+    s.wire.indices().forall(i => isKnown(s, s.wire[i])),
+    s.stash.length() <= 3,
+    s.stash.indices().forall(i => s.stash[i].seq > s.received + i and isKnown(s, s.stash[i])),
+  }
+
+  // fraktor-added: no confirmation is halfway, as after every step of the contract.
+  pure def isAtRest(s: State): bool = s.delivered.seq > 0 or s.stash.length() == 0
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:553-598
+  // `confirmDelivered` before it takes the held chunks.
+  pure def withRequest(s: State): State = {
+    val seq = s.delivered.seq
+    val extends = s.window - seq == WINDOW / 2
+    val through =
+      if (s.delivered.mark) seq - 1 + WINDOW
+      else if (extends) s.window + WINDOW / 2
+      else s.window
+    val done = { ...s, confirmed: seq, window: through, delivered: NOTHING_DELIVERED }
+    val asked = { confirmed: seq, through: through, viaTimeout: false }
+    if (s.delivered.mark or extends) request(done, asked) else done
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/ConsumerControllerSpec.scala:566-573
   action init: bool = state' = initial
 
@@ -240,11 +490,47 @@ module typed_delivery_chunked_contract {
     },
   }
 
-  // fraktor-added: next-state relation of the model.
-  action step: bool = any { sendOne, sendTwo, sendThree, pass, lose, confirm, retry, restartProducer }
+  // fraktor-added: next-state relation of the contract. The replays play it from `init`.
+  action walk: bool = any { sendOne, sendTwo, sendThree, pass, lose, confirm, retry, restartProducer }
 
   // fraktor-added: only long messages and restarts, so that a walk often leaves incomplete ones behind.
   action restartStep: bool = any { sendTwo, sendThree, pass, confirm, restartProducer }
+
+  // fraktor-added: `quint verify` starts here. No walk comes back to a state without a received chunk.
+  action enterCheckpoint: bool = all {
+    state.received == 0,
+    any {
+      state' = HELD_BEHIND_DELIVERY,
+      state' = HELD_HALFWAY,
+      state' = SENT_AGAIN,
+      state' = REST_LOST,
+      state' = RESTARTED_BEHIND_PART,
+    },
+  }
+
+  // fraktor-added: the first part of `confirm`.
+  action askForMore: bool = all {
+    state.delivered.seq > 0,
+    val s = { ...state, asked: [] }
+    state' = withRequest(s),
+  }
+
+  // fraktor-added: one of the other parts of `confirm`.
+  action takeHeld: bool = all {
+    not(isAtRest(state)),
+    state' = unstash(state),
+  }
+
+  // fraktor-added: one of the checkpoints, and then `walk` with `confirm` in its parts.
+  action step: bool = any {
+    enterCheckpoint,
+    all {
+      state.received > 0,
+      isAtRest(state),
+      any { sendOne, sendTwo, sendThree, pass, lose, retry, restartProducer, askForMore },
+    },
+    takeHeld,
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/ConsumerControllerSpec.scala:593
   // A delivered message has every chunk once and in order, from its first chunk on.
@@ -265,6 +551,19 @@ module typed_delivery_chunked_contract {
     state.delivered.seq > 0 implies state.collected.length() == 0,
     // `confirmDelivered` takes at most three held chunks.
     state.stash.length() <= 3,
+  }
+
+  // fraktor-added: what every state of a walk keeps.
+  val consistent: bool = isConsistent(state) and invariant
+
+  // fraktor-added: the parts of `confirm` together are `confirm`, and they end at rest.
+  val confirmsInParts: bool = state.delivered.seq > 0 implies {
+    val s = { ...state, asked: [] }
+    val asking = withRequest(s)
+    val once = unstash(asking)
+    val twice = unstash(once)
+    val confirmed = unstash(twice)
+    confirmed == confirmDelivered(s) and isAtRest(confirmed)
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/delivery/ProducerControllerSpec.scala:264-307
@@ -300,336 +599,35 @@ module typed_delivery_chunked_contract {
     .then(sendThree).then(pass).then(pass).expect(state.collected.length() == 2)
     .then(restartProducer).expect(state.collected.length() == 2)
     .then(sendTwo).then(pass).then(pass).expect(state.delivered.parts == [1, 2] and invariant)
-}
 
-// `quint verify` checks one step from every checkpoint below, not walks of every length: each checkpoint
-// is one state, which a walk of the contract reaches (`...CheckpointTest`), and every action from it has
-// to keep `invariant`. The checkpoints stand where the actions branch: chunks held behind a delivery,
-// chunks sent again, a lost rest of a message, and a restart behind an incomplete message. A step from
-// any state is too much for the solver in the time of a pull request.
-// `isConsistent` says more than `invariant` about a state. `quint test` checks it on walks only.
-//
-// `confirm` runs four parts of `confirmDelivered` at once, which is too much for one step of the solver.
-// Here each part is a step: `askForMore`, then `takeHeld` until the consumer controller is at rest
-// (`confirmInPartsTest`). `heldHalfway` is a state between two parts.
-module typed_delivery_chunked_checkpoints {
-  import typed_delivery_chunked_contract as flow
+  // fraktor-added: a walk reaches `HELD_BEHIND_DELIVERY`. No action reads `asked`.
+  run heldBehindDeliveryCheckpointTest = init.then(sendThree).then(pass).then(pass).then(pass)
+    .then(sendTwo).then(pass).then(pass)
+    .expect({ ...state, asked: [] } == HELD_BEHIND_DELIVERY and isConsistent(state))
 
-  // fraktor-added: the longest `unconfirmed`. Three confirmed chunks, or two collected ones, that the
-  // producer controller does not know of yet, and the rest of the window.
-  pure val MOST_UNCONFIRMED: int = 6
+  // fraktor-added: a walk reaches `HELD_HALFWAY`. No action reads `asked`.
+  run heldHalfwayCheckpointTest = init.then(sendThree).then(pass).then(pass).then(pass)
+    .then(sendTwo).then(pass).then(pass).then(askForMore)
+    .expect({ ...state, asked: [] } == HELD_HALFWAY and isConsistent(state))
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:754-765
-  // Three chunks at most, so two of them are never the last one of their message.
-  pure def areMessages(chunks: List[flow::Chunk], before: int): bool =
-    chunks.indices().forall(i => and {
-      chunks[i].seq == before + 1 + i,
-      chunks[i].mark == (chunks[i].seq == 1),
-      chunks[i].begins == (if (i == 0) true else chunks[i - 1].ends),
-      i >= 2 implies (chunks[i].ends or chunks[i - 1].ends or chunks[i - 2].ends),
-    })
+  // fraktor-added: a walk reaches `SENT_AGAIN`. No action reads `asked`.
+  run sentAgainCheckpointTest = init.then(sendThree).then(pass).then(lose).then(pass)
+    .expect({ ...state, asked: [] } == SENT_AGAIN and isConsistent(state))
 
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:240-262
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ProducerControllerImpl.scala:405-447
-  // What the producer controller keeps starts with a first chunk and ends with a last one.
-  pure def producerKeeps(s: flow::State): bool = {
-    val base = s.sent - s.unconfirmed.length()
-    val kept = s.unconfirmed.concat(s.remaining)
-    and {
-      0 <= base,
-      s.unconfirmed.length() <= MOST_UNCONFIRMED,
-      s.remaining.length() <= 2,
-      areMessages(kept, base),
-      kept.length() > 0 implies kept[kept.length() - 1].ends,
-      s.remaining.length() > 0 implies (s.unconfirmed.length() > 0 and s.sent == s.through),
-      s.sent <= s.through,
-      s.open implies (s.sent < s.through and s.remaining.length() == 0),
-    }
-  }
+  // fraktor-added: a walk reaches `REST_LOST`. No action reads `asked`.
+  run restLostCheckpointTest = init.then(sendThree).then(pass).then(lose).then(lose)
+    .expect({ ...state, asked: [] } == REST_LOST and isConsistent(state))
 
-  // fraktor-added: chunk `seq` is the last one of its message. The producer controller keeps it, or
-  // everything up to it is confirmed.
-  pure def endsMessage(s: flow::State, seq: int): bool = {
-    val base = s.sent - s.unconfirmed.length()
-    or {
-      seq == base,
-      s.unconfirmed.indices().exists(i => base + 1 + i == seq and s.unconfirmed[i].ends),
-    }
-  }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:498-549
-  // Also right after the producer controller started again, when nothing of this belongs to it.
-  pure def consumerKeeps(s: flow::State): bool = and {
-    0 <= s.confirmed,
-    s.collected.length() <= 2,
-    s.collected.indices().forall(i => s.collected[i] == {
-      seq: s.confirmed + 1 + i, mark: s.confirmed + 1 + i == 1, begins: i == 0, ends: false,
-    }),
-    if (s.delivered.seq == 0) and {
-      s.delivered == flow::NOTHING_DELIVERED,
-      s.received == s.confirmed + s.collected.length(),
-      // Only between two parts of a confirmation.
-      s.stash.length() > 0 implies (s.associated and not(s.resending)),
-    } else and {
-      s.associated,
-      not(s.resending),
-      s.delivered.seq == s.received,
-      s.collected.length() == 0,
-      1 <= s.delivered.parts.length(),
-      s.delivered.parts.length() <= 3,
-      s.received == s.confirmed + s.delivered.parts.length(),
-      s.delivered.parts.indices().forall(i => s.delivered.parts[i] == s.confirmed + 1 + i),
-      s.delivered.whole,
-      s.delivered.mark == (s.confirmed == 0),
-    },
-  }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:299-345
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:373-413
-  // The two controllers agree on the window, and on where the messages end.
-  pure def controllersAgree(s: flow::State): bool = {
-    val base = s.sent - s.unconfirmed.length()
-    if (s.associated) and {
-      1 <= s.received,
-      s.received <= s.sent,
-      base <= s.confirmed,
-      s.window == s.through,
-      s.window == s.received + 3 or
-        s.window == s.received + (if (s.delivered.seq > 0) 2 else 4),
-      // Only one confirmation, which did not ask for more, is unknown to the producer controller.
-      base < s.confirmed implies s.window == s.confirmed + 3,
-      s.confirmed <= base + 3,
-      endsMessage(s, s.confirmed),
-      s.delivered.seq > 0 implies endsMessage(s, s.received),
-      s.unconfirmed.indices().forall(i => and {
-        s.confirmed < base + 1 + i,
-        base + 1 + i < s.received + (if (s.delivered.seq > 0) 0 else 1),
-      } implies not(s.unconfirmed[i].ends)),
-    } else and {
-      base == 0,
-      s.sent <= 1,
-      s.through == 1,
-    }
-  }
-
-  // fraktor-added: a chunk on its way is one that the producer controller keeps, or an old one.
-  pure def isKnown(s: flow::State, chunk: flow::Chunk): bool = and {
-    1 <= chunk.seq,
-    chunk.mark == (chunk.seq == 1),
-    or {
-      s.associated and chunk.seq <= s.received,
-      s.unconfirmed.indices().exists(i => s.unconfirmed[i] == chunk),
-    },
-  }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:607-629
-  pure def isConsistent(s: flow::State): bool = and {
-    producerKeeps(s),
-    consumerKeeps(s),
-    controllersAgree(s),
-    s.wire.indices().forall(i => isKnown(s, s.wire[i])),
-    s.stash.length() <= 3,
-    s.stash.indices().forall(i => s.stash[i].seq > s.received + i and isKnown(s, s.stash[i])),
-  }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:553-605
-  // A message waits for its confirmation, and the two chunks of the next one are held.
-  pure val heldBehindDelivery: flow::State = {
-    sent: 5, through: 6, open: true,
-    unconfirmed: [
-      { seq: 1, mark: true, begins: true, ends: false },
-      { seq: 2, mark: false, begins: false, ends: false },
-      { seq: 3, mark: false, begins: false, ends: true },
-      { seq: 4, mark: false, begins: true, ends: false },
-      { seq: 5, mark: false, begins: false, ends: true },
-    ],
-    remaining: [],
-    wire: [],
-    associated: true, received: 3, confirmed: 0, window: 6, resending: false,
-    collected: [],
-    stash: [
-      { seq: 4, mark: false, begins: true, ends: false },
-      { seq: 5, mark: false, begins: false, ends: true },
-    ],
-    delivered: { seq: 3, parts: [1, 2, 3], whole: true, mark: true }, asked: [],
-  }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:600-605
-  // The same message is confirmed, and the held chunks are not taken yet.
-  pure val heldHalfway: flow::State = {
-    sent: 5, through: 6, open: true,
-    unconfirmed: [
-      { seq: 4, mark: false, begins: true, ends: false },
-      { seq: 5, mark: false, begins: false, ends: true },
-    ],
-    remaining: [],
-    wire: [],
-    associated: true, received: 3, confirmed: 3, window: 6, resending: false,
-    collected: [],
-    stash: [
-      { seq: 4, mark: false, begins: true, ends: false },
-      { seq: 5, mark: false, begins: false, ends: true },
-    ],
-    delivered: flow::NOTHING_DELIVERED, asked: [],
-  }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:323-332
-  // The second chunk was lost, and the producer controller sent from there again.
-  pure val sentAgain: flow::State = {
-    sent: 3, through: 4, open: true,
-    unconfirmed: [
-      { seq: 1, mark: true, begins: true, ends: false },
-      { seq: 2, mark: false, begins: false, ends: false },
-      { seq: 3, mark: false, begins: false, ends: true },
-    ],
-    remaining: [],
-    wire: [
-      { seq: 2, mark: false, begins: false, ends: false },
-      { seq: 3, mark: false, begins: false, ends: true },
-    ],
-    associated: true, received: 1, confirmed: 0, window: 4, resending: true,
-    collected: [
-      { seq: 1, mark: true, begins: true, ends: false },
-    ],
-    stash: [],
-    delivered: flow::NOTHING_DELIVERED, asked: [],
-  }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:465-473
-  // The rest of a message was lost, and nothing is on its way.
-  pure val restLost: flow::State = {
-    sent: 3, through: 4, open: true,
-    unconfirmed: [
-      { seq: 1, mark: true, begins: true, ends: false },
-      { seq: 2, mark: false, begins: false, ends: false },
-      { seq: 3, mark: false, begins: false, ends: true },
-    ],
-    remaining: [],
-    wire: [],
-    associated: true, received: 1, confirmed: 0, window: 4, resending: false,
-    collected: [
-      { seq: 1, mark: true, begins: true, ends: false },
-    ],
-    stash: [],
-    delivered: flow::NOTHING_DELIVERED, asked: [],
-  }
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:299-345
-  // The producer controller started again behind two chunks of an incomplete message.
-  pure val restartedBehindPart: flow::State = {
-    sent: 1, through: 1, open: false,
-    unconfirmed: [
-      { seq: 1, mark: true, begins: true, ends: false },
-    ],
-    remaining: [
-      { seq: 2, mark: false, begins: false, ends: true },
-    ],
-    wire: [
-      { seq: 1, mark: true, begins: true, ends: false },
-    ],
-    associated: false, received: 2, confirmed: 0, window: 6, resending: false,
-    collected: [
-      { seq: 1, mark: true, begins: true, ends: false },
-      { seq: 2, mark: false, begins: false, ends: false },
-    ],
-    stash: [],
-    delivered: flow::NOTHING_DELIVERED, asked: [],
-  }
-
-  // fraktor-added: one of the checkpoints.
-  action init: bool = any {
-    flow::state' = heldBehindDelivery,
-    flow::state' = heldHalfway,
-    flow::state' = sentAgain,
-    flow::state' = restLost,
-    flow::state' = restartedBehindPart,
-  }
-
-  // fraktor-added: no confirmation is halfway, as after every step of the contract.
-  pure def isAtRest(s: flow::State): bool = s.delivered.seq > 0 or s.stash.length() == 0
-
-  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor-typed/src/main/scala/org/apache/pekko/actor/typed/delivery/internal/ConsumerControllerImpl.scala:553-598
-  // `confirmDelivered` before it takes the held chunks.
-  pure def withRequest(s: flow::State): flow::State = {
-    val seq = s.delivered.seq
-    val extends = s.window - seq == flow::WINDOW / 2
-    val through =
-      if (s.delivered.mark) seq - 1 + flow::WINDOW
-      else if (extends) s.window + flow::WINDOW / 2
-      else s.window
-    val done = { ...s, confirmed: seq, window: through, delivered: flow::NOTHING_DELIVERED }
-    val asked = { confirmed: seq, through: through, viaTimeout: false }
-    if (s.delivered.mark or extends) flow::request(done, asked) else done
-  }
-
-  // fraktor-added: the first part of `confirm`.
-  action askForMore: bool = all {
-    flow::state.delivered.seq > 0,
-    val s = { ...flow::state, asked: [] }
-    flow::state' = withRequest(s),
-  }
-
-  // fraktor-added: one of the other parts of `confirm`.
-  action takeHeld: bool = all {
-    not(isAtRest(flow::state)),
-    flow::state' = flow::unstash(flow::state),
-  }
-
-  // fraktor-added: next-state relation of the contract, with `confirm` in its parts.
-  action step: bool = any {
-    all {
-      isAtRest(flow::state),
-      any {
-        flow::sendOne, flow::sendTwo, flow::sendThree, flow::pass, flow::lose, flow::retry,
-        flow::restartProducer, askForMore,
-      },
-    },
-    takeHeld,
-  }
-
-  // fraktor-added: what one step from a checkpoint keeps, the invariant of the contract.
-  val invariant: bool = flow::invariant
-
-  // fraktor-added: what every state of a walk keeps.
-  val consistent: bool = isConsistent(flow::state) and flow::invariant
-
-  // fraktor-added: the parts of `confirm` together are `confirm`, and they end at rest.
-  val confirmsInParts: bool = flow::state.delivered.seq > 0 implies {
-    val s = { ...flow::state, asked: [] }
-    val asking = withRequest(s)
-    val once = flow::unstash(asking)
-    val twice = flow::unstash(once)
-    val confirmed = flow::unstash(twice)
-    confirmed == flow::confirmDelivered(s) and isAtRest(confirmed)
-  }
-
-  // fraktor-added: a walk reaches `heldBehindDelivery`. No action reads `asked`.
-  run heldBehindDeliveryCheckpointTest = flow::init.then(flow::sendThree).then(flow::pass).then(flow::pass).then(flow::pass)
-    .then(flow::sendTwo).then(flow::pass).then(flow::pass)
-    .expect({ ...flow::state, asked: [] } == heldBehindDelivery and isConsistent(flow::state))
-
-  // fraktor-added: a walk reaches `heldHalfway`. No action reads `asked`.
-  run heldHalfwayCheckpointTest = flow::init.then(flow::sendThree).then(flow::pass).then(flow::pass).then(flow::pass)
-    .then(flow::sendTwo).then(flow::pass).then(flow::pass).then(askForMore)
-    .expect({ ...flow::state, asked: [] } == heldHalfway and isConsistent(flow::state))
-
-  // fraktor-added: a walk reaches `sentAgain`. No action reads `asked`.
-  run sentAgainCheckpointTest = flow::init.then(flow::sendThree).then(flow::pass).then(flow::lose).then(flow::pass)
-    .expect({ ...flow::state, asked: [] } == sentAgain and isConsistent(flow::state))
-
-  // fraktor-added: a walk reaches `restLost`. No action reads `asked`.
-  run restLostCheckpointTest = flow::init.then(flow::sendThree).then(flow::pass).then(flow::lose).then(flow::lose)
-    .expect({ ...flow::state, asked: [] } == restLost and isConsistent(flow::state))
-
-  // fraktor-added: a walk reaches `restartedBehindPart`. No action reads `asked`.
-  run restartedBehindPartCheckpointTest = flow::init.then(flow::sendThree).then(flow::pass).then(flow::pass)
-    .then(flow::restartProducer).then(flow::sendTwo)
-    .expect({ ...flow::state, asked: [] } == restartedBehindPart and isConsistent(flow::state))
+  // fraktor-added: a walk reaches `RESTARTED_BEHIND_PART`. No action reads `asked`.
+  run restartedBehindPartCheckpointTest = init.then(sendThree).then(pass).then(pass)
+    .then(restartProducer).then(sendTwo)
+    .expect({ ...state, asked: [] } == RESTARTED_BEHIND_PART and isConsistent(state))
 
   // fraktor-added: every action from a checkpoint, by simulation.
-  run stepFromCheckpointTest = init.expect(consistent).then(step).expect(consistent)
+  run stepFromCheckpointTest = init.then(enterCheckpoint).expect(consistent).then(step).expect(consistent)
 
   // fraktor-added: walks of the contract itself.
-  run confirmInPartsTest = flow::init
-    .then(16.reps(_ => all { assert(consistent and confirmsInParts), flow::step }))
+  run confirmInPartsTest = init
+    .then(20.reps(_ => all { assert(consistent and confirmsInParts), walk }))
+    .expect(consistent and confirmsInParts)
 }

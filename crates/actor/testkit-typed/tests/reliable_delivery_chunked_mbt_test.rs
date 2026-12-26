@@ -179,7 +179,7 @@ fn mutant(step: &str, name: &str, from: &str, to: &str) -> Vec<Divergence<Observ
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn chunked_messages_match_quint() {
-  for step in ["step", "restartStep"] {
+  for step in ["walk", "restartStep"] {
     run_mbt(SPEC, step, WalkDriver::<ChunkedWalk>::default())
       .expect("messages in chunks match typed_delivery_chunked_contract.qnt");
   }
@@ -188,7 +188,7 @@ fn chunked_messages_match_quint() {
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn chunked_messages_match_quint_on_threads() {
-  for step in ["step", "restartStep"] {
+  for step in ["walk", "restartStep"] {
     run_mbt(SPEC, step, WalkDriver::<ChunkedWalk<true>>::default())
       .expect("messages in chunks match typed_delivery_chunked_contract.qnt on worker threads");
   }
@@ -215,7 +215,7 @@ fn rejects_chunks_kept_from_an_incomplete_message() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_a_collection_that_requests_nothing() {
   for divergence in mutant(
-    "step",
+    "walk",
     "no_request_while_collecting",
     "else if (s.window - chunk.seq == WINDOW / 2) {",
     "else if (s.window - chunk.seq == WINDOW) {",
@@ -232,7 +232,7 @@ fn rejects_a_collection_that_requests_nothing() {
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_a_first_confirmation_without_the_mark_of_the_first_chunk() {
-  for divergence in mutant("step", "mark_of_the_last_chunk", "mark: all_chunks[0].mark,", "mark: chunk.mark,") {
+  for divergence in mutant("walk", "mark_of_the_last_chunk", "mark: all_chunks[0].mark,", "mark: chunk.mark,") {
     assert_eq!(divergence.action, "confirm");
     let (model, actual) = (divergence.model.state, divergence.actual.state);
     assert_ne!(model.asked, actual.asked, "the request of the first confirmation");
@@ -246,7 +246,7 @@ fn rejects_a_first_confirmation_without_the_mark_of_the_first_chunk() {
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_chunks_past_the_requested_limit() {
   for divergence in mutant(
-    "step",
+    "walk",
     "chunks_past_the_limit",
     "val count = if (room < s.remaining.length()) room else s.remaining.length()",
     "val count = s.remaining.length()",
