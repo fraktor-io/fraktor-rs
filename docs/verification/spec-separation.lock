@@ -12,8 +12,6 @@ crates/actor/adaptor-std/specs/interface/std_completion_signal_contract.qnt  # m
 crates/actor/adaptor-std/specs/interface/std_condvar_factories_contract.qnt  # moved from crates/actor/adaptor-std/specs/std_condvar_factories.qnt
 crates/actor/adaptor-std/specs/interface/std_condvar_queue_contract.qnt  # moved from crates/actor/adaptor-std/specs/std_condvar_queue.qnt
 crates/actor/adaptor-std/specs/interface/std_dead_letter_trampoline_contract.qnt  # moved from crates/actor/adaptor-std/specs/std_dead_letter_trampoline.qnt
-crates/actor/adaptor-std/specs/interface/std_deadline_queue_contract.qnt  # moved from crates/actor/adaptor-std/specs/std_deadline_queue.qnt
-crates/actor/adaptor-std/specs/interface/std_deadline_timer_contract.qnt  # moved from crates/actor/adaptor-std/specs/std_deadline_timer.qnt
 crates/actor/adaptor-std/specs/interface/std_scheduler_driver_contract.qnt  # moved from crates/actor/adaptor-std/specs/std_scheduler_driver.qnt
 crates/actor/adaptor-std/specs/interface/std_thread_context_contract.qnt  # moved from crates/actor/adaptor-std/specs/std_thread_context.qnt
 crates/actor/adaptor-std/specs/interface/std_thread_pool_contract.qnt  # moved from crates/actor/adaptor-std/specs/std_thread_pool.qnt

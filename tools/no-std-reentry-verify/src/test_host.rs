@@ -62,4 +62,4 @@ mod without_std {
 }
 
 #[cfg(feature = "std")]
-define_execution_host!(fraktor_actor_adaptor_std::StdExecutionHost, deadlines);
+define_execution_host!(fraktor_actor_adaptor_std::StdExecutionHost);

@@ -34,7 +34,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use jiff::{tz::TimeZone, Timestamp};
 
-use fraktor_actor_port::{CompletionSignal, DeadlineTimer, ExecutionHost, PanicPayload, WakeSignal};
+use fraktor_actor_port::{CompletionSignal, ExecutionHost, PanicPayload, WakeSignal};
 
 use crate::condvar::{CondvarCompletionSignal, CondvarSignal};
 
@@ -92,10 +92,6 @@ impl ExecutionHost for StdExecutionHost {
   fn context_id(&self) -> Option<usize> {
     let name = THREAD.get();
     Some(if name == UNNAMED { name_this_thread() } else { name })
-  }
-
-  fn deadline_timer(&self) -> Option<&dyn DeadlineTimer> {
-    Some(self)
   }
 
   fn wait_time(&self) -> Option<Duration> {

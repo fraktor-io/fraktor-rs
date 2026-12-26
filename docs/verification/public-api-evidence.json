@@ -1367,10 +1367,8 @@
     "scope": "\u30a4\u30d9\u30f3\u30c8 sink \u306e\u7f6e\u304d\u63db\u3048\u3068\u3001\u53e4\u3044 sink \u306e Drop \u304b\u3089\u306e\u8aad\u307f\u623b\u3057\u9806\u3092\u7167\u5408\u3059\u308b\u3002"
   },
   "execution-host-deadline-timer": {
-    "pbt": [
-      "crates/actor/adaptor-std/src/std_execution_host_test.rs#optional_deadline_timer_runs_only_uncancelled_decisions_and_deliveries"
-    ],
-    "scope": "The standard execution host supplies a timer. Across all cancellation subsets of three pending jobs, each uncancelled decision and delivery runs once and cancelled jobs run neither."
+    "exclude": "pending-issue:#3017",
+    "reason": "No production host supplies a deadline timer and no production code asks for one since ask deadlines moved to the scheduler of the asked system (#2475). The remaining default answers `None`. The follow-up of #3017 retires the port API and removes this row."
   },
   "explicit-ask-ref": {
     "quint": [

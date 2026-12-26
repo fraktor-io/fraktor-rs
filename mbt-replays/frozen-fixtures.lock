@@ -591,8 +591,6 @@ mbt-replays/std-condvar-queue-controls.json
 mbt-replays/std-condvar-queue.json
 mbt-replays/std-dead-letter-trampoline-controls.json
 mbt-replays/std-dead-letter-trampoline.json
-mbt-replays/std-deadline-timer-controls.json
-mbt-replays/std-deadline-timer.json
 mbt-replays/std-raw-lock-controls.json
 mbt-replays/std-raw-lock.json
 mbt-replays/std-remote-tcp-controls.json

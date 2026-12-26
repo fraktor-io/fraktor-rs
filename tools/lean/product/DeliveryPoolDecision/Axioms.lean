@@ -1,7 +1,0 @@
-import DeliveryPoolDecision
-#print axioms DeliveryPoolDecision.Proofs.on_submit_spec
-#print axioms DeliveryPoolDecision.Proofs.on_spawn_failure_spec
-#print axioms DeliveryPoolDecision.Proofs.should_retire_spec
-#print axioms DeliveryPoolDecision.Proofs.spawn_failure_never_strands_queued_job
-#print axioms DeliveryPoolDecision.Proofs.spawn_failure_stop_implies_empty_or_live_worker
-#print axioms DeliveryPoolDecision.Proofs.retire_never_leaves_non_empty_queue
