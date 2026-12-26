@@ -29,7 +29,7 @@ requirements:
   - id: SRS-CRES-004
     parent: SRS-CRES-000
     title: Self-reference
-    description: When a field refers to its own path directly or indirectly, the resolver selects the merge-stack window strictly below the current definition rather than looping on the current layer.
+    description: When a field refers to its own path directly or indirectly, the resolver selects the merge-stack window strictly below the current definition rather than looping on the current layer. Only a substitution that is the field value or a part of a value concatenation restricts its field. A required substitution inside an object or a list of its own field, such as `a = {x = ${a}}`, is a cycle error, also when the field has an earlier definition.
     status: forward-draft
     sources: [HOCON.md#self-referential-substitutions@v1.4.9, ConfigSubstitutionTest.scala::substSelfReference@v1.4.9]
   - id: SRS-CRES-006

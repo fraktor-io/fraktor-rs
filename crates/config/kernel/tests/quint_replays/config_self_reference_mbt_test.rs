@@ -5,18 +5,17 @@
 //! Every step that decides something is compared with the decision type that the resolver uses, and
 //! every finished document with the outcome of `Config::resolve`.
 
+use std::collections::BTreeMap;
+
 use fraktor_config_domain::resolve::{CycleVerdict, MemoScope, StackWindow};
 use fraktor_config_kernel::{value::ConfigValue, Config, ConfigError};
 
 use crate::mbt_support_test::{
-  extract_states, field, field_bool, field_list, field_map, field_str, integer, run_mbt, QuintSpec,
+  extract_states, field, field_bool, field_list, field_map, field_str, integer, run_mbt, QuintModel,
 };
 
-const SPEC: QuintSpec = QuintSpec {
-  path: "specs/boundary/config_self_reference_boundary.qnt",
-  main: "config_self_reference",
-  max_steps: 200,
-};
+const SPEC: &str = "specs/boundary/config_self_reference_boundary.qnt";
+const MODEL: QuintModel = QuintModel { main: "config_self_reference", max_steps: 200 };
 /// One trace resolves every document of the model, in a random order.
 const SAMPLES: usize = 1;
 const DOCUMENTS: usize = 11;
@@ -42,6 +41,15 @@ impl Replay {
   /// Returns the first divergence inside `document`.
   fn first_in(&self, document: &str) -> Option<&Mismatch> {
     self.mismatches.iter().find(|mismatch| mismatch.document == document)
+  }
+
+  /// Returns the action and the field of the first divergence in every document that has one.
+  fn first_divergences(&self) -> BTreeMap<&str, (&str, &str)> {
+    let mut found = BTreeMap::new();
+    for mismatch in &self.mismatches {
+      found.entry(mismatch.document.as_str()).or_insert((mismatch.action.as_str(), mismatch.field.as_str()));
+    }
+    found
   }
 
   /// Returns the divergence of `field` in the outcome of `document`.
@@ -189,8 +197,14 @@ fn replay(traces: &[ConfigValue]) -> Replay {
 #[test]
 #[ignore = "runs quint for model-based testing; executed by the quint CI job"]
 fn config_self_reference_matches_quint_spec() {
-  let result =
-    run_mbt(&SPEC, "init", SAMPLES, "config_self_reference_mbt_test::config_self_reference_matches_quint_spec", replay);
+  let result = run_mbt(
+    SPEC,
+    &MODEL,
+    "init",
+    SAMPLES,
+    "config_self_reference_mbt_test::config_self_reference_matches_quint_spec",
+    replay,
+  );
   assert_eq!(result.mismatches, []);
   assert_eq!(result.documents, DOCUMENTS, "the trace must finish every document of the model");
   assert!(result.decisions > DOCUMENTS, "only {} decisions compared", result.decisions);
@@ -200,12 +214,16 @@ fn config_self_reference_matches_quint_spec() {
 #[ignore = "runs quint for model-based testing; executed by the quint CI job"]
 fn config_self_reference_rejects_global_commit() {
   let result = run_mbt(
-    &SPEC,
+    SPEC,
+    &MODEL,
     "initGlobalCommit",
     SAMPLES,
     "config_self_reference_mbt_test::config_self_reference_rejects_global_commit",
     replay,
   );
+  let expected_documents =
+    ["childPath", "exchange", "listCycle", "nestedMerge"].map(|document| (document, ("completeField", "decided")));
+  assert_eq!(result.first_divergences(), BTreeMap::from(expected_documents));
   // Counterexample 2: `b` below its latest definition is complete, and the mutant retains that value
   // for the whole document.
   let expected = Mismatch {
@@ -225,12 +243,16 @@ fn config_self_reference_rejects_global_commit() {
 #[ignore = "runs quint for model-based testing; executed by the quint CI job"]
 fn config_self_reference_rejects_sees_itself() {
   let result = run_mbt(
-    &SPEC,
+    SPEC,
+    &MODEL,
     "initSeesItself",
     SAMPLES,
     "config_self_reference_mbt_test::config_self_reference_rejects_sees_itself",
     replay,
   );
+  let expected_documents =
+    ["childPath", "exchange", "listCycle", "nestedMerge"].map(|document| (document, ("lookUp", "frames.scope")));
+  assert_eq!(result.first_divergences(), BTreeMap::from(expected_documents));
   let first = result.first_in("exchange").expect("the lookup of `b` must diverge");
   assert_eq!((first.action.as_str(), first.field.as_str()), ("lookUp", "frames.scope"));
   assert_eq!((first.expected.as_str(), first.actual.as_str()), ("0", "1"));
@@ -241,12 +263,16 @@ fn config_self_reference_rejects_sees_itself() {
 #[ignore = "runs quint for model-based testing; executed by the quint CI job"]
 fn config_self_reference_rejects_optional_cycle_fails() {
   let result = run_mbt(
-    &SPEC,
+    SPEC,
+    &MODEL,
     "initOptionalCycleFails",
     SAMPLES,
     "config_self_reference_mbt_test::config_self_reference_rejects_optional_cycle_fails",
     replay,
   );
+  let expected_documents = ["nestedMerge", "optionalInMerge", "optionalPair", "optionalSelf"]
+    .map(|document| (document, ("unwindCycle", "decided")));
+  assert_eq!(result.first_divergences(), BTreeMap::from(expected_documents));
   let first = result.first_in("optionalSelf").expect("the cycle of `a` must diverge");
   assert_eq!((first.action.as_str(), first.field.as_str()), ("unwindCycle", "decided"));
   assert_eq!((first.expected.as_str(), first.actual.as_str()), ("Fail", "Omit"));
