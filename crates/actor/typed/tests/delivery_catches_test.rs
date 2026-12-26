@@ -8,14 +8,12 @@
 //! the host costs a frame for every message. The host here counts them, and the
 //! system runs on the thread of the test, so a count is always the same.
 
-use std::sync::LazyLock;
-use std::time::Instant;
 use std::{
   cell::Cell,
   collections::VecDeque,
   panic::{self, AssertUnwindSafe},
-  sync::{mpsc, Arc, Mutex},
-  time::Duration,
+  sync::{mpsc, Arc, LazyLock, Mutex},
+  time::{Duration, Instant},
 };
 
 use fraktor_actor_kernel::kernel::{

@@ -25,14 +25,12 @@
 // here names it.
 extern crate fraktor_actor as _;
 
-use std::sync::LazyLock;
-use std::time::Instant;
 use std::collections::VecDeque;
 use std::panic::catch_unwind;
 #[cfg(feature = "std")]
 use std::panic::AssertUnwindSafe;
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 #[cfg(feature = "std")]
