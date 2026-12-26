@@ -81,10 +81,10 @@ All workspace crates currently set `publish = false` while pre-release APIs stab
 | :--- | :--- | :--- |
 | `fraktor-persistence-domain` | `no_std` | Event sourcing, at-least-once delivery, and `DurableStateRevision` |
 | `fraktor-persistence-port` | `no_std` + `alloc` | `JournalPort`, `SnapshotStorePort`, `DurableStateStorePort`, `ReadJournalPort` |
-| `fraktor-persistence-kernel` | `no_std` + `alloc` | `adapter`, `delivery`, `durable_state`, `lifecycle`, `replay` |
-| `fraktor-persistence-adaptor-std` | `std` | `driver`, `storage` (`FileJournal`, `LocalSnapshotStore`, `FileDurableStateStore`), `StdPluginRegistry` |
-| `fraktor-persistence-adaptor-tokio` | `std` + Tokio | `driver`, `supervisor`, `TokioPluginRegistry` |
-| `fraktor-persistence` | `std` / Tokio | `StdPersistenceBundle` by default, `TokioPersistenceBundle` with `tokio` |
+| `fraktor-persistence-kernel` | `no_std` + `alloc` | `adapter`, `classic`, `delivery`, `durable_state`, `extension` (`Persistence`, `PersistenceSetup`, `PluginSettings`), `journal`, `lifecycle`, `permitter`, `replay`, `snapshot` |
+| `fraktor-persistence-adaptor-std` | `std` | `driver` (`BlockingPortFuture`), `storage` (`FileJournal`, `LocalSnapshotStore`, `FileDurableStateStore`) |
+| `fraktor-persistence-adaptor-tokio` | `std` + Tokio | `TokioJournal`, `TokioSnapshotStore`, `TokioPortFuture` |
+| `fraktor-persistence` | `std` / Tokio | `PersistenceBundle` (`file_persistence_setup`, `file_journal_plugin`, `local_snapshot_store_plugin`; with `tokio`, also `tokio_journal_plugin` and `tokio_snapshot_store_plugin`) |
 
 ### Configuration
 

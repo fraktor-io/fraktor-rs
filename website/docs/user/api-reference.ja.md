@@ -81,10 +81,10 @@ cargo doc --workspace --no-deps --features fraktor-actor/tokio,fraktor-actor/tra
 | :--- | :--- | :--- |
 | `fraktor-persistence-domain` | `no_std` | イベントソーシング、少なくとも 1 回の配信、`DurableStateRevision` |
 | `fraktor-persistence-port` | `no_std` + `alloc` | `JournalPort`, `SnapshotStorePort`, `DurableStateStorePort`, `ReadJournalPort` |
-| `fraktor-persistence-kernel` | `no_std` + `alloc` | `adapter`、`delivery`、`durable_state`、`lifecycle`、`replay` |
-| `fraktor-persistence-adaptor-std` | `std` | `driver`、`storage`（`FileJournal`、`LocalSnapshotStore`、`FileDurableStateStore`）、`StdPluginRegistry` |
-| `fraktor-persistence-adaptor-tokio` | `std` + Tokio | `driver`、`supervisor`、`TokioPluginRegistry` |
-| `fraktor-persistence` | `std` / Tokio | 既定で `StdPersistenceBundle`、`tokio` で `TokioPersistenceBundle` も提供 |
+| `fraktor-persistence-kernel` | `no_std` + `alloc` | `adapter`、`classic`、`delivery`、`durable_state`、`extension`（`Persistence`、`PersistenceSetup`、`PluginSettings`）、`journal`、`lifecycle`、`permitter`、`replay`、`snapshot` |
+| `fraktor-persistence-adaptor-std` | `std` | `driver`（`BlockingPortFuture`）、`storage`（`FileJournal`、`LocalSnapshotStore`、`FileDurableStateStore`） |
+| `fraktor-persistence-adaptor-tokio` | `std` + Tokio | `TokioJournal`、`TokioSnapshotStore`、`TokioPortFuture` |
+| `fraktor-persistence` | `std` / Tokio | `PersistenceBundle`（`file_persistence_setup`、`file_journal_plugin`、`local_snapshot_store_plugin`。`tokio` では `tokio_journal_plugin` と `tokio_snapshot_store_plugin` も提供） |
 
 ### 設定
 

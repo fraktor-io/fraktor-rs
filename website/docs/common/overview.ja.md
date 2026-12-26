@@ -76,9 +76,9 @@
 | `fraktor-persistence-domain` | イベントソーシング、少なくとも 1 回の配信、`DurableStateRevision` | `no_std` |
 | `fraktor-persistence-port` | ジャーナル、スナップショット、永続状態、クエリのプラグイン契約 | `no_std` + `alloc` |
 | `fraktor-persistence-kernel` | 特定のエグゼキューターに依存しない、イベントソーシングの復旧、配信、永続状態の処理 | `no_std` + `alloc` |
-| `fraktor-persistence-adaptor-std` | 同期ドライバー、プラグインレジストリ、ファイルに保存するジャーナル・スナップショット・永続状態ストア | `std` |
-| `fraktor-persistence-adaptor-tokio` | 非同期ドライバー、監視付きタスク、プラグインレジストリ | `std` + Tokio |
-| `fraktor-persistence` | 既定で `StdPersistenceBundle`、`tokio` で `TokioPersistenceBundle` も提供 | `std` / Tokio |
+| `fraktor-persistence-adaptor-std` | ブロッキング I/O の橋渡しと、ファイルに保存するジャーナル・スナップショット・永続状態ストア | `std` |
+| `fraktor-persistence-adaptor-tokio` | Tokio を使うジャーナルとスナップショットストアのプラグインを、Tokio ランタイムのコンテキスト内で動かすアダプター | `std` + Tokio |
+| `fraktor-persistence` | `PersistenceBundle`：既定でファイル保存のプラグイン設定、`tokio` で Tokio を使うプラグイン設定も提供 | `std` / Tokio |
 
 ### 設定
 

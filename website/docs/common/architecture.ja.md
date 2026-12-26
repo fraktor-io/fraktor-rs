@@ -36,7 +36,7 @@
 
 公開ファサード（`fraktor-actor`、`fraktor-stream`、`fraktor-remote`、`fraktor-persistence`）は、カーネルとアダプターを束ね、通常の `std` や Tokio ビルドで使いやすい入口を提供します。`fraktor-edge` はエッジのカーネルを組み立て、ポートの実装はアプリケーションが渡します。`fraktor-actor` はアクターアダプターを feature（`std`、`tokio`、`wasm`、`embassy`）で選びます。`fraktor-stream` は 3 つのストリームアダプターを無条件にリンクします。`fraktor-actor` は `define_execution_host!` でバイナリの実行ホストを定義し、`links = "fraktor_actor_execution_host"` を宣言しています。Cargo が `links` の値を比べるのは同じ値を宣言したパッケージどうしだけなので、この宣言が防ぐのは `fraktor-actor` のビルドが 2 つリンクされることです。宣言を持たないクレートが 2 つ目のホストを定義することは防げません。ホストの定義が 2 つあると、バイナリは重複シンボルでリンクに失敗するか、どちらか一方だけをリンクします。
 
-`fraktor-remote` と `fraktor-persistence` は、既定で標準ライブラリのアダプターを有効にします。どちらのクレートでも `tokio` は `std` も有効にするため、両方のバンドルを使えます。両 feature を無効にすると、どちらのバンドルも公開されません。
+`fraktor-remote` と `fraktor-persistence` は、既定で標準ライブラリのアダプターを有効にします。どちらのクレートでも `tokio` は `std` も有効にします。`fraktor-remote` では、`tokio` で `StdRemoteBundle` に加えて `TokioRemoteBundle` も使えます。`fraktor-persistence` のバンドルは `PersistenceBundle` 一つで、`tokio` を有効にすると Tokio 用のプラグイン設定を作る関数が加わります。両 feature を無効にすると、どちらのクレートもバンドルを公開しません。
 
 ## 依存の向き
 

@@ -76,9 +76,9 @@ The workspace groups crates by subsystem and layer. See [Architecture](architect
 | `fraktor-persistence-domain` | Event sourcing, at-least-once delivery, and `DurableStateRevision` | `no_std` |
 | `fraktor-persistence-port` | Plugin contracts for journals, snapshots, durable state, and queries | `no_std` + `alloc` |
 | `fraktor-persistence-kernel` | Event sourcing recovery, delivery, and durable state logic, independent of any executor | `no_std` + `alloc` |
-| `fraktor-persistence-adaptor-std` | Synchronous driver, plugin registry, and file-based journal, snapshot, and durable state stores | `std` |
-| `fraktor-persistence-adaptor-tokio` | Asynchronous driver, supervised tasks, and plugin registry | `std` + Tokio |
-| `fraktor-persistence` | `StdPersistenceBundle` by default, `TokioPersistenceBundle` with `tokio` | `std` / Tokio |
+| `fraktor-persistence-adaptor-std` | Blocking I/O bridge and file-based journal, snapshot, and durable state stores | `std` |
+| `fraktor-persistence-adaptor-tokio` | Adaptors that run Tokio-backed journal and snapshot store plugins inside a Tokio runtime context | `std` + Tokio |
+| `fraktor-persistence` | `PersistenceBundle`: file-based plugin settings by default, plus Tokio-backed plugin settings with `tokio` | `std` / Tokio |
 
 ### Configuration
 

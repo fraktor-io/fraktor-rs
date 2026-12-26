@@ -36,7 +36,7 @@ Adaptor crates implement `*-port` traits for a concrete host environment or code
 
 Facade crates (`fraktor-actor`, `fraktor-stream`, `fraktor-remote`, `fraktor-persistence`) wire a kernel together with adaptors so applications have a single entry point for normal `std` or Tokio builds. `fraktor-edge` wires the edge kernel, and the application supplies the port implementations. `fraktor-actor` selects its actor adaptors through features (`std`, `tokio`, `wasm`, `embassy`). `fraktor-stream` links all three stream adaptors unconditionally. `fraktor-actor` defines the binary's execution host with `define_execution_host!` and declares `links = "fraktor_actor_execution_host"`. Cargo compares `links` values only among packages that declare one, so the declaration stops two `fraktor-actor` builds from being linked together. It does not stop a crate without that declaration from defining a second host. With two host definitions, the binary either fails to link on the duplicate symbol or links one of them.
 
-`fraktor-remote` and `fraktor-persistence` enable their standard-library adaptor by default. The `tokio` feature of each crate also enables `std`, so both bundles are available. Disabling both features leaves neither bundle exported.
+`fraktor-remote` and `fraktor-persistence` enable their standard-library adaptor by default. The `tokio` feature of each crate also enables `std`. In `fraktor-remote`, `tokio` adds `TokioRemoteBundle` next to `StdRemoteBundle`. In `fraktor-persistence`, it adds the Tokio plugin builders to the single `PersistenceBundle`. With both features disabled, neither crate exports a bundle.
 
 ## Dependency direction
 
