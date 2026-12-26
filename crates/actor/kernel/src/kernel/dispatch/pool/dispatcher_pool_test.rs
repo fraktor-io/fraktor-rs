@@ -18,11 +18,12 @@
 
 use alloc::boxed::Box;
 
+use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::{DispatcherExecutor, RejectedExecution, Runnable};
 use portable_atomic::{AtomicUsize, Ordering};
 
 use super::{DispatcherPool, PoolSlot};
-use crate::kernel::sync::Arc;
+use crate::kernel::sync::{Arc, SpinLockFactory};
 
 // Replays specs/dispatcher_pool_slots.qnt traces on the pool (#1565).
 mod dispatcher_pool_slots_mbt_test;
@@ -39,9 +40,10 @@ impl DispatcherPool {
     executors: Vec<Arc<dyn DispatcherExecutor>>,
     default_slot: Option<usize>,
     rejected: Box<dyn Fn(bool) + Send + Sync>,
+    locks: &dyn LockFactory,
   ) -> Self {
     let slots = executors.into_iter().map(PoolSlot::Fixed).collect();
-    Self::from_slots(slots, default_slot, rejected)
+    Self::from_slots(slots, default_slot, rejected, locks)
   }
 
   pub(crate) fn parked_slots(&self) -> Vec<usize> {
@@ -73,7 +75,7 @@ impl DispatcherExecutor for Counting {
 
 fn pool() -> DispatcherPool {
   let default: Arc<dyn DispatcherExecutor> = Arc::new(Counting::default());
-  DispatcherPool::new(vec![default], Some(0), Box::new(|_| {}))
+  DispatcherPool::new(vec![default], Some(0), Box::new(|_| {}), &SpinLockFactory)
 }
 
 #[test]

@@ -26,7 +26,7 @@ use fraktor_actor_typed::{
   props::Props,
 };
 
-use super::harness::{counted, follow_message, handles, report, Counts, Path, Rig};
+use super::harness::{counted, follow_message, handles, report, Counts, Path, Rig, POOL_SECTIONS_OF_A_HAND_OVER};
 use super::message_test::sender_handles;
 
 fn spawn(rig: &Rig, behavior: Behavior<u32>) -> ActorRef<u32> {
@@ -46,7 +46,7 @@ fn a_typed_message_takes_the_allocations_and_locks_of_a_classic_one() {
 
   // `CarriedMessage` guards its value with a spin lock of its own, which is not
   // from the lock factory. A delivery takes it once.
-  assert_eq!(typed.idle_send, Counts { allocations: 2, sections: 0, submitted: 1 });
+  assert_eq!(typed.idle_send, Counts { allocations: 2, sections: POOL_SECTIONS_OF_A_HAND_OVER, submitted: 1 });
   assert_eq!(typed.run_of_one, Counts { allocations: 0, sections: 3, submitted: 0 });
   assert_eq!(typed.delivery(), Counts { allocations: 0, sections: 1, submitted: 0 });
   let stages =

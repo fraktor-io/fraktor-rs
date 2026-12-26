@@ -49,7 +49,7 @@ use crate::kernel::{
     calling_thread::ManualExecutor,
     mailbox::Mailbox,
     message_queue::UnboundedQueue,
-    pool::{DispatcherPool, LazyDispatcherExecutor},
+    pool::{DispatcherPool, LazyDispatcherExecutor, LazyDispatcherPrerequisites},
     DispatcherPrerequisites, Dispatchers, RunLimits, SystemMessage, Throughput, DEFAULT_DISPATCHER_ID,
   },
   executor::ActorCell,
@@ -401,10 +401,10 @@ fn divergence_drop_unclosed_mailbox(states: &[State]) -> Option<Divergence> {
     TEST_DISPATCHER.into(),
     Arc::new(HeldFactory(Arc::clone(&held))),
     Duration::from_secs(1),
-    WeakScheduler::wheel(Weak::new()),
+    LazyDispatcherPrerequisites { scheduler: WeakScheduler::wheel(Weak::new()), locks: &SpinLockFactory },
     Some(Arc::clone(&interceptor)),
   );
-  let pool = DispatcherPool::with_dispatchers(vec![Arc::clone(&lazy)], None, None, Box::new(|_| {}));
+  let pool = DispatcherPool::with_dispatchers(vec![Arc::clone(&lazy)], None, None, Box::new(|_| {}), &SpinLockFactory);
   let mut manual = Some(Arc::new(ManualExecutor::<ActorCell>::new(0, None, &SpinLockFactory)));
   manual.as_ref().expect("manual").install_pool(pool, Arc::new(|_, _| {}));
   let mut actor: Option<ActorRef> = None;
@@ -484,10 +484,10 @@ fn divergence_close_before_register(states: &[State]) -> Option<Divergence> {
     TEST_DISPATCHER.into(),
     Arc::new(HeldFactory(Arc::clone(&held))),
     Duration::from_secs(1),
-    WeakScheduler::wheel(Weak::new()),
+    LazyDispatcherPrerequisites { scheduler: WeakScheduler::wheel(Weak::new()), locks: &SpinLockFactory },
     Some(Arc::clone(&interceptor)),
   );
-  let pool = DispatcherPool::with_dispatchers(vec![Arc::clone(&lazy)], None, None, Box::new(|_| {}));
+  let pool = DispatcherPool::with_dispatchers(vec![Arc::clone(&lazy)], None, None, Box::new(|_| {}), &SpinLockFactory);
   let manual = Arc::new(ManualExecutor::<ActorCell>::new(0, None, &SpinLockFactory));
   manual.install_pool(pool, Arc::new(|_, _| {}));
   let mut actor: Option<ActorRef> = None;

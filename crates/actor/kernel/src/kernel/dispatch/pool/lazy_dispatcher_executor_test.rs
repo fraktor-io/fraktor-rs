@@ -35,10 +35,10 @@ use crate::kernel::actor::scheduler::{
   WeakScheduler,
 };
 use crate::kernel::dispatch::{
-  pool::{DispatcherPool, PoolAttachment},
+  pool::{DispatcherPool, LazyDispatcherPrerequisites, PoolAttachment},
   DEFAULT_SHUTDOWN_TIMEOUT,
 };
-use crate::kernel::sync::{Arc, Weak};
+use crate::kernel::sync::{Arc, SpinLockFactory, Weak};
 use crate::kernel::tests::finishes_within;
 use fraktor_actor_kernel_domain::dispatch::{DispatcherLifecycle, ShutdownSchedule};
 use fraktor_actor_port::{Clock, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
@@ -225,7 +225,10 @@ impl Rig {
       String::from("sys-dispatcher"),
       Arc::clone(&factory) as Arc<dyn DispatcherExecutorFactory>,
       DEFAULT_SHUTDOWN_TIMEOUT,
-      WeakScheduler::wheel(Arc::downgrade(&scheduler)),
+      LazyDispatcherPrerequisites {
+        scheduler: WeakScheduler::wheel(Arc::downgrade(&scheduler)),
+        locks: &SpinLockFactory,
+      },
     );
     Self { factory, clock, scheduler: Some(scheduler), dispatcher }
   }
@@ -504,7 +507,10 @@ fn an_inline_executor_panicking_task_detaches_only_once() {
     String::from("inline-panic"),
     Arc::new(InlineFactory) as Arc<dyn DispatcherExecutorFactory>,
     DEFAULT_SHUTDOWN_TIMEOUT,
-    WeakScheduler::wheel(Arc::downgrade(&scheduler)),
+    LazyDispatcherPrerequisites {
+      scheduler: WeakScheduler::wheel(Arc::downgrade(&scheduler)),
+      locks: &SpinLockFactory,
+    },
   );
   let attachment = PoolAttachment::shared(&dispatcher);
   assert_eq!(dispatcher.inhabitants(), 1);
@@ -547,7 +553,10 @@ fn an_executor_that_panics_before_running_task_detaches_once() {
     String::from("executor-panic"),
     Arc::new(PanickingFactory) as Arc<dyn DispatcherExecutorFactory>,
     DEFAULT_SHUTDOWN_TIMEOUT,
-    WeakScheduler::wheel(Arc::downgrade(&scheduler)),
+    LazyDispatcherPrerequisites {
+      scheduler: WeakScheduler::wheel(Arc::downgrade(&scheduler)),
+      locks: &SpinLockFactory,
+    },
   );
   let attachment = PoolAttachment::shared(&dispatcher);
   assert_eq!(dispatcher.inhabitants(), 1);
@@ -621,8 +630,13 @@ fn creation_started_before_the_last_detach_cannot_install_an_executor() {
 #[test]
 fn creation_started_before_termination_cannot_install_an_executor() {
   let rig = Rig::new();
-  let pool =
-    Arc::new(DispatcherPool::with_dispatchers(vec![Arc::clone(&rig.dispatcher)], None, None, Box::new(|_| {})));
+  let pool = Arc::new(DispatcherPool::with_dispatchers(
+    vec![Arc::clone(&rig.dispatcher)],
+    None,
+    None,
+    Box::new(|_| {}),
+    &SpinLockFactory,
+  ));
   let _attachment = pool.attach(0).expect("the slot has an inhabitant");
   let pool_weak = Arc::downgrade(&pool);
   *rig.factory.on_create.lock() = Some(Box::new(move || pool_weak.upgrade().unwrap().shutdown()));
@@ -643,7 +657,10 @@ fn terminate_during_pinned_creation_recreates_executor_and_runs_task() {
     String::from("sys-pinned"),
     Arc::clone(&factory) as Arc<dyn DispatcherExecutorFactory>,
     DEFAULT_SHUTDOWN_TIMEOUT,
-    WeakScheduler::wheel(Arc::downgrade(&scheduler)),
+    LazyDispatcherPrerequisites {
+      scheduler: WeakScheduler::wheel(Arc::downgrade(&scheduler)),
+      locks: &SpinLockFactory,
+    },
   );
   let dispatcher_weak = Arc::downgrade(&dispatcher);
   let scheduler_clone = Arc::clone(&scheduler);
@@ -679,7 +696,10 @@ fn terminate_while_pinned_creation_has_waiter_recreates_executor_for_both_tasks(
       String::from("sys-pinned"),
       Arc::clone(&factory) as Arc<dyn DispatcherExecutorFactory>,
       DEFAULT_SHUTDOWN_TIMEOUT,
-      WeakScheduler::wheel(Arc::downgrade(&scheduler)),
+      LazyDispatcherPrerequisites {
+        scheduler: WeakScheduler::wheel(Arc::downgrade(&scheduler)),
+        locks: &SpinLockFactory,
+      },
     );
     let (creating, started) = mpsc::channel();
     let (release, ready) = mpsc::channel();
@@ -784,7 +804,10 @@ fn lazy_dispatcher_schedules_shutdown_through_custom_scheduler() {
     String::from("sys-custom-scheduler"),
     Arc::clone(&factory) as Arc<dyn DispatcherExecutorFactory>,
     DEFAULT_SHUTDOWN_TIMEOUT,
-    WeakScheduler::custom(Arc::downgrade(&custom_dyn)),
+    LazyDispatcherPrerequisites {
+      scheduler: WeakScheduler::custom(Arc::downgrade(&custom_dyn)),
+      locks: &SpinLockFactory,
+    },
   );
   dispatcher.attach();
   assert!(dispatcher.executor().is_some());

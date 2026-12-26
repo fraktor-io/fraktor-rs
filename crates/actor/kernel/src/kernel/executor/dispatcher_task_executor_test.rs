@@ -70,6 +70,7 @@ fn executor_with_sink() -> (DispatcherTaskExecutor, Arc<RecordingSink>) {
     Arc::clone(&slot),
     None,
     WeakScheduler::wheel(Weak::new()),
+    Arc::new(SpinLockFactory),
   );
   (DispatcherTaskExecutor::new(Arc::new(dispatcher), slot), sink)
 }

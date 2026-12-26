@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::message::Message;
 
 use super::harness::{
   allocated_bytes, catches, counted, follow_message, handles, references, report, sink, steady, Counts, Path, Rig,
-  THROUGHPUT,
+  POOL_SECTIONS_OF_A_HAND_OVER, THROUGHPUT,
 };
 
 /// A send and its delivery in every state of the mailbox.
@@ -37,24 +37,24 @@ use super::harness::{
 /// merge. The amortized 0.2 beside them was the boxed ticket of a run, which is
 /// gone (#2480).
 #[test]
-fn a_send_makes_two_allocations_and_takes_no_lock_of_the_system() {
+fn a_send_makes_two_allocations_and_takes_only_the_locks_of_the_pool() {
   let path = Path::of("child", |rig| {
     let child = rig.child();
     move || child.tell(1_u32, child.no_sender())
   });
 
   assert_eq!(path.scheduled_send, Counts { allocations: 2, sections: 0, submitted: 0 });
-  // The two locks that find the executor (`DispatcherPool::slots` and
-  // `LazyDispatcherExecutor::state`) are not in the count: they are always spin
-  // locks and do not come from the lock factory of the system.
-  assert_eq!(path.idle_send, Counts { allocations: 2, sections: 0, submitted: 1 });
+  assert_eq!(path.idle_send, Counts { allocations: 2, sections: POOL_SECTIONS_OF_A_HAND_OVER, submitted: 1 });
   // One section takes the envelope, one finds the queue empty, and one looks
   // again once the actor is idle.
   assert_eq!(path.run_of_one, Counts { allocations: 0, sections: 3, submitted: 0 });
   assert_eq!(path.delivery(), Counts { allocations: 0, sections: 1, submitted: 0 });
   // The throughput ends the run before it finds the queue empty.
   assert_eq!(path.full_run, Counts { allocations: 0, sections: 6, submitted: 0 });
-  assert_eq!(path.full_run_with_rest, Counts { allocations: 0, sections: 6, submitted: 1 });
+  assert_eq!(
+    path.full_run_with_rest,
+    Counts { allocations: 0, sections: 6 + POOL_SECTIONS_OF_A_HAND_OVER, submitted: 1 }
+  );
 }
 
 /// The queue in which `system.actor_of` keeps what comes before the start stays
@@ -67,10 +67,13 @@ fn a_run_of_a_top_level_actor_takes_two_more_locks_when_it_ends_idle() {
     move || actor.tell(1_u32, actor.no_sender())
   });
 
-  assert_eq!(path.idle_send, Counts { allocations: 2, sections: 0, submitted: 1 });
+  assert_eq!(path.idle_send, Counts { allocations: 2, sections: POOL_SECTIONS_OF_A_HAND_OVER, submitted: 1 });
   assert_eq!(path.run_of_one, Counts { allocations: 0, sections: 5, submitted: 0 });
   assert_eq!(path.full_run, Counts { allocations: 0, sections: 8, submitted: 0 });
-  assert_eq!(path.full_run_with_rest, Counts { allocations: 0, sections: 6, submitted: 1 });
+  assert_eq!(
+    path.full_run_with_rest,
+    Counts { allocations: 0, sections: 6 + POOL_SECTIONS_OF_A_HAND_OVER, submitted: 1 }
+  );
 }
 
 #[test]

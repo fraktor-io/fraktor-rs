@@ -126,7 +126,7 @@ impl Bench {
     let claims = Arc::clone(&claimed);
     let slots = vec![Arc::clone(&executor) as Arc<dyn DispatcherExecutor>];
     manual.install_pool(
-      DispatcherPool::new(slots, None, Box::new(|_| {})),
+      DispatcherPool::new(slots, None, Box::new(|_| {}), &SpinLockFactory),
       Arc::new(move |_, mailbox: Option<Arc<Mailbox<Probe>>>| {
         claims.lock().extend(mailbox.and_then(Mailbox::claim_waiting));
       }),

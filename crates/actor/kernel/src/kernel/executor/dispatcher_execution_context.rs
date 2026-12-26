@@ -29,7 +29,9 @@ use crate::kernel::actor::logging::{Error, EventSink};
 use crate::kernel::actor::scheduler::{TaskExecutor, WeakScheduler};
 use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::dispatch::{
-  calling_thread::ManualExecutor, pool::LazyDispatcherExecutor, DispatchFailureReporting, DEFAULT_SHUTDOWN_TIMEOUT,
+  calling_thread::ManualExecutor,
+  pool::{LazyDispatcherExecutor, LazyDispatcherPrerequisites},
+  DispatchFailureReporting, DEFAULT_SHUTDOWN_TIMEOUT,
 };
 use crate::kernel::event::EventStream;
 use crate::kernel::execution_context::Detour;
@@ -83,6 +85,8 @@ pub(crate) struct DispatcherExecutionContext {
   boundary_factory: Option<Arc<dyn DispatcherExecutorFactory>>,
   boundary_executor: LockCell<Option<Arc<LazyDispatcherExecutor>>>,
   scheduler: WeakScheduler,
+  /// Makes the locks of the dispatcher that `boundary_factory` gives threads.
+  locks: Arc<dyn LockFactory>,
   shutdown_timeout: LockCell<Duration>,
   /// The default dispatcher, once the system has made one with threads. The
   /// context holds it, so that tasks still run after the system is dropped
@@ -116,13 +120,15 @@ impl DispatcherExecutionContext {
   /// Creates the execution context of the default dispatcher: the one that
   /// [`install_default`](Self::install_default) gives, and else one that
   /// `boundary_factory` makes executors for, whose idle executor `scheduler`
-  /// times out. `manual` has the pinned actors' executors.
+  /// times out and `locks` makes the locks of. `manual` has the pinned actors'
+  /// executors.
   pub(crate) fn new(
     pool_name: String,
     manual: Weak<ManualExecutor<ActorCell>>,
     event_sink: Arc<LockCell<Option<Arc<dyn EventSink>>>>,
     boundary_factory: Option<Arc<dyn DispatcherExecutorFactory>>,
     scheduler: WeakScheduler,
+    locks: Arc<dyn LockFactory>,
   ) -> Self {
     let event_stream =
       Arc::new(LockCell::new(SpinLockFactory.new_lock(), "DispatcherExecutionContext::event_stream", None));
@@ -136,6 +142,7 @@ impl DispatcherExecutionContext {
       boundary_factory,
       boundary_executor,
       scheduler,
+      locks,
       shutdown_timeout: LockCell::new(
         SpinLockFactory.new_lock(),
         "DispatcherExecutionContext::shutdown_timeout",
@@ -203,6 +210,7 @@ impl DispatcherExecutionContext {
         None,
       ),
       scheduler: self.scheduler.clone(),
+      locks: Arc::clone(&self.locks),
       shutdown_timeout: LockCell::new(
         SpinLockFactory.new_lock(),
         "DispatcherExecutionContext::shutdown_timeout",
@@ -327,7 +335,7 @@ impl DispatcherExecutionContext {
       self.pool_name.clone(),
       Arc::clone(factory),
       self.shutdown_timeout.with(|timeout| *timeout),
-      self.scheduler.clone(),
+      LazyDispatcherPrerequisites { scheduler: self.scheduler.clone(), locks: &*self.locks },
     );
     let (chosen, spare) = self.boundary_executor.with(|slot| match slot {
       | Some(existing) => (Arc::clone(existing), Some(made)),

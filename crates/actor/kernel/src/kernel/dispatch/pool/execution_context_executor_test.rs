@@ -40,11 +40,11 @@ use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::dispatch::DispatcherPrerequisites;
 use crate::kernel::execution_host::{catch_unwind, context_id};
 use crate::kernel::message::Message;
-use crate::kernel::sync::Arc;
+use crate::kernel::sync::{Arc, SpinLockFactory};
 use crate::kernel::tests::{ChannelBoundary, CondvarSignal};
 
 fn inline() -> ExecutionContextExecutor {
-  ExecutionContextExecutor::new(Arc::new(InlineTaskExecutor::new()))
+  ExecutionContextExecutor::new(Arc::new(InlineTaskExecutor::new()), &SpinLockFactory)
 }
 
 fn listed(executor: &ExecutionContextExecutor) -> usize {
@@ -122,7 +122,7 @@ fn chain(executor: ExecutionContextExecutor, ran: Arc<AtomicUsize>, left: usize)
 fn a_task_submitted_from_inside_another_one_does_not_nest() {
   let (stack, ran) = (Arc::new(Stack::default()), Arc::new(AtomicUsize::new(0)));
   let context: Arc<dyn TaskExecutor> = Arc::clone(&stack) as Arc<dyn TaskExecutor>;
-  let executor = ExecutionContextExecutor::new(context);
+  let executor = ExecutionContextExecutor::new(context, &SpinLockFactory);
   executor.execute(chain(executor.clone(), Arc::clone(&ran), 100_000)).unwrap();
   assert_eq!(ran.load(Ordering::Acquire), 100_001, "all of them ran before the outermost call returned");
   assert_eq!(stack.highest.load(Ordering::Acquire), 1);
@@ -176,7 +176,7 @@ impl TaskExecutor for Failing {
 fn a_panic_of_the_context_does_not_strand_the_tasks_behind_it() {
   let (failing, trail) = (Arc::new(Failing(Mutex::default())), Trail::default());
   let context: Arc<dyn TaskExecutor> = Arc::clone(&failing) as Arc<dyn TaskExecutor>;
-  let executor = ExecutionContextExecutor::new(context);
+  let executor = ExecutionContextExecutor::new(context, &SpinLockFactory);
   let (inner, seen) = (executor.clone(), trail.clone());
   let inside = Runnable::new(move || {
     failing.0.lock().extend(["the second panic", "the first panic"]);
@@ -206,7 +206,7 @@ fn on_a_host_that_catches_nothing(test: impl FnOnce() + Send + 'static) {
 fn a_panic_that_the_host_does_not_catch_strands_no_task_behind_it() {
   on_a_host_that_catches_nothing(|| {
     let (failing, trail) = (Arc::new(Failing(Mutex::default())), Trail::default());
-    let executor = ExecutionContextExecutor::new(Arc::clone(&failing) as Arc<dyn TaskExecutor>);
+    let executor = ExecutionContextExecutor::new(Arc::clone(&failing) as Arc<dyn TaskExecutor>, &SpinLockFactory);
     let (inner, seen) = (executor.clone(), trail.clone());
     let inside = Runnable::new(move || {
       failing.0.lock().push("the context panics");
@@ -294,7 +294,7 @@ fn an_actor_whose_run_waited_behind_an_uncaught_panic_handles_its_next_message()
 /// caller, whose tasks still do not nest.
 #[test]
 fn callers_without_a_name_are_one_caller() {
-  let (handing, trail) = (Handing::new(), Trail::default());
+  let (handing, trail) = (Handing::new(&SpinLockFactory), Trail::default());
   let first = handing.enter(None, trail.task("the first")).expect("nobody hands over yet");
   assert!(handing.enter(None, trail.task("the second")).is_none());
   assert!(handing.enter(Some(1), trail.task("of a named caller")).is_some());

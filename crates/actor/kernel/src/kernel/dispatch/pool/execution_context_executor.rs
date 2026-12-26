@@ -25,7 +25,7 @@ use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, Rejected
 
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::execution_host::{catch_unwind, ignore_unwind, resume_panic};
-use crate::kernel::sync::{Arc, LockCell, OwnerRecord, SpinLockFactory};
+use crate::kernel::sync::{Arc, LockCell, OwnerRecord};
 
 #[cfg(test)]
 #[path = "execution_context_executor_test.rs"]
@@ -66,8 +66,8 @@ struct Handing {
 }
 
 impl Handing {
-  fn new() -> Self {
-    Self { callers: LockCell::new(SpinLockFactory.new_lock(), "ExecutionContextExecutor::callers", Vec::new()) }
+  fn new(locks: &dyn LockFactory) -> Self {
+    Self { callers: LockCell::new(locks.new_lock(), "ExecutionContextExecutor::callers", Vec::new()) }
   }
 
   /// Lists `caller` and returns `task` for it to hand over. A caller that is
@@ -129,8 +129,8 @@ impl Drop for ListedGuard<'_> {
 }
 
 impl ExecutionContextExecutor {
-  pub(crate) fn new(context: Arc<dyn TaskExecutor>) -> Self {
-    Self { context, handing: Arc::new(Handing::new()) }
+  pub(crate) fn new(context: Arc<dyn TaskExecutor>, locks: &dyn LockFactory) -> Self {
+    Self { context, handing: Arc::new(Handing::new(locks)) }
   }
 
   /// Returns whether the current execution context is actively inside this
