@@ -6,7 +6,7 @@ should_cleanup_system_hook}` in
 `crates/actor/kernel-domain/src/actor/shutdown_hook_policy.rs` (#390).
 
 Source of specification (Quint master):
-`crates/actor/bundle/specs/interface/coordinated_shutdown_system_contract.qnt`:
+`crates/actor/kernel/specs/interface/coordinated_shutdown_system_contract.qnt`:
 * `shouldRegisterSystemHook(jvmShutdownHooks, runByShutdownHook)` and `invariant`
   (`system.systemHookRegistered == shouldRegisterSystemHook(system.jvmShutdownHooks, system.runByShutdownHook)`)
 * `shouldAdmitUserHook(shutdownStarted, hasShutdownHooks)` in `addUserHook` and `reenterAddUserHook`

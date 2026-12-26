@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: Apache-2.0
 /-!
 Pure supervision decision specification translated from the Quint models:
-- `crates/actor/bundle/specs/interface/death_pact_supervision_contract.qnt` (`invI3DefaultStopsDeathPact`,
+- `crates/actor/kernel/specs/interface/death_pact_supervision_contract.qnt` (`invI3DefaultStopsDeathPact`,
   `supervisorDecide`, `invI5CustomRestartBudget`, `invI6CustomResumePreservesBudget`,
   `invI7CustomEscalatePropagatesToParent`)
 - `crates/actor/bundle/specs/interface/escalate_supervision_contract.qnt` (`onlyLocalDecisionsPublish`)

@@ -2,7 +2,7 @@
 Pure specification of closed-mailbox system message routing, rejected-envelope
 dead-letter routing, the run that waits in its mailbox, the messages told to a reference that names
 no actor, and the status word of a mailbox, translated from:
-- `crates/actor/bundle/specs/interface/closed_mailbox_routing_contract.qnt`
+- `crates/actor/kernel/specs/interface/closed_mailbox_routing_contract.qnt`
 - `crates/actor/bundle/specs/interface/mailbox_dead_letter_routing_contract.qnt`
 - `crates/actor/kernel/specs/impl/dispatcher_direct_run_impl.qnt`
 - `crates/actor/bundle/specs/interface/empty_ref_routing_contract.qnt`

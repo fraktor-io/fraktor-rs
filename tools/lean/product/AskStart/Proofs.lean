@@ -1,6 +1,6 @@
 import AskStart.Spec
 
-/- crates/actor/bundle/specs/interface/ask_start_contract.qnt, askZero, askPositive and invariant.
+/- crates/actor/kernel/specs/interface/ask_start_contract.qnt, askZero, askPositive and invariant.
    A terminated recipient fixes the result independently of the timeout.
    For a live recipient, split the two representable timeouts and compare
    the extracted Rust result with the corresponding row of the Quint table. -/

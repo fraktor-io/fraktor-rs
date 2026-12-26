@@ -1,7 +1,7 @@
 /-
 Proofs about `CircuitBreakerMachine` and `ResetTimeoutBackoff`
 (`crates/actor/kernel-domain/src/pattern/`, #1775), against the Spec translated from
-`crates/actor/bundle/specs/interface/circuit_breaker_contract.qnt`:
+`crates/actor/kernel/specs/interface/circuit_breaker_contract.qnt`:
 
 | `circuit_breaker.qnt`                     | theorem                                   |
 |-------------------------------------------|-------------------------------------------|

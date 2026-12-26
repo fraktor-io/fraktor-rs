@@ -25,7 +25,7 @@ mod tests;
 ///
 /// Mirrors the pure configuration gate and hook admission checks of Pekko's
 /// `CoordinatedShutdown` (`CoordinatedShutdown.scala:224-231, 278-296,
-/// 829-874`) and `crates/actor/bundle/specs/interface/coordinated_shutdown_system_contract.qnt`.
+/// 829-874`) and `crates/actor/kernel/specs/interface/coordinated_shutdown_system_contract.qnt`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShutdownHookPolicy;
 

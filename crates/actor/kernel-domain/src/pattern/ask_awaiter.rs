@@ -27,7 +27,7 @@ use super::AwaiterPoll;
 /// every waker it lets go of, so that the slot can drop them after releasing
 /// its lock: a waker's drop is code the ask does not own.
 ///
-/// Mirrors the `awaiter` of `crates/actor/bundle/specs/interface/ask_await_contract.qnt`.
+/// Mirrors the `awaiter` of `crates/actor/kernel/specs/interface/ask_await_contract.qnt`.
 #[derive(PartialEq, Eq)]
 #[cfg_attr(test, derive(Debug))]
 pub enum AskAwaiter<W> {

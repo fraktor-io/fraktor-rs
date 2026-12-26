@@ -1,7 +1,7 @@
 import Aeneas
 /-
 ActorSystem name validation predicate translated from the Quint model
-`crates/actor/bundle/specs/interface/actor_system_name_contract.qnt` (GAP-LC-003, #132),
+`crates/actor/kernel/specs/interface/actor_system_name_contract.qnt` (GAP-LC-003, #132),
 which is checked by Quint Verify and replayed against `ActorSystem::try_new`
 (`crates/actor/kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs`)
 by `crates/actor/bundle/tests/actor_system_name_mbt_test.rs`.

@@ -4,7 +4,7 @@ namespace AskStartSpec
 
 open fraktor_actor_kernel.kernel.pattern.ask_start
 
-/- crates/actor/bundle/specs/interface/ask_start_contract.qnt, ask and invariant.
+/- crates/actor/kernel/specs/interface/ask_start_contract.qnt, ask and invariant.
    For a supported reference, true in the first column represents
    terminatedRecipient (Stopped, Empty or DeadLetters), false represents Live.
    Rust Duration admits Zero and Positive only. The table projects the Quint
