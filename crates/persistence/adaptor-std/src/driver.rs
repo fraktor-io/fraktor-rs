@@ -18,9 +18,9 @@
 
 mod blocking_port_future;
 mod dispatcher_lookup;
-mod serial_task_executor;
+mod serialized_file_work;
 
 pub use blocking_port_future::BlockingPortFuture;
 
 pub(crate) use dispatcher_lookup::dispatcher_of;
-pub(crate) use serial_task_executor::SerialTaskExecutor;
+pub(crate) use serialized_file_work::SerializedFileWork;

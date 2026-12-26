@@ -34,7 +34,7 @@ use fraktor_persistence_port::journal::{
 };
 
 use crate::{
-  driver::{dispatcher_of, BlockingPortFuture, SerialTaskExecutor},
+  driver::{dispatcher_of, BlockingPortFuture, SerializedFileWork},
   storage::atomic_io::{
     atomic_write_file, cleanup_temp_files, decode_next_log_frame, encode_entity_key, encode_log_frame, invalid,
     sync_dir, write_bytes, write_str, Cursor, RootLock,
@@ -143,7 +143,7 @@ impl FileJournal {
           log_state,
         }),
       }),
-      writes: Arc::new(SerialTaskExecutor::new(plugin_dispatcher)),
+      writes: Arc::new(SerializedFileWork::new(plugin_dispatcher)),
       replay_dispatcher,
     })
   }

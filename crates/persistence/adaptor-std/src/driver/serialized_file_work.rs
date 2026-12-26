@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Runs the file work of a store one task at a time, in order, on a dispatcher.
+
+use std::{
+  any::Any,
+  cell::Cell,
+  num::NonZeroUsize,
+  panic::{self, AssertUnwindSafe},
+  sync::Arc,
+};
+
+use fraktor_actor_kernel::kernel::{
+  actor::scheduler::TaskExecutor, execution_context::SerializedSuspendableExecutionContext,
+};
+
+type Task = Box<dyn FnOnce() + Send>;
+
+thread_local! {
+  /// Whether this thread runs a sweep only to drop its tasks.
+  static SWEEP_REFUSED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// A [`SerializedSuspendableExecutionContext`] that drops the tasks of a sweep that its dispatcher
+/// refuses.
+///
+/// The context alone would keep them, and every later task, forever: it stays `On` for a sweep that
+/// never runs (`SerializedSuspendableExecutionContext.scala:93`). A store needs them dropped, because
+/// Pekko gives each file operation to its dispatcher as a `Future` of its own, and one that the
+/// dispatcher refuses fails (`LocalSnapshotStore.scala:64-72`, `Dispatcher.scala:103-118`).
+pub(crate) struct SerializedFileWork(SerializedSuspendableExecutionContext);
+
+impl SerializedFileWork {
+  /// Serializes on `dispatcher`, and gives its thread back after each task.
+  pub(crate) fn new(dispatcher: Arc<dyn TaskExecutor>) -> Self {
+    Self(SerializedSuspendableExecutionContext::new(NonZeroUsize::MIN, Arc::new(SweepContext(dispatcher))))
+  }
+}
+
+impl TaskExecutor for SerializedFileWork {
+  fn execute(&self, task: Task) {
+    self.0.execute(Box::new(move || {
+      if SWEEP_REFUSED.get() {
+        drop(task);
+      } else {
+        task();
+      }
+    }));
+  }
+}
+
+/// The dispatcher as the context sees it: a sweep always runs, if only to drop its tasks.
+struct SweepContext(Arc<dyn TaskExecutor>);
+
+impl TaskExecutor for SweepContext {
+  fn execute(&self, sweep: Task) {
+    let sweep = Sweep(Some(sweep));
+    // The dispatcher logs a refusal before it panics, and `sweep` has dropped the tasks by then.
+    panic::catch_unwind(AssertUnwindSafe(|| self.0.execute(Box::new(move || sweep.run())))).ok();
+  }
+
+  fn report_failure_with_cause(
+    &self,
+    message: Option<&str>,
+    cause_type: &'static str,
+    cause: Option<Box<dyn Any + Send>>,
+  ) {
+    self.0.report_failure_with_cause(message, cause_type, cause);
+  }
+}
+
+struct Sweep(Option<Task>);
+
+impl Sweep {
+  fn run(mut self) {
+    if let Some(sweep) = self.0.take() {
+      sweep();
+    }
+  }
+}
+
+impl Drop for Sweep {
+  fn drop(&mut self) {
+    if let Some(sweep) = self.0.take() {
+      let outer = SWEEP_REFUSED.replace(true);
+      sweep();
+      SWEEP_REFUSED.set(outer);
+    }
+  }
+}

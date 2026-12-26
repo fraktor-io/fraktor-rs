@@ -82,7 +82,8 @@ impl<T> Slot<T> {
 }
 
 /// The work of one future on its way through the dispatcher. A dispatcher that cannot run it drops
-/// it, which completes the future with a failure instead of leaving its waiter behind.
+/// it, which completes the future with a failure, as `Future(...)` fails when its dispatcher refuses it
+/// (`Dispatcher.scala:103-118`).
 struct Job<T> {
   work: Option<(Action<T>, FailureHandler<T>)>,
   slot: Arc<Slot<T>>,
@@ -154,7 +155,9 @@ impl<T: Send + 'static> Future for BlockingPortFuture<T> {
         let slot = Arc::new(Slot::new(cx.waker().clone()));
         this.phase = FuturePhase::InFlight(Arc::clone(&slot));
         let job = Job { work: Some((action, on_failure)), slot };
-        executor.execute(Box::new(move || job.run()));
+        // A dispatcher of the system logs a refusal, drops the job, and panics. The dropped job has
+        // completed the slot, so the panic goes no further than the failed future.
+        panic::catch_unwind(AssertUnwindSafe(|| executor.execute(Box::new(move || job.run())))).ok();
         Poll::Pending
       },
       | FuturePhase::InFlight(slot) => {

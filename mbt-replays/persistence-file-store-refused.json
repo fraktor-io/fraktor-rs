@@ -1,0 +1,16 @@
+{
+  "spec": "crates/persistence/adaptor-std/specs/interface/persistence_file_store_refused_contract.qnt",
+  "source": "crates/persistence/adaptor-std/tests/quint_replays/persistence_file_store_refused_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-adaptor-std",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "persistence-file-store-refused-mutants"
+  ],
+  "package": "fraktor-persistence-adaptor-std",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Persistence std driver MBT",
+  "test": "persistence_file_store_refused_mbt_test::persistence_file_store_refused_matches_quint_spec"
+}

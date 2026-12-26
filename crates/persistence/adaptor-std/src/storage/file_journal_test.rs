@@ -719,9 +719,9 @@ fn reads_run_in_parallel_with_blocked_write_while_writes_and_deletes_serialize()
     started_tx.send(()).ok();
     release_rx.recv().expect("released");
   }));
-  started_rx.recv().expect("write worker blocked");
+  started_rx.recv().expect("line of writes blocked");
 
-  // A write for PID A blocks behind the held write worker.
+  // A write for PID A waits behind the task that holds the line of writes.
   let blocked_write = JournalWriteBatch::new("late".into(), vec![record("late", 1)]).expect("batch");
   assert_eq!(hasty.drive(journal.write_messages(vec![blocked_write])), Err(()));
 
@@ -732,7 +732,7 @@ fn reads_run_in_parallel_with_blocked_write_while_writes_and_deletes_serialize()
   assert_eq!(replayed[0].sequence_nr, 1);
   assert_eq!(hasty.drive(journal.read_highest_sequence_nr("late", 0)).expect("parallel highest late"), Ok(0));
 
-  // A delete still serializes on the write worker behind the blocked write.
+  // A delete still waits in the line of writes behind the blocked write.
   assert_eq!(hasty.drive(journal.delete_messages_to("other", 1)), Err(()));
 
   // Once unblocked, the queued write and delete complete in order.
