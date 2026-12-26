@@ -236,6 +236,149 @@ where
   state
 }
 
+/// Classification of a single normalized changed path for the `quint-pr-checks` CI job (#2879).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuintPrPathKind {
+  /// Empty, absolute, or containing a `..` segment.
+  InvalidPath,
+  /// `*.qnt`
+  QuintSpec,
+  /// `quint-fixtures/**`
+  QuintFixture,
+  /// `quint-verify/**` or `quint-verify.json`
+  QuintVerify,
+  /// `mbt-replays/**` or `mbt-replays.json`
+  MbtReplay,
+  /// Scripts, checker sources, Node packages, and CI files that `quint-pr-checks` runs.
+  QuintTooling,
+  /// `*_traces.json`
+  TraceJson,
+  /// `{crates,tools,examples}/**/*.json`
+  ScopedJson,
+  /// Any other path.
+  Other,
+}
+
+/// Summary of the diff between base and head for `quint-pr-checks`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuintPrDiffState {
+  /// Diff failed, base SHA was missing/zero, or target branch was not `main`.
+  Unavailable,
+  /// Diff succeeded with zero changed paths.
+  Empty,
+  /// Diff succeeded with at least one path and none is an input of `quint-pr-checks`.
+  NoQuintCheckPath,
+  /// Diff succeeded with at least one path that is an input of `quint-pr-checks`.
+  HasQuintCheckPath,
+}
+
+/// Pure inputs to `should_run_quint_pr_checks`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QuintPrChecksInput {
+  pub event: EventKind,
+  pub docs_only: bool,
+  pub diff: QuintPrDiffState,
+}
+
+/// Whether a single path kind forces `quint-pr-checks` to run.
+pub fn path_requires_quint_pr_checks(kind: QuintPrPathKind) -> bool {
+  match kind {
+    | QuintPrPathKind::Other => false,
+    | QuintPrPathKind::InvalidPath
+    | QuintPrPathKind::QuintSpec
+    | QuintPrPathKind::QuintFixture
+    | QuintPrPathKind::QuintVerify
+    | QuintPrPathKind::MbtReplay
+    | QuintPrPathKind::QuintTooling
+    | QuintPrPathKind::TraceJson
+    | QuintPrPathKind::ScopedJson => true,
+  }
+}
+
+/// Folds one classified path into the accumulated `QuintPrDiffState`.
+pub fn combine_quint_pr_path(state: QuintPrDiffState, kind: QuintPrPathKind) -> QuintPrDiffState {
+  match state {
+    | QuintPrDiffState::Unavailable => QuintPrDiffState::Unavailable,
+    | QuintPrDiffState::HasQuintCheckPath => QuintPrDiffState::HasQuintCheckPath,
+    | QuintPrDiffState::Empty | QuintPrDiffState::NoQuintCheckPath => {
+      if path_requires_quint_pr_checks(kind) {
+        QuintPrDiffState::HasQuintCheckPath
+      } else {
+        QuintPrDiffState::NoQuintCheckPath
+      }
+    },
+  }
+}
+
+/// Fail-closed decision on whether `quint-pr-checks` must run. Only pull requests run it.
+pub fn should_run_quint_pr_checks(input: QuintPrChecksInput) -> bool {
+  match input.event {
+    | EventKind::MergeGroup | EventKind::Schedule | EventKind::WorkflowDispatch | EventKind::Other => false,
+    | EventKind::PullRequest => {
+      if input.docs_only {
+        return false;
+      }
+      match input.diff {
+        | QuintPrDiffState::NoQuintCheckPath => false,
+        | QuintPrDiffState::Unavailable | QuintPrDiffState::Empty | QuintPrDiffState::HasQuintCheckPath => true,
+      }
+    },
+  }
+}
+
+/// Classifies a normalized path (trimmed, `/` separators, no leading `./`) as
+/// `_is_quint_pr_check_path` in `scripts/select_pr_ci_jobs.py` does.
+pub fn classify_quint_pr_path(path: &str) -> QuintPrPathKind {
+  if path.is_empty() || path.starts_with('/') || path.split('/').any(|seg| seg == "..") {
+    return QuintPrPathKind::InvalidPath;
+  }
+  if path.ends_with(".qnt") {
+    return QuintPrPathKind::QuintSpec;
+  }
+  if path.starts_with("quint-fixtures/") {
+    return QuintPrPathKind::QuintFixture;
+  }
+  if path == "quint-verify.json" || path.starts_with("quint-verify/") {
+    return QuintPrPathKind::QuintVerify;
+  }
+  if path == "mbt-replays.json" || path.starts_with("mbt-replays/") {
+    return QuintPrPathKind::MbtReplay;
+  }
+  if is_quint_tooling_path(path) {
+    return QuintPrPathKind::QuintTooling;
+  }
+  if path.ends_with("_traces.json") {
+    return QuintPrPathKind::TraceJson;
+  }
+  if path.ends_with(".json") && ["crates/", "tools/", "examples/"].iter().any(|dir| path.starts_with(dir)) {
+    return QuintPrPathKind::ScopedJson;
+  }
+  QuintPrPathKind::Other
+}
+
+fn is_quint_tooling_path(path: &str) -> bool {
+  matches!(
+    path,
+    "tools/xtask/Cargo.lock"
+      | "tools/xtask/src/bin/quint-pr-specs.rs"
+      | "tools/xtask/src/quint_content.rs"
+      | "tools/xtask/xtask/src/main.rs"
+      | "scripts/quint-check-specs.sh"
+      | "scripts/select_pr_ci_jobs.py"
+      | "package.json"
+      | "package-lock.json"
+      | ".github/workflows/ci.yml"
+  ) || [
+    "tools/xtask/quint-pr-specs-domain/",
+    "tools/xtask/xtask/src/quint_fixtures",
+    "tools/xtask/quint-fixtures-domain/",
+    "patches/",
+    ".github/actions/quint-evaluator/",
+  ]
+  .iter()
+  .any(|prefix| path.starts_with(prefix))
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -343,5 +486,124 @@ mod tests {
       check_gate_verdict(JobOutcome::Success, JobOutcome::Success, false, JobOutcome::Failure),
       GateVerdict::Fail
     );
+  }
+
+  const QUINT_PR_KINDS: [QuintPrPathKind; 9] = [
+    QuintPrPathKind::InvalidPath,
+    QuintPrPathKind::QuintSpec,
+    QuintPrPathKind::QuintFixture,
+    QuintPrPathKind::QuintVerify,
+    QuintPrPathKind::MbtReplay,
+    QuintPrPathKind::QuintTooling,
+    QuintPrPathKind::TraceJson,
+    QuintPrPathKind::ScopedJson,
+    QuintPrPathKind::Other,
+  ];
+  const QUINT_PR_DIFFS: [QuintPrDiffState; 4] = [
+    QuintPrDiffState::Unavailable,
+    QuintPrDiffState::Empty,
+    QuintPrDiffState::NoQuintCheckPath,
+    QuintPrDiffState::HasQuintCheckPath,
+  ];
+
+  #[test]
+  fn classifies_quint_pr_paths() {
+    let cases = [
+      ("", QuintPrPathKind::InvalidPath),
+      ("/crates/actor/src/lib.rs", QuintPrPathKind::InvalidPath),
+      ("..", QuintPrPathKind::InvalidPath),
+      ("../lib.rs", QuintPrPathKind::InvalidPath),
+      ("crates/../lib.rs", QuintPrPathKind::InvalidPath),
+      ("crates/..", QuintPrPathKind::InvalidPath),
+      ("crates/actor/kernel/specs/impl/a_impl.qnt", QuintPrPathKind::QuintSpec),
+      (".qnt", QuintPrPathKind::QuintSpec),
+      ("quint-fixtures/a.json", QuintPrPathKind::QuintFixture),
+      ("quint-verify/a.json", QuintPrPathKind::QuintVerify),
+      ("quint-verify.json", QuintPrPathKind::QuintVerify),
+      ("mbt-replays/a.json", QuintPrPathKind::MbtReplay),
+      ("mbt-replays.json", QuintPrPathKind::MbtReplay),
+      ("tools/xtask/Cargo.lock", QuintPrPathKind::QuintTooling),
+      ("tools/xtask/src/bin/quint-pr-specs.rs", QuintPrPathKind::QuintTooling),
+      ("tools/xtask/quint-pr-specs-domain/src/lib.rs", QuintPrPathKind::QuintTooling),
+      ("tools/xtask/src/quint_content.rs", QuintPrPathKind::QuintTooling),
+      ("tools/xtask/xtask/src/main.rs", QuintPrPathKind::QuintTooling),
+      ("tools/xtask/xtask/src/quint_fixtures.rs", QuintPrPathKind::QuintTooling),
+      ("tools/xtask/xtask/src/quint_fixtures/run.rs", QuintPrPathKind::QuintTooling),
+      ("tools/xtask/quint-fixtures-domain/src/lib.rs", QuintPrPathKind::QuintTooling),
+      ("scripts/quint-check-specs.sh", QuintPrPathKind::QuintTooling),
+      ("scripts/select_pr_ci_jobs.py", QuintPrPathKind::QuintTooling),
+      ("package.json", QuintPrPathKind::QuintTooling),
+      ("package-lock.json", QuintPrPathKind::QuintTooling),
+      ("patches/quint.patch", QuintPrPathKind::QuintTooling),
+      (".github/actions/quint-evaluator/action.yml", QuintPrPathKind::QuintTooling),
+      (".github/workflows/ci.yml", QuintPrPathKind::QuintTooling),
+      ("docs/a_traces.json", QuintPrPathKind::TraceJson),
+      ("crates/actor/kernel/tests/a_traces.json", QuintPrPathKind::TraceJson),
+      ("crates/actor/kernel/tests/a.json", QuintPrPathKind::ScopedJson),
+      ("tools/a.json", QuintPrPathKind::ScopedJson),
+      ("examples/a/b.json", QuintPrPathKind::ScopedJson),
+      ("crates/actor/kernel/src/lib.rs", QuintPrPathKind::Other),
+      ("crates/actor/..hidden/lib.rs", QuintPrPathKind::Other),
+      ("docs/a.json", QuintPrPathKind::Other),
+      ("docs/quint-verify.json", QuintPrPathKind::Other),
+      ("quint-fixtures", QuintPrPathKind::Other),
+      ("website/package.json", QuintPrPathKind::Other),
+      (".github/workflows/lean-verify.yml", QuintPrPathKind::Other),
+      ("a.qnt.md", QuintPrPathKind::Other),
+    ];
+    for (path, expected) in cases {
+      assert_eq!(classify_quint_pr_path(path), expected, "{path}");
+    }
+    for kind in QUINT_PR_KINDS {
+      assert!(cases.iter().any(|(_, expected)| *expected == kind), "no path for {kind:?}");
+      assert_eq!(path_requires_quint_pr_checks(kind), kind != QuintPrPathKind::Other, "{kind:?}");
+    }
+  }
+
+  #[test]
+  fn combining_quint_pr_paths_never_loses_a_required_run() {
+    let runs =
+      |diff| should_run_quint_pr_checks(QuintPrChecksInput { event: EventKind::PullRequest, docs_only: false, diff });
+    for kind in QUINT_PR_KINDS {
+      let fresh = if kind == QuintPrPathKind::Other {
+        QuintPrDiffState::NoQuintCheckPath
+      } else {
+        QuintPrDiffState::HasQuintCheckPath
+      };
+      for (state, expected) in [
+        (QuintPrDiffState::Unavailable, QuintPrDiffState::Unavailable),
+        (QuintPrDiffState::HasQuintCheckPath, QuintPrDiffState::HasQuintCheckPath),
+        (QuintPrDiffState::Empty, fresh),
+        (QuintPrDiffState::NoQuintCheckPath, fresh),
+      ] {
+        let combined = combine_quint_pr_path(state, kind);
+        assert_eq!(combined, expected, "{state:?} + {kind:?}");
+        // An empty diff runs fail-closed, so only a non-empty diff is monotone.
+        assert!(state == QuintPrDiffState::Empty || !runs(state) || runs(combined), "{state:?} + {kind:?}");
+      }
+    }
+  }
+
+  #[test]
+  fn quint_pr_checks_run_only_on_pull_requests_and_fail_closed() {
+    for event in [
+      EventKind::PullRequest,
+      EventKind::MergeGroup,
+      EventKind::Schedule,
+      EventKind::WorkflowDispatch,
+      EventKind::Other,
+    ] {
+      for docs_only in [false, true] {
+        for diff in QUINT_PR_DIFFS {
+          let expected =
+            event == EventKind::PullRequest && !docs_only && diff != QuintPrDiffState::NoQuintCheckPath;
+          assert_eq!(
+            should_run_quint_pr_checks(QuintPrChecksInput { event, docs_only, diff }),
+            expected,
+            "{event:?} docs_only={docs_only} {diff:?}"
+          );
+        }
+      }
+    }
   }
 }

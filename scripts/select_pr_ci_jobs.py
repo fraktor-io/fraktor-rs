@@ -368,7 +368,11 @@ def _is_quint_pr_check_path(path: str) -> bool:
 
 
 def needs_quint_pr_checks(event: str, paths: Iterable[str] | None, *, base_ref: str = "main") -> bool:
-    """Fail-closed decision on whether `quint-pr-checks` must run on a pull_request (#2879)."""
+    """Fail-closed decision on whether `quint-pr-checks` must run on a pull_request (#2879).
+
+    Mirrors `tools_check_domain::should_run_quint_pr_checks` (proved in `tools/lean/tooling/ToolsCheck.lean`);
+    `scope_select_parity.rs` keeps both in step.
+    """
     if docs_only(event, paths, base_ref=base_ref) or event != "pull_request":
         return False
     if _normalize_base_ref(event, base_ref) != "main" or paths is None:

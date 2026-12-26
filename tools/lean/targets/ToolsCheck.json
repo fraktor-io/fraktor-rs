@@ -12,7 +12,7 @@
   "axioms_file": "tooling/ToolsCheck/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/tools-check-domain",
-    "start_from": "crate::path_requires_check_tools,crate::combine_path,crate::should_run_check_tools,crate::check_gate_verdict",
+    "start_from": "crate::path_requires_check_tools,crate::combine_path,crate::should_run_check_tools,crate::check_gate_verdict,crate::path_requires_quint_pr_checks,crate::combine_quint_pr_path,crate::should_run_quint_pr_checks",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "ToolsCheck.llbc",
