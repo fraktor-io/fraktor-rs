@@ -1,0 +1,24 @@
+category: Temporary
+topic: A pool can be found for a moment before its head has started
+pekko_source: >-
+  actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:130-131,144,
+  actor/src/main/scala/org/apache/pekko/actor/dungeon/Children.scala:321,348
+current_behavior: >-
+  In Pekko, provider.actorOf starts the cell of a pool (cell.start()) and then puts it
+  in the place of the UnstartedCell (u.replaceWith(cell)), which hands over what the
+  pool was sent meanwhile. Only then does initChild file the pool under its parent, and
+  the start() that follows is empty. In fraktor, start_new_pool in routing.rs makes the
+  first routees and watches them on the cell of the head before others can find the
+  pool, as Pekko does (#3052), but it files the head (publish_actor) before it starts it
+  (point_and_enqueue_create) and routes the messages it held (endpoint.started). A
+  lookup from another thread between the two finds a pool that has not started yet.
+  What that thread sends waits for the start, behind what came before. If the dispatcher
+  then refuses the start, that thread holds a pool that never starts, where a lookup in
+  Pekko finds nothing. No counted case observes this difference.
+issue: '#3141'
+resolution_plan: >-
+  Start the head and route what it held before its parent files it, as
+  RepointableActorRef.scala:130-131 and Children.scala:348 do, and test that a lookup
+  from another thread never finds a pool whose dispatcher refuses its start. #3141
+  tracks this.
+status: open
