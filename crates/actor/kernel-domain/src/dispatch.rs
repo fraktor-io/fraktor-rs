@@ -19,6 +19,7 @@
 //! policies, and executor lifecycle.
 
 mod actor_executor_placement;
+mod application_claim;
 mod creation_join;
 mod default_dispatcher_policy;
 mod dispatcher_kind_tag;
@@ -30,6 +31,7 @@ mod execution_context_target;
 mod fifo_policy;
 mod lifecycle_step;
 pub mod mailbox;
+mod module_dispatcher_policy;
 mod observer_lifecycle;
 mod push_timeout;
 mod shutdown_schedule;
@@ -42,6 +44,7 @@ mod dispatcher_ref_test;
 mod dispatcher_selection_test;
 
 pub use actor_executor_placement::ActorExecutorPlacement;
+pub use application_claim::ApplicationClaim;
 pub use creation_join::CreationJoin;
 pub use default_dispatcher_policy::DefaultDispatcherPolicy;
 pub use dispatcher_kind_tag::DispatcherKindTag;
@@ -52,6 +55,7 @@ pub use dispatcher_selection::DispatcherSelection;
 pub use execution_context_target::ExecutionContextTarget;
 pub use fifo_policy::FifoPolicy;
 pub use lifecycle_step::LifecycleStep;
+pub use module_dispatcher_policy::ModuleDispatcherPolicy;
 pub use observer_lifecycle::ObserverLifecycle;
 pub use push_timeout::PushTimeout;
 pub use shutdown_schedule::ShutdownSchedule;

@@ -210,11 +210,18 @@ inductive actor.system_terminate_decision.SystemTerminateDecision where
 | TerminateAndExit : actor.system_terminate_decision.SystemTerminateDecision
 
 /-- [fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot]
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 30:0-33:1
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 31:0-34:1
     Visibility: public -/
 structure actor.wheel_slot.WheelSlot where
   offset : Std.I32
   bucket : Std.Usize
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn]
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 32:0-35:1
+    Visibility: public -/
+structure actor.wheel_turn.WheelTurn where
+  holder : Option Std.Usize
+  turned_away : Bool
 
 /-- [fraktor_actor_kernel_domain::dispatch::actor_executor_placement::ActorExecutorPlacement]
     Source: 'crates/actor/kernel-domain/src/dispatch/actor_executor_placement.rs', lines 23:0-30:1
@@ -225,6 +232,31 @@ inductive dispatch.actor_executor_placement.ActorExecutorPlacement where
 | DedicatedPinnedExecutor :
   dispatch.actor_executor_placement.ActorExecutorPlacement
 | Manual : dispatch.actor_executor_placement.ActorExecutorPlacement
+
+/-- [fraktor_actor_kernel_domain::dispatch::dispatcher_kind_tag::DispatcherKindTag]
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_kind_tag.rs', lines 24:0-37:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dispatch.dispatcher_kind_tag.DispatcherKindTag where
+| Default : dispatch.dispatcher_kind_tag.DispatcherKindTag
+| ForkJoin : dispatch.dispatcher_kind_tag.DispatcherKindTag
+| Pinned : dispatch.dispatcher_kind_tag.DispatcherKindTag
+| Balancing : dispatch.dispatcher_kind_tag.DispatcherKindTag
+| Manual : dispatch.dispatcher_kind_tag.DispatcherKindTag
+| CallingThread : dispatch.dispatcher_kind_tag.DispatcherKindTag
+
+/-- [fraktor_actor_kernel_domain::dispatch::application_claim::ApplicationClaim]
+    Source: 'crates/actor/kernel-domain/src/dispatch/application_claim.rs', lines 24:0-31:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dispatch.application_claim.ApplicationClaim where
+| Unnamed : dispatch.application_claim.ApplicationClaim
+| Named :
+  dispatch.dispatcher_kind_tag.DispatcherKindTag →
+  dispatch.application_claim.ApplicationClaim
+| Registered :
+  dispatch.dispatcher_kind_tag.DispatcherKindTag →
+  dispatch.application_claim.ApplicationClaim
 
 /-- [fraktor_actor_kernel_domain::dispatch::creation_join::CreationJoin]
     Source: 'crates/actor/kernel-domain/src/dispatch/creation_join.rs', lines 29:0-37:1
@@ -240,18 +272,6 @@ inductive dispatch.creation_join.CreationJoin where
     Visibility: public -/
 @[reducible]
 def dispatch.default_dispatcher_policy.DefaultDispatcherPolicy := Unit
-
-/-- [fraktor_actor_kernel_domain::dispatch::dispatcher_kind_tag::DispatcherKindTag]
-    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_kind_tag.rs', lines 24:0-37:1
-    Visibility: public -/
-@[discriminant isize]
-inductive dispatch.dispatcher_kind_tag.DispatcherKindTag where
-| Default : dispatch.dispatcher_kind_tag.DispatcherKindTag
-| ForkJoin : dispatch.dispatcher_kind_tag.DispatcherKindTag
-| Pinned : dispatch.dispatcher_kind_tag.DispatcherKindTag
-| Balancing : dispatch.dispatcher_kind_tag.DispatcherKindTag
-| Manual : dispatch.dispatcher_kind_tag.DispatcherKindTag
-| CallingThread : dispatch.dispatcher_kind_tag.DispatcherKindTag
 
 /-- [fraktor_actor_kernel_domain::dispatch::execution_context_target::ExecutionContextTarget]
     Source: 'crates/actor/kernel-domain/src/dispatch/execution_context_target.rs', lines 22:0-38:1
@@ -412,6 +432,12 @@ inductive dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute where
     Visibility: public -/
 @[reducible]
 def dispatch.mailbox.waiting_run_word.WaitingRunWord := Std.U32
+
+/-- [fraktor_actor_kernel_domain::dispatch::module_dispatcher_policy::ModuleDispatcherPolicy]
+    Source: 'crates/actor/kernel-domain/src/dispatch/module_dispatcher_policy.rs', lines 34:0-34:34
+    Visibility: public -/
+@[reducible]
+def dispatch.module_dispatcher_policy.ModuleDispatcherPolicy := Unit
 
 /-- [fraktor_actor_kernel_domain::dispatch::observer_lifecycle::ObserverLifecycle]
     Source: 'crates/actor/kernel-domain/src/dispatch/observer_lifecycle.rs', lines 31:0-44:1
