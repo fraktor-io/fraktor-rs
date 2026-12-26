@@ -1128,6 +1128,12 @@ impl<C: MailboxCell> Mailbox<C> {
     nodes.into_iter().map(put_back).collect()
   }
 
+  /// Leaves `message` alone on the list, in place of what waits there.
+  pub(crate) fn replace_system_messages(&self, message: SystemMessage) {
+    drop(self.system.take());
+    assert!(self.system.push(message).is_ok(), "the mailbox is open");
+  }
+
   /// Takes the actor out of its slot, panicking when it is absent.
   pub(crate) fn take_cell(&self) -> boxed::Box<C> {
     let super::AcquireCell::Acquired(cell) = self.acquire_cell_for_run() else {

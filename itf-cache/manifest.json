@@ -37072,6 +37072,138 @@
       "qnt_closure_hash": "6ac32a5662c614d7960d8ccd2e70c3eb5a0f1e414a903c97f9d97e491b1a3ebf",
       "itf_json_hash": "c6275722ee9f8709ebf030e040ad9eee258d527ab33ada2fa2640b5b7c029bf3"
     },
+    "create_failure_boundary/aCarriedFailureKeepsItsActorTest": {
+      "spec": "crates/actor/kernel/specs/boundary/create_failure_boundary.qnt",
+      "trace": "itf-cache/traces/create_failure_boundary/aCarriedFailureKeepsItsActorTest.itf.json",
+      "kind": "test",
+      "test": "aCarriedFailureKeepsItsActorTest",
+      "seed": "0x2933",
+      "max_samples": 1,
+      "qnt_closure_hash": "f6f72b68cf16f619b037efc6bcd84fd8ded2002a858000014fc8002245e509ce",
+      "itf_json_hash": "681ab833ff948fcf4b1493195af036b0784c8ca70ad7edc2e337c0c0e646b77d"
+    },
+    "create_failure_boundary/aCreateWithAFailureMakesNoActorTest": {
+      "spec": "crates/actor/kernel/specs/boundary/create_failure_boundary.qnt",
+      "trace": "itf-cache/traces/create_failure_boundary/aCreateWithAFailureMakesNoActorTest.itf.json",
+      "kind": "test",
+      "test": "aCreateWithAFailureMakesNoActorTest",
+      "seed": "0x2933",
+      "max_samples": 1,
+      "qnt_closure_hash": "f6f72b68cf16f619b037efc6bcd84fd8ded2002a858000014fc8002245e509ce",
+      "itf_json_hash": "7e2fd2839de4891f3424af841af5fc451b8556f391de37793de8de132e22b2fd"
+    },
+    "create_failure_boundary/aLiveActorRaisesTheCarriedFailureTest": {
+      "spec": "crates/actor/kernel/specs/boundary/create_failure_boundary.qnt",
+      "trace": "itf-cache/traces/create_failure_boundary/aLiveActorRaisesTheCarriedFailureTest.itf.json",
+      "kind": "test",
+      "test": "aLiveActorRaisesTheCarriedFailureTest",
+      "seed": "0x2933",
+      "max_samples": 1,
+      "qnt_closure_hash": "f6f72b68cf16f619b037efc6bcd84fd8ded2002a858000014fc8002245e509ce",
+      "itf_json_hash": "9cd17b48ab24271dfe53b42130761c3a73fa7c46f1188b8f7e4f8f2658390790"
+    },
+    "create_failure_boundary/aRaisedFailureKeepsItsActorTest": {
+      "spec": "crates/actor/kernel/specs/boundary/create_failure_boundary.qnt",
+      "trace": "itf-cache/traces/create_failure_boundary/aRaisedFailureKeepsItsActorTest.itf.json",
+      "kind": "test",
+      "test": "aRaisedFailureKeepsItsActorTest",
+      "seed": "0x2933",
+      "max_samples": 1,
+      "qnt_closure_hash": "f6f72b68cf16f619b037efc6bcd84fd8ded2002a858000014fc8002245e509ce",
+      "itf_json_hash": "7750b2ab42ec2153ad4d455d55904a2b094c6aa6bffdbe8264b98957e51e26ac"
+    },
+    "create_failure_boundary/aRaisedFailureNamesItsOwnActorTest": {
+      "spec": "crates/actor/kernel/specs/boundary/create_failure_boundary.qnt",
+      "trace": "itf-cache/traces/create_failure_boundary/aRaisedFailureNamesItsOwnActorTest.itf.json",
+      "kind": "test",
+      "test": "aRaisedFailureNamesItsOwnActorTest",
+      "seed": "0x2933",
+      "max_samples": 1,
+      "qnt_closure_hash": "f6f72b68cf16f619b037efc6bcd84fd8ded2002a858000014fc8002245e509ce",
+      "itf_json_hash": "9f6ad4f22bcdad23bd95ae9abf87ab480973503b5810734781cc8338508b6282"
+    },
+    "create_failure_boundary/aRestartedStartWaitsForItsChildTest": {
+      "spec": "crates/actor/kernel/specs/boundary/create_failure_boundary.qnt",
+      "trace": "itf-cache/traces/create_failure_boundary/aRestartedStartWaitsForItsChildTest.itf.json",
+      "kind": "test",
+      "test": "aRestartedStartWaitsForItsChildTest",
+      "seed": "0x2933",
+      "max_samples": 1,
+      "qnt_closure_hash": "f6f72b68cf16f619b037efc6bcd84fd8ded2002a858000014fc8002245e509ce",
+      "itf_json_hash": "c011a3e8be8bcb3fc75c9b4459511324c782997b7f6acf8dea1a6ef488d5e0f3"
+    },
+    "create_failure_boundary/aWaitingActorRaisesTheCarriedFailureTest": {
+      "spec": "crates/actor/kernel/specs/boundary/create_failure_boundary.qnt",
+      "trace": "itf-cache/traces/create_failure_boundary/aWaitingActorRaisesTheCarriedFailureTest.itf.json",
+      "kind": "test",
+      "test": "aWaitingActorRaisesTheCarriedFailureTest",
+      "seed": "0x2933",
+      "max_samples": 1,
+      "qnt_closure_hash": "f6f72b68cf16f619b037efc6bcd84fd8ded2002a858000014fc8002245e509ce",
+      "itf_json_hash": "debb03f029788bb86cb276f522ad874bac0af70afd1f351ee9096996b8b016ea"
+    },
+    "create_failure_boundary/init": {
+      "spec": "crates/actor/kernel/specs/boundary/create_failure_boundary.qnt",
+      "trace": "itf-cache/traces/create_failure_boundary/init.itf.json",
+      "kind": "run",
+      "init": "init",
+      "seed": "0x2933",
+      "max_samples": 60,
+      "max_steps": 4,
+      "mbt": true,
+      "qnt_closure_hash": "f6f72b68cf16f619b037efc6bcd84fd8ded2002a858000014fc8002245e509ce",
+      "itf_json_hash": "26919de5a7865f607f9369aeab23c56cd24f27a5b96bd2576f30b43feb86e28f"
+    },
+    "create_failure_boundary/mutantCreateRenamesTest": {
+      "spec": "crates/actor/kernel/specs/boundary/create_failure_boundary.qnt",
+      "trace": "itf-cache/traces/create_failure_boundary/mutantCreateRenamesTest.itf.json",
+      "kind": "test",
+      "test": "mutantCreateRenamesTest",
+      "seed": "0x2933",
+      "max_samples": 1,
+      "qnt_closure_hash": "f6f72b68cf16f619b037efc6bcd84fd8ded2002a858000014fc8002245e509ce",
+      "itf_json_hash": "448cf703d7effc648c41df90281a5f529871fa1fea2f9a4662d098e529934390"
+    },
+    "create_failure_boundary/mutantDropWhileAliveTest": {
+      "spec": "crates/actor/kernel/specs/boundary/create_failure_boundary.qnt",
+      "trace": "itf-cache/traces/create_failure_boundary/mutantDropWhileAliveTest.itf.json",
+      "kind": "test",
+      "test": "mutantDropWhileAliveTest",
+      "seed": "0x2933",
+      "max_samples": 1,
+      "qnt_closure_hash": "f6f72b68cf16f619b037efc6bcd84fd8ded2002a858000014fc8002245e509ce",
+      "itf_json_hash": "39b8f8b4444a84b0f15f9bad6d24440aadb2b298101ac908e5cf1a5e40e3e696"
+    },
+    "create_failure_boundary/mutantDropWhileWaitingTest": {
+      "spec": "crates/actor/kernel/specs/boundary/create_failure_boundary.qnt",
+      "trace": "itf-cache/traces/create_failure_boundary/mutantDropWhileWaitingTest.itf.json",
+      "kind": "test",
+      "test": "mutantDropWhileWaitingTest",
+      "seed": "0x2933",
+      "max_samples": 1,
+      "qnt_closure_hash": "f6f72b68cf16f619b037efc6bcd84fd8ded2002a858000014fc8002245e509ce",
+      "itf_json_hash": "f16ddfbc97827ff873037e20cba3cacd401887a5cde2905532765d97d5c655c4"
+    },
+    "create_failure_boundary/mutantMakeTheActorTest": {
+      "spec": "crates/actor/kernel/specs/boundary/create_failure_boundary.qnt",
+      "trace": "itf-cache/traces/create_failure_boundary/mutantMakeTheActorTest.itf.json",
+      "kind": "test",
+      "test": "mutantMakeTheActorTest",
+      "seed": "0x2933",
+      "max_samples": 1,
+      "qnt_closure_hash": "f6f72b68cf16f619b037efc6bcd84fd8ded2002a858000014fc8002245e509ce",
+      "itf_json_hash": "8d4f56a7d46885955417f79815ccf02048d242b6995826c86d3de9bb1bd859d5"
+    },
+    "create_failure_boundary/mutantReceiveRenamesTest": {
+      "spec": "crates/actor/kernel/specs/boundary/create_failure_boundary.qnt",
+      "trace": "itf-cache/traces/create_failure_boundary/mutantReceiveRenamesTest.itf.json",
+      "kind": "test",
+      "test": "mutantReceiveRenamesTest",
+      "seed": "0x2933",
+      "max_samples": 1,
+      "qnt_closure_hash": "f6f72b68cf16f619b037efc6bcd84fd8ded2002a858000014fc8002245e509ce",
+      "itf_json_hash": "7174bbd13865517e0292da2681cfa932aef1cabbfb6fd63762c026d582cf6be0"
+    },
     "io_tls_impl/bufferOverflowTest": {
       "spec": "crates/stream/kernel/specs/impl/io_tls_impl.qnt",
       "trace": "itf-cache/traces/io_tls_impl/bufferOverflowTest.itf.json",

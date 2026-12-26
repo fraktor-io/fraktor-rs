@@ -61,6 +61,7 @@ mod child_creation_test;
 #[cfg(feature = "test-support")]
 mod child_name_reservation_mbt_test;
 mod constructor_children_mbt_test;
+mod create_failure_mbt_test;
 mod creation_window_test;
 mod deadline_order_test;
 mod death_watch_mbt_test;

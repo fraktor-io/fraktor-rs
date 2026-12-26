@@ -3243,15 +3243,55 @@ impl SharedTables {
     mailbox: &Mailbox<ActorCell>,
     failure: Option<ActorInitializationError>,
   ) {
+    if let Some(failure) = failure {
+      self.raise_carried_failure(cell, mailbox, failure);
+      return;
+    }
     if cell.is_created() || cell.has_failed_start() {
       return;
     }
     if let Some(entry_is_new) = self.open_parent_entry(cell.self_ref()) {
-      if let Some(failure) = failure {
-        cell.hold_carried_failure(failure);
-      }
       self.create_now(cell, mailbox, entry_is_new);
     }
+  }
+
+  /// Raises the failure that `Create` carries. `create` throws it before it looks
+  /// at the actor (`ActorCell.scala:668`), and `Create` does not wait while the
+  /// actor waits for its children (`SystemMessage.scala:226`). So an actor that is
+  /// there keeps its instance until its supervisor decides.
+  fn raise_carried_failure(
+    &self,
+    cell: &mut ActorCell,
+    mailbox: &Mailbox<ActorCell>,
+    failure: ActorInitializationError,
+  ) {
+    if !cell.is_created() {
+      // The failure takes the place of what the mailbox threw, which a restart
+      // would raise otherwise.
+      drop(cell.take_creation_failure());
+      cell.record_start_failure();
+    }
+    let child = cell.self_ref();
+    let origin = CauseOrigin::new(Self::named_path(&failure, &child), InitializationWrapper::Whole);
+    let failure = Failure {
+      child,
+      kind: FailureKind::Initialization,
+      cause_name: ACTOR_INITIALIZATION_CAUSE,
+      message: Some(failure.to_string()),
+      cause_type: any::type_name::<ActorInitializationError>(),
+      cause_payload: Some(ErrorCause::from_actor_error(failure.into_raised())),
+      original_actor: None,
+      initialization_path: Some(Arc::new(origin)),
+      restart_cause: None,
+      escalation: false,
+    };
+    self.handle_invoke_failure(cell, mailbox, failure, &[]);
+  }
+
+  /// Returns the path of the actor that `failure` names (`getActor`,
+  /// `Actor.scala:200`), or of `raiser` when it names none.
+  fn named_path(failure: &ActorInitializationError, raiser: &ActorRef) -> ActorPath {
+    failure.actor().unwrap_or(raiser).path()
   }
 
   /// Builds the instance of `cell` and runs its `pre_start` under the catcher.
@@ -4670,10 +4710,9 @@ impl SharedTables {
       },
       | None => (FailureKind::MessageHandling, cause_type, message, cause_type, cause),
     };
-    let (cause_payload, wrapper) = Self::raised_initialization(cause_payload);
     let child = cell.self_ref();
-    let initialization_path =
-      (kind == FailureKind::Initialization).then(|| Arc::new(CauseOrigin::new(child.path(), wrapper)));
+    let (cause_payload, origin) = Self::raised_initialization(cause_payload, &child);
+    let initialization_path = (kind == FailureKind::Initialization).then(|| Arc::new(origin));
     let failure = Failure {
       child,
       kind,
@@ -4690,17 +4729,19 @@ impl SharedTables {
   }
 
   /// Returns `cause` with the cause that an [`ActorInitializationError`] has of
-  /// its own, and the wrapper that its text needs.
-  fn raised_initialization(cause: Option<ErrorCause>) -> (Option<ErrorCause>, InitializationWrapper) {
+  /// its own, and the actor that it names with the wrapper that its text needs.
+  /// One without a reference is taken as a failure of `child`, which raised it.
+  fn raised_initialization(cause: Option<ErrorCause>, child: &ActorRef) -> (Option<ErrorCause>, CauseOrigin) {
     let raised = cause.as_ref().and_then(|cause| cause.with_ref(ActorInitializationError::clone).ok().flatten());
     let Some(raised) = raised else {
-      return (cause, InitializationWrapper::Raised);
+      return (cause, CauseOrigin::new(child.path(), InitializationWrapper::Raised));
     };
     let wrapper = if raised.actor().is_some() { InitializationWrapper::Whole } else { InitializationWrapper::Raised };
+    let origin = CauseOrigin::new(Self::named_path(&raised, child), wrapper);
     if raised.cause().is_some() {
-      (Some(ErrorCause::from_actor_error(raised.into_raised())), wrapper)
+      (Some(ErrorCause::from_actor_error(raised.into_raised())), origin)
     } else {
-      (cause, wrapper)
+      (cause, origin)
     }
   }
 
