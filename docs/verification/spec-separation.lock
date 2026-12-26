@@ -75,7 +75,6 @@ crates/actor/kernel/specs/impl/routed_startup_impl.qnt  # moved from crates/acto
 crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt  # moved from crates/actor/bundle/specs/router_deadline_booking.qnt
 crates/actor/kernel/specs/impl/router_select_reentry_impl.qnt  # moved from crates/actor/bundle/specs/router_select_reentry.qnt
 crates/actor/kernel/specs/impl/scheduler_catch_up_impl.qnt  # moved from crates/actor/bundle/specs/scheduler_catch_up.qnt
-crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt  # moved from crates/actor/bundle/specs/scheduler_clock_read.qnt
 crates/actor/kernel/specs/impl/scheduler_worker_impl.qnt  # moved from crates/actor/bundle/specs/scheduler_worker.qnt
 crates/actor/kernel/specs/impl/set_once_impl.qnt  # moved from crates/actor/bundle/specs/set_once.qnt
 crates/actor/kernel/specs/impl/switch_impl.qnt  # moved from crates/actor/bundle/specs/switch.qnt

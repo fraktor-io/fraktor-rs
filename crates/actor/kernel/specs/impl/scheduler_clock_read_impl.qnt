@@ -14,18 +14,17 @@
 // from the time read (291-296). `lockStep` does the same.
 //
 // `nextTick` runs on one timer thread, so no other thread moves the wheel between
-// its clock read and its use of the time. fraktor steps the wheel on the background driver and on every thread
-// that drives the system. An installed clock is code from outside the
-// scheduler and must not run under the scheduler's lock, so a thread reads
-// the clock first and takes the lock later. A thread paused in between comes
+// its clock read and its use of the time. fraktor steps the wheel on the
+// background driver and on every thread that drives the system. An installed
+// clock is code from outside the scheduler and must not run under the
+// scheduler's lock, so a thread reads the clock first and takes the lock later. A thread paused in between comes
 // back with a stale time. The second thread has no upstream counterpart: that
 // part is written from the Rust path (`SchedulerInner::next_tick`,
 // `SchedulerInner::take_in_queue`, `WheelState::ingest_queue`).
 //
-// Pekko's `schedule` only queues the task (235-236),
-// and the timer thread looks at the queue before each sleep (335-338).
-// So a delay starts within a tick of the call. A system that
-// is driven by hand has no timer thread, and hours may pass before its next
+// Pekko's `schedule` only queues the task (235-236), and the timer thread looks
+// at the queue before each sleep (335-338). So a delay starts within a tick of
+// the call. A system that is driven by hand has no timer thread, and hours may pass before its next
 // drive. There the call takes the look at the queue itself (`byHand`). Pekko's
 // actor module has no such system. The scheduler of its test kit is driven by
 // hand, and there a delay starts at the call too
@@ -77,7 +76,13 @@
 //   (`noTaskWaitsForADrive`).
 // - `bugCallFilesUnseen`: a call files a task of another call that came after
 //   its read (`neverEarly`).
+//
+// What a caller sees is the contract `scheduler_clock_read_boundary.qnt`. A broken
+// step does not tell the contract: `quint run` would stop at the broken contract,
+// before the replay can refuse the step. The invariant named above catches it.
 module scheduler_clock_read {
+  import scheduler_clock_read_rules as contract from "../boundary/scheduler_clock_read_boundary"
+
   // `call`: the task of the call that read the clock, 0 for a step.
   type Reading = { taken: bool, at: int, seen: int, call: int }
   type Entry = { id: int, delay: int, pushedAt: int }
@@ -108,9 +113,14 @@ module scheduler_clock_read {
   var early: Set[int]
   var slept: int
   var lastAction: str
+  var told: contract::Contract
 
   pure def maxOf(a: int, b: int): int = if (a > b) a else b
+  pure def minOf(a: int, b: int): int = if (a < b) a else b
   def readingOf(t: int): Reading = if (t == 1) reading1 else reading2
+
+  // The oldest time that a thread holds, or the time now.
+  val oldest = THREADS.fold(now, (o, t) => if (readingOf(t).taken) minOf(o, readingOf(t).at) else o)
 
   // The next tick from `w` on that visits the bucket of `slot`.
   pure def nextVisit(slot: int, w: int): int =
@@ -129,6 +139,7 @@ module scheduler_clock_read {
     early' = Set(),
     slept' = 0,
     lastAction' = "init",
+    told' = contract::fresh(1.to(MAX_TASKS)),
   }
 
   action init = {
@@ -151,6 +162,7 @@ module scheduler_clock_read {
     early' = early,
     slept' = 0,
     lastAction' = "schedule",
+    told' = contract::schedules(told, scheduled + 1, delay, oldest),
   }
 
   action elapse(ticks: int): bool = all {
@@ -167,6 +179,7 @@ module scheduler_clock_read {
     early' = early,
     slept' = 0,
     lastAction' = "elapse",
+    told' = told,
   }
 
   action readClock(t: int): bool = all {
@@ -183,6 +196,7 @@ module scheduler_clock_read {
     early' = early,
     slept' = 0,
     lastAction' = "readClock",
+    told' = told,
   }
 
   // A call on a wheel moved by hand queues its task, and then notes the count
@@ -203,6 +217,7 @@ module scheduler_clock_read {
     early' = early,
     slept' = 0,
     lastAction' = "call",
+    told' = contract::schedules(told, scheduled + 1, delay, oldest),
   }
 
   // `files`: the call files the queue. `unseen`: the tasks scheduled after the
@@ -234,6 +249,7 @@ module scheduler_clock_read {
     early' = early,
     slept' = 0,
     lastAction' = label,
+    told' = told,
   }
 
   action fileCall(t: int): bool = fileCallWith(t, true, false, "fileCall")
@@ -264,6 +280,8 @@ module scheduler_clock_read {
       early' = early.union(due.filter(f => now < f.from + f.delay).map(f => f.id)),
       wheel' = if (sleeps) wheel else wheel + 1,
       slept' = if (not(sleeps)) 0 else if (long) wheel - at else 1,
+      told' = if (leaves or behind or long) told
+        else contract::steps(told, due.map(f => f.id), now, if (sleeps) 1 else 0),
     },
     reading1' = if (t == 1) NO_READING else reading1,
     reading2' = if (t == 2) NO_READING else reading2,
@@ -336,6 +354,7 @@ module scheduler_clock_read {
     any { schedule(delay), elapse(ticks), readClock(t), lockStep(t), call(t, delay), bugCallFilesUnseen(t) }
   }
 
+  invariant contractKept = contract::contractHolds(told)
   // A task never runs before its delay has passed: since the clock read of the
   // step that filed it, or since its own call when a call filed it.
   val neverEarly = early == Set() and filed.forall(f => f.slot >= f.from + f.delay)
@@ -354,7 +373,7 @@ module scheduler_clock_read {
   // On a wheel moved by hand a delay has started when the call returns: only
   // the tasks of calls that have not returned are queued.
   val noTaskWaitsForADrive = byHand implies queued.forall(e => THREADS.exists(t => readingOf(t).call == e.id))
-  val invariant = neverEarly and aSleepEmptiesTheQueue and filedWithinDelay and nothingPassed and wheelFollowsClock
+  val invariant = contractKept and neverEarly and aSleepEmptiesTheQueue and filedWithinDelay and nothingPassed and wheelFollowsClock
     and sleepsAtMostOneTick and nothingLost and noTaskWaitsForADrive
 
   // Reachability witnesses, checked as violated invariants.
