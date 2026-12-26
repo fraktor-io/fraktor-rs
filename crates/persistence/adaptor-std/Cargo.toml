@@ -25,6 +25,7 @@ fraktor-persistence-port.workspace = true
 [dev-dependencies]
 fraktor-actor.workspace = true
 fraktor-actor-adaptor-std.workspace = true
+fraktor-actor-port.workspace = true
 fraktor-persistence-testkit.workspace = true
 fraktor-testkit.workspace = true
 fraktor-testkit-itf.workspace = true

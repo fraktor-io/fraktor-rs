@@ -18,12 +18,14 @@
 
 mod driver;
 mod durable_state_store_tck;
+mod file_dispatcher;
 mod journal_tck;
 mod snapshot_store_tck;
 mod tck_mode;
 
 pub use driver::drive_port_future;
 pub use durable_state_store_tck::DurableStateStoreTck;
+pub use file_dispatcher::file_dispatcher;
 pub use journal_tck::JournalTck;
 pub use snapshot_store_tck::SnapshotStoreTck;
 pub use tck_mode::TckMode;

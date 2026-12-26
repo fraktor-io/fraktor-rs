@@ -14,10 +14,13 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Blocking I/O bridge isolating file storage work onto background worker threads.
+//! Blocking I/O bridge running file storage work on the dispatchers of the actor system.
 
 mod blocking_port_future;
+mod dispatcher_lookup;
+mod serial_task_executor;
 
 pub use blocking_port_future::BlockingPortFuture;
 
-pub(crate) use blocking_port_future::IoExecutor;
+pub(crate) use dispatcher_lookup::dispatcher_of;
+pub(crate) use serial_task_executor::SerialTaskExecutor;

@@ -19,6 +19,7 @@ use std::{
   path::{Path, PathBuf},
   process,
   sync::atomic::{AtomicU64, AtomicUsize, Ordering},
+  thread,
   time::Duration,
 };
 
@@ -26,7 +27,10 @@ use fraktor_persistence_port::{
   durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
   PortFuture,
 };
-use fraktor_persistence_testkit::{dilated, tck::drive_port_future};
+use fraktor_persistence_testkit::{
+  dilated,
+  tck::{drive_port_future, file_dispatcher},
+};
 
 use super::FileDurableStateStore;
 use crate::storage::atomic_io::sync_dir;
@@ -82,7 +86,7 @@ fn record(pid: &str, rev: u64) -> DurableStateRecord {
 fn failed_upsert_dir_sync_blocks_get_and_conflict_until_sync_succeeds() {
   let dir = TempDir::new("upsert-dir-sync");
   let drv = driver();
-  let store = FileDurableStateStore::open(dir.path()).expect("open durable state store");
+  let store = FileDurableStateStore::open(dir.path(), file_dispatcher()).expect("open durable state store");
   let r1 = record("orders", 1);
   let sync_calls = AtomicUsize::new(0);
 
@@ -142,7 +146,7 @@ fn failed_upsert_dir_sync_blocks_get_and_conflict_until_sync_succeeds() {
   assert_eq!(sync_calls.load(Ordering::Relaxed), 4);
   drop(store);
 
-  let reopened = FileDurableStateStore::open(dir.path()).expect("reopen durable state store");
+  let reopened = FileDurableStateStore::open(dir.path(), file_dispatcher()).expect("reopen durable state store");
   assert_eq!(drv.drive(reopened.get_object("orders")).expect("driver").expect("get"), (Some(r1), 1));
 }
 
@@ -150,7 +154,7 @@ fn failed_upsert_dir_sync_blocks_get_and_conflict_until_sync_succeeds() {
 fn failed_delete_dir_sync_blocks_conflict_and_get_until_sync_succeeds() {
   let dir = TempDir::new("delete-dir-sync");
   let drv = driver();
-  let store = FileDurableStateStore::open(dir.path()).expect("open durable state store");
+  let store = FileDurableStateStore::open(dir.path(), file_dispatcher()).expect("open durable state store");
   drv.drive(store.upsert_object(record("payments", 1))).expect("driver").expect("upsert rev 1");
   assert!(!store.core.has_pending_dir_sync());
 
@@ -190,6 +194,24 @@ fn failed_delete_dir_sync_blocks_conflict_and_get_until_sync_succeeds() {
   assert!(!store.core.has_pending_dir_sync());
   drop(store);
 
-  let reopened = FileDurableStateStore::open(dir.path()).expect("reopen durable state store");
+  let reopened = FileDurableStateStore::open(dir.path(), file_dispatcher()).expect("reopen durable state store");
   assert_eq!(drv.drive(reopened.get_object("payments")).expect("driver").expect("get"), (None, 2));
+}
+
+/// Without an order of the calls, two of them read the same revision and both succeed.
+#[test]
+fn one_of_many_concurrent_updates_of_a_revision_succeeds() {
+  const WRITERS: u64 = 8;
+  let dir = TempDir::new("concurrent-upserts");
+  let store = FileDurableStateStore::open(dir.path(), file_dispatcher()).expect("open durable state store");
+  let driver = driver();
+  for revision in 1..=10 {
+    let accepted = thread::scope(|scope| {
+      let writers: Vec<_> = (0..WRITERS)
+        .map(|_| scope.spawn(|| driver.drive(store.upsert_object(record("p1", revision))).expect("driver").is_ok()))
+        .collect();
+      writers.into_iter().map(|writer| writer.join().expect("a writer")).filter(|accepted| *accepted).count()
+    });
+    assert_eq!(accepted, 1, "revision {revision}");
+  }
 }

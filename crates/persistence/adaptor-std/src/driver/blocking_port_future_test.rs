@@ -15,24 +15,26 @@
 // This file has been modified from the Apache Pekko original.
 
 use std::{
-  io,
   sync::{mpsc, Arc},
-  thread,
   time::Duration,
 };
 
-use fraktor_persistence_testkit::{dilated, tck::drive_port_future};
+use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
+use fraktor_persistence_testkit::{
+  dilated,
+  tck::{drive_port_future, file_dispatcher},
+};
 
-use super::{BlockingPortFuture, IoExecutor, ParallelPool};
+use super::{BlockingPortFuture, DROPPED_BY_DISPATCHER};
+use crate::driver::SerialTaskExecutor;
 
 #[test]
-fn cancellation_does_not_block_joining_stuck_worker_when_future_holds_last_executor() {
-  let executor = Arc::new(IoExecutor::try_new("test-cancel-nonblock").expect("spawn executor"));
+fn cancellation_does_not_wait_for_a_stuck_task_when_future_holds_last_executor() {
   let (started_tx, started_rx) = mpsc::channel::<()>();
   let (release_tx, release_rx) = mpsc::channel::<()>();
 
   let fut = BlockingPortFuture::new(
-    Arc::clone(&executor),
+    file_dispatcher(),
     move || {
       started_tx.send(()).ok();
       release_rx.recv().ok();
@@ -40,17 +42,16 @@ fn cancellation_does_not_block_joining_stuck_worker_when_future_holds_last_execu
     },
     |_| 0usize,
   );
-  drop(executor);
 
   let outcome = drive_port_future(fut, dilated(Duration::from_millis(20)));
-  assert_eq!(outcome, None, "timeout must return without waiting for blocked worker");
-  started_rx.recv_timeout(dilated(Duration::from_secs(2))).expect("worker started before cancellation");
+  assert_eq!(outcome, None, "timeout must return without waiting for the blocked task");
+  started_rx.recv_timeout(dilated(Duration::from_secs(2))).expect("task started before cancellation");
   release_tx.send(()).ok();
 }
 
 #[test]
-fn panicking_job_completes_with_error_and_keeps_worker_alive() {
-  let executor = Arc::new(IoExecutor::try_new("test-panic-recovery").expect("spawn executor"));
+fn panicking_task_completes_with_error_and_keeps_the_line_going() {
+  let executor: Arc<dyn TaskExecutor> = Arc::new(SerialTaskExecutor::new(file_dispatcher()));
   let timeout = dilated(Duration::from_secs(2));
 
   let panicking =
@@ -58,33 +59,27 @@ fn panicking_job_completes_with_error_and_keeps_worker_alive() {
   let first = drive_port_future(panicking, timeout).expect("panicking future must complete");
   assert_eq!(first, Err("worker boom".to_owned()));
 
-  let follow_up = BlockingPortFuture::new(Arc::clone(&executor), || Ok::<usize, String>(7), Err);
+  let follow_up = BlockingPortFuture::new(executor, || Ok::<usize, String>(7), Err);
   let second = drive_port_future(follow_up, timeout).expect("follow-up future must complete");
   assert_eq!(second, Ok(7));
 }
 
-#[test]
-fn idle_parallel_pool_retains_core_worker_and_never_strands_job_on_spawn_failure() {
-  let pool = ParallelPool::try_new("test-parallel-core".into(), Duration::from_millis(10)).expect("open pool");
-  // Wait well past the idle timeout to verify the core worker does not exit.
-  thread::sleep(dilated(Duration::from_millis(40)));
-  assert_eq!(
-    pool.state.lock().expect("state").live_workers,
-    1,
-    "parallel pool must retain one core worker after idle timeout"
-  );
+/// A dispatcher that has no thread for its tasks.
+struct Refusing;
 
-  // Even when spawning an extra burst worker fails, a submitted job must still run on the core worker.
-  let (done_tx, done_rx) = mpsc::channel::<usize>();
-  pool.submit_with(
-    Box::new(move || {
-      done_tx.send(99).ok();
-    }),
-    |_| Err(io::Error::other("simulated thread spawn failure")),
-  );
-  assert_eq!(
-    done_rx.recv_timeout(dilated(Duration::from_secs(2))).expect("job must not be stranded when spawn fails"),
-    99
-  );
-  pool.close();
+impl TaskExecutor for Refusing {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+    drop(task);
+  }
+}
+
+#[test]
+fn a_task_that_the_dispatcher_drops_fails_its_future() {
+  let refusing: Arc<dyn TaskExecutor> = Arc::new(Refusing);
+  let in_line: Arc<dyn TaskExecutor> = Arc::new(SerialTaskExecutor::new(Arc::clone(&refusing)));
+  for executor in [refusing, Arc::clone(&in_line), in_line] {
+    let refused = BlockingPortFuture::new(executor, || Ok::<usize, String>(7), Err);
+    let outcome = drive_port_future(refused, dilated(Duration::from_secs(2)));
+    assert_eq!(outcome, Some(Err(DROPPED_BY_DISPATCHER.to_owned())));
+  }
 }

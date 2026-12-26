@@ -28,12 +28,15 @@ use std::{
   },
 };
 
-use fraktor_actor_kernel::kernel::actor::extension::ExtensionError;
-use fraktor_persistence_kernel::{extension::PluginSettings, snapshot::SnapshotStore};
+use fraktor_actor_kernel::kernel::actor::{extension::ExtensionError, scheduler::TaskExecutor};
+use fraktor_persistence_kernel::{
+  extension::{PersistenceDispatchers, PluginSettings},
+  snapshot::SnapshotStore,
+};
 use fraktor_persistence_port::snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort};
 
 use crate::{
-  driver::{BlockingPortFuture, IoExecutor},
+  driver::{dispatcher_of, BlockingPortFuture},
   storage::{
     atomic_io::{
       atomic_write_file, cleanup_temp_files, decode_single_frame, encode_entity_key, encode_frame, invalid, sync_dir,
@@ -62,13 +65,14 @@ struct LocalSnapshotCore {
 
 /// Crash-safe file-based [`SnapshotStorePort`] storing one checksummed file per snapshot.
 ///
-/// Each load, save, and delete runs in parallel on a dynamic worker pool (`LocalSnapshotStore.scala:53-100`, #2479).
+/// Each load, save, and delete runs as a task of its own on the dispatcher that the store was
+/// opened with, so calls overlap (`LocalSnapshotStore.scala:47,53-100`, #2479, #3011).
 /// A load that cannot read the newest matching snapshot tries the next older ones, up to the maximum
 /// number of attempts, and fails only when none of them can be read. It reports every snapshot that it
 /// could not read (`LocalSnapshotStore.scala:53-127`).
 pub struct LocalSnapshotStore {
   core: Arc<LocalSnapshotCore>,
-  executor: Arc<IoExecutor>,
+  stream_dispatcher: Arc<dyn TaskExecutor>,
 }
 
 impl LocalSnapshotStore {
@@ -77,7 +81,8 @@ impl LocalSnapshotStore {
   pub const DEFAULT_MAX_LOAD_ATTEMPTS: NonZeroUsize = NonZeroUsize::new(3).expect("not zero");
 
   /// Opens or initializes a local snapshot store rooted at `root`, acquiring exclusive root
-  /// ownership and removing leftover `.tmp` files.
+  /// ownership and removing leftover `.tmp` files. Every later call does its file work on
+  /// `stream_dispatcher`, as Pekko's `stream-dispatcher` does (`LocalSnapshotStore.scala:47`).
   ///
   /// A load tries [`Self::DEFAULT_MAX_LOAD_ATTEMPTS`] snapshots, and writes each one that it cannot
   /// read to standard error. Use [`Self::open_with`] to change either.
@@ -85,16 +90,16 @@ impl LocalSnapshotStore {
   /// # Errors
   ///
   /// Returns an [`io::Error`] if `root` is already open by another handle, cannot be created or
-  /// cleaned up, or its worker thread cannot be spawned.
-  pub fn open(root: impl AsRef<Path>) -> io::Result<Self> {
-    Self::open_with(root, Self::DEFAULT_MAX_LOAD_ATTEMPTS, write_to_standard_error)
+  /// cleaned up.
+  pub fn open(root: impl AsRef<Path>, stream_dispatcher: Arc<dyn TaskExecutor>) -> io::Result<Self> {
+    Self::open_with(root, stream_dispatcher, Self::DEFAULT_MAX_LOAD_ATTEMPTS, write_to_standard_error)
   }
 
   /// Opens a store as [`Self::open`] does. A load tries at most `max_load_attempts` snapshots, and
   /// passes each one that it cannot read to `on_load_failure`.
   ///
   /// `on_load_failure` runs on the thread that does the store's file work, so it must not wait for
-  /// this store. If `on_load_failure` panics, the panic is caught on the worker thread, the
+  /// this store. If `on_load_failure` panics, the panic is caught on that thread, the
   /// in-flight load completes with [`SnapshotError::IoFailure`], and subsequent calls on the store
   /// continue to be served.
   ///
@@ -105,6 +110,7 @@ impl LocalSnapshotStore {
   /// [`io::Error`] in the same cases as [`Self::open`].
   pub fn open_with(
     root: impl AsRef<Path>,
+    stream_dispatcher: Arc<dyn TaskExecutor>,
     max_load_attempts: NonZeroUsize,
     on_load_failure: impl Fn(&SnapshotLoadFailure<'_>) + Send + Sync + 'static,
   ) -> io::Result<Self> {
@@ -115,7 +121,6 @@ impl LocalSnapshotStore {
     let canonical = root_lock.canonical_root();
     cleanup_temp_files(canonical)?;
     sync_dir(canonical)?;
-    let executor = Arc::new(IoExecutor::try_parallel("fraktor-local-snapshot-store")?);
     let core = LocalSnapshotCore {
       root_lock,
       dirty_dir_sync: AtomicU64::new(0),
@@ -123,7 +128,7 @@ impl LocalSnapshotStore {
       max_load_attempts,
       on_load_failure: Box::new(on_load_failure),
     };
-    Ok(Self { core: Arc::new(core), executor })
+    Ok(Self { core: Arc::new(core), stream_dispatcher })
   }
 
   /// Returns the canonical root directory backing this snapshot store.
@@ -138,17 +143,24 @@ impl LocalSnapshotStore {
   /// The store is opened once when the plugin is created—returning an [`ExtensionError`] if
   /// `root` cannot be opened or locked—and the opened handle is shared with the plugin actor
   /// across starts and restarts without releasing the root lock or reopening.
+  ///
+  /// The actor runs on [`PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID`] and the file work on
+  /// [`PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID`] (`reference.conf:280-282`). The setup of
+  /// the system must define both, for example through [`PersistenceDispatchers::define_in`].
   #[must_use]
   pub fn plugin_settings(root: impl Into<PathBuf>) -> PluginSettings {
     let root = root.into();
-    PluginSettings::new(move |_, _| {
-      let store = Self::open(&root).map_err(|err| ExtensionError::new("IoError", err.to_string()))?;
+    PluginSettings::new_with_system(move |system, _, _| {
+      let stream_dispatcher = dispatcher_of(system, PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID)?;
+      let store =
+        Self::open(&root, stream_dispatcher).map_err(|err| ExtensionError::new("IoError", err.to_string()))?;
       Ok(SnapshotStore::props(move || store.share()))
     })
+    .with_dispatcher(PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID)
   }
 
   fn share(&self) -> Self {
-    Self { core: Arc::clone(&self.core), executor: Arc::clone(&self.executor) }
+    Self { core: Arc::clone(&self.core), stream_dispatcher: Arc::clone(&self.stream_dispatcher) }
   }
 }
 
@@ -298,7 +310,7 @@ impl SnapshotStorePort for LocalSnapshotStore {
   fn load_snapshot<'a>(&'a self, pid: &'a str, criteria: SnapshotSelection) -> Self::LoadFuture<'a> {
     let (pid, core) = (pid.to_owned(), Arc::clone(&self.core));
     BlockingPortFuture::new(
-      Arc::clone(&self.executor),
+      Arc::clone(&self.stream_dispatcher),
       move || core.exec_load(&pid, criteria),
       |msg| Err(SnapshotError::IoFailure(msg.into_boxed_str())),
     )
@@ -307,7 +319,7 @@ impl SnapshotStorePort for LocalSnapshotStore {
   fn save_snapshot(&self, snapshot: SnapshotRecord) -> Self::SaveFuture<'_> {
     let core = Arc::clone(&self.core);
     BlockingPortFuture::new(
-      Arc::clone(&self.executor),
+      Arc::clone(&self.stream_dispatcher),
       move || core.exec_save(snapshot),
       |msg| Err(SnapshotError::IoFailure(msg.into_boxed_str())),
     )
@@ -316,7 +328,7 @@ impl SnapshotStorePort for LocalSnapshotStore {
   fn delete_snapshot<'a>(&'a self, pid: &'a str, seq: u64, ts: Option<u64>) -> Self::DeleteFuture<'a> {
     let (pid, core) = (pid.to_owned(), Arc::clone(&self.core));
     BlockingPortFuture::new(
-      Arc::clone(&self.executor),
+      Arc::clone(&self.stream_dispatcher),
       move || core.delete_matching(&pid, |s, t| s == seq && ts.is_none_or(|target| t == target)),
       |msg| Err(SnapshotError::IoFailure(msg.into_boxed_str())),
     )
@@ -325,7 +337,7 @@ impl SnapshotStorePort for LocalSnapshotStore {
   fn delete_snapshots<'a>(&'a self, pid: &'a str, criteria: SnapshotSelection) -> Self::DeleteManyFuture<'a> {
     let (pid, core) = (pid.to_owned(), Arc::clone(&self.core));
     BlockingPortFuture::new(
-      Arc::clone(&self.executor),
+      Arc::clone(&self.stream_dispatcher),
       move || core.delete_matching(&pid, |s, t| criteria.matches(s, t)),
       |msg| Err(SnapshotError::IoFailure(msg.into_boxed_str())),
     )

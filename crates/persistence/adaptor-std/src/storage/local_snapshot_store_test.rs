@@ -31,7 +31,10 @@ use fraktor_persistence_port::{
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PortFuture,
 };
-use fraktor_persistence_testkit::{dilated, tck::drive_port_future};
+use fraktor_persistence_testkit::{
+  dilated,
+  tck::{drive_port_future, file_dispatcher},
+};
 
 use super::{LocalSnapshotStore, SnapshotLoadFailure};
 use crate::storage::atomic_io::sync_dir;
@@ -86,7 +89,7 @@ fn snapshot(pid: &str, seq: u64, ts: u64) -> SnapshotRecord {
 fn failed_delete_dir_sync_preserves_pending_sync_until_retry_succeeds() {
   let dir = TempDir::new("delete-dir-sync");
   let drv = driver();
-  let store = LocalSnapshotStore::open(dir.path()).expect("open snapshot store");
+  let store = LocalSnapshotStore::open(dir.path(), file_dispatcher()).expect("open snapshot store");
   let snap = snapshot("orders", 1, 100);
   drv.drive(store.save_snapshot(snap)).expect("driver").expect("save snapshot");
 
@@ -154,7 +157,7 @@ fn failed_delete_dir_sync_preserves_pending_sync_until_retry_succeeds() {
   assert_eq!(sync_calls.load(Ordering::Relaxed), 3);
   drop(store);
 
-  let reopened = LocalSnapshotStore::open(dir.path()).expect("reopen snapshot store");
+  let reopened = LocalSnapshotStore::open(dir.path(), file_dispatcher()).expect("reopen snapshot store");
   assert_eq!(
     drv.drive(reopened.load_snapshot("orders", SnapshotSelection::latest())).expect("driver").expect("load"),
     None
@@ -165,7 +168,7 @@ fn failed_delete_dir_sync_preserves_pending_sync_until_retry_succeeds() {
 fn public_delete_and_save_clear_pending_dir_sync_after_failed_delete_sync() {
   let dir = TempDir::new("delete-sync-public-retry");
   let drv = driver();
-  let store = LocalSnapshotStore::open(dir.path()).expect("open snapshot store");
+  let store = LocalSnapshotStore::open(dir.path(), file_dispatcher()).expect("open snapshot store");
   let s1 = snapshot("payments", 1, 100);
   let s2 = snapshot("payments", 2, 200);
   let s3 = snapshot("payments", 3, 300);
@@ -197,7 +200,7 @@ fn public_delete_and_save_clear_pending_dir_sync_after_failed_delete_sync() {
   assert!(!store.core.has_pending_dir_sync());
   drop(store);
 
-  let reopened = LocalSnapshotStore::open(dir.path()).expect("reopen snapshot store");
+  let reopened = LocalSnapshotStore::open(dir.path(), file_dispatcher()).expect("reopen snapshot store");
   assert_eq!(
     drv.drive(reopened.load_snapshot("payments", SnapshotSelection::latest())).expect("driver").expect("load"),
     Some(s3)
@@ -208,7 +211,7 @@ fn public_delete_and_save_clear_pending_dir_sync_after_failed_delete_sync() {
 fn failed_save_dir_sync_blocks_load_and_noop_delete_until_sync_succeeds() {
   let dir = TempDir::new("save-dir-sync");
   let drv = driver();
-  let store = LocalSnapshotStore::open(dir.path()).expect("open snapshot store");
+  let store = LocalSnapshotStore::open(dir.path(), file_dispatcher()).expect("open snapshot store");
   let s1 = snapshot("orders", 1, 100);
   let s2 = snapshot("orders", 2, 200);
   let sync_calls = AtomicUsize::new(0);
@@ -271,7 +274,7 @@ fn failed_save_dir_sync_blocks_load_and_noop_delete_until_sync_succeeds() {
   assert!(!store.core.has_pending_dir_sync());
   drop(store);
 
-  let reopened = LocalSnapshotStore::open(dir.path()).expect("reopen snapshot store");
+  let reopened = LocalSnapshotStore::open(dir.path(), file_dispatcher()).expect("reopen snapshot store");
   assert_eq!(
     drv.drive(reopened.load_snapshot("orders", SnapshotSelection::latest())).expect("driver").expect("load"),
     Some(s2)
@@ -310,7 +313,7 @@ fn store_with(
   let reports = Reports::default();
   let (sink, root) = (Arc::clone(&reports), dir.path().to_path_buf());
   let attempts = NonZeroUsize::new(max_load_attempts).expect("not zero");
-  let store = LocalSnapshotStore::open_with(dir.path(), attempts, move |failure| {
+  let store = LocalSnapshotStore::open_with(dir.path(), file_dispatcher(), attempts, move |failure| {
     assert_eq!((failure.persistence_id, failure.timestamp_millis), ("orders", failure.sequence_nr));
     let report = (failure.sequence_nr, failure.error.to_string(), failure.remaining_attempts);
     sink.lock().expect("reports").push(report);
@@ -382,11 +385,12 @@ fn load_tries_as_many_snapshots_as_the_store_was_opened_with() {
 #[test]
 fn a_store_does_not_open_with_a_single_load_attempt() {
   let dir = TempDir::new("single-attempt");
-  let refused = LocalSnapshotStore::open_with(dir.path(), NonZeroUsize::MIN, |_| ()).err().expect("one attempt");
+  let refused =
+    LocalSnapshotStore::open_with(dir.path(), file_dispatcher(), NonZeroUsize::MIN, |_| ()).err().expect("one attempt");
   assert_eq!(refused.kind(), io::ErrorKind::InvalidInput);
   assert_eq!(refused.to_string(), "max_load_attempts must be at least 2");
   // The refused call holds no lock on the directory.
-  LocalSnapshotStore::open(dir.path()).expect("open snapshot store");
+  LocalSnapshotStore::open(dir.path(), file_dispatcher()).expect("open snapshot store");
 }
 
 #[test]
@@ -415,7 +419,8 @@ fn load_lists_the_files_again_when_the_last_snapshot_tried_was_deleted() {
 fn a_snapshot_of_another_entity_is_no_attempt() {
   let dir = TempDir::new("other-entity");
   let attempts = NonZeroUsize::new(2).expect("not zero");
-  let store = LocalSnapshotStore::open_with(dir.path(), attempts, |failure| panic!("{failure}")).expect("open");
+  let store = LocalSnapshotStore::open_with(dir.path(), file_dispatcher(), attempts, |failure| panic!("{failure}"))
+    .expect("open");
   let (pid, other) = ("a".repeat(65), "b".repeat(65));
   for record in [snapshot(&pid, 1, 1), snapshot(&other, 2, 2), snapshot(&other, 3, 3)] {
     driver().drive(store.save_snapshot(record)).expect("driver").expect("save snapshot");
@@ -444,7 +449,8 @@ fn a_load_failure_reads_like_the_line_in_the_log_of_pekko() {
 fn panic_in_load_failure_hook_returns_error_and_keeps_store_usable() {
   let dir = TempDir::new("panic-hook");
   let attempts = NonZeroUsize::new(2).expect("not zero");
-  let store = LocalSnapshotStore::open_with(dir.path(), attempts, |_| panic!("hook boom")).expect("open");
+  let store =
+    LocalSnapshotStore::open_with(dir.path(), file_dispatcher(), attempts, |_| panic!("hook boom")).expect("open");
   for seq in [1, 2] {
     driver().drive(store.save_snapshot(snapshot("orders", seq, seq))).expect("driver").expect("save");
   }
@@ -471,7 +477,7 @@ fn panic_in_load_failure_hook_returns_error_and_keeps_store_usable() {
 #[test]
 fn blocked_save_does_not_block_load_save_or_delete_for_another_pid() {
   let dir = TempDir::new("parallel-snaps");
-  let store = LocalSnapshotStore::open(dir.path()).expect("open");
+  let store = LocalSnapshotStore::open(dir.path(), file_dispatcher()).expect("open");
   let drv = driver();
   drv.drive(store.save_snapshot(snapshot("pid-b", 1, 10))).expect("driver").expect("seed pid-b");
 
@@ -480,7 +486,7 @@ fn blocked_save_does_not_block_load_save_or_delete_for_another_pid() {
   let (release_tx, release_rx) = mpsc::channel::<()>();
   let core = Arc::clone(&store.core);
   let snap_a = snapshot("pid-a", 1, 10);
-  store.executor.submit(Box::new(move || {
+  store.stream_dispatcher.execute(Box::new(move || {
     drop(core.exec_save_with(snap_a, |root| {
       started_tx.send(()).ok();
       release_rx.recv().expect("released");
@@ -512,7 +518,7 @@ fn blocked_save_does_not_block_load_save_or_delete_for_another_pid() {
 #[test]
 fn load_next_to_concurrent_saves_and_deletes_never_sees_partial_snapshot() {
   let dir = TempDir::new("concurrent-save-delete");
-  let store = Arc::new(LocalSnapshotStore::open(dir.path()).expect("open"));
+  let store = Arc::new(LocalSnapshotStore::open(dir.path(), file_dispatcher()).expect("open"));
   let stop = Arc::new(AtomicBool::new(false));
 
   let writer_store = Arc::clone(&store);
@@ -545,7 +551,7 @@ fn load_next_to_concurrent_saves_and_deletes_never_sees_partial_snapshot() {
 #[test]
 fn snapshot_delete_always_syncs_dir_even_after_concurrent_sync_advances_generation() {
   let dir = TempDir::new("delete-always-syncs-dir");
-  let store = LocalSnapshotStore::open(dir.path()).expect("open");
+  let store = LocalSnapshotStore::open(dir.path(), file_dispatcher()).expect("open");
   let drv = driver();
   drv.drive(store.save_snapshot(snapshot("orders", 1, 10))).expect("driver").expect("save");
 

@@ -39,7 +39,11 @@ use fraktor_persistence_port::{
   journal::{JournalError, JournalRecord, JournalWriteBatch},
   registry::{ErasedJournal, RegistryFuture},
 };
-use fraktor_persistence_testkit::{dilated, memory::InMemoryJournal, tck::drive_port_future};
+use fraktor_persistence_testkit::{
+  dilated,
+  memory::InMemoryJournal,
+  tck::{drive_port_future, file_dispatcher},
+};
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
@@ -78,7 +82,8 @@ struct Opened {
 
 fn file_journal() -> Opened {
   let directory = Directory::new();
-  let journal = Box::new(FileJournal::open(&directory.0).expect("open the file journal"));
+  let journal =
+    Box::new(FileJournal::open(&directory.0, file_dispatcher(), file_dispatcher()).expect("open the file journal"));
   Opened { journal, _directory: Some(directory) }
 }
 

@@ -1939,7 +1939,7 @@
     "pbt": [
       "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#blocking_port_future_isolates_io_off_caller_thread_and_panics_if_polled_after_done"
     ],
-    "scope": "Verify BlockingPortFuture worker isolation and poll-after-completion guard."
+    "scope": "Verify that BlockingPortFuture runs its work on the given dispatcher instead of the polling thread, and its poll-after-completion guard."
   },
   "persistence-adaptor-std-storage": {
     "pbt": [
@@ -1948,7 +1948,7 @@
       "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_prefix",
       "crates/persistence/adaptor-std/src/storage/local_snapshot_store_test.rs#load_tries_as_many_snapshots_as_the_store_was_opened_with"
     ],
-    "scope": "Verify FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, Persistence extension actor wiring, crash/truncation recovery, root-ownership guards, and damaged snapshots."
+    "scope": "Verify FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, Persistence extension actor wiring, crash/truncation recovery, root-ownership guards, damaged snapshots, and the persistence dispatchers that run the file work and end with the system."
   },
   "persistence-bundle": {
     "pbt": [
@@ -6054,7 +6054,7 @@
       "crates/persistence/bundle/specs/interface/persistence_plugin_lookup_contract.qnt#invariant",
       "crates/persistence/kernel/specs/impl/persistence_plugins_impl.qnt#invariant"
     ],
-    "scope": "The contract covers which plugin an id names, the defaults, the plugins that start with the extension, the refused mistakes, and the warning. Its replay leaves out callers that bring a configuration of their own, because the extension does not take one yet. The internal model covers how callers that ask for the event adapters or the actor of one plugin at the same time share them, and what a failure of either leaves behind. The replay runs one thread for each caller. LoadPluginSpec is in crates/persistence/kernel/tests/load_plugin_spec.rs. The defaults, the plugins that start with the extension, and the dispatcher of a plugin are in crates/persistence/kernel/tests/persistence_plugins_test.rs, and extensions told apart by name are in crates/actor/bundle/tests/named_extension_test.rs."
+    "scope": "The contract covers which plugin an id names, the defaults, the plugins that start with the extension, the refused mistakes, and the warning. Its replay leaves out callers that bring a configuration of their own, because the extension does not take one yet. The internal model covers how callers that ask for the event adapters or the actor of one plugin at the same time share them, and what a failure of either leaves behind. The replay runs one thread for each caller. LoadPluginSpec is in crates/persistence/kernel/tests/load_plugin_spec.rs. The defaults, the plugins that start with the extension, the dispatcher of a plugin, and the default dispatchers are in crates/persistence/kernel/tests/persistence_plugins_test.rs, and extensions told apart by name are in crates/actor/bundle/tests/named_extension_test.rs."
   },
   "persistence-journal-actor": {
     "mbt": [
