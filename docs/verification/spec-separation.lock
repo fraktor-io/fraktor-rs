@@ -31,7 +31,6 @@ crates/actor/kernel/specs/boundary/typed_default_mailbox_boundary.qnt  # moved f
 crates/actor/kernel/specs/impl/actor_creation_impl.qnt  # moved from crates/actor/bundle/specs/actor_creation.qnt
 crates/actor/kernel/specs/impl/actor_error_supervision_impl.qnt  # moved from crates/actor/bundle/specs/actor_error_supervision.qnt
 crates/actor/kernel/specs/impl/actor_event_bus_swap_impl.qnt  # moved from crates/actor/bundle/specs/actor_event_bus_swap.qnt
-crates/actor/kernel/specs/impl/actor_liveness_impl.qnt  # moved from crates/actor/bundle/specs/actor_liveness.qnt
 crates/actor/kernel/specs/impl/actor_termination_impl.qnt  # moved from crates/actor/bundle/specs/actor_termination.qnt
 crates/actor/kernel/specs/impl/actor_termination_tests_impl.qnt  # moved from crates/actor/bundle/specs/actor_termination_tests.qnt
 crates/actor/kernel/specs/impl/balancing_notice_impl.qnt  # moved from crates/actor/bundle/specs/balancing_notice.qnt
