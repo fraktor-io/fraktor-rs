@@ -16,8 +16,10 @@
 
 //! Prefix and tail split of a stream (`PrefixAndTail`, `StreamOfStreams.scala:269-380`).
 
-use alloc::{boxed::Box, vec, vec::Vec};
+use alloc::{boxed::Box, format, string::ToString, vec, vec::Vec};
 use core::{marker::PhantomData, mem, time::Duration};
+
+use fraktor_actor_kernel::kernel::actor::logging::{LogClass, LogLevel, LogPublisher};
 
 use crate::{
   async_time::{StageTimerRegistry, StageTimers, TimerHandler, TimerKey},
@@ -42,8 +44,9 @@ const SUBSCRIPTION_TIMER: TimerKey = TimerKey::STAGE;
 /// (`prefixAndTail`), then completes its outlet.
 ///
 /// The tail must be materialized within the [`SubscriptionTimeoutAttribute`] timeout. In
-/// `Cancel` mode an unmaterialized tail then times out and the stage completes. `Warn` and `Noop`
-/// leave the tail open; the kernel has no logging facade, so `Warn` does not log.
+/// `Cancel` mode an unmaterialized tail then times out and the stage completes. In `Warn` mode
+/// a warning is logged through the materializer's event stream while leaving the tail open, and
+/// `Noop` leaves the tail open without logging.
 pub struct PrefixAndTailStage<T> {
   n: usize,
   element: PhantomData<fn() -> T>,
@@ -58,6 +61,7 @@ impl<T> PrefixAndTailStage<T> {
 }
 
 struct Core<T> {
+  n: usize,
   left: usize,
   prefix: Option<Vec<T>>,
   tail: Option<SubSourceOutlet<T>>,
@@ -177,11 +181,31 @@ struct SubscriptionTimer<T>(SharedCore<Core<T>>);
 impl<T: Send + 'static> TimerHandler for SubscriptionTimer<T> {
   fn on_timer(&mut self, cx: &mut StageContext<'_>, _key: TimerKey) -> Result<(), StreamError> {
     self.0.run(|core| {
-      if let (SubscriptionTimeoutMode::Cancel, Some(tail)) = (core.mode, core.tail.as_ref()) {
-        tail.timeout(core.timeout);
-        if tail.is_closed() {
-          cx.complete_stage();
-        }
+      match core.mode {
+        | SubscriptionTimeoutMode::Cancel => {
+          if let Some(tail) = core.tail.as_ref() {
+            tail.timeout(core.timeout);
+            if tail.is_closed() {
+              cx.complete_stage();
+            }
+          }
+        },
+        | SubscriptionTimeoutMode::Warn => {
+          if let Some(supervisor) = cx.supervisor() {
+            let source = format!("org.apache.pekko.stream.Materializer({})", supervisor.actor_ref().path());
+            let logger = LogPublisher::new(supervisor.event_stream(), &source, LogClass::new(0));
+            if logger.is_enabled(LogLevel::Warning) {
+              let timeout = format!("{} milliseconds", core.timeout.as_millis());
+              let prefix_n = core.n.to_string();
+              logger.log(
+                LogLevel::Warning,
+                "Substream subscription timeout triggered after {} in prefixAndTail({}).",
+                &[timeout.as_str(), prefix_n.as_str()],
+              );
+            }
+          }
+        },
+        | SubscriptionTimeoutMode::Noop => {},
       }
       Ok(())
     })
@@ -208,6 +232,7 @@ impl<T: Send + 'static> PrefixAndTailStage<T> {
     let attribute = inherited.mandatory_attribute::<SubscriptionTimeoutAttribute>()?;
     let shared = SharedCore::new(
       Core {
+        n: self.n,
         left: self.n,
         prefix: Some(Vec::<T>::with_capacity(self.n)),
         tail: None,
