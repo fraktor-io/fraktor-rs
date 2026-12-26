@@ -52,11 +52,12 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::dispatch::mailbox::{Mailbox, MailboxRun};
+use crate::kernel::dispatch::pool::ExecutorLink;
 use crate::kernel::dispatch::Throughput;
 use crate::kernel::executor::actor_cell::ActorCell;
 use crate::kernel::executor::executor_value::Executor;
 use crate::kernel::message::{Envelope, Message};
-use crate::kernel::sync::Arc;
+use crate::kernel::sync::{Arc, Weak};
 use crate::kernel::tests::{
   assert_all_rejected, dilated, pick_i64, pick_value, rejected_as_named, resolve_seed, ChannelBoundary, StdLockFactory,
 };
@@ -93,6 +94,11 @@ enum Place {
     old: bool,
   },
   InReceive(String),
+  /// In `execute` after a run, with the ticket of a slot and not with a mailbox.
+  /// `has_link`: the thread has a reference to its link beside the mailbox's.
+  FollowsUp {
+    has_link: bool,
+  },
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -155,6 +161,7 @@ impl ModelState {
       | "refused" if !self.open => Place::Idle,
       | "refused" => in_execute(true),
       | "running" => Place::InReceive(self.at[&c].clone()),
+      | "follow" => Place::FollowsUp { has_link: self.asked[&c] != "none" },
       | other => panic!("a step of the replay ends at `{other}`"),
     }
   }
@@ -184,7 +191,12 @@ fn count(n: usize) -> i64 {
 }
 
 enum Stop {
-  Execute { again: bool, is_shut: Arc<AtomicBool> },
+  /// `task` is the address that the task has, which tells a mailbox from a ticket.
+  Execute {
+    task: usize,
+    again: bool,
+    is_shut: Arc<AtomicBool>,
+  },
   Receive(usize),
   CallEnds,
 }
@@ -236,7 +248,7 @@ impl DispatcherExecutor for AskingExecutor {
     let answer = SEAT.with_borrow(|seat| {
       let Some(seat) = seat else { return Some(Answer::Take) };
       let again = seat.refused.take() == ticket;
-      let answer = seat.stop(Stop::Execute { again, is_shut: Arc::clone(&self.is_shut) });
+      let answer = seat.stop(Stop::Execute { task: ticket, again, is_shut: Arc::clone(&self.is_shut) });
       if matches!(answer, Some(Answer::Refuse)) && !again {
         seat.refused.set(ticket);
       }
@@ -284,6 +296,8 @@ struct Context {
   thread: Option<JoinHandle<()>>,
   place: Place,
   hands: Option<usize>,
+  /// The mailbox that the context runs, and the link that this had before.
+  ran: Option<(usize, Weak<ExecutorLink<ActorCell>>)>,
   /// Whether the executor that the context asked last has been shut down.
   is_shut: Arc<AtomicBool>,
 }
@@ -307,6 +321,7 @@ impl Context {
       thread: Some(thread),
       place: Place::Idle,
       hands: None,
+      ran: None,
       is_shut: Arc::default(),
     }
   }
@@ -380,6 +395,12 @@ impl System {
     Arc::as_ptr(&self.mailboxes[index].0).cast()
   }
 
+  /// Whether somebody beside the mailbox `index` has a reference to `link`.
+  fn is_kept_by_a_thread(&self, index: usize, link: &Weak<ExecutorLink<ActorCell>>) -> bool {
+    let in_mailbox = self.mailboxes[index].0.link().is_some_and(|own| Weak::ptr_eq(&Arc::downgrade(&own), link));
+    Weak::strong_count(link) > usize::from(in_mailbox)
+  }
+
   /// Lets the dispatcher shut its executor down, as it does once nobody has
   /// used it for its `shutdown-timeout`, so that the next caller makes another.
   /// The actors stay, which `Dispatcher.shutdown` does not ask about.
@@ -420,6 +441,8 @@ struct Replay {
   reserved: BTreeMap<i64, (usize, MailboxRun<ActorCell>)>,
   boxes: BTreeMap<Named, Task>,
   system: System,
+  /// Whether the executor has died, after which it takes nothing.
+  is_dead: bool,
   steps: Rc<RefCell<BTreeSet<String>>>,
 }
 
@@ -430,6 +453,7 @@ impl Default for Replay {
       reserved: BTreeMap::new(),
       boxes: BTreeMap::new(),
       system: System::new(),
+      is_dead: false,
       steps: Rc::default(),
     }
   }
@@ -445,7 +469,11 @@ impl Replay {
     let context = self.contexts.get_mut(&c).ok_or_else(|| missing("such context"))?;
     context.place = match context.stops.recv_timeout(dilated(PATIENCE))? {
       | Stop::CallEnds => Place::Idle,
-      | Stop::Execute { again, is_shut } => {
+      | Stop::Execute { task, .. } if !system.mailboxes.iter().any(|(own, _)| Arc::as_ptr(own) as usize == task) => {
+        let has_link = context.ran.as_ref().is_some_and(|(index, link)| system.is_kept_by_a_thread(*index, link));
+        Place::FollowsUp { has_link }
+      },
+      | Stop::Execute { again, is_shut, .. } => {
         context.is_shut = is_shut;
         let named = match &context.place {
           | Place::InExecute { named, .. } if again => named.clone(),
@@ -494,6 +522,32 @@ impl Replay {
       }
     }
     Ok(())
+  }
+
+  /// Refuses the ticket that `c` asks the executor to take, at both times.
+  fn refuse_ticket(&mut self, c: i64) -> Result {
+    while let Place::FollowsUp { .. } = self.contexts[&c].place {
+      self.answer(c, Answer::Refuse)?;
+    }
+    Ok(())
+  }
+
+  /// Puts an envelope into the list of the system, whose ticket the executor
+  /// refuses twice. The slot keeps the ticket, and the envelope stays in the list,
+  /// as the replay runs no ticket.
+  fn park(&mut self, c: i64) -> Result {
+    let actor = self.system.sender.clone();
+    let envelope = Envelope::new(actor.clone(), Message::new("listed"), actor.no_sender());
+    self.call_system(c, None, move |system| {
+      assert!(system.deliver_on_pool(envelope).is_none(), "the list takes the envelope");
+    })?;
+    self.refuse_ticket(c)
+  }
+
+  fn run_box(&mut self, c: i64, index: usize, ticket: Task) -> Result {
+    let link = self.system.mailboxes[index].0.link().map(|link| (index, Arc::downgrade(&link)));
+    self.contexts.get_mut(&c).ok_or_else(|| missing("such context"))?.ran = link;
+    self.call(c, None, ticket)
   }
 
   fn send(&mut self, c: i64, index: usize) -> Result {
@@ -547,11 +601,15 @@ impl Replay {
       | "Refuse" => self.answer(c, Answer::Refuse),
       | "RefuseAgain" => self.refuse_again(c),
       | "RunBox" => {
-        let named = (MAILBOXES[mailbox()?].to_string(), pick_i64(step, "n")?);
+        let index = mailbox()?;
+        let named = (MAILBOXES[index].to_string(), pick_i64(step, "n")?);
         let ticket = self.boxes.remove(&named).ok_or_else(|| missing("such box"))?;
-        self.call(c, None, ticket)
+        self.run_box(c, index, ticket)
       },
       | "Finish" => self.answer(c, Answer::Return(None)),
+      | "Park" => self.park(c),
+      | "FollowUp" if self.is_dead => self.refuse_ticket(c),
+      | "FollowUp" => self.answer(c, Answer::Take),
       | "StopInRun" => {
         let Place::InReceive(m) = &self.contexts[&c].place else { return Err(missing("run to stop in").into()) };
         let index = MAILBOXES.iter().position(|name| name == m).expect("one of the two");
@@ -576,7 +634,10 @@ impl ReplayDriver for Replay {
     match step.action_taken() {
       | "Init" => *self = Self { steps: Rc::clone(&self.steps), ..Self::default() },
       | "Rest" => {},
-      | "Die" => self.boxes.clear(),
+      | "Die" => {
+        self.boxes.clear();
+        self.is_dead = true;
+      },
       | "Replace" => self.system.replace_executor()?,
       | _ => self.act(step)?,
     }
@@ -690,12 +751,14 @@ fn turn_random(step: &str, max_samples: usize, max_steps: usize) -> TestRunner<R
   }
 }
 
-const STEPS: [&str; 14] = [
+const STEPS: [&str; 16] = [
   "Accept",
   "Close",
   "Die",
   "Finish",
+  "FollowUp",
   "Init",
+  "Park",
   "Refuse",
   "RefuseAgain",
   "Replace",
@@ -719,6 +782,9 @@ fn direct_run_matches_quint_spec() {
     "staleExecutorTest",
     "shutWithABoxTest",
     "shutInRunTest",
+    "followUpTest",
+    "followUpAfterStopTest",
+    "followUpRefusedTest",
   ] {
     let replay_result = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
       ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &(directed(run)), Replay::default())
@@ -783,9 +849,24 @@ fn is_idle_without_link(model: &Observed, real: &Observed) -> bool {
   (model.scheduled, model.linked) == (Some(false), false) && (real.scheduled, real.linked) == (Some(false), true)
 }
 
+/// The model leaves the system after the run of the last message. The thread of the
+/// kernel still hands the parked ticket over, although its mailbox is idle.
+fn leaves_ticket_parked(model: &Observed, real: &Observed) -> bool {
+  real.0.mailboxes["a"].scheduled == Some(false)
+    && (place(model, 11), place(real, 11)) == (&Place::Idle, &Place::FollowsUp { has_link: true })
+}
+
+/// The model hands the parked ticket over without a reference to the link of its
+/// own. The mailbox of the kernel has its link back, and the thread has another.
+fn follows_up_without_link(model: &Observed, real: &Observed) -> bool {
+  real.0.mailboxes["a"].linked
+    && *place(model, 11) == Place::FollowsUp { has_link: false }
+    && *place(real, 11) == Place::FollowsUp { has_link: true }
+}
+
 type Differs = fn(&Observed, &Observed) -> bool;
 
-const CONTROLS: [(&str, &str, Differs); 13] = [
+const CONTROLS: [(&str, &str, Differs); 15] = [
   ("refusedStaysScheduledTest", "RefuseAgain", |model, real| {
     model.0.mailboxes["a"].scheduled == Some(true) && real.0.mailboxes["a"].scheduled == Some(false)
   }),
@@ -802,6 +883,8 @@ const CONTROLS: [(&str, &str, Differs); 13] = [
   ("noLookAgainTest", "Finish", |model, real| {
     *place(model, 11) == Place::Idle && matches!(place(real, 11), Place::InExecute { again: false, .. })
   }),
+  ("noFollowUpTest", "Finish", leaves_ticket_parked),
+  ("followUpWithoutLinkTest", "Finish", follows_up_without_link),
   ("silentCloseTest", "Shut", |model, real| model.0.open && !real.0.open),
 ];
 
