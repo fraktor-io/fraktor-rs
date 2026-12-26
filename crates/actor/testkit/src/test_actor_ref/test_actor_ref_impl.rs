@@ -496,18 +496,17 @@ impl TestActorRef {
   ///
   /// Mirrors `TestActorRef.watch`, which calls the cell of the actor on the
   /// thread of the test (`dungeon/DeathWatch.scala:36-50`): the watch is in
-  /// place when this method returns, whatever dispatcher the actor has. A run
-  /// that goes on in another thread has the cell, so this method waits for its
-  /// end.
+  /// place when this method returns, whatever dispatcher the actor has, and
+  /// also while the actor handles a message. The actor may call this method
+  /// itself.
   ///
   /// # Panics
   ///
   /// Panics with Pekko's `IllegalStateException` text when the actor already
   /// watches `subject` with a message of its own (`watch_with`). The actor goes
-  /// on and keeps that watch. Panics also when the actor's run does not end
-  /// within the default timeout, as when the actor calls this method itself.
+  /// on and keeps that watch.
   pub fn watch(&self, subject: &ActorRef) -> ActorRef {
-    self.on_cell(|| self.system.watch_directly(&self.actor_ref, subject).unwrap_or_else(|error| panic!("{error}")));
+    self.system.watch_directly(&self.actor_ref, subject).unwrap_or_else(|error| panic!("{error}"));
     subject.clone()
   }
 
@@ -516,26 +515,9 @@ impl TestActorRef {
   ///
   /// Mirrors `TestActorRef.unwatch`, which calls the cell of the actor as
   /// [`watch`](Self::watch) does (`dungeon/DeathWatch.scala:68-80`).
-  ///
-  /// # Panics
-  ///
-  /// Panics when the actor's run does not end within the default timeout.
   pub fn unwatch(&self, subject: &ActorRef) -> ActorRef {
-    self.on_cell(|| self.system.unwatch_directly(&self.actor_ref, subject));
+    self.system.unwatch_directly(&self.actor_ref, subject);
     subject.clone()
-  }
-
-  /// Repeats `call` until it finds the actor's cell in its place.
-  fn on_cell(&self, call: impl Fn() -> bool) {
-    let started = Instant::now();
-    while !call() {
-      assert!(
-        started.elapsed() <= PROBE_TIMEOUT,
-        "timeout while waiting for the run of the actor at {} to end",
-        self.actor_ref.path()
-      );
-      thread::sleep(Duration::from_millis(1));
-    }
   }
 
   /// Reads the actor into its handle: off the retained instance at

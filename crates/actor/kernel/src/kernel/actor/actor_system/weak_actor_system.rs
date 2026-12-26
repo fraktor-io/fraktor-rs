@@ -445,9 +445,8 @@ impl WeakActorSystem {
     Executor::lend(&self.upgrade(), |executor| executor.receive_directly(target, message, sender))
   }
 
-  /// Makes `watcher` watch `target` on its own cell, on the thread of the caller, as
-  /// `TestActorRef.watch` does. Returns `Ok(false)` when a run has the cell out, so
-  /// nothing has been registered.
+  /// Makes `watcher` watch `target` on the thread of the caller, as `TestActorRef.watch`
+  /// does, also while `watcher` handles a message.
   ///
   /// # Errors
   ///
@@ -455,17 +454,16 @@ impl WeakActorSystem {
   /// message of its own. That watch stays.
   #[cfg(feature = "test-support")]
   #[doc(hidden)]
-  pub fn watch_directly(&self, watcher: &ActorRef, target: &ActorRef) -> Result<bool, IllegalStateException> {
+  pub fn watch_directly(&self, watcher: &ActorRef, target: &ActorRef) -> Result<(), IllegalStateException> {
     Executor::lend(&self.upgrade(), |executor| executor.watch_directly(watcher, target))
   }
 
-  /// Makes `watcher` stop watching `target` on its own cell, on the thread of the
-  /// caller, as `TestActorRef.unwatch` does. Returns `false` when a run has the cell
-  /// out, so nothing has changed.
+  /// Makes `watcher` stop watching `target` on the thread of the caller, as
+  /// `TestActorRef.unwatch` does, also while `watcher` handles a message.
   #[cfg(feature = "test-support")]
   #[doc(hidden)]
-  pub fn unwatch_directly(&self, watcher: &ActorRef, target: &ActorRef) -> bool {
-    Executor::lend(&self.upgrade(), |executor| executor.unwatch_directly(watcher, target))
+  pub fn unwatch_directly(&self, watcher: &ActorRef, target: &ActorRef) {
+    Executor::lend(&self.upgrade(), |executor| executor.unwatch_directly(watcher, target));
   }
 
   /// Reads `target`'s retained instance into its test handle while the

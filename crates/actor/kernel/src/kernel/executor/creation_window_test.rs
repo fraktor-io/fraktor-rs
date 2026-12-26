@@ -884,6 +884,73 @@ fn a_pool_that_fails_partway_through_its_start_leaves_its_routees_running() {
   }
 }
 
+/// Ends the parent of its pool while the pool starts, and a routee before that if asked.
+struct EndsTheParent {
+  executor: Weak<Executor>,
+  parent: ActorRef,
+  threads: HeldPool,
+  ends_routee_first: bool,
+  routee: Arc<Mutex<Option<ActorRef>>>,
+}
+
+impl Resizer for EndsTheParent {
+  fn is_time_for_resize(&self, message_counter: u64) -> Result<bool, ActorError> {
+    Ok(message_counter == 0)
+  }
+
+  fn resize(&self, current_routees: &[Routee]) -> Result<i32, ActorError> {
+    let executor = self.executor.upgrade().expect("the creator runs its system");
+    let [Routee::ActorRef(routee)] = current_routees else {
+      panic!("the pool has one routee while it starts: {current_routees:?}");
+    };
+    *self.routee.lock().unwrap() = Some(routee.clone());
+    if self.ends_routee_first {
+      executor.stop(routee);
+      while self.threads.run_next() {}
+      assert!(routee.mailbox_is_closed(), "the routee ends before its pool is refused");
+    }
+    executor.stop(&self.parent);
+    while self.threads.run_next() {}
+    assert!(self.parent.mailbox_is_closed(), "the parent ends while its pool starts");
+    Ok(0)
+  }
+}
+
+/// Pekko files a pool after its start (`dungeon/Children.scala:321, 348`). A parent that has
+/// ended meanwhile takes no child, so the creation is refused here, and the routees are
+/// stopped. The head has watched them on its own cell. Nothing runs in that cell any more,
+/// so the end of a routee reaches nobody, whether that comes before the refusal or after it
+/// (#3052).
+#[test]
+fn a_pool_that_its_ended_parent_does_not_take_ends_its_routees_in_silence() {
+  for ends_routee_first in [false, true] {
+    let pool = HeldPool::default();
+    let locks = Arc::new(StdLockFactory);
+    let executor = pooled_executor("NotTaken", &Arc::new(ChannelBoundary::new()), &pool, locks);
+    let (_bus, letters) = collect_dead_letters(&executor);
+    let parent = executor.try_spawn_user(Props::empty(), Some("parent")).unwrap();
+    while pool.run_next() {}
+    let made = Arc::new(Mutex::new(None));
+    let resizer = EndsTheParent {
+      executor: Arc::downgrade(&executor),
+      parent: parent.clone(),
+      threads: pool.clone(),
+      ends_routee_first,
+      routee: Arc::clone(&made),
+    };
+    let config = RouterConfig::new(PoolKind::RoundRobin, 1).with_resizer(resizer);
+
+    let refusal = executor.spawn_named_child(&parent, Props::empty().with_router(config), "pool");
+
+    assert!(matches!(refusal, Err(ActorCreationError::IllegalState(_))), "{refusal:?}");
+    let routee = made.lock().unwrap().take().expect("the pool has made its routee");
+    let head = routee.actor_node().and_then(|node| node.parent().upgrade());
+    while pool.run_next() {}
+    assert!(routee.mailbox_is_closed(), "nobody else knows the routee, so it is stopped");
+    assert_eq!(letters.lock().unwrap().clone(), [], "ends_routee_first: {ends_routee_first}, the head: {head:?}");
+  }
+}
+
 /// The user guardian starts a top-level pool in its own run, and fails with what
 /// `RoutedActorCell.start` throws (`RepointableActorRef.scala:112-131`,
 /// `ActorCell.scala:730-733`). That does not stop the routee made before either.

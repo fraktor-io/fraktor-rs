@@ -42,6 +42,7 @@ use crate::kernel::dispatch::{
 };
 use crate::kernel::event::EventStreamBus;
 use crate::kernel::tests::ChannelBoundary;
+use crate::kernel::tests::StdLockFactory;
 use crate::kernel::tests::UnwindCatcher;
 
 mod actor_creation_mbt_test;
@@ -104,7 +105,6 @@ use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::event;
 use crate::kernel::executor;
 use crate::kernel::executor::CellLocalState;
-use crate::kernel::executor::DeathWatch;
 use crate::kernel::message;
 use crate::kernel::sync;
 #[cfg(feature = "test-support")]
@@ -137,7 +137,8 @@ impl Executor {
 
 impl CellLocalState {
   pub(crate) fn unlimited() -> Self {
-    Self::new((CapacityLimit::Unlimited, CapacityLimit::Unlimited))
+    let watching = Arc::new(Watching::new(&StdLockFactory));
+    Self::new((CapacityLimit::Unlimited, CapacityLimit::Unlimited), watching)
   }
 }
 
@@ -195,7 +196,7 @@ impl SharedTables {
   pub(crate) fn is_watching(&self, watcher: &ActorRef, target: &ActorRef) -> bool {
     let key = target.watch_key();
     if let Some(mailbox) = watcher.mailbox_endpoint() {
-      return mailbox.with_cell_mut(|cell| cell.death_watch_mut().is_watching(&key)).unwrap_or(false);
+      return mailbox.with_cell_mut(|cell| cell.watching().contains(&key)).unwrap_or(false);
     }
     if let Some(fn_state) = watcher.function_ref_state() {
       return self.owns(watcher) && fn_state.is_watching_outside(target);
@@ -255,13 +256,13 @@ impl SharedTables {
       .expect("only an actor with a cell stashes")
   }
 
-  pub(crate) fn unstash_all(&self, owner: &ActorRef, death_watch: &mut DeathWatch) {
+  pub(crate) fn unstash_all(&self, owner: &ActorRef, watching: &Watching) {
     let Some((capacities, stash)) =
       self.mailbox_of(owner).and_then(|mailbox| mailbox.with_cell_mut(|cell| (cell.capacities(), cell.take_stash())))
     else {
       return;
     };
-    self.unstash_envelopes(owner, death_watch, capacities, stash);
+    self.unstash_envelopes(owner, watching, capacities, stash);
   }
 }
 /// The system messages that reached the system queues of the live mailboxes
@@ -1186,11 +1187,11 @@ fn unstash_all_recounts_terminated_notices_without_double_counting_duplicates() 
   let watchee_b = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap();
   executor.run_until_idle();
 
-  let mut death_watch = DeathWatch::new();
+  let watching = Watching::new(&StdLockFactory);
   let notice_a = Terminated::new(watchee_a.clone(), true, false);
   executor.stash(owner.clone(), 1, Message::new(notice_a.clone()), watchee_a.clone());
   executor.stash(owner.clone(), 2, Message::new(notice_a), watchee_a);
-  executor.unstash_all(&owner, &mut death_watch);
+  executor.unstash_all(&owner, &watching);
   assert_eq!(
     executor.queued_notices.load(Ordering::Relaxed),
     1,
@@ -1199,7 +1200,7 @@ fn unstash_all_recounts_terminated_notices_without_double_counting_duplicates() 
 
   let notice_b = Terminated::new(watchee_b.clone(), true, false);
   executor.stash(owner.clone(), 3, Message::new(notice_b), watchee_b);
-  executor.unstash_all(&owner, &mut death_watch);
+  executor.unstash_all(&owner, &watching);
   assert_eq!(
     executor.queued_notices.load(Ordering::Relaxed),
     2,
@@ -1207,7 +1208,7 @@ fn unstash_all_recounts_terminated_notices_without_double_counting_duplicates() 
   );
 
   // Once the mailbox is closed, send_first refuses the unstashed envelopes and
-  // neither death_watch nor queued_notices may record them.
+  // neither `watching` nor `queued_notices` may record them.
   let watchee_c = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap();
   executor.run_until_idle();
   let drain = executor.mailbox_of(&owner).unwrap().close();
@@ -1215,7 +1216,7 @@ fn unstash_all_recounts_terminated_notices_without_double_counting_duplicates() 
   let notice_c = Terminated::new(watchee_c.clone(), true, false);
   executor.unstash_envelopes(
     &owner,
-    &mut death_watch,
+    &watching,
     capacities,
     vec![(4, Envelope::without_recipient(Message::new(notice_c), watchee_c.clone()))],
   );
@@ -1224,7 +1225,7 @@ fn unstash_all_recounts_terminated_notices_without_double_counting_duplicates() 
     2,
     "refused unstash on a closed mailbox must not increment queued_notices"
   );
-  assert!(death_watch.take_terminated(&watchee_c.watch_key()).is_none());
+  assert!(watching.take_terminated(&watchee_c.watch_key()).is_none());
 }
 
 #[test]
@@ -1267,14 +1268,14 @@ fn unstash_all_accounts_for_partially_enqueued_terminated_when_reentrant_dead_le
     });
   bus.subscribe(Some(suppressed_collector), EventClass::of::<SuppressedDeadLetter>());
 
-  let mut death_watch = DeathWatch::new();
+  let watching = Watching::new(&StdLockFactory);
   let notice_a = Terminated::new(watchee_a.clone(), true, false);
   let notice_b = Terminated::new(watchee_b.clone(), true, false);
   executor.stash(owner.clone(), 1, Message::new("overflow-trigger"), owner.clone());
   executor.stash(owner.clone(), 2, Message::new(notice_a), watchee_a.clone());
   executor.stash(owner.clone(), 3, Message::new(notice_b), watchee_b.clone());
 
-  executor.unstash_all(&owner, &mut death_watch);
+  executor.unstash_all(&owner, &watching);
 
   assert_eq!(
     executor.queued_notices.load(Ordering::Relaxed),
@@ -1282,11 +1283,11 @@ fn unstash_all_accounts_for_partially_enqueued_terminated_when_reentrant_dead_le
     "only the accepted Terminated increments queued_notices"
   );
   assert!(
-    death_watch.take_terminated(&watchee_b.watch_key()).is_some(),
-    "accepted Terminated(watchee_b) must be queued in death_watch"
+    watching.take_terminated(&watchee_b.watch_key()).is_some(),
+    "accepted Terminated(watchee_b) must be queued in `watching`"
   );
   assert!(
-    death_watch.take_terminated(&watchee_a.watch_key()).is_some_and(|notice| !notice.is_queued()),
+    watching.take_terminated(&watchee_a.watch_key()).is_some_and(|notice| !notice.is_queued()),
     "overflowed Terminated(watchee_a) keeps a registration without a queued delivery"
   );
   assert_eq!(
@@ -1363,11 +1364,11 @@ fn unstash_counts_terminated_accepted_by_a_custom_deque_that_refuses_the_newest(
     let notice = Terminated::new(watchee.clone(), true, false);
     executor.stash(owner.clone(), delivery, Message::new(notice), watchee.clone());
   }
-  let mut death_watch = DeathWatch::new();
-  executor.unstash_all(&owner, &mut death_watch);
+  let watching = Watching::new(&StdLockFactory);
+  executor.unstash_all(&owner, &watching);
 
-  assert!(death_watch.take_terminated(&oldest.watch_key()).is_some_and(|notice| notice.is_queued()));
-  assert!(death_watch.take_terminated(&newest.watch_key()).is_some_and(|notice| !notice.is_queued()));
+  assert!(watching.take_terminated(&oldest.watch_key()).is_some_and(|notice| notice.is_queued()));
+  assert!(watching.take_terminated(&newest.watch_key()).is_some_and(|notice| !notice.is_queued()));
   assert_eq!(executor.queued_notices.load(Ordering::Relaxed), 1);
 }
 
@@ -2302,8 +2303,8 @@ fn stashing_the_newest_stashed_delivery_again_is_refused_and_another_delivery_is
 
   assert!(again.is_err());
   executor.stash(owner.clone(), 2, Message::new("b"), sender.clone());
-  let mut death_watch = DeathWatch::new();
-  executor.unstash_all(&owner, &mut death_watch);
+  let watching = Watching::new(&StdLockFactory);
+  executor.unstash_all(&owner, &watching);
   executor.stash(owner.clone(), 2, Message::new("b"), sender);
   assert_eq!(executor.mailbox_of(&owner).and_then(|mailbox| mailbox.with_cell(|c| c.stash().len())), Some(1));
 }
@@ -9376,7 +9377,7 @@ mod stage4c2_tests {
     // Register watch on watcher cell, then send Watch directly through ActorRef::send_system_message
     // without touching Executor::send_system_message.
     executor.mailbox_of(&watcher).unwrap().with_cell_mut(|cell| {
-      cell.death_watch_mut().insert_watching(target.watch_key(), target.clone(), None);
+      assert!(matches!(cell.watching().register(&target, None), Registration::New));
     });
     assert!(target
       .send_system_message(SystemMessage::Watch { watchee: target.clone(), watcher: watcher.clone() })

@@ -51,8 +51,8 @@ impl WatchNotice {
   }
 
   /// Returns the termination message to register.
-  pub(crate) fn into_message(self) -> Message {
-    self.message
+  pub(crate) fn message(&self) -> Message {
+    self.message.clone()
   }
 
   /// Mirrors `checkWatchingSame`: `watcher` already watches `target` with

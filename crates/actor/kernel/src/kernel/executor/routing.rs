@@ -611,11 +611,16 @@ impl SharedTables {
     })
   }
 
-  /// Starts a pool that nobody can find yet, in the order of Pekko: its routees are made
-  /// and watched on the cell of the head, others can find the head, the head starts, and
-  /// what the pool was sent meanwhile is routed (`RoutedActorCell.scala:114-130`,
-  /// `RepointableActorRef.scala:112-134`, `dungeon/Children.scala:321, 348`, #3052).
-  /// Returns the head with the failure of a pool that does not start.
+  /// Starts a pool that nobody can find yet: its routees are made and watched on the cell
+  /// of the head (`RoutedActorCell.scala:114-130`), others can find the head, the head
+  /// starts, and what the pool was sent meanwhile is routed (#3052). Returns the head with
+  /// the failure of a pool that does not start.
+  ///
+  /// Pekko starts the head and routes what it kept before others can find it: both are in
+  /// `provider.actorOf` (`RepointableActorRef.scala:130-131`, `dungeon/Children.scala:321`),
+  /// `initChild` follows (`dungeon/Children.scala:348`), and `start()` is empty
+  /// (`RepointableActorRef.scala:144`). Here others may find the head for a moment before it
+  /// has started. What they send then waits for the start, behind what came before.
   fn start_new_pool(
     &self,
     head: NewActor,
@@ -651,12 +656,13 @@ impl SharedTables {
       self.abort_rejected_router_head(&head_ref, parent_ref);
       return Err((head_ref, failure));
     }
-    // The parent has ended meanwhile, so nobody but this call stops the routees.
+    // The system was ended by force meanwhile, and the parent with it (#102). So nobody but
+    // this call stops the routees that still run.
     if let Err(error) = self.publish_actor(head, strategy, origin, false) {
+      endpoint.abandon_holding();
       let routees = head_ref.children();
       self.abort_rejected_router_head(&head_ref, parent_ref);
-      endpoint.return_held_to_head();
-      for routee in &routees {
+      for routee in routees.iter().filter(|routee| !routee.mailbox_is_closed()) {
         self.stop(routee);
       }
       return Err((head_ref, RouterPartFailure::Refused(error)));
@@ -811,12 +817,11 @@ impl SharedTables {
   }
 
   /// Watches `started` on the cell of the head and adds them to the router, once all of
-  /// them are made (`RoutedActorCell.addRoutees`, `RoutedActorCell.scala:69-73`). The
-  /// head has not started, so its cell is in its mailbox.
+  /// them are made (`RoutedActorCell.addRoutees`, `RoutedActorCell.scala:69-73`).
   fn add_started_routees(&self, head: &ActorRef, endpoint: &RoutedEndpoint, started: Vec<ActorRef>) {
     for routee in &started {
       let watched = self.watch_directly(head, routee);
-      debug_assert!(matches!(watched, Ok(true)), "an unstarted head watches a new routee");
+      debug_assert!(watched.is_ok(), "nobody has watched a new routee with a message: {watched:?}");
     }
     endpoint.add_routees(started.into_iter().map(Routee::ActorRef).collect());
   }
@@ -876,8 +881,7 @@ impl SharedTables {
       endpoint.remove_routees(abandon);
       for routee in abandon {
         if let Routee::ActorRef(actor_ref) = routee {
-          let unwatched = self.unwatch_directly(head, actor_ref);
-          debug_assert!(unwatched, "an unstarted head has its cell in its mailbox");
+          self.unwatch_directly(head, actor_ref);
           actor_ref.tell(PoisonPill, head.clone());
         }
       }
