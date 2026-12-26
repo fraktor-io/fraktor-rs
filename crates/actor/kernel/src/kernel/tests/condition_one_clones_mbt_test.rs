@@ -17,13 +17,14 @@
 //! Each section of a walk is one message to a `Probe` actor, from the asker or
 //! from nobody. The section's path is set up before its send. `Wins` needs the
 //! actor idle. `Queued` needs a run already reserved, so a primer message from
-//! another sender reserves it. `Refused` needs the actor stopped. `send` is
-//! `tell`, and `deliver` runs the system until it is idle.
+//! another sender reserves it. `Refused` needs the actor stopped. `Pooled` goes
+//! to an actor of a second system, whose executor keeps its tasks. `send` is
+//! `tell`, and `deliver` runs the system, or the tasks, until nothing is left.
 //!
 //! After every step the replay compares these fields:
 //! - `path`, read from the system: a stopped actor refuses, a send that
-//!   reserved a run (the mailbox gained a strong handle) wins, and any other
-//!   send is queued.
+//!   reserved a run (the mailbox gained a strong handle) wins, or is pooled when
+//!   an executor holds that run, and any other send is queued.
 //! - `live`, the handles the section's message holds: the growth of the
 //!   strong counts of the asker, the dead letters, and the recipient and its
 //!   mailbox since the section began, less the runs a primer still holds.
@@ -33,7 +34,8 @@
 //! `pc`, `clones`, `upgrades` and `seen` are not compared. `pc` counts the
 //! spec's steps inside a call. `clones` and `upgrades` also count the clones
 //! and walks back a call makes and drops before it returns, which no strong
-//! count read between calls can see. `scripts/condition_one_coverage.py` counts
+//! count read between calls can see, such as the sender's handle of the link to
+//! the executor. The run takes its own after the send. `scripts/condition_one_coverage.py` counts
 //! those per message from an instrumented run; comparing them per step is
 //! #1291. `seen` is the contract of the message's sender, which
 //! `message_sender_contract.qnt` replays through the public API.
@@ -71,7 +73,10 @@ use crate::kernel::{
   },
   message::Message,
   sync::Arc,
-  tests::ChannelBoundary,
+  tests::{
+    ownership::{pooled_system, HeldTickets},
+    ChannelBoundary,
+  },
 };
 
 const SPEC: &str = "../../crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt";
@@ -82,6 +87,7 @@ const SEED: &str = "0x985";
 enum ModelPath {
   Queued,
   Wins,
+  Pooled,
   Refused,
 }
 
@@ -110,12 +116,60 @@ impl Actor for Probe {
   }
 }
 
-struct Scene {
+/// A system with an actor that gets the messages of the sections.
+struct Stage {
   system: ActorSystem,
-  probe: Probe,
+  /// The tasks of the executor, or `None` when the caller drives the system.
+  tickets: Option<HeldTickets>,
   target: ActorRef,
   asker: ActorRef,
   primer: ActorRef,
+}
+
+impl Stage {
+  fn new(mut system: ActorSystem, tickets: Option<HeldTickets>, probe: &Probe) -> Self {
+    let target = Self::spawn(&mut system, probe);
+    let asker = system.function_ref("asker", |_: Option<&ActorRef>, _: Message| {});
+    let primer = system.function_ref("primer", |_: Option<&ActorRef>, _: Message| {});
+    let mut stage = Self { system, tickets, target, asker, primer };
+    stage.settle();
+    stage
+  }
+
+  fn spawn(system: &mut ActorSystem, probe: &Probe) -> ActorRef {
+    let probe = probe.clone();
+    system.actor_of(Props::new(move || probe.clone()))
+  }
+
+  /// Runs whatever is left to run.
+  fn settle(&mut self) {
+    match &self.tickets {
+      | Some(tickets) => while tickets.run_next() {},
+      | None => self.system.run_until_idle(),
+    }
+  }
+
+  /// Returns how many handles there are that a message can hold.
+  fn handles(&self) -> usize {
+    [&self.asker, &self.system.dead_letters(), &self.target].map(ActorRef::handle_strong_count).iter().sum::<usize>()
+      + self.target.mailbox_strong_count()
+  }
+}
+
+impl Drop for Stage {
+  fn drop(&mut self) {
+    drop(self.system.terminate());
+    self.settle();
+  }
+}
+
+struct Scene {
+  /// The system that the caller drives.
+  driven: Stage,
+  /// The system whose actors run on an executor.
+  pooled: Stage,
+  is_pooled: bool,
+  probe: Probe,
   /// Who sends the message of the current section.
   origin: Origin,
   /// The handles there were when the current section began, before its primer.
@@ -129,17 +183,15 @@ struct Scene {
 impl Scene {
   fn new() -> Self {
     let setup = ActorSystemSetup::empty().and(DeadLetterSettings::new(DeadLetterLogLimit::Off, None));
-    let mut system = ActorSystem::with_setup("ConditionOneReplay", Arc::new(ChannelBoundary::new()), setup);
+    let system = ActorSystem::with_setup("ConditionOneReplay", Arc::new(ChannelBoundary::new()), setup);
     let probe = Probe::default();
-    let target = Self::target(&mut system, &probe);
-    let asker = system.function_ref("asker", |_: Option<&ActorRef>, _: Message| {});
-    let primer = system.function_ref("primer", |_: Option<&ActorRef>, _: Message| {});
+    let tickets = HeldTickets::default();
+    let pooled = pooled_system("ConditionOnePooledReplay", &tickets);
     Self {
-      system,
+      driven: Stage::new(system, None, &probe),
+      pooled: Stage::new(pooled, Some(tickets), &probe),
+      is_pooled: false,
       probe,
-      target,
-      asker,
-      primer,
       origin: Origin::Nobody,
       start: 0,
       primers_sent: 0,
@@ -149,17 +201,21 @@ impl Scene {
     }
   }
 
-  fn target(system: &mut ActorSystem, probe: &Probe) -> ActorRef {
-    let probe = probe.clone();
-    let target = system.actor_of(Props::new(move || probe.clone()));
-    system.run_until_idle();
-    target
+  /// Returns the system of the current section.
+  fn stage(&self) -> &Stage {
+    if self.is_pooled {
+      &self.pooled
+    } else {
+      &self.driven
+    }
   }
 
-  /// Returns how many handles there are that a message can hold.
-  fn handles(&self) -> usize {
-    [&self.asker, &self.system.dead_letters(), &self.target].map(ActorRef::handle_strong_count).iter().sum::<usize>()
-      + self.target.mailbox_strong_count()
+  fn deliver(&mut self) {
+    if self.is_pooled {
+      self.pooled.settle();
+    } else {
+      self.driven.settle();
+    }
   }
 
   fn finished(&self) -> usize {
@@ -174,16 +230,19 @@ impl Scene {
   /// after it, and has a primer reserve the run for a queued send.
   fn begin(&mut self, path: ModelPath, origin: Origin) {
     self.finished_before = self.finished();
-    let stopped = self.target.is_terminated();
+    self.is_pooled = path == ModelPath::Pooled;
+    let driven = &mut self.driven;
+    let stopped = driven.target.is_terminated();
     if path == ModelPath::Refused && !stopped {
-      self.system.stop(&self.target);
-      self.system.run_until_idle();
-    } else if path != ModelPath::Refused && stopped {
-      self.target = Self::target(&mut self.system, &self.probe);
+      driven.system.stop(&driven.target);
+      driven.settle();
+    } else if matches!(path, ModelPath::Queued | ModelPath::Wins) && stopped {
+      driven.target = Stage::spawn(&mut driven.system, &self.probe);
+      driven.settle();
     }
-    self.start = self.handles();
+    self.start = self.stage().handles();
     if path == ModelPath::Queued {
-      self.target.tell(0_u8, self.primer.clone());
+      self.driven.target.tell(0_u8, self.driven.primer.clone());
       self.primers_sent += 1;
     }
     self.origin = origin;
@@ -191,19 +250,24 @@ impl Scene {
   }
 
   fn send(&mut self) {
-    let stopped = self.target.is_terminated();
-    let runs_before = self.target.mailbox_strong_count();
+    let stage = self.stage();
+    let stopped = stage.target.is_terminated();
+    let runs_before = stage.target.mailbox_strong_count();
     let sender = match self.origin {
-      | Origin::Nobody => self.target.no_sender(),
-      | Origin::Asker => self.asker.clone(),
+      | Origin::Nobody => stage.target.no_sender(),
+      | Origin::Asker => stage.asker.clone(),
     };
-    self.target.tell(1_u32, sender);
+    stage.target.tell(1_u32, sender);
+    let reserved = stage.target.mailbox_strong_count() > runs_before;
+    let handed = stage.tickets.as_ref().is_some_and(HeldTickets::holds_one);
     if stopped {
       self.refused += 1;
     }
     self.path = Some(if stopped {
       ModelPath::Refused
-    } else if self.target.mailbox_strong_count() > runs_before {
+    } else if reserved && handed {
+      ModelPath::Pooled
+    } else if reserved {
       ModelPath::Wins
     } else {
       ModelPath::Queued
@@ -214,21 +278,16 @@ impl Scene {
   /// the section was set up in.
   fn observed_path(&self) -> ModelPath {
     self.path.unwrap_or_else(|| {
-      if self.target.is_terminated() {
+      if self.stage().target.is_terminated() {
         ModelPath::Refused
+      } else if self.is_pooled {
+        ModelPath::Pooled
       } else if self.pending_primers() > 0 {
         ModelPath::Queued
       } else {
         ModelPath::Wins
       }
     })
-  }
-}
-
-impl Drop for Scene {
-  fn drop(&mut self) {
-    drop(self.system.terminate());
-    self.system.run_until_idle();
   }
 }
 
@@ -315,12 +374,13 @@ impl ReplayDriver for ClonesDriver {
       | "initQueuedFromNobody" => self.begin(ModelPath::Queued, Origin::Nobody),
       | "initQueued" => self.begin(ModelPath::Queued, Origin::Asker),
       | "initWins" => self.begin(ModelPath::Wins, Origin::Asker),
+      | "initPooled" => self.begin(ModelPath::Pooled, Origin::Asker),
       | "nextSection" => {
         let (path, origin) = (pick(step, "p")?, pick(step, "from")?);
         self.scene().begin(path, origin);
       },
       | "send" | "mutantSendHoldsTheDeadLetters" | "mutantSendHoldsTheRecipient" => self.scene().send(),
-      | "deliver" | "mutantDeliverKeepsTheRun" => self.scene().system.run_until_idle(),
+      | "deliver" | "mutantDeliverKeepsTheRun" => self.scene().deliver(),
       | other => return Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
     Ok(())
@@ -344,7 +404,7 @@ impl State<ClonesDriver> for Observed {
     let scene = driver.scene.as_ref().expect("a walk begins with a scene");
     Ok(Self {
       path: scene.observed_path(),
-      live: scene.handles() - scene.start - scene.pending_primers(),
+      live: scene.stage().handles() - scene.start - scene.pending_primers(),
       sections: scene.finished_before,
       log: Some(Rc::clone(&driver.log)),
     })
@@ -392,6 +452,7 @@ fn condition_one_clones_rejects_each_mutant() {
     ("initQueuedFromNobody", "mutantSendHoldsTheDeadLetters", "mutantSendHoldsTheDeadLetters", "1", "0"),
     ("initQueued", "mutantSendHoldsTheRecipient", "mutantSendHoldsTheRecipient", "2", "1"),
     ("initWins", "callKeepingTheRun", "mutantDeliverKeepsTheRun", "1", "0"),
+    ("initPooled", "callKeepingTheRun", "mutantDeliverKeepsTheRun", "1", "0"),
   ] {
     let steps = if step == action { 1 } else { 2 };
     let log = replay("condition_one_clones_mutants", init, step, 1, steps);

@@ -231,10 +231,14 @@ fn testkit_a_send_that_wins_the_reservation_releases_its_run() {
 
 /// An executor without threads. It keeps each ticket until the test runs it.
 #[derive(Clone, Default)]
-struct HeldTickets(Arc<Mutex<VecDeque<Runnable>>>);
+pub(super) struct HeldTickets(Arc<Mutex<VecDeque<Runnable>>>);
 
 impl HeldTickets {
-  fn run_next(&self) -> bool {
+  pub(super) fn holds_one(&self) -> bool {
+    self.0.lock().unwrap().len() == 1
+  }
+
+  pub(super) fn run_next(&self) -> bool {
     let ticket = self.0.lock().unwrap().pop_front();
     ticket.map(Runnable::run).is_some()
   }
@@ -271,7 +275,7 @@ impl WakeSignalFactory for CondvarSignals {
 const POOL_THROUGHPUT: u32 = 5;
 
 /// A system whose actors run only when the test runs a ticket of `tickets`.
-fn pooled_system(name: &str, tickets: &HeldTickets) -> ActorSystem {
+pub(super) fn pooled_system(name: &str, tickets: &HeldTickets) -> ActorSystem {
   let dispatchers = Dispatchers::with_defaults().with_executor(
     DEFAULT_DISPATCHER_ID,
     Arc::new(tickets.clone()),

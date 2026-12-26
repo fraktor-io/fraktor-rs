@@ -22,7 +22,7 @@ llvm tools come from the active toolchain's `llvm-tools` component.
 The bounds come from crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt
 (#1158): crates/actor/bundle/tests/condition_one_clones_sections.json, written
 by scripts/condition_one_clones_sections.py from the spec's sections, holds the
-clones and walks back of one message of each path (Queued, Wins, Refused, and
+clones and walks back of one message of each path (Queued, Wins, Pooled, Refused, and
 the same for a message without a sender). A
 test of a path must measure the spec's clones (`arc_clones`), walks back
 (`upgrades`) and both together (`atomic_ops`). The fixture also holds each
@@ -101,6 +101,7 @@ SITES = [
         "Self::Routed(Arc::clone(routed))",
     ),
     Site("runs", KERNEL / "dispatch/mailbox.rs", "fn try_schedule", "MailboxRun::new(Arc::clone(mailbox))"),
+    Site("links", KERNEL / "dispatch/mailbox/run.rs", "pub(crate) fn link(&self)", "let link = Arc::clone(&kept);"),
     Site("upgrades", KERNEL / "dispatch/mailbox/run.rs", "pub(crate) fn executor(&self)", "self.executor.upgrade()"),
     Site("locks", KERNEL / "sync/lock_cell.rs", "pub(crate) fn with<R>", "let mut f = Some(f);"),
 ]
@@ -111,10 +112,11 @@ KINDS = [
     "boundary_endpoints",
     "routed_endpoints",
     "runs",
+    "links",
     "upgrades",
     "locks",
 ]
-CLONES = ["references", "mailbox_endpoints", "boundary_endpoints", "routed_endpoints", "runs"]
+CLONES = ["references", "mailbox_endpoints", "boundary_endpoints", "routed_endpoints", "runs", "links"]
 
 SECTIONS = REPO / "crates/actor/bundle/tests/condition_one_clones_sections.json"
 
@@ -127,6 +129,7 @@ PATH_OF = {
     PREFIX + "s3_a_send_to_itself_under_run_one_releases_its_handles": "Queued",
     PREFIX + "testkit_a_send_that_wins_the_reservation_releases_its_run": "Wins",
     PREFIX + "s4_two_actors_that_answer_each_other_release_their_handles": "Wins",
+    PREFIX + "pooled_a_send_that_wins_the_reservation_hands_its_mailbox_over": "Pooled",
     PREFIX + "refused_a_send_to_a_stopped_actor_releases_its_handles": "Refused",
     PREFIX + "s1_queued_messages_from_nobody_hold_no_handle": "QueuedFromNobody",
     PREFIX + "testkit_a_send_from_nobody_that_wins_the_reservation_releases_its_run": "WinsFromNobody",
@@ -136,21 +139,21 @@ PATH_OF = {
 # a batch on a pool, and the default listener, which queues the refused message's dead
 # letter as another message.
 #
-# On a pool, a send that wins the reservation gives the handle of its run to the
-# executor (#2480), and the mailbox knows that executor, so nothing walks back to
-# the system (#101). It makes the clones of `Wins` without the walk. A run that
-# leaves messages hands the same handle over again.
+# A run on a pool that leaves messages hands the same handle of the mailbox over
+# again (#2480). It takes the link to its executor once, for the five messages of
+# its throughput (#101). On `Pooled`, the sender and the run each take the link.
 #
 # The event stream hands the listener the dead letter from no sender, the
 # system's dead letters, as Pekko's `EventStream.publish` does (#1810).
 KIND_COUNTS = {
     PREFIX + "s1_queued_messages_hold_only_their_sender": {"references": 1},
-    PREFIX + "pooled_a_send_that_wins_the_reservation_hands_its_mailbox_over": {"runs": 1, "upgrades": 0},
+    PREFIX + "pooled_a_send_that_wins_the_reservation_hands_its_mailbox_over": {"runs": 1, "links": 2},
     PREFIX + "pooled_a_run_that_leaves_messages_hands_its_mailbox_over_again": {
         "runs": 0,
-        "arc_clones": 1,
+        "links": Fraction(1, 5),
+        "arc_clones": 1 + Fraction(1, 5),
         "upgrades": 0,
-        "atomic_ops": 1,
+        "atomic_ops": 1 + Fraction(1, 5),
     },
     PREFIX + "refused_with_the_default_listener_queues_its_dead_letters": {"references": 3, "arc_clones": 3},
 }

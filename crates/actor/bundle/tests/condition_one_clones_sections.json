@@ -10,6 +10,11 @@
       "upgrades": 1,
       "live": 0
     },
+    "Pooled": {
+      "clones": 4,
+      "upgrades": 0,
+      "live": 0
+    },
     "Refused": {
       "clones": 2,
       "upgrades": 0,
@@ -23,6 +28,11 @@
     "WinsFromNobody": {
       "clones": 1,
       "upgrades": 1,
+      "live": 0
+    },
+    "PooledFromNobody": {
+      "clones": 3,
+      "upgrades": 0,
       "live": 0
     },
     "RefusedFromNobody": {
@@ -45,6 +55,11 @@
           "upgrades": 1,
           "live": 0
         },
+        "Pooled": {
+          "clones": 4,
+          "upgrades": 0,
+          "live": 0
+        },
         "Refused": {
           "clones": 2,
           "upgrades": 0,
@@ -58,6 +73,11 @@
         "WinsFromNobody": {
           "clones": 1,
           "upgrades": 1,
+          "live": 0
+        },
+        "PooledFromNobody": {
+          "clones": 3,
+          "upgrades": 0,
           "live": 0
         },
         "RefusedFromNobody": {
@@ -80,6 +100,11 @@
           "upgrades": 1,
           "live": 0
         },
+        "Pooled": {
+          "clones": 4,
+          "upgrades": 0,
+          "live": 0
+        },
         "Refused": {
           "clones": 2,
           "upgrades": 0,
@@ -93,6 +118,11 @@
         "WinsFromNobody": {
           "clones": 1,
           "upgrades": 1,
+          "live": 0
+        },
+        "PooledFromNobody": {
+          "clones": 3,
+          "upgrades": 0,
           "live": 0
         },
         "RefusedFromNobody": {
@@ -115,6 +145,11 @@
           "upgrades": 2,
           "live": 0
         },
+        "Pooled": {
+          "clones": 4,
+          "upgrades": 0,
+          "live": 0
+        },
         "Refused": {
           "clones": 2,
           "upgrades": 0,
@@ -128,6 +163,56 @@
         "WinsFromNobody": {
           "clones": 1,
           "upgrades": 2,
+          "live": 0
+        },
+        "PooledFromNobody": {
+          "clones": 3,
+          "upgrades": 0,
+          "live": 0
+        },
+        "RefusedFromNobody": {
+          "clones": 2,
+          "upgrades": 0,
+          "live": 0
+        }
+      }
+    },
+    "pooled-walk-back": {
+      "breaks": "the send to a pool walks back to the dispatcher for its executor (#101)",
+      "paths": {
+        "Queued": {
+          "clones": 1,
+          "upgrades": 0,
+          "live": 0
+        },
+        "Wins": {
+          "clones": 2,
+          "upgrades": 1,
+          "live": 0
+        },
+        "Pooled": {
+          "clones": 4,
+          "upgrades": 1,
+          "live": 0
+        },
+        "Refused": {
+          "clones": 2,
+          "upgrades": 0,
+          "live": 0
+        },
+        "QueuedFromNobody": {
+          "clones": 0,
+          "upgrades": 0,
+          "live": 0
+        },
+        "WinsFromNobody": {
+          "clones": 1,
+          "upgrades": 1,
+          "live": 0
+        },
+        "PooledFromNobody": {
+          "clones": 3,
+          "upgrades": 1,
           "live": 0
         },
         "RefusedFromNobody": {
@@ -150,6 +235,11 @@
           "upgrades": 1,
           "live": 0
         },
+        "Pooled": {
+          "clones": 4,
+          "upgrades": 0,
+          "live": 0
+        },
         "Refused": {
           "clones": 2,
           "upgrades": 0,
@@ -163,6 +253,11 @@
         "WinsFromNobody": {
           "clones": 2,
           "upgrades": 1,
+          "live": 0
+        },
+        "PooledFromNobody": {
+          "clones": 4,
+          "upgrades": 0,
           "live": 0
         },
         "RefusedFromNobody": {

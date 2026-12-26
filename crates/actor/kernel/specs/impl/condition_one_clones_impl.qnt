@@ -25,9 +25,15 @@ module condition_one_clones {
 
   // Queued: the mailbox already has a run (S1 after the first send, S3).
   // Wins: the send reserves the run (testkit, S4).
+  // Pooled: the send reserves the run and hands the mailbox to the executor that
+  // the mailbox knows (#101). Nothing walks back to the dispatcher. The sender
+  // and the thread that runs the mailbox each hold the link to that executor
+  // while they use it, because the mailbox may close meanwhile. The run holds
+  // its handle of the link until it is over. Pekko counts no reference here
+  // (`dispatch/Dispatcher.scala:146-171`).
   // Refused: the mailbox is closed; the sender's thread routes the message
   // to dead letters with the recipient's handle (#286).
-  type Path = Queued | Wins | Refused
+  type Path = Queued | Wins | Pooled | Refused
 
   type Step = { clones: int, upgrades: int, releases: int }
 
@@ -43,6 +49,10 @@ module condition_one_clones {
   pure def steps(path: Path, origin: contract::Origin): List[Step] = match path {
     | Queued => [clone(held(origin)), release(held(origin))]
     | Wins => [clone(held(origin)), clone(1), walkBack, release(held(origin)), release(1)]
+    | Pooled => [
+        clone(held(origin)), clone(1), clone(1), release(1),
+        clone(1), release(held(origin)), release(1), release(1),
+      ]
     | Refused => [clone(held(origin)), clone(1), clone(1 - held(origin)), release(2)]
   }
 
@@ -50,6 +60,7 @@ module condition_one_clones {
   pure def reading(path: Path): int = match path {
     | Queued => 1
     | Wins => 3
+    | Pooled => 5
     | Refused => 2
   }
 
@@ -62,6 +73,7 @@ module condition_one_clones {
     match path {
       | Queued => if (nobody) 0 else 1
       | Wins => if (nobody) 1 else 2
+      | Pooled => if (nobody) 3 else 4
       | Refused => 2
     }
   }
@@ -71,6 +83,7 @@ module condition_one_clones {
     match path {
       | Queued => if (nobody) 0 else 1
       | Wins => if (nobody) 2 else 3
+      | Pooled => if (nobody) 3 else 4
       | Refused => 2
     }
   }
@@ -96,13 +109,13 @@ module condition_one_clones {
   }
 
   action init = {
-    nondet p = Set(Queued, Wins, Refused).oneOf()
+    nondet p = Set(Queued, Wins, Pooled, Refused).oneOf()
     nondet from = Set(contract::Nobody, contract::Asker).oneOf()
     all { begin(p, from), sections' = 0 }
   }
 
   action nextSection = {
-    nondet p = Set(Queued, Wins, Refused).oneOf()
+    nondet p = Set(Queued, Wins, Pooled, Refused).oneOf()
     nondet from = Set(contract::Nobody, contract::Asker).oneOf()
     all { pc == last, begin(p, from), sections' = sections + 1 }
   }
@@ -127,6 +140,7 @@ module condition_one_clones {
   action initQueuedFromNobody = all { begin(Queued, contract::Nobody), sections' = 0 }
   action initQueued = all { begin(Queued, contract::Asker), sections' = 0 }
   action initWins = all { begin(Wins, contract::Asker), sections' = 0 }
+  action initPooled = all { begin(Pooled, contract::Asker), sections' = 0 }
 
   // The calls of the kernel, each of which takes several steps at once
   // (#1158). A send takes every step before the delivery. A delivery (a run of
@@ -138,6 +152,7 @@ module condition_one_clones {
   pure def deliverySteps(p: Path): int = match p {
     | Queued => 1
     | Wins => 2
+    | Pooled => 4
     | Refused => 0
   }
 
@@ -188,6 +203,8 @@ module condition_one_clones {
     assert(totals(Queued, contract::Nobody) == (0, 0, 0)),
     assert(totals(Wins, contract::Asker) == (2, 1, 0)),
     assert(totals(Wins, contract::Nobody) == (1, 1, 0)),
+    assert(totals(Pooled, contract::Asker) == (4, 0, 0)),
+    assert(totals(Pooled, contract::Nobody) == (3, 0, 0)),
     assert(totals(Refused, contract::Asker) == (2, 0, 0)),
     assert(totals(Refused, contract::Nobody) == (2, 0, 0)),
   }
