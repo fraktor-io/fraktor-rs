@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::WeakActorSystem,
-    deploy::{DefaultResizer, DeploymentSection, Scope},
+    deploy::{DefaultResizer, Scope},
     error::ActorInitializationException,
     supervision::ActorError,
     ActorIdentity, Identify, Kill, PoisonPill, Status,
@@ -46,8 +46,7 @@ use fraktor_actor_kernel_domain::actor::Address;
 
 use super::{
   actor_ref_format::ActorRefFormat, actor_ref_resolve_caches::ActorRefResolveCaches, payload_support::PayloadSupport,
-  remote_deployment::SectionFormat, router_format::RouterFormat, wire_fields::WireFields,
-  ThrowableNotSerializableException,
+  remote_deployment::Config, router_format::RouterFormat, wire_fields::WireFields, ThrowableNotSerializableException,
 };
 use crate::kernel::control::{ControlPayload, ProtoWriter, UniqueAddress};
 
@@ -164,7 +163,7 @@ impl MiscMessageSerializer {
     if message.is::<Scope>() {
       return Some(Self::LOCAL_SCOPE);
     }
-    if message.is::<DeploymentSection>() {
+    if message.is::<Config>() {
       return Some(Self::CONFIG);
     }
     if message.is::<FromConfig>() {
@@ -240,8 +239,8 @@ impl MiscMessageSerializer {
     if let Some(address) = message.downcast_ref::<UniqueAddress>() {
       return Some(address.encode().map_err(|_| Self::incomplete_address(address.address())));
     }
-    if let Some(section) = message.downcast_ref::<DeploymentSection>() {
-      return Some(SectionFormat::encode(section));
+    if let Some(config) = message.downcast_ref::<Config>() {
+      return Some(config.encode());
     }
     if let Some(config) = message.downcast_ref::<FromConfig>() {
       return Some(self.routers().encode_from_config(config));
@@ -383,7 +382,7 @@ impl MiscMessageSerializer {
       | Self::UNIQUE_ADDRESS => UniqueAddress::decode(bytes).map(Message::new).map_err(|error| {
         SerializationError::new(SerializationErrorKind::NotSerializable, format!("Invalid UniqueAddress: {error:?}"))
       }),
-      | Self::CONFIG => SectionFormat::decode(bytes).map(Message::new),
+      | Self::CONFIG => Config::decode(bytes).map(Message::new),
       | Self::FROM_CONFIG => RouterFormat::decode_from_config(bytes, cx).map(Message::new),
       | Self::DEFAULT_RESIZER => RouterFormat::decode_default_resizer(bytes).map(Message::new),
       | Self::BALANCING_POOL => RouterFormat::decode_generic_pool(PoolKind::Balancing, bytes, cx).map(Message::new),

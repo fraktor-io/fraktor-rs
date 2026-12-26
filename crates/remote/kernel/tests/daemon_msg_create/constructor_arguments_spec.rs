@@ -25,7 +25,9 @@ use std::{collections::BTreeSet, time::Duration};
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
-    deploy::{Deploy, DeployedRouter, DeploymentSection, GroupKind, NumberOfInstances, RouterSelection, Scope},
+    deploy::{
+      Deploy, DeployedRouter, DeploymentSection, DeploymentValue, GroupKind, NumberOfInstances, RouterSelection, Scope,
+    },
     Props,
   },
   message::Message,
@@ -34,7 +36,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_kernel_domain::actor::DeploySetting;
 use fraktor_remote_kernel::kernel::serialization::remote_deployment::{
-  ActorFactoryRegistry, DaemonMsgCreate, RemoteDeploymentAllowList, RemoteProps,
+  ActorFactoryRegistry, Config, DaemonMsgCreate, RemoteDeploymentAllowList, RemoteProps,
 };
 
 use crate::{EmptyActor, MarkerArg, Node};
@@ -142,6 +144,24 @@ fn daemon_msg_create_mixes_serializers_with_and_without_manifests() {
   assert_eq!(first.downcast_ref::<MarkerArg>(), Some(&marker));
   assert_eq!(second.downcast_ref::<String>().map(String::as_str), Some("text"));
   assert_eq!(third.downcast_ref::<ActorRef>(), Some(&dead_letters));
+}
+
+/// A `Config` that the actor takes reaches its factory with the values that it was sent with, also where
+/// they are no settings of a deployment (`MiscMessageSerializer.scala:553-556`).
+#[test]
+fn daemon_msg_create_with_a_config_as_an_argument() {
+  let mut factories = ActorFactoryRegistry::new();
+  let factory = |args: &[Message]| matches!(args, [config] if config.is::<Config>()).then(|| Props::new(|| EmptyActor));
+  factories.register(MY_ACTOR, factory).expect("a free name");
+  let node = Node::new(factories, RemoteDeploymentAllowList::disabled());
+  let worker = DeploymentValue::Object([(String::from("name"), "worker".into())].into());
+  for (key, value) in [("within", "forever".into()), ("dispatcher", worker)] {
+    let config = Config::new([(String::from(key), value)].into());
+    let props = props(&node, MY_ACTOR, vec![Message::new(config.clone())]);
+    let sent = DaemonMsgCreate::new(props, Deploy::default(), "foo", node.system.dead_letters());
+    let read = node.round_trip(&sent);
+    assert_eq!(read.props().args()[0].downcast_ref::<Config>(), Some(&config));
+  }
 }
 
 /// `MessageContainerSerializerSpec.scala:50-55`.
