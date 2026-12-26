@@ -26339,8 +26339,8 @@
       "max_samples": 5,
       "max_steps": 15,
       "mbt": true,
-      "qnt_closure_hash": "96e673ca4c9ad273ddef30fc741cf335102cb4848e426edbb4236bae9240e271",
-      "itf_json_hash": "aaff693ccfd2b968f086bc8bff0d65d357ac9241ab87cd883f6a5b4d0ab5ed3b"
+      "qnt_closure_hash": "c91e47d5bd25f79715e7b9385ec19933a345cfac47c8b8c79ab61e59ac71719b",
+      "itf_json_hash": "32480f9c6cf45e1a3185ba168c8872d693a4b0d9a3f6deab01960d14d9e996d2"
     },
     "scheduler_clock_read_impl/stepBugCallFilesUnseen": {
       "spec": "crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt",
@@ -26352,8 +26352,8 @@
       "max_samples": 40,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "96e673ca4c9ad273ddef30fc741cf335102cb4848e426edbb4236bae9240e271",
-      "itf_json_hash": "db4e2fc2a49eca8589c936c8533e99e327256989ef1819f8d07a35f082eb0740"
+      "qnt_closure_hash": "c91e47d5bd25f79715e7b9385ec19933a345cfac47c8b8c79ab61e59ac71719b",
+      "itf_json_hash": "05321db74c98867b214400d52a6e12ca3cc693b6b3cb2b4bb116cd09faa4b6ef"
     },
     "scheduler_clock_read_impl/stepBugCallOnlyQueues": {
       "spec": "crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt",
@@ -26365,8 +26365,8 @@
       "max_samples": 12,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "96e673ca4c9ad273ddef30fc741cf335102cb4848e426edbb4236bae9240e271",
-      "itf_json_hash": "42af35888965619af83fa9c30233005c7e6e9a2518916ca4127afc1d999792cf"
+      "qnt_closure_hash": "c91e47d5bd25f79715e7b9385ec19933a345cfac47c8b8c79ab61e59ac71719b",
+      "itf_json_hash": "8e5c7fa70753216d81217e34fc755dcc827e8b40cf7252b22118b49660bc678a"
     },
     "scheduler_clock_read_impl/stepBugFilesBehind": {
       "spec": "crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt",
@@ -26378,21 +26378,21 @@
       "max_samples": 13,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "96e673ca4c9ad273ddef30fc741cf335102cb4848e426edbb4236bae9240e271",
-      "itf_json_hash": "acf1227c9d218994a224def90af700791e93db3d65168fab4fd91fe1f250111c"
+      "qnt_closure_hash": "c91e47d5bd25f79715e7b9385ec19933a345cfac47c8b8c79ab61e59ac71719b",
+      "itf_json_hash": "c5cd57559509ed2a49d1bd268419f12e919e1ee1daf420aa0a36600d756f783a"
     },
-    "scheduler_clock_read_impl/stepBugFilesUnseen": {
+    "scheduler_clock_read_impl/stepBugLeavesUnseen": {
       "spec": "crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt",
-      "trace": "itf-cache/traces/scheduler_clock_read_impl/stepBugFilesUnseen.itf.json",
+      "trace": "itf-cache/traces/scheduler_clock_read_impl/stepBugLeavesUnseen.itf.json",
       "kind": "run",
       "init": "init",
-      "step": "stepBugFilesUnseen",
+      "step": "stepBugLeavesUnseen",
       "seed": "0x2276",
       "max_samples": 12,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "96e673ca4c9ad273ddef30fc741cf335102cb4848e426edbb4236bae9240e271",
-      "itf_json_hash": "fc3518382664f2c59a1cd87e1eac9746e04d14f12adc34dcba43972868978120"
+      "qnt_closure_hash": "c91e47d5bd25f79715e7b9385ec19933a345cfac47c8b8c79ab61e59ac71719b",
+      "itf_json_hash": "bc8aa060c07ac8d7b0468ec4b429b35033139fcfc69f83b7142dbafcdcb040b2"
     },
     "scheduler_clock_read_impl/stepBugSleepsLong": {
       "spec": "crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt",
@@ -26404,8 +26404,8 @@
       "max_samples": 40,
       "max_steps": 20,
       "mbt": true,
-      "qnt_closure_hash": "96e673ca4c9ad273ddef30fc741cf335102cb4848e426edbb4236bae9240e271",
-      "itf_json_hash": "470ad6538dde7c32068e54342b869511553814ef5a3b75e73b7f6757bb7b39ac"
+      "qnt_closure_hash": "c91e47d5bd25f79715e7b9385ec19933a345cfac47c8b8c79ab61e59ac71719b",
+      "itf_json_hash": "612eb976f454971c215f0a6c22f09e823db6c8bd74198d74bb2bd58ac321c6e8"
     },
     "scheduler_close_order_contract/init": {
       "spec": "crates/actor/kernel/specs/interface/scheduler_close_order_contract.qnt",

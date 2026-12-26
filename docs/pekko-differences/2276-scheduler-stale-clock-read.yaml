@@ -1,7 +1,0 @@
-category: 環境の違い（競り合ったときだけ、原典より厳しい。既定の動きは同じ）
-topic: scheduler の 1 歩が時計を読んだあと、待ち行列を取り込む前に入った予約の扱い
-pekko_source: '`actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:331-369`（`nextTick` は時計を読んで `sleepTime` を求めてから、`checkQueue(time)` で待ち行列を空にする）'
-current_behavior: '原典の `nextTick` は、時計を読んだあとに入った予約も、読んだ時刻から遅延を数えて車輪に入れる。読み取りと取り込みのあいだでスレッドが止まると、予約はその分だけ早く動きうる。fraktor は時計を読む前に予約の数を控え、その数までの予約だけを取り込む。後の予約は次の 1 歩に残るので、早く動かない（`scheduled_tasks.rs` の `take_up_to`、`crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt` の `neverEarly` と実 scheduler の再生）。残した予約は、kernel の背景スレッドでは起こす合図が残っているのですぐ次の 1 歩で、std と tokio の駆動では 1 tick 以内に取り込む。競り合いが無いときの動きは原典と同じである。また fraktor では複数のスレッドが車輪を進めうるので、車輪が通り過ぎた tick が期限の予約は、次に回る区画へ入れる。原典の車輪は 1 本のスレッドで回るので、この場合は起きない'
-issue: '#2276'
-resolution_plan: 環境の違いとして確定
-status: —

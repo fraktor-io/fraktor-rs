@@ -9,7 +9,7 @@ the rules of `crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt`:
 |---|---|
 | `nothingPassed` | `never_behind_the_wheel` |
 | `neverEarly` (the slot of a task) | `never_early` |
-| `neverEarly` (the tasks a step may file) | `files_exactly_the_noted_tasks` |
+| `neverEarly` (the tasks a call may file) | `files_exactly_the_noted_tasks` |
 | `filedWithinDelay` | `no_extra_turn`, `waits_at_most_the_delay_and_a_tick` |
 | `sleepsAtMostOneTick` | `sleeps_at_most_a_tick` |
 

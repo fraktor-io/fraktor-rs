@@ -18,9 +18,10 @@
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use core::iter;
 
 use super::super::{FnSchedulerTask, InlineTaskExecutor, SchedulerTask, TaskExecutor, TaskHolder};
-use super::ScheduledTasks;
+use super::{ScheduledTasks, WheelState};
 use crate::kernel::sync::Arc;
 
 impl ScheduledTasks {
@@ -36,27 +37,34 @@ fn holder(ticks: i32) -> Arc<TaskHolder> {
   Arc::new(TaskHolder::new(task, ticks, executor))
 }
 
+fn wheel() -> WheelState {
+  WheelState::new(4, 1, Some(0))
+}
+
 fn ticks(taken: impl Iterator<Item = Arc<TaskHolder>>) -> Vec<i32> {
   taken.map(|holder| holder.ticks()).collect()
 }
 
 #[test]
-fn take_up_to_leaves_the_tasks_scheduled_after_the_count() {
+fn file_up_to_leaves_the_tasks_scheduled_after_the_count() {
+  let mut wheel = wheel();
   let mut tasks = ScheduledTasks::new();
   tasks.push(holder(1));
   tasks.push(holder(2));
   let count = tasks.count();
   tasks.push(holder(3));
 
-  assert_eq!(ticks(tasks.take_up_to(count)), [1, 2]);
+  tasks.file_up_to(count, &mut wheel, 0);
   assert_eq!(tasks.len(), 1);
-  assert_eq!(ticks(tasks.take_up_to(count)), [0; 0], "the count was used up");
-  assert_eq!(ticks(tasks.take_up_to(tasks.count())), [3]);
-  assert!(tasks.is_empty());
+  tasks.file_up_to(count, &mut wheel, 0);
+  assert_eq!(tasks.len(), 1, "the count was used up");
+  assert_eq!(ticks(tasks.take_all()), [3]);
+  assert_eq!(wheel.clear_all(iter::empty()).len(), 2);
 }
 
 #[test]
-fn take_up_to_a_count_from_before_other_tasks_came_and_went_takes_nothing() {
+fn file_up_to_a_count_from_before_other_tasks_came_and_went_files_nothing() {
+  let mut wheel = wheel();
   let mut tasks = ScheduledTasks::new();
   tasks.push(holder(1));
   let count = tasks.count();
@@ -64,6 +72,7 @@ fn take_up_to_a_count_from_before_other_tasks_came_and_went_takes_nothing() {
   tasks.push(holder(2));
   tasks.push(holder(3));
 
-  assert_eq!(ticks(tasks.take_up_to(count)), [0; 0]);
+  tasks.file_up_to(count, &mut wheel, 0);
+  assert!(!wheel.has_tasks());
   assert_eq!(ticks(tasks.take_all()), [2, 3]);
 }

@@ -3378,7 +3378,7 @@
       "tools/lean/product/WheelFiling/Proofs.lean#reaches_while_the_offset_fits",
       "tools/lean/product/WheelFiling/Proofs.lean#sleeps_at_most_a_tick"
     ],
-    "scope": "The decisions of a scheduler step whose clock read may be out of date (#2276): which queued tasks the step files, the wheel slot of each, and how long the step sleeps. On a system that is driven by hand a scheduling call files its task in the same way, also into a wheel that is behind the clock. Replayed on a real LightArrayRevolverScheduler with two real threads, with negative controls for the old order, a task filed behind the wheel, a sleep longer than a tick, a call that leaves its task to the next drive and a call that files a task scheduled after its read."
+    "scope": "The decisions of a scheduler step whose clock read may be out of date (#2276, #3020): the step files the whole queue at the time it read, and the decisions are the wheel slot of each task and how long the step sleeps. On a system that is driven by hand a scheduling call files the tasks scheduled up to its read, also into a wheel that is behind the clock. Replayed on a real LightArrayRevolverScheduler with two real threads, with negative controls for a step that leaves a task scheduled after its read in the queue, a task filed behind the wheel, a sleep longer than a tick, a call that leaves its task to the next drive and a call that files a task scheduled after its read."
   },
   "scheduler-setup-injection": {
     "mbt": [

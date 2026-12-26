@@ -9,5 +9,5 @@
   "target": "kernel_source_tests",
   "job": "quint",
   "step": "quint-connect MBT",
-  "test": "kernel_crate::kernel::actor::scheduler::light_array_revolver_scheduler::tests::scheduler_clock_read_mbt_test::rust_rejects_traces_that_file_a_task_scheduled_after_the_read"
+  "test": "kernel_crate::kernel::actor::scheduler::light_array_revolver_scheduler::tests::scheduler_clock_read_mbt_test::rust_rejects_traces_that_leave_a_task_scheduled_after_the_read"
 }

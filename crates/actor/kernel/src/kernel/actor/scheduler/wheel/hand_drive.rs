@@ -49,9 +49,9 @@ impl SchedulerInner {
   /// in the scheduler of Pekko's test kit, which is driven by hand as well
   /// (`ExplicitlyTriggeredScheduler.scala:114`).
   pub(in super::super) fn file_queue(&self) {
-    self.on_wheel_now(|inner, wheel, scheduled, now_nanos| {
-      inner.queue.with(|queue| queue.file_up_to(scheduled, wheel, now_nanos));
-    });
+    let scheduled = self.scheduled_count();
+    let now_nanos = self.clock_nanos();
+    self.wheel.with(|wheel| self.queue.with(|queue| queue.file_up_to(scheduled, wheel, now_nanos)));
   }
 }
 
@@ -101,7 +101,7 @@ impl LightArrayRevolverScheduler {
     if scheduled {
       // An executor may go with its cancelled task, so this drops them outside
       // the lock of the wheel.
-      drop(self.inner.on_wheel_now(|_, wheel, _, now_nanos| wheel.skip_idle_ticks(now_nanos)));
+      drop(self.inner.on_wheel_now(|_, wheel, now_nanos| wheel.skip_idle_ticks(now_nanos)));
     }
     scheduled
   }
@@ -129,7 +129,7 @@ impl LightArrayRevolverScheduler {
     self.inner.moved_by_hand()
       && !self.is_closed()
       && self.inner.has_scheduled()
-      && self.inner.on_wheel_now(|inner, wheel, _, now_nanos| {
+      && self.inner.on_wheel_now(|inner, wheel, now_nanos| {
         let repeats_at_once = wheel.ticks_behind(now_nanos) > 0 && !inner.queue.with(|queue| queue.is_empty());
         repeats_at_once || wheel.has_due_task(now_nanos)
       })
@@ -147,14 +147,14 @@ impl LightArrayRevolverScheduler {
   }
 
   fn ticks_behind(&self) -> u64 {
-    self.inner.on_wheel_now(|_, wheel, _, now_nanos| wheel.ticks_behind(now_nanos))
+    self.inner.on_wheel_now(|_, wheel, now_nanos| wheel.ticks_behind(now_nanos))
   }
 
   pub(crate) fn time_until_next_tick(&self) -> Option<Duration> {
     if self.is_closed() || !self.inner.has_scheduled() {
       return None;
     }
-    let sleep_nanos = self.inner.on_wheel_now(|_, wheel, _, now_nanos| wheel.sleep_time_nanos(now_nanos));
+    let sleep_nanos = self.inner.on_wheel_now(|_, wheel, now_nanos| wheel.sleep_time_nanos(now_nanos));
     Some(self.inner.sleep_at_most_a_tick(sleep_nanos))
   }
 }
