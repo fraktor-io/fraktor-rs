@@ -18,6 +18,8 @@
 
 use std::{
   env,
+  io::{ErrorKind, Read, Write},
+  net::{Shutdown, SocketAddr, TcpStream},
   sync::{
     mpsc::{channel, Receiver, Sender},
     Arc,
@@ -28,10 +30,14 @@ use std::{
 
 use fraktor_remote::{StdRemoteBundle, TokioRemoteBundle};
 use fraktor_remote_adaptor_std::{
-  tcp::{StdTcpConnection, TcpBindConfig, TcpTransportError},
+  tcp::{StdTcpConnection, StdTcpListener, TcpBindConfig, TcpTransportError},
+  tls::StdTlsHandshake,
   RecordingFlightRecorder,
 };
-use fraktor_remote_adaptor_tokio::{tcp::TokioTcpConnection, TokioBindConfig, TokioTransportError};
+use fraktor_remote_adaptor_tokio::{
+  tcp::{TokioTcpConnection, TokioTcpListener},
+  TokioBindConfig, TokioTransportError,
+};
 use fraktor_remote_kernel::kernel::artery::artery_settings::{
   AdvancedSettings, ArterySettings, ArteryTransport, ArteryValues,
 };
@@ -39,7 +45,7 @@ use fraktor_remote_port::{
   tls::{RemoteTlsEnginePort, TlsError},
   FrameSinkPort, RemoteTransportPort,
 };
-use tokio::{runtime::Runtime, time::timeout};
+use tokio::{runtime::Runtime, task, time::timeout};
 
 pub(crate) type Engines = Arc<dyn RemoteTlsEnginePort>;
 pub(crate) type Frame = (u8, Vec<u8>);
@@ -162,22 +168,142 @@ impl Session {
   }
 }
 
-/// Runs handshakes of one adaptor.
+enum Handshake {
+  Std(StdTlsHandshake),
+  /// The handshake runs until its peer answers or the task is aborted.
+  Tokio(task::JoinHandle<Result<TokioTcpConnection, TokioTransportError>>),
+}
+
+/// How a handshake without a peer ended.
+pub(crate) struct Abandoned {
+  pub(crate) server: Result<(), Refusal>,
+  /// The peer saw the end of its socket.
+  pub(crate) is_closed: bool,
+}
+
+/// An accepted connection whose peer stopped in the middle of its first message.
+pub(crate) struct PendingHandshake {
+  peer: TcpStream,
+  handshake: Handshake,
+  runtime: Arc<Runtime>,
+}
+
+impl PendingHandshake {
+  /// The server has neither answered nor closed the socket.
+  pub(crate) fn is_waiting(&self) -> bool {
+    self.peer.set_nonblocking(true).expect("nonblocking");
+    let peeked = self.peer.peek(&mut [0]);
+    self.peer.set_nonblocking(false).expect("blocking");
+    matches!(peeked, Err(error) if error.kind() == ErrorKind::WouldBlock)
+  }
+
+  /// The peer leaves.
+  pub(crate) fn interrupt(self) -> Abandoned {
+    self.peer.shutdown(Shutdown::Write).expect("shutdown");
+    let server = match self.handshake {
+      | Handshake::Std(handshake) => complete_within(handshake, patience()),
+      | Handshake::Tokio(handshake) => self
+        .runtime
+        .block_on(async { timeout(patience(), handshake).await })
+        .expect("the handshake ends")
+        .expect("handshake")
+        .map(drop)
+        .map_err(Refusal::from),
+    };
+    Abandoned { server, is_closed: sees_the_end(self.peer) }
+  }
+
+  /// The server gives up: the `std` adaptor by its read timeout, the Tokio adaptor by dropping the future.
+  pub(crate) fn cancel(self) -> Abandoned {
+    let server = match self.handshake {
+      | Handshake::Std(handshake) => complete_within(handshake, patience() / 500),
+      | Handshake::Tokio(handshake) => {
+        handshake.abort();
+        let ended = self.runtime.block_on(async { timeout(patience(), handshake).await }).expect("the task ends");
+        assert!(ended.is_err_and(|error| error.is_cancelled()), "the handshake was still waiting");
+        Err(Refusal::Socket)
+      },
+    };
+    Abandoned { server, is_closed: sees_the_end(self.peer) }
+  }
+}
+
+fn complete_within(handshake: StdTlsHandshake, limit: Duration) -> Result<(), Refusal> {
+  handshake.set_read_timeout(Some(limit)).expect("timeout");
+  handshake.complete().map(drop).map_err(Refusal::from)
+}
+
+fn sees_the_end(mut peer: TcpStream) -> bool {
+  match peer.read(&mut [0]) {
+    | Ok(count) => count == 0,
+    // A socket that is closed with unread bytes resets the connection.
+    | Err(error) => error.kind() == ErrorKind::ConnectionReset,
+  }
+}
+
+enum Listener {
+  Std(TcpBindConfig, Arc<StdTcpListener>),
+  Tokio(TokioBindConfig, Arc<TokioTcpListener>),
+}
+
+/// Runs handshakes of one adaptor, all of them through one listener.
 pub(crate) struct Connector {
-  pub(crate) stack: Stack,
+  listener: Listener,
   runtime: Arc<Runtime>,
 }
 
 impl Connector {
   pub(crate) fn new(stack: Stack) -> Self {
-    Self { stack, runtime: Arc::new(Runtime::new().expect("runtime")) }
+    let (runtime, recorder) = (Arc::new(Runtime::new().expect("runtime")), RecordingFlightRecorder::new());
+    let listener = match stack {
+      | Stack::Std(config) => {
+        let listener = StdRemoteBundle::bind(&config, &recorder).expect("bind");
+        Listener::Std(config, Arc::new(listener))
+      },
+      | Stack::Tokio(config) => {
+        let listener = runtime.block_on(TokioRemoteBundle::bind(&config, &recorder)).expect("bind");
+        Listener::Tokio(config, Arc::new(listener))
+      },
+    };
+    Self { listener, runtime }
+  }
+
+  fn address(&self) -> SocketAddr {
+    match &self.listener {
+      | Listener::Std(_, listener) => listener.local_addr(),
+      | Listener::Tokio(_, listener) => listener.local_addr(),
+    }
+  }
+
+  /// Accepts a peer that sends a part of its first message and then nothing more.
+  pub(crate) fn accept(&self, engines: Engines) -> PendingHandshake {
+    let mut peer = TcpStream::connect(self.address()).expect("connect");
+    // Now, because macOS refuses the option on a socket that the server has closed.
+    peer.set_read_timeout(Some(patience())).expect("timeout");
+    // The header of a handshake record of 512 bytes, and the first bytes of a `ClientHello`.
+    peer.write_all(&[0x16, 3, 1, 2, 0, 1, 0, 1]).expect("write");
+    let handshake = match &self.listener {
+      | Listener::Std(_, listener) => {
+        let listener = Arc::clone(listener);
+        let (sender, accepted) = channel();
+        thread::spawn(move || sender.send(listener.accept_tls(&engines)).expect("the test receives"));
+        let accepted = accepted.recv_timeout(patience()).expect("the listener does not wait for the handshake");
+        Handshake::Std(accepted.expect("accept"))
+      },
+      | Listener::Tokio(_, listener) => {
+        let accepted = self.runtime.block_on(async { timeout(patience(), listener.accept_tls(&engines)).await });
+        let handshake = accepted.expect("the listener does not wait for the handshake").expect("accept");
+        Handshake::Tokio(self.runtime.spawn(handshake.complete()))
+      },
+    };
+    PendingHandshake { peer, handshake, runtime: Arc::clone(&self.runtime) }
   }
 
   /// Connects to `localhost` with the engines of each side.
   pub(crate) fn connect(&self, server: Engines, client: &Engines) -> Attempt {
-    match &self.stack {
-      | Stack::Std(config) => self.connect_std(config, server, client),
-      | Stack::Tokio(config) => self.connect_tokio(config, server, client),
+    match &self.listener {
+      | Listener::Std(config, listener) => self.connect_std(config, Arc::clone(listener), server, client),
+      | Listener::Tokio(config, listener) => self.connect_tokio(config, Arc::clone(listener), server, client),
     }
   }
 
@@ -225,8 +351,13 @@ impl Connector {
     assert!(frames.try_recv().is_err(), "a refused session delivers nothing");
   }
 
-  fn connect_std(&self, config: &TcpBindConfig, server_engines: Engines, client_engines: &Engines) -> Attempt {
-    let listener = StdRemoteBundle::bind(config, &RecordingFlightRecorder::new()).expect("bind");
+  fn connect_std(
+    &self,
+    config: &TcpBindConfig,
+    listener: Arc<StdTcpListener>,
+    server_engines: Engines,
+    client_engines: &Engines,
+  ) -> Attempt {
     let address = listener.local_addr();
     let server = thread::spawn(move || {
       let handshake = listener.accept_tls(&server_engines)?;
@@ -248,9 +379,14 @@ impl Connector {
     )
   }
 
-  fn connect_tokio(&self, config: &TokioBindConfig, server_engines: Engines, client_engines: &Engines) -> Attempt {
+  fn connect_tokio(
+    &self,
+    config: &TokioBindConfig,
+    listener: Arc<TokioTcpListener>,
+    server_engines: Engines,
+    client_engines: &Engines,
+  ) -> Attempt {
     let (client, server) = self.runtime.block_on(async {
-      let listener = TokioRemoteBundle::bind(config, &RecordingFlightRecorder::new()).await.expect("bind");
       let address = listener.local_addr();
       let server = tokio::spawn(async move { listener.accept_tls(&server_engines).await?.complete().await });
       let client =
