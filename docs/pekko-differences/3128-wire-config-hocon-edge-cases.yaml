@@ -1,0 +1,19 @@
+category: Temporary difference (to be brought back to upstream)
+topic: Four HOCON edge cases of a `Config` on the wire (substitutions and `+=`, `1e400`, `007` and `1.`, rendering of `1.50`)
+pekko_source: '`MiscMessageSerializer.scala:177-179, 553-556`, `WireConfig.scala:76-82`; Lightbend `config` v1.4.9 (#974): `HOCON.md:120-121, 270-276, 719-736`, `ConfigTest.scala:1316-1317, 1342-1345`, `TestUtils.scala:513-516`'
+current_behavior: >-
+  Pekko v2.0.0 reads the manifest `CF` with Lightbend `config` v1.4.9 and does not resolve it. fraktor reads it with
+  `fraktor-config-kernel` and differs in four cases.
+  (1) Pekko returns an unresolved `Config` for `a = ${b}` and throws `NotResolved` only when a value is read, and it accepts `a += 1`.
+  In fraktor, `DeploymentValue` has no unresolved value and `fraktor-config-kernel` does not parse `+=`, so both fail with
+  `NotSerializable` when the message is read. A substitution fails also when the same document defines `b`, and so does `${?b}`.
+  (2) `config` v1.4.9 reads `1e400` as `Infinity`. In fraktor, `FiniteF64` refuses it, so the message fails with `NotSerializable`.
+  (3) `config` v1.4.9 reads `007` and `1.` as numbers. fraktor reads them as strings.
+  (4) `ConfigRenderOptions.concise` writes `1.50` as `1.5`. fraktor writes `1.50`.
+  The texts and tests of `config` v1.4.9 do not state the results of (2), (3), and (4). They were observed by running the published jar (#3101).
+issue: '#3128'
+resolution_plan: >-
+  #3128 brings all four cases to the behavior of Pekko, test-first: a wire `Config` keeps a substitution unresolved until a value is read,
+  `fraktor-config-kernel` parses `+=` and reads `1e400`, `007`, and `1.` as `config` v1.4.9 does, and `Config::encode` writes numbers as
+  `ConfigRenderOptions.concise` does. The pull request that closes #3128 deletes this file.
+status: open
