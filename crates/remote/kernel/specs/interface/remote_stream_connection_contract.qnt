@@ -11,14 +11,15 @@
 // is not shown to the peer (`IgnoreComplete`), and the end of the peer ends everything. A failure on this side
 // resets the connection, so the peer never takes it for an end.
 //
-// The end of a TLS peer is its `close_notify` together with the end of its transport.
+// The end of a TLS peer is its `close_notify`. It counts at once, also when the peer keeps its transport open and
+// waits for the answer.
 //
-// Left out: a stream that cancels its output under TLS, and a `close_notify` whose transport stays open. `TlsStage`
-// has its own spec for them (`io_tls_impl.qnt`). Also left out: a connection that is still being opened, the bytes
+// Left out: a stream that cancels its output under TLS. `TlsStage` has its own spec for it (`io_tls_impl.qnt`).
+// Also left out: a connection that is still being opened, the bytes
 // of the handshake, and the texts of the failures.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
-// impl: remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:122-157, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:244-265, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Tcp.scala:98-103, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Tcp.scala:214-238, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Tcp.scala:284-297, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Tcp.scala:332-345, stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:236-517, stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:341-408, stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:591-611, stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:717-789
+// impl: remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:122-157, remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:244-265, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Tcp.scala:98-103, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Tcp.scala:214-238, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Tcp.scala:284-297, stream/src/main/scala/org/apache/pekko/stream/scaladsl/Tcp.scala:332-345, stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:236-517, stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:341-408, stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:540-544, stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:591-611, stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:717-789
 // spec: stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala:106-522, stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala:915-960, stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsSpec.scala:481-532
 // Differences: none.
 module remote_stream_connection_contract {
@@ -209,6 +210,13 @@ module remote_stream_connection_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala:175-345
   action peerFinish: bool = all { isPeerActive(state), state' = peerFinished(state) }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:540-544
+  action peerCloseNotify: bool = all {
+    state.transport == Tls,
+    isPeerActive(state),
+    state' = peerFinished(state),
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/TcpSpec.scala:410-430
   action peerReset: bool = all { isPeerActive(state), state' = peerLost(state) }
 
@@ -224,7 +232,8 @@ module remote_stream_connection_contract {
 
   // fraktor-added: next-state relation of the model.
   action step: bool = any {
-    connect, refuseConnection, refuseSession, send, receive, finish, peerFinish, peerReset, failInput, cancel,
+    connect, refuseConnection, refuseSession, send, receive, finish, peerFinish, peerCloseNotify, peerReset,
+    failInput, cancel,
   }
 
   // fraktor-added: negative control, an outbound connection that stops reading when its stream ends.
@@ -285,6 +294,12 @@ module remote_stream_connection_contract {
     state' = state,
   }
 
+  // fraktor-added: negative control, a `close_notify` that counts only when the transport ends.
+  action mutantIgnoreCloseNotify: bool = all {
+    state.transport == Tls, state.input == InputRunning, state.output == OutputRunning, isPeerActive(state),
+    state' = { ...state, peerEnded: true },
+  }
+
   // fraktor-added: the walks of `mutantCloseOnFinish`. `peerReset` makes room for the next connection.
   action mutantStepCloseOnFinish: bool = any { peerReset, connect, mutantCloseOnFinish }
 
@@ -315,6 +330,9 @@ module remote_stream_connection_contract {
   // fraktor-added: the walks of `mutantLoseMessage`. `peerReset` makes room for the next connection.
   action mutantStepLoseMessage: bool = any { peerReset, connect, mutantLoseMessage }
 
+  // fraktor-added: the walks of `mutantIgnoreCloseNotify`. `failInput` makes room for the next connection.
+  action mutantStepIgnoreCloseNotify: bool = any { failInput, connect, mutantIgnoreCloseNotify }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:491-501
   val failuresAreNoEnds: bool = and {
     state.peer == PeerSeesReset implies state.output != OutputRunning,
@@ -329,6 +347,10 @@ module remote_stream_connection_contract {
   val tlsEndsWithThePeer: bool =
     (state.transport == Tls and state.peer == PeerSeesEnd) implies state.peerEnded
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:341-347
+  val tlsAnswersThePeer: bool =
+    (state.transport == Tls and state.peerEnded) implies (state.peer != PeerConnected and isOver(state))
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TcpStages.scala:357-360
   val completedOutputsHaveACause: bool =
     state.output == OutputCompleted implies (state.peerEnded or (state.role == Inbound and state.input == InputEnded))
@@ -338,6 +360,7 @@ module remote_stream_connection_contract {
     failuresAreNoEnds,
     plainEndsAreShown,
     tlsEndsWithThePeer,
+    tlsAnswersThePeer,
     completedOutputsHaveACause,
   }
 
@@ -389,6 +412,12 @@ module remote_stream_connection_contract {
     .then(peerFinish)
     .expect(state.input == InputCancelled and state.peer == PeerSeesEnd and isOver(state) and invariant)
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:540-544
+  run answerCloseNotifyTest = init
+    .then(state' = opened(state, Tls, Outbound))
+    .then(finish).then(peerCloseNotify)
+    .expect(state.output == OutputCompleted and state.peer == PeerSeesEnd and isOver(state) and invariant)
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:591-611
   run refusedSessionTest = init
     .then(state' = refused(state, Tls, Inbound, PeerSeesReset))
@@ -422,6 +451,18 @@ module remote_stream_connection_contract {
     .then(state' = opened(state, Tls, Outbound))
     .then(mutantShowTlsFinish)
     .expect(not(tlsEndsWithThePeer) and failuresAreNoEnds and plainEndsAreShown and completedOutputsHaveACause)
+
+  // fraktor-added: the negative control breaks `tlsAnswersThePeer` and no other rule.
+  run mutantIgnoreCloseNotifyTest = init
+    .then(state' = opened(state, Tls, Inbound))
+    .then(mutantIgnoreCloseNotify)
+    .expect(and {
+      not(tlsAnswersThePeer),
+      failuresAreNoEnds,
+      plainEndsAreShown,
+      tlsEndsWithThePeer,
+      completedOutputsHaveACause,
+    })
 
   // fraktor-added: the negative control breaks `completedOutputsHaveACause` and no other rule.
   run mutantCloseOnFinishTest = init

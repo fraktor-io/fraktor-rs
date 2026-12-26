@@ -23,12 +23,14 @@ use fraktor_stream_port::tls::{TlsEnginePort, TlsEngineStatus, TlsHandshakeStatu
 
 use super::TlsRecordFeeder;
 
-/// Decrypts a record to its body. A body `!` ends the handshake with an answer, and `?` is refused with an alert.
+/// Decrypts a record to its body. A body `!` ends the handshake with an answer, `~` ends it without one, `.` is
+/// `close_notify`, and `?` is refused with an alert.
 #[derive(Default)]
 struct ScriptedProcessor {
   session: Option<TlsSession>,
   outgoing: Vec<u8>,
   closed: bool,
+  peer_closed: bool,
 }
 
 impl TlsRecordProcessor for ScriptedProcessor {
@@ -38,6 +40,8 @@ impl TlsRecordProcessor for ScriptedProcessor {
         self.session = Some(TlsSession::new("TLSv1.3".into(), "suite".into(), Vec::new()));
         self.outgoing.extend(b"finished");
       },
+      | [_, _, _, _, _, b'~'] => self.session = Some(TlsSession::new("TLSv1.2".into(), "suite".into(), Vec::new())),
+      | [_, _, _, _, _, b'.'] => self.peer_closed = true,
       | [_, _, _, _, _, b'?'] => {
         self.outgoing.extend(b"alert");
         return Err(TlsError::Failed(String::from("bad record")));
@@ -67,7 +71,7 @@ impl TlsRecordProcessor for ScriptedProcessor {
   }
 
   fn is_inbound_done(&self) -> bool {
-    false
+    self.peer_closed
   }
 }
 
@@ -152,8 +156,43 @@ fn closes_the_outbound_side_once() {
   assert!(!feeder.is_outbound_done());
   feeder.close_outbound();
   feeder.close_outbound();
+  assert_eq!(feeder.handshake_status(), TlsHandshakeStatus::NeedWrap);
+  assert!(!feeder.is_outbound_done(), "`close_notify` still waits to be sent");
   let mut last = Vec::new();
   let result = feeder.wrap(&[], &mut last).expect("the close");
   assert_eq!((last, result.status), (b"close".to_vec(), TlsEngineStatus::Closed));
   assert!(feeder.is_outbound_done());
+}
+
+/// `TlsGraphStage.scala:341-347`, `540-544`: the end of the peer is `CLOSED`, and asks for the answer once.
+#[test]
+fn reports_the_close_notify_of_the_peer() {
+  let mut feeder = open_feeder();
+  assert!(!feeder.is_inbound_done());
+  let closed = record(b".");
+  let result = feeder.unwrap(&closed, &mut Vec::new()).expect("the end of the peer");
+  assert_eq!((result.status, result.handshake_status), (TlsEngineStatus::Closed, TlsHandshakeStatus::NeedWrap));
+  assert!(feeder.is_inbound_done() && !feeder.is_outbound_done());
+  // Accepted plaintext goes out before the answer.
+  let mut sent = Vec::new();
+  feeder.wrap(b"rest", &mut sent).expect("plaintext");
+  feeder.close_outbound();
+  let result = feeder.wrap(&[], &mut sent).expect("the answer");
+  assert_eq!((result.status, sent), (TlsEngineStatus::Closed, b"restclose".to_vec()));
+  let result = feeder.unwrap(&closed, &mut Vec::new()).expect("nothing more");
+  assert_eq!((result.status, result.handshake_status), (TlsEngineStatus::Closed, TlsHandshakeStatus::NotHandshaking));
+}
+
+/// Plaintext of an engine that decrypts during the handshake, such as early data, comes with the session only.
+#[test]
+fn keeps_plaintext_back_until_there_is_a_session() {
+  for (end, status) in [(b"!", TlsHandshakeStatus::NeedWrap), (b"~", TlsHandshakeStatus::Finished)] {
+    let (mut feeder, early, mut plaintext) = (feeder(), record(b"early"), Vec::new());
+    let result = feeder.unwrap(&early, &mut plaintext).expect("early data");
+    assert_eq!((result.handshake_status, result.bytes_produced), (TlsHandshakeStatus::NeedUnwrap, 0));
+    assert!(plaintext.is_empty(), "no verifier has seen a session");
+    let result = feeder.unwrap(&record(end), &mut plaintext).expect("the end of the handshake");
+    assert_eq!((result.handshake_status, result.bytes_produced), (status, early.len()));
+    assert_eq!(plaintext, early);
+  }
 }

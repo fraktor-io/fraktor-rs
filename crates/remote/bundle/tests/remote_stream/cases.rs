@@ -167,6 +167,34 @@ fn tell_a_peer_with_a_bad_certificate_why() {
   }
 }
 
+/// `TlsGraphStage.scala:341-347,540-544`: the peer sends `close_notify`, and closes the transport only after the
+/// answer.
+#[test]
+fn answer_a_peer_that_waits_with_an_open_transport() {
+  let certificates = Certificates::new();
+  for adaptor in ADAPTORS {
+    let node = Node::start(adaptor);
+    for version in [&TLS13, &TLS12] {
+      let flows = node.flows(&settings(true, |_| {}), Some(engines(&certificates, &certificates.client, version)));
+      for input_ends_first in [true, false] {
+        for (connection, peer) in [
+          node.connect(&flows, server(&certificates, version)),
+          node.accept(&flows, client(&certificates, Some(&certificates.client), version)),
+        ] {
+          connection.greet(&peer);
+          if input_ends_first {
+            connection.input.complete();
+          }
+          peer.close_notify();
+          eventually("the peer waits for the answer", || peer.is_answered());
+          eventually("the output does not end", || connection.output.end().is_some());
+          assert_eq!(connection.output.end(), Some(Ok(())), "{adaptor:?}");
+        }
+      }
+    }
+  }
+}
+
 /// `TcpSpec.scala:162-174,618-646`: the failure names the peer, and the outcome of the connection fails.
 #[test]
 fn fail_the_stream_of_a_connection_that_does_not_open() {
