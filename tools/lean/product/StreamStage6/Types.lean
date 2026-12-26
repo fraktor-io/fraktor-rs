@@ -52,6 +52,24 @@ inductive async_time.keep_alive_decision.KeepAliveDecision where
 | Inject : async_time.keep_alive_decision.KeepAliveDecision
 | Reschedule : Std.I64 → async_time.keep_alive_decision.KeepAliveDecision
 
+/-- [fraktor_stream_kernel_domain::async_time::wrapped_stream_end::WrappedStreamEnd]
+    Source: 'crates/stream/kernel-domain/src/async_time/wrapped_stream_end.rs', lines 21:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive async_time.wrapped_stream_end.WrappedStreamEnd where
+| Completed : async_time.wrapped_stream_end.WrappedStreamEnd
+| Failed : async_time.wrapped_stream_end.WrappedStreamEnd
+| Cancelled : async_time.wrapped_stream_end.WrappedStreamEnd
+
+/-- [fraktor_stream_kernel_domain::async_time::restart_conditions::RestartConditions]
+    Source: 'crates/stream/kernel-domain/src/async_time/restart_conditions.rs', lines 24:0-29:1
+    Visibility: public -/
+structure async_time.restart_conditions.RestartConditions where
+  ended : async_time.wrapped_stream_end.WrappedStreamEnd
+  finishing : Bool
+  limit_reached : Bool
+  only_on_failures : Bool
+
 /-- [fraktor_stream_kernel_domain::async_time::restart_log_levels::RestartLogLevels]
     Source: 'crates/stream/kernel-domain/src/async_time/restart_log_levels.rs', lines 23:0-27:1
     Visibility: public -/

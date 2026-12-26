@@ -29,3 +29,10 @@ import StreamStage6
 #print axioms StreamStage6.Proofs.restart_level_never_below_least
 #print axioms StreamStage6.Proofs.restart_level_is_the_configured_one
 #print axioms StreamStage6.Proofs.restart_level_is_raised_to_least
+#print axioms StreamStage6.Proofs.restart_goes_on_iff_nothing_forbids_it
+#print axioms StreamStage6.Proofs.finishing_operator_never_restarts
+#print axioms StreamStage6.Proofs.restart_limit_ends_the_operator
+#print axioms StreamStage6.Proofs.only_failures_restart
+#print axioms StreamStage6.Proofs.predicate_is_asked_iff_pekko_calls_it
+#print axioms StreamStage6.Proofs.unasked_predicate_has_no_effect
+#print axioms StreamStage6.Proofs.asked_predicate_decides

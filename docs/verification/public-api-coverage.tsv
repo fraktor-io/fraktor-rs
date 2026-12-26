@@ -1599,6 +1599,9 @@ pub const fn fraktor_stream_kernel_domain::async_time::IdleDeadline::next_deadli
 pub const fn fraktor_stream_kernel_domain::async_time::IdleDeadline::on_activity(self, now: i64, timeout_nanos: i64) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::async_time::IdleDeadline::start(now: i64, timeout_nanos: i64) -> Self	gap-stream-domain
 pub const fn fraktor_stream_kernel_domain::async_time::KeepAliveDecision::decide(deadline: IdleDeadline, now: i64) -> Self	gap-stream-domain
+pub const fn fraktor_stream_kernel_domain::async_time::RestartConditions::asks_predicate(self) -> bool	stream-restart-conditions
+pub const fn fraktor_stream_kernel_domain::async_time::RestartConditions::new(ended: WrappedStreamEnd, finishing: bool, limit_reached: bool, only_on_failures: bool) -> Self	stream-restart-conditions
+pub const fn fraktor_stream_kernel_domain::async_time::RestartConditions::restarts(self, accepted: bool) -> bool	stream-restart-conditions
 pub const fn fraktor_stream_kernel_domain::async_time::RestartLogLevels::level_for(self, restart_count: i32, least: LogLevelKind) -> LogLevelKind	stream-restart-log-level
 pub const fn fraktor_stream_kernel_domain::async_time::RestartLogLevels::new(level: LogLevelKind, critical: LogLevelKind, critical_after: i32) -> Self	stream-restart-log-level
 pub const fn fraktor_stream_kernel_domain::async_time::RestartWindow::is_overdue(self, now: i64) -> bool	stream-restart-window
@@ -2410,6 +2413,7 @@ pub enum fraktor_stream_kernel_domain::async_time::KeepAliveDecision	gap-stream-
 pub enum fraktor_stream_kernel_domain::async_time::ThrottleDecision	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::async_time::ThrottleMode	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::async_time::ThrottleRateError	gap-stream-domain
+pub enum fraktor_stream_kernel_domain::async_time::WrappedStreamEnd	data-value
 pub enum fraktor_stream_kernel_domain::attributes::AttributeKind	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::boundary::BoundaryDemandError	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::boundary::InputBufferError	gap-stream-domain
@@ -9303,6 +9307,9 @@ pub fraktor_stream_kernel_domain::async_time::ThrottleRateError::CostMustBePosit
 pub fraktor_stream_kernel_domain::async_time::ThrottleRateError::NegativeBurstInEnforcingMode	gap-stream-domain
 pub fraktor_stream_kernel_domain::async_time::ThrottleRateError::PerMustBePositive	gap-stream-domain
 pub fraktor_stream_kernel_domain::async_time::ThrottleRateError::RateTooHigh	gap-stream-domain
+pub fraktor_stream_kernel_domain::async_time::WrappedStreamEnd::Cancelled	data-value
+pub fraktor_stream_kernel_domain::async_time::WrappedStreamEnd::Completed	data-value
+pub fraktor_stream_kernel_domain::async_time::WrappedStreamEnd::Failed	data-value
 pub fraktor_stream_kernel_domain::attributes::AttributeEntry::kind: AttributeKind	gap-stream-domain
 pub fraktor_stream_kernel_domain::attributes::AttributeEntry::value_id: u32	gap-stream-domain
 pub fraktor_stream_kernel_domain::attributes::AttributeKind::AsyncBoundary	gap-stream-domain
@@ -11044,6 +11051,7 @@ pub struct fraktor_stream_kernel_domain::async_slots::MapAsyncParallelism	data-v
 pub struct fraktor_stream_kernel_domain::async_time::BackoffDelay	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::async_time::BackpressureDeadline	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::async_time::IdleDeadline	gap-stream-domain
+pub struct fraktor_stream_kernel_domain::async_time::RestartConditions	data-value
 pub struct fraktor_stream_kernel_domain::async_time::RestartLogLevels	data-value
 pub struct fraktor_stream_kernel_domain::async_time::RestartWindow	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::async_time::RetryBudget	gap-stream-domain

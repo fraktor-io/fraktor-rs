@@ -18,14 +18,15 @@
 //!
 //! Throttle rate validation and the emit / delay / fail decision (`Throttle.scala`),
 //! the timer generation of `TimerGraphStageLogic` (`GraphStage.scala`), the deadlines of
-//! the timeout operators (`Timers.scala`), the restart backoff and window of
-//! `RestartWithBackoffLogic` (`RestartFlow.scala`) and the retry budget of
+//! the timeout operators (`Timers.scala`), the restart backoff, window and
+//! conditions of `RestartWithBackoffLogic` (`RestartFlow.scala`) and the retry budget of
 //! `RetryFlowCoordinator` (`RetryFlowCoordinator.scala`).
 
 mod backoff_delay;
 mod backpressure_deadline;
 mod idle_deadline;
 mod keep_alive_decision;
+mod restart_conditions;
 mod restart_log_levels;
 mod restart_window;
 mod retry_budget;
@@ -35,11 +36,13 @@ mod throttle_rate;
 mod throttle_rate_error;
 mod timeout_check_interval;
 mod timer_slot;
+mod wrapped_stream_end;
 
 pub use backoff_delay::BackoffDelay;
 pub use backpressure_deadline::BackpressureDeadline;
 pub use idle_deadline::IdleDeadline;
 pub use keep_alive_decision::KeepAliveDecision;
+pub use restart_conditions::RestartConditions;
 pub use restart_log_levels::RestartLogLevels;
 pub use restart_window::RestartWindow;
 pub use retry_budget::RetryBudget;
@@ -49,3 +52,4 @@ pub use throttle_rate::ThrottleRate;
 pub use throttle_rate_error::ThrottleRateError;
 pub use timeout_check_interval::TimeoutCheckInterval;
 pub use timer_slot::TimerSlot;
+pub use wrapped_stream_end::WrappedStreamEnd;

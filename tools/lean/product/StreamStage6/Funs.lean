@@ -214,6 +214,51 @@ def async_time.keep_alive_decision.KeepAliveDecision.decide
     ok (async_time.keep_alive_decision.KeepAliveDecision.Reschedule i1)
   else ok async_time.keep_alive_decision.KeepAliveDecision.Inject
 
+/-- [fraktor_stream_kernel_domain::async_time::restart_conditions::{fraktor_stream_kernel_domain::async_time::restart_conditions::RestartConditions}::new]:
+    Source: 'crates/stream/kernel-domain/src/async_time/restart_conditions.rs', lines 34:2-36:3
+    Visibility: public -/
+def async_time.restart_conditions.RestartConditions.new
+  (ended : async_time.wrapped_stream_end.WrappedStreamEnd) (finishing : Bool)
+  (limit_reached : Bool) (only_on_failures : Bool) :
+  Result async_time.restart_conditions.RestartConditions
+  := do
+  ok { ended, finishing, limit_reached, only_on_failures }
+
+/-- [fraktor_stream_kernel_domain::async_time::restart_conditions::{fraktor_stream_kernel_domain::async_time::restart_conditions::RestartConditions}::restarts]:
+    Source: 'crates/stream/kernel-domain/src/async_time/restart_conditions.rs', lines 49:2-58:3
+    Visibility: public -/
+def async_time.restart_conditions.RestartConditions.restarts
+  (self : async_time.restart_conditions.RestartConditions) (accepted : Bool) :
+  Result Bool
+  := do
+  if self.finishing
+  then ok false
+  else
+    if self.limit_reached
+    then ok false
+    else
+      match self.ended with
+      | async_time.wrapped_stream_end.WrappedStreamEnd.Completed =>
+        ok (¬ self.only_on_failures)
+      | async_time.wrapped_stream_end.WrappedStreamEnd.Failed => ok accepted
+      | async_time.wrapped_stream_end.WrappedStreamEnd.Cancelled =>
+        if self.only_on_failures
+        then ok false
+        else ok accepted
+
+/-- [fraktor_stream_kernel_domain::async_time::restart_conditions::{fraktor_stream_kernel_domain::async_time::restart_conditions::RestartConditions}::asks_predicate]:
+    Source: 'crates/stream/kernel-domain/src/async_time/restart_conditions.rs', lines 40:2-42:3
+    Visibility: public -/
+def async_time.restart_conditions.RestartConditions.asks_predicate
+  (self : async_time.restart_conditions.RestartConditions) : Result Bool := do
+  let b ← async_time.restart_conditions.RestartConditions.restarts self true
+  if b
+  then
+    let b1 ←
+      async_time.restart_conditions.RestartConditions.restarts self false
+    ok (¬ b1)
+  else ok false
+
 /-- [fraktor_stream_kernel_domain::async_time::restart_log_levels::{fraktor_stream_kernel_domain::async_time::restart_log_levels::RestartLogLevels}::new]:
     Source: 'crates/stream/kernel-domain/src/async_time/restart_log_levels.rs', lines 32:2-34:3
     Visibility: public -/

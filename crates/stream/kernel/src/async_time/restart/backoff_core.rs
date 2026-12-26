@@ -20,7 +20,7 @@ use alloc::format;
 use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
-use fraktor_stream_kernel_domain::async_time::{BackoffDelay, RestartWindow};
+use fraktor_stream_kernel_domain::async_time::{BackoffDelay, RestartConditions, RestartWindow, WrappedStreamEnd};
 
 use super::{BackoffLog, RestartSettings};
 use crate::{
@@ -73,10 +73,8 @@ impl<In: Send + 'static, Out: Send + 'static> BackoffCore<In, Out> {
 
   /// The output of the wrapped stream has ended. Returns whether the operator ends with it.
   pub(crate) fn ends_with_output(&mut self, error: Option<&StreamError>) -> bool {
-    if self.finishing || self.limit_reached() {
-      return true;
-    }
-    if error.map_or(self.only_on_failures, |error| !self.settings.restarts_on(error)) {
+    let end = if error.is_some() { WrappedStreamEnd::Failed } else { WrappedStreamEnd::Completed };
+    if !self.restarts_after(end, error) {
       return true;
     }
     let count = self.window.restart_count();
@@ -97,17 +95,24 @@ impl<In: Send + 'static, Out: Send + 'static> BackoffCore<In, Out> {
 
   /// The wrapped stream has cancelled its input. Returns whether the operator does so too.
   pub(crate) fn ends_with_input(&mut self, cause: Option<&StreamError>) -> bool {
-    if self.finishing || self.limit_reached() || self.only_on_failures {
-      return true;
-    }
-    let restarts = match cause {
-      | Some(cause) => self.settings.restarts_on(cause),
-      | None => self.settings.restarts_on(&StreamError::from_error(NoMoreElementsNeededError)),
-    };
+    let restarts = self.restarts_after(WrappedStreamEnd::Cancelled, cause);
     if restarts {
       self.back_off();
     }
     !restarts
+  }
+
+  /// Collects what [`RestartConditions`] judges. As in Pekko, a finishing operator does not touch the
+  /// window, and the predicate runs only when its answer decides.
+  fn restarts_after(&mut self, end: WrappedStreamEnd, error: Option<&StreamError>) -> bool {
+    let limit_reached = !self.finishing && self.limit_reached();
+    let conditions = RestartConditions::new(end, self.finishing, limit_reached, self.only_on_failures);
+    let accepted = conditions.asks_predicate()
+      && match error {
+        | Some(error) => self.settings.restarts_on(error),
+        | None => self.settings.restarts_on(&StreamError::from_error(NoMoreElementsNeededError)),
+      };
+    conditions.restarts(accepted)
   }
 
   /// `maxRestartsReached`.

@@ -6109,6 +6109,18 @@
     ],
     "scope": "How the output of an asynchronous boundary is flushed: nothing, one OnNext, or one batch, with a flush before a full buffer takes the next element."
   },
+  "stream-restart-conditions": {
+    "lean": [
+      "tools/lean/product/StreamStage6/Proofs.lean#restart_goes_on_iff_nothing_forbids_it",
+      "tools/lean/product/StreamStage6/Proofs.lean#finishing_operator_never_restarts",
+      "tools/lean/product/StreamStage6/Proofs.lean#restart_limit_ends_the_operator",
+      "tools/lean/product/StreamStage6/Proofs.lean#only_failures_restart",
+      "tools/lean/product/StreamStage6/Proofs.lean#predicate_is_asked_iff_pekko_calls_it",
+      "tools/lean/product/StreamStage6/Proofs.lean#unasked_predicate_has_no_effect",
+      "tools/lean/product/StreamStage6/Proofs.lean#asked_predicate_decides"
+    ],
+    "scope": "Whether a restart operator runs its stream again or ends, over every way the stream ends and every value of finishing, the limit, failure-only mode and the answer of the predicate, and when the predicate is asked (#2790)."
+  },
   "stream-restart-log-level": {
     "lean": [
       "tools/lean/product/StreamStage6/Proofs.lean#restart_level_off_is_kept",

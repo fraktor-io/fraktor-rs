@@ -26,6 +26,13 @@ stage 6A Quint specifications:
 | `retry_no_never_exceeds_max_retries` | `retry_flow_contract.qnt` | `planned`, `retriesHold` |
 | `exponential_backoff_bounded_by_max` | `restart_backoff_contract.qnt` | `waitBefore` |
 | `jitter_never_shortens_backoff` | `restart_backoff_contract.qnt` | `waitsLongEnough` |
+| `restart_goes_on_iff_nothing_forbids_it` | `restart_backoff_contract.qnt` | `goesOn` with `forbidden` of `outputEnded` and `inputLeft` |
+| `finishing_operator_never_restarts` | `restart_backoff_contract.qnt` | `finishing`, `noStreamAfterTheEnd` |
+| `restart_limit_ends_the_operator` | `restart_backoff_contract.qnt` | `atTheLimit`, `limitHolds` |
+| `only_failures_restart` | `restart_backoff_contract.qnt` | `onlyFailuresRestart` |
+| `predicate_is_asked_iff_pekko_calls_it` | none, Pekko `RestartFlow.scala:186,201,278` | |
+| `unasked_predicate_has_no_effect` | none, Pekko `RestartFlow.scala:186,201,278` | |
+| `asked_predicate_decides` | none, Pekko `RestartFlow.scala:186,201,278` | |
 | `restart_level_off_is_kept` | none, Pekko `RestartFlow.scala:221-225` | |
 | `restart_level_never_below_least` | none, Pekko `RestartFlow.scala:221-225` | |
 | `restart_level_is_the_configured_one` | none, Pekko `RestartFlow.scala:221-225` | |
@@ -47,6 +54,8 @@ abbrev TimerSlot := async_time.timer_slot.TimerSlot
 abbrev IdleDeadline := async_time.idle_deadline.IdleDeadline
 abbrev BackpressureDeadline := async_time.backpressure_deadline.BackpressureDeadline
 abbrev RestartWindow := async_time.restart_window.RestartWindow
+abbrev RestartConditions := async_time.restart_conditions.RestartConditions
+abbrev WrappedStreamEnd := async_time.wrapped_stream_end.WrappedStreamEnd
 abbrev RetryBudget := async_time.retry_budget.RetryBudget
 abbrev RestartLogLevels := async_time.restart_log_levels.RestartLogLevels
 abbrev LogLevelKind := actor_interop.log_level_kind.LogLevelKind
@@ -495,5 +504,92 @@ theorem restart_level_is_raised_to_least (s : RestartLogLevels) (count : I32)
     async_time.restart_log_levels.RestartLogLevels.level_for s count least ⦃ r => r = least ⦄ := by
   rw [level_for_eq, WP.spec_ok, ite_eq_right]
   exact not_or.mpr ⟨fun h => hon ((asInt_eq_off _).mp h), not_le.mpr h⟩
+
+-- ============================================================================
+-- 5. Restart or end (`RestartFlow.scala:185-207,277-283`, `restart_backoff_contract.qnt`)
+-- ============================================================================
+
+/- `forbidden` of `outputEnded` and `inputLeft`: what speaks against a restart besides the end of
+the operator and the limit. `refused` is `!settings.restartOn(cause)`. A completion has no cause to
+refuse (`RestartFlow.scala:186`), and a failure restarts under `onlyOnFailures` (`:201`). -/
+def forbidden (onlyOnFailures refused : Prop) : WrappedStreamEnd → Prop
+  | .Completed => onlyOnFailures
+  | .Failed => refused
+  | .Cancelled => onlyOnFailures ∨ refused
+
+/- The conditions as the operator collects them, and its verdict for an answer of the predicate. -/
+def verdict (how : WrappedStreamEnd) (finishing limit failuresOnly accepted : Bool) : Result Bool := do
+  let c ← async_time.restart_conditions.RestartConditions.new how finishing limit failuresOnly
+  async_time.restart_conditions.RestartConditions.restarts c accepted
+
+def asked (how : WrappedStreamEnd) (finishing limit failuresOnly : Bool) : Result Bool := do
+  let c ← async_time.restart_conditions.RestartConditions.new how finishing limit failuresOnly
+  async_time.restart_conditions.RestartConditions.asks_predicate c
+
+/- Informal: the operator restarts exactly if it is not finishing, nothing forbids the restart, and
+the limit is not reached (`goesOn`). -/
+theorem restart_goes_on_iff_nothing_forbids_it (how : WrappedStreamEnd)
+    (finishing limit failuresOnly accepted : Bool) :
+    verdict how finishing limit failuresOnly accepted ⦃ r =>
+      r = true ↔ ¬ finishing = true ∧ ¬ forbidden (failuresOnly = true) (accepted = false) how ∧
+        ¬ limit = true ⦄ := by
+  cases how <;> cases finishing <;> cases limit <;> cases failuresOnly <;> cases accepted <;>
+    simp [verdict, forbidden, async_time.restart_conditions.RestartConditions.new,
+      async_time.restart_conditions.RestartConditions.restarts]
+
+/- Informal: once the input or the output of the operator has ended, no stream is started any more,
+whatever the other conditions are. So Pekko need not look at them (`||`). -/
+theorem finishing_operator_never_restarts (how : WrappedStreamEnd) (limit failuresOnly accepted : Bool) :
+    verdict how true limit failuresOnly accepted ⦃ r => r = false ⦄ := by
+  simp [verdict, async_time.restart_conditions.RestartConditions.new,
+    async_time.restart_conditions.RestartConditions.restarts]
+
+/- Informal: at the limit of the restarts the operator ends, however the stream has ended. -/
+theorem restart_limit_ends_the_operator (how : WrappedStreamEnd) (finishing failuresOnly accepted : Bool) :
+    verdict how finishing true failuresOnly accepted ⦃ r => r = false ⦄ := by
+  cases finishing <;> simp [verdict, async_time.restart_conditions.RestartConditions.new,
+    async_time.restart_conditions.RestartConditions.restarts]
+
+/- Informal: under `onlyOnFailures`, a restart follows a failure of the output only. -/
+theorem only_failures_restart (how : WrappedStreamEnd) (finishing limit accepted : Bool) :
+    verdict how finishing limit true accepted ⦃ r => r = true → how = .Failed ⦄ := by
+  cases how <;> cases finishing <;> cases limit <;>
+    simp [verdict, async_time.restart_conditions.RestartConditions.new,
+      async_time.restart_conditions.RestartConditions.restarts]
+
+/- Informal: the predicate is user code, and Pekko calls it as the last operand of `||`: never for a
+completion (`:186`), for a failure after `finishing` and the limit (`:201`), and for a cancellation
+after `onlyOnFailures` too (`:278`). -/
+theorem predicate_is_asked_iff_pekko_calls_it (how : WrappedStreamEnd)
+    (finishing limit failuresOnly : Bool) :
+    asked how finishing limit failuresOnly ⦃ r =>
+      r = true ↔ match how with
+        | .Completed => False
+        | .Failed => ¬ (finishing = true ∨ limit = true)
+        | .Cancelled => ¬ (finishing = true ∨ limit = true ∨ failuresOnly = true) ⦄ := by
+  cases how <;> cases finishing <;> cases limit <;> cases failuresOnly <;>
+    simp [asked, async_time.restart_conditions.RestartConditions.new,
+      async_time.restart_conditions.RestartConditions.asks_predicate,
+      async_time.restart_conditions.RestartConditions.restarts]
+
+/- Informal: if the predicate is not asked, any answer gives the same verdict. -/
+theorem unasked_predicate_has_no_effect (how : WrappedStreamEnd)
+    (finishing limit failuresOnly first second : Bool) (h : asked how finishing limit failuresOnly = ok false) :
+    verdict how finishing limit failuresOnly first = verdict how finishing limit failuresOnly second := by
+  revert h
+  cases how <;> cases finishing <;> cases limit <;> cases failuresOnly <;>
+    simp [asked, verdict, async_time.restart_conditions.RestartConditions.new,
+      async_time.restart_conditions.RestartConditions.asks_predicate,
+      async_time.restart_conditions.RestartConditions.restarts]
+
+/- Informal: if the predicate is asked, its answer is the verdict. -/
+theorem asked_predicate_decides (how : WrappedStreamEnd) (finishing limit failuresOnly accepted : Bool)
+    (h : asked how finishing limit failuresOnly = ok true) :
+    verdict how finishing limit failuresOnly accepted = ok accepted := by
+  revert h
+  cases how <;> cases finishing <;> cases limit <;> cases failuresOnly <;>
+    simp [asked, verdict, async_time.restart_conditions.RestartConditions.new,
+      async_time.restart_conditions.RestartConditions.asks_predicate,
+      async_time.restart_conditions.RestartConditions.restarts]
 
 end StreamStage6.Proofs
