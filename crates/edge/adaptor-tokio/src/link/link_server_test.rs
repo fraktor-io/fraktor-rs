@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::{
-  io::{ErrorKind, Read},
+  io::{self, ErrorKind, Read},
   net::SocketAddr,
   sync::Arc,
 };
@@ -24,8 +24,8 @@ use tokio::{
 };
 
 use super::{
-  super::probe_test::Probe, connect_timeout, greet, send, LinkEvent, LinkServer, OutboundQueue, TokioEdgeLink,
-  CHUNK_FRAMES, READ_BYTES,
+  super::probe_test::Probe, connect_timeout, greet_with_tls, send, Greeted, LinkEvent, LinkServer, OutboundQueue,
+  TokioEdgeLink, CHUNK_FRAMES, READ_BYTES,
 };
 
 /// Size of the socket buffers. The system may round it up.
@@ -70,6 +70,10 @@ async fn connected() -> (TcpStream, TcpStream) {
   (device, gateway)
 }
 
+async fn greet(stream: TcpStream, profile: EdgeProfile, offer: Arc<Semaphore>) -> io::Result<Greeted> {
+  greet_with_tls(stream, None, profile, offer, None).await
+}
+
 /// Serves `gateway` once it has greeted, and returns the task and the offered link.
 async fn served(gateway: TcpStream, profile: EdgeProfile, probe: &mut Probe) -> (JoinHandle<()>, TokioEdgeLink) {
   let greeted = greet(gateway, profile, Arc::new(Semaphore::new(1))).await.expect("a greeting");
@@ -93,7 +97,7 @@ async fn opened(probe: &mut Probe) -> TokioEdgeLink {
 async fn the_actor_is_woken_once_the_send_queue_has_been_written() {
   let mut probe = Probe::start("written-queue");
   let (mut device, mut gateway) = connected().await;
-  let (_read, write) = gateway.split();
+  let (_read, mut write) = gateway.split();
   let (queue, queued) = OutboundQueue::new(PROFILE);
   let message = EdgeFrame::new(1, EdgeFrameKind::Data, vec![0, 0, 0, 1, 7]);
   for _ in 0..PROFILE.initial_credits() {
@@ -102,7 +106,7 @@ async fn the_actor_is_woken_once_the_send_queue_has_been_written() {
   assert_eq!(queue.push(message.clone()), Err(EdgeLinkError::Backpressure), "every slot is taken");
   drop(queue);
 
-  send(queued, write, EdgeWireCodec::new(PROFILE), &probe.waker()).await.expect("write");
+  send(queued, &mut write, EdgeWireCodec::new(PROFILE), &probe.waker()).await.expect("write");
   assert!(matches!(probe.events_so_far().await[..], [LinkEvent::Ready]));
   drop(gateway);
   let mut bytes = Vec::new();

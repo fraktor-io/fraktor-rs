@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! User-facing `no_std` bundle for `fraktor-edge`.
+//! User-facing `no_std` bundle for `fraktor-edge`, with optional Tokio gateway wiring under
+//! features `gateway,tokio`.
 
-#![no_std]
+#![cfg_attr(not(feature = "tokio"), no_std)]
 #![deny(
   missing_docs,
   clippy::missing_safety_doc,

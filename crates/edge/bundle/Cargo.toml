@@ -18,11 +18,22 @@ exclude = ["**/*.qnt"]
 default = []
 client = []
 gateway = []
+tokio = ["dep:fraktor-actor-kernel", "dep:fraktor-edge-adaptor-tokio", "dep:tokio"]
 
 [dependencies]
+fraktor-actor-kernel = { workspace = true, optional = true }
+fraktor-edge-adaptor-tokio = { workspace = true, optional = true }
 fraktor-edge-domain.workspace = true
 fraktor-edge-kernel.workspace = true
 fraktor-edge-port.workspace = true
+tokio = { version = "1", default-features = false, features = ["net", "rt"], optional = true }
+
+[dev-dependencies]
+fraktor-actor = { workspace = true, features = ["tokio"] }
+rcgen = { version = "0.13", default-features = false, features = ["crypto", "ring"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio = { version = "1", default-features = false, features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 
 [lints]
 workspace = true

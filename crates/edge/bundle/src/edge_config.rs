@@ -2,11 +2,17 @@
 
 //! Configuration from which the edge entry points are created.
 
+#[cfg(all(feature = "gateway", feature = "tokio"))]
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+#[cfg(all(feature = "gateway", feature = "tokio"))]
+use fraktor_edge_adaptor_tokio::{hub::TokioEdgeHub, TokioEdgeGateway};
 use fraktor_edge_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
 #[cfg(feature = "client")]
 use fraktor_edge_kernel::EdgeClientBridge;
 #[cfg(feature = "gateway")]
 use fraktor_edge_kernel::EdgeGatewayProxy;
+#[cfg(all(feature = "gateway", feature = "tokio"))]
+use tokio::{net::TcpListener, runtime::Handle};
 
 /// Resource profile and offline policy of an edge session.
 ///
@@ -66,5 +72,21 @@ impl EdgeConfig {
   #[must_use]
   pub const fn gateway_proxy(&self) -> EdgeGatewayProxy {
     EdgeGatewayProxy::new(self.profile, self.offline_policy)
+  }
+
+  /// Creates a single-device Tokio gateway actor description configured with this profile and
+  /// offline policy.
+  #[cfg(all(feature = "gateway", feature = "tokio"))]
+  #[must_use]
+  pub fn tokio_gateway(&self, listener: TcpListener, executor: Handle, receiver: ActorRef) -> TokioEdgeGateway {
+    TokioEdgeGateway::new(listener, executor, self.profile, self.offline_policy, receiver)
+  }
+
+  /// Creates a multi-device Tokio gateway hub description configured with this profile and offline
+  /// policy.
+  #[cfg(all(feature = "gateway", feature = "tokio"))]
+  #[must_use]
+  pub fn tokio_gateway_hub(&self, executor: Handle, receiver: ActorRef) -> TokioEdgeHub {
+    TokioEdgeHub::new(executor, self.profile, self.offline_policy, receiver)
   }
 }

@@ -69,12 +69,18 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
                 ("fraktor-actor-kernel", None),
                 ("fraktor-actor", "dev"),
                 ("tokio", None),
+                ("tokio-rustls", None),
+                ("rustls", None),
             ),
             package(
                 "fraktor-edge",
                 ("fraktor-edge-domain", None),
                 ("fraktor-edge-port", None),
                 ("fraktor-edge-kernel", None),
+                ("fraktor-edge-adaptor-tokio", None),
+                ("fraktor-actor-kernel", None),
+                ("fraktor-actor", "dev"),
+                ("tokio", None),
             ),
             package("fraktor-stream-kernel-domain"),
             package("fraktor-stream-port"),
@@ -646,10 +652,13 @@ class CrateDependenciesTest(unittest.TestCase):
                     violations(metadata), [f"fraktor-edge-adaptor-tokio depends on {reason}{target} (normal)"]
                 )
 
-    def test_edge_kernel_and_bundle_forbid_remote_and_actor_kernel(self) -> None:
+    def test_edge_kernel_and_bundle_forbid_remote_and_unexpected_dependencies(self) -> None:
         adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))
-        for name in ("fraktor-edge-kernel", "fraktor-edge"):
-            for target in ("fraktor-remote", "fraktor-remote-kernel", "fraktor-actor-kernel"):
+        for name, targets in (
+            ("fraktor-edge-kernel", ("fraktor-remote", "fraktor-remote-kernel", "fraktor-actor-kernel")),
+            ("fraktor-edge", ("fraktor-remote", "fraktor-remote-kernel", "fraktor-actor")),
+        ):
+            for target in targets:
                 with self.subTest(name=name, target=target):
                     metadata = workspace(adaptor)
                     crate = next(p for p in metadata["packages"] if p["name"] == name)

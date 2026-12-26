@@ -20,6 +20,7 @@ use tokio::task::JoinSet;
 
 use crate::{
   link::{LinkEvent, LinkServer, SystemEnd, TokioEdgeLink},
+  pending_asks::PendingAsks,
   TokioEdgeGateway,
 };
 
@@ -27,13 +28,15 @@ use crate::{
 pub(crate) struct GatewayActor {
   gateway: TokioEdgeGateway,
   session: EdgeGatewaySession<TokioEdgeLink>,
+  pending_asks: PendingAsks,
   server: JoinSet<()>,
 }
 
 impl GatewayActor {
   pub(crate) fn new(gateway: TokioEdgeGateway) -> Self {
     let session = EdgeGatewaySession::new(gateway.profile, gateway.offline_policy);
-    Self { gateway, session, server: JoinSet::new() }
+    let pending_asks = PendingAsks::new(gateway.profile);
+    Self { gateway, session, pending_asks, server: JoinSet::new() }
   }
 
   fn on_link_event(&mut self, event: LinkEvent, context: &ActorContext<'_>) {
@@ -48,16 +51,25 @@ impl GatewayActor {
       | LinkEvent::Ready => self.session.exchange(),
     };
     for message in delivered {
-      self.gateway.receiver.tell(message, context.self_ref());
+      match self.pending_asks.take_live(message.target()) {
+        | Some(waiter) => waiter.tell(message, context.self_ref()),
+        | None => self.gateway.receiver.tell(message, context.self_ref()),
+      }
     }
   }
 
   fn forward(&mut self, message: &EdgeMessage, context: &ActorContext<'_>) {
+    let sender = context.sender();
     match self.session.tell(message) {
-      | Ok(EdgeTellOutcome::Sent | EdgeTellOutcome::Queued) => {},
-      | Ok(EdgeTellOutcome::QueuedAfterEviction(evicted)) => dead_letter(evicted, context),
+      | Ok(EdgeTellOutcome::Sent | EdgeTellOutcome::Queued) => {
+        self.pending_asks.register_if_ask(message.target(), sender);
+      },
+      | Ok(EdgeTellOutcome::QueuedAfterEviction(evicted)) => {
+        dead_letter(evicted, context);
+        self.pending_asks.register_if_ask(message.target(), sender);
+      },
       | Ok(EdgeTellOutcome::Dropped) | Err(_) => {
-        let letter = DeadLetter::new(message.clone(), context.sender(), context.self_ref());
+        let letter = DeadLetter::new(message.clone(), sender, context.self_ref());
         context.dead_letters().tell(letter, context.dead_letters());
       },
     }
@@ -67,6 +79,7 @@ impl GatewayActor {
   /// sent. A connection that only finishes its writes goes on without the actor.
   fn end(&mut self, context: &ActorContext<'_>) {
     drop(mem::take(&mut self.server));
+    self.pending_asks.clear();
     for message in self.session.stop() {
       dead_letter(message, context);
     }
@@ -99,7 +112,8 @@ impl Actor for GatewayActor {
     let gateway = &self.gateway;
     let listener = gateway.listener().ok_or_else(|| ActorError::message("the listener of the gateway is closed"))?;
     let system = SystemEnd::of(&context.system()).map_err(|error| ActorError::message(error.to_string()))?;
-    let server = LinkServer::new(listener, gateway.profile, context.self_ref().downgrade(), system);
+    let server =
+      LinkServer::new(listener, gateway.profile, context.self_ref().downgrade(), system).with_tls(gateway.tls.clone());
     self.server.spawn_on(server.run(), &gateway.executor);
     Ok(())
   }

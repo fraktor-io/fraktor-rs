@@ -1005,9 +1005,10 @@
   "edge-bundle": {
     "pbt": [
       "crates/edge/bundle/tests/edge_config_test.rs#each_configuration_selects_its_profile_and_keeps_queued_messages",
-      "crates/edge/bundle/tests/edge_config_test.rs#both_entry_points_apply_each_configuration_and_talk_to_each_other"
+      "crates/edge/bundle/tests/edge_config_test.rs#both_entry_points_apply_each_configuration_and_talk_to_each_other",
+      "crates/edge/bundle/tests/edge_config_test.rs#edge_config_wires_tokio_gateway_hub_with_tcp_and_tls"
     ],
-    "scope": "EdgeConfig hands its profile and offline policy to the client bridge and the gateway proxy, checked for both profiles and both policies by filling each offline queue past its capacity."
+    "scope": "EdgeConfig hands its profile and offline policy to the client bridge, gateway proxy, single-device Tokio gateway, and multi-device Tokio gateway hub."
   },
   "edge-client-bridge": {
     "mbt": [
@@ -1189,7 +1190,17 @@
     "quint": [
       "crates/edge/kernel/specs/interface/edge_gateway_session_contract.qnt#invariant"
     ],
-    "scope": "The actor of TokioEdgeGateway carries messages between actors and one edge device over real TCP connections, ends the connection of a device that breaks the protocol, lets a device come back while its earlier connection remains, keeps waiting messages for the next connection, and reports lost and unsent messages as dead letters, replayed against the session spec with negative controls."
+    "scope": "The actor of TokioEdgeGateway carries messages between actors and one edge device over real TCP or rustls TLS connections, supports bidirectional tell and ask, ends the connection of a device that breaks the protocol, lets a device come back while its earlier connection remains, keeps waiting messages for the next connection, and reports lost and unsent messages as dead letters, replayed against the session spec with negative controls."
+  },
+  "edge-tokio-hub": {
+    "mbt": [
+      "edge-tcp-gateway-session"
+    ],
+    "pbt": [
+      "crates/edge/adaptor-tokio/tests/tcp_gateway/tls_and_hub_test.rs#multi_device_hub_interoperates_raw_tcp_and_tls_clients_concurrently",
+      "crates/edge/adaptor-tokio/tests/tcp_gateway/tls_and_hub_test.rs#multi_device_hub_buffers_offline_and_recovers_on_flap_and_reconnect"
+    ],
+    "scope": "TokioEdgeHub terminates raw TCP and rustls TLS listeners concurrently, authenticates peers into per-device proxy actors supporting bidirectional tell and ask, enforces credit and offline buffer limits across disconnect and flap, and supports configurable KeepProxy and StopProxy DeathWatch semantics."
   },
   "edge-waiting-connections": {
     "lean": [

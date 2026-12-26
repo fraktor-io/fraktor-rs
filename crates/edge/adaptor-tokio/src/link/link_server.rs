@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Task that accepts connections and moves their frames.
+//! Task that accepts raw TCP or TLS connections and moves their frames.
 
 #[cfg(test)]
 #[path = "link_server_test.rs"]
@@ -14,13 +14,13 @@ use fraktor_actor_kernel::kernel::actor::{
 };
 use fraktor_edge_domain::EdgeProfile;
 use fraktor_edge_kernel::wire::{EdgeFrameDecoder, EdgeWireCodec};
-use fraktor_edge_port::{frame::EdgeFrame, EdgeCodecPort};
+use fraktor_edge_port::{
+  frame::{EdgeFrame, EdgeFrameKind},
+  EdgeCodecPort,
+};
 use tokio::{
-  io::{AsyncRead, AsyncReadExt, AsyncWriteExt},
-  net::{
-    tcp::{ReadHalf, WriteHalf},
-    TcpListener, TcpStream,
-  },
+  io::{split, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
+  net::{TcpListener, TcpStream},
   select, spawn,
   sync::{
     mpsc::{channel, PermitIterator, Sender, UnboundedReceiver},
@@ -29,8 +29,10 @@ use tokio::{
   task::{yield_now, JoinSet},
   time::timeout,
 };
+use tokio_rustls::TlsAcceptor;
 
-use super::{LinkEvent, LinkWaker, OutboundQueue, QueuedFrame, TokioEdgeLink};
+use super::{transport_stream::TransportStream, LinkEvent, LinkWaker, OutboundQueue, QueuedFrame, TokioEdgeLink};
+use crate::hub::{EdgeAuthenticator, EdgeDeviceId, HubAttach};
 
 const READ_BYTES: usize = 4096;
 /// Bytes of a frame without a payload: its number, its kind, and the length of the payload.
@@ -44,15 +46,24 @@ const DEVICE_ENDED: io::ErrorKind = io::ErrorKind::UnexpectedEof;
 /// The device has sent bytes that do not form a frame, or has ended its sending side within one.
 const NOT_A_FRAME: io::ErrorKind = io::ErrorKind::InvalidData;
 
-/// Accepts the connections of one edge device and offers each to the actor after its first frame.
+/// Where accepted connections are offered once greeted.
+enum LinkTarget {
+  /// Single-device gateway actor.
+  Single(WeakActorRef),
+  /// Multi-device hub actor that resolves or spawns one proxy actor per authenticated device.
+  Hub { actor: WeakActorRef, authenticator: EdgeAuthenticator },
+}
+
+/// Accepts raw TCP or TLS connections and offers each to its target actor after its first frame.
 ///
-/// The actor decides whether a connection takes the place of the current one. A connection that
-/// stays silent does not delay the current one. It takes one of the places to wait, and a new
+/// The target actor decides whether a connection takes the place of the current one. A connection
+/// that stays silent does not delay the current one. It takes one of the places to wait, and a new
 /// connection is closed while all of them are taken.
 pub(crate) struct LinkServer {
   listener: Arc<TcpListener>,
+  tls: Option<TlsAcceptor>,
   profile: EdgeProfile,
-  actor: WeakActorRef,
+  target: LinkTarget,
   system: SystemEnd,
 }
 
@@ -63,7 +74,23 @@ impl LinkServer {
     actor: WeakActorRef,
     system: SystemEnd,
   ) -> Self {
-    Self { listener, profile, actor, system }
+    Self { listener, tls: None, profile, target: LinkTarget::Single(actor), system }
+  }
+
+  pub(crate) fn with_tls(mut self, tls: Option<TlsAcceptor>) -> Self {
+    self.tls = tls;
+    self
+  }
+
+  pub(crate) const fn for_hub(
+    listener: Arc<TcpListener>,
+    tls: Option<TlsAcceptor>,
+    profile: EdgeProfile,
+    hub: WeakActorRef,
+    authenticator: EdgeAuthenticator,
+    system: SystemEnd,
+  ) -> Self {
+    Self { listener, tls, profile, target: LinkTarget::Hub { actor: hub, authenticator }, system }
   }
 
   /// Runs until the task is aborted. Connections that wait to greet are then reset. One that has
@@ -77,16 +104,34 @@ impl LinkServer {
         // A connection that has greeted no longer waits, so it must not count when the next one comes.
         biased;
         Some(greeting) = greetings.join_next() => if let Ok(Ok(greeted)) = greeting {
-          let waker = Arc::new(LinkWaker::new(self.actor.clone()));
-          spawn(greeted.serve(self.profile, waker, self.system.clone()));
+          self.dispatch_greeted(greeted);
         },
         stream = self.accept() => {
           let waiting = u16::try_from(greetings.len()).unwrap_or(u16::MAX);
           if self.profile.admits_connection(waiting) {
-            greetings.spawn(greet(stream, self.profile, Arc::clone(&offer)));
+            let auth = match &self.target {
+              | LinkTarget::Single(_) => None,
+              | LinkTarget::Hub { authenticator, .. } => Some(Arc::clone(authenticator)),
+            };
+            greetings.spawn(greet_with_tls(stream, self.tls.clone(), self.profile, Arc::clone(&offer), auth));
           }
         },
       }
+    }
+  }
+
+  fn dispatch_greeted(&self, greeted: Greeted) {
+    let profile = self.profile;
+    let system = self.system.clone();
+    match &self.target {
+      | LinkTarget::Single(actor) => {
+        let waker = Arc::new(LinkWaker::new(actor.clone()));
+        spawn(greeted.serve(profile, waker, system));
+      },
+      | LinkTarget::Hub { actor, .. } => {
+        let hub = actor.clone();
+        spawn(attach_and_serve(greeted, hub, profile, system));
+      },
     }
   }
 
@@ -98,6 +143,22 @@ impl LinkServer {
       }
     }
   }
+}
+
+async fn attach_and_serve(greeted: Greeted, hub: WeakActorRef, profile: EdgeProfile, system: SystemEnd) {
+  let Some(device_id) = greeted.device_id.clone() else {
+    return;
+  };
+  let Some(hub_ref) = hub.upgrade() else {
+    return;
+  };
+  let (reply, attached) = oneshot::channel();
+  hub_ref.tell(HubAttach { device_id, reply }, hub_ref.no_sender());
+  let Ok(proxy_weak) = attached.await else {
+    return;
+  };
+  let waker = Arc::new(LinkWaker::new(proxy_weak));
+  greeted.serve(profile, waker, system).await;
 }
 
 const fn connect_timeout(profile: EdgeProfile) -> Duration {
@@ -131,11 +192,15 @@ impl SystemEnd {
 
 /// Socket that is reset when it is dropped, unless the connection has come to its end.
 struct Connection {
-  stream: TcpStream,
+  stream: Option<TransportStream>,
   ended: bool,
 }
 
 impl Connection {
+  const fn new(stream: TransportStream) -> Self {
+    Self { stream: Some(stream), ended: false }
+  }
+
   /// Closes the socket. The operating system still delivers what has been written.
   fn close(mut self) {
     self.ended = true;
@@ -145,8 +210,9 @@ impl Connection {
 impl Drop for Connection {
   fn drop(&mut self) {
     if !self.ended {
-      // Some systems refuse this once the peer has left, and then there is nobody to tell.
-      self.stream.set_zero_linger().unwrap_or_default();
+      if let Some(stream) = &self.stream {
+        stream.set_zero_linger();
+      }
     }
   }
 }
@@ -154,28 +220,70 @@ impl Drop for Connection {
 /// Connection that has delivered its first frame, and may be offered to the actor.
 struct Greeted {
   first: EdgeFrame,
+  device_id: Option<EdgeDeviceId>,
   connection: Connection,
   reader: FrameReader,
   offer: OwnedSemaphorePermit,
 }
 
-/// Waits for the first frame and for the turn to be offered, at most for the connect timeout.
-async fn greet(stream: TcpStream, profile: EdgeProfile, offer: Arc<Semaphore>) -> io::Result<Greeted> {
-  let mut connection = Connection { stream, ended: false };
+async fn greet_with_tls(
+  stream: TcpStream,
+  tls: Option<TlsAcceptor>,
+  profile: EdgeProfile,
+  offer: Arc<Semaphore>,
+  authenticator: Option<EdgeAuthenticator>,
+) -> io::Result<Greeted> {
   // Some systems refuse this once the peer has left. The connection goes on without it.
-  connection.stream.set_nodelay(true).unwrap_or_default();
+  stream.set_nodelay(true).unwrap_or_default();
   let mut reader = FrameReader { decoder: EdgeFrameDecoder::new(profile), chunk: [0; READ_BYTES] };
   timeout(connect_timeout(profile), async {
-    let first = loop {
-      match reader.next()? {
-        | Some(frame) => break frame,
-        | None => reader.read(&mut connection.stream).await?,
-      }
-    };
+    let (mut connection, device_id) = accept_and_authenticate(stream, tls, authenticator).await?;
+    let first = read_first_frame(&mut connection, &mut reader, device_id.is_some()).await?;
     let offer = offer.acquire_owned().await.map_err(io::Error::other)?;
-    Ok(Greeted { first, connection, reader, offer })
+    Ok(Greeted { first, device_id, connection, reader, offer })
   })
   .await?
+}
+
+async fn accept_and_authenticate(
+  stream: TcpStream,
+  tls: Option<TlsAcceptor>,
+  authenticator: Option<EdgeAuthenticator>,
+) -> io::Result<(Connection, Option<EdgeDeviceId>)> {
+  let transport = match tls {
+    | Some(acceptor) => TransportStream::Tls(Box::new(acceptor.accept(stream).await?)),
+    | None => TransportStream::Plain(stream),
+  };
+  let connection = Connection::new(transport);
+  let device_id = match authenticator {
+    | Some(auth) => {
+      let stream_ref = connection.stream.as_ref().ok_or_else(|| io::Error::other("missing transport"))?;
+      let peer_info = stream_ref.peer_info()?;
+      let id = auth(&peer_info)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::PermissionDenied, "device authentication rejected"))?;
+      Some(id)
+    },
+    | None => None,
+  };
+  Ok((connection, device_id))
+}
+
+async fn read_first_frame(
+  connection: &mut Connection,
+  reader: &mut FrameReader,
+  require_handshake: bool,
+) -> io::Result<EdgeFrame> {
+  let stream_ref = connection.stream.as_mut().ok_or_else(|| io::Error::other("missing transport"))?;
+  let first = loop {
+    match reader.next()? {
+      | Some(frame) => break frame,
+      | None => reader.read(stream_ref).await?,
+    }
+  };
+  if require_handshake && first.kind() != EdgeFrameKind::Handshake {
+    return Err(NOT_A_FRAME.into());
+  }
+  Ok(first)
 }
 
 impl Greeted {
@@ -186,11 +294,11 @@ impl Greeted {
   /// actor system terminates. A device that sends anything but frames is reset at once, and so is
   /// every other device once the actor has gone.
   async fn serve(self, profile: EdgeProfile, waker: Arc<LinkWaker>, system: SystemEnd) {
-    let Self { first, mut connection, mut reader, offer } = self;
+    let Self { first, device_id: _, mut connection, mut reader, offer } = self;
     let (inbound, received) = channel(inbound_frames(profile) + CHUNK_FRAMES);
     let (queue, outbound) = OutboundQueue::new(profile);
     let queue = Arc::new(queue);
-    let (closed, mut given_up) = oneshot::channel();
+    let (closed, given_up) = oneshot::channel();
     if inbound.send(first).await.is_err() {
       return;
     }
@@ -200,36 +308,71 @@ impl Greeted {
       | Err(_) => return,
     };
     waker.tell(LinkEvent::Opened(TokioEdgeLink::new(Arc::clone(&queue), received, closed, Arc::clone(&waker)), offer));
-    let closes = {
-      let (read, write) = connection.stream.split();
-      let mut sending = pin!(send(outbound, write, EdgeWireCodec::new(profile), &waker));
-      let end = select! {
-        // A link that is gone also ends the other two, so its end must count first.
-        biased;
-        closed = &mut given_up => closed.map_err(|_| ACTOR_GONE.into()),
-        received = receive(handed_over, reader, read, &inbound, &waker) => received,
-        sent = &mut sending => sent,
-      }
-      .map_err(|error| error.kind());
-      // New messages wait for the next connection. The link reports the end once the actor has taken
-      // every frame that arrived before it.
-      queue.close();
-      drop((queue, inbound));
-      waker.wake();
-      match end {
-        | Err(NOT_A_FRAME | ACTOR_GONE) => false,
-        | Err(DEVICE_ENDED) => select! {
-          // The link lets go of the queue when it reports the end or is dropped, so the queue ends after
-          // its last frame.
-          _ = sending => true,
-          Ok(()) = given_up => true,
-          () = system.reached() => false,
-        },
-        | _ => true,
-      }
+    let Some(transport) = connection.stream.take() else {
+      return;
     };
+    let ctx = ServeContext { handed_over, reader, outbound, given_up, queue, inbound, profile, waker, system };
+    let (closes, restored) = match transport {
+      | TransportStream::Plain(mut tcp) => {
+        let (mut read, mut write) = tcp.split();
+        let closes = ctx.run(&mut read, &mut write).await;
+        (closes, TransportStream::Plain(tcp))
+      },
+      | TransportStream::Tls(tls) => {
+        let (mut read, mut write) = split(*tls);
+        let closes = ctx.run(&mut read, &mut write).await;
+        if closes {
+          write.shutdown().await.unwrap_or_default();
+        }
+        (closes, TransportStream::Tls(Box::new(read.unsplit(write))))
+      },
+    };
+    connection.stream = Some(restored);
     if closes {
       connection.close();
+    }
+  }
+}
+
+struct ServeContext {
+  handed_over: io::Result<()>,
+  reader: FrameReader,
+  outbound: UnboundedReceiver<QueuedFrame>,
+  given_up: oneshot::Receiver<()>,
+  queue: Arc<OutboundQueue>,
+  inbound: Sender<EdgeFrame>,
+  profile: EdgeProfile,
+  waker: Arc<LinkWaker>,
+  system: SystemEnd,
+}
+
+impl ServeContext {
+  async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(self, read: &mut R, write: &mut W) -> bool {
+    let Self { handed_over, reader, outbound, mut given_up, queue, inbound, profile, waker, system } = self;
+    let mut sending = pin!(send(outbound, write, EdgeWireCodec::new(profile), &waker));
+    let end = select! {
+      // A link that is gone also ends the other two, so its end must count first.
+      biased;
+      closed = &mut given_up => closed.map_err(|_| ACTOR_GONE.into()),
+      received = receive(handed_over, reader, read, &inbound, &waker) => received,
+      sent = &mut sending => sent,
+    }
+    .map_err(|error| error.kind());
+    // New messages wait for the next connection. The link reports the end once the actor has taken
+    // every frame that arrived before it.
+    queue.close();
+    drop((queue, inbound));
+    waker.wake();
+    match end {
+      | Err(NOT_A_FRAME | ACTOR_GONE) => false,
+      | Err(DEVICE_ENDED) => select! {
+        // The link lets go of the queue when it reports the end or is dropped, so the queue ends after
+        // its last frame.
+        _ = sending => true,
+        Ok(()) = given_up => true,
+        () = system.reached() => false,
+      },
+      | _ => true,
     }
   }
 }
@@ -272,26 +415,26 @@ impl FrameReader {
 ///
 /// It waits for room before it reads, and not between a read and the last frame of it. So nothing that
 /// has been read is lost when the actor gives the link up and this future is dropped.
-async fn receive(
+async fn receive<R: AsyncRead + Unpin>(
   handed_over: io::Result<()>,
   mut reader: FrameReader,
-  mut read: ReadHalf<'_>,
+  read: &mut R,
   inbound: &Sender<EdgeFrame>,
   waker: &LinkWaker,
 ) -> io::Result<()> {
   handed_over?;
   loop {
     let room = inbound.reserve_many(CHUNK_FRAMES).await.map_err(io::Error::other)?;
-    reader.read(&mut read).await?;
+    reader.read(read).await?;
     let handed_over = reader.hand_over(room);
     waker.wake();
     handed_over?;
   }
 }
 
-async fn send(
+async fn send<W: AsyncWrite + Unpin>(
   mut outbound: UnboundedReceiver<QueuedFrame>,
-  mut write: WriteHalf<'_>,
+  write: &mut W,
   codec: EdgeWireCodec,
   waker: &LinkWaker,
 ) -> io::Result<()> {
