@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/interface/given_execution_context_contract.qnt",
+  "source": "crates/actor/bundle/tests/given_execution_context_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "negative",
+  "mode": "quint-connect",
+  "package": "fraktor-actor",
+  "target": "given_execution_context_mbt_test",
+  "test": "given_execution_context_rejects_each_mutant",
+  "job": "quint",
+  "step": "Actor bundle MBT"
+}
