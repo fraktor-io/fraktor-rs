@@ -1,0 +1,9 @@
+{
+  "spec": "crates/stream/kernel/specs/interface/async_input_events_contract.qnt",
+  "main": "async_input_events_contract",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 48,
+  "full_max_steps": 7,
+  "full_timeout_sec": 120
+}

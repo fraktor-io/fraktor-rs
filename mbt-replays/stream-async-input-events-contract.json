@@ -1,0 +1,16 @@
+{
+  "spec": "crates/stream/kernel/specs/interface/async_input_events_contract.qnt",
+  "source": "crates/stream/kernel/tests/quint_replays/async_input_events_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "stream-async-input-events-contract-mutants"
+  ],
+  "package": "fraktor-stream-kernel",
+  "target": "quint_replays",
+  "job": "quint",
+  "step": "Stream kernel MBT",
+  "test": "async_input_events_mbt_test::async_input_events_replays_all_runs"
+}
