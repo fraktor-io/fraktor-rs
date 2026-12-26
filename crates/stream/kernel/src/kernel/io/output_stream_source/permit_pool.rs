@@ -15,12 +15,14 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Bounded permit pool between `asOutputStream`'s writer and its stage (`Semaphore` of
-//! `OutputStreamSourceStage.scala:52`).
+//! `OutputStreamSourceStage.scala:53`).
 
 use core::{
   mem,
   task::{Context, Poll, Waker},
 };
+
+use fraktor_stream_kernel_domain::converters::{OutputStreamPermits, PermitAcquisition};
 
 use crate::kernel::{
   error::{StreamDetachedError, StreamError},
@@ -28,8 +30,7 @@ use crate::kernel::{
 };
 
 struct PermitState {
-  available: usize,
-  stopped: bool,
+  permits: OutputStreamPermits,
   waiter: Option<Waker>,
 }
 
@@ -42,7 +43,7 @@ pub(super) struct PermitPool {
 impl PermitPool {
   /// Creates a pool initialized with `max_buffer` available permits.
   pub(super) fn new(max_buffer: usize) -> Self {
-    Self { state: LockCell::new(PermitState { available: max_buffer, stopped: false, waiter: None }) }
+    Self { state: LockCell::new(PermitState { permits: OutputStreamPermits::new(max_buffer), waiter: None }) }
   }
 
   /// Acquires one permit or registers `cx.waker()` to be woken when a permit is released or the
@@ -50,13 +51,12 @@ impl PermitPool {
   pub(super) fn poll_acquire(&self, cx: &mut Context<'_>) -> Poll<Result<(), StreamError>> {
     let mut fresh = Some(cx.waker().clone());
     let (ready, previous) = self.state.with(|state| {
-      if state.stopped {
-        (Some(Err(StreamError::from_error(StreamDetachedError))), None)
-      } else if state.available > 0 {
-        state.available -= 1;
-        (Some(Ok(())), None)
-      } else {
-        (None, mem::replace(&mut state.waiter, fresh.take()))
+      let (permits, acquisition) = state.permits.acquire();
+      state.permits = permits;
+      match acquisition {
+        | PermitAcquisition::Detached => (Some(Err(StreamError::from_error(StreamDetachedError))), None),
+        | PermitAcquisition::Acquired => (Some(Ok(())), None),
+        | PermitAcquisition::Exhausted => (None, mem::replace(&mut state.waiter, fresh.take())),
       }
     });
     drop(previous);
@@ -65,15 +65,11 @@ impl PermitPool {
   }
 
   /// Releases one permit after a buffered chunk was pushed downstream (`semaphore.release()`,
-  /// `OutputStreamSourceStage.scala:62`).
+  /// `OutputStreamSourceStage.scala:63`).
   pub(super) fn release(&self) {
     let waker = self.state.with(|state| {
-      if state.stopped {
-        None
-      } else {
-        state.available = state.available.saturating_add(1);
-        state.waiter.take()
-      }
+      state.permits = state.permits.release();
+      state.waiter.take()
     });
     if let Some(waker) = waker {
       waker.wake();
@@ -83,7 +79,7 @@ impl PermitPool {
   /// Marks the stage stopped and wakes any waiting writer with [`StreamDetachedError`].
   pub(super) fn stop(&self) {
     let waker = self.state.with(|state| {
-      state.stopped = true;
+      state.permits = state.permits.stop();
       state.waiter.take()
     });
     if let Some(waker) = waker {

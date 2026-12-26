@@ -14,10 +14,19 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Pure judgments of the blocking stream converters (`InputStreamSinkStage.scala`, #1900).
+//! Pure judgments of the blocking stream converters (`InputStreamSinkStage.scala`,
+//! `OutputStreamSourceStage.scala`, #1900).
 
+mod output_stream_permits;
+mod permit_acquisition;
 mod read_request;
 mod sink_pull_gate;
 
+#[cfg(test)]
+#[path = "converters_test.rs"]
+mod tests;
+
+pub use output_stream_permits::OutputStreamPermits;
+pub use permit_acquisition::PermitAcquisition;
 pub use read_request::ReadRequest;
 pub use sink_pull_gate::SinkPullGate;

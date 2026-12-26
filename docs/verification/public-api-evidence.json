@@ -4740,6 +4740,23 @@
     ],
     "scope": "\u30a4\u30f3\u30bf\u30fc\u30d7\u30ea\u30bf\u4e0a\u3067 OrElse \u306e\u4e00\u6b21\u5165\u529b\u306e push\u30fb\u5b8c\u4e86\u30fb\u5931\u6557\u3068\u4e88\u5099\u5165\u529b\u306e\u53d6\u308a\u6d88\u3057\u3092\u7167\u5408\u3059\u308b\u3002"
   },
+  "stream-output-stream-permits": {
+    "lean": [
+      "tools/lean/product/StreamDomain/Proofs.lean#output_stream_permits_start_with_the_whole_buffer",
+      "tools/lean/product/StreamDomain/Proofs.lean#output_stream_acquire_after_stop_is_detached",
+      "tools/lean/product/StreamDomain/Proofs.lean#output_stream_acquire_without_permit_waits",
+      "tools/lean/product/StreamDomain/Proofs.lean#output_stream_acquire_takes_one_permit",
+      "tools/lean/product/StreamDomain/Proofs.lean#output_stream_release_gives_one_permit",
+      "tools/lean/product/StreamDomain/Proofs.lean#output_stream_release_at_the_maximum_keeps_the_count",
+      "tools/lean/product/StreamDomain/Proofs.lean#output_stream_release_after_stop_changes_nothing",
+      "tools/lean/product/StreamDomain/Proofs.lean#output_stream_stop_keeps_the_count_and_is_final",
+      "tools/lean/product/StreamDomain/Proofs.lean#output_stream_release_undoes_acquire"
+    ],
+    "mbt": [
+      "stream-output-stream-source"
+    ],
+    "scope": "The permits of asOutputStream over every count from 0 to usize::MAX, running and stopped: an acquire takes one, waits without one, and is refused after the stop; a release gives one back without overflow and does nothing after the stop."
+  },
   "stream-parser-recursion": {
     "lean": [
       "tools/lean/product/StreamDomain/Proofs.lean#parse_loop_fails_after_limit"

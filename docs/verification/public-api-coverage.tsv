@@ -1787,6 +1787,10 @@ pub const fn fraktor_stream_kernel_domain::compression::ZstdParameterBounds::com
 pub const fn fraktor_stream_kernel_domain::compression::ZstdParameterBounds::decompression_valid(max_bytes_per_chunk: i32, window_log_max: i32) -> bool	stream-compression-zstd-parameter-bounds
 pub const fn fraktor_stream_kernel_domain::compression::ZstdParameterBounds::level_valid(level: i32) -> bool	stream-compression-zstd-parameter-bounds
 pub const fn fraktor_stream_kernel_domain::compression::ZstdParameterBounds::window_log_valid(window_log: i32) -> bool	stream-compression-zstd-parameter-bounds
+pub const fn fraktor_stream_kernel_domain::converters::OutputStreamPermits::acquire(self) -> (Self, PermitAcquisition)	stream-output-stream-permits
+pub const fn fraktor_stream_kernel_domain::converters::OutputStreamPermits::new(max_buffer: usize) -> Self	stream-output-stream-permits
+pub const fn fraktor_stream_kernel_domain::converters::OutputStreamPermits::release(self) -> Self	stream-output-stream-permits
+pub const fn fraktor_stream_kernel_domain::converters::OutputStreamPermits::stop(self) -> Self	stream-output-stream-permits
 pub const fn fraktor_stream_kernel_domain::converters::ReadRequest::is_valid(self) -> bool	stream-converter-read-request
 pub const fn fraktor_stream_kernel_domain::converters::ReadRequest::new(array_length: i32, begin: i32, length: i32) -> Self	data-value
 pub const fn fraktor_stream_kernel_domain::converters::SinkPullGate::may_pull(self) -> bool	stream-converter-pull
@@ -2580,6 +2584,7 @@ pub enum fraktor_stream_kernel_domain::compression::DictionaryShape	stream-compr
 pub enum fraktor_stream_kernel_domain::compression::GzipHeaderDecision	stream-compression-gzip-header-decision
 pub enum fraktor_stream_kernel_domain::compression::GzipTrailerDecision	stream-compression-gzip-trailer-decision
 pub enum fraktor_stream_kernel_domain::compression::ZstdFinishDecision	stream-compression-zstd-finish-decision
+pub enum fraktor_stream_kernel_domain::converters::PermitAcquisition	data-value
 pub enum fraktor_stream_kernel_domain::file_io::DispatcherSelection	data-value
 pub enum fraktor_stream_kernel_domain::framing::LengthFieldDecision	data-value
 pub enum fraktor_stream_kernel_domain::framing::OuterByteClass	data-value
@@ -9809,6 +9814,9 @@ pub fraktor_stream_kernel_domain::compression::ZstdFinishDecision::Complete	data
 pub fraktor_stream_kernel_domain::compression::ZstdFinishDecision::Decompress	data-value
 pub fraktor_stream_kernel_domain::compression::ZstdFinishDecision::Truncated	data-value
 pub fraktor_stream_kernel_domain::compression::ZstdFinishDecision::Wait	data-value
+pub fraktor_stream_kernel_domain::converters::PermitAcquisition::Acquired	data-value
+pub fraktor_stream_kernel_domain::converters::PermitAcquisition::Detached	data-value
+pub fraktor_stream_kernel_domain::converters::PermitAcquisition::Exhausted	data-value
 pub fraktor_stream_kernel_domain::converters::ReadRequest::array_length: i32	data-value
 pub fraktor_stream_kernel_domain::converters::ReadRequest::begin: i32	data-value
 pub fraktor_stream_kernel_domain::converters::ReadRequest::length: i32	data-value
@@ -11556,6 +11564,7 @@ pub struct fraktor_stream_kernel_domain::compression::Crc32	stream-compression-c
 pub struct fraktor_stream_kernel_domain::compression::DictionarySlice	stream-compression-dictionary-slice
 pub struct fraktor_stream_kernel_domain::compression::GzipFlags	stream-compression-gzip-flags
 pub struct fraktor_stream_kernel_domain::compression::ZstdParameterBounds	stream-compression-zstd-parameter-bounds
+pub struct fraktor_stream_kernel_domain::converters::OutputStreamPermits	data-value
 pub struct fraktor_stream_kernel_domain::converters::ReadRequest	data-value
 pub struct fraktor_stream_kernel_domain::converters::SinkPullGate	data-value
 pub struct fraktor_stream_kernel_domain::file_io::ChunkRead	data-value
