@@ -185,6 +185,7 @@ pub struct Config { root: ConfigObject }   // the query surface
 - `with_fallback` は `MergeDecision` に従う。未解決の勝者は `DelayedMerge` を作るので、あとの `resolve()` はスタック全体を見る（`HOCON.md` の "Duplicate keys and object merging"、"Config object merging and file merging"）。
 - `resolve(options)` は遅延で、節ごとに結果を覚える。処理中の節の `VisitStack` と `ExpansionBudget` を持つ。
 - 自分を参照するフィールド（`path = ${path}":/bin"`）は、マージのスタックのうち自分の定義より下の部分である `StackWindow` に対して解決する。`a += b` は `a = ${?a} [b]` に読み替える（`HOCON.md` の "Self-Referential Substitutions"、"The `+=` field separator"）。
+- マージのスタックにある置換は、出現ごとに、自己参照の窓 1 つにつき 1 回だけ解決し、その窓が閉じるまで結果を保持する。そのため `a = 1, b = 2, a = ${b}, b = ${a}` では両方のフィールドが同じ値になる。評価中の定義に、同じ窓が開いたまま再び入ったときは循環とする（`HOCON.md` の "Self-Referential Substitutions"）。
 - 木に無い置換は、`ResolveOptions::use_env_fallback` を設定したとき `EnvProvider` を通して環境変数に頼る。木にある値は、`null` であっても環境変数に頼ることを止める（`HOCON.md` の "Substitution fallback to environment variables"）。
 - `ResolveOptions::allow_unresolved` は、解決できない置換を失敗させずにそのまま残す。
 - include の処理は、`HOCON.md` の "Include semantics: substitution" のとおり、読み込んだオブジェクトの置換を include した位置に合わせて相対化する。

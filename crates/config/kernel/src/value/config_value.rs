@@ -137,6 +137,11 @@ impl ConfigValue {
     }
   }
 
+  /// Returns `true` when both values are equal and come from the same place in the source.
+  pub(crate) fn is_same_occurrence(&self, other: &Self) -> bool {
+    self.origin() == other.origin() && self == other
+  }
+
   pub(crate) fn with_ignores_fallbacks(&self) -> Self {
     match self {
       | Self::Object(obj) => Self::Object(obj.with_ignores_fallbacks()),

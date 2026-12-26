@@ -510,3 +510,64 @@ fn optional_references_break_cycles_that_pass_through_a_window() {
     assert!(matches!(outside, ConfigError::Cycle { .. }), "hocon=`{hocon}` outside={outside:?}");
   }
 }
+
+// `HOCON.md` lines 714-717: the parent reference leads back to the field that holds it, so the
+// optional substitution is missing and the earlier field value remains (PR #2984 review).
+#[test]
+fn optional_parent_references_inside_a_window_keep_the_earlier_field() {
+  for (prior, definition, expected) in [
+    ("a = { x = 1 }", "a = { x = ${?a} }", r#"{"x":1}"#),
+    ("a = { x = { y = 1 } }", "a = { x = { y = ${?a} } }", r#"{"x":{"y":1}}"#),
+    ("a = { x = { y = 1 } }", "a = { x = ${?a} { z = 2 } }", r#"{"x":{"y":1,"z":2}}"#),
+    // Another field lies between the two, and the reference is read first from outside.
+    ("a = { x = 1 }", "a = { x = ${?b} }\nb = ${?a}", r#"{"x":1}"#),
+    ("a = { x = 1 }", "a = { x = ${?a} }\n0 = ${?a.x}", r#"{"x":1}"#),
+    // The parent reference is the lower layer, and an upper one reads it.
+    ("a = { x = ${?a} }", "a = { x = ${?a.x} }", "{}"),
+  ] {
+    for config in parsed_and_merged(prior, definition) {
+      let resolved = config.resolve().unwrap_or_else(|err| panic!("definition=`{definition}` err={err:?}"));
+      assert_eq!(resolved.get_value("a").unwrap().render_json(), expected, "definition=`{definition}`");
+    }
+  }
+
+  // Without the `?` the same cycle is an error that names it.
+  for config in parsed_and_merged("a = { x = 1 }", "a = { x = ${a} }") {
+    let err = config.resolve().expect_err("required cycle through the parent");
+    assert_eq!(err, ConfigError::Cycle { chain: vec!["a.x".to_string(), "a".to_string(), "a.x".to_string()] });
+  }
+}
+
+// `HOCON.md` lines 784-806: one occurrence of a substitution has one result, so both fields get the
+// same value, whichever is resolved first (PR #2984 review).
+#[test]
+fn mutual_references_with_earlier_values_resolve_to_the_same_value() {
+  for (hocon, left, right, expected) in [
+    ("a = 1\nb = 2\na = ${b}\nb = ${a}", "a", "b", "1"),
+    ("a = 1\nb = 2\na = ${?b}\nb = ${?a}", "a", "b", "1"),
+    // `0` is resolved first, and reads `b` before `a`.
+    ("0 = [${b}, ${a}]\na = 1\nb = 2\na = ${b}\nb = ${a}", "a", "b", "2"),
+    ("a = { v = 1 }\nb = { v = 2, w = 3 }\na = ${b}\nb = ${a}", "a", "b", r#"{"v":1,"w":3}"#),
+    // A later definition of `a` hides a part of the substitution.
+    ("a = { v = 1 }\nb = { v = 2 }\na = ${b}\na = { z = 1 }\nb = ${a}", "a", "b", r#"{"v":1,"z":1}"#),
+    // The two fields are resolved inside the window of the object around them.
+    ("o = { p = 1, q = 2 }\no = ${o} { p = ${o.q}, q = ${o.p} }", "o.p", "o.q", "1"),
+    (
+      "o = { p = { v = 1 }, q = { v = 2, w = 3 } }\no = ${o} { p = ${o.q}, q = ${o.p} }",
+      "o.p",
+      "o.q",
+      r#"{"v":1,"w":3}"#,
+    ),
+  ] {
+    let resolved = resolve(hocon);
+    assert_eq!(resolved.get_value(left).unwrap().render_json(), expected, "{left} of hocon=`{hocon}`");
+    assert_eq!(resolved.get_value(right).unwrap().render_json(), expected, "{right} of hocon=`{hocon}`");
+  }
+
+  let three = resolve("a = 1\nb = 2\nc = 3\na = ${b}\nb = ${c}\nc = ${a}");
+  assert_eq!(three.root().to_string(), r#"{"a":1,"b":1,"c":1}"#);
+
+  // Equal definitions on one line are still different occurrences, with different layers below.
+  let repeated = resolve("a = { x = { x = { k = 1 } } }, a = ${a.x}, a = ${a.x}, b = ${a.k}");
+  assert_eq!(repeated.get_value("a").unwrap().render_json(), r#"{"k":1,"x":{"k":1,"x":{"k":1}}}"#);
+}
