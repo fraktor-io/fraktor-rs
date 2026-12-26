@@ -50,11 +50,11 @@ specifications under `crates/remote/kernel/specs/`:
 | `removed_parks_no_inbound` | `remote_quarantine.qnt` | `deferInboundWith(_, false)`, `removedInstanceParksNoInbound` |
 | `live_parks_inbound_only_into_empty_slot` | `remote_quarantine.qnt` | `deferInbound` (`frame == NoFrame`, `streams != Removed`) |
 | `quarantined_notice_publishes_iff_exact_target`, `quarantined_notice_ignores_mismatch`, `quarantined_notice_should_publish_spec` | `remote_quarantine.qnt` | `receiveQuarantinedNotice`, `inboundQuarantinedTargetMatches` |
-| `restart_window_new_spec` | `remote_restart_counter.qnt` | `initWith`, `deadlineAtLeastTimeout` |
-| `restart_window_within_deadline_increments` | `remote_restart_counter.qnt` | `decideWith` (`hasTimeLeft`), `restartedCountPositive`, `allowedMatchesLimit` |
-| `restart_window_expired_resets_to_one` | `remote_restart_counter.qnt` | `decideWith` (expired), `restartedCountPositive`, `deadlineAtLeastTimeout`, `deadlineCoversWindow`, `allowedMatchesLimit` |
-| `restart_window_allowed_matches_limit` | `remote_restart_counter.qnt` | `restartedCountPositive`, `allowedMatchesLimit` |
-| `restart_window_saturating_overflow_stays_denied` | `remote_restart_counter.qnt` | `decideWith` (Rust `u32` saturation at `u32::MAX`, #550) |
+| `restart_window_new_spec` | `remote_restart_counter_contract.qnt` (`RestartCounter.scala:26-61`) | `initWith` |
+| `restart_window_within_deadline_increments` | `remote_restart_counter_contract.qnt` (`RestartCounter.scala:26-61`) | `restart`, `plusOne`, `countIsTheIntOfTheRestartsInTheWindow` |
+| `restart_window_expired_resets_to_one` | `remote_restart_counter_contract.qnt` (`RestartCounter.scala:26-61`) | `restart`, `restartAfterTheWindowCountsOne` |
+| `restart_window_allowed_matches_limit` | `remote_restart_counter_contract.qnt` (`RestartCounter.scala:26-61`) | `allowedMatchesLimit` |
+| `restart_window_wraps_and_allows_after_int_max` | `remote_restart_counter_contract.qnt` (`RestartCounter.scala:26-61`) | `restartAfterIntMaxIsAllowedAgainTest` |
 | `instrument_id_new_spec` | `remote_instruments.qnt` | `IDS` (identifiers `0` to `31`) |
 | `metadata_entry_from_word_spec`, `metadata_entry_round_trip`, `metadata_entry_data_end_spec` | `remote_instruments.qnt` | `send`, `receive` (`intact`), `metadataReachesItsReader` |
 | `entry_match_decide_spec` | `remote_instruments.qnt` | `receive`, `metadataReachesItsReader` |
@@ -1432,7 +1432,7 @@ theorem quarantined_notice_should_publish_spec (d : QuarantinedNoticeDecision) :
     simp [quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.should_publish]
 
 -- ============================================================================
--- 6. Restart Counter (`remote_restart_counter.qnt`, #550)
+-- 6. Restart Counter (`remote_restart_counter_contract.qnt`, #550, #3019)
 -- ============================================================================
 
 private theorem u32_saturating_add_one_val (x : U32) (h : x.val < U32.max) :
@@ -1461,16 +1461,24 @@ private theorem u32_saturating_add_one_pos (x : U32) :
   rw [hmod]
   scalar_tac
 
-private theorem u32_saturating_add_one_at_max (x : U32) (h : x.val = U32.max) :
-    (core.num.U32.saturating_add x 1#u32).val = U32.max := by
-  have hm : UScalar.max UScalarTy.U32 = 2 ^ 32 - 1 := by simp [U32.max_eq]
-  simp only [core.num.U32.saturating_add, UScalar.saturating_add, UScalar.val, BitVec.toNat_ofNat]
-  rw [hm]
-  have h1 : (1#u32).val = 1 := by scalar_tac
-  simp only [UScalar.val] at h1
-  rw [h1, Nat.min_eq_left (by scalar_tac)]
-  simp only [UScalarTy.numBits, U32.max_eq]
-  exact Nat.mod_eq_of_lt (by scalar_tac)
+/- Informal: one more restart of an `Int` count. The sum wraps from `Int.MaxValue` to `Int.MinValue`
+and is exact otherwise. -/
+private theorem i32_wrapping_add_one_val (x : I32) :
+    (core.num.I32.wrapping_add x 1#i32).val =
+      if x.val = I32.max then I32.min else x.val + 1 := by
+  rw [core.num.I32.wrapping_add_val_eq]
+  have h1 : (1#i32).val = 1 := by scalar_tac
+  have hlo : (-2147483648 : Int) ≤ x.val := by scalar_tac
+  have hhi : x.val ≤ (2147483647 : Int) := by scalar_tac
+  rw [h1]
+  split
+  · rename_i h
+    have hx : x.val = 2147483647 := by simpa [I32.max_eq] using h
+    rw [hx]
+    simp [I32.min_eq]
+  · rename_i h
+    have hne : x.val ≠ 2147483647 := by simpa [I32.max_eq] using h
+    exact Int.bmod_eq_of_le (by scalar_tac) (by scalar_tac)
 
 private theorem u64_saturating_add_ge_right (x y : U64) :
     y.val ≤ (core.num.U64.saturating_add x y).val := by
@@ -1499,51 +1507,48 @@ private theorem u64_saturating_add_le_sum (x y : U64) :
   scalar_tac
 
 /- Informal: `RestartWindow::new` initializes count to 0 and deadline to `now + timeout`
-(saturating), preserving `deadline ≥ timeout` (`remote_restart_counter.qnt`: `initWith`,
-`deadlineAtLeastTimeout`). -/
-theorem restart_window_new_spec (max_restarts : U32) (timeout_nanos now_nanos : U64) :
+(saturating), preserving `deadline ≥ timeout` (`RestartCounter.scala:35`;
+`remote_restart_counter_contract.qnt`: `initWith`). -/
+theorem restart_window_new_spec (max_restarts : I32) (timeout_nanos now_nanos : U64) :
     restart_window.RestartWindow.new max_restarts timeout_nanos now_nanos ⦃ w =>
       w.max_restarts = max_restarts ∧
       w.timeout_nanos = timeout_nanos ∧
-      w.count = 0#u32 ∧
+      w.count = 0#i32 ∧
       w.deadline_nanos = core.num.U64.saturating_add now_nanos timeout_nanos ∧
       timeout_nanos.val ≤ w.deadline_nanos.val ⦄ := by
   unfold restart_window.RestartWindow.new
   simp only [lift, bind_ok, WP.spec_ok, true_and]
   exact u64_saturating_add_ge_right now_nanos timeout_nanos
 
-/- Informal: while `now < deadline` (`deadline.hasTimeLeft()`), `record_restart` keeps
-`deadline`, increments `count` (saturating at `u32::MAX`, always `≥ 1`), and allows the restart
-iff `count' ≤ max_restarts` (`remote_restart_counter.qnt`: `decideWith`, `restartedCountPositive`,
-`allowedMatchesLimit`). -/
+/- Informal: while `now < deadline` (`deadline.hasTimeLeft()`), `record_restart` keeps `deadline` and
+adds one to the `Int` count, which wraps after `Int.MaxValue` (`RestartCounter.scala:26,52-53`). It
+allows the restart iff `count' ≤ max_restarts` (`:58`). Count and limit are any `Int`
+(`remote_restart_counter_contract.qnt`: `restart`, `plusOne`, `allowedMatchesLimit`). -/
 theorem restart_window_within_deadline_increments (w : RestartWindow) (now_nanos : U64)
     (hleft : now_nanos.val < w.deadline_nanos.val) :
     restart_window.RestartWindow.record_restart w now_nanos ⦃ r =>
       r.1.max_restarts = w.max_restarts ∧
       r.1.timeout_nanos = w.timeout_nanos ∧
-      r.1.count = core.num.U32.saturating_add w.count 1#u32 ∧
+      r.1.count.val = (if w.count.val = I32.max then I32.min else w.count.val + 1) ∧
       r.1.deadline_nanos = w.deadline_nanos ∧
-      1 ≤ r.1.count.val ∧
-      (w.count.val < U32.max → r.1.count.val = w.count.val + 1) ∧
       r.2 = decide (r.1.count.val ≤ w.max_restarts.val) ⦄ := by
   unfold restart_window.RestartWindow.record_restart
   have hlt : now_nanos < w.deadline_nanos := by scalar_tac
   simp only [hlt, ↓reduceIte, lift, bind_ok]
-  refine (WP.spec_ok _).2 ⟨rfl, rfl, rfl, rfl,
-    u32_saturating_add_one_pos w.count, u32_saturating_add_one_val w.count, ?_⟩
+  refine (WP.spec_ok _).2 ⟨rfl, rfl, i32_wrapping_add_one_val w.count, rfl, ?_⟩
   congr 1
 
 /- Informal: once `deadline ≤ now` (the timeout window has expired), `record_restart` resets
 `count` to `1`, sets `deadline` to `now + timeout` (saturating), preserves
 `timeout ≤ deadline ≤ now + timeout`, and allows iff `1 ≤ max_restarts`
-(`remote_restart_counter.qnt`: `decideWith`, `restartedCountPositive`, `deadlineAtLeastTimeout`,
-`deadlineCoversWindow`, `allowedMatchesLimit`). -/
+(`RestartCounter.scala:55,58`; `remote_restart_counter_contract.qnt`: `restart`,
+`restartAfterTheWindowCountsOne`, `allowedMatchesLimit`). -/
 theorem restart_window_expired_resets_to_one (w : RestartWindow) (now_nanos : U64)
     (hexp : w.deadline_nanos.val ≤ now_nanos.val) :
     restart_window.RestartWindow.record_restart w now_nanos ⦃ r =>
       r.1.max_restarts = w.max_restarts ∧
       r.1.timeout_nanos = w.timeout_nanos ∧
-      r.1.count = 1#u32 ∧
+      r.1.count = 1#i32 ∧
       r.1.deadline_nanos = core.num.U64.saturating_add now_nanos w.timeout_nanos ∧
       w.timeout_nanos.val ≤ r.1.deadline_nanos.val ∧
       r.1.deadline_nanos.val ≤ now_nanos.val + w.timeout_nanos.val ∧
@@ -1556,36 +1561,32 @@ theorem restart_window_expired_resets_to_one (w : RestartWindow) (now_nanos : U6
     u64_saturating_add_le_sum now_nanos w.timeout_nanos, ?_⟩
   exact decide_eq_decide.mpr ⟨fun _ => by scalar_tac, fun _ => by scalar_tac⟩
 
-/- Informal: on every transition, `record_restart` leaves `count ≥ 1` and returns `allowed`
-matching `count' ≤ max_restarts` (`remote_restart_counter.qnt`: `restartedCountPositive`,
-`allowedMatchesLimit`). -/
+/- Informal: on every transition, for every `Int` as the count and as the limit, `record_restart`
+allows the restart iff `count' ≤ max_restarts` (`RestartCounter.scala:58`;
+`remote_restart_counter_contract.qnt`: `allowedMatchesLimit`). -/
 theorem restart_window_allowed_matches_limit (w : RestartWindow) (now_nanos : U64) :
     restart_window.RestartWindow.record_restart w now_nanos ⦃ r =>
-      1 ≤ r.1.count.val ∧ r.2 = decide (r.1.count.val ≤ w.max_restarts.val) ⦄ := by
+      r.2 = decide (r.1.count.val ≤ w.max_restarts.val) ⦄ := by
   by_cases h : now_nanos.val < w.deadline_nanos.val
   · step with restart_window_within_deadline_increments w now_nanos h
-    exact ⟨by scalar_tac, by simp [*]⟩
+    assumption
   · have hexp : w.deadline_nanos.val ≤ now_nanos.val := by scalar_tac
     step with restart_window_expired_resets_to_one w now_nanos hexp
-    have h1 : (1#u32).val = 1 := by scalar_tac
-    refine ⟨by simp [*], by simp [*]⟩
+    have h1 : (1#i32).val = 1 := by scalar_tac
+    simp [*]
 
-/- Informal: when `count` is already at `u32::MAX` inside an active window and
-`max_restarts < u32::MAX`, saturating addition keeps `count = u32::MAX` and `allowed = false`
-instead of wrapping to a negative value as in Pekko's `Int` counter (#550). -/
-theorem restart_window_saturating_overflow_stays_denied (w : RestartWindow) (now_nanos : U64)
-    (hleft : now_nanos.val < w.deadline_nanos.val)
-    (hmax : w.count.val = U32.max)
-    (hlim : w.max_restarts.val < U32.max) :
+/- Informal: the restart after `Int.MaxValue` restarts in one window has the count `Int.MinValue`, which
+no limit is below, so it is allowed whatever the limit is (`RestartCounter.scala:53,58`;
+`remote_restart_counter_contract.qnt`: `restartAfterIntMaxIsAllowedAgainTest`). -/
+theorem restart_window_wraps_and_allows_after_int_max (w : RestartWindow) (now_nanos : U64)
+    (hleft : now_nanos.val < w.deadline_nanos.val) (hmax : w.count.val = I32.max) :
     restart_window.RestartWindow.record_restart w now_nanos ⦃ r =>
-      r.1.count.val = U32.max ∧ r.2 = false ⦄ := by
+      r.1.count.val = I32.min ∧ r.2 = true ⦄ := by
   step with restart_window_within_deadline_increments w now_nanos hleft
-  have hsat := u32_saturating_add_one_at_max w.count hmax
-  refine ⟨by simp [*], ?_⟩
-  have hnotle : ¬ (r.1.count.val ≤ w.max_restarts.val) := by
-    rw [‹r.1.count = core.num.U32.saturating_add w.count 1#u32›, hsat]
-    scalar_tac
-  simp [*]
+  have hcount : r.1.count.val = I32.min := by simp_all
+  refine ⟨hcount, ?_⟩
+  have hle : r.1.count.val ≤ w.max_restarts.val := by scalar_tac
+  simp_all
 
 open association_state.association_incarnation
 open association_state.incarnation_transition

@@ -35,16 +35,17 @@ impl<C: RemoteClockPort> RestartCounter<C> {
   /// Constructs a `RestartCounter` with `max_restarts`, `restart_timeout`, and monotonic `clock`
   /// (`RestartCounter.scala:32-35`).
   #[must_use]
-  pub fn new(max_restarts: u32, restart_timeout: Duration, clock: C) -> Self {
+  pub fn new(max_restarts: i32, restart_timeout: Duration, clock: C) -> Self {
     let timeout_nanos = u64::try_from(restart_timeout.as_nanos()).unwrap_or(u64::MAX);
     let now_nanos = clock.now_nanos();
     let window = RestartWindow::new(max_restarts, timeout_nanos, now_nanos);
     Self { window, clock }
   }
 
-  /// Current number of restarts recorded in the active window (`RestartCounter.scala:40`).
+  /// Current number of restarts recorded in the active window (`RestartCounter.scala:40`). It wraps
+  /// from `i32::MAX` to `i32::MIN`, as an `Int` does.
   #[must_use]
-  pub const fn count(&self) -> u32 {
+  pub const fn count(&self) -> i32 {
     self.window.count()
   }
 

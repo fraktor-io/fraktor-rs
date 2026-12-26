@@ -27,7 +27,6 @@ mod support {
 use std::time::Duration;
 
 use fraktor_remote_kernel::kernel::artery::RestartCounter;
-use fraktor_remote_kernel_domain::RestartWindow;
 use fraktor_remote_port::{RemoteTimerPort, RemoteTransportPort, TimerKey};
 use fraktor_remote_testkit::{FakeClock, FakeTimer, FakeTransport};
 use serde_json::{json, Value};
@@ -64,17 +63,6 @@ fn reset_count_after_timeout() {
   clock.advance(Duration::from_millis(600));
   assert!(counter.restart());
   assert_eq!(counter.count(), 1);
-}
-
-#[test]
-fn domain_window_saturates_count_at_u32_max() {
-  let window = RestartWindow::new(3, 1_000, 0);
-  let mut current = window;
-  let (first, allowed) = current.record_restart(0);
-  assert_eq!((first.count(), first.deadline_nanos(), allowed), (1, 1_000, true));
-  current = first;
-  let (expired, allowed) = current.record_restart(1_000);
-  assert_eq!((expired.count(), expired.deadline_nanos(), allowed), (1, 2_000, true));
 }
 
 #[test]
@@ -115,7 +103,7 @@ fn fake_ports_are_deterministic_and_do_not_requeue_saturated_fixed_delay() {
   assert_eq!(transport.take_written_bytes(), b"PEKK\x01");
 }
 
-fn state_json(now: u64, count: u32, allowed: bool) -> Value {
+fn state_json(now: u64, count: i32, allowed: bool) -> Value {
   json!({ "now": { "#bigint": now.to_string() }, "count": { "#bigint": count.to_string() }, "allowed": allowed })
 }
 
@@ -136,7 +124,7 @@ impl Harness {
     let (name, args) = call(action);
     match name {
       | "initWith" => {
-        let max_restarts: u32 = args[0].parse().expect("maxRestarts");
+        let max_restarts: i32 = args[0].parse().expect("maxRestarts");
         let timeout_ms: u64 = args[1].parse().expect("timeout");
         self.clock = FakeClock::new(0);
         self.counter = RestartCounter::new(max_restarts, Duration::from_nanos(timeout_ms), self.clock.clone());

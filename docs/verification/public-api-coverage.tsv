@@ -823,7 +823,7 @@ pub const fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::local_addr(&se
 pub const fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::empty() -> Self	remote-artery-immutable-long-map
 pub const fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::is_empty(&self) -> bool	remote-artery-immutable-long-map
 pub const fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::size(&self) -> usize	remote-artery-immutable-long-map
-pub const fn fraktor_remote_kernel::kernel::artery::RestartCounter::count(&self) -> u32	remote-restart-counter
+pub const fn fraktor_remote_kernel::kernel::artery::RestartCounter::count(&self) -> i32	remote-restart-counter
 pub const fn fraktor_remote_kernel::kernel::artery::SystemUid::from_raw(uid: u64) -> Self	remote-artery-system-uid
 pub const fn fraktor_remote_kernel::kernel::artery::SystemUid::long_address_uid(self, artery_enabled: bool) -> u64	remote-artery-system-uid
 pub const fn fraktor_remote_kernel::kernel::artery::SystemUid::value(self) -> u64	remote-artery-system-uid
@@ -1138,10 +1138,10 @@ pub const fn fraktor_remote_kernel_domain::PathHash::value(self) -> i32	remote-a
 pub const fn fraktor_remote_kernel_domain::PathHash::with(self, code_point: u32) -> Self	remote-actor-ref-resolve-cache
 pub const fn fraktor_remote_kernel_domain::ResolvedReference::is_cacheable(self) -> bool	remote-actor-ref-resolve-cache
 pub const fn fraktor_remote_kernel_domain::ResolvedReference::is_temporary(self) -> bool	remote-actor-ref-resolve-cache
-pub const fn fraktor_remote_kernel_domain::RestartWindow::count(&self) -> u32	remote-restart-counter
+pub const fn fraktor_remote_kernel_domain::RestartWindow::count(&self) -> i32	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::RestartWindow::deadline_nanos(&self) -> u64	remote-restart-counter
-pub const fn fraktor_remote_kernel_domain::RestartWindow::max_restarts(&self) -> u32	remote-restart-counter
-pub const fn fraktor_remote_kernel_domain::RestartWindow::new(max_restarts: u32, timeout_nanos: u64, now_nanos: u64) -> Self	remote-restart-counter
+pub const fn fraktor_remote_kernel_domain::RestartWindow::max_restarts(&self) -> i32	remote-restart-counter
+pub const fn fraktor_remote_kernel_domain::RestartWindow::new(max_restarts: i32, timeout_nanos: u64, now_nanos: u64) -> Self	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::RestartWindow::record_restart(&self, now_nanos: u64) -> (Self, bool)	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::RestartWindow::timeout_nanos(&self) -> u64	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::association_state::AssociationIncarnation::complete_handshake(&self, uid: u64) -> (Self, IncarnationTransition)	remote-association-state
@@ -5425,7 +5425,7 @@ pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::get(&self, key: 
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::keys_iter(&self) -> Copied<Iter<'_, i64>>	remote-artery-immutable-long-map
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::remove(&self, key: i64) -> Self where V: Clone	remote-artery-immutable-long-map
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::updated(&self, key: i64, value: V) -> Self where V: Clone	remote-artery-immutable-long-map
-pub fn fraktor_remote_kernel::kernel::artery::RestartCounter::new(max_restarts: u32, restart_timeout: Duration, clock: C) -> Self	remote-restart-counter
+pub fn fraktor_remote_kernel::kernel::artery::RestartCounter::new(max_restarts: i32, restart_timeout: Duration, clock: C) -> Self	remote-restart-counter
 pub fn fraktor_remote_kernel::kernel::artery::RestartCounter::restart(&mut self) -> bool	remote-restart-counter
 pub fn fraktor_remote_kernel::kernel::artery::SystemUid::generate(hostname: &str, port: u16, timestamp1: u64, now_millis: u64, now_nanos: u64) -> Self	remote-artery-system-uid
 pub fn fraktor_remote_kernel::kernel::artery::SystemUid::local(timestamp1: u64, now_millis: u64, now_nanos: u64) -> Self	remote-artery-system-uid
