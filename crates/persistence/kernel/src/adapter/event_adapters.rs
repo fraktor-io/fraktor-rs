@@ -34,7 +34,7 @@ use fraktor_actor_kernel::kernel::{
   sync::{Arc, LendCell},
 };
 
-use super::{EventAdapter, EventAdapterSettings};
+use super::{EventAdapter, EventAdapterSettings, EventAdaptersError};
 
 /// The name that binds an adapter to every event, as the root class of the JVM
 /// does in Pekko.
@@ -79,7 +79,7 @@ impl EventAdapters {
   /// # Panics
   ///
   /// Panics when the system is gone.
-  pub fn new(system: &WeakActorSystem, settings: &EventAdapterSettings) -> Result<Self, ExtensionError> {
+  pub fn new(system: &WeakActorSystem, settings: &EventAdapterSettings) -> Result<Self, EventAdaptersError> {
     settings.check()?;
     let serialization = system.extension(&SerializationExtension)?;
     let mut adapters = BTreeMap::new();

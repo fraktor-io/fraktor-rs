@@ -63,7 +63,7 @@ fn spec_with(journal: PluginSettings) -> (FraktorSpec, ActorRef) {
   let setup =
     PersistenceSetup::new().with_plugin(JOURNAL, journal.with_journal(settings)).with_published_plugin_commands();
   let spec = FraktorSpec::with_setup("PersistentActorReplayBatchingSpec", ActorSystemSetup::empty().with_setup(setup));
-  let journal = Persistence::get(&spec.system().downgrade()).and_then(|persistence| persistence.journal_for(JOURNAL));
+  let journal = Persistence::get(&spec.system().downgrade()).expect("the extension").journal_for(JOURNAL);
   (spec, journal.expect("the journal"))
 }
 

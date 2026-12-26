@@ -19,6 +19,7 @@
 mod event_adapter;
 mod event_adapter_settings;
 mod event_adapters;
+mod event_adapters_error;
 mod persistent_repr;
 mod read_event_adapter;
 mod write_event_adapter;
@@ -26,6 +27,7 @@ mod write_event_adapter;
 pub use event_adapter::EventAdapter;
 pub use event_adapter_settings::EventAdapterSettings;
 pub use event_adapters::EventAdapters;
+pub use event_adapters_error::EventAdaptersError;
 pub use persistent_repr::PersistentRepr;
 pub use read_event_adapter::ReadEventAdapter;
 pub use write_event_adapter::WriteEventAdapter;

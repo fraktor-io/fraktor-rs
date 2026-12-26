@@ -25,8 +25,6 @@ use alloc::{collections::VecDeque, format, string::String};
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
-    error::IllegalStateException,
-    extension::ExtensionError,
     logging::{LogLevel, LogPublisher},
     supervision::ActorError,
     Actor, ActorContext, DiagnosticActorLogging, Props,
@@ -39,7 +37,7 @@ use fraktor_persistence_domain::journal::ReplayFilterBounds;
 
 use super::{
   protocol::{ReplayControl, ReplayResponse},
-  ReplayFilterSettings,
+  ReplayFilterError, ReplayFilterSettings,
 };
 use crate::{
   adapter::PersistentRepr,
@@ -66,11 +64,10 @@ impl ReplayFilter {
     ReplayFilterBounds::new(
       u64::try_from(settings.window_size()).unwrap_or(u64::MAX),
       u64::try_from(settings.max_old_writers()).unwrap_or(u64::MAX),
-    )
-    .map_err(|err| {
-      ActorError::from(ExtensionError::new("IllegalArgumentException", format!("requirement failed: {err}")))
-    })?;
-    require(settings.mode() != ReplayFilterMode::Off, "mode must not be Disabled")?;
+    )?;
+    if settings.mode() == ReplayFilterMode::Off {
+      return Err(ReplayFilterError::ModeDisabled.into());
+    }
     Ok(Props::diagnostic(move |log| Self {
       persistent_actor: persistent_actor.clone(),
       settings,
@@ -171,7 +168,7 @@ impl ReplayFilter {
   fn fail(&mut self, issue: String) {
     self.buffer.clear();
     self.failed = true;
-    let cause = IllegalStateException::new(issue).into();
+    let cause = ReplayFilterError::InvalidEvent { issue }.into();
     self.send(ReplayResponse::ReplayMessagesFailure { cause });
   }
 
@@ -242,14 +239,6 @@ impl Actor for ReplayFilter {
 impl DiagnosticActorLogging for ReplayFilter {
   fn log(&mut self) -> &mut LogPublisher {
     &mut self.log
-  }
-}
-
-fn require(holds: bool, message: &str) -> Result<(), ActorError> {
-  if holds {
-    Ok(())
-  } else {
-    Err(ExtensionError::new("IllegalArgumentException", format!("requirement failed: {message}")).into())
   }
 }
 

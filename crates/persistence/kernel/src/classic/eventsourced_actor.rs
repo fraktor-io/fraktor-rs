@@ -20,7 +20,7 @@ use alloc::{format, string::ToString};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    error::{ActorInitializationError, IllegalArgumentException, IllegalStateException},
+    error::ActorInitializationError,
     supervision::{ActorError, FailureCause},
     Actor, ActorContext, Props,
   },
@@ -32,7 +32,7 @@ use fraktor_persistence_port::snapshot::SnapshotSelection;
 use super::{
   pending_handler_invocation::PendingHandlerInvocation,
   runtime_state::{RecoveryTick, RedeliveryTickMessage, RuntimeState},
-  CommandContext, PersistentActorBehavior, RecoveryContext, RecoveryEvent,
+  CommandContext, EventsourcedError, PersistentActorBehavior, RecoveryContext, RecoveryEvent, RecoveryTimedOutError,
 };
 use crate::{
   extension::Persistence,
@@ -65,31 +65,20 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
 
   fn initialize_plugins(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     if self.state.persistence_id.trim().is_empty() {
-      return Err(
-        IllegalArgumentException::new(format!(
-          "persistenceId cannot be empty for PersistentActor [{}]",
-          context.self_ref()
-        ))
-        .into(),
-      );
+      return Err(EventsourcedError::EmptyPersistenceId { actor: context.self_ref().to_string() }.into());
     }
     let system = context.system();
-    let persistence = Persistence::get(&system).map_err(|err| IllegalStateException::new(err.to_string()))?;
+    let persistence = Persistence::get(&system)?;
     let journal_id = self.behavior.journal_plugin_id();
     let snapshot_id = self.behavior.snapshot_plugin_id();
     let runtime_config = self.behavior.runtime_plugin_config();
-    let journal = persistence
-      .journal_for_with_config(journal_id, runtime_config.journal_plugin_config())
-      .map_err(|err| IllegalStateException::new(err.to_string()))?;
-    let snapshot_store = persistence
-      .snapshot_store_for_with_config(snapshot_id, runtime_config.snapshot_plugin_config())
-      .map_err(|err| IllegalStateException::new(err.to_string()))?;
-    let journal_settings = persistence
-      .journal_settings_for_with_config(journal_id, runtime_config.journal_plugin_config())
-      .map_err(|err| IllegalStateException::new(err.to_string()))?;
-    let snapshot_settings = persistence
-      .snapshot_store_settings_for_with_config(snapshot_id, runtime_config.snapshot_plugin_config())
-      .map_err(|err| IllegalStateException::new(err.to_string()))?;
+    let journal = persistence.journal_for_with_config(journal_id, runtime_config.journal_plugin_config())?;
+    let snapshot_store =
+      persistence.snapshot_store_for_with_config(snapshot_id, runtime_config.snapshot_plugin_config())?;
+    let journal_settings =
+      persistence.journal_settings_for_with_config(journal_id, runtime_config.journal_plugin_config())?;
+    let snapshot_settings =
+      persistence.snapshot_store_settings_for_with_config(snapshot_id, runtime_config.snapshot_plugin_config())?;
     self.state.journal = Some(journal);
     self.state.snapshot_store = Some(snapshot_store);
     self.state.recovery_permitter = Some(persistence.recovery_permitter());
@@ -452,11 +441,7 @@ impl<B: PersistentActorBehavior> Actor for EventsourcedActor<B> {
           }
         } else if let Some(tick) = message.downcast_ref::<RecoveryTick>() {
           if tick.snapshot {
-            let cause = IllegalStateException::new(format!(
-              "Recovery timed out, didn't get snapshot within {:?}",
-              self.state.recovery_event_timeout
-            ))
-            .into();
+            let cause = RecoveryTimedOutError::Snapshot { timeout: self.state.recovery_event_timeout }.into();
             self.fail_recovery(context, &cause, None);
           }
           Ok(())
@@ -471,10 +456,10 @@ impl<B: PersistentActorBehavior> Actor for EventsourcedActor<B> {
         } else if let Some(tick) = message.downcast_ref::<RecoveryTick>() {
           if !tick.snapshot {
             if !self.state.event_seen_in_interval {
-              let cause = IllegalStateException::new(format!(
-                "Recovery timed out, didn't get event within {:?}, highest sequence number seen {}",
-                self.state.recovery_event_timeout, self.state.last_sequence_nr
-              ))
+              let cause = RecoveryTimedOutError::Event {
+                timeout: self.state.recovery_event_timeout,
+                highest_sequence_nr: self.state.last_sequence_nr,
+              }
               .into();
               self.fail_recovery(context, &cause, None);
             } else {

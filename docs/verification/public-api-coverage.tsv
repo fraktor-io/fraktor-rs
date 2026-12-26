@@ -2404,16 +2404,23 @@ pub enum fraktor_persistence_domain::event_sourcing::RetentionCriteria	data-valu
 pub enum fraktor_persistence_domain::journal::ReplayFilterConfigError	data-value
 pub enum fraktor_persistence_domain::journal_failure::JournalFailurePolicy	data-value
 pub enum fraktor_persistence_kernel::OperationTimeout	persistence-operation-timeouts
+pub enum fraktor_persistence_kernel::adapter::EventAdaptersError	persistence-event-adapters
+pub enum fraktor_persistence_kernel::classic::EventsourcedError	persistence-classic-eventsourced
 pub enum fraktor_persistence_kernel::classic::InternalStashOverflowStrategy	data-value
 pub enum fraktor_persistence_kernel::classic::RecoveryEvent	data-value
+pub enum fraktor_persistence_kernel::classic::RecoveryTimedOutError	persistence-classic-failure-hooks
 pub enum fraktor_persistence_kernel::delivery::DeliveryError	data-value
 pub enum fraktor_persistence_kernel::durable_state::DurableStateOutcome	data-value
+pub enum fraktor_persistence_kernel::extension::PluginLookupError	persistence-plugins
 pub enum fraktor_persistence_kernel::extension::SliceRangeError	persistence-slice-and-runtime-config
+pub enum fraktor_persistence_kernel::journal::AsyncWriteJournalError	persistence-journal-actor
+pub enum fraktor_persistence_kernel::journal::ReplayFilterError	persistence-replay-filter
 pub enum fraktor_persistence_kernel::journal::protocol::PersistentEnvelope	persistence-journal-actor
 pub enum fraktor_persistence_kernel::journal::protocol::ReplayControl	persistence-journal-actor
 pub enum fraktor_persistence_kernel::journal::protocol::ReplayResponse	persistence-journal-actor
 pub enum fraktor_persistence_kernel::journal::protocol::WriteResponse	persistence-journal-actor
 pub enum fraktor_persistence_kernel::lifecycle::PersistenceCommand	data-value
+pub enum fraktor_persistence_kernel::permitter::RecoveryPermitterError	persistence-recovery-permitter
 pub enum fraktor_persistence_kernel::replay::ReplayFilterMode	data-value
 pub enum fraktor_persistence_port::durable_state::DurableStateError	data-value
 pub enum fraktor_persistence_port::journal::JournalError	data-value
@@ -5256,7 +5263,7 @@ pub fn fraktor_persistence_kernel::adapter::EventAdapterSettings::with_adapter(m
 pub fn fraktor_persistence_kernel::adapter::EventAdapterSettings::with_binding<'a>(mut self, type_name: &str, adapters: impl IntoIterator<Item = &'a str>) -> Self	persistence-event-adapters
 pub fn fraktor_persistence_kernel::adapter::EventAdapters::for_event(&self, event: &Message) -> EventAdapter	persistence-event-adapters
 pub fn fraktor_persistence_kernel::adapter::EventAdapters::get(&self, event_type: &SerializableType) -> EventAdapter	persistence-event-adapters
-pub fn fraktor_persistence_kernel::adapter::EventAdapters::new(system: &WeakActorSystem, settings: &EventAdapterSettings) -> Result<Self, ExtensionError>	persistence-event-adapters
+pub fn fraktor_persistence_kernel::adapter::EventAdapters::new(system: &WeakActorSystem, settings: &EventAdapterSettings) -> Result<Self, EventAdaptersError>	persistence-event-adapters
 pub fn fraktor_persistence_kernel::adapter::PersistentRepr::from_journal_record(record: &JournalRecord, serialization: &Serialization) -> Result<Self, SerializationError>	persistence-persistent-repr
 pub fn fraktor_persistence_kernel::adapter::PersistentRepr::to_journal_record(&self, serialization: &Serialization) -> Result<JournalRecord, SerializationError>	persistence-persistent-repr
 pub fn fraktor_persistence_kernel::adapter::ReadEventAdapter::from_journal(&self, event: &Message, manifest: &str) -> Result<Vec<Message>, ActorError>	persistence-event-adapters
@@ -5348,21 +5355,21 @@ pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::on_wr
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::persistence_id(&self) -> &str	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::prepare_delete(&mut self, expected_revision: Option<u64>) -> Result<(u64, u64, Option<u64>), DurableStateError>	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::prepare_upsert(&mut self, record: DurableStateRecord) -> Result<(u64, u64, DurableStateRecord), DurableStateError>	persistence-state-and-delivery
-pub fn fraktor_persistence_kernel::extension::Persistence::adapters_for(&self, journal_plugin_id: &str) -> Result<Arc<EventAdapters>, ExtensionError>	persistence-plugins
-pub fn fraktor_persistence_kernel::extension::Persistence::adapters_for_with_config(&self, journal_plugin_id: &str, journal_plugin_config: Option<&PluginSettings>) -> Result<Arc<EventAdapters>, ExtensionError>	persistence-slice-and-runtime-config
+pub fn fraktor_persistence_kernel::extension::Persistence::adapters_for(&self, journal_plugin_id: &str) -> Result<Arc<EventAdapters>, PluginLookupError>	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::Persistence::adapters_for_with_config(&self, journal_plugin_id: &str, journal_plugin_config: Option<&PluginSettings>) -> Result<Arc<EventAdapters>, PluginLookupError>	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::Persistence::get(system: &WeakActorSystem) -> Result<Arc<Self>, ExtensionError>	persistence-plugins
-pub fn fraktor_persistence_kernel::extension::Persistence::journal_for(&self, journal_plugin_id: &str) -> Result<ActorRef, ExtensionError>	persistence-plugins
-pub fn fraktor_persistence_kernel::extension::Persistence::journal_for_with_config(&self, journal_plugin_id: &str, journal_plugin_config: Option<&PluginSettings>) -> Result<ActorRef, ExtensionError>	persistence-slice-and-runtime-config
-pub fn fraktor_persistence_kernel::extension::Persistence::journal_settings_for(&self, journal_plugin_id: &str) -> Result<JournalSettings, ExtensionError>	persistence-plugins
-pub fn fraktor_persistence_kernel::extension::Persistence::journal_settings_for_with_config(&self, journal_plugin_id: &str, journal_plugin_config: Option<&PluginSettings>) -> Result<JournalSettings, ExtensionError>	persistence-slice-and-runtime-config
+pub fn fraktor_persistence_kernel::extension::Persistence::journal_for(&self, journal_plugin_id: &str) -> Result<ActorRef, PluginLookupError>	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::Persistence::journal_for_with_config(&self, journal_plugin_id: &str, journal_plugin_config: Option<&PluginSettings>) -> Result<ActorRef, PluginLookupError>	persistence-slice-and-runtime-config
+pub fn fraktor_persistence_kernel::extension::Persistence::journal_settings_for(&self, journal_plugin_id: &str) -> Result<JournalSettings, PluginLookupError>	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::Persistence::journal_settings_for_with_config(&self, journal_plugin_id: &str, journal_plugin_config: Option<&PluginSettings>) -> Result<JournalSettings, PluginLookupError>	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::Persistence::recovery_permitter(&self) -> ActorRef	persistence-recovery-permitter
 pub fn fraktor_persistence_kernel::extension::Persistence::slice_for_id(persistence_id: &str) -> usize	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::Persistence::slice_for_persistence_id(&self, persistence_id: &str) -> usize	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::Persistence::slice_ranges(&self, number_of_ranges: usize) -> Result<Vec<RangeInclusive<usize>>, SliceRangeError>	persistence-slice-and-runtime-config
-pub fn fraktor_persistence_kernel::extension::Persistence::snapshot_store_for(&self, snapshot_plugin_id: &str) -> Result<ActorRef, ExtensionError>	persistence-plugins
-pub fn fraktor_persistence_kernel::extension::Persistence::snapshot_store_for_with_config(&self, snapshot_plugin_id: &str, snapshot_plugin_config: Option<&PluginSettings>) -> Result<ActorRef, ExtensionError>	persistence-slice-and-runtime-config
-pub fn fraktor_persistence_kernel::extension::Persistence::snapshot_store_settings_for(&self, snapshot_plugin_id: &str) -> Result<SnapshotStoreSettings, ExtensionError>	persistence-plugins
-pub fn fraktor_persistence_kernel::extension::Persistence::snapshot_store_settings_for_with_config(&self, snapshot_plugin_id: &str, snapshot_plugin_config: Option<&PluginSettings>) -> Result<SnapshotStoreSettings, ExtensionError>	persistence-slice-and-runtime-config
+pub fn fraktor_persistence_kernel::extension::Persistence::snapshot_store_for(&self, snapshot_plugin_id: &str) -> Result<ActorRef, PluginLookupError>	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::Persistence::snapshot_store_for_with_config(&self, snapshot_plugin_id: &str, snapshot_plugin_config: Option<&PluginSettings>) -> Result<ActorRef, PluginLookupError>	persistence-slice-and-runtime-config
+pub fn fraktor_persistence_kernel::extension::Persistence::snapshot_store_settings_for(&self, snapshot_plugin_id: &str) -> Result<SnapshotStoreSettings, PluginLookupError>	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::Persistence::snapshot_store_settings_for_with_config(&self, snapshot_plugin_id: &str, snapshot_plugin_config: Option<&PluginSettings>) -> Result<SnapshotStoreSettings, PluginLookupError>	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::Persistence::split_slice_ranges(number_of_ranges: usize) -> Result<Vec<RangeInclusive<usize>>, SliceRangeError>	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::PersistenceDispatchers::define_in(dispatchers: Dispatchers) -> Dispatchers	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PersistenceSettings::state_plugin(&self) -> &str	persistence-slice-and-runtime-config
@@ -8848,6 +8855,8 @@ pub fraktor_persistence_kernel::OperationTimeouts::replay: OperationTimeout	pers
 pub fraktor_persistence_kernel::OperationTimeouts::snapshot: OperationTimeout	persistence-operation-timeouts
 pub fraktor_persistence_kernel::OperationTimeouts::state_recovery: OperationTimeout	persistence-operation-timeouts
 pub fraktor_persistence_kernel::OperationTimeouts::state_write: OperationTimeout	persistence-operation-timeouts
+pub fraktor_persistence_kernel::adapter::EventAdaptersError::Extension(ExtensionError)	persistence-event-adapters
+pub fraktor_persistence_kernel::adapter::EventAdaptersError::UndefinedAdapter { type_name: String, adapter: String, bindings: Vec<String>, known_adapters: Vec<String> }	persistence-event-adapters
 pub fraktor_persistence_kernel::adapter::PersistentRepr::deleted: bool	data-value
 pub fraktor_persistence_kernel::adapter::PersistentRepr::manifest: String	data-value
 pub fraktor_persistence_kernel::adapter::PersistentRepr::payload: Message	data-value
@@ -8861,12 +8870,20 @@ pub fraktor_persistence_kernel::classic::AtLeastOnceDeliveryConfig::max_unconfir
 pub fraktor_persistence_kernel::classic::AtLeastOnceDeliveryConfig::redeliver_interval: Duration	data-value
 pub fraktor_persistence_kernel::classic::AtLeastOnceDeliveryConfig::redelivery_burst_limit: u64	data-value
 pub fraktor_persistence_kernel::classic::AtLeastOnceDeliveryConfig::warn_after_number_of_unconfirmed_attempts: u64	data-value
+pub fraktor_persistence_kernel::classic::EventsourcedError::DeferDuringReplay	persistence-classic-eventsourced
+pub fraktor_persistence_kernel::classic::EventsourcedError::DeleteBeyondLastSequenceNr { to_sequence_nr: u64, last_sequence_nr: u64 }	persistence-classic-eventsourced
+pub fraktor_persistence_kernel::classic::EventsourcedError::EmptyPersistenceId { actor: String }	persistence-classic-eventsourced
+pub fraktor_persistence_kernel::classic::EventsourcedError::PersistDuringReplay	persistence-classic-eventsourced
+pub fraktor_persistence_kernel::classic::EventsourcedError::SequenceNrOverflow	persistence-classic-eventsourced
+pub fraktor_persistence_kernel::classic::EventsourcedError::StashInPersistCallback	persistence-classic-eventsourced
 pub fraktor_persistence_kernel::classic::InternalStashOverflowStrategy::DiscardToDeadLetter	data-value
 pub fraktor_persistence_kernel::classic::InternalStashOverflowStrategy::ReplyTo(Message)	data-value
 pub fraktor_persistence_kernel::classic::InternalStashOverflowStrategy::ThrowOverflowException	data-value
 pub fraktor_persistence_kernel::classic::RecoveryEvent::Event(Arc<PersistentRepr>)	data-value
 pub fraktor_persistence_kernel::classic::RecoveryEvent::RecoveryCompleted	data-value
 pub fraktor_persistence_kernel::classic::RecoveryEvent::SnapshotOffer(SelectedSnapshot)	data-value
+pub fraktor_persistence_kernel::classic::RecoveryTimedOutError::Event { timeout: Duration, highest_sequence_nr: u64 }	persistence-classic-failure-hooks
+pub fraktor_persistence_kernel::classic::RecoveryTimedOutError::Snapshot { timeout: Duration }	persistence-classic-failure-hooks
 pub fraktor_persistence_kernel::classic::UnconfirmedWarning::unconfirmed_deliveries: Vec<UnconfirmedDelivery<ActorPath, Message>>	data-value
 pub fraktor_persistence_kernel::delivery::DeliveryError::DeliveryIdExhausted	data-value
 pub fraktor_persistence_kernel::delivery::DeliveryError::MaxUnconfirmedExceeded { max_unconfirmed: u64 }	data-value
@@ -8891,7 +8908,15 @@ pub fraktor_persistence_kernel::durable_state::DurableStateOutcome::StaleResultI
 pub fraktor_persistence_kernel::durable_state::DurableStateOutcome::StoreFailed(DurableStateError)	data-value
 pub fraktor_persistence_kernel::durable_state::DurableStateOutcome::UncertainTimeout { incarnation: u64, request_id: u64 }	data-value
 pub fraktor_persistence_kernel::durable_state::DurableStateOutcome::Upserted { revision: u64, change: DurableStateChange }	data-value
+pub fraktor_persistence_kernel::extension::PluginLookupError::ConfigurationNotFound { plugin_type: &'static str, config_path: String }	persistence-plugins
+pub fraktor_persistence_kernel::extension::PluginLookupError::DefaultJournalNotConfigured	persistence-plugins
+pub fraktor_persistence_kernel::extension::PluginLookupError::Extension(ExtensionError)	persistence-plugins
+pub fraktor_persistence_kernel::extension::PluginLookupError::UnknownPluginActor { actor: String }	persistence-plugins
 pub fraktor_persistence_kernel::extension::SliceRangeError::InvalidNumberOfRanges { number_of_ranges: usize, number_of_slices: usize }	persistence-slice-and-runtime-config
+pub fraktor_persistence_kernel::journal::AsyncWriteJournalError::InvalidNumberOfResults { expected: usize, actual: usize }	persistence-journal-actor
+pub fraktor_persistence_kernel::journal::AsyncWriteJournalError::ZeroReplayBatchSize	persistence-journal-actor
+pub fraktor_persistence_kernel::journal::ReplayFilterError::InvalidEvent { issue: String }	persistence-replay-filter
+pub fraktor_persistence_kernel::journal::ReplayFilterError::ModeDisabled	persistence-replay-filter
 pub fraktor_persistence_kernel::journal::protocol::DeleteMessagesFailure::cause: ActorError	persistence-journal-actor
 pub fraktor_persistence_kernel::journal::protocol::DeleteMessagesFailure::to_sequence_nr: u64	persistence-journal-actor
 pub fraktor_persistence_kernel::journal::protocol::DeleteMessagesSuccess::to_sequence_nr: u64	persistence-journal-actor
@@ -8948,6 +8973,7 @@ pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::snapshot_is_option
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::snapshot_plugin_id: Option<PersistencePluginId>	data-value
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::stash_capacity: Option<NonZeroU64>	persistence-stash-capacity
 pub fraktor_persistence_kernel::lifecycle::PersistenceConfig::stash_overflow_strategy: StashOverflowStrategy	persistence-stash-capacity
+pub fraktor_persistence_kernel::permitter::RecoveryPermitterError::NegativePermits { returned_by: String }	persistence-recovery-permitter
 pub fraktor_persistence_kernel::replay::ReplayFailure::cause: JournalError	persistence-port-future
 pub fraktor_persistence_kernel::replay::ReplayFailure::prefix: Vec<JournalRecord>	persistence-port-future
 pub fraktor_persistence_kernel::replay::ReplayFilterIssue::is_error: bool	persistence-replay-filter

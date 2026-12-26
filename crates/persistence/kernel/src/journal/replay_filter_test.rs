@@ -23,10 +23,11 @@ use alloc::{format, string::String, vec::Vec};
 use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_ref::ActorRef, error::IllegalStateException},
+  actor::{actor_ref::ActorRef, supervision::ActorError},
   message::Message,
   sync::Arc,
 };
+use fraktor_persistence_domain::journal::ReplayFilterConfigError;
 use fraktor_testkit::{
   event_filter::EventFilter, fraktorspec::FraktorSpec, test_kit::TestProbe, test_kit_extension::TestTimeFactor,
 };
@@ -36,7 +37,7 @@ use crate::{
   adapter::PersistentRepr,
   journal::{
     protocol::{ReplayControl, ReplayResponse},
-    ReplayFilterSettings,
+    ReplayFilterError, ReplayFilterSettings,
   },
   replay::ReplayFilterMode::{self, Fail, RepairByDiscardOld, Warn},
 };
@@ -116,7 +117,7 @@ impl Spec {
     let ReplayResponse::ReplayMessagesFailure { cause } = self.spec.expect_msg_type() else {
       panic!("the filter fails the replay");
     };
-    assert!(cause.is::<IllegalStateException>(), "{cause}");
+    assert!(matches!(cause.downcast_ref(), Some(ReplayFilterError::InvalidEvent { .. })), "{cause}");
   }
 
   fn expect_stopped(&mut self) {
@@ -157,7 +158,7 @@ fn fails(events: &[Event]) {
     let ReplayResponse::ReplayMessagesFailure { cause } = kit.expect_msg_type() else {
       panic!("the filter fails the replay");
     };
-    assert!(cause.is::<IllegalStateException>(), "{cause}");
+    assert!(matches!(cause.downcast_ref(), Some(ReplayFilterError::InvalidEvent { .. })), "{cause}");
   });
 }
 
@@ -288,14 +289,15 @@ fn a_number_that_goes_back_within_one_writer_is_invalid() {
 #[test]
 fn a_filter_without_a_window_or_old_writers_or_a_mode_cannot_start() {
   let settings = ReplayFilterSettings::new();
-  let refused = [
-    (settings.with_window_size(0), "requirement failed: windowSize must be > 0"),
-    (settings.with_max_old_writers(0), "requirement failed: maxOldWriters must be > 0"),
-    (settings.with_mode(ReplayFilterMode::Off), "requirement failed: mode must not be Disabled"),
+  let refused: [(_, ActorError); 3] = [
+    (settings.with_window_size(0), ReplayFilterConfigError::ZeroWindowSize.into()),
+    (settings.with_max_old_writers(0), ReplayFilterConfigError::ZeroMaxOldWriters.into()),
+    (settings.with_mode(ReplayFilterMode::Off), ReplayFilterError::ModeDisabled.into()),
   ];
   let spec = FraktorSpec::new("ReplayFilterSpec");
-  for (settings, reason) in refused {
-    let error = ReplayFilter::props(spec.test_actor(), settings).err().expect(reason);
-    assert!(format!("{error}").contains(reason), "{error}");
+  for (settings, expected) in refused {
+    let error = ReplayFilter::props(spec.test_actor(), settings).err().expect("the settings are refused");
+    assert_eq!(error.downcast_ref::<ReplayFilterConfigError>(), expected.downcast_ref());
+    assert_eq!(error.downcast_ref::<ReplayFilterError>(), expected.downcast_ref());
   }
 }

@@ -19,19 +19,23 @@
 mod at_least_once_delivery_config;
 mod command_context;
 mod eventsourced_actor;
+mod eventsourced_error;
 mod internal_stash_overflow_strategy;
 mod pending_handler_invocation;
 mod persistent_actor_behavior;
 mod recovery_context;
 mod recovery_event;
+mod recovery_timed_out_error;
 mod runtime_state;
 mod unconfirmed_warning;
 
 pub use at_least_once_delivery_config::AtLeastOnceDeliveryConfig;
 pub use command_context::CommandContext;
 pub use eventsourced_actor::EventsourcedActor;
+pub use eventsourced_error::EventsourcedError;
 pub use internal_stash_overflow_strategy::InternalStashOverflowStrategy;
 pub use persistent_actor_behavior::PersistentActorBehavior;
 pub use recovery_context::RecoveryContext;
 pub use recovery_event::RecoveryEvent;
+pub use recovery_timed_out_error::RecoveryTimedOutError;
 pub use unconfirmed_warning::UnconfirmedWarning;

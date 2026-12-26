@@ -19,7 +19,6 @@
 use alloc::{
   boxed::Box,
   collections::BTreeMap,
-  format,
   string::{String, ToString},
   vec::Vec,
 };
@@ -30,7 +29,7 @@ use fraktor_actor_kernel::kernel::{
   sync::Arc,
 };
 
-use super::EventAdapter;
+use super::{EventAdapter, EventAdaptersError};
 
 type EventAdapterFactory = dyn Fn(&WeakActorSystem) -> Result<EventAdapter, ExtensionError> + Send + Sync;
 
@@ -86,18 +85,15 @@ impl EventAdapterSettings {
   }
 
   /// Fails when a binding names an adapter that is not defined.
-  pub(super) fn check(&self) -> Result<(), ExtensionError> {
+  pub(super) fn check(&self) -> Result<(), EventAdaptersError> {
     for (type_name, bound) in &self.bindings {
       if let Some(undefined) = bound.iter().find(|name| !self.adapters.contains_key(*name)) {
-        let known: String = self.adapters.keys().map(String::as_str).collect();
-        return Err(ExtensionError::new(
-          "IllegalArgumentException",
-          format!(
-            "requirement failed: {type_name} was bound to undefined event-adapter: {undefined} (bindings: [{}], known \
-             adapters: {known})",
-            bound.join(", ")
-          ),
-        ));
+        return Err(EventAdaptersError::UndefinedAdapter {
+          type_name: type_name.clone(),
+          adapter: undefined.clone(),
+          bindings: bound.clone(),
+          known_adapters: self.adapters.keys().cloned().collect(),
+        });
       }
     }
     Ok(())
