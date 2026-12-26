@@ -24,7 +24,11 @@ use alloc::{
 use core::{error::Error, fmt};
 
 use fraktor_actor_kernel::kernel::{
-  actor::{error::ActorInitializationError, setup::Setup, supervision::ActorError},
+  actor::{
+    error::ActorInitializationError,
+    setup::Setup,
+    supervision::{ActorError, Throwable},
+  },
   message::Message,
   routing::{AskTimeoutException, TimeoutException},
   serialization::SerializableTypes,
@@ -42,30 +46,52 @@ use super::{super::ThrowableNotSerializableException, throwable_class::Throwable
 /// (`remote/src/main/resources/reference.conf:106-111`). Every other failure arrives as a
 /// [`ThrowableNotSerializableException`] with the text and the class name of the original.
 ///
-/// The text of a failure is its `Display`, and its cause is its [`source`](Error::source). A Rust error
-/// has no stack trace, so none is written, and one that arrives is not kept.
+/// The text of a failure is its `Display`, and its cause is its [`source`](Error::source). The frames of
+/// its stack trace are those of [`Throwable`]. A failure that is made here has none, because Rust records
+/// none. One that arrives keeps its frames (`ThrowableSupport.scala:112-124`) and is sent again with them.
+/// The replacement of a failure does not get them, as in Pekko (`:102-109`).
 ///
 /// A type that is bound to a serializer of its own is registered too, so that it can be the cause of
 /// another failure or the content of a `Status` or a `StatusReply`.
 ///
-/// ```
+/// ```no_run
 /// use core::fmt;
 ///
-/// use fraktor_actor_kernel::kernel::{actor::setup::ActorSystemSetup, serialization::SerializationSettings};
+/// use fraktor_actor_kernel::kernel::{
+///   actor::{
+///     setup::ActorSystemSetup,
+///     supervision::{StackTraceElement, Throwable},
+///   },
+///   serialization::SerializationSettings,
+/// };
 /// use fraktor_remote_kernel::kernel::serialization::throwable::ThrowableTypeRegistry;
 ///
 /// #[derive(Debug, Clone)]
-/// struct OutOfStockError(String);
+/// struct OutOfStockError {
+///   text: String,
+///   stack_trace: Vec<StackTraceElement>,
+/// }
 ///
 /// impl fmt::Display for OutOfStockError {
 ///   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-///     formatter.write_str(&self.0)
+///     formatter.write_str(&self.text)
 ///   }
 /// }
 ///
 /// impl core::error::Error for OutOfStockError {}
 ///
-/// let registry = ThrowableTypeRegistry::default().with_type("com.example.OutOfStock", &[], OutOfStockError);
+/// impl Throwable for OutOfStockError {
+///   fn stack_trace(&self) -> &[StackTraceElement] {
+///     &self.stack_trace
+///   }
+///
+///   fn set_stack_trace(&mut self, stack_trace: Vec<StackTraceElement>) {
+///     self.stack_trace = stack_trace;
+///   }
+/// }
+///
+/// let from_text = |text| OutOfStockError { text, stack_trace: Vec::new() };
+/// let registry = ThrowableTypeRegistry::default().with_type("com.example.OutOfStock", &[], from_text);
 /// let bindings = SerializationSettings::default().with_binding("com.example.OutOfStock", "pekko-misc");
 /// let setup = ActorSystemSetup::empty().with_setup(registry).with_setup(bindings);
 /// ```
@@ -90,39 +116,61 @@ impl ThrowableTypeRegistry {
   /// The start of an actor system panics when another setup gives `name` to another type, or when
   /// `parents` makes a cycle.
   #[must_use]
-  pub fn with_type<T: Error + Clone + Send + Sync + 'static>(
+  pub fn with_type<T: Throwable + Clone + Send + Sync + 'static>(
     self,
     name: &str,
     parents: &[&str],
     from_text: fn(String) -> T,
   ) -> Self {
-    self.with_class(name, parents, Some(from_text), None)
+    self.with_class(ThrowableType {
+      name: name.to_string(),
+      parents: Self::owned(parents),
+      from_text: Some(from_text),
+      from_text_and_cause: None,
+      stack_trace: T::stack_trace,
+      set_stack_trace: T::set_stack_trace,
+    })
   }
 
   /// Registers `T` as [`with_type`](Self::with_type) does, with a second constructor for a failure that
   /// arrives with a cause.
   #[must_use]
-  pub fn with_caused_type<T: Error + Clone + Send + Sync + 'static>(
+  pub fn with_caused_type<T: Throwable + Clone + Send + Sync + 'static>(
     self,
     name: &str,
     parents: &[&str],
     from_text: fn(String) -> T,
     from_text_and_cause: fn(String, ActorError) -> T,
   ) -> Self {
-    self.with_class(name, parents, Some(from_text), Some(from_text_and_cause))
+    self.with_class(ThrowableType {
+      name: name.to_string(),
+      parents: Self::owned(parents),
+      from_text: Some(from_text),
+      from_text_and_cause: Some(from_text_and_cause),
+      stack_trace: T::stack_trace,
+      set_stack_trace: T::set_stack_trace,
+    })
   }
 
-  fn with_class<T: Error + Clone + Send + Sync + 'static>(
-    mut self,
-    name: &str,
-    parents: &[&str],
-    from_text: Option<fn(String) -> T>,
-    from_text_and_cause: Option<fn(String, ActorError) -> T>,
-  ) -> Self {
-    let parents = parents.iter().map(ToString::to_string).collect();
-    let class = ThrowableType { name: name.to_string(), parents, from_text, from_text_and_cause };
+  /// Registers a class that has a manifest of its own on the wire, without constructors and frames.
+  fn with_own_manifest<T: Error + Clone + Send + Sync + 'static>(self, name: &str) -> Self {
+    self.with_class(ThrowableType::<T> {
+      name: name.to_string(),
+      parents: Vec::new(),
+      from_text: None,
+      from_text_and_cause: None,
+      stack_trace: |_| &[],
+      set_stack_trace: |_, _| {},
+    })
+  }
+
+  fn owned(names: &[&str]) -> Vec<String> {
+    names.iter().map(ToString::to_string).collect()
+  }
+
+  fn with_class(mut self, class: impl ThrowableClass + 'static) -> Self {
     let class: Arc<dyn ThrowableClass> = Arc::from(Box::new(class) as Box<dyn ThrowableClass>);
-    match self.classes.iter_mut().find(|existing| existing.name() == name) {
+    match self.classes.iter_mut().find(|existing| existing.name() == class.name()) {
       | Some(existing) => *existing = class,
       | None => self.classes.push(class),
     }
@@ -161,8 +209,8 @@ impl Default for ThrowableTypeRegistry {
     // Neither of the first two has a constructor for a text (`Actor.scala:195`,
     // `ThrowableNotSerializableException.scala:22-29`): their own manifests bring them back.
     Self { classes: Vec::new() }
-      .with_class::<ThrowableNotSerializableException>(Self::NOT_SERIALIZABLE, &[], None, None)
-      .with_class::<ActorInitializationError>("org.apache.pekko.actor.ActorInitializationException", &[], None, None)
+      .with_own_manifest::<ThrowableNotSerializableException>(Self::NOT_SERIALIZABLE)
+      .with_own_manifest::<ActorInitializationError>("org.apache.pekko.actor.ActorInitializationException")
       .with_type(Self::TIMEOUT, &[], TimeoutException::new)
       .with_type("org.apache.pekko.pattern.AskTimeoutException", &[Self::TIMEOUT], AskTimeoutException::new)
   }

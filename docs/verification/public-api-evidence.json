@@ -6456,16 +6456,16 @@
     ],
     "pbt": [
       "crates/remote/kernel/tests/message_serializer/misc_message_serializer_spec.rs#messages_without_content",
-      "crates/remote/kernel/tests/message_serializer/throwable_support_spec.rs#test_exception_with_cause",
-      "crates/remote/kernel/tests/message_serializer/throwable_support_spec.rs#registration_is_no_binding"
+      "crates/remote/kernel/tests/message_serializer/throwable_support_spec.rs#a_received_stack_trace_is_sent_again"
     ],
     "quint": [
       "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#onlyBoundClassesAreRebuilt",
       "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#onlyMalformedBytesAreRefused",
       "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#noCauseIsLost",
+      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#noStackTraceIsLost",
       "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#replacementsHideUnboundClasses"
     ],
-    "scope": "The serialization of a real actor system writes and reads Done and registered failures: which failures get their own type and cause back, which are replaced and under which name, and which bytes are refused, with negative controls naming the action and the fields that differ."
+    "scope": "The serialization of a real actor system writes and reads Done and registered failures: which failures get their own type, cause and stack trace back, which are replaced and under which name, and which bytes are refused, with negative controls naming the action and the fields that differ."
   },
   "remote-throwable-verdict": {
     "lean": [

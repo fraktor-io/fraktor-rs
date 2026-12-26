@@ -23,7 +23,10 @@ use alloc::{
 use core::error::Error;
 
 use fraktor_actor_kernel::kernel::{
-  actor::{supervision::ActorError, Status},
+  actor::{
+    supervision::{ActorError, StackTraceElement},
+    Status,
+  },
   dispatch::{Failure, RestartCause},
   message::Message,
   pattern::StatusReply,
@@ -32,12 +35,22 @@ use fraktor_actor_kernel::kernel::{
 
 use super::throwable_class::ThrowableClass;
 
-/// The name of the class of `T`, its parents, and its constructors.
+/// The name of the class of `T`, its parents, its constructors, and the access to its frames.
 pub(super) struct ThrowableType<T> {
   pub(super) name: String,
   pub(super) parents: Vec<String>,
   pub(super) from_text: Option<fn(String) -> T>,
   pub(super) from_text_and_cause: Option<fn(String, ActorError) -> T>,
+  pub(super) stack_trace: fn(&T) -> &[StackTraceElement],
+  pub(super) set_stack_trace: fn(&mut T, Vec<StackTraceElement>),
+}
+
+impl<T: Error + Clone + Send + Sync + 'static> ThrowableType<T> {
+  /// `ThrowableSupport.scala:112-124`.
+  fn filled(&self, mut error: T, stack_trace: Vec<StackTraceElement>) -> Message {
+    (self.set_stack_trace)(&mut error, stack_trace);
+    Message::new(error)
+  }
 }
 
 impl<T: Error + Clone + Send + Sync + 'static> ThrowableClass for ThrowableType<T> {
@@ -60,6 +73,10 @@ impl<T: Error + Clone + Send + Sync + 'static> ThrowableClass for ThrowableType<
 
   fn view<'a>(&self, message: &'a Message) -> Option<&'a (dyn Error + 'static)> {
     message.downcast_ref::<T>().map(|error| error as &(dyn Error + 'static))
+  }
+
+  fn stack_trace<'a>(&self, message: &'a Message) -> &'a [StackTraceElement] {
+    message.downcast_ref::<T>().map(self.stack_trace).unwrap_or_default()
   }
 
   fn of_error(&self, error: &(dyn Error + 'static)) -> Option<Message> {
@@ -94,11 +111,11 @@ impl<T: Error + Clone + Send + Sync + 'static> ThrowableClass for ThrowableType<
     self.from_text_and_cause.is_some()
   }
 
-  fn rebuild(&self, text: &str) -> Option<Message> {
-    self.from_text.map(|construct| Message::new(construct(text.to_string())))
+  fn rebuild(&self, text: &str, stack_trace: Vec<StackTraceElement>) -> Option<Message> {
+    self.from_text.map(|construct| self.filled(construct(text.to_string()), stack_trace))
   }
 
-  fn rebuild_with_cause(&self, text: &str, cause: ActorError) -> Option<Message> {
-    self.from_text_and_cause.map(|construct| Message::new(construct(text.to_string(), cause)))
+  fn rebuild_with_cause(&self, text: &str, cause: ActorError, stack_trace: Vec<StackTraceElement>) -> Option<Message> {
+    self.from_text_and_cause.map(|construct| self.filled(construct(text.to_string(), cause), stack_trace))
   }
 }

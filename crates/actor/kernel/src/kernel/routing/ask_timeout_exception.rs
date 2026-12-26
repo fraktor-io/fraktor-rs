@@ -14,10 +14,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use alloc::string::String;
+use alloc::{string::String, vec::Vec};
 use core::{error::Error, fmt};
 
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::supervision::{StackTraceElement, Throwable};
 use crate::kernel::pattern::AskMessagePart;
 use crate::kernel::sync::Arc;
 use alloc::format;
@@ -35,12 +36,14 @@ pub struct AskTimeoutException {
   /// Shared, so that each read of a timed-out ask copies no text under the
   /// ask's lock.
   message: Arc<String>,
+  /// The frames of the sender, when the failure came from another system.
+  stack_trace: Vec<StackTraceElement>,
 }
 
 impl AskTimeoutException {
   /// Creates the error with `message`.
   pub fn new(message: impl Into<String>) -> Self {
-    Self { message: Arc::new(message.into()) }
+    Self { message: Arc::new(message.into()), stack_trace: Vec::new() }
   }
 
   /// The failure of an ask to `target` with a message of type
@@ -58,6 +61,7 @@ impl AskTimeoutException {
         timeout.as_millis(),
         AskMessagePart::new(message_type, sender)
       )),
+      stack_trace: Vec::new(),
     }
   }
 
@@ -69,6 +73,7 @@ impl AskTimeoutException {
         "Recipient [{target}] had already been terminated. {}",
         AskMessagePart::new(message_type, sender)
       )),
+      stack_trace: Vec::new(),
     }
   }
 
@@ -85,3 +90,13 @@ impl fmt::Display for AskTimeoutException {
 }
 
 impl Error for AskTimeoutException {}
+
+impl Throwable for AskTimeoutException {
+  fn stack_trace(&self) -> &[StackTraceElement] {
+    &self.stack_trace
+  }
+
+  fn set_stack_trace(&mut self, stack_trace: Vec<StackTraceElement>) {
+    self.stack_trace = stack_trace;
+  }
+}

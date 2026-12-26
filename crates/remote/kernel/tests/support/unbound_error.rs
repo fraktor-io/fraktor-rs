@@ -21,17 +21,36 @@ use std::{
   fmt::{Display, Formatter, Result as FmtResult},
 };
 
+use fraktor_actor_kernel::kernel::actor::supervision::{StackTraceElement, Throwable};
+
 #[derive(Debug, Clone)]
-pub(crate) struct UnboundError(pub(crate) String);
+pub(crate) struct UnboundError {
+  text: String,
+  stack_trace: Vec<StackTraceElement>,
+}
 
 impl UnboundError {
   pub(crate) const NAME: &'static str = "java.lang.IllegalStateException";
+
+  pub(crate) fn new(text: String) -> Self {
+    Self { text, stack_trace: Vec::new() }
+  }
 }
 
 impl Display for UnboundError {
   fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
-    formatter.write_str(&self.0)
+    formatter.write_str(&self.text)
   }
 }
 
 impl Error for UnboundError {}
+
+impl Throwable for UnboundError {
+  fn stack_trace(&self) -> &[StackTraceElement] {
+    &self.stack_trace
+  }
+
+  fn set_stack_trace(&mut self, stack_trace: Vec<StackTraceElement>) {
+    self.stack_trace = stack_trace;
+  }
+}

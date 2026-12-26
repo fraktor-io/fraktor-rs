@@ -23837,8 +23837,8 @@
       "max_samples": 60,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "a88a786899640a2b5c974700a7dd5a652651f2899d3d436d4140d25d2fbb6c0f",
-      "itf_json_hash": "c3ad0c95e39be4a3df3a231da21d37809d8a4d5941887d23f262095a4a2ec6cf"
+      "qnt_closure_hash": "84d968c024d8a094a9b43f12e950f7472f212ba608b1b107f2b0677fb4dc2821",
+      "itf_json_hash": "1f44789dae2fd4e43db90c9a607767876c4110d260c45715b1e13194535ec992"
     },
     "remote_throwable_contract/mutantStepReadRefusesStrangers": {
       "spec": "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt",
@@ -23850,8 +23850,8 @@
       "max_samples": 60,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "a88a786899640a2b5c974700a7dd5a652651f2899d3d436d4140d25d2fbb6c0f",
-      "itf_json_hash": "b0ccc0024c28dd9d0abcb3f7cc1a8588faa4bd5d2c49117ceaa7c2a7d034d050"
+      "qnt_closure_hash": "84d968c024d8a094a9b43f12e950f7472f212ba608b1b107f2b0677fb4dc2821",
+      "itf_json_hash": "6521c2f073fb6cc25d8acd79ac8f0843be84dcb5885b4e8ca24513314b8cbf94"
     },
     "remote_throwable_contract/mutantStepReadBuildsUnbound": {
       "spec": "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt",
@@ -23863,8 +23863,8 @@
       "max_samples": 60,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "a88a786899640a2b5c974700a7dd5a652651f2899d3d436d4140d25d2fbb6c0f",
-      "itf_json_hash": "a0e3cda45acf726670f2788a6522e15c983db146a4d82f8b5762935d3d8779f8"
+      "qnt_closure_hash": "84d968c024d8a094a9b43f12e950f7472f212ba608b1b107f2b0677fb4dc2821",
+      "itf_json_hash": "a1b6e35a8fc45901b26cd4380310dbf07d071b46f71062b20102d90daa09f0e6"
     },
     "remote_throwable_contract/mutantStepReadNamesUnbound": {
       "spec": "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt",
@@ -23876,8 +23876,8 @@
       "max_samples": 60,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "a88a786899640a2b5c974700a7dd5a652651f2899d3d436d4140d25d2fbb6c0f",
-      "itf_json_hash": "79858c6a61c039a410d959deb44ad4a8edb68fba52cf69f3b1669d3caa7b08f3"
+      "qnt_closure_hash": "84d968c024d8a094a9b43f12e950f7472f212ba608b1b107f2b0677fb4dc2821",
+      "itf_json_hash": "5623b0809c52889f63fd13359601b518ae06ffe87843962ec44eeeff56055b03"
     },
     "remote_throwable_contract/mutantStepReadDropsCause": {
       "spec": "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt",
@@ -23889,8 +23889,8 @@
       "max_samples": 60,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "a88a786899640a2b5c974700a7dd5a652651f2899d3d436d4140d25d2fbb6c0f",
-      "itf_json_hash": "f8b67741af32b7ef9158d5882494f3f55190326237988e8f025fd9bcbd34d665"
+      "qnt_closure_hash": "84d968c024d8a094a9b43f12e950f7472f212ba608b1b107f2b0677fb4dc2821",
+      "itf_json_hash": "83f799a07bb6478a6ada7ccaf9d5e50e9bfeff69c1103512eaa4c2a9df2ec31e"
     },
     "remote_throwable_contract/mutantStepReadFailsWithCause": {
       "spec": "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt",
@@ -23902,8 +23902,8 @@
       "max_samples": 60,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "a88a786899640a2b5c974700a7dd5a652651f2899d3d436d4140d25d2fbb6c0f",
-      "itf_json_hash": "9521c7924f05e5dfee93b0a03bd8de74b89ab1aa0c88da47b04ecaf35698af32"
+      "qnt_closure_hash": "84d968c024d8a094a9b43f12e950f7472f212ba608b1b107f2b0677fb4dc2821",
+      "itf_json_hash": "89671144fe03d0c478873d0c713c1bef586bd443f51297ce14aba7552d373d4e"
     },
     "remote_throwable_contract/mutantStepReadReplacesMalformed": {
       "spec": "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt",
@@ -23915,8 +23915,34 @@
       "max_samples": 60,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "a88a786899640a2b5c974700a7dd5a652651f2899d3d436d4140d25d2fbb6c0f",
-      "itf_json_hash": "61551bb8d7e3ba89bc603767feea2223f00641109188ce2b13e4b657eeeaa517"
+      "qnt_closure_hash": "84d968c024d8a094a9b43f12e950f7472f212ba608b1b107f2b0677fb4dc2821",
+      "itf_json_hash": "c96a456430ddd086499162db5a9be95d2a73797f91e2a5b7cab9d61fcfd71e9b"
+    },
+    "remote_throwable_contract/mutantStepReadDropsTrace": {
+      "spec": "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt",
+      "trace": "itf-cache/traces/remote_throwable_contract/mutantStepReadDropsTrace.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepReadDropsTrace",
+      "seed": "0x2933",
+      "max_samples": 60,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "84d968c024d8a094a9b43f12e950f7472f212ba608b1b107f2b0677fb4dc2821",
+      "itf_json_hash": "c77ec1fae7434e97a64065cbce945ad67c81d8b79bc6196e9d20ed2252a21da9"
+    },
+    "remote_throwable_contract/mutantStepResendDropsTrace": {
+      "spec": "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt",
+      "trace": "itf-cache/traces/remote_throwable_contract/mutantStepResendDropsTrace.itf.json",
+      "kind": "run",
+      "init": "init",
+      "step": "mutantStepResendDropsTrace",
+      "seed": "0x2933",
+      "max_samples": 60,
+      "max_steps": 6,
+      "mbt": true,
+      "qnt_closure_hash": "84d968c024d8a094a9b43f12e950f7472f212ba608b1b107f2b0677fb4dc2821",
+      "itf_json_hash": "834bbaed1077abecd94ffc46d5d22f136dc07ac85ffbfd3d41e4af17e27a6a42"
     },
     "remote_throwable_contract/mutantStepWriteKeepsCause": {
       "spec": "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt",
@@ -23928,8 +23954,8 @@
       "max_samples": 60,
       "max_steps": 6,
       "mbt": true,
-      "qnt_closure_hash": "a88a786899640a2b5c974700a7dd5a652651f2899d3d436d4140d25d2fbb6c0f",
-      "itf_json_hash": "f42801d1636e146e940312eea78076d78133573fe1ffd1430dde632cecc61aa8"
+      "qnt_closure_hash": "84d968c024d8a094a9b43f12e950f7472f212ba608b1b107f2b0677fb4dc2821",
+      "itf_json_hash": "d6667dc1913102fe571dafd53d6b5a80ea84e1bc1c0115fd1685dee553300995"
     },
     "remote_quarantine_notice_contract/init": {
       "spec": "crates/remote/kernel/specs/interface/remote_quarantine_notice_contract.qnt",

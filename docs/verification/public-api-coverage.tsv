@@ -130,6 +130,7 @@ pub const fn fraktor_actor_kernel::kernel::actor::scheduler::InlineTaskExecutor:
 pub const fn fraktor_actor_kernel::kernel::actor::setup::ActorProtocol::as_str(self) -> &'static str	actor-protocol-override
 pub const fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::protocol(&self) -> Option<ActorProtocol>	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::setup::BootstrapSetup::with_protocol(mut self, protocol: ActorProtocol) -> Self	actor-protocol-override
+pub const fn fraktor_actor_kernel::kernel::actor::supervision::StackTraceElement::line_number(&self) -> i32	remote-throwable
 pub const fn fraktor_actor_kernel::kernel::actor::supervision::SupervisionContext::child_kind(&self) -> ActorKind	actor-adapter-supervision
 pub const fn fraktor_actor_kernel::kernel::actor::supervision::SupervisionContext::is_watching(&self) -> bool	actor-adapter-supervision
 pub const fn fraktor_actor_kernel::kernel::bytes::ByteBuffer::position(&self) -> usize	serialization-buffer
@@ -3438,6 +3439,10 @@ pub fn fraktor_actor_kernel::kernel::actor::supervision::GuardianSupervisorStrat
 pub fn fraktor_actor_kernel::kernel::actor::supervision::IntoCallbackResult::into_callback_result(self) -> Result<T, E>	circuit-breaker
 pub fn fraktor_actor_kernel::kernel::actor::supervision::RestartLimit::new(maximum: u32) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::RestartLimit::unlimited() -> Self	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::supervision::StackTraceElement::class_name(&self) -> &str	remote-throwable
+pub fn fraktor_actor_kernel::kernel::actor::supervision::StackTraceElement::file_name(&self) -> Option<&str>	remote-throwable
+pub fn fraktor_actor_kernel::kernel::actor::supervision::StackTraceElement::method_name(&self) -> &str	remote-throwable
+pub fn fraktor_actor_kernel::kernel::actor::supervision::StackTraceElement::new(class_name: impl Into<String>, method_name: impl Into<String>, file_name: Option<String>, line_number: i32) -> Self	remote-throwable
 pub fn fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy::all_for_one(max_retries: u32, window: RestartWindow) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy::all_for_one_with_window(max_retries: RestartLimit, window: RestartWindow) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy::default_decider(_child: &ActorRef, cause: &FailureCause) -> Directive	gap-actor-executor
@@ -3453,6 +3458,8 @@ pub fn fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy::wit
 pub fn fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy::with_decider<D>(mut self, decider: D) -> Self where D: Fn(&ActorRef, &FailureCause) -> Directive + Send + Sync + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy::with_log_filter<F>(mut self, filter: F) -> Self where F: Fn(&FailureCause) -> bool + Send + Sync + 'static	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy::with_logging_enabled(mut self, logging_enabled: bool) -> Self	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::supervision::Throwable::set_stack_trace(&mut self, stack_trace: Vec<StackTraceElement>)	remote-throwable
+pub fn fraktor_actor_kernel::kernel::actor::supervision::Throwable::stack_trace(&self) -> &[StackTraceElement]	remote-throwable
 pub fn fraktor_actor_kernel::kernel::actor::test_support::ActorHandle::dispatcher_kind(&self) -> Option<DispatcherKind>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::test_support::ActorHandle::generation(&self) -> u64	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::test_support::ActorHandle::has_snapshot(&self) -> bool	gap-actor-executor
@@ -6040,8 +6047,8 @@ pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemotePr
 pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteProps::class_name(&self) -> &str	remote-daemon-msg-create
 pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteProps::with_deploy(mut self, deploy: &Deploy) -> Self	remote-daemon-msg-create
 pub fn fraktor_remote_kernel::kernel::serialization::remote_deployment::RemoteProps::with_tags(mut self, tags: BTreeSet<String>) -> Self	remote-daemon-msg-create
-pub fn fraktor_remote_kernel::kernel::serialization::throwable::ThrowableTypeRegistry::with_caused_type<T: Error + Clone + Send + Sync + 'static>(self, name: &str, parents: &[& str], from_text: fn(String) -> T, from_text_and_cause: fn(String, ActorError) -> T) -> Self	remote-throwable
-pub fn fraktor_remote_kernel::kernel::serialization::throwable::ThrowableTypeRegistry::with_type<T: Error + Clone + Send + Sync + 'static>(self, name: &str, parents: &[& str], from_text: fn(String) -> T) -> Self	remote-throwable
+pub fn fraktor_remote_kernel::kernel::serialization::throwable::ThrowableTypeRegistry::with_caused_type<T: Throwable + Clone + Send + Sync + 'static>(self, name: &str, parents: &[& str], from_text: fn (String) -> T, from_text_and_cause: fn (String, ActorError) -> T) -> Self	remote-throwable
+pub fn fraktor_remote_kernel::kernel::serialization::throwable::ThrowableTypeRegistry::with_type<T: Throwable + Clone + Send + Sync + 'static>(self, name: &str, parents: &[& str], from_text: fn (String) -> T) -> Self	remote-throwable
 pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::on_association_stream_completed(&mut self, peer_uid: u64, queue_index: u8)	remote-idle-shutdown
 pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::on_flush_finished(&mut self, timeout_scheduled: bool)	remote-idle-shutdown
 pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::on_stream_completed(&mut self, stream_id: u8)	remote-idle-shutdown
@@ -10604,6 +10611,7 @@ pub struct fraktor_actor_kernel::kernel::actor::supervision::FailureCause	gap-ac
 pub struct fraktor_actor_kernel::kernel::actor::supervision::FailureDescriptions	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::supervision::GuardianSupervisorStrategy	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::supervision::RestartLimit	gap-actor-executor
+pub struct fraktor_actor_kernel::kernel::actor::supervision::StackTraceElement	remote-throwable
 pub struct fraktor_actor_kernel::kernel::actor::supervision::SupervisionContext	actor-adapter-supervision
 pub struct fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::system_guardian::RegisterTerminationHook	data-value
@@ -11711,6 +11719,7 @@ pub trait fraktor_actor_kernel::kernel::actor::scheduler::SchedulerTask: Send + 
 pub trait fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor: Send + Sync	gap-actor-time
 pub trait fraktor_actor_kernel::kernel::actor::setup::Setup: Any + Send + Sync + fmt::Debug	gap-actor-config
 pub trait fraktor_actor_kernel::kernel::actor::supervision::IntoCallbackResult<T, E = ActorError>	circuit-breaker
+pub trait fraktor_actor_kernel::kernel::actor::supervision::Throwable: Error	remote-throwable
 pub trait fraktor_actor_kernel::kernel::actor::timer::TimerScheduler	classic-actor-timers
 pub trait fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BackingQueue<E>	gap-collections
 pub trait fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::DrainTarget<E>	gap-collections
