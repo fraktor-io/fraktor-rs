@@ -17,15 +17,24 @@
 //! The state of one operator of a context flow in one materialization.
 
 use super::ContextStep;
+use crate::kernel::error::StreamError;
 
 /// One operator of a [`FlowWithContext`](super::FlowWithContext), run by a
 /// [`ContextStage`](super::ContextStage).
 ///
 /// The stage asks for the next element only when downstream has a demand and the operator holds
-/// nothing.
+/// nothing. An `Err` is the failure of a callback of the user; the supervision strategy decides about
+/// it, and the operator has to be ready for the next element.
 pub(crate) trait ContextOperator<I, T>: Send {
   /// Handles one element of upstream.
-  fn push(&mut self, element: I) -> ContextStep<T>;
+  ///
+  /// # Errors
+  ///
+  /// Fails when a callback of the user panicked; the element is dropped.
+  fn push(&mut self, element: I) -> Result<ContextStep<T>, StreamError>;
+
+  /// Forgets what `Supervision.Restart` resets. Most operators keep nothing that it resets.
+  fn restart(&mut self) {}
 
   /// Returns whether another element can lead to an output; the stage completes on demand otherwise.
   fn wants_input(&self) -> bool {
@@ -33,11 +42,15 @@ pub(crate) trait ContextOperator<I, T>: Send {
   }
 
   /// Takes the next value the operator holds, for one downstream demand.
-  fn next(&mut self) -> Option<T> {
-    None
+  ///
+  /// # Errors
+  ///
+  /// Fails when a callback of the user panicked while it made the value.
+  fn next(&mut self) -> Result<Option<T>, StreamError> {
+    Ok(None)
   }
 
-  /// Returns whether [`next`](Self::next) has a value.
+  /// Returns whether [`next`](Self::next) has a value or a failure.
   fn has_next(&mut self) -> bool {
     false
   }
