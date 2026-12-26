@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! One queued async input of a stage (`GraphInterpreter.onAsyncInput`).
+//! One async input of a stage (`AsyncInput`, `ActorGraphInterpreter.scala:624-650`).
 
 use alloc::boxed::Box;
 
@@ -24,15 +24,28 @@ use crate::kernel::error::StreamError;
 pub(crate) type InputAction = Box<dyn FnOnce(&mut StageContext<'_>) -> Result<(), StreamError> + Send>;
 
 pub(crate) enum AsyncInput {
+  /// An event of an async callback, which costs one of the event limit (`AsyncInput`).
   Callback { stage: usize, action: InputAction },
+  /// A signal of another island, which costs nothing itself (`SimpleBoundaryEvent`, `:70-79`).
+  Boundary { stage: usize, action: InputAction },
+  /// One drain batch of a lazy stage actor (`EventLimitHandler`).
   StageActorDrain { stage: usize },
+  /// The end of the stream supervisor.
   Abort { error: StreamError },
 }
 
 impl AsyncInput {
+  pub(crate) const fn callback(stage: usize, action: InputAction) -> Self {
+    Self::Callback { stage, action }
+  }
+
+  pub(crate) const fn boundary(stage: usize, action: InputAction) -> Self {
+    Self::Boundary { stage, action }
+  }
+
   pub(crate) const fn stage(&self) -> Option<usize> {
     match self {
-      | Self::Callback { stage, .. } | Self::StageActorDrain { stage } => Some(*stage),
+      | Self::Callback { stage, .. } | Self::Boundary { stage, .. } | Self::StageActorDrain { stage } => Some(*stage),
       | Self::Abort { .. } => None,
     }
   }

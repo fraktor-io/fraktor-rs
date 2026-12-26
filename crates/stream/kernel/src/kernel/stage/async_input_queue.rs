@@ -14,123 +14,97 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The interpreter's queue of async inputs (`ActorGraphInterpreter`'s `AsyncInput` mailbox
-//! traffic).
+//! The way of the async inputs into one interpreter (`GraphInterpreter.onAsyncInput`).
 
 use alloc::{collections::VecDeque, vec::Vec};
 use core::mem;
 
-use portable_atomic::{AtomicBool, Ordering};
+use super::{AsyncInput, AsyncInputHost, AsyncInputRoute};
+use crate::kernel::sync::LockCell;
 
-use super::{AsyncInput, InputAction};
-use crate::kernel::{
-  error::StreamError,
-  sync::{Arc, LockCell},
-};
-
-type WakeHook = Arc<dyn Fn() + Send + Sync>;
-type BoundaryDispatchHook = Arc<dyn Fn(usize, InputAction) + Send + Sync>;
-
-/// The async inputs that other threads queued for the stages of one interpreter, in arrival
-/// order (one FIFO for every stage, as the island actor's mailbox).
+/// The async inputs that other threads send to the stages of one interpreter.
+///
+/// A hosted interpreter has none here: each input is a message of its own in the mailbox of the
+/// hosting actor, behind the messages that came first. The owner of an interpreter without an
+/// actor takes the inputs from here, in arrival order.
 pub struct AsyncInputQueue {
-  inputs: LockCell<VecDeque<AsyncInput>>,
-  waker: LockCell<Option<WakeHook>>,
-  boundary_dispatcher: LockCell<Option<BoundaryDispatchHook>>,
-  wake_scheduled: AtomicBool,
+  route: LockCell<AsyncInputRoute>,
 }
 
 impl AsyncInputQueue {
   pub(crate) fn new() -> Self {
-    Self {
-      inputs: LockCell::new(VecDeque::new()),
-      waker: LockCell::new(None),
-      boundary_dispatcher: LockCell::new(None),
-      wake_scheduled: AtomicBool::new(false),
+    Self { route: LockCell::new(AsyncInputRoute::Standalone(VecDeque::new())) }
+  }
+
+  /// Sends the inputs that wait here to `host`, in order, and then every later one directly. An
+  /// input that arrives in the meantime waits as well, so that it does not overtake them.
+  pub(crate) fn bind_host(&self, host: &AsyncInputHost) {
+    loop {
+      let (waiting, previous) = self.route.with(|route| match route {
+        | AsyncInputRoute::Standalone(inputs) if !inputs.is_empty() => (mem::take(inputs), None),
+        | _ => (VecDeque::new(), Some(mem::replace(route, AsyncInputRoute::Hosted(host.clone())))),
+      });
+      if previous.is_some() {
+        return;
+      }
+      for input in waiting {
+        host(input);
+      }
     }
   }
 
-  pub(crate) fn set_waker(&self, waker: WakeHook) {
-    let previous = self.waker.with(|slot| slot.replace(waker));
+  pub(crate) fn clear_host(&self) {
+    let previous = self.route.with(|route| match route {
+      | AsyncInputRoute::Standalone(_) => None,
+      | AsyncInputRoute::Hosted(_) => Some(mem::replace(route, AsyncInputRoute::Standalone(VecDeque::new()))),
+    });
     drop(previous);
-    if !self.is_empty() {
-      self.notify_waker();
+  }
+
+  /// Queues `input` for the owner of an interpreter without an actor. Otherwise returns it: the
+  /// producer passes it to [`send`](Self::send) once it released its own lock, because an inline
+  /// executor runs the interpreter in the send, and the interpreter takes that lock again.
+  #[must_use]
+  pub(crate) fn queue_or_return(&self, input: AsyncInput) -> Option<AsyncInput> {
+    self.route.with(|route| match route {
+      | AsyncInputRoute::Standalone(inputs) => {
+        inputs.push_back(input);
+        None
+      },
+      | AsyncInputRoute::Hosted(_) => Some(input),
+    })
+  }
+
+  /// Sends `input` to the hosting actor, or queues it when there is none.
+  pub(crate) fn send(&self, input: AsyncInput) {
+    let mut input = Some(input);
+    let host = self.route.with(|route| match route {
+      | AsyncInputRoute::Standalone(inputs) => {
+        inputs.extend(input.take());
+        None
+      },
+      | AsyncInputRoute::Hosted(host) => Some(host.clone()),
+    });
+    if let (Some(host), Some(input)) = (host, input) {
+      host(input);
     }
-  }
-
-  pub(crate) fn set_boundary_dispatcher(&self, dispatcher: BoundaryDispatchHook) {
-    let previous = self.boundary_dispatcher.with(|slot| slot.replace(dispatcher));
-    drop(previous);
-  }
-
-  pub(crate) fn clear_waker(&self) {
-    let previous = self.waker.with(Option::take);
-    let prev_boundary = self.boundary_dispatcher.with(Option::take);
-    self.wake_scheduled.store(false, Ordering::Release);
-    drop((previous, prev_boundary));
-  }
-
-  /// Dispatches a cross-island boundary event directly via the hosting actor's `BoundaryEvent`
-  /// mailbox protocol when bound, falling back to the interpreter's async input queue for
-  /// standalone interpreters.
-  pub(crate) fn dispatch_boundary(&self, stage: usize, action: InputAction) {
-    let hook = self.boundary_dispatcher.with(|slot| slot.clone());
-    if let Some(hook) = hook {
-      hook(stage, action);
-    } else {
-      self.push(stage, action);
-      self.notify_waker();
-    }
-  }
-
-  pub(crate) fn clear_wake(&self) {
-    self.wake_scheduled.store(false, Ordering::Release);
-  }
-
-  /// Wakes the interpreter for the inputs queued so far. A producer that queues under its own lock
-  /// calls this only after releasing that lock: the wake can run the interpreter synchronously on
-  /// an inline executor, and the interpreter takes the producer's lock again.
-  pub(crate) fn wake(&self) {
-    self.notify_waker();
-  }
-
-  fn notify_waker(&self) {
-    if self.wake_scheduled.swap(true, Ordering::AcqRel) {
-      return;
-    }
-    let hook = self.waker.with(|slot| slot.clone());
-    if let Some(hook) = hook {
-      hook();
-    } else {
-      self.wake_scheduled.store(false, Ordering::Release);
-    }
-  }
-
-  /// Queues a callback input without waking the interpreter; the producer calls
-  /// [`wake`](Self::wake) once it released its own lock.
-  pub(crate) fn push(&self, stage: usize, action: InputAction) {
-    self.inputs.with(|inputs| inputs.push_back(AsyncInput::Callback { stage, action }));
-  }
-
-  /// Queues a stage actor drain without waking the interpreter; the producer calls
-  /// [`wake`](Self::wake) once it released its own lock.
-  pub(crate) fn schedule_stage_actor_drain(&self, stage: usize) {
-    self.inputs.with(|inputs| inputs.push_back(AsyncInput::StageActorDrain { stage }));
-  }
-
-  pub(crate) fn push_abort(&self, error: StreamError) {
-    self.inputs.with(|inputs| inputs.push_back(AsyncInput::Abort { error }));
-    self.notify_waker();
   }
 
   pub(crate) fn pop(&self) -> Option<AsyncInput> {
-    self.inputs.with(VecDeque::pop_front)
+    self.route.with(|route| match route {
+      | AsyncInputRoute::Standalone(inputs) => inputs.pop_front(),
+      | AsyncInputRoute::Hosted(_) => None,
+    })
   }
 
   /// Removes the inputs queued for `stage`, which stopped, and returns them so that the caller
   /// drops them outside the lock (`afterPostStop`: work queued for a stopped stage never runs).
+  /// One that waits in a mailbox is dropped in its turn (`GraphInterpreter.scala:584`).
   pub(crate) fn discard_stage(&self, stage: usize) -> Vec<AsyncInput> {
-    self.inputs.with(|inputs| {
+    self.route.with(|route| {
+      let AsyncInputRoute::Standalone(inputs) = route else {
+        return Vec::new();
+      };
       let (discarded, kept): (Vec<AsyncInput>, Vec<AsyncInput>) =
         inputs.drain(..).partition(|input| input.stage() == Some(stage));
       inputs.extend(kept);
@@ -140,13 +114,19 @@ impl AsyncInputQueue {
 
   /// Removes every queued input, for an interpreter whose stages all stopped.
   pub(crate) fn take_all(&self) -> VecDeque<AsyncInput> {
-    self.inputs.with(mem::take)
+    self.route.with(|route| match route {
+      | AsyncInputRoute::Standalone(inputs) => mem::take(inputs),
+      | AsyncInputRoute::Hosted(_) => VecDeque::new(),
+    })
   }
 
-  /// Returns the number of queued inputs.
+  /// Returns the number of queued inputs, which is zero while an actor hosts the interpreter.
   #[must_use]
   pub fn len(&self) -> usize {
-    self.inputs.with(|inputs| inputs.len())
+    self.route.with(|route| match route {
+      | AsyncInputRoute::Standalone(inputs) => inputs.len(),
+      | AsyncInputRoute::Hosted(_) => 0,
+    })
   }
 
   /// Returns `true` when no input is queued.

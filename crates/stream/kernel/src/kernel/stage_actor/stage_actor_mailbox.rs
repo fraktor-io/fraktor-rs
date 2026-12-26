@@ -23,7 +23,10 @@ use fraktor_actor_kernel::kernel::{actor::actor_ref::ActorRef, message::Message}
 use fraktor_stream_kernel_domain::actor_interop::{StageActorDispatch, TellOutcome};
 
 use super::StageActorMailboxState;
-use crate::kernel::{stage::AsyncBinding, sync::LockCell};
+use crate::kernel::{
+  stage::{AsyncBinding, AsyncInput},
+  sync::LockCell,
+};
 
 #[cfg(test)]
 mod tests;
@@ -42,28 +45,25 @@ impl StageActorMailbox {
     }
   }
 
-  /// Elects and queues the drain while holding the mailbox lock so stop cannot discard
-  /// the stage's interpreter inputs before an elected drain reaches the queue.
+  /// Elects the drain under the mailbox lock. An interpreter without an actor gets it there, so
+  /// that a stop discards it; an actor gets it as a message once the lock is released.
   pub(crate) fn tell(&self, sender: ActorRef, message: Message) {
     let Some(inputs) = self.binding.queue().upgrade() else {
       return;
     };
-    let (rejected, scheduled) = self.state.with(|state| {
+    let (rejected, hosted) = self.state.with(|state| {
       let outcome = state.dispatch.tell_outcome(false);
       state.dispatch = state.dispatch.after_tell(outcome);
       if outcome == TellOutcome::Dropped {
-        (Some((sender, message)), false)
+        (Some((sender, message)), None)
       } else {
         state.queue.push_back((sender, message));
         let scheduled = outcome == TellOutcome::QueuedAndScheduleDrain;
-        if scheduled {
-          inputs.schedule_stage_actor_drain(self.binding.stage());
-        }
-        (None, scheduled)
+        (None, scheduled.then(|| self.drain_input()).and_then(|input| inputs.queue_or_return(input)))
       }
     });
-    if scheduled {
-      inputs.wake();
+    if let Some(input) = hosted {
+      inputs.send(input);
     }
     drop(rejected);
   }
@@ -79,17 +79,18 @@ impl StageActorMailbox {
     let Some(inputs) = self.binding.queue().upgrade() else {
       return;
     };
-    let scheduled = self.state.with(|state| {
+    let hosted = self.state.with(|state| {
       state.dispatch = state.dispatch.after_drain(state.queue.is_empty(), false);
       let scheduled = state.dispatch == StageActorDispatch::Scheduled;
-      if scheduled {
-        inputs.schedule_stage_actor_drain(self.binding.stage());
-      }
-      scheduled
+      scheduled.then(|| self.drain_input()).and_then(|input| inputs.queue_or_return(input))
     });
-    if scheduled {
-      inputs.wake();
+    if let Some(input) = hosted {
+      inputs.send(input);
     }
+  }
+
+  const fn drain_input(&self) -> AsyncInput {
+    AsyncInput::StageActorDrain { stage: self.binding.stage() }
   }
 
   /// Stops the dispatch and returns the messages to release after unregistering the actor.

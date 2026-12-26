@@ -27,8 +27,6 @@ pub(crate) enum ShortCircuitEvent {
   /// Continue executing a suspended shell that hit `shellEventLimit` with remaining actor quota
   /// (`ActorGraphInterpreter.ResumeShell`).
   ResumeShell(u64),
-  /// Same-actor boundary event delivery (`ActorGraphInterpreter.BoundaryEvent`).
+  /// Same-actor delivery of a boundary signal or an async input (`ActorGraphInterpreter.BoundaryEvent`).
   Boundary(BoundaryEnvelope),
-  /// Same-actor `AsyncCallback` wake (`ActorGraphInterpreter.AsyncInput`).
-  AsyncInput(u64),
 }

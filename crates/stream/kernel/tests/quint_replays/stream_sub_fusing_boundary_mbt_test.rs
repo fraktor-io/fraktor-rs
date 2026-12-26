@@ -23,8 +23,7 @@ use std::sync::{Arc, Mutex};
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_stream_kernel::kernel::{
-  attributes::{Attributes, DispatcherAttribute, NameAttribute, SyncProcessingLimitAttribute},
-  graph_ops::{GraphDsl, GraphFragment},
+  attributes::{Attributes, NameAttribute},
   interpreter::GraphInterpreter,
   materializer::{StreamMaterializer, SubFusingActorMaterializer},
   stage::StageLogic,
@@ -35,19 +34,17 @@ use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-  boundary_stages::{command, Command, CommandedSink, CommandedSource, Shared},
+  boundary_stages::{command, Command},
+  hosted_boundary::HostedBoundary,
   hosted_island::HostedIsland,
   mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant},
   started_supervisor::await_supervisor,
-  step_executor::StepExecutor,
 };
 
 const SPEC: &str = "specs/interface/stream_sub_fusing_boundary_contract.qnt";
 const ACTOR_LIMIT: u32 = 24;
 const WORK: usize = 20;
 const WIDE_LIMIT: u32 = 1000;
-const SOURCE: &str = "stream-test.source-dispatcher";
-const SINK: &str = "stream-test.sink-dispatcher";
 
 /// The ids of the shells, in the order in which they started.
 type Starts = Arc<Mutex<Vec<usize>>>;
@@ -68,9 +65,12 @@ const MUTANTS: &[Mutant<'_>] = &[
   Mutant {
     name: "MissingShellLimitCapMutant",
     run: "turnBudgetTest",
-    edits: &[("val firstA = minInt(minInt(ACTOR_LIMIT, WORK), SHELL_LIMIT)", "val firstA = minInt(ACTOR_LIMIT, WORK)")],
+    edits: &[(
+      "val firstA = 1 + minInt(minInt(ACTOR_LIMIT, WORK) - 1, SHELL_LIMIT)",
+      "val firstA = minInt(ACTOR_LIMIT, WORK)",
+    )],
     violates: ("shellCapped", "offerWork"),
-    diverges: "turnBudgetTest step 1 OfferWork.firstBatch: expected 20, got 16",
+    diverges: "turnBudgetTest step 1 OfferWork.firstBatch: expected 20, got 17",
   },
   Mutant {
     name: "SameActorCallbackTakesATurnMutant",
@@ -141,71 +141,6 @@ struct IslandState {
   boundary_cancelled: bool,
   low_sent: u32,
   low_delivered: usize,
-}
-
-/// A stream of two islands, hosted by a `StreamMaterializer`, each on a dispatcher of its own.
-struct HostedBoundary {
-  system: ActorSystem,
-  _materializer: StreamMaterializer,
-  source: StepExecutor,
-  sink: StepExecutor,
-  shared: Shared,
-}
-
-impl HostedBoundary {
-  fn start(sync_processing_limit: u32, eager: bool) -> Self {
-    let (source, sink, shared) = (StepExecutor::default(), StepExecutor::default(), Shared::default());
-    let system = StepExecutor::system("HostedBoundary", &[(SOURCE, &source), (SINK, &sink)]);
-    let supervisor = StreamSupervisor::start(&system).expect("supervisor");
-    let limit = Attributes::from_attribute(SyncProcessingLimitAttribute::new(sync_processing_limit));
-    let on_sink = limit.and(&Attributes::from_attribute(DispatcherAttribute::new(SINK)));
-    let materializer = StreamMaterializer::from_attributes(on_sink).with_supervisor(&supervisor);
-    let mut graph = GraphDsl::new();
-    let island = GraphFragment::from_stage(CommandedSource(shared.clone()))
-      .async_boundary()
-      .add_attributes(Attributes::from_attribute(DispatcherAttribute::new(SOURCE)));
-    let (outlet, value) = island.add_to(&mut graph).expect("source island");
-    graph.discard(value).expect("discard the source value");
-    let inlet = graph.add(CommandedSink { shared: shared.clone(), eager });
-    graph.connect(outlet, inlet).expect("cross-island edge");
-    materializer.materialize_graph(&graph.build_closed().expect("closed graph")).expect("materialize");
-    let mut hosted = Self { system, _materializer: materializer, source, sink, shared };
-    StepExecutor::await_runs(&mut hosted.system, &[&hosted.source, &hosted.sink]);
-    hosted.settle();
-    hosted
-  }
-
-  /// Runs both islands until neither has a message left.
-  fn settle(&mut self) {
-    self.system.run_until_idle();
-    while self.source.step() || self.sink.step() {
-      self.system.run_until_idle();
-    }
-  }
-
-  /// Emits in one turn of the source. The sink's messages stay in its mailbox.
-  fn emit(&mut self, count: usize) {
-    command(&self.shared, Command::Emit(count));
-    self.source.settle(&mut self.system);
-  }
-
-  fn sent(&self) -> u32 {
-    self.shared.lock().unwrap().sent
-  }
-
-  fn cancelled(&self) -> bool {
-    self.shared.lock().unwrap().cancelled
-  }
-
-  fn delivered(&self) -> usize {
-    self.shared.lock().unwrap().delivered.len()
-  }
-}
-
-impl Drop for HostedBoundary {
-  fn drop(&mut self) {
-    StepExecutor::end(&mut self.system, &[&self.source, &self.sink]);
-  }
 }
 
 /// Hosts a root that fuses `fused` and then goes on or ends. Returns whether the island stopped by
@@ -300,9 +235,10 @@ impl Harness {
   }
 
   fn record_turn(&mut self) {
-    let ran = self.shells.step_working_turn();
-    assert_eq!(self.shells.turn().current_limit, ACTOR_LIMIT - ran.len() as u32, "each callback takes one event");
-    self.seen.first_batch = ran.iter().take_while(|worker| **worker == 0).count();
+    let ran = self.shells.take_turn();
+    let left = self.shells.turn().current_limit;
+    assert_eq!(left, ACTOR_LIMIT - ran.len() as u32, "each callback and each event takes one of the limit");
+    self.seen.first_batch = ran.iter().take_while(|worker| **worker == ran[0]).count();
     self.seen.ran_this_turn = ran.len();
   }
 
@@ -310,17 +246,19 @@ impl Harness {
     match action {
       | "Init" => *self = Self::new(),
       | "OfferWork" => {
-        self.shells.send(0, WORK, false);
-        self.shells.send(1, WORK, false);
+        self.shells.send(&[0, 1], 1, WORK - 1);
         self.record_turn();
       },
-      | "HandleResume" => self.record_turn(),
+      | "HandleResume" => {
+        self.record_turn();
+        assert!(self.shells.take_turn().is_empty(), "the actor's own Resume finds nothing left");
+      },
       | "CallInsideTurn" => {
-        self.shells.send(0, 1, true);
+        self.shells.send(&[0], 2, 0);
         self.record_turn();
         self.seen.inside_turns = 1;
         while self.shells.pending(0) > 0 {
-          assert!(!self.shells.step_working_turn().is_empty(), "the inner callback runs");
+          assert!(!self.shells.take_turn().is_empty(), "the inner callback runs");
           self.seen.inside_turns += 1;
         }
       },
@@ -407,18 +345,18 @@ fn hosted_islands_end_each_run_as_the_contract_says() {
   let mut harness = Harness::new();
   let zero = IslandState::default();
   let offered = IslandState {
-    first_batch: 16,
+    first_batch: 17,
     ran_this_turn: 24,
     resume_pending: true,
-    pending_a: 4,
-    pending_b: 12,
+    pending_a: 3,
+    pending_b: 13,
     ..zero.clone()
   };
   assert_eq!(harness.apply("OfferWork"), offered);
-  assert_eq!(harness.apply("HandleResume"), IslandState { first_batch: 4, ran_this_turn: 16, ..zero.clone() });
+  assert_eq!(harness.apply("HandleResume"), IslandState { first_batch: 13, ran_this_turn: 16, ..zero.clone() });
   let inside = IslandState { first_batch: 2, ran_this_turn: 2, inside_turns: 1, ..zero.clone() };
   assert_eq!(harness.apply("CallInsideTurn"), inside);
-  harness.shells.send(0, WORK, false);
+  harness.shells.send(&[0], WORK, 0);
   harness.shells.stop();
   assert_eq!(harness.shells.pending(0), 0, "a stopped island drops its callbacks");
 

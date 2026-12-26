@@ -19,6 +19,7 @@
 extern crate fraktor_actor;
 
 mod actor_ref_materializer_supervisor_mbt_test;
+mod async_input_events_mbt_test;
 mod boundary_stages;
 mod broadcast_hub_mbt_test;
 mod compare_test;
@@ -27,6 +28,7 @@ mod dsl_materialization_mbt_test;
 mod flatten_stage_mbt_test;
 mod gated_executor;
 mod graph_interpreter_abort_mbt_test;
+mod hosted_boundary;
 mod hosted_island;
 mod hub_audience;
 mod log_records;

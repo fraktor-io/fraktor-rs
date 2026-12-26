@@ -10,7 +10,8 @@
 //
 // Model bounds:
 //   - ACTOR_LIMIT = 24 (SyncProcessingLimit) and SHELL_LIMIT = 16 (InputBuffer.max 1 * 16)
-//   - two shells of one actor with WORK = 20 callbacks each; at most two batches in flight
+//   - two shells of one actor with WORK = 20 each: a callback and the 19 events it causes
+//   - at most two batches in flight
 module stream_sub_fusing_boundary_contract {
   pure val ACTOR_LIMIT = 24
   pure val SHELL_LIMIT = 16
@@ -33,8 +34,8 @@ module stream_sub_fusing_boundary_contract {
 
   // The action of this step, which the replay reads.
   var lastAction: Action
-  // The last working turn: the callbacks it ran, and how many of them the first shell ran before
-  // the second shell got its share.
+  // The last working turn: the callbacks and events it ran, and how many of them the first shell
+  // ran before the second shell got its share.
   var ranThisTurn: int
   var firstBatch: int
   var resumePending: bool
@@ -112,14 +113,16 @@ module stream_sub_fusing_boundary_contract {
     lowDelivered' = lowDelivered,
   }
 
-  // ActorGraphInterpreter.scala:839-862,1012-1025 — a batch runs min(actor quota, shell limit)
-  // events, and what is left waits behind the other shell. With no quota left the actor yields.
+  // ActorGraphInterpreter.scala:624-650,838-868,1012-1025 — a callback takes one of the actor's
+  // quota, and its batch runs min(actor quota, shell limit) events. The callback of the first shell
+  // calls the second one inside the turn. What is left of the first shell waits behind it. With no
+  // quota left the actor yields.
   action offerWork: bool = all {
     lastAction' = OfferWork,
     pendingA == 0,
     pendingB == 0,
-    val firstA = minInt(minInt(ACTOR_LIMIT, WORK), SHELL_LIMIT)
-    val firstB = minInt(minInt(ACTOR_LIMIT - firstA, WORK), SHELL_LIMIT)
+    val firstA = 1 + minInt(minInt(ACTOR_LIMIT, WORK) - 1, SHELL_LIMIT)
+    val firstB = 1 + minInt(minInt(ACTOR_LIMIT - firstA, WORK) - 1, SHELL_LIMIT)
     all {
       ranThisTurn' = firstA + firstB,
       firstBatch' = firstA,
@@ -133,15 +136,16 @@ module stream_sub_fusing_boundary_contract {
     keepLowLimit,
   }
 
-  // ActorGraphInterpreter.scala:1052-1054 — Resume gives the full quota again.
+  // ActorGraphInterpreter.scala:654-662,860,1047-1050 — the shell that spent the quota goes on in a
+  // turn of its own with the full quota, and the shell that waited in the actor comes behind it.
   action handleResume: bool = all {
     lastAction' = HandleResume,
     resumePending,
-    val firstA = minInt(minInt(ACTOR_LIMIT, pendingA), SHELL_LIMIT)
-    val firstB = minInt(minInt(ACTOR_LIMIT - firstA, pendingB), SHELL_LIMIT)
+    val firstB = minInt(minInt(ACTOR_LIMIT, pendingB), SHELL_LIMIT)
+    val firstA = minInt(minInt(ACTOR_LIMIT - firstB, pendingA), SHELL_LIMIT)
     all {
       ranThisTurn' = firstA + firstB,
-      firstBatch' = firstA,
+      firstBatch' = firstB,
       pendingA' = pendingA - firstA,
       pendingB' = pendingB - firstB,
       resumePending' = (pendingA - firstA + pendingB - firstB > 0),
@@ -324,7 +328,8 @@ module stream_sub_fusing_boundary_contract {
   }
 
   val turnBounded = ranThisTurn <= ACTOR_LIMIT
-  val shellCapped = firstBatch <= SHELL_LIMIT
+  // The callback itself is no event of the shell (ActorGraphInterpreter.scala:634-644).
+  val shellCapped = firstBatch <= 1 + SHELL_LIMIT
   val pendingHasResume = pendingA + pendingB == 0 or resumePending
   val insideNeedsNoTurn = insideTurns <= 1
   val elementsConserved = sent == delivered + oldest + newest
