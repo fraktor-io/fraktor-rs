@@ -67,7 +67,7 @@ pub(super) const SUITES: &[Suite] = &[
   Suite {
     shards: Shards::One(1),
     step:   "Persistence std driver MBT",
-    args:   &["-p", "fraktor-persistence-adaptor-std", "--test", "quint_replays"],
+    args:   &["-p", "fraktor-persistence-adaptor-std", "--lib", "--test", "quint_replays"],
     filter: None,
   },
   Suite {
