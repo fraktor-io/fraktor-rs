@@ -12,7 +12,9 @@
 //   the clock before it empties the queue (`actor/LightArrayRevolverScheduler.scala:332-337`),
 //   so that time may lie before the call. It is never older than the oldest time
 //   that a thread still holds at the call. The task runs no earlier than its delay
-//   after that (291-296).
+//   after that (291-296). Pekko has one `timerThread` (267), so there it is the read
+//   of that thread. Several threads that hold a time have no counterpart in Pekko
+//   (#3044, `docs/pekko-differences/3044-concurrent-wheel-stepping.yaml`).
 // - `ranTwice`: a task that is scheduled once runs once (344-355).
 // - `sleptLong`: a thread sleeps up to the next tick, which is at most one tick
 //   away (333-338).

@@ -496,4 +496,43 @@ module scheduler_clock_read {
       .then(lockStep(2))
       .then(bugSleepsLong(1))
       .expect(slept == 2 and not(sleepsAtMostOneTick))
+
+  // Tells the contract of a step that the model does not take. It is part of no
+  // `step`, and shows below that each promise can break.
+  action tellOnly(tasks: Set[int], at: int, sleep: int): bool = all {
+    told' = contract::steps(told, tasks, at, sleep),
+    byHand' = byHand,
+    now' = now,
+    wheel' = wheel,
+    reading1' = reading1,
+    reading2' = reading2,
+    scheduled' = scheduled,
+    queued' = queued,
+    filed' = filed,
+    fired' = fired,
+    early' = early,
+    slept' = slept,
+    lastAction' = "tellOnly",
+  }
+
+  run contractRejectsAnEarlyRunTest =
+    initWith(false)
+      .then(schedule(2))
+      .then(tellOnly(Set(1), 1, 0))
+      .expect(told.ranEarly and not(contractKept))
+
+  run contractRejectsASecondRunTest =
+    initWith(false)
+      .then(schedule(1))
+      .then(tellOnly(Set(1), 1, 0))
+      .expect(contractKept)
+      .then(tellOnly(Set(1), 1, 0))
+      .expect(told.ranTwice and not(contractKept))
+
+  run contractRejectsALongSleepTest =
+    initWith(false)
+      .then(tellOnly(Set(), 0, 1))
+      .expect(contractKept)
+      .then(tellOnly(Set(), 0, 2))
+      .expect(told.sleptLong and not(contractKept))
 }
