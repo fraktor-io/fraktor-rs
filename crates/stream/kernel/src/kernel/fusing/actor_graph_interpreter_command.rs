@@ -27,10 +27,9 @@ use crate::kernel::boundary::SendBox;
 
 /// Control messages waking the [`ActorGraphInterpreter`](super::ActorGraphInterpreter) island actor.
 pub(crate) enum ActorGraphInterpreterCommand {
-  /// One or more async inputs were enqueued on a hosted shell's `AsyncInputQueue`.
-  AsyncInput,
-  /// Cross-island boundary signal (`OnNext`, `OnNextBatch`, `OnComplete`, `OnError`,
-  /// `RequestMore`, `Cancel`) delivered via the actor mailbox (`ActorGraphInterpreter.BoundaryEvent`).
+  /// One event for one stage of one hosted shell (`ActorGraphInterpreter.BoundaryEvent`): a signal
+  /// of another island (`OnNext`, `OnNextBatch`, `OnComplete`, `OnError`, `RequestMore`, `Cancel`) or
+  /// an `AsyncInput`.
   BoundaryEvent(SendBox<BoundaryEnvelope>),
   /// Registers a subfused [`GraphInterpreterShell`] on this island actor (`registerShell`).
   RegisterShell(SendBox<Box<GraphInterpreterShell>>),
@@ -38,6 +37,9 @@ pub(crate) enum ActorGraphInterpreterCommand {
   TimerTick,
   /// A stage scheduled a timer; synchronize the actor's scheduler timer with the earliest deadline.
   RescheduleTimers,
+  /// Continues a suspended shell that spent the turn's limit, in a turn of its own
+  /// (`ActorGraphInterpreter.ResumeShell`, `ActorGraphInterpreter.scala:654-662,860`).
+  ResumeShell(u64),
   /// Yielded turn resume (`ActorGraphInterpreter.Resume`, `ActorGraphInterpreter.scala:1052-1054`).
   Resume,
   /// Stop the island actor abruptly, invoking `post_stop` to abort any live shells.
@@ -47,11 +49,11 @@ pub(crate) enum ActorGraphInterpreterCommand {
 impl fmt::Debug for ActorGraphInterpreterCommand {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self {
-      | Self::AsyncInput => f.write_str("AsyncInput"),
       | Self::BoundaryEvent(_) => f.write_str("BoundaryEvent(..)"),
       | Self::RegisterShell(_) => f.write_str("RegisterShell(..)"),
       | Self::TimerTick => f.write_str("TimerTick"),
       | Self::RescheduleTimers => f.write_str("RescheduleTimers"),
+      | Self::ResumeShell(shell_id) => write!(f, "ResumeShell({shell_id})"),
       | Self::Resume => f.write_str("Resume"),
       | Self::Shutdown => f.write_str("Shutdown"),
     }

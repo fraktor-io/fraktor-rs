@@ -221,12 +221,12 @@ impl Harness {
         // A new actor takes the turn again with one event more, and shows how that turn ends.
         self.enqueued += 1;
         let mut hosted = HostedIsland::start(LIMIT, 1, 1);
-        hosted.send(0, self.enqueued, false);
-        assert!(!hosted.step_working_turn().is_empty());
+        hosted.send(&[0], self.enqueued, 0);
+        assert!(!hosted.take_turn().is_empty());
         self.hosted = Some(hosted);
       },
       | Action::HandleResume => {
-        let ran = self.hosted.as_mut().expect("hosted island").step_working_turn();
+        let ran = self.hosted.as_mut().expect("hosted island").take_turn();
         assert!(!ran.is_empty(), "Resume continues the queued work");
       },
       | Action::ReceiveAndDrainBatch => {

@@ -17,7 +17,7 @@
 //! What every handle of one async callback shares (`ConcurrentAsyncCallback`,
 //! `GraphStage.scala:1462-1530`).
 
-use alloc::{boxed::Box, vec::Vec};
+use alloc::{boxed::Box, collections::VecDeque};
 use core::mem;
 
 use fraktor_stream_kernel_domain::async_slots::{AsyncCallbackPhase, AsyncInvokeDecision};
@@ -25,7 +25,7 @@ use fraktor_stream_kernel_domain::async_slots::{AsyncCallbackPhase, AsyncInvokeD
 use super::{AsyncCallbackLifecycle, CallbackState, FeedbackPromise, StopLeftovers, TrackedFeedback};
 use crate::kernel::{
   error::{StreamDetachedError, StreamError},
-  stage::{AsyncBinding, InputAction, StageContext},
+  stage::{AsyncBinding, AsyncInput, InputAction, StageContext},
   sync::{Arc, LockCell, Weak},
 };
 
@@ -56,12 +56,17 @@ impl<T: Send + 'static> CallbackShared<T> {
     self.state.with(|state| state.before_start.len())
   }
 
-  /// Queues, dispatches or rejects `event` (`invokeWithPromise`). Every event of this callback
-  /// enters the interpreter's queue under the callback's lock, so the events keep their order
-  /// even when `onStart` flushes the ones that came early.
-  pub(crate) fn enqueue(self: &Arc<Self>, event: T, promise: Option<FeedbackPromise>) {
+  /// Queues, dispatches or rejects `event` (`invokeWithPromise`). An interpreter without an actor
+  /// gets it under the callback's lock, so that a stop discards it; an actor gets it as a message
+  /// once the lock is released.
+  pub(crate) fn enqueue(
+    self: &Arc<Self>,
+    event: T,
+    promise: Option<FeedbackPromise>,
+    input: fn(usize, InputAction) -> AsyncInput,
+  ) {
     let mut item = Some((event, promise));
-    let mut woken = None;
+    let mut hosted = None;
     let rejected: Option<Pending<T>> = self.state.with(|state| match state.phase.on_invoke() {
       | AsyncInvokeDecision::Queue => {
         if let Some((event, promise)) = item.take() {
@@ -75,8 +80,8 @@ impl<T: Send + 'static> CallbackShared<T> {
         match (target, item.take()) {
           | (Some((queue, stage)), Some((event, promise))) => {
             let tracked = state.track(promise);
-            queue.push(stage, self.action(event, tracked));
-            woken = Some(queue);
+            let returned = queue.queue_or_return(input(stage, self.action(event, tracked)));
+            hosted = returned.map(|input| (queue, input));
             None
           },
           | (_, rest) => rest.map(|(event, promise)| (event, promise.map(|promise| (0, promise)))),
@@ -84,45 +89,19 @@ impl<T: Send + 'static> CallbackShared<T> {
       },
       | AsyncInvokeDecision::Reject => item.take().map(|(event, promise)| (event, promise.map(|promise| (0, promise)))),
     });
-    if let Some(queue) = woken {
-      queue.wake();
+    if let Some((queue, input)) = hosted {
+      queue.send(input);
     }
-    if let Some((event, promise)) = rejected {
-      drop(event);
-      if let Some((_, promise)) = promise {
-        promise.complete(Err(Self::detached()));
-      }
+    if let Some(rejected) = rejected {
+      Self::reject(rejected);
     }
   }
 
-  /// Dispatches `event` as a cross-island `BoundaryEvent` mailbox message when the target stage
-  /// is running inside an `ActorGraphInterpreter`, queueing before start or dropping after stop.
-  pub(crate) fn enqueue_boundary(self: &Arc<Self>, event: T) {
-    let mut item = Some(event);
-    let mut dispatch = None;
-    let rejected: Option<T> = self.state.with(|state| match state.phase.on_invoke() {
-      | AsyncInvokeDecision::Queue => {
-        if let Some(event) = item.take() {
-          state.before_start.push_back((event, None));
-        }
-        None
-      },
-      | AsyncInvokeDecision::Dispatch => {
-        let target = state.binding.as_ref().and_then(|binding| binding.queue().upgrade().map(|q| (q, binding.stage())));
-        match (target, item.take()) {
-          | (Some((queue, stage)), Some(event)) => {
-            dispatch = Some((queue, stage, self.action(event, None)));
-            None
-          },
-          | (_, rest) => rest,
-        }
-      },
-      | AsyncInvokeDecision::Reject => item.take(),
-    });
-    if let Some((queue, stage, action)) = dispatch {
-      queue.dispatch_boundary(stage, action);
+  fn reject((event, promise): Pending<T>) {
+    drop(event);
+    if let Some((_, promise)) = promise {
+      promise.complete(Err(Self::detached()));
     }
-    drop(rejected);
   }
 
   /// Returns whether the stage stopped, so that a new feedback fails at once (`addToWaiting`).
@@ -153,35 +132,32 @@ impl<T: Send + 'static> CallbackShared<T> {
     }
   }
 
-  /// Hands the events that came before the start to the interpreter, in order (`onStart`).
+  /// Hands the events that came before the start to the interpreter, in order (`onStart`). Events
+  /// that arrive in the meantime keep waiting, so that none overtakes them; the callback runs once
+  /// none is left (`GraphStage.scala:1468-1480`).
   fn start_on(self: &Arc<Self>, binding: &AsyncBinding) {
-    let mut woken = None;
-    let orphaned: Vec<Pending<T>> = self.state.with(|state| {
-      state.phase = state.phase.on_start();
-      if state.phase != AsyncCallbackPhase::Running {
-        return Vec::new();
+    loop {
+      let early = self.state.with(|state| {
+        let started = state.phase.on_start();
+        if started == AsyncCallbackPhase::Running && state.before_start.is_empty() {
+          state.phase = started;
+          state.binding = Some(binding.clone());
+        }
+        if started == AsyncCallbackPhase::Running {
+          mem::take(&mut state.before_start)
+        } else {
+          VecDeque::new()
+        }
+      });
+      if early.is_empty() {
+        return;
       }
-      state.binding = Some(binding.clone());
-      let early = mem::take(&mut state.before_start);
-      match binding.queue().upgrade() {
-        | Some(queue) => {
-          let queued = !early.is_empty();
-          for (event, promise) in early {
-            queue.push(binding.stage(), self.action(event, promise));
-          }
-          woken = queued.then_some(queue);
-          Vec::new()
-        },
-        | None => early.into_iter().collect(),
-      }
-    });
-    if let Some(queue) = woken {
-      queue.wake();
-    }
-    for (event, promise) in orphaned {
-      drop(event);
-      if let Some((_, promise)) = promise {
-        promise.complete(Err(Self::detached()));
+      let queue = binding.queue().upgrade();
+      for (event, promise) in early {
+        match &queue {
+          | Some(queue) => queue.send(AsyncInput::callback(binding.stage(), self.action(event, promise))),
+          | None => Self::reject((event, promise)),
+        }
       }
     }
   }

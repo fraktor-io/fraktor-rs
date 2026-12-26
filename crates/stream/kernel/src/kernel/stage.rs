@@ -20,6 +20,7 @@
 mod async_binding;
 mod async_input;
 mod async_input_queue;
+mod async_input_route;
 pub mod callback;
 mod cancellation_strategy;
 mod create_context;
@@ -35,6 +36,7 @@ mod wake_gate;
 pub(crate) use async_binding::AsyncBinding;
 pub(crate) use async_input::{AsyncInput, InputAction};
 pub use async_input_queue::AsyncInputQueue;
+pub(crate) use async_input_route::{AsyncInputHost, AsyncInputRoute};
 pub use cancellation_strategy::CancellationStrategy;
 pub use create_context::CreateContext;
 pub use in_handler::InHandler;

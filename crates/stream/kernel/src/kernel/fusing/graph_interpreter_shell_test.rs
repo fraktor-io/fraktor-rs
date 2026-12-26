@@ -29,7 +29,7 @@ use crate::{
     error::StreamError,
     interpreter::{Connection, GraphInterpreter},
     shape::{InletId, OutletId},
-    stage::{callback::AsyncCallback, InHandler, OutHandler, StageContext, StageLogic},
+    stage::{callback::AsyncCallback, AsyncInput, InHandler, OutHandler, StageContext, StageLogic},
     stage_actor::{StageActorReceive, StreamSupervisor},
     sync::Arc,
     tests::QueueBoundary,
@@ -77,30 +77,45 @@ fn endless_shell(timers: &StageTimerRegistry, pushes: &Arc<AtomicUsize>) -> (Gra
   (shell, callback)
 }
 
+/// Takes the oldest input that waits for the shell's owner, as the hosting actor's mailbox does.
+fn next_input(shell: &GraphInterpreterShell) -> AsyncInput {
+  shell.interpreter.as_ref().expect("interpreter").async_inputs().pop().expect("a queued input")
+}
+
 #[test]
-fn drive_step_charges_the_events_async_inputs_and_timers_run_against_the_budget() {
-  for timed in [false, true] {
-    let clock = Arc::new(ManualClock::new(Duration::ZERO));
-    let timers = StageTimerRegistry::new(SharedClock::new(clock.clone()));
-    let pushes = Arc::new(AtomicUsize::new(0));
-    let (mut shell, callback) = endless_shell(&timers, &pushes);
-    for key in 1..=3 {
-      if timed {
-        timers.stage_timers(0).schedule_once(TimerKey::new(key), Duration::from_millis(1));
-      } else {
-        callback.invoke(());
-      }
-    }
-    clock.advance(Duration::from_millis(2));
-    let (spent, _) = shell.drive_step(BUDGET, timed);
-    let pushed = pushes.load(Ordering::SeqCst);
-    assert!(spent <= BUDGET && pushed <= BUDGET, "timed={timed}: spent {spent}, pushed {pushed}, budget {BUDGET}");
-    assert!(shell.has_pending_work(), "timed={timed}: the rest of the work waits for the next turn");
+fn process_event_gives_every_async_input_the_full_limit() {
+  let timers = StageTimerRegistry::new(SharedClock::new(Arc::new(ManualClock::new(Duration::ZERO))));
+  let pushes = Arc::new(AtomicUsize::new(0));
+  let (mut shell, callback) = endless_shell(&timers, &pushes);
+  for _ in 0..3 {
+    callback.invoke(());
+  }
+  for input in 1..=3 {
+    let before = pushes.load(Ordering::SeqCst);
+    let event = next_input(&shell);
+    assert_eq!(shell.process_event(event, BUDGET), (BUDGET, true), "input {input} spends a limit of its own");
+    assert!(pushes.load(Ordering::SeqCst) > before, "input {input} is followed by events");
   }
 }
 
 #[test]
-fn drive_step_runs_a_live_input_queued_behind_inputs_of_a_stopped_stage() {
+fn drive_step_charges_the_events_timers_run_against_the_budget() {
+  let clock = Arc::new(ManualClock::new(Duration::ZERO));
+  let timers = StageTimerRegistry::new(SharedClock::new(clock.clone()));
+  let pushes = Arc::new(AtomicUsize::new(0));
+  let (mut shell, _callback) = endless_shell(&timers, &pushes);
+  for key in 1..=3 {
+    timers.stage_timers(0).schedule_once(TimerKey::new(key), Duration::from_millis(1));
+  }
+  clock.advance(Duration::from_millis(2));
+  let (spent, _) = shell.drive_step(BUDGET, true);
+  let pushed = pushes.load(Ordering::SeqCst);
+  assert!(spent <= BUDGET && pushed <= BUDGET, "spent {spent}, pushed {pushed}, budget {BUDGET}");
+  assert!(shell.has_pending_work(), "the rest of the work waits for the next turn");
+}
+
+#[test]
+fn process_event_charges_an_input_of_a_stopped_stage_and_runs_nothing() {
   let mut done = StageLogic::new(vec![], vec![]);
   done.set_pre_start(|cx| {
     cx.complete_stage();
@@ -119,17 +134,17 @@ fn drive_step_runs_a_live_input_queued_behind_inputs_of_a_stopped_stage() {
   });
   let mut shell = GraphInterpreterShell::with_interpreter(1, "stale", GraphInterpreter::new(vec![done, live], vec![]));
   shell.init();
-  let queue = shell.interpreter.as_ref().expect("interpreter").async_inputs();
-  queue.schedule_stage_actor_drain(0);
-  queue.schedule_stage_actor_drain(0);
+  // `AsyncInput.execute` charges one whether the stage still runs or not (`:624-650`).
+  assert_eq!(shell.process_event(AsyncInput::StageActorDrain { stage: 0 }, 2), (1, false));
   callback.invoke(());
-  shell.drive_step(2, false);
-  assert_eq!(ran.load(Ordering::SeqCst), 1, "the live input must not be stranded behind dropped inputs");
+  let event = next_input(&shell);
+  assert_eq!(shell.process_event(event, 2), (1, false));
+  assert_eq!(ran.load(Ordering::SeqCst), 1);
   assert!(!shell.has_pending_work());
 }
 
 #[test]
-fn drive_step_charges_each_lazy_stage_actor_message_to_the_budget() {
+fn process_event_charges_each_lazy_stage_actor_message_to_the_budget() {
   let system = ActorSystem::new("ShellLazyBudget", Arc::new(QueueBoundary::new()));
   let supervisor = StreamSupervisor::start(&system).expect("stream supervisor");
   let mut idle = StageLogic::new(vec![], vec![]);
@@ -151,10 +166,11 @@ fn drive_step_charges_each_lazy_stage_actor_message_to_the_budget() {
   for value in 1..=3 {
     actor.tell(value, actor.no_sender());
   }
-  let (spent, _) = shell.drive_step(2, false);
+  let drain = next_input(&shell);
+  let (spent, _) = shell.process_event(drain, 2);
   assert_eq!((spent, received.lock().expect("log").clone()), (2, vec![1, 2]), "two handlers fit a budget of two");
-  assert!(shell.has_pending_work(), "the third message waits for the next turn");
-  assert_eq!(shell.drive_step(2, false).0, 1);
+  let drain = next_input(&shell);
+  assert_eq!(shell.process_event(drain, 2).0, 1, "the third message comes with a drain of its own");
   assert_eq!(*received.lock().expect("log"), [1, 2, 3]);
 }
 
@@ -245,7 +261,7 @@ fn complete_and_try_abort_clear_timers_scheduled_during_post_stop() {
 /// (such as `Sink.cancelled` cancelling its inlet) execute in `runBatch` before any `AsyncInput`
 /// queued during `preStart` is delivered.
 #[test]
-fn drive_step_executes_pre_start_sync_events_before_queued_async_inputs() {
+fn process_event_executes_pre_start_sync_events_before_the_async_input() {
   let async_ran = Arc::new(AtomicUsize::new(0));
   let async_ran_cb = async_ran.clone();
   let mut source = StageLogic::new(vec![], vec![0]);
@@ -265,7 +281,8 @@ fn drive_step_executes_pre_start_sync_events_before_queued_async_inputs() {
   let interpreter = GraphInterpreter::new(vec![source, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
   let mut shell = GraphInterpreterShell::with_interpreter(1, "pre-start-cancel", interpreter);
   shell.init();
-  let (_, needs_short_circuit) = shell.drive_step(16, true);
+  let event = next_input(&shell);
+  let (_, needs_short_circuit) = shell.process_event(event, 16);
   assert!(!needs_short_circuit, "completed shell must not request short-circuit resume");
   assert!(shell.is_interpreter_done(), "downstream pre_start cancel must complete the shell");
   assert_eq!(
@@ -278,7 +295,7 @@ fn drive_step_executes_pre_start_sync_events_before_queued_async_inputs() {
 /// `ActorGraphInterpreter.scala:810-836`: after the start batch, an `AsyncInput` runs its handler
 /// before the interpreter events that an earlier batch left behind.
 #[test]
-fn drive_step_runs_an_async_input_before_the_events_left_by_an_earlier_batch() {
+fn process_event_runs_an_async_input_before_the_events_left_by_an_earlier_batch() {
   let ran = Arc::new(AtomicUsize::new(0));
   let seen = ran.clone();
   let (mut source, mut sink) = (StageLogic::new(vec![], vec![0]), StageLogic::new(vec![0], vec![]));
@@ -296,13 +313,14 @@ fn drive_step_runs_an_async_input_before_the_events_left_by_an_earlier_batch() {
   assert_eq!(shell.drive_step(1, false).0, 1, "the start batch runs the pull");
   assert!(shell.has_pending_work(), "the push waits for the next batch");
   callback.invoke(());
-  assert_eq!(shell.drive_step(1, false).0, 1);
+  let event = next_input(&shell);
+  assert_eq!(shell.process_event(event, 1), (1, true));
   assert_eq!(ran.load(Ordering::SeqCst), 1, "the callback must not wait behind the push");
 }
 
 /// `ActorGraphInterpreter.scala:1027-1031`: the event that starts a shell runs after the start batch.
 #[test]
-fn process_boundary_event_runs_the_start_batch_before_the_event() {
+fn process_event_runs_the_start_batch_before_the_event() {
   let ran = Arc::new(AtomicUsize::new(0));
   let seen = ran.clone();
   let source = StageLogic::new(vec![], vec![0]);
@@ -318,7 +336,7 @@ fn process_boundary_event_runs_the_start_batch_before_the_event() {
     seen.fetch_add(1, Ordering::SeqCst);
     Ok(())
   });
-  assert_eq!(shell.process_boundary_event(0, event, 16), (1, false), "the cancel is charged once");
+  assert_eq!(shell.process_event(AsyncInput::boundary(0, event), 16), (1, false), "the cancel is charged once");
   assert!(shell.is_interpreter_done());
   assert_eq!(ran.load(Ordering::SeqCst), 0, "the event finds its stage stopped by the start batch");
 }

@@ -22,7 +22,7 @@ use fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase;
 
 use super::{AsyncFeedback, CallbackShared, CallbackWaker, FeedbackPromise};
 use crate::kernel::{
-  stage::WakeGate,
+  stage::{AsyncInput, WakeGate},
   sync::{Arc, Weak},
 };
 
@@ -56,7 +56,7 @@ impl<T: Send + 'static> AsyncCallback<T> {
   /// Sends `event` to the stage (`invoke`).
   pub fn invoke(&self, event: T) {
     if let Some(shared) = self.shared.upgrade() {
-      shared.enqueue(event, None);
+      shared.enqueue(event, None, AsyncInput::callback);
     }
   }
 
@@ -64,7 +64,7 @@ impl<T: Send + 'static> AsyncCallback<T> {
   /// (`ActorGraphInterpreter.scala:179-203,551-557`).
   pub(crate) fn invoke_boundary(&self, event: T) {
     if let Some(shared) = self.shared.upgrade() {
-      shared.enqueue_boundary(event);
+      shared.enqueue(event, None, AsyncInput::boundary);
     }
   }
 
@@ -77,7 +77,7 @@ impl<T: Send + 'static> AsyncCallback<T> {
     };
     let promise = FeedbackPromise::new();
     let feedback = promise.feedback();
-    shared.enqueue(event, Some(promise));
+    shared.enqueue(event, Some(promise), AsyncInput::callback);
     feedback
   }
 

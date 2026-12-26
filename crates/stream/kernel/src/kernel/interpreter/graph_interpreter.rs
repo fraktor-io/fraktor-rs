@@ -41,7 +41,7 @@ use crate::kernel::{
   error::{AbruptTerminationError, StreamError},
   materializer::SubFusingActorMaterializer,
   shape::{InletId, OutletId},
-  stage::{AsyncBinding, AsyncInput, AsyncInputQueue, InputAction, StageContext, StageLogic},
+  stage::{AsyncBinding, AsyncInput, AsyncInputHost, AsyncInputQueue, StageContext, StageLogic},
   stage_actor::{StageActorInput, StreamSupervisor},
   sync::Arc,
 };
@@ -128,7 +128,8 @@ impl GraphInterpreter {
     let message = format!("Processor actor [{}] terminated abruptly", supervisor.actor_ref().path());
     let id = supervisor.hold_abort(Box::new(move || {
       if let Some(queue) = queue.upgrade() {
-        queue.push_abort(StreamError::from_error(AbruptTerminationError::new(message.clone())));
+        let error = StreamError::from_error(AbruptTerminationError::new(message.clone()));
+        queue.send(AsyncInput::Abort { error });
       }
     }));
     if let Some(id) = id {
@@ -297,20 +298,12 @@ impl GraphInterpreter {
     &self.async_inputs
   }
 
-  pub(crate) fn bind_async_waker(&self, waker: Arc<dyn Fn() + Send + Sync>) {
-    self.async_inputs.set_waker(waker);
+  pub(crate) fn bind_async_host(&self, host: &AsyncInputHost) {
+    self.async_inputs.bind_host(host);
   }
 
-  pub(crate) fn bind_boundary_dispatcher(&self, dispatcher: Arc<dyn Fn(usize, InputAction) + Send + Sync>) {
-    self.async_inputs.set_boundary_dispatcher(dispatcher);
-  }
-
-  pub(crate) fn clear_async_waker(&self) {
-    self.async_inputs.clear_waker();
-  }
-
-  pub(crate) fn clear_async_wake(&self) {
-    self.async_inputs.clear_wake();
+  pub(crate) fn clear_async_host(&self) {
+    self.async_inputs.clear_host();
   }
 
   /// Returns how many events [`execute`](Self::execute) has run so far, wrapping on overflow.
@@ -325,24 +318,22 @@ impl GraphInterpreter {
   pub fn run_async_inputs(&mut self, input_limit: usize, event_limit: usize) -> usize {
     let mut ran = 0;
     for _ in 0..input_limit {
-      let Some(handlers) = self.run_next_async_input(event_limit) else {
+      let Some(input) = self.async_inputs.pop() else {
         break;
       };
-      ran += usize::from(handlers > 0);
+      ran += usize::from(self.run_async_input(input, event_limit) > 0);
     }
     ran
   }
 
-  /// Runs the next queued async input with up to `event_limit` units of work beyond its own and
-  /// returns the handlers it ran: one per input, one per lazy stage-actor message, and none for a
-  /// dropped input. Returns `None` when no input is queued.
-  pub(crate) fn run_next_async_input(&mut self, event_limit: usize) -> Option<usize> {
-    let input = self.async_inputs.pop()?;
-    let handlers = match input {
-      | AsyncInput::Callback { stage, action } => {
+  /// Runs `input` with up to `event_limit` units of work beyond its own and returns the handlers it
+  /// ran: one per input, one per lazy stage-actor message, and none for a dropped input.
+  pub(crate) fn run_async_input(&mut self, input: AsyncInput, event_limit: usize) -> usize {
+    match input {
+      | AsyncInput::Callback { stage, action } | AsyncInput::Boundary { stage, action } => {
         if !self.initialized || self.finished || self.stages[stage].is_finalized() {
           drop(action);
-          return Some(0);
+          return 0;
         }
         self.invoke_stage_callback(stage, action);
         self.execute(event_limit);
@@ -350,19 +341,18 @@ impl GraphInterpreter {
       },
       | AsyncInput::StageActorDrain { stage } => {
         if !self.initialized || self.finished || self.stages[stage].is_finalized() {
-          return Some(0);
+          return 0;
         }
         self.drain_stage_actor(stage, event_limit).max(1)
       },
       | AsyncInput::Abort { error } => {
         if self.finished || self.is_completed() {
-          return Some(0);
+          return 0;
         }
         self.try_abort(error);
         1
       },
-    };
-    Some(handlers)
+    }
   }
 
   fn discard_async_inputs(&self, stage: usize) {
@@ -465,7 +455,7 @@ impl GraphInterpreter {
       }
     }
     // Every stage stopped: the queued inputs are dropped at once, outside the queue's lock.
-    self.async_inputs.clear_waker();
+    self.async_inputs.clear_host();
     let discarded = self.async_inputs.take_all();
     drop(discarded);
     self.active_stage = None;

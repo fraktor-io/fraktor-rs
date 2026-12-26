@@ -810,61 +810,24 @@ fn cancellation_waits_for_earlier_source_work() {
       let cancels = (m.cancel_callbacks.load(SeqCst), m.cancel_events.load(SeqCst));
       (sources, pending, limit, resume, cancels, m.post_stop.load(SeqCst))
     };
-    assert_eq!(step(), (1, 1, 0, true, (0, 0), 0));
+    assert_eq!(step(), (1, 1, 0, false, (0, 0), 0), "the pull waits in a ResumeShell of its own");
     sub.cancel();
     assert!(m.cancel_posted.load(SeqCst));
     assert_eq!(m.pushes.load(SeqCst), 1);
     if due {
       m.clock_nanos.store(SEEDED_TIMER_DELAY.as_nanos() as u64, SeqCst);
-      assert_eq!(step(), (1, 0, 0, true, (0, 0), 0), "timer and queued pull");
-      assert_eq!(m.timer_fires.load(SeqCst), 1);
-      assert_eq!(step(), (1, 0, 0, true, (0, 0), 0), "one wake without budget");
-      assert_eq!(m.pushes.load(SeqCst), 1);
-      assert_eq!(step(), (2, 1, 0, true, (0, 0), 0), "source pushes and the boundary pulls again");
-      assert_eq!(bnd.remaining_demand(), 1);
-    } else if earlier == 1 {
-      assert_eq!(step(), (2, 0, 0, true, (0, 0), 0), "source callback and queued pull");
-      assert_eq!(step(), (2, 0, 0, true, (0, 0), 0), "cancel wake without budget");
     }
+    if earlier == 1 {
+      assert_eq!(step(), (2, 0, 0, false, (0, 0), 0), "source callback and queued pull");
+    }
+    let left = if earlier == 1 { SYNC_LIMIT } else { SYNC_LIMIT - 1 };
+    assert_eq!(step(), (1 + earlier, 0, left, false, (0, 0), 0), "ResumeShell comes before the cancellation");
     assert_eq!(step(), (1 + earlier, 0, 0, false, (1, 1), 1), "cancel callback and event");
-    assert_eq!(m.pushes.load(SeqCst), if due { 2 } else { 1 });
+    assert_eq!(m.timer_fires.load(SeqCst), 0, "a due timer ticks behind the cancellation");
+    assert_eq!(m.pushes.load(SeqCst), 1);
     assert_eq!(m.delivered.load(SeqCst), 1);
     assert!(driver.is_terminated());
   }
-}
-
-#[test]
-fn cancellation_wake_is_consumed_once_when_a_timer_drains_the_pull() {
-  let mut h = Harness::new();
-  for action in [
-    Action::StartDriver,
-    Action::ScheduleStageTimer,
-    Action::BoundaryRequest,
-    Action::BoundaryRequest,
-    Action::EnqueueAsyncInput,
-    Action::EnqueueAsyncInput,
-    Action::DeliverAsyncWake,
-    Action::BoundaryCancel,
-    Action::ClockAdvanceDue,
-  ] {
-    h.apply(action);
-  }
-  let timer = h.apply(Action::HandleResume);
-  assert!(timer.wake_scheduled && timer.resume_pending);
-  assert_eq!((timer.timer_fires, timer.async_pending, timer.pending_events, timer.current_limit), (1, 1, 0, 0));
-  let wake = h.apply(Action::DeliverAsyncWake);
-  assert!(!wake.wake_scheduled && wake.resume_pending);
-  assert_eq!((wake.async_pending, wake.current_limit), (1, 0));
-  let source = h.apply(Action::HandleResume);
-  assert_eq!((source.async_pending, source.pending_events, source.current_limit), (0, 1, 0));
-  assert!(source.resume_pending && !source.wake_scheduled);
-  assert_eq!(h.m.cancel_callbacks.load(SeqCst), 0);
-  let done = h.apply(Action::HandleResume);
-  assert_eq!(done.driver_state, "Stopped");
-  assert_eq!((done.current_limit, done.pending_events, done.delivered_count, done.post_stop_count), (0, 0, 1, 1));
-  assert!(!done.resume_pending && !done.wake_scheduled);
-  assert_eq!(h.m.cancel_callbacks.load(SeqCst), 1);
-  assert_eq!(h.m.cancel_events.load(SeqCst), 1);
 }
 
 #[test]
@@ -1617,7 +1580,7 @@ fn single_stage_and_nested_inner_dispatchers_override_the_graph_dispatcher() {
 }
 
 #[test]
-fn due_timer_does_not_starve_while_resume_is_pending() {
+fn due_timer_does_not_starve_while_callbacks_are_queued() {
   let mailbox = StepExecutor::default();
   let disp = Dispatchers::with_defaults().with_executor(STEPPED, Arc::new(mailbox.clone()), Throughput::new(1));
   let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(disp);
@@ -1662,7 +1625,7 @@ fn due_timer_does_not_starve_while_resume_is_pending() {
   sys.run_until_idle();
   assert!(mailbox.step(), "first async turn runs");
   sys.run_until_idle();
-  assert_eq!(async_runs.load(SeqCst), 2, "first turn exhausts SyncProcessingLimit(2)");
+  assert_eq!(async_runs.load(SeqCst), 1, "each callback takes a turn of its own");
 
   m.clock_nanos.fetch_add(TIMER_DELAY.as_nanos() as u64, SeqCst);
 
@@ -1683,7 +1646,7 @@ fn due_timer_does_not_starve_while_resume_is_pending() {
   drain(&mut sys);
   assert_eq!(
     fired, 1,
-    "due stage timer starved while Resume was continuously pending (async_runs={ran}, timer_fires={fired})"
+    "due stage timer starved while callbacks were continuously queued (async_runs={ran}, timer_fires={fired})"
   );
 }
 
@@ -1732,16 +1695,12 @@ fn queued_async_callback_does_not_starve_under_repeating_timer_with_limit_one() 
   sys.run_until_idle();
   assert!(mailbox.step(), "first async turn runs");
   sys.run_until_idle();
-  assert_eq!(
-    async_runs.load(SeqCst),
-    1,
-    "first turn exhausts SyncProcessingLimit(1) and leaves second callback queued"
-  );
+  assert_eq!(async_runs.load(SeqCst), 1, "the second callback waits for a turn of its own");
 
   m.clock_nanos.fetch_add(TIMER_DELAY.as_nanos() as u64, SeqCst);
 
   for _ in 0..10 {
-    if async_runs.load(SeqCst) >= 2 {
+    if async_runs.load(SeqCst) >= 2 && m.timer_fires.load(SeqCst) >= 1 {
       break;
     }
     m.clock_nanos.fetch_add(Duration::from_millis(1).as_nanos() as u64, SeqCst);

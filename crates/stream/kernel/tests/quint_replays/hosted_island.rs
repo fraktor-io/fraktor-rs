@@ -23,15 +23,101 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_stream_kernel::kernel::{
+  error::StreamError,
   fusing::{ActorGraphInterpreter, GraphInterpreterShell},
-  interpreter::GraphInterpreter,
-  stage::{callback::AsyncCallback, StageLogic},
+  interpreter::{Connection, GraphInterpreter},
+  shape::{InletId, OutletId},
+  stage::{callback::AsyncCallback, InHandler, OutHandler, StageContext, StageLogic},
 };
 use fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase;
 
 use super::{drive::drive_until, step_executor::StepExecutor};
 
 const STEPPED: &str = "stream-test.hosted-island";
+const IN0: InletId = InletId::new(0);
+const OUT0: OutletId = OutletId::new(0);
+
+/// What the callback of a worker does.
+#[derive(Clone)]
+struct Order {
+  /// The workers that get the same order from inside the callback.
+  then: Vec<usize>,
+  /// The callbacks that this worker takes in all. The first one sends the others.
+  callbacks: usize,
+  /// The interpreter events that the first callback causes.
+  events: usize,
+}
+
+type Workers = Arc<Mutex<Vec<AsyncCallback<Order>>>>;
+
+/// The ends of one connection. They pull and push until no event is left to run.
+#[derive(Clone)]
+struct Loop {
+  worker: usize,
+  left: Arc<Mutex<usize>>,
+  ran: Arc<Mutex<Vec<usize>>>,
+}
+
+impl Loop {
+  /// Records one event and returns whether another one follows.
+  fn run_event(&self) -> bool {
+    self.ran.lock().unwrap().push(self.worker);
+    let mut left = self.left.lock().unwrap();
+    *left -= 1;
+    *left > 0
+  }
+
+  fn interpreter(self, workers: &Workers) -> GraphInterpreter {
+    let (mut source, mut sink) = (StageLogic::new(vec![], vec![0]), StageLogic::new(vec![0], vec![]));
+    source.set_out_handler(0, Box::new(self.clone()));
+    sink.set_in_handler(0, Box::new(self.clone()));
+    let all = Arc::clone(workers);
+    let callback = sink.async_callback(move |cx, order| self.obey(cx, order, &all));
+    workers.lock().unwrap().push(callback);
+    GraphInterpreter::new(vec![source, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))]).with_chase_limit(0)
+  }
+
+  fn obey(&self, cx: &mut StageContext<'_>, order: Order, workers: &Workers) -> Result<(), StreamError> {
+    self.ran.lock().unwrap().push(self.worker);
+    let worker = |index: usize| workers.lock().unwrap()[index].clone();
+    for _ in 1..order.callbacks {
+      worker(self.worker).invoke(Order { then: vec![], callbacks: 1, events: 0 });
+    }
+    if let Some((next, then)) = order.then.split_first() {
+      worker(*next).invoke(Order { then: then.to_vec(), ..order });
+    }
+    let events = {
+      let mut left = self.left.lock().unwrap();
+      *left += order.events;
+      *left
+    };
+    if events > 0 && !cx.has_been_pulled(IN0) && !cx.is_available_in(IN0) {
+      cx.pull(IN0).map_err(StreamError::from_protocol)?;
+    }
+    Ok(())
+  }
+}
+
+impl OutHandler for Loop {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    if self.run_event() {
+      cx.push(OUT0, ()).map_err(StreamError::from_protocol)
+    } else {
+      Ok(())
+    }
+  }
+}
+
+impl InHandler for Loop {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.grab::<()>(IN0)?;
+    if self.run_event() {
+      cx.pull(IN0).map_err(StreamError::from_protocol)
+    } else {
+      Ok(())
+    }
+  }
+}
 
 /// What the interpreter reports after its last turn.
 #[derive(Clone, Copy, Default)]
@@ -77,13 +163,14 @@ impl Actor for Marker {
   }
 }
 
-/// An island actor with one shell per worker. A worker's stage runs each callback it was sent, and
-/// a callback sent with `true` sends one more from inside the actor's turn.
+/// An island actor with one shell per worker. A worker's stage obeys each order it was sent.
 pub(crate) struct HostedIsland {
   system: ActorSystem,
   executor: StepExecutor,
   actor: ActorRef,
-  workers: Vec<(AsyncCallback<bool>, usize)>,
+  workers: Workers,
+  sent: Vec<usize>,
+  left: Vec<Arc<Mutex<usize>>>,
   ran: Arc<Mutex<Vec<usize>>>,
   turn: Arc<Mutex<Turn>>,
 }
@@ -94,25 +181,11 @@ impl HostedIsland {
     let executor = StepExecutor::default();
     let mut system = StepExecutor::system("HostedIsland", &[(STEPPED, &executor)]);
     let ran = Arc::new(Mutex::new(Vec::new()));
-    let (mut callbacks, mut shells) = (Vec::new(), Vec::new());
-    for worker in 0..workers {
-      let mut stage = StageLogic::new(vec![], vec![]);
-      stage.set_pre_start(|cx| {
-        cx.set_keep_going(true);
-        Ok(())
-      });
-      let (own, log) = (Arc::new(Mutex::new(None::<AsyncCallback<bool>>)), Arc::clone(&ran));
-      let again = Arc::clone(&own);
-      let callback = stage.async_callback(move |_, send_again| {
-        log.lock().unwrap().push(worker);
-        if send_again {
-          again.lock().unwrap().as_ref().expect("the callback is stored").invoke(false);
-        }
-        Ok(())
-      });
-      *own.lock().unwrap() = Some(callback.clone());
-      callbacks.push((callback, 0));
-      let interpreter = GraphInterpreter::new(vec![stage], vec![]);
+    let callbacks = Workers::default();
+    let left: Vec<Arc<Mutex<usize>>> = (0..workers).map(|_| Arc::default()).collect();
+    let mut shells = Vec::new();
+    for (worker, left) in left.iter().enumerate() {
+      let interpreter = Loop { worker, left: Arc::clone(left), ran: Arc::clone(&ran) }.interpreter(&callbacks);
       let shell = GraphInterpreterShell::with_interpreter(worker as u64, format!("worker-{worker}"), interpreter);
       shells.push(shell.with_input_buffer_max(input_buffer_max));
     }
@@ -126,36 +199,39 @@ impl HostedIsland {
     let actor = system.actor_of(props);
     StepExecutor::await_runs(&mut system, &[&executor]);
     executor.settle(&mut system);
-    Self { system, executor, actor, workers: callbacks, ran, turn }
+    Self { system, executor, actor, workers: callbacks, sent: vec![0; workers], left, ran, turn }
   }
 
-  /// Sends `count` callbacks to `worker` from outside the actor.
-  pub(crate) fn send(&mut self, worker: usize, count: usize, send_again: bool) {
-    let (callback, sent) = &mut self.workers[worker];
-    for _ in 0..count {
-      callback.invoke(send_again);
+  /// Sends one callback from outside the actor to the first of `workers`. It sends the next worker
+  /// the same order from the inside. Each of them takes `callbacks` callbacks, and then the
+  /// interpreter events that the first one caused.
+  pub(crate) fn send(&mut self, workers: &[usize], callbacks: usize, events: usize) {
+    let (first, then) = workers.split_first().expect("a worker");
+    for worker in workers {
+      self.sent[*worker] += callbacks + events;
     }
-    *sent += count * if send_again { 2 } else { 1 };
+    let first = self.workers.lock().unwrap()[*first].clone();
+    first.invoke(Order { then: then.to_vec(), callbacks, events });
   }
 
-  /// Takes turns until one ran a callback, and returns the workers in the order they ran.
-  pub(crate) fn step_working_turn(&mut self) -> Vec<usize> {
-    let before = self.ran_count();
-    while self.ran_count() == before && self.executor.step() {}
+  /// Takes one turn, and returns the workers in the order in which their callbacks and events ran.
+  pub(crate) fn take_turn(&mut self) -> Vec<usize> {
+    let before = self.ran.lock().unwrap().len();
+    assert!(self.executor.step(), "a message waits for the actor");
     self.ran.lock().unwrap()[before..].to_vec()
   }
 
-  fn ran_count(&self) -> usize {
-    self.ran.lock().unwrap().len()
-  }
-
-  /// Returns how many callbacks of `worker` still wait.
+  /// Returns how many callbacks and events of `worker` still wait.
   pub(crate) fn pending(&self, worker: usize) -> usize {
-    let (callback, sent) = &self.workers[worker];
-    if callback.phase() == AsyncCallbackPhase::Stopped {
+    if self.workers.lock().unwrap()[worker].phase() == AsyncCallbackPhase::Stopped {
       return 0;
     }
-    sent - self.ran.lock().unwrap().iter().filter(|ran| **ran == worker).count()
+    self.sent[worker] - self.ran.lock().unwrap().iter().filter(|ran| **ran == worker).count()
+  }
+
+  /// Returns how many interpreter events the callbacks of `worker` caused that did not run yet.
+  pub(crate) fn events_left(&self, worker: usize) -> usize {
+    *self.left[worker].lock().unwrap()
   }
 
   pub(crate) fn turn(&self) -> Turn {

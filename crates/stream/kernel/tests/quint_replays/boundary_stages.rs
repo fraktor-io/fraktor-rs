@@ -39,7 +39,12 @@ pub(crate) enum Command {
   Fail,
   Pull,
   Cancel,
+  /// Records `MARK` among what the sink got.
+  Mark,
 }
+
+/// Stands for a callback among the elements, which count from 100.
+pub(crate) const MARK: u32 = 0;
 
 /// What crossed the boundary, as the two stages saw it.
 #[derive(Default)]
@@ -62,7 +67,7 @@ pub(crate) fn command(shared: &Shared, command: Command) {
     let crossing = shared.lock().unwrap();
     match command {
       | Command::Emit(_) | Command::Fail => crossing.source.clone(),
-      | Command::Pull | Command::Cancel => crossing.sink.clone(),
+      | Command::Pull | Command::Cancel | Command::Mark => crossing.sink.clone(),
     }
   };
   callback.expect("the stage was created").invoke(command);
@@ -192,9 +197,14 @@ impl GraphStage for CommandedSink {
     logic.set_in_handler(0, Box::new(self.clone()));
     let eager = self.eager;
     logic.set_pre_start(move |cx| if eager { cx.pull(IN0).map_err(StreamError::from_protocol) } else { Ok(()) });
-    let callback = logic.async_callback(|cx, command| match command {
+    let shared = self.shared.clone();
+    let callback = logic.async_callback(move |cx, command| match command {
       | Command::Cancel => {
         cx.cancel(IN0, None);
+        Ok(())
+      },
+      | Command::Mark => {
+        shared.lock().unwrap().delivered.push(MARK);
         Ok(())
       },
       | _ => cx.pull(IN0).map_err(StreamError::from_protocol),

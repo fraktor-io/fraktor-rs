@@ -30,7 +30,7 @@ use crate::{
     interpreter::GraphInterpreter,
     materializer::{InterpreterSnapshot, LogicSnapshot, SubFusingActorMaterializer},
     shape::InletId,
-    stage::InputAction,
+    stage::{AsyncInput, AsyncInputHost},
     sync::Arc,
   },
 };
@@ -219,56 +219,48 @@ impl GraphInterpreterShell {
     }
   }
 
-  pub(crate) fn bind_wakers(&self, async_waker: Arc<dyn Fn() + Send + Sync>, timer_waker: Arc<dyn Fn() + Send + Sync>) {
+  pub(crate) fn bind_wakers(&self, host: &AsyncInputHost, timer_waker: Arc<dyn Fn() + Send + Sync>) {
     if let Some(interpreter) = self.interpreter.as_ref() {
-      interpreter.bind_async_waker(async_waker);
+      interpreter.bind_async_host(host);
     }
     if let Some(timers) = self.timers.as_ref() {
       timers.set_waker(timer_waker);
     }
   }
 
-  pub(crate) fn bind_boundary_dispatcher(&self, dispatcher: Arc<dyn Fn(usize, InputAction) + Send + Sync>) {
-    if let Some(interpreter) = self.interpreter.as_ref() {
-      interpreter.bind_boundary_dispatcher(dispatcher);
-    }
-  }
-
   pub(crate) fn clear_wakers(&self) {
     if let Some(interpreter) = self.interpreter.as_ref() {
-      interpreter.clear_async_waker();
+      interpreter.clear_async_host();
     }
     if let Some(timers) = self.timers.as_ref() {
       timers.clear_waker();
     }
   }
 
-  /// Processes a single cross-island `BoundaryEvent` targeting `stage_id` within the two-tier
-  /// `min(actor_limit, shell_event_limit)` budget (`SimpleBoundaryEvent.execute`,
-  /// `ActorGraphInterpreter.scala:70-79,839-885`).
+  /// Runs one `BoundaryEvent` of this shell with up to `actor_limit` units of work (`processEvent`,
+  /// `ActorGraphInterpreter.scala:786-789`). A boundary signal is free (`:70-79`). An async input
+  /// costs one of the actor's limit, also when its stage has stopped, and the events behind it run
+  /// within `min(actor_limit - 1, shell_event_limit)` (`:624-650,810-856`). The event itself always
+  /// runs, so it is not lost when the start batch spent the limit.
   ///
-  /// Returns `(spent, needs_short_circuit_resume)`.
-  pub(crate) fn process_boundary_event(
-    &mut self,
-    stage_id: usize,
-    action: InputAction,
-    actor_limit: usize,
-  ) -> (usize, bool) {
+  /// Returns `(spent, needs_resume)`.
+  pub(crate) fn process_event(&mut self, input: AsyncInput, actor_limit: usize) -> (usize, bool) {
     let started = self.run_start_batch(actor_limit);
-    let actor_limit = actor_limit.saturating_sub(started);
+    self.resume_scheduled = false;
+    let own = usize::from(!matches!(input, AsyncInput::Boundary { .. }));
+    let budget = self.batch_budget(actor_limit.saturating_sub(started + own));
     let Some(interp) = self.interpreter.as_mut() else {
       return (0, false);
     };
-    // An input that came first runs first, and the event waits behind it instead of being lost
-    // when the limit ends before its turn.
-    if actor_limit == 0 || !interp.async_inputs().is_empty() {
-      interp.async_inputs().push(stage_id, action);
-    } else {
-      // The event itself is free; only the interpreter events it causes count (`:70-79`).
-      interp.invoke_stage_callback(stage_id, action);
-    }
-    let (spent, needs_short_circuit) = self.drive_step(actor_limit, false);
-    (started + spent, needs_short_circuit)
+    let start = interp.executed_events();
+    let further = interp.run_async_input(input, budget).saturating_sub(1);
+    let spent = further + interp.executed_events().wrapping_sub(start);
+    interp.execute(budget.saturating_sub(spent));
+    interp.flush_outputs();
+    let spent = further + interp.executed_events().wrapping_sub(start);
+    self.track_cancellation_deadlines();
+    let needs_resume = self.finish_batch_resume();
+    ((started + own + spent).min(actor_limit), needs_resume)
   }
 
   /// Runs the batch that [`init`](Self::init) left to its caller, once, and returns the events it
@@ -286,11 +278,10 @@ impl GraphInterpreterShell {
     ShellEventBudget::interpreter_limit(actor_limit, self.shell_event_limit) as usize
   }
 
-  /// Runs due timers, queued async inputs and pending events within the two-tier
-  /// `min(actor_limit, shell_event_limit)` budget. An async input runs before the events that wait
-  /// (`runEventLimitHandler`, `ActorGraphInterpreter.scala:810-836`), but behind the start batch.
+  /// Runs due timers and pending events within the two-tier `min(actor_limit, shell_event_limit)`
+  /// budget, behind the start batch.
   ///
-  /// Returns `(spent, needs_short_circuit_resume)`.
+  /// Returns `(spent, needs_resume)`.
   pub(crate) fn drive_step(&mut self, actor_limit: usize, fire_timers: bool) -> (usize, bool) {
     if actor_limit == 0 {
       return (0, self.finish_batch_resume());
@@ -303,7 +294,6 @@ impl GraphInterpreterShell {
     if budget == 0 {
       return (0, false);
     }
-    interp.clear_async_wake();
     let start = interp.executed_events();
     if mem::take(&mut self.start_batch_pending) {
       interp.execute(budget);
@@ -335,10 +325,6 @@ impl GraphInterpreterShell {
         }
       }
     }
-    while spent(interp, handlers) < budget && !interp.async_inputs().is_empty() {
-      let rem = budget - spent(interp, handlers);
-      handlers += interp.run_next_async_input(rem - 1).unwrap_or(0);
-    }
     let rem = budget.saturating_sub(spent(interp, handlers));
     if rem > 0 {
       interp.execute(rem);
@@ -346,13 +332,12 @@ impl GraphInterpreterShell {
     interp.flush_outputs();
     let total_spent = spent(interp, handlers).min(actor_limit);
     self.track_cancellation_deadlines();
-    let needs_short_circuit = self.finish_batch_resume();
-    (total_spent, needs_short_circuit)
+    let needs_resume = self.finish_batch_resume();
+    (total_spent, needs_resume)
   }
 
   /// Returns whether the caller must queue a `ResumeShell` for this shell: it has work left and
-  /// none is queued yet. With the turn's quota spent it waits behind the other shells' work, so a
-  /// busy shell cannot starve them (`finishBatch`, `ActorGraphInterpreter.scala:847-862`).
+  /// none is queued yet. It waits behind the other shells' work, so a busy shell cannot starve them (`finishBatch`, `ActorGraphInterpreter.scala:847-862`).
   fn finish_batch_resume(&mut self) -> bool {
     if self.is_interpreter_done() || !self.has_pending_work() || self.resume_scheduled {
       return false;
@@ -403,7 +388,7 @@ impl GraphInterpreterShell {
   }
 
   pub(crate) fn has_pending_work(&self) -> bool {
-    self.interpreter.as_ref().is_some_and(|i| i.is_suspended() || !i.async_inputs().is_empty())
+    self.interpreter.as_ref().is_some_and(GraphInterpreter::is_suspended)
   }
 
   /// Arms the wake for the next deadline `delay` away through `schedule`, returning its handle.
