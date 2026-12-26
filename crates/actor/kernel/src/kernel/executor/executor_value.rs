@@ -3138,11 +3138,13 @@ impl SharedTables {
   /// another thread sends for a new watch comes behind it.
   pub(crate) fn remove_watch(&self, watching: Option<&Watching>, watcher: &ActorRef, watchee: &ActorRef) {
     let key = watchee.watch_key();
-    if watcher != watchee && watching.is_none_or(|watching| watching.contains(&key)) {
+    let notice = if watcher != watchee && watching.is_none_or(|watching| watching.contains(&key)) {
       self.send_system_message(watchee, SystemMessage::Unwatch { watchee: watchee.clone(), watcher: watcher.clone() });
-      drop(watching.and_then(|watching| watching.remove(&key)));
-    }
-    let notice = watching.and_then(|watching| watching.take_terminated(&key));
+      // A run may have made the watch a notice since `contains`.
+      watching.and_then(|watching| watching.cancel(&key).1)
+    } else {
+      watching.and_then(|watching| watching.take_terminated(&key))
+    };
     self.account_for_removed_notice(notice.as_ref());
   }
 
@@ -3167,29 +3169,31 @@ impl SharedTables {
     actor.actor_node().and_then(|node| node.watching())
   }
 
-  /// Records that `mailbox` took the notice for `key`, which the end of the
-  /// system then waits for.
+  /// Counts the notice for `key` that `mailbox` took, if `watching` still has it. The end
+  /// of the system then waits for it.
   ///
   /// It does not wait for one on the queue of a team. Any member may take that
   /// notice, and one that does not watch the actor drops it
   /// (`DeathWatch.scala:82-95`), so the watcher may never see it.
-  fn record_queued_notice(
-    &self,
-    watching: &Watching,
-    mailbox: &Mailbox<ActorCell>,
-    key: WatchKey,
-    custom: &mut Option<Message>,
-  ) {
+  fn count_queued_notice(&self, watching: &Watching, mailbox: &Mailbox<ActorCell>, key: &WatchKey) {
     if mailbox.has_team() {
-      watching.retain_uncounted(key, custom);
-    } else if watching.queue_terminated(key, custom) {
-      self.queued_notices.fetch_add(1, Ordering::Relaxed);
+      return;
+    }
+    // The count goes up first, because an `unwatch` on another thread lowers it as soon as
+    // the notice is confirmed.
+    self.queued_notices.fetch_add(1, Ordering::Relaxed);
+    if !watching.confirm_queued(key) {
+      self.subtract_queued_notices(1);
     }
   }
 
   /// Handles `DeathWatchNotification` while the caller owns the cell.
   /// The current mailbox run can deliver accepted notices. A CallingThread
   /// direct receive schedules them after returning the cell.
+  ///
+  /// The notice is recorded before the mailbox gets it, unlike in
+  /// `DeathWatch.scala:104-112`. Otherwise an `unwatch` on another thread would find
+  /// neither the watch nor the notice in between, and the actor would still be told.
   fn watched_actor_terminated(
     &self,
     cell: &mut ActorCell,
@@ -3200,24 +3204,22 @@ impl SharedTables {
   ) {
     let self_ref = cell.self_ref();
     let key = actor.watch_key();
-    if let Some((_, mut custom)) = cell.watching().remove(&key) {
-      if !self.is_terminating(&self_ref) {
-        let notice = Terminated::new(actor.clone(), existence_confirmed, address_terminated);
-        let envelope = Envelope::without_recipient(Message::new(notice), actor.clone());
-        let mut queued = false;
-        self_ref.catch_send(mailbox, || {
-          mailbox.observer.dispatch(&self_ref);
-          match mailbox.enqueue(mailbox.addressed(envelope, &self_ref)) {
-            | Ok(()) => queued = true,
-            | Err(refused) => mailbox.route_refused_all(refused, &self_ref),
-          }
-        });
-        if queued {
-          self.record_queued_notice(cell.watching(), mailbox, key, &mut custom);
-          self_ref.catch_send(mailbox, || self_ref.report_unless(Self::wake_teammate(mailbox), mailbox));
-        } else if !mailbox.is_closed() {
-          cell.watching().retain_uncounted(key, &mut custom);
+    if self.is_terminating(&self_ref) {
+      drop(cell.watching().remove(&key));
+    } else if cell.watching().begin_termination(key).is_some() {
+      let notice = Terminated::new(actor.clone(), existence_confirmed, address_terminated);
+      let envelope = Envelope::without_recipient(Message::new(notice), actor.clone());
+      let mut queued = false;
+      self_ref.catch_send(mailbox, || {
+        mailbox.observer.dispatch(&self_ref);
+        match mailbox.enqueue(mailbox.addressed(envelope, &self_ref)) {
+          | Ok(()) => queued = true,
+          | Err(refused) => mailbox.route_refused_all(refused, &self_ref),
         }
+      });
+      if queued {
+        self.count_queued_notice(cell.watching(), mailbox, &key);
+        self_ref.catch_send(mailbox, || self_ref.report_unless(Self::wake_teammate(mailbox), mailbox));
       }
     }
     self.handle_child_terminated(cell, mailbox, &actor);
@@ -4047,12 +4049,11 @@ impl SharedTables {
     };
     // Pekko's StashSupport.enqueueFirst calls terminatedQueuedFor even after an overflow.
     for (key, count) in queued_terminations {
-      if count == 0 {
-        if mailbox.has_bounded_deque() {
-          watching.retain_uncounted(key, &mut None);
-        }
-      } else {
-        self.record_queued_notice(watching, &mailbox, key, &mut None);
+      if count != 0 || mailbox.has_bounded_deque() {
+        watching.retain_uncounted(key);
+      }
+      if count != 0 {
+        self.count_queued_notice(watching, &mailbox, &key);
       }
     }
   }

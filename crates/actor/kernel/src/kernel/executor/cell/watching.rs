@@ -97,30 +97,33 @@ impl Watching {
     self.tables.with(|tables| mem::take(&mut tables.watching)).into_values().collect()
   }
 
-  /// Keeps the first value for `key` without counting its notice as queued.
-  pub(crate) fn retain_uncounted(&self, key: WatchKey, message: &mut Option<Message>) {
+  /// Moves the watch of `key` to the notices that are not taken yet, in one step. So an
+  /// `unwatch` on another thread finds the one or the other. Keeps the first notice, and
+  /// returns the watched actor with a message of its own that is not needed.
+  pub(crate) fn begin_termination(&self, key: WatchKey) -> Option<Watched> {
     self.tables.with(|tables| {
-      tables.terminated_queued.entry(key).or_insert_with(|| TerminatedNotice::Uncounted(message.take()));
+      let mut watched = tables.watching.remove(&key)?;
+      tables.terminated_queued.entry(key).or_insert_with(|| TerminatedNotice::Uncounted(watched.1.take()));
+      Some(watched)
+    })
+  }
+
+  /// Takes the watch of `key` and its notice out in one step.
+  pub(crate) fn cancel(&self, key: &WatchKey) -> (Option<Watched>, Option<TerminatedNotice>) {
+    self.tables.with(|tables| (tables.watching.remove(key), tables.terminated_queued.remove(key)))
+  }
+
+  /// Keeps a notice for `key`, if there is none, without counting it as queued.
+  pub(crate) fn retain_uncounted(&self, key: WatchKey) {
+    self.tables.with(|tables| {
+      tables.terminated_queued.entry(key).or_insert(TerminatedNotice::Uncounted(None));
     });
   }
 
-  /// Records acceptance and returns whether this key now counts as queued.
-  /// Keeps the first value and leaves any unused message with the caller.
-  pub(crate) fn queue_terminated(&self, key: WatchKey, message: &mut Option<Message>) -> bool {
-    self.tables.with(|tables| match tables.terminated_queued.entry(key) {
-      | Entry::Vacant(slot) => {
-        slot.insert(TerminatedNotice::Queued(message.take()));
-        true
-      },
-      | Entry::Occupied(mut slot) => {
-        let TerminatedNotice::Uncounted(custom) = slot.get_mut() else {
-          return false;
-        };
-        let custom = custom.take();
-        slot.insert(TerminatedNotice::Queued(custom));
-        true
-      },
-    })
+  /// Counts the notice of `key` as queued, and returns whether it does so only now.
+  /// Does nothing when an `unwatch` has taken the notice back meanwhile.
+  pub(crate) fn confirm_queued(&self, key: &WatchKey) -> bool {
+    self.tables.with(|tables| tables.terminated_queued.get_mut(key).is_some_and(TerminatedNotice::count))
   }
 
   /// Takes the first value of `key` and its delivery state.
