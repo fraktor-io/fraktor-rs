@@ -16,18 +16,99 @@
 
 use std::{
   io,
+  ops::{Deref, DerefMut},
   sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
   },
 };
 
-use fraktor_actor_port::{executor::TaskPeekingMode, Runnable};
+use fraktor_actor_port::{executor::TaskPeekingMode, RejectedExecution, Runnable};
 
-use super::{effective_limit, ForkJoinState};
+use super::{super::pool_gate::PoolGate, super::task_queues::TaskQueues, effective_limit, ForkJoinState};
 
-fn fifo_state(workers: usize) -> ForkJoinState {
-  ForkJoinState::with_limits(workers, workers.max(0x7fff), 1, TaskPeekingMode::Fifo)
+/// The state, the queues, and the gate of a pool without threads. It takes the
+/// steps of the executor one at a time.
+struct Pool {
+  state: ForkJoinState,
+  queues: TaskQueues,
+  gate: PoolGate,
+}
+
+impl Pool {
+  fn with_limits(parallelism: usize, max_pool_size: usize, minimum_runnable: usize, mode: TaskPeekingMode) -> Self {
+    let state = ForkJoinState::with_limits(parallelism, max_pool_size, minimum_runnable);
+    let gate = PoolGate::new(state.view());
+    Self { state, queues: TaskQueues::new(parallelism, mode), gate }
+  }
+
+  /// Every task that waits, in the lanes of `slots` and outside.
+  fn waiting(&self) -> usize {
+    self.queues.waiting(0..self.state.slots.len())
+  }
+
+  fn submit(
+    &mut self,
+    origin: Option<usize>,
+    task: Runnable,
+    start: impl FnOnce(usize) -> io::Result<()>,
+  ) -> Result<bool, RejectedExecution> {
+    self.gate.publish(self.state.view());
+    let queued = self.queues.push(origin, task, &self.gate).map_err(RejectedExecution::new)?;
+    let before = (self.state.signalled, self.state.starting);
+    let summoned = self.state.summon(queued.waiting, start);
+    let calls = queued.view.calls_for_worker(queued.waiting);
+    let found = summoned.is_err() || before != (self.state.signalled, self.state.starting);
+    assert!(calls || !found, "the gate kept a submission from a worker");
+    summoned.map_err(|error| {
+      let task = self.queues.queue(origin).lock().withdraw(queued.stamp).expect("nobody else claims");
+      RejectedExecution::new(task).with_cause(Box::new(error))
+    })
+  }
+
+  fn claim(&mut self, slot: usize) -> Option<Runnable> {
+    self.gate.publish(self.state.view());
+    self.queues.claim(slot, &self.gate)
+  }
+
+  fn leave(&mut self, slot: usize) {
+    let waiting = self.waiting();
+    self.state.leave(slot, waiting);
+  }
+
+  fn retire_surplus(&mut self, slot: usize) -> bool {
+    let waiting = self.waiting();
+    self.state.leave(slot, waiting);
+    self.state.summon(waiting, |_| panic!("a surplus pool starts no thread")).unwrap()
+  }
+
+  fn replace(&mut self, slot: usize, start: impl FnOnce(usize) -> io::Result<()>) -> (bool, bool) {
+    let waiting = self.waiting();
+    self.state.replace(slot, waiting, start)
+  }
+
+  fn enter_blocking(&mut self, slot: usize, start: impl FnOnce(usize) -> io::Result<()>) -> bool {
+    let waiting = self.waiting();
+    self.state.enter_blocking(slot, waiting, start)
+  }
+}
+
+impl Deref for Pool {
+  type Target = ForkJoinState;
+
+  fn deref(&self) -> &ForkJoinState {
+    &self.state
+  }
+}
+
+impl DerefMut for Pool {
+  fn deref_mut(&mut self) -> &mut ForkJoinState {
+    &mut self.state
+  }
+}
+
+fn fifo_state(workers: usize) -> Pool {
+  Pool::with_limits(workers, workers.max(0x7fff), 1, TaskPeekingMode::Fifo)
 }
 
 #[test]
@@ -162,7 +243,7 @@ fn failed_lazy_spawn_with_no_live_worker_rejects_exact_task_without_stranding() 
 
 #[test]
 fn lifo_peeking_mode_claims_newest_local_task_first() {
-  let mut state = ForkJoinState::with_limits(1, 0x7fff, 1, TaskPeekingMode::Lifo);
+  let mut state = Pool::with_limits(1, 0x7fff, 1, TaskPeekingMode::Lifo);
   let order = Arc::new(Mutex::new(Vec::new()));
   for id in [1, 2, 3] {
     let order = Arc::clone(&order);
@@ -208,7 +289,7 @@ fn replacement_starting_after_panic_prevents_spurious_extra_worker_spawn() {
 
 #[test]
 fn managed_blocking_compensates_up_to_max_pool_size_and_retires_surplus() {
-  let mut state = ForkJoinState::with_limits(1, 3, 1, TaskPeekingMode::Fifo);
+  let mut state = Pool::with_limits(1, 3, 1, TaskPeekingMode::Fifo);
   let mut spawned = Vec::new();
   state
     .submit(None, Runnable::new(|| {}), |slot| {
@@ -315,7 +396,7 @@ fn the_effective_limit_covers_the_zero_and_the_largest_counts() {
 
 #[test]
 fn minimum_runnable_zero_disables_compensation() {
-  let mut state = ForkJoinState::with_limits(1, 4, 0, TaskPeekingMode::Fifo);
+  let mut state = Pool::with_limits(1, 4, 0, TaskPeekingMode::Fifo);
   let mut spawned = Vec::new();
   state
     .submit(None, Runnable::new(|| {}), |slot| {
@@ -342,7 +423,7 @@ fn minimum_runnable_zero_disables_compensation() {
 
 #[test]
 fn exit_blocking_wakes_sleeping_surplus_worker() {
-  let mut state = ForkJoinState::with_limits(1, 2, 1, TaskPeekingMode::Fifo);
+  let mut state = Pool::with_limits(1, 2, 1, TaskPeekingMode::Fifo);
   state.submit(None, Runnable::new(|| {}), |_| Ok(())).unwrap();
   state.arrive(0);
   assert!(state.claim(0).is_some());
@@ -364,7 +445,7 @@ fn exit_blocking_wakes_sleeping_surplus_worker() {
 
 #[test]
 fn panic_on_surplus_slot_retires_without_spawning_replacement() {
-  let mut state = ForkJoinState::with_limits(1, 2, 1, TaskPeekingMode::Fifo);
+  let mut state = Pool::with_limits(1, 2, 1, TaskPeekingMode::Fifo);
   let mut spawned = Vec::new();
   state
     .submit(None, Runnable::new(|| {}), |slot| {
