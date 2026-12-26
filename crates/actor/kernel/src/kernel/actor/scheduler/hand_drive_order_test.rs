@@ -37,7 +37,7 @@ use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
 use crate::kernel::actor::receive_timeout::{ReceiveTimeout, ReceiveTimeoutSetting};
 use crate::kernel::actor::scheduler::{
-  FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler, TaskExecutor,
+  FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler, SchedulerTask, TaskExecutor,
 };
 use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::actor::supervision::ActorError;
@@ -87,8 +87,8 @@ struct HeldTask {
 }
 
 impl HeldTask {
-  /// Schedules a task that notes its name when it is let go.
-  fn schedule(scheduler: &dyn Scheduler, ticks: u32, name: &'static str, ran: &Ran) -> Self {
+  /// Returns a task that notes its name when it is let go.
+  fn new(name: &'static str, ran: &Ran) -> (Self, Arc<dyn SchedulerTask>) {
     let (begins, begun) = mpsc::channel();
     let (end, ends) = mpsc::channel::<()>();
     let ends = StdMutex::new(ends);
@@ -98,10 +98,14 @@ impl HeldTask {
       ends.lock().expect("lock the end").recv_timeout(dilated(GIVE_UP)).expect("the test lets the task go");
       ran.lock().expect("lock the names").push(name);
     });
-    scheduler
-      .schedule_once(TICK * ticks, Arc::new(task), Arc::new(InlineTaskExecutor::new()))
-      .expect("schedule a task");
-    Self { begun, end }
+    (Self { begun, end }, Arc::new(task))
+  }
+
+  /// Schedules such a task.
+  fn schedule(scheduler: &dyn Scheduler, ticks: u32, name: &'static str, ran: &Ran) -> Self {
+    let (held, task) = Self::new(name, ran);
+    scheduler.schedule_once(TICK * ticks, task, Arc::new(InlineTaskExecutor::new())).expect("schedule a task");
+    held
   }
 
   fn wait_until_it_runs(&self) {
@@ -229,7 +233,8 @@ fn a_receive_timeout_goes_between_the_overdue_tasks_of_two_ticks() {
     clock.advance(TICK * 3);
     let scheduler = system.scheduler();
     let wheel = (scheduler.as_ref() as &dyn Any).downcast_ref::<LightArrayRevolverScheduler>().expect("the wheel");
-    for _ in 0..=3 {
+    // The start of the system may have stepped the wheel already.
+    while wheel.time_until_next_tick() == Some(Duration::ZERO) {
       assert_eq!(wheel.next_tick(), TickOutcome::Advanced);
     }
     calls.into_iter().for_each(PausedStep::finish);
@@ -378,4 +383,75 @@ fn a_step_that_unwinds_does_not_keep_the_wheel() {
   assert!(names(&ran).is_empty());
   scheduler.fire_due_tasks(&|| {});
   assert_eq!(names(&ran), ["tick 1", "tick 2"]);
+}
+
+/// A budgeted turn that has caught up runs a task that is booked for now. Another drive
+/// comes for a second one meanwhile and is turned away, so the turn runs that as well,
+/// although the clock stands.
+#[test]
+fn a_budgeted_turn_goes_on_for_a_drive_that_it_turned_away() {
+  let budget = CatchUpTickBudget::new(1).expect("a positive budget");
+  let (clock, scheduler) = wheel(settings().with_catch_up_tick_budget(budget));
+  let ran = Ran::default();
+  let book = |task: Arc<dyn SchedulerTask>| {
+    let now = clock.monotonic();
+    let due = scheduler.due_time(now, now).expect("a near time");
+    scheduler.schedule_at(due, task, Arc::new(InlineTaskExecutor::new())).expect("book a task");
+  };
+  schedule(scheduler.as_ref(), 1, "tick 1", &ran);
+  let (held, task) = HeldTask::new("first", &ran);
+  book(task);
+
+  let theirs = Arc::clone(&scheduler);
+  let driving = thread::spawn(move || theirs.fire_due_tasks_in_turn(&|| {}));
+  held.wait_until_it_runs();
+  let seen = Arc::clone(&ran);
+  book(Arc::new(FnSchedulerTask::new(move || seen.lock().expect("lock the names").push("second"))));
+  scheduler.fire_due_tasks_in_turn(&|| {});
+  assert!(names(&ran).is_empty(), "the other thread is in its step");
+  held.let_go();
+  driving.join().expect("the turn ends");
+  assert_eq!(names(&ran), ["first", "second"]);
+}
+
+/// An executor that refuses a task, and whose report ends in a panic of its own.
+struct BrokenReport<F>(F);
+
+impl<F: Fn() + Send + Sync> TaskExecutor for BrokenReport<F> {
+  fn execute(&self, _task: Box<dyn FnOnce() + Send>) {
+    panic!("no task is taken");
+  }
+
+  fn report_failure_with_cause(&self, _: Option<&str>, _: &'static str, _: Option<Box<dyn Any + Send>>) {
+    (self.0)();
+    panic!("no report is taken");
+  }
+}
+
+/// The report of a failure moves the wheel on before the step unwinds, and a call files
+/// a task that is overdue by then. The rest of the step keeps its tick, so it still goes
+/// before the task of a later one.
+#[test]
+fn the_rest_of_a_step_keeps_its_tick_when_the_wheel_moves_before_it_unwinds() {
+  let (clock, scheduler) = wheel(settings());
+  let ran = Ran::default();
+  let call = Arc::new(StdMutex::new(None::<PausedStep<()>>));
+  let (held, inner) = (Arc::clone(&call), Arc::downgrade(&scheduler));
+  let broken = BrokenReport(move || {
+    let scheduler = inner.upgrade().expect("the scheduler");
+    for _ in 0..2 {
+      assert_eq!(scheduler.next_tick(), TickOutcome::Advanced);
+    }
+    held.lock().expect("lock the call").take().expect("one report").finish();
+  });
+  scheduler.schedule_once(TICK, Arc::new(FnSchedulerTask::new(|| {})), Arc::new(broken)).expect("schedule a task");
+  schedule(scheduler.as_ref(), 1, "due at 1", &ran);
+  let theirs = Arc::clone(&ran);
+  let late = PausedStep::start(&clock, &scheduler, 0, move |scheduler| schedule(scheduler, 2, "due at 2", &theirs));
+  *call.lock().expect("lock the call") = Some(late);
+  clock.advance(TICK * 3);
+  catch_unwind(AssertUnwindSafe(|| scheduler.next_tick())).expect_err("the step unwinds");
+  assert!(names(&ran).is_empty());
+  scheduler.fire_due_tasks(&|| {});
+  assert_eq!(names(&ran), ["due at 1", "due at 2"]);
 }
