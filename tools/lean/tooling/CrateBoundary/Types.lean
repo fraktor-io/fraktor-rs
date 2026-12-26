@@ -21,11 +21,12 @@ set_option maxRecDepth 2048
 namespace crate_boundary_domain
 
 /-- [crate_boundary_domain::dependency_family::DependencyFamily]
-    Source: 'crate-boundary-domain/src/dependency_family.rs', lines 4:0-13:1
+    Source: 'crate-boundary-domain/src/dependency_family.rs', lines 4:0-15:1
     Visibility: public -/
 @[discriminant isize]
 inductive dependency_family.DependencyFamily where
-| ConfigEntry : dependency_family.DependencyFamily
+| ConfigKernel : dependency_family.DependencyFamily
+| ConfigFacade : dependency_family.DependencyFamily
 | ConfigInner : dependency_family.DependencyFamily
 | Fraktor : dependency_family.DependencyFamily
 | External : dependency_family.DependencyFamily
@@ -40,7 +41,7 @@ inductive dependency_kind.DependencyKind where
 | Dev : dependency_kind.DependencyKind
 
 /-- [crate_boundary_domain::verdict::Verdict]
-    Source: 'crate-boundary-domain/src/verdict.rs', lines 4:0-15:1
+    Source: 'crate-boundary-domain/src/verdict.rs', lines 4:0-16:1
     Visibility: public -/
 @[discriminant isize]
 inductive verdict.Verdict where
@@ -51,12 +52,13 @@ inductive verdict.Verdict where
 | FacadeNotOptional : verdict.Verdict
 
 /-- [crate_boundary_domain::package_family::PackageFamily]
-    Source: 'crate-boundary-domain/src/package_family.rs', lines 4:0-11:1
+    Source: 'crate-boundary-domain/src/package_family.rs', lines 4:0-13:1
     Visibility: public -/
 @[discriminant isize]
 inductive package_family.PackageFamily where
 | Config : package_family.PackageFamily
 | Integrator : package_family.PackageFamily
+| RemoteKernel : package_family.PackageFamily
 | Other : package_family.PackageFamily
 
 end crate_boundary_domain

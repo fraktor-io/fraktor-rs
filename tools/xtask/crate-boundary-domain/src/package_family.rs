@@ -6,6 +6,8 @@ pub enum PackageFamily {
   Config,
   /// One of the five Fraktor facade crates, which may opt into config.
   Integrator,
-  /// Every other package, Fraktor kernels, domains, and ports included.
+  /// `fraktor-remote-kernel`, the one kernel with an approved exception (2026-12-27, #3101).
+  RemoteKernel,
+  /// Every other package, the other Fraktor kernels, domains, and ports included.
   Other,
 }

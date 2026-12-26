@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace crate_boundary_domain
 
 /-- [crate_boundary_domain::boundary_verdict]:
-    Source: 'crate-boundary-domain/src/lib.rs', lines 16:0-33:1
+    Source: 'crate-boundary-domain/src/lib.rs', lines 19:0-42:1
     Visibility: public -/
 def boundary_verdict
   (package : package_family.PackageFamily)
@@ -33,7 +33,9 @@ def boundary_verdict
   match package with
   | package_family.PackageFamily.Config =>
     match dependency with
-    | dependency_family.DependencyFamily.ConfigEntry =>
+    | dependency_family.DependencyFamily.ConfigKernel =>
+      ok verdict.Verdict.Allowed
+    | dependency_family.DependencyFamily.ConfigFacade =>
       ok verdict.Verdict.Allowed
     | dependency_family.DependencyFamily.ConfigInner =>
       ok verdict.Verdict.Allowed
@@ -43,7 +45,17 @@ def boundary_verdict
       ok verdict.Verdict.ExternalCrate
   | package_family.PackageFamily.Integrator =>
     match dependency with
-    | dependency_family.DependencyFamily.ConfigEntry =>
+    | dependency_family.DependencyFamily.ConfigKernel =>
+      match kind with
+      | dependency_kind.DependencyKind.Normal =>
+        if optional
+        then ok verdict.Verdict.Allowed
+        else ok verdict.Verdict.FacadeNotOptional
+      | dependency_kind.DependencyKind.Build =>
+        ok verdict.Verdict.FacadeNotOptional
+      | dependency_kind.DependencyKind.Dev =>
+        ok verdict.Verdict.FacadeNotOptional
+    | dependency_family.DependencyFamily.ConfigFacade =>
       match kind with
       | dependency_kind.DependencyKind.Normal =>
         if optional
@@ -57,9 +69,25 @@ def boundary_verdict
       ok verdict.Verdict.ReachesConfig
     | dependency_family.DependencyFamily.Fraktor => ok verdict.Verdict.Allowed
     | dependency_family.DependencyFamily.External => ok verdict.Verdict.Allowed
+  | package_family.PackageFamily.RemoteKernel =>
+    match dependency with
+    | dependency_family.DependencyFamily.ConfigKernel =>
+      match kind with
+      | dependency_kind.DependencyKind.Normal => ok verdict.Verdict.Allowed
+      | dependency_kind.DependencyKind.Build =>
+        ok verdict.Verdict.ReachesConfig
+      | dependency_kind.DependencyKind.Dev => ok verdict.Verdict.ReachesConfig
+    | dependency_family.DependencyFamily.ConfigFacade =>
+      ok verdict.Verdict.ReachesConfig
+    | dependency_family.DependencyFamily.ConfigInner =>
+      ok verdict.Verdict.ReachesConfig
+    | dependency_family.DependencyFamily.Fraktor => ok verdict.Verdict.Allowed
+    | dependency_family.DependencyFamily.External => ok verdict.Verdict.Allowed
   | package_family.PackageFamily.Other =>
     match dependency with
-    | dependency_family.DependencyFamily.ConfigEntry =>
+    | dependency_family.DependencyFamily.ConfigKernel =>
+      ok verdict.Verdict.ReachesConfig
+    | dependency_family.DependencyFamily.ConfigFacade =>
       ok verdict.Verdict.ReachesConfig
     | dependency_family.DependencyFamily.ConfigInner =>
       ok verdict.Verdict.ReachesConfig
