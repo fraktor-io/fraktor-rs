@@ -161,10 +161,7 @@ KIND_COUNTS = {
         "upgrades": 0,
         "atomic_ops": 1 + Fraction(1, 5),
     },
-    PREFIX + "refused_with_the_default_listener_queues_its_dead_letters": {
-        "references": 3,
-        "arc_clones": 3,
-    },
+    PREFIX + "refused_with_the_default_listener_queues_its_dead_letters": {"references": 3, "arc_clones": 3},
 }
 TESTS = list(dict.fromkeys([*PATH_OF, *KIND_COUNTS]))
 
