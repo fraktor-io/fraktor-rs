@@ -39,6 +39,7 @@ struct Registration {
 /// the class.
 ///
 /// ```
+/// # extern crate fraktor_remote_testkit as _; // links the execution host
 /// # use fraktor_actor_kernel::kernel::{
 /// #   actor::{supervision::ActorError, Actor, ActorContext, Props},
 /// #   message::Message,
