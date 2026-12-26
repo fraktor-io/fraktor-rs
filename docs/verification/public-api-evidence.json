@@ -2440,7 +2440,7 @@
       "crates/remote/adaptor-std/specs/interface/remote_tls_session_contract.qnt#openSessionsWereVerified",
       "crates/remote/adaptor-std/specs/interface/remote_tls_session_contract.qnt#refusedCertificatesAreNotVerified"
     ],
-    "scope": "TLS sessions of the tls-tcp transport: the engine port, the rustls engine provider, and the handshakes of the std and the Tokio adaptor. A walk presents trusted, untrusted, misnamed, and missing certificates and refusing verifiers over loopback sockets, with a negative control for each rule. The loopback tests of remote_tls_spec add TLSv1.2, an expired certificate, large frames, and interrupted handshakes."
+    "scope": "TLS sessions of the tls-tcp transport: the engine port, the rustls engine provider, and the handshakes of the std and the Tokio adaptor. A walk presents trusted, untrusted, misnamed, and missing certificates and refusing verifiers over loopback sockets, with a negative control for each rule. On the same listener, a handshake waits for a silent peer, is interrupted or cancelled, and leaves the other session usable, with negative controls for a blocked listener and a leaked handshake. The loopback tests of remote_tls_spec add TLSv1.2, an expired certificate, large frames, and a peer that does not speak TLS."
   },
   "remote-compression-advertise": {
     "mbt": [

@@ -29,7 +29,7 @@ use serde_json::{json, Value};
 use super::{
   certificates::Certificates,
   quint_replay::{drive, is_cache_mode, replay_cached, Picks, Replayed},
-  session::{frame, tls_settings, Attempt, Connector, Engines, Refusal, Session, Stack},
+  session::{frame, tls_settings, Abandoned, Attempt, Connector, Engines, PendingHandshake, Refusal, Session, Stack},
 };
 
 /// A value of a sum type without fields.
@@ -68,6 +68,9 @@ struct Harness {
   session: Option<Session>,
   delivered: usize,
   connections: usize,
+  waiting: Option<PendingHandshake>,
+  /// How the last pending handshake ended.
+  abandoned: &'static str,
 }
 
 impl Harness {
@@ -80,6 +83,8 @@ impl Harness {
       session: None,
       delivered: 0,
       connections: 0,
+      waiting: None,
+      abandoned: "NoHandshake",
     }
   }
 
@@ -133,6 +138,35 @@ impl Harness {
     self.connections += 1;
   }
 
+  /// A peer that stops in the middle of its first message, on the listener of `connect`.
+  fn accept(&mut self) {
+    let certificates = &self.certificates;
+    self.waiting = Some(self.connector.accept(Arc::new(RustlsEngineProvider::new(
+      certificates.server_config(&certificates.server, &TLS13),
+      certificates.client_config(Some(&certificates.client), &TLS13),
+    ))));
+  }
+
+  fn abandon(&mut self, end: impl FnOnce(PendingHandshake) -> Abandoned) {
+    let Abandoned { server, is_closed } = end(self.waiting.take().expect("a pending handshake"));
+    self.abandoned = match (&server, is_closed) {
+      | (Err(Refusal::Tls(TlsError::HandshakeInterrupted)), true) => "Interrupted",
+      | (Err(Refusal::Socket), true) => "Cancelled",
+      // The handshake is over, but its peer still waits.
+      | (Err(_), false) => "Waiting",
+      | _ => panic!("no end of a pending handshake: {server:?}"),
+    };
+  }
+
+  /// What the peer of the pending handshake sees.
+  fn pending(&self) -> &'static str {
+    match &self.waiting {
+      | None => self.abandoned,
+      | Some(waiting) if waiting.is_waiting() => "Waiting",
+      | Some(_) => "Closed",
+    }
+  }
+
   fn deliver(&mut self) {
     let session = self.session.as_mut().expect("an open session");
     let body = format!("frame {}", self.delivered).into_bytes();
@@ -150,9 +184,13 @@ impl Replayed for Harness {
     match action {
       | "init" => {
         (self.outcome, self.session, self.delivered, self.connections) = ("Idle", None, 0, 0);
+        (self.waiting, self.abandoned) = (None, "NoHandshake");
         *self.asked.lock().expect("asked") = Asked::default();
       },
-      | "reconnect" => self.connect("TrustedServer", "TrustedClient", "Accepts", "Accepts"),
+      | "accept" => self.accept(),
+      | "interrupt" => self.abandon(PendingHandshake::interrupt),
+      | "cancel" | "mutantLeakHandshake" => self.abandon(PendingHandshake::cancel),
+      | "reconnect" | "mutantBlockListener" => self.connect("TrustedServer", "TrustedClient", "Accepts", "Accepts"),
       | "deliver" => self.deliver(),
       | "end" | "mutantLoseFrames" => {
         // The frames that the receiver got, counted when it saw the end.
@@ -180,6 +218,7 @@ impl Replayed for Harness {
       "serverAsked": asked.server,
       "delivered": self.delivered,
       "connections": self.connections,
+      "pending": { "tag": self.pending(), "value": null },
     } })
   }
 }
@@ -202,6 +241,8 @@ fn config(step: &str) -> Config<RunConfig> {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_tls_session_matches_quint_spec() {
+  let expected =
+    ["accept", "cancel", "connect", "deliver", "end", "init", "interrupt", "reconnect"].map(str::to_owned).into();
   for stack in stacks() {
     let (driver, log) = drive("step", Harness::new(stack));
     let outcome = if is_cache_mode() {
@@ -210,7 +251,7 @@ fn remote_tls_session_matches_quint_spec() {
       run_test(driver, config("step"))
     };
     let actions = log.assert_followed(outcome);
-    assert_eq!(actions, ["connect", "deliver", "end", "init", "reconnect"].map(str::to_owned).into());
+    assert_eq!(actions, expected);
   }
 }
 
@@ -226,6 +267,12 @@ fn remote_tls_session_rejects_each_mutant() {
     ("mutantStepIgnoreVerdict", "mutantIgnoreVerdict", &["state.outcome", "state.serverAsked"]),
     ("mutantStepAskTooEarly", "mutantAskTooEarly", &["state.clientAsked", "state.serverAsked"]),
     ("mutantStepLoseFrames", "mutantLoseFrames", &["state.delivered"]),
+    (
+      "mutantStepBlockListener",
+      "mutantBlockListener",
+      &["state.outcome", "state.clientAsked", "state.serverAsked", "state.connections"],
+    ),
+    ("mutantStepLeakHandshake", "mutantLeakHandshake", &["state.pending"]),
   ] {
     for stack in stacks() {
       let (driver, log) = drive(step, Harness::new(stack));
