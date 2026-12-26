@@ -165,9 +165,9 @@ pub trait Actor: Send {
   /// panic in `std`, and works identically in `no_std`.
   fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError>;
 
-  /// Reports whether the kernel should keep extra clones of the current
-  /// [`Message`] while [`receive`](Self::receive) runs (for classic `stash()`
-  /// and `pre_restart`'s `Option<&Message>`).
+  /// Reports whether the kernel should keep a clone of the current [`Message`]
+  /// while [`receive`](Self::receive) runs. The one clone serves both classic
+  /// `stash()` and `pre_restart`'s `Option<&Message>`.
   ///
   /// Classic actors return `true` (the default). Adapters that consume raw
   /// messages by value via [`Message::try_into_inner`] and do not use classic

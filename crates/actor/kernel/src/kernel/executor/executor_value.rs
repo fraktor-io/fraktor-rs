@@ -41,8 +41,6 @@ use fraktor_actor_port::{
   sync::LockFactory,
   Clock, DeadLetterTrampoline, DispatcherExecutor, DispatcherExecutorFactory, PanicPayload,
 };
-#[cfg(target_has_atomic = "64")]
-use portable_atomic::AtomicU64;
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::{
@@ -173,8 +171,6 @@ use crate::kernel::executor::ScatterGatherTimeoutKey;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::executor::TerminatedNotice;
 use crate::kernel::executor::WatchKey;
-#[cfg(not(target_has_atomic = "64"))]
-use crate::kernel::id_allocator::IdAllocator;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
 use crate::kernel::message::MessageKind;
@@ -626,10 +622,6 @@ pub(crate) struct SharedTables {
   /// The `pekko.actor.debug` settings.
   pub(super) debug: DebugSettings,
   failure_descriptions: FailureDescriptions,
-  #[cfg(target_has_atomic = "64")]
-  next_delivery: AtomicU64,
-  #[cfg(not(target_has_atomic = "64"))]
-  next_delivery: IdAllocator,
   /// The `Terminated` notices already queued for a local watcher, counted so
   /// the system termination can deliver them before the next branch stops.
   queued_notices: AtomicUsize,
@@ -879,10 +871,6 @@ impl Executor {
         jvm_shutdown_hooks,
         debug: setup.get::<DebugSettings>().copied().unwrap_or_else(DebugSettings::defaults),
         failure_descriptions: setup.get::<FailureDescriptions>().cloned().unwrap_or_default(),
-        #[cfg(target_has_atomic = "64")]
-        next_delivery: AtomicU64::new(0),
-        #[cfg(not(target_has_atomic = "64"))]
-        next_delivery: IdAllocator::new(0),
         queued_notices: AtomicUsize::new(0),
         root_guardian_parent: bubble_walker.reference(),
         bubble_walker,
@@ -2460,14 +2448,14 @@ impl SharedTables {
       }
     }
     let catcher = self.failure_catcher();
-    let (outcome, death_pact, _) = cell.receive(self, message, None, sender, catcher);
-    let outcome = match (outcome, death_pact) {
-      | (HookOutcome::Failed { .. }, Some(exception)) => RunOutcome::Failed {
+    let outcome = match cell.receive(self, message, None, sender, catcher) {
+      | Some((HookOutcome::Failed { .. }, Some(exception), _)) => RunOutcome::Failed {
         message: Some(String::from(exception.message())),
         cause_type: any::type_name::<DeathPactException>(),
         payload: Some(Box::new(exception)),
       },
-      | (outcome, _) => outcome.into_run_outcome(),
+      | Some((outcome, ..)) => outcome.into_run_outcome(),
+      | None => RunOutcome::Completed,
     };
     if let Some(mailbox) = &mailbox {
       // A direct call on a suspended instance leaves supervision and
@@ -3872,18 +3860,6 @@ impl SharedTables {
     drop(frame);
   }
 
-  /// Returns a number that tells one delivery apart from every other.
-  pub(crate) fn next_delivery_id(&self) -> u64 {
-    #[cfg(target_has_atomic = "64")]
-    {
-      self.next_delivery.fetch_add(1, Ordering::Relaxed) + 1
-    }
-    #[cfg(not(target_has_atomic = "64"))]
-    {
-      self.next_delivery.next() + 1
-    }
-  }
-
   /// Publishes every envelope in `envelopes` as a dead letter for
   /// `recipient`, preserving each envelope's original sender.
   ///
@@ -4630,7 +4606,7 @@ impl SharedTables {
     } else if kind == MessageKind::AutoReceived {
       return self.auto_receive_message(cell, mailbox, message, None, sender);
     }
-    Some(cell.receive(self, message, None, sender, self.failure_catcher()))
+    cell.receive(self, message, None, sender, self.failure_catcher())
   }
 
   /// Handles a message that the cell receives itself (Pekko's
@@ -4655,11 +4631,11 @@ impl SharedTables {
     self.publish_auto_receive(cell, &message, from_itself.as_ref().unwrap_or(&sender));
     if message.is::<Terminated>() {
       let (message, current) = self.prepare_terminated_message(cell, message, timer_msg)?;
-      return Some(cell.receive(self, message, current, sender, self.failure_catcher()));
+      return cell.receive(self, message, current, sender, self.failure_catcher());
     }
     if let Some(identify) = message.downcast_ref::<Identify>() {
       let outcome = Self::invoke_identify(cell, identify, &sender, self.failure_catcher());
-      return Some((outcome, None, FailedMessage::new(sender, timer_msg.unwrap_or(message), self.next_delivery_id())));
+      return Some((outcome, None, FailedMessage::new(sender, timer_msg.unwrap_or(message), cell.next_delivery())));
     }
     if let Some(selection) = message.downcast_ref::<ActorSelectionMessage>() {
       if selection.elements().is_empty() {
@@ -4668,16 +4644,13 @@ impl SharedTables {
         return self.receive_message(cell, mailbox, selected, kind, sender);
       }
       let outcome = self.invoke_selection(cell, selection, &sender);
-      return Some((outcome, None, FailedMessage::new(sender, timer_msg.unwrap_or(message), self.next_delivery_id())));
+      return Some((outcome, None, FailedMessage::new(sender, timer_msg.unwrap_or(message), cell.next_delivery())));
     }
     if message.is::<PoisonPill>() {
       mailbox.system_enqueue(SystemMessage::Terminate).ok();
     } else if message.is::<Kill>() {
-      self.invoke_kill(
-        cell,
-        mailbox,
-        FailedMessage::new(sender, timer_msg.unwrap_or(message), self.next_delivery_id()),
-      );
+      let delivery = cell.next_delivery();
+      self.invoke_kill(cell, mailbox, FailedMessage::new(sender, timer_msg.unwrap_or(message), delivery));
     }
     None
   }
@@ -5381,10 +5354,11 @@ impl SharedTables {
     let self_ref = cell.self_ref();
     let failed_msg = Message::new(failure.clone());
     let message_type = failed_msg.payload_type_name();
+    let delivery = cell.next_delivery();
     cell.set_failed_message(Some(FailedMessage {
       sender: failure.child.clone(),
       message: Some(failed_msg),
-      delivery: self.next_delivery_id(),
+      delivery,
       message_type,
       is_child_failure: true,
     }));
