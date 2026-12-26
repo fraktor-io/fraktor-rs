@@ -22,7 +22,7 @@ use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_kernel::kernel::{error::StreamError, io::tls::TlsClosing};
 use fraktor_stream_port::tls::{TlsEngineStatus, TlsHandshakeStatus};
 
-use crate::io_tls_mbt_test::{Harness, Unwrap, CIPHER_SOURCE, OUT, TLS};
+use crate::io_tls_mbt_test::{Harness, Unwrap, CIPHER_SINK, CIPHER_SOURCE, CLOSINGS, IN, OUT, PLAIN_SINK, TLS};
 
 fn assert_refused(harness: &Harness, refusal: &StreamError) {
   let (cipher, plain) = (harness.cipher.lock().expect("probe"), harness.plain.lock().expect("probe"));
@@ -81,4 +81,70 @@ fn tls_stage_sends_the_alert_of_an_engine_failure() {
   assert!(plain.failure.as_ref().is_some_and(|failure| failure.to_string().contains("certificate_unknown")));
   assert!(harness.graph.stage(TLS).is_finalized());
   assert_eq!(harness.engine.lock().expect("probe").drops, 1);
+}
+
+/// `TlsGraphStage.scala:341-347`, `540-544`: a `close_notify` that wants an answer gets it, and the stage ends
+/// although the transport stays open. A batch that is still waiting is given up
+/// (`TlsGraphStageIsolatedSpec.scala:935-946`, `969-980`).
+#[test]
+fn tls_stage_answers_the_close_notify_of_a_peer_that_keeps_the_transport_open() {
+  for closing in CLOSINGS {
+    for waiting in [false, true] {
+      let mut harness = Harness::established(closing);
+      if waiting {
+        harness.push_plaintext(b"x");
+      }
+      harness.receive(Unwrap::CloseNotify(TlsHandshakeStatus::NeedWrap));
+      harness.rest();
+      let seen = harness.seen();
+      assert_eq!((seen.stage_closed, seen.failed, seen.truncation_reported), (true, false, false), "{closing:?}");
+      assert_eq!((seen.wrapped, seen.close_wraps, seen.close_inbound_calls), (0, 1, 0), "{closing:?}");
+    }
+  }
+}
+
+/// `TlsGraphStage.scala:542-544`: a cancelled output still sends what was accepted before the answer, also when
+/// the demand of the transport comes behind the `close_notify`.
+#[test]
+fn tls_stage_drains_accepted_plaintext_before_it_answers_close_notify() {
+  for hold in [false, true] {
+    let mut harness = Harness::established(TlsClosing::EagerClose);
+    harness.cipher.lock().expect("probe").hold = hold;
+    if hold {
+      harness.push_plaintext(b"w");
+      harness.rest();
+    }
+    let sent = harness.seen().wrapped;
+    harness.push_plaintext(b"x");
+    harness.cancel(PLAIN_SINK);
+    harness.receive(Unwrap::CloseNotify(TlsHandshakeStatus::NeedWrap));
+    assert!(!harness.seen().outbound_done && harness.seen().wrapped == sent, "{hold}: {:?}", harness.seen());
+    if hold {
+      harness.cipher.lock().expect("probe").hold = false;
+      harness.on_probe(CIPHER_SINK, |cx| cx.pull(IN).expect("a pull"));
+    }
+    harness.rest();
+    let seen = harness.seen();
+    assert_eq!((seen.wrapped, seen.stage_closed, seen.failed), (sent + 1, true, false), "{hold}");
+    assert!(!harness.engine.lock().expect("probe").plaintext_after_close, "{hold}");
+  }
+}
+
+/// Plaintext that comes with the end of the handshake waits for the verdict on the session, and a refused session
+/// shows none of it (`TlsGraphStage.scala:512-527`, `591-611`).
+#[test]
+fn tls_stage_shows_no_plaintext_of_a_refused_session() {
+  for handshake in [TlsHandshakeStatus::Finished, TlsHandshakeStatus::NeedWrap] {
+    let refusal = StreamError::from_message("session verification failed");
+    let verdict = refusal.clone();
+    let mut harness = Harness::with_verifier(TlsClosing::IgnoreBoth, move |_| Err(verdict.clone()));
+    harness.engine.lock().expect("probe").wrap_finishes = true;
+    harness.receive(Unwrap::Plaintext(TlsEngineStatus::Ok, handshake));
+    assert_refused(&harness, &refusal);
+
+    let mut harness = Harness::new(TlsClosing::IgnoreBoth);
+    harness.engine.lock().expect("probe").wrap_finishes = true;
+    harness.receive(Unwrap::Plaintext(TlsEngineStatus::Ok, handshake));
+    assert_eq!(harness.seen().plaintext, 1, "{handshake:?}: an accepted session shows it");
+  }
 }
