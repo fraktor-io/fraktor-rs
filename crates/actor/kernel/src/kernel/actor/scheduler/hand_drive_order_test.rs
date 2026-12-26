@@ -250,9 +250,12 @@ fn a_receive_timeout_goes_between_the_overdue_tasks_of_two_ticks() {
   }
 }
 
+/// A name for the messages of a failed test, and the way to drive the system.
+type NamedDrive = (&'static str, fn(&WeakActorSystem));
+
 /// Every way a caller drives the system. The last one is the step that the tick
 /// drivers of the adaptors take.
-const DRIVES: [(&str, fn(&WeakActorSystem)); 3] = [
+const DRIVES: [NamedDrive; 3] = [
   ("run_until_idle", WeakActorSystem::run_until_idle),
   ("run_one", |system| {
     system.run_one();
