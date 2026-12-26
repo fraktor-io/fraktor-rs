@@ -2490,6 +2490,91 @@ def actor.selection_anchor.SelectionAnchor.for_unparseable
   : Result actor.selection_anchor.SelectionAnchor := do
   ok actor.selection_anchor.SelectionAnchor.DeadLetters
 
+/-- [fraktor_actor_kernel_domain::actor::setting_shadowing::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::setting_shadowing::SettingShadowing}::clone]:
+    Source: 'crates/actor/kernel-domain/src/actor/setting_shadowing.rs', lines 30:9-30:14
+    Visibility: public -/
+def actor.setting_shadowing.SettingShadowing.Insts.CoreCloneClone.clone
+  (self : actor.setting_shadowing.SettingShadowing) :
+  Result actor.setting_shadowing.SettingShadowing
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::setting_shadowing::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::setting_shadowing::SettingShadowing}]
+    Source: 'crates/actor/kernel-domain/src/actor/setting_shadowing.rs', lines 30:9-30:14 -/
+@[reducible]
+def actor.setting_shadowing.SettingShadowing.Insts.CoreCloneClone :
+  core.clone.Clone actor.setting_shadowing.SettingShadowing := {
+  clone := actor.setting_shadowing.SettingShadowing.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::setting_shadowing::{impl core::marker::Copy for fraktor_actor_kernel_domain::actor::setting_shadowing::SettingShadowing}]
+    Source: 'crates/actor/kernel-domain/src/actor/setting_shadowing.rs', lines 30:16-30:20 -/
+@[reducible]
+def actor.setting_shadowing.SettingShadowing.Insts.CoreMarkerCopy :
+  core.marker.Copy actor.setting_shadowing.SettingShadowing := {
+  cloneInst := actor.setting_shadowing.SettingShadowing.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::actor::setting_shadowing::{fraktor_actor_kernel_domain::actor::setting_shadowing::SettingShadowing}::decide]:
+    Source: 'crates/actor/kernel-domain/src/actor/setting_shadowing.rs', lines 47:2-53:3
+    Visibility: public -/
+def actor.setting_shadowing.SettingShadowing.decide
+  (preferred : Option actor.setting_shape.SettingShape)
+  (fallback : actor.setting_shape.SettingShape) :
+  Result actor.setting_shadowing.SettingShadowing
+  := do
+  match preferred with
+  | none => ok actor.setting_shadowing.SettingShadowing.Visible
+  | some ss =>
+    match fallback with
+    | actor.setting_shape.SettingShape.Value =>
+      ok actor.setting_shadowing.SettingShadowing.Hidden
+    | actor.setting_shape.SettingShape.Object =>
+      match ss with
+      | actor.setting_shape.SettingShape.Value =>
+        ok actor.setting_shadowing.SettingShadowing.Hidden
+      | actor.setting_shape.SettingShape.Object =>
+        ok actor.setting_shadowing.SettingShadowing.Merged
+
+/-- [fraktor_actor_kernel_domain::actor::setting_shape::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::setting_shape::SettingShape}::clone]:
+    Source: 'crates/actor/kernel-domain/src/actor/setting_shape.rs', lines 20:9-20:14
+    Visibility: public -/
+def actor.setting_shape.SettingShape.Insts.CoreCloneClone.clone
+  (self : actor.setting_shape.SettingShape) :
+  Result actor.setting_shape.SettingShape
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::setting_shape::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::setting_shape::SettingShape}]
+    Source: 'crates/actor/kernel-domain/src/actor/setting_shape.rs', lines 20:9-20:14 -/
+@[reducible]
+def actor.setting_shape.SettingShape.Insts.CoreCloneClone : core.clone.Clone
+  actor.setting_shape.SettingShape := {
+  clone := actor.setting_shape.SettingShape.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::setting_shape::{impl core::marker::Copy for fraktor_actor_kernel_domain::actor::setting_shape::SettingShape}]
+    Source: 'crates/actor/kernel-domain/src/actor/setting_shape.rs', lines 20:16-20:20 -/
+@[reducible]
+def actor.setting_shape.SettingShape.Insts.CoreMarkerCopy : core.marker.Copy
+  actor.setting_shape.SettingShape := {
+  cloneInst := actor.setting_shape.SettingShape.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::actor::setting_shape::{fraktor_actor_kernel_domain::actor::setting_shape::SettingShape}::on_path]:
+    Source: 'crates/actor/kernel-domain/src/actor/setting_shape.rs', lines 35:2-41:3
+    Visibility: public -/
+def actor.setting_shape.SettingShape.on_path
+  (is_last_key : Bool) (is_object : Bool) :
+  Result actor.setting_shape.SettingShape
+  := do
+  if is_last_key
+  then
+    if is_object
+    then ok actor.setting_shape.SettingShape.Object
+    else ok actor.setting_shape.SettingShape.Value
+  else ok actor.setting_shape.SettingShape.Object
+
 /-- [fraktor_actor_kernel_domain::actor::shutdown_hook_policy::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::shutdown_hook_policy::ShutdownHookPolicy}::clone]:
     Source: 'crates/actor/kernel-domain/src/actor/shutdown_hook_policy.rs', lines 29:9-29:14
     Visibility: public -/

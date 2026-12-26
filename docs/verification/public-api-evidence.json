@@ -836,6 +836,14 @@
     ],
     "scope": "\u4e0e\u3048\u305f\u8a2d\u5b9a\u304c\u52dd\u3061\u3001\u672a\u6307\u5b9a\u306f\u4e0b\u306b\u843d\u3061\u308b\u3053\u3068\u3001\u4e21\u65b9\u672a\u6307\u5b9a\u30fb\u7d50\u5408\u5247\u30fb\u7a7a\u306e\u540d\u524d\u306e\u672a\u6307\u5b9a\u5316\u30fbobject \u306e\u30ad\u30fc\u3054\u3068\u306e\u5408\u6210\u3092\u8a3c\u660e\u3059\u308b\u3002"
   },
+  "deploy-setting-shadowing": {
+    "lean": [
+      "tools/lean/product/DeploySetting/ShadowingProofs.lean#on_path_refines",
+      "tools/lean/product/DeploySetting/ShadowingProofs.lean#hidden_iff_held_and_not_both_objects",
+      "tools/lean/product/DeploySetting/ShadowingProofs.lean#walk_hides_iff"
+    ],
+    "scope": "Which values and fields of the fallback Config.withFallback hides (Deployer.scala:112): proves the decision at one key for every input, and over whole paths that a setting is hidden exactly when the preferred configuration holds something on its way and the two are not both objects."
+  },
   "deployer-look-up": {
     "pbt": [
       "crates/actor/bundle/tests/deployer_property_test.rs#deployer_lookup_agrees_with_a_wildcard_index_fed_the_same_keys",
