@@ -309,6 +309,7 @@ impl SectionFormat {
     Self::read(fields, key, |text| text.parse().ok())
   }
 
+  /// The names of `Config.getBoolean`, which takes them in lower case only.
   fn parse_flag(text: &str) -> Option<bool> {
     match text {
       | "true" | "yes" | "on" => Some(true),

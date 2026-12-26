@@ -94,6 +94,21 @@ fn daemon_msg_create_config_of_a_pekko_node() {
   assert_eq!(section.settings, settings.into());
 }
 
+/// `Config.getBoolean` takes its names in lower case only: config 1.4.9 answers `OFF` with a `WrongType`.
+#[test]
+fn daemon_msg_create_config_takes_flags_in_lower_case_only() {
+  let node = node();
+  let flag = |text: &str| read(&node, &format!(r#"{{"resizer":{{"enabled":"{text}"}}}}"#));
+  for (text, value) in [("true", true), ("yes", true), ("on", true), ("false", false), ("no", false), ("off", false)] {
+    let section = flag(text).expect("a flag");
+    assert_eq!(section.resizer.given().map(|resizer| resizer.enabled.clone()), Some(Given(value)), "{text}");
+  }
+  for text in ["TRUE", "True", "YES", "ON", "FALSE", "No", "OFF", "Off"] {
+    let error = flag(text).expect_err("no flag");
+    assert!(error.to_string().contains(&format!("key [enabled]: [{text}] has the wrong type")), "{error}");
+  }
+}
+
 #[test]
 fn daemon_msg_create_config_that_is_malformed_is_refused() {
   let node = node();
