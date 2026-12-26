@@ -5,15 +5,15 @@
 //! The reusable single-threaded adapter (`Host`, `HostBoundary`,
 //! `HostWakeSignal`, `HostTaskSpawner`, `Driver`, and `WasmExecutionHost`)
 //! lives in `fraktor-actor-adaptor-wasm` (#1712). This crate keeps only
-//! [`InstanceSlot`], the `env` import/export bindings, and the `#765` ping
-//! scenario.
+//! [`InstanceSlot`], the `env` import/export bindings, the `#765` ping
+//! scenario, and the typed asks of `#3109`.
 
 // Link the `fraktor-actor` bundle (`wasm` feature) so the binary gets its
 // single `ExecutionHost` definition (`WasmExecutionHost`, #999, #1712).
 extern crate fraktor_actor as _;
 
+pub mod ask;
 mod instance_slot;
-#[cfg(target_arch = "wasm32")]
 mod lock;
 pub mod ping;
 #[cfg(target_arch = "wasm32")]

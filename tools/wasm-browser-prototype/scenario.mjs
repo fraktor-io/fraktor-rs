@@ -5,6 +5,9 @@
 // globals that browsers and Node share (performance, crypto, MessageChannel, setTimeout).
 
 const DELAY_MS = 30;
+// The deadline of the ask that is answered: far beyond DEADLINE_MS, so its scheduled
+// timeout can end within the scenario only because the reply cancelled it.
+const ANSWERED_ASK_TIMEOUT_MS = 60_000;
 // Every wait of the scenario ends with an error after this long instead of hanging.
 const DEADLINE_MS = 5000;
 
@@ -104,7 +107,17 @@ class Host {
     const entry = { ...this.record(generation) };
     delete entry.finish;
     const { exports } = this;
-    return { ...entry, pongs: exports.pongs(generation), ticks: exports.ticks(generation), earlyTicks: exports.early_ticks(generation) };
+    return {
+      ...entry,
+      pongs: exports.pongs(generation),
+      ticks: exports.ticks(generation),
+      earlyTicks: exports.early_ticks(generation),
+      askReplies: exports.ask_replies(generation),
+      askCancelledTimeouts: exports.ask_cancelled_timeouts(generation),
+      askTimeouts: exports.ask_timeouts(generation),
+      earlyAskTimeouts: exports.early_ask_timeouts(generation),
+      askFailures: exports.ask_failures(generation),
+    };
   }
 }
 
@@ -126,12 +139,17 @@ function within(promise, what) {
   return Promise.race([promise, expired]).finally(() => clearTimeout(timer));
 }
 
-// Exchanges five pings, delivers one tick, then stops `generation`.
+// Exchanges five pings, delivers one tick, completes one typed ask by its timeout and one by its
+// reply, whose scheduled timeout must be cancelled, then stops `generation`.
 async function finishWork(host, generation, done) {
   const { exports } = host;
   exports.ping(generation, 5);
   exports.arm_tick(generation);
-  const finished = () => exports.pongs(generation) === 5 && exports.ticks(generation) === 1;
+  exports.ask_silent(generation, DELAY_MS);
+  exports.ask_answering(generation, ANSWERED_ASK_TIMEOUT_MS);
+  const finished = () => exports.pongs(generation) === 5 && exports.ticks(generation) === 1
+    && exports.ask_replies(generation) === 1 && exports.ask_cancelled_timeouts(generation) === 1
+    && exports.ask_timeouts(generation) === 1;
   await until(finished, `generation ${generation} to finish its work`);
   exports.request_stop(generation);
   host.log(generation, "stop requested");
@@ -166,6 +184,8 @@ async function play(host) {
     exports.request_stop(2),
     exports.ping(2, 1),
     exports.arm_tick(1),
+    exports.ask_silent(1, DELAY_MS),
+    exports.ask_answering(2, DELAY_MS),
   ];
   host.log(3, `stale callbacks answered ${JSON.stringify(staleAnswers)}`);
   await finishWork(host, 3, done);
@@ -182,11 +202,14 @@ async function play(host) {
     generations: [1, 2, 3].map((generation) => host.results(generation)),
   };
   const [one, two, three] = report.generations;
+  const asksHeld = ({ askReplies, askCancelledTimeouts, askTimeouts, earlyAskTimeouts, askFailures }) =>
+    askReplies === 1 && askCancelledTimeouts === 1 && askTimeouts === 1 && earlyAskTimeouts === 0 && askFailures === 0;
   const ok = refused && staleAnswers.every((answer) => answer === 2) && report.staleRejections === staleAnswers.length
     && report.openTimers === 0 && report.pendingPumps === 0 && tokensOfTwo.length > 0
     && one.pongs === 5 && one.ticks === 1 && one.earlyTicks === 0
     && two.pongs < 1_000_000 && two.ticks === 0
-    && three.pongs === 5 && three.ticks === 1 && three.earlyTicks === 0;
+    && three.pongs === 5 && three.ticks === 1 && three.earlyTicks === 0
+    && asksHeld(one) && asksHeld(three);
   return { ...report, ok };
 }
 

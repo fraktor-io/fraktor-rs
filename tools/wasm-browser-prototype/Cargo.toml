@@ -14,6 +14,8 @@ fraktor-actor = { path = "../../crates/actor/bundle", default-features = false, 
 fraktor-actor-adaptor-wasm = { path = "../../crates/actor/adaptor-wasm" }
 fraktor-actor-kernel = { path = "../../crates/actor/kernel", default-features = false }
 fraktor-actor-port = { path = "../../crates/actor/port" }
+# `blocking-api` gates the standalone `AskPattern`; the module never blocks on an ask (#3109).
+fraktor-actor-typed = { path = "../../crates/actor/typed", features = ["blocking-api"] }
 
 [dev-dependencies]
 # Reads and writes the Quint trace fixture of the instance slot replay.
