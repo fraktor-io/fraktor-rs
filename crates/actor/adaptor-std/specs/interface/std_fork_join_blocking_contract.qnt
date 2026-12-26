@@ -591,3 +591,109 @@ module std_fork_join_blocking_contract {
       .then(3.reps(_ => forkAndBlock))
       .expect(s.runningCount == 1 and s.waitingCount == 2 and not(defaultKeepsHalfRunnable) and not(invariant))
 }
+
+// The proof by induction that `quint verify` checks, for walks of any length.
+// A walk starts with a new pool, or in any state that keeps `kept`, and makes
+// one step from there. `kept` holds in every new pool and after every such step,
+// so the contract holds after any number of steps.
+module std_fork_join_blocking_induction {
+  import std_fork_join_blocking_contract as pool
+
+  // Whether the state is still the freely chosen one.
+  var isAnywhere: bool
+
+  // The configurations of `start` and the one of `startDefaults`.
+  pure val DEFAULTS =
+    { parallelism: 4, maxPool: pool::DEFAULT_MAX_POOL, minRunnable: pool::defaultMinimumRunnable(4), usesDefaults: true }
+  pure val CONFIGS = Set(
+    { parallelism: 1, maxPool: 2, minRunnable: 0, usesDefaults: false },
+    { parallelism: 1, maxPool: 2, minRunnable: 1, usesDefaults: false },
+    { parallelism: 1, maxPool: 3, minRunnable: 0, usesDefaults: false },
+    { parallelism: 1, maxPool: 3, minRunnable: 1, usesDefaults: false },
+    { parallelism: 2, maxPool: 2, minRunnable: 0, usesDefaults: false },
+    { parallelism: 2, maxPool: 2, minRunnable: 1, usesDefaults: false },
+    { parallelism: 2, maxPool: 3, minRunnable: 0, usesDefaults: false },
+    { parallelism: 2, maxPool: 3, minRunnable: 1, usesDefaults: false },
+    DEFAULTS,
+  )
+
+  // At most `MAX_ACCEPTED` workers block, and each raises the limit by one.
+  pure val MAX_CAP = 4 + pool::MAX_ACCEPTED
+
+  // What the contract leaves unsaid about a pool. The bounds are also those of
+  // the ranges in `anywhere`, so that `anywhere` reaches every state of `kept`.
+  val wellFormed = and {
+    pool::s.mode == pool::Fixed,
+    CONFIGS.contains({
+      parallelism: pool::s.parallelism,
+      maxPool: pool::s.maxPool,
+      minRunnable: pool::s.minRunnable,
+      usesDefaults: pool::s.usesDefaults,
+    }),
+    pool::s.highWaterCap >= pool::s.parallelism,
+    pool::s.highWaterCap <= pool::s.maxPool,
+    pool::s.highWaterCap <= MAX_CAP,
+    pool::s.runningCount >= 0,
+    pool::s.nestedCount >= 0,
+    pool::s.nestedCount <= pool::s.actualBlocked,
+    pool::s.waitingCount >= 0,
+    pool::s.completedCount >= 0,
+    pool::s.panickedCount >= 0,
+    pool::s.rejectedCount >= 0,
+    pool::s.acceptedCount + pool::s.rejectedCount <= pool::MAX_ACCEPTED,
+  }
+
+  val kept = pool::invariant and wellFormed
+
+  // The fields that `pool::invariant` ties to others by an equation take the
+  // value of that equation, and every other field is free.
+  action anywhere = {
+    nondet config = CONFIGS.oneOf()
+    nondet highWaterCap = 1.to(MAX_CAP).oneOf()
+    nondet running = 0.to(pool::MAX_ACCEPTED).oneOf()
+    nondet blocked = 0.to(pool::MAX_ACCEPTED).oneOf()
+    nondet nested = 0.to(pool::MAX_ACCEPTED).oneOf()
+    nondet waiting = 0.to(pool::MAX_ACCEPTED).oneOf()
+    nondet completed = 0.to(pool::MAX_ACCEPTED).oneOf()
+    nondet panicked = 0.to(pool::MAX_ACCEPTED).oneOf()
+    nondet rejected = 0.to(pool::MAX_ACCEPTED).oneOf()
+    nondet closed = Bool.oneOf()
+    pool::s' = {
+      mode: pool::Fixed,
+      parallelism: config.parallelism,
+      maxPool: config.maxPool,
+      minRunnable: config.minRunnable,
+      highWaterCap: highWaterCap,
+      runningCount: running,
+      blockedCount: blocked,
+      actualBlocked: blocked,
+      nestedCount: nested,
+      waitingCount: waiting,
+      acceptedCount: running + blocked + waiting + completed + panicked,
+      completedCount: completed,
+      panickedCount: panicked,
+      rejectedCount: rejected,
+      closed: closed,
+      allThreadsExited: closed and running == 0 and blocked == 0 and waiting == 0,
+      fullThrottle: running >= config.parallelism,
+      usesDefaults: config.usesDefaults,
+      acceptedAfterClose: false,
+      overCap: false,
+      starvedWhileCompensable: false,
+      leakedBlock: false,
+      surplusClaimed: false,
+    }
+  }
+
+  action init = any {
+    all { isAnywhere' = false, pool::start },
+    all { isAnywhere' = false, pool::startDefaults },
+    all { isAnywhere' = true, anywhere },
+  }
+
+  action step = all { isAnywhere, kept, isAnywhere' = false, pool::step }
+
+  // `isAnywhere or kept`, in the form that Apalache splits into the parts of
+  // the invariant.
+  val invariant = (if (isAnywhere) Set() else Set(true)).forall(_ => kept)
+}

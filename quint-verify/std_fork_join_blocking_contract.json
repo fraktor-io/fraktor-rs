@@ -1,9 +1,9 @@
 {
   "spec": "crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt",
-  "main": "std_fork_join_blocking_contract",
+  "main": "std_fork_join_blocking_induction",
   "invariant": "invariant",
-  "max_steps": 4,
+  "max_steps": 1,
   "timeout_sec": 60,
-  "full_max_steps": 6,
+  "full_max_steps": 1,
   "full_timeout_sec": 120
 }
