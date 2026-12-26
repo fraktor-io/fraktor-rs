@@ -34,7 +34,8 @@ pub(super) enum ConfigJson {
 }
 
 impl ConfigJson {
-  /// A peer cannot make the reader recurse deeper than this.
+  /// Nothing nested deeper than this is read or written: a peer cannot make the reader recurse further, and
+  /// what this side writes it can read.
   const MAX_DEPTH: usize = 32;
 
   /// Reads one value, or says why `text` is none.
@@ -63,22 +64,36 @@ impl ConfigJson {
       && text.parse::<f64>().is_ok()
   }
 
-  /// The value of a setting with its type, or why it has no JSON.
-  pub(super) fn from_value(value: &DeploymentValue) -> Result<Self, String> {
+  fn check_depth(depth: usize) -> Result<(), String> {
+    if depth > Self::MAX_DEPTH {
+      return Err(format!("nested deeper than [{}]", Self::MAX_DEPTH));
+    }
+    Ok(())
+  }
+
+  /// The value of a setting with its type, or why it has no JSON. `depth` counts the objects and lists
+  /// around it.
+  pub(super) fn from_value(value: &DeploymentValue, depth: usize) -> Result<Self, String> {
+    Self::check_depth(depth)?;
+    let nested = |value| Self::from_value(value, depth + 1);
     Ok(match value {
       | DeploymentValue::Null => Self::Null,
       | DeploymentValue::Boolean(flag) => Self::Literal(format!("{flag}")),
       | DeploymentValue::Number(number) if Self::is_number(number) => Self::Literal(number.clone()),
       | DeploymentValue::Number(other) => return Err(format!("[{other}] is no number")),
       | DeploymentValue::Text(text) => Self::Text(text.clone()),
-      | DeploymentValue::List(items) => Self::List(items.iter().map(Self::from_value).collect::<Result<_, _>>()?),
-      | DeploymentValue::Object(fields) => Self::Object(Self::from_fields(fields)?),
+      | DeploymentValue::List(items) => Self::List(items.iter().map(nested).collect::<Result<_, _>>()?),
+      | DeploymentValue::Object(fields) => Self::Object(Self::from_fields(fields, depth)?),
     })
   }
 
-  /// The values of an object, as [`from_value`](Self::from_value) gives them.
-  pub(super) fn from_fields(fields: &BTreeMap<String, DeploymentValue>) -> Result<BTreeMap<String, Self>, String> {
-    fields.iter().map(|(key, value)| Ok((key.clone(), Self::from_value(value)?))).collect()
+  /// The values of a root object, as [`from_value`](Self::from_value) gives them.
+  pub(super) fn from_root(fields: &BTreeMap<String, DeploymentValue>) -> Result<BTreeMap<String, Self>, String> {
+    Self::from_fields(fields, 0)
+  }
+
+  fn from_fields(fields: &BTreeMap<String, DeploymentValue>, depth: usize) -> Result<BTreeMap<String, Self>, String> {
+    fields.iter().map(|(key, value)| Ok((key.clone(), Self::from_value(value, depth + 1)?))).collect()
   }
 
   pub(super) fn into_values(fields: BTreeMap<String, Self>) -> BTreeMap<String, DeploymentValue> {
@@ -193,9 +208,7 @@ impl Reader<'_> {
   }
 
   fn value(&mut self, depth: usize) -> Result<ConfigJson, String> {
-    if depth > ConfigJson::MAX_DEPTH {
-      return Err(format!("nested deeper than [{}]", ConfigJson::MAX_DEPTH));
-    }
+    ConfigJson::check_depth(depth)?;
     if self.takes('{') {
       return self.object(depth);
     }
