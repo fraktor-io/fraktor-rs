@@ -14,8 +14,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays the named runs of `../kernel/specs/interface/top_level_attach_contract.qnt` on an actor system.
+//! Replays walks of `../kernel/specs/interface/top_level_attach_contract.qnt` on an actor system with
+//! `quint-connect`.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -37,10 +40,18 @@ use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::router_config::PoolKind;
 use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
 use fraktor_actor_port::sync::LockFactory;
+use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver as ItfReplayDriver, ReplayMode, StepView};
+use quint_connect::{
+  runner::{run_test, Config as TestRunner, RunConfig},
+  Config as DriverConfig, Driver, Result as QuintResult, State, Step,
+};
 use serde::Deserialize;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use std::panic;
+
+const SPEC: &str = "../kernel/specs/interface/top_level_attach_contract.qnt";
+const SEED: &str = "0x3039";
 const ERROR_MAILBOX: &str = "error-mailbox";
 const COUNTED_MAILBOX: &str = "counted-mailbox";
 const ROUTEE_ERROR_MAILBOX: &str = "routee-error-mailbox";
@@ -59,33 +70,21 @@ struct Observation {
   queue_built: i64,
 }
 
-#[derive(Deserialize)]
-struct Step {
-  action: String,
-  obs: Observation,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-struct Traces {
-  starts_in_the_guardian_turn_test: Vec<Step>,
-  queue_failure_returns_the_handle_test: Vec<Step>,
-  queue_is_built_in_the_guardian_turn_test: Vec<Step>,
-  queue_failure_fails_initialization_test: Vec<Step>,
-  pool_starts_in_the_guardian_turn_test: Vec<Step>,
-  routee_refusal_returns_the_handle_test: Vec<Step>,
-  routee_refusal_fails_the_guardian_test: Vec<Step>,
-  system_starts_in_the_guardian_turn_test: Vec<Step>,
-  system_queue_failure_returns_the_handle_test: Vec<Step>,
-  system_queue_failure_fails_initialization_test: Vec<Step>,
-  system_routee_refusal_fails_the_guardian_test: Vec<Step>,
-}
-
-#[derive(Debug)]
-struct Difference {
-  action: String,
-  model: Observation,
-  actual: Observation,
+impl Observation {
+  /// The names in the spec of the fields that differ from `other`.
+  fn differing_fields(&self, other: &Self) -> Vec<&'static str> {
+    let same = [
+      ("returned", self.returned == other.returned),
+      ("started", self.started == other.started),
+      ("initFailures", self.init_failures == other.init_failures),
+      ("terminated", self.terminated == other.terminated),
+      ("delivered", self.delivered == other.delivered),
+      ("deadLetters", self.dead_letters == other.dead_letters),
+      ("systemDown", self.system_down == other.system_down),
+      ("queueBuilt", self.queue_built == other.queue_built),
+    ];
+    same.into_iter().filter(|(_, same)| !same).map(|(name, _)| name).collect()
+  }
 }
 
 /// The queue factory of `SupervisorSpec.Mailbox`, whose `create` throws.
@@ -269,95 +268,233 @@ enum Below {
   System,
 }
 
-fn replay(steps: &[Step]) -> Result<(), Box<Difference>> {
-  let mut replay = Replay::new(steps.iter().any(|step| step.action == "attachPoolWith(true)"));
-  for step in steps {
-    match step.action.as_str() {
-      | "init" => {},
-      | "attachWith(false)" => replay.attach(Below::User, false),
-      | "attachWith(true)" => replay.attach(Below::User, true),
-      | "attachPoolWith(false)" => replay.attach_pool(Below::User, false),
-      | "attachPoolWith(true)" => replay.attach_pool(Below::User, true),
-      | "attachSystemWith(false)" => replay.attach(Below::System, false),
-      | "attachSystemWith(true)" => replay.attach(Below::System, true),
-      | "attachSystemPoolWith(false)" => replay.attach_pool(Below::System, false),
-      | "attachSystemPoolWith(true)" => replay.attach_pool(Below::System, true),
-      | "tell" => replay.tell(),
-      | "drive" => replay.system.run_until_idle(),
+/// A step after which the system differs from the model.
+#[derive(Debug, PartialEq, Eq)]
+struct Difference {
+  action: String,
+  fields: Vec<&'static str>,
+}
+
+#[derive(Debug, Default)]
+struct Trail {
+  /// The actions of each walk, without `init`.
+  walks: Vec<Vec<String>>,
+  differences: Vec<Difference>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+struct ComparedState {
+  obs: Observation,
+  #[serde(skip)]
+  trail: Option<Rc<RefCell<Trail>>>,
+}
+
+impl PartialEq for ComparedState {
+  /// Records a difference in the trail of the replay, whose test judges it.
+  fn eq(&self, other: &Self) -> bool {
+    let fields = self.obs.differing_fields(&other.obs);
+    let Some(trail) = self.trail.as_ref().or(other.trail.as_ref()) else {
+      return fields.is_empty();
+    };
+    if !fields.is_empty() {
+      let mut trail = trail.borrow_mut();
+      let action = trail.walks.last().and_then(|walk| walk.last()).cloned().unwrap_or_else(|| "init".to_string());
+      trail.differences.push(Difference { action, fields });
+    }
+    true
+  }
+}
+
+#[derive(Default)]
+struct ReplayDriver {
+  /// The system, which the attach of a walk makes.
+  replay: Option<Replay>,
+  trail: Rc<RefCell<Trail>>,
+}
+
+impl ReplayDriver {
+  fn attach(&mut self, below: Below, fails: bool) {
+    self.replay.insert(Replay::new(false)).attach(below, fails);
+  }
+
+  fn attach_pool(&mut self, below: Below, refused: bool) {
+    self.replay.insert(Replay::new(refused)).attach_pool(below, refused);
+  }
+
+  fn attached(&mut self) -> &mut Replay {
+    self.replay.as_mut().expect("a walk attaches first")
+  }
+
+  fn apply(&mut self, action: &str) {
+    match action {
+      | "attachActor" | "mutantBuildsAtAttach" => self.attach(Below::User, false),
+      | "attachFailingActor" | "mutantRefusesQueue" => self.attach(Below::User, true),
+      | "attachPool" => self.attach_pool(Below::User, false),
+      | "attachRefusedPool" | "mutantRefusesPool" => self.attach_pool(Below::User, true),
+      | "attachSystemActor" => self.attach(Below::System, false),
+      | "attachFailingSystemActor" | "mutantRefusesSystemQueue" => self.attach(Below::System, true),
+      | "attachSystemPool" => self.attach_pool(Below::System, false),
+      | "attachRefusedSystemPool" => self.attach_pool(Below::System, true),
+      | "tell" => self.attached().tell(),
+      // A walk may end the system before it attaches an actor.
+      | "beginShutdown" => drop(self.replay.get_or_insert_with(|| Replay::new(true)).system.terminate()),
+      | "drive" | "mutantReleasesHeld" | "completeShutdown" => self.attached().system.run_until_idle(),
       | action => panic!("unrecognized top_level_attach action {action}"),
     }
-    let actual = replay.observe();
-    if actual != step.obs {
-      return Err(Box::new(Difference { action: step.action.clone(), model: step.obs.clone(), actual }));
+  }
+}
+
+impl ItfReplayDriver for ReplayDriver {
+  type State = ComparedState;
+
+  fn config() -> ReplayConfig {
+    ReplayConfig::from(DriverConfig::default())
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    let action = step.action_taken();
+    if action == "init" {
+      self.replay = None;
+      self.trail.borrow_mut().walks.push(Vec::new());
+    } else {
+      self.trail.borrow_mut().walks.last_mut().expect("init before a step").push(action.to_owned());
+      self.apply(action);
+    }
+    Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    State::from_driver(self)
+  }
+}
+
+impl Driver for ReplayDriver {
+  type State = ComparedState;
+
+  fn config() -> DriverConfig {
+    <Self as ItfReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ItfReplayDriver::step(self, step)
+  }
+}
+
+impl State<ReplayDriver> for ComparedState {
+  fn from_driver(driver: &ReplayDriver) -> QuintResult<Self> {
+    let obs = driver.replay.as_ref().map(Replay::observe).unwrap_or_default();
+    Ok(Self { obs, trail: Some(Rc::clone(&driver.trail)) })
+  }
+}
+
+/// Replays `samples` walks of up to `steps` steps of the action `step`.
+fn replay(step: &str, samples: usize, steps: usize) -> Trail {
+  let driver = ReplayDriver::default();
+  let trail = Rc::clone(&driver.trail);
+  let config = TestRunner {
+    test_name: format!("top_level_attach {step}"),
+    gen_config: RunConfig {
+      spec: String::from(SPEC),
+      main: Some(String::from("top_level_attach")),
+      init: Some(String::from("init")),
+      step: Some(String::from(step)),
+      max_samples: Some(samples),
+      max_steps: Some(steps),
+      seed: String::from(SEED),
+    },
+  };
+  let replayed = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
+    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
+  } else {
+    run_test(driver, config)
+  };
+  replayed.unwrap_or_else(|error| panic!("{step} replay failed: {error:#}"));
+  Rc::into_inner(trail).expect("replay finished").into_inner()
+}
+
+/// Asserts that the first step of `mutant` differs from the system in `fields`.
+fn assert_first_step_differs(mutant: &str, fields: &[&'static str]) {
+  let trail = replay(mutant, 1, 1);
+  assert_eq!(trail.differences, [Difference { action: mutant.to_string(), fields: fields.to_vec() }]);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn top_level_attach_replays_its_runs() {
+  let turn = ["drive"].as_slice();
+  let end = ["beginShutdown", "completeShutdown"].as_slice();
+  for (walk, attach, last) in [
+    ("walkActor", "attachActor", turn),
+    ("walkFailingActor", "attachFailingActor", turn),
+    ("walkPool", "attachPool", turn),
+    ("walkRefusedPool", "attachRefusedPool", turn),
+    ("walkSystemActor", "attachSystemActor", turn),
+    ("walkFailingSystemActor", "attachFailingSystemActor", turn),
+    ("walkSystemPool", "attachSystemPool", turn),
+    ("walkRefusedSystemPool", "attachRefusedSystemPool", turn),
+    ("walkTerminatedRefusedPool", "attachRefusedPool", end),
+    ("walkTerminatedRefusedSystemPool", "attachRefusedSystemPool", end),
+  ] {
+    let trail = replay(walk, 8, 5);
+    assert_eq!(trail.differences, [], "{walk}");
+    let before_the_turn = [&[attach, "tell"], last].concat();
+    assert!(
+      trail
+        .walks
+        .iter()
+        .any(|steps| steps.starts_with(&before_the_turn.iter().map(ToString::to_string).collect::<Vec<_>>())),
+      "{walk}: a walk sends a message before the guardian's turn: {:?}",
+      trail.walks
+    );
+  }
+}
+
+// Negative control: a system that refuses an actor whose queue throws, as the
+// port did before the creation became asynchronous.
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn top_level_attach_rejects_a_refused_queue_failure() {
+  assert_first_step_differs("mutantRefusesQueue", &["returned", "queueBuilt"]);
+}
+
+// Negative control: a system that refuses a top-level pool whose routee is
+// refused, as the port did before the routees were created in the user
+// guardian's turn.
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn top_level_attach_rejects_a_refused_pool() {
+  assert_first_step_differs("mutantRefusesPool", &["returned"]);
+}
+
+// Negative control: a system that refuses a system actor whose queue throws,
+// as the port did before `system_actor_of` attached its child in the system
+// guardian's turn.
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn top_level_attach_rejects_a_refused_system_queue_failure() {
+  assert_first_step_differs("mutantRefusesSystemQueue", &["returned", "queueBuilt"]);
+}
+
+// Negative control: a system that builds the queue of an attached actor when
+// the handle returns, as the port did before the guardian built it in its own
+// turn.
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn top_level_attach_rejects_a_queue_built_at_attach() {
+  assert_first_step_differs("mutantBuildsAtAttach", &["queueBuilt"]);
+}
+
+// Negative control: a system that sends what a refused pool holds to dead
+// letters, as the port did before the pool stayed unstarted (#3039).
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn top_level_attach_rejects_a_released_pool() {
+  for walk in ["walkReleasedPool", "walkReleasedSystemPool"] {
+    let trail = replay(walk, 8, 5);
+    assert!(!trail.differences.is_empty(), "{walk}: a walk releases a message: {:?}", trail.walks);
+    for difference in &trail.differences {
+      assert_eq!(difference.action, "mutantReleasesHeld", "{walk}");
+      assert_eq!(difference.fields, ["deadLetters"], "{walk}");
     }
   }
-  Ok(())
-}
-
-#[test]
-fn top_level_attach_replays_its_runs() {
-  let traces: Traces = itf::from_str(include_str!("top_level_attach_traces.json")).unwrap();
-  for trace in [
-    traces.starts_in_the_guardian_turn_test,
-    traces.queue_failure_returns_the_handle_test,
-    traces.queue_is_built_in_the_guardian_turn_test,
-    traces.queue_failure_fails_initialization_test,
-    traces.pool_starts_in_the_guardian_turn_test,
-    traces.routee_refusal_returns_the_handle_test,
-    traces.routee_refusal_fails_the_guardian_test,
-    traces.system_starts_in_the_guardian_turn_test,
-    traces.system_queue_failure_returns_the_handle_test,
-    traces.system_queue_failure_fails_initialization_test,
-    traces.system_routee_refusal_fails_the_guardian_test,
-  ] {
-    assert!(!trace.is_empty());
-    replay(&trace).unwrap();
-  }
-}
-
-// Negative control: the trace of a system that refuses an actor whose queue
-// throws, as the port did before the creation became asynchronous.
-#[test]
-fn top_level_attach_rejects_a_refused_queue_failure() {
-  let traces: Traces = itf::from_str(include_str!("top_level_attach_refuse_queue_traces.json")).unwrap();
-  let difference = replay(&traces.queue_failure_returns_the_handle_test).unwrap_err();
-  assert_eq!(difference.action, "attachWith(true)");
-  assert!(!difference.model.returned);
-  assert!(difference.actual.returned);
-}
-
-// Negative control: the trace of a system that refuses a top-level pool whose
-// routee is refused, as the port did before the routees were created in the
-// user guardian's turn.
-#[test]
-fn top_level_attach_rejects_a_refused_pool() {
-  let traces: Traces = itf::from_str(include_str!("top_level_attach_refuse_pool_traces.json")).unwrap();
-  let difference = replay(&traces.routee_refusal_returns_the_handle_test).unwrap_err();
-  assert_eq!(difference.action, "attachPoolWith(true)");
-  assert!(!difference.model.returned);
-  assert!(difference.actual.returned);
-}
-
-// Negative control: the trace of a system that refuses a system actor whose
-// queue throws, as the port did before `system_actor_of` attached its child
-// in the system guardian's turn.
-#[test]
-fn top_level_attach_rejects_a_refused_system_queue_failure() {
-  let traces: Traces = itf::from_str(include_str!("top_level_attach_refuse_system_queue_traces.json")).unwrap();
-  let difference = replay(&traces.system_queue_failure_returns_the_handle_test).unwrap_err();
-  assert_eq!(difference.action, "attachSystemWith(true)");
-  assert!(!difference.model.returned);
-  assert!(difference.actual.returned);
-}
-
-// Negative control: the trace of a system that builds the queue of an
-// attached actor when the handle returns, as the port did before the
-// guardian built it in its own turn.
-#[test]
-fn top_level_attach_rejects_a_queue_built_at_attach() {
-  let traces: Traces = itf::from_str(include_str!("top_level_attach_build_at_attach_traces.json")).unwrap();
-  let difference = replay(&traces.queue_is_built_in_the_guardian_turn_test).unwrap_err();
-  assert_eq!(difference.action, "attachWith(false)");
-  assert_eq!(difference.model.queue_built, 1);
-  assert_eq!(difference.actual.queue_built, 0);
 }

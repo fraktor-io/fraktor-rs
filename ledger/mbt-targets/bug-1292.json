@@ -11,8 +11,7 @@
     "rust": {
       "target": "bug-1292",
       "replay": "top-level-attach-build-at-attach",
-      "fixture_key": "queueIsBuiltInTheGuardianTurnTest",
-      "detail": "build_at_attach の変異では attachWith(false) の時点で queueBuilt が 1（修正前の呼び出し元で作る形）。実装は 0 なので再生が退けた"
+      "detail": "mutantBuildsAtAttach では queueBuilt が 1（修正前の呼び出し元で作る形）。実装は 0 なので再生が退けた"
     },
     "pending": {
       "reach": "CI の check ジョブで top_level_attach_replays_its_runs を通した記録を、PR の CI の後に足す",

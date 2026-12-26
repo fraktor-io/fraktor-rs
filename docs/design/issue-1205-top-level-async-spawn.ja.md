@@ -74,7 +74,7 @@ guardian の番で `UserGuardianSupervise` を処理する：
 
 ### 4.4 Pool の routee の拒否を guardian の失敗にする（段2）
 
-top-level の Pool では、`prepare_pool_routees`（routee の path の deployment を当てた検査とキューの用意）を `UserGuardianSupervise` の処理まで遅らせる。拒否は `guardian_failed(user_guardian, ...)` で guardian の失敗にする（原典の `systemInvoke` の失敗。root が Stop して系が止まる）。`prepare_pool_routees` は routee を登録する前に失敗するので、作りかけの routee は残らない。head はまだ始まっていないので、guardian を失敗させる前に `abort_unstarted_child` で片付ける（始まっていない head に止める指示をためたままにすると、guardian が子の終わりを待ち続ける）。head にためたメッセージは dead letters に行く。子の入口（`ActorContext::actor_of`、`async = false`）は #1186 のとおり生成の拒否のまま。
+top-level の Pool では、`prepare_pool_routees`（routee の path の deployment を当てた検査とキューの用意）を `UserGuardianSupervise` の処理まで遅らせる。拒否は `guardian_failed(user_guardian, ...)` で guardian の失敗にする（原典の `systemInvoke` の失敗。root が Stop して系が止まる）。`prepare_pool_routees` は routee を登録する前に失敗するので、作りかけの routee は残らない。head は原典の `UnstartedCell` と同じく始まらないまま残る（`RepointableActorRef.scala:112-135`）。guardian は止まるとき、始まっていない子を待たない（`dungeon/Children.scala:132-146`）。head にためたメッセージは head に残り、dead letters には行かない（#3039）。子の入口（`ActorContext::actor_of`、`async = false`）は #1186 のとおり生成の拒否のまま。
 
 ### 4.5 範囲の外
 

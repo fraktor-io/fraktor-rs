@@ -13,6 +13,10 @@
 // guardian starts its head (routing/RoutedActorCell.scala:114-128), outside
 // that catchFailures, so a refused routee fails the guardian itself and the
 // root guardian shuts the system down (ActorRefProvider.scala:525-529).
+// That pool stays an UnstartedCell (RepointableActorRef.scala:112-135): the
+// guardian does not wait for it when it stops it (dungeon/Children.scala:132-146),
+// and `Terminate` only queues in it (RepointableActorRef.scala:292-304). So what it
+// was sent stays in it, and nothing goes to dead letters (#3039).
 // The queue the actor's own mailbox type names is built in that turn too,
 // by newCell, and what was kept moves into it (UnstartedCell.replaceWith,
 // RepointableActorRef.scala:211-238); `queueBuilt` counts those builds for
@@ -40,6 +44,7 @@ module top_level_attach {
     | AcceptInvalidName
     | AcceptDuplicateName
     | AcceptWhileTerminating
+    | ReleaseHeld
   type Observation = {
     returned: bool,
     started: int,
@@ -225,8 +230,11 @@ module top_level_attach {
     queueFails' = queueFails,
     routeeRefused' = routeeRefused,
     pooled' = pooled,
-    pending' = [],
-    obs' = if (Set(Waiting, Running).contains(phase))
+    // The guardian takes the Supervise before the Terminate, so a refused pool never starts.
+    pending' = if (routeeRefused) pending else [],
+    obs' = if (routeeRefused)
+      { ...obs, terminated: true, systemDown: true }
+    else if (Set(Waiting, Running).contains(phase))
       { ...obs, terminated: true, systemDown: true, deadLetters: obs.deadLetters.concat(pending) }
     else
       { ...obs, systemDown: true, deadLetters: obs.deadLetters.concat(pending) },
@@ -276,7 +284,7 @@ module top_level_attach {
     queueFails' = queueFails,
     routeeRefused' = routeeRefused,
     pooled' = pooled,
-    pending' = [],
+    pending' = if (routeeRefused and mode != ReleaseHeld) pending else [],
     shutdownRequested' = shutdownRequested,
     lastAttempt' = lastAttempt,
     val built = if (pooled) obs.queueBuilt else 1
@@ -285,7 +293,8 @@ module top_level_attach {
         if (routeeRefused) all {
           phase' = Down,
           systemState' = SystemTerminated,
-          obs' = { ...obs, terminated: true, systemDown: true, deadLetters: obs.deadLetters.concat(pending) },
+          obs' = { ...obs, terminated: true, systemDown: true,
+                   deadLetters: if (mode == ReleaseHeld) obs.deadLetters.concat(pending) else obs.deadLetters },
         } else if (queueFails and mode != SkipInitFailure) all {
           phase' = Failed,
           systemState' = systemState,
@@ -313,6 +322,39 @@ module top_level_attach {
 
   action step = any { attach, attemptRefusedAttach, beginShutdown, completeShutdown, tell, drive }
 
+  // The attaches of the replay, one for each entry and outcome.
+  action attachActor = attachWith(false)
+  action attachFailingActor = attachWith(true)
+  action attachPool = attachPoolWith(false)
+  action attachRefusedPool = attachPoolWith(true)
+  action attachSystemActor = attachSystemWith(false)
+  action attachFailingSystemActor = attachSystemWith(true)
+  action attachSystemPool = attachSystemPoolWith(false)
+  action attachRefusedSystemPool = attachSystemPoolWith(true)
+
+  // The walks of the replay: an attach, then messages and turns of the system.
+  action walkActor = any { attachActor, tell, drive }
+  action walkFailingActor = any { attachFailingActor, tell, drive }
+  action walkPool = any { attachPool, tell, drive }
+  action walkRefusedPool = any { attachRefusedPool, tell, drive }
+  action walkSystemActor = any { attachSystemActor, tell, drive }
+  action walkFailingSystemActor = any { attachFailingSystemActor, tell, drive }
+  action walkSystemPool = any { attachSystemPool, tell, drive }
+  action walkRefusedSystemPool = any { attachRefusedSystemPool, tell, drive }
+
+  // The caller terminates the system before the guardian has taken the pool's Supervise.
+  action walkTerminatedRefusedPool = any { attachRefusedPool, tell, beginShutdown, completeShutdown }
+  action walkTerminatedRefusedSystemPool = any { attachRefusedSystemPool, tell, beginShutdown, completeShutdown }
+
+  // The broken versions that the replay has to tell from the system.
+  action mutantRefusesQueue = attachUsing(true, RefuseQueue)
+  action mutantRefusesSystemQueue = attachSystemUsing(true, RefuseQueue)
+  action mutantRefusesPool = attachPoolUsing(true, RefusePool)
+  action mutantBuildsAtAttach = attachUsing(false, BuildAtAttach)
+  action mutantReleasesHeld = driveUsing(ReleaseHeld)
+  action walkReleasedPool = any { attachRefusedPool, tell, mutantReleasesHeld }
+  action walkReleasedSystemPool = any { attachRefusedSystemPool, tell, mutantReleasesHeld }
+
   val waitsForTheGuardian = phase == Waiting implies (obs.started == 0 and obs.delivered == [] and obs.deadLetters == [])
 
   val queueFailureFailsInitialization = queueFails implies all {
@@ -326,6 +368,7 @@ module top_level_attach {
     obs.returned,
     obs.started == 0,
     obs.delivered == [],
+    obs.deadLetters == [],
     obs.initFailures == 0,
     phase == Waiting or (obs.systemDown and obs.terminated),
   }
@@ -353,7 +396,7 @@ module top_level_attach {
   val systemStateMatchesDown = all {
     obs.systemDown iff systemState == SystemTerminated,
     shutdownRequested implies systemState != SystemRunning,
-    phase == Down implies pending == [],
+    (phase == Down and not(routeeRefused)) implies pending == [],
   }
 
   val invalidActorNameIsRefused =
@@ -416,7 +459,7 @@ module top_level_attach {
     init.then(attachPoolWith(true)).expect(invariant and phase == Waiting and obs.returned)
       .then(tell).expect(invariant and not(obs.systemDown))
       .then(drive).expect(invariant and obs.systemDown and obs.terminated and obs.started == 0
-        and obs.deadLetters == [1])
+        and obs.deadLetters == [] and pending == [1])
 
   run systemStartsInTheGuardianTurnTest =
     init.then(attachSystemWith(false)).expect(invariant and phase == Waiting and obs.returned)
@@ -435,7 +478,7 @@ module top_level_attach {
     init.then(attachSystemPoolWith(true)).expect(invariant and phase == Waiting and obs.returned)
       .then(tell).expect(invariant and not(obs.systemDown))
       .then(drive).expect(invariant and obs.systemDown and obs.terminated and obs.started == 0
-        and obs.deadLetters == [1])
+        and obs.deadLetters == [] and pending == [1])
 
   // Positive witnesses for synchronous actorOf refusals (#1853).
   run invalidActorNameIsRefusedTest =
@@ -473,6 +516,13 @@ module top_level_attach {
       .then(completeShutdown)
       .expect(invariant and phase == Down and pending == [] and obs.delivered == [1] and obs.deadLetters == [2])
 
+  run shutdownLeavesARefusedPoolItsMessagesTest =
+    init.then(attachPoolWith(true))
+      .then(tell).expect(invariant and pending == [1])
+      .then(beginShutdown)
+      .then(completeShutdown)
+      .expect(invariant and phase == Down and pending == [1] and obs.deadLetters == [])
+
   // Negative controls for synchronous actorOf refusal leaks (#1853).
   run acceptInvalidNameViolatesInvariantTest =
     init.then(attemptRefusedAttachUsing(InvalidName, AcceptInvalidName))
@@ -494,7 +544,7 @@ module top_level_attach {
       .then(attemptRefusedAttachUsing(ValidName, AcceptWhileTerminating))
       .expect(lastAttempt.accepted and not(shuttingDownRefusesActorOf) and not(invariant))
 
-  // Negative controls for the 4 broken modes (#1852).
+  // Negative controls for the 5 broken modes (#1852, #3039).
   run refuseQueueViolatesInvariantTest =
     init.then(attachUsing(true, RefuseQueue))
       .expect(phase == Refused and not(obs.returned) and not(queueFailureFailsInitialization) and not(invariant))
@@ -513,4 +563,10 @@ module top_level_attach {
   run buildAtAttachViolatesInvariantTest =
     init.then(attachUsing(false, BuildAtAttach))
       .expect(phase == Waiting and obs.queueBuilt == 1 and not(queueBuiltInTheGuardianTurn) and not(invariant))
+
+  run releaseHeldViolatesInvariantTest =
+    init.then(attachPoolWith(true))
+      .then(tell)
+      .then(driveUsing(ReleaseHeld))
+      .expect(phase == Down and obs.deadLetters == [1] and not(routeeRefusalFailsTheGuardian) and not(invariant))
 }

@@ -74,7 +74,7 @@ Before startup, a router head buffers normal messages in its mailbox (`buffer_un
 
 ### 4.4 Turn Pool routee rejection into a guardian failure (Stage 2)
 
-For top-level Pools, defer `prepare_pool_routees` (checking routee path deployments and preparing routee queues) until `UserGuardianSupervise` runs. A rejection becomes a guardian failure via `guardian_failed(user_guardian, ...)` (upstream `systemInvoke` failure, where root stops the guardian and shuts down the system). Because `prepare_pool_routees` fails before registering routees, no partial routees remain. The unstarted head is cleaned up with `abort_unstarted_child` before failing the guardian (otherwise a queued stop on an unstarted head would leave the guardian waiting forever for the child to finish), and messages buffered on head go to dead letters. The child entry point (`ActorContext::actor_of`, `async = false`) keeps returning creation rejection as in #1186.
+For top-level Pools, defer `prepare_pool_routees` (checking routee path deployments and preparing routee queues) until `UserGuardianSupervise` runs. A rejection becomes a guardian failure via `guardian_failed(user_guardian, ...)` (upstream `systemInvoke` failure, where root stops the guardian and shuts down the system). Because `prepare_pool_routees` fails before registering routees, no partial routees remain. The head stays unstarted, as the upstream `UnstartedCell` does (`RepointableActorRef.scala:112-135`). The guardian does not wait for an unstarted child when it stops (`dungeon/Children.scala:132-146`), and messages buffered on the head stay there and do not go to dead letters (#3039). The child entry point (`ActorContext::actor_of`, `async = false`) keeps returning creation rejection as in #1186.
 
 ### 4.5 Out of scope
 
