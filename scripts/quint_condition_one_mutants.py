@@ -58,7 +58,9 @@ def broken_copy(work: Path, text: str, replacement: str) -> Path:
     shutil.copy(CONTRACT, interface)
     copy = work / "impl" / SPEC.name
     copy.parent.mkdir(exist_ok=True)
-    copy.write_text(SPEC.read_text().replace(text, replacement).replace("invariant contractKept =", "val contractKept ="))
+    copy.write_text(
+        SPEC.read_text().replace(text, replacement).replace("invariant contractKept =", "val contractKept =")
+    )
     return copy
 
 
