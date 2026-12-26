@@ -6725,17 +6725,23 @@
     "scope": "Restart and quarantine after each end of an outbound stream."
   },
   "remote-outbound-streams": {
+    "mbt": [
+      "remote-outbound-streams"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#contractSeesEachStream",
+      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#quarantinesOnlyAfterFailures",
+      "crates/remote/kernel/specs/boundary/outbound_streams_boundary.qnt#terminatesAfterTheLimit"
+    ],
     "pbt": [
       "crates/remote/bundle/tests/remote_stream/outbound.rs#connect_again_after_a_lost_connection",
       "crates/remote/bundle/tests/remote_stream/outbound.rs#deliver_the_frames_of_each_stream_on_its_own_connection",
       "crates/remote/bundle/tests/remote_stream/outbound.rs#flush_the_streams_before_a_shutdown",
       "crates/remote/bundle/tests/remote_stream/outbound.rs#give_up_after_too_many_restarts",
-      "crates/remote/bundle/tests/remote_stream/outbound.rs#open_no_connection_without_a_message",
       "crates/remote/bundle/tests/remote_stream/outbound.rs#restart_the_control_connection_without_a_limit",
-      "crates/remote/bundle/tests/remote_stream/outbound.rs#stop_an_idle_stream_until_the_next_message",
-      "crates/remote/bundle/tests/remote_stream/outbound.rs#stop_the_streams_to_a_quarantined_peer"
+      "crates/remote/bundle/tests/remote_stream/outbound.rs#stop_an_idle_stream_until_the_next_message"
     ],
-    "scope": "Outbound streams of an association over loopback sockets: one connection for each, restarts with their limits, idle and quarantine stops, and the flush before a shutdown. Example tests, no model yet."
+    "scope": "Outbound streams of an association over loopback sockets: one connection for each, restarts with their limits, idle and quarantine stops, and the flush before a shutdown. A walk of the model starts the streams from several callers, with a second caller, a message, a shutdown or a removal between the claim and the run of a stream, on a real actor system, with a negative control for each rule."
   },
   "remote-compression-sampling": {
     "lean": [

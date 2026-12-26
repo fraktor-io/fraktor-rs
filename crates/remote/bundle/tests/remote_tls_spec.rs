@@ -35,6 +35,7 @@ mod remote_stream {
   mod cases;
   mod node;
   mod outbound;
+  mod outbound_replay;
   mod outbound_starts;
   mod peer;
   mod probes;
