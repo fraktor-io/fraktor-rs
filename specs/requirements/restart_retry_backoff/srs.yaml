@@ -26,3 +26,10 @@ requirements:
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/RetryFlowCoordinator.scala:70-155
+- id: SRS-SRR-003
+  parent: SRS-SRR-000
+  title: 包まれたストリームの作り直しと終わりの伝播
+  description: 包まれたストリームの完了・失敗・キャンセルを待ち時間のあとの再起動に変え、利用者の側が終わったときと再起動が認められないときだけ終わりを伝えること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/RestartFlow.scala:86-332

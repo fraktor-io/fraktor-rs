@@ -788,8 +788,6 @@ mbt-replays/stream-ref-sink-stage-mutants.json
 mbt-replays/stream-ref-sink-stage.json
 mbt-replays/stream-ref-source-stage-mutants.json
 mbt-replays/stream-ref-source-stage.json
-mbt-replays/stream-restart-retry-backoff-mutants.json
-mbt-replays/stream-restart-retry-backoff.json
 mbt-replays/stream-script-runner-clamp-completion.json
 mbt-replays/stream-script-runner-early-release.json
 mbt-replays/stream-script-runner-keep-demand.json

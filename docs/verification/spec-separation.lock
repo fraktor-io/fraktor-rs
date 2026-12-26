@@ -364,7 +364,6 @@ crates/stream/kernel/specs/interface/numeric_ack_rounding_contract.qnt  # moved 
 crates/stream/kernel/specs/interface/numeric_ack_values_contract.qnt  # moved from crates/stream/kernel/specs/numeric_ack_values.qnt
 crates/stream/kernel/specs/interface/port_protocol_contract.qnt  # moved from crates/stream/kernel/specs/port_protocol.qnt
 crates/stream/kernel/specs/interface/rate_buffer_ops_contract.qnt  # moved from crates/stream/kernel/specs/rate_buffer_ops.qnt
-crates/stream/kernel/specs/interface/restart_retry_backoff_contract.qnt  # moved from crates/stream/kernel/specs/restart_retry_backoff.qnt
 crates/stream/kernel/specs/interface/source_stage_attributes_contract.qnt  # moved from crates/stream/kernel/specs/source_stage_attributes.qnt
 crates/stream/kernel/specs/interface/stage_actor_ref_contract.qnt  # moved from crates/stream/kernel/specs/stage_actor_ref.qnt
 crates/stream/kernel/specs/interface/stage_error_log_contract.qnt  # moved from crates/stream/kernel/specs/stage_error_log.qnt
