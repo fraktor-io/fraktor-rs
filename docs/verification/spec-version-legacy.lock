@@ -77,7 +77,6 @@ crates/actor/kernel/specs/impl/calling_thread_start_order_impl.qnt
 crates/actor/kernel/specs/impl/child_announcement_impl.qnt
 crates/actor/kernel/specs/impl/child_order_impl.qnt
 crates/actor/kernel/specs/impl/children_container_impl.qnt
-crates/actor/kernel/specs/impl/condition_one_clones_impl.qnt
 crates/actor/kernel/specs/impl/death_watch_delivery_impl.qnt
 crates/actor/kernel/specs/impl/death_watch_impl.qnt
 crates/actor/kernel/specs/impl/detached_future_impl.qnt
