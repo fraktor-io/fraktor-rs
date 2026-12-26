@@ -196,9 +196,7 @@ impl Harness {
     };
     harness.receive(StreamId::Control, &TcpMagic::DEFAULT.connection_header(StreamId::Control));
     harness.receive(StreamId::Ordinary, &TcpMagic::DEFAULT.connection_header(StreamId::Ordinary));
-    let req = HandshakeReq::new(peer_address(), local_address().address().clone());
-    let frame = ControlCodec::encode(&HandshakeMessage::Request(req), PEER_UID).expect("handshake");
-    harness.receive(StreamId::Control, &frame);
+    harness.handshake(PEER_UID);
     harness
   }
 
@@ -227,6 +225,25 @@ impl Harness {
       })
       .expect("valid framing");
     dropped
+  }
+
+  /// The peer incarnation `uid` sends a handshake request.
+  fn handshake(&mut self, uid: u64) {
+    let from = UniqueAddress::new(peer_address().address().clone(), uid);
+    let request = HandshakeReq::new(from, local_address().address().clone());
+    let frame = ControlCodec::encode(&HandshakeMessage::Request(request), uid).expect("handshake");
+    self.receive(StreamId::Control, &frame);
+  }
+
+  /// The kinds of the advertisements that the timers produced since the last call, in the order of
+  /// [`TableKind::ActorRef`] and [`TableKind::Manifest`].
+  fn advertised(&mut self) -> Vec<TableKind> {
+    let mut kinds = Vec::new();
+    while let Some(CompressionMessage::Advertisement { kind, .. }) = self.association.take_advertisement() {
+      kinds.push(kind);
+    }
+    kinds.sort_by_key(|kind| *kind == TableKind::Manifest);
+    kinds
   }
 
   fn send_user(&mut self, sender: &str, recipient: &str, manifest: &str) {
@@ -321,7 +338,7 @@ fn a_message_just_before_a_late_sampling_tick_does_not_shorten_its_window() {
 }
 
 #[test]
-fn the_sampling_timer_lives_as_long_as_the_lane() {
+fn the_sampling_timer_does_not_follow_the_lane() {
   let second = HitSampler::NANOS_PER_SECOND;
   let deadline = |harness: &Harness| harness.association.timers().next_deadline_nanos(TimerKey::SamplingTick);
   let off = AdvertisementValues { max: None, advertisement_interval: Duration::from_secs(5) };
@@ -330,26 +347,103 @@ fn the_sampling_timer_lives_as_long_as_the_lane() {
   let mut harness = Harness::new(settings);
   assert_eq!(deadline(&harness), Some(second));
 
+  harness.clock.advance(Duration::from_millis(100));
   harness.association.cancel();
-  assert_eq!(deadline(&harness), None, "stop");
+  assert_eq!(deadline(&harness), Some(second), "stop");
   harness.association.restart_lane();
   assert_eq!(deadline(&harness), Some(second), "restart");
 
-  // A new incarnation of the peer starts a full window of its own.
-  harness.clock.advance(Duration::from_millis(400));
-  let next_peer = UniqueAddress::new(peer_address().address().clone(), PEER_UID + 1);
-  let request = HandshakeReq::new(next_peer, local_address().address().clone());
-  let frame = ControlCodec::encode(&HandshakeMessage::Request(request), PEER_UID + 1).expect("handshake");
-  harness.receive(StreamId::Control, &frame);
+  // A new incarnation of the peer starts a full window of its own, whether or not the lane runs.
+  harness.clock.advance(Duration::from_millis(300));
+  harness.association.cancel();
+  harness.handshake(PEER_UID + 1);
   assert_eq!(deadline(&harness), Some(second + 400_000_000), "new incarnation");
 
   harness.clock.advance(Duration::from_millis(100));
   harness.association.quarantine_peer();
-  assert_eq!(deadline(&harness), Some(second + 500_000_000), "quarantine restarts the lane");
+  assert_eq!(deadline(&harness), Some(second + 500_000_000), "quarantine starts a new sampler");
+}
 
-  harness.clock.advance(HandshakeTransportSettings::DEFAULT.lane(StreamId::Ordinary).timeout);
-  harness.association.on_timer(TimerKey::HandshakeTimeout);
-  assert_eq!(deadline(&harness), None, "handshake timeout");
+/// How the outbound lane ends while the inbound streams go on.
+#[derive(Debug, Clone, Copy)]
+enum LaneEnd {
+  Cancelled,
+  TimedOut,
+}
+
+#[test]
+fn inbound_compression_timers_outlive_the_outbound_lane() {
+  let interval = Duration::from_secs(5);
+  let frame = encode_user_frame("pekko://peer@localhost:2552/user/a", "pekko://local@localhost:2551/user/b", "m");
+  for end in [LaneEnd::Cancelled, LaneEnd::TimedOut] {
+    let mut harness = Harness::new(both_tables(4));
+    harness.receive(StreamId::Ordinary, &frame);
+    harness.elapse(interval);
+    assert_eq!(harness.advertised(), [TableKind::ActorRef, TableKind::Manifest], "{end:?}: offer");
+
+    match end {
+      | LaneEnd::Cancelled => harness.association.cancel(),
+      | LaneEnd::TimedOut => harness.association.on_timer(TimerKey::HandshakeTimeout),
+    }
+    assert!(!harness.association.phase().is_running(), "{end:?}");
+
+    // The peer goes on sending: a burst turns sampling on, and an idle second turns it off.
+    for _ in 0..10_000 {
+      harness.receive(StreamId::Ordinary, &frame);
+    }
+    harness.elapse(Duration::from_secs(1));
+    assert_eq!(mask(&harness), HitSampler::MASK_128, "{end:?}: burst");
+    harness.elapse(Duration::from_secs(1));
+    assert_eq!(mask(&harness), HitSampler::MASK_NONE, "{end:?}: idle");
+
+    // The tables on offer were not acknowledged, so the next tick sends them again.
+    harness.elapse(interval);
+    assert_eq!(harness.advertised(), [TableKind::ActorRef, TableKind::Manifest], "{end:?}: resend");
+  }
+}
+
+#[test]
+fn the_end_of_the_inbound_side_stops_its_timers_and_only_them() {
+  let keys = [TimerKey::SamplingTick, TimerKey::AdvertiseActorRefs, TimerKey::AdvertiseManifests];
+  let frame = encode_user_frame("pekko://peer@localhost:2552/user/a", "pekko://local@localhost:2551/user/b", "m");
+  let mut harness = Harness::new(both_tables(4));
+  for _ in 0..10_000 {
+    harness.receive(StreamId::Ordinary, &frame);
+  }
+  harness.elapse(Duration::from_secs(1));
+  assert_eq!(mask(&harness), HitSampler::MASK_128);
+
+  harness.association.stop_inbound();
+  assert!(harness.association.phase().is_running());
+  assert!(harness.association.timers().is_scheduled(TimerKey::HandshakeTimeout));
+  // Neither a handshake, nor a quarantine, nor a restart of the lane brings the timers back.
+  harness.handshake(PEER_UID + 1);
+  harness.association.quarantine_peer();
+  harness.association.cancel();
+  harness.association.restart_lane();
+  for key in keys {
+    assert!(!harness.association.timers().is_scheduled(key), "{key:?}");
+  }
+
+  // A tick that was under way when the inbound side ended does nothing.
+  let mut harness = Harness::new(both_tables(4));
+  for _ in 0..10_000 {
+    harness.receive(StreamId::Ordinary, &frame);
+  }
+  harness.association.stop_inbound();
+  harness.clock.advance(Duration::from_secs(1));
+  for key in keys {
+    harness.association.on_timer(key);
+  }
+  assert_eq!(mask(&harness), HitSampler::MASK_NONE);
+  assert_eq!(harness.advertised(), []);
+
+  // A new decoder arms its timers again and offers what the peer used.
+  harness.association.restart_inbound();
+  let sampler = harness.association.compression().expect("peer").sampler();
+  assert_eq!((sampler.message_count(), sampler.tick_timestamp_nanos()), (0, HitSampler::NANOS_PER_SECOND));
+  harness.elapse(Duration::from_secs(5));
+  assert_eq!(harness.advertised(), [TableKind::ActorRef, TableKind::Manifest]);
 }
 
 #[test]
@@ -581,6 +675,8 @@ struct SamplingObserved {
   tick_timestamp_nanos: i64,
   tick_message_count: i64,
   now_nanos: i64,
+  lane_running: bool,
+  sampling_timer_armed: bool,
   actor_ref_timer_armed: bool,
   manifest_timer_armed: bool,
   advertised_actor_ref: bool,
@@ -673,6 +769,8 @@ impl SamplingDriver {
       tick_timestamp_nanos: i64::try_from(sampler.tick_timestamp_nanos()).expect("i64"),
       tick_message_count: i64::try_from(sampler.tick_message_count()).expect("i64"),
       now_nanos: i64::try_from(h.clock.now_nanos()).expect("i64"),
+      lane_running: h.association.phase().is_running(),
+      sampling_timer_armed: h.association.timers().is_scheduled(TimerKey::SamplingTick),
       actor_ref_timer_armed: h.association.timers().is_scheduled(TimerKey::AdvertiseActorRefs),
       manifest_timer_armed: h.association.timers().is_scheduled(TimerKey::AdvertiseManifests),
       advertised_actor_ref: self.advertised_actor_ref,
@@ -689,7 +787,11 @@ impl ReplayDriver for SamplingDriver {
     *self.log.action.borrow_mut() = action.to_owned();
     self.log.actions.borrow_mut().insert(action.to_owned());
     match action {
-      | "init" | "initNeverSamples" | "initWrongThreshold" => self.init_with(true, true),
+      | "init"
+      | "initNeverSamples"
+      | "initWrongThreshold"
+      | "initLaneStopsInboundTimers"
+      | "initInboundKeepsTimers" => self.init_with(true, true),
       | "initDisabled" | "initRecordsWhenDisabled" | "initArmsDisabledTimers" => self.init_with(false, false),
       | "initManifestsOnly" => self.init_with(false, true),
       | "receiveFrame" => {
@@ -749,6 +851,17 @@ impl ReplayDriver for SamplingDriver {
           self.advertised_manifest = true;
         } else {
           self.advertised_manifest = false;
+        }
+      },
+      | "stopLane" | "startLane" | "stopInbound" | "startInbound" => {
+        self.advertised_actor_ref = false;
+        self.advertised_manifest = false;
+        let association = &mut self.harness_mut().association;
+        match action {
+          | "stopLane" => association.cancel(),
+          | "startLane" => association.restart_lane(),
+          | "stopInbound" => association.stop_inbound(),
+          | _ => association.restart_inbound(),
         }
       },
       | other => panic!("unknown action `{other}`"),
@@ -819,6 +932,10 @@ fn remote_compression_sampling_matches_quint_spec() {
       "advanceRate256",
       "fireActorRefs",
       "fireManifests",
+      "stopLane",
+      "startLane",
+      "stopInbound",
+      "startInbound",
     ]
     .into_iter()
     .map(str::to_owned)
@@ -830,11 +947,14 @@ fn remote_compression_sampling_matches_quint_spec() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn remote_compression_sampling_rejects_each_mutant() {
+  let timers = ["samplingTimerArmed", "actorRefTimerArmed", "manifestTimerArmed"];
   for (mutant, governed) in [
     ("initNeverSamples", ["heavyHitterMask"].as_slice()),
     ("initWrongThreshold", ["heavyHitterMask"].as_slice()),
     ("initRecordsWhenDisabled", ["advertisedActorRef", "advertisedManifest"].as_slice()),
     ("initArmsDisabledTimers", ["actorRefTimerArmed", "manifestTimerArmed"].as_slice()),
+    ("initLaneStopsInboundTimers", timers.as_slice()),
+    ("initInboundKeepsTimers", timers.as_slice()),
   ] {
     let (outcome, log) = replay(mutant);
     assert!(outcome.is_err(), "`{mutant}` unexpectedly agreed with implementation");

@@ -45,6 +45,11 @@ use crate::kernel::{
 /// A completion is published to a running lane later, as the `uniqueRemoteAddress` listener runs
 /// through an async callback (`Handshake.scala:82-88`); while that callback runs, the lane does
 /// not push. A lane that stopped removed its listener (`Handshake.scala:106-108`).
+///
+/// The timers of the inbound compression belong to the inbound streams, as in Pekko, where the
+/// `Decoder` stage schedules them and its end cancels them (`Codecs.scala:407-419,578-603`). That stage
+/// serves all inbound connections (`ArteryTcpTransport.scala:410-431`), so neither the end of the lane nor
+/// the end of one connection stops them. Their owner calls [`Self::stop_inbound`].
 pub struct ArteryAssociation<M, O, T, C> {
   local: UniqueAddress,
   remote: Address,
@@ -53,6 +58,7 @@ pub struct ArteryAssociation<M, O, T, C> {
   state: AssociationState,
   compression: Option<AssociationCompression>,
   pending_advertisements: VecDeque<CompressionMessage>,
+  inbound_running: bool,
   phase: HandshakePhase,
   demand: bool,
   offered: Option<M>,
@@ -73,8 +79,9 @@ where
   T: RemoteTimerPort,
   C: RemoteClockPort,
 {
-  /// Starts the lane of an association with `state` (`preStart`): the handshake deadline, the
-  /// liveness probe, and any enabled compression advertisement timers are armed.
+  /// Starts the lane and the inbound side of an association with `state` (`preStart`): the handshake
+  /// deadline, the liveness probe, the sampling tick, and any enabled compression advertisement timers
+  /// are armed.
   #[must_use]
   pub fn new(
     local: UniqueAddress,
@@ -119,6 +126,7 @@ where
       state,
       compression,
       pending_advertisements: VecDeque::new(),
+      inbound_running: true,
       phase: HandshakePhase::Start,
       demand: false,
       offered: None,
@@ -132,6 +140,7 @@ where
       timers,
       clock,
     };
+    association.schedule_inbound_timers();
     association.start_lane();
     Ok(association)
   }
@@ -194,18 +203,19 @@ where
     }
   }
 
-  /// A timer of the lane fired.
+  /// A timer of the lane or of the inbound side fired. Each side takes its own timers only while it
+  /// runs, and the completion callback of the lane holds up only the timers of the lane.
   pub fn on_timer(&mut self, key: TimerKey) {
-    if !self.phase.is_running() {
-      return;
-    }
     match key {
+      | TimerKey::SamplingTick | TimerKey::AdvertiseActorRefs | TimerKey::AdvertiseManifests => {
+        if self.inbound_running {
+          self.on_inbound_timer(key);
+        }
+      },
+      | _ if !self.phase.is_running() => {},
       // Handshake.scala:206-210 only marks the next message, in any phase; it sends nothing, so a
       // tick during the completion callback is kept as Pekko delivers it after that event.
       | TimerKey::InjectHandshake => self.injection_due = true,
-      // The tick belongs to the inbound decoder (`Codecs.scala:580-595`), which a callback of the
-      // outbound lane does not hold up.
-      | TimerKey::SamplingTick => self.on_sampling_tick(),
       | TimerKey::HandshakeTimeout if self.in_callback => {
         // A first pull already received will complete this known peer and cancel its deadline.
         self.deferred_deadline = self.phase.callback_deadline(self.demand, self.deferred_deadline);
@@ -223,16 +233,18 @@ where
         }
       },
       | TimerKey::AdvertisementResend => {},
-      | TimerKey::AdvertiseActorRefs => {
-        if let Some(message) = self.advertise_used(TableKind::ActorRef) {
-          self.pending_advertisements.push_back(message);
-        }
-      },
-      | TimerKey::AdvertiseManifests => {
-        if let Some(message) = self.advertise_used(TableKind::Manifest) {
-          self.pending_advertisements.push_back(message);
-        }
-      },
+    }
+  }
+
+  /// A timer of the decoder fired (`Codecs.scala:578-603`).
+  fn on_inbound_timer(&mut self, key: TimerKey) {
+    let kind = match key {
+      | TimerKey::AdvertiseActorRefs => TableKind::ActorRef,
+      | TimerKey::AdvertiseManifests => TableKind::Manifest,
+      | _ => return self.on_sampling_tick(),
+    };
+    if let Some(message) = self.advertise_used(kind) {
+      self.pending_advertisements.push_back(message);
     }
   }
 
@@ -314,8 +326,8 @@ where
     self.state.is_known_origin(origin_uid)
   }
 
-  /// Cancels the lane (`postStop`): timers and waiting messages go; an inbound handshake that
-  /// waits for completion stays.
+  /// Cancels the lane (`postStop`): its timers and waiting messages go; an inbound handshake that
+  /// waits for completion stays, and so do the timers of the inbound side ([`Self::stop_inbound`]).
   pub fn cancel(&mut self) {
     if let Some(next) = self.phase.on_stop() {
       self.shut_down(next);
@@ -333,10 +345,34 @@ where
     }
   }
 
+  /// The inbound streams ended, so the timers of their decoder are cancelled. The lane, the
+  /// compression tables, and the advertisements that wait in [`Self::take_advertisement`] stay
+  /// (`ArteryTransport.scala:308`).
+  pub fn stop_inbound(&mut self) {
+    self.inbound_running = false;
+    self.timers.cancel(TimerKey::SamplingTick);
+    self.timers.cancel(TimerKey::AdvertiseActorRefs);
+    self.timers.cancel(TimerKey::AdvertiseManifests);
+  }
+
+  /// Restarts the inbound side after [`Self::stop_inbound`]: a new decoder samples from zero and
+  /// arms its timers, while the tables stay. Does nothing while the inbound side runs.
+  pub fn restart_inbound(&mut self) {
+    if self.inbound_running {
+      return;
+    }
+    self.inbound_running = true;
+    let now_nanos = self.clock.now_nanos();
+    if let Some(compression) = &mut self.compression {
+      compression.on_inbound_restart(now_nanos);
+    }
+    self.schedule_inbound_timers();
+  }
+
   /// Quarantines the peer: its UID is marked retired while `peer_uid` stays set
   /// (`newQuarantined`, `ArteryTransport.scala:211-221`) and its compression tables are dropped,
   /// whatever the state of the lane (`Association.scala:554-606`). A running lane resets, a stopped one
-  /// stays stopped. Without a known peer nothing happens.
+  /// stays stopped. The inbound side goes on with a new sampling window. Without a known peer nothing happens.
   pub fn quarantine_peer(&mut self) {
     if self.state.peer_uid().is_none() {
       return;
@@ -347,6 +383,7 @@ where
     if let Some(compression) = &mut self.compression {
       compression.on_quarantine(now_nanos);
     }
+    self.schedule_sampling_tick();
     if self.phase.is_running() {
       self.shut_down(HandshakePhase::Stopped);
       self.reset_lane();
@@ -532,33 +569,36 @@ where
       | Some(compression) => compression.on_handshake(uid, now_nanos),
       | None => self.compression = Some(AssociationCompression::new(uid, self.compression_settings, now_nanos)),
     }
-    if new_sampler && self.phase.is_running() {
+    if new_sampler {
       self.schedule_sampling_tick();
     }
   }
 
-  /// Starts a full sampling window. Pekko schedules the tick whether or not compression is enabled, and
-  /// a new connection starts a new decoder with a new window (`Codecs.scala:399-409`).
+  /// Starts a full sampling window for a new sampler while the inbound side runs. Pekko schedules the
+  /// tick whether or not compression is enabled (`Codecs.scala:399-409`).
   fn schedule_sampling_tick(&mut self) {
-    let window = Duration::from_nanos(HitSampler::NANOS_PER_SECOND);
-    self.timers.schedule_with_fixed_delay(TimerKey::SamplingTick, window);
+    if self.inbound_running {
+      let window = Duration::from_nanos(HitSampler::NANOS_PER_SECOND);
+      self.timers.schedule_with_fixed_delay(TimerKey::SamplingTick, window);
+    }
+  }
+
+  /// Arms the timers of the decoder (`preStart`, `Codecs.scala:407-418`).
+  fn schedule_inbound_timers(&mut self) {
+    self.schedule_sampling_tick();
+    let CompressionValues { actor_refs, manifests, .. } = *self.compression_settings.values();
+    for (key, table) in [(TimerKey::AdvertiseActorRefs, actor_refs), (TimerKey::AdvertiseManifests, manifests)] {
+      if table.enabled() && !table.advertisement_interval.is_zero() {
+        self.timers.schedule_with_fixed_delay(key, table.advertisement_interval);
+      }
+    }
   }
 
   fn start_lane(&mut self) {
     self.state.touch(self.clock.now_nanos());
-    let compression = *self.compression_settings.values();
     self.timers.schedule_once(TimerKey::HandshakeTimeout, self.settings.timeout);
     if let Some(interval) = self.settings.liveness_probe_interval {
       self.timers.schedule_with_fixed_delay(TimerKey::LivenessProbe, interval);
-    }
-    self.schedule_sampling_tick();
-    if compression.actor_refs.enabled() && !compression.actor_refs.advertisement_interval.is_zero() {
-      self
-        .timers
-        .schedule_with_fixed_delay(TimerKey::AdvertiseActorRefs, compression.actor_refs.advertisement_interval);
-    }
-    if compression.manifests.enabled() && !compression.manifests.advertisement_interval.is_zero() {
-      self.timers.schedule_with_fixed_delay(TimerKey::AdvertiseManifests, compression.manifests.advertisement_interval);
     }
   }
 
@@ -585,10 +625,6 @@ where
     self.cancel_handshake_timers();
     self.timers.cancel(TimerKey::InjectHandshake);
     self.timers.cancel(TimerKey::LivenessProbe);
-    self.timers.cancel(TimerKey::AdvertiseActorRefs);
-    self.timers.cancel(TimerKey::AdvertiseManifests);
-    self.timers.cancel(TimerKey::SamplingTick);
-    self.pending_advertisements.clear();
   }
 
   fn cancel_handshake_timers(&mut self) {
@@ -635,8 +671,9 @@ where
   ///
   /// # Errors
   ///
-  /// The [`ScheduleError`] with which the scheduler refused a timer of the lane. The lane then waits for
-  /// nothing, so the owner cancels it, as a stage of Pekko fails.
+  /// The [`ScheduleError`] with which the scheduler refused a timer. The side it belongs to then waits
+  /// for nothing, so the owner ends the lane ([`Self::cancel`]) and the inbound side
+  /// ([`Self::stop_inbound`]), as a stage of Pekko fails.
   pub fn receive_timer(&mut self, signal: &RemoteTimerSignal) -> Result<(), ScheduleError> {
     if let Some(key) = self.timers.accept(signal)? {
       self.on_timer(key);
