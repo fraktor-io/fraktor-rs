@@ -109,7 +109,9 @@ impl Actor for Echo {
 
 #[test]
 fn an_idle_system_wakes_for_mail_and_for_a_new_timer() {
-  let runtime = Builder::new_current_thread().enable_time().start_paused(true).build().unwrap();
+  // The clock is not paused: the scheduler's own thread steps the wheel (#3044),
+  // and a paused runtime would jump to the limits below without waiting for it.
+  let runtime = Builder::new_current_thread().enable_time().build().unwrap();
   let (output, mut delivered) = mpsc::unbounded_channel();
   let (running, (actor, sender, scheduler, executor)) =
     spawn_system(runtime.handle(), "TokioWork", ActorSystemSetup::empty(), |system| {

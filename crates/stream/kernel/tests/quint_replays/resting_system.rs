@@ -26,13 +26,16 @@ use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::{configuration::SchedulerSettings, ActorSystem},
-    scheduler::{LightArrayRevolverScheduler, Scheduler},
+    scheduler::{Cancellable, LightArrayRevolverScheduler, ScheduleError, Scheduler, SchedulerTask, TaskExecutor},
     setup::{ActorSystemSetup, ClockSetup, SchedulerSetup},
   },
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
   executor::ShardBoundary,
 };
-use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
+use fraktor_actor_port::{
+  scheduler::{SchedulerTick, TickOutcome},
+  DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
+};
 use fraktor_stream_kernel::{
   async_time::ManualClock,
   kernel::{materializer::StreamMaterializer, stage_actor::StreamSupervisor},
@@ -103,8 +106,49 @@ impl DispatcherExecutorFactory for CountedPools {
   }
 }
 
+/// A wheel that only the test steps. With `DispatcherPrerequisites` the system would give the bare
+/// wheel a thread, and a timer that has come due would fire at some later tick of that thread (#3044).
+struct SteppedByTest(Arc<LightArrayRevolverScheduler>);
+
+impl Scheduler for SteppedByTest {
+  fn schedule_once(
+    &self,
+    delay: Duration,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    self.0.schedule_once(delay, task, executor)
+  }
+
+  fn schedule_with_fixed_delay(
+    &self,
+    initial_delay: Duration,
+    delay: Duration,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    self.0.schedule_with_fixed_delay(initial_delay, delay, task, executor)
+  }
+
+  fn schedule_at_fixed_rate(
+    &self,
+    initial_delay: Duration,
+    interval: Duration,
+    task: Arc<dyn SchedulerTask>,
+    executor: Arc<dyn TaskExecutor>,
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
+    self.0.schedule_at_fixed_rate(initial_delay, interval, task, executor)
+  }
+
+  fn max_frequency(&self) -> f64 {
+    self.0.max_frequency()
+  }
+}
+
 pub(crate) struct RestingSystem {
   system: ActorSystem,
+  /// The wheel that the test steps. Without threads a drive of the system steps it.
+  stepped: Option<Arc<LightArrayRevolverScheduler>>,
   pub(crate) materializer: StreamMaterializer,
   clock: Arc<ManualClock>,
   runs: Runs,
@@ -114,7 +158,7 @@ impl RestingSystem {
   /// All actors run on the thread of the test. With `std_dispatcher_prerequisites` the internal
   /// dispatcher would have a pool that nothing counts.
   pub(crate) fn on_this_thread() -> Self {
-    Self::start(Runs::default(), ActorSystemSetup::empty())
+    Self::start(Runs::default(), ActorSystemSetup::empty(), false)
   }
 
   /// The actors run on the thread pools of the default and the internal dispatcher.
@@ -127,24 +171,28 @@ impl RestingSystem {
     let dispatchers = pools.into_iter().fold(Dispatchers::with_defaults(), |all, (id, pools)| {
       all.with_executor(id, Arc::new(CountedPools { pools, runs: runs.clone() }), Throughput::new(5))
     });
-    Self::start(runs, ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers))
+    let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
+    Self::start(runs, setup, true)
   }
 
-  fn start(runs: Runs, setup: ActorSystemSetup) -> Self {
+  fn start(runs: Runs, setup: ActorSystemSetup, threads: bool) -> Self {
     let clock = Arc::new(ManualClock::new(Duration::from_secs(1)));
-    // No thread runs a scheduler that comes from a setup, so a timer that has come due fires in
-    // `rest` and not at some later tick.
-    let time = clock.clone();
-    let scheduler = SchedulerSetup::new(move |_, _, _| {
-      Arc::new(LightArrayRevolverScheduler::new(SchedulerSettings::new(Duration::from_millis(10)), time.clone()))
-        as Arc<dyn Scheduler>
+    let settings = SchedulerSettings::new(Duration::from_millis(10));
+    let wheel = Arc::new(LightArrayRevolverScheduler::new(settings, clock.clone()));
+    let stepped = threads.then(|| wheel.clone());
+    let scheduler = SchedulerSetup::new(move |_, _, _| -> Arc<dyn Scheduler> {
+      if threads {
+        Arc::new(SteppedByTest(wheel.clone()))
+      } else {
+        wheel.clone()
+      }
     });
     let setup = setup.with_setup(scheduler).with_setup(ClockSetup::new(clock.clone()));
     let mut system = ActorSystem::with_setup("Resting", Arc::new(ChannelBoundary::new()), setup);
     let supervisor = StreamSupervisor::start(&system).expect("supervisor");
     let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
     await_supervisor(&mut system, &materializer);
-    let mut resting = Self { system, materializer, clock, runs };
+    let mut resting = Self { system, stepped, materializer, clock, runs };
     resting.rest();
     resting
   }
@@ -153,6 +201,9 @@ impl RestingSystem {
   pub(crate) fn rest(&mut self) {
     loop {
       let before = self.runs.settled();
+      if let Some(wheel) = &self.stepped {
+        while matches!(SchedulerTick::next_tick(&**wheel), TickOutcome::Advanced) {}
+      }
       self.system.run_until_idle();
       if self.runs.settled() == before {
         return;
