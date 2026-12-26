@@ -19,6 +19,8 @@
 //! `EventSourcedBehaviorRecoverySignalSpec`, and `EventSourcedBehaviorReplayBatchingSpec`.
 
 use std::{
+  error::Error,
+  fmt::{self, Display, Formatter},
   marker::PhantomData,
   sync::{
     atomic::{AtomicUsize, Ordering},
@@ -33,7 +35,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_typed::{
   adapter::typed::TypedActorRefOps,
-  behavior::{Behaviors, Signal, SupervisorStrategy},
+  behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
   context::ActorContext,
 };
 use fraktor_persistence_domain::event_sourcing::{Recovery, SnapshotSelectionCriteria};
@@ -678,6 +680,55 @@ fn should_invoke_and_catch_pre_restart_error_when_snapshot_recovery_restarts() {
   assert_eq!(*signals.lock().expect("sigs"), ["pre-restart", "recovery-completed"]);
   let classic = actor.to_classic().expect("classic");
   assert!(!kit.system().classic().is_actor_terminated(&classic));
+}
+
+/// `ReplayingEvents.scala:127-128,310-329`, `Running.scala:291-293`:
+/// recovery that ends in a stopped or failed first behavior has still entered `Running`, so a failing
+/// `PostStop` handler fails the actor instead of being caught and logged as during recovery.
+#[test]
+fn should_propagate_post_stop_error_when_first_behavior_has_already_ended() {
+  #[derive(Debug)]
+  struct TeardownFailure;
+
+  impl Display for TeardownFailure {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+      formatter.write_str("post-stop error in running")
+    }
+  }
+
+  impl Error for TeardownFailure {}
+
+  let stopped: fn() -> Behavior<Cmd> = Behaviors::stopped;
+  let failed: fn() -> Behavior<Cmd> = || {
+    Behaviors::supervise(Behaviors::try_setup(|_: &mut dyn ActorContext<Cmd>| Err(ActorError::message("first failed"))))
+      .on_failure_any(SupervisorStrategy::stop())
+  };
+  for (name, first) in [("FirstStopped", stopped), ("FirstFailed", failed)] {
+    let (journal, snaps) = (MemJournal::default(), MemSnapshotStore::default());
+    let kit = build_kit(name, &journal, &snaps, JournalSettings::new(), SnapshotStoreSettings::new(), 10, false);
+    let signals = Arc::new(Mutex::new(Vec::new()));
+    let sigs = Arc::clone(&signals);
+    let cfg = base_config(name).with_signal_handler(move |_, sig| match sig {
+      | EffectorSignal::Persistence(EventSourcedSignal::RecoveryCompleted) => {
+        sigs.lock().expect("sigs").push("recovery-completed");
+        Ok(true)
+      },
+      | EffectorSignal::Actor(Signal::PostStop) => {
+        sigs.lock().expect("sigs").push("post-stop");
+        Err(ActorError::from(TeardownFailure))
+      },
+      | _ => Ok(true),
+    });
+
+    let actor = LoggingTestKit::error_cause::<TeardownFailure>().expect(kit.system(), || {
+      let actor = kit.spawn(EventSourcedEffector::behavior(cfg, move |_, _, _| Ok(first())));
+      run_until_idle(&kit);
+      actor
+    });
+    assert_eq!(*signals.lock().expect("sigs"), ["recovery-completed", "post-stop"], "{name}");
+    let classic = actor.to_classic().expect("classic");
+    assert!(kit.system().classic().is_actor_terminated(&classic), "{name}");
+  }
 }
 
 /// `EventSourcedBehaviorReplayBatchingSpec.scala:173-243`:

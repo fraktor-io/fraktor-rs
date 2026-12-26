@@ -969,7 +969,7 @@ where
   /// Clears `SharedStash` on `PostStop` only (`EventSourcedBehaviorImpl.scala:237-242`).
   fn end(&self, ctx: &mut dyn ActorContext<M>, signal: &Signal) -> Result<Behavior<M>, ActorError> {
     let was_replaying = self.cell.is_replaying_events();
-    let was_before_running = self.cell.is_recovering() || self.cell.current().is_none();
+    let reached_running = self.cell.has_reached_running();
     self.cell.cancel_recovery_timer();
     if was_replaying {
       cancel_replay(&self.cell);
@@ -985,7 +985,7 @@ where
         .map(|_| Behaviors::same());
     }
     let config_result =
-      deliver_config_signal(ctx, &self.cell, &EffectorSignal::Actor(signal.clone()), was_before_running);
+      deliver_config_signal(ctx, &self.cell, &EffectorSignal::Actor(signal.clone()), !reached_running);
     result.and(config_result.map(|_| Behaviors::same()))
   }
 }
