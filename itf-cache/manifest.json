@@ -26127,8 +26127,8 @@
       "max_samples": 15,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "277fd093cda04ad4661f9cb2ac8b22153d88dc2e5218614d92c3aacef4d3bb4e",
-      "itf_json_hash": "5a70e955dfc4fe3c751873bf046e0712d6d7967e993d38f2bc10a9d3a3b6ebb1"
+      "qnt_closure_hash": "ca32fa480b3ceddb3885953c18aa1dc0d77f0748bbbea280f0fa331670ecc4d9",
+      "itf_json_hash": "9ad849a617fa191ed83cc286747b9223918cc9558188f890e41f2aff2df499a9"
     },
     "std_fork_join_blocking_contract/startAcceptAfterShutdown": {
       "spec": "crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt",
@@ -26140,8 +26140,21 @@
       "max_samples": 15,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "277fd093cda04ad4661f9cb2ac8b22153d88dc2e5218614d92c3aacef4d3bb4e",
-      "itf_json_hash": "5ae507246bfcc6f8ccf463f175749730bdb6e25753dd63dc9f51e433afa05c64"
+      "qnt_closure_hash": "ca32fa480b3ceddb3885953c18aa1dc0d77f0748bbbea280f0fa331670ecc4d9",
+      "itf_json_hash": "a6af2634bcb9edece4e5302e9d2dd41a1038d43e7b48ef8dbac4fc36c056c893"
+    },
+    "std_fork_join_blocking_contract/startBlockedCountsAsActive": {
+      "spec": "crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt",
+      "trace": "itf-cache/traces/std_fork_join_blocking_contract/startBlockedCountsAsActive.itf.json",
+      "kind": "run",
+      "main": "std_fork_join_blocking_contract",
+      "init": "startBlockedCountsAsActive",
+      "seed": "0x2715",
+      "max_samples": 15,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "ca32fa480b3ceddb3885953c18aa1dc0d77f0748bbbea280f0fa331670ecc4d9",
+      "itf_json_hash": "a6284d877a2f3b4a4fb54cb7f42166429a4e143dc949a958480483214176a0e4"
     },
     "std_fork_join_blocking_contract/startCompensating": {
       "spec": "crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt",
@@ -26153,8 +26166,8 @@
       "max_samples": 15,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "277fd093cda04ad4661f9cb2ac8b22153d88dc2e5218614d92c3aacef4d3bb4e",
-      "itf_json_hash": "0751e3bf0526aacad02ab60443dfe49887d1246439e5091fd24566acd8d9e6cf"
+      "qnt_closure_hash": "ca32fa480b3ceddb3885953c18aa1dc0d77f0748bbbea280f0fa331670ecc4d9",
+      "itf_json_hash": "0152d37046663d2a1433987512b43cbf1a571b6407a711e2235d315eed47029d"
     },
     "std_fork_join_blocking_contract/startCompensating__retireStep": {
       "spec": "crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt",
@@ -26167,8 +26180,36 @@
       "max_samples": 15,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "277fd093cda04ad4661f9cb2ac8b22153d88dc2e5218614d92c3aacef4d3bb4e",
-      "itf_json_hash": "240154800ba9c35f44dc8ac98787b6698b54d961f5c8bb96aee8e428f62b80d2"
+      "qnt_closure_hash": "ca32fa480b3ceddb3885953c18aa1dc0d77f0748bbbea280f0fa331670ecc4d9",
+      "itf_json_hash": "a5ccf5f8b7dbce35d0d609cebac9f3c761b9448dd9c63b6d5a55d6e0e8038124"
+    },
+    "std_fork_join_blocking_contract/startDefaultRunnableOfOne__compensateStep": {
+      "spec": "crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt",
+      "trace": "itf-cache/traces/std_fork_join_blocking_contract/startDefaultRunnableOfOne__compensateStep.itf.json",
+      "kind": "run",
+      "main": "std_fork_join_blocking_contract",
+      "init": "startDefaultRunnableOfOne",
+      "step": "compensateStep",
+      "seed": "0x2715",
+      "max_samples": 15,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "ca32fa480b3ceddb3885953c18aa1dc0d77f0748bbbea280f0fa331670ecc4d9",
+      "itf_json_hash": "523c0b56ea27f69d70e24f9903498de856075d3423cac447b3a8455af515181f"
+    },
+    "std_fork_join_blocking_contract/startDefaults__compensateStep": {
+      "spec": "crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt",
+      "trace": "itf-cache/traces/std_fork_join_blocking_contract/startDefaults__compensateStep.itf.json",
+      "kind": "run",
+      "main": "std_fork_join_blocking_contract",
+      "init": "startDefaults",
+      "step": "compensateStep",
+      "seed": "0x2715",
+      "max_samples": 15,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "ca32fa480b3ceddb3885953c18aa1dc0d77f0748bbbea280f0fa331670ecc4d9",
+      "itf_json_hash": "d088597c9f0501a7b0eb8a3014c6dcce43986b03ecf931fea25dab95d74f4449"
     },
     "std_fork_join_blocking_contract/startDisabled": {
       "spec": "crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt",
@@ -26180,8 +26221,8 @@
       "max_samples": 15,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "277fd093cda04ad4661f9cb2ac8b22153d88dc2e5218614d92c3aacef4d3bb4e",
-      "itf_json_hash": "77735e58e4322f84ee0765dfe84f32e2564c83b2219119265b323a69fbef723c"
+      "qnt_closure_hash": "ca32fa480b3ceddb3885953c18aa1dc0d77f0748bbbea280f0fa331670ecc4d9",
+      "itf_json_hash": "aa6e918723ebda9aaf6b45e1914253cc4aaf425516029c67bffe6507981f8624"
     },
     "std_fork_join_blocking_contract/startDoubleCountNestedBlock": {
       "spec": "crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt",
@@ -26193,8 +26234,8 @@
       "max_samples": 15,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "277fd093cda04ad4661f9cb2ac8b22153d88dc2e5218614d92c3aacef4d3bb4e",
-      "itf_json_hash": "05ae2f98611e933beb21cbf98a412ca6896716c776386ebd8900b3592b06c86d"
+      "qnt_closure_hash": "ca32fa480b3ceddb3885953c18aa1dc0d77f0748bbbea280f0fa331670ecc4d9",
+      "itf_json_hash": "0404a4820fb4b6bb0d8578c8acc757387bd31d59fc3b23f5be57be225b6f0739"
     },
     "std_fork_join_blocking_contract/startIgnoreMinRunnableZero": {
       "spec": "crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt",
@@ -26206,8 +26247,8 @@
       "max_samples": 15,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "277fd093cda04ad4661f9cb2ac8b22153d88dc2e5218614d92c3aacef4d3bb4e",
-      "itf_json_hash": "873a80a8b25264ede66fb182cb334a12cbcf391c90fd2146f5d42163335ace65"
+      "qnt_closure_hash": "ca32fa480b3ceddb3885953c18aa1dc0d77f0748bbbea280f0fa331670ecc4d9",
+      "itf_json_hash": "910bab7434f56b7165272274de5dbf2f07225f7db63e16cc122b6dfa1bda6a5e"
     },
     "std_fork_join_blocking_contract/startLeakBlockOnPanic": {
       "spec": "crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt",
@@ -26219,8 +26260,8 @@
       "max_samples": 15,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "277fd093cda04ad4661f9cb2ac8b22153d88dc2e5218614d92c3aacef4d3bb4e",
-      "itf_json_hash": "a45287616e9d88a910d6b71c8955a59ace55db02982e957bfa5cad07007431d7"
+      "qnt_closure_hash": "ca32fa480b3ceddb3885953c18aa1dc0d77f0748bbbea280f0fa331670ecc4d9",
+      "itf_json_hash": "2bcd4966621605e1001e72b1af995f2bac200b429b6c73152de4125db9579846"
     },
     "std_fork_join_blocking_contract/startNoCompensation": {
       "spec": "crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt",
@@ -26232,8 +26273,8 @@
       "max_samples": 15,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "277fd093cda04ad4661f9cb2ac8b22153d88dc2e5218614d92c3aacef4d3bb4e",
-      "itf_json_hash": "6c304ab49da874f199ee8efb0c9e6a0d99249d3c89fc299b5700b63e619a294f"
+      "qnt_closure_hash": "ca32fa480b3ceddb3885953c18aa1dc0d77f0748bbbea280f0fa331670ecc4d9",
+      "itf_json_hash": "3ca6e3a9a3ad72d5546f1e275eda6609cf04144da36e4d996d7345ec16927f9c"
     },
     "std_fork_join_blocking_contract/startNoSurplusRetirement__retireStep": {
       "spec": "crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt",
@@ -26246,8 +26287,21 @@
       "max_samples": 15,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "277fd093cda04ad4661f9cb2ac8b22153d88dc2e5218614d92c3aacef4d3bb4e",
-      "itf_json_hash": "b16fb1e49d17db221540668251339ab9262729e6e2c41f2b1d996da1859df064"
+      "qnt_closure_hash": "ca32fa480b3ceddb3885953c18aa1dc0d77f0748bbbea280f0fa331670ecc4d9",
+      "itf_json_hash": "b8cd95eed988f4ff4fa2fa81594d1c70606197df119d4452a615902dbd9b5dc4"
+    },
+    "std_fork_join_blocking_contract/startTwoWorkers": {
+      "spec": "crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt",
+      "trace": "itf-cache/traces/std_fork_join_blocking_contract/startTwoWorkers.itf.json",
+      "kind": "run",
+      "main": "std_fork_join_blocking_contract",
+      "init": "startTwoWorkers",
+      "seed": "0x2715",
+      "max_samples": 15,
+      "max_steps": 12,
+      "mbt": true,
+      "qnt_closure_hash": "ca32fa480b3ceddb3885953c18aa1dc0d77f0748bbbea280f0fa331670ecc4d9",
+      "itf_json_hash": "248b1e8bfaf286b0c83bda3328e5a9c7beb1849250ec1ec066c636c09e79b3ba"
     },
     "std_fork_join_blocking_contract/startUnboundedCompensation": {
       "spec": "crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt",
@@ -26259,8 +26313,8 @@
       "max_samples": 15,
       "max_steps": 12,
       "mbt": true,
-      "qnt_closure_hash": "277fd093cda04ad4661f9cb2ac8b22153d88dc2e5218614d92c3aacef4d3bb4e",
-      "itf_json_hash": "2f11c7d42481757f9f1d93fe211cde1f50a533c7f59d01e3a99af964477496dd"
+      "qnt_closure_hash": "ca32fa480b3ceddb3885953c18aa1dc0d77f0748bbbea280f0fa331670ecc4d9",
+      "itf_json_hash": "92eb6b2dedeb4c6ea4c682940f21c050bda4bcbbb4c13f726b92d628326f6c44"
     },
     "std_fork_join_executor_impl/init": {
       "spec": "crates/actor/adaptor-std/specs/impl/std_fork_join_executor_impl.qnt",

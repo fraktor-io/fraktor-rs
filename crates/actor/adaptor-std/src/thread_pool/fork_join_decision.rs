@@ -18,7 +18,9 @@
 //! (#118).
 //!
 //! Mirrors `wakesPeer`, `prefersLocal`, and `nextStreak` in
-//! `crates/actor/adaptor-std/specs/impl/std_fork_join_executor_impl.qnt`.
+//! `crates/actor/adaptor-std/specs/impl/std_fork_join_executor_impl.qnt`, and
+//! `atFullThrottle` and `defaultMinimumRunnable` in
+//! `crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt`.
 
 /// The most tasks in a row a worker claims from its own queue while other
 /// work waits.
@@ -77,5 +79,35 @@ pub(super) const fn next_streak(streak: usize, from_local: bool) -> usize {
     streak + 1
   } else {
     LOCAL_CLAIM_CAP
+  }
+}
+
+/// Whether as many workers are active as the pool's `parallelism`, given the
+/// workers that have come for a task, those inside a managed blocking section,
+/// and those that sleep.
+///
+/// Mirrors `PekkoForkJoinPool.atFullThrottle`
+/// (`ForkJoinExecutorConfigurator.scala:72`). Written as differences so that it
+/// cannot overflow for any `usize` inputs.
+#[must_use]
+pub(super) const fn at_full_throttle(arrived: usize, blocked: usize, asleep: usize, parallelism: usize) -> bool {
+  arrived >= blocked && arrived - blocked >= asleep && arrived - blocked - asleep >= parallelism
+}
+
+/// The runnable workers a pool of `parallelism` maintains when its
+/// configuration names no number.
+///
+/// Mirrors `ForkJoinExecutorConfigurator.resolveMinimumRunnable`
+/// (`ForkJoinExecutorConfigurator.scala:39-45`) for the default of `-1`
+/// (`reference.conf:514`) on a current JDK (25 or later).
+#[must_use]
+pub(super) const fn default_minimum_runnable(parallelism: usize) -> usize {
+  let half = parallelism / 2;
+  if half < 1 {
+    1
+  } else if half > 8 {
+    8
+  } else {
+    half
   }
 }

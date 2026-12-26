@@ -6,6 +6,7 @@
   "target_files": [
     "crates/actor/adaptor-std/src/thread_pool/managed_blocking.rs",
     "crates/actor/adaptor-std/src/thread_pool/fork_join_config.rs",
+    "crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs",
     "crates/actor/adaptor-std/src/thread_pool/fork_join_executor.rs",
     "crates/actor/adaptor-std/src/thread_pool/fork_join_state.rs"
   ],

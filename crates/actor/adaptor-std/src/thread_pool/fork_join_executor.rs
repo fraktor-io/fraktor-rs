@@ -17,7 +17,7 @@
 //! A fixed pool of named threads whose workers keep what they submit close.
 
 use std::{
-  cell::RefCell,
+  cell::{Cell, RefCell},
   io,
   num::NonZeroUsize,
   sync::{
@@ -56,6 +56,9 @@ thread_local! {
   static WORKER: RefCell<Option<WorkerContext>> = const { RefCell::new(None) };
 }
 
+/// Makes this thread the worker of a slot until it is dropped, which must
+/// happen no later than the thread gives the slot up. A panic payload dropped
+/// afterwards would otherwise block or fill the slot of another thread.
 struct WorkerRegistration;
 
 impl WorkerRegistration {
@@ -217,7 +220,8 @@ impl DispatcherExecutor for ForkJoinExecutor {
 
   /// Mirrors `PekkoForkJoinPool.atFullThrottle`
   /// (`ForkJoinExecutorConfigurator.scala:72`). A worker that was woken and has
-  /// not claimed its task yet is active.
+  /// not claimed its task yet is active; one inside
+  /// [`blocking`](super::blocking) is not.
   fn is_at_full_throttle(&self) -> bool {
     self.shared.lock().is_at_full_throttle()
   }
@@ -252,9 +256,23 @@ impl Shared {
     let number = shared.started.fetch_add(1, Ordering::Relaxed) + 1;
     let worker = Arc::clone(shared);
     let work = move || {
-      let _registration = WorkerRegistration::enter(&worker, slot);
-      let first = worker.take(slot);
-      run_tasks(first, || worker.take(slot), || worker.replace_after_panic(slot));
+      let registration = Cell::new(Some(WorkerRegistration::enter(&worker, slot)));
+      let take = || {
+        let task = worker.take(slot);
+        if task.is_none() {
+          registration.set(None);
+        }
+        task
+      };
+      let replace = || {
+        registration.set(None);
+        let replaced = worker.replace_after_panic(slot);
+        if !replaced {
+          registration.set(Some(WorkerRegistration::enter(&worker, slot)));
+        }
+        replaced
+      };
+      run_tasks(take(), take, replace);
     };
     thread::Builder::new().name(format!("{}-{number}", shared.name)).spawn(work).map(drop)
   }

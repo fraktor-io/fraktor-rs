@@ -3,6 +3,8 @@ import ForkJoinDecision
 #print axioms ForkJoinDecision.Proofs.spawns_worker_spec
 #print axioms ForkJoinDecision.Proofs.prefers_local_spec
 #print axioms ForkJoinDecision.Proofs.next_streak_spec
+#print axioms ForkJoinDecision.Proofs.at_full_throttle_spec
+#print axioms ForkJoinDecision.Proofs.default_minimum_runnable_spec
 #print axioms ForkJoinDecision.Proofs.foreign_work_is_claimed_at_the_cap
 #print axioms ForkJoinDecision.Proofs.claim_keeps
 #print axioms ForkJoinDecision.Proofs.bounded_wait
