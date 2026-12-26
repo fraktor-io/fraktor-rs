@@ -23,9 +23,7 @@ use core::fmt::Debug;
 use std::sync::LazyLock;
 use std::time::Instant;
 use std::{
-  collections::{hash_map::RandomState, VecDeque},
-  hash::{BuildHasher, Hasher},
-  panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
+  collections::VecDeque,
   sync::{Arc, Mutex},
   time::Duration,
 };
@@ -42,7 +40,6 @@ use fraktor_actor_kernel::kernel::{
   },
 };
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload};
 use fraktor_remote_kernel::kernel::{
   compression::CompressionTable,
   control::{ControlPayload, HandshakeReq, HandshakeRsp, ProtoWriter, UniqueAddress},
@@ -60,28 +57,6 @@ use fraktor_remote_kernel_domain::{
   compression_table::TableVersion,
   envelope_header::{Varint, WireType},
 };
-
-struct TestHost;
-
-impl ExecutionHost for TestHost {
-  fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
-    catch_unwind(AssertUnwindSafe(body))
-  }
-
-  fn resume(&self, payload: PanicPayload) -> ! {
-    resume_unwind(payload)
-  }
-
-  fn context_id(&self) -> Option<usize> {
-    Some(1)
-  }
-
-  fn random_u64(&self) -> u64 {
-    RandomState::new().build_hasher().finish()
-  }
-}
-
-define_execution_host!(TestHost);
 
 #[derive(Default)]
 struct TestBoundary {
