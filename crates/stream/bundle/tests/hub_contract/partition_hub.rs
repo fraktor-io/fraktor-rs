@@ -34,8 +34,8 @@ use quint_connect::{runner::run_test, Config, Driver, Result as Replayed, Step};
 use serde::Deserialize;
 
 use super::{
-  audience::{run_hub, Audience, Call, HubIsland, Seen, Shown},
-  island::Peer,
+  audience::{run_hub, Audience, Call, Seen, Shown},
+  island::{HandDriven, Host, Island, Peer},
   replay::{
     assert_each_is_caught, is_cache_mode, live_outcome, observed, replay_cached_walks, Broken, Compared, Outcome,
     Picks, Replay, SharedLog, Stage, Walks, AT_REST,
@@ -50,10 +50,26 @@ enum Order {
   Stop,
 }
 
-enum Answer {
+pub(crate) enum Answer {
   Choose(u64),
   Drop,
   Fail,
+}
+
+/// Runs a PartitionHub whose partitioner waits until the walk says what it answers.
+pub(crate) trait PartitionHost: Host {
+  type Hub: AskingIsland;
+
+  /// Starts a hub, and returns its source.
+  fn start_hub(&self, start_after: usize, buffer: usize) -> (Self::Hub, PartitionHubSource<i64>);
+}
+
+pub(crate) trait AskingIsland: Island {
+  /// The partitioner waits for the answer to this.
+  fn question(&mut self) -> &mut Option<Call>;
+
+  /// Answers a question that the walk has taken.
+  fn answer(&mut self, answer: Answer);
 }
 
 enum Report {
@@ -64,7 +80,7 @@ enum Report {
 }
 
 /// A hub on a thread of its own. Its partitioner waits there until the walk says what it answers.
-struct Operator {
+pub(crate) struct Operator {
   orders: Sender<Order>,
   answers: Sender<Answer>,
   reports: Receiver<Report>,
@@ -73,21 +89,20 @@ struct Operator {
   question: Option<Call>,
 }
 
-/// Starts a hub, and returns its source.
 fn operator(start_after: usize, buffer: usize) -> (Operator, PartitionHubSource<i64>) {
   let (orders, received) = mpsc::channel();
   let (answers, answered) = mpsc::channel();
   let (report, reports) = mpsc::channel();
   let (start, started) = mpsc::channel();
   thread::spawn(move || {
-    let of_partitioner = Mutex::new(Some((report.clone(), answered)));
-    let partitioner = move || {
-      let (report, answered) = of_partitioner.lock().expect("the channels").take().expect("one hub is started");
-      move |consumers: &ConsumerInfo<'_>, element: &i64| ask_the_walk(consumers, *element, &report, &answered)
-    };
-    let hub = PartitionHub::stateful(partitioner, start_after, buffer).expect("a valid buffer size");
-    let (mut island, source) = run_hub(&hub);
-    start.send((island.peer.clone(), source)).expect("the walk waits for the hub");
+    let of_partitioner = report.clone();
+    let hub = asking_hub(start_after, buffer, move |call| {
+      // Nobody listens or answers after the end of a walk.
+      of_partitioner.send(Report::Called(call)).ok();
+      answered.recv().unwrap_or(Answer::Drop)
+    });
+    let (mut island, source) = run_hub(&HandDriven, &hub);
+    start.send((island.peer().clone(), source)).expect("the walk waits for the hub");
     for order in received {
       let mut handled = 0;
       match order {
@@ -103,11 +118,24 @@ fn operator(start_after: usize, buffer: usize) -> (Operator, PartitionHubSource<
   (Operator { orders, answers, reports, producer, question: None }, source)
 }
 
+/// A hub whose partitioner answers what `ask` returns.
+pub(crate) fn asking_hub(
+  start_after: usize,
+  buffer: usize,
+  ask: impl Fn(Call) -> Answer + Send + 'static,
+) -> PartitionHub<i64> {
+  let ask = Mutex::new(Some(ask));
+  let partitioner = move || {
+    let ask = ask.lock().expect("the question").take().expect("one hub is started");
+    move |consumers: &ConsumerInfo<'_>, element: &i64| ask_the_walk(consumers, *element, &ask)
+  };
+  PartitionHub::stateful(partitioner, start_after, buffer).expect("a valid buffer size")
+}
+
 fn ask_the_walk(
   consumers: &ConsumerInfo<'_>,
   element: i64,
-  report: &Sender<Report>,
-  answered: &Receiver<Answer>,
+  ask: &impl Fn(Call) -> Answer,
 ) -> Result<Option<u64>, StreamError> {
   let ids: Vec<u64> = consumers.consumer_ids().collect();
   let shown = ids.iter().map(|&id| Ok(Shown { id, queue_size: consumers.queue_size(id)? }));
@@ -116,12 +144,10 @@ fn ask_the_walk(
     consumers: shown.collect::<Result<_, StreamError>>()?,
     ascending: ids.windows(2).all(|pair| pair[0] < pair[1]),
   };
-  // Nobody listens or answers after the end of a walk.
-  report.send(Report::Called(call)).ok();
-  match answered.recv() {
-    | Ok(Answer::Choose(id)) => Ok(Some(id)),
-    | Ok(Answer::Fail) => Err(StreamError::from_message("the replay lets the partitioner fail")),
-    | Ok(Answer::Drop) | Err(_) => Ok(None),
+  match ask(call) {
+    | Answer::Choose(id) => Ok(Some(id)),
+    | Answer::Fail => Err(StreamError::from_message("the replay lets the partitioner fail")),
+    | Answer::Drop => Ok(None),
   }
 }
 
@@ -133,11 +159,6 @@ impl Operator {
     }
     self.orders.send(order).expect("the thread runs until the end of the walk");
     self.wait()
-  }
-
-  fn answer(&mut self, answer: Answer) {
-    self.answers.send(answer).expect("the partitioner waits for its answer");
-    self.wait();
   }
 
   /// Waits until the order is carried out or the partitioner is called.
@@ -153,8 +174,27 @@ impl Operator {
   }
 }
 
-impl HubIsland for Operator {
-  fn producer(&self) -> &Peer {
+impl AskingIsland for Operator {
+  fn question(&mut self) -> &mut Option<Call> {
+    &mut self.question
+  }
+
+  fn answer(&mut self, answer: Answer) {
+    self.answers.send(answer).expect("the partitioner waits for its answer");
+    self.wait();
+  }
+}
+
+impl PartitionHost for HandDriven {
+  type Hub = Operator;
+
+  fn start_hub(&self, start_after: usize, buffer: usize) -> (Operator, PartitionHubSource<i64>) {
+    operator(start_after, buffer)
+  }
+}
+
+impl Island for Operator {
+  fn peer(&self) -> &Peer {
     &self.producer
   }
 
@@ -177,18 +217,27 @@ struct Choice {
   who: usize,
 }
 
-#[derive(Default)]
-struct Partition(Option<Audience<Operator, PartitionHubSource<i64>>>);
+type PartitionAudience<T> = Audience<T, <T as PartitionHost>::Hub, PartitionHubSource<i64>>;
 
-impl Partition {
-  fn audience(&mut self) -> &mut Audience<Operator, PartitionHubSource<i64>> {
-    self.0.as_mut().expect("the walk has started")
+/// A PartitionHub whose islands run on `T`.
+pub(crate) struct Partition<T: PartitionHost> {
+  host: T,
+  audience: Option<PartitionAudience<T>>,
+}
+
+impl<T: PartitionHost> Partition<T> {
+  pub(crate) fn on(host: T) -> Self {
+    Self { host, audience: None }
+  }
+
+  fn audience(&mut self) -> &mut PartitionAudience<T> {
+    self.audience.as_mut().expect("the walk has started")
   }
 
   /// Shows what the partitioner is asked, if it is asked anything, and answers.
   fn answer(&mut self, answer: Answer) {
     let audience = self.audience();
-    if let Some(call) = audience.hub.question.take() {
+    if let Some(call) = audience.hub.question().take() {
       audience.seen.call = call;
       audience.hub.answer(answer);
       audience.run();
@@ -196,7 +245,7 @@ impl Partition {
   }
 }
 
-impl Stage for Partition {
+impl<T: PartitionHost + Clone> Stage for Partition<T> {
   type Observation = Seen;
 
   const HUB_ACTIONS: &'static [&'static str] = &[
@@ -213,14 +262,14 @@ impl Stage for Partition {
   ];
 
   fn start(&mut self, picks: Picks<'_>) {
-    let (operator, source) = operator(picks.get("startAfter"), picks.get("buffer"));
-    self.0 = Some(Audience::new(operator, source, picks));
+    let (hub, source) = self.host.start_hub(picks.get("startAfter"), picks.get("buffer"));
+    self.audience = Some(Audience::new(self.host.clone(), hub, source, picks));
   }
 
   fn settle(&mut self, _expected: &Seen) {
     let audience = self.audience();
     audience.settle();
-    audience.seen.called_at_rest = audience.hub.question.is_some();
+    audience.seen.called_at_rest = audience.hub.question().is_some();
   }
 
   /// The number of a consumer in the spec is its identifier.
@@ -237,11 +286,11 @@ impl Stage for Partition {
   }
 
   fn observation(&self) -> Seen {
-    self.0.as_ref().expect("the walk has started").seen.clone()
+    self.audience.as_ref().expect("the walk has started").seen.clone()
   }
 }
 
-impl Driver for Replay<Partition> {
+impl Driver for Replay<Partition<HandDriven>> {
   type State = Compared<Seen>;
 
   fn config() -> Config {
@@ -254,7 +303,7 @@ impl Driver for Replay<Partition> {
   }
 }
 
-const WALKS: Walks = Walks {
+pub(crate) const WALKS: Walks = Walks {
   path: "specs/interface/partition_hub_contract.qnt",
   spec: "partition_hub_contract",
   broken: None,
@@ -264,14 +313,14 @@ const WALKS: Walks = Walks {
 
 fn replay(walks: Walks) -> Outcome<Seen> {
   if is_cache_mode() {
-    return replay_cached_walks(walks, Partition::default);
+    return replay_cached_walks(walks, || Partition::on(HandDriven));
   }
   let log = SharedLog::default();
   let replayed = walks.runs().try_for_each(|run| {
     if walks.broken.is_some() && log.has_divergence() {
       return Ok(());
     }
-    run_test(Replay::new(Partition::default(), walks, &log), run)
+    run_test(Replay::new(Partition::on(HandDriven), walks, &log), run)
   });
   live_outcome(walks, replayed, &log)
 }

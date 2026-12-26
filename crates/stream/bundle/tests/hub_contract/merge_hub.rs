@@ -32,7 +32,8 @@ use quint_connect::{runner::run_test, Config, Driver, Result, Step};
 use serde::Deserialize;
 
 use super::{
-  island::{Island, Peer, IN, OUT},
+  island::{HandDriven, Host, Island, Peer, IN, OUT},
+  pools::Pools,
   replay::{
     assert_each_is_caught, is_cache_mode, live_outcome, observed, replay_cached_walks, Broken, Compared, Observation,
     Outcome, Picks, Replay, SharedLog, Stage, Walks, AT_REST,
@@ -76,8 +77,8 @@ impl Observation for Seen {
   }
 }
 
-struct Producer {
-  island: Island,
+struct Producer<I> {
+  island: I,
   /// Tells its elements from those of the others.
   number: i64,
   given: i64,
@@ -88,19 +89,20 @@ const PER_PRODUCER: i64 = 1_000;
 
 /// A hub with its consumer, and its producers.
 ///
-/// Each of them runs on an interpreter of its own. After an action of a user, every message between
+/// Each of them runs on an island of its own. After an action of a user, every message between
 /// them is handled. Then a step of the hub in the spec shows one thing that the hub has really
 /// done, and at rest everything is shown that is left.
-struct Merge {
-  hub: Island,
+struct Merge<T: Host> {
+  host: T,
+  hub: T::Island,
   sink: MergeHubSink<i64>,
   control: DrainingControl,
-  producers: BTreeMap<String, Producer>,
+  producers: BTreeMap<String, Producer<T::Island>>,
   seen: Seen,
 }
 
-impl Merge {
-  fn new(per_producer: usize, total: usize) -> Self {
+impl<T: Host> Merge<T> {
+  fn new(host: T, per_producer: usize, total: usize) -> Self {
     let (attributes, env) = (Attributes::none(), MaterializationEnv::empty());
     let hub = MergeHub::with_max_total_buffer(per_producer, total).expect("a valid buffer size").with_draining();
     let (logic, (sink, control)) =
@@ -108,15 +110,15 @@ impl Merge {
     let peer = Peer::default();
     let mut consumer = StageLogic::new(vec![0], vec![]);
     consumer.set_in_handler(0, Box::new(peer.clone()));
-    let hub = Island::start(vec![logic, consumer], 1, peer);
-    Self { hub, sink, control, producers: BTreeMap::new(), seen: Seen::default() }
+    let hub = host.start(vec![logic, consumer], 1, peer);
+    Self { host, hub, sink, control, producers: BTreeMap::new(), seen: Seen::default() }
   }
 
-  /// Handles messages until none is left.
+  /// Returns once no message is left.
   fn run(&mut self) {
     loop {
       let islands = self.producers.values_mut().map(|producer| &mut producer.island).chain([&mut self.hub]);
-      let handled: usize = islands.map(Island::handle_messages).sum();
+      let handled: usize = islands.map(T::Island::handle_messages).sum();
       if handled == 0 {
         return;
       }
@@ -131,11 +133,12 @@ impl Merge {
     let mut upstream = StageLogic::new(vec![], vec![0]);
     upstream.set_out_handler(0, Box::new(peer.clone()));
     let number = self.producers.len() as i64;
-    self.producers.insert(name, Producer { island: Island::start(vec![upstream, logic], 0, peer), number, given: 0 });
+    let island = self.host.start(vec![upstream, logic], 0, peer);
+    self.producers.insert(name, Producer { island, number, given: 0 });
   }
 
   fn ask(&mut self, more: usize) {
-    self.hub.peer.events().wanted += more;
+    self.hub.peer().events().wanted += more;
     if more > 0 {
       self.hub.act(|cx| {
         if !cx.has_been_pulled(IN) {
@@ -145,7 +148,7 @@ impl Merge {
     }
   }
 
-  fn producer(&mut self, name: &str) -> &mut Producer {
+  fn producer(&mut self, name: &str) -> &mut Producer<T::Island> {
     self.producers.get_mut(name).expect("the producer has joined")
   }
 
@@ -153,11 +156,11 @@ impl Merge {
   fn give(&mut self, name: &str) {
     self.seen.asking.remove(name);
     let producer = self.producer(name);
-    let was_asked = take(&mut producer.island.peer.events().asked);
+    let was_asked = take(&mut producer.island.peer().events().asked);
     if was_asked {
       let element = PER_PRODUCER * producer.number + producer.given;
       producer.given += 1;
-      producer.island.act(|cx| cx.push(OUT, element).expect("the hub has asked"));
+      producer.island.act(move |cx| cx.push(OUT, element).expect("the hub has asked"));
     }
   }
 
@@ -165,19 +168,19 @@ impl Merge {
     self.seen.asking.remove(name);
     let island = &mut self.producer(name).island;
     // A broken spec may let a producer end that the hub has already cancelled.
-    if island.peer.events().cancelled {
+    if island.peer().events().cancelled {
       return;
     }
-    island.act(|cx| match failure {
+    island.act(move |cx| match failure {
       | Some(error) => cx.fail(OUT, error),
       | None => cx.complete(OUT),
     });
-    island.peer.events().asked = false;
+    island.peer().events().asked = false;
   }
 
   /// Shows whether the hub asks this producer or has cancelled it.
   fn show_producer(&mut self, name: &str) {
-    let events = self.producers[name].island.peer.events();
+    let events = self.producers[name].island.peer().events();
     if events.cancelled {
       self.seen.asking.remove(name);
       self.seen.cancelled.insert(name.to_owned());
@@ -188,7 +191,7 @@ impl Merge {
 
   /// Shows the next element that the consumer has got, if there is one.
   fn show_element(&mut self) -> bool {
-    let Some(&element) = self.hub.peer.events().got.get(self.seen.received.len()) else {
+    let Some(&element) = self.hub.peer().events().got.get(self.seen.received.len()) else {
       return false;
     };
     let from = self.producers.iter().find(|(_, producer)| producer.number == element / PER_PRODUCER);
@@ -198,7 +201,7 @@ impl Merge {
   }
 
   fn show_end(&mut self) {
-    self.seen.end = match self.hub.peer.events().end {
+    self.seen.end = match self.hub.peer().events().end {
       | None => End::Open,
       | Some(false) => End::Completed,
       | Some(true) => End::Failed,
@@ -206,30 +209,41 @@ impl Merge {
   }
 }
 
-#[derive(Default)]
-struct MergeStage(Option<Merge>);
+/// A MergeHub whose islands run on `T`.
+struct MergeStage<T: Host> {
+  host: T,
+  merge: Option<Merge<T>>,
+}
 
-impl MergeStage {
-  fn merge(&mut self) -> &mut Merge {
-    self.0.as_mut().expect("the walk has started")
+impl<T: Host> MergeStage<T> {
+  fn on(host: T) -> Self {
+    Self { host, merge: None }
+  }
+
+  fn merge(&mut self) -> &mut Merge<T> {
+    self.merge.as_mut().expect("the walk has started")
   }
 }
 
-impl Stage for MergeStage {
+impl<T: Host + Clone> Stage for MergeStage<T> {
   type Observation = Seen;
 
   const HUB_ACTIONS: &'static [&'static str] =
     &["hubTakesOn", "hubRefuses", "hubAsks", "hubDelivers", "drainBegins", "hubCompletes", "hubCloses", "hubCancels"];
 
   fn start(&mut self, picks: Picks<'_>) {
-    let mut merge = Merge::new(picks.get("perProducer"), picks.get("total"));
-    for name in picks.find::<BTreeSet<String>>("here").unwrap_or_default() {
+    let mut merge = Merge::new(self.host.clone(), picks.get("perProducer"), picks.get("total"));
+    let here = picks.find::<BTreeSet<String>>("here").unwrap_or_default();
+    // Whatever a producer sends before the hub has started needs no wake-up.
+    merge.run();
+    for name in &here {
       merge.join(name.clone());
-      merge.show_producer(&name);
+      merge.run();
     }
+    here.iter().for_each(|name| merge.show_producer(name));
     merge.ask(picks.find("more").unwrap_or_default());
     merge.run();
-    self.0 = Some(merge);
+    self.merge = Some(merge);
   }
 
   fn settle(&mut self, _expected: &Seen) {
@@ -258,7 +272,7 @@ impl Stage for MergeStage {
       | "producerFails" => merge.finish(&name(), Some(failure())),
       | "consumerAsks" => merge.ask(picks.get("more")),
       | "consumerCancels" => merge.hub.act(|cx| cx.cancel(IN, None)),
-      | "consumerFails" => merge.hub.act(|cx| cx.cancel(IN, Some(failure()))),
+      | "consumerFails" => merge.hub.act(move |cx| cx.cancel(IN, Some(failure()))),
       | "hubIsStopped" => merge.hub.stop(),
       | "drainIsCalled" => merge.control.drain_and_complete(),
       | other => panic!("no user performs `{other}`"),
@@ -267,11 +281,11 @@ impl Stage for MergeStage {
   }
 
   fn observation(&self) -> Seen {
-    self.0.as_ref().expect("the walk has started").seen.clone()
+    self.merge.as_ref().expect("the walk has started").seen.clone()
   }
 }
 
-impl Driver for Replay<MergeStage> {
+impl<T: Host + Clone> Driver for Replay<MergeStage<T>> {
   type State = Compared<Seen>;
 
   fn config() -> Config {
@@ -292,44 +306,46 @@ const WALKS: Walks = Walks {
   steps: 20,
 };
 
-fn replay(walks: Walks) -> Outcome<Seen> {
+fn replay<T: Host + Clone>(walks: Walks, host: fn() -> T) -> Outcome<Seen> {
   if is_cache_mode() {
-    return replay_cached_walks(walks, MergeStage::default);
+    return replay_cached_walks(walks, || MergeStage::on(host()));
   }
   let log = SharedLog::default();
   let replayed = walks.runs().try_for_each(|run| {
-    if walks.broken.is_some() && log.has_divergence() {
+    if log.has_divergence() {
       return Ok(());
     }
-    run_test(Replay::new(MergeStage::default(), walks, &log), run)
+    run_test(Replay::new(MergeStage::on(host()), walks, &log), run)
   });
   live_outcome(walks, replayed, &log)
 }
 
+const ACTIONS: &[&str] = &[
+  "init",
+  "hubTakesOn",
+  "hubRefuses",
+  "hubAsks",
+  "hubDelivers",
+  "drainBegins",
+  "hubCompletes",
+  "hubCloses",
+  "hubCancels",
+  "producerJoins",
+  "producerGives",
+  "producerCompletes",
+  "producerFails",
+  "consumerAsks",
+  "consumerCancels",
+  "consumerFails",
+  "hubIsStopped",
+  "drainIsCalled",
+  "nobodyActs",
+];
+
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn a_merge_hub_keeps_the_contract() {
-  replay(WALKS).assert_agreement(&[
-    "init",
-    "hubTakesOn",
-    "hubRefuses",
-    "hubAsks",
-    "hubDelivers",
-    "drainBegins",
-    "hubCompletes",
-    "hubCloses",
-    "hubCancels",
-    "producerJoins",
-    "producerGives",
-    "producerCompletes",
-    "producerFails",
-    "consumerAsks",
-    "consumerCancels",
-    "consumerFails",
-    "hubIsStopped",
-    "drainIsCalled",
-    "nobodyActs",
-  ]);
+  replay(WALKS, || HandDriven).assert_agreement(ACTIONS);
 }
 
 const BROKEN: [Broken; 23] = [
@@ -398,5 +414,26 @@ const BROKEN: [Broken; 23] = [
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn a_merge_hub_differs_from_each_broken_contract() {
-  assert_each_is_caught(WALKS, &BROKEN, replay);
+  assert_each_is_caught(WALKS, &BROKEN, |walks| replay(walks, || HandDriven));
+}
+
+#[test]
+#[ignore = "requires the repository's pinned quint on PATH"]
+fn a_merge_hub_keeps_the_contract_on_thread_pools() {
+  replay(WALKS, Pools::new).assert_agreement(ACTIONS);
+}
+
+/// A callback is queued, but its actor is not woken. Each walk first differs where the hub takes a
+/// step in the spec that the real hub does not take.
+#[test]
+#[ignore = "requires the repository's pinned quint on PATH"]
+fn a_merge_hub_whose_callbacks_wake_no_actor_breaks_the_contract() {
+  replay(WALKS, Pools::losing_wakes).assert_divergence(&[
+    ("hubAsks", &["asking"]),
+    ("hubRefuses", &["asking", "cancelled"]),
+    ("hubCancels", &["cancelled"]),
+    ("hubCancels", &["asking", "cancelled"]),
+    ("hubDelivers", &["received"]),
+    ("hubCompletes", &["end"]),
+  ]);
 }

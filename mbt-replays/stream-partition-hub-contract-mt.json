@@ -6,6 +6,7 @@
   "role": "positive",
   "mode": "quint-connect",
   "negative_controls": [
+    "stream-partition-hub-contract-mt-lost-wakes",
     "stream-partition-hub-contract-mt-mutants"
   ],
   "package": "fraktor-stream",

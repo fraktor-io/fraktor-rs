@@ -30,6 +30,31 @@ pub(crate) const IN: InletId = InletId::new(0);
 pub(crate) const OUT: OutletId = OutletId::new(0);
 const EVENTS: usize = 1_000;
 
+/// Runs each island of a walk.
+pub(crate) trait Host {
+  type Island: Island;
+
+  /// Starts an island with two stages. The stage `user` belongs to a user, who sees through `peer`.
+  fn start(&self, stages: Vec<StageLogic>, user: usize, peer: Peer) -> Self::Island;
+}
+
+/// The stage of a hub or of one of its users, and the stage that uses it.
+pub(crate) trait Island {
+  /// What the user has seen.
+  fn peer(&self) -> &Peer;
+
+  fn act(&mut self, action: impl FnOnce(&mut StageContext<'_>) + Send + 'static);
+
+  /// Lets the messages that wait be handled, and returns how many this call has handled itself.
+  fn handle_messages(&mut self) -> usize;
+
+  fn stop(&mut self);
+}
+
+pub(crate) fn connected(stages: Vec<StageLogic>) -> GraphInterpreter {
+  GraphInterpreter::new(stages, vec![Connection::new(Some((0, 0)), Some((1, 0)))])
+}
+
 /// What a user of a hub has really seen.
 #[derive(Default)]
 pub(crate) struct Received {
@@ -88,32 +113,42 @@ impl InHandler for Peer {
   }
 }
 
-/// The stage of a hub or of one of its users, and the stage that uses it.
-pub(crate) struct Island {
-  interpreter: GraphInterpreter,
-  user: usize,
-  pub(crate) peer: Peer,
-}
+/// Runs islands on the thread of the walk, one step at a time.
+#[derive(Clone, Copy)]
+pub(crate) struct HandDriven;
 
-impl Island {
-  pub(crate) fn start(stages: Vec<StageLogic>, user: usize, peer: Peer) -> Self {
-    let mut interpreter = GraphInterpreter::new(stages, vec![Connection::new(Some((0, 0)), Some((1, 0)))]);
+impl Host for HandDriven {
+  type Island = HandDrivenIsland;
+
+  fn start(&self, stages: Vec<StageLogic>, user: usize, peer: Peer) -> HandDrivenIsland {
+    let mut interpreter = connected(stages);
     interpreter.init();
     interpreter.execute(EVENTS);
-    Self { interpreter, user, peer }
+    HandDrivenIsland { interpreter, user, peer }
+  }
+}
+
+pub(crate) struct HandDrivenIsland {
+  interpreter: GraphInterpreter,
+  user: usize,
+  peer: Peer,
+}
+
+impl Island for HandDrivenIsland {
+  fn peer(&self) -> &Peer {
+    &self.peer
   }
 
-  pub(crate) fn act(&mut self, action: impl FnOnce(&mut StageContext<'_>)) {
+  fn act(&mut self, action: impl FnOnce(&mut StageContext<'_>) + Send + 'static) {
     self.interpreter.with_stage_context(self.user, action).expect("the user of the stage is there");
     self.interpreter.execute(EVENTS);
   }
 
-  /// Handles the messages that wait, and returns how many there were.
-  pub(crate) fn handle_messages(&mut self) -> usize {
+  fn handle_messages(&mut self) -> usize {
     self.interpreter.run_async_inputs(EVENTS, EVENTS)
   }
 
-  pub(crate) fn stop(&mut self) {
+  fn stop(&mut self) {
     self.interpreter.try_abort(StreamError::from_message("the replay stops the stream"));
   }
 }

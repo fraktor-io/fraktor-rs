@@ -51,6 +51,7 @@ quint-connect = "0.1.2"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 fraktor-actor = { path = "../../actor/bundle" }
+fraktor-actor-port = { workspace = true }
 fraktor-stream-testkit = { path = "../testkit" }
 fraktor-testkit-pbt = { workspace = true }
 # Reference codecs of the compression specs (`streamDecode`, zstd-jni's streams and constants).
