@@ -34,6 +34,7 @@ extern crate fraktor_actor as _;
 use std::{env, time::Duration};
 
 pub mod fault;
+pub mod kit;
 pub mod memory;
 pub mod tck;
 

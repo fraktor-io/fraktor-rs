@@ -40,7 +40,7 @@ pub enum PersistenceConfigError {
   /// A persistence configuration setting held an invalid or out-of-range value.
   InvalidSetting {
     /// Configuration key path.
-    path:   String,
+    path: String,
     /// Human-readable validation failure reason.
     reason: String,
   },
