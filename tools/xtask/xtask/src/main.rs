@@ -43,6 +43,7 @@ mod non_xtask_report;
 mod per_crate_check;
 mod protection_pin;
 mod public_api_coverage;
+mod qnt_coverage;
 mod qnt_imports;
 mod quint_fixtures;
 mod quint_net;
@@ -194,6 +195,7 @@ fn dispatch_subcommand(args: &[String]) -> Option<Option<()>> {
     | "mbt-trace-evidence" => Some(mbt_trace_evidence::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "quint-shards" => Some(quint_shards::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "claude-review" => Some(claude_review::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
+    | "qnt-coverage" => Some(exit_on_err(qnt_coverage::execute(rest))),
     | "quint-net" => Some(exit_on_err(quint_net::execute(rest))),
     | "heavy-due" => Some(heavy_dispatch::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
     | "issue-labeler" => Some(exit_on_err(issue_labeler::execute(rest))),
