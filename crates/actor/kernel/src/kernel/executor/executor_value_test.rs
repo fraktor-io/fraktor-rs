@@ -85,6 +85,8 @@ mod pooled_boundary_delivery_mbt_test;
 mod pooled_ticket_test;
 mod receive_timeout_mbt_test;
 mod router_mailbox_selection_mbt_test;
+mod started_head_leaves_mbt_test;
+mod started_head_leaves_test;
 mod system_end_waits_mbt_test;
 mod system_guardian_mbt_test;
 #[cfg(feature = "blocking-api")]

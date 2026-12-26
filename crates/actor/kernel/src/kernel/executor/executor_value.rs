@@ -2836,7 +2836,11 @@ impl SharedTables {
     self.inner.with(|s| self.record_orphaned_stopping_in(s, head));
     self.child_ended_under(parent, head);
     Self::leave_running_without_parent(head);
-    if !self.has_entry(head) {
+    // An end of the system closes the routes before it takes `orphaned_stopping`. So it either
+    // finds the head that was recorded above, or is seen here (#3144).
+    if self.is_terminated() {
+      self.close_left_behind_end(slice::from_ref(head));
+    } else if !self.has_entry(head) {
       self.prune_orphaned_stopping(head.key());
     }
     self.supervise_unregistered_child(parent, head);
