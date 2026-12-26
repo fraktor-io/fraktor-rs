@@ -33,13 +33,6 @@
 
 #[cfg(feature = "config")]
 extern crate alloc;
-#[cfg(test)]
-extern crate fraktor_actor as _;
-
-/// Bundled `fraktor.persistence.*` reference configuration derived from Apache Pekko v2.0.0
-/// `persistence/src/main/resources/reference.conf` (#1029).
-#[cfg(feature = "config")]
-pub const REFERENCE_CONF: &str = include_str!("../reference.conf");
 
 #[cfg(feature = "config")]
 pub mod config;
@@ -49,3 +42,8 @@ mod persistence_bundle;
 
 #[cfg(feature = "std")]
 pub use persistence_bundle::PersistenceBundle;
+
+/// Bundled `fraktor.persistence.*` reference configuration derived from Apache Pekko v2.0.0
+/// `persistence/src/main/resources/reference.conf` (#1029).
+#[cfg(feature = "config")]
+pub const REFERENCE_CONF: &str = include_str!("../reference.conf");

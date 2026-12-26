@@ -206,7 +206,7 @@ impl PluginConfigResolver {
       return Err(PersistenceConfigError::PluginNotFound { plugin_type, plugin_path: String::new() });
     }
     let layered = match runtime_config {
-      | Some(runtime) => runtime.with_fallback(system_config),
+      | Some(overrides) => overrides.with_fallback(system_config),
       | None => system_config.clone(),
     };
     let merged = Self::merge_with_reference(&layered)?;
