@@ -121,7 +121,6 @@ crates/actor/kernel/specs/impl/routed_startup_impl.qnt
 crates/actor/kernel/specs/impl/router_deadline_booking_impl.qnt
 crates/actor/kernel/specs/impl/router_select_reentry_impl.qnt
 crates/actor/kernel/specs/impl/scheduler_catch_up_impl.qnt
-crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt
 crates/actor/kernel/specs/impl/scheduler_driver_restart_impl.qnt
 crates/actor/kernel/specs/impl/scheduler_worker_impl.qnt
 crates/actor/kernel/specs/impl/set_once_impl.qnt
