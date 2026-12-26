@@ -31,6 +31,7 @@ mod shutdown_hook_policy;
 mod system_terminate_decision;
 mod tasks_to_file;
 mod wheel_slot;
+mod wheel_turn;
 
 pub use actor_path_uid::ActorPathUid;
 pub use address::Address;
@@ -46,3 +47,4 @@ pub use shutdown_hook_policy::ShutdownHookPolicy;
 pub use system_terminate_decision::SystemTerminateDecision;
 pub use tasks_to_file::tasks_to_file;
 pub use wheel_slot::WheelSlot;
+pub use wheel_turn::WheelTurn;

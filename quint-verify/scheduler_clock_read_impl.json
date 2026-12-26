@@ -1,7 +1,7 @@
 {
   "spec": "crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt",
-  "main": "scheduler_clock_read_induction",
-  "invariant": "keptByEachStep",
+  "main": "scheduler_clock_read_impl",
+  "invariant": "invariant",
   "max_steps": 1,
   "timeout_sec": 60,
   "full_max_steps": 1,

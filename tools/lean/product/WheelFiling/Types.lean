@@ -21,10 +21,17 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_kernel_domain
 
 /-- [fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot]
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 30:0-33:1
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 31:0-34:1
     Visibility: public -/
 structure actor.wheel_slot.WheelSlot where
   offset : Std.I32
   bucket : Std.Usize
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn]
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 32:0-35:1
+    Visibility: public -/
+structure actor.wheel_turn.WheelTurn where
+  holder : Option Std.Usize
+  turned_away : Bool
 
 end fraktor_actor_kernel_domain

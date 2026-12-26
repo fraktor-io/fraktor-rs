@@ -21,7 +21,7 @@ use alloc::vec::Vec;
 
 use super::{Cancellable, TaskHolder};
 use crate::kernel::sync::Arc;
-use fraktor_actor_kernel_domain::actor::{idle_ticks, WheelSlot};
+use fraktor_actor_kernel_domain::actor::{idle_ticks, WheelSlot, WheelTurn};
 
 #[cfg(test)]
 #[path = "wheel_state_test.rs"]
@@ -41,14 +41,22 @@ pub(crate) struct WheelState {
   total_tick: i64,
   wheel: Vec<VecDeque<Arc<TaskHolder>>>,
   spare_queue: VecDeque<Arc<TaskHolder>>,
-  /// Remaining due tasks restored when `run_tasks` unwinds mid-tick so a
-  /// replacement driver thread executes them (or `clear_all` discards them if
-  /// restart fails), matching Pekko `LightArrayRevolverScheduler.scala:344-363`
-  /// (#2880).
+  /// The tasks that the next step runs before any bucket. They are due at a tick
+  /// that the wheel has passed, so none of them has a bucket to wait in:
+  ///
+  /// - the rest of a tick, restored when `run_tasks` unwinds, so that a
+  ///   replacement driver thread executes them (or `clear_all` discards them if
+  ///   restart fails), matching Pekko `LightArrayRevolverScheduler.scala:344-363`
+  ///   (#2880);
+  /// - tasks that a call filed too late, in the order of their due ticks, as the
+  ///   scheduler of Pekko's test kit runs them
+  ///   (`ExplicitlyTriggeredScheduler.scala:83-90`, 93-108, #3067). The wheel does
+  ///   not move while one waits, so their negative counts of ticks compare.
   pending_due: VecDeque<Arc<TaskHolder>>,
   /// The number of tasks in the buckets, so that an idle driver learns the
   /// wheel is empty without walking every bucket.
   held: usize,
+  turn: WheelTurn,
 }
 
 impl WheelState {
@@ -69,7 +77,35 @@ impl WheelState {
       spare_queue: VecDeque::new(),
       pending_due: VecDeque::new(),
       held: 0,
+      turn: WheelTurn::free(),
     }
+  }
+
+  /// Returns whether another context than `context` runs the tasks of a step. That
+  /// context then looks at the wheel again for the caller ([`end_turn`](Self::end_turn)).
+  pub(crate) fn turns_away(&mut self, context: usize) -> bool {
+    let turned_away = !self.turn.admits(context);
+    if turned_away {
+      self.turn = self.turn.after_turning_away();
+    }
+    turned_away
+  }
+
+  /// Gives the turn to `context`, which was not turned away, and returns whether it
+  /// has to end it. A step inside a task of `context` leaves that to the step
+  /// outside.
+  pub(crate) fn begin_turn(&mut self, context: usize) -> bool {
+    let begins = self.turn.is_free();
+    self.turn = self.turn.taken_by(context);
+    begins
+  }
+
+  /// Ends the turn once its tasks have run, and returns whether another context was
+  /// turned away meanwhile, for which the caller has to look at the wheel again.
+  pub(crate) fn end_turn(&mut self) -> bool {
+    let goes_on = self.turn.goes_on();
+    self.turn = WheelTurn::free();
+    goes_on
   }
 
   /// Ensures `start_nanos` is initialized, capturing `now_nanos` on first use.
@@ -127,9 +163,9 @@ impl WheelState {
   ///
   /// A drive on another thread may have moved the wheel since the call read
   /// `now_nanos`, from which the delay counts all the same. A task due at a tick
-  /// the wheel has passed goes into the next bucket ([`WheelSlot`]), so the next
-  /// step runs it. In the scheduler of Pekko's test kit an overdue task runs in
-  /// the next drive as well (`ExplicitlyTriggeredScheduler.scala:83-90`, 114).
+  /// the wheel has passed runs in the next step, whether or not the clock moves
+  /// until then. In the scheduler of Pekko's test kit an overdue task runs in the
+  /// next drive as well (`ExplicitlyTriggeredScheduler.scala:83-90`, 114).
   pub(crate) fn file(&mut self, holder: &Arc<TaskHolder>, now_nanos: i64) -> bool {
     self.skip_empty_ticks(now_nanos);
     let (elapsed, ticks) = (self.elapsed(now_nanos), holder.ticks());
@@ -145,8 +181,13 @@ impl WheelState {
   fn place(&mut self, holder: Arc<TaskHolder>, from: i64, ticks: i32) {
     let slot = WheelSlot::for_task(from, self.tick_nanos, ticks, self.tick, self.wheel_mask);
     holder.set_ticks(slot.offset());
-    self.wheel[slot.bucket()].push_back(holder);
-    self.held += 1;
+    if slot.is_passed() {
+      let later = self.pending_due.partition_point(|waiting| waiting.ticks() <= slot.offset());
+      self.pending_due.insert(later, holder);
+    } else {
+      self.wheel[slot.bucket()].push_back(holder);
+      self.held += 1;
+    }
   }
 
   fn elapsed(&mut self, now_nanos: i64) -> i64 {
@@ -181,25 +222,24 @@ impl WheelState {
     due
   }
 
-  /// Returns whether unexecuted due tasks from an unwound tick are waiting
-  /// to be resumed.
+  /// Returns whether tasks wait that the next step runs before any bucket.
   pub(crate) fn has_pending_due(&self) -> bool {
     !self.pending_due.is_empty()
   }
 
-  /// Prepends unexecuted due tasks back to `pending_due`, preserving their
-  /// original FIFO order (#2880).
-  pub(crate) fn push_pending_due_front(&mut self, mut remaining: VecDeque<Arc<TaskHolder>>) {
-    if self.pending_due.is_empty() {
-      self.pending_due = remaining;
-    } else {
-      while let Some(holder) = remaining.pop_back() {
-        self.pending_due.push_front(holder);
-      }
+  /// Puts the unexecuted tasks of a step back, before the tasks that are due at the
+  /// same tick, and preserves their order (#2880). The step has passed their tick.
+  pub(crate) fn restore_pending_due(&mut self, remaining: VecDeque<Arc<TaskHolder>>) {
+    for holder in remaining.into_iter().rev() {
+      let passed = holder.ticks().min(-1);
+      holder.set_ticks(passed);
+      let earlier = self.pending_due.partition_point(|waiting| waiting.ticks() < passed);
+      self.pending_due.insert(earlier, holder);
     }
   }
 
-  /// Takes all preserved due tasks in FIFO order for execution outside the lock.
+  /// Takes all tasks that wait for the next step, in order, for execution outside
+  /// the lock.
   pub(crate) fn take_pending_due(&mut self) -> Vec<Arc<TaskHolder>> {
     self.pending_due.drain(..).collect()
   }
@@ -277,10 +317,12 @@ impl WheelState {
     }
   }
 
-  /// Returns the last moment before the next tick, when `now` has reached that
-  /// tick and there is one.
+  /// Returns the last moment before the tick that the next step runs, when `now`
+  /// has reached that tick and there is one. An overdue task comes first, and its
+  /// tick lies behind the wheel.
   pub(crate) fn moment_before_due_tick(&mut self, now: Duration) -> Option<Duration> {
-    let sleep_nanos = self.sleep_time_nanos(now.as_nanos() as i64);
+    let passed = self.pending_due.front().map_or(0, |holder| i64::from(holder.ticks().min(0)));
+    let sleep_nanos = self.sleep_time_nanos(now.as_nanos() as i64).wrapping_add(passed.wrapping_mul(self.tick_nanos));
     if sleep_nanos > 0 {
       return None;
     }

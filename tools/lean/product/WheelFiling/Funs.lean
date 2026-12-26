@@ -52,7 +52,7 @@ def actor.tasks_to_file.tasks_to_file
        waiting - i1
 
 /-- [fraktor_actor_kernel_domain::actor::wheel_slot::{fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::bucket_of]:
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 66:2-68:3
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 65:2-67:3
     Visibility: public -/
 def actor.wheel_slot.WheelSlot.bucket_of
   (tick : Std.I32) (wheel_mask : Std.Usize) : Result Std.Usize := do
@@ -60,7 +60,7 @@ def actor.wheel_slot.WheelSlot.bucket_of
   ok (i &&& wheel_mask)
 
 /-- [fraktor_actor_kernel_domain::actor::wheel_slot::{fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::for_task]:
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 49:2-62:3
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 50:2-61:3
     Visibility: public -/
 def actor.wheel_slot.WheelSlot.for_task
   (elapsed_nanos : Std.I64) (tick_nanos : Std.I64) (delay_ticks : Std.I32)
@@ -76,16 +76,12 @@ def actor.wheel_slot.WheelSlot.for_task
   let i4 ← i3 - 1#i128
   let i5 ← i4 / tick
   let due_tick ← lift (IScalar.cast .I32 i5)
-  let ahead ← lift (core.num.I32.wrapping_sub due_tick wheel_tick)
-  let offset ← if ahead < 0#i32
-                 then ok 0#i32
-                 else ok ahead
-  let i6 ← lift (core.num.I32.wrapping_add wheel_tick offset)
-  let i7 ← actor.wheel_slot.WheelSlot.bucket_of i6 wheel_mask
-  ok { offset, bucket := i7 }
+  let i6 ← lift (core.num.I32.wrapping_sub due_tick wheel_tick)
+  let i7 ← actor.wheel_slot.WheelSlot.bucket_of due_tick wheel_mask
+  ok { offset := i6, bucket := i7 }
 
 /-- [fraktor_actor_kernel_domain::actor::wheel_slot::{fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::reaches]:
-    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 77:2-79:3
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 76:2-78:3
     Visibility: public -/
 def actor.wheel_slot.WheelSlot.reaches
   (behind : Std.U64) (delay_ticks : Std.I32) : Result Bool := do
@@ -94,5 +90,58 @@ def actor.wheel_slot.WheelSlot.reaches
   let i2 ← i - i1
   let i3 ← lift (IScalar.hcast .U64 i2)
   ok (behind <= i3)
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_slot::{fraktor_actor_kernel_domain::actor::wheel_slot::WheelSlot}::is_passed]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_slot.rs', lines 82:2-84:3
+    Visibility: public -/
+def actor.wheel_slot.WheelSlot.is_passed
+  (self : actor.wheel_slot.WheelSlot) : Result Bool := do
+  ok (self.offset < 0#i32)
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_turn::{fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn}::free]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 40:2-42:3
+    Visibility: public -/
+def actor.wheel_turn.WheelTurn.free : Result actor.wheel_turn.WheelTurn := do
+  ok { holder := none, turned_away := false }
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_turn::{fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn}::is_free]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 46:2-48:3
+    Visibility: public -/
+def actor.wheel_turn.WheelTurn.is_free
+  (self : actor.wheel_turn.WheelTurn) : Result Bool := do
+  ok (core.option.Option.is_none self.holder)
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_turn::{fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn}::admits]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 52:2-57:3
+    Visibility: public -/
+def actor.wheel_turn.WheelTurn.admits
+  (self : actor.wheel_turn.WheelTurn) (context : Std.Usize) : Result Bool := do
+  match self.holder with
+  | none => ok true
+  | some holder => ok (holder = context)
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_turn::{fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn}::taken_by]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 61:2-63:3
+    Visibility: public -/
+def actor.wheel_turn.WheelTurn.taken_by
+  (self : actor.wheel_turn.WheelTurn) (context : Std.Usize) :
+  Result actor.wheel_turn.WheelTurn
+  := do
+  ok { self with holder := (some context) }
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_turn::{fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn}::after_turning_away]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 67:2-69:3
+    Visibility: public -/
+def actor.wheel_turn.WheelTurn.after_turning_away
+  (self : actor.wheel_turn.WheelTurn) : Result actor.wheel_turn.WheelTurn := do
+  let b := core.option.Option.is_some self.holder
+  ok { self with turned_away := b }
+
+/-- [fraktor_actor_kernel_domain::actor::wheel_turn::{fraktor_actor_kernel_domain::actor::wheel_turn::WheelTurn}::goes_on]:
+    Source: 'crates/actor/kernel-domain/src/actor/wheel_turn.rs', lines 74:2-76:3
+    Visibility: public -/
+def actor.wheel_turn.WheelTurn.goes_on
+  (self : actor.wheel_turn.WheelTurn) : Result Bool := do
+  ok self.turned_away
 
 end fraktor_actor_kernel_domain

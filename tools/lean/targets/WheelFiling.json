@@ -2,7 +2,8 @@
   "rust_paths": [
     "crates/actor/kernel-domain/src/actor/idle_ticks.rs",
     "crates/actor/kernel-domain/src/actor/tasks_to_file.rs",
-    "crates/actor/kernel-domain/src/actor/wheel_slot.rs"
+    "crates/actor/kernel-domain/src/actor/wheel_slot.rs",
+    "crates/actor/kernel-domain/src/actor/wheel_turn.rs"
   ],
   "src_dir": "product",
   "lean_paths": [
@@ -17,7 +18,7 @@
   "axioms_file": "product/WheelFiling/Axioms.lean",
   "extract": {
     "crate_dir": "crates/actor/kernel-domain",
-    "start_from": "crate::actor::wheel_slot::WheelSlot::for_task,crate::actor::wheel_slot::WheelSlot::bucket_of,crate::actor::wheel_slot::WheelSlot::reaches,crate::actor::tasks_to_file::tasks_to_file,crate::actor::idle_ticks::idle_ticks",
+    "start_from": "crate::actor::wheel_slot::WheelSlot::for_task,crate::actor::wheel_slot::WheelSlot::bucket_of,crate::actor::wheel_slot::WheelSlot::is_passed,crate::actor::wheel_slot::WheelSlot::reaches,crate::actor::wheel_turn::WheelTurn::free,crate::actor::wheel_turn::WheelTurn::is_free,crate::actor::wheel_turn::WheelTurn::admits,crate::actor::wheel_turn::WheelTurn::taken_by,crate::actor::wheel_turn::WheelTurn::after_turning_away,crate::actor::wheel_turn::WheelTurn::goes_on,crate::actor::tasks_to_file::tasks_to_file,crate::actor::idle_ticks::idle_ticks",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

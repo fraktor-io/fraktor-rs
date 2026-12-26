@@ -72,13 +72,39 @@ fn the_wheel_knows_whether_its_buckets_hold_a_task() {
 }
 
 #[test]
-fn a_task_filed_behind_the_wheel_goes_into_the_next_bucket() {
+fn a_task_filed_behind_the_wheel_waits_for_no_bucket() {
   let mut wheel = WheelState::new(8, 10, Some(0));
   for _ in 0..5 {
     assert!(wheel.advance_bucket().is_empty());
   }
+  assert!(!wheel.has_due_task(40));
   assert!(wheel.file(&holder(2), 0));
-  assert_eq!(wheel.advance_bucket().len(), 1, "tick 2 has passed, so tick 5 takes the task");
+  assert!(wheel.has_due_task(40), "the clock need not move");
+  assert_eq!(wheel.take_pending_due().len(), 1, "tick 2 has passed");
+  assert!(!wheel.has_tasks());
+}
+
+/// The rest of a step that unwound, which was due at the tick before the wheel, and
+/// overdue tasks that were filed while that step ran.
+#[test]
+fn overdue_tasks_and_the_rest_of_a_tick_wait_in_the_order_of_their_ticks() {
+  let mut wheel = WheelState::new(8, 10, Some(0));
+  let rest = [holder(4), holder(4)];
+  for task in &rest {
+    assert!(wheel.file(task, 0));
+  }
+  // Filing into the empty wheel passed over tick 0.
+  let taken = (1..5).flat_map(|_| wheel.advance_bucket()).collect();
+  let overdue = [4, 2, 1].map(holder);
+  for task in &overdue {
+    assert!(wheel.file(task, 0));
+  }
+  wheel.restore_pending_due(taken);
+  let [at_4, at_2, at_1] = &overdue;
+  let expected = [at_1, at_2, &rest[0], &rest[1], at_4];
+  let pending = wheel.take_pending_due();
+  assert_eq!(pending.len(), expected.len());
+  assert!(pending.iter().zip(expected).all(|(task, other)| Arc::ptr_eq(task, other)));
 }
 
 fn holder_due_at(due_nanos: u64) -> Arc<TaskHolder> {
@@ -237,4 +263,7 @@ fn the_moment_before_a_tick_is_known_once_the_clock_has_reached_the_tick() {
   for (now, moment) in [(9, None), (10, Some(9)), (35, Some(9))] {
     assert_eq!(wheel.moment_before_due_tick(nanos(now)), moment.map(nanos), "at {now} ns");
   }
+  assert!((1..5).all(|_| wheel.advance_bucket().is_empty()));
+  assert!(wheel.file(&holder(2), 0));
+  assert_eq!(wheel.moment_before_due_tick(nanos(41)), Some(nanos(19)), "the overdue task comes first");
 }
