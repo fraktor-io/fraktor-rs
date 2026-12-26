@@ -27,6 +27,7 @@ mod compare_test;
 mod drive;
 mod dsl_materialization_mbt_test;
 mod flatten_stage_mbt_test;
+mod flow_with_context_supervision_mbt_test;
 mod gated_executor;
 mod graph_interpreter_abort_mbt_test;
 mod hosted_boundary;
