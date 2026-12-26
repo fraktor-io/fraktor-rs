@@ -16,8 +16,13 @@
 
 //! The failure of creating or looking up an extension, kept as a value.
 
-use alloc::{format, string::String};
+use alloc::{
+  format,
+  string::{String, ToString},
+};
 use core::{error, fmt, time::Duration};
+
+use crate::kernel::actor::error::ConfigurationError;
 
 /// The failure of creating or looking up an extension.
 ///
@@ -76,6 +81,12 @@ impl ExtensionError {
   /// outlived it.
   pub(crate) fn system_gone() -> Self {
     Self::new("ActorSystemGone", "the actor system is gone, and its extensions with it")
+  }
+
+  /// The failure of a system that did not start, so that no extension could be
+  /// created in it.
+  pub(crate) fn system_not_started(failure: &ConfigurationError) -> Self {
+    Self::new("ConfigurationException", failure.to_string())
   }
 
   /// Returns the name of the cause this failure stands for.

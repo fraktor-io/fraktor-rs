@@ -19,6 +19,7 @@
 mod support {
   mod circuit_breaker_registry_assertions;
   mod circuit_breaker_registry_system;
+  mod idle_scheduler;
 
   pub(super) use circuit_breaker_registry_system::{inspect_duration, System};
 }

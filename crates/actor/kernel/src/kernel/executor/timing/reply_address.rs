@@ -69,7 +69,8 @@ impl SharedTables {
   ///
   /// Refuses a deadline further away than the scheduler accepts, as
   /// `LightArrayRevolverScheduler.scala:248-253` does, and any deadline of a
-  /// system that has terminated or has no clock.
+  /// system that has terminated, or whose executor has no clock because only a
+  /// scheduler of its own let it start.
   pub(crate) fn arm_router_deadline(
     &self,
     within: Duration,

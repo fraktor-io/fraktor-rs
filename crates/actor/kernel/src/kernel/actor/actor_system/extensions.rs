@@ -395,12 +395,17 @@ impl ActorSystem {
   /// A failure to create any of the extensions, or to read the link-time
   /// registrations, fails the system's creation: the half-started system
   /// is terminated and the failure is returned.
+  ///
+  /// Returns every failure that [`try_with_setup`](Self::try_with_setup)
+  /// returns as well, such as a missing clock.
   pub fn with_extensions(
     name: &str,
     boundary: Arc<dyn ShardBoundary>,
     startup: ExtensionStartup,
   ) -> Result<Self, ExtensionError> {
-    Self::start(name, boundary, ActorSystemSetup::empty(), None)
+    let catcher = boundary.failure_catcher();
+    Self::try_start(name, boundary, ActorSystemSetup::empty(), None, catcher)
+      .map_err(|error| ExtensionError::system_not_started(&error))?
       .try_with_library_extensions(|system| startup.run(system))
   }
 

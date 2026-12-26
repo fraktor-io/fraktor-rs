@@ -25,6 +25,8 @@
 // here names it.
 extern crate fraktor_actor as _;
 
+use std::sync::LazyLock;
+use std::time::Instant;
 use std::collections::VecDeque;
 use std::panic::catch_unwind;
 #[cfg(feature = "std")]
@@ -66,6 +68,11 @@ impl ShardBoundary for QueueBoundary {
   }
 
   fn close(&self) {}
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
+    Some(STARTED.elapsed())
+  }
 }
 
 #[cfg(feature = "std")]

@@ -69,6 +69,7 @@ use quint_connect::{Config, Driver, Result as QuintResult, State as ReplayedStat
 use serde::{Deserialize, Serialize};
 
 use crate::{
+  idle_scheduler::IdleScheduler,
   mbt_support_test::{assert_rejects_mutants, replay_mbt, Mutant},
   test_time::TestTime,
 };
@@ -589,7 +590,8 @@ impl Harness {
   }
 
   fn clockless_refused(&self) -> bool {
-    let sys = ActorSystem::new("DriverNoClock", Arc::new(Clockless(ChannelBoundary::new())));
+    let sys =
+      ActorSystem::with_setup("DriverNoClock", Arc::new(Clockless(ChannelBoundary::new())), IdleScheduler::setup());
     let sup = StreamSupervisor::start(&sys).expect("supervisor");
     let mat = StreamMaterializer::defaults().with_supervisor(&sup);
     let refused = mat.materialize_interpreter(after_delay_graph(&self.m), None).is_err();
@@ -1242,7 +1244,8 @@ fn deferred_after_delay_cancellation_reaches_upstream_under_the_driver() {
   wait_until(|| aref.is_terminated(), "the stream completes after the deferred cancellation");
 }
 
-/// A transport that reports no platform time, so neither the system nor the supervisor has a clock.
+/// A transport that reports no platform time. With an [`IdleScheduler`] neither the system nor the
+/// supervisor has a clock.
 struct Clockless(ChannelBoundary);
 impl ShardBoundary for Clockless {
   fn post(&self, envelope: Envelope) {
@@ -1277,7 +1280,8 @@ fn keep_going() -> StageLogic {
 
 #[test]
 fn clockless_hosting_rejects_an_after_delay_cancellation_it_cannot_time() {
-  let mut sys = ActorSystem::new("DriverClockless", Arc::new(Clockless(ChannelBoundary::new())));
+  let mut sys =
+    ActorSystem::with_setup("DriverClockless", Arc::new(Clockless(ChannelBoundary::new())), IdleScheduler::setup());
   let sup = StreamSupervisor::start(&sys).expect("supervisor");
   assert!(sup.clock().is_none(), "the boundary supplies no clock");
   let mat = StreamMaterializer::defaults().with_supervisor(&sup);
@@ -1456,7 +1460,11 @@ fn delayed_with_post_stop(stopped: &Arc<AtomicBool>) -> GraphInterpreter {
 
 #[test]
 fn refused_initialized_interpreter_runs_post_stop() {
-  let mut sys = ActorSystem::new("DriverRefusedTeardown", Arc::new(Clockless(ChannelBoundary::new())));
+  let mut sys = ActorSystem::with_setup(
+    "DriverRefusedTeardown",
+    Arc::new(Clockless(ChannelBoundary::new())),
+    IdleScheduler::setup(),
+  );
   let sup = StreamSupervisor::start(&sys).expect("supervisor");
   let mat = StreamMaterializer::defaults().with_supervisor(&sup);
 

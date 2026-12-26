@@ -8,6 +8,8 @@
 //! the host costs a frame for every message. The host here counts them, and the
 //! system runs on the thread of the test, so a count is always the same.
 
+use std::sync::LazyLock;
+use std::time::Instant;
 use std::{
   cell::Cell,
   collections::VecDeque,
@@ -90,6 +92,11 @@ impl ShardBoundary for Boundary {
 
   fn is_closed(&self) -> bool {
     self.queue.lock().unwrap().0
+  }
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
+    Some(STARTED.elapsed())
   }
 }
 

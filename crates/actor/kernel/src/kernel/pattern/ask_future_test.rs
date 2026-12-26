@@ -47,8 +47,6 @@ use alloc::string::String;
 use alloc::string::ToString;
 use core::mem;
 use std::panic;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
 use std::thread;
 use std::time;
 
@@ -461,44 +459,6 @@ fn a_timeout_beyond_the_clock_range_fails_at_start_without_sending() {
 // when the promise ends (`:663`). These tests hold that behavior whatever runs
 // the deadline.
 
-/// A boundary whose clock may not be read once armed, as `ClocklessBoundary`
-/// in `tests/restart_limit_zero_no_clock.rs`. The system's own start reads
-/// the clock once, for its uptime, before the test arms it. Its end puts the
-/// deadline of each shutdown phase on the scheduler, which reads the clock too.
-struct ClocklessBoundary {
-  transport: ChannelBoundary,
-  armed: AtomicBool,
-}
-
-impl ShardBoundary for ClocklessBoundary {
-  fn monotonic_time(&self) -> Option<Duration> {
-    if !self.armed.load(Ordering::SeqCst) {
-      return None;
-    }
-    panic!("an ask's deadline must not read the boundary's clock");
-  }
-
-  fn post(&self, envelope: Envelope) {
-    ShardBoundary::post(&self.transport, envelope);
-  }
-
-  fn poll(&self) -> Option<Envelope> {
-    ShardBoundary::poll(&self.transport)
-  }
-
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    ShardBoundary::poll_within(&self.transport, max)
-  }
-
-  fn has_pending(&self) -> bool {
-    ShardBoundary::has_pending(&self.transport)
-  }
-
-  fn close(&self) {
-    ShardBoundary::close(&self.transport);
-  }
-}
-
 /// Starts an ask with `timeout` on `system` and has a function reference watch
 /// its temporary reply handle. Returns the future, the reply handle, the
 /// watcher's notices and the instant the ask started.
@@ -539,23 +499,6 @@ fn a_watcher_gets_its_notice_at_the_deadline_without_a_drive() {
   assert!(started.elapsed() >= timeout, "the notice came before the deadline");
   thread::sleep(dilated(Duration::from_millis(100)));
   assert_eq!(notices.take().len(), 1, "the notice came once");
-}
-
-#[test]
-fn a_clockless_system_refuses_a_timed_ask_without_sending() {
-  let boundary = Arc::new(ClocklessBoundary { transport: ChannelBoundary::new(), armed: AtomicBool::new(false) });
-  let mut system = ActorSystem::new("AskFutureClockless", boundary);
-  let received = Sink::default();
-  let sink = received.clone();
-  let responder = system.function_ref("responder", move |_: Option<&ActorRef>, message: Message| sink.record(message));
-  let future = responder.ask_with_timeout("question", Timeout::new(dilated(Duration::from_millis(50))));
-
-  let outcome = future.try_await_result(Duration::ZERO);
-  assert!(
-    matches!(&outcome, Err(AskError::Failed(cause)) if matches!(cause.downcast_ref::<ScheduleError>(), Some(ScheduleError::SchedulerShutDown(_)))),
-    "expected ScheduleError::SchedulerShutDown on clockless system, got {outcome:?}"
-  );
-  assert!(received.take().is_empty(), "a refused timed ask must not send the question");
 }
 
 #[test]

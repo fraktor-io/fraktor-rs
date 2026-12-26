@@ -17,9 +17,11 @@
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::future::{poll_fn, Future};
 use std::pin::pin;
+use std::sync::LazyLock;
 use std::sync::{mpsc, Arc};
 use std::thread::{self, ThreadId};
 use std::time::Duration;
+use std::time::Instant;
 
 use fraktor_actor_adaptor_tokio::{TokioChannel, TokioSpawner};
 use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, DriveControl};
@@ -71,6 +73,11 @@ impl ShardBoundary for ObservedBoundary {
 
   fn close(&self) {
     self.transport.close();
+  }
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    static STARTED: LazyLock<Instant> = LazyLock::new(Instant::now);
+    Some(STARTED.elapsed())
   }
 }
 

@@ -64,7 +64,7 @@ pub use stop_reason::FsmStopReason;
 pub use subscribe_transition_call_back::SubscribeTransitionCallBack;
 pub use timeout::FsmTimeout;
 pub(crate) use timer_mark::{FsmTimerMark, FsmTimerMode};
-pub(crate) use timer_port::{TimerPort, TimerRefusal};
+pub(crate) use timer_port::TimerPort;
 pub use transform_helper::FsmTransformHelper;
 pub use transition::Transition;
 pub use unsubscribe_transition_call_back::UnsubscribeTransitionCallBack;

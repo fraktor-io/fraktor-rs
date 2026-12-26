@@ -19,9 +19,11 @@
 extern crate fraktor_actor;
 
 mod support {
+  mod idle_scheduler;
   mod stream_mbt;
   mod test_time;
 
+  pub(super) use idle_scheduler::IdleScheduler;
   pub(super) use stream_mbt::{load, mismatch, Mismatch, Row};
   pub(super) use test_time::TestTime;
 }
@@ -62,7 +64,7 @@ use fraktor_stream_kernel::{
   },
 };
 use serde::Deserialize;
-use support::{load, mismatch, Mismatch, Row, TestTime};
+use support::{load, mismatch, IdleScheduler, Mismatch, Row, TestTime};
 
 const WAIT: Duration = Duration::from_secs(3);
 const IN0: InletId = InletId::new(0);
@@ -222,7 +224,8 @@ fn replacing_supervisor_does_not_retain_inherited_clock() {
   let sup_clocked = StreamSupervisor::start(&sys_clocked).expect("clocked supervisor");
   assert!(sup_clocked.clock().is_some(), "ChannelBoundary supplies a platform clock");
 
-  let mut sys_clockless = ActorSystem::new("ClocklessSup", Arc::new(Clockless(ChannelBoundary::new())));
+  let mut sys_clockless =
+    ActorSystem::with_setup("ClocklessSup", Arc::new(Clockless(ChannelBoundary::new())), IdleScheduler::setup());
   let sup_clockless = StreamSupervisor::start(&sys_clockless).expect("clockless supervisor");
   assert!(sup_clockless.clock().is_none(), "Clockless boundary supplies no clock");
 

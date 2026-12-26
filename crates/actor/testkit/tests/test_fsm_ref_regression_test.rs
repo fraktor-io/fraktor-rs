@@ -67,7 +67,7 @@ use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
 use fraktor_actor_kernel::kernel::event::EventClass;
-use fraktor_actor_kernel::kernel::message::{Envelope, Message};
+use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::Clock;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
@@ -75,7 +75,6 @@ use fraktor_testkit::test_fsm_ref::TestFsmRef;
 use serde::Deserialize;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
-use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use std::any::Any;
 use std::panic;
 use std::thread;
@@ -948,59 +947,6 @@ fn set_state_while_another_thread_runs_receive_succeeds() {
   assert_eq!(write_during_receive(StateWrite::OnAnotherThread, (1, 0), [(2, 1)]), [Ok((2, 1))]);
 }
 
-// The default ShardBoundary clock returns None. Pekko has no clockless system.
-// The expectations on it come from docs/design/issue-181-testfsmref.md, section
-// 10.4 (item 2) and section 10.7 (item 10).
-struct Clockless(ChannelBoundary);
-
-impl ShardBoundary for Clockless {
-  fn post(&self, envelope: Envelope) {
-    self.0.post(envelope);
-  }
-  fn poll(&self) -> Option<Envelope> {
-    self.0.poll()
-  }
-  fn poll_within(&self, max: Duration) -> Option<Envelope> {
-    self.0.poll_within(max)
-  }
-  fn has_pending(&self) -> bool {
-    self.0.has_pending()
-  }
-  fn close(&self) {
-    self.0.close();
-  }
-}
-
-// Pekko has no clockless system. The refusal comes out of the call that starts
-// the timer, as an exception of Pekko's scheduler does (`FSM.scala:596-605`), so
-// it fails the transition whose handler makes that call (`FSM.scala:892-915`):
-// the machine stays in its state, and no timer has the name.
-#[test]
-fn clockless_timer_fails_the_transition_that_starts_it() {
-  for timeout in [None, Some(OVER)] {
-    let mut system = ActorSystem::with_setup_and_failure_catcher(
-      SPEC_SYSTEM_NAME,
-      Arc::new(Clockless(ChannelBoundary::new())),
-      calling_thread_setup(),
-      Arc::new(UnwindCatcher),
-    );
-    let fsm = TestFsmRef::new(&mut system, move |context| {
-      let mut machine = transition_timer(context, TimerDeliveries::default(), false);
-      machine.when_with_state_timeout(2, Some(OVER), |_, _, _, _| None);
-      machine
-    });
-    assert_eq!(
-      caller_panic(|| fsm.set_state(Some(2), None, timeout)),
-      "FSM timer: a finite FSM timer needs a monotonic clock, but this system has none"
-    );
-    assert_eq!(fsm.state_name(), 1);
-    assert!(!fsm.is_timer_active("s"), "the timer that was refused reads as active on return");
-    fsm.set_state(Some(1), None, None);
-    assert_eq!(fsm.state_name(), 1);
-    assert!(!fsm.is_timer_active("s"), "the timer that was refused reads as active after a later set_state");
-  }
-}
-
 // TestFSMRefSpec.scala:38-43, "A TestFSMRef must allow access to state data".
 #[test]
 fn set_state_preserves_data_from_the_preceding_message() {
@@ -1224,20 +1170,6 @@ fn ordinary_receive_invalidates_the_old_mark_after_default_selection() {
   assert_eq!(w.deadline_samples(), [7; 4]);
 }
 
-#[test]
-fn clockless_default_reservation_reports_failure_after_the_transition() {
-  let mut system =
-    ActorSystem::with_setup(SPEC_SYSTEM_NAME, Arc::new(Clockless(ChannelBoundary::new())), calling_thread_setup());
-  let fsm =
-    TestFsmRef::new(&mut system, |context| clock_machine(context, Log::default(), Some(Duration::from_millis(50))));
-  assert_eq!(
-    caller_panic(|| fsm.set_state(Some(2), Some(7), None)),
-    "FSM timer: a finite FSM timer needs a monotonic clock, but this system has none"
-  );
-  assert_eq!((fsm.state_name(), fsm.state_data()), (2, 7));
-  fsm.set_state(Some(1), None, None);
-}
-
 fn transition_stop_result_for(timeout: Option<Duration>, action: fn(&mut ActorContext<'_>)) -> String {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let fsm = TestFsmRef::new(spec.system_mut(), move |context| {
@@ -1323,25 +1255,6 @@ fn set_state_after_self_stop_with_a_calling_thread_child_reports_termination() {
   assert!(system.is_actor_terminated(&child.actor_ref()));
   assert!(system.is_actor_terminated(&parent.actor_ref()));
   assert_eq!(caller_panic(|| parent.set_state(None, None, Some(OVER))), TERMINATED);
-}
-
-#[test]
-fn clockless_default_failure_precedes_the_same_frames_self_stop() {
-  let mut system =
-    ActorSystem::with_setup(SPEC_SYSTEM_NAME, Arc::new(Clockless(ChannelBoundary::new())), calling_thread_setup());
-  let fsm = TestFsmRef::new(&mut system, |context| {
-    let mut machine = clock_machine(context, Log::default(), Some(Duration::from_millis(50)));
-    machine.on_transition(|ctx, from, to| {
-      if (*from, *to) == (1, 2) {
-        ctx.stop(&ctx.self_ref());
-      }
-    });
-    machine
-  });
-  assert_eq!(
-    caller_panic(|| fsm.set_state(Some(2), Some(7), None)),
-    "FSM timer: a finite FSM timer needs a monotonic clock, but this system has none"
-  );
 }
 
 fn check_set_state_transition_timer_deadline_from_call_site(fail: bool) {

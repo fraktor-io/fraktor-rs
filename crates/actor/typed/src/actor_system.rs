@@ -110,8 +110,8 @@ impl<T: Send + 'static> ActorSystem<T> {
   /// Panics when `name` is not a valid system name, or when `guardian_behavior`
   /// cannot start: it is `same` or `unhandled`, or it has already stopped
   /// (`ActorSystem.scala:305-306`). Also panics when the kernel cannot start the
-  /// system, such as when the platform refuses the thread of the scheduler, as
-  /// Pekko's constructor throws.
+  /// system, such as when the platform refuses the thread of the scheduler or
+  /// the system has no clock, as Pekko's constructor throws.
   pub fn with_setup(
     guardian_behavior: Behavior<T>,
     name: &str,
@@ -167,15 +167,20 @@ impl<T: Send + 'static> ActorSystem<T> {
     guardian_props: impl Into<Props>,
   ) -> Self {
     Self::start_with_setup_and_props(guardian_behavior, name, boundary, setup, guardian_props)
-      .unwrap_or_else(|error| panic!("failed to load typed extensions: {error}"))
+      .unwrap_or_else(|error| panic!("the actor system failed to start: {error}"))
   }
 
   /// Fallible counterpart of [`with_setup`](Self::with_setup) returning [`ExtensionError`] on failure.
   ///
+  /// # Errors
+  ///
+  /// Returns [`ExtensionError`] when an extension cannot be created, or when
+  /// the kernel cannot start the system, such as when it has no monotonic clock.
+  ///
   /// # Panics
   ///
-  /// The error stands for the extensions only. This panics in every other case
-  /// in which [`new`](Self::new) does.
+  /// Panics when `name` is not a valid system name, or when `guardian_behavior`
+  /// cannot start.
   pub fn try_with_setup(
     guardian_behavior: Behavior<T>,
     name: &str,

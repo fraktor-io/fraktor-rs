@@ -21,6 +21,7 @@ use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::support::IdleScheduler;
 use fraktor_actor::adaptor::{attach_wait_driver, ChannelBoundary};
 use fraktor_actor_adaptor_std::UnwindCatcher;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
@@ -205,15 +206,15 @@ impl EventSink for RecordingSink {
   }
 }
 
-/// A boundary that reports no time. Once armed, after the system's own start
+/// A boundary that guards its clock. Once armed, after the system's own start
 /// has read the clock for its uptime, a read panics and is counted.
-struct ClocklessBoundary {
+struct GuardedClockBoundary {
   transport: ChannelBoundary,
   clock_reads: Arc<AtomicUsize>,
   armed: Arc<AtomicBool>,
 }
 
-impl ShardBoundary for ClocklessBoundary {
+impl ShardBoundary for GuardedClockBoundary {
   fn monotonic_time(&self) -> Option<Duration> {
     if !self.armed.load(Ordering::SeqCst) {
       return None;
@@ -495,35 +496,39 @@ fn resume_does_not_consume_restart_budget_or_read_clock() {
 
   let clock_reads = Arc::new(AtomicUsize::new(0));
   let armed = Arc::new(AtomicBool::new(false));
-  let boundary = Arc::new(ClocklessBoundary {
+  let boundary = Arc::new(GuardedClockBoundary {
     transport: ChannelBoundary::new(),
     clock_reads: Arc::clone(&clock_reads),
     armed: Arc::clone(&armed),
   });
-  let mut clockless_system = ActorSystem::with_failure_catcher(SPEC_SYSTEM_NAME, boundary, Arc::new(UnwindCatcher));
+  let mut guarded_system = ActorSystem::with_setup_and_failure_catcher(
+    SPEC_SYSTEM_NAME,
+    boundary,
+    IdleScheduler::setup(),
+    Arc::new(UnwindCatcher),
+  );
   armed.store(true, Ordering::SeqCst);
-  attach_wait_driver(&clockless_system);
+  attach_wait_driver(&guarded_system);
 
   let windowed =
     SupervisorStrategy::one_for_one_with_window(RestartLimit::new(0), RestartWindow::Within(Duration::from_secs(1)))
       .with_decider(|_, _| Directive::Resume);
-  let sup_windowed = clockless_system.actor_of(supervisor_props(windowed));
+  let sup_windowed = guarded_system.actor_of(supervisor_props(windowed));
   let windowed_counts = LifecycleCounts::new();
   let child_windowed = spawn_child(&sup_windowed, counter_props(&windowed_counts));
 
   assert_eq!(ask_usize(&child_windowed, "inc"), 1);
-  child_windowed.tell("fail", clockless_system.dead_letters());
-  clockless_system.run_until_idle();
-  child_windowed.tell("fail", clockless_system.dead_letters());
-  clockless_system.run_until_idle();
+  child_windowed.tell("fail", guarded_system.dead_letters());
+  guarded_system.run_until_idle();
+  child_windowed.tell("fail", guarded_system.dead_letters());
+  guarded_system.run_until_idle();
 
   assert_eq!(clock_reads.load(Ordering::SeqCst), 0);
-  assert!(!clockless_system.is_actor_terminated(&child_windowed));
+  assert!(!guarded_system.is_actor_terminated(&child_windowed));
   assert_eq!(ask_usize(&child_windowed, "inc"), 2);
-  // The end of the system puts the deadline of each shutdown phase on the
-  // scheduler, which reads the clock.
+  // Only the part between the start and the end must not read the clock.
   armed.store(false, Ordering::SeqCst);
-  clockless_system.terminate();
+  guarded_system.terminate();
 }
 
 #[test]

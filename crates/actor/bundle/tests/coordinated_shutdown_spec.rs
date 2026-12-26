@@ -1085,6 +1085,10 @@ impl ShardBoundary for HookBoundary {
   fn close(&self) {
     self.inner.close();
   }
+
+  fn monotonic_time(&self) -> Option<Duration> {
+    self.inner.monotonic_time()
+  }
 }
 
 /// Shared harness mirroring `JvmHookTest`

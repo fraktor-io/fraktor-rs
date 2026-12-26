@@ -29,10 +29,10 @@ use crate::kernel::actor::actor_system::configuration::DebugSettings;
 use crate::kernel::actor::actor_system::WeakActorSystem;
 use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::actor::error::StashOverflowError;
-use crate::kernel::actor::fsm::{FsmTimerMode, TimerPort, TimerRefusal};
+use crate::kernel::actor::fsm::{FsmTimerMode, TimerPort};
 use crate::kernel::actor::logging::{ActorLogClass, Mdc};
 use crate::kernel::actor::receive_timeout::ReceiveTimeoutSetting;
-use crate::kernel::actor::scheduler::{Cancellable, Scheduler, TaskExecutor};
+use crate::kernel::actor::scheduler::{Cancellable, ScheduleError, Scheduler, TaskExecutor};
 use crate::kernel::actor::supervision::{ActorError, DeathPactException, SupervisorStrategy};
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
@@ -725,7 +725,7 @@ impl<'a> ActorContext<'a> {
     &self,
     marker: Message,
     delay: Duration,
-  ) -> Result<Arc<dyn Cancellable>, TimerRefusal> {
+  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
     self.shared.schedule_fsm_message(self.self_ref, marker, self.self_ref(), delay, FsmTimerMode::Single)
   }
 
