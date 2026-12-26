@@ -49,7 +49,7 @@ use crate::{
       AdaptMessage, AdaptWithRegisteredMessageAdapter, ErasedWatchMessage,
     },
     behavior::PartialAnyReceive,
-    supervision::{FailureMatcher, SupervisorSignal, TypedActorFailedError},
+    supervision::{SupervisorSignal, TypedActorFailedError},
     timer::{actor::ActorTimersHandle, TimerMsg},
   },
   logging::{ActorLogger, LogLevel},
@@ -287,7 +287,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
         .or_else(|| self.state.message_adapters.iter().find(|(ty, _)| *ty == TypeId::of::<Box<dyn Any + Send>>()))
         .map(|(_, f)| Arc::clone(f));
       if let Some(adapt) = adapter {
-        self.with_safely_adapted(classic, move || adapt(payload), Self::handle_any_message)?;
+        self.with_safely_adapted(classic, move || adapt(payload), Self::interpret_any_message)?;
       } else {
         classic.unhandled(CarriedMessage::new(payload).into_message());
       }
@@ -302,7 +302,7 @@ impl<T: Send + 'static> ActorAdapter<T> {
       match extract(current) {
         | Ok(payload) => {
           let adapt = Arc::clone(f);
-          return self.with_safely_adapted(classic, move || adapt(payload), Self::handle_any_message);
+          return self.with_safely_adapted(classic, move || adapt(payload), Self::interpret_any_message);
         },
         | Err(returned) => pending = Some(returned),
       }
@@ -320,15 +320,30 @@ impl<T: Send + 'static> ActorAdapter<T> {
   /// the failure goes through the signal handlers, so the behavior's
   /// supervision decides what it does. A failure is caught where the
   /// execution host can catch a panic, as `Behaviors::supervise` catches one.
+  ///
+  /// `adapt` and `body` run under one catch, and a failure is told apart
+  /// afterwards: one after `adapt` has returned is that of the behavior, which
+  /// may have the layer of an unstash (`ActorAdapter.scala:156-166`). So `body`
+  /// needs no catch of its own.
+  ///
+  /// The lines are those of Apache Pekko v2.0.0, commit
+  /// `9fbd2283b1cf701c90a1223bf621942c191db61f`.
   fn with_safely_adapted<U>(
     &mut self,
     classic: &mut ClassicActorContext<'_>,
     adapt: impl FnOnce() -> U,
     body: impl FnOnce(&mut Self, &mut ClassicActorContext<'_>, U) -> Result<(), ActorError>,
   ) -> Result<(), ActorError> {
-    match FailureMatcher::run_intercepted(|| Ok(adapt())) {
-      | Ok(adapted) => body(self, classic, adapted),
-      | Err(exception) => self.adaption_failed(classic, exception),
+    let mut adapted = false;
+    let caught = UnstashException::catching(|| {
+      let message = adapt();
+      adapted = true;
+      body(self, classic, message)
+    });
+    match caught {
+      | Ok(()) => Ok(()),
+      | Err(failure) if adapted => Err(UnstashException::unwrap_caught(failure)),
+      | Err(failure) => self.adaption_failed(classic, failure.into_error()),
     }
   }
 
@@ -550,12 +565,12 @@ impl<T: Send + 'static> Actor for ActorAdapter<T> {
     } else if let Some(adapt) = message.downcast_ref::<AdaptMessage<T>>() {
       if let Some(run) = adapt.take() {
         self.with_safely_adapted(classic, run, |actor, classic, message| {
-          actor.handle_message(classic, &mut Some(message))
+          actor.interpret_message(classic, &mut Some(message))
         })?;
       }
     } else if let Some(adapt) = message.downcast_ref::<AdaptMessage<Box<dyn Any + Send>>>() {
       if let Some(run) = adapt.take() {
-        self.with_safely_adapted(classic, run, Self::handle_any_message)?;
+        self.with_safely_adapted(classic, run, Self::interpret_any_message)?;
       }
     } else if let Some(registered) = message.downcast_ref::<AdaptWithRegisteredMessageAdapter>() {
       if let Some(payload) = registered.take() {
