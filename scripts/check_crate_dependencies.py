@@ -173,7 +173,8 @@ DEV_ONLY = {
     # The test of the configured allow list starts an actor system with the serializers of remoting.
     # The replay of the TLS contract runs on both adaptors, which only the bundle sees.
     # The replay of a connection runs its flow on both adaptors as well.
-    REMOTE_BUNDLE: {KERNEL, STREAM_KERNEL, TESTKIT_ITF},
+    # The test of the outbound streams names them by the `StreamId` of the remote kernel domain (#2802).
+    REMOTE_BUNDLE: {KERNEL, REMOTE_KERNEL_DOMAIN, STREAM_KERNEL, TESTKIT_ITF},
 }
 # The only external crates these packages may take outside their tests (#1900).
 EXTERNAL_ALLOWED = {

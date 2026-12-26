@@ -34,6 +34,7 @@ mod remote_tls {
 mod remote_stream {
   mod cases;
   mod node;
+  mod outbound;
   mod peer;
   mod probes;
   mod replay;

@@ -17,6 +17,7 @@
 //! A node whose connections run as streams, on the `std` or on the Tokio adaptor.
 
 use std::{
+  future::Future,
   net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
   sync::Arc,
   thread,
@@ -46,7 +47,10 @@ use fraktor_stream_kernel::kernel::{
   traversal::Keep,
 };
 use rustls::Connection;
-use tokio::runtime::{Handle, Runtime};
+use tokio::{
+  runtime::{Handle, Runtime},
+  time::timeout,
+};
 
 use super::{
   super::remote_tls::{dilated, patience, Engines},
@@ -77,7 +81,7 @@ pub(crate) struct Node {
   handle: Handle,
   listener: Listener,
   materializer: StreamMaterializer,
-  _system: ActorSystem,
+  system: ActorSystem,
 }
 
 /// The stream of a connection.
@@ -109,7 +113,9 @@ fn start_system() -> (ActorSystem, StreamMaterializer) {
   let boundary = Arc::new(ChannelBoundary::new());
   let default = boundary.default_dispatcher_executor_factory().expect("default executor");
   let internal = boundary.internal_dispatcher_executor_factory().expect("internal executor");
+  let remote = boundary.default_dispatcher_executor_factory().expect("remote executor");
   let dispatchers = Dispatchers::with_defaults()
+    .with_executor("pekko.remote.default-remote-dispatcher", remote, Throughput::new(5))
     .with_executor(DEFAULT_DISPATCHER_ID, default, Throughput::new(5))
     .with_executor(INTERNAL_DISPATCHER_ID, internal, Throughput::new(5));
   let setup = ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(dispatchers);
@@ -133,7 +139,7 @@ impl Node {
       },
     };
     let (system, materializer) = start_system();
-    Self { adaptor, handle: runtime.handle().clone(), runtime: Some(runtime), listener, materializer, _system: system }
+    Self { adaptor, handle: runtime.handle().clone(), runtime: Some(runtime), listener, materializer, system }
   }
 
   /// The flows that the bundle makes for `settings`.
@@ -196,6 +202,18 @@ impl Node {
     let (incoming, stream) = self.accept_incoming();
     let connection = self.run(flows.inbound(incoming, HOST, self.address().port()));
     (connection, Peer::new(stream, peer))
+  }
+
+  pub(crate) fn block_on(&self, work: impl Future<Output = ()>) {
+    self.handle.block_on(async { timeout(patience(), work).await.expect("the work ends") });
+  }
+
+  pub(crate) const fn system(&self) -> &ActorSystem {
+    &self.system
+  }
+
+  pub(crate) const fn materializer(&self) -> &StreamMaterializer {
+    &self.materializer
   }
 
   /// Ends every stream of the node (`Materializer.shutdown`).

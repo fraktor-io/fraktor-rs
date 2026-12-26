@@ -20,9 +20,13 @@
 
 mod send_queue_buffer;
 mod send_queue_error;
+mod send_queue_handle;
+mod send_queue_stage;
 
 pub use send_queue_buffer::SendQueueBuffer;
 pub use send_queue_error::SendQueueError;
+pub(crate) use send_queue_handle::SendQueueHandle;
+pub(crate) use send_queue_stage::SendQueueStage;
 
 use alloc::vec::Vec;
 use core::mem::replace;
