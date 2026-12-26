@@ -203,7 +203,7 @@ module itf_cache_mutant_guard_boundary {
     lastAction' = RunGenerate(request),
   }
 
-  // fraktor-added: `xtask itf-cache verify --entry <mutant>`.
+  // fraktor-added: `xtask itf-cache verify --entry` on the entry of the broken model.
   action runVerify: bool = all {
     state' = { seen: verified(state.seen.after) },
     lastAction' = RunVerify,
