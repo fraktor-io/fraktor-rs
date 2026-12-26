@@ -156,7 +156,8 @@ EXTERNAL_ALLOWED = {
     ADAPTOR_EMBASSY: {"critical-section", "embassy-time", "portable-atomic"},
     ADAPTOR_WASM: set(),
     EDGE_KERNEL: set(),
-    EDGE_ADAPTOR_TOKIO: {"tokio", "tokio-rustls", "rustls"},
+    # `tokio-tungstenite` speaks WebSocket through the `Sink` and `Stream` traits of `futures-util` (#2068).
+    EDGE_ADAPTOR_TOKIO: {"futures-util", "rustls", "tokio", "tokio-rustls", "tokio-tungstenite"},
     EDGE_BUNDLE: {"tokio"},
     STREAM_KERNEL: {"portable-atomic", "portable-atomic-util", "spin"},
     STREAM_ADAPTOR_STD: set(),
