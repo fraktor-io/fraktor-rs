@@ -41,6 +41,7 @@ use std::{
     mpsc::{channel, Receiver, Sender},
     Arc, Condvar, Mutex,
   },
+  thread::sleep,
   time::Duration,
 };
 
@@ -279,6 +280,14 @@ impl Observed {
   }
 }
 
+/// What the listener holds back, to put two steps in the order that a test needs.
+#[derive(Clone, Copy, Debug)]
+enum Held {
+  Nothing,
+  /// The notice that `/system` has stopped, until some time after that of `/`.
+  SystemNotice,
+}
+
 /// The system of one walk.
 struct Scene {
   host: Host,
@@ -301,7 +310,7 @@ struct Scene {
 }
 
 impl Scene {
-  fn start(host: Host, child: bool, service: bool, trail: Trail) -> Self {
+  fn start(host: Host, child: bool, service: bool, held: Held, trail: Trail) -> Self {
     let notes = Arc::new(Notes::default());
     let guardian = {
       let notes = Arc::clone(&notes);
@@ -313,7 +322,7 @@ impl Scene {
       system.system_actor_of(Leaf::props("service", &notes), "service").expect("a free name");
     }
     let end = system.when_terminated();
-    let outside = Self::listen(&mut system, &notes);
+    let outside = Self::listen(&mut system, &notes, held);
     let mut scene = Self {
       host,
       system,
@@ -334,19 +343,29 @@ impl Scene {
   }
 
   /// Watches `/system` and `/` from another system, which it returns.
-  fn listen(system: &mut ActorSystem, notes: &Arc<Notes>) -> ActorSystem {
+  fn listen(system: &mut ActorSystem, notes: &Arc<Notes>, held: Held) -> ActorSystem {
     let mut outside = ActorSystem::new("outside", Arc::new(ChannelBoundary::new()));
     let (notes, guardian) = (Arc::clone(notes), system.system_guardian());
+    let root = system.resolve_actor_ref(&guardian.path().parent());
     let listener = outside.function_ref("listener", {
       let guardian = guardian.clone();
+      let hold_until = move |notes: &Notes, seen: fn(&Facts) -> bool| {
+        assert!(notes.wait_for(seen, limit()), "nothing else waits for what is held");
+        sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(20)));
+      };
       move |_: Option<&ActorRef>, message: Message| {
         if let Some(terminated) = message.downcast_ref::<Terminated>() {
-          let is_root = terminated.target() != &guardian;
-          notes.note(|facts| if is_root { facts.root_stopped = true } else { facts.system_stopped = true });
+          if terminated.target() != &guardian {
+            notes.note(|facts| facts.root_stopped = true);
+            return;
+          }
+          if matches!(held, Held::SystemNotice) {
+            hold_until(&notes, |facts| facts.root_stopped);
+          }
+          notes.note(|facts| facts.system_stopped = true);
         }
       }
     });
-    let root = system.resolve_actor_ref(&guardian.path().parent());
     system.watch(&listener, &guardian);
     system.watch(&listener, &root);
     outside
@@ -361,9 +380,10 @@ impl Scene {
   }
 
   /// Waits until everybody has stopped, and for the end. That never comes after a
-  /// failure of `/`.
+  /// failure of `/`. The notice of `/` can overtake that of `/system`, so it waits for
+  /// both.
   fn settle_end(&mut self) {
-    self.settle(|facts| facts.root_stopped);
+    self.settle(|facts| facts.system_stopped && facts.root_stopped);
     if !self.root_failed && self.end.try_await_result(self.limit()).is_err() && !self.end.is_completed() {
       self.trail.note_unanswered();
     }
@@ -596,7 +616,7 @@ fn pick<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> T {
 impl Replay {
   fn start(&mut self, child: bool, service: bool) {
     self.start = format!("child {child}, service {service}");
-    self.scene = Some(Scene::start(self.host, child, service, self.trail.clone()));
+    self.scene = Some(Scene::start(self.host, child, service, Held::Nothing, self.trail.clone()));
   }
 
   /// Notes the input and returns whether the walk is still to be followed.
@@ -769,6 +789,23 @@ fn walks_agree_on_threads_that_nobody_drives() {
   let mut expected = every_input();
   expected.append(&mut every_input_of_a_busy_guardian());
   assert_walks_agree(&follow_walks(Host::Threads, "init", "step", 800, 12), &expected);
+}
+
+/// `/system` tells `/` of its stop before it tells its watchers
+/// (`dungeon/FaultHandling.scala:263-266`), so `/` can stop, and the listener hear of
+/// it, before the listener hears of `/system` (#3008).
+#[test]
+fn an_end_is_observed_only_after_both_notices() {
+  for way in ["failGuardian", "killRoot"] {
+    let trail = Trail::default();
+    let mut scene = Scene::start(Host::Threads, true, true, Held::SystemNotice, trail.clone());
+    scene.end(way);
+    let observed = scene.observe();
+    assert!(observed.root_stopped, "{way}: `/` has stopped");
+    assert!(observed.system_stopped, "{way}: the notice of `/system` is still under way");
+    assert_eq!(observed.ended, way != "killRoot", "{way}: the end completes unless `/` has failed");
+    trail.assert_differences(&BTreeSet::new());
+  }
 }
 
 /// What the system shows after the input of each broken step.
