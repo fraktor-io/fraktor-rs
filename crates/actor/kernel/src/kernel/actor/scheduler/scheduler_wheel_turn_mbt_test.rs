@@ -73,7 +73,8 @@ const GIVE_UP: Duration = Duration::from_secs(10);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(tag = "tag")]
 enum Answer {
-  NoAnswer,
+  #[serde(rename = "NoAnswer")]
+  Absent,
   Advanced,
   Sleeps,
 }
@@ -175,7 +176,7 @@ impl World {
       scheduled: 0,
       ran: BTreeSet::new(),
       runs: None,
-      answers: BTreeMap::from([(1, Answer::NoAnswer), (2, Answer::NoAnswer)]),
+      answers: BTreeMap::from([(1, Answer::Absent), (2, Answer::Absent)]),
     }
   }
 
