@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/boundary/create_failure_boundary.qnt",
+  "source": "crates/actor/kernel/src/kernel/executor/create_failure_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "create-failure-mutants"
+  ],
+  "test": "kernel_crate::kernel::executor::executor_value::tests::create_failure_mbt_test::create_failure_mbt"
+}
