@@ -571,6 +571,12 @@ pub const fn fraktor_edge::EdgeConfig::offline_policy(&self) -> EdgeOfflinePolic
 pub const fn fraktor_edge::EdgeConfig::profile(&self) -> EdgeProfile	edge-bundle
 pub const fn fraktor_edge::EdgeConfig::standard() -> Self	edge-bundle
 pub const fn fraktor_edge::EdgeConfig::with_offline_policy(mut self, offline_policy: EdgeOfflinePolicy) -> Self	edge-bundle
+pub const fn fraktor_edge_adaptor_tokio::hub::EdgePeerInfo::is_tls(&self) -> bool	edge-tokio-hub
+pub const fn fraktor_edge_adaptor_tokio::hub::EdgePeerInfo::local_addr(&self) -> SocketAddr	edge-tokio-hub
+pub const fn fraktor_edge_adaptor_tokio::hub::EdgePeerInfo::peer_addr(&self) -> SocketAddr	edge-tokio-hub
+pub const fn fraktor_edge_adaptor_tokio::hub::LookupDevice::device_id(&self) -> &EdgeDeviceId	edge-tokio-hub
+pub const fn fraktor_edge_adaptor_tokio::hub::LookupDevice::new(device_id: EdgeDeviceId) -> Self	edge-tokio-hub
+pub const fn fraktor_edge_adaptor_tokio::hub::TokioEdgeHub::with_disconnect_policy(mut self, policy: EdgeDisconnectPolicy) -> Self	edge-tokio-hub
 pub const fn fraktor_edge_domain::EdgeCreditBudget::admissible_grant(&self, count: u16, buffered: u16) -> u16	edge-credit-budget
 pub const fn fraktor_edge_domain::EdgeCreditBudget::available(&self) -> u16	edge-credit-budget
 pub const fn fraktor_edge_domain::EdgeCreditBudget::can_send(&self, count: u16) -> bool	edge-credit-budget
@@ -2236,6 +2242,8 @@ pub enum fraktor_config_domain::units::UnitError	config-units-domain
 pub enum fraktor_config_kernel::ConfigError	config-kernel-json
 pub enum fraktor_config_kernel::value::ConfigValue	config-kernel-json
 pub enum fraktor_config_kernel::value::Unresolved	config-kernel-resolve
+pub enum fraktor_edge_adaptor_tokio::hub::EdgeDeviceEvent	edge-tokio-hub
+pub enum fraktor_edge_adaptor_tokio::hub::EdgeDisconnectPolicy	edge-tokio-hub
 pub enum fraktor_edge_domain::offline::EdgeOfflinePolicy	edge-offline-policy
 pub enum fraktor_edge_domain::offline::EdgeOutboundDecision	edge-offline-policy
 pub enum fraktor_edge_domain::session::EdgeSessionError	edge-session-domain
@@ -4987,8 +4995,21 @@ pub fn fraktor_config_kernel::value::Origin::line(&self) -> usize	stored-value
 pub fn fraktor_config_kernel::value::Origin::new(description: &str, line: usize) -> Self	data-value
 pub fn fraktor_config_kernel::value::Origin::with_line(&self, line: usize) -> Self	stored-value
 pub fn fraktor_config_kernel::value::Unresolved::origin(&self) -> &Origin	config-kernel-resolve
+pub fn fraktor_edge::EdgeConfig::tokio_gateway(&self, listener: TcpListener, executor: Handle, receiver: ActorRef) -> TokioEdgeGateway	edge-bundle
+pub fn fraktor_edge::EdgeConfig::tokio_gateway_hub(&self, executor: Handle, receiver: ActorRef) -> TokioEdgeHub	edge-bundle
 pub fn fraktor_edge_adaptor_tokio::TokioEdgeGateway::into_props(self) -> Props	edge-tokio-gateway
 pub fn fraktor_edge_adaptor_tokio::TokioEdgeGateway::new(listener: TcpListener, executor: Handle, profile: EdgeProfile, offline_policy: EdgeOfflinePolicy, receiver: ActorRef) -> Self	edge-tokio-gateway
+pub fn fraktor_edge_adaptor_tokio::TokioEdgeGateway::with_tls(mut self, server_config: Arc<ServerConfig>) -> Self	edge-tokio-gateway
+pub fn fraktor_edge_adaptor_tokio::hub::EdgeDeviceId::as_str(&self) -> &str	edge-tokio-hub
+pub fn fraktor_edge_adaptor_tokio::hub::EdgeDeviceId::new(value: impl Into<String>) -> Option<Self>	edge-tokio-hub
+pub fn fraktor_edge_adaptor_tokio::hub::EdgePeerInfo::peer_certificates(&self) -> &[Vec<u8>]	edge-tokio-hub
+pub fn fraktor_edge_adaptor_tokio::hub::EdgePeerInfo::server_name(&self) -> Option<&str>	edge-tokio-hub
+pub fn fraktor_edge_adaptor_tokio::hub::TokioEdgeHub::into_props(self) -> Props	edge-tokio-hub
+pub fn fraktor_edge_adaptor_tokio::hub::TokioEdgeHub::new(executor: Handle, profile: EdgeProfile, offline_policy: EdgeOfflinePolicy, receiver: ActorRef) -> Self	edge-tokio-hub
+pub fn fraktor_edge_adaptor_tokio::hub::TokioEdgeHub::with_authenticator<F>(mut self, authenticator: F) -> Self where F: Fn(&EdgePeerInfo) -> Option<EdgeDeviceId> + Send + Sync + 'static	edge-tokio-hub
+pub fn fraktor_edge_adaptor_tokio::hub::TokioEdgeHub::with_event_listener(mut self, listener: ActorRef) -> Self	edge-tokio-hub
+pub fn fraktor_edge_adaptor_tokio::hub::TokioEdgeHub::with_tcp_listener(self, listener: TcpListener) -> Self	edge-tokio-hub
+pub fn fraktor_edge_adaptor_tokio::hub::TokioEdgeHub::with_tls_listener(self, listener: TcpListener, server_config: Arc<ServerConfig>) -> Self	edge-tokio-hub
 pub fn fraktor_edge_kernel::EdgeClientBridge::connect(&mut self, clock: &dyn EdgeClockPort, timer: &mut dyn EdgeTimerPort) -> Result<(), EdgeSessionError>	edge-client-bridge
 pub fn fraktor_edge_kernel::EdgeClientBridge::drain_queued(&mut self) -> Vec<EdgeMessage>	edge-client-bridge
 pub fn fraktor_edge_kernel::EdgeClientBridge::drain_received(&mut self) -> Vec<EdgeMessage>	edge-client-bridge
@@ -8363,6 +8384,10 @@ pub fraktor_config_kernel::value::ConfigValue::Unresolved(Unresolved)	config-ker
 pub fraktor_config_kernel::value::Unresolved::Concatenation(Vec<ConcatPart>, Origin)	config-kernel-resolve
 pub fraktor_config_kernel::value::Unresolved::DelayedMerge(Vec<ConfigValue>, Origin)	config-kernel-resolve
 pub fraktor_config_kernel::value::Unresolved::Substitution { path: ConfigPath, optional: bool, origin: Origin }	config-kernel-resolve
+pub fraktor_edge_adaptor_tokio::hub::EdgeDeviceEvent::Connected { device_id: EdgeDeviceId, proxy: ActorRef }	edge-tokio-hub
+pub fraktor_edge_adaptor_tokio::hub::EdgeDeviceEvent::Disconnected { device_id: EdgeDeviceId, proxy: ActorRef }	edge-tokio-hub
+pub fraktor_edge_adaptor_tokio::hub::EdgeDisconnectPolicy::KeepProxy	edge-tokio-hub
+pub fraktor_edge_adaptor_tokio::hub::EdgeDisconnectPolicy::StopProxy	edge-tokio-hub
 pub fraktor_edge_domain::offline::EdgeOfflinePolicy::DropNewest	edge-offline-policy
 pub fraktor_edge_domain::offline::EdgeOfflinePolicy::DropOldest	edge-offline-policy
 pub fraktor_edge_domain::offline::EdgeOutboundDecision::Backpressure	edge-offline-policy
@@ -9784,6 +9809,7 @@ pub mod fraktor_config_domain::text	namespace
 pub mod fraktor_config_domain::units	namespace
 pub mod fraktor_config_kernel::resolve	namespace
 pub mod fraktor_config_kernel::value	namespace
+pub mod fraktor_edge_adaptor_tokio::hub	edge-tokio-hub
 pub mod fraktor_edge_domain::offline	edge-offline-policy
 pub mod fraktor_edge_domain::sequence	edge-sequence
 pub mod fraktor_edge_domain::session	edge-session-domain
@@ -10472,6 +10498,10 @@ pub struct fraktor_config_kernel::value::FiniteF64	config-kernel-json
 pub struct fraktor_config_kernel::value::Origin	config-kernel-json
 pub struct fraktor_edge::EdgeConfig	edge-bundle
 pub struct fraktor_edge_adaptor_tokio::TokioEdgeGateway	edge-tokio-gateway
+pub struct fraktor_edge_adaptor_tokio::hub::EdgeDeviceId	edge-tokio-hub
+pub struct fraktor_edge_adaptor_tokio::hub::EdgePeerInfo	edge-tokio-hub
+pub struct fraktor_edge_adaptor_tokio::hub::LookupDevice	edge-tokio-hub
+pub struct fraktor_edge_adaptor_tokio::hub::TokioEdgeHub	edge-tokio-hub
 pub struct fraktor_edge_domain::EdgeCreditBudget	edge-credit-budget
 pub struct fraktor_edge_domain::EdgeProfile	edge-profile-dto
 pub struct fraktor_edge_domain::EdgeReconnectBackoff	edge-reconnect-backoff

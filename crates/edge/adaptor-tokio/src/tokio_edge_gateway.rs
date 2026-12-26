@@ -6,7 +6,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use fraktor_actor_kernel::kernel::actor::{actor_ref::ActorRef, Props};
 use fraktor_edge_domain::{offline::EdgeOfflinePolicy, EdgeProfile};
+use rustls::ServerConfig;
 use tokio::{net::TcpListener, runtime::Handle};
+use tokio_rustls::TlsAcceptor;
 
 use crate::gateway_actor::GatewayActor;
 
@@ -32,7 +34,9 @@ use crate::gateway_actor::GatewayActor;
 /// connections wait as the profile allows, another one is closed. A device that comes back in that
 /// time has to try again, for up to the connect timeout.
 ///
-/// The gateway does not authenticate the device. Use it only on a closed network.
+/// Without [`Self::with_tls`], the TCP connection is neither encrypted nor authenticated; use raw
+/// TCP only on a closed network. Call [`Self::with_tls`] to terminate TLS with `rustls` on the
+/// gateway.
 ///
 /// Stopping the actor closes the listener, resets the connection, and sends the messages that wait to
 /// dead letters. A restart does the same, but keeps the listener, so the device can connect again. A
@@ -46,6 +50,7 @@ use crate::gateway_actor::GatewayActor;
 pub struct TokioEdgeGateway {
   /// Empty once the actor has stopped, even while copies of its recipe live on.
   listener: Arc<Mutex<Option<Arc<TcpListener>>>>,
+  pub(crate) tls: Option<TlsAcceptor>,
   pub(crate) executor: Handle,
   pub(crate) profile: EdgeProfile,
   pub(crate) offline_policy: EdgeOfflinePolicy,
@@ -65,7 +70,24 @@ impl TokioEdgeGateway {
     offline_policy: EdgeOfflinePolicy,
     receiver: ActorRef,
   ) -> Self {
-    Self { listener: Arc::new(Mutex::new(Some(Arc::new(listener)))), executor, profile, offline_policy, receiver }
+    Self {
+      listener: Arc::new(Mutex::new(Some(Arc::new(listener)))),
+      tls: None,
+      executor,
+      profile,
+      offline_policy,
+      receiver,
+    }
+  }
+
+  /// Enables TLS termination using the provided `rustls` [`ServerConfig`].
+  ///
+  /// Incoming connections complete the TLS handshake within the profile's connect timeout before
+  /// exchanging `fraktor-edge` frames.
+  #[must_use]
+  pub fn with_tls(mut self, server_config: Arc<ServerConfig>) -> Self {
+    self.tls = Some(TlsAcceptor::from(server_config));
+    self
   }
 
   /// Returns the recipe of the actor. Create one actor from it, because actors would compete for the

@@ -99,7 +99,8 @@ ALLOWED = {
     EDGE_KERNEL: {EDGE_DOMAIN, EDGE_PORT, KERNEL_DOMAIN},
     # The gateway is an actor that hosts the edge kernel (#2068).
     EDGE_ADAPTOR_TOKIO: {EDGE_DOMAIN, EDGE_PORT, EDGE_KERNEL, KERNEL},
-    EDGE_BUNDLE: {EDGE_DOMAIN, EDGE_PORT, EDGE_KERNEL},
+    # The bundle wires the Tokio gateway adaptor under features `gateway,tokio` (#2068).
+    EDGE_BUNDLE: {EDGE_DOMAIN, EDGE_PORT, EDGE_KERNEL, EDGE_ADAPTOR_TOKIO, KERNEL},
     STREAM_KERNEL_DOMAIN: set(),
     STREAM_PORT: set(),
     STREAM_KERNEL: {PORT, KERNEL, STREAM_KERNEL_DOMAIN, STREAM_PORT},
@@ -138,6 +139,7 @@ DEV_ONLY = {
     TESTKIT_TYPED: {TESTKIT_ITF},
     EDGE_KERNEL: {TESTKIT_ITF},
     EDGE_ADAPTOR_TOKIO: {BUNDLE, TESTKIT_ITF},
+    EDGE_BUNDLE: {BUNDLE},
     STREAM_KERNEL: {BUNDLE, TESTKIT_ITF},
     STREAM_BUNDLE: {BUNDLE, STREAM_TESTKIT, TESTKIT_ITF, TESTKIT_PBT},
     # The specs start the actor system that hosts their streams (`StreamSpec.scala:30-44`).
@@ -153,8 +155,8 @@ EXTERNAL_ALLOWED = {
     ADAPTOR_EMBASSY: {"critical-section", "embassy-time", "portable-atomic"},
     ADAPTOR_WASM: set(),
     EDGE_KERNEL: set(),
-    EDGE_ADAPTOR_TOKIO: {"tokio"},
-    EDGE_BUNDLE: set(),
+    EDGE_ADAPTOR_TOKIO: {"tokio", "tokio-rustls", "rustls"},
+    EDGE_BUNDLE: {"tokio"},
     STREAM_KERNEL: {"portable-atomic", "portable-atomic-util", "spin"},
     STREAM_ADAPTOR_STD: set(),
     STREAM_ADAPTOR_DEFLATE: {"miniz_oxide"},

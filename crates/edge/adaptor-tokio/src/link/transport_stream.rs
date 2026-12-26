@@ -1,0 +1,81 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Raw TCP or TLS-terminated transport stream of an accepted edge connection.
+
+use std::{
+  io,
+  pin::Pin,
+  task::{Context, Poll},
+};
+
+use tokio::{
+  io::{AsyncRead, AsyncWrite, ReadBuf},
+  net::TcpStream,
+};
+use tokio_rustls::server::TlsStream;
+
+use crate::hub::EdgePeerInfo;
+
+/// Transport stream behind an accepted connection: plain TCP or `rustls` TLS.
+pub(crate) enum TransportStream {
+  Plain(TcpStream),
+  Tls(Box<TlsStream<TcpStream>>),
+}
+
+impl TransportStream {
+  /// Resets the underlying TCP socket immediately on drop.
+  pub(crate) fn set_zero_linger(&self) {
+    match self {
+      | Self::Plain(tcp) => tcp.set_zero_linger().unwrap_or_default(),
+      | Self::Tls(tls) => tls.get_ref().0.set_zero_linger().unwrap_or_default(),
+    }
+  }
+
+  /// Extracts transport metadata used by multi-device authenticators.
+  pub(crate) fn peer_info(&self) -> io::Result<EdgePeerInfo> {
+    match self {
+      | Self::Plain(tcp) => Ok(EdgePeerInfo::new(tcp.peer_addr()?, tcp.local_addr()?, false, None, Vec::new())),
+      | Self::Tls(tls) => {
+        let (tcp, session) = tls.get_ref();
+        let server_name = session.server_name().map(str::to_owned);
+        let certs = session
+          .peer_certificates()
+          .map(|list| list.iter().map(|cert| cert.as_ref().to_vec()).collect())
+          .unwrap_or_default();
+        Ok(EdgePeerInfo::new(tcp.peer_addr()?, tcp.local_addr()?, true, server_name, certs))
+      },
+    }
+  }
+}
+
+impl AsyncRead for TransportStream {
+  fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
+    match self.get_mut() {
+      | Self::Plain(tcp) => Pin::new(tcp).poll_read(cx, buf),
+      | Self::Tls(tls) => Pin::new(tls.as_mut()).poll_read(cx, buf),
+    }
+  }
+}
+
+impl AsyncWrite for TransportStream {
+  fn poll_write(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+    match self.get_mut() {
+      | Self::Plain(tcp) => Pin::new(tcp).poll_write(cx, buf),
+      | Self::Tls(tls) => Pin::new(tls.as_mut()).poll_write(cx, buf),
+    }
+  }
+
+  fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+    match self.get_mut() {
+      | Self::Plain(tcp) => Pin::new(tcp).poll_flush(cx),
+      | Self::Tls(tls) => Pin::new(tls.as_mut()).poll_flush(cx),
+    }
+  }
+
+  fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+    match self.get_mut() {
+      | Self::Plain(tcp) => Pin::new(tcp).poll_shutdown(cx),
+      | Self::Tls(tls) => Pin::new(tls.as_mut()).poll_shutdown(cx),
+    }
+  }
+}
