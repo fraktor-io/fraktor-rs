@@ -520,16 +520,22 @@ impl ActorRef {
   /// route, installed when the mailbox was created, hands it to dead
   /// letters on this (the sender's) thread, as Pekko's dead letter mailbox
   /// does.
+  ///
+  /// Only a push that runs nothing of the user's stays outside
+  /// [`catch_send`](Self::catch_send): a custom queue, an envelope that a queue
+  /// asks, an interceptor, a dispatcher and the dead letters run inside it.
   pub(crate) fn send_message(&self, message: Message, sender: ActorRef) {
     match self.endpoint() {
-      | Endpoint::Mailbox(mailbox) => {
-        self.catch_send(mailbox, || {
+      | Endpoint::Mailbox(mailbox) => match mailbox.push_plainly(Envelope::without_recipient(message, sender)) {
+        | Ok(false) => {},
+        | Ok(true) => self.catch_send(mailbox, || self.report_unless(Mailbox::dispatch_pushed(mailbox), mailbox)),
+        | Err(envelope) => self.catch_send(mailbox, || {
           mailbox.observer.dispatch(self);
-          match Mailbox::send(mailbox, mailbox.addressed(Envelope::without_recipient(message, sender), self)) {
+          match Mailbox::send(mailbox, mailbox.addressed(envelope, self)) {
             | Ok(dispatched) => self.report_unless(dispatched, mailbox),
             | Err(refused) => mailbox.route_refused_all(refused, self),
           }
-        });
+        }),
       },
       | Endpoint::Boundary(boundary) => boundary.post(Envelope::new(self.clone(), message, sender)),
       | Endpoint::GatedBoundary(gated) => gated.gate.send_to_nobody(self, message, sender),
@@ -545,7 +551,8 @@ impl ActorRef {
   /// Mirrors `catch handleException` around every send of Pekko's cell
   /// (`actor/dungeon/Dispatch.scala:136-179,226-228`): the classification of
   /// an envelope, the queue, the dispatcher, and, once the actor has stopped,
-  /// the dead letters all run inside it. Pekko passes a fatal `Throwable` on to
+  /// the dead letters all run inside it. Only a push that cannot throw comes
+  /// before it (`Mailbox::push_plainly`). Pekko passes a fatal `Throwable` on to
   /// the sender (`NonFatal`, line 142). A Rust panic does not say whether it is
   /// fatal, so this catches every panic. Without a failure catcher the kernel
   /// cannot catch, and the panic unwinds to the sender.

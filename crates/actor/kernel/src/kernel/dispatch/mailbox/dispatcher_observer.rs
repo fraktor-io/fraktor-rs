@@ -103,6 +103,12 @@ impl DispatcherObserver {
     }
   }
 
+  /// Returns whether an interceptor gets the reports. This is settled before
+  /// anybody can send to the actor.
+  pub(crate) fn is_bound(&self) -> bool {
+    self.bound.get().is_some()
+  }
+
   pub(crate) fn dispatch(&self, receiver: &ActorRef) {
     if let Some((interceptor, _)) = self.bound.get() {
       if let Some(interceptor) = interceptor.upgrade() {

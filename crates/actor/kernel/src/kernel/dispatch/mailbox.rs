@@ -160,6 +160,9 @@ pub(crate) struct Mailbox<C> {
   team: Option<Arc<BalancingTeam<C>>>,
   is_logger_queue: bool,
   has_bounded_deque: bool,
+  /// Whether `queue` is this mailbox's own and takes an envelope without
+  /// running anything of the user's ([`push_plainly`](Self::push_plainly)).
+  has_plain_queue: bool,
   /// The executor of the mailbox's dispatcher among the executors of a
   /// system whose dispatchers run on pools, or `None` when the caller
   /// drives the mailbox by hand (#256).
@@ -250,6 +253,7 @@ impl<C: MailboxCell> Mailbox<C> {
       team,
       is_logger_queue: false,
       has_bounded_deque: false,
+      has_plain_queue: false,
       pool_slot: None,
       runner: None,
       observer: DispatcherObserver::default(),
@@ -843,6 +847,13 @@ impl<C: MailboxCell> Mailbox<C> {
   /// Marks a queue whose front insertion can overflow.
   pub(crate) fn with_bounded_deque(mut self, has_bounded_deque: bool) -> Self {
     self.has_bounded_deque = has_bounded_deque;
+    self
+  }
+
+  /// Says whether the queue is this mailbox's own and runs nothing of the
+  /// user's when it takes an envelope.
+  pub(crate) fn with_plain_queue(mut self, has_plain_queue: bool) -> Self {
+    self.has_plain_queue = has_plain_queue;
     self
   }
 

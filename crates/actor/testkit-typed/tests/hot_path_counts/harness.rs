@@ -17,8 +17,8 @@
 //! Counts what the thread of a test does on the real path of a message (#101).
 //!
 //! The counts come from the ports a user of the kernel has: the lock factory of
-//! the system, the executor of its dispatcher, and the global allocator of the
-//! test binary. The executor keeps every run until the test asks for it, so
+//! the system, the executor of its dispatcher, its failure catcher, and the
+//! global allocator of the test binary. The executor keeps every run until the test asks for it, so
 //! everything happens on the thread that counts and a count never depends on the
 //! load of the machine.
 
@@ -44,9 +44,11 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, Props,
   },
   dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
+  executor::ShardBoundary,
   message::Message,
   sync::SpinLockFactory,
 };
+use fraktor_actor_port::supervision::{FailureCatcher, RunOutcome};
 use fraktor_actor_port::sync::{AcquireRefusal, LockFactory, RawLock};
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 
@@ -59,6 +61,7 @@ thread_local! {
   static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
   static BYTES: Cell<usize> = const { Cell::new(0) };
   static SECTIONS: Cell<usize> = const { Cell::new(0) };
+  static CATCHES: Cell<usize> = const { Cell::new(0) };
   /// Whether the next allocation is the one to follow.
   static FOLLOW_NEXT: Cell<bool> = const { Cell::new(false) };
   /// The followed allocation, or null once it is free again.
@@ -124,6 +127,24 @@ pub(crate) fn allocated_bytes(work: impl FnOnce()) -> usize {
   let before = BYTES.get();
   work();
   BYTES.get() - before
+}
+
+/// Returns how often `work` runs something under the failure catcher of the
+/// system on this thread.
+pub(crate) fn catches(work: impl FnOnce()) -> usize {
+  let before = CATCHES.get();
+  work();
+  CATCHES.get() - before
+}
+
+/// The failure catcher of the system, which counts.
+struct CountingCatcher(Arc<dyn FailureCatcher>);
+
+impl FailureCatcher for CountingCatcher {
+  fn run(&self, body: &mut dyn FnMut()) -> RunOutcome {
+    CATCHES.set(CATCHES.get() + 1);
+    self.0.run(body)
+  }
 }
 
 /// Returns how many handles of the actor of `reference` there are.
@@ -287,7 +308,9 @@ impl Rig {
       .with_setup(dispatch_settings)
       .with_setup(shutdown)
       .with_setup(dispatchers);
-    let mut system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);
+    let boundary = ChannelBoundary::new();
+    let catcher = CountingCatcher(boundary.failure_catcher().expect("the boundary of std has a catcher"));
+    let mut system = ActorSystem::with_setup_and_failure_catcher(name, Arc::new(boundary), setup, Arc::new(catcher));
     let parent = system.actor_of(Props::new(|| Parent));
     let rig = Self { system, runs, parent };
     rig.run_all();

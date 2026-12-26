@@ -27,10 +27,14 @@ use core::any::TypeId;
 use std::{
   any::Any,
   panic::{catch_unwind, AssertUnwindSafe},
-  sync::{Arc, Mutex},
+  sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+  },
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
@@ -41,14 +45,20 @@ use fraktor_actor_kernel::kernel::{
     supervision::ActorError,
     Actor, ActorContext, PoisonPill, Props, Terminated,
   },
-  dispatch::message_queue::{ClassifiedEnvelope, MessagePriority, MessageQueue, MessageQueueFactory, PriorityQueue},
+  dispatch::{
+    message_queue::{ClassifiedEnvelope, MessagePriority, MessageQueue, MessageQueueFactory, PriorityQueue},
+    DispatcherPrerequisites, Dispatchers, MessageDispatcherInterceptor, Throughput, INTERNAL_DISPATCHER_ID,
+  },
   event::EventClass,
   message::{Envelope, Message, MessageEnvelope},
 };
-use fraktor_actor_port::sync::LockFactory;
+use fraktor_actor_port::{
+  sync::LockFactory, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
+};
 
 const SYSTEM: &str = "SendPanicTest";
 const REFUSING: &str = "refusing";
+const THROWING: &str = "throwing";
 const TEXT: &str = "swallowing exception during message send";
 
 type Record = Arc<Mutex<Vec<String>>>;
@@ -210,6 +220,40 @@ impl EventSink for Forwarding {
   }
 }
 
+/// The dispatcher [`THROWING`]. Its executor runs each task where it gets it.
+/// Once the test says so, the executor or the interceptor panics instead.
+#[derive(Clone, Default)]
+struct Throwing {
+  executor: Arc<AtomicBool>,
+  interceptor: Arc<AtomicBool>,
+}
+
+impl DispatcherExecutor for Throwing {
+  fn execute(&self, task: Runnable) -> Result<(), RejectedExecution> {
+    assert!(!self.executor.load(Ordering::SeqCst), "no thread for the run");
+    task.run();
+    Ok(())
+  }
+
+  fn shutdown(&self) {}
+}
+
+impl DispatcherExecutorFactory for Throwing {
+  fn create(&self, _name: &str) -> Box<dyn DispatcherExecutor> {
+    Box::new(self.clone())
+  }
+
+  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.create(name)
+  }
+}
+
+impl MessageDispatcherInterceptor for Throwing {
+  fn dispatch(&self, _receiver: &ActorRef) {
+    assert!(!self.interceptor.load(Ordering::SeqCst), "no message today");
+  }
+}
+
 struct Fixture {
   system: ActorSystem,
   errors: Arc<Errors>,
@@ -220,7 +264,20 @@ impl Fixture {
   fn new(kind: MailboxKind) -> Self {
     let mut settings = DispatchSettings::new();
     settings.define_mailbox(REFUSING, MailboxDefinition::default()).set_mailbox_kind(REFUSING, kind);
-    let setup = ActorSystemSetup::empty().with_setup(settings).with_setup(FatalErrorSettings::new(false));
+    Self::with_setup(ActorSystemSetup::empty().with_setup(settings))
+  }
+
+  /// A system with `dispatchers`. The internal dispatcher, too, runs each task
+  /// where it gets it, so a failure is noted once `sending` returns.
+  fn with_dispatchers(dispatchers: Dispatchers) -> Self {
+    let inline = Arc::new(Throwing::default());
+    let dispatchers = dispatchers.with_executor(INTERNAL_DISPATCHER_ID, inline, Throughput::new(5));
+    let prerequisites = DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory));
+    Self::with_setup(ActorSystemSetup::empty().with_setup(prerequisites).with_setup(dispatchers))
+  }
+
+  fn with_setup(setup: ActorSystemSetup) -> Self {
+    let setup = setup.with_setup(FatalErrorSettings::new(false));
     let system = ActorSystem::with_setup(SYSTEM, Arc::new(ChannelBoundary::new()), setup);
     let errors = Arc::new(Errors::default());
     system.set_event_sink(Arc::clone(&errors) as Arc<dyn EventSink>);
@@ -295,6 +352,47 @@ fn an_actor_that_sends_goes_on_after_a_panic_of_the_receivers_queue() {
   });
   assert_eq!(noted(&fixture.record), ["started", "started", "sent", "next"]);
   assert_eq!(noted(&fixture.errors.0), [swallowed("receiver", "no place in the queue")]);
+}
+
+// The default queue runs nothing of the user's, but the executor that gets the
+// run may. `Dispatcher.scala:152-166` catches only its rejection, so whatever
+// else it throws meets the `try` of the send (`Dispatch.scala:172-179`). The
+// mailbox has the scheduled bit by then, so the next message is queued.
+#[test]
+fn a_panic_of_the_dispatchers_executor_is_logged_for_the_receiver() {
+  let throwing = Throwing::default();
+  let dispatchers =
+    Dispatchers::with_defaults().with_executor(THROWING, Arc::new(throwing.clone()), Throughput::new(5));
+  let mut fixture = Fixture::with_dispatchers(dispatchers);
+  let receiver = fixture.spawn(fixture.recorder().with_dispatcher(THROWING), "receiver");
+  fixture.sending(|| receiver.tell("before", receiver.no_sender()));
+  assert_eq!(noted(&fixture.record), ["started", "before"]);
+  throwing.executor.store(true, Ordering::SeqCst);
+  fixture.sending(|| {
+    receiver.tell("unrun", receiver.no_sender());
+    receiver.tell("queued", receiver.no_sender());
+  });
+  throwing.executor.store(false, Ordering::SeqCst);
+  assert_eq!(noted(&fixture.errors.0), [swallowed("receiver", "no thread for the run")]);
+}
+
+// The interceptor of `ActorModelSpec` overrides `dispatch`, so it runs inside
+// the `try` of the send, before the queue gets the message.
+#[test]
+fn a_panic_of_the_dispatchers_interceptor_is_logged_for_the_receiver_and_the_mailbox_goes_on() {
+  let throwing = Throwing::default();
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(THROWING, Arc::new(throwing.clone()), Throughput::new(5))
+    .with_interceptor(THROWING, Arc::new(throwing.clone()));
+  let mut fixture = Fixture::with_dispatchers(dispatchers);
+  let receiver = fixture.spawn(fixture.recorder().with_dispatcher(THROWING), "receiver");
+  fixture.sending(|| receiver.tell("before", receiver.no_sender()));
+  throwing.interceptor.store(true, Ordering::SeqCst);
+  fixture.sending(|| receiver.tell("intercepted", receiver.no_sender()));
+  throwing.interceptor.store(false, Ordering::SeqCst);
+  fixture.sending(|| receiver.tell("after", receiver.no_sender()));
+  assert_eq!(noted(&fixture.record), ["started", "before", "after"]);
+  assert_eq!(noted(&fixture.errors.0), [swallowed("receiver", "no message today")]);
 }
 
 // `Mailboxes.scala:54-55`: the send goes to the dead letters, inside the `try`

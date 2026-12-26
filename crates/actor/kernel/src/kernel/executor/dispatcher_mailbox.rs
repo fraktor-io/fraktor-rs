@@ -913,6 +913,7 @@ impl SharedTables {
       kind,
       MailboxKind::Bounded | MailboxKind::BoundedDeque | MailboxKind::Custom(_, MailboxSemantics::BoundedDeque)
     );
+    let has_plain_queue = kind.queues_plainly() && team.is_none() && !calling_thread;
     let control = Arc::clone(&self.control_messages);
     let locks = Arc::clone(&self.locks);
     let build: Arc<dyn Fn() -> Arc<dyn MessageQueue> + Send + Sync> =
@@ -972,8 +973,9 @@ impl SharedTables {
     } else {
       RunLimits::new(pool.map_or(manual_throughput, |(_, throughput, _)| throughput))
     };
-    let mailbox =
-      Mailbox::for_actor(queue, limits, Arc::downgrade(&self.manual), Arc::clone(&self.refused_route)).with_team(team);
+    let mailbox = Mailbox::for_actor(queue, limits, Arc::downgrade(&self.manual), Arc::clone(&self.refused_route))
+      .with_team(team)
+      .with_plain_queue(has_plain_queue);
     let mailbox = match unstarted {
       | Some(unstarted) => mailbox.with_unstarted_queue(unstarted),
       | None => mailbox,

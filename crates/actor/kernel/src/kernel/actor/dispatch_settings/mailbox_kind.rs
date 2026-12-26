@@ -58,6 +58,13 @@ impl MailboxKind {
       && self.semantics().satisfies(&MailboxRequirement::Semantics(MailboxSemantics::Bounded))
   }
 
+  /// Returns whether the queue of this kind takes an envelope without running
+  /// anything of the user's and without waiting. The control-aware queues ask
+  /// an envelope for its markers, and a custom queue is the user's.
+  pub(crate) fn queues_plainly(&self) -> bool {
+    matches!(self, Self::Unbounded | Self::UnboundedDeque | Self::SingleConsumerOnlyUnboundedMailbox)
+  }
+
   /// Returns the [`MailboxSemantics`] produced by this mailbox kind.
   pub fn semantics(&self) -> MailboxSemantics {
     match self {
