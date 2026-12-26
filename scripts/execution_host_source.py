@@ -16,11 +16,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-PREFIXES = (
-    "__fraktor_actor_port_execution_host_v",
-    "__fraktor_actor_port_context_id_v",
-    "__fraktor_actor_port_deadline_timer_v",
-)
+PREFIXES = ("__fraktor_actor_port_execution_host_v", "__fraktor_actor_port_context_id_v")
 
 MACRO = "define_execution_host"
 

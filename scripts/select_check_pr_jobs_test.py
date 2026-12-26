@@ -93,7 +93,7 @@ class SelectJobsTest(unittest.TestCase):
             "tools/kernel-test-host/src/lib.rs": KERNEL_JOBS,
             "scripts/condition_one_coverage.py": ["condition-one-coverage"],
             "scripts/issue-263/irq.rs": ["id-allocator"],
-            "tools/execution-host-link-check/deadline/src/main.rs": ["execution-host-link-check"],
+            "tools/execution-host-link-check/user/src/lib.rs": ["execution-host-link-check"],
             "tools/embedded-link-check/check.py": ["embedded-link-check"],
         }
         for path, expected in cases.items():
