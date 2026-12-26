@@ -1,0 +1,18 @@
+{
+  "issue": 3022,
+  "behavior": "Where an executor runs the internal dispatcher, MaterializerGuardian starts each StreamSupervisor itself and the caller waits until it has",
+  "spec": "crates/stream/kernel/specs/interface/system_materializer_guardian_contract.qnt",
+  "module": "system_materializer_guardian_contract",
+  "run": "creationAwaitsGuardianTest",
+  "replay": "system-materializer-guardian-contract",
+  "evidence": {
+    "operation": "Hold every run of the internal dispatcher back while the system starts and while an additional system materializer is created",
+    "observation": "The call does not return before the guardian can run. On a system driven by hand it returns at once",
+    "pending": {
+      "quint": "Locally, quint test passes the 12 runs of the contract. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "reach": "Locally, system_materializer_guardian_replays_all_runs passes live and from the cache. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "rust": "The negative controls AttachWithoutGuardianMutant, StartWithoutGuardianMutant and AwaitOnManualSystemMutant (system-materializer-guardian-contract-mutants) name the step and the field awaited. The CI job URL is filled in after the merge (docs/design/qnt-gap-check.md)",
+      "before_fix": "With the old attach path forced, the tests auto_driven_start_awaits_the_supervisor_that_the_guardian_starts and auto_driven_additional_materializers_come_from_the_guardian fail, because the calls return although the guardian has not run. The replay itself was not run on the old path"
+    }
+  }
+}
