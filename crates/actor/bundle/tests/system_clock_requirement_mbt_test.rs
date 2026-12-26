@@ -26,7 +26,7 @@ mod support {
 use std::{
   cell::RefCell,
   collections::BTreeSet,
-  fmt, io,
+  fmt, io, mem,
   rc::Rc,
   sync::{
     atomic::{AtomicBool, Ordering},
@@ -82,7 +82,7 @@ impl KeptThreads {
 
   /// Waits for the end of every thread. A thread that panicked fails the replay.
   fn join(&self) {
-    let threads = std::mem::take(&mut *self.0.lock().expect("threads"));
+    let threads = mem::take(&mut *self.0.lock().expect("threads"));
     for thread in threads {
       thread.join().expect("a thread of the system ends without a panic");
     }
