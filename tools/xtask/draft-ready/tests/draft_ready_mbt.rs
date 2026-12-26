@@ -974,9 +974,13 @@ fn ready_pr_releases_slot(mut customize_ready: impl FnMut(&mut Snapshot)) -> boo
   let mut writes = vec![];
   let mut prs = listing(["1".into(), "2".into()]);
   prs.get_mut("1").unwrap()["isDraft"] = json!(false);
+  // With a hard maximum of one, a blocked (failed) Ready PR keeps its slot too, so only a green
+  // Ready PR lets the Draft through.
+  let mut limits = static_limits("1");
+  limits.raw_hard_max_ready = "1";
   reconcile(
     prs,
-    static_limits("1"),
+    limits,
     true,
     |id| {
       let mut s = clean();
@@ -1207,9 +1211,109 @@ fn lean_verify_conditional_jobs_are_recognized_by_draft_ready() {
   assert!(!unregistered.eligible(), "unregistered skipped Lean Verify job must be rejected");
 }
 
+fn insert_check(s: &mut Snapshot, name: &str, conclusion: &str) {
+  let mut c = job(name, "Main PR CI");
+  c["conclusion"] = json!(conclusion);
+  s.checks.insert(name.into(), c);
+}
+
+/// Whether the first clause of a job's `if` limits the job to events other than `pull_request`.
+fn never_runs_on_pull_request(condition: &str) -> bool {
+  let clause = condition.trim_start_matches("${{ ").trim_start_matches("!cancelled() && ");
+  clause.starts_with("github.event_name != 'pull_request' &&")
+    || ["merge_group", "schedule", "workflow_dispatch"]
+      .iter()
+      .any(|event| clause.starts_with(&format!("github.event_name == '{event}' &&")))
+}
+
+#[test]
+fn main_ci_conditional_jobs_are_recognized_by_draft_ready() {
+  let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../.github/workflows/ci.yml");
+  let yaml = std::fs::read_to_string(&path).expect("read .github/workflows/ci.yml");
+  let mut skipped_on_ready = Vec::new();
+  let mut unrecognized = Vec::new();
+  for (id, name, condition) in parse_workflow_jobs(&yaml) {
+    // These jobs run on every Draft code PR, so their skip must keep blocking the promotion.
+    let runs_on_draft = ["pr-ci-jobs", "fast-gates", "windows", "id-allocator"].contains(&id.as_str());
+    let check = format!("Run CI / {name}");
+    let mut draft = clean();
+    draft.checks.retain(|_, c| c["name"] != check);
+    insert_check(&mut draft, &check, "SKIPPED");
+    if draft.eligible() == runs_on_draft {
+      unrecognized.push(format!("Draft: {check}"));
+    }
+    if condition.as_deref().is_some_and(never_runs_on_pull_request) {
+      if !ready_pr_releases_slot(|s| insert_check(s, &check, "SKIPPED")) {
+        unrecognized.push(format!("Ready: {check}"));
+      }
+      skipped_on_ready.push(id);
+    }
+  }
+  assert!(unrecognized.is_empty(), "draft-ready misclassifies skipped ci.yml jobs: {unrecognized:?}");
+  for id in ["merge-group-tests", "quint-parts", "quint", "schedule-gate", "bug-pr-mbt"] {
+    assert!(skipped_on_ready.iter().any(|job| job == id), "{id} must be read as skipped on Ready PRs");
+  }
+
+  let mut unregistered = clean();
+  insert_check(&mut unregistered, "Run CI / unregistered", "SKIPPED");
+  assert!(!unregistered.eligible(), "an unregistered skipped ci.yml job must be rejected");
+}
+
+#[test]
+fn cached_replay_and_quint_checks_follow_draft_docs_and_ready_code_rules() {
+  const ITF: &str = "Run CI / itf-mbt";
+  const QUINT: &str = "Run CI / quint-pr-checks";
+
+  let mut draft = clean();
+  insert_check(&mut draft, ITF, "SKIPPED");
+  insert_check(&mut draft, QUINT, "SKIPPED");
+  assert!(draft.eligible(), "a Draft PR skips both jobs");
+
+  for name in [ITF, QUINT] {
+    let mut failed = clean();
+    insert_check(&mut failed, name, "FAILURE");
+    assert!(!failed.eligible(), "a failed {name} blocks a Draft PR");
+    let mut foreign = clean();
+    let mut c = job(name, "other");
+    c["conclusion"] = json!("SKIPPED");
+    foreign.checks.insert("foreign".into(), c);
+    assert!(!foreign.eligible(), "a skipped {name} from another workflow blocks a Draft PR");
+  }
+
+  for (itf, quint, green) in [
+    ("SUCCESS", "SKIPPED", true),
+    ("SUCCESS", "SUCCESS", true),
+    ("SKIPPED", "SKIPPED", false),
+    ("SKIPPED", "SUCCESS", false),
+    ("FAILURE", "SKIPPED", false),
+    ("SUCCESS", "FAILURE", false),
+  ] {
+    let released = ready_pr_releases_slot(|s| {
+      insert_check(s, ITF, itf);
+      insert_check(s, QUINT, quint);
+    });
+    assert_eq!(released, green, "Ready code PR with itf-mbt {itf} and quint-pr-checks {quint}");
+  }
+
+  let docs_only = |s: &mut Snapshot| {
+    for key in ["fast", "windows", "id"] {
+      s.checks.get_mut(key).unwrap()["conclusion"] = json!("SKIPPED");
+    }
+    s.checks.remove("check");
+    insert_check(s, "Run CI / docs-check", "SUCCESS");
+    for name in ["Run CI / check", "Run CI / check-tests", "Run CI / check-lints", "Run CI / check-tools", ITF, QUINT] {
+      insert_check(s, name, "SKIPPED");
+    }
+  };
+  let mut docs_draft = clean();
+  docs_only(&mut docs_draft);
+  assert!(docs_draft.eligible(), "a docs-only Draft PR skips both jobs");
+  assert!(ready_pr_releases_slot(docs_only), "a docs-only Ready PR skips both jobs");
+}
+
 #[test]
 fn ready_only_main_ci_skips_allowed_on_draft_and_docs_but_blocked_on_ready_code() {
-  for name in ["Run CI / check", "Run CI / check-tests", "Run CI / check-lints", "Run CI / quint-parts"] {
+  for name in ["Run CI / check", "Run CI / check-tests", "Run CI / check-lints", "Run CI / itf-mbt"] {
     let mut draft = clean();
     let mut c = job(name, "Main PR CI");
     c["conclusion"] = json!("SKIPPED");
