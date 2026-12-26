@@ -448,6 +448,12 @@ class DocsOnlyTests(unittest.TestCase):
                 mod.main(["--event", "pull_request", "--base", "", "--github-output", str(output_file)])
             self.assertIn(f"{mod.DOCS_ONLY}=false", output_file.read_text(encoding="utf-8").splitlines())
 
+    def test_only_the_two_spec_kind_pages_are_read_by_tests(self) -> None:
+        for path in ("docs/design/spec-kind.md", "docs/design/spec-kind.ja.md"):
+            self.assertFalse(mod.docs_only("pull_request", [path]), path)
+        for path in ("docs/design/spec-kind-notes.md", "docs/design/spec-kinds.ja.md", "docs/spec-kind.md"):
+            self.assertTrue(mod.docs_only("pull_request", [path]), path)
+
     def test_no_rust_source_embeds_markdown(self) -> None:
         listed = subprocess.run(
             ["git", "-C", str(mod.ROOT), "grep", "-lE", "include_(str|bytes)", "--", "*.rs"],
