@@ -42,8 +42,8 @@ use fraktor_actor_kernel::kernel::actor::scheduler::{
 use super::ManualScheduler;
 use super::ManualSchedulerTask;
 
-mod executor_timer_deadline_mbt_test;
 mod injected_scheduler_timers_mbt_test;
+mod timer_floor_mbt_test;
 
 use core::any::Any;
 fn counter() -> (Arc<AtomicUsize>, Arc<dyn Fn() + Send + Sync>) {

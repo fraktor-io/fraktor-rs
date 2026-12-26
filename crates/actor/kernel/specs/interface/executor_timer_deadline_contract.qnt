@@ -1,14 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
 
-// Deadline arithmetic shared by the public wheel and the Executor (#587).
-// The wheel holds a task of the scheduler and a fixed-rate timer of a machine
-// (#588). The executor's index holds a receive timeout. Time is an integer.
-// The clock readings only increase. The FSM lifecycle and
-// mailbox delivery are covered by fsm_named_timers.qnt and fsm_timing.qnt.
-// The executor looks for due deadlines only when their floor is at or before
-// the clock (#2322). Every deadline it indexes lowers the floor, and a look sets
-// it to the earliest deadline left; a cancel leaves it lower than any deadline.
+// When a task of the scheduler, a receive timeout and a fixed-rate timer of a
+// machine come (#587, #588). Time is an integer. The clock readings only
+// increase. The FSM lifecycle and mailbox delivery are covered by
+// fsm_named_timers_contract.qnt and fsm_timing_contract.qnt. How the executor
+// finds a due receive timeout is internal: ../impl/timer_floor_impl.qnt.
 //
 // `invariant` is proved by induction, for walks of any length
 // (`executor_timer_deadline_induction`, below).
@@ -28,25 +25,19 @@
 //   ticks).
 // - drive: LightArrayRevolverScheduler.scala:331-369 (`nextTick` steps through
 //   the ticks up to the clock, and then looks at the queue) and 285-305 (a task
-//   with no tick left runs in that look).
+//   with no tick left runs in that look). Pekko's thread looks at the queue
+//   before each sleep, and a drive is one such look. A task that runs in one look
+//   and has no tick left again waits for the next look.
 //
-// What differs from Pekko on purpose:
-// - `floor` has no counterpart in Pekko, where a receive timeout is a task on
-//   the wheel. The executor here holds these deadlines in an index of its own,
-//   and the floor spares it a look at the index. Recorded in
-//   docs/pekko-differences/36-deadline-table-per-system.yaml.
-// - A drive is one look at the queue. Pekko's thread looks at it before each
-//   sleep. A task that it runs in one look and that has no tick left again waits
-//   for the next look in both.
+// The steps of `stepWith` with a defect are the negative controls of the replay.
+// None of them is part of `step`.
 module executor_timer_deadline {
   pure val DefaultTick = 10
   pure val SlowTick = 20
   pure val Ticks = Set(DefaultTick, SlowTick)
   pure val MaxTicks = 2147483647
-  // The floor of an executor without deadlines.
-  pure val NoFloor = 1000000000
   type Deadline = Refused | Accepted(int)
-  // `timedOut` says whether the executor has delivered the receive timeout.
+  // `timedOut` says whether the receive timeout has been delivered.
   type Pair = NoPair | Reserved({ delay: int, schedulerAt: Deadline, receiveAt: Deadline, timedOut: bool })
   // The wheel holds a repeating timer at a tick, or in its queue when the timer
   // has no whole tick left.
@@ -58,10 +49,23 @@ module executor_timer_deadline {
     tick: int,
     pair: Pair,
     repeat: Repeat,
-    floor: int,
   }
   // The mistake of a negative control (#1905).
-  type Defect = NoDefect | ReceiveHasItsOwnPhase | KeepsTheFloor | RoundsTheRestUp | DriftsWithTheClock
+  type Defect =
+    | NoDefect
+    // The receive timeout takes its own phase instead of the wheel's.
+    | ReceiveHasItsOwnPhase
+    // The receive timeout is not rounded up to the tick.
+    | ReceiveIsNotRounded
+    // The receive timeout takes a delay that the wheel refuses.
+    | ReceiveHasNoLimit
+    // The longest delay ignores the configured tick.
+    | LimitIgnoresTheTick
+    // A timer with less than a tick left waits for the next tick, instead of the
+    // next look at the wheel.
+    | RoundsTheRestUp
+    // The next occurrence drifts with the reading instead of the nominal grid.
+    | DriftsWithTheClock
   var s: State
 
   // Time cut down to whole ticks. The solver divides by a number that stands in
@@ -80,7 +84,6 @@ module executor_timer_deadline {
   pure def fitsOnWheel(delay: int, tick: int): bool = rounded(delay, tick) <= MaxTicks * tick
 
   pure def maxInt(a: int, b: int): int = if (a > b) a else b
-  pure def minInt(a: int, b: int): int = if (a < b) a else b
 
   pure def isDue(deadline: Deadline, now: int): bool =
     match deadline {
@@ -88,43 +91,30 @@ module executor_timer_deadline {
       | Accepted(at) => at <= now
     }
 
-  // The deadlines in the executor's index.
-  pure def indexed(pair: Pair): Set[int] =
-    match pair {
-      | NoPair => Set()
-      | Reserved(reserved) => match reserved.receiveAt {
-        | Refused => Set()
-        | Accepted(at) => if (reserved.timedOut) Set() else Set(at)
-      }
-    }
-
-  // `floor`, or the earliest deadline in the executor's index before it. (Apalache
-  // takes no operator by its name in a fold.)
-  pure def floorWith(floor: int, pair: Pair): int =
-    indexed(pair).fold(floor, (least, deadline) => minInt(least, deadline))
-
   action initWithTick(tick: int): bool =
     s' = {
       now: 0,
       tick: tick,
       pair: NoPair,
       repeat: Off,
-      floor: NoFloor,
     }
 
   action init = initWithTick(DefaultTick)
 
   action reservePairWith(delay: int, defect: Defect): bool = {
+    val limitTick = if (defect == LimitIgnoresTheTick) DefaultTick else s.tick
+    val fits = fitsOnWheel(delay, limitTick)
     val receiveOrigin = if (defect == ReceiveHasItsOwnPhase) s.now else 0
-    val schedulerAt = wheelDeadline(0, s.now, delay, s.tick)
-    val receiveAt = wheelDeadline(receiveOrigin, s.now, delay, s.tick)
-    val scheduler = if (fitsOnWheel(delay, s.tick)) Accepted(schedulerAt) else Refused
-    val receive = if (fitsOnWheel(delay, s.tick)) Accepted(receiveAt) else Refused
-    val pair = Reserved({ delay: delay, schedulerAt: scheduler, receiveAt: receive, timedOut: false })
+    val receiveAt =
+      if (defect == ReceiveIsNotRounded) s.now + delay else wheelDeadline(receiveOrigin, s.now, delay, s.tick)
     s' = {
       ...s,
-      pair: pair,
-      floor: if (defect == KeepsTheFloor) s.floor else floorWith(s.floor, pair),
+      pair: Reserved({
+        delay: delay,
+        schedulerAt: if (fits) Accepted(wheelDeadline(0, s.now, delay, s.tick)) else Refused,
+        receiveAt: if (fits or defect == ReceiveHasNoLimit) Accepted(receiveAt) else Refused,
+        timedOut: false,
+      }),
     }
   }
 
@@ -167,25 +157,20 @@ module executor_timer_deadline {
     if (stepped.place == InQueue) sendsAgain(stepped, state, defect) else stepped
   }
 
-  // One drive of the system. The executor's look at its index takes no lock
-  // when the floor is later than the clock.
-  action driveWith(defect: Defect): bool = {
-    val looks = s.floor <= s.now
-    val pair = match s.pair {
-      | NoPair => NoPair
-      | Reserved(reserved) =>
-          Reserved({ ...reserved, timedOut: reserved.timedOut or (looks and isDue(reserved.receiveAt, s.now)) })
-    }
+  // One drive of the system.
+  action driveWith(defect: Defect): bool =
     s' = {
       ...s,
-      pair: pair,
+      pair: match s.pair {
+        | NoPair => NoPair
+        | Reserved(reserved) =>
+            Reserved({ ...reserved, timedOut: reserved.timedOut or isDue(reserved.receiveAt, s.now) })
+      },
       repeat: match s.repeat {
         | Off => Off
         | Armed(timer) => Armed(driven(timer, s, defect))
       },
-      floor: if (looks) floorWith(NoFloor, pair) else s.floor,
     }
-  }
 
   action drive = driveWith(NoDefect)
 
@@ -214,6 +199,33 @@ module executor_timer_deadline {
     drive,
   }
 
+  // The walks of the negative controls.
+  action stepWith(defect: Defect): bool = any {
+    { nondet delay = Set(1, 10, 11).oneOf(); reservePairWith(delay, defect) },
+    { nondet period = Periods.oneOf(); armRepeat(period) },
+    { nondet by = Set(1, 3, 10, 35).oneOf(); advance(by) },
+    driveWith(defect),
+    cancel,
+  }
+
+  action repeatStepWith(defect: Defect): bool = any {
+    { nondet period = Periods.oneOf(); armRepeat(period) },
+    { nondet by = Set(1, 3, 10, 35).oneOf(); advance(by) },
+    driveWith(defect),
+  }
+
+  action limitStepWith(defect: Defect): bool = any {
+    { nondet delay = Set(MaxTicks * SlowTick, (MaxTicks + 1) * SlowTick).oneOf(); reservePairWith(delay, defect) },
+    driveWith(defect),
+  }
+
+  action stepReceiveOwnPhase = stepWith(ReceiveHasItsOwnPhase)
+  action stepUnroundedReceiveTimeout = stepWith(ReceiveIsNotRounded)
+  action repeatStepRestRoundedUp = repeatStepWith(RoundsTheRestUp)
+  action repeatStepDriftingOccurrence = repeatStepWith(DriftsWithTheClock)
+  action limitStepUnboundedReceiveTimeout = limitStepWith(ReceiveHasNoLimit)
+  action limitStepDefaultTickLimit = limitStepWith(LimitIgnoresTheTick)
+
   action initSlowTick = initWithTick(SlowTick)
 
   action limitStep = any {
@@ -221,7 +233,7 @@ module executor_timer_deadline {
     drive,
   }
 
-  val sameDelayOnSameWheel = match s.pair {
+  pure def pairShares(state: State): bool = match state.pair {
     | NoPair => true
     | Reserved(pair) => pair.schedulerAt == pair.receiveAt
   }
@@ -230,35 +242,38 @@ module executor_timer_deadline {
   pure def timesPeriod(sent: int, period: int): int =
     if (period == 1) sent else if (period == 3) sent * 3 else if (period == 9) sent * 9 else sent * 15
 
-  val repeatKeepsNominalOccurrences = match s.repeat {
+  pure def isOnTheNominalGrid(state: State): bool = match state.repeat {
     | Off => true
     | Armed(timer) => timer.nextExpected == timer.firstExpected + timesPeriod(timer.sent, timer.period)
   }
 
   // Once it has sent, a timer goes on less than a tick after its nominal time.
-  val repeatIsLessThanATickLate = match s.repeat {
+  pure def isLessThanATickLate(state: State): bool = match state.repeat {
     | Off => true
     | Armed(timer) => match timer.place {
-      | AtTick(at) => timer.sent > 0 implies at < timer.nextExpected + s.tick
+      | AtTick(at) => timer.sent > 0 implies at < timer.nextExpected + state.tick
       | InQueue => true
     }
   }
 
-  // The floor is never later than an indexed deadline, so a look at or after
-  // the deadline finds the receive timeout (#2322).
-  val floorCoversTheReceiveTimeout = indexed(s.pair).forall(at => s.floor <= at)
+  val sameDelayOnSameWheel = pairShares(s)
+  val repeatKeepsNominalOccurrences = isOnTheNominalGrid(s)
+  val repeatIsLessThanATickLate = isLessThanATickLate(s)
 
   val invariant =
     sameDelayOnSameWheel
     and repeatKeepsNominalOccurrences
     and repeatIsLessThanATickLate
-    and floorCoversTheReceiveTimeout
 
   def reservedFor(delay: int, deadline: Deadline): bool =
     s.pair == Reserved({ delay: delay, schedulerAt: deadline, receiveAt: deadline, timedOut: false })
   val sent = match s.repeat {
     | Off => 0
     | Armed(timer) => timer.sent
+  }
+  val hasTimedOut = match s.pair {
+    | NoPair => false
+    | Reserved(pair) => pair.timedOut
   }
   val waitsFor = match s.repeat {
     | Off => Set()
@@ -290,16 +305,27 @@ module executor_timer_deadline {
   run rejectsAboveConfiguredLimitTest = initWithTick(20)
     .then(reservePair((MaxTicks + 1) * 20)).expect(reservedFor((MaxTicks + 1) * 20, Refused))
 
-  // The floor follows the receive timeout: a reservation lowers it, a look finds
-  // the timeout and moves it to the next deadline, of which there is none here.
-  run floorFollowsTheReceiveTimeoutTest = init
-    .then(reservePair(10)).expect(s.floor == 10 and invariant)
-    .then(advance(9)).then(drive).expect(s.floor == 10 and indexed(s.pair) == Set(10) and invariant)
-    .then(advance(1)).then(drive).expect(s.floor == NoFloor and indexed(s.pair) == Set() and invariant)
+  // The receive timeout comes in the first drive at or after its deadline.
+  run receiveTimeoutComesAtItsDeadlineTest = init
+    .then(reservePair(10)).then(advance(9)).then(drive).expect(not(hasTimedOut) and invariant)
+    .then(advance(1)).then(drive).expect(hasTimedOut and invariant)
 
   run bugReceiveOwnPhaseTest = init
     .then(advance(3)).then(reservePairWith(10, ReceiveHasItsOwnPhase))
     .expect(not(sameDelayOnSameWheel) and not(invariant))
+
+  run bugReceiveIsNotRoundedTest = init
+    .then(reservePairWith(1, ReceiveIsNotRounded))
+    .expect(not(sameDelayOnSameWheel) and not(invariant))
+
+  run bugReceiveHasNoLimitTest = initSlowTick
+    .then(reservePairWith((MaxTicks + 1) * SlowTick, ReceiveHasNoLimit))
+    .expect(not(sameDelayOnSameWheel) and not(invariant))
+
+  // Both of the pair are refused below the limit, which only a user can tell.
+  run bugLimitIgnoresTheTickTest = initSlowTick
+    .then(reservePairWith(MaxTicks * SlowTick, LimitIgnoresTheTick))
+    .expect(reservedFor(MaxTicks * SlowTick, Refused))
 
   run bugRestIsRoundedUpTest = init
     .then(armRepeat(3)).then(advance(10)).then(driveWith(RoundsTheRestUp))
@@ -309,14 +335,8 @@ module executor_timer_deadline {
     .then(armRepeat(15)).then(advance(35)).then(driveWith(DriftsWithTheClock))
     .expect(sent == 1 and not(repeatKeepsNominalOccurrences) and not(invariant))
 
-  // Negative control (#2322): a reservation does not lower the floor, so the look
-  // at the deadline finds nothing and the timeout is not delivered.
-  run bugReservationKeepsTheFloorTest = init
-    .then(reservePairWith(10, KeepsTheFloor)).expect(not(floorCoversTheReceiveTimeout) and not(invariant))
-    .then(advance(10)).then(drive).expect(indexed(s.pair) == Set(10))
-
-  // Any state at all, with one of the ticks and periods of the model. The proof
-  // by induction starts here.
+  // Any state that keeps the invariant, with one of the ticks and periods of the
+  // model. The proof by induction starts here.
   action initAnywhere = {
     nondet now = Int.oneOf()
     nondet tick = Ticks.oneOf()
@@ -334,8 +354,7 @@ module executor_timer_deadline {
     nondet queued = Bool.oneOf()
     nondet tickAt = Int.oneOf()
     nondet sentBefore = Int.oneOf()
-    nondet floor = Int.oneOf()
-    s' = {
+    val anywhere: State = {
       now: now,
       tick: tick,
       pair: if (hasPair) Reserved({
@@ -348,7 +367,12 @@ module executor_timer_deadline {
         period: period, firstExpected: firstExpected, nextExpected: nextExpected,
         place: if (queued) InQueue else AtTick(tickAt), sent: sentBefore,
       }) else Off,
-      floor: floor,
+    }
+    all {
+      pairShares(anywhere),
+      isOnTheNominalGrid(anywhere),
+      isLessThanATickLate(anywhere),
+      s' = anywhere,
     }
   }
 
@@ -360,29 +384,14 @@ module executor_timer_deadline {
 }
 
 // The proof by induction, for walks of any length. A trace starts in one of the
-// first states, or in any state at all. From such a state that keeps the
-// invariant, the model takes one step of any of its walks.
+// first states, or in any state that keeps the invariant. From there the model
+// takes one step of any of its walks.
 module executor_timer_deadline_induction {
   import executor_timer_deadline as deadline
 
-  // The trace has started in any state, and has not taken its step.
-  var isAnywhere: bool
+  action init = any { deadline::init, deadline::initSlowTick, deadline::initAnywhere }
 
-  action init = any {
-    all { isAnywhere' = false, deadline::init },
-    all { isAnywhere' = false, deadline::initSlowTick },
-    all { isAnywhere' = true, deadline::initAnywhere },
-  }
+  action step = any { deadline::step, deadline::repeatStep, deadline::limitStep }
 
-  action step = all {
-    isAnywhere,
-    deadline::invariant,
-    isAnywhere' = false,
-    any { deadline::step, deadline::repeatStep, deadline::limitStep },
-  }
-
-  // `isAnywhere or ...`. The checker takes the parts of a `forall` one by one,
-  // which is quicker.
-  val invariant = (if (isAnywhere) Set() else Set(true)).forall(_ =>
-    deadline::invariant and deadline::ticksAndPeriodsAreOfTheModel)
+  val invariant = deadline::invariant and deadline::ticksAndPeriodsAreOfTheModel
 }

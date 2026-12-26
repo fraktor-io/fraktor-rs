@@ -16,15 +16,14 @@
 
 //! Replays `specs/interface/executor_timer_deadline_contract.qnt` of the actor kernel with
 //! `quint-connect` on a real system with a controlled clock and a 10 or 20 ms
-//! scheduler tick (#739).
+//! scheduler tick (#739). It uses public items only.
 //!
 //! The pair of the model is a `Scheduler::schedule_once` task and a receive
 //! timeout of an actor, both with the picked delay; the repeating timer is a
 //! fixed-rate timer of an `Fsm`. `drive` runs the system until idle, which is
-//! one look at the wheel and at the executor's deadlines. `reservePair` runs the
-//! receiver to arm the timeout in the actor's mailbox turn, without a look at
-//! the wheel. `advance` moves the clock, and the other actions call the actor
-//! directly, without running.
+//! one look at the scheduler and at the receive timeouts. `advance` moves the
+//! clock. The other actions send a message and run the system until idle, which
+//! handles it.
 //!
 //! At each `drive`, a member of the pair that has not fired yet must fire
 //! exactly when it does in the model, and the deliveries of the repeating timer
@@ -33,11 +32,11 @@
 //! window. Reservations also compare scheduler admission and the receive
 //! timeout's rejection event.
 //!
-//! A walk that reserves while the pair is due ends there: the replay has to run
-//! the system at that point, which delivers what the model still counts at a
-//! later `drive`. The walk up to there is probed as a whole one is.
+//! A walk that reserves while the pair or the repeating timer is due ends there:
+//! the run that handles the reservation delivers what the model still counts at
+//! a later `drive`. The walk up to there is probed as a whole one is.
 
-use core::{any::Any, fmt, time::Duration};
+use core::{fmt, time::Duration};
 use std::{
   cell::RefCell,
   collections::BTreeSet,
@@ -71,9 +70,7 @@ use quint_connect::{
   runner::{run_test, Config as TestConfig, RunConfig},
   Config, Driver, Result as ReplayResult, State, Step,
 };
-use serde::{Deserialize, Deserializer};
-
-use crate::tests::{assert_invariant_rejects, pick, MbtMutant, Mutant};
+use serde::{de::DeserializeOwned, Deserialize, Deserializer};
 
 const PROBE_MS: i64 = 200;
 
@@ -166,6 +163,11 @@ impl Model {
     self.deadlines().map(|deadline| deadline.is_some_and(|at| at <= self.now))
   }
 
+  /// Whether a look at the scheduler would deliver the repeating timer now.
+  fn timer_is_due(&self) -> bool {
+    self.timer().is_some_and(|timer| timer.found_at(self.now) <= self.now)
+  }
+
   /// Which members of the pair have fired, after a drive.
   fn fired(&self) -> [bool; 2] {
     let timed_out = matches!(self.pair, Pair::Reserved(pair) if pair.timed_out);
@@ -174,7 +176,7 @@ impl Model {
 }
 
 /// Where a walk of the model first leaves the system.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Departed {
   /// What was accepted when the pair was reserved.
   Reservation,
@@ -190,8 +192,11 @@ enum Departed {
 
 #[derive(Clone, Debug)]
 struct Departure {
+  /// The step of its walk, and the action of the model there.
+  step: usize,
+  action: String,
   place: Departed,
-  /// The step, its action and what differed.
+  /// What differed.
   detail: String,
 }
 
@@ -212,6 +217,17 @@ impl Clock for ControlledClock {
   fn monotonic(&self) -> Duration {
     Duration::from_nanos(self.0.load(Ordering::SeqCst))
   }
+}
+
+/// The action of the model. A walk of a negative control takes it with a defect.
+fn action_of(step: &dyn StepView) -> &str {
+  step.action_taken().trim_end_matches("With")
+}
+
+/// Reads the nondeterministic pick `name` of `step`.
+fn pick<T: DeserializeOwned>(step: &dyn StepView, name: &str) -> ReplayResult<T> {
+  let value = step.nondet_pick(name).ok_or_else(|| io::Error::other(format!("missing nondet pick `{name}`")))?;
+  Ok(T::deserialize(value.clone())?)
 }
 
 fn millis(ms: i64) -> Duration {
@@ -320,8 +336,10 @@ impl World {
     }
   }
 
-  fn direct<M: Any + Send + Sync>(&self, target: &ActorRef, message: M) {
-    let _outcome = self.system.downgrade().receive_directly(target, Message::new(message), self.system.dead_letters());
+  /// Sends `message` and runs the system until it is handled.
+  fn handle(&mut self, target: &ActorRef, message: Message) {
+    target.tell(message, self.system.dead_letters());
+    self.system.run_until_idle();
   }
 
   /// Whether the scheduler task and the receive timeout have fired since the
@@ -353,22 +371,20 @@ impl World {
         | Err(error) => panic!("unexpected scheduler rejection: {error}"),
       };
     let rejections = self.receive_rejected.load(Ordering::SeqCst);
-    self.receiver.tell(ReceiveTimeoutSetting::Finite(delay), self.system.dead_letters());
-    let system = self.system.downgrade();
-    while system.try_run_one() == Some(true) {}
+    self.handle(&self.receiver.clone(), Message::new(ReceiveTimeoutSetting::Finite(delay)));
     self.pair_base = (self.scheduler_fired.load(Ordering::SeqCst), self.receive_fired.load(Ordering::SeqCst));
     let receive = self.receive_rejected.load(Ordering::SeqCst) == rejections;
     self.accepted = [self.scheduled.is_some(), receive];
   }
 
   fn apply(&mut self, step: &dyn StepView) -> ReplayResult {
-    match step.action_taken() {
+    match action_of(step) {
       | "reservePair" => self.reserve_pair(pick(step, "delay")?),
       | "armRepeat" => {
         self.timer_base = self.delivered.load(Ordering::SeqCst);
-        self.direct(&self.timer, Arm(pick(step, "period")?));
+        self.handle(&self.timer.clone(), Message::new(Arm(pick(step, "period")?)));
       },
-      | "cancel" => self.direct(&self.timer, CancelTimer),
+      | "cancel" => self.handle(&self.timer.clone(), Message::new(CancelTimer)),
       | "advance" => {
         let by = pick(step, "by")?;
         self.clock.advance(by);
@@ -471,7 +487,7 @@ struct Walks {
 
 impl Walks {
   fn depart(&mut self, action: &str, (place, detail): (Departed, String)) {
-    self.departures.push(Departure { place, detail: format!("step {} ({action}): {detail}", self.step) });
+    self.departures.push(Departure { step: self.step, action: action.to_owned(), place, detail });
   }
 
   /// Probes the walk that ends here, if it has not left the model.
@@ -485,7 +501,7 @@ impl Walks {
 
   fn apply(&mut self, step: &dyn StepView) -> ReplayResult {
     self.action.clear();
-    self.action.push_str(step.action_taken());
+    self.action.push_str(action_of(step));
     if self.action.starts_with("init") {
       self.end();
       self.started += 1;
@@ -495,7 +511,7 @@ impl Walks {
     self.step += 1;
     let runs_what_is_due = self.action == "reservePair"
       && self.current.as_ref().is_some_and(|(world, model)| {
-        model.due().into_iter().zip(world.pair_fired()).any(|(due, fired)| due && !fired)
+        model.timer_is_due() || model.due().into_iter().zip(world.pair_fired()).any(|(due, fired)| due && !fired)
       });
     if runs_what_is_due {
       self.cut_short += 1;
@@ -598,13 +614,13 @@ impl Driver for DeadlineDriver {
   }
 }
 
-/// Replays `samples` walks of `spec` from `init` with `step`.
-fn replay(name: &str, spec: &str, (init, step): (&str, &str), samples: usize) -> Walks {
+/// Replays `samples` walks from `init` with `step`.
+fn replay((init, step): (&str, &str), samples: usize) -> Walks {
   let walks = Rc::new(RefCell::new(Walks::default()));
   let config = TestConfig {
-    test_name: name.to_owned(),
+    test_name: step.to_owned(),
     gen_config: RunConfig {
-      spec: spec.to_owned(),
+      spec: SPEC.to_owned(),
       main: Some("executor_timer_deadline".to_owned()),
       init: Some(init.to_owned()),
       step: Some(step.to_owned()),
@@ -620,10 +636,10 @@ fn replay(name: &str, spec: &str, (init, step): (&str, &str), samples: usize) ->
       run_test(DeadlineDriver(Rc::clone(&walks)), config)
     }
   }
-  .unwrap_or_else(|error| panic!("{name} stopped the replay: {error:#}"));
+  .unwrap_or_else(|error| panic!("{step} stopped the replay: {error:#}"));
   walks.borrow_mut().end();
   let walks = walks.take();
-  assert_eq!(walks.started, samples, "{name}: every walk is replayed");
+  assert_eq!(walks.started, samples, "{step}: every walk is replayed");
   walks
 }
 
@@ -639,7 +655,7 @@ const LIMITS: (&str, &str) = ("initSlowTick", "limitStep");
 fn executor_timer_deadline_matches_quint_spec() {
   let mut compared = BTreeSet::new();
   for (walk, samples, whole) in [(ANY, 120, 40), (REPEATS, 40, 40), (LIMITS, 10, 10)] {
-    let walks = replay(walk.1, SPEC, walk, samples);
+    let walks = replay(walk, samples);
     assert!(walks.departures.is_empty(), "the system left the model of {}: {:#?}", walk.1, walks.departures);
     let left = walks.started - walks.cut_short;
     assert!(left >= whole, "{}: only {left} walks ran to their end", walk.1);
@@ -650,79 +666,51 @@ fn executor_timer_deadline_matches_quint_spec() {
 }
 
 struct Broken {
-  name: &'static str,
-  from: &'static str,
-  to: &'static str,
+  /// The walks of the model with the defect.
   walk: (&'static str, &'static str),
   samples: usize,
+  /// The earliest step at which a walk leaves the system, its action and what
+  /// differs there.
+  first: (usize, &'static str, Departed),
   /// Where its walks may first leave the system.
   places: &'static [Departed],
 }
 
 const BROKEN: &[Broken] = &[
-  // The receive timeout takes its own phase instead of the wheel's.
   Broken {
-    name: "receive_own_phase",
-    from: "reservePairWith(delay, NoDefect)",
-    to: "reservePairWith(delay, ReceiveHasItsOwnPhase)",
-    walk: ANY,
+    walk: ("init", "stepReceiveOwnPhase"),
     samples: 240,
+    first: (6, "drive", Departed::Pair),
     places: &[Departed::Pair, Departed::ProbedReceive],
   },
-  // A timer with less than a tick left waits for the next tick, instead of the
-  // next look at the wheel.
   Broken {
-    name: "rest_rounded_up",
-    from: "driveWith(NoDefect)",
-    to: "driveWith(RoundsTheRestUp)",
-    walk: REPEATS,
-    samples: 40,
-    places: &[Departed::Deliveries, Departed::ProbedDelivery],
-  },
-  // The next occurrence drifts with the reading instead of the nominal grid.
-  Broken {
-    name: "drifting_occurrence",
-    from: "driveWith(NoDefect)",
-    to: "driveWith(DriftsWithTheClock)",
-    walk: REPEATS,
-    samples: 40,
-    places: &[Departed::Deliveries, Departed::ProbedDelivery],
-  },
-  // The receive timeout is not rounded up to the tick.
-  Broken {
-    name: "unrounded_receive_timeout",
-    from: "val receiveAt = wheelDeadline(receiveOrigin, s.now, delay, s.tick)",
-    to: "val receiveAt = s.now + delay",
-    walk: ANY,
+    walk: ("init", "stepUnroundedReceiveTimeout"),
     samples: 240,
+    first: (3, "drive", Departed::Pair),
     places: &[Departed::Pair, Departed::ProbedReceive],
   },
-  // A reservation leaves the floor of the deadlines where it was, so the
-  // executor's look at the deadline finds nothing (#2322).
   Broken {
-    name: "stale_floor",
-    from: "reservePairWith(delay, NoDefect)",
-    to: "reservePairWith(delay, KeepsTheFloor)",
-    walk: ANY,
-    samples: 240,
-    places: &[Departed::Pair],
+    walk: ("init", "repeatStepRestRoundedUp"),
+    samples: 40,
+    first: (4, "drive", Departed::Deliveries),
+    places: &[Departed::Deliveries, Departed::ProbedDelivery],
   },
-  // The receive timeout takes a delay that the wheel refuses.
   Broken {
-    name: "unbounded_receive_timeout",
-    from: "val receive = if (fitsOnWheel(delay, s.tick)) Accepted(receiveAt) else Refused",
-    to: "val receive = Accepted(receiveAt)",
-    walk: LIMITS,
+    walk: ("init", "repeatStepDriftingOccurrence"),
+    samples: 40,
+    first: (4, "drive", Departed::Deliveries),
+    places: &[Departed::Deliveries, Departed::ProbedDelivery],
+  },
+  Broken {
+    walk: ("initSlowTick", "limitStepUnboundedReceiveTimeout"),
     samples: 10,
+    first: (1, "reservePair", Departed::Reservation),
     places: &[Departed::Reservation],
   },
-  // The longest delay ignores the configured tick.
   Broken {
-    name: "default_tick_limit",
-    from: "pure def fitsOnWheel(delay: int, tick: int): bool = rounded(delay, tick) <= MaxTicks * tick",
-    to: "pure def fitsOnWheel(delay: int, tick: int): bool = rounded(delay, DefaultTick) <= MaxTicks * DefaultTick",
-    walk: LIMITS,
+    walk: ("initSlowTick", "limitStepDefaultTickLimit"),
     samples: 10,
+    first: (1, "reservePair", Departed::Reservation),
     places: &[Departed::Reservation],
   },
 ];
@@ -730,29 +718,18 @@ const BROKEN: &[Broken] = &[
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn executor_timer_deadline_rejects_each_mutant() {
-  for &Broken { name, from, to, walk, samples, places } in BROKEN {
-    let mutant = Mutant::new(name, SPEC, from, to);
-    let walks = replay(name, mutant.spec(), walk, samples);
-    assert!(!walks.departures.is_empty(), "{name}: the system follows the mutant");
-    for Departure { place, detail } in &walks.departures {
-      assert!(places.contains(place), "{name} left the system in another place, {place:?}: {detail}");
+  let mut found = Vec::new();
+  for &Broken { walk, samples, first, places } in BROKEN {
+    let walks = replay(walk, samples);
+    let name = walk.1;
+    for Departure { step, action, place, detail } in &walks.departures {
+      assert!(places.contains(place), "{name} left the system at step {step} ({action}) in {place:?}: {detail}");
     }
+    let earliest = walks.departures.into_iter().map(|it| (it.step, it.action, it.place)).min();
+    let (step, action, place) = first;
+    found.push((name, earliest, Some((step, action.to_owned(), place))));
   }
-}
-
-/// The mutants of rules that the invariant of the specification states.
-#[test]
-#[ignore = "requires quint CLI on PATH; run via quint job"]
-fn the_invariant_rejects_the_broken_rules() {
-  for (name, at) in [
-    ("receive_own_phase", "reservePair"),
-    ("rest_rounded_up", "drive"),
-    ("drifting_occurrence", "drive"),
-    ("stale_floor", "reservePair"),
-  ] {
-    let &Broken { name, from, to, .. } =
-      BROKEN.iter().find(|broken| broken.name == name).expect("the broken rule is listed");
-    let mutant = MbtMutant::<()> { name, from, to, at, differs: |(), ()| false };
-    assert_invariant_rejects(SPEC, SEED, STEPS, &mutant);
+  for (name, earliest, expected) in &found {
+    assert_eq!(earliest, expected, "{name} first leaves the system there; all: {found:#?}");
   }
 }

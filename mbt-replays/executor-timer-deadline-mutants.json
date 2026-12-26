@@ -1,13 +1,13 @@
 {
   "spec": "crates/actor/kernel/specs/interface/executor_timer_deadline_contract.qnt",
-  "source": "crates/actor/testkit/src/executor_timer_deadline_mbt_test.rs",
+  "source": "crates/actor/testkit/tests/executor_timer_deadline_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor",
   "mode": "quint-connect",
   "package": "fraktor-testkit",
-  "target": "fraktor_testkit",
+  "target": "executor_timer_deadline_mbt_test",
   "job": "quint",
-  "step": "quint-connect MBT",
+  "step": "Testkit external MBT",
   "role": "negative",
-  "test": "manual_scheduler::tests::executor_timer_deadline_mbt_test::executor_timer_deadline_rejects_each_mutant"
+  "test": "executor_timer_deadline_rejects_each_mutant"
 }

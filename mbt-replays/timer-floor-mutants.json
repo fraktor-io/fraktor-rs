@@ -1,0 +1,13 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/timer_floor_impl.qnt",
+  "source": "crates/actor/testkit/src/timer_floor_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit",
+  "target": "fraktor_testkit",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "negative",
+  "test": "manual_scheduler::tests::timer_floor_mbt_test::timer_floor_rejects_each_mutant"
+}
