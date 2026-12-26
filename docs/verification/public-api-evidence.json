@@ -6441,5 +6441,43 @@
       "crates/remote/kernel/specs/interface/remote_compression_sampling_contract.qnt#validMask"
     ],
     "scope": "Adaptive compression hit sampling over the messages of all peers, table max limits including off, and advertisement timer cadence."
+  },
+  "persistence-hocon-config": {
+    "pbt": [
+      "crates/persistence/bundle/src/config/plugin_config_resolver_test.rs#reference_conf_parses_with_pekko_defaults_under_fraktor_root",
+      "crates/persistence/bundle/src/config/plugin_config_resolver_test.rs#explicit_setup_wins_over_application_config_and_reference",
+      "crates/persistence/bundle/src/config/plugin_config_resolver_test.rs#journal_and_snapshot_plugin_fallback_and_runtime_override_resolve",
+      "crates/persistence/bundle/src/config/plugin_config_resolver_test.rs#invalid_or_missing_plugin_config_returns_typed_error",
+      "crates/persistence/bundle/tests/persistence_config_spec.rs#hocon_configured_plugins_wire_into_actor_system_and_preserve_explicit_setup_precedence",
+      "crates/persistence/bundle/tests/persistence_config_spec.rs#runtime_hocon_config_overrides_system_plugin_section"
+    ],
+    "scope": "Verify fraktor.persistence.* HOCON REFERENCE_CONF defaults, plugin fallback resolution, RuntimePluginConfig mapping, and explicitSetupWins precedence."
+  },
+  "persistence-slice-and-runtime-config": {
+    "pbt": [
+      "crates/persistence/kernel/tests/slice_ranges_spec.rs#persistence_slices_have_fixed_number_of_slices",
+      "crates/persistence/kernel/tests/slice_ranges_spec.rs#persistence_slices_are_deterministic_from_persistence_id",
+      "crates/persistence/kernel/tests/slice_ranges_spec.rs#persistence_slices_are_within_number_of_slices",
+      "crates/persistence/kernel/tests/slice_ranges_spec.rs#persistence_slices_create_ranges",
+      "crates/persistence/kernel/tests/slice_ranges_spec.rs#persistence_slices_reject_invalid_number_of_ranges",
+      "crates/persistence/kernel/tests/runtime_plugin_config_spec.rs#runtime_plugin_config_supplies_missing_plugin_and_first_lookup_decides",
+      "crates/persistence/kernel/tests/runtime_plugin_config_spec.rs#runtime_plugin_config_cannot_supply_missing_default_journal_path",
+      "crates/persistence/kernel/tests/runtime_plugin_config_spec.rs#persistent_actor_uses_runtime_plugin_config_end_to_end"
+    ],
+    "scope": "Verify deterministic Persistence sliceForPersistenceId/sliceRanges (1024 slices), PersistenceSettings, RuntimePluginConfig first-lookup semantics, and context-aware plugin actor props."
+  },
+  "persistence-actor-testkit": {
+    "pbt": [
+      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#expect_next_persisted_type_and_receive_persisted_in_order",
+      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#reject_next_persisted_stacks_and_keeps_actor_alive",
+      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#fail_next_persisted_stops_actor_and_stacks",
+      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#persist_for_recovery_persisted_in_storage_and_fail_next_read",
+      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#fail_next_delete_and_custom_policy_work",
+      "crates/persistence/testkit/tests/persistence_test_kit_spec.rs#clear_operations_and_multiple_journals_are_isolated",
+      "crates/persistence/testkit/tests/snapshot_test_kit_spec.rs#snapshot_expect_next_type_and_nothing_persisted",
+      "crates/persistence/testkit/tests/snapshot_test_kit_spec.rs#snapshot_fail_next_persisted_stacks_and_notifies_actor",
+      "crates/persistence/testkit/tests/snapshot_test_kit_spec.rs#snapshot_persist_for_recovery_fail_read_and_custom_policy"
+    ],
+    "scope": "Verify actor-backed PersistenceTestKit and SnapshotTestKit plugins, expectation cursors, recovery preloading, clear modes, and stackable rejection/failure processing policies."
   }
 }

@@ -653,6 +653,10 @@ pub const fn fraktor_edge_kernel::wire::EdgeWireCodec::new(profile: EdgeProfile)
 pub const fn fraktor_edge_port::frame::EdgeFrame::kind(&self) -> EdgeFrameKind	edge-port-dto
 pub const fn fraktor_edge_port::frame::EdgeFrame::new(seq: u32, kind: EdgeFrameKind, payload: Vec<u8>) -> Self	edge-port-dto
 pub const fn fraktor_edge_port::frame::EdgeFrame::seq(&self) -> u32	edge-port-dto
+pub const fn fraktor_persistence::config::PersistenceSetupOverrides::with_at_least_once_delivery(mut self, config: AtLeastOnceDeliveryConfig) -> Self	persistence-hocon-config
+pub const fn fraktor_persistence::config::PersistenceSetupOverrides::with_max_concurrent_recoveries(mut self, max_concurrent_recoveries: usize) -> Self	persistence-hocon-config
+pub const fn fraktor_persistence::config::PersistenceSetupOverrides::with_publish_plugin_commands(mut self, enabled: bool) -> Self	persistence-hocon-config
+pub const fn fraktor_persistence::config::PersistenceSetupOverrides::with_state_recovery_timeout(mut self, timeout: Duration) -> Self	persistence-hocon-config
 pub const fn fraktor_persistence_adaptor_tokio::TokioJournal::new(inner: J, handle: Handle) -> Self	persistence-adaptor-tokio-plugin
 pub const fn fraktor_persistence_adaptor_tokio::TokioSnapshotStore::new(inner: S, handle: Handle) -> Self	persistence-adaptor-tokio-plugin
 pub const fn fraktor_persistence_domain::DurableStateRevision::accepts(self, proposed: Self) -> bool	persistence-durable-state-revision
@@ -743,18 +747,49 @@ pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator:
 pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::is_write_completion_pending(&self) -> bool	persistence-state-and-delivery
 pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::next_revision(&self) -> Option<u64>	persistence-state-and-delivery
 pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::revision(&self) -> u64	persistence-state-and-delivery
+pub const fn fraktor_persistence_kernel::extension::Persistence::default_internal_stash_overflow_strategy(&self) -> &InternalStashOverflowStrategy	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::extension::Persistence::max_concurrent_recoveries(&self) -> usize	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::extension::Persistence::number_of_slices(&self) -> usize	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::extension::Persistence::settings(&self) -> &PersistenceSettings	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::extension::PersistenceSettings::at_least_once_delivery(&self) -> AtLeastOnceDeliveryConfig	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::extension::PersistenceSettings::new() -> Self	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::extension::PersistenceSettings::publish_plugin_commands(&self) -> bool	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::extension::PersistenceSettings::state_recovery_timeout(&self) -> Duration	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::extension::PersistenceSettings::with_at_least_once_delivery(mut self, config: AtLeastOnceDeliveryConfig) -> Self	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::extension::PersistenceSettings::with_publish_plugin_commands(mut self, enabled: bool) -> Self	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::extension::PersistenceSettings::with_state_recovery_timeout(mut self, timeout: Duration) -> Self	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::extension::PersistenceSetup::default_internal_stash_overflow_strategy(&self) -> &InternalStashOverflowStrategy	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::extension::PersistenceSetup::max_concurrent_recoveries(&self) -> usize	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::extension::PersistenceSetup::settings(&self) -> &PersistenceSettings	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::extension::PersistenceSetup::with_at_least_once_delivery(mut self, config: AtLeastOnceDeliveryConfig) -> Self	persistence-slice-and-runtime-config
 pub const fn fraktor_persistence_kernel::extension::PersistenceSetup::with_max_concurrent_recoveries(mut self, max_concurrent_recoveries: usize) -> Self	persistence-recovery-permitter
+pub const fn fraktor_persistence_kernel::extension::PersistenceSetup::with_publish_plugin_commands(mut self, enabled: bool) -> Self	persistence-slice-and-runtime-config
 pub const fn fraktor_persistence_kernel::extension::PersistenceSetup::with_published_plugin_commands(mut self) -> Self	persistence-journal-actor
+pub const fn fraktor_persistence_kernel::extension::PersistenceSetup::with_state_recovery_timeout(mut self, timeout: Duration) -> Self	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::extension::PluginSettings::journal(&self) -> &JournalSettings	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::extension::PluginSettings::snapshot_store(&self) -> &SnapshotStoreSettings	persistence-slice-and-runtime-config
 pub const fn fraktor_persistence_kernel::extension::PluginSettings::with_journal(mut self, journal: JournalSettings) -> Self	persistence-journal-actor
 pub const fn fraktor_persistence_kernel::extension::PluginSettings::with_snapshot_store(mut self, snapshot_store: SnapshotStoreSettings) -> Self	persistence-snapshot-store
+pub const fn fraktor_persistence_kernel::extension::RuntimePluginConfig::empty() -> Self	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::extension::RuntimePluginConfig::is_empty(&self) -> bool	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::extension::RuntimePluginConfig::journal_plugin_config(&self) -> Option<&PluginSettings>	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::extension::RuntimePluginConfig::snapshot_plugin_config(&self) -> Option<&PluginSettings>	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::journal::JournalSettings::circuit_breaker(&self) -> CircuitBreakerSettings	persistence-slice-and-runtime-config
 pub const fn fraktor_persistence_kernel::journal::JournalSettings::new() -> Self	persistence-journal-actor
 pub const fn fraktor_persistence_kernel::journal::JournalSettings::recovery_event_timeout(&self) -> Duration	persistence-journal-actor
+pub const fn fraktor_persistence_kernel::journal::JournalSettings::replay_batch_size(&self) -> u64	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::journal::JournalSettings::replay_filter(&self) -> ReplayFilterSettings	persistence-slice-and-runtime-config
 pub const fn fraktor_persistence_kernel::journal::JournalSettings::with_circuit_breaker(mut self, settings: CircuitBreakerSettings) -> Self	persistence-journal-actor
 pub const fn fraktor_persistence_kernel::journal::JournalSettings::with_recovery_event_timeout(mut self, timeout: Duration) -> Self	persistence-journal-actor
 pub const fn fraktor_persistence_kernel::journal::JournalSettings::with_replay_batch_size(mut self, events: u64) -> Self	persistence-journal-actor
 pub const fn fraktor_persistence_kernel::journal::JournalSettings::with_replay_filter(mut self, settings: ReplayFilterSettings) -> Self	persistence-journal-actor
 pub const fn fraktor_persistence_kernel::journal::JournalSettings::with_write_response_global_order(mut self, enabled: bool) -> Self	persistence-journal-actor
+pub const fn fraktor_persistence_kernel::journal::JournalSettings::write_response_global_order(&self) -> bool	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::journal::ReplayFilterSettings::debug(self) -> bool	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::journal::ReplayFilterSettings::max_old_writers(self) -> usize	persistence-slice-and-runtime-config
+pub const fn fraktor_persistence_kernel::journal::ReplayFilterSettings::mode(self) -> ReplayFilterMode	persistence-slice-and-runtime-config
 pub const fn fraktor_persistence_kernel::journal::ReplayFilterSettings::new() -> Self	persistence-journal-actor
+pub const fn fraktor_persistence_kernel::journal::ReplayFilterSettings::window_size(self) -> usize	persistence-slice-and-runtime-config
 pub const fn fraktor_persistence_kernel::journal::ReplayFilterSettings::with_debug(mut self, debug: bool) -> Self	persistence-journal-actor
 pub const fn fraktor_persistence_kernel::journal::ReplayFilterSettings::with_max_old_writers(mut self, max_old_writers: usize) -> Self	persistence-journal-actor
 pub const fn fraktor_persistence_kernel::journal::ReplayFilterSettings::with_mode(mut self, mode: ReplayFilterMode) -> Self	persistence-journal-actor
@@ -780,6 +815,12 @@ pub const fn fraktor_persistence_port::snapshot::SnapshotError::is_rejected(&sel
 pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::latest() -> Self	data-value
 pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::matches(self, sequence_nr: u64, timestamp_millis: u64) -> bool	persistence-port-batch-selection
 pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::none() -> Self	data-value
+pub const fn fraktor_persistence_testkit::kit::PersistenceTestKitSettings::assert_timeout(&self) -> Duration	persistence-actor-testkit
+pub const fn fraktor_persistence_testkit::kit::PersistenceTestKitSettings::new() -> Self	persistence-actor-testkit
+pub const fn fraktor_persistence_testkit::kit::PersistenceTestKitSettings::poll_interval(&self) -> Duration	persistence-actor-testkit
+pub const fn fraktor_persistence_testkit::kit::PersistenceTestKitSettings::with_assert_timeout(mut self, timeout: Duration) -> Self	persistence-actor-testkit
+pub const fn fraktor_persistence_testkit::kit::PersistenceTestKitSettings::with_poll_interval(mut self, interval: Duration) -> Self	persistence-actor-testkit
+pub const fn fraktor_persistence_testkit::kit::SnapshotMeta::new(sequence_nr: u64, timestamp_millis: u64) -> Self	persistence-actor-testkit
 pub const fn fraktor_persistence_testkit::tck::TckMode::all() -> [Self; 4]	persistence-testkit
 pub const fn fraktor_persistence_testkit::tck::TckMode::uses_async_await(self) -> bool	persistence-testkit
 pub const fn fraktor_persistence_testkit::tck::TckMode::uses_erased(self) -> bool	persistence-testkit
@@ -1965,6 +2006,11 @@ pub const fraktor_config_domain::resolve::VisitStack::MAX_CAPACITY: usize	config
 pub const fraktor_config_domain::text::PathExpr::MAX_DEPTH: usize	config-path-domain
 pub const fraktor_config_kernel::resolve::ResolveOptions::DEFAULT_MAX_BYTES: u64	config-kernel-resolve
 pub const fraktor_config_kernel::resolve::ResolveOptions::DEFAULT_MAX_STEPS: u64	config-kernel-resolve
+pub const fraktor_persistence::REFERENCE_CONF: &str	persistence-hocon-config
+pub const fraktor_persistence::config::PluginConfigResolver::DEFAULT_DISPATCHER_CONFIG_VALUE: &str	persistence-hocon-config
+pub const fraktor_persistence::config::PluginConfigResolver::JOURNAL_FALLBACK_PATH: &str	persistence-hocon-config
+pub const fraktor_persistence::config::PluginConfigResolver::SNAPSHOT_STORE_FALLBACK_PATH: &str	persistence-hocon-config
+pub const fraktor_persistence::config::PluginConfigResolver::STATE_FALLBACK_PATH: &str	persistence-hocon-config
 pub const fraktor_persistence_adaptor_std::storage::LocalSnapshotStore::DEFAULT_MAX_LOAD_ATTEMPTS: NonZeroUsize	persistence-adaptor-std-storage
 pub const fraktor_persistence_domain::DurableStateRevision::ZERO: Self	data-value
 pub const fraktor_persistence_domain::effector::EffectorPhase::INITIAL: Self	persistence-effector-phase
@@ -1972,11 +2018,14 @@ pub const fraktor_persistence_domain::event_sourcing::SequenceNr::ZERO: Self	dat
 pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::LATEST: Self	persistence-snapshot-selection
 pub const fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria::NONE: Self	persistence-snapshot-selection
 pub const fraktor_persistence_domain::journal::ReplayFilterBounds::DEFAULT: Self	data-value
+pub const fraktor_persistence_kernel::extension::Persistence::NUMBER_OF_SLICES: usize	persistence-slice-and-runtime-config
 pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID: &'static str	persistence-plugins
 pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID: &'static str	persistence-plugins
 pub const fraktor_persistence_kernel::extension::PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID: &'static str	persistence-plugins
 pub const fraktor_persistence_kernel::lifecycle::PersistenceConfig::DEFAULT_REPLAY_WINDOW_SIZE: NonZeroUsize	data-value
 pub const fraktor_persistence_kernel::lifecycle::PersistenceConfig::TYPED_DEFAULT_STASH_CAPACITY: NonZeroU64	persistence-stash-capacity
+pub const fraktor_persistence_testkit::kit::PersistenceTestKitPlugin::PLUGIN_ID: &str	persistence-actor-testkit
+pub const fraktor_persistence_testkit::kit::SnapshotTestKitPlugin::PLUGIN_ID: &str	persistence-actor-testkit
 pub const fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool::DEFAULT_BUFFERS: usize	data-value
 pub const fraktor_remote_kernel::kernel::envelope::EnvelopeBufferPool::DEFAULT_LARGE_BUFFERS: usize	data-value
 pub const fraktor_remote_kernel::kernel::event_log::RollingEventLog::COMMITTED: u8	remote-rolling-event-log
@@ -2294,6 +2343,7 @@ pub enum fraktor_edge_domain::wire::EdgePayloadProgress	edge-frame-limit
 pub enum fraktor_edge_kernel::message::EdgeTellOutcome	edge-message
 pub enum fraktor_edge_port::EdgeLinkError	edge-port-dto
 pub enum fraktor_edge_port::frame::EdgeFrameKind	edge-port-dto
+pub enum fraktor_persistence::config::PersistenceConfigError	persistence-hocon-config
 pub enum fraktor_persistence_domain::PersistenceMode	data-value
 pub enum fraktor_persistence_domain::effector::CommandDecision	data-value
 pub enum fraktor_persistence_domain::effector::EffectorEvent	data-value
@@ -2309,6 +2359,7 @@ pub enum fraktor_persistence_kernel::classic::InternalStashOverflowStrategy	data
 pub enum fraktor_persistence_kernel::classic::RecoveryEvent	data-value
 pub enum fraktor_persistence_kernel::delivery::DeliveryError	data-value
 pub enum fraktor_persistence_kernel::durable_state::DurableStateOutcome	data-value
+pub enum fraktor_persistence_kernel::extension::SliceRangeError	persistence-slice-and-runtime-config
 pub enum fraktor_persistence_kernel::journal::protocol::PersistentEnvelope	persistence-journal-actor
 pub enum fraktor_persistence_kernel::journal::protocol::ReplayControl	persistence-journal-actor
 pub enum fraktor_persistence_kernel::journal::protocol::ReplayResponse	persistence-journal-actor
@@ -2323,6 +2374,10 @@ pub enum fraktor_persistence_port::snapshot::SnapshotError	data-value
 pub enum fraktor_persistence_testkit::fault::DurableStateFault	persistence-testkit
 pub enum fraktor_persistence_testkit::fault::JournalFault	persistence-testkit
 pub enum fraktor_persistence_testkit::fault::SnapshotFault	persistence-testkit
+pub enum fraktor_persistence_testkit::kit::JournalOperation	persistence-actor-testkit
+pub enum fraktor_persistence_testkit::kit::ProcessingResult	persistence-actor-testkit
+pub enum fraktor_persistence_testkit::kit::SnapshotOperation	persistence-actor-testkit
+pub enum fraktor_persistence_testkit::kit::TestKitError	persistence-actor-testkit
 pub enum fraktor_persistence_testkit::tck::TckMode	persistence-testkit
 pub enum fraktor_persistence_typed::EffectorError	persistence-typed-effector
 pub enum fraktor_persistence_typed::signal::DeletionTarget	persistence-typed-effector
@@ -5104,6 +5159,24 @@ pub fn fraktor_persistence::PersistenceBundle::file_persistence_setup(root: impl
 pub fn fraktor_persistence::PersistenceBundle::local_snapshot_store_plugin(root: impl Into<PathBuf>) -> PluginSettings	persistence-bundle
 pub fn fraktor_persistence::PersistenceBundle::tokio_journal_plugin<J: JournalPort>(handle: Handle, create: impl Fn() -> J + Send + Sync + 'static) -> PluginSettings	persistence-bundle
 pub fn fraktor_persistence::PersistenceBundle::tokio_snapshot_store_plugin<S: SnapshotStorePort>(handle: Handle, create: impl Fn() -> S + Send + Sync + 'static) -> PluginSettings	persistence-bundle
+pub fn fraktor_persistence::config::PersistenceSetupConfigExt::from_config(config: &Config) -> Result<Self, PersistenceConfigError>	persistence-hocon-config
+pub fn fraktor_persistence::config::PersistenceSetupConfigExt::from_config_with_overrides(config: &Config, overrides: &PersistenceSetupOverrides) -> Result<Self, PersistenceConfigError>	persistence-hocon-config
+pub fn fraktor_persistence::config::PersistenceSetupOverrides::new() -> Self	persistence-hocon-config
+pub fn fraktor_persistence::config::PersistenceSetupOverrides::with_auto_start_journals<'a>(mut self, config_paths: impl IntoIterator<Item = &'a str>) -> Self	persistence-hocon-config
+pub fn fraktor_persistence::config::PersistenceSetupOverrides::with_auto_start_snapshot_stores<'a>(mut self, config_paths: impl IntoIterator<Item = &'a str>) -> Self	persistence-hocon-config
+pub fn fraktor_persistence::config::PersistenceSetupOverrides::with_default_internal_stash_overflow_strategy(mut self, strategy: InternalStashOverflowStrategy) -> Self	persistence-hocon-config
+pub fn fraktor_persistence::config::PersistenceSetupOverrides::with_default_journal(mut self, config_path: &str) -> Self	persistence-hocon-config
+pub fn fraktor_persistence::config::PersistenceSetupOverrides::with_default_snapshot_store(mut self, config_path: &str) -> Self	persistence-hocon-config
+pub fn fraktor_persistence::config::PersistenceSetupOverrides::with_default_state_store(mut self, config_path: &str) -> Self	persistence-hocon-config
+pub fn fraktor_persistence::config::PersistenceSetupOverrides::with_plugin(mut self, config_path: &str, settings: PluginSettings) -> Self	persistence-hocon-config
+pub fn fraktor_persistence::config::PluginConfigResolver::journal_plugin_settings<F>(system_config: &Config, plugin_path: &str, runtime_config: Option<&Config>, create: F) -> Result<PluginSettings, PersistenceConfigError> where F: Fn(&PluginSettings, &str) -> Result<Props, ExtensionError> + Send + Sync + 'static	persistence-hocon-config
+pub fn fraktor_persistence::config::PluginConfigResolver::journal_settings_from_section(section: &Config) -> Result<(String, JournalSettings), PersistenceConfigError>	persistence-hocon-config
+pub fn fraktor_persistence::config::PluginConfigResolver::merge_with_reference(config: &Config) -> Result<Config, PersistenceConfigError>	persistence-hocon-config
+pub fn fraktor_persistence::config::PluginConfigResolver::reference_config() -> Result<Config, PersistenceConfigError>	persistence-hocon-config
+pub fn fraktor_persistence::config::PluginConfigResolver::resolve_journal_section(system_config: &Config, plugin_path: &str, runtime_config: Option<&Config>) -> Result<Config, PersistenceConfigError>	persistence-hocon-config
+pub fn fraktor_persistence::config::PluginConfigResolver::resolve_snapshot_store_section(system_config: &Config, plugin_path: &str, runtime_config: Option<&Config>) -> Result<Config, PersistenceConfigError>	persistence-hocon-config
+pub fn fraktor_persistence::config::PluginConfigResolver::snapshot_store_plugin_settings<F>(system_config: &Config, plugin_path: &str, runtime_config: Option<&Config>, create: F) -> Result<PluginSettings, PersistenceConfigError> where F: Fn(&PluginSettings, &str) -> Result<Props, ExtensionError> + Send + Sync + 'static	persistence-hocon-config
+pub fn fraktor_persistence::config::PluginConfigResolver::snapshot_store_settings_from_section(section: &Config) -> Result<(String, SnapshotStoreSettings), PersistenceConfigError>	persistence-hocon-config
 pub fn fraktor_persistence_adaptor_std::storage::FileDurableStateStore::open(root: impl AsRef<Path>, dispatcher: Arc<dyn TaskExecutor>) -> io::Result<Self>	persistence-adaptor-std-storage
 pub fn fraktor_persistence_adaptor_std::storage::FileDurableStateStore::root_dir(&self) -> &Path	persistence-adaptor-std-storage
 pub fn fraktor_persistence_adaptor_std::storage::FileJournal::open(root: impl AsRef<Path>, plugin_dispatcher: Arc<dyn TaskExecutor>, replay_dispatcher: Arc<dyn TaskExecutor>) -> io::Result<Self>	persistence-adaptor-std-storage
@@ -5175,6 +5248,7 @@ pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::pre_start(&
 pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::receive_command(&mut self, ctx: &mut CommandContext<'_, '_, Self>, message: Message) -> Result<(), ActorError>	persistence-classic-eventsourced
 pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::receive_recover(&mut self, ctx: &mut RecoveryContext<'_, '_, Self>, event: RecoveryEvent) -> Result<(), ActorError>	persistence-classic-eventsourced
 pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::recovery(&self) -> Recovery	persistence-classic-context-operations
+pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::runtime_plugin_config(&self) -> RuntimePluginConfig	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::classic::PersistentActorBehavior::snapshot_plugin_id(&self) -> &str	persistence-classic-context-operations
 pub fn fraktor_persistence_kernel::classic::RecoveryContext::actor_context(&self) -> &ActorContext<'ctx>	persistence-classic-context-operations
 pub fn fraktor_persistence_kernel::classic::RecoveryContext::confirm_delivery(&mut self, delivery_id: u64) -> bool	persistence-classic-context-operations
@@ -5222,25 +5296,46 @@ pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::persi
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::prepare_delete(&mut self, expected_revision: Option<u64>) -> Result<(u64, u64, Option<u64>), DurableStateError>	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::prepare_upsert(&mut self, record: DurableStateRecord) -> Result<(u64, u64, DurableStateRecord), DurableStateError>	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::extension::Persistence::adapters_for(&self, journal_plugin_id: &str) -> Result<Arc<EventAdapters>, ExtensionError>	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::Persistence::adapters_for_with_config(&self, journal_plugin_id: &str, journal_plugin_config: Option<&PluginSettings>) -> Result<Arc<EventAdapters>, ExtensionError>	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::Persistence::get(system: &WeakActorSystem) -> Result<Arc<Self>, ExtensionError>	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::Persistence::journal_for(&self, journal_plugin_id: &str) -> Result<ActorRef, ExtensionError>	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::Persistence::journal_for_with_config(&self, journal_plugin_id: &str, journal_plugin_config: Option<&PluginSettings>) -> Result<ActorRef, ExtensionError>	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::Persistence::journal_settings_for(&self, journal_plugin_id: &str) -> Result<JournalSettings, ExtensionError>	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::Persistence::journal_settings_for_with_config(&self, journal_plugin_id: &str, journal_plugin_config: Option<&PluginSettings>) -> Result<JournalSettings, ExtensionError>	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::Persistence::recovery_permitter(&self) -> ActorRef	persistence-recovery-permitter
+pub fn fraktor_persistence_kernel::extension::Persistence::slice_for_id(persistence_id: &str) -> usize	persistence-slice-and-runtime-config
+pub fn fraktor_persistence_kernel::extension::Persistence::slice_for_persistence_id(&self, persistence_id: &str) -> usize	persistence-slice-and-runtime-config
+pub fn fraktor_persistence_kernel::extension::Persistence::slice_ranges(&self, number_of_ranges: usize) -> Result<Vec<RangeInclusive<usize>>, SliceRangeError>	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::Persistence::snapshot_store_for(&self, snapshot_plugin_id: &str) -> Result<ActorRef, ExtensionError>	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::Persistence::snapshot_store_for_with_config(&self, snapshot_plugin_id: &str, snapshot_plugin_config: Option<&PluginSettings>) -> Result<ActorRef, ExtensionError>	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::Persistence::snapshot_store_settings_for(&self, snapshot_plugin_id: &str) -> Result<SnapshotStoreSettings, ExtensionError>	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::Persistence::snapshot_store_settings_for_with_config(&self, snapshot_plugin_id: &str, snapshot_plugin_config: Option<&PluginSettings>) -> Result<SnapshotStoreSettings, ExtensionError>	persistence-slice-and-runtime-config
+pub fn fraktor_persistence_kernel::extension::Persistence::split_slice_ranges(number_of_ranges: usize) -> Result<Vec<RangeInclusive<usize>>, SliceRangeError>	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::PersistenceDispatchers::define_in(dispatchers: Dispatchers) -> Dispatchers	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::PersistenceSettings::state_plugin(&self) -> &str	persistence-slice-and-runtime-config
+pub fn fraktor_persistence_kernel::extension::PersistenceSettings::with_state_plugin(mut self, plugin_id: String) -> Self	persistence-slice-and-runtime-config
+pub fn fraktor_persistence_kernel::extension::PersistenceSetup::auto_start_journals(&self) -> &[String]	persistence-slice-and-runtime-config
+pub fn fraktor_persistence_kernel::extension::PersistenceSetup::auto_start_snapshot_stores(&self) -> &[String]	persistence-slice-and-runtime-config
+pub fn fraktor_persistence_kernel::extension::PersistenceSetup::default_journal(&self) -> &str	persistence-slice-and-runtime-config
+pub fn fraktor_persistence_kernel::extension::PersistenceSetup::default_snapshot_store(&self) -> &str	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::new() -> Self	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::PersistenceSetup::plugin(&self, config_path: &str) -> Option<&PluginSettings>	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_auto_start_journals<'a>(mut self, config_paths: impl IntoIterator<Item = &'a str>) -> Self	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_auto_start_snapshot_stores<'a>(mut self, config_paths: impl IntoIterator<Item = &'a str>) -> Self	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_default_internal_stash_overflow_strategy(mut self, strategy: InternalStashOverflowStrategy) -> Self	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_default_journal(mut self, config_path: &str) -> Self	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_default_snapshot_store(mut self, config_path: &str) -> Self	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_default_state_store(mut self, config_path: &str) -> Self	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::extension::PersistenceSetup::with_plugin(mut self, config_path: &str, settings: PluginSettings) -> Self	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PluginSettings::dispatcher(&self) -> &str	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PluginSettings::new<F>(create: F) -> Self where F: Fn(&Self, &str) -> Result<Props, ExtensionError> + Send + Sync + 'static	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PluginSettings::new_with_system<F>(create: F) -> Self where F: Fn(&WeakActorSystem, &Self, &str) -> Result<Props, ExtensionError> + Send + Sync + 'static	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PluginSettings::with_dispatcher(mut self, dispatcher: &str) -> Self	persistence-plugins
 pub fn fraktor_persistence_kernel::extension::PluginSettings::with_event_adapters(mut self, event_adapters: EventAdapterSettings) -> Self	persistence-plugins
+pub fn fraktor_persistence_kernel::extension::RuntimePluginConfig::with_journal_plugin_config(mut self, settings: PluginSettings) -> Self	persistence-slice-and-runtime-config
+pub fn fraktor_persistence_kernel::extension::RuntimePluginConfig::with_snapshot_plugin_config(mut self, settings: PluginSettings) -> Self	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::journal::AsyncWriteJournal::props<J: JournalPort>(create: impl Fn() -> J + Send + Sync + 'static) -> Props	persistence-journal-actor
+pub fn fraktor_persistence_kernel::journal::AsyncWriteJournal::props_with_context<J: JournalPort>(create: impl Fn(&mut ActorContext<'_>) -> Result<J, ExtensionError> + Send + Sync + 'static) -> Props	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::journal::AsyncWriteJournal::props_with_plugin_internal<J: JournalPort>(create: impl Fn() -> J + Send + Sync + 'static, receive: impl Fn(&J, &mut ActorContext<'_>, Message) -> Result<Option<Message>, ActorError> + Send + Sync + 'static) -> Props	persistence-journal-actor
 pub fn fraktor_persistence_kernel::journal::protocol::AtomicWrite::highest_sequence_nr(&self) -> u64	persistence-journal-actor
 pub fn fraktor_persistence_kernel::journal::protocol::AtomicWrite::lowest_sequence_nr(&self) -> u64	persistence-journal-actor
@@ -5270,6 +5365,7 @@ pub fn fraktor_persistence_kernel::resolve_durable_state_store<'a, R: Persistenc
 pub fn fraktor_persistence_kernel::resolve_journal<'a, R: PersistencePluginRegistry + ?Sized>(registry: &'a R, plugin_id: Option<&PersistencePluginId>) -> Result<&'a dyn ErasedJournal, JournalError>	persistence-plugin-registry
 pub fn fraktor_persistence_kernel::resolve_snapshot_store<'a, R: PersistencePluginRegistry + ?Sized>(registry: &'a R, plugin_id: Option<&PersistencePluginId>) -> Result<&'a dyn ErasedSnapshotStore, SnapshotError>	persistence-plugin-registry
 pub fn fraktor_persistence_kernel::snapshot::SnapshotStore::props<S: SnapshotStorePort>(create: impl Fn() -> S + Send + Sync + 'static) -> Props	persistence-snapshot-store
+pub fn fraktor_persistence_kernel::snapshot::SnapshotStore::props_with_context<S: SnapshotStorePort>(create: impl Fn(&mut ActorContext<'_>) -> Result<S, ExtensionError> + Send + Sync + 'static) -> Props	persistence-slice-and-runtime-config
 pub fn fraktor_persistence_kernel::snapshot::SnapshotStore::props_with_plugin_internal<S: SnapshotStorePort>(create: impl Fn() -> S + Send + Sync + 'static, receive: impl Fn(&S, &mut ActorContext<'_>, Message) -> Result<Option<Message>, ActorError> + Send + Sync + 'static) -> Props	persistence-snapshot-store
 pub fn fraktor_persistence_port::PersistencePluginId::as_str(&self) -> &str	data-value
 pub fn fraktor_persistence_port::PersistencePluginId::new(raw: impl AsRef<str>) -> Option<Self>	persistence-plugin-registry
@@ -5327,6 +5423,84 @@ pub fn fraktor_persistence_testkit::fault::WakeGate::new() -> Self	persistence-t
 pub fn fraktor_persistence_testkit::fault::WakeGate::pending_polls(&self) -> usize	persistence-testkit
 pub fn fraktor_persistence_testkit::fault::WakeGate::release(&self)	persistence-testkit
 pub fn fraktor_persistence_testkit::fault::WakeGate::wakes_sent(&self) -> usize	persistence-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::clear_all(&mut self)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::clear_all_preserving_seq_numbers(&mut self)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::clear_by_persistence_id(&mut self, persistence_id: &str)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::clear_by_persistence_id_preserving_seq_numbers(&mut self, persistence_id: &str)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::expect_next_persisted<T>(&mut self, persistence_id: &str, expected: T) -> T where T: Clone + PartialEq + Debug + Send + Sync + 'static	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::expect_next_persisted_type<T>(&mut self, persistence_id: &str) -> T where T: Clone + Send + Sync + 'static	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::expect_next_persisted_type_with_timeout<T>(&mut self, persistence_id: &str, max: Duration) -> T where T: Clone + Send + Sync + 'static	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::expect_next_persisted_with_timeout<T>(&mut self, persistence_id: &str, expected: T, max: Duration) -> T where T: Clone + PartialEq + Debug + Send + Sync + 'static	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::expect_nothing_persisted(&self, persistence_id: &str)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::expect_nothing_persisted_with_timeout(&self, persistence_id: &str, max: Duration)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_delete(&self)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_delete_with(&self, cause: TestKitError)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_n_deletes_for_with(&self, persistence_id: &str, n: usize, cause: TestKitError)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_n_deletes_with(&self, n: usize, cause: TestKitError)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_n_ops(&self, n: usize)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_n_ops_with(&self, n: usize, cause: TestKitError)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_n_persisted_for_with(&self, persistence_id: &str, n: usize, cause: TestKitError)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_n_persisted_with(&self, n: usize, cause: TestKitError)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_n_reads_for_with(&self, persistence_id: &str, n: usize, cause: TestKitError)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_n_reads_with(&self, n: usize, cause: TestKitError)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_persisted(&self)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_persisted_for(&self, persistence_id: &str)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_persisted_with(&self, cause: TestKitError)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_read(&self)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_read_for(&self, persistence_id: &str)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::fail_next_read_with(&self, cause: TestKitError)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::new(system: &ActorSystem) -> Result<Self, TestKitError>	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::persist_for_recovery(&mut self, persistence_id: &str, events: Vec<Message>)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::persisted_in_storage(&self, persistence_id: &str) -> Vec<Message>	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::receive_persisted<T>(&mut self, persistence_id: &str, count: usize) -> Vec<T> where T: Clone + Send + Sync + 'static	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::receive_persisted_with_timeout<T>(&mut self, persistence_id: &str, count: usize, max: Duration) -> Vec<T> where T: Clone + Send + Sync + 'static	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::reject_next_n_ops(&self, n: usize)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::reject_next_n_ops_with(&self, n: usize, cause: TestKitError)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::reject_next_n_persisted_for_with(&self, persistence_id: &str, n: usize, cause: TestKitError)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::reject_next_n_persisted_with(&self, n: usize, cause: TestKitError)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::reject_next_persisted(&self)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::reject_next_persisted_with(&self, cause: TestKitError)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::reset_policy(&self)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::with_plugin_id(system: &ActorSystem, plugin_id: &str, settings: PersistenceTestKitSettings) -> Result<Self, TestKitError>	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::with_policy(&self, policy: Arc<dyn ProcessingPolicy<JournalOperation>>) -> &Self	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKit::with_settings(system: &ActorSystem, settings: PersistenceTestKitSettings) -> Result<Self, TestKitError>	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKitPlugin::persistence_setup() -> PersistenceSetup	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKitPlugin::plugin_settings() -> PluginSettings	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::PersistenceTestKitPlugin::plugin_settings_with_journal(journal: JournalSettings) -> PluginSettings	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::ProcessingPolicy::try_process(&self, persistence_id: &str, processing_unit: &U) -> ProcessingResult	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::clear_all(&mut self)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::clear_by_persistence_id(&mut self, persistence_id: &str)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::expect_next_persisted<T>(&mut self, persistence_id: &str, expected: T) -> T where T: Clone + PartialEq + Debug + Send + Sync + 'static	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::expect_next_persisted_type<T>(&mut self, persistence_id: &str) -> T where T: Clone + Send + Sync + 'static	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::expect_next_persisted_type_with_timeout<T>(&mut self, persistence_id: &str, max: Duration) -> T where T: Clone + Send + Sync + 'static	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::expect_next_persisted_with_timeout<T>(&mut self, persistence_id: &str, expected: T, max: Duration) -> T where T: Clone + PartialEq + Debug + Send + Sync + 'static	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::expect_nothing_persisted(&self, persistence_id: &str)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::expect_nothing_persisted_with_timeout(&self, persistence_id: &str, max: Duration)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::fail_next_delete(&self)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::fail_next_delete_with(&self, cause: TestKitError)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::fail_next_n_deletes_with(&self, n: usize, cause: TestKitError)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::fail_next_n_ops(&self, n: usize)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::fail_next_n_ops_with(&self, n: usize, cause: TestKitError)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::fail_next_n_persisted_for_with(&self, persistence_id: &str, n: usize, cause: TestKitError)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::fail_next_n_persisted_with(&self, n: usize, cause: TestKitError)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::fail_next_n_reads_for_with(&self, persistence_id: &str, n: usize, cause: TestKitError)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::fail_next_n_reads_with(&self, n: usize, cause: TestKitError)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::fail_next_persisted(&self)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::fail_next_persisted_with(&self, cause: TestKitError)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::fail_next_read(&self)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::fail_next_read_for(&self, persistence_id: &str)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::new(system: &ActorSystem) -> Result<Self, TestKitError>	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::persist_for_recovery(&mut self, persistence_id: &str, snapshots: Vec<(SnapshotMeta, Message)>)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::persisted_in_storage(&self, persistence_id: &str) -> Vec<(SnapshotMeta, Message)>	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::receive_persisted<T>(&mut self, persistence_id: &str, count: usize) -> Vec<T> where T: Clone + Send + Sync + 'static	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::receive_persisted_with_timeout<T>(&mut self, persistence_id: &str, count: usize, max: Duration) -> Vec<T> where T: Clone + Send + Sync + 'static	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::reset_policy(&self)	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::with_plugin_id(system: &ActorSystem, plugin_id: &str, settings: PersistenceTestKitSettings) -> Result<Self, TestKitError>	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::with_policy(&self, policy: Arc<dyn ProcessingPolicy<SnapshotOperation>>) -> &Self	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKit::with_settings(system: &ActorSystem, settings: PersistenceTestKitSettings) -> Result<Self, TestKitError>	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKitPlugin::plugin_settings() -> PluginSettings	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::SnapshotTestKitPlugin::plugin_settings_with_store(store: SnapshotStoreSettings) -> PluginSettings	persistence-actor-testkit
+pub fn fraktor_persistence_testkit::kit::TestKitError::custom(message: impl Into<String>) -> Self	persistence-actor-testkit
 pub fn fraktor_persistence_testkit::memory::InMemoryDurableStateStore::arm_gate(&self, gate: WakeGate)	persistence-testkit
 pub fn fraktor_persistence_testkit::memory::InMemoryDurableStateStore::inject_fault(&self, fault: DurableStateFault)	persistence-testkit
 pub fn fraktor_persistence_testkit::memory::InMemoryDurableStateStore::new() -> Self	persistence-testkit
@@ -8495,6 +8669,9 @@ pub fraktor_edge_port::frame::EdgeFrameKind::HandshakeAck	edge-port-dto
 pub fraktor_edge_port::frame::EdgeFrameKind::HandshakeReject	edge-port-dto
 pub fraktor_edge_port::frame::EdgeFrameKind::Ping	edge-port-dto
 pub fraktor_edge_port::frame::EdgeFrameKind::Pong	edge-port-dto
+pub fraktor_persistence::config::PersistenceConfigError::Config(String)	persistence-hocon-config
+pub fraktor_persistence::config::PersistenceConfigError::InvalidSetting { path: String, reason: String }	persistence-hocon-config
+pub fraktor_persistence::config::PersistenceConfigError::PluginNotFound { plugin_type: &'static str, plugin_path: String }	persistence-hocon-config
 pub fraktor_persistence_adaptor_std::storage::SnapshotLoadFailure::error: &'a io::Error	persistence-adaptor-std-storage
 pub fraktor_persistence_adaptor_std::storage::SnapshotLoadFailure::persistence_id: &'a str	persistence-adaptor-std-storage
 pub fraktor_persistence_adaptor_std::storage::SnapshotLoadFailure::remaining_attempts: usize	persistence-adaptor-std-storage
@@ -8587,6 +8764,7 @@ pub fraktor_persistence_kernel::durable_state::DurableStateOutcome::StaleResultI
 pub fraktor_persistence_kernel::durable_state::DurableStateOutcome::StoreFailed(DurableStateError)	data-value
 pub fraktor_persistence_kernel::durable_state::DurableStateOutcome::UncertainTimeout { incarnation: u64, request_id: u64 }	data-value
 pub fraktor_persistence_kernel::durable_state::DurableStateOutcome::Upserted { revision: u64, change: DurableStateChange }	data-value
+pub fraktor_persistence_kernel::extension::SliceRangeError::InvalidNumberOfRanges { number_of_ranges: usize, number_of_slices: usize }	persistence-slice-and-runtime-config
 pub fraktor_persistence_kernel::journal::protocol::DeleteMessagesFailure::cause: ActorError	persistence-journal-actor
 pub fraktor_persistence_kernel::journal::protocol::DeleteMessagesFailure::to_sequence_nr: u64	persistence-journal-actor
 pub fraktor_persistence_kernel::journal::protocol::DeleteMessagesSuccess::to_sequence_nr: u64	persistence-journal-actor
@@ -8756,6 +8934,25 @@ pub fraktor_persistence_testkit::fault::SnapshotFault::DeleteFail(SnapshotError)
 pub fraktor_persistence_testkit::fault::SnapshotFault::DeleteManyFail(SnapshotError)	persistence-testkit
 pub fraktor_persistence_testkit::fault::SnapshotFault::LoadFail(SnapshotError)	persistence-testkit
 pub fraktor_persistence_testkit::fault::SnapshotFault::SaveFail(SnapshotError)	persistence-testkit
+pub fraktor_persistence_testkit::kit::JournalOperation::DeleteEvents(u64)	persistence-actor-testkit
+pub fraktor_persistence_testkit::kit::JournalOperation::ReadEvents(Vec<Message>)	persistence-actor-testkit
+pub fraktor_persistence_testkit::kit::JournalOperation::ReadSeqNum	persistence-actor-testkit
+pub fraktor_persistence_testkit::kit::JournalOperation::WriteEvents(Vec<Message>)	persistence-actor-testkit
+pub fraktor_persistence_testkit::kit::ProcessingResult::Reject(TestKitError)	persistence-actor-testkit
+pub fraktor_persistence_testkit::kit::ProcessingResult::StorageFailure(TestKitError)	persistence-actor-testkit
+pub fraktor_persistence_testkit::kit::ProcessingResult::Success	persistence-actor-testkit
+pub fraktor_persistence_testkit::kit::SnapshotMeta::sequence_nr: u64	persistence-actor-testkit
+pub fraktor_persistence_testkit::kit::SnapshotMeta::timestamp_millis: u64	persistence-actor-testkit
+pub fraktor_persistence_testkit::kit::SnapshotOperation::DeleteSnapshotByMeta(SnapshotMetadata)	persistence-actor-testkit
+pub fraktor_persistence_testkit::kit::SnapshotOperation::DeleteSnapshotsByCriteria(SnapshotSelection)	persistence-actor-testkit
+pub fraktor_persistence_testkit::kit::SnapshotOperation::ReadSnapshot { criteria: SnapshotSelection, snapshot: Option<SelectedSnapshot> }	persistence-actor-testkit
+pub fraktor_persistence_testkit::kit::SnapshotOperation::WriteSnapshot { metadata: SnapshotMetadata, snapshot: Message }	persistence-actor-testkit
+pub fraktor_persistence_testkit::kit::TestKitError::Custom(String)	persistence-actor-testkit
+pub fraktor_persistence_testkit::kit::TestKitError::ExpectedFailure	persistence-actor-testkit
+pub fraktor_persistence_testkit::kit::TestKitError::ExpectedRejection	persistence-actor-testkit
+pub fraktor_persistence_testkit::kit::TestKitError::Extension(String)	persistence-actor-testkit
+pub fraktor_persistence_testkit::kit::TestKitError::PluginNotConfigured { plugin_id: String, reason: String }	persistence-actor-testkit
+pub fraktor_persistence_testkit::kit::TestKitError::Serialization(String)	persistence-actor-testkit
 pub fraktor_persistence_testkit::tck::TckMode::DirectAsync	persistence-testkit
 pub fraktor_persistence_testkit::tck::TckMode::DirectSync	persistence-testkit
 pub fraktor_persistence_testkit::tck::TckMode::ErasedAsync	persistence-testkit
@@ -9882,6 +10079,7 @@ pub mod fraktor_edge_domain::wire	namespace
 pub mod fraktor_edge_kernel::message	edge-message
 pub mod fraktor_edge_kernel::wire	namespace
 pub mod fraktor_edge_port::frame	edge-port-dto
+pub mod fraktor_persistence::config	persistence-hocon-config
 pub mod fraktor_persistence_adaptor_std::driver	persistence-adaptor-std-driver
 pub mod fraktor_persistence_adaptor_std::storage	persistence-adaptor-std-storage
 pub mod fraktor_persistence_domain::at_least_once_delivery	namespace
@@ -9908,6 +10106,7 @@ pub mod fraktor_persistence_port::read_journal	namespace
 pub mod fraktor_persistence_port::registry	namespace
 pub mod fraktor_persistence_port::snapshot	namespace
 pub mod fraktor_persistence_testkit::fault	namespace
+pub mod fraktor_persistence_testkit::kit	persistence-actor-testkit
 pub mod fraktor_persistence_testkit::memory	namespace
 pub mod fraktor_persistence_testkit::tck	namespace
 pub mod fraktor_persistence_typed::signal	persistence-typed-effector
@@ -10588,6 +10787,8 @@ pub struct fraktor_edge_kernel::wire::EdgeFrameDecoder	edge-frame-decoder
 pub struct fraktor_edge_kernel::wire::EdgeWireCodec	edge-wire-codec
 pub struct fraktor_edge_port::frame::EdgeFrame	edge-port-dto
 pub struct fraktor_persistence::PersistenceBundle	persistence-bundle
+pub struct fraktor_persistence::config::PersistenceSetupOverrides	persistence-hocon-config
+pub struct fraktor_persistence::config::PluginConfigResolver	persistence-hocon-config
 pub struct fraktor_persistence_adaptor_std::driver::BlockingPortFuture<T>	persistence-adaptor-std-driver
 pub struct fraktor_persistence_adaptor_std::storage::FileDurableStateStore	persistence-adaptor-std-storage
 pub struct fraktor_persistence_adaptor_std::storage::FileJournal	persistence-adaptor-std-storage
@@ -10625,8 +10826,10 @@ pub struct fraktor_persistence_kernel::durable_state::DurableStateCoordinator	pe
 pub struct fraktor_persistence_kernel::extension::Persistence	persistence-plugins
 pub struct fraktor_persistence_kernel::extension::PersistenceDispatchers	persistence-plugins
 pub struct fraktor_persistence_kernel::extension::PersistenceExtension	persistence-plugins
+pub struct fraktor_persistence_kernel::extension::PersistenceSettings	persistence-slice-and-runtime-config
 pub struct fraktor_persistence_kernel::extension::PersistenceSetup	persistence-plugins
 pub struct fraktor_persistence_kernel::extension::PluginSettings	persistence-plugins
+pub struct fraktor_persistence_kernel::extension::RuntimePluginConfig	persistence-slice-and-runtime-config
 pub struct fraktor_persistence_kernel::journal::AsyncWriteJournal	persistence-journal-actor
 pub struct fraktor_persistence_kernel::journal::JournalSettings	persistence-journal-actor
 pub struct fraktor_persistence_kernel::journal::ReplayFilterSettings	persistence-journal-actor
@@ -10676,6 +10879,12 @@ pub struct fraktor_persistence_port::registry::RegistryFuture<'a, T>	persistence
 pub struct fraktor_persistence_port::snapshot::SnapshotRecord	data-value
 pub struct fraktor_persistence_port::snapshot::SnapshotSelection	persistence-port-batch-selection
 pub struct fraktor_persistence_testkit::fault::WakeGate	persistence-testkit
+pub struct fraktor_persistence_testkit::kit::PersistenceTestKit	persistence-actor-testkit
+pub struct fraktor_persistence_testkit::kit::PersistenceTestKitPlugin	persistence-actor-testkit
+pub struct fraktor_persistence_testkit::kit::PersistenceTestKitSettings	persistence-actor-testkit
+pub struct fraktor_persistence_testkit::kit::SnapshotMeta	persistence-actor-testkit
+pub struct fraktor_persistence_testkit::kit::SnapshotTestKit	persistence-actor-testkit
+pub struct fraktor_persistence_testkit::kit::SnapshotTestKitPlugin	persistence-actor-testkit
 pub struct fraktor_persistence_testkit::memory::InMemoryDurableStateStore	persistence-testkit
 pub struct fraktor_persistence_testkit::memory::InMemoryJournal	persistence-testkit
 pub struct fraktor_persistence_testkit::memory::InMemorySnapshotStore	persistence-testkit
@@ -11402,6 +11611,7 @@ pub trait fraktor_edge_port::EdgeClockPort	edge-port-dto
 pub trait fraktor_edge_port::EdgeCodecPort	edge-port-dto
 pub trait fraktor_edge_port::EdgeLinkPort	edge-port-dto
 pub trait fraktor_edge_port::EdgeTimerPort	edge-port-dto
+pub trait fraktor_persistence::config::PersistenceSetupConfigExt: Sized	persistence-hocon-config
 pub trait fraktor_persistence_kernel::adapter::ReadEventAdapter: Send + Sync + 'static	persistence-event-adapters
 pub trait fraktor_persistence_kernel::adapter::WriteEventAdapter: Send + Sync + 'static	persistence-event-adapters
 pub trait fraktor_persistence_kernel::classic::PersistentActorBehavior: Send + 'static + Sized	persistence-classic-eventsourced
@@ -11416,6 +11626,7 @@ pub trait fraktor_persistence_port::registry::ErasedJournal: Send + Sync + 'stat
 pub trait fraktor_persistence_port::registry::ErasedReadJournal: Send + Sync + 'static	persistence-read-journal-port
 pub trait fraktor_persistence_port::registry::ErasedSnapshotStore: Send + Sync + 'static	persistence-snapshot-port
 pub trait fraktor_persistence_port::snapshot::SnapshotStorePort: Send + Sync + 'static	persistence-snapshot-port
+pub trait fraktor_persistence_testkit::kit::ProcessingPolicy<U>: Send + Sync	persistence-actor-testkit
 pub trait fraktor_persistence_typed::EventAdapter<E>: Send + Sync + 'static	persistence-typed-effector-config
 pub trait fraktor_persistence_typed::SnapshotAdapter<S>: Send + Sync + 'static	persistence-typed-effector-config
 pub trait fraktor_remote::ProtobufTypeRegistryConfigExt: Sized	remote-protobuf-allow-list-config
