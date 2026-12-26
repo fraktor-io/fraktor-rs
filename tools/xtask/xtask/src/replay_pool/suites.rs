@@ -145,6 +145,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "std_affinity_pool_mbt_test",
       "--test",
+      "std_fork_join_blocking_mbt_test",
+      "--test",
       "std_fork_join_executor_mbt_test",
       "--test",
       "std_thread_pool_mbt_test",
