@@ -39,10 +39,6 @@ use crate::kernel::{
   traversal::NotUsed,
 };
 
-#[cfg(test)]
-#[path = "tls_stage_test.rs"]
-mod tests;
-
 type CodecFactory = dyn Fn() -> Result<Box<dyn TlsEnginePort>, PortIoError> + Send + Sync;
 
 /// Sans-IO TLS stage between plaintext and transport bytes (`TlsGraphStage`).
@@ -77,7 +73,7 @@ impl TlsStage {
     in_connections: Vec<usize>,
     out_connections: Vec<usize>,
     cx: &CreateContext<'_>,
-  ) -> (StageLogic, SharedCore<TlsStageCore>) {
+  ) -> StageLogic {
     let effective = cx.inherited().and(&self.attributes);
     let mut logic = StageLogic::new(in_connections, out_connections);
     logic.set_label("tlsGraphStage");
@@ -103,8 +99,8 @@ impl TlsStage {
     logic.set_in_handler(PLAIN_IN.index(), Box::new(UserSide { core: core.clone() }));
     logic.set_out_handler(PLAIN_OUT.index(), Box::new(UserSide { core: core.clone() }));
     logic.set_in_handler(CIPHER_IN.index(), Box::new(TransportSide { core: core.clone() }));
-    logic.set_out_handler(CIPHER_OUT.index(), Box::new(TransportSide { core: core.clone() }));
-    (logic, core)
+    logic.set_out_handler(CIPHER_OUT.index(), Box::new(TransportSide { core }));
+    logic
   }
 }
 
@@ -163,10 +159,7 @@ impl OutHandler for UserSide {
     cx: &mut StageContext<'_>,
     _cause: Option<StreamError>,
   ) -> Result<(), StreamError> {
-    drive(&self.core, cx, |state, _| {
-      state.on_user_cancel();
-      Ok(())
-    })
+    drive(&self.core, cx, TlsStageCore::on_user_cancel)
   }
 }
 
@@ -237,7 +230,6 @@ impl GraphStage for TlsStage {
     out_connections: Vec<usize>,
     cx: &CreateContext<'_>,
   ) -> Result<(StageLogic, Self::Mat), StreamError> {
-    let (logic, _core) = self.create_logic(in_connections, out_connections, cx);
-    Ok((logic, NotUsed))
+    Ok((self.create_logic(in_connections, out_connections, cx), NotUsed))
   }
 }
