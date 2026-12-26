@@ -10,6 +10,7 @@ use fraktor_actor_kernel::kernel::actor::address::AddressFromUriString;
 use fraktor_remote_adaptor_std::RecordingFlightRecorder;
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
+  compression::InboundSampling,
   connection::{ControlConnection, InboundConnection, InboundEvent, OwnControlLane},
   control::UniqueAddress,
   envelope::{EnvelopeError, OutboundEnvelope},
@@ -156,6 +157,8 @@ fn fake_testkit_drives_partition_retry_and_recovery_deterministically() {
     timer_b,
     clock.clone(),
   );
+  let [mut sampling_a, mut sampling_b] =
+    [(); 2].map(|()| InboundSampling::new(SharedTimer::new(clock.clone()), clock.clone()));
   let mut in_a = InboundConnection::with_default_limits(
     artery.advanced().tcp_magic_values(),
     StrictSerializer { accepted_manifest: "m.v1" },
@@ -171,7 +174,7 @@ fn fake_testkit_drives_partition_retry_and_recovery_deterministically() {
   let chunks = tx_a.drain_chunks();
   assert_eq!(chunks.len(), 2);
   in_b
-    .receive(&chunks[0], &mut assoc_b, OwnControlLane, |event| match event {
+    .receive(&chunks[0], &mut assoc_b, &mut sampling_b, OwnControlLane, |event| match event {
       | InboundEvent::Delivered { .. } => {},
       | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
       | InboundEvent::Dropped(_) => {},
@@ -184,14 +187,12 @@ fn fake_testkit_drives_partition_retry_and_recovery_deterministically() {
   clock.advance(Duration::from_secs(1));
   assoc_a.pull();
   let fired = timer_a.fire_due();
-  assert_eq!(fired, vec![TimerKey::HandshakeRetry, TimerKey::SamplingTick]);
-  for key in fired {
-    assoc_a.on_timer(key);
-  }
+  assert_eq!(fired, vec![TimerKey::HandshakeRetry]);
+  assoc_a.on_timer(TimerKey::HandshakeRetry);
 
   for chunk in tx_a.drain_chunks() {
     in_b
-      .receive(&chunk, &mut assoc_b, OwnControlLane, |event| match event {
+      .receive(&chunk, &mut assoc_b, &mut sampling_b, OwnControlLane, |event| match event {
         | InboundEvent::Delivered { .. } => {},
         | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
         | InboundEvent::Dropped(_) => {},
@@ -201,7 +202,7 @@ fn fake_testkit_drives_partition_retry_and_recovery_deterministically() {
   }
   for chunk in tx_b.drain_chunks() {
     in_a
-      .receive(&chunk, &mut assoc_a, OwnControlLane, |event| match event {
+      .receive(&chunk, &mut assoc_a, &mut sampling_a, OwnControlLane, |event| match event {
         | InboundEvent::Delivered { .. } => {},
         | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
         | InboundEvent::Dropped(_) => {},
@@ -248,8 +249,10 @@ fn custom_serializer_counts_outbound_drops_and_rejects_mismatched_manifest() {
       52,
     ),
     FakeTimer::new(clock.clone()),
-    clock,
+    clock.clone(),
   );
+  let [mut sampling_a, mut sampling_b] =
+    [(); 2].map(|()| InboundSampling::new(FakeTimer::new(clock.clone()), clock.clone()));
   let mut in_a = InboundConnection::with_default_limits(
     artery.advanced().tcp_magic_values(),
     StrictSerializer { accepted_manifest: "m.v1" },
@@ -262,7 +265,7 @@ fn custom_serializer_counts_outbound_drops_and_rejects_mismatched_manifest() {
   assoc_a.pull();
   for chunk in tx_a.drain_chunks() {
     in_b
-      .receive(&chunk, &mut assoc_b, OwnControlLane, |event| match event {
+      .receive(&chunk, &mut assoc_b, &mut sampling_b, OwnControlLane, |event| match event {
         | InboundEvent::Delivered { .. } => {},
         | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
         | InboundEvent::Dropped(_) => {},
@@ -272,7 +275,7 @@ fn custom_serializer_counts_outbound_drops_and_rejects_mismatched_manifest() {
   }
   for chunk in tx_b.drain_chunks() {
     in_a
-      .receive(&chunk, &mut assoc_a, OwnControlLane, |event| match event {
+      .receive(&chunk, &mut assoc_a, &mut sampling_a, OwnControlLane, |event| match event {
         | InboundEvent::Delivered { .. } => {},
         | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
         | InboundEvent::Dropped(_) => {},
@@ -294,7 +297,7 @@ fn custom_serializer_counts_outbound_drops_and_rejects_mismatched_manifest() {
   let mut dropped = Vec::new();
   for chunk in tx_a.drain_chunks() {
     in_b
-      .receive(&chunk, &mut assoc_b, OwnControlLane, |event| match event {
+      .receive(&chunk, &mut assoc_b, &mut sampling_b, OwnControlLane, |event| match event {
         | InboundEvent::Delivered { message: msg, .. } => delivered.push(msg),
         | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
         | InboundEvent::Dropped(err) => dropped.push(err),

@@ -23,7 +23,7 @@ use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc, result};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
-  compression::{AssociationCompression, CompressionMessage, CompressionTable, PeerCompression},
+  compression::{AssociationCompression, CompressionMessage, CompressionTable, InboundSampling, PeerCompression},
   connection::{InboundConnection, InboundEvent, OwnControlLane},
   control::{ControlCodec, HandshakeReq, UniqueAddress},
   envelope::{EnvelopeError, EnvelopeHeader, HeaderRef},
@@ -103,6 +103,7 @@ fn table(owner: u64, version: TableVersion) -> CompressionTable<String> {
 /// The local system with one association, whose peer restarts on the same address with another UID.
 struct System {
   association: ArteryAssociation<String, Discard, FakeTimer, FakeClock>,
+  sampling: InboundSampling<FakeTimer, FakeClock>,
   control: InboundConnection<ManifestEcho>,
   ordinary: InboundConnection<ManifestEcho>,
 }
@@ -113,20 +114,32 @@ impl System {
       let mut connection = InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], ManifestEcho);
       let mut association = Self::association();
       connection
-        .receive(&TcpMagic::DEFAULT.connection_header(stream), &mut association, OwnControlLane, |event| match event {
-          | InboundEvent::Delivered { .. } => panic!("a connection header holds no message"),
-          | InboundEvent::Refused { .. } => panic!("no user message to refuse"),
-          | InboundEvent::Dropped(error) => panic!("a connection header holds no envelope: {error:?}"),
-          | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
-        })
+        .receive(
+          &TcpMagic::DEFAULT.connection_header(stream),
+          &mut association,
+          &mut Self::sampling(),
+          OwnControlLane,
+          |event| match event {
+            | InboundEvent::Delivered { .. } => panic!("a connection header holds no message"),
+            | InboundEvent::Refused { .. } => panic!("no user message to refuse"),
+            | InboundEvent::Dropped(error) => panic!("a connection header holds no envelope: {error:?}"),
+            | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+          },
+        )
         .expect("a valid connection header");
       connection
     };
     Self {
       association: Self::association(),
+      sampling: Self::sampling(),
       control: connection(StreamId::Control),
       ordinary: connection(StreamId::Ordinary),
     }
+  }
+
+  fn sampling() -> InboundSampling<FakeTimer, FakeClock> {
+    let clock = FakeClock::default();
+    InboundSampling::new(FakeTimer::new(clock.clone()), clock)
   }
 
   fn association() -> ArteryAssociation<String, Discard, FakeTimer, FakeClock> {
@@ -148,7 +161,7 @@ impl System {
     let frame = ControlCodec::encode(&request, uid).expect("an encodable request");
     self
       .control
-      .receive(&frame, &mut self.association, OwnControlLane, |event| match event {
+      .receive(&frame, &mut self.association, &mut self.sampling, OwnControlLane, |event| match event {
         | InboundEvent::Delivered { .. } => panic!("a handshake is not a user message"),
         | InboundEvent::Refused { .. } => panic!("no user message to refuse"),
         | InboundEvent::Dropped(error) => panic!("the request decodes: {error:?}"),
@@ -178,7 +191,7 @@ impl System {
     let received = RefCell::new(None);
     self
       .ordinary
-      .receive(&frame, &mut self.association, OwnControlLane, |event| match event {
+      .receive(&frame, &mut self.association, &mut self.sampling, OwnControlLane, |event| match event {
         | InboundEvent::Delivered { message, .. } => *received.borrow_mut() = Some(Received::Delivered(message)),
         | InboundEvent::Refused { .. } => *received.borrow_mut() = Some(Received::Refused),
         | InboundEvent::Dropped(error) => *received.borrow_mut() = Some(Received::Dropped(error)),

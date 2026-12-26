@@ -31,6 +31,7 @@ use std::rc::Rc;
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
+  compression::InboundSampling,
   connection::{ControlConnection, InboundConnection, InboundEvent, OwnControlLane},
   control::UniqueAddress,
   control_junction::{InboundControlAction, InboundControlJunction, JunctionMessage},
@@ -205,12 +206,18 @@ fn receive_quarantined_over_wire(
   let mut inbound = InboundConnection::new(&[TcpMagic::DEFAULT], FrameLimits::DEFAULT, NoopSerializer);
   let (mut events, mut dropped) = (Vec::new(), Vec::new());
   inbound
-    .receive(&wire.drain(), &mut remote_assoc, OwnControlLane, |event| match event {
-      | InboundEvent::Delivered { .. } => {},
-      | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
-      | InboundEvent::Dropped(err) => dropped.push(err),
-      | InboundEvent::ThisActorSystemQuarantined(event) => events.push(event),
-    })
+    .receive(
+      &wire.drain(),
+      &mut remote_assoc,
+      &mut InboundSampling::new(NoopTimers, ZeroClock),
+      OwnControlLane,
+      |event| match event {
+        | InboundEvent::Delivered { .. } => {},
+        | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
+        | InboundEvent::Dropped(err) => dropped.push(err),
+        | InboundEvent::ThisActorSystemQuarantined(event) => events.push(event),
+      },
+    )
     .expect("well-formed Quarantined control frames");
   assert!(dropped.is_empty(), "valid Quarantined frames must not be dropped: {dropped:?}");
   events

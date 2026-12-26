@@ -27,7 +27,7 @@ use std::{
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
-  compression::CompressionMessage,
+  compression::{CompressionMessage, InboundSampling},
   connection::{ConnectionError, InboundConnection, InboundEvent, InboundMessage, OwnControlLane},
   control::{ControlCodec, HandshakeReq, UniqueAddress},
   envelope::{EnvelopeHeader, HeaderRef},
@@ -127,6 +127,7 @@ enum Origin {
 
 struct Receiver {
   association: ArteryAssociation<usize, Discard, FakeTimer, FakeClock>,
+  sampling: InboundSampling<FakeTimer, FakeClock>,
   inbound: InboundConnection<Length>,
   decoded: Rc<Cell<usize>>,
   delivered: Vec<usize>,
@@ -138,6 +139,7 @@ struct Receiver {
 impl Receiver {
   fn new(origin: Origin, stream: StreamId) -> Self {
     let clock = FakeClock::default();
+    let sampling = InboundSampling::new(FakeTimer::new(clock.clone()), clock.clone());
     let association = ArteryAssociation::new(
       UniqueAddress::new(Address::with_host_port("pekko", "local", "localhost", 2551), 2),
       Address::with_host_port("pekko", "peer", "localhost", 2552),
@@ -152,6 +154,7 @@ impl Receiver {
     let inbound = InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], serializer);
     let mut receiver = Self {
       association,
+      sampling,
       inbound,
       decoded,
       delivered: Vec::new(),
@@ -183,7 +186,7 @@ impl Receiver {
 
   fn receive(&mut self, bytes: &[u8]) -> Result<(), ConnectionError> {
     let Self { delivered, refused, refused_recipient, dropped, .. } = self;
-    self.inbound.receive(bytes, &mut self.association, OwnControlLane, |event| match event {
+    self.inbound.receive(bytes, &mut self.association, &mut self.sampling, OwnControlLane, |event| match event {
       | InboundEvent::Delivered { message, .. } => delivered.push(message),
       | InboundEvent::Refused { envelope, message, origin } => {
         refused.push((message, envelope.header().origin_uid, origin));

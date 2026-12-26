@@ -13,6 +13,7 @@ use fraktor_remote_adaptor_std::{
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
+  compression::InboundSampling,
   connection::{ControlConnection, InboundConnection, InboundEvent, OwnControlLane},
   control::UniqueAddress,
   envelope::OutboundEnvelope,
@@ -145,6 +146,8 @@ fn two_nodes_exchange_ping_pong_over_ephemeral_artery_tcp() {
   );
   let mut inbound_a = InboundConnection::with_default_limits(artery.advanced().tcp_magic_values(), PingSerializer);
   let mut inbound_b = InboundConnection::with_default_limits(artery.advanced().tcp_magic_values(), PingSerializer);
+  let [mut sampling_a, mut sampling_b] =
+    [(); 2].map(|()| InboundSampling::new(FakeTimer::new(FakeClock::new(0)), StdRemoteBundle::clock()));
   let (mut hdr_a, mut hdr_b) = (false, false);
 
   let mut recv_a = |assoc: &mut _| {
@@ -152,7 +155,7 @@ fn two_nodes_exchange_ping_pong_over_ephemeral_artery_tcp() {
     let wire = frame_wire(magic_bytes, sid, &body, &mut hdr_a);
     let mut msgs = Vec::new();
     inbound_a
-      .receive(&wire, assoc, OwnControlLane, |event| match event {
+      .receive(&wire, assoc, &mut sampling_a, OwnControlLane, |event| match event {
         | InboundEvent::Delivered { message: m, .. } => msgs.push(m),
         | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
         | InboundEvent::Dropped(e) => panic!("dropped: {e:?}"),
@@ -166,7 +169,7 @@ fn two_nodes_exchange_ping_pong_over_ephemeral_artery_tcp() {
     let wire = frame_wire(magic_bytes, sid, &body, &mut hdr_b);
     let mut msgs = Vec::new();
     inbound_b
-      .receive(&wire, assoc, OwnControlLane, |event| match event {
+      .receive(&wire, assoc, &mut sampling_b, OwnControlLane, |event| match event {
         | InboundEvent::Delivered { message: m, .. } => msgs.push(m),
         | InboundEvent::Refused { origin, .. } => panic!("the origin is refused: {origin:?}"),
         | InboundEvent::Dropped(e) => panic!("dropped: {e:?}"),

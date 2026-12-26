@@ -22,7 +22,7 @@ use std::{cell::RefCell, collections::BTreeSet, path::Path, rc::Rc, result, resu
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
-  compression::{CompressionMessage, CompressionTable, TableKind},
+  compression::{CompressionMessage, CompressionTable, InboundSampling, TableKind},
   connection::{InboundConnection, InboundEvent, InboundMessage, OwnControlLane},
   control::{ControlCodec, HandshakeReq, UniqueAddress},
   envelope::EnvelopeError,
@@ -115,6 +115,7 @@ struct Received {
 /// The local system with the streams of one peer.
 struct System {
   association: ArteryAssociation<(), Acknowledged, FakeTimer, FakeClock>,
+  sampling: InboundSampling<FakeTimer, FakeClock>,
   streams: [InboundConnection<NoUserMessages>; 3],
   tables: u8,
 }
@@ -122,6 +123,7 @@ struct System {
 impl System {
   fn new() -> Self {
     let clock = FakeClock::default();
+    let sampling = InboundSampling::new(FakeTimer::new(clock.clone()), clock.clone());
     let association = ArteryAssociation::new(
       this_system(),
       address("peer", 2552),
@@ -132,7 +134,7 @@ impl System {
       clock,
     );
     let streams = STREAMS.map(|_| InboundConnection::with_default_limits(&[TcpMagic::DEFAULT], NoUserMessages));
-    let mut system = Self { association, streams, tables: 0 };
+    let mut system = Self { association, sampling, streams, tables: 0 };
     for stream in STREAMS {
       assert_eq!(system.receive_on(stream, &TcpMagic::DEFAULT.connection_header(stream)), Received::default());
     }
@@ -144,7 +146,7 @@ impl System {
     let mut received = Received::default();
     let before = self.association.outlet().0;
     self.streams[connection]
-      .receive(bytes, &mut self.association, OwnControlLane, |event| match event {
+      .receive(bytes, &mut self.association, &mut self.sampling, OwnControlLane, |event| match event {
         | InboundEvent::Delivered { .. } => panic!("no user message was sent"),
         | InboundEvent::Refused { envelope, message, origin } => {
           received.refused.push((message, envelope.header().origin_uid, origin));

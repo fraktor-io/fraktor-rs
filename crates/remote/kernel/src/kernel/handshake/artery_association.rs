@@ -18,13 +18,11 @@
 //! `Association.scala:289-328`).
 
 use alloc::collections::VecDeque;
-use core::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_remote_kernel_domain::{
-  compression_table::HitSampler,
-  handshake::{CallbackAction, HandshakeAcceptance, HandshakeKind, HandshakePhase, InputDisposition},
+use fraktor_remote_kernel_domain::handshake::{
+  CallbackAction, HandshakeAcceptance, HandshakeKind, HandshakePhase, InputDisposition,
 };
 use fraktor_remote_port::{RemoteClockPort, RemoteTimerPort, TimerKey};
 
@@ -46,10 +44,12 @@ use crate::kernel::{
 /// through an async callback (`Handshake.scala:82-88`); while that callback runs, the lane does
 /// not push. A lane that stopped removed its listener (`Handshake.scala:106-108`).
 ///
-/// The timers of the inbound compression belong to the inbound streams, as in Pekko, where the
+/// The advertisement timers of the inbound compression belong to the inbound streams, as in Pekko, where the
 /// `Decoder` stage schedules them and its end cancels them (`Codecs.scala:407-419,578-603`). That stage
 /// serves all inbound connections (`ArteryTcpTransport.scala:410-431`), so neither the end of the lane nor
-/// the end of one connection stops them. Their owner calls [`Self::stop_inbound`].
+/// the end of one connection stops them. Their owner calls [`Self::stop_inbound`]. The hit sampling of that
+/// stage counts the messages of all peers, so it is no part of an association
+/// ([`InboundSampling`](crate::kernel::compression::InboundSampling)).
 pub struct ArteryAssociation<M, O, T, C> {
   local: UniqueAddress,
   remote: Address,
@@ -80,8 +80,7 @@ where
   C: RemoteClockPort,
 {
   /// Starts the lane and the inbound side of an association with `state` (`preStart`): the handshake
-  /// deadline, the liveness probe, the sampling tick, and any enabled compression advertisement timers
-  /// are armed.
+  /// deadline, the liveness probe, and any enabled compression advertisement timers are armed.
   #[must_use]
   pub fn new(
     local: UniqueAddress,
@@ -116,8 +115,7 @@ where
     clock: C,
   ) -> Result<Self, InvalidArterySetting> {
     let compression_settings = CompressionSettings::new(compression_settings)?;
-    let now_nanos = clock.now_nanos();
-    let compression = state.peer_uid().map(|uid| AssociationCompression::new(uid, compression_settings, now_nanos));
+    let compression = state.peer_uid().map(|uid| AssociationCompression::new(uid, compression_settings));
     let mut association = Self {
       local,
       remote,
@@ -207,11 +205,8 @@ where
   /// runs, and the completion callback of the lane holds up only the timers of the lane.
   pub fn on_timer(&mut self, key: TimerKey) {
     match key {
-      | TimerKey::SamplingTick | TimerKey::AdvertiseActorRefs | TimerKey::AdvertiseManifests => {
-        if self.inbound_running {
-          self.on_inbound_timer(key);
-        }
-      },
+      | TimerKey::AdvertiseActorRefs => self.on_advertisement_timer(TableKind::ActorRef),
+      | TimerKey::AdvertiseManifests => self.on_advertisement_timer(TableKind::Manifest),
       | _ if !self.phase.is_running() => {},
       // Handshake.scala:206-210 only marks the next message, in any phase; it sends nothing, so a
       // tick during the completion callback is kept as Pekko delivers it after that event.
@@ -232,17 +227,15 @@ where
           self.shut_down(next);
         }
       },
-      | TimerKey::AdvertisementResend => {},
+      | TimerKey::AdvertisementResend | TimerKey::SamplingTick => {},
     }
   }
 
-  /// A timer of the decoder fired (`Codecs.scala:578-603`).
-  fn on_inbound_timer(&mut self, key: TimerKey) {
-    let kind = match key {
-      | TimerKey::AdvertiseActorRefs => TableKind::ActorRef,
-      | TimerKey::AdvertiseManifests => TableKind::Manifest,
-      | _ => return self.on_sampling_tick(),
-    };
+  /// An advertisement timer of the decoder fired (`Codecs.scala:597-603`).
+  fn on_advertisement_timer(&mut self, kind: TableKind) {
+    if !self.inbound_running {
+      return;
+    }
     if let Some(message) = self.advertise_used(kind) {
       self.pending_advertisements.push_back(message);
     }
@@ -345,45 +338,38 @@ where
     }
   }
 
-  /// The inbound streams ended, so the timers of their decoder are cancelled. The lane, the
+  /// The inbound streams ended, so the advertisement timers of their decoder are cancelled. The lane, the
   /// compression tables, and the advertisements that wait in [`Self::take_advertisement`] stay
   /// (`ArteryTransport.scala:308`).
   pub fn stop_inbound(&mut self) {
     self.inbound_running = false;
-    self.timers.cancel(TimerKey::SamplingTick);
     self.timers.cancel(TimerKey::AdvertiseActorRefs);
     self.timers.cancel(TimerKey::AdvertiseManifests);
   }
 
-  /// Restarts the inbound side after [`Self::stop_inbound`]: a new decoder samples from zero and
-  /// arms its timers, while the tables stay. Does nothing while the inbound side runs.
+  /// Restarts the inbound side after [`Self::stop_inbound`]: a new decoder arms its
+  /// advertisement timers, while the tables stay. Does nothing while the inbound side runs.
   pub fn restart_inbound(&mut self) {
     if self.inbound_running {
       return;
     }
     self.inbound_running = true;
-    let now_nanos = self.clock.now_nanos();
-    if let Some(compression) = &mut self.compression {
-      compression.on_inbound_restart(now_nanos);
-    }
     self.schedule_inbound_timers();
   }
 
   /// Quarantines the peer: its UID is marked retired while `peer_uid` stays set
   /// (`newQuarantined`, `ArteryTransport.scala:211-221`) and its compression tables are dropped,
   /// whatever the state of the lane (`Association.scala:554-606`). A running lane resets, a stopped one
-  /// stays stopped. The inbound side goes on with a new sampling window. Without a known peer nothing happens.
+  /// stays stopped. The inbound side goes on. Without a known peer nothing happens.
   pub fn quarantine_peer(&mut self) {
     if self.state.peer_uid().is_none() {
       return;
     }
     self.state.retire_peer();
     self.pending_advertisements.clear();
-    let now_nanos = self.clock.now_nanos();
     if let Some(compression) = &mut self.compression {
-      compression.on_quarantine(now_nanos);
+      compression.on_quarantine();
     }
-    self.schedule_sampling_tick();
     if self.phase.is_running() {
       self.shut_down(HandshakePhase::Stopped);
       self.reset_lane();
@@ -424,15 +410,6 @@ where
   #[must_use]
   pub fn take_advertisement(&mut self) -> Option<CompressionMessage> {
     self.pending_advertisements.pop_front()
-  }
-
-  /// Updates the adaptive compression hit-sampling mask using the association's clock
-  /// (`Codecs.scala:581-595`). [`TimerKey::SamplingTick`] runs it every second.
-  pub fn on_sampling_tick(&mut self) {
-    let now_nanos = self.clock.now_nanos();
-    if let Some(compression) = &mut self.compression {
-      compression.on_sampling_tick(now_nanos);
-    }
   }
 
   /// The compression tables shared with the peer; `None` until a handshake completed.
@@ -559,33 +536,18 @@ where
 
   fn register_peer(&mut self, uid: u64) {
     let replaced = self.state.is_replaced_by(uid);
-    let new_sampler = replaced || self.compression.is_none();
     self.state.register(uid);
     if replaced {
       self.pending_advertisements.clear();
     }
-    let now_nanos = self.clock.now_nanos();
     match &mut self.compression {
-      | Some(compression) => compression.on_handshake(uid, now_nanos),
-      | None => self.compression = Some(AssociationCompression::new(uid, self.compression_settings, now_nanos)),
-    }
-    if new_sampler {
-      self.schedule_sampling_tick();
+      | Some(compression) => compression.on_handshake(uid),
+      | None => self.compression = Some(AssociationCompression::new(uid, self.compression_settings)),
     }
   }
 
-  /// Starts a full sampling window for a new sampler while the inbound side runs. Pekko schedules the
-  /// tick whether or not compression is enabled (`Codecs.scala:399-409`).
-  fn schedule_sampling_tick(&mut self) {
-    if self.inbound_running {
-      let window = Duration::from_nanos(HitSampler::NANOS_PER_SECOND);
-      self.timers.schedule_with_fixed_delay(TimerKey::SamplingTick, window);
-    }
-  }
-
-  /// Arms the timers of the decoder (`preStart`, `Codecs.scala:407-418`).
+  /// Arms the advertisement timers of the decoder (`preStart`, `Codecs.scala:411-418`).
   fn schedule_inbound_timers(&mut self) {
-    self.schedule_sampling_tick();
     let CompressionValues { actor_refs, manifests, .. } = *self.compression_settings.values();
     for (key, table) in [(TimerKey::AdvertiseActorRefs, actor_refs), (TimerKey::AdvertiseManifests, manifests)] {
       if table.enabled() && !table.advertisement_interval.is_zero() {

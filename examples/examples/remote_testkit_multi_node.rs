@@ -24,6 +24,7 @@ use fraktor_actor_kernel::kernel::actor::address::AddressFromUriString;
 use fraktor_examples::run_example;
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
+  compression::InboundSampling,
   connection::{ControlConnection, InboundConnection, InboundEvent, OwnControlLane},
   control::UniqueAddress,
   envelope::{EnvelopeError, OutboundEnvelope},
@@ -115,9 +116,17 @@ impl RemoteSerializerPort<String> for TextSerializer {
 
 type OutboundLane = ControlConnection<String, SharedTransport, TextSerializer>;
 
+/// The hit sampling of a node, which counts the messages of all its peers together.
+type NodeSampling = Rc<RefCell<InboundSampling<SharedTimer, FakeClock>>>;
+
+fn node_sampling(clock: &FakeClock) -> NodeSampling {
+  Rc::new(RefCell::new(InboundSampling::new(SharedTimer::new(clock.clone()), clock.clone())))
+}
+
 struct PeerLink {
   name: &'static str,
   association: ArteryAssociation<OutboundEnvelope<String>, OutboundLane, SharedTimer, FakeClock>,
+  sampling: NodeSampling,
   transport: SharedTransport,
   timer: SharedTimer,
   inbound: InboundConnection<TextSerializer>,
@@ -133,6 +142,7 @@ impl PeerLink {
     remote_uri: &str,
     settings: HandshakeSettings,
     clock: FakeClock,
+    sampling: &NodeSampling,
   ) -> Self {
     let local = UniqueAddress::new(AddressFromUriString::apply(local_uri), local_uid);
     let remote = AddressFromUriString::apply(remote_uri);
@@ -143,7 +153,17 @@ impl PeerLink {
     let association =
       ArteryAssociation::new(local, remote, settings, AssociationState::new(), outbound, timer.clone(), clock);
     let inbound = InboundConnection::with_default_limits(artery.advanced().tcp_magic_values(), TextSerializer);
-    Self { name, association, transport, timer, inbound, delivered: Vec::new(), dropped_envelopes: Vec::new() }
+    let sampling = Rc::clone(sampling);
+    Self {
+      name,
+      association,
+      sampling,
+      transport,
+      timer,
+      inbound,
+      delivered: Vec::new(),
+      dropped_envelopes: Vec::new(),
+    }
   }
 
   fn send_user(&mut self, message: &str) -> io::Result<()> {
@@ -164,7 +184,7 @@ impl PeerLink {
     let dropped = &mut self.dropped_envelopes;
     self
       .inbound
-      .receive(bytes, &mut self.association, OwnControlLane, |event| match event {
+      .receive(bytes, &mut self.association, &mut self.sampling.borrow_mut(), OwnControlLane, |event| match event {
         | InboundEvent::Delivered { message: msg, .. } => delivered.push(msg),
         | InboundEvent::Refused { origin, .. } => eprintln!("a message was refused: {origin:?}"),
         | InboundEvent::Dropped(err) => dropped.push(err),
@@ -252,10 +272,11 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let addr_b = "fraktor://cluster@127.0.0.1:2552";
   let addr_c = "fraktor://cluster@127.0.0.1:2553";
 
-  let mut a_to_b = PeerLink::new("a->b", addr_a, 1001, addr_b, settings, clock.clone());
-  let mut b_to_a = PeerLink::new("b->a", addr_b, 2002, addr_a, settings, clock.clone());
-  let mut a_to_c = PeerLink::new("a->c", addr_a, 1001, addr_c, settings, clock.clone());
-  let mut c_to_a = PeerLink::new("c->a", addr_c, 3003, addr_a, settings, clock.clone());
+  let [at_a, at_b, at_c] = [(); 3].map(|()| node_sampling(&clock));
+  let mut a_to_b = PeerLink::new("a->b", addr_a, 1001, addr_b, settings, clock.clone(), &at_a);
+  let mut b_to_a = PeerLink::new("b->a", addr_b, 2002, addr_a, settings, clock.clone(), &at_b);
+  let mut a_to_c = PeerLink::new("a->c", addr_a, 1001, addr_c, settings, clock.clone(), &at_a);
+  let mut c_to_a = PeerLink::new("c->a", addr_c, 3003, addr_a, settings, clock.clone(), &at_c);
 
   let mut wire_ab = SimulatedWire::new();
   let mut wire_ac = SimulatedWire::new();

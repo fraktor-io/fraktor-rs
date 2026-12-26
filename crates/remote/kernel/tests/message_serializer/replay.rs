@@ -29,6 +29,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
+  compression::InboundSampling,
   connection::{InboundConnection, InboundEvent, OutboundConnection, OwnControlLane},
   control::{ControlCodec, HandshakeReq},
   envelope::{EnvelopeError, EnvelopeHeader, HeaderRef, OutboundEnvelope},
@@ -127,6 +128,7 @@ type Outbound = OutboundConnection<Message, Wire, MessageSerializer>;
 struct Harness {
   system: WeakActorSystem,
   association: ArteryAssociation<Message, Discard, FakeTimer, FakeClock>,
+  sampling: InboundSampling<FakeTimer, FakeClock>,
   outbound: Outbound,
   inbound: InboundConnection<MessageSerializer>,
   /// The frame between the two, and the header it was written with.
@@ -140,6 +142,7 @@ impl Harness {
   fn new(system: WeakActorSystem) -> Self {
     let serializer = || MessageSerializer::new(system.clone(), MAXIMUM_PAYLOAD);
     let clock = FakeClock::default();
+    let mut sampling = InboundSampling::new(FakeTimer::new(clock.clone()), clock.clone());
     let mut association = ArteryAssociation::new(
       local(),
       peer().address().clone(),
@@ -153,10 +156,22 @@ impl Harness {
     let request = HandshakeMessage::Request(HandshakeReq::new(peer(), local().address().clone()));
     let request = ControlCodec::encode(&request, PEER).expect("an encodable request");
     for bytes in [TcpMagic::DEFAULT.connection_header(StreamId::Ordinary).to_vec(), request] {
-      inbound.receive(&bytes, &mut association, OwnControlLane, |_| panic!("no event yet")).expect("valid frames");
+      inbound
+        .receive(&bytes, &mut association, &mut sampling, OwnControlLane, |_| panic!("no event yet"))
+        .expect("valid frames");
     }
     let outbound = OutboundConnection::new(Wire::default(), serializer(), TcpMagic::DEFAULT, StreamId::Ordinary, PEER);
-    Self { system, association, outbound, inbound, frame: None, sent: 0, attempts: 0, received: String::new() }
+    Self {
+      system,
+      association,
+      sampling,
+      outbound,
+      inbound,
+      frame: None,
+      sent: 0,
+      attempts: 0,
+      received: String::new(),
+    }
   }
 
   fn send(&mut self, name: &str) {
@@ -185,12 +200,13 @@ impl Harness {
     }
     let number = self.attempts;
     let mut outcomes = Vec::new();
-    let received = self.inbound.receive(&frame, &mut self.association, OwnControlLane, |event| match event {
-      | InboundEvent::Delivered { message, .. } => outcomes.push(name_of(&message, number)),
-      | InboundEvent::Dropped(EnvelopeError::InvalidUserPayload) => outcomes.push("refused".to_owned()),
-      | InboundEvent::Dropped(error) => panic!("the envelope decodes: {error:?}"),
-      | InboundEvent::Refused { .. } | InboundEvent::ThisActorSystemQuarantined(_) => panic!("the peer is admitted"),
-    });
+    let received =
+      self.inbound.receive(&frame, &mut self.association, &mut self.sampling, OwnControlLane, |event| match event {
+        | InboundEvent::Delivered { message, .. } => outcomes.push(name_of(&message, number)),
+        | InboundEvent::Dropped(EnvelopeError::InvalidUserPayload) => outcomes.push("refused".to_owned()),
+        | InboundEvent::Dropped(error) => panic!("the envelope decodes: {error:?}"),
+        | InboundEvent::Refused { .. } | InboundEvent::ThisActorSystemQuarantined(_) => panic!("the peer is admitted"),
+      });
     received.expect("well-formed framing");
     assert_eq!(outcomes.len(), 1, "one frame has one outcome: {outcomes:?}");
     self.received = outcomes.remove(0);

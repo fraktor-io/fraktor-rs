@@ -28,6 +28,7 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
+  compression::InboundSampling,
   connection::{ControlConnection, InboundConnection, InboundEvent, OutboundConnection},
   control::{ControlCodec, HandshakeReq, ProtoWriter, UniqueAddress},
   envelope::{EnvelopeError, EnvelopeHeader, OutboundEnvelope},
@@ -143,6 +144,7 @@ struct Harness {
   local: UniqueAddress,
   association:
     ArteryAssociation<OutboundEnvelope<String>, OutboundConnection<String, Wire, TextSerializer>, NoTimers, Epoch>,
+  sampling: InboundSampling<NoTimers, Epoch>,
   control_outbound: ControlConnection<String, Wire, TextSerializer>,
   control_wire: Wire,
   ordinary_wire: Wire,
@@ -181,6 +183,7 @@ impl Harness {
       peer,
       local,
       association,
+      sampling: InboundSampling::new(NoTimers, Epoch),
       control_outbound,
       control_wire,
       ordinary_wire,
@@ -194,12 +197,15 @@ impl Harness {
 
   fn feed(&mut self, bytes: &[u8]) {
     let (delivered, dropped) = (&mut self.delivered, &mut self.dropped);
-    let result = self.inbound.receive(bytes, &mut self.association, &mut self.control_outbound, |event| match event {
-      | InboundEvent::Delivered { .. } => *delivered += 1,
-      | InboundEvent::Refused { .. } => {},
-      | InboundEvent::Dropped(error) => dropped.push(error),
-      | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
-    });
+    let result =
+      self.inbound.receive(bytes, &mut self.association, &mut self.sampling, &mut self.control_outbound, |event| {
+        match event {
+          | InboundEvent::Delivered { .. } => *delivered += 1,
+          | InboundEvent::Refused { .. } => {},
+          | InboundEvent::Dropped(error) => dropped.push(error),
+          | InboundEvent::ThisActorSystemQuarantined(event) => panic!("nothing quarantined this system: {event:?}"),
+        }
+      });
     if result.is_err() {
       self.closed = true;
     }

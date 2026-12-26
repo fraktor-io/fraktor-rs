@@ -27,6 +27,7 @@ use fraktor_remote_port::{RemoteClockPort, RemoteSerializerPort, RemoteTimerPort
 
 use super::{ConnectionError, InboundEvent, InboundMessage, ReplyRoute};
 use crate::kernel::{
+  compression::InboundSampling,
   control::ControlCodec,
   envelope::{EnvelopeDecoder, EnvelopeError, HeaderRef, InboundEnvelope},
   framing::{ChunkOutcome, TcpFramingDecoder},
@@ -63,6 +64,9 @@ impl<S> InboundConnection<S> {
   /// so are ids on the control and large streams, which have no tables
   /// (`ArteryTcpTransport.scala:398`, `ArteryTransport.scala:977-979`).
   ///
+  /// `sampling` is the one that all inbound connections of this system share: every frame of an
+  /// ordinary-message connection counts, whoever sent it (`Codecs.scala:421-422`).
+  ///
   /// Messages take the order of Pekko's stages (`ArteryTransport.scala:961-969,981-992`): decoding, the
   /// handshake, the checks of the origin, and then the control messages or the delivery. The
   /// serializer therefore also reads payloads of origins that are not admitted. `events` gets, at once
@@ -86,6 +90,7 @@ impl<S> InboundConnection<S> {
     &mut self,
     bytes: &[u8],
     association: &mut ArteryAssociation<U, O, T, C>,
+    sampling: &mut InboundSampling<T, C>,
     mut reply: impl ReplyRoute<O>,
     mut events: impl FnMut(InboundEvent<'_, M>),
   ) -> Result<(), ConnectionError>
@@ -105,7 +110,8 @@ impl<S> InboundConnection<S> {
       };
       let stream = frame.stream;
       let buffer: Vec<u8> = frame.bytes.to_vec();
-      if let Err(error) = self.dispatch(buffer, stream, association, &mut reply, &mut events) {
+      let sampled = stream == StreamId::Ordinary && sampling.count_frame(association.compression_settings().enabled());
+      if let Err(error) = self.dispatch(buffer, stream, sampled, association, &mut reply, &mut events) {
         events(InboundEvent::Dropped(error));
       }
       self.framing.consume_frame().map_err(ConnectionError::Framing)?;
@@ -124,6 +130,7 @@ impl<S> InboundConnection<S> {
     &mut self,
     buffer: Vec<u8>,
     stream: StreamId,
+    sampled: bool,
     association: &mut ArteryAssociation<U, O, T, C>,
     reply: &mut impl ReplyRoute<O>,
     events: &mut impl FnMut(InboundEvent<'_, M>),
@@ -140,7 +147,7 @@ impl<S> InboundConnection<S> {
     };
     let handled = decoded.and_then(|envelope| {
       let serializer = &self.serializer;
-      Self::handle(envelope, stream, association, reply, events, |user, manifest| {
+      Self::handle(envelope, stream, sampled, association, reply, events, |user, manifest| {
         user.deserialize(serializer, manifest)
       })
     });
@@ -151,6 +158,7 @@ impl<S> InboundConnection<S> {
   fn handle<M, U, O, T, C>(
     envelope: &mut InboundEnvelope,
     stream: StreamId,
+    sampled: bool,
     association: &mut ArteryAssociation<U, O, T, C>,
     reply: &mut impl ReplyRoute<O>,
     events: &mut impl FnMut(InboundEvent<'_, M>),
@@ -165,16 +173,14 @@ impl<S> InboundConnection<S> {
     let header = envelope.header();
     let origin_uid = header.origin_uid;
     let user = header.serializer != ControlManifest::ARTERY_SERIALIZER;
-    if let (false, StreamId::Ordinary, HeaderRef::Literal(manifest)) = (user, stream, &header.manifest) {
+    if let (false, true, HeaderRef::Literal(manifest)) = (user, sampled, &header.manifest) {
       // The decoder counts before the handshake stage sees the frame (`Codecs.scala:488-503`).
       if let Some(compression) = association.admitted_compression(origin_uid) {
-        if compression.should_sample_message() {
-          compression.hit_manifest(manifest);
-        }
+        compression.hit_manifest(manifest);
       }
     }
     let message = if user {
-      InboundMessage::User(Self::decode_user(envelope, stream, association, deserialize)?)
+      InboundMessage::User(Self::decode_user(envelope, stream, sampled, association, deserialize)?)
     } else if let Some(message) = ControlCodec::decode(envelope)? {
       if association.receive_handshake(message, control) {
         // Handshake.scala:278-285: completeHandshake, then sendControl.
@@ -215,6 +221,7 @@ impl<S> InboundConnection<S> {
   fn decode_user<M, U, O, T, C>(
     envelope: &mut InboundEnvelope,
     stream: StreamId,
+    sampled: bool,
     association: &mut ArteryAssociation<U, O, T, C>,
     deserialize: impl FnOnce(&InboundEnvelope, &str) -> Result<M, EnvelopeError>,
   ) -> Result<M, EnvelopeError>
@@ -240,13 +247,11 @@ impl<S> InboundConnection<S> {
       envelope.resolve_manifest(compression.as_deref_mut().map(|tables| tables.manifests_mut().inbound_mut()));
     actor_refs?;
     let manifest = manifest?;
-    if let Some(compression) = compression {
-      if compression.should_sample_message() {
-        for path in [envelope.sender(), envelope.recipient()].into_iter().flatten() {
-          compression.hit_actor_ref(path);
-        }
-        compression.hit_manifest(&manifest);
+    if let Some(compression) = compression.filter(|_| sampled) {
+      for path in [envelope.sender(), envelope.recipient()].into_iter().flatten() {
+        compression.hit_actor_ref(path);
       }
+      compression.hit_manifest(&manifest);
     }
     deserialize(envelope, &manifest)
   }

@@ -53,6 +53,7 @@ use fraktor_remote_adaptor_std::{
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
+  compression::InboundSampling,
   connection::{ControlConnection, InboundConnection, InboundEvent, OwnControlLane},
   control::UniqueAddress,
   envelope::OutboundEnvelope,
@@ -109,7 +110,8 @@ enum NodeInput {
   Timer(RemoteTimerSignal),
 }
 
-fn scheduled_timers(system: &mut ActorSystem, node: mpsc::Sender<NodeInput>) -> SchedulerRemoteTimer {
+/// The timers of the association and those of the hit sampling, which all peers of a node share.
+fn scheduled_timers(system: &mut ActorSystem, node: mpsc::Sender<NodeInput>) -> [SchedulerRemoteTimer; 2] {
   let owner = system.function_ref("remote-timers", move |_, message| {
     if let Some(signal) = message.downcast_ref::<RemoteTimerSignal>() {
       if node.send(NodeInput::Timer(signal.clone())).is_err() {
@@ -117,7 +119,8 @@ fn scheduled_timers(system: &mut ActorSystem, node: mpsc::Sender<NodeInput>) -> 
       }
     }
   });
-  SchedulerRemoteTimer::new(system.scheduler(), system.default_task_executor(), owner)
+  [owner.clone(), owner]
+    .map(|owner| SchedulerRemoteTimer::new(system.scheduler(), system.default_task_executor(), owner))
 }
 
 struct ChannelSink {
@@ -169,6 +172,7 @@ struct BoundLifecycleNode {
 struct LifecycleNode {
   system: ActorSystem,
   association: Assoc,
+  sampling: InboundSampling<SchedulerRemoteTimer, StdRemoteClock>,
   inbound: InboundConnection<PlainSerializer>,
   rx: mpsc::Receiver<NodeInput>,
   reader: Option<thread::JoinHandle<Result<usize, TcpTransportError>>>,
@@ -208,7 +212,7 @@ impl LifecycleNode {
       .set_read_timeout(Some(read_timeout))
       .map_err(|err| io::Error::other(format!("set_read_timeout failed: {err:?}")))?;
     let (tx, rx) = mpsc::channel();
-    let timers = scheduled_timers(&mut bound.system, tx.clone());
+    let [timers, sampling_timers] = scheduled_timers(&mut bound.system, tx.clone());
     let reader = thread::spawn(move || {
       let mut conn = inbound_conn;
       let mut sink = ChannelSink { tx };
@@ -233,6 +237,7 @@ impl LifecycleNode {
     Ok(Self {
       system: bound.system,
       association,
+      sampling: InboundSampling::new(sampling_timers, StdRemoteBundle::clock()),
       inbound,
       rx,
       reader: Some(reader),
@@ -252,6 +257,7 @@ impl LifecycleNode {
         | Ok(NodeInput::Timer(signal)) => self
           .association
           .receive_timer(&signal)
+          .and_then(|()| self.sampling.receive_timer(&signal))
           .map_err(|err| io::Error::other(format!("the scheduler refused a timer: {err:?}")))?,
         | Err(err) => return Err(io::Error::other(format!("frame receive timed out: {err}"))),
       }
@@ -277,7 +283,7 @@ impl LifecycleNode {
     let mut dropped = Vec::new();
     self
       .inbound
-      .receive(&wire, &mut self.association, OwnControlLane, |event| match event {
+      .receive(&wire, &mut self.association, &mut self.sampling, OwnControlLane, |event| match event {
         | InboundEvent::Delivered { envelope, message: msg } => delivered.push((envelope.header().origin_uid, msg)),
         | InboundEvent::Refused { origin, .. } => eprintln!("a message was refused: {origin:?}"),
         | InboundEvent::Dropped(err) => dropped.push(err),

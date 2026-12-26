@@ -36,6 +36,7 @@ use fraktor_remote::StdRemoteBundle;
 use fraktor_remote_adaptor_std::{tcp::TcpTransportError, RecordingFlightRecorder};
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
+  compression::InboundSampling,
   connection::{ControlConnection, InboundConnection, InboundEvent, OwnControlLane},
   control::{ControlCodec, UniqueAddress},
   envelope::{EnvelopeDecoder, EnvelopeError, HeaderRef, OutboundEnvelope},
@@ -157,6 +158,7 @@ type OutboundLane = ControlConnection<DomainMessage, SharedTransport, DomainSeri
 
 struct EnvelopeNode {
   association: ArteryAssociation<OutboundEnvelope<DomainMessage>, OutboundLane, FakeTimer, FakeClock>,
+  sampling: InboundSampling<FakeTimer, FakeClock>,
   transport: SharedTransport,
   inbound: InboundConnection<DomainSerializerRegistry>,
   received: Vec<RecordedEnvelope>,
@@ -171,6 +173,7 @@ impl EnvelopeNode {
     let transport = SharedTransport::new();
     let outbound =
       OutboundLane::new(transport.clone(), DomainSerializerRegistry, artery.advanced().tcp_magic(), local.uid());
+    let sampling = InboundSampling::new(FakeTimer::new(clock.clone()), clock.clone());
     let association = ArteryAssociation::new(
       local,
       remote,
@@ -182,7 +185,7 @@ impl EnvelopeNode {
     );
     let inbound =
       InboundConnection::with_default_limits(artery.advanced().tcp_magic_values(), DomainSerializerRegistry);
-    Self { association, transport, inbound, received: Vec::new(), dropped_inbound: Vec::new() }
+    Self { association, sampling, transport, inbound, received: Vec::new(), dropped_inbound: Vec::new() }
   }
 
   fn send(&mut self, message: DomainMessage) -> io::Result<()> {
@@ -203,7 +206,7 @@ impl EnvelopeNode {
     let dropped = &mut self.dropped_inbound;
     self
       .inbound
-      .receive(bytes, &mut self.association, OwnControlLane, |event| match event {
+      .receive(bytes, &mut self.association, &mut self.sampling, OwnControlLane, |event| match event {
         | InboundEvent::Delivered { envelope, message } => {
           let manifest = match &envelope.header().manifest {
             | HeaderRef::Literal(text) => text.clone(),

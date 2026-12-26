@@ -14,6 +14,7 @@ use fraktor_remote_adaptor_std::{
 };
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
+  compression::InboundSampling,
   connection::{ControlConnection, InboundConnection, InboundEvent, OwnControlLane},
   control::UniqueAddress,
   envelope::OutboundEnvelope,
@@ -94,6 +95,7 @@ type TestAssoc = ArteryAssociation<
 
 struct TcpPeer {
   assoc: TestAssoc,
+  sampling: InboundSampling<FakeTimer, StdRemoteClock>,
   inbound: InboundConnection<TextSerializer>,
   rx: mpsc::Receiver<(u8, Vec<u8>)>,
   reader: Option<thread::JoinHandle<Result<usize, TcpTransportError>>>,
@@ -133,6 +135,7 @@ impl TcpPeer {
     );
     Self {
       assoc,
+      sampling: InboundSampling::new(FakeTimer::new(FakeClock::new(0)), StdRemoteBundle::clock()),
       inbound: InboundConnection::with_default_limits(artery.advanced().tcp_magic_values(), TextSerializer),
       rx,
       reader: Some(reader),
@@ -154,7 +157,7 @@ impl TcpPeer {
     let mut out = Vec::new();
     self
       .inbound
-      .receive(&wire, &mut self.assoc, OwnControlLane, |event| match event {
+      .receive(&wire, &mut self.assoc, &mut self.sampling, OwnControlLane, |event| match event {
         | InboundEvent::Delivered { envelope: env, message: msg } => out.push((env.header().origin_uid, msg)),
         | InboundEvent::Refused { origin, .. } => self.refused.push(origin),
         | InboundEvent::Dropped(err) => panic!("unexpected drop: {err:?}"),

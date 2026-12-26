@@ -1,4 +1,4 @@
 phase1: t=0ms ab_phase=Completed b_delivered=["hello-before-partition"]
-phase2: t=1000ms ac_phase=Waiting fired=[HandshakeRetry, SamplingTick] ab_dropped=1 ac_dropped=1
-phase3: t=2000ms ac_phase=Completed fired=[HandshakeRetry, SamplingTick] b_delivered=["hello-before-partition", "recovered-to-b"] c_delivered=["hello-after-heal"]
+phase2: t=1000ms ac_phase=Waiting fired=[HandshakeRetry] ab_dropped=1 ac_dropped=1
+phase3: t=2000ms ac_phase=Completed fired=[HandshakeRetry] b_delivered=["hello-before-partition", "recovered-to-b"] c_delivered=["hello-after-heal"]
 summary: ab_forwarded=4 ab_dropped=1 ac_forwarded=3 ac_dropped=1 dropped_envelopes=0

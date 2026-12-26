@@ -6368,6 +6368,6 @@
       "crates/remote/kernel/specs/interface/remote_compression_sampling_contract.qnt#timersMatchSettings",
       "crates/remote/kernel/specs/interface/remote_compression_sampling_contract.qnt#validMask"
     ],
-    "scope": "Adaptive compression hit sampling, table max limits including off, and advertisement timer cadence."
+    "scope": "Adaptive compression hit sampling over the messages of all peers, table max limits including off, and advertisement timer cadence."
   }
 }
