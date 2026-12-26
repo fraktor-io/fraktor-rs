@@ -195,7 +195,8 @@ pub(crate) fn resolve(changes: &[Change<'_>], consumers: &[Change<'_>], uncertai
     required.extend([
       "check",
       "syn_checker",
-      "quint-end",
+      "itf-mbt",
+      "quint-pr-checks",
       "windows",
       "id-allocator",
       "quint-shards",
@@ -241,7 +242,15 @@ impl Plan {
     self.required.iter().chain(&self.independent).copied().collect::<Vec<_>>().join(" ")
   }
 
-  pub fn apply_stage(&mut self, stage: &str, attempt: u32, website: bool, semantic: bool, check_tools: bool) {
+  pub fn apply_stage(
+    &mut self,
+    stage: &str,
+    attempt: u32,
+    website: bool,
+    semantic: bool,
+    check_tools: bool,
+    quint_pr_checks: bool,
+  ) {
     let stage_kind = crate::evidence_policy::classify_stage(stage);
     let route_kind = crate::evidence_policy::classify_route(self.route);
     self.independent.retain(|s| {
@@ -259,6 +268,7 @@ impl Plan {
         route_kind,
         stage_kind,
         check_tools,
+        quint_pr_checks,
       )
     });
     if crate::evidence_policy::adds_merge_group_pipeline(route_kind, stage_kind) {

@@ -70,7 +70,7 @@ inductive evidence_policy.IndependentKind where
 | Other : evidence_policy.IndependentKind
 
 /-- [xtask_domain::evidence_policy::RequiredKind]
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 48:0-55:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 48:0-56:1
     Visibility: public -/
 @[discriminant isize]
 inductive evidence_policy.RequiredKind where
@@ -79,10 +79,11 @@ inductive evidence_policy.RequiredKind where
 | FastGates : evidence_policy.RequiredKind
 | ToolsGate : evidence_policy.RequiredKind
 | QuintShardsStep : evidence_policy.RequiredKind
+| QuintPrChecks : evidence_policy.RequiredKind
 | ProductOnly : evidence_policy.RequiredKind
 
 /-- [xtask_domain::evidence_policy::CheckScope]
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 58:0-62:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 59:0-63:1
     Visibility: public -/
 @[discriminant isize]
 inductive evidence_policy.CheckScope where
@@ -91,14 +92,14 @@ inductive evidence_policy.CheckScope where
 | Unmapped : evidence_policy.CheckScope
 
 /-- [xtask_domain::evidence_policy::ResolvedProvenance]
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 65:0-68:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 66:0-69:1
     Visibility: public -/
 structure evidence_policy.ResolvedProvenance where
   run : Std.U64
   attempt : Std.U32
 
 /-- [xtask_domain::evidence_policy::BindingFacts]
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 71:0-79:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 72:0-80:1
     Visibility: public -/
 structure evidence_policy.BindingFacts where
   equal : Bool
@@ -110,7 +111,7 @@ structure evidence_policy.BindingFacts where
   source : evidence_policy.SourceKind
 
 /-- [xtask_domain::evidence_policy::RowVerdict]
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 82:0-87:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 83:0-88:1
     Visibility: public -/
 @[discriminant isize]
 inductive evidence_policy.RowVerdict where
@@ -120,7 +121,7 @@ inductive evidence_policy.RowVerdict where
 | Duplicate : evidence_policy.RowVerdict
 
 /-- [xtask_domain::evidence_policy::ExecutionHostVerdict]
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 90:0-95:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 91:0-96:1
     Visibility: public -/
 @[discriminant isize]
 inductive evidence_policy.ExecutionHostVerdict where
@@ -130,7 +131,7 @@ inductive evidence_policy.ExecutionHostVerdict where
 | MissingMacos : evidence_policy.ExecutionHostVerdict
 
 /-- [xtask_domain::evidence_policy::MergeGroupTestsVerdict]
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 98:0-104:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 99:0-105:1
     Visibility: public -/
 @[discriminant isize]
 inductive evidence_policy.MergeGroupTestsVerdict where
@@ -141,7 +142,7 @@ inductive evidence_policy.MergeGroupTestsVerdict where
 | MissingShard2 : evidence_policy.MergeGroupTestsVerdict
 
 /-- [xtask_domain::evidence_policy::QuintShardsVerdict]
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 107:0-112:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 108:0-113:1
     Visibility: public -/
 @[discriminant isize]
 inductive evidence_policy.QuintShardsVerdict where

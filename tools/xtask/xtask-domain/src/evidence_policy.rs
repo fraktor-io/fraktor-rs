@@ -51,6 +51,7 @@ pub enum RequiredKind {
   FastGates,
   ToolsGate,
   QuintShardsStep,
+  QuintPrChecks,
   ProductOnly,
 }
 
@@ -159,6 +160,7 @@ pub fn classify_required(name: &str) -> RequiredKind {
     | "quint-shards-accepts-unreceived-plan"
     | "quint-shards-leaves-out-when-all"
     | "quint-shards-publishes-without-every" => RequiredKind::QuintShardsStep,
+    | "quint-pr-checks" => RequiredKind::QuintPrChecks,
     | _ => RequiredKind::ProductOnly,
   }
 }
@@ -261,6 +263,18 @@ pub fn part_shards_complete(declared_total: u8, unique_count: u8, all_in_range: 
   }
 }
 
+/// Whether the shards of the live Quint matrix must be verified: a run that declares parts or shards
+/// owes them, and a run that shows any live Quint job must declare it.
+pub fn verifies_live_quint(declared_parts: u8, declared_shards: u8, ran: bool) -> bool {
+  if declared_parts != 0 {
+    return true;
+  }
+  if declared_shards != 0 {
+    return true;
+  }
+  ran
+}
+
 pub fn check_quint_shards(
   expected_parts: u8,
   actual_parts: u8,
@@ -304,19 +318,26 @@ pub fn retain_independent(
   }
 }
 
-pub fn retain_required(kind: RequiredKind, route: RouteKind, stage: StageKind, check_tools: bool) -> bool {
+pub fn retain_required(
+  kind: RequiredKind,
+  route: RouteKind,
+  stage: StageKind,
+  check_tools: bool,
+  quint_pr_checks: bool,
+) -> bool {
   match stage {
     | StageKind::Draft => {
       matches!(kind, RequiredKind::BaseIdentity | RequiredKind::DocsCheck | RequiredKind::FastGates)
     },
     | StageKind::Group => match route {
-      | RouteKind::Docs => !matches!(kind, RequiredKind::QuintShardsStep),
+      | RouteKind::Docs => !matches!(kind, RequiredKind::QuintShardsStep | RequiredKind::QuintPrChecks),
       | RouteKind::Tools | RouteKind::Product | RouteKind::Both => {
         matches!(kind, RequiredKind::BaseIdentity | RequiredKind::FastGates | RequiredKind::ToolsGate)
       },
     },
     | StageKind::Ready | StageKind::Unknown => match kind {
       | RequiredKind::QuintShardsStep => check_tools,
+      | RequiredKind::QuintPrChecks => quint_pr_checks,
       | RequiredKind::BaseIdentity
       | RequiredKind::DocsCheck
       | RequiredKind::FastGates

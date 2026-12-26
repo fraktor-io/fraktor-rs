@@ -7,7 +7,9 @@
     "tools/xtask/xtask-domain/src/audit.rs",
     "tools/xtask/xtask-domain/src/evidence.rs",
     "tools/xtask/xtask-domain/src/evidence_policy.rs",
-    "tools/xtask/xtask/src/evidence_audit.rs"
+    "tools/xtask/xtask/src/evidence_audit.rs",
+    "tools/xtask/xtask-domain/src/selection.rs",
+    "tools/xtask/xtask/src/envelope.rs"
   ],
   "role": "positive",
   "mode": "quint-connect",
@@ -15,6 +17,9 @@
     "selection-missing-syn-checker",
     "selection-missing-quint-shards-step",
     "selection-missing-macos-platform",
+    "selection-missing-itf-mbt",
+    "selection-failed-itf-mbt",
+    "selection-missing-quint-pr-checks",
     "selection-missing-quint-shard",
     "selection-missing-merge-group-preflight",
     "selection-missing-merge-group-tests",

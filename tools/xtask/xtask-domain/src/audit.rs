@@ -101,6 +101,8 @@ fn map_primary_name(name: &str) -> Option<&'static str> {
     | "Run CI / no-std-reentry" | "no-std-reentry" => Some("heavy/no-std-reentry"),
     | "Run CI / trusted-base" | "trusted-base" => Some("trusted-base"),
     | "Run CI / candidate" | "candidate" => Some("candidate"),
+    | "Run CI / itf-mbt" | "itf-mbt" => Some("itf-mbt"),
+    | "Run CI / quint-pr-checks" | "quint-pr-checks" => Some("quint-pr-checks"),
     | "Run CI / quint-parts" | "quint-parts" => Some("quint-parts"),
     | "Run CI / quint-end" | "quint-end" => Some("quint-end"),
     | "Tools CI / tools-locked" | "tools-locked" => Some("tools-locked"),

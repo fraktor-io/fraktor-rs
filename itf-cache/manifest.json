@@ -25920,8 +25920,8 @@
       "test": "verdictsTest",
       "seed": "0x2879",
       "max_samples": 1,
-      "qnt_closure_hash": "aec385343fd3dc6a81a959f197eea0d1a6613a88f8cf69ec5f2e8281fb5ef672",
-      "itf_json_hash": "a1913639f8c0317a176e5ababa2c5e685151b8137c39305ef7255642ab55e97c"
+      "qnt_closure_hash": "0994ec8cb9f1867a5b4a1d0700ab507fab425d2390eca0e660b870b4bcae9ccf",
+      "itf_json_hash": "be50fdaeb469fa9c0eac849aa88ebcf776ddd42edabae17d9d628ed5e8f2daf4"
     },
     "selection_anchor_contract/init": {
       "spec": "crates/actor/kernel/specs/interface/selection_anchor_contract.qnt",

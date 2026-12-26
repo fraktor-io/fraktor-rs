@@ -8,8 +8,8 @@ use alloc::{
 use crate::{
   evidence_policy::{
     check_execution_host, check_merge_group_tests, check_quint_shards, check_row, classify_event, classify_stage,
-    is_binding_valid, is_bound, part_shards_complete, shard_index_valid, BindingFacts, ExecutionHostVerdict,
-    MergeGroupTestsVerdict, QuintShardsVerdict, RowVerdict, SourceKind,
+    is_binding_valid, is_bound, part_shards_complete, shard_index_valid, verifies_live_quint, BindingFacts,
+    ExecutionHostVerdict, MergeGroupTestsVerdict, QuintShardsVerdict, RowVerdict, SourceKind,
   },
   selection::Plan,
 };
@@ -250,7 +250,8 @@ pub fn verified(plan: &Plan, expected: RunBinding<'_>, rows: &[Row<'_>]) -> Resu
       return Err(VerifyError::MissingObligation((*req).to_string()));
     }
   }
-  if plan.required.contains(&"quint-end") {
+  let live_quint_ran = seen.iter().any(|ob| *ob == "quint-end" || ob.starts_with(QUINT_SHARD_PREFIX));
+  if verifies_live_quint(expected.parts, expected.shards, live_quint_ran) {
     verify_quint_shards(expected, &seen)?;
   }
   Ok(())

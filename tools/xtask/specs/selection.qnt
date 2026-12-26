@@ -13,6 +13,13 @@ module selection {
     quintShardsStepOk: bool,
     execHostLinuxOk: bool,
     execHostMacOk: bool,
+    // Conclusion of `Run CI / itf-mbt`: "success", "failure" or "skipped".
+    itfMbt: str,
+    quintPrChecksRequired: bool,
+    // Conclusion of `Run CI / quint-pr-checks`.
+    quintPrChecks: str,
+    // The live Quint matrix: "none", "ran", or "declared" by the run without any of its jobs.
+    liveQuint: str,
     partsOk: bool,
     shardsOk: bool,
     mergeGroupPreflightOk: bool,
@@ -27,6 +34,9 @@ module selection {
   pure def needsQuintShardsStep(c: Case): bool =
     needsPrProductFull(c) and c.checkToolsRequired
 
+  pure def needsQuintPrChecks(c: Case): bool =
+    needsPrProductFull(c) and c.quintPrChecksRequired
+
   pure def needsMergeGroupPipeline(c: Case): bool =
     c.route != "docs" and c.stage == "group"
 
@@ -39,96 +49,128 @@ module selection {
   pure def verdict(c: Case): str =
     if (not(c.bindingOk)) "invalid-binding"
     else if (not(c.parentsOk)) "invalid-git-parents"
-    else if (not(c.allRowsPassed)) "failed-obligation"
+    else if (not(c.allRowsPassed) or c.itfMbt == "failure" or c.quintPrChecks == "failure") "failed-obligation"
     else if (needsMergeGroupPipeline(c) and not(c.mergeGroupPreflightOk)) "missing-merge-group-preflight"
     else if (needsSynChecker(c) and not(c.synCheckerOk)) "missing-syn-checker"
     else if (needsMergeGroupPipeline(c) and not(c.mergeGroupTestsOk)) "missing-merge-group-tests"
+    else if (needsPrProductFull(c) and c.itfMbt == "skipped") "missing-itf-mbt"
+    else if (needsQuintPrChecks(c) and c.quintPrChecks == "skipped") "missing-quint-pr-checks"
     else if (needsQuintShardsStep(c) and not(c.quintShardsStepOk)) "missing-quint-shards-step"
     else if (needsPrProductFull(c) and (not(c.execHostLinuxOk) or not(c.execHostMacOk))) "missing-execution-host-platform"
-    else if (needsPrProductFull(c) and not(c.partsOk)) "invalid-matrix-parts"
-    else if (needsPrProductFull(c) and not(c.shardsOk)) "invalid-shard-count"
     else if (needsDocsHygiene(c) and not(c.docsHygieneOk)) "missing-docs-hygiene"
+    else if (c.liveQuint == "declared" or (c.liveQuint == "ran" and not(c.partsOk))) "invalid-matrix-parts"
+    else if (c.liveQuint == "ran" and not(c.shardsOk)) "invalid-shard-count"
     else "ok"
 
-  pure def mkCase(
-    route: str,
-    stage: str,
-    attempt: int,
-    checkToolsRequired: bool,
-    bindingOk: bool,
-    parentsOk: bool,
-    synCheckerOk: bool,
-    quintShardsStepOk: bool,
-    execHostLinuxOk: bool,
-    execHostMacOk: bool,
-    partsOk: bool,
-    shardsOk: bool,
-    mergeGroupPreflightOk: bool,
-    mergeGroupTestsOk: bool,
-    docsHygieneOk: bool,
-    allRowsPassed: bool
-  ): Case = {
-    route: route,
-    stage: stage,
-    attempt: attempt,
-    checkToolsRequired: checkToolsRequired,
-    bindingOk: bindingOk,
-    parentsOk: parentsOk,
-    synCheckerOk: synCheckerOk,
-    quintShardsStepOk: quintShardsStepOk,
-    execHostLinuxOk: execHostLinuxOk,
-    execHostMacOk: execHostMacOk,
-    partsOk: partsOk,
-    shardsOk: shardsOk,
-    mergeGroupPreflightOk: mergeGroupPreflightOk,
-    mergeGroupTestsOk: mergeGroupTestsOk,
-    docsHygieneOk: docsHygieneOk,
-    allRowsPassed: allRowsPassed,
+  // Evidence that a run of the job graph in `ci.yml` leaves. A case changes what it is about.
+  // Full product ready PR: the cached replay runs, and no live Quint job does (#2879).
+  pure val readyProduct: Case = {
+    route: "product",
+    stage: "ready",
+    attempt: 1,
+    checkToolsRequired: true,
+    bindingOk: true,
+    parentsOk: true,
+    synCheckerOk: true,
+    quintShardsStepOk: true,
+    execHostLinuxOk: true,
+    execHostMacOk: true,
+    itfMbt: "success",
+    quintPrChecksRequired: false,
+    quintPrChecks: "skipped",
+    liveQuint: "none",
+    partsOk: true,
+    shardsOk: true,
+    mergeGroupPreflightOk: false,
+    mergeGroupTestsOk: false,
+    docsHygieneOk: false,
+    allRowsPassed: true,
   }
 
+  // No job of the full product pipeline runs.
+  pure val withoutProductJobs: Case = {
+    ...readyProduct,
+    checkToolsRequired: false,
+    synCheckerOk: false,
+    quintShardsStepOk: false,
+    execHostLinuxOk: false,
+    execHostMacOk: false,
+    itfMbt: "skipped",
+  }
+
+  pure val productGroup: Case = {
+    ...withoutProductJobs,
+    stage: "group",
+    synCheckerOk: true,
+    mergeGroupPreflightOk: true,
+    mergeGroupTestsOk: true,
+  }
+
+  pure val readyDocs: Case = { ...withoutProductJobs, route: "docs", docsHygieneOk: true }
+
   pure val cases = [
-    // 0: Full product ready PR with check-tools required and all steps, platforms, parts and shards passing.
-    mkCase("product", "ready", 1, true, true, true, true, true, true, true, true, true, false, false, false, true),
+    // 0: Full product ready PR with check-tools required and all steps, platforms, and itf-mbt passing.
+    readyProduct,
     // 1: Combined both route on merge_group using the two-stage merge-group pipeline (PR-only jobs skipped).
-    mkCase("both", "group", 1, false, true, true, true, false, false, false, false, false, true, true, false, true),
+    { ...productGroup, route: "both" },
     // 2: Isolated tools ready PR.
-    mkCase("tools", "ready", 1, true, true, true, false, false, false, false, false, false, false, false, false, true),
+    { ...withoutProductJobs, route: "tools", checkToolsRequired: true },
     // 3: Docs-only ready PR.
-    mkCase("docs", "ready", 1, false, true, true, false, false, false, false, false, false, false, false, true, true),
-    // 4: Draft PR skips product check, platforms and shards.
-    mkCase("product", "draft", 1, false, true, true, false, false, false, false, false, false, false, false, false, true),
+    readyDocs,
+    // 4: Draft PR skips product check, platforms and itf-mbt.
+    { ...withoutProductJobs, stage: "draft" },
     // 5: Invalid run/attempt/event/stage identity binding.
-    mkCase("product", "ready", 1, true, false, true, true, true, true, true, true, true, false, false, false, true),
+    { ...readyProduct, bindingOk: false },
     // 6: Commit parents do not match Git history.
-    mkCase("product", "ready", 1, true, true, false, true, true, true, true, true, true, false, false, false, true),
+    { ...readyProduct, parentsOk: false },
     // 7: A required obligation failed or was cancelled.
-    mkCase("product", "ready", 1, true, true, true, true, true, true, true, true, true, false, false, false, false),
+    { ...readyProduct, allRowsPassed: false },
     // 8: check-lints on ready PR is missing the syn checker step.
-    mkCase("product", "ready", 1, true, true, true, false, true, true, true, true, true, false, false, false, true),
+    { ...readyProduct, synCheckerOk: false },
     // 9: check-tools on ready PR is missing the quint shards domain (#2620) step when check-tools is required.
-    mkCase("product", "ready", 1, true, true, true, true, false, true, true, true, true, false, false, false, true),
+    { ...readyProduct, quintShardsStepOk: false },
     // 10: Execution-host link check on ready PR is missing the macOS platform row.
-    mkCase("product", "ready", 1, true, true, true, true, true, true, false, true, true, false, false, false, true),
-    // 11: Matrix part count on ready PR does not match binding.parts.
-    mkCase("product", "ready", 1, true, true, true, true, true, true, true, false, true, false, false, false, true),
-    // 12: Required quint shard count on ready PR does not match binding.shards.
-    mkCase("product", "ready", 1, true, true, true, true, true, true, true, true, false, false, false, false, true),
+    { ...readyProduct, execHostMacOk: false },
+    // 11: Part count of the live matrix does not match binding.parts.
+    { ...readyProduct, liveQuint: "ran", partsOk: false },
+    // 12: Shard count of the live matrix does not match binding.shards.
+    { ...readyProduct, liveQuint: "ran", shardsOk: false },
     // 13: Non-docs merge_group is missing merge-group-preflight.
-    mkCase("product", "group", 1, false, true, true, false, false, false, false, false, false, false, true, false, true),
+    { ...productGroup, synCheckerOk: false, mergeGroupPreflightOk: false },
     // 14: Non-docs merge_group is missing a required merge-group-tests shard.
-    mkCase("product", "group", 1, false, true, true, true, false, false, false, false, false, true, false, false, true),
+    { ...productGroup, mergeGroupTestsOk: false },
     // 15: Docs-only merge_group runs docs-check and skips merge-group pipeline and PR-only jobs.
-    mkCase("docs", "group", 1, false, true, true, false, false, false, false, false, false, false, false, true, true),
+    { ...readyDocs, stage: "group" },
     // 16: Docs-only draft PR attempt 1 omits docs-ci/hygiene (skipped by docs-ci.yml).
-    mkCase("docs", "draft", 1, false, true, true, false, false, false, false, false, false, false, false, false, true),
+    { ...readyDocs, stage: "draft", docsHygieneOk: false },
     // 17: Docs-only draft PR attempt 2 requires docs-ci/hygiene and passes when present.
-    mkCase("docs", "draft", 2, false, true, true, false, false, false, false, false, false, false, false, true, true),
+    { ...readyDocs, stage: "draft", attempt: 2 },
     // 18: Docs-only draft PR attempt 2 rejects missing docs-ci/hygiene.
-    mkCase("docs", "draft", 2, false, true, true, false, false, false, false, false, false, false, false, false, true),
+    { ...readyDocs, stage: "draft", attempt: 2, docsHygieneOk: false },
     // 19: Docs-only ready PR attempt 1 rejects missing docs-ci/hygiene.
-    mkCase("docs", "ready", 1, false, true, true, false, false, false, false, false, false, false, false, false, true),
+    { ...readyDocs, docsHygieneOk: false },
     // 20: Pure existing product-crate ready PR legitimately skips check-tools and omits quint-shards* obligations.
-    mkCase("product", "ready", 1, false, true, true, true, false, true, true, true, true, false, false, false, true),
+    { ...readyProduct, checkToolsRequired: false, quintShardsStepOk: false },
+    // 21: itf-mbt did not run on a ready product PR.
+    { ...readyProduct, itfMbt: "skipped" },
+    // 22: itf-mbt failed.
+    { ...readyProduct, itfMbt: "failure" },
+    // 23: A complete live matrix is no substitute for itf-mbt.
+    { ...readyProduct, itfMbt: "skipped", liveQuint: "ran" },
+    // 24: The change selects quint-pr-checks, and it passed.
+    { ...readyProduct, quintPrChecksRequired: true, quintPrChecks: "success" },
+    // 25: The change selects quint-pr-checks, and it did not run.
+    { ...readyProduct, quintPrChecksRequired: true },
+    // 26: quint-pr-checks failed.
+    { ...readyProduct, quintPrChecksRequired: true, quintPrChecks: "failure" },
+    // 27: A complete live matrix beside itf-mbt is verified and passes.
+    { ...readyProduct, liveQuint: "ran" },
+    // 28: The run declares a live matrix, and none of its jobs ran.
+    { ...readyProduct, liveQuint: "declared" },
+    // 29: A complete live matrix in a merge_group passes.
+    { ...productGroup, liveQuint: "ran" },
+    // 30: A live matrix in a merge_group is missing a shard.
+    { ...productGroup, liveQuint: "ran", shardsOk: false },
   ]
 
   type Event = Audited({ case: Case })
@@ -161,9 +203,13 @@ module selection {
     not(needsPrProductFull(current)) or and {
       current.execHostLinuxOk,
       current.execHostMacOk,
-      current.partsOk,
-      current.shardsOk,
+      current.itfMbt == "success",
     },
+    current.itfMbt != "failure",
+    current.quintPrChecks != "failure",
+    not(needsQuintPrChecks(current)) or current.quintPrChecks == "success",
+    current.liveQuint != "declared",
+    current.liveQuint == "ran" implies (current.partsOk and current.shardsOk),
     not(needsDocsHygiene(current)) or current.docsHygieneOk,
   }
 
@@ -175,6 +221,8 @@ module selection {
     "missing-merge-group-preflight",
     "missing-syn-checker",
     "missing-merge-group-tests",
+    "missing-itf-mbt",
+    "missing-quint-pr-checks",
     "missing-quint-shards-step",
     "missing-execution-host-platform",
     "invalid-matrix-parts",
@@ -189,25 +237,43 @@ module selection {
     (result == "ok") == isValid,
   }
 
-  run verdictsTest = init.expect(result == "ok")
-    .then(step).expect(result == "ok")
-    .then(step).expect(result == "ok")
-    .then(step).expect(result == "ok")
-    .then(step).expect(result == "ok")
-    .then(step).expect(result == "invalid-binding")
-    .then(step).expect(result == "invalid-git-parents")
-    .then(step).expect(result == "failed-obligation")
-    .then(step).expect(result == "missing-syn-checker")
-    .then(step).expect(result == "missing-quint-shards-step")
-    .then(step).expect(result == "missing-execution-host-platform")
-    .then(step).expect(result == "invalid-matrix-parts")
-    .then(step).expect(result == "invalid-shard-count")
-    .then(step).expect(result == "missing-merge-group-preflight")
-    .then(step).expect(result == "missing-merge-group-tests")
-    .then(step).expect(result == "ok")
-    .then(step).expect(result == "ok")
-    .then(step).expect(result == "ok")
-    .then(step).expect(result == "missing-docs-hygiene")
-    .then(step).expect(result == "missing-docs-hygiene")
-    .then(step).expect(result == "ok")
+  // The verdict of each case, written down apart from `verdict`.
+  pure val expected = [
+    "ok", // 0
+    "ok", // 1
+    "ok", // 2
+    "ok", // 3
+    "ok", // 4
+    "invalid-binding", // 5
+    "invalid-git-parents", // 6
+    "failed-obligation", // 7
+    "missing-syn-checker", // 8
+    "missing-quint-shards-step", // 9
+    "missing-execution-host-platform", // 10
+    "invalid-matrix-parts", // 11
+    "invalid-shard-count", // 12
+    "missing-merge-group-preflight", // 13
+    "missing-merge-group-tests", // 14
+    "ok", // 15
+    "ok", // 16
+    "ok", // 17
+    "missing-docs-hygiene", // 18
+    "missing-docs-hygiene", // 19
+    "ok", // 20
+    "missing-itf-mbt", // 21
+    "failed-obligation", // 22
+    "missing-itf-mbt", // 23
+    "ok", // 24
+    "missing-quint-pr-checks", // 25
+    "failed-obligation", // 26
+    "ok", // 27
+    "invalid-matrix-parts", // 28
+    "ok", // 29
+    "invalid-shard-count", // 30
+  ]
+
+  run verdictsTest =
+    init.expect(result == expected[0])
+      .then(30.reps(_ => step.expect(result == expected[index] and safe)))
+      .expect(index == 30 and expected.length() == cases.length())
 }

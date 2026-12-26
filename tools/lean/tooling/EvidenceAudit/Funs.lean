@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace xtask_domain
 
 /-- [xtask_domain::evidence_policy::event_stage_valid]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 166:0-172:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 168:0-174:1
     Visibility: public -/
 def evidence_policy.event_stage_valid
   (event : evidence_policy.EventKind) (stage : evidence_policy.StageKind) :
@@ -44,7 +44,7 @@ def evidence_policy.event_stage_valid
   | evidence_policy.EventKind.Unknown => ok false
 
 /-- [xtask_domain::evidence_policy::is_bound]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 174:0-188:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 176:0-190:1
     Visibility: public -/
 def evidence_policy.is_bound
   (facts : evidence_policy.BindingFacts) : Result Bool := do
@@ -62,7 +62,7 @@ def evidence_policy.is_bound
   else ok false
 
 /-- [xtask_domain::evidence_policy::is_binding_valid]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 190:0-199:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 192:0-201:1
     Visibility: public -/
 def evidence_policy.is_binding_valid
   (facts : evidence_policy.BindingFacts) : Result Bool := do
@@ -86,7 +86,7 @@ def evidence_policy.is_binding_valid
   else ok false
 
 /-- [xtask_domain::evidence_policy::check_row]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 201:0-212:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 203:0-214:1
     Visibility: public -/
 def evidence_policy.check_row
   (is_row_bound : Bool) (passed : Bool) (inserted : Bool) :
@@ -103,7 +103,7 @@ def evidence_policy.check_row
   else ok evidence_policy.RowVerdict.Unbound
 
 /-- [xtask_domain::evidence_policy::check_execution_host]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 214:0-225:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 216:0-227:1
     Visibility: public -/
 def evidence_policy.check_execution_host
   (has_unknown : Bool) (has_linux : Bool) (has_macos : Bool) :
@@ -120,7 +120,7 @@ def evidence_policy.check_execution_host
     else ok evidence_policy.ExecutionHostVerdict.MissingLinux
 
 /-- [xtask_domain::evidence_policy::check_merge_group_tests]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 227:0-241:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 229:0-243:1
     Visibility: public -/
 def evidence_policy.check_merge_group_tests
   (has_unknown : Bool) (has_shard_1 : Bool) (has_shard_2 : Bool) :
@@ -149,7 +149,7 @@ def evidence_policy.check_merge_group_tests
       else ok evidence_policy.MergeGroupTestsVerdict.MissingAll
 
 /-- [xtask_domain::evidence_policy::shard_index_valid]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 243:0-251:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 245:0-253:1
     Visibility: public -/
 def evidence_policy.shard_index_valid
   (index : Std.U8) (total : Std.U8) : Result Bool := do
@@ -160,7 +160,7 @@ def evidence_policy.shard_index_valid
        else ok (index <= total)
 
 /-- [xtask_domain::evidence_policy::part_shards_complete]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 253:0-262:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 255:0-264:1
     Visibility: public -/
 def evidence_policy.part_shards_complete
   (declared_total : Std.U8) (unique_count : Std.U8) (all_in_range : Bool) :
@@ -172,8 +172,21 @@ def evidence_policy.part_shards_complete
        then ok all_in_range
        else ok false
 
+/-- [xtask_domain::evidence_policy::verifies_live_quint]:
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 268:0-276:1
+    Visibility: public -/
+def evidence_policy.verifies_live_quint
+  (declared_parts : Std.U8) (declared_shards : Std.U8) (ran : Bool) :
+  Result Bool
+  := do
+  if declared_parts != 0#u8
+  then ok true
+  else if declared_shards != 0#u8
+       then ok true
+       else ok ran
+
 /-- [xtask_domain::evidence_policy::check_quint_shards]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 264:0-290:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 278:0-304:1
     Visibility: public -/
 def evidence_policy.check_quint_shards
   (expected_parts : Std.U8) (actual_parts : Std.U8) (expected_shards : Std.U8)
@@ -197,7 +210,7 @@ def evidence_policy.check_quint_shards
     else ok evidence_policy.QuintShardsVerdict.InvalidMatrixParts
 
 /-- [xtask_domain::evidence_policy::retain_independent]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 292:0-305:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 306:0-319:1
     Visibility: public -/
 def evidence_policy.retain_independent
   (kind : evidence_policy.IndependentKind) (stage : evidence_policy.StageKind)
@@ -221,11 +234,12 @@ def evidence_policy.retain_independent
   | evidence_policy.IndependentKind.Other => ok true
 
 /-- [xtask_domain::evidence_policy::retain_required]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 307:0-327:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 321:0-348:1
     Visibility: public -/
 def evidence_policy.retain_required
   (kind : evidence_policy.RequiredKind) (route : evidence_policy.RouteKind)
-  (stage : evidence_policy.StageKind) (check_tools : Bool) :
+  (stage : evidence_policy.StageKind) (check_tools : Bool)
+  (quint_pr_checks : Bool) :
   Result Bool
   := do
   match stage with
@@ -236,6 +250,7 @@ def evidence_policy.retain_required
     | evidence_policy.RequiredKind.FastGates => ok true
     | evidence_policy.RequiredKind.ToolsGate => ok false
     | evidence_policy.RequiredKind.QuintShardsStep => ok false
+    | evidence_policy.RequiredKind.QuintPrChecks => ok false
     | evidence_policy.RequiredKind.ProductOnly => ok false
   | evidence_policy.StageKind.Ready =>
     match kind with
@@ -244,6 +259,7 @@ def evidence_policy.retain_required
     | evidence_policy.RequiredKind.FastGates => ok true
     | evidence_policy.RequiredKind.ToolsGate => ok true
     | evidence_policy.RequiredKind.QuintShardsStep => ok check_tools
+    | evidence_policy.RequiredKind.QuintPrChecks => ok quint_pr_checks
     | evidence_policy.RequiredKind.ProductOnly => ok true
   | evidence_policy.StageKind.Group =>
     match route with
@@ -255,6 +271,7 @@ def evidence_policy.retain_required
         | evidence_policy.RequiredKind.FastGates => ok false
         | evidence_policy.RequiredKind.ToolsGate => ok false
         | evidence_policy.RequiredKind.QuintShardsStep => ok true
+        | evidence_policy.RequiredKind.QuintPrChecks => ok true
         | evidence_policy.RequiredKind.ProductOnly => ok false
       ok (¬ b)
     | evidence_policy.RouteKind.Tools =>
@@ -264,6 +281,7 @@ def evidence_policy.retain_required
       | evidence_policy.RequiredKind.FastGates => ok true
       | evidence_policy.RequiredKind.ToolsGate => ok true
       | evidence_policy.RequiredKind.QuintShardsStep => ok false
+      | evidence_policy.RequiredKind.QuintPrChecks => ok false
       | evidence_policy.RequiredKind.ProductOnly => ok false
     | evidence_policy.RouteKind.Product =>
       match kind with
@@ -272,6 +290,7 @@ def evidence_policy.retain_required
       | evidence_policy.RequiredKind.FastGates => ok true
       | evidence_policy.RequiredKind.ToolsGate => ok true
       | evidence_policy.RequiredKind.QuintShardsStep => ok false
+      | evidence_policy.RequiredKind.QuintPrChecks => ok false
       | evidence_policy.RequiredKind.ProductOnly => ok false
     | evidence_policy.RouteKind.Both =>
       match kind with
@@ -280,6 +299,7 @@ def evidence_policy.retain_required
       | evidence_policy.RequiredKind.FastGates => ok true
       | evidence_policy.RequiredKind.ToolsGate => ok true
       | evidence_policy.RequiredKind.QuintShardsStep => ok false
+      | evidence_policy.RequiredKind.QuintPrChecks => ok false
       | evidence_policy.RequiredKind.ProductOnly => ok false
   | evidence_policy.StageKind.Unknown =>
     match kind with
@@ -288,10 +308,11 @@ def evidence_policy.retain_required
     | evidence_policy.RequiredKind.FastGates => ok true
     | evidence_policy.RequiredKind.ToolsGate => ok true
     | evidence_policy.RequiredKind.QuintShardsStep => ok check_tools
+    | evidence_policy.RequiredKind.QuintPrChecks => ok quint_pr_checks
     | evidence_policy.RequiredKind.ProductOnly => ok true
 
 /-- [xtask_domain::evidence_policy::resolve_check_provenance]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 329:0-350:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 350:0-371:1
     Visibility: public -/
 def evidence_policy.resolve_check_provenance
   (scope : evidence_policy.CheckScope) (capture_run : Std.U64)
@@ -323,7 +344,7 @@ def evidence_policy.resolve_check_provenance
       else ok { run := capture_run, attempt := capture_attempt }
 
 /-- [xtask_domain::evidence_policy::adds_merge_group_pipeline]:
-    Source: 'xtask-domain/src/evidence_policy.rs', lines 352:0-357:1
+    Source: 'xtask-domain/src/evidence_policy.rs', lines 373:0-378:1
     Visibility: public -/
 def evidence_policy.adds_merge_group_pipeline
   (route : evidence_policy.RouteKind) (stage : evidence_policy.StageKind) :
