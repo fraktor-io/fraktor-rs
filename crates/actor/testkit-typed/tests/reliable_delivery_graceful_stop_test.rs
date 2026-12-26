@@ -16,13 +16,21 @@
 
 //! Graceful stop of a consumer controller with `DeliverThenStop` (#433).
 
+use std::rc::Rc;
+
 use fraktor_actor_typed::delivery::{ConsumerController, Delivery};
-use quint_connect::runner::{Config, RunConfig};
+use fraktor_testkit_itf::replay::ReplayDriver;
+use quint_connect::{
+  runner::{run_test, Config, RunConfig},
+  Driver, Result, Step,
+};
 use serde::Deserialize;
 
 use super::{
   reliable_delivery_path::{settings, DeliveryPath},
-  reliable_delivery_walk::{replay, replay_mutant, Divergence, Walk},
+  reliable_delivery_walk::{
+    cached, divergence, mutant_copy, replay_cached, replay_cached_mutant, Divergence, Snapshot, Walk, WalkDriver,
+  },
 };
 
 const SPEC: &str = "../typed/specs/interface/typed_delivery_graceful_stop_contract.qnt";
@@ -126,11 +134,19 @@ impl Walk for StopWalk {
   }
 }
 
-fn config(step: &str) -> Config<RunConfig> {
+impl Driver for WalkDriver<StopWalk> {
+  type State = Snapshot<Observation>;
+
+  fn step(&mut self, step: &Step) -> Result {
+    ReplayDriver::step(self, step)
+  }
+}
+
+fn config(spec: &str, step: &str) -> Config<RunConfig> {
   Config {
     test_name: "typed_delivery_graceful_stop".to_owned(),
     gen_config: RunConfig {
-      spec: SPEC.to_owned(),
+      spec: spec.to_owned(),
       main: Some("typed_delivery_graceful_stop".to_owned()),
       init: None,
       step: Some(step.to_owned()),
@@ -141,15 +157,42 @@ fn config(step: &str) -> Config<RunConfig> {
   }
 }
 
+fn run_mbt(spec: &str, step: &str, driver: WalkDriver<StopWalk>) -> Result {
+  let config = config(spec, step);
+  if cached() {
+    return replay_cached(&config, driver);
+  }
+  run_test(driver, config)
+}
+
+fn assert_rejects_mutants(
+  spec: &str,
+  step: &str,
+  name: &str,
+  from: &str,
+  to: &str,
+  driver: WalkDriver<StopWalk>,
+) -> Result {
+  if cached() {
+    return replay_cached_mutant(spec, name, driver);
+  }
+  let copy = mutant_copy(spec, from, to);
+  run_mbt(copy.path().to_str().expect("a UTF-8 path"), step, driver)
+}
+
 fn mutant(step: &str, name: &str, from: &str, to: &str) -> Divergence<Observation> {
-  replay_mutant::<StopWalk>(config(step), name, from, to)
+  let driver = WalkDriver::default();
+  let mismatch = Rc::clone(&driver.mismatch);
+  let replayed = assert_rejects_mutants(SPEC, step, name, from, to, driver);
+  divergence(replayed, &mismatch)
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn graceful_stop_matches_quint() {
   for step in ["step", "laterStopStep"] {
-    replay::<StopWalk>(config(step)).expect("the graceful stop matches typed_delivery_graceful_stop_contract.qnt");
+    run_mbt(SPEC, step, WalkDriver::default())
+      .expect("the graceful stop matches typed_delivery_graceful_stop_contract.qnt");
   }
 }
 

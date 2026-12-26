@@ -116,14 +116,13 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
           };
           state.demand = state.demand.request(window.confirmed, through);
           state.on_confirmed(window.confirmed, is_current);
-          // A late request of a replaced consumer must not drop the messages that are held for
-          // the new one (#2394).
-          if is_current || !was_holding {
-            state.support_resend = support_resend;
-            if !support_resend {
-              state.unconfirmed.clear();
-              state.holding_for_replacement = false;
-            }
+          // Every request sets the flag, also a late one of a replaced consumer
+          // (`ProducerControllerImpl.scala:511-521`). Such a request must not drop the messages
+          // that are already held for the new consumer (#2394).
+          state.support_resend = support_resend;
+          if !support_resend && (is_current || !was_holding) {
+            state.unconfirmed.clear();
+            state.holding_for_replacement = false;
           }
           if is_current
             && support_resend
@@ -191,7 +190,8 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     if seq_nr == self.first_seq_nr {
       self.start_resend_first_timer();
     }
-    if !self.holding_for_replacement || seq_nr == self.first_seq_nr {
+    // A message that is not kept can only be sent now.
+    if !self.support_resend || !self.holding_for_replacement || seq_nr == self.first_seq_nr {
       self.consumer.tell(self.sequenced(seq_nr, message, ack));
     }
     self.demand = demand;
