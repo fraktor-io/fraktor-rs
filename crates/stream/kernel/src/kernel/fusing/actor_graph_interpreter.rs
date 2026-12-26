@@ -543,12 +543,14 @@ impl ActorGraphInterpreter {
     self.update_resume_pending();
   }
 
-  /// Runs one batch of every active shell. A shell with work left queues its `ResumeShell` behind
-  /// the work that waits, so no shell takes a second batch before the others had one.
-  fn drive_active_shells(&mut self, fire_timers: bool, context: &ActorContext<'_>) {
-    let shell_ids: Vec<u64> = self.active_shells.iter().map(GraphInterpreterShell::id).collect();
+  /// Runs the shells that a timer is due for. A timer is an async input of its own shell
+  /// (`GraphStage.scala:1959-1981`), so it runs no other one: a suspended shell goes on in its own
+  /// `ResumeShell` (`ActorGraphInterpreter.scala:804-808,860`).
+  fn fire_due_timers(&mut self, context: &ActorContext<'_>) {
+    let due = self.active_shells.iter().filter(|shell| shell.has_due_timer());
+    let shell_ids: Vec<u64> = due.map(GraphInterpreterShell::id).collect();
     for shell_id in shell_ids {
-      self.drive_single_shell(shell_id, fire_timers, context);
+      self.drive_single_shell(shell_id, true, context);
     }
     self.update_resume_pending();
   }
@@ -632,9 +634,13 @@ impl Actor for ActorGraphInterpreter {
         shell.init();
       }
     }
+    let shell_ids: Vec<u64> = initial.iter().map(GraphInterpreterShell::id).collect();
     self.active_shells = initial;
     self.current_limit = self.sync_processing_limit;
-    self.drive_active_shells(true, context);
+    for shell_id in shell_ids {
+      self.drive_single_shell(shell_id, true, context);
+    }
+    self.update_resume_pending();
     if self.active_shells.is_empty() {
       // Only here a shell that is registered but not started does not keep the actor alive:
       // `post_stop` starts and aborts it (`ActorGraphInterpreter.scala:1003-1010,1073-1080`).
@@ -672,7 +678,7 @@ impl Actor for ActorGraphInterpreter {
         if !self.resume_pending {
           self.current_limit = self.sync_processing_limit;
         }
-        self.drive_active_shells(true, context);
+        self.fire_due_timers(context);
         self.short_circuit_batch(context);
         if self.resume_pending && !was_resume_pending {
           self.resume_fire_timers = false;
@@ -713,13 +719,9 @@ impl Actor for ActorGraphInterpreter {
         self.current_limit = self.sync_processing_limit;
         if fire_timers {
           // Due timers poll before the short-circuit backlog can spend the whole budget.
-          self.drive_active_shells(true, context);
-          self.short_circuit_batch(context);
-        } else {
-          self.short_circuit_batch(context);
-          self.drive_active_shells(false, context);
-          self.short_circuit_batch(context);
+          self.fire_due_timers(context);
         }
+        self.short_circuit_batch(context);
         self.resume_fire_timers = if self.resume_pending { !fire_timers } else { true };
         self.finalize_turn(context, false);
       },

@@ -408,6 +408,11 @@ impl GraphInterpreterShell {
     }
   }
 
+  /// Returns whether a stage timer or a cancellation deadline of this shell has passed.
+  pub(crate) fn has_due_timer(&self) -> bool {
+    self.next_timer_deadline().is_some_and(|(now, deadline)| deadline.wrapping_sub(now) <= 0)
+  }
+
   pub(crate) fn next_timer_deadline(&self) -> Option<(i64, i64)> {
     let now = self.clock.as_ref()?.now_nanos();
     let timer = self.timers.as_ref().and_then(StageTimerRegistry::next_deadline);
