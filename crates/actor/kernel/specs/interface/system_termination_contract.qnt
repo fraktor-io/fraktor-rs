@@ -680,6 +680,8 @@ module bubble_walker_rules {
     isClosed: bool,
     isComplete: bool,
     isForced: bool,
+    // The default dispatcher has refused the task that runs the callbacks.
+    isRefused: bool,
     callbackRan: bool,
     callbackDropped: bool,
   }
@@ -690,6 +692,7 @@ module bubble_walker_rules {
     isClosed: false,
     isComplete: false,
     isForced: false,
+    isRefused: false,
     callbackRan: false,
     callbackDropped: false,
   }
@@ -701,6 +704,7 @@ module bubble_walker_rules {
     isClosed: bool,
     isComplete: bool,
     isForced: bool,
+    isRefused: bool,
     callbackRan: bool,
     callbackDropped: bool,
   ): Contract = {
@@ -709,12 +713,17 @@ module bubble_walker_rules {
     isClosed: isClosed,
     isComplete: isComplete,
     isForced: isForced,
+    isRefused: c.isRefused or isRefused,
     callbackRan: callbackRan,
     callbackDropped: callbackDropped,
   }
 
   pure def contractHolds(c: Contract): bool = and {
-    c.isComplete == (c.isClosed and c.rootEnded and not(c.rootFailed)),
+    c.isComplete == (c.isClosed and c.rootEnded and not(c.rootFailed) and not(c.isRefused)),
+    // `whenTerminated` completes only from the task that runs the callbacks
+    // (`ActorSystem.scala:1335-1342`). A dispatcher that refuses it twice throws
+    // (`Dispatcher.scala:103-118`), and nothing submits it again.
+    c.isRefused implies not(c.isComplete or c.callbackRan),
     c.rootFailed implies not(c.isComplete),
     c.callbackRan implies (c.isComplete and not(c.isForced)),
     not(c.callbackRan and c.callbackDropped),

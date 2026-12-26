@@ -30,7 +30,7 @@ use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
 use quint_connect::{Config as DriverConfig, Driver, Result as ReplayResult, State, Step};
 use serde::Deserialize;
 
-use super::pooled_ticket_test::{executor_under, HeldPool};
+use super::pooled_ticket_test::{executor_under, Handling, HeldPool};
 use super::{
   ActorRef, Arc, AtomicUsize, ChannelBoundary, EventSink, Executor, Failure, FailureKind, Kill, LockFactory, Mutex,
   Ordering, Props, RestartCause, SystemMessage,
@@ -140,6 +140,8 @@ struct Scene {
   system: Arc<Executor>,
   /// Runs the system, except for `actor`.
   pool: HeldPool,
+  /// Runs the tasks of the default dispatcher, and may refuse them.
+  default_pool: HeldPool,
   actor: Option<ActorRef>,
   /// Runs only `actor`.
   actor_pool: HeldPool,
@@ -149,9 +151,9 @@ struct Scene {
 
 impl Scene {
   fn new(has_actor: bool) -> Self {
-    let (pool, actor_pool) = (HeldPool::default(), HeldPool::default());
+    let (pool, default_pool, actor_pool) = (HeldPool::default(), HeldPool::default(), HeldPool::default());
     let dispatchers = Dispatchers::with_defaults()
-      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5))
+      .with_executor(DEFAULT_DISPATCHER_ID, Arc::new(default_pool.clone()), Throughput::new(5))
       .with_executor(INTERNAL_DISPATCHER_ID, Arc::new(pool.clone()), Throughput::new(5))
       .with_executor("actor", Arc::new(actor_pool.clone()), Throughput::new(5));
     let locks: Arc<dyn LockFactory> = Arc::new(SectionLocks::default());
@@ -164,19 +166,24 @@ impl Scene {
     let callback = Arc::new(Mutex::new(Callback::Kept));
     let capture = Capture(Arc::clone(&callback));
     assert!(system.register_system_termination(move || capture.run()).is_ok(), "the system takes a callback");
-    let scene = Self { system, pool, actor, actor_pool, log, callback };
+    let scene = Self { system, pool, default_pool, actor, actor_pool, log, callback };
     scene.run_all();
     scene
   }
 
   fn run_all(&self) {
-    while self.pool.run_next() || self.actor_pool.run_next() {}
+    while self.pool.run_next() || self.default_pool.run_next() || self.actor_pool.run_next() {}
   }
 
   /// What the pool of the system does.
   fn run_pool(&self) -> impl FnOnce() + Send + 'static {
-    let pool = self.pool.clone();
-    move || while pool.run_next() {}
+    let (pool, default_pool) = (self.pool.clone(), self.default_pool.clone());
+    move || while pool.run_next() || default_pool.run_next() {}
+  }
+
+  /// The default dispatcher refuses what comes to it: a task and its second try.
+  fn refuse_tasks(&self) {
+    self.default_pool.next.lock().unwrap().extend([Handling::Refuse, Handling::Refuse]);
   }
 
   /// `/` fails, as a `Kill` makes it.
@@ -341,6 +348,7 @@ impl ReplayDriver for Replay {
       | "stopRoot" => Executor::lend(&scene.system, |system| system.stop(&system.root_guardian)),
       | "askForTheEnd" => Executor::lend(&scene.system, |system| system.begin_termination()),
       | "endActor" => scene.end_actor()(),
+      | "refuseTasks" => scene.refuse_tasks(),
       | "abandon" => scene.abandon()(),
       | "closeByForce" => scene.close_by_force(),
       | "sendSystemMessage" => scene.send_to_the_walker(pick_value(step, "kind")?),
@@ -474,6 +482,24 @@ fn bubble_walker_rejects_each_mutant() {
         },
         "closeByForce",
       ),
+      (
+        Mutant {
+          name: "forced-close-completes-after-a-refusal",
+          from: "isComplete: s.walker == RootEnded and not(s.isRefused),",
+          to: "isComplete: s.walker == RootEnded,",
+          differs: |model, rust| model.is_complete && !rust.is_complete && rust.is_closed,
+        },
+        "closeByForce",
+      ),
+      (
+        Mutant {
+          name: "refused-callbacks-run",
+          from: "if (answer.does == CompleteTermination and s.refuses)",
+          to: "if (false)",
+          differs: |model, rust| model.callback == Callback::Ran && rust.callback == Callback::Dropped,
+        },
+        "endActor",
+      ),
     ],
     nobody,
   );
@@ -494,7 +520,7 @@ fn bubble_walker_rejects_a_failure_that_counts_no_more() {
         name: "end-after-a-failure-completes",
         from: "receive(s.walker, DeathWatchNotification)",
         to: "receive(Walking, DeathWatchNotification)",
-        differs: |model, rust| model.is_complete && rust.walker == Walker::RootFailed,
+        differs: |model, rust| model.walker == Walker::RootEnded && rust.walker == Walker::RootFailed,
       },
       Mutant {
         name: "drop-runs-the-callbacks",

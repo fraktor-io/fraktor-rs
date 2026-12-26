@@ -20,6 +20,10 @@
 //   message (`ActorRefProvider.scala:476-493`).
 // - A `/` that stops is suspended (`dungeon/FaultHandling.scala:200-203`), and takes no
 //   `Kill` any more.
+// - The end of `/` hands the callbacks to the default dispatcher as a task, and only that
+//   task completes `whenTerminated` (`ActorSystem.scala:1031-1033`, `:1335-1342`). An
+//   executor that refuses it twice makes `executeTask` throw (`Dispatcher.scala:103-118`).
+//   Then no callback runs, and `whenTerminated` stays open.
 //
 // Deliberate differences:
 //
@@ -30,8 +34,9 @@
 //   `/`. A value in Rust frees what it owns. So a system whose `/` has failed closes once
 //   its last handle is dropped and nothing below `/` is left. Its callbacks are dropped
 //   without running, and `whenTerminated` stays open.
-// - A panic that leaves the system closes it by force. That ends `/` too, and drops the
-//   callbacks.
+// - A panic that leaves the system closes it by force, and so does the drop of a system
+//   whose callbacks were refused. That ends `/` too, and drops the callbacks. It completes
+//   `whenTerminated` unless `/` has failed or the callbacks were refused.
 // - `/` has no mailbox (#2446). Its failure and its end are calls of the thread that
 //   comes to them.
 //
@@ -63,6 +68,10 @@ module bubble_walker {
     isAbandoned: bool,
     // A panic has closed the system.
     isForced: bool,
+    // The default dispatcher refuses its tasks from now on.
+    refuses: bool,
+    // It has refused the task that runs the callbacks.
+    isRefused: bool,
     // The system has released what it had.
     isClosed: bool,
     // `whenTerminated` is complete.
@@ -85,6 +94,7 @@ module bubble_walker {
       s.isClosed,
       s.isComplete,
       s.isForced,
+      s.isRefused,
       s.callback == Ran,
       s.callback == Dropped,
     )
@@ -100,24 +110,26 @@ module bubble_walker {
     }
 
   // The system closes, and drops its callbacks or runs them. The termination completes
-  // unless `/` has failed.
+  // unless `/` has failed or the callbacks were refused.
   pure def close(s: State, runsCallbacks: bool): State = {
     ...s,
     isBusy: false,
     rootStops: true,
     isClosed: true,
-    isComplete: s.walker == RootEnded,
+    isComplete: s.walker == RootEnded and not(s.isRefused),
     callback: if (runsCallbacks) Ran else Dropped,
   }
 
   // The end goes on as far as it can. `/` ends once nothing is left below it, and tells
-  // the walker.
+  // the walker. Nothing goes on after the callbacks were refused.
   pure def settle(s: State): State =
-    if (s.isClosed or s.isBusy or not(s.isAsked or s.rootStops)) s
+    if (s.isClosed or s.isRefused or s.isBusy or not(s.isAsked or s.rootStops)) s
     else {
       val answer = receive(s.walker, DeathWatchNotification)
       val ended = { ...s, walker: answer.walker, rootStops: true }
-      if (answer.does == CompleteTermination) close(ended, true)
+      if (answer.does == CompleteTermination and s.refuses)
+        { ...ended, isRefused: true, callback: Dropped }
+      else if (answer.does == CompleteTermination) close(ended, true)
       else if (s.isAbandoned) close(ended, false)
       else ended
     }
@@ -130,6 +142,8 @@ module bubble_walker {
       rootStops: false,
       isAbandoned: false,
       isForced: false,
+      refuses: false,
+      isRefused: false,
       isClosed: false,
       isComplete: false,
       callback: Kept,
@@ -167,6 +181,14 @@ module bubble_walker {
   action endActor = all {
     now.isBusy,
     val after = settle({ ...now, isBusy: false })
+    all { now' = after, seen' = track(seen, after) },
+  }
+
+  // The default dispatcher starts to refuse its tasks. `/user` has ended by then, so the
+  // callbacks are the only task that still comes to it.
+  action refuseTasks = all {
+    now.isBusy and (now.isAsked or now.rootStops) and not(now.refuses),
+    val after = { ...now, refuses: true }
     all { now' = after, seen' = track(seen, after) },
   }
 
@@ -209,6 +231,7 @@ module bubble_walker {
     stopRoot,
     askForTheEnd,
     endActor,
+    refuseTasks,
     abandon,
     closeByForce,
     sendSystemMessage,
@@ -216,13 +239,13 @@ module bubble_walker {
   }
 
   val completesWithTheEndOfTheRoot =
-    now.isComplete == (now.isClosed and now.walker == RootEnded)
+    now.isComplete == (now.isClosed and now.walker == RootEnded and not(now.isRefused))
 
   val closesAfterTheDecision = now.isClosed implies now.walker != Walking
 
   val callbackRunsOnlyBeforeTheCompletion = and {
     now.callback == Ran implies now.isComplete and not(now.isForced),
-    (now.callback == Kept) == not(now.isClosed),
+    (now.callback == Kept) == not(now.isClosed or now.isRefused),
   }
 
   // A `/` that has failed keeps the system open for whoever still has it.
@@ -231,7 +254,7 @@ module bubble_walker {
 
   // The system does not wait for another call once nothing is left below `/`.
   val endsAtLast = (now.isAsked or now.rootStops) and not(now.isBusy) implies
-    now.isClosed or (now.walker == RootFailed and not(now.isAbandoned))
+    now.isClosed or now.isRefused or (now.walker == RootFailed and not(now.isAbandoned))
 
   val failureIsLoggedOnce = now.failures == (if (now.walker == RootFailed) 1 else 0)
 
@@ -302,6 +325,22 @@ module bubble_walker {
     .then(failRoot)
     .then(closeByForce)
     .expect(now.walker == RootFailed and now.isClosed and not(now.isComplete) and invariant)
+
+  run refusedCallbacksKeepTheTerminationOpenTest = initWith(true)
+    .then(askForTheEnd)
+    .then(refuseTasks)
+    .then(endActor)
+    .expect(now.walker == RootEnded and now.isRefused and now.callback == Dropped)
+    .expect(not(now.isClosed) and not(now.isComplete) and invariant)
+    .then(closeByForce)
+    .expect(now.isClosed and not(now.isComplete) and invariant)
+
+  // The callbacks have not come to the dispatcher when the system is closed.
+  run closeByForceComesBeforeTheRefusalTest = initWith(true)
+    .then(askForTheEnd)
+    .then(refuseTasks)
+    .then(closeByForce)
+    .expect(now.isComplete and now.callback == Dropped and invariant)
 
   run walkerLogsOnlyWhileItWalksTest = initWith(false)
     .then(sendToTheWalker(Watch))

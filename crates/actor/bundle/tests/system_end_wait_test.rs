@@ -323,6 +323,63 @@ fn a_refusing_default_dispatcher_logs_and_leaves_termination_incomplete() {
   assert!(!end.is_completed(), "when_terminated does not complete when callbacks task is refused");
 }
 
+/// Refuses every task of the default dispatcher once `refuses` is set, and none of the
+/// other dispatchers.
+struct RefusingDefaultPool {
+  pool: Arc<dyn DispatcherExecutorFactory>,
+  refuses: Arc<AtomicBool>,
+}
+
+impl DispatcherExecutorFactory for RefusingDefaultPool {
+  fn create(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    let refuses = if name.contains("default-dispatcher") { Arc::clone(&self.refuses) } else { Arc::default() };
+    Box::new(Refusing { executor: self.pool.create(name), refuses })
+  }
+
+  fn create_pinned(&self, name: &str) -> Box<dyn DispatcherExecutor> {
+    self.create(name)
+  }
+}
+
+/// Sets the flag when it stops. `/system` stops its children only once `/user` has ended.
+struct RefusesWhenItStops(Arc<AtomicBool>);
+
+impl Actor for RefusesWhenItStops {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+
+  fn post_stop(&mut self) -> Result<(), ActorError> {
+    self.0.store(true, Ordering::SeqCst);
+    Ok(())
+  }
+}
+
+/// `/` has ended, and only the task of the termination callbacks is refused. The drop then
+/// closes the system by force, and that must not complete `when_terminated` either:
+/// Pekko completes it only from that task (`ActorSystem.scala:1335-1342`,
+/// `Dispatcher.scala:103-118`).
+#[test]
+fn a_drop_after_refused_termination_callbacks_leaves_termination_incomplete() {
+  let refuses = Arc::new(AtomicBool::new(false));
+  let pool = Arc::new(RefusingDefaultPool { pool: thread_pool(2), refuses: Arc::clone(&refuses) });
+  let mut system = system_on("TerminateRefusedCallbacks", pool, &Arc::default());
+  let flag = Arc::clone(&refuses);
+  system.system_actor_of(Props::new(move || RefusesWhenItStops(Arc::clone(&flag))), "refuser").expect("it starts");
+  let callback_ran = Arc::new(AtomicBool::new(false));
+  let ran = Arc::clone(&callback_ran);
+  system.register_on_termination(move || ran.store(true, Ordering::SeqCst)).expect("the system takes a callback");
+  let end = system.when_terminated();
+
+  let dropped = on_the_waiter(move || drop(system));
+
+  dropped.recv_timeout(soon()).expect("the drop returns");
+  assert!(refuses.load(Ordering::SeqCst), "the end came to the actors of /system");
+  assert!(!callback_ran.load(Ordering::SeqCst), "the refused task runs no callback");
+  assert_eq!(Arc::strong_count(&callback_ran), 1, "the callback is gone");
+  assert!(!end.is_completed(), "a forced close completes nothing after the refusal");
+}
+
 /// A guardian takes what it is sent one at a time. The function that gets the
 /// first answer of `/system` ends the system inside that delivery, so the second
 /// question waits for the call to return, and the call must not wait for it.
