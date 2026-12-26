@@ -46,7 +46,7 @@ use fraktor_actor_typed::{
   context::ActorContext,
 };
 use fraktor_testkit_typed::{
-  actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestException,
+  actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestError,
 };
 
 use crate::support::{SchedulerClock, SCHEDULER_TICK};
@@ -210,7 +210,7 @@ fn counting_behavior(decoration: Decoration, reply: ActorRef<usize>) -> Behavior
         reply.tell(next);
         Ok(PartialReceive::Handled(Behaviors::same()))
       },
-      | Command::Fail => Err(ActorError::from(TestException::new("Boom"))),
+      | Command::Fail => Err(ActorError::from(TestError::new("Boom"))),
       | other => Ok(PartialReceive::Unhandled(other)),
     })
   }))
@@ -266,7 +266,7 @@ fn an_actor_context_must_correctly_wire_the_lifecycle_hook() {
 
     let internal = decoration.decorate(try_receive_partial_with_signal(
       |_, command| match command {
-        | Command::Fail => Err(ActorError::from(TestException::new("Boom"))),
+        | Command::Fail => Err(ActorError::from(TestError::new("Boom"))),
         | _ => Ok(None),
       },
       move |_, signal| {
@@ -277,7 +277,7 @@ fn an_actor_context_must_correctly_wire_the_lifecycle_hook() {
 
     let behavior = Behaviors::supervise(internal).on_failure_any(SupervisorStrategy::restart());
     let actor = kit.spawn(behavior);
-    LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || {
+    LoggingTestKit::error_cause::<TestError>().expect(kit.system(), || {
       actor.tell(Command::Fail);
     });
     probe.expect_message(Event::ReceivedSignal(Signal::PreRestart));
@@ -315,7 +315,7 @@ fn an_actor_context_must_restart_and_stop_a_child_actor() {
 
     let child: Behavior<Command> = decoration.decorate(try_receive_partial_with_signal(
       move |_, command| match command {
-        | Command::Fail => Err(ActorError::from(TestException::new("Boom"))),
+        | Command::Fail => Err(ActorError::from(TestError::new("Boom"))),
         | Command::Ping => {
           child_msg_reply.tell(Event::Pong);
           Ok(Some(Behaviors::same()))
@@ -352,7 +352,7 @@ fn an_actor_context_must_restart_and_stop_a_child_actor() {
 
     let parent_ref = kit.spawn(parent);
     let child_ref = expect_child_made(&probe);
-    LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || {
+    LoggingTestKit::error_cause::<TestError>().expect(kit.system(), || {
       child_ref.tell(Command::Fail);
     });
     probe.expect_message(Event::GotChildSignal(Signal::PreRestart));
@@ -409,7 +409,7 @@ fn an_actor_context_must_reset_behavior_upon_restart() {
 
     actor.tell(Command::Ping);
     probe.expect_message(1);
-    LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || {
+    LoggingTestKit::error_cause::<TestError>().expect(kit.system(), || {
       actor.tell(Command::Fail);
     });
     actor.tell(Command::Ping);
@@ -429,7 +429,7 @@ fn an_actor_context_must_not_reset_behavior_upon_resume() {
 
     actor.tell(Command::Ping);
     probe.expect_message(1);
-    LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || {
+    LoggingTestKit::error_cause::<TestError>().expect(kit.system(), || {
       actor.tell(Command::Fail);
     });
     actor.tell(Command::Ping);
@@ -452,7 +452,7 @@ fn an_actor_context_must_stop_upon_stop() {
           target_msg_reply.tell(Event::Pong);
           Ok(Some(Behaviors::same()))
         },
-        | Command::Fail => Err(ActorError::from(TestException::new("boom"))),
+        | Command::Fail => Err(ActorError::from(TestError::new("boom"))),
         | _ => Ok(None),
       },
       move |_, signal| match signal {
@@ -487,7 +487,7 @@ fn an_actor_context_must_stop_upon_stop() {
     probe.expect_message(Event::Pong);
     watcher.tell(Command::Ping);
     probe.expect_message(Event::Pong);
-    LoggingTestKit::error_cause::<TestException>().expect(kit.system(), || {
+    LoggingTestKit::error_cause::<TestError>().expect(kit.system(), || {
       actor_to_watch.tell(Command::Fail);
     });
     probe.expect_message(Event::ReceivedSignal(Signal::PostStop));

@@ -43,7 +43,7 @@ use fraktor_actor_kernel::kernel::actor::deploy::{
 };
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxDefinition, MailboxKind};
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
-use fraktor_actor_kernel::kernel::actor::error::ConfigurationException;
+use fraktor_actor_kernel::kernel::actor::error::ConfigurationError;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::test_support::ActorHandle;
 use fraktor_actor_kernel::kernel::actor::Actor;
@@ -194,7 +194,7 @@ fn assert_configuration_error(dispatcher: &str) -> ActorCreationError {
   let mut system = system();
   let (props, _) = recorder();
   let error = system.try_actor_of(props.with_dispatcher(dispatcher), None).expect_err("the dispatcher is missing");
-  assert!(error.is::<ConfigurationException>(), "expected a ConfigurationException, got {error:?}");
+  assert!(error.is::<ConfigurationError>(), "expected a ConfigurationError, got {error:?}");
   assert!(error.to_string().contains(dispatcher), "{error}");
   error
 }
@@ -796,7 +796,7 @@ fn a_child_on_a_dispatcher_without_a_thread_fails_its_parent_and_nobody_else() {
   mem::forget(system);
 }
 
-// #3010: a router carries that failure as the cause of a `ConfigurationException` and
+// #3010: a router carries that failure as the cause of a `ConfigurationError` and
 // frees its name (`ActorRefProvider.scala:752-762`, `dungeon/Children.scala:322-337`).
 #[test]
 fn a_router_with_a_part_on_a_dispatcher_without_a_thread_is_refused_and_frees_its_name() {

@@ -33,13 +33,13 @@ use fraktor_actor_typed::behavior::{Behavior, Behaviors, Signal, SupervisorStrat
 use fraktor_actor_typed::props::Props;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_kit::TestProbe;
-use fraktor_testkit_typed::TestException;
+use fraktor_testkit_typed::TestError;
 
 /// `ProbedBehavior.behavior` (`ClassicSupervisingTypedSpec.scala:30-42`).
 fn probed_behavior(probe: ClassicActorRef) -> Behavior<&'static str> {
   Behaviors::try_receive_with_signal(
     |_ctx, message: &'static str| match message {
-      | "throw" => Err(ActorError::from(TestException::new("oh dear"))),
+      | "throw" => Err(ActorError::from(TestError::new("oh dear"))),
       | _ => Ok(Behaviors::unhandled()),
     },
     move |_ctx, signal| {

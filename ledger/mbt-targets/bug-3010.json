@@ -1,6 +1,6 @@
 {
   "issue": 3010,
-  "behavior": "An executor that cannot be made fails only the actor that starts the new one: the parent for a child, the user guardian for a top-level actor, and a ConfigurationException that frees the name for a router",
+  "behavior": "An executor that cannot be made fails only the actor that starts the new one: the parent for a child, the user guardian for a top-level actor, and a ConfigurationError that frees the name for a router",
   "spec": "crates/actor/kernel/specs/interface/rejected_actor_start_contract.qnt",
   "module": "rejected_actor_start_contract",
   "run": "unmakeableExecutorStartTest",

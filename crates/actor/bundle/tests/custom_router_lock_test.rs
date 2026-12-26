@@ -186,7 +186,7 @@ impl CustomRouterConfig for PanickingRouter {
 
 // The original creates the router in `RoutedActorCell.start`, inside the
 // `try` of `LocalActorRefProvider.actorOf`, so a router that throws while
-// it is created refuses the creation with a `ConfigurationException`.
+// it is created refuses the creation with a `ConfigurationError`.
 #[test]
 fn a_router_whose_creation_panics_refuses_the_creation() {
   let routers =

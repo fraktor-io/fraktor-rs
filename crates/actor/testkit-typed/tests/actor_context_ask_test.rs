@@ -31,7 +31,7 @@ use fraktor_actor_typed::{
   context::ActorContext,
   pattern::StatusReply,
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe, TestException, TestKitSettings};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe, TestError, TestKitSettings};
 
 const SYSTEM_NAME: &str = "ActorContextAskTest";
 
@@ -63,7 +63,7 @@ fn response_timeout() -> Duration {
 fn class_name(throwable: &(dyn Error + Send + Sync + 'static)) -> &'static str {
   if throwable.is::<ErrorMessage>() {
     "StatusReply$ErrorMessage"
-  } else if throwable.is::<TestException>() {
+  } else if throwable.is::<TestError>() {
     "TestException"
   } else {
     "neither ErrorMessage nor TestException"
@@ -176,6 +176,6 @@ fn ask_with_status_unwraps_error_custom_exceptions() {
   let probe = kit.create_test_probe::<Seen>();
   kit.spawn(exception_capturing_behavior(probe.actor_ref().clone()));
 
-  expect_ping_with_status(&probe).tell(StatusReply::error(TestException::new("boho")));
+  expect_ping_with_status(&probe).tell(StatusReply::error(TestError::new("boho")));
   expect_report(&probe, "got error: TestException, boho");
 }

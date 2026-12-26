@@ -52,7 +52,7 @@ use fraktor_actor_typed::{
 };
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
-use fraktor_testkit_typed::{TestException, TestKitSettings};
+use fraktor_testkit_typed::{TestError, TestKitSettings};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -122,7 +122,7 @@ fn child(shared: Arc<Shared>, mode: Mode) -> Behavior<ChildMsg> {
     shared.starts.fetch_add(1, Ordering::SeqCst);
     let adapter = context.message_adapter(|n: u32| {
       if n == 0 {
-        panic_any(TestException::new("adapt fails"));
+        panic_any(TestError::new("adapt fails"));
       }
       ChildMsg::Adapted
     });
@@ -142,7 +142,7 @@ fn child(shared: Arc<Shared>, mode: Mode) -> Behavior<ChildMsg> {
         let Signal::MessageAdaptionFailure(failure) = signal else {
           return Behaviors::unhandled();
         };
-        let kind = if failure.exception().is::<TestException>() { "adapter" } else { "wrong-type" };
+        let kind = if failure.exception().is::<TestError>() { "adapter" } else { "wrong-type" };
         on_signal.signals.lock().unwrap().push(format!("MessageAdaptionFailure({kind})"));
         match mode {
           | Mode::Default => Behaviors::unhandled(),

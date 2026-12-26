@@ -33,8 +33,8 @@ use super::start_failure::StartFailure;
 use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
-    actor_system::RejectedExecutionException,
-    error::ConfigurationException,
+    actor_system::RejectedExecutionError,
+    error::ConfigurationError,
     supervision::{ActorError, ErrorCause, FailureKind},
   },
   dispatch::{mailbox::Mailbox, Failure},
@@ -83,7 +83,7 @@ impl SharedTables {
           kind: FailureKind::MessageHandling,
           cause_name: "RejectedExecutionException",
           message: Some(message),
-          cause_type: type_name::<RejectedExecutionException>(),
+          cause_type: type_name::<RejectedExecutionError>(),
           cause_payload: Some(ErrorCause::from_payload(Box::new(rejected))),
           original_actor: None,
           initialization_path: None,
@@ -99,7 +99,7 @@ impl SharedTables {
           kind: FailureKind::MessageHandling,
           cause_name: CONFIGURATION_CAUSE,
           message: Some(message),
-          cause_type: type_name::<ConfigurationException>(),
+          cause_type: type_name::<ConfigurationError>(),
           cause_payload: Some(ErrorCause::from_payload(Box::new(error))),
           original_actor: None,
           initialization_path: None,
@@ -155,7 +155,7 @@ impl SharedTables {
       drop(pool);
       child.clear_routed_routees();
       if !Mailbox::point_and_enqueue_create(mailbox) {
-        return Err(StartFailure::Rejected(RejectedExecutionException::execution_rejected()));
+        return Err(StartFailure::Rejected(RejectedExecutionError::execution_rejected()));
       }
       return Ok(());
     }
@@ -169,7 +169,7 @@ impl SharedTables {
       }
     }
     if !attached.map_err(StartFailure::Thrown)? {
-      return Err(StartFailure::Rejected(RejectedExecutionException::execution_rejected()));
+      return Err(StartFailure::Rejected(RejectedExecutionError::execution_rejected()));
     }
     // Only route held messages after the head is scheduled. When the routing
     // throws, the head and its routees go on and the parent fails with what was

@@ -271,7 +271,7 @@ fn receive_timeout_over_limit_in_pre_start_fails_with_actor_initialization_excep
     errors
       .iter()
       .any(|(cause, message)| cause.as_deref() == Some("ActorInitializationException") && message == EXPECTED_OVER_MSG),
-    "expected ActorInitializationException with checkMaxDelay message, got {errors:?}"
+    "expected ActorInitializationError with checkMaxDelay message, got {errors:?}"
   );
 
   let healthy = world.spawn(Props::new(|| PingActor));

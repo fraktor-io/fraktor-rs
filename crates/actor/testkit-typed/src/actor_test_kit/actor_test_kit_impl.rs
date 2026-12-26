@@ -47,7 +47,7 @@ use fraktor_actor_typed::{
 use super::ActorTestKit;
 use crate::{
   actor_test_kit::TestKitCommand, system_driver::SystemDriver, system_name_scrubbing::scrub_actor_system_name,
-  test_exception::TestException, test_kit_settings::TestKitSettings, test_probe::TestProbe, FishingOutcome,
+  test_error::TestError, test_kit_settings::TestKitSettings, test_probe::TestProbe, FishingOutcome,
 };
 
 #[cfg(test)]
@@ -118,7 +118,7 @@ impl ActorTestKit<TestKitCommand> {
   /// `settings`.
   ///
   /// Mirrors `ActorTestKit(name, customConfig, settings)`. Every test kit's
-  /// system describes a [`TestException`] panic by its message and its
+  /// system describes a [`TestError`] panic by its message and its
   /// type, as Pekko logs the `getMessage` and the class of the exception
   /// (`FaultHandling.scala:404-412`): the kit adds it to the
   /// [`FailureDescriptions`] of `setup`, keeping the types `setup` lists.
@@ -128,7 +128,7 @@ impl ActorTestKit<TestKitCommand> {
   /// Panics as [`Self::new`] does.
   pub fn with_setup_and_settings(name: &str, setup: ActorSystemSetup, settings: TestKitSettings) -> Self {
     let name = scrub_actor_system_name(name);
-    let descriptions = setup.get::<FailureDescriptions>().cloned().unwrap_or_default().with::<TestException>();
+    let descriptions = setup.get::<FailureDescriptions>().cloned().unwrap_or_default().with::<TestError>();
     let setup = setup.with_setup(descriptions);
     let system = ActorSystem::with_setup(TestKitCommand::guardian(), &name, Arc::new(ChannelBoundary::new()), setup);
     attach_wait_driver(system.classic());

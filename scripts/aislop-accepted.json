@@ -140,7 +140,7 @@
         {
           "engine": "lint",
           "rule": "clippy/clippy::missing_errors_doc",
-          "file": "crates/actor/kernel/src/kernel/actor/error/configuration_exception.rs",
+          "file": "crates/actor/kernel/src/kernel/actor/error/configuration_error.rs",
           "message": "docs for function returning `Result` missing `# Errors` section"
         },
         {

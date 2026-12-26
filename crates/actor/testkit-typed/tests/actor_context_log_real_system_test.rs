@@ -44,7 +44,7 @@ use fraktor_actor_typed::{
   behavior::{Behaviors, Signal},
   logging::{LogLevel as TypedLogLevel, TraceLogEvent},
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, TestException};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, TestError};
 
 #[derive(Clone)]
 struct LogAndReply {
@@ -120,10 +120,10 @@ fn typed_context_log_supports_all_levels_markers_causes_and_mdc() {
     Behaviors::receive(|ctx, kind: String| {
       match kind.as_str() {
         | "error-cause" => {
-          ctx.log().error_with_cause("err-msg", FailureCause::from(ActorError::from(TestException::new("e"))));
+          ctx.log().error_with_cause("err-msg", FailureCause::from(ActorError::from(TestError::new("e"))));
         },
         | "warn-cause" => {
-          ctx.log().warn_with_cause("warn-msg", FailureCause::from(ActorError::from(TestException::new("w"))));
+          ctx.log().warn_with_cause("warn-msg", FailureCause::from(ActorError::from(TestError::new("w"))));
         },
         | "warn-marker" => ctx.log().log_with_marker(TypedLogLevel::Warn, "M_WARN", "warn-marked"),
         | "debug-marker" => ctx.log().log_with_marker(TypedLogLevel::Debug, "M_DBG", "dbg-marked"),
@@ -132,7 +132,7 @@ fn typed_context_log_supports_all_levels_markers_causes_and_mdc() {
           ctx.log().log(
             TypedLogLevel::Trace,
             "trc-cause-msg",
-            Some(FailureCause::from(ActorError::from(TestException::new("t")))),
+            Some(FailureCause::from(ActorError::from(TestError::new("t")))),
             None,
           );
         },
@@ -153,11 +153,11 @@ fn typed_context_log_supports_all_levels_markers_causes_and_mdc() {
     actor.tell("mdc-check".to_owned());
   });
 
-  LoggingTestKit::error("err-msg").with_cause::<TestException>().expect(kit.system(), || {
+  LoggingTestKit::error("err-msg").with_cause::<TestError>().expect(kit.system(), || {
     actor.tell("error-cause".to_owned());
   });
 
-  LoggingTestKit::warn("warn-msg").with_cause::<TestException>().expect(kit.system(), || {
+  LoggingTestKit::warn("warn-msg").with_cause::<TestError>().expect(kit.system(), || {
     actor.tell("warn-cause".to_owned());
   });
 
@@ -176,7 +176,7 @@ fn typed_context_log_supports_all_levels_markers_causes_and_mdc() {
     actor.tell("trace-marker".to_owned());
   });
 
-  LoggingTestKit::trace("trc-cause-msg").with_cause::<TestException>().expect(kit.system(), || {
+  LoggingTestKit::trace("trc-cause-msg").with_cause::<TestError>().expect(kit.system(), || {
     actor.tell("trace-cause".to_owned());
   });
 

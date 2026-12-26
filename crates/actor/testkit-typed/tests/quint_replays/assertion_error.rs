@@ -32,7 +32,7 @@ use fraktor_actor_kernel::kernel::{
   },
   message::Message,
 };
-use fraktor_testkit_typed::TestException;
+use fraktor_testkit_typed::TestError;
 
 struct Fail;
 
@@ -46,7 +46,7 @@ struct First {
 impl Actor for First {
   fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.is::<Fail>() {
-      return Err(ActorError::from(TestException::new("first")));
+      return Err(ActorError::from(TestError::new("first")));
     }
     Ok(())
   }
@@ -106,7 +106,7 @@ impl Actor for AssertionErrorSource {
 
   fn supervisor_strategy(&self) -> SupervisorStrategy {
     SupervisorStrategy::default_strategy().with_child_terminated(|_, child, _| {
-      assert!(child.path().name() != "second", "{}", TestException::new("the end of the second child"));
+      assert!(child.path().name() != "second", "{}", TestError::new("the end of the second child"));
     })
   }
 }

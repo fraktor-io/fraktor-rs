@@ -45,7 +45,7 @@ use crate::kernel::actor::dead_letter::DeadLetterSettings;
 use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
 use crate::kernel::actor::deploy::Deployer;
 use crate::kernel::actor::dispatch_settings::DispatchSettings;
-use crate::kernel::actor::error::ConfigurationException;
+use crate::kernel::actor::error::ConfigurationError;
 use crate::kernel::actor::extension::ExtensionError;
 use crate::kernel::actor::extension::ExtensionPreparation;
 use crate::kernel::actor::extension::LibraryExtension;
@@ -158,7 +158,7 @@ impl ActorSystem {
   }
 
   /// Creates a running actor system with `setup`, returning a
-  /// [`ConfigurationException`] when a configured logger or the thread of the
+  /// [`ConfigurationError`] when a configured logger or the thread of the
   /// scheduler fails to start.
   ///
   /// Mirrors `ActorSystemImpl._start` (`ActorSystem.scala:1090-1111`): if
@@ -167,14 +167,14 @@ impl ActorSystem {
   ///
   /// # Errors
   ///
-  /// Returns [`ConfigurationException`] when any configured logger fails to
+  /// Returns [`ConfigurationError`] when any configured logger fails to
   /// start within `pekko.logger-startup-timeout` or a dispatcher shutdown
   /// timeout exceeds the scheduler's range.
   ///
   /// Returns it as well when the platform refuses the thread of the scheduler,
   /// which leaves no system to terminate (`ActorSystem.scala:996`). The
   /// [`NoThread`](fraktor_actor_port::thread::NoThread) is then the cause, which
-  /// [`with_cause_ref`](ConfigurationException::with_cause_ref) reads.
+  /// [`with_cause_ref`](ConfigurationError::with_cause_ref) reads.
   ///
   /// # Panics
   ///
@@ -184,7 +184,7 @@ impl ActorSystem {
     name: &str,
     boundary: Arc<dyn ShardBoundary>,
     setup: ActorSystemSetup,
-  ) -> Result<Self, ConfigurationException> {
+  ) -> Result<Self, ConfigurationError> {
     let catcher = boundary.failure_catcher();
     Self::try_start(name, boundary, setup, None, catcher).map(Self::with_library_extensions)
   }
@@ -208,7 +208,7 @@ impl ActorSystem {
   }
 
   /// Starts the system without creating any extension, returning a
-  /// [`ConfigurationException`] if the thread of the scheduler fails to start,
+  /// [`ConfigurationError`] if the thread of the scheduler fails to start,
   /// or, after terminating the system, if a configured logger does. The system
   /// keeps `failure_catcher`, or none, for as long as it lives.
   pub(super) fn try_start(
@@ -217,7 +217,7 @@ impl ActorSystem {
     setup: ActorSystemSetup,
     guardian: Option<Props>,
     failure_catcher: Option<Arc<dyn FailureCatcher>>,
-  ) -> Result<Self, ConfigurationException> {
+  ) -> Result<Self, ConfigurationError> {
     if let Err(error) = InvalidActorSystemNameException::check(name) {
       panic!("{error}");
     }
@@ -319,7 +319,7 @@ impl ActorSystem {
       if let Err(error) = preparation.run(&system) {
         let message = format!("extension preparation failed: {error}");
         system.terminate();
-        return Err(ConfigurationException::with_thrown(message, ErrorCause::from_payload(Box::new(error))));
+        return Err(ConfigurationError::with_thrown(message, ErrorCause::from_payload(Box::new(error))));
       }
     }
     // Pekko ActorSystemImpl._start (ActorSystem.scala:1093-1110) calls
@@ -353,7 +353,7 @@ impl ActorSystem {
   /// matching Pekko's eager lookup in `Dispatchers.internalDispatcher`
   /// (`Dispatchers.scala:136`) and `ActorSystemImpl.dispatcher`
   /// (`ActorSystem.scala:1029`, `Dispatchers.scala:129, 149-189`).
-  fn validate_startup_dispatchers(setup: &ActorSystemSetup) -> Result<(), ConfigurationException> {
+  fn validate_startup_dispatchers(setup: &ActorSystemSetup) -> Result<(), ConfigurationError> {
     let Some(settings) = setup.get::<DispatchSettings>() else {
       return Ok(());
     };
@@ -365,10 +365,10 @@ impl ActorSystem {
     for id in [INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID] {
       match settings.resolve_dispatcher_with_fallback(id, fallback_exists) {
         | Ok(Some(("", _))) => {
-          return Err(ConfigurationException::new(format!("the dispatcher [{id}] leads to the empty dispatcher name")));
+          return Err(ConfigurationError::new(format!("the dispatcher [{id}] leads to the empty dispatcher name")));
         },
         | Ok(_) => {},
-        | Err(error) => return Err(ConfigurationException::new(error.to_string())),
+        | Err(error) => return Err(ConfigurationError::new(error.to_string())),
       }
     }
     Ok(())
@@ -384,7 +384,7 @@ impl ActorSystem {
     scheduler: &Arc<LightArrayRevolverScheduler>,
     platform: &SystemPlatform,
     setup: &ActorSystemSetup,
-  ) -> Result<(), ConfigurationException> {
+  ) -> Result<(), ConfigurationError> {
     let signals = setup.get::<DispatcherPrerequisites>().map(|prerequisites| prerequisites.signals().as_ref());
     let has_custom_clock = setup.get::<ClockSetup>().is_some();
     let threads = platform.thread_factory();
@@ -405,7 +405,7 @@ impl ActorSystem {
           release();
         }
         let message = format!("unable to start the thread of the scheduler: {}", refused.cause());
-        Err(ConfigurationException::with_thrown(message, ErrorCause::from_payload(Box::new(refused))))
+        Err(ConfigurationError::with_thrown(message, ErrorCause::from_payload(Box::new(refused))))
       },
     }
   }

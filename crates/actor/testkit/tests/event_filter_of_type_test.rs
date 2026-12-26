@@ -18,7 +18,7 @@
 //! event by the concrete type of its cause value, as Pekko's `EventFilter[A]`
 //! matches the runtime class of the cause (`TestEventListener.scala`,
 //! `ErrorFilter`). Needed by `SupervisorSpec`'s
-//! `EventFilter[ConfigurationException](occurrences = 1)` (L518-546).
+//! `EventFilter[ConfigurationError](occurrences = 1)` (L518-546).
 
 use core::any::type_name;
 

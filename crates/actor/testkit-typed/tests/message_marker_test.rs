@@ -50,7 +50,7 @@ use fraktor_actor_typed::{
   props::MailboxSelector,
   timer::TimerScheduler,
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestException};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestError};
 
 const TIMEOUT: Duration = Duration::from_millis(1000);
 const TICK: Duration = Duration::from_millis(400);
@@ -291,8 +291,8 @@ fn a_marked_typed_message_goes_ahead_in_a_control_aware_mailbox() {
 }
 
 fn failing() -> Behavior<Plain> {
-  Behaviors::try_receive_message(|_message: Plain| Err(ActorError::from(TestException::new("fail"))))
-    .on_failure::<TestException>(SupervisorStrategy::restart_with_backoff(BACKOFF, BACKOFF, 0.0))
+  Behaviors::try_receive_message(|_message: Plain| Err(ActorError::from(TestError::new("fail"))))
+    .on_failure::<TestError>(SupervisorStrategy::restart_with_backoff(BACKOFF, BACKOFF, 0.0))
 }
 
 // `Supervision.scala:202-207`: `ScheduledRestart` and `ResetRestartCount` have

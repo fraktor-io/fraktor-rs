@@ -53,7 +53,7 @@ use crate::kernel::{
     dispatch_settings::{
       CapacityLimit, MailboxKind, MailboxSemantics, PushTimeout, DEFAULT_BOUNDED_MAILBOX_CAPACITY, DEFAULT_MAILBOX_ID,
     },
-    error::ConfigurationException,
+    error::ConfigurationError,
     supervision::ErrorCause,
     Props,
   },
@@ -690,17 +690,17 @@ impl SharedTables {
     }
   }
 
-  /// Builds the outer `ConfigurationException` matching
+  /// Builds the outer `ConfigurationError` matching
   /// `ActorRefProvider.scala:723-725` with `inner` attached as its source.
   pub(super) fn configuration_problem(
     path: &ActorPath,
     dispatcher: &str,
     mailbox: &str,
     inner: String,
-  ) -> ConfigurationException {
-    ConfigurationException::with_source(
+  ) -> ConfigurationError {
+    ConfigurationError::with_source(
       format!("configuration problem while creating [{path}] with dispatcher [{dispatcher}] and mailbox [{mailbox}]"),
-      ConfigurationException::new(inner),
+      ConfigurationError::new(inner),
     )
   }
 
@@ -713,10 +713,10 @@ impl SharedTables {
   }
 
   /// Answers a queue factory that threw while creating an actor: the
-  /// creation is refused with a `ConfigurationException` that keeps the
+  /// creation is refused with a `ConfigurationError` that keeps the
   /// thrown value as its cause (`ActorRefProvider.scala:720-725`).
-  pub(super) fn refuse_queue(problem: String, payload: PanicPayload) -> ConfigurationException {
-    ConfigurationException::with_thrown(problem, ErrorCause::from_payload(payload))
+  pub(super) fn refuse_queue(problem: String, payload: PanicPayload) -> ConfigurationError {
+    ConfigurationError::with_thrown(problem, ErrorCause::from_payload(payload))
   }
 
   /// Verifies the configuration of a creation at `path`, in Pekko's
@@ -727,7 +727,7 @@ impl SharedTables {
     &self,
     props: &Props,
     path: &ActorPath,
-  ) -> Result<MailboxPlan, ConfigurationException> {
+  ) -> Result<MailboxPlan, ConfigurationError> {
     if let Some(plan) = self.cached_default_plan(props) {
       return Ok(plan);
     }
@@ -739,7 +739,7 @@ impl SharedTables {
     s: &ExecutorState,
     props: &Props,
     path: &ActorPath,
-  ) -> Result<MailboxPlan, ConfigurationException> {
+  ) -> Result<MailboxPlan, ConfigurationError> {
     let head = props
       .router()
       .map(|router| router.router_dispatcher.as_deref())
@@ -754,7 +754,7 @@ impl SharedTables {
     let mailbox_name = Self::effective_mailbox(props.mailbox());
     let found = match self.lookup_dispatcher_in(s, dispatcher) {
       | DispatcherLookup::Undefined => {
-        return Err(ConfigurationException::new(format!("Dispatcher [{name}] not configured for path {path}")));
+        return Err(ConfigurationError::new(format!("Dispatcher [{name}] not configured for path {path}")));
       },
       | DispatcherLookup::Broken(error) => {
         return Err(Self::configuration_problem(path, name, mailbox_name, error.to_string()));
@@ -779,29 +779,25 @@ impl SharedTables {
     head: Option<&str>,
     props: &Props,
     path: &ActorPath,
-  ) -> Result<MailboxPlan, ConfigurationException> {
+  ) -> Result<MailboxPlan, ConfigurationError> {
     let routee = props.dispatcher();
     let routee_name = Self::effective_dispatcher(routee);
     let routee_lookup = self.lookup_dispatcher_in(s, routee);
     if matches!(routee_lookup, DispatcherLookup::Undefined) {
-      return Err(ConfigurationException::new(format!(
-        "Dispatcher [{routee_name}] not configured for routees of {path}"
-      )));
+      return Err(ConfigurationError::new(format!("Dispatcher [{routee_name}] not configured for routees of {path}")));
     }
     let head_lookup = self.lookup_dispatcher_in(s, Some(head.unwrap_or(DEFAULT_DISPATCHER_ID)));
     let mailbox_name = Self::effective_mailbox(props.mailbox());
     let wrap = |inner: String| {
-      ConfigurationException::with_source(
+      ConfigurationError::with_source(
         Self::router_problem(path, head, routee, mailbox_name),
-        ConfigurationException::new(inner),
+        ConfigurationError::new(inner),
       )
     };
     let resolved_head = match &head_lookup {
       | DispatcherLookup::Configured(dispatcher) => dispatcher.id,
       | DispatcherLookup::Undefined => {
-        return Err(ConfigurationException::new(format!(
-          "Dispatcher [{routee_name}] not configured for router of {path}"
-        )));
+        return Err(ConfigurationError::new(format!("Dispatcher [{routee_name}] not configured for router of {path}")));
       },
       | DispatcherLookup::Broken(error) => return Err(wrap(error.to_string())),
     };
@@ -827,7 +823,7 @@ impl SharedTables {
   }
 
   /// Refuses a creation at `path` from `props` that name an undefined mailbox.
-  fn verify_mailbox(s: &ExecutorState, props: &Props, path: &ActorPath) -> Result<(), ConfigurationException> {
+  fn verify_mailbox(s: &ExecutorState, props: &Props, path: &ActorPath) -> Result<(), ConfigurationError> {
     if Self::has_mailbox_in(s, props.mailbox()) {
       return Ok(());
     }

@@ -42,7 +42,7 @@ use fraktor_actor_typed::{
   context::ActorContext,
   stash::StashBuffer,
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestException};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestError};
 
 const BACKOFF: Duration = Duration::from_millis(100);
 
@@ -483,7 +483,7 @@ fn a_parent_sees_the_same_panic_inside_and_outside_an_unstash() {
   struct Unlisted;
   assert_unstash_keeps_the_panic(Unlisted, None);
   assert_unstash_keeps_the_panic("text", Some("text"));
-  assert_unstash_keeps_the_panic(TestException::new("described"), Some("described"));
+  assert_unstash_keeps_the_panic(TestError::new("described"), Some("described"));
 }
 
 /// Reports each start, and hands `inner` a stashed message on `unstash`.

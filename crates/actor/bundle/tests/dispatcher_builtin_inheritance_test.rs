@@ -34,7 +34,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::deploy::{Deployer, DeploymentSection, DISPATCHER_SAME_AS_PARENT};
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
-use fraktor_actor_kernel::kernel::actor::error::ConfigurationException;
+use fraktor_actor_kernel::kernel::actor::error::ConfigurationError;
 use fraktor_actor_kernel::kernel::actor::logging::{LoggerSpec, LoggersSetup};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -192,7 +192,7 @@ fn deployment_same_as_parent_overrides_props_and_empty_deploy_rejects_unexpanded
   let refused =
     spawn_under(&system, &parent, Props::new(|| TestNode).with_dispatcher(DISPATCHER_SAME_AS_PARENT), "empty-deploy")
       .expect_err("deploy without dispatcher leaves props '..' unexpanded");
-  assert!(refused.is::<ConfigurationException>(), "expected ConfigurationException, got {refused:?}");
+  assert!(refused.is::<ConfigurationError>(), "expected ConfigurationError, got {refused:?}");
 }
 
 #[test]
@@ -225,7 +225,7 @@ fn pool_routee_props_same_as_parent_is_rejected_and_deploy_same_as_parent_inheri
       Some("rejected-pool"),
     )
     .expect_err("pool routee Props '..' must be rejected per Pekko v2.0.0");
-  assert!(refused.is::<ConfigurationException>(), "expected ConfigurationException, got {refused:?}");
+  assert!(refused.is::<ConfigurationError>(), "expected ConfigurationError, got {refused:?}");
 
   // When a routee deployment section specifies `..`, the routee inherits the
   // router head's dispatcher (`INTERNAL_DISPATCHER_ID`).

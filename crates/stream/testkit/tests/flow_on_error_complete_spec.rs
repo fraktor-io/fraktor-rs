@@ -42,7 +42,7 @@ macro_rules! test_error {
   };
 }
 
-test_error!(TestException);
+test_error!(TestError);
 test_error!(IllegalArgumentException);
 test_error!(TimeoutException);
 
@@ -58,7 +58,7 @@ fn is<E: Error + 'static>(e: &StreamError) -> bool {
 fn can_complete_with_all_exceptions() {
   LinearStreamProbe::<i32, i32>::from_elements(
     vec![1, 2],
-    vec![throw_at(2, || TestException("ex")), Arc::new(OnErrorCompleteStage::<i32>::all())],
+    vec![throw_at(2, || TestError("ex")), Arc::new(OnErrorCompleteStage::<i32>::all())],
   )
   .request(2)
   .expect_next(1)
@@ -113,8 +113,8 @@ fn can_complete_if_the_pf_is_applied() {
 fn can_fail_if_the_pf_is_not_applied() {
   let mut probe = LinearStreamProbe::<i32, i32>::from_elements(
     vec![1, 2],
-    vec![throw_at(2, || TestException("ex")), Arc::new(OnErrorCompleteStage::<i32>::matching(timeout_only))],
+    vec![throw_at(2, || TestError("ex")), Arc::new(OnErrorCompleteStage::<i32>::matching(timeout_only))],
   );
   probe.request(2).expect_next(1);
-  assert!(probe.expect_error().downcast_ref::<TestException>().is_some());
+  assert!(probe.expect_error().downcast_ref::<TestError>().is_some());
 }

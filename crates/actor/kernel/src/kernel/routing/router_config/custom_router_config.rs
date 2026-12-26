@@ -41,7 +41,7 @@ pub trait CustomRouterConfig: Send + Sync {
   ///
   /// # Errors
   ///
-  /// A returned error refuses the actor with a `ConfigurationException` that
+  /// A returned error refuses the actor with a `ConfigurationError` that
   /// keeps it as the cause, as an exception thrown inside the `try` of
   /// `ActorRefProvider.scala:745-762` does. A panic the host can catch is
   /// treated the same.

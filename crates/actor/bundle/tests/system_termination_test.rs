@@ -40,7 +40,7 @@ use fraktor_actor_adaptor_std::UnwindCatcher;
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::configuration::FatalErrorSettings;
-use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, RejectedExecutionException, WeakActorSystem};
+use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, RejectedExecutionError, WeakActorSystem};
 use fraktor_actor_kernel::kernel::actor::logging::{
   Error, EventSink, Info, InitializeLogger, LogEvent, LogLevel, LoggerInitialized,
 };
@@ -2521,7 +2521,7 @@ fn register_on_termination_reentrant_registration_is_rejected_without_deadlock()
   system
     .register_on_termination(move || {
       let nested_flag = Arc::clone(&nested_ran_for_cb);
-      let result: Result<(), RejectedExecutionException> = weak.register_on_termination(move || {
+      let result: Result<(), RejectedExecutionError> = weak.register_on_termination(move || {
         nested_flag.store(true, Ordering::SeqCst);
       });
       let error = result.expect_err("re-entrant registration during callback must be rejected");
@@ -2762,7 +2762,7 @@ fn weak_actor_system_register_on_termination_runs_and_rejects_after_termination(
   system.terminate_and_run();
   assert_eq!(log.entries(), ["weak:2", "weak:1"]);
 
-  let late: Result<(), RejectedExecutionException> = weak.register_on_termination(|| {});
+  let late: Result<(), RejectedExecutionError> = weak.register_on_termination(|| {});
   let error = late.expect_err("weak handle must reject after termination");
   assert_eq!(error.to_string(), "ActorSystem already terminated.");
 }

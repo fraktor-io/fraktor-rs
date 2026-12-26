@@ -3126,10 +3126,10 @@ nodes:
       reason: "#2483 で追加した、context.actor_of の拒否を親が処理しないときに親の supervisor に失敗が渡ることを確かめる補助試験（RepointableActorRef.scala:117-135）。原典のケースではない。"
     - test: issue2483_router_context_actor_of_returns_configuration_error_with_rejection_cause_and_frees_name
       kind: auxiliary
-      reason: "#2483 で追加した、ルーターの開始を断られたときに ConfigurationException と原因を返し名前を解放することを確かめる補助試験（ActorRefProvider.scala:752-762、Children.scala:322-335）。原典のケースではない。"
+      reason: "#2483 で追加した、ルーターの開始を断られたときに ConfigurationError と原因を返し名前を解放することを確かめる補助試験（ActorRefProvider.scala:752-762、Children.scala:322-335）。原典のケースではない。"
     - test: issue2483_pool_router_with_accepting_head_and_rejecting_routee_returns_configuration_error_and_frees_name
       kind: auxiliary
-      reason: "#2483 で追加した、router dispatcher が受理し routee dispatcher が拒否する固定・resizable プールルーターで initial_resize を巻き戻し ConfigurationException と原因を返して名前を解放することを確かめる補助試験（Resizer.scala:294-299・312-319、ActorRefProvider.scala:752-762）。原典のケースではない。"
+      reason: "#2483 で追加した、router dispatcher が受理し routee dispatcher が拒否する固定・resizable プールルーターで initial_resize を巻き戻し ConfigurationError と原因を返して名前を解放することを確かめる補助試験（Resizer.scala:294-299・312-319、ActorRefProvider.scala:752-762）。原典のケースではない。"
     - test: issue2483_system_actor_of_returns_ref_fails_guardian_and_terminates_system
       kind: auxiliary
       reason: "#2483 で追加した、system.actor_of で開始を断られたときに参照を返しつつ guardian が失敗して系が終了することを確かめる補助試験（ActorSystem.scala:1022-1044）。原典のケースではない。"
@@ -3365,7 +3365,7 @@ nodes:
       reason: "#3010 の互換検証。fixed-pool-size が 0 の dispatcher で子を始めると、その親だけが失敗し、ほかのアクターと system は続くことを示す（Children.scala:348-349、ActorCell.scala:541-544）。"
     - test: a_router_with_a_part_on_a_dispatcher_without_a_thread_is_refused_and_frees_its_name
       kind: auxiliary
-      reason: "#3010 の互換検証。ルーターの head か routee の dispatcher が実行器を作れないとき、原因を持つ ConfigurationException を返し、名前を空け、system が終われることを示す（ActorRefProvider.scala:752-762、Children.scala:322-337）。"
+      reason: "#3010 の互換検証。ルーターの head か routee の dispatcher が実行器を作れないとき、原因を持つ ConfigurationError を返し、名前を空け、system が終われることを示す（ActorRefProvider.scala:752-762、Children.scala:322-337）。"
   goal: null
 - id: actor-tests/src/test/scala/org/apache/pekko/io/dns/internal/DnsClientSpec.scala
   name: actor-tests:DnsClientSpec
@@ -5966,16 +5966,16 @@ nodes:
       reason: "#1357 で追加した、初期の resize の routee が節の dispatcher で断られたトップレベルの Pool が、プロセスを止めずに生成の失敗になることを確かめる補助試験（RoutedActorCell.start・ActorRefProvider.scala:745-762）。"
     - test: a_child_pool_whose_initial_resize_is_refused_is_a_configuration_error
       kind: auxiliary
-      reason: "#1357 で追加した、初期の resize の routee が節の dispatcher で断られた子の Pool が、context.actor_of の ConfigurationException になることを確かめる補助試験（RoutedActorCell.start・ActorRefProvider.scala:745-762）。"
+      reason: "#1357 で追加した、初期の resize の routee が節の dispatcher で断られた子の Pool が、context.actor_of の ConfigurationError になることを確かめる補助試験（RoutedActorCell.start・ActorRefProvider.scala:745-762）。"
     - test: a_pool_whose_resizer_throws_in_the_initial_resize_is_refused
       kind: auxiliary
-      reason: "#1357 で追加した、初期の resize で isTimeForResize か resize が投げる利用者の resizer を持つ Pool が、ConfigurationException で生成を断られることを確かめる補助試験（ResizablePoolCell.preSuperStart・ActorRefProvider.scala:745-762）。"
+      reason: "#1357 で追加した、初期の resize で isTimeForResize か resize が投げる利用者の resizer を持つ Pool が、ConfigurationError で生成を断られることを確かめる補助試験（ResizablePoolCell.preSuperStart・ActorRefProvider.scala:745-762）。"
     - test: a_message_sent_to_a_child_pool_in_its_initial_resize_reaches_a_routee
       kind: auxiliary
       reason: "#1357 で追加した、context.actor_of で作る Pool の初期の resize の間にその Pool へ送った通常のメッセージが、捨てられずに resize の後の routee に届くことを確かめる補助試験（RepointableActorRef.point の UnstartedCell の待ち行列）。"
     - test: a_child_pool_whose_resizer_throws_while_draining_a_held_message_is_refused
       kind: auxiliary
-      reason: "#1357 で追加した、初期の resize 中に保留したメッセージの配送で resizer の is_time_for_resize が投げた場合も、保留と routee と head を後始末して ConfigurationException で生成を断ることを確かめる補助試験（ActorRefProvider.scala:745-762）。"
+      reason: "#1357 で追加した、初期の resize 中に保留したメッセージの配送で resizer の is_time_for_resize が投げた場合も、保留と routee と head を後始末して ConfigurationError で生成を断ることを確かめる補助試験（ActorRefProvider.scala:745-762）。"
     - test: an_attached_pool_does_not_call_is_time_for_resize_before_start
       kind: auxiliary
       reason: "#1357 で追加した、Attach 経路で生成した Pool が起動（Supervise による開始）前には is_time_for_resize(0) を呼ばないことを確かめる補助試験（RepointableActorRef.scala:95-133）。"

@@ -43,7 +43,7 @@ use fraktor_actor_typed::behavior::{Behavior, Behaviors, Signal, SupervisorStrat
 use fraktor_actor_typed::context::ActorContext;
 use fraktor_actor_typed::props::Props;
 use fraktor_testkit::fraktorspec::FraktorSpec;
-use fraktor_testkit_typed::TestException;
+use fraktor_testkit_typed::TestError;
 use serde::Deserialize;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -89,7 +89,7 @@ enum ParentCmd {
 enum TypedChildMsg {
   Hello(&'static str),
   Fail,
-  Throw(Arc<TestException>),
+  Throw(Arc<TestError>),
 }
 
 #[derive(Default)]
@@ -99,7 +99,7 @@ struct Shared {
   classic_starts: AtomicUsize,
   adapted_starts: AtomicUsize,
   respawn: AtomicBool,
-  thrown: Mutex<Option<Arc<TestException>>>,
+  thrown: Mutex<Option<Arc<TestError>>>,
   signals: Mutex<Vec<String>>,
   handled: Mutex<Vec<String>>,
 }
@@ -133,7 +133,7 @@ impl Actor for ClassicChild {
 
   fn receive(&mut self, _context: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
     match message.downcast_ref::<&'static str>() {
-      | Some(&"fail") => panic_any(TestException::new("classic child fails")),
+      | Some(&"fail") => panic_any(TestError::new("classic child fails")),
       | Some(&"hello") => {
         let label = if self.incarnation <= 3 {
           format!("classic:raw@{}", self.incarnation)
@@ -154,7 +154,7 @@ fn classic_child(shared: &Arc<Shared>) -> ClassicProps {
 }
 
 fn failing_classic_child() -> ClassicProps {
-  ClassicProps::new(|| -> ClassicChild { panic_any(TestException::new("classic child fails to start")) })
+  ClassicProps::new(|| -> ClassicChild { panic_any(TestError::new("classic child fails to start")) })
 }
 
 fn typed_child(shared: Arc<Shared>) -> Behavior<TypedChildMsg> {
@@ -164,7 +164,7 @@ fn typed_child(shared: Arc<Shared>) -> Behavior<TypedChildMsg> {
       Ok(Behaviors::same())
     },
     | TypedChildMsg::Throw(cause) => panic_any(cause),
-    | TypedChildMsg::Fail => Err(ActorError::from(TestException::new("typed child fails"))),
+    | TypedChildMsg::Fail => Err(ActorError::from(TestError::new("typed child fails"))),
   })
 }
 
@@ -196,7 +196,7 @@ fn signal_name(shared: &Shared, terminated: &ActorRef<Infallible>, cause: Option
   if let (Child::Typed, Some(cause)) = (child, cause) {
     let thrown = shared.thrown.lock().unwrap().clone();
     if let Some(original) = thrown {
-      let same = cause.with_ref::<Arc<TestException>, _>(|value| Arc::ptr_eq(value, &original)).unwrap();
+      let same = cause.with_ref::<Arc<TestError>, _>(|value| Arc::ptr_eq(value, &original)).unwrap();
       let identity = if same == Some(true) { "original" } else { "replaced" };
       return (child, format!("ChildFailed(typed,{identity})"));
     }
@@ -266,7 +266,7 @@ struct Sibling;
 impl Actor for Sibling {
   fn receive(&mut self, _context: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.downcast_ref::<&'static str>() == Some(&"fail") {
-      return Err(ActorError::from(TestException::new("sibling fails")));
+      return Err(ActorError::from(TestError::new("sibling fails")));
     }
     Ok(())
   }
@@ -354,7 +354,7 @@ impl Harness {
       | "spawnTyped" => self.parent.tell(ParentCmd::SpawnTyped { supervised: false }),
       | "spawnSupervisedTyped" => self.parent.tell(ParentCmd::SpawnTyped { supervised: true }),
       | "throwTypedCause" => {
-        let cause = Arc::new(TestException::new("boom"));
+        let cause = Arc::new(TestError::new("boom"));
         let previous = self.shared.thrown.lock().unwrap().replace(Arc::clone(&cause));
         drop(previous);
         self.shared.typed().tell(TypedChildMsg::Throw(cause));

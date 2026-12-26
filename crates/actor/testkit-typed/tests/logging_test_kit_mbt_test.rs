@@ -33,7 +33,7 @@ use std::{
 use fraktor_actor_kernel::kernel::actor::{logging::Info, supervision::ActorError};
 use fraktor_actor_typed::behavior::Behaviors;
 use fraktor_testkit_typed::{
-  actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, TestException, TestKitSettings,
+  actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, TestError, TestKitSettings,
 };
 use serde::Deserialize;
 
@@ -123,15 +123,15 @@ impl<'a> Replay<'a> {
     Ok(next)
   }
 
-  // Has an actor fail with a `TestException` and waits until it has stopped,
+  // Has an actor fail with a `TestError` and waits until it has stopped,
   // after the kernel has logged its failure.
   fn fail_an_actor(&self, in_setup: bool) {
     let probe = self.kit.create_test_probe::<()>();
     let actor = if in_setup {
-      self.kit.spawn(Behaviors::try_setup::<(), _>(|_ctx| Err(ActorError::from(TestException::new("in setup")))))
+      self.kit.spawn(Behaviors::try_setup::<(), _>(|_ctx| Err(ActorError::from(TestError::new("in setup")))))
     } else {
       let actor =
-        self.kit.spawn(Behaviors::try_receive(|_ctx, _: ()| Err(ActorError::from(TestException::new("in receive")))));
+        self.kit.spawn(Behaviors::try_receive(|_ctx, _: ()| Err(ActorError::from(TestError::new("in receive")))));
       actor.tell(());
       actor
     };
@@ -156,7 +156,7 @@ impl<'a> Replay<'a> {
     let expectation = if by_type {
       // The custom test runs after the cause filter, so it counts only the
       // events the filter accepts.
-      LoggingTestKit::error_cause::<TestException>().with_custom(move |_| {
+      LoggingTestKit::error_cause::<TestError>().with_custom(move |_| {
         count();
         true
       })

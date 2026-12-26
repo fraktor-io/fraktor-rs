@@ -168,15 +168,15 @@ fn allow_writing_from_specific_position_to_the_file() {
 }
 
 #[derive(Debug)]
-struct TestException(&'static str);
+struct TestError(&'static str);
 
-impl fmt::Display for TestException {
+impl fmt::Display for TestError {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.write_str(self.0)
   }
 }
 
-impl Error for TestException {}
+impl Error for TestError {}
 
 #[test]
 fn complete_materialized_future_with_an_exception_when_upstream_fails() {
@@ -186,7 +186,7 @@ fn complete_materialized_future_with_an_exception_when_upstream_fails() {
       Arc::new(MapStage::try_new(
         |bytes: ByteString| {
           if bytes.contains(b'b') {
-            Err(TestException("oh no"))
+            Err(TestError("oh no"))
           } else {
             Ok(bytes)
           }
@@ -202,7 +202,7 @@ fn complete_materialized_future_with_an_exception_when_upstream_fails() {
     let error = result.value().expect("completed").expect_err("failed");
     let incomplete = error.downcast_ref::<IoOperationIncompleteError>().expect("IOOperationIncompleteException");
     assert_eq!(incomplete.count(), 1001);
-    assert_eq!(incomplete.cause().downcast_ref::<TestException>().map(|e| e.0), Some("oh no"));
+    assert_eq!(incomplete.cause().downcast_ref::<TestError>().map(|e| e.0), Some("oh no"));
     check_file_contents(f, &test_lines()[0]);
   });
 }

@@ -1,13 +1,13 @@
 {
   "issue": 1796,
-  "behavior": "ActorTestKit の系は、渡された setup の FailureDescriptions を保ったまま TestException を載せ、TestException で失敗した typed のアクターの Error に原典の getMessage に当たる文面と型名を入れる。&str・String・箱の Error は今までどおり文面を持ち、どの setup も載せない型は文面を持たない（Pekko v2.0.0 actor/FaultHandling.scala:404-412、actor/dungeon/FaultHandling.scala:256）",
+  "behavior": "ActorTestKit の系は、渡された setup の FailureDescriptions を保ったまま TestError を載せ、TestError で失敗した typed のアクターの Error に原典の getMessage に当たる文面と型名を入れる。&str・String・箱の Error は今までどおり文面を持ち、どの setup も載せない型は文面を持たない（Pekko v2.0.0 actor/FaultHandling.scala:404-412、actor/dungeon/FaultHandling.scala:256）",
   "spec": "crates/actor/testkit-typed/specs/interface/failure_description_contract.qnt",
   "module": "failure_description",
   "run": "bugKitListsNoTestExceptionTest",
   "replay": "failure-description",
   "evidence": {
-    "operation": "setup を渡さずに作った ActorTestKit で、TestException::new(\"test exception\") で panic する typed のアクターにメッセージを送る",
-    "observation": "系が発行する Error の message() は test exception、cause_name() は TestException の型名になる。修正前（系が TestException を載せない）は文面が空で、StashSpec の LoggingTestKit の期待が時間切れになった",
+    "operation": "setup を渡さずに作った ActorTestKit で、TestError::new(\"test exception\") で panic する typed のアクターにメッセージを送る",
+    "observation": "系が発行する Error の message() は test exception、cause_name() は TestError の型名になる。修正前（系が TestError を載せない）は文面が空で、StashSpec の LoggingTestKit の期待が時間切れになった",
     "pending": {
       "quint": "bugKitListsNoTestExceptionTest が quint test で testExceptionDescribed と invariant の破れを示し、quint run（2000 本・6 手・seed 0x1796）で正の仕様に違反が無いこと（#2580 で経路の軸を足した後は 2000 本・8 手）を手元で確かめた。CI の記録はまだない",
       "rust": "再生 failure-description-mutants の initKitListsNothing が、panicWith の described で系と分かれることを確かめる。CI の記録はまだない",

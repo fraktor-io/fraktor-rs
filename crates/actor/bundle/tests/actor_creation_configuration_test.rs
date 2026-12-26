@@ -37,7 +37,7 @@ use fraktor_actor_kernel::kernel::actor::dispatch_settings::{
   DispatchSettings, MailboxDefinition, MailboxKind, MailboxRequirement, MailboxSemantics, PushTimeout,
 };
 use fraktor_actor_kernel::kernel::actor::error::ActorCreationError;
-use fraktor_actor_kernel::kernel::actor::error::ConfigurationException;
+use fraktor_actor_kernel::kernel::actor::error::ConfigurationError;
 use fraktor_actor_kernel::kernel::actor::error::IllegalStateException;
 use fraktor_actor_kernel::kernel::actor::error::InvalidActorNameException;
 use fraktor_actor_kernel::kernel::actor::logging::{Debug, Error as ErrorEvent, LogEvent};
@@ -109,7 +109,7 @@ fn invalid_recipes(both: bool) -> Vec<(&'static str, Props, Arc<AtomicUsize>)> {
 fn assert_configuration(result: Result<ActorRef, ActorCreationError>, id: &str) {
   match result {
     | Err(error) => {
-      assert!(error.is::<ConfigurationException>(), "expected ConfigurationException, got {error:?}");
+      assert!(error.is::<ConfigurationError>(), "expected ConfigurationError, got {error:?}");
       assert!(!error.is::<InvalidActorNameException>(), "Configuration must not match InvalidActorNameException");
       assert!(!error.is::<IllegalStateException>(), "Configuration must not match IllegalStateException");
       match error {
@@ -126,7 +126,7 @@ fn assert_invalid_name(result: Result<ActorRef, ActorCreationError>, expected: I
     | Err(error) => {
       assert!(error.is::<InvalidActorNameException>(), "expected InvalidActorNameException, got {error:?}");
       assert!(!error.is::<IllegalStateException>(), "InvalidName must not match IllegalStateException");
-      assert!(!error.is::<ConfigurationException>(), "InvalidName must not match ConfigurationException");
+      assert!(!error.is::<ConfigurationError>(), "InvalidName must not match ConfigurationError");
       match error {
         | ActorCreationError::InvalidName(inner) => assert_eq!(inner, expected),
         | other => panic!("expected {expected}, got {other:?}"),
@@ -141,7 +141,7 @@ fn assert_illegal_state(result: Result<ActorRef, ActorCreationError>, expected: 
     | Err(error) => {
       assert!(error.is::<IllegalStateException>(), "expected IllegalStateException, got {error:?}");
       assert!(!error.is::<InvalidActorNameException>(), "IllegalState must not match InvalidActorNameException");
-      assert!(!error.is::<ConfigurationException>(), "IllegalState must not match ConfigurationException");
+      assert!(!error.is::<ConfigurationError>(), "IllegalState must not match ConfigurationError");
       match error {
         | ActorCreationError::IllegalState(inner) => assert_eq!(inner, expected),
         | other => panic!("expected {expected}, got {other:?}"),
@@ -453,7 +453,7 @@ fn cross_table_alias_to_balancing_dispatcher_is_rejected_for_router_head() {
   let router = RouterConfig::new(PoolKind::RoundRobin, 5).with_router_dispatcher("bal-alias");
   let error = match system.actor_of_named(Props::empty().with_router(router), "router") {
     | Err(ActorCreationError::Configuration(error)) => error,
-    | other => panic!("expected ConfigurationException for aliased balancing router head, got {other:?}"),
+    | other => panic!("expected ConfigurationError for aliased balancing router head, got {other:?}"),
   };
   assert_eq!(
     error.to_string(),
@@ -481,13 +481,13 @@ fn unknown_mailbox_wraps_inner_cause_in_configuration_exception_and_creation_err
 
   assert_eq!(creation_error.to_string(), expected_outer);
   let forwarded_source =
-    creation_error.source().expect("ActorCreationError::source must forward ConfigurationException::source");
+    creation_error.source().expect("ActorCreationError::source must forward ConfigurationError::source");
   assert_eq!(forwarded_source.to_string(), expected_inner);
 
   match creation_error {
     | ActorCreationError::Configuration(config_error) => {
       assert_eq!(config_error.to_string(), expected_outer);
-      let inner = config_error.source().expect("ConfigurationException::source must hold the mailbox error");
+      let inner = config_error.source().expect("ConfigurationError::source must hold the mailbox error");
       assert_eq!(inner.to_string(), expected_inner);
       assert!(inner.source().is_none());
       assert!(
@@ -529,13 +529,13 @@ fn broken_dispatcher_alias_wraps_inner_cause_in_configuration_exception_and_crea
 
     assert_eq!(creation_error.to_string(), expected_outer);
     let forwarded_source =
-      creation_error.source().expect("ActorCreationError::source must forward ConfigurationException::source");
+      creation_error.source().expect("ActorCreationError::source must forward ConfigurationError::source");
     assert_eq!(forwarded_source.to_string(), expected_inner);
 
     match creation_error {
       | ActorCreationError::Configuration(config_error) => {
         assert_eq!(config_error.to_string(), expected_outer);
-        let inner = config_error.source().expect("ConfigurationException::source must hold alias error");
+        let inner = config_error.source().expect("ConfigurationError::source must hold alias error");
         assert_eq!(inner.to_string(), expected_inner);
         assert!(inner.source().is_none());
         assert!(
@@ -564,7 +564,7 @@ fn undefined_dispatcher_has_no_source_and_preserves_debug_format() {
     | ActorCreationError::Configuration(config_error) => {
       assert_eq!(config_error.to_string(), expected);
       assert!(config_error.source().is_none());
-      assert_eq!(format!("{config_error:?}"), format!("ConfigurationException({expected:?})"));
+      assert_eq!(format!("{config_error:?}"), format!("ConfigurationError({expected:?})"));
     },
     | other => panic!("expected Configuration variant, got {other:?}"),
   }
@@ -578,16 +578,16 @@ fn undefined_dispatcher_has_no_source_and_preserves_debug_format() {
 
 #[test]
 fn configuration_exception_with_source_preserves_equality_debug_and_error_chain() {
-  let leaf = ConfigurationException::new("leaf".to_string());
-  let wrapped = ConfigurationException::with_source("outer".to_string(), leaf.clone());
-  let plain = ConfigurationException::new("outer".to_string());
+  let leaf = ConfigurationError::new("leaf".to_string());
+  let wrapped = ConfigurationError::with_source("outer".to_string(), leaf.clone());
+  let plain = ConfigurationError::new("outer".to_string());
 
   assert_ne!(wrapped, plain);
-  assert_eq!(wrapped, ConfigurationException::with_source("outer".to_string(), leaf));
+  assert_eq!(wrapped, ConfigurationError::with_source("outer".to_string(), leaf));
   assert_eq!(wrapped.to_string(), "outer");
   assert_eq!(wrapped.source().map(ToString::to_string).as_deref(), Some("leaf"));
-  assert_eq!(format!("{plain:?}"), "ConfigurationException(\"outer\")");
-  assert_eq!(format!("{wrapped:?}"), "ConfigurationException(\"outer\", ConfigurationException(\"leaf\"))");
+  assert_eq!(format!("{plain:?}"), "ConfigurationError(\"outer\")");
+  assert_eq!(format!("{wrapped:?}"), "ConfigurationError(\"outer\", ConfigurationError(\"leaf\"))");
 
   let creation_error = ActorCreationError::from(wrapped);
   assert_eq!(creation_error.source().map(ToString::to_string).as_deref(), Some("leaf"));
@@ -1153,7 +1153,7 @@ fn context_actor_of_prioritizes_termination_and_name_errors_over_router_configur
     | Err(error) => {
       assert!(error.is::<InvalidActorNameException>(), "expected InvalidActorNameException, got {error:?}");
       assert!(!error.is::<IllegalStateException>(), "InvalidName must not match IllegalStateException");
-      assert!(!error.is::<ConfigurationException>(), "InvalidName must not match ConfigurationException");
+      assert!(!error.is::<ConfigurationError>(), "InvalidName must not match ConfigurationError");
       assert!(matches!(error, ActorCreationError::InvalidName(_)), "expected InvalidName, got {error:?}");
     },
     | other => panic!("expected InvalidName for syntax error, got {other:?}"),
@@ -1394,7 +1394,7 @@ fn mailbox_system(name: &str, factory: Arc<dyn MessageQueueFactory>) -> ActorSys
 fn assert_thrown_queue(result: Result<ActorRef, ActorCreationError>, expected: &str) {
   let error = match result {
     | Err(ActorCreationError::Configuration(error)) => error,
-    | other => panic!("expected ConfigurationException for a throwing mailbox, got {other:?}"),
+    | other => panic!("expected ConfigurationError for a throwing mailbox, got {other:?}"),
   };
   assert_eq!(error.to_string(), expected);
   assert_eq!(error.with_cause_ref::<DeliberateFailure, _>(|cause| *cause == FAILURE), Ok(Some(true)));
@@ -1696,7 +1696,7 @@ fn weak_handle_child_of_a_router_head_whose_mailbox_throws_is_refused_with_the_t
 
   let error = match refused {
     | Err(ActorCreationError::Configuration(error)) => error,
-    | other => panic!("expected ConfigurationException for a throwing mailbox, got {other:?}"),
+    | other => panic!("expected ConfigurationError for a throwing mailbox, got {other:?}"),
   };
   assert!(
     error.to_string().starts_with(
@@ -1721,13 +1721,13 @@ impl MessageQueueFactory for ThrowsAfter {
 }
 
 // A routee is created by the head's `context.actorOf`, whose refusal fails
-// the router's creation with a ConfigurationException naming the router's and
+// the router's creation with a ConfigurationError naming the router's and
 // the routees' configuration (ActorRefProvider.scala L745-762). Nothing stays
 // registered, so the name is free again.
 fn assert_refused_routee_queue(result: Result<ActorRef, ActorCreationError>, head: &str) {
   let error = match result {
     | Err(ActorCreationError::Configuration(error)) => error,
-    | other => panic!("expected ConfigurationException for a throwing routee mailbox, got {other:?}"),
+    | other => panic!("expected ConfigurationError for a throwing routee mailbox, got {other:?}"),
   };
   assert_eq!(
     error.to_string(),
@@ -1737,7 +1737,7 @@ fn assert_refused_routee_queue(result: Result<ActorRef, ActorCreationError>, hea
   );
   let routee = error
     .source()
-    .and_then(|source| source.downcast_ref::<ConfigurationException>())
+    .and_then(|source| source.downcast_ref::<ConfigurationError>())
     .expect("the routee's refusal is the cause");
   let prefix = format!("configuration problem while creating [{head}/$");
   assert!(routee.to_string().starts_with(&prefix), "unexpected routee message: {routee}");
@@ -1771,7 +1771,7 @@ fn top_level_pool_whose_routee_mailbox_throws_fails_the_user_guardian() {
   assert_eq!(first.log_source(), "LocalActorRefProvider");
   assert_eq!(first.message(), Some("guardian failed, shutting down system"));
   let refusal = first
-    .with_cause_ref::<ConfigurationException, _>(|error| error.to_string())
+    .with_cause_ref::<ConfigurationError, _>(|error| error.to_string())
     .expect("the cause is readable")
     .expect("the cause is the refusal of the routee");
   // Nothing wraps what `cell.start()` throws, so the refusal is the routee's own.
@@ -2139,7 +2139,7 @@ fn assert_router_refusal(
   let error = match result {
     | Err(ActorCreationError::Configuration(error)) => error,
     | other => panic!(
-      "expected ConfigurationException for path={expected_path} head={expected_head_dispatcher} routee={expected_routee_dispatcher} mailbox={expected_mailbox}, got {other:?}"
+      "expected ConfigurationError for path={expected_path} head={expected_head_dispatcher} routee={expected_routee_dispatcher} mailbox={expected_mailbox}, got {other:?}"
     ),
   };
   let expected_outer = format!(
@@ -2282,7 +2282,7 @@ fn router_configuration_refusals_use_router_text_and_pekko_order() {
   // Plain actor error text remains unchanged (`ActorRefProvider.scala:723-725`).
   let plain = match system.actor_of_named(Props::empty().with_mailbox("missing"), "plain") {
     | Err(ActorCreationError::Configuration(error)) => error,
-    | other => panic!("expected plain ConfigurationException, got {other:?}"),
+    | other => panic!("expected plain ConfigurationError, got {other:?}"),
   };
   assert_eq!(
     plain.to_string(),

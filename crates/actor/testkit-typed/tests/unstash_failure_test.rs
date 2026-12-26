@@ -40,7 +40,7 @@ use fraktor_actor_typed::{
   stash::StashBuffer,
 };
 use fraktor_testkit_typed::{
-  actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestException,
+  actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestError,
 };
 
 const LAYER: &str = "] when unstashing in [";
@@ -297,7 +297,7 @@ fn a_group_router_wraps_the_failure_of_a_message_it_stashed() {
       let other = ServiceKey::<String>::new("other");
       ctx.self_ref().tell(Listing::new(&other, Vec::<ActorRef<String>>::new()));
       let router = Routers::group(key.clone())
-        .with_consistent_hashing_routing(2, |_message: &Listing| panic_any(TestException::new("no key")));
+        .with_consistent_hashing_routing(2, |_message: &Listing| panic_any(TestError::new("no key")));
       let inside = inside.clone();
       Behaviors::intercept(move || FailureReporter(inside.clone()), router.into())
     }));
@@ -305,13 +305,13 @@ fn a_group_router_wraps_the_failure_of_a_message_it_stashed() {
     Behaviors::receive_signal(move |_ctx, signal| {
       if let Signal::ChildFailed(failed) = signal {
         let cause = failed.cause();
-        outside.tell(format!("{}:{}", cause.is::<TestException>(), cause.message().unwrap_or("no text")));
+        outside.tell(format!("{}:{}", cause.is::<TestError>(), cause.message().unwrap_or("no text")));
       }
       Behaviors::same()
     })
   }));
   let inside = seen.receive_message();
-  assert!(inside.contains("TestException: no key] when") && inside.matches(LAYER).count() == 1, "{inside}");
+  assert!(inside.contains("TestError: no key] when") && inside.matches(LAYER).count() == 1, "{inside}");
   assert_eq!(seen.receive_message(), "true:no key");
 }
 
@@ -351,7 +351,7 @@ fn homogeneous_interceptor_receives_post_stop_after_unstash_panic_and_stop_super
     let inner_probe = events.actor_ref().clone();
     let outer_probe = events.actor_ref().clone();
     let failing_inner = Behaviors::receive_with_signal(
-      |_ctx, _msg: &'static str| panic_any(TestException::new("unstash boom")),
+      |_ctx, _msg: &'static str| panic_any(TestError::new("unstash boom")),
       move |_ctx, signal| {
         if *signal == Signal::PostStop {
           inner_probe.tell(String::from("inner-post-stop"));
@@ -367,7 +367,7 @@ fn homogeneous_interceptor_receives_post_stop_after_unstash_panic_and_stop_super
       })
     });
     let core = if supervised {
-      Behaviors::supervise(stashing).on_failure::<TestException>(SupervisorStrategy::stop())
+      Behaviors::supervise(stashing).on_failure::<TestError>(SupervisorStrategy::stop())
     } else {
       stashing
     };
@@ -386,7 +386,7 @@ fn homogeneous_interceptor_preserves_pre_restart_with_restart_supervisor_on_unst
   let inner_probe = events.actor_ref().clone();
   let outer_probe = events.actor_ref().clone();
   let failing_inner = Behaviors::receive_with_signal(
-    |_ctx, _msg: &'static str| panic_any(TestException::new("unstash restart boom")),
+    |_ctx, _msg: &'static str| panic_any(TestError::new("unstash restart boom")),
     move |_ctx, signal| {
       if *signal == Signal::PreRestart {
         inner_probe.tell(String::from("inner-pre-restart"));
@@ -404,7 +404,7 @@ fn homogeneous_interceptor_preserves_pre_restart_with_restart_supervisor_on_unst
       stash.unstash_all(ctx, failing_inner.clone())
     })
   });
-  let supervised = Behaviors::supervise(stashing).on_failure::<TestException>(SupervisorStrategy::restart());
+  let supervised = Behaviors::supervise(stashing).on_failure::<TestError>(SupervisorStrategy::restart());
   let actor = kit.spawn(Behaviors::intercept(move || SignalRecorder(outer_probe.clone()), supervised));
   actor.tell("boom");
   events.expect_message(String::from("inner-pre-restart"));

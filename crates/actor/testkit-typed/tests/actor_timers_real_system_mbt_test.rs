@@ -51,7 +51,7 @@ use fraktor_actor_typed::{
   context::ActorContext,
   timer::TimerScheduler,
 };
-use fraktor_testkit_typed::TestException;
+use fraktor_testkit_typed::TestError;
 use serde::Deserialize;
 
 const TICK: Duration = Duration::from_millis(10);
@@ -129,7 +129,7 @@ fn timer_actor(observed: Arc<Mutex<Observed>>) -> Behavior<Command> {
           },
           | Command::Restart { rearm } => {
             observed.rearm = rearm;
-            return Err(ActorError::from(TestException::new("restart timer actor")));
+            return Err(ActorError::from(TestError::new("restart timer actor")));
           },
           | Command::FailTimerSetup { key, generation } => failing_timer_setup(key, generation),
           | Command::Stop => Behaviors::stopped(),
@@ -153,14 +153,14 @@ fn timer_actor(observed: Arc<Mutex<Observed>>) -> Behavior<Command> {
   });
   // The replay steps individual deliveries, including ones that discard a TimerMsg.
   let restart = SupervisorStrategy::restart().with_logging_enabled(false);
-  Behaviors::supervise(behavior).on_failure::<TestException>(restart)
+  Behaviors::supervise(behavior).on_failure::<TestError>(restart)
 }
 
 fn failing_timer_setup(key: &'static str, generation: u64) -> Behavior<Command> {
   Behaviors::with_timers(move |timers: TimerScheduler<Command>| {
     // The first tick is queued now and the next reservation is still live.
     timers.start_timer_with_fixed_delay_with_initial(key, Command::Tick { key, generation }, Duration::ZERO, DELAY);
-    panic_any(TestException::new("timer factory failed"));
+    panic_any(TestError::new("timer factory failed"));
   })
 }
 

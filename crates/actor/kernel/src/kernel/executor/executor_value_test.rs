@@ -8175,7 +8175,7 @@ fn function_ref_removal_checks_the_parent_incarnation() {
 mod actor_creation_configuration {
   use super::*;
   use crate::kernel::actor::dispatch_settings::MailboxDefinition;
-  use crate::kernel::actor::error::ConfigurationException;
+  use crate::kernel::actor::error::ConfigurationError;
   use crate::kernel::actor::error::IllegalStateException;
   use crate::kernel::actor::setup::ActorSystemSetup;
 
@@ -8567,7 +8567,7 @@ mod actor_creation_configuration {
       assert_eq!(error, ActorCreationError::IllegalState(IllegalStateException::terminating()));
       assert!(error.is::<IllegalStateException>());
       assert!(!error.is::<InvalidActorNameException>());
-      assert!(!error.is::<ConfigurationException>());
+      assert!(!error.is::<ConfigurationError>());
       assert_eq!(error.to_string(), "cannot create children while terminating or terminated");
     }
   }

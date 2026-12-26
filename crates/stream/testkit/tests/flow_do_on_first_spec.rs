@@ -131,7 +131,7 @@ fn resume_drops_the_first_element_and_does_not_retry_f() {
   let counter = count.clone();
   let stage = DoOnFirstStage::try_new(move |_: &i32| {
     if counter.fetch_add(1, Ordering::SeqCst) + 1 == 1 {
-      Err(TestException("doOnFirst-resume"))
+      Err(TestError("doOnFirst-resume"))
     } else {
       Ok(())
     }
@@ -146,7 +146,7 @@ fn restart_re_arms_so_f_is_retried_on_the_next_element() {
   let counter = count.clone();
   let stage = DoOnFirstStage::try_new(move |_: &i32| {
     counter.fetch_add(1, Ordering::SeqCst);
-    Err(TestException("doOnFirst-restart"))
+    Err(TestError("doOnFirst-restart"))
   });
   assert_eq!(run_seq(3, supervised(stage, SupervisionDecider::restarting())).unwrap(), Vec::<i32>::new());
   assert_eq!(count.load(Ordering::SeqCst), 3);
@@ -158,7 +158,7 @@ fn restart_and_continue_with_pass_through_once_f_succeeds_on_retry() {
   let counter = count.clone();
   let stage = DoOnFirstStage::try_new(move |_: &i32| {
     if counter.fetch_add(1, Ordering::SeqCst) + 1 == 1 {
-      Err(TestException("doOnFirst-restart-then-ok"))
+      Err(TestError("doOnFirst-restart-then-ok"))
     } else {
       Ok(())
     }
@@ -167,4 +167,4 @@ fn restart_and_continue_with_pass_through_once_f_succeeds_on_retry() {
   assert_eq!(count.load(Ordering::SeqCst), 2);
 }
 
-test_error!(TestException);
+test_error!(TestError);

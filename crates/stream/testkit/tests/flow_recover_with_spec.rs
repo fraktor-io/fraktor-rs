@@ -59,13 +59,13 @@ macro_rules! test_error {
   };
 }
 
-test_error!(TestException);
+test_error!(TestError);
 test_error!(IndexOutOfBoundsException);
 test_error!(IllegalArgumentException);
 test_error!(IllegalStateException);
 
 fn ex() -> StreamError {
-  StreamError::from_error(TestException("ex"))
+  StreamError::from_error(TestError("ex"))
 }
 
 fn is<E: Error + 'static>(e: &StreamError) -> bool {
@@ -176,7 +176,7 @@ fn failed_stream_if_handler_is_not_for_such_exception_type() {
     RecoverWithStage::new(|e: &StreamError| is::<IndexOutOfBoundsException>(e).then(|| RecoverSource::single(0))),
   );
   probe.request(1).expect_next(1).request(1);
-  assert!(is::<TestException>(&probe.expect_error()));
+  assert!(is::<TestError>(&probe.expect_error()));
 }
 
 #[test]
@@ -248,7 +248,7 @@ fn terminate_with_exception_if_partial_function_fails_to_match_after_an_alternat
   });
   let mut probe = run_mapped(3, 3, index_out_of_bounds, recover);
   probe.request(2).expect_next_n([1, 2]).request(1).expect_next_n([11]).request(1);
-  assert!(is::<TestException>(&probe.expect_error()));
+  assert!(is::<TestError>(&probe.expect_error()));
 }
 
 #[test]
@@ -256,14 +256,14 @@ fn terminate_with_exception_after_set_number_of_retries() {
   let recover = RecoverWithStage::with_retries(3, |_| Some(mapped_graph(vec![11, 22, 33], 33, ex)));
   let mut probe = run_mapped(3, 3, index_out_of_bounds, recover);
   probe.request(100).expect_next_n([1, 2]).expect_next_n([11, 22]).expect_next_n([11, 22]).expect_next_n([11, 22]);
-  assert!(is::<TestException>(&probe.expect_error()));
+  assert!(is::<TestError>(&probe.expect_error()));
 }
 
 #[test]
 fn terminate_with_exception_after_set_number_of_retries_with_failed_source() {
   let mut probe = run_failed(RecoverWithStage::with_retries(3, |_| Some(RecoverSource::failed(ex()))));
   probe.request(1);
-  assert!(is::<TestException>(&probe.expect_error()));
+  assert!(is::<TestError>(&probe.expect_error()));
 }
 
 #[test]
@@ -288,7 +288,7 @@ fn exhaust_retries_with_failed_source_and_then_fail() {
     Some(RecoverSource::failed(ex()))
   }));
   probe.request(1);
-  assert!(is::<TestException>(&probe.expect_error()));
+  assert!(is::<TestError>(&probe.expect_error()));
   assert_eq!(count.load(Ordering::SeqCst), 3);
 }
 
@@ -297,7 +297,7 @@ fn not_attempt_recovering_when_attempts_is_zero() {
   let mut probe =
     run_mapped(3, 3, ex, RecoverWithStage::with_retries(0, |_| Some(RecoverSource::from_vec(vec![22, 33]))));
   probe.request(100).expect_next_n([1, 2]);
-  assert!(is::<TestException>(&probe.expect_error()));
+  assert!(is::<TestError>(&probe.expect_error()));
 }
 
 #[test]
@@ -330,11 +330,10 @@ fn fail_correctly_when_materialization_of_recover_source_fails() {
   let slot = outcome.clone();
   let sink = OnCompleteSink::<i32>::new(move |result| *slot.lock().unwrap() = Some(result.map_err(|e| e.to_string())));
   let recover = RecoverWithStage::<i32>::with_retries(1, |e: &StreamError| {
-    is::<TestException>(e)
-      .then(|| RecoverSource::failing_materialization(StreamError::from_error(TestException("fail!"))))
+    is::<TestError>(e).then(|| RecoverSource::failing_materialization(StreamError::from_error(TestError("fail!"))))
   });
   let _probe = LinearStreamProbe::<i32, i32>::scripted_to_sink(
-    vec![Err(StreamError::from_error(TestException("trigger")))],
+    vec![Err(StreamError::from_error(TestError("trigger")))],
     vec![Arc::new(recover)],
     &sink,
     &Attributes::none(),
@@ -345,7 +344,7 @@ fn fail_correctly_when_materialization_of_recover_source_fails() {
 #[test]
 fn fail_when_failed_source_carries_an_exception_not_matched_by_the_partial_function() {
   let mut probe = run_failed(RecoverWithStage::with_retries(3, |e: &StreamError| {
-    is::<TestException>(e).then(|| RecoverSource::failed(StreamError::from_error(IllegalArgumentException("ex2"))))
+    is::<TestError>(e).then(|| RecoverSource::failed(StreamError::from_error(IllegalArgumentException("ex2"))))
   }));
   probe.request(1);
   assert!(is::<IllegalArgumentException>(&probe.expect_error()));
@@ -374,7 +373,7 @@ fn fail_after_exactly_one_retry_with_failed_source_and_recover_with_retries_one(
     Some(RecoverSource::failed(ex()))
   }));
   probe.request(1);
-  assert!(is::<TestException>(&probe.expect_error()));
+  assert!(is::<TestError>(&probe.expect_error()));
   assert_eq!(count.load(Ordering::SeqCst), 1);
 }
 
@@ -391,7 +390,7 @@ fn terminate_after_set_number_of_retries_with_iterable_source() {
   let recover = RecoverWithStage::with_retries(2, |_| Some(mapped_graph(vec![11, 22, 33], 33, ex)));
   let mut probe = run_mapped(3, 3, ex, recover);
   probe.request(100).expect_next_n([1, 2]).expect_next_n([11, 22]).expect_next_n([11, 22]);
-  assert!(is::<TestException>(&probe.expect_error()));
+  assert!(is::<TestError>(&probe.expect_error()));
 }
 
 #[test]
@@ -441,7 +440,7 @@ fn recover_with_failed_source_carrying_different_exception_types() {
   let count = counter();
   let c = count.clone();
   // `case _: RuntimeException`: both `ex` and `ex2` (`IllegalStateException`) are runtime exceptions.
-  let runtime = |e: &StreamError| is::<TestException>(e) || is::<IllegalStateException>(e);
+  let runtime = |e: &StreamError| is::<TestError>(e) || is::<IllegalStateException>(e);
   run_failed(RecoverWithStage::with_retries(5, move |e: &StreamError| {
     runtime(e).then(|| {
       if increment(&c) < 3 {

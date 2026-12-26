@@ -7,7 +7,7 @@
   "replay": "rejected-actor-start",
   "evidence": {
     "operation": "Create a pool whose second routee is refused, one whose added routee is refused and one whose resizer fails, and send the first routee a message after the refusal",
-    "observation": "Each router is refused with a ConfigurationException and frees its name, and its first routee answers",
+    "observation": "Each router is refused with a ConfigurationError and frees its name, and its first routee answers",
     "pending": {
       "quint": "Locally, quint test passes partlyStartedPoolKeepsRouteesTest and the mutant run. The CI Apalache job URL is filled in after merge.",
       "reach": "Locally, rejected_actor_start_matches_quint passes in live and cache mode. The CI job URL is filled in after merge.",

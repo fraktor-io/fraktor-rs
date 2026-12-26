@@ -31,7 +31,7 @@ use crate::kernel::{
 /// takes the section's router, which keeps the resizer and the strategy of
 /// this value when the section sets none, as `overrideUnsetConfig` does with
 /// a `FromConfig`, which is a pool. With no section, or a `from-code` one, the
-/// creation is refused with a `ConfigurationException`.
+/// creation is refused with a `ConfigurationError`.
 #[derive(Clone, Debug, Default)]
 pub struct FromConfig {
   /// The dispatcher of the router head, when one is named. A section

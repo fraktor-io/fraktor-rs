@@ -19,7 +19,7 @@
 use alloc::string::String;
 use core::fmt;
 
-use crate::kernel::actor::error::ConfigurationException;
+use crate::kernel::actor::error::ConfigurationError;
 use core::error;
 
 /// The reason a [`CoordinatedShutdownConfig`](super::CoordinatedShutdownConfig)
@@ -35,7 +35,7 @@ pub enum CoordinatedShutdownSettingsError {
   /// for `run-by-actor-system-terminate=on` with
   /// `terminate-actor-system=off`
   /// (`actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:473-480`).
-  Configuration(ConfigurationException),
+  Configuration(ConfigurationError),
   /// A phase depends transitively on itself.
   ///
   /// Mirrors the `IllegalArgumentException` `topologicalSort` throws

@@ -34,7 +34,7 @@ use std::{
 
 use fraktor_actor_kernel::kernel::actor::logging::{LogClass, LogLevel, LogPublisher};
 use fraktor_actor_typed::behavior::{Behavior, Behaviors};
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, TestException};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, TestError};
 
 /// The class whose logger the original's `log` is.
 struct TestAppenderSpec;
@@ -78,8 +78,8 @@ fn test_appender_and_logging_event_filter_must_filter_errors_without_cause() {
 fn test_appender_and_logging_event_filter_must_filter_errors_with_cause() {
   let mut kit = ActorTestKit::new("TestAppenderSpec");
   let log = logger::<TestAppenderSpec>(&kit);
-  LoggingTestKit::error("err").with_cause::<TestException>().expect(kit.system(), || {
-    log.error(Arc::new(TestException::new("an error")), "err", NO_ARGS);
+  LoggingTestKit::error("err").with_cause::<TestError>().expect(kit.system(), || {
+    log.error(Arc::new(TestError::new("an error")), "err", NO_ARGS);
   });
   kit.shutdown_test_kit();
 }

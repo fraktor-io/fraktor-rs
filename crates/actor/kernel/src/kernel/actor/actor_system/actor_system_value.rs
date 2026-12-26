@@ -43,7 +43,7 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdow
 use crate::kernel::actor::actor_system::extensions::ExtensionAccess;
 use crate::kernel::actor::actor_system::termination::TerminationFuture;
 use crate::kernel::actor::actor_system::weak_actor_system::WeakActorSystem;
-use crate::kernel::actor::actor_system::RejectedExecutionException;
+use crate::kernel::actor::actor_system::RejectedExecutionError;
 use crate::kernel::actor::actor_system::SystemPlatform;
 use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::dead_letter::DeadLetterLogLimit;
@@ -668,9 +668,9 @@ impl ActorSystem {
   ///
   /// # Errors
   ///
-  /// Returns [`RejectedExecutionException`] when the system has already
+  /// Returns [`RejectedExecutionError`] when the system has already
   /// terminated or has begun running its callbacks.
-  pub fn register_on_termination<F>(&self, callback: F) -> Result<(), RejectedExecutionException>
+  pub fn register_on_termination<F>(&self, callback: F) -> Result<(), RejectedExecutionError>
   where
     F: FnOnce() + Send + 'static,
   {

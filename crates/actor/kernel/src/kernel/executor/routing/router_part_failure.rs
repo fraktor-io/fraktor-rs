@@ -26,7 +26,7 @@ use alloc::boxed::Box;
 
 use fraktor_actor_port::PanicPayload;
 
-use crate::kernel::actor::actor_system::RejectedExecutionException;
+use crate::kernel::actor::actor_system::RejectedExecutionError;
 use crate::kernel::actor::error::ActorCreationError;
 use crate::kernel::execution_host::catch_unwind;
 use crate::kernel::executor::spawn::StartFailure;
@@ -34,7 +34,7 @@ use crate::kernel::executor::spawn::StartFailure;
 /// Why the head or a routee of a router could not be created.
 pub(super) enum RouterPartFailure {
   /// What `RoutedActorRef.initialize` throws, which becomes the cause of a
-  /// `ConfigurationException` (`ActorRefProvider.scala:752-762`): the dispatcher
+  /// `ConfigurationError` (`ActorRefProvider.scala:752-762`): the dispatcher
   /// refused the first run, or could not make its executor.
   Thrown(PanicPayload),
   /// The creation was refused before anything was started.
@@ -64,7 +64,7 @@ impl RouterPartFailure {
 impl From<RouterPartFailure> for StartFailure {
   fn from(failure: RouterPartFailure) -> Self {
     match failure {
-      | RouterPartFailure::Thrown(payload) => match payload.downcast::<RejectedExecutionException>() {
+      | RouterPartFailure::Thrown(payload) => match payload.downcast::<RejectedExecutionError>() {
         | Ok(rejected) => Self::Rejected(*rejected),
         | Err(payload) => Self::Thrown(payload),
       },

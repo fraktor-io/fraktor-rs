@@ -57,7 +57,7 @@ use fraktor_actor_typed::receptionist::ServiceKey;
 use fraktor_actor_typed::routing::Routers;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_kit::TestProbe;
-use fraktor_testkit_typed::TestException;
+use fraktor_testkit_typed::TestError;
 
 #[derive(Clone, Copy, Debug)]
 enum ChildMsg {
@@ -65,7 +65,7 @@ enum ChildMsg {
 }
 
 fn failing_child() -> Behavior<ChildMsg> {
-  Behaviors::try_receive_message(|ChildMsg::Fail| Err(ActorError::from(TestException::new("child fails"))))
+  Behaviors::try_receive_message(|ChildMsg::Fail| Err(ActorError::from(TestError::new("child fails"))))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -90,7 +90,7 @@ struct Sibling;
 impl Actor for Sibling {
   fn receive(&mut self, _context: &mut ClassicActorContext<'_>, message: Message) -> Result<(), ActorError> {
     if message.downcast_ref::<&'static str>() == Some(&"fail") {
-      return Err(ActorError::from(TestException::new("sibling fails")));
+      return Err(ActorError::from(TestError::new("sibling fails")));
     }
     Ok(())
   }
@@ -234,7 +234,7 @@ fn an_adapted_typed_actor_that_stops_itself_sends_post_stop_to_the_behavior_a_fa
           let active = Behaviors::try_receive_with_signal(
             move |_context, inner: &'static str| {
               if inner == "boom" {
-                return Err(ActorError::from(TestException::new("unstash boom")));
+                return Err(ActorError::from(TestError::new("unstash boom")));
               }
               Ok(Behaviors::same())
             },
@@ -282,7 +282,7 @@ fn a_classic_child_watched_through_the_classic_context_is_signalled_with_child_f
   let reports = probe.ref_handle().to_typed::<&'static str>();
   let parent = Behaviors::receive_with_signal(
     |context, _: ()| {
-      let props = ClassicProps::new(|| -> FailsToStart { panic_any(TestException::new("no start")) });
+      let props = ClassicProps::new(|| -> FailsToStart { panic_any(TestError::new("no start")) });
       let child = context.actor_of(props).expect("a kernel actor runs the behavior");
       context.to_classic(|classic| classic.watch(&child)).expect("a kernel actor runs the behavior");
       Behaviors::same()
@@ -327,7 +327,7 @@ impl Actor for AdapterParent {
     if message.downcast_ref::<&'static str>() == Some(&"spawn") {
       let adapter = Arc::clone(&self.adapter);
       let behavior = Behaviors::setup(move |context| {
-        let reference = context.message_adapter(|_: u32| -> ChildMsg { panic_any(TestException::new("adapt fails")) });
+        let reference = context.message_adapter(|_: u32| -> ChildMsg { panic_any(TestError::new("adapt fails")) });
         *adapter.lock().unwrap() = Some(reference);
         failing_child()
       });
@@ -413,12 +413,12 @@ fn a_watch_made_before_a_panicking_classic_callback_is_still_recorded() {
   let reports = probe.ref_handle().to_typed::<&'static str>();
   let parent = Behaviors::receive_with_signal(
     |context, _: ()| {
-      let props = ClassicProps::new(|| -> FailsToStart { panic_any(TestException::new("no start")) });
+      let props = ClassicProps::new(|| -> FailsToStart { panic_any(TestError::new("no start")) });
       let child = context.actor_of(props).expect("a kernel actor runs the behavior");
       let unwound = catch_unwind(AssertUnwindSafe(|| {
         context.to_classic(|classic| {
           classic.watch(&child);
-          panic_any(TestException::new("callback fails after watching"));
+          panic_any(TestError::new("callback fails after watching"));
         })
       }));
       assert!(unwound.is_err(), "the callback panicked");

@@ -1087,7 +1087,7 @@ fn check_mailbox_queue(actor: Reporter, configure: Configure<'_>, name: &str, ty
   }
 }
 
-fn expect_configuration_exception(actor: Reporter, configure: Configure<'_>, name: &str) {
+fn expect_configuration_error(actor: Reporter, configure: Configure<'_>, name: &str) {
   let result = spec_system().actor_of_named(configure((actor.props)(Received::default())), name);
   assert!(matches!(result, Err(ActorCreationError::Configuration(_))), "[{name}] was not refused: {:?}", result.err());
 }
@@ -1197,7 +1197,7 @@ fn get_an_unbounded_control_aware_message_queue_when_its_only_configured_with_re
 
 #[test]
 fn fail_to_create_actor_when_an_unbounded_dequeu_message_queue_is_configured_as_mailbox_overriding_request_mailbox() {
-  expect_configuration_exception(BOUNDED_QUEUE_REPORTING_ACTOR, &as_given, "default-unbounded-deque-override-trait");
+  expect_configuration_error(BOUNDED_QUEUE_REPORTING_ACTOR, &as_given, "default-unbounded-deque-override-trait");
 }
 
 #[test]
@@ -1207,7 +1207,7 @@ fn get_an_unbounded_message_queue_when_defined_in_dispatcher() {
 
 #[test]
 fn fail_to_create_actor_when_an_unbounded_message_queue_is_defined_in_dispatcher_overriding_request_mailbox() {
-  expect_configuration_exception(BOUNDED_QUEUE_REPORTING_ACTOR, &as_given, "unbounded-default-override-trait");
+  expect_configuration_error(BOUNDED_QUEUE_REPORTING_ACTOR, &as_given, "unbounded-default-override-trait");
 }
 
 #[test]
@@ -1255,16 +1255,12 @@ fn get_a_bounded_deque_based_message_queue_if_configured_and_required() {
 
 #[test]
 fn fail_with_a_unbounded_deque_based_message_queue_if_configured_and_required() {
-  expect_configuration_exception(STASH_QUEUE_REPORTING_ACTOR, &as_given, "bounded-deque-require-unbounded-configured");
+  expect_configuration_error(STASH_QUEUE_REPORTING_ACTOR, &as_given, "bounded-deque-require-unbounded-configured");
 }
 
 #[test]
 fn fail_with_a_bounded_deque_based_message_queue_if_not_configured() {
-  expect_configuration_exception(
-    STASH_QUEUE_REPORTING_ACTOR,
-    &as_given,
-    "bounded-deque-require-unbounded-unconfigured",
-  );
+  expect_configuration_error(STASH_QUEUE_REPORTING_ACTOR, &as_given, "bounded-deque-require-unbounded-unconfigured");
 }
 
 #[test]
@@ -1279,7 +1275,7 @@ fn get_a_bounded_deque_based_message_queue_if_configured_and_required_with_props
 
 #[test]
 fn fail_with_a_unbounded_deque_based_message_queue_if_configured_and_required_with_props() {
-  expect_configuration_exception(
+  expect_configuration_error(
     STASH_QUEUE_REPORTING_ACTOR,
     &|props| props.with_dispatcher("requiring-bounded-dispatcher").with_mailbox(UNBOUNDED_DEQUE),
     "bounded-deque-require-unbounded-configured-props",
@@ -1288,7 +1284,7 @@ fn fail_with_a_unbounded_deque_based_message_queue_if_configured_and_required_wi
 
 #[test]
 fn fail_with_a_bounded_deque_based_message_queue_if_not_configured_with_props() {
-  expect_configuration_exception(
+  expect_configuration_error(
     STASH_QUEUE_REPORTING_ACTOR,
     &|props| props.with_dispatcher("requiring-bounded-dispatcher"),
     "bounded-deque-require-unbounded-unconfigured-props",
@@ -1307,7 +1303,7 @@ fn get_a_bounded_deque_based_message_queue_if_configured_and_required_with_props
 
 #[test]
 fn fail_with_a_unbounded_deque_based_message_queue_if_configured_and_required_with_props_dispatcher() {
-  expect_configuration_exception(
+  expect_configuration_error(
     STASH_QUEUE_REPORTING_ACTOR,
     &|props| props.with_dispatcher("requiring-bounded-dispatcher"),
     "bounded-deque-require-unbounded-configured-props-disp",
@@ -1316,7 +1312,7 @@ fn fail_with_a_unbounded_deque_based_message_queue_if_configured_and_required_wi
 
 #[test]
 fn fail_with_a_bounded_deque_based_message_queue_if_not_configured_with_props_dispatcher() {
-  expect_configuration_exception(
+  expect_configuration_error(
     STASH_QUEUE_REPORTING_ACTOR,
     &|props| props.with_dispatcher("requiring-bounded-dispatcher"),
     "bounded-deque-require-unbounded-unconfigured-props-disp",
@@ -1335,7 +1331,7 @@ fn get_a_bounded_deque_based_message_queue_if_configured_and_required_with_props
 
 #[test]
 fn fail_with_a_unbounded_deque_based_message_queue_if_configured_and_required_with_props_mailbox() {
-  expect_configuration_exception(
+  expect_configuration_error(
     STASH_QUEUE_REPORTING_ACTOR,
     &|props| props.with_mailbox(UNBOUNDED_DEQUE),
     "bounded-deque-require-unbounded-configured-props-mail",
@@ -1344,7 +1340,7 @@ fn fail_with_a_unbounded_deque_based_message_queue_if_configured_and_required_wi
 
 #[test]
 fn fail_with_a_bounded_deque_based_message_queue_if_not_configured_with_props_mailbox() {
-  expect_configuration_exception(
+  expect_configuration_error(
     STASH_QUEUE_REPORTING_ACTOR,
     &as_given,
     "bounded-deque-require-unbounded-unconfigured-props-mail",

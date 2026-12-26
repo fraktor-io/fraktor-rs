@@ -271,9 +271,9 @@ impl Error for InterruptedException {}
 /// An exception the actor throws: `IndexOutOfBoundsException` or
 /// `RemoteException`.
 #[derive(Debug, Clone, Copy)]
-struct TestException(&'static str);
+struct TestError(&'static str);
 
-impl fmt::Display for TestException {
+impl fmt::Display for TestError {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.write_str(self.0)
   }
@@ -287,7 +287,7 @@ struct WaitAck(Duration, Arc<CountDownLatch>);
 struct CountDownNStop(Arc<CountDownLatch>);
 struct Interrupt;
 struct InterruptNicely(&'static str);
-struct ThrowException(TestException);
+struct ThrowException(TestError);
 struct DoubleStop;
 
 /// `DispatcherActor`: acknowledges each message in the interceptor's stats
@@ -615,9 +615,9 @@ fn continue_to_process_messages_when_exception_is_thrown() {
   let a = new_test_actor(&mut system, &interceptor);
   let f1 = a.ask(Reply("foo"));
   let f2 = a.ask(Reply("bar"));
-  let f3 = a.ask(ThrowException(TestException("IndexOutOfBoundsException")));
+  let f3 = a.ask(ThrowException(TestError("IndexOutOfBoundsException")));
   let f4 = a.ask(Reply("foo2"));
-  let f5 = a.ask(ThrowException(TestException("RemoteException")));
+  let f5 = a.ask(ThrowException(TestError("RemoteException")));
   let f6 = a.ask(Reply("bar2"));
 
   let timeout = dilated(TIMEOUT);

@@ -81,7 +81,7 @@ use crate::kernel::actor::actor_system::configuration::FatalErrorSettings;
 use crate::kernel::actor::actor_system::configuration::ShutdownHooksSettings;
 use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdownSettings;
 use crate::kernel::actor::actor_system::termination::TerminationFuture;
-use crate::kernel::actor::actor_system::RejectedExecutionException;
+use crate::kernel::actor::actor_system::RejectedExecutionError;
 use crate::kernel::actor::actor_system::SystemParts;
 use crate::kernel::actor::actor_system::SystemPlatform;
 use crate::kernel::actor::address::ActorPathExtractor;
@@ -90,7 +90,7 @@ use crate::kernel::actor::dead_letter::DeadLettersShared;
 use crate::kernel::actor::deploy::Deployer;
 use crate::kernel::actor::dispatch_settings::CapacityLimit;
 use crate::kernel::actor::dispatch_settings::DispatchSettings;
-use crate::kernel::actor::error::ActorInitializationException;
+use crate::kernel::actor::error::ActorInitializationError;
 use crate::kernel::actor::error::ActorKilledException;
 use crate::kernel::actor::error::IllegalStateException;
 use crate::kernel::actor::logging::Error;
@@ -381,13 +381,13 @@ impl SystemTerminationCallbacks {
   fn register(
     &mut self,
     callback: SystemTerminationCallback,
-  ) -> Result<(), (RejectedExecutionException, SystemTerminationCallback)> {
+  ) -> Result<(), (RejectedExecutionError, SystemTerminationCallback)> {
     match &mut self.pending {
       | Some(callbacks) => {
         callbacks.push(callback);
         Ok(())
       },
-      | None => Err((RejectedExecutionException::actor_system_already_terminated(), callback)),
+      | None => Err((RejectedExecutionError::actor_system_already_terminated(), callback)),
     }
   }
 
@@ -1359,7 +1359,7 @@ impl SharedTables {
   pub(crate) fn register_system_termination<F>(
     &self,
     callback: F,
-  ) -> Result<(), (RejectedExecutionException, SystemTerminationCallback)>
+  ) -> Result<(), (RejectedExecutionError, SystemTerminationCallback)>
   where
     F: FnOnce() + Send + 'static,
   {
@@ -2464,7 +2464,7 @@ impl SharedTables {
         self.finish_run();
         return RunOutcome::Failed {
           message: Some("the actor failed to start".to_string()),
-          cause_type: any::type_name::<ActorInitializationException>(),
+          cause_type: any::type_name::<ActorInitializationError>(),
           payload: None,
         };
       }
@@ -3192,7 +3192,7 @@ impl SharedTables {
               kind: FailureKind::Initialization,
               cause_name: ACTOR_INITIALIZATION_CAUSE,
               message: Some(message),
-              cause_type: any::type_name::<ActorInitializationException>(),
+              cause_type: any::type_name::<ActorInitializationError>(),
               cause_payload: None,
               original_actor: None,
               initialization_path: Some(Arc::new(CauseOrigin::new(self_ref.path(), wrapper))),
@@ -3215,7 +3215,7 @@ impl SharedTables {
           kind: FailureKind::Initialization,
           cause_name: ACTOR_INITIALIZATION_CAUSE,
           message,
-          cause_type: any::type_name::<ActorInitializationException>(),
+          cause_type: any::type_name::<ActorInitializationError>(),
           cause_payload: cause,
           original_actor: None,
           initialization_path: Some(Arc::new(CauseOrigin::new(self_ref.path(), wrapper))),
@@ -4537,7 +4537,7 @@ impl SharedTables {
         any::type_name::<DeathPactException>(),
         Some(ErrorCause::from_payload(Box::new(exception))),
       ),
-      | None if cause.as_ref().is_some_and(ErrorCause::is::<ActorInitializationException>) => {
+      | None if cause.as_ref().is_some_and(ErrorCause::is::<ActorInitializationError>) => {
         (FailureKind::Initialization, ACTOR_INITIALIZATION_CAUSE, message, cause_type, cause)
       },
       | None => (FailureKind::MessageHandling, cause_type, message, cause_type, cause),
@@ -6436,7 +6436,7 @@ impl Executor {
   /// `TerminationCallbacks.add` refuses (`ActorSystem.scala:1335-1363`). A
   /// refused callback never runs, and it is dropped after the lend returns so
   /// a capture whose `Drop` calls the system back returns (#1414).
-  pub(crate) fn register_on_termination<F>(executor: &Executor, callback: F) -> Result<(), RejectedExecutionException>
+  pub(crate) fn register_on_termination<F>(executor: &Executor, callback: F) -> Result<(), RejectedExecutionError>
   where
     F: FnOnce() + Send + 'static,
   {

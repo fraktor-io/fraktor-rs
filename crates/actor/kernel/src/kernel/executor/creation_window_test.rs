@@ -945,7 +945,7 @@ impl Actor for KeepsChildren {
 #[test]
 fn an_attached_pool_whose_start_fails_fails_its_parent_and_never_starts() {
   use Handling::{Keep, Refuse};
-  let rejected = RejectedExecutionException::execution_rejected().to_string();
+  let rejected = RejectedExecutionError::execution_rejected().to_string();
   let rejected = rejected.as_str();
   let resizer = "the resizer fails (expected)";
   let failures = [

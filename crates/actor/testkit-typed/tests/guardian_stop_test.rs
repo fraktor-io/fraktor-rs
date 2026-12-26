@@ -45,7 +45,7 @@ use fraktor_actor_typed::{
   actor_system::ActorSystem,
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
 };
-use fraktor_testkit_typed::{TestException, TestKitSettings};
+use fraktor_testkit_typed::{TestError, TestKitSettings};
 
 use crate::support::{executors, setup};
 
@@ -107,7 +107,7 @@ const FAILURE: &str = "the guardian fails";
 fn fails<T: Send + 'static>(log: &Log) -> Behavior<T> {
   let log = log.clone();
   Behaviors::try_receive_with_signal(
-    |_, _| Err(ActorError::from(TestException::new(FAILURE))),
+    |_, _| Err(ActorError::from(TestError::new(FAILURE))),
     move |_, signal| {
       if matches!(signal, Signal::PostStop) {
         log.note("post_stop");

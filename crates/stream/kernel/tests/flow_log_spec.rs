@@ -53,15 +53,15 @@ use fraktor_stream_kernel::kernel::{
 use support::{CapturedLog, LogProbe, TestSystem, TestTime};
 
 #[derive(Debug, Clone)]
-struct TestException;
+struct TestError;
 
-impl fmt::Display for TestException {
+impl fmt::Display for TestError {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.write_str("Boom!")
   }
 }
 
-impl error::Error for TestException {}
+impl error::Error for TestError {}
 
 fn setup(name: &str) -> (ActorSystem, StreamSupervisor, StreamMaterializer, LogProbe) {
   let (mut system, supervisor) = TestSystem::start(name);
@@ -197,7 +197,7 @@ fn flow_log_on_source_allow_extracting_value_to_be_logged() {
 #[test]
 fn flow_log_on_source_log_upstream_failure() {
   let (_sys, sup, mat, probe) = setup("FlowLogSpec-6");
-  Source::<i32>::failed(StreamError::from_error(TestException))
+  Source::<i32>::failed(StreamError::from_error(TestError))
     .log("flow-4")
     .run_with(&ignore_sink(), &mat)
     .expect("materialized");
@@ -242,12 +242,12 @@ fn flow_log_on_source_allow_configuring_log_levels_via_attributes() {
     &[(LogLevel::Warning, "[flow-6] Element: 42"), (LogLevel::Info, "[flow-6] Upstream finished.")],
   );
   probe.clear();
-  Source::<i32>::failed(StreamError::from_error(TestException))
+  Source::<i32>::failed(StreamError::from_error(TestError))
     .log("flow-6e")
     .with_attributes(attrs)
     .run_with(&ignore_sink(), &mat)
     .expect("materialized");
-  assert_plain(&probe, &src, &[(LogLevel::Debug, "[flow-6e] Upstream failed, cause: TestException: Boom!")]);
+  assert_plain(&probe, &src, &[(LogLevel::Debug, "[flow-6e] Upstream failed, cause: TestError: Boom!")]);
 }
 
 #[test]

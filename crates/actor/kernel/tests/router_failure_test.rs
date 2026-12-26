@@ -30,7 +30,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::deploy::{
   CustomRouterRegistry, DeployError, Deployer, DeploymentSection, RouterSelection,
 };
-use fraktor_actor_kernel::kernel::actor::error::{ActorCreationError, ConfigurationException};
+use fraktor_actor_kernel::kernel::actor::error::{ActorCreationError, ConfigurationError};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::{ActorError, Directive, SupervisorStrategy};
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
@@ -206,14 +206,14 @@ fn create_child(setup: ActorSystemSetup, child: Props) -> Outcome {
   Outcome { system, router, failures }
 }
 
-fn place_of(error: &ConfigurationException) -> Option<&'static str> {
+fn place_of(error: &ConfigurationError) -> Option<&'static str> {
   error.with_cause_ref::<Refusal, _>(|refusal| refusal.0).unwrap()
 }
 
-fn configuration_error(outcome: Outcome) -> ConfigurationException {
+fn configuration_error(outcome: Outcome) -> ConfigurationError {
   match outcome.router {
     | Err(ActorCreationError::Configuration(error)) => error,
-    | other => panic!("expected a ConfigurationException, not {other:?}"),
+    | other => panic!("expected a ConfigurationError, not {other:?}"),
   }
 }
 

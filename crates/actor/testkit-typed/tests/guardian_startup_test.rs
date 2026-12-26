@@ -36,7 +36,7 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors},
   extension::{Extension, ExtensionId, TypedExtensionsSetup},
 };
-use fraktor_testkit_typed::{TestException, TestKitSettings};
+use fraktor_testkit_typed::{TestError, TestKitSettings};
 
 use crate::support::{dispatchers, setup};
 
@@ -145,7 +145,7 @@ fn a_system_that_does_not_start_ends_and_its_guardian_sees_nothing() {
 fn a_guardian_whose_setup_fails_ends_its_system() {
   for setup in [ActorSystemSetup::empty(), setup(dispatchers())] {
     let (tell, told) = mpsc::channel();
-    let fails = Behaviors::try_setup(|_| Err::<Behavior<u32>, _>(TestException::new("the setup fails").into()));
+    let fails = Behaviors::try_setup(|_| Err::<Behavior<u32>, _>(TestError::new("the setup fails").into()));
     let started = start(fails, setup, move |system| {
       tell_the_end(system, &tell);
       Ok(())

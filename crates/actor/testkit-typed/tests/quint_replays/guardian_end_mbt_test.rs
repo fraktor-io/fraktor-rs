@@ -50,7 +50,7 @@ use fraktor_actor_typed::{
   props::Props,
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
-use fraktor_testkit_typed::{TestException, TestKitSettings};
+use fraktor_testkit_typed::{TestError, TestKitSettings};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -133,7 +133,7 @@ fn guardian_behavior(record: &Record) -> Behavior<Told> {
       }
       match told.message.as_str() {
         | "word" => Ok(Behaviors::same()),
-        | "failure" => Err(ActorError::from(TestException::new("the guardian fails"))),
+        | "failure" => Err(ActorError::from(TestError::new("the guardian fails"))),
         | _ => Ok(Behaviors::stopped()),
       }
     },

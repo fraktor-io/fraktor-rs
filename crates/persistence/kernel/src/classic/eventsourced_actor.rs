@@ -20,7 +20,7 @@ use alloc::{format, string::ToString};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    error::{ActorInitializationException, IllegalArgumentException, IllegalStateException},
+    error::{ActorInitializationError, IllegalArgumentException, IllegalStateException},
     supervision::{ActorError, FailureCause},
     Actor, ActorContext, Props,
   },
@@ -254,7 +254,7 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
         self.transit_to_processing_state(context);
         self.state.return_recovery_permit(context);
         res.map_err(|cause| {
-          ActorError::from(ActorInitializationException::new(format!(
+          ActorError::from(ActorInitializationError::new(format!(
             "Exception in receiveRecover when handling RecoveryCompleted for persistenceId [{}]",
             self.state.persistence_id
           )))

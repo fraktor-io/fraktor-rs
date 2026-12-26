@@ -57,7 +57,7 @@ use fraktor_actor_typed::scheduler::Scheduler;
 use fraktor_testkit::event_filter::EventFilter;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_kit::TestProbe;
-use fraktor_testkit_typed::TestException;
+use fraktor_testkit_typed::TestError;
 
 /// `ThrowIt3` (`AdapterSpec.scala:131-134`), the failure `Classic1` is told
 /// to throw. `ThrowIt1` and `ThrowIt2` serve only the supervision branches of
@@ -113,7 +113,7 @@ impl Actor for ClassicFailInConstructor {
 }
 
 fn classic_fail_in_constructor() -> ClassicProps {
-  ClassicProps::new(|| -> ClassicFailInConstructor { panic_any(TestException::new("Exception in constructor")) })
+  ClassicProps::new(|| -> ClassicFailInConstructor { panic_any(TestError::new("Exception in constructor")) })
 }
 
 /// `classic.Props.empty`: an actor that handles nothing.
@@ -187,7 +187,7 @@ fn typed1(reference: ClassicActorRef, probe: ActorRef<&'static str>) -> Behavior
 fn unhappy_typed(msg: &'static str) -> Behavior<&'static str> {
   Behaviors::setup(move |context| {
     let child = context.spawn_anonymous(Behaviors::try_receive_message(move |_: &'static str| {
-      Err(ActorError::from(TestException::new(msg)))
+      Err(ActorError::from(TestError::new(msg)))
     }));
     child.tell("throw please");
     Behaviors::empty()

@@ -39,7 +39,7 @@ use fraktor_actor_typed::{
   context::ActorContext,
   pattern::AskPattern,
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe, TestException};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe, TestError};
 
 /// The timeout of an ask that nobody answers in time.
 const SHORT: Duration = Duration::from_millis(100);
@@ -113,7 +113,7 @@ fn a_panic_of_the_request_function_leaves_the_asker_no_outcome() {
 
   let seen = ask(&kit, asked.actor_ref(), timeout, move |reply_to| {
     keeps.keep(&reply_to);
-    panic_any(TestException::new("cannot make the request"))
+    panic_any(TestError::new("cannot make the request"))
   });
 
   seen.expect_message("panicked".to_owned());
@@ -138,7 +138,7 @@ fn an_asker_restarted_by_its_request_function_gets_no_outcome() {
         let keeps = keeps.clone();
         let panics = move |reply_to: ActorRef<String>| -> Question {
           keeps.keep(&reply_to);
-          panic_any(TestException::new("cannot make the request"))
+          panic_any(TestError::new("cannot make the request"))
         };
         ctx.ask(&target, timeout, panics, outcome);
       } else {
@@ -147,7 +147,7 @@ fn an_asker_restarted_by_its_request_function_gets_no_outcome() {
       Behaviors::same()
     })
   });
-  let asker = kit.spawn(Behaviors::supervise(behavior).on_failure::<TestException>(SupervisorStrategy::restart()));
+  let asker = kit.spawn(Behaviors::supervise(behavior).on_failure::<TestError>(SupervisorStrategy::restart()));
   seen.expect_message("started".to_owned());
   let began = Instant::now();
 
@@ -190,7 +190,7 @@ fn a_reply_before_the_request_function_panics_reaches_nobody() {
   let seen = ask(&kit, asked.actor_ref(), LONG, move |reply_to| {
     keeps.keep(&reply_to);
     reply_to.tell("from the request".to_owned());
-    panic_any(TestException::new("cannot make the request"))
+    panic_any(TestError::new("cannot make the request"))
   });
 
   seen.expect_message("panicked".to_owned());
@@ -267,7 +267,7 @@ fn a_panic_of_the_request_function_leaves_the_reply_reference_of_a_typed_ask_to_
   let ask = panic::catch_unwind(AssertUnwindSafe(|| {
     AskPattern::ask(asked.actor_ref(), timeout, scheduler.as_ref(), |reply_to: ActorRef<String>| -> Question {
       kept.keep(&reply_to);
-      panic_any(TestException::new("cannot make the request"))
+      panic_any(TestError::new("cannot make the request"))
     })
   }));
 

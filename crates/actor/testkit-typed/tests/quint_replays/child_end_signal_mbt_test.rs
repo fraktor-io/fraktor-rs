@@ -46,7 +46,7 @@ use fraktor_actor_typed::{
   context::ActorContext,
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestException, TestKitSettings};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestError, TestKitSettings};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Driver, Result, State, Step,
@@ -84,7 +84,7 @@ impl Outcome {
     match self {
       | Self::Work => Ok(works()),
       | Self::Stop => Ok(Behaviors::stopped()),
-      | Self::Fail => Err(ActorError::from(TestException::new("fails"))),
+      | Self::Fail => Err(ActorError::from(TestError::new("fails"))),
       | Self::FailOtherwise => Err(ActorError::custom("a failure the strategy does not name")),
     }
   }
@@ -128,7 +128,7 @@ fn supervised(child: Behavior<Outcome>, init: &str, backoff: Duration) -> Behavi
     // `initStop` and the mutants, which are about this strategy.
     | _ => SupervisorStrategy::stop(),
   };
-  child.on_failure::<TestException>(strategy)
+  child.on_failure::<TestError>(strategy)
 }
 
 /// Spawns and watches `child` on its first message, hands every message on to

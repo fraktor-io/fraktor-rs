@@ -29,9 +29,9 @@ use crate::kernel::actor::actor_system::actor_name_arg::ActorNameArg;
 use crate::kernel::actor::actor_system::coordinated_shutdown::{
   ActorSystemTerminateReason, CoordinatedShutdown, CoordinatedShutdownId,
 };
-use crate::kernel::actor::actor_system::{termination::TerminationFuture, RejectedExecutionException};
+use crate::kernel::actor::actor_system::{termination::TerminationFuture, RejectedExecutionError};
 use crate::kernel::actor::dead_letter::DeadLetterSuppression;
-use crate::kernel::actor::error::{ActorCreationError, ConfigurationException};
+use crate::kernel::actor::error::{ActorCreationError, ConfigurationError};
 use crate::kernel::actor::extension::{ExtensionError, ExtensionId, ExtensionRegistrationMode};
 use crate::kernel::actor::scheduler::{LightArrayRevolverScheduler, Scheduler, TaskExecutor};
 use crate::kernel::actor::setup::ActorSystemSetup;
@@ -572,15 +572,15 @@ impl WeakActorSystem {
   ///
   /// # Errors
   ///
-  /// Returns a [`ConfigurationException`] when no dispatcher of the system
+  /// Returns a [`ConfigurationError`] when no dispatcher of the system
   /// has the id, an alias leads nowhere, or the dispatcher has no executor to
   /// run tasks on.
   ///
   /// # Panics
   ///
   /// Panics when the system is gone.
-  pub fn dispatcher_execution_context(&self, id: &str) -> Result<Arc<dyn TaskExecutor>, ConfigurationException> {
-    Executor::lend(&self.upgrade(), |executor| executor.execution_context_of(id)).map_err(ConfigurationException::new)
+  pub fn dispatcher_execution_context(&self, id: &str) -> Result<Arc<dyn TaskExecutor>, ConfigurationError> {
+    Executor::lend(&self.upgrade(), |executor| executor.execution_context_of(id)).map_err(ConfigurationError::new)
   }
 
   /// Returns whether an executor runs the actors on the dispatcher `id`, after any alias.
@@ -746,9 +746,9 @@ impl WeakActorSystem {
   ///
   /// # Errors
   ///
-  /// Returns [`RejectedExecutionException`] when the system has already
+  /// Returns [`RejectedExecutionError`] when the system has already
   /// terminated or has begun running its callbacks.
-  pub fn register_on_termination<F>(&self, callback: F) -> Result<(), RejectedExecutionException>
+  pub fn register_on_termination<F>(&self, callback: F) -> Result<(), RejectedExecutionError>
   where
     F: FnOnce() + Send + 'static,
   {

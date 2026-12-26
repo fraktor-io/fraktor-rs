@@ -38,7 +38,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_path::ActorPath,
     actor_ref::ActorRef,
-    actor_system::{configuration::LoggingSettings, ActorSystem, RejectedExecutionException, WeakActorSystem},
+    actor_system::{configuration::LoggingSettings, ActorSystem, RejectedExecutionError, WeakActorSystem},
     dead_letter::DeadLetter,
     deploy::{DefaultResizer, GroupKind},
     error::ActorCreationError,
@@ -714,7 +714,7 @@ impl Harness {
     let is_created = result.is_ok();
     let has_config_rejection = match result {
       | Err(ActorCreationError::Configuration(err)) => {
-        let refused = err.with_cause_ref::<RejectedExecutionException, _>(|_| ()).expect("cause lock");
+        let refused = err.with_cause_ref::<RejectedExecutionError, _>(|_| ()).expect("cause lock");
         let text = err.with_cause_ref::<&'static str, _>(|text| *text).expect("cause lock");
         if expected_outcome.contains("unmakeable") {
           text == Some(NO_THREADS)

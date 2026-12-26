@@ -47,7 +47,7 @@ const SHORT_RESET_TIMEOUT: Duration = Duration::from_millis(50);
 const LONG_RESET_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct TestException;
+struct TestError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ProbeMessage {
@@ -56,7 +56,7 @@ enum ProbeMessage {
   Timeout(Duration),
 }
 
-type Outcome<T> = Result<T, CircuitBreakerError<TestException>>;
+type Outcome<T> = Result<T, CircuitBreakerError<TestError>>;
 
 /// Pekko's `CircuitBreakerSpec.Breaker`: the breaker with a latch per
 /// listener and a probe that receives the elapsed times.
@@ -136,9 +136,9 @@ impl Breaker {
     self.scheduler.advance_until(self.scheduler.monotonic() + amount);
   }
 
-  fn throw_exception<T>(&self) -> Result<T, TestException> {
+  fn throw_exception<T>(&self) -> Result<T, TestError> {
     self.advance(TICK);
-    Err(TestException)
+    Err(TestError)
   }
 
   fn say_hi(&self) -> &'static str {
@@ -147,12 +147,12 @@ impl Breaker {
   }
 
   /// Pekko's `Future(throwException)`.
-  fn async_throw<T>(&self) -> Ready<Result<T, TestException>> {
+  fn async_throw<T>(&self) -> Ready<Result<T, TestError>> {
     ready(self.throw_exception())
   }
 
   /// Pekko's `Future(sayHi)`.
-  fn async_say_hi(&self) -> Ready<Result<&'static str, TestException>> {
+  fn async_say_hi(&self) -> Ready<Result<&'static str, TestError>> {
     ready(Ok(self.say_hi()))
   }
 
@@ -174,7 +174,7 @@ struct Sleep {
 }
 
 impl Future for Sleep {
-  type Output = Result<(), TestException>;
+  type Output = Result<(), TestError>;
 
   fn poll(self: Pin<&mut Self>, _context: &mut Context<'_>) -> Poll<Self::Output> {
     if self.scheduler.monotonic() >= self.deadline {
@@ -193,20 +193,20 @@ fn reset_latch(latch: &AtomicUsize) {
   latch.store(0, Ordering::SeqCst);
 }
 
-fn poll<T>(call: &mut Pin<Box<CircuitBreakerCall<T, TestException>>>) -> Poll<Outcome<T>> {
+fn poll<T>(call: &mut Pin<Box<CircuitBreakerCall<T, TestError>>>) -> Poll<Outcome<T>> {
   call.as_mut().poll(&mut Context::from_waker(Waker::noop()))
 }
 
 /// Pekko's `Await.result` on a call whose body has ended.
-fn await_result<T>(call: CircuitBreakerCall<T, TestException>) -> Outcome<T> {
+fn await_result<T>(call: CircuitBreakerCall<T, TestError>) -> Outcome<T> {
   match poll(&mut Box::pin(call)) {
     | Poll::Ready(outcome) => outcome,
     | Poll::Pending => panic!("the call has not ended"),
   }
 }
 
-fn is_test_exception<T>(outcome: &Outcome<T>) -> bool {
-  matches!(outcome, Err(CircuitBreakerError::Failed(TestException)))
+fn is_test_error<T>(outcome: &Outcome<T>) -> bool {
+  matches!(outcome, Err(CircuitBreakerError::Failed(TestError)))
 }
 
 fn is_open_error<T>(outcome: &Outcome<T>) -> bool {
@@ -280,7 +280,7 @@ fn wait_for_reset(breaker: &Breaker, reset_timeout: Duration) {
 
 /// Opens `breaker` with a failing synchronous call and waits for half-open.
 fn sync_half_open(breaker: &Breaker, reset_timeout: Duration) {
-  assert!(is_test_exception(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
+  assert!(is_test_error(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
   wait_for_reset(breaker, reset_timeout);
   check_latch(&breaker.half_open_latch);
 }
@@ -298,9 +298,9 @@ fn async_half_open(breaker: &Breaker, reset_timeout: Duration) {
 #[test]
 fn sync_open_throws_exceptions_when_called_before_reset_timeout() {
   let breaker = long_reset_timeout_cb();
-  assert!(is_test_exception(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
+  assert!(is_test_error(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
   check_latch(&breaker.open_latch);
-  let e = breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestException>(breaker.say_hi()));
+  let e = breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestError>(breaker.say_hi()));
   assert!(remaining(&e) > Duration::ZERO);
   assert!(remaining(&e) <= LONG_RESET_TIMEOUT);
 }
@@ -316,7 +316,7 @@ fn sync_open_transitions_to_half_open_on_reset_timeout() {
 #[test]
 fn sync_open_stays_open_after_calling_success_method() {
   let breaker = long_reset_timeout_cb();
-  assert!(is_test_exception(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
+  assert!(is_test_error(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
   check_latch(&breaker.open_latch);
   breaker.cb().succeed();
   assert!(breaker.cb().is_open());
@@ -326,7 +326,7 @@ fn sync_open_stays_open_after_calling_success_method() {
 #[test]
 fn sync_open_stays_open_after_calling_fail_method() {
   let breaker = long_reset_timeout_cb();
-  assert!(is_test_exception(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
+  assert!(is_test_error(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
   check_latch(&breaker.open_latch);
   breaker.cb().fail();
   assert!(breaker.cb().is_open());
@@ -343,9 +343,9 @@ fn sync_open_invokes_on_half_open_during_transition_to_half_open() {
 #[test]
 fn sync_open_invokes_on_call_breaker_open_when_called_before_reset_timeout() {
   let breaker = long_reset_timeout_cb();
-  assert!(is_test_exception(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
+  assert!(is_test_error(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
   check_latch(&breaker.open_latch);
-  assert!(is_open_error(&breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestException>(breaker.say_hi()))));
+  assert!(is_open_error(&breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestError>(breaker.say_hi()))));
   check_latch(&breaker.call_breaker_open_latch);
 }
 
@@ -353,7 +353,7 @@ fn sync_open_invokes_on_call_breaker_open_when_called_before_reset_timeout() {
 #[test]
 fn sync_open_invokes_on_call_failure_when_call_results_in_exception() {
   let breaker = long_reset_timeout_cb();
-  assert!(is_test_exception(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
+  assert!(is_test_error(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
   check_latch(&breaker.call_failure_latch);
   match breaker.expect_msg() {
     | ProbeMessage::Failure(value) => assert_between(value, LONG_RESET_TIMEOUT),
@@ -368,7 +368,7 @@ fn sync_open_invokes_on_call_failure_when_call_results_in_exception() {
 fn sync_half_open_passes_through_next_call_and_closes_on_success() {
   let breaker = short_reset_timeout_cb();
   sync_half_open(&breaker, SHORT_RESET_TIMEOUT);
-  assert_eq!(breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestException>(breaker.say_hi())), Ok("hi"));
+  assert_eq!(breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestError>(breaker.say_hi())), Ok("hi"));
   check_latch(&breaker.closed_latch);
 }
 
@@ -380,7 +380,7 @@ fn sync_half_open_closes_on_exception_defined_as_call_succeeded() {
   let all_return_is_success = |_: &Outcome<String>| false;
   let outcome =
     breaker.cb().call_with_sync_circuit_breaker_defining_failure(|| breaker.throw_exception(), all_return_is_success);
-  assert!(is_test_exception(&outcome));
+  assert!(is_test_error(&outcome));
   check_latch(&breaker.closed_latch);
 }
 
@@ -390,7 +390,7 @@ fn sync_half_open_opens_on_exception_in_call() {
   let breaker = short_reset_timeout_cb();
   sync_half_open(&breaker, SHORT_RESET_TIMEOUT);
   reset_latch(&breaker.open_latch);
-  assert!(is_test_exception(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
+  assert!(is_test_error(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
   check_latch(&breaker.open_latch);
 }
 
@@ -430,7 +430,7 @@ fn sync_half_open_invokes_on_call_success_on_success() {
   let breaker = short_reset_timeout_cb();
   sync_half_open(&breaker, SHORT_RESET_TIMEOUT);
   assert!(matches!(breaker.expect_msg(), ProbeMessage::Failure(_)));
-  assert_eq!(breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestException>(breaker.say_hi())), Ok("hi"));
+  assert_eq!(breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestError>(breaker.say_hi())), Ok("hi"));
   check_latch(&breaker.call_success_latch);
   match breaker.expect_msg() {
     | ProbeMessage::Success(value) => assert_between(value, SHORT_RESET_TIMEOUT),
@@ -445,7 +445,7 @@ fn sync_half_open_invokes_on_call_failure_on_failure() {
   sync_half_open(&breaker, SHORT_RESET_TIMEOUT);
   check_latch(&breaker.call_failure_latch);
   reset_latch(&breaker.call_failure_latch);
-  assert!(is_test_exception(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
+  assert!(is_test_error(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
   check_latch(&breaker.call_failure_latch);
   assert!(matches!(breaker.expect_msg(), ProbeMessage::Failure(_)));
   match breaker.expect_msg() {
@@ -461,7 +461,7 @@ fn sync_half_open_invokes_on_call_timeout_on_timeout() {
   sync_half_open(&breaker, Duration::from_millis(500));
   let outcome = breaker.cb().call_with_sync_circuit_breaker(|| {
     breaker.advance(Duration::from_millis(200));
-    Ok::<_, TestException>(())
+    Ok::<_, TestError>(())
   });
   assert!(is_timeout(&outcome));
   check_latch(&breaker.call_timeout_latch);
@@ -480,7 +480,7 @@ fn sync_half_open_invokes_on_call_breaker_open_while_executing_other() {
   let mut probe =
     Box::pin(breaker.cb().call_with_circuit_breaker(|| Ok(breaker.async_sleep(Duration::from_millis(250)))));
   assert!(poll(&mut probe).is_pending());
-  assert!(is_open_error(&breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestException>(breaker.say_hi()))));
+  assert!(is_open_error(&breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestError>(breaker.say_hi()))));
   check_latch(&breaker.call_breaker_open_latch);
 }
 
@@ -489,7 +489,7 @@ fn sync_half_open_invokes_on_call_breaker_open_while_executing_other() {
 fn sync_half_open_invokes_on_call_success_after_transition_to_open_state() {
   let breaker = short_reset_timeout_cb();
   sync_half_open(&breaker, SHORT_RESET_TIMEOUT);
-  let outcome = breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestException>(breaker.async_say_hi()));
+  let outcome = breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestError>(breaker.async_say_hi()));
   assert!(outcome.is_ok());
   check_latch(&breaker.call_success_latch);
 }
@@ -500,7 +500,7 @@ fn sync_half_open_invokes_on_call_success_after_transition_to_open_state() {
 #[test]
 fn sync_closed_allows_calls_through() {
   let breaker = long_call_timeout_cb();
-  assert_eq!(breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestException>(breaker.say_hi())), Ok("hi"));
+  assert_eq!(breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestError>(breaker.say_hi())), Ok("hi"));
 }
 
 // "increment failure count on failure"
@@ -508,7 +508,7 @@ fn sync_closed_allows_calls_through() {
 fn sync_closed_increments_failure_count_on_failure() {
   let breaker = long_call_timeout_cb();
   assert_eq!(breaker.cb().current_failure_count(), 0);
-  assert!(is_test_exception(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
+  assert!(is_test_error(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
   check_latch(&breaker.open_latch);
   assert_eq!(breaker.cb().current_failure_count(), 1);
 }
@@ -547,9 +547,9 @@ fn sync_closed_resets_failure_count_after_success() {
       Ok("fail")
     }
   });
-  assert!(is_test_exception(&outcome), "the body runs on the calling thread");
+  assert!(is_test_error(&outcome), "the body runs on the calling thread");
   assert_eq!(breaker.cb().current_failure_count(), 1);
-  assert_eq!(breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestException>(breaker.say_hi())), Ok("hi"));
+  assert_eq!(breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestError>(breaker.say_hi())), Ok("hi"));
   assert_eq!(breaker.cb().current_failure_count(), 0);
 }
 
@@ -558,16 +558,16 @@ fn sync_closed_resets_failure_count_after_success() {
 fn sync_closed_resets_failure_count_after_exception_defined_as_success() {
   let breaker = multi_failure_cb();
   assert_eq!(breaker.cb().current_failure_count(), 0);
-  assert!(is_test_exception(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<String>())));
+  assert!(is_test_error(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<String>())));
   assert_eq!(breaker.cb().current_failure_count(), 1);
   let harmless_exception_as_success = |result: &Outcome<String>| match result {
     | Ok(_) => false,
-    | Err(error) => error.as_failed() != Some(&TestException),
+    | Err(error) => error.as_failed() != Some(&TestError),
   };
   let outcome = breaker
     .cb()
     .call_with_sync_circuit_breaker_defining_failure(|| breaker.throw_exception(), harmless_exception_as_success);
-  assert!(is_test_exception(&outcome));
+  assert!(is_test_error(&outcome));
   assert_eq!(breaker.cb().current_failure_count(), 0);
 }
 
@@ -576,7 +576,7 @@ fn sync_closed_resets_failure_count_after_exception_defined_as_success() {
 fn sync_closed_resets_failure_count_after_success_method() {
   let breaker = multi_failure_cb();
   assert_eq!(breaker.cb().current_failure_count(), 0);
-  assert!(is_test_exception(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
+  assert!(is_test_error(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
   assert_eq!(breaker.cb().current_failure_count(), 1);
   breaker.cb().succeed();
   assert_eq!(breaker.cb().current_failure_count(), 0);
@@ -588,7 +588,7 @@ fn sync_closed_throws_timeout_exception_on_call_timeout() {
   let breaker = short_call_timeout_cb();
   let outcome = breaker.cb().call_with_sync_circuit_breaker(|| {
     breaker.advance(Duration::from_millis(200));
-    Ok::<_, TestException>(())
+    Ok::<_, TestError>(())
   });
   assert!(is_timeout(&outcome));
   assert_eq!(breaker.cb().current_failure_count(), 1);
@@ -602,7 +602,7 @@ fn sync_closed_increments_failure_count_on_call_timeout_before_call_finishes() {
     breaker.advance(Duration::from_millis(100));
     assert_eq!(breaker.cb().current_failure_count(), 1, "the timeout counts while the body still runs");
     breaker.advance(Duration::from_millis(900));
-    Ok::<_, TestException>(())
+    Ok::<_, TestError>(())
   });
   assert!(is_timeout(&outcome));
 }
@@ -611,7 +611,7 @@ fn sync_closed_increments_failure_count_on_call_timeout_before_call_finishes() {
 #[test]
 fn sync_closed_invokes_on_call_success_if_call_succeeds() {
   let breaker = short_call_timeout_cb();
-  assert_eq!(breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestException>(breaker.say_hi())), Ok("hi"));
+  assert_eq!(breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestError>(breaker.say_hi())), Ok("hi"));
   check_latch(&breaker.call_success_latch);
   match breaker.expect_msg() {
     | ProbeMessage::Success(value) => assert_between(value, SHORT_CALL_TIMEOUT),
@@ -625,7 +625,7 @@ fn sync_closed_invokes_on_call_timeout_if_call_timeouts() {
   let breaker = short_call_timeout_cb();
   let outcome = breaker.cb().call_with_sync_circuit_breaker(|| {
     breaker.advance(Duration::from_millis(250));
-    Ok::<_, TestException>(())
+    Ok::<_, TestError>(())
   });
   assert!(is_timeout(&outcome));
   check_latch(&breaker.call_timeout_latch);
@@ -639,7 +639,7 @@ fn sync_closed_invokes_on_call_timeout_if_call_timeouts() {
 #[test]
 fn sync_closed_invokes_on_call_failure_if_call_fails() {
   let breaker = short_call_timeout_cb();
-  assert!(is_test_exception(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
+  assert!(is_test_error(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
   check_latch(&breaker.call_failure_latch);
   match breaker.expect_msg() {
     | ProbeMessage::Failure(value) => assert_between(value, SHORT_CALL_TIMEOUT),
@@ -651,7 +651,7 @@ fn sync_closed_invokes_on_call_failure_if_call_fails() {
 #[test]
 fn sync_closed_invokes_on_open_if_call_fails_and_breaker_transits_to_open() {
   let breaker = short_call_timeout_cb();
-  assert!(is_test_exception(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
+  assert!(is_test_error(&breaker.cb().call_with_sync_circuit_breaker(|| breaker.throw_exception::<()>())));
   check_latch(&breaker.open_latch);
 }
 
@@ -680,7 +680,7 @@ fn async_open_increases_the_reset_timeout_after_it_transits_to_open_again() {
   let _failed = await_result(breaker.cb().call_with_circuit_breaker(|| Ok(breaker.async_throw::<()>())));
   check_latch(&breaker.open_latch);
   let short_remaining_duration =
-    remaining(&breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestException>(breaker.say_hi())));
+    remaining(&breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestError>(breaker.say_hi())));
 
   breaker.advance(Duration::from_millis(1000));
   check_latch(&breaker.half_open_latch);
@@ -689,7 +689,7 @@ fn async_open_increases_the_reset_timeout_after_it_transits_to_open_again() {
   let _failed = await_result(breaker.cb().call_with_circuit_breaker(|| Ok(breaker.async_throw::<()>())));
   check_latch(&breaker.open_latch);
   let long_remaining_duration =
-    remaining(&breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestException>(breaker.say_hi())));
+    remaining(&breaker.cb().call_with_sync_circuit_breaker(|| Ok::<_, TestError>(breaker.say_hi())));
 
   assert!(short_remaining_duration < long_remaining_duration);
 }
@@ -698,7 +698,7 @@ fn async_open_increases_the_reset_timeout_after_it_transits_to_open_again() {
 #[test]
 fn async_open_invokes_on_half_open_during_transition_to_half_open() {
   let breaker = short_reset_timeout_cb();
-  assert!(is_test_exception(&await_result(breaker.cb().call_with_circuit_breaker(|| Ok(breaker.async_throw::<()>())))));
+  assert!(is_test_error(&await_result(breaker.cb().call_with_circuit_breaker(|| Ok(breaker.async_throw::<()>())))));
   breaker.advance(SHORT_RESET_TIMEOUT);
   check_latch(&breaker.half_open_latch);
 }
@@ -754,7 +754,7 @@ fn async_half_open_reopens_on_exception_in_call() {
   let breaker = short_reset_timeout_cb();
   async_half_open(&breaker, SHORT_RESET_TIMEOUT);
   reset_latch(&breaker.open_latch);
-  assert!(is_test_exception(&await_result(breaker.cb().call_with_circuit_breaker(|| Ok(breaker.async_throw::<()>())))));
+  assert!(is_test_error(&await_result(breaker.cb().call_with_circuit_breaker(|| Ok(breaker.async_throw::<()>())))));
   check_latch(&breaker.open_latch);
 }
 
@@ -861,7 +861,7 @@ fn async_closed_allows_calls_through() {
 #[test]
 fn async_closed_increments_failure_count_on_exception() {
   let breaker = long_call_timeout_cb();
-  assert!(is_test_exception(&await_result(breaker.cb().call_with_circuit_breaker(|| Ok(breaker.async_throw::<()>())))));
+  assert!(is_test_error(&await_result(breaker.cb().call_with_circuit_breaker(|| Ok(breaker.async_throw::<()>())))));
   check_latch(&breaker.open_latch);
   assert_eq!(breaker.cb().current_failure_count(), 1);
 }
@@ -910,7 +910,7 @@ fn async_closed_resets_failure_count_after_exception_defined_as_success() {
   assert_eq!(breaker.cb().current_failure_count(), 4);
   let harmless_exception_as_success = |result: &Outcome<String>| match result {
     | Ok(_) => false,
-    | Err(error) => error.as_failed() != Some(&TestException),
+    | Err(error) => error.as_failed() != Some(&TestError),
   };
   let _harmless = await_result(
     breaker

@@ -29,7 +29,7 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, ExtensibleBehavior, PartialReceive, Signal},
   context::ActorContext,
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe, TestException};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe, TestError};
 
 struct ExtensiblePropagatingAdaptionFailure;
 
@@ -81,7 +81,7 @@ fn assert_crashes_on_adapter_failure(name: &str, behavior: Behavior<()>) {
   let kit = ActorTestKit::new(&format!("AdaptationFailureSpec-{name}"));
   let probe: TestProbe<()> = kit.create_test_probe();
   let actor_ref = kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
-    let adapter = ctx.message_adapter::<&'static str>(|_| panic_any(TestException::new("boom")));
+    let adapter = ctx.message_adapter::<&'static str>(|_| panic_any(TestError::new("boom")));
     adapter.tell("go boom");
     behavior.clone()
   }));
@@ -97,7 +97,7 @@ fn assert_ignores_adapter_failure(name: &str, behavior: Behavior<()>) {
     let notify = threw_ref.clone();
     let adapter = ctx.message_adapter::<&'static str>(move |_| {
       notify.tell("threw");
-      panic_any(TestException::new("boom"));
+      panic_any(TestError::new("boom"));
     });
     adapter.tell("go boom");
     behavior.clone()

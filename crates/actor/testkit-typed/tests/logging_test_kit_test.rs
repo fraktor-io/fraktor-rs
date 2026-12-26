@@ -48,7 +48,7 @@ use fraktor_actor_typed::{
 use fraktor_testkit_typed::{
   actor_test_kit::ActorTestKit,
   logging_test_kit::{LoggingEvent, LoggingTestKit},
-  TestException, TestKitSettings,
+  TestError, TestKitSettings,
 };
 
 /// Short waits, so the cases that time out end quickly.
@@ -217,9 +217,9 @@ fn a_panicking_predicate_does_not_match() {
 #[test]
 fn reads_the_failure_of_a_typed_actor() {
   let mut kit = ActorTestKit::new("LoggingTestKitFailure");
-  let actor = kit.spawn(Behaviors::receive_message(|_: ()| -> Behavior<()> { panic_any(TestException::new("boom")) }));
+  let actor = kit.spawn(Behaviors::receive_message(|_: ()| -> Behavior<()> { panic_any(TestError::new("boom")) }));
   let path = actor.path().to_string();
-  LoggingTestKit::error_cause::<TestException>().with_source(path).expect(kit.system(), || actor.tell(()));
+  LoggingTestKit::error_cause::<TestError>().with_source(path).expect(kit.system(), || actor.tell(()));
   kit.shutdown_test_kit();
 }
 
@@ -253,11 +253,10 @@ fn a_cause_name_matches_its_subclasses() {
   assert!(LoggingTestKit::error_cause_named("RuntimeException")
     .with_cause_subclass("MyError", "RuntimeException")
     .matches(&mine));
-  let test_exception =
-    LoggingEvent::new(LogLevel::Error, "x", "boom").with_cause_named(any::type_name::<TestException>());
+  let test_error = LoggingEvent::new(LogLevel::Error, "x", "boom").with_cause_named(any::type_name::<TestError>());
   assert!(
-    LoggingTestKit::error_cause_named("RuntimeException").matches(&test_exception),
-    "TestException is a RuntimeException"
+    LoggingTestKit::error_cause_named("RuntimeException").matches(&test_error),
+    "TestError is a RuntimeException"
   );
   assert!(!LoggingTestKit::error_cause_named("RuntimeException").matches(&LoggingEvent::new(
     LogLevel::Error,
@@ -415,7 +414,7 @@ fn a_cause_name_matches_a_logged_cause_value_of_a_subclass_type() {
   let log = LogPublisher::new(&kit.system().classic().event_stream(), "src", LogClass::new(0));
   let no_args: &[&str] = &[];
   LoggingTestKit::error_cause_named("RuntimeException").expect(kit.system(), || {
-    log.error(Arc::new(TestException::new("boom")), "err", no_args);
+    log.error(Arc::new(TestError::new("boom")), "err", no_args);
   });
   let mine = LoggingEvent::new(LogLevel::Error, "x", "boom").with_cause::<MyFailure>();
   assert!(!LoggingTestKit::error_cause_named("IllegalStateException").matches(&mine));
@@ -429,14 +428,8 @@ fn a_cause_name_matches_a_logged_cause_value_of_a_subclass_type() {
 fn a_warning_cause_matches_by_its_type() {
   let mut kit = ActorTestKit::new("LoggingTestKitWarningCause");
   let stream = kit.system().classic().event_stream();
-  LoggingTestKit::warn_cause::<TestException>().expect(kit.system(), || {
-    stream.publish(Warning::with_cause(
-      TestException::new("boom"),
-      String::from("src"),
-      0,
-      "careful",
-      Default::default(),
-    ));
+  LoggingTestKit::warn_cause::<TestError>().expect(kit.system(), || {
+    stream.publish(Warning::with_cause(TestError::new("boom"), String::from("src"), 0, "careful", Default::default()));
     stream.publish(Warning::with_cause(MyFailure, String::from("src"), 0, "careful", Default::default()));
     stream.publish(Warning::new(String::from("src"), 0, "careful"));
   });

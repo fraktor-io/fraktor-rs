@@ -86,7 +86,7 @@ pub trait PersistentActorBehavior: Send + 'static + Sized {
   ///
   /// Returning `Err` during snapshot/event replay triggers [`Self::on_recovery_failure`] and
   /// stops the actor; returning `Err` on `RecoveryCompleted` fails the actor with
-  /// [`ActorInitializationException`](fraktor_actor_kernel::kernel::actor::error::ActorInitializationException),
+  /// [`ActorInitializationError`](fraktor_actor_kernel::kernel::actor::error::ActorInitializationError),
   /// which the default supervision answers with a stop (`Eventsourced.scala:795-803`).
   fn receive_recover(
     &mut self,

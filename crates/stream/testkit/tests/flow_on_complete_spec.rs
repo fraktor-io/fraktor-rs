@@ -81,7 +81,7 @@ fn yield_the_first_error() {
   let sink = on_complete_sink(&messages);
   let (mut probe, _) = LinearStreamProbe::<i32, i32>::manual_to_sink(Vec::new(), &sink, &Attributes::none());
   probe.expect_request();
-  probe.send_error(StreamError::from_error(TestException("ex")));
+  probe.send_error(StreamError::from_error(TestError("ex")));
   assert_eq!(taken(&messages), vec![String::from("Err(\"ex\")")]);
   probe.shutdown();
   assert!(taken(&messages).is_empty(), "only the first terminal signal is reported");
@@ -134,4 +134,4 @@ fn yield_error_on_abrupt_termination() {
   assert!(reported[0].starts_with("Err("), "abrupt termination reports a failure: {reported:?}");
 }
 
-test_error!(TestException);
+test_error!(TestError);

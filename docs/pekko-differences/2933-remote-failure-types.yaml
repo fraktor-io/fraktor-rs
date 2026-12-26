@@ -4,12 +4,12 @@ pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/serialization/MiscM
 current_behavior: >-
   Pekko writes an exception that is bound to MiscMessageSerializer with its class name, message, cause, and
   stack trace, and replaces one without a serializer by ThrowableNotSerializableException.
-  Here ThrowableSupport is missing, so every failure except ActorInitializationException and
-  ThrowableNotSerializableException is replaced. ActorInitializationException carries only its text: it is
+  Here ThrowableSupport is missing, so every failure except ActorInitializationError and
+  ThrowableNotSerializableException is replaced. ActorInitializationError carries only its text: it is
   written without the actor and with a null cause, and both are ignored when Pekko sends them.
   SystemMessage::Create carries no failure, so a Create with one is refused as not serializable.
 issue: '#2933'
 resolution_plan: >-
-  Port ThrowableSupport with #2933. Give ActorInitializationException its actor and cause, and Create its
+  Port ThrowableSupport with #2933. Give ActorInitializationError its actor and cause, and Create its
   optional failure, and remove this file.
 status: open

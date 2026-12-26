@@ -34,7 +34,7 @@ use fraktor_actor_typed::adapter::{classic::ClassicActorSystemOps, typed::TypedA
 use fraktor_actor_typed::behavior::{Behavior, Behaviors};
 use fraktor_actor_typed::props::Props;
 use fraktor_testkit::fraktorspec::FraktorSpec;
-use fraktor_testkit_typed::TestException;
+use fraktor_testkit_typed::TestError;
 
 #[derive(Clone, Copy, Debug)]
 enum ChildMsg {
@@ -82,7 +82,7 @@ fn child(shared: Arc<Shared>) -> Behavior<ChildMsg> {
     shared.starts.fetch_add(1, Ordering::SeqCst);
     Behaviors::try_receive_message(|message| match message {
       | ChildMsg::Stop => Ok(Behaviors::stopped()),
-      | ChildMsg::Fail => Err(ActorError::from(TestException::new("typed child fails"))),
+      | ChildMsg::Fail => Err(ActorError::from(TestError::new("typed child fails"))),
     })
   })
 }

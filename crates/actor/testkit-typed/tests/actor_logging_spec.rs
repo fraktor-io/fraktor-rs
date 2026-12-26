@@ -44,7 +44,7 @@ use fraktor_actor_typed::{
 use fraktor_testkit_typed::{
   actor_test_kit::ActorTestKit,
   logging_test_kit::{LoggingEvent, LoggingTestKit},
-  TestException,
+  TestError,
 };
 
 const PEKKO_ADDRESS_KEY: &str = "pekkoAddress";
@@ -94,7 +94,7 @@ fn mdc(entries: &[(&str, &str)]) -> BTreeMap<String, String> {
 }
 
 fn test_cause() -> FailureCause {
-  FailureCause::from(ActorError::from(TestException::new("böö")))
+  FailureCause::from(ActorError::from(TestError::new("böö")))
 }
 
 #[test]
@@ -177,7 +177,7 @@ fn logging_in_an_actor_must_pass_markers_to_the_log() {
 fn logging_in_an_actor_must_pass_cause_with_warn() {
   let mut kit = debug_kit();
 
-  LoggingTestKit::custom(|event| event.cause_name() == Some(type_name::<TestException>())).with_occurrences(2).expect(
+  LoggingTestKit::custom(|event| event.cause_name() == Some(type_name::<TestError>())).with_occurrences(2).expect(
     kit.system(),
     || {
       kit.spawn(Behaviors::setup::<(), _>(|ctx| {

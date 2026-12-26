@@ -43,7 +43,7 @@ use crate::kernel::{
   actor::{
     actor_path::ActorPath,
     actor_ref::{next_actor_id, ActorRef, ActorRefKind},
-    actor_system::RejectedExecutionException,
+    actor_system::RejectedExecutionError,
     error::{ActorCreationError, IllegalStateException, InvalidActorNameException, UnsupportedOperationException},
     supervision::SupervisorStrategy,
     Props,
@@ -579,12 +579,12 @@ impl SharedTables {
   /// `dungeon/Dispatch.scala:130-134`): its dispatcher registers it, and then its
   /// mailbox asks for the first run (`dispatch/AbstractDispatcher.scala:196-199`).
   /// If the executor rejects the first run twice, returns
-  /// [`RejectedExecutionException`] to the caller without catching it
+  /// [`RejectedExecutionError`] to the caller without catching it
   /// (`Dispatcher.scala:146-171`).
   pub(super) fn start_installed_actor(mailbox: &Arc<Mailbox<ActorCell>>) -> Result<(), ActorCreationError> {
     mailbox.observer.notify_registered();
     if !Mailbox::attach(mailbox) {
-      return Err(RejectedExecutionException::execution_rejected().into());
+      return Err(RejectedExecutionError::execution_rejected().into());
     }
     Ok(())
   }

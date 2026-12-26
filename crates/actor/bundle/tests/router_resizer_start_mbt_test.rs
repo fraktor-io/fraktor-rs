@@ -337,7 +337,7 @@ fn resizer_throw_at_held_message_frees_router_name_immediately_in_same_turn() {
   parent.tell("go", parent.no_sender());
   system.run_until_idle();
   let (got_config_err, reuse_ok) = rx.recv().expect("parent reported result");
-  assert!(got_config_err, "resizer throw at held message must return ConfigurationException");
+  assert!(got_config_err, "resizer throw at held message must return ConfigurationError");
   assert!(reuse_ok, "router name must be free immediately in the same parent turn");
 }
 

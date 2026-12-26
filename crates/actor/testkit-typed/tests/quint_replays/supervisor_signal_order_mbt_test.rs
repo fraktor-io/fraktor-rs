@@ -46,7 +46,7 @@ use fraktor_actor_typed::{
 };
 use fraktor_testkit::manual_scheduler::ManualScheduler;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestException};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestError};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
   Config as DriverConfig, Driver, Result, State, Step,
@@ -106,13 +106,13 @@ impl Record {
       Behaviors::try_receive_message(move |input: Input| {
         Observed::note(&mut record.lock().handled, input.id);
         if input.fails {
-          Err(ActorError::from(TestException::new("fail")))
+          Err(ActorError::from(TestError::new("fail")))
         } else {
           Ok(Behaviors::same())
         }
       })
     })
-    .on_failure::<TestException>(strategy)
+    .on_failure::<TestError>(strategy)
   }
 
   /// Records what `system` publishes, on the thread that publishes it.

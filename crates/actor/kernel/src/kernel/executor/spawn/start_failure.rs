@@ -24,15 +24,15 @@
 
 use fraktor_actor_port::PanicPayload;
 
-use crate::kernel::actor::actor_system::RejectedExecutionException;
-use crate::kernel::actor::error::ConfigurationException;
+use crate::kernel::actor::actor_system::RejectedExecutionError;
+use crate::kernel::actor::error::ConfigurationError;
 
 /// What `RepointableActorRef.point` throws to the parent that starts a child.
 pub(in super::super) enum StartFailure {
   /// The dispatcher's executor refused the child's first run.
-  Rejected(RejectedExecutionException),
+  Rejected(RejectedExecutionError),
   /// The configuration of a routee of an attached pool was refused.
-  Configuration(ConfigurationException),
+  Configuration(ConfigurationError),
   /// Starting the child, or routing what it held, threw this payload.
   Thrown(PanicPayload),
 }

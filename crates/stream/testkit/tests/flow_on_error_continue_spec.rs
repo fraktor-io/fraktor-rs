@@ -49,7 +49,7 @@ macro_rules! test_error {
   };
 }
 
-test_error!(TestException);
+test_error!(TestError);
 test_error!(IllegalArgumentException);
 test_error!(TimeoutException);
 
@@ -79,7 +79,7 @@ fn can_complete_with_all_exceptions() {
   let consumed = Arc::new(AtomicUsize::new(0));
   LinearStreamProbe::<i32, i32>::from_elements(
     vec![1, 2],
-    on_error_continue(throw_at(1, || TestException("ex")), |_| true, &consumed),
+    on_error_continue(throw_at(1, || TestError("ex")), |_| true, &consumed),
   )
   .request(2)
   .expect_next(2)
@@ -130,9 +130,9 @@ fn can_fail_if_the_pf_is_not_applied() {
   let consumed = Arc::new(AtomicUsize::new(0));
   let mut probe = LinearStreamProbe::<i32, i32>::from_elements(
     vec![1, 2],
-    on_error_continue(throw_at(2, || TestException("ex")), is::<TimeoutException>, &consumed),
+    on_error_continue(throw_at(2, || TestError("ex")), is::<TimeoutException>, &consumed),
   );
   probe.request(2).expect_next(1);
-  assert!(probe.expect_error().downcast_ref::<TestException>().is_some());
+  assert!(probe.expect_error().downcast_ref::<TestError>().is_some());
   assert_eq!(consumed.load(Ordering::SeqCst), 0);
 }

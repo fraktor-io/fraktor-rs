@@ -32,7 +32,7 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::Reason;
 use crate::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhase;
 use crate::kernel::actor::actor_system::coordinated_shutdown::ShutdownPhaseConfig;
 use crate::kernel::actor::actor_system::coordinated_shutdown::ShutdownReasonOverride;
-use crate::kernel::actor::error::ConfigurationException;
+use crate::kernel::actor::error::ConfigurationError;
 use crate::kernel::actor::setup::Setup;
 
 #[cfg(test)]
@@ -89,7 +89,7 @@ impl TryFrom<CoordinatedShutdownConfig> for CoordinatedShutdownSettings {
   /// (`CoordinatedShutdown.scala:336-367`).
   fn try_from(config: CoordinatedShutdownConfig) -> Result<Self, Self::Error> {
     if config.run_by_actor_system_terminate && !config.terminate_actor_system {
-      return Err(CoordinatedShutdownSettingsError::Configuration(ConfigurationException::new(String::from(
+      return Err(CoordinatedShutdownSettingsError::Configuration(ConfigurationError::new(String::from(
         "pekko.coordinated-shutdown.run-by-actor-system-terminate=on and \
          pekko.coordinated-shutdown.terminate-actor-system=off is not a supported configuration combination.",
       ))));

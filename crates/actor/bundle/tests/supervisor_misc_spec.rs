@@ -189,7 +189,7 @@ struct NamedChildInConstructor {
 
 impl Actor for NamedChildInConstructor {
   fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
-    if let Some(reason) = message.downcast_ref::<TestException>() {
+    if let Some(reason) = message.downcast_ref::<TestError>() {
       panic!("{}", reason.message);
     };
     Ok(())
@@ -206,7 +206,7 @@ impl Actor for NamedChildInConstructor {
 // Original: `new Exception(message)`. The port cannot recover a thrown value, so
 // the payload carries the message the test wants to see in the log event.
 #[derive(Clone)]
-struct TestException {
+struct TestError {
   message: &'static str,
 }
 
@@ -498,7 +498,7 @@ fn be_able_to_create_named_children_in_its_constructor() {
   let sender = case.self_actor_ref();
   let system = case.fraktor_spec.system_mut();
   EventFilter::intercept(&filter, system, move || {
-    target.tell(TestException { message }, sender);
+    target.tell(TestError { message }, sender);
   });
 
   case.fraktor_spec.expect_msg_within(default_timeout(), "preStart");

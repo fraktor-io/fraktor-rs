@@ -23,7 +23,7 @@ use fraktor_actor_port::{
 use crate::kernel::{
   actor::{
     actor_ref::ActorRef,
-    actor_system::{ActorSystem, RejectedExecutionException},
+    actor_system::{ActorSystem, RejectedExecutionError},
     error::ActorCreationError,
     logging::{LoggerSpec, LoggersSetup},
     setup::ActorSystemSetup,
@@ -166,11 +166,11 @@ fn run_pinned_pool_early_rejection(nr_of_instances: usize, reject_from_index: us
   let (result, name_free) = outcome.lock().unwrap().take().expect("parent must record pool spawn outcome");
   let has_rejection_cause = match result {
     | Err(ActorCreationError::Configuration(err)) => {
-      err.with_cause_ref::<RejectedExecutionException, _>(|_| ()).expect("cause lock").is_some()
+      err.with_cause_ref::<RejectedExecutionError, _>(|_| ()).expect("cause lock").is_some()
     },
-    | other => panic!("expected Configuration(RejectedExecutionException), got {other:?}"),
+    | other => panic!("expected Configuration(RejectedExecutionError), got {other:?}"),
   };
-  assert!(has_rejection_cause, "ConfigurationException must carry RejectedExecutionException");
+  assert!(has_rejection_cause, "ConfigurationError must carry RejectedExecutionError");
   assert!(name_free, "failed router name must be released");
   assert_eq!(pinned_factory.created_count(), nr_of_instances);
 

@@ -42,15 +42,15 @@ use fraktor_stream_kernel::kernel::{
 use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
 
 #[derive(Debug)]
-struct TestException(&'static str);
+struct TestError(&'static str);
 
-impl fmt::Display for TestException {
+impl fmt::Display for TestError {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.write_str(self.0)
   }
 }
 
-impl Error for TestException {}
+impl Error for TestError {}
 
 const LIMIT: usize = 1_000;
 const IN: usize = 0;
@@ -149,7 +149,7 @@ fn out2_error(message: &str) -> InterpreterTestEvent {
 }
 
 fn te() -> StreamError {
-  StreamError::from_error(TestException("This is a TestException"))
+  StreamError::from_error(TestError("This is a TestException"))
 }
 
 #[test]

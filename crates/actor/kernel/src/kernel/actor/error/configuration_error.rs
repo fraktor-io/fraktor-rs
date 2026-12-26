@@ -35,20 +35,20 @@ use core::error;
 /// kept as the cause, as Pekko's `ConfigurationException(message, e)` keeps
 /// it (`ActorRefProvider.scala:720-725`).
 #[derive(Clone)]
-pub struct ConfigurationException {
+pub struct ConfigurationError {
   cause: String,
-  source: Option<Box<ConfigurationException>>,
+  source: Option<Box<ConfigurationError>>,
   thrown: Option<ErrorCause>,
 }
 
-impl ConfigurationException {
+impl ConfigurationError {
   /// Creates the error with its message.
   pub fn new(message: String) -> Self {
     Self { cause: message, source: None, thrown: None }
   }
 
   /// Creates the error with its message and inner cause.
-  pub fn with_source(message: String, source: ConfigurationException) -> Self {
+  pub fn with_source(message: String, source: ConfigurationError) -> Self {
     Self { cause: message, source: Some(Box::new(source)), thrown: None }
   }
 
@@ -72,7 +72,7 @@ impl ConfigurationException {
   }
 }
 
-impl PartialEq for ConfigurationException {
+impl PartialEq for ConfigurationError {
   fn eq(&self, other: &Self) -> bool {
     let same_thrown = match (&self.thrown, &other.thrown) {
       | (None, None) => true,
@@ -83,24 +83,24 @@ impl PartialEq for ConfigurationException {
   }
 }
 
-impl Eq for ConfigurationException {}
+impl Eq for ConfigurationError {}
 
-impl fmt::Display for ConfigurationException {
+impl fmt::Display for ConfigurationError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(&self.cause)
   }
 }
 
-impl fmt::Debug for ConfigurationException {
+impl fmt::Debug for ConfigurationError {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     match &self.source {
-      | None => formatter.debug_tuple("ConfigurationException").field(&self.cause).finish(),
-      | Some(source) => formatter.debug_tuple("ConfigurationException").field(&self.cause).field(source).finish(),
+      | None => formatter.debug_tuple("ConfigurationError").field(&self.cause).finish(),
+      | Some(source) => formatter.debug_tuple("ConfigurationError").field(&self.cause).field(source).finish(),
     }
   }
 }
 
-impl error::Error for ConfigurationException {
+impl error::Error for ConfigurationError {
   fn source(&self) -> Option<&(dyn error::Error + 'static)> {
     self.source.as_deref().map(|source| source as &(dyn error::Error + 'static))
   }

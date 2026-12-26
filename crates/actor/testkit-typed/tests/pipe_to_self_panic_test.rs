@@ -38,7 +38,7 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, SupervisorStrategy},
   context::{ActorContext, PipedFailure},
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestException};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime, TestError};
 
 use crate::support::Promise;
 
@@ -116,7 +116,7 @@ fn a_function_that_raises_the_panic_of_its_future_fails_the_actor_with_it() {
   let behavior = Behaviors::setup(move |_ctx| {
     report.tell("start".to_owned());
     Behaviors::receive(|ctx: &mut dyn ActorContext<String>, _message| {
-      let panics = async { panic_any(TestException::new("the future panics")) };
+      let panics = async { panic_any(TestError::new("the future panics")) };
       ctx.pipe_to_self(panics, |result: Result<String, PipedFailure<()>>| match result {
         | Err(PipedFailure::Panicked(panic)) => panic_any(panic),
         | other => format!("{other:?}"),
@@ -124,7 +124,7 @@ fn a_function_that_raises_the_panic_of_its_future_fails_the_actor_with_it() {
       Behaviors::same()
     })
   });
-  let actor = kit.spawn(behavior.on_failure::<TestException>(SupervisorStrategy::restart()));
+  let actor = kit.spawn(behavior.on_failure::<TestError>(SupervisorStrategy::restart()));
   seen.expect_message("start".to_owned());
 
   actor.tell("pipe".to_owned());
@@ -155,14 +155,14 @@ fn the_panic_of_a_future_that_ends_during_a_backoff_reaches_the_restarted_actor(
     let report = report.clone();
     Behaviors::receive_message(move |message: String| {
       if message == "fail" {
-        panic_any(TestException::new("the actor fails"));
+        panic_any(TestError::new("the actor fails"));
       }
       report.tell(format!("{start} {message}"));
       Behaviors::same()
     })
   });
   let actor =
-    kit.spawn(behavior.on_failure::<TestException>(SupervisorStrategy::restart_with_backoff(backoff, backoff, 0.0)));
+    kit.spawn(behavior.on_failure::<TestError>(SupervisorStrategy::restart_with_backoff(backoff, backoff, 0.0)));
 
   actor.tell("fail".to_owned());
   time.time_passes(Duration::ZERO);

@@ -10,7 +10,7 @@ use std::{io, pin::pin, sync::Arc, time::Duration};
 
 use fraktor_actor_kernel::kernel::actor::{
   actor_ref::WeakActorRef,
-  actor_system::{RejectedExecutionException, WeakActorSystem},
+  actor_system::{RejectedExecutionError, WeakActorSystem},
 };
 use fraktor_edge_domain::EdgeProfile;
 use fraktor_edge_kernel::wire::{EdgeFrameDecoder, EdgeWireCodec};
@@ -174,8 +174,8 @@ pub(crate) struct SystemEnd(watch::Receiver<()>);
 
 impl SystemEnd {
   /// # Errors
-  /// Returns [`RejectedExecutionException`] if `system` is already terminating.
-  pub(crate) fn of(system: &WeakActorSystem) -> Result<Self, RejectedExecutionException> {
+  /// Returns [`RejectedExecutionError`] if `system` is already terminating.
+  pub(crate) fn of(system: &WeakActorSystem) -> Result<Self, RejectedExecutionError> {
     let (running, end) = watch::channel(());
     system.register_on_termination(move || drop(running))?;
     Ok(Self(end))

@@ -40,7 +40,7 @@ use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
   context::ActorContext,
 };
-use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestException, TestKitSettings};
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, TestError, TestKitSettings};
 
 use std::any;
 use std::mem;
@@ -282,17 +282,14 @@ fn failures_of<P: any::Any + Send + 'static>(
 
 // Pekko logs a failure with the `getMessage` of the exception, and names its
 // class (`actor/FaultHandling.scala:404-412`, `actor/dungeon/FaultHandling.scala:256`).
-// Every test kit's system describes a `TestException` panic so (#1796).
+// Every test kit's system describes a `TestError` panic so (#1796).
 #[test]
 fn a_test_exception_failure_is_logged_with_its_message_and_type() {
   let kit = ActorTestKit::new("ActorTestKitTest");
-  let failures = failures_of(&kit, || TestException::new("boom"));
+  let failures = failures_of(&kit, || TestError::new("boom"));
   assert_eq!(
     failures,
-    vec![LoggedFailure {
-      message: Some(String::from("boom")),
-      cause_name: Some(type_name::<TestException>().to_owned())
-    }]
+    vec![LoggedFailure { message: Some(String::from("boom")), cause_name: Some(type_name::<TestError>().to_owned()) }]
   );
 }
 
@@ -317,7 +314,7 @@ impl fmt::Display for Overheated {
 }
 
 // `ActorTestKit(name, customConfig)`: the kit keeps the descriptions of the
-// setup it is given, and adds `TestException` to them.
+// setup it is given, and adds `TestError` to them.
 #[test]
 fn a_kit_with_a_setup_keeps_its_descriptions_and_adds_test_exception() {
   let setup = ActorSystemSetup::empty().with_setup(FailureDescriptions::empty().with::<Overheated>());
@@ -329,7 +326,7 @@ fn a_kit_with_a_setup_keeps_its_descriptions_and_adds_test_exception() {
       cause_name: Some(type_name::<Overheated>().to_owned()),
     }]
   );
-  assert_eq!(failures_of(&kit, || TestException::new("boom"))[0].message.as_deref(), Some("boom"));
+  assert_eq!(failures_of(&kit, || TestError::new("boom"))[0].message.as_deref(), Some("boom"));
 }
 
 // A type no setup lists keeps no text and carries the erased box type name, as before.
