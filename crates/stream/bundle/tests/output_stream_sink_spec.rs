@@ -102,6 +102,7 @@ fn assert_incomplete(future: &IoResultFuture) {
   assert!(error.downcast_ref::<IoOperationIncompleteError>().is_some(), "got {error}");
 }
 
+// OutputStreamSink must: write bytes to void OutputStream
 #[test]
 fn write_bytes_to_void_output_stream() {
   let log = Log::default();
@@ -112,6 +113,7 @@ fn write_bytes_to_void_output_stream() {
   assert!(result.was_successful());
 }
 
+// OutputStreamSink must: auto flush when enabled
 #[test]
 fn auto_flush_when_enabled() {
   let log = Log::default();
@@ -119,6 +121,7 @@ fn auto_flush_when_enabled() {
   assert_eq!(log.lock().unwrap()[..4], ["a", "flush", "c", "flush"]);
 }
 
+// OutputStreamSink must: close underlying stream when error received
 #[test]
 fn close_underlying_stream_when_error_received() {
   let log = Log::default();
@@ -126,18 +129,21 @@ fn close_underlying_stream_when_error_received() {
   assert_eq!(*log.lock().unwrap(), ["closed"]);
 }
 
+// OutputStreamSink must: complete materialized value with the error for upstream
 #[test]
 fn complete_materialized_value_with_the_error_for_upstream() {
   let log = Log::default();
   assert_incomplete(&run(vec![Err(StreamError::from_message("Boom!"))], sink(&log, Behavior::default(), false)));
 }
 
+// OutputStreamSink must: complete materialized value with the error if creation fails
 #[test]
 fn complete_materialized_value_with_the_error_if_creation_fails() {
   let failing = OutputStreamSinkStage::new(|| Err(StreamError::from_message("Boom!")), false);
   assert_incomplete(&run(vec![Ok(ByteString::from_array(&[1], 0, 1))], failing));
 }
 
+// OutputStreamSink must: complete materialized value with the error if write fails
 #[test]
 fn complete_materialized_value_with_the_error_if_write_fails() {
   let log = Log::default();
@@ -147,6 +153,7 @@ fn complete_materialized_value_with_the_error_if_write_fails() {
   ));
 }
 
+// OutputStreamSink must: complete materialized value with the error if close fails
 #[test]
 fn complete_materialized_value_with_the_error_if_close_fails() {
   let log = Log::default();
@@ -156,6 +163,7 @@ fn complete_materialized_value_with_the_error_if_close_fails() {
   ));
 }
 
+// OutputStreamSink must: close underlying stream when completion received
 #[test]
 fn close_underlying_stream_when_completion_received() {
   let log = Log::default();

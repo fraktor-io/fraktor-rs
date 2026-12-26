@@ -106,6 +106,7 @@ fn cause_message(future: &IoResultFuture) -> String {
   error.downcast_ref::<IoOperationIncompleteError>().expect("IOOperationIncompleteException").cause().to_string()
 }
 
+// InputStream Source must: read bytes from InputStream
 #[test]
 fn read_bytes_from_input_stream() {
   let source = StreamConverters::from_input_stream(|| Ok(Cursor::new(b"abc".to_vec())));
@@ -115,6 +116,7 @@ fn read_bytes_from_input_stream() {
   assert_eq!(elements.first(), Some(&ByteString::from_string("abc")));
 }
 
+// InputStream Source must: record number of bytes read
 #[test]
 fn record_number_of_bytes_read() {
   let future = run_to_ignore(StreamConverters::from_input_stream(|| Ok(Cursor::new(vec![1, 2, 3]))));
@@ -123,12 +125,14 @@ fn record_number_of_bytes_read() {
   assert!(result.was_successful());
 }
 
+// InputStream Source must: return fail if close fails
 #[test]
 fn return_fail_if_close_fails() {
   let future = run_to_ignore(scripted(false, true, Arc::new(AtomicBool::new(false))));
   assert_eq!(cause_message(&future), "oh dear");
 }
 
+// InputStream Source must: return failure if creation fails
 #[test]
 fn return_failure_if_creation_fails() {
   let source = InputStreamSourceStage::new(|| Err(StreamError::from_error(OhDear("oh dear indeed"))), 8192);
@@ -136,12 +140,14 @@ fn return_failure_if_creation_fails() {
   assert_eq!(cause_message(&future), "oh dear indeed");
 }
 
+// InputStream Source must: handle failure on read
 #[test]
 fn handle_failure_on_read() {
   let future = run_to_ignore(scripted(true, false, Arc::new(AtomicBool::new(false))));
   assert_eq!(cause_message(&future), "oh dear indeed");
 }
 
+// InputStream Source must: include number of bytes when downstream doesn't read all of it
 #[test]
 fn include_number_of_bytes_when_downstream_does_not_read_all_of_it() {
   let source = StreamConverters::from_input_stream_with(|| Ok(Cursor::new(vec![1_u8; 100])), 1);
@@ -153,6 +159,7 @@ fn include_number_of_bytes_when_downstream_does_not_read_all_of_it() {
   assert!(result.count() >= 1);
 }
 
+// InputStream Source must: handle actor materializer shutdown
 #[test]
 fn handle_actor_materializer_shutdown() {
   let source = StreamConverters::from_input_stream(|| Ok(Cursor::new(vec![1, 2, 3])));
@@ -163,6 +170,7 @@ fn handle_actor_materializer_shutdown() {
   assert!(error.downcast_ref::<AbruptTerminationError>().is_some());
 }
 
+// InputStream Source must: close the input stream on actor materializer shutdown
 #[test]
 fn close_the_input_stream_on_actor_materializer_shutdown() {
   let closed = Arc::new(AtomicBool::new(false));
@@ -200,6 +208,7 @@ impl Read for LatchedReader {
   }
 }
 
+// InputStream Source must: emit as soon as read
 #[test]
 fn emit_as_soon_as_read() {
   let (system, materializer) = started_system_with_dispatchers("InputStreamSourceSpec", &[]);

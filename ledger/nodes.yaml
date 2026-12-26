@@ -31163,10 +31163,10 @@ nodes:
     module: stream-tests
     class: FileSinkSpec
     test_cases_approx: 10
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "段 10B-1（#1900）で 10 件中 8 件を crates/stream/bundle/tests/file_sink_spec.rs へ移植・緑化。残り 2 件（blocking-io dispatcher の既定と上書き）は #256 に依存し、specs/requirements/stream_stage10_file_io/links.yaml の GAP-SFI-002 で追跡"
+    reason: null
   needs:
     testkit: ['extends-stream-spec', 'test-actor', 'expect-msg']
     premise_flags: []
@@ -31175,13 +31175,14 @@ nodes:
     coverage: approx
   cases:
     total: 10
-    ported: 8
-    passing: 8
+    ported: 10
+    passing: 10
     excluded: []
   rust:
     crate: fraktor-stream
     test_file: crates/stream/bundle/tests/file_sink_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/io/FileSourceSpec.scala
   name: stream-tests:FileSourceSpec
   kind: test
@@ -31189,10 +31190,10 @@ nodes:
     module: stream-tests
     class: FileSourceSpec
     test_cases_approx: 11
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "段 10B-1（#1900）で 12 件中 10 件を crates/stream/bundle/tests/file_source_spec.rs へ移植・緑化。残り 2 件（blocking-io dispatcher の既定と上書き）は #256 に依存し、GAP-SFI-002 で追跡"
+    reason: null
   needs:
     testkit: ['extends-stream-spec', 'test-actor', 'expect-msg', 'expect-no-message', 'stream-testkit']
     premise_flags: ['random']
@@ -31201,13 +31202,14 @@ nodes:
     coverage: approx
   cases:
     total: 12
-    ported: 10
-    passing: 10
+    ported: 12
+    passing: 12
     excluded: []
   rust:
     crate: fraktor-stream
     test_file: crates/stream/bundle/tests/file_source_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/FixedBufferSpec.scala
   name: stream-tests:FixedBufferSpec
   kind: test
@@ -35433,10 +35435,10 @@ nodes:
     module: stream-tests
     class: InputStreamSourceSpec
     test_cases_approx: 9
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: "段 10B-1（#1900）で 9 件中 8 件を crates/stream/bundle/tests/input_stream_source_spec.rs へ移植・緑化。残り 1 件（emit as soon as read）は段を blocking-io の自分のスレッドで動かす必要があり #256 に依存し、specs/requirements/stream_stage10_stream_converters/links.yaml の GAP-SSC-002 で追跡"
+    reason: null
   needs:
     testkit: ['extends-stream-spec', 'stream-testkit']
     premise_flags: []
@@ -35445,13 +35447,18 @@ nodes:
     coverage: approx
   cases:
     total: 9
-    ported: 8
-    passing: 8
+    ported: 9
+    passing: 9
     excluded: []
   rust:
     crate: fraktor-stream
     test_file: crates/stream/bundle/tests/input_stream_source_spec.rs
+    tests_not_counted:
+    - test: allow_overriding_the_dispatcher_using_attributes
+      kind: auxiliary
+      reason: "#2790 で追加した、InputStreamSource の dispatcher を属性で上書きできることを確かめる補助試験。原典の InputStreamSourceSpec にこのケースは無い。"
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterSpec.scala
   name: stream-tests:InterpreterSpec
   kind: test
@@ -36080,6 +36087,13 @@ nodes:
   rust:
     crate: fraktor-stream
     test_file: crates/stream/bundle/tests/output_stream_sink_spec.rs
+    tests_not_counted:
+    - test: use_dedicated_blocking_io_dispatcher_by_default
+      kind: auxiliary
+      reason: "#2790 で追加した、OutputStreamSink が既定で blocking-io dispatcher のスレッドで動くことを確かめる補助試験。原典の OutputStreamSinkSpec にこのケースは無い。"
+    - test: allow_overriding_the_dispatcher_using_attributes
+      kind: auxiliary
+      reason: "#2790 で追加した、OutputStreamSink の dispatcher を属性で上書きできることを確かめる補助試験。原典の OutputStreamSinkSpec にこのケースは無い。"
   goal: null
   verified_against: v2.0.0
 - id: stream-tests/src/test/java/org/apache/pekko/stream/io/OutputStreamSinkTest.java
