@@ -38,6 +38,7 @@ use fraktor_stream_kernel::{
     error::StreamError,
     graph_ops::{GraphDsl, GraphFlow, GraphStage},
     interpreter::GraphInterpreter,
+    operators::{BufferStage, OverflowStrategy},
     shape::{FlowShape, Inlet, InletId, Outlet, OutletId},
     stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
     traversal::NotUsed,
@@ -219,6 +220,20 @@ fn retry_flow_with_backoff_and_context_should_allow_retrying_a_successful_elemen
   probe.send_next((5, SomeContext)).expect_next((0, SomeContext));
   probe.send_next((2, SomeContext)).expect_next((0, SomeContext));
   probe.send_complete().expect_complete();
+}
+
+#[test]
+fn retry_flow_with_backoff_and_context_should_work_with_a_buffer_in_the_inner_flow() {
+  let buffer = BufferStage::<Pair>::new(10, OverflowStrategy::Backpressure);
+  let flow = FlowWithContext::from_tuples(
+    Flow::from_graph(GraphFlow::from_flow_stage(buffer)).via(FAIL_EVEN_VALUES_FLOW.clone().as_flow()),
+  );
+  let retry = RetryFlow::with_backoff_and_context(ms(10), Duration::from_secs(5), 0.0, 3, flow, |_, _| None);
+  let mut probe = AsyncTimeProbe::<Pair, Outcome>::manual_via(1, &retry.as_flow());
+  probe.request(99);
+  probe.send_next((1, 0));
+  probe.send_next((3, 0));
+  probe.expect_next((Ok(1), 0)).expect_next((Ok(3), 0));
 }
 
 // Backing off

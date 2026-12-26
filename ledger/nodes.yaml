@@ -36333,7 +36333,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "段 6B-1（#1893）で原典 27 件のうち 26 件を retry_flow_spec.rs に移植し通過。原典の `in new ConstructBench {` 形式の 15 件を requirements-trace の静的な数え（pekko-snapshot.json、12 件）が拾えないため、cases.total は #1846 の数え直しまで null で追う。未移植は work with a buffer in the inner flow の 1 件で、FlowWithContext.fromTuples に buffer を含むフローを渡せないため #2375 で追跡する。"
+    reason: "段 6B-1（#1893）で原典 27 件のうち 26 件を、#2375 で残る 1 件（work with a buffer in the inner flow）を retry_flow_spec.rs に移植し、27 件すべて通過。原典の `in new ConstructBench {` 形式の 15 件を requirements-trace の静的な数え（pekko-snapshot.json、12 件）が拾えないため、cases.total は #1846 の数え直しまで null で追う。"
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: ['nano-time']
@@ -36342,8 +36342,8 @@ nodes:
     coverage: approx
   cases:
     total: null
-    ported: 26
-    passing: 26
+    ported: 27
+    passing: 27
     excluded: []
   rust:
     crate: fraktor-stream-testkit
