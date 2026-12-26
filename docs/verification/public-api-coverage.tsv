@@ -2344,7 +2344,10 @@ pub enum fraktor_actor_port::sync::AcquireRefusal	raw-lock-take-release
 pub enum fraktor_actor_typed::behavior::PartialReceive<T: 'static>	data-value
 pub enum fraktor_actor_typed::behavior::Signal	gap-typed-runtime
 pub enum fraktor_actor_typed::context::PipedFailure<E>	typed-pipe-to-self
+pub enum fraktor_actor_typed::delivery::DeliveryArgumentError	typed-delivery
+pub enum fraktor_actor_typed::delivery::DeliveryStateError	typed-delivery
 pub enum fraktor_actor_typed::eventstream::AllDeadLetters	data-value
+pub enum fraktor_actor_typed::internal::supervision::RestartSupervisorError	typed-supervision
 pub enum fraktor_actor_typed::internal::supervision::SupervisorSignal	gap-typed-runtime
 pub enum fraktor_actor_typed::logging::LogLevel	gap-actor-event
 pub enum fraktor_actor_typed::props::DispatcherSelector	data-value
@@ -8569,6 +8572,10 @@ pub fraktor_actor_typed::delivery::Delivery::confirm_to: ActorRef<Confirmed>	typ
 pub fraktor_actor_typed::delivery::Delivery::message: T	typed-delivery
 pub fraktor_actor_typed::delivery::Delivery::producer_id: String	typed-delivery
 pub fraktor_actor_typed::delivery::Delivery::seq_nr: u64	typed-delivery
+pub fraktor_actor_typed::delivery::DeliveryArgumentError::ConfirmedBeyondRequest { confirmed: u64, through: u64 }	typed-delivery
+pub fraktor_actor_typed::delivery::DeliveryArgumentError::NotLocal { actor: String }	typed-delivery
+pub fraktor_actor_typed::delivery::DeliveryStateError::ChunksRemaining { remaining: usize }	typed-delivery
+pub fraktor_actor_typed::delivery::DeliveryStateError::NoDemand { requested: bool, through: u64, current: u64 }	typed-delivery
 pub fraktor_actor_typed::delivery::MessageWithConfirmation::message: T	typed-delivery
 pub fraktor_actor_typed::delivery::MessageWithConfirmation::reply_to: ActorRef<u64>	typed-delivery
 pub fraktor_actor_typed::delivery::ProducerControllerSettings::chunk_large_messages_bytes: u32	typed-delivery
@@ -8582,6 +8589,7 @@ pub fraktor_actor_typed::eventstream::AllDeadLetters::DeadLetter(DeadLetter)	dat
 pub fraktor_actor_typed::eventstream::AllDeadLetters::Dropped(Dropped)	data-value
 pub fraktor_actor_typed::eventstream::AllDeadLetters::SuppressedDeadLetter(SuppressedDeadLetter)	data-value
 pub fraktor_actor_typed::eventstream::AllDeadLetters::UnhandledMessage(UnhandledMessage)	data-value
+pub fraktor_actor_typed::internal::supervision::RestartSupervisorError::UnexpectedScheduledRestart	typed-supervision
 pub fraktor_actor_typed::internal::supervision::SupervisorSignal::ResetRestartCount { current: u32, owner_id: u64 }	gap-typed-runtime
 pub fraktor_actor_typed::internal::supervision::SupervisorSignal::ScheduledRestart { owner_id: u64 }	gap-typed-runtime
 pub fraktor_actor_typed::logging::LogLevel::Debug	gap-actor-event

@@ -30,15 +30,12 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::{
-  error::IllegalArgumentException,
-  setup::{ActorSystemSetup, ClockSetup},
-};
+use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behaviors, SupervisorStrategy},
-  delivery::{Confirmed, ConsumerController, Delivery, ProducerController, RequestNext},
+  delivery::{Confirmed, ConsumerController, Delivery, DeliveryArgumentError, ProducerController, RequestNext},
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe, TestKitSettings};
@@ -86,7 +83,7 @@ impl WindowClock {
 
 fn spawn_supervised_consumer(kit: &ActorTestKit, size: u32) -> ActorRef<ConsumerController<u64>> {
   let behavior = Behaviors::supervise(ConsumerController::with_retry_intervals(size, RETRY_MIN, RETRY_MAX))
-    .on_failure::<IllegalArgumentException>(SupervisorStrategy::stop());
+    .on_failure::<DeliveryArgumentError>(SupervisorStrategy::stop());
   kit.spawn(behavior)
 }
 

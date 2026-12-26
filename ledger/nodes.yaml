@@ -8571,7 +8571,7 @@ nodes:
     - test: a_producer_on_another_node_may_start_first_as_in_pekko
       kind: auxiliary
       reason: 'Added by #2704 for ProducerControllerImpl.scala:281-293. No case of ConsumerControllerSpec covers it, and it is not an upstream case.'
-    - test: supervisor_strategy_for_illegal_argument_exception_restarts_delivery_controller
+    - test: supervisor_strategy_for_delivery_argument_error_restarts_delivery_controller
       kind: auxiliary
       reason: 'Added by #2614 for ConsumerControllerImpl.scala:228-231. No case of ConsumerControllerSpec covers it, and it is not an upstream case.'
   goal: null
@@ -10011,6 +10011,9 @@ nodes:
     - test: a_restarted_producer_controller_leaves_messages_unhandled_until_it_is_connected
       kind: auxiliary
       reason: 'Added by #2507 for ProducerControllerImpl.scala:274. No case of ProducerControllerSpec covers it, and it is not an upstream case.'
+    - test: the_parent_sees_the_state_error_that_a_supervisor_for_argument_errors_does_not_select
+      kind: auxiliary
+      reason: 'Added by #3040 for ProducerControllerImpl.scala:449-455. No case of ProducerControllerSpec covers it, and it is not an upstream case.'
     - test: a_message_within_the_limit_that_was_not_requested_fails_the_producer_controller
       kind: auxiliary
       reason: 'Added by #2591 for ProducerControllerImpl.scala:427-437, 449-455, 499-512. No case of ProducerControllerSpec covers it, and it is not an upstream case.'

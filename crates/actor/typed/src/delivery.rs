@@ -31,8 +31,6 @@
 
 use alloc::{format, string::String};
 
-use fraktor_actor_kernel::kernel::actor::error::IllegalArgumentException;
-
 use crate::actor_ref::ActorRef;
 
 mod chunked_message;
@@ -42,6 +40,8 @@ mod consumer;
 mod consumer_command;
 mod consumer_controller;
 mod consumer_controller_settings;
+mod delivery_argument_error;
+mod delivery_state_error;
 mod message_or_chunk;
 mod message_with_confirmation;
 mod producer;
@@ -61,6 +61,8 @@ use consumer::Consumer;
 use consumer_command::ConsumerCommand;
 pub use consumer_controller::ConsumerController;
 pub use consumer_controller_settings::ConsumerControllerSettings;
+pub use delivery_argument_error::DeliveryArgumentError;
+pub use delivery_state_error::DeliveryStateError;
 use message_or_chunk::MessageOrChunk;
 pub use message_with_confirmation::MessageWithConfirmation;
 use producer::Producer;
@@ -73,13 +75,13 @@ pub use request_next::RequestNext;
 use sequenced_message::SequencedMessage;
 use shared_list::SharedList;
 
-/// Fails with [`IllegalArgumentException`] when the address of `actor` has a
+/// Fails with [`DeliveryArgumentError::NotLocal`] when the address of `actor` has a
 /// host. The text says `Consumer` for a producer too, matching
 /// `ConsumerControllerImpl.scala:228-231` and
 /// `ProducerControllerImpl.scala:346-349`.
-pub(super) fn enforce_local<T>(actor: &ActorRef<T>) -> Result<(), IllegalArgumentException> {
+pub(super) fn enforce_local<T>(actor: &ActorRef<T>) -> Result<(), DeliveryArgumentError> {
   if actor.path().root().address().has_global_scope() {
-    Err(IllegalArgumentException::new(format!("Consumer [{actor:?}] should be local.")))
+    Err(DeliveryArgumentError::NotLocal { actor: format!("{actor:?}") })
   } else {
     Ok(())
   }
