@@ -1,0 +1,9 @@
+{
+  "spec": "crates/remote/kernel/specs/impl/actor_ref_resolve_caches_impl.qnt",
+  "main": "actor_ref_resolve_caches_induction",
+  "invariant": "invariant",
+  "max_steps": 1,
+  "timeout_sec": 60,
+  "full_max_steps": 1,
+  "full_timeout_sec": 120
+}
