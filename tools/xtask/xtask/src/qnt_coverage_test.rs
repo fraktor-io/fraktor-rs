@@ -498,6 +498,57 @@ fn a_block_after_an_action_replaces_its_name() {
   }
 }
 
+/// The shape of `balancing_team_impl.qnt`: a field has the name of the action that sets it.
+#[test]
+fn a_member_access_names_no_action() {
+  let text = r"
+module door {
+  var s: { suspends: int, stops: int }
+  action suspends(m: int): bool = all { s.suspends < 1, s' = { ...s, suspends: s.suspends + 1 } }
+  action stops(m: int): bool = all { s.stops < 2, s' = s.with(m, s.stops) }
+  action rest = all { s.stops == 0, s' = s }
+  action step = any { suspends(1), stops(1), rest }
+}
+";
+  let mut fixture = Fixture::new(SPEC, text);
+  fixture.trace("door_impl/init", SPEC, &taken(&["init", "rest"]));
+  let spec = fixture.scan().specs.remove(0);
+  assert_eq!(spec.unfired_actions, ["stops", "suspends"]);
+  assert_eq!((spec.actions_declared, spec.actions_fired), (3, 1));
+}
+
+#[test]
+fn a_record_label_names_no_action() {
+  let text = r"
+module door {
+  var s: { fire: bool }
+  action fire = s' = { fire: true }
+  action rest = s' = s
+  action step = any { fire, rest }
+}
+";
+  let mut fixture = Fixture::new(SPEC, text);
+  fixture.trace("door_impl/init", SPEC, &taken(&["init", "rest"]));
+  let spec = fixture.scan().specs.remove(0);
+  assert_eq!(spec.unfired_actions, ["fire"]);
+  assert_eq!((spec.actions_declared, spec.actions_fired), (2, 1));
+}
+
+/// Of the names around a dot or a colon, only fields are left out. `x.a()` is Quint for `a(x)`.
+#[test]
+fn a_name_beside_a_field_still_names_its_action() {
+  let steps: [(&str, &[&str]); 5] = [
+    ("any { all { s.a, b }, c }", &["b", "c"]),
+    ("any { all { s' = { a: s.b, c: 1 }, d }, b }", &["b", "d"]),
+    ("any { all { s' = { ...s, a: b } }, c }", &["b", "c"]),
+    ("any { 1.a(), s.b.c(2) }", &["a", "c"]),
+    ("any { a.then(b), c }", &["a", "c"]),
+  ];
+  for (step, expected) in steps {
+    assert_eq!(offered(&["a", "b", "c", "d"], step), expected, "{step}");
+  }
+}
+
 /// The same holds when the block is the body of an action that the step names.
 #[test]
 fn the_block_of_a_called_action_replaces_a_name_too() {

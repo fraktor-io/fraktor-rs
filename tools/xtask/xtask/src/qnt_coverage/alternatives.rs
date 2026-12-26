@@ -91,14 +91,36 @@ impl Reader<'_> {
           parts.push(self.arms());
         },
         | Token::Ident(name) => {
+          let after_dot = self.follows_dot();
           self.at += 1;
-          let is_any = name == "any" && self.eat("{");
-          parts.push(if is_any { self.any() } else { self.path(name.clone()) });
+          if name == "any" && self.eat("{") {
+            parts.push(self.any());
+          } else {
+            let path = self.path(name.clone());
+            if !self.ends_field(after_dot) {
+              parts.push(path);
+            }
+          }
         },
         | _ => self.at += 1,
       }
     }
     parts
+  }
+
+  fn follows_dot(&self) -> bool {
+    let before = self.at.checked_sub(1).and_then(|at| self.tokens.get(at));
+    matches!(before, Some(Token::Symbol(symbol)) if symbol == ".")
+  }
+
+  /// Whether the name before the cursor is a field: the label in `{ fire: true }` or the member in
+  /// `s.fire`. `x.fire()` is no member, because Quint reads it as `fire(x)`.
+  fn ends_field(&self, after_dot: bool) -> bool {
+    match self.symbol() {
+      | Some(":") => true,
+      | Some("(") => false,
+      | _ => after_dot,
+    }
   }
 
   /// `(condition) then else other`. The condition is a value and names no action.
