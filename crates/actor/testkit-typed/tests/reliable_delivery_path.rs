@@ -19,6 +19,7 @@
 
 use std::{
   collections::VecDeque,
+  fmt::Debug,
   mem::take,
   sync::{
     atomic::{AtomicBool, Ordering},
@@ -43,9 +44,9 @@ use super::reliable_delivery_retry_test::{settle, DebugFilter, ManualClock};
 
 /// The interval of the `Retry` timer. It does not grow, so that a walk knows when it fires.
 pub(super) const RETRY: Duration = Duration::from_millis(100);
-const TICK: Duration = Duration::from_millis(10);
+pub(super) const TICK: Duration = Duration::from_millis(10);
 /// Far beyond any interval, so that the producer controller sends nothing by itself.
-const NEVER: Duration = Duration::from_secs(3600);
+pub(super) const NEVER: Duration = Duration::from_secs(3600);
 
 /// A `Request` that reached the producer controller.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
@@ -58,11 +59,13 @@ pub(super) struct Asked {
 
 /// What reached the producer controller since it was last taken.
 #[derive(Default)]
-struct Record {
-  requests: Vec<Asked>,
+pub(super) struct Record {
+  pub(super) requests: Vec<Asked>,
   /// `support_resend` of every request.
   supports: Vec<bool>,
-  acks: Vec<u64>,
+  pub(super) acks: Vec<u64>,
+  /// First sequence of every `Resend`.
+  pub(super) resends: Vec<u64>,
 }
 
 /// An actor that keeps its messages. Once the actors are at rest, an empty inbox means that
@@ -85,6 +88,11 @@ impl<M: Send + 'static> Inbox<M> {
 
   pub(super) fn take(&self) -> Option<M> {
     self.messages.lock().expect("inbox").pop_front()
+  }
+
+  /// What `read` finds in each message that is still kept.
+  pub(super) fn read<R>(&self, read: impl Fn(&M) -> R) -> Vec<R> {
+    self.messages.lock().expect("inbox").iter().map(read).collect()
   }
 }
 
@@ -125,16 +133,21 @@ pub(super) fn settings(window: u32, only_flow_control: bool) -> ConsumerControll
 }
 
 /// Reads the value of `name` in the debug text of a command.
-fn field<'a>(text: &'a str, name: &str) -> &'a str {
+pub(super) fn field<'a>(text: &'a str, name: &str) -> &'a str {
   let start = text.find(name).unwrap_or_else(|| panic!("no `{name}` in {text}")) + name.len();
   text[start..].split([',', ' ', ')', '}']).next().expect("a value")
 }
 
-fn number(text: &str, name: &str) -> u64 {
+pub(super) fn number(text: &str, name: &str) -> u64 {
   field(text, name).parse().expect("a number")
 }
 
-fn recorded_producer(record: Arc<Mutex<Record>>, lose_ack: Arc<AtomicBool>) -> Behavior<ProducerController<u64>> {
+/// `controller`, with a record of the commands that reach it.
+pub(super) fn recorded_producer<T: Clone + Debug + Send + Sync + 'static>(
+  record: Arc<Mutex<Record>>,
+  lose_ack: Arc<AtomicBool>,
+  controller: Behavior<ProducerController<T>>,
+) -> Behavior<ProducerController<T>> {
   Behaviors::intercept(
     move || {
       let (record, lose_ack) = (Arc::clone(&record), Arc::clone(&lose_ack));
@@ -150,16 +163,21 @@ fn recorded_producer(record: Arc<Mutex<Record>>, lose_ack: Arc<AtomicBool>) -> B
         } else if message.contains("Ack {") {
           record.acks.push(number(message, "seq_nr: "));
           return !lose_ack.swap(false, Ordering::SeqCst);
+        } else if message.contains("Resend {") {
+          record.resends.push(number(message, "from_seq_nr: "));
         }
         true
       })
     },
-    ProducerController::with_resend_first_interval("p", NEVER),
+    controller,
   )
 }
 
 /// Returns a flag that is set when `consumer` stops.
-fn watch(kit: &ActorTestKit, consumer: &ActorRef<ConsumerController<u64>>) -> Arc<AtomicBool> {
+pub(super) fn watch<T: Clone + Send + Sync + 'static>(
+  kit: &ActorTestKit,
+  consumer: &ActorRef<ConsumerController<T>>,
+) -> Arc<AtomicBool> {
   let stopped = Arc::new(AtomicBool::new(false));
   let (flag, consumer) = (Arc::clone(&stopped), consumer.clone());
   kit.spawn(Behaviors::setup(move |ctx: &mut dyn ActorContext<()>| {
@@ -185,7 +203,11 @@ impl DeliveryPath {
     let record = Arc::new(Mutex::new(Record::default()));
     let lose_ack = Arc::new(AtomicBool::new(false));
     let lose_message = Arc::new(AtomicBool::new(false));
-    let producer = kit.spawn(recorded_producer(Arc::clone(&record), Arc::clone(&lose_ack)));
+    let producer = kit.spawn(recorded_producer(
+      Arc::clone(&record),
+      Arc::clone(&lose_ack),
+      ProducerController::with_resend_first_interval("p", NEVER),
+    ));
     producer.tell(ProducerController::start(requests.actor_ref.clone()));
     let consumer = kit.spawn(ConsumerController::with_settings(settings));
     let stopped = watch(&kit, &consumer);

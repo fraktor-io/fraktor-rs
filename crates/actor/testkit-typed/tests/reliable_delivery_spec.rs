@@ -19,6 +19,9 @@
 //! and of the producer.
 
 mod reliable_delivery_ask_mbt_test;
+mod reliable_delivery_chunked_mbt_test;
+mod reliable_delivery_chunked_path;
+mod reliable_delivery_chunked_test;
 mod reliable_delivery_consumer_test;
 mod reliable_delivery_graceful_stop_test;
 mod reliable_delivery_only_flow_control_test;

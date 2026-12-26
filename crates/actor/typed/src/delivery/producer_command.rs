@@ -31,4 +31,5 @@ pub(super) enum ProducerCommand<T> {
   Ack { registration_id: u64, seq_nr: u64 },
   Resend { registration_id: u64, from_seq_nr: u64 },
   ResendFirst,
+  SendChunk,
 }

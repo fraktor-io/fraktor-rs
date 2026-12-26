@@ -17,9 +17,11 @@
 //! Producer controller that still waits for one of its two sides.
 
 use alloc::string::String;
-use core::time::Duration;
 
-use super::{ConsumerController, MessageWithConfirmation, Producer, ProducerCommand, ProducerController, RequestNext};
+use super::{
+  ConsumerController, MessageWithConfirmation, Producer, ProducerCommand, ProducerController,
+  ProducerControllerSettings, RequestNext,
+};
 use crate::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, PartialReceive},
@@ -34,7 +36,7 @@ pub(super) struct ProducerConnection<T: 'static> {
   pub(super) send_to: ActorRef<T>,
   pub(super) ask_to: ActorRef<MessageWithConfirmation<T>>,
   pub(super) timers: TimerScheduler<ProducerController<T>>,
-  pub(super) resend_first_interval: Duration,
+  pub(super) settings: ProducerControllerSettings,
 }
 
 impl<T: Clone + Send + Sync + 'static> ProducerConnection<T> {

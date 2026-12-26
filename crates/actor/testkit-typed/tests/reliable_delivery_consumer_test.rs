@@ -34,7 +34,10 @@ use fraktor_actor_typed::{
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe};
 
-use super::reliable_delivery_path::{asked, flow_control_path, settings, DeliveryPath};
+use super::{
+  reliable_delivery_chunked_path::letters,
+  reliable_delivery_path::{asked, flow_control_path, settings, DeliveryPath, Inbox},
+};
 
 struct Pair {
   kit: ActorTestKit,
@@ -418,4 +421,53 @@ fn accepts_lost_message() {
   }
   path.send(35, false);
   path.confirm(&path.receive(35));
+}
+
+// ConsumerControllerSpec.scala:565-616
+// under "ConsumerController with chunked messages must"
+// "collect and assemble chunks"
+#[test]
+fn collects_and_assembles_chunks() {
+  let path = letters("ReliableDeliveryAssemble", 20);
+  let replies = Inbox::<u64>::new(&path.kit);
+  path.send("123");
+  path.pass(1);
+  assert!(path.delivery().is_none(), "all chunks are needed before the delivery");
+  assert_eq!(path.take_requests(), vec![asked(0, 20, false)]);
+  path.pass(2);
+  path.confirm(&path.receive(3, "123"));
+  assert_eq!(path.take_requests(), vec![asked(3, 22, false)]);
+  assert_eq!(path.take_acks(), Vec::<u64>::new());
+
+  path.ask("45", replies.actor_ref.clone());
+  path.pass(2);
+  path.confirm(&path.receive(5, "45"));
+  assert_eq!((path.take_requests(), path.take_acks()), (Vec::new(), vec![5]));
+  assert_eq!((replies.take(), replies.take()), (Some(5), None), "one reply, with the sequence of the last chunk");
+}
+
+// ConsumerControllerSpec.scala:618-669
+// under "ConsumerController with chunked messages must"
+// "send Request after half window size when many chunks"
+#[test]
+fn sends_request_after_half_window_size_when_many_chunks() {
+  let path = letters("ReliableDeliveryManyChunks", 20);
+  path.send("1234567890123456789012345");
+  path.pass(1);
+  assert_eq!(path.take_requests(), vec![asked(0, 20, false)]);
+  path.pass(8);
+  assert_eq!(path.take_requests(), Vec::new(), "9 chunks arrived");
+  path.pass(1);
+  assert_eq!(path.take_requests(), vec![asked(0, 30, false)]);
+  path.pass(9);
+  assert_eq!(path.take_requests(), Vec::new(), "19 chunks arrived");
+  path.pass(1);
+  assert_eq!(path.take_requests(), vec![asked(0, 40, false)]);
+
+  // Nothing arrives for a while.
+  path.retry();
+  assert_eq!(path.take_requests(), vec![asked(0, 40, true)]);
+
+  path.pass(5);
+  path.confirm(&path.receive(25, "1234567890123456789012345"));
 }
