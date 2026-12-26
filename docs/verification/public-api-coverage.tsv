@@ -3085,7 +3085,9 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::try_s
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::try_spawn_test_actor(&self, supervisor: Option<&ActorRef>, props: Props, name: Option<&str>, handle: ActorHandle) -> Result<ActorRef, ActorCreationError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::uid(&self) -> i64	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::unwatch(&self, watcher: &ActorRef, target: &ActorRef)	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::unwatch_directly(&self, watcher: &ActorRef, target: &ActorRef) -> bool	test-actor-ref-watch-test-harness
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::watch(&self, watcher: &ActorRef, target: &ActorRef)	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::watch_directly(&self, watcher: &ActorRef, target: &ActorRef) -> Result<bool, IllegalStateException>	test-actor-ref-watch-test-harness
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings::catch_up_tick_budget(&self) -> Option<CatchUpTickBudget>	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings::defaults() -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::configuration::SchedulerSettings::error_on_tick_duration_verification_failed(&self) -> bool	stored-value
