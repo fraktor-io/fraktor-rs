@@ -399,6 +399,24 @@ inductive quarantine.quarantined_notice_decision.QuarantinedNoticeDecision
 | Publish : quarantine.quarantined_notice_decision.QuarantinedNoticeDecision
 | Ignore : quarantine.quarantined_notice_decision.QuarantinedNoticeDecision
 
+/-- [fraktor_remote_kernel_domain::remote_deployment::argument_layout::ArgumentLayout]
+    Source: 'crates/remote/kernel-domain/src/remote_deployment/argument_layout.rs', lines 21:0-29:1
+    Visibility: public -/
+@[discriminant isize]
+inductive remote_deployment.argument_layout.ArgumentLayout where
+| SerializerIds : remote_deployment.argument_layout.ArgumentLayout
+| ClassNames : remote_deployment.argument_layout.ArgumentLayout
+| Uneven : remote_deployment.argument_layout.ArgumentLayout
+
+/-- [fraktor_remote_kernel_domain::remote_deployment::deployment_admission::DeploymentAdmission]
+    Source: 'crates/remote/kernel-domain/src/remote_deployment/deployment_admission.rs', lines 24:0-31:1
+    Visibility: public -/
+@[discriminant isize]
+inductive remote_deployment.deployment_admission.DeploymentAdmission where
+| Admitted : remote_deployment.deployment_admission.DeploymentAdmission
+| NotRegistered : remote_deployment.deployment_admission.DeploymentAdmission
+| NotAllowed : remote_deployment.deployment_admission.DeploymentAdmission
+
 /-- [fraktor_remote_kernel_domain::remote_watcher::node_reachability::NodeReachability]
     Source: 'crates/remote/kernel-domain/src/remote_watcher/node_reachability.rs', lines 22:0-27:1
     Visibility: public -/

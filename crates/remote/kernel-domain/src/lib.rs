@@ -31,6 +31,7 @@ pub mod handshake;
 pub mod instrument_metadata;
 mod path_hash;
 pub mod quarantine;
+pub mod remote_deployment;
 pub mod remote_watcher;
 mod resolved_reference;
 mod restart_window;

@@ -2744,6 +2744,48 @@ def
   | quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.Ignore =>
     ok false
 
+/-- [fraktor_remote_kernel_domain::remote_deployment::argument_layout::{fraktor_remote_kernel_domain::remote_deployment::argument_layout::ArgumentLayout}::of]:
+    Source: 'crates/remote/kernel-domain/src/remote_deployment/argument_layout.rs', lines 34:2-44:3
+    Visibility: public -/
+def remote_deployment.argument_layout.ArgumentLayout.of
+  (args : Std.Usize) (manifests : Std.Usize) (serializer_ids : Std.Usize)
+  (has_manifest : Std.Usize) :
+  Result remote_deployment.argument_layout.ArgumentLayout
+  := do
+  if manifests != args
+  then ok remote_deployment.argument_layout.ArgumentLayout.Uneven
+  else
+    if serializer_ids = 0#usize
+    then ok remote_deployment.argument_layout.ArgumentLayout.ClassNames
+    else
+      if serializer_ids = args
+      then
+        if has_manifest = args
+        then ok remote_deployment.argument_layout.ArgumentLayout.SerializerIds
+        else ok remote_deployment.argument_layout.ArgumentLayout.Uneven
+      else ok remote_deployment.argument_layout.ArgumentLayout.Uneven
+
+/-- [fraktor_remote_kernel_domain::remote_deployment::deployment_admission::{fraktor_remote_kernel_domain::remote_deployment::deployment_admission::DeploymentAdmission}::decide]:
+    Source: 'crates/remote/kernel-domain/src/remote_deployment/deployment_admission.rs', lines 36:2-44:3
+    Visibility: public -/
+def remote_deployment.deployment_admission.DeploymentAdmission.decide
+  (is_registered : Bool) (is_allow_list_enabled : Bool) (is_listed : Bool) :
+  Result remote_deployment.deployment_admission.DeploymentAdmission
+  := do
+  if is_registered
+  then
+    if is_allow_list_enabled
+    then
+      if is_listed
+      then
+        ok remote_deployment.deployment_admission.DeploymentAdmission.Admitted
+      else
+        ok
+          remote_deployment.deployment_admission.DeploymentAdmission.NotAllowed
+    else ok remote_deployment.deployment_admission.DeploymentAdmission.Admitted
+  else
+    ok remote_deployment.deployment_admission.DeploymentAdmission.NotRegistered
+
 /-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::{fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState}::new]:
     Source: 'crates/remote/kernel-domain/src/remote_watcher/watched_node_state.rs', lines 39:2-41:3
     Visibility: public -/

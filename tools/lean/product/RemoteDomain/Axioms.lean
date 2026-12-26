@@ -155,3 +155,9 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.parse_verdict_no_parser_iff
 #print axioms RemoteDomain.Proofs.parse_verdict_no_manifest_iff
 #print axioms RemoteDomain.Proofs.parse_verdict_unknown_class_iff
+#print axioms RemoteDomain.Proofs.deployment_admitted_iff
+#print axioms RemoteDomain.Proofs.deployment_not_registered_iff
+#print axioms RemoteDomain.Proofs.deployment_not_allowed_iff
+#print axioms RemoteDomain.Proofs.argument_layout_serializer_ids_iff
+#print axioms RemoteDomain.Proofs.argument_layout_class_names_iff
+#print axioms RemoteDomain.Proofs.argument_layout_uneven_iff

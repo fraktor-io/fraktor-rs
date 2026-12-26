@@ -50,6 +50,8 @@ specifications under `crates/remote/kernel/specs/`:
 | `removed_parks_no_inbound` | `remote_quarantine.qnt` | `deferInboundWith(_, false)`, `removedInstanceParksNoInbound` |
 | `live_parks_inbound_only_into_empty_slot` | `remote_quarantine.qnt` | `deferInbound` (`frame == NoFrame`, `streams != Removed`) |
 | `quarantined_notice_publishes_iff_exact_target`, `quarantined_notice_ignores_mismatch`, `quarantined_notice_should_publish_spec` | `remote_quarantine.qnt` | `receiveQuarantinedNotice`, `inboundQuarantinedTargetMatches` |
+| `deployment_admitted_iff`, `deployment_not_registered_iff`, `deployment_not_allowed_iff` | `remote_daemon_msg_create_contract.qnt` | `handled`, `isAllowed`, `createsOnlyAllowedClasses` |
+| `argument_layout_serializer_ids_iff`, `argument_layout_class_names_iff`, `argument_layout_uneven_iff` | `remote_daemon_msg_create_contract.qnt` | `lengthsAgree`, `createsWithEveryArgument` |
 | `restart_window_new_spec` | `remote_restart_counter_contract.qnt` (`RestartCounter.scala:26-61`) | `initWith` |
 | `restart_window_within_deadline_increments` | `remote_restart_counter_contract.qnt` (`RestartCounter.scala:26-61`) | `restart`, `plusOne`, `countIsTheIntOfTheRestartsInTheWindow` |
 | `restart_window_expired_resets_to_one` | `remote_restart_counter_contract.qnt` (`RestartCounter.scala:26-61`) | `restart`, `restartAfterTheWindowCountsOne` |
@@ -2776,5 +2778,70 @@ theorem parse_verdict_unknown_class_iff (named : allow_list.manifest_class.Manif
   · simp [allow_list.parse_verdict.ParseVerdict.of]
   · cases listed <;> cases parent <;> cases bound <;> cases has_parser <;>
       simp [allow_list.parse_verdict.ParseVerdict.of, allow_list.class_standing.ClassStanding.is_allowed]
+
+-- ============================================================================
+-- Remote deployment (`remote_daemon_msg_create_contract.qnt`, #2931)
+-- ============================================================================
+
+/- Informal: a class is admitted exactly when it is there and the allow list is disabled or has it
+(`DaemonMsgCreateSerializer.scala:184-191`, `RemoteDaemon.scala:312-314`). -/
+theorem deployment_admitted_iff (is_registered is_allow_list_enabled is_listed : Bool) :
+    remote_deployment.deployment_admission.DeploymentAdmission.decide
+      is_registered is_allow_list_enabled is_listed = ok .Admitted ↔
+      is_registered = true ∧ (is_allow_list_enabled = false ∨ is_listed = true) := by
+  unfold remote_deployment.deployment_admission.DeploymentAdmission.decide
+  cases is_registered <;> cases is_allow_list_enabled <;> cases is_listed <;> simp
+
+/- Informal: a class that is missing is reported as missing, whatever the allow list says
+(`DaemonMsgCreateSerializer.scala:184`). -/
+theorem deployment_not_registered_iff (is_registered is_allow_list_enabled is_listed : Bool) :
+    remote_deployment.deployment_admission.DeploymentAdmission.decide
+      is_registered is_allow_list_enabled is_listed = ok .NotRegistered ↔ is_registered = false := by
+  unfold remote_deployment.deployment_admission.DeploymentAdmission.decide
+  cases is_registered <;> cases is_allow_list_enabled <;> cases is_listed <;> simp
+
+/- Informal: only an enabled allow list refuses, and only a class that is there and not listed
+(`DaemonMsgCreateSerializer.scala:246-256`, `RemoteDaemon.scala:312-314`). -/
+theorem deployment_not_allowed_iff (is_registered is_allow_list_enabled is_listed : Bool) :
+    remote_deployment.deployment_admission.DeploymentAdmission.decide
+      is_registered is_allow_list_enabled is_listed = ok .NotAllowed ↔
+      is_registered = true ∧ is_allow_list_enabled = true ∧ is_listed = false := by
+  unfold remote_deployment.deployment_admission.DeploymentAdmission.decide
+  cases is_registered <;> cases is_allow_list_enabled <;> cases is_listed <;> simp
+
+/- Informal: the arguments are read by serializer id exactly when there is an id and all four fields have
+one length (`DaemonMsgCreateSerializer.scala:196-210`). -/
+theorem argument_layout_serializer_ids_iff (args manifests serializer_ids has_manifest : Usize) :
+    remote_deployment.argument_layout.ArgumentLayout.of
+      args manifests serializer_ids has_manifest = ok .SerializerIds ↔
+      serializer_ids.val > 0 ∧ args = serializer_ids ∧ manifests = serializer_ids ∧
+        has_manifest = serializer_ids := by
+  unfold remote_deployment.argument_layout.ArgumentLayout.of
+  by_cases hm : manifests = args <;> by_cases hz : serializer_ids = 0#usize <;>
+    by_cases hs : serializer_ids = args <;> by_cases hf : has_manifest = args <;>
+    simp_all
+  scalar_tac
+
+/- Informal: the arguments are read by class name exactly when there is no serializer id and each argument
+has a manifest. The flags do not matter then (`DaemonMsgCreateSerializer.scala:211-220`). -/
+theorem argument_layout_class_names_iff (args manifests serializer_ids has_manifest : Usize) :
+    remote_deployment.argument_layout.ArgumentLayout.of
+      args manifests serializer_ids has_manifest = ok .ClassNames ↔
+      serializer_ids.val = 0 ∧ manifests = args := by
+  unfold remote_deployment.argument_layout.ArgumentLayout.of
+  by_cases hm : manifests = args <;> by_cases hz : serializer_ids = 0#usize <;>
+    by_cases hs : serializer_ids = args <;> by_cases hf : has_manifest = args <;>
+    simp_all
+
+/- Informal: every other combination of lengths is refused (`DaemonMsgCreateSerializer.scala:237-244`). -/
+theorem argument_layout_uneven_iff (args manifests serializer_ids has_manifest : Usize) :
+    remote_deployment.argument_layout.ArgumentLayout.of
+      args manifests serializer_ids has_manifest = ok .Uneven ↔
+      manifests ≠ args ∨
+        (serializer_ids.val > 0 ∧ (serializer_ids ≠ args ∨ has_manifest ≠ args)) := by
+  unfold remote_deployment.argument_layout.ArgumentLayout.of
+  by_cases hm : manifests = args <;> by_cases hz : serializer_ids = 0#usize <;>
+    by_cases hs : serializer_ids = args <;> by_cases hf : has_manifest = args <;>
+    simp_all <;> scalar_tac
 
 end RemoteDomain.Proofs
