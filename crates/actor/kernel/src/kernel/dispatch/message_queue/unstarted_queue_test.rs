@@ -19,7 +19,11 @@
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::{cell::RefCell, hint, time::Duration};
+use core::{
+  cell::{Cell, RefCell},
+  hint,
+  time::Duration,
+};
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::sync::{mpsc, Mutex};
 use std::thread;
@@ -59,6 +63,13 @@ fn envelope(value: u32) -> Envelope {
 
 fn number(envelope: &Envelope) -> u32 {
   *envelope.message().downcast_ref::<u32>().expect("a u32 message")
+}
+
+/// Looks at the two places of the start themselves. A settled queue asks the
+/// real queue alone, so its count says nothing about them.
+fn assert_nothing_kept(queue: &UnstartedQueue, when: &str) {
+  assert!(!queue.buffer.has_messages(), "{when}: `buffer` keeps a message");
+  assert!(queue.late.with(|late| late.is_empty()), "{when}: `late` keeps a message");
 }
 
 struct BlockingReal {
@@ -317,9 +328,12 @@ fn blocking_move_unwind_in_put_settles_queue_and_wakes_external_sender() {
   let mover = {
     let unstarted = Arc::clone(&unstarted);
     thread::spawn(move || {
-      catch_unwind(AssertUnwindSafe(|| {
-        unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {}, |_| {});
-      }))
+      let mut refused = Vec::new();
+      let moved = catch_unwind(AssertUnwindSafe(|| {
+        let refuse = |kept: Envelope| refused.push(number(&kept));
+        unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), refuse, |_| {});
+      }));
+      (moved.is_err(), refused)
     })
   };
   entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("move entered put");
@@ -330,9 +344,11 @@ fn blocking_move_unwind_in_put_settles_queue_and_wakes_external_sender() {
   };
 
   release_tx.send(()).unwrap();
-  assert!(mover.join().unwrap().is_err(), "put unwind must propagate");
+  let (unwound, refused) = mover.join().unwrap();
+  assert!(unwound, "put unwind must propagate");
   assert!(unstarted.is_settled(), "unwind in put must still settle onto real queue");
-  assert_eq!(unstarted.number_of_messages(), 0, "leftover buffered envelopes must not stay stranded");
+  assert_eq!(refused, [2], "leftover buffered envelopes must not stay stranded");
+  assert_nothing_kept(&unstarted, "after the unwind");
 
   let UnstartedOffer::Repointed(repointed) = external.join().unwrap() else {
     panic!("external sender must wake and repoint onto settled real queue");
@@ -357,9 +373,12 @@ fn non_blocking_move_unwind_in_put_settles_queue_and_clears_moving() {
   let mover = {
     let unstarted = Arc::clone(&unstarted);
     thread::spawn(move || {
-      catch_unwind(AssertUnwindSafe(|| {
-        unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), |_| {}, |_| {});
-      }))
+      let mut refused = Vec::new();
+      let moved = catch_unwind(AssertUnwindSafe(|| {
+        let refuse = |kept: Envelope| refused.push(number(&kept));
+        unstarted.build_and_move(|| false, || false, |q, e| q.enqueue_classified(e), refuse, |_| {});
+      }));
+      (moved.is_err(), refused)
     })
   };
   entered_rx.recv_timeout(dilated(Duration::from_secs(5))).expect("move entered put");
@@ -367,10 +386,12 @@ fn non_blocking_move_unwind_in_put_settles_queue_and_clears_moving() {
   assert!(matches!(unstarted.enqueue_while_unstarted(unstarted.classify(envelope(3)), true), UnstartedOffer::Accepted));
 
   release_tx.send(()).unwrap();
-  assert!(mover.join().unwrap().is_err(), "put unwind must propagate");
+  let (unwound, refused) = mover.join().unwrap();
+  assert!(unwound, "put unwind must propagate");
   assert!(unstarted.is_settled(), "non-blocking unwind in put must still settle");
   assert!(!unstarted.moving.load(Ordering::Acquire), "non-blocking unwind must clear moving flag");
-  assert_eq!(unstarted.number_of_messages(), 0, "leftover buffer and late envelopes must not stay stranded");
+  assert_eq!(refused, [2, 3], "leftover buffer and late envelopes must not stay stranded");
+  assert_nothing_kept(&unstarted, "after the unwind");
 
   assert!(unstarted.enqueue(envelope(4)).is_ok());
   assert_eq!(real.dequeue().map(|env| number(&env)), Some(4));
@@ -707,5 +728,39 @@ fn a_look_after_the_takeover_takes_no_lock_of_the_start() {
     assert_eq!(queue.dequeue().as_ref().map(number), Some(1), "{name}: the real queue has the message");
     assert_eq!(look(), (false, false, 0), "{name}: with nothing left");
     assert_eq!(locks.count(), sections, "{name}: the locks of the start");
+  }
+
+  // A `put` that unwinds takes over as well. Message 4 comes during the move, so
+  // it is in `late` on a host that cannot block.
+  for (name, queue) in [queues[0], queues[1]] {
+    let locks = SectionLocks::default();
+    let queue = queue(&locks);
+    let look = || (queue.has_messages(), queue.has_own_messages(), queue.number_of_messages());
+    for value in 1..=3 {
+      assert!(queue.enqueue(envelope(value)).is_ok(), "{name}: the queue keeps message {value}");
+    }
+    let puts = Cell::new(0);
+    let put = |real: &dyn MessageQueue, kept: ClassifiedEnvelope| {
+      puts.set(puts.get() + 1);
+      if puts.get() == 2 {
+        assert!(queue.enqueue(envelope(4)).is_ok(), "{name}: the queue keeps a message during the move");
+        assert_eq!(queue.late.with(|late| late.len()), usize::from(!queue.can_block), "{name}: `late`");
+        resume_unwind(Box::new("put throws for 2"));
+      }
+      real.enqueue_classified(kept)
+    };
+    let mut refused = Vec::new();
+    let moved = catch_unwind(AssertUnwindSafe(|| {
+      drop(queue.build_and_move(|| false, || false, put, |kept| refused.push(number(&kept)), |_| {}));
+    }));
+    let thrown = moved.expect_err("the unwind of `put` goes on");
+    assert_eq!(thrown.downcast_ref::<&str>(), Some(&"put throws for 2"), "{name}");
+    assert_eq!(refused, [3, 4], "{name}: what the unwound move left behind is refused");
+    assert_nothing_kept(&queue, name);
+    let sections = locks.count();
+    assert_eq!(look(), (true, true, 1), "{name}: after the unwound takeover");
+    assert_eq!(queue.dequeue().as_ref().map(number), Some(1), "{name}: the real queue has message 1");
+    assert_eq!(look(), (false, false, 0), "{name}: with nothing left after the unwind");
+    assert_eq!(locks.count(), sections, "{name}: the locks of the start after the unwind");
   }
 }

@@ -26,9 +26,9 @@
 //
 // Rust-specific transitions (docs/guides/testing-and-verification.md 4.1): a send from
 // inside the custom queue is a step of its own, and so is a sender that is on its way
-// while the mailbox closes. The close in two steps, the message that the guardian holds
-// between the two queues, and a `put` that unwinds are in `unstarted_queue_impl.qnt` and
-// `unstarted_queue_test.rs`.
+// while the mailbox closes. The close in two steps and the message that the guardian
+// holds between the two queues are in `unstarted_queue_impl.qnt`. No model has a `put`
+// that unwinds. The unit tests in `unstarted_queue_test.rs` cover it.
 //
 // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f
 // impl: actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-135, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:224-250, actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:267-317
