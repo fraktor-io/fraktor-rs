@@ -20,6 +20,7 @@ use alloc::vec::Vec;
 use core::marker::PhantomData;
 
 use crate::kernel::{
+  attributes::Attributes,
   error::StreamError,
   graph_ops::GraphStage,
   operators::SourceStage,
@@ -29,8 +30,8 @@ use crate::kernel::{
 
 /// Gives the outlet of `stage` the element type `Out`.
 pub(crate) struct SourceStageGraph<S, Out> {
-  label: &'static str,
-  stage: S,
+  label:    &'static str,
+  stage:    S,
   _element: PhantomData<fn() -> Out>,
 }
 
@@ -41,8 +42,12 @@ impl<S, Out> SourceStageGraph<S, Out> {
 }
 
 impl<S: SourceStage, Out: 'static> GraphStage for SourceStageGraph<S, Out> {
-  type Shape = Outlet<Out>;
   type Mat = S::Mat;
+  type Shape = Outlet<Out>;
+
+  fn initial_attributes(&self) -> Attributes {
+    self.stage.initial_attributes()
+  }
 
   fn inlet_count(&self) -> usize {
     0

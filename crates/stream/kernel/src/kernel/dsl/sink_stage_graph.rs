@@ -20,6 +20,7 @@ use alloc::vec::Vec;
 use core::marker::PhantomData;
 
 use crate::kernel::{
+  attributes::Attributes,
   error::StreamError,
   graph_ops::GraphStage,
   operators::SinkStage,
@@ -29,7 +30,7 @@ use crate::kernel::{
 
 /// Gives the inlet of `stage` the element type `In`.
 pub(crate) struct SinkStageGraph<S, In> {
-  stage: S,
+  stage:    S,
   _element: PhantomData<fn(In)>,
 }
 
@@ -40,8 +41,12 @@ impl<S, In> SinkStageGraph<S, In> {
 }
 
 impl<S: SinkStage, In: 'static> GraphStage for SinkStageGraph<S, In> {
-  type Shape = Inlet<In>;
   type Mat = S::Mat;
+  type Shape = Inlet<In>;
+
+  fn initial_attributes(&self) -> Attributes {
+    self.stage.initial_attributes()
+  }
 
   fn inlet_count(&self) -> usize {
     1

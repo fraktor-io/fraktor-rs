@@ -31,7 +31,7 @@ mod tests;
 /// A reusable graph blueprint with typed open ports `S` and deferred materialized value `M`.
 pub struct GraphFragment<S, M> {
   attributes: Attributes,
-  partial: Result<PartialGraph<S, M>, GraphWiringError>,
+  partial:    Result<PartialGraph<S, M>, GraphWiringError>,
 }
 
 impl<S: Shape, M> Clone for GraphFragment<S, M> {
@@ -66,18 +66,21 @@ impl<S: Shape, M: Send + 'static> GraphFragment<S, M> {
     Self { attributes, partial: Ok(partial) }
   }
 
-  /// Wraps a single [`GraphStage`] blueprint, preserving its materialized value `G::Mat`.
+  /// Wraps a single [`GraphStage`] blueprint, preserving its materialized value `G::Mat` and
+  /// adopting its [`GraphStage::initial_attributes`] (`GraphStage.scala:73-87`).
   #[must_use]
   pub fn from_stage<G: GraphStage<Shape = S, Mat = M>>(stage: impl Into<StageRef<G>>) -> Self {
     let stage_ref = stage.into();
-    Self::new(move |builder| Ok(builder.add_mat::<G>(stage_ref)))
+    let initial = stage_ref.initial_attributes();
+    Self::new(move |builder| Ok(builder.add_mat_raw::<G>(stage_ref, Attributes::none()))).with_attributes(initial)
   }
 
   /// Embeds this fragment into `builder` with no additional inherited attributes.
   ///
   /// # Errors
   ///
-  /// Returns [`GraphWiringError`] if `builder` was already rejected or this fragment failed to build.
+  /// Returns [`GraphWiringError`] if `builder` was already rejected or this fragment failed to
+  /// build.
   pub fn add_to(&self, builder: &mut GraphDsl) -> Result<(S, Mat<M>), GraphWiringError> {
     self.add_with_attributes(builder, &Attributes::none())
   }
@@ -86,7 +89,8 @@ impl<S: Shape, M: Send + 'static> GraphFragment<S, M> {
   ///
   /// # Errors
   ///
-  /// Returns [`GraphWiringError`] if `builder` was already rejected or this fragment failed to build.
+  /// Returns [`GraphWiringError`] if `builder` was already rejected or this fragment failed to
+  /// build.
   pub fn add_with_attributes(
     &self,
     builder: &mut GraphDsl,
