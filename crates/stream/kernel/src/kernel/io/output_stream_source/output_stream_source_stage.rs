@@ -68,7 +68,7 @@ struct Core {
 
 impl Core {
   fn on_send(&mut self, cx: &mut StageContext<'_>, data: ByteString) -> Result<(), StreamError> {
-    if self.closing || cx.is_closed_out(OUT) {
+    if cx.is_closed_out(OUT) {
       return Ok(());
     }
     if cx.is_available_out(OUT) && self.queue.is_empty() {

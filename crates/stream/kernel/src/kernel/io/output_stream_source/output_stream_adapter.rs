@@ -22,7 +22,7 @@ use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 
 use super::{AdapterToStageMessage, PermitPool};
 use crate::kernel::{
-  error::{StreamDetachedError, StreamError},
+  error::StreamError,
   stage::callback::{AsyncCallback, AsyncFeedback},
   sync::Arc,
 };
@@ -38,12 +38,11 @@ mod tests;
 pub struct OutputStreamAdapter {
   permits: Arc<PermitPool>,
   send_to_stage: AsyncCallback<AdapterToStageMessage>,
-  is_closed: bool,
 }
 
 impl OutputStreamAdapter {
   pub(super) const fn new(permits: Arc<PermitPool>, send_to_stage: AsyncCallback<AdapterToStageMessage>) -> Self {
-    Self { permits, send_to_stage, is_closed: false }
+    Self { permits, send_to_stage }
   }
 
   /// Acquires one buffer permit and sends `data` to the stage (`sendData`,
@@ -52,12 +51,10 @@ impl OutputStreamAdapter {
   ///
   /// # Errors
   ///
-  /// Returns [`StreamDetachedError`] when the adapter has already been closed or the stage has
-  /// stopped.
+  /// Returns [`StreamDetachedError`](crate::kernel::error::StreamDetachedError) when the stage has
+  /// stopped. A chunk that reaches a closed stage which still drains its buffer is emitted before
+  /// the completion (`GraphStage.scala:1297-1304`).
   pub fn poll_send(&mut self, cx: &mut Context<'_>, data: &ByteString) -> Poll<Result<AsyncFeedback, StreamError>> {
-    if self.is_closed {
-      return Poll::Ready(Err(StreamError::from_error(StreamDetachedError)));
-    }
     match self.permits.poll_acquire(cx) {
       | Poll::Pending => Poll::Pending,
       | Poll::Ready(Err(error)) => Poll::Ready(Err(error)),
@@ -71,7 +68,6 @@ impl OutputStreamAdapter {
   /// the [`AsyncFeedback`] that completes once the stage has processed the close signal.
   #[must_use]
   pub fn close(&mut self) -> AsyncFeedback {
-    self.is_closed = true;
     self.send_to_stage.invoke_with_feedback(AdapterToStageMessage::Close)
   }
 }
