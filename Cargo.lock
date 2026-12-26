@@ -662,6 +662,12 @@ dependencies = [
  "fraktor-remote-adaptor-tokio",
  "fraktor-remote-kernel",
  "fraktor-remote-port",
+ "fraktor-testkit-itf",
+ "quint-connect",
+ "rcgen",
+ "rustls",
+ "serde",
+ "serde_json",
  "tokio",
 ]
 
@@ -670,6 +676,7 @@ name = "fraktor-remote-adaptor-std"
 version = "0.0.0"
 dependencies = [
  "fraktor-remote-port",
+ "rustls",
  "serde_json",
  "tracing-core",
 ]

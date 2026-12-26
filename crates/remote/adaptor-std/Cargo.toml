@@ -19,6 +19,7 @@ workspace = true
 
 [dependencies]
 fraktor-remote-port = { workspace = true }
+rustls = { version = "0.23", default-features = false, features = ["std", "tls12"] }
 tracing-core = { version = "0.1.36", default-features = false, features = ["std"] }
 
 [dev-dependencies]

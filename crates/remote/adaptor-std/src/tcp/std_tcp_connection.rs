@@ -17,34 +17,74 @@
 //! Real-socket `std::net::TcpStream` wrapper delegating Artery TCP framing to
 //! [`FrameDecoderPort`] (`TcpFraming.scala:41-131`).
 
+use std::borrow::Cow;
+use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::io::{ErrorKind, Read, Write};
+use std::mem;
 use std::net::{Shutdown, SocketAddr, TcpStream};
+use std::sync::Arc;
 use std::time::Duration;
 
+use fraktor_remote_port::tls::{RemoteTlsEnginePort, TlsEngine};
 use fraktor_remote_port::{FrameDecodeError, FrameDecoderPort, FrameSinkPort, RemoteTransportPort};
 
 use crate::tcp::{TcpBindConfig, TcpTransportError};
+use crate::tls::{read_some, StdTlsHandshake};
+
+/// How often `close` reads at most, so that a peer that goes on sending cannot hold it up.
+const DRAINED_READS: usize = 16;
 
 /// Real `std::net::TcpStream` implementing [`RemoteTransportPort`] and driving a
-/// [`FrameDecoderPort`] for Artery TCP framing.
-#[derive(Debug)]
+/// [`FrameDecoderPort`] for Artery TCP framing. With an engine, everything on the socket is TLS.
 pub struct StdTcpConnection {
   stream: Option<TcpStream>,
   config: TcpBindConfig,
+  tls: Option<Box<dyn TlsEngine>>,
+  /// Plaintext that has been decrypted, and not been read.
+  plaintext: Vec<u8>,
 }
 
 impl StdTcpConnection {
   /// Connects to `addr` using `config`.
   ///
   /// # Errors
-  /// Returns [`TcpTransportError::Io`] on connect or `TCP_NODELAY` failure.
+  /// Returns [`TcpTransportError::Io`] on connect or `TCP_NODELAY` failure, and
+  /// [`TcpTransportError::PlaintextRefused`] when the transport of `config` encrypts.
   pub fn connect(addr: SocketAddr, config: &TcpBindConfig) -> Result<Self, TcpTransportError> {
+    if config.transport.is_tls() {
+      return Err(TcpTransportError::PlaintextRefused);
+    }
     Self::from_stream(TcpStream::connect(addr).map_err(|e| TcpTransportError::Io(e.to_string()))?, config)
+  }
+
+  /// Connects to `addr`, where the peer is known as `hostname`, and leaves the TLS handshake to the
+  /// caller (`ArteryTcpTransport.scala:134-150`).
+  ///
+  /// # Errors
+  /// Returns [`TcpTransportError::Io`] when the connection fails, and [`TcpTransportError::Tls`]
+  /// when `engines` creates no engine.
+  pub fn connect_tls(
+    addr: SocketAddr,
+    hostname: &str,
+    config: &TcpBindConfig,
+    engines: &Arc<dyn RemoteTlsEnginePort>,
+  ) -> Result<StdTlsHandshake, TcpTransportError> {
+    let stream = TcpStream::connect(addr).map_err(|e| TcpTransportError::Io(e.to_string()))?;
+    StdTlsHandshake::client(stream, hostname, addr.port(), config, engines)
   }
 
   pub(crate) fn from_stream(stream: TcpStream, config: &TcpBindConfig) -> Result<Self, TcpTransportError> {
     stream.set_nodelay(true).map_err(|e| TcpTransportError::Io(e.to_string()))?;
-    Ok(Self { stream: Some(stream), config: config.clone() })
+    Ok(Self { stream: Some(stream), config: config.clone(), tls: None, plaintext: Vec::new() })
+  }
+
+  pub(crate) fn from_tls(
+    stream: TcpStream,
+    config: &TcpBindConfig,
+    engine: Box<dyn TlsEngine>,
+    plaintext: Vec<u8>,
+  ) -> Result<Self, TcpTransportError> {
+    Ok(Self { tls: Some(engine), plaintext, ..Self::from_stream(stream, config)? })
   }
 
   /// Returns the bind/framing configuration associated with this connection.
@@ -66,7 +106,8 @@ impl StdTcpConnection {
       .map_err(|e| TcpTransportError::Io(e.to_string()))
   }
 
-  /// Shuts down the write half of the socket so the peer observes EOF.
+  /// Shuts down the write half of the socket so the peer observes EOF. A TLS peer takes it as an
+  /// ordinary end, too (`scaladsl/Tcp.scala:98-103`); only [`close`](RemoteTransportPort::close) announces it.
   ///
   /// Maps `ErrorKind::NotConnected` (`ENOTCONN` when the peer already closed the socket) to
   /// [`TcpTransportError::Closed`] so callers observe a consistent domain error across platforms.
@@ -95,14 +136,13 @@ impl StdTcpConnection {
   ) -> Result<usize, TcpTransportError> {
     let (mut delivered, mut buf) = (0usize, [0u8; 4096]);
     loop {
-      let n = self.read_chunk(&mut buf)?;
-      if n == 0 {
+      let Some(input) = self.read_input(&mut buf)? else {
         let eof = decoder.end_of_input().map_err(map_decode_error);
         self.close();
         eof?;
         return Ok(delivered);
-      }
-      match decoder.offer_and_drain(&buf[..n], sink) {
+      };
+      match decoder.offer_and_drain(&input, sink) {
         | Ok(count) => delivered += count,
         | Err(err) => {
           decoder.cancel();
@@ -113,18 +153,49 @@ impl StdTcpConnection {
     }
   }
 
-  fn read_chunk(&mut self, buf: &mut [u8; 4096]) -> Result<usize, TcpTransportError> {
+  /// The next plaintext, or `None` at the end of the input.
+  fn read_input<'a>(&mut self, buf: &'a mut [u8; 4096]) -> Result<Option<Cow<'a, [u8]>>, TcpTransportError> {
+    let input = self.next_input(buf);
+    if input.is_err() {
+      self.abort();
+    }
+    input
+  }
+
+  fn next_input<'a>(&mut self, buf: &'a mut [u8; 4096]) -> Result<Option<Cow<'a, [u8]>>, TcpTransportError> {
     loop {
-      match self.stream.as_mut().ok_or(TcpTransportError::Closed)?.read(buf) {
-        | Ok(n) => return Ok(n),
-        | Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-        | Err(e) => {
-          self.close();
-          return Err(TcpTransportError::Io(e.to_string()));
-        },
+      if !self.plaintext.is_empty() {
+        return Ok(Some(Cow::Owned(mem::take(&mut self.plaintext))));
       }
+      let stream = self.stream.as_mut().ok_or(TcpTransportError::Closed)?;
+      if self.tls.as_ref().is_some_and(|engine| engine.is_inbound_done()) {
+        return Ok(None);
+      }
+      let count = read_some(stream, buf)?;
+      if count == 0 {
+        return Ok(None);
+      }
+      let Some(engine) = &mut self.tls else { return Ok(Some(Cow::Borrowed(&buf[..count]))) };
+      let received = engine.receive(&buf[..count], &mut self.plaintext);
+      // The answer of the engine: an alert, or the reply to a key update.
+      let answered = write_ciphertext(engine.as_mut(), stream);
+      received.map_err(TcpTransportError::Tls)?;
+      answered?;
     }
   }
+
+  /// Closes the socket without a word to the peer.
+  fn abort(&mut self) {
+    if let Some(s) = self.stream.take() {
+      drop(s.shutdown(Shutdown::Both));
+    }
+  }
+}
+
+fn write_ciphertext(engine: &mut dyn TlsEngine, stream: &mut TcpStream) -> Result<(), TcpTransportError> {
+  let mut ciphertext = Vec::new();
+  engine.take_ciphertext(&mut ciphertext).map_err(TcpTransportError::Tls)?;
+  stream.write_all(&ciphertext).map_err(|e| TcpTransportError::Io(e.to_string()))
 }
 
 const fn map_decode_error(err: FrameDecodeError) -> TcpTransportError {
@@ -139,14 +210,46 @@ const fn map_decode_error(err: FrameDecodeError) -> TcpTransportError {
 
 impl RemoteTransportPort for StdTcpConnection {
   fn write(&mut self, bytes: &[u8]) {
-    if self.stream.as_mut().is_some_and(|s| s.write_all(bytes).is_err()) {
-      self.close();
+    let Some(stream) = &mut self.stream else { return };
+    let written = match &mut self.tls {
+      | Some(engine) => {
+        engine.send(bytes).map_err(TcpTransportError::Tls).and_then(|()| write_ciphertext(engine.as_mut(), stream))
+      },
+      | None => stream.write_all(bytes).map_err(|e| TcpTransportError::Io(e.to_string())),
+    };
+    if written.is_err() {
+      self.abort();
     }
   }
 
+  /// Announces the end to a TLS peer with `close_notify`, and closes the socket. It never waits for the
+  /// peer: a peer that has stopped reading gets no announcement.
   fn close(&mut self) {
-    if let Some(s) = self.stream.take() {
-      drop(s.shutdown(Shutdown::Both));
+    if let (Some(engine), Some(stream)) = (&mut self.tls, &mut self.stream) {
+      if stream.set_nonblocking(true).is_ok() {
+        engine.close_outbound();
+        drop(write_ciphertext(engine.as_mut(), stream));
+        // A socket that closes with unread input resets the connection, and the peer could lose frames.
+        // The session tickets of a TLSv1.3 server are such input.
+        let mut unread = [0_u8; 4096];
+        for _ in 0..DRAINED_READS {
+          if !stream.read(&mut unread).is_ok_and(|count| count > 0) {
+            break;
+          }
+        }
+      }
     }
+    self.abort();
+  }
+}
+
+impl Debug for StdTcpConnection {
+  fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
+    formatter
+      .debug_struct("StdTcpConnection")
+      .field("stream", &self.stream)
+      .field("config", &self.config)
+      .field("is_tls", &self.tls.is_some())
+      .finish_non_exhaustive()
   }
 }

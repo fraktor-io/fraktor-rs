@@ -17,11 +17,14 @@
 //! Real-socket `std::net::TcpListener` wrapper with Pekko bind/canonical address semantics.
 
 use std::io::Error as IoError;
-use std::net::{SocketAddr, TcpListener};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::Arc;
 
+use fraktor_remote_port::tls::RemoteTlsEnginePort;
 use fraktor_remote_port::RemoteFlightRecorderPort;
 
 use crate::tcp::{StdTcpConnection, TcpBindConfig, TcpTransportError};
+use crate::tls::StdTlsHandshake;
 
 /// Bound standard-library TCP listener for Artery connections.
 #[derive(Debug)]
@@ -66,10 +69,29 @@ impl StdTcpListener {
   ///
   /// # Errors
   ///
-  /// Returns [`TcpTransportError::Io`] if accepting or configuring the socket fails.
+  /// Returns [`TcpTransportError::Io`] if accepting or configuring the socket fails, and
+  /// [`TcpTransportError::PlaintextRefused`] when the configured transport encrypts.
   pub fn accept(&self) -> Result<StdTcpConnection, TcpTransportError> {
+    if self.config.transport.is_tls() {
+      return Err(TcpTransportError::PlaintextRefused);
+    }
+    StdTcpConnection::from_stream(self.accept_stream()?, &self.config)
+  }
+
+  /// Accepts one inbound TCP connection and leaves its TLS handshake to the caller
+  /// (`ArteryTcpTransport.scala:253-263`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`TcpTransportError::Io`] if accepting the socket fails, and [`TcpTransportError::Tls`]
+  /// when `engines` creates no engine.
+  pub fn accept_tls(&self, engines: &Arc<dyn RemoteTlsEnginePort>) -> Result<StdTlsHandshake, TcpTransportError> {
+    StdTlsHandshake::server(self.accept_stream()?, &self.bind_host, self.bind_port, &self.config, engines)
+  }
+
+  fn accept_stream(&self) -> Result<TcpStream, TcpTransportError> {
     let (stream, _) = self.listener.accept().map_err(|err| TcpTransportError::Io(err.to_string()))?;
-    StdTcpConnection::from_stream(stream, &self.config)
+    Ok(stream)
   }
 
   /// Stops the listener and records the shutdown event.

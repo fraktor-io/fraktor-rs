@@ -19,6 +19,8 @@
 use std::error::Error;
 use std::fmt::{Display, Formatter, Result as FmtResult};
 
+use fraktor_remote_port::tls::TlsError;
+
 /// Errors produced when binding, connecting, or framing over `std::net` TCP sockets.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TcpTransportError {
@@ -38,6 +40,10 @@ pub enum TcpTransportError {
   Truncated,
   /// Operation was attempted on a closed TCP connection.
   Closed,
+  /// One side refused the TLS session of the other, or the session failed.
+  Tls(TlsError),
+  /// The configured transport encrypts, so it opens no plaintext connection.
+  PlaintextRefused,
 }
 
 impl Display for TcpTransportError {
@@ -50,6 +56,8 @@ impl Display for TcpTransportError {
       | Self::UnknownStream(id) => write!(f, "unknown Artery TCP stream id: {id}"),
       | Self::Truncated => f.write_str("truncated Artery TCP frame at EOF"),
       | Self::Closed => f.write_str("Artery TCP connection is closed"),
+      | Self::Tls(error) => Display::fmt(error, f),
+      | Self::PlaintextRefused => f.write_str("the configured transport opens TLS connections only"),
     }
   }
 }

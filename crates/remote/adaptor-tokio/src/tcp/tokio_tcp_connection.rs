@@ -17,37 +17,78 @@
 //! Real-socket `tokio::net::TcpStream` wrapper delegating Artery TCP framing to
 //! [`FrameDecoderPort`] (`TcpFraming.scala:41-131`).
 
+use std::borrow::Cow;
+use std::fmt::{Debug, Formatter, Result as FmtResult};
 use std::io::ErrorKind;
+use std::mem;
 use std::net::SocketAddr;
+use std::sync::Arc;
 
+use fraktor_remote_port::tls::{RemoteTlsEnginePort, TlsEngine};
 use fraktor_remote_port::{FrameDecodeError, FrameDecoderPort, FrameSinkPort, RemoteTransportPort};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
+use super::TokioTlsHandshake;
 use crate::{TokioBindConfig, TokioTransportError};
 
+/// How often `close` reads at most, so that a peer that goes on sending cannot hold it up.
+const DRAINED_READS: usize = 16;
+
 /// Real `tokio::net::TcpStream` implementing [`RemoteTransportPort`] and driving a
-/// [`FrameDecoderPort`] for Artery TCP framing.
-#[derive(Debug)]
+/// [`FrameDecoderPort`] for Artery TCP framing. With an engine, everything on the socket is TLS.
 pub struct TokioTcpConnection {
   stream: Option<TcpStream>,
   config: TokioBindConfig,
+  /// Bytes for the socket, encrypted already when there is an engine.
   outbound: Vec<u8>,
+  tls: Option<Box<dyn TlsEngine>>,
+  /// Plaintext that has been decrypted, and not been read.
+  plaintext: Vec<u8>,
 }
 
 impl TokioTcpConnection {
   /// Connects to `addr` using `config`.
   ///
   /// # Errors
-  /// Returns [`TokioTransportError::Io`] on connect or `TCP_NODELAY` failure.
+  /// Returns [`TokioTransportError::Io`] on connect or `TCP_NODELAY` failure, and
+  /// [`TokioTransportError::PlaintextRefused`] when the transport of `config` encrypts.
   pub async fn connect(addr: SocketAddr, config: &TokioBindConfig) -> Result<Self, TokioTransportError> {
+    if config.transport.is_tls() {
+      return Err(TokioTransportError::PlaintextRefused);
+    }
     let stream = TcpStream::connect(addr).await.map_err(|e| TokioTransportError::Io(e.to_string()))?;
     Self::from_stream(stream, config)
   }
 
+  /// Connects to `addr`, where the peer is known as `hostname`, and leaves the TLS handshake to the
+  /// caller (`ArteryTcpTransport.scala:134-150`).
+  ///
+  /// # Errors
+  /// Returns [`TokioTransportError::Io`] when the connection fails, and [`TokioTransportError::Tls`]
+  /// when `engines` creates no engine.
+  pub async fn connect_tls(
+    addr: SocketAddr,
+    hostname: &str,
+    config: &TokioBindConfig,
+    engines: &Arc<dyn RemoteTlsEnginePort>,
+  ) -> Result<TokioTlsHandshake, TokioTransportError> {
+    let stream = TcpStream::connect(addr).await.map_err(|e| TokioTransportError::Io(e.to_string()))?;
+    TokioTlsHandshake::client(stream, hostname, addr.port(), config, engines)
+  }
+
+  pub(super) fn from_tls(
+    stream: TcpStream,
+    config: &TokioBindConfig,
+    engine: Box<dyn TlsEngine>,
+    plaintext: Vec<u8>,
+  ) -> Result<Self, TokioTransportError> {
+    Ok(Self { tls: Some(engine), plaintext, ..Self::from_stream(stream, config)? })
+  }
+
   pub(crate) fn from_stream(stream: TcpStream, config: &TokioBindConfig) -> Result<Self, TokioTransportError> {
     stream.set_nodelay(true).map_err(|e| TokioTransportError::Io(e.to_string()))?;
-    Ok(Self { stream: Some(stream), config: config.clone(), outbound: Vec::new() })
+    Ok(Self { stream: Some(stream), config: config.clone(), outbound: Vec::new(), tls: None, plaintext: Vec::new() })
   }
 
   /// Returns the bind/framing configuration associated with this connection.
@@ -72,11 +113,16 @@ impl TokioTcpConnection {
     Ok(())
   }
 
-  /// Flushes outbound bytes and shuts down the write half (`ENOTCONN` maps to `Closed`).
+  /// Flushes outbound bytes and shuts down the write half (`ENOTCONN` maps to `Closed`). A TLS peer
+  /// gets `close_notify` first.
   ///
   /// # Errors
   /// Returns [`TokioTransportError::Closed`] if already closed, or [`TokioTransportError::Io`] on error.
   pub async fn shutdown_write(&mut self) -> Result<(), TokioTransportError> {
+    if let Some(engine) = &mut self.tls {
+      engine.close_outbound();
+      engine.take_ciphertext(&mut self.outbound).map_err(TokioTransportError::Tls)?;
+    }
     self.flush_outbound().await?;
     let stream = self.stream.as_mut().ok_or(TokioTransportError::Closed)?;
     match stream.shutdown().await {
@@ -98,20 +144,44 @@ impl TokioTcpConnection {
   ) -> Result<usize, TokioTransportError> {
     let (mut delivered, mut buf) = (0usize, [0u8; 4096]);
     loop {
-      let n = self.read_chunk(&mut buf).await?;
-      if n == 0 {
+      let Some(input) = self.read_input(&mut buf).await? else {
         let eof = decoder.end_of_input().map_err(map_decode_error);
         self.close();
         eof?;
         return Ok(delivered);
-      }
-      match decoder.offer_and_drain(&buf[..n], sink) {
+      };
+      match decoder.offer_and_drain(&input, sink) {
         | Ok(count) => delivered += count,
         | Err(err) => {
           decoder.cancel();
           return self.fail(map_decode_error(err));
         },
       }
+    }
+  }
+
+  /// The next plaintext, or `None` at the end of the input.
+  async fn read_input<'a>(&mut self, buf: &'a mut [u8; 4096]) -> Result<Option<Cow<'a, [u8]>>, TokioTransportError> {
+    loop {
+      if !self.plaintext.is_empty() {
+        return Ok(Some(Cow::Owned(mem::take(&mut self.plaintext))));
+      }
+      if self.tls.as_ref().is_some_and(|engine| engine.is_inbound_done()) {
+        return Ok(None);
+      }
+      let count = self.read_chunk(buf).await?;
+      if count == 0 {
+        return Ok(None);
+      }
+      let Some(engine) = &mut self.tls else { return Ok(Some(Cow::Borrowed(&buf[..count]))) };
+      let received = engine.receive(&buf[..count], &mut self.plaintext);
+      // The answer of the engine: an alert, or the reply to a key update.
+      let answered = engine.take_ciphertext(&mut self.outbound);
+      if let Err(error) = received.and(answered) {
+        drop(self.flush_outbound().await);
+        return self.fail(TokioTransportError::Tls(error));
+      }
+      self.flush_outbound().await?;
     }
   }
 
@@ -126,8 +196,14 @@ impl TokioTcpConnection {
   }
 
   fn fail<T>(&mut self, err: TokioTransportError) -> Result<T, TokioTransportError> {
-    self.close();
+    self.abort();
     Err(err)
+  }
+
+  /// Closes the socket without a word to the peer.
+  fn abort(&mut self) {
+    self.outbound.clear();
+    drop(self.stream.take());
   }
 }
 
@@ -143,13 +219,46 @@ const fn map_decode_error(err: FrameDecodeError) -> TokioTransportError {
 
 impl RemoteTransportPort for TokioTcpConnection {
   fn write(&mut self, bytes: &[u8]) {
-    if self.stream.is_some() {
+    if self.stream.is_none() {
+      return;
+    }
+    let Some(engine) = &mut self.tls else {
       self.outbound.extend_from_slice(bytes);
+      return;
+    };
+    if engine.send(bytes).and_then(|()| engine.take_ciphertext(&mut self.outbound)).is_err() {
+      self.abort();
     }
   }
 
+  /// Announces the end to a TLS peer with `close_notify`, and closes the socket. Bytes that have not been
+  /// flushed are dropped, and then there is no announcement. It never waits for the peer.
   fn close(&mut self) {
-    self.outbound.clear();
-    drop(self.stream.take());
+    if let (Some(engine), Some(stream), true) = (&mut self.tls, &self.stream, self.outbound.is_empty()) {
+      engine.close_outbound();
+      if engine.take_ciphertext(&mut self.outbound).is_ok() {
+        drop(stream.try_write(&self.outbound));
+      }
+      // A socket that closes with unread input resets the connection, and the peer could lose frames.
+      // The session tickets of a TLSv1.3 server are such input.
+      let mut unread = [0_u8; 4096];
+      for _ in 0..DRAINED_READS {
+        if !stream.try_read(&mut unread).is_ok_and(|count| count > 0) {
+          break;
+        }
+      }
+    }
+    self.abort();
+  }
+}
+
+impl Debug for TokioTcpConnection {
+  fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
+    formatter
+      .debug_struct("TokioTcpConnection")
+      .field("stream", &self.stream)
+      .field("config", &self.config)
+      .field("is_tls", &self.tls.is_some())
+      .finish_non_exhaustive()
   }
 }
