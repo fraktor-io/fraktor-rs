@@ -17,17 +17,21 @@
 use std::{
   env,
   fs::{self, File, OpenOptions},
+  future::Future,
   io::{self, ErrorKind, Write},
   path::{Path, PathBuf},
+  pin::pin,
   process, slice,
   sync::{
     atomic::{AtomicU64, AtomicUsize, Ordering},
     mpsc, Arc,
   },
+  task::{Context, Poll, Waker},
   thread,
   time::Duration,
 };
 
+use fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor;
 use fraktor_persistence_kernel::replay::{collect_replay, ReplayResult};
 use fraktor_persistence_port::{
   durable_state::{DurableStateRecord, DurableStateStorePort},
@@ -104,7 +108,7 @@ fn replay_all(journal: &FileJournal, pid: &str) -> ReplayResult {
 fn failed_append_rolls_back_partial_write_and_allows_subsequent_append() {
   let dir = TempDir::new("rollback-partial");
   let drv = driver();
-  let journal = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("open journal");
+  let journal = FileJournal::open(dir.path(), file_dispatcher()).expect("open journal");
   let r1 = record("orders", 1);
   let r2_failed = record("orders", 2);
   let r3 = record("orders", 3);
@@ -139,8 +143,7 @@ fn failed_append_rolls_back_partial_write_and_allows_subsequent_append() {
   assert_eq!(live_rows, vec![r1.clone(), r3.clone()]);
   drop(journal);
 
-  let reopened =
-    FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("reopen after rolled-back append");
+  let reopened = FileJournal::open(dir.path(), file_dispatcher()).expect("reopen after rolled-back append");
   assert_eq!(drv.drive(reopened.read_highest_sequence_nr("orders", 0)).expect("driver").expect("highest"), 3);
   let reopened_rows = replay_all(&reopened, "orders").expect("replay reopened");
   assert_eq!(reopened_rows, vec![r1, r3]);
@@ -150,7 +153,7 @@ fn failed_append_rolls_back_partial_write_and_allows_subsequent_append() {
 fn failed_sync_rolls_back_unacknowledged_frame_and_allows_subsequent_append() {
   let dir = TempDir::new("rollback-sync");
   let drv = driver();
-  let journal = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("open journal");
+  let journal = FileJournal::open(dir.path(), file_dispatcher()).expect("open journal");
   let r1 = record("orders", 1);
   let r2_failed = record("orders", 2);
   let r3 = record("orders", 3);
@@ -188,7 +191,7 @@ fn failed_sync_rolls_back_unacknowledged_frame_and_allows_subsequent_append() {
 fn pending_truncate_repairs_unrolled_tail_before_next_append() {
   let dir = TempDir::new("pending-truncate");
   let drv = driver();
-  let journal = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("open journal");
+  let journal = FileJournal::open(dir.path(), file_dispatcher()).expect("open journal");
   let r1 = record("orders", 1);
   let r2 = record("orders", 2);
 
@@ -218,7 +221,7 @@ fn open_fails_closed_without_truncating_on_mid_log_payload_or_magic_corruption()
     let r2 = record("orders", 2);
     let r3 = record("orders", 3);
     let log_path = {
-      let journal = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("open journal");
+      let journal = FileJournal::open(dir.path(), file_dispatcher()).expect("open journal");
       let b1 = JournalWriteBatch::new("orders".into(), vec![r1]).expect("b1");
       let b2 = JournalWriteBatch::new("orders".into(), vec![r2]).expect("b2");
       let b3 = JournalWriteBatch::new("orders".into(), vec![r3]).expect("b3");
@@ -234,9 +237,7 @@ fn open_fails_closed_without_truncating_on_mid_log_payload_or_magic_corruption()
     };
 
     let corrupted_bytes = fs::read(&log_path).expect("read corrupted bytes");
-    let err = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher())
-      .err()
-      .expect("mid-log corruption must fail open");
+    let err = FileJournal::open(dir.path(), file_dispatcher()).err().expect("mid-log corruption must fail open");
     assert_eq!(err.kind(), ErrorKind::InvalidData);
     assert_eq!(
       fs::read(&log_path).expect("read log after failed open"),
@@ -256,7 +257,7 @@ fn open_fails_closed_without_truncating_when_torn_frame_precedes_valid_suffix() 
     r2.payload = vec![0xAB; payload_len];
     let r3 = record("orders", 3);
     let log_path = {
-      let journal = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("open journal");
+      let journal = FileJournal::open(dir.path(), file_dispatcher()).expect("open journal");
       let b1 = JournalWriteBatch::new("orders".into(), vec![r1]).expect("b1");
       drv.drive(journal.write_messages(vec![b1])).expect("driver").expect("write b1");
       journal.core.log_path("orders")
@@ -270,7 +271,7 @@ fn open_fails_closed_without_truncating_when_torn_frame_precedes_valid_suffix() 
     drop(handle);
 
     let before_open = fs::read(&log_path).expect("read log before open");
-    let err = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher())
+    let err = FileJournal::open(dir.path(), file_dispatcher())
       .err()
       .expect("torn frame followed by valid suffix must fail open");
     assert_eq!(err.kind(), ErrorKind::InvalidData);
@@ -292,7 +293,7 @@ fn open_recovers_genuine_truncated_eof_crash_tails_at_header_and_payload() {
     let dir = TempDir::new("eof-tail");
     let drv = driver();
     let (log_path, valid_bytes) = {
-      let journal = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("open journal");
+      let journal = FileJournal::open(dir.path(), file_dispatcher()).expect("open journal");
       let b1 = JournalWriteBatch::new("orders".into(), vec![r1.clone()]).expect("b1");
       drv.drive(journal.write_messages(vec![b1])).expect("driver").expect("write b1");
       let path = journal.core.log_path("orders");
@@ -304,8 +305,7 @@ fn open_recovers_genuine_truncated_eof_crash_tails_at_header_and_payload() {
     handle.write_all(&frame2[..tail_len]).expect("append truncated EOF tail");
     drop(handle);
 
-    let recovered =
-      FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("truncated EOF tail must recover");
+    let recovered = FileJournal::open(dir.path(), file_dispatcher()).expect("truncated EOF tail must recover");
     assert_eq!(fs::read(&log_path).expect("read recovered log"), valid_bytes);
     let rows = replay_all(&recovered, "orders").expect("replay");
     assert_eq!(rows, vec![r1.clone()]);
@@ -335,7 +335,7 @@ fn open_recovers_truncated_batch_whose_payload_contains_encoded_journal_frames()
       let dir = TempDir::new(label);
       let drv = driver();
       let (log_path, valid_bytes) = {
-        let journal = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("open journal");
+        let journal = FileJournal::open(dir.path(), file_dispatcher()).expect("open journal");
         let b1 = JournalWriteBatch::new("orders".into(), vec![r1.clone()]).expect("b1");
         drv.drive(journal.write_messages(vec![b1])).expect("driver").expect("write b1");
         let path = journal.core.log_path("orders");
@@ -347,8 +347,8 @@ fn open_recovers_truncated_batch_whose_payload_contains_encoded_journal_frames()
       handle.write_all(&frame2[..cut]).expect("append truncated batch with embedded frame payload");
       drop(handle);
 
-      let recovered = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher())
-        .expect("incomplete batch with embedded frame must recover");
+      let recovered =
+        FileJournal::open(dir.path(), file_dispatcher()).expect("incomplete batch with embedded frame must recover");
       assert_eq!(fs::read(&log_path).expect("read recovered log"), valid_bytes);
       assert_eq!(drv.drive(recovered.read_highest_sequence_nr("orders", 0)).expect("driver").expect("highest"), 1);
       let rows = replay_all(&recovered, "orders").expect("replay");
@@ -358,8 +358,7 @@ fn open_recovers_truncated_batch_whose_payload_contains_encoded_journal_frames()
       drv.drive(recovered.write_messages(vec![b2])).expect("driver").expect("write full embedded batch");
       drop(recovered);
 
-      let reopened =
-        FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("reopen after full embedded batch");
+      let reopened = FileJournal::open(dir.path(), file_dispatcher()).expect("reopen after full embedded batch");
       let reopened_rows = replay_all(&reopened, "orders").expect("replay reopened");
       assert_eq!(reopened_rows, vec![r1.clone(), r2.clone()]);
     }
@@ -373,7 +372,7 @@ fn open_fails_closed_without_truncating_on_corrupted_complete_final_frame() {
   let r1 = record("orders", 1);
   let r2 = record("orders", 2);
   let log_path = {
-    let journal = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("open journal");
+    let journal = FileJournal::open(dir.path(), file_dispatcher()).expect("open journal");
     let b1 = JournalWriteBatch::new("orders".into(), vec![r1]).expect("b1");
     let b2 = JournalWriteBatch::new("orders".into(), vec![r2]).expect("b2");
     drv.drive(journal.write_messages(vec![b1, b2])).expect("driver").expect("write b1 b2");
@@ -386,9 +385,8 @@ fn open_fails_closed_without_truncating_on_corrupted_complete_final_frame() {
   };
 
   let corrupted_bytes = fs::read(&log_path).expect("read corrupted log");
-  let err = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher())
-    .err()
-    .expect("corrupted complete final frame must fail open");
+  let err =
+    FileJournal::open(dir.path(), file_dispatcher()).err().expect("corrupted complete final frame must fail open");
   assert_eq!(err.kind(), ErrorKind::InvalidData);
   assert_eq!(fs::read(&log_path).expect("read after failed open"), corrupted_bytes);
 }
@@ -401,11 +399,10 @@ fn root_lock_rejects_competing_open_preserves_active_tmp_and_releases_on_drop() 
   let d_dir = root.path().join("nested").join("state");
 
   {
-    let _j1 = FileJournal::open(&j_dir, file_dispatcher(), file_dispatcher()).expect("open journal 1");
+    let _j1 = FileJournal::open(&j_dir, file_dispatcher()).expect("open journal 1");
     let active_tmp = j_dir.join("j_active.log.1.1.tmp");
     fs::write(&active_tmp, b"in-progress").expect("write active tmp");
-    let err =
-      FileJournal::open(&j_dir, file_dispatcher(), file_dispatcher()).err().expect("competing journal open must fail");
+    let err = FileJournal::open(&j_dir, file_dispatcher()).err().expect("competing journal open must fail");
     assert_eq!(err.kind(), ErrorKind::WouldBlock);
     assert!(active_tmp.exists(), "rejected competing open must not remove active .tmp");
 
@@ -418,7 +415,7 @@ fn root_lock_rejects_competing_open_preserves_active_tmp_and_releases_on_drop() 
     assert_eq!(d_err.kind(), ErrorKind::WouldBlock);
   }
 
-  let _j2 = FileJournal::open(&j_dir, file_dispatcher(), file_dispatcher()).expect("reopen journal after drop");
+  let _j2 = FileJournal::open(&j_dir, file_dispatcher()).expect("reopen journal after drop");
   let _s2 = LocalSnapshotStore::open(&s_dir, file_dispatcher()).expect("reopen snap after drop");
   let _d2 = FileDurableStateStore::open(&d_dir, file_dispatcher()).expect("reopen durable after drop");
 }
@@ -455,7 +452,7 @@ fn write_and_sync(file: &mut File, bytes: &[u8]) -> io::Result<()> {
 #[test]
 fn failed_first_append_preserves_dir_sync_until_sync_succeeds() {
   let dir = TempDir::new("first-append-dir-sync");
-  let journal = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("open journal");
+  let journal = FileJournal::open(dir.path(), file_dispatcher()).expect("open journal");
   let (r1, r2) = (record("orders", 1), record("orders", 2));
   let (frame1, frame2) =
     (encode_batch_frame(slice::from_ref(&r1)).expect("f1"), encode_batch_frame(slice::from_ref(&r2)).expect("f2"));
@@ -514,7 +511,7 @@ fn failed_first_append_preserves_dir_sync_until_sync_succeeds() {
   assert_eq!(sync_calls.load(Ordering::Relaxed), 2);
   drop(journal);
 
-  let reopened = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("reopen journal");
+  let reopened = FileJournal::open(dir.path(), file_dispatcher()).expect("reopen journal");
   let rows = replay_all(&reopened, "orders").expect("replay");
   assert_eq!(rows, vec![r1, r2]);
 }
@@ -522,7 +519,7 @@ fn failed_first_append_preserves_dir_sync_until_sync_succeeds() {
 #[test]
 fn failed_first_dir_sync_removes_new_file_and_requires_sync_on_retry() {
   let dir = TempDir::new("first-dir-sync-fail");
-  let journal = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("open journal");
+  let journal = FileJournal::open(dir.path(), file_dispatcher()).expect("open journal");
   let r1 = record("payments", 1);
   let frame1 = encode_batch_frame(slice::from_ref(&r1)).expect("f1");
   let log_path = journal.core.log_path("payments");
@@ -550,7 +547,7 @@ fn failed_first_dir_sync_removes_new_file_and_requires_sync_on_retry() {
   assert!(journal.core.pending_dir_sync_gen("payments").is_none());
   drop(journal);
 
-  let reopened = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("reopen journal");
+  let reopened = FileJournal::open(dir.path(), file_dispatcher()).expect("reopen journal");
   let rows = replay_all(&reopened, "payments").expect("replay");
   assert_eq!(rows, vec![r1]);
 }
@@ -559,7 +556,7 @@ fn failed_first_dir_sync_removes_new_file_and_requires_sync_on_retry() {
 fn failed_rewrite_dir_sync_preserves_pending_sync_until_next_append_succeeds() {
   let dir = TempDir::new("rewrite-dir-sync");
   let drv = driver();
-  let journal = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("open journal");
+  let journal = FileJournal::open(dir.path(), file_dispatcher()).expect("open journal");
   let (r1, r2, r3) = (record("orders", 1), record("orders", 2), record("orders", 3));
   let b1 = JournalWriteBatch::new("orders".into(), vec![r1]).expect("b1");
   drv.drive(journal.write_messages(vec![b1])).expect("driver").expect("write b1");
@@ -626,7 +623,7 @@ fn failed_rewrite_dir_sync_preserves_pending_sync_until_next_append_succeeds() {
   assert_eq!(sync_calls.load(Ordering::Relaxed), 4);
   drop(journal);
 
-  let reopened = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("reopen journal");
+  let reopened = FileJournal::open(dir.path(), file_dispatcher()).expect("reopen journal");
   let rows = replay_all(&reopened, "orders").expect("replay");
   assert_eq!(rows, [r2, r3]);
 }
@@ -639,8 +636,7 @@ fn relative_root_anchors_all_storage_plugins_to_canonical_locked_directory() {
   let drv = driver();
 
   env::set_current_dir(dir_a.path()).expect("chdir to dir_a");
-  let journal =
-    FileJournal::open(Path::new("journal"), file_dispatcher(), file_dispatcher()).expect("open relative journal");
+  let journal = FileJournal::open(Path::new("journal"), file_dispatcher()).expect("open relative journal");
   let snaps =
     LocalSnapshotStore::open(Path::new("snapshots"), file_dispatcher()).expect("open relative snapshot store");
   let states =
@@ -691,8 +687,7 @@ fn relative_root_anchors_all_storage_plugins_to_canonical_locked_directory() {
   assert!(!dir_b.path().join("durable").exists(), "durable state I/O must not leak into new cwd");
 
   drop((journal, snaps, states));
-  let reopened_j =
-    FileJournal::open(&expected_j, file_dispatcher(), file_dispatcher()).expect("reopen journal from canonical dir_a");
+  let reopened_j = FileJournal::open(&expected_j, file_dispatcher()).expect("reopen journal from canonical dir_a");
   let reopened_s = LocalSnapshotStore::open(&expected_s, file_dispatcher()).expect("reopen snaps from canonical dir_a");
   let reopened_d =
     FileDurableStateStore::open(&expected_d, file_dispatcher()).expect("reopen states from canonical dir_a");
@@ -704,53 +699,92 @@ fn relative_root_anchors_all_storage_plugins_to_canonical_locked_directory() {
   assert_eq!(drv.drive(reopened_d.get_object("anchored")).expect("driver").expect("get"), (Some(state), 1));
 }
 
+/// `LeveldbStore.scala:86-151`: a write and a delete are complete when the call returns, on the thread of the
+/// caller, whatever becomes of the tasks of the replay dispatcher.
 #[test]
-fn reads_run_in_parallel_with_blocked_write_while_writes_and_deletes_serialize() {
+fn a_write_and_a_delete_end_in_their_first_poll_without_a_dispatcher() {
+  struct Refusing;
+
+  impl TaskExecutor for Refusing {
+    fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+      drop(task);
+      panic!("the task was rejected twice");
+    }
+  }
+
+  let dir = TempDir::new("in-place");
+  let journal = FileJournal::open(dir.path(), Arc::new(Refusing)).expect("open");
+  let mut cx = Context::from_waker(Waker::noop());
+  let batch = JournalWriteBatch::new("p".into(), vec![record("p", 1), record("p", 2)]).expect("batch");
+
+  let mut write = pin!(journal.write_messages(vec![batch]));
+  assert!(!journal.core.log_path("p").exists(), "nothing is written before the first poll");
+  assert_eq!(write.as_mut().poll(&mut cx), Poll::Ready(Ok(vec![Ok(())])));
+  let mut delete = pin!(journal.delete_messages_to("p", 1));
+  assert_eq!(delete.as_mut().poll(&mut cx), Poll::Ready(Ok(())));
+  assert!(driver().drive(journal.read_highest_sequence_nr("p", 0)).expect("driver").is_err(), "a read is refused");
+
+  drop(journal);
+  let reopened = FileJournal::open(dir.path(), file_dispatcher()).expect("reopen");
+  assert_eq!(replay_all(&reopened, "p").expect("replay"), vec![record("p", 2)]);
+}
+
+#[test]
+fn a_change_of_one_log_holds_up_neither_reads_nor_the_changes_of_other_logs() {
   let dir = TempDir::new("parallel-reads");
-  let journal = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("open");
+  let journal = Arc::new(FileJournal::open(dir.path(), file_dispatcher()).expect("open"));
   let drv = driver();
-  let seed_batch = JournalWriteBatch::new("other".into(), vec![record("other", 1)]).expect("batch");
-  assert_eq!(drv.drive(journal.write_messages(vec![seed_batch])).expect("driver"), Ok(vec![Ok(())]));
+  let write = |pid: &str| {
+    let batch = JournalWriteBatch::new(pid.into(), vec![record(pid, 1)]).expect("batch");
+    drv.drive(journal.write_messages(vec![batch])).expect("driver")
+  };
+  assert_eq!(write("busy"), Ok(vec![Ok(())]));
 
-  let hasty = TestDriver(dilated(Duration::from_millis(50)));
-  let (started_tx, started_rx) = mpsc::channel::<()>();
-  let (release_tx, release_rx) = mpsc::channel::<()>();
-  journal.writes.execute(Box::new(move || {
-    started_tx.send(()).ok();
-    release_rx.recv().expect("released");
-  }));
-  started_rx.recv().expect("line of writes blocked");
+  let turn = journal.core.log_turn("busy");
+  let (deleted_tx, deleted_rx) = mpsc::channel();
+  let deleting = Arc::clone(&journal);
+  let deleter = thread::spawn(move || {
+    let deleted = driver().drive(deleting.delete_messages_to("busy", 1));
+    deleted_tx.send(deleted).expect("receiver");
+  });
 
-  // A write for PID A waits behind the task that holds the line of writes.
-  let blocked_write = JournalWriteBatch::new("late".into(), vec![record("late", 1)]).expect("batch");
-  assert_eq!(hasty.drive(journal.write_messages(vec![blocked_write])), Err(()));
+  assert_eq!(drv.drive(journal.read_highest_sequence_nr("busy", 0)).expect("parallel highest"), Ok(1));
+  assert_eq!(write("other"), Ok(vec![Ok(())]));
+  assert_eq!(replay_all(&journal, "other").expect("parallel replay").len(), 1);
+  assert!(deleted_rx.recv_timeout(dilated(Duration::from_millis(50))).is_err(), "the delete waits for the log");
+  assert_eq!(replay_all(&journal, "busy").expect("replay next to the waiting delete").len(), 1);
 
-  // While PID A's write is blocked, replay and read_highest_sequence_nr for PID B complete immediately.
-  assert_eq!(hasty.drive(journal.read_highest_sequence_nr("other", 0)).expect("parallel highest"), Ok(1));
-  let replayed = replay_all(&journal, "other").expect("parallel replay");
-  assert_eq!(replayed.len(), 1);
-  assert_eq!(replayed[0].sequence_nr, 1);
-  assert_eq!(hasty.drive(journal.read_highest_sequence_nr("late", 0)).expect("parallel highest late"), Ok(0));
+  drop(turn);
+  assert_eq!(deleted_rx.recv_timeout(dilated(Duration::from_secs(5))), Ok(Ok(Ok(()))));
+  deleter.join().expect("deleter");
+  assert!(replay_all(&journal, "busy").expect("replay after delete").is_empty());
+}
 
-  // A delete still waits in the line of writes behind the blocked write.
-  assert_eq!(hasty.drive(journal.delete_messages_to("other", 1)), Err(()));
-
-  // Once unblocked, the queued write and delete complete in order.
-  release_tx.send(()).expect("unblock the writes");
-  // Wait for queued write + delete to drain by submitting a barrier on the line of writes.
-  let (drained_tx, drained_rx) = mpsc::channel::<()>();
-  journal.writes.execute(Box::new(move || {
-    drained_tx.send(()).ok();
-  }));
-  drained_rx.recv().expect("writes drained");
-  assert_eq!(drv.drive(journal.read_highest_sequence_nr("late", 0)).expect("driver"), Ok(1));
-  assert!(replay_all(&journal, "other").expect("replay after delete").is_empty());
+/// `JournalPort`: calls may overlap, so the journal guards its own state.
+#[test]
+fn overlapping_writes_of_one_persistence_id_lose_no_event() {
+  let dir = TempDir::new("overlapping-writes");
+  let journal = FileJournal::open(dir.path(), file_dispatcher()).expect("open");
+  thread::scope(|scope| {
+    for writer in 0..4 {
+      let journal = &journal;
+      scope.spawn(move || {
+        for seq in (1..=40).filter(|seq| seq % 4 == writer) {
+          let batch = JournalWriteBatch::new("p".into(), vec![record("p", seq)]).expect("batch");
+          assert_eq!(driver().drive(journal.write_messages(vec![batch])).expect("driver"), Ok(vec![Ok(())]));
+        }
+      });
+    }
+  });
+  let mut written: Vec<u64> = replay_all(&journal, "p").expect("replay").iter().map(|r| r.sequence_nr).collect();
+  written.sort_unstable();
+  assert_eq!(written, (1..=40).collect::<Vec<_>>());
 }
 
 #[test]
 fn replay_next_to_in_flight_and_rolled_back_append_never_returns_partial_record() {
   let dir = TempDir::new("partial-append-race");
-  let journal = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("open");
+  let journal = FileJournal::open(dir.path(), file_dispatcher()).expect("open");
   let drv = driver();
   let r1 = record("race", 1);
   let b1 = JournalWriteBatch::new("race".into(), vec![r1.clone()]).expect("batch");
@@ -793,7 +827,7 @@ fn replay_next_to_in_flight_and_rolled_back_append_never_returns_partial_record(
 #[test]
 fn concurrent_replay_cannot_cause_first_write_to_skip_dir_sync() {
   let dir = TempDir::new("replay-cannot-skip-dir-sync");
-  let journal = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("open");
+  let journal = FileJournal::open(dir.path(), file_dispatcher()).expect("open");
   let r1 = record("fresh", 1);
   let frame1 = encode_batch_frame(slice::from_ref(&r1)).expect("frame 1");
 
@@ -839,7 +873,7 @@ fn concurrent_replay_cannot_cause_first_write_to_skip_dir_sync() {
 #[test]
 fn replay_does_not_spin_after_delete_fails_post_rename_dir_sync() {
   let dir = TempDir::new("replay-after-failed-delete-sync");
-  let journal = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("open");
+  let journal = FileJournal::open(dir.path(), file_dispatcher()).expect("open");
   let drv = driver();
   let batch =
     JournalWriteBatch::new("orders".into(), vec![record("orders", 1), record("orders", 2), record("orders", 3)])
@@ -864,7 +898,7 @@ fn replay_does_not_spin_after_delete_fails_post_rename_dir_sync() {
 #[test]
 fn delete_messages_to_removes_events_and_payloads_from_disk_while_keeping_highest() {
   let dir = TempDir::new("erase-deleted");
-  let journal = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("open");
+  let journal = FileJournal::open(dir.path(), file_dispatcher()).expect("open");
   let drv = driver();
   let rows: Vec<_> = (1..=10)
     .map(|seq| {
@@ -897,7 +931,7 @@ fn delete_messages_to_removes_events_and_payloads_from_disk_while_keeping_highes
   assert_eq!(drv.drive(journal.read_highest_sequence_nr("erase", 0)).expect("driver"), Ok(10));
 
   drop(journal);
-  let reopened = FileJournal::open(dir.path(), file_dispatcher(), file_dispatcher()).expect("reopen");
+  let reopened = FileJournal::open(dir.path(), file_dispatcher()).expect("reopen");
   assert_eq!(drv.drive(reopened.read_highest_sequence_nr("erase", 0)).expect("driver"), Ok(10));
   let reopened_seqs: Vec<u64> = replay_all(&reopened, "erase").expect("replay").iter().map(|r| r.sequence_nr).collect();
   assert_eq!(reopened_seqs, vec![7, 8, 9, 10]);

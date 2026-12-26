@@ -1949,7 +1949,7 @@
     "pbt": [
       "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#blocking_port_future_isolates_io_off_caller_thread_and_panics_if_polled_after_done"
     ],
-    "scope": "Verify that BlockingPortFuture runs its work on the given dispatcher instead of the polling thread, and its poll-after-completion guard."
+    "scope": "Verify that BlockingPortFuture runs the work of a read on the given dispatcher instead of the polling thread, and its poll-after-completion guard."
   },
   "persistence-adaptor-std-storage": {
     "pbt": [
@@ -1958,7 +1958,7 @@
       "crates/persistence/adaptor-std/tests/plugin_tck_and_recovery_spec.rs#crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_prefix",
       "crates/persistence/adaptor-std/src/storage/local_snapshot_store_test.rs#load_tries_as_many_snapshots_as_the_store_was_opened_with"
     ],
-    "scope": "Verify FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, Persistence extension actor wiring, crash/truncation recovery, root-ownership guards, damaged snapshots, and the dispatchers, the default ones or those that the settings name, that run the file work and end with the system. persistence_file_store_refused_impl.qnt covers a FileJournal whose dispatchers refuse its work."
+    "scope": "Verify FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, Persistence extension actor wiring, crash/truncation recovery, root-ownership guards, damaged snapshots, and the dispatchers, the default ones or those that the settings name, that run the file work and end with the system. persistence_file_store_refused_impl.qnt covers a FileJournal whose replay dispatcher refuses its work, while writes and deletes end inside their call."
   },
   "persistence-bundle": {
     "pbt": [

@@ -82,8 +82,7 @@ struct Opened {
 
 fn file_journal() -> Opened {
   let directory = Directory::new();
-  let journal =
-    Box::new(FileJournal::open(&directory.0, file_dispatcher(), file_dispatcher()).expect("open the file journal"));
+  let journal = Box::new(FileJournal::open(&directory.0, file_dispatcher()).expect("open the file journal"));
   Opened { journal, _directory: Some(directory) }
 }
 

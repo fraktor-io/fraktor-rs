@@ -167,7 +167,7 @@ impl ParallelStoreMbt {
     let dir = TempDir::new("store");
     let j_dir = dir.path().join("journal");
     let s_dir = dir.path().join("snapshots");
-    let journal = Arc::new(FileJournal::open(&j_dir, file_dispatcher(), file_dispatcher()).expect("open FileJournal"));
+    let journal = Arc::new(FileJournal::open(&j_dir, file_dispatcher()).expect("open FileJournal"));
     let snap_hook_gate: Arc<Mutex<Option<BarrierPair>>> = Arc::new(Mutex::new(None));
     let hook_gate = Arc::clone(&snap_hook_gate);
     let attempts = NonZeroUsize::new(2).expect("positive");

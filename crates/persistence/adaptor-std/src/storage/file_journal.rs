@@ -17,11 +17,11 @@
 //! Crash-safe append-only file journal implementing [`JournalPort`].
 
 use std::{
-  collections::BTreeMap,
+  collections::{BTreeMap, BTreeSet},
   fs::{self, File, OpenOptions},
   io::{self, ErrorKind, Read, Seek, SeekFrom, Write},
   path::{Path, PathBuf},
-  sync::{Arc, Mutex},
+  sync::{Arc, Condvar, Mutex},
 };
 
 use fraktor_actor_kernel::kernel::actor::{extension::ExtensionError, scheduler::TaskExecutor};
@@ -34,7 +34,7 @@ use fraktor_persistence_port::journal::{
 };
 
 use crate::{
-  driver::{dispatcher_of, BlockingPortFuture, SerializedFileWork},
+  driver::{dispatcher_of, BlockingPortFuture},
   storage::atomic_io::{
     atomic_write_file, cleanup_temp_files, decode_next_log_frame, encode_entity_key, encode_log_frame, invalid,
     sync_dir, write_bytes, write_str, Cursor, RootLock,
@@ -78,21 +78,42 @@ struct JournalMeta {
   dir_sync_dirty: BTreeMap<String, u64>,
   dir_sync_synced: BTreeMap<String, u64>,
   log_state: BTreeMap<String, LogFileState>,
+  /// The persistence IDs whose log a write or a delete is changing.
+  changing: BTreeSet<String>,
 }
 
 struct FileJournalCore {
   root_lock: RootLock,
   meta: Mutex<JournalMeta>,
+  /// Notified when a persistence ID leaves [`JournalMeta::changing`].
+  log_released: Condvar,
+}
+
+/// The right to change the log of one persistence ID, until it is dropped.
+struct LogTurn<'a> {
+  core: &'a FileJournalCore,
+  pid: &'a str,
+}
+
+impl Drop for LogTurn<'_> {
+  fn drop(&mut self) {
+    self.core.meta.lock().unwrap_or_else(|e| e.into_inner()).changing.remove(self.pid);
+    self.core.log_released.notify_all();
+  }
 }
 
 /// Crash-safe file-based [`JournalPort`] storing checksummed append-only per-entity logs.
 ///
-/// Writes and deletes run one at a time, in order, on the plugin dispatcher
-/// (`LeveldbStore.scala:86-151`). Replays and reads of the highest sequence number run in parallel on
-/// the replay dispatcher so a slow write never blocks reads (`LeveldbRecovery.scala:36-45`, #2479, #3011).
+/// A write or a delete does its file work in the first poll of its future, on the polling thread, and is
+/// complete then. The journal actor polls it in its turn, so the actor writes one request after the other
+/// on its own thread, and no dispatcher can refuse a write (`LeveldbStore.scala:86-151`, #3062). Replays
+/// and reads of the highest sequence number run in parallel on the replay dispatcher so a slow write never
+/// blocks reads (`LeveldbRecovery.scala:36-45`, #2479, #3011).
+///
+/// Callers that share the journal without an actor may overlap their calls. A write or a delete then waits,
+/// on its own thread, while another one changes the log of the same persistence ID.
 pub struct FileJournal {
   core: Arc<FileJournalCore>,
-  writes: Arc<dyn TaskExecutor>,
   replay_dispatcher: Arc<dyn TaskExecutor>,
 }
 
@@ -101,18 +122,14 @@ impl FileJournal {
   /// discarding leftover `.tmp` files, and truncating any incomplete crash tail at EOF while
   /// failing closed on mid-log corruption.
   ///
-  /// Writes and deletes run on `plugin_dispatcher`, one at a time whatever number of threads it has.
-  /// Replays and reads of the highest sequence number run on `replay_dispatcher`.
+  /// Replays and reads of the highest sequence number run on `replay_dispatcher`. Writes and deletes run on
+  /// the thread that polls them.
   ///
   /// # Errors
   ///
   /// Returns an [`io::Error`] if `root` is already open by another handle, cannot be created,
   /// scanned, or repaired, or if a log file contains corrupted frames that are not an incomplete EOF tail.
-  pub fn open(
-    root: impl AsRef<Path>,
-    plugin_dispatcher: Arc<dyn TaskExecutor>,
-    replay_dispatcher: Arc<dyn TaskExecutor>,
-  ) -> io::Result<Self> {
+  pub fn open(root: impl AsRef<Path>, replay_dispatcher: Arc<dyn TaskExecutor>) -> io::Result<Self> {
     let root_lock = RootLock::acquire(root.as_ref())?;
     let canonical = root_lock.canonical_root();
     cleanup_temp_files(canonical)?;
@@ -141,9 +158,10 @@ impl FileJournal {
           dir_sync_dirty: BTreeMap::new(),
           dir_sync_synced: BTreeMap::new(),
           log_state,
+          changing: BTreeSet::new(),
         }),
+        log_released: Condvar::new(),
       }),
-      writes: Arc::new(SerializedFileWork::new(plugin_dispatcher)),
       replay_dispatcher,
     })
   }
@@ -161,8 +179,8 @@ impl FileJournal {
   /// `root` cannot be opened or locked—and the opened handle is shared with the plugin actor
   /// across starts and restarts without releasing the root lock or reopening.
   ///
-  /// The actor and the writes run on [`PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID`], or on the
-  /// dispatcher that [`PluginSettings::with_dispatcher`] names, and the replays on
+  /// The actor runs on [`PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID`], or on the
+  /// dispatcher that [`PluginSettings::with_dispatcher`] names, and writes inside its turns. The replays run on
   /// [`PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID`], as the file journal of Pekko has it
   /// (`reference.conf:299-301`). The setup of the system must define them, for example through
   /// [`PersistenceDispatchers::define_in`].
@@ -178,22 +196,17 @@ impl FileJournal {
   pub fn plugin_settings_with(root: impl Into<PathBuf>, replay_dispatcher: &str) -> PluginSettings {
     let root = root.into();
     let replay_dispatcher = replay_dispatcher.to_owned();
-    PluginSettings::new_with_system(move |system, settings, _| {
-      let plugin_dispatcher = dispatcher_of(system, settings.dispatcher())?;
+    PluginSettings::new_with_system(move |system, _, _| {
       let replay_dispatcher = dispatcher_of(system, &replay_dispatcher)?;
-      let journal = Self::open(&root, plugin_dispatcher, replay_dispatcher)
-        .map_err(|err| ExtensionError::new("IoError", err.to_string()))?;
+      let journal =
+        Self::open(&root, replay_dispatcher).map_err(|err| ExtensionError::new("IoError", err.to_string()))?;
       Ok(AsyncWriteJournal::props(move || journal.share()))
     })
     .with_dispatcher(PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID)
   }
 
   fn share(&self) -> Self {
-    Self {
-      core: Arc::clone(&self.core),
-      writes: Arc::clone(&self.writes),
-      replay_dispatcher: Arc::clone(&self.replay_dispatcher),
-    }
+    Self { core: Arc::clone(&self.core), replay_dispatcher: Arc::clone(&self.replay_dispatcher) }
   }
 }
 
@@ -204,6 +217,15 @@ impl FileJournalCore {
 
   fn log_path(&self, pid: &str) -> PathBuf {
     self.root().join(format!("j_{}.log", encode_entity_key(pid)))
+  }
+
+  /// Waits until no write or delete changes the log of `pid`, and then keeps the others out.
+  fn log_turn<'a>(&'a self, pid: &'a str) -> LogTurn<'a> {
+    let meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
+    let mut meta =
+      self.log_released.wait_while(meta, |meta| meta.changing.contains(pid)).unwrap_or_else(|e| e.into_inner());
+    meta.changing.insert(pid.to_owned());
+    LogTurn { core: self, pid }
   }
 
   fn pending_truncate(&self, pid: &str) -> Option<u64> {
@@ -317,9 +339,10 @@ impl FileJournalCore {
       let records = batch.into_records();
       let max_seq = records.iter().map(|r| r.sequence_nr).max().unwrap_or(0);
       let frame = encode_batch_frame(&records).map_err(io_err)?;
+      let _turn = self.log_turn(&pid);
       self.append_log_frame(&pid, &frame).map_err(io_err)?;
       let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
-      let entry = meta.highest.entry(pid).or_insert(0);
+      let entry = meta.highest.entry(pid.clone()).or_insert(0);
       *entry = (*entry).max(max_seq);
       decisions.push(Ok(()));
     }
@@ -385,6 +408,7 @@ impl FileJournalCore {
   }
 
   fn exec_delete(&self, pid: &str, to_seq: u64) -> Result<(), JournalError> {
+    let _turn = self.log_turn(pid);
     self.exec_delete_with(pid, to_seq, sync_dir)
   }
 
@@ -458,8 +482,7 @@ impl JournalPort for FileJournal {
 
   fn write_messages(&self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
     let core = Arc::clone(&self.core);
-    BlockingPortFuture::new(
-      Arc::clone(&self.writes),
+    BlockingPortFuture::in_place(
       move || core.exec_write(batches),
       |msg| Err(JournalError::IoFailure(msg.into_boxed_str())),
     )
@@ -484,8 +507,7 @@ impl JournalPort for FileJournal {
 
   fn delete_messages_to<'a>(&'a self, pid: &'a str, to_seq: u64) -> Self::DeleteFuture<'a> {
     let (pid, core) = (pid.to_owned(), Arc::clone(&self.core));
-    BlockingPortFuture::new(
-      Arc::clone(&self.writes),
+    BlockingPortFuture::in_place(
       move || core.exec_delete(&pid, to_seq),
       |msg| Err(JournalError::IoFailure(msg.into_boxed_str())),
     )

@@ -1,6 +1,6 @@
 {
   "spec": "crates/persistence/adaptor-std/specs/impl/persistence_file_store_refused_impl.qnt",
-  "main": "persistence_file_store_refused",
+  "main": "persistence_file_store_refused_impl",
   "invariant": "invariant",
   "max_steps": 8,
   "timeout_sec": 45,
