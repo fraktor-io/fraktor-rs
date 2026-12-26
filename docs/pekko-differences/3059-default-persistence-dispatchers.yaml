@@ -1,0 +1,7 @@
+category: Temporary (to follow Pekko)
+topic: Default dispatchers of the persistence module
+pekko_source: '`reference.conf:74-95` of `persistence`; `Dispatchers.scala:149`'
+current_behavior: In Pekko v2.0.0, the dispatchers `pekko.persistence.dispatchers.default-plugin-dispatcher`, `default-replay-dispatcher` and `default-stream-dispatcher` exist as soon as the persistence module is on the class path. In fraktor, an application passes its `Dispatchers` through `PersistenceDispatchers::define_in` when it sets up the system. Without that call the file journal and the local snapshot store fail to start with a `ConfigurationException`, because the kernel reads its dispatchers from the `Dispatchers` setup alone.
+issue: '#3059'
+resolution_plan: Let a setup contribute the default dispatchers of its module to the kernel, contribute these three from `PersistenceSetup`, and delete `PersistenceDispatchers::define_in` (#3059).
+status: open
