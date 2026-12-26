@@ -368,7 +368,7 @@ structure routing.Run where
   hourly : routing.Hourly
 
 /-- [workflows_domain::routing::Job]
-    Source: 'workflows-domain/src/routing.rs', lines 75:0-91:1
+    Source: 'workflows-domain/src/routing.rs', lines 75:0-96:1
     Visibility: public -/
 @[discriminant isize]
 inductive routing.Job where
@@ -380,9 +380,11 @@ inductive routing.Job where
 | HostLink : routing.Job
 | QuintFull : routing.Job
 | LeanProofs : routing.Job
+| Light : routing.Job
+| LightQueue : routing.Job
 
 /-- [workflows_domain::routing::Runner]
-    Source: 'workflows-domain/src/routing.rs', lines 95:0-103:1
+    Source: 'workflows-domain/src/routing.rs', lines 100:0-109:1
     Visibility: public -/
 @[discriminant isize]
 inductive routing.Runner where
@@ -393,6 +395,7 @@ inductive routing.Runner where
 | QueuePool : routing.Runner
 | SharedPool : routing.Runner
 | LeanPool : routing.Runner
+| LightPool : routing.Runner
 
 /-- [workflows_domain::short_checks::StepOutcome]
     Source: 'workflows-domain/src/short_checks.rs', lines 9:0-15:1

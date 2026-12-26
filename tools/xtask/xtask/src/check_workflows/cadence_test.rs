@@ -327,6 +327,26 @@ fn negative_unclassified_runners_and_indirect_triggers() {
     ("rogue-scheduled.yml", CadenceCheckFault::UnclassifiedScheduledHeavy)
   );
 
+  // The light pool is open to the reviewed control-plane jobs only, and they to no other pool
+  // (#3094).
+  let (_tmp, dir) = copy_real_workflows();
+  fs::write(
+    dir.join("rogue-light.yml"),
+    "name: Rogue Light\non:\n  schedule:\n    - cron: '*/5 * * * *'\npermissions: {}\njobs:\n  line:\n    runs-on: [self-hosted, linux, X64, fraktor-light]\n    steps:\n      - run: echo hi\n",
+  )
+  .unwrap();
+  let err = check_in_dir(&dir).unwrap_err();
+  assert_eq!((err.workflow.as_str(), err.fault), ("rogue-light.yml", CadenceCheckFault::UnclassifiedScheduledHeavy));
+  let (_tmp, dir) = copy_real_workflows();
+  replace_in_file(
+    &dir,
+    "merge-line.yml",
+    "[self-hosted, linux, X64, fraktor-light]",
+    "[self-hosted, linux, fraktor-mq]",
+  );
+  let err = check_in_dir(&dir).unwrap_err();
+  assert_eq!((err.workflow.as_str(), err.fault), ("merge-line.yml", CadenceCheckFault::UnclassifiedScheduledHeavy));
+
   // SHA-pinned remote reusable workflow call from schedule -> UnclassifiedScheduledHeavy (R1)
   let (_tmp, dir) = copy_real_workflows();
   fs::write(

@@ -52,7 +52,7 @@ concurrency:
 
 jobs:
   line:
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, X64, fraktor-light]
     timeout-minutes: 15
     permissions:
       contents: read

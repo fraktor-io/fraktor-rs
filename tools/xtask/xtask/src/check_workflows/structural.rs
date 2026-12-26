@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use serde_json::{json, Map, Value};
-use workflows_domain::{job_with_continue_on_error, LINTS, SELECT, TESTS};
+use workflows_domain::{contract::LIGHT_RUNNER, job_with_continue_on_error, Job, LINTS, SELECT, TESTS};
 use xtask_domain::audit::{CONDITION_ONE_STEP, EMBEDDED_LINK_STEP, EXECUTION_HOST_LINUX_STEP, KERNEL_NO_STD_STEP};
 
 use super::{
@@ -542,7 +542,7 @@ pub(super) fn gate_structural(caller: &Value) -> bool {
     && gate["name"] == "Fraktor CI Gate"
     && gate["needs"] == "ci"
     && gate["if"] == "${{ !cancelled() }}"
-    && gate["runs-on"] == "ubuntu-latest"
+    && gate["runs-on"] == crate::workflow_route::render(Job::Light)
     && gate["permissions"] == json!({"pull-requests":"read"})
     && gate["continue-on-error"].is_null()
     && env["CI_RESULT"] == "${{ needs.ci.result }}"
@@ -850,7 +850,7 @@ pub(super) fn mq_concurrency_structural(
 
 fn mq_concurrency_tune_job(job: &Value) -> Result<(), String> {
   let cond = job["if"].as_str().unwrap_or("");
-  if job["runs-on"] != "ubuntu-latest"
+  if job["runs-on"] != json!(LIGHT_RUNNER)
     || job["permissions"] != json!({"contents": "read"})
     || job["concurrency"] != json!({"group": "mq-concurrency", "cancel-in-progress": false})
     || !cond.contains("github.ref == 'refs/heads/main'")

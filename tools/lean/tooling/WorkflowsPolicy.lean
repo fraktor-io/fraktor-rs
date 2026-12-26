@@ -179,8 +179,8 @@ guarantees hold for the payload a run starts from. -/
 /-- Whether a runner is one of the self-hosted pools. -/
 def onPool : routing.Runner → Bool
   | routing.Runner.PrPool | routing.Runner.QueuePool | routing.Runner.SharedPool
-  | routing.Runner.LeanPool => true
-  | _ => false
+  | routing.Runner.LeanPool | routing.Runner.LightPool => true
+  | routing.Runner.UbuntuLatest | routing.Runner.Ubuntu2404 | routing.Runner.MatrixOs => false
 
 theorem route_total (r : routing.Run) (j : routing.Job) : ∃ x, routing.route r j = ok x := by
   obtain ⟨e, d, o, p, w, s, h⟩ := r
@@ -212,7 +212,7 @@ theorem ready_same_repository_required_jobs_take_the_pools (p : routing.Phase)
         routing.Job.LeanProofs = ok routing.Runner.LeanPool :=
   ⟨rfl, rfl, rfl⟩
 
-/-- The light entry jobs and gates stay on GitHub's runners for every run. -/
+/-- The entry jobs and gates stay on GitHub's runners for every run. -/
 theorem light_jobs_stay_on_github (r : routing.Run) :
     routing.route r routing.Job.Entry = ok routing.Runner.UbuntuLatest ∧
       routing.route r routing.Job.Gate = ok routing.Runner.UbuntuLatest :=
@@ -251,13 +251,39 @@ def onQueuePool : routing.Runner → Bool
   | routing.Runner.QueuePool => true
   | _ => false
 
-/-- A job of a merge group that takes a self-hosted pool takes the merge queue pool, for any job, so a
-merge group never waits behind the pull request runners (#2616). -/
+/-- Whether a runner is the light pool. -/
+def onLightPool : routing.Runner → Bool
+  | routing.Runner.LightPool => true
+  | _ => false
+
+/-- Whether a job is one of the two light kinds (#3094). -/
+def lightKind : routing.Job → Bool
+  | routing.Job.Light | routing.Job.LightQueue => true
+  | _ => false
+
+/-- The light pool has 4 GiB of memory: only a light job takes it, in any run (#3094). -/
+theorem only_light_jobs_take_the_light_pool (r : routing.Run) (j : routing.Job) :
+    ∃ x, routing.route r j = ok x ∧ (onLightPool x = true → lightKind j = true) := by
+  obtain ⟨e, d, o, p, w, s, h⟩ := r
+  cases e <;> cases d <;> cases o <;> cases w <;> cases s <;> cases h <;> cases j <;>
+    exact ⟨_, rfl, by simp [onLightPool, lightKind]⟩
+
+/-- A light job of a merge group takes the light pool, so it never waits for a GitHub runner (#3094). -/
+theorem merge_group_light_jobs_take_the_light_pool (d : routing.Draft) (o : routing.Origin)
+    (p : routing.Phase) (w : routing.DispatchRunner) (s : routing.Os) (h : routing.Hourly) :
+    routing.route ⟨routing.Event.MergeGroup, d, o, p, w, s, h⟩ routing.Job.Light =
+        ok routing.Runner.LightPool ∧
+      routing.route ⟨routing.Event.MergeGroup, d, o, p, w, s, h⟩ routing.Job.LightQueue =
+        ok routing.Runner.LightPool :=
+  ⟨rfl, rfl⟩
+
+/-- A job of a merge group that takes a self-hosted pool takes the merge queue pool, or the light pool
+when it is a light job, so a merge group never waits behind a heavy pull request job (#2616, #3094). -/
 theorem merge_group_pool_jobs_take_the_queue_pool (d : routing.Draft) (o : routing.Origin)
     (p : routing.Phase) (w : routing.DispatchRunner) (s : routing.Os) (h : routing.Hourly)
     (j : routing.Job) :
     ∃ x, routing.route ⟨routing.Event.MergeGroup, d, o, p, w, s, h⟩ j = ok x ∧
-      onPool x = onQueuePool x := by
+      onPool x = (if lightKind j then onLightPool x else onQueuePool x) := by
   cases s <;> cases j <;> exact ⟨_, rfl, rfl⟩
 
 /-- The first hourly heavy run is always due (#1349). -/

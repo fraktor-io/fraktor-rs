@@ -26,6 +26,8 @@ import WorkflowsPolicy
 #print axioms workflows_domain.ready_same_repository_required_jobs_take_the_pools
 #print axioms workflows_domain.route_ignores_phase
 #print axioms workflows_domain.light_jobs_stay_on_github
+#print axioms workflows_domain.only_light_jobs_take_the_light_pool
+#print axioms workflows_domain.merge_group_light_jobs_take_the_light_pool
 #print axioms workflows_domain.untrusted_dispatch_never_takes_the_pr_pool
 #print axioms workflows_domain.trusted_hourly_dispatch_routes_like_the_schedule
 #print axioms workflows_domain.merge_group_pool_jobs_take_the_queue_pool

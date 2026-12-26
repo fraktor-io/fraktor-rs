@@ -37,7 +37,7 @@ jobs:
       attempt: ${{ steps.identity.outputs.attempt }}
       main: ${{ steps.source.outputs.main }}
       digest: ${{ steps.hash.outputs.digest }}
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, X64, fraktor-light]
     timeout-minutes: 10
     permissions:
       contents: read
@@ -72,7 +72,7 @@ jobs:
     env:
       BINARY: pr-readiness-${{ github.run_id }}-${{ needs.trusted-build.outputs.attempt }}-${{ needs.trusted-build.outputs.main }}
     needs: trusted-build
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, X64, fraktor-light]
     timeout-minutes: 10
     permissions:
       contents: read
@@ -99,7 +99,7 @@ jobs:
     env:
       BINARY: pr-readiness-${{ github.run_id }}-${{ needs.trusted-build.outputs.attempt }}-${{ needs.trusted-build.outputs.main }}
     needs: trusted-build
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, X64, fraktor-light]
     timeout-minutes: 10
     permissions:
       contents: read

@@ -58,8 +58,17 @@ jobs:
     if: ${{ !cancelled() }}
     permissions:
       pull-requests: read
-    # Keep the gate out of the queue behind later merge groups' builds (#852).
-    runs-on: ubuntu-latest
+    # Keep the gate out of the queue behind later merge groups' builds (#852): no build takes
+    # the fraktor-light pool (#3094).
+    # Rendered by `xtask workflow-route render light` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "X64", "fraktor-light"]')
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "X64", "fraktor-light"]')
+        || 'ubuntu-latest' }}
     # The gate takes seconds; 5 minutes is a floor, not a measured multiple (#221).
     timeout-minutes: 5
     steps:

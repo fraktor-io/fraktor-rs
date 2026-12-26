@@ -15,7 +15,7 @@ pub const GATE: &str = "7ea86fb6eca9ea4a5fa875cbd54bf834be36618416a27524ab39702d
 /// kind. `check-workflows` renders each `runs-on` from `routing::rules` and rejects a self-hosted
 /// job missing here.
 pub const ROUTED: &[(&str, &str, Job)] = &[
-  ("ci.yml", "pr-ci-jobs", Job::Entry),
+  ("ci.yml", "pr-ci-jobs", Job::Light),
   ("ci.yml", "schedule-gate", Job::Entry),
   ("ci.yml", "fast-gates", Job::FastGates),
   ("ci.yml", "check-tests-workspace", Job::Heavy),
@@ -40,7 +40,31 @@ pub const ROUTED: &[(&str, &str, Job)] = &[
   ("quint-verify.yml", "quint-time-margin", Job::Gate),
   ("quint-verify.yml", "quint-verify-full", Job::QuintFull),
   ("quint-verify.yml", "quint-verify-hourly", Job::QuintFull),
+  ("main-pr-ci.yml", "gate", Job::Light),
+  ("docs-ci.yml", "detect-doc-changes", Job::LightQueue),
+  ("docs-ci.yml", "docs-hygiene", Job::LightQueue),
+  ("docs-ci.yml", "gate", Job::LightQueue),
 ];
+/// The runner of the control-plane jobs: the pool for light work alone, 1.5 CPU and 4 GiB of memory
+/// (#3094).
+pub const LIGHT_RUNNER: &[&str] = &["self-hosted", "linux", "X64", "fraktor-light"];
+/// The jobs that always take `LIGHT_RUNNER`. No pull request starts their workflows and none checks
+/// out a pull request's head, so they have no fork or Draft to route and no row in `ROUTED`.
+pub const CONTROL_PLANE: &[(&str, &str)] = &[
+  ("ci-success.yml", "trusted-build"),
+  ("ci-success.yml", "publish"),
+  ("pr-readiness.yml", "trusted-build"),
+  ("pr-readiness.yml", "reconcile"),
+  ("pr-readiness.yml", "merge-group"),
+  ("merge-group-sweep.yml", "sweep"),
+  ("draft-ready.yml", "promote"),
+  ("merge-line.yml", "line"),
+  ("mq-concurrency.yml", "tune"),
+];
+/// The only triggers of a workflow with a `CONTROL_PLANE` job. All but `merge_group` run the
+/// workflow file of the default branch; `pull_request` and `pull_request_target` stay out.
+pub const CONTROL_PLANE_TRIGGERS: &[&str] =
+  &["check_suite", "merge_group", "push", "schedule", "workflow_dispatch", "workflow_run"];
 pub const SELECT: &str = r#"${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
 pub const SELECT_TOOLS: &str = r#"${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.pr-ci-jobs.outputs.run-check-tools != 'false' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *' || (needs.schedule-gate.result == 'success' && needs.schedule-gate.outputs.defer != 'true')) && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
 // Each digest covers the complete step mapping with sorted keys, excluding the independently
@@ -207,7 +231,7 @@ pub const EVENTS: &[(&str, &str)] = &[
   ("sonarqube-cloud.yml", "2db9d4418ad34bf773176bc213bca7077bd495a2454c23096478ba6ce9a68b28"),
   ("ci.yml", "8914459681577387580fca7622df87d3a6804ae2ee22317c2bf5a3e6f1c15962"),
   ("lean-verify.yml", "4d3fc5e52d32ee64b715cbea4b2e6903ac1b0037acc18846857ad724c1be443e"),
-  ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
+  ("main-pr-ci.yml", "e5e61706baa470df233a1acd8a56c917eba14892bb5f45a07edd391a986442a9"),
   ("quint-verify.yml", "c8c4dc2bab466f5f4006508e53bf25703b6f963e0c3afdfdc06f8075bfc05762"),
 ];
 /// `lean-verify.yml` job `verify`: the timeout its runs were measured against (#1335), its
@@ -415,6 +439,8 @@ pub fn pinned_files() -> impl Iterator<Item = &'static str> {
     ])
     .chain(READY_JOBS.iter().map(|job| job.file))
     .chain(DRAFT_ROUTES.iter().map(|(file, _)| *file))
+    .chain(ROUTED.iter().map(|(file, ..)| *file))
+    .chain(CONTROL_PLANE.iter().map(|(file, _)| *file))
 }
 /// ci.yml's itf-mbt runs cached ITF MBT replay on every Ready non-docs pull request (#2879).
 pub const ITF_MBT_IF: &str = "${{ !cancelled() && github.event_name == 'pull_request' && \

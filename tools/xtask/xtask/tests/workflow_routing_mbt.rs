@@ -85,7 +85,7 @@ const PAYLOADS: [[&str; 6]; 14] = [
   ["workflow_dispatch", "ready", "same-repository", "after-ready", "ubuntu-latest", "trusted"],
 ];
 /// The model's job rows, `job` and `os`, in its order.
-const ROWS: [[&str; 2]; 9] = [
+const ROWS: [[&str; 2]; 11] = [
   ["entry", "linux"],
   ["gate", "linux"],
   ["fast-gates", "linux"],
@@ -95,6 +95,8 @@ const ROWS: [[&str; 2]; 9] = [
   ["host-link", "macos"],
   ["quint-full", "linux"],
   ["lean-proofs", "linux"],
+  ["light", "linux"],
+  ["light-queue", "linux"],
 ];
 const CASES: usize = PAYLOADS.len() * ROWS.len();
 
@@ -138,6 +140,8 @@ fn chosen(decide: fn(Run, Job) -> Runner, case: &Case) -> &'static str {
       ("host-link", Job::HostLink),
       ("quint-full", Job::QuintFull),
       ("lean-proofs", Job::LeanProofs),
+      ("light", Job::Light),
+      ("light-queue", Job::LightQueue),
     ],
     &case.job,
   );
@@ -149,6 +153,7 @@ fn chosen(decide: fn(Run, Job) -> Runner, case: &Case) -> &'static str {
     | Runner::QueuePool => "fraktor-mq",
     | Runner::SharedPool => "fraktor",
     | Runner::LeanPool => "fraktor-lean",
+    | Runner::LightPool => "fraktor-light",
   }
 }
 
@@ -358,7 +363,7 @@ fn rejects_merge_group_lean_proofs_routed_to_the_lean_pool() {
   let last = views.last().unwrap();
   assert_eq!(
     (last.index, last.current.event.as_str(), last.current.job.as_str(), last.runner.as_str()),
-    (80, "merge_group", "lean-proofs", "fraktor-lean"),
+    (96, "merge_group", "lean-proofs", "fraktor-lean"),
     "first divergence: {error:#}"
   );
   let queue_rule = "github.event_name == 'merge_group'\n        \
@@ -381,15 +386,78 @@ fn rejects_an_entry_job_moved_to_the_pool() {
     "an entry job stays on GitHub's runners in the model"
   );
   assert_eq!(
-    reject("ci.yml", "pr-ci-jobs", |_| "    runs-on: [self-hosted, linux, fraktor, fraktor-pr]".to_owned()),
-    (Some(1), "ci.yml: job pr-ci-jobs runs-on is not the entry route of the workflow routing table (#1319)".to_owned()),
+    reject("lean-verify.yml", "changes", |_| "    runs-on: [self-hosted, linux, fraktor, fraktor-pr]".to_owned()),
+    (
+      Some(1),
+      "lean-verify.yml: job changes runs-on is not the entry route of the workflow routing table (#1319)".to_owned()
+    ),
+  );
+}
+
+// `pr-ci-jobs` runs the pull request's own scripts, so a fork must never take the light pool
+// (#3094).
+#[test]
+fn rejects_a_fork_routed_to_the_light_pool() {
+  let light_pool_for_forks = |run: Run, job: Job| match (run.event, run.draft, run.origin, job) {
+    | (Event::PullRequest, Draft::Ready, Origin::Fork, Job::Light) => Runner::LightPool,
+    | _ => route(run, job),
+  };
+  let (result, views) = replay(light_pool_for_forks);
+  let error = result.expect_err("the model must reject a fork on the light pool");
+  let last = views.last().unwrap();
+  assert_eq!(
+    (last.index, last.current.origin.as_str(), last.current.job.as_str(), last.runner.as_str()),
+    (75, "fork", "light", "fraktor-light"),
+    "first divergence: {error:#}"
+  );
+  let fork_guard = "\n        && github.event.pull_request.head.repo.full_name == github.repository";
+  for (file, job) in [("ci.yml", "pr-ci-jobs"), ("main-pr-ci.yml", "gate")] {
+    assert_eq!(
+      reject(file, job, |runs_on| runs_on.replacen(fork_guard, "", 1)),
+      (Some(1), format!("{file}: job {job} runs-on is not the light route of the workflow routing table (#1319)")),
+    );
+  }
+}
+
+// A merge group never takes GitHub's runners for its light jobs, or a full hosted queue stalls it
+// (#3094).
+#[test]
+fn rejects_a_merge_group_light_job_moved_back_to_hosted() {
+  let hosted_light_jobs = |run: Run, job: Job| match (run.event, job) {
+    | (Event::MergeGroup, Job::LightQueue) => Runner::UbuntuLatest,
+    | _ => route(run, job),
+  };
+  let (result, views) = replay(hosted_light_jobs);
+  let error = result.expect_err("the model must reject a hosted light job in a merge group");
+  let last = views.last().unwrap();
+  assert_eq!(
+    (last.index, last.current.event.as_str(), last.current.job.as_str(), last.runner.as_str()),
+    (98, "merge_group", "light-queue", "ubuntu-latest"),
+    "first divergence: {error:#}"
+  );
+  assert_eq!(
+    reject("docs-ci.yml", "gate", |_| "    runs-on: ubuntu-latest".to_owned()),
+    (
+      Some(1),
+      "docs-ci.yml: job gate runs-on is not the light-queue route of the workflow routing table (#1319)".to_owned()
+    ),
   );
 }
 
 // The YAML is rendered from `rules`; the Lean theorems are about `route`. They must agree on every
 // input.
-const JOBS: [Job; 8] =
-  [Job::Entry, Job::Gate, Job::FastGates, Job::Heavy, Job::Quint, Job::HostLink, Job::QuintFull, Job::LeanProofs];
+const JOBS: [Job; 10] = [
+  Job::Entry,
+  Job::Gate,
+  Job::FastGates,
+  Job::Heavy,
+  Job::Quint,
+  Job::HostLink,
+  Job::QuintFull,
+  Job::LeanProofs,
+  Job::Light,
+  Job::LightQueue,
+];
 
 fn runs() -> Vec<Run> {
   let mut all = vec![];
@@ -422,7 +490,7 @@ fn rendered_rules_choose_the_routed_runner() {
 }
 
 #[test]
-fn routes_keep_forks_drafts_and_light_jobs_hosted_and_send_ready_heavy_jobs_to_the_pools() {
+fn routes_keep_forks_drafts_entries_and_gates_hosted_and_send_ready_heavy_jobs_to_the_pools() {
   for run in runs() {
     for job in [Job::Entry, Job::Gate] {
       assert_eq!(route(run, job), Runner::UbuntuLatest, "{run:?} {job:?}");
@@ -450,6 +518,22 @@ fn routes_keep_forks_drafts_and_light_jobs_hosted_and_send_ready_heavy_jobs_to_t
     hourly:   Hourly::Absent,
   };
   assert_eq!(route(ready, Job::HostLink), Runner::MatrixOs);
+}
+
+// The light pool has 4 GiB of memory, so a heavy job there runs out of it (#3094).
+#[test]
+fn only_light_jobs_take_the_light_pool() {
+  for run in runs() {
+    let ready = (run.event, run.draft, run.origin) == (Event::PullRequest, Draft::Ready, Origin::SameRepository);
+    for job in JOBS {
+      let expected = match job {
+        | Job::Light => run.event == Event::MergeGroup || ready,
+        | Job::LightQueue => run.event == Event::MergeGroup,
+        | _ => false,
+      };
+      assert_eq!(route(run, job) == Runner::LightPool, expected, "{run:?} {job:?}");
+    }
+  }
 }
 
 #[test]

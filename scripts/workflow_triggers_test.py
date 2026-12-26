@@ -28,7 +28,9 @@ as the negative control.
 A push to main runs one CI at a time and a newer push replaces the waiting
 one; a call from main-pr-ci.yml and every other event take a group of their
 own (#1839). quint-parts runs on ubuntu-latest on every event (#1066).
-Gates use ubuntu-latest on every event (#852).
+Gates never wait behind a build (#852): the Quint and Lean gates use
+ubuntu-latest on every event, and the Fraktor CI and Docs CI gates take the
+fraktor-light pool, which runs no build of the workspace (#3094).
 
 Every self-hosted job, or matrix row of one, is classified as
 architecture-independent or ARM64-only in SELF_HOSTED_RUNNERS (#598). An
@@ -1953,6 +1955,7 @@ ARM64_PR_LABELS = ["self-hosted", "linux", "ARM64", "fraktor", "fraktor-pr"]
 COMMON_LABELS = ["self-hosted", "linux", "fraktor"]
 MQ_LABELS = ["self-hosted", "linux", "fraktor-mq"]
 COMMON_PR_LABELS = ["self-hosted", "linux", "fraktor", "fraktor-pr"]
+LIGHT_LABELS = ["self-hosted", "linux", "X64", "fraktor-light"]
 
 
 def ci_context(
@@ -2045,10 +2048,36 @@ class WorkflowTokenPermissions(unittest.TestCase):
 
 
 class MergeGroupRunners(unittest.TestCase):
-    def test_gates_use_ubuntu_latest_unconditionally(self):
-        for name in ("main-pr-ci.yml", "docs-ci.yml", "quint-verify.yml", "lean-verify.yml"):
+    def test_quint_and_lean_gates_use_ubuntu_latest_unconditionally(self):
+        for name in ("quint-verify.yml", "lean-verify.yml"):
             with self.subTest(workflow=name):
                 self.assertEqual(load(name)["jobs"]["gate"]["runs-on"], "ubuntu-latest")
+
+    def test_light_jobs_take_the_light_pool_only_for_trusted_runs(self):
+        merge_group, ready = ci_context("merge_group"), ci_context("pull_request")
+        draft, fork = ci_context("pull_request"), ci_context("pull_request", head_repo="fork/fraktor-rs")
+        draft["github"]["event"]["pull_request"]["draft"] = True
+        hosted = (draft, fork, ci_context("pull_request", head_repo=None), ci_context("push"), ci_context("workflow_dispatch"))
+        for name, job, ready_labels in (
+            ("ci.yml", "pr-ci-jobs", LIGHT_LABELS),
+            ("main-pr-ci.yml", "gate", LIGHT_LABELS),
+            ("docs-ci.yml", "detect-doc-changes", "ubuntu-latest"),
+            ("docs-ci.yml", "docs-hygiene", "ubuntu-latest"),
+            ("docs-ci.yml", "gate", "ubuntu-latest"),
+        ):
+            with self.subTest(workflow=name, job=job):
+                runs_on = load(name)["jobs"][job]["runs-on"]
+                self.assertEqual(evaluate(runs_on, merge_group), LIGHT_LABELS)
+                self.assertEqual(evaluate(runs_on, ready), ready_labels)
+                for context in hosted:
+                    self.assertEqual(evaluate(runs_on, context), "ubuntu-latest", context)
+
+    def test_a_light_job_without_the_fork_guard_is_caught(self):
+        guard = "&& github.event.pull_request.head.repo.full_name == github.repository"
+        runs_on = load("ci.yml")["jobs"]["pr-ci-jobs"]["runs-on"]
+        self.assertIn(guard, runs_on)
+        fork = ci_context("pull_request", head_repo="fork/fraktor-rs")
+        self.assertEqual(evaluate(runs_on.replace(guard, ""), fork), LIGHT_LABELS)
 
     def test_a_gate_on_the_merge_queue_pool_is_caught(self):
         pre_853_gate = load("quint-verify.yml")["jobs"]["quint-verify-pr"]["runs-on"]
@@ -2165,6 +2194,8 @@ def runner_label_gaps(workflows: dict[str, dict]) -> list[str]:
                     labels = evaluate(runs_on, {**context, "matrix": matrix}) if context else runs_on
                     if not isinstance(labels, list) or "self-hosted" not in labels:
                         continue
+                    if labels == LIGHT_LABELS and not event.startswith("fork"):
+                        continue  # X64 alone; `xtask check-workflows` lists these jobs (#3094).
                     seen.add(key)
                     name = f"{workflow} {job_id}{f' ({row})' if row else ''} on {event}"
                     if side is None:
@@ -2222,6 +2253,13 @@ class SelfHostedJobsPickAnArchitecture(unittest.TestCase):
     def test_every_quint_part_picks_a_side(self):
         parts = {row for workflow, job_id, row in SELF_HOSTED_RUNNERS if job_id == "quint"}
         self.assertEqual(parts, {part for part, _, _ in ci_quint_parts.PARTS})
+
+    def test_light_pool_jobs_pick_no_side_and_reject_forks(self):
+        job = self.workflows["ci.yml"]["jobs"]["pr-ci-jobs"]
+        self.assertFalse([gap for gap in runner_label_gaps(self.workflows) if "pr-ci-jobs" in gap or "merge-line" in gap])
+        guard = "&& github.event.pull_request.head.repo.full_name == github.repository"
+        job["runs-on"] = job["runs-on"].replace(guard, "")
+        self.assertTrue(any(gap.startswith("ci.yml pr-ci-jobs on fork") for gap in runner_label_gaps(self.workflows)))
 
     def test_a_new_self_hosted_job_without_a_side_is_caught(self):
         self.workflows["ci.yml"]["jobs"]["new-job"] = {"runs-on": ["self-hosted", "linux", "fraktor"]}
@@ -2578,12 +2616,13 @@ class DocsCiPushExclusionsAndHygiene(unittest.TestCase):
         for name in ("windows", "id-allocator", "execution-host-link-check"):
             self.assertIn(gate, jobs[name]["if"], name)
 
-    def test_docs_ci_runs_docs_hygiene_on_ubuntu_and_enforces_it_in_gate(self):
+    def test_docs_ci_runs_docs_hygiene_and_enforces_it_in_gate(self):
         workflow = load("docs-ci.yml")
         jobs = workflow["jobs"]
         self.assertIn("run_docs_hygiene", jobs["detect-doc-changes"]["outputs"])
         hygiene = jobs["docs-hygiene"]
-        self.assertEqual(hygiene["runs-on"], "ubuntu-latest")
+        self.assertEqual(evaluate(hygiene["runs-on"], ci_context("pull_request")), "ubuntu-latest")
+        self.assertEqual(evaluate(hygiene["runs-on"], ci_context("merge_group")), LIGHT_LABELS)
         self.assertEqual(hygiene["needs"], "detect-doc-changes")
         self.assertIn("needs.detect-doc-changes.outputs.run_docs_hygiene == 'true'", hygiene["if"])
         self.assertTrue(any("scripts/check_public_hygiene.py" in str(step.get("run", "")) for step in hygiene["steps"]))
@@ -4402,7 +4441,7 @@ class MqConcurrencyTriggers(unittest.TestCase):
         self.assertEqual(
             job["concurrency"], {"group": "mq-concurrency", "cancel-in-progress": False}
         )
-        self.assertEqual(job["runs-on"], "ubuntu-latest")
+        self.assertEqual(job["runs-on"], LIGHT_LABELS)
         self.assertEqual(job["permissions"], {"contents": "read"})
         self.assertIn("github.ref == 'refs/heads/main'", job["if"])
         self.assertIn("github.repository == 'fraktor-io/fraktor-rs'", job["if"])

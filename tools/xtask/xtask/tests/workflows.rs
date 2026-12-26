@@ -1683,8 +1683,8 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ".github/workflows/pr-readiness.yml",
-      "    if: ${{ github.event_name == 'merge_group' }}\n    env:\n      BINARY: pr-readiness-${{ github.run_id }}-${{ needs.trusted-build.outputs.attempt }}-${{ needs.trusted-build.outputs.main }}\n    needs: trusted-build\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    permissions:\n      contents: read\n      pull-requests: read\n      statuses: write\n",
-      "    if: ${{ github.event_name == 'merge_group' }}\n    env:\n      BINARY: pr-readiness-${{ github.run_id }}-${{ needs.trusted-build.outputs.attempt }}-${{ needs.trusted-build.outputs.main }}\n    needs: trusted-build\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    permissions:\n      contents: read\n      pull-requests: read\n      statuses: read\n",
+      "    if: ${{ github.event_name == 'merge_group' }}\n    env:\n      BINARY: pr-readiness-${{ github.run_id }}-${{ needs.trusted-build.outputs.attempt }}-${{ needs.trusted-build.outputs.main }}\n    needs: trusted-build\n    runs-on: [self-hosted, linux, X64, fraktor-light]\n    timeout-minutes: 10\n    permissions:\n      contents: read\n      pull-requests: read\n      statuses: write\n",
+      "    if: ${{ github.event_name == 'merge_group' }}\n    env:\n      BINARY: pr-readiness-${{ github.run_id }}-${{ needs.trusted-build.outputs.attempt }}-${{ needs.trusted-build.outputs.main }}\n    needs: trusted-build\n    runs-on: [self-hosted, linux, X64, fraktor-light]\n    timeout-minutes: 10\n    permissions:\n      contents: read\n      pull-requests: read\n      statuses: read\n",
       PR_READINESS_CONTRACT,
     ),
     // The merge-group job runs the binary only after verifying its digest, like reconcile.
@@ -1769,8 +1769,8 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ".github/workflows/pr-readiness.yml",
-      "    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    permissions:\n      contents: read\n    steps:\n",
-      "    runs-on: ubuntu-latest\n    timeout-minutes: 60\n    permissions:\n      contents: read\n    steps:\n",
+      "    runs-on: [self-hosted, linux, X64, fraktor-light]\n    timeout-minutes: 10\n    permissions:\n      contents: read\n    steps:\n",
+      "    runs-on: [self-hosted, linux, X64, fraktor-light]\n    timeout-minutes: 60\n    permissions:\n      contents: read\n    steps:\n",
       READINESS_LONG,
     ),
     (
@@ -1784,6 +1784,38 @@ fn workflow_and_local_drift_are_rejected() {
       "  group: merge-line\n",
       "  group: CI-Success\n",
       "merge-line.yml: the concurrency group ci-success belongs to ci-success.yml, whose waiting run it would replace (#2510)",
+    ),
+    // A control-plane job takes exactly the light pool, and no pull request starts its workflow (#3094).
+    (
+      ".github/workflows/draft-ready.yml",
+      "    runs-on: [self-hosted, linux, X64, fraktor-light]\n",
+      "    runs-on: ubuntu-latest\n",
+      "draft-ready.yml: job promote must run on [\"self-hosted\", \"linux\", \"X64\", \"fraktor-light\"] (#3094)",
+    ),
+    (
+      ".github/workflows/merge-group-sweep.yml",
+      "    runs-on: [self-hosted, linux, X64, fraktor-light]\n",
+      "    runs-on: [self-hosted, linux, fraktor-mq]\n",
+      "merge-group-sweep.yml: job sweep must run on [\"self-hosted\", \"linux\", \"X64\", \"fraktor-light\"] (#3094)",
+    ),
+    (
+      ".github/workflows/merge-line.yml",
+      "on:\n  check_suite:\n",
+      "on:\n  pull_request:\n  check_suite:\n",
+      "merge-line.yml: pull_request must not start a job on the fraktor-light pool (#3094)",
+    ),
+    (
+      ".github/workflows/draft-ready.yml",
+      "on:\n  workflow_run:\n",
+      "on:\n  pull_request_target:\n  workflow_run:\n",
+      "draft-ready.yml: pull_request_target must not start a job on the fraktor-light pool (#3094)",
+    ),
+    // Any other job on the light pool needs its own review.
+    (
+      ".github/workflows/pr-review-signal.yml",
+      "    runs-on: ubuntu-latest\n",
+      "    runs-on: [self-hosted, linux, X64, fraktor-light]\n",
+      "runner or event contract changed in pr-review-signal.yml",
     ),
     // CI Success and PR readiness follow PR Review Signal by its workflow name, so renaming the signal fails.
     (
