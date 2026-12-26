@@ -32,7 +32,11 @@ use crate::kernel::{
   error::StreamError,
   graph_ops::GraphFragment,
   materializer::StreamMaterializer,
-  operators::{basic_sources_sinks::SinkValue, SinkStage},
+  operators::{
+    basic_sources_sinks::SinkValue,
+    sink::{ForeachSink, SinkCompletion},
+    SinkStage,
+  },
   shape::Inlet,
   stage::CreateContext,
   substream::{sink::SubSink, source::SubSource},
@@ -98,6 +102,14 @@ impl<In: Send + 'static> Sink<In, NotUsed> {
   #[must_use]
   pub fn from_subscriber(subscriber: Arc<dyn Subscriber<In>>) -> Self {
     Self::from_subscriber_factory(move || (subscriber.clone(), NotUsed))
+  }
+}
+
+impl<In: Send + 'static> Sink<In, SinkCompletion> {
+  /// Consumes and discards every element (`Sink.ignore`, `Sink.scala:329`).
+  #[must_use]
+  pub fn ignore() -> Self {
+    Self::from_stage(ForeachSink::new(drop::<In>))
   }
 }
 

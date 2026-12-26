@@ -21,7 +21,7 @@ use core::mem;
 
 use crate::kernel::{
   error::{NeverMaterializedError, StreamError},
-  operators::{basic_sources_sinks::SinkValue, FlowStage, SharedCore},
+  operators::{basic_sources_sinks::SinkValue, FlowStage, SharedCore, TypedFlowStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
   substream::{
@@ -34,7 +34,9 @@ use crate::kernel::{
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
-type FactoryDyn<In, Out, M> = dyn Fn(Vec<In>, SubSource<In>, SubSink<Out>) -> Result<M, StreamError> + Send + Sync;
+/// Binds the nested flow and returns its value, or `None` when there is no flow for the prefix.
+type FactoryDyn<In, Out, M> =
+  dyn Fn(&StageContext<'_>, Vec<In>, SubSource<In>, SubSink<Out>) -> Result<Option<M>, StreamError> + Send + Sync;
 
 /// Accumulates the first `n` elements, then binds a nested flow to the rest of the stream
 /// (`flatMapPrefix`).
@@ -57,6 +59,17 @@ impl<In, Out, M> FlatMapPrefixStage<In, Out, M> {
   pub fn new(
     n: usize,
     factory: impl Fn(Vec<In>, SubSource<In>, SubSink<Out>) -> Result<M, StreamError> + Send + Sync + 'static,
+  ) -> Self {
+    Self::binding(n, move |_, prefix, source, sink| factory(prefix, source, sink).map(Some))
+  }
+
+  /// Creates the stage with a `factory` that also reaches the running stage.
+  pub(crate) fn binding(
+    n: usize,
+    factory: impl Fn(&StageContext<'_>, Vec<In>, SubSource<In>, SubSink<Out>) -> Result<Option<M>, StreamError>
+      + Send
+      + Sync
+      + 'static,
   ) -> Self {
     let factory: Box<FactoryDyn<In, Out, M>> = Box::new(factory);
     Self { n, propagate_to_nested_materialization: false, factory: Arc::from(factory) }
@@ -85,8 +98,9 @@ impl<In: Send + 'static, Out: Send + 'static, M: Send + 'static> Core<In, Out, M
   fn materialize_flow(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     let source = SubSourceOutlet::new(cx, NestedPorts);
     let sink = SubSinkInlet::new(cx, NestedPorts);
-    match (self.factory)(mem::take(&mut self.prefix), source.source(), sink.sink()) {
-      | Ok(mat) => self.value.complete(Ok(mat)),
+    match (self.factory)(cx, mem::take(&mut self.prefix), source.source(), sink.sink()) {
+      | Ok(Some(mat)) => self.value.complete(Ok(mat)),
+      | Ok(None) => self.value.complete(Err(StreamError::from_error(NeverMaterializedError::new(None)))),
       | Err(err) => {
         self.value.complete(Err(StreamError::from_error(NeverMaterializedError::new(Some(err.clone())))));
         cx.fail_stage(err);
@@ -252,4 +266,9 @@ impl<In: Send + 'static, Out: Send + 'static, M: Send + 'static> FlowStage for F
     logic.set_post_stop(move || stopped.abort("flatMapPrefix"));
     Ok((logic, value))
   }
+}
+
+impl<In: Send + 'static, Out: Send + 'static, M: Send + 'static> TypedFlowStage for FlatMapPrefixStage<In, Out, M> {
+  type In = In;
+  type Out = Out;
 }

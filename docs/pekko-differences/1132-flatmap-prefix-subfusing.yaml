@@ -6,7 +6,8 @@ current_behavior: >-
   Source.fromGraph(subSource.source).viaMat(flow)(Keep.right).to(subSink.sink) through
   interpreter.subFusingMaterializer, reading the NestedMaterializationCancellationPolicy attribute.
   In fraktor a running stage can reach such a materializer (StageContext::sub_fusing_materializer), but
-  FlatMapPrefixStage does not use it. It takes a factory
+  FlatMapPrefixStage::new does not use it (Flow::lazy_flow, which is built on the same stage, does). It
+  takes a factory
   Fn(Vec<In>, SubSource<In>, SubSink<Out>) -> Result<M, StreamError> that binds the nested flow to the
   two ports itself, and the cancellation policy is the stage option
   with_propagate_to_nested_materialization (default false, as EagerCancellation). Prefix accumulation,

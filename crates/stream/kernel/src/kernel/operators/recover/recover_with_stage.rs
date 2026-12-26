@@ -21,7 +21,7 @@ use alloc::{boxed::Box, vec};
 use fraktor_stream_kernel_domain::supervision::RecoverWithBudget;
 
 use super::{recover_source::RecoverSourceKind, RecoverSource};
-use crate::kernel::operators::FlowStage;
+use crate::kernel::operators::{FlowStage, TypedFlowStage};
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -249,6 +249,11 @@ impl<T: Send + 'static> OutHandler for RecoverWithOutHandler<T> {
     restore_core(&self.shared, core);
     outcome
   }
+}
+
+impl<T: Send + 'static> TypedFlowStage for RecoverWithStage<T> {
+  type In = T;
+  type Out = T;
 }
 
 impl<T: Send + 'static> FlowStage for RecoverWithStage<T> {
