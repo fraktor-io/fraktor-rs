@@ -32459,6 +32459,19 @@
       "qnt_closure_hash": "7f3177f0ba1a4f126652cf2367532a69e557eb6787e23fe50a91d3ad972b83b3",
       "itf_json_hash": "733cbe16239f037e4df1cb0ff460b57bf033b608030ca6581d0b2a28becc88c6"
     },
+    "typed_delivery_retry_contract/mutant/missing_retry_timer_recovery": {
+      "spec": "crates/actor/typed/specs/interface/typed_delivery_retry_contract.qnt",
+      "trace": "itf-cache/traces/typed_delivery_retry_contract/mutant/missing_retry_timer_recovery.itf.json",
+      "kind": "run",
+      "main": "typed_delivery_retry",
+      "step": "step",
+      "seed": "0x2795",
+      "max_samples": 5,
+      "max_steps": 20,
+      "mbt": true,
+      "qnt_closure_hash": "7f3177f0ba1a4f126652cf2367532a69e557eb6787e23fe50a91d3ad972b83b3",
+      "itf_json_hash": "4a572d0b7db5d061e70c111c6e148ceb6afc27a55adaa54ec204dba53b2b9e63"
+    },
     "typed_delivery_window_contract/init": {
       "spec": "crates/actor/typed/specs/interface/typed_delivery_window_contract.qnt",
       "trace": "itf-cache/traces/typed_delivery_window_contract/init.itf.json",
