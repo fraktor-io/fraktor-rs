@@ -261,3 +261,38 @@ fn an_expectation_with_its_own_limit_leaves_the_snapshot_in_the_queue() {
   assert_eq!(kit.expect_next_persisted_with_timeout(pid, "s1".to_string(), limit), "s1");
   assert_eq!(kit.expect_next_persisted(pid, "s1".to_string()), "s1");
 }
+
+/// The expectations by type and by number read the stored snapshots by index and leave the queue
+/// alone (`TestOps.scala:187-199,241-263`), and only the expectation by value takes from the queue
+/// (`PersistenceTestKit.scala:343-351`).
+#[test]
+fn expectations_by_type_and_by_number_leave_the_snapshots_in_the_queue() {
+  let (mut spec, mut kit) = spec_with_snapshot_kit("SnapshotQueueByIndex");
+  let pid = "snap-pid-by-index";
+  let actor = spawn_actor(&mut spec, pid, None);
+  for snapshot in ["s1", "s2", "s3"] {
+    actor.tell(SaveSnap(snapshot.into()), spec.test_actor());
+  }
+  assert_eq!(kit.expect_next_persisted_type::<String>(pid), "s1");
+  assert_eq!(kit.receive_persisted::<String>(pid, 2), ["s2", "s3"]);
+
+  for snapshot in ["s1", "s2", "s3"] {
+    assert_eq!(kit.expect_next_persisted(pid, snapshot.to_string()), snapshot);
+  }
+}
+
+/// A snapshot for recovery enters the queue as every other one does, although the index moves past
+/// it (`PersistenceTestKit.scala:384-389`, `TestKitStorage.scala:78-90`).
+#[test]
+fn a_snapshot_for_recovery_enters_the_queue_and_moves_the_index() {
+  let (mut spec, mut kit) = spec_with_snapshot_kit("SnapshotQueuePreload");
+  let pid = "snap-pid-preload";
+  kit.persist_for_recovery(pid, vec![(SnapshotMeta::new(0, 0), Message::new("preloaded".to_string()))]);
+  kit.expect_nothing_persisted_with_timeout(pid, Duration::from_millis(80));
+
+  let actor = spawn_actor(&mut spec, pid, None);
+  actor.tell(SaveSnap("s1".into()), spec.test_actor());
+  assert_eq!(kit.expect_next_persisted_type::<String>(pid), "s1");
+  assert_eq!(kit.expect_next_persisted(pid, "preloaded".to_string()), "preloaded");
+  assert_eq!(kit.expect_next_persisted(pid, "s1".to_string()), "s1");
+}
