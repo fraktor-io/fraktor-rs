@@ -21,13 +21,16 @@
 //! `crates/actor/adaptor-std/specs/impl/std_fork_join_executor_impl.qnt`, and
 //! `atFullThrottle`, `defaultMinimumRunnable`, and `effectiveLimit` in
 //! `crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt`.
+//! `calls_for_worker` and `turn_of` mirror `callsForWorker` and `nextInTurn` in
+//! `crates/actor/adaptor-std/specs/impl/std_fork_join_handover_impl.qnt`.
 
 /// The most tasks in a row a worker claims from its own queue while other
 /// work waits.
 ///
 /// A task that waits for a worker is behind at most this many local tasks per
-/// claim. The check costs no lock of its own, so a larger limit would save
-/// nothing and only lengthen the wait.
+/// claim. At the limit a claim reads one hint for each queue, and takes no lock
+/// but that of the queue it chooses. A larger limit would save little and
+/// lengthen the wait.
 pub(super) const LOCAL_CLAIM_CAP: usize = 3;
 
 /// Whether to signal a sleeping worker, given the tasks that wait, the
@@ -139,4 +142,107 @@ pub(super) const fn effective_limit(
   } else {
     max_pool_size
   }
+}
+
+/// The largest count that a packed [`PoolView`] can show.
+const COUNT_MAX: usize = 0x7fff;
+/// One more than [`COUNT_MAX`]: a count has 15 bits.
+const COUNT_LIMIT: u64 = 0x8000;
+
+// The places in a packed view. The sleeping workers have the lowest one.
+const SIGNALLED: u64 = 0x8000;
+const STARTING: u64 = 0x4000_0000;
+const UNSPAWNED: u64 = 0x2000_0000_0000;
+const LOOKING: u64 = 0x1000_0000_0000_0000;
+const CLOSED: u64 = 0x2000_0000_0000_0000;
+const SURPLUS: u64 = 0x4000_0000_0000_0000;
+const FULL: u64 = 0x8000_0000_0000_0000;
+
+/// The workers a submission can count on or call for, and the flags of the
+/// pool, as of one moment.
+#[derive(Clone, Copy)]
+pub(super) struct PoolView {
+  pub(super) asleep: usize,
+  pub(super) signalled: usize,
+  pub(super) starting: usize,
+  pub(super) unspawned: usize,
+  /// A worker holds the pool's lock and goes through the queues.
+  pub(super) looking: bool,
+  pub(super) closed: bool,
+  /// The pool has a worker too many.
+  pub(super) surplus: bool,
+  /// As many workers are active as the pool's `parallelism`.
+  pub(super) full: bool,
+}
+
+/// Packs `view` into one word. A count that does not fit is shown as the
+/// largest one that does. That can only make [`calls_for_worker`] say yes too
+/// often, and the pool's lock then gives the exact answer.
+#[must_use]
+pub(super) const fn pack(view: &PoolView) -> u64 {
+  shown(view.asleep)
+    + shown(view.signalled) * SIGNALLED
+    + shown(view.starting) * STARTING
+    + shown(view.unspawned) * UNSPAWNED
+    + flag(view.looking, LOOKING)
+    + flag(view.closed, CLOSED)
+    + flag(view.surplus, SURPLUS)
+    + flag(view.full, FULL)
+}
+
+const fn shown(count: usize) -> u64 {
+  if count < COUNT_MAX {
+    count as u64
+  } else {
+    COUNT_MAX as u64
+  }
+}
+
+const fn flag(set: bool, place: u64) -> u64 {
+  if set {
+    place
+  } else {
+    0
+  }
+}
+
+/// The view that `word` shows.
+#[must_use]
+pub(super) const fn unpack(word: u64) -> PoolView {
+  PoolView {
+    asleep: count_at(word, 1),
+    signalled: count_at(word, SIGNALLED),
+    starting: count_at(word, STARTING),
+    unspawned: count_at(word, UNSPAWNED),
+    looking: flag_at(word, LOOKING),
+    closed: flag_at(word, CLOSED),
+    surplus: flag_at(word, SURPLUS),
+    full: flag_at(word, FULL),
+  }
+}
+
+const fn count_at(word: u64, place: u64) -> usize {
+  (word / place % COUNT_LIMIT) as usize
+}
+
+const fn flag_at(word: u64, place: u64) -> bool {
+  word / place % 2 == 1
+}
+
+/// Whether a submission that leaves `waiting` tasks in its queue has to go to
+/// the pool's lock: a worker may be about to sleep, or one more can be woken or
+/// started for these tasks.
+#[must_use]
+pub(super) const fn calls_for_worker(view: &PoolView, waiting: usize) -> bool {
+  view.looking
+    || wakes_peer(waiting, view.asleep, view.signalled)
+    || spawns_worker(waiting, view.asleep, view.signalled, view.starting, view.unspawned)
+}
+
+/// The place of the worker `peer` among those whose tasks are equally old, for
+/// a worker that last took a task from `served`. The smallest place comes first,
+/// so the workers after `served` go before the ones up to it.
+#[must_use]
+pub(super) const fn turn_of(peer: usize, served: usize) -> (bool, usize) {
+  (peer <= served, peer)
 }

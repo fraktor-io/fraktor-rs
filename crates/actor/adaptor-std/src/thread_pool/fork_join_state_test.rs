@@ -25,7 +25,10 @@ use std::{
 
 use fraktor_actor_port::{executor::TaskPeekingMode, RejectedExecution, Runnable};
 
-use super::{super::pool_gate::PoolGate, super::task_queues::TaskQueues, effective_limit, ForkJoinState};
+use super::{
+  super::{fork_join_decision::calls_for_worker, pool_gate::PoolGate, task_queues::TaskQueues},
+  effective_limit, ForkJoinState,
+};
 
 /// The state, the queues, and the gate of a pool without threads. It takes the
 /// steps of the executor one at a time.
@@ -38,7 +41,7 @@ struct Pool {
 impl Pool {
   fn with_limits(parallelism: usize, max_pool_size: usize, minimum_runnable: usize, mode: TaskPeekingMode) -> Self {
     let state = ForkJoinState::with_limits(parallelism, max_pool_size, minimum_runnable);
-    let gate = PoolGate::new(state.view());
+    let gate = PoolGate::new(&state.view());
     Self { state, queues: TaskQueues::new(parallelism, mode), gate }
   }
 
@@ -53,11 +56,11 @@ impl Pool {
     task: Runnable,
     start: impl FnOnce(usize) -> io::Result<()>,
   ) -> Result<bool, RejectedExecution> {
-    self.gate.publish(self.state.view());
+    self.gate.publish(&self.state.view());
     let queued = self.queues.push(origin, task, &self.gate).map_err(RejectedExecution::new)?;
     let before = (self.state.signalled, self.state.starting);
     let summoned = self.state.summon(queued.waiting, start);
-    let calls = queued.view.calls_for_worker(queued.waiting);
+    let calls = calls_for_worker(&queued.view, queued.waiting);
     let found = summoned.is_err() || before != (self.state.signalled, self.state.starting);
     assert!(calls || !found, "the gate kept a submission from a worker");
     summoned.map_err(|error| {
@@ -67,7 +70,7 @@ impl Pool {
   }
 
   fn claim(&mut self, slot: usize) -> Option<Runnable> {
-    self.gate.publish(self.state.view());
+    self.gate.publish(&self.state.view());
     self.queues.claim(slot, &self.gate)
   }
 

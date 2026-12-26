@@ -88,7 +88,10 @@ impl LockedQueue<'_> {
     ticket.map(|ticket| ticket.task)
   }
 
-  /// Takes the task with this stamp back out, wherever it stands.
+  /// Takes the task with this stamp back out, wherever it stands. Only the
+  /// stamps of the outside queue are unique: a worker's tasks may share one, and
+  /// this could then take another task of its lane. It never has to, because a
+  /// worker that submits is live, and a summon fails only without a live worker.
   pub(super) fn withdraw(&mut self, stamp: u64) -> Option<Task> {
     let place = self.tickets.iter().position(|ticket| ticket.stamp == stamp)?;
     let ticket = self.tickets.remove(place);

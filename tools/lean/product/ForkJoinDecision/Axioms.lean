@@ -14,6 +14,11 @@ import ForkJoinDecision
 #print axioms ForkJoinDecision.Proofs.compensation_adds_no_spare_worker
 #print axioms ForkJoinDecision.Proofs.blocking_never_lowers_the_limit
 #print axioms ForkJoinDecision.Proofs.effective_limit_saturates
+#print axioms ForkJoinDecision.Proofs.shown_spec
+#print axioms ForkJoinDecision.Proofs.flag_spec
+#print axioms ForkJoinDecision.Proofs.calls_for_worker_spec
+#print axioms ForkJoinDecision.Proofs.turn_of_spec
+#print axioms ForkJoinDecision.Proofs.the_turn_goes_round
 #print axioms ForkJoinDecision.Proofs.foreign_work_is_claimed_at_the_cap
 #print axioms ForkJoinDecision.Proofs.claim_keeps
 #print axioms ForkJoinDecision.Proofs.bounded_wait

@@ -9,7 +9,9 @@ Source of specification (Quint):
 (`wakesPeer`, `signal` lazy startup, `prefersLocal`, `nextStreak`, `boundedWait`,
 `workVisible`, `noSpareSignal`, arrival, and idle retirement), and
 `crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt`
-(`atFullThrottle`, `defaultMinimumRunnable`, `effectiveLimit`, #2715). -/
+(`atFullThrottle`, `defaultMinimumRunnable`, `effectiveLimit`, #2715), and
+`crates/actor/adaptor-std/specs/impl/std_fork_join_handover_impl.qnt`
+(`Gate`, `callsForWorker`, `nextInTurn`). -/
 
 namespace ForkJoinDecision.Proofs
 
@@ -242,6 +244,58 @@ theorem effective_limit_saturates (parallelism max_pool_size minimum_runnable bl
   intro r hr
   unfold effectiveLimit at hr
   split at hr <;> scalar_tac
+
+/-! ### The word that shows the pool to those who do not hold its lock -/
+
+/-- The extracted view as a `Gate`. -/
+def gateOf (v : thread_pool.fork_join_decision.PoolView) : Gate :=
+  { asleep := v.asleep.val, signalled := v.signalled.val, starting := v.starting.val,
+    unspawned := v.unspawned.val, looking := v.looking, closed := v.closed,
+    surplus := v.surplus, full := v.full }
+
+/-- A count is shown as it is, or as the largest one that fits. -/
+theorem shown_spec (count : Std.Usize) :
+    thread_pool.fork_join_decision.shown count ⦃ r => r.val = min count.val countMax ⦄ := by
+  unfold thread_pool.fork_join_decision.shown thread_pool.fork_join_decision.COUNT_MAX countMax
+  split <;> simp only [WP.spec_ok, UScalar.cast_val_eq] <;> scalar_tac
+
+theorem flag_spec (set : Bool) (place : Std.U64) :
+    thread_pool.fork_join_decision.flag set place
+      ⦃ r => r.val = if set then place.val else 0 ⦄ := by
+  unfold thread_pool.fork_join_decision.flag
+  cases set <;> simp [WP.spec_ok]
+
+/-- `calls_for_worker` is `callsForWorker` for every view and every number of tasks. -/
+theorem calls_for_worker_spec (view : thread_pool.fork_join_decision.PoolView)
+    (waiting : Std.Usize) :
+    thread_pool.fork_join_decision.calls_for_worker view waiting
+      ⦃ b => b = callsForWorker (gateOf view) waiting.val ⦄ := by
+  unfold thread_pool.fork_join_decision.calls_for_worker callsForWorker gateOf
+  by_cases hl : view.looking = true
+  · simp [hl, WP.spec_ok]
+  · simp only [hl, Bool.false_eq_true, ite_false]
+    step with wakes_peer_spec as ⟨w, hw⟩
+    by_cases h : w = true
+    · simp_all [WP.spec_ok]
+    · simp only [h, Bool.false_eq_true, ite_false]
+      apply WP.spec_mono (spawns_worker_spec waiting view.asleep view.signalled view.starting view.unspawned)
+      intro r hr
+      simp_all
+
+/-- A worker that has served `served` takes a peer after it before one up to it, and the lower one first. -/
+theorem turn_of_spec (peer served : Std.Usize) :
+    thread_pool.fork_join_decision.turn_of peer served
+      ⦃ t => t.1 = decide (peer.val ≤ served.val) ∧ t.2 = peer ⦄ := by
+  unfold thread_pool.fork_join_decision.turn_of
+  simp [WP.spec_ok]
+
+/-- That order is the one in which the slots `0` to `last` come round after `served`. -/
+theorem the_turn_goes_round (last served a b : Nat) (hs : served ≤ last) (ha : a ≤ last)
+    (hb : b ≤ last) :
+    slotsBefore last served a < slotsBefore last served b ↔
+      (served < a ∧ b ≤ served) ∨ ((a ≤ served ↔ b ≤ served) ∧ a < b) := by
+  unfold slotsBefore
+  split <;> split <;> scalar_tac
 
 /-! ### No foreign task waits behind more than `cap` local claims -/
 

@@ -28,8 +28,8 @@ use std::{
 use fraktor_actor_port::executor::TaskPeekingMode;
 
 use super::{
-  fork_join_decision::{next_streak, prefers_local},
-  pool_gate::{PoolGate, PoolView},
+  fork_join_decision::{next_streak, prefers_local, turn_of, PoolView},
+  pool_gate::PoolGate,
   task_queue::{TaskQueue, NO_TASK},
   worker_loop::Task,
 };
@@ -129,7 +129,7 @@ impl TaskQueues {
   pub(super) fn push(&self, origin: Option<usize>, task: Task, gate: &PoolGate) -> Result<Queued, Task> {
     let mut queue = self.queue(origin).lock();
     let view = gate.view();
-    if view.is_closed() {
+    if view.closed {
       return Err(task);
     }
     let stamp = match origin {
@@ -170,7 +170,7 @@ impl TaskQueues {
       let local = prefers_local(tasks, usize::from(foreign.is_some()), streak);
       let (peer, queue) = if local { (None, &own.queue) } else { foreign? };
       let mut queue = queue.lock();
-      if gate.view().is_surplus() {
+      if gate.view().surplus {
         return None;
       }
       let newest = local && self.peeking_mode == TaskPeekingMode::Lifo;
@@ -190,12 +190,13 @@ impl TaskQueues {
   /// and the slot it belongs to. Workers whose tasks are equally old take
   /// turns, so that none of them waits for good.
   fn oldest_foreign(&self, slot: usize) -> Option<(Option<usize>, &TaskQueue)> {
-    let served = Some(self.lanes.lane(slot).served.load(Ordering::Relaxed));
+    let served = self.lanes.lane(slot).served.load(Ordering::Relaxed);
     let peers = self.lanes.iter().enumerate().filter(|(peer, _)| *peer != slot);
     let peers = peers.map(|(peer, lane)| (lane.queue.oldest(), Some(peer), &lane.queue));
     let outside = (self.outside.queue.oldest(), None, &self.outside.queue);
     let queues = iter::once(outside).chain(peers);
-    let (stamp, peer, queue) = queues.min_by_key(|(stamp, peer, _)| (*stamp, *peer <= served, *peer))?;
+    let (stamp, peer, queue) =
+      queues.min_by_key(|(stamp, peer, _)| (*stamp, peer.map(|peer| turn_of(peer, served))))?;
     (stamp != NO_TASK).then_some((peer, queue))
   }
 }

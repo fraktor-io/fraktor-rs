@@ -23,6 +23,18 @@ From `crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.q
 | `atFullThrottle` | `atFullThrottle` |
 | `defaultMinimumRunnable` | `defaultMinimumRunnable` |
 | `effectiveLimit` | `effectiveLimit` |
+
+From `crates/actor/adaptor-std/specs/impl/std_fork_join_handover_impl.qnt`:
+
+| `std_fork_join_handover_impl.qnt` | here |
+|---|---|
+| `Gate` | `Gate` |
+| `callsForWorker` | `callsForWorker` |
+| `nextInTurn` | `slotsBefore` |
+
+The pool shows its `Gate` in one word, which has 15 bits for each count. The
+model leaves that out. The way into the word and back has no theorem yet, except
+for the cut of one count at `countMax`.
 -/
 
 namespace ForkJoinDecision.Spec
@@ -189,5 +201,33 @@ structure Sound (workers : Nat) (p : Pool) : Prop where
   /-- `workVisible`: while a worker sleeps or is unspawned, each waiting task has
   a signal or a starting thread. -/
   work_visible : (p.asleep = 0 ∧ p.gone = 0) ∨ p.pending ≤ p.signalled + p.starting
+
+/-! ### What the pool shows to those who do not hold its lock -/
+
+/-- `Gate`. -/
+@[ext]
+structure Gate where
+  asleep : Nat
+  signalled : Nat
+  starting : Nat
+  unspawned : Nat
+  looking : Bool
+  closed : Bool
+  surplus : Bool
+  full : Bool
+
+/-- The largest count that 15 bits hold. -/
+def countMax : Nat := 32767
+
+/-- `callsForWorker`: a submission that leaves `waiting` tasks in its queue goes
+to the pool's lock. -/
+def callsForWorker (g : Gate) (waiting : Nat) : Bool :=
+  g.looking || wakesPeer waiting g.asleep g.signalled ||
+    spawnsWorker waiting g.asleep g.signalled g.starting g.unspawned
+
+/-- `nextInTurn`: how many slots have their turn before `peer` does, when the
+slots `0` to `last` are served round and round and `served` was the latest. -/
+def slotsBefore (last served peer : Nat) : Nat :=
+  if served < peer then peer - served - 1 else last - served + peer
 
 end ForkJoinDecision.Spec

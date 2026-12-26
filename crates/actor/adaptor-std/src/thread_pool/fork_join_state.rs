@@ -19,10 +19,7 @@
 
 use std::io;
 
-use super::{
-  fork_join_decision::{at_full_throttle, effective_limit, spawns_worker, wakes_peer},
-  pool_gate::{PoolView, WorkerCounts},
-};
+use super::fork_join_decision::{at_full_throttle, effective_limit, spawns_worker, wakes_peer, PoolView};
 
 #[cfg(test)]
 #[path = "fork_join_state_test.rs"]
@@ -85,10 +82,17 @@ impl ForkJoinState {
   }
 
   /// What the gate shows of this state.
-  pub(super) fn view(&self) -> PoolView {
-    let unspawned = self.spawnable_slots();
-    let counts = WorkerCounts { asleep: self.asleep, signalled: self.signalled, starting: self.starting, unspawned };
-    PoolView::new(&counts).closed(self.shutdown).surplus(self.is_surplus()).full(self.is_at_full_throttle())
+  pub(super) const fn view(&self) -> PoolView {
+    PoolView {
+      asleep: self.asleep,
+      signalled: self.signalled,
+      starting: self.starting,
+      unspawned: self.spawnable_slots(),
+      looking: false,
+      closed: self.shutdown,
+      surplus: self.is_surplus(),
+      full: self.is_at_full_throttle(),
+    }
   }
 
   /// The slots whose queues may hold tasks.

@@ -21,12 +21,12 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_adaptor_std
 
 /-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::LOCAL_CLAIM_CAP]
-    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 31:0-31:44 -/
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 34:0-34:44 -/
 @[global_simps, irreducible]
 def thread_pool.fork_join_decision.LOCAL_CLAIM_CAP : Std.Usize := 3#usize
 
 /-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::wakes_peer]:
-    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 41:0-43:1 -/
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 44:0-46:1 -/
 def thread_pool.fork_join_decision.wakes_peer
   (pending : Std.Usize) (asleep : Std.Usize) (signalled : Std.Usize) :
   Result Bool
@@ -36,7 +36,7 @@ def thread_pool.fork_join_decision.wakes_peer
   else ok false
 
 /-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::spawns_worker]:
-    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 55:0-63:1 -/
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 58:0-66:1 -/
 def thread_pool.fork_join_decision.spawns_worker
   (pending : Std.Usize) (asleep : Std.Usize) (signalled : Std.Usize)
   (starting : Std.Usize) (unspawned : Std.Usize) :
@@ -54,7 +54,7 @@ def thread_pool.fork_join_decision.spawns_worker
   else ok false
 
 /-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::prefers_local]:
-    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 69:0-71:1 -/
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 72:0-74:1 -/
 def thread_pool.fork_join_decision.prefers_local
   (own : Std.Usize) (foreign : Std.Usize) (streak : Std.Usize) :
   Result Bool
@@ -67,7 +67,7 @@ def thread_pool.fork_join_decision.prefers_local
   else ok false
 
 /-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::next_streak]:
-    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 75:0-83:1 -/
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 78:0-86:1 -/
 def thread_pool.fork_join_decision.next_streak
   (streak : Std.Usize) (from_local : Bool) : Result Std.Usize := do
   if from_local
@@ -78,7 +78,7 @@ def thread_pool.fork_join_decision.next_streak
   else ok 0#usize
 
 /-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::at_full_throttle]:
-    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 93:0-95:1 -/
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 96:0-98:1 -/
 def thread_pool.fork_join_decision.at_full_throttle
   (arrived : Std.Usize) (blocked : Std.Usize) (asleep : Std.Usize)
   (parallelism : Std.Usize) :
@@ -94,7 +94,7 @@ def thread_pool.fork_join_decision.at_full_throttle
   else ok false
 
 /-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::default_minimum_runnable]:
-    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 104:0-113:1 -/
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 107:0-116:1 -/
 def thread_pool.fork_join_decision.default_minimum_runnable
   (parallelism : Std.Usize) : Result Std.Usize := do
   let half ← parallelism / 2#usize
@@ -105,7 +105,7 @@ def thread_pool.fork_join_decision.default_minimum_runnable
        else ok half
 
 /-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::effective_limit]:
-    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 125:0-142:1 -/
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 128:0-145:1 -/
 def thread_pool.fork_join_decision.effective_limit
   (parallelism : Std.Usize) (max_pool_size : Std.Usize)
   (minimum_runnable : Std.Usize) (blocked : Std.Usize) :
@@ -128,5 +128,187 @@ def thread_pool.fork_join_decision.effective_limit
       if target < max_pool_size
       then ok target
       else ok max_pool_size
+
+/-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::COUNT_MAX]
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 148:0-148:32 -/
+@[global_simps, irreducible]
+def thread_pool.fork_join_decision.COUNT_MAX : Std.Usize := 32767#usize
+
+/-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::COUNT_LIMIT]
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 150:0-150:32 -/
+@[global_simps, irreducible]
+def thread_pool.fork_join_decision.COUNT_LIMIT : Std.U64 := 32768#u64
+
+/-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::SIGNALLED]
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 153:0-153:30 -/
+@[global_simps, irreducible]
+def thread_pool.fork_join_decision.SIGNALLED : Std.U64 := 32768#u64
+
+/-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::STARTING]
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 154:0-154:34 -/
+@[global_simps, irreducible]
+def thread_pool.fork_join_decision.STARTING : Std.U64 := 1073741824#u64
+
+/-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::UNSPAWNED]
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 155:0-155:40 -/
+@[global_simps, irreducible]
+def thread_pool.fork_join_decision.UNSPAWNED : Std.U64 := 35184372088832#u64
+
+/-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::LOOKING]
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 156:0-156:43 -/
+@[global_simps, irreducible]
+def thread_pool.fork_join_decision.LOOKING : Std.U64 := 1152921504606846976#u64
+
+/-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::CLOSED]
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 157:0-157:42 -/
+@[global_simps, irreducible]
+def thread_pool.fork_join_decision.CLOSED : Std.U64 := 2305843009213693952#u64
+
+/-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::SURPLUS]
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 158:0-158:43 -/
+@[global_simps, irreducible]
+def thread_pool.fork_join_decision.SURPLUS : Std.U64 := 4611686018427387904#u64
+
+/-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::FULL]
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 159:0-159:40 -/
+@[global_simps, irreducible]
+def thread_pool.fork_join_decision.FULL : Std.U64 := 9223372036854775808#u64
+
+/-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::PoolView]
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 164:0-176:1 -/
+structure thread_pool.fork_join_decision.PoolView where
+  asleep : Std.Usize
+  signalled : Std.Usize
+  starting : Std.Usize
+  unspawned : Std.Usize
+  looking : Bool
+  closed : Bool
+  surplus : Bool
+  full : Bool
+
+/-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::flag]:
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 201:0-207:1 -/
+def thread_pool.fork_join_decision.flag
+  (set : Bool) (place : Std.U64) : Result Std.U64 := do
+  if set
+  then ok place
+  else ok 0#u64
+
+/-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::shown]:
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 193:0-199:1 -/
+def thread_pool.fork_join_decision.shown
+  (count : Std.Usize) : Result Std.U64 := do
+  if count < thread_pool.fork_join_decision.COUNT_MAX
+  then ok (UScalar.cast .U64 count)
+  else ok (UScalar.cast .U64 thread_pool.fork_join_decision.COUNT_MAX)
+
+/-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::pack]:
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 182:0-191:1 -/
+def thread_pool.fork_join_decision.pack
+  (view : thread_pool.fork_join_decision.PoolView) : Result Std.U64 := do
+  let i ← thread_pool.fork_join_decision.shown view.asleep
+  let i1 ← thread_pool.fork_join_decision.shown view.signalled
+  let i2 ← i1 * thread_pool.fork_join_decision.SIGNALLED
+  let i3 ← i + i2
+  let i4 ← thread_pool.fork_join_decision.shown view.starting
+  let i5 ← i4 * thread_pool.fork_join_decision.STARTING
+  let i6 ← i3 + i5
+  let i7 ← thread_pool.fork_join_decision.shown view.unspawned
+  let i8 ← i7 * thread_pool.fork_join_decision.UNSPAWNED
+  let i9 ← i6 + i8
+  let i10 ←
+    thread_pool.fork_join_decision.flag view.looking
+      thread_pool.fork_join_decision.LOOKING
+  let i11 ← i9 + i10
+  let i12 ←
+    thread_pool.fork_join_decision.flag view.closed
+      thread_pool.fork_join_decision.CLOSED
+  let i13 ← i11 + i12
+  let i14 ←
+    thread_pool.fork_join_decision.flag view.surplus
+      thread_pool.fork_join_decision.SURPLUS
+  let i15 ← i13 + i14
+  let i16 ←
+    thread_pool.fork_join_decision.flag view.full
+      thread_pool.fork_join_decision.FULL
+  i15 + i16
+
+/-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::flag_at]:
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 228:0-230:1 -/
+def thread_pool.fork_join_decision.flag_at
+  (word : Std.U64) (place : Std.U64) : Result Bool := do
+  let i ← word / place
+  let i1 ← i % 2#u64
+  ok (i1 = 1#u64)
+
+/-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::count_at]:
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 224:0-226:1 -/
+def thread_pool.fork_join_decision.count_at
+  (word : Std.U64) (place : Std.U64) : Result Std.Usize := do
+  let i ← word / place
+  let i1 ← i % thread_pool.fork_join_decision.COUNT_LIMIT
+  ok (UScalar.cast .Usize i1)
+
+/-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::unpack]:
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 211:0-222:1 -/
+def thread_pool.fork_join_decision.unpack
+  (word : Std.U64) : Result thread_pool.fork_join_decision.PoolView := do
+  let i ← thread_pool.fork_join_decision.count_at word 1#u64
+  let i1 ←
+    thread_pool.fork_join_decision.count_at word
+      thread_pool.fork_join_decision.SIGNALLED
+  let i2 ←
+    thread_pool.fork_join_decision.count_at word
+      thread_pool.fork_join_decision.STARTING
+  let i3 ←
+    thread_pool.fork_join_decision.count_at word
+      thread_pool.fork_join_decision.UNSPAWNED
+  let b ←
+    thread_pool.fork_join_decision.flag_at word
+      thread_pool.fork_join_decision.LOOKING
+  let b1 ←
+    thread_pool.fork_join_decision.flag_at word
+      thread_pool.fork_join_decision.CLOSED
+  let b2 ←
+    thread_pool.fork_join_decision.flag_at word
+      thread_pool.fork_join_decision.SURPLUS
+  let b3 ←
+    thread_pool.fork_join_decision.flag_at word
+      thread_pool.fork_join_decision.FULL
+  ok
+    {
+      asleep := i,
+      signalled := i1,
+      starting := i2,
+      unspawned := i3,
+      looking := b,
+      closed := b1,
+      surplus := b2,
+      full := b3
+    }
+
+/-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::calls_for_worker]:
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 236:0-240:1 -/
+def thread_pool.fork_join_decision.calls_for_worker
+  (view : thread_pool.fork_join_decision.PoolView) (waiting : Std.Usize) :
+  Result Bool
+  := do
+  if view.looking
+  then ok true
+  else
+    let b ←
+      thread_pool.fork_join_decision.wakes_peer waiting view.asleep
+        view.signalled
+    if b
+    then ok true
+    else
+      thread_pool.fork_join_decision.spawns_worker waiting view.asleep
+        view.signalled view.starting view.unspawned
+
+/-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::turn_of]:
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 246:0-248:1 -/
+def thread_pool.fork_join_decision.turn_of
+  (peer : Std.Usize) (served : Std.Usize) : Result (Bool × Std.Usize) := do
+  ok (peer <= served, peer)
 
 end fraktor_actor_adaptor_std

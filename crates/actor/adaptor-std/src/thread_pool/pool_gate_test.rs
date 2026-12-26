@@ -14,55 +14,76 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{PoolGate, PoolView, WorkerCounts, COUNT_MAX};
+use super::{super::fork_join_decision::calls_for_worker, PoolGate, PoolView};
 
-fn view(asleep: usize, signalled: usize, starting: usize, unspawned: usize) -> PoolView {
-  PoolView::new(&WorkerCounts { asleep, signalled, starting, unspawned })
+/// The largest count that the gate can show.
+const MOST: usize = 0x7fff;
+
+const NO_FLAG: PoolView = PoolView {
+  asleep: 0,
+  signalled: 0,
+  starting: 0,
+  unspawned: 0,
+  looking: false,
+  closed: false,
+  surplus: false,
+  full: false,
+};
+
+const fn counts(asleep: usize, signalled: usize, starting: usize, unspawned: usize) -> PoolView {
+  PoolView { asleep, signalled, starting, unspawned, ..NO_FLAG }
+}
+
+/// What the gate shows of `view`: the counts, then the flags.
+fn shown(view: &PoolView) -> ([usize; 4], [bool; 4]) {
+  let PoolView { asleep, signalled, starting, unspawned, looking, closed, surplus, full } = PoolGate::new(view).view();
+  ([asleep, signalled, starting, unspawned], [looking, closed, surplus, full])
+}
+
+fn calls(view: &PoolView, waiting: usize) -> bool {
+  calls_for_worker(&PoolGate::new(view).view(), waiting)
 }
 
 #[test]
-fn a_view_keeps_each_count_and_flag_apart() {
-  for counts in [[0, 0, 0, 0], [1, 2, 3, 4], [COUNT_MAX, 0, COUNT_MAX, 0], [0, COUNT_MAX, 0, COUNT_MAX]] {
-    let shown = view(counts[0], counts[1], counts[2], counts[3]).looking().closed(true).surplus(false).full(true);
+fn a_gate_keeps_each_count_and_flag_apart() {
+  for [asleep, signalled, starting, unspawned] in [[0, 0, 0, 0], [1, 2, 3, 4], [MOST, 0, MOST, 0], [0, MOST, 0, MOST]] {
+    let view = PoolView { looking: true, closed: true, full: true, ..counts(asleep, signalled, starting, unspawned) };
 
-    let WorkerCounts { asleep, signalled, starting, unspawned } = shown.counts();
-    assert_eq!([asleep, signalled, starting, unspawned], counts);
-    assert!(shown.is_looking() && shown.is_closed() && !shown.is_surplus() && shown.is_full());
+    assert_eq!(shown(&view), ([asleep, signalled, starting, unspawned], [true, true, false, true]));
   }
+  assert_eq!(shown(&PoolView { surplus: true, ..NO_FLAG }), ([0; 4], [false, false, true, false]));
 }
 
 #[test]
 fn a_count_that_does_not_fit_never_keeps_a_submission_from_the_lock() {
-  let more = COUNT_MAX + 1;
+  let more = MOST + 1;
 
-  assert!(view(more, 0, 0, 0).calls_for_worker(1));
-  assert!(view(1, more, 0, 0).calls_for_worker(more + 1));
-  assert!(view(0, 0, more, 1).calls_for_worker(more + 1));
-  assert!(view(0, 0, 0, more).calls_for_worker(1));
+  assert!(calls(&counts(more, 0, 0, 0), 1));
+  assert!(calls(&counts(1, more, 0, 0), more + 1));
+  assert!(calls(&counts(0, 0, more, 1), more + 1));
+  assert!(calls(&counts(0, 0, 0, more), 1));
+  assert_eq!(shown(&counts(more, usize::MAX, more, usize::MAX)), ([MOST; 4], [false; 4]));
 }
 
 #[test]
 fn a_look_under_way_calls_every_submission() {
-  assert!(!view(0, 0, 0, 0).calls_for_worker(1), "every worker runs");
-  assert!(view(0, 0, 0, 0).looking().calls_for_worker(1), "one may be about to sleep");
+  assert!(!calls(&NO_FLAG, 1), "every worker runs");
+  assert!(calls(&PoolView { looking: true, ..NO_FLAG }, 1), "one may be about to sleep");
 }
 
 #[test]
 fn a_look_adds_its_note_to_what_the_gate_shows() {
-  let gate = PoolGate::new(view(1, 2, 3, 4).closed(true).full(true));
+  let gate = PoolGate::new(&PoolView { closed: true, full: true, ..counts(1, 2, 3, 4) });
 
   gate.note_look();
 
-  let shown = gate.view();
-  let WorkerCounts { asleep, signalled, starting, unspawned } = shown.counts();
-  assert_eq!([asleep, signalled, starting, unspawned], [1, 2, 3, 4]);
-  assert!(shown.is_looking() && shown.is_closed() && !shown.is_surplus() && shown.is_full());
+  assert_eq!(shown(&gate.view()), ([1, 2, 3, 4], [true, true, false, true]));
 }
 
 #[test]
 fn enough_workers_on_their_way_call_nobody() {
-  assert!(!view(1, 1, 0, 0).calls_for_worker(1));
-  assert!(view(1, 1, 0, 0).calls_for_worker(2));
-  assert!(!view(0, 1, 1, 1).calls_for_worker(2));
-  assert!(view(0, 1, 1, 1).calls_for_worker(3));
+  assert!(!calls(&counts(1, 1, 0, 0), 1));
+  assert!(calls(&counts(1, 1, 0, 0), 2));
+  assert!(!calls(&counts(0, 1, 1, 1), 2));
+  assert!(calls(&counts(0, 1, 1, 1), 3));
 }
