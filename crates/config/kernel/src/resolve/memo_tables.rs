@@ -7,12 +7,16 @@
 mod tests;
 
 use alloc::{collections::BTreeMap, vec::Vec};
+use core::mem;
 
 use fraktor_config_domain::resolve::MemoScope;
 
 use crate::resolve::{
   evaluation_key::EvaluationKey, layer::Layer, layer_stack::LayerStack, resolved_slot::ResolvedSlot, retained::Retained,
 };
+
+/// Results by the evaluation that found them.
+pub(crate) type RetainedResults<'a> = BTreeMap<EvaluationKey, Retained<'a>>;
 
 #[derive(Debug)]
 struct PendingResult<'a> {
@@ -28,8 +32,8 @@ struct PendingResult<'a> {
 /// `restricted`, where its key names the restriction, so no other lookup can read it.
 #[derive(Debug, Default)]
 pub(crate) struct MemoTables<'a> {
-  document: BTreeMap<EvaluationKey, Retained<'a>>,
-  restricted: BTreeMap<EvaluationKey, Retained<'a>>,
+  document: RetainedResults<'a>,
+  restricted: RetainedResults<'a>,
   pending: Vec<PendingResult<'a>>,
 }
 
@@ -67,6 +71,16 @@ impl<'a> MemoTables<'a> {
   /// Drops the pending results of an evaluation that failed.
   pub(crate) fn roll_back(&mut self, mark: usize) {
     self.pending.truncate(mark);
+  }
+
+  /// Takes the restricted results away, so that the next evaluation reads only final values.
+  pub(crate) fn set_restricted_aside(&mut self) -> RetainedResults<'a> {
+    mem::take(&mut self.restricted)
+  }
+
+  /// Puts the restricted results back and drops the ones that were found in the meantime.
+  pub(crate) fn restore_restricted(&mut self, earlier: RetainedResults<'a>) {
+    self.restricted = earlier;
   }
 
   /// Retains `result` as [`MemoScope::decide`] tells and returns the result that now holds.
@@ -107,13 +121,11 @@ impl<'a> MemoTables<'a> {
   /// Retains the value that an unrestricted definition gives to the target of its substitution.
   ///
   /// `source` is the merge stack that gave `value`. A value that still waits for an active evaluation
-  /// is not retained, so the target finds its own value later. Returns `true` for a retained value.
-  pub(crate) fn define(&mut self, key: EvaluationKey, source: &LayerStack<'a>, value: ResolvedSlot) -> bool {
-    let is_final = self.is_final(source);
-    if is_final {
+  /// is not retained, so the target finds its own value later.
+  pub(crate) fn define(&mut self, key: EvaluationKey, source: &LayerStack<'a>, value: ResolvedSlot) {
+    if self.is_final(source) {
       self.document.entry(key).or_insert(Retained::Slot(value));
     }
-    is_final
   }
 
   /// Lets the results inside an unfinished evaluation wait for `head`, as the evaluation itself does.

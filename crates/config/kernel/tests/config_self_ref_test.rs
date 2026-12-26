@@ -139,6 +139,22 @@ fn aliases_of_an_object_show_the_final_values_of_its_fields() {
   ]);
 }
 
+// A list, a concatenation or a nested object can show an earlier value of a field, too. An alias of it
+// waits for the final value of its target.
+#[test]
+fn aliases_of_any_value_show_the_final_value_of_their_target() {
+  assert_outcomes(&[
+    ("a=${b}\nb=[${?c}]\nc.x=[${?a}]\nc=${a}\nc.x=[${?b}]", r#"{"a":[],"b":[],"c":{"x":[[]]}}"#),
+    ("a=${d}\nd=${b}\nb=[${?c}]\nc.x=[${?a}]\nc=${a}\nc.x=[${?b}]", r#"{"a":[],"b":[],"c":{"x":[[]]},"d":[]}"#),
+    ("a=[${b}]\nb=[${?c}]\nc.x=[${?a}]\nc=${a}\nc.x=[${?b}]", r#"{"a":[[]],"b":[],"c":{"x":[[]]}}"#),
+    ("a=${b} [7]\nb=[${?c}]\nc.x=[${?a}]\nc=${a}\nc.x=[${?b}]", r#"{"a":[7],"b":[],"c":{"x":[[]]}}"#),
+    ("a=${b}\nb={k=${?c}}\nc.x=[${?a}]\nc=${a}\nc.x=[${?b}]", r#"{"a":{},"b":{},"c":{"k":{"x":[]},"x":[{}]}}"#),
+    ("a=${b}\nb=p${?c}q\nc=1\nc=${a}", r#"{"a":"p1q","b":"p1q","c":"p1q"}"#),
+    // `b` gets its final value before its alias `a`.
+    ("a=${b}\nb=[${?c}]\nc.x=[${?a}]\nc=${a}\nc.y=1", r#"{"a":[{"x":[]}],"b":[{"x":[]}],"c":{"y":1}}"#),
+  ]);
+}
+
 // Each link needs several evaluations, but it is one substitution of the 64 that the default options allow.
 #[test]
 fn container_chains_within_the_substitution_depth_resolve() {
