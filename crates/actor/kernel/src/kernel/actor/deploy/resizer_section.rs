@@ -106,6 +106,18 @@ impl ResizerSection {
     }
   }
 
+  /// Unsets each key that is given and that `keep` refuses.
+  pub(super) fn retain_fields(&mut self, keep: &mut dyn FnMut(&str) -> bool) {
+    retain(&mut self.enabled, "enabled", keep);
+    retain(&mut self.lower_bound, "lower-bound", keep);
+    retain(&mut self.upper_bound, "upper-bound", keep);
+    retain(&mut self.pressure_threshold, "pressure-threshold", keep);
+    retain(&mut self.rampup_rate, "rampup-rate", keep);
+    retain(&mut self.backoff_threshold, "backoff-threshold", keep);
+    retain(&mut self.backoff_rate, "backoff-rate", keep);
+    retain(&mut self.messages_per_resize, "messages-per-resize", keep);
+  }
+
   /// The `enabled` the object reads, off when unset.
   pub(crate) fn read_enabled(&self) -> bool {
     *self.enabled.given_or(&false)
@@ -144,5 +156,11 @@ impl ResizerSection {
   /// The `messages-per-resize` the object reads, reference.conf's default when unset.
   pub(crate) fn read_messages_per_resize(&self) -> u32 {
     *self.messages_per_resize.given_or(&MESSAGES_PER_RESIZE)
+  }
+}
+
+fn retain<T>(setting: &mut DeploySetting<T>, key: &str, keep: &mut dyn FnMut(&str) -> bool) {
+  if setting.given().is_some() && !keep(key) {
+    *setting = DeploySetting::NotGiven;
   }
 }

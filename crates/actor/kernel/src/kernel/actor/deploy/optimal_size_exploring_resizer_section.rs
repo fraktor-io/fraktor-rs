@@ -128,6 +128,21 @@ impl OptimalSizeExploringResizerSection {
     }
   }
 
+  /// Unsets each key that is given and that `keep` refuses.
+  pub(super) fn retain_fields(&mut self, keep: &mut dyn FnMut(&str) -> bool) {
+    retain(&mut self.enabled, "enabled", keep);
+    retain(&mut self.lower_bound, "lower-bound", keep);
+    retain(&mut self.upper_bound, "upper-bound", keep);
+    retain(&mut self.chance_of_ramping_down_when_full, "chance-of-ramping-down-when-full", keep);
+    retain(&mut self.action_interval, "action-interval", keep);
+    retain(&mut self.downsize_after_underutilized_for, "downsize-after-underutilized-for", keep);
+    retain(&mut self.optimization_range, "optimization-range", keep);
+    retain(&mut self.explore_step_size, "explore-step-size", keep);
+    retain(&mut self.chance_of_exploration, "chance-of-exploration", keep);
+    retain(&mut self.downsize_ratio, "downsize-ratio", keep);
+    retain(&mut self.weight_of_latest_metric, "weight-of-latest-metric", keep);
+  }
+
   /// The `enabled` the object reads, off when unset.
   pub(crate) fn read_enabled(&self) -> bool {
     *self.enabled.given_or(&false)
@@ -181,5 +196,11 @@ impl OptimalSizeExploringResizerSection {
   /// The `weight-of-latest-metric` the object reads, reference.conf's default when unset.
   pub(crate) fn read_weight_of_latest_metric(&self) -> f64 {
     *self.weight_of_latest_metric.given_or(&WEIGHT_OF_LATEST_METRIC)
+  }
+}
+
+fn retain<T>(setting: &mut DeploySetting<T>, key: &str, keep: &mut dyn FnMut(&str) -> bool) {
+  if setting.given().is_some() && !keep(key) {
+    *setting = DeploySetting::NotGiven;
   }
 }
