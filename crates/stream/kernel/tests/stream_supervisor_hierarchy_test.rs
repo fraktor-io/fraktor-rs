@@ -38,7 +38,7 @@ use fraktor_stream_kernel::kernel::{
   interpreter::GraphInterpreter,
   materializer::StreamMaterializer,
   stage::StageLogic,
-  stage_actor::StreamSupervisor,
+  stage_actor::{StreamSupervisor, StreamSupervisorCommand},
 };
 use portable_atomic::{AtomicBool, Ordering};
 
@@ -188,4 +188,97 @@ fn shared_supervisor_shutdown_aborts_retained_boundaries_across_materializers() 
     mat2.create_fanout_publisher::<i32>(&Attributes::defaults()).is_err(),
     "mat2 must reject new boundary registrations after shared supervisor shutdown"
   );
+}
+
+struct Idle;
+
+impl Actor for Idle {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+/// Keeps the actor references it receives.
+struct RefProbe {
+  received: Arc<Mutex<Vec<ActorRef>>>,
+}
+
+impl Actor for RefProbe {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    let child = message.downcast_ref::<ActorRef>().ok_or_else(|| ActorError::message("expected an ActorRef"))?;
+    self.received.lock().expect("received").push(child.clone());
+    Ok(())
+  }
+}
+
+fn materialize_idle(name: &str) -> StreamSupervisorCommand {
+  StreamSupervisorCommand::Materialize { props: Box::new(Props::new(|| Idle)), name: name.to_string() }
+}
+
+#[test]
+fn materialize_command_replies_with_the_started_child() {
+  let mut system = ActorSystem::new("MaterializeCommandSpec", Arc::new(ChannelBoundary::new()));
+  let supervisor = StreamSupervisor::start(&system).expect("stream supervisor");
+  let received = Arc::new(Mutex::new(Vec::new()));
+  let probe_received = received.clone();
+  let probe = system.actor_of(Props::new(move || RefProbe { received: probe_received.clone() }));
+
+  supervisor.actor_ref().tell(materialize_idle("island"), probe);
+  system.run_until_idle();
+
+  let children = received.lock().expect("received").clone();
+  assert_eq!(children.len(), 1, "Materialize answers once");
+  assert_eq!(children[0].path().to_string(), format!("{}/island", supervisor.actor_ref().path()));
+  assert!(!children[0].is_terminated());
+
+  system.stop(supervisor.actor_ref());
+  system.run_until_idle();
+  assert!(children[0].is_terminated(), "the child belongs to the supervisor");
+}
+
+/// Pekko's default `preRestart` runs `postStop` (`Actor.scala:627-633`), which sets `haveShutDown`
+/// (`ActorMaterializerImpl.scala:259`), and nothing clears it again.
+#[test]
+fn a_restarted_supervisor_leaves_its_materializer_shut_down() {
+  let mut system = ActorSystem::new("SupervisorRestartSpec", Arc::new(ChannelBoundary::new()));
+  let supervisor = StreamSupervisor::start(&system).expect("stream supervisor");
+  let materializer = StreamMaterializer::defaults().with_supervisor(&supervisor);
+  let received = Arc::new(Mutex::new(Vec::new()));
+  let probe_received = received.clone();
+  let probe = system.actor_of(Props::new(move || RefProbe { received: probe_received.clone() }));
+
+  supervisor.actor_ref().tell(materialize_idle("island"), probe.clone());
+  system.run_until_idle();
+  let first = received.lock().expect("received")[0].clone();
+  assert!(!materializer.is_shutdown());
+
+  supervisor.actor_ref().tell(materialize_idle("island"), probe.clone());
+  system.run_until_idle();
+  assert!(first.is_terminated(), "the restart stops the children");
+  assert!(!supervisor.actor_ref().is_terminated(), "a name that is taken restarts the supervisor");
+
+  supervisor.actor_ref().tell(materialize_idle("island"), probe);
+  system.run_until_idle();
+  assert_eq!(received.lock().expect("received").len(), 2, "the restarted supervisor runs");
+
+  assert!(materializer.is_shutdown());
+  let interpreter = GraphInterpreter::new(vec![StageLogic::new(Vec::new(), Vec::new())], Vec::new());
+  assert!(materializer.materialize_interpreter(interpreter, None).is_err());
+}
+
+#[test]
+fn attaching_another_supervisor_keeps_an_attached_materializer_shut_down() {
+  let mut system = ActorSystem::new("ReattachAfterShutdownSpec", Arc::new(ChannelBoundary::new()));
+  let first = StreamSupervisor::start(&system).expect("first supervisor");
+  let second = StreamSupervisor::start(&system).expect("second supervisor");
+  let closed = StreamMaterializer::defaults().with_supervisor(&first);
+  closed.shutdown();
+
+  let reattached = closed.with_supervisor(&second);
+  system.run_until_idle();
+
+  assert!(reattached.is_shutdown());
+  assert!(!second.actor_ref().is_terminated(), "the closed materializer does not stop the live supervisor");
+  let interpreter = GraphInterpreter::new(vec![StageLogic::new(Vec::new(), Vec::new())], Vec::new());
+  assert!(reattached.materialize_interpreter(interpreter, None).is_err());
 }
