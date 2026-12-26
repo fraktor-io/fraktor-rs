@@ -1,0 +1,16 @@
+{
+  "spec": "crates/actor/kernel/specs/impl/mailbox_split_send_impl.qnt",
+  "source": "crates/actor/bundle/tests/mailbox_contract/split_send.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "mailbox-split-send-mutants"
+  ],
+  "package": "fraktor-actor",
+  "target": "mailbox_contract",
+  "job": "quint",
+  "step": "Actor bundle MBT",
+  "test": "split_send::mailbox_split_send_matches_quint_spec"
+}
