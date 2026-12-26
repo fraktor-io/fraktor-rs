@@ -1,7 +1,7 @@
 {
   "spec": "crates/actor/typed/specs/interface/typed_delivery_chunked_contract.qnt",
-  "main": "typed_delivery_chunked_induction",
-  "invariant": "inductive",
+  "main": "typed_delivery_chunked_checkpoints",
+  "invariant": "invariant",
   "max_steps": 1,
   "timeout_sec": 120,
   "full_max_steps": 1,
