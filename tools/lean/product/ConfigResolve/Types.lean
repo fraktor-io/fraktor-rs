@@ -55,6 +55,13 @@ inductive resolve.layer_window.LayerWindow where
 | Closed : resolve.layer_window.LayerWindow
 | Below : resolve.stack_window.StackWindow → resolve.layer_window.LayerWindow
 
+/-- [fraktor_config_domain::resolve::open_window::OpenWindow]
+    Source: 'crates/config/domain/src/resolve/open_window.rs', lines 10:0-13:1
+    Visibility: public -/
+structure resolve.open_window.OpenWindow where
+  path : Std.U32
+  definition : Std.U32
+
 /-- [fraktor_config_domain::resolve::resolve_verdict::ResolveVerdict]
     Source: 'crates/config/domain/src/resolve/resolve_verdict.rs', lines 7:0-16:1
     Visibility: public -/
@@ -64,6 +71,14 @@ inductive resolve.resolve_verdict.ResolveVerdict where
 | UseEnvFallback : resolve.resolve_verdict.ResolveVerdict
 | OmitOptional : resolve.resolve_verdict.ResolveVerdict
 | ErrorUnresolved : resolve.resolve_verdict.ResolveVerdict
+
+/-- [fraktor_config_domain::resolve::target_retention::TargetRetention]
+    Source: 'crates/config/domain/src/resolve/target_retention.rs', lines 7:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive resolve.target_retention.TargetRetention where
+| Retained : resolve.target_retention.TargetRetention
+| Discarded : resolve.target_retention.TargetRetention
 
 /-- [fraktor_config_domain::resolve::visit_error::VisitError]
     Source: 'crates/config/domain/src/resolve/visit_error.rs', lines 7:0-12:1

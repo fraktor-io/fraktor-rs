@@ -2,16 +2,17 @@
 import ConfigResolve.Funs
 
 /-! Formal proofs for `fraktor-config-domain::resolve` (`VisitStack`, `ResolveVerdict`,
-`StackWindow`, `LayerWindow`, `ExpansionBudget`, #1012, #1015).
+`StackWindow`, `LayerWindow`, `OpenWindow`, `TargetRetention`, `ExpansionBudget`, #1012, #1015).
 
-Covers all 17 cycle-detection, lookup-verdict, self-reference window, and expansion-budget
-theorems of `ConfigResolve` per `docs/design/config-forward-specs.md`. -/
+Covers all 21 cycle-detection, lookup-verdict, self-reference window, retention, and
+expansion-budget theorems of `ConfigResolve` per `docs/design/config-forward-specs.md`. -/
 
 open Aeneas Aeneas.Std Result
 
 namespace fraktor_config_domain
-open resolve.expansion_budget resolve.expansion_error resolve.layer_window resolve.resolve_verdict
-  resolve.stack_window resolve.visit_error resolve.visit_stack
+open resolve.expansion_budget resolve.expansion_error resolve.layer_window resolve.open_window
+  resolve.resolve_verdict resolve.stack_window resolve.target_retention resolve.visit_error
+  resolve.visit_stack
 
 /-- Whether `node` occurs in the active prefix `[0, min len MAX_CAPACITY)` of `s`. -/
 def isMember (s : VisitStack) (node : Std.U32) : Prop :=
@@ -567,5 +568,321 @@ theorem cycle_elsewhere_is_an_error (optional : Bool) :
     (do let v ← ResolveVerdict.decide_cycle optional false
         ResolveVerdict.is_error v) = ok true := by
   cases optional <;> simp [ResolveVerdict.decide_cycle, ResolveVerdict.is_error]
+
+/-- The definition that the field `path` shows to a self-reference while the windows `ws` are open.
+    `ws` is in the order of opening, and the newest window of a field hides the older ones. -/
+def shownIn (ws : List OpenWindow) (path : Std.U32) : Option Std.U32 :=
+  (ws.reverse.find? (fun w => decide (w.path = path))).map (·.definition)
+
+/-- Opening `opened` inside `ws` brings back the situation right after the window `i` was opened: it
+    is the same definition, and every field of the document shows what it showed then. -/
+def Repeats (ws : List OpenWindow) (opened : OpenWindow) (i : Nat) : Prop :=
+  ws[i]? = some opened ∧ ∀ path, shownIn (ws ++ [opened]) path = shownIn (ws.take (i + 1)) path
+
+private theorem shownIn_append (ws : List OpenWindow) (w : OpenWindow) (path : Std.U32) :
+    shownIn (ws ++ [w]) path = if w.path = path then some w.definition else shownIn ws path := by
+  by_cases h : w.path = path <;> simp [shownIn, h]
+
+private theorem shownIn_take_succ (ws : List OpenWindow) (n : Nat) (h : n < ws.length)
+    (path : Std.U32) :
+    shownIn (ws.take (n + 1)) path =
+      if ws[n].path = path then some ws[n].definition else shownIn (ws.take n) path := by
+  rw [← List.take_concat_get' ws n h, shownIn_append]
+
+/-- A field without a window among those from `n` to `n + k` shows the same before and after. -/
+private theorem shownIn_take_stable (ws : List OpenWindow) (n : Nat) (path : Std.U32) :
+    ∀ k : Nat, n + k ≤ ws.length →
+      (∀ j, n ≤ j → j < n + k → ∀ h : j < ws.length, ws[j].path ≠ path) →
+      shownIn (ws.take (n + k)) path = shownIn (ws.take n) path := by
+  intro k
+  induction k with
+  | zero => intro _ _; rfl
+  | succ k ih =>
+    intro hle hno
+    have hlt : n + k < ws.length := by scalar_tac
+    rw [← Nat.add_assoc, shownIn_take_succ ws (n + k) hlt,
+      ite_eq_right (hno (n + k) (Nat.le_add_right _ _) (Nat.lt_succ_self _) hlt)]
+    exact ih (Nat.le_of_lt hlt) (fun j h1 h2 h => hno j h1 (Nat.lt_succ_of_lt h2) h)
+
+private theorem shownIn_isSome (ws : List OpenWindow) (j : Nat) (h : j < ws.length) :
+    ∃ d, shownIn ws ws[j].path = some d := by
+  have hsome : (ws.reverse.find? (fun w => decide (w.path = ws[j].path))).isSome := by
+    rw [List.find?_isSome]
+    exact ⟨ws[j], by simp, by simp⟩
+  obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp hsome
+  exact ⟨w.definition, by simp [shownIn, hw]⟩
+
+private theorem slice_index_ok {α : Type} (a : Slice α) (i : Std.Usize)
+    (hlt : i.val < a.val.length) :
+    Slice.index_usize a i = ok (a.val[i.val]'hlt) := by
+  simp [Slice.index_usize, List.getElem?_eq_getElem hlt]
+
+private theorem shown_spec (windows : Slice OpenWindow) (path : Std.U32) :
+    ∀ (n : Nat) (index : Std.Usize), index.val = n → n ≤ windows.val.length →
+      OpenWindow.shown_loop windows path index ⦃ r =>
+        r = shownIn (windows.val.take n) path ⦄ := by
+  intro n
+  induction n with
+  | zero =>
+    intro index hi _
+    rw [OpenWindow.shown_loop]
+    have h0 : ¬ (index > 0#usize) := by scalar_tac
+    simp [h0, shownIn]
+  | succ n ih =>
+    intro index hi hle
+    rw [OpenWindow.shown_loop]
+    have h0 : index > 0#usize := by scalar_tac
+    simp only [h0, ↓reduceIte]
+    step as ⟨index1, hindex1⟩
+    have hn : index1.val = n := by scalar_tac
+    have hlt : index1.val < windows.val.length := by rw [hn]; exact hle
+    simp only [slice_index_ok windows index1 hlt, bind_ok]
+    subst hn
+    rw [shownIn_take_succ windows.val index1.val hlt]
+    by_cases hp : (windows.val[index1.val]'hlt).path = path
+    · simp [hp]
+    · simp only [hp, ↓reduceIte]
+      exact ih index1 rfl (Nat.le_of_lt hlt)
+
+private theorem shows_same_spec (windows : Slice OpenWindow) (count : Std.Usize) (path : Std.U32)
+    (hcount : count.val ≤ windows.val.length) (hsome : ∃ d, shownIn windows.val path = some d) :
+    OpenWindow.shows_same windows count path ⦃ b =>
+      b = true ↔ shownIn windows.val path = shownIn (windows.val.take count.val) path ⦄ := by
+  unfold OpenWindow.shows_same OpenWindow.shown
+  refine WP.spec_bind (shown_spec windows path count.val count rfl hcount) ?_
+  intro before hbefore
+  refine WP.spec_bind
+    (shown_spec windows path windows.val.length (Slice.len windows) (by simp) (Nat.le_refl _)) ?_
+  intro now hnow
+  rw [List.take_length] at hnow
+  obtain ⟨d, hd⟩ := hsome
+  rw [hd] at hnow
+  rw [← hbefore, hd, hnow]
+  cases before with
+  | none => simp
+  | some b => simp [eq_comm]
+
+private theorem others_unchanged_loop_spec (windows : Slice OpenWindow) (outer : Std.Usize)
+    (path : Std.U32) (houter : outer.val < windows.val.length) :
+    ∀ (k : Nat) (index : Std.Usize), index.val = k → k ≤ windows.val.length →
+      OpenWindow.others_unchanged_loop windows outer path index ⦃ b =>
+        b = true ↔ ∀ j, outer.val < j → j < k → ∀ h : j < windows.val.length,
+          windows.val[j].path ≠ path →
+            shownIn windows.val windows.val[j].path =
+              shownIn (windows.val.take (outer.val + 1)) windows.val[j].path ⦄ := by
+  intro k
+  induction k with
+  | zero =>
+    intro index hi _
+    rw [OpenWindow.others_unchanged_loop]
+    step as ⟨next, hnext⟩
+    have hngt : ¬ (index > next) := by scalar_tac
+    simp only [hngt, ↓reduceIte, WP.spec_ok, true_iff]
+    intro j _ h2
+    exact absurd h2 (Nat.not_lt_zero _)
+  | succ k ih =>
+    intro index hi hle
+    rw [OpenWindow.others_unchanged_loop]
+    step as ⟨next, hnext⟩
+    have hnext' : next.val = outer.val + 1 := by scalar_tac
+    by_cases hgt : index > next
+    · simp only [hgt, ↓reduceIte]
+      step as ⟨index1, hindex1⟩
+      have hafter : outer.val < index1.val := by scalar_tac
+      have hk : index1.val = k := by scalar_tac
+      have hlt : index1.val < windows.val.length := by rw [hk]; exact hle
+      simp only [slice_index_ok windows index1 hlt, bind_ok]
+      have hrest := ih index1 hk (Nat.le_of_succ_le hle)
+      subst hk
+      by_cases hp : (windows.val[index1.val]'hlt).path = path
+      · simp only [hp, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+        refine WP.spec_mono hrest ?_
+        intro b hb
+        rw [hb]
+        constructor
+        · intro hall j h1 h2 h hne
+          rcases Nat.lt_succ_iff_lt_or_eq.mp h2 with h3 | h3
+          · exact hall j h1 h3 h hne
+          · subst h3; exact absurd hp hne
+        · exact fun hall j h1 h2 h hne => hall j h1 (Nat.lt_succ_of_lt h2) h hne
+      · have hbne : ((windows.val[index1.val]'hlt).path != path) = true := by simpa using hp
+        simp only [hbne, ↓reduceIte]
+        refine WP.spec_bind (shows_same_spec windows next _ (by rw [hnext']; exact houter)
+          (shownIn_isSome windows.val index1.val hlt)) ?_
+        intro b hb
+        rw [hnext'] at hb
+        cases b with
+        | true =>
+          simp only [↓reduceIte]
+          refine WP.spec_mono hrest ?_
+          intro b hb'
+          rw [hb']
+          constructor
+          · intro hall j h1 h2 h hne
+            rcases Nat.lt_succ_iff_lt_or_eq.mp h2 with h3 | h3
+            · exact hall j h1 h3 h hne
+            · subst h3; exact hb.mp rfl
+          · exact fun hall j h1 h2 h hne => hall j h1 (Nat.lt_succ_of_lt h2) h hne
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok, false_iff]
+          intro hall
+          have := hb.mpr (hall index1.val hafter (Nat.lt_succ_self _) hlt hp)
+          cases this
+    · simp only [hgt, ↓reduceIte, WP.spec_ok, true_iff]
+      intro j h1 h2
+      exfalso
+      scalar_tac
+
+private theorem others_unchanged_spec (windows : Slice OpenWindow) (outer : Std.Usize)
+    (path : Std.U32) (houter : outer.val < windows.val.length) :
+    OpenWindow.others_unchanged windows outer path ⦃ b =>
+      b = true ↔ ∀ other, other ≠ path →
+        shownIn windows.val other = shownIn (windows.val.take (outer.val + 1)) other ⦄ := by
+  unfold OpenWindow.others_unchanged
+  refine WP.spec_mono (others_unchanged_loop_spec windows outer path houter
+    windows.val.length (Slice.len windows) (by simp) (Nat.le_refl _)) ?_
+  intro b hb
+  rw [hb]
+  constructor
+  · intro hall other hne
+    by_cases hlater : ∃ j, outer.val < j ∧ ∃ h : j < windows.val.length, windows.val[j].path = other
+    · obtain ⟨j, h1, h, hj⟩ := hlater
+      have := hall j h1 h h (by rw [hj]; exact hne)
+      rwa [hj] at this
+    · have hstable := shownIn_take_stable windows.val (outer.val + 1) other
+        (windows.val.length - (outer.val + 1)) (by scalar_tac)
+        (fun j h1 _ h hj => hlater ⟨j, h1, h, hj⟩)
+      rwa [Nat.add_sub_cancel' houter, List.take_length] at hstable
+  · exact fun hall j _ _ _ hne => hall _ hne
+
+private theorem repeats_iff (ws : List OpenWindow) (opened : OpenWindow) (i : Nat)
+    (h : i < ws.length) :
+    Repeats ws opened i ↔ ws[i] = opened ∧ ∀ other, other ≠ opened.path →
+      shownIn ws other = shownIn (ws.take (i + 1)) other := by
+  unfold Repeats
+  rw [List.getElem?_eq_getElem h, Option.some.injEq]
+  refine and_congr_right (fun heq => ?_)
+  constructor
+  · intro hall other hne
+    have := hall other
+    rwa [shownIn_append, ite_eq_right (Ne.symm hne)] at this
+  · intro hall other
+    rw [shownIn_append]
+    by_cases hp : opened.path = other
+    · rw [ite_eq_left hp, shownIn_take_succ ws i h, heq, ite_eq_left hp]
+    · rw [ite_eq_right hp]
+      exact hall other (Ne.symm hp)
+
+private theorem window_ext {a b : OpenWindow} (hp : a.path = b.path)
+    (hd : a.definition = b.definition) : a = b := by
+  cases a; cases b; cases hp; cases hd; rfl
+
+private theorem reentered_loop_spec (windows : Slice OpenWindow) (opened : OpenWindow) :
+    ∀ (n : Nat) (outer : Std.Usize), outer.val = n → n ≤ windows.val.length →
+      (∀ j, n ≤ j → ¬ Repeats windows.val opened j) →
+      OpenWindow.reentered_loop windows opened outer ⦃ r =>
+        match r with
+        | some i => Repeats windows.val opened i.val ∧
+            ∀ j, i.val < j → ¬ Repeats windows.val opened j
+        | none => ∀ j, ¬ Repeats windows.val opened j ⦄ := by
+  intro n
+  induction n with
+  | zero =>
+    intro outer ho _ hnone
+    rw [OpenWindow.reentered_loop]
+    have h0 : ¬ (outer > 0#usize) := by scalar_tac
+    simp only [h0, ↓reduceIte, WP.spec_ok]
+    exact fun j => hnone j (Nat.zero_le _)
+  | succ n ih =>
+    intro outer ho hle hnone
+    rw [OpenWindow.reentered_loop]
+    have h0 : outer > 0#usize := by scalar_tac
+    simp only [h0, ↓reduceIte]
+    step as ⟨outer1, houter1⟩
+    have hn : outer1.val = n := by scalar_tac
+    have hlt : outer1.val < windows.val.length := by rw [hn]; exact hle
+    simp only [slice_index_ok windows outer1 hlt, bind_ok]
+    subst hn
+    have hiff := repeats_iff windows.val opened outer1.val hlt
+    have hcontinue (hnot : ¬ Repeats windows.val opened outer1.val) :=
+      ih outer1 rfl (Nat.le_of_lt hlt) (fun j hj => by
+        rcases Nat.lt_or_eq_of_le hj with h | h
+        · exact hnone j h
+        · rwa [← h])
+    by_cases hp : (windows.val[outer1.val]'hlt).path = opened.path
+    · by_cases hd : (windows.val[outer1.val]'hlt).definition = opened.definition
+      · have heq : windows.val[outer1.val]'hlt = opened := window_ext hp hd
+        simp only [hp, hd, ↓reduceIte]
+        refine WP.spec_bind (others_unchanged_spec windows outer1 opened.path hlt) ?_
+        intro b hb
+        cases b with
+        | true =>
+          simp only [↓reduceIte, WP.spec_ok]
+          exact ⟨hiff.mpr ⟨heq, hb.mp rfl⟩, fun j hj => hnone j hj⟩
+        | false =>
+          simp only [Bool.false_eq_true, ↓reduceIte]
+          refine hcontinue (fun hrep => ?_)
+          have := hb.mpr (hiff.mp hrep).2
+          cases this
+      · simp only [hp, hd, ↓reduceIte]
+        exact hcontinue (fun hrep => hd (by rw [(hiff.mp hrep).1]))
+    · simp only [hp, ↓reduceIte]
+      exact hcontinue (fun hrep => hp (by rw [(hiff.mp hrep).1]))
+
+/-- A definition is entered again if and only if opening it brings back an earlier situation of the
+    whole document, and the innermost such window is reported. A field that has moved on to an
+    earlier definition is progress, so the self-reference still looks back instead of being a cycle.
+    Source: Lightbend config v1.4.9 `HOCON.md:745-748` (the earlier value) and `HOCON.md:849-853`
+    (looking back first, then the cycle). -/
+theorem reentered_iff_document_repeats (windows : Slice OpenWindow) (opened : OpenWindow) :
+    OpenWindow.reentered windows opened ⦃ r =>
+      match r with
+      | some i => Repeats windows.val opened i.val ∧
+          ∀ j, i.val < j → ¬ Repeats windows.val opened j
+      | none => ∀ j, ¬ Repeats windows.val opened j ⦄ := by
+  unfold OpenWindow.reentered
+  refine reentered_loop_spec windows opened windows.val.length (Slice.len windows) (by simp)
+    (Nat.le_refl _) ?_
+  rintro j hj ⟨hget, _⟩
+  rw [List.getElem?_eq_none hj] at hget
+  cases hget
+
+/-- A definition that is not being evaluated is never a cycle, whatever else is open.
+    Source: Lightbend config v1.4.9 `HOCON.md:745-748`. -/
+theorem fresh_definition_is_not_reentered (windows : Slice OpenWindow) (opened : OpenWindow)
+    (hfresh : opened ∉ windows.val) :
+    OpenWindow.reentered windows opened ⦃ r => r = none ⦄ := by
+  refine WP.spec_mono (reentered_iff_document_repeats windows opened) ?_
+  intro r hr
+  cases r with
+  | none => rfl
+  | some i => exact absurd (List.mem_of_getElem? hr.1.1) hfresh
+
+/-- The result of a target holds everywhere if and only if every window that it looked into was
+    opened by the target itself, and the target is not the link that a broken cycle leaves out.
+    Source: Lightbend config v1.4.9 `HOCON.md:784-806` (one value for a substitution and its target)
+    and `HOCON.md:851-853` (the missing link). -/
+theorem retained_iff_own_windows_and_no_missing_link (is_missing cycle_broken : Bool)
+    (lowest_read : Option Std.Usize) (open_windows : Std.Usize) :
+    TargetRetention.decide is_missing cycle_broken lowest_read open_windows ⦃ r =>
+      r = .Retained ↔
+        (∀ index ∈ lowest_read, ¬ index.val < open_windows.val) ∧
+          ¬ (is_missing = true ∧ cycle_broken = true) ⦄ := by
+  cases lowest_read with
+  | none => cases is_missing <;> cases cycle_broken <;> simp [TargetRetention.decide]
+  | some index =>
+    by_cases hlt : index < open_windows
+    · have hval : index.val < open_windows.val := by scalar_tac
+      simp [TargetRetention.decide, hlt, hval]
+    · have hval : ¬ index.val < open_windows.val := by scalar_tac
+      cases is_missing <;> cases cycle_broken <;> simp [TargetRetention.decide, hlt] <;> scalar_tac
+
+/-- A target that has a value is treated the same whether or not a cycle was broken on the way.
+    Source: Lightbend config v1.4.9 `HOCON.md:784-806`. -/
+theorem broken_cycle_does_not_discard_a_value (cycle_broken : Bool)
+    (lowest_read : Option Std.Usize) (open_windows : Std.Usize) :
+    TargetRetention.decide false cycle_broken lowest_read open_windows =
+      TargetRetention.decide false false lowest_read open_windows := by
+  cases cycle_broken <;> simp [TargetRetention.decide]
 
 end fraktor_config_domain

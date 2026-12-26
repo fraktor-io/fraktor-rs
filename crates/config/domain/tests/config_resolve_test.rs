@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Unit and property tests for `VisitStack`, `ResolveVerdict`, and `ExpansionBudget` (#1012).
+//! Unit and property tests for `VisitStack`, `ResolveVerdict`, `ExpansionBudget`, and the windows and
+//! retention of self-references (#1012, #1015).
 
 use fraktor_config_domain::resolve::{
-  ExpansionBudget, ExpansionError, LayerWindow, ResolveVerdict, StackWindow, VisitError, VisitStack,
+  ExpansionBudget, ExpansionError, LayerWindow, OpenWindow, ResolveVerdict, StackWindow, TargetRetention, VisitError,
+  VisitStack,
 };
 
 #[test]
@@ -212,5 +214,48 @@ fn only_an_optional_substitution_on_the_cycle_is_omitted() {
   assert_eq!(ResolveVerdict::decide_cycle(true, true), ResolveVerdict::OmitOptional);
   for (optional, on_cycle) in [(true, false), (false, true), (false, false)] {
     assert_eq!(ResolveVerdict::decide_cycle(optional, on_cycle), ResolveVerdict::ErrorUnresolved);
+  }
+}
+
+fn reentered(windows: &[(u32, u32)], path: u32, definition: u32) -> Option<usize> {
+  let windows: Vec<OpenWindow> = windows.iter().map(|&(path, definition)| OpenWindow::new(path, definition)).collect();
+  OpenWindow::reentered(&windows, OpenWindow::new(path, definition))
+}
+
+#[test]
+fn a_definition_is_reentered_only_while_every_other_field_shows_the_same() {
+  assert_eq!(reentered(&[], 1, 10), None);
+  assert_eq!(reentered(&[(1, 10)], 1, 10), Some(0));
+  // Another definition of the field, and the same number at another field.
+  assert_eq!(reentered(&[(1, 10)], 1, 11), None);
+  assert_eq!(reentered(&[(1, 10)], 2, 10), None);
+  // The innermost of the windows that qualify is reported.
+  assert_eq!(reentered(&[(1, 10), (1, 10)], 1, 10), Some(1));
+  // Another definition of the field itself in between changes nothing for the other fields.
+  assert_eq!(reentered(&[(1, 10), (1, 11)], 1, 10), Some(0));
+  // Field 2 had no window yet, or moved on to another definition.
+  assert_eq!(reentered(&[(1, 10), (2, 20)], 1, 10), None);
+  assert_eq!(reentered(&[(2, 20), (1, 10), (2, 21)], 1, 10), None);
+  // Field 2 is back at the definition that it showed before.
+  assert_eq!(reentered(&[(2, 20), (1, 10), (2, 20)], 1, 10), Some(1));
+  assert_eq!(reentered(&[(2, 20), (1, 10), (2, 21), (2, 20)], 1, 10), Some(1));
+  // One field that moved on is enough.
+  assert_eq!(reentered(&[(2, 20), (3, 30), (1, 10), (2, 20), (3, 31)], 1, 10), None);
+}
+
+#[test]
+fn a_target_is_retained_unless_it_is_the_missing_link_or_looked_backward() {
+  for (is_missing, cycle_broken) in [(false, false), (false, true), (true, false), (true, true)] {
+    let complete = if is_missing && cycle_broken { TargetRetention::Discarded } else { TargetRetention::Retained };
+    let decide = |lowest_read, open| TargetRetention::decide(is_missing, cycle_broken, lowest_read, open);
+    assert_eq!(decide(None, 0), complete);
+    assert_eq!(decide(None, 3), complete);
+    // Windows that the target opened itself are closed again, also when it opened the first one.
+    assert_eq!(decide(Some(0), 0), complete);
+    assert_eq!(decide(Some(3), 3), complete);
+    assert_eq!(decide(Some(usize::MAX), 3), complete);
+    // Windows around the target.
+    assert_eq!(decide(Some(0), 1), TargetRetention::Discarded);
+    assert_eq!(decide(Some(2), 3), TargetRetention::Discarded);
   }
 }

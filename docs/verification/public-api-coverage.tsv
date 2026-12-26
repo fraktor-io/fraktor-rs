@@ -2240,6 +2240,7 @@ pub enum fraktor_config_domain::merge::ValueKind	config-merge-domain
 pub enum fraktor_config_domain::resolve::ExpansionError	config-resolve-domain
 pub enum fraktor_config_domain::resolve::LayerWindow	config-resolve-domain
 pub enum fraktor_config_domain::resolve::ResolveVerdict	config-resolve-domain
+pub enum fraktor_config_domain::resolve::TargetRetention	config-resolve-domain
 pub enum fraktor_config_domain::resolve::VisitError	config-resolve-domain
 pub enum fraktor_config_domain::text::BudgetError	config-path-domain
 pub enum fraktor_config_domain::text::CharClass	config-path-domain
@@ -4883,6 +4884,8 @@ pub fn fraktor_config_domain::resolve::ExpansionBudget::new(max_bytes: u64, max_
 pub fn fraktor_config_domain::resolve::ExpansionBudget::steps(self) -> u64	config-resolve-domain
 pub fn fraktor_config_domain::resolve::LayerWindow::reads_layers(self) -> bool	config-resolve-domain
 pub fn fraktor_config_domain::resolve::LayerWindow::select(is_container: bool, path_windowed: bool, below: StackWindow) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::OpenWindow::new(path: u32, definition: u32) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::OpenWindow::reentered(windows: &[Self], opened: Self) -> Option<usize>	config-resolve-domain
 pub fn fraktor_config_domain::resolve::ResolveVerdict::decide(optional: bool, tree_present: bool, use_env_fallback: bool, env_present: bool) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::ResolveVerdict::decide_cycle(optional: bool, on_cycle: bool) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::ResolveVerdict::is_error(self) -> bool	config-resolve-domain
@@ -4893,6 +4896,7 @@ pub fn fraktor_config_domain::resolve::StackWindow::end(self) -> usize	config-re
 pub fn fraktor_config_domain::resolve::StackWindow::is_empty(self) -> bool	config-resolve-domain
 pub fn fraktor_config_domain::resolve::StackWindow::len(self) -> usize	config-resolve-domain
 pub fn fraktor_config_domain::resolve::StackWindow::start(self) -> usize	config-resolve-domain
+pub fn fraktor_config_domain::resolve::TargetRetention::decide(is_missing: bool, cycle_broken: bool, lowest_read: Option<usize>, open_windows: usize) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::VisitStack::as_slice(&self) -> &[u32]	config-resolve-domain
 pub fn fraktor_config_domain::resolve::VisitStack::capacity(&self) -> usize	config-resolve-domain
 pub fn fraktor_config_domain::resolve::VisitStack::contains(&self, node: u32) -> bool	config-resolve-domain
@@ -8358,6 +8362,8 @@ pub fraktor_config_domain::resolve::ResolveVerdict::ErrorUnresolved	config-resol
 pub fraktor_config_domain::resolve::ResolveVerdict::OmitOptional	config-resolve-domain
 pub fraktor_config_domain::resolve::ResolveVerdict::UseEnvFallback	config-resolve-domain
 pub fraktor_config_domain::resolve::ResolveVerdict::UseTreeValue	config-resolve-domain
+pub fraktor_config_domain::resolve::TargetRetention::Discarded	config-resolve-domain
+pub fraktor_config_domain::resolve::TargetRetention::Retained	config-resolve-domain
 pub fraktor_config_domain::resolve::VisitError::Cycle	config-resolve-domain
 pub fraktor_config_domain::resolve::VisitError::DepthExceeded	config-resolve-domain
 pub fraktor_config_domain::text::BudgetError::BytesExceeded	config-path-domain
@@ -10501,6 +10507,7 @@ pub struct fraktor_actor_typed_domain::routing::RoundRobinCursor	typed-pool-rout
 pub struct fraktor_config_domain::concat::IndexKey	config-concat-domain
 pub struct fraktor_config_domain::literal::UnquotedRule	config-literal-domain
 pub struct fraktor_config_domain::resolve::ExpansionBudget	config-resolve-domain
+pub struct fraktor_config_domain::resolve::OpenWindow	config-resolve-domain
 pub struct fraktor_config_domain::resolve::StackWindow	config-resolve-domain
 pub struct fraktor_config_domain::resolve::VisitStack	config-resolve-domain
 pub struct fraktor_config_domain::text::NestingBudget	config-path-domain

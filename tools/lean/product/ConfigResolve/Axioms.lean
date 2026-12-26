@@ -18,3 +18,7 @@ import ConfigResolve
 #print axioms fraktor_config_domain.restarted_push_iff_room
 #print axioms fraktor_config_domain.cycle_is_a_missing_value
 #print axioms fraktor_config_domain.cycle_elsewhere_is_an_error
+#print axioms fraktor_config_domain.reentered_iff_document_repeats
+#print axioms fraktor_config_domain.fresh_definition_is_not_reentered
+#print axioms fraktor_config_domain.retained_iff_own_windows_and_no_missing_link
+#print axioms fraktor_config_domain.broken_cycle_does_not_discard_a_value

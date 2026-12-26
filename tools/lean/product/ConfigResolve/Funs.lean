@@ -111,6 +111,137 @@ def resolve.layer_window.LayerWindow.reads_layers
     let b ← resolve.stack_window.StackWindow.is_empty window
     ok (¬ b)
 
+/-- [fraktor_config_domain::resolve::open_window::{fraktor_config_domain::resolve::open_window::OpenWindow}::new]:
+    Source: 'crates/config/domain/src/resolve/open_window.rs', lines 17:2-19:3
+    Visibility: public -/
+def resolve.open_window.OpenWindow.new
+  (path : Std.U32) (definition : Std.U32) :
+  Result resolve.open_window.OpenWindow
+  := do
+  ok { path, definition }
+
+/-- [fraktor_config_domain::resolve::open_window::{fraktor_config_domain::resolve::open_window::OpenWindow}::shown]: loop 0:
+    Source: 'crates/config/domain/src/resolve/open_window.rs', lines 68:4-75:3 -/
+@[rust_loop]
+def resolve.open_window.OpenWindow.shown_loop
+  (windows : Slice resolve.open_window.OpenWindow) (path : Std.U32)
+  (index : Std.Usize) :
+  Result (Option Std.U32)
+  := do
+  if index > 0#usize
+  then
+    let index1 ← index - 1#usize
+    let ow ← Slice.index_usize windows index1
+    if ow.path = path
+    then ok (some ow.definition)
+    else resolve.open_window.OpenWindow.shown_loop windows path index1
+  else ok none
+partial_fixpoint
+
+/-- [fraktor_config_domain::resolve::open_window::{fraktor_config_domain::resolve::open_window::OpenWindow}::shown]:
+    Source: 'crates/config/domain/src/resolve/open_window.rs', lines 66:2-75:3 -/
+@[reducible]
+def resolve.open_window.OpenWindow.shown
+  (windows : Slice resolve.open_window.OpenWindow) (count : Std.Usize)
+  (path : Std.U32) :
+  Result (Option Std.U32)
+  := do
+  resolve.open_window.OpenWindow.shown_loop windows path count
+
+/-- [fraktor_config_domain::resolve::open_window::{fraktor_config_domain::resolve::open_window::OpenWindow}::shows_same]:
+    Source: 'crates/config/domain/src/resolve/open_window.rs', lines 58:2-63:3 -/
+def resolve.open_window.OpenWindow.shows_same
+  (windows : Slice resolve.open_window.OpenWindow) (count : Std.Usize)
+  (path : Std.U32) :
+  Result Bool
+  := do
+  let o ← resolve.open_window.OpenWindow.shown windows count path
+  let i := Slice.len windows
+  let o1 ← resolve.open_window.OpenWindow.shown windows i path
+  match o with
+  | none => ok false
+  | some before =>
+    match o1 with
+    | none => ok false
+    | some now => ok (before = now)
+
+/-- [fraktor_config_domain::resolve::open_window::{fraktor_config_domain::resolve::open_window::OpenWindow}::others_unchanged]: loop 0:
+    Source: 'crates/config/domain/src/resolve/open_window.rs', lines 46:4-54:3 -/
+@[rust_loop]
+def resolve.open_window.OpenWindow.others_unchanged_loop
+  (windows : Slice resolve.open_window.OpenWindow) (outer : Std.Usize)
+  (path : Std.U32) (index : Std.Usize) :
+  Result Bool
+  := do
+  let i ← outer + 1#usize
+  if index > i
+  then
+    let index1 ← index - 1#usize
+    let ow ← Slice.index_usize windows index1
+    if ow.path != path
+    then
+      let b ← resolve.open_window.OpenWindow.shows_same windows i ow.path
+      if b
+      then
+        resolve.open_window.OpenWindow.others_unchanged_loop windows outer path
+          index1
+      else ok false
+    else
+      resolve.open_window.OpenWindow.others_unchanged_loop windows outer path
+        index1
+  else ok true
+partial_fixpoint
+
+/-- [fraktor_config_domain::resolve::open_window::{fraktor_config_domain::resolve::open_window::OpenWindow}::others_unchanged]:
+    Source: 'crates/config/domain/src/resolve/open_window.rs', lines 44:2-54:3 -/
+def resolve.open_window.OpenWindow.others_unchanged
+  (windows : Slice resolve.open_window.OpenWindow) (outer : Std.Usize)
+  (path : Std.U32) :
+  Result Bool
+  := do
+  let index := Slice.len windows
+  resolve.open_window.OpenWindow.others_unchanged_loop windows outer path index
+
+/-- [fraktor_config_domain::resolve::open_window::{fraktor_config_domain::resolve::open_window::OpenWindow}::reentered]: loop 0:
+    Source: 'crates/config/domain/src/resolve/open_window.rs', lines 29:4-40:3
+    Visibility: public -/
+@[rust_loop]
+def resolve.open_window.OpenWindow.reentered_loop
+  (windows : Slice resolve.open_window.OpenWindow)
+  (opened : resolve.open_window.OpenWindow) (outer : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  if outer > 0#usize
+  then
+    let outer1 ← outer - 1#usize
+    let window ← Slice.index_usize windows outer1
+    if window.path = opened.path
+    then
+      if window.definition = opened.definition
+      then
+        let b ←
+          resolve.open_window.OpenWindow.others_unchanged windows outer1
+            opened.path
+        if b
+        then ok (some outer1)
+        else
+          resolve.open_window.OpenWindow.reentered_loop windows opened outer1
+      else resolve.open_window.OpenWindow.reentered_loop windows opened outer1
+    else resolve.open_window.OpenWindow.reentered_loop windows opened outer1
+  else ok none
+partial_fixpoint
+
+/-- [fraktor_config_domain::resolve::open_window::{fraktor_config_domain::resolve::open_window::OpenWindow}::reentered]:
+    Source: 'crates/config/domain/src/resolve/open_window.rs', lines 27:2-40:3
+    Visibility: public -/
+def resolve.open_window.OpenWindow.reentered
+  (windows : Slice resolve.open_window.OpenWindow)
+  (opened : resolve.open_window.OpenWindow) :
+  Result (Option Std.Usize)
+  := do
+  let outer := Slice.len windows
+  resolve.open_window.OpenWindow.reentered_loop windows opened outer
+
 /-- [fraktor_config_domain::resolve::resolve_verdict::{fraktor_config_domain::resolve::resolve_verdict::ResolveVerdict}::decide]:
     Source: 'crates/config/domain/src/resolve/resolve_verdict.rs', lines 21:2-33:3
     Visibility: public -/
@@ -217,6 +348,33 @@ def resolve.stack_window.StackWindow.contains
   if index >= self.start
   then ok (index < self.end)
   else ok false
+
+/-- [fraktor_config_domain::resolve::target_retention::{fraktor_config_domain::resolve::target_retention::TargetRetention}::decide]:
+    Source: 'crates/config/domain/src/resolve/target_retention.rs', lines 21:2-32:3
+    Visibility: public -/
+def resolve.target_retention.TargetRetention.decide
+  (is_missing : Bool) (cycle_broken : Bool) (lowest_read : Option Std.Usize)
+  (open_windows : Std.Usize) :
+  Result resolve.target_retention.TargetRetention
+  := do
+  match lowest_read with
+  | none =>
+    if is_missing
+    then
+      if cycle_broken
+      then ok resolve.target_retention.TargetRetention.Discarded
+      else ok resolve.target_retention.TargetRetention.Retained
+    else ok resolve.target_retention.TargetRetention.Retained
+  | some index =>
+    if index < open_windows
+    then ok resolve.target_retention.TargetRetention.Discarded
+    else
+      if is_missing
+      then
+        if cycle_broken
+        then ok resolve.target_retention.TargetRetention.Discarded
+        else ok resolve.target_retention.TargetRetention.Retained
+      else ok resolve.target_retention.TargetRetention.Retained
 
 /-- [fraktor_config_domain::resolve::visit_stack::{fraktor_config_domain::resolve::visit_stack::VisitStack}::MAX_CAPACITY]
     Source: 'crates/config/domain/src/resolve/visit_stack.rs', lines 20:2-20:37

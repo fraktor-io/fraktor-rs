@@ -3,8 +3,10 @@
     "crates/config/domain/src/resolve/expansion_budget.rs",
     "crates/config/domain/src/resolve/expansion_error.rs",
     "crates/config/domain/src/resolve/layer_window.rs",
+    "crates/config/domain/src/resolve/open_window.rs",
     "crates/config/domain/src/resolve/resolve_verdict.rs",
     "crates/config/domain/src/resolve/stack_window.rs",
+    "crates/config/domain/src/resolve/target_retention.rs",
     "crates/config/domain/src/resolve/visit_error.rs",
     "crates/config/domain/src/resolve/visit_stack.rs"
   ],
@@ -16,7 +18,7 @@
   "axioms_file": "product/ConfigResolve/Axioms.lean",
   "extract": {
     "crate_dir": "crates/config/domain",
-    "start_from": "crate::resolve::visit_stack::VisitStack::new,crate::resolve::visit_stack::VisitStack::restarted,crate::resolve::visit_stack::VisitStack::contains,crate::resolve::visit_stack::VisitStack::push,crate::resolve::visit_stack::VisitStack::pop,crate::resolve::resolve_verdict::ResolveVerdict::decide,crate::resolve::resolve_verdict::ResolveVerdict::decide_cycle,crate::resolve::resolve_verdict::ResolveVerdict::is_error,crate::resolve::resolve_verdict::ResolveVerdict::yields_value,crate::resolve::stack_window::StackWindow::below,crate::resolve::stack_window::StackWindow::start,crate::resolve::stack_window::StackWindow::end,crate::resolve::stack_window::StackWindow::len,crate::resolve::stack_window::StackWindow::is_empty,crate::resolve::stack_window::StackWindow::contains,crate::resolve::layer_window::LayerWindow::select,crate::resolve::layer_window::LayerWindow::reads_layers,crate::resolve::expansion_budget::ExpansionBudget::new,crate::resolve::expansion_budget::ExpansionBudget::consume",
+    "start_from": "crate::resolve::visit_stack::VisitStack::new,crate::resolve::visit_stack::VisitStack::restarted,crate::resolve::visit_stack::VisitStack::contains,crate::resolve::visit_stack::VisitStack::push,crate::resolve::visit_stack::VisitStack::pop,crate::resolve::resolve_verdict::ResolveVerdict::decide,crate::resolve::resolve_verdict::ResolveVerdict::decide_cycle,crate::resolve::resolve_verdict::ResolveVerdict::is_error,crate::resolve::resolve_verdict::ResolveVerdict::yields_value,crate::resolve::stack_window::StackWindow::below,crate::resolve::stack_window::StackWindow::start,crate::resolve::stack_window::StackWindow::end,crate::resolve::stack_window::StackWindow::len,crate::resolve::stack_window::StackWindow::is_empty,crate::resolve::stack_window::StackWindow::contains,crate::resolve::layer_window::LayerWindow::select,crate::resolve::layer_window::LayerWindow::reads_layers,crate::resolve::open_window::OpenWindow::new,crate::resolve::open_window::OpenWindow::reentered,crate::resolve::target_retention::TargetRetention::decide,crate::resolve::expansion_budget::ExpansionBudget::new,crate::resolve::expansion_budget::ExpansionBudget::consume",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "ConfigResolve.llbc",

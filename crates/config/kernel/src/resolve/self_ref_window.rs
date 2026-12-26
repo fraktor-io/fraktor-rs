@@ -4,7 +4,7 @@
 
 use alloc::vec::Vec;
 
-use fraktor_config_domain::resolve::LayerWindow;
+use fraktor_config_domain::resolve::{LayerWindow, OpenWindow};
 
 use crate::{
   resolve::RetainedLayers,
@@ -14,6 +14,7 @@ use crate::{
 /// What a self-reference to `path` may read while a layer of the merge stack there is evaluated.
 #[derive(Debug, Clone)]
 pub(crate) struct SelfRefWindow {
+  key: OpenWindow,
   path: ConfigPath,
   /// The layer that is evaluated.
   definition: ConfigValue,
@@ -26,25 +27,41 @@ pub(crate) struct SelfRefWindow {
 }
 
 impl SelfRefWindow {
-  pub(crate) fn new(path: &ConfigPath, window: LayerWindow, stack: &[ConfigValue], index: usize) -> Self {
+  /// Opens the window of the layer at `index` of `stack` inside `windows`. `path_id` identifies
+  /// `path`. The key of the new window equals that of an outer one exactly when both belong to the
+  /// same definition of the same field.
+  pub(crate) fn open(
+    windows: &[Self],
+    path_id: u32,
+    path: &ConfigPath,
+    window: LayerWindow,
+    stack: &[ConfigValue],
+    index: usize,
+  ) -> Self {
     let layers = match window {
       | LayerWindow::Below(below) => stack[below.start()..below.end()].to_vec(),
       | LayerWindow::Unwindowed | LayerWindow::Closed => Vec::new(),
     };
-    Self { path: path.clone(), definition: stack[index].clone(), window, layers, retained: RetainedLayers::default() }
+    let definition = stack[index].clone();
+    let same = windows.iter().position(|outer| {
+      outer.path == *path
+        && outer.window == window
+        && outer.definition.is_same_occurrence(&definition)
+        && outer.layers == layers
+    });
+    // The position of the first window of a definition identifies the definition.
+    let definition_id = u32::try_from(same.unwrap_or(windows.len())).unwrap_or(u32::MAX);
+    let key = OpenWindow::new(path_id, definition_id);
+    Self { key, path: path.clone(), definition, window, layers, retained: RetainedLayers::default() }
   }
 
-  /// Returns the innermost of `windows` at exactly `path`.
-  pub(crate) fn innermost<'w>(windows: &'w [Self], path: &ConfigPath) -> Option<&'w Self> {
-    windows.iter().rev().find(|window| window.path == *path)
+  /// Returns the index of the innermost of `windows` at exactly `path`.
+  pub(crate) fn innermost(windows: &[Self], path: &ConfigPath) -> Option<usize> {
+    windows.iter().rposition(|window| window.path == *path)
   }
 
-  /// Returns `true` when both windows belong to the same definition of the same field.
-  pub(crate) fn same_definition(&self, other: &Self) -> bool {
-    self.path == other.path
-      && self.window == other.window
-      && self.definition.is_same_occurrence(&other.definition)
-      && self.layers == other.layers
+  pub(crate) fn key(&self) -> OpenWindow {
+    self.key
   }
 
   pub(crate) fn path(&self) -> &ConfigPath {

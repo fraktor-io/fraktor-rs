@@ -571,3 +571,40 @@ fn mutual_references_with_earlier_values_resolve_to_the_same_value() {
   let repeated = resolve("a = { x = { x = { k = 1 } } }, a = ${a.x}, a = ${a.x}, b = ${a.k}");
   assert_eq!(repeated.get_value("a").unwrap().render_json(), r#"{"k":1,"x":{"k":1,"x":{"k":1}}}"#);
 }
+
+// `HOCON.md` lines 784-806: the optional reference is missing, because it leads back to the field that
+// reads `b`. That completes `b`, so the field and `b` have one value (PR #2984 review).
+#[test]
+fn a_target_completed_by_a_broken_cycle_keeps_its_value() {
+  for (hocon, expected) in [
+    ("a={x=${b}}\nb=[${?a}]", r#"{"a":{"x":[]},"b":[]}"#),
+    ("a={x=${b}}\nb=${?a} { z = 4 }", r#"{"a":{"x":{"z":4}},"b":{"z":4}}"#),
+    ("a={x=${b}}\nb=${c}\nc=[${?a}]", r#"{"a":{"x":[]},"b":[],"c":[]}"#),
+    // `b` is resolved while the window of `a.x` is open, but does not look into it.
+    ("a={x=1}\na={x=${b}}\nb=[${?a}]", r#"{"a":{"x":[]},"b":[]}"#),
+    ("a={x=1}\na={x=${b}}\nb=[0]\nb=[${?a}]", r#"{"a":{"x":[]},"b":[]}"#),
+    // The root reaches `b` first, and `a.x` completes it on the way.
+    ("a={x=1}\na={x=${c}}\nb=[${?a}]\nc=${b}", r#"{"a":{"x":[]},"b":[],"c":[]}"#),
+    ("0=[${?a}]\na={x=1}\na={x=${0}}", r#"{"0":[],"a":{"x":[]}}"#),
+    ("0={p=[${?a}]}\na={x=1}\na={x=${0}}", r#"{"0":{"p":[]},"a":{"x":{"p":[]}}}"#),
+    // A child path reads the completed object.
+    ("a={x=1}\na={x=${b}}\nb={p=[${?b}]}\nc=${b.p}", r#"{"a":{"x":{"p":[]}},"b":{"p":[]},"c":[]}"#),
+    // It does so also when `b.p` had another result before `b` was completed.
+    (
+      "a={x=1}\na={x=${b}, y=[${?b.p}]}\nb=${?c}\nc={p=[${?a.y}]}\nd=${b.p}",
+      r#"{"a":{"x":{"p":[[[]]]},"y":[[]]},"b":{"p":[[[]]]},"c":{"p":[[[]]]},"d":[[[]]]}"#,
+    ),
+  ] {
+    assert_eq!(resolve(hocon).root().to_string(), expected, "hocon=`{hocon}`");
+  }
+
+  // A target that is itself the missing link has its value outside the cycle.
+  let link = resolve("a = ${?b}\"bar\"\nb = ${?a}");
+  assert_eq!(link.root().to_string(), r#"{"a":"bar","b":"bar"}"#);
+  // A result that looked backward holds only in the window that it read.
+  let backward = resolve("a = \"p\"\na = ${b}\"q\"\nb = ${a}\"r\"");
+  assert_eq!(backward.root().to_string(), r#"{"a":"prq","b":"prqr"}"#);
+  // A field that the completed object lacks is missing.
+  let absent = resolve_err("a={x=1}\na={x=${b}}\nb={p=${?a}, q=2}\nc=${b.p}");
+  assert!(matches!(absent, ConfigError::UnresolvedSubstitution { ref path, .. } if path == "b.p"), "absent={absent:?}");
+}
