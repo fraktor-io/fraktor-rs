@@ -27,6 +27,7 @@ mod message_container_serializer;
 mod message_serializer;
 mod misc_message_serializer;
 mod payload_support;
+pub mod protobuf;
 mod router_format;
 mod serialized_message;
 mod system_message_serializer;

@@ -108,7 +108,12 @@ impl ShardBoundary for TestBoundary {
 
 /// A system with the serializers of remoting, and an address of its own.
 pub(crate) fn start_system() -> ActorSystem {
+  start_system_with(ActorSystemSetup::empty())
+}
+
+/// As [`start_system`], with the serializers and types of `setup` as well.
+pub(crate) fn start_system_with(setup: ActorSystemSetup) -> ActorSystem {
   let address = Address::with_host_port("pekko", "serializers", "127.0.0.1", 25520);
-  let setup = ArterySerializationSetup::with_default_address(address).prepend_to(ActorSystemSetup::empty());
+  let setup = ArterySerializationSetup::with_default_address(address).prepend_to(setup);
   ActorSystem::with_setup("serializers", Arc::new(TestBoundary::default()), setup)
 }

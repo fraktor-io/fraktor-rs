@@ -29,12 +29,12 @@ use fraktor_actor_kernel::kernel::{
   serialization::{Serialization, SerializationExtension, Serializers},
 };
 use fraktor_remote_kernel::kernel::serialization::{SerializedMessage, ThrowableNotSerializableException};
-use support::start_system;
+use support::{start_system, start_system_with};
 
 mod support {
   mod serializing_system;
 
-  pub(super) use serializing_system::start_system;
+  pub(super) use serializing_system::{start_system, start_system_with};
 }
 
 mod message_serializer {
@@ -42,6 +42,7 @@ mod message_serializer {
   mod message_serializer_spec;
   mod misc_message_serializer_spec;
   mod nested_payload_depth_spec;
+  mod protobuf_serializer_spec;
   mod system_message_serialization_spec;
 }
 
@@ -76,7 +77,10 @@ struct Fixture {
 
 impl Fixture {
   fn new() -> Self {
-    let system = start_system();
+    Self::of(start_system())
+  }
+
+  fn of(system: ActorSystem) -> Self {
     let serialization = system.extension(&SerializationExtension).expect("the serialization extension");
     Self { system, serialization }
   }
