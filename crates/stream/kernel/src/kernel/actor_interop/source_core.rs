@@ -26,7 +26,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_stream_kernel_domain::actor_interop::{ActorRefElementDecision, ActorRefMessageClass, DrainingCompletion};
 
-use super::{CompletionMatcher, CompletionStrategy, FailureMatcher, SourceElement};
+use super::{ActorInteropError, CompletionMatcher, CompletionStrategy, FailureMatcher, SourceElement};
 use crate::kernel::{
   error::{BufferOverflowError, StreamError},
   operators::OverflowStrategy,
@@ -160,7 +160,7 @@ impl<T: Any + Send + Sync + Clone> SourceCore<T> {
         Ok(())
       },
       | ActorRefElementDecision::FailBackpressureUnsupported => {
-        cx.fail_stage(StreamError::from_message("IllegalStateException: Backpressure is not supported"));
+        cx.fail_stage(StreamError::from_error(ActorInteropError::BackpressureUnsupported));
         Ok(())
       },
       | ActorRefElementDecision::DropWithoutDemand => {

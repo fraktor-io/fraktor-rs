@@ -20,7 +20,7 @@ use alloc::{boxed::Box, vec::Vec};
 
 use fraktor_stream_kernel_domain::traversal::KeepKind;
 
-use super::{MatValue, SinkModule, SourceModule, Traversal, TraversalStep};
+use super::{MatValue, SinkModule, SourceModule, Traversal, TraversalBuilderError, TraversalStep};
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
@@ -306,7 +306,7 @@ impl TraversalBuilder {
   /// (`TraversalBuilder.scala:657-676,1312-1330`).
   pub fn complete(&mut self) -> Result<(), StreamError> {
     if self.unwired_outs > 0 {
-      return Err(StreamError::from_message("IllegalStateException: TraversalBuilder has unwired output ports"));
+      return Err(StreamError::from_error(TraversalBuilderError::UnwiredOutputs { count: self.unwired_outs }));
     }
     self.is_complete = true;
     Ok(())
@@ -315,10 +315,11 @@ impl TraversalBuilder {
   /// Builds the immutable [`Traversal`], rejecting if `unwired_outs > 0`
   /// (`TraversalBuilder.scala:541,847-850`).
   pub fn build_traversal(&self) -> Result<Traversal, StreamError> {
-    if self.unwired_outs > 0 || !self.is_complete {
-      return Err(StreamError::from_message(
-        "IllegalStateException: cannot acquire traversal from incomplete TraversalBuilder",
-      ));
+    if self.unwired_outs > 0 {
+      return Err(StreamError::from_error(TraversalBuilderError::UnwiredOutputs { count: self.unwired_outs }));
+    }
+    if !self.is_complete {
+      return Err(StreamError::from_error(TraversalBuilderError::Incomplete));
     }
     Ok(Traversal::new(self.steps.clone(), self.wires.clone(), self.linear_default_offset, self.rewired_first_to))
   }

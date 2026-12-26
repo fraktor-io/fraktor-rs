@@ -23,7 +23,7 @@ use core::marker::PhantomData;
 use super::{
   offer_future::OfferPromise,
   source_queue_with_complete::{InboxOffer, QueueInput},
-  QueueOfferResult, SourceQueueWithComplete,
+  QueueError, QueueOfferResult, SourceQueueWithComplete,
 };
 use crate::kernel::{
   error::{AbruptStageTerminationError, BufferOverflowError, StreamError},
@@ -33,8 +33,6 @@ use crate::kernel::{
 };
 
 const OUT: OutletId = OutletId::new(0);
-const TOO_MANY_OFFERS: &str =
-  "IllegalStateException: You have to wait for previous offer to be resolved to send another request";
 
 /// Reusable backpressured source queue stage (`QueueSource`).
 pub struct QueueSourceStage<T> {
@@ -115,7 +113,7 @@ impl<T: Send + 'static> QueueState<T> {
       },
       | OverflowStrategy::Backpressure => {
         drop(elem);
-        promise.complete(Err(StreamError::from_message(TOO_MANY_OFFERS)));
+        promise.complete(Err(StreamError::from_error(QueueError::PreviousOfferPending)));
       },
       | OverflowStrategy::Fail => {
         drop(elem);

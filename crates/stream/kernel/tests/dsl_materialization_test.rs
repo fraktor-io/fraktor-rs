@@ -37,7 +37,7 @@ use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, SyncProcessingLimitAttribute},
   boundary::{Subscriber, Subscription},
   dsl::{Flow, Sink, Source},
-  error::StreamError,
+  error::{MaterializerError, StreamError},
   materializer::StreamMaterializer,
 };
 use support::{TestSystem, TestTime};
@@ -91,7 +91,7 @@ fn a_materializer_without_a_supervisor_runs_nothing() {
     publisher,
   ] {
     let error = refused.expect_err("no actor can run the stream");
-    assert_eq!(error.to_string(), "IllegalStateException: StreamMaterializer has no StreamSupervisor");
+    assert_eq!(error.downcast_ref(), Some(&MaterializerError::NoSupervisor));
   }
   assert_eq!(*handled.lock().unwrap(), 0);
   assert!(seen.items.lock().unwrap().is_empty());

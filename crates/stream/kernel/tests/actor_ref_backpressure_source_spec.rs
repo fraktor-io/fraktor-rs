@@ -38,7 +38,9 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_stream_kernel::kernel::{
-  actor_interop::{ActorRefBackpressureSource, CompletionMatcher, CompletionStrategy, FailureMatcher},
+  actor_interop::{
+    ActorInteropError, ActorRefBackpressureSource, CompletionMatcher, CompletionStrategy, FailureMatcher,
+  },
   attributes::Attributes,
   error::StreamError,
   stage_actor::StreamSupervisor,
@@ -104,7 +106,7 @@ fn fail_when_consumer_does_not_await_ack() {
     match s.expect_next_or_error() {
       | Ok(element) => assert_eq!(element, n),
       | Err(error) => {
-        assert_eq!(error.to_string(), "IllegalStateException: Received new element before ack was signaled back");
+        assert_eq!(error.downcast_ref(), Some(&ActorInteropError::ElementBeforeAck));
         return;
       },
     }

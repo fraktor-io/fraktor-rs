@@ -109,8 +109,8 @@ impl<T: Any + Send + Sync + Clone> ActorRefSource<T> {
   ///
   /// # Errors
   ///
-  /// Returns `IllegalStateException: Materializer has been shut down` when the supervisor has
-  /// begun to stop or has stopped.
+  /// Returns [`MaterializerError::ShutDown`](crate::kernel::error::MaterializerError::ShutDown) when
+  /// the supervisor has begun to stop or has stopped.
   ///
   /// # Examples
   ///

@@ -28,6 +28,7 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
+  error::MaterializerError,
   graph_ops::{
     junction::{Concat, Merge, Partition},
     ClosedGraph, Detacher, GraphDsl, TypedFlow,
@@ -239,5 +240,5 @@ fn a_materializer_without_a_supervisor_is_not_supported() {
   let refused = MaterializerState::stream_snapshots(&StreamMaterializer::defaults());
 
   let error = refused.expect_err("no actor runs the streams of this materializer");
-  assert!(error.to_string().starts_with("IllegalArgumentException: Unsupported Materializer"), "{error}");
+  assert_eq!(error.downcast_ref(), Some(&MaterializerError::Unsupported));
 }

@@ -258,7 +258,7 @@ fn backpressure_rejects_a_second_send_before_demand_without_ack() {
     let mut probe = Probe::new(true, None);
     let retained = probe.tell_text(shared);
     probe.tell(7_i32);
-    let error = String::from("IllegalStateException: Received new element before ack was signaled back");
+    let error = String::from("Received new element before ack was signaled back");
     assert_eq!(probe.observe(), (vec![Event::Error(error)], 0));
     drop(retained);
   }

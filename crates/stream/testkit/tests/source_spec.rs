@@ -26,7 +26,7 @@ use std::sync::{
 use fraktor_stream_kernel::kernel::{
   boundary::Publisher,
   dsl::{Sink, Source},
-  error::StreamError,
+  error::{AdditionalSubscriberError, StreamError},
   interpreter::{Connection, GraphInterpreter},
   shape::InletId,
   stage::{InHandler, OutHandler, StageContext, StageLogic},
@@ -63,7 +63,11 @@ fn single_source_must_reject_later_subscriber() {
   let sub1 = c1.expect_subscription();
   let _sub2 = c2.expect_subscription();
   let err2 = c2.expect_error();
-  assert!(err2.to_string().contains("only supports one subscriber"), "unexpected error: {err2}");
+  assert_eq!(
+    err2.downcast_ref(),
+    Some(&AdditionalSubscriberError::new("Sink.asPublisher(fanout = false)")),
+    "unexpected error: {err2}"
+  );
 
   sub1.request(1);
   c1.expect_next(1);

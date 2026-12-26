@@ -21,10 +21,12 @@ mod duplicate_flush_stage;
 mod flush_completion;
 mod flush_item;
 mod flush_on_shutdown;
+mod flush_on_shutdown_error;
 mod flushed_association;
 
 pub use duplicate_flush_stage::DuplicateFlushStage;
 pub use flush_completion::FlushCompletion;
 pub use flush_item::FlushItem;
 pub use flush_on_shutdown::FlushOnShutdown;
+pub use flush_on_shutdown_error::FlushOnShutdownError;
 pub use flushed_association::FlushedAssociation;

@@ -22,7 +22,7 @@ use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, StreamAttributes, SubscriptionTimeoutMode},
   boundary::ActorOutputBoundary,
   dsl::Source,
-  error::AbruptTerminationError,
+  error::{AbruptTerminationError, MaterializerError},
   materializer::StreamMaterializer,
   stage::StageLogic,
   stage_actor::StreamSupervisor,
@@ -47,7 +47,7 @@ fn reject_materialization_after_shutdown() {
   let (_system, mat) = started_system("ActorMaterializerSpec");
   mat.shutdown();
   let err = mat.materialize_traversal(&Traversal::empty()).unwrap_err();
-  assert!(err.to_string().contains("shut down"));
+  assert_eq!(err.downcast_ref(), Some(&MaterializerError::ShutDown));
 }
 
 #[test]
@@ -62,7 +62,7 @@ fn reject_materialization_when_shut_down_during_materialization() {
   });
   b.complete().unwrap();
   let err = mat.materialize_traversal(&b.build_traversal().unwrap()).unwrap_err();
-  assert!(err.to_string().contains("shut down"));
+  assert_eq!(err.downcast_ref(), Some(&MaterializerError::ShutDownDuringMaterialization));
 }
 
 #[test]
@@ -100,7 +100,8 @@ fn shutdown_aborts_active_stream_boundary_and_rejects_new_sources() {
   }
 
   let late = Source::single(99).run_with(&TestSink::probe(), &mat);
-  assert!(late.err().expect("a shut down materializer runs nothing").to_string().contains("shut down"));
+  let late = late.err().expect("a shut down materializer runs nothing");
+  assert_eq!(late.downcast_ref(), Some(&MaterializerError::ShutDown));
   assert_eq!(mat.retained_count(), 0);
 }
 
@@ -112,6 +113,6 @@ fn reject_materialization_without_a_stream_supervisor() {
   let graph = Source::single(42).to(TestSink::probe());
   for result in [graph.run(&mat).err(), Source::single(42).run_with(&TestSink::probe(), &mat).err()] {
     let error = result.expect("no actor can run the stages");
-    assert_eq!(error.to_string(), "IllegalStateException: StreamMaterializer has no StreamSupervisor");
+    assert_eq!(error.downcast_ref(), Some(&MaterializerError::NoSupervisor));
   }
 }

@@ -27,7 +27,7 @@ use crate::kernel::{
   error::StreamError,
   materializer::SubFusingActorMaterializer,
   stage::AsyncBinding,
-  stage_actor::{StageActor, StageActorReceive, StreamSupervisor},
+  stage_actor::{StageActor, StageActorError, StageActorReceive, StreamSupervisor},
   sync::Arc,
 };
 
@@ -243,9 +243,7 @@ impl StageAsync {
       return Ok(actor.actor_ref());
     }
     let Some(supervisor) = supervisor.or(self.supervisor.as_ref()).cloned() else {
-      return Err(StreamError::from_message(
-        "IllegalStateException: a stage actor needs a stream supervisor (Materializer.supervisor)",
-      ));
+      return Err(StreamError::from_error(StageActorError::NoSupervisor));
     };
     let name = self.stage_actor_name.clone();
     let mut actor = if eager {
@@ -253,7 +251,7 @@ impl StageAsync {
       StageActor::eager(&supervisor, &name, callback, receive)?
     } else {
       let Some(binding) = self.binding.clone() else {
-        return Err(StreamError::from_message("IllegalStateException: a lazy stage actor needs a running interpreter"));
+        return Err(StreamError::from_error(StageActorError::NoInterpreter));
       };
       StageActor::lazy(&supervisor, &name, binding, receive)?
     };

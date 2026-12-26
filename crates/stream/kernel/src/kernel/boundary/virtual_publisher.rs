@@ -21,7 +21,7 @@ use alloc::boxed::Box;
 use super::{CancellingSubscriber, NoopSubscription, Publisher, Subscriber, Subscription};
 use crate::kernel::{
   attributes::SubscriptionTimeoutMode,
-  error::StreamError,
+  error::{AdditionalSubscriberError, StreamError},
   sync::{Arc, LockCell},
 };
 
@@ -225,7 +225,8 @@ impl<T: Send + 'static> VirtualPublisher<T> {
       | SubscribeAction::Reject(subscriber) => {
         let sub: Box<dyn Subscription> = Box::new(NoopSubscription);
         subscriber.on_subscribe(Arc::from(sub));
-        subscriber.on_error(StreamError::from_message("Sink.asPublisher(fanout = false) only supports one subscriber"));
+        subscriber
+          .on_error(StreamError::from_error(AdditionalSubscriberError::new("Sink.asPublisher(fanout = false)")));
       },
     }
   }

@@ -17,6 +17,7 @@
 //! Fixed-size, bounded, and resizable multi-reader ring buffers (#1888).
 
 mod bounded_buffer;
+mod buffer_error;
 mod buffer_factory;
 mod fixed_size_buffer;
 mod resizable_multi_reader_ring_buffer;
@@ -24,6 +25,7 @@ mod ring_cursor;
 mod stream_buffer;
 
 pub use bounded_buffer::BoundedBuffer;
+pub use buffer_error::BufferError;
 pub use buffer_factory::BufferFactory;
 pub use fixed_size_buffer::FixedSizeBuffer;
 pub use resizable_multi_reader_ring_buffer::ResizableMultiReaderRingBuffer;

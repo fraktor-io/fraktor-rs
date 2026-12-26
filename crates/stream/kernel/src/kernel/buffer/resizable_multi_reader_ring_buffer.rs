@@ -20,7 +20,7 @@ use alloc::{collections::BTreeMap, vec::Vec};
 
 use fraktor_stream_kernel_domain::buffer::RingBufferBounds;
 
-use super::RingCursor;
+use super::{BufferError, RingCursor};
 use crate::kernel::error::StreamError;
 use core::mem;
 
@@ -39,11 +39,13 @@ pub struct ResizableMultiReaderRingBuffer<T> {
 impl<T> ResizableMultiReaderRingBuffer<T> {
   /// Creates a validated ring buffer (`0 < initial_size <= max_size <= MAX_ALLOWED_SIZE`, both
   /// powers of two).
-  pub fn new(initial_size: u32, max_size: u32) -> Result<Self, StreamError> {
+  ///
+  /// # Errors
+  ///
+  /// Returns [`BufferError::InvalidRingBounds`] when the sizes break these bounds.
+  pub fn new(initial_size: u32, max_size: u32) -> Result<Self, BufferError> {
     let Some(bounds) = RingBufferBounds::validate(initial_size, max_size) else {
-      return Err(StreamError::from_message(
-        "IllegalArgumentException: initial_size and max_size must be powers of two with 0 < initial <= max <= MAX_ALLOWED_SIZE",
-      ));
+      return Err(BufferError::InvalidRingBounds { initial_size, max_size });
     };
     let cap = bounds.initial_size as usize;
     let mut slots = Vec::with_capacity(cap);

@@ -33,6 +33,7 @@ mod stream_snapshot;
 mod stream_snapshots_future;
 mod sub_fusing_actor_materializer;
 mod system_materializer;
+mod system_materializer_error;
 mod system_materializer_id;
 
 pub(crate) use flow_names::FlowNames;
@@ -53,4 +54,5 @@ pub use stream_snapshots_future::StreamSnapshotsFuture;
 pub(crate) use sub_fusing_actor_materializer::RegisterShellFn;
 pub use sub_fusing_actor_materializer::SubFusingActorMaterializer;
 pub use system_materializer::{SystemMaterializer, SYSTEM_MATERIALIZER};
+pub use system_materializer_error::SystemMaterializerError;
 pub use system_materializer_id::SystemMaterializerId;

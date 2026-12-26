@@ -35,6 +35,7 @@ mod phase_island;
 mod sink_module;
 mod source_module;
 mod traversal_builder;
+mod traversal_builder_error;
 mod traversal_step;
 mod traversal_wiring;
 mod wire_end;
@@ -48,6 +49,7 @@ pub(crate) use phase_island::PhaseIsland;
 pub use sink_module::SinkModule;
 pub use source_module::SourceModule;
 pub use traversal_builder::TraversalBuilder;
+pub use traversal_builder_error::TraversalBuilderError;
 pub use traversal_step::TraversalStep;
 pub(crate) use traversal_wiring::TraversalWiring;
 

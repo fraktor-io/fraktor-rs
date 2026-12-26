@@ -24,7 +24,7 @@ use super::{
   subscriber_boundary_event::SubscriberBoundaryEvent, NoopSubscription, Publisher, Subscriber, Subscription,
 };
 use crate::kernel::{
-  error::{AbruptTerminationError, SpecViolationError, StreamError},
+  error::{AbruptTerminationError, AdditionalSubscriberError, SpecViolationError, StreamError},
   shape::InletId,
   stage::{callback::AsyncCallback, InHandler, StageContext, StageLogic},
   sync::{Arc, LockCell},
@@ -91,9 +91,7 @@ impl Publisher<Box<dyn Any + Send>> for PublisherOutputBoundary {
         return Some(reason.clone());
       }
       if !matches!(st.downstream, Downstream::Unsubscribed) {
-        return Some(Some(StreamError::from_message(
-          "IllegalStateException: the output of an island supports only one subscriber",
-        )));
+        return Some(Some(StreamError::from_error(AdditionalSubscriberError::new("PublisherOutputBoundary"))));
       }
       st.downstream = Downstream::Pending(subscriber.clone());
       None

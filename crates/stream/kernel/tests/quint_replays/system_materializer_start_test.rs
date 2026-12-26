@@ -31,10 +31,11 @@ use fraktor_actor::adaptor::{spawn_system, ChannelBoundary, SpawnedActorSystem};
 use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, error::ActorCreationError, setup::ActorSystemSetup},
   dispatch::INTERNAL_DISPATCHER_ID,
+  pattern::AskError,
 };
 use fraktor_stream_kernel::kernel::{
   attributes::{Attributes, DispatcherAttribute},
-  materializer::{MaterializerSettings, StreamMaterializer, SystemMaterializer},
+  materializer::{MaterializerSettings, StreamMaterializer, SystemMaterializer, SystemMaterializerError},
 };
 use tokio::{
   runtime::{Builder, Handle, Runtime},
@@ -231,7 +232,11 @@ fn auto_driven_guardian_reports_a_refused_supervisor_and_goes_on() {
 
   let refused = sys_mat.create_additional_system_materializer_with_attributes(missing);
 
-  assert!(matches!(refused, Err(ActorCreationError::Configuration(_))), "{:?}", refused.err());
+  assert!(
+    matches!(refused, Err(SystemMaterializerError::Supervisor(ActorCreationError::Configuration(_)))),
+    "{:?}",
+    refused.err()
+  );
   assert!(!sys_mat.materializer().is_shutdown(), "a refusal leaves the default materializer alone");
   sys_mat.create_additional_system_materializer().expect("the guardian still answers");
 }
@@ -272,16 +277,24 @@ fn outcome_when_the_guardian_runs_late<T: Send + 'static>(
   caller.join()
 }
 
+/// The question and the wait for its answer have the same limit, so either may expire first.
 fn assert_additional_creation_gives_up(
   name: &str,
-  create: fn(&SystemMaterializer) -> Result<StreamMaterializer, ActorCreationError>,
+  create: fn(&SystemMaterializer) -> Result<StreamMaterializer, SystemMaterializerError>,
 ) {
   let internal = GatedExecutor::new();
   let setup = setup_with_creation_timeout(&internal);
   let system = ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup);
   let sys_mat = SystemMaterializer::get(&system);
   let created = outcome_when_the_guardian_runs_late(&internal, move || create(&sys_mat)).expect("no panic");
-  assert!(created.is_err(), "the call waited longer than the configured creation-timeout");
+  assert!(
+    matches!(
+      created,
+      Err(SystemMaterializerError::TimedOut(_) | SystemMaterializerError::Ask(AskError::AskTimedOut(_)))
+    ),
+    "the call waited longer than the configured creation-timeout: {:?}",
+    created.err()
+  );
 }
 
 // SystemMaterializer.scala:61-62,77-81

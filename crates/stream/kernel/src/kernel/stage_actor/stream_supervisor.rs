@@ -43,7 +43,7 @@ use crate::{
   async_time::SharedClock,
   kernel::{
     attributes::{Attributes, DispatcherAttribute},
-    error::StreamError,
+    error::{MaterializerError, StreamError},
     fusing::{ActorGraphInterpreter, ActorGraphInterpreterCommand, GraphInterpreterShell},
     materializer::{MaterializerSettings, RetainedRegistry},
     sync::{Arc, LockCell},
@@ -322,7 +322,7 @@ impl StreamSupervisor {
   ) -> Result<ActorRef, StreamError> {
     if self.actor.is_terminated() || self.have_shut_down.load(Ordering::Acquire) {
       actor.tear_down();
-      return Err(StreamError::from_message("IllegalStateException: Materializer has been shut down"));
+      return Err(StreamError::from_error(MaterializerError::ShutDown));
     }
     let dispatcher = String::from(actor.dispatcher());
     self.system.register_dead_letter_suppression::<ActorGraphInterpreterCommand>();
@@ -362,7 +362,7 @@ impl StreamSupervisor {
     let function_ref = self
       .system
       .try_add_function_ref(&self.actor, name, handler)
-      .ok_or_else(|| StreamError::from_message("IllegalStateException: Materializer has been shut down"))?;
+      .ok_or_else(|| StreamError::from_error(MaterializerError::ShutDown))?;
     let text = format!("{}", function_ref.path());
     path.with(|slot| *slot = text);
     Ok(function_ref)
