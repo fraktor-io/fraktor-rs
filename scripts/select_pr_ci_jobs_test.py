@@ -993,7 +993,8 @@ class CiWorkflowWiringTests(unittest.TestCase):
 
     def test_quint_pr_checks_covers_every_declared_quint_fixture_output_and_mutants(self) -> None:
         fixture_files = sorted((mod.ROOT / "quint-fixtures").glob("*.json"))
-        self.assertGreaterEqual(len(fixture_files), 40)
+        # mbt-replays/frozen-fixtures.lock only shrinks, so a fixed number would stop every migration.
+        self.assertTrue(fixture_files)
         checked = 0
         for fixture_file in fixture_files:
             data = json.loads(fixture_file.read_text(encoding="utf-8"))
@@ -1011,7 +1012,7 @@ class CiWorkflowWiringTests(unittest.TestCase):
                     mod.needs_quint_pr_checks("pull_request", [mutant_out], base_ref="main"),
                     f"{fixture_file.name}: derived mutant {mutant_out!r} must trigger quint-pr-checks",
                 )
-        self.assertGreaterEqual(checked, 40)
+        self.assertGreater(checked, 0)
 
     def test_docs_check_runs_only_for_docs_only_pr_or_merge_group_or_its_dispatch(self) -> None:
         for event in ("pull_request", "merge_group"):

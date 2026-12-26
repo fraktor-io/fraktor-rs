@@ -4544,13 +4544,23 @@
     "scope": "TcpConnectionStage resumes once per pull, drains the event queue, delivers partial reads in order and waits for both write acknowledgements before half-close."
   },
   "stream-io-tls": {
+    "lean": [
+      "tools/lean/product/StreamDomain/Proofs.lean#tls_drains_accepted_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#tls_flush_completes_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#tls_flush_wraps_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#tls_flush_waits_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#tls_flush_wrap_completes_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#tls_flush_wrap_awaits_close_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#tls_flush_wrap_goes_on_iff",
+      "tools/lean/product/StreamDomain/Proofs.lean#tls_flush_wrap_stuck_iff"
+    ],
     "mbt": [
       "stream-io-tls"
     ],
     "quint": [
       "crates/stream/kernel/specs/impl/io_tls_impl.qnt#invariant"
     ],
-    "scope": "Sans-IO TLS stage: BufferOverflow fails the stage and releases the codec, BufferUnderflow stops the unwrap loop but delivers produced plaintext, and NeedTask and NeedUnwrap leave the handshake unfinished. The replay also covers closing modes (EagerClose, IgnoreCancel, IgnoreComplete, IgnoreBoth), accepted plaintext drained before the outbound side closes, close_notify flushing, inbound close attempts on transport EOF before and after local or peer close, truncation reporting on EOF and transport output cancellation, the inline unwrap re-entry bound, and the one-time release of the TLS codec when the stage stops."
+    "scope": "Sans-IO TLS stage: BufferOverflow fails the stage and releases the codec, BufferUnderflow stops the unwrap loop but delivers produced plaintext, and NeedTask and NeedUnwrap leave the handshake unfinished. The replay also covers closing modes (EagerClose, IgnoreCancel, IgnoreComplete, IgnoreBoth), accepted plaintext drained before the outbound side closes, close_notify flushing with as many wraps as the engine needs, inbound close attempts on transport EOF before and after local or peer close, the end of the session on the peer's close_notify, a cancel that closes the outbound side behind an ignored completion, the wait for the peer's close_notify after a cancel, truncation reporting on EOF and transport output cancellation, the inline unwrap re-entry bound, and the one-time release of the TLS codec when the stage stops."
   },
   "stream-iterator-completion": {
     "lean": [

@@ -319,7 +319,6 @@ crates/stream/adaptor-std/specs/interface/std_file_channel_contract.qnt  # moved
 crates/stream/adaptor-std/specs/interface/std_file_channel_opener_contract.qnt  # moved from crates/stream/adaptor-std/specs/std_file_channel_opener.qnt
 crates/stream/kernel/specs/impl/broadcast_hub_internals_impl.qnt  # moved from crates/stream/bundle/specs/broadcast_hub_internals.qnt
 crates/stream/kernel/specs/impl/graph_interpreter_abort_impl.qnt  # moved from crates/stream/kernel/specs/graph_interpreter_abort.qnt
-crates/stream/kernel/specs/impl/io_tls_impl.qnt  # moved from crates/stream/kernel/specs/io_tls.qnt
 crates/stream/kernel/specs/impl/substream_lifecycle_impl.qnt  # moved from crates/stream/kernel/specs/substream_lifecycle.qnt
 crates/stream/kernel/specs/interface/actor_graph_interpreter_driver_contract.qnt  # moved from crates/stream/kernel/specs/actor_graph_interpreter_driver.qnt
 crates/stream/kernel/specs/interface/actor_ref_backpressure_source_contract.qnt  # moved from crates/stream/kernel/specs/actor_ref_backpressure_source.qnt

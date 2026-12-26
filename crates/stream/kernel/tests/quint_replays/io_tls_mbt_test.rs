@@ -1,0 +1,838 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Replays `specs/impl/io_tls_impl.qnt` on `TlsStage` in a `GraphInterpreter`, through public items alone.
+//!
+//! The state comes from the engine that the stage drives, from the probes around the stage and from the
+//! interpreter, never from the name of the action. One `UnwrapNeedsWrap` of the spec is [`REENTRY_SCALE`]
+//! unwraps of the engine. A transition without a signal from outside is one queued turn of the stage.
+
+use std::sync::{Arc, Mutex};
+
+use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
+use fraktor_stream_kernel::kernel::{
+  attributes::Attributes,
+  error::StreamError,
+  graph_ops::GraphStage,
+  interpreter::{Connection, GraphInterpreter},
+  io::tls::{TlsClosing, TlsInbound, TlsStage},
+  shape::{InletId, OutletId},
+  stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+};
+use fraktor_stream_port::{
+  tls::{TlsEnginePort, TlsEngineResult, TlsEngineStatus, TlsHandshakeStatus},
+  IoErrorKind, PortIoError,
+};
+use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
+use quint_connect::{Config, Driver, Result as QuintResult, State, Step};
+use serde::{Deserialize, Serialize};
+
+use crate::mbt_support_test::{
+  assert_rejects_cached_run_mutants, assert_rejects_run_mutants, replay_cached_runs, replay_mbt,
+};
+
+const SPEC: &str = "specs/impl/io_tls_impl.qnt";
+const CACHE: &str = "io_tls_impl";
+
+const IN: InletId = InletId::new(0);
+const OUT: OutletId = OutletId::new(0);
+const PLAIN_SOURCE: usize = 0;
+const CIPHER_SOURCE: usize = 1;
+const TLS: usize = 2;
+const CIPHER_SINK: usize = 3;
+const PLAIN_SINK: usize = 4;
+/// `MaxInlineEngineProgressAttempts` (`TlsGraphStage.scala:1263`).
+const MAX_INLINE_REENTRIES: usize = 1 << 10;
+/// `MAX_REENTRIES` of the spec.
+const SPEC_MAX_REENTRIES: usize = 2;
+const REENTRY_SCALE: usize = MAX_INLINE_REENTRIES / SPEC_MAX_REENTRIES;
+const EVENTS: usize = 10_000;
+
+/// The runs of the spec, each with its number of states.
+const RUNS: &[(&str, usize)] = &[
+  ("peerCloseCompletesTheStageTest", 4),
+  ("peerCloseNeedsWrapFlushesFirstTest", 5),
+  ("peerCloseNeedsTwoWrapsTest", 6),
+  ("cancelNeedsTwoWrapsTest", 7),
+  ("flushStuckTest", 4),
+  ("peerCloseWithAcceptedPlaintextTest", 5),
+  ("peerCloseEndsAnIgnoredCancelTest", 6),
+  ("cancelAfterIgnoredCompleteClosesOutboundTest", 9),
+  ("cancelAfterIgnoredCompleteWithIgnoreBothTest", 10),
+  ("cancelAfterClosedOutboundWaitsTest", 7),
+  ("cancelWaitsForThePeerTest", 5),
+  ("cancelCompletesOnThePeerCloseTest", 6),
+  ("cancelCompletesOnTheTransportEndTest", 6),
+  ("cancelCompletesOnTheTransportCancelTest", 7),
+  ("cancelCompletesOnABrokenEngineTest", 6),
+  ("cancelCompletesOnABrokenFlushTest", 5),
+  ("peerCloseDuringTheDrainTest", 9),
+  ("transportEofDuringTheDrainTest", 9),
+  ("eagerCloseDrainsAcceptedPlaintextTest", 11),
+  ("ignoreCancelKeepsSendingTest", 6),
+  ("transportEofFirstTest", 5),
+  ("transportEofAfterLocalCloseTest", 6),
+  ("userFinishClosesOutboundTest", 8),
+  ("ignoreCompleteKeepsOutboundTest", 5),
+  ("ignoreCompletePeerCloseAfterUserFinishTest", 7),
+  ("transportCancelReportsTruncationTest", 6),
+  ("transportCancelBeforeHandshakeTest", 4),
+  ("ignoreCancelThenUserFinishClosesOutboundTest", 9),
+  ("cancelWhileTruncationPendingTest", 6),
+  ("unwrapReentryBoundTest", 4),
+  ("unwrapReentryResetTest", 5),
+  ("unwrapResetAfterCancelTest", 6),
+  ("partialOkTest", 2),
+  ("partialUnderflowTest", 3),
+  ("underflowWithPlaintextTest", 2),
+  ("bufferOverflowTest", 4),
+  ("needUnwrapTest", 3),
+  ("needTaskTest", 3),
+  ("engineSelectionTest", 2),
+];
+
+/// The defects of the stage, each with the first place where the stage leaves its run.
+const BUG_RUNS: &[(&str, &str)] = &[
+  ("mutantPeerCloseGoesOnTest", "step 2 PeerCloseNotify.transportInCancelled: expected false, got true"),
+  ("mutantCancelAfterCompleteIgnoredTest", "step 5 UserOutCancel.outboundDone: expected false, got true"),
+  ("mutantCompleteBetweenWrapsTest", "step 3 FlushNeedsWrap.transportInCancelled: expected true, got false"),
+  ("mutantLeaveAfterFlushTest", "step 3 FlushCloseNotify.transportInCancelled: expected true, got false"),
+  ("mutantCompleteBeforeFlushTest", "step 2 TransportInFinish.outboundDone: expected false, got true"),
+  ("mutantCloseInboundAfterPeerTest", "step 3 CompleteStage.closeInboundCalls: expected 1, got 0"),
+  ("mutantCancelDropsAcceptedTest", "step 3 UserOutCancel.outboundDone: expected true, got false"),
+  ("mutantIgnoreCancelClosesTest", "step 3 UserOutCancel.outboundDone: expected true, got false"),
+  ("mutantIgnoreCompleteClosesTest", "step 3 CloseOutboundOnUserFinish.outboundDone: expected true, got false"),
+  ("mutantTruncationBeforeHandshakeTest", "step 3 DeliverTruncation.bufferReleases: expected 0, got 1"),
+  ("mutantCompleteWithPendingTruncationTest", "step 4 CompleteStage.bufferReleases: expected 1, got 0"),
+  ("mutantReleaseTwiceTest", "step 2 ReleaseBuffersAgain.bufferReleases: expected 2, got 1"),
+  ("mutantUnboundedReentryTest", "step 3 UnwrapNeedsWrap.bufferReleases: expected 0, got 1"),
+];
+
+/// The wrong answers to a status of the engine, each with the first place where the stage leaves its run.
+const ENGINE_MUTANTS: &[(&str, &str)] = &[
+  ("mutantUnderflowGoesOnTest", "step 2 PartialUnderflow.plaintext: expected 1, got 0"),
+  ("mutantUnderflowDropsPlaintextTest", "step 1 UnderflowWithPlaintext.plaintext: expected 0, got 1"),
+  ("mutantOverflowGoesOnTest", "step 3 BufferOverflow.bufferReleases: expected 0, got 1"),
+  ("mutantNeedUnwrapEstablishesTest", "step 4 WrapAccepted.wrapped: expected 1, got 0"),
+  ("mutantNeedTaskEstablishesTest", "step 4 WrapAccepted.wrapped: expected 1, got 0"),
+  ("mutantPeerCloseFlushesAgainTest", "step 4 PeerCloseNotify.transportInCancelled: expected false, got true"),
+];
+
+/// What the peer, the user and the engine see of the stage.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+struct Seen {
+  wrapped: usize,
+  plaintext: usize,
+  outbound_done: bool,
+  inbound_done: bool,
+  close_inbound_calls: u8,
+  truncation_reported: bool,
+  transport_in_cancelled: bool,
+  stage_closed: bool,
+  failed: bool,
+  buffer_releases: usize,
+  close_wraps: usize,
+}
+
+#[derive(Clone, Copy)]
+enum Unwrap {
+  Finished,
+  NeedWrap,
+  Plaintext(TlsEngineStatus, TlsHandshakeStatus),
+  Partial(TlsEngineStatus),
+  Overflow,
+  CloseNotify(TlsHandshakeStatus),
+}
+
+#[derive(Default)]
+struct EngineRecord {
+  next_unwrap: Option<Unwrap>,
+  wrap_limit: Option<usize>,
+  wrap_finishes: bool,
+  handshake: Option<TlsHandshakeStatus>,
+  /// Every later wrap and unwrap fails.
+  broken: bool,
+  /// The extra wraps of a close produce no bytes.
+  silent: bool,
+  plaintext_wraps: usize,
+  /// Wraps that answer `Ok` and `NeedWrap` before the one that closes the outbound side.
+  extra_close_wraps: usize,
+  close_wraps: usize,
+  close_outbound_calls: usize,
+  outbound_done: bool,
+  inbound_done: bool,
+  close_inbound_calls: u8,
+  drops: usize,
+}
+
+struct ScriptedEngine {
+  record: Arc<Mutex<EngineRecord>>,
+}
+
+const fn engine_result(
+  status: TlsEngineStatus,
+  handshake_status: TlsHandshakeStatus,
+  consumed: usize,
+  produced: usize,
+) -> TlsEngineResult {
+  TlsEngineResult { status, handshake_status, bytes_consumed: consumed, bytes_produced: produced }
+}
+
+impl TlsEnginePort for ScriptedEngine {
+  fn begin_handshake(&mut self) -> Result<(), PortIoError> {
+    Ok(())
+  }
+
+  fn wrap(&mut self, source: &[u8], destination: &mut Vec<u8>) -> Result<TlsEngineResult, PortIoError> {
+    let mut record = self.record.lock().expect("probe");
+    if record.broken {
+      return Err(PortIoError::new(IoErrorKind::Other, "the engine is broken"));
+    }
+    record.plaintext_wraps += usize::from(!source.is_empty());
+    let answers_the_peer = record.inbound_done && record.handshake == Some(TlsHandshakeStatus::NeedWrap);
+    let closing = record.close_outbound_calls > 0 || answers_the_peer;
+    record.close_wraps += usize::from(closing);
+    if closing && record.extra_close_wraps > 0 {
+      record.extra_close_wraps -= 1;
+      record.handshake = Some(TlsHandshakeStatus::NeedWrap);
+      let produced = usize::from(!record.silent);
+      destination.extend_from_slice(&b"c"[..produced]);
+      return Ok(engine_result(TlsEngineStatus::Ok, TlsHandshakeStatus::NeedWrap, 0, produced));
+    }
+    record.handshake = None;
+    record.outbound_done = closing;
+    destination.push(b'c');
+    let status = if closing { TlsEngineStatus::Closed } else { TlsEngineStatus::Ok };
+    let consumed = source.len().min(record.wrap_limit.unwrap_or(usize::MAX));
+    let handshake =
+      if record.wrap_finishes { TlsHandshakeStatus::Finished } else { TlsHandshakeStatus::NotHandshaking };
+    Ok(engine_result(status, handshake, consumed, 1))
+  }
+
+  fn unwrap(&mut self, source: &[u8], destination: &mut Vec<u8>) -> Result<TlsEngineResult, PortIoError> {
+    let mut record = self.record.lock().expect("probe");
+    if record.broken {
+      return Err(PortIoError::new(IoErrorKind::Other, "the engine is broken"));
+    }
+    let before = destination.len();
+    let script = record.next_unwrap.expect("an unwrap the harness did not script");
+    let (status, handshake) = match script {
+      | Unwrap::Finished => (TlsEngineStatus::Ok, TlsHandshakeStatus::Finished),
+      | Unwrap::NeedWrap => (TlsEngineStatus::Ok, TlsHandshakeStatus::NeedWrap),
+      | Unwrap::Plaintext(status, handshake) => {
+        destination.push(b'p');
+        (status, handshake)
+      },
+      | Unwrap::Partial(status) => {
+        record.next_unwrap = Some(Unwrap::Plaintext(TlsEngineStatus::Ok, TlsHandshakeStatus::NotHandshaking));
+        (status, TlsHandshakeStatus::NotHandshaking)
+      },
+      | Unwrap::Overflow => (TlsEngineStatus::BufferOverflow, TlsHandshakeStatus::NotHandshaking),
+      | Unwrap::CloseNotify(handshake) => {
+        record.inbound_done = true;
+        (TlsEngineStatus::Closed, handshake)
+      },
+    };
+    record.handshake = Some(handshake);
+    let consumed = match script {
+      | Unwrap::Partial(_) => 1,
+      | Unwrap::Overflow => 0,
+      | _ => source.len(),
+    };
+    Ok(engine_result(status, handshake, consumed, destination.len() - before))
+  }
+
+  fn handshake_status(&self) -> TlsHandshakeStatus {
+    self.record.lock().expect("probe").handshake.unwrap_or(TlsHandshakeStatus::NotHandshaking)
+  }
+
+  fn close_inbound(&mut self) -> Result<(), PortIoError> {
+    let mut record = self.record.lock().expect("probe");
+    record.close_inbound_calls += 1;
+    if record.inbound_done {
+      Ok(())
+    } else {
+      Err(PortIoError::new(IoErrorKind::Other, "inbound closed before close_notify"))
+    }
+  }
+
+  fn close_outbound(&mut self) {
+    let mut record = self.record.lock().expect("probe");
+    record.close_outbound_calls += 1;
+    if !record.outbound_done {
+      record.handshake = Some(TlsHandshakeStatus::NeedWrap);
+    }
+  }
+
+  fn is_inbound_done(&self) -> bool {
+    self.record.lock().expect("probe").inbound_done
+  }
+
+  fn is_outbound_done(&self) -> bool {
+    self.record.lock().expect("probe").outbound_done
+  }
+}
+
+impl Drop for ScriptedEngine {
+  fn drop(&mut self) {
+    self.record.lock().expect("probe").drops += 1;
+  }
+}
+
+#[derive(Default)]
+struct ProbeRecord {
+  plaintext: Vec<TlsInbound>,
+  ciphertext: usize,
+  failed: bool,
+  hold: bool,
+}
+
+struct ProbeSource {
+  cancelled: Arc<Mutex<bool>>,
+}
+
+impl OutHandler for ProbeSource {
+  fn on_pull(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
+  }
+
+  fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, _: Option<StreamError>) -> Result<(), StreamError> {
+    *self.cancelled.lock().expect("probe") = true;
+    cx.complete_stage();
+    Ok(())
+  }
+}
+
+struct ProbeSink<T> {
+  record: Arc<Mutex<ProbeRecord>>,
+  keep: fn(&mut ProbeRecord, T),
+}
+
+impl<T: Send + 'static> InHandler for ProbeSink<T> {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let element = cx.grab::<T>(IN)?;
+    let mut record = self.record.lock().expect("probe");
+    (self.keep)(&mut record, element);
+    if record.hold {
+      Ok(())
+    } else {
+      cx.pull(IN).map_err(StreamError::from_protocol)
+    }
+  }
+
+  fn on_upstream_failure(&mut self, _: &mut StageContext<'_>, _: StreamError) -> Result<(), StreamError> {
+    self.record.lock().expect("probe").failed = true;
+    Ok(())
+  }
+}
+
+fn source(conn: usize, cancelled: &Arc<Mutex<bool>>) -> StageLogic {
+  let mut logic = StageLogic::new(vec![], vec![conn]);
+  logic.set_out_handler(0, Box::new(ProbeSource { cancelled: cancelled.clone() }));
+  logic
+}
+
+fn sink<T: Send + 'static>(conn: usize, record: &Arc<Mutex<ProbeRecord>>, keep: fn(&mut ProbeRecord, T)) -> StageLogic {
+  let mut logic = StageLogic::new(vec![conn], vec![]);
+  logic.set_pre_start(|cx| cx.pull(IN).map_err(StreamError::from_protocol));
+  logic.set_in_handler(0, Box::new(ProbeSink { record: record.clone(), keep }));
+  logic
+}
+
+struct Harness {
+  graph: GraphInterpreter,
+  closing: TlsClosing,
+  engine: Arc<Mutex<EngineRecord>>,
+  cipher: Arc<Mutex<ProbeRecord>>,
+  plain: Arc<Mutex<ProbeRecord>>,
+  transport_in_cancelled: Arc<Mutex<bool>>,
+}
+
+impl Harness {
+  fn new(closing: TlsClosing) -> Self {
+    let engine = Arc::new(Mutex::new(EngineRecord::default()));
+    let factory_record = engine.clone();
+    let stage = TlsStage::new(closing, move || {
+      Ok(Box::new(ScriptedEngine { record: factory_record.clone() }) as Box<dyn TlsEnginePort>)
+    });
+    let attributes = Attributes::none();
+    let env = MaterializationEnv::empty();
+    let (tls, _) = stage
+      .create_logic_and_materialized_value(vec![0, 1], vec![2, 3], &CreateContext::new(&attributes, &env))
+      .expect("the logic of the stage");
+    let cipher = Arc::new(Mutex::new(ProbeRecord::default()));
+    let plain = Arc::new(Mutex::new(ProbeRecord::default()));
+    let transport_in_cancelled = Arc::default();
+    let mut graph = GraphInterpreter::new(
+      vec![
+        source(0, &Arc::default()),
+        source(1, &transport_in_cancelled),
+        tls,
+        sink::<ByteString>(2, &cipher, |record, _| record.ciphertext += 1),
+        sink::<TlsInbound>(3, &plain, |record, element| record.plaintext.push(element)),
+      ],
+      vec![
+        Connection::new(Some((PLAIN_SOURCE, 0)), Some((TLS, 0))),
+        Connection::new(Some((CIPHER_SOURCE, 0)), Some((TLS, 1))),
+        Connection::new(Some((TLS, 0)), Some((CIPHER_SINK, 0))),
+        Connection::new(Some((TLS, 1)), Some((PLAIN_SINK, 0))),
+      ],
+    );
+    graph.init();
+    graph.execute(EVENTS);
+    Self { graph, closing, engine, cipher, plain, transport_in_cancelled }
+  }
+
+  /// A stage whose handshake has finished.
+  fn established(closing: TlsClosing) -> Self {
+    let mut harness = Self::new(closing);
+    harness.receive(Unwrap::Finished);
+    harness
+  }
+
+  /// The closing mode is fixed when the stage is created, so another one needs another stage.
+  fn select(&mut self, cancel: bool, complete: bool) {
+    let modes = [TlsClosing::EagerClose, TlsClosing::IgnoreCancel, TlsClosing::IgnoreComplete, TlsClosing::IgnoreBoth];
+    let cancel = usize::from(cancel || self.closing.ignore_cancel());
+    let complete = usize::from(complete || self.closing.ignore_complete());
+    *self = Self::new(modes[cancel | complete << 1]);
+  }
+
+  fn on_probe(&mut self, stage: usize, signal: impl FnOnce(&mut StageContext<'_>)) {
+    self.graph.with_stage_context(stage, signal).expect("a running probe");
+    self.graph.execute(EVENTS);
+  }
+
+  /// Runs the queued turn of the stage, if there is one: a transition without a signal from outside.
+  fn turn(&mut self) {
+    self.graph.run_async_inputs(1, EVENTS);
+  }
+
+  /// Runs the stage until it waits for a signal.
+  fn rest(&mut self) {
+    while self.graph.run_async_inputs(1, EVENTS) > 0 {}
+  }
+
+  /// Sends one record to the stage, which must have asked for it.
+  fn receive(&mut self, unwrap: Unwrap) {
+    self.engine.lock().expect("probe").next_unwrap = Some(unwrap);
+    let len = if matches!(unwrap, Unwrap::Partial(_)) { 2 } else { 1 };
+    self.on_probe(CIPHER_SOURCE, |cx| {
+      cx.push(OUT, ByteString::from_array(b"rr", 0, len)).expect("the stage asks for a record");
+    });
+  }
+
+  fn receive_need_wrap(&mut self) {
+    for _ in 0..REENTRY_SCALE {
+      if self.asks_for_records() {
+        self.receive(Unwrap::NeedWrap);
+      }
+    }
+  }
+
+  fn asks_for_records(&mut self) -> bool {
+    self.graph.with_stage_context(CIPHER_SOURCE, |cx| cx.is_available_out(OUT)) == Some(true)
+  }
+
+  fn push_plaintext(&mut self, bytes: &[u8]) {
+    let bytes = ByteString::from_array(bytes, 0, bytes.len());
+    self.on_probe(PLAIN_SOURCE, |cx| cx.push(OUT, bytes).expect("the stage asks for plaintext"));
+  }
+
+  fn complete(&mut self, source: usize) {
+    self.on_probe(source, |cx| cx.complete(OUT));
+  }
+
+  fn cancel(&mut self, sink: usize) {
+    self.on_probe(sink, |cx| cx.cancel(IN, None));
+  }
+
+  fn apply(&mut self, action: &str) {
+    let not_handshaking = TlsHandshakeStatus::NotHandshaking;
+    match action {
+      | "Init" => *self = Self::new(TlsClosing::EagerClose),
+      | "SelectIgnoreCancel" => self.select(true, false),
+      | "SelectIgnoreComplete" => self.select(false, true),
+      | "HandshakeFinished" => self.receive(Unwrap::Finished),
+      | "FlushToUser" | "DiscardPlaintext" => {
+        self.receive(Unwrap::Plaintext(TlsEngineStatus::Ok, not_handshaking));
+      },
+      | "NeedUnwrap" => self.receive(Unwrap::Plaintext(TlsEngineStatus::Ok, TlsHandshakeStatus::NeedUnwrap)),
+      | "NeedTask" => self.receive(Unwrap::Plaintext(TlsEngineStatus::Ok, TlsHandshakeStatus::NeedTask)),
+      | "PartialOk" => self.receive(Unwrap::Partial(TlsEngineStatus::Ok)),
+      | "PartialUnderflow" => self.receive(Unwrap::Partial(TlsEngineStatus::BufferUnderflow)),
+      | "UnderflowWithPlaintext" => {
+        self.receive(Unwrap::Plaintext(TlsEngineStatus::BufferUnderflow, not_handshaking));
+      },
+      | "BufferOverflow" => self.receive(Unwrap::Overflow),
+      | "TransportInFinish" => self.complete(CIPHER_SOURCE),
+      | "PeerCloseNotify" => self.receive(Unwrap::CloseNotify(not_handshaking)),
+      | "PeerCloseNeedsWrap" => self.receive(Unwrap::CloseNotify(TlsHandshakeStatus::NeedWrap)),
+      | "EngineBreaksWhileAwaiting" => {
+        self.engine.lock().expect("probe").broken = true;
+        self.receive(Unwrap::Finished);
+      },
+      | "EngineBreaksInFlush" => {
+        self.engine.lock().expect("probe").broken = true;
+        self.turn();
+      },
+      | "FlushNeedsWrap" => {
+        self.engine.lock().expect("probe").extra_close_wraps = 1;
+        self.turn();
+      },
+      | "FlushStuck" => {
+        {
+          let mut engine = self.engine.lock().expect("probe");
+          engine.extra_close_wraps = 1;
+          engine.silent = true;
+        }
+        self.turn();
+      },
+      | "UnwrapNeedsWrap" => self.receive_need_wrap(),
+      | "UserPush" => self.push_plaintext(b"x"),
+      | "UserInFinish" => self.complete(PLAIN_SOURCE),
+      | "FailTls" => {
+        self.on_probe(PLAIN_SOURCE, |cx| cx.fail(OUT, StreamError::from_message("user input failed")));
+      },
+      | "UserOutCancel" | "CancelWhileTruncationPending" => self.cancel(PLAIN_SINK),
+      | "TransportOutCancel" => self.cancel(CIPHER_SINK),
+      | "WrapAccepted"
+      | "DrainFinished"
+      | "CloseOutboundOnUserFinish"
+      | "FlushCloseNotify"
+      | "RunTransportOutputCancelled"
+      | "DeliverTruncation"
+      | "CompleteStage" => self.turn(),
+      | "ReleaseBuffersAgain" => self.graph.try_abort(StreamError::from_message("shutdown after the stage closed")),
+      | other => panic!("the driver does not know the action `{other}`"),
+    }
+  }
+
+  fn seen(&self) -> Seen {
+    let engine = self.engine.lock().expect("probe");
+    let plain = self.plain.lock().expect("probe");
+    Seen {
+      wrapped: engine.plaintext_wraps,
+      plaintext: plain.plaintext.iter().filter(|event| matches!(event, TlsInbound::SessionBytes(_))).count(),
+      outbound_done: engine.close_outbound_calls > 0,
+      inbound_done: engine.inbound_done,
+      close_inbound_calls: engine.close_inbound_calls,
+      truncation_reported: plain.plaintext.contains(&TlsInbound::SessionTruncated),
+      transport_in_cancelled: *self.transport_in_cancelled.lock().expect("probe"),
+      stage_closed: self.graph.stage(TLS).is_finalized(),
+      failed: plain.failed || self.cipher.lock().expect("probe").failed,
+      buffer_releases: engine.drops,
+      close_wraps: engine.close_wraps,
+    }
+  }
+
+  /// Whether the stage still waits for the peer.
+  fn waits_for_the_peer(&self) -> bool {
+    let seen = self.seen();
+    !seen.transport_in_cancelled && !seen.stage_closed
+  }
+}
+
+struct TlsDriver {
+  harness: Harness,
+}
+
+impl Default for TlsDriver {
+  fn default() -> Self {
+    Self { harness: Harness::new(TlsClosing::EagerClose) }
+  }
+}
+
+impl ReplayDriver for TlsDriver {
+  type State = Seen;
+
+  fn config() -> ReplayConfig {
+    ReplayConfig { state: &["state"], nondet: &["lastAction"] }
+  }
+
+  fn step(&mut self, step: &dyn StepView) -> QuintResult {
+    self.harness.apply(step.action_taken());
+    Ok(())
+  }
+
+  fn observe_state(&self) -> QuintResult<Self::State> {
+    Ok(self.harness.seen())
+  }
+}
+
+impl Driver for TlsDriver {
+  type State = Seen;
+
+  fn config() -> Config {
+    <Self as ReplayDriver>::config().into()
+  }
+
+  fn step(&mut self, step: &Step) -> QuintResult {
+    ReplayDriver::step(self, step)
+  }
+}
+
+impl State<TlsDriver> for Seen {
+  fn from_driver(driver: &TlsDriver) -> QuintResult<Self> {
+    driver.observe_state()
+  }
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn io_tls_runs_replay() {
+  replay_mbt(SPEC, RUNS, TlsDriver::default);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn io_tls_rejects_bug_runs() {
+  assert_rejects_run_mutants(SPEC, BUG_RUNS, TlsDriver::default);
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn io_tls_rejects_engine_mutants() {
+  assert_rejects_run_mutants(SPEC, ENGINE_MUTANTS, TlsDriver::default);
+}
+
+/// The same from the cached traces, which need no quint, so that a plain `cargo test` notices a divergence.
+#[test]
+fn io_tls_follows_the_cached_runs() {
+  replay_cached_runs(CACHE, RUNS, TlsDriver::default);
+}
+
+#[test]
+fn io_tls_rejects_the_cached_mutants() {
+  assert_rejects_cached_run_mutants(CACHE, BUG_RUNS, TlsDriver::default);
+  assert_rejects_cached_run_mutants(CACHE, ENGINE_MUTANTS, TlsDriver::default);
+}
+
+const CLOSINGS: [TlsClosing; 4] =
+  [TlsClosing::EagerClose, TlsClosing::IgnoreCancel, TlsClosing::IgnoreComplete, TlsClosing::IgnoreBoth];
+const PEER_CLOSES: Unwrap = Unwrap::CloseNotify(TlsHandshakeStatus::NotHandshaking);
+
+/// `TlsGraphStage.scala:341-348`, `540-544`.
+#[test]
+fn close_notify_of_the_peer_completes_the_stage() {
+  for closing in CLOSINGS {
+    let mut harness = Harness::established(closing);
+    harness.receive(PEER_CLOSES);
+    harness.rest();
+    let seen = harness.seen();
+    assert_eq!((seen.stage_closed, seen.failed, seen.truncation_reported), (true, false, false), "{closing:?}");
+    assert!(seen.transport_in_cancelled, "{closing:?}");
+  }
+}
+
+/// Each wrap waits for demand, and only `CLOSED` ends the flush (`outboundHalfClosedReady`, `doWrap`,
+/// `TlsGraphStage.scala:315-319`, `447-466`).
+#[test]
+fn close_notify_of_the_peer_waits_for_every_wrap_the_engine_needs() {
+  for closing in CLOSINGS {
+    let mut harness = Harness::established(closing);
+    harness.engine.lock().expect("probe").extra_close_wraps = 1;
+    harness.cipher.lock().expect("probe").hold = true;
+    harness.receive(Unwrap::CloseNotify(TlsHandshakeStatus::NeedWrap));
+    harness.rest();
+    assert_eq!(harness.engine.lock().expect("probe").close_wraps, 1, "{closing:?}");
+    assert!(harness.waits_for_the_peer(), "{closing:?}: {:?}", harness.seen());
+    harness.on_probe(CIPHER_SINK, |cx| cx.pull(IN).expect("a pull"));
+    harness.rest();
+    let seen = harness.seen();
+    assert_eq!((seen.stage_closed, seen.failed), (true, false), "{closing:?}");
+    assert_eq!(harness.engine.lock().expect("probe").close_wraps, 2, "{closing:?}");
+    assert_eq!(harness.cipher.lock().expect("probe").ciphertext, 2, "{closing:?}");
+  }
+}
+
+/// The other ways into the flush: a cancel, the end of the transport input, and either of them behind the end
+/// of the plaintext input (`TlsGraphStage.scala:341-373`).
+#[test]
+fn every_flush_waits_for_every_wrap_the_engine_needs() {
+  for (finish_first, signal) in [(false, PLAIN_SINK), (true, PLAIN_SINK), (false, CIPHER_SOURCE), (true, CIPHER_SOURCE)]
+  {
+    let mut harness = Harness::established(TlsClosing::EagerClose);
+    harness.engine.lock().expect("probe").extra_close_wraps = 1;
+    harness.cipher.lock().expect("probe").hold = true;
+    if finish_first {
+      harness.complete(PLAIN_SOURCE);
+      harness.rest();
+    }
+    let ends = signal == CIPHER_SOURCE;
+    if ends {
+      harness.complete(CIPHER_SOURCE);
+    } else {
+      harness.cancel(PLAIN_SINK);
+    }
+    harness.rest();
+    assert!(!harness.seen().stage_closed, "{finish_first} {signal}");
+    harness.on_probe(CIPHER_SINK, |cx| cx.pull(IN).expect("a pull"));
+    harness.rest();
+    assert_eq!(harness.cipher.lock().expect("probe").ciphertext, 2, "{finish_first} {signal}");
+    assert_eq!((harness.seen().stage_closed, harness.seen().failed), (ends, false), "{finish_first} {signal}");
+  }
+}
+
+/// `SSLEngine trying to loop NEED_WRAP without producing output` (`TlsGraphStage.scala:457-459`).
+#[test]
+fn flush_without_output_that_needs_another_wrap_fails_the_stage() {
+  let mut harness = Harness::established(TlsClosing::EagerClose);
+  {
+    let mut engine = harness.engine.lock().expect("probe");
+    engine.extra_close_wraps = 1;
+    engine.silent = true;
+  }
+  harness.receive(Unwrap::CloseNotify(TlsHandshakeStatus::NeedWrap));
+  harness.rest();
+  let seen = harness.seen();
+  assert_eq!((seen.stage_closed, seen.failed, seen.buffer_releases), (true, true, 1));
+}
+
+/// The second signal closes the outbound side in every mode that kept it open (`TlsGraphStage.scala:359-373`,
+/// `SslTlsOptions.scala:94-159`).
+#[test]
+fn cancel_after_an_ignored_completion_closes_the_outbound_side() {
+  for closing in [TlsClosing::IgnoreComplete, TlsClosing::IgnoreBoth] {
+    let mut harness = Harness::established(closing);
+    harness.complete(PLAIN_SOURCE);
+    harness.rest();
+    assert!(!harness.seen().outbound_done, "{closing:?}");
+    harness.cancel(PLAIN_SINK);
+    harness.rest();
+    assert!(harness.seen().outbound_done && harness.waits_for_the_peer(), "{closing:?}: {:?}", harness.seen());
+    harness.receive(PEER_CLOSES);
+    harness.rest();
+    assert!(harness.seen().stage_closed, "{closing:?}");
+  }
+}
+
+/// `TlsGraphStage.scala:447-476`, `330-334`.
+#[test]
+fn stage_waits_for_the_close_notify_of_the_peer_after_a_cancel() {
+  let mut harness = Harness::established(TlsClosing::EagerClose);
+  harness.cancel(PLAIN_SINK);
+  harness.rest();
+  assert!(harness.seen().outbound_done && harness.waits_for_the_peer(), "{:?}", harness.seen());
+  harness.receive(Unwrap::Plaintext(TlsEngineStatus::Ok, TlsHandshakeStatus::NotHandshaking));
+  harness.rest();
+  assert!(harness.waits_for_the_peer() && harness.seen().plaintext == 0, "{:?}", harness.seen());
+  harness.receive(PEER_CLOSES);
+  harness.rest();
+  let seen = harness.seen();
+  assert_eq!((seen.stage_closed, seen.failed, seen.buffer_releases), (true, false, 1));
+}
+
+/// A stage that held back its demand for records asks for them once the plaintext output cancels
+/// (`pullInputs`, `TlsGraphStage.scala:336-339`).
+#[test]
+fn cancel_of_a_slow_plaintext_output_asks_for_the_close_notify() {
+  let mut harness = Harness::established(TlsClosing::EagerClose);
+  harness.plain.lock().expect("probe").hold = true;
+  harness.receive(Unwrap::Plaintext(TlsEngineStatus::Ok, TlsHandshakeStatus::NotHandshaking));
+  assert!(!harness.asks_for_records());
+  harness.cancel(PLAIN_SINK);
+  harness.rest();
+  assert!(harness.waits_for_the_peer());
+  harness.receive(PEER_CLOSES);
+  harness.rest();
+  assert!(harness.seen().stage_closed);
+}
+
+/// A `close_notify` that arrives before our own is flushed is read behind the flush (`awaitingCloseReady`,
+/// `TlsGraphStage.scala:330-331`).
+#[test]
+fn close_notify_held_during_the_flush_ends_the_wait() {
+  let mut harness = Harness::established(TlsClosing::EagerClose);
+  harness.cancel(PLAIN_SINK);
+  harness.receive(PEER_CLOSES);
+  harness.complete(CIPHER_SOURCE);
+  assert!(!harness.seen().inbound_done);
+  harness.rest();
+  let seen = harness.seen();
+  assert_eq!((seen.inbound_done, seen.stage_closed, seen.failed), (true, true, false));
+}
+
+/// `drain accepted plaintext when transport input completes during cancellation`
+/// (`TlsGraphStageIsolatedSpec.scala:835-847`).
+#[test]
+fn end_of_the_transport_input_does_not_cut_off_the_drain() {
+  let mut harness = Harness::established(TlsClosing::EagerClose);
+  harness.push_plaintext(b"x");
+  harness.cancel(PLAIN_SINK);
+  harness.complete(CIPHER_SOURCE);
+  assert_eq!(harness.seen().wrapped, 0);
+  harness.rest();
+  let seen = harness.seen();
+  assert_eq!((seen.wrapped, seen.stage_closed, seen.failed), (1, true, false));
+}
+
+/// `terminate when both outputs are cancelled` (`TlsGraphStageIsolatedSpec.scala:852-860`,
+/// `TlsTransportOutputCancelSpec.scala:427-436`).
+#[test]
+fn cancel_of_both_outputs_ends_the_wait() {
+  for closing in CLOSINGS {
+    let mut harness = Harness::established(closing);
+    harness.cancel(PLAIN_SINK);
+    harness.rest();
+    harness.cancel(CIPHER_SINK);
+    harness.rest();
+    assert!(harness.seen().stage_closed && !harness.seen().truncation_reported, "{closing:?}");
+  }
+}
+
+#[test]
+fn io_tls_reports_truncation_when_transport_input_ends_without_close_notify() {
+  let mut harness = Harness::established(TlsClosing::EagerClose);
+  harness.complete(CIPHER_SOURCE);
+  assert_eq!(harness.plain.lock().expect("probe").plaintext, vec![TlsInbound::SessionTruncated]);
+  harness.rest();
+  let seen = harness.seen();
+  assert_eq!((seen.outbound_done, seen.stage_closed, seen.buffer_releases), (true, true, 1));
+}
+
+#[test]
+fn io_tls_keeps_the_plaintext_a_partial_wrap_did_not_consume() {
+  let mut harness = Harness::established(TlsClosing::EagerClose);
+  harness.engine.lock().expect("probe").wrap_limit = Some(1);
+  harness.push_plaintext(b"xy");
+  harness.turn();
+  assert_eq!(harness.seen().wrapped, 1);
+  harness.turn();
+  assert_eq!(harness.seen().wrapped, 2);
+  harness.rest();
+  assert_eq!(harness.seen().wrapped, 2);
+}
+
+#[test]
+fn io_tls_keeps_need_wrap_plaintext_handshake_finished_by_wrap_and_plaintext_backpressure() {
+  let mut harness = Harness::new(TlsClosing::EagerClose);
+  harness.engine.lock().expect("probe").wrap_finishes = true;
+  harness.plain.lock().expect("probe").hold = true;
+  harness.receive(Unwrap::Plaintext(TlsEngineStatus::Ok, TlsHandshakeStatus::NeedWrap));
+  assert_eq!(
+    harness.plain.lock().expect("probe").plaintext,
+    vec![TlsInbound::SessionBytes(ByteString::from_array(b"p", 0, 1))]
+  );
+  assert!(!harness.asks_for_records());
+  harness.on_probe(PLAIN_SINK, |cx| cx.pull(IN).expect("a pull"));
+  assert!(harness.asks_for_records());
+  // The handshake has finished: the stage wraps plaintext.
+  harness.push_plaintext(b"x");
+  harness.rest();
+  assert_eq!(harness.seen().wrapped, 1);
+}
