@@ -1,7 +1,8 @@
 import WheelFiling.Funs
 
-/-! Proofs of the decisions of a scheduler step on a time read before the wheel lock (#2276):
-`WheelSlot::for_task`, `WheelSlot::reaches`, `tasks_to_file` and `sleep_before_tick`
+/-! Proofs of the decisions of the scheduler on a time read before the wheel lock (#2276): those of a
+step and of a call, `WheelSlot::for_task`, `WheelSlot::reaches` and `sleep_before_tick`, and that of a
+scheduling call alone (`SchedulerInner::file_queue`), `tasks_to_file`
 (`crates/actor/kernel-domain/src/actor/`), extracted by Aeneas into `WheelFiling.Funs`, against
 the rules of `crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt`:
 
