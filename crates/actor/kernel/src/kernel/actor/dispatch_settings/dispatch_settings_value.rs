@@ -23,6 +23,7 @@ use alloc::{
   vec::Vec,
 };
 
+use fraktor_actor_kernel_domain::dispatch::DispatcherLookupVerdict;
 use fraktor_actor_port::executor::ExecutorSettings;
 
 use super::{
@@ -477,14 +478,19 @@ impl DispatchSettings {
       if let Some(definition) = self.dispatchers.get(current) {
         return Ok(Some((current, Some(*definition))));
       }
-      let Some(target) = self.dispatcher_aliases.get(current).map(String::as_str).or_else(|| {
-        (current == STREAM_BLOCKING_IO_DISPATCHER
-          && !fallback_exists(current)
+      let configured_alias = self.dispatcher_aliases.get(current).map(String::as_str);
+      let is_stream_blocking_io = current == STREAM_BLOCKING_IO_DISPATCHER;
+      let follows_builtin = DispatcherLookupVerdict::follows_builtin_blocking_io_alias(
+        is_stream_blocking_io,
+        configured_alias.is_some(),
+        is_stream_blocking_io && fallback_exists(current),
+        is_stream_blocking_io
           && (fallback_exists(DEFAULT_BLOCKING_IO_DISPATCHER_ID)
             || self.dispatchers.contains_key(DEFAULT_BLOCKING_IO_DISPATCHER_ID)
-            || self.dispatcher_aliases.contains_key(DEFAULT_BLOCKING_IO_DISPATCHER_ID)))
-        .then_some(DEFAULT_BLOCKING_IO_DISPATCHER_ID)
-      }) else {
+            || self.dispatcher_aliases.contains_key(DEFAULT_BLOCKING_IO_DISPATCHER_ID)),
+      );
+      let next = if follows_builtin { Some(DEFAULT_BLOCKING_IO_DISPATCHER_ID) } else { configured_alias };
+      let Some(target) = next else {
         if current == name {
           return Ok(None);
         }

@@ -3962,7 +3962,14 @@
   },
   "stream-blocking-io-dispatcher": {
     "lean": [
-      "tools/lean/product/StreamDomain/Proofs.lean#dispatcher_override_wins"
+      "tools/lean/product/StreamDomain/Proofs.lean#dispatcher_override_wins",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#follows_builtin_blocking_io_alias_refines",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#stream_blocking_io_follows_reference_alias",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#user_alias_precedes_reference_alias",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#registered_dispatcher_precedes_reference_alias",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#other_ids_never_follow_reference_alias",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#refutes_mutant_ignores_user_alias",
+      "tools/lean/product/DispatcherResolution/Proofs.lean#refutes_mutant_ignores_registration"
     ],
     "mbt": [
       "stream-blocking-io-dispatcher"
@@ -3973,7 +3980,7 @@
       "crates/stream/kernel/specs/interface/blocking_io_dispatcher_contract.qnt#runIsAsyncIsland",
       "crates/stream/kernel/specs/interface/blocking_io_dispatcher_contract.qnt#blockingReadStillEmits"
     ],
-    "scope": "Blocking IO stages (FileSourceStage, FileSinkStage, InputStreamSourceStage, OutputStreamSinkStage, UnfoldResourceSourceAsync) default to ActorAttributes.IODispatcher (pekko.stream.materializer.blocking-io-dispatcher -> pekko.actor.default-blocking-io-dispatcher) in an isolated async island, support explicit dispatcher overrides and custom alias redirects, and emit before blocking reads (#2790)."
+    "scope": "Blocking IO stages (FileSourceStage, FileSinkStage, InputStreamSourceStage, OutputStreamSinkStage, UnfoldResourceSourceAsync) default to ActorAttributes.IODispatcher (pekko.stream.materializer.blocking-io-dispatcher -> pekko.actor.default-blocking-io-dispatcher) in an isolated async island, support explicit dispatcher overrides and custom alias redirects, and emit before blocking reads (#2790). The lookup follows the built-in alias as DispatcherLookupVerdict::follows_builtin_blocking_io_alias decides; Lean proves that decision for every input."
   },
   "stream-blueprint-reuse": {
     "lean": [

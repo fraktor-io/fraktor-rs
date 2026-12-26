@@ -3875,7 +3875,7 @@ def dispatch.dispatcher_lookup_verdict.DispatcherLookupVerdict.is_builtin
   | dispatch.dispatcher_ref.DispatcherRef.Custom => ok false
 
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_lookup_verdict::resolve_inherited_props]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_lookup_verdict.rs', lines 102:0-107:1 -/
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_lookup_verdict.rs', lines 122:0-127:1 -/
 def dispatch.dispatcher_lookup_verdict.resolve_inherited_props
   (props : dispatch.dispatcher_ref.DispatcherRef) :
   Result dispatch.dispatcher_ref.DispatcherRef
@@ -3895,7 +3895,7 @@ def dispatch.dispatcher_lookup_verdict.resolve_inherited_props
     ok dispatch.dispatcher_ref.DispatcherRef.Custom
 
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_lookup_verdict::resolve_inherited_parent]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_lookup_verdict.rs', lines 95:0-100:1 -/
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_lookup_verdict.rs', lines 115:0-120:1 -/
 def dispatch.dispatcher_lookup_verdict.resolve_inherited_parent
   (parent : dispatch.dispatcher_ref.DispatcherRef) :
   Result dispatch.dispatcher_ref.DispatcherRef
@@ -3934,8 +3934,26 @@ def
   | dispatch.dispatcher_selection.DispatcherSelection.UseDefault =>
     ok dispatch.dispatcher_ref.DispatcherRef.Default
 
+/-- [fraktor_actor_kernel_domain::dispatch::dispatcher_lookup_verdict::{fraktor_actor_kernel_domain::dispatch::dispatcher_lookup_verdict::DispatcherLookupVerdict}::follows_builtin_blocking_io_alias]:
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_lookup_verdict.rs', lines 85:2-92:3
+    Visibility: public -/
+def
+  dispatch.dispatcher_lookup_verdict.DispatcherLookupVerdict.follows_builtin_blocking_io_alias
+  (is_stream_blocking_io : Bool) (has_configured_alias : Bool)
+  (is_registered : Bool) (is_target_known : Bool) :
+  Result Bool
+  := do
+  if is_stream_blocking_io
+  then
+    if has_configured_alias
+    then ok false
+    else if is_registered
+         then ok false
+         else ok is_target_known
+  else ok false
+
 /-- [fraktor_actor_kernel_domain::dispatch::dispatcher_lookup_verdict::{fraktor_actor_kernel_domain::dispatch::dispatcher_lookup_verdict::DispatcherLookupVerdict}::verify]:
-    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_lookup_verdict.rs', lines 77:2-92:3
+    Source: 'crates/actor/kernel-domain/src/dispatch/dispatcher_lookup_verdict.rs', lines 97:2-112:3
     Visibility: public -/
 def dispatch.dispatcher_lookup_verdict.DispatcherLookupVerdict.verify
   (dispatcher : dispatch.dispatcher_ref.DispatcherRef)
