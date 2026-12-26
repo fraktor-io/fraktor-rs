@@ -3,6 +3,7 @@
 //! One definition in the merge stack of a field.
 
 use alloc::rc::Rc;
+use core::ptr;
 
 use crate::{resolve::layer_stack::LayerStack, value::ConfigValue};
 
@@ -18,6 +19,20 @@ pub(crate) enum Layer<'a> {
 }
 
 impl Layer<'_> {
+  /// Returns `true` when both layers are the same definition, in any scope.
+  pub(crate) fn same_definition(&self, other: &Self) -> bool {
+    match (self, other) {
+      | (Self::Written { value: left, .. }, Self::Written { value: right, .. }) => ptr::eq(*left, *right),
+      | (Self::Copied(left), Self::Copied(right)) => {
+        left.layers.len() == right.layers.len() && right.ends_with_definitions_of(left)
+      },
+      | (Self::Resolved { value: left, .. }, Self::Resolved { value: right, .. }) => {
+        Rc::ptr_eq(left, right) || left == right
+      },
+      | _ => false,
+    }
+  }
+
   /// Returns `true` when no layer below this one can contribute to the field.
   pub(crate) fn hides_layers_below(&self) -> bool {
     let value = match self {

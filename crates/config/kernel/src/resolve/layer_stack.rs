@@ -17,3 +17,13 @@ pub(crate) struct LayerStack<'a> {
   pub(crate) restricted: bool,
   pub(crate) layers: Vec<Layer<'a>>,
 }
+
+impl LayerStack<'_> {
+  /// Returns `true` when the definitions of `lower` are the earliest definitions of this stack.
+  pub(crate) fn ends_with_definitions_of(&self, lower: &Self) -> bool {
+    let start = self.layers.len().checked_sub(lower.layers.len());
+    start.is_some_and(|start| {
+      self.layers[start..].iter().zip(&lower.layers).all(|(own, other)| own.same_definition(other))
+    })
+  }
+}

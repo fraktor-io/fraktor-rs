@@ -85,6 +85,16 @@ fn required_self_references_without_an_earlier_value_are_cycles() {
   ]);
 }
 
+// `a.x` has two merge stacks: its own definitions, and those below `${?c}` that `a` gives it. A shorter
+// one of them does not replace the other, so `a.x` keeps the one value of its last definition `${?c.x}`.
+#[test]
+fn restrictions_from_unrelated_merge_stacks_do_not_replace_each_other() {
+  assert_outcomes(&[
+    ("a=${?c}\na.x={}\na.x=${?c.x}\nc.x=[${?a}]", r#"{"a":{"x":[]},"c":{"x":[]}}"#),
+    ("b=${?a}\nb={x=${?b.x}}\nb.x=${?a.x}\na.x=[${?b}]", r#"{"a":{"x":[]},"b":{"x":[]}}"#),
+  ]);
+}
+
 // The native recursion is bounded, so a long chain of self references fails instead of overflowing.
 #[test]
 fn long_self_reference_chains_fail_with_a_limit() {

@@ -662,8 +662,9 @@ impl<'a> Resolver<'a> {
       return;
     };
     if let Ok(slot @ ResolvedSlot::Value(_)) = self.resolve_stack(&field) {
-      self.memo.define(EvaluationKey::Stack(document.id), slot);
-      self.define_targets(&field, seen);
+      if self.memo.define(EvaluationKey::Stack(document.id), &field, slot) {
+        self.define_targets(&field, seen);
+      }
     }
   }
 

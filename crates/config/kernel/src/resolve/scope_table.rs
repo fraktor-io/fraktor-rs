@@ -157,13 +157,20 @@ impl<'a> ScopeTable<'a> {
   }
 }
 
+/// Replaces the restriction of `path` when the new one shows less of the same merge stack.
+///
+/// Layer counts of unrelated stacks do not compare. A shorter one of them can show a definition that
+/// the current restriction hides, so the current one stays.
 fn narrow<'a>(
   restrictions: &mut Restrictions<'a>,
   path: ConfigPath,
   restriction: LookupRestriction,
   visible: Rc<LayerStack<'a>>,
 ) {
-  if restrictions.get(&path).is_none_or(|(current, _)| restriction.narrows(*current)) {
+  if restrictions
+    .get(&path)
+    .is_none_or(|(current, shown)| restriction.narrows(*current) && shown.ends_with_definitions_of(&visible))
+  {
     restrictions.insert(path, (restriction, visible));
   }
 }
