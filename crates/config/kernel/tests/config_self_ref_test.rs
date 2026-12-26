@@ -618,3 +618,44 @@ fn a_target_completed_by_a_broken_cycle_keeps_its_value() {
   let absent = resolve_err("a={x=1}\na={x=${b}}\nb={p=${?a}, q=2}\nc=${b.p}");
   assert!(matches!(absent, ConfigError::UnresolvedSubstitution { ref path, .. } if path == "b.p"), "absent={absent:?}");
 }
+
+// `HOCON.md` lines 847-848: a substitution has the final value of its path. The merge stack of `z` has
+// nothing to do with `a` and `b`, so a reference inside it reads their completed values (PR #2984
+// review).
+#[test]
+fn completed_targets_are_reused_inside_unrelated_windows() {
+  for (hocon, expected) in [
+    ("b=${a}\nb={}\na={x=${?b}}\nz={}\nz={v=${a}} ${?missing}", r#"{"a":{},"b":{},"z":{"v":{}}}"#),
+    // The same document without a window around the reference.
+    ("b=${a}\nb={}\na={x=${?b}}\nz={v=${a}}", r#"{"a":{},"b":{},"z":{"v":{}}}"#),
+    // The reference is a layer or an array element of the unrelated stack.
+    ("b=${a}\nb={}\na={x=${?b}}\nz={}\nz=${a}", r#"{"a":{},"b":{},"z":{}}"#),
+    ("b=${a}\nb={}\na={x=${?b}}\nz=[]\nz=${z} [${a}]", r#"{"a":{},"b":{},"z":[{}]}"#),
+    // The completed object is a field of another object.
+    ("o={b=${o.a}, a={x=${?o.b}}}\no.b={}\nz={}\nz={v=${o.a}} ${?missing}", r#"{"o":{"a":{},"b":{}},"z":{"v":{}}}"#),
+    // `a` reads a field of `z` from inside an object there, which looks forward as everywhere else.
+    (
+      "b=${a}\nb={}\na={x=${?b}, y=${?z.k}}\nz={k=1}\nz={v=${a}} ${?missing}",
+      r#"{"a":{"y":1},"b":{"y":1},"z":{"k":1,"v":{"y":1}}}"#,
+    ),
+    // Evaluated again, `c` would merge an array with an object and fail.
+    ("a=[${?c}]\nc=${?a} {y=2}\nz={}\nz={v=${?c}} ${?missing}", r#"{"a":[{"y":2}],"c":{"y":2},"z":{"v":{"y":2}}}"#),
+  ] {
+    assert_eq!(resolve(hocon).root().to_string(), expected, "hocon=`{hocon}`");
+  }
+
+  // The window of the merged field changes `a`, so `a` is evaluated again there. The reference to `a`
+  // inside it is still a cycle, and does not read the completed `a`.
+  for (hocon, expected) in [
+    ("c={x=1}\na=${?b.x}\na={y=${?a}}\nb=${?a}\nb={x=1}", r#"{"a":{},"b":{"x":1},"c":{"x":1}}"#),
+    ("c=${?a}\na=${?a}\na={x=${?a}}\nc={}\na=${?c.x}", r#"{"a":{},"c":{}}"#),
+    ("c=${?b}\nb={x=${?b}}\nb=${?c.x}\nc=${?b}", r#"{"b":{},"c":{}}"#),
+  ] {
+    assert_eq!(resolve(hocon).root().to_string(), expected, "hocon=`{hocon}`");
+  }
+
+  // `b` reads `a`, so the window of `a` decides, although `b` is completed first.
+  let related = resolve("0=${b}\na=\"p\"\na=${b}\"q\"\nb=${a}\"r\"");
+  let fields = ["a", "b"].map(|path| related.get_string(path).unwrap());
+  assert_eq!(fields, ["prq", "prqr"]);
+}

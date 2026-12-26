@@ -5,7 +5,7 @@
 
 use fraktor_config_domain::resolve::{
   ExpansionBudget, ExpansionError, LayerWindow, OpenWindow, ResolveVerdict, StackWindow, TargetRetention, VisitError,
-  VisitStack, WindowReads,
+  VisitStack, WindowReads, WindowRelevance,
 };
 
 #[test]
@@ -285,4 +285,19 @@ fn window_reads_keep_the_outermost_look_of_each_kind() {
   assert_eq!(seen(nothing.merged(value.with_read(2, false))), both);
   assert_eq!(value.merged(unread), value);
   assert_eq!(unread.merged(value), value);
+}
+
+#[test]
+fn a_window_is_relevant_only_where_it_can_show_an_earlier_definition() {
+  for is_direct in [false, true] {
+    let decide = |below, above| WindowRelevance::decide(below, above, is_direct);
+    // The window belongs to another path.
+    assert_eq!(decide(false, false), WindowRelevance::Irrelevant);
+    // It belongs to the path itself, or to a field below it.
+    assert_eq!(decide(true, true), WindowRelevance::Relevant);
+    assert_eq!(decide(true, false), WindowRelevance::Relevant);
+    // It belongs to an object around the path.
+    let around = if is_direct { WindowRelevance::Relevant } else { WindowRelevance::Irrelevant };
+    assert_eq!(decide(false, true), around);
+  }
 }

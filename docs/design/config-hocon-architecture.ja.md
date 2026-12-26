@@ -115,6 +115,7 @@ crates/config/domain/src/
 | `OpenWindow` | 評価している途中の定義に、もう一度入ったかを決める：同じ定義で、ほかのどのフィールドもそのときと同じ定義を見せている場合 | `ConfigResolve` | 定義にもう一度入ったとされるのは、文書全体が前と同じ状況に戻ったときにちょうど限られ、最も内側の窓が返る。評価していない定義が循環になることはない。 |
 | `WindowReads` | 置換の参照先が後ろ向きに読んだ窓のうち、最も外側のものを記録する。値が見つかった読みと、見つからなかった読みを分けて持つ | `ConfigResolve` | どの読みも、その種類のまま数えられ、失われない。内側の参照先の読みは合算される。 |
 | `TargetRetention` | 置換の参照先の結果を、どこでも使う値として残すかを決める：外側で開いている窓から値を得たとき、または、循環を切ったかその窓に値がなかったために、欠けた環そのものであるときは残さない | `ConfigResolve` | 結果が残るのは、この 2 つの場合を除いたときにちょうど限られる。循環を切っても、窓に値がなくても、値のある参照先の結果は捨てない。 |
+| `WindowRelevance` | 開いている窓が、決まった参照先の読むパスの値を変えうるかを決める：窓がそのパスかその下のフィールドのものであるとき、または、置換がその定義の直接の部分になっている、外側のオブジェクトのものであるとき | `ConfigResolve` | 窓が関わるのは、そのパスかその下のパスへの参照が、その窓で後ろ向きに読みうるときにちょうど限られる。 |
 | `ExpansionBudget` | 解決したバイト数と解決の手数に上限を設け、置換の広がり（`a = ${b}${b}`、`b = ${c}${c}`、…）をメモリの枯渇ではなく誤りにする | `ConfigResolve` | 積み上げたバイト数と手数は上限を超えない。使い切った状態は戻らない。 |
 | `ForceKeyMangling` | `CONFIG_FORCE_` の接頭辞を持つ環境変数の名前を、呼び出し側のバッファに設定のパスとして書く。左から読み、長い並びを先に当て、`___` を `_`、`__` を `-`、`_` を `.` にする（`README.md` の "Optional system or env variable overrides"） | `ConfigEnv` | 接頭辞の無い名前は何も生まない。出力の長さは入力の長さ以下である。3 つの並びの規則が成り立つ。 |
 | `ListIndexProbe` | `${NAME[]}` について `NAME_0`、`NAME_1`、… を順に調べ、最初に欠けた添字で止まる（`HOCON.md` の "List values from environment variables"） | `ConfigEnv` | 最初の欠けで止まる。集めた数は欠けた添字に等しい。 |
@@ -188,7 +189,7 @@ pub struct Config { root: ConfigObject }   // the query surface
 - `with_fallback` は `MergeDecision` に従う。未解決の勝者は `DelayedMerge` を作るので、あとの `resolve()` はスタック全体を見る（`HOCON.md` の "Duplicate keys and object merging"、"Config object merging and file merging"）。
 - `resolve(options)` は遅延で、節ごとに結果を覚える。処理中の節の `VisitStack` と `ExpansionBudget` を持つ。
 - 自分を参照するフィールド（`path = ${path}":/bin"`）は、マージのスタックのうち自分の定義より下の部分である `StackWindow` に対して解決する。`a += b` は `a = ${?a} [b]` に読み替える（`HOCON.md` の "Self-Referential Substitutions"、"The `+=` field separator"）。
-- マージのスタックにある置換は、出現ごとに、自己参照の窓 1 つにつき 1 回だけ解決し、その窓が閉じるまで結果を保持する。そのため `a = 1, b = 2, a = ${b}, b = ${a}` では両方のフィールドが同じ値になる。評価中の定義に、同じ窓が開いたまま再び入ったときは循環とする。置換の参照先に値が決まれば、その中の省略可能な置換を循環を切るために省いたときも、その値をどこでも使う。`a = { x = ${b} }, b = [${?a}]` では `a.x` も `b` も `[]` になる（`HOCON.md` の "Self-Referential Substitutions"）。
+- マージのスタックにある置換は、出現ごとに、自己参照の窓 1 つにつき 1 回だけ解決し、その窓が閉じるまで結果を保持する。そのため `a = 1, b = 2, a = ${b}, b = ${a}` では両方のフィールドが同じ値になる。評価中の定義に、同じ窓が開いたまま再び入ったときは循環とする。置換の参照先に値が決まれば、その中の省略可能な置換を循環を切るために省いたときも、その値をどこでも使う。`a = { x = ${b} }, b = [${?a}]` では `a.x` も `b` も `[]` になる（`HOCON.md` の "Self-Referential Substitutions"）。 決まった参照先の値は、参照先が読むものをその窓が変えうる場合を除いて、窓の中でも使う。`b = ${a}, b = {}, a = { x = ${?b} }, z = {}, z = { v = ${a} } ${?missing}` では `a` も `z.v` も `{}` になる。
 - 木に無い置換は、`ResolveOptions::use_env_fallback` を設定したとき `EnvProvider` を通して環境変数に頼る。木にある値は、`null` であっても環境変数に頼ることを止める（`HOCON.md` の "Substitution fallback to environment variables"）。
 - `ResolveOptions::allow_unresolved` は、解決できない置換を失敗させずにそのまま残す。
 - include の処理は、`HOCON.md` の "Include semantics: substitution" のとおり、読み込んだオブジェクトの置換を include した位置に合わせて相対化する。

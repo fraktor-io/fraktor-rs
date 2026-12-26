@@ -552,4 +552,21 @@ def resolve.window_reads.WindowReads.merged
   let o1 ← resolve.window_reads.WindowReads.lowest self.missing inner.missing
   ok { value := o, missing := o1 }
 
+/-- [fraktor_config_domain::resolve::window_relevance::{fraktor_config_domain::resolve::window_relevance::WindowRelevance}::decide]:
+    Source: 'crates/config/domain/src/resolve/window_relevance.rs', lines 22:2-28:3
+    Visibility: public -/
+def resolve.window_relevance.WindowRelevance.decide
+  (window_at_or_below : Bool) (window_at_or_above : Bool) (is_direct : Bool) :
+  Result resolve.window_relevance.WindowRelevance
+  := do
+  if window_at_or_below
+  then ok resolve.window_relevance.WindowRelevance.Relevant
+  else
+    if window_at_or_above
+    then
+      if is_direct
+      then ok resolve.window_relevance.WindowRelevance.Relevant
+      else ok resolve.window_relevance.WindowRelevance.Irrelevant
+    else ok resolve.window_relevance.WindowRelevance.Irrelevant
+
 end fraktor_config_domain

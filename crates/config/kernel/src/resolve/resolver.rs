@@ -51,6 +51,7 @@ pub(crate) fn resolve_object(root: &ConfigObject, options: ResolveOptions) -> Re
     memo: RetainedTargets::default(),
     self_ref_windows: Vec::new(),
     container_floor: 0,
+    reread_floor: usize::MAX,
     retained: RetainedLayers::default(),
     reads_forward: true,
     cycle_broken: false,
@@ -74,6 +75,9 @@ struct Resolver<'a> {
   /// such as `${a.b}` looks backward only in the later windows, whose definition it is a direct part
   /// of. In the earlier ones it looks forward, and backward only to break a cycle.
   container_floor: usize,
+  /// `container_floor` at the outermost completed target that is evaluated again, because an open
+  /// window can change it. What that target reads belongs to the same look into the window.
+  reread_floor: usize,
   /// Results found while no window was open.
   retained: RetainedLayers,
   /// Whether the fields being evaluated are at their own path in the merged document. Fields of an
@@ -124,13 +128,18 @@ impl Resolver<'_> {
     use_memo: bool,
     shadow_mask: Option<ShadowMask<'_>>,
   ) -> Result<ResolvedSlot, ConfigError> {
-    self.in_container(|resolver| match value {
+    let slot = self.in_container(|resolver| match value {
       | ConfigValue::Object(child) => {
         let resolved_child = resolver.resolve_entries(child, prefix, use_memo)?;
         Ok(ResolvedSlot::Value(ConfigValue::Object(resolved_child)))
       },
       | _ => resolver.resolve_field(path, value, use_memo, shadow_mask),
-    })
+    })?;
+    // An object whose fields are complete is complete as well.
+    if use_memo && !value.is_resolved() && slot.is_resolved() {
+      return Ok(self.memo.complete(path, slot));
+    }
+    Ok(slot)
   }
 
   /// Runs `resolve` on the content of an array or an object.
@@ -163,11 +172,7 @@ impl Resolver<'_> {
     let result = self.eval_masked(path, value, use_memo, shadow_mask);
     let popped = self.visit_stack.pop();
     debug_assert_eq!(popped, Some(node_id));
-    let slot = result?;
-    if use_memo && slot.is_resolved() {
-      return Ok(self.memo.complete(path, slot));
-    }
-    Ok(slot)
+    result
   }
 
   fn eval_value(
@@ -240,12 +245,12 @@ impl Resolver<'_> {
       self.note_window_read(index, matches!(result, Ok(ResolvedSlot::Value(_))));
       return result;
     }
-    let reads_memo = self.self_ref_windows.is_empty();
-    let writes_memo = reads_memo && shadow_mask.is_none();
-    if reads_memo {
-      if let Some(cached) = self.memo.get(target_path) {
-        return self.finish_substitution(cached, target_path, optional, origin);
-      }
+    let writes_memo = self.self_ref_windows.is_empty() && shadow_mask.is_none();
+    let floor = self.container_floor.min(self.reread_floor);
+    let (cached, steps) = self.memo.get_within(target_path, self.root, &self.self_ref_windows, floor);
+    self.consume_budget(0, steps)?;
+    if let Some(cached) = cached {
+      return self.finish_substitution(cached, target_path, optional, origin);
     }
     let (raw_target, from_window) = self.lookup_target(target_path, origin)?;
     let tree_present = raw_target.is_some();
@@ -271,6 +276,9 @@ impl Resolver<'_> {
             return Err(ConfigError::ExpansionExceeded { limit: self.depth_limit() });
           },
         }
+        // Steps without a result mean that the target is complete, but not in this window.
+        let reread_floor = if steps > 0 { floor } else { self.reread_floor };
+        let prev_reread_floor = mem::replace(&mut self.reread_floor, reread_floor);
         let prev_cycle_broken = mem::replace(&mut self.cycle_broken, false);
         let prev_window_reads = mem::replace(&mut self.window_reads, WindowReads::unread());
         let result = self.with_reads_forward(!from_window, |resolver| {
@@ -280,6 +288,7 @@ impl Resolver<'_> {
             resolver.eval_masked(target_path, &raw_val, writes_memo, shadow_mask)
           }
         });
+        self.reread_floor = prev_reread_floor;
         let broke_here = self.cycle_broken;
         self.cycle_broken = prev_cycle_broken || broke_here;
         let window_reads = self.window_reads;
@@ -434,7 +443,7 @@ impl Resolver<'_> {
         | _ => self.unresolved_or_err(target_path, optional, origin),
       },
       | ResolvedSlot::Value(v) => {
-        self.consume_budget(estimate_bytes(&v), 0)?;
+        self.consume_budget(v.estimated_bytes(), 0)?;
         Ok(ResolvedSlot::Value(match v {
           | ConfigValue::Object(obj) => ConfigValue::Object(obj.reopened()),
           | other => other,
@@ -1038,30 +1047,6 @@ fn build_seen_cycle_chain(seen: &[ConfigPath], repeated: &ConfigPath) -> Vec<Str
   let mut chain: Vec<String> = seen[start..].iter().map(ConfigPath::render).collect();
   chain.push(repeated.render());
   chain
-}
-
-fn estimate_bytes(value: &ConfigValue) -> u64 {
-  let mut total: u64 = 0;
-  let mut stack = vec![value];
-  while let Some(cur) = stack.pop() {
-    match cur {
-      | ConfigValue::String(s, _) => total = total.saturating_add(s.len().max(1) as u64),
-      | ConfigValue::BigInt(n, _) => total = total.saturating_add(n.as_str().len() as u64),
-      | ConfigValue::List(items, _) => {
-        total = total.saturating_add(8);
-        stack.extend(items.iter());
-      },
-      | ConfigValue::Object(obj) => {
-        total = total.saturating_add(8);
-        for (k, v) in obj.entries() {
-          total = total.saturating_add(k.len() as u64);
-          stack.push(v);
-        }
-      },
-      | _ => total = total.saturating_add(8),
-    }
-  }
-  total
 }
 
 fn resolved_concat_kind(value: &ConfigValue, other: &ConfigValue) -> ConcatKind {

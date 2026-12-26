@@ -8,6 +8,7 @@ mod resolver;
 mod retained_layers;
 mod retained_targets;
 mod self_ref_window;
+mod target_reads;
 
 pub use resolve_options::ResolveOptions;
 pub(crate) use resolved_slot::ResolvedSlot;
@@ -15,3 +16,4 @@ pub(crate) use resolver::resolve_object;
 pub(crate) use retained_layers::RetainedLayers;
 pub(crate) use retained_targets::RetainedTargets;
 pub(crate) use self_ref_window::SelfRefWindow;
+pub(crate) use target_reads::TargetReads;

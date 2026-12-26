@@ -103,4 +103,12 @@ structure resolve.visit_stack.VisitStack where
   len : Std.Usize
   capacity : Std.Usize
 
+/-- [fraktor_config_domain::resolve::window_relevance::WindowRelevance]
+    Source: 'crates/config/domain/src/resolve/window_relevance.rs', lines 7:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive resolve.window_relevance.WindowRelevance where
+| Relevant : resolve.window_relevance.WindowRelevance
+| Irrelevant : resolve.window_relevance.WindowRelevance
+
 end fraktor_config_domain

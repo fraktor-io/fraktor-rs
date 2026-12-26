@@ -2242,6 +2242,7 @@ pub enum fraktor_config_domain::resolve::LayerWindow	config-resolve-domain
 pub enum fraktor_config_domain::resolve::ResolveVerdict	config-resolve-domain
 pub enum fraktor_config_domain::resolve::TargetRetention	config-resolve-domain
 pub enum fraktor_config_domain::resolve::VisitError	config-resolve-domain
+pub enum fraktor_config_domain::resolve::WindowRelevance	config-resolve-domain
 pub enum fraktor_config_domain::text::BudgetError	config-path-domain
 pub enum fraktor_config_domain::text::CharClass	config-path-domain
 pub enum fraktor_config_domain::text::PathError	config-path-domain
@@ -4911,6 +4912,7 @@ pub fn fraktor_config_domain::resolve::WindowReads::found_value_in(self, open_wi
 pub fn fraktor_config_domain::resolve::WindowReads::merged(self, inner: Self) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::WindowReads::unread() -> Self	config-resolve-domain
 pub fn fraktor_config_domain::resolve::WindowReads::with_read(self, index: usize, found: bool) -> Self	config-resolve-domain
+pub fn fraktor_config_domain::resolve::WindowRelevance::decide(window_at_or_below: bool, window_at_or_above: bool, is_direct: bool) -> Self	config-resolve-domain
 pub fn fraktor_config_domain::text::CharClass::can_appear_in_unquoted(self) -> bool	config-path-domain
 pub fn fraktor_config_domain::text::CharClass::classify(code_point: u32) -> Self	config-path-domain
 pub fn fraktor_config_domain::text::CharClass::is_forbidden_in_unquoted(self) -> bool	config-path-domain
@@ -8371,6 +8373,8 @@ pub fraktor_config_domain::resolve::TargetRetention::Discarded	config-resolve-do
 pub fraktor_config_domain::resolve::TargetRetention::Retained	config-resolve-domain
 pub fraktor_config_domain::resolve::VisitError::Cycle	config-resolve-domain
 pub fraktor_config_domain::resolve::VisitError::DepthExceeded	config-resolve-domain
+pub fraktor_config_domain::resolve::WindowRelevance::Irrelevant	config-resolve-domain
+pub fraktor_config_domain::resolve::WindowRelevance::Relevant	config-resolve-domain
 pub fraktor_config_domain::text::BudgetError::BytesExceeded	config-path-domain
 pub fraktor_config_domain::text::BudgetError::DepthExceeded	config-path-domain
 pub fraktor_config_domain::text::BudgetError::DepthUnderflow	config-path-domain

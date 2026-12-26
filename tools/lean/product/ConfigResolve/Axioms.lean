@@ -25,3 +25,4 @@ import ConfigResolve
 #print axioms fraktor_config_domain.merged_reads_are_the_reads_of_both
 #print axioms fraktor_config_domain.retained_iff_own_windows_and_no_missing_link
 #print axioms fraktor_config_domain.broken_cycle_does_not_discard_a_value
+#print axioms fraktor_config_domain.relevant_iff_a_read_path_looks_back

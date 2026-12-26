@@ -2,9 +2,10 @@
 import ConfigResolve.Funs
 
 /-! Formal proofs for `fraktor-config-domain::resolve` (`VisitStack`, `ResolveVerdict`,
-`StackWindow`, `LayerWindow`, `OpenWindow`, `WindowReads`, `TargetRetention`, `ExpansionBudget`, #1012, #1015).
+`StackWindow`, `LayerWindow`, `OpenWindow`, `WindowReads`, `TargetRetention`,
+`WindowRelevance`, `ExpansionBudget`, #1012, #1015).
 
-Covers all 24 cycle-detection, lookup-verdict, self-reference window, retention, and
+Covers all 25 cycle-detection, lookup-verdict, self-reference window, retention, and
 expansion-budget theorems of `ConfigResolve` per `docs/design/config-forward-specs.md`. -/
 
 open Aeneas Aeneas.Std Result
@@ -12,7 +13,7 @@ open Aeneas Aeneas.Std Result
 namespace fraktor_config_domain
 open resolve.expansion_budget resolve.expansion_error resolve.layer_window resolve.open_window
   resolve.resolve_verdict resolve.stack_window resolve.target_retention resolve.visit_error
-  resolve.visit_stack resolve.window_reads
+  resolve.visit_stack resolve.window_reads resolve.window_relevance
 
 /-- Whether `node` occurs in the active prefix `[0, min len MAX_CAPACITY)` of `s`. -/
 def isMember (s : VisitStack) (node : Std.U32) : Prop :=
@@ -964,5 +965,32 @@ theorem broken_cycle_does_not_discard_a_value (cycle_broken : Bool)
     TargetRetention.decide false cycle_broken reads open_windows =
       TargetRetention.decide false false reads open_windows := by
   cases cycle_broken <;> simp [TargetRetention.decide]
+
+/-- Whether a reference to `path` may look back in the window of the field `window`. It may when it
+    names the field itself, or, as a direct part of the definition there, a path inside the field.
+    Source: Lightbend config v1.4.9 `HOCON.md:745-748` and `HOCON.md:849-853`. -/
+def LooksBack {α : Type} (window : List α) (is_direct : Bool) (path : List α) : Prop :=
+  path = window ∨ (window <+: path ∧ is_direct = true)
+
+/-- A window matters to the reading of a path if and only if a reference to that path, or to one
+    below it, may look back in the window. Everywhere else a substitution has the final value of its
+    path, so a completed value holds inside the window as well.
+    Source: Lightbend config v1.4.9 `HOCON.md:847-848`. -/
+theorem relevant_iff_a_read_path_looks_back {α : Type} [DecidableEq α] (window read : List α)
+    (is_direct : Bool) :
+    WindowRelevance.decide (decide (read <+: window)) (decide (window <+: read)) is_direct ⦃ r =>
+      r = .Relevant ↔ ∃ path, read <+: path ∧ LooksBack window is_direct path ⦄ := by
+  have hiff : (∃ path, read <+: path ∧ LooksBack window is_direct path) ↔
+      read <+: window ∨ (window <+: read ∧ is_direct = true) := by
+    constructor
+    · rintro ⟨path, hread, rfl | ⟨hwindow, hdirect⟩⟩
+      · exact Or.inl hread
+      · exact (List.prefix_or_prefix_of_prefix hread hwindow).imp_right (fun h => ⟨h, hdirect⟩)
+    · rintro (h | ⟨h, hdirect⟩)
+      · exact ⟨window, h, Or.inl rfl⟩
+      · exact ⟨read, List.prefix_rfl, Or.inr ⟨h, hdirect⟩⟩
+  rw [hiff]
+  by_cases hbelow : read <+: window <;> by_cases habove : window <+: read <;>
+    cases is_direct <;> simp [WindowRelevance.decide, hbelow, habove]
 
 end fraktor_config_domain

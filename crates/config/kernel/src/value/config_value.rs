@@ -142,6 +142,31 @@ impl ConfigValue {
     self.origin() == other.origin() && self == other
   }
 
+  /// Estimates the size of the value for the expansion budget.
+  pub(crate) fn estimated_bytes(&self) -> u64 {
+    let mut total: u64 = 0;
+    let mut stack = vec![self];
+    while let Some(cur) = stack.pop() {
+      match cur {
+        | Self::String(s, _) => total = total.saturating_add(s.len().max(1) as u64),
+        | Self::BigInt(n, _) => total = total.saturating_add(n.as_str().len() as u64),
+        | Self::List(items, _) => {
+          total = total.saturating_add(8);
+          stack.extend(items.iter());
+        },
+        | Self::Object(obj) => {
+          total = total.saturating_add(8);
+          for (k, v) in obj.entries() {
+            total = total.saturating_add(k.len() as u64);
+            stack.push(v);
+          }
+        },
+        | _ => total = total.saturating_add(8),
+      }
+    }
+    total
+  }
+
   pub(crate) fn with_ignores_fallbacks(&self) -> Self {
     match self {
       | Self::Object(obj) => Self::Object(obj.with_ignores_fallbacks()),
