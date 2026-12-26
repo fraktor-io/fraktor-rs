@@ -21,6 +21,7 @@ use std::error::Error;
 
 use fraktor_actor_kernel::kernel::{
   actor::{
+    error::{ActorKilledError, InvalidActorNameError, InvalidMessageError},
     supervision::{ActorError, StackTraceElement, Throwable},
     Kill, Status,
   },
@@ -134,6 +135,23 @@ fn test_exception_with_cause() {
 fn timeout_exceptions() {
   assert_eq!(round_trip(TimeoutException::new("err")), TimeoutException::new("err"));
   assert_eq!(round_trip(AskTimeoutException::new("err")), AskTimeoutException::new("err"));
+  let read = round_trip(AskTimeoutException::caused("err", TimeoutException::new("cause").into()));
+  let cause = read.cause().and_then(ActorError::downcast_ref::<TimeoutException>);
+  assert_eq!((read.message(), cause), ("err", Some(&TimeoutException::new("cause"))));
+}
+
+/// `reference.conf:67-69`, and the causes of a `Status.Failure` and a `Recreate`.
+#[test]
+fn the_failures_of_the_actor_module_keep_their_types() {
+  assert_eq!(round_trip(ActorKilledError::new("err")), ActorKilledError::new("err"));
+  let name = InvalidActorNameError::name_taken("a");
+  assert_eq!(round_trip(name.clone()), name);
+  assert_eq!(round_trip(InvalidMessageError::null_message()), InvalidMessageError::null_message());
+
+  let fixture = fixture();
+  let read = fixture.round_trip(NAME, &Message::new(Status::failure(ActorKilledError::new("Stopped"))));
+  let cause = read.downcast_ref::<Status>().and_then(Status::cause).expect("a cause");
+  assert_eq!(cause.downcast_ref::<ActorKilledError>().map(ActorKilledError::message), Some("Stopped"));
 }
 
 /// The layout of `ContainerFormats.proto:69-74`, byte by byte.

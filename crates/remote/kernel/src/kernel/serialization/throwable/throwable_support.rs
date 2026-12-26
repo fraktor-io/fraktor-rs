@@ -23,13 +23,14 @@ use core::error::Error;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::WeakActorSystem,
+    error::ActorInitializationError,
     supervision::{ActorError, StackTraceElement},
     Status,
   },
   dispatch::{Failure, RestartCause},
   message::Message,
   pattern::StatusReply,
-  serialization::{DeserializeContext, SerializationError, SerializationErrorKind},
+  serialization::{DeserializeContext, NullSerializer, SerializationError, SerializationErrorKind, SerializerId},
 };
 use fraktor_remote_kernel_domain::throwable::{ReceivedCause, ReceivedClass, ThrowableVerdict};
 
@@ -113,11 +114,15 @@ impl<'a> ThrowableSupport<'a> {
     self.enclose_known(known, &error.to_string(), type_name.unwrap_or(Self::ANY_CLASS))
   }
 
-  /// Writes the payload of the cause of a restart or a resume.
+  /// Writes the payload of the cause of a restart, a resume or another failure. One that is missing is
+  /// Pekko's `null`.
   pub(in crate::kernel::serialization) fn enclose_restart(
     &self,
-    cause: &RestartCause,
+    cause: Option<&RestartCause>,
   ) -> Result<Vec<u8>, SerializationError> {
+    let Some(cause) = cause else {
+      return self.payloads.encode(&NullSerializer::null_message());
+    };
     let known = self.registry.find(|class| class.of_restart(cause));
     self.enclose_known(known, cause.message().unwrap_or_default(), cause.cause_name())
   }
@@ -228,6 +233,35 @@ impl<'a> ThrowableSupport<'a> {
     cx: &mut DeserializeContext<'_>,
   ) -> Result<ActorError, SerializationError> {
     self.decode_enclosed(payload, cx, |class, message| class.to_actor_error(message))
+  }
+
+  /// Reads an enclosed failure, or nothing for Pekko's `null`.
+  pub(in crate::kernel::serialization) fn decode_optional_error(
+    &self,
+    payload: &ControlPayload<'_>,
+    cx: &mut DeserializeContext<'_>,
+  ) -> Result<Option<ActorError>, SerializationError> {
+    PayloadSupport::check(payload)?;
+    if WireFields::new("Payload", payload).int(2, "serializerId")? == SerializerId::NULL.value() {
+      return Ok(None);
+    }
+    self.decode_error(payload, cx).map(Some)
+  }
+
+  /// Reads the failure that a `Create` carries, which has to be an [`ActorInitializationError`]
+  /// (`SystemMessageSerializer.scala:104-112`).
+  pub(in crate::kernel::serialization) fn decode_initialization(
+    &self,
+    payload: &ControlPayload<'_>,
+    cx: &mut DeserializeContext<'_>,
+  ) -> Result<ActorInitializationError, SerializationError> {
+    let error = self.decode_error(payload, cx)?;
+    error.downcast_ref::<ActorInitializationError>().cloned().ok_or_else(|| {
+      SerializationError::new(
+        SerializationErrorKind::ClassCast,
+        format!("class [{}] cannot be cast to class [ActorInitializationException]", error.cause_type()),
+      )
+    })
   }
 
   /// Reads an enclosed failure as the cause of a [`Status`].

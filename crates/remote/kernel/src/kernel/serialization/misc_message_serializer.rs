@@ -31,6 +31,7 @@ use fraktor_actor_kernel::kernel::{
     error::ActorInitializationError,
     ActorIdentity, Identify, Kill, PoisonPill, Status,
   },
+  dispatch::RestartCause,
   message::Message,
   pattern::{ErrorMessage, StatusReply, StatusReplyAck},
   routing::router_config::{FromConfig, PoolKind, RouterConfig},
@@ -298,14 +299,19 @@ impl MiscMessageSerializer {
     }
   }
 
-  /// Writes the message alone: the exception of this workspace names neither the actor nor a cause.
+  /// Writes the text with the path of the actor in front of it, as `getMessage` returns it
+  /// (`MiscMessageSerializer.scala:159-164`).
   fn encode_initialization_exception(
     &self,
     exception: &ActorInitializationError,
   ) -> Result<Vec<u8>, SerializationError> {
     let mut writer = ProtoWriter::new();
+    if let Some(actor) = exception.actor() {
+      writer.bytes::<1>(&self.actor_refs().encode(actor));
+    }
     writer.bytes::<2>(exception.to_string().as_bytes());
-    writer.bytes::<3>(&self.payloads().encode(&NullSerializer::null_message())?);
+    let cause = exception.cause().cloned().map(RestartCause::new);
+    writer.bytes::<3>(&self.throwables().enclose_restart(cause.as_ref())?);
     Ok(writer.finish())
   }
 
@@ -361,7 +367,7 @@ impl MiscMessageSerializer {
       },
       | Self::STATUS_REPLY_ERROR_EXCEPTION => self.throwables().decode_status_reply(&payload, cx).map(Message::new),
       | Self::THROWABLE => self.throwables().decode(bytes, cx),
-      | Self::ACTOR_INITIALIZATION_EXCEPTION => self.decode_initialization_exception(&payload),
+      | Self::ACTOR_INITIALIZATION_EXCEPTION => self.decode_initialization_exception(&payload, cx),
       | Self::THROWABLE_NOT_SERIALIZABLE_EXCEPTION => {
         let fields = WireFields::new("ThrowableNotSerializable", &payload);
         let (text, class_name) = (fields.text(2, "originalMessage")?, fields.text(3, "originalClassName")?);
@@ -422,20 +428,24 @@ impl MiscMessageSerializer {
     Ok(Message::new(Some(value)))
   }
 
-  /// Reads the message without the path of the actor that Pekko puts in front of it
-  /// (`MiscMessageSerializer.scala:527-541`).
-  fn decode_initialization_exception(&self, payload: &ControlPayload<'_>) -> Result<Message, SerializationError> {
+  /// Reads the text without the path of the actor, which the exception puts in front of it again. A
+  /// missing actor is resolved from an empty path (`MiscMessageSerializer.scala:527-541`).
+  fn decode_initialization_exception(
+    &self,
+    payload: &ControlPayload<'_>,
+    cx: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
     let fields = WireFields::new("ActorInitializationException", payload);
     let text = fields.text(2, "message")?;
     fields.bytes(3, "cause")?;
-    let own = match fields.optional_bytes(1)? {
-      | Some(_) => {
-        let path = self.actor_refs().decode(&payload.nested(1))?.path().to_string();
-        text.strip_prefix(&path).map(|rest| rest.chars().skip(2).collect::<String>())
-      },
+    let actor = match fields.optional_bytes(1)? {
+      | Some(_) => Some(self.actor_refs().decode(&payload.nested(1))?),
       | None => None,
     };
-    Ok(Message::new(ActorInitializationError::new(own.unwrap_or(text))))
+    let path = actor.as_ref().map_or_else(|| self.actor_refs().resolve(String::new()).path(), ActorRef::path);
+    let own = text.strip_prefix(&path.to_string()).map(|rest| rest.chars().skip(2).collect());
+    let cause = self.throwables().decode_optional_error(&payload.nested(3), cx)?;
+    Ok(Message::new(ActorInitializationError::from_parts(actor, own.unwrap_or(text), cause)))
   }
 
   fn decode_address(bytes: &[u8]) -> Result<Message, SerializationError> {

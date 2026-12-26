@@ -277,7 +277,7 @@ impl Actor for QueuesOnStop {
   fn post_stop_with_context(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
     self.stop_hooks.fetch_add(1, Ordering::SeqCst);
     let mailbox = self.mailbox.get().unwrap().upgrade().unwrap();
-    for message in [SystemMessage::Create, SystemMessage::Suspend].into_iter().take(self.queued) {
+    for message in [SystemMessage::Create { failure: None }, SystemMessage::Suspend].into_iter().take(self.queued) {
       assert!(Mailbox::system_send(&mailbox, message).is_ok());
     }
     context.unstash_all();
@@ -292,7 +292,7 @@ fn model_id(event: &AnyDeadLetter) -> String {
     return text.to_string();
   }
   let id = match event.message().downcast_ref::<SystemMessage>().expect("a system message or a text") {
-    | SystemMessage::Create => "queued1",
+    | SystemMessage::Create { .. } => "queued1",
     | SystemMessage::Suspend => "queued2",
     | SystemMessage::Resume { cause: None } => "batch1",
     | SystemMessage::Resume { cause: Some(cause) } if cause.message == "R2" => "batch2",

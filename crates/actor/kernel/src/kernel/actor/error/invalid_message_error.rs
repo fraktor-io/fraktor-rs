@@ -17,8 +17,11 @@
 //! The error a reference raises when it is asked to send an invalid message.
 
 use alloc::string::String;
+use alloc::vec::Vec;
 use core::error;
 use core::fmt;
+
+use crate::kernel::actor::supervision::{StackTraceElement, Throwable};
 
 /// The error a reference raises when it is asked to send an invalid message.
 ///
@@ -31,16 +34,27 @@ use core::fmt;
 #[derive(Clone, PartialEq, Eq)]
 pub struct InvalidMessageError {
   message: String,
+  /// The frames of the sender, when the failure came from another system.
+  stack_trace: Vec<StackTraceElement>,
 }
 
 impl InvalidMessageError {
+  /// Creates the error with `message`.
+  ///
+  /// Pekko keeps this constructor `private[pekko]` (`Actor.scala:275`), and
+  /// remoting calls it by reflection for a failure that arrives
+  /// (`ThrowableSupport.scala:91-98`).
+  pub fn new(message: impl Into<String>) -> Self {
+    Self { message: message.into(), stack_trace: Vec::new() }
+  }
+
   /// Creates the error for a null message.
   ///
   /// Mirrors the `InvalidMessageException("[null] is not an allowed
   /// message")` of the typed adapters' `tell`
   /// (`ActorRefAdapter.scala:36`, `ActorSystemAdapter.scala:71`).
   pub fn null_message() -> Self {
-    Self { message: String::from("[null] is not an allowed message") }
+    Self { message: String::from("[null] is not an allowed message"), stack_trace: Vec::new() }
   }
 
   /// Returns the message of the error.
@@ -64,3 +78,13 @@ impl fmt::Debug for InvalidMessageError {
 }
 
 impl error::Error for InvalidMessageError {}
+
+impl Throwable for InvalidMessageError {
+  fn stack_trace(&self) -> &[StackTraceElement] {
+    &self.stack_trace
+  }
+
+  fn set_stack_trace(&mut self, stack_trace: Vec<StackTraceElement>) {
+    self.stack_trace = stack_trace;
+  }
+}

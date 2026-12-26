@@ -17,11 +17,12 @@
 //! The messages between actors that the kernel itself sends.
 
 use alloc::boxed::Box;
-use core::fmt;
+use core::{any, fmt};
 
 use fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind;
 
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::error::ActorInitializationError;
 
 use super::{Failure, RestartCause};
 
@@ -36,7 +37,11 @@ use super::{Failure, RestartCause};
 #[derive(Clone, Debug)]
 pub enum SystemMessage {
   /// Start the actor (Pekko's `Create`).
-  Create,
+  Create {
+    /// What the start fails with in place of making the actor, when its cell
+    /// could not be made (`dungeon/Dispatch.scala:90-125`).
+    failure: Option<ActorInitializationError>,
+  },
   /// Suspend the actor, and pass the suspend on to its children (Pekko's
   /// `Suspend`).
   Suspend,
@@ -118,7 +123,7 @@ impl SystemMessage {
   /// Classifies this system message for closed-mailbox routing decisions.
   pub(crate) const fn closed_kind(&self) -> ClosedSystemMessageKind {
     match self {
-      | Self::Create => ClosedSystemMessageKind::Create,
+      | Self::Create { .. } => ClosedSystemMessageKind::Create,
       | Self::Suspend => ClosedSystemMessageKind::Suspend,
       | Self::Resume { .. } => ClosedSystemMessageKind::Resume,
       | Self::Recreate { .. } => ClosedSystemMessageKind::Recreate,
@@ -142,7 +147,7 @@ impl SystemMessage {
   /// name instead and the kind survives into the log line.
   pub(crate) fn class_name(&self) -> &'static str {
     match self {
-      | Self::Create => concat!(module_path!(), "::Create"),
+      | Self::Create { .. } => concat!(module_path!(), "::Create"),
       | Self::Suspend => concat!(module_path!(), "::Suspend"),
       | Self::Resume { .. } => concat!(module_path!(), "::Resume"),
       | Self::Recreate { .. } => concat!(module_path!(), "::Recreate"),
@@ -161,7 +166,10 @@ impl SystemMessage {
 impl fmt::Display for SystemMessage {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self {
-      | Self::Create => formatter.write_str("Create(None)"),
+      | Self::Create { failure: None } => formatter.write_str("Create(None)"),
+      | Self::Create { failure: Some(failure) } => {
+        write!(formatter, "Create(Some({}: {failure}))", any::type_name_of_val(failure))
+      },
       | Self::Suspend => formatter.write_str("Suspend()"),
       | Self::Resume { cause: None } => formatter.write_str("Resume(null)"),
       | Self::Resume { cause: Some(cause) } => write!(formatter, "Resume({cause})"),

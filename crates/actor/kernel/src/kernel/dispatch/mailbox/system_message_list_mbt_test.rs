@@ -213,7 +213,7 @@ fn mismatch(what: String) -> io::Error {
 
 fn message_of(sender: i64) -> SystemMessage {
   match sender {
-    | 1 => SystemMessage::Create,
+    | 1 => SystemMessage::Create { failure: None },
     | 2 => SystemMessage::Suspend,
     | 3 => SystemMessage::Terminate,
     | other => panic!("the model has no sender {other}"),
@@ -222,7 +222,7 @@ fn message_of(sender: i64) -> SystemMessage {
 
 fn sender_of(message: &SystemMessage) -> i64 {
   match message {
-    | SystemMessage::Create => 1,
+    | SystemMessage::Create { .. } => 1,
     | SystemMessage::Suspend => 2,
     | SystemMessage::Terminate => 3,
     | other => panic!("no sender sends {other:?}"),

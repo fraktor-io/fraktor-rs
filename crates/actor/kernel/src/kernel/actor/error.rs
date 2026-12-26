@@ -29,6 +29,10 @@ mod invalid_message_error;
 mod stash_overflow_error;
 mod unsupported_operation_error;
 
+#[cfg(test)]
+#[path = "error_test.rs"]
+mod tests;
+
 pub use actor_creation_error::ActorCreationError;
 pub use actor_initialization_error::ActorInitializationError;
 pub use actor_killed_error::ActorKilledError;

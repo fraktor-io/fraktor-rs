@@ -18,7 +18,7 @@ use alloc::{string::String, vec::Vec};
 use core::{error::Error, fmt};
 
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::actor::supervision::{StackTraceElement, Throwable};
+use crate::kernel::actor::supervision::{ActorError, StackTraceElement, Throwable};
 use crate::kernel::pattern::AskMessagePart;
 use crate::kernel::sync::Arc;
 use alloc::format;
@@ -36,6 +36,7 @@ pub struct AskTimeoutException {
   /// Shared, so that each read of a timed-out ask copies no text under the
   /// ask's lock.
   message: Arc<String>,
+  cause: Option<ActorError>,
   /// The frames of the sender, when the failure came from another system.
   stack_trace: Vec<StackTraceElement>,
 }
@@ -43,7 +44,13 @@ pub struct AskTimeoutException {
 impl AskTimeoutException {
   /// Creates the error with `message`.
   pub fn new(message: impl Into<String>) -> Self {
-    Self { message: Arc::new(message.into()), stack_trace: Vec::new() }
+    Self { message: Arc::new(message.into()), cause: None, stack_trace: Vec::new() }
+  }
+
+  /// Creates the error with `message`, raised for `cause`
+  /// (`AskSupport.scala:39-42`).
+  pub fn caused(message: impl Into<String>, cause: ActorError) -> Self {
+    Self { cause: Some(cause), ..Self::new(message) }
   }
 
   /// The failure of an ask to `target` with a message of type
@@ -61,6 +68,7 @@ impl AskTimeoutException {
         timeout.as_millis(),
         AskMessagePart::new(message_type, sender)
       )),
+      cause: None,
       stack_trace: Vec::new(),
     }
   }
@@ -73,6 +81,7 @@ impl AskTimeoutException {
         "Recipient [{target}] had already been terminated. {}",
         AskMessagePart::new(message_type, sender)
       )),
+      cause: None,
       stack_trace: Vec::new(),
     }
   }
@@ -80,6 +89,11 @@ impl AskTimeoutException {
   /// Returns the detail of the ask failure.
   pub fn message(&self) -> &str {
     &self.message
+  }
+
+  /// Returns the failure that this one was raised for (Pekko's `getCause`).
+  pub const fn cause(&self) -> Option<&ActorError> {
+    self.cause.as_ref()
   }
 }
 
@@ -89,7 +103,11 @@ impl fmt::Display for AskTimeoutException {
   }
 }
 
-impl Error for AskTimeoutException {}
+impl Error for AskTimeoutException {
+  fn source(&self) -> Option<&(dyn Error + 'static)> {
+    self.cause.as_ref()?.as_error().map(|cause| cause as &(dyn Error + 'static))
+  }
+}
 
 impl Throwable for AskTimeoutException {
   fn stack_trace(&self) -> &[StackTraceElement] {

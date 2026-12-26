@@ -561,7 +561,7 @@ impl SharedTables {
   /// Queues `Create` for an actor that starts at once, while nobody else knows
   /// it (`dungeon/Dispatch.scala:78-115`).
   fn queue_create(&self, mailbox: &Mailbox<ActorCell>, parent: Option<&ActorRef>, self_ref: &ActorRef) {
-    mailbox.system_enqueue(SystemMessage::Create).ok();
+    mailbox.system_enqueue(SystemMessage::Create { failure: None }).ok();
     self.tell_parent_of_child(parent, self_ref);
   }
 

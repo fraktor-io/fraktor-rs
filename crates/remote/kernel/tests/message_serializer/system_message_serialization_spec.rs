@@ -15,8 +15,6 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Ports `remote/src/test/scala/org/apache/pekko/remote/serialization/SystemMessageSerializationSpec.scala`.
-//!
-//! `Create(Some(exc))` (lines 76-98) has no counterpart: `SystemMessage::Create` carries no failure.
 
 use fraktor_actor_kernel::kernel::{
   actor::{error::ActorInitializationError, supervision::ActorError},
@@ -29,7 +27,11 @@ use fraktor_remote_kernel::kernel::{
   serialization::{SystemMessageSerializer, ThrowableNotSerializableException},
 };
 
-use crate::{assert_replaced, Fixture, TestError};
+use crate::{
+  assert_replaced, start_system_with,
+  support::{failure_setup, BoundError, UnboundError},
+  Fixture, TestError,
+};
 
 const NAME: &str = SystemMessageSerializer::NAME;
 
@@ -49,7 +51,10 @@ fn serialize_and_deserialize_each_system_message() {
   let mut fixture = Fixture::new();
   let (first, second) = (fixture.actor(), fixture.actor());
 
-  assert!(matches!(round_trip(&fixture, SystemMessage::Create), SystemMessage::Create));
+  assert!(matches!(
+    round_trip(&fixture, SystemMessage::Create { failure: None }),
+    SystemMessage::Create { failure: None }
+  ));
   assert!(matches!(round_trip(&fixture, SystemMessage::Suspend), SystemMessage::Suspend));
   assert!(matches!(round_trip(&fixture, SystemMessage::Terminate), SystemMessage::Terminate));
   let cause = RestartCause::new(ActorError::custom(TestError("test2")));
@@ -92,7 +97,11 @@ fn serialize_and_deserialize_each_system_message() {
 fn resolve_serializer_for_each_system_message() {
   let mut fixture = Fixture::new();
   let child = fixture.actor();
-  for message in [SystemMessage::Create, SystemMessage::Terminate, SystemMessage::Supervise { child, is_async: true }] {
+  for message in [
+    SystemMessage::Create { failure: None },
+    SystemMessage::Terminate,
+    SystemMessage::Supervise { child, is_async: true },
+  ] {
     let bound = fixture.serialization.find_serializer_for(&Message::new(message)).expect("a bound serializer");
     assert_eq!(bound.class_name(), NAME);
   }
@@ -106,6 +115,33 @@ fn round_trip_failure(fixture: &mut Fixture, cause: ActorError, uid: i32) -> Box
   };
   assert_eq!((failure.child(), read), (&child, uid));
   failure
+}
+
+fn round_trip_create(cause: ActorError) -> ActorError {
+  let mut fixture = Fixture::of(start_system_with(failure_setup()));
+  let sent = ActorInitializationError::from_parts(Some(fixture.actor()), String::from("test"), Some(cause));
+  let SystemMessage::Create { failure: Some(read) } =
+    round_trip(&fixture, SystemMessage::Create { failure: Some(sent.clone()) })
+  else {
+    panic!("not a Create with a failure")
+  };
+  assert_eq!((read.to_string(), read.actor()), (sent.to_string(), sent.actor()));
+  read.cause().expect("a cause").clone()
+}
+
+/// Lines 76-86.
+#[test]
+fn serialize_and_deserialize_create_with_a_failure() {
+  let cause = round_trip_create(BoundError::new(String::from("test5")).into());
+  assert_eq!(cause.downcast_ref::<BoundError>().expect("the type is kept").to_string(), "test5");
+}
+
+/// Lines 88-98.
+#[test]
+fn serialize_and_deserialize_create_with_a_failure_that_is_not_serializable() {
+  let cause = round_trip_create(UnboundError::new(String::from("test6")).into());
+  let cause = cause.downcast_ref::<ThrowableNotSerializableException>().expect("the replacement");
+  assert_eq!((cause.original_message(), cause.original_class_name()), ("test6", UnboundError::NAME));
 }
 
 /// Lines 100-110, with an exception that has a serializer here.
@@ -129,7 +165,9 @@ fn serialize_and_deserialize_failed_when_the_exception_is_not_serializable() {
 #[test]
 fn the_type_numbers_are_those_of_the_wire_format() {
   let fixture = Fixture::new();
-  for (message, number) in [(SystemMessage::Create, 0), (SystemMessage::Suspend, 2), (SystemMessage::Terminate, 4)] {
+  for (message, number) in
+    [(SystemMessage::Create { failure: None }, 0), (SystemMessage::Suspend, 2), (SystemMessage::Terminate, 4)]
+  {
     let written = fixture.serialize(NAME, &Message::new(message));
     assert_eq!((written.message(), written.manifest()), ([0x08, number].as_slice(), ""));
     assert_eq!(written.serializer_id().value(), 22);

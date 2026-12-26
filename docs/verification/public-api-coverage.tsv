@@ -104,6 +104,8 @@ pub const fn fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout
 pub const fn fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::from_signed_nanos(nanos: i64) -> Self	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::is_immediate(self) -> bool	gap-actor-executor
 pub const fn fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout::resolve(explicit: Option<Self>, default_mailbox: Option<Self>, is_bounded_capacity_id: bool) -> Self	gap-actor-executor
+pub const fn fraktor_actor_kernel::kernel::actor::error::ActorInitializationError::actor(&self) -> Option<&ActorRef>	stored-value
+pub const fn fraktor_actor_kernel::kernel::actor::error::ActorInitializationError::cause(&self) -> Option<&ActorError>	stored-value
 pub const fn fraktor_actor_kernel::kernel::actor::error::ActorInitializationError::new(message: String) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::actor::extension::ExtensionCreationTimeout::new(timeout: Duration) -> Self	extension-registration
 pub const fn fraktor_actor_kernel::kernel::actor::extension::LibraryExtension::registered_by_library(register: RegisterFn) -> Self	gap-actor-executor
@@ -201,6 +203,7 @@ pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBrea
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::reset_timeout(&self) -> Duration	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::with_exponential_backoff(mut self, max_reset_timeout: Duration) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerSettings::with_max_reset_timeout(mut self, max_reset_timeout: Duration) -> Self	data-value
+pub const fn fraktor_actor_kernel::kernel::routing::AskTimeoutException::cause(&self) -> Option<&ActorError>	stored-value
 pub const fn fraktor_actor_kernel::kernel::routing::BalancingRoutingLogic::new() -> Self	gap-actor-routing
 pub const fn fraktor_actor_kernel::kernel::routing::BroadcastRoutingLogic::new() -> Self	gap-actor-routing
 pub const fn fraktor_actor_kernel::kernel::routing::ConsistentHash::virtual_nodes_factor(&self) -> u32	gap-actor-routing
@@ -3233,7 +3236,9 @@ pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxDefinition
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxDefinition::new(mailbox_capacity: Option<CapacityLimit>, stash_capacity: Option<CapacityLimit>) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind::semantics(&self) -> MailboxSemantics	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::error::ActorCreationError::is<T: Any>(&self) -> bool	data-value
+pub fn fraktor_actor_kernel::kernel::actor::error::ActorInitializationError::from_parts(actor: Option<ActorRef>, message: String, cause: Option<ActorError>) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::ActorKilledError::message(&self) -> &str	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::error::ActorKilledError::new(message: impl Into<String>) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::ConfigurationError::new(message: String) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::ConfigurationError::with_cause_ref<T: 'static, R>(&self, f: impl FnOnce(&T) -> R) -> Result<Option<R>, CauseReadBusy>	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::error::ConfigurationError::with_source(message: String, source: ConfigurationError) -> Self	data-value
@@ -3249,6 +3254,7 @@ pub fn fraktor_actor_kernel::kernel::actor::error::InvalidActorNameError::is<T: 
 pub fn fraktor_actor_kernel::kernel::actor::error::InvalidActorNameError::name_taken(name: &str) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::InvalidActorNameError::null_name() -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::InvalidMessageError::message(&self) -> &str	stored-value
+pub fn fraktor_actor_kernel::kernel::actor::error::InvalidMessageError::new(message: impl Into<String>) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::InvalidMessageError::null_message() -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::error::StashOverflowError::message(&self) -> &str	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::error::StashOverflowError::new(capacity: usize) -> Self	data-value
@@ -4138,6 +4144,7 @@ pub fn fraktor_actor_kernel::kernel::pattern::graceful_stop_with(target: &ActorR
 pub fn fraktor_actor_kernel::kernel::pattern::pipe_to<T, E>(future: impl Future<Output = Result<T, E>> + Send + 'static, recipient: &ActorRef, sender: ActorRef, dispatcher: Arc<dyn TaskExecutor>) where T: Any + Send + Sync, E: Error + Send + Sync + 'static	classic-pipe-to
 pub fn fraktor_actor_kernel::kernel::pattern::pipe_to_selection<T, E>(future: impl Future<Output = Result<T, E>> + Send + 'static, recipient: &ActorSelection, sender: ActorRef, dispatcher: Arc<dyn TaskExecutor>) where T: Any + Send + Sync, E: Error + Send + Sync + 'static	classic-pipe-to
 pub fn fraktor_actor_kernel::kernel::pattern::seed_calculate_delay(seed: u64)	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::routing::AskTimeoutException::caused(message: impl Into<String>, cause: ActorError) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::routing::AskTimeoutException::message(&self) -> &str	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::AskTimeoutException::new(message: impl Into<String>) -> Self	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::Broadcast::from_message(message: Message) -> Self	gap-actor-routing
@@ -8200,7 +8207,7 @@ pub fraktor_actor_kernel::kernel::dispatch::DispatcherKind::Default	gap-actor-ma
 pub fraktor_actor_kernel::kernel::dispatch::DispatcherKind::ForkJoin	gap-actor-mailbox
 pub fraktor_actor_kernel::kernel::dispatch::DispatcherKind::Manual	gap-actor-mailbox
 pub fraktor_actor_kernel::kernel::dispatch::DispatcherKind::Pinned	gap-actor-mailbox
-pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::Create	data-value
+pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::Create { failure: Option<ActorInitializationError> }	data-value
 pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::DeathWatchNotification { actor: ActorRef, existence_confirmed: bool, address_terminated: bool }	data-value
 pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::Failed { failure: Box<Failure>, uid: i32 }	data-value
 pub fraktor_actor_kernel::kernel::dispatch::SystemMessage::Recreate { cause: RestartCause }	data-value

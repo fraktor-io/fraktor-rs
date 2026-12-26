@@ -18,10 +18,13 @@
 
 use alloc::format;
 use alloc::string::String;
+use alloc::vec::Vec;
 use core::any::Any;
 use core::any::TypeId;
 use core::error;
 use core::fmt;
+
+use crate::kernel::actor::supervision::{StackTraceElement, Throwable};
 
 /// The error a parent raises when it is asked for a child whose name a live
 /// child of the same parent already uses.
@@ -33,12 +36,14 @@ use core::fmt;
 #[derive(Clone, PartialEq, Eq)]
 pub struct InvalidActorNameError {
   cause: String,
+  /// The frames of the sender, when the failure came from another system.
+  stack_trace: Vec<StackTraceElement>,
 }
 
 impl InvalidActorNameError {
   /// Creates the error for `name` being taken by a live child of the parent.
   pub fn name_taken(name: &str) -> Self {
-    Self { cause: format!("actor name [{}] is not unique!", name) }
+    Self { cause: format!("actor name [{}] is not unique!", name), stack_trace: Vec::new() }
   }
 
   /// Creates the error for a name that fails validation, carrying the
@@ -51,7 +56,7 @@ impl InvalidActorNameError {
   /// forbidden character and its position) is the one message of
   /// `validatePathElement`.
   pub fn invalid_name(message: String) -> Self {
-    Self { cause: message }
+    Self { cause: message, stack_trace: Vec::new() }
   }
 
   /// Creates the error for an empty name.
@@ -59,7 +64,7 @@ impl InvalidActorNameError {
   /// Mirrors the empty half of `Children.checkName`'s
   /// "actor name must not be empty" refusal.
   pub fn empty_name() -> Self {
-    Self { cause: String::from("actor name must not be empty") }
+    Self { cause: String::from("actor name must not be empty"), stack_trace: Vec::new() }
   }
 
   /// Creates the error for a null name.
@@ -69,7 +74,7 @@ impl InvalidActorNameError {
   /// null, so the port reaches this error through the `None` a caller
   /// passes where Pekko receives `null`.
   pub fn null_name() -> Self {
-    Self { cause: String::from("actor name must not be null") }
+    Self { cause: String::from("actor name must not be null"), stack_trace: Vec::new() }
   }
 
   /// Returns whether this error is an instance of `T`.
@@ -96,3 +101,13 @@ impl fmt::Debug for InvalidActorNameError {
 }
 
 impl error::Error for InvalidActorNameError {}
+
+impl Throwable for InvalidActorNameError {
+  fn stack_trace(&self) -> &[StackTraceElement] {
+    &self.stack_trace
+  }
+
+  fn set_stack_trace(&mut self, stack_trace: Vec<StackTraceElement>) {
+    self.stack_trace = stack_trace;
+  }
+}

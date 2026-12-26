@@ -34,11 +34,12 @@ pub(crate) enum InitializationWrapper {
   /// `initWithFailure` wraps the cause without its message
   /// (`dungeon/Dispatch.scala:117-125`).
   CellCreation,
-  /// The dispatcher gave the actor a queue that it cannot work with. Pekko
-  /// raises the exception itself, with nothing for it to wrap
-  /// (`dungeon/Dispatch.scala:92-102`), so the failure has its whole message.
-  WrongQueue,
-  /// The actor raised the exception itself while it handled a message, as
+  /// The failure is the exception itself and its message names the actor
+  /// already: the dispatcher gave the actor a queue that it cannot work with
+  /// (`dungeon/Dispatch.scala:92-102`), `Create` carried the exception, or the
+  /// actor raised one with a reference.
+  Whole,
+  /// The actor raised the exception, without a reference, while it handled a message, as
   /// `Eventsourced` does when `RecoveryCompleted` fails
   /// (`Eventsourced.scala:795-803`), so the failure has its message and cause.
   Raised,
@@ -55,7 +56,7 @@ impl InitializationWrapper {
         format!("{origin}: exception during creation, root cause message: [{root}]")
       },
       | Self::CellCreation => format!("{origin}: failure while creating ActorCell"),
-      | Self::WrongQueue => message.unwrap_or_default().to_string(),
+      | Self::Whole => message.unwrap_or_default().to_string(),
       | Self::Raised => format!("{origin}: {}", message.unwrap_or_default()),
     }
   }

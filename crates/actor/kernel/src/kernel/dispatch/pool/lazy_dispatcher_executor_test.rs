@@ -871,7 +871,7 @@ impl Attached {
     .with_pool_slot(Some(0));
     mailbox.enter_table();
     // No run of these tests takes the message, so the mailbox always has work.
-    mailbox.system_enqueue(SystemMessage::Create).expect("the mailbox is open");
+    mailbox.system_enqueue(SystemMessage::Create { failure: None }).expect("the mailbox is open");
     Self { rig, _manual: manual, mailbox: Arc::new(mailbox), rejections }
   }
 

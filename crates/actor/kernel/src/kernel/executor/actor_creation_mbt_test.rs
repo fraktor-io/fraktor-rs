@@ -399,7 +399,7 @@ impl Follower {
     }
     let system = self.system.upgrade().expect("whoever takes a lock holds the system");
     if let Some(child) = system.child_of(&self.parent, CHILD) {
-      let is_created = is_queued(&child, |message| matches!(message, SystemMessage::Create));
+      let is_created = is_queued(&child, |message| matches!(message, SystemMessage::Create { .. }));
       let is_complete = self.kind == Kind::AtOnce && is_created && system.has_entry(&child);
       self.shown_too_early.store(!is_complete, Ordering::SeqCst);
       return true;
@@ -604,7 +604,8 @@ impl State<CreationDriver> for CreationState {
       parent: creation.state_of_the_parent(),
       mail: creation.mail_of_the_parent()?,
       other: creation.other,
-      create: creation.stage_of(|message| matches!(message, SystemMessage::Create), has_started.load(Ordering::SeqCst)),
+      create: creation
+        .stage_of(|message| matches!(message, SystemMessage::Create { .. }), has_started.load(Ordering::SeqCst)),
       suspends: creation.stage_of(|message| matches!(message, SystemMessage::Suspend), is_suspended),
       message: creation.stage_of_the_message(mailbox),
       stop: creation

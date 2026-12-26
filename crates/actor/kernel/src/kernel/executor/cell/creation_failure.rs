@@ -20,9 +20,13 @@ use alloc::string::String;
 
 use fraktor_actor_port::PanicPayload;
 
-use crate::kernel::{actor::supervision::ActorError, dispatch::InitializationWrapper, execution_host};
+use crate::kernel::{
+  actor::{error::ActorInitializationError, supervision::ActorError},
+  dispatch::InitializationWrapper,
+  execution_host,
+};
 
-/// What went wrong with the mailbox of an actor before the actor existed.
+/// What went wrong with the cell of an actor before the actor existed.
 ///
 /// Pekko hands it to `Create`, so that it fails the initialization of the
 /// actor and its supervisor decides (`dungeon/Dispatch.scala:90-91`).
@@ -32,13 +36,15 @@ pub(crate) enum CreationFailure {
   /// The dispatcher gave the actor a queue that it cannot work with
   /// (`dungeon/Dispatch.scala:92-102`).
   WrongQueue(String),
+  /// `Create` carried it (`SystemMessage.scala:226`).
+  Carried(ActorInitializationError),
 }
 
 impl CreationFailure {
   pub(crate) fn wrapper(&self) -> InitializationWrapper {
     match self {
       | Self::Queue(_) => InitializationWrapper::CellCreation,
-      | Self::WrongQueue(_) => InitializationWrapper::WrongQueue,
+      | Self::WrongQueue(_) | Self::Carried(_) => InitializationWrapper::Whole,
     }
   }
 
@@ -48,6 +54,7 @@ impl CreationFailure {
     match self {
       | Self::Queue(payload) => execution_host::resume_panic(payload),
       | Self::WrongQueue(message) => Err(ActorError::message(message)),
+      | Self::Carried(failure) => Err(failure.into_raised()),
     }
   }
 }

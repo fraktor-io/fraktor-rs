@@ -84,7 +84,7 @@ fn a_system_message_dead_letter_is_logged_under_its_kind() {
   let target = target();
   let mut listener =
     DeadLetterListener::new(DeadLetterSettings::new(DeadLetterLogLimit::Unlimited, None), dead_letters);
-  let dead = DeadLetter::from_message(Message::new(SystemMessage::Create), target.clone(), target);
+  let dead = DeadLetter::from_message(Message::new(SystemMessage::Create { failure: None }), target.clone(), target);
 
   let line = listener.on_event(&AnyDeadLetter::DeadLetter(&dead), Duration::ZERO, &never_suppressed);
   let line = line.expect("the listener logs an unlimited dead letter");
@@ -157,7 +157,7 @@ fn default_listener_logs_the_system_message_kind_and_recipient_class() {
   for (index, (kind, class)) in classes.into_iter().enumerate() {
     let path = root.with_child(&format!("recipient-{index}"));
     let recipient = ActorRef::new(100 + index as u64, 0, path.clone(), Arc::new(NoOpBoundary)).with_kind(kind);
-    let inner = Dropped::new(SystemMessage::Create, "sample", Some(sender.clone()), sender.clone());
+    let inner = Dropped::new(SystemMessage::Create { failure: None }, "sample", Some(sender.clone()), sender.clone());
     stream.publish(DeadLetter::new(inner, sender.clone(), recipient));
     // The listener is a mailbox actor, so its publication runs when the
     // system is driven, not on the publishing stack.

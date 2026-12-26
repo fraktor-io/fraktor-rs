@@ -1636,7 +1636,7 @@ impl SharedTables {
       #[cfg(feature = "test-support")]
       strategy,
     );
-    mailbox.system_enqueue(SystemMessage::Create).ok();
+    mailbox.system_enqueue(SystemMessage::Create { failure: None }).ok();
     node
   }
 
@@ -2463,7 +2463,7 @@ impl SharedTables {
     let fatal = FatalTerminateOnUnwind::new(self);
     if !cell.is_created() {
       if let Some(mailbox) = &mailbox {
-        self.handle_create(&mut cell, mailbox);
+        self.handle_create(&mut cell, mailbox, None);
       }
       if !cell.is_created() {
         if let Some(mailbox) = &mailbox {
@@ -2745,7 +2745,7 @@ impl SharedTables {
   /// Handles one system message that the run of `cell` takes.
   fn handle_system(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>, message: SystemMessage) {
     match message {
-      | SystemMessage::Create => self.handle_create(cell, mailbox),
+      | SystemMessage::Create { failure } => self.handle_create(cell, mailbox, failure),
       | SystemMessage::Suspend => self.fault_suspend(cell, mailbox),
       | SystemMessage::Resume { cause } => self.fault_resume(cell, mailbox, cause),
       | SystemMessage::Recreate { cause } => self.fault_recreate(cell, mailbox, cause),
@@ -2812,7 +2812,7 @@ impl SharedTables {
     }
     let (children, leftover_fn_refs, deferred) = node.children().clear_on_terminate();
     self.leave_children_of_refused_head(children, leftover_fn_refs);
-    for message in drain.system.into_iter().filter(|message| !matches!(message, SystemMessage::Create)) {
+    for message in drain.system.into_iter().filter(|message| !matches!(message, SystemMessage::Create { .. })) {
       self.route_drained_system_message(message, head.clone());
     }
     Self::wake_teammate(mailbox);
@@ -2902,7 +2902,7 @@ impl SharedTables {
       self.unwatch_watched_actors(&mut cell);
     }
     // A start that panicked has left its `Create`, which nobody has sent.
-    for message in drain.system.into_iter().filter(|message| !matches!(message, SystemMessage::Create)) {
+    for message in drain.system.into_iter().filter(|message| !matches!(message, SystemMessage::Create { .. })) {
       self.route_drained_system_message(message, child.clone());
     }
     Self::wake_teammate(mailbox);
@@ -3237,11 +3237,19 @@ impl SharedTables {
   }
 
   /// Handles `Create` (Pekko's `ActorCell.create`).
-  fn handle_create(&self, cell: &mut ActorCell, mailbox: &Mailbox<ActorCell>) {
+  fn handle_create(
+    &self,
+    cell: &mut ActorCell,
+    mailbox: &Mailbox<ActorCell>,
+    failure: Option<ActorInitializationError>,
+  ) {
     if cell.is_created() || cell.has_failed_start() {
       return;
     }
     if let Some(entry_is_new) = self.open_parent_entry(cell.self_ref()) {
+      if let Some(failure) = failure {
+        cell.hold_carried_failure(failure);
+      }
       self.create_now(cell, mailbox, entry_is_new);
     }
   }
@@ -4662,9 +4670,10 @@ impl SharedTables {
       },
       | None => (FailureKind::MessageHandling, cause_type, message, cause_type, cause),
     };
+    let (cause_payload, wrapper) = Self::raised_initialization(cause_payload);
     let child = cell.self_ref();
-    let initialization_path = (kind == FailureKind::Initialization)
-      .then(|| Arc::new(CauseOrigin::new(child.path(), InitializationWrapper::Raised)));
+    let initialization_path =
+      (kind == FailureKind::Initialization).then(|| Arc::new(CauseOrigin::new(child.path(), wrapper)));
     let failure = Failure {
       child,
       kind,
@@ -4678,6 +4687,21 @@ impl SharedTables {
       escalation: false,
     };
     self.handle_invoke_failure(cell, mailbox, failure, &[]);
+  }
+
+  /// Returns `cause` with the cause that an [`ActorInitializationError`] has of
+  /// its own, and the wrapper that its text needs.
+  fn raised_initialization(cause: Option<ErrorCause>) -> (Option<ErrorCause>, InitializationWrapper) {
+    let raised = cause.as_ref().and_then(|cause| cause.with_ref(ActorInitializationError::clone).ok().flatten());
+    let Some(raised) = raised else {
+      return (cause, InitializationWrapper::Raised);
+    };
+    let wrapper = if raised.actor().is_some() { InitializationWrapper::Whole } else { InitializationWrapper::Raised };
+    if raised.cause().is_some() {
+      (Some(ErrorCause::from_actor_error(raised.into_raised())), wrapper)
+    } else {
+      (cause, wrapper)
+    }
   }
 
   /// Hands `message`, which is of `kind`, to the cell itself or to its actor,
@@ -6346,11 +6370,10 @@ impl SharedTables {
   ) -> CauseLink {
     let text = wrapper.cause_message(origin, message);
     match wrapper {
-      | InitializationWrapper::WrongQueue => CauseLink::uncaused(FailureKind::Initialization, text, origin.clone()),
       | InitializationWrapper::Creation | InitializationWrapper::CellCreation => {
         CauseLink::wrapping(FailureKind::Initialization, text, origin.clone(), thrown)
       },
-      | InitializationWrapper::Raised => match thrown.cause() {
+      | InitializationWrapper::Whole | InitializationWrapper::Raised => match thrown.cause() {
         | Some(cause) => CauseLink::wrapping(FailureKind::Initialization, text, origin.clone(), cause.clone()),
         | None => CauseLink::uncaused(FailureKind::Initialization, text, origin.clone()),
       },
