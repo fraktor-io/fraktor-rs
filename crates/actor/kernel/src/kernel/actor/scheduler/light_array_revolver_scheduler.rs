@@ -372,8 +372,8 @@ impl SchedulerInner {
 
   /// The step of `next_tick` that sleeps, without the step that advances:
   /// once the wheel has caught up with the clock, takes the queue in and
-  /// runs the tasks due at once. A wheel behind the clock is left as it is, and so
-  /// is one that another thread steps.
+  /// runs the tasks due at once. A wheel behind the clock or with overdue tasks is left
+  /// as it is, and so is one that another thread steps.
   pub(super) fn take_in_queue(&self) {
     if self.is_closed() {
       return;
@@ -382,7 +382,7 @@ impl SchedulerInner {
       || self.clock_nanos(),
       TickContext::of_caller(),
       |inner, wheel, caller, now_nanos| {
-        if wheel.turns_away(caller) || (!wheel.has_pending_due() && wheel.sleep_time_nanos(now_nanos) <= 0) {
+        if wheel.turns_away(caller) || wheel.steps_behind(now_nanos) > 0 {
           return (Vec::new(), false);
         }
         let (_, tasks) = inner.take_tick(wheel, false, now_nanos);
@@ -390,7 +390,7 @@ impl SchedulerInner {
         (tasks, ends_turn)
       },
     );
-    // A tick that came due meanwhile is left to the next turn of the driver
+    // A tick or an overdue task that came up meanwhile is left to the next turn of the driver
     // (`is_catching_up`).
     self.run_tasks(immediate, ends_turn);
   }

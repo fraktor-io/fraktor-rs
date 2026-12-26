@@ -12,8 +12,9 @@
 // has the turn then answers that it advanced, so its driver looks at the wheel again.
 //
 // A call on a wheel moved by hand reads the clock and files its task later. Once the
-// wheel has passed the due tick, the task is overdue. The next step runs all overdue
-// tasks, in the order of their due ticks, before it looks at a bucket.
+// wheel has passed the due tick, the task is overdue. A step runs the overdue tasks of
+// the earliest due tick, before it looks at a bucket. Between two such steps the driver
+// fires the deadlines of the executor's table that are due earlier than the next one.
 //
 // Time is counted in ticks. `wheel` is the next tick that the wheel steps. A step reads
 // the clock and takes the lock at once here; the time in between is in
@@ -74,6 +75,9 @@ module scheduler_wheel_turn_impl {
   // answers in the end, and whether another step was turned away.
   type Turn = Free | HeldBy({ thread: int, runs: int, left: List[int], sleeps: bool, turnedAway: bool })
 
+  // fraktor-added: which overdue tasks a step takes: those of the earliest tick, or as a negative control does.
+  type Overdue = EarliestTick | TickFiledFirst | AllTicks
+
   // fraktor-added: one record.
   type State = {
     now: int,
@@ -132,24 +136,28 @@ module scheduler_wheel_turn_impl {
     })
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f testkit/src/main/scala/org/apache/pekko/testkit/ExplicitlyTriggeredScheduler.scala:90
-  pure def inOrder(s: State, ids: Set[int], byDue: bool): List[int] =
-    range(0, ids.size()).foldl([], (sorted, _) => {
+  pure def firstOf(s: State, ids: Set[int], byDue: bool): int =
+    ids.fold(0, (first, id) =>
+      if (first == 0) id
+      else if (byDue and dueOf(s, id) != dueOf(s, first)) (if (dueOf(s, id) < dueOf(s, first)) id else first)
+      else if (placeOf(s, id) < placeOf(s, first)) id
+      else first)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:344-363
+  pure def inOrder(s: State, ids: Set[int]): List[int] =
+    range(0, MAX_TASKS).foldl([], (sorted, _) => {
       val rest = ids.filter(id => not(sorted.indices().exists(i => sorted[i] == id)))
-      sorted.append(rest.fold(0, (first, id) =>
-        if (first == 0) id
-        else if (byDue and dueOf(s, id) != dueOf(s, first)) (if (dueOf(s, id) < dueOf(s, first)) id else first)
-        else if (placeOf(s, id) < placeOf(s, first)) id
-        else first))
+      if (rest == Set()) sorted else sorted.append(firstOf(s, rest, true))
     })
 
   // fraktor-added: `SchedulerInner::file_queue` at the time `at`: files the tasks up to number `last`, but none that is
   // booked. An empty wheel first passes over the ticks up to `at`.
   pure def filed(s: State, at: int, last: int): State = {
-    val queued = 1.to(last).filter(id => match s.tasks.get(id) {
+    val queued = 1.to(MAX_TASKS).filter(id => id <= last and (match s.tasks.get(id) {
       | Delayed(_) => true
       | Booked => true
       | _ => false
-    })
+    }))
     {
       ...s,
       wheel: if (waiting(s) == Set() and queued != Set()) maxOf(s.wheel, at + 1) else s.wheel,
@@ -167,15 +175,19 @@ module scheduler_wheel_turn_impl {
     { ...s, told: contract::begins(s.told, dueOf(s, id), others.map(other => dueOf(s, other))) }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:331-363
-  pure def takes(s: State, t: int, byDue: bool): State = {
+  pure def takes(s: State, t: int, which: Overdue): State = {
     val overdue = waiting(s).filter(id => dueOf(s, id) < s.wheel)
     val sleeps = overdue == Set() and s.wheel > s.now
     val booked = 1.to(MAX_TASKS).filter(id => s.tasks.get(id) == Booked)
     val due =
       if (sleeps) booked
-      else if (overdue != Set()) overdue
+      else if (overdue != Set()) overdue.filter(id => match which {
+        | EarliestTick => dueOf(s, id) == dueOf(s, firstOf(s, overdue, true))
+        | TickFiledFirst => dueOf(s, id) == dueOf(s, firstOf(s, overdue, false))
+        | AllTicks => true
+      })
       else waiting(s).filter(id => dueOf(s, id) == s.wheel)
-    val batch = inOrder(s, due, byDue)
+    val batch = inOrder(s, due)
     val intake = if (sleeps) filed(s, s.now, MAX_TASKS) else s
     val taken = {
       ...intake,
@@ -262,7 +274,7 @@ module scheduler_wheel_turn_impl {
   action take(t: int): bool = all {
     isIdle(state, t),
     state' = match state.turn {
-      | Free => takes(state, t, true)
+      | Free => takes(state, t, EarliestTick)
       | HeldBy(h) => {
           ...state,
           turn: HeldBy({ ...h, turnedAway: true }),
@@ -285,7 +297,7 @@ module scheduler_wheel_turn_impl {
 
   // fraktor-added: negative control, a step runs the tasks of the next tick beside the step that has the turn (#3067).
   action bugStepsBeside(t: int): bool = {
-    val beside = takes({ ...state, turn: Free }, t, true)
+    val beside = takes({ ...state, turn: Free }, t, EarliestTick)
     val ended = finished(beside, true)
     all {
       isIdle(state, t),
@@ -304,11 +316,19 @@ module scheduler_wheel_turn_impl {
     state' = finished(state, false),
   }
 
-  // fraktor-added: negative control, a step runs overdue tasks in the order in which the calls filed them.
+  // fraktor-added: negative control, a step runs the overdue tasks of the tick that was filed first.
   action bugRunsInFilingOrder(t: int): bool = all {
     state.turn == Free,
-    takes(state, t, false).turn != takes(state, t, true).turn,
-    state' = takes(state, t, false),
+    takes(state, t, TickFiledFirst).turn != takes(state, t, EarliestTick).turn,
+    state' = takes(state, t, TickFiledFirst),
+  }
+
+  // fraktor-added: negative control, a step runs the overdue tasks of all ticks, so that no deadline in between comes
+  // before the later ones.
+  action bugRunsAllTicks(t: int): bool = all {
+    state.turn == Free,
+    takes(state, t, AllTicks).turn != takes(state, t, EarliestTick).turn,
+    state' = takes(state, t, AllTicks),
   }
 
   // fraktor-added: the walks of `bugStepsBeside`.
@@ -325,21 +345,33 @@ module scheduler_wheel_turn_impl {
     any { elapse, book, take(t), bugForgets }
   }
 
-  // fraktor-added: the walks of `bugRunsInFilingOrder`. All calls read the clock at the start, and they file once the
+  // fraktor-added: the walks to several overdue tasks. All calls read the clock at the start, and they file once the
   // wheel has passed every task. Until then only ticks that are due are stepped, so that no step takes a
   // task out of the queue.
+  action walkToOverdue(t: int, delay: int, id: int): bool = any {
+    all { state.now == 0, call(delay) },
+    all { state.scheduled == MAX_TASKS, state.now < 3, state.wheel > state.now, elapse },
+    all { state.wheel <= state.now, state.wheel <= 3, take(t) },
+    all { state.wheel > 3, fileCall(id) },
+  }
+
+  // fraktor-added: whether `walkToOverdue` has come to its end.
+  val allOverdue: bool = state.wheel > 3 and state.calls.keys().forall(n => state.calls.get(n) == NoCall)
+
+  // fraktor-added: the walks of `bugRunsInFilingOrder`.
   action mutantStepRunsInFilingOrder: bool = {
     nondet t = THREADS.oneOf()
     nondet delay = DELAYS.oneOf()
     nondet id = 1.to(MAX_TASKS).oneOf()
-    val called = state.scheduled == MAX_TASKS
-    any {
-      all { state.now == 0, call(delay) },
-      all { called, state.now < 3, state.wheel > state.now, elapse },
-      all { state.wheel <= state.now, state.wheel <= 3, take(t) },
-      all { state.wheel > 3, fileCall(id) },
-      all { state.wheel > 3, state.calls.keys().forall(n => state.calls.get(n) == NoCall), bugRunsInFilingOrder(t) },
-    }
+    any { walkToOverdue(t, delay, id), all { allOverdue, bugRunsInFilingOrder(t) } }
+  }
+
+  // fraktor-added: the walks of `bugRunsAllTicks`.
+  action mutantStepRunsAllTicks: bool = {
+    nondet t = THREADS.oneOf()
+    nondet delay = DELAYS.oneOf()
+    nondet id = 1.to(MAX_TASKS).oneOf()
+    any { walkToOverdue(t, delay, id), all { allOverdue, bugRunsAllTicks(t) }, finish }
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:267
@@ -359,6 +391,13 @@ module scheduler_wheel_turn_impl {
     }
   }
 
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:344-363
+  val aStepRunsOneTick: bool =
+    match state.turn {
+      | Free => true
+      | HeldBy(h) => h.left.indices().forall(i => dueOf(state, h.left[i]) == dueOf(state, h.runs))
+    }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f actor/src/main/scala/org/apache/pekko/actor/LightArrayRevolverScheduler.scala:333-338
   val wheelFollowsClock: bool = state.wheel <= state.now + 1
 
@@ -374,6 +413,7 @@ module scheduler_wheel_turn_impl {
   val invariant: bool = and {
     contract::contractHolds(state.told),
     oneContextRuns,
+    aStepRunsOneTick,
     wheelFollowsClock,
     anOverdueTaskHasComeDue,
     eachTaskRunsOnce,
@@ -401,7 +441,8 @@ module scheduler_wheel_turn_impl {
   run overdueTasksRunInTheOrderOfTheirTicksTest = init
     .then(call(2)).then(call(1)).then(elapse).then(take(2)).then(elapse).then(take(2))
     .then(fileCall(1)).then(fileCall(2)).expect(state.wheel == 3 and waiting(state) == Set(1, 2) and invariant)
-    .then(take(1)).then(finish).then(finish).expect(state.ran == [2, 1] and state.wheel == 3 and invariant)
+    .then(take(1)).then(finish).expect(state.ran == [2] and state.turn == Free and state.wheel == 3 and invariant)
+    .then(take(1)).then(finish).expect(state.ran == [2, 1] and state.wheel == 3 and invariant)
 
   // fraktor-added: the negative control overlaps two tasks.
   run bugStepsBesideTest = init
@@ -417,5 +458,12 @@ module scheduler_wheel_turn_impl {
   run bugRunsInFilingOrderTest = init
     .then(call(2)).then(call(1)).then(elapse).then(take(2)).then(elapse).then(take(2))
     .then(fileCall(1)).then(fileCall(2)).then(bugRunsInFilingOrder(1))
-    .expect(state.told.unordered and not(invariant)).then(finish).then(finish).expect(state.ran == [1, 2])
+    .expect(state.told.unordered and not(invariant)).then(finish).then(take(1)).then(finish).expect(state.ran == [1, 2])
+
+  // fraktor-added: the negative control runs the tasks of two ticks in one step.
+  run bugRunsAllTicksTest = init
+    .then(call(2)).then(call(1)).then(elapse).then(take(2)).then(elapse).then(take(2))
+    .then(fileCall(1)).then(fileCall(2)).then(bugRunsAllTicks(1))
+    .expect(not(aStepRunsOneTick) and contract::contractHolds(state.told) and not(invariant))
+    .then(finish).expect(state.ran == [2] and state.turn != Free)
 }

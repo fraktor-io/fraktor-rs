@@ -22,6 +22,8 @@
 //! (`ExplicitlyTriggeredScheduler.scala:84-91`, 93-108).
 
 use alloc::boxed::Box;
+use alloc::string::ToString;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::any::Any;
 use core::time::Duration;
@@ -33,10 +35,15 @@ use std::thread;
 use super::stale_clock_read_test::{PausedStep, PausingClock};
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
 use crate::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
+use crate::kernel::actor::receive_timeout::{ReceiveTimeout, ReceiveTimeoutSetting};
 use crate::kernel::actor::scheduler::{
   FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler, TaskExecutor,
 };
 use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
+use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::actor::{Actor, ActorContext, Props};
+use crate::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
+use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{dilated, ChannelBoundary};
 use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
@@ -45,6 +52,7 @@ use fraktor_actor_port::Clock;
 
 const TICK: Duration = Duration::from_millis(10);
 const GIVE_UP: Duration = Duration::from_secs(10);
+const CALLING_THREAD: &str = "calling-thread";
 
 type Ran = Arc<StdMutex<Vec<&'static str>>>;
 
@@ -149,6 +157,92 @@ fn a_budgeted_turn_runs_an_overdue_task() {
   assert!(names(&ran).is_empty());
   scheduler.fire_due_tasks_in_turn(&|| {});
   assert_eq!(names(&ran), ["overdue"]);
+}
+
+/// A budget of ticks counts the ticks of the overdue tasks as well, and the driver
+/// comes back for those that a turn leaves.
+#[test]
+fn a_budgeted_turn_runs_the_overdue_tasks_of_one_tick() {
+  let budget = CatchUpTickBudget::new(1).expect("a positive budget");
+  let (clock, scheduler) = wheel(settings().with_catch_up_tick_budget(budget));
+  let ran = Ran::default();
+  schedule(scheduler.as_ref(), 20, "far", &ran);
+  let calls = [(3, "due at 3"), (1, "due at 1"), (1, "also due at 1")].map(|(ticks, name)| {
+    let ran = Arc::clone(&ran);
+    PausedStep::start(&clock, &scheduler, 0, move |scheduler| schedule(scheduler, ticks, name, &ran))
+  });
+  clock.advance(TICK * 3);
+  for _ in 0..3 {
+    assert_eq!(scheduler.next_tick(), TickOutcome::Advanced);
+  }
+  calls.into_iter().for_each(PausedStep::finish);
+
+  assert!(scheduler.is_catching_up());
+  scheduler.fire_due_tasks_in_turn(&|| {});
+  assert_eq!(names(&ran), ["due at 1", "also due at 1"]);
+  assert!(scheduler.is_catching_up(), "the driver runs another turn");
+  scheduler.fire_due_tasks_in_turn(&|| {});
+  assert_eq!(names(&ran), ["due at 1", "also due at 1", "due at 3"]);
+  assert!(!scheduler.is_catching_up());
+}
+
+/// Notes its receive timeout, which is due at tick 2.
+struct Noting(Ran);
+
+impl Actor for Noting {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    context.set_receive_timeout(ReceiveTimeoutSetting::Finite(TICK * 2));
+    Ok(())
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    assert!(message.is::<ReceiveTimeout>(), "nobody sends a message");
+    context.set_receive_timeout(ReceiveTimeoutSetting::Undefined);
+    self.0.lock().expect("lock the names").push("timeout at 2");
+    Ok(())
+  }
+}
+
+/// A receive timeout comes due between the ticks of two overdue tasks. The actor runs on
+/// the thread that fires it. Pekko keeps all three on one scheduler, which runs them in
+/// the order of their times (`ExplicitlyTriggeredScheduler.scala:84-91`, 93-108).
+#[test]
+fn a_receive_timeout_goes_between_the_overdue_tasks_of_two_ticks() {
+  let budget = CatchUpTickBudget::new(1).expect("a positive budget");
+  for (drive, settings) in [("whole", settings()), ("budgeted", settings().with_catch_up_tick_budget(budget))] {
+    let clock = Arc::new(PausingClock::new());
+    let calling_thread = DispatcherConfig { id: CALLING_THREAD.to_string(), kind: DispatcherKind::CallingThread };
+    let setup = ActorSystemSetup::empty()
+      .with_setup(settings)
+      .with_setup(Dispatchers::new(vec![calling_thread]))
+      .with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>));
+    let mut system = ActorSystem::with_setup("TimeoutBetween", Arc::new(ChannelBoundary::new()), setup);
+    let ran = Ran::default();
+    let theirs = Arc::clone(&ran);
+    system.actor_of(Props::new(move || Noting(Arc::clone(&theirs))).with_dispatcher(CALLING_THREAD));
+    system.run_until_idle();
+
+    let calls = [(1, "due at 1"), (3, "due at 3")].map(|(ticks, name)| {
+      let (scheduler, ran) = (system.scheduler(), Arc::clone(&ran));
+      PausedStep::hold(&clock, 0, move || schedule(scheduler.as_ref(), ticks, name, &ran))
+    });
+    clock.advance(TICK * 3);
+    let scheduler = system.scheduler();
+    let wheel = (scheduler.as_ref() as &dyn Any).downcast_ref::<LightArrayRevolverScheduler>().expect("the wheel");
+    for _ in 0..=3 {
+      assert_eq!(wheel.next_tick(), TickOutcome::Advanced);
+    }
+    calls.into_iter().for_each(PausedStep::finish);
+
+    if drive == "whole" {
+      system.run_until_idle();
+    } else {
+      for _ in 0..8 {
+        system.run_one();
+      }
+    }
+    assert_eq!(names(&ran), ["due at 1", "timeout at 2", "due at 3"], "{drive}");
+  }
 }
 
 /// Every way a caller drives the system. The last one is the step that the tick

@@ -102,8 +102,10 @@ fn overdue_tasks_and_the_rest_of_a_tick_wait_in_the_order_of_their_ticks() {
   wheel.restore_pending_due(taken);
   let [at_4, at_2, at_1] = &overdue;
   let expected = [at_1, at_2, &rest[0], &rest[1], at_4];
-  let pending = wheel.take_pending_due();
-  assert_eq!(pending.len(), expected.len());
+  assert_eq!(wheel.steps_behind(40), 3, "one step for each of the ticks 1, 2 and 4");
+  let steps = [(); 3].map(|()| wheel.take_pending_due());
+  assert_eq!(steps.each_ref().map(Vec::len), [1, 1, 3]);
+  let pending = steps.concat();
   assert!(pending.iter().zip(expected).all(|(task, other)| Arc::ptr_eq(task, other)));
 }
 

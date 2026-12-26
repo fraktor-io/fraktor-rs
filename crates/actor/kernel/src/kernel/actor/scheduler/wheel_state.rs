@@ -41,8 +41,9 @@ pub(crate) struct WheelState {
   total_tick: i64,
   wheel: Vec<VecDeque<Arc<TaskHolder>>>,
   spare_queue: VecDeque<Arc<TaskHolder>>,
-  /// The tasks that the next step runs before any bucket. They are due at a tick
-  /// that the wheel has passed, so none of them has a bucket to wait in:
+  /// The tasks that the next steps run before any bucket, those of one tick in each
+  /// step. They are due at a tick that the wheel has passed, so none of them has a
+  /// bucket to wait in:
   ///
   /// - the rest of a tick, restored when `run_tasks` unwinds, so that a
   ///   replacement driver thread executes them (or `clear_all` discards them if
@@ -238,10 +239,15 @@ impl WheelState {
     }
   }
 
-  /// Takes all tasks that wait for the next step, in order, for execution outside
-  /// the lock.
+  /// Takes the overdue tasks of the earliest tick, in order, for execution outside
+  /// the lock. Those of a later tick wait for the next step, so that a drive can fire
+  /// the deadlines in between first ([`moment_before_due_tick`](Self::moment_before_due_tick)).
   pub(crate) fn take_pending_due(&mut self) -> Vec<Arc<TaskHolder>> {
-    self.pending_due.drain(..).collect()
+    let Some(earliest) = self.pending_due.front().map(|holder| holder.ticks()) else {
+      return Vec::new();
+    };
+    let later = self.pending_due.partition_point(|holder| holder.ticks() <= earliest);
+    self.pending_due.drain(..later).collect()
   }
 
   /// Moves an empty wheel to the tick that replaying its due buckets one by
@@ -315,6 +321,15 @@ impl WheelState {
     } else {
       0
     }
+  }
+
+  /// Returns how many steps come before the one that sleeps at `now_nanos`: one for
+  /// each tick at which an overdue task is due, and the [`ticks_behind`](Self::ticks_behind).
+  pub(crate) fn steps_behind(&mut self, now_nanos: i64) -> u64 {
+    let mut last = None;
+    let overdue = self.pending_due.iter().map(|holder| holder.ticks());
+    let overdue_ticks = overdue.filter(|&ticks| last.replace(ticks) != Some(ticks)).count() as u64;
+    overdue_ticks + self.ticks_behind(now_nanos)
   }
 
   /// Returns the last moment before the tick that the next step runs, when `now`
