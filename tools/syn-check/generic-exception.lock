@@ -1,0 +1,51 @@
+# Sites of `IllegalArgumentException` and `IllegalStateException` in production code (#3040).
+# The rule generic-exception-usage requires each count to equal the sites of the file. The total only goes down.
+# Lower or delete a row in the change that converts its sites to domain errors.
+# Removal: when no row is left, delete this file and the warn-first path as notes/generic-exception-usage.md describes.
+crates/actor/kernel/src/kernel/actor/error/illegal_argument_exception.rs 1
+crates/actor/kernel/src/kernel/actor/error/illegal_state_exception.rs 1
+crates/actor/kernel/src/kernel/actor/watch_notice.rs 1
+crates/actor/kernel/src/kernel/collections/bounded_blocking_queue/snapshot_iterator.rs 1
+crates/actor/kernel/src/kernel/executor/executor_value.rs 2
+crates/actor/kernel/src/kernel/executor/spawn.rs 27
+crates/actor/kernel/src/kernel/executor/spawn/test_actor.rs 2
+crates/actor/kernel/src/kernel/pattern/ask_protocol.rs 1
+crates/actor/kernel/src/kernel/routing/scatter_gather/reply.rs 1
+crates/actor/kernel/src/kernel/routing/scatter_gather/routees.rs 1
+crates/actor/kernel/src/kernel/routing/tail_chopping/routees.rs 2
+crates/actor/kernel/src/kernel/serialization/serialization_builder.rs 2
+crates/actor/kernel/src/kernel/serialization/serialization_extension.rs 1
+crates/actor/kernel/src/kernel/serialization/serializer_registry.rs 1
+crates/actor/typed/src/delivery.rs 1
+crates/actor/typed/src/delivery/consumer.rs 1
+crates/actor/typed/src/delivery/producer.rs 2
+crates/actor/typed/src/internal/adapter/actor/composed_stopping_behavior.rs 2
+crates/actor/typed/src/internal/supervision/restart_supervisor.rs 1
+crates/persistence/kernel/src/adapter/event_adapter_settings.rs 1
+crates/persistence/kernel/src/classic/command_context.rs 1
+crates/persistence/kernel/src/classic/eventsourced_actor.rs 8
+crates/persistence/kernel/src/classic/runtime_state.rs 7
+crates/persistence/kernel/src/extension/persistence_value.rs 1
+crates/persistence/kernel/src/journal/async_write_journal.rs 1
+crates/persistence/kernel/src/journal/replay_filter.rs 3
+crates/persistence/kernel/src/journal/write_request/stored.rs 1
+crates/persistence/kernel/src/permitter/recovery_permitter.rs 1
+crates/remote/kernel/src/kernel/flush/flush_on_shutdown.rs 1
+crates/stream/kernel/src/async_time/retry_flow_coordinator.rs 1
+crates/stream/kernel/src/kernel/actor_interop/actor_ref_backpressure_sink.rs 1
+crates/stream/kernel/src/kernel/actor_interop/backpressure_source_core.rs 1
+crates/stream/kernel/src/kernel/actor_interop/source_core.rs 1
+crates/stream/kernel/src/kernel/boundary/publisher_output_boundary.rs 1
+crates/stream/kernel/src/kernel/boundary/retained_publisher.rs 2
+crates/stream/kernel/src/kernel/buffer/buffer_factory.rs 1
+crates/stream/kernel/src/kernel/buffer/resizable_multi_reader_ring_buffer.rs 1
+crates/stream/kernel/src/kernel/flow_control/queue/bounded_source_queue.rs 1
+crates/stream/kernel/src/kernel/flow_control/queue/queue_sink_stage.rs 1
+crates/stream/kernel/src/kernel/flow_control/queue/queue_source_stage.rs 1
+crates/stream/kernel/src/kernel/materializer/materializer_state.rs 1
+crates/stream/kernel/src/kernel/materializer/stream_materializer.rs 5
+crates/stream/kernel/src/kernel/materializer/system_materializer.rs 1
+crates/stream/kernel/src/kernel/stage/callback/stage_async.rs 2
+crates/stream/kernel/src/kernel/stage_actor/stream_supervisor.rs 2
+crates/stream/kernel/src/kernel/traversal/traversal_builder.rs 2
+crates/stream/typed/src/materializer/typed_materializer.rs 1

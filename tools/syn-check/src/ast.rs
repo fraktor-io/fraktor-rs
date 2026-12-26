@@ -2,7 +2,7 @@
 
 use proc_macro2::{Delimiter, TokenTree};
 use quote::ToTokens;
-use syn::{Attribute, Expr, Item, Meta, MetaList, Stmt, Token, punctuated::Punctuated, spanned::Spanned};
+use syn::{Attribute, Expr, Ident, Item, Meta, MetaList, Stmt, Token, punctuated::Punctuated, spanned::Spanned};
 
 use crate::position::Position;
 
@@ -119,4 +119,9 @@ pub fn expr_attrs(expr: &Expr) -> &[Attribute] {
     | Expr::Yield(e) => &e.attrs,
     | _ => &[],
   }
+}
+
+/// Only the literal `#[cfg(test)]`. `tests-location` already rejects every other test-only item in a production file.
+pub(crate) fn is_literal_cfg_test(attr: &Attribute) -> bool {
+  attr.path().is_ident("cfg") && attr.parse_args::<Ident>().is_ok_and(|option| option == "test")
 }

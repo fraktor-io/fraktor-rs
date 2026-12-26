@@ -4,6 +4,7 @@ mod ambiguous_suffix;
 pub(crate) mod cfg_std_forbid;
 pub(crate) mod exception_type_name;
 pub(crate) mod function_complexity;
+pub(crate) mod generic_exception_usage;
 mod hand_over_order;
 mod inline_qualified_path;
 pub(crate) mod internal_pub_fn;
@@ -39,5 +40,6 @@ pub(crate) fn all() -> Vec<Box<dyn Rule>> {
     Box::new(no_compat_shim::NoCompatShim),
     Box::new(hand_over_order::HandOverOrder),
     Box::new(exception_type_name::ExceptionTypeName),
+    Box::new(generic_exception_usage::GenericExceptionUsage),
   ]
 }

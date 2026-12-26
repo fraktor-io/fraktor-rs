@@ -3,11 +3,22 @@ use std::{collections::BTreeMap, fmt::Write as _, time::Duration};
 use serde_json::{Value, json};
 
 use crate::{
+  generic_exception_lock,
   layout::Layout,
   parse_failure::ParseFailure,
-  rules::{exception_type_name, function_complexity, type_per_file::TYPE_FILE_NAME_ID},
+  rules::{exception_type_name, function_complexity, generic_exception_usage, type_per_file::TYPE_FILE_NAME_ID},
   violation::Violation,
 };
+
+/// The warn-first rules, and what their count means.
+const DEBT: [(&str, &str); 3] = [
+  (generic_exception_lock::EMPTY_ID, "lock has no rows left (#3040)"),
+  (exception_type_name::ID, "type definitions under crates/ still end in `Exception` (#3038)"),
+  (
+    generic_exception_usage::ID,
+    "sites under crates/ still use a generic IllegalArgumentException or IllegalStateException (#3040); the string tags of crates/actor/testkit/src/event_filter/cause_hierarchy.rs are exempt",
+  ),
+];
 
 /// The result of one run.
 #[derive(Debug)]
@@ -91,33 +102,30 @@ impl Report {
     text
   }
 
-  /// The `exception-type-name` debt for stderr: a count, then one line per type (#3038).
+  /// The debt of the warn-first rules for stderr: a count per rule, then one line per finding (#3038, #3040).
   /// `annotate` adds GitHub Actions annotations. Empty when there is no debt.
   ///
-  /// The count comes first because GitHub shows only the first ten warning annotations of a step.
-  pub fn exception_name_debt(&self, annotate: bool) -> String {
-    let debt: Vec<_> = self.warnings.iter().filter(|warning| warning.rule == exception_type_name::ID).collect();
+  /// All counts come first because GitHub shows only the first ten warning annotations of a step.
+  pub fn debt(&self, annotate: bool) -> String {
     let mut text = String::new();
-    if debt.is_empty() {
-      return text;
+    for (id, what) in DEBT {
+      let count = self.warnings.iter().filter(|warning| warning.rule == id).count();
+      if count > 0 {
+        text.push_str(&format!("warning[{id}]: {count} {what}\n"));
+        if annotate {
+          text.push_str(&format!("::warning title={id}::{count} {what}\n"));
+        }
+      }
     }
-    let id = exception_type_name::ID;
-    let summary = format!("{} type definitions under crates/ still end in `Exception` (#3038)", debt.len());
-    let _ = writeln!(text, "warning[{id}]: {summary}");
-    if annotate {
-      let _ = writeln!(text, "::warning title={id}::{summary}");
-    }
-    for warning in debt {
-      let path = warning.path.strip_prefix(".").unwrap_or(&warning.path).display();
-      let line = warning.position.line;
-      let _ = writeln!(text, "warning[{id}]: {path}:{line}: {}", warning.message);
-      if annotate {
-        let _ = writeln!(
-          text,
-          "::warning file={},line={line},title={id}::{}",
-          annotation_property(&path.to_string()),
-          warning.message
-        );
+    for (id, _) in DEBT {
+      for warning in self.warnings.iter().filter(|warning| warning.rule == id) {
+        let path = warning.path.strip_prefix(".").unwrap_or(&warning.path).display();
+        let (line, message) = (warning.position.line, &warning.message);
+        text.push_str(&format!("warning[{id}]: {path}:{line}: {message}\n"));
+        if annotate {
+          let file = annotation_property(&path.to_string());
+          text.push_str(&format!("::warning file={file},line={line},title={id}::{message}\n"));
+        }
       }
     }
     text

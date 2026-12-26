@@ -1,0 +1,28 @@
+{
+  "rust_paths": [
+    "tools/syn-check/Cargo.toml",
+    "tools/syn-check/Cargo.lock",
+    "tools/syn-check/generic-exception-domain/Cargo.toml",
+    "tools/syn-check/generic-exception-domain/src/lib.rs",
+    "tools/syn-check/src/generic_exception_lock.rs"
+  ],
+  "src_dir": "tooling",
+  "lean_paths": [
+    "tools/lean/tooling/GenericException.lean",
+    "tools/lean/tooling/GenericException/*"
+  ],
+  "axioms_file": "tooling/GenericException/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/syn-check/generic-exception-domain",
+    "start_from": "crate::judge,crate::lock_grew",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "GenericException.llbc",
+    "aeneas_flags": ["-all-computable", "-loops-to-rec", "-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/tooling/GenericException/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/tooling/GenericException/Funs.lean"}
+    ]
+  },
+  "depends_on": []
+}

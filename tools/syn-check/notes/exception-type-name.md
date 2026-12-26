@@ -29,4 +29,4 @@ The verdict keeps no state, so it has no Quint model. [The CLI tests](../tests/e
 
 ## Promotion to an error
 
-When the count reaches 0, delete `warn_only` from `src/rules/exception_type_name.rs`. The findings then become violations. Delete `Report::exception_name_debt` and its call in `src/main.rs` in the same change.
+When the count reaches 0, delete `warn_only` from `src/rules/exception_type_name.rs`. The findings then become violations. Delete the entry of this rule from `DEBT` in `src/report.rs` in the same change.
