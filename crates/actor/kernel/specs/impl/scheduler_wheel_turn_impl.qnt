@@ -632,7 +632,8 @@ module scheduler_wheel_turn_impl {
 
   // fraktor-added: tasks 1 and 2 of tick 1 are taken, and the wheel moves to tick 4 before the call of task 3 files.
   action untilTheRestIsOverdue: bool = start
-    .then(call(1)).then(call(1)).then(call(2)).then(fileCall(1)).then(fileCall(2)).then(3.reps(_ => elapse))
+    .then(call(1)).then(call(1)).then(call(2)).then(fileCall(1)).then(fileCall(2))
+    .then(elapse).then(elapse).then(elapse)
     .then(take(1)).then(driveInside).then(driveInside).then(fileCall(3))
 
   // fraktor-added: the rest of a step that unwinds keeps its tick, so it goes before a task of a later one.
