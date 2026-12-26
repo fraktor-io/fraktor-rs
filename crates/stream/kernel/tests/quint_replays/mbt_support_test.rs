@@ -417,6 +417,7 @@ impl SpecCopy {
       .arg(format!("--seed={SEED}"))
       .arg(format!("--invariant={invariant}"))
       .arg(format!("--out-itf={}", itf.display()))
+      .args(resolve_main(self.path()).map(|main| format!("--main={main}")))
       .arg(&self.spec)
       .env_remove("FORCE_COLOR")
       .env("NO_COLOR", "1")
