@@ -2,7 +2,7 @@ import RestartHistory.Funs
 
 /-! Proofs about `SystemTerminateDecision`
 (`crates/actor/kernel-domain/src/actor/system_terminate_decision.rs`, #144)
-against the Spec translated from `crates/actor/bundle/specs/interface/coordinated_shutdown_system_contract.qnt`:
+against the Spec translated from `crates/actor/kernel/specs/interface/coordinated_shutdown_system_contract.qnt`:
 
 | `coordinated_shutdown_system.qnt` | theorem |
 |---|---|
@@ -17,7 +17,7 @@ against the Spec translated from `crates/actor/bundle/specs/interface/coordinate
 
 namespace SystemTerminateDecision.Spec
 
-/-- Decision outcomes from `crates/actor/bundle/specs/interface/coordinated_shutdown_system_contract.qnt`. -/
+/-- Decision outcomes from `crates/actor/kernel/specs/interface/coordinated_shutdown_system_contract.qnt`. -/
 inductive Decision | doNothing | exitImmediately | terminateOnly | terminateAndExit
   deriving DecidableEq, Repr
 

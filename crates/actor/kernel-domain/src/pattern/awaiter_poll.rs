@@ -18,7 +18,7 @@
 
 /// What a poll of an awaited ask answers, with the waker it lets go of.
 ///
-/// Mirrors `AwaiterStep` in `crates/actor/bundle/specs/interface/ask_await_contract.qnt`.
+/// Mirrors `AwaiterStep` in `crates/actor/kernel/specs/interface/ask_await_contract.qnt`.
 #[derive(PartialEq, Eq)]
 #[cfg_attr(test, derive(Debug))]
 pub enum AwaiterPoll<W> {

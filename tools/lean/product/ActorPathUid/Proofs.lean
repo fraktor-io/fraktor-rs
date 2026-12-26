@@ -2,7 +2,7 @@ import RestartHistory.Funs
 import ActorPathUid.Spec
 
 /-!
-Refinement of `parseUidBytes` in `crates/actor/bundle/specs/interface/actor_address_contract.qnt`.
+Refinement of `parseUidBytes` in `crates/actor/kernel/specs/interface/actor_address_contract.qnt`.
 Proves that `ActorPathUid::parse_bytes` and `ActorPathUid::parse` never overflow
 or panic and agree with `ActorPathUid.Spec.parseUidBytes` for every byte slice.
 Path-level URI extraction, missing-fragment handling, and serialization

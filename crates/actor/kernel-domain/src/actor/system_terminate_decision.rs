@@ -46,7 +46,7 @@ impl SystemTerminateDecision {
   /// process exits at once (`CoordinatedShutdown.scala:265-273`).
   ///
   /// Mirrors `decideSystemTerminate` in
-  /// `crates/actor/bundle/specs/interface/coordinated_shutdown_system_contract.qnt`.
+  /// `crates/actor/kernel/specs/interface/coordinated_shutdown_system_contract.qnt`.
   #[must_use]
   pub const fn decide(terminate_actor_system: bool, exit_process: bool, running_shutdown_hook: bool) -> Self {
     if terminate_actor_system {
@@ -66,7 +66,7 @@ impl SystemTerminateDecision {
   /// shutdown-hook flag after waiting for termination or a phase timeout.
   ///
   /// Mirrors `shouldExitNow` in
-  /// `crates/actor/bundle/specs/interface/coordinated_shutdown_system_contract.qnt`.
+  /// `crates/actor/kernel/specs/interface/coordinated_shutdown_system_contract.qnt`.
   #[must_use]
   pub const fn should_exit_now(exit_process: bool, running_shutdown_hook: bool) -> bool {
     exit_process && !running_shutdown_hook

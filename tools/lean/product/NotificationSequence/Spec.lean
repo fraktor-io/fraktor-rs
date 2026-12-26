@@ -1,5 +1,5 @@
 /-
-The notification state in `crates/actor/bundle/specs/interface/actor_event_bus_order_contract.qnt`.
+The notification state in `crates/actor/kernel/specs/interface/actor_event_bus_order_contract.qnt`.
 The kernel supplies membership of the removed actor in classifierKeys.
 For a stopped subscriber, subscribe includes the newly added classifier.
 -/

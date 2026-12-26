@@ -17,7 +17,7 @@
 //! The settled or pending outcome classification of an ask.
 
 /// The lifecycle outcome of an ask, mirroring `Outcome` in
-/// `crates/actor/bundle/specs/interface/ask_pipe_timeout_contract.qnt`.
+/// `crates/actor/kernel/specs/interface/ask_pipe_timeout_contract.qnt`.
 #[derive(Clone, Copy)]
 #[cfg_attr(test, derive(Debug, PartialEq, Eq))]
 pub enum AskOutcomeKind {

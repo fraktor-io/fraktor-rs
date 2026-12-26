@@ -25,7 +25,7 @@ mod tests;
 /// Tracks an ask's settlement outcome and whether the asked actor's system has
 /// terminated, deciding once-only completion and pipe delivery.
 ///
-/// Mirrors `crates/actor/bundle/specs/interface/ask_pipe_timeout_contract.qnt` (Pekko
+/// Mirrors `crates/actor/kernel/specs/interface/ask_pipe_timeout_contract.qnt` (Pekko
 /// `AskSupport.scala` L727-745, `PipeToSupport.scala` L32-35, and
 /// `LightArrayRevolverScheduler.scala` L188-210): an ask settles at most once,
 /// a pipe before settlement queues for the flush while a pipe after settlement
