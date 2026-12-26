@@ -16,9 +16,9 @@
 
 //! The future that an `ask` completes and the `ask` that creates it, on top
 //! of the kernel's ask protocol (`ask_protocol`). The protocol reserves
-//! each ask's deadline on the deadline timer the final binary links
-//! (`AskTimer::LINKED`, #931 S10, A2), so the kernel builds the asks without
-//! the standard library (#950).
+//! each ask's deadline on the scheduler of the asked system, as Pekko's
+//! `PromiseActorRef.apply` does (`AskSupport.scala:725-728`), so the kernel
+//! builds the asks without the standard library (#950).
 
 use alloc::boxed::Box;
 use alloc::format;
