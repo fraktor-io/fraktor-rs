@@ -97,7 +97,9 @@ impl ArterySerializationSetup {
       let system_id = id(cx, SystemMessageSerializer::NAME, SystemMessageSerializer::DEFAULT_ID);
       let protobuf_id = id(cx, ProtobufSerializer::NAME, ProtobufSerializer::DEFAULT_ID);
       let registry = cx.system().setup().get::<ProtobufTypeRegistry>().cloned().unwrap_or_default();
-      let protobuf_types = registry.register_in(cx.types());
+      let mut protobuf_types = registry.register_in(cx.types());
+      // A setting for the same class replaces the binding of `reference.conf:37-46`.
+      protobuf_types.retain(|class| cx.binding_from_config(class.name()).is_none());
       let caches = cx
         .system()
         .register_extension(&ActorRefResolveCachesId::new(default_address.clone()))

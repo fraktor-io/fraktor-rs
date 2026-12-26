@@ -89,6 +89,7 @@ impl ProtobufTypeRegistry {
     Self::GENERATED_MESSAGE,
   ];
   /// The parent of every generated message. It is bound to the serializer and allowed by default.
+  /// `SerializationSettings::with_binding` replaces the binding, or removes it with the alias `"none"`.
   pub const GENERATED_MESSAGE: &'static str = "org.apache.pekko.protobufv3.internal.GeneratedMessage";
 
   /// Registers `T` as the class `name`, whose superclass and interfaces are `parents`.
@@ -129,7 +130,7 @@ impl ProtobufTypeRegistry {
     self
   }
 
-  /// Names the types in `types`, and returns those that are bound to the serializer.
+  /// Names the types in `types`, and returns those that are bound to the serializer by default.
   pub(in crate::kernel::serialization) fn register_in(&self, types: &mut SerializableTypes) -> Vec<SerializableType> {
     let bound = Self::BOUND_CLASSES.map(|name| types.register_abstract(name));
     for registered in &self.types {
