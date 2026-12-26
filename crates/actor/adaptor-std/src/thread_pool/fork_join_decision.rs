@@ -19,7 +19,7 @@
 //!
 //! Mirrors `wakesPeer`, `prefersLocal`, and `nextStreak` in
 //! `crates/actor/adaptor-std/specs/impl/std_fork_join_executor_impl.qnt`, and
-//! `atFullThrottle` and `defaultMinimumRunnable` in
+//! `atFullThrottle`, `defaultMinimumRunnable`, and `effectiveLimit` in
 //! `crates/actor/adaptor-std/specs/interface/std_fork_join_blocking_contract.qnt`.
 
 /// The most tasks in a row a worker claims from its own queue while other
@@ -109,5 +109,34 @@ pub(super) const fn default_minimum_runnable(parallelism: usize) -> usize {
     8
   } else {
     half
+  }
+}
+
+/// The most workers a pool of `parallelism` may have while `blocked` of them
+/// are inside a managed blocking section.
+///
+/// Mirrors `fork-join-executor.maximum-pool-size` and `minimum-runnable`
+/// (`reference.conf:492-514`): the limit is `parallelism` while no worker is
+/// blocked or `minimum_runnable` is `0`. Otherwise it is
+/// `max(parallelism, blocked + min(minimum_runnable, parallelism))`, but at most
+/// `max_pool_size`. The sum saturates, so it cannot overflow for any `usize`
+/// inputs.
+#[must_use]
+pub(super) const fn effective_limit(
+  parallelism: usize,
+  max_pool_size: usize,
+  minimum_runnable: usize,
+  blocked: usize,
+) -> usize {
+  let runnable = if minimum_runnable < parallelism { minimum_runnable } else { parallelism };
+  if blocked == 0 || runnable == 0 {
+    return parallelism;
+  }
+  let wanted = blocked.saturating_add(runnable);
+  let target = if wanted < parallelism { parallelism } else { wanted };
+  if target < max_pool_size {
+    target
+  } else {
+    max_pool_size
   }
 }

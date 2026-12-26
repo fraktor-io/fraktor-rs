@@ -104,4 +104,29 @@ def thread_pool.fork_join_decision.default_minimum_runnable
        then ok 8#usize
        else ok half
 
+/-- [fraktor_actor_adaptor_std::thread_pool::fork_join_decision::effective_limit]:
+    Source: 'crates/actor/adaptor-std/src/thread_pool/fork_join_decision.rs', lines 125:0-142:1 -/
+def thread_pool.fork_join_decision.effective_limit
+  (parallelism : Std.Usize) (max_pool_size : Std.Usize)
+  (minimum_runnable : Std.Usize) (blocked : Std.Usize) :
+  Result Std.Usize
+  := do
+  let runnable ←
+    if minimum_runnable < parallelism
+    then ok minimum_runnable
+    else ok parallelism
+  if blocked = 0#usize
+  then ok parallelism
+  else
+    if runnable = 0#usize
+    then ok parallelism
+    else
+      let wanted ← lift (core.num.Usize.saturating_add blocked runnable)
+      let target ← if wanted < parallelism
+                     then ok parallelism
+                     else ok wanted
+      if target < max_pool_size
+      then ok target
+      else ok max_pool_size
+
 end fraktor_actor_adaptor_std

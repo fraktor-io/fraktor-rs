@@ -5,6 +5,15 @@ import ForkJoinDecision
 #print axioms ForkJoinDecision.Proofs.next_streak_spec
 #print axioms ForkJoinDecision.Proofs.at_full_throttle_spec
 #print axioms ForkJoinDecision.Proofs.default_minimum_runnable_spec
+#print axioms ForkJoinDecision.Proofs.saturating_add_val
+#print axioms ForkJoinDecision.Proofs.effective_limit_spec
+#print axioms ForkJoinDecision.Proofs.no_blocked_worker_keeps_parallelism
+#print axioms ForkJoinDecision.Proofs.minimum_runnable_zero_disables_compensation
+#print axioms ForkJoinDecision.Proofs.limit_is_bounded
+#print axioms ForkJoinDecision.Proofs.compensation_keeps_the_minimum_runnable
+#print axioms ForkJoinDecision.Proofs.compensation_adds_no_spare_worker
+#print axioms ForkJoinDecision.Proofs.blocking_never_lowers_the_limit
+#print axioms ForkJoinDecision.Proofs.effective_limit_saturates
 #print axioms ForkJoinDecision.Proofs.foreign_work_is_claimed_at_the_cap
 #print axioms ForkJoinDecision.Proofs.claim_keeps
 #print axioms ForkJoinDecision.Proofs.bounded_wait

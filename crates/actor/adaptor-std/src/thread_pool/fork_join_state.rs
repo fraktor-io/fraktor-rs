@@ -22,7 +22,7 @@ use std::{collections::VecDeque, io};
 use fraktor_actor_port::{executor::TaskPeekingMode, RejectedExecution};
 
 use super::{
-  fork_join_decision::{at_full_throttle, next_streak, prefers_local, spawns_worker, wakes_peer},
+  fork_join_decision::{at_full_throttle, effective_limit, next_streak, prefers_local, spawns_worker, wakes_peer},
   worker_loop::Task,
 };
 
@@ -103,21 +103,9 @@ impl ForkJoinState {
     }
   }
 
-  /// Target total worker limit given the current number of blocked workers,
-  /// bounded by `max_pool_size`.
-  ///
-  /// Mirrors Pekko v2.0.0 `fork-join-executor.maximum-pool-size` and
-  /// `minimum-runnable` (`reference.conf:492-514`): when `blocked == 0` or
-  /// `minimum_runnable == 0`, the limit equals `parallelism`; otherwise the
-  /// pool compensates up to `max(parallelism, blocked + min(minimum_runnable, parallelism))`
-  /// capped at `max_pool_size`.
-  pub(super) fn effective_limit(&self) -> usize {
-    let min_runnable = self.minimum_runnable.min(self.parallelism);
-    if self.blocked == 0 || min_runnable == 0 {
-      self.parallelism
-    } else {
-      self.parallelism.max(self.blocked.saturating_add(min_runnable)).min(self.max_pool_size)
-    }
+  /// The most workers the pool may have, given the workers that are blocked now.
+  pub(super) const fn effective_limit(&self) -> usize {
+    effective_limit(self.parallelism, self.max_pool_size, self.minimum_runnable, self.blocked)
   }
 
   /// Whether the pool currently has more spawned workers than its target
