@@ -11,8 +11,9 @@ current_behavior: >-
   is not active. A state timeout is reserved after the transition, so its refusal leaves the machine in
   the new state. Section 10.7 of docs/design/issue-181-testfsmref.md, item 10, has the cases of
   TestFsmRef.set_state.
-issue: '#2504'
+issue: '#3053'
 resolution_plan: >-
-  #2504 fixes the clock when the system is created. The creation then has to refuse a boundary without a
-  clock. No system is without one after that, as in Pekko, and this entry is deleted.
+  The clock of a system is fixed when the system is created (#2504). #3053 makes the
+  creation refuse a system without a clock. No system is without one after that, as in
+  Pekko, and this entry is deleted.
 status: open

@@ -3,10 +3,12 @@ topic: The cause in the `Error` event of a run or a task that an executor refuse
 pekko_source: >-
   actor/src/main/scala/org/apache/pekko/dispatch/Dispatcher.scala:112-114,163-165
 current_behavior: >-
-  Pekko's Error event carries the RejectedExecutionException of the executor. RejectedExecution can carry
-  a cause, but the kernel does not read it, so the event has the text "registerForExecution was rejected
-  twice!" or "executeTask was rejected twice!" and no cause.
-issue: '#2399'
+  Pekko's Error event carries the RejectedExecutionException that the executor threw: the one of the
+  second attempt for a mailbox, and the one of the first attempt for a task. In fraktor the kernel drops
+  the RejectedExecution that the executor returned and puts a new one into the event. The event has the
+  same text, "registerForExecution was rejected twice!" or "executeTask was rejected twice!", and a cause
+  of the same type, but that cause does not say why the executor refused (RejectedExecution::cause).
+issue: '#3051'
 resolution_plan: >-
-  #2399 puts the cause of RejectedExecution into the event.
+  #3051 puts the RejectedExecution of the executor, with its cause, into the event.
 status: open

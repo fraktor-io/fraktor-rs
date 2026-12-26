@@ -8,7 +8,7 @@ current_behavior: >-
   that has no factory of its own, and a ThreadPoolExecutorFactory makes a thread pool also for the name
   fork-join-executor. That pool has the size that parallelism-min, parallelism-factor, and parallelism-max
   give. A ForkJoinExecutorFactory makes the executor that the settings name.
-issue: '#2399'
+issue: '#3051'
 resolution_plan: >-
-  #2399 makes a ThreadPoolExecutorFactory return a fork-join executor for that name.
+  #3051 makes a ThreadPoolExecutorFactory return a fork-join executor for that name.
 status: open

@@ -9,8 +9,8 @@ current_behavior: >-
   ClockSetup nor a custom SchedulerSetup, LightArrayRevolverScheduler refuses delayed tasks
   with ScheduleError::SchedulerShutDown ("cannot schedule delayed task without a monotonic clock"),
   so a timed ask fails at creation instead of hanging forever without a ticking wheel.
-issue: '#2504'
+issue: '#3053'
 resolution_plan: >-
-  Once ActorSystem creation refuses a boundary without a monotonic clock (as in Pekko), no system
-  is without a clock and this entry is deleted.
+  #3053 makes the creation of an ActorSystem refuse a system without a monotonic clock.
+  No system is without one after that, as in Pekko, and this entry is deleted.
 status: open

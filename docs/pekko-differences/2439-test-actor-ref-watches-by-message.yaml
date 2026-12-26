@@ -15,8 +15,8 @@ current_behavior: >-
   it another dispatcher, it registers the watch in its next run, so a stop that
   the test sends right after the call can reach the subject first. No counted case
   observes this difference.
-issue: '#2439'
+issue: '#3052'
 resolution_plan: >-
-  Let the test take the turn of the actor and call its cell, once #2439 makes the
-  turn a mark in the status of the mailbox that keeps every other run out.
+  Let the test take the turn of the actor and call its cell, so that no other run of
+  the actor goes on meanwhile. #3052 tracks this.
 status: open

@@ -20,11 +20,11 @@ current_behavior: >-
   `ActorContext::dispatcher` hands out the same executor, so a task that somebody
   gives it after the actor has stopped, such as a later poll of a `DetachedFuture`,
   runs on the default dispatcher, too.
-issue: '#2399'
+issue: '#3051'
 resolution_plan: >-
   Give a pinned actor a dispatcher that makes its executor with the first task and
-  shuts it down after the `shutdown-timeout` (`LazyDispatcherExecutor::pinned`), as
-  #2399 asks, let the executor of the actor's timers and `ActorContext::dispatcher` hold that
-  dispatcher, and delete
-  this entry.
+  shuts it down after the `shutdown-timeout`, as `LazyDispatcherExecutor::pinned` already
+  does for a pinned dispatcher that is looked up as an execution context. Let the executor
+  of the actor's timers and `ActorContext::dispatcher` hold that dispatcher. #3051
+  tracks this, and deletes this entry.
 status: open

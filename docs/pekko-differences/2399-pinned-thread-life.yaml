@@ -8,7 +8,8 @@ current_behavior: >-
   allow-core-timeout from its section, so an idle pinned thread ends after 60 s unless the section says
   otherwise. With any other executor, the default one included, Pekko publishes a warning and keeps the
   thread. fraktor keeps the thread of every PinnedDispatcher and publishes no warning.
-issue: '#2399'
+issue: '#3051'
 resolution_plan: >-
-  #2399 hands the settings of the dispatcher to the executor of a PinnedDispatcher.
+  #3051 hands the settings of the dispatcher to the executor of a PinnedDispatcher, and publishes the
+  warning.
 status: open
