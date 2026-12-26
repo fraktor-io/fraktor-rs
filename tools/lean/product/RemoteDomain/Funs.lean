@@ -3302,6 +3302,32 @@ def system_message.seq_no.SeqNo.new
   (raw : Std.U64) : Result system_message.seq_no.SeqNo := do
   ok { raw }
 
+/-- [fraktor_remote_kernel_domain::throwable::throwable_verdict::{fraktor_remote_kernel_domain::throwable::throwable_verdict::ThrowableVerdict}::of]:
+    Source: 'crates/remote/kernel-domain/src/throwable/throwable_verdict.rs', lines 40:2-50:3
+    Visibility: public -/
+def throwable.throwable_verdict.ThrowableVerdict.of
+  («class» : throwable.received_class.ReceivedClass)
+  (cause : throwable.received_cause.ReceivedCause) :
+  Result throwable.throwable_verdict.ThrowableVerdict
+  := do
+  match «class» with
+  | throwable.received_class.ReceivedClass.Unknown =>
+    ok throwable.throwable_verdict.ThrowableVerdict.ReplacedUnderItsName
+  | throwable.received_class.ReceivedClass.Unbound =>
+    ok throwable.throwable_verdict.ThrowableVerdict.ReplacedUnderNoName
+  | throwable.received_class.ReceivedClass.Bound takes_text takes_cause =>
+    match cause with
+    | throwable.received_cause.ReceivedCause.Absent =>
+      if takes_text
+      then ok throwable.throwable_verdict.ThrowableVerdict.Rebuilt
+      else ok throwable.throwable_verdict.ThrowableVerdict.ReplacedUnderItsName
+    | throwable.received_cause.ReceivedCause.Unreadable =>
+      ok throwable.throwable_verdict.ThrowableVerdict.ReplacedUnderItsName
+    | throwable.received_cause.ReceivedCause.Failure =>
+      if takes_cause
+      then ok throwable.throwable_verdict.ThrowableVerdict.RebuiltWithCause
+      else ok throwable.throwable_verdict.ThrowableVerdict.ReplacedUnderItsName
+
 /-- [fraktor_remote_kernel_domain::timer::firing_verdict::{fraktor_remote_kernel_domain::timer::firing_verdict::FiringVerdict}::of]:
     Source: 'crates/remote/kernel-domain/src/timer/firing_verdict.rs', lines 34:2-45:3
     Visibility: public -/

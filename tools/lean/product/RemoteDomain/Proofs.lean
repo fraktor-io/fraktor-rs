@@ -64,6 +64,7 @@ specifications under `crates/remote/kernel/specs/`:
 | `firing_verdict_stale_iff`, `firing_verdict_last_iff`, `firing_verdict_repeats_iff` | `remote_timer_contract.qnt` | `handle`, `noScheduleRunsAfterItWasGivenUp`, `singleShotTimerFreesItsKey` |
 | `class_standing_is_allowed_iff` | `remote_protobuf_serializer_contract.qnt` | `isAllowed` |
 | `parse_verdict_parses_iff`, `parse_verdict_not_allowed_iff`, `parse_verdict_no_parser_iff`, `parse_verdict_no_manifest_iff`, `parse_verdict_unknown_class_iff` | `remote_protobuf_serializer_contract.qnt` | `readWith`, `readNamed`, `parsersReadOnlyAllowedClasses`, `onlyStrangersAreRefused` |
+| `throwable_verdict_rebuilt_iff`, `throwable_verdict_rebuilt_with_cause_iff`, `throwable_verdict_replaced_under_no_name_iff`, `throwable_verdict_replaced_under_its_name_iff` | `remote_throwable_contract.qnt` (`ThrowableSupport.scala:72-110`) | `rebuiltFrom`, `replacedBy`, `onlyBoundClassesAreRebuilt`, `replacementsHideUnboundClasses` |
 | `setting_bound_admits_iff` | none (`ArterySettings.scala:49-296`) | the checks of the settings have no state |
 | `path_hash_us_ascii_spec`, `path_hash_with_spec`, `path_hash_with_injective`, `path_hash_with_separates_ascii`, `path_hash_matches_java` | none (`Unsafe.java:111-145`) | the hash of a path has no state between two lookups |
 | `hit_sampler_mask_for_rate_spec`, `hit_sampler_mask_boundaries`, `hit_sampler_rate_per_second_spec`, `hit_sampler_should_record_disabled`, `hit_sampler_should_record_unmasked`, `hit_sampler_on_tick_spec`, `hit_sampler_record_message_disabled`, `hit_sampler_record_message_spec` | `remote_compression_sampling_contract.qnt` (`Codecs.scala:396-400,491,580-595`) | `maskForRate`, `recordMessage`, `tick`, `disabledNeverRecords` |
@@ -2843,5 +2844,60 @@ theorem argument_layout_uneven_iff (args manifests serializer_ids has_manifest :
   by_cases hm : manifests = args <;> by_cases hz : serializer_ids = 0#usize <;>
     by_cases hs : serializer_ids = args <;> by_cases hf : has_manifest = args <;>
     simp_all <;> scalar_tac
+
+-- ============================================================================
+-- Received failures (`remote_throwable_contract.qnt`, #2933)
+-- ============================================================================
+
+/- Informal: a failure is made from its text alone exactly when it arrived without a cause and its class,
+which has a serializer of its own, takes a text (`ThrowableSupport.scala:80-81,99-101`). -/
+theorem throwable_verdict_rebuilt_iff (named : throwable.received_class.ReceivedClass)
+    (cause : throwable.received_cause.ReceivedCause) :
+    throwable.throwable_verdict.ThrowableVerdict.of named cause = ok .Rebuilt ↔
+      cause = .Absent ∧ ∃ takes_cause, named = .Bound true takes_cause := by
+  rcases named with _ | _ | ⟨takes_text, takes_cause⟩
+  · simp [throwable.throwable_verdict.ThrowableVerdict.of]
+  · simp [throwable.throwable_verdict.ThrowableVerdict.of]
+  · cases takes_text <;> cases takes_cause <;> cases cause <;>
+      simp [throwable.throwable_verdict.ThrowableVerdict.of]
+
+/- Informal: a failure is made from its text and its cause exactly when the cause is a failure and the
+class, which has a serializer of its own, takes both (`ThrowableSupport.scala:80-81,91-97`). -/
+theorem throwable_verdict_rebuilt_with_cause_iff (named : throwable.received_class.ReceivedClass)
+    (cause : throwable.received_cause.ReceivedCause) :
+    throwable.throwable_verdict.ThrowableVerdict.of named cause = ok .RebuiltWithCause ↔
+      cause = .Failure ∧ ∃ takes_text, named = .Bound takes_text true := by
+  rcases named with _ | _ | ⟨takes_text, takes_cause⟩
+  · simp [throwable.throwable_verdict.ThrowableVerdict.of]
+  · simp [throwable.throwable_verdict.ThrowableVerdict.of]
+  · cases takes_text <;> cases takes_cause <;> cases cause <;>
+      simp [throwable.throwable_verdict.ThrowableVerdict.of]
+
+/- Informal: the replacement loses the name of the class exactly when the class is known and has no
+serializer of its own, whatever the cause is (`ThrowableSupport.scala:80-88`). -/
+theorem throwable_verdict_replaced_under_no_name_iff (named : throwable.received_class.ReceivedClass)
+    (cause : throwable.received_cause.ReceivedCause) :
+    throwable.throwable_verdict.ThrowableVerdict.of named cause = ok .ReplacedUnderNoName ↔
+      named = .Unbound := by
+  rcases named with _ | _ | ⟨takes_text, takes_cause⟩
+  · simp [throwable.throwable_verdict.ThrowableVerdict.of]
+  · simp [throwable.throwable_verdict.ThrowableVerdict.of]
+  · cases takes_text <;> cases takes_cause <;> cases cause <;>
+      simp [throwable.throwable_verdict.ThrowableVerdict.of]
+
+/- Informal: the replacement keeps the name of the class exactly when no class has the name, or the class
+has a serializer and the failure cannot be made: its cause is unreadable, or the constructor that this
+cause needs is missing (`ThrowableSupport.scala:76-79,91-110`). -/
+theorem throwable_verdict_replaced_under_its_name_iff (named : throwable.received_class.ReceivedClass)
+    (cause : throwable.received_cause.ReceivedCause) :
+    throwable.throwable_verdict.ThrowableVerdict.of named cause = ok .ReplacedUnderItsName ↔
+      named = .Unknown ∨ ∃ takes_text takes_cause, named = .Bound takes_text takes_cause ∧
+        (cause = .Unreadable ∨ (cause = .Absent ∧ takes_text = false) ∨
+          (cause = .Failure ∧ takes_cause = false)) := by
+  rcases named with _ | _ | ⟨takes_text, takes_cause⟩
+  · simp [throwable.throwable_verdict.ThrowableVerdict.of]
+  · simp [throwable.throwable_verdict.ThrowableVerdict.of]
+  · cases takes_text <;> cases takes_cause <;> cases cause <;>
+      simp [throwable.throwable_verdict.ThrowableVerdict.of]
 
 end RemoteDomain.Proofs
