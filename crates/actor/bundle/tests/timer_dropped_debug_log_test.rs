@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::UnwindCatcher;
 use fraktor_actor_kernel::kernel::{
   actor::{
@@ -128,8 +128,9 @@ fn collect_debug_events(action: Action, log_level: LogLevel) -> Vec<(String, Str
   let clock = Arc::new(ManualClock::new());
   let mut dispatch = DispatchSettings::new();
   dispatch.alias_dispatcher(INTERNAL_DISPATCHER_ID, DEFAULT_DISPATCHER_ID);
+  // No dispatcher prerequisites, so the scheduler has no thread of its own and
+  // the test alone steps the wheel (#3044).
   let setup = ActorSystemSetup::empty()
-    .with_setup(std_dispatcher_prerequisites())
     .with_setup(dispatch)
     .with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(32))
     .with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>));
