@@ -67,15 +67,6 @@ impl ActorInitializationError {
   pub const fn cause(&self) -> Option<&ActorError> {
     self.cause.as_ref()
   }
-
-  /// Returns this error as a hook raises it, with its cause as the cause of the
-  /// failure.
-  pub(crate) fn into_raised(self) -> ActorError {
-    match self.cause.clone() {
-      | Some(cause) => ActorError::from(self).with_cause(cause),
-      | None => ActorError::from(self),
-    }
-  }
 }
 
 impl fmt::Display for ActorInitializationError {

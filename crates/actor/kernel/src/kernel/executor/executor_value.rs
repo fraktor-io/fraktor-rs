@@ -3279,7 +3279,7 @@ impl SharedTables {
       cause_name: ACTOR_INITIALIZATION_CAUSE,
       message: Some(failure.to_string()),
       cause_type: any::type_name::<ActorInitializationError>(),
-      cause_payload: Some(ErrorCause::from_actor_error(failure.into_raised())),
+      cause_payload: Some(ErrorCause::from_actor_error(ActorError::from(failure))),
       original_actor: None,
       initialization_path: Some(Arc::new(origin)),
       restart_cause: None,
@@ -4711,7 +4711,7 @@ impl SharedTables {
       | None => (FailureKind::MessageHandling, cause_type, message, cause_type, cause),
     };
     let child = cell.self_ref();
-    let (cause_payload, origin) = Self::raised_initialization(cause_payload, &child);
+    let origin = Self::raised_initialization(cause_payload.as_ref(), &child);
     let initialization_path = (kind == FailureKind::Initialization).then(|| Arc::new(origin));
     let failure = Failure {
       child,
@@ -4728,21 +4728,16 @@ impl SharedTables {
     self.handle_invoke_failure(cell, mailbox, failure, &[]);
   }
 
-  /// Returns `cause` with the cause that an [`ActorInitializationError`] has of
-  /// its own, and the actor that it names with the wrapper that its text needs.
-  /// One without a reference is taken as a failure of `child`, which raised it.
-  fn raised_initialization(cause: Option<ErrorCause>, child: &ActorRef) -> (Option<ErrorCause>, CauseOrigin) {
-    let raised = cause.as_ref().and_then(|cause| cause.with_ref(ActorInitializationError::clone).ok().flatten());
+  /// Returns the actor that an [`ActorInitializationError`] in `cause` names, with
+  /// the wrapper that its text needs. One without a reference is taken as a
+  /// failure of `child`, which raised it.
+  fn raised_initialization(cause: Option<&ErrorCause>, child: &ActorRef) -> CauseOrigin {
+    let raised = cause.and_then(|cause| cause.with_ref(ActorInitializationError::clone).ok().flatten());
     let Some(raised) = raised else {
-      return (cause, CauseOrigin::new(child.path(), InitializationWrapper::Raised));
+      return CauseOrigin::new(child.path(), InitializationWrapper::Raised);
     };
     let wrapper = if raised.actor().is_some() { InitializationWrapper::Whole } else { InitializationWrapper::Raised };
-    let origin = CauseOrigin::new(Self::named_path(&raised, child), wrapper);
-    if raised.cause().is_some() {
-      (Some(ErrorCause::from_actor_error(raised.into_raised())), origin)
-    } else {
-      (cause, origin)
-    }
+    CauseOrigin::new(Self::named_path(&raised, child), wrapper)
   }
 
   /// Hands `message`, which is of `kind`, to the cell itself or to its actor,
