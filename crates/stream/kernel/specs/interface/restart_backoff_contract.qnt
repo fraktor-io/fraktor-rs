@@ -511,3 +511,133 @@ module restart_backoff {
       .then(wrappedCompletes)
       .expect(w.seen.receiver == "completed" and w.phase == "over")
 }
+
+// The proof: `isGood` holds at the start, and each step from any world in which it holds keeps it.
+module restart_backoff_induction {
+  import restart_backoff as stage
+
+  pure val KINDS = Set("source", "flow", "sink")
+  pure val LIMITS = Set(-1, 1, 2)
+  pure val SENDERS = Set("none", "sending", "completed", "failed", "cancelled")
+  pure val RECEIVERS = Set("none", "receiving", "left", "completed", "failed")
+  pure val INPUTS = Set("none", "open", "left", "completed", "failed")
+  pure val OUTPUTS = Set("none", "open", "ended", "cancelled")
+  pure val PHASES = Set("running", "waiting", "over")
+
+  // `anyWorld` gives each world with these values, so a step must not leave them.
+  pure def isInRange(x: stage::World): bool = and {
+    x.settings.kind.in(KINDS), x.settings.limit.in(LIMITS),
+    x.phase.in(PHASES),
+    x.seen.sender.in(SENDERS), x.seen.receiver.in(RECEIVERS),
+    x.seen.input.in(INPUTS), x.seen.output.in(OUTPUTS),
+    x.seen.made >= 1, x.seen.made <= stage::MOST_STREAMS,
+    x.seen.received >= 0, x.seen.received <= stage::MOST_ELEMENTS,
+    x.seen.taken >= 0, x.lost >= 0, x.given <= stage::MOST_ELEMENTS,
+    x.restarts >= 0, x.restarts <= stage::MOST_STREAMS,
+    x.unfailedRestarts >= 0, x.unfailedRestarts <= stage::MOST_STREAMS,
+    x.age >= 0, x.age <= stage::WITHIN + 1,
+    x.waited >= 0, x.waited <= stage::MAX_WAIT,
+    x.toWait >= 0, x.toWait <= stage::MAX_WAIT,
+    x.leaving >= 0, x.leaving <= stage::CANCEL_DELAY,
+    x.sinceLeft >= 0, x.sinceLeft <= 2,
+    x.cancelledAfter >= 0, x.cancelledAfter <= 2,
+    x.gaveUpAt >= 0,
+  }
+
+  // A side that the kind does not have never does anything.
+  pure def fitsTheKind(x: stage::World, wants: bool): bool = and {
+    (x.settings.kind == "source") iff (x.seen.sender == "none"),
+    (x.settings.kind == "source") iff (x.seen.input == "none"),
+    (x.settings.kind == "sink") iff (x.seen.receiver == "none"),
+    (x.settings.kind == "sink") iff (x.seen.output == "none"),
+    x.settings.kind == "source" implies (x.given == 0 and not(x.hungry)),
+    x.settings.kind == "sink" implies (x.seen.received == 0 and not(wants) and not(x.settings.onlyOnFailures)),
+  }
+
+  pure def looksRight(x: stage::World, wants: bool): bool = and {
+    isInRange(x),
+    fitsTheKind(x, wants),
+    (x.phase == "over") iff (x.seen.sender != "sending" and x.seen.receiver != "receiving"),
+    // Each restart but the one under way has made a stream.
+    x.phase == "running" implies (x.restarts < x.seen.made and x.unfailedRestarts < x.seen.made),
+    x.restarts <= x.seen.made, x.unfailedRestarts <= x.seen.made,
+    x.phase == "waiting" implies and {
+      x.restarts >= 1, x.toWait >= 1, x.waited + x.toWait == stage::waitBefore(x.restarts - 1),
+      not(stage::finishing(x)), not(x.hungry), x.seen.made < stage::MOST_STREAMS,
+    },
+    // Only a user who has ended the operator sets the mark.
+    x.madeAtTheEnd == (if (stage::finishing(x)) x.seen.made else 0),
+    // An element is asked for, or kept, or neither.
+    x.seen.asked implies (x.seen.sender == "sending" and not(x.held)),
+    x.held implies x.seen.sender == "sending",
+    x.seen.wanted implies (wants and x.phase == "running" and x.seen.output == "open"
+      and x.seen.receiver == "receiving"),
+    // The operator still has to hear of a cancellation.
+    x.leaving > 0 implies (x.settings.kind == "flow" and x.phase == "running" and x.seen.input == "left"
+      and (x.leavingForGood or x.seen.made < stage::MOST_STREAMS)),
+    // The wrapped stream has got the end of the sender.
+    x.seen.sender.in(Set("completed", "failed")) implies x.seen.input != "open",
+    // A sink hears of it at once.
+    (x.settings.kind == "sink" and x.phase == "running") implies x.seen.input == "open",
+  }
+
+  val isGood = stage::invariant and looksRight(stage::w, stage::wants)
+
+  action anyWorld = {
+    nondet kind = KINDS.oneOf()
+    nondet onlyOnFailures = Bool.oneOf()
+    nondet limit = LIMITS.oneOf()
+    nondet phase = PHASES.oneOf()
+    nondet sender = SENDERS.oneOf()
+    nondet receiver = RECEIVERS.oneOf()
+    nondet input = INPUTS.oneOf()
+    nondet output = OUTPUTS.oneOf()
+    nondet made = 1.to(stage::MOST_STREAMS).oneOf()
+    nondet asked = Bool.oneOf()
+    nondet wanted = Bool.oneOf()
+    nondet wants = Bool.oneOf()
+    nondet received = 0.to(stage::MOST_ELEMENTS).oneOf()
+    nondet taken = 0.to(stage::MOST_ELEMENTS).oneOf()
+    nondet lost = 0.to(stage::MOST_ELEMENTS).oneOf()
+    nondet hungry = Bool.oneOf()
+    nondet held = Bool.oneOf()
+    nondet restarts = 0.to(stage::MOST_STREAMS).oneOf()
+    nondet unfailedRestarts = 0.to(stage::MOST_STREAMS).oneOf()
+    nondet age = 0.to(stage::WITHIN + 1).oneOf()
+    nondet waited = 0.to(stage::MAX_WAIT).oneOf()
+    nondet toWait = 0.to(stage::MAX_WAIT).oneOf()
+    nondet leaving = 0.to(stage::CANCEL_DELAY).oneOf()
+    nondet leavingForGood = Bool.oneOf()
+    nondet sinceLeft = 0.to(2).oneOf()
+    nondet cancelledAfter = 0.to(2).oneOf()
+    nondet gaveUpAt = 0.to(stage::WITHIN).oneOf()
+    val ended = sender.in(Set("completed", "failed")) or receiver == "left"
+    all {
+      // No step reads the last action.
+      stage::lastAction' = stage::Idle,
+      stage::wants' = wants,
+      stage::w' = {
+        settings: { kind: kind, onlyOnFailures: onlyOnFailures, limit: limit },
+        seen: { made: made, sender: sender, asked: asked, receiver: receiver, received: received,
+          input: input, taken: taken, output: output, wanted: wanted },
+        phase: phase, restarts: restarts, age: age, waited: waited, toWait: toWait,
+        hungry: hungry, held: held, leaving: leaving, leavingForGood: leavingForGood,
+        // `isGood` leaves no other value for these three.
+        given: taken + lost + (if (held) 1 else 0), earlyStart: false,
+        madeAtTheEnd: if (ended) made else 0,
+        lost: lost, sinceLeft: sinceLeft, cancelledAfter: cancelledAfter, gaveUpAt: gaveUpAt,
+        unfailedRestarts: unfailedRestarts,
+      },
+    }
+  }
+
+  // Whether this is the free start of a step.
+  var isAnywhere: bool
+  action init = any {
+    all { isAnywhere' = false, stage::init },
+    all { isAnywhere' = true, anyWorld },
+  }
+  action step = all { isAnywhere, isGood, isAnywhere' = false, stage::step }
+  // The checker takes the parts of a `forall` one by one.
+  val invariant = (if (isAnywhere) Set() else Set(true)).forall(_ => isGood)
+}
