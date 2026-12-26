@@ -384,7 +384,8 @@ fn verify_require_full_coverage_enforces_one_to_one_mapping() {
     .expect("run verify");
   assert!(!filtered_full.status.success(), "--require-full-coverage with --entry must fail closed");
   assert!(
-    String::from_utf8_lossy(&filtered_full.stderr).contains("`--require-full-coverage` cannot be combined with `--entry`"),
+    String::from_utf8_lossy(&filtered_full.stderr)
+      .contains("`--require-full-coverage` cannot be combined with `--entry`"),
     "unexpected stderr: {}",
     String::from_utf8_lossy(&filtered_full.stderr)
   );
@@ -462,4 +463,354 @@ fn verify_rejects_traversal_paths_before_touching_filesystem() {
   );
   assert!(!stderr.contains("[QNT_DRIFT]"), "must reject before reading outside files: {stderr}");
   assert!(!stderr.contains("[TRACE_TAMPER]"), "must reject before reading outside files: {stderr}");
+}
+
+#[cfg(unix)]
+fn write_spec_aware_stub_quint(dir: &Path) -> std::path::PathBuf {
+  use std::os::unix::fs::PermissionsExt;
+  let bin = dir.join("spec-aware-stub-quint");
+  let script = r##"#!/usr/bin/env sh
+set -eu
+out=""
+n_traces=1
+mbt=0
+spec=""
+sub="$1"
+shift
+if [ "$#" -gt 0 ]; then
+  spec="$1"
+  shift
+fi
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --out-itf)
+      out="$2"
+      shift 2
+      ;;
+    --n-traces)
+      n_traces="$2"
+      shift 2
+      ;;
+    --mbt)
+      mbt=1
+      shift
+      ;;
+    *)
+      shift
+      ;;
+  esac
+done
+if [ -z "$out" ]; then
+  echo "missing --out-itf" >&2
+  exit 2
+fi
+x_offset=0
+if grep -q "BUG_ROOT" "$spec" 2>/dev/null; then
+  x_offset=100
+fi
+base_file="$(dirname "$spec")/base.qnt"
+if grep -q "LIMIT = 99" "$base_file" 2>/dev/null; then
+  x_offset=200
+fi
+ts_meta=""
+if grep -q "COMMENT_ONLY_NOOP" "$spec" 2>/dev/null; then
+  ts_meta=',"timestamp":999999'
+fi
+i=0
+while [ "$i" -lt "$n_traces" ]; do
+  target=$(printf '%s' "$out" | sed "s/{seq}/$i/g")
+  val=$((i + x_offset))
+  if [ "$mbt" -eq 1 ]; then
+    printf '{"#meta":{"format":"ITF","source":"%s"%s},"vars":["x"],"states":[{"#meta":{"index":0},"mbt::actionTaken":"init","x":%s}]}\n' "$spec" "$ts_meta" "$val" > "$target"
+  else
+    printf '{"#meta":{"format":"ITF","source":"%s"%s},"vars":["x"],"states":[{"#meta":{"index":0},"x":%s}]}\n' "$spec" "$ts_meta" "$val" > "$target"
+  fi
+  i=$((i + 1))
+done
+"##;
+  fs::write(&bin, script).expect("write spec-aware stub quint");
+  let mut perms = fs::metadata(&bin).expect("stat spec-aware stub quint").permissions();
+  perms.set_mode(0o755);
+  fs::set_permissions(&bin, perms).expect("chmod spec-aware stub quint");
+  bin
+}
+
+fn setup_repo_with_mutants(root: &Path) {
+  setup_repo(root);
+  let sentinel_bug = "{\"#meta\":{\"format\":\"ITF\",\"source\":\"crates/demo/specs/model.qnt\"},\"vars\":[\"x\"],\"states\":[{\"#meta\":{\"index\":0},\"x\":777}]}\n";
+  let sentinel_inv = "{\"#meta\":{\"format\":\"ITF\",\"source\":\"crates/demo/specs/model.qnt\"},\"vars\":[\"x\"],\"states\":[{\"#meta\":{\"index\":0},\"x\":888}]}\n";
+  write_file(root, "itf-cache/traces/demo/mutant/BugOne.itf.json", sentinel_bug);
+  write_file(root, "itf-cache/traces/demo/invariant_mutant/InvBug.itf.json", sentinel_inv);
+
+  let manifest_path = root.join("itf-cache/manifest.json");
+  let mut manifest: Value =
+    serde_json::from_str(&fs::read_to_string(&manifest_path).expect("read manifest")).expect("parse manifest");
+  let entries = manifest["entries"].as_object_mut().expect("entries object");
+  entries.insert(
+    "demo/mutant/BugOne".to_owned(),
+    json!({
+      "spec": "crates/demo/specs/model.qnt",
+      "trace": "itf-cache/traces/demo/mutant/BugOne.itf.json",
+      "kind": "test",
+      "test": "smokeTest",
+      "seed": "0x2",
+      "max_samples": 1,
+      "qnt_closure_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "itf_json_hash": "0000000000000000000000000000000000000000000000000000000000000000"
+    }),
+  );
+  entries.insert(
+    "demo/invariant_mutant/InvBug".to_owned(),
+    json!({
+      "spec": "crates/demo/specs/model.qnt",
+      "trace": "itf-cache/traces/demo/invariant_mutant/InvBug.itf.json",
+      "kind": "test",
+      "test": "smokeTest",
+      "seed": "0x2",
+      "max_samples": 1,
+      "qnt_closure_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "itf_json_hash": "0000000000000000000000000000000000000000000000000000000000000000"
+    }),
+  );
+  fs::write(&manifest_path, format!("{}\n", serde_json::to_string_pretty(&manifest).expect("format manifest")))
+    .expect("write manifest with mutants");
+}
+
+#[cfg(unix)]
+#[test]
+fn generate_refuses_unmutated_mutant_overwrite_and_supports_edits_spec_and_skip_mutants() {
+  let tmp = TempDir::new().expect("tempdir");
+  let root = tmp.path();
+  setup_repo_with_mutants(root);
+  let stub_quint = write_spec_aware_stub_quint(root);
+
+  let bug_trace_path = root.join("itf-cache/traces/demo/mutant/BugOne.itf.json");
+  let inv_trace_path = root.join("itf-cache/traces/demo/invariant_mutant/InvBug.itf.json");
+  let initial_bug_trace = fs::read_to_string(&bug_trace_path).expect("read initial BugOne trace");
+  let initial_inv_trace = fs::read_to_string(&inv_trace_path).expect("read initial InvBug trace");
+
+  // 1. Direct generate on a `*/mutant/*` entry without mutant source refuses and preserves trace.
+  let direct_refused = xtask_cli()
+    .args(["itf-cache", "generate", "--root"])
+    .arg(root)
+    .arg("--quint-bin")
+    .arg(&stub_quint)
+    .arg("demo/mutant/BugOne")
+    .output()
+    .expect("run generate on mutant");
+  assert!(!direct_refused.status.success(), "direct mutant generate without mutant source must fail");
+  let direct_stderr = String::from_utf8_lossy(&direct_refused.stderr);
+  assert!(direct_stderr.contains("[MUTANT_REGENERATE_REFUSED]"), "{direct_stderr}");
+  assert!(direct_stderr.contains("demo/mutant/BugOne"), "{direct_stderr}");
+  assert_eq!(fs::read_to_string(&bug_trace_path).expect("read preserved BugOne"), initial_bug_trace);
+
+  // 2. Spec-path generate without `--skip-mutants` refuses before overwriting any mutant trace.
+  let spec_refused = xtask_cli()
+    .args(["itf-cache", "generate", "--root"])
+    .arg(root)
+    .arg("--quint-bin")
+    .arg(&stub_quint)
+    .arg("crates/demo/specs/model.qnt")
+    .output()
+    .expect("run spec generate without --skip-mutants");
+  assert!(!spec_refused.status.success(), "spec generate with mutant entries must fail without --skip-mutants");
+  let spec_stderr = String::from_utf8_lossy(&spec_refused.stderr);
+  assert!(spec_stderr.contains("[MUTANT_REGENERATE_REFUSED]"), "{spec_stderr}");
+  assert!(spec_stderr.contains("demo/mutant/BugOne"), "{spec_stderr}");
+  assert!(spec_stderr.contains("demo/invariant_mutant/InvBug"), "{spec_stderr}");
+  assert_eq!(fs::read_to_string(&bug_trace_path).expect("read preserved BugOne"), initial_bug_trace);
+  assert_eq!(fs::read_to_string(&inv_trace_path).expect("read preserved InvBug"), initial_inv_trace);
+
+  // 3. `--skip-mutants` with explicit mutant entry ID still refuses.
+  let skip_explicit = xtask_cli()
+    .args(["itf-cache", "generate", "--root"])
+    .arg(root)
+    .arg("--quint-bin")
+    .arg(&stub_quint)
+    .args(["--skip-mutants", "demo/mutant/BugOne"])
+    .output()
+    .expect("run --skip-mutants on explicit mutant");
+  assert!(!skip_explicit.status.success(), "--skip-mutants on explicit mutant ID must fail");
+  assert!(String::from_utf8_lossy(&skip_explicit.stderr).contains("[MUTANT_REGENERATE_REFUSED]"));
+
+  // 4. Spec-path generate WITH `--skip-mutants` updates baseline entries while preserving mutants.
+  let gen_baselines = xtask_cli()
+    .args(["itf-cache", "generate", "--root"])
+    .arg(root)
+    .arg("--quint-bin")
+    .arg(&stub_quint)
+    .args(["--skip-mutants", "crates/demo/specs/model.qnt"])
+    .output()
+    .expect("run baseline generate with --skip-mutants");
+  assert!(
+    gen_baselines.status.success(),
+    "baseline generate with --skip-mutants failed:\nstdout={}\nstderr={}",
+    String::from_utf8_lossy(&gen_baselines.stdout),
+    String::from_utf8_lossy(&gen_baselines.stderr)
+  );
+  assert_eq!(fs::read_to_string(&bug_trace_path).expect("read preserved BugOne"), initial_bug_trace);
+  assert_eq!(fs::read_to_string(&inv_trace_path).expect("read preserved InvBug"), initial_inv_trace);
+
+  // 5. Regenerate `demo/mutant/BugOne` using `--mutant-edits` targeting a transitive imported `.qnt`.
+  let edits_path = root.join("bug_one_edits.json");
+  fs::write(
+    &edits_path,
+    serde_json::to_string_pretty(&json!([
+      {
+        "file": "crates/demo/specs/base.qnt",
+        "find": "LIMIT = 2",
+        "replace": "LIMIT = 99"
+      }
+    ]))
+    .expect("format edits"),
+  )
+  .expect("write edits");
+  let gen_bug_one = xtask_cli()
+    .args(["itf-cache", "generate", "--root"])
+    .arg(root)
+    .arg("--quint-bin")
+    .arg(&stub_quint)
+    .arg("--mutant-edits")
+    .arg(&edits_path)
+    .arg("demo/mutant/BugOne")
+    .output()
+    .expect("run mutant generate with --mutant-edits");
+  assert!(
+    gen_bug_one.status.success(),
+    "mutant generate with --mutant-edits failed:\nstdout={}\nstderr={}",
+    String::from_utf8_lossy(&gen_bug_one.stdout),
+    String::from_utf8_lossy(&gen_bug_one.stderr)
+  );
+  let bug_one_json: Value =
+    serde_json::from_str(&fs::read_to_string(&bug_trace_path).expect("read generated BugOne")).expect("parse BugOne");
+  assert_eq!(bug_one_json["states"][0]["x"], 200);
+  // Original repo `base.qnt` must remain completely unmutated on disk!
+  assert!(fs::read_to_string(root.join("crates/demo/specs/base.qnt")).expect("read base.qnt").contains("LIMIT = 2"));
+
+  // 6. Regenerate `demo/invariant_mutant/InvBug` using `--mutant-spec`.
+  let mutated_spec_path = root.join("inv_bug.qnt");
+  let unmutated_model = fs::read_to_string(root.join("crates/demo/specs/model.qnt")).expect("read model.qnt");
+  fs::write(&mutated_spec_path, format!("{unmutated_model}// BUG_ROOT\n")).expect("write mutated spec");
+  let gen_inv_bug = xtask_cli()
+    .args(["itf-cache", "generate", "--root"])
+    .arg(root)
+    .arg("--quint-bin")
+    .arg(&stub_quint)
+    .arg("--mutant-spec")
+    .arg(&mutated_spec_path)
+    .arg("demo/invariant_mutant/InvBug")
+    .output()
+    .expect("run mutant generate with --mutant-spec");
+  assert!(
+    gen_inv_bug.status.success(),
+    "mutant generate with --mutant-spec failed:\nstdout={}\nstderr={}",
+    String::from_utf8_lossy(&gen_inv_bug.stdout),
+    String::from_utf8_lossy(&gen_inv_bug.stderr)
+  );
+  let inv_bug_json: Value =
+    serde_json::from_str(&fs::read_to_string(&inv_trace_path).expect("read generated InvBug")).expect("parse InvBug");
+  assert_eq!(inv_bug_json["states"][0]["x"], 100);
+
+  // 7. Full verify passes cleanly across both baseline and mutant entries.
+  let verify_ok = xtask_cli().args(["itf-cache", "verify", "--root"]).arg(root).output().expect("run verify");
+  assert!(
+    verify_ok.status.success(),
+    "verify after mutant generation failed:\nstderr={}",
+    String::from_utf8_lossy(&verify_ok.stderr)
+  );
+  assert!(String::from_utf8_lossy(&verify_ok.stdout).contains("itf-cache verify: ok (4 entries verified"));
+
+  // 8. Unchanged `--mutant-spec` fails closed with `[MUTANT_SPEC_UNCHANGED]` and preserves trace.
+  let unchanged_spec_path = root.join("unchanged.qnt");
+  fs::write(&unchanged_spec_path, &unmutated_model).expect("write unchanged spec");
+  let unchanged_out = xtask_cli()
+    .args(["itf-cache", "generate", "--root"])
+    .arg(root)
+    .arg("--quint-bin")
+    .arg(&stub_quint)
+    .arg("--mutant-spec")
+    .arg(&unchanged_spec_path)
+    .arg("demo/mutant/BugOne")
+    .output()
+    .expect("run unchanged mutant spec");
+  assert!(!unchanged_out.status.success(), "unchanged mutant spec must fail");
+  assert!(String::from_utf8_lossy(&unchanged_out.stderr).contains("[MUTANT_SPEC_UNCHANGED]"));
+
+  // 9. Comment-only mutant producing baseline-identical states (even with a new timestamp) fails
+  // closed with `[MUTANT_MATCHES_BASELINE]` and preserves the valid BugOne trace!
+  let saved_bug_one = fs::read_to_string(&bug_trace_path).expect("read valid BugOne");
+  let noop_spec_path = root.join("comment_noop.qnt");
+  fs::write(&noop_spec_path, format!("{unmutated_model}// COMMENT_ONLY_NOOP\n")).expect("write comment noop spec");
+  let noop_out = xtask_cli()
+    .args(["itf-cache", "generate", "--root"])
+    .arg(root)
+    .arg("--quint-bin")
+    .arg(&stub_quint)
+    .arg("--mutant-spec")
+    .arg(&noop_spec_path)
+    .arg("demo/mutant/BugOne")
+    .output()
+    .expect("run non-diverging mutant");
+  assert!(!noop_out.status.success(), "non-diverging mutant trace must be rejected");
+  assert!(
+    String::from_utf8_lossy(&noop_out.stderr).contains("[MUTANT_MATCHES_BASELINE]"),
+    "stderr={}",
+    String::from_utf8_lossy(&noop_out.stderr)
+  );
+  assert_eq!(fs::read_to_string(&bug_trace_path).expect("BugOne preserved after baseline-match"), saved_bug_one);
+
+  // 10. Applying `--mutant-spec` to a non-mutant baseline entry fails closed.
+  let baseline_with_mutant_flag = xtask_cli()
+    .args(["itf-cache", "generate", "--root"])
+    .arg(root)
+    .arg("--quint-bin")
+    .arg(&stub_quint)
+    .arg("--mutant-spec")
+    .arg(&mutated_spec_path)
+    .arg("demo/single")
+    .output()
+    .expect("run --mutant-spec on baseline");
+  assert!(!baseline_with_mutant_flag.status.success(), "--mutant-spec on baseline entry must fail");
+
+  // 11. Simulating a silent baseline overwrite (both exact bytes and timestamp-shifted semantic
+  // copy with updated `itf_json_hash` in manifest) is caught by `itf-cache verify --entry`.
+  let manifest_path = root.join("itf-cache/manifest.json");
+  let mut manifest: Value =
+    serde_json::from_str(&fs::read_to_string(&manifest_path).expect("read manifest")).expect("parse manifest");
+  let baseline_bytes = fs::read(root.join("itf-cache/traces/demo/single.itf.json")).expect("read baseline trace");
+  fs::write(&bug_trace_path, &baseline_bytes).expect("overwrite BugOne with exact baseline trace");
+  let baseline_hash = manifest["entries"]["demo/single"]["itf_json_hash"].clone();
+  manifest["entries"]["demo/mutant/BugOne"]["itf_json_hash"] = baseline_hash;
+  fs::write(&manifest_path, format!("{}\n", serde_json::to_string_pretty(&manifest).expect("format manifest")))
+    .expect("update manifest with overwritten baseline hash");
+
+  let verify_exact_overwrite = xtask_cli()
+    .args(["itf-cache", "verify", "--root"])
+    .arg(root)
+    .args(["--entry", "demo/mutant/BugOne"])
+    .output()
+    .expect("run verify on exact overwritten mutant");
+  assert!(!verify_exact_overwrite.status.success(), "verify must catch exact baseline overwrite");
+  let verify_exact_stderr = String::from_utf8_lossy(&verify_exact_overwrite.stderr);
+  assert!(verify_exact_stderr.contains("[MUTANT_MATCHES_BASELINE] demo/mutant/BugOne"), "{verify_exact_stderr}");
+  assert!(verify_exact_stderr.contains("demo/single"), "{verify_exact_stderr}");
+
+  // Now overwrite with a timestamp-shifted baseline trace (different raw hash, identical states).
+  let shifted_trace = "{\"#meta\":{\"format\":\"ITF\",\"source\":\"crates/demo/specs/model.qnt\",\"timestamp\":424242},\"vars\":[\"x\"],\"states\":[{\"#meta\":{\"index\":0},\"x\":0}]}\n";
+  let shifted_hash = "f69a4ed6afaea0af9d0a3417249be40281f5846c9f33119f4d0193df0f8770f9";
+  fs::write(&bug_trace_path, shifted_trace).expect("overwrite BugOne with timestamp-shifted baseline trace");
+  manifest["entries"]["demo/mutant/BugOne"]["itf_json_hash"] = Value::String(shifted_hash.to_owned());
+  fs::write(&manifest_path, format!("{}\n", serde_json::to_string_pretty(&manifest).expect("format manifest")))
+    .expect("update manifest with shifted baseline hash");
+
+  let verify_shifted_overwrite = xtask_cli()
+    .args(["itf-cache", "verify", "--root"])
+    .arg(root)
+    .args(["--entry", "demo/mutant/BugOne"])
+    .output()
+    .expect("run verify on timestamp-shifted overwritten mutant");
+  assert!(!verify_shifted_overwrite.status.success(), "verify must catch timestamp-shifted baseline overwrite");
+  let verify_shifted_stderr = String::from_utf8_lossy(&verify_shifted_overwrite.stderr);
+  assert!(verify_shifted_stderr.contains("[MUTANT_MATCHES_BASELINE] demo/mutant/BugOne"), "{verify_shifted_stderr}");
+  assert!(verify_shifted_stderr.contains("demo/single"), "{verify_shifted_stderr}");
 }

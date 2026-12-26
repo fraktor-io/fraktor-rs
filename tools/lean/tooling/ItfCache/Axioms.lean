@@ -17,3 +17,8 @@ import ItfCache
 #print axioms itf_cache_domain.coverage_one_to_one_iff
 #print axioms itf_cache_domain.coverage_rejects_uncovered_or_orphaned
 #print axioms itf_cache_domain.manifest_gate_pass_iff
+#print axioms itf_cache_domain.mutant_generate_never_overwrites_baseline
+#print axioms itf_cache_domain.mutant_generate_mutant_iff
+#print axioms itf_cache_domain.mutant_generate_skip_iff
+#print axioms itf_cache_domain.mutant_generate_baseline_iff
+#print axioms itf_cache_domain.mutant_divergence_matches_baseline_iff

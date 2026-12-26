@@ -3,19 +3,21 @@
 //! writes compact canonical ITF JSON traces, and updates `(qnt_closure_hash, itf_json_hash)`.
 
 use std::{
-  collections::BTreeSet,
+  collections::{BTreeMap, BTreeSet},
   env, fs,
   path::{Path, PathBuf},
   process::Command,
 };
 
+use itf_cache_domain::{mutant_generate_verdict, MutantGenerateFacts, MutantGenerateVerdict};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
 use super::{
   domain::{
-    compute_qnt_closure_hash, compute_sha256_hex, validate_entry_schema, Manifest, ManifestEntry, TraceKind,
-    BUNDLE_FORMAT_V1,
+    apply_mutant_edits, check_mutant_baseline_divergence, compute_qnt_closure_hash, compute_sha256_hex,
+    compute_trace_states_fingerprint, is_mutant_entry_id, validate_entry_schema, Manifest, ManifestEntry, MutantEdit,
+    TraceKind, BUNDLE_FORMAT_V1,
   },
   qnt_closure::collect_qnt_closure,
   verify::load_manifest,
@@ -25,22 +27,58 @@ const DEFAULT_SAMPLES: usize = 100;
 
 /// Options for `xtask itf-cache generate`.
 pub(crate) struct GenerateOptions {
-  pub(crate) root: PathBuf,
+  pub(crate) root:         PathBuf,
   pub(crate) manifest_rel: String,
-  pub(crate) targets: Vec<String>,
-  pub(crate) all: bool,
-  pub(crate) quint_bin: Option<String>,
+  pub(crate) targets:      Vec<String>,
+  pub(crate) all:          bool,
+  pub(crate) quint_bin:    Option<String>,
+  pub(crate) skip_mutants: bool,
+  pub(crate) mutant_spec:  Option<PathBuf>,
+  pub(crate) mutant_edits: Option<PathBuf>,
+}
+
+struct PlannedGeneration {
+  entry_id:         String,
+  entry:            ManifestEntry,
+  qnt_closure_hash: String,
+  staged_closure:   Option<BTreeMap<String, Vec<u8>>>,
+}
+
+enum MutantSource {
+  None,
+  SpecFile(Vec<u8>),
+  Edits(Vec<MutantEdit>),
 }
 
 /// Regenerate cached ITF JSON traces for the requested manifest entries or spec paths.
 pub(crate) fn run_generate(options: &GenerateOptions) -> Result<(), String> {
+  if options.mutant_spec.is_some() && options.mutant_edits.is_some() {
+    return Err("`--mutant-spec` and `--mutant-edits` cannot be combined".to_owned());
+  }
+
   let manifest_path = options.root.join(&options.manifest_rel);
   let mut manifest = load_manifest(&manifest_path)?;
-  let selected_ids = resolve_targets(&manifest, &options.targets, options.all, &options.manifest_rel)?;
-  let quint_bin = resolve_quint_binary(&options.root, options.quint_bin.as_deref());
+  let selected_targets = resolve_targets(&manifest, &options.targets, options.all, &options.manifest_rel)?;
+  let has_mutant_source = options.mutant_spec.is_some() || options.mutant_edits.is_some();
 
-  let mut generated_count = 0usize;
-  for entry_id in &selected_ids {
+  if has_mutant_source && options.skip_mutants {
+    return Err("`--skip-mutants` cannot be combined with `--mutant-spec` or `--mutant-edits`".to_owned());
+  }
+  if has_mutant_source && selected_targets.len() != 1 {
+    return Err(format!(
+      "`--mutant-spec` / `--mutant-edits` requires exactly one target mutant entry, got {}",
+      selected_targets.len()
+    ));
+  }
+
+  let mutant_source =
+    load_mutant_source(&options.root, options.mutant_spec.as_deref(), options.mutant_edits.as_deref())?;
+
+  let mut planned = Vec::new();
+  let mut skipped_mutants = Vec::new();
+  let mut refused_mutants = Vec::new();
+
+  for (entry_id, selected_by_entry_id) in &selected_targets {
     let entry =
       manifest.entries.get(entry_id).ok_or_else(|| format!("entry `{entry_id}` disappeared from manifest"))?.clone();
 
@@ -50,27 +88,146 @@ pub(crate) fn run_generate(options: &GenerateOptions) -> Result<(), String> {
       return Err(summary);
     }
 
+    let is_mutant = is_mutant_entry_id(entry_id);
     let closure = collect_qnt_closure(&options.root, &entry.spec)
       .map_err(|err| format!("collect `.qnt` closure for `{entry_id}` (`{}`): {err:?}", entry.spec))?;
     let qnt_closure_hash = compute_qnt_closure_hash(&closure);
 
-    let (trace_bytes, trace_count) = generate_trace_payload(&options.root, &quint_bin, entry_id, &entry)?;
+    let (staged_closure, mutant_differs_from_baseline) = if is_mutant {
+      match &mutant_source {
+        | MutantSource::None => (None, false),
+        | MutantSource::SpecFile(mutated_bytes) => {
+          let mut staged = closure.clone();
+          staged.insert(entry.spec.clone(), mutated_bytes.clone());
+          let differs = staged != closure;
+          (Some(staged), differs)
+        },
+        | MutantSource::Edits(edits) => {
+          let staged = apply_mutant_edits(&entry.spec, &closure, edits)
+            .map_err(|err| format!("apply mutant edits for `{entry_id}`: {err}"))?;
+          let differs = staged != closure;
+          (Some(staged), differs)
+        },
+      }
+    } else {
+      (None, false)
+    };
+
+    let verdict = mutant_generate_verdict(MutantGenerateFacts {
+      is_mutant_entry: is_mutant,
+      has_mutant_source,
+      mutant_differs_from_baseline,
+      skip_mutants: options.skip_mutants,
+      selected_by_entry_id: *selected_by_entry_id,
+    });
+
+    match verdict {
+      | MutantGenerateVerdict::GenerateBaseline => {
+        planned.push(PlannedGeneration { entry_id: entry_id.clone(), entry, qnt_closure_hash, staged_closure: None });
+      },
+      | MutantGenerateVerdict::GenerateMutant => {
+        planned.push(PlannedGeneration { entry_id: entry_id.clone(), entry, qnt_closure_hash, staged_closure });
+      },
+      | MutantGenerateVerdict::SkipMutant => {
+        skipped_mutants.push(entry_id.clone());
+      },
+      | MutantGenerateVerdict::RefuseUnmutatedOverwrite => {
+        refused_mutants.push(entry_id.clone());
+      },
+      | MutantGenerateVerdict::CannotSkipExplicitMutant => {
+        return Err(format!(
+          "[MUTANT_REGENERATE_REFUSED] `{entry_id}` was selected explicitly by entry ID and cannot be skipped with \
+           `--skip-mutants`; pass `--mutant-spec <path>` or `--mutant-edits <json-path>` to regenerate it from a \
+           mutated spec"
+        ));
+      },
+      | MutantGenerateVerdict::UnexpectedMutantSource => {
+        return Err(format!(
+          "`--mutant-spec` / `--mutant-edits` can only be used with a mutant entry, but `{entry_id}` is a baseline \
+           entry"
+        ));
+      },
+      | MutantGenerateVerdict::MutantSourceUnchanged => {
+        return Err(format!(
+          "[MUTANT_SPEC_UNCHANGED] supplied mutant source for `{entry_id}` is identical to unmutated baseline `{}`; \
+           existing mutant trace was preserved",
+          entry.spec
+        ));
+      },
+      | MutantGenerateVerdict::ConflictingMutantFlags => {
+        return Err("`--skip-mutants` cannot be combined with `--mutant-spec` or `--mutant-edits`".to_owned());
+      },
+    }
+  }
+
+  if !refused_mutants.is_empty() {
+    let listed = refused_mutants.join(", ");
+    return Err(format!(
+      "[MUTANT_REGENERATE_REFUSED] refusing to overwrite {} mutant negative-control trace(s) from unmutated `.qnt` \
+       spec(s): {listed}\nexisting mutant trace(s) were preserved untouched.\nTo proceed:\n  - regenerate one mutant \
+       entry with `--mutant-spec <mutated.qnt>` or `--mutant-edits <edits.json>`, or\n  - pass `--skip-mutants` when \
+       regenerating by `.qnt` spec path or `--all` to update only baseline entries",
+      refused_mutants.len()
+    ));
+  }
+
+  if planned.is_empty() {
+    return Err(format!("no entries left to generate after skipping {} mutant entry/entries", skipped_mutants.len()));
+  }
+
+  for skipped in &skipped_mutants {
+    println!("itf-cache generate: preserved mutant entry {skipped} (--skip-mutants)");
+  }
+
+  let quint_bin = resolve_quint_binary(&options.root, options.quint_bin.as_deref());
+  let mut sibling_states_cache: BTreeMap<String, Option<String>> = BTreeMap::new();
+  let mut generated_count = 0usize;
+
+  for job in planned {
+    let (trace_bytes, trace_count) = match &job.staged_closure {
+      | Some(staged) => {
+        let stage_dir = stage_qnt_closure(&job.entry_id, staged)?;
+        generate_trace_payload(stage_dir.path(), &quint_bin, &job.entry_id, &job.entry)?
+      },
+      | None => generate_trace_payload(&options.root, &quint_bin, &job.entry_id, &job.entry)?,
+    };
     let itf_json_hash = compute_sha256_hex(&trace_bytes);
 
-    let out_path = options.root.join(&entry.trace);
+    if job.staged_closure.is_some() {
+      let mut candidate_entry = job.entry.clone();
+      candidate_entry.qnt_closure_hash = job.qnt_closure_hash.clone();
+      candidate_entry.itf_json_hash = itf_json_hash.clone();
+      if let Some(issue) =
+        check_mutant_baseline_divergence(&job.entry_id, &candidate_entry, &trace_bytes, &manifest, |sib_id, sib| {
+          sibling_states_cache
+            .entry(sib_id.to_owned())
+            .or_insert_with(|| {
+              fs::read(options.root.join(&sib.trace)).ok().and_then(|bytes| compute_trace_states_fingerprint(&bytes))
+            })
+            .clone()
+        })
+      {
+        return Err(format!("{issue}\nexisting mutant trace was preserved untouched"));
+      }
+    }
+
+    let out_path = options.root.join(&job.entry.trace);
     write_atomic(&out_path, &trace_bytes)?;
 
-    let slot =
-      manifest.entries.get_mut(entry_id).ok_or_else(|| format!("entry `{entry_id}` disappeared from manifest"))?;
-    slot.qnt_closure_hash = qnt_closure_hash.clone();
+    let slot = manifest
+      .entries
+      .get_mut(&job.entry_id)
+      .ok_or_else(|| format!("entry `{}` disappeared from manifest", job.entry_id))?;
+    slot.qnt_closure_hash = job.qnt_closure_hash.clone();
     slot.itf_json_hash = itf_json_hash.clone();
     generated_count += 1;
 
     println!(
-      "itf-cache generate: {entry_id} -> {} ({trace_count} trace(s), {} bytes, qnt={}.., itf={}..)",
-      entry.trace,
+      "itf-cache generate: {} -> {} ({trace_count} trace(s), {} bytes, qnt={}.., itf={}..)",
+      job.entry_id,
+      job.entry.trace,
       trace_bytes.len(),
-      &qnt_closure_hash[..12],
+      &job.qnt_closure_hash[..12],
       &itf_json_hash[..12],
     );
   }
@@ -83,30 +240,87 @@ pub(crate) fn run_generate(options: &GenerateOptions) -> Result<(), String> {
   Ok(())
 }
 
+fn resolve_input_file_path(repo_root: &Path, path: &Path) -> PathBuf {
+  if path.is_absolute() {
+    return path.to_path_buf();
+  }
+  let under_root = repo_root.join(path);
+  if under_root.is_file() {
+    return under_root;
+  }
+  if let Ok(cwd) = env::current_dir() {
+    let under_cwd = cwd.join(path);
+    if under_cwd.is_file() {
+      return under_cwd;
+    }
+  }
+  under_root
+}
+
+fn load_mutant_source(
+  repo_root: &Path,
+  mutant_spec: Option<&Path>,
+  mutant_edits: Option<&Path>,
+) -> Result<MutantSource, String> {
+  if let Some(spec_path) = mutant_spec {
+    let resolved = resolve_input_file_path(repo_root, spec_path);
+    let bytes =
+      fs::read(&resolved).map_err(|err| format!("read `--mutant-spec` file {}: {err}", resolved.display()))?;
+    if let Err(err) = std::str::from_utf8(&bytes) {
+      return Err(format!("`--mutant-spec` file {} is not valid UTF-8: {err}", resolved.display()));
+    }
+    return Ok(MutantSource::SpecFile(bytes));
+  }
+  if let Some(edits_path) = mutant_edits {
+    let resolved = resolve_input_file_path(repo_root, edits_path);
+    let raw = fs::read_to_string(&resolved)
+      .map_err(|err| format!("read `--mutant-edits` file {}: {err}", resolved.display()))?;
+    let edits: Vec<MutantEdit> =
+      serde_json::from_str(&raw).map_err(|err| format!("parse `--mutant-edits` file {}: {err}", resolved.display()))?;
+    return Ok(MutantSource::Edits(edits));
+  }
+  Ok(MutantSource::None)
+}
+
+fn stage_qnt_closure(entry_id: &str, closure: &BTreeMap<String, Vec<u8>>) -> Result<TempDir, String> {
+  let stage_dir = TempDir::with_prefix("fraktor-itf-mutant-stage-")
+    .map_err(|err| format!("create staged closure directory for `{entry_id}`: {err}"))?;
+  for (rel_path, bytes) in closure {
+    let dst = stage_dir.path().join(rel_path);
+    if let Some(parent) = dst.parent() {
+      fs::create_dir_all(parent).map_err(|err| format!("create staged dir {}: {err}", parent.display()))?;
+    }
+    fs::write(&dst, bytes).map_err(|err| format!("write staged spec {}: {err}", dst.display()))?;
+  }
+  Ok(stage_dir)
+}
+
 fn resolve_targets(
   manifest: &Manifest,
   targets: &[String],
   all: bool,
   manifest_rel: &str,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<(String, bool)>, String> {
   if all {
-    return Ok(manifest.entries.keys().cloned().collect());
+    return Ok(manifest.entries.keys().map(|id| (id.clone(), false)).collect());
   }
   if targets.is_empty() {
     return Err("specify `--all` or at least one manifest entry ID or `.qnt` spec path".to_owned());
   }
-  let mut selected = BTreeSet::new();
+  let mut selected: BTreeMap<String, bool> = BTreeMap::new();
   for target in targets {
     if manifest.entries.contains_key(target) {
-      selected.insert(target.clone());
+      selected.insert(target.clone(), true);
       continue;
     }
-    let matching_by_spec: Vec<String> =
+    let matching_by_spec: BTreeSet<String> =
       manifest.entries.iter().filter(|(_, entry)| entry.spec == *target).map(|(id, _)| id.clone()).collect();
     if matching_by_spec.is_empty() {
       return Err(format!("target `{target}` matched neither an entry ID nor a `spec` path in `{manifest_rel}`"));
     }
-    selected.extend(matching_by_spec);
+    for id in matching_by_spec {
+      selected.entry(id).or_insert(false);
+    }
   }
   Ok(selected.into_iter().collect())
 }

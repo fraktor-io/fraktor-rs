@@ -7,7 +7,9 @@
 //! - ITF JSON structural validity, trace-kind correspondence, and `.qnt` symbol presence
 //!   (`trace_structure_verdict`, `entry_verdict`),
 //! - Fail-closed 1:1 coverage between `mbt-replays/*.json` (`job == "quint"`) targets and
-//!   `itf-cache/manifest.json` (`coverage_verdict`, `manifest_gate_verdict`).
+//!   `itf-cache/manifest.json` (`coverage_verdict`, `manifest_gate_verdict`),
+//! - Mutant negative-control regeneration and divergence guards (`mutant_generate_verdict`,
+//!   `mutant_divergence_verdict`, `is_mutant_entry_id`, #2957).
 #![no_std]
 
 /// Supported schema version of `itf-cache/manifest.json`.
@@ -35,25 +37,25 @@ pub enum TraceKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SchemaFacts {
   /// Entry identifier is non-empty and has no leading or trailing whitespace.
-  pub entry_id_valid: bool,
+  pub entry_id_valid:          bool,
   /// `spec` is a safe repository-relative `.qnt` path.
-  pub spec_path_valid: bool,
+  pub spec_path_valid:         bool,
   /// `trace` is a safe repository-relative `.json` path.
-  pub trace_path_valid: bool,
+  pub trace_path_valid:        bool,
   /// Declared trace generation kind (`Run` or `Test`).
-  pub kind: TraceKind,
+  pub kind:                    TraceKind,
   /// `test` field is present (`Some`).
-  pub has_test_field: bool,
+  pub has_test_field:          bool,
   /// `test` field is present and non-empty after trimming.
   pub has_non_empty_test_name: bool,
   /// At least one `run`-only field (`init`, `step`, or `max_steps`) is set.
-  pub has_run_only_fields: bool,
+  pub has_run_only_fields:     bool,
   /// Whether `mbt` metadata mode is enabled on the manifest entry.
-  pub mbt_enabled: bool,
+  pub mbt_enabled:             bool,
   /// `qnt_closure_hash` is a 64-character lowercase hex SHA-256 string.
-  pub qnt_hash_valid: bool,
+  pub qnt_hash_valid:          bool,
   /// `itf_json_hash` is a 64-character lowercase hex SHA-256 string.
-  pub itf_hash_valid: bool,
+  pub itf_hash_valid:          bool,
 }
 
 /// Primary verdict of static manifest entry schema validation.
@@ -123,29 +125,32 @@ pub enum ClosureVerdict {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TraceStructureFacts {
   /// Cached trace file exists on disk.
-  pub trace_present: bool,
+  pub trace_present:         bool,
   /// Raw SHA-256 of the cached trace bytes equals `itf_json_hash`.
-  pub hash_matches: bool,
+  pub hash_matches:          bool,
   /// Trace bytes parse as a valid single ITF trace object or `fraktor-itf-bundle-v1` bundle.
-  pub json_valid: bool,
+  pub json_valid:            bool,
   /// Every contained trace has a non-empty `states` array of JSON objects.
-  pub has_non_empty_states: bool,
-  /// Every contained trace declares `#meta.format == "ITF"` and consistent `#meta.source` (when present).
-  pub meta_valid: bool,
+  pub has_non_empty_states:  bool,
+  /// Every contained trace declares `#meta.format == "ITF"` and consistent `#meta.source` (when
+  /// present).
+  pub meta_valid:            bool,
   /// Declared manifest trace kind (`Run` or `Test`).
-  pub kind: TraceKind,
+  pub kind:                  TraceKind,
   /// Declared manifest `mbt` flag.
-  pub manifest_mbt: bool,
+  pub manifest_mbt:          bool,
   /// Whether the trace states contain Quint `--mbt` metadata (`mbt::actionTaken`).
-  pub trace_has_mbt_meta: bool,
-  /// Whether the target `init`/`step` action (`Run`) or `test` run (`Test`) is declared in the `.qnt` closure.
+  pub trace_has_mbt_meta:    bool,
+  /// Whether the target `init`/`step` action (`Run`) or `test` run (`Test`) is declared in the
+  /// `.qnt` closure.
   pub symbol_present_in_qnt: bool,
 }
 
 /// Verification verdict for the cached ITF JSON trace file and its structural/symbol validity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TraceStructureVerdict {
-  /// Trace file exists, SHA-256 matches, ITF JSON structure is valid, kind matches, and symbol exists.
+  /// Trace file exists, SHA-256 matches, ITF JSON structure is valid, kind matches, and symbol
+  /// exists.
   Valid,
   /// Cached trace file is missing on disk.
   MissingTrace,
@@ -166,7 +171,8 @@ pub enum TraceStructureVerdict {
 /// Combined verification verdict for one manifest entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntryVerdict {
-  /// Schema, `.qnt` closure, dual SHA-256, ITF structure, and `.qnt` symbol correspondence all hold.
+  /// Schema, `.qnt` closure, dual SHA-256, ITF structure, and `.qnt` symbol correspondence all
+  /// hold.
   Pass,
   /// Static schema validation failed before any filesystem inspection.
   SchemaFailed(SchemaVerdict),
@@ -175,7 +181,7 @@ pub enum EntryVerdict {
     /// Verdict of `.qnt` closure verification.
     closure: ClosureVerdict,
     /// Verdict of cached ITF JSON trace verification.
-    trace: TraceStructureVerdict,
+    trace:   TraceStructureVerdict,
   },
 }
 
@@ -184,13 +190,14 @@ pub enum EntryVerdict {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CoverageFacts {
   /// Whether `mbt-replays/` was readable and every registration JSON parsed cleanly.
-  pub replays_readable: bool,
+  pub replays_readable:  bool,
   /// Number of distinct `spec` paths registered under `mbt-replays/*.json` with `job == "quint"`.
-  pub required_targets: u32,
+  pub required_targets:  u32,
   /// Number of required `job == "quint"` specs that have zero entries in `itf-cache/manifest.json`.
   pub uncovered_targets: u32,
-  /// Number of `itf-cache/manifest.json` entries whose `spec` is not in the required `job == "quint"` set.
-  pub orphaned_entries: u32,
+  /// Number of `itf-cache/manifest.json` entries whose `spec` is not in the required `job ==
+  /// "quint"` set.
+  pub orphaned_entries:  u32,
 }
 
 /// Verdict of the 1:1 coverage rule between `mbt-replays/*.json` and `itf-cache/manifest.json`.
@@ -223,6 +230,65 @@ pub enum ManifestVerdict {
   EntryFailed,
   /// Full 1:1 coverage check failed.
   CoverageFailed(CoverageVerdict),
+}
+
+/// Pure facts for deciding whether `xtask itf-cache generate` may regenerate a manifest entry
+/// (#2957).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MutantGenerateFacts {
+  /// Entry is a mutated-spec negative-control entry (`*/mutant/*`, `*/invariant_mutant/*`, or
+  /// `*_rejects_each_mutant_*`).
+  pub is_mutant_entry:              bool,
+  /// Caller explicitly supplied a mutant spec override (`--mutant-spec`) or mutant edit list
+  /// (`--mutant-edits`).
+  pub has_mutant_source:            bool,
+  /// The supplied mutant source differs from the unmutated baseline `.qnt` closure.
+  pub mutant_differs_from_baseline: bool,
+  /// Caller passed `--skip-mutants` to preserve mutant traces during bulk regeneration.
+  pub skip_mutants:                 bool,
+  /// Entry was explicitly named by entry ID rather than expanded from `--all` or a `.qnt` spec.
+  pub selected_by_entry_id:         bool,
+}
+
+/// Verdict for regenerating one manifest entry under `xtask itf-cache generate` (#2957).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MutantGenerateVerdict {
+  /// Normal non-mutant entry: regenerate directly from the unmutated `.qnt` spec.
+  GenerateBaseline,
+  /// Mutant entry with a validated non-trivial mutant source: regenerate from the mutated copy.
+  GenerateMutant,
+  /// Bulk regeneration with `--skip-mutants`: preserve the existing mutant trace untouched.
+  SkipMutant,
+  /// `--skip-mutants` cannot be combined with `--mutant-spec` or `--mutant-edits`.
+  ConflictingMutantFlags,
+  /// Non-mutant entry cannot be regenerated with a mutant source override.
+  UnexpectedMutantSource,
+  /// Mutant entry cannot be regenerated from the unmutated spec without a mutant source.
+  RefuseUnmutatedOverwrite,
+  /// Supplied mutant source produced no change relative to the unmutated baseline spec.
+  MutantSourceUnchanged,
+  /// `--skip-mutants` cannot skip a mutant entry that the caller named explicitly by entry ID.
+  CannotSkipExplicitMutant,
+}
+
+/// Pure facts for verifying that a mutant negative-control trace diverges from sibling baselines
+/// (#2957).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MutantDivergenceFacts {
+  /// Entry is a mutated-spec negative-control entry.
+  pub is_mutant_entry:        bool,
+  /// Trace matches a sibling non-mutant baseline entry for the same `spec` either by raw
+  /// `itf_json_hash` or by canonical semantic `states` payload.
+  pub matches_baseline_trace: bool,
+}
+
+/// Verdict for the mutant-vs-baseline divergence guard (#2957).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MutantDivergenceVerdict {
+  /// Non-mutant entry, or mutant entry whose trace diverges from all sibling baselines.
+  Ok,
+  /// Mutant entry trace matches a sibling baseline trace (baseline overwrite or no-op mutant).
+  MatchesBaseline,
 }
 
 /// Returns `true` iff `found` equals [`SCHEMA_VERSION`].
@@ -395,57 +461,112 @@ pub fn is_safe_rel_path(path: &str) -> bool {
     && path.split('/').all(|segment| !segment.is_empty() && segment != "." && segment != "..")
 }
 
+/// Returns `true` iff `entry_id` identifies a mutated-spec negative-control entry whose cached
+/// trace was produced from a mutated `.qnt` copy rather than the unmutated baseline `spec`
+/// (#2957).
+///
+/// Matches:
+/// - path segment `mutant` (e.g. `<spec>/mutant/<name>` or `mutant/<name>`),
+/// - path segment `invariant_mutant` (e.g. `<spec>/invariant_mutant/<name>`),
+/// - `_rejects_each_mutant_` harness entries (e.g. `<spec>/<fn>_rejects_each_mutant_<name>`).
+///
+/// Does not match in-spec mutant actions or runs declared inside the unmutated `.qnt` file
+/// (e.g. `<spec>/stepMutant*`, `<spec>/mutant*Step`, `<spec>/*MutantTest`).
+pub fn is_mutant_entry_id(entry_id: &str) -> bool {
+  entry_id
+    .split('/')
+    .any(|segment| segment == "mutant" || segment == "invariant_mutant" || segment.contains("_rejects_each_mutant_"))
+}
+
+/// Evaluates whether `xtask itf-cache generate` may regenerate an entry, must skip it, or must
+/// refuse to avoid overwriting a negative-control mutant trace with an unmutated baseline trace
+/// (#2957).
+pub fn mutant_generate_verdict(facts: MutantGenerateFacts) -> MutantGenerateVerdict {
+  if facts.has_mutant_source && facts.skip_mutants {
+    return MutantGenerateVerdict::ConflictingMutantFlags;
+  }
+  if !facts.is_mutant_entry {
+    if facts.has_mutant_source {
+      return MutantGenerateVerdict::UnexpectedMutantSource;
+    }
+    return MutantGenerateVerdict::GenerateBaseline;
+  }
+  if facts.has_mutant_source {
+    if facts.mutant_differs_from_baseline {
+      return MutantGenerateVerdict::GenerateMutant;
+    }
+    return MutantGenerateVerdict::MutantSourceUnchanged;
+  }
+  if facts.skip_mutants {
+    if facts.selected_by_entry_id {
+      return MutantGenerateVerdict::CannotSkipExplicitMutant;
+    }
+    return MutantGenerateVerdict::SkipMutant;
+  }
+  MutantGenerateVerdict::RefuseUnmutatedOverwrite
+}
+
+/// Evaluates whether a mutant negative-control trace still diverges from sibling baseline traces
+/// (#2957).
+pub fn mutant_divergence_verdict(facts: MutantDivergenceFacts) -> MutantDivergenceVerdict {
+  if facts.is_mutant_entry && facts.matches_baseline_trace {
+    MutantDivergenceVerdict::MatchesBaseline
+  } else {
+    MutantDivergenceVerdict::Ok
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
 
   const VALID_RUN_SCHEMA: SchemaFacts = SchemaFacts {
-    entry_id_valid: true,
-    spec_path_valid: true,
-    trace_path_valid: true,
-    kind: TraceKind::Run,
-    has_test_field: false,
+    entry_id_valid:          true,
+    spec_path_valid:         true,
+    trace_path_valid:        true,
+    kind:                    TraceKind::Run,
+    has_test_field:          false,
     has_non_empty_test_name: false,
-    has_run_only_fields: true,
-    mbt_enabled: true,
-    qnt_hash_valid: true,
-    itf_hash_valid: true,
+    has_run_only_fields:     true,
+    mbt_enabled:             true,
+    qnt_hash_valid:          true,
+    itf_hash_valid:          true,
   };
 
   const VALID_TEST_SCHEMA: SchemaFacts = SchemaFacts {
-    entry_id_valid: true,
-    spec_path_valid: true,
-    trace_path_valid: true,
-    kind: TraceKind::Test,
-    has_test_field: true,
+    entry_id_valid:          true,
+    spec_path_valid:         true,
+    trace_path_valid:        true,
+    kind:                    TraceKind::Test,
+    has_test_field:          true,
     has_non_empty_test_name: true,
-    has_run_only_fields: false,
-    mbt_enabled: false,
-    qnt_hash_valid: true,
-    itf_hash_valid: true,
+    has_run_only_fields:     false,
+    mbt_enabled:             false,
+    qnt_hash_valid:          true,
+    itf_hash_valid:          true,
   };
 
   const VALID_RUN_TRACE: TraceStructureFacts = TraceStructureFacts {
-    trace_present: true,
-    hash_matches: true,
-    json_valid: true,
-    has_non_empty_states: true,
-    meta_valid: true,
-    kind: TraceKind::Run,
-    manifest_mbt: true,
-    trace_has_mbt_meta: true,
+    trace_present:         true,
+    hash_matches:          true,
+    json_valid:            true,
+    has_non_empty_states:  true,
+    meta_valid:            true,
+    kind:                  TraceKind::Run,
+    manifest_mbt:          true,
+    trace_has_mbt_meta:    true,
     symbol_present_in_qnt: true,
   };
 
   const VALID_TEST_TRACE: TraceStructureFacts = TraceStructureFacts {
-    trace_present: true,
-    hash_matches: true,
-    json_valid: true,
-    has_non_empty_states: true,
-    meta_valid: true,
-    kind: TraceKind::Test,
-    manifest_mbt: false,
-    trace_has_mbt_meta: false,
+    trace_present:         true,
+    hash_matches:          true,
+    json_valid:            true,
+    has_non_empty_states:  true,
+    meta_valid:            true,
+    kind:                  TraceKind::Test,
+    manifest_mbt:          false,
+    trace_has_mbt_meta:    false,
     symbol_present_in_qnt: true,
   };
 
@@ -551,11 +672,10 @@ mod tests {
       EntryVerdict::SchemaFailed(SchemaVerdict::InvalidSpecPath)
     );
     assert_eq!(
-      entry_verdict(
-        VALID_RUN_SCHEMA,
-        ClosureObservation::MissingRoot,
-        TraceStructureFacts { trace_present: false, ..VALID_RUN_TRACE },
-      ),
+      entry_verdict(VALID_RUN_SCHEMA, ClosureObservation::MissingRoot, TraceStructureFacts {
+        trace_present: false,
+        ..VALID_RUN_TRACE
+      },),
       EntryVerdict::Failed { closure: ClosureVerdict::MissingQnt, trace: TraceStructureVerdict::MissingTrace }
     );
     assert_eq!(entry_verdict(VALID_RUN_SCHEMA, ClosureObservation::HashMatches, VALID_RUN_TRACE), EntryVerdict::Pass);
@@ -563,7 +683,8 @@ mod tests {
 
   #[test]
   fn coverage_verdict_enforces_fail_closed_one_to_one_rule() {
-    let full = CoverageFacts { replays_readable: true, required_targets: 3, uncovered_targets: 0, orphaned_entries: 0 };
+    let full =
+      CoverageFacts { replays_readable: true, required_targets: 3, uncovered_targets: 0, orphaned_entries: 0 };
     assert_eq!(coverage_verdict(full, true), CoverageVerdict::Covered);
     assert_eq!(
       coverage_verdict(CoverageFacts { replays_readable: false, ..full }, false),
@@ -587,7 +708,8 @@ mod tests {
 
   #[test]
   fn manifest_gate_verdict_combines_version_entries_and_coverage() {
-    let full = CoverageFacts { replays_readable: true, required_targets: 2, uncovered_targets: 0, orphaned_entries: 0 };
+    let full =
+      CoverageFacts { replays_readable: true, required_targets: 2, uncovered_targets: 0, orphaned_entries: 0 };
     assert_eq!(manifest_gate_verdict(1, 0, full, true), ManifestVerdict::Pass);
     assert_eq!(manifest_gate_verdict(2, 0, full, true), ManifestVerdict::InvalidSchemaVersion);
     assert_eq!(manifest_gate_verdict(1, 1, full, true), ManifestVerdict::EntryFailed);
@@ -612,5 +734,75 @@ mod tests {
     assert!(!is_safe_rel_path("../outside.qnt"));
     assert!(!is_safe_rel_path("a//b.qnt"));
     assert!(!is_safe_rel_path("a\\b.qnt"));
+  }
+
+  #[test]
+  fn mutant_entry_id_detection_distinguishes_mutated_spec_entries_from_in_spec_actions() {
+    assert!(is_mutant_entry_id("persistence_recovery_permitter_contract/mutant/BugExceedsMaxPermits"));
+    assert!(is_mutant_entry_id("mutant/BugExceedsMaxPermits"));
+    assert!(is_mutant_entry_id("event_filter_intercept_contract/invariant_mutant/event_filter_counts_sink_only"));
+    assert!(is_mutant_entry_id("children_container_impl/children_container_rejects_each_mutant_commit-noted"));
+    assert!(!is_mutant_entry_id("persistence_recovery_permitter_contract/fifoGrantAndReturnTest"));
+    assert!(!is_mutant_entry_id("calling_thread_sender_panic_contract/stepMutantExternalPanicClosesSystem"));
+    assert!(!is_mutant_entry_id("panicking_watcher_termination_contract/mutantCatcherLeavesActorInTable"));
+    assert!(!is_mutant_entry_id("quint_pr_checks/ignoreInvalidPathMutantTest"));
+  }
+
+  #[test]
+  fn mutant_generate_verdict_covers_full_boolean_domain() {
+    for is_mutant_entry in [false, true] {
+      for has_mutant_source in [false, true] {
+        for mutant_differs_from_baseline in [false, true] {
+          for skip_mutants in [false, true] {
+            for selected_by_entry_id in [false, true] {
+              let facts = MutantGenerateFacts {
+                is_mutant_entry,
+                has_mutant_source,
+                mutant_differs_from_baseline,
+                skip_mutants,
+                selected_by_entry_id,
+              };
+              let verdict = mutant_generate_verdict(facts);
+              if is_mutant_entry {
+                assert_ne!(
+                  verdict,
+                  MutantGenerateVerdict::GenerateBaseline,
+                  "mutant entry must never be regenerated as baseline: {facts:?}"
+                );
+              }
+              assert_eq!(
+                verdict == MutantGenerateVerdict::GenerateMutant,
+                is_mutant_entry && has_mutant_source && mutant_differs_from_baseline && !skip_mutants
+              );
+              assert_eq!(
+                verdict == MutantGenerateVerdict::SkipMutant,
+                is_mutant_entry && !has_mutant_source && skip_mutants && !selected_by_entry_id
+              );
+              assert_eq!(verdict == MutantGenerateVerdict::GenerateBaseline, !is_mutant_entry && !has_mutant_source);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn mutant_divergence_verdict_flags_only_mutant_baseline_matches() {
+    assert_eq!(
+      mutant_divergence_verdict(MutantDivergenceFacts { is_mutant_entry: false, matches_baseline_trace: false }),
+      MutantDivergenceVerdict::Ok
+    );
+    assert_eq!(
+      mutant_divergence_verdict(MutantDivergenceFacts { is_mutant_entry: false, matches_baseline_trace: true }),
+      MutantDivergenceVerdict::Ok
+    );
+    assert_eq!(
+      mutant_divergence_verdict(MutantDivergenceFacts { is_mutant_entry: true, matches_baseline_trace: false }),
+      MutantDivergenceVerdict::Ok
+    );
+    assert_eq!(
+      mutant_divergence_verdict(MutantDivergenceFacts { is_mutant_entry: true, matches_baseline_trace: true }),
+      MutantDivergenceVerdict::MatchesBaseline
+    );
   }
 }

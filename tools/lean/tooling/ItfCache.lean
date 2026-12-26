@@ -345,4 +345,62 @@ theorem manifest_gate_pass_iff (ver issues : Std.U32) (cov : CoverageFacts)
     rw [hv]
     simp [hver]
 
+/-- Issue #2957 safety property: a mutated-spec negative-control entry is never regenerated from
+    the unmutated baseline spec (`GenerateBaseline` is unreachable when `is_mutant_entry = true`). -/
+theorem mutant_generate_never_overwrites_baseline (f : MutantGenerateFacts)
+    (hmut : f.is_mutant_entry = true) :
+    mutant_generate_verdict f ≠ ok .GenerateBaseline := by
+  cases f with
+  | mk im hm md sm sel =>
+    simp at hmut
+    subst hmut
+    cases hm <;> cases md <;> cases sm <;> cases sel <;> simp [mutant_generate_verdict]
+
+/-- Full-domain characterization of `mutant_generate_verdict` allowing mutant regeneration:
+    requires a mutant entry, an explicit mutant source that differs from the baseline closure, and
+    no conflicting `--skip-mutants` flag (#2957). -/
+theorem mutant_generate_mutant_iff (f : MutantGenerateFacts) :
+    mutant_generate_verdict f = ok .GenerateMutant ↔
+      f.is_mutant_entry = true ∧
+      f.has_mutant_source = true ∧
+      f.mutant_differs_from_baseline = true ∧
+      f.skip_mutants = false := by
+  cases f with
+  | mk im hm md sm sel =>
+    cases im <;> cases hm <;> cases md <;> cases sm <;> cases sel <;>
+      simp [mutant_generate_verdict]
+
+/-- Full-domain characterization of `mutant_generate_verdict` skipping a mutant entry:
+    requires a mutant entry, no mutant source, `--skip-mutants`, and bulk selection (not named
+    explicitly by entry ID) (#2957). -/
+theorem mutant_generate_skip_iff (f : MutantGenerateFacts) :
+    mutant_generate_verdict f = ok .SkipMutant ↔
+      f.is_mutant_entry = true ∧
+      f.has_mutant_source = false ∧
+      f.skip_mutants = true ∧
+      f.selected_by_entry_id = false := by
+  cases f with
+  | mk im hm md sm sel =>
+    cases im <;> cases hm <;> cases md <;> cases sm <;> cases sel <;>
+      simp [mutant_generate_verdict]
+
+/-- Full-domain characterization of `mutant_generate_verdict` allowing baseline regeneration:
+    holds iff the entry is non-mutant and no mutant source override was supplied (#2957). -/
+theorem mutant_generate_baseline_iff (f : MutantGenerateFacts) :
+    mutant_generate_verdict f = ok .GenerateBaseline ↔
+      f.is_mutant_entry = false ∧ f.has_mutant_source = false := by
+  cases f with
+  | mk im hm md sm sel =>
+    cases im <;> cases hm <;> cases md <;> cases sm <;> cases sel <;>
+      simp [mutant_generate_verdict]
+
+/-- Full-domain characterization of `mutant_divergence_verdict`: flags `MatchesBaseline` iff the
+    entry is a mutant entry whose trace matches a sibling baseline trace (#2957). -/
+theorem mutant_divergence_matches_baseline_iff (f : MutantDivergenceFacts) :
+    mutant_divergence_verdict f = ok .MatchesBaseline ↔
+      f.is_mutant_entry = true ∧ f.matches_baseline_trace = true := by
+  cases f with
+  | mk im mb =>
+    cases im <;> cases mb <;> simp [mutant_divergence_verdict]
+
 end itf_cache_domain
