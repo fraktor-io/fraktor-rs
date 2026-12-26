@@ -1,0 +1,8 @@
+{
+  "issue": 3052,
+  "behavior": "A pool makes and watches its first routees on the cell of its head before others can find it, and TestActorRef.watch and unwatch act on the cell on the caller's thread, so a conflict with watchWith fails the caller",
+  "spec": "crates/actor/kernel/specs/impl/pool_cell_watch_impl.qnt",
+  "module": "pool_cell_watch_impl",
+  "run": "aPoolIsFoundOnceItHasStartedTest",
+  "replay": "pool-cell-watch"
+}

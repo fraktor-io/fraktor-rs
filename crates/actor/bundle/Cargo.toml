@@ -392,6 +392,10 @@ name = "router_management_mbt_test"
 path = "tests/router_management_mbt_test.rs"
 
 [[test]]
+name = "pool_cell_watch_mbt_test"
+path = "tests/pool_cell_watch_mbt_test.rs"
+
+[[test]]
 name = "router_resizer_start_mbt_test"
 path = "tests/router_resizer_start_mbt_test.rs"
 
