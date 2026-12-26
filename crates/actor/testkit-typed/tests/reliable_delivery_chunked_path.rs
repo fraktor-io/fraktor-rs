@@ -33,7 +33,7 @@ use fraktor_actor_typed::{
     ProducerControllerSettings, RequestNext,
   },
 };
-use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, ManualTime};
 use serde::Deserialize;
 
 use super::{
@@ -72,11 +72,18 @@ fn read(message: &ConsumerController<String>) -> Sent {
   }
 }
 
+/// What runs the actors of a path, and what moves their time.
+enum Drive {
+  /// The test thread runs the actors and steps the wheel of the system.
+  TestThread(Arc<ManualClock>),
+  /// Worker threads run the actors. The wheel of such a system belongs to a thread of its own and
+  /// ignores the steps of a test (#3044), so its timers run on a scheduler that only the test moves.
+  Workers { threads: Threads, time: ManualTime },
+}
+
 pub(super) struct ChunkedPath {
   pub(super) kit: ActorTestKit,
-  clock: Arc<ManualClock>,
-  /// The worker threads that run the actors, or none when the test thread runs them.
-  threads: Option<Threads>,
+  drive: Drive,
   chunk_size: u32,
   settings: ConsumerControllerSettings,
   producer: ActorRef<ProducerController<String>>,
@@ -106,51 +113,46 @@ impl ChunkedPath {
   /// Connects a producer controller that sends chunks of `chunk_size` bytes to a started consumer
   /// controller.
   pub(super) fn new(name: &str, chunk_size: u32, settings: ConsumerControllerSettings) -> Self {
-    Self::start(ManualClock::kit(name), None, chunk_size, settings)
+    let (kit, clock) = ManualClock::kit(name);
+    Self::start(kit, Drive::TestThread(clock), chunk_size, settings)
   }
 
   /// The same path, whose actors run on worker threads. The test only waits for them.
   pub(super) fn on_threads(name: &str, chunk_size: u32, settings: ConsumerControllerSettings) -> Self {
     let threads = Threads::new();
-    Self::start(ManualClock::kit_with_setup(name, threads.setup()), Some(threads), chunk_size, settings)
+    let kit = ActorTestKit::with_setup(name, threads.setup());
+    let time = ManualTime::from_system(kit.system());
+    Self::start(kit, Drive::Workers { threads, time }, chunk_size, settings)
   }
 
-  fn start(
-    (kit, clock): (ActorTestKit, Arc<ManualClock>),
-    threads: Option<Threads>,
-    chunk_size: u32,
-    settings: ConsumerControllerSettings,
-  ) -> Self {
+  fn start(kit: ActorTestKit, drive: Drive, chunk_size: u32, settings: ConsumerControllerSettings) -> Self {
     let record = Arc::default();
     let (producer, requests) = spawn_producer(&kit, &record, chunk_size);
     let consumer = kit.spawn(ConsumerController::with_settings(settings));
     let stopped = watch(&kit, &consumer);
     let deliveries = Inbox::new(&kit);
     let wire = Inbox::new(&kit);
-    let path = Self {
-      kit,
-      clock,
-      threads,
-      chunk_size,
-      settings,
-      producer,
-      consumer,
-      requests,
-      deliveries,
-      wire,
-      stopped,
-      record,
-    };
+    let path =
+      Self { kit, drive, chunk_size, settings, producer, consumer, requests, deliveries, wire, stopped, record };
     path.connect();
     path
   }
 
   /// Waits until the actors have nothing left to do.
   fn settle(&self) {
-    match &self.threads {
-      | Some(threads) => threads.wait_for_rest(self.kit.test_kit_settings().dilated(PATIENCE)),
-      | None => settle(&self.kit),
+    match &self.drive {
+      | Drive::TestThread(_) => settle(&self.kit),
+      | Drive::Workers { threads, .. } => threads.wait_for_rest(self.kit.test_kit_settings().dilated(PATIENCE)),
     }
+  }
+
+  /// Moves the time by one tick, fires the timers that come due, and waits for the actors.
+  fn tick(&self) {
+    match &self.drive {
+      | Drive::TestThread(clock) => clock.elapse(&self.kit, TICK),
+      | Drive::Workers { time, .. } => time.time_passes(TICK),
+    }
+    self.settle();
   }
 
   fn connect(&self) {
@@ -245,8 +247,7 @@ impl ChunkedPath {
     let quiet = || self.record.lock().expect("record").is_quiet();
     assert!(quiet(), "take the requests before the retry");
     while passed < RETRY + TICK && quiet() {
-      self.clock.elapse(&self.kit, TICK);
-      self.settle();
+      self.tick();
       passed += TICK;
     }
   }
