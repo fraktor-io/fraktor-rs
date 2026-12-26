@@ -364,6 +364,28 @@ impl PersistenceTestKit {
     self.storage.reset_policy();
   }
 
+  /// Fails the next `n` journal operations that `cond` matches with `cause`
+  /// (`failNextNOpsCond`, `TestOps.scala:87-91`).
+  pub fn fail_next_n_ops_cond_with(
+    &self,
+    cond: impl Fn(&str, &JournalOperation) -> bool + Send + Sync + 'static,
+    n: usize,
+    cause: TestKitError,
+  ) {
+    self.storage.policy().push_counted_cond(n, ProcessingResult::StorageFailure(cause), cond);
+  }
+
+  /// Rejects the next `n` journal operations that `cond` matches with `cause`
+  /// (`rejectNextNOpsCond`, `TestOps.scala:44-48`).
+  pub fn reject_next_n_ops_cond_with(
+    &self,
+    cond: impl Fn(&str, &JournalOperation) -> bool + Send + Sync + 'static,
+    n: usize,
+    cause: TestKitError,
+  ) {
+    self.storage.policy().push_counted_cond(n, ProcessingResult::Reject(cause), cond);
+  }
+
   /// Fails the next `n` journal operations of any kind with `cause`.
   pub fn fail_next_n_ops_with(&self, n: usize, cause: TestKitError) {
     self.storage.policy().push_counted_cond(n, ProcessingResult::StorageFailure(cause), |_, _| true);

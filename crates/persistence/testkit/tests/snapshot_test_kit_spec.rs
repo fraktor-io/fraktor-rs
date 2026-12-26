@@ -28,6 +28,7 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_ref::ActorRef, setup::ActorSystemSetup, supervision::ActorError},
   message::Message,
 };
+use fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria;
 use fraktor_persistence_kernel::{
   classic::{CommandContext, EventsourcedActor, PersistentActorBehavior, RecoveryContext, RecoveryEvent},
   snapshot::protocol::{SaveSnapshotFailure, SaveSnapshotSuccess},
@@ -42,6 +43,8 @@ use fraktor_persistence_testkit::{
 use fraktor_testkit::{fraktorspec::FraktorSpec, test_kit::TestProbe};
 
 struct SaveSnap(String);
+/// Deletes every snapshot.
+struct DeleteSnaps;
 
 struct SnapshotActor {
   pid: String,
@@ -79,6 +82,8 @@ impl PersistentActorBehavior for SnapshotActor {
     if let Some(SaveSnap(val)) = message.downcast_ref::<SaveSnap>() {
       self.state = val.clone();
       ctx.save_snapshot(Message::new(val.clone()));
+    } else if message.downcast_ref::<DeleteSnaps>().is_some() {
+      ctx.delete_snapshots(SnapshotSelectionCriteria::LATEST);
     } else if let Some(success) = message.downcast_ref::<SaveSnapshotSuccess>() {
       if let Some(target) = &self.reply_to {
         target.tell(success.clone(), ctx.self_ref());
@@ -226,4 +231,33 @@ fn empty_plugin_id_observes_the_default_snapshot_store() {
   actor.tell(SaveSnap("s1".into()), spec.test_actor());
 
   assert_eq!(kit.expect_next_persisted("pid-default-snapshot", "s1".to_string()), "s1");
+}
+
+/// The next snapshot comes from a queue of its own, which a deletion does not touch
+/// (`PersistenceTestKit.scala:343-351`, `TestKitStorage.scala:46-90`).
+#[test]
+fn the_next_expected_snapshot_does_not_move_when_snapshots_are_deleted() {
+  let (mut spec, mut kit) = spec_with_snapshot_kit("SnapshotQueue");
+  let pid = "snap-pid-queue";
+  let actor = spawn_actor(&mut spec, pid, None);
+  actor.tell(SaveSnap("s1".into()), spec.test_actor());
+  assert_eq!(kit.expect_next_persisted(pid, "s1".to_string()), "s1");
+  actor.tell(DeleteSnaps, spec.test_actor());
+  actor.tell(SaveSnap("s2".into()), spec.test_actor());
+
+  assert_eq!(kit.expect_next_persisted(pid, "s2".to_string()), "s2");
+}
+
+/// Only the expectation without a limit of its own takes the snapshot out of the queue
+/// (`PersistenceTestKit.scala:347-351`, `TestOps.scala:144-164`).
+#[test]
+fn an_expectation_with_its_own_limit_leaves_the_snapshot_in_the_queue() {
+  let (mut spec, mut kit) = spec_with_snapshot_kit("SnapshotQueuePeek");
+  let pid = "snap-pid-peek";
+  let actor = spawn_actor(&mut spec, pid, None);
+  actor.tell(SaveSnap("s1".into()), spec.test_actor());
+
+  let limit = Duration::from_millis(300);
+  assert_eq!(kit.expect_next_persisted_with_timeout(pid, "s1".to_string(), limit), "s1");
+  assert_eq!(kit.expect_next_persisted(pid, "s1".to_string()), "s1");
 }
