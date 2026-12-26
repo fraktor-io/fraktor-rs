@@ -1,6 +1,6 @@
 {
   "issue": 2276,
-  "behavior": "時計を読んでから車輪のロックを取るまでに止まったスレッドが、古い時刻で予約を車輪に入れても、車輪が通り過ぎた tick に当たる予約は次の tick に入れ、眠る時間は1 tick までにする。だから予約は車輪がもう一周するまで待たされない",
+  "behavior": "時計を読んでから車輪のロックを取るまでに止まった予約の呼び出しが、古い時刻で予約を車輪に入れても、車輪が通り過ぎた tick に当たる予約は次の tick に入れる。だから予約は車輪がもう一周するまで待たされない",
   "spec": "crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt",
   "module": "scheduler_clock_read",
   "run": "aTaskTheWheelPassedRunsAtTheNextTickTest",

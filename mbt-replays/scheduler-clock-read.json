@@ -10,7 +10,8 @@
     "scheduler-clock-read-call-only-queues",
     "scheduler-clock-read-files-behind",
     "scheduler-clock-read-leaves-unseen",
-    "scheduler-clock-read-sleeps-long"
+    "scheduler-clock-read-sleeps-long",
+    "scheduler-clock-read-steps-beside"
   ],
   "manifest": "tools/kernel-source-tests/Cargo.toml",
   "target": "kernel_source_tests",

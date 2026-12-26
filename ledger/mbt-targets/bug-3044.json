@@ -1,0 +1,8 @@
+{
+  "issue": 3044,
+  "behavior": "A wheel that has a thread is stepped by that thread alone, as Pekko's timerThread does. A drive of the system on another thread leaves the wheel and the queue to it. On a wheel moved by hand, a step reads the clock again when another thread moved the wheel after its read",
+  "spec": "crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt",
+  "module": "scheduler_clock_read",
+  "run": "aDriveLeavesTheWheelToItsThreadTest",
+  "replay": "scheduler-clock-read-steps-beside"
+}
