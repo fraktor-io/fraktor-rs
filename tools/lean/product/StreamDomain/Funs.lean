@@ -2358,6 +2358,53 @@ def supervision.supervision_outcome.SupervisionOutcome.resolve
   | supervision.supervision_directive.SupervisionDirective.Restart =>
     ok supervision.supervision_outcome.SupervisionOutcome.ResetAndPull
 
+/-- [fraktor_stream_kernel_domain::tls::record_header::HEADER_SIZE]
+    Source: 'crates/stream/kernel-domain/src/tls/record_header.rs', lines 20:0-20:29 -/
+@[global_simps, irreducible]
+def tls.record_header.HEADER_SIZE : Std.Usize := 5#usize
+
+/-- [fraktor_stream_kernel_domain::tls::record_header::MAJOR_VERSION]
+    Source: 'crates/stream/kernel-domain/src/tls/record_header.rs', lines 21:0-21:28 -/
+@[global_simps, irreducible]
+def tls.record_header.MAJOR_VERSION : Std.U8 := 3#u8
+
+/-- [fraktor_stream_kernel_domain::tls::record_header::MIN_CONTENT_TYPE]
+    Source: 'crates/stream/kernel-domain/src/tls/record_header.rs', lines 22:0-22:32 -/
+@[global_simps, irreducible]
+def tls.record_header.MIN_CONTENT_TYPE : Std.U8 := 20#u8
+
+/-- [fraktor_stream_kernel_domain::tls::record_header::MAX_CONTENT_TYPE]
+    Source: 'crates/stream/kernel-domain/src/tls/record_header.rs', lines 23:0-23:32 -/
+@[global_simps, irreducible]
+def tls.record_header.MAX_CONTENT_TYPE : Std.U8 := 23#u8
+
+/-- [fraktor_stream_kernel_domain::tls::record_header::MAX_FRAGMENT_LENGTH]
+    Source: 'crates/stream/kernel-domain/src/tls/record_header.rs', lines 25:0-25:42 -/
+@[global_simps, irreducible]
+def tls.record_header.MAX_FRAGMENT_LENGTH : Std.Usize := 18432#usize
+
+/-- [fraktor_stream_kernel_domain::tls::record_header::{fraktor_stream_kernel_domain::tls::record_header::RecordHeader}::is_complete_in]:
+    Source: 'crates/stream/kernel-domain/src/tls/record_header.rs', lines 43:2-52:3
+    Visibility: public -/
+def tls.record_header.RecordHeader.is_complete_in
+  (self : tls.record_header.RecordHeader) (held : Std.Usize) :
+  Result Bool
+  := do
+  if self.major_version != tls.record_header.MAJOR_VERSION
+  then ok true
+  else
+    if self.content_type < tls.record_header.MIN_CONTENT_TYPE
+    then ok true
+    else
+      if self.content_type > tls.record_header.MAX_CONTENT_TYPE
+      then ok true
+      else
+        if self.fragment_length > tls.record_header.MAX_FRAGMENT_LENGTH
+        then ok true
+        else
+          let i ← tls.record_header.HEADER_SIZE + self.fragment_length
+          ok (held >= i)
+
 /-- [fraktor_stream_kernel_domain::tls::tls_drain_state::{fraktor_stream_kernel_domain::tls::tls_drain_state::TlsDrainState}::drains_accepted]:
     Source: 'crates/stream/kernel-domain/src/tls/tls_drain_state.rs', lines 37:2-39:3
     Visibility: public -/
