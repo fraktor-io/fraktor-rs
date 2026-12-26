@@ -312,3 +312,15 @@ fn clear_operations_and_multiple_journals_are_isolated() {
   kit_b.clear_all();
   assert!(kit_b.persisted_in_storage("shared-pid").is_empty());
 }
+
+#[test]
+fn empty_plugin_id_observes_the_default_journal() {
+  let (mut spec, _) = spec_with_testkit("EmptyJournalPluginId");
+  let settings = PersistenceTestKitSettings::new().with_assert_timeout(Duration::from_millis(300));
+  let mut kit = PersistenceTestKit::with_plugin_id(spec.system(), "", settings).expect("default journal kit");
+  let actor = spawn_actor(&mut spec, "pid-default-journal", None);
+
+  actor.tell(Cmd("e1".into()), spec.test_actor());
+
+  assert_eq!(kit.expect_next_persisted("pid-default-journal", "e1".to_string()), "e1");
+}

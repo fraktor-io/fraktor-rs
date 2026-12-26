@@ -95,6 +95,10 @@ impl<B: PersistentActorBehavior> EventsourcedActor<B> {
     self.state.recovery_permitter = Some(persistence.recovery_permitter());
     self.state.recovery_event_timeout = journal_settings.recovery_event_timeout();
     self.state.snapshot_is_optional = snapshot_settings.snapshot_is_optional();
+    self.state.internal_stash_overflow_strategy = self
+      .behavior
+      .internal_stash_overflow_strategy()
+      .unwrap_or_else(|| persistence.default_internal_stash_overflow_strategy().clone());
     self.request_recovery_permit(context);
     Ok(())
   }

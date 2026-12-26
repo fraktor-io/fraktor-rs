@@ -32,7 +32,7 @@ use fraktor_actor_kernel::kernel::{
   serialization::{Serialization, SerializationExtension, SerializerId},
   sync::Arc as KernelArc,
 };
-use fraktor_persistence_kernel::extension::Persistence;
+use fraktor_persistence_kernel::extension::{Persistence, PersistenceSetup};
 use fraktor_persistence_port::snapshot::SnapshotRecord;
 
 use super::{
@@ -79,6 +79,8 @@ impl SnapshotTestKit {
   /// Creates a [`SnapshotTestKit`] attached to a custom snapshot store `plugin_id` registered on
   /// `system`.
   ///
+  /// An empty `plugin_id` stands for the default snapshot store of `system`.
+  ///
   /// # Errors
   ///
   /// Returns [`TestKitError::PluginNotConfigured`] when `plugin_id` cannot be resolved by
@@ -96,7 +98,14 @@ impl SnapshotTestKit {
     let serialization =
       system.extension(&SerializationExtension).map_err(|err| TestKitError::Extension(err.to_string()))?;
     let ext = SnapshotStorageEmulatorExtension::get(&weak).map_err(|err| TestKitError::Extension(err.to_string()))?;
-    let storage = ext.storage_for(plugin_id);
+    // The plugin actor stores under the resolved path, so an empty id has to name the default here, too.
+    let storage = if plugin_id.is_empty() {
+      let default =
+        weak.read_setup(|setup| setup.get::<PersistenceSetup>().map(|setup| setup.default_snapshot_store().to_owned()));
+      ext.storage_for(&default.flatten().unwrap_or_default())
+    } else {
+      ext.storage_for(plugin_id)
+    };
     Ok(Self { system: weak, storage, serialization, settings, indices: BTreeMap::new() })
   }
 

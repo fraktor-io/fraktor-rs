@@ -63,9 +63,10 @@ pub trait PersistentActorBehavior: Send + 'static + Sized {
   }
 
   /// Overflow strategy when the internal stash reaches [`Self::internal_stash_capacity`]
-  /// (`Eventsourced.scala:222-235`, `Persistence.scala:253-261`, `reference.conf:23`).
-  fn internal_stash_overflow_strategy(&self) -> InternalStashOverflowStrategy {
-    InternalStashOverflowStrategy::ThrowOverflowException
+  /// (`Eventsourced.scala:222-235`). `None` uses the default that the actor system configures
+  /// (`Persistence.scala:124-125,255-261`, `reference.conf:23`).
+  fn internal_stash_overflow_strategy(&self) -> Option<InternalStashOverflowStrategy> {
+    None
   }
 
   /// Enables integrated at-least-once delivery when returning `Some(config)`

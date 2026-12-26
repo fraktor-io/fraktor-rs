@@ -204,3 +204,15 @@ fn snapshot_persist_for_recovery_fail_read_and_custom_policy() {
   kit.clear_by_persistence_id(pol_pid);
   assert!(kit.persisted_in_storage(pol_pid).is_empty());
 }
+
+#[test]
+fn empty_plugin_id_observes_the_default_snapshot_store() {
+  let (mut spec, _) = spec_with_snapshot_kit("EmptySnapshotPluginId");
+  let settings = PersistenceTestKitSettings::new().with_assert_timeout(Duration::from_millis(300));
+  let mut kit = SnapshotTestKit::with_plugin_id(spec.system(), "", settings).expect("default snapshot kit");
+  let actor = spawn_actor(&mut spec, "pid-default-snapshot", None);
+
+  actor.tell(SaveSnap("s1".into()), spec.test_actor());
+
+  assert_eq!(kit.expect_next_persisted("pid-default-snapshot", "s1".to_string()), "s1");
+}

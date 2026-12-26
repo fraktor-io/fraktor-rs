@@ -341,8 +341,8 @@ impl PersistentActorBehavior for ContractBehavior {
     Some(CAP)
   }
 
-  fn internal_stash_overflow_strategy(&self) -> InternalStashOverflowStrategy {
-    InternalStashOverflowStrategy::ReplyTo(self.overflowed.clone())
+  fn internal_stash_overflow_strategy(&self) -> Option<InternalStashOverflowStrategy> {
+    Some(InternalStashOverflowStrategy::ReplyTo(self.overflowed.clone()))
   }
 
   fn at_least_once_delivery_config(&self) -> Option<AtLeastOnceDeliveryConfig> {
