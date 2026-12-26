@@ -68,22 +68,20 @@ impl SectionFormat {
       Self::put(&mut fields, path, value)?;
     }
     let as_read = Self::known_fields(&Self::read_section(&fields))?;
-    Self::add_known(&mut fields, Self::known_fields(section)?, &as_read)?;
+    Self::add_known(&mut fields, Self::known_fields(section)?, &as_read);
     Ok(Config::new(ConfigJson::into_values(fields)))
   }
 
   /// Adds the values of the fields. One that is there already stays when `as_read`, what the fields hold
-  /// after reading it, is the value to add; otherwise the field was set later, and its value counts.
-  fn add_known(fields: &mut Fields, known: Fields, as_read: &Fields) -> Result<(), SerializationError> {
+  /// after reading it, is the value to add; otherwise the field was set later, and its value counts,
+  /// whatever the type of the one that is there. Two objects are joined key by key.
+  fn add_known(fields: &mut Fields, known: Fields, as_read: &Fields) {
     for (key, value) in known {
       let read = as_read.get(&key);
       match (fields.get_mut(&key), value) {
         | (Some(ConfigJson::Object(nested)), ConfigJson::Object(known)) => {
           let nothing = Fields::new();
-          Self::add_known(nested, known, if let Some(ConfigJson::Object(read)) = read { read } else { &nothing })?;
-        },
-        | (Some(ConfigJson::Object(_)), _) | (Some(_), ConfigJson::Object(_)) => {
-          return Err(Self::invalid(&key, "the key holds a value and an object"));
+          Self::add_known(nested, known, if let Some(ConfigJson::Object(read)) = read { read } else { &nothing });
         },
         | (Some(_), value) if read == Some(&value) => {},
         | (_, value) => {
@@ -91,7 +89,6 @@ impl SectionFormat {
         },
       }
     }
-    Ok(())
   }
 
   /// What the fields of `section` hold, each value in the one form that this side writes it in.
