@@ -18,17 +18,26 @@
 
 use alloc::string::String;
 
-use super::{SharedKillSwitch, UniqueKillSwitchFlow};
+use super::{SharedKillSwitch, UniqueKillSwitchBidi, UniqueKillSwitchFlow};
 
 /// Creates kill switches.
 pub struct KillSwitches;
 
 impl KillSwitches {
-  /// Returns a reusable flow blueprint that materializes a fresh [`UniqueKillSwitch`](super::UniqueKillSwitch)
-  /// on every materialization (`KillSwitches.single`).
+  /// Returns a reusable flow blueprint that materializes a fresh
+  /// [`UniqueKillSwitch`](super::UniqueKillSwitch) on every materialization
+  /// (`KillSwitches.single`).
   #[must_use]
   pub const fn single<T: Send + 'static>() -> UniqueKillSwitchFlow<T> {
     UniqueKillSwitchFlow::new()
+  }
+
+  /// Returns a reusable bidirectional stage blueprint that materializes a fresh
+  /// [`UniqueKillSwitch`](super::UniqueKillSwitch) on every materialization
+  /// (`KillSwitches.singleBidi`, `KillSwitch.scala:53-70`).
+  #[must_use]
+  pub const fn single_bidi<T1: Send + 'static, T2: Send + 'static>() -> UniqueKillSwitchBidi<T1, T2> {
+    UniqueKillSwitchBidi::new()
   }
 
   /// Creates a [`SharedKillSwitch`] named `name` (`KillSwitches.shared`).

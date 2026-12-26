@@ -19,7 +19,7 @@
 use alloc::string::String;
 use core::fmt;
 
-use super::{KillSwitch, SharedKillSwitchFlow, TerminationSignal};
+use super::{KillSwitch, SharedKillSwitchBidi, SharedKillSwitchFlow, TerminationSignal};
 use crate::kernel::{error::StreamError, sync::Arc};
 
 /// Ends every flow it handed out with [`flow`](Self::flow), including flows materialized
@@ -46,6 +46,13 @@ impl SharedKillSwitch {
   #[must_use]
   pub fn flow<T: Send + 'static>(&self) -> SharedKillSwitchFlow<T> {
     SharedKillSwitchFlow::new(self.clone())
+  }
+
+  /// Returns a reusable bidirectional stage controlled by this switch; its materialized value is
+  /// this switch (`flowBidi`, matching `KillSwitch.scala:286-297`).
+  #[must_use]
+  pub fn flow_bidi<T1: Send + 'static, T2: Send + 'static>(&self) -> SharedKillSwitchBidi<T1, T2> {
+    SharedKillSwitchBidi::new(self.clone())
   }
 
   pub(crate) fn signal_arc(&self) -> Arc<TerminationSignal> {

@@ -14,9 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The pass-through handlers of a kill switch stage (`KillSwitch.scala:94-95,307-308`).
+//! The pass-through handlers of flow and bidirectional kill switch stages
+//! (`KillSwitch.scala:94-95,127-146,307-308`).
 
-use alloc::{boxed::Box, string::String, vec};
+use alloc::{boxed::Box, string::String, vec, vec::Vec};
 use core::marker::PhantomData;
 
 use super::{termination_listener::TerminationListener, KillSwitchOutcome, TerminationSignal};
@@ -35,18 +36,7 @@ fn on_switch(cx: &mut StageContext<'_>, outcome: KillSwitchOutcome) {
   }
 }
 
-pub(crate) fn build_kill_switch_logic<T: Send + 'static>(
-  signal: Arc<TerminationSignal>,
-  label: String,
-  in_conn: usize,
-  out_conn: usize,
-  inherited: &Attributes,
-) -> StageLogic {
-  let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
-  logic.set_label(label);
-  logic.set_attributes(inherited);
-  logic.set_in_handler(0, Box::new(KillSwitchHandler::<T>::new()));
-  logic.set_out_handler(0, Box::new(KillSwitchHandler::<T>::new()));
+fn attach_signal(logic: &mut StageLogic, signal: Arc<TerminationSignal>) {
   let callback = logic.async_callback(|cx, outcome: KillSwitchOutcome| {
     on_switch(cx, outcome);
     Ok(())
@@ -67,6 +57,39 @@ pub(crate) fn build_kill_switch_logic<T: Send + 'static>(
     let listener = stop_slot.with(Option::take);
     drop(listener);
   });
+}
+
+pub(crate) fn build_kill_switch_logic<T: Send + 'static>(
+  signal: Arc<TerminationSignal>,
+  label: String,
+  in_conn: usize,
+  out_conn: usize,
+  inherited: &Attributes,
+) -> StageLogic {
+  let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
+  logic.set_label(label);
+  logic.set_attributes(inherited);
+  logic.set_in_handler(0, Box::new(KillSwitchHandler::<T>::new()));
+  logic.set_out_handler(0, Box::new(KillSwitchHandler::<T>::new()));
+  attach_signal(&mut logic, signal);
+  logic
+}
+
+pub(crate) fn build_bidi_kill_switch_logic<T1: Send + 'static, T2: Send + 'static>(
+  signal: Arc<TerminationSignal>,
+  label: String,
+  in_connections: Vec<usize>,
+  out_connections: Vec<usize>,
+  inherited: &Attributes,
+) -> StageLogic {
+  let mut logic = StageLogic::new(in_connections, out_connections);
+  logic.set_label(label);
+  logic.set_attributes(inherited);
+  logic.set_in_handler(0, Box::new(BidiChannelHandler::<T1>::new(0)));
+  logic.set_out_handler(0, Box::new(BidiChannelHandler::<T1>::new(0)));
+  logic.set_in_handler(1, Box::new(BidiChannelHandler::<T2>::new(1)));
+  logic.set_out_handler(1, Box::new(BidiChannelHandler::<T2>::new(1)));
+  attach_signal(&mut logic, signal);
   logic
 }
 
@@ -91,5 +114,46 @@ impl<T: Send + 'static> InHandler for KillSwitchHandler<T> {
 impl<T: Send + 'static> OutHandler for KillSwitchHandler<T> {
   fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
     cx.pull(InletId::new(0)).map_err(StreamError::from_protocol)
+  }
+}
+
+/// Passes elements through one direction of a bidirectional kill switch while letting the other
+/// direction remain open on independent termination (`KillSwitch.scala:129-145`).
+struct BidiChannelHandler<T> {
+  index: usize,
+  _element: PhantomData<fn() -> T>,
+}
+
+impl<T> BidiChannelHandler<T> {
+  const fn new(index: usize) -> Self {
+    Self { index, _element: PhantomData }
+  }
+}
+
+impl<T: Send + 'static> InHandler for BidiChannelHandler<T> {
+  fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    let element = cx.grab::<T>(InletId::new(self.index))?;
+    cx.push(OutletId::new(self.index), element).map_err(StreamError::from_protocol)
+  }
+
+  fn on_upstream_finish(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.complete(OutletId::new(self.index));
+    Ok(())
+  }
+
+  fn on_upstream_failure(&mut self, cx: &mut StageContext<'_>, error: StreamError) -> Result<(), StreamError> {
+    cx.fail(OutletId::new(self.index), error);
+    Ok(())
+  }
+}
+
+impl<T: Send + 'static> OutHandler for BidiChannelHandler<T> {
+  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
+    cx.pull(InletId::new(self.index)).map_err(StreamError::from_protocol)
+  }
+
+  fn on_downstream_finish(&mut self, cx: &mut StageContext<'_>, cause: Option<StreamError>) -> Result<(), StreamError> {
+    cx.cancel(InletId::new(self.index), cause);
+    Ok(())
   }
 }

@@ -1473,6 +1473,7 @@ pub const fn fraktor_stream_kernel::kernel::error::NeverMaterializedError::cause
 pub const fn fraktor_stream_kernel::kernel::error::NeverMaterializedError::new(cause: Option<StreamError>) -> Self	stream-lazy-future-unfold
 pub const fn fraktor_stream_kernel::kernel::error::WatchedActorTerminatedError::target(&self) -> &ActorRef	stream-ask-watch
 pub const fn fraktor_stream_kernel::kernel::flow_control::KillSwitches::single<T: Send + 'static>() -> UniqueKillSwitchFlow<T>	stream-blueprint-reuse
+pub const fn fraktor_stream_kernel::kernel::flow_control::KillSwitches::single_bidi<T1: Send + 'static, T2: Send + 'static>() -> UniqueKillSwitchBidi<T1, T2>	stream-kill-switch
 pub const fn fraktor_stream_kernel::kernel::flow_control::monitor::MonitorFlow::new() -> Self	stream-monitor-watch-termination
 pub const fn fraktor_stream_kernel::kernel::flow_control::monitor::WatchTerminationFlow::new() -> Self	stream-monitor-watch-termination
 pub const fn fraktor_stream_kernel::kernel::framing::JsonObjectParser::can_complete(&self) -> bool	stream-json-framing
@@ -6559,6 +6560,7 @@ pub fn fraktor_stream_kernel::kernel::flow_control::KillSwitch::abort(&self, err
 pub fn fraktor_stream_kernel::kernel::flow_control::KillSwitch::shutdown(&self)	stream-kill-switch
 pub fn fraktor_stream_kernel::kernel::flow_control::KillSwitches::shared(name: impl Into<String>) -> SharedKillSwitch	stream-kill-switch
 pub fn fraktor_stream_kernel::kernel::flow_control::SharedKillSwitch::flow<T: Send + 'static>(&self) -> SharedKillSwitchFlow<T>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::kernel::flow_control::SharedKillSwitch::flow_bidi<T1: Send + 'static, T2: Send + 'static>(&self) -> SharedKillSwitchBidi<T1, T2>	stream-kill-switch
 pub fn fraktor_stream_kernel::kernel::flow_control::SharedKillSwitch::name(&self) -> &str	stream-kill-switch
 pub fn fraktor_stream_kernel::kernel::flow_control::SharedKillSwitch::termination_signal(&self) -> &TerminationSignal	stream-kill-switch
 pub fn fraktor_stream_kernel::kernel::flow_control::TerminationSignal::listener_count(&self) -> usize	stream-kill-switch
@@ -11341,9 +11343,11 @@ pub struct fraktor_stream_kernel::kernel::error::SubscriptionTimeoutError	gap-st
 pub struct fraktor_stream_kernel::kernel::error::WatchedActorTerminatedError	stream-ask-watch
 pub struct fraktor_stream_kernel::kernel::flow_control::KillSwitches	stream-kill-switch
 pub struct fraktor_stream_kernel::kernel::flow_control::SharedKillSwitch	stream-kill-switch
+pub struct fraktor_stream_kernel::kernel::flow_control::SharedKillSwitchBidi<T1, T2>	stream-kill-switch
 pub struct fraktor_stream_kernel::kernel::flow_control::SharedKillSwitchFlow<T>	stream-map-async
 pub struct fraktor_stream_kernel::kernel::flow_control::TerminationSignal	stream-kill-switch
 pub struct fraktor_stream_kernel::kernel::flow_control::UniqueKillSwitch	stream-kill-switch
+pub struct fraktor_stream_kernel::kernel::flow_control::UniqueKillSwitchBidi<T1, T2>	stream-kill-switch
 pub struct fraktor_stream_kernel::kernel::flow_control::UniqueKillSwitchFlow<T>	stream-map-async
 pub struct fraktor_stream_kernel::kernel::flow_control::monitor::FlowMonitor<T>	stream-monitor-watch-termination
 pub struct fraktor_stream_kernel::kernel::flow_control::monitor::MonitorFlow<T>	stream-monitor-watch-termination
