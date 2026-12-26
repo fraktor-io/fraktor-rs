@@ -176,6 +176,43 @@ def mutantIgnoresOwnThroughput (_own builtin defaultOwn defaultRegistered : Opti
     (manualDefault : Nat) : Nat :=
   resolveFallbackThroughput none builtin defaultOwn defaultRegistered manualDefault
 
+/-- What answers the lookup of a dispatcher id that has no section of its own
+(`Dispatchers.scala:159-198`): a registered configurator, an alias of the user,
+the alias of stream's `reference.conf:35`, or nothing. -/
+inductive LookupSource | registered | userAlias | referenceAlias | notConfigured
+  deriving DecidableEq, Repr
+
+/-- The string value at an id in the loaded configuration: the user's value
+replaces the one of `reference.conf`. Only
+`pekko.stream.materializer.blocking-io-dispatcher` has a reference alias here
+(stream `reference.conf:35`).
+
+`targetKnown` is fraktor-added: Pekko's `reference.conf:653` always defines
+`default-blocking-io-dispatcher`, while a fraktor table may not know it. The
+reference alias then does not exist. -/
+def configuredAlias (isStreamBlockingIo hasUserAlias targetKnown : Bool) : Option LookupSource :=
+  let user := if hasUserAlias then some LookupSource.userAlias else none
+  let reference := if isStreamBlockingIo && targetKnown then some LookupSource.referenceAlias else none
+  user.or reference
+
+/-- Translation of `Dispatchers.lookupConfigurator` (`Dispatchers.scala:164, 171-180, 189, 196`):
+a registered configurator is used first, then the value of the configuration,
+and an id with neither is not configured. -/
+def lookupSource (isStreamBlockingIo hasUserAlias isRegistered targetKnown : Bool) : LookupSource :=
+  if isRegistered then .registered
+  else (configuredAlias isStreamBlockingIo hasUserAlias targetKnown).getD .notConfigured
+
+/-- Negative-control mutant 8 (`mutantIgnoresAlias` of
+`crates/stream/kernel/specs/interface/blocking_io_dispatcher_contract.qnt`):
+the reference alias wins over an alias of the user. -/
+def mutantIgnoresUserAlias (isStreamBlockingIo _hasUserAlias isRegistered targetKnown : Bool) : LookupSource :=
+  lookupSource isStreamBlockingIo false isRegistered targetKnown
+
+/-- Negative-control mutant 9: the reference alias wins over a dispatcher
+registered under the id. -/
+def mutantIgnoresRegistration (isStreamBlockingIo hasUserAlias _isRegistered targetKnown : Bool) : LookupSource :=
+  lookupSource isStreamBlockingIo hasUserAlias false targetKnown
+
 /-- Capacity and queue requirements after `selectKind(limit)` in
 `crates/actor/kernel/specs/boundary/single_consumer_mailbox_boundary.qnt`. -/
 structure FifoMarkers where

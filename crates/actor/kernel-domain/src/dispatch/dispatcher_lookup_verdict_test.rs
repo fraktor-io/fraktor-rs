@@ -132,3 +132,15 @@ fn inherited_ref_covers_every_selection_source() {
     );
   }
 }
+
+#[test]
+fn builtin_blocking_io_alias_is_followed_only_when_nothing_overrides_it() {
+  for bits in 0_u8..16 {
+    let [is_stream, has_alias, is_registered, is_target_known] = [1, 2, 4, 8].map(|bit| bits & bit != 0);
+    assert_eq!(
+      DispatcherLookupVerdict::follows_builtin_blocking_io_alias(is_stream, has_alias, is_registered, is_target_known),
+      bits == 0b1001,
+      "stream id {is_stream}, alias {has_alias}, registered {is_registered}, target known {is_target_known}"
+    );
+  }
+}

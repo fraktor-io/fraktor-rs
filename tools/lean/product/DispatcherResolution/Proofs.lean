@@ -45,6 +45,14 @@ translated from `crates/actor/kernel/specs/interface/dispatcher_inheritance_cont
 | `spawnBalancing` / `spawnPoolDispatcher` (#88) | `own_throughput_precedes_default`     |
 | `spawnPlainConfig` (#88)             | `builtin_throughput_precedes_default`          |
 | `ignores_own_executor_settings` (#88)| `refutes_mutant_ignores_own_throughput`        |
+| `blocking_io_dispatcher_contract.qnt` (stream) |                                     |
+| `poolForIoDispatcher` (#2790)        | `follows_builtin_blocking_io_alias_refines`    |
+| `poolForIoDispatcher` (`BuiltinBlockingIo`) | `stream_blocking_io_follows_reference_alias` |
+| `poolForIoDispatcher` (`CustomIo`)   | `user_alias_precedes_reference_alias`          |
+| `Dispatchers.scala:164, 196`         | `registered_dispatcher_precedes_reference_alias` |
+| stream `reference.conf:35`           | `other_ids_never_follow_reference_alias`       |
+| `mutantIgnoresAlias` (#2790)         | `refutes_mutant_ignores_user_alias`            |
+| `Dispatchers.scala:164, 196`         | `refutes_mutant_ignores_registration`          |
 -/
 
 namespace DispatcherResolution.Proofs
@@ -489,5 +497,49 @@ theorem non_blocking_bounded_markers :
     FifoPolicy.accepts_unbounded .Bounded = ok false ∧
     FifoPolicy.supports_multiple_consumers .Bounded = ok true :=
   ⟨(fifo_capacity_refines true).1, fifo_unbounded_refines true, fifo_sharing_refines true⟩
+
+/- Informal: over all 16 inputs, the extracted decision follows the built-in alias
+exactly when Pekko's lookup is answered by the alias of stream's `reference.conf:35`. -/
+theorem follows_builtin_blocking_io_alias_refines
+    (isStream hasUserAlias isRegistered targetKnown : Bool) :
+    dispatch.dispatcher_lookup_verdict.DispatcherLookupVerdict.follows_builtin_blocking_io_alias
+      isStream hasUserAlias isRegistered targetKnown =
+      ok (decide (lookupSource isStream hasUserAlias isRegistered targetKnown = .referenceAlias)) := by
+  cases isStream <;> cases hasUserAlias <;> cases isRegistered <;> cases targetKnown <;> rfl
+
+/- Informal: with nothing configured or registered, the stream id leads to
+`default-blocking-io-dispatcher` (stream `reference.conf:35`). -/
+theorem stream_blocking_io_follows_reference_alias :
+    dispatch.dispatcher_lookup_verdict.DispatcherLookupVerdict.follows_builtin_blocking_io_alias
+      true false false true = ok true := by
+  rfl
+
+/- Informal: an alias of the user always replaces the one of `reference.conf`. -/
+theorem user_alias_precedes_reference_alias (isStream isRegistered targetKnown : Bool) :
+    dispatch.dispatcher_lookup_verdict.DispatcherLookupVerdict.follows_builtin_blocking_io_alias
+      isStream true isRegistered targetKnown = ok false := by
+  cases isStream <;> cases isRegistered <;> cases targetKnown <;> rfl
+
+/- Informal: a dispatcher registered under the id is used before any value of the
+configuration (`Dispatchers.scala:164, 196`). -/
+theorem registered_dispatcher_precedes_reference_alias (isStream hasUserAlias targetKnown : Bool) :
+    dispatch.dispatcher_lookup_verdict.DispatcherLookupVerdict.follows_builtin_blocking_io_alias
+      isStream hasUserAlias true targetKnown = ok false := by
+  cases isStream <;> cases hasUserAlias <;> cases targetKnown <;> rfl
+
+/- Informal: no other id has this built-in alias. -/
+theorem other_ids_never_follow_reference_alias (hasUserAlias isRegistered targetKnown : Bool) :
+    dispatch.dispatcher_lookup_verdict.DispatcherLookupVerdict.follows_builtin_blocking_io_alias
+      false hasUserAlias isRegistered targetKnown = ok false := by
+  cases hasUserAlias <;> cases isRegistered <;> cases targetKnown <;> rfl
+
+/- Informal: negative-control witnesses refute the two broken precedences. -/
+theorem refutes_mutant_ignores_user_alias :
+    lookupSource true true false true ≠ mutantIgnoresUserAlias true true false true := by
+  decide
+
+theorem refutes_mutant_ignores_registration :
+    lookupSource true false true true ≠ mutantIgnoresRegistration true false true true := by
+  decide
 
 end DispatcherResolution.Proofs

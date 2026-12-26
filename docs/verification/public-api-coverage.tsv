@@ -288,6 +288,7 @@ pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::inhabit
 pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::is_live(&self) -> bool	dispatcher-lifecycle
 pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::new() -> Self	dispatcher-lifecycle
 pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle::schedule(&self) -> ShutdownSchedule	dispatcher-lifecycle
+pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLookupVerdict::follows_builtin_blocking_io_alias(is_stream_blocking_io: bool, has_configured_alias: bool, is_registered: bool, is_target_known: bool) -> bool	stream-blocking-io-dispatcher
 pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLookupVerdict::is_builtin(dispatcher: DispatcherRef) -> bool	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLookupVerdict::resolve_inherited_ref(selection: DispatcherSelection, deploy: DispatcherRef, props: DispatcherRef, parent: DispatcherRef) -> DispatcherRef	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLookupVerdict::verify(dispatcher: DispatcherRef, is_registered_custom: bool) -> Self	gap-actor-domain

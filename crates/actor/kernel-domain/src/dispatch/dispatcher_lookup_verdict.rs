@@ -71,6 +71,26 @@ impl DispatcherLookupVerdict {
     }
   }
 
+  /// Returns whether a lookup follows the built-in alias of
+  /// `pekko.stream.materializer.blocking-io-dispatcher` to
+  /// `pekko.actor.default-blocking-io-dispatcher` (stream `reference.conf:35`).
+  ///
+  /// The caller has already found no dispatcher definition for the name. The
+  /// built-in alias is a `reference.conf` value, so an alias of the user
+  /// (`has_configured_alias`) replaces it, and a dispatcher registered under
+  /// the name (`is_registered`) is used instead of the configuration
+  /// (`Dispatchers.scala:159-182`). Without a known target there is nothing to
+  /// follow, and the name stays not configured.
+  #[must_use]
+  pub const fn follows_builtin_blocking_io_alias(
+    is_stream_blocking_io: bool,
+    has_configured_alias: bool,
+    is_registered: bool,
+    is_target_known: bool,
+  ) -> bool {
+    is_stream_blocking_io && !has_configured_alias && !is_registered && is_target_known
+  }
+
   /// Verifies whether `dispatcher` is configured given `is_registered_custom`
   /// for custom IDs, and returns its built-in default throughput when accepted.
   #[must_use]
