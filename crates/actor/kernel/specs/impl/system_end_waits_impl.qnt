@@ -255,6 +255,32 @@ module system_end_waits_impl {
     not(completedBeforeCallback(s)),
     not(missedWake(s)),
   }
+
+  // The caller sleeps while the actor and the callbacks run, and leaves after both.
+  run callerLeavesAfterTheCallbacksTest =
+    startWith("none", false)
+      .then(applyState(workerTakes(s, 1, 0)))
+      .then(applyState(asks(s)))
+      .then(applyState(callerSignalReady(s)))
+      .expect(s.pc.get(CALLER) == "asleep" and invariant)
+      .then(applyState(workerGoesOn(s, 1)))
+      .then(applyState(workerGoesOn(s, 1)))
+      .then(applyState(callerWakes(s)))
+      .expect(s.actorStopped and not(s.complete) and s.pc.get(CALLER) == "asleep" and invariant)
+      .then(applyState(workerTakes(s, 1, 0)))
+      .then(applyState(workerGoesOn(s, 1)))
+      .then(applyState(callerWakes(s)))
+      .expect(s.complete and s.pc.get(CALLER) == "left" and invariant)
+
+  // Negative control: the last worker wakes nobody, and the caller sleeps on.
+  run silentLastWorkerBreaksTheContractTest =
+    startWith("lastIsSilent", false)
+      .then(applyState(workerTakes(s, 1, 0)))
+      .then(applyState(asks(s)))
+      .then(applyState(callerSignalReady(s)))
+      .then(applyState(workerGoesOn(s, 1)))
+      .then(applyState(workerGoesOn(s, 1)))
+      .expect(missedWake(s) and not(contractKept) and not(invariant))
 }
 
 module system_end_waits_replay {

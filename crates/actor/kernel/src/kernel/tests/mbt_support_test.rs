@@ -244,6 +244,36 @@ impl Drop for TempDir {
   }
 }
 
+/// A copy of a spec whose broken init breaks the contract, with
+/// `invariant contractKept =` rewritten to `val contractKept =`. `quint run`
+/// checks each `invariant` declaration by itself and writes no trace for a
+/// violation, which leaves a negative control without a trace to reject. The
+/// copy keeps the file name of the spec, which names it in the ITF cache and
+/// in the trace evidence, and is removed on drop.
+pub(crate) struct UncheckedSpec {
+  _dir: TempDir,
+  path: String,
+}
+
+impl UncheckedSpec {
+  pub(crate) fn new(spec: &str) -> Self {
+    let checked = "invariant contractKept =";
+    let source = fs::read_to_string(spec).expect("read the spec");
+    assert_eq!(source.matches(checked).count(), 1, "{spec} declares its contract once");
+    let spec_dir = Path::new(spec).parent().expect("a spec directory");
+    let file = Path::new(spec).file_name().expect("a spec file");
+    let dir = TempDir::new("fraktor-unchecked-spec");
+    let unchecked = rewrite_relative_imports(&source.replacen(checked, "val contractKept =", 1), spec_dir, dir.path());
+    let path = dir.path().join(file);
+    fs::write(&path, unchecked).expect("write the unchecked spec");
+    Self { path: path.to_str().expect("a UTF-8 temporary path").to_string(), _dir: dir }
+  }
+
+  pub(crate) fn path(&self) -> &str {
+    &self.path
+  }
+}
+
 fn reserve_temp_dir_in(base: &Path, prefix: &str) -> PathBuf {
   let pid = process::id();
   let mut attempt = 0_u32;

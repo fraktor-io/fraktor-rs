@@ -51,8 +51,8 @@ use crate::kernel::{
   event::EventClass,
   sync::Arc,
   tests::{
-    assert_rejects_mutants_at, assert_rejects_run_mutants, pick_bool, pick_i64, run_mbt, ChannelBoundary, RunMutant,
-    TraceMutant,
+    assert_rejects_mutants_at, assert_rejects_run_mutants, named_mbt_config, pick_bool, pick_i64, run_mbt,
+    ChannelBoundary, RunMutant, TraceMutant,
   },
 };
 
@@ -621,16 +621,7 @@ const STALE_LISTENER_STOP: &str = "staleListenerStopTest";
 const LIFECYCLE_SEED: &str = "0x887";
 
 fn replay_lifecycle(test: &str) {
-  let config = Config {
-    test_name: test.to_string(),
-    gen_config: TestConfig {
-      spec: SPEC.to_string(),
-      main: None,
-      test: test.to_string(),
-      max_samples: Some(1),
-      seed: LIFECYCLE_SEED.to_string(),
-    },
-  };
+  let config = named_mbt_config(SPEC, test, LIFECYCLE_SEED);
   {
     if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
       ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, ListenerLifecycleDriver::default())

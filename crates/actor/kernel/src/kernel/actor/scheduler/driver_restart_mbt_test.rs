@@ -47,7 +47,7 @@ use crate::kernel::actor::scheduler::{
   SchedulerTask, TaskExecutor,
 };
 use crate::kernel::sync::Arc;
-use crate::kernel::tests::dilated;
+use crate::kernel::tests::{dilated, UncheckedSpec};
 
 const SPEC: &str = "../../crates/actor/kernel/specs/impl/scheduler_driver_restart_impl.qnt";
 const MAIN: &str = "scheduler_driver_restart_impl";
@@ -368,14 +368,14 @@ impl Driver for DriverRestartDriver {
   }
 }
 
-fn replay(init: &str) -> Watch {
+fn replay(spec: &str, init: &str) -> Watch {
   let seed = env::var("QUINT_SEED").ok().filter(|seed| !seed.is_empty()).unwrap_or_else(|| SEED.to_owned());
   let watch = Rc::new(RefCell::new(Watch::default()));
   let driver = DriverRestartDriver { replay: None, watch: Rc::clone(&watch) };
   let config = Config {
     test_name: init.to_owned(),
     gen_config: RunConfig {
-      spec: SPEC.to_owned(),
+      spec: spec.to_owned(),
       main: Some(MAIN.to_owned()),
       init: Some(init.to_owned()),
       step: Some(String::from("step")),
@@ -400,7 +400,7 @@ fn replay(init: &str) -> Watch {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn scheduler_driver_restart_matches_quint_spec() {
-  let watch = replay("init");
+  let watch = replay(SPEC, "init");
   assert!(watch.found.is_empty(), "real scheduler diverged from model: {:#?}", watch.found);
   assert!(watch.restarted_walks > 0, "no walk restarted the LARS thread");
   assert!(watch.refused_walks > 0, "no walk exercised refused replacement thread");
@@ -409,7 +409,7 @@ fn scheduler_driver_restart_matches_quint_spec() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn scheduler_driver_restart_rejects_reuse_same_thread_mutant() {
-  let watch = replay("initReuseSameThread");
+  let watch = replay(UncheckedSpec::new(SPEC).path(), "initReuseSameThread");
   assert!(!watch.found.is_empty(), "real scheduler must diverge from ReuseSameThread mutant");
   let first = &watch.found[0];
   assert!(

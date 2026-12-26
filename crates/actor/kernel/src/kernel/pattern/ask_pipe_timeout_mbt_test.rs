@@ -547,11 +547,20 @@ fn an_ask_rejects_each_mutant_of_its_pipe() {
       differs: failures,
     },
     // #2475: looking at an ask past its deadline expires it instead of
-    // leaving it pending until the asked system's scheduler runs.
+    // leaving it pending until the asked system's scheduler runs. The run ends
+    // at the look: `expire` is disabled once the ask has timed out, and
+    // `quint test` writes no trace for a run with a disabled step.
     RunMutant {
       name: "look-expires-ask",
-      from: "transition(s, Look)",
-      to: "transition(if (s.systemTerminated) s else complete(s, TimedOut), Look)",
+      from: concat!(
+        ".then(look).expect(s.outcome == Pending and s.first.queued == 0 and s.first.failures == 0 ",
+        "and s.observerDeliveries == 0 and invariant)\n",
+        "    .then(expire).expect(s.outcome == TimedOut and s.first.queued == 1 and s.first.failures == 0 ",
+        "and s.observerDeliveries == 0 and invariant)\n",
+        "    .then(dispatch).expect(s.outcome == TimedOut and s.first.queued == 0 and s.first.failures == 1 ",
+        "and s.observerDeliveries == 0 and invariant)",
+      ),
+      to: ".then(transition(complete(s, TimedOut), Look))",
       run: "pipeThenLookThenDispatchTest",
       at: "Look",
       differs: observer,

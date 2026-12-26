@@ -122,10 +122,22 @@ check_definitions() {
   # `specs/boundary/` imported by `specs/impl/*_impl.qnt`) contain only
   # `typedef`, `pureval`, and `puredef` declarations and cannot be simulated
   # standalone. They are typechecked here and exercised by their importing specs.
+  # quint adds a definition without `pure` for each constructor of a sum type:
+  # one that builds the `variant` of its own name, a label of a `typedef`.
   if [ "$module_count" -eq 1 ] && jq -e --arg m "$main" '
     (.modules[] | select(.name == $m) | .declarations) as $decls
-    | ($decls | length) > 0
-    and ($decls | all(.kind == "typedef" or (.kind == "def" and (.qualifier == "pureval" or .qualifier == "puredef"))))
+    | [$decls[] | select(.kind == "typedef" and .type.kind? == "sum") | .type.fields.fields[].fieldName] as $labels
+    | def is_constructor:
+        .name as $name
+        | .kind == "def" and any($labels[]; . == $name)
+        and ((if .expr.kind == "lambda" then .expr.expr else .expr end)
+          | .opcode? == "variant" and .args[0].value == $name);
+    ($decls | length) > 0
+    and ($decls | all(
+      .kind == "typedef"
+      or (.kind == "def" and (.qualifier == "pureval" or .qualifier == "puredef"))
+      or is_constructor
+    ))
   ' "$ir" >/dev/null; then
     pure_library=true
     lap "$dir" typecheck
