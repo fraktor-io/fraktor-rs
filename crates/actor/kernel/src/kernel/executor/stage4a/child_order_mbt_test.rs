@@ -188,7 +188,8 @@ static NEXT_MUTANT: AtomicUsize = AtomicUsize::new(0);
 
 // A copy of the design model with one substitution. Each call gets a new
 // directory, so tests running at the same time never share or remove each
-// other's copy, and quint still takes `child_order` as the main module.
+// other's copy. The copy keeps the file name of the design model, by which
+// `mbt-trace-evidence` finds the trace of the registered spec.
 // Dropping it removes only that directory.
 struct Mutant {
   dir: path::PathBuf,
@@ -207,7 +208,7 @@ impl Mutant {
   }
 
   fn spec(&self) -> path::PathBuf {
-    self.dir.join("child_order.qnt")
+    self.dir.join("child_order_impl.qnt")
   }
 }
 

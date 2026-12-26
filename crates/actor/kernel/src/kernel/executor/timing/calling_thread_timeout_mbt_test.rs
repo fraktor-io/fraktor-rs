@@ -43,6 +43,7 @@ use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::executor::executor_value::SharedTables;
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
+use crate::kernel::tests::UncheckedSpec;
 
 const SPEC: &str = "../../crates/actor/kernel/specs/impl/receive_timeout_calling_thread_impl.qnt";
 const MAIN: &str = "receive_timeout_calling_thread_impl";
@@ -241,14 +242,14 @@ impl Driver for CallingTimeoutDriver {
   }
 }
 
-fn replay(init: &str) -> Watch {
+fn replay(spec: &str, init: &str) -> Watch {
   let seed = env::var("QUINT_SEED").ok().filter(|seed| !seed.is_empty()).unwrap_or_else(|| SEED.to_owned());
   let watch = Rc::new(RefCell::new(Watch::default()));
   let driver = CallingTimeoutDriver { replay: None, watch: Rc::clone(&watch) };
   let config = Config {
     test_name: init.to_owned(),
     gen_config: RunConfig {
-      spec: SPEC.to_owned(),
+      spec: spec.to_owned(),
       main: Some(MAIN.to_owned()),
       init: Some(init.to_owned()),
       step: Some(String::from("step")),
@@ -273,7 +274,7 @@ fn replay(init: &str) -> Watch {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn receive_timeout_calling_thread_matches_quint_spec() {
-  let watch = replay("init");
+  let watch = replay(SPEC, "init");
   assert!(watch.found.is_empty(), "real executor diverged from model: {:#?}", watch.found);
   assert!(watch.fired_walks > 0, "no walk fired a receive timeout");
 }
@@ -281,7 +282,7 @@ fn receive_timeout_calling_thread_matches_quint_spec() {
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn receive_timeout_calling_thread_rejects_skip_calling_thread_mutant() {
-  let watch = replay("initSkipCallingThread");
+  let watch = replay(UncheckedSpec::new(SPEC).path(), "initSkipCallingThread");
   assert!(!watch.found.is_empty(), "real executor must diverge from SkipCallingThread mutant");
   let first = &watch.found[0];
   assert_eq!(first.action, "setTimeout");

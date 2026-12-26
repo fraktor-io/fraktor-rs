@@ -82,6 +82,8 @@ def fake_quint(command, *args):
         if mode.startswith("multi:"):
             mod_names = mode.removeprefix("multi:").split(",")
             modules = [{"name": m, "declarations": [{"qualifier": "run", "name": name}]} for m in mod_names]
+        elif mode.startswith("declarations:"):
+            modules = [{"name": Path(spec).stem, "declarations": json.loads(mode.removeprefix("declarations:"))}]
         elif mode.startswith("induction:"):
             sim_mod, ind_mod = mode.removeprefix("induction:").split(",", 1)
             modules = [
@@ -595,6 +597,48 @@ class QuintCheckSpecsTest(unittest.TestCase):
         bad = self.check()
         self.assertEqual(bad.returncode, 1, bad.stdout + bad.stderr)
         self.assertIn("cannot tell the main module", bad.stdout)
+
+    def test_a_rules_module_with_a_sum_type_is_only_typechecked(self):
+        """The shape that `quint parse` 0.35.0 gives a module of types and pure definitions."""
+        labels = [{"fieldName": "Running"}, {"fieldName": "Stopped"}]
+        state = {"kind": "typedef", "name": "PoolState", "type": {"kind": "sum", "fields": {"fields": labels}}}
+        alias = {"kind": "typedef", "name": "Count", "type": {"kind": "int"}}
+        opaque = {"kind": "typedef", "name": "Opaque"}
+
+        def variant(label):
+            return {"kind": "app", "opcode": "variant", "args": [{"kind": "str", "value": label}, {"kind": "app"}]}
+
+        running = {"kind": "def", "name": "Running", "qualifier": "val", "expr": variant("Running")}
+        stopped = {"kind": "lambda", "qualifier": "def", "expr": variant("Stopped")}
+        rules = [
+            state,
+            alias,
+            opaque,
+            running,
+            {"kind": "def", "name": "Stopped", "qualifier": "def", "expr": stopped},
+            {"kind": "def", "name": "accepts", "qualifier": "puredef", "expr": {"kind": "lambda"}},
+        ]
+        pure = self.spec("pure", "declarations:" + json.dumps(rules), name="pure_rules")
+        impure = {
+            "a variable": {"kind": "var", "name": "now"},
+            "a value that is no constructor": {"kind": "def", "name": "now", "qualifier": "val", "expr": variant("Running")},
+            "another variant under the name of a label": {**running, "expr": variant("Stopped")},
+            "a value under the name of a label": {**running, "expr": {"kind": "name", "name": "now"}},
+            "an action": {"kind": "def", "name": "step", "qualifier": "action", "expr": {"kind": "bool"}},
+        }
+        others = {
+            self.spec(f"impure{i}", "declarations:" + json.dumps([state, extra]), name=f"rules{i}"): what
+            for i, (what, extra) in enumerate(impure.items())
+        }
+        result = self.check()
+        groups = self.groups(result.stdout)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn(
+            "Pure library module pure_rules: typechecked only (exercised by importing specs).", groups[pure]
+        )
+        for spec, what in others.items():
+            with self.subTest(what):
+                self.assertIn("defines no run; every spec needs at least one", "\n".join(groups[spec]))
 
     def test_filename_matching_module_takes_precedence_over_induction_registration(self):
         self.add_crate("crates/demo", pkg_name="fraktor-demo")

@@ -16,8 +16,10 @@
 
 //! Real-path `quint-connect` replay of `../kernel/specs/interface/scheduler_task_hand_over_contract.qnt` (#2396).
 
+use std::cell::RefCell;
 use std::io::Error as IoError;
 use std::num::NonZeroUsize;
+use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, ThreadId};
@@ -55,7 +57,51 @@ struct ModelState {
   fast_ran_on_dispatcher: bool,
 }
 
+/// The first state in which the system differs from the model, and the action before it.
+#[derive(Debug)]
+struct Divergence {
+  action: String,
+  model: ModelState,
+  real: ModelState,
+}
+
+/// What the driver did last, and where it first differed from the model. The error of
+/// `quint-connect` names no field.
+#[derive(Debug, Default)]
+struct Trail {
+  action: String,
+  divergence: Option<Divergence>,
+}
+
+/// A state of the model, or one of the system with the trail to note a difference in.
+#[derive(Debug, Deserialize)]
+#[serde(from = "ModelState")]
+struct Compared {
+  state: ModelState,
+  trail: Option<Rc<RefCell<Trail>>>,
+}
+
+impl From<ModelState> for Compared {
+  fn from(state: ModelState) -> Self {
+    Self { state, trail: None }
+  }
+}
+
+impl PartialEq for Compared {
+  fn eq(&self, other: &Self) -> bool {
+    let (model, real) = if self.trail.is_some() { (other, self) } else { (self, other) };
+    let same = model.state == real.state;
+    if let (false, Some(trail)) = (same, &real.trail) {
+      let mut trail = trail.borrow_mut();
+      let action = trail.action.clone();
+      trail.divergence.get_or_insert(Divergence { action, model: model.state.clone(), real: real.state.clone() });
+    }
+    same
+  }
+}
+
 struct HandOverDriver {
+  trail: Rc<RefCell<Trail>>,
   system: Option<ActorSystem>,
   timer_thread: Option<ThreadId>,
   slow_started_rx: Option<Receiver<ThreadId>>,
@@ -67,6 +113,7 @@ struct HandOverDriver {
 impl HandOverDriver {
   fn new() -> Self {
     Self {
+      trail: Rc::default(),
       system: None,
       timer_thread: None,
       slow_started_rx: None,
@@ -136,16 +183,17 @@ impl Drop for HandOverDriver {
   }
 }
 
-impl State<HandOverDriver> for ModelState {
+impl State<HandOverDriver> for Compared {
   fn from_driver(driver: &HandOverDriver) -> Result<Self> {
-    Ok(driver.actual.clone())
+    Ok(Self { state: driver.actual.clone(), trail: Some(Rc::clone(&driver.trail)) })
   }
 }
 
 impl ReplayDriver for HandOverDriver {
-  type State = ModelState;
+  type State = Compared;
 
   fn step(&mut self, step: &dyn StepView) -> Result {
+    self.trail.borrow_mut().action = step.action_taken().to_owned();
     match step.action_taken() {
       | "init" | "initRunsInline" => {
         self.reset();
@@ -220,7 +268,7 @@ impl ReplayDriver for HandOverDriver {
 }
 
 impl Driver for HandOverDriver {
-  type State = ModelState;
+  type State = Compared;
 
   fn step(&mut self, step: &Step) -> Result {
     ReplayDriver::step(self, step)
@@ -267,15 +315,19 @@ fn default_task_executor_hand_over_rejects_inline_mutant() {
       seed: SEED.to_owned(),
     },
   };
+  let driver = HandOverDriver::new();
+  let trail = Rc::clone(&driver.trail);
   let err = if ReplayMode::from_env().expect("valid FRAKTOR_MBT_MODE") == ReplayMode::Cache {
-    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, HandOverDriver::new())
+    ItfRunner::replay_config(env!("CARGO_MANIFEST_DIR"), &config, driver)
   } else {
-    run_test(HandOverDriver::new(), config)
+    run_test(driver, config)
   }
   .expect_err("real system must reject runsInline mutant");
-  let msg = format!("{err:#}");
+  let found = trail.take().divergence.unwrap_or_else(|| panic!("no state differed: {err:#}"));
+  assert_eq!(found.action, "dueFast", "the mutant differs when the fast task is due: {found:#?}");
+  assert!(!found.model.fast_ran_on_dispatcher, "the mutant runs the task on the timer thread: {found:#?}");
   assert!(
-    msg.contains("fast_completed") || msg.contains("fast_ran_on_dispatcher"),
-    "expected fast_completed or fast_ran_on_dispatcher divergence on runsInline mutant, got: {msg}"
+    found.real.fast_completed && found.real.fast_ran_on_dispatcher,
+    "the system runs the task on a dispatcher thread: {found:#?}"
   );
 }
