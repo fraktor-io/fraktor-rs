@@ -70,7 +70,10 @@ pub(crate) enum EffectorPhaseState<E, M: 'static> {
     continuation: Option<PersistContinuation<E, M>>,
   },
   /// Incarnation has failed or stopped and will not process further commands.
-  Stopped,
+  Stopped {
+    /// Whether the incarnation had entered Phase 4 (`Running`) before it ended.
+    reached_running: bool,
+  },
 }
 
 impl<E, M: 'static> EffectorPhaseState<E, M> {
@@ -94,5 +97,10 @@ impl<E, M: 'static> EffectorPhaseState<E, M> {
   /// Returns whether this incarnation is in Phase 4 (`Running`).
   pub(crate) const fn is_running(&self) -> bool {
     matches!(self, Self::HandlingCommands | Self::PersistingEvents { .. } | Self::StoringSnapshot { .. })
+  }
+
+  /// Returns whether this incarnation is in Phase 4 (`Running`) or had entered it before it ended.
+  pub(crate) const fn has_reached_running(&self) -> bool {
+    self.is_running() || matches!(self, Self::Stopped { reached_running: true })
   }
 }

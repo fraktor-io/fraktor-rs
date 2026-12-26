@@ -154,6 +154,10 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
     self.meta.lock().phase.is_running()
   }
 
+  pub(crate) fn has_reached_running(&self) -> bool {
+    self.meta.lock().phase.has_reached_running()
+  }
+
   pub(crate) fn is_replaying_events(&self) -> bool {
     matches!(self.meta.lock().phase, EffectorPhaseState::ReplayingEvents { .. })
   }
@@ -163,7 +167,7 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
   }
 
   pub(crate) fn has_failed(&self) -> bool {
-    matches!(self.meta.lock().phase, EffectorPhaseState::Stopped)
+    matches!(self.meta.lock().phase, EffectorPhaseState::Stopped { .. })
   }
 
   pub(crate) fn ensure_ready(&self) -> Result<(), EffectorError> {
@@ -422,7 +426,7 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
           | Err(overflowed) => AdmitOutcome::Overflow(overflowed),
         }
       },
-      | EffectorPhaseState::Stopped => AdmitOutcome::Discard(input),
+      | EffectorPhaseState::Stopped { .. } => AdmitOutcome::Discard(input),
       | _ => AdmitOutcome::Discard(input),
     }
   }
@@ -500,7 +504,8 @@ impl<S, E, M: 'static> EffectorCell<S, E, M> {
     self.cancel_recovery_timer();
     let previous_phase = {
       let mut meta = self.meta.lock();
-      mem::replace(&mut meta.phase, EffectorPhaseState::Stopped)
+      let reached_running = meta.phase.has_reached_running();
+      mem::replace(&mut meta.phase, EffectorPhaseState::Stopped { reached_running })
     };
     drop(previous_phase);
     drop(self.take_unstashes());
