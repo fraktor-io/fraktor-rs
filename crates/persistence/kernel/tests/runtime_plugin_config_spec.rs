@@ -206,6 +206,36 @@ fn runtime_plugin_config_supplies_missing_plugin_and_first_lookup_decides() {
   }
 }
 
+/// Every lookup checks the configuration before it looks for a plugin that is already there, so a
+/// plugin that only the runtime configuration knows needs that configuration each time
+/// (`Persistence.scala:184-190,284-291,309-313,334-340,362-368,379-385`).
+#[test]
+fn a_started_runtime_only_plugin_is_refused_without_its_runtime_config() {
+  let spec =
+    FraktorSpec::with_setup("RuntimeOnlyPlugin", ActorSystemSetup::empty().with_setup(PersistenceSetup::new()));
+  let persistence = Persistence::get(&spec.system().downgrade()).expect("persistence");
+  let runtime = PluginSettings::new(|_, _| Ok(Props::new(|| TagActor("runtime"))));
+  let (journal_path, snapshot_path) = ("runtime.only.journal", "runtime.only.snapshot");
+  let journal = persistence.journal_for_with_config(journal_path, Some(&runtime)).expect("journal");
+  let snapshot_store = persistence.snapshot_store_for_with_config(snapshot_path, Some(&runtime)).expect("store");
+
+  let refused = [
+    ("Journal", journal_path, persistence.journal_for(journal_path).err()),
+    ("Journal", journal_path, persistence.adapters_for(journal_path).err()),
+    ("Journal", journal_path, persistence.journal_settings_for(journal_path).err()),
+    ("Snapshot store", snapshot_path, persistence.snapshot_store_for(snapshot_path).err()),
+    ("Snapshot store", snapshot_path, persistence.snapshot_store_settings_for(snapshot_path).err()),
+  ];
+  for (plugin_type, path, error) in refused {
+    let error = error.expect("the system configuration does not have the path");
+    assert_eq!(error.message(), format!("{plugin_type} plugin [{path}] configuration doesn't exist."));
+  }
+
+  // The refused lookups leave the started plugins in place.
+  assert_eq!(persistence.journal_for_with_config(journal_path, Some(&runtime)).expect("journal"), journal);
+  assert_eq!(persistence.snapshot_store_for_with_config(snapshot_path, Some(&runtime)).expect("store"), snapshot_store);
+}
+
 #[test]
 fn runtime_plugin_config_cannot_supply_missing_default_journal_path() {
   // Pekko Persistence.scala:232-235: default journal must exist in system config, not only runtime
