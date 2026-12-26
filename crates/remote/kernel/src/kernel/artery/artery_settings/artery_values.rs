@@ -16,7 +16,11 @@
 
 //! `pekko.remote.artery` before its checks (`ArterySettings.scala:47-115`).
 
-use alloc::{collections::BTreeSet, string::String, vec::Vec};
+use alloc::{
+  collections::BTreeSet,
+  string::{String, ToString},
+  vec::Vec,
+};
 use core::time::Duration;
 
 use super::{ArteryTransport, HostnameSetting};
@@ -43,6 +47,9 @@ pub struct ArteryValues {
   pub bind_timeout: Duration,
   /// `large-message-destinations`.
   pub large_message_destinations: Vec<String>,
+  /// `ssl.ssl-engine-provider`, the name of the provider of the TLS engines. The program that starts the
+  /// transport chooses the provider of that name, as no type can be created from its name.
+  pub ssl_engine_provider: String,
   /// `untrusted-mode`.
   pub untrusted_mode: bool,
   /// `trusted-selection-paths`.
@@ -68,6 +75,7 @@ impl Default for ArteryValues {
       bind_hostname: None,
       bind_timeout: Duration::from_secs(3),
       large_message_destinations: Vec::new(),
+      ssl_engine_provider: "org.apache.pekko.remote.artery.tcp.ConfigSSLEngineProvider".to_string(),
       untrusted_mode: false,
       trusted_selection_paths: BTreeSet::new(),
       log_received_messages: false,

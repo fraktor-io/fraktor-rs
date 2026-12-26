@@ -31,6 +31,7 @@ mod tcp_values;
 use core::fmt;
 
 use fraktor_actor_kernel::kernel::actor::setup::ActorProtocol;
+use fraktor_remote_kernel_domain::envelope_header::FixedHeader;
 
 pub use advanced_settings::AdvancedSettings;
 use advanced_settings::{above_zero, first_refusal};
@@ -61,6 +62,10 @@ pub struct ArterySettings {
 }
 
 impl ArterySettings {
+  /// The version of the envelope header that outbound messages have (`ArterySettings.scala:103-108`).
+  /// During a rolling upgrade it may stay below the highest version that the decoder accepts.
+  pub const VERSION: u8 = FixedHeader::HIGHEST_VERSION;
+
   /// Constructs `ArterySettings` from validated advanced settings, defaulting the protocol
   /// and accepted protocol names to [`ActorProtocol::Fraktor`]. The other settings have the
   /// defaults of `reference.conf`.
