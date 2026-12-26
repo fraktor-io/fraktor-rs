@@ -18,7 +18,7 @@ use fraktor_config_domain::{
 
 use crate::{
   config_error::ConfigError,
-  parse::parse_hocon_value,
+  parse::{parse_hocon_value, IncludeHandling},
   value::{BigInt, ConfigObject, FiniteF64, Origin, Unresolved},
 };
 
@@ -63,7 +63,7 @@ impl ConfigValue {
   /// Returns [`ConfigError::Parse`] when `input` is malformed or exceeds the budget, and
   /// [`ConfigError::WrongType`] when it joins values that do not concatenate.
   pub fn parse_str_with_budget(input: &str, budget: NestingBudget) -> Result<Self, ConfigError> {
-    parse_hocon_value(input, "string", budget)
+    parse_hocon_value(input, "string", budget, IncludeHandling::Refuse)
   }
 
   /// Returns the source [`Origin`] attached to this value.
