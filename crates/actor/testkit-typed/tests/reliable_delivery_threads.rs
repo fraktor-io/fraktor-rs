@@ -22,11 +22,10 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor::adaptor::std_dispatcher_prerequisites;
 use fraktor_actor_kernel::kernel::{
   actor::setup::ActorSystemSetup,
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID, INTERNAL_DISPATCHER_ID},
-  executor::ShardBoundary,
 };
 use fraktor_actor_port::{DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable};
 use fraktor_testkit_typed::ManualTime;
@@ -66,8 +65,8 @@ pub(super) struct Threads {
 }
 
 impl Threads {
-  pub(super) fn new() -> Self {
-    let factory = ChannelBoundary::new().blocking_io_dispatcher_executor_factory().expect("a thread pool");
+  /// Worker threads of the pools that `factory` makes.
+  pub(super) fn new(factory: Arc<dyn DispatcherExecutorFactory>) -> Self {
     Self { pending: Arc::default(), factory }
   }
 

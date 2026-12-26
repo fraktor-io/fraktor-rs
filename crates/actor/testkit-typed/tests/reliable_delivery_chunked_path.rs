@@ -26,6 +26,8 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   delivery::{
@@ -119,7 +121,8 @@ impl ChunkedPath {
 
   /// The same path, whose actors run on worker threads. The test only waits for them.
   pub(super) fn on_threads(name: &str, chunk_size: u32, settings: ConsumerControllerSettings) -> Self {
-    let threads = Threads::new();
+    let pool = ChannelBoundary::new().blocking_io_dispatcher_executor_factory().expect("a thread pool");
+    let threads = Threads::new(pool);
     let kit = ActorTestKit::with_setup(name, threads.setup());
     let time = ManualTime::from_system(kit.system());
     Self::start(kit, Drive::Workers { threads, time }, chunk_size, settings)

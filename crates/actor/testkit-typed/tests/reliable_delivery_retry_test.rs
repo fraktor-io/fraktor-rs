@@ -34,7 +34,7 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_path::ActorPath,
@@ -43,7 +43,6 @@ use fraktor_actor_kernel::kernel::{
     setup::{ActorSystemSetup, ClockSetup},
     supervision::ActorError,
   },
-  dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   executor::ShardBoundary,
 };
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
@@ -57,7 +56,7 @@ use fraktor_actor_typed::{
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{
-  actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, TestKitSettings,
+  actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit, test_probe::TestProbe, ManualTime, TestKitSettings,
 };
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -65,7 +64,7 @@ use quint_connect::{
 };
 use serde::Deserialize;
 
-use super::reliable_delivery_walk::mutant_copy;
+use super::{reliable_delivery_threads::Threads, reliable_delivery_walk::mutant_copy};
 
 /// Its walks reroute the path before and after the rest of a full resend arrives.
 const SEED: &str = "0x672795";
@@ -1836,7 +1835,8 @@ struct ThreadsGuardianCmd(ThreadsGuardianAction);
 
 struct RetryThreadsSession {
   system: ActorSystem<ThreadsGuardianCmd>,
-  clock: Arc<ManualClock>,
+  threads: Threads,
+  time: ManualTime,
   terminated: Receiver<()>,
   producer: ActorRef<ProducerController<u64>>,
   consumer: ActorRef<ConsumerController<u64>>,
@@ -1894,13 +1894,8 @@ impl RetryThreadsSession {
   }
 
   fn new() -> Self {
-    let clock = Arc::new(ManualClock::default());
-    let threads = ChannelBoundary::new().default_dispatcher_executor_factory().expect("the boundary has threads");
-    let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5));
-    let setup = ActorSystemSetup::empty()
-      .with_setup(ClockSetup::new(clock.clone()))
-      .with_setup(std_dispatcher_prerequisites())
-      .with_setup(dispatchers);
+    let pool = ChannelBoundary::new().default_dispatcher_executor_factory().expect("the boundary has threads");
+    let threads = Threads::new(pool);
     let (term_tx, terminated) = mpsc::channel();
     let guardian = Behaviors::receive_with_signal(
       |ctx: &mut dyn ActorContext<ThreadsGuardianCmd>, cmd: ThreadsGuardianCmd| {
@@ -1914,8 +1909,13 @@ impl RetryThreadsSession {
         Behaviors::same()
       },
     );
-    let system =
-      ActorSystem::with_setup(guardian, "ReliableDeliveryRetryThreadsMbt", Arc::new(ChannelBoundary::new()), setup);
+    let system = ActorSystem::with_setup(
+      guardian,
+      "ReliableDeliveryRetryThreadsMbt",
+      Arc::new(ChannelBoundary::new()),
+      threads.setup(),
+    );
+    let time = ManualTime::from_system(&system);
 
     let (requests_ref, requests) = Self::spawn_channel_receiver::<RequestNext<u64>>(&system);
     let (deliveries_ref, deliveries) = Self::spawn_channel_receiver::<Delivery<u64>>(&system);
@@ -1930,7 +1930,8 @@ impl RetryThreadsSession {
 
     Self {
       system,
-      clock,
+      threads,
+      time,
       terminated,
       producer,
       consumer,
@@ -2009,21 +2010,21 @@ impl RetryThreadsSession {
     }
   }
 
-  fn elapse_scheduler(&self, mut remaining: Duration) {
-    let classic = self.system.classic();
-    loop {
-      while let TickOutcome::Advanced = classic.advance_scheduler_tick() {}
-      if remaining.is_zero() {
-        break;
-      }
-      self.clock.0.fetch_add(SCHEDULER_TICK.as_nanos() as u64, Ordering::Relaxed);
+  /// Moves the time a tick at a time. The actors are at rest at each move, so every timer that they
+  /// start counts from a time that the test knows.
+  fn elapse(&self, mut remaining: Duration) {
+    let limit = dilated(MT_WAIT);
+    self.threads.wait_for_rest(limit);
+    while !remaining.is_zero() {
+      self.time.time_passes(SCHEDULER_TICK);
+      self.threads.wait_for_rest(limit);
       remaining = remaining.saturating_sub(SCHEDULER_TICK);
     }
   }
 
   fn retry_timer(&mut self) {
     let wait = if self.lost == self.first { RESEND_FIRST } else { RETRY_MAX };
-    self.elapse_scheduler(wait + SCHEDULER_TICK);
+    self.elapse(wait + SCHEDULER_TICK);
     let d =
       self.deliveries.recv_timeout(dilated(MT_WAIT)).expect("receive timer-resent delivery on multi-thread system");
     self.received = d.seq_nr;
