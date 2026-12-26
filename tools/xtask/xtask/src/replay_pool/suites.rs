@@ -103,6 +103,8 @@ pub(super) const SUITES: &[Suite] = &[
       "--test",
       "remote_compression_drop_mbt_test",
       "--test",
+      "remote_compression_sampling_mbt_test",
+      "--test",
       "remote_compression_wire_mbt_test",
       "--test",
       "remote_envelope_buffer_pool_mbt_test",
