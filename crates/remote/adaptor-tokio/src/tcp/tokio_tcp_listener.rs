@@ -23,8 +23,9 @@ use std::sync::Arc;
 use fraktor_remote_port::tls::RemoteTlsEnginePort;
 use fraktor_remote_port::RemoteFlightRecorderPort;
 use tokio::net::{TcpListener, TcpStream};
+use tokio::runtime::Handle;
 
-use super::{TokioTcpConnection, TokioTlsHandshake};
+use super::{stream::TokioIncomingConnection, TokioTcpConnection, TokioTlsHandshake};
 use crate::{TokioBindConfig, TokioTransportError};
 
 /// Bound Tokio asynchronous TCP listener for Artery connections.
@@ -92,6 +93,15 @@ impl TokioTcpListener {
   ) -> Result<TokioTlsHandshake, TokioTransportError> {
     let stream = self.accept_stream().await?;
     TokioTlsHandshake::server(stream, &self.bind_host, self.bind_port, &self.config, engines)
+  }
+
+  /// Accepts one inbound TCP connection for a stream (`IncomingConnection.flow`, `TcpStages.scala:526-559`).
+  /// With a transport that encrypts, that stream is the one that runs TLS.
+  ///
+  /// # Errors
+  /// Returns [`TokioTransportError::Io`] if accepting the socket fails.
+  pub async fn accept_incoming(&self) -> Result<TokioIncomingConnection, TokioTransportError> {
+    Ok(TokioIncomingConnection::new(self.accept_stream().await?, Handle::current()))
   }
 
   async fn accept_stream(&self) -> Result<TcpStream, TokioTransportError> {
