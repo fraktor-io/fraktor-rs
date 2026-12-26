@@ -74,6 +74,9 @@ module io_tls_impl {
     failed: bool,
     reentries: int,
     bufferReleases: int,
+    // The engine still has bytes for the peer, and how many wraps have carried such bytes.
+    owesWrap: bool,
+    closeWraps: int,
     seen: contract::Contract,
   }
 
@@ -90,6 +93,8 @@ module io_tls_impl {
     | UserOutCancel
     | DrainFinished
     | FlushCloseNotify
+    | FlushNeedsWrap
+    | FlushStuck
     | EngineBreaksInFlush
     | PeerCloseNotify
     | PeerCloseNeedsWrap
@@ -141,6 +146,8 @@ module io_tls_impl {
     failed: false,
     reentries: 0,
     bufferReleases: 0,
+    owesWrap: false,
+    closeWraps: 0,
     seen: contract::initial,
   }
 
@@ -185,7 +192,11 @@ module io_tls_impl {
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:369-370
   pure def outboundClosed(s: State): State =
-    { ...s, outboundDone: true, seen: contract::outboundCloses(s.seen, s.accepted) }
+    { ...s, outboundDone: true, owesWrap: true, seen: contract::outboundCloses(s.seen, s.accepted) }
+
+  // The wrap that ends the outbound side has the status `CLOSED`.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:463-466
+  pure def lastWrap(s: State): State = { ...s, owesWrap: false, closeWraps: s.closeWraps + 1 }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:369-371
   pure def flushing(s: State): State = { ...outboundClosed(s), phase: FlushingOutbound }
@@ -193,7 +204,8 @@ module io_tls_impl {
   // `owesWrap`: the engine has bytes for the peer.
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:341-348
   pure def completeOrFlush(s: State, owesWrap: bool): State =
-    if (s.outboundDone or (s.inboundDone and not(owesWrap))) completed(s) else { ...s, phase: FlushingOutbound }
+    if (s.outboundDone or (s.inboundDone and not(owesWrap))) completed(s)
+    else { ...s, phase: FlushingOutbound, owesWrap: owesWrap }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:540-544
   pure def peerClosed(s: State, owesWrap: bool): State = {
@@ -217,8 +229,10 @@ module io_tls_impl {
   }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:447-466
-  pure def flushed(s: State): State =
-    if (s.inboundDone or s.transportInFinished) completed(s) else { ...s, phase: AwaitingClose }
+  pure def flushed(s: State): State = {
+    val wrapped = lastWrap(s)
+    if (s.inboundDone or s.transportInFinished) completed(wrapped) else { ...wrapped, phase: AwaitingClose }
+  }
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:791-823
   pure def released(s: State): State =
@@ -322,7 +336,7 @@ module io_tls_impl {
     state.phase == Bidirectional or (state.phase == InboundClosed and state.ignoreCancel),
     state' = if (state.userOutCancelled) flushing(state)
       else if (state.ignoreComplete) { ...state, phase: OutboundClosed }
-      else { ...outboundClosed(state), phase: OutboundClosed },
+      else { ...lastWrap(outboundClosed(state)), phase: OutboundClosed },
     lastAction' = CloseOutboundOnUserFinish,
   }
 
@@ -353,11 +367,32 @@ module io_tls_impl {
     lastAction' = FlushCloseNotify,
   }
 
+  // The wrap answers `OK` with `NEED_WRAP`, so the flush goes on, also behind the `close_notify` of the peer.
+  // One such wrap in a flush bounds the model.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:457-461
+  action flushNeedsWrap: bool = all {
+    not(state.stageClosed),
+    state.phase == FlushingOutbound,
+    state.closeWraps == 0,
+    state' = { ...state, closeWraps: state.closeWraps + 1 },
+    lastAction' = FlushNeedsWrap,
+  }
+
+  // The engine asks for another wrap without output.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:457-459
+  action flushStuck: bool = all {
+    not(state.stageClosed),
+    state.phase == FlushingOutbound,
+    state.closeWraps == 0,
+    state' = failed({ ...state, closeWraps: state.closeWraps + 1 }),
+    lastAction' = FlushStuck,
+  }
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:248
   action engineBreaksInFlush: bool = all {
     not(state.stageClosed),
     state.phase == FlushingOutbound,
-    state' = letGo(state, true),
+    state' = letGo({ ...state, owesWrap: false }, true),
     lastAction' = EngineBreaksInFlush,
   }
 
@@ -560,6 +595,8 @@ module io_tls_impl {
     userOutCancel,
     drainFinished,
     flushCloseNotify,
+    flushNeedsWrap,
+    flushStuck,
     engineBreaksInFlush,
     peerCloseNotify,
     peerCloseNeedsWrap,
@@ -607,8 +644,18 @@ module io_tls_impl {
     state.phase == FlushingOutbound,
     not(state.inboundDone),
     not(state.transportInFinished),
-    state' = completed(state),
+    state' = completed(lastWrap(state)),
     lastAction' = FlushCloseNotify,
+  }
+
+  // fraktor-added: negative control, the first wrap behind the `close_notify` of the peer completes the stage
+  // although the engine needs another one.
+  action mutantCompleteBetweenWraps: bool = all {
+    not(state.stageClosed),
+    state.phase == FlushingOutbound,
+    state.inboundDone,
+    state' = completed({ ...state, closeWraps: state.closeWraps + 1 }),
+    lastAction' = FlushNeedsWrap,
   }
 
   // fraktor-added: negative control, the end of the transport completes the stage before the flush.
@@ -616,7 +663,7 @@ module io_tls_impl {
     not(state.stageClosed),
     state.phase == Bidirectional,
     state.sessionEstablished,
-    state' = completed({ ...truncated(state), outboundDone: false }),
+    state' = completed({ ...truncated(state), outboundDone: false, owesWrap: false }),
     lastAction' = TransportInFinish,
   }
 
@@ -772,6 +819,11 @@ module io_tls_impl {
   val waitsBehindItsOwnClose: bool =
     state.phase == AwaitingClose implies (state.outboundDone and not(state.inboundDone))
 
+  // Only the end of the transport output or a failure drops what the engine still has for the peer.
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:312-316
+  val closeRecordsFlushedBeforeCompletion: bool =
+    (state.phase == Completed and not(state.transportOutCancelled)) implies not(state.owesWrap)
+
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:463-466
   val cancelWaitsForThePeer: bool =
     state.userOutCancelled implies not(state.seen.leftPeer)
@@ -805,6 +857,7 @@ module io_tls_impl {
     peerCloseEndsTheSession,
     cancelClosesTheOutboundSide,
     waitsBehindItsOwnClose,
+    closeRecordsFlushedBeforeCompletion,
     cancelWaitsForThePeer,
     truncationOnlyForEstablishedSession,
     noCompletionWithPendingTruncation,
@@ -828,6 +881,32 @@ module io_tls_impl {
     .then(flushCloseNotify)
     .then(completeStage)
     .expect(state.stageClosed and not(state.failed) and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:447-466
+  run peerCloseNeedsTwoWrapsTest = init
+    .then(handshakeFinished)
+    .then(peerCloseNeedsWrap)
+    .then(flushNeedsWrap)
+    .then(flushCloseNotify)
+    .then(completeStage)
+    .expect(state.stageClosed and not(state.failed) and state.closeWraps == 2 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:447-466
+  run cancelNeedsTwoWrapsTest = init
+    .then(handshakeFinished)
+    .then(userOutCancel)
+    .then(flushNeedsWrap)
+    .then(flushCloseNotify)
+    .then(peerCloseNotify)
+    .then(completeStage)
+    .expect(state.stageClosed and not(state.failed) and state.closeWraps == 2 and invariant)
+
+  // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream/src/main/scala/org/apache/pekko/stream/impl/io/TlsGraphStage.scala:457-459
+  run flushStuckTest = init
+    .then(handshakeFinished)
+    .then(peerCloseNeedsWrap)
+    .then(flushStuck)
+    .expect(state.stageClosed and state.failed and invariant)
 
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f stream-tests/src/test/scala/org/apache/pekko/stream/io/TlsGraphStageIsolatedSpec.scala:935-946
   run peerCloseWithAcceptedPlaintextTest = init
@@ -1155,6 +1234,13 @@ module io_tls_impl {
     .then(closeOutboundOnUserFinish)
     .then(mutantCancelAfterCompleteIgnored)
     .expect(not(cancelClosesTheOutboundSide) and not(invariant))
+
+  // fraktor-added: the negative control breaks `closeRecordsFlushedBeforeCompletion`.
+  run mutantCompleteBetweenWrapsTest = init
+    .then(handshakeFinished)
+    .then(peerCloseNeedsWrap)
+    .then(mutantCompleteBetweenWraps)
+    .expect(not(closeRecordsFlushedBeforeCompletion) and not(invariant))
 
   // fraktor-added: the negative control breaks `cancelWaitsForThePeer`.
   run mutantLeaveAfterFlushTest = init

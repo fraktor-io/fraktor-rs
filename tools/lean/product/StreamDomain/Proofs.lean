@@ -97,6 +97,14 @@ Proofs about `fraktor-stream-kernel-domain` (#1884) against the Stage 1A Quint s
 | `zstd_finish_truncated_iff` | `crates/stream/kernel/specs/interface/io_zstd_decompression_contract.qnt` | `zstdFinishDecision` / `zUpstreamFinish`, `zstdTruncationOnlyInsideFrame` |
 | `zstd_output_pending_iff` | `crates/stream/kernel/specs/interface/io_zstd_decompression_contract.qnt` | `zstdOutputPending` / `zDecompressStep`, `zstdCompletesOnFrameBoundary` |
 | `compressed_output_push_iff` | `crates/stream/kernel/specs/interface/io_compression_contract.qnt` | `compressedOutputPushes` / `encPush`・`encPushEmpty`, `emptyOutputPullsUpstream` |
+| `tls_drains_accepted_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `draining` / `userOutCancel`・`peerCloseNotify`・`transportInFinish`, `acceptedPlaintextDrainedBeforeClose` |
+| `tls_flush_completes_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `flushCloseNotify`・`transportOutCancel`, `closeRecordsFlushedBeforeCompletion` |
+| `tls_flush_wraps_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `flushNeedsWrap`・`flushCloseNotify`, `closeRecordsFlushedBeforeCompletion` |
+| `tls_flush_waits_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `flushNeedsWrap`・`flushCloseNotify`, `closeRecordsFlushedBeforeCompletion` |
+| `tls_flush_wrap_completes_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `flushed` / `flushCloseNotify`, `closeRecordsFlushedBeforeCompletion` |
+| `tls_flush_wrap_awaits_close_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `flushed` / `flushCloseNotify`, `waitsBehindItsOwnClose` |
+| `tls_flush_wrap_goes_on_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `flushNeedsWrap`, `closeRecordsFlushedBeforeCompletion` |
+| `tls_flush_wrap_stuck_iff` | `crates/stream/kernel/specs/impl/io_tls_impl.qnt` | `flushStuck`, `closeRecordsFlushedBeforeCompletion` |
 -/
 import StreamDomain.Types
 import StreamDomain.Funs
@@ -1688,5 +1696,68 @@ theorem compressed_output_push_iff (n : Usize) :
     simp [h, hv]
   · have hv : ¬ 0 < n.val := by scalar_tac
     simp [h, hv]
+
+/- Informal: accepted plaintext drains exactly when the plaintext output has cancelled, the closing mode
+does not ignore that, the session is established and plaintext waits (`TlsGraphStage.scala:429-434`). -/
+theorem tls_drains_accepted_iff (s : tls.tls_drain_state.TlsDrainState) :
+    tls.tls_drain_state.TlsDrainState.drains_accepted s = ok true ↔
+      (s.output_cancelled = true ∧ s.cancel_ignored = false ∧ s.session_established = true ∧
+        s.plaintext_waits = true) := by
+  obtain ⟨c, i, e, w⟩ := s
+  unfold tls.tls_drain_state.TlsDrainState.drains_accepted
+  cases c <;> cases i <;> cases e <;> cases w <;> simp
+
+/- Informal: a flush completes without a wrap exactly when the engine has closed its outbound side or the
+transport output is closed (`TlsGraphStage.scala:315-316`). -/
+theorem tls_flush_completes_iff (od oc nw dm : Bool) :
+    tls.tls_flush_step.TlsFlushStep.next od oc nw dm = ok .Complete ↔ (od = true ∨ oc = true) := by
+  unfold tls.tls_flush_step.TlsFlushStep.next
+  cases od <;> cases oc <;> cases nw <;> cases dm <;> simp
+
+/- Informal: a flush wraps exactly when it is not complete, the engine needs a wrap and the transport output
+has demand (`TlsGraphStage.scala:205`, `312-313`). -/
+theorem tls_flush_wraps_iff (od oc nw dm : Bool) :
+    tls.tls_flush_step.TlsFlushStep.next od oc nw dm = ok .Wrap ↔
+      (od = false ∧ oc = false ∧ nw = true ∧ dm = true) := by
+  unfold tls.tls_flush_step.TlsFlushStep.next
+  cases od <;> cases oc <;> cases nw <;> cases dm <;> simp
+
+/- Informal: a flush waits exactly when it is not complete and the wrap or the demand is missing
+(`TlsGraphStage.scala:205`, `223`). -/
+theorem tls_flush_waits_iff (od oc nw dm : Bool) :
+    tls.tls_flush_step.TlsFlushStep.next od oc nw dm = ok .Wait ↔
+      (od = false ∧ oc = false ∧ (nw = false ∨ dm = false)) := by
+  unfold tls.tls_flush_step.TlsFlushStep.next
+  cases od <;> cases oc <;> cases nw <;> cases dm <;> simp
+
+/- Informal: a wrap completes the stage exactly when its status is `CLOSED` and the inbound side is done
+(`TlsGraphStage.scala:463-465`). -/
+theorem tls_flush_wrap_completes_iff (cl ib pr nw : Bool) :
+    tls.tls_flush_wrap.TlsFlushWrap.judge cl ib pr nw = ok .Complete ↔ (cl = true ∧ ib = true) := by
+  unfold tls.tls_flush_wrap.TlsFlushWrap.judge
+  cases cl <;> cases ib <;> cases pr <;> cases nw <;> simp
+
+/- Informal: the wait for the peer starts exactly when the status is `CLOSED` and the inbound side is open
+(`TlsGraphStage.scala:463-466`). -/
+theorem tls_flush_wrap_awaits_close_iff (cl ib pr nw : Bool) :
+    tls.tls_flush_wrap.TlsFlushWrap.judge cl ib pr nw = ok .AwaitClose ↔ (cl = true ∧ ib = false) := by
+  unfold tls.tls_flush_wrap.TlsFlushWrap.judge
+  cases cl <;> cases ib <;> cases pr <;> cases nw <;> simp
+
+/- Informal: the flush goes on exactly when the status is not `CLOSED` and the wrap gave bytes or needs no
+successor, whatever the inbound side is (`TlsGraphStage.scala:457-461`). -/
+theorem tls_flush_wrap_goes_on_iff (cl ib pr nw : Bool) :
+    tls.tls_flush_wrap.TlsFlushWrap.judge cl ib pr nw = ok .Continue ↔
+      (cl = false ∧ (pr = true ∨ nw = false)) := by
+  unfold tls.tls_flush_wrap.TlsFlushWrap.judge
+  cases cl <;> cases ib <;> cases pr <;> cases nw <;> simp
+
+/- Informal: the flush is stuck exactly when a wrap without output asks for another one
+(`TlsGraphStage.scala:458-459`). -/
+theorem tls_flush_wrap_stuck_iff (cl ib pr nw : Bool) :
+    tls.tls_flush_wrap.TlsFlushWrap.judge cl ib pr nw = ok .Stuck ↔
+      (cl = false ∧ pr = false ∧ nw = true) := by
+  unfold tls.tls_flush_wrap.TlsFlushWrap.judge
+  cases cl <;> cases ib <;> cases pr <;> cases nw <;> simp
 
 end StreamDomain.Proofs
