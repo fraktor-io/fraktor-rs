@@ -2431,6 +2431,17 @@
     ],
     "scope": "User-facing fraktor-remote bundle wiring ArterySettings with std and Tokio transport adaptors without upstream re-exports."
   },
+  "remote-tls-session": {
+    "mbt": [
+      "remote-tls-session"
+    ],
+    "quint": [
+      "crates/remote/adaptor-std/specs/interface/remote_tls_session_contract.qnt#framesNeedAnOpenSession",
+      "crates/remote/adaptor-std/specs/interface/remote_tls_session_contract.qnt#openSessionsWereVerified",
+      "crates/remote/adaptor-std/specs/interface/remote_tls_session_contract.qnt#refusedCertificatesAreNotVerified"
+    ],
+    "scope": "TLS sessions of the tls-tcp transport: the engine port, the rustls engine provider, and the handshakes of the std and the Tokio adaptor. A walk presents trusted, untrusted, misnamed, and missing certificates and refusing verifiers over loopback sockets, with a negative control for each rule. The loopback tests of remote_tls_spec add TLSv1.2, an expired certificate, large frames, and interrupted handshakes."
+  },
   "remote-compression-advertise": {
     "mbt": [
       "remote-compression-advertise"
