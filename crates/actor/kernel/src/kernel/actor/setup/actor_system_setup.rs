@@ -22,6 +22,7 @@ use core::any::{Any, TypeId};
 use core::fmt;
 
 use crate::kernel::actor::setup::Setup;
+use crate::kernel::dispatch::Dispatchers;
 use crate::kernel::sync::Arc;
 
 #[cfg(test)]
@@ -83,6 +84,19 @@ impl ActorSystemSetup {
   /// Mirrors `and`, the alias for `withSetup` that allows `a and b and c`.
   pub fn and<T: Setup>(self, setup: T) -> Self {
     self.with_setup(setup)
+  }
+
+  /// Returns this set with the [`Setup::default_dispatchers`] of its setups added
+  /// to its [`Dispatchers`], whose own definitions go ahead. A set whose setups
+  /// bring no dispatchers stays as it is.
+  pub(crate) fn with_module_dispatchers(self) -> Self {
+    let Some(defaults) =
+      self.iter().filter_map(Setup::default_dispatchers).reduce(|merged, next| merged.with_fallback(&next))
+    else {
+      return self;
+    };
+    let own = self.get::<Dispatchers>().cloned().unwrap_or_default();
+    self.with_setup(own.with_fallback(&defaults))
   }
 
   /// Returns the setups this set holds.

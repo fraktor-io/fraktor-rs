@@ -20,6 +20,7 @@ use core::any::Any;
 use core::fmt;
 
 use crate::kernel::actor::setup::ActorSystemSetup;
+use crate::kernel::dispatch::Dispatchers;
 
 /// A setup part that can be put inside an [`ActorSystemSetup`].
 ///
@@ -41,5 +42,18 @@ pub trait Setup: Any + Send + Sync + fmt::Debug {
     Self: Sized,
   {
     ActorSystemSetup::empty().with_setup(self).with_setup(other)
+  }
+
+  /// Returns the dispatchers that the module of this setup brings along, or
+  /// `None` when it brings none, which is the default.
+  ///
+  /// They stand for the dispatcher sections of the module's `reference.conf`,
+  /// which Pekko merges into the configuration before it builds its `Dispatchers`
+  /// (`ActorSystem.scala:857`). A system adds them to its own [`Dispatchers`] when
+  /// it starts, and whatever the application defines there goes ahead, setting by
+  /// setting. Two modules should not define the same dispatcher: which of them
+  /// goes ahead is not specified.
+  fn default_dispatchers(&self) -> Option<Dispatchers> {
+    None
   }
 }

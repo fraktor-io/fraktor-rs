@@ -145,8 +145,9 @@ impl LocalSnapshotStore {
   /// across starts and restarts without releasing the root lock or reopening.
   ///
   /// The actor runs on [`PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID`] and the file work on
-  /// [`PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID`] (`reference.conf:280-282`). The setup of
-  /// the system must define both, for example through [`PersistenceDispatchers::define_in`].
+  /// [`PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID`] (`reference.conf:280-282`). The
+  /// [`PersistenceSetup`](fraktor_persistence_kernel::extension::PersistenceSetup) that holds the plugin
+  /// defines both.
   #[must_use]
   pub fn plugin_settings(root: impl Into<PathBuf>) -> PluginSettings {
     Self::plugin_settings_with(root, PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID)

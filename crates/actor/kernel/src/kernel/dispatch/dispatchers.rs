@@ -40,6 +40,10 @@ use crate::kernel::dispatch::MessageDispatcherInterceptor;
 use crate::kernel::dispatch::Throughput;
 use crate::kernel::sync::Arc;
 
+#[cfg(test)]
+#[path = "dispatchers_test.rs"]
+mod tests;
+
 /// The `shutdown-timeout` of Pekko's `default-dispatcher`
 /// (`reference.conf:617-618`), which every dispatcher inherits unless its
 /// own configuration sets one.
@@ -71,10 +75,15 @@ pub const DEFAULT_BLOCKING_IO_DISPATCHER_ID: &str = "pekko.actor.default-blockin
 /// [`DispatchSettings`](crate::kernel::actor::dispatch_settings::DispatchSettings) defines also
 /// counts as configured for verification, because the ported tests define their dispatchers that
 /// way; its kind reads as not balancing, as only this table records kinds.
+///
+/// The table that a system is created with takes in the dispatchers of its other setups
+/// ([`Setup::default_dispatchers`]), and what it defines itself goes ahead of them.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Dispatchers {
   configs: Vec<DispatcherConfig>,
   default_id: String,
+  /// The ids whose kind was never given: only the settings of their executor were.
+  implied_kinds: Vec<String>,
   executors: Vec<DispatcherExecutorRegistration>,
   executor_settings: Vec<(String, ExecutorSettings)>,
   shutdown_timeouts: Vec<(String, Duration)>,
@@ -89,6 +98,7 @@ impl Dispatchers {
     Self {
       configs,
       default_id: DEFAULT_DISPATCHER_ID.to_string(),
+      implied_kinds: Vec::new(),
       executors: Vec::new(),
       executor_settings: Vec::new(),
       shutdown_timeouts: Vec::new(),
@@ -177,6 +187,7 @@ impl Dispatchers {
   fn with_registration(mut self, registration: DispatcherExecutorRegistration) -> Self {
     assert!(!registration.id.is_empty(), "a dispatcher's executor needs a non-empty dispatcher id");
     let is_default = registration.id == self.default_id;
+    self.implied_kinds.retain(|id| *id != registration.id);
     match self.configs.iter_mut().find(|config| config.id == registration.id) {
       | Some(config) => {
         let next =
@@ -215,6 +226,7 @@ impl Dispatchers {
     if !self.configs.iter().any(|config| config.id == id) {
       let kind = if id == self.default_id { DispatcherKind::Default } else { DispatcherKind::ForkJoin };
       self.configs.push(DispatcherConfig { id: id.to_string(), kind });
+      self.implied_kinds.push(id.to_string());
     }
     self.executor_settings.retain(|(existing, _)| existing != id);
     self.executor_settings.push((id.to_string(), settings));
@@ -378,6 +390,64 @@ impl Dispatchers {
       self.configs.push(config);
     }
     self
+  }
+
+  /// Fills this table up with `defaults`, where every definition of this table
+  /// goes ahead.
+  ///
+  /// Mirrors how an application's configuration falls back to the
+  /// `reference.conf` of a module (`ActorSystem.scala:857`): setting by setting,
+  /// so a dispatcher that only names a new parallelism here keeps the kind that
+  /// `defaults` gives it. A dispatcher with an executor registered here takes
+  /// nothing but a shutdown timeout, as `registerConfigurator` goes before the
+  /// configuration (`Dispatchers.scala:164-196`).
+  #[must_use]
+  pub(crate) fn with_fallback(mut self, defaults: &Self) -> Self {
+    self.fall_back_to_definitions(defaults);
+    self.fall_back_to_executor_settings(defaults);
+    for (id, timeout) in &defaults.shutdown_timeouts {
+      if !self.shutdown_timeouts.iter().any(|(own, _)| own == id) {
+        self.shutdown_timeouts.push((id.clone(), *timeout));
+      }
+    }
+    self.unintercepted.extend(defaults.unintercepted.iter().cloned());
+    self
+  }
+
+  /// Takes the dispatchers of `defaults` that this table lacks, and the kinds
+  /// of those whose kind was never given here.
+  fn fall_back_to_definitions(&mut self, defaults: &Self) {
+    for config in &defaults.configs {
+      match self.configs.iter_mut().find(|own| own.id == config.id) {
+        | Some(own) => {
+          if let Some(implied) = self.implied_kinds.iter().position(|id| *id == config.id) {
+            own.kind = config.kind;
+            if !defaults.implied_kinds.contains(&config.id) {
+              self.implied_kinds.swap_remove(implied);
+            }
+          }
+        },
+        | None => {
+          self.configs.push(config.clone());
+          self.implied_kinds.extend(defaults.implied_kinds.iter().filter(|id| **id == config.id).cloned());
+          self.executors.extend(defaults.executors.iter().filter(|executor| executor.id == config.id).cloned());
+        },
+      }
+    }
+  }
+
+  /// Takes each executor setting of `defaults` that this table does not give,
+  /// except for dispatchers with an executor registered here.
+  fn fall_back_to_executor_settings(&mut self, defaults: &Self) {
+    for (id, settings) in &defaults.executor_settings {
+      if self.executors.iter().any(|executor| executor.id == *id) {
+        continue;
+      }
+      match self.executor_settings.iter_mut().find(|(own, _)| own == id) {
+        | Some((_, own)) => *own = own.with_fallback(*settings),
+        | None => self.executor_settings.push((id.clone(), *settings)),
+      }
+    }
   }
 
   /// Returns whether `id` names a dispatcher in this table or one of Pekko's

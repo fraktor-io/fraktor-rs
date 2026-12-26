@@ -36,17 +36,18 @@ use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_system::ActorSystem, extension::ExtensionError, setup::ActorSystemSetup, supervision::ActorError, Actor,
-    ActorContext, Props,
+    actor_system::ActorSystem,
+    extension::ExtensionError,
+    setup::{ActorSystemSetup, Setup},
+    supervision::ActorError,
+    Actor, ActorContext, Props,
   },
-  dispatch::{DispatcherConfig, DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+  dispatch::{DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   message::Message,
 };
 use fraktor_persistence_kernel::{
   adapter::{EventAdapter, EventAdapterSettings, ReadEventAdapter},
-  extension::{
-    Persistence, PersistenceDispatchers, PersistenceExtension, PersistenceSetup, PluginLookupError, PluginSettings,
-  },
+  extension::{Persistence, PersistenceExtension, PersistenceSetup, PluginLookupError, PluginSettings},
 };
 use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec, test_kit_extension::TestTimeFactor};
 
@@ -282,22 +283,20 @@ fn a_plugin_runs_on_the_dispatcher_of_its_settings() {
   assert!(thread.starts_with("Plugins-plugin-dispatcher-"), "{thread}");
 }
 
-/// `reference.conf:74-95`: one pinned dispatcher and two pools, which an application may define itself.
+/// `reference.conf:74-95`: one pinned dispatcher and two pools, which every persistence setup brings along.
 #[test]
-fn the_default_dispatchers_are_defined_unless_the_application_defines_them() {
-  let ids = [
-    "pekko.persistence.dispatchers.default-plugin-dispatcher",
-    "pekko.persistence.dispatchers.default-replay-dispatcher",
-    "pekko.persistence.dispatchers.default-stream-dispatcher",
-  ];
-  let kinds = |dispatchers: &Dispatchers| ids.map(|id| dispatchers.kind_of(id));
+fn the_persistence_setup_brings_its_default_dispatchers() {
+  let kinds = |dispatchers: &Dispatchers| {
+    [
+      "pekko.persistence.dispatchers.default-plugin-dispatcher",
+      "pekko.persistence.dispatchers.default-replay-dispatcher",
+      "pekko.persistence.dispatchers.default-stream-dispatcher",
+    ]
+    .map(|id| dispatchers.kind_of(id))
+  };
 
   assert_eq!(kinds(&Dispatchers::with_defaults()), [None; 3]);
-  let defined = PersistenceDispatchers::define_in(Dispatchers::with_defaults());
+  let defined = PersistenceSetup::new().default_dispatchers().expect("the dispatchers of the module");
   let pool = Some(DispatcherKind::ForkJoin);
   assert_eq!(kinds(&defined), [Some(DispatcherKind::Pinned), pool, pool]);
-
-  let own = |kind| ids.map(|id| DispatcherConfig { id: id.to_string(), kind }).to_vec();
-  let configured = Dispatchers::new(own(DispatcherKind::CallingThread));
-  assert_eq!(PersistenceDispatchers::define_in(configured.clone()), configured);
 }

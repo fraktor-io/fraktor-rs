@@ -176,11 +176,7 @@ fn file_journal_and_local_snapshot_store_run_via_persistence_extension() {
   let threads = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
   let setup = ActorSystemSetup::empty()
     .with_setup(std_dispatcher_prerequisites())
-    .with_setup(PersistenceDispatchers::define_in(Dispatchers::with_defaults().with_executor(
-      DEFAULT_DISPATCHER_ID,
-      threads,
-      Throughput::new(5),
-    )))
+    .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5)))
     .with_setup(persistence_setup);
   let mut system = ActorSystem::with_setup("StdFilePlugins", Arc::new(ChannelBoundary::new()), setup);
 
@@ -338,7 +334,7 @@ fn file_plugins_run_on_the_persistence_dispatchers_that_end_with_the_system() {
     .with_plugin("std.local-snapshot", LocalSnapshotStore::plugin_settings(root.path().join("snapshots")));
   let setup = ActorSystemSetup::empty()
     .with_setup(std_dispatcher_prerequisites())
-    .with_setup(PersistenceDispatchers::define_in(dispatchers))
+    .with_setup(dispatchers)
     .with_setup(persistence_setup);
   let mut system = ActorSystem::with_setup("FileIo", Arc::new(ChannelBoundary::new()), setup);
   let count_of = |id: &str| {
@@ -488,12 +484,18 @@ fn a_store_does_its_file_work_on_the_threads_of_its_dispatcher() {
 
 /// `Dispatchers.lookup` fails for an id that no configuration has (`Dispatchers.scala:149`).
 #[test]
-fn file_plugins_do_not_start_without_the_persistence_dispatchers() {
+fn file_plugins_do_not_start_on_a_dispatcher_that_nothing_defines() {
   let root = TempDir::new("no-dispatchers");
   let threads = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
   let persistence_setup = PersistenceSetup::new()
-    .with_plugin("std.file-journal", FileJournal::plugin_settings(root.path().join("journal")))
-    .with_plugin("std.local-snapshot", LocalSnapshotStore::plugin_settings(root.path().join("snapshots")));
+    .with_plugin(
+      "std.file-journal",
+      FileJournal::plugin_settings_with(root.path().join("journal"), "no-such-dispatcher"),
+    )
+    .with_plugin(
+      "std.local-snapshot",
+      LocalSnapshotStore::plugin_settings_with(root.path().join("snapshots"), "no-such-dispatcher"),
+    );
   let setup = ActorSystemSetup::empty()
     .with_setup(std_dispatcher_prerequisites())
     .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5)))
@@ -528,11 +530,7 @@ fn file_plugin_settings_hold_root_lock_without_reopen_and_reject_locked_roots() 
   let threads = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
   let setup = ActorSystemSetup::empty()
     .with_setup(std_dispatcher_prerequisites())
-    .with_setup(PersistenceDispatchers::define_in(Dispatchers::with_defaults().with_executor(
-      DEFAULT_DISPATCHER_ID,
-      threads,
-      Throughput::new(5),
-    )))
+    .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5)))
     .with_setup(persistence_setup);
   let system = ActorSystem::with_setup("StdFileLockCheck", Arc::new(ChannelBoundary::new()), setup);
   let persistence = Persistence::get(&system.downgrade()).expect("persistence extension");
@@ -685,4 +683,65 @@ fn crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_pr
   }
   let states = FileDurableStateStore::open(&state_dir, file_dispatcher()).expect("reopen states after rev 4");
   assert_eq!(driver.drive(states.get_object("p1")).expect("driver").expect("get"), (Some(state_rec("p1", 4, "t4")), 4));
+}
+
+/// `reference.conf:74-95`: the module brings its dispatchers itself, so a setup of the plugins alone starts them.
+#[test]
+fn file_plugins_start_with_the_persistence_setup_alone() {
+  let root = TempDir::new("setup-alone");
+  let persistence_setup = PersistenceSetup::new()
+    .with_plugin("std.file-journal", FileJournal::plugin_settings(root.path().join("journal")))
+    .with_plugin("std.local-snapshot", LocalSnapshotStore::plugin_settings(root.path().join("snapshots")));
+  let threads = Arc::new(ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, threads, Throughput::new(5)))
+    .with_setup(persistence_setup);
+  let mut system = ActorSystem::with_setup("SetupAlone", Arc::new(ChannelBoundary::new()), setup);
+  let persistence = Persistence::get(&system.downgrade()).expect("persistence extension");
+  persistence.journal_for("std.file-journal").expect("journal actor");
+  let snapshots = persistence.snapshot_store_for("std.local-snapshot").expect("snapshot store actor");
+
+  let mut probe = TestProbe::new(&mut system);
+  let metadata = SnapshotMetadata { persistence_id: "p1".into(), sequence_nr: 1, timestamp_millis: 100 };
+  snapshots.tell(SaveSnapshot { metadata, snapshot: Message::new("state".to_owned()) }, probe.ref_handle());
+  assert_eq!(probe.expect_msg_type::<SaveSnapshotSuccess>().metadata.sequence_nr, 1);
+}
+
+/// `ActorSystem.scala:857`: an application's own definition goes ahead of the `reference.conf` of the module, and
+/// the dispatchers that it does not define stay as the module has them.
+#[test]
+fn a_dispatcher_of_the_application_goes_ahead_of_the_one_of_the_persistence_setup() {
+  let root = TempDir::new("setup-override");
+  let logged = || {
+    let log = Arc::new(ExecutorLog::default());
+    let threads = ForkJoinExecutorFactory::new(NonZeroUsize::new(2).expect("two threads"));
+    (Arc::new(LoggedFactory { threads, log: Arc::clone(&log) }), log)
+  };
+  let ((default_factory, default_log), (own_factory, own_log)) = (logged(), logged());
+  let stream = PersistenceDispatchers::DEFAULT_STREAM_DISPATCHER_ID;
+  let dispatchers = Dispatchers::with_defaults()
+    .with_executor(DEFAULT_DISPATCHER_ID, default_factory, Throughput::new(5))
+    .with_executor(stream, own_factory, Throughput::new(1));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(
+      PersistenceSetup::new().with_plugin("std.local-snapshot", LocalSnapshotStore::plugin_settings(root.path())),
+    )
+    .with_setup(dispatchers);
+  let mut system = ActorSystem::with_setup("OwnStream", Arc::new(ChannelBoundary::new()), setup);
+  let persistence = Persistence::get(&system.downgrade()).expect("persistence extension");
+  let snapshots = persistence.snapshot_store_for("std.local-snapshot").expect("snapshot store actor");
+  let mut probe = TestProbe::new(&mut system);
+  let metadata = SnapshotMetadata { persistence_id: "p1".into(), sequence_nr: 1, timestamp_millis: 100 };
+  snapshots.tell(SaveSnapshot { metadata, snapshot: Message::new("state".to_owned()) }, probe.ref_handle());
+  assert_eq!(probe.expect_msg_type::<SaveSnapshotSuccess>().metadata.sequence_nr, 1);
+
+  let made_for = |log: &ExecutorLog, id: &str| {
+    let name = format!("OwnStream-{id}");
+    log.made.lock().expect("made").iter().filter(|made| made.starts_with(&name)).count()
+  };
+  let plugin = PersistenceDispatchers::DEFAULT_PLUGIN_DISPATCHER_ID;
+  assert_eq!((made_for(&own_log, stream), made_for(&default_log, stream)), (1, 0), "the file work ran on the own pool");
+  assert_eq!((made_for(&own_log, plugin), made_for(&default_log, plugin)), (0, 1), "the plugin actor kept the default");
 }

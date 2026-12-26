@@ -44,7 +44,7 @@ use fraktor_actor_port::{
   executor::ExecutorSettings, DispatcherExecutor, DispatcherExecutorFactory, RejectedExecution, Runnable,
 };
 use fraktor_persistence_adaptor_std::storage::FileJournal;
-use fraktor_persistence_kernel::extension::PersistenceDispatchers;
+use fraktor_persistence_kernel::extension::{PersistenceDispatchers, PersistenceSetup};
 use fraktor_persistence_port::journal::{JournalPort, JournalRecord, JournalWriteBatch};
 use fraktor_persistence_testkit::dilated;
 use fraktor_testkit_itf::replay::{ReplayConfig, ReplayDriver, StepView};
@@ -200,7 +200,8 @@ impl Scene {
     let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, factory, Throughput::new(5));
     let setup = ActorSystemSetup::empty()
       .with_setup(std_dispatcher_prerequisites())
-      .with_setup(PersistenceDispatchers::define_in(dispatchers));
+      .with_setup(dispatchers)
+      .with_setup(PersistenceSetup::new());
     let system = ActorSystem::with_setup(SYSTEM, Arc::new(ChannelBoundary::new()), setup);
     let replay_dispatcher = system
       .dispatcher_execution_context(PersistenceDispatchers::DEFAULT_REPLAY_DISPATCHER_ID)
