@@ -10288,10 +10288,10 @@ nodes:
       reason: 'Auxiliary test (#433, #2518) that pins the Pekko demand rule for the two smallest windows (ProducerControllerImpl.scala:499-512, ConsumerControllerImpl.scala:564-584). Not an upstream case.'
     - test: a_window_of_zero_delivers_first_message_and_fails_on_confirmation
       kind: auxiliary
-      reason: 'Regression test (#2615) that pins ConsumerController::with_window(0) accepting 0, delivering the first message, and failing on confirmation with IllegalArgumentException (ConsumerController.scala:217,239-245, ProducerControllerImpl.scala:102-108). Not an upstream case.'
+      reason: 'Regression test (#2615) that pins ConsumerController::with_window(0) accepting 0, delivering the first message, and failing on confirmation with DeliveryArgumentError (ConsumerController.scala:217,239-245, ProducerControllerImpl.scala:102-108). Not an upstream case.'
     - test: a_replacement_with_window_of_one_fails_repeated_request_past_window
       kind: auxiliary
-      reason: 'Regression test (#2615) that pins a replacement ConsumerController with window 1 failing its repeated Request with IllegalArgumentException when confirmedSeqNr > requestUpToSeqNr (ConsumerControllerImpl.scala:722-734, ProducerControllerImpl.scala:102-108). Not an upstream case.'
+      reason: 'Regression test (#2615) that pins a replacement ConsumerController with window 1 failing its repeated Request with DeliveryArgumentError when confirmedSeqNr > requestUpToSeqNr (ConsumerControllerImpl.scala:722-734, ProducerControllerImpl.scala:102-108). Not an upstream case.'
     - test: a_window_of_three_keeps_delivering_one_message_at_a_time
       kind: auxiliary
       reason: 'Auxiliary test (#2518) for the smallest window that keeps asking the producer (ConsumerControllerImpl.scala:575-576). Not an upstream case.'
