@@ -25670,6 +25670,12 @@ nodes:
     - test: the_defaults_are_the_ones_of_the_reference_configuration
       kind: auxiliary
       reason: '#2802: covers reference.conf:780-1186, which no upstream test covers.'
+    - test: name_the_provider_of_the_tls_engines
+      kind: auxiliary
+      reason: '#2802: covers ArterySettings.scala:80 and reference.conf:1197, which no upstream test covers.'
+    - test: write_the_highest_header_version
+      kind: auxiliary
+      reason: '#2802: covers ArterySettings.scala:103-108, which no upstream test covers.'
     - test: the_default_times_are_the_ones_of_the_reference_configuration
       kind: auxiliary
       reason: '#2802: covers reference.conf:780-1186, which no upstream test covers.'

@@ -114,7 +114,7 @@ fn the_defaults_are_the_ones_of_the_reference_configuration() {
   assert_eq!(settings.advanced().inbound_hub_buffer_size(), 64);
 }
 
-/// `ArterySettings.scala:82`, `reference.conf:1197`.
+/// `ArterySettings.scala:80`, `reference.conf:1197`.
 #[test]
 fn name_the_provider_of_the_tls_engines() {
   let defaults = ArterySettings::default();
