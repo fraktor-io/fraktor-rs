@@ -46,6 +46,18 @@ impl DeliveryDemand {
     }
   }
 
+  /// Sends one chunk of a message. The request to the producer stays open until
+  /// the `last` chunk is sent, and that one asks for another message while the
+  /// limit allows it (`ProducerControllerImpl.scala:426-437`). Returns nothing
+  /// when no request is open or the limit is reached.
+  #[must_use]
+  pub const fn send_chunk(self, last: bool) -> Option<Self> {
+    match self.send() {
+      | Some(next) => Some(Self { requested: next.requested || !last, ..next }),
+      | None => None,
+    }
+  }
+
   /// Applies a consumer request. A higher limit opens a request to the
   /// producer only when it leaves room for more than the next message.
   #[must_use]

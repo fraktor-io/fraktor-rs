@@ -35,7 +35,9 @@
 
 extern crate alloc;
 
+mod chunk_collection;
 mod delivery_arrival;
+mod delivery_chunk;
 mod delivery_demand;
 mod delivery_stash;
 mod delivery_window;
@@ -45,7 +47,9 @@ pub mod eventstream;
 pub mod receptionist;
 pub mod routing;
 
+pub use chunk_collection::ChunkCollection;
 pub use delivery_arrival::DeliveryArrival;
+pub use delivery_chunk::DeliveryChunk;
 pub use delivery_demand::DeliveryDemand;
 pub use delivery_stash::DeliveryStash;
 pub use delivery_window::DeliveryWindow;

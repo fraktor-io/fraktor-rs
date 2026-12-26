@@ -37,3 +37,8 @@ import TypedDelivery.Proofs
 #print axioms TypedDelivery.Proofs.drained_iff
 #print axioms TypedDelivery.Proofs.flow_window_opens_at_message
 #print axioms TypedDelivery.Proofs.flow_retry_requests_half_window
+#print axioms TypedDelivery.Proofs.chunk_cut_for_every_input
+#print axioms TypedDelivery.Proofs.chunk_is_group
+#print axioms TypedDelivery.Proofs.send_chunk_asks_after_last
+#print axioms TypedDelivery.Proofs.collecting_renews_iff_half_window
+#print axioms TypedDelivery.Proofs.collection_iff
