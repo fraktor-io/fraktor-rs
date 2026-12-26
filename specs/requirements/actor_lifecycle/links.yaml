@@ -875,13 +875,17 @@ scenarios:
     - actor_liveness_impl::aFrameOutlivesTheEndOfTheSystemTest
     - actor_liveness_impl::anActorThatIsCutOffBetweenTwoMessagesHasEndedTest
     - actor_liveness_impl::guardianLivesUntilItEndsTest
+    - actor_liveness_impl::guardianIsCutOffWithTheSystemTest
     quint_invariants:
     - actor_liveness_impl::anOpenMailboxMeansLive
     - actor_liveness_impl::lookupMatchesParentContainer
     - actor_liveness_impl::codeRunsInALiveActor
     - actor_liveness_impl::whoIsToldFindsItEnded
     - actor_liveness_impl::anEndIsFinal
+    - actor_liveness_impl::guardianLivesUntilItsMailboxCloses
     - actor_liveness_impl::guardianLivenessMatchesTold
+    - actor_liveness_impl::guardianEndsLast
+    - actor_liveness_impl::contractKept
     quint_actions:
     - actor_liveness_impl::sends
     - actor_liveness_impl::asksToStop
@@ -893,6 +897,7 @@ scenarios:
     - actor_liveness_impl::closes
     - actor_liveness_impl::leaves
     - actor_liveness_impl::parentRemoves
+    - actor_liveness_impl::guardianEnds
     - actor_liveness_impl::cutsOff
     mbt_replays:
     - mbt-replays/actor-liveness.json
@@ -1014,10 +1019,22 @@ negative_control_runs:
     ears_ids:
     - EARS-LC-023
     breaks:
-    - actor_liveness_impl::guardianLivenessMatchesTold
-    mbt_excluded_reason: Broken mode. quint test observes the violation
+    - actor_liveness_impl::guardianLivesUntilItsMailboxCloses
+    - actor_liveness_impl::contractKept
+    mbt_replays:
+    - mbt-replays/actor-liveness-mutants.json
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:545-605
+  actor_liveness_impl::bugGuardianOutlivesItsEndTest:
+    ears_ids:
+    - EARS-LC-023
+    breaks:
+    - actor_liveness_impl::guardianLivenessMatchesTold
+    - actor_liveness_impl::contractKept
+    mbt_replays:
+    - mbt-replays/actor-liveness-mutants.json
+    pekko_sources:
+    - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
   # The stop_frees_name mutant (scripts/quint_fixtures/child_name_reservation.py) loses the child before its termination.
   child_name_reservation_contract::reservedNameTest:
     ears_ids:
