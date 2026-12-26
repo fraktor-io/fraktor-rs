@@ -1,0 +1,16 @@
+{
+  "spec": "crates/persistence/typed/specs/interface/persistence_typed_four_phase_contract.qnt",
+  "source": "crates/persistence/typed/tests/effector/four_phase_pool_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-typed",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "persistence-typed-four-phase-pool-mutants"
+  ],
+  "package": "fraktor-persistence-typed",
+  "target": "effector",
+  "job": "quint",
+  "step": "Persistence typed effector MBT",
+  "test": "four_phase_pool_mbt_test::four_phase_on_threads_replays_runs"
+}
