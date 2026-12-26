@@ -291,6 +291,7 @@ class CrateDependenciesTest(unittest.TestCase):
         )
         self.assertEqual(violations(metadata), [])
         kernel["dependencies"].append({"name": "fraktor-stream-kernel", "kind": None})
+        kernel["dependencies"].append({"name": "fraktor-config-kernel", "kind": None})
         metadata["packages"].extend(
             [
                 package("fraktor-remote-adaptor-std", ("fraktor-remote-port", None), ("tracing", None)),

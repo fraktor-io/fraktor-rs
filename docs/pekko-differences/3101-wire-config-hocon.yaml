@@ -1,7 +1,0 @@
-category: Temporary (to be brought back to upstream)
-topic: A `Config` on the wire is read as JSON only, not as HOCON
-pekko_source: '`MiscMessageSerializer.scala:553-556`, `WireConfig.scala:41-82`'
-current_behavior: Pekko v2.0.0 reads the manifest `CF` with the HOCON parser and resolves every `include` to an empty object. fraktor reads JSON only, so other HOCON such as `a = 1` fails with `NotSerializable`. The serializers of Pekko write JSON (`WireConfig.scala:48-49`), so what they send is read.
-issue: '#3101'
-resolution_plan: "#3101 lets `fraktor-remote-kernel` read the bytes with the HOCON parser of `fraktor-config-kernel`, which first has to resolve `include` to an empty object."
-status: open

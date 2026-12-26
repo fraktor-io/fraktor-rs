@@ -446,3 +446,80 @@ fn daemon_msg_create_config_with_a_value_and_an_object_under_one_key_is_refused(
   let error = write(&node, &section).expect_err("a value and an object under one key");
   assert!(error.to_string().contains("key [a]"), "{error}");
 }
+
+/// Reads `hocon` as a `Config` of an application, and writes it again.
+fn rewrite(node: &Node, hocon: &str) -> Result<String, SerializationError> {
+  let read = node.serialization.deserialize(hocon.as_bytes(), MISC, "CF")?;
+  let bytes = node.serialization.find_serializer_for(&read)?.to_binary(&read)?;
+  Ok(String::from_utf8(bytes).expect("text"))
+}
+
+/// `MiscMessageSerializer.scala:553-556` reads the bytes with the parser of HOCON.
+#[test]
+fn daemon_msg_create_config_is_read_as_hocon() {
+  let node = node();
+  for (hocon, json) in [
+    ("a = 1", r#"{"a":1}"#),
+    ("a = 1\nb { c = two }", r#"{"a":1,"b":{"c":"two"}}"#),
+    ("# comment\na.b : yes // comment\n\"c.d\" = null,", r#"{"a":{"b":"yes"},"c.d":null}"#),
+    ("within = 10 seconds\nlist = [1.50, on\n true]", r#"{"list":[1.50,"on",true],"within":"10 seconds"}"#),
+    ("a { b = 1 }, a { c = 2 }, d = 1, d = 2", r#"{"a":{"b":1,"c":2},"d":2}"#),
+    (r#"{"a":{"b":1},"a":{"c":2}}"#, r#"{"a":{"b":1,"c":2}}"#),
+    ("a = \"\"\"x\ny\"\"\"", r#"{"a":"x\ny"}"#),
+    ("a = 18446744073709551616", r#"{"a":18446744073709551616}"#),
+    ("# nothing", "{}"),
+    (" ", "{}"),
+  ] {
+    assert_eq!(rewrite(&node, hocon).unwrap_or_else(|error| panic!("{hocon}: {error}")), json, "{hocon}");
+  }
+  let section = read(&node, "nr-of-instances = 5\nresizer { enabled = on }\nwithin = 5 seconds").expect("a section");
+  assert_eq!(section.nr_of_instances, Given(NumberOfInstances::Value(5)));
+  assert_eq!(section.within, Given(Duration::from_secs(5)));
+  assert_eq!(section.resizer.given().map(|resizer| resizer.enabled.clone()), Some(Given(true)));
+}
+
+/// `WireConfig.scala:61-82`: every form of `include` is an empty object, a required one as well.
+#[test]
+fn daemon_msg_create_config_resolves_an_include_to_nothing() {
+  let node = node();
+  let file = concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml");
+  for include in [
+    format!("\"{file}\""),
+    format!("file(\"{file}\")"),
+    format!("url(\"file:{file}\")"),
+    String::from("classpath(\"reference.conf\")"),
+    format!("required(\"{file}\")"),
+    format!("required(file(\"{file}\"))"),
+  ] {
+    let hocon = format!("include {include}\na = 1");
+    assert_eq!(rewrite(&node, &hocon).expect("a Config"), r#"{"a":1}"#, "{include}");
+  }
+}
+
+#[test]
+fn daemon_msg_create_config_that_is_malformed_hocon_is_refused() {
+  let node = node();
+  let deep = format!("{}1{}", "a{b=[".repeat(5000), "]}".repeat(5000));
+  let deep_path = format!("{}a=1", "a.".repeat(5000));
+  for (hocon, reason) in [
+    ("a = ", "expected HOCON value"),
+    ("a", "object key"),
+    ("a = [1", "']'"),
+    ("a { b = 1", "'}'"),
+    ("a = \"b", "unclosed"),
+    ("a = {} 1", "a"),
+    ("[1]", "object"),
+    ("include foo", "quoted resource name"),
+    ("include file(\"a\"", "')'"),
+    ("include url(\"nowhere\")", "invalid URL"),
+    ("a = ${b}\nb = 1", "substitution"),
+    ("a = [x ${?b}]", "substitution"),
+    (&deep, "nest"),
+    (&deep_path, ""),
+  ] {
+    let error = rewrite(&node, hocon).expect_err("malformed");
+    assert_eq!(error.kind(), SerializationErrorKind::NotSerializable);
+    let text = error.to_string();
+    assert!(text.contains("Invalid Config: ") && text.contains(reason), "{reason}: {text}");
+  }
+}
