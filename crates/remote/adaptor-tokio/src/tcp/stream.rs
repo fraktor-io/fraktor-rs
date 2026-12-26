@@ -18,6 +18,7 @@
 
 mod command;
 mod connection_task;
+mod open_socket;
 mod pending_observer;
 mod tokio_incoming_connection;
 mod tokio_stream_connection;
@@ -25,6 +26,7 @@ mod tokio_tcp_connector;
 
 use command::Command;
 use connection_task::ConnectionTask;
+use open_socket::OpenSocket;
 use pending_observer::PendingObserver;
 pub use tokio_incoming_connection::TokioIncomingConnection;
 use tokio_stream_connection::TokioStreamConnection;

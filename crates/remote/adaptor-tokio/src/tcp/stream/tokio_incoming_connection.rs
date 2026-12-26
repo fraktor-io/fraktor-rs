@@ -19,24 +19,29 @@
 use fraktor_remote_port::tcp::{RemoteTcpIncomingPort, RemoteTcpObserver};
 use tokio::{net::TcpStream, runtime::Handle};
 
-use super::{ConnectionTask, PendingObserver};
+use super::{ConnectionTask, OpenSocket, PendingObserver};
 
-/// An accepted connection. It reads nothing before a stream is registered.
+#[cfg(test)]
+#[path = "tokio_incoming_connection_test.rs"]
+mod tests;
+
+/// An accepted connection. It reads nothing before a stream is registered, and a drop
+/// before that resets it.
 #[derive(Debug)]
 pub struct TokioIncomingConnection {
-  stream: TcpStream,
+  socket: OpenSocket,
   handle: Handle,
 }
 
 impl TokioIncomingConnection {
   /// Keeps the runtime that accepted `stream`.
   pub(in crate::tcp) const fn new(stream: TcpStream, handle: Handle) -> Self {
-    Self { stream, handle }
+    Self { socket: OpenSocket::new(stream), handle }
   }
 }
 
 impl RemoteTcpIncomingPort for TokioIncomingConnection {
   fn register(self: Box<Self>, observer: Box<dyn RemoteTcpObserver>) {
-    drop(self.handle.spawn(ConnectionTask::run(self.stream, PendingObserver::new(observer))));
+    drop(self.handle.spawn(ConnectionTask::run(self.socket, PendingObserver::new(observer))));
   }
 }

@@ -26,11 +26,10 @@ use std::{
 use fraktor_remote_port::tcp::{ConnectionCloseCommand, ConnectionEvent, RemoteTcpObserver};
 use tokio::{
   io::AsyncWriteExt,
-  net::TcpStream,
   sync::mpsc::{unbounded_channel, UnboundedReceiver},
 };
 
-use super::{Command, PendingObserver, TokioStreamConnection};
+use super::{Command, OpenSocket, PendingObserver, TokioStreamConnection};
 
 /// The size of one read (`pekko.io.tcp.direct-buffer-size`).
 const READ_SIZE: usize = 128 * 1024;
@@ -43,7 +42,8 @@ enum Wake {
 }
 
 pub(super) struct ConnectionTask {
-  stream: TcpStream,
+  /// Finished once the last event is reported, or nobody listens any more.
+  socket: OpenSocket,
   commands: UnboundedReceiver<Command>,
   events: mpsc::Sender<ConnectionEvent>,
   observer: Box<dyn RemoteTcpObserver>,
@@ -53,21 +53,19 @@ pub(super) struct ConnectionTask {
   closing: Option<ConnectionCloseCommand>,
   output_ended: bool,
   peer_ended: bool,
-  /// The last event is reported, or nobody listens any more.
-  ended: bool,
 }
 
 impl ConnectionTask {
-  /// Hands the connection over `stream` to `observer`, and serves it until it ends.
-  pub(super) async fn run(stream: TcpStream, observer: PendingObserver) {
-    if let Err(error) = stream.set_nodelay(true) {
+  /// Hands the connection over `socket` to `observer`, and serves it until it ends.
+  pub(super) async fn run(socket: OpenSocket, observer: PendingObserver) {
+    if let Err(error) = socket.stream.set_nodelay(true) {
       return observer.failed(error.to_string());
     }
     let ((requests, commands), (events, reported)) = (unbounded_channel(), mpsc::channel());
     let connection = Box::new(TokioStreamConnection::new(requests, reported));
     let Some(observer) = observer.connected(connection) else { return };
     let task = Self {
-      stream,
+      socket,
       commands,
       events,
       observer,
@@ -76,7 +74,6 @@ impl ConnectionTask {
       closing: None,
       output_ended: false,
       peer_ended: false,
-      ended: false,
     };
     task.serve().await;
   }
@@ -85,10 +82,7 @@ impl ConnectionTask {
     let mut buffer = vec![0_u8; READ_SIZE];
     loop {
       let last = match self.next().await {
-        | Wake::Command(None) => {
-          self.ended = true;
-          return self.reset();
-        },
+        | Wake::Command(None) => return self.socket.reset(),
         | Wake::Command(Some(command)) => self.accept(command),
         | Wake::Writable => self.write(),
         | Wake::Readable => self.read(&mut buffer),
@@ -98,7 +92,7 @@ impl ConnectionTask {
         | last => last,
       };
       if let Some(last) = last {
-        self.ended = true;
+        self.socket.finish();
         return self.report(last);
       }
     }
@@ -109,10 +103,10 @@ impl ConnectionTask {
       if let Poll::Ready(command) = self.commands.poll_recv(cx) {
         return Poll::Ready(Wake::Command(command));
       }
-      if self.outbound.is_some() && self.stream.poll_write_ready(cx).is_ready() {
+      if self.outbound.is_some() && self.socket.stream.poll_write_ready(cx).is_ready() {
         return Poll::Ready(Wake::Writable);
       }
-      if self.read_requested && self.stream.poll_read_ready(cx).is_ready() {
+      if self.read_requested && self.socket.stream.poll_read_ready(cx).is_ready() {
         return Poll::Ready(Wake::Readable);
       }
       Poll::Pending
@@ -125,7 +119,7 @@ impl ConnectionTask {
       | Command::Write(bytes) => self.outbound = Some((bytes, 0)),
       | Command::ResumeReading => self.read_requested = !self.peer_ended,
       | Command::Close(ConnectionCloseCommand::Abort) => {
-        self.reset();
+        self.socket.reset();
         return Some(ConnectionEvent::Aborted);
       },
       | Command::Close(command) => self.closing = Some(command),
@@ -135,7 +129,7 @@ impl ConnectionTask {
 
   fn write(&mut self) -> Option<ConnectionEvent> {
     let (bytes, written) = self.outbound.as_mut()?;
-    match retry(self.stream.try_write(&bytes[*written..])) {
+    match retry(self.socket.stream.try_write(&bytes[*written..])) {
       | Ok(count) => *written += count.unwrap_or_default(),
       | Err(reason) => return Some(ConnectionEvent::ErrorClosed(reason)),
     }
@@ -147,7 +141,7 @@ impl ConnectionTask {
   }
 
   fn read(&mut self, buffer: &mut [u8]) -> Option<ConnectionEvent> {
-    let count = match retry(self.stream.try_read(buffer)) {
+    let count = match retry(self.socket.stream.try_read(buffer)) {
       | Ok(None) => return None,
       | Ok(Some(count)) => count,
       | Err(reason) => return Some(ConnectionEvent::ErrorClosed(reason)),
@@ -173,7 +167,7 @@ impl ConnectionTask {
     match self.closing.take()? {
       | ConnectionCloseCommand::ConfirmedClose => {
         self.output_ended = true;
-        let is_shut_down = self.stream.shutdown().await.is_ok();
+        let is_shut_down = self.socket.stream.shutdown().await.is_ok();
         (self.peer_ended || !is_shut_down).then_some(ConnectionEvent::ConfirmedClosed)
       },
       | ConnectionCloseCommand::Close | ConnectionCloseCommand::Abort => Some(ConnectionEvent::Closed),
@@ -185,20 +179,14 @@ impl ConnectionTask {
       self.observer.events_ready();
     }
   }
-
-  /// Makes the drop of the socket reset the connection (`TcpConnection.scala:313-327`).
-  fn reset(&self) {
-    // A socket that refuses the option has failed already.
-    drop(self.stream.set_zero_linger());
-  }
 }
 
 impl Drop for ConnectionTask {
   /// The runtime drops a task that it stops. The peer must not take that for an ordinary end
   /// (`TcpConnection.scala:404-418`), and the stream must not wait for the task.
   fn drop(&mut self) {
-    if !self.ended {
-      self.reset();
+    if !self.socket.is_finished() {
+      self.socket.reset();
       self.report(ConnectionEvent::ErrorClosed("the Tokio runtime has stopped".to_owned()));
     }
   }
