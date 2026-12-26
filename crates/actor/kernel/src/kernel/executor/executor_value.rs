@@ -2801,7 +2801,12 @@ impl SharedTables {
     }
     let (children, leftover_fn_refs, deferred) = node.children().clear_on_terminate();
     self.leave_children_of_refused_head(children, leftover_fn_refs);
-    for message in drain.system.into_iter().filter(|message| !matches!(message, SystemMessage::Create)) {
+    // The cell of the head has watched its routees. In Pekko the mailbox of a refused head
+    // stays open, so the end of a routee never reaches the dead letters
+    // (`RoutedActorCell.scala:114-130`, `dungeon/DeathWatch.scala:100-116`, #3052).
+    let for_the_cell =
+      |message: &SystemMessage| matches!(message, SystemMessage::Create | SystemMessage::DeathWatchNotification { .. });
+    for message in drain.system.into_iter().filter(|message| !for_the_cell(message)) {
       self.route_drained_system_message(message, head.clone());
     }
     Self::wake_teammate(mailbox);

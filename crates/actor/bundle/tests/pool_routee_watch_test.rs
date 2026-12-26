@@ -92,11 +92,22 @@ impl Actor for Idle {
 
 /// What the initial resize does, which runs after the routees are made and before the
 /// head starts (`RoutedActorCell.scala:128-130`).
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum InitialResize {
   Look,
   EndRoutees,
   Throw,
+  EndRouteesAndThrow,
+}
+
+impl InitialResize {
+  fn ends_routees(self) -> bool {
+    matches!(self, Self::EndRoutees | Self::EndRouteesAndThrow)
+  }
+
+  fn throws(self) -> bool {
+    matches!(self, Self::Throw | Self::EndRouteesAndThrow)
+  }
 }
 
 /// Tells whether the pool can be found by its path in the initial resize, and does what
@@ -121,12 +132,12 @@ impl Resizer for Looker {
     for routee in routees {
       let head = self.parents.lock().unwrap()[0].clone();
       *self.found.lock().unwrap() = Some(self.system.resolve_actor_ref(&routee.path().parent()) == head);
-      if self.does == InitialResize::EndRoutees {
+      if self.does.ends_routees() {
         routee.tell(PoisonPill, routee.no_sender());
         assert!(routee.is_mailbox_closed(), "a routee on the calling thread ends at once");
       }
     }
-    assert!(self.does != InitialResize::Throw, "the resizer refuses the start");
+    assert!(!self.does.throws(), "the resizer refuses the start");
     Ok(0)
   }
 }
@@ -148,7 +159,7 @@ impl Actor for Parent {
     };
     let config = RouterConfig::new(PoolKind::RoundRobin, ROUTEES).with_resizer(looker);
     let created = context.actor_of(routee(&self.parents).with_router(config), "pool");
-    assert_eq!(created.is_err(), self.does == InitialResize::Throw, "{created:?}");
+    assert_eq!(created.is_err(), self.does.throws(), "{created:?}");
     Ok(())
   }
 }
@@ -216,7 +227,9 @@ fn a_first_routee_has_the_head_as_its_parent_before_the_pool_can_be_found() {
 
 #[test]
 fn a_refused_pool_start_publishes_no_terminated_dead_letters() {
-  let Seen { log, .. } = create_pool("PoolRefused", InitialResize::Throw);
-  let suppressed: Vec<_> = log.iter().filter(|entry| entry.starts_with("suppressed")).collect();
-  assert!(suppressed.is_empty(), "the head watched its routees itself: {suppressed:#?}");
+  for does in [InitialResize::Throw, InitialResize::EndRouteesAndThrow] {
+    let Seen { log, .. } = create_pool("PoolRefused", does);
+    let suppressed: Vec<_> = log.iter().filter(|entry| entry.starts_with("suppressed")).collect();
+    assert!(suppressed.is_empty(), "the head watched its routees itself ({does:?}): {suppressed:#?}");
+  }
 }
