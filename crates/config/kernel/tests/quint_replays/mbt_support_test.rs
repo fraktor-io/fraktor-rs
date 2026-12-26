@@ -34,16 +34,31 @@ impl MbtMode {
   }
 }
 
-/// Loads dual-mode (`live` / `cache`) Quint ITF traces for `spec_crate_rel` starting at `init` and
-/// passes them to `replay`.
-pub(crate) fn run_mbt<R>(
-  spec_crate_rel: &str,
-  init: &str,
-  samples: usize,
-  test_name: &str,
-  replay: impl FnOnce(&[ConfigValue]) -> R,
-) -> R {
-  let traces = load_traces(spec_crate_rel, init, samples, test_name);
+/// The walks of a spec that one test replays.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Walks {
+  /// Path of the spec in this crate.
+  pub(crate) spec: &'static str,
+  pub(crate) main: &'static str,
+  pub(crate) init: &'static str,
+  pub(crate) step: &'static str,
+  pub(crate) samples: usize,
+}
+
+impl Walks {
+  /// The name of the cached trace file: the step, or `init` when the step is the regular one.
+  fn cache_name(&self) -> &'static str {
+    if self.step == "step" {
+      self.init
+    } else {
+      self.step
+    }
+  }
+}
+
+/// Loads dual-mode (`live` / `cache`) Quint ITF traces for `walks` and passes them to `replay`.
+pub(crate) fn run_mbt<R>(walks: Walks, test_name: &str, replay: impl FnOnce(&[ConfigValue]) -> R) -> R {
+  let traces = load_traces(walks, test_name);
   replay(&traces)
 }
 
@@ -138,12 +153,13 @@ fn record_cache_evidence(spec_rel: &str, test_name: &str, steps: usize) {
   file.write_all(line.as_bytes()).expect("write evidence line");
 }
 
-fn load_traces(spec_crate_rel: &str, init: &str, samples: usize, test_name: &str) -> Vec<ConfigValue> {
+fn load_traces(walks: Walks, test_name: &str) -> Vec<ConfigValue> {
   let root = repo_root();
-  let spec_rel = spec_repo_rel(spec_crate_rel);
+  let spec_rel = spec_repo_rel(walks.spec);
   match MbtMode::from_env() {
     | MbtMode::Cache => {
-      let cache_path = root.join(format!("itf-cache/traces/config_resolution_contract/{init}.itf.json"));
+      let stem = Path::new(walks.spec).file_stem().and_then(|stem| stem.to_str()).expect("spec file name");
+      let cache_path = root.join(format!("itf-cache/traces/{stem}/{}.itf.json", walks.cache_name()));
       let raw = fs::read_to_string(&cache_path)
         .unwrap_or_else(|e| panic!("read cached ITF trace {}: {e}", cache_path.display()));
       let parsed = ConfigValue::parse_str(&raw).expect("parse cached ITF JSON");
@@ -152,12 +168,13 @@ fn load_traces(spec_crate_rel: &str, init: &str, samples: usize, test_name: &str
       record_cache_evidence(&spec_rel, test_name, steps);
       traces
     },
-    | MbtMode::Live => run_quint_live(&root, &spec_rel, init, samples),
+    | MbtMode::Live => run_quint_live(&root, &spec_rel, walks),
   }
 }
 
-fn run_quint_live(root: &Path, spec_rel: &str, init: &str, samples: usize) -> Vec<ConfigValue> {
-  let tmp_dir = env::temp_dir().join(format!("fraktor-cfg10-mbt-{}-{init}", std::process::id()));
+fn run_quint_live(root: &Path, spec_rel: &str, walks: Walks) -> Vec<ConfigValue> {
+  let Walks { main, init, step, samples, .. } = walks;
+  let tmp_dir = env::temp_dir().join(format!("fraktor-config-mbt-{}-{main}-{init}-{step}", std::process::id()));
   if tmp_dir.exists() {
     fs::remove_dir_all(&tmp_dir).expect("clean temp dir");
   }
@@ -169,9 +186,9 @@ fn run_quint_live(root: &Path, spec_rel: &str, init: &str, samples: usize) -> Ve
     .args([
       "run",
       "--mbt",
-      "--main=config_resolution",
+      &format!("--main={main}"),
       &format!("--init={init}"),
-      "--step=step",
+      &format!("--step={step}"),
       &format!("--seed={SEED}"),
       &format!("--max-samples={samples}"),
       &format!("--max-steps={MAX_STEPS}"),
@@ -199,7 +216,7 @@ fn run_quint_live(root: &Path, spec_rel: &str, init: &str, samples: usize) -> Ve
     traces.push(ConfigValue::parse_str(&raw).expect("parse generated ITF JSON"));
   }
   fs::remove_dir_all(&tmp_dir).expect("remove temp dir");
-  assert!(!traces.is_empty(), "quint run produced zero ITF traces for `{init}`");
+  assert!(!traces.is_empty(), "quint run produced zero ITF traces for `{init}` and `{step}`");
   traces
 }
 

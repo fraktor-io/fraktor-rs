@@ -7,11 +7,15 @@ use std::collections::BTreeMap;
 
 use fraktor_config_kernel::{resolve::ResolveOptions, value::ConfigValue, Config, ConfigError};
 
-use crate::mbt_support_test::{extract_states, field_bigint, field_str, field_str_map, run_mbt};
+use crate::mbt_support_test::{extract_states, field_bigint, field_str, field_str_map, run_mbt, Walks};
 
 const SPEC: &str = "specs/interface/config_resolution_contract.qnt";
 const POSITIVE_SAMPLES: usize = 30;
 const MUTANT_SAMPLES: usize = 40;
+
+const fn walks(init: &'static str, samples: usize) -> Walks {
+  Walks { spec: SPEC, main: "config_resolution", init, step: "step", samples }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Mismatch {
@@ -150,9 +154,7 @@ fn replay_traces(traces: &[ConfigValue]) -> Result<usize, Mismatch> {
 #[ignore = "runs quint for model-based testing; executed by the quint CI job"]
 fn config_resolution_matches_quint_spec() {
   let checks = run_mbt(
-    SPEC,
-    "init",
-    POSITIVE_SAMPLES,
+    walks("init", POSITIVE_SAMPLES),
     "config_resolution_mbt_test::config_resolution_matches_quint_spec",
     replay_traces,
   )
@@ -164,9 +166,7 @@ fn config_resolution_matches_quint_spec() {
 #[ignore = "runs quint for model-based testing; executed by the quint CI job"]
 fn config_resolution_rejects_skip_cycle_check() {
   let mismatch = run_mbt(
-    SPEC,
-    "initSkipCycleCheck",
-    MUTANT_SAMPLES,
+    walks("initSkipCycleCheck", MUTANT_SAMPLES),
     "config_resolution_mbt_test::config_resolution_rejects_skip_cycle_check",
     replay_traces,
   )
@@ -181,9 +181,7 @@ fn config_resolution_rejects_skip_cycle_check() {
 #[ignore = "runs quint for model-based testing; executed by the quint CI job"]
 fn config_resolution_rejects_optional_missing_fails() {
   let mismatch = run_mbt(
-    SPEC,
-    "initOptionalMissingFails",
-    MUTANT_SAMPLES,
+    walks("initOptionalMissingFails", MUTANT_SAMPLES),
     "config_resolution_mbt_test::config_resolution_rejects_optional_missing_fails",
     replay_traces,
   )
@@ -198,9 +196,7 @@ fn config_resolution_rejects_optional_missing_fails() {
 #[ignore = "runs quint for model-based testing; executed by the quint CI job"]
 fn config_resolution_rejects_reverse_merge_order() {
   let mismatch = run_mbt(
-    SPEC,
-    "initReverseMergeOrder",
-    MUTANT_SAMPLES,
+    walks("initReverseMergeOrder", MUTANT_SAMPLES),
     "config_resolution_mbt_test::config_resolution_rejects_reverse_merge_order",
     replay_traces,
   )
