@@ -142,7 +142,9 @@ DEV_ONLY = {
     EDGE_ADAPTOR_TOKIO: {BUNDLE, PORT, TESTKIT_ITF},
     EDGE_BUNDLE: {BUNDLE},
     STREAM_KERNEL: {BUNDLE, TESTKIT_ITF},
-    STREAM_BUNDLE: {BUNDLE, STREAM_TESTKIT, TESTKIT_ITF, TESTKIT_PBT},
+    # The multi-thread hub contract replay runs its actors on a counting executor and a mailbox of its own, whose
+    # traits (`DispatcherExecutor`, `LockFactory`) are in the port (#2792).
+    STREAM_BUNDLE: {BUNDLE, PORT, STREAM_TESTKIT, TESTKIT_ITF, TESTKIT_PBT},
     # The specs start the actor system that hosts their streams (`StreamSpec.scala:30-44`).
     STREAM_TESTKIT: {KERNEL},
     STREAM_TYPED: {BUNDLE, STREAM_TESTKIT, "fraktor-testkit", TESTKIT_TYPED},
