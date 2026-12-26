@@ -31,7 +31,7 @@ use tokio::{
   time::{advance, pause, resume, timeout, Instant},
 };
 use tokio_rustls::{TlsAcceptor, TlsConnector};
-use tokio_tungstenite::{client_async, tungstenite::Message};
+use tokio_tungstenite::{client_async, tungstenite::Message, WebSocketStream};
 
 use super::{
   super::probe_test::Probe, connect_timeout, greet, send, AcceptMode, Greeted, LinkEvent, LinkServer, OutboundQueue,
@@ -282,9 +282,9 @@ async fn a_tls_connection_that_cannot_say_goodbye_is_reset_after_the_connect_tim
   probe.stop().await;
 }
 
-#[tokio::test]
-async fn a_websocket_device_that_reads_late_gets_the_whole_queue_in_order() {
-  let mut probe = Probe::start("late-websocket-reader");
+/// Serves a WebSocket device whose send queue is full, and waits until the write of it is blocked. Returns
+/// the device, the task, the link, and the bytes of the queue.
+async fn blocked_websocket(probe: &mut Probe) -> (WebSocketStream<TcpStream>, JoinHandle<()>, TokioEdgeLink, Vec<u8>) {
   let (device, gateway) = connected().await;
   let device = async {
     let (mut device, _response) = client_async("ws://localhost/", device).await.expect("upgrade");
@@ -293,17 +293,23 @@ async fn a_websocket_device_that_reads_late_gets_the_whole_queue_in_order() {
   };
   let mode = AcceptMode::default().with_websocket();
   let greeted = greet(gateway, mode, LARGE, Arc::new(Semaphore::new(1)), None);
-  let (mut device, greeted) = tokio::join!(device, greeted);
+  let (device, greeted) = tokio::join!(device, greeted);
   let serving = greeted.expect("a greeting").serve(LARGE, Arc::new(probe.waker()), probe.system_end());
   let connection = tokio::spawn(serving);
-  let mut link = opened(&mut probe).await;
+  let mut link = opened(probe).await;
   let queued = fill(&mut link);
   // The task runs only while this one waits. It writes until the buffers of the sockets are full.
   for _ in 0..1000 {
     yield_now().await;
   }
   assert_eq!(probe.events_so_far().await.len(), 0, "the queue has not been written");
+  (device, connection, link, queued)
+}
 
+#[tokio::test]
+async fn a_websocket_device_that_reads_late_gets_the_whole_queue_in_order() {
+  let mut probe = Probe::start("late-websocket-reader");
+  let (mut device, connection, mut link, queued) = blocked_websocket(&mut probe).await;
   let mut arrived = Vec::new();
   while arrived.len() < queued.len() {
     arrived.extend(device.next().await.expect("the connection goes on").expect("a message").into_data());
@@ -311,6 +317,44 @@ async fn a_websocket_device_that_reads_late_gets_the_whole_queue_in_order() {
   assert!(arrived == queued, "the frames arrive in order");
   link.close();
   connection.await.expect("the connection ends");
+  probe.stop().await;
+}
+
+/// The actor keeps the link, as a session does until the next connection, so only the close message can
+/// end the blocked write.
+#[tokio::test]
+async fn a_websocket_device_that_closes_without_reading_is_reset_after_the_connect_timeout() {
+  let mut probe = Probe::start("closed-websocket");
+  let (mut device, connection, mut link, _queued) = blocked_websocket(&mut probe).await;
+  device.send(Message::Close(None)).await.expect("send");
+  ended(&mut link).await;
+  assert!(!connection.is_finished(), "the answer to the close message has no room");
+
+  pause();
+  timeout(connect_timeout(LARGE) * 2, connection).await.expect("the wait is bounded").expect("the connection ends");
+  drop((device, link));
+  probe.stop().await;
+}
+
+/// The end of the blocked write must leave the borders of the messages intact.
+#[tokio::test]
+async fn a_websocket_device_that_closes_and_then_reads_gets_an_answer_to_its_close_message() {
+  let mut probe = Probe::start("answered-websocket");
+  let (mut device, connection, mut link, queued) = blocked_websocket(&mut probe).await;
+  device.send(Message::Close(None)).await.expect("send");
+  ended(&mut link).await;
+
+  let (mut arrived, mut answered) = (Vec::new(), false);
+  while let Some(message) = device.next().await {
+    match message.expect("an orderly end") {
+      | Message::Close(_) => answered = true,
+      | frame => arrived.extend(frame.into_data()),
+    }
+  }
+  assert!(answered, "the gateway answers the close message");
+  assert!(queued.starts_with(&arrived) && arrived.len() < queued.len(), "{} bytes arrived", arrived.len());
+  connection.await.expect("the connection ends");
+  drop(link);
   probe.stop().await;
 }
 

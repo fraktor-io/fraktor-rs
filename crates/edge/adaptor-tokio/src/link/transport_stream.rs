@@ -34,6 +34,14 @@ impl TransportStream {
     }
   }
 
+  /// Tells whether the peer can end its sending side and still receive. A WebSocket peer cannot.
+  pub(crate) const fn half_closes(&self) -> bool {
+    match self {
+      | Self::Plain(_) | Self::Tls(_) => true,
+      | Self::WebSocket(_) => false,
+    }
+  }
+
   /// Extracts transport metadata used by multi-device authenticators.
   pub(crate) fn peer_info(&self) -> io::Result<EdgePeerInfo> {
     match self {

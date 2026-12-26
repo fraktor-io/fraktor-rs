@@ -280,7 +280,8 @@ impl Greeted {
   /// every other device once the actor has gone.
   ///
   /// A WebSocket device cannot end only its sending side. Once it has closed, the frames that are
-  /// still in the send queue are lost.
+  /// still in the send queue are lost, and a write that it holds up is given up at once. Its close
+  /// message is answered within the connect timeout, or the connection is reset.
   async fn serve(self, profile: EdgeProfile, waker: Arc<LinkWaker>, system: SystemEnd) {
     let Self { first, device_id: _, mut connection, mut reader, offer } = self;
     let (inbound, received) = channel(inbound_frames(profile) + CHUNK_FRAMES);
@@ -300,7 +301,9 @@ impl Greeted {
       return;
     };
     let system_end = system.clone();
-    let ctx = ServeContext { handed_over, reader, outbound, given_up, queue, inbound, profile, waker, system };
+    let half_closes = transport.half_closes();
+    let ctx =
+      ServeContext { handed_over, reader, outbound, given_up, queue, inbound, profile, waker, system, half_closes };
     let (closes, restored) = match transport {
       | TransportStream::Plain(mut tcp) => {
         let (mut read, mut write) = tcp.split();
@@ -341,11 +344,14 @@ struct ServeContext {
   profile: EdgeProfile,
   waker: Arc<LinkWaker>,
   system: SystemEnd,
+  /// Whether the device still takes frames after it has ended its sending side.
+  half_closes: bool,
 }
 
 impl ServeContext {
   async fn run<R: AsyncRead + Unpin, W: AsyncWrite + Unpin>(self, read: &mut R, write: &mut W) -> bool {
-    let Self { handed_over, reader, outbound, mut given_up, queue, inbound, profile, waker, system } = self;
+    let Self { handed_over, reader, outbound, mut given_up, queue, inbound, profile, waker, system, half_closes } =
+      self;
     let mut sending = pin!(send(outbound, write, EdgeWireCodec::new(profile), &waker));
     let end = select! {
       // A link that is gone also ends the other two, so its end must count first.
@@ -362,7 +368,7 @@ impl ServeContext {
     waker.wake();
     match end {
       | Err(NOT_A_FRAME | ACTOR_GONE) => false,
-      | Err(DEVICE_ENDED) => select! {
+      | Err(DEVICE_ENDED) if half_closes => select! {
         // The link lets go of the queue when it reports the end or is dropped, so the queue ends after
         // its last frame.
         _ = sending => true,
