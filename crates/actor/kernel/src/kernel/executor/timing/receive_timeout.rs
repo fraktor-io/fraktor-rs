@@ -222,8 +222,8 @@ impl SharedTables {
       return;
     }
     let key = actor.key();
-    if let Some(node) = actor.actor_node().filter(|node| node.is_active()) {
-      node.activity().note_receive_timeout_set();
+    if let Some(activity) = actor.actor_node().filter(|node| node.is_active()).and_then(|node| node.activity()) {
+      activity.note_receive_timeout_set();
     }
     let runs_on_threads =
       actor.mailbox_endpoint().is_some_and(|mailbox| mailbox.pool_slot().is_some() || mailbox.runs_on_calling_thread());

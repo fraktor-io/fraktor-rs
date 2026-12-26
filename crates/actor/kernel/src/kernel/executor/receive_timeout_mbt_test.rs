@@ -629,7 +629,10 @@ impl ReceiveTimeoutDriver {
   /// Reads the cell's record that the actor set a receive timeout, as the
   /// executor's node of the actor shares it.
   fn receive_timeout_recorded(&self) -> bool {
-    self.actor.actor_node().is_some_and(|node| node.is_active() && node.activity().receive_timeout_set())
+    self
+      .actor
+      .actor_node()
+      .is_some_and(|node| node.is_active() && node.activity().is_some_and(|activity| activity.receive_timeout_set()))
   }
 
   fn current_deadline(&self) -> Option<Duration> {

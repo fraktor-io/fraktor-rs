@@ -137,8 +137,7 @@ impl Executor {
 
 impl CellLocalState {
   pub(crate) fn unlimited() -> Self {
-    let watching = Arc::new(Watching::new(&StdLockFactory));
-    Self::new((CapacityLimit::Unlimited, CapacityLimit::Unlimited), watching)
+    Self::new((CapacityLimit::Unlimited, CapacityLimit::Unlimited), Arc::new(CellActivity::new()))
   }
 }
 
@@ -160,7 +159,8 @@ impl SharedTables {
   /// Returns whether `target` runs a frame: its cell is out of its mailbox
   /// while it handles a message or runs a hook.
   pub(super) fn is_running(&self, target: &ActorRef) -> bool {
-    self.is_local(target) && target.actor_node().is_some_and(|node| node.activity().runs_frame())
+    self.is_local(target)
+      && target.actor_node().is_some_and(|node| node.activity().is_some_and(|activity| activity.runs_frame()))
   }
 
   pub(super) fn collect_branch_actors(root: &ActorRef) -> Vec<ActorRef> {
@@ -1187,7 +1187,7 @@ fn unstash_all_recounts_terminated_notices_without_double_counting_duplicates() 
   let watchee_b = executor.try_spawn_user(Props::new(|| Guardian), None).unwrap();
   executor.run_until_idle();
 
-  let watching = Watching::new(&StdLockFactory);
+  let watching = Watching::new();
   let notice_a = Terminated::new(watchee_a.clone(), true, false);
   executor.stash(owner.clone(), 1, Message::new(notice_a.clone()), watchee_a.clone());
   executor.stash(owner.clone(), 2, Message::new(notice_a), watchee_a);
@@ -1268,7 +1268,7 @@ fn unstash_all_accounts_for_partially_enqueued_terminated_when_reentrant_dead_le
     });
   bus.subscribe(Some(suppressed_collector), EventClass::of::<SuppressedDeadLetter>());
 
-  let watching = Watching::new(&StdLockFactory);
+  let watching = Watching::new();
   let notice_a = Terminated::new(watchee_a.clone(), true, false);
   let notice_b = Terminated::new(watchee_b.clone(), true, false);
   executor.stash(owner.clone(), 1, Message::new("overflow-trigger"), owner.clone());
@@ -1471,7 +1471,7 @@ fn unstash_counts_terminated_accepted_by_a_custom_deque_that_refuses_the_newest(
     let notice = Terminated::new(watchee.clone(), true, false);
     executor.stash(owner.clone(), delivery, Message::new(notice), watchee.clone());
   }
-  let watching = Watching::new(&StdLockFactory);
+  let watching = Watching::new();
   executor.unstash_all(&owner, &watching);
 
   assert!(watching.take_terminated(&oldest.watch_key()).is_some_and(|notice| notice.is_queued()));
@@ -2410,7 +2410,7 @@ fn stashing_the_newest_stashed_delivery_again_is_refused_and_another_delivery_is
 
   assert!(again.is_err());
   executor.stash(owner.clone(), 2, Message::new("b"), sender.clone());
-  let watching = Watching::new(&StdLockFactory);
+  let watching = Watching::new();
   executor.unstash_all(&owner, &watching);
   executor.stash(owner.clone(), 2, Message::new("b"), sender);
   assert_eq!(executor.mailbox_of(&owner).and_then(|mailbox| mailbox.with_cell(|c| c.stash().len())), Some(1));
@@ -9484,7 +9484,7 @@ mod stage4c2_tests {
     // Register watch on watcher cell, then send Watch directly through ActorRef::send_system_message
     // without touching Executor::send_system_message.
     executor.mailbox_of(&watcher).unwrap().with_cell_mut(|cell| {
-      assert!(matches!(cell.watching().register(&target, None), Registration::New));
+      assert!(matches!(cell.watching().register(&StdLockFactory, &target, None), Registration::New));
     });
     assert!(target
       .send_system_message(SystemMessage::Watch { watchee: target.clone(), watcher: watcher.clone() })
