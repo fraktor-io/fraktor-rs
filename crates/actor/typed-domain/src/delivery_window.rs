@@ -42,6 +42,28 @@ impl DeliveryWindow {
     Self { confirmed: 0, through: first.saturating_sub(1).saturating_add(size as u64), first }
   }
 
+  /// Opens the configured window at `seq` for a consumer that associates
+  /// without resending. Only a message that is marked as the `first` one makes
+  /// its confirmation advertise at once, so an unmarked one leaves no first
+  /// sequence (`ConsumerControllerImpl.scala:376-391, 565-575`).
+  #[must_use]
+  pub const fn open_without_resend(seq: u64, size: u32, first: bool) -> Self {
+    let window = Self::open_at(seq, size);
+    if first {
+      window
+    } else {
+      Self { first: 0, ..window }
+    }
+  }
+
+  /// Requests half a window, rounded down, after the last message that arrived.
+  /// A consumer that does not ask for a resend retries its request this way
+  /// (`ConsumerControllerImpl.scala:726`).
+  #[must_use]
+  pub const fn retry_without_resend(self, received: u64, size: u32) -> Self {
+    Self { through: received.saturating_add((size / 2) as u64), ..self }
+  }
+
   /// Advertises the first confirmation, then extends demand by half a window,
   /// rounded down, whenever that many slots remain.
   ///

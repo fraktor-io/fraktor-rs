@@ -106,6 +106,30 @@ def delivery_arrival.DeliveryArrival.decide
       then ok delivery_arrival.DeliveryArrival.ResendAll
       else ok delivery_arrival.DeliveryArrival.Discard
 
+/-- [fraktor_actor_typed_domain::delivery_arrival::{fraktor_actor_typed_domain::delivery_arrival::DeliveryArrival}::decide_without_resend]:
+    Source: 'crates/actor/typed-domain/src/delivery_arrival.rs', lines 87:2-105:3
+    Visibility: public -/
+def delivery_arrival.DeliveryArrival.decide_without_resend
+  (received : Std.U64) (seq : Std.U64) (first : Bool) (associated : Bool)
+  (registering : Bool) :
+  Result delivery_arrival.DeliveryArrival
+  := do
+  if associated
+  then
+    if received = 0#u64
+    then ok delivery_arrival.DeliveryArrival.Associate
+    else
+      if registering
+      then ok delivery_arrival.DeliveryArrival.Discard
+      else
+        if seq > received
+        then ok delivery_arrival.DeliveryArrival.Next
+        else
+          if first
+          then ok delivery_arrival.DeliveryArrival.RetryRequest
+          else ok delivery_arrival.DeliveryArrival.Discard
+  else ok delivery_arrival.DeliveryArrival.Associate
+
 /-- [fraktor_actor_typed_domain::delivery_demand::DeliveryDemand]
     Source: 'crates/actor/typed-domain/src/delivery_demand.rs', lines 22:0-31:1
     Visibility: public -/
@@ -164,6 +188,21 @@ def delivery_demand.DeliveryDemand.request
       else ok { acknowledged with through, requested := false }
   else ok acknowledged
 
+/-- [fraktor_actor_typed_domain::delivery_demand::{fraktor_actor_typed_domain::delivery_demand::DeliveryDemand}::limit_without_resend]:
+    Source: 'crates/actor/typed-domain/src/delivery_demand.rs', lines 78:2-85:3
+    Visibility: public -/
+def delivery_demand.DeliveryDemand.limit_without_resend
+  (self : delivery_demand.DeliveryDemand) (confirmed : Std.U64)
+  (through : Std.U64) :
+  Result Std.U64
+  := do
+  let next ← lift (core.num.U64.saturating_add self.sent 1#u64)
+  if through <= next
+  then
+    let i ← lift (core.num.U64.saturating_sub through confirmed)
+    ok (core.num.U64.saturating_add next i)
+  else ok through
+
 /-- [fraktor_actor_typed_domain::delivery_stash::DeliveryStash]
     Source: 'crates/actor/typed-domain/src/delivery_stash.rs', lines 23:0-32:1
     Visibility: public -/
@@ -197,6 +236,17 @@ def delivery_stash.DeliveryStash.decide
     then ok delivery_stash.DeliveryStash.DropFull
     else ok delivery_stash.DeliveryStash.Stash
 
+/-- [fraktor_actor_typed_domain::delivery_stash::{fraktor_actor_typed_domain::delivery_stash::DeliveryStash}::is_drained]:
+    Source: 'crates/actor/typed-domain/src/delivery_stash.rs', lines 53:2-55:3
+    Visibility: public -/
+def delivery_stash.DeliveryStash.is_drained
+  (stash_len : Std.U32) (received : Std.U64) (confirmed : Std.U64) :
+  Result Bool
+  := do
+  if stash_len = 0#u32
+  then ok (received = confirmed)
+  else ok false
+
 /-- [fraktor_actor_typed_domain::delivery_window::DeliveryWindow]
     Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 22:0-30:1
     Visibility: public -/
@@ -225,8 +275,33 @@ def delivery_window.DeliveryWindow.open_at
   let i2 ← lift (core.num.U64.saturating_add i i1)
   ok { confirmed := 0#u64, through := i2, first }
 
+/-- [fraktor_actor_typed_domain::delivery_window::{fraktor_actor_typed_domain::delivery_window::DeliveryWindow}::open_without_resend]:
+    Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 50:2-57:3
+    Visibility: public -/
+def delivery_window.DeliveryWindow.open_without_resend
+  (seq : Std.U64) (size : Std.U32) (first : Bool) :
+  Result delivery_window.DeliveryWindow
+  := do
+  let window ← delivery_window.DeliveryWindow.open_at seq size
+  if first
+  then ok window
+  else ok { window with first := 0#u64 }
+
+/-- [fraktor_actor_typed_domain::delivery_window::{fraktor_actor_typed_domain::delivery_window::DeliveryWindow}::retry_without_resend]:
+    Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 63:2-65:3
+    Visibility: public -/
+def delivery_window.DeliveryWindow.retry_without_resend
+  (self : delivery_window.DeliveryWindow) (received : Std.U64) (size : Std.U32)
+  :
+  Result delivery_window.DeliveryWindow
+  := do
+  let i ← size / 2#u32
+  let i1 ← lift (UScalar.cast .U64 i)
+  let i2 ← lift (core.num.U64.saturating_add received i1)
+  ok { self with through := i2 }
+
 /-- [fraktor_actor_typed_domain::delivery_window::{fraktor_actor_typed_domain::delivery_window::DeliveryWindow}::confirm]:
-    Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 53:2-62:3
+    Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 75:2-84:3
     Visibility: public -/
 def delivery_window.DeliveryWindow.confirm
   (self : delivery_window.DeliveryWindow) (seq : Std.U64) (size : Std.U32) :
@@ -248,7 +323,7 @@ def delivery_window.DeliveryWindow.confirm
     else ok self
 
 /-- [fraktor_actor_typed_domain::delivery_window::{fraktor_actor_typed_domain::delivery_window::DeliveryWindow}::is_request_valid]:
-    Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 67:2-69:3
+    Source: 'crates/actor/typed-domain/src/delivery_window.rs', lines 89:2-91:3
     Visibility: public -/
 def delivery_window.DeliveryWindow.is_request_valid
   (self : delivery_window.DeliveryWindow) : Result Bool := do

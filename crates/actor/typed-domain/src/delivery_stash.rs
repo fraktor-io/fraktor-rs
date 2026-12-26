@@ -45,4 +45,12 @@ impl DeliveryStash {
       Self::Stash
     }
   }
+
+  /// Whether a controller that was told to stop has nothing left to deliver:
+  /// its stash is empty and the last received message is confirmed
+  /// (`ConsumerControllerImpl.scala:594, 703`).
+  #[must_use]
+  pub const fn is_drained(stash_len: u32, received: u64, confirmed: u64) -> bool {
+    stash_len == 0 && received == confirmed
+  }
 }
