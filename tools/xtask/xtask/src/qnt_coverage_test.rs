@@ -288,6 +288,127 @@ fn a_path_selects_specs_and_a_bad_cache_is_an_error() {
   assert_eq!(empty, "`itf-cache/traces/door_impl/empty.itf.json` holds no state");
 }
 
+/// The spec error stays in the report, but a cached file that is gone still fails the scan.
+#[test]
+fn an_unparsed_spec_does_not_hide_an_unreadable_trace() {
+  let mut fixture = Fixture::new(SPEC, "module door { # }");
+  fixture.trace("door_impl/init", SPEC, &json!({ "states": [{}] }));
+  assert!(fixture.scan().specs[0].error.is_some());
+  fixture.entries["door_impl/init"]["trace"] = json!("itf-cache/traces/gone.itf.json");
+  let error = fixture.scan_at(None).expect_err("a missing trace");
+  assert!(error.starts_with("cannot read `itf-cache/traces/gone.itf.json`"), "{error}");
+}
+
+#[test]
+fn a_mutant_word_before_the_slash_of_an_id_counts() {
+  let mut fixture = Fixture::new(SPEC, DOOR);
+  let states = json!({ "states": [door_state(&variant("Closed"), "Quiet", "Init")] });
+  fixture.trace("mutant_case/init", SPEC, &states);
+  let spec = fixture.scan().specs.remove(0);
+  assert_eq!((spec.trace_count, spec.mutant_trace_count), (0, 1));
+}
+
+/// Only one of two modules fires `Fire`, and the report says which one does not.
+#[test]
+fn an_action_name_of_two_types_is_reported_with_its_type() {
+  let text = r"
+module left { type Action = Init | Fire | Rest var lastAction: Action }
+module right { type Action = Init | Fire var lastAction: Action }
+";
+  for (fires, other, missed) in [("left", "right", "right::Action::Fire"), ("right", "left", "left::Action::Fire")] {
+    let mut fixture = Fixture::new(SPEC, text);
+    let states = |names: &[&str]| {
+      let states: Vec<_> = names.iter().map(|name| json!({ "lastAction": variant(name) })).collect();
+      json!({ "states": states })
+    };
+    fixture.trace("door_impl/fires", SPEC, &states(&["Init", "Fire"]));
+    fixture.trace("door_impl/other", SPEC, &states(&["Init"]));
+    fixture.entries["door_impl/fires"]["main"] = json!(fires);
+    fixture.entries["door_impl/other"]["main"] = json!(other);
+    let report = fixture.scan();
+    let mut unfired = report.specs[0].unfired_actions.clone();
+    unfired.sort();
+    assert_eq!(unfired, ["Rest", missed]);
+    assert!(report.to_text().contains(missed), "{}", report.to_text());
+  }
+}
+
+/// `kinds` is imported for a type only, so no trace has its `lastAction`.
+#[test]
+fn an_imported_action_variable_counts_only_when_a_trace_shows_it() {
+  let main = r#"
+module door {
+  import kinds.Lamp from "../interface/kinds_contract"
+  var lamp: Lamp
+  action push = lamp' = lamp
+  action lock = lamp' = lamp
+  action step = any { push, lock }
+}
+"#;
+  let kinds = r"
+module kinds {
+  type Lamp = On | Off
+  type Mode = Quiet | Loud
+  type Action = Go(Mode) | Stop
+  var mode: Mode
+  var lastAction: Action
+}
+";
+  let mut fixture = Fixture::new(SPEC, main);
+  fixture.write("crates/demo/kernel/specs/interface/kinds_contract.qnt", kinds);
+  let hidden = json!({ "mbt::actionTaken": "push", "lamp": variant("On") });
+  fixture.trace("door_impl/init", SPEC, &json!({ "states": [hidden] }));
+  let spec = fixture.scan().specs.remove(0);
+  assert_eq!(serde_json::to_value(spec.action_source).expect("JSON"), "action_taken");
+  assert_eq!(spec.unfired_actions, ["lock"]);
+
+  let go = json!({ "tag": "Go", "value": variant("Loud") });
+  let shown = json!({ "lamp": variant("On"), "mode": variant("Quiet"), "lastAction": go });
+  fixture.trace("door_impl/init", SPEC, &json!({ "states": [shown] }));
+  let spec = fixture.scan().specs.remove(0);
+  assert_eq!(serde_json::to_value(spec.action_source).expect("JSON"), "variable");
+  assert_eq!(spec.unfired_actions, ["Stop"]);
+  assert_eq!(spec.unreached_state_variants, ["Lamp::Off", "Mode::Loud"], "the payload of an action is no state");
+}
+
+/// `r` is an instance here, and an action only in a module that the clause does not name.
+#[test]
+fn a_qualified_action_is_the_one_its_instance_declares() {
+  let main = r#"
+module door {
+  import rules as r from "../interface/rules_contract"
+  action step = any { r::push, r::lock }
+}
+"#;
+  let rules = "module unused { action r = true } module rules { var n: int action push = n' = 1 action lock = n' = 0 }";
+  let mut fixture = Fixture::new(SPEC, main);
+  fixture.write("crates/demo/kernel/specs/interface/rules_contract.qnt", rules);
+  let state = json!({ "mbt::actionTaken": "push", "n": { "#bigint": "1" } });
+  fixture.trace("door_impl/init", SPEC, &json!({ "states": [state] }));
+  let spec = fixture.scan().specs.remove(0);
+  assert_eq!((spec.actions_declared, spec.actions_fired), (2, 1));
+  assert_eq!(spec.unfired_actions, ["lock"]);
+}
+
+/// Quint calls the variable of `b` `x` in both cases, also behind an import without an export.
+#[test]
+fn a_clause_that_opens_another_name_does_not_supply_a_variable() {
+  let a = "module a { type Phase = Closed | Open val marker = 3 var x: Phase }";
+  let b = "module b { type Phase = Waiting | Done var x: Phase }";
+  let steps = r#"module steps { import b.* from "./b" }"#;
+  for clause in [r#"import b.* from "./b""#, r#"import steps.* from "./steps""#] {
+    let mut fixture =
+      Fixture::new("specs/door.qnt", &format!(r#"module door {{ import a.marker from "./a" {clause} }}"#));
+    fixture.write("specs/a.qnt", a);
+    fixture.write("specs/b.qnt", b);
+    fixture.write("specs/steps.qnt", steps);
+    fixture.trace("door/init", "specs/door.qnt", &json!({ "states": [{ "x": variant("Done") }] }));
+    let report = fixture.scan_at(Some("specs/door.qnt")).expect("a report");
+    assert_eq!(report.specs[0].unreached_state_variants, ["Phase::Waiting"], "{clause}");
+    assert_eq!(report.specs[0].state_variants_reached, 1, "{clause}");
+  }
+}
+
 #[test]
 fn arguments_are_checked() {
   let parse = |args: &[&str]| parse_args(&args.iter().map(ToString::to_string).collect::<Vec<_>>());

@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The declarations of one `.qnt` file that coverage needs: types, state variables and actions.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+  collections::{BTreeMap, BTreeSet},
+  mem,
+};
 
 use crate::qnt_imports::{extract_direct_imports, lex_quint, parse_import_export, Token};
 
@@ -53,26 +56,28 @@ pub(super) struct Import {
 
 #[derive(Debug, Default)]
 pub(super) struct Module {
-  pub(super) name:    String,
-  pub(super) imports: Vec<Import>,
-  pub(super) types:   BTreeMap<String, TypeDecl>,
-  pub(super) vars:    BTreeMap<String, Ty>,
+  pub(super) name:         String,
+  pub(super) imports:      Vec<Import>,
+  pub(super) types:        BTreeMap<String, TypeDecl>,
+  pub(super) vars:         BTreeMap<String, Ty>,
+  pub(super) actions:      BTreeSet<String>,
+  /// Each alternative of each `any { .. }`.
+  pub(super) alternatives: Vec<Alternative>,
 }
 
 #[derive(Debug, Default)]
 pub(super) struct SpecSource {
   /// The files that the clauses of all modules name.
-  pub(super) imports:      Vec<String>,
-  pub(super) modules:      Vec<Module>,
-  pub(super) actions:      BTreeSet<String>,
-  /// The identifiers of each alternative of each `any { .. }`, with the action that holds it.
-  pub(super) alternatives: Vec<Alternative>,
+  pub(super) imports: Vec<String>,
+  pub(super) modules: Vec<Module>,
 }
 
 #[derive(Debug)]
 pub(super) struct Alternative {
-  pub(super) owner:  String,
-  pub(super) idents: Vec<String>,
+  /// The action that holds the block.
+  pub(super) owner: String,
+  /// The names in it, `[r, push]` for `r::push`.
+  pub(super) names: Vec<Vec<String>>,
 }
 
 impl SpecSource {
@@ -155,16 +160,17 @@ impl SpecSource {
 
   fn action_decl(&mut self, cursor: &mut Cursor<'_>) -> Option<()> {
     let owner = cursor.ident()?;
+    let module = self.modules.last_mut()?;
     let body = &cursor.tokens[cursor.at..];
     let end = body.iter().position(starts_declaration).unwrap_or(body.len());
     let body = &body[..end];
     for (at, pair) in body.windows(2).enumerate() {
       if is_ident(&pair[0], "any") && is_symbol(&pair[1], "{") {
         let found = split_alternatives(&body[at + 2..]);
-        self.alternatives.extend(found.into_iter().map(|idents| Alternative { owner: owner.clone(), idents }));
+        module.alternatives.extend(found.into_iter().map(|names| Alternative { owner: owner.clone(), names }));
       }
     }
-    self.actions.insert(owner);
+    module.actions.insert(owner);
     cursor.at += end;
     Some(())
   }
@@ -176,11 +182,13 @@ fn starts_declaration(token: &Token) -> bool {
   keywords.iter().any(|keyword| is_ident(token, keyword))
 }
 
-/// The identifiers of each comma-separated alternative up to the brace that closes the block.
-fn split_alternatives(tokens: &[Token]) -> Vec<Vec<String>> {
-  let mut alternatives = vec![Vec::new()];
+/// The names in each comma-separated alternative up to the brace that closes the block.
+fn split_alternatives(tokens: &[Token]) -> Vec<Vec<Vec<String>>> {
+  let mut alternatives: Vec<Vec<Vec<String>>> = vec![Vec::new()];
   let mut depth = 0usize;
+  let mut qualified = false;
   for token in tokens {
+    let after_qualifier = mem::replace(&mut qualified, is_symbol(token, "::"));
     match token {
       | Token::Symbol(symbol) => match symbol.as_str() {
         | "{" | "(" | "[" => depth += 1,
@@ -189,7 +197,13 @@ fn split_alternatives(tokens: &[Token]) -> Vec<Vec<String>> {
         | "," if depth == 0 => alternatives.push(Vec::new()),
         | _ => {},
       },
-      | Token::Ident(name) => alternatives.last_mut().into_iter().for_each(|idents| idents.push(name.clone())),
+      | Token::Ident(name) => {
+        let Some(names) = alternatives.last_mut() else { continue };
+        match names.last_mut() {
+          | Some(path) if after_qualifier => path.push(name.clone()),
+          | _ => names.push(vec![name.clone()]),
+        }
+      },
       | _ => {},
     }
   }

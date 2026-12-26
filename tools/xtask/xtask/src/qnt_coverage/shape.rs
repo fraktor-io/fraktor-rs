@@ -20,6 +20,13 @@ pub(super) struct Variant {
   pub(super) name: String,
 }
 
+/// A variant that a trace shows, with the sum types whose payloads hold it.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct Sighting {
+  pub(super) variant: Variant,
+  pub(super) inside:  Vec<TypeId>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Shape {
   Sum {
@@ -124,38 +131,41 @@ impl Shape {
     }
   }
 
-  /// Adds the variants that `value` shows.
-  pub(super) fn walk(&self, value: &Value, actions: &BTreeSet<TypeId>, seen: &mut BTreeSet<Variant>) {
+  /// Adds the variants that `value` shows. `inside` names the sum types around it.
+  pub(super) fn walk(&self, value: &Value, inside: &mut Vec<TypeId>, seen: &mut BTreeSet<Sighting>) {
     match self {
       | Shape::Record(fields) => {
         for (name, shape) in fields {
-          value.get(name).into_iter().for_each(|value| shape.walk(value, actions, seen));
+          value.get(name).into_iter().for_each(|value| shape.walk(value, inside, seen));
         }
       },
       | Shape::Tuple(shapes) => {
         for (shape, value) in shapes.iter().zip(items(value.get("#tup").unwrap_or(value))) {
-          shape.walk(value, actions, seen);
+          shape.walk(value, inside, seen);
         }
       },
       | Shape::Map(key_shape, value_shape) => {
         for pair in items(value.get("#map").unwrap_or(value)) {
           if let [key, value] = items(pair) {
-            key_shape.walk(key, actions, seen);
-            value_shape.walk(value, actions, seen);
+            key_shape.walk(key, inside, seen);
+            value_shape.walk(value, inside, seen);
           }
         }
       },
       | Shape::Items(shapes) => {
         for shape in shapes {
-          items(value.get("#set").unwrap_or(value)).iter().for_each(|value| shape.walk(value, actions, seen));
+          items(value.get("#set").unwrap_or(value)).iter().for_each(|value| shape.walk(value, inside, seen));
         }
       },
       | Shape::Sum { id, payloads } => {
         let Some(tag) = value.get("tag").unwrap_or(value).as_str() else { return };
         let Some(payload) = payloads.get(tag) else { return };
-        seen.insert(Variant { ty: id.clone(), name: tag.to_owned() });
-        if let (Some(shape), Some(value), false) = (payload, value.get("value"), actions.contains(id)) {
-          shape.walk(value, actions, seen);
+        let variant = Variant { ty: id.clone(), name: tag.to_owned() };
+        seen.insert(Sighting { variant, inside: inside.clone() });
+        if let (Some(shape), Some(value)) = (payload, value.get("value")) {
+          inside.push(id.clone());
+          shape.walk(value, inside, seen);
+          inside.pop();
         }
       },
     }

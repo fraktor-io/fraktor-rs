@@ -14,6 +14,9 @@ struct Scope<'a> {
   links:  Vec<Link<'a>>,
 }
 
+/// Whether a module itself declares a name, as a type or as an action.
+type Declares = fn(&Module, &str) -> bool;
+
 /// An `import` or `export` clause with the module it names.
 struct Link<'a> {
   clause: &'a Import,
@@ -73,21 +76,36 @@ impl<'a> Scopes<'a> {
 
   /// The module that declares the type that `path` names inside the module `from`.
   pub(super) fn type_named(&self, from: ModuleId, path: &[String]) -> Option<(ModuleId, &'a TypeDecl)> {
-    let id = self.declaring(from, path, false, self.scopes.len())?;
+    let id = self.declaring(from, path, |module, name| module.types.contains_key(name))?;
     Some((id, self.module(id).types.get(path.last()?)?))
   }
 
+  /// The module that declares the action that `path` names inside the module `from`.
+  pub(super) fn action_named(&self, from: ModuleId, path: &[String]) -> Option<ModuleId> {
+    self.declaring(from, path, |module, name| module.actions.contains(name))
+  }
+
+  fn declaring(&self, from: ModuleId, path: &[String], declares: Declares) -> Option<ModuleId> {
+    self.declaring_within(from, path, declares, false, self.scopes.len())
+  }
+
   /// `budget` ends the search in a cycle of exports, which Quint rejects.
-  fn declaring(&self, from: ModuleId, path: &[String], outside: bool, budget: usize) -> Option<ModuleId> {
+  fn declaring_within(
+    &self,
+    from: ModuleId,
+    path: &[String],
+    declares: Declares,
+    outside: bool,
+    budget: usize,
+  ) -> Option<ModuleId> {
+    let search = |link: &Link<'_>, path| self.declaring_within(link.target, path, declares, true, budget - 1);
     let links = || self.scopes[from].links.iter().filter(|link| !outside || link.clause.exported);
     match path {
-      | [name] if self.module(from).types.contains_key(name) => Some(from),
-      | [name] if budget > 0 => {
-        links().filter(|link| link.opens(name)).find_map(|link| self.declaring(link.target, path, true, budget - 1))
-      },
+      | [name] if declares(self.module(from), name) => Some(from),
+      | [name] if budget > 0 => links().filter(|link| link.opens(name)).find_map(|link| search(link, path)),
       | [instance, rest @ ..] if budget > 0 => {
         let named = self.scopes[from].links.iter().filter(|link| link.is_called(instance));
-        named.into_iter().find_map(|link| self.declaring(link.target, rest, true, budget - 1))
+        named.into_iter().find_map(|link| search(link, rest))
       },
       | _ => None,
     }
@@ -125,15 +143,21 @@ impl<'a> Scopes<'a> {
     self.nearest_var(from, var)
   }
 
-  /// The module that declares `var`, searched along the clauses from the closest one.
+  /// The module that declares `var`. The clauses that open the name go first. The others follow,
+  /// because a trace also shows the variables that only an imported action uses.
   fn nearest_var(&self, from: ModuleId, var: &str) -> Option<ModuleId> {
+    self.nearest_var_along(from, var, |link| link.opens(var)).or_else(|| self.nearest_var_along(from, var, |_| true))
+  }
+
+  /// Searches along the clauses that `follows` accepts, from the closest one.
+  fn nearest_var_along(&self, from: ModuleId, var: &str, follows: impl Fn(&Link<'_>) -> bool) -> Option<ModuleId> {
     let mut visited = BTreeSet::from([from]);
     let mut queue = VecDeque::from([from]);
     while let Some(id) = queue.pop_front() {
       if self.module(id).vars.contains_key(var) {
         return Some(id);
       }
-      let targets = self.scopes[id].links.iter().map(|link| link.target);
+      let targets = self.scopes[id].links.iter().filter(|link| follows(link)).map(|link| link.target);
       queue.extend(targets.filter(|target| visited.insert(*target)));
     }
     None
