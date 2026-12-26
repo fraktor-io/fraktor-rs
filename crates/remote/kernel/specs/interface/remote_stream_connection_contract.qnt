@@ -152,7 +152,7 @@ module remote_stream_connection_contract {
   // Pekko 9fbd2283b1cf701c90a1223bf621942c191db61f remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:122-157
   action init: bool = state' = initial
 
-  // fraktor-added: a new connection of the model or of a mutant, after the last one is over.
+  // fraktor-added: a new connection after the last one is over. `after` gives its first state.
   action attempt(after: (State, Transport, Role) => State): bool = {
     nondet transport = Set(Plain, Tls).oneOf()
     nondet role = Set(Outbound, Inbound).oneOf()
@@ -176,7 +176,7 @@ module remote_stream_connection_contract {
     }
   }
 
-  // fraktor-added: a session that the engine provider refuses, in the model or in a mutant.
+  // fraktor-added: a session that the engine provider refuses. `after` gives the state it leaves.
   action attemptSession(after: (State, Role) => State): bool = {
     nondet role = Set(Outbound, Inbound).oneOf()
     all {
