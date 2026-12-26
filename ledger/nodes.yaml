@@ -26618,7 +26618,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: 'Five of the twelve cases (lines 180, 187, 210, 274 and 289) are ported (#2803). The scenarios of lines 153 and 158 run for every message that the workspace has, and are not counted until Done and the exceptions of ThrowableSupport arrive (#2933). The four ActorInitializationException cases (lines 216-272) are not counted because the exception has no actor and no cause yet (#2933). The Config case (line 163) has no serializer for Config.'
+    reason: 'Five of the twelve cases (lines 180, 187, 210, 274 and 289) are ported (#2803). The scenarios of lines 153 and 158 run for every message that the workspace has, with Done and the exceptions of ThrowableSupport among them. They are not counted because the workspace has no Optional, NotUsed, cluster heartbeat, RemoteScope and RemoteRouterConfig to send yet (#2933). The four ActorInitializationException cases (lines 216-272) are not counted because the exception has no actor and no cause yet (#2933). The Config case (line 163) has no serializer for Config.'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor']
     premise_flags: ['java-serialization']
@@ -26642,7 +26642,7 @@ nodes:
       reason: 'The Option and ActorRef scenarios of lines 100-150 (#2803).'
     - test: messages_without_content
       kind: auxiliary
-      reason: 'The PoisonPill, Kill and LocalScope scenarios of lines 100-150 (#2803).'
+      reason: 'The PoisonPill, Kill, LocalScope and Done scenarios of lines 100-150 (#2803, #2933).'
     - test: status_and_status_reply
       kind: auxiliary
       reason: 'The Status and StatusReply scenarios of lines 100-150 (#2803).'

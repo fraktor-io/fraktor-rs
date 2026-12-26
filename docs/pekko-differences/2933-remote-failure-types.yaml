@@ -1,15 +1,23 @@
 category: Temporary difference (types not ported yet)
 topic: What crosses the wire of a failure
-pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/serialization/MiscMessageSerializer.scala:159-164, 419-430, 527-541; ThrowableSupport.scala; WrappedPayloadSupport.scala:60-85; SystemMessageSerializer.scala:31-37, 104-112'
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/serialization/MiscMessageSerializer.scala:159-164, 419-430, 527-541; ThrowableSupport.scala:46-53, 77, 93-97, 102-124; SystemMessageSerializer.scala:31-37, 104-112; actor/src/main/scala/org/apache/pekko/pattern/AskSupport.scala:39-42'
 current_behavior: >-
-  Pekko writes an exception that is bound to MiscMessageSerializer with its class name, message, cause, and
-  stack trace, and replaces one without a serializer by ThrowableNotSerializableException.
-  Here ThrowableSupport is missing, so every failure except ActorInitializationError and
-  ThrowableNotSerializableException is replaced. ActorInitializationError carries only its text: it is
-  written without the actor and with a null cause, and both are ignored when Pekko sends them.
-  SystemMessage::Create carries no failure, so a Create with one is refused as not serializable.
+  ThrowableSupport is ported: a failure crosses the wire with its class name, message and cause, and one
+  that the receiver cannot rebuild becomes a ThrowableNotSerializableException. Three things differ.
+  Pekko loads the class that a failure names and calls its constructor by reflection. Here a program
+  registers each type with its class name and constructors in ThrowableTypeRegistry, and a class that is
+  not registered counts as unknown.
+  Pekko writes the stack trace of an exception and sets it on the rebuilt one. A Rust error has no stack
+  trace, so none is written, and the elements that arrive are checked for their required fields and dropped.
+  The failures of the actor kernel carry less than those of Pekko. ActorInitializationError carries only its
+  text: it is written without the actor and with a null cause, and both are ignored when Pekko sends them.
+  AskTimeoutException has no cause, so one that arrives with a cause is replaced. ActorKilledError,
+  InvalidActorNameError and InvalidMessageError cannot be made from a text outside the actor kernel, so they
+  are not registered and are replaced. SystemMessage::Create carries no failure, so a Create with one is
+  refused as not serializable.
 issue: '#2933'
 resolution_plan: >-
-  Port ThrowableSupport with #2933. Give ActorInitializationError its actor and cause, and Create its
-  optional failure, and remove this file.
+  Give ActorInitializationError its actor and cause, AskTimeoutException its cause, Create its optional
+  failure, and the other three errors a public constructor with #2933. The registry and the missing stack
+  trace need the decision of the owner before #2933 closes.
 status: open

@@ -6493,6 +6493,39 @@
     ],
     "scope": "The configured allow list decides what the serializer of a real actor system reads: a missing key, a list that narrows or replaces the default one, a list that extends it, and the deprecated key."
   },
+  "remote-throwable": {
+    "mbt": [
+      "remote-throwable"
+    ],
+    "pbt": [
+      "crates/remote/kernel/tests/message_serializer/misc_message_serializer_spec.rs#messages_without_content",
+      "crates/remote/kernel/tests/message_serializer/throwable_support_spec.rs#test_exception_with_cause",
+      "crates/remote/kernel/tests/message_serializer/throwable_support_spec.rs#registration_is_no_binding"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#onlyBoundClassesAreRebuilt",
+      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#onlyMalformedBytesAreRefused",
+      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#noCauseIsLost",
+      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#replacementsHideUnboundClasses"
+    ],
+    "scope": "The serialization of a real actor system writes and reads Done and registered failures: which failures get their own type and cause back, which are replaced and under which name, and which bytes are refused, with negative controls naming the action and the fields that differ."
+  },
+  "remote-throwable-verdict": {
+    "lean": [
+      "tools/lean/product/RemoteDomain/Proofs.lean#throwable_verdict_rebuilt_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#throwable_verdict_rebuilt_with_cause_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#throwable_verdict_replaced_under_no_name_iff",
+      "tools/lean/product/RemoteDomain/Proofs.lean#throwable_verdict_replaced_under_its_name_iff"
+    ],
+    "quint": [
+      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#onlyBoundClassesAreRebuilt",
+      "crates/remote/kernel/specs/interface/remote_throwable_contract.qnt#replacementsHideUnboundClasses"
+    ],
+    "mbt": [
+      "remote-throwable"
+    ],
+    "scope": "For every received class and every received cause, which one of the four verdicts the failure gets."
+  },
   "remote-protobuf-serializer": {
     "mbt": [
       "remote-protobuf-serializer"
