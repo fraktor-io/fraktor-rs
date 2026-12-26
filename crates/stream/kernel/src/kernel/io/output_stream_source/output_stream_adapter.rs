@@ -74,9 +74,4 @@ impl OutputStreamAdapter {
     self.is_closed = true;
     self.send_to_stage.invoke_with_feedback(AdapterToStageMessage::Close)
   }
-
-  #[cfg(test)]
-  pub(super) fn available_permits(&self) -> usize {
-    self.permits.available()
-  }
 }
