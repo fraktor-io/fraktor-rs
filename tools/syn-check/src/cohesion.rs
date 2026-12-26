@@ -169,7 +169,7 @@ fn limit(group: &Group) -> u32 {
   }
 }
 
-fn checkout_root(path: &Path) -> &Path {
+pub(crate) fn checkout_root(path: &Path) -> &Path {
   for dir in path.ancestors() {
     if dir.join("tools/syn-check").is_dir() {
       return dir;

@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::path::Path;
-
 use exception_type_name_domain::{Verdict, judge};
 use syn::{
-  Attribute, Ident, Item,
+  Ident, Item,
   ext::IdentExt,
   visit::{self, Visit},
 };
@@ -32,11 +30,11 @@ impl Rule for ExceptionTypeName {
   }
 
   fn check(&self, file: &SourceFile, _cx: &CheckContext<'_>, sink: &mut Sink) {
-    if !is_crate_source(file.path()) || paths::is_test_or_build_output(file.path()) || has_tests_dir(file.path()) {
+    if !paths::is_production_crate_source(file.path()) {
       return;
     }
     if let Some(ast) = file.ast()
-      && !ast.attrs.iter().any(is_cfg_test)
+      && !ast.attrs.iter().any(ast::is_literal_cfg_test)
     {
       Checker { sink }.visit_file(ast);
     }
@@ -49,7 +47,7 @@ struct Checker<'a> {
 
 impl<'ast> Visit<'ast> for Checker<'_> {
   fn visit_item(&mut self, item: &'ast Item) {
-    if ast::item_attrs(item).iter().any(is_cfg_test) {
+    if ast::item_attrs(item).iter().any(ast::is_literal_cfg_test) {
       return;
     }
     if let Some((ident, kind)) = checked_name(item) {
@@ -76,21 +74,4 @@ fn checked_name(item: &Item) -> Option<(&Ident, &'static str)> {
     | Item::Type(item) => Some((&item.ident, "type alias")),
     | _ => None,
   }
-}
-
-/// Only the literal `#[cfg(test)]`. `tests-location` already rejects every other test-only item in a production file.
-fn is_cfg_test(attr: &Attribute) -> bool {
-  attr.path().is_ident("cfg") && attr.parse_args::<Ident>().is_ok_and(|option| option == "test")
-}
-
-/// Whether the path has a `src` directory somewhere below a `crates` directory.
-fn is_crate_source(path: &Path) -> bool {
-  let mut components = path.components().map(|component| component.as_os_str());
-  components.any(|name| name == "crates") && components.any(|name| name == "src")
-}
-
-/// Whether a `tests` directory is on the path. Unlike `paths::is_under_tests_dir`, `tests/ui` counts:
-/// its fixtures are not production debt.
-fn has_tests_dir(path: &Path) -> bool {
-  path.components().any(|component| component.as_os_str() == "tests")
 }

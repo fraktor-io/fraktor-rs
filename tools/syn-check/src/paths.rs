@@ -103,3 +103,21 @@ fn is_src_module_rel(rel: &Path, module: &str) -> bool {
     | _ => false,
   }
 }
+
+/// Whether the file is production code of a crate: below a `crates` and a `src` directory, no test file, and no
+/// build output.
+pub(crate) fn is_production_crate_source(path: &Path) -> bool {
+  is_crate_source(path) && !is_test_or_build_output(path) && !has_tests_dir(path)
+}
+
+/// Whether the path has a `src` directory somewhere below a `crates` directory.
+pub(crate) fn is_crate_source(path: &Path) -> bool {
+  let mut components = path.components().map(|component| component.as_os_str());
+  components.any(|name| name == "crates") && components.any(|name| name == "src")
+}
+
+/// Whether a `tests` directory is on the path. Unlike `is_under_tests_dir`, `tests/ui` counts:
+/// its fixtures are not production debt.
+fn has_tests_dir(path: &Path) -> bool {
+  path.components().any(|component| component.as_os_str() == "tests")
+}
