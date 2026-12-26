@@ -35,10 +35,8 @@ use std::sync::{
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
 use fraktor_actor_kernel::kernel::actor::deploy::DefaultResizer;
 use fraktor_actor_kernel::kernel::actor::deploy::DeployError;
 use fraktor_actor_kernel::kernel::actor::deploy::DeployedResizer;
@@ -56,6 +54,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
+use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::management::AdjustPoolSize;
 use fraktor_actor_kernel::kernel::routing::management::GetRoutees;
@@ -66,6 +65,7 @@ use fraktor_actor_kernel::kernel::routing::router_config::RouterConfig;
 use fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer;
 use fraktor_actor_kernel::kernel::routing::Resizer;
 use fraktor_actor_kernel::kernel::routing::Routee;
+use fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
 
 /// The original's `TestLatch`, counted up instead of down.
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -106,6 +106,36 @@ impl Actor for Worker {
 
 fn system() -> ActorSystem {
   ActorSystem::new("ResizerSpec", Arc::new(ChannelBoundary::new()))
+}
+
+/// A system whose calling-thread actors run where they are created.
+fn calling_thread_system() -> ActorSystem {
+  let calling_thread =
+    DispatcherConfig { id: CALLING_THREAD_DISPATCHER_ID.to_string(), kind: DispatcherKind::CallingThread };
+  let setup = ActorSystemSetup::empty().with_setup(Dispatchers::with_defaults().with_config_if_absent(calling_thread));
+  ActorSystem::with_setup("ResizerSpec", Arc::new(ChannelBoundary::new()), setup)
+}
+
+/// The head of a pool, as its first routee sees it. Nobody finds the pool by its path
+/// before `RoutedActorCell.start` has returned (`dungeon/Children.scala:321, 348`), so
+/// `context.parent` is what a resizer can get.
+#[derive(Clone, Default)]
+struct HeadOfRoutee(Arc<Mutex<Option<ActorRef>>>);
+
+impl HeadOfRoutee {
+  /// A routee that runs as soon as it is created, and tells who its parent is.
+  fn routee(&self) -> Props {
+    let head = self.clone();
+    Props::with_context(move |context| {
+      *head.0.lock().unwrap() = Some(context.parent());
+      TestActor
+    })
+    .with_dispatcher(CALLING_THREAD_DISPATCHER_ID)
+  }
+
+  fn get(&self) -> ActorRef {
+    self.0.lock().unwrap().clone().expect("the first routee has run")
+  }
 }
 
 fn round_robin(resizer: DefaultResizer) -> RouterConfig {
@@ -533,7 +563,7 @@ fn a_pool_whose_resizer_throws_in_the_initial_resize_is_refused() {
 /// A resizer that, in the initial resize, sends its own pool `latch` before
 /// asking for two routees.
 struct SendingResizer {
-  system: WeakActorSystem,
+  head: HeadOfRoutee,
   latch: Latch,
 }
 
@@ -543,8 +573,7 @@ impl Resizer for SendingResizer {
   }
 
   fn resize(&self, current_routees: &[Routee]) -> Result<i32, ActorError> {
-    let path = ActorPath::from_string("fraktor://ResizerSpec/user/parent/router").expect("a valid path");
-    let pool = self.system.resolve_actor_ref(&path);
+    let pool = self.head.get();
     pool.tell(self.latch.clone(), pool.clone());
     Ok(2 - i32::try_from(current_routees.len()).expect("a small pool"))
   }
@@ -557,9 +586,10 @@ struct SendingParent {
 
 impl Actor for SendingParent {
   fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
-    let resizer = SendingResizer { system: context.system(), latch: self.latch.clone() };
-    let pool = RouterConfig::new(PoolKind::RoundRobin, 0).with_resizer(resizer);
-    context.actor_of(Props::new(|| TestActor).with_router(pool), "router").expect("the pool is created");
+    let head = HeadOfRoutee::default();
+    let resizer = SendingResizer { head: head.clone(), latch: self.latch.clone() };
+    let pool = RouterConfig::new(PoolKind::RoundRobin, 1).with_resizer(resizer);
+    context.actor_of(head.routee().with_router(pool), "router").expect("the pool is created");
     Ok(())
   }
 }
@@ -571,7 +601,7 @@ impl Actor for SendingParent {
 // to its pool therefore reaches a routee the resize made.
 #[test]
 fn a_message_sent_to_a_child_pool_in_its_initial_resize_reaches_a_routee() {
-  let mut system = system();
+  let mut system = calling_thread_system();
   let latch = Latch::default();
   let parent = system
     .actor_of_named(
@@ -591,7 +621,7 @@ fn a_message_sent_to_a_child_pool_in_its_initial_resize_reaches_a_routee() {
 /// A resizer that sends its own pool a message during the initial resize and
 /// then throws when `is_time_for_resize` runs for that held message.
 struct ThrowingAfterHoldResizer {
-  system: WeakActorSystem,
+  head: HeadOfRoutee,
   latch: Latch,
 }
 
@@ -602,8 +632,7 @@ impl Resizer for ThrowingAfterHoldResizer {
   }
 
   fn resize(&self, current_routees: &[Routee]) -> Result<i32, ActorError> {
-    let path = ActorPath::from_string("fraktor://ResizerSpec/user/parent/router").expect("a valid path");
-    let pool = self.system.resolve_actor_ref(&path);
+    let pool = self.head.get();
     pool.tell(self.latch.clone(), pool.clone());
     Ok(2 - i32::try_from(current_routees.len()).expect("a small pool"))
   }
@@ -616,10 +645,11 @@ struct ThrowingAfterHoldParent {
 
 impl Actor for ThrowingAfterHoldParent {
   fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
-    let resizer = ThrowingAfterHoldResizer { system: context.system(), latch: self.latch.clone() };
-    let pool = RouterConfig::new(PoolKind::RoundRobin, 0).with_resizer(resizer);
+    let head = HeadOfRoutee::default();
+    let resizer = ThrowingAfterHoldResizer { head: head.clone(), latch: self.latch.clone() };
+    let pool = RouterConfig::new(PoolKind::RoundRobin, 1).with_resizer(resizer);
     let error = context
-      .actor_of(Props::new(|| TestActor).with_router(pool), "router")
+      .actor_of(head.routee().with_router(pool), "router")
       .expect_err("throwing while draining held messages refuses the pool");
     let ActorCreationError::Configuration(error) = error else {
       panic!("expected ConfigurationError, got {error:?}");
@@ -633,7 +663,7 @@ impl Actor for ThrowingAfterHoldParent {
 
 #[test]
 fn a_child_pool_whose_resizer_throws_while_draining_a_held_message_is_refused() {
-  let mut system = system();
+  let mut system = calling_thread_system();
   let latch = Latch::default();
   let outcome = Arc::new(Mutex::new(None));
   let parent = system
@@ -790,7 +820,8 @@ fn an_attached_pool_whose_resizer_throws_for_a_held_message_fails_its_parent_and
   let parent = system.actor_of_named(parent_props, "parent").unwrap();
   system.run_until_idle();
 
-  let resizer = ThrowingAfterHoldResizer { system: system.downgrade(), latch: latch.clone() };
+  let head = HeadOfRoutee::default();
+  let resizer = ThrowingAfterHoldResizer { head: head.clone(), latch: latch.clone() };
   let pool = RouterConfig::new(PoolKind::RoundRobin, 0).with_resizer(resizer);
   let router = system
     .downgrade()
@@ -801,6 +832,7 @@ fn an_attached_pool_whose_resizer_throws_for_a_held_message_fails_its_parent_and
       SupervisorStrategy::default_strategy(),
     )
     .unwrap();
+  *head.0.lock().unwrap() = Some(router.clone());
   system.run_until_idle();
 
   assert_eq!(restarts.load(Ordering::Acquire), 1, "the parent fails with what the resizer threw");

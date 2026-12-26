@@ -356,6 +356,12 @@ impl<C: MailboxCell> Mailbox<C> {
     self
   }
 
+  /// Keeps this mailbox from running until [`point`](Self::point), before anybody else
+  /// knows it: its creator makes the children of its actor first.
+  pub(crate) fn hold_start(&self) {
+    self.started.store(false, Ordering::Release);
+  }
+
   /// Attaches the system-wide reservation tracker to this mailbox at actor creation time.
   pub(crate) fn with_reservations(mut self, reservations: Arc<ReservationTracker>) -> Self {
     self.reservations = Some(reservations);

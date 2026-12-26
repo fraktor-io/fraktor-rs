@@ -105,6 +105,16 @@ pub(super) struct NewActor {
   handle: Option<ActorHandle>,
 }
 
+/// An actor that has its cell and its node, and that its parent does not hold yet.
+pub(super) struct AttachedActor {
+  name: ReservedName,
+  pub(super) self_ref: ActorRef,
+  kind: ActorRefKind,
+  parent: Option<ActorRef>,
+  pub(super) mailbox: Arc<Mailbox<ActorCell>>,
+  node: Arc<ActorNode>,
+}
+
 impl NewActor {
   pub(super) fn new(
     name: ReservedName,
@@ -124,6 +134,11 @@ impl NewActor {
       #[cfg(feature = "test-support")]
       handle: None,
     }
+  }
+
+  /// Returns the reference of the actor.
+  pub(super) fn self_ref(&self) -> &ActorRef {
+    &self.self_ref
   }
 
   /// Gives the head of a pool what its parent creates the first routees from.
@@ -546,6 +561,11 @@ impl SharedTables {
   /// it (`dungeon/Dispatch.scala:78-115`).
   fn queue_create(&self, mailbox: &Mailbox<ActorCell>, parent: Option<&ActorRef>, self_ref: &ActorRef) {
     mailbox.system_enqueue(SystemMessage::Create).ok();
+    self.tell_parent_of_child(parent, self_ref);
+  }
+
+  /// Sends `parent` the `Supervise` of a child that waits for nothing from it.
+  fn tell_parent_of_child(&self, parent: Option<&ActorRef>, self_ref: &ActorRef) {
     // Pekko's `ActorCell.init` queues `Supervise` at the parent before the
     // child starts (`dungeon/Dispatch.scala:108-113`), so an open parent
     // takes it ahead of the child's end. This child waits for nothing from
@@ -608,22 +628,68 @@ impl SharedTables {
     origin: SpawnOrigin,
     recheck_parent: bool,
   ) -> Result<ActorRef, ActorCreationError> {
-    self.install_actor_with_start(actor, parent, strategy, origin, recheck_parent, true)
+    let deferred = origin.is_deferred();
+    let actor = self.attach_new_actor(
+      actor,
+      parent,
+      #[cfg(feature = "test-support")]
+      &strategy,
+    );
+    if !deferred {
+      self.queue_create(&actor.mailbox, actor.parent.as_ref(), &actor.self_ref);
+    }
+    let (self_ref, mailbox) = (actor.self_ref.clone(), Arc::clone(&actor.mailbox));
+    let node = self.publish_actor(actor, &strategy, origin, recheck_parent)?;
+    if !deferred {
+      let started = catch_unwind(|| Self::start_installed_actor(&mailbox));
+      if !matches!(started, Ok(Ok(()))) {
+        node.mark_start_refused();
+      }
+      started.unwrap_or_else(|payload| resume_panic(payload))?;
+    }
+    Ok(self_ref)
   }
 
-  /// Installs `actor` below `parent` and optionally calls
-  /// [`start_installed_actor`](Self::start_installed_actor) immediately.
-  /// Synchronous pool routers pass `start_immediately = false` so routees
-  /// start before the head is scheduled (`RoutedActorCell.scala:114-130`, #2651).
-  pub(super) fn install_actor_with_start(
+  /// Attaches the head of a pool that starts at once, which nobody can find yet, and
+  /// keeps it from running while it makes its routees. Its parent hears of it as
+  /// `RepointableActorRef.initialize` tells it, before `point`
+  /// (`RepointableActorRef.scala:95-104`).
+  ///
+  /// # Errors
+  ///
+  /// Returns the refusal of a parent that takes no child, before any routee exists.
+  pub(super) fn attach_pool_head(
+    &self,
+    head: NewActor,
+    parent: Option<ActorRef>,
+    #[cfg(feature = "test-support")] strategy: &SupervisorStrategy,
+    origin: SpawnOrigin,
+    recheck_parent: bool,
+  ) -> Result<AttachedActor, ActorCreationError> {
+    let hub = Arc::clone(head.name.hub());
+    hub
+      .state
+      .with(|state| self.check_parent_takes(state, &hub, parent.as_ref(), head.kind, origin, recheck_parent))
+      .inspect_err(|_| drop(head.mailbox.1.close()))?;
+    let head = self.attach_new_actor(
+      head,
+      parent,
+      #[cfg(feature = "test-support")]
+      strategy,
+    );
+    head.mailbox.hold_start();
+    head.node.mark_active_before_parent();
+    self.tell_parent_of_child(head.parent.as_ref(), &head.self_ref);
+    Ok(head)
+  }
+
+  /// Gives `actor` its cell and its node. Nobody else can find it yet.
+  fn attach_new_actor(
     &self,
     actor: NewActor,
     parent: Option<ActorRef>,
-    strategy: SupervisorStrategy,
-    origin: SpawnOrigin,
-    recheck_parent: bool,
-    start_immediately: bool,
-  ) -> Result<ActorRef, ActorCreationError> {
+    #[cfg(feature = "test-support")] strategy: &SupervisorStrategy,
+  ) -> AttachedActor {
     // A top-level actor is created without a parent handle; the user
     // guardian is the parent that creates it.
     let creator = parent.as_ref().unwrap_or_else(|| self.user_guardian());
@@ -638,17 +704,28 @@ impl SharedTables {
       actor.child_names_after,
       false,
       #[cfg(feature = "test-support")]
-      &strategy,
+      strategy,
     );
     #[cfg(feature = "test-support")]
     if let Some(handle) = actor.handle {
       drop(mailbox.attach_handle(handle));
     }
-    let (name, kind, parent_ref) = (actor.name, actor.kind, parent.as_ref());
+    AttachedActor { name: actor.name, self_ref, kind: actor.kind, parent, mailbox, node }
+  }
+
+  /// Puts `actor` under its name below its parent, where others find it from now on
+  /// (`initChild`, `dungeon/Children.scala:348`), and returns its node.
+  pub(super) fn publish_actor(
+    &self,
+    actor: AttachedActor,
+    strategy: &SupervisorStrategy,
+    origin: SpawnOrigin,
+    recheck_parent: bool,
+  ) -> Result<Arc<ActorNode>, ActorCreationError> {
+    let AttachedActor { name, self_ref, kind, parent, mailbox, node } = actor;
+    let creator = parent.as_ref().unwrap_or_else(|| self.user_guardian());
+    let parent_ref = parent.as_ref();
     let deferred = origin.is_deferred();
-    if !deferred {
-      self.queue_create(&mailbox, parent_ref, &self_ref);
-    }
     let suspend_count = || parent_ref.and_then(ActorRef::mailbox_endpoint).map_or(0, |parent| parent.suspend_count());
     let is_ready = !deferred && suspend_count() == 0;
     let spawn_strategy = origin.has_spawn_strategy().then(|| strategy.clone());
@@ -688,14 +765,7 @@ impl SharedTables {
       }
       parent_hub.init_child(&self_ref);
     }
-    if !deferred && start_immediately {
-      let started = catch_unwind(|| Self::start_installed_actor(&mailbox));
-      if !matches!(started, Ok(Ok(()))) {
-        node.mark_start_refused();
-      }
-      started.unwrap_or_else(|payload| resume_panic(payload))?;
-    }
-    Ok(self_ref)
+    Ok(node)
   }
 
   /// Installs and starts a `TestActorRef` attached to a non-cell supervisor

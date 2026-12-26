@@ -268,6 +268,7 @@ mod pinned_actor_spec;
 mod pipe_to_dispatcher_test;
 mod pipe_to_spec;
 mod poison_pill_spec;
+mod pool_routee_watch_test;
 mod pooled_boundary_delivery_test;
 mod pre_restart_exception_kill_spec;
 mod pre_restart_exception_spec;

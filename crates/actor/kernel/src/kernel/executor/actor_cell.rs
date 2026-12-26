@@ -135,6 +135,10 @@ impl TerminatedNotice {
   }
 }
 
+/// What an `unwatch` takes out of a [`DeathWatch`]: the registration, and the notice
+/// that is still queued.
+pub(crate) type RemovedWatch = (Option<(ActorRef, Option<Message>)>, Option<TerminatedNotice>);
+
 /// The DeathWatch state of one cell (Pekko's `dungeon.DeathWatch`).
 ///
 /// The watcher keeps its registrations and the first termination values.
@@ -164,6 +168,25 @@ impl DeathWatch {
   /// registration for the key.
   pub(crate) fn insert_watching(&mut self, key: WatchKey, reference: ActorRef, message: Option<Message>) {
     self.watching.insert(key, (reference, message));
+  }
+
+  /// Registers `watchee` for the plain `Terminated` notice. Returns `Ok(true)` for a
+  /// new registration and `Ok(false)` when this actor already waits for that notice.
+  ///
+  /// # Errors
+  ///
+  /// Returns the notice of its own that `watchee` is already watched with, which stays
+  /// registered (`dungeon/DeathWatch.scala:126-132`).
+  pub(crate) fn register_plain_watch(&mut self, watchee: &ActorRef) -> Result<bool, Message> {
+    let key = watchee.watch_key();
+    match self.watching.get(&key) {
+      | None => {
+        self.insert_watching(key, watchee.clone(), None);
+        Ok(true)
+      },
+      | Some((_, None)) => Ok(false),
+      | Some((_, Some(notice))) => Err(notice.clone()),
+    }
   }
 
   /// Returns whether this actor watches `key`.

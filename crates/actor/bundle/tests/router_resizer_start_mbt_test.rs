@@ -23,21 +23,23 @@ use std::{
   collections::BTreeSet,
   env, io,
   rc::Rc,
-  sync::{mpsc, Arc},
+  sync::{mpsc, Arc, Mutex},
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_ref::ActorRef, actor_selection::ActorSelection, actor_system::ActorSystem, error::ActorCreationError,
+    actor_ref::ActorRef, actor_system::ActorSystem, error::ActorCreationError, setup::ActorSystemSetup,
     supervision::ActorError, Actor, ActorContext, Props,
   },
+  dispatch::{DispatcherConfig, DispatcherKind, Dispatchers},
   message::Message,
   routing::{
     router_config::{PoolKind, RouterConfig},
     Resizer, Routee,
   },
 };
+use fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayConfig, ReplayDriver, ReplayMode, StepView};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -73,12 +75,10 @@ impl Actor for ParentActor {
     };
     match command {
       | ParentCommand::SpawnPool { fail_on_held, reply } => {
-        let router_path = context.self_ref().path().with_child(ROUTER_NAME);
-        let selection = context.actor_selection(&router_path);
-        let resizer =
-          SelectionHeldResizer { selection, sender: context.self_ref().no_sender(), fail_on_held: *fail_on_held };
+        let head = HeadOfRoutee::default();
+        let resizer = HeldMessageResizer { head: head.clone(), fail_on_held: *fail_on_held };
         let config = RouterConfig::new(PoolKind::RoundRobin, 1).with_resizer(resizer);
-        let outcome = match context.actor_of(Props::empty().with_router(config), ROUTER_NAME) {
+        let outcome = match context.actor_of(head.routee().with_router(config), ROUTER_NAME) {
           | Ok(_) => "ok",
           | Err(ActorCreationError::Configuration(_)) => "configuration-exception",
           | Err(other) => panic!("unexpected pool spawn error: {other:?}"),
@@ -100,13 +100,44 @@ impl Actor for ParentActor {
   }
 }
 
-struct SelectionHeldResizer {
-  selection: ActorSelection,
-  sender: ActorRef,
+struct IdleRoutee;
+
+impl Actor for IdleRoutee {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> result::Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+/// The head of the pool, as its first routee sees it: nobody finds the pool by its path
+/// before `RoutedActorCell.start` has returned (`dungeon/Children.scala:321, 348`).
+#[derive(Clone, Default)]
+struct HeadOfRoutee(Arc<Mutex<Option<ActorRef>>>);
+
+impl HeadOfRoutee {
+  /// A routee that runs as soon as it is created, and tells who its parent is.
+  fn routee(&self) -> Props {
+    let head = self.clone();
+    Props::with_context(move |context| {
+      *head.0.lock().unwrap() = Some(context.parent());
+      IdleRoutee
+    })
+    .with_dispatcher(CALLING_THREAD_DISPATCHER_ID)
+  }
+}
+
+fn system_with_calling_thread(name: &str) -> ActorSystem {
+  let calling_thread =
+    DispatcherConfig { id: CALLING_THREAD_DISPATCHER_ID.to_string(), kind: DispatcherKind::CallingThread };
+  let setup = ActorSystemSetup::empty().with_setup(Dispatchers::with_defaults().with_config_if_absent(calling_thread));
+  ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup)
+}
+
+struct HeldMessageResizer {
+  head: HeadOfRoutee,
   fail_on_held: bool,
 }
 
-impl Resizer for SelectionHeldResizer {
+impl Resizer for HeldMessageResizer {
   fn is_time_for_resize(&self, message_counter: u64) -> result::Result<bool, ActorError> {
     if message_counter == 0 {
       return Ok(true);
@@ -118,7 +149,8 @@ impl Resizer for SelectionHeldResizer {
   }
 
   fn resize(&self, _current_routees: &[Routee]) -> result::Result<i32, ActorError> {
-    self.selection.tell("held-message", self.sender.clone());
+    let head = self.head.0.lock().unwrap().clone().expect("the first routee has run");
+    head.tell("held-message", head.no_sender());
     Ok(0)
   }
 }
@@ -197,7 +229,7 @@ struct RouterResizerStartDriver {
 
 impl RouterResizerStartDriver {
   fn reset(&mut self) {
-    let mut system = ActorSystem::new("RouterResizerStart", Arc::new(ChannelBoundary::new()));
+    let mut system = system_with_calling_thread("RouterResizerStart");
     let parent = system.actor_of_named(Props::new(|| ParentActor), "parent").unwrap();
     system.run_until_idle();
     self.system = Some(system);
@@ -318,11 +350,10 @@ fn resizer_throw_at_held_message_frees_router_name_immediately_in_same_turn() {
       if message.downcast_ref::<&str>() != Some(&"go") {
         return Ok(());
       }
-      let router_path = context.self_ref().path().with_child(ROUTER_NAME);
-      let selection = context.actor_selection(&router_path);
-      let resizer = SelectionHeldResizer { selection, sender: context.self_ref().no_sender(), fail_on_held: true };
+      let head = HeadOfRoutee::default();
+      let resizer = HeldMessageResizer { head: head.clone(), fail_on_held: true };
       let config = RouterConfig::new(PoolKind::RoundRobin, 1).with_resizer(resizer);
-      let first = context.actor_of(Props::empty().with_router(config), ROUTER_NAME);
+      let first = context.actor_of(head.routee().with_router(config), ROUTER_NAME);
       let got_config_err = matches!(first, Err(ActorCreationError::Configuration(_)));
       let second = context.actor_of(Props::empty(), ROUTER_NAME);
       let reuse_ok = second.is_ok();
@@ -332,7 +363,7 @@ fn resizer_throw_at_held_message_frees_router_name_immediately_in_same_turn() {
   }
 
   let (tx, rx) = mpsc::channel();
-  let mut system = ActorSystem::new("SameTurnReuse", Arc::new(ChannelBoundary::new()));
+  let mut system = system_with_calling_thread("SameTurnReuse");
   let parent = system.actor_of_named(Props::new(move || SameTurnParent(tx.clone())), "parent").unwrap();
   parent.tell("go", parent.no_sender());
   system.run_until_idle();

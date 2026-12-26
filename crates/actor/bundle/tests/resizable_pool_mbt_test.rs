@@ -27,14 +27,13 @@
 
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::time::Duration;
+use fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::sync::{mpsc, Arc, Mutex};
 
 use fraktor_actor::adaptor::ChannelBoundary;
-use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
 use fraktor_actor_kernel::kernel::actor::deploy::Deployer;
 use fraktor_actor_kernel::kernel::actor::deploy::DeploymentSection;
 use fraktor_actor_kernel::kernel::actor::deploy::ResizerSection;
@@ -46,6 +45,9 @@ use fraktor_actor_kernel::kernel::actor::Actor;
 use fraktor_actor_kernel::kernel::actor::ActorContext;
 use fraktor_actor_kernel::kernel::actor::Props;
 use fraktor_actor_kernel::kernel::actor::Terminated;
+use fraktor_actor_kernel::kernel::dispatch::DispatcherConfig;
+use fraktor_actor_kernel::kernel::dispatch::DispatcherKind;
+use fraktor_actor_kernel::kernel::dispatch::Dispatchers;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::management::AddRoutee;
 use fraktor_actor_kernel::kernel::routing::management::AdjustPoolSize;
@@ -149,8 +151,11 @@ impl Resizer for ThrowingResizer {
 
 /// A resizer that sends one normal message to its own pool in the initial
 /// resize and otherwise behaves like [`StepResizer`].
+///
+/// Nobody finds the pool by its path before `RoutedActorCell.start` has returned
+/// (`dungeon/Children.scala:321, 348`), so it takes the parent of the first routee.
 struct SendingResizer {
-  system: WeakActorSystem,
+  head: Arc<Mutex<Option<ActorRef>>>,
   sent: AtomicBool,
 }
 
@@ -161,8 +166,7 @@ impl Resizer for SendingResizer {
 
   fn resize(&self, current_routees: &[Routee]) -> Result<i32, ActorError> {
     if !self.sent.swap(true, Ordering::AcqRel) {
-      let path = ActorPath::from_string("fraktor://ResizablePool/user/parent/router").expect("a valid path");
-      let pool = self.system.resolve_actor_ref(&path);
+      let pool = self.head.lock().unwrap().clone().expect("the first routee has run");
       pool.tell(1_u32, pool.clone());
     }
     StepResizer.resize(current_routees)
@@ -191,11 +195,16 @@ struct SendingParent {
 
 impl Actor for SendingParent {
   fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
-    let resizer = SendingResizer { system: context.system(), sent: AtomicBool::new(false) };
-    let pool = RouterConfig::new(PoolKind::RoundRobin, 0).with_resizer(resizer);
+    let head = Arc::new(Mutex::new(None));
+    let resizer = SendingResizer { head: Arc::clone(&head), sent: AtomicBool::new(false) };
+    let pool = RouterConfig::new(PoolKind::RoundRobin, 1).with_resizer(resizer);
     let delivered = Arc::clone(&self.delivered);
+    let routee = Props::with_context(move |context| {
+      *head.lock().unwrap() = Some(context.parent());
+      TestActor { delivered: Arc::clone(&delivered) }
+    });
     let router = context
-      .actor_of(Props::new(move || TestActor { delivered: Arc::clone(&delivered) }).with_router(pool), "router")
+      .actor_of(routee.with_dispatcher(CALLING_THREAD_DISPATCHER_ID).with_router(pool), "router")
       .expect("the pool is created");
     *self.router.lock().unwrap() = Some(router);
     Ok(())
@@ -302,7 +311,10 @@ fn bounded_pool(delivered: &Arc<AtomicUsize>) -> (ActorSystem, ActorRef) {
 // The model's child pool created synchronously from a parent's receive whose
 // initial resize sends one normal message to its own pool.
 fn sending_at_start_pool(delivered: &Arc<AtomicUsize>) -> (ActorSystem, ActorRef) {
-  let mut system = ActorSystem::new("ResizablePool", Arc::new(ChannelBoundary::new()));
+  let calling_thread =
+    DispatcherConfig { id: CALLING_THREAD_DISPATCHER_ID.to_string(), kind: DispatcherKind::CallingThread };
+  let setup = ActorSystemSetup::empty().with_setup(Dispatchers::with_defaults().with_config_if_absent(calling_thread));
+  let mut system = ActorSystem::with_setup("ResizablePool", Arc::new(ChannelBoundary::new()), setup);
   let router = Arc::new(Mutex::new(None));
   let parent = system
     .actor_of_named(
