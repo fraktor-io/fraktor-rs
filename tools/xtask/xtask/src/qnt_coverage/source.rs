@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The declarations of one `.qnt` file that coverage needs: types, state variables and actions.
 
-use std::{
-  collections::{BTreeMap, BTreeSet},
-  mem,
-};
+use std::collections::{BTreeMap, BTreeSet};
 
+use super::alternatives::{split_alternatives, Part};
 use crate::qnt_imports::{extract_direct_imports, lex_quint, parse_import_export, Token};
 
 /// A Quint type as far as it says where sum-type values sit inside a state.
@@ -76,8 +74,7 @@ pub(super) struct SpecSource {
 pub(super) struct Alternative {
   /// The action that holds the block.
   pub(super) owner: String,
-  /// The names in it, `[r, push]` for `r::push`.
-  pub(super) names: Vec<Vec<String>>,
+  pub(super) parts: Vec<Part>,
 }
 
 impl SpecSource {
@@ -167,7 +164,7 @@ impl SpecSource {
     for (at, pair) in body.windows(2).enumerate() {
       if is_ident(&pair[0], "any") && is_symbol(&pair[1], "{") {
         let found = split_alternatives(&body[at + 2..]);
-        module.alternatives.extend(found.into_iter().map(|names| Alternative { owner: owner.clone(), names }));
+        module.alternatives.extend(found.into_iter().map(|parts| Alternative { owner: owner.clone(), parts }));
       }
     }
     module.actions.insert(owner);
@@ -180,34 +177,6 @@ impl SpecSource {
 fn starts_declaration(token: &Token) -> bool {
   let keywords = ["action", "run", "var", "type", "temporal", "const", "assume", "module", "import", "export"];
   keywords.iter().any(|keyword| is_ident(token, keyword))
-}
-
-/// The names in each comma-separated alternative up to the brace that closes the block.
-fn split_alternatives(tokens: &[Token]) -> Vec<Vec<Vec<String>>> {
-  let mut alternatives: Vec<Vec<Vec<String>>> = vec![Vec::new()];
-  let mut depth = 0usize;
-  let mut qualified = false;
-  for token in tokens {
-    let after_qualifier = mem::replace(&mut qualified, is_symbol(token, "::"));
-    match token {
-      | Token::Symbol(symbol) => match symbol.as_str() {
-        | "{" | "(" | "[" => depth += 1,
-        | "}" | ")" | "]" if depth == 0 => break,
-        | "}" | ")" | "]" => depth -= 1,
-        | "," if depth == 0 => alternatives.push(Vec::new()),
-        | _ => {},
-      },
-      | Token::Ident(name) => {
-        let Some(names) = alternatives.last_mut() else { continue };
-        match names.last_mut() {
-          | Some(path) if after_qualifier => path.push(name.clone()),
-          | _ => names.push(vec![name.clone()]),
-        }
-      },
-      | _ => {},
-    }
-  }
-  alternatives
 }
 
 fn is_ident(token: &Token, name: &str) -> bool {
