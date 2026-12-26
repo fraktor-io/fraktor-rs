@@ -197,7 +197,10 @@ module scheduler_clock_read_impl {
     val overdue = s.filed.filter(f => f.slot < s.wheel)
     val sleeps = overdue == Set() and s.wheel > at
     val taken = if (sleeps) s.queued.filter(e => e.id <= last) else Set()
-    val due = if (sleeps) Set() else if (overdue != Set()) overdue else s.filed.filter(f => f.slot == s.wheel)
+    val due =
+      if (sleeps) Set()
+      else if (overdue != Set()) overdue.filter(f => overdue.forall(other => f.slot <= other.slot))
+      else s.filed.filter(f => f.slot == s.wheel)
     val sleep = if (sleeps) s.wheel - at else 0
     {
       ...s,

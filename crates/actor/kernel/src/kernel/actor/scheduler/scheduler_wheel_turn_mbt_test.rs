@@ -26,7 +26,7 @@
 //!
 //! The controls replay the spec's broken steps. A step runs no task beside another step
 //! (`ran`), goes on for a drive that it turned away (`answers`), and runs overdue tasks in
-//! the order of their ticks (`runs`).
+//! the order of their ticks (`runs`), those of one tick at a time (`runs` after `finish`).
 
 use alloc::collections::BTreeMap;
 use alloc::format;
@@ -271,7 +271,7 @@ impl ReplayDriver for TurnDriver {
       | "call" => world.call(pick_i64(step, "delay")?),
       | "fileCall" => world.file_call(pick_i64(step, "id")?),
       | "book" => world.book(),
-      | "take" | "bugStepsBeside" | "bugRunsInFilingOrder" => world.take(pick_i64(step, "t")?),
+      | "take" | "bugStepsBeside" | "bugRunsInFilingOrder" | "bugRunsAllTicks" => world.take(pick_i64(step, "t")?),
       | "finish" | "bugForgets" => world.finish(),
       | other => Err(io::Error::other(format!("unexpected action `{other}`")).into()),
     }
@@ -362,5 +362,13 @@ fn rust_rejects_traces_that_sleep_although_a_drive_was_turned_away() {
 fn rust_rejects_traces_that_run_overdue_tasks_in_the_order_of_their_calls() {
   rejects("mutantStepRunsInFilingOrder", "bugRunsInFilingOrder", |model, rust| {
     model.ran == rust.ran && model.runs.is_some() && rust.runs.is_some() && model.runs != rust.runs
+  });
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH; run via quint job"]
+fn rust_rejects_traces_that_run_the_overdue_tasks_of_all_ticks_in_one_step() {
+  rejects("mutantStepRunsAllTicks", "finish", |model, rust| {
+    model.ran == rust.ran && model.runs.is_some() && rust.runs.is_none()
   });
 }
