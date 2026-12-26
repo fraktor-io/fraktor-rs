@@ -18,7 +18,10 @@ use fraktor_config_domain::{
 
 use crate::{
   config_error::ConfigError,
-  parse::tokenizer::{Token, TokenKind, Tokenizer},
+  parse::{
+    include::IncludeHandling,
+    tokenizer::{Token, TokenKind, Tokenizer},
+  },
   value::{
     delay_merge, indexed_values, render_path_segments, ConcatPart, ConfigObject, ConfigPath, ConfigValue, Origin,
     Unresolved,
@@ -112,8 +115,9 @@ pub(crate) fn parse_hocon_object(
   input: &str,
   description: &str,
   budget: NestingBudget,
+  includes: IncludeHandling,
 ) -> Result<ConfigObject, ConfigError> {
-  match parse_hocon_value(input, description, budget)? {
+  match parse_hocon_value(input, description, budget, includes)? {
     | ConfigValue::Object(obj) => Ok(obj),
     | other => Err(ConfigError::Parse {
       origin: other.origin().clone(),
@@ -126,11 +130,13 @@ pub(crate) fn parse_hocon_value(
   input: &str,
   description: &str,
   budget: NestingBudget,
+  includes: IncludeHandling,
 ) -> Result<ConfigValue, ConfigError> {
   let mut p = HoconParser {
     tokenizer: Tokenizer::new(input, Origin::new(description, 1), budget),
     stack: Vec::new(),
     completed: None,
+    includes,
   };
   p.parse_root()
 }
@@ -139,6 +145,7 @@ struct HoconParser<'a> {
   tokenizer: Tokenizer<'a>,
   stack: Vec<Frame>,
   completed: Option<ParsedValue>,
+  includes: IncludeHandling,
 }
 
 impl HoconParser<'_> {
@@ -202,6 +209,10 @@ impl HoconParser<'_> {
       | Some((b'}', line)) => return Err(self.err(line, "unexpected '}' where object key was expected")),
       | Some(_) => {},
     }
+    if self.tokenizer.at_include() {
+      self.includes.read_statement(&mut self.tokenizer)?;
+      return self.step_separator();
+    }
     let (path, key_line) = self.tokenizer.scan_key_path()?;
     self.consume_key_value_separator(key_line)?;
     self.enter_path_depth(&path, key_line)?;
@@ -264,6 +275,11 @@ impl HoconParser<'_> {
       return Ok(State::ExpectValue);
     }
     self.close_open_value()?;
+    self.step_separator()
+  }
+
+  /// Goes on after a field, an `include` statement, or an array element.
+  fn step_separator(&mut self) -> Result<State, ConfigError> {
     let (saw_comma, saw_newline, next) = self.tokenizer.consume_item_separator()?;
     match (self.stack.last(), next) {
       | (Some(Frame::Object { braced: false, .. }), None) => self.close_top(self.tokenizer.line()),

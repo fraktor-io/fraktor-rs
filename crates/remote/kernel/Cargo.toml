@@ -25,6 +25,7 @@ std = []
 fraktor-actor-kernel = { workspace = true }
 fraktor-actor-kernel-domain = { workspace = true }
 fraktor-actor-port = { workspace = true }
+fraktor-config-kernel = { workspace = true }
 fraktor-remote-kernel-domain = { workspace = true }
 fraktor-remote-port = { workspace = true }
 
