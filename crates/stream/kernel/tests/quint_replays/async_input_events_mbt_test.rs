@@ -221,6 +221,22 @@ fn a_callback_runs_the_shell_of_its_stage_alone() {
   assert_eq!((harness.ran, harness.observe().left.a), (PerShell { a: 2, b: 0 }, 0));
 }
 
+/// `Resume` takes only what the actor sent to itself (`ActorGraphInterpreter.scala:1052-1054`).
+#[test]
+fn a_resume_does_not_run_a_shell_that_waits_for_its_own_message() {
+  let mut harness = Harness::new();
+  harness.shells.send(&[B], 5, 0);
+  harness.shells.send(&[A], 1, 4);
+  harness.take_turn();
+  assert_eq!(harness.ran, PerShell { a: 0, b: 3 }, "two callbacks of B wait for a Resume");
+  harness.take_turn();
+  assert_eq!((harness.ran, harness.observe().left.a), (PerShell { a: 3, b: 0 }, 2), "the rest of A is mailed");
+  harness.take_turn();
+  assert_eq!((harness.ran, harness.observe().left.a), (PerShell { a: 0, b: 2 }, 2), "the Resume runs B alone");
+  harness.take_turn();
+  assert_eq!((harness.ran, harness.observe().left.a), (PerShell { a: 2, b: 0 }, 0));
+}
+
 #[test]
 #[ignore = "MBT replay: requires quint CLI"]
 fn async_input_events_replays_all_runs() {

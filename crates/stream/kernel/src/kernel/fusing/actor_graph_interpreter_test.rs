@@ -18,14 +18,14 @@ use alloc::{boxed::Box, vec, vec::Vec};
 use std::{sync::Mutex, thread};
 
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::ActorSystem, Props},
+  actor::{actor_system::ActorSystem, supervision::ActorError, Actor, ActorContext, Props},
   message::Message,
 };
 
 use super::ActorGraphInterpreter;
 use crate::kernel::{
   error::StreamError,
-  fusing::{GraphInterpreterShell, SnapshotRequest},
+  fusing::{ActorGraphInterpreterCommand, GraphInterpreterShell, SnapshotRequest},
   interpreter::{Connection, GraphInterpreter},
   materializer::{StreamMaterializer, StreamSnapshot},
   shape::InletId,
@@ -45,6 +45,15 @@ impl OutHandler for Silent {
 
 impl InHandler for Silent {
   fn on_push(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    Ok(())
+  }
+}
+
+struct Counting(Arc<Mutex<usize>>);
+
+impl OutHandler for Counting {
+  fn on_pull(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
+    *self.0.lock().unwrap() += 1;
     Ok(())
   }
 }
@@ -106,4 +115,54 @@ fn a_snapshot_does_not_change_the_order_in_which_shells_start() {
   // `registerShell` prepends and the head starts first (`ActorGraphInterpreter.scala:980-1001`).
   assert_eq!(start_order(false), (vec!["second", "first"], vec![]));
   assert_eq!(start_order(true), (vec!["second", "first"], vec![1]));
+}
+
+/// Takes a `TimerTick` right after the start, before the `ResumeShell` of its suspended shell.
+struct TickFirst {
+  island: ActorGraphInterpreter,
+  ran: Arc<Mutex<usize>>,
+  around_tick: Arc<Mutex<Vec<usize>>>,
+}
+
+impl Actor for TickFirst {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.island.pre_start(context)?;
+    self.around_tick.lock().unwrap().push(*self.ran.lock().unwrap());
+    self.island.receive(context, Message::new(ActorGraphInterpreterCommand::TimerTick))?;
+    self.around_tick.lock().unwrap().push(*self.ran.lock().unwrap());
+    Ok(())
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    self.island.receive(context, message)
+  }
+
+  fn post_stop(&mut self) -> Result<(), ActorError> {
+    Actor::post_stop(&mut self.island)
+  }
+}
+
+/// A timer is an async input of its own stage (`GraphStage.scala:1959-1981,2002`), so it runs no
+/// shell without a due timer.
+#[test]
+fn a_timer_tick_does_not_run_a_suspended_shell_without_a_due_timer() {
+  let mut system = ActorSystem::new("TickFirst", Arc::new(QueueBoundary::new()));
+  let (ran, around_tick) = (Arc::new(Mutex::new(0)), Arc::new(Mutex::new(Vec::new())));
+  let mut stages = Vec::new();
+  let mut connections = Vec::new();
+  for pair in 0..3 {
+    let (mut source, mut sink) = (StageLogic::new(vec![], vec![pair]), StageLogic::new(vec![pair], vec![]));
+    source.set_out_handler(0, Box::new(Counting(ran.clone())));
+    sink.set_in_handler(0, Box::new(Silent));
+    sink.set_pre_start(|cx| cx.pull(InletId::new(0)).map_err(StreamError::from_protocol));
+    stages.extend([source, sink]);
+    connections.push(Connection::new(Some((2 * pair, 0)), Some((2 * pair + 1, 0))));
+  }
+  let shell = GraphInterpreterShell::with_interpreter(1, "suspended", GraphInterpreter::new(stages, connections));
+  let island = ActorGraphInterpreter::new("", 1, shell);
+  let slot = Mutex::new(Some(TickFirst { island, ran: ran.clone(), around_tick: around_tick.clone() }));
+  let _island = system.actor_of(Props::new(move || slot.lock().unwrap().take().expect("spawned once")));
+  system.run_until_idle();
+  assert_eq!(*around_tick.lock().unwrap(), [1, 1], "the tick runs no event of the shell");
+  assert_eq!(*ran.lock().unwrap(), 3, "the shell goes on in messages of its own");
 }
