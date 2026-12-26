@@ -23,9 +23,9 @@ mod tests;
 /// The bucket of the timer wheel that takes a task, and how many ticks the
 /// wheel steps before it reaches the task.
 ///
-/// A thread reads the clock before it takes the wheel's lock, so the wheel may
-/// have passed the tick the task is due at when the task is filed. The task
-/// then goes into the bucket the wheel steps next.
+/// A scheduling call on a wheel moved by hand reads the clock before it takes
+/// the wheel's lock. The wheel may have passed the due tick by then. The task
+/// then goes into the bucket the wheel steps next (#3044).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WheelSlot {
   offset: i32,

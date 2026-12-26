@@ -19,14 +19,20 @@
 //! as `stale_clock_read_test` holds a step.
 
 use alloc::boxed::Box;
+use core::any::Any;
 use core::time::Duration;
 
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use super::stale_clock_read_test::{PausedStep, PausingClock};
 use crate::kernel::actor::actor_system::configuration::SchedulerSettings;
+use crate::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
+use crate::kernel::actor::scheduler::wheel::TickDriver;
 use crate::kernel::actor::scheduler::{FnSchedulerTask, InlineTaskExecutor, LightArrayRevolverScheduler, Scheduler};
+use crate::kernel::actor::setup::{ActorSystemSetup, ClockSetup};
 use crate::kernel::dispatch::thread_pool_builder::MonitorableThreadFactory;
+use crate::kernel::executor::ShardBoundary;
+use crate::kernel::message::Envelope;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{ChannelBoundary, CondvarSignal};
 use fraktor_actor_port::scheduler::TickOutcome;
@@ -214,4 +220,113 @@ fn a_wheel_whose_thread_was_refused_still_moves_by_hand() {
   assert!(wheel.scheduler.needs_drive());
   wheel.catch_up();
   assert!(fired.load(Ordering::SeqCst));
+}
+
+/// A platform whose scheduler has a thread that does not come to its next look,
+/// and that shows the time of a clock moved by hand.
+struct HeldThreadBoundary {
+  channel: ChannelBoundary,
+  clock: Arc<PausingClock>,
+}
+
+impl ShardBoundary for HeldThreadBoundary {
+  fn monotonic_time(&self) -> Option<Duration> {
+    Some(self.clock.monotonic())
+  }
+
+  fn thread_spawner(&self) -> Option<Arc<dyn ThreadSpawner>> {
+    Some(Arc::new(HeldThread))
+  }
+
+  fn post(&self, envelope: Envelope) {
+    self.channel.post(envelope);
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    self.channel.poll()
+  }
+
+  fn poll_within(&self, max: Duration) -> Option<Envelope> {
+    self.channel.poll_within(max)
+  }
+
+  fn has_pending(&self) -> bool {
+    self.channel.has_pending()
+  }
+
+  fn close(&self) {
+    self.channel.close();
+  }
+}
+
+fn schedule_in(system: &ActorSystem, delay: Duration) -> Arc<AtomicBool> {
+  let fired = Arc::new(AtomicBool::new(false));
+  let seen = Arc::clone(&fired);
+  let task = Arc::new(FnSchedulerTask::new(move || seen.store(true, Ordering::SeqCst)));
+  system.scheduler().schedule_once(delay, task, Arc::new(InlineTaskExecutor::new())).expect("schedule a task");
+  fired
+}
+
+/// Pekko's `timerThread` alone steps the wheel
+/// (`LightArrayRevolverScheduler.scala:267`, `nextTick` 331-369).
+#[test]
+fn a_drive_of_the_system_leaves_the_wheel_to_its_thread() {
+  let clock = Arc::new(PausingClock::new());
+  let boundary = Arc::new(HeldThreadBoundary { channel: ChannelBoundary::new(), clock: Arc::clone(&clock) });
+  let settings = SchedulerSettings::new(TICK).with_ticks_per_wheel(32);
+  let mut system = ActorSystem::with_setup("HeldWheel", boundary, ActorSystemSetup::empty().with_setup(settings));
+  let scheduler = system.scheduler();
+  let wheel = (scheduler.as_ref() as &dyn Any).downcast_ref::<LightArrayRevolverScheduler>().expect("the wheel");
+  assert!(wheel.drives_itself());
+  let fired = schedule_in(&system, TICK);
+  let queued = wheel.inner.queue.with(|queue| queue.len());
+  clock.advance(TICK * 3);
+
+  let weak = system.downgrade();
+  weak.run_until_idle();
+  weak.run_one();
+  system.run_until_idle();
+  system.run_one();
+  assert_ne!(wheel.next_tick(), TickOutcome::Advanced);
+
+  assert_eq!(wheel.inner.queue.with(|queue| queue.len()), queued, "a drive took the queue in");
+  assert!(!fired.load(Ordering::SeqCst), "a drive ran the task");
+  wheel.inner.driver_tick(TickDriver::PlatformClock);
+  assert_eq!(wheel.inner.queue.with(|queue| queue.len()), 0, "the thread takes the queue in");
+}
+
+/// A call leaves the longest delay to the next drive while the wheel is behind
+/// the clock. A drive on another thread, held since before the wheel moved, must
+/// not count that delay from the time it read then.
+#[test]
+fn a_held_drive_does_not_use_its_time_on_a_wheel_that_another_thread_moved() {
+  let drives: [fn(&WeakActorSystem); 2] = [WeakActorSystem::run_until_idle, |system| {
+    system.run_one();
+  }];
+  let longest = TICK * i32::MAX as u32;
+  for (index, drive) in drives.into_iter().enumerate() {
+    let clock = Arc::new(PausingClock::new());
+    let setup = ActorSystemSetup::empty()
+      .with_setup(SchedulerSettings::new(TICK).with_ticks_per_wheel(32))
+      .with_setup(ClockSetup::new(Arc::clone(&clock) as Arc<dyn Clock>));
+    let mut system = ActorSystem::with_setup("HeldDrive", Arc::new(ChannelBoundary::new()), setup);
+    let holds_the_wheel_back = schedule_in(&system, TICK * 90);
+    system.run_until_idle();
+    let weak = system.downgrade();
+    // The second read is the one of the step itself.
+    let held = PausedStep::hold(&clock, 1, move || drive(&weak));
+    clock.advance(TICK * 5);
+    system.run_until_idle();
+    clock.advance(TICK * 3);
+    let fired = schedule_in(&system, longest);
+    held.finish();
+
+    clock.advance(longest - TICK);
+    system.run_until_idle();
+    assert!(holds_the_wheel_back.load(Ordering::SeqCst));
+    assert!(!fired.load(Ordering::SeqCst), "drive {index} filed the task at its old time");
+    clock.advance(TICK);
+    system.run_until_idle();
+    assert!(fired.load(Ordering::SeqCst), "drive {index} filed the task too late");
+  }
 }

@@ -28,7 +28,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, ThreadId};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
 use fraktor_actor_adaptor_std::thread_pool::ForkJoinExecutorFactory;
@@ -300,11 +300,12 @@ fn the_schedulers_thread_does_not_put_the_message_of_a_machine_in_a_mailbox() {
   }
 }
 
-/// A drive runs the actors that the tasks it takes out send to (#938). The
-/// scheduler's own thread is held in a task here before the send is booked, so
-/// only a drive can take the send out.
+/// Pekko's timer thread alone takes tasks out of the wheel
+/// (`actor/LightArrayRevolverScheduler.scala:267, 331-369`). The scheduler's own
+/// thread is held in a task here before the send is booked. A drive leaves the
+/// send to that thread, however late it is (#3044).
 #[test]
-fn a_drive_by_hand_runs_a_task_it_takes_out_and_delivers_what_that_sends() {
+fn a_drive_by_hand_leaves_a_due_task_to_the_schedulers_thread() {
   let mut settings = DispatchSettings::new();
   settings.set_mailbox_kind(MAILBOX, MailboxKind::Unbounded);
   let mut system = system_on(POOL, "SchedulerHandOverDrive", settings, Dispatchers::with_defaults());
@@ -327,19 +328,15 @@ fn a_drive_by_hand_runs_a_task_it_takes_out_and_delivers_what_that_sends() {
   let booked = system.scheduler().schedule_once(DELAY, task, system.default_task_executor());
   drop(booked.expect("the scheduler runs"));
 
-  let end = Instant::now() + dilated(LIMIT);
-  let mut ran_on = None;
-  let mut delivered = None;
-  while ran_on.is_none() && Instant::now() < end {
-    thread::sleep(dilated(Duration::from_millis(5)));
-    system.run_until_idle();
-    delivered = reported.try_recv().ok();
-    ran_on = ran.try_recv().ok();
-  }
+  thread::sleep(DELAY + dilated(Duration::from_millis(50)));
+  system.run_until_idle();
+  system.run_one();
+  assert!(ran.try_recv().is_err(), "a drive took the task out");
 
   drop(release);
-  assert_eq!(ran_on, Some(thread::current().id()));
-  assert_eq!(delivered, Some(Report::Got("late")));
+  assert_ne!(wait(&ran), thread::current().id());
+  system.run_until_idle();
+  assert_eq!(wait(&reported), Report::Got("late"));
 }
 
 /// The task that makes room in the mailbox is due after the message, so it

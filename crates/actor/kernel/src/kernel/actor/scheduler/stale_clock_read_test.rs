@@ -21,6 +21,10 @@
 //! #3020: such a step files the whole queue at the time it read, also a task
 //! that was scheduled after the read, as Pekko's `nextTick` does
 //! (`LightArrayRevolverScheduler.scala:332-337`, `checkQueue` 285-305).
+//!
+//! #3044: Pekko's one `timerThread` (267) moves the wheel, so the wheel stands
+//! where it stood when the time was read. Where another thread has moved it, a
+//! step reads the clock again.
 
 use alloc::vec::Vec;
 use core::time::Duration;
@@ -134,12 +138,21 @@ impl<R: Send + 'static> PausedStep<R> {
     reads_before: usize,
     step: impl FnOnce(&LightArrayRevolverScheduler) -> R + Send + 'static,
   ) -> Self {
+    let scheduler = Arc::clone(scheduler);
+    Self::hold(clock, reads_before, move || step(&scheduler))
+  }
+
+  /// [`start`](Self::start) for a step that brings what it steps.
+  pub(super) fn hold(
+    clock: &Arc<PausingClock>,
+    reads_before: usize,
+    step: impl FnOnce() -> R + Send + 'static,
+  ) -> Self {
     let (pause, held) = pause(reads_before);
     let clock = Arc::clone(clock);
-    let scheduler = Arc::clone(scheduler);
     let thread = thread::spawn(move || {
       clock.pause_this_thread(pause);
-      step(&scheduler)
+      step()
     });
     held.wait_for_the_read();
     Self { held, thread }
@@ -209,7 +222,7 @@ impl Fixture {
 
 #[test]
 fn a_task_scheduled_after_the_clock_read_counts_its_delay_from_the_read() {
-  let cases = [(50, false), (50, true), (90, true), (100, true), (500, true)];
+  let cases = [(0, false), (50, false), (90, false), (50, true), (90, true), (100, true), (500, true)];
   let waits: Vec<Duration> = cases
     .iter()
     .map(|&(stale_by, other_thread_steps)| {
@@ -225,42 +238,42 @@ fn a_task_scheduled_after_the_clock_read_counts_its_delay_from_the_read() {
       fixture.time_to_fire(&fired)
     })
     .collect();
-  // Where the wheel has passed the due tick, the task runs at the next one.
-  let expected = [TICK * 5, TICK * 5, TICK, TICK, TICK];
+  // Where another thread has moved the wheel, the step reads the clock again.
+  let expected = [DELAY, TICK * 5, TICK, DELAY, DELAY, DELAY, DELAY];
   assert_eq!(waits, expected, "for a time stale by {cases:?} (ms, whether another thread stepped the wheel)");
 }
 
 #[test]
-fn a_task_the_wheel_passed_before_it_was_filed_fires_at_the_next_tick() {
+fn a_task_queued_while_another_thread_moves_the_wheel_counts_from_the_second_read() {
   let fixture = Fixture::new(SchedulerSettings::new(TICK));
-  let fired = fixture.schedule(TICK);
+  let fired = fixture.schedule(TICK * 3);
   let paused = PausedStep::start(&fixture.clock, &fixture.scheduler, 0, LightArrayRevolverScheduler::next_tick);
   fixture.clock.advance(TICK * 5);
   for _ in 0..5 {
     assert_eq!(fixture.scheduler.next_tick(), TickOutcome::Advanced);
   }
   paused.finish();
-  assert_eq!(fixture.time_to_fire(&fired), TICK);
+  assert_eq!(fixture.time_to_fire(&fired), TICK * 3);
 }
 
 #[test]
-fn a_stale_clock_read_sleeps_at_most_one_tick() {
+fn a_step_sleeps_up_to_the_next_tick_of_a_wheel_that_another_thread_moved() {
   let fixture = Fixture::new(SchedulerSettings::new(TICK));
   let paused = PausedStep::start(&fixture.clock, &fixture.scheduler, 0, LightArrayRevolverScheduler::next_tick);
-  fixture.clock.advance(TICK * 50);
+  fixture.clock.advance(TICK * 50 + TICK / 4);
   fixture.catch_up();
-  assert_eq!(paused.finish(), TickOutcome::Sleep(TICK));
+  assert_eq!(paused.finish(), TickOutcome::Sleep(TICK / 4 * 3));
 }
 
 #[test]
-fn a_stale_clock_read_waits_at_most_one_tick_for_the_next() {
+fn the_wait_for_the_next_tick_counts_from_a_wheel_that_another_thread_moved() {
   let fixture = Fixture::new(SchedulerSettings::new(TICK));
   fixture.schedule(DELAY);
   let paused =
     PausedStep::start(&fixture.clock, &fixture.scheduler, 0, LightArrayRevolverScheduler::time_until_next_tick);
-  fixture.clock.advance(TICK * 5);
+  fixture.clock.advance(TICK * 5 + TICK / 4);
   fixture.catch_up();
-  assert_eq!(paused.finish(), Some(TICK));
+  assert_eq!(paused.finish(), Some(TICK / 4 * 3));
 }
 
 #[test]
@@ -292,11 +305,12 @@ fn a_delay_longer_than_a_turn_of_the_wheel_survives_a_stale_clock_read() {
   }
   let after = fixture.schedule(long);
   paused.finish();
-  fixture.clock.advance(TICK * 29);
+  // The step reads the clock again at 40 ticks, and both count from there.
+  fixture.clock.advance(TICK * 69);
   fixture.catch_up();
-  assert!(!after.load(Ordering::SeqCst), "no task runs a tick early");
-  assert_eq!(fixture.time_to_fire(&before), TICK, "the task scheduled before the read counts from the read");
-  assert!(after.load(Ordering::SeqCst), "the task scheduled after the read counts from the read too");
+  assert!(!before.load(Ordering::SeqCst) && !after.load(Ordering::SeqCst), "no task runs a tick early");
+  assert_eq!(fixture.time_to_fire(&before), TICK);
+  assert!(after.load(Ordering::SeqCst));
 }
 
 /// Starts one thread, which the clock holds in its first read.

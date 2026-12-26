@@ -15,7 +15,6 @@ import WheelFiling.Proofs
 #print axioms WheelFiling.Proofs.bucket_is_where_the_wheel_arrives
 #print axioms WheelFiling.Proofs.bucket_within_the_wheel
 #print axioms WheelFiling.Proofs.files_exactly_the_noted_tasks
-#print axioms WheelFiling.Proofs.sleeps_at_most_a_tick
 #print axioms WheelFiling.Proofs.count_after_turns
 #print axioms WheelFiling.Proofs.idle_ticks_are_whole_turns
 #print axioms WheelFiling.Proofs.idle_ticks_equal_the_steps

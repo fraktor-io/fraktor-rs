@@ -37,18 +37,6 @@ def actor.idle_ticks.idle_ticks
     let i ← idle % turn
     idle - i
 
-/-- [fraktor_actor_kernel_domain::actor::sleep_before_tick::sleep_before_tick]:
-    Source: 'crates/actor/kernel-domain/src/actor/sleep_before_tick.rs', lines 30:0-38:1
-    Visibility: public -/
-def actor.sleep_before_tick.sleep_before_tick
-  (until_tick_nanos : Std.I64) (tick_nanos : Std.I64) : Result Std.I64 := do
-  if until_tick_nanos <= 0#i64
-  then ok 0#i64
-  else
-    if until_tick_nanos > tick_nanos
-    then ok tick_nanos
-    else ok until_tick_nanos
-
 /-- [fraktor_actor_kernel_domain::actor::tasks_to_file::tasks_to_file]:
     Source: 'crates/actor/kernel-domain/src/actor/tasks_to_file.rs', lines 31:0-38:1
     Visibility: public -/

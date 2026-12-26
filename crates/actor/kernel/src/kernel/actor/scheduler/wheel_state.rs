@@ -77,6 +77,12 @@ impl WheelState {
     *self.start_nanos.get_or_insert(now_nanos)
   }
 
+  /// Returns where the wheel stands: the ticks it has stepped, or `None` before
+  /// its origin is known. It is another value after every move of the wheel.
+  pub(crate) fn position(&self) -> Option<i64> {
+    self.start_nanos.map(|_| self.total_tick)
+  }
+
   /// Computes `start + (total_tick * tick_nanos) - now` using wrapping 64-bit
   /// arithmetic so clock wrap-around behaves identically to Pekko.
   pub(crate) fn sleep_time_nanos(&mut self, now_nanos: i64) -> i64 {
@@ -90,11 +96,9 @@ impl WheelState {
   /// A task with a due time of its own goes to the tick of that time. It is
   /// returned at once when the time has come.
   ///
-  /// Another thread may have moved the wheel since `now_nanos` was read. A
-  /// task due at a tick the wheel has passed goes into the next bucket
-  /// ([`WheelSlot`]). From there it waits for at most a tick, not for a turn
-  /// of the wheel. It is late by that and by the time the thread was paused
-  /// (#2276).
+  /// The wheel is not ahead of the tick after `now_nanos` here, so every task
+  /// goes to a tick that is still to come, as in Pekko's `checkQueue`
+  /// (`LightArrayRevolverScheduler.scala:285-305`).
   pub(crate) fn ingest_queue(
     &mut self,
     pending: impl Iterator<Item = Arc<TaskHolder>>,
@@ -120,6 +124,12 @@ impl WheelState {
   /// before the next tick, a task with a due time of its own, which no call
   /// counts from, and a task whose ticks the wheel cannot count from where it is
   /// ([`WheelSlot::reaches`]).
+  ///
+  /// A drive on another thread may have moved the wheel since the call read
+  /// `now_nanos`, from which the delay counts all the same. A task due at a tick
+  /// the wheel has passed goes into the next bucket ([`WheelSlot`]), so the next
+  /// step runs it. In the scheduler of Pekko's test kit an overdue task runs in
+  /// the next drive as well (`ExplicitlyTriggeredScheduler.scala:83-90`, 114).
   pub(crate) fn file(&mut self, holder: &Arc<TaskHolder>, now_nanos: i64) -> bool {
     self.skip_empty_ticks(now_nanos);
     let (elapsed, ticks) = (self.elapsed(now_nanos), holder.ticks());

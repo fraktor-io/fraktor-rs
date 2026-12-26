@@ -905,6 +905,9 @@ impl WeakActorSystem {
   /// delivers (#938). It does so again when more work comes due before
   /// nothing is left. So the call does not end while the handling of a
   /// repeating timer's message takes longer than the period of the timer.
+  ///
+  /// Where the scheduler has a thread of its own, that thread alone runs its
+  /// work, as Pekko's timer thread does, and the call does not wait for it.
   pub fn run_until_idle(&self) {
     let executor = self.upgrade();
     executor.fire_due_tasks_around(|| {
@@ -953,22 +956,14 @@ impl WeakActorSystem {
   /// delivers (#938). With a catch-up tick budget
   /// ([`SchedulerSettings::with_catch_up_tick_budget`](crate::kernel::actor::actor_system::configuration::SchedulerSettings::with_catch_up_tick_budget))
   /// it steps at most that many wheel ticks; the next call goes on from
-  /// there (#1710).
+  /// there (#1710). Where the scheduler has a thread of its own, the step
+  /// leaves that work to it.
   pub fn run_one(&self) -> bool {
     // The upgraded executor is held for the whole call, as in
     // `run_until_idle`: the publication of a held debug event can
     // outlive the strong system handle.
     let executor = self.upgrade();
     executor.fire_due_tasks_in_turn();
-    executor.drain_internal_tasks();
-    Self::drive_one(&executor)
-  }
-
-  /// Like [`Self::run_one`], without stepping a scheduler wheel that already
-  /// has its own background thread.
-  pub(crate) fn run_one_without_stealing_scheduler(&self) -> bool {
-    let executor = self.upgrade();
-    executor.fire_due_tasks_in_turn_if_manual();
     executor.drain_internal_tasks();
     Self::drive_one(&executor)
   }

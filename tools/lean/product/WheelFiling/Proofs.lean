@@ -1,7 +1,7 @@
 import WheelFiling.Funs
 
 /-! Proofs of the decisions of the scheduler on a time read before the wheel lock (#2276): those of a
-step and of a call, `WheelSlot::for_task`, `WheelSlot::reaches` and `sleep_before_tick`, and that of a
+step and of a call, `WheelSlot::for_task` and `WheelSlot::reaches`, and that of a
 scheduling call alone (`SchedulerInner::file_queue`), `tasks_to_file`
 (`crates/actor/kernel-domain/src/actor/`), extracted by Aeneas into `WheelFiling.Funs`, against
 the rules of `crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt`:
@@ -12,7 +12,6 @@ the rules of `crates/actor/kernel/specs/impl/scheduler_clock_read_impl.qnt`:
 | `neverEarly` (the slot of a task) | `never_early` |
 | `neverEarly` (the tasks a call may file) | `files_exactly_the_noted_tasks` |
 | `filedWithinDelay` | `no_extra_turn`, `waits_at_most_the_delay_and_a_tick` |
-| `sleepsAtMostOneTick` | `sleeps_at_most_a_tick` |
 
 `idle_ticks` has no model of its own. Counting ticks at once has to leave the wheel as stepping
 through them does (`WheelState::advance_bucket`), so its theorems compare it with those steps:
@@ -28,7 +27,8 @@ has `elapsed < (W + B) * tick`, so the difference is at most the delay and `B`. 
 in an `i32` (`reaches_while_the_offset_fits`), and only a pause of 2 ^ 31 ticks could break it on the
 other side. Clamping the difference at zero never moves a task before the wheel, and moves it only
 later, so it is never early. Where the clamp acts the task is in the bucket stepped next; elsewhere
-only the rounding is added.
+only the rounding is added. Only a scheduling call on a wheel moved by hand meets the clamp: a step
+reads the clock again when the wheel has moved (#3044).
 -/
 
 namespace WheelFiling.Spec
@@ -290,16 +290,6 @@ theorem files_exactly_the_noted_tasks (scheduled noted : Std.U64) (waiting : Std
     step as ⟨r, hr⟩
     refine ⟨by scalar_tac, fun i hi => ?_⟩
     constructor <;> intro h <;> scalar_tac
-
-/- Informal: the three branches: a due tick, a time from before the wheel moved, and the rest. -/
-theorem sleeps_at_most_a_tick (until_tick t : Std.I64) (ht : 0 < t.val) :
-    actor.sleep_before_tick.sleep_before_tick until_tick t ⦃ r =>
-      r.val = max 0 (min until_tick.val t.val) ∧
-      0 ≤ r.val ∧ r.val ≤ t.val ∧ (r.val = 0 ↔ until_tick.val ≤ 0) ⦄ := by
-  unfold actor.sleep_before_tick.sleep_before_tick
-  split
-  · simp only [WP.spec_ok]; scalar_tac
-  · split <;> simp only [WP.spec_ok] <;> scalar_tac
 
 /- Informal: a count of `n` turns or more loses a turn at each of the `n` times. -/
 theorem count_after_turns (turn : Nat) :

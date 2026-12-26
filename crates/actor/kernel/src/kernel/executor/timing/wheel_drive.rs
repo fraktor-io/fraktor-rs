@@ -20,7 +20,8 @@ use crate::kernel::executor::executor_value::SharedTables;
 
 impl SharedTables {
   /// Runs the due tasks of the system's wheel
-  /// ([`LightArrayRevolverScheduler::fire_due_tasks`]).
+  /// ([`LightArrayRevolverScheduler::fire_due_tasks`]), unless the wheel has a
+  /// thread, which then runs them.
   ///
   /// A drive that comes late finds several deadlines due. Pekko keeps every
   /// timer on its one scheduler, so they run in the order of their deadlines.
@@ -41,14 +42,6 @@ impl SharedTables {
   /// driver, which may have a budget of ticks.
   pub(crate) fn fire_due_tasks_in_turn(&self) {
     self.scheduler.fire_due_tasks_in_turn(&|| self.fire_timers_before_next_tick());
-  }
-
-  /// [`fire_due_tasks_in_turn`](Self::fire_due_tasks_in_turn), skipped when a
-  /// background thread already drives the scheduler wheel.
-  pub(crate) fn fire_due_tasks_in_turn_if_manual(&self) {
-    if !self.scheduler.drives_itself() {
-      self.fire_due_tasks_in_turn();
-    }
   }
 
   /// Runs the due tasks of the wheel and then `drain`, and starts over when

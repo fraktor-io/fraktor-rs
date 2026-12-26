@@ -60,6 +60,9 @@ impl LightArrayRevolverScheduler {
   /// driver of a system does on each step (#938): advances the wheel until it
   /// has caught up with the clock, then ingests what was scheduled since.
   ///
+  /// It leaves a wheel that has a thread to that thread, which alone steps it,
+  /// as in Pekko (`LightArrayRevolverScheduler.scala:267`, #3044).
+  ///
   /// While nothing is scheduled it does nothing and reads no clock, so a
   /// system whose boundary reports no time is driven as before. The wheel
   /// passes over the ticks in which no task is due in one step
@@ -95,15 +98,15 @@ impl LightArrayRevolverScheduler {
   }
 
   /// Passes over the idle ticks and returns `true`, unless nothing is
-  /// scheduled.
+  /// scheduled or a thread moves the wheel.
   fn skip_idle_ticks(&self) -> bool {
-    let scheduled = self.inner.has_scheduled();
-    if scheduled {
+    let steps = !self.drives_itself() && self.inner.has_scheduled();
+    if steps {
       // An executor may go with its cancelled task, so this drops them outside
       // the lock of the wheel.
       drop(self.inner.on_wheel_now(|_, wheel, now_nanos| wheel.skip_idle_ticks(now_nanos)));
     }
-    scheduled
+    steps
   }
 
   /// Steps `ticks` ticks and returns `true`, unless it comes up to the clock
@@ -136,11 +139,12 @@ impl LightArrayRevolverScheduler {
   }
 
   /// Returns whether a budgeted turn left due work behind: the scheduler has
-  /// a catch-up budget, is open, holds an uncancelled task, and its wheel is
+  /// a catch-up budget, no thread moves its wheel, it is open, holds an uncancelled task, and its wheel is
   /// behind its clock. Without a budget it is always `false`, so the driver of
   /// a system without one behaves as before (#1710).
   pub(crate) fn is_catching_up(&self) -> bool {
     self.inner.catch_up_tick_budget.is_some()
+      && !self.drives_itself()
       && !self.is_closed()
       && self.inner.has_active_scheduled()
       && self.ticks_behind() > 0
@@ -150,11 +154,13 @@ impl LightArrayRevolverScheduler {
     self.inner.on_wheel_now(|_, wheel, now_nanos| wheel.ticks_behind(now_nanos))
   }
 
+  /// Returns how long the driver of the system may wait before it steps the
+  /// wheel again, or `None` when the wheel needs no step of it.
   pub(crate) fn time_until_next_tick(&self) -> Option<Duration> {
-    if self.is_closed() || !self.inner.has_scheduled() {
+    if self.drives_itself() || self.is_closed() || !self.inner.has_scheduled() {
       return None;
     }
     let sleep_nanos = self.inner.on_wheel_now(|_, wheel, now_nanos| wheel.sleep_time_nanos(now_nanos));
-    Some(self.inner.sleep_at_most_a_tick(sleep_nanos))
+    Some(Duration::from_nanos(sleep_nanos.max(0).unsigned_abs()))
   }
 }
