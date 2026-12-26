@@ -8534,40 +8534,40 @@ nodes:
     tests_not_counted:
     - test: a_replaced_destination_may_stop
       kind: auxiliary
-      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+      reason: 'Added by #2448 for ConsumerControllerImpl.scala:677. No case of ConsumerControllerSpec covers it, and it is not an upstream case.'
     - test: a_failed_consumer_receives_the_delivery_in_flight_again
       kind: auxiliary
-      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+      reason: 'Added by #2448 for ConsumerControllerImpl.scala:635-637. No case of ConsumerControllerSpec covers it, and it is not an upstream case.'
     - test: a_stopping_consumer_reports_its_last_confirmation
       kind: auxiliary
-      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+      reason: 'Added by #2527 for ConsumerControllerImpl.scala:711-714, 737-741. No case of ConsumerControllerSpec covers it, and it is not an upstream case.'
     - test: a_stopping_consumer_acknowledges_only_messages_of_the_current_producer
       kind: auxiliary
-      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+      reason: 'Added by #2527 for ConsumerControllerImpl.scala:388. No case of ConsumerControllerSpec covers it, and it is not an upstream case.'
     - test: a_late_confirmation_of_the_previous_consumer_confirms_the_message_in_flight
       kind: auxiliary
-      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+      reason: 'Added by #2527 for ConsumerControllerImpl.scala:556-605. No case of ConsumerControllerSpec covers it, and it is not an upstream case.'
     - test: a_confirmation_with_no_message_in_flight_is_unhandled
       kind: auxiliary
-      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+      reason: 'Added by #2527 for ConsumerControllerImpl.scala:350-351, 716-719. No case of ConsumerControllerSpec covers it, and it is not an upstream case.'
     - test: a_consumer_controller_registers_itself_with_its_service_key
       kind: auxiliary
-      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+      reason: 'Added by #433 for ConsumerController.scala:302-313, ConsumerControllerImpl.scala:134-136. No case of ConsumerControllerSpec covers it, and it is not an upstream case.'
     - test: a_consumer_on_another_node_fails_the_consumer_controller
       kind: auxiliary
-      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+      reason: 'Added by #2704 for ConsumerControllerImpl.scala:147. No case of ConsumerControllerSpec covers it, and it is not an upstream case.'
     - test: a_running_consumer_controller_fails_when_a_consumer_on_another_node_starts
       kind: auxiliary
-      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+      reason: 'Added by #2704 for ConsumerControllerImpl.scala:672. No case of ConsumerControllerSpec covers it, and it is not an upstream case.'
     - test: a_running_producer_controller_fails_when_a_producer_on_another_node_starts
       kind: auxiliary
-      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+      reason: 'Added by #2704 for ProducerControllerImpl.scala:687. No case of ConsumerControllerSpec covers it, and it is not an upstream case.'
     - test: a_producer_on_another_node_may_start_first_as_in_pekko
       kind: auxiliary
-      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+      reason: 'Added by #2704 for ProducerControllerImpl.scala:281-293. No case of ConsumerControllerSpec covers it, and it is not an upstream case.'
     - test: supervisor_strategy_for_illegal_argument_exception_restarts_delivery_controller
       kind: auxiliary
-      reason: 'Test of #433 for behavior that no single case of ConsumerControllerSpec covers. Not an upstream case.'
+      reason: 'Added by #2614 for ConsumerControllerImpl.scala:228-231. No case of ConsumerControllerSpec covers it, and it is not an upstream case.'
   goal: null
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/DeferredSpec.scala
   name: actor-typed-tests:DeferredSpec
@@ -9995,22 +9995,22 @@ nodes:
     tests_not_counted:
     - test: a_message_without_demand_fails_the_producer_controller
       kind: auxiliary
-      reason: 'Test of #433 for behavior that no single case of ProducerControllerSpec covers. Not an upstream case.'
+      reason: 'Added by #2507 for ProducerControllerImpl.scala:449-455. No case of ProducerControllerSpec covers it, and it is not an upstream case.'
     - test: an_asked_message_without_demand_fails_the_producer_controller
       kind: auxiliary
-      reason: 'Test of #433 for behavior that no single case of ProducerControllerSpec covers. Not an upstream case.'
+      reason: 'Added by #2507 for ProducerControllerImpl.scala:449-455. No case of ProducerControllerSpec covers it, and it is not an upstream case.'
     - test: two_answers_to_the_last_request_fail_the_producer_controller
       kind: auxiliary
-      reason: 'Test of #433 for behavior that no single case of ProducerControllerSpec covers. Not an upstream case.'
+      reason: 'Added by #2507 for ProducerControllerImpl.scala:686-694. No case of ProducerControllerSpec covers it, and it is not an upstream case.'
     - test: a_restarted_producer_controller_leaves_messages_unhandled_until_it_is_connected
       kind: auxiliary
-      reason: 'Test of #433 for behavior that no single case of ProducerControllerSpec covers. Not an upstream case.'
+      reason: 'Added by #2507 for ProducerControllerImpl.scala:274. No case of ProducerControllerSpec covers it, and it is not an upstream case.'
     - test: a_message_within_the_limit_that_was_not_requested_fails_the_producer_controller
       kind: auxiliary
-      reason: 'Test of #433 for behavior that no single case of ProducerControllerSpec covers. Not an upstream case.'
+      reason: 'Added by #2591 for ProducerControllerImpl.scala:427-437, 449-455, 499-512. No case of ProducerControllerSpec covers it, and it is not an upstream case.'
     - test: a_request_of_a_new_consumer_asks_again_with_its_own_confirmation
       kind: auxiliary
-      reason: 'Test of #433 for behavior that no single case of ProducerControllerSpec covers. Not an upstream case.'
+      reason: 'Added by #2591 for ProducerControllerImpl.scala:499-512. No case of ProducerControllerSpec covers it, and it is not an upstream case.'
   goal: null
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/internal/adapter/PropsAdapterSpec.scala
   name: actor-typed-tests:PropsAdapterSpec

@@ -19,7 +19,7 @@ while no delivery is in flight.
 
 The `flow_` theorems cover `only-flow-control`. They state what
 `crates/actor/typed/specs/interface/typed_delivery_only_flow_control_contract.qnt`
-does in `arrive`, `request` and `retry`. `drained_iff` is `drained` of
+does in `send`, `receiveRequest` and `retry`. `drained_iff` is `drained` of
 `crates/actor/typed/specs/interface/typed_delivery_graceful_stop_contract.qnt`. -/
 namespace TypedDelivery.Proofs
 
