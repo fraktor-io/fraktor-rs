@@ -13,7 +13,7 @@ const SPEC: &str = "specs/interface/config_inert_include_contract.qnt";
 const SAMPLES: usize = 20;
 
 const fn walks(step: &'static str) -> Walks {
-  Walks { spec: SPEC, main: "config_inert_include_contract", init: "init", step, samples: SAMPLES }
+  Walks { main: "config_inert_include_contract", init: "init", step, samples: SAMPLES }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -167,8 +167,9 @@ fn replay_traces(traces: &[ConfigValue]) -> Result<usize, Mismatch> {
 #[test]
 #[ignore = "runs quint for model-based testing; executed by the quint CI job"]
 fn inert_includes_match_quint_spec() {
-  let steps = run_mbt(walks("step"), "config_inert_include_mbt_test::inert_includes_match_quint_spec", replay_traces)
-    .expect("the parser must follow the spec");
+  let steps =
+    run_mbt(SPEC, walks("step"), "config_inert_include_mbt_test::inert_includes_match_quint_spec", replay_traces)
+      .expect("the parser must follow the spec");
   assert!(steps > SAMPLES, "expected walks with more than their first state, got {steps} states");
 }
 
@@ -176,6 +177,7 @@ fn inert_includes_match_quint_spec() {
 #[ignore = "runs quint for model-based testing; executed by the quint CI job"]
 fn inert_includes_rejects_following_required() {
   let mismatch = run_mbt(
+    SPEC,
     walks("mutantStepFollowsRequired"),
     "config_inert_include_mbt_test::inert_includes_rejects_following_required",
     replay_traces,
@@ -188,6 +190,7 @@ fn inert_includes_rejects_following_required() {
 #[ignore = "runs quint for model-based testing; executed by the quint CI job"]
 fn inert_includes_rejects_dropping_malformed() {
   let mismatch = run_mbt(
+    SPEC,
     walks("mutantStepDropsMalformed"),
     "config_inert_include_mbt_test::inert_includes_rejects_dropping_malformed",
     replay_traces,
@@ -200,6 +203,7 @@ fn inert_includes_rejects_dropping_malformed() {
 #[ignore = "runs quint for model-based testing; executed by the quint CI job"]
 fn inert_includes_rejects_a_missing_separator() {
   let mismatch = run_mbt(
+    SPEC,
     walks("mutantStepNeedsNoSeparator"),
     "config_inert_include_mbt_test::inert_includes_rejects_a_missing_separator",
     replay_traces,
@@ -212,6 +216,7 @@ fn inert_includes_rejects_a_missing_separator() {
 #[ignore = "runs quint for model-based testing; executed by the quint CI job"]
 fn inert_includes_rejects_keeping_the_keyword() {
   let mismatch = run_mbt(
+    SPEC,
     walks("mutantStepKeepsTheKeyword"),
     "config_inert_include_mbt_test::inert_includes_rejects_keeping_the_keyword",
     replay_traces,

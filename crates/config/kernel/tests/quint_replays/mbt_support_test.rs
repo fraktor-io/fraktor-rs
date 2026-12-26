@@ -37,8 +37,6 @@ impl MbtMode {
 /// The walks of a spec that one test replays.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Walks {
-  /// Path of the spec in this crate.
-  pub(crate) spec: &'static str,
   pub(crate) main: &'static str,
   pub(crate) init: &'static str,
   pub(crate) step: &'static str,
@@ -56,9 +54,15 @@ impl Walks {
   }
 }
 
-/// Loads dual-mode (`live` / `cache`) Quint ITF traces for `walks` and passes them to `replay`.
-pub(crate) fn run_mbt<R>(walks: Walks, test_name: &str, replay: impl FnOnce(&[ConfigValue]) -> R) -> R {
-  let traces = load_traces(walks, test_name);
+/// Loads dual-mode (`live` / `cache`) Quint ITF traces for the `walks` of the spec at `spec_crate_rel` in this crate
+/// and passes them to `replay`.
+pub(crate) fn run_mbt<R>(
+  spec_crate_rel: &str,
+  walks: Walks,
+  test_name: &str,
+  replay: impl FnOnce(&[ConfigValue]) -> R,
+) -> R {
+  let traces = load_traces(spec_crate_rel, walks, test_name);
   replay(&traces)
 }
 
@@ -153,12 +157,12 @@ fn record_cache_evidence(spec_rel: &str, test_name: &str, steps: usize) {
   file.write_all(line.as_bytes()).expect("write evidence line");
 }
 
-fn load_traces(walks: Walks, test_name: &str) -> Vec<ConfigValue> {
+fn load_traces(spec_crate_rel: &str, walks: Walks, test_name: &str) -> Vec<ConfigValue> {
   let root = repo_root();
-  let spec_rel = spec_repo_rel(walks.spec);
+  let spec_rel = spec_repo_rel(spec_crate_rel);
   match MbtMode::from_env() {
     | MbtMode::Cache => {
-      let stem = Path::new(walks.spec).file_stem().and_then(|stem| stem.to_str()).expect("spec file name");
+      let stem = Path::new(spec_crate_rel).file_stem().and_then(|stem| stem.to_str()).expect("spec file name");
       let cache_path = root.join(format!("itf-cache/traces/{stem}/{}.itf.json", walks.cache_name()));
       let raw = fs::read_to_string(&cache_path)
         .unwrap_or_else(|e| panic!("read cached ITF trace {}: {e}", cache_path.display()));
@@ -173,7 +177,7 @@ fn load_traces(walks: Walks, test_name: &str) -> Vec<ConfigValue> {
 }
 
 fn run_quint_live(root: &Path, spec_rel: &str, walks: Walks) -> Vec<ConfigValue> {
-  let Walks { main, init, step, samples, .. } = walks;
+  let Walks { main, init, step, samples } = walks;
   let tmp_dir = env::temp_dir().join(format!("fraktor-config-mbt-{}-{main}-{init}-{step}", std::process::id()));
   if tmp_dir.exists() {
     fs::remove_dir_all(&tmp_dir).expect("clean temp dir");
