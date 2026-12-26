@@ -40,4 +40,5 @@ pub mod lifecycle;
 pub mod port;
 pub mod supervision;
 pub mod termination_signal;
+pub mod tls;
 pub mod traversal;
