@@ -11,7 +11,8 @@
   "role": "positive",
   "negative_controls": [
     "typed-delivery-retry-gap-resend",
-    "typed-delivery-retry-late-confirm"
+    "typed-delivery-retry-late-confirm",
+    "typed-delivery-retry-timer"
   ],
   "test": "reliable_delivery_retry_test::delivery_retry_matches_quint",
   "target_files": [

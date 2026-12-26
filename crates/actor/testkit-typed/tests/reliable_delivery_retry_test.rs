@@ -20,9 +20,11 @@
 
 use std::{
   cell::RefCell,
+  fmt::Debug,
   fs, io, mem,
   path::Path,
   rc::Rc,
+  result::Result as StdResult,
   sync::{
     atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     mpsc::{self, Receiver, RecvTimeoutError},
@@ -38,6 +40,7 @@ use fraktor_actor_kernel::kernel::{
     actor_ref::ActorRef as ClassicActorRef,
     error::IllegalArgumentException,
     setup::{ActorSystemSetup, ClockSetup},
+    supervision::ActorError,
   },
   dispatch::{Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
   executor::ShardBoundary,
@@ -47,9 +50,9 @@ use fraktor_actor_typed::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
   adapter::classic::ClassicActorRefOps,
-  behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
+  behavior::{Behavior, BehaviorInterceptor, Behaviors, PartialReceive, ReceiveTarget, Signal, SupervisorStrategy},
   context::ActorContext,
-  delivery::{Confirmed, ConsumerController, Delivery, ProducerController, RequestNext},
+  delivery::{Confirmed, ConsumerController, Delivery, MessageWithConfirmation, ProducerController, RequestNext},
 };
 use fraktor_testkit_itf::replay::{ItfRunner, ReplayDriver, ReplayMode, StepView};
 use fraktor_testkit_typed::{
@@ -98,6 +101,48 @@ impl ManualClock {
   }
 }
 
+struct DebugFilter<F>(F);
+
+impl<M, F> BehaviorInterceptor<M> for DebugFilter<F>
+where
+  M: Debug + Send + 'static,
+  F: Fn(&str) -> bool + Send + Sync + 'static,
+{
+  fn around_receive(
+    &self,
+    ctx: &mut dyn ActorContext<M>,
+    message: M,
+    target: &ReceiveTarget<'_, M>,
+  ) -> StdResult<PartialReceive<M>, ActorError> {
+    let rendered = format!("{message:?}");
+    if !(self.0)(&rendered) {
+      return Ok(PartialReceive::Handled(Behaviors::same()));
+    }
+    target.apply(ctx, message)
+  }
+}
+
+/// Spawns a forwarding proxy for `target` that drops messages whenever
+/// `drop_next` is true (resetting it to false on each drop) and optionally
+/// signals `dropped` on each dropped message.
+fn spawn_drop_proxy_signaling<M: Clone + Send + Sync + 'static>(
+  kit: &ActorTestKit,
+  target: ActorRef<M>,
+  drop_next: Arc<AtomicBool>,
+  dropped: Option<ActorRef<()>>,
+) -> ActorRef<M> {
+  kit.spawn(Behaviors::receive_message(move |msg: M| {
+    if drop_next.swap(false, Ordering::SeqCst) {
+      if let Some(signal) = &dropped {
+        signal.tell(());
+      }
+      return Behaviors::same();
+    }
+    target.tell(msg);
+    Behaviors::same()
+  }))
+}
+
 /// Spawns a forwarding proxy for `target` that drops messages whenever
 /// `drop_next` is true (resetting it to false on each drop).
 fn spawn_drop_proxy<M: Clone + Send + Sync + 'static>(
@@ -105,13 +150,7 @@ fn spawn_drop_proxy<M: Clone + Send + Sync + 'static>(
   target: ActorRef<M>,
   drop_next: Arc<AtomicBool>,
 ) -> ActorRef<M> {
-  kit.spawn(Behaviors::receive_message(move |msg: M| {
-    if drop_next.swap(false, Ordering::SeqCst) {
-      return Behaviors::same();
-    }
-    target.tell(msg);
-    Behaviors::same()
-  }))
+  spawn_drop_proxy_signaling(kit, target, drop_next, None)
 }
 
 /// Spawns a forwarding proxy that drops messages whose 1-based arrival count
@@ -379,30 +418,689 @@ fn late_confirmation_from_replaced_consumer_does_not_stop_delivery() {
 fn stash_is_bounded_by_flow_control_window_and_recovers() {
   let (mut kit, clock) = ManualClock::kit("ReliableDeliveryBoundedStash");
   let requests = kit.create_test_probe::<RequestNext<u64>>();
-  let deliveries = kit.create_test_probe::<Delivery<u64>>();
+  let old_deliveries = kit.create_test_probe::<Delivery<u64>>();
 
-  // Producer and consumer with window 4; consumer holds seq 1 while we send 2..=4.
+  // Window = 4 (half = 2): old consumer receives 1..=4, then a new consumer
+  // with window 4 registers. Before the new consumer confirms 1, the old
+  // consumer confirms 1..=4, raising producer demand through 8. Producer sends
+  // 5..=8 into unconfirmed. When the new consumer confirms 1, producer resends
+  // 2..=8: new consumer delivers 2, stashes 3..=6 (stash full at 4), and drops
+  // 7 and 8. After confirming 2..=6, 7 is NOT immediately delivered (proving
+  // the stash cap dropped 7 and 8), and the consumer Retry timer recovers 7..=8.
   let producer = kit.spawn(ProducerController::with_resend_first_interval("p", RESEND_FIRST));
-  let consumer = kit.spawn(ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
-  consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+  let old_consumer = kit.spawn(ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
+  old_consumer.tell(ConsumerController::start(old_deliveries.actor_ref().clone()));
   producer.tell(ProducerController::start(requests.actor_ref().clone()));
-  producer.tell(ProducerController::register_consumer(consumer));
+  producer.tell(ProducerController::register_consumer(old_consumer.clone()));
 
-  requests.receive_message().send_next_to.tell(10);
-  let d1 = deliveries.receive_message();
-  assert_eq!(d1.seq_nr, 1);
-
-  for seq in 2..=4 {
+  for seq in 1..=4 {
     requests.receive_message().send_next_to.tell(seq * 10);
   }
-  // Confirm all 4 and verify every message arrives in order without loss.
-  d1.confirm_to.tell(Confirmed);
+  let old_d1 = old_deliveries.receive_message();
+  assert_eq!(old_d1.seq_nr, 1);
+
+  let new_deliveries = kit.create_test_probe::<Delivery<u64>>();
+  let new_consumer = kit.spawn(ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
+  new_consumer.tell(ConsumerController::start(new_deliveries.actor_ref().clone()));
+  producer.tell(ProducerController::register_consumer(new_consumer));
+
+  let new_d1 = new_deliveries.receive_message();
+  assert_eq!((new_d1.seq_nr, new_d1.message), (1, 10));
+
+  // Old consumer confirms 1..=4 -> Requests (2, through=6) and (4, through=8).
+  old_d1.confirm_to.tell(Confirmed);
   for seq in 2..=4 {
-    clock.elapse(&kit, Duration::ZERO);
-    let d = deliveries.receive_message();
+    let d = old_deliveries.receive_message();
+    assert_eq!(d.seq_nr, seq);
+    d.confirm_to.tell(Confirmed);
+  }
+  kit.stop(&old_consumer);
+
+  // Producer now has demand through 8; send 5..=8 while producer holds for replacement.
+  for seq in 5..=8 {
+    let req = requests.receive_message();
+    assert_eq!(req.current_seq_nr, seq);
+    req.send_next_to.tell(seq * 10);
+  }
+
+  // Confirm 1 on new consumer -> producer resends 2..=8; stash caps at 4 (3..=6), dropping 7..=8.
+  new_d1.confirm_to.tell(Confirmed);
+  for seq in 2..=6 {
+    let d = new_deliveries.receive_message();
     assert_eq!((d.seq_nr, d.message), (seq, seq * 10));
     d.confirm_to.tell(Confirmed);
   }
+
+  // Because 7 and 8 overflowed the window-4 stash and were dropped, nothing is delivered yet.
+  new_deliveries.expect_no_message_within(Duration::ZERO);
+
+  // Advancing the clock triggers consumer Retry timer -> Request(6, through=10, viaTimeout=true) -> resends 7 and 8.
+  clock.elapse(&kit, RETRY_MIN + SCHEDULER_TICK);
+  for seq in 7..=8 {
+    let d = new_deliveries.receive_message();
+    assert_eq!((d.seq_nr, d.message), (seq, seq * 10));
+    d.confirm_to.tell(Confirmed);
+  }
+
+  kit.shutdown_test_kit();
+}
+
+// ConsumerControllerImpl.scala:157-170: messages arriving before Start are also
+// bounded by flowControlWindow; excess ResendFirst copies are dropped cleanly.
+#[test]
+fn stash_before_start_is_bounded_by_flow_control_window() {
+  let (mut kit, clock) = ManualClock::kit("ReliableDeliveryPreStartBoundedStash");
+  let requests = kit.create_test_probe::<RequestNext<u64>>();
+  let deliveries = kit.create_test_probe::<Delivery<u64>>();
+
+  let producer = kit.spawn(ProducerController::with_resend_first_interval("p", RESEND_FIRST));
+  let consumer = kit.spawn(ConsumerController::with_retry_intervals(3, RETRY_MIN, RETRY_MAX));
+  producer.tell(ProducerController::start(requests.actor_ref().clone()));
+  producer.tell(ProducerController::register_consumer(consumer.clone()));
+
+  // Send seq 1 before ConsumerController receives Start, and let ResendFirst fire 5 times (> window 3).
+  requests.receive_message().send_next_to.tell(10);
+  for _ in 0..5 {
+    clock.elapse(&kit, RESEND_FIRST + SCHEDULER_TICK);
+  }
+
+  // Now Start consumer: seq 1 is delivered once (duplicates deduplicated), and seq 2 follows.
+  consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+  let d1 = deliveries.receive_message();
+  assert_eq!((d1.seq_nr, d1.message), (1, 10));
+  d1.confirm_to.tell(Confirmed);
+  deliveries.expect_no_message_within(Duration::ZERO);
+
+  requests.receive_message().send_next_to.tell(20);
+  let d2 = deliveries.receive_message();
+  assert_eq!((d2.seq_nr, d2.message), (2, 20));
+  d2.confirm_to.tell(Confirmed);
+
+  kit.shutdown_test_kit();
+}
+
+// ProducerControllerSpec.scala:48-70: ResendFirst timer stops once the first
+// message is confirmed.
+#[test]
+fn resend_first_stops_after_initial_confirmation() {
+  let (mut kit, clock) = ManualClock::kit("ReliableDeliveryResendFirstStops");
+  let requests = kit.create_test_probe::<RequestNext<u64>>();
+  let deliveries = kit.create_test_probe::<Delivery<u64>>();
+
+  let producer = kit.spawn(ProducerController::with_resend_first_interval("p", RESEND_FIRST));
+  let consumer = kit.spawn(ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
+  let forwarded = Arc::new(AtomicUsize::new(0));
+  // Drop 1st copy of seq 1 so ResendFirst must recover it.
+  let proxy = spawn_counting_proxy(&kit, consumer.clone(), vec![1], Arc::clone(&forwarded));
+
+  consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+  producer.tell(ProducerController::start(requests.actor_ref().clone()));
+  producer.tell(ProducerController::register_consumer(proxy));
+
+  requests.receive_message().send_next_to.tell(10);
+  deliveries.expect_no_message_within(Duration::ZERO);
+
+  clock.elapse(&kit, RESEND_FIRST + SCHEDULER_TICK);
+  let d1 = deliveries.receive_message();
+  assert_eq!((d1.seq_nr, d1.message), (1, 10));
+  d1.confirm_to.tell(Confirmed);
+
+  let count_after_confirm = forwarded.load(Ordering::SeqCst);
+  // Advance several ResendFirst intervals; no further copies of seq 1 may be sent.
+  clock.elapse(&kit, RESEND_FIRST * 3);
+  assert_eq!(forwarded.load(Ordering::SeqCst), count_after_confirm, "ResendFirst must stop after seq 1 is confirmed");
+
+  kit.shutdown_test_kit();
+}
+
+// ConsumerControllerSpec.scala:90-108 & #2394: lost Request (initial and
+// mid-window) with nothing following is recovered by the consumer Retry timer.
+#[test]
+fn recovers_lost_request_via_consumer_retry_timer() {
+  let (mut kit, clock) = ManualClock::kit("ReliableDeliveryLostRequest");
+  let requests = kit.create_test_probe::<RequestNext<u64>>();
+  let deliveries = kit.create_test_probe::<Delivery<u64>>();
+  let dropped_reqs = kit.create_test_probe::<()>();
+  let dropped_ref = dropped_reqs.actor_ref().clone();
+  let drop_c1 = Arc::new(AtomicBool::new(true));
+  let drop_c2 = Arc::new(AtomicBool::new(true));
+
+  // Intercept producer to drop the initial Request(confirmed=1, via_timeout=false)
+  // AND the half-window Request(confirmed=2, via_timeout=false).
+  let producer = kit.spawn(Behaviors::intercept(
+    move || {
+      let dropped_ref = dropped_ref.clone();
+      let drop_c1 = Arc::clone(&drop_c1);
+      let drop_c2 = Arc::clone(&drop_c2);
+      DebugFilter(move |msg: &str| {
+        if msg.contains("Request {") && msg.contains("via_timeout: false") {
+          if msg.contains("confirmed: 1,") && drop_c1.swap(false, Ordering::SeqCst) {
+            dropped_ref.tell(());
+            return false;
+          }
+          if msg.contains("confirmed: 2,") && drop_c2.swap(false, Ordering::SeqCst) {
+            dropped_ref.tell(());
+            return false;
+          }
+        }
+        true
+      })
+    },
+    ProducerController::with_resend_first_interval("p", RESEND_FIRST * 10),
+  ));
+  let consumer = kit.spawn(ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
+
+  producer.tell(ProducerController::start(requests.actor_ref().clone()));
+  consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+  consumer.tell(ConsumerController::register_to_producer_controller(producer));
+
+  // Send 1..=4 (demand was opened by Request(confirmed=0, through=4)).
+  for seq in 1..=4 {
+    let req = requests.receive_message();
+    assert_eq!(req.current_seq_nr, seq);
+    req.send_next_to.tell(seq * 10);
+  }
+  requests.expect_no_message_within(Duration::ZERO);
+
+  // Confirm 1..=4; both Request(1, 4) and Request(2, 6) are dropped, so producer
+  // still has demand.through == 4 and cannot ask for 5!
+  for seq in 1..=4 {
+    let d = deliveries.receive_message();
+    assert_eq!(d.seq_nr, seq);
+    d.confirm_to.tell(Confirmed);
+  }
+  dropped_reqs.receive_message();
+  dropped_reqs.receive_message();
+  requests.expect_no_message_within(Duration::ZERO);
+
+  // Consumer Retry timer fires Request(confirmed=4, through=6, via_timeout=true) -> producer asks for 5.
+  clock.elapse(&kit, RETRY_MIN + SCHEDULER_TICK);
+  let req5 = requests.receive_message();
+  assert_eq!(req5.current_seq_nr, 5);
+  req5.send_next_to.tell(50);
+  let d5 = deliveries.receive_message();
+  assert_eq!((d5.seq_nr, d5.message), (5, 50));
+  d5.confirm_to.tell(Confirmed);
+
+  kit.shutdown_test_kit();
+}
+
+// ConsumerControllerImpl.scala:471-479 & #2394: a lost Resend with nothing
+// following is retried by the resending state's Retry timer.
+#[test]
+fn recovers_lost_resend_via_resending_retry_timer() {
+  let (mut kit, clock) = ManualClock::kit("ReliableDeliveryLostResend");
+  let requests = kit.create_test_probe::<RequestNext<u64>>();
+  let deliveries = kit.create_test_probe::<Delivery<u64>>();
+  let dropped_resend = kit.create_test_probe::<()>();
+  let dropped_resend_ref = dropped_resend.actor_ref().clone();
+  let confirmed_first = kit.create_test_probe::<()>();
+  let confirmed_first_ref = confirmed_first.actor_ref().clone();
+  let drop_first_resend = Arc::new(AtomicBool::new(true));
+
+  // Intercept producer to drop the very first Resend command and observe Request(confirmed: 1).
+  let producer = kit.spawn(Behaviors::intercept(
+    move || {
+      let dropped_resend_ref = dropped_resend_ref.clone();
+      let confirmed_first_ref = confirmed_first_ref.clone();
+      let drop_first_resend = Arc::clone(&drop_first_resend);
+      DebugFilter(move |msg: &str| {
+        if msg.contains("Request {") && msg.contains("confirmed: 1,") && msg.contains("via_timeout: false") {
+          confirmed_first_ref.tell(());
+        }
+        if msg.contains("Resend {") && drop_first_resend.swap(false, Ordering::SeqCst) {
+          dropped_resend_ref.tell(());
+          return false;
+        }
+        true
+      })
+    },
+    ProducerController::with_resend_first_interval("p", RESEND_FIRST * 10),
+  ));
+  let consumer = kit.spawn(ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
+  let drop_next_msg = Arc::new(AtomicBool::new(false));
+  let dropped_msg = kit.create_test_probe::<()>();
+  let consumer_proxy = spawn_drop_proxy_signaling(
+    &kit,
+    consumer.clone(),
+    Arc::clone(&drop_next_msg),
+    Some(dropped_msg.actor_ref().clone()),
+  );
+
+  producer.tell(ProducerController::start(requests.actor_ref().clone()));
+  consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+  producer.tell(ProducerController::register_consumer(consumer_proxy));
+
+  // Send and confirm seq 1, and wait until producer has processed Request(confirmed=1).
+  requests.receive_message().send_next_to.tell(10);
+  let d1 = deliveries.receive_message();
+  assert_eq!((d1.seq_nr, d1.message), (1, 10));
+  d1.confirm_to.tell(Confirmed);
+  confirmed_first.receive_message();
+
+  // Drop seq 2 in transit, wait for the proxy to drop it, then send seq 3 so
+  // consumer detects the gap and sends Resend(2), which our interceptor drops!
+  drop_next_msg.store(true, Ordering::SeqCst);
+  requests.receive_message().send_next_to.tell(20);
+  dropped_msg.receive_message();
+  requests.receive_message().send_next_to.tell(30);
+  dropped_resend.receive_message();
+  deliveries.expect_no_message_within(Duration::ZERO);
+
+  // Advance clock so resending state's Retry timer resends Resend(2) and recovers 2 & 3!
+  clock.elapse(&kit, RETRY_MIN + SCHEDULER_TICK);
+  let d2 = deliveries.receive_message();
+  assert_eq!((d2.seq_nr, d2.message), (2, 20));
+  d2.confirm_to.tell(Confirmed);
+  let d3 = deliveries.receive_message();
+  assert_eq!((d3.seq_nr, d3.message), (3, 30));
+  d3.confirm_to.tell(Confirmed);
+
+  kit.shutdown_test_kit();
+}
+
+// ProducerControllerSpec.scala:148-184 & #2394: new registration resends only
+// the first unconfirmed message on ResendFirst timer until confirmed, and
+// confirming first via Ack (not only Request) also triggers resending the rest.
+#[test]
+fn new_registration_resends_first_on_timer_and_resends_rest_on_ack() {
+  let (mut kit, clock) = ManualClock::kit("ReliableDeliveryNewRegTimerAndAck");
+  let requests = kit.create_test_probe::<RequestNext<u64>>();
+  let d1_probe = kit.create_test_probe::<Delivery<u64>>();
+  let dropped_req2 = kit.create_test_probe::<()>();
+  let dropped_ref = dropped_req2.actor_ref().clone();
+  let drop_req2 = Arc::new(AtomicBool::new(true));
+
+  // Intercept producer to drop Request(confirmed=2, ...) from consumer2 so only
+  // consumer2's PostStop Ack(2) confirms first_seq_nr == 2!
+  let producer = kit.spawn(Behaviors::intercept(
+    move || {
+      let dropped_ref = dropped_ref.clone();
+      let drop_req2 = Arc::clone(&drop_req2);
+      DebugFilter(move |msg: &str| {
+        if msg.contains("Request {") && msg.contains("confirmed: 2,") && drop_req2.swap(false, Ordering::SeqCst) {
+          dropped_ref.tell(());
+          return false;
+        }
+        true
+      })
+    },
+    ProducerController::with_resend_first_interval("p", RESEND_FIRST),
+  ));
+  let consumer1 = kit.spawn(ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
+  consumer1.tell(ConsumerController::start(d1_probe.actor_ref().clone()));
+  producer.tell(ProducerController::start(requests.actor_ref().clone()));
+  producer.tell(ProducerController::register_consumer(consumer1));
+
+  // Send 1 (confirm), send 2 and 3 (unconfirmed).
+  requests.receive_message().send_next_to.tell(10);
+  let d1 = d1_probe.receive_message();
+  d1.confirm_to.tell(Confirmed);
+  requests.receive_message().send_next_to.tell(20);
+  requests.receive_message().send_next_to.tell(30);
+
+  // Register consumer 2 behind a proxy that drops the initial send of seq 2 (idx 1)
+  // and counts every forwarded message.
+  let d2_probe = kit.create_test_probe::<Delivery<u64>>();
+  let consumer2 = kit.spawn(ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
+  consumer2.tell(ConsumerController::start(d2_probe.actor_ref().clone()));
+  let p2c_forwarded = Arc::new(AtomicUsize::new(0));
+  let p2c_seen_probe = kit.create_test_probe::<usize>();
+  let p2c_seen_ref = p2c_seen_probe.actor_ref().clone();
+  let p2c_count = Arc::clone(&p2c_forwarded);
+  let consumer2_proxy = kit.spawn(Behaviors::receive_message({
+    let target = consumer2.clone();
+    let seen = Arc::new(AtomicUsize::new(0));
+    move |msg: ConsumerController<u64>| {
+      let idx = seen.fetch_add(1, Ordering::SeqCst) + 1;
+      if idx == 1 {
+        p2c_seen_ref.tell(0);
+        return Behaviors::same();
+      }
+      let fwd = p2c_count.fetch_add(1, Ordering::SeqCst) + 1;
+      p2c_seen_ref.tell(fwd);
+      target.tell(msg);
+      Behaviors::same()
+    }
+  }));
+
+  producer.tell(ProducerController::register_consumer(consumer2_proxy));
+  // Wait for initial seq 2 to be dropped; nothing delivered yet.
+  assert_eq!(p2c_seen_probe.receive_message(), 0);
+  d2_probe.expect_no_message_within(Duration::ZERO);
+
+  // ResendFirst timer fires and resends ONLY seq 2 (first unconfirmed).
+  clock.elapse(&kit, RESEND_FIRST + SCHEDULER_TICK);
+  assert_eq!(p2c_seen_probe.receive_message(), 1);
+  let d2 = d2_probe.receive_message();
+  assert_eq!((d2.seq_nr, d2.message), (2, 20));
+  assert_eq!(p2c_forwarded.load(Ordering::SeqCst), 1, "only first unconfirmed sent before confirmation");
+
+  // Confirm seq 2: Request(2, ...) is dropped by interceptor, so seq 3 is NOT sent yet.
+  d2.confirm_to.tell(Confirmed);
+  dropped_req2.receive_message();
+  d2_probe.expect_no_message_within(Duration::ZERO);
+  assert_eq!(p2c_forwarded.load(Ordering::SeqCst), 1, "remaining unconfirmed still held while Request(2) was lost");
+
+  // Stopping consumer2 sends PostStop Ack(2); producer receives Ack(first_seq_nr == 2)
+  // and immediately resends remaining unconfirmed seq 3!
+  kit.stop(&consumer2);
+  requests.expect_terminated(&consumer2);
+  assert_eq!(
+    p2c_seen_probe.receive_message(),
+    2,
+    "Ack confirming first_seq_nr must trigger resending remaining unconfirmed seq 3"
+  );
+
+  kit.shutdown_test_kit();
+}
+
+// ConsumerControllerSpec.scala:52-88: RegisterConsumer is retried before Start
+// (at fixed resendIntervalMin) and when changing to a different ProducerController.
+#[test]
+fn resends_register_consumer_before_start_and_when_changing_producer() {
+  let (mut kit, clock) = ManualClock::kit("ReliableDeliveryResendRegister");
+  let requests1 = kit.create_test_probe::<RequestNext<u64>>();
+  let deliveries = kit.create_test_probe::<Delivery<u64>>();
+
+  let producer1 = kit.spawn(ProducerController::with_resend_first_interval("p-1", RESEND_FIRST));
+  let consumer = kit.spawn(ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
+  let dropped1 = kit.create_test_probe::<()>();
+  let drop_reg1 = Arc::new(AtomicBool::new(true));
+  let p1_proxy =
+    spawn_drop_proxy_signaling(&kit, producer1.clone(), Arc::clone(&drop_reg1), Some(dropped1.actor_ref().clone()));
+
+  producer1.tell(ProducerController::start(requests1.actor_ref().clone()));
+  // Register BEFORE Start; 1st RegisterConsumer is dropped.
+  consumer.tell(ConsumerController::register_to_producer_controller(p1_proxy));
+  dropped1.receive_message();
+  requests1.expect_no_message_within(Duration::ZERO);
+
+  // Advance RETRY_MIN: pre-Start Retry resends RegisterConsumer.
+  clock.elapse(&kit, RETRY_MIN + SCHEDULER_TICK);
+  requests1.receive_message().send_next_to.tell(10);
+
+  // Now Start consumer and verify seq 1 from p-1 arrives (hold it unconfirmed).
+  consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+  let d1 = deliveries.receive_message();
+  assert_eq!((d1.producer_id.as_str(), d1.seq_nr, d1.message), ("p-1", 1, 10));
+
+  // Switch to producer 2 while holding delivery from producer 1; drop 1st RegisterConsumer to p-2.
+  let requests2 = kit.create_test_probe::<RequestNext<u64>>();
+  let producer2 = kit.spawn(ProducerController::with_resend_first_interval("p-2", RESEND_FIRST));
+  producer2.tell(ProducerController::start(requests2.actor_ref().clone()));
+  let dropped2 = kit.create_test_probe::<()>();
+  let drop_reg2 = Arc::new(AtomicBool::new(true));
+  let p2_proxy =
+    spawn_drop_proxy_signaling(&kit, producer2, Arc::clone(&drop_reg2), Some(dropped2.actor_ref().clone()));
+
+  consumer.tell(ConsumerController::register_to_producer_controller(p2_proxy));
+  dropped2.receive_message();
+  requests2.expect_no_message_within(Duration::ZERO);
+  // Confirm p-1 delivery so consumer becomes idle and Retry timer can fire for p-2.
+  d1.confirm_to.tell(Confirmed);
+
+  clock.elapse(&kit, RETRY_MIN + SCHEDULER_TICK);
+  requests2.receive_message().send_next_to.tell(200);
+  let d2 = deliveries.receive_message();
+  assert_eq!((d2.producer_id.as_str(), d2.seq_nr, d2.message), ("p-2", 1, 200));
+  d2.confirm_to.tell(Confirmed);
+
+  kit.shutdown_test_kit();
+}
+
+// ConsumerControllerSpec.scala:184-215 & ConsumerControllerImpl.scala:233-263:
+// Retry timer grows exponentially by 1.5x up to max and resets to min when a
+// SequencedMessage arrives.
+#[test]
+fn retry_timer_backs_off_exponentially_and_resets_on_message() {
+  let (mut kit, clock) = ManualClock::kit("ReliableDeliveryRetryBackoff");
+  let requests = kit.create_test_probe::<RequestNext<u64>>();
+  let deliveries = kit.create_test_probe::<Delivery<u64>>();
+  let timeout_reqs = kit.create_test_probe::<()>();
+  let timeout_ref = timeout_reqs.actor_ref().clone();
+  let confirmed_reqs = kit.create_test_probe::<()>();
+  let confirmed_ref = confirmed_reqs.actor_ref().clone();
+
+  // Count every via_timeout: true Request arriving at the real ProducerController,
+  // and signal when non-timeout Request(confirmed: 1|2) is processed.
+  let producer = kit.spawn(Behaviors::intercept(
+    move || {
+      let timeout_ref = timeout_ref.clone();
+      let confirmed_ref = confirmed_ref.clone();
+      DebugFilter(move |msg: &str| {
+        if msg.contains("Request {") {
+          if msg.contains("via_timeout: true") {
+            timeout_ref.tell(());
+          } else if msg.contains("confirmed: 1,") || msg.contains("confirmed: 2,") {
+            confirmed_ref.tell(());
+          }
+        }
+        true
+      })
+    },
+    ProducerController::with_resend_first_interval("p", RESEND_FIRST * 10),
+  ));
+  let consumer = kit.spawn(ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
+
+  producer.tell(ProducerController::start(requests.actor_ref().clone()));
+  consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+  consumer.tell(ConsumerController::register_to_producer_controller(producer));
+
+  // Deliver and confirm seq 1, and wait for Request(confirmed=1) to reach producer.
+  requests.receive_message().send_next_to.tell(10);
+  let d1 = deliveries.receive_message();
+  d1.confirm_to.tell(Confirmed);
+  confirmed_reqs.receive_message();
+  timeout_reqs.expect_no_message_within(Duration::ZERO);
+
+  // 1st Retry fires at RETRY_MIN (100ms), then backs off to 150ms.
+  clock.elapse(&kit, RETRY_MIN + SCHEDULER_TICK);
+  timeout_reqs.receive_message();
+
+  // After another 110ms (< 150ms), 2nd retry must NOT have fired yet!
+  clock.elapse(&kit, Duration::from_millis(110));
+  timeout_reqs.expect_no_message_within(Duration::ZERO);
+
+  // After another 50ms (total 160ms >= 150ms), 2nd retry fires and interval grows to 225ms.
+  clock.elapse(&kit, Duration::from_millis(50));
+  timeout_reqs.receive_message();
+
+  // Receiving seq 2 resets retryTimer back to RETRY_MIN (100ms); confirming 2 extends window (half=2)
+  // and calls start_retry_timer() at RETRY_MIN.
+  requests.receive_message().send_next_to.tell(20);
+  let d2 = deliveries.receive_message();
+  assert_eq!(d2.seq_nr, 2);
+  d2.confirm_to.tell(Confirmed);
+  confirmed_reqs.receive_message();
+  timeout_reqs.expect_no_message_within(Duration::ZERO);
+
+  // Next retry fires again at RETRY_MIN (100ms), proving backoff was reset!
+  clock.elapse(&kit, RETRY_MIN + SCHEDULER_TICK);
+  timeout_reqs.receive_message();
+
+  kit.shutdown_test_kit();
+}
+
+// ConsumerControllerSpec.scala:382-411: resend of first message is deduplicated
+// for the same producer, while first message from a different producer switches.
+#[test]
+fn deduplicates_resend_of_first_message_but_switches_on_different_producer() {
+  let (mut kit, clock) = ManualClock::kit("ReliableDeliveryDedupFirst");
+  let requests1 = kit.create_test_probe::<RequestNext<u64>>();
+  let deliveries = kit.create_test_probe::<Delivery<u64>>();
+
+  let producer1 = kit.spawn(ProducerController::with_resend_first_interval("p-1", RESEND_FIRST));
+  let consumer = kit.spawn(ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
+  consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+  producer1.tell(ProducerController::start(requests1.actor_ref().clone()));
+  producer1.tell(ProducerController::register_consumer(consumer.clone()));
+
+  // Hold seq 1 while ResendFirst fires twice -> duplicates while in-flight are dropped.
+  requests1.receive_message().send_next_to.tell(10);
+  let d1 = deliveries.receive_message();
+  assert_eq!((d1.producer_id.as_str(), d1.seq_nr, d1.message), ("p-1", 1, 10));
+  clock.elapse(&kit, RESEND_FIRST * 2 + SCHEDULER_TICK);
+  d1.confirm_to.tell(Confirmed);
+  deliveries.expect_no_message_within(Duration::ZERO);
+
+  // Different producer sends seq 1 (first=true) -> NOT deduplicated, switches and delivers!
+  let requests2 = kit.create_test_probe::<RequestNext<u64>>();
+  let producer2 = kit.spawn(ProducerController::with_resend_first_interval("p-2", RESEND_FIRST));
+  producer2.tell(ProducerController::start(requests2.actor_ref().clone()));
+  producer2.tell(ProducerController::register_consumer(consumer));
+  requests2.receive_message().send_next_to.tell(99);
+  let d2 = deliveries.receive_message();
+  assert_eq!((d2.producer_id.as_str(), d2.seq_nr, d2.message), ("p-2", 1, 99));
+  d2.confirm_to.tell(Confirmed);
+
+  kit.shutdown_test_kit();
+}
+
+// ConsumerControllerSpec.scala:440-485 & ConsumerControllerImpl.scala:396-408:
+// when a consumer receives a non-first message before associating (received == 0),
+// it clears its stash, sends Resend(0), enters resending, and associates when the
+// resent first unconfirmed message arrives.
+#[test]
+fn recovers_non_first_message_before_association_via_resend_zero() {
+  let (mut kit, _clock) = ManualClock::kit("ReliableDeliveryResendZero");
+  let requests = kit.create_test_probe::<RequestNext<u64>>();
+  let deliveries1 = kit.create_test_probe::<Delivery<u64>>();
+  let deliveries2 = kit.create_test_probe::<Delivery<u64>>();
+
+  let producer = kit.spawn(ProducerController::with_resend_first_interval("p", RESEND_FIRST));
+  let consumer1 = kit.spawn(ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
+  let consumer2 = kit.spawn(ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
+
+  // Router forwards seq 1 to consumer1, then routes subsequent messages (which have
+  // first=false!) to consumer2 before consumer2 has received Start or associated.
+  let switch_to_c2 = Arc::new(AtomicBool::new(false));
+  let switch_clone = Arc::clone(&switch_to_c2);
+  let c1_clone = consumer1.clone();
+  let c2_clone = consumer2.clone();
+  let router = kit.spawn(Behaviors::receive_message(move |msg: ConsumerController<u64>| {
+    if switch_clone.load(Ordering::SeqCst) {
+      c2_clone.tell(msg);
+    } else {
+      c1_clone.tell(msg);
+    }
+    Behaviors::same()
+  }));
+
+  consumer1.tell(ConsumerController::start(deliveries1.actor_ref().clone()));
+  producer.tell(ProducerController::start(requests.actor_ref().clone()));
+  producer.tell(ProducerController::register_consumer(router));
+
+  // Consumer 1 receives and confirms seq 1; producer now has unconfirmed = [] and first_seq_nr = 1.
+  requests.receive_message().send_next_to.tell(10);
+  let d1 = deliveries1.receive_message();
+  assert_eq!(d1.seq_nr, 1);
+  d1.confirm_to.tell(Confirmed);
+
+  // Route seq 2 and seq 3 (both first = false!) to unstarted consumer2.
+  switch_to_c2.store(true, Ordering::SeqCst);
+  requests.receive_message().send_next_to.tell(20);
+  requests.receive_message().send_next_to.tell(30);
+
+  // Now Start consumer2: stashed seq 2 (non-first, received == 0) triggers Resend(0),
+  // clears stashed seq 3, producer marks unconfirmed head (seq 2) as first=true and
+  // resends 2 and 3, and consumer2 delivers 2 and 3 in order!
+  consumer2.tell(ConsumerController::start(deliveries2.actor_ref().clone()));
+  let d2 = deliveries2.receive_message();
+  assert_eq!((d2.seq_nr, d2.message), (2, 20));
+  d2.confirm_to.tell(Confirmed);
+  let d3 = deliveries2.receive_message();
+  assert_eq!((d3.seq_nr, d3.message), (3, 30));
+  d3.confirm_to.tell(Confirmed);
+
+  kit.shutdown_test_kit();
+}
+
+// ProducerControllerSpec.scala:186-261: producer restart receives open RequestNext
+// and lost Ack for MessageWithConfirmation is recovered by a later Ack or Request.
+#[test]
+fn producer_restart_continues_and_lost_ack_recovers_on_later_ack_or_request() {
+  let (mut kit, clock) = ManualClock::kit("ReliableDeliveryProducerRestartAndLostAck");
+  let requests1 = kit.create_test_probe::<RequestNext<u64>>();
+  let deliveries = kit.create_test_probe::<Delivery<u64>>();
+  let replies = kit.create_test_probe::<u64>();
+  let dropped_acks = kit.create_test_probe::<()>();
+  let dropped_ref = dropped_acks.actor_ref().clone();
+  let drop_ack2 = Arc::new(AtomicBool::new(true));
+  let drop_ack4 = Arc::new(AtomicBool::new(true));
+
+  // Intercept producer to drop Ack(2) and Ack(4).
+  let producer = kit.spawn(Behaviors::intercept(
+    move || {
+      let dropped_ref = dropped_ref.clone();
+      let drop_ack2 = Arc::clone(&drop_ack2);
+      let drop_ack4 = Arc::clone(&drop_ack4);
+      DebugFilter(move |msg: &str| {
+        if msg.contains("Ack {") {
+          if msg.contains("seq_nr: 2") && drop_ack2.swap(false, Ordering::SeqCst) {
+            dropped_ref.tell(());
+            return false;
+          }
+          if msg.contains("seq_nr: 4") && drop_ack4.swap(false, Ordering::SeqCst) {
+            dropped_ref.tell(());
+            return false;
+          }
+        }
+        true
+      })
+    },
+    ProducerController::with_resend_first_interval("p", RESEND_FIRST),
+  ));
+  let consumer = kit.spawn(ConsumerController::with_retry_intervals(6, RETRY_MIN, RETRY_MAX));
+
+  producer.tell(ProducerController::start(requests1.actor_ref().clone()));
+  consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+  consumer.tell(ConsumerController::register_to_producer_controller(producer.clone()));
+
+  // Send seq 1 and seq 2 with confirmation; confirm 1.
+  requests1
+    .receive_message()
+    .ask_next_to
+    .tell(MessageWithConfirmation { message: 10, reply_to: replies.actor_ref().clone() });
+  let d1 = deliveries.receive_message();
+  d1.confirm_to.tell(Confirmed);
+  assert_eq!(replies.receive_message(), 1);
+
+  requests1
+    .receive_message()
+    .ask_next_to
+    .tell(MessageWithConfirmation { message: 20, reply_to: replies.actor_ref().clone() });
+  let d2 = deliveries.receive_message();
+  d2.confirm_to.tell(Confirmed);
+  dropped_acks.receive_message();
+  // Ack(2) was dropped -> no reply for 2 yet!
+  replies.expect_no_message_within(Duration::ZERO);
+
+  // Producer restarts while RequestNext(3) is open -> new producer gets RequestNext(3).
+  assert_eq!(requests1.receive_message().current_seq_nr, 3);
+  let requests2 = kit.create_test_probe::<RequestNext<u64>>();
+  producer.tell(ProducerController::start(requests2.actor_ref().clone()));
+  let req3 = requests2.receive_message();
+  assert_eq!(req3.current_seq_nr, 3);
+  req3.ask_next_to.tell(MessageWithConfirmation { message: 30, reply_to: replies.actor_ref().clone() });
+  let d3 = deliveries.receive_message();
+  d3.confirm_to.tell(Confirmed);
+  // Request(3, through=9) triggers confirmation replies for BOTH 2 and 3!
+  assert_eq!(replies.receive_message(), 2);
+  assert_eq!(replies.receive_message(), 3);
+
+  // Send seq 4 with confirmation; Ack(4) is dropped -> Retry timer Request(4) recovers reply 4.
+  requests2
+    .receive_message()
+    .ask_next_to
+    .tell(MessageWithConfirmation { message: 40, reply_to: replies.actor_ref().clone() });
+  let d4 = deliveries.receive_message();
+  d4.confirm_to.tell(Confirmed);
+  dropped_acks.receive_message();
+  replies.expect_no_message_within(Duration::ZERO);
+
+  clock.elapse(&kit, RETRY_MIN + SCHEDULER_TICK);
+  assert_eq!(replies.receive_message(), 4);
 
   kit.shutdown_test_kit();
 }
@@ -580,6 +1278,7 @@ struct RetrySession {
   requests: TestProbe<RequestNext<u64>>,
   deliveries: TestProbe<Delivery<u64>>,
   drop_next: Arc<AtomicBool>,
+  dropped: TestProbe<()>,
   retired: Vec<TestProbe<Delivery<u64>>>,
   retired_consumer: Option<ActorRef<ConsumerController<u64>>>,
   retired_probe: Option<TestProbe<Delivery<u64>>>,
@@ -598,10 +1297,12 @@ impl RetrySession {
     let (kit, clock) = ManualClock::kit("ReliableDeliveryRetryMbt");
     let requests = kit.create_test_probe::<RequestNext<u64>>();
     let deliveries = kit.create_test_probe::<Delivery<u64>>();
+    let dropped = kit.create_test_probe::<()>();
     let producer = kit.spawn(ProducerController::with_resend_first_interval("p", RESEND_FIRST));
     let consumer = kit.spawn(ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
     let drop_next = Arc::new(AtomicBool::new(false));
-    let proxy = spawn_drop_proxy(&kit, consumer.clone(), Arc::clone(&drop_next));
+    let proxy =
+      spawn_drop_proxy_signaling(&kit, consumer.clone(), Arc::clone(&drop_next), Some(dropped.actor_ref().clone()));
     consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
     producer.tell(ProducerController::start(requests.actor_ref().clone()));
     producer.tell(ProducerController::register_consumer(proxy));
@@ -613,6 +1314,7 @@ impl RetrySession {
       requests,
       deliveries,
       drop_next,
+      dropped,
       retired: Vec::new(),
       retired_consumer: None,
       retired_probe: None,
@@ -636,6 +1338,7 @@ impl RetrySession {
     self.sent = seq;
     if drop_in_transit {
       self.lost = seq;
+      self.dropped.receive_message();
       self.deliveries.expect_no_message_within(Duration::ZERO);
     } else if self.delivery.is_none() && self.lost == 0 {
       let d = self.deliveries.receive_message();
@@ -688,10 +1391,17 @@ impl RetrySession {
     let deliveries = self.kit.create_test_probe::<Delivery<u64>>();
     let consumer = self.kit.spawn(ConsumerController::with_retry_intervals(4, RETRY_MIN, RETRY_MAX));
     let drop_next = Arc::new(AtomicBool::new(false));
-    let proxy = spawn_drop_proxy(&self.kit, consumer.clone(), Arc::clone(&drop_next));
+    let dropped = self.kit.create_test_probe::<()>();
+    let proxy = spawn_drop_proxy_signaling(
+      &self.kit,
+      consumer.clone(),
+      Arc::clone(&drop_next),
+      Some(dropped.actor_ref().clone()),
+    );
     consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
     self.producer.tell(ProducerController::register_consumer(proxy));
     self.drop_next = drop_next;
+    self.dropped = dropped;
     self.retired_consumer = Some(mem::replace(&mut self.consumer, consumer));
     if let Some(prev) = self.retired_probe.replace(mem::replace(&mut self.deliveries, deliveries)) {
       self.retired.push(prev);
@@ -858,6 +1568,22 @@ fn rejects_dropped_unconfirmed_on_late_confirmation() {
     divergence.actual_received > divergence.model_received,
     "runtime advances received sequence beyond mutant expectation"
   );
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn rejects_missing_retry_timer_recovery() {
+  let divergence = replay_retry_mutant(
+    "missing_retry_timer_recovery",
+    "0x2795",
+    20,
+    "      delivered' = lost,\n      received' = lost,",
+    "      delivered' = 0,\n      received' = received,",
+  );
+  assert_eq!(divergence.action, "retryTimer", "retry timer mutant must diverge on retryTimer");
+  assert_eq!(divergence.model_delivered, 0, "mutant expects no delivery when retry timer fires");
+  assert_ne!(divergence.actual_delivered, 0, "runtime delivers lost message when retry timer fires");
+  assert_eq!(divergence.actual_lost, 0, "runtime clears lost after retry timer recovery");
 }
 
 const MT_WAIT: Duration = Duration::from_secs(5);
