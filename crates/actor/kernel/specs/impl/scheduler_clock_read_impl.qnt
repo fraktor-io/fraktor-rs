@@ -323,59 +323,66 @@ module scheduler_clock_read_impl {
     startWith(hand)
   }
 
-  // fraktor-added: any state that keeps the invariant, reachable or not. No action reads `slept`.
+  // fraktor-added: any state that keeps the invariant, reachable or not. No action reads `slept`. The clock is an
+  // integer that must be in range before the other choices: the simulator tries every value of a finite set until the
+  // rest holds, but an integer once. So a simulation gives this up at once and walks from `start`.
   action anywhere: bool = {
     val tasks = 1.to(MAX_TASKS)
     val times = 0.to(MAX_NOW)
-    nondet hand = Set(false, true).oneOf()
-    nondet clock = times.oneOf()
-    nondet position = 1.to(MAX_NOW + 1).oneOf()
-    nondet count = 0.to(MAX_TASKS).oneOf()
-    nondet queued = tasks.powerset().oneOf()
-    nondet ran = tasks.powerset().oneOf()
-    nondet delay = tasks.setOfMaps(DELAYS).oneOf()
-    nondet pushedAt = tasks.setOfMaps(times).oneOf()
-    nondet since = tasks.setOfMaps(times).oneOf()
-    nondet tick = tasks.setOfMaps(1.to(MAX_NOW + 2)).oneOf()
-    nondet at = tasks.setOfMaps(times).oneOf()
-    nondet notBefore = tasks.setOfMaps(0.to(MAX_NOW + 2)).oneOf()
-    nondet steps = THREADS.powerset().oneOf()
-    nondet calls = THREADS.powerset().oneOf()
-    nondet readAt = THREADS.setOfMaps(times).oneOf()
-    nondet seen = THREADS.setOfMaps(0.to(MAX_TASKS)).oneOf()
-    nondet wheelAt = THREADS.setOfMaps(1.to(MAX_NOW + 1)).oneOf()
-    val scheduled = tasks.filter(n => n <= count)
-    val s: State = {
-      byHand: hand,
-      now: clock,
-      wheel: position,
-      readings: THREADS.mapBy(t =>
-        if (steps.contains(t)) StepRead({ at: readAt.get(t), seen: seen.get(t), wheel: wheelAt.get(t) })
-        else if (calls.contains(t)) CallRead({ at: readAt.get(t), task: seen.get(t) })
-        else NoReading),
-      scheduled: count,
-      queued: scheduled.intersect(queued).map(n => { id: n, delay: delay.get(n), pushedAt: pushedAt.get(n) }),
-      filed: scheduled.exclude(queued).exclude(ran).map(n => {
-        id: n,
-        delay: delay.get(n),
-        pushedAt: pushedAt.get(n),
-        from: since.get(n),
-        slot: tick.get(n),
-        filedAt: at.get(n),
-      }),
-      fired: scheduled.exclude(queued).intersect(ran).map(n => (n, at.get(n))),
-      early: Set(),
-      slept: 0,
-      intruded: false,
-      told: {
-        notBefore: notBefore,
-        ran: scheduled.exclude(queued).intersect(ran),
-        ranEarly: false,
-        ranTwice: false,
-        sleptLong: false,
+    nondet clock = Int.oneOf()
+    all {
+      clock.in(0.to(MAX_NOW)),
+      {
+        nondet hand = Set(false, true).oneOf()
+        nondet position = 1.to(MAX_NOW + 1).oneOf()
+        nondet count = 0.to(MAX_TASKS).oneOf()
+        nondet queued = tasks.powerset().oneOf()
+        nondet ran = tasks.powerset().oneOf()
+        nondet delay = tasks.setOfMaps(DELAYS).oneOf()
+        nondet pushedAt = tasks.setOfMaps(times).oneOf()
+        nondet since = tasks.setOfMaps(times).oneOf()
+        nondet tick = tasks.setOfMaps(1.to(MAX_NOW + 2)).oneOf()
+        nondet at = tasks.setOfMaps(times).oneOf()
+        nondet notBefore = tasks.setOfMaps(0.to(MAX_NOW + 2)).oneOf()
+        nondet steps = THREADS.powerset().oneOf()
+        nondet calls = THREADS.powerset().oneOf()
+        nondet readAt = THREADS.setOfMaps(times).oneOf()
+        nondet seen = THREADS.setOfMaps(0.to(MAX_TASKS)).oneOf()
+        nondet wheelAt = THREADS.setOfMaps(1.to(MAX_NOW + 1)).oneOf()
+        val scheduled = tasks.filter(n => n <= count)
+        val s: State = {
+          byHand: hand,
+          now: clock,
+          wheel: position,
+          readings: THREADS.mapBy(t =>
+            if (steps.contains(t)) StepRead({ at: readAt.get(t), seen: seen.get(t), wheel: wheelAt.get(t) })
+            else if (calls.contains(t)) CallRead({ at: readAt.get(t), task: seen.get(t) })
+            else NoReading),
+          scheduled: count,
+          queued: scheduled.intersect(queued).map(n => { id: n, delay: delay.get(n), pushedAt: pushedAt.get(n) }),
+          filed: scheduled.exclude(queued).exclude(ran).map(n => {
+            id: n,
+            delay: delay.get(n),
+            pushedAt: pushedAt.get(n),
+            from: since.get(n),
+            slot: tick.get(n),
+            filedAt: at.get(n),
+          }),
+          fired: scheduled.exclude(queued).intersect(ran).map(n => (n, at.get(n))),
+          early: Set(),
+          slept: 0,
+          intruded: false,
+          told: {
+            notBefore: notBefore,
+            ran: scheduled.exclude(queued).intersect(ran),
+            ranEarly: false,
+            ranTwice: false,
+            sleptLong: false,
+          },
+        }
+        all { inductive(s), state' = s }
       },
     }
-    all { inductive(s), state' = s }
   }
 
   // fraktor-added: the states that the induction starts from.
