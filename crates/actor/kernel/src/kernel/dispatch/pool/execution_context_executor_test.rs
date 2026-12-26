@@ -19,17 +19,29 @@
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::time::Duration;
 use std::panic::{self, panic_any, AssertUnwindSafe};
 use std::thread;
 
-use fraktor_actor_port::{DispatcherExecutor, Runnable};
+use fraktor_actor_port::{DispatcherExecutor, Runnable, WakeSignal, WakeSignalFactory};
 use portable_atomic::{AtomicUsize, Ordering};
 use spin::Mutex;
 
 use super::{ExecutionContextExecutor, Handing};
+use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_system::coordinated_shutdown::{
+  CoordinatedShutdownConfig, CoordinatedShutdownSettings,
+};
+use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::scheduler::{InlineTaskExecutor, TaskExecutor};
+use crate::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
+use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::actor::{Actor, ActorContext, Props};
+use crate::kernel::dispatch::DispatcherPrerequisites;
 use crate::kernel::execution_host::{catch_unwind, context_id};
+use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
+use crate::kernel::tests::{ChannelBoundary, CondvarSignal};
 
 fn inline() -> ExecutionContextExecutor {
   ExecutionContextExecutor::new(Arc::new(InlineTaskExecutor::new()))
@@ -180,45 +192,102 @@ fn a_panic_of_the_context_does_not_strand_the_tasks_behind_it() {
   assert_eq!(trail.ran()[1..], [("the next one", context_id())]);
 }
 
-/// Asks for the list when it is dropped, as a task that submits another one
-/// from its `Drop` would.
-struct AsksWhenDropped {
-  executor: ExecutionContextExecutor,
-  answers: Arc<Mutex<Vec<bool>>>,
+/// Runs `test` on a host that catches nothing, as those of builds without the
+/// standard library (`ExecutionHost::catch`): a panic of the context leaves
+/// `execute` at once.
+fn on_a_host_that_catches_nothing(test: impl FnOnce() + Send + 'static) {
+  thread::Builder::new().name(String::from("catches-nothing")).spawn(test).unwrap().join().unwrap();
 }
 
-impl Drop for AsksWhenDropped {
-  fn drop(&mut self) {
-    self.answers.lock().push(self.executor.is_handing_on_current_context());
-  }
-}
-
-/// The hosts of builds without the standard library catch nothing
-/// (`ExecutionHost::catch`): a panic of the context leaves `execute` at once.
-/// It must not leave the caller listed, or its next tasks would wait for ever.
+/// `BatchingExecutor.scala:77-84, 91-95`: what is left of the batch is
+/// submitted again also when the panic leaves at once. The caller does not stay
+/// listed either, or its next tasks would wait for ever.
 #[test]
-fn a_panic_that_the_host_does_not_catch_leaves_no_caller_listed() {
-  let on_a_host_that_catches_nothing = thread::Builder::new().name(String::from("catches-nothing"));
-  let test = on_a_host_that_catches_nothing.spawn(|| {
-    let (failing, trail, answers) = (Arc::new(Failing(Mutex::default())), Trail::default(), Arc::default());
+fn a_panic_that_the_host_does_not_catch_strands_no_task_behind_it() {
+  on_a_host_that_catches_nothing(|| {
+    let (failing, trail) = (Arc::new(Failing(Mutex::default())), Trail::default());
     let executor = ExecutionContextExecutor::new(Arc::clone(&failing) as Arc<dyn TaskExecutor>);
     let (inner, seen) = (executor.clone(), trail.clone());
-    let waits = AsksWhenDropped { executor: executor.clone(), answers: Arc::clone(&answers) };
     let inside = Runnable::new(move || {
       failing.0.lock().push("the context panics");
       inner.execute(seen.task("lost")).unwrap();
-      inner.execute(Runnable::new(move || drop(waits))).unwrap();
-      inner.execute(seen.task("behind it")).unwrap();
+      let (nested, sees) = (inner.clone(), seen.clone());
+      let submits_another = Runnable::new(move || {
+        nested.execute(sees.task("from inside")).unwrap();
+        sees.task("behind it").run();
+      });
+      inner.execute(submits_another).unwrap();
     });
     let failure = panic::catch_unwind(AssertUnwindSafe(|| executor.execute(inside))).expect_err("nobody caught it");
     assert_eq!(failure.downcast_ref::<&str>(), Some(&"the context panics"));
+    assert_eq!(trail.ran(), [("behind it", context_id()), ("from inside", context_id())]);
     assert_eq!(listed(&executor), 0, "the unwind took the caller off the list");
-    assert_eq!(*answers.lock(), [false], "what waited was dropped after that, outside of the lock");
     executor.execute(trail.task("the next one")).unwrap();
-    assert_eq!(trail.ran(), [("the next one", context_id())], "it ran before `execute` returned, and nothing else did");
+    assert_eq!(trail.ran()[2..], [("the next one", context_id())], "it ran before `execute` returned");
     assert_eq!(listed(&executor), 0);
   });
-  test.unwrap().join().unwrap();
+}
+
+struct CondvarSignals;
+
+impl WakeSignalFactory for CondvarSignals {
+  fn new_signal(&self) -> Box<dyn WakeSignal> {
+    Box::new(CondvarSignal::new())
+  }
+}
+
+/// Sends to each of its receivers, and then has the context panic at the first
+/// run that it caused. An actor without receivers only counts.
+struct Sends {
+  receivers: Vec<ActorRef>,
+  failing: Arc<Failing>,
+  handled: Arc<AtomicUsize>,
+}
+
+impl Actor for Sends {
+  fn receive(&mut self, context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    self.handled.fetch_add(1, Ordering::AcqRel);
+    for receiver in &self.receivers {
+      context.tell(receiver, ());
+    }
+    if !self.receivers.is_empty() {
+      self.failing.0.lock().push("the context panics");
+    }
+    Ok(())
+  }
+}
+
+/// A mailbox submits no second run while one is submitted
+/// (`Dispatcher.scala:146-171`, `Mailbox.scala:262-272`). So an actor whose
+/// submitted run is dropped never handles a message again.
+#[test]
+fn an_actor_whose_run_waited_behind_an_uncaught_panic_handles_its_next_message() {
+  on_a_host_that_catches_nothing(|| {
+    let failing = Arc::new(Failing(Mutex::default()));
+    let context = BootstrapSetup::new().with_default_execution_context(Arc::clone(&failing) as Arc<dyn TaskExecutor>);
+    let prerequisites = DispatcherPrerequisites::new(Arc::new(CondvarSignals));
+    // The actor that the context panics at never stops, so nothing waits for the
+    // end of the system.
+    let shutdown =
+      CoordinatedShutdownConfig { close_actor_system_timeout: Duration::from_millis(1), ..Default::default() };
+    let shutdown = CoordinatedShutdownSettings::try_from(shutdown).expect("a valid configuration");
+    let setup = ActorSystemSetup::empty().with_setup(prerequisites).with_setup(context).with_setup(shutdown);
+    let mut system = ActorSystem::with_setup("UncaughtContextPanic", Arc::new(ChannelBoundary::new()), setup);
+    let mut start = |receivers: Vec<ActorRef>| {
+      let (handled, failing) = (Arc::new(AtomicUsize::new(0)), Arc::clone(&failing));
+      let count = Arc::clone(&handled);
+      let sends =
+        move || Sends { receivers: receivers.clone(), failing: Arc::clone(&failing), handled: Arc::clone(&count) };
+      (system.actor_of(Props::new(sends)), handled)
+    };
+    let (lost, never_handled) = start(Vec::new());
+    let (behind, handled) = start(Vec::new());
+    let (sender, _) = start([lost, behind.clone()].into());
+    sender.tell((), system.dead_letters());
+    behind.tell((), system.dead_letters());
+    assert_eq!(never_handled.load(Ordering::Acquire), 0, "the context panicked at the first run that waited");
+    assert_eq!(handled.load(Ordering::Acquire), 2, "it handled the message that waited, and the next one");
+  });
 }
 
 /// A host that cannot tell contexts apart (`ExecutionHost::context_id`) has one
